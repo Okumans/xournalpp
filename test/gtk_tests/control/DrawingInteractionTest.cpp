@@ -20,6 +20,7 @@
 #include "control/tools/RectangleHandler.h"
 #include "control/tools/RulerHandler.h"
 #include "control/tools/StrokeHandler.h"
+#include "control/tools/TextEditor.h"
 #include "control/zoom/ZoomControl.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
@@ -33,6 +34,7 @@
 #include "gui/widgets/XournalWidget.h"
 #include "model/Document.h"
 #include "model/Stroke.h"
+#include "model/Text.h"
 #include "model/XojPage.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -112,6 +114,118 @@ protected:
     std::unique_ptr<MainWindow> window;
     PageRef page;
 };
+
+TEST_F(DrawingInteractionTest, selectionCursorTracksHoverPressAndReleaseAcrossTools) {
+    auto* view = window->getXournal();
+    auto* pageView = view->getViewFor(0);
+    auto* cursor = view->getCursor();
+    auto* display = gtk_widget_get_display(view->getWidget());
+    auto* pointer = gdk_seat_get_pointer(gdk_display_get_default_seat(display));
+    InjectedMouse mouse(GTK_XOURNAL(view->getWidget())->input);
+    const auto pagePosition = pageView->getPixelPosition();
+    InputEvent event;
+    event.device = pointer;
+    event.deviceClass = INPUT_DEVICE_MOUSE;
+    event.deviceId = DeviceId(pointer);
+    event.button = 1;
+    event.timestamp = 1000;
+    event.absolute = {130, 130};
+    event.relative = {double(pagePosition.x + 130), double(pagePosition.y + 130)};
+    auto expectCursor = [&](const char* name) {
+        auto* expected = gdk_cursor_new_from_name(display, name);
+        ASSERT_NE(expected, nullptr);
+        EXPECT_EQ(gdk_window_get_cursor(gtk_widget_get_window(view->getWidget())), expected) << name;
+        g_object_unref(expected);
+    };
+    for (const auto tool: {TOOL_SMART_SELECT, TOOL_SELECT_OBJECT, TOOL_SELECT_RECT, TOOL_TEXT, TOOL_PEN}) {
+        SCOPED_TRACE(int(tool));
+        control->selectTool(tool);
+        auto stroke = std::make_unique<Stroke>();
+        stroke->setWidth(2);
+        stroke->addPoint(Point(80, 80));
+        stroke->addPoint(Point(180, 180));
+        auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
+                                                                     pageView, std::move(stroke));
+        view->setSelection(selection.release());
+        cursor->setInsidePage(true);
+        event.state = GdkModifierType(0);
+        event.type = MOTION_EVENT;
+        mouse.move(event);
+        expectCursor("all-scroll");
+        auto* moveCursor = gdk_window_get_cursor(gtk_widget_get_window(view->getWidget()));
+        g_object_ref(moveCursor);
+        event.relative = {double(pagePosition.x + 80), double(pagePosition.y + 80)};
+        mouse.move(event);
+        EXPECT_NE(gdk_window_get_cursor(gtk_widget_get_window(view->getWidget())), moveCursor);
+        g_object_unref(moveCursor);
+        event.relative = {double(pagePosition.x + 130), double(pagePosition.y + 130)};
+        mouse.move(event);
+        expectCursor("all-scroll");
+        event.type = BUTTON_PRESS_EVENT;
+        mouse.press(event);
+        expectCursor("grabbing");
+        event.type = BUTTON_RELEASE_EVENT;
+        mouse.release(event);
+        expectCursor("all-scroll");
+        if (tool == TOOL_SMART_SELECT || tool == TOOL_SELECT_RECT || tool == TOOL_SELECT_OBJECT) {
+            event.state = GDK_SHIFT_MASK;
+            event.type = MOTION_EVENT;
+            mouse.move(event);
+            expectCursor(tool == TOOL_SELECT_RECT ? "crosshair" : "default");
+            event.state = GdkModifierType(0);
+            mouse.move(event);
+            expectCursor("all-scroll");
+        }
+        control->clearSelection();
+    }
+}
+
+TEST_F(DrawingInteractionTest, smartSelectTextCursorStaysInsideTheEditor) {
+    control->selectTool(TOOL_SMART_SELECT);
+    auto* view = window->getXournal();
+    auto* pageView = view->getViewFor(0);
+    auto text = std::make_unique<Text>();
+    text->setText("Editable text");
+    text->setFont(XojFont("Sans", 20));
+    text->move(100, 100);
+    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
+                                                                 pageView, std::move(text));
+    view->setSelection(selection.release());
+    view->getCursor()->setInsidePage(true);
+    pageView->onButtonDoublePressEvent(pos(105, 105));
+    ASSERT_NE(pageView->getTextEditor(), nullptr);
+    pageView->getTextEditor()->mouseReleased();
+    auto* display = gtk_widget_get_display(view->getWidget());
+    auto expectCursor = [&](const char* name) {
+        auto* expected = gdk_cursor_new_from_name(display, name);
+        ASSERT_NE(expected, nullptr);
+        EXPECT_EQ(gdk_window_get_cursor(gtk_widget_get_window(view->getWidget())), expected) << name;
+        g_object_unref(expected);
+    };
+    expectCursor("text");
+    pageView->updateHover(pos(105, 105));
+    pageView->onMotionNotifyEvent(pos(105, 105));
+    expectCursor("text");
+    pageView->updateHover(pos(300, 300));
+    pageView->onMotionNotifyEvent(pos(300, 300));
+    expectCursor("default");
+    pageView->updateHover(pos(105, 105));
+    expectCursor("text");
+    auto press = pos(105, 105);
+    press.deviceId = DeviceId(gdk_seat_get_pointer(gdk_display_get_default_seat(display)));
+    pageView->onButtonPressEvent(press);
+    auto drag = press;
+    drag.x = 300;
+    drag.y = 300;
+    pageView->onMotionNotifyEvent(drag);
+    expectCursor("text");
+    pageView->onButtonReleaseEvent(drag);
+    pageView->updateHover(drag);
+    expectCursor("default");
+    pageView->updateHover(pos(105, 105));
+    pageView->endText();
+    expectCursor("default");
+}
 
 TEST_F(DrawingInteractionTest, rectangleModifiersChangeTheLivePreview) {
     RectangleHandler shape(control.get(), page);

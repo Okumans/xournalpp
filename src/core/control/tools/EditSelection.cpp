@@ -526,6 +526,7 @@ void EditSelection::mouseDown(CursorSelectionType type, double x, double y) {
     double zoom = this->view->getXournal()->getZoom();
 
     this->mouseDownType = type;
+    this->view->getXournal()->getCursor()->setMouseSelectionType(type);
 
     // coordinates relative to top left corner of snapped bounds in coordinate system which is not modified
     this->relMousePosX = x / zoom - this->snappedBounds.x;

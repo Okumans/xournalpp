@@ -184,7 +184,12 @@ auto XojPageView::searchTextOnPage(const std::string& text, size_t index, size_t
     return found;
 }
 
-void XojPageView::endText() { this->textEditor.reset(); }
+void XojPageView::endText() {
+    if (this->textEditor) {
+        this->textEditor.reset();
+        this->xournal->getCursor()->setSmartSelectText(false);
+    }
+}
 
 void XojPageView::endLink() { this->linkHandler.reset(); }
 
@@ -204,6 +209,7 @@ void XojPageView::startText(double x, double y) {
         this->textEditor = std::make_unique<TextEditor>(xournal->getControl(), page, xournal->getWidget(), x, y);
         this->overlayViews.emplace_back(std::make_unique<xoj::view::TextEditionView>(this->textEditor.get(), this));
     }
+    this->xournal->getCursor()->setSmartSelectText(true);
 }
 
 std::shared_ptr<XojPdfPage> XojPageView::getHitTestPage() {
@@ -825,6 +831,9 @@ void XojPageView::updateHover(const PositionInputData& pos) {
     const bool deleting = tools->getToolType() == TOOL_ERASER && tools->getEraserType() == ERASER_TYPE_DELETE_STROKE;
     if ((!smart && !deleting) || textEditor || currentSequenceDeviceId || xournal->getSelection()) {
         clearHover();
+        if (smart && textEditor) {
+            xournal->getCursor()->setSmartSelectText(textEditor->isEventInEditor(pos.x / getZoom(), pos.y / getZoom()));
+        }
         return;
     }
     const double x = pos.x / getZoom();
@@ -912,6 +921,7 @@ auto XojPageView::onMotionNotifyEvent(const PositionInputData& pos) -> bool {
         XournalppCursor* cursor = getXournal()->getCursor();
         cursor->setInvisible(false);
 
+        cursor->setSmartSelectText(static_cast<bool>(currentSequenceDeviceId) || this->textEditor->isEventInEditor(x, y));
         this->textEditor->mouseMoved(x, y);
     } else if (this->laserPointer && this->laserPointer->onMotionNotifyEvent(pos, zoom)) {
         // used this event

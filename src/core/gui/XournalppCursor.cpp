@@ -153,7 +153,8 @@ void XournalppCursor::setMouseDown(bool mouseDown) {
     ToolType type = handler->getToolType();
 
     // Not always an update is needed
-    if (temporaryHand || type == TOOL_HAND || type == TOOL_VERTICAL_SPACE || type == TOOL_ERASER) {
+    if (selectionType != CURSOR_SELECTION_NONE || temporaryHand || type == TOOL_HAND || type == TOOL_VERTICAL_SPACE ||
+        type == TOOL_ERASER) {
         updateCursor();
     }
 }

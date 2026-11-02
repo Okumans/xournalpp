@@ -356,7 +356,8 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
     // hit one of its handles.  Otherwise the selection is retained for a
     // Shift-aggregate rectangle (or discarded when the Smart gesture commits
     // another route), and page routing must receive the motion.
-    if (xournal->selection && isSmartSelectToolType(toolHandler->getToolType()) && !xournal->selection->isMoving()) {
+    if (xournal->selection && isSmartSelectToolType(toolHandler->getToolType()) && this->deviceClassPressed &&
+        !xournal->selection->isMoving()) {
         handleSelectionMove = false;
     }
 
@@ -381,6 +382,7 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
             CursorSelectionType selType = selection->getSelectionTypeForPos(pos.x, pos.y, xournal->view->getZoom());
             xournal->view->getCursor()->setMouseSelectionType(selType);
         }
+        this->updateLastEvent(event);
         return true;
     }
 
@@ -544,6 +546,10 @@ auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
     // we need this workaround so it's possible to select something with the middle button
     if (tmpSelection) {
         xournal->view->setSelection(tmpSelection);
+        if (!(event.state & GDK_SHIFT_MASK) || !isSelectToolTypeSingleLayer(toolHandler->getToolType())) {
+            auto pos = getInputDataRelativeToCurrentPage(tmpSelection->getView(), event);
+            cursor->setMouseSelectionType(tmpSelection->getSelectionTypeForPos(pos.x, pos.y, xournal->view->getZoom()));
+        }
         if (isSmartSelectToolType(toolHandler->getToolType())) {
             auto scroll = xournal->view->getScrollHandling()->getPosition();
             xournal->view->getControl()->getWindow()->getPdfToolbox()->showForObjectSelection(
