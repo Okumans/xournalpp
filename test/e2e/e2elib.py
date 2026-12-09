@@ -61,7 +61,7 @@ TB = {
     "size_fine": (877, 83), "size_medium": (913, 83), "size_thick": (949, 83), "fill": (992, 83),
     "black": (1035, 83), "green": (1071, 83), "cyan": (1107, 83), "lime": (1143, 83), "blue": (1179, 83),
     "gray": (1215, 83), "red": (1251, 83),
-    "layer_dd": (318, 685), "zoom100": (1197, 685), "zoom_fit": (1233, 685), "zoom_out": (1269, 685),
+    "layer_dd": (318, 685), "zoom100": (1025, 685), "zoom_fit": (1061, 685), "zoom_out": (1097, 685),
 }
 # dropdown popover entries: (x, y)
 DD = {
@@ -921,7 +921,9 @@ class T:
             return self.doc_path.exists() and self.doc_path.stat().st_mtime_ns != before
 
         ok = self.wait_for(saved, timeout, what="save")
-        time.sleep(0.25)
+        if ok:
+            # The blocking save job restores action sensitivity and canvas focus after writing the file.
+            self.settle(quiet=0.5)
         return bool(ok)
 
     def doc(self) -> Doc:

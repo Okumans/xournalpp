@@ -177,11 +177,10 @@ def quit_cancel(t):
     t.combo("ctrl+q")
     wait_dialog(t, before, min_px=8000)
     t.click(661, 360)  # Cancel
-    t.settle(timeout=3)
+    dismissed = t.wait_for(lambda: frame_diff(before, t.frame()) < 14000, timeout=3)
     t.check(t.alive(), "Cancel keeps the application running")
     t.snap("after-cancel")
-    t.check(not dialog_visible(t, before, min_px=8000) or frame_diff(before, t.frame()) < 8000 + 6000,
-            "the dialog is dismissed after Cancel")
+    t.check(bool(dismissed), "the dialog is dismissed after Cancel")
 
 
 @scenario("file.quit_save", "file")

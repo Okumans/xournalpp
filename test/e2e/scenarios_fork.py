@@ -121,15 +121,12 @@ def goto_page(t):
     if shown:
         t.type("3")
         t.key("Return")
-        t.settle(timeout=3)
-        still = frame_diff(before, t.frame()) > 8000
-        t.check(not still, "Enter confirms the Go to Page dialog", "dialog still open after Return")
-        if still:
-            t.click(688, 378)     # fall back to the Ok button so the rest of the scenario can proceed
-            t.settle(timeout=3)
+        t.settle(timeout=3, quiet=0.5)
+        t.snap("after-enter")
+        # Jumping to a different page changes the canvas too. Saving through the main window verifies dismissal.
         t.find_page()
         draw(t, [(300, 300), (500, 300)])
-        t.save()
+        t.check(t.save(), "Enter confirms the Go to Page dialog and lets the main window save")
         t.check([s.page for s in t.doc().strokes] == [2], "jumping to page 3 then drawing lands on page 3",
                 str([s.page for s in t.doc().strokes]))
 
@@ -314,12 +311,20 @@ def shift_move2(t):
     t.start(strokes=[BOX])
     t.dropdown("select", "rect")
     t.drag([t.pt(230, 130), t.pt(380, 250)], step=5)
+    t.save()
+    d0 = t.doc()
+    before = (d0.strokes[0].bbox[0], d0.strokes[0].bbox[1]) if d0.strokes else (None, None)
+    t.drag([t.pt(230, 130), t.pt(380, 250)], step=5)
+    # master (GTK3) semantics: with a single-layer select tool, a press that starts with Shift held
+    # extends the selection instead of grabbing it, so the object must not move. Shift pressed
+    # mid-drag (fork.selection_shift_axis_move) is what axis-locks a move.
     t.drag([t.pt(300, 190), t.pt(400, 210)], mods=("shift",), step=4)
     t.save()
     d = t.doc()
     x0, y0 = (d.strokes[0].bbox[0], d.strokes[0].bbox[1]) if d.strokes else (None, None)
-    t.check(d.strokes and near(x0, 350, 6) and near(y0, 150, 2),
-            "pressing with Shift already held moves along the dominant axis only", f"bbox0=({x0},{y0})")
+    t.check(d.strokes and before[0] is not None and near(x0, before[0], 1) and near(y0, before[1], 1),
+            "Shift held at press extends the selection (master behaviour) instead of moving it",
+            f"before={before} after=({x0},{y0})")
 
 
 @scenario("fork.selection_cursor_states", "fork")
@@ -453,6 +458,8 @@ def ctrl_equal_resize(t):
     if d.strokes:
         x0, y0, x1, y1 = d.strokes[0].bbox
         t.check((x1 - x0) > 105, "Ctrl+= grows the selected object (width 100 -> larger)", f"w={x1 - x0:.1f}")
+    # Save finishes the selection on GTK3 too. Select the enlarged object before sending the shrink shortcuts.
+    t.drag([t.pt(230, 130), t.pt(380, 250)], step=5)
     t.combo("ctrl+minus")
     t.combo("ctrl+minus")
     t.combo("ctrl+minus")
@@ -539,6 +546,11 @@ def text_font_size(t):
     type_text(t, "size")
     t.save()
     s0 = t.doc().texts[0].size if t.doc().texts else 0
+    # Save commits the text edit on GTK3 too. Reopen the text box before testing the editing shortcut.
+    t.click(*t.pt(255, 205))
+    t.settle()
+    # A collapsed selection changes the typing font. Select existing text to resize the saved characters.
+    t.combo("ctrl+a")
     w_before = t.find_page()
     t.combo("ctrl+equal")
     t.combo("ctrl+equal")
@@ -550,8 +562,11 @@ def text_font_size(t):
     t.settle()
     t.save()
     d = t.doc()
-    t.check(bool(d.texts) and d.texts[0].size > s0, "Ctrl+= while editing text increases the font size (not object scale)",
-            f"{s0} -> {d.texts[0].size if d.texts else None}")
+    text = d.texts[0] if d.texts else None
+    style = text.attrs.get("styles", "").split(":") if text else []
+    size = float(style[2]) if len(style) >= 3 else (text.size if text else 0)
+    t.check(text and text.text == "size" and size > s0,
+            "Ctrl+= while editing text increases the font size of the selected characters", f"{s0} -> {size}")
 
 
 @scenario("fork.text_undo_history", "fork")
@@ -674,16 +689,19 @@ def pdf_highlight(t):
     sc = (r[2] - r[0] + 1) / 612.0
     ty = int(r[1] + 80 * sc)
     t.tool("pdf_text")
-    t.drag([(int(r[0] + 74 * sc), ty), (int(r[0] + 420 * sc), ty)], step=6)
+    end_x = int(r[0] + 420 * sc)
+    t.drag([(int(r[0] + 74 * sc), ty), (end_x, ty)], step=6)
     t.settle(timeout=3)
     time.sleep(0.4)
     t.settle()
     toolbar = t.frame()
     t.snap("floating-toolbar")
-    # icon-only toolbar: no text labels; rows of icons and colour swatches appear to the right of the selection
-    t.check(count_color(toolbar[200:300, 850:1170], (255, 255, 255), tol=12) > 15000,
+    # The popover is anchored at the end of the drag. The page's screen position depends on the window width.
+    swatch_x, swatch_y = end_x + 160, ty + 86
+    swatch = region(toolbar, swatch_x - 8, swatch_y - 8, swatch_x + 8, swatch_y + 8)
+    t.check(count_color(swatch, (244, 149, 185), tol=30) > 100,
             "floating annotation toolbar popover is shown next to the selection", "")
-    t.click(995, 273)          # pink swatch
+    t.click(swatch_x, swatch_y)
     t.settle(timeout=3)
     time.sleep(0.4)
     img = t.settle()

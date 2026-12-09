@@ -30,6 +30,8 @@ public:
     inline GtkWindow* getWindow() const { return window.get(); }
 
 private:
+    void accept();
+
     xoj::util::GtkWindowUPtr window;
     GtkSpinButton* spinButton = nullptr;
 
