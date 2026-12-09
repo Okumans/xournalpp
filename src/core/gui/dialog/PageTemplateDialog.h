@@ -13,6 +13,8 @@
 
 #include <memory>  // for unique_ptr
 
+#include <gtk/gtk.h>
+
 #include "control/settings/PageTemplateSettings.h"  // for PageTemplateSettings
 #include "util/raii/GtkWindowUPtr.h"
 
@@ -73,8 +75,8 @@ private:
     // Sub-widgets, owned by this->window
     GtkLabel* pageSizeLabel;
     GtkLabel* backgroundTypeLabel;
-    GtkColorChooser* backgroundColorChooser;
-    GtkToggleButton* copyLastPageButton;
-    GtkToggleButton* copyLastPageSizeButton;
+    GtkColorDialogButton* backgroundColorButton;
+    GtkCheckButton* copyLastPageButton;
+    GtkCheckButton* copyLastPageSizeButton;
 };
 };  // namespace xoj::popup

@@ -12,9 +12,10 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 
-#include <glib.h>     // for gchar
-#include <gtk/gtk.h>  // for GtkButton, GtkCellRendererText, GtkListStore
+#include <gio/gio.h>  // for GListStore
+#include <gtk/gtk.h>  // for GtkButton, GtkListView, GtkSingleSelection
 
 #include "util/raii/GObjectSPtr.h"
 #include "util/raii/GtkWindowUPtr.h"
@@ -32,9 +33,7 @@ public:
     inline GtkWindow* getWindow() const { return window.get(); }
 
 private:
-    static void treeSelectionChangedCallback(GtkTreeSelection* selection, ToolbarManageDialog* dlg);
-    static void treeCellEditedCallback(GtkCellRendererText* renderer, gchar* pathString, gchar* newText,
-                                       ToolbarManageDialog* dlg);
+    static void selectionChangedCallback(GObject* selection, GParamSpec*, ToolbarManageDialog* dlg);
 
     static void buttonNewCallback(GtkButton* button, ToolbarManageDialog* dlg);
     static void buttonDeleteCallback(GtkButton* button, ToolbarManageDialog* dlg);
@@ -49,9 +48,10 @@ private:
 
 private:
     ToolbarModel* tbModel;
-    xoj::util::GObjectSPtr<GtkListStore> model;
+    xoj::util::GObjectSPtr<GListStore> store;
+    xoj::util::GObjectSPtr<GtkSingleSelection> selection;
 
-    GtkTreeView* tree;
+    GtkListView* listView;
     GtkWidget* copyButton;
     GtkWidget* deleteButton;
 

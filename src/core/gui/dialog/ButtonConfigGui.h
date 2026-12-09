@@ -15,7 +15,7 @@
 #include <string>  // for string
 #include <vector>  // for vector
 
-#include <gtk/gtk.h>  // for GtkWidget, GtkComboBox, GtkWindow
+#include <gtk/gtk.h>  // for GtkWidget, GtkBox
 
 #include "control/DeviceListHelper.h"  // for InputDevice
 #include "control/ToolEnums.h"         // for ToolSize
@@ -34,8 +34,8 @@ public:
     void saveSettings();
 
 private:
-    static void cbSelectCallback(GtkComboBox* widget, ButtonConfigGui* gui);
-    static void cbColorCallback(GtkComboBox* widget, ButtonConfigGui* gui);
+    static void cbSelectCallback(GObject* widget, GParamSpec*, ButtonConfigGui* gui);
+    static void cbColorCallback(GObject* widget, GParamSpec*, ButtonConfigGui* gui);
     void enableDisableTools();
     std::string toolSizeToLabel(ToolSize size);
 

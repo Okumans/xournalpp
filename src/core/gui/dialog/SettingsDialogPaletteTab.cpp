@@ -44,7 +44,7 @@ auto getDisplayPalettePath(const fs::path& path) -> std::string {
 // Public Methods
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-constexpr auto UI_FILE = "paletteSettings.glade";
+constexpr auto UI_FILE = "paletteSettings.ui";
 constexpr auto UI_PANEL_NAME = "paletteSettingsPanel";
 
 SettingsDialogPaletteTab::SettingsDialogPaletteTab(GladeSearchpath* gladeSearchPath,
@@ -71,7 +71,6 @@ void SettingsDialogPaletteTab::renderPaletteTab(const fs::path& currentlySetPale
             gtk_list_box_select_row(GTK_LIST_BOX(lb), GTK_LIST_BOX_ROW(listBoxRow));
         }
     }
-    gtk_widget_show_all(GTK_WIDGET(lb));
 }
 
 
@@ -173,7 +172,7 @@ auto SettingsDialogPaletteTab::newPaletteListBoxRow(Palette& palette) -> GtkWidg
     if (paletteName.empty()) {
         text = newPaletteTextBox(std::string{"<i>" + FS(_F("Palette has no Name")) + "</i>"}, palette.getFilePath());
     } else {
-        text = newPaletteTextBox(paletteName, palette.getFilePath().u8string());
+        text = newPaletteTextBox(paletteName, palette.getFilePath());
     }
     gtk_box_append(GTK_BOX(rowContent), text);
 

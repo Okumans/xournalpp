@@ -8,13 +8,15 @@
 #include "control/settings/Settings.h"  // for Settings
 #include "gui/PaperFormatUtils.h"       // for PaperFormatUtils
 #include "model/FormatDefinitions.h"    // for FormatUnits, XOJ_UNITS, XOJ_U...
+#include "util/Assert.h"                // for xoj_assert
 #include "util/GListView.h"             // for GListView, GListView<>::GList...
 #include "util/StringUtils.h"           // for StringUtils
 #include "util/i18n.h"                  // for _
+#include "util/raii/GObjectSPtr.h"      // for GObjectSPtr
 
 class GladeSearchpath;
 
-constexpr auto UI_FILE = "pageFormat.glade";
+constexpr auto UI_FILE = "pageFormat.ui";
 constexpr auto UI_DIALOG_NAME = "pageFormatDialog";
 
 using namespace xoj::popup;
@@ -32,23 +34,25 @@ FormatDialog::FormatDialog(GladeSearchpath* gladeSearchPath, Settings* settings,
     Builder builder(gladeSearchPath, UI_FILE);
     window.reset(GTK_WINDOW(builder.get(UI_DIALOG_NAME)));
 
-    paperTemplatesCombo = GTK_COMBO_BOX(builder.get("cbTemplate"));
+    paperTemplatesDropDown = GTK_DROP_DOWN(builder.get("cbTemplate"));
     landscapeButton = GTK_TOGGLE_BUTTON(builder.get("btLandscape"));
     portraitButton = GTK_TOGGLE_BUTTON(builder.get("btPortrait"));
     widthSpin = GTK_SPIN_BUTTON(builder.get("spinWidth"));
     heightSpin = GTK_SPIN_BUTTON(builder.get("spinHeight"));
 
-    GtkWidget* cbUnit = builder.get("cbUnit");
-
-    for (int i = 0; i < XOJ_UNIT_COUNT; i++) {
-        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(cbUnit), XOJ_UNITS[i].name);
+    GtkDropDown* cbUnit = GTK_DROP_DOWN(builder.get("cbUnit"));
+    {
+        xoj::util::GObjectSPtr<GtkStringList> unitModel(gtk_string_list_new(nullptr), xoj::util::adopt);
+        for (int i = 0; i < XOJ_UNIT_COUNT; i++) {
+            gtk_string_list_append(unitModel.get(), XOJ_UNITS[i].name);
+        }
+        gtk_drop_down_set_model(cbUnit, G_LIST_MODEL(unitModel.get()));
     }
-    gtk_combo_box_set_active(GTK_COMBO_BOX(cbUnit), this->selectedScale);
-
+    gtk_drop_down_set_selected(cbUnit, static_cast<guint>(this->selectedScale));
 
     PaperFormatUtils::loadDefaultPaperSizes(paperSizes);
     paperSizes.emplace_back(_("Custom"));
-    PaperFormatUtils::fillPaperFormatDropDown(paperSizes, paperTemplatesCombo);
+    PaperFormatUtils::fillPaperFormatDropDown(paperSizes, paperTemplatesDropDown);
     paperSizes.pop_back();  // Remove the custom option to prevent it from being matched in the
                             // spinValueChangedCb function, as its presence would lead to errors
 
@@ -56,8 +60,8 @@ FormatDialog::FormatDialog(GladeSearchpath* gladeSearchPath, Settings* settings,
 
     g_signal_connect(landscapeButton, "toggled", G_CALLBACK(landscapeSelectedCb), this);
     g_signal_connect(portraitButton, "toggled", G_CALLBACK(portraitSelectedCb), this);
-    g_signal_connect(paperTemplatesCombo, "changed", G_CALLBACK(cbFormatChangedCb), this);
-    g_signal_connect(cbUnit, "changed", G_CALLBACK(cbUnitChanged), this);
+    g_signal_connect(paperTemplatesDropDown, "notify::selected", G_CALLBACK(cbFormatChangedCb), this);
+    g_signal_connect(cbUnit, "notify::selected", G_CALLBACK(cbUnitChanged), this);
 
     g_signal_connect_swapped(widthSpin, "value-changed", G_CALLBACK(spinValueChangedCb), this);
     g_signal_connect_swapped(heightSpin, "value-changed", G_CALLBACK(spinValueChangedCb), this);
@@ -100,7 +104,7 @@ void FormatDialog::spinValueChangedCb(FormatDialog* dlg) {
         dlg->setOrientation(ORIENTATION_NOT_DEFINED);
     }
 
-    int i = 0;
+    guint i = 0;
     for (auto& size: dlg->paperSizes) {
         xoj_assert(std::holds_alternative<GtkPaperSizeUPtr>(size));
         double w = gtk_paper_size_get_width(std::get<GtkPaperSizeUPtr>(size).get(), GTK_UNIT_POINTS);
@@ -113,11 +117,15 @@ void FormatDialog::spinValueChangedCb(FormatDialog* dlg) {
         i++;
     }
 
-    gtk_combo_box_set_active(dlg->paperTemplatesCombo, i);
+    gtk_drop_down_set_selected(dlg->paperTemplatesDropDown, i);
 }
 
-void FormatDialog::cbUnitChanged(GtkComboBox* widget, FormatDialog* dlg) {
-    int selectd = gtk_combo_box_get_active(widget);
+void FormatDialog::cbUnitChanged(GObject* widget, GParamSpec*, FormatDialog* dlg) {
+    guint selected = gtk_drop_down_get_selected(GTK_DROP_DOWN(widget));
+    if (selected == GTK_INVALID_LIST_POSITION || selected >= static_cast<guint>(XOJ_UNIT_COUNT)) {
+        return;
+    }
+    int selectd = static_cast<int>(selected);
     if (dlg->selectedScale == selectd) {
         return;
     }
@@ -131,22 +139,14 @@ void FormatDialog::cbUnitChanged(GtkComboBox* widget, FormatDialog* dlg) {
     dlg->setSpinValues(width / dlg->scale, height / dlg->scale);
 }
 
-void FormatDialog::cbFormatChangedCb(GtkComboBox* widget, FormatDialog* dlg) {
-    GtkTreeIter iter;
-
-    if (!gtk_combo_box_get_active_iter(widget, &iter)) {
+void FormatDialog::cbFormatChangedCb(GObject* widget, GParamSpec*, FormatDialog* dlg) {
+    guint selected = gtk_drop_down_get_selected(GTK_DROP_DOWN(widget));
+    if (selected == GTK_INVALID_LIST_POSITION || selected >= dlg->paperSizes.size()) {
         return;
     }
-    GtkTreeModel* model = gtk_combo_box_get_model(widget);
 
-    GValue value = {0};
-    gtk_tree_model_get_value(model, &iter, 1, &value);
-
-    if (!G_VALUE_HOLDS_POINTER(&value)) {
-        return;
-    }
-    auto* s = static_cast<GtkPaperSize*>(g_value_get_pointer(&value));
-
+    xoj_assert(std::holds_alternative<GtkPaperSizeUPtr>(dlg->paperSizes[selected]));
+    GtkPaperSize* s = std::get<GtkPaperSizeUPtr>(dlg->paperSizes[selected]).get();
     if (s == nullptr) {
         return;
     }

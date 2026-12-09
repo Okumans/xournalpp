@@ -16,7 +16,7 @@
 class GladeSearchpath;
 
 
-constexpr auto UI_FILE = "backgroundSelection.glade";
+constexpr auto UI_FILE = "backgroundSelection.ui";
 constexpr auto UI_DIALOG_NAME = "Dialog";
 
 BackgroundSelectDialogBase::BackgroundSelectDialogBase(GladeSearchpath* gladeSearchPath, Document* doc,
@@ -108,4 +108,4 @@ void BackgroundSelectDialogBase::setSelected(size_t selected) {
     }
 }
 
-void BackgroundSelectDialogBase::ok() { gtk_button_clicked(GTK_BUTTON(okButton)); }
+void BackgroundSelectDialogBase::ok() { gtk_widget_activate(okButton); }

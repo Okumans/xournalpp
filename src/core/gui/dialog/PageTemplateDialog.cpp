@@ -32,7 +32,7 @@
 
 class GladeSearchpath;
 
-constexpr auto UI_FILE = "pageTemplate.glade";
+constexpr auto UI_FILE = "pageTemplate.ui";
 constexpr auto UI_DIALOG_NAME = "templateDialog";
 
 using namespace xoj::popup;
@@ -47,14 +47,14 @@ PageTemplateDialog::PageTemplateDialog(GladeSearchpath* gladeSearchPath, Setting
 
     // Needs to be initialized after this->window
     pageTypeSelectionMenu = std::make_unique<PageTypeSelectionPopoverGridOnly>(types, settings, this);
-    gtk_menu_button_set_popup(GTK_MENU_BUTTON(builder.get("btBackgroundDropdown")),
-                              pageTypeSelectionMenu->getPopover());
+    gtk_menu_button_set_popover(GTK_MENU_BUTTON(builder.get("btBackgroundDropdown")),
+                                pageTypeSelectionMenu->getPopover());
 
     pageSizeLabel = GTK_LABEL(builder.get("lbPageSize"));
     backgroundTypeLabel = GTK_LABEL(builder.get("lbBackgroundType"));
-    backgroundColorChooser = GTK_COLOR_CHOOSER(builder.get("cbBackgroundButton"));
-    copyLastPageButton = GTK_TOGGLE_BUTTON(builder.get("cbCopyLastPage"));
-    copyLastPageSizeButton = GTK_TOGGLE_BUTTON(builder.get("cbCopyLastPageSize"));
+    backgroundColorButton = GTK_COLOR_DIALOG_BUTTON(builder.get("cbBackgroundButton"));
+    copyLastPageButton = GTK_CHECK_BUTTON(builder.get("cbCopyLastPage"));
+    copyLastPageSizeButton = GTK_CHECK_BUTTON(builder.get("cbCopyLastPageSize"));
 
 
     g_signal_connect_swapped(builder.get("btChangePaperSize"), "clicked",
@@ -85,7 +85,7 @@ PageTemplateDialog::~PageTemplateDialog() = default;
 
 void PageTemplateDialog::updateDataFromModel() {
     GdkRGBA color = Util::rgb_to_GdkRGBA(model.getBackgroundColor());
-    gtk_color_chooser_set_rgba(backgroundColorChooser, &color);
+    gtk_color_dialog_button_set_rgba(backgroundColorButton, &color);
 
     updatePageSize();
 
@@ -93,8 +93,8 @@ void PageTemplateDialog::updateDataFromModel() {
     const auto* info = types->getInfoOn(model.getBackgroundType());
     changeCurrentPageBackground(info ? *info : PageTypeInfo{model.getBackgroundType(), _("Custom")});
 
-    gtk_toggle_button_set_active(copyLastPageButton, model.isCopyLastPageSettings());
-    gtk_toggle_button_set_active(copyLastPageSizeButton, model.isCopyLastPageSize());
+    gtk_check_button_set_active(copyLastPageButton, model.isCopyLastPageSettings());
+    gtk_check_button_set_active(copyLastPageSizeButton, model.isCopyLastPageSize());
 }
 
 void PageTemplateDialog::changeCurrentPageBackground(const PageTypeInfo& info) {
@@ -104,12 +104,12 @@ void PageTemplateDialog::changeCurrentPageBackground(const PageTypeInfo& info) {
 }
 
 void PageTemplateDialog::saveToModel() {
-    model.setCopyLastPageSettings(gtk_toggle_button_get_active(copyLastPageButton));
-    model.setCopyLastPageSize(gtk_toggle_button_get_active(copyLastPageSizeButton));
+    model.setCopyLastPageSettings(gtk_check_button_get_active(copyLastPageButton));
+    model.setCopyLastPageSize(gtk_check_button_get_active(copyLastPageSizeButton));
 
-    GdkRGBA color;
-    gtk_color_chooser_get_rgba(backgroundColorChooser, &color);
-    model.setBackgroundColor(Util::GdkRGBA_to_argb(color));
+    if (const GdkRGBA* color = gtk_color_dialog_button_get_rgba(backgroundColorButton)) {
+        model.setBackgroundColor(Util::GdkRGBA_to_argb(*color));
+    }
 }
 
 void PageTemplateDialog::saveToFile() {

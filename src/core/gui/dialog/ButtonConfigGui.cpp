@@ -3,22 +3,82 @@
 #include <memory>   // for allocator, allocator_trai...
 #include <utility>  // for pair
 
-#include <gdk-pixbuf/gdk-pixbuf.h>  // for GDK_TYPE_PIXBUF, GdkPixbuf
-#include <gdk/gdk.h>                // for GdkRGBA
-#include <glib-object.h>            // for g_value_get_int, GValue
+#include <gdk/gdk.h>      // for GdkRGBA
+#include <gio/gio.h>      // for GListStore
+#include <glib-object.h>  // for G_DECLARE_FINAL_TYPE
 
 #include "control/DeviceListHelper.h"       // for InputDevice, getDeviceList
 #include "control/settings/ButtonConfig.h"  // for ButtonConfig
 #include "control/settings/Settings.h"      // for Settings
 #include "gui/Builder.h"
 #include "util/Color.h"  // for GdkRGBA_to_argb, rgb_to_G...
-#include "util/gtk4_helper.h"
-#include "util/i18n.h"  // for _
+#include "util/i18n.h"   // for _
+#include "util/raii/GObjectSPtr.h"
 
 class GladeSearchpath;
 
-constexpr auto UI_FILE = "settingsButtonConfig.glade";
+constexpr auto UI_FILE = "settingsButtonConfig.ui";
 constexpr auto UI_WIDGET_NAME = "mainBox";
+
+namespace {
+
+#define XOJ_TYPE_TOOL_ITEM (xoj_tool_item_get_type())
+G_DECLARE_FINAL_TYPE(XojToolItem, xoj_tool_item, XOJ, TOOL_ITEM, GObject)
+
+struct _XojToolItem {
+    GObject parent_instance;
+    gchar* iconName;
+    gchar* label;
+    ToolType action;
+};
+
+G_DEFINE_FINAL_TYPE(XojToolItem, xoj_tool_item, G_TYPE_OBJECT)
+
+static void xoj_tool_item_finalize(GObject* obj) {
+    auto* self = XOJ_TOOL_ITEM(obj);
+    g_free(self->iconName);
+    g_free(self->label);
+    G_OBJECT_CLASS(xoj_tool_item_parent_class)->finalize(obj);
+}
+
+static void xoj_tool_item_class_init(XojToolItemClass* klass) {
+    G_OBJECT_CLASS(klass)->finalize = xoj_tool_item_finalize;
+}
+
+static void xoj_tool_item_init(XojToolItem* self) {
+    self->iconName = nullptr;
+    self->label = nullptr;
+    self->action = TOOL_NONE;
+}
+
+static xoj::util::GObjectSPtr<XojToolItem> xoj_tool_item_new(const char* iconName, const char* label, ToolType action) {
+    auto* item = XOJ_TOOL_ITEM(g_object_new(XOJ_TYPE_TOOL_ITEM, nullptr));
+    item->iconName = g_strdup(iconName);
+    item->label = g_strdup(label);
+    item->action = action;
+    return xoj::util::GObjectSPtr<XojToolItem>(item, xoj::util::adopt);
+}
+
+static void setupToolListItem(GtkSignalListItemFactory*, GtkListItem* listItem, gpointer) {
+    GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkWidget* icon = gtk_image_new();
+    GtkWidget* label = gtk_label_new(nullptr);
+    gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
+    gtk_box_append(GTK_BOX(box), icon);
+    gtk_box_append(GTK_BOX(box), label);
+    gtk_list_item_set_child(listItem, box);
+}
+
+static void bindToolListItem(GtkSignalListItemFactory*, GtkListItem* listItem, gpointer) {
+    auto* item = XOJ_TOOL_ITEM(gtk_list_item_get_item(listItem));
+    GtkWidget* box = gtk_list_item_get_child(listItem);
+    GtkWidget* icon = gtk_widget_get_first_child(box);
+    GtkWidget* label = gtk_widget_get_next_sibling(icon);
+    gtk_image_set_from_icon_name(GTK_IMAGE(icon), item->iconName);
+    gtk_label_set_text(GTK_LABEL(label), item->label);
+}
+
+}  // namespace
 
 ButtonConfigGui::ToolSizeIndexMap ButtonConfigGui::toolSizeIndexMap = {{0, TOOL_SIZE_NONE},  {1, TOOL_SIZE_VERY_FINE},
                                                                        {2, TOOL_SIZE_FINE},  {3, TOOL_SIZE_MEDIUM},
@@ -54,25 +114,26 @@ ButtonConfigGui::ButtonConfigGui(GladeSearchpath* gladeSearchPath, GtkBox* box, 
     this->cbDisableDrawing = builder.get("cbDisableDrawing");
 
     if (withDevice) {
-        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(this->cbDevice), _("No device"));
+        xoj::util::GObjectSPtr<GtkStringList> devModel(gtk_string_list_new(nullptr), xoj::util::adopt);
+        gtk_string_list_append(devModel.get(), _("No device"));
 
         this->deviceList = DeviceListHelper::getDeviceList(this->settings, true);
         for (InputDevice const& dev: this->deviceList) {
             std::string txt = dev.getName() + " (" + dev.getType() + ")";
-            gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(this->cbDevice), txt.c_str());
+            gtk_string_list_append(devModel.get(), txt.c_str());
         }
+        gtk_drop_down_set_model(GTK_DROP_DOWN(this->cbDevice), G_LIST_MODEL(devModel.get()));
     } else {
-        gtk_widget_hide(builder.get("lbDevice"));
-        gtk_widget_hide(this->cbDevice);
-        gtk_widget_hide(this->cbDisableDrawing);
+        gtk_widget_set_visible(builder.get("lbDevice"), false);
+        gtk_widget_set_visible(this->cbDevice, false);
+        gtk_widget_set_visible(this->cbDisableDrawing, false);
     }
 
-    GtkListStore* typeModel = gtk_list_store_new(3, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_INT);
+    xoj::util::GObjectSPtr<GListStore> typeModel(g_list_store_new(XOJ_TYPE_TOOL_ITEM), xoj::util::adopt);
 
     auto addTypeCB = [&](const char* icon, const char* name, ToolType action) {
-        GtkTreeIter iter;
-        gtk_list_store_append(typeModel, &iter);
-        gtk_list_store_set(typeModel, &iter, 0, iconNameHelper.iconName(icon).c_str(), 1, name, 2, action, -1);
+        auto item = xoj_tool_item_new(iconNameHelper.iconName(icon).c_str(), name, action);
+        g_list_store_append(typeModel.get(), item.get());
     };
 
     addTypeCB("transparent", _("Tool - don't change"), TOOL_NONE);
@@ -95,61 +156,67 @@ ButtonConfigGui::ButtonConfigGui(GladeSearchpath* gladeSearchPath, GtkBox* box, 
     addTypeCB("combo-selection", _("Smart Select"), TOOL_SMART_SELECT);
 
     this->cbTool = builder.get("cbTool");
-    gtk_combo_box_set_model(GTK_COMBO_BOX(this->cbTool), GTK_TREE_MODEL(typeModel));
-    g_signal_connect(cbTool, "changed", G_CALLBACK(&cbSelectCallback), this);
-
-    GtkCellRenderer* renderer = gtk_cell_renderer_pixbuf_new();
-    gtk_cell_layout_pack_start(GTK_CELL_LAYOUT(this->cbTool), renderer, false);
-    gtk_cell_layout_set_attributes(GTK_CELL_LAYOUT(this->cbTool), renderer, "icon-name", 0, nullptr);
-
-    renderer = gtk_cell_renderer_text_new();
-    gtk_cell_layout_pack_start(GTK_CELL_LAYOUT(this->cbTool), renderer, true);
-    gtk_cell_layout_set_attributes(GTK_CELL_LAYOUT(this->cbTool), renderer, "text", 1, nullptr);
+    xoj::util::GObjectSPtr<GtkListItemFactory> factory(gtk_signal_list_item_factory_new(), xoj::util::adopt);
+    g_signal_connect(factory.get(), "setup", G_CALLBACK(setupToolListItem), nullptr);
+    g_signal_connect(factory.get(), "bind", G_CALLBACK(bindToolListItem), nullptr);
+    gtk_drop_down_set_factory(GTK_DROP_DOWN(this->cbTool), factory.get());
+    gtk_drop_down_set_model(GTK_DROP_DOWN(this->cbTool), G_LIST_MODEL(typeModel.get()));
+    g_signal_connect(cbTool, "notify::selected", G_CALLBACK(&cbSelectCallback), this);
 
     this->cbThickness = builder.get("cbThickness");
-    for (auto const& size: toolSizeIndexMap) {
-        gtk_combo_box_text_insert_text(GTK_COMBO_BOX_TEXT(cbThickness), size.first,
-                                       toolSizeToLabel(size.second).c_str());
+    {
+        xoj::util::GObjectSPtr<GtkStringList> thicknessModel(gtk_string_list_new(nullptr), xoj::util::adopt);
+        for (auto const& size: toolSizeIndexMap) {
+            gtk_string_list_append(thicknessModel.get(), toolSizeToLabel(size.second).c_str());
+        }
+        gtk_drop_down_set_model(GTK_DROP_DOWN(cbThickness), G_LIST_MODEL(thicknessModel.get()));
     }
-    gtk_combo_box_set_active(GTK_COMBO_BOX(cbThickness), 0);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(cbThickness), 0);
 
     this->colorButton = builder.get("colorButton");
 
     this->cbColor = builder.get("cbColor");
-    // 0: don't change
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(this->cbColor), _("Color - don't change"));
-    // 1: custom color
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(this->cbColor), _("Custom color"));
-    gtk_combo_box_set_active(GTK_COMBO_BOX(this->cbColor), 0);
-    g_signal_connect(cbColor, "changed", G_CALLBACK(&cbColorCallback), this);
+    {
+        xoj::util::GObjectSPtr<GtkStringList> colorModel(gtk_string_list_new(nullptr), xoj::util::adopt);
+        // 0: don't change
+        gtk_string_list_append(colorModel.get(), _("Color - don't change"));
+        // 1: custom color
+        gtk_string_list_append(colorModel.get(), _("Custom color"));
+        gtk_drop_down_set_model(GTK_DROP_DOWN(this->cbColor), G_LIST_MODEL(colorModel.get()));
+    }
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(this->cbColor), 0);
+    g_signal_connect(cbColor, "notify::selected", G_CALLBACK(&cbColorCallback), this);
 
     this->cbDrawingType = builder.get("cbDrawingType");
-    // DRAWING_TYPE_DONT_CHANGE
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(this->cbDrawingType), _("Drawing Type - don't change"));
-    // DRAWING_TYPE_DEFAULT
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(this->cbDrawingType), _("Normal drawing"));
-    // DRAWING_TYPE_RULER
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(this->cbDrawingType), _("Draw Line"));
-    // DRAWING_TYPE_RECTANGLE
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(this->cbDrawingType), _("Draw Rectangle"));
-    // DRAWING_TYPE_ELLIPSE
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(this->cbDrawingType), _("Draw Ellipse"));
-    // DRAWING_TYPE_ARROW
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(this->cbDrawingType), _("Draw Arrow"));
-    // DRAWING_TYPE_DOUBLE_ARROW
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(this->cbDrawingType), _("Draw Double Arrow"));
-    // DRAWING_TYPE_COORDINATE_SYSTEM
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(this->cbDrawingType), _("Draw Coordinate System"));
-    // DRAWING_TYPE_STROKE_RECOGNIZER
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(this->cbDrawingType), _("Shape Recognizer"));
-    // DRAWING_TYPE_SPLINE
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(this->cbDrawingType), _("Draw Spline"));
+    {
+        xoj::util::GObjectSPtr<GtkStringList> drawingModel(gtk_string_list_new(nullptr), xoj::util::adopt);
+        // DRAWING_TYPE_DONT_CHANGE
+        gtk_string_list_append(drawingModel.get(), _("Drawing Type - don't change"));
+        // DRAWING_TYPE_DEFAULT
+        gtk_string_list_append(drawingModel.get(), _("Normal drawing"));
+        // DRAWING_TYPE_RULER
+        gtk_string_list_append(drawingModel.get(), _("Draw Line"));
+        // DRAWING_TYPE_RECTANGLE
+        gtk_string_list_append(drawingModel.get(), _("Draw Rectangle"));
+        // DRAWING_TYPE_ELLIPSE
+        gtk_string_list_append(drawingModel.get(), _("Draw Ellipse"));
+        // DRAWING_TYPE_ARROW
+        gtk_string_list_append(drawingModel.get(), _("Draw Arrow"));
+        // DRAWING_TYPE_DOUBLE_ARROW
+        gtk_string_list_append(drawingModel.get(), _("Draw Double Arrow"));
+        // DRAWING_TYPE_COORDINATE_SYSTEM
+        gtk_string_list_append(drawingModel.get(), _("Draw Coordinate System"));
+        // DRAWING_TYPE_STROKE_RECOGNIZER
+        gtk_string_list_append(drawingModel.get(), _("Shape Recognizer"));
+        // DRAWING_TYPE_SPLINE
+        gtk_string_list_append(drawingModel.get(), _("Draw Spline"));
+        gtk_drop_down_set_model(GTK_DROP_DOWN(this->cbDrawingType), G_LIST_MODEL(drawingModel.get()));
+    }
 
-
-    // Values in glade GUI!
+    // Values in .ui file!
     this->cbEraserType = builder.get("cbEraserType");
 
-    // Possible values are defined in the .glade file
+    // Possible values are defined in the .ui file
     this->cbStrokeType = builder.get("cbStrokeType");
 
     loadSettings();
@@ -158,66 +225,52 @@ ButtonConfigGui::ButtonConfigGui(GladeSearchpath* gladeSearchPath, GtkBox* box, 
 void ButtonConfigGui::loadSettings() {
     ButtonConfig* cfg = settings->getButtonConfig(button);
 
-    GtkTreeModel* model = gtk_combo_box_get_model(GTK_COMBO_BOX(cbTool));
-    GtkTreeIter iter;
+    GListModel* model = gtk_drop_down_get_model(GTK_DROP_DOWN(cbTool));
+    guint nItems = model ? g_list_model_get_n_items(model) : 0;
 
-    if (!gtk_tree_model_get_iter_first(model, &iter)) {
-        return;
-    }
-
-    GValue value = {0};
-    int i = 0;
-
-    gtk_combo_box_set_active(GTK_COMBO_BOX(cbTool), 0);
-
-    do {
-        gtk_tree_model_get_value(model, &iter, 2, &value);
-
-        int action = g_value_get_int(&value);
-
-        if (action == cfg->action) {
-            gtk_combo_box_set_active(GTK_COMBO_BOX(cbTool), i);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(cbTool), 0);
+    for (guint i = 0; i < nItems; ++i) {
+        xoj::util::GObjectSPtr<XojToolItem> item(XOJ_TOOL_ITEM(g_list_model_get_item(model, i)), xoj::util::adopt);
+        if (item->action == cfg->action) {
+            gtk_drop_down_set_selected(GTK_DROP_DOWN(cbTool), i);
             break;
         }
+    }
 
-        i++;
-        g_value_unset(&value);
-    } while (gtk_tree_model_iter_next(model, &iter));
-
-    // select thickness in combo box
-    gtk_combo_box_set_active(GTK_COMBO_BOX(cbThickness), 0);
+    // select thickness in dropdown
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(cbThickness), 0);
     for (auto const& size: toolSizeIndexMap) {
         if (size.second == cfg->size) {
-            gtk_combo_box_set_active(GTK_COMBO_BOX(cbThickness), size.first);
+            gtk_drop_down_set_selected(GTK_DROP_DOWN(cbThickness), static_cast<guint>(size.first));
         }
     }
 
     GdkRGBA color = Util::rgb_to_GdkRGBA(cfg->color.value_or(Colors::black));
-    gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(colorButton), &color);
+    gtk_color_dialog_button_set_rgba(GTK_COLOR_DIALOG_BUTTON(colorButton), &color);
 
-    gtk_combo_box_set_active(GTK_COMBO_BOX(cbColor), cfg->color.has_value() ? 1 : 0);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(cbColor), cfg->color.has_value() ? 1 : 0);
 
-    gtk_combo_box_set_active(GTK_COMBO_BOX(this->cbDrawingType), cfg->drawingType);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(this->cbDrawingType), static_cast<guint>(cfg->drawingType));
 
     if (cfg->eraserMode == ERASER_TYPE_DEFAULT) {
-        gtk_combo_box_set_active(GTK_COMBO_BOX(cbEraserType), 1);
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(cbEraserType), 1);
     } else if (cfg->eraserMode == ERASER_TYPE_WHITEOUT) {
-        gtk_combo_box_set_active(GTK_COMBO_BOX(cbEraserType), 2);
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(cbEraserType), 2);
     } else if (cfg->eraserMode == ERASER_TYPE_DELETE_STROKE) {
-        gtk_combo_box_set_active(GTK_COMBO_BOX(cbEraserType), 3);
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(cbEraserType), 3);
     } else {
-        gtk_combo_box_set_active(GTK_COMBO_BOX(cbEraserType), 0);
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(cbEraserType), 0);
     }
 
-    gtk_combo_box_set_active(GTK_COMBO_BOX(cbStrokeType), cfg->strokeType);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(cbStrokeType), static_cast<guint>(cfg->strokeType));
 
     if (withDevice) {
-        gtk_combo_box_set_active(GTK_COMBO_BOX(cbDevice), 0);
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(cbDevice), 0);
 
-        int i = 1;
+        guint i = 1;
         for (InputDevice const& dev: this->deviceList) {
             if (cfg->device == dev.getName()) {
-                gtk_combo_box_set_active(GTK_COMBO_BOX(cbDevice), i);
+                gtk_drop_down_set_selected(GTK_DROP_DOWN(cbDevice), i);
                 break;
             }
 
@@ -231,35 +284,29 @@ void ButtonConfigGui::loadSettings() {
 }
 
 void ButtonConfigGui::saveSettings() {
-    GtkTreeIter iter;
-    gtk_combo_box_get_active_iter(GTK_COMBO_BOX(cbTool), &iter);
+    auto* item = XOJ_TOOL_ITEM(gtk_drop_down_get_selected_item(GTK_DROP_DOWN(cbTool)));
+    ToolType action = item ? item->action : TOOL_NONE;
 
-    GValue value = {0};
-    GtkTreeModel* model = gtk_combo_box_get_model(GTK_COMBO_BOX(cbTool));
-    gtk_tree_model_get_value(model, &iter, 2, &value);
-
-    auto action = static_cast<ToolType>(g_value_get_int(&value));
     ButtonConfig* cfg = settings->getButtonConfig(button);
     cfg->action = action;
 
-    int thickness = gtk_combo_box_get_active(GTK_COMBO_BOX(cbThickness));
+    int thickness = static_cast<int>(gtk_drop_down_get_selected(GTK_DROP_DOWN(cbThickness)));
     if (toolSizeIndexMap.count(thickness) == 0) {
         cfg->size = TOOL_SIZE_NONE;
     } else {
         cfg->size = toolSizeIndexMap[thickness];
     }
 
-    if (gtk_combo_box_get_active(GTK_COMBO_BOX(cbColor)) != 1) {
+    if (gtk_drop_down_get_selected(GTK_DROP_DOWN(cbColor)) != 1) {
         cfg->color = std::nullopt;
     } else {
-        GdkRGBA color;
-        gtk_color_chooser_get_rgba(GTK_COLOR_CHOOSER(colorButton), &color);
-        cfg->color = Util::GdkRGBA_to_argb(color);
+        const GdkRGBA* color = gtk_color_dialog_button_get_rgba(GTK_COLOR_DIALOG_BUTTON(colorButton));
+        cfg->color = color ? Util::GdkRGBA_to_argb(*color) : Colors::black;
     }
 
-    cfg->drawingType = static_cast<DrawingType>(gtk_combo_box_get_active(GTK_COMBO_BOX(this->cbDrawingType)));
+    cfg->drawingType = static_cast<DrawingType>(gtk_drop_down_get_selected(GTK_DROP_DOWN(this->cbDrawingType)));
 
-    int eraserMode = gtk_combo_box_get_active(GTK_COMBO_BOX(this->cbEraserType));
+    guint eraserMode = gtk_drop_down_get_selected(GTK_DROP_DOWN(this->cbEraserType));
 
     if (eraserMode == 1) {
         cfg->eraserMode = ERASER_TYPE_DEFAULT;
@@ -271,37 +318,36 @@ void ButtonConfigGui::saveSettings() {
         cfg->eraserMode = ERASER_TYPE_NONE;
     }
 
-    cfg->strokeType = static_cast<StrokeType>(gtk_combo_box_get_active(GTK_COMBO_BOX(this->cbStrokeType)));
+    cfg->strokeType = static_cast<StrokeType>(gtk_drop_down_get_selected(GTK_DROP_DOWN(this->cbStrokeType)));
 
     if (this->withDevice) {
-        size_t dev = static_cast<size_t>(gtk_combo_box_get_active(GTK_COMBO_BOX(cbDevice)) - 1);
-        cfg->device = (dev < 0 || this->deviceList.size() <= dev) ? "" : this->deviceList[dev].getName();
+        guint selectedDev = gtk_drop_down_get_selected(GTK_DROP_DOWN(cbDevice));
+        cfg->device = (selectedDev == 0 || selectedDev == GTK_INVALID_LIST_POSITION ||
+                       selectedDev - 1 >= this->deviceList.size()) ?
+                              "" :
+                              this->deviceList[selectedDev - 1].getName();
         cfg->disableDrawing = gtk_check_button_get_active(GTK_CHECK_BUTTON(cbDisableDrawing));
     }
 
     settings->customSettingsChanged();
 }
 
-void ButtonConfigGui::cbSelectCallback(GtkComboBox*, ButtonConfigGui* gui) { gui->enableDisableTools(); }
+void ButtonConfigGui::cbSelectCallback(GObject*, GParamSpec*, ButtonConfigGui* gui) { gui->enableDisableTools(); }
 
-void ButtonConfigGui::cbColorCallback(GtkComboBox*, ButtonConfigGui* gui) { gui->enableDisableTools(); }
+void ButtonConfigGui::cbColorCallback(GObject*, GParamSpec*, ButtonConfigGui* gui) { gui->enableDisableTools(); }
 
 void ButtonConfigGui::enableDisableTools() {
-    GtkTreeIter iter;
-    if (!gtk_combo_box_get_active_iter(GTK_COMBO_BOX(cbTool), &iter)) {
+    auto* item = XOJ_TOOL_ITEM(gtk_drop_down_get_selected_item(GTK_DROP_DOWN(cbTool)));
+    if (!item) {
         return;
     }
-    GtkTreeModel* model = gtk_combo_box_get_model(GTK_COMBO_BOX(cbTool));
-
-    GValue value = {0};
-    gtk_tree_model_get_value(model, &iter, 2, &value);
-    auto action = static_cast<ToolType>(g_value_get_int(&value));
+    ToolType action = item->action;
 
     gtk_widget_set_visible(cbThickness, action != TOOL_NONE && xoj::tool::hasCapability(action, TOOL_CAP_SIZE));
     bool hasColor = action != TOOL_NONE && xoj::tool::hasCapability(action, TOOL_CAP_COLOR);
     gtk_widget_set_visible(cbColor, hasColor);
     gtk_widget_set_visible(colorButton, hasColor);
-    gtk_widget_set_sensitive(colorButton, gtk_combo_box_get_active(GTK_COMBO_BOX(cbColor)) == 1);
+    gtk_widget_set_sensitive(colorButton, gtk_drop_down_get_selected(GTK_DROP_DOWN(cbColor)) == 1);
     gtk_widget_set_visible(cbDrawingType, action != TOOL_NONE && xoj::tool::hasCapability(action, TOOL_CAP_RECTANGLE));
     gtk_widget_set_visible(cbEraserType, action == TOOL_ERASER);
     gtk_widget_set_visible(cbStrokeType, action == TOOL_PEN);
