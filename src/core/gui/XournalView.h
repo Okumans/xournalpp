@@ -30,6 +30,8 @@
 #include "model/DocumentListener.h"        // for DocumentListener
 #include "pdf/base/XojPdfPage.h"           // for XojPdfRectangle
 #include "util/Util.h"                     // for npos
+#include "util/raii/GObjectSPtr.h"
+#include "util/raii/GSourceURef.h"
 
 class Control;
 class XournalppCursor;
@@ -50,7 +52,7 @@ class Rectangle;
 
 class XournalView: public DocumentListener, public ZoomListener {
 public:
-    XournalView(GtkWidget* parent, Control* control, ScrollHandling* scrollHandling);
+    XournalView(GtkScrolledWindow* parent, Control* control, ScrollHandling* scrollHandling);
     ~XournalView() override;
 
 public:
@@ -187,7 +189,7 @@ private:
      */
     ScrollHandling* scrollHandling = nullptr;
 
-    GtkWidget* widget = nullptr;
+    xoj::util::WidgetSPtr widget;
     bool spacePanHeld = false;
     GtkWidget* widthPopover = nullptr;
     guint widthPopoverTimeout = 0;
@@ -209,7 +211,7 @@ private:
     /**
      * Memory cleanup timeout
      */
-    guint cleanupTimeout = std::numeric_limits<guint>::max();
+    xoj::util::GSourceURef cleanupTimeout;
 
     /**
      * Debounced preload timeout. Surrounding pages are rendered after scrolling settles so that

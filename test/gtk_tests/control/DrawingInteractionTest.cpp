@@ -64,14 +64,14 @@ protected:
         paths.addSearchDirectory(fs::path(PROJECT_SOURCE_DIR) / "ui");
         app = gtk_application_new("com.github.xournalpp.DrawingInteractionTest", G_APPLICATION_NON_UNIQUE);
         ASSERT_TRUE(g_application_register(G_APPLICATION(app), nullptr, nullptr));
-        control = std::make_unique<Control>(G_APPLICATION(app), &paths, true);
+        control = std::make_unique<Control>(G_APPLICATION(app), &paths);
         control->getSettings()->setAutosaveEnabled(false);
         control->getSettings()->setDrawDirModsEnabled(false);
         control->getSettings()->setSnapGrid(false);
         control->getSettings()->setSnapRotation(false);
         control->getSettings()->setStrokeFilterEnabled(false);
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
-        control->initWindow(window.get());
+        control->initWindow(window.get(), true);
         window->populate(&paths);
         control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         page = control->getCurrentPage();
