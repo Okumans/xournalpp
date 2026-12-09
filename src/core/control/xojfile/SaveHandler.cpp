@@ -190,7 +190,8 @@ void SaveHandler::visitImage(XmlImageNode* image, const Image* i) {
     if (i->hasData() && !isBmp(*i)) {
         image->setImageData(std::string(i->getBinaryData()));
     } else {
-        image->setImage(i->getImage());
+        auto surface = i->getImage();
+        image->setImage(surface.get());
     }
 }
 

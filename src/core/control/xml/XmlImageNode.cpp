@@ -16,14 +16,20 @@ XmlImageNode::~XmlImageNode() {
 }
 
 void XmlImageNode::setImage(cairo_surface_t* img) {
+    this->imageData.clear();
     if (this->img) {
         cairo_surface_destroy(this->img);
     }
     this->img = cairo_surface_reference(img);
-    this->imageData.clear();
 }
 
-void XmlImageNode::setImageData(std::string data) { this->imageData = std::move(data); }
+void XmlImageNode::setImageData(std::string data) {
+    if (this->img) {
+        cairo_surface_destroy(this->img);
+        this->img = nullptr;
+    }
+    this->imageData = std::move(data);
+}
 
 void XmlImageNode::writeOut(OutputStream* out) {
     out->write("<");

@@ -227,6 +227,155 @@ TEST_F(DrawingInteractionTest, smartSelectTextCursorStaysInsideTheEditor) {
     expectCursor("default");
 }
 
+TEST_F(DrawingInteractionTest, shiftLocksSelectionMovementAndModifiersUpdateWithoutPointerMotion) {
+    auto* view = window->getXournal();
+    for (double zoom: {0.5, 1.0, 2.0}) {
+        SCOPED_TRACE(zoom);
+        control->getZoomControl()->setZoom(zoom);
+        auto stroke = std::make_unique<Stroke>();
+        stroke->setWidth(2);
+        stroke->addPoint(Point(100, 100));
+        stroke->addPoint(Point(200, 200));
+        auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
+                                                                     view->getViewFor(0), std::move(stroke));
+        view->setSelection(selection.release());
+        auto* selected = view->getSelection();
+        const auto start = selected->getSnappedBounds();
+        selected->mouseDown(CURSOR_SELECTION_MOVE, 150 * zoom, 150 * zoom);
+        selected->mouseMove(180 * zoom, 160 * zoom, false, true);
+        EXPECT_NEAR(selected->getSnappedBounds().x, start.x + 30, 1e-8);
+        EXPECT_NEAR(selected->getSnappedBounds().y, start.y, 1e-8);
+        selected->mouseMove(160 * zoom, 230 * zoom, false, true);
+        EXPECT_NEAR(selected->getSnappedBounds().x, start.x + 10, 1e-8);
+        EXPECT_NEAR(selected->getSnappedBounds().y, start.y, 1e-8);
+        ASSERT_TRUE(view->onKeyReleaseEvent(key(GDK_KEY_Shift_L, GDK_SHIFT_MASK)));
+        EXPECT_NEAR(selected->getSnappedBounds().x, start.x + 10, 1e-8);
+        EXPECT_NEAR(selected->getSnappedBounds().y, start.y + 80, 1e-8);
+        ASSERT_TRUE(view->onKeyPressEvent(key(GDK_KEY_Shift_L)));
+        EXPECT_NEAR(selected->getSnappedBounds().x, start.x, 1e-8);
+        EXPECT_NEAR(selected->getSnappedBounds().y, start.y + 80, 1e-8);
+        selected->mouseMove(90 * zoom, 120 * zoom, false, true);
+        EXPECT_NEAR(selected->getSnappedBounds().x, start.x, 1e-8);
+        EXPECT_NEAR(selected->getSnappedBounds().y, start.y - 30, 1e-8);
+        selected->mouseUp();
+        const auto secondStart = selected->getSnappedBounds();
+        selected->mouseDown(CURSOR_SELECTION_MOVE, 150 * zoom, 120 * zoom);
+        selected->mouseMove(180 * zoom, 130 * zoom, false, true);
+        EXPECT_NEAR(selected->getSnappedBounds().x, secondStart.x + 30, 1e-8);
+        EXPECT_NEAR(selected->getSnappedBounds().y, secondStart.y, 1e-8);
+        selected->mouseUp();
+        control->clearSelection();
+    }
+}
+
+TEST_F(DrawingInteractionTest, shiftMovementPreservesTheLockedCoordinateWithGridSnappingAndAlt) {
+    auto* view = window->getXournal();
+    auto stroke = std::make_unique<Stroke>();
+    stroke->setWidth(2);
+    stroke->addPoint(Point(103, 107));
+    stroke->addPoint(Point(203, 207));
+    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
+                                                                 view->getViewFor(0), std::move(stroke));
+    view->setSelection(selection.release());
+    auto* selected = view->getSelection();
+    const auto start = selected->getSnappedBounds();
+    control->getSettings()->setSnapGridSize(20);
+    control->getSettings()->setSnapGridTolerance(1);
+    control->getSettings()->setSnapGrid(true);
+    selected->mouseDown(CURSOR_SELECTION_MOVE, start.x + 5, start.y + 5);
+    ASSERT_TRUE(view->onKeyPressEvent(key(GDK_KEY_Shift_L)));
+    EXPECT_NEAR(selected->getSnappedBounds().x, start.x, 1e-8);
+    EXPECT_NEAR(selected->getSnappedBounds().y, start.y, 1e-8);
+    selected->mouseMove(start.x + 41, start.y + 12, false, true);
+    EXPECT_NEAR(std::remainder(selected->getSnappedBounds().x, 20), 0, 1e-8);
+    EXPECT_NEAR(selected->getSnappedBounds().y, start.y, 1e-8);
+    ASSERT_TRUE(view->onKeyPressEvent(key(GDK_KEY_Alt_L, GDK_SHIFT_MASK)));
+    EXPECT_NEAR(selected->getSnappedBounds().x, start.x + 36, 1e-8);
+    EXPECT_NEAR(selected->getSnappedBounds().y, start.y, 1e-8);
+    ASSERT_TRUE(view->onKeyReleaseEvent(key(GDK_KEY_Alt_L, GdkModifierType(GDK_SHIFT_MASK | GDK_MOD1_MASK))));
+    EXPECT_NEAR(std::remainder(selected->getSnappedBounds().x, 20), 0, 1e-8);
+    EXPECT_NEAR(selected->getSnappedBounds().y, start.y, 1e-8);
+    selected->mouseUp();
+}
+
+TEST_F(DrawingInteractionTest, smartSelectShiftMovementUsesDisplayCoordinatesAndSupportsUndo) {
+    control->selectTool(TOOL_SMART_SELECT);
+    control->getZoomControl()->setZoom(2);
+    auto stroke = std::make_unique<Stroke>();
+    stroke->setWidth(2);
+    stroke->addPoint(Point(100, 100));
+    stroke->addPoint(Point(200, 200));
+    page->getSelectedLayer()->addElement(std::move(stroke));
+    auto* view = window->getXournal();
+    auto* pageView = view->getViewFor(0);
+    auto* pointer = gdk_seat_get_pointer(gdk_display_get_default_seat(gtk_widget_get_display(view->getWidget())));
+    InjectedMouse mouse(GTK_XOURNAL(view->getWidget())->input);
+    const auto pagePosition = pageView->getPixelPosition();
+    InputEvent event;
+    event.device = pointer;
+    event.deviceClass = INPUT_DEVICE_MOUSE;
+    event.deviceId = DeviceId(pointer);
+    event.button = 1;
+    event.timestamp = 1000;
+    event.absolute = {260, 260};
+    event.relative = {double(pagePosition.x + 260), double(pagePosition.y + 260)};
+    event.type = BUTTON_PRESS_EVENT;
+    mouse.press(event);
+    ASSERT_NE(view->getSelection(), nullptr);
+    const auto start = view->getSelection()->getSnappedBounds();
+    event.type = MOTION_EVENT;
+    event.state = GDK_SHIFT_MASK;
+    event.absolute = {360, 290};
+    event.relative = {double(pagePosition.x + 360), double(pagePosition.y + 290)};
+    mouse.move(event);
+    EXPECT_NEAR(view->getSelection()->getSnappedBounds().x, start.x + 50, 1e-8);
+    EXPECT_NEAR(view->getSelection()->getSnappedBounds().y, start.y, 1e-8);
+    event.type = BUTTON_RELEASE_EVENT;
+    mouse.release(event);
+    control->clearSelection();
+    ASSERT_TRUE(control->getUndoRedoHandler()->canUndo());
+    control->getUndoRedoHandler()->undo();
+    auto elements = page->getSelectedLayer()->getElementsView();
+    ASSERT_EQ(elements.size(), 1);
+    const auto* restored = dynamic_cast<const Stroke*>(elements.front());
+    ASSERT_NE(restored, nullptr);
+    EXPECT_NEAR(restored->getPoint(0).x, 100, 1e-8);
+    EXPECT_NEAR(restored->getPoint(0).y, 100, 1e-8);
+    control->getUndoRedoHandler()->redo();
+    const auto redoneElements = page->getSelectedLayer()->getElementsView();
+    const auto* moved = dynamic_cast<const Stroke*>(redoneElements.front());
+    ASSERT_NE(moved, nullptr);
+    EXPECT_NEAR(moved->getPoint(0).x, 150, 1e-8);
+    EXPECT_NEAR(moved->getPoint(0).y, 100, 1e-8);
+}
+
+TEST_F(DrawingInteractionTest, smartSelectShiftRectangleStillAddsToTheExistingSelection) {
+    control->selectTool(TOOL_SMART_SELECT);
+    auto* view = window->getXournal();
+    auto* pageView = view->getViewFor(0);
+    auto first = std::make_unique<Stroke>();
+    first->addPoint(Point(100, 100));
+    first->addPoint(Point(150, 150));
+    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
+                                                                 pageView, std::move(first));
+    view->setSelection(selection.release());
+    auto second = std::make_unique<Stroke>();
+    second->addPoint(Point(300, 300));
+    second->addPoint(Point(350, 350));
+    page->getSelectedLayer()->addElement(std::move(second));
+    auto press = pos(280, 280, GDK_SHIFT_MASK);
+    press.deviceId =
+            DeviceId(gdk_seat_get_pointer(gdk_display_get_default_seat(gtk_widget_get_display(view->getWidget()))));
+    pageView->onButtonPressEvent(press);
+    auto drag = press;
+    drag.x = 370;
+    drag.y = 370;
+    pageView->onMotionNotifyEvent(drag);
+    pageView->onButtonReleaseEvent(drag);
+    ASSERT_NE(view->getSelection(), nullptr);
+    EXPECT_EQ(view->getSelection()->getElementsView().size(), 2);
+}
+
 TEST_F(DrawingInteractionTest, rectangleModifiersChangeTheLivePreview) {
     RectangleHandler shape(control.get(), page);
     shape.onButtonPressEvent(pos(100, 100), 1);

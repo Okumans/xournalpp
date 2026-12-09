@@ -322,6 +322,8 @@ void EditSelectionContents::deleteViewBuffer() {
     }
 }
 
+void EditSelectionContents::invalidateRenderBuffer() { this->deleteViewBuffer(); }
+
 InsertionOrder EditSelectionContents::makeMoveEffective(const xoj::util::Rectangle<double>& bounds,
                                                         const xoj::util::Rectangle<double>& snappedBounds) {
     double fx = bounds.width / this->originalBounds.width;

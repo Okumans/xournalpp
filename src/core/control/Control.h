@@ -58,6 +58,7 @@ class PluginController;
 class Document;
 class EditSelection;
 class Element;
+class Image;
 class MainWindow;
 class ObjectInputStream;
 class ScrollHandler;
@@ -358,6 +359,7 @@ public:
     void clipboardPasteEnabled(bool enabled) override;
     void clipboardPasteText(std::string text) override;
     void clipboardPasteImage(GdkPixbuf* img) override;
+    void clipboardPasteImageData(std::string data) override;
     void clipboardPasteXournal(ObjectInputStream& in) override;
     void deleteSelection() override;
 
@@ -394,6 +396,8 @@ protected:
     void saveImpl(bool saveAs, std::function<void(bool)> callback);
 
 private:
+    void pasteImage(std::unique_ptr<Image> image);
+
     struct GuiLoadBenchmark {
         gint64 startedUs;
         fs::path filepath;

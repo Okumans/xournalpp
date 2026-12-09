@@ -24,7 +24,10 @@ XojExportHandler::XojExportHandler() = default;
 
 XojExportHandler::~XojExportHandler() = default;
 
-void XojExportHandler::visitImage(XmlImageNode* image, const Image* i) { image->setImage(i->getImage()); }
+void XojExportHandler::visitImage(XmlImageNode* image, const Image* i) {
+    auto surface = i->getImage();
+    image->setImage(surface.get());
+}
 
 /**
  * Export the fill attributes

@@ -22,6 +22,8 @@
 
 using xoj::util::Rectangle;
 
+static xoj::util::CairoSurfaceSPtr bufferFromPixbuf(GdkPixbuf* img);
+
 Image::Image(): RectangularElement(ELEMENT_IMAGE) {}
 
 Image::~Image() {
@@ -35,8 +37,21 @@ auto Image::clone() const -> ElementPtr {
     auto img = std::make_unique<Image>();
     static_cast<RectangularElement&>(*img) = *this;
 
-    img->data = this->data;
-    img->image = this->image;
+    {
+        std::lock_guard lock(this->frameMutex);
+        img->data = this->data;
+        img->image = this->image;
+        img->animation = this->animation;
+        G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+        if (img->animation) {
+            img->animationIter.reset(gdk_pixbuf_animation_get_iter(img->animation.get(), nullptr), xoj::util::adopt);
+            GdkPixbuf* pixbuf = gdk_pixbuf_animation_iter_get_pixbuf(img->animationIter.get());
+            img->image = bufferFromPixbuf(pixbuf);
+            const int delay = gdk_pixbuf_animation_iter_get_delay_time(img->animationIter.get());
+            img->animationDeadlineUs = delay >= 0 ? g_get_monotonic_time() + delay * 1000LL : 0;
+        }
+        G_GNUC_END_IGNORE_DEPRECATIONS
+    }
 
     return img;
 }
@@ -44,7 +59,11 @@ auto Image::clone() const -> ElementPtr {
 void Image::setImage(std::string_view data) { setImage(std::string(data)); }
 
 void Image::setImage(std::string&& data) {
+    std::lock_guard lock(this->frameMutex);
     this->image.reset();
+    this->animation.reset();
+    this->animationIter.reset();
+    this->animationDeadlineUs = 0;
     this->data = std::move(data);
 
     if (this->format) {
@@ -74,7 +93,9 @@ void Image::setImage(std::string&& data) {
     if (!this->format) {
         this->format = gdk_pixbuf_loader_get_format(loader.get());
     }
-    xoj_assert_message(this->format != nullptr, "could not parse the image format!");
+    if (!this->format) {
+        return;
+    }
 
     // the format is owned by the pixbuf, so create a copy
     this->format = gdk_pixbuf_format_copy(this->format);
@@ -97,6 +118,10 @@ static xoj::util::CairoSurfaceSPtr bufferFromPixbuf(GdkPixbuf* img) {
 }
 
 void Image::setImage(GdkPixbuf* img) {
+    std::lock_guard lock(this->frameMutex);
+    this->animation.reset();
+    this->animationIter.reset();
+    this->animationDeadlineUs = 0;
     this->naturalSize = xoj::util::Size<double>(gdk_pixbuf_get_width(img), gdk_pixbuf_get_height(img));
     this->image = bufferFromPixbuf(img);
 
@@ -109,6 +134,7 @@ void Image::setImage(GdkPixbuf* img) {
 }
 
 auto Image::renderBuffer() const -> std::optional<std::string> {
+    std::lock_guard lock(this->frameMutex);
     xoj_assert_message(data.length() > 0, "image has no data, cannot render it!");
     if (this->image) {
         // Already rendered
@@ -129,7 +155,7 @@ auto Image::renderBuffer() const -> std::optional<std::string> {
                              gint maxWidth = floor_cast<gint>(maxHeight * ratio);
                              g_warning("Trying to open an image too big %d x %d. Resizing it to %d x %d", width, height,
                                        maxWidth, maxHeight);
-                             gdk_pixbuf_loader_set_size(self, maxHeight, maxWidth);
+                             gdk_pixbuf_loader_set_size(self, maxWidth, maxHeight);
                          }
                      }),
                      nullptr);
@@ -139,7 +165,7 @@ auto Image::renderBuffer() const -> std::optional<std::string> {
     if (!success) {
         if (err != nullptr) {
             std::string msg = std::string(_("Failed to load image")) + "\n" + _("Error: ") + err->message;
-            g_free(err);
+            g_error_free(err);
             return msg;
         } else {
             return std::string(_("Failed to load image")) + "\n" + _("Unrecoverable error");
@@ -149,30 +175,91 @@ auto Image::renderBuffer() const -> std::optional<std::string> {
     if (!success) {
         if (err != nullptr) {
             std::string msg = std::string(_("Failed to close image stream")) + "\n" + _("Error: ") + err->message;
-            g_free(err);
+            g_error_free(err);
             return msg;
         } else {
             return std::string(_("Failed to close image stream")) + "\n" + _("Unrecoverable error");
         }
     }
 
-    GdkPixbuf* tmp = gdk_pixbuf_loader_get_pixbuf(loader.get());  // Owned by the GdkPixbufLoader
-    xoj_assert(tmp != nullptr);
-    xoj::util::GObjectSPtr<GdkPixbuf> pixbuf(gdk_pixbuf_apply_embedded_orientation(tmp), xoj::util::adopt);
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    GdkPixbufAnimation* loadedAnimation = gdk_pixbuf_loader_get_animation(loader.get());
+    if (loadedAnimation && !gdk_pixbuf_animation_is_static_image(loadedAnimation)) {
+        this->animation.reset(loadedAnimation, xoj::util::ref);
+        this->animationIter.reset(gdk_pixbuf_animation_get_iter(this->animation.get(), nullptr), xoj::util::adopt);
+        GdkPixbuf* pixbuf = gdk_pixbuf_animation_iter_get_pixbuf(this->animationIter.get());
+        this->naturalSize = xoj::util::Size<double>(gdk_pixbuf_animation_get_width(this->animation.get()),
+                                                    gdk_pixbuf_animation_get_height(this->animation.get()));
+        this->image = bufferFromPixbuf(pixbuf);
+        const int delay = gdk_pixbuf_animation_iter_get_delay_time(this->animationIter.get());
+        this->animationDeadlineUs = delay >= 0 ? g_get_monotonic_time() + delay * 1000LL : 0;
+    } else {
+        GdkPixbuf* tmp = gdk_pixbuf_loader_get_pixbuf(loader.get());  // Owned by the GdkPixbufLoader
+        xoj_assert(tmp != nullptr);
+        xoj::util::GObjectSPtr<GdkPixbuf> pixbuf(gdk_pixbuf_apply_embedded_orientation(tmp), xoj::util::adopt);
 
-    this->naturalSize =
-            xoj::util::Size<double>(gdk_pixbuf_get_width(pixbuf.get()), gdk_pixbuf_get_height(pixbuf.get()));
-
-    this->image = bufferFromPixbuf(pixbuf.get());
+        this->naturalSize =
+                xoj::util::Size<double>(gdk_pixbuf_get_width(pixbuf.get()), gdk_pixbuf_get_height(pixbuf.get()));
+        this->image = bufferFromPixbuf(pixbuf.get());
+    }
+    G_GNUC_END_IGNORE_DEPRECATIONS
     return std::nullopt;
 }
 
-auto Image::getImage() const -> cairo_surface_t* {
+auto Image::getImage() const -> xoj::util::raii::CairoSurfaceSPtr {
     if (auto opt = renderBuffer(); opt.has_value()) {
         // An error occurred
         g_warning("%s", opt->c_str());
     }
-    return this->image.get();
+    std::lock_guard lock(this->frameMutex);
+    return this->image;
+}
+
+bool Image::isAnimated() const {
+    std::lock_guard lock(this->frameMutex);
+    return this->animationIter != nullptr;
+}
+
+int Image::getAnimationDelay() const {
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    std::lock_guard lock(this->frameMutex);
+    if (!this->animationIter) {
+        return -1;
+    }
+    const int delay = gdk_pixbuf_animation_iter_get_delay_time(this->animationIter.get());
+    if (delay < 0) {
+        return delay;
+    }
+    if (this->animationDeadlineUs == 0) {
+        this->animationDeadlineUs = g_get_monotonic_time() + delay * 1000LL;
+    }
+    const gint64 remainingUs = this->animationDeadlineUs - g_get_monotonic_time();
+    return remainingUs <= 0 ? 0 : static_cast<int>((remainingUs + 999) / 1000);
+    G_GNUC_END_IGNORE_DEPRECATIONS
+}
+
+auto Image::advanceAnimation() const -> std::pair<bool, int> {
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    std::lock_guard lock(this->frameMutex);
+    if (!this->animationIter) {
+        return {false, -1};
+    }
+
+    const bool changed = gdk_pixbuf_animation_iter_advance(this->animationIter.get(), nullptr);
+    const int delay = gdk_pixbuf_animation_iter_get_delay_time(this->animationIter.get());
+    if (changed) {
+        this->image = bufferFromPixbuf(gdk_pixbuf_animation_iter_get_pixbuf(this->animationIter.get()));
+        this->animationDeadlineUs = delay >= 0 ? g_get_monotonic_time() + delay * 1000LL : 0;
+    }
+    if (delay < 0) {
+        return {changed, delay};
+    }
+    if (this->animationDeadlineUs == 0) {
+        this->animationDeadlineUs = g_get_monotonic_time() + delay * 1000LL;
+    }
+    const gint64 remainingUs = this->animationDeadlineUs - g_get_monotonic_time();
+    return {changed, remainingUs <= 0 ? 0 : static_cast<int>((remainingUs + 999) / 1000)};
+    G_GNUC_END_IGNORE_DEPRECATIONS
 }
 
 void Image::serialize(ObjectOutputStream& out) const {
@@ -190,8 +277,14 @@ void Image::readSerialized(ObjectInputStream& in) {
 
     this->RectangularElement::readSerialized(in);
 
-    this->image.reset();
-    this->data = in.readImage();
+    {
+        std::lock_guard lock(this->frameMutex);
+        this->image.reset();
+        this->animation.reset();
+        this->animationIter.reset();
+        this->animationDeadlineUs = 0;
+        this->data = in.readImage();
+    }
 
     in.endObject();
     this->calcSize();

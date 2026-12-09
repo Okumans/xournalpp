@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstddef>      // for size_t
+#include <mutex>        // for mutex
 #include <optional>     // for optional
 #include <string>       // for string
 #include <string_view>  // for string_view
@@ -21,6 +22,7 @@
 #include <gdk-pixbuf/gdk-pixbuf.h>  // for GdkPixbufFormat, GdkPixbuf
 
 #include "util/raii/CairoWrappers.h"
+#include "util/raii/GObjectSPtr.h"
 
 #include "RectangularElement.h"
 
@@ -55,8 +57,12 @@ public:
     /// Returns std::nullopt on success, an error message on failure
     std::optional<std::string> renderBuffer() const;
 
-    /// Returns the internal surface that contains the rendered image data.
-    cairo_surface_t* getImage() const;
+    /// Returns a reference to the rendered image surface.
+    xoj::util::raii::CairoSurfaceSPtr getImage() const;
+
+    bool isAnimated() const;
+    int getAnimationDelay() const;
+    std::pair<bool, int> advanceAnimation() const;
 
     auto clone() const -> ElementPtr override;
 
@@ -84,6 +90,15 @@ private:
 private:
     /// Temporary surface used as a render buffer.
     mutable xoj::util::raii::CairoSurfaceSPtr image;
+
+    mutable std::mutex frameMutex;
+
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    mutable xoj::util::GObjectSPtr<GdkPixbufAnimation> animation;
+    mutable xoj::util::GObjectSPtr<GdkPixbufAnimationIter> animationIter;
+    G_GNUC_END_IGNORE_DEPRECATIONS
+
+    mutable gint64 animationDeadlineUs = 0;
 
     /// Image format information.
     mutable GdkPixbufFormat* format = nullptr;

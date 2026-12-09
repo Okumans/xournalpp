@@ -380,7 +380,7 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
         PositionInputData pos = this->getInputDataRelativeToCurrentPage(view, event);
 
         if (xournal->selection->isMoving()) {
-            selection->mouseMove(pos.x, pos.y, pos.isAltDown());
+            selection->mouseMove(pos.x, pos.y, pos.isAltDown(), pos.isShiftDown());
         } else if (!isShiftDown) {
             CursorSelectionType selType = selection->getSelectionTypeForPos(pos.x, pos.y, xournal->view->getZoom());
             xournal->view->getCursor()->setMouseSelectionType(selType);

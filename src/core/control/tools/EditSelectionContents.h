@@ -117,6 +117,7 @@ public:
      * paints the selection
      */
     void paint(cairo_t* cr, double x, double y, double rotation, double width, double height, double zoom);
+    void invalidateRenderBuffer();
 
     /// Applies the transformation to the selected elements, empties the selection and return the modified elements
     InsertionOrder makeMoveEffective(const xoj::util::Rectangle<double>& bounds,

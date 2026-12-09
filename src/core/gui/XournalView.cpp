@@ -4,6 +4,7 @@
 #include <iterator>   // for begin
 #include <memory>     // for unique_ptr, make_unique
 #include <optional>   // for optional
+#include <shared_mutex>
 #include <unordered_set>
 
 #include <gdk/gdk.h>         // for GdkEventKey, GDK_SHIF...
@@ -32,6 +33,8 @@
 #include "gui/widgets/XournalWidget.h"                  // for gtk_xournal_get_layout
 #include "model/Document.h"                             // for Document
 #include "model/Element.h"                              // for Element, ELEMENT_STROKE
+#include "model/Image.h"                                // for Image
+#include "model/Layer.h"                                // for Layer
 #include "model/PageRef.h"                              // for PageRef
 #include "model/Stroke.h"                               // for Stroke, StrokeTool::E...
 #include "model/XojPage.h"                              // for XojPage
@@ -59,6 +62,7 @@ constexpr int SMALL_MOVE_AMOUNT = 1;
 constexpr int LARGE_MOVE_AMOUNT = 10;
 constexpr double KEYBOARD_SCALE_STEP = 1.1;
 constexpr guint PRELOAD_DEBOUNCE_MILLISECONDS = 150;
+constexpr guint MIN_ANIMATION_FRAME_INTERVAL_MILLISECONDS = 33;
 
 std::pair<size_t, size_t> XournalView::preloadPageBounds(size_t page, size_t maxPage) {
     const size_t preloadBefore = this->control->getSettings()->getPreloadPagesBefore();
@@ -84,6 +88,17 @@ XournalView::XournalView(GtkScrolledWindow* parent, Control* control, ScrollHand
             gtk_xournal_new(this, inputContext, scrollHandling->getVertical(), scrollHandling->getHorizontal()),
             xoj::util::adopt);
 
+    g_signal_connect(this->widget.get(), "map", G_CALLBACK(+[](GtkWidget*, gpointer data) {
+                         static_cast<XournalView*>(data)->refreshAnimatedImages(true);
+                     }),
+                     this);
+    g_signal_connect(this->widget.get(), "unmap", G_CALLBACK(+[](GtkWidget*, gpointer data) {
+                         auto* view = static_cast<XournalView*>(data);
+                         view->stopAnimatedImages();
+                         view->animatedImages.clear();
+                         view->animationPageIndices.clear();
+                     }),
+                     this);
     gtk_scrolled_window_set_child(parent, this->widget.get());
 
 
@@ -107,6 +122,7 @@ XournalView::XournalView(GtkScrolledWindow* parent, Control* control, ScrollHand
 }
 
 XournalView::~XournalView() {
+    this->stopAnimatedImages();
     if (widthPopoverTimeout) {
         g_source_remove(widthPopoverTimeout);
     }
@@ -136,6 +152,166 @@ auto XournalView::preloadPagesTimer(XournalView* widget) -> gboolean {
         widget->cleanupBufferCache();
     }
     return G_SOURCE_REMOVE;
+}
+
+auto XournalView::animatedImagesTimer(XournalView* widget) -> void { widget->advanceVisibleAnimatedImages(); }
+
+void XournalView::stopAnimatedImages() {
+    if (this->animationTimeout != 0) {
+        g_source_remove(this->animationTimeout);
+        this->animationTimeout = 0;
+    }
+    this->animationTimeoutDeadlineUs = 0;
+}
+
+void XournalView::refreshAnimatedImages(bool rescanPages) {
+    if (!this->widget || !gtk_widget_get_mapped(this->widget.get())) {
+        this->stopAnimatedImages();
+        this->animatedImages.clear();
+        this->animationPageIndices.clear();
+        return;
+    }
+
+    const auto visiblePages = this->getLayout()->getVisiblePages();
+    if (rescanPages || visiblePages != this->animationPageIndices) {
+        std::vector<AnimatedImage> images;
+        std::shared_lock<Document> lock(*this->control->getDocument());
+
+        for (const size_t pageIndex: visiblePages) {
+            if (pageIndex >= this->viewPages.size()) {
+                continue;
+            }
+
+            XojPageView* view = this->viewPages[pageIndex].get();
+            PageRef page = view->getPage();
+            for (const Layer* layer: page->getLayersView()) {
+                if (!layer->isVisible()) {
+                    continue;
+                }
+                for (const Element* element: layer->getElementsView()) {
+                    if (element->getType() != ELEMENT_IMAGE) {
+                        continue;
+                    }
+
+                    auto* image = static_cast<const Image*>(element);
+                    if (image->isAnimated()) {
+                        images.push_back({view, image});
+                    }
+                }
+            }
+        }
+
+        this->animationPageIndices = visiblePages;
+        this->animatedImages = std::move(images);
+    }
+
+    this->animatedImages.erase(std::remove_if(this->animatedImages.begin(), this->animatedImages.end(),
+                                              [](const AnimatedImage& image) { return image.selection != nullptr; }),
+                               this->animatedImages.end());
+    if (EditSelection* selection = this->getSelection()) {
+        XojPageView* view = selection->getView();
+        for (const Element* element: selection->getElementsView()) {
+            if (element->getType() == ELEMENT_IMAGE) {
+                auto* image = static_cast<const Image*>(element);
+                if (image->isAnimated()) {
+                    this->animatedImages.push_back({view, image, selection});
+                }
+            }
+        }
+    }
+
+    this->scheduleAnimatedImagesTimer();
+}
+
+xoj::util::Rectangle<double> XournalView::animatedImageBounds(const AnimatedImage& animatedImage) const {
+    if (!animatedImage.selection) {
+        return animatedImage.image->getBoundingBox();
+    }
+
+    const auto bounds = animatedImage.selection->getBoundingBoxInView();
+    const auto position = animatedImage.view->getPixelPosition();
+    const double zoom = this->getZoom();
+    return {(bounds.x - position.x) / zoom, (bounds.y - position.y) / zoom, bounds.width / zoom, bounds.height / zoom};
+}
+
+void XournalView::scheduleAnimatedImagesTimer() {
+    if (!gtk_widget_get_mapped(this->widget.get()) || this->animatedImages.empty()) {
+        this->stopAnimatedImages();
+        return;
+    }
+
+    int nextDelay = std::numeric_limits<int>::max();
+    const XojPageView* lastView = nullptr;
+    std::unique_ptr<Rectangle<double>> visibleRect;
+    for (const auto& animatedImage: this->animatedImages) {
+        if (lastView != animatedImage.view) {
+            lastView = animatedImage.view;
+            visibleRect.reset(this->getVisibleRect(lastView));
+        }
+        if (!visibleRect || !this->animatedImageBounds(animatedImage).intersects(*visibleRect)) {
+            continue;
+        }
+
+        const int delay = animatedImage.image->getAnimationDelay();
+        if (delay >= 0) {
+            nextDelay = std::min(nextDelay, delay);
+        }
+    }
+
+    if (nextDelay == std::numeric_limits<int>::max()) {
+        this->stopAnimatedImages();
+        return;
+    }
+
+    const guint interval = static_cast<guint>(std::max<int>(nextDelay, MIN_ANIMATION_FRAME_INTERVAL_MILLISECONDS));
+    const gint64 deadline = g_get_monotonic_time() + static_cast<gint64>(interval) * 1000;
+    if (this->animationTimeout != 0 && this->animationTimeoutDeadlineUs <= deadline) {
+        return;
+    }
+
+    this->stopAnimatedImages();
+    this->animationTimeout = g_timeout_add_full(G_PRIORITY_LOW, interval,
+                                                xoj::util::wrap_for_once_v<animatedImagesTimer>, this, nullptr);
+    this->animationTimeoutDeadlineUs = deadline;
+}
+
+void XournalView::advanceVisibleAnimatedImages() {
+    this->animationTimeout = 0;
+    this->animationTimeoutDeadlineUs = 0;
+    if (!this->widget || !gtk_widget_get_mapped(this->widget.get())) {
+        this->animatedImages.clear();
+        this->animationPageIndices.clear();
+        return;
+    }
+
+    std::shared_lock<Document> lock(*this->control->getDocument());
+    const XojPageView* lastView = nullptr;
+    std::unique_ptr<Rectangle<double>> visibleRect;
+    for (const auto& animatedImage: this->animatedImages) {
+        if (lastView != animatedImage.view) {
+            lastView = animatedImage.view;
+            visibleRect.reset(this->getVisibleRect(lastView));
+        }
+        if (!visibleRect) {
+            continue;
+        }
+
+        const auto bounds = this->animatedImageBounds(animatedImage);
+        const bool changed = animatedImage.image->advanceAnimation().first;
+        if (changed) {
+            if (auto damage = bounds.intersects(*visibleRect); damage.has_value()) {
+                if (animatedImage.selection) {
+                    animatedImage.selection->invalidateRenderBuffer();
+                    animatedImage.view->repaintArea(damage->x, damage->y, damage->x + damage->width,
+                                                    damage->y + damage->height);
+                } else {
+                    animatedImage.view->rerenderRect(damage->x, damage->y, damage->width, damage->height);
+                }
+            }
+        }
+    }
+
+    this->scheduleAnimatedImagesTimer();
 }
 
 auto XournalView::preloadVisiblePages(std::uint64_t generation) -> void {
@@ -205,6 +381,7 @@ auto XournalView::scrollChanged() -> void {
     this->control->getScheduler()->cancelStalePreloadPages(generation);
     this->preloadVisiblePages(generation);
     this->schedulePreloadPages();
+    this->refreshAnimatedImages();
 }
 
 auto XournalView::cleanupBufferCache() -> void {
@@ -249,6 +426,10 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
         if (v->onKeyPressEvent(event)) {
             return true;
         }
+    }
+
+    if (auto* selection = getSelection(); selection && selection->onModifierKeyEvent(event, true)) {
+        return true;
     }
 
     auto keyval = event.keyval;
@@ -517,6 +698,10 @@ auto XournalView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
         }
     }
 
+    if (auto* selection = getSelection(); selection && selection->onModifierKeyEvent(event, false)) {
+        return true;
+    }
+
     return false;
 }
 
@@ -657,6 +842,7 @@ void XournalView::layerChanged(size_t page) {
     if (page != npos && page < this->viewPages.size()) {
         this->viewPages[page]->rerenderPage();
     }
+    this->refreshAnimatedImages(true);
 }
 
 void XournalView::getPasteTarget(double& x, double& y) const {
@@ -739,6 +925,7 @@ void XournalView::zoomChanged() {
     this->control->getScheduler()->blockRerenderZoom();
 
     gtk_widget_queue_draw(getWidget());
+    this->refreshAnimatedImages(true);
 }
 
 void XournalView::pageSizeChanged(size_t page) {
@@ -746,12 +933,14 @@ void XournalView::pageSizeChanged(size_t page) {
     if (page != npos && page < this->viewPages.size()) {
         this->viewPages[page]->rerenderPage(/* sizeChanged */ true);
     }
+    this->refreshAnimatedImages();
 }
 
 void XournalView::pageChanged(size_t page) {
     if (page != npos && page < this->viewPages.size()) {
         this->viewPages[page]->rerenderPage();
     }
+    this->refreshAnimatedImages(true);
 }
 
 void XournalView::pageDeleted(size_t page) {
@@ -766,6 +955,7 @@ void XournalView::pageDeleted(size_t page) {
     } else {
         control->getScrollHandler()->scrollToPage(currentPageNo);
     }
+    this->refreshAnimatedImages(true);
 }
 
 auto XournalView::getTextEditor() const -> TextEditor* {
@@ -792,6 +982,7 @@ void XournalView::pageInserted(size_t page) {
     // check which pages are visible and select the most visible page
     Layout* layout = this->getLayout();
     layout->updateVisibility();
+    this->refreshAnimatedImages(true);
 }
 
 auto XournalView::getZoom() const -> double { return control->getZoomControl()->getZoom(); }
@@ -813,6 +1004,7 @@ void XournalView::clearSelection() {
 
     getCursor()->setMouseSelectionType(CURSOR_SELECTION_NONE);
     control->getToolHandler()->setSelectionEditTools(false, false, false, false);
+    this->refreshAnimatedImages(true);
 }
 
 void XournalView::deleteSelection(EditSelection* sel) {
@@ -878,6 +1070,7 @@ void XournalView::setSelection(EditSelection* selection) {
     control->getToolHandler()->setSelectionEditTools(canChangeColor, canChangeSize, canChangeFill, canChangeLineStyle);
 
     repaintSelection();
+    this->refreshAnimatedImages(true);
 }
 
 void XournalView::repaintSelection(bool evenWithoutSelection) {
@@ -935,6 +1128,10 @@ void XournalView::documentChanged(DocumentChangeType type) {
     scheduler->lock();
     scheduler->removeAllJobs();
 
+    this->stopAnimatedImages();
+    this->animatedImages.clear();
+    this->animationPageIndices.clear();
+
     clearSelection();
 
     recreatePdfCache();
@@ -953,6 +1150,7 @@ void XournalView::documentChanged(DocumentChangeType type) {
 
     layoutPages();
     scrollTo(0);
+    this->refreshAnimatedImages(true);
 
     scheduler->unlock();
 }

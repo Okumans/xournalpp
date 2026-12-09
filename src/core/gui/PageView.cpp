@@ -906,7 +906,7 @@ auto XojPageView::onMotionNotifyEvent(const PositionInputData& pos) -> bool {
             }
         } else if (this->smartSelectState == SmartSelectState::ObjectMove) {
             if (auto* selection = this->xournal->getSelection(); selection && selection->isMoving()) {
-                selection->mouseMove(x, y, pos.isAltDown());
+                selection->mouseMove(pos.x, pos.y, pos.isAltDown(), pos.isShiftDown());
             }
         }
     } else if (this->imageSizeSelection) {

@@ -46,6 +46,7 @@ TEST(Image, testGetImageApplyOrientation) {
     // Test image now have the correct size - which is the image has been rotated.
     EXPECT_EQ(image.getNaturalSize(), rotatedImageSize);
     EXPECT_EQ(image.getNaturalSize(), xoj::util::Size<double>(130, 500));
-    EXPECT_EQ(xoj::util::Size<double>(cairo_image_surface_get_width(surface), cairo_image_surface_get_height(surface)),
+    EXPECT_EQ(xoj::util::Size<double>(cairo_image_surface_get_width(surface.get()),
+                                      cairo_image_surface_get_height(surface.get())),
               rotatedImageSize);
 }

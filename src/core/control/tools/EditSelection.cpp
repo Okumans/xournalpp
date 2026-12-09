@@ -10,6 +10,7 @@
 #include <utility>
 
 #include <gdk/gdk.h>  // for gdk_cairo_set_sour...
+#include <gdk/gdkkeysyms.h>
 
 #include "control/Control.h"                       // for Control
 #include "control/settings/Settings.h"             // for Settings
@@ -20,6 +21,7 @@
 #include "gui/PageView.h"                          // for XojPageView
 #include "gui/XournalView.h"                       // for XournalView
 #include "gui/XournalppCursor.h"                   // for XournalppCursor
+#include "gui/inputdevices/InputEvents.h"
 #include "model/Document.h"                        // for Document
 #include "model/Element.h"                         // for Element::Index
 #include "model/ElementInsertionPosition.h"
@@ -526,6 +528,9 @@ void EditSelection::mouseDown(CursorSelectionType type, double x, double y) {
 
     this->mouseDownType = type;
     this->view->getXournal()->getCursor()->setMouseSelectionType(type);
+    this->moveStart = {this->snappedBounds.x, this->snappedBounds.y};
+    this->lastMousePos = {x / zoom, y / zoom};
+    this->moveAxis = MoveAxis::None;
 
     // coordinates relative to top left corner of snapped bounds in coordinate system which is not modified
     this->relMousePosX = x / zoom - this->snappedBounds.x;
@@ -538,8 +543,9 @@ void EditSelection::mouseDown(CursorSelectionType type, double x, double y) {
     this->relMousePosRotY = y / zoom - this->snappedBounds.y;
 }
 
-void EditSelection::mouseMove(double mouseX, double mouseY, bool alt) {
+void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift) {
     double zoom = this->view->getXournal()->getZoom();
+    this->lastMousePos = {mouseX / zoom, mouseY / zoom};
 
     if (this->mouseDownType == CURSOR_SELECTION_MOVE) {
         // compute translation (without snapping)
@@ -572,6 +578,26 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt) {
 
         // snap this corner
         p = snappingHandler.snapToGrid(p, alt);
+
+        if (!shift) {
+            this->moveAxis = MoveAxis::None;
+        } else if (this->moveAxis == MoveAxis::None) {
+            const double totalX = mouseX / zoom - this->relMousePosX - this->moveStart.x;
+            const double totalY = mouseY / zoom - this->relMousePosY - this->moveStart.y;
+            // Ignore pointer jitter before choosing the axis.
+            if (std::max(std::abs(totalX), std::abs(totalY)) >= 3.0 / zoom) {
+                this->moveAxis = std::abs(totalX) >= std::abs(totalY) ? MoveAxis::Horizontal : MoveAxis::Vertical;
+            }
+        }
+        // Keep the locked coordinate at the drag origin, even when the grid snaps the other coordinate.
+        if (shift && this->moveAxis == MoveAxis::None) {
+            p.x = cx + this->moveStart.x - this->snappedBounds.x;
+            p.y = cy + this->moveStart.y - this->snappedBounds.y;
+        } else if (this->moveAxis == MoveAxis::Horizontal) {
+            p.y = cy + this->moveStart.y - this->snappedBounds.y;
+        } else if (this->moveAxis == MoveAxis::Vertical) {
+            p.x = cx + this->moveStart.x - this->snappedBounds.x;
+        }
 
         // move
         if (!this->edgePanInhibitNext) {
@@ -681,6 +707,22 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt) {
     }
 }
 
+bool EditSelection::onModifierKeyEvent(const KeyEvent& event, bool pressed) {
+    if (this->mouseDownType != CURSOR_SELECTION_MOVE) {
+        return false;
+    }
+    const bool shiftKey = event.keyval == GDK_KEY_Shift_L || event.keyval == GDK_KEY_Shift_R;
+    const bool altKey = event.keyval == GDK_KEY_Alt_L || event.keyval == GDK_KEY_Alt_R;
+    if (!shiftKey && !altKey) {
+        return false;
+    }
+    const bool shift = shiftKey ? pressed : (event.state & GDK_SHIFT_MASK) != 0;
+    const bool alt = altKey ? pressed : (event.state & GDK_MOD1_MASK) != 0;
+    const double zoom = this->view->getXournal()->getZoom();
+    mouseMove(this->lastMousePos.x * zoom, this->lastMousePos.y * zoom, alt, shift);
+    return true;
+}
+
 // scales with scale factors fx and fy fixing the corner of the reduced bounding box defined by changeLeft and
 // changeTop
 void EditSelection::scaleShift(double fx, double fy, bool changeLeft, bool changeTop) {
@@ -743,6 +785,10 @@ void EditSelection::translateToView(XojPageView* v) {
     this->y += diff.y / zoom;
     this->snappedBounds.x = this->x + ox;
     this->snappedBounds.y = this->y + oy;
+    this->moveStart.x += diff.x / zoom;
+    this->moveStart.y += diff.y / zoom;
+    this->lastMousePos.x += diff.x / zoom;
+    this->lastMousePos.y += diff.y / zoom;
 
     this->view = v;
 }
@@ -935,9 +981,13 @@ bool EditSelection::handleEdgePan(EditSelection* self) {
     const auto visRect = layout->getVisibleRect();
     const auto bbox = self->getBoundingBoxInView();
     const auto layoutScrollX =
-            computeScrollAmt(visRect.x, visRect.width, bbox.x, bbox.width, layoutWidth, self->relMousePosX);
+            self->moveAxis == MoveAxis::Vertical ?
+                    0.0 :
+                    computeScrollAmt(visRect.x, visRect.width, bbox.x, bbox.width, layoutWidth, self->relMousePosX);
     const auto layoutScrollY =
-            computeScrollAmt(visRect.y, visRect.height, bbox.y, bbox.height, layoutHeight, self->relMousePosY);
+            self->moveAxis == MoveAxis::Horizontal ?
+                    0.0 :
+                    computeScrollAmt(visRect.y, visRect.height, bbox.y, bbox.height, layoutHeight, self->relMousePosY);
     const auto translateX = layoutScrollX / zoom;
     const auto translateY = layoutScrollY / zoom;
 
@@ -945,6 +995,8 @@ bool EditSelection::handleEdgePan(EditSelection* self) {
     if (self->isMoving() && (layoutScrollX != 0.0 || layoutScrollY != 0.0)) {
         layout->scrollRelative(layoutScrollX, layoutScrollY);  // May create a page
         self->moveSelection(translateX, translateY);
+        self->lastMousePos.x += translateX;
+        self->lastMousePos.y += translateY;
 
         if (XojPageView* v = self->getPageViewUnderCursor(); v && v != self->view) {
             XournalView* xournal = self->view->getXournal();
@@ -1152,6 +1204,8 @@ void EditSelection::drawAnchorRotation(cairo_t* cr, double x, double y, double z
     cairo_set_source_rgb(cr, 1, 0, 0);
     cairo_fill(cr);
 }
+
+void EditSelection::invalidateRenderBuffer() { this->contents->invalidateRenderBuffer(); }
 
 /**
  * draws an idicator where you can scale the selection

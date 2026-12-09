@@ -28,6 +28,7 @@ public:
     virtual void clipboardPasteEnabled(bool enabled) = 0;
     virtual void clipboardPasteText(std::string text) = 0;
     virtual void clipboardPasteImage(GdkPixbuf* img) = 0;
+    virtual void clipboardPasteImageData(std::string data) = 0;
     virtual void clipboardPasteXournal(ObjectInputStream& in) = 0;
     virtual void deleteSelection() = 0;
 
@@ -58,6 +59,8 @@ private:
 
     static void pasteClipboardContents(GtkClipboard* clipboard, GtkSelectionData* selectionData,
                                        ClipboardHandler* handler);
+    static void pasteClipboardGif(GtkClipboard* clipboard, GtkSelectionData* selectionData, ClipboardHandler* handler);
+    static void pasteClipboardUris(GtkClipboard* clipboard, gchar** uris, ClipboardHandler* handler);
     static void pasteClipboardImage(GtkClipboard* clipboard, GdkPixbuf* pixbuf, ClipboardHandler* handler);
 
     static void pasteClipboardText(GtkClipboard* clipboard, const gchar* text, ClipboardHandler* handler);
@@ -73,4 +76,6 @@ private:
     bool containsXournal = false;
     bool containsImage = false;
     bool pastePending = false;
+    bool containsGif = false;
+    bool containsUri = false;
 };

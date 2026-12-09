@@ -37,6 +37,7 @@ class Control;
 class XournalppCursor;
 class Document;
 class EditSelection;
+class Image;
 class XojPageView;
 class XojPdfRectangle;
 class PdfCache;
@@ -176,8 +177,13 @@ private:
 
     static auto clearMemoryTimer(XournalView* widget) -> gboolean;
     static auto preloadPagesTimer(XournalView* widget) -> gboolean;
+    static auto animatedImagesTimer(XournalView* widget) -> void;
 
     void cleanupBufferCache();
+    void refreshAnimatedImages(bool rescanPages = false);
+    void stopAnimatedImages();
+    void scheduleAnimatedImagesTimer();
+    void advanceVisibleAnimatedImages();
     void preloadVisiblePages(std::uint64_t generation);
     void preloadSurroundingPages(std::uint64_t generation);
     void schedulePreloadPages();
@@ -195,6 +201,17 @@ private:
     guint widthPopoverTimeout = 0;
 
     std::vector<std::unique_ptr<XojPageView>> viewPages;
+
+    struct AnimatedImage {
+        XojPageView* view;
+        const Image* image;
+        EditSelection* selection = nullptr;
+    };
+    xoj::util::Rectangle<double> animatedImageBounds(const AnimatedImage& animatedImage) const;
+    std::vector<size_t> animationPageIndices;
+    std::vector<AnimatedImage> animatedImages;
+    guint animationTimeout = 0;
+    gint64 animationTimeoutDeadlineUs = 0;
 
     Control* control = nullptr;
 

@@ -2484,11 +2484,26 @@ void Control::clipboardPasteImage(GdkPixbuf* img) {
     xoj::util::GObjectSPtr<GdkPixbuf> pixbuf(gdk_pixbuf_apply_embedded_orientation(img), xoj::util::adopt);
 
     image->setImage(pixbuf.get());
+    this->pasteImage(std::move(image));
+}
 
+void Control::clipboardPasteImageData(std::string data) {
+    auto image = std::make_unique<Image>();
+    image->setImage(std::move(data));
+    if (auto error = image->renderBuffer(); error.has_value()) {
+        XojMsgBox::showErrorToUser(this->getGtkWindow(), *error);
+        return;
+    }
+
+    this->pasteImage(std::move(image));
+}
+
+void Control::pasteImage(std::unique_ptr<Image> image) {
     auto zoom100 = this->getZoomControl()->getZoom100Value();
 
-    auto width = static_cast<double>(gdk_pixbuf_get_width(pixbuf.get())) / zoom100;
-    auto height = static_cast<double>(gdk_pixbuf_get_height(pixbuf.get())) / zoom100;
+    auto [imageWidth, imageHeight] = image->getNaturalSize();
+    auto width = imageWidth / zoom100;
+    auto height = imageHeight / zoom100;
 
     auto pageNr = getCurrentPageNo();
     if (pageNr == npos) {

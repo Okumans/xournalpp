@@ -27,6 +27,7 @@
 #include "undo/UndoAction.h"                 // for UndoAction (ptr only)
 #include "util/Color.h"                      // for Color
 #include "util/PointerContainerView.h"       // for PointerContainerView
+#include "util/Point.h"
 #include "util/Rectangle.h"                  // for Rectangle
 #include "util/raii/GSourceURef.h"           // for GSourceURef
 #include "util/serializing/Serializable.h"   // for Serializable
@@ -46,6 +47,7 @@ class ObjectOutputStream;
 class XojFont;
 class Document;
 class EditSelection;
+struct KeyEvent;
 
 namespace SelectionFactory {
 auto createFromFloatingElement(Control* ctrl, const PageRef& page, Layer* layer, XojPageView* view, ElementPtr e)
@@ -255,6 +257,7 @@ public:
      * should be relative to the provided view by getView() (use translateEvent())
      */
     void paint(cairo_t* cr, double zoom);
+    void invalidateRenderBuffer();
 
     /**
      * Gets the selection's bounding box in view coordinates. This takes document zoom
@@ -276,7 +279,9 @@ public:
     /**
      * Handles mouse input for moving and resizing, in pixel-coordinates relative to "view"
      */
-    void mouseMove(double x, double y, bool alt);
+    void mouseMove(double x, double y, bool alt, bool shift);
+
+    bool onModifierKeyEvent(const KeyEvent& event, bool pressed);
 
     /**
      * If the user is currently moving the selection.
@@ -392,6 +397,15 @@ private:  // DATA
     double relMousePosY{};
     double relMousePosRotX{};
     double relMousePosRotY{};
+
+    enum class MoveAxis {
+        None,
+        Horizontal,
+        Vertical
+    };
+    MoveAxis moveAxis = MoveAxis::None;
+    xoj::util::Point<double> moveStart;
+    xoj::util::Point<double> lastMousePos;
 
     /**
      * Size of the editing handles
