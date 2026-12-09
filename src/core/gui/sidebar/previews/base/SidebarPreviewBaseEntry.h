@@ -62,7 +62,7 @@ public:
     virtual PreviewRenderType getRenderType() const = 0;
 
 private:
-    static gboolean drawCallback(GtkWidget* widget, cairo_t* cr, SidebarPreviewBaseEntry* preview);
+    static void drawCallback(GtkDrawingArea* area, cairo_t* cr, int width, int height, gpointer userData);
 
 protected:
     virtual void mouseButtonPressCallback() = 0;

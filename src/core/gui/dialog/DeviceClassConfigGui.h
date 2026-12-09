@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include <gtk/gtk.h>  // for GtkWidget, GtkComboBox, GtkWindow
+#include <gtk/gtk.h>  // for GtkWidget, GtkBox
 
 #include "control/DeviceListHelper.h"  // for InputDevice
 

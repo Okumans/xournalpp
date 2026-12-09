@@ -15,10 +15,10 @@
 #include <functional>
 
 #include <gdk/gdk.h>  // for GdkRGBA
-#include <gtk/gtk.h>  // for GtkWindow
+#include <gtk/gtk.h>  // for GtkWindow, GtkColorDialog
 
 #include "util/Color.h"
-#include "util/raii/GtkWindowUPtr.h"
+#include "util/raii/GObjectSPtr.h"
 
 class Control;
 
@@ -32,7 +32,8 @@ class SelectBackgroundColorDialog {
 public:
     SelectBackgroundColorDialog(Control* control, std::function<void(Color)> callback);
 
-    inline GtkWindow* getWindow() const { return window.get(); }
+    /// Launches the GtkColorDialog asynchronously and deletes `this` when finished.
+    void show(GtkWindow* parent);
 
 private:
     void storeLastUsedValuesInSettings(GdkRGBA color);
@@ -45,6 +46,6 @@ private:
      */
     std::array<GdkRGBA, LAST_BACKGROUND_COLOR_COUNT> lastBackgroundColors{};
 
-    xoj::util::GtkWindowUPtr window;
+    xoj::util::GObjectSPtr<GtkColorDialog> dialog;
     std::function<void(Color)> callback;
 };

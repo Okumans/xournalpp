@@ -101,17 +101,6 @@ XournalView::XournalView(GtkScrolledWindow* parent, Control* control, ScrollHand
                      this);
     gtk_scrolled_window_set_child(parent, this->widget.get());
 
-
-    g_signal_connect(getWidget(), "realize", G_CALLBACK(+[](GtkWidget* widget, gpointer) {
-                         // Disable event compression
-                         if (gtk_widget_get_realized(widget)) {
-                             gdk_window_set_event_compression(gtk_widget_get_window(widget), false);
-                         } else {
-                             g_warning("could not disable event compression");
-                         }
-                     }),
-                     nullptr);
-
     this->repaintHandler = std::make_unique<RepaintHandler>(this);
 
     control->getZoomControl()->addZoomListener(this);
@@ -127,7 +116,8 @@ XournalView::~XournalView() {
         g_source_remove(widthPopoverTimeout);
     }
     if (widthPopover) {
-        gtk_widget_destroy(widthPopover);
+        gtk_widget_unparent(widthPopover);
+        widthPopover = nullptr;
     }
     if (this->preloadTimeout != 0) {
         g_source_remove(this->preloadTimeout);
@@ -469,7 +459,7 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
         }
 
         int d = REGULAR_MOVE_AMOUNT;
-        if (state == GDK_MOD1_MASK) {
+        if (state == GDK_ALT_MASK) {
             d = SMALL_MOVE_AMOUNT;
         } else if (state == GDK_SHIFT_MASK) {
             d = LARGE_MOVE_AMOUNT;
@@ -510,14 +500,14 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
         }
     }
 
-    if (keyval == GDK_KEY_space && !(state & (GDK_CONTROL_MASK | GDK_MOD1_MASK))) {
+    if (keyval == GDK_KEY_space && !(state & (GDK_CONTROL_MASK | GDK_ALT_MASK))) {
         this->spacePanHeld = true;
         getCursor()->setTemporaryHand(true);
         return true;
     }
 
     if ((keyval == GDK_KEY_bracketleft || keyval == GDK_KEY_bracketright) &&
-        !(state & (GDK_CONTROL_MASK | GDK_MOD1_MASK | GDK_SHIFT_MASK))) {
+        !(state & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SHIFT_MASK))) {
         auto* tools = control->getToolHandler();
         if (tools->isDrawingTool() && tools->hasCapability(TOOL_CAP_SIZE)) {
             const int step = keyval == GDK_KEY_bracketright ? 1 : -1;
@@ -646,10 +636,12 @@ void XournalView::showWidthIndicator(double width) {
         widthPopoverTimeout = 0;
     }
     if (widthPopover) {
-        gtk_widget_destroy(widthPopover);
+        gtk_widget_unparent(widthPopover);
+        widthPopover = nullptr;
     }
-    widthPopover = gtk_popover_new(widget.get());
-    gtk_popover_set_modal(GTK_POPOVER(widthPopover), false);
+    widthPopover = gtk_popover_new();
+    gtk_widget_set_parent(widthPopover, widget.get());
+    gtk_popover_set_autohide(GTK_POPOVER(widthPopover), false);
     gtk_widget_set_can_focus(widthPopover, false);
     auto* text = g_strdup_printf(_("Stroke width: %.2f"), width);
     auto* label = gtk_label_new(text);
@@ -658,22 +650,19 @@ void XournalView::showWidthIndicator(double width) {
     gtk_widget_set_margin_end(label, 10);
     gtk_widget_set_margin_top(label, 6);
     gtk_widget_set_margin_bottom(label, 6);
-    gtk_container_add(GTK_CONTAINER(widthPopover), label);
-    gint x = 20, y = 20;
-    if (auto* window = gtk_widget_get_window(widget.get())) {
-        auto* pointer = gdk_seat_get_pointer(gdk_display_get_default_seat(gtk_widget_get_display(widget.get())));
-        gdk_window_get_device_position(window, pointer, &x, &y, nullptr);
-    }
-    GdkRectangle anchor{x, y, 1, 1};
+    gtk_popover_set_child(GTK_POPOVER(widthPopover), label);
+    const auto pointerPos = GTK_XOURNAL(widget.get())->input->getLastPointerPosition();
+    GdkRectangle anchor{round_cast<int>(pointerPos.x), round_cast<int>(pointerPos.y), 1, 1};
     gtk_popover_set_pointing_to(GTK_POPOVER(widthPopover), &anchor);
-    gtk_widget_show_all(widthPopover);
     gtk_popover_popup(GTK_POPOVER(widthPopover));
     widthPopoverTimeout = g_timeout_add(
             900,
             +[](gpointer data) -> gboolean {
                 auto* self = static_cast<XournalView*>(data);
-                gtk_widget_destroy(self->widthPopover);
-                self->widthPopover = nullptr;
+                if (self->widthPopover) {
+                    gtk_widget_unparent(self->widthPopover);
+                    self->widthPopover = nullptr;
+                }
                 self->widthPopoverTimeout = 0;
                 return G_SOURCE_REMOVE;
             },
@@ -1090,17 +1079,9 @@ void XournalView::repaintSelection(bool evenWithoutSelection) {
 
 void XournalView::layoutPages() { this->getLayout()->recalculate(); }
 
-auto XournalView::getDisplayHeight() const -> int {
-    GtkAllocation allocation = {0};
-    gtk_widget_get_allocation(this->widget.get(), &allocation);
-    return allocation.height;
-}
+auto XournalView::getDisplayHeight() const -> int { return gtk_widget_get_height(this->widget.get()); }
 
-auto XournalView::getDisplayWidth() const -> int {
-    GtkAllocation allocation = {0};
-    gtk_widget_get_allocation(this->widget.get(), &allocation);
-    return allocation.width;
-}
+auto XournalView::getDisplayWidth() const -> int { return gtk_widget_get_width(this->widget.get()); }
 
 auto XournalView::isPageVisible(size_t page, int* visibleHeight) const -> bool {
     Rectangle<double>* rect = getVisibleRect(page);

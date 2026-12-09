@@ -15,7 +15,7 @@
 #include <memory>  // for unique_ptr
 #include <vector>  // for vector
 
-#include <gtk/gtk.h>  // for gtk_paper_size_free, GtkComboBox, GtkToggl...
+#include <gtk/gtk.h>  // for GtkDropDown, GtkToggleButton, GtkSpinButton, GtkWindow
 
 #include "gui/Builder.h"
 #include "gui/PaperFormatUtils.h"  // for PaperFormatMenuOptionVector
@@ -40,8 +40,8 @@ private:
 
     static void portraitSelectedCb(GtkToggleButton* bt, FormatDialog* dlg);
     static void landscapeSelectedCb(GtkToggleButton* bt, FormatDialog* dlg);
-    static void cbFormatChangedCb(GtkComboBox* widget, FormatDialog* dlg);
-    static void cbUnitChanged(GtkComboBox* widget, FormatDialog* dlg);
+    static void cbFormatChangedCb(GObject* widget, GParamSpec*, FormatDialog* dlg);
+    static void cbUnitChanged(GObject* widget, GParamSpec*, FormatDialog* dlg);
     static void spinValueChangedCb(FormatDialog* dlg);
     static void reset(FormatDialog* self);
 
@@ -60,7 +60,7 @@ private:
     bool ignoreSpinChange = false;
 
 
-    GtkComboBox* paperTemplatesCombo;
+    GtkDropDown* paperTemplatesDropDown;
     GtkSpinButton* widthSpin;
     GtkSpinButton* heightSpin;
     GtkToggleButton* landscapeButton;

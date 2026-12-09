@@ -70,8 +70,8 @@ public:
 
 private:
     void show();
-    static void highlightColorCb(GtkColorButton* button, PdfFloatingToolbox* pft);
-    static void textColorCb(GtkColorButton* button, PdfFloatingToolbox* pft);
+    static void highlightColorCb(GtkColorDialogButton* button, GParamSpec* pspec, PdfFloatingToolbox* pft);
+    static void textColorCb(GtkColorDialogButton* button, GParamSpec* pspec, PdfFloatingToolbox* pft);
     static void highlightPresetCb(GtkButton* button, PdfFloatingToolbox* pft);
     void updateColorButtons();
 
@@ -88,6 +88,7 @@ private:
 
 private:
     bool objectSelection = false;
+    bool updatingColorButtons = false;
     GtkWidget* floatingToolbox;
     MainWindow* theMainWindow;
     Color color;      ///< Remembered Highlighter color

@@ -3,8 +3,10 @@
 #include <cstring>  // for strcmp
 #include <string>   // for all...
 
+#include <gdk/gdk.h>
+#include <gtk/gtk.h>  // for Gtk...
+
 #include "control/settings/Settings.h"                            // for SEl...
-#include "gtk/gtk.h"                                              // for Gtk...
 #include "gui/inputdevices/InputEvents.h"                         // for INP...
 #include "gui/inputdevices/touchdisable/TouchDisableCustom.h"     // for Tou...
 #include "gui/inputdevices/touchdisable/TouchDisableInterface.h"  // for Tou...
@@ -15,14 +17,23 @@
 #include "InputContext.h"     // for Inp...
 #include "config-features.h"  // for ENABLE_X11
 
+#ifdef ENABLE_X11
+#include <gdk/x11/gdkx.h>
+#endif
+
 using std::string;
 
 HandRecognition::HandRecognition(InputContext* inputContext):
         inputContext(inputContext), settings(inputContext->getSettings()) {
 #ifdef ENABLE_X11
-    const char* sessionType = g_getenv("XDG_SESSION_TYPE");
-    if (sessionType != nullptr && strcmp(sessionType, "x11") == 0) {
+    GdkDisplay* display = gdk_display_get_default();
+    if (display && GDK_IS_X11_DISPLAY(display)) {
         x11Session = true;
+    } else {
+        const char* sessionType = g_getenv("XDG_SESSION_TYPE");
+        if (sessionType != nullptr && strcmp(sessionType, "x11") == 0 && !display) {
+            x11Session = true;
+        }
     }
 #endif
 

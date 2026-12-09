@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include <gtk/gtk.h>  // for GtkToggleButton, GtkFileChooser, GtkWidget
+#include <gtk/gtk.h>  // for GtkCheckButton, GtkWidget, GtkScrolledWindow, GtkButton
 
 #include "gui/Builder.h"
 

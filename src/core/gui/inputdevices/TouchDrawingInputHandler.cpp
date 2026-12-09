@@ -38,6 +38,27 @@ TouchDrawingInputHandler::TouchDrawingInputHandler(InputContext* inputContext): 
 
 TouchDrawingInputHandler::~TouchDrawingInputHandler() = default;
 
+void TouchDrawingInputHandler::cancelActiveStroke(InputEvent const& event) {
+    if (this->deviceClassPressed || this->primarySequence) {
+        if (XojPageView* page = this->sequenceStartPage ? this->sequenceStartPage : this->getPageAtCurrentPosition(event)) {
+            page->onSequenceCancelEvent(event.deviceId);
+        }
+        this->primarySequence = nullptr;
+        this->secondarySequence = nullptr;
+        this->deviceClassPressed = false;
+        this->inputRunning = false;
+        this->sequenceStartPage = nullptr;
+        this->temporaryPan = false;
+        this->inputStartedOutsidePageArea = false;
+    }
+}
+
+void TouchDrawingInputHandler::onBlock() {
+    if (this->deviceClassPressed || this->primarySequence) {
+        cancelActiveStroke(this->lastEvent);
+    }
+}
+
 auto TouchDrawingInputHandler::handleImpl(InputEvent const& event) -> bool {
     ToolHandler* toolHandler = this->inputContext->getToolHandler();
 

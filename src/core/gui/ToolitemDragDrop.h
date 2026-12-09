@@ -13,8 +13,8 @@
 
 #include <memory>
 
-#include <gdk-pixbuf/gdk-pixbuf.h>  // for GdkPixbuf
-#include <gtk/gtk.h>                // for GtkWidget
+#include <glib-object.h>  // for GType
+#include <gtk/gtk.h>      // for GtkWidget
 
 class AbstractToolItem;
 struct NamedColor;
@@ -30,6 +30,9 @@ struct ToolItemDragDropData {
     AbstractToolItem* item;
     size_t paletteColorIndex;
 };
+
+GType tool_item_drag_drop_data_get_type();
+#define XOJ_TYPE_TOOL_ITEM_DRAG_DATA (tool_item_drag_drop_data_get_type())
 
 class ToolitemDragDrop {
 private:
@@ -50,7 +53,4 @@ public:
      * Returns: (transfer floating)
      */
     static GtkWidget* getIcon(ToolItemDragDropData* data);
-
-public:
-    static void removeFromToolbarForMove(GtkWidget* widget);
 };

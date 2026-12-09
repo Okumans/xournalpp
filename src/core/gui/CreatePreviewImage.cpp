@@ -2,8 +2,8 @@
 
 #include "model/PageType.h"  // for PageType
 #include "util/Color.h"      // for Color
+#include "util/GtkUtil.h"    // for cairoSurfaceToGdkTexture
 #include "util/raii/CairoWrappers.h"
-#include "util/raii/GObjectSPtr.h"
 #include "view/background/BackgroundView.h"  // for BackgroundView
 
 namespace xoj::helper {
@@ -32,8 +32,7 @@ auto createPreviewImage(const PageType& pt) -> GtkWidget* {
     cairo_line_to(cr, 0, 0);
     cairo_stroke(cr);
 
-    xoj::util::GObjectSPtr<GdkPixbuf> pixbuf(
-            gdk_pixbuf_get_from_surface(surface.get(), 0, 0, PREVIEW_WIDTH, PREVIEW_HEIGHT), xoj::util::adopt);
-    return gtk_image_new_from_pixbuf(pixbuf.get());
+    auto texture = xoj::util::gtk::cairoSurfaceToGdkTexture(surface.get());
+    return gtk_image_new_from_paintable(texture ? GDK_PAINTABLE(texture.get()) : nullptr);
 }
 };  // namespace xoj::helper

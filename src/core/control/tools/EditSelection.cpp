@@ -717,7 +717,7 @@ bool EditSelection::onModifierKeyEvent(const KeyEvent& event, bool pressed) {
         return false;
     }
     const bool shift = shiftKey ? pressed : (event.state & GDK_SHIFT_MASK) != 0;
-    const bool alt = altKey ? pressed : (event.state & GDK_MOD1_MASK) != 0;
+    const bool alt = altKey ? pressed : (event.state & GDK_ALT_MASK) != 0;
     const double zoom = this->view->getXournal()->getZoom();
     mouseMove(this->lastMousePos.x * zoom, this->lastMousePos.y * zoom, alt, shift);
     return true;

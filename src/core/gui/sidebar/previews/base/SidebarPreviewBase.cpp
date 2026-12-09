@@ -12,7 +12,6 @@
 #include "model/Document.h"    // for Document
 #include "util/Util.h"         // for npos
 #include "util/glib_casts.h"   // for wrap_for_once_v
-#include "util/gtk4_helper.h"
 
 #include "SidebarLayout.h"            // for SidebarLayout
 #include "SidebarPreviewBaseEntry.h"  // for SidebarPreviewBaseEntry
@@ -51,15 +50,19 @@ SidebarPreviewBase::SidebarPreviewBase(Control* control, const char* menuId, con
 
     Builder builder(control->getGladeSearchPath(), XML_FILE);
     GMenuModel* menu = G_MENU_MODEL(builder.getObject(menuId));
-    contextMenu.reset(GTK_MENU(gtk_menu_new_from_model(menu)), xoj::util::adopt);
-    gtk_menu_attach_to_widget(contextMenu.get(), mainBox.get(), nullptr);
+    contextMenu.reset(GTK_POPOVER_MENU(gtk_popover_menu_new_from_model(menu)), xoj::util::adopt);
+    gtk_popover_set_has_arrow(GTK_POPOVER(contextMenu.get()), FALSE);
+    gtk_widget_set_parent(GTK_WIDGET(contextMenu.get()), mainBox.get());
 
     gtk_box_append(GTK_BOX(mainBox.get()), builder.get(toolbarId));
-
-    gtk_widget_show_all(mainBox.get());
 }
 
-SidebarPreviewBase::~SidebarPreviewBase() { this->control->removeChangedDocumentListener(this); }
+SidebarPreviewBase::~SidebarPreviewBase() {
+    this->control->removeChangedDocumentListener(this);
+    if (this->contextMenu) {
+        gtk_widget_unparent(GTK_WIDGET(this->contextMenu.get()));
+    }
+}
 
 void SidebarPreviewBase::enableSidebar() {
     if (!this->enabled) {
@@ -130,17 +133,13 @@ auto SidebarPreviewBase::scrollToPreview(SidebarPreviewBase* sidebar) -> bool {
         GtkAdjustment* vadj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(sidebar->scrollableBox.get()));
         GtkWidget* widget = p->getWidget();
 
-        GtkAllocation allocation;
-        gtk_widget_get_allocation(widget, &allocation);
-        int x = allocation.x;
-        int y = allocation.y;
-
-        if (x == -1) {
+        graphene_rect_t bounds;
+        if (!gtk_widget_compute_bounds(widget, GTK_WIDGET(sidebar->miniaturesContainer.get()), &bounds)) {
             g_idle_add(xoj::util::wrap_for_once_v<scrollToPreview>, sidebar);
             return false;
         }
 
-        gtk_adjustment_clamp_page(vadj, y, y + allocation.height);
+        gtk_adjustment_clamp_page(vadj, bounds.origin.y, bounds.origin.y + bounds.size.height);
     }
     return false;
 }
@@ -149,6 +148,12 @@ void SidebarPreviewBase::pageDeleted(size_t page) {}
 
 void SidebarPreviewBase::pageInserted(size_t page) {}
 
-void SidebarPreviewBase::openPreviewContextMenu(GdkEvent* currentEvent) {
-    gtk_menu_popup_at_pointer(contextMenu.get(), currentEvent);
+void SidebarPreviewBase::openPreviewContextMenu(GtkWidget* sourceWidget, double x, double y) {
+    graphene_point_t srcPt{static_cast<float>(x), static_cast<float>(y)};
+    graphene_point_t dstPt{0.0f, 0.0f};
+    if (sourceWidget && gtk_widget_compute_point(sourceWidget, mainBox.get(), &srcPt, &dstPt)) {
+        GdkRectangle rect{static_cast<int>(dstPt.x), static_cast<int>(dstPt.y), 1, 1};
+        gtk_popover_set_pointing_to(GTK_POPOVER(contextMenu.get()), &rect);
+    }
+    gtk_popover_popup(GTK_POPOVER(contextMenu.get()));
 }

@@ -2,18 +2,15 @@
 
 #include <string>  // for allocator, char_traits
 
-#include <glib.h>  // for g_ascii_strtoll, g_strdu...
-
 #include "control/DeviceListHelper.h"        // for InputDevice
 #include "control/settings/Settings.h"       // for Settings
 #include "control/settings/SettingsEnums.h"  // for InputDeviceTypeOption
 #include "gui/Builder.h"                     // for Builder
 #include "util/Assert.h"                     // for xoj_assert
-#include "util/gtk4_helper.h"                // for gtk_box_append
 
 class GladeSearchpath;
 
-constexpr auto UI_FILE = "settingsDeviceClassConfig.glade";
+constexpr auto UI_FILE = "settingsDeviceClassConfig.ui";
 constexpr auto UI_WIDGET_NAME = "deviceClassBox";
 
 DeviceClassConfigGui::DeviceClassConfigGui(GladeSearchpath* gladeSearchPath, GtkBox* box, Settings* settings,
@@ -45,17 +42,21 @@ void DeviceClassConfigGui::setDevice(const InputDevice& d) {
 }
 
 void DeviceClassConfigGui::loadSettings() {
-    // Get device class of device if available or
+    // Get device class of device if available
+    // Dropdown order in settingsDeviceClassConfig.ui matches InputDeviceTypeOption (0..4):
+    // 0: Disabled, 1: Mouse, 2: Pen, 3: Eraser, 4: Touchscreen
     InputDeviceTypeOption deviceType =
             this->settings->getDeviceClassForDevice(this->device.getName(), this->device.getSource());
-    // Use the ID of each option in case the combo box options get rearranged in the future
-    gtk_combo_box_set_active_id(GTK_COMBO_BOX(this->cbDeviceClass),
-                                std::to_string(static_cast<int>(deviceType)).c_str());
+    guint idx = static_cast<guint>(deviceType);
+    if (idx > static_cast<guint>(InputDeviceTypeOption::Touchscreen)) {
+        idx = 0;
+    }
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(this->cbDeviceClass), idx);
 }
 
 void DeviceClassConfigGui::saveSettings() {
-    const gchar* deviceClassId = gtk_combo_box_get_active_id(GTK_COMBO_BOX(this->cbDeviceClass));
-    xoj_assert(deviceClassId != nullptr);
-    auto deviceClass = static_cast<InputDeviceTypeOption>(g_ascii_strtoll(deviceClassId, nullptr, 10));
+    guint selected = gtk_drop_down_get_selected(GTK_DROP_DOWN(this->cbDeviceClass));
+    xoj_assert(selected != GTK_INVALID_LIST_POSITION);
+    auto deviceClass = static_cast<InputDeviceTypeOption>(selected);
     this->settings->setDeviceClassForDevice(this->device.getName(), this->device.getSource(), deviceClass);
 }

@@ -14,8 +14,8 @@
 #include <cstddef>  // for size_t
 #include <vector>   // for vector
 
-#include <gdk/gdk.h>  // for GdkEvent, GdkEventScroll, GdkEve...
-#include <gtk/gtk.h>  // for GtkWidget
+#include <gdk/gdk.h>  // for GdkEvent
+#include <gtk/gtk.h>  // for GtkWidget, GtkEventControllerScroll
 
 #include "model/DocumentListener.h"  // for DocumentListener
 #include "util/Point.h"              // for Point
@@ -193,9 +193,8 @@ private:
      */
     double withZoomStep(ZoomDirection direction, double stepSize) const;
 
-    friend bool onWindowSizeChangedEvent(GtkWidget* widget, GdkEvent* event, ZoomControl* zoom);
-    friend bool onScrolledwindowMainScrollEvent(GtkWidget* widget, GdkEventScroll* event, ZoomControl* zoom);
-    friend bool onTouchpadPinchEvent(GtkWidget* widget, GdkEventTouchpadPinch* event, ZoomControl* zoom);
+    void cancelActiveTouchpadPinch();
+    static gboolean onScrolledWindowScroll(GtkEventControllerScroll* ctrl, double dx, double dy, ZoomControl* zoom);
 
 private:
     TouchpadZoomGuard touchpadZoomGuard;

@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * [Header description]
+ * Native GTK4 EventController & Gesture input pipeline coordinator.
  *
  * @author Xournal++ Team
  * https://github.com/xournalpp/xournalpp
@@ -16,12 +16,16 @@
 #include <optional>
 #include <set>     // for set
 #include <string>  // for string
+#include <vector>  // for vector
 
 #include <gdk/gdk.h>  // for GdkEvent, GdkModifierType
-#include <glib.h>     // for gulong
-#include <gtk/gtk.h>  // for GtkWidget
+#include <glib.h>     // for guint, guint32
+#include <gtk/gtk.h>  // for GtkWidget, GtkEventController, GtkGesture
 
 #include "gui/widgets/XournalWidget.h"  // for GtkXournal
+#include "util/Point.h"                 // for Point
+
+#include "InputEvents.h"
 
 class GeometryToolInputHandler;
 class KeyboardInputHandler;
@@ -43,7 +47,6 @@ private:
     ScrollHandling* scrollHandling;
     Settings* settings;
 
-    gulong signal_id{0};
     std::unique_ptr<StylusInputHandler> stylusHandler;
     std::unique_ptr<MouseInputHandler> mouseHandler;
     std::unique_ptr<TouchDrawingInputHandler> touchDrawingHandler;
@@ -57,6 +60,44 @@ private:
     std::unique_ptr<HandRecognition> handRecognition;
 
     GtkWidget* widget = nullptr;
+    std::vector<GtkEventController*> controllers;
+
+    // Native GTK4 gesture references (owned by `widget` while attached)
+    GtkGesture* stylusGesture = nullptr;
+    GtkGesture* mouseClickGesture = nullptr;
+    GtkGesture* mouseDragGesture = nullptr;
+    GtkGesture* touchZoomGesture = nullptr;
+    GtkGesture* touchDragGesture = nullptr;
+    GtkGesture* geomStylusGesture = nullptr;
+    GtkGesture* geomMouseDragGesture = nullptr;
+    GtkGesture* geomTouchDragGesture = nullptr;
+    GtkGesture* geomTouchZoomGesture = nullptr;
+    GtkGesture* geomTouchRotateGesture = nullptr;
+
+    // Optional debug/testing GdkEvent logger (used by DeviceTestingArea)
+    std::optional<std::function<void(GdkEvent*)>> logFunction;
+    GdkEvent* lastLoggedEvent = nullptr;
+
+    // Tracked pointer & active gesture state
+    xoj::util::Point<double> lastPointerPos{20.0, 20.0};
+    xoj::util::Point<double> mouseDragStart{0.0, 0.0};
+    xoj::util::Point<double> touchDragStart{0.0, 0.0};
+    xoj::util::Point<double> geomMouseDragStart{0.0, 0.0};
+    xoj::util::Point<double> geomTouchDragStart{0.0, 0.0};
+
+    bool mouseDragging = false;
+    guint activeMouseButton = 0;
+
+    bool stylusDown = false;
+    guint activeStylusButton = 0;
+    GdkModifierType lastStylusState{static_cast<GdkModifierType>(0)};
+    guint32 lastStylusTapTime = 0;
+    xoj::util::Point<double> lastStylusTapPos{0.0, 0.0};
+    int stylusTapCount = 0;
+
+    bool geomStylusActive = false;
+    bool geomMouseActive = false;
+    bool geomTouchActive = false;
 
     std::set<std::string> knownDevices;
 
@@ -75,21 +116,34 @@ public:
     InputContext(Settings* settings, DeviceTestingArea& testing);
 
 private:
-    /**
-     * Handle the events
-     * @param event The event to handle
-     * @return Whether the event was handled
-     */
-    bool handle(GdkEvent* event);
-
-    /**
-     * Print debug output
-     */
+    void addController(GtkEventController* controller);
+    xoj::util::Point<double> getScrollOffset() const;
+    void recordKnownDevice(GdkDevice* device);
+    void maybeLogCurrentEvent(GtkEventController* controller);
     void printDebug(GdkEvent* event);
+    void cancelActiveTouchGestures();
+
+    InputEvent makeInputEvent(GtkEventController* controller, InputEventType type, double x, double y,
+                              GdkDevice* device, GdkDeviceTool* tool, guint button, double pressure,
+                              GdkEventSequence* sequence = nullptr) const;
+    bool dispatchStylusEvent(InputEvent const& event);
+    bool dispatchMouseEvent(InputEvent const& event);
+
+    static bool isStylusEvent(GtkEventController* controller);
+    static bool isTouchEvent(GtkEventController* controller);
+    static bool isTouchpadEvent(GtkEventController* controller);
+
+    // Native controller setup helpers
+    void setupGeometryToolControllers();
+    void setupStylusController();
+    void setupMouseControllers();
+    void setupTouchControllers();
+    void setupScrollController();
+    void setupKeyboardAndFocusControllers(bool connectKeyboardHandler);
 
 public:
     /**
-     * Connect the input handling to the window to receive events
+     * Connect the native GTK4 input controllers to the widget to receive events
      *
      * If logfunction is provided, it will be called on all the received events
      */
@@ -102,6 +156,7 @@ public:
     Settings* getSettings() const;
     HandRecognition* getHandRecognition() const;
     ScrollHandling* getScrollHandling() const;
+    xoj::util::Point<double> getLastPointerPosition() const;
     void setGeometryToolInputHandler(std::unique_ptr<GeometryToolInputHandler> handler);
     GeometryToolInputHandler* getGeometryToolInputHandler() const;
     void resetGeometryToolInputHandler();

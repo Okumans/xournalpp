@@ -72,52 +72,36 @@ void XojCairoPdfExport::configureCairoFontOptions() {
 
 #if CAIRO_VERSION >= CAIRO_VERSION_ENCODE(1, 16, 0)
 void XojCairoPdfExport::populatePdfOutline() {
-    auto tocModel = doc->getContentsModel();
-    if (tocModel == nullptr)
+    const auto& toc = doc->getContents();
+    if (toc.empty()) {
         return;
+    }
 
     int idCounter = CAIRO_PDF_OUTLINE_ROOT;
-    std::stack<std::pair<GtkTreeIter, int>> nodeStack;
-
-    GtkTreeIter firstIter = {0};
-    if (!gtk_tree_model_get_iter_first(tocModel, &firstIter)) {
-        // Outline is empty, so do nothing.
-        return;
-    }
-
-    nodeStack.push(std::make_pair(firstIter, idCounter));
-    while (!nodeStack.empty()) {
-        auto [iter, parentId] = nodeStack.top();
-        nodeStack.pop();
-        const int currentId = ++idCounter;
-        XojLinkDest* link = nullptr;
-
-        gtk_tree_model_get(tocModel, &iter, DOCUMENT_LINKS_COLUMN_LINK, &link, -1);
-        auto dest = link->dest;
-        auto pdfBgPage = dest->getPdfPage();  // Link destination in original background PDF
-        auto pageDest = pdfBgPage == npos ? npos : doc->findPdfPage(pdfBgPage);  // Destination in document
-        if (pageDest != npos) {
-            auto linkAttrBuf = serdes_stream<std::ostringstream>();
-            linkAttrBuf << "page=" << pageDest + 1;
-            if (dest->shouldChangeLeft() && dest->shouldChangeTop()) {
-                linkAttrBuf << " pos=[" << dest->getLeft() << " " << dest->getTop() << "]";
+    auto addEntries = [&](auto& self, const std::vector<TocEntry>& entries, int parentId) -> void {
+        for (const auto& entry: entries) {
+            const int currentId = ++idCounter;
+            const auto& dest = entry.dest;
+            const auto pdfBgPage = dest.getPdfPage();  // Link destination in original background PDF
+            const auto pageDest = pdfBgPage == npos ? npos : doc->findPdfPage(pdfBgPage);  // Destination in document
+            if (pageDest != npos) {
+                auto linkAttrBuf = serdes_stream<std::ostringstream>();
+                linkAttrBuf << "page=" << pageDest + 1;
+                if (dest.shouldChangeLeft() && dest.shouldChangeTop()) {
+                    linkAttrBuf << " pos=[" << dest.getLeft() << " " << dest.getTop() << "]";
+                }
+                const auto linkAttr = linkAttrBuf.str();
+                const auto outlineFlags = dest.getExpand() ? CAIRO_PDF_OUTLINE_FLAG_OPEN : 0;
+                cairo_pdf_surface_add_outline(this->surface, parentId, dest.getName().data(), linkAttr.data(),
+                                              static_cast<cairo_pdf_outline_flags_t>(outlineFlags));
             }
-            const auto linkAttr = linkAttrBuf.str();
-            auto outlineFlags = dest->getExpand() ? CAIRO_PDF_OUTLINE_FLAG_OPEN : 0;
-            cairo_pdf_surface_add_outline(this->surface, parentId, link->dest->getName().data(), linkAttr.data(),
-                                          static_cast<cairo_pdf_outline_flags_t>(outlineFlags));
+            if (!entry.children.empty()) {
+                self(self, entry.children, currentId);
+            }
         }
-        g_object_unref(link);
+    };
 
-        GtkTreeIter childIter;
-        if (gtk_tree_model_iter_children(tocModel, &childIter, &iter)) {
-            nodeStack.push(std::make_pair(childIter, currentId));
-        }
-
-        if (gtk_tree_model_iter_next(tocModel, &iter)) {
-            nodeStack.push(std::make_pair(iter, parentId));
-        }
-    }
+    addEntries(addEntries, toc, CAIRO_PDF_OUTLINE_ROOT);
 }
 #endif
 
