@@ -76,7 +76,7 @@
 #include "util/Rectangle.h"                         // for Rectangle
 #include "util/Util.h"                              // for npos
 #include "util/XojMsgBox.h"                         // for XojMsgBox
-#include "util/gtk4_helper.h"                       // for gtk_box_append
+#include "util/glib_casts.h"                        // for closure_notify_cb
 #include "util/i18n.h"                              // for _F, FC, FS, _
 #include "util/raii/CLibrariesSPtr.h"               // for adopt
 #include "util/safe_casts.h"                        // for ceil_cast, floor_cast, round_cast
@@ -1443,7 +1443,6 @@ bool XojPageView::displayLinkPopover(std::shared_ptr<XojPdfPage> page, double pa
                                   (GConnectFlags)0);
         }
 
-        gtk_widget_show_all(popover);
         gtk_popover_popup(GTK_POPOVER(popover));
         return true;
     }
@@ -1454,8 +1453,21 @@ bool XojPageView::displayLinkPopover(std::shared_ptr<XojPdfPage> page, double pa
 GtkWidget* XojPageView::makePopover(const XojPdfRectangle& rect, GtkWidget* child) {
     double zoom = xournal->getZoom();
 
-    GtkWidget* popover = gtk_popover_new(this->getXournal()->getWidget());
+    GtkWidget* popover = gtk_popover_new();
+    gtk_widget_set_parent(popover, this->getXournal()->getWidget());
     gtk_popover_set_child(GTK_POPOVER(popover), child);
+    g_signal_connect(popover, "closed", G_CALLBACK(+[](GtkPopover* p, gpointer) {
+                         g_idle_add_once(
+                                 [](gpointer data) {
+                                     auto* w = GTK_WIDGET(data);
+                                     if (gtk_widget_get_parent(w) != nullptr) {
+                                         gtk_widget_unparent(w);
+                                     }
+                                     g_object_unref(w);
+                                 },
+                                 g_object_ref(p));
+                     }),
+                     nullptr);
 
     auto p = getPixelPosition();
     auto q = this->getXournal()->getScrollHandling()->getPosition();
@@ -1466,7 +1478,6 @@ GtkWidget* XojPageView::makePopover(const XojPdfRectangle& rect, GtkWidget* chil
 
     GdkRectangle canvasRect{x, y, w, h};
     gtk_popover_set_pointing_to(GTK_POPOVER(popover), &canvasRect);
-    gtk_popover_set_constrain_to(GTK_POPOVER(popover), GTK_POPOVER_CONSTRAINT_WINDOW);
 
     return popover;
 }

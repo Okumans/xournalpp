@@ -5,8 +5,9 @@
 #include <optional>   // for optional
 #include <vector>     // for vector
 
-#include <cairo.h>    // for cairo_restore, cairo_save
-#include <gdk/gdk.h>  // for GdkRectangle, GdkWindowAttr
+#include <cairo.h>     // for cairo_restore, cairo_save
+#include <gdk/gdk.h>   // for GdkRectangle, gdk_rectangle_intersect
+#include <graphene.h>  // for graphene_rect_t, GRAPHENE_RECT_INIT
 
 #include "control/Control.h"                // for Control
 #include "control/settings/Settings.h"      // for Settings
@@ -33,11 +34,10 @@
  */
 G_DEFINE_TYPE_WITH_CODE(GtkXournal, gtk_xournal, GTK_TYPE_WIDGET, G_IMPLEMENT_INTERFACE(GTK_TYPE_SCROLLABLE, NULL))
 
-static void gtk_xournal_get_preferred_width(GtkWidget* widget, gint* minimal_width, gint* natural_width);
-static void gtk_xournal_get_preferred_height(GtkWidget* widget, gint* minimal_height, gint* natural_height);
-static void gtk_xournal_size_allocate(GtkWidget* widget, GtkAllocation* allocation);
-static void gtk_xournal_realize(GtkWidget* widget);
-static auto gtk_xournal_draw(GtkWidget* widget, cairo_t* cr) -> gboolean;
+static void gtk_xournal_measure(GtkWidget* widget, GtkOrientation orientation, int for_size, int* minimum, int* natural,
+                                int* minimum_baseline, int* natural_baseline);
+static void gtk_xournal_size_allocate(GtkWidget* widget, int width, int height, int baseline);
+static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot);
 static void gtk_xournal_dispose(GObject* object);
 
 static void gtk_xournal_set_property(GObject* object, guint prop_id, const GValue* value, GParamSpec* pspec);
@@ -69,25 +69,9 @@ enum { PROP_0, PROP_HADJUSTMENT, PROP_VADJUSTMENT, PROP_HSCROLL_POLICY, PROP_VSC
 static void gtk_xournal_class_init(GtkXournalClass* cptr) {
     auto* widget_class = reinterpret_cast<GtkWidgetClass*>(cptr);
 
-    widget_class->realize = gtk_xournal_realize;
-    widget_class->get_preferred_width = gtk_xournal_get_preferred_width;
-    widget_class->get_preferred_height = gtk_xournal_get_preferred_height;
+    widget_class->measure = gtk_xournal_measure;
     widget_class->size_allocate = gtk_xournal_size_allocate;
-
-    widget_class->draw = gtk_xournal_draw;
-
-#ifdef DEBUG_DRAW_WIDGET
-    widget_class->queue_draw_region = +[](GtkWidget* w, const cairo_region_t* reg) {
-        cairo_rectangle_int_t r;
-        cairo_region_get_extents(reg, &r);
-        auto width = gtk_widget_get_allocated_width(w);
-        auto height = gtk_widget_get_allocated_height(w);
-
-        printf("   * queue_draw_region: %d x %d + (%d ; %d) out of %d x %d\n", r.width, r.height, r.x, r.y, width,
-               height);
-        GTK_WIDGET_CLASS(gtk_xournal_parent_class)->queue_draw_region(w, reg);
-    };
-#endif
+    widget_class->snapshot = gtk_xournal_snapshot;
 
     G_OBJECT_CLASS(cptr)->dispose = gtk_xournal_dispose;
 
@@ -159,72 +143,60 @@ static void gtk_xournal_init(GtkXournal* xournal) {
     GtkWidget* widget = GTK_WIDGET(xournal);
 
     gtk_widget_set_can_focus(widget, true);
+    gtk_widget_set_hexpand(widget, true);
+    gtk_widget_set_vexpand(widget, true);
 }
 
-static void gtk_xournal_get_preferred_width(GtkWidget* widget, gint* minimal_width, gint* natural_width) {
+static void gtk_xournal_measure(GtkWidget* widget, GtkOrientation orientation, int /*for_size*/, int* minimum,
+                                int* natural, int* minimum_baseline, int* natural_baseline) {
     g_return_if_fail(GTK_IS_XOURNAL(widget));
     GtkXournal* xournal = GTK_XOURNAL(widget);
     g_return_if_fail(xournal->layout);
-    *minimal_width = *natural_width = xournal->layout->getMinimalPixelWidth();
-}
 
-static void gtk_xournal_get_preferred_height(GtkWidget* widget, gint* minimal_height, gint* natural_height) {
-    g_return_if_fail(GTK_IS_XOURNAL(widget));
-    GtkXournal* xournal = GTK_XOURNAL(widget);
-    g_return_if_fail(xournal->layout);
-    *minimal_height = *natural_height = xournal->layout->getMinimalPixelHeight();
+    const int size = (orientation == GTK_ORIENTATION_HORIZONTAL) ? xournal->layout->getMinimalPixelWidth() :
+                                                                   xournal->layout->getMinimalPixelHeight();
+    if (minimum) {
+        *minimum = size;
+    }
+    if (natural) {
+        *natural = size;
+    }
+    if (minimum_baseline) {
+        *minimum_baseline = -1;
+    }
+    if (natural_baseline) {
+        *natural_baseline = -1;
+    }
 }
 
 /**
  * This method is called while scrolling or after the XournalWidget size has changed
  */
-static void gtk_xournal_size_allocate(GtkWidget* widget, GtkAllocation* allocation) {
+static void gtk_xournal_size_allocate(GtkWidget* widget, int width, int height, int baseline) {
     g_return_if_fail(widget != nullptr);
     g_return_if_fail(GTK_IS_XOURNAL(widget));
-    g_return_if_fail(allocation != nullptr);
 
-    gtk_widget_set_allocation(widget, allocation);
+    GTK_WIDGET_CLASS(gtk_xournal_parent_class)->size_allocate(widget, width, height, baseline);
 
-    if (gtk_widget_get_realized(widget)) {
-        gdk_window_move_resize(gtk_widget_get_window(widget), allocation->x, allocation->y, allocation->width,
-                               allocation->height);
+    for (GtkWidget* child = gtk_widget_get_first_child(widget); child != nullptr;
+         child = gtk_widget_get_next_sibling(child)) {
+        if (GTK_IS_POPOVER(child)) {
+            gtk_popover_present(GTK_POPOVER(child));
+        }
     }
 
     GtkXournal* xournal = GTK_XOURNAL(widget);
 
-    gtk_adjustment_set_page_size(xournal->hadjustment, allocation->width);
-    gtk_adjustment_set_page_size(xournal->vadjustment, allocation->height);
+    if (xournal->hadjustment) {
+        gtk_adjustment_set_page_size(xournal->hadjustment, width);
+    }
+    if (xournal->vadjustment) {
+        gtk_adjustment_set_page_size(xournal->vadjustment, height);
+    }
 
-    gtk_xournal_get_layout(widget)->recomputeCenteringPadding(allocation->width, allocation->height);
-}
-
-static void gtk_xournal_realize(GtkWidget* widget) {
-    GdkWindowAttr attributes;
-
-    g_return_if_fail(widget != nullptr);
-    g_return_if_fail(GTK_IS_XOURNAL(widget));
-
-    gtk_widget_set_realized(widget, true);
-
-    gtk_widget_set_hexpand(widget, true);
-    gtk_widget_set_vexpand(widget, true);
-
-    GtkAllocation allocation;
-    gtk_widget_get_allocation(widget, &allocation);
-    attributes.window_type = GDK_WINDOW_CHILD;
-    attributes.x = allocation.x;
-    attributes.y = allocation.y;
-    attributes.width = allocation.width;
-    attributes.height = allocation.height;
-
-    attributes.wclass = GDK_INPUT_OUTPUT;
-    attributes.event_mask = gtk_widget_get_events(widget) | GDK_EXPOSURE_MASK;
-
-    gint attributes_mask = GDK_WA_X | GDK_WA_Y;
-
-    GdkWindow* win = gdk_window_new(gtk_widget_get_parent_window(widget), &attributes, attributes_mask);
-    gtk_widget_set_window(widget, win);
-    gtk_widget_register_window(widget, win);
+    if (auto* layout = gtk_xournal_get_layout(widget)) {
+        layout->recomputeCenteringPadding(width, height);
+    }
 }
 
 static void gtk_xournal_draw_shadow(GtkXournal* xournal, cairo_t* cr, int left, int top, int width, int height,
@@ -258,28 +230,36 @@ void gtk_xournal_repaint_area(GtkWidget* widget, int x1, int y1, int x2, int y2)
         return;
     }
 
-    Range visible(xoj::util::Rectangle<double>(gtk_adjustment_get_value(GTK_XOURNAL(widget)->hadjustment),
-                                               gtk_adjustment_get_value(GTK_XOURNAL(widget)->vadjustment),
-                                               gtk_adjustment_get_page_size(GTK_XOURNAL(widget)->hadjustment),
-                                               gtk_adjustment_get_page_size(GTK_XOURNAL(widget)->vadjustment)));
+    GtkXournal* xournal = GTK_XOURNAL(widget);
+    if (!xournal->hadjustment || !xournal->vadjustment) {
+        return;
+    }
+    Range visible(xoj::util::Rectangle<double>(gtk_adjustment_get_value(xournal->hadjustment),
+                                               gtk_adjustment_get_value(xournal->vadjustment),
+                                               gtk_adjustment_get_page_size(xournal->hadjustment),
+                                               gtk_adjustment_get_page_size(xournal->vadjustment)));
 
     rg = visible.intersect(rg);
     if (rg.empty()) {
         return;
     }
 
-    rg.translate(-visible.minX, -visible.minY);
-    int minX = floor_cast<int>(rg.minX);
-    int minY = floor_cast<int>(rg.minY);
-    int width = ceil_cast<int>(rg.maxX) - minX;
-    int height = ceil_cast<int>(rg.maxY) - minY;
-
-    gtk_widget_queue_draw_area(widget, minX, minY, width, height);
+    gtk_widget_queue_draw(widget);
 }
 
-static auto gtk_xournal_draw(GtkWidget* widget, cairo_t* cr) -> gboolean {
-    g_return_val_if_fail(widget != nullptr, false);
-    g_return_val_if_fail(GTK_IS_XOURNAL(widget), false);
+static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
+    g_return_if_fail(widget != nullptr);
+    g_return_if_fail(GTK_IS_XOURNAL(widget));
+
+    GtkXournal* xournal = GTK_XOURNAL(widget);
+    const int width = gtk_widget_get_width(widget);
+    const int height = gtk_widget_get_height(widget);
+    if (width <= 0 || height <= 0 || !xournal->hadjustment || !xournal->vadjustment) {
+        return;
+    }
+
+    graphene_rect_t bounds = GRAPHENE_RECT_INIT(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height));
+    cairo_t* cr = gtk_snapshot_append_cairo(snapshot, &bounds);
 
 
 #ifdef DEBUG_DRAW_WIDGET
@@ -292,8 +272,6 @@ static auto gtk_xournal_draw(GtkWidget* widget, cairo_t* cr) -> gboolean {
                round_cast<int>(x2 - x1), round_cast<int>(y2 - y1), round_cast<int>(x1), round_cast<int>(y1));
     }
 #endif
-
-    GtkXournal* xournal = GTK_XOURNAL(widget);
 
     cairo_translate(cr, -gtk_adjustment_get_value(xournal->hadjustment),
                     -gtk_adjustment_get_value(xournal->vadjustment));
@@ -354,13 +332,19 @@ static auto gtk_xournal_draw(GtkWidget* widget, cairo_t* cr) -> gboolean {
         xournal->view->getControl()->reportFirstPageRendered();
     }
 
-    return true;
+    cairo_destroy(cr);
+
+    GTK_WIDGET_CLASS(gtk_xournal_parent_class)->snapshot(widget, snapshot);
 }
 
 static void gtk_xournal_dispose(GObject* object) {
     g_return_if_fail(object != nullptr);
     g_return_if_fail(GTK_IS_XOURNAL(object));
     GtkXournal* xournal = GTK_XOURNAL(object);
+
+    while (GtkWidget* child = gtk_widget_get_first_child(GTK_WIDGET(xournal))) {
+        gtk_widget_unparent(child);
+    }
 
     if (xournal->vadjustment) {
         g_object_unref(xournal->vadjustment);
@@ -388,10 +372,10 @@ static void gtk_xournal_set_property(GObject* object, guint prop_id, const GValu
 
     switch (prop_id) {
         case PROP_HADJUSTMENT:
-            xournal->hadjustment = GTK_ADJUSTMENT(g_value_get_object(value));
+            g_set_object(&xournal->hadjustment, GTK_ADJUSTMENT(g_value_get_object(value)));
             break;
         case PROP_VADJUSTMENT:
-            xournal->vadjustment = GTK_ADJUSTMENT(g_value_get_object(value));
+            g_set_object(&xournal->vadjustment, GTK_ADJUSTMENT(g_value_get_object(value)));
             break;
         case PROP_HSCROLL_POLICY:
             if (xournal->hscroll_policy != g_value_get_enum(value)) {

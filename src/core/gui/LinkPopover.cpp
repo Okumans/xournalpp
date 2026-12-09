@@ -5,14 +5,14 @@
 #include "gui/PageView.h"               // for PageView
 #include "gui/XournalView.h"            // for XournalView
 #include "gui/scroll/ScrollHandling.h"  // for getPosition
-#include "util/XojMsgBox.h"             // for XojMsgBox
-#include "util/gtk4_helper.h"           // for gtk_box_append...
-#include "util/i18n.h"                  // for _, FS
-#include "util/safe_casts.h"            // for round_cast
+#include "util/XojMsgBox.h"  // for XojMsgBox
+#include "util/i18n.h"       // for _, FS
+#include "util/safe_casts.h"  // for round_cast
 
-LinkPopover::LinkPopover(XournalView* view, bool markup): view(view), markup(markup) {
-    this->popover = GTK_POPOVER(gtk_popover_new(view->getWidget()));
-    gtk_popover_set_autohide(this->popover, false);
+LinkPopover::LinkPopover(XournalView* view, bool markup):
+        view(view), markup(markup), popover(GTK_POPOVER(gtk_popover_new()), xoj::util::adopt) {
+    gtk_widget_set_parent(GTK_WIDGET(this->popover.get()), view->getWidget());
+    gtk_popover_set_autohide(this->popover.get(), false);
     GtkWidget* vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     this->label = GTK_LABEL(gtk_label_new(""));
 
@@ -20,10 +20,7 @@ LinkPopover::LinkPopover(XournalView* view, bool markup): view(view), markup(mar
     gtk_box_set_spacing(GTK_BOX(vbox), POPOVER_PADDING);
     gtk_widget_set_hexpand(GTK_WIDGET(this->label), true);
     gtk_widget_set_vexpand(GTK_WIDGET(this->label), true);
-    gtk_popover_set_child(GTK_POPOVER(this->popover), vbox);
-#if GTK_MAJOR_VERSION == 3
-    gtk_widget_show_all(GTK_WIDGET(vbox));
-#endif
+    gtk_popover_set_child(this->popover.get(), vbox);
     g_signal_connect(this->label, "activate-link", G_CALLBACK(+[](GtkLabel*, gchar* uri, gpointer) {
                          XojMsgBox::openURL(nullptr, uri);
                          return true;  // default handler does not work on Windows
@@ -32,22 +29,18 @@ LinkPopover::LinkPopover(XournalView* view, bool markup): view(view), markup(mar
 }
 
 LinkPopover::~LinkPopover() {
-    if (this->popover) {
-#if GTK_MAJOR_VERSION == 3
-        gtk_widget_destroy(GTK_WIDGET(this->popover));
-#else
-        gtk_widget_unparent(GTK_WIDGET(this->popover));
-#endif
+    if (this->popover && gtk_widget_get_parent(GTK_WIDGET(this->popover.get())) != nullptr) {
+        gtk_widget_unparent(GTK_WIDGET(this->popover.get()));
     }
 }
 
-void LinkPopover::show() { gtk_widget_show(GTK_WIDGET(this->popover)); }
+void LinkPopover::show() { gtk_widget_set_visible(GTK_WIDGET(this->popover.get()), true); }
 
-void LinkPopover::hide() { gtk_widget_hide(GTK_WIDGET(this->popover)); }
+void LinkPopover::hide() { gtk_widget_set_visible(GTK_WIDGET(this->popover.get()), false); }
 
-void LinkPopover::popup() { gtk_popover_popup(this->popover); }
+void LinkPopover::popup() { gtk_popover_popup(this->popover.get()); }
 
-void LinkPopover::popdown() { gtk_popover_popdown(this->popover); }
+void LinkPopover::popdown() { gtk_popover_popdown(this->popover.get()); }
 
 bool LinkPopover::hasLink() const { return (this->link != nullptr); }
 
@@ -88,7 +81,7 @@ void LinkPopover::positionPopover() {
     auto r = this->rect.value();
     GdkRectangle rect{round_cast<int>(pos.x - q.x + r.x * zoom), round_cast<int>(pos.y - q.y + r.y * zoom),
                       round_cast<int>(r.width * zoom), round_cast<int>(r.height * zoom)};
-    gtk_popover_set_pointing_to(this->popover, &rect);
+    gtk_popover_set_pointing_to(this->popover.get(), &rect);
 }
 
 void LinkPopover::linkTo(Link* link) {
