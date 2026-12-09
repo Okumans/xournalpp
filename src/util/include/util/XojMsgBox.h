@@ -12,8 +12,10 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include <adwaita.h>
 #include <gtk/gtk.h>
 
 #include "util/move_only_function.h"
@@ -25,21 +27,21 @@ class XojMsgBox final {
 public:
     enum CallbackPolicy { IMMEDIATE, POSTPONED };
     XojMsgBox(
-            GtkDialog* dialog, xoj::util::move_only_function<void(int)> callback = [](int) {},
+            AdwMessageDialog* dialog, xoj::util::move_only_function<void(int)> callback = [](int) {},
             CallbackPolicy pol = POSTPONED);
-    ~XojMsgBox() = default;
+    ~XojMsgBox();
 
     inline GtkWindow* getWindow() const { return window.get(); }
 
 private:
     xoj::util::GtkWindowUPtr window;
     xoj::util::move_only_function<void(int)> callback;  ///< The parameter is the dialog's response ID
-    gulong signalId;
+    gulong signalId = 0;
     /**
      * If POSTPONED, the callback is called after the dialog has been closed. This is necessary when the callback can
      * pop up another dialog.
      * However, if POSTPONED, the dialog instance will have been destroyed by the time the callback is called, so any
-     * pointer to the GtkDialog instance will be dangling
+     * pointer to the dialog instance will be dangling
      */
     CallbackPolicy policy;
 
@@ -79,9 +81,6 @@ public:
     [[noreturn]] static void showErrorAndQuit(std::string& msg, int exitCode);
 
     static void showPluginMessage(const std::string& pluginName, const std::string& msg, bool error = false);
-    [[deprecated("Will be removed when porting to gtk4")]] static int askPluginQuestion(
-            const std::string& pluginName, const std::string& msg, const std::vector<Button>& buttons,
-            bool error = false);
 
     static void showHelp(GtkWindow* win);
     static void openURL(GtkWindow* win, const char* url);
