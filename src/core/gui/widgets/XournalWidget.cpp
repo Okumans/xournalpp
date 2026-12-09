@@ -58,9 +58,6 @@ auto gtk_xournal_new(XournalView* view, InputContext* inputContext, GtkAdjustmen
     xoj->vscroll_policy = GTK_SCROLL_NATURAL;
     xoj->hscroll_policy = GTK_SCROLL_NATURAL;
 
-
-    xoj->input->connect(GTK_WIDGET(xoj));
-
     g_signal_connect(xoj, "notify::scale-factor", G_CALLBACK(+[](GtkWidget* w, GParamSpec*, gpointer) {
                          auto* self = GTK_XOURNAL(w);
                          if (!self->view || !gtk_widget_get_root(w)) {

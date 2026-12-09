@@ -100,6 +100,7 @@ XournalView::XournalView(GtkScrolledWindow* parent, Control* control, ScrollHand
                      }),
                      this);
     gtk_scrolled_window_set_child(parent, this->widget.get());
+    inputContext->connect(this->widget.get());
 
     this->repaintHandler = std::make_unique<RepaintHandler>(this);
 

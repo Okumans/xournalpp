@@ -61,7 +61,7 @@ private:
     std::unique_ptr<HandRecognition> handRecognition;
 
     GtkWidget* widget = nullptr;
-    std::vector<GtkEventController*> controllers;
+    std::vector<xoj::util::GObjectSPtr<GtkEventController>> controllers;
 
     // Native GTK4 gesture references (owned by `widget` while attached)
     GtkGesture* stylusGesture = nullptr;
@@ -117,7 +117,7 @@ public:
     InputContext(Settings* settings, DeviceTestingArea& testing);
 
 private:
-    void addController(GtkEventController* controller);
+    void addController(GtkEventController* controller, GtkWidget* target = nullptr);
     xoj::util::Point<double> getScrollOffset() const;
     void recordKnownDevice(GdkDevice* device);
     void maybeLogCurrentEvent(GtkEventController* controller);

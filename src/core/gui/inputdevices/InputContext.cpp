@@ -48,16 +48,6 @@ KeyEvent buildKeyEvent(GtkEventControllerKey* self, guint keyval, GdkModifierTyp
     return e;
 }
 
-gboolean keyPressedCallback(GtkEventControllerKey* self, guint keyval, guint /*keycode*/, GdkModifierType state,
-                            gpointer d) {
-    return static_cast<KeyboardInputHandler*>(d)->keyPressed(buildKeyEvent(self, keyval, state));
-}
-
-void keyReleasedCallback(GtkEventControllerKey* self, guint keyval, guint /*keycode*/, GdkModifierType state,
-                         gpointer d) {
-    static_cast<KeyboardInputHandler*>(d)->keyReleased(buildKeyEvent(self, keyval, state));
-}
-
 }  // namespace
 
 InputContext::InputContext(XournalView* view, ScrollHandling* scrollHandling):
@@ -94,17 +84,19 @@ InputContext::InputContext(Settings* settings, DeviceTestingArea& testing):
 InputContext::~InputContext() { disconnect(); }
 
 void InputContext::disconnect() {
-    for (GtkEventController* ctrl: this->controllers) {
-        g_signal_handlers_disconnect_by_data(ctrl, this);
-        gtk_widget_remove_controller(this->widget, ctrl);
+    for (const auto& ctrl: this->controllers) {
+        g_signal_handlers_disconnect_by_data(ctrl.get(), this);
+        if (auto* target = gtk_event_controller_get_widget(ctrl.get())) {
+            gtk_widget_remove_controller(target, ctrl.get());
+        }
     }
     this->controllers.clear();
     this->widget = nullptr;
 }
 
-void InputContext::addController(GtkEventController* controller) {
-    this->controllers.push_back(controller);
-    gtk_widget_add_controller(this->widget, controller);
+void InputContext::addController(GtkEventController* controller, GtkWidget* target) {
+    this->controllers.emplace_back(controller, xoj::util::ref);
+    gtk_widget_add_controller(target ? target : this->widget, controller);
 }
 
 auto InputContext::getScrollOffset() const -> xoj::util::Point<double> {
@@ -316,9 +308,26 @@ void InputContext::connect(GtkWidget* pWidget, bool connectKeyboardHandler,
 void InputContext::setupKeyboardAndFocusControllers(bool connectKeyboardHandler) {
     if (connectKeyboardHandler && this->keyboardHandler) {
         GtkEventController* keyCtrl = gtk_event_controller_key_new();
-        g_signal_connect(keyCtrl, "key-pressed", G_CALLBACK(keyPressedCallback), this->keyboardHandler.get());
-        g_signal_connect(keyCtrl, "key-released", G_CALLBACK(keyReleasedCallback), this->keyboardHandler.get());
-        addController(keyCtrl);
+        // GTK dispatches application accelerators during window capture. Let the focused canvas handle its keys first.
+        gtk_event_controller_set_propagation_phase(keyCtrl, GTK_PHASE_CAPTURE);
+        g_signal_connect(keyCtrl, "key-pressed",
+                         G_CALLBACK(+[](GtkEventControllerKey* keys, guint key, guint, GdkModifierType state,
+                                        gpointer data) -> gboolean {
+                             auto* self = static_cast<InputContext*>(data);
+                             return gtk_widget_has_focus(self->widget) &&
+                                    self->keyboardHandler->keyPressed(buildKeyEvent(keys, key, state));
+                         }),
+                         this);
+        g_signal_connect(keyCtrl, "key-released",
+                         G_CALLBACK(+[](GtkEventControllerKey* keys, guint key, guint, GdkModifierType state,
+                                        gpointer data) {
+                             auto* self = static_cast<InputContext*>(data);
+                             if (gtk_widget_has_focus(self->widget)) {
+                                 self->keyboardHandler->keyReleased(buildKeyEvent(keys, key, state));
+                             }
+                         }),
+                         this);
+        addController(keyCtrl, GTK_WIDGET(gtk_widget_get_root(this->widget)));
     }
 
     GtkEventController* focusCtrl = gtk_event_controller_focus_new();

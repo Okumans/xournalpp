@@ -30,6 +30,7 @@ ToolButton::ToolButton(std::string id, Category cat, Action action, GVariant* ta
 
 auto ToolButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
     GtkWidget* btn = toggle ? gtk_toggle_button_new() : gtk_button_new();
+    gtk_widget_set_focus_on_click(btn, false);
     gtk_button_set_child(GTK_BUTTON(btn), getNewToolIcon());
     gtk_widget_set_tooltip_text(btn, getToolDisplayName().c_str());
     gtk_actionable_set_action_name(GTK_ACTIONABLE(btn), (std::string("win.") + Action_toString(action)).c_str());
@@ -40,6 +41,7 @@ auto ToolButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
 
     if (popoverFactory) {
         GtkMenuButton* menubutton = GTK_MENU_BUTTON(gtk_menu_button_new());
+        gtk_widget_set_focus_on_click(GTK_WIDGET(menubutton), false);
         gtk_menu_button_set_popover(menubutton, popoverFactory->createPopover());
         gtk_menu_button_set_direction(menubutton, horizontal ? GTK_ARROW_DOWN : GTK_ARROW_RIGHT);
 
