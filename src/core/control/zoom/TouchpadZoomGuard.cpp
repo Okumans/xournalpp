@@ -36,22 +36,31 @@ void TouchpadZoomGuard::reset() {
 }
 
 bool TouchpadZoomGuard::blocksScroll(GdkEvent* event) const {
-    if (!this->active && g_get_monotonic_time() >= this->blockUntil) {
+    if (!event || gdk_event_get_event_type(event) != GDK_SCROLL) {
         return false;
     }
 
-    if (!event || gdk_event_get_event_type(event) != GDK_SCROLL) {
+    auto* source = gdk_event_get_device(event);
+    if (!source) {
+        return false;
+    }
+
+    return this->blocksScroll(gdk_scroll_event_get_direction(event), gdk_device_get_source(source), source);
+}
+
+bool TouchpadZoomGuard::blocksScroll(GdkScrollDirection direction, GdkInputSource sourceType,
+                                     const GdkDevice* source) const {
+    if (!this->active && g_get_monotonic_time() >= this->blockUntil) {
         return false;
     }
 
     // Discrete wheel events must keep working, including on backends that use
     // the same logical pointer for a mouse and a touchpad.
-    if (gdk_scroll_event_get_direction(event) != GDK_SCROLL_SMOOTH) {
+    if (direction != GDK_SCROLL_SMOOTH) {
         return false;
     }
 
-    auto* source = gdk_event_get_device(event);
     // Some backends expose a pinch through a logical pointer rather than a
     // device classified as a touchpad. Match that source as well.
-    return source && (gdk_device_get_source(source) == GDK_SOURCE_TOUCHPAD || source == this->pinchDevice.get());
+    return source && (sourceType == GDK_SOURCE_TOUCHPAD || source == this->pinchDevice.get());
 }

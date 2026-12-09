@@ -24,7 +24,7 @@
 #include "util/GtkUtil.h"                           // for getWidgetDPI
 #include "util/PathUtil.h"                          // for fromGFile
 #include "util/Util.h"                              // for systemWithMessage
-#include "util/gtk4_helper.h"                       //
+#include <gtk/gtk.h>
 #include "util/i18n.h"                              // for _
 #include "util/raii/CStringWrapper.h"               // for OwnedCString
 #include "util/raii/CairoWrappers.h"                // for CairoSurfaceSPtr

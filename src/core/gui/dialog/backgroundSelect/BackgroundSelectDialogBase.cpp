@@ -8,7 +8,7 @@
 
 #include "gui/Builder.h"
 #include "util/Util.h"  // for paintBackgroundWhite
-#include "util/gtk4_helper.h"
+#include <gtk/gtk.h>
 #include "util/safe_casts.h"  // for round_cast
 
 #include "BaseElementView.h"  // for BaseElementView

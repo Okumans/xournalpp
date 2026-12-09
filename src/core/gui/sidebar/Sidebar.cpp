@@ -21,7 +21,6 @@
 #include "previews/page/SidebarPreviewPages.h"       // for SidebarPreviewP...
 #include "util/Util.h"                               // for npos
 #include "util/glib_casts.h"                         // for closure_notify_cb
-#include "util/gtk4_helper.h"                        //
 #include "util/i18n.h"                               // for _, FC, _F
 
 Sidebar::Sidebar(GladeGui* gui, Control* control): control(control) {

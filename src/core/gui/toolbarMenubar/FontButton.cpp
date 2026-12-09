@@ -34,8 +34,8 @@ auto FontButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
     if (horizontal) {
         GtkFontDialog* dialog = gtk_font_dialog_new();
         gtk_font_dialog_set_title(dialog, _("Select Font"));
+        // gtk_font_dialog_button_new() takes ownership of dialog (transfer full)
         GtkWidget* btn = gtk_font_dialog_button_new(dialog);
-        g_object_unref(dialog);
 
         gtk_widget_set_tooltip_text(btn, getToolDisplayName().c_str());
         xoj::util::gtk::setWidgetFollowActionEnabled(btn, G_ACTION(gAction.get()));

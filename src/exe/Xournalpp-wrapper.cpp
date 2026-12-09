@@ -29,7 +29,6 @@
 #include "util/VersionInfo.h"
 #include "util/XojMsgBox.h"
 #include "util/glib_casts.h"
-#include "util/gtk4_helper.h"
 #include "util/raii/CStringWrapper.h"
 #include "util/raii/GObjectSPtr.h"
 

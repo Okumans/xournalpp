@@ -9,7 +9,7 @@
 #include "gui/Builder.h"
 #include "undo/LayerRenameUndoAction.h"  // for LayerRenameUndoAction
 #include "undo/UndoRedoHandler.h"        // for UndoRedoHandler
-#include "util/gtk4_helper.h"
+#include <gtk/gtk.h>
 
 class GladeSearchpath;
 class Layer;

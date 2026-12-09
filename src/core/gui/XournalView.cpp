@@ -46,7 +46,7 @@
 #include "util/Rectangle.h"                             // for Rectangle
 #include "util/Util.h"                                  // for npos
 #include "util/glib_casts.h"                            // for wrap_v
-#include "util/gtk4_helper.h"                           // for gtk_scrolled_window_set_child
+#include <gtk/gtk.h>
 #include "util/i18n.h"
 #include "util/safe_casts.h"  // for round_cast
 
