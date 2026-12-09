@@ -42,6 +42,18 @@ Layout::Layout(XournalView* view, ScrollHandling* scrollHandling): view(view), s
                      xoj::util::wrap_for_g_callback_v<horizontalScrollChanged>, this);
     g_signal_connect(scrollHandling->getVertical(), "value-changed",
                      xoj::util::wrap_for_g_callback_v<verticalScrollChanged>, this);
+    /*
+     * The visible area also changes when the page size (widget allocation) or the bounds (zoom, layout) of the
+     * adjustments change without the scroll value changing (e.g. the first allocation of the canvas, resizing the
+     * window, zooming while scrolled to the top-left corner). In GTK4 nothing else triggers updateVisibility() in that
+     * case, so pages actually shown on screen stayed flagged invisible: in-progress strokes, shapes, the laser pointer,
+     * etc. were not drawn at all until the stroke was finished, because their overlay mask is clipped to
+     * XojPageView::getVisiblePart(), which is empty for "invisible" pages.
+     */
+    g_signal_connect(scrollHandling->getHorizontal(), "changed",
+                     xoj::util::wrap_for_g_callback_v<horizontalScrollChanged>, this);
+    g_signal_connect(scrollHandling->getVertical(), "changed",
+                     xoj::util::wrap_for_g_callback_v<horizontalScrollChanged>, this);
 }
 
 static inline void afterMove(Layout* layout, GtkWidget* w) {
