@@ -80,6 +80,7 @@ public:
     void reset();
 
     inline double getZoom() const { return zoom; }
+    inline double getDpiScale() const { return dpiScale; }
     [[nodiscard]] size_t getEstimatedMemoryBytes() const { return estimatedMemoryBytes; }
 
 private:
@@ -90,6 +91,7 @@ private:
     int xOffset = 0;
     int yOffset = 0;
     double zoom = 1.0;
+    double dpiScale = 1.0;
     size_t estimatedMemoryBytes = 0;
 };
 };  // namespace xoj::view

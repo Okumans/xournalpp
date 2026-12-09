@@ -22,8 +22,10 @@ void GeometryToolView::draw(cairo_t* cr) const {
     xoj::util::CairoSaveGuard saveGuard(cr);
     cairo_save(cr);
 
-    if (!mask.isInitialized()) {
-        // Initialize the mask on first call, when the geometry tool changes size and when zooming
+    const bool recordingTarget = cairo_surface_get_type(cairo_get_target(cr)) == CAIRO_SURFACE_TYPE_RECORDING;
+    if (!mask.isInitialized() ||
+        (recordingTarget && mask.getDpiScale() != static_cast<double>(this->parent->getDpiScaleFactor()))) {
+        // Initialize the mask on first call, when the geometry tool changes size, when zooming, or on HiDPI scale change
         mask = createMask(cr);
         this->drawGeometryTool(mask.get());
     }
@@ -48,7 +50,10 @@ void GeometryToolView::drawTemporaryStroke(cairo_t* cr) const {
 auto GeometryToolView::createMask(cairo_t* targetCr) const -> Mask {
     const double zoom = this->parent->getZoom();
     Range rg = geometryTool->getToolRange(false);
-    return Mask(cairo_get_target(targetCr), rg, zoom, CAIRO_CONTENT_COLOR_ALPHA);
+    cairo_surface_t* target = cairo_get_target(targetCr);
+    return (cairo_surface_get_type(target) == CAIRO_SURFACE_TYPE_RECORDING) ?
+                   Mask(this->parent->getDpiScaleFactor(), rg, zoom, CAIRO_CONTENT_COLOR_ALPHA) :
+                   Mask(target, rg, zoom, CAIRO_CONTENT_COLOR_ALPHA);
 }
 
 void GeometryToolView::on(ResetMaskRequest) { mask.reset(); }

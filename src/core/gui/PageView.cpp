@@ -1246,9 +1246,10 @@ void XojPageView::flagDirtyRegion(const Range& rg) const { repaintArea(rg.minX, 
 void XojPageView::drawAndDeleteToolView(xoj::view::ToolView* v, const Range& rg) {
     if (v->isViewOf(this->inputHandler.get()) || v->isViewOf(this->verticalSpace.get()) ||
         v->isViewOf(this->textEditor.get())) {
-        // Draw the inputHandler's view onto the page buffer.
+        // Draw the inputHandler's view onto the page buffer only if buffer matches current zoom and HiDPI scale.
         std::lock_guard lock(this->drawingMutex);
-        if (auto cr = buffer.get(); cr) {
+        if (auto cr = buffer.get(); cr && this->buffer.getZoom() == xournal->getZoom() &&
+                                    this->buffer.getDpiScale() == static_cast<double>(this->getDpiScaleFactor())) {
             v->drawWithoutDrawingAids(cr);
         } else {
             rerenderPage();
@@ -1266,6 +1267,8 @@ void XojPageView::deleteOverlayView(xoj::view::OverlayView* v, const Range& rg) 
 }
 
 double XojPageView::getZoom() const { return xournal->getZoom(); }
+
+int XojPageView::getDpiScaleFactor() const { return std::max(1, xournal->getDpiScaleFactor()); }
 
 ZoomControl* XojPageView::getZoomControl() const { return this->getXournal()->getControl()->getZoomControl(); }
 
@@ -1496,7 +1499,9 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
             return true;
         }
 
-        const bool scaledPreview = this->buffer.getZoom() != zoom;
+        const int dpiScale = this->getDpiScaleFactor();
+        const bool scaledPreview =
+                this->buffer.getZoom() != zoom || this->buffer.getDpiScale() != static_cast<double>(dpiScale);
         if (scaledPreview) {
             rerenderPage();
         }
