@@ -40,9 +40,14 @@ TouchDrawingInputHandler::~TouchDrawingInputHandler() = default;
 
 void TouchDrawingInputHandler::cancelActiveStroke(InputEvent const& event) {
     if (this->deviceClassPressed || this->primarySequence) {
+        // GtkGesture can be reset without a current GdkEvent or after a second finger has landed.
+        const DeviceId deviceId = this->lastEvent ? this->lastEvent.deviceId : event.deviceId;
         if (XojPageView* page = this->sequenceStartPage ? this->sequenceStartPage : this->getPageAtCurrentPosition(event)) {
-            page->onSequenceCancelEvent(event.deviceId);
+            page->onSequenceCancelEvent(deviceId);
         }
+        auto* view = this->inputContext->getView();
+        view->getCursor()->setMouseDown(false);
+        view->getCursor()->setTemporaryHand(view->isSpacePanHeld());
         this->primarySequence = nullptr;
         this->secondarySequence = nullptr;
         this->deviceClassPressed = false;
@@ -132,6 +137,9 @@ auto TouchDrawingInputHandler::handleImpl(InputEvent const& event) -> bool {
     }
 
     if (mustEnd) {
+        if (!this->primarySequence) {
+            return false;
+        }
         this->primarySequence = nullptr;
         this->actionEnd(event);
 

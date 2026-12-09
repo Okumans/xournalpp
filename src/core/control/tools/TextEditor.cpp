@@ -159,12 +159,11 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
     }
 
     gtk_im_context_set_client_widget(this->imContext.get(), this->xournalWidget);
-    gtk_im_context_focus_in(this->imContext.get());
-
     g_signal_connect(this->imContext.get(), "commit", G_CALLBACK(iMCommitCallback), this);
     g_signal_connect(this->imContext.get(), "preedit-changed", G_CALLBACK(iMPreeditChangedCallback), this);
     g_signal_connect(this->imContext.get(), "retrieve-surrounding", G_CALLBACK(iMRetrieveSurroundingCallback), this);
     g_signal_connect(this->imContext.get(), "delete-surrounding", G_CALLBACK(imDeleteSurroundingCallback), this);
+    setIMFocus(gtk_widget_has_focus(this->xournalWidget));
 
     if (this->originalTextElement) {
         // If editing a preexisting text, put the cursor at the right location
@@ -298,7 +297,7 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
 }
 
 TextEditor::~TextEditor() {
-    gtk_im_context_focus_out(this->imContext.get());
+    setIMFocus(false);
     gtk_im_context_set_client_widget(this->imContext.get(), nullptr);
 
     this->xournalWidget = nullptr;
@@ -1108,6 +1107,17 @@ auto TextEditor::onKeyReleaseEvent(const KeyEvent& event) -> bool {
         return true;
     }
     return false;
+}
+
+void TextEditor::setIMFocus(bool focused) {
+    if (std::exchange(this->imFocused, focused) == focused) {
+        return;
+    }
+    if (focused) {
+        gtk_im_context_focus_in(this->imContext.get());
+    } else {
+        gtk_im_context_focus_out(this->imContext.get());
+    }
 }
 
 void TextEditor::toggleOverwrite() {

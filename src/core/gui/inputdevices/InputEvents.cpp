@@ -62,14 +62,37 @@ auto InputEvents::translateDeviceType(GdkDevice* device, Settings* settings) -> 
     return translateDeviceType(device, device ? gdk_device_get_device_tool(device) : nullptr, settings);
 }
 
+auto InputEvents::resolveDevice(GdkDevice* device, GdkDeviceTool* tool) -> GdkDevice* {
+    if (!device || !tool || gdk_device_get_source(device) == GDK_SOURCE_PEN) {
+        return device;
+    }
+
+    // Wayland delivers tablet events on a logical pointer with GDK_SOURCE_MOUSE.
+    // Look up the physical tablet so its device mapping applies to both ends of the stylus.
+    GdkSeat* seat = gdk_device_get_seat(device);
+    if (!seat) {
+        return device;
+    }
+    GList* tablets = gdk_seat_get_devices(seat, GDK_SEAT_CAPABILITY_TABLET_STYLUS);
+    for (GList* node = tablets; node; node = node->next) {
+        auto* tablet = GDK_DEVICE(node->data);
+        if (gdk_device_get_device_tool(tablet) == tool) {
+            device = tablet;
+            break;
+        }
+    }
+    g_list_free(tablets);
+    return device;
+}
+
 auto InputEvents::translateDeviceType(GdkDevice* device, GdkDeviceTool* tool, Settings* settings) -> InputDeviceClass {
     if (!device) {
         return INPUT_DEVICE_IGNORE;
     }
 
     const char* name = gdk_device_get_name(device);
-    InputDeviceClass deviceClass =
-            translateDeviceType(name ? std::string(name) : std::string(), gdk_device_get_source(device), settings);
+    const auto source = tool ? GDK_SOURCE_PEN : gdk_device_get_source(device);
+    InputDeviceClass deviceClass = translateDeviceType(name ? std::string(name) : std::string(), source, settings);
 
     // In GTK4, tablet erasers report GDK_SOURCE_PEN on the device and GDK_DEVICE_TOOL_TYPE_ERASER on GdkDeviceTool
     if (deviceClass == INPUT_DEVICE_PEN && tool && gdk_device_tool_get_tool_type(tool) == GDK_DEVICE_TOOL_TYPE_ERASER) {
@@ -90,12 +113,12 @@ auto InputEvents::translateEvent(GdkEvent* sourceEvent, Settings* settings,
     GdkEventType sourceEventType = gdk_event_get_event_type(sourceEvent);
     targetEvent.type = translateEventType(sourceEventType);
 
-    targetEvent.device = gdk_event_get_device(sourceEvent);
+    GdkDeviceTool* tool = gdk_event_get_device_tool(sourceEvent);
+    targetEvent.device = resolveDevice(gdk_event_get_device(sourceEvent), tool);
     if (!targetEvent.device) {
         return targetEvent;
     }
 
-    GdkDeviceTool* tool = gdk_event_get_device_tool(sourceEvent);
     targetEvent.deviceClass = translateDeviceType(targetEvent.device, tool, settings);
 
     targetEvent.deviceName = gdk_device_get_name(targetEvent.device);

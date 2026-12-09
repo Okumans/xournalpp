@@ -42,6 +42,8 @@
 #include "util/XojMsgBox.h"                             // for XojMsgBox
 #include "util/glib_casts.h"                            // for wrap_for_once_v
 #include "util/i18n.h"                                  // for FS, _F
+#include "util/raii/CStringWrapper.h"
+#include "util/raii/GVariantSPtr.h"
 
 #include "GladeSearchpath.h"     // for GladeSearchpath
 #include "ToolbarDefinitions.h"  // for TOOLBAR_DEFINITIONS
@@ -52,6 +54,32 @@
 using std::string;
 
 namespace {
+
+void registerMenuAccelerators(GtkApplication* application, GMenuModel* model) {
+    for (int i = 0; i < g_menu_model_get_n_items(model); ++i) {
+        for (const char* link: {G_MENU_LINK_SECTION, G_MENU_LINK_SUBMENU}) {
+            xoj::util::GObjectSPtr<GMenuModel> child(g_menu_model_get_item_link(model, i, link), xoj::util::adopt);
+            if (child) {
+                registerMenuAccelerators(application, child.get());
+            }
+        }
+
+        xoj::util::GVariantSPtr accel(g_menu_model_get_item_attribute_value(model, i, "accel", G_VARIANT_TYPE_STRING),
+                                     xoj::util::adopt);
+        xoj::util::GVariantSPtr action(
+                g_menu_model_get_item_attribute_value(model, i, G_MENU_ATTRIBUTE_ACTION, G_VARIANT_TYPE_STRING),
+                xoj::util::adopt);
+        if (!accel || !action) {
+            continue;
+        }
+        xoj::util::GVariantSPtr target(
+                g_menu_model_get_item_attribute_value(model, i, G_MENU_ATTRIBUTE_TARGET, nullptr), xoj::util::adopt);
+        auto name = xoj::util::OwnedCString::assumeOwnership(
+                g_action_print_detailed_name(g_variant_get_string(action.get(), nullptr), target.get()));
+        const char* shortcuts[] = {g_variant_get_string(accel.get(), nullptr), nullptr};
+        gtk_application_set_accels_for_action(application, name.get(), shortcuts);
+    }
+}
 
 void themeCallback(GObject*, GParamSpec*, gpointer data) { static_cast<MainWindow*>(data)->updateColorscheme(); }
 
@@ -91,7 +119,6 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
     gtk_window_set_application(GTK_WINDOW(getWindow()), parent);
 
     toolbarView = ADW_TOOLBAR_VIEW(get("toolbarView"));
-    headerBar = ADW_HEADER_BAR(get("headerBar"));
     mainMenuBar = get("mainMenuBar");
     toastOverlay = ADW_TOAST_OVERLAY(get("toastOverlay"));
     splitView = ADW_OVERLAY_SPLIT_VIEW(get("splitView"));
@@ -150,13 +177,6 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
                      }),
                      this);
 
-    // GTK4 propagates key events capture -> target (focused widget) -> bubble (window shortcuts).
-    // Attach a bubble-phase key controller on the window so focused widgets (e.g. TextEditor, entries)
-    // always get first crack at key presses before window-level handling.
-    GtkEventController* keyController = gtk_event_controller_key_new();
-    gtk_event_controller_set_propagation_phase(keyController, GTK_PHASE_BUBBLE);
-    gtk_widget_add_controller(this->window, keyController);
-
     updateScrollbarSidebarPosition();
 
     gtk_window_set_default_size(GTK_WINDOW(this->window), control->getSettings()->getMainWndWidth(),
@@ -192,8 +212,10 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
     toolbar->populate(gladeSearchPath);
     menubar->populate(gladeSearchPath, this);
 
-    if (this->mainMenuBar && menubar->getModel()) {
-        gtk_popover_menu_bar_set_menu_model(GTK_POPOVER_MENU_BAR(this->mainMenuBar), menubar->getModel());
+    if (auto* model = menubar->getModel(); this->mainMenuBar && model) {
+        gtk_popover_menu_bar_set_menu_model(GTK_POPOVER_MENU_BAR(this->mainMenuBar), model);
+        // GtkPopoverMenuBar displays the model's accelerators. GTK4 needs them registered on the application.
+        registerMenuAccelerators(gtk_window_get_application(GTK_WINDOW(this->window)), model);
     }
 
     // need to create tool buttons registered in plugins, so they can be added to toolbars

@@ -536,6 +536,11 @@ void Control::clearSelectionEndText() {
 }
 
 void Control::selectAllOnPage() {
+    if (auto* editor = getTextEditor()) {
+        editor->selectAtCursor(TextEditor::SelectType::ALL);
+        return;
+    }
+
     auto pageNr = getCurrentPageNo();
     if (pageNr == npos) {
         return;

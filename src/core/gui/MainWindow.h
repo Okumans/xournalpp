@@ -186,7 +186,6 @@ private:
     gulong enterMonitorHandlerId = 0;
 
     AdwToolbarView* toolbarView = nullptr;
-    AdwHeaderBar* headerBar = nullptr;
     GtkWidget* mainMenuBar = nullptr;
     AdwToastOverlay* toastOverlay = nullptr;
     AdwOverlaySplitView* splitView = nullptr;
