@@ -83,9 +83,9 @@ protected:
 
 public:
     /**
-     * Opens a context menu, at the current cursor position.
+     * Opens a context menu, at the given position relative to sourceWidget.
      */
-    void openPreviewContextMenu(GdkEvent* currentEvent);
+    void openPreviewContextMenu(GtkWidget* sourceWidget, double x, double y);
 
 private:
     /**
@@ -113,10 +113,9 @@ protected:
 
     /**
      * The context menu to display when a miniature is right-clicked.
-     * This must be populated by the derived classes constructors.
-     * It must be a GtkPopover parented (gtk_widget_set_parent()) by this->miniaturesContainer
+     * It is a GtkPopoverMenu parented (gtk_widget_set_parent()) by this->mainBox.
      */
-    xoj::util::GObjectSPtr<GtkMenu> contextMenu;
+    xoj::util::GObjectSPtr<GtkPopoverMenu> contextMenu;
 
     /**
      * The currently selected entry in the sidebar, starting from 0

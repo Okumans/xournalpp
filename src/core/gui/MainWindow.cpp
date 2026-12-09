@@ -1,11 +1,14 @@
 #include "MainWindow.h"
 
-#include <regex>
+#include <algorithm>
+#include <string>
+#include <vector>
 
-#include <gdk-pixbuf/gdk-pixbuf.h>  // for gdk_pixbuf_new_fr...
-#include <gdk/gdk.h>                // for gdk_screen_get_de...
-#include <gio/gio.h>                // for g_cancellable_is_...
-#include <gtk/gtkcssprovider.h>     // for gtk_css_provider_...
+#include <adwaita.h>
+#include <gdk-pixbuf/gdk-pixbuf.h>  // for gdk_pixbuf_new_from_stream
+#include <gdk/gdk.h>                // for gdk_display_get_default
+#include <gio/gio.h>                // for g_cancellable_is_cancelled
+#include <gtk/gtk.h>
 
 #include "control/AudioController.h"                    // for AudioController
 #include "control/Control.h"                            // for Control
@@ -15,13 +18,14 @@
 #include "control/jobs/XournalScheduler.h"              // for XournalScheduler
 #include "control/layer/LayerController.h"              // for LayerController
 #include "control/settings/Settings.h"                  // for Settings
-#include "control/settings/SettingsEnums.h"             // for SCROLLBAR_HIDE_HO...
+#include "control/settings/SettingsEnums.h"             // for SCROLLBAR_HIDE_HORIZONTAL
 #include "control/zoom/ZoomControl.h"                   // for ZoomControl
 #include "gui/FloatingToolbox.h"                        // for FloatingToolbox
 #include "gui/GladeGui.h"                               // for GladeGui
 #include "gui/PdfFloatingToolbox.h"                     // for PdfFloatingToolbox
 #include "gui/SearchBar.h"                              // for SearchBar
-#include "gui/inputdevices/InputEvents.h"               // for INPUT_DEVICE_TOUC...
+#include "gui/ToolitemDragDrop.h"                       // for XOJ_TYPE_TOOL_ITEM_DRAG_DATA
+#include "gui/inputdevices/InputEvents.h"               // for INPUT_DEVICE_TOUCHSCREEN
 #include "gui/menus/menubar/Menubar.h"                  // for Menubar
 #include "gui/menus/menubar/ToolbarSelectionSubmenu.h"  // for ToolbarSelectionSubmenu
 #include "gui/scroll/ScrollHandling.h"                  // for ScrollHandling
@@ -30,45 +34,67 @@
 #include "gui/toolbarMenubar/model/ToolbarData.h"       // for ToolbarData
 #include "gui/toolbarMenubar/model/ToolbarModel.h"      // for ToolbarModel
 #include "gui/widgets/SpinPageAdapter.h"                // for SpinPageAdapter
-#include "gui/widgets/XournalWidget.h"                  // for gtk_xournal_get_l...
-#include "util/GListView.h"                             // for GListView, GListV...
+#include "gui/widgets/XournalWidget.h"                  // for gtk_xournal_get_layout
 #include "util/GtkUtil.h"                               // for getWidgetDPI
 #include "util/PathUtil.h"                              // for getConfigFile
 #include "util/StringUtils.h"                           // for char_cast
 #include "util/Util.h"                                  // for execInUiThread, npos
 #include "util/XojMsgBox.h"                             // for XojMsgBox
 #include "util/glib_casts.h"                            // for wrap_for_once_v
-#include "util/gtk4_helper.h"                           // for gtk_widget_get_width
 #include "util/i18n.h"                                  // for FS, _F
-#include "util/raii/CStringWrapper.h"                   // for OwnedCString
 
 #include "GladeSearchpath.h"     // for GladeSearchpath
-#include "ToolbarDefinitions.h"  // for TOOLBAR_DEFINITIO...
+#include "ToolbarDefinitions.h"  // for TOOLBAR_DEFINITIONS
 #include "XournalView.h"         // for XournalView
 #include "config-dev.h"          // for TOOLBAR_CONFIG
 #include "filesystem.h"          // for path, exists
 
-#ifdef __APPLE__
-// the following header file contains a definition of struct Point that conflicts with model/Point.h
-#define Point Point_CF
-#include <CoreFoundation/CoreFoundation.h>
-#undef Point
-#endif
-
 using std::string;
 
+namespace {
 
-static void themeCallback(GObject*, GParamSpec*, gpointer data) { static_cast<MainWindow*>(data)->updateColorscheme(); }
+void themeCallback(GObject*, GParamSpec*, gpointer data) { static_cast<MainWindow*>(data)->updateColorscheme(); }
+
+auto cancellableCancel(GCancellable* cancel) -> bool {
+    g_cancellable_cancel(cancel);
+    g_warning("Timeout... Cancel loading URL");
+    return false;
+}
+
+auto textureToPixbuf(GdkTexture* texture) -> xoj::util::GObjectSPtr<GdkPixbuf> {
+    if (!texture) {
+        return {};
+    }
+    GBytes* pngBytes = gdk_texture_save_to_png_bytes(texture);
+    if (!pngBytes) {
+        return {};
+    }
+    GInputStream* memIn = g_memory_input_stream_new_from_bytes(pngBytes);
+    GError* err = nullptr;
+    GdkPixbuf* pixbuf = gdk_pixbuf_new_from_stream(memIn, nullptr, &err);
+    g_object_unref(memIn);
+    g_bytes_unref(pngBytes);
+    if (err) {
+        g_warning("Failed to convert dropped texture to GdkPixbuf: %s", err->message);
+        g_error_free(err);
+    }
+    return xoj::util::GObjectSPtr<GdkPixbuf>(pixbuf, xoj::util::adopt);
+}
+
+}  // namespace
 
 MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkApplication* parent):
-        GladeGui(gladeSearchPath, "main.glade", "mainWindow"),
+        GladeGui(gladeSearchPath, "main.ui", "mainWindow"),
         control(control),
         toolbar(std::make_unique<ToolMenuHandler>(control, this)),
         menubar(std::make_unique<Menubar>()) {
     gtk_window_set_application(GTK_WINDOW(getWindow()), parent);
 
-    panedContainerWidget.reset(get("panelMainContents"), xoj::util::ref);
-    boxContainerWidget.reset(get("mainContentContainer"), xoj::util::ref);
+    toolbarView = ADW_TOOLBAR_VIEW(get("toolbarView"));
+    headerBar = ADW_HEADER_BAR(get("headerBar"));
+    mainMenuBar = get("mainMenuBar");
+    toastOverlay = ADW_TOAST_OVERLAY(get("toastOverlay"));
+    splitView = ADW_OVERLAY_SPLIT_VIEW(get("splitView"));
     mainContentWidget.reset(get("boxContents"), xoj::util::ref);
     sidebarWidget.reset(get("sidebar"), xoj::util::ref);
 
@@ -86,39 +112,50 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
 
     setSidebarVisible(control->getSettings()->isSidebarVisible());
 
-    // Window handler
-    g_signal_connect(this->window, "delete-event", xoj::util::wrap_for_g_callback_v<deleteEventCallback>,
-                     this->control);
-#if GTK_MAJOR_VERSION == 3
-    g_signal_connect(this->window, "notify::is-maximized", xoj::util::wrap_for_g_callback_v<windowMaximizedCallback>,
+    g_signal_connect(this->splitView, "notify::show-sidebar",
+                     G_CALLBACK(+[](GObject* obj, GParamSpec*, gpointer self) {
+                         auto* win = static_cast<MainWindow*>(self);
+                         win->sidebarVisible = adw_overlay_split_view_get_show_sidebar(ADW_OVERLAY_SPLIT_VIEW(obj));
+                     }),
                      this);
-#else
+
+    // Window handler
+    g_signal_connect(this->window, "close-request", G_CALLBACK(closeRequestCallback), this->control);
     g_signal_connect(this->window, "notify::maximized", xoj::util::wrap_for_g_callback_v<windowMaximizedCallback>,
                      this);
-#endif
 
+    // Monitor change detection via GdkSurface::enter-monitor
     g_signal_connect(
-            this->window, "configure-event", G_CALLBACK(+[](GtkWidget* widget, GdkEvent*, gpointer self) -> gboolean {
-                auto win = static_cast<MainWindow*>(self);
-                GdkWindow* gdkWindow = gtk_widget_get_window(widget);
-                GdkDisplay* display = gdkWindow ? gdk_window_get_display(gdkWindow) : nullptr;
-                GdkMonitor* monitor = display ? gdk_display_get_monitor_at_window(display, gdkWindow) : nullptr;
-                if (monitor && monitor != win->lastMonitor) {
-                    win->lastMonitor = monitor;
-                    const char* monitorName = gdk_monitor_get_model(monitor);
-                    g_debug("Window moved to monitor \"%s\"", monitorName);
-                    win->setDPI();
+            this->window, "realize", G_CALLBACK(+[](GtkWidget* widget, gpointer self) {
+                auto* win = static_cast<MainWindow*>(self);
+                win->disconnectSurfaceMonitor();
+                GdkSurface* surface = gtk_native_get_surface(GTK_NATIVE(widget));
+                if (!surface) {
+                    return;
                 }
-                return false;
+                win->monitoredSurface = surface;
+                GdkDisplay* display = gdk_surface_get_display(surface);
+                GdkMonitor* monitor = display ? gdk_display_get_monitor_at_surface(display, surface) : nullptr;
+                win->onMonitorChanged(monitor);
+                win->enterMonitorHandlerId = g_signal_connect(
+                        surface, "enter-monitor", G_CALLBACK(+[](GdkSurface*, GdkMonitor* m, gpointer data) {
+                            static_cast<MainWindow*>(data)->onMonitorChanged(m);
+                        }),
+                        win);
             }),
             this);
+    g_signal_connect(this->window, "unrealize",
+                     G_CALLBACK(+[](GtkWidget*, gpointer self) {
+                         static_cast<MainWindow*>(self)->disconnectSurfaceMonitor();
+                     }),
+                     this);
 
-    // "watch over" all key events
-    auto keyPropagate = +[](GtkWidget* w, GdkEvent* e, gpointer) {
-        return gtk_window_propagate_key_event(GTK_WINDOW(w), (GdkEventKey*)(e));
-    };
-    g_signal_connect(this->window, "key-press-event", G_CALLBACK(keyPropagate), nullptr);
-    g_signal_connect(this->window, "key-release-event", G_CALLBACK(keyPropagate), nullptr);
+    // GTK4 propagates key events capture -> target (focused widget) -> bubble (window shortcuts).
+    // Attach a bubble-phase key controller on the window so focused widgets (e.g. TextEditor, entries)
+    // always get first crack at key presses before window-level handling.
+    GtkEventController* keyController = gtk_event_controller_key_new();
+    gtk_event_controller_set_propagation_phase(keyController, GTK_PHASE_BUBBLE);
+    gtk_widget_add_controller(this->window, keyController);
 
     updateScrollbarSidebarPosition();
 
@@ -136,25 +173,28 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
         control->setShowMenubar(control->getSettings()->isMenubarVisible());
     });
 
-    // Drag and Drop
-    g_signal_connect(this->window, "drag-data-received", G_CALLBACK(dragDataRecived), this);
+    // Drag and Drop (external files, textures, or text)
+    GtkDropTarget* dropTarget = gtk_drop_target_new(G_TYPE_INVALID, GDK_ACTION_COPY);
+    GType dropTypes[] = {GDK_TYPE_FILE_LIST, GDK_TYPE_TEXTURE, G_TYPE_STRING};
+    gtk_drop_target_set_gtypes(dropTarget, dropTypes, G_N_ELEMENTS(dropTypes));
+    g_signal_connect(dropTarget, "accept", G_CALLBACK(dropAcceptCallback), this);
+    g_signal_connect(dropTarget, "drop", G_CALLBACK(dropReceivedCallback), this);
+    gtk_widget_add_controller(this->window, GTK_EVENT_CONTROLLER(dropTarget));
 
-    gtk_drag_dest_set(this->window, GTK_DEST_DEFAULT_ALL, nullptr, 0, GDK_ACTION_COPY);
-    gtk_drag_dest_add_uri_targets(this->window);
-    gtk_drag_dest_add_image_targets(this->window);
-    gtk_drag_dest_add_text_targets(this->window);
-
-    g_signal_connect(gtk_widget_get_settings(this->window), "notify::gtk-theme-name", G_CALLBACK(themeCallback), this);
-    g_signal_connect(gtk_widget_get_settings(this->window), "notify::gtk-application-prefer-dark-theme",
-                     G_CALLBACK(themeCallback), this);
+    AdwStyleManager* styleManager = adw_style_manager_get_default();
+    g_signal_connect(styleManager, "notify::dark", G_CALLBACK(themeCallback), this);
+    g_signal_connect(styleManager, "notify::color-scheme", G_CALLBACK(themeCallback), this);
 
     updateColorscheme();
 }
 
 void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
-
     toolbar->populate(gladeSearchPath);
     menubar->populate(gladeSearchPath, this);
+
+    if (this->mainMenuBar && menubar->getModel()) {
+        gtk_popover_menu_bar_set_menu_model(GTK_POPOVER_MENU_BAR(this->mainMenuBar), menubar->getModel());
+    }
 
     // need to create tool buttons registered in plugins, so they can be added to toolbars
     control->registerPluginToolButtons(this->toolbar.get());
@@ -167,87 +207,49 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
 GMenuModel* MainWindow::getMenuModel() const { return menubar->getModel(); }
 
 MainWindow::~MainWindow() {
-    // GtkSettings outlives a window; its callbacks must not retain a dead window.
-    g_signal_handlers_disconnect_by_data(gtk_widget_get_settings(this->window), this);
+    disconnectSurfaceMonitor();
+    // AdwStyleManager outlives a window; its callbacks must not retain a dead window.
+    g_signal_handlers_disconnect_by_data(adw_style_manager_get_default(), this);
 }
 
-struct ThemeProperties {
-    bool dark;
-    bool darkSuffix;
-    std::string rootname;  ///< Name without any putative -dark suffix
-};
-static ThemeProperties getThemeProperties(GtkWidget* w) {
-    xoj::util::OwnedCString name;
-    [[maybe_unused]] bool useEnv = false;
-    // Gtk prioritizes GTK_THEME over GtkSettings content
-    // cf https://gitlab.gnome.org/GNOME/gtk/blob/90d84a2af8b367bd5a5312b3fa3b67563462c0ef/gtk/gtksettings.c#L1567-L1622
-    if (auto* p = g_getenv("GTK_THEME")) {
-        *(name.contentReplacer()) = g_strdup(p);
-        useEnv = true;
-    } else {
-        g_object_get(gtk_widget_get_settings(w), "gtk-theme-name", name.contentReplacer(), nullptr);
+void MainWindow::disconnectSurfaceMonitor() {
+    if (this->monitoredSurface && this->enterMonitorHandlerId != 0) {
+        g_signal_handler_disconnect(this->monitoredSurface, this->enterMonitorHandlerId);
     }
+    this->monitoredSurface = nullptr;
+    this->enterMonitorHandlerId = 0;
+}
 
-    // Try to figure out if the theme is dark or light
-    // Some themes handle their dark variant via "gtk-application-prefer-dark-theme" while other just append "-dark"
-    const std::regex nameparser("([a-zA-Z0-9_\\.-]+?)([:-][dD]ark)?");
-    std::cmatch sm;
-    std::regex_match(name.get(), sm, nameparser);
-
-    ThemeProperties props;
-    if (sm.size() < 3) {
-        g_warning("Fails to extract theme root name from: \"%s\"", name.get());
-        props.rootname = name.get();
-        props.darkSuffix = false;
-    } else {
-        props.rootname = sm[1];
-        props.darkSuffix = sm[2].length() > 0;
+void MainWindow::onMonitorChanged(GdkMonitor* monitor) {
+    if (monitor && monitor != this->lastMonitor) {
+        this->lastMonitor = monitor;
+        const char* monitorName = gdk_monitor_get_model(monitor);
+        g_debug("Window moved to monitor \"%s\"", monitorName ? monitorName : "unknown");
+        this->setDPI();
     }
-    gboolean dark = false;
-
-#ifdef __APPLE__
-    if (!useEnv) {
-        CFStringRef interfaceStyle =
-                (CFStringRef)CFPreferencesCopyAppValue(CFSTR("AppleInterfaceStyle"), kCFPreferencesCurrentApplication);
-        if (interfaceStyle) {
-            char buffer[128];
-            if (CFStringGetCString(interfaceStyle, buffer, sizeof(buffer), kCFStringEncodingUTF8)) {
-                std::string style = buffer;
-                if (auto pos = style.find("Dark"); pos != std::string::npos) {
-                    dark = true;
-                }
-            }
-        }
-    }
-#else
-    g_object_get(gtk_widget_get_settings(w), "gtk-application-prefer-dark-theme", &dark, nullptr);
-#endif
-
-    g_debug("Extracted theme info: Name = %s, rootname = %s, dark = %s", name.get(), props.rootname.c_str(),
-            dark ? "true" : "false");
-
-    props.dark = props.darkSuffix || dark;  // Some themes handle their dark variant via this setting
-
-    return props;
 }
 
 void MainWindow::updateColorscheme() {
-    g_signal_handlers_block_by_func(gtk_widget_get_settings(this->window),
-                                    reinterpret_cast<gpointer>(G_CALLBACK(themeCallback)), this);
+    AdwStyleManager* styleManager = adw_style_manager_get_default();
+    g_signal_handlers_block_by_func(styleManager, reinterpret_cast<gpointer>(G_CALLBACK(themeCallback)), this);
+
     auto variant = control->getSettings()->getThemeVariant();
-    if (variant == THEME_VARIANT_USE_SYSTEM) {
-        gtk_settings_reset_property(gtk_widget_get_settings(this->window), "gtk-application-prefer-dark-theme");
-        if (modifiedGtkSettingsTheme) {
-            // Some bug in Gtk makes an infinite loop despite us blocking the signals
-            gtk_settings_reset_property(gtk_widget_get_settings(this->window), "gtk-theme-name");
-            modifiedGtkSettingsTheme = false;
-        }
+    switch (variant) {
+        case THEME_VARIANT_FORCE_LIGHT:
+            adw_style_manager_set_color_scheme(styleManager, ADW_COLOR_SCHEME_FORCE_LIGHT);
+            break;
+        case THEME_VARIANT_FORCE_DARK:
+            adw_style_manager_set_color_scheme(styleManager, ADW_COLOR_SCHEME_FORCE_DARK);
+            break;
+        case THEME_VARIANT_USE_SYSTEM:
+        default:
+            adw_style_manager_set_color_scheme(styleManager, ADW_COLOR_SCHEME_DEFAULT);
+            break;
     }
-    auto props = getThemeProperties(this->window);
 
-    this->darkMode = (props.dark && variant != THEME_VARIANT_FORCE_LIGHT) || variant == THEME_VARIANT_FORCE_DARK;
+    this->darkMode = adw_style_manager_get_dark(styleManager);
 
-    // Set up icons
+    // Set up icon theme search paths (highest priority first)
     {
         const auto uiPath = this->getGladeSearchPath()->getFirstSearchPath();
         const auto lightColorIcons = (uiPath / "iconsColor-light");
@@ -275,42 +277,51 @@ void MainWindow::updateColorscheme() {
             }
         }
 
-        for (auto& p: iconLoadOrder) {
-            gtk_icon_theme_prepend_search_path(gtk_icon_theme_get_default(), char_cast(p.u8string().c_str()));
-        }
-    }
+        GtkIconTheme* iconTheme = gtk_icon_theme_get_for_display(gdk_display_get_default());
+        std::vector<std::string> ownedPaths;
+        ownedPaths.reserve(iconLoadOrder.size() + 8);
 
-    GtkStyleContext* context = gtk_widget_get_style_context(GTK_WIDGET(this->window));
+        // Highest priority paths go first in GTK4's search path array
+        for (auto it = iconLoadOrder.rbegin(); it != iconLoadOrder.rend(); ++it) {
+            ownedPaths.emplace_back(char_cast(it->u8string()));
+        }
+
+        char** existingPaths = gtk_icon_theme_get_search_path(iconTheme);
+        if (existingPaths) {
+            for (char** p = existingPaths; *p != nullptr; ++p) {
+                std::string candidate(*p);
+                if (std::find(ownedPaths.begin(), ownedPaths.end(), candidate) == ownedPaths.end()) {
+                    ownedPaths.emplace_back(std::move(candidate));
+                }
+            }
+            g_strfreev(existingPaths);
+        }
+
+        std::vector<const char*> cPaths;
+        cPaths.reserve(ownedPaths.size() + 1);
+        for (const auto& s: ownedPaths) {
+            cPaths.push_back(s.c_str());
+        }
+        cPaths.push_back(nullptr);
+        gtk_icon_theme_set_search_path(iconTheme, cPaths.data());
+    }
 
     if (this->darkMode) {
-        gtk_style_context_add_class(context, "darkMode");
-        g_object_set(gtk_widget_get_settings(this->window), "gtk-application-prefer-dark-theme", true, nullptr);
+        gtk_widget_add_css_class(this->window, "darkMode");
     } else {
-        gtk_style_context_remove_class(context, "darkMode");
-        g_object_set(gtk_widget_get_settings(this->window), "gtk-application-prefer-dark-theme", false, nullptr);
-        if (props.darkSuffix) {  // The active theme is all dark. Remove the trailing "-dark"
-            g_object_set(gtk_widget_get_settings(this->window), "gtk-theme-name", props.rootname.c_str(), nullptr);
-            modifiedGtkSettingsTheme = true;
-        }
+        gtk_widget_remove_css_class(this->window, "darkMode");
     }
 
-    {
-        gchar* name = nullptr;
-        g_object_get(gtk_widget_get_settings(this->window), "gtk-theme-name", &name, nullptr);
-        g_debug("Theme name: %s", name);
-        g_debug("Modified in GtkSettings: %s", modifiedGtkSettingsTheme ? "true" : "false");
-        g_free(name);
-        gboolean gtkdark = true;
-        g_object_get(gtk_widget_get_settings(this->window), "gtk-application-prefer-dark-theme", &gtkdark, nullptr);
-        g_debug("Theme variant: %s", gtkdark ? "dark" : "light");
-        g_debug("Icon theme: %s", iconThemeToString(control->getSettings()->getIconTheme()));
-    }
-    g_signal_handlers_unblock_by_func(gtk_widget_get_settings(this->window), reinterpret_cast<gpointer>(themeCallback),
-                                      this);
+    g_debug("Theme variant: %s", this->darkMode ? "dark" : "light");
+    g_debug("Icon theme: %s", iconThemeToString(control->getSettings()->getIconTheme()));
+
+    g_signal_handlers_unblock_by_func(styleManager, reinterpret_cast<gpointer>(G_CALLBACK(themeCallback)), this);
 }
 
 void MainWindow::initXournalWidget() {
     winXournal = gtk_scrolled_window_new();
+    gtk_widget_set_hexpand(winXournal, true);
+    gtk_widget_set_vexpand(winXournal, true);
 
     setGtkTouchscreenScrollingForDeviceMapping();
 
@@ -321,7 +332,6 @@ void MainWindow::initXournalWidget() {
     this->xournal = std::make_unique<XournalView>(GTK_SCROLLED_WINDOW(winXournal), control, scrollHandling.get());
 
     control->getZoomControl()->initZoomHandler(this->window, winXournal, xournal.get(), control);
-    gtk_widget_show_all(winXournal);
 }
 
 void MainWindow::setGtkTouchscreenScrollingForDeviceMapping() {
@@ -341,84 +351,86 @@ void MainWindow::setGtkTouchscreenScrollingEnabled(bool enabled) {
 
 auto MainWindow::getLayout() const -> Layout* { return this->xournal->getLayout(); }
 
-auto cancellable_cancel(GCancellable* cancel) -> bool {
-    g_cancellable_cancel(cancel);
-
-    g_warning("Timeout... Cancel loading URL");
-
-    return false;
+auto MainWindow::dropAcceptCallback(GtkDropTarget* /*target*/, GdkDrop* drop, MainWindow* /*win*/) -> gboolean {
+    // Ignore internal drags (including toolbar customization drags)
+    if (gdk_drop_get_drag(drop) != nullptr) {
+        return FALSE;
+    }
+    GdkContentFormats* formats = gdk_drop_get_formats(drop);
+    if (formats && gdk_content_formats_contain_gtype(formats, XOJ_TYPE_TOOL_ITEM_DRAG_DATA)) {
+        return FALSE;
+    }
+    return TRUE;
 }
 
-void MainWindow::dragDataRecived(GtkWidget* widget, GdkDragContext* dragContext, gint x, gint y, GtkSelectionData* data,
-                                 guint info, guint time, MainWindow* win) {
-    GtkWidget* source = gtk_drag_get_source_widget(dragContext);
-    if (source && widget == gtk_widget_get_toplevel(source)) {
-        gtk_drag_finish(dragContext, false, false, time);
-        return;
-    }
-
-    guchar* text = gtk_selection_data_get_text(data);
-    if (text) {
-        win->control->clipboardPasteText(reinterpret_cast<const char*>(text));
-
-        g_free(text);
-        gtk_drag_finish(dragContext, true, false, time);
-        return;
-    }
-
-    xoj::util::GObjectSPtr<GdkPixbuf> image(gtk_selection_data_get_pixbuf(data), xoj::util::adopt);
-    if (image) {
-        win->control->clipboardPasteImage(image.get());
-
-        gtk_drag_finish(dragContext, true, false, time);
-        return;
-    }
-
-    gchar** uris = gtk_selection_data_get_uris(data);
-    if (uris) {
-        for (int i = 0; uris[i] != nullptr && i < 3; i++) {
-            const char* uri = uris[i];
-
-            GCancellable* cancel = g_cancellable_new();
-            auto cancelTimeout = g_timeout_add(3000, xoj::util::wrap_for_once_v<cancellable_cancel>, cancel);
-
-            xoj::util::GObjectSPtr<GFile> file(g_file_new_for_uri(uri), xoj::util::adopt);
-            GError* err = nullptr;
-            GFileInputStream* in = g_file_read(file.get(), cancel, &err);
-            if (g_cancellable_is_cancelled(cancel)) {
+auto MainWindow::dropReceivedCallback(GtkDropTarget* /*target*/, const GValue* value, double /*x*/, double /*y*/,
+                                      MainWindow* win) -> gboolean {
+    if (G_VALUE_HOLDS(value, GDK_TYPE_FILE_LIST)) {
+        auto* fileList = static_cast<GdkFileList*>(g_value_get_boxed(value));
+        GSList* files = fileList ? gdk_file_list_get_files(fileList) : nullptr;
+        bool handled = false;
+        int i = 0;
+        for (GSList* l = files; l != nullptr && i < 3; l = l->next, ++i) {
+            GFile* file = G_FILE(l->data);
+            if (!file) {
                 continue;
             }
 
-            if (err == nullptr) {
-                xoj::util::GObjectSPtr<GdkPixbuf> pixbuf(
-                        gdk_pixbuf_new_from_stream(G_INPUT_STREAM(in), cancel, nullptr), xoj::util::adopt);
-                if (g_cancellable_is_cancelled(cancel)) {
-                    continue;
-                }
-                g_input_stream_close(G_INPUT_STREAM(in), cancel, nullptr);
-                if (g_cancellable_is_cancelled(cancel)) {
-                    continue;
-                }
+            GCancellable* cancel = g_cancellable_new();
+            auto cancelTimeout = g_timeout_add(3000, xoj::util::wrap_for_once_v<cancellableCancel>, cancel);
 
-                if (pixbuf) {
-                    win->control->clipboardPasteImage(pixbuf.get());
+            GError* err = nullptr;
+            GFileInputStream* in = g_file_read(file, cancel, &err);
+            if (!g_cancellable_is_cancelled(cancel)) {
+                if (err == nullptr && in != nullptr) {
+                    xoj::util::GObjectSPtr<GdkPixbuf> pixbuf(
+                            gdk_pixbuf_new_from_stream(G_INPUT_STREAM(in), cancel, nullptr), xoj::util::adopt);
+                    if (!g_cancellable_is_cancelled(cancel)) {
+                        g_input_stream_close(G_INPUT_STREAM(in), cancel, nullptr);
+                        if (!g_cancellable_is_cancelled(cancel) && pixbuf) {
+                            win->control->clipboardPasteImage(pixbuf.get());
+                            handled = true;
+                        }
+                    }
+                } else if (err != nullptr) {
+                    g_error_free(err);
                 }
             } else {
-                g_error_free(err);
+                g_clear_error(&err);
             }
 
+            if (in) {
+                g_object_unref(in);
+            }
             if (!g_cancellable_is_cancelled(cancel)) {
                 g_source_remove(cancelTimeout);
             }
             g_object_unref(cancel);
         }
-
-        gtk_drag_finish(dragContext, true, false, time);
-
-        g_strfreev(uris);
+        g_slist_free(files);
+        return handled ? TRUE : FALSE;
     }
 
-    gtk_drag_finish(dragContext, false, false, time);
+    if (G_VALUE_HOLDS(value, GDK_TYPE_TEXTURE)) {
+        auto* texture = GDK_TEXTURE(g_value_get_object(value));
+        auto pixbuf = textureToPixbuf(texture);
+        if (pixbuf) {
+            win->control->clipboardPasteImage(pixbuf.get());
+            return TRUE;
+        }
+        return FALSE;
+    }
+
+    if (G_VALUE_HOLDS(value, G_TYPE_STRING)) {
+        const char* text = g_value_get_string(value);
+        if (text) {
+            win->control->clipboardPasteText(text);
+            return TRUE;
+        }
+        return FALSE;
+    }
+
+    return FALSE;
 }
 
 auto MainWindow::getControl() const -> Control* { return control; }
@@ -444,71 +456,22 @@ void MainWindow::updateScrollbarSidebarPosition() {
                                                   !control->getSettings()->isScrollbarFadeoutDisabled());
     }
 
-    // Part 2: update sidebar position
-    GtkPaned* paned = GTK_PANED(this->panedContainerWidget.get());
+    // Part 2: update sidebar position & width in AdwOverlaySplitView
+    if (this->splitView != nullptr) {
+        const bool sidebarRight = control->getSettings()->isSidebarOnRight();
+        adw_overlay_split_view_set_sidebar_position(this->splitView, sidebarRight ? GTK_PACK_END : GTK_PACK_START);
 
-    // Allocation is reset when we switch up the contained elements. Fetch the
-    // width here in case we need it afterwards.
-    int contentWidth = gtk_widget_get_width(this->boxContainerWidget.get());
-
-    bool sidebarRight = control->getSettings()->isSidebarOnRight();
-    if (sidebarRight != (gtk_paned_get_child2(paned) == this->sidebarWidget.get())) {
-        // switch sidebar and main content
-        GtkWidget* sidebar = this->sidebarWidget.get();
-        GtkWidget* mainContent = this->sidebarVisible ? this->mainContentWidget.get() : nullptr;
-#if GTK_MAJOR_VERSION == 3
-        if (this->sidebarVisible) {
-            gtk_container_remove(GTK_CONTAINER(paned), sidebar);
-            gtk_container_remove(GTK_CONTAINER(paned), mainContent);
-
-            if (sidebarRight) {
-                gtk_paned_pack1(paned, mainContent, true, false);
-                gtk_paned_pack2(paned, sidebar, false, false);
-            } else {
-                gtk_paned_pack1(paned, sidebar, false, false);
-                gtk_paned_pack2(paned, mainContent, true, false);
-            }
-        } else {
-            // The sidebar is hidden. That means the paned widget only contains the
-            // sidebar while the main contents are shown alone in the box container.
-            gtk_container_remove(GTK_CONTAINER(paned), sidebar);
-
-            if (sidebarRight) {
-                gtk_paned_pack2(paned, sidebar, false, false);
-            } else {
-                gtk_paned_pack1(paned, sidebar, false, false);
-            }
+        const int savedWidth = control->getSettings()->getSidebarWidth();
+        if (savedWidth > 0) {
+            adw_overlay_split_view_set_max_sidebar_width(this->splitView, std::max(savedWidth, 180));
+            adw_overlay_split_view_set_min_sidebar_width(this->splitView, std::min(savedWidth, 180));
         }
-#else
-        gtk_paned_set_start_child(paned, nullptr);
-        gtk_paned_set_end_child(paned, nullptr);
-        if (sidebarRight) {
-            gtk_paned_set_start_child(paned, mainContent);
-            gtk_paned_set_resize_start_child(paned, true);
-            gtk_paned_set_shrink_start_child(paned, false);
-            gtk_paned_set_end_child(paned, sidebar);
-            gtk_paned_set_resize_end_child(paned, false);
-            gtk_paned_set_shrink_end_child(paned, false);
-        } else {
-            gtk_paned_set_end_child(paned, mainContent);
-            gtk_paned_set_resize_end_child(paned, true);
-            gtk_paned_set_shrink_end_child(paned, false);
-            gtk_paned_set_start_child(paned, sidebar);
-            gtk_paned_set_resize_start_child(paned, false);
-            gtk_paned_set_shrink_start_child(paned, false);
-        }
-#endif
-    }
-
-    if (this->sidebarVisible) {
-        updatePanedPosition(contentWidth);
     }
 }
 
-auto MainWindow::deleteEventCallback(GtkWidget* widget, GdkEvent* event, Control* control) -> bool {
+auto MainWindow::closeRequestCallback(GtkWindow* /*window*/, Control* control) -> gboolean {
     control->quit();
-
-    return true;
+    return TRUE;
 }
 
 void MainWindow::setSidebarVisible(bool visible) {
@@ -516,92 +479,9 @@ void MainWindow::setSidebarVisible(bool visible) {
         this->control->getSidebar()->saveSize();
     }
 
-    if (visible != this->sidebarVisible) {
-        // Due to a GTK bug, we can't just hide the sidebar widget in the GtkPaned.
-        // If we do this, we create a dead region where the pane separator was previously.
-        // In this region, we can't use the touchscreen to start horizontal strokes.
-        // As such:
-        if (!visible) {
-            // hide sidebar
-#if GTK_MAJOR_VERSION == 3
-            gtk_container_remove(GTK_CONTAINER(panedContainerWidget.get()), mainContentWidget.get());
-#else
-            if (control->getSettings()->isSidebarOnRight()) {
-                gtk_paned_set_start_child(GTK_PANED(panedContainerWidget.get()), nullptr);
-            } else {
-                gtk_paned_set_end_child(GTK_PANED(panedContainerWidget.get()), nullptr);
-            }
-#endif
-            gtk_box_remove(GTK_BOX(boxContainerWidget.get()), panedContainerWidget.get());
-            gtk_box_append(GTK_BOX(boxContainerWidget.get()), mainContentWidget.get());
-            this->sidebarVisible = false;
-        } else {
-            // show sidebar
-
-            // Allocation is reset when we switch up the contained elements. Fetch the
-            // width here in case we need it afterwards.
-            int contentWidth = gtk_widget_get_width(boxContainerWidget.get());
-
-            gtk_box_remove(GTK_BOX(boxContainerWidget.get()), mainContentWidget.get());
-
-#if GTK_MAJOR_VERSION == 3
-            if (control->getSettings()->isSidebarOnRight()) {
-                gtk_paned_pack1(GTK_PANED(panedContainerWidget.get()), mainContentWidget.get(), true, false);
-            } else {
-                gtk_paned_pack2(GTK_PANED(panedContainerWidget.get()), mainContentWidget.get(), true, false);
-            }
-#else
-            if (control->getSettings()->isSidebarOnRight()) {
-                gtk_paned_set_start_child(GTK_PANED(panedContainerWidget.get()), mainContentWidget.get());
-            } else {
-                gtk_paned_set_end_child(GTK_PANED(panedContainerWidget.get()), mainContentWidget.get());
-            }
-#endif
-
-            gtk_box_append(GTK_BOX(boxContainerWidget.get()), panedContainerWidget.get());
-            this->sidebarVisible = true;
-
-            updatePanedPosition(contentWidth);
-        }
-    }
-
-    gtk_widget_set_visible(sidebarWidget.get(), visible);
-}
-
-/**
- * Invert the position of the paned widget and disconnect from the signal.
- * @param handlerId should be the ID of the signal handler that should be disconnected.
- */
-static void invertPanedPosition(GtkWidget* widget, GtkAllocation* allocation, gulong* handlerId) {
-    int newDividerPos = allocation->width - gtk_paned_get_position(GTK_PANED(widget));
-    gtk_paned_set_position(GTK_PANED(widget), newDividerPos);
-
-    // We only need to switch the position once, so disconnect the signal right away.
-    g_signal_handler_disconnect(widget, *handlerId);
-}
-
-void MainWindow::updatePanedPosition(int contentWidth) {
-    if (!this->control->getSettings()->isSidebarOnRight()) {
-        // Sidebar is on the left side.
-        gtk_paned_set_position(GTK_PANED(this->panedContainerWidget.get()),
-                               this->control->getSettings()->getSidebarWidth());
-    } else {
-        // Sidebar is on the right side.
-        if (contentWidth > 0) {
-            int dividerPos = contentWidth - this->control->getSettings()->getSidebarWidth();
-            gtk_paned_set_position(GTK_PANED(this->panedContainerWidget.get()), dividerPos);
-        } else {
-            // Allocation is unkown (window hasn't been shown yet). We have to wait for the signal.
-            // Set position as if the sidebar was on the left side, and let the signal handler
-            // simply invert the position when the allocation is known.
-            gtk_paned_set_position(GTK_PANED(this->panedContainerWidget.get()),
-                                   this->control->getSettings()->getSidebarWidth());
-            gulong* signal_id = new gulong{};
-            *signal_id = g_signal_connect_data(
-                    this->panedContainerWidget.get(), "size-allocate",
-                    xoj::util::wrap_for_g_callback_v<invertPanedPosition>, signal_id,
-                    [](gpointer d, GClosure*) { delete reinterpret_cast<gulong*>(d); }, GConnectFlags(0));
-        }
+    this->sidebarVisible = visible;
+    if (this->splitView != nullptr) {
+        adw_overlay_split_view_set_show_sidebar(this->splitView, visible);
     }
 }
 
@@ -610,14 +490,16 @@ void MainWindow::setToolbarVisible(bool visible) {
 
     settings->setToolbarVisible(visible);
     for (auto& w: this->toolbarWidgets) {
-        if (!visible || (gtk_toolbar_get_n_items(GTK_TOOLBAR(w.get())) != 0)) {
+        if (!visible || (gtk_widget_get_first_child(w.get()) != nullptr)) {
             gtk_widget_set_visible(w.get(), visible);
         }
     }
 }
 
 void MainWindow::setMenubarVisible(bool visible) {
-    gtk_application_window_set_show_menubar(GTK_APPLICATION_WINDOW(this->getWindow()), visible);
+    if (this->mainMenuBar) {
+        gtk_widget_set_visible(this->mainMenuBar, visible);
+    }
 }
 
 void MainWindow::setMaximized(bool maximized) { this->maximized = maximized; }
@@ -690,9 +572,9 @@ auto MainWindow::getSelectedToolbar() const -> ToolbarData* { return this->selec
 
 auto MainWindow::getToolbarWidgets() const -> const ToolbarWidgetArray& { return toolbarWidgets; }
 
-auto MainWindow::getToolbarName(GtkToolbar* toolbar) const -> const char* {
+auto MainWindow::getToolbarName(GtkWidget* toolbar) const -> const char* {
     for (size_t i = 0; i < TOOLBAR_DEFINITIONS_LEN; i++) {
-        if (static_cast<void*>(this->toolbarWidgets[i].get()) == static_cast<void*>(toolbar)) {
+        if (this->toolbarWidgets[i].get() == toolbar) {
             return TOOLBAR_DEFINITIONS[i].propName;
         }
     }
@@ -718,7 +600,9 @@ void MainWindow::updatePageNumbers(size_t page, size_t pagecount, size_t pdfpage
 
 auto MainWindow::getMenubar() const -> Menubar* { return menubar.get(); }
 
-void MainWindow::show(GtkWindow* parent) { gtk_widget_show(this->window); }
+auto MainWindow::getToastOverlay() const -> AdwToastOverlay* { return toastOverlay; }
+
+void MainWindow::show(GtkWindow* /*parent*/) { gtk_window_present(GTK_WINDOW(this->window)); }
 
 void MainWindow::setUndoDescription(const string& description) { menubar->setUndoDescription(description); }
 
@@ -731,9 +615,9 @@ auto MainWindow::getToolMenuHandler() const -> ToolMenuHandler* { return this->t
 void MainWindow::loadMainCSS(GladeSearchpath* gladeSearchPath, const gchar* cssFilename) {
     auto filepath = gladeSearchPath->findFile("", cssFilename);
     xoj::util::GObjectSPtr<GtkCssProvider> provider(gtk_css_provider_new(), xoj::util::adopt);
-    gtk_css_provider_load_from_path(provider.get(), char_cast(filepath.u8string().c_str()), nullptr);
-    gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(provider.get()),
-                                              GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    gtk_css_provider_load_from_path(provider.get(), char_cast(filepath.u8string().c_str()));
+    gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(provider.get()),
+                                               GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 }
 
 PdfFloatingToolbox* MainWindow::getPdfToolbox() const { return this->pdfFloatingToolBox.get(); }

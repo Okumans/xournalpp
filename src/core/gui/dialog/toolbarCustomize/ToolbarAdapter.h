@@ -11,12 +11,12 @@
 
 #pragma once
 
-
 #include <string>  // for string
 
-#include <gdk/gdk.h>  // for GdkDragContext
-#include <glib.h>     // for gint, guint
-#include <gtk/gtk.h>  // for GtkWidget, GtkToolbar, GtkToolItem, GtkSelectio...
+#include <gdk/gdk.h>      // for GdkDrag, GdkDragAction, GdkContentProvider
+#include <glib-object.h>  // for GValue
+#include <glib.h>         // for gboolean
+#include <gtk/gtk.h>      // for GtkWidget, GtkDragSource, GtkDropTarget
 
 #include "gui/toolbarMenubar/model/ColorPalette.h"
 
@@ -32,52 +32,44 @@ public:
 private:
     void cleanupToolbars();
     void prepareToolItems();
-    void cleanToolItem(GtkToolItem* it);
-    void prepareToolItem(GtkToolItem* it);
+    void cleanToolItem(GtkWidget* it);
+    void prepareToolItem(GtkWidget* it);
     void showToolbar();
+
+    void clearDropHighlight();
+    void updateDropHighlight(int pos);
+    void insertWidgetAt(GtkWidget* child, int pos);
+    auto toolbarGetDropIndex(double x, double y) const -> int;
 
 private:
     /**
      * Drag a Toolitem from toolbar
      */
-    static void toolitemDragBegin(GtkWidget* widget, GdkDragContext* context, void* unused);
-
-    /**
-     * Drag a Toolitem from toolbar STOPPED
-     */
-    static void toolitemDragEnd(GtkWidget* widget, GdkDragContext* context, void* unused);
+    static auto toolitemDragPrepare(GtkDragSource* source, double x, double y, ToolbarAdapter* adapter)
+            -> GdkContentProvider*;
+    static void toolitemDragBegin(GtkDragSource* source, GdkDrag* drag, ToolbarAdapter* adapter);
+    static void toolitemDragEnd(GtkDragSource* source, GdkDrag* drag, gboolean deleteData, ToolbarAdapter* adapter);
 
     /**
      * Remove a toolbar item from the tool where it was
      */
     void removeFromToolbar(AbstractToolItem* item, const std::string& toolbarName, int id);
-    static void toolitemDragDataGet(GtkWidget* widget, GdkDragContext* context, GtkSelectionData* selection_data,
-                                    guint info, guint time, ToolbarAdapter* adapter);
 
     /**
-     * A tool item was dragged to the toolbar
+     * A tool item was dragged over or dropped on the toolbar
      */
-    static bool toolbarDragMotionCb(GtkToolbar* toolbar, GdkDragContext* context, gint x, gint y, guint time,
-                                    ToolbarAdapter* adapter);
-    static void toolbarDragLeafeCb(GtkToolbar* toolbar, GdkDragContext* context, guint time, ToolbarAdapter* adapter);
-    static void toolbarDragDataReceivedCb(GtkToolbar* toolbar, GdkDragContext* context, gint x, gint y,
-                                          GtkSelectionData* data, guint info, guint time, ToolbarAdapter* adapter);
-
-    /**
-     * @brief Wrapper around gtk_toolbar_get_drop index with coorect coordinate handling
-     *
-     * @param toolbar the corresponding toolbar for the drop index
-     * @param x coordinate in toolbar coordinate system
-     * @param y coordinate in toolbar coordinate system
-     * @param horizontal denotes whether the toolbar is horizontal
-     * @return gint position at which drop item should be inserted
-     */
-    static gint toolbarGetDropIndex(GtkToolbar* toolbar, gint x, gint y, bool horizontal);
+    static auto toolbarDragMotionCb(GtkDropTarget* target, double x, double y, ToolbarAdapter* adapter)
+            -> GdkDragAction;
+    static void toolbarDragLeaveCb(GtkDropTarget* target, ToolbarAdapter* adapter);
+    static auto toolbarDropCb(GtkDropTarget* target, const GValue* value, double x, double y, ToolbarAdapter* adapter)
+            -> gboolean;
 
 private:
-    GtkWidget* w;
+    GtkWidget* w = nullptr;
+    GtkDropTarget* dropTarget = nullptr;
+    GtkWidget* dropHighlight = nullptr;
     std::string toolbarName;
-    MainWindow* window;
+    MainWindow* window = nullptr;
 
     Palette palette;
 };

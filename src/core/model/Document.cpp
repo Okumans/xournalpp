@@ -41,29 +41,7 @@ Document::~Document() {
     freeTreeContentModel();
 }
 
-void Document::freeTreeContentModel() {
-    if (this->contentsModel) {
-        gtk_tree_model_foreach(this->contentsModel.get(), xoj::util::wrap_v<freeTreeContentEntry>, this);
-
-        this->contentsModel.reset();
-    }
-}
-
-auto Document::freeTreeContentEntry(GtkTreeModel* treeModel, GtkTreePath* path, GtkTreeIter* iter, Document* doc)
-        -> bool {
-    XojLinkDest* link = nullptr;
-    gtk_tree_model_get(treeModel, iter, DOCUMENT_LINKS_COLUMN_LINK, &link, -1);
-
-    if (link == nullptr) {
-        return false;
-    }
-
-    // The dispose function of XojLinkDest is not called, this workaround fixes the Memory Leak
-    delete link->dest;
-    link->dest = nullptr;
-
-    return false;
-}
+void Document::freeTreeContentModel() { this->contents.clear(); }
 
 void Document::lock() { this->documentLock.lock(); }
 void Document::unlock() { this->documentLock.unlock(); }
@@ -220,40 +198,28 @@ auto Document::findPdfPage(size_t pdfPage) const -> size_t {
     }
 }
 
-void Document::buildTreeContentsModel(GtkTreeIter* parent, XojPdfBookmarkIterator* iter) {
+void Document::buildTreeContentsModel(std::vector<TocEntry>& entries, XojPdfBookmarkIterator* iter) {
     do {
-        GtkTreeIter treeIter = {0};
-
         XojPdfAction* action = iter->getAction();
-        LinkDestination* dest = new LinkDestination(*action->getDestination());
-        XojLinkDest* link = link_dest_new();
-        link->dest = dest;
-
-        if (action->getTitle().empty()) {
-            g_object_unref(link);
+        const std::string title = action->getTitle();
+        if (title.empty()) {
             delete action;
             continue;
         }
 
-        link->dest->setExpand(iter->isOpen());
-
-        gtk_tree_store_append(GTK_TREE_STORE(contentsModel.get()), &treeIter, parent);
-        char* titleMarkup = g_markup_escape_text(action->getTitle().c_str(), -1);
-
-        gtk_tree_store_set(GTK_TREE_STORE(contentsModel.get()), &treeIter, DOCUMENT_LINKS_COLUMN_NAME, titleMarkup,
-                           DOCUMENT_LINKS_COLUMN_LINK, link, DOCUMENT_LINKS_COLUMN_PAGE_NUMBER, "", -1);
-
-        g_free(titleMarkup);
-        g_object_unref(link);
+        TocEntry entry;
+        entry.title = title;
+        entry.dest = *action->getDestination();
+        entry.dest.setExpand(iter->isOpen());
 
         XojPdfBookmarkIterator* child = iter->getChildIter();
         if (child) {
-            buildTreeContentsModel(&treeIter, child);
+            buildTreeContentsModel(entry.children, child);
             delete child;
         }
 
+        entries.emplace_back(std::move(entry));
         delete action;
-
     } while (iter->next());
 }
 
@@ -278,40 +244,30 @@ void Document::buildContentsModel() {
         return;
     }
 
-    this->contentsModel.reset(reinterpret_cast<GtkTreeModel*>(gtk_tree_store_new(4, G_TYPE_STRING, G_TYPE_OBJECT,
-                                                                                 G_TYPE_BOOLEAN, G_TYPE_STRING)),
-                              xoj::util::adopt);
-    buildTreeContentsModel(nullptr, iter);
+    buildTreeContentsModel(this->contents, iter);
     delete iter;
 }
 
-auto Document::getContentsModel() const -> GtkTreeModel* { return this->contentsModel.get(); }
+auto Document::getContents() const -> const std::vector<TocEntry>& { return this->contents; }
 
-auto Document::fillPageLabels(GtkTreeModel* treeModel, GtkTreePath* path, GtkTreeIter* iter, Document* doc) -> bool {
-    XojLinkDest* link = nullptr;
-    gtk_tree_model_get(treeModel, iter, DOCUMENT_LINKS_COLUMN_LINK, &link, -1);
-
-    if (link == nullptr) {
-        return false;
+void Document::fillPageLabels(std::vector<TocEntry>& entries) {
+    for (auto& entry: entries) {
+        const auto page = findPdfPage(entry.dest.getPdfPage());
+        if (page != npos) {
+            entry.pageNumber = std::to_string(page + 1);
+        } else {
+            entry.pageNumber.clear();
+        }
+        if (!entry.children.empty()) {
+            fillPageLabels(entry.children);
+        }
     }
-
-    auto page = doc->findPdfPage(link->dest->getPdfPage());
-
-    gchar* pageLabel = nullptr;
-    if (page != npos) {
-        pageLabel = g_strdup_printf("%zu", page + 1);
-    }
-    gtk_tree_store_set(GTK_TREE_STORE(treeModel), iter, DOCUMENT_LINKS_COLUMN_PAGE_NUMBER, pageLabel, -1);
-    g_free(pageLabel);
-
-    g_object_unref(link);
-    return false;
 }
 
 void Document::updateIndexPageNumbers() {
     indexPdfPages();
-    if (this->contentsModel) {
-        gtk_tree_model_foreach(this->contentsModel.get(), xoj::util::wrap_v<fillPageLabels>, this);
+    if (!this->contents.empty()) {
+        fillPageLabels(this->contents);
     }
 }
 

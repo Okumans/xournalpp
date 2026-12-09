@@ -14,8 +14,7 @@
 #include <cstddef>  // for size_t
 #include <string>   // for string
 
-#include <cairo.h>    // for CAIRO_VERSION, CAIRO_VERSION...
-#include <gtk/gtk.h>  // for GtkTreeModel
+#include <cairo.h>  // for CAIRO_VERSION, CAIRO_VERSION_ENCODE
 
 #include "control/jobs/BaseExportJob.h"  // for ExportBackgroundType, EXPORT...
 #include "util/ElementRange.h"           // for PageRangeVector
