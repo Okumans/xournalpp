@@ -36,7 +36,7 @@ void prependPathToLua(const char* name, const std::string& path) {
 
 void setupEnvironment() {
     /**
-     * see https://gitlab.gnome.org/GNOME/gtk-mac-bundler/-/blob/master/examples/gtk3-launcher.sh
+     * see https://gitlab.gnome.org/GNOME/gtk-mac-bundler/-/blob/master/examples/gtk4-launcher.sh
      * and https://gitlab.gnome.org/GNOME/gtk-mac-bundler/-/issues/12
      */
     auto base = Util::getExePath().parent_path();  // Xournal++.app/Contents or $HOME/gtk/inst or e.g. build/inst (via
@@ -61,7 +61,6 @@ void setupEnvironment() {
         auto popplerDataDir = dataPath / "poppler";
         poppler::set_data_dir(popplerDataDir.string().c_str());
 
-        auto imModuleFile = libPath / "gtk-3.0" / "3.0.0" / "immodules.cache";
         auto pixbufModuleFile = libPath / "gdk-pixbuf-2.0" / "2.10.0" / "loaders.cache";
 
         auto typelibPath = libPath / "girepository-1.0";
@@ -73,7 +72,6 @@ void setupEnvironment() {
         g_setenv("GTK_EXE_PREFIX", Util::toGFilename(base).c_str(), 1);
         g_setenv("GTK_PATH", Util::toGFilename(base).c_str(), 1);
 
-        g_setenv("GTK_IM_MODULE_FILE", Util::toGFilename(imModuleFile).c_str(), 0);
         g_setenv("GDK_PIXBUF_MODULE_FILE", Util::toGFilename(pixbufModuleFile).c_str(), 0);
 
         g_setenv("GI_TYPELIB_PATH", Util::toGFilename(typelibPath).c_str(), 0);
