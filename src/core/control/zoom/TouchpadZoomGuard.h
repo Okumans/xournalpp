@@ -12,7 +12,7 @@ public:
     void end();
     void reset();
     bool isActive() const { return active; }
-    bool blocksScroll(const GdkEventScroll* event) const;
+    bool blocksScroll(GdkEvent* event) const;
 
 private:
     bool active = false;

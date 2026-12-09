@@ -91,6 +91,14 @@ protected:
     double lastDist{1.0};
 
     /**
+     * @brief Native GTK4 multi-touch gesture incremental state
+     */
+    double lastGestureScale{1.0};
+    double lastGestureAngleDelta{0.0};
+    bool touchPanning{false};
+    bool touchTransforming{false};
+
+    /**
      * @brief whether resizing the geometry tool can be blocked, because the distance between the fingers hasn't changed
      * enough
      */
@@ -147,6 +155,9 @@ protected:
      * @param event an input event
      */
     xoj::util::Point<double> getCoords(InputEvent const& event);
+    xoj::util::Point<double> widgetToPageCoords(xoj::util::Point<double> widgetPos) const;
+    void collectSnapLines();
+    void applyPanOffset(xoj::util::Point<double> offset);
 
     virtual double getMinHeight() const = 0;
     virtual double getMaxHeight() const = 0;
@@ -158,6 +169,17 @@ public:
     bool handle(InputEvent const& event);
     void blockDevice(InputContext::DeviceType deviceType);
     void unblockDevice(InputContext::DeviceType deviceType);
+
+    /// Native GTK4 capture-phase touch gesture entry points (widget-relative coordinates)
+    bool canHandleTouch() const;
+    bool isInsideTool(xoj::util::Point<double> widgetPos) const;
+    void onTouchPanBegin(xoj::util::Point<double> widgetPos);
+    void onTouchPanUpdate(xoj::util::Point<double> widgetPos);
+    void onTouchPanEnd();
+    void onTouchTransformBegin(xoj::util::Point<double> centerWidgetPos);
+    void onTouchScaleUpdate(double scale, xoj::util::Point<double> centerWidgetPos);
+    void onTouchRotateUpdate(double angleDelta, xoj::util::Point<double> centerWidgetPos, bool secondFingerInside);
+    void onTouchTransformEnd();
 
     bool keyPressed(KeyEvent const& event);
     // bool keyReleased(KeyEvent const& event); // Implement if needed

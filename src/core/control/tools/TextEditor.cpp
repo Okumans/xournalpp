@@ -140,11 +140,7 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
         buffer(gtk_text_buffer_new(nullptr), xoj::util::adopt),
         viewPool(std::make_shared<xoj::util::DispatchPool<xoj::view::TextEditionView>>()) {
     // Informs the windowing system of the selection -- i.e. for accessibility purposes
-    gtk_text_buffer_add_selection_clipboard(buffer.get(), gtk_clipboard_get(GDK_SELECTION_PRIMARY));
-
-    gtk_text_buffer_register_serialize_tagset(this->buffer.get(), nullptr);
-    const auto richTextFormat = gtk_text_buffer_register_deserialize_tagset(this->buffer.get(), nullptr);
-    gtk_text_buffer_deserialize_set_can_create_tags(this->buffer.get(), richTextFormat, true);
+    gtk_text_buffer_add_selection_clipboard(buffer.get(), gtk_widget_get_primary_clipboard(this->xournalWidget));
 
     this->initializeEditionAt(x, y);
     g_signal_connect(this->buffer.get(), "paste-done", G_CALLBACK(bufferPasteDoneCallback), this);
@@ -187,14 +183,9 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
 
         GtkWidget* w = icon->getWidget();
 
-#if GTK_MAJOR_VERSION == 3
-        gtk_widget_add_css_class(gtk_bin_get_child(GTK_BIN(w)), "TL");
-        GtkGesture* drag = gtk_gesture_drag_new(w);
-#else
         gtk_widget_add_css_class(w, "TL");
         GtkGesture* drag = gtk_gesture_drag_new();
         gtk_widget_add_controller(w, GTK_EVENT_CONTROLLER(drag));
-#endif
 
         icon->addSignal(
                 G_OBJECT(drag),
@@ -229,14 +220,9 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
 
         GtkWidget* w = icon->getWidget();
 
-#if GTK_MAJOR_VERSION == 3
-        gtk_widget_add_css_class(gtk_bin_get_child(GTK_BIN(w)), "TR");
-        GtkGesture* drag = gtk_gesture_drag_new(w);
-#else
         gtk_widget_add_css_class(w, "TR");
         GtkGesture* drag = gtk_gesture_drag_new();
         gtk_widget_add_controller(w, GTK_EVENT_CONTROLLER(drag));
-#endif
 
         icon->addSignal(G_OBJECT(drag),
                         g_signal_connect(drag, "drag-begin",
@@ -313,6 +299,7 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
 
 TextEditor::~TextEditor() {
     gtk_im_context_focus_out(this->imContext.get());
+    gtk_im_context_set_client_widget(this->imContext.get(), nullptr);
 
     this->xournalWidget = nullptr;
     control->setCopyCutEnabled(false);
@@ -1060,7 +1047,18 @@ auto TextEditor::iMRetrieveSurroundingCallback(GtkIMContext* context, TextEditor
     gtk_text_iter_forward_to_line_end(&end);
 
     auto text = xoj::util::OwnedCString::assumeOwnership(gtk_text_iter_get_slice(&start, &end));
-    gtk_im_context_set_surrounding(context, text.get(), -1, pos);
+    GtkTextIter anchorIter = start;
+    gtk_text_buffer_get_iter_at_mark(te->buffer.get(), &anchorIter,
+                                     gtk_text_buffer_get_selection_bound(te->buffer.get()));
+    gint anchorPos = pos;
+    if (gtk_text_iter_get_line(&anchorIter) == gtk_text_iter_get_line(&start)) {
+        anchorPos = gtk_text_iter_get_line_index(&anchorIter);
+    } else if (gtk_text_iter_compare(&anchorIter, &start) < 0) {
+        anchorPos = 0;
+    } else {
+        anchorPos = gtk_text_iter_get_line_index(&end);
+    }
+    gtk_im_context_set_surrounding_with_selection(context, text.get(), -1, pos, anchorPos);
 
     return true;
 }
@@ -1084,7 +1082,7 @@ auto TextEditor::imDeleteSurroundingCallback(GtkIMContext* context, gint offset,
 auto TextEditor::onKeyPressEvent(const KeyEvent& event) -> bool {
 
     // IME needs to handle the input first so the candidate window works correctly
-    if (gtk_im_context_filter_keypress(this->imContext.get(), event.sourceEvent)) {
+    if (event.sourceEvent && gtk_im_context_filter_keypress(this->imContext.get(), event.sourceEvent)) {
         this->needImReset = true;
 
         GtkTextIter iter = getIteratorAtCursor(this->buffer.get());
@@ -1104,7 +1102,7 @@ auto TextEditor::onKeyPressEvent(const KeyEvent& event) -> bool {
 auto TextEditor::onKeyReleaseEvent(const KeyEvent& event) -> bool {
     GtkTextIter iter = getIteratorAtCursor(this->buffer.get());
 
-    if (gtk_text_iter_can_insert(&iter, true) &&
+    if (event.sourceEvent && gtk_text_iter_can_insert(&iter, true) &&
         gtk_im_context_filter_keypress(this->imContext.get(), event.sourceEvent)) {
         this->needImReset = true;
         return true;
@@ -1702,7 +1700,7 @@ void TextEditor::pasteFromClipboard() {
     gtk_text_buffer_paste_clipboard(this->buffer.get(), clipboard, nullptr, true);
 }
 
-void TextEditor::bufferPasteDoneCallback(GtkTextBuffer* buffer, GtkClipboard* clipboard, TextEditor* te) {
+void TextEditor::bufferPasteDoneCallback(GtkTextBuffer* buffer, GdkClipboard* clipboard, TextEditor* te) {
     te->contentsChanged(true);
     te->repaintEditor();
 
