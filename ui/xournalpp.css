@@ -4,74 +4,48 @@
  *
  *  Try running Xournal++ like this:    GTK_DEBUG=interactive  xournalpp
  *
- *  See: https://wiki.gnome.org/action/show/Projects/GTK/Inspector
+ *  See: https://docs.gtk.org/gtk4/running.html#interactive-debugging
  */
 
-/*Style the Floating Toolbox!*/
+/* Style the Floating Toolbox */
 #floatingToolbox > box {
-	background-color: white;
+	background-color: var(--popover-bg-color);
+	color: var(--popover-fg-color);
 	border-radius: 12px;
 
-	box-shadow: 0px 0px 3px rgba(0, 0, 0, 0.4);
+	box-shadow: 0 0 3px color-mix(in srgb, black 40%, transparent);
 
-	/* Add a margin. If we don't have this, Gtk clips the shadow!  */
+	/* Add a margin so GTK does not clip the shadow */
 	margin: 7px;
 }
 
-#floatingToolbox box toolbar {
-	background-color: rgba(255, 255, 255, 0);
+#floatingToolbox box .toolbar {
+	background-color: transparent;
 }
 
 #floatingToolbox button {
-	background-color: rgba(255, 255, 255, 0.8);
+	background-color: color-mix(in srgb, var(--card-bg-color) 85%, transparent);
 	border-radius: 12px;
 }
 
-/*
-	Use :checked for a selected ToggleButton.
-	See https://stackoverflow.com/questions/39824345/use-css-to-style-gtktogglebutton-depending-on-the-state
-*/
+/* Use :checked for a selected ToggleButton */
 #floatingToolbox button:checked {
-	/*background-color: lightblue;*/
-	border-color: lightblue;
-	box-shadow: inset 0px 0px 3px lightblue;
+	border-color: var(--accent-bg-color);
+	box-shadow: inset 0 0 3px var(--accent-bg-color);
 
-	transition: background-color 0.5s ease, border-color 0.5s ease, margin 0.3s ease;
+	transition: background-color 200ms ease, border-color 200ms ease, margin 200ms ease;
 }
 
-#floatingToolbox toolbar {
-    /*
-      The Adaptia GTK theme adds box-shadows to toolbars.
-      Remove them to avoid horizontal lines that extend outside
-      the edge of the floating toolbox.
-     */
-
-    box-shadow: none;
-}
-
-window.darkMode #floatingToolbox button {
-	background: rgba(55, 53, 53, 0.5);
-	border: none;
-}
-
-window.darkMode #floatingToolbox button:checked {
-	background: rgba(85, 85, 95, 0.1);
-	border-color: lightblue;
-	box-shadow: 0px 0px 3px lightblue;
-}
-
-window.darkMode #floatingToolbox > box {
-	background-color: black;
-
+#floatingToolbox .toolbar {
 	/*
-	  Lighter gray shadow for better contrast on dark
-	  backgrounds.
-	*/
-	box-shadow: 0px 0px 5px rgba(90, 90, 90, 0.7);
+	  Remove theme shadows on floating toolbars to avoid horizontal lines
+	  extending outside the edge of the floating toolbox.
+	 */
+	box-shadow: none;
 }
 
-/* Add additional padding and a border to make editing toolbars easier. */
-toolbar.editing {
+/* Add additional padding and a border to make editing toolbars easier */
+.toolbar.editing {
 	padding-top: 4px;
 	padding-bottom: 4px;
 
@@ -81,209 +55,241 @@ toolbar.editing {
 	box-shadow: inset -2px -2px 8px orange;
 }
 
-/*Fix ugly Background drop down button
- *
- * We need to select the button beside two labels or we will affect
- * the pen tool when in FloatingToolbox (and can't see activation highlight).
- *
- * Ideally we will give name properties to all of the widgets created in
- * code as well as specifying names in glade files.
- *
- * Note: in glade files, property with name="name". i.e. <property name="name">floatingToolbox</property>
+/*
+ * Style the background drop-down button beside two labels without affecting
+ * pen tools in the FloatingToolbox.
  */
-
-
-toolitem > box > label+label+button
-{
-	border-width:0;
-	box-shadow:none;
-	background-image:none;
+.toolbar > box > label + label + button {
+	border-width: 0;
+	box-shadow: none;
+	background-image: none;
 }
 
-toolbar button,
+.toolbar button,
 popover.toolbar button {
-  padding:3px;
+	padding: 3px;
 }
 
-.orientationFormatBox > button > widget > box > image {
+.orientationFormatBox > button > widget > box > image,
+.orientationFormatBox > button > box > image {
 	margin-left: 3px;
 	margin-right: 3px;
 }
 
-toolbar button:not(:checked):not(:active):not(:hover),
-popover.toolbar button:not(:checked):not(:active):not(:hover){
-  border-color:transparent;
-  box-shadow:none;
-  background-color:transparent;
-  background-image:none;
+.toolbar button:not(:checked):not(:active):not(:hover),
+popover.toolbar button:not(:checked):not(:active):not(:hover) {
+	border-color: transparent;
+	box-shadow: none;
+	background-color: transparent;
+	background-image: none;
 }
 
-radiobutton.invisible radio {
-  color:transparent;
-  background-color:transparent;
-  background-image:none;
-  outline-style:none;
-  border-style:none;
-  box-shadow:none;
+checkbutton.invisible radio,
+checkbutton.invisible check {
+	color: transparent;
+	background-color: transparent;
+	background-image: none;
+	outline-style: none;
+	border-style: none;
+	box-shadow: none;
 }
 
 /* A spacer is a transparent separator with expand == true */
 separator.spacer {
-  color:transparent;
-  background-color:transparent;
-  background-image:none;
-  outline-style:none;
-  border-style:none;
-  box-shadow:none;
+	color: transparent;
+	background-color: transparent;
+	background-image: none;
+	outline-style: none;
+	border-style: none;
+	box-shadow: none;
 }
-
-/*  If you want to change the size of toolbar buttons try these:
-*   All toolbars:
-*/
 
 /*
-toolbar button
-{
-	padding: 2
-}
-*/
-
-
-
-/* Or for individual toolbars: tbLeft1 tbLeft2 tbTop1 tbTop2 tbBottom1 tbFloat4 etc:
+ * To change the size of toolbar buttons:
+ *
+ * All toolbars:
+ * .toolbar button { padding: 2px; }
+ *
+ * Individual toolbars (tbLeft1, tbLeft2, tbTop1, tbTop2, tbBottom1, tbFloat4, etc.):
+ * #tbLeft2 button { padding: 2px; }
  */
 
-/*
-#tbLeft2 button
-{
-	padding: 2
-}
-*/
-
-
-/*
-Labels for subsections of the Settings dialog
-*/
-notebook frame>label {
-    color: #666;
-    font-weight: bold;
-}
-
-menubar, toolbar {
-    -GtkWidget-window-dragging: false
+/* Labels for subsections of the Settings dialog */
+notebook frame > label {
+	color: color-mix(in srgb, var(--window-fg-color) 65%, transparent);
+	font-weight: bold;
 }
 
 label.setting-button-indicator {
-    border: 1px solid gray;
-    border-radius: 3px;
-    margin: 1px;
-    padding: 2px;
+	border: 1px solid color-mix(in srgb, var(--window-fg-color) 40%, transparent);
+	border-radius: 3px;
+	margin: 1px;
+	padding: 2px;
 }
 
 label.setting-button-indicator.pressed {
-    background-color: red;
+	background-color: var(--destructive-bg-color);
+	color: var(--destructive-fg-color);
 }
 
 label.setting-touch-indicator {
-    border: none;
-    background: radial-gradient(circle at center, alpha(gray,.7) 0%, alpha(gray,.7) 20%, alpha(gray, .1) 60%, alpha(gray, 0.) 100%);
-    border-radius: 50%;
-    margin: 1px;
-    padding: 10px;
+	border: none;
+	background: radial-gradient(
+		circle at center,
+		color-mix(in srgb, gray 70%, transparent) 0%,
+		color-mix(in srgb, gray 70%, transparent) 20%,
+		color-mix(in srgb, gray 10%, transparent) 60%,
+		transparent 100%
+	);
+	border-radius: 50%;
+	margin: 1px;
+	padding: 10px;
 }
+
 label.setting-touch-indicator.pressed {
-    background: radial-gradient(circle at center, red 0%, red 20%, alpha(red, .1) 60%, alpha(red, 0.) 100%);
+	background: radial-gradient(
+		circle at center,
+		red 0%,
+		red 20%,
+		color-mix(in srgb, red 10%, transparent) 60%,
+		transparent 100%
+	);
 }
 
 image.flying-icon {
-    padding: 0px;
-    margin: 1px;  /* Avoids graphical artifacts when moving those icons around... */
+	padding: 0;
+	margin: 1px; /* Avoids graphical artifacts when moving those icons around */
 }
 
 image.flying-icon.TL {
-    border-radius: 50% 50% 0% 50%;
-}
-image.flying-icon.TR {
-    border-radius: 50% 50% 50% 0%;
+	border-radius: 50% 50% 0 50%;
 }
 
-/* PDF annotation controls: clear action groups and direct, keyboard-accessible colors. */
+image.flying-icon.TR {
+	border-radius: 50% 50% 50% 0;
+}
+
+/* PDF annotation controls: clear action groups and direct, keyboard-accessible colors */
 #pdfFloatingToolGrid {
-    background-color: @theme_base_color;
-    color: @theme_fg_color;
-    border: 1px solid alpha(@theme_fg_color, 0.14);
-    border-radius: 12px;
-    padding: 6px;
-    margin: 8px;
-    box-shadow: 0 3px 10px alpha(black, 0.18);
+	background-color: var(--popover-bg-color);
+	color: var(--window-fg-color);
+	border: 1px solid color-mix(in srgb, var(--window-fg-color) 14%, transparent);
+	border-radius: 12px;
+	padding: 6px;
+	margin: 8px;
+	box-shadow: 0 3px 10px color-mix(in srgb, black 18%, transparent);
 }
 
 #pdfFloatingToolGrid button {
-    min-width: 24px;
-    min-height: 28px;
-    padding: 4px 7px;
-    border: 1px solid transparent;
-    border-radius: 7px;
-    background: transparent;
-    color: @theme_fg_color;
-    box-shadow: none;
+	min-width: 24px;
+	min-height: 28px;
+	padding: 4px 7px;
+	border: 1px solid transparent;
+	border-radius: 7px;
+	background: transparent;
+	color: var(--window-fg-color);
+	box-shadow: none;
 }
 
 #pdfFloatingToolGrid button:hover {
-    background: alpha(@theme_fg_color, 0.07);
-    border-color: alpha(@theme_fg_color, 0.12);
-    box-shadow: none;
+	background: color-mix(in srgb, var(--window-fg-color) 7%, transparent);
+	border-color: color-mix(in srgb, var(--window-fg-color) 12%, transparent);
+	box-shadow: none;
 }
 
 #pdfFloatingToolGrid button:focus {
-    outline: 2px solid @theme_selected_bg_color;
-    outline-offset: -2px;
+	outline: 2px solid var(--accent-bg-color);
+	outline-offset: -2px;
 }
 
 #pdfFloatingToolGrid colorswatch {
-    min-width: 18px;
-    min-height: 18px;
-    border-radius: 6px;
+	min-width: 18px;
+	min-height: 18px;
+	border-radius: 6px;
 }
 
 #pdfFloatingToolGrid colorswatch overlay {
-    border: 1px solid alpha(@theme_fg_color, 0.3);
-    border-radius: 6px;
+	border: 1px solid color-mix(in srgb, var(--window-fg-color) 30%, transparent);
+	border-radius: 6px;
 }
 
 #pdfFloatingToolGrid button.pdf-highlight-swatch {
-    min-width: 24px;
-    min-height: 24px;
-    padding: 0;
-    margin: 5px 2px;
-    border: 2px solid transparent;
-    border-radius: 50%;
-    box-shadow: inset 0 0 0 1px alpha(black, 0.12);
+	min-width: 24px;
+	min-height: 24px;
+	padding: 0;
+	margin: 5px 2px;
+	border: 2px solid transparent;
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, black 12%, transparent);
 }
 
 #pdfFloatingToolGrid button.pdf-highlight-yellow { background: #ffe066; }
-#pdfFloatingToolGrid button.pdf-highlight-green { background: #8ce99a; }
-#pdfFloatingToolGrid button.pdf-highlight-blue { background: #74c0fc; }
-#pdfFloatingToolGrid button.pdf-highlight-pink { background: #faa2c1; }
+#pdfFloatingToolGrid button.pdf-highlight-green  { background: #8ce99a; }
+#pdfFloatingToolGrid button.pdf-highlight-blue   { background: #74c0fc; }
+#pdfFloatingToolGrid button.pdf-highlight-pink   { background: #faa2c1; }
 #pdfFloatingToolGrid button.pdf-highlight-orange { background: #ffc078; }
 #pdfFloatingToolGrid button.pdf-highlight-purple { background: #d0bfff; }
 
 #pdfFloatingToolGrid button.pdf-highlight-swatch:hover,
 #pdfFloatingToolGrid button.pdf-highlight-swatch.selected {
-    border-color: @theme_fg_color;
+	border-color: var(--window-fg-color);
 }
 
-window.darkMode #pdfFloatingToolGrid {
-    background-color: @theme_base_color;
-    box-shadow: 0 3px 10px alpha(black, 0.4);
+/* Dark color scheme adjustments */
+@media (prefers-color-scheme: dark) {
+	#floatingToolbox > box {
+		background-color: var(--popover-bg-color);
+		box-shadow: 0 0 5px color-mix(in srgb, var(--window-fg-color) 25%, transparent);
+	}
+
+	#floatingToolbox button {
+		background: color-mix(in srgb, var(--card-bg-color) 75%, transparent);
+		border: none;
+	}
+
+	#floatingToolbox button:checked {
+		background: color-mix(in srgb, var(--accent-bg-color) 20%, transparent);
+		border-color: var(--accent-bg-color);
+		box-shadow: 0 0 3px var(--accent-bg-color);
+	}
+
+	#pdfFloatingToolGrid {
+		background-color: var(--popover-bg-color);
+		box-shadow: 0 3px 10px color-mix(in srgb, black 40%, transparent);
+	}
+
+	#pdfFloatingToolGrid button:not(.pdf-highlight-swatch) {
+		background: transparent;
+		border: 1px solid transparent;
+	}
+
+	#pdfFloatingToolGrid button:not(.pdf-highlight-swatch):hover {
+		background: color-mix(in srgb, var(--window-fg-color) 12%, transparent);
+		border-color: color-mix(in srgb, var(--window-fg-color) 20%, transparent);
+	}
 }
 
-window.darkMode #pdfFloatingToolGrid button:not(.pdf-highlight-swatch) {
-    background: transparent;
-    border: 1px solid transparent;
-}
+/* High contrast accessibility support */
+@media (prefers-contrast: more) {
+	#floatingToolbox > box {
+		border: 2px solid var(--window-fg-color);
+		box-shadow: none;
+	}
 
-window.darkMode #pdfFloatingToolGrid button:not(.pdf-highlight-swatch):hover {
-    background: alpha(@theme_fg_color, 0.12);
-    border-color: alpha(@theme_fg_color, 0.2);
+	#floatingToolbox button:checked {
+		border: 2px solid var(--accent-bg-color);
+	}
+
+	#pdfFloatingToolGrid {
+		border: 2px solid var(--window-fg-color);
+		box-shadow: none;
+	}
+
+	#pdfFloatingToolGrid button:hover {
+		border-color: var(--window-fg-color);
+	}
+
+	label.setting-button-indicator {
+		border: 2px solid var(--window-fg-color);
+	}
 }
