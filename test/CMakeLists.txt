@@ -107,3 +107,13 @@ add_executable (benchmarks EXCLUDE_FROM_ALL ${benchmarks-sources})
 target_link_libraries (benchmarks xoj::core xoj::util gtest_main gtest)
 target_include_directories(benchmarks PRIVATE "${PROJECT_BINARY_DIR}/test")
 target_compile_options(benchmarks PRIVATE "-O2") # Always optimize for benchmarks
+
+###############################################################################
+# Interactive end-to-end suite (real GTK4 input through a headless wlroots compositor)
+# Not part of the default `ctest` run: it is slow and needs cage, grim, ffmpeg, gdbus, wayland-scanner.
+# Enable with -DENABLE_E2E=ON and run with `ctest --test-dir <build> -L e2e --output-on-failure`.
+###############################################################################
+option(ENABLE_E2E "Register the interactive end-to-end suite as ctest label 'e2e'" OFF)
+if (ENABLE_E2E)
+  add_subdirectory(e2e)
+endif ()
