@@ -78,6 +78,7 @@ struct KeyEvent final {
 };
 
 struct InputEvents {
+    static GdkDevice* resolveDevice(GdkDevice* device, GdkDeviceTool* tool);
     static InputDeviceClass translateDeviceType(GdkDevice* device, Settings* settings);
     static InputDeviceClass translateDeviceType(GdkDevice* device, GdkDeviceTool* tool, Settings* settings);
     static InputDeviceClass translateDeviceType(const std::string& name, GdkInputSource source, Settings* settings);

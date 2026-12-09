@@ -111,6 +111,9 @@ XournalView::XournalView(GtkScrolledWindow* parent, Control* control, ScrollHand
 }
 
 XournalView::~XournalView() {
+    // GtkScrolledWindow can keep the canvas alive until the window is destroyed.
+    GTK_XOURNAL(this->widget.get())->input->disconnect();
+    g_signal_handlers_disconnect_by_data(this->widget.get(), this);
     this->stopAnimatedImages();
     if (widthPopoverTimeout) {
         g_source_remove(widthPopoverTimeout);
@@ -1152,8 +1155,16 @@ auto XournalView::copy() -> bool {
         return false;
     }
 
-    auto& page = viewPages[p];
-    return page->copy();
+    if (viewPages[p]->copy()) {
+        return true;
+    }
+
+    auto* toolbox = control->getWindow()->getPdfToolbox();
+    if (toolbox->hasSelection()) {
+        toolbox->copyTextToClipboard();
+        return true;
+    }
+    return false;
 }
 
 auto XournalView::paste() -> bool {

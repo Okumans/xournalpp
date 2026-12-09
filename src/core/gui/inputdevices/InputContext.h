@@ -24,6 +24,7 @@
 
 #include "gui/widgets/XournalWidget.h"  // for GtkXournal
 #include "util/Point.h"                 // for Point
+#include "util/raii/GObjectSPtr.h"
 
 #include "InputEvents.h"
 
@@ -68,7 +69,6 @@ private:
     GtkGesture* mouseDragGesture = nullptr;
     GtkGesture* touchZoomGesture = nullptr;
     GtkGesture* touchDragGesture = nullptr;
-    GtkGesture* geomStylusGesture = nullptr;
     GtkGesture* geomMouseDragGesture = nullptr;
     GtkGesture* geomTouchDragGesture = nullptr;
     GtkGesture* geomTouchZoomGesture = nullptr;
@@ -82,10 +82,11 @@ private:
     xoj::util::Point<double> lastPointerPos{20.0, 20.0};
     xoj::util::Point<double> mouseDragStart{0.0, 0.0};
     xoj::util::Point<double> touchDragStart{0.0, 0.0};
+    GdkEventSequence* touchDragSequence = nullptr;
     xoj::util::Point<double> geomMouseDragStart{0.0, 0.0};
     xoj::util::Point<double> geomTouchDragStart{0.0, 0.0};
 
-    bool mouseDragging = false;
+    xoj::util::GObjectSPtr<GdkDevice> activeMouseDevice;
     guint activeMouseButton = 0;
 
     bool stylusDown = false;
@@ -124,8 +125,10 @@ private:
     void cancelActiveTouchGestures();
 
     InputEvent makeInputEvent(GtkEventController* controller, InputEventType type, double x, double y,
-                              GdkDevice* device, GdkDeviceTool* tool, guint button, double pressure,
+                              GdkDevice* device, GdkDeviceTool* tool, guint button,
                               GdkEventSequence* sequence = nullptr) const;
+    void dispatchMotion(GtkEventController* controller, InputEvent event,
+                        const std::function<void(const InputEvent&)>& dispatch) const;
     bool dispatchStylusEvent(InputEvent const& event);
     bool dispatchMouseEvent(InputEvent const& event);
 
@@ -137,6 +140,7 @@ private:
     void setupGeometryToolControllers();
     void setupStylusController();
     void setupMouseControllers();
+    void finishMouseGesture(GtkEventController* controller, xoj::util::Point<double> position, bool cancelled = false);
     void setupTouchControllers();
     void setupScrollController();
     void setupKeyboardAndFocusControllers(bool connectKeyboardHandler);
@@ -149,6 +153,7 @@ public:
      */
     void connect(GtkWidget* widget, bool connectKeyboardHandler = true,
                  std::optional<std::function<void(GdkEvent*)>> logfunction = std::nullopt);
+    void disconnect();
 
     GtkXournal* getXournal() const;
     XournalView* getView() const;
