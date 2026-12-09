@@ -88,6 +88,7 @@ public:
     void deleteOverlayView(xoj::view::OverlayView* v, const Range& rg) override;
 
     double getZoom() const override;
+    int getDpiScaleFactor() const override;
     ZoomControl* getZoomControl() const override;
     Range getVisiblePart() const override;
 

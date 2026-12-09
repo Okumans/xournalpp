@@ -5,6 +5,7 @@
 
 #include <glib-object.h>  // for G_CALLBACK, g_signal_connect
 #include <glib.h>         // for g_warning, guint
+#include <graphene.h>     // for graphene_point_t, GRAPHENE_POINT_INIT
 
 #include "control/Control.h"  // for Control
 #include "control/actions/ActionDatabase.h"
@@ -222,14 +223,10 @@ void ZoomControl::initZoomHandler(GtkWidget* window, GtkWidget* widget, XournalV
                 auto* ctrl = GTK_EVENT_CONTROLLER(gesture);
                 GdkEvent* ev = gtk_event_controller_get_current_event(ctrl);
                 GdkDevice* dev = gtk_event_controller_get_current_event_device(ctrl);
-                const bool isTouchpad = (ev && gdk_event_get_event_type(ev) == GDK_TOUCHPAD_PINCH) ||
-                                        (dev && gdk_device_get_source(dev) == GDK_SOURCE_TOUCHPAD);
-                if (!isTouchpad) {
-                    // Let InputContext's touchscreen GtkGestureZoom handle touchscreen pinches
-                    gtk_gesture_set_state(gesture, GTK_EVENT_SEQUENCE_DENIED);
-                    return;
-                }
-                if (ev && gdk_event_get_event_type(ev) == GDK_TOUCHPAD_PINCH &&
+                // Only claim genuine 2-finger touchpad pinch events. GtkGestureZoom also emits "begin" on
+                // normal GDK_BUTTON_PRESS / GDK_TOUCH_BEGIN events, so matching GDK_SOURCE_TOUCHPAD here
+                // would claim and swallow regular laptop touchpad clicks and drags in capture phase!
+                if (!ev || gdk_event_get_event_type(ev) != GDK_TOUCHPAD_PINCH ||
                     gdk_touchpad_event_get_n_fingers(ev) != 2) {
                     gtk_gesture_set_state(gesture, GTK_EVENT_SEQUENCE_DENIED);
                     return;
@@ -242,7 +239,16 @@ void ZoomControl::initZoomHandler(GtkWidget* window, GtkWidget* widget, XournalV
                 if (zoom->isZoomFitMode()) {
                     zoom->setZoomFitMode(false);
                 }
-                const auto center = GTK_XOURNAL(zoom->view->getWidget())->input->getLastPointerPosition();
+                auto center = GTK_XOURNAL(zoom->view->getWidget())->input->getLastPointerPosition();
+                double cx = 0.0;
+                double cy = 0.0;
+                if (gtk_gesture_get_bounding_box_center(gesture, &cx, &cy)) {
+                    graphene_point_t src = GRAPHENE_POINT_INIT(static_cast<float>(cx), static_cast<float>(cy));
+                    graphene_point_t dst{};
+                    if (gtk_widget_compute_point(scrolled, zoom->view->getWidget(), &src, &dst)) {
+                        center = {dst.x, dst.y};
+                    }
+                }
                 zoom->startZoomSequence(center);
             })),
             this);

@@ -61,6 +61,22 @@ auto gtk_xournal_new(XournalView* view, InputContext* inputContext, GtkAdjustmen
 
     xoj->input->connect(GTK_WIDGET(xoj));
 
+    g_signal_connect(xoj, "notify::scale-factor", G_CALLBACK(+[](GtkWidget* w, GParamSpec*, gpointer) {
+                         auto* self = GTK_XOURNAL(w);
+                         if (!self->view || !gtk_widget_get_root(w)) {
+                             return;
+                         }
+                         for (const auto& pv: self->view->getViewPages()) {
+                             if (pv->isVisible()) {
+                                 pv->rerenderPage();
+                             } else {
+                                 pv->deleteViewBuffer();
+                             }
+                         }
+                         gtk_widget_queue_draw(w);
+                     }),
+                     nullptr);
+
     return GTK_WIDGET(xoj);
 }
 
@@ -143,6 +159,7 @@ static void gtk_xournal_init(GtkXournal* xournal) {
     GtkWidget* widget = GTK_WIDGET(xournal);
 
     gtk_widget_set_can_focus(widget, true);
+    gtk_widget_set_focusable(widget, true);
     gtk_widget_set_hexpand(widget, true);
     gtk_widget_set_vexpand(widget, true);
 }
@@ -363,6 +380,8 @@ static void gtk_xournal_dispose(GObject* object) {
 
     delete xournal->input;
     xournal->input = nullptr;
+
+    xournal->view = nullptr;
 
     G_OBJECT_CLASS(gtk_xournal_parent_class)->dispose(object);
 }
