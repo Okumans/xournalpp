@@ -31,12 +31,14 @@ public:
             CallbackPolicy pol = POSTPONED);
     ~XojMsgBox();
 
+    void show(GtkWindow* parent);
     inline GtkWindow* getWindow() const { return window.get(); }
 
 private:
     xoj::util::GtkWindowUPtr window;
     xoj::util::move_only_function<void(int)> callback;  ///< The parameter is the dialog's response ID
     gulong signalId = 0;
+    gulong destroySignalId = 0;
     /**
      * If POSTPONED, the callback is called after the dialog has been closed. This is necessary when the callback can
      * pop up another dialog.

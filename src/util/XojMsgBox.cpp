@@ -57,34 +57,73 @@ XojMsgBox::XojMsgBox(AdwMessageDialog* dialog, xoj::util::move_only_function<voi
                                  auto* self = static_cast<XojMsgBox*>(data);
                                  const int responseId = parseResponseId(response);
 
-                                 // Closing the window may trigger another signal, which we want to ignore
-                                 g_signal_handler_disconnect(dialog, self->signalId);
-                                 self->signalId = 0;
+                                 // Closing/destroying the window may trigger another signal, which we want to ignore
+                                 if (self->signalId != 0) {
+                                     g_signal_handler_disconnect(dialog, self->signalId);
+                                     self->signalId = 0;
+                                 }
 
                                  auto cb = std::move(self->callback);
                                  self->callback = nullptr;
+                                 const CallbackPolicy policy = self->policy;
+
+                                 // Keep a ref across an IMMEDIATE callback in case it destroys the dialog or parent
+                                 g_object_ref(dialog);
 
                                  if (cb) {
-                                     if (self->policy == IMMEDIATE) {
+                                     if (policy == IMMEDIATE) {
                                          cb(responseId);
                                      } else {  // POSTPONED
-                                         // We sometimes need to call gtk_window_close() before invoking the callback,
-                                         // because if the callback pops up another dialog, the first one won't close...
-                                         // But since gtk_window_close() triggers the destruction of *self, we first
-                                         // move the callback
-                                         Util::execInUiThread([cb = std::move(cb), r = responseId]() mutable { cb(r); });
+                                         // Defer invoking the callback until after the dialog has been closed,
+                                         // because the callback may pop up another modal dialog (e.g. Save As...).
+                                         Util::execInUiThread(
+                                                 [cb = std::move(cb), r = responseId]() mutable { cb(r); });
                                      }
                                  }
 
-                                 gtk_window_close(self->getWindow());  // Destroys *self. Beware!
+                                 // Ensure the dialog is destroyed (triggering "destroy" -> delete *self) even if
+                                 // "response" was emitted programmatically via adw_message_dialog_response().
+                                 gtk_window_destroy(GTK_WINDOW(dialog));
+                                 g_object_unref(dialog);
                              }),
                              this);
 }
 
+void XojMsgBox::show(GtkWindow* parent) {
+    if (parent != nullptr) {
+        gtk_window_set_transient_for(this->window.get(), parent);
+    }
+    gtk_window_set_modal(this->window.get(), true);
+
+    // AdwMessageDialog calls gtk_window_close() (emitting "close-request") BEFORE emitting "response"
+    // when a response button is clicked. Do NOT intercept "close-request" to delete *this; instead
+    // delete *this on "destroy", which runs after AdwMessageDialog emits "response" (or if the dialog
+    // or its parent is destroyed externally).
+    this->destroySignalId = g_signal_connect(
+            this->window.get(), "destroy",
+            G_CALLBACK(+[](GtkWidget*, gpointer data) {
+                auto* self = static_cast<XojMsgBox*>(data);
+                self->destroySignalId = 0;
+                self->signalId = 0;
+                // Already being destroyed by GTK; release ownership so ~GtkWindowUPtr() won't re-destroy it.
+                self->window.release();
+                delete self;
+            }),
+            this);
+
+    gtk_window_present(this->window.get());
+}
+
 XojMsgBox::~XojMsgBox() {
-    if (this->signalId != 0 && this->window) {
-        g_signal_handler_disconnect(this->window.get(), this->signalId);
-        this->signalId = 0;
+    if (this->window) {
+        if (this->signalId != 0) {
+            g_signal_handler_disconnect(this->window.get(), this->signalId);
+            this->signalId = 0;
+        }
+        if (this->destroySignalId != 0) {
+            g_signal_handler_disconnect(this->window.get(), this->destroySignalId);
+            this->destroySignalId = 0;
+        }
     }
     if (this->callback) {
         auto cb = std::move(this->callback);
