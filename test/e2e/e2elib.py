@@ -908,7 +908,9 @@ class T:
         y = chrome_y(y)
         img = self.frame()
         corner = img[y - 14 : y - 10, x - 14 : x - 10].reshape(-1, 3).mean(axis=0)
-        return bool(corner[0] < 245 and abs(int(corner[0]) - int(corner[2])) < 12)
+        # Checked buttons get a tinted pill: neutral grey (classic) or the accent tint (keyboard-first chrome).
+        r, g, b = (int(v) for v in corner)
+        return bool(r < 245 and (abs(r - b) < 12 or b - r > 12))
 
     def menu_open(self, title: str):
         self.click(MENU_X[title], 16 + HEADER_H)

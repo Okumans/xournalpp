@@ -139,7 +139,7 @@ void StatusLine::updateHint() {
     } else if (control.getToolHandler()->getToolType() == TOOL_TEXT) {
         text = _("Click to start typing");
     } else {
-        text = _("Ctrl+K commands · ? keys");
+        text = _("Ctrl+K commands · ? shortcuts");
     }
     gtk_label_set_text(hint, text);
 }

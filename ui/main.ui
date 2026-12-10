@@ -115,14 +115,6 @@
               <object class="AdwHeaderBar" id="headerBar">
                 <property name="name">headerBar</property>
                 <child type="start">
-                  <object class="GtkMenuButton" id="primaryMenuButton">
-                    <property name="name">primaryMenuButton</property>
-                    <property name="icon-name">open-menu-symbolic</property>
-                    <property name="primary">True</property>
-                    <property name="tooltip-text" translatable="yes">Main Menu (F10)</property>
-                  </object>
-                </child>
-                <child type="start">
                   <object class="GtkButton" id="headerUndoButton">
                     <property name="name">headerUndoButton</property>
                     <property name="icon-name">edit-undo-symbolic</property>
@@ -144,6 +136,14 @@
                     <property name="title">Xournal++</property>
                   </object>
                 </property>
+                <child type="end">
+                  <object class="GtkMenuButton" id="primaryMenuButton">
+                    <property name="name">primaryMenuButton</property>
+                    <property name="icon-name">open-menu-symbolic</property>
+                    <property name="primary">True</property>
+                    <property name="tooltip-text" translatable="yes">Main Menu (F10)</property>
+                  </object>
+                </child>
                 <child type="end">
                   <object class="GtkToggleButton" id="headerSidebarButton">
                     <property name="name">headerSidebarButton</property>

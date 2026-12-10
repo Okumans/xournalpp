@@ -121,17 +121,17 @@ static GtkLabel* makeLabel() {
     return label;
 }
 
-/// @brief Appends to `box` a button with bold label `name` activating the Action `action`
+/// @brief Appends to `box` a flat, menu-row style button labelled `name` activating the Action `action`
 static void addSpecialButton(GtkBox* box, const std::string& name, Action action) {
     GtkWidget* btn = gtk_button_new();
     GtkWidget* lb = gtk_label_new(name.c_str());
     gtk_widget_set_halign(lb, GTK_ALIGN_START);
-
+    // Adwaita bolds button labels; these read as menu rows.
     xoj::util::PangoAttrListSPtr attrs(pango_attr_list_new(), xoj::util::adopt);
-    pango_attr_list_insert(attrs.get(), pango_attr_weight_new(PANGO_WEIGHT_BOLD));
+    pango_attr_list_insert(attrs.get(), pango_attr_weight_new(PANGO_WEIGHT_NORMAL));
     gtk_label_set_attributes(GTK_LABEL(lb), attrs.get());
-
     gtk_button_set_child(GTK_BUTTON(btn), lb);
+    gtk_button_set_has_frame(GTK_BUTTON(btn), false);
     std::string fullActionName = std::string("win.") + Action_toString(action);
     gtk_actionable_set_action_name(GTK_ACTIONABLE(btn), fullActionName.c_str());
     gtk_box_append(box, btn);
@@ -140,11 +140,11 @@ static void addSpecialButton(GtkBox* box, const std::string& name, Action action
 /// @return floating ref
 static GtkBox* makePopoverContent() {
     GtkBox* box = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
-    addSpecialButton(box, _("Show all"), Action::LAYER_SHOW_ALL);
-    addSpecialButton(box, _("Hide all"), Action::LAYER_HIDE_ALL);
+    addSpecialButton(box, _("Show All Layers"), Action::LAYER_SHOW_ALL);
+    addSpecialButton(box, _("Hide All Layers"), Action::LAYER_HIDE_ALL);
     gtk_box_append(box, gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
-    addSpecialButton(box, _("Add a layer above the active layer"), Action::LAYER_NEW_ABOVE_CURRENT);
-    addSpecialButton(box, _("Add a layer below the active layer"), Action::LAYER_NEW_BELOW_CURRENT);
+    addSpecialButton(box, _("New Layer Above"), Action::LAYER_NEW_ABOVE_CURRENT);
+    addSpecialButton(box, _("New Layer Below"), Action::LAYER_NEW_BELOW_CURRENT);
     gtk_box_append(box, gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
     return box;
 }

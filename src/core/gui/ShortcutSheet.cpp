@@ -46,7 +46,7 @@ auto buildGroup(const Group& g) -> GtkWidget* {
     int r = 0;
     for (const auto& row: g.rows) {
         GtkWidget* caps = xoj::menu::makeKeyCaps(row.keys);
-        gtk_widget_set_halign(caps, GTK_ALIGN_END);
+        gtk_widget_set_halign(caps, GTK_ALIGN_START);
         GtkWidget* desc = gtk_label_new(row.description.c_str());
         gtk_label_set_xalign(GTK_LABEL(desc), 0);
         gtk_label_set_wrap(GTK_LABEL(desc), true);
@@ -98,7 +98,9 @@ ShortcutSheet::ShortcutSheet(GtkWindow* window, GtkWidget* anchor, std::function
 
     GtkWidget* scroller = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroller), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    gtk_widget_set_size_request(scroller, 860, 520);
+    gtk_widget_set_size_request(scroller, 860, -1);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroller), true);
+    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroller), 540);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), flow);
     gtk_box_append(GTK_BOX(box), scroller);
 
@@ -140,10 +142,15 @@ void ShortcutSheet::rebuild() {
 
     std::vector<Group> groups;
 
+    std::vector<Row> windowExtras;  // bare keys about the window itself join the Window group
     {
         std::map<std::string, size_t> byGroup;
         for (const auto& b: xoj::keys::bareKeyBindings()) {
             std::string g = b.group ? b.group : _("Keys");
+            if (g == "Help" || g == _("Help")) {
+                windowExtras.push_back({splitKeyLabel(b.keyLabel), b.description});
+                continue;
+            }
             auto it = byGroup.find(g);
             if (it == byGroup.end()) {
                 it = byGroup.emplace(g, groups.size()).first;
@@ -153,11 +160,20 @@ void ShortcutSheet::rebuild() {
         }
     }
 
-    groups.push_back({_("Window"),
-                      {{{"Ctrl", "K"}, _("Command palette")},
-                       {{"Ctrl", "?"}, _("Keyboard shortcuts")},
-                       {{"F10"}, _("Main menu")},
-                       {{"Esc"}, _("Close popover or finish editing")}}});
+    Group winGroup{_("Window"),
+                 {{{"Ctrl", "K"}, _("Command palette")},
+                  {{"Ctrl", "?"}, _("Keyboard shortcuts")},
+                  {{"F10"}, _("Main menu")},
+                  {{"Esc"}, _("Close popover or finish editing")}}};
+    for (auto& r: windowExtras) {
+        if (r.keys == std::vector<std::string>{"?"}) {
+            winGroup.rows[1].keys = {"Ctrl", "?"};  // "?" alone is listed with Ctrl+? below
+            winGroup.rows.insert(winGroup.rows.begin() + 2, {{"?"}, _("Keyboard shortcuts (outside text)")});
+        } else {
+            winGroup.rows.push_back(std::move(r));
+        }
+    }
+    groups.push_back(std::move(winGroup));
 
     // One group per top-level menu, holding the commands that have an accelerator.
     GtkApplication* app = gtk_window_get_application(window);

@@ -8,6 +8,16 @@
 namespace {
 constexpr const char* INDEX_KEY = "xopp-command-index";
 
+/// Most recently run commands (detailed action names), newest first. Kept for the session.
+std::vector<std::string>& recentCommands() {
+    static std::vector<std::string> recent;
+    return recent;
+}
+
+auto isRecentFileEntry(const xoj::menu::MenuCommand& c) -> bool {
+    return c.path.find("Recent Documents") != std::string::npos;
+}
+
 auto rowIndex(GtkListBoxRow* row) -> int {
     return GPOINTER_TO_INT(g_object_get_data(G_OBJECT(row), INDEX_KEY)) - 1;
 }
@@ -194,6 +204,20 @@ void CommandPalette::rebuild() {
     });
     scores.assign(commands.size(), 0);
 
+    // Recent files read as "notes.xopp  ~/folder" instead of a path truncated at the front.
+    for (auto& c: commands) {
+        if (isRecentFileEntry(c) && c.action != "win.recent-clear") {
+            std::string label = c.label;
+            if (auto dot = label.find(". "); dot != std::string::npos && dot < 4) {
+                label = label.substr(dot + 2);
+            }
+            if (auto slash = label.rfind('/'); slash != std::string::npos) {
+                c.path = _("Recent file");
+                c.label = label.substr(slash + 1);
+            }
+        }
+    }
+
     while (GtkWidget* child = gtk_widget_get_first_child(list)) {
         gtk_list_box_remove(GTK_LIST_BOX(list), child);
     }
@@ -243,7 +267,15 @@ void CommandPalette::refilter() {
         int sp = xoj::menu::fuzzyScore(query, c.path + " " + c.label);
         scores[i] = s >= 0 ? s * 2 : (sp >= 0 ? sp : -1);
         if (query.empty()) {
-            scores[i] = 0;
+            // Empty query: recently run commands first, then the menu in order; recent-file maintenance stays
+            // out of the way until searched for.
+            const auto& recent = recentCommands();
+            auto it = std::find(recent.begin(), recent.end(), c.detailedAction);
+            if (it != recent.end()) {
+                scores[i] = 1000 - static_cast<int>(it - recent.begin());
+            } else {
+                scores[i] = isRecentFileEntry(c) ? -1 : 0;
+            }
         }
     }
     gtk_list_box_invalidate_filter(GTK_LIST_BOX(list));
@@ -307,5 +339,11 @@ void CommandPalette::activateRow(GtkListBoxRow* row) {
         return;
     }
     pending = &commands[static_cast<size_t>(i)];
+    auto& recent = recentCommands();
+    std::erase(recent, pending->detailedAction);
+    recent.insert(recent.begin(), pending->detailedAction);
+    if (recent.size() > 8) {
+        recent.resize(8);
+    }
     gtk_popover_popdown(GTK_POPOVER(popover));
 }

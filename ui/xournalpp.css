@@ -323,3 +323,16 @@ image.flying-icon.TR {
 .command-palette list.navigation-sidebar {
   padding-top: 0;
 }
+
+/* Active tool and swatch carry the system accent, the only accent use in the chrome. */
+.toolbar button:checked,
+.toolbar togglebutton:checked,
+.toolbar menubutton.toggle:checked > button {
+  background-color: alpha(@accent_bg_color, 0.22);
+  color: @accent_color;
+}
+
+.status-line label,
+.status-line button {
+  font-feature-settings: "tnum";
+}
