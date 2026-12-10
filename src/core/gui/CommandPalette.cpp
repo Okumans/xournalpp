@@ -118,6 +118,14 @@ CommandPalette::CommandPalette(GtkWindow* window, GtkWidget* anchor, std::functi
                                     gpointer self) -> gboolean {
                          auto* p = static_cast<CommandPalette*>(self);
                          const bool ctrl = (state & GDK_CONTROL_MASK) != 0;
+                         if (g_getenv("XOPP_DEBUG_KEYS")) {
+                             g_printerr("palette key: keyval=%s(0x%x) state=0x%x ctrl=%d focus=%s\n",
+                                        gdk_keyval_name(keyval), keyval, state, ctrl,
+                                        [p]() -> const char* {
+                                            GtkWidget* f = gtk_root_get_focus(gtk_widget_get_root(p->popover));
+                                            return f ? G_OBJECT_TYPE_NAME(f) : "none";
+                                        }());
+                         }
                          switch (keyval) {
                              case GDK_KEY_Down:
                              case GDK_KEY_KP_Down:
@@ -152,7 +160,8 @@ CommandPalette::CommandPalette(GtkWindow* window, GtkWidget* anchor, std::functi
                          }
                      }),
                      this);
-    gtk_widget_add_controller(entry, keys);
+    // On the popover, not the entry: navigation keys work wherever focus sits inside the palette.
+    gtk_widget_add_controller(popover, keys);
 
     g_signal_connect(popover, "closed", G_CALLBACK(+[](GtkPopover*, gpointer self) {
                          auto* p = static_cast<CommandPalette*>(self);
