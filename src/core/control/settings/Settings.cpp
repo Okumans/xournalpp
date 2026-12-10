@@ -210,17 +210,17 @@ void Settings::loadDefault() {
     this->preloadPagesAfter = 5U;
     this->eagerPageCleanup = false;
 
-    this->selectionBorderColor = Color(4288266737U);  // Nord frost
+    this->selectionBorderColor = Colors::red;
     this->selectionMarkerColor = Colors::xopp_cornflowerblue;
-    this->activeSelectionColor = Color(4287623332U);  // Nord green
+    this->activeSelectionColor = Colors::lawngreen;
 
     this->recolorParameters = {false, false, Recolor(ColorU8{198, 208, 245}, ColorU8{48, 52, 70})};
 
-    this->backgroundColor = Color(4280494130U);  // Nord polar night, behind the pages
+    this->backgroundColor = Colors::xopp_gainsboro02;
 
     // clang-format off
-	// A4 landscape, isometric dots on a Nord dark page.
-	this->pageTemplateSettings.parse("xoj/template\ncopyLastPageSize=false\ncopyLastPageSettings=true\nsize=841.889764x595.275591\nbackgroundType=isodotted\nbackgroundColor=#2e3440\n");
+	// A4 landscape, isometric dots on a white page.
+	this->pageTemplateSettings.parse("xoj/template\ncopyLastPageSize=false\ncopyLastPageSettings=true\nsize=841.889764x595.275591\nbackgroundType=isodotted\nbackgroundColor=#ffffff\n");
     // clang-format on
 
 #ifdef ENABLE_AUDIO

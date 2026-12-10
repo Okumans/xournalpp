@@ -100,7 +100,7 @@ Single keys, active whenever no text box is being edited:
 toggles shape fill. While editing text, `Ctrl+.` and `Ctrl+,` stay
 superscript and subscript.
 
-The default "Keyboard" toolbar layout, color icons, a dark A4-landscape dotted
+The default "Keyboard" toolbar layout, color icons, a white A4-landscape dotted
 page, and a hidden sidebar are the starting setup. Other layouts are under
 `View › Toolbars` (or `Ctrl+K`, "toolbars"). An existing configuration is
 switched to the Keyboard layout once, with the menubar hidden; `View › Show
