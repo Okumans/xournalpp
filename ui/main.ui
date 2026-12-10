@@ -177,6 +177,7 @@
                   <object class="GtkBox" id="tbTop1">
                     <property name="name">tbTop1</property>
                     <property name="orientation">horizontal</property>
+                    <property name="halign">center</property>
                     <style>
                       <class name="toolbar"/>
                     </style>
@@ -194,6 +195,7 @@
                   <object class="GtkBox" id="tbTop2">
                     <property name="name">tbTop2</property>
                     <property name="orientation">horizontal</property>
+                    <property name="halign">center</property>
                     <style>
                       <class name="toolbar"/>
                     </style>

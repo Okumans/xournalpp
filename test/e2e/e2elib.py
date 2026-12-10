@@ -884,8 +884,16 @@ class T:
                                 "org.gtk.Actions.Activate", name, "[]", "{}"])
 
     # -- toolbar / menus (all real pointer clicks) ---------------------------------------------------------------
+    def top_row_shift(self) -> int:
+        """The first top toolbar is centred when it fits: x shift of its first button versus the calibrated table."""
+        band = self.frame()[chrome_y(47) - 8 : chrome_y(47) + 8, :640]
+        xs = np.nonzero((band.sum(axis=2) < 450).any(axis=0))[0]
+        return max(0, int(xs[0]) - 11) if len(xs) else 0
+
     def tb(self, name, btn="left", count=1):
         x, y = TB[name]
+        if y == 47:
+            x += self.top_row_shift()
         self.click(x, chrome_y(y), btn, count)
         time.sleep(0.08)
 
@@ -905,6 +913,8 @@ class T:
     def tool_active(self, name: str) -> bool:
         """True when the toolbar button shows the 'checked' highlight (pixel probe at the button's corner)."""
         x, y = TB[name]
+        if y == 47:
+            x += self.top_row_shift()
         y = chrome_y(y)
         img = self.frame()
         corner = img[y - 14 : y - 10, x - 14 : x - 10].reshape(-1, 3).mean(axis=0)
