@@ -350,6 +350,18 @@ image.flying-icon.TR {
   padding-top: 0;
 }
 
+/* The keyboard selection must be unmistakable (Ctrl+N/P, arrows): accent tint plus an accent bar, in both themes. */
+.command-palette list.navigation-sidebar > row:selected,
+.command-palette list.navigation-sidebar > row:selected:hover {
+  background-color: alpha(@accent_bg_color, 0.28);
+  box-shadow: inset 3px 0 @accent_bg_color;
+}
+
+.command-palette list.navigation-sidebar > row:selected label:not(.dim-label) {
+  color: @accent_color;
+  font-weight: 600;
+}
+
 /* Active tool and swatch carry the system accent, the only accent use in the chrome. */
 .toolbar button:checked,
 .toolbar togglebutton:checked,

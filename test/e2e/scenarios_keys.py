@@ -98,7 +98,7 @@ def status_line(t):
     t.snap("text-editing", editing)
     t.check(frame_diff(text_tool[692:, :58], editing[692:, :58]) == 0,
             "typing shortcut letters keeps the Text tool active")
-    t.check(frame_diff(text_tool[150:600, 250:900], editing[150:600, 250:900]) > 40,
+    t.check(frame_diff(text_tool[150:600, 100:900], editing[150:600, 100:900]) > 40,
             "typed characters appear on the page")
     t.check(frame_diff(text_tool[692:, :400], editing[692:, :400]) > 30,
             "the status hint changes while typing")

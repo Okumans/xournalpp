@@ -43,7 +43,7 @@ constexpr auto DEFAULT_TOOLBAR = "Keyboard";
 constexpr auto DEFAULT_ZOOM_STEP{10.};
 
 /// Zoomstep value for Ctrl-Scroll zooming. Effect depends on dpi (REAL_PERCENTAGE_VALUE * zoom100Value)
-constexpr auto DEFAULT_ZOOM_STEP_SCROLL{1.};
+constexpr auto DEFAULT_ZOOM_STEP_SCROLL{2.};
 
 #define SAVE_BOOL_PROP(var) xmlNode = saveProperty((const char*)#var, (var) ? "true" : "false", root)
 #define SAVE_STRING_PROP(var) xmlNode = saveProperty((const char*)#var, (var).empty() ? "" : (var).data(), root)
@@ -103,8 +103,9 @@ void Settings::loadDefault() {
 
     this->fullscreenActive = false;
 
-    this->showSidebar = true;
-    this->sidebarWidth = 150;
+    this->showSidebar = false;
+    this->sidebarWidth = 180;
+    this->sizeUnit = "cm";
     this->sidebarNumberingStyle = SidebarNumberingStyle::DEFAULT;
 
     this->showToolbar = true;
@@ -121,7 +122,7 @@ void Settings::loadDefault() {
 
     this->stylusCursorType = STYLUS_CURSOR_DOT;
     this->eraserVisibility = ERASER_VISIBILITY_ALWAYS;
-    this->iconTheme = ICON_THEME_LUCIDE;
+    this->iconTheme = ICON_THEME_COLOR;
     this->themeVariant = THEME_VARIANT_USE_SYSTEM;
     this->highlightPosition = false;
     this->cursorHighlightColor = 0x80FFFF00;  // Yellow with 50% opacity
@@ -205,20 +206,21 @@ void Settings::loadDefault() {
 
     this->pageRerenderThreshold = 5.0;
     this->pdfPageCacheSize = 10;
-    this->preloadPagesBefore = 3U;
+    this->preloadPagesBefore = 4U;
     this->preloadPagesAfter = 5U;
-    this->eagerPageCleanup = true;
+    this->eagerPageCleanup = false;
 
-    this->selectionBorderColor = Colors::red;
+    this->selectionBorderColor = Color(4288266737U);  // Nord frost
     this->selectionMarkerColor = Colors::xopp_cornflowerblue;
-    this->activeSelectionColor = Colors::lawngreen;
+    this->activeSelectionColor = Color(4287623332U);  // Nord green
 
     this->recolorParameters = {false, false, Recolor(ColorU8{198, 208, 245}, ColorU8{48, 52, 70})};
 
-    this->backgroundColor = Colors::xopp_gainsboro02;
+    this->backgroundColor = Color(4280494130U);  // Nord polar night, behind the pages
 
     // clang-format off
-	this->pageTemplateSettings.parse("xoj/template\ncopyLastPageSettings=true\nsize=595.275591x841.889764\nbackgroundType=lined\nbackgroundColor=#ffffff\n");
+	// A4 landscape, isometric dots on a Nord dark page.
+	this->pageTemplateSettings.parse("xoj/template\ncopyLastPageSize=false\ncopyLastPageSettings=true\nsize=841.889764x595.275591\nbackgroundType=isodotted\nbackgroundColor=#2e3440\n");
     // clang-format on
 
 #ifdef ENABLE_AUDIO
@@ -909,8 +911,6 @@ auto Settings::load() -> bool {
 
     if (!this->keyboardLayoutMigrated) {
         this->selectedToolbar = DEFAULT_TOOLBAR;
-        // The keyboard-first chrome uses one monochrome icon system (switchable back in Preferences).
-        this->iconTheme = ICON_THEME_LUCIDE;
         this->keyboardLayoutMigrated = true;
         save();
     }

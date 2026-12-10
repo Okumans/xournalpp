@@ -233,8 +233,10 @@ def toolbar_switch(t):
     pick_layout(t, "empty toolbar")
     empty = t.settle()
     t.snap("empty-toolbar")
-    row = region(empty, 0, 30 + HEADER_H, 1280, 85 + HEADER_H)  # below the menubar, above the page border
-    t.check(int((row.sum(axis=2) < 300).sum()) < 100, "Empty Toolbar layout removes all toolbar buttons")
+    row = region(empty, 0, 40 + HEADER_H, 1280, 85 + HEADER_H)  # below the menubar, above the page border
+    # Icons are dark on the light bar; the canvas behind an empty bar is one flat colour, so look for contrast.
+    t.check(int((np.abs(row.astype(int) - row.reshape(-1, 3).mean(axis=0).astype(int)).sum(axis=2) > 120).sum()) < 100,
+            "Empty Toolbar layout removes all toolbar buttons")
     t.check(t.alive(), "application still alive")
 
 

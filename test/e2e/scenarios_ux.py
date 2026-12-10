@@ -253,3 +253,27 @@ def sidebar_hidden_at_startup(t):
     # The page thumbnail of the sidebar would be a white card at the left edge.
     t.check(white(region(img, 60, 100, 180, 260)) < 500, "page sidebar is not shown at startup",
             f"white={white(region(img, 60, 100, 180, 260))}")
+
+
+@scenario("ux.text_keys_beat_window_keys", "ux")
+def text_keys_beat_window_keys(t):
+    """While editing text, Ctrl+. / Ctrl+, are superscript / subscript, not Toolbars / Preferences."""
+    t.start()
+    t.tool("text")
+    t.click(*t.pt(250, 200))
+    t.settle(timeout=2, quiet=0.15)
+    t.type("x")
+    before = t.settle()
+    t.snap("editing")
+    t.combo("ctrl+period")
+    t.type("2")
+    t.settle(timeout=2, quiet=0.2)
+    t.snap("superscript")
+    after = t.frame()
+    t.check(changed(before, after, (0, 0, 1280, 140)) < 3000, "Ctrl+. while typing does not hide the toolbars")
+    t.combo("ctrl+comma")
+    t.settle(timeout=2, quiet=0.3)
+    t.snap("subscript")
+    t.check(changed(after, t.frame(), (0, 0, 1280, 720)) < 30000, "Ctrl+, while typing does not open Preferences")
+    t.key("Escape")
+    t.settle()

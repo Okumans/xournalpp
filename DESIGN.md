@@ -73,10 +73,10 @@ The window is a page with a thin instrument panel around it. Everything above an
 
 The system defers to the platform. It carries no custom palette, no custom font, no custom shadows. The system font, the system accent, and Adwaita's light and dark styles are the whole identity; the fork adds only three small rules on top (key caps, the accent-tinted checked state, tabular numbers in the status line). The user's own environment (dark, JetBrains Mono 10, tiling compositor with server-side decorations) therefore flows straight through, and the chrome must look right in it without special casing.
 
-Density is high and quiet. Icons are monochrome symbolic glyphs (Lucide-derived for tools); color in the chrome comes only from the ink swatches, which are document content, and from the accent on whatever is checked.
+Density is high and quiet. Tool icons ship in the color set by default (the owner's choice; the monochrome Lucide set is one switch away in Preferences). Beyond the icons, color in the chrome comes only from the ink swatches, which are document content, and from the accent on whatever is checked.
 
 **Key Characteristics:**
-- Stock Adwaita surfaces, system font, symbolic monochrome icons.
+- Stock Adwaita surfaces, system font; color tool icons by default, symbolic icons for window controls.
 - The accent appears only as the checked state of a tool, size or swatch.
 - Status line in dim caption text with tabular numerals.
 - Key caps are the shared signature of the palette and the shortcut sheet.
@@ -178,4 +178,4 @@ Adwaita's corner language throughout: rounded popovers (12px), Adwaita's rounded
 - **Don't** add text labels to the tool strip; names belong in tooltips, the palette and the sheet.
 - **Don't** add a second always-visible toolbar row or put controls in the status line beyond page, layer and zoom.
 - **Don't** add shadows or custom surfaces to the header bar, tool strip or status line.
-- **Don't** use full-color or filled icons in the chrome; symbolic, monochrome only.
+- **Don't** mix icon sets: one tool icon set at a time (color by default, Lucide monochrome optional); window controls stay symbolic.
