@@ -44,6 +44,32 @@
 	box-shadow: none;
 }
 
+/* The first left toolbar floats over the canvas as a compact card (e.g. the color palette). */
+.floating-palette {
+	background-color: var(--popover-bg-color);
+	color: var(--popover-fg-color);
+	border-radius: 14px;
+	box-shadow: 0 1px 4px color-mix(in srgb, black 25%, transparent),
+	            0 0 0 1px color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.floating-palette .toolbar {
+	background-color: transparent;
+	box-shadow: none;
+	padding: 4px;
+}
+
+.floating-palette .toolbar button {
+	min-width: 26px;
+	min-height: 26px;
+	padding: 2px;
+	margin: 1px 0;
+}
+
+.floating-palette .toolbar separator {
+	margin: 4px 6px;
+}
+
 .status-line {
 	font-feature-settings: "tnum" 1;
 }

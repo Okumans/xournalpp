@@ -223,23 +223,6 @@
                             <property name="vexpand">True</property>
                             <child>
                               <object class="GtkScrolledWindow">
-                                <property name="visible" bind-source="tbLeft1" bind-property="visible" bind-flags="sync-create"/>
-                                <property name="hscrollbar-policy">never</property>
-                                <property name="vscrollbar-policy">automatic</property>
-                                <property name="overlay-scrolling">True</property>
-                                <property name="child">
-                                  <object class="GtkBox" id="tbLeft1">
-                                    <property name="name">tbLeft1</property>
-                                    <property name="orientation">vertical</property>
-                                    <style>
-                                      <class name="toolbar"/>
-                                    </style>
-                                  </object>
-                                </property>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="GtkScrolledWindow">
                                 <property name="visible" bind-source="tbLeft2" bind-property="visible" bind-flags="sync-create"/>
                                 <property name="hscrollbar-policy">never</property>
                                 <property name="vscrollbar-policy">automatic</property>
@@ -311,11 +294,47 @@
                                   </object>
                                 </property>
                                 <property name="content">
-                                  <object class="GtkBox" id="boxContents">
-                                    <property name="name">boxContents</property>
-                                    <property name="orientation">vertical</property>
+                                  <object class="GtkOverlay" id="canvasOverlay">
+                                    <property name="name">canvasOverlay</property>
                                     <property name="hexpand">True</property>
                                     <property name="vexpand">True</property>
+                                    <property name="child">
+                                      <object class="GtkBox" id="boxContents">
+                                        <property name="name">boxContents</property>
+                                        <property name="orientation">vertical</property>
+                                        <property name="hexpand">True</property>
+                                        <property name="vexpand">True</property>
+                                      </object>
+                                    </property>
+                                    <child type="overlay">
+                                      <!-- The first left toolbar floats over the canvas as a compact card -->
+                                      <object class="GtkScrolledWindow" id="floatingPalette">
+                                        <property name="name">floatingPalette</property>
+                                        <property name="visible" bind-source="tbLeft1" bind-property="visible" bind-flags="sync-create"/>
+                                        <property name="halign">start</property>
+                                        <property name="valign">center</property>
+                                        <property name="margin-start">10</property>
+                                        <property name="margin-top">10</property>
+                                        <property name="margin-bottom">10</property>
+                                        <property name="hscrollbar-policy">never</property>
+                                        <property name="vscrollbar-policy">automatic</property>
+                                        <property name="propagate-natural-height">True</property>
+                                        <property name="propagate-natural-width">True</property>
+                                        <property name="overlay-scrolling">True</property>
+                                        <style>
+                                          <class name="floating-palette"/>
+                                        </style>
+                                        <property name="child">
+                                          <object class="GtkBox" id="tbLeft1">
+                                            <property name="name">tbLeft1</property>
+                                            <property name="orientation">vertical</property>
+                                            <style>
+                                              <class name="toolbar"/>
+                                            </style>
+                                          </object>
+                                        </property>
+                                      </object>
+                                    </child>
                                   </object>
                                 </property>
                               </object>

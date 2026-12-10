@@ -299,20 +299,23 @@ def _side_toolbar_scenario(t, sidebar_right: bool):
     t.check("Adwaita-WARNING" not in log and "exceeds AdwBreakpointBin" not in log,
             "no Adwaita size warning with a tall vertical toolbar")
     t.check(img.shape[0] == 720, "window still fits the 720px output", str(img.shape))
-    # the left toolbar column (x < 42) shows colour swatches all the way down to the bottom edge region
-    col = region(img, 0, 80, 40, 700)
-    t.check(int((col.sum(axis=2) < 600).sum()) > 400, "side toolbar is on the left edge of the window")
+    # The first left toolbar floats over the canvas as a card: at the window edge when the page sidebar is on the
+    # right, just right of the page sidebar when it is on the left.
     white = lambda r: int(((r[..., 0] > 253) & (r[..., 1] > 253) & (r[..., 2] > 253)).sum())
-    t.check(white(region(img, 0, 110, 44, 650)) < 150, "nothing but the toolbar is left of x=44 (no sidebar swap)")
-    near = region(img, 44, 110, 120, 650)  # just right of the left toolbar
+    card_x = 10 if sidebar_right else 190
+    col = region(img, card_x, 120, card_x + 40, 680)
+    t.check(int((col.sum(axis=2) < 600).sum()) > 400, "floating color card sits beside the canvas edge",
+            f"x={card_x}")
+    t.check(white(col) > 3000, "the card has its own light background over the grey canvas", f"white={white(col)}")
     if sidebar_right:
-        t.check(white(near) < 200, "canvas, not the sidebar, is next to the left toolbar", f"white={white(near)}")
+        t.check(white(region(img, 160, 170, 320, 620)) > 3000, "canvas (page) is right of the card, not the sidebar")
         tabs = region(img, 1100, 75 + HEADER_H, 1280, 110 + HEADER_H)
         t.check(int((tabs.sum(axis=2) < 500).sum()) > 60, "sidebar tab row is on the right edge")
         bottom = region(img, 1100, 670, 1280, 716)
     else:
-        t.check(white(near) > 3000, "sidebar (page thumbnail) is next to the left toolbar", f"white={white(near)}")
-        bottom = region(img, 44, 670, 222, 716)
+        t.check(white(region(img, 8, 150, 130, 225)) > 3000, "sidebar (page thumbnail) is left of the card",
+                f"white={white(region(img, 8, 150, 130, 225))}")
+        bottom = region(img, 0, 650, 178, 690)
     t.check(int((bottom.sum(axis=2) < 600).sum()) > 30,
             "sidebar bottom action buttons are inside the window (not clipped)")
 
