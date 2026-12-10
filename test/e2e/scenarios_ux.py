@@ -192,3 +192,42 @@ def palette_ctrl_np(t):
     t.check(changed(top, t.frame(), (0, 52, 1280, 720)) < 300, "Ctrl+K moves up and keeps the palette open")
     t.key("Escape")
     t.settle()
+
+
+@scenario("ux.typing_hides_pointer", "ux")
+def typing_hides_pointer(t):
+    """While typing in a text box the mouse pointer stays hidden until the mouse really moves."""
+    import numpy as np
+    t.start()
+    t.tool("text")
+    t.click(*t.pt(150, 120))
+    t.settle(timeout=2, quiet=0.15)
+    t.type("a")
+    px, py = t.pt(450, 330)
+    t.move(px, py)
+    t.settle(timeout=2, quiet=0.2)
+
+    def dark_at_pointer(img):
+        box = region(img, int(px) - 14, int(py) - 14, int(px) + 14, int(py) + 14)
+        return int((box[..., :3].max(axis=-1) < 160).sum())
+
+    visible = dark_at_pointer(t.frame())
+    t.check(visible > 5, "pointer is drawn over the page before typing", f"dark={visible}")
+    seen = []
+    for ch in "hello world":
+        t.type(ch)
+        for _ in range(3):
+            time.sleep(0.06)
+            seen.append(dark_at_pointer(t.fresh_frame() if hasattr(t, "fresh_frame") else t.frame()))
+    t.snap("typing")
+    shown = sum(1 for d in seen if d > 5)
+    t.check(shown == 0, "pointer stays hidden while typing", f"visible in {shown}/{len(seen)} frames: {seen}")
+    t.move(px + 40, py + 20)
+    t.settle(timeout=1, quiet=0.1)
+    t.move(px, py)
+    t.settle(timeout=2, quiet=0.2)
+    t.snap("moved")
+    back = dark_at_pointer(t.frame())
+    t.check(back > 5, "moving the mouse brings it back", f"dark={back}")
+    t.key("Escape")
+    t.settle()

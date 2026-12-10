@@ -4,6 +4,8 @@
 
 #include "MouseInputHandler.h"
 
+#include <cmath>  // for abs
+
 #include "control/ToolHandler.h"               // for ToolHandler
 #include "control/settings/SettingsEnums.h"    // for Button, BUTTON_MOUSE_M...
 #include "gui/XournalView.h"                   // for XournalView
@@ -54,8 +56,16 @@ auto MouseInputHandler::handleImpl(InputEvent const& event) -> bool {
     // Trigger motion action when pen/mouse is pressed and moved
     if (event.type == MOTION_EVENT)  // mouse or pen moved
     {
-        this->actionMotion(event);
         XournalppCursor* cursor = xournal->view->getCursor();
+        const bool moved = std::abs(event.absolute.x - lastMotionX) > 0.5 || std::abs(event.absolute.y - lastMotionY) > 0.5;
+        lastMotionX = event.absolute.x;
+        lastMotionY = event.absolute.y;
+        if (!moved && cursor->isInvisible() && pressedButton == BUTTON_NONE) {
+            // GTK synthesizes a motion event at the same position after each redraw (e.g. every keystroke while
+            // typing). It is not a real mouse move, so it must not bring back the pointer hidden by typing.
+            return true;
+        }
+        this->actionMotion(event);
         cursor->setInvisible(false);
         cursor->updateCursor();
     }

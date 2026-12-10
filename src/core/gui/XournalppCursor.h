@@ -33,6 +33,7 @@ public:
     void setTemporaryHand(bool enabled);
     void setSmartSelectText(bool enabled);
     void setInvisible(bool invisible);
+    bool isInvisible() const { return invisible; }
     void setInsidePage(bool insidePage);
     void setIsLinkHighlighted(bool higlighted);
     void activateDrawDirCursor(bool enable, bool shift = false, bool ctrl = false);
