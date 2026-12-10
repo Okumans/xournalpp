@@ -294,3 +294,23 @@ image.flying-icon.TR {
 		border: 2px solid var(--window-fg-color);
 	}
 }
+
+/* Keyboard-first chrome: key caps in the command palette and shortcut sheet. */
+.keycap {
+  font-size: 0.85em;
+  font-feature-settings: "tnum";
+  min-width: 1.4em;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background-color: alpha(currentColor, 0.08);
+  box-shadow: inset 0 -1px alpha(currentColor, 0.18);
+}
+
+.command-palette > contents,
+.shortcut-sheet > contents {
+  padding: 0;
+}
+
+.command-palette list.navigation-sidebar {
+  padding-top: 0;
+}

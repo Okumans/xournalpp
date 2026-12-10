@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 
 from e2elib import *  # noqa: F401,F403
-from e2elib import scenario, make_pdf, write_solid_png
+from e2elib import scenario, make_pdf, write_solid_png, HEADER_H
 
 BOX = {"pts": [(250, 150), (350, 150), (350, 230), (250, 230), (250, 150)], "color": "#000000ff", "width": 2.0}
 
@@ -30,7 +30,7 @@ def launch_blank(t):
         w = t.page_rect[2] - t.page_rect[0] + 1
         h = t.page_rect[3] - t.page_rect[1] + 1
         t.check(abs(w - 800) <= 2 and abs(h - 480) <= 2, "fixture page 800x480pt renders at 1:1 (zoom 100%)", f"{w}x{h}")
-    bar = region(img, 0, 0, 1280, 100)
+    bar = region(img, 0, 0, 1280, 100 + HEADER_H)
     t.check(int((bar.sum(axis=2) < 600).sum()) > 400, "menubar + toolbars rendered (dark glyph pixels present)", "")
     status = region(img, 0, 655, 1280, 720)
     t.check(int((status.sum(axis=2) < 600).sum()) > 100, "bottom bar (page / layer / zoom) rendered", "")
@@ -92,7 +92,11 @@ def save_reopen(t):
     before_shot = t.snap("before-save")
     t.check(t.save(), "toolbar Save writes the file")
     d1 = t.doc()
-    page_img = region(t.frame(), 321, 132, 1121, 612).copy()
+    t.park_pointer()
+    t.settle()
+    pr = t.page_rect
+    # Skip the left strip: the crash-recovery prompt shown after kill_app overlaps the page edge there.
+    page_img = region(t.frame(), pr[0] + 80, pr[1], pr[2] + 1, pr[3] + 1).copy()
     t.kill_app()
     t.launch(t.doc_path)
     t.park_pointer()
@@ -101,9 +105,10 @@ def save_reopen(t):
     t.snap("reopened")
     d2 = t.doc()
     t.check(len(d2.strokes) == len(d1.strokes) == 2, "reopened file still has both strokes", f"{len(d2.strokes)}")
-    img2 = region(t.frame(), 321, 132, 1121, 612)
+    # Same window layout on both launches.
+    img2 = region(t.frame(), pr[0] + 80, pr[1], pr[2] + 1, pr[3] + 1)
     diff = frame_diff(page_img, img2)
-    t.check(diff < 200, "page renders identically after reopening the saved file", f"differing px={diff}")
+    t.check(diff < 200, "page renders identically after reopening the saved file", f"differing px={diff} rect={pr}")
 
 
 @scenario("file.new_doc_save_as_dialog", "file")
@@ -219,12 +224,12 @@ def toolbar_customize(t):
     t.start()
     before = t.frame()
     t.menu_open("Edit")
-    t.click(110, 602)  # Toolbars (submenu)
+    t.click(110, 602 + HEADER_H)  # Toolbars (submenu)
     t.settle(timeout=2, quiet=0.15)
     t.snap("toolbars-submenu")
     t.check(frame_diff(before, t.frame()) > 20000, "Edit > Toolbars opens the toolbar-layout submenu")
     before2 = t.frame()
-    t.click(363, 693)  # Customize
+    t.click(363, 693 + HEADER_H)  # Customize
     shown = wait_dialog(t, before2, timeout=6, min_px=15000)
     t.snap("customize-dialog")
     t.check(bool(shown), "Edit > Toolbars > Customize opens the customize dialog")
@@ -238,18 +243,18 @@ def toolbar_switch(t):
     t.start()
     before = t.frame()
     t.menu_open("Edit")
-    t.click(110, 602)
+    t.click(110, 602 + HEADER_H)
     t.settle(timeout=2, quiet=0.15)
-    t.click(370, 424)  # "Xournal++" layout
+    t.click(370, 424 + HEADER_H)  # "Xournal++" layout
     t.settle(timeout=3)
     after = t.settle()
     t.snap("xournalpp-layout")
     t.check(frame_diff(before[:106], after[:106]) > 3000, "selecting another toolbar layout re-renders the toolbars")
     # switch to the empty toolbar
     t.menu_open("Edit")
-    t.click(110, 602)
+    t.click(110, 602 + HEADER_H)
     t.settle(timeout=2, quiet=0.15)
-    t.click(370, 616)  # "Empty Toolbar"
+    t.click(370, 616 + HEADER_H)  # "Empty Toolbar"
     t.settle(timeout=3)
     empty = t.settle()
     t.snap("empty-toolbar")
@@ -317,7 +322,7 @@ def _side_toolbar_scenario(t, sidebar_right: bool):
     near = region(img, 44, 110, 120, 650)  # just right of the left toolbar
     if sidebar_right:
         t.check(white(near) < 200, "canvas, not the sidebar, is next to the left toolbar", f"white={white(near)}")
-        tabs = region(img, 1100, 75, 1280, 110)
+        tabs = region(img, 1100, 75 + HEADER_H, 1280, 110 + HEADER_H)
         t.check(int((tabs.sum(axis=2) < 500).sum()) > 60, "sidebar tab row is on the right edge")
         bottom = region(img, 1100, 670, 1280, 716)
     else:

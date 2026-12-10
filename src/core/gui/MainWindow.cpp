@@ -10,6 +10,7 @@
 #include <gio/gio.h>                // for g_cancellable_is_cancelled
 #include <gtk/gtk.h>
 
+
 #include "control/AudioController.h"                    // for AudioController
 #include "control/Control.h"                            // for Control
 #include "control/DeviceListHelper.h"                   // for getSourceMapping
@@ -26,6 +27,8 @@
 #include "gui/SearchBar.h"                              // for SearchBar
 #include "gui/ToolitemDragDrop.h"                       // for XOJ_TYPE_TOOL_ITEM_DRAG_DATA
 #include "gui/inputdevices/InputEvents.h"               // for INPUT_DEVICE_TOUCHSCREEN
+#include "gui/CommandPalette.h"                         // for CommandPalette
+#include "gui/ShortcutSheet.h"                          // for ShortcutSheet
 #include "gui/menus/menubar/Menubar.h"                  // for Menubar
 #include "gui/menus/menubar/ToolbarSelectionSubmenu.h"  // for ToolbarSelectionSubmenu
 #include "gui/scroll/ScrollHandling.h"                  // for ScrollHandling
@@ -136,6 +139,7 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
     }
 
     initXournalWidget();
+    initHeaderBar();
 
     setSidebarVisible(control->getSettings()->isSidebarVisible());
 
@@ -214,6 +218,9 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
 
     if (auto* model = menubar->getModel(); this->mainMenuBar && model) {
         gtk_popover_menu_bar_set_menu_model(GTK_POPOVER_MENU_BAR(this->mainMenuBar), model);
+        // Nested (cascading) like a menubar: each submenu sizes to its own content and Right/Left walk the tree.
+        GtkWidget* primary = gtk_popover_menu_new_from_model_full(model, GTK_POPOVER_MENU_NESTED);
+        gtk_menu_button_set_popover(GTK_MENU_BUTTON(get("primaryMenuButton")), primary);
         // GtkPopoverMenuBar displays the model's accelerators. GTK4 needs them registered on the application.
         registerMenuAccelerators(gtk_window_get_application(GTK_WINDOW(this->window)), model);
     }
@@ -511,10 +518,87 @@ void MainWindow::setToolbarVisible(bool visible) {
     Settings* settings = control->getSettings();
 
     settings->setToolbarVisible(visible);
+    if (headerBar) {
+        gtk_widget_set_visible(GTK_WIDGET(headerBar), visible);
+    }
     for (auto& w: this->toolbarWidgets) {
         if (!visible || (gtk_widget_get_first_child(w.get()) != nullptr)) {
             gtk_widget_set_visible(w.get(), visible);
         }
+    }
+}
+
+void MainWindow::initHeaderBar() {
+    headerBar = ADW_HEADER_BAR(get("headerBar"));
+    windowTitle = ADW_WINDOW_TITLE(get("windowTitle"));
+
+    // Respect the compositor's decoration preference. GTK decides at realize time: with server-side
+    // decorations (niri/sway with "prefer no CSD", most X11 WMs) the header bar stays a plain in-window bar
+    // without window buttons. When GTK chose client-side decorations it marks the window ".csd"; then the
+    // header bar becomes the only title bar, the way AdwApplicationWindow does it.
+    adw_header_bar_set_show_start_title_buttons(headerBar, false);
+    adw_header_bar_set_show_end_title_buttons(headerBar, false);
+    g_signal_connect(this->window, "realize", G_CALLBACK(+[](GtkWidget* w, gpointer self) {
+                         if (!gtk_widget_has_css_class(w, "csd") || gtk_window_get_titlebar(GTK_WINDOW(w))) {
+                             return;
+                         }
+                         auto* win = static_cast<MainWindow*>(self);
+                         Util::execInUiThread([w, win]() {
+                             GtkWidget* placeholder = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+                             gtk_widget_set_visible(placeholder, false);
+                             gtk_window_set_titlebar(GTK_WINDOW(w), placeholder);
+                             adw_header_bar_set_show_start_title_buttons(win->headerBar, true);
+                             adw_header_bar_set_show_end_title_buttons(win->headerBar, true);
+                         });
+                     }),
+                     this);
+
+    auto model = [this]() { return this->menubar->getModel(); };
+    auto refocus = [this]() {
+        // The palette/sheet may have revealed a hidden header bar to anchor itself; hide it again.
+        gtk_widget_set_visible(GTK_WIDGET(this->headerBar), this->control->getSettings()->isToolbarVisible());
+        this->focusCanvas();
+    };
+    GtkWidget* anchor = GTK_WIDGET(windowTitle);
+    commandPalette = std::make_unique<CommandPalette>(GTK_WINDOW(this->window), anchor, model, refocus);
+    shortcutSheet = std::make_unique<ShortcutSheet>(GTK_WINDOW(this->window), anchor, model, refocus);
+
+    static const GActionEntry entries[] = {
+            {"command-palette",
+             +[](GSimpleAction*, GVariant*, gpointer self) { static_cast<MainWindow*>(self)->openCommandPalette(); },
+             nullptr, nullptr, nullptr, {}},
+            {"show-shortcuts",
+             +[](GSimpleAction*, GVariant*, gpointer self) { static_cast<MainWindow*>(self)->openShortcutSheet(); },
+             nullptr, nullptr, nullptr, {}},
+    };
+    g_action_map_add_action_entries(G_ACTION_MAP(this->window), entries, G_N_ELEMENTS(entries), this);
+}
+
+void MainWindow::focusCanvas() {
+    if (this->xournal) {
+        gtk_widget_grab_focus(this->xournal->getWidget());
+    }
+}
+
+void MainWindow::openCommandPalette() {
+    if (gtk_widget_get_visible(GTK_WIDGET(headerBar)) && gtk_widget_get_mapped(GTK_WIDGET(windowTitle))) {
+        commandPalette->open();
+    } else {
+        // Chrome hidden (fullscreen/presentation): show the header bar long enough to anchor the palette.
+        gtk_widget_set_visible(GTK_WIDGET(headerBar), true);
+        Util::execInUiThread([this]() { commandPalette->open(); });
+    }
+}
+
+void MainWindow::openShortcutSheet() {
+    gtk_widget_set_visible(GTK_WIDGET(headerBar), true);
+    Util::execInUiThread([this]() { shortcutSheet->open(); });
+}
+
+void MainWindow::setDocumentTitle(const std::string& title, const std::string& subtitle) {
+    if (windowTitle) {
+        adw_window_title_set_title(windowTitle, title.c_str());
+        adw_window_title_set_subtitle(windowTitle, subtitle.c_str());
     }
 }
 

@@ -114,7 +114,7 @@ void Settings::loadDefault() {
 
     this->scrollbarOnLeft = false;
 
-    this->menubarVisible = true;
+    this->menubarVisible = false;
 
     this->autoloadMostRecent = false;
     this->autoloadPdfXoj = true;
@@ -479,6 +479,8 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
         this->sidebarOnRight = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("scrollbarOnLeft")) == 0) {
         this->scrollbarOnLeft = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("headerBarMigrated")) == 0) {
+        this->headerBarMigrated = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("menubarVisible")) == 0) {
         this->menubarVisible = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("numColumns")) == 0) {
@@ -891,6 +893,14 @@ auto Settings::load() -> bool {
 
     xmlFreeDoc(doc);
 
+    if (!this->headerBarMigrated) {
+        // One-time switch to the header bar layout: the menubar of older configs goes away (F10 still opens the
+        // primary menu, and View > Show Menubar brings the classic bar back).
+        this->viewModes.at(PresetViewModeIds::VIEW_MODE_DEFAULT).showMenubar = false;
+        this->menubarVisible = false;
+        this->headerBarMigrated = true;
+    }
+
     loadButtonConfig();
     loadDeviceClasses();
 
@@ -1060,6 +1070,7 @@ void Settings::save() {
     SAVE_BOOL_PROP(sidebarOnRight);
     SAVE_BOOL_PROP(scrollbarOnLeft);
     SAVE_BOOL_PROP(menubarVisible);
+    SAVE_BOOL_PROP(headerBarMigrated);
     SAVE_BOOL_PROP(filepathShownInTitlebar);
     SAVE_BOOL_PROP(pageNumberShownInTitlebar);
     SAVE_INT_PROP(numColumns);

@@ -42,6 +42,8 @@ class FloatingToolbox;
 class GladeSearchpath;
 
 class Menubar;
+class CommandPalette;
+class ShortcutSheet;
 
 typedef std::array<xoj::util::WidgetSPtr, TOOLBAR_DEFINITIONS_LEN> ToolbarWidgetArray;
 
@@ -85,6 +87,10 @@ public:
     XournalView* getXournal() const;
 
     void setMenubarVisible(bool visible);
+    /// Header bar title: document name (with a dot when modified) and its folder as subtitle.
+    void setDocumentTitle(const std::string& title, const std::string& subtitle);
+    void openCommandPalette();
+    void openShortcutSheet();
     void setSidebarVisible(bool visible);
     void setToolbarVisible(bool visible);
 
@@ -127,6 +133,8 @@ public:
 
 private:
     void initXournalWidget();
+    void initHeaderBar();
+    void focusCanvas();
 
     void createToolbar();
 
@@ -186,6 +194,10 @@ private:
     gulong enterMonitorHandlerId = 0;
 
     AdwToolbarView* toolbarView = nullptr;
+    AdwHeaderBar* headerBar = nullptr;
+    AdwWindowTitle* windowTitle = nullptr;
+    std::unique_ptr<CommandPalette> commandPalette;
+    std::unique_ptr<ShortcutSheet> shortcutSheet;
     GtkWidget* mainMenuBar = nullptr;
     AdwToastOverlay* toastOverlay = nullptr;
     AdwOverlaySplitView* splitView = nullptr;

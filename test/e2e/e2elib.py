@@ -36,6 +36,18 @@ from pathlib import Path
 import numpy as np
 
 SCREEN_W, SCREEN_H = 1280, 720
+# The libadwaita header bar (title + primary menu) sits above everything. Legacy scenarios pin the classic menubar and
+# the "Portrait" toolbar layout below it (LEGACY_CHROME), so their calibrated chrome coordinates shift down by this.
+HEADER_H = 40
+LEGACY_CHROME = {"menubarVisible": "true", "headerBarMigrated": "true", "selectedToolbar": "Portrait",
+                 "defaultViewModeAttributes": "showMenubar,showToolbar"}
+# Pass as settings to start/launch to get the shipped defaults instead (header bar only, default layout).
+FRESH_CHROME = {k: None for k in LEGACY_CHROME}
+
+
+def chrome_y(y):
+    """Calibrated y of a top-chrome control -> on-screen y. The bottom bar does not move."""
+    return y + HEADER_H if y < SCREEN_H // 2 else y
 APP_ID = "com.github.xournalpp.xournalpp"
 APP_PATH = "/com/github/xournalpp/xournalpp"
 WIN_PATH = APP_PATH + "/window/1"
@@ -615,10 +627,11 @@ class T:
             "defaultSaveName": "e2e",
             "showSidebar": "false",
             "maximized": "true",
+            **LEGACY_CHROME,
         }
         if extra:
             props.update(extra)
-        body = "\n".join(f'  <property name="{k}" value="{v}"/>' for k, v in props.items())
+        body = "\n".join(f'  <property name="{k}" value="{v}"/>' for k, v in props.items() if v is not None)
         return f'<?xml version="1.0" encoding="UTF-8"?>\n<settings>\n{body}\n</settings>\n'
 
     def launch(self, doc: str | Path | None = None, args=(), settings: dict | None = None, wait=True,
@@ -871,7 +884,7 @@ class T:
     # -- toolbar / menus (all real pointer clicks) ---------------------------------------------------------------
     def tb(self, name, btn="left", count=1):
         x, y = TB[name]
-        self.click(x, y, btn, count)
+        self.click(x, chrome_y(y), btn, count)
         time.sleep(0.08)
 
     def dropdown(self, group: str, item: str, arrow: str | None = None):
@@ -879,7 +892,7 @@ class T:
         self.tb(arrow or f"{group}_dd")
         self.settle(timeout=2, quiet=0.15)
         x, y = DD[group][item]
-        self.click(x, y)
+        self.click(x, y + HEADER_H)
         self.settle(timeout=2, quiet=0.15)
 
     def tool(self, name: str):
@@ -890,19 +903,20 @@ class T:
     def tool_active(self, name: str) -> bool:
         """True when the toolbar button shows the 'checked' highlight (pixel probe at the button's corner)."""
         x, y = TB[name]
+        y = chrome_y(y)
         img = self.frame()
         corner = img[y - 14 : y - 10, x - 14 : x - 10].reshape(-1, 3).mean(axis=0)
         return bool(corner[0] < 245 and abs(int(corner[0]) - int(corner[2])) < 12)
 
     def menu_open(self, title: str):
-        self.click(MENU_X[title], 16)
+        self.click(MENU_X[title], 16 + HEADER_H)
         self.settle(timeout=2, quiet=0.12)
 
     def menu(self, title: str, label: str):
         """Menubar > entry (real clicks; entry rows are calibrated for the default menu layout)."""
         x, items = MENU[title]
         self.menu_open(title)
-        self.click(x, items[label])
+        self.click(x, items[label] + HEADER_H)
         self.settle(timeout=2, quiet=0.12)
 
     def color(self, name: str):

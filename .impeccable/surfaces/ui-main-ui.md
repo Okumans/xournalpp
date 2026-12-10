@@ -19,7 +19,7 @@ OWN-WORLD: Stock Adwaita: system font, symbolic icons, flat header bar, raised v
 
 STORY: The user opens a file and sees the title and the page. They press P, E or T to change tools and 1–0 to change colors, and read the result in the status line. They press Ctrl+K and type "export" to run anything. They press Ctrl+? to learn the keys.
 
-FIRST VIEWPORT: The header bar has the ☰ primary menu (F10), undo and redo on the left; the document title with "page N of M" as subtitle in the center; and the command palette and sidebar toggle on the right. Below it is a single 40px tool strip with tools | draw | sizes | 10 swatches | fill. Then the full canvas. At the bottom is a 28px status line: the tool, a color dot, the size and a key hint on the left; page, layer and zoom on the right.
+FIRST VIEWPORT: The header bar has the ☰ primary menu (F10), undo and redo on the left; the document title (• when modified) with its folder as subtitle in the center; and the command palette and sidebar toggle on the right. Below it is a single 40px tool strip with tools | draw | sizes | 10 swatches | fill. Then the full canvas. At the bottom is a 28px status line: the tool, a color dot, the size and a key hint on the left; page, layer and zoom on the right.
 
 FORM: seed: none (pinned): the user wrote "Header bar + palette: libadwaita header bar with document title, undo/redo and ☰ menu; menubar hidden (F10 still works); one slim tool strip ... Ctrl+K command palette" and chose "Mostly keyboard + mouse", "Bare-key tool shortcuts", "Shortcut cheat-sheet (Ctrl+?)", "Status line with hints", "Drop toolbar customization UI", "something similar or minimal than my current setting".
 

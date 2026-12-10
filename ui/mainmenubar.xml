@@ -204,7 +204,6 @@
     <item>
      <attribute name="label" translatable="yes">Show Menubar</attribute>
      <attribute name="action">win.show-menubar</attribute>
-     <attribute name="accel">F10</attribute>
     </item>
     <item>
      <attribute name="label" translatable="yes">Show Sidebar</attribute>
@@ -911,6 +910,18 @@
   <submenu>
    <attribute name="label" translatable="yes">_Help</attribute>
    <attribute name="accel">&lt;Ctrl&gt;h</attribute>
+   <section>
+    <item>
+     <attribute name="label" translatable="yes">Command Palette</attribute>
+     <attribute name="action">win.command-palette</attribute>
+     <attribute name="accel">&lt;Ctrl&gt;k</attribute>
+    </item>
+    <item>
+     <attribute name="label" translatable="yes">Keyboard Shortcuts</attribute>
+     <attribute name="action">win.show-shortcuts</attribute>
+     <attribute name="accel">&lt;Ctrl&gt;question</attribute>
+    </item>
+   </section>
    <section id="menu3">
     <item>
      <attribute name="label" translatable="yes">Help</attribute>

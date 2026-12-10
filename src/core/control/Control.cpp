@@ -1,6 +1,7 @@
 #include "Control.h"
 
-#include <algorithm>   // for max
+#include <algorithm>
+#include <cstring>   // for max
 #include <cstdlib>     // for size_t
 #include <exception>   // for exce...
 #include <functional>  // for bind
@@ -2193,6 +2194,8 @@ void Control::showColorChooserDialog() {
 
 void Control::updateWindowTitle() {
     std::string title{};  ///< Actually a UTF-8 string
+    std::string headerTitle{};
+    std::string headerSubtitle{};
 
     this->doc->lock_shared();
     const fs::path& refPath = doc->getFilepath().empty() ? doc->getPdfFilepath() : doc->getFilepath();
@@ -2210,8 +2213,26 @@ void Control::updateWindowTitle() {
             title += std::string("[") + char_cast(refPath.parent_path().u8string().c_str()) + "] - ";
         }
         title += char_cast(refPath.filename().u8string());
+
+        headerTitle = std::string{char_cast(refPath.filename().u8string())};
+        std::string folder{char_cast(refPath.parent_path().u8string())};
+        if (const char* home = g_get_home_dir(); home && folder.rfind(home, 0) == 0) {
+            folder = "~" + folder.substr(strlen(home));
+        }
+        headerSubtitle = folder;
     }
+    const bool changed = undoRedo->isChanged();
     this->doc->unlock_shared();
+
+    if (headerTitle.empty()) {
+        headerTitle = _("Unsaved Document");
+    }
+    if (changed) {
+        headerTitle = "• " + headerTitle;
+    }
+    if (win) {
+        win->setDocumentTitle(headerTitle, headerSubtitle);
+    }
 
     title += " - Xournal++";
 

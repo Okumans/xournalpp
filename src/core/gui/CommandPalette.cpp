@@ -1,0 +1,311 @@
+#include "CommandPalette.h"
+
+#include <algorithm>
+#include <string>
+
+#include <glib/gi18n.h>
+
+namespace {
+constexpr const char* INDEX_KEY = "xopp-command-index";
+
+auto rowIndex(GtkListBoxRow* row) -> int {
+    return GPOINTER_TO_INT(g_object_get_data(G_OBJECT(row), INDEX_KEY)) - 1;
+}
+}  // namespace
+
+CommandPalette::CommandPalette(GtkWindow* window, GtkWidget* anchor, std::function<GMenuModel*()> model,
+                               std::function<void()> onClosed):
+        window(window), model(std::move(model)), onClosed(std::move(onClosed)) {
+    popover = gtk_popover_new();
+    gtk_widget_add_css_class(popover, "command-palette");
+    gtk_popover_set_has_arrow(GTK_POPOVER(popover), false);
+    gtk_popover_set_position(GTK_POPOVER(popover), GTK_POS_BOTTOM);
+    gtk_widget_set_parent(popover, anchor);
+
+    GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_size_request(box, 520, -1);
+
+    entry = gtk_search_entry_new();
+    gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(entry), _("Type a command"));
+    gtk_widget_set_margin_start(entry, 6);
+    gtk_widget_set_margin_end(entry, 6);
+    gtk_widget_set_margin_top(entry, 6);
+    gtk_widget_set_margin_bottom(entry, 6);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(entry), GTK_ACCESSIBLE_PROPERTY_LABEL, _("Command palette"), -1);
+    gtk_box_append(GTK_BOX(box), entry);
+
+    list = gtk_list_box_new();
+    gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_BROWSE);
+    gtk_widget_add_css_class(list, "navigation-sidebar");
+    gtk_list_box_set_filter_func(
+            GTK_LIST_BOX(list),
+            +[](GtkListBoxRow* row, gpointer self) -> gboolean {
+                auto* p = static_cast<CommandPalette*>(self);
+                int i = rowIndex(row);
+                return i >= 0 && i < static_cast<int>(p->scores.size()) && p->scores[i] >= 0;
+            },
+            this, nullptr);
+    gtk_list_box_set_sort_func(
+            GTK_LIST_BOX(list),
+            +[](GtkListBoxRow* a, GtkListBoxRow* b, gpointer self) -> int {
+                auto* p = static_cast<CommandPalette*>(self);
+                int ia = rowIndex(a), ib = rowIndex(b);
+                if (ia < 0 || ib < 0 || ia >= static_cast<int>(p->scores.size()) ||
+                    ib >= static_cast<int>(p->scores.size())) {
+                    return 0;
+                }
+                if (p->scores[ia] != p->scores[ib]) {
+                    return p->scores[ib] - p->scores[ia];
+                }
+                return ia - ib;
+            },
+            this, nullptr);
+    g_signal_connect(list, "row-activated", G_CALLBACK(+[](GtkListBox*, GtkListBoxRow* row, gpointer self) {
+                         static_cast<CommandPalette*>(self)->activateRow(row);
+                     }),
+                     this);
+
+    scroller = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroller), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroller), true);
+    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroller), 420);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
+    gtk_box_append(GTK_BOX(box), scroller);
+
+    empty = gtk_label_new(_("No matching command"));
+    gtk_widget_add_css_class(empty, "dim-label");
+    gtk_widget_set_margin_top(empty, 18);
+    gtk_widget_set_margin_bottom(empty, 18);
+    gtk_widget_set_visible(empty, false);
+    gtk_box_append(GTK_BOX(box), empty);
+
+    gtk_popover_set_child(GTK_POPOVER(popover), box);
+
+    g_signal_connect(entry, "search-changed",
+                     G_CALLBACK(+[](GtkSearchEntry*, gpointer self) { static_cast<CommandPalette*>(self)->refilter(); }),
+                     this);
+    g_signal_connect(entry, "activate", G_CALLBACK(+[](GtkSearchEntry*, gpointer self) {
+                         auto* p = static_cast<CommandPalette*>(self);
+                         GtkListBoxRow* row = gtk_list_box_get_selected_row(GTK_LIST_BOX(p->list));
+                         if (!row || !gtk_widget_get_child_visible(GTK_WIDGET(row))) {
+                             row = p->firstVisibleRow();
+                         }
+                         if (row) {
+                             p->activateRow(row);
+                         }
+                     }),
+                     this);
+    g_signal_connect(entry, "stop-search", G_CALLBACK(+[](GtkSearchEntry*, gpointer self) {
+                         gtk_popover_popdown(GTK_POPOVER(static_cast<CommandPalette*>(self)->popover));
+                     }),
+                     this);
+
+    GtkEventController* keys = gtk_event_controller_key_new();
+    gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
+    g_signal_connect(keys, "key-pressed",
+                     G_CALLBACK(+[](GtkEventControllerKey*, guint keyval, guint, GdkModifierType state,
+                                    gpointer self) -> gboolean {
+                         auto* p = static_cast<CommandPalette*>(self);
+                         const bool ctrl = (state & GDK_CONTROL_MASK) != 0;
+                         switch (keyval) {
+                             case GDK_KEY_Down:
+                             case GDK_KEY_KP_Down:
+                                 p->moveSelection(1);
+                                 return true;
+                             case GDK_KEY_Up:
+                             case GDK_KEY_KP_Up:
+                                 p->moveSelection(-1);
+                                 return true;
+                             case GDK_KEY_Page_Down:
+                                 p->moveSelection(8);
+                                 return true;
+                             case GDK_KEY_Page_Up:
+                                 p->moveSelection(-8);
+                                 return true;
+                             case GDK_KEY_n:
+                             case GDK_KEY_j:
+                                 if (ctrl) {
+                                     p->moveSelection(1);
+                                     return true;
+                                 }
+                                 return false;
+                             case GDK_KEY_p:
+                             case GDK_KEY_k:
+                                 if (ctrl) {
+                                     p->moveSelection(-1);
+                                     return true;
+                                 }
+                                 return false;
+                             default:
+                                 return false;
+                         }
+                     }),
+                     this);
+    gtk_widget_add_controller(entry, keys);
+
+    g_signal_connect(popover, "closed", G_CALLBACK(+[](GtkPopover*, gpointer self) {
+                         auto* p = static_cast<CommandPalette*>(self);
+                         // Run after the popover is gone so dialogs and focus changes land on the main window.
+                         g_idle_add_once(
+                                 +[](gpointer data) {
+                                     auto* p = static_cast<CommandPalette*>(data);
+                                     const auto* cmd = p->pending;
+                                     p->pending = nullptr;
+                                     if (p->onClosed) {
+                                         p->onClosed();
+                                     }
+                                     if (cmd) {
+                                         xoj::menu::activateCommand(p->window, *cmd);
+                                     }
+                                 },
+                                 p);
+                     }),
+                     this);
+}
+
+CommandPalette::~CommandPalette() {
+    if (popover) {
+        gtk_widget_unparent(popover);
+    }
+}
+
+bool CommandPalette::isOpen() const { return popover && gtk_widget_get_visible(popover); }
+
+void CommandPalette::open() {
+    if (isOpen()) {
+        gtk_widget_grab_focus(entry);
+        return;
+    }
+    pending = nullptr;
+    rebuild();
+    gtk_editable_set_text(GTK_EDITABLE(entry), "");
+    refilter();
+    gtk_popover_popup(GTK_POPOVER(popover));
+    gtk_widget_grab_focus(entry);
+}
+
+void CommandPalette::rebuild() {
+    // Commands come from the live menu model: dynamic submenus (recent files, toolbars, plugins) stay current.
+    commands = xoj::menu::collectMenuCommands(model ? model() : nullptr);
+    std::erase_if(commands, [&](const auto& c) {
+        // "Dismiss" entries of the recent-files menu only make sense next to the file they belong to.
+        return c.action == "win.command-palette" || c.path.find("› Dismiss") != std::string::npos ||
+               !xoj::menu::isCommandEnabled(window, c);
+    });
+    scores.assign(commands.size(), 0);
+
+    while (GtkWidget* child = gtk_widget_get_first_child(list)) {
+        gtk_list_box_remove(GTK_LIST_BOX(list), child);
+    }
+
+    GtkApplication* app = gtk_window_get_application(window);
+    for (size_t i = 0; i < commands.size(); ++i) {
+        const auto& cmd = commands[i];
+        GtkWidget* row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+        gtk_widget_set_margin_start(row, 6);
+        gtk_widget_set_margin_end(row, 6);
+        gtk_widget_set_margin_top(row, 3);
+        gtk_widget_set_margin_bottom(row, 3);
+
+        GtkWidget* check = gtk_image_new_from_icon_name("object-select-symbolic");
+        gtk_widget_set_opacity(check, xoj::menu::isCommandChecked(window, cmd) ? 1.0 : 0.0);
+        gtk_box_append(GTK_BOX(row), check);
+
+        GtkWidget* label = gtk_label_new(cmd.label.c_str());
+        gtk_label_set_xalign(GTK_LABEL(label), 0);
+        gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+        gtk_box_append(GTK_BOX(row), label);
+
+        GtkWidget* path = gtk_label_new(cmd.path.c_str());
+        gtk_label_set_xalign(GTK_LABEL(path), 0);
+        gtk_label_set_ellipsize(GTK_LABEL(path), PANGO_ELLIPSIZE_END);
+        gtk_widget_set_hexpand(path, true);
+        gtk_widget_add_css_class(path, "dim-label");
+        gtk_widget_add_css_class(path, "caption");
+        gtk_box_append(GTK_BOX(row), path);
+
+        gtk_box_append(GTK_BOX(row), xoj::menu::makeKeyCaps(xoj::menu::acceleratorKeys(app, cmd.detailedAction)));
+
+        gtk_list_box_append(GTK_LIST_BOX(list), row);
+        GtkWidget* listRow = gtk_widget_get_parent(row);
+        g_object_set_data(G_OBJECT(listRow), INDEX_KEY, GINT_TO_POINTER(static_cast<int>(i) + 1));
+        std::string a11y = cmd.path.empty() ? cmd.label : cmd.label + ", " + cmd.path;
+        gtk_accessible_update_property(GTK_ACCESSIBLE(listRow), GTK_ACCESSIBLE_PROPERTY_LABEL, a11y.c_str(), -1);
+    }
+}
+
+void CommandPalette::refilter() {
+    const std::string query = gtk_editable_get_text(GTK_EDITABLE(entry));
+    for (size_t i = 0; i < commands.size(); ++i) {
+        const auto& c = commands[i];
+        // The label matters most; the menu path breaks ties and lets "view layout" find nested items.
+        int s = xoj::menu::fuzzyScore(query, c.label);
+        int sp = xoj::menu::fuzzyScore(query, c.path + " " + c.label);
+        scores[i] = s >= 0 ? s * 2 : (sp >= 0 ? sp : -1);
+        if (query.empty()) {
+            scores[i] = 0;
+        }
+    }
+    gtk_list_box_invalidate_filter(GTK_LIST_BOX(list));
+    gtk_list_box_invalidate_sort(GTK_LIST_BOX(list));
+
+    GtkListBoxRow* first = firstVisibleRow();
+    gtk_widget_set_visible(empty, first == nullptr);
+    gtk_widget_set_visible(scroller, first != nullptr);
+    if (first) {
+        gtk_list_box_select_row(GTK_LIST_BOX(list), first);
+        gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller)), 0);
+    }
+}
+
+GtkListBoxRow* CommandPalette::firstVisibleRow() const {
+    // Row indices follow the sort order; filtered rows are not child-visible.
+    for (int i = 0; GtkListBoxRow* r = gtk_list_box_get_row_at_index(GTK_LIST_BOX(list), i); ++i) {
+        if (gtk_widget_get_child_visible(GTK_WIDGET(r))) {
+            return r;
+        }
+    }
+    return nullptr;
+}
+
+void CommandPalette::moveSelection(int delta) {
+    std::vector<GtkListBoxRow*> visible;
+    for (int i = 0; GtkListBoxRow* r = gtk_list_box_get_row_at_index(GTK_LIST_BOX(list), i); ++i) {
+        if (gtk_widget_get_child_visible(GTK_WIDGET(r))) {
+            visible.push_back(r);
+        }
+    }
+    if (visible.empty()) {
+        return;
+    }
+    GtkListBoxRow* cur = gtk_list_box_get_selected_row(GTK_LIST_BOX(list));
+    auto it = std::find(visible.begin(), visible.end(), cur);
+    int idx = it == visible.end() ? 0 : static_cast<int>(it - visible.begin()) + delta;
+    idx = std::clamp(idx, 0, static_cast<int>(visible.size()) - 1);
+    GtkListBoxRow* next = visible[static_cast<size_t>(idx)];
+    gtk_list_box_select_row(GTK_LIST_BOX(list), next);
+
+    // Keep the selection in view without moving keyboard focus out of the entry.
+    graphene_point_t origin = GRAPHENE_POINT_INIT(0, 0);
+    graphene_point_t p;
+    if (gtk_widget_compute_point(GTK_WIDGET(next), list, &origin, &p)) {
+        GtkAdjustment* adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller));
+        const double h = gtk_widget_get_height(GTK_WIDGET(next));
+        const double top = gtk_adjustment_get_value(adj);
+        const double page = gtk_adjustment_get_page_size(adj);
+        if (p.y < top) {
+            gtk_adjustment_set_value(adj, p.y);
+        } else if (p.y + h > top + page) {
+            gtk_adjustment_set_value(adj, p.y + h - page);
+        }
+    }
+}
+
+void CommandPalette::activateRow(GtkListBoxRow* row) {
+    int i = rowIndex(row);
+    if (i < 0 || i >= static_cast<int>(commands.size())) {
+        return;
+    }
+    pending = &commands[static_cast<size_t>(i)];
+    gtk_popover_popdown(GTK_POPOVER(popover));
+}

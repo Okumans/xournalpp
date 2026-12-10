@@ -17,7 +17,7 @@ sys.path.insert(0, str(HERE))
 import e2elib  # noqa: E402
 from e2elib import Session, run_scenario  # noqa: E402
 
-SCENARIO_MODULES = ["scenarios_core", "scenarios_tools", "scenarios_input", "scenarios_fork"]
+SCENARIO_MODULES = ["scenarios_core", "scenarios_tools", "scenarios_input", "scenarios_fork", "scenarios_ux"]
 
 
 def srt_time(s: float) -> str:

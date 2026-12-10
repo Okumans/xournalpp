@@ -95,8 +95,8 @@
   <object class="GtkApplicationWindow" id="mainWindow">
     <property name="name">mainWindow</property>
     <property name="icon-name">com.github.xournalpp.xournalpp</property>
-    <!-- F10 belongs to the Show Menubar action. -->
-    <property name="handle-menubar-accel">False</property>
+    <!-- F10 opens the primary menu (GtkMenuButton:primary), or the classic menubar when it is shown. -->
+    <property name="handle-menubar-accel">True</property>
     <child>
       <object class="AdwBreakpointBin" id="mainBreakpointBin">
         <property name="name">mainBreakpointBin</property>
@@ -111,6 +111,57 @@
         <property name="child">
           <object class="AdwToolbarView" id="toolbarView">
             <property name="name">toolbarView</property>
+            <child type="top">
+              <object class="AdwHeaderBar" id="headerBar">
+                <property name="name">headerBar</property>
+                <child type="start">
+                  <object class="GtkMenuButton" id="primaryMenuButton">
+                    <property name="name">primaryMenuButton</property>
+                    <property name="icon-name">open-menu-symbolic</property>
+                    <property name="primary">True</property>
+                    <property name="tooltip-text" translatable="yes">Main Menu (F10)</property>
+                  </object>
+                </child>
+                <child type="start">
+                  <object class="GtkButton" id="headerUndoButton">
+                    <property name="name">headerUndoButton</property>
+                    <property name="icon-name">edit-undo-symbolic</property>
+                    <property name="action-name">win.undo</property>
+                    <property name="tooltip-text" translatable="yes">Undo (Ctrl+Z)</property>
+                  </object>
+                </child>
+                <child type="start">
+                  <object class="GtkButton" id="headerRedoButton">
+                    <property name="name">headerRedoButton</property>
+                    <property name="icon-name">edit-redo-symbolic</property>
+                    <property name="action-name">win.redo</property>
+                    <property name="tooltip-text" translatable="yes">Redo (Ctrl+Y)</property>
+                  </object>
+                </child>
+                <property name="title-widget">
+                  <object class="AdwWindowTitle" id="windowTitle">
+                    <property name="name">windowTitle</property>
+                    <property name="title">Xournal++</property>
+                  </object>
+                </property>
+                <child type="end">
+                  <object class="GtkToggleButton" id="headerSidebarButton">
+                    <property name="name">headerSidebarButton</property>
+                    <property name="icon-name">sidebar-show-symbolic</property>
+                    <property name="action-name">win.show-sidebar</property>
+                    <property name="tooltip-text" translatable="yes">Sidebar (F12)</property>
+                  </object>
+                </child>
+                <child type="end">
+                  <object class="GtkButton" id="paletteButton">
+                    <property name="name">paletteButton</property>
+                    <property name="icon-name">system-search-symbolic</property>
+                    <property name="action-name">win.command-palette</property>
+                    <property name="tooltip-text" translatable="yes">Commands (Ctrl+K)</property>
+                  </object>
+                </child>
+              </object>
+            </child>
             <child type="top">
               <object class="GtkPopoverMenuBar" id="mainMenuBar">
                 <property name="name">mainMenuBar</property>
