@@ -14,8 +14,7 @@
 #include <functional>  // for std::function
 #include <string>      // for String
 
-#include <gdk/gdk.h>  // for GdkEventKey
-#include <gtk/gtk.h>  // for GtkIMContext, GtkTextIter, GtkWidget
+#include <gtk/gtk.h>  // for GtkTextView, GtkEntry, GtkFontDialogButton, GtkDropDown
 
 #include "model/Font.h"  // for XojFont
 #include "model/TextAlignment.h"
@@ -43,7 +42,7 @@ public:
     void okButtonPressed();
     void cancelButtonPressed();
     void layoutToggled(TextAlignment l);
-    void urlPrefixChanged(GtkComboBoxText* source);
+    void urlPrefixChanged(GtkDropDown* source);
 
 private:
     bool isTextValid(const std::string& text);
@@ -58,13 +57,13 @@ private:
     GtkTextView* textInput = nullptr;
     GtkEntry* urlInput = nullptr;
 
-    GtkFontChooser* fontChooser = nullptr;
+    GtkFontDialogButton* fontButton = nullptr;
 
     GtkToggleButton* layoutLeft = nullptr;
     GtkToggleButton* layoutCenter = nullptr;
     GtkToggleButton* layoutRight = nullptr;
 
-    GtkComboBoxText* linkTypeChooser = nullptr;
+    GtkDropDown* linkTypeChooser = nullptr;
 
     std::string linkText;
     std::string linkURL;

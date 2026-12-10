@@ -111,6 +111,9 @@
 #include "util/XojMsgBox.h"                                      // for XojM...
 #include "util/glib_casts.h"                                     // for wrap_v
 #include "util/i18n.h"                                           // for _, FS
+#include "util/raii/CStringWrapper.h"                            // for OwnedCString
+#include "util/raii/GLibGuards.h"                                // for GErrorGuard
+#include "util/raii/GObjectSPtr.h"                               // for GObjectSPtr
 #include "util/safe_casts.h"                                     // for as_unsigned
 #include "util/serializing/InputStreamException.h"               // for Inpu...
 #include "util/serializing/ObjectInputStream.h"                  // for Obje...
@@ -298,9 +301,8 @@ auto Control::checkChangedDocument(Control* control) -> bool {
 void Control::saveSettings() {
     this->toolHandler->saveState();
 
-    gint width = 0;
-    gint height = 0;
-    gtk_window_get_size(getGtkWindow(), &width, &height);
+    gint width = gtk_widget_get_width(GTK_WIDGET(getGtkWindow()));
+    gint height = gtk_widget_get_height(GTK_WIDGET(getGtkWindow()));
 
     if (!this->win->isMaximized()) {
         this->settings->setMainWndSize(width, height);
@@ -458,10 +460,11 @@ void Control::showFloatingToolbox(int x, int y) {
     GtkWidget* mainWindow = GTK_WIDGET(this->getGtkWindow());
     GtkWidget* mainBox = this->getWindow()->get("mainBox");
 
-    gint mainBoxX, mainBoxY;
-    gtk_widget_translate_coordinates(mainWindow, mainBox, x, y, &mainBoxX, &mainBoxY);
+    graphene_point_t srcPoint = GRAPHENE_POINT_INIT(static_cast<float>(x), static_cast<float>(y));
+    graphene_point_t dstPoint = GRAPHENE_POINT_INIT(0.0f, 0.0f);
+    gtk_widget_compute_point(mainWindow, mainBox, &srcPoint, &dstPoint);
 
-    this->getWindow()->getFloatingToolbox()->show(mainBoxX, mainBoxY);
+    this->getWindow()->getFloatingToolbox()->show(static_cast<int>(dstPoint.x), static_cast<int>(dstPoint.y));
 }
 
 auto Control::copy() -> bool {
@@ -533,6 +536,11 @@ void Control::clearSelectionEndText() {
 }
 
 void Control::selectAllOnPage() {
+    if (auto* editor = getTextEditor()) {
+        editor->selectAtCursor(TextEditor::SelectType::ALL);
+        return;
+    }
+
     auto pageNr = getCurrentPageNo();
     if (pageNr == npos) {
         return;
@@ -2099,7 +2107,7 @@ void Control::block(const string& name) {
     this->pgState = GTK_PROGRESS_BAR(this->win->get("pgState"));
 
     gtk_label_set_text(this->lbState, name.c_str());
-    gtk_widget_show(this->statusbar);
+    gtk_widget_set_visible(this->statusbar, true);
 
     this->maxState = 100;
     this->isBlocking = true;
@@ -2115,7 +2123,7 @@ void Control::unblock() {
     getCursor()->setCursorBusy(false);
     disableSidebarTmp(false);
 
-    gtk_widget_hide(this->statusbar);
+    gtk_widget_set_visible(this->statusbar, false);
 
     this->isBlocking = false;
 }
@@ -2131,42 +2139,56 @@ void Control::setCurrentState(size_t state) {
 
 void Control::showFontDialog() {
     this->actionDB->enableAction(Action::SELECT_FONT, false);  // Only one dialog
-    auto* dlg = gtk_font_chooser_dialog_new(_("Select font"), GTK_WINDOW(this->win->getWindow()));
-    gtk_font_chooser_set_font(GTK_FONT_CHOOSER(dlg), settings->getFont().asString().c_str());
+    xoj::util::GObjectSPtr<GtkFontDialog> dlg(gtk_font_dialog_new(), xoj::util::adopt);
+    gtk_font_dialog_set_title(dlg.get(), _("Select font"));
+    gtk_font_dialog_set_modal(dlg.get(), true);
 
-    auto popup = xoj::popup::PopupWindowWrapper<XojMsgBox>(
-            GTK_DIALOG(dlg),
-            [this, dlg](int response) {
-                if (response == GTK_RESPONSE_OK) {
-                    auto font =
-                            xoj::util::OwnedCString::assumeOwnership(gtk_font_chooser_get_font(GTK_FONT_CHOOSER(dlg)));
-                    this->actionDB->fireChangeActionState(Action::FONT, font.get());
+    PangoFontDescription* initialFont = pango_font_description_from_string(settings->getFont().asString().c_str());
+    gtk_font_dialog_choose_font(
+            dlg.get(), GTK_WINDOW(this->win->getWindow()), initialFont, nullptr,
+            +[](GObject* source, GAsyncResult* res, gpointer data) {
+                auto* self = static_cast<Control*>(data);
+                xoj::util::GErrorGuard err{};
+                PangoFontDescription* chosen =
+                        gtk_font_dialog_choose_font_finish(GTK_FONT_DIALOG(source), res, xoj::util::out_ptr(err));
+                if (chosen) {
+                    auto font = xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(chosen));
+                    pango_font_description_free(chosen);
+                    self->actionDB->fireChangeActionState(Action::FONT, font.get());
+                } else if (err && !g_error_matches(err.get(), GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED)) {
+                    g_warning("Select font dialog error: %s", err->message);
                 }
-                this->actionDB->enableAction(Action::SELECT_FONT, true);
+                self->actionDB->enableAction(Action::SELECT_FONT, true);
             },
-            XojMsgBox::IMMEDIATE);  // We need IMMEDIATE so accessing GTK_FONT_CHOOSER(dlg) is not UB
-    popup.show(GTK_WINDOW(this->win->getWindow()));
+            this);
+    pango_font_description_free(initialFont);
 }
 
 void Control::showColorChooserDialog() {
     this->actionDB->enableAction(Action::SELECT_COLOR, false);  // Only one dialog
-    auto* dlg = gtk_color_chooser_dialog_new(_("Select color"), GTK_WINDOW(this->win->getWindow()));
-    GdkRGBA c = Util::argb_to_GdkRGBA(toolHandler->getColor());
-    gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(dlg), &c);
-    gtk_color_chooser_set_use_alpha(GTK_COLOR_CHOOSER(dlg), false);
+    xoj::util::GObjectSPtr<GtkColorDialog> dlg(gtk_color_dialog_new(), xoj::util::adopt);
+    gtk_color_dialog_set_title(dlg.get(), _("Select color"));
+    gtk_color_dialog_set_modal(dlg.get(), true);
+    gtk_color_dialog_set_with_alpha(dlg.get(), false);
 
-    auto popup = xoj::popup::PopupWindowWrapper<XojMsgBox>(
-            GTK_DIALOG(dlg),
-            [this, dlg](int response) {
-                if (response == GTK_RESPONSE_OK) {
-                    GdkRGBA c;
-                    gtk_color_chooser_get_rgba(GTK_COLOR_CHOOSER(dlg), &c);
-                    this->actionDB->fireChangeActionState(Action::TOOL_COLOR, Util::GdkRGBA_to_rgb(c));
+    GdkRGBA c = Util::argb_to_GdkRGBA(toolHandler->getColor());
+    gtk_color_dialog_choose_rgba(
+            dlg.get(), GTK_WINDOW(this->win->getWindow()), &c, nullptr,
+            +[](GObject* source, GAsyncResult* res, gpointer data) {
+                auto* self = static_cast<Control*>(data);
+                xoj::util::GErrorGuard err{};
+                GdkRGBA* chosen =
+                        gtk_color_dialog_choose_rgba_finish(GTK_COLOR_DIALOG(source), res, xoj::util::out_ptr(err));
+                if (chosen) {
+                    GdkRGBA color = *chosen;
+                    gdk_rgba_free(chosen);
+                    self->actionDB->fireChangeActionState(Action::TOOL_COLOR, Util::GdkRGBA_to_rgb(color));
+                } else if (err && !g_error_matches(err.get(), GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED)) {
+                    g_warning("Select color dialog error: %s", err->message);
                 }
-                this->actionDB->enableAction(Action::SELECT_COLOR, true);
+                self->actionDB->enableAction(Action::SELECT_COLOR, true);
             },
-            XojMsgBox::IMMEDIATE);  // We need IMMEDIATE so accessing GTK_COLOR_CHOOSER(dlg) is not UB
-    popup.show(GTK_WINDOW(this->win->getWindow()));
+            this);
 }
 
 void Control::updateWindowTitle() {
@@ -2336,7 +2358,9 @@ void Control::quit(bool allowCancel) {
             this->scheduler->stop();  // Finish current task. Must be called to finish pending saves.
             this->closeDocument();    // Must be done after all jobs has finished (Segfault on save/export)
             settings->save();
-            g_application_quit(G_APPLICATION(gtkApp));
+            if (gtkApp) {
+                g_application_quit(G_APPLICATION(gtkApp));
+            }
         }
     };
 

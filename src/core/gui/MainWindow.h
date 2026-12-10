@@ -17,10 +17,11 @@
 #include <memory>   // for unique_ptr
 #include <string>   // for string
 
-#include <gdk/gdk.h>      // for GdkDragContext, GdkEvent
-#include <glib-object.h>  // for GClosure
-#include <glib.h>         // for gpointer, gboolean, gint
-#include <gtk/gtk.h>      // for GtkWidget, GtkCheckMenu...
+#include <adwaita.h>      // for AdwOverlaySplitView, AdwToastOverlay, AdwToolbarView
+#include <gdk/gdk.h>      // for GdkDrop, GdkMonitor, GdkSurface
+#include <glib-object.h>  // for GClosure, GObject, GParamSpec, GValue
+#include <glib.h>         // for gpointer, gboolean, gulong
+#include <gtk/gtk.h>      // for GtkWidget, GtkWindow, GtkDropTarget
 
 #include "util/Point.h"
 #include "util/raii/GObjectSPtr.h"
@@ -106,11 +107,13 @@ public:
     void updateColorscheme();
 
     const ToolbarWidgetArray& getToolbarWidgets() const;
-    const char* getToolbarName(GtkToolbar* toolbar) const;
+    const char* getToolbarName(GtkWidget* toolbar) const;
 
     Layout* getLayout() const;
 
     [[maybe_unused]] Menubar* getMenubar() const;
+
+    AdwToastOverlay* getToastOverlay() const;
 
     /**
      * Disable kinetic scrolling if there is a touchscreen device that was manually mapped to another enabled input
@@ -127,17 +130,13 @@ private:
 
     void createToolbar();
 
-    /**
-     * Update the position of the separator in the paned container, adjusting it to the saved sidebar width.
-     * @param contentWidth should be the width of the paned container. The caller should retrieve the width
-     * of the container before any modifications to it, as that will reset its allocation.
-     */
-    void updatePanedPosition(int contentWidth);
+    void onMonitorChanged(GdkMonitor* monitor);
+    void disconnectSurfaceMonitor();
 
     /**
      * Window close Button is pressed
      */
-    static bool deleteEventCallback(GtkWidget* widget, GdkEvent* event, Control* control);
+    static gboolean closeRequestCallback(GtkWindow* window, Control* control);
 
     /**
      * Window is maximized/minimized
@@ -145,10 +144,11 @@ private:
     static void windowMaximizedCallback(GObject* window, GParamSpec*, MainWindow* win);
 
     /**
-     * Callback for drag & drop files
+     * Callbacks for drag & drop onto main window
      */
-    static void dragDataRecived(GtkWidget* widget, GdkDragContext* dragContext, gint x, gint y, GtkSelectionData* data,
-                                guint info, guint time, MainWindow* win);
+    static gboolean dropAcceptCallback(GtkDropTarget* target, GdkDrop* drop, MainWindow* win);
+    static gboolean dropReceivedCallback(GtkDropTarget* target, const GValue* value, double x, double y,
+                                         MainWindow* win);
 
     /**
      * Load Overall CSS file with custom icons, other styling and potentially, user changes
@@ -175,7 +175,6 @@ private:
 
     bool maximized = false;
     bool darkMode = false;
-    bool modifiedGtkSettingsTheme = false;
 
     ToolbarWidgetArray toolbarWidgets;
 
@@ -183,9 +182,13 @@ private:
 
     /// The last monitor the window has been moved to -- used for setting dpi
     GdkMonitor* lastMonitor = nullptr;
+    GdkSurface* monitoredSurface = nullptr;
+    gulong enterMonitorHandlerId = 0;
 
-    xoj::util::WidgetSPtr boxContainerWidget;
-    xoj::util::WidgetSPtr panedContainerWidget;
+    AdwToolbarView* toolbarView = nullptr;
+    GtkWidget* mainMenuBar = nullptr;
+    AdwToastOverlay* toastOverlay = nullptr;
+    AdwOverlaySplitView* splitView = nullptr;
     xoj::util::WidgetSPtr mainContentWidget;
     xoj::util::WidgetSPtr sidebarWidget;
 };

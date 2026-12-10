@@ -5,7 +5,7 @@
 #include "control/settings/Settings.h"  // for Settings
 #include "gui/Shadow.h"                 // for Shadow
 #include "util/Color.h"                 // for cairo_set_source_rgbi
-#include "util/gtk4_helper.h"
+#include <gtk/gtk.h>
 
 #include "BackgroundSelectDialogBase.h"  // for BackgroundSelectDialogBase
 
@@ -19,20 +19,6 @@ BaseElementView::BaseElementView(size_t id, BackgroundSelectDialogBase* dlg): dl
                                    }),
                                    this, nullptr);
 
-#if GTK_MAJOR_VERSION == 3
-    gtk_widget_show(this->widget);
-    gtk_widget_add_events(widget, GDK_BUTTON_PRESS_MASK);
-    g_signal_connect(this->widget, "button-press-event", G_CALLBACK(+[](GtkWidget*, GdkEventButton* e, gpointer d) {
-                         auto* element = static_cast<BaseElementView*>(d);
-                         if (e->type == GDK_BUTTON_PRESS) {
-                             element->dlg->setSelected(element->id);
-                         } else if (e->type == GDK_2BUTTON_PRESS) {
-                             element->dlg->ok();
-                         }
-                         return true;
-                     }),
-                     this);
-#else
     auto* ctrl = gtk_gesture_click_new();
     gtk_widget_add_controller(widget, GTK_EVENT_CONTROLLER(ctrl));
     gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(ctrl), GDK_BUTTON_PRIMARY);
@@ -46,11 +32,15 @@ BaseElementView::BaseElementView(size_t id, BackgroundSelectDialogBase* dlg): dl
                          }
                      }),
                      this);
-#endif
 }
 
 BaseElementView::~BaseElementView() {
-    gtk_widget_destroy(this->widget);
+    if (this->widget) {
+        if (GtkWidget* parent = gtk_widget_get_parent(this->widget); parent && GTK_IS_FIXED(parent)) {
+            gtk_fixed_remove(GTK_FIXED(parent), this->widget);
+        }
+        this->widget = nullptr;
+    }
 
     if (this->crBuffer) {
         cairo_surface_destroy(this->crBuffer);
@@ -76,11 +66,11 @@ void BaseElementView::repaint() {
 }
 
 void BaseElementView::paint(cairo_t* cr) {
-    GtkAllocation alloc;
-    gtk_widget_get_allocation(this->widget, &alloc);
+    int allocWidth = gtk_widget_get_width(this->widget);
+    int allocHeight = gtk_widget_get_height(this->widget);
 
     if (this->crBuffer == nullptr) {
-        this->crBuffer = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, alloc.width, alloc.height);
+        this->crBuffer = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, allocWidth, allocHeight);
 
         int width = getContentWidth();
         int height = getContentHeight();

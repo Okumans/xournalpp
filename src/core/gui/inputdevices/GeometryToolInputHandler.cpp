@@ -15,6 +15,7 @@
 #include "gui/XournalView.h"                 // for XournalView
 #include "gui/inputdevices/InputContext.h"   // for InputContext::DeviceType
 #include "gui/inputdevices/InputEvents.h"    // for InputEvent, BUTTON_PRESS_...
+#include "gui/scroll/ScrollHandling.h"       // for ScrollHandling
 #include "model/Document.h"                  // for Document
 #include "model/Element.h"                   // for Element, ELEMENT_STROKE
 #include "model/GeometryTool.h"              // for HALF_CM
@@ -139,16 +140,16 @@ auto GeometryToolInputHandler::keyPressed(KeyEvent const& event) -> bool {
             ydir = 1;
             break;
         case GDK_KEY_r:
-            angle = (event.state & GDK_MOD1_MASK) ? -ROTATE_AMOUNT_SMALL : -ROTATE_AMOUNT;
+            angle = (event.state & GDK_ALT_MASK) ? -ROTATE_AMOUNT_SMALL : -ROTATE_AMOUNT;
             break;
         case GDK_KEY_R:  // r like "rotate"
-            angle = (event.state & GDK_MOD1_MASK) ? ROTATE_AMOUNT_SMALL : ROTATE_AMOUNT;
+            angle = (event.state & GDK_ALT_MASK) ? ROTATE_AMOUNT_SMALL : ROTATE_AMOUNT;
             break;
         case GDK_KEY_s:
-            scale = (event.state & GDK_MOD1_MASK) ? SCALE_AMOUNT_SMALL : SCALE_AMOUNT;
+            scale = (event.state & GDK_ALT_MASK) ? SCALE_AMOUNT_SMALL : SCALE_AMOUNT;
             break;
         case GDK_KEY_S:
-            scale = (event.state & GDK_MOD1_MASK) ? 1. / SCALE_AMOUNT_SMALL : 1. / SCALE_AMOUNT;
+            scale = (event.state & GDK_ALT_MASK) ? 1. / SCALE_AMOUNT_SMALL : 1. / SCALE_AMOUNT;
             break;
         case GDK_KEY_m:
             controller->markOrigin();
@@ -157,7 +158,7 @@ auto GeometryToolInputHandler::keyPressed(KeyEvent const& event) -> bool {
 
     if (xdir != 0 || ydir != 0) {
         xoj::util::Point<double> offset;
-        const double amount = (event.state & GDK_MOD1_MASK) ? MOVE_AMOUNT_SMALL : MOVE_AMOUNT;
+        const double amount = (event.state & GDK_ALT_MASK) ? MOVE_AMOUNT_SMALL : MOVE_AMOUNT;
         if (event.state & GDK_SHIFT_MASK) {
             double angle = controller->getGeometryTool()->getRotation();
             const double c = std::cos(angle);
@@ -184,20 +185,13 @@ auto GeometryToolInputHandler::keyPressed(KeyEvent const& event) -> bool {
     return false;
 }
 
-void GeometryToolInputHandler::sequenceStart(InputEvent const& event) {
-    if (event.sequence == this->primarySequence) {
-        this->priLastPageRel = this->getCoords(event);
-    } else {
-        this->secLastPageRel = this->getCoords(event);
-    }
+void GeometryToolInputHandler::collectSnapLines() {
     const auto page = controller->getPage();
 
     const Layer* layer = page->getSelectedLayer();
     this->lines.clear();
     Document* doc = xournal->getDocument();
     doc->lock_shared();
-    // Performance improvement might be obtained by avoiding filtering all elements each
-    // time a finger has been put onto the screen
     for (const auto& e: layer->getElementsView()) {
         if (e->getType() == ELEMENT_STROKE) {
             auto* s = dynamic_cast<const Stroke*>(e);
@@ -209,20 +203,7 @@ void GeometryToolInputHandler::sequenceStart(InputEvent const& event) {
     doc->unlock_shared();
 }
 
-void GeometryToolInputHandler::scrollMotion(InputEvent const& event) {
-    // Will only be called if there is a single sequence (rotation/zooming handles two sequences)
-    auto offset = [&]() {
-        xoj::util::Point<double> coords = this->getCoords(event);
-        if (event.sequence == this->primarySequence) {
-            const xoj::util::Point<double> offset = coords - this->priLastPageRel;
-            this->priLastPageRel = coords;
-            return offset;
-        } else {
-            const xoj::util::Point<double> offset = coords - this->secLastPageRel;
-            this->secLastPageRel = coords;
-            return offset;
-        }
-    }();
+void GeometryToolInputHandler::applyPanOffset(xoj::util::Point<double> offset) {
     const auto& origin = controller->getGeometryTool()->getOrigin();
     const auto pos = Point(origin.x + offset.x, origin.y + offset.y);
     double minDist = SNAPPING_DISTANCE_TOLERANCE;
@@ -242,6 +223,32 @@ void GeometryToolInputHandler::scrollMotion(InputEvent const& event) {
         controller->rotate(diffAngle, xoj::util::Point<double>(pos.x, pos.y));
     }
     controller->translate(offset);
+}
+
+void GeometryToolInputHandler::sequenceStart(InputEvent const& event) {
+    if (event.sequence == this->primarySequence) {
+        this->priLastPageRel = this->getCoords(event);
+    } else {
+        this->secLastPageRel = this->getCoords(event);
+    }
+    collectSnapLines();
+}
+
+void GeometryToolInputHandler::scrollMotion(InputEvent const& event) {
+    // Will only be called if there is a single sequence (rotation/zooming handles two sequences)
+    auto offset = [&]() {
+        xoj::util::Point<double> coords = this->getCoords(event);
+        if (event.sequence == this->primarySequence) {
+            const xoj::util::Point<double> offset = coords - this->priLastPageRel;
+            this->priLastPageRel = coords;
+            return offset;
+        } else {
+            const xoj::util::Point<double> offset = coords - this->secLastPageRel;
+            this->secLastPageRel = coords;
+            return offset;
+        }
+    }();
+    applyPanOffset(offset);
 }
 
 void GeometryToolInputHandler::rotateAndZoomStart() {
@@ -304,6 +311,105 @@ auto GeometryToolInputHandler::getCoords(InputEvent const& event) -> xoj::util::
     return (event.relative - xoj::util::Point<double>(viewPos.x, viewPos.y)) / zoom;
 }
 
-void GeometryToolInputHandler::blockDevice(InputContext::DeviceType deviceType) { isBlocked[deviceType] = true; }
+auto GeometryToolInputHandler::widgetToPageCoords(xoj::util::Point<double> widgetPos) const
+        -> xoj::util::Point<double> {
+    const auto scroll = xournal->getScrollHandling()->getPosition();
+    const double zoom = xournal->getZoom();
+    const auto viewPos = controller->getView()->getPixelPosition();
+    return (widgetPos + scroll - xoj::util::Point<double>(viewPos.x, viewPos.y)) / zoom;
+}
+
+auto GeometryToolInputHandler::canHandleTouch() const -> bool {
+    if (xournal->getSelection() || xournal->getControl()->getTextEditor()) {
+        return false;
+    }
+    auto it = isBlocked.find(InputContext::DeviceType::TOUCHSCREEN);
+    return it == isBlocked.end() || !it->second;
+}
+
+auto GeometryToolInputHandler::isInsideTool(xoj::util::Point<double> widgetPos) const -> bool {
+    const auto coords = widgetToPageCoords(widgetPos);
+    return controller->isInsideGeometryTool(coords.x, coords.y, 0.0);
+}
+
+void GeometryToolInputHandler::onTouchPanBegin(xoj::util::Point<double> widgetPos) {
+    this->touchPanning = true;
+    this->priLastPageRel = widgetToPageCoords(widgetPos);
+    collectSnapLines();
+}
+
+void GeometryToolInputHandler::onTouchPanUpdate(xoj::util::Point<double> widgetPos) {
+    if (!this->touchPanning || this->touchTransforming) {
+        return;
+    }
+    const auto coords = widgetToPageCoords(widgetPos);
+    const auto offset = coords - this->priLastPageRel;
+    this->priLastPageRel = coords;
+    applyPanOffset(offset);
+}
+
+void GeometryToolInputHandler::onTouchPanEnd() { this->touchPanning = false; }
+
+void GeometryToolInputHandler::onTouchTransformBegin(xoj::util::Point<double> centerWidgetPos) {
+    this->touchPanning = false;
+    this->touchTransforming = true;
+    this->canBlockZoom = true;
+    this->lastZoomScrollCenter = widgetToPageCoords(centerWidgetPos);
+    this->lastGestureScale = 1.0;
+    this->lastGestureAngleDelta = 0.0;
+}
+
+void GeometryToolInputHandler::onTouchScaleUpdate(double scale, xoj::util::Point<double> centerWidgetPos) {
+    if (!this->touchTransforming || scale <= 0.0) {
+        return;
+    }
+
+    const auto center = widgetToPageCoords(centerWidgetPos);
+    const auto offset = center - this->lastZoomScrollCenter;
+    this->lastZoomScrollCenter = center;
+    controller->translate(offset);
+
+    const double zoomTriggerThreshold = xournal->getControl()->getSettings()->getTouchZoomStartThreshold();
+    const double zoomChangePercentage = std::abs(scale - 1.0) * 100.0;
+    const bool zoomGesturesEnabled = xournal->getControl()->getSettings()->isZoomGesturesEnabled();
+    if (zoomChangePercentage >= zoomTriggerThreshold && zoomGesturesEnabled) {
+        this->canBlockZoom = false;
+    }
+
+    const double scaleFactor = scale / this->lastGestureScale;
+    this->lastGestureScale = scale;
+    const double h = controller->getGeometryTool()->getHeight() * scaleFactor;
+    if (!this->canBlockZoom && h <= getMaxHeight() && h >= getMinHeight()) {
+        controller->scale(scaleFactor, center);
+    }
+}
+
+void GeometryToolInputHandler::onTouchRotateUpdate(double angleDelta, xoj::util::Point<double> centerWidgetPos,
+                                                   bool secondFingerInside) {
+    if (!this->touchTransforming) {
+        return;
+    }
+    const double angleIncrease = angleDelta - this->lastGestureAngleDelta;
+    this->lastGestureAngleDelta = angleDelta;
+    if (secondFingerInside) {
+        const auto center = widgetToPageCoords(centerWidgetPos);
+        controller->rotate(angleIncrease, center);
+    }
+}
+
+void GeometryToolInputHandler::onTouchTransformEnd() {
+    this->touchTransforming = false;
+    this->canBlockZoom = false;
+    this->lastGestureScale = 1.0;
+    this->lastGestureAngleDelta = 0.0;
+}
+
+void GeometryToolInputHandler::blockDevice(InputContext::DeviceType deviceType) {
+    isBlocked[deviceType] = true;
+    if (deviceType == InputContext::DeviceType::TOUCHSCREEN) {
+        onTouchTransformEnd();
+        onTouchPanEnd();
+    }
+}
 
 void GeometryToolInputHandler::unblockDevice(InputContext::DeviceType deviceType) { isBlocked[deviceType] = false; }

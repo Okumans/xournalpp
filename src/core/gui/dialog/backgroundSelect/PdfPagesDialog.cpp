@@ -58,10 +58,6 @@ PdfPagesDialog::PdfPagesDialog(GladeSearchpath* gladeSearchPath, Document* doc, 
 
     gtk_box_prepend(vbox, GTK_WIDGET(cbUnusedOnly));
 
-#if GTK_MAJOR_VERSION == 3
-    gtk_widget_show_all(GTK_WIDGET(vbox));
-#endif
-
     g_signal_connect(cbUnusedOnly, "toggled", G_CALLBACK(onlyNotUsedCallback), this);
 
     g_signal_connect_swapped(okButton, "clicked", G_CALLBACK(+[](PdfPagesDialog* self) {
@@ -82,8 +78,8 @@ void PdfPagesDialog::updateOkButton() {
     gtk_widget_set_sensitive(okButton, valid);
 }
 
-void PdfPagesDialog::onlyNotUsedCallback(GtkToggleButton* tb, PdfPagesDialog* dlg) {
-    bool hideIfUsed = gtk_toggle_button_get_active(tb);
+void PdfPagesDialog::onlyNotUsedCallback(GtkCheckButton* cb, PdfPagesDialog* dlg) {
+    bool hideIfUsed = gtk_check_button_get_active(cb);
     for (const auto& p: dlg->entries) {
         auto* pv = static_cast<PdfElementView*>(p.get());
         pv->setHideIfUsed(hideIfUsed);

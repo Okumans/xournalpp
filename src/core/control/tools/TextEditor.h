@@ -62,6 +62,7 @@ public:
 
     bool onKeyPressEvent(const KeyEvent& event);
     bool onKeyReleaseEvent(const KeyEvent& event);
+    void setIMFocus(bool focused);
     void mousePressed(double x, double y);  ///< Coordinates are in Page coordinates
     void mouseMoved(double x, double y);    ///< Coordinates are in Page coordinates
     void mouseReleased();
@@ -198,7 +199,7 @@ private:
     void repaintCursorAfterChange();
     void resetImContext();
 
-    static void bufferPasteDoneCallback(GtkTextBuffer* buffer, GtkClipboard* clipboard, TextEditor* te);
+    static void bufferPasteDoneCallback(GtkTextBuffer* buffer, GdkClipboard* clipboard, TextEditor* te);
 
     static void iMCommitCallback(GtkIMContext* context, const gchar* str, TextEditor* te);
     static void iMPreeditChangedCallback(GtkIMContext* context, TextEditor* te);
@@ -237,6 +238,7 @@ private:
     Text* originalTextElement;
 
     xoj::util::GObjectSPtr<GtkIMContext> imContext;
+    bool imFocused = false;
     xoj::util::GObjectSPtr<GtkTextBuffer> buffer;
     xoj::util::GObjectSPtr<PangoLayout> layout;
 

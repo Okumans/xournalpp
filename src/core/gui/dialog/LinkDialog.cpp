@@ -1,20 +1,61 @@
 #include "LinkDialog.h"
 
+#include <algorithm>
+#include <cctype>
+
+#include <pango/pango.h>
+
 #include "control/Control.h"           // for Control
 #include "gui/Builder.h"               // for Builder
 #include "gui/GladeSearchpath.h"       // for GladeSearchPath
 #include "util/glib_casts.h"           // for wrap_for_g_callback_v
 #include "util/raii/CStringWrapper.h"  // for OwnedCString
 
-constexpr auto UI_FILE = "linkDialog.glade";
+constexpr auto UI_FILE = "linkDialog.ui";
 constexpr auto UI_DIALOG_NAME = "linkDialog";
+
+// Matches item order in linkDialog.ui (cbLinkPrefix):
+// 0: http://, 1: https://, 2: mailto:, 3: file://, 4: <custom>
+static URLPrefix indexToPrefix(guint idx) {
+    switch (idx) {
+        case 0:
+            return URLPrefix::HTTP;
+        case 1:
+            return URLPrefix::HTTPS;
+        case 2:
+            return URLPrefix::MAILTO;
+        case 3:
+            return URLPrefix::FILE;
+        case 4:
+        default:
+            return URLPrefix::NONE;
+    }
+}
+
+static guint prefixToIndex(URLPrefix prefix) {
+    switch (prefix) {
+        case URLPrefix::HTTP:
+            return 0;
+        case URLPrefix::HTTPS:
+            return 1;
+        case URLPrefix::MAILTO:
+            return 2;
+        case URLPrefix::FILE:
+            return 3;
+        case URLPrefix::NONE:
+        default:
+            return 4;
+    }
+}
 
 static void okButtonClicked(GtkButton*, LinkDialog* dialog) { dialog->okButtonPressed(); }
 static void cancelButtonClicked(GtkButton*, LinkDialog* dialog) { dialog->cancelButtonPressed(); }
 static void layoutToggledLeft(GtkButton*, LinkDialog* dialog) { dialog->layoutToggled(TextAlignment::LEFT); };
 static void layoutToggledCenter(GtkButton*, LinkDialog* dialog) { dialog->layoutToggled(TextAlignment::CENTER); };
 static void layoutToggledRight(GtkButton*, LinkDialog* dialog) { dialog->layoutToggled(TextAlignment::RIGHT); };
-static void urlPrefixChangedClb(GtkComboBoxText* source, LinkDialog* dialog) { dialog->urlPrefixChanged(source); };
+static void urlPrefixChangedClb(GObject* source, GParamSpec*, LinkDialog* dialog) {
+    dialog->urlPrefixChanged(GTK_DROP_DOWN(source));
+};
 
 LinkDialog::LinkDialog(Control* control, std::function<void(LinkDialog*)> callbackOK,
                        std::function<void()> callbackCancel):
@@ -29,29 +70,23 @@ LinkDialog::LinkDialog(Control* control, std::function<void(LinkDialog*)> callba
     auto* okButton = GTK_BUTTON(builder.get("btOk"));
     auto* cancelButton = GTK_BUTTON(builder.get("btCancel"));
 
-    this->fontChooser = GTK_FONT_CHOOSER(builder.get("btnFontChooser"));
+    this->fontButton = GTK_FONT_DIALOG_BUTTON(builder.get("btnFontChooser"));
 
     this->layoutLeft = GTK_TOGGLE_BUTTON(builder.get("btnLeftLayout"));
     this->layoutCenter = GTK_TOGGLE_BUTTON(builder.get("btnCenterLayout"));
     this->layoutRight = GTK_TOGGLE_BUTTON(builder.get("btnRightLayout"));
 
-    this->linkTypeChooser = GTK_COMBO_BOX_TEXT(builder.get("cbLinkPrefix"));
+    this->linkTypeChooser = GTK_DROP_DOWN(builder.get("cbLinkPrefix"));
     this->urlPrefixChanged(this->linkTypeChooser);
 
     g_signal_connect(G_OBJECT(okButton), "clicked", xoj::util::wrap_for_g_callback_v<okButtonClicked>, this);
     g_signal_connect(G_OBJECT(cancelButton), "clicked", xoj::util::wrap_for_g_callback_v<cancelButtonClicked>, this);
 
-#if GTK_MAJOR_VERSION == 3
-    g_signal_connect(G_OBJECT(layoutLeft), "released", xoj::util::wrap_for_g_callback_v<layoutToggledLeft>, this);
-    g_signal_connect(G_OBJECT(layoutCenter), "released", xoj::util::wrap_for_g_callback_v<layoutToggledCenter>, this);
-    g_signal_connect(G_OBJECT(layoutRight), "released", xoj::util::wrap_for_g_callback_v<layoutToggledRight>, this);
-#else
     g_signal_connect(G_OBJECT(layoutLeft), "clicked", xoj::util::wrap_for_g_callback_v<layoutToggledLeft>, this);
     g_signal_connect(G_OBJECT(layoutCenter), "clicked", xoj::util::wrap_for_g_callback_v<layoutToggledCenter>, this);
     g_signal_connect(G_OBJECT(layoutRight), "clicked", xoj::util::wrap_for_g_callback_v<layoutToggledRight>, this);
-#endif
 
-    g_signal_connect(G_OBJECT(linkTypeChooser), "changed", xoj::util::wrap_for_g_callback_v<urlPrefixChangedClb>, this);
+    g_signal_connect(G_OBJECT(linkTypeChooser), "notify::selected", G_CALLBACK(urlPrefixChangedClb), this);
 }
 
 LinkDialog::~LinkDialog() { this->callbackCancel(); };
@@ -64,16 +99,19 @@ void LinkDialog::preset(XojFont font, std::string text, std::string url, TextAli
     gtk_text_view_set_buffer(this->textInput, textBuffer);
     URLPrefix prefix = this->identifyAndShortenURL(url);
     gtk_editable_set_text(GTK_EDITABLE(this->urlInput), url.c_str());
-    gtk_combo_box_set_active_id(GTK_COMBO_BOX(this->linkTypeChooser), std::to_string(static_cast<int>(prefix)).c_str());
+    gtk_drop_down_set_selected(this->linkTypeChooser, prefixToIndex(prefix));
     std::string fontName = font.getName() + " " + std::to_string(font.getSize());
-    gtk_font_chooser_set_font(this->fontChooser, fontName.c_str());
+    PangoFontDescription* fontDesc = pango_font_description_from_string(fontName.c_str());
+    gtk_font_dialog_button_set_font_desc(this->fontButton, fontDesc);
+    pango_font_description_free(fontDesc);
     this->layoutToggled(layout);
 }
 
 std::string LinkDialog::getText() { return this->linkText; }
 
 std::string LinkDialog::getURL() {
-    std::string res = gtk_combo_box_text_get_active_text(this->linkTypeChooser);
+    auto* selectedObj = GTK_STRING_OBJECT(gtk_drop_down_get_selected_item(this->linkTypeChooser));
+    std::string res = selectedObj ? gtk_string_object_get_string(selectedObj) : "";
     if (res == "<custom>") {
         res = "";
     }
@@ -85,7 +123,8 @@ void LinkDialog::okButtonPressed() {
     GtkTextBuffer* text = gtk_text_view_get_buffer(this->textInput);
     GtkTextIter start, end;
     gtk_text_buffer_get_bounds(text, &start, &end);
-    this->linkText = std::string(gtk_text_buffer_get_text(text, &start, &end, TRUE));
+    auto ownedText = xoj::util::OwnedCString::assumeOwnership(gtk_text_buffer_get_text(text, &start, &end, TRUE));
+    this->linkText = std::string(ownedText.get());
     if (!this->isTextValid(this->linkText)) {
         this->linkText = "Link";
     }
@@ -116,12 +155,15 @@ void LinkDialog::layoutToggled(TextAlignment layout) {
 TextAlignment LinkDialog::getLayout() { return this->layout; }
 
 XojFont LinkDialog::getFont() {
-    auto font = xoj::util::OwnedCString::assumeOwnership(gtk_font_chooser_get_font(this->fontChooser));
-    return XojFont(font.get());
+    if (const PangoFontDescription* fontDesc = gtk_font_dialog_button_get_font_desc(this->fontButton)) {
+        auto font = xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(fontDesc));
+        return XojFont(font.get());
+    }
+    return XojFont();
 }
 
-void LinkDialog::urlPrefixChanged(GtkComboBoxText* eventSource) {
-    URLPrefix prefix = static_cast<URLPrefix>(std::stoi(gtk_combo_box_get_active_id(GTK_COMBO_BOX(eventSource))));
+void LinkDialog::urlPrefixChanged(GtkDropDown* eventSource) {
+    URLPrefix prefix = indexToPrefix(gtk_drop_down_get_selected(eventSource));
     switch (prefix) {
         case URLPrefix::NONE:
             gtk_entry_set_placeholder_text(this->urlInput, PLACEHOLDER_OTHER);

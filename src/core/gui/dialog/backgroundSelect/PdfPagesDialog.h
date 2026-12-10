@@ -32,7 +32,7 @@ public:
     static constexpr double ZOOM_VALUE = 0.25;
 
 private:
-    static void onlyNotUsedCallback(GtkToggleButton* tb, PdfPagesDialog* dlg);
+    static void onlyNotUsedCallback(GtkCheckButton* cb, PdfPagesDialog* dlg);
 
     GtkCheckButton* cbUnusedOnly;
 

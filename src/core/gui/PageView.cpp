@@ -53,6 +53,7 @@
 #include "gui/SearchBar.h"                          // for SearchBar
 #include "gui/inputdevices/PositionInputData.h"     // for PositionInputData
 #include "gui/scroll/ScrollHandling.h"              // for ScrollHandling
+#include "gui/widgets/XournalWidget.h"              // for gtk_xournal_perf_...
 #include "model/Document.h"                         // for Document
 #include "model/Element.h"                          // for Element, ELEMENT_...
 #include "model/Layer.h"                            // for Layer, Layer::Index
@@ -76,7 +77,7 @@
 #include "util/Rectangle.h"                         // for Rectangle
 #include "util/Util.h"                              // for npos
 #include "util/XojMsgBox.h"                         // for XojMsgBox
-#include "util/gtk4_helper.h"                       // for gtk_box_append
+#include "util/glib_casts.h"                        // for closure_notify_cb
 #include "util/i18n.h"                              // for _F, FC, FS, _
 #include "util/raii/CLibrariesSPtr.h"               // for adopt
 #include "util/safe_casts.h"                        // for ceil_cast, floor_cast, round_cast
@@ -887,8 +888,13 @@ auto XojPageView::onMotionNotifyEvent(const PositionInputData& pos) -> bool {
     ToolHandler* h = xournal->getControl()->getToolHandler();
     auto* pdfToolbox = this->xournal->getControl()->getWindow()->getPdfToolbox();
 
+    const bool measureMotion = this->inputHandler && gtk_xournal_perf_enabled();
+    const gint64 motionStartUs = measureMotion ? g_get_monotonic_time() : 0;
     if (this->inputHandler && this->inputHandler->onMotionNotifyEvent(pos, zoom)) {
-        // input handler used this event
+        if (measureMotion) {
+            gtk_xournal_perf_record_motion(this->xournal->getWidget(), pos.timestamp, motionStartUs,
+                                           g_get_monotonic_time() - motionStartUs);
+        }
     } else if (this->smartSelectActive) {
         if (this->smartSelectState == SmartSelectState::Undecided) {
             const double maxDist =
@@ -1246,9 +1252,10 @@ void XojPageView::flagDirtyRegion(const Range& rg) const { repaintArea(rg.minX, 
 void XojPageView::drawAndDeleteToolView(xoj::view::ToolView* v, const Range& rg) {
     if (v->isViewOf(this->inputHandler.get()) || v->isViewOf(this->verticalSpace.get()) ||
         v->isViewOf(this->textEditor.get())) {
-        // Draw the inputHandler's view onto the page buffer.
+        // Draw the inputHandler's view onto the page buffer only if buffer matches current zoom and HiDPI scale.
         std::lock_guard lock(this->drawingMutex);
-        if (auto cr = buffer.get(); cr) {
+        if (auto cr = buffer.get(); cr && this->buffer.getZoom() == xournal->getZoom() &&
+                                    this->buffer.getDpiScale() == static_cast<double>(this->getDpiScaleFactor())) {
             v->drawWithoutDrawingAids(cr);
         } else {
             rerenderPage();
@@ -1266,6 +1273,8 @@ void XojPageView::deleteOverlayView(xoj::view::OverlayView* v, const Range& rg) 
 }
 
 double XojPageView::getZoom() const { return xournal->getZoom(); }
+
+int XojPageView::getDpiScaleFactor() const { return std::max(1, xournal->getDpiScaleFactor()); }
 
 ZoomControl* XojPageView::getZoomControl() const { return this->getXournal()->getControl()->getZoomControl(); }
 
@@ -1443,7 +1452,6 @@ bool XojPageView::displayLinkPopover(std::shared_ptr<XojPdfPage> page, double pa
                                   (GConnectFlags)0);
         }
 
-        gtk_widget_show_all(popover);
         gtk_popover_popup(GTK_POPOVER(popover));
         return true;
     }
@@ -1454,8 +1462,21 @@ bool XojPageView::displayLinkPopover(std::shared_ptr<XojPdfPage> page, double pa
 GtkWidget* XojPageView::makePopover(const XojPdfRectangle& rect, GtkWidget* child) {
     double zoom = xournal->getZoom();
 
-    GtkWidget* popover = gtk_popover_new(this->getXournal()->getWidget());
+    GtkWidget* popover = gtk_popover_new();
+    gtk_widget_set_parent(popover, this->getXournal()->getWidget());
     gtk_popover_set_child(GTK_POPOVER(popover), child);
+    g_signal_connect(popover, "closed", G_CALLBACK(+[](GtkPopover* p, gpointer) {
+                         g_idle_add_once(
+                                 [](gpointer data) {
+                                     auto* w = GTK_WIDGET(data);
+                                     if (gtk_widget_get_parent(w) != nullptr) {
+                                         gtk_widget_unparent(w);
+                                     }
+                                     g_object_unref(w);
+                                 },
+                                 g_object_ref(p));
+                     }),
+                     nullptr);
 
     auto p = getPixelPosition();
     auto q = this->getXournal()->getScrollHandling()->getPosition();
@@ -1466,7 +1487,6 @@ GtkWidget* XojPageView::makePopover(const XojPdfRectangle& rect, GtkWidget* chil
 
     GdkRectangle canvasRect{x, y, w, h};
     gtk_popover_set_pointing_to(GTK_POPOVER(popover), &canvasRect);
-    gtk_popover_set_constrain_to(GTK_POPOVER(popover), GTK_POPOVER_CONSTRAINT_WINDOW);
 
     return popover;
 }
@@ -1485,7 +1505,9 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
             return true;
         }
 
-        const bool scaledPreview = this->buffer.getZoom() != zoom;
+        const int dpiScale = this->getDpiScaleFactor();
+        const bool scaledPreview =
+                this->buffer.getZoom() != zoom || this->buffer.getDpiScale() != static_cast<double>(dpiScale);
         if (scaledPreview) {
             rerenderPage();
         }

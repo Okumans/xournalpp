@@ -79,9 +79,12 @@ auto MouseInputHandler::handleImpl(InputEvent const& event) -> bool {
         return true;
     }
 
-    // If we loose our Grab on the device end the current action
+    // A cancelled grab has no matching release to clear the button modifiers.
     if (event.type == GRAB_BROKEN_EVENT && this->deviceClassPressed) {
-        // TODO(fabian): We may need to update pressed state manually here
+        InputEvent release = event;
+        release.type = BUTTON_RELEASE_EVENT;
+        release.button = pressedButton;
+        setPressedState(release);
         pressedButton = BUTTON_NONE;
         this->actionEnd(event);
         return true;

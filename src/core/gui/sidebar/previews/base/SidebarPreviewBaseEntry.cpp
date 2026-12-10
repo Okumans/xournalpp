@@ -10,7 +10,6 @@
 #include "gui/Shadow.h"                     // for Shadow
 #include "model/XojPage.h"                  // for XojPage
 #include "util/Color.h"                     // for cairo_set_source_rgbi
-#include "util/gtk4_helper.h"               //
 #include "util/i18n.h"                      // for _
 #include "util/safe_casts.h"                // for floor_cast
 
@@ -19,41 +18,45 @@
 static constexpr int MAX_MINIATURE_SIZE = 500;  ///< in pixels - avoid things going very wrong when pages are huge
 
 SidebarPreviewBaseEntry::SidebarPreviewBaseEntry(SidebarPreviewBase* sidebar, const PageRef& page):
-        sidebar(sidebar), page(page), button(gtk_button_new(), xoj::util::adopt) {
+        sidebar(sidebar), page(page), button(gtk_drawing_area_new(), xoj::util::adopt) {
 
     updateSize();
-    gtk_widget_set_events(this->button.get(), GDK_EXPOSURE_MASK);
+    gtk_widget_set_focusable(this->button.get(), true);
+    gtk_widget_set_cursor_from_name(this->button.get(), "pointer");
 
-    g_signal_connect(this->button.get(), "draw", G_CALLBACK(drawCallback), this);
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(this->button.get()), drawCallback, this, nullptr);
 
-    g_signal_connect(this->button.get(), "clicked", G_CALLBACK(+[](GtkButton*, gpointer self) {
+    // Left click selects the preview entry
+    GtkGesture* leftClick = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(leftClick), GDK_BUTTON_PRIMARY);
+    g_signal_connect(leftClick, "released",
+                     G_CALLBACK(+[](GtkGestureClick*, gint /*n_press*/, gdouble /*x*/, gdouble /*y*/, gpointer self) {
                          static_cast<SidebarPreviewBaseEntry*>(self)->mouseButtonPressCallback();
                      }),
                      this);
+    gtk_widget_add_controller(this->button.get(), GTK_EVENT_CONTROLLER(leftClick));
 
-    const auto clickCallback = G_CALLBACK(+[](GtkWidget*, GdkEvent* event, gpointer self) {
-        // Open context menu on right mouse click
-        if (event->type == GDK_BUTTON_PRESS) {
-            auto mouseEvent = reinterpret_cast<GdkEventButton*>(event);
-            if (mouseEvent->button == 3) {
-                static_cast<SidebarPreviewBaseEntry*>(self)->mouseButtonPressCallback();
-                static_cast<SidebarPreviewBaseEntry*>(self)->sidebar->openPreviewContextMenu(event);
-                return true;
-            }
-        }
-        return false;
-    });
-    g_signal_connect_after(this->button.get(), "button-press-event", clickCallback, this);
+    // Right click selects and opens the context popover menu
+    GtkGesture* rightClick = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(rightClick), GDK_BUTTON_SECONDARY);
+    g_signal_connect(rightClick, "pressed",
+                     G_CALLBACK(+[](GtkGestureClick* gesture, gint /*n_press*/, gdouble x, gdouble y, gpointer self) {
+                         auto* entry = static_cast<SidebarPreviewBaseEntry*>(self);
+                         entry->mouseButtonPressCallback();
+                         entry->sidebar->openPreviewContextMenu(
+                                 gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture)), x, y);
+                     }),
+                     this);
+    gtk_widget_add_controller(this->button.get(), GTK_EVENT_CONTROLLER(rightClick));
 }
 
 SidebarPreviewBaseEntry::~SidebarPreviewBaseEntry() {
     this->sidebar->getControl()->getScheduler()->removeSidebar(this);
 }
 
-auto SidebarPreviewBaseEntry::drawCallback(GtkWidget* widget, cairo_t* cr, SidebarPreviewBaseEntry* preview)
-        -> gboolean {
-    preview->paint(cr);
-    return true;
+void SidebarPreviewBaseEntry::drawCallback(GtkDrawingArea* /*area*/, cairo_t* cr, int /*width*/, int /*height*/,
+                                           gpointer userData) {
+    static_cast<SidebarPreviewBaseEntry*>(userData)->paint(cr);
 }
 
 void SidebarPreviewBaseEntry::setSelected(bool selected) {

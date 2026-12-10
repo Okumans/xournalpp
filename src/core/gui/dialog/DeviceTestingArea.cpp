@@ -20,7 +20,7 @@
 #include "util/PopupWindowWrapper.h"
 #include "util/VersionInfo.h"
 #include "util/glib_casts.h"
-#include "util/gtk4_helper.h"  // for gtk_box_append, ...
+#include <gtk/gtk.h>
 #include "util/i18n.h"
 #include "util/raii/GtkWindowUPtr.h"
 
@@ -28,7 +28,7 @@
 #include "DeviceListDialog.h"
 #include "filesystem.h"
 
-constexpr auto UI_FILE_NAME = "deviceTestingArea.glade";
+constexpr auto UI_FILE_NAME = "deviceTestingArea.ui";
 constexpr auto UI_MAIN_ID = "mainBox";
 
 static constexpr double PRESSURE_FACTOR = 20;
@@ -209,18 +209,10 @@ DeviceTestingArea::DeviceTestingArea(GladeSearchpath* gladeSearchPath, GtkBox* p
     auto* cbEmulateTipContactOnButtonPress = builder.get("cbEmulateTipContactOnButtonPress");
     gtk_check_button_set_active(GTK_CHECK_BUTTON(cbEmulateTipContactOnButtonPress), emulateTipContactOnButtonPress);
     g_signal_connect(cbEmulateTipContactOnButtonPress, "toggled",
-                     G_CALLBACK(+[]
-#if GTK_MAJOR_VERSION == 3
-                                (GtkToggleButton* btn, gpointer d) {
-                                    static_cast<DeviceTestingArea*>(d)->emulateTipContactOnButtonPress =
-                                            gtk_toggle_button_get_active(btn);
-                                }),
-#else
-                             (GtkCheckButton* btn, gpointer d) {
-                                 static_cast<DeviceTestingArea*>(d)->emulateTipContactOnButtonPress =
-                                         gtk_check_button_get_active(btn);
-                             }),
-#endif
+                     G_CALLBACK(+[](GtkCheckButton* btn, gpointer d) {
+                         static_cast<DeviceTestingArea*>(d)->emulateTipContactOnButtonPress =
+                                 gtk_check_button_get_active(btn);
+                     }),
                      this);
 
     g_signal_connect(builder.get("btnExportLogs"), "clicked", G_CALLBACK(+[](GtkButton* btn, gpointer d) {

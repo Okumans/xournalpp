@@ -13,7 +13,7 @@
 
 #include <string>  // for string
 
-#include <gdk/gdk.h>  // for GdkEvent, gdk_event_free, gdk_event_copy
+#include <gdk/gdk.h>  // for GdkEvent, GdkDevice, GdkDeviceTool, GdkModifierType
 #include <glib.h>     // for gdouble, gchar, guint, guint32
 
 #include "model/Point.h"  // for Point::NO_PRESSURE
@@ -61,6 +61,8 @@ struct InputEvent final {
     guint button{0};
     GdkModifierType state{};
     gdouble pressure{Point::NO_PRESSURE};
+    gdouble xTilt{0.0};
+    gdouble yTilt{0.0};
 
     GdkEventSequence* sequence{};
     guint32 timestamp{0};
@@ -76,7 +78,9 @@ struct KeyEvent final {
 };
 
 struct InputEvents {
+    static GdkDevice* resolveDevice(GdkDevice* device, GdkDeviceTool* tool);
     static InputDeviceClass translateDeviceType(GdkDevice* device, Settings* settings);
+    static InputDeviceClass translateDeviceType(GdkDevice* device, GdkDeviceTool* tool, Settings* settings);
     static InputDeviceClass translateDeviceType(const std::string& name, GdkInputSource source, Settings* settings);
 
     static InputEvent translateEvent(GdkEvent* sourceEvent, Settings* settings,

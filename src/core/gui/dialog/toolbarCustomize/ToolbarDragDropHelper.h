@@ -11,15 +11,12 @@
 
 #pragma once
 
-#include <gdk/gdk.h>  // for GdkAtom, GdkDragContext, _GdkAtom
-#include <gtk/gtk.h>  // for GtkWidget, GtkTargetEntry
+#include <gdk/gdk.h>  // for GdkContentProvider
+#include <gtk/gtk.h>  // for GtkDragSource, GtkWidget
+
+struct ToolItemDragDropData;
 
 namespace ToolbarDragDropHelper {
-void dragDestAddToolbar(GtkWidget* target);
-void dragSourceAddToolbar(GtkWidget* widget);
-
-auto gdk_context_set_icon_from_image(GdkDragContext* ctx, GtkWidget* image) -> bool;
-
-extern const GdkAtom atomToolItem;
-extern const GtkTargetEntry dropTargetEntry;
+GdkContentProvider* createToolItemContentProvider(const ToolItemDragDropData* data);
+void setDragSourceIconFromWidget(GtkDragSource* source, GtkWidget* widget);
 };  // namespace ToolbarDragDropHelper

@@ -12,7 +12,7 @@
 #pragma once
 
 
-#include <gdk/gdk.h>  // for GdkEvent, GdkRectangle
+#include <gdk/gdk.h>  // for GdkRectangle
 #include <glib.h>     // for gboolean
 #include <gtk/gtk.h>  // for GtkWidget, GtkOverlay
 
@@ -24,8 +24,7 @@ enum FloatingToolBoxState { recalcSize = 0, configuration, noChange };
  * FloatingToolbox:
  *  Uses a GtkOverlay to show a widget containing toolbars.
  *  The getOverlayPosition callback is used to position the toolbox widget relative to the users input device.
- *  The ui/main.glade file defines the floatingToolbox as a GtkRevealer widget - attempts to use another widget
- *  had issues with leave-notify-event.
+ *  The ui/main.ui file defines the floatingToolbox as a GtkRevealer widget.
  */
 
 class FloatingToolbox {
@@ -59,7 +58,7 @@ private:
     /**
      * Callback to hide floating Toolbar when mouse leaves it
      */
-    static bool handleLeaveFloatingToolbox(GtkWidget* floatingToolbox, GdkEvent* event, FloatingToolbox* self);
+    static void handleLeaveFloatingToolbox(GtkEventControllerMotion* controller, FloatingToolbox* self);
 
     /**
      * Show the Floating Toolbox

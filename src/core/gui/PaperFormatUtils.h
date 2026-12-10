@@ -9,6 +9,8 @@
  * @license GNU GPLv2 or later
  */
 
+#pragma once
+
 #include <memory>
 #include <string>
 #include <variant>
@@ -17,8 +19,6 @@
 #include <gtk/gtk.h>
 
 #include "util/raii/GtkPaperSizeUPtr.h"
-
-#pragma once
 
 namespace PaperFormatUtils {
 /**
@@ -30,14 +30,14 @@ using PaperFormatMenuOptionVector = std::vector<std::variant<std::string, xoj::u
 
 /**
  * @brief Loads the default PaperSizes into the passed vector
- * @param menuOptions The vector containg the menu options
+ * @param menuOptions The vector containing the menu options
  */
 void loadDefaultPaperSizes(PaperFormatMenuOptionVector& menuOptions);
 
 /**
- * @brief Adds the entries passed as vector of GtkPaperSize entries and/or special entries to the given combo box
+ * @brief Adds the entries passed as vector of GtkPaperSize entries and/or special entries to the given dropdown
  * @param menuOptions The vector of menu options
- * @param paperFormatComboBox A pointer to the combo box which should be configured as a paper format dropdown
+ * @param paperFormatDropDown A pointer to the dropdown which should be configured as a paper format dropdown
  */
-void fillPaperFormatDropDown(const PaperFormatMenuOptionVector& menuOptions, GtkComboBox* paperFormatComboBox);
+void fillPaperFormatDropDown(const PaperFormatMenuOptionVector& menuOptions, GtkDropDown* paperFormatDropDown);
 }  // namespace PaperFormatUtils

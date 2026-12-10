@@ -14,8 +14,10 @@
 #include <cstddef>  // for size_t
 #include <functional>
 #include <memory>
+#include <string>
+#include <vector>
 
-#include <gtk/gtk.h>  // for GtkComboBox, GtkWindow
+#include <gtk/gtk.h>  // for GtkDropDown, GtkWindow
 
 #include "gui/Builder.h"
 #include "util/raii/GtkWindowUPtr.h"
@@ -35,9 +37,9 @@ public:
 
 private:
     /**
-     * @brief Handler for changes in combobox cbQuality
+     * @brief Handler for changes in dropdown cbQuality
      */
-    static void selectQualityCriterion(GtkComboBox* comboBox, ExportDialog* self);
+    static void selectQualityCriterion(GObject* dropDown, GParamSpec*, ExportDialog* self);
 
     static void onSuccessCallback(ExportDialog* self);
 
@@ -49,6 +51,7 @@ private:
 
     bool confirmed = false;
     std::unique_ptr<ExportParameters> parameters;
+    std::vector<std::string> pdfBackendIds;
 
     Builder builder;
 

@@ -11,13 +11,13 @@
 
 #pragma once
 
-#include <array>
 #include <memory>
 #include <vector>
 
-#include <gdk/gdk.h>  // for GdkDragContext
-#include <glib.h>     // for guint, gint
-#include <gtk/gtk.h>  // for GtkWidget, GtkSelectionData, GtkToolbar
+#include <gdk/gdk.h>      // for GdkContentProvider, GdkDrag
+#include <glib-object.h>  // for GValue
+#include <glib.h>         // for gboolean
+#include <gtk/gtk.h>      // for GtkWidget, GtkDragSource, GtkDropTarget
 
 #include "gui/toolbarMenubar/model/ColorPalette.h"
 #include "util/raii/GtkWindowUPtr.h"
@@ -41,51 +41,36 @@ public:
 private:
     struct ToolItemDragData;
     struct ColorToolItemDragData;
-    struct SeparatorData;
 
     std::vector<ToolItemDragData> buildToolDataVector(const std::vector<std::unique_ptr<AbstractToolItem>>& tools);
     std::vector<ColorToolItemDragData> buildColorDataVector(const Palette& palette);
 
-    // void rebuildIconview();
-
-
 private:
-    static void dragDataReceived(GtkWidget* widget, GdkDragContext* dragContext, gint x, gint y, GtkSelectionData* data,
-                                 guint info, guint time, ToolbarCustomizeDialog* dlg);
-    static void toolbarDragLeafeCb(GtkToolbar* toolbar, GdkDragContext* context, guint time,
-                                   ToolbarCustomizeDialog* dlg);
-    static void toolbarDragDataReceivedCb(GtkToolbar* toolbar, GdkDragContext* context, gint x, gint y,
-                                          GtkSelectionData* data, guint info, guint time, ToolbarCustomizeDialog* dlg);
+    static auto dropReceivedCb(GtkDropTarget* target, const GValue* value, double x, double y,
+                               ToolbarCustomizeDialog* dlg) -> gboolean;
 
-    static void toolitemDragBegin(GtkWidget* widget, GdkDragContext* context, ToolItemDragData* data);
-    static void toolitemDragEnd(GtkWidget* widget, GdkDragContext* context, ToolItemDragData* data);
-    static void toolitemDragDataGet(GtkWidget* widget, GdkDragContext* context, GtkSelectionData* selection_data,
-                                    guint info, guint time, ToolItemDragData* data);
+    static auto toolitemDragPrepare(GtkDragSource* source, double x, double y, ToolItemDragData* data)
+            -> GdkContentProvider*;
+    static void toolitemDragBegin(GtkDragSource* source, GdkDrag* drag, ToolItemDragData* data);
+    static void toolitemDragEnd(GtkDragSource* source, GdkDrag* drag, gboolean deleteData, ToolItemDragData* data);
 
-    static void toolitemColorDragBegin(GtkWidget* widget, GdkDragContext* context, ColorToolItemDragData* data);
-    static void toolitemColorDragEnd(GtkWidget* widget, GdkDragContext* context, ColorToolItemDragData* data);
-    static void toolitemColorDragDataGet(GtkWidget* widget, GdkDragContext* context, GtkSelectionData* selection_data,
-                                         guint info, guint time, ColorToolItemDragData* data);
-
-    static void toolitemDragBeginSeparator(GtkWidget* widget, GdkDragContext* context, void* unused);
-    static void toolitemDragEndSeparator(GtkWidget* widget, GdkDragContext* context, void* unused);
-    static void toolitemDragDataGetSeparator(GtkWidget* widget, GdkDragContext* context,
-                                             GtkSelectionData* selection_data, guint info, guint time, void* unused);
-
-    // void freeIconview();
+    static auto toolitemColorDragPrepare(GtkDragSource* source, double x, double y, ColorToolItemDragData* data)
+            -> GdkContentProvider*;
+    static void toolitemColorDragBegin(GtkDragSource* source, GdkDrag* drag, ColorToolItemDragData* data);
+    static void toolitemColorDragEnd(GtkDragSource* source, GdkDrag* drag, gboolean deleteData,
+                                     ColorToolItemDragData* data);
 
 private:
     /**
      * @brief Stores the widget and other data associated to each drag-able toolbar item
      * Modifications are not allowed to avoid vector reallocation and pointer invalidation
-     * (pointers are feed to g_signal's callback data)
+     * (pointers are fed to g_signal's callback data)
      */
     const std::vector<ToolItemDragData> itemData;
     /**
      * @brief Stores the widget and other data associated to each drag-able color item
      */
     const std::vector<ColorToolItemDragData> colorItemData;
-    static std::array<SeparatorData, 2> separators;
 
     xoj::util::GtkWindowUPtr window;
     GtkNotebook* notebook;

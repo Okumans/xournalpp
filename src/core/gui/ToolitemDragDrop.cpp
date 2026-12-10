@@ -1,11 +1,26 @@
 #include "ToolitemDragDrop.h"
 
-#include <glib-object.h>  // for g_object_...
-#include <glib.h>         // for g_malloc
+#include <glib-object.h>  // for G_DEFINE_BOXED_TYPE, g_object_set_data_full
+#include <glib.h>         // for g_new, g_free
 
-#include "gui/toolbarMenubar/AbstractToolItem.h"  // for AbstractT...
+#include "gui/toolbarMenubar/AbstractToolItem.h"  // for AbstractToolItem
 
 struct NamedColor;
+
+namespace {
+auto toolItemDragDropDataCopy(const ToolItemDragDropData* src) -> ToolItemDragDropData* {
+    if (!src) {
+        return nullptr;
+    }
+    auto* copy = g_new(ToolItemDragDropData, 1);
+    *copy = *src;
+    return copy;
+}
+
+void toolItemDragDropDataFree(ToolItemDragDropData* data) { g_free(data); }
+}  // namespace
+
+G_DEFINE_BOXED_TYPE(ToolItemDragDropData, tool_item_drag_drop_data, toolItemDragDropDataCopy, toolItemDragDropDataFree)
 
 const char* ATTACH_DRAG_DROP_DATA = "XOJ_DRAG_DROP_DATA";
 
@@ -52,7 +67,7 @@ auto ToolitemDragDrop::getIcon(ToolItemDragDropData* data) -> GtkWidget* {
 }
 
 auto ToolitemDragDrop::checkToolItemDragDropData(ToolItemDragDropData const* d) -> bool {
-    return d->identify == ToolItemDragDropData_Identify;
+    return d != nullptr && d->identify == ToolItemDragDropData_Identify;
 }
 
 auto ToolitemDragDrop::metadataGetMetadata(GtkWidget* w) -> ToolItemDragDropData* {

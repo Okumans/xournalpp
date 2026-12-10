@@ -3,8 +3,9 @@
 #include <algorithm>  // for max
 #include <memory>     // for allocator
 
-#include <gdk/gdk.h>      // for GdkRectangle, GDK_LEAVE_...
+#include <gdk/gdk.h>      // for GdkRectangle
 #include <glib-object.h>  // for G_CALLBACK, g_signal_con...
+#include <graphene.h>     // for graphene_point_t
 
 #include "control/Control.h"                 // for Control
 #include "control/ToolEnums.h"               // for TOOL_FLOATING_TOOLBOX
@@ -12,6 +13,7 @@
 #include "control/settings/Settings.h"       // for Settings
 #include "control/settings/SettingsEnums.h"  // for BUTTON_COUNT
 #include "util/glib_casts.h"
+#include "util/safe_casts.h"  // for round_cast
 
 #include "MainWindow.h"          // for MainWindow
 #include "ToolbarDefinitions.h"  // for ToolbarEntryDefintion
@@ -26,10 +28,11 @@ FloatingToolbox::FloatingToolbox(MainWindow* theMainWindow, GtkOverlay* overlay)
     this->floatingToolboxState = recalcSize;
 
     gtk_overlay_add_overlay(overlay, this->floatingToolbox);
-    gtk_overlay_set_overlay_pass_through(overlay, this->floatingToolbox, true);
-    gtk_widget_add_events(this->floatingToolbox, GDK_LEAVE_NOTIFY_MASK);
-    g_signal_connect(this->floatingToolbox, "leave-notify-event",
-                     xoj::util::wrap_for_g_callback_v<handleLeaveFloatingToolbox>, this);
+
+    GtkEventController* motionCtrl = gtk_event_controller_motion_new();
+    g_signal_connect(motionCtrl, "leave", xoj::util::wrap_for_g_callback_v<handleLeaveFloatingToolbox>, this);
+    gtk_widget_add_controller(this->floatingToolbox, motionCtrl);
+
     // position overlay widgets
     g_signal_connect(overlay, "get-child-position", xoj::util::wrap_for_g_callback_v<getOverlayPosition>, this);
 }
@@ -77,8 +80,8 @@ auto FloatingToolbox::floatingToolboxActivated() -> bool {
 
 auto FloatingToolbox::hasWidgets() -> bool {
     for (int index = TBFloatFirst; index <= TBFloatLast; index++) {
-        GtkToolbar* toolbar1 = GTK_TOOLBAR(this->mainWindow->get(TOOLBAR_DEFINITIONS[index].guiName));
-        if (gtk_toolbar_get_n_items(toolbar1) > 0) {
+        GtkWidget* toolbar = this->mainWindow->get(TOOLBAR_DEFINITIONS[index].guiName);
+        if (toolbar && gtk_widget_get_first_child(toolbar) != nullptr) {
             return true;
         }
     }
@@ -95,7 +98,7 @@ void FloatingToolbox::showForConfiguration() {
 
 
 void FloatingToolbox::show() {
-    gtk_widget_show_all(this->floatingToolbox);
+    gtk_widget_set_visible(this->floatingToolbox, true);
     gtk_widget_set_visible(this->mainWindow->get("labelFloatingToolbox"), this->floatingToolboxState == configuration);
     gtk_widget_set_visible(this->mainWindow->get("showIfEmpty"),
                            this->floatingToolboxState != configuration && !hasWidgets());
@@ -107,7 +110,7 @@ void FloatingToolbox::hide() {
         this->floatingToolboxState = recalcSize;
     }
 
-    gtk_widget_hide(this->floatingToolbox);
+    gtk_widget_set_visible(this->floatingToolbox, false);
 }
 
 
@@ -130,7 +133,10 @@ auto FloatingToolbox::getOverlayPosition(GtkOverlay* overlay, GtkWidget* widget,
         return false;
     }
 
-    gtk_widget_get_allocation(widget, allocation);
+    allocation->x = 0;
+    allocation->y = 0;
+    allocation->width = gtk_widget_get_width(widget);
+    allocation->height = gtk_widget_get_height(widget);
 
     if (self->floatingToolboxState != noChange || allocation->height < 2) {
         GtkRequisition natural;
@@ -152,9 +158,9 @@ auto FloatingToolbox::getOverlayPosition(GtkOverlay* overlay, GtkWidget* widget,
             // Clamp to scrolled window bounds with margin
             constexpr int margin = 10;
             int minX = margin;
-            int maxX = gtk_widget_get_allocated_width(scrolledWindow) - allocation->width - margin;
+            int maxX = gtk_widget_get_width(scrolledWindow) - allocation->width - margin;
             int minY = margin;
-            int maxY = gtk_widget_get_allocated_height(scrolledWindow) - allocation->height - margin;
+            int maxY = gtk_widget_get_height(scrolledWindow) - allocation->height - margin;
 
             // Ensure valid clamp bounds when toolbox is larger than viewport
             maxX = std::max(maxX, minX);
@@ -174,19 +180,19 @@ auto FloatingToolbox::getOverlayPosition(GtkOverlay* overlay, GtkWidget* widget,
             break;
     }
 
-    gtk_widget_translate_coordinates(scrolledWindow, GTK_WIDGET(overlay), allocation->x, allocation->y, &allocation->x,
-                                     &allocation->y);
+    graphene_point_t src = GRAPHENE_POINT_INIT(static_cast<float>(allocation->x), static_cast<float>(allocation->y));
+    graphene_point_t dst{};
+    if (gtk_widget_compute_point(scrolledWindow, GTK_WIDGET(overlay), &src, &dst)) {
+        allocation->x = round_cast<int>(dst.x);
+        allocation->y = round_cast<int>(dst.y);
+    }
 
     return true;
 }
 
 
-bool FloatingToolbox::handleLeaveFloatingToolbox(GtkWidget* floatingToolbox, GdkEvent* event, FloatingToolbox* self) {
-    if (floatingToolbox == self->floatingToolbox) {
-        if (self->floatingToolboxState != configuration) {
-            self->hide();
-        }
-        return true;
+void FloatingToolbox::handleLeaveFloatingToolbox(GtkEventControllerMotion* /*controller*/, FloatingToolbox* self) {
+    if (self->floatingToolboxState != configuration) {
+        self->hide();
     }
-    return false;
 }
