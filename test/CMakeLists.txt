@@ -83,6 +83,15 @@ target_include_directories(test-gtk-integration PRIVATE "${PROJECT_BINARY_DIR}/t
 # MacOs needs a bit longer to find the tests on azure
 # Hence, set the timeout to 30s (default 5s)
 include(GoogleTest)
+# Tests create a real Control, which loads and saves settings.xml: never let them touch the user's own config.
+set(TEST_XDG_ROOT "${CMAKE_CURRENT_BINARY_DIR}/test-xdg")
+file(MAKE_DIRECTORY "${TEST_XDG_ROOT}/config" "${TEST_XDG_ROOT}/data" "${TEST_XDG_ROOT}/cache")
+list(APPEND TEST_ENV_VARS
+        "XDG_CONFIG_HOME=${TEST_XDG_ROOT}/config"
+        "XDG_DATA_HOME=${TEST_XDG_ROOT}/data"
+        "XDG_CACHE_HOME=${TEST_XDG_ROOT}/cache")
+# gtest_discover_tests forwards PROPERTIES through a generated script: keep the list separators escaped.
+string(REPLACE ";" "\\;" TEST_ENV_VARS "${TEST_ENV_VARS}")
 gtest_discover_tests(test-units
   DISCOVERY_TIMEOUT 30
   PROPERTIES
