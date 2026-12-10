@@ -30,7 +30,8 @@
 #include "ColorSelectorToolItem.h"       // for ColorSelectorToolItem
 #include "ColorToolItem.h"               // for ColorToolItem
 #include "DrawingTypeComboToolButton.h"  // for DrawingTypeComboToolButton
-#include "FontButton.h"                  // for FontButton
+#include "FontButton.h"
+#include "SizeOrFontItem.h"  // for SizeOrFontItem
 #include "PluginPlaceholderLabel.h"      // for PluginPlaceholderLabel
 #include "PluginToolButton.h"            // for PluginToolButton
 #include "SeparatorItem.h"
@@ -383,7 +384,7 @@ void ToolMenuHandler::initToolItems() {
     emplaceCustomItemWithTarget("SELECT_PDF_TEXT_RECT", Cat::SELECTION, Action::SELECT_TOOL, TOOL_SELECT_PDF_TEXT_RECT,
                                 "select-pdf-text-area", _("Select PDF Text in Rectangle"));
     emplaceCustomItemWithTarget("SMART_SELECT", Cat::SELECTION, Action::SELECT_TOOL, TOOL_SMART_SELECT,
-                                "combo-selection", _("Smart Select"));
+                                "object-select", _("Smart Select"));
 
     emplaceCustomItemTgl("SETSQUARE", Cat::MISC, Action::SETSQUARE, "setsquare", _("Setsquare"));
     emplaceCustomItemTgl("COMPASS", Cat::MISC, Action::COMPASS, "compass", _("Compass"));
@@ -500,6 +501,21 @@ void ToolMenuHandler::initToolItems() {
     emplaceCustomItemWithTarget("THICK", Cat::TOOLS, Action::TOOL_SIZE, TOOL_SIZE_THICK, "thickness-thick", _("Thick"));
     emplaceCustomItemWithTarget("VERY_THICK", Cat::TOOLS, Action::TOOL_SIZE, TOOL_SIZE_VERY_THICK, "thickness-thicker",
                                 _("Very Thick"));
+
+    {  // The five sizes, swapped for a font control while the Text tool is active.
+        std::vector<std::unique_ptr<AbstractToolItem>> sizes;
+        auto size = [&](const char* name, ToolSize target, const char* icon, std::string description) {
+            sizes.push_back(std::make_unique<ToolButton>(name, Cat::TOOLS, Action::TOOL_SIZE, makeGVariant(target),
+                                                         iconName(icon), std::move(description)));
+        };
+        size("VERY_FINE", TOOL_SIZE_VERY_FINE, "thickness-finer", _("Very Fine"));
+        size("FINE", TOOL_SIZE_FINE, "thickness-fine", _("Fine"));
+        size("MEDIUM", TOOL_SIZE_MEDIUM, "thickness-medium", _("Medium"));
+        size("THICK", TOOL_SIZE_THICK, "thickness-thick", _("Thick"));
+        size("VERY_THICK", TOOL_SIZE_VERY_THICK, "thickness-thicker", _("Very Thick"));
+        emplaceItem<SizeOrFontItem>("SIZE_OR_FONT", *control->getActionDatabase(), std::move(sizes),
+                                    std::make_unique<FontButton>("SELECT_FONT", *control->getActionDatabase()));
+    }
 
     emplaceItem<SeparatorItem>("SEPARATOR");
     emplaceItem<SpacerItem>("SPACER");

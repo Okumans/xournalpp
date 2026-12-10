@@ -57,8 +57,9 @@ Compared with the upstream `master` branch, this fork currently includes:
 <img src="readme/keyboard-ui.png" width=100% title="Keyboard-first main window"/>
 
 - **One bar.** Undo and redo, the tool strip, then search, sidebar and the main
-  menu (☰) share the header bar. The colors float in a small card over the
-  canvas. The status line shows the file name (with `•` when unsaved), the
+  menu (☰) share the header bar. With the Text tool, the size dots turn into
+  the font (click to pick a family) with − and + for the size. The colors
+  float in a small card over the canvas. The status line shows the file name (with `•` when unsaved), the
   current tool, color and size, a hint for what you are doing, and the page,
   layer and zoom. Click the page counter to jump to a page.
 - **Command palette (`Ctrl+K`).** Type any part of a command name; loose
@@ -96,8 +97,9 @@ Single keys, active whenever no text box is being edited:
 | Eraser | `E` | | Ellipse / circle | `O` |
 | Text | `T` | | Arrow | `A` |
 
-`1`–`0` pick the ten palette colors, `[` and `]` change the tool size, and `F`
-toggles shape fill. While editing text, `Ctrl+.` and `Ctrl+,` stay
+`1`–`0` pick the ten palette colors, `[` and `]` change the tool size (the
+font size with the Text tool), and `F` toggles shape fill. `P` also leaves
+rectangle, ellipse and arrow mode. While editing text, `Ctrl+.` and `Ctrl+,` stay
 superscript and subscript.
 
 The default "Keyboard" toolbar layout, color icons, a white A4-landscape dotted

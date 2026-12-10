@@ -8,6 +8,7 @@
 #include "control/actions/ActionDatabase.h"
 #include "gui/MainWindow.h"
 #include "gui/XournalView.h"
+#include "gui/toolbarMenubar/SizeOrFontItem.h"
 #include "gui/toolbarMenubar/model/ColorPalette.h"
 #include "util/i18n.h"
 
@@ -77,7 +78,7 @@ std::vector<BareKeyBinding> bareKeyBindings() {
         bindings.push_back({binding.label, _(binding.description), _("Tools")});
     }
     bindings.push_back({"1–0", _("Select palette color"), _("Color & size")});
-    bindings.push_back({"[ ]", _("Decrease / increase tool size"), _("Color & size")});
+    bindings.push_back({"[ ]", _("Smaller / larger tool size or text"), _("Color & size")});
     bindings.push_back({"F", _("Toggle fill"), _("Color & size")});
     bindings.push_back({"?", _("Show keyboard shortcuts"), _("Help")});
     return bindings;
@@ -122,6 +123,11 @@ bool handleBareKey(Control* control, guint keyval, GdkModifierType state, bool f
         const auto index = (keyval - GDK_KEY_0 + 9) % 10;
         // Toolbar swatches also wrap for palettes with fewer than ten colors.
         actions->fireChangeActionState(Action::TOOL_COLOR, palette.getColorAt(index % palette.size()).getColor());
+        return true;
+    }
+    if ((keyval == GDK_KEY_bracketleft || keyval == GDK_KEY_bracketright) && tools->getToolType() == TOOL_TEXT &&
+        actions->isActionEnabled(Action::FONT)) {
+        xoj::font::stepSize(G_ACTION(actions->getAction(Action::FONT).get()), keyval == GDK_KEY_bracketright ? 1 : -1);
         return true;
     }
     if ((keyval == GDK_KEY_bracketleft || keyval == GDK_KEY_bracketright) &&

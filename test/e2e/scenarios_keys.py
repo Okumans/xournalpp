@@ -190,14 +190,14 @@ def pen_key_leaves_shape_modes(t):
 def pen_key_after_shape_chosen_by_mouse(t):
     t.start(settings={"selectedToolbar": "Keyboard"})
     # Coordinates are the Keyboard layout's header at 1280x720.
-    t.click(757, 23)            # shape dropdown in the header
+    t.click(732, 23)            # shape dropdown in the header
     t.settle(timeout=2, quiet=0.15)
-    t.click(725, 106)           # Draw Ellipse
+    t.click(700, 106)           # Draw Ellipse
     t.settle(timeout=2, quiet=0.15)
     t.drag([t.pt(200, 200), t.pt(600, 260)])
     t.key("p")
     t.drag([t.pt(200, 60), t.pt(240, 100), t.pt(280, 60), t.pt(600, 100)])
-    t.click(727, 23)            # shape button itself
+    t.click(702, 23)            # shape button itself
     t.settle(timeout=2, quiet=0.15)
     t.drag([t.pt(200, 300), t.pt(600, 360)])
     t.key("p")
@@ -221,13 +221,14 @@ def pen_key_after_shape_chosen_by_mouse(t):
 def tool_keys_and_esc_from_toolbar_focus(t):
     # Coordinates are the Keyboard layout's header at 1280x720.
     t.start(settings={"selectedToolbar": "Keyboard"})
-    t.click(443, 23)                # Highlighter button
-    t.settle(timeout=2, quiet=0.15)
+    before = tool_status(t)
+    t.click(418, 23)                # Highlighter button
+    t.check(frame_diff(before, tool_status(t)) > 15, "the click selected the highlighter")
     t.key("p")                      # straight away, no click on the canvas
     t.drag([t.pt(200, 60), t.pt(240, 100), t.pt(280, 60), t.pt(600, 100)])
-    t.click(757, 23)                # shape dropdown
+    t.click(732, 23)                # shape dropdown
     t.settle(timeout=2, quiet=0.15)
-    t.click(725, 106)               # Draw Ellipse
+    t.click(700, 106)               # Draw Ellipse
     t.settle(timeout=2, quiet=0.15)
     t.key("p")
     t.drag([t.pt(200, 140), t.pt(240, 180), t.pt(280, 140), t.pt(600, 180)])
@@ -273,3 +274,28 @@ def pen_key_with_tool_shortcuts_plugin(t):
     t.check(len(strokes) == 2 and len(strokes[1].pts) >= 20 and
             max(a[0] - b[0] for a, b in zip(strokes[1].pts, strokes[1].pts[1:])) < 1.0,
             "P through the plugin draws freehand", str([len(s.pts) for s in strokes]))
+
+
+
+@scenario("keys.text_tool_font_slot", "keys")
+def text_tool_font_slot(t):
+    """With Text active the header's size dots become a font control; [ ] and its +/- step the font size."""
+    t.start(settings={"selectedToolbar": "Keyboard"})
+    pen = t.settle()
+    t.key("t")
+    text = t.settle(timeout=2, quiet=0.3)
+    t.snap("font-slot", text)
+    t.check(frame_diff(pen[0:48, 790:1000], text[0:48, 790:1000]) > 300, "the size dots turn into the font control")
+    t.check(frame_diff(pen[0:48, 290:330], text[0:48, 290:330]) < 20, "the tool strip does not move")
+    t.key("bracketright")
+    t.key("bracketright")          # 12 -> 14 -> 16
+    t.click(*t.pt(300, 150))
+    t.type("Big")
+    t.key("Escape")
+    t.key("p")
+    back = t.settle(timeout=2, quiet=0.3)
+    t.check(frame_diff(pen[0:48, 790:1000], back[0:48, 790:1000]) < 150, "the size dots return with the pen")
+    t.check(t.save(via="shortcut"), "save the text")
+    texts = t.doc().texts
+    t.check(len(texts) == 1 and abs(texts[0].size - 16) < 0.01, "] twice sets 16 pt text",
+            str([(x.font, x.size) for x in texts]))
