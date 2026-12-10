@@ -346,14 +346,26 @@ image.flying-icon.TR {
   padding: 0;
 }
 
-.command-palette list.navigation-sidebar {
-  padding-top: 0;
+.command-palette list.command-list {
+  padding: 0 6px 6px 6px;
+  background: none;
+}
+
+.command-palette list.command-list > row {
+  padding: 6px 8px;
+  margin: 1px 0;
+  border-radius: 6px;
+}
+
+.command-palette list.command-list > row:hover {
+  background-color: alpha(currentColor, 0.05);
 }
 
 /* The keyboard selection must be easy to see (Ctrl+N/P, arrows): an accent tint, in both themes. */
-.command-palette list.navigation-sidebar > row:selected,
-.command-palette list.navigation-sidebar > row:selected:hover {
+.command-palette list.command-list > row:selected,
+.command-palette list.command-list > row:selected:hover {
   background-color: alpha(@accent_bg_color, 0.28);
+  color: inherit;
 }
 
 /* Active tool and swatch carry the system accent, the only accent use in the chrome. */

@@ -47,7 +47,9 @@ CommandPalette::CommandPalette(GtkWindow* window, GtkWidget* anchor, std::functi
 
     list = gtk_list_box_new();
     gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_BROWSE);
-    gtk_widget_add_css_class(list, "navigation-sidebar");
+    // Own class, not "navigation-sidebar": desktop themes restyle that one (e.g. a selected-row colour equal to
+    // the popover background), which made the keyboard selection invisible.
+    gtk_widget_add_css_class(list, "command-list");
     gtk_list_box_set_filter_func(
             GTK_LIST_BOX(list),
             +[](GtkListBoxRow* row, gpointer self) -> gboolean {

@@ -270,7 +270,8 @@ def text_keys_beat_window_keys(t):
     t.settle(timeout=2, quiet=0.2)
     t.snap("superscript")
     after = t.frame()
-    t.check(changed(before, after, (0, 0, 1280, 140)) < 3000, "Ctrl+. while typing does not hide the toolbars")
+    # The superscript button lights up (x ~920); the left part of both toolbar rows must stay put.
+    t.check(changed(before, after, (0, 40, 700, 140)) < 3000, "Ctrl+. while typing does not hide the toolbars")
     t.combo("ctrl+comma")
     t.settle(timeout=2, quiet=0.3)
     t.snap("subscript")
