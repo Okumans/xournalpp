@@ -89,6 +89,9 @@ public:
     void setMenubarVisible(bool visible);
     /// Header bar title: document name (with a dot when modified) and its folder as subtitle.
     void setDocumentTitle(const std::string& title, const std::string& subtitle);
+    /// After a document finished opening: give the canvas keyboard focus (so single-key tools work at once) unless
+    /// the user is typing somewhere (text box, search field, palette).
+    void focusCanvasAfterLoad();
     void openCommandPalette();
     void openShortcutSheet();
     void setSidebarVisible(bool visible);
@@ -136,6 +139,8 @@ private:
     void initHeaderBar();
     /// Single-row layouts put their tool strip into the header bar; layouts with a second top row stack it.
     void updateToolStripPlacement();
+    /// Keep pages and zoom-to-fit clear of the floating color card.
+    void updateCanvasInset();
     void focusCanvas();
 
     void createToolbar();

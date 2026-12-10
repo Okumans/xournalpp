@@ -899,10 +899,8 @@ auto Settings::load() -> bool {
     xmlFreeDoc(doc);
 
     if (!this->headerBarMigrated) {
-        // One-time switch to the header bar layout: the menubar of older configs goes away (Ctrl+Shift+M opens the
-        // primary menu, and View > Show Menubar brings the classic bar back).
-        this->viewModes.at(PresetViewModeIds::VIEW_MODE_DEFAULT).showMenubar = false;
-        this->menubarVisible = false;
+        // Upgrading to the header bar keeps the user's menubar choice: fresh profiles start without the menubar
+        // (see VIEW_MODE_STRUCT_DEFAULT); an existing one is left as saved (View > Show Menubar toggles it).
         this->headerBarMigrated = true;
     }
 
@@ -910,7 +908,11 @@ auto Settings::load() -> bool {
     loadDeviceClasses();
 
     if (!this->keyboardLayoutMigrated) {
-        this->selectedToolbar = DEFAULT_TOOLBAR;
+        // Only profiles still on upstream's default layout move to the Keyboard layout; an explicitly chosen layout
+        // is kept (all layouts stay one Ctrl+K "toolbars" away).
+        if (this->selectedToolbar.empty() || this->selectedToolbar == "Portrait") {
+            this->selectedToolbar = DEFAULT_TOOLBAR;
+        }
         this->keyboardLayoutMigrated = true;
         save();
     }

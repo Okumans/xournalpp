@@ -21,6 +21,7 @@
 #include "control/settings/Settings.h"                  // for Settings
 #include "control/settings/SettingsEnums.h"             // for SCROLLBAR_HIDE_HORIZONTAL
 #include "control/zoom/ZoomControl.h"                   // for ZoomControl
+#include "gui/Layout.h"                                  // for Layout
 #include "gui/FloatingToolbox.h"                        // for FloatingToolbox
 #include "gui/GladeGui.h"                               // for GladeGui
 #include "gui/PdfFloatingToolbox.h"                     // for PdfFloatingToolbox
@@ -139,6 +140,11 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
 
     initXournalWidget();
     initHeaderBar();
+    g_signal_connect(get("floatingPalette"), "notify::visible", G_CALLBACK(+[](GObject*, GParamSpec*, gpointer self) {
+                         auto* win = static_cast<MainWindow*>(self);
+                         Util::execInUiThread([win]() { win->updateCanvasInset(); });
+                     }),
+                     this);
 
     setSidebarVisible(control->getSettings()->isSidebarVisible());
 
@@ -579,6 +585,19 @@ void MainWindow::initHeaderBar() {
     }
 }
 
+void MainWindow::focusCanvasAfterLoad() {
+    Util::execInUiThread([this]() {
+        if (!this->xournal || control->getTextEditor() || (commandPalette && commandPalette->isOpen())) {
+            return;
+        }
+        GtkWidget* focus = gtk_window_get_focus(GTK_WINDOW(this->window));
+        if (focus && (GTK_IS_EDITABLE(focus) || GTK_IS_TEXT_VIEW(focus))) {
+            return;
+        }
+        focusCanvas();
+    });
+}
+
 void MainWindow::focusCanvas() {
     if (this->xournal) {
         gtk_widget_grab_focus(this->xournal->getWidget());
@@ -608,6 +627,23 @@ void MainWindow::setDocumentTitle(const std::string& title, const std::string& s
     if (statusFile) {
         gtk_label_set_text(statusFile, title.c_str());
         gtk_widget_set_tooltip_text(GTK_WIDGET(statusFile), subtitle.empty() ? nullptr : subtitle.c_str());
+    }
+}
+
+void MainWindow::updateCanvasInset() {
+    GtkWidget* card = get("floatingPalette");
+    if (!card || !this->xournal) {
+        return;
+    }
+    int inset = 0;
+    if (gtk_widget_get_visible(card)) {
+        int natural = 0;
+        gtk_widget_measure(card, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &natural, nullptr, nullptr);
+        inset = natural + gtk_widget_get_margin_start(card) + 6;
+    }
+    if (inset != this->xournal->getLayout()->getLeftInset()) {
+        this->xournal->getLayout()->setLeftInset(inset);
+        control->getZoomControl()->updateZoomFitValue();
     }
 }
 
@@ -702,6 +738,7 @@ void MainWindow::loadToolbar(ToolbarData* d) {
                             TOOLBAR_DEFINITIONS[i].horizontal);
     }
     updateToolStripPlacement();
+    Util::execInUiThread([this]() { updateCanvasInset(); });
 
     this->floatingToolbox->flagRecalculateSizeRequired();
 }

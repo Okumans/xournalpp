@@ -102,9 +102,14 @@ superscript and subscript.
 
 The default "Keyboard" toolbar layout, color icons, a white A4-landscape dotted
 page, and a hidden sidebar are the starting setup. Other layouts are under
-`View › Toolbars` (or `Ctrl+K`, "toolbars"). An existing configuration is
-switched to the Keyboard layout once, with the menubar hidden; `View › Show
-Menubar` brings the classic menubar back.
+`View › Toolbars` (or `Ctrl+K`, "toolbars"). Upgrading keeps an explicitly
+chosen layout and the menubar setting; only profiles still on the old default
+layout switch to Keyboard once. `View › Show Menubar` toggles the classic menubar.
+
+The colors float in a card at the left of the canvas; pages and zoom-to-fit keep
+clear of it, so the left margin stays writable. In `Ctrl+K`, recent files show
+their folder (search by folder name too), and task words such as "insert page",
+"reopen" and "save pdf" find the matching commands.
 
 ### Optional Vim-style plugin shortcuts
 

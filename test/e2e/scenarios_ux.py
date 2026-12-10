@@ -46,18 +46,31 @@ def header_bar(t):
 
 @scenario("ux.menubar_migration", "ux")
 def menubar_migration(t):
-    """An old config with the menubar on is migrated once to the header bar layout."""
-    t.start(settings={**FRESH_CHROME, "menubarVisible": "true",
+    """Upgrading keeps explicit choices: an old profile with the menubar on and Minimal Left keeps both."""
+    t.start(settings={**FRESH_CHROME, "menubarVisible": "true", "selectedToolbar": "Minimal Left",
                       "defaultViewModeAttributes": "showMenubar,showToolbar"})
-    img = t.settle()
-    ref = T_ref = None
+    t.settle()
+    t.snap("upgraded")
     cfg = (t.xdg / "config" / "xournalpp" / "settings.xml")
     t.combo("ctrl+q")
     t.wait_exit(8)
     text = cfg.read_text(errors="replace")
     t.check('name="headerBarMigrated" value="true"' in text, "migration flag is saved")
-    t.check('name="menubarVisible" value="false"' in text, "menubar switched off by the migration")
-    t.check("showMenubar" not in text.split('defaultViewModeAttributes')[1][:80], "default view mode drops the menubar")
+    t.check('name="keyboardLayoutMigrated" value="true"' in text, "layout migration flag is saved")
+    t.check('name="menubarVisible" value="true"' in text, "the menubar choice is kept")
+    t.check('name="selectedToolbar" value="Minimal Left"' in text, "an explicitly chosen layout is kept")
+
+
+@scenario("ux.default_layout_migration", "ux")
+def default_layout_migration(t):
+    """A profile still on upstream's default layout (Portrait) moves to the Keyboard layout once."""
+    t.start(settings={**FRESH_CHROME, "selectedToolbar": "Portrait"})
+    t.settle()
+    cfg = (t.xdg / "config" / "xournalpp" / "settings.xml")
+    t.combo("ctrl+q")
+    t.wait_exit(8)
+    text = cfg.read_text(errors="replace")
+    t.check('name="selectedToolbar" value="Keyboard"' in text, "upstream's default layout becomes Keyboard")
 
 
 def run_palette(t, query):
@@ -276,5 +289,134 @@ def text_keys_beat_window_keys(t):
     t.settle(timeout=2, quiet=0.3)
     t.snap("subscript")
     t.check(changed(after, t.frame(), (0, 0, 1280, 720)) < 30000, "Ctrl+, while typing does not open Preferences")
+    t.key("Escape")
+    t.settle()
+
+
+@scenario("ux.tool_keys_right_after_pdf_open", "ux")
+def tool_keys_after_pdf_open(t):
+    """Opening a PDF directly leaves the canvas focused: H works before any click."""
+    pdf = t.work / "lecture.pdf"
+    make_pdf(pdf, pages=2)
+    t.launch(pdf, settings=FRESH_CHROME)
+    t.park_pointer()
+    t.settle(timeout=8)
+    time.sleep(1.0)
+    before = t.settle(timeout=8)
+    t.key("h")
+    t.settle(timeout=2, quiet=0.2)
+    after = t.frame()
+    t.snap("after-h")
+    t.check(frame_diff(before[692:, :400], after[692:, :400]) > 30, "H selects the Highlighter (status line changes)")
+
+
+@scenario("ux.palette_recent_files_same_name", "ux")
+def palette_recent_same_name(t):
+    """Two recent 'lecture.xopp' in different folders: the folder is shown and searchable, and opens the right one."""
+    from e2elib import write_xopp
+    w1, w2 = t.work / "Week-01", t.work / "Week-02"
+    w1.mkdir()
+    w2.mkdir()
+    stroke = dict(page=0, layer=0, tool="pen", color="#ff0000ff", width=6,
+                  pts=[(100 + 4 * i, 150 + (i % 2) * 3) for i in range(100)])
+    write_xopp(w1 / "lecture.xopp", strokes=[stroke])
+    write_xopp(w2 / "lecture.xopp")
+    for f in (w1 / "lecture.xopp", w2 / "lecture.xopp"):
+        t.launch(f, settings=FRESH_CHROME)
+        t.settle(timeout=6)
+        t.quit_discard()
+        t.wait_exit(8)
+    t.launch(w2 / "lecture.xopp", settings=FRESH_CHROME)
+    before = t.settle(timeout=6)
+    red_before = count_color(before[60:690, 60:1280], (255, 0, 0), tol=60)
+    t.combo("ctrl+k")
+    time.sleep(0.6)
+    t.type("week-01")
+    t.settle(timeout=2, quiet=0.2)
+    t.snap("search-week-01")
+    t.key("Return")
+    time.sleep(1.5)
+    after = t.settle(timeout=6)
+    t.snap("opened")
+    red_after = count_color(after[60:690, 60:1280], (255, 0, 0), tol=60)
+    t.check(red_after - red_before > 1000, "searching the folder opens Week-01/lecture.xopp (its red stroke shows)",
+            f"red {red_before} -> {red_after}")
+
+
+@scenario("ux.shortcut_sheet_fits_and_opens_from_palette", "ux")
+def shortcut_sheet_fits(t):
+    """The sheet is sized to the window (capped width/height), filters, closes, and opens from the palette too.
+
+    cage always maximizes to 1280x720, so this cannot shrink the window; the size cap is in ShortcutSheet::open()."""
+    t.launch(t.fixture(), settings=FRESH_CHROME)
+    before = t.settle(timeout=6)
+    t.combo("ctrl+question")
+    ok = t.wait_for(lambda: changed(before, t.frame(), (0, 120, 1280, 720)) > 40000, 4, what="sheet")
+    t.snap("sheet-small")
+    t.check(bool(ok), "Ctrl+? opens the sheet")
+    img = t.frame()
+    # Fits: the window's outer columns are untouched by the popover.
+    t.check(changed(before, img, (0, 200, 16, 600)) < 400 and changed(before, img, (1264, 200, 1280, 600)) < 400,
+            "the sheet stays inside the window")
+    full = img
+    t.type("export")
+    t.settle(timeout=2, quiet=0.2)
+    t.check(changed(full, t.frame(), (0, 120, 1280, 720)) > 5000, "typing filters the sheet")
+    t.key("Escape")
+    t.settle()
+    t.key("Escape")
+    t.settle()
+    t.check(changed(before, t.frame(), (0, 120, 1280, 720)) < 8000, "Esc closes the sheet")
+    # The palette command opens it too.
+    t.combo("ctrl+k")
+    time.sleep(0.6)
+    t.type("keyboard shortcuts")
+    t.settle(timeout=2, quiet=0.2)
+    t.key("Return")
+    ok = t.wait_for(lambda: changed(before, t.frame(), (0, 120, 1280, 720)) > 40000, 4, what="sheet from palette")
+    t.snap("sheet-from-palette")
+    t.check(bool(ok), "the palette's Keyboard Shortcuts command opens the sheet")
+
+
+@scenario("ux.color_card_keeps_clear_of_page", "ux")
+def color_card_clear(t):
+    """At fit width the page starts right of the floating color card, so its left margin stays writable."""
+    t.launch(None, settings=FRESH_CHROME)
+    img = t.settle(timeout=6)
+    time.sleep(0.8)
+    img = t.settle(timeout=4)
+    t.snap("fit-width")
+    band = img[70:140, :400]  # above the card (it starts near y=145), where only the page border is red
+    red = (band[..., 0] > 200) & (band[..., 1] < 80) & (band[..., 2] < 80)  # the page's red border
+    cols = red.any(axis=0).nonzero()[0]
+    left = int(cols[0]) if len(cols) else -1
+    t.check(left > 60, "the page's left edge is right of the color card", f"page left x={left}")
+
+
+@scenario("ux.palette_task_aliases_and_weak_matches", "ux")
+def palette_aliases(t):
+    """'insert page' finds the New Page commands; a loose match is listed but not preselected, so Enter is a no-op."""
+    t.launch(None, settings=FRESH_CHROME)
+    before = t.settle(timeout=6)
+    status = lambda img: img[692:, 1000:]
+    t.combo("ctrl+k")
+    time.sleep(0.6)
+    t.type("insert page")
+    t.settle(timeout=2, quiet=0.2)
+    t.snap("insert-page")
+    t.key("Return")
+    time.sleep(0.6)
+    after = t.settle(timeout=3)
+    t.check(frame_diff(status(before), status(after)) > 30, "'insert page' + Enter adds a page (status shows 2 pages)")
+    # Weak, unrelated match: nothing preselected.
+    t.combo("ctrl+k")
+    time.sleep(0.6)
+    t.type("reopen")
+    t.settle(timeout=2, quiet=0.2)
+    listed = t.frame()
+    t.snap("reopen-weak")
+    t.key("Return")
+    t.settle(timeout=2, quiet=0.2)
+    t.check(changed(listed, t.frame(), (0, 52, 1280, 690)) < 2000, "Enter on a weak match runs nothing (palette stays)")
     t.key("Escape")
     t.settle()

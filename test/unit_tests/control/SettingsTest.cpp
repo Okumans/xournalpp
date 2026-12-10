@@ -89,8 +89,9 @@ TEST(SettingsTest, migratesToolbarOnceAndPersistsLaterSelections) {
     g_free(dir);
     const auto path = folder / "settings.xml";
     {
+        // A profile still on upstream's default layout moves to the Keyboard layout once.
         std::ofstream legacy(path);
-        legacy << R"(<settings><property name="selectedToolbar" value="Custom Notes"/></settings>)";
+        legacy << R"(<settings><property name="selectedToolbar" value="Portrait"/></settings>)";
     }
 
     Settings migrated(path);
@@ -100,10 +101,30 @@ TEST(SettingsTest, migratesToolbarOnceAndPersistsLaterSelections) {
     Settings reopened(path);
     EXPECT_TRUE(reopened.load());
     EXPECT_EQ(reopened.getSelectedToolbar(), "Keyboard");
-    reopened.setSelectedToolbar("Custom Notes");
+    reopened.setSelectedToolbar("Portrait");
 
+    // Once migrated, a later choice (even the old default) is kept.
     Settings customized(path);
     EXPECT_TRUE(customized.load());
-    EXPECT_EQ(customized.getSelectedToolbar(), "Custom Notes");
+    EXPECT_EQ(customized.getSelectedToolbar(), "Portrait");
+    fs::remove_all(folder);
+}
+
+TEST(SettingsTest, upgradeKeepsAnExplicitlyChosenLayout) {
+    auto* dir = g_dir_make_tmp("xournalpp-keyboard-settings-XXXXXX", nullptr);
+    ASSERT_NE(dir, nullptr);
+    const fs::path folder(dir);
+    g_free(dir);
+    const auto path = folder / "settings.xml";
+    {
+        std::ofstream legacy(path);
+        legacy << R"(<settings><property name="selectedToolbar" value="Custom Notes"/>)"
+                  R"(<property name="menubarVisible" value="true"/></settings>)";
+    }
+
+    Settings upgraded(path);
+    EXPECT_TRUE(upgraded.load());
+    EXPECT_EQ(upgraded.getSelectedToolbar(), "Custom Notes");
+    EXPECT_TRUE(upgraded.isMenubarVisible());
     fs::remove_all(folder);
 }

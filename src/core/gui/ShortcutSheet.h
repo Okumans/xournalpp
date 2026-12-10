@@ -33,5 +33,6 @@ private:
 
     GtkWidget* popover = nullptr;
     GtkWidget* entry = nullptr;
+    GtkWidget* scroller = nullptr;
     GtkWidget* flow = nullptr;
 };

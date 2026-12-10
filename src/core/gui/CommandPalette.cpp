@@ -1,6 +1,7 @@
 #include "CommandPalette.h"
 
 #include <algorithm>
+#include <cstring>
 #include <string>
 
 #include <glib/gi18n.h>
@@ -14,9 +15,39 @@ std::vector<std::string>& recentCommands() {
     return recent;
 }
 
+/// Words people search for that the menu label does not contain (task words, not translations).
+auto aliasesFor(const xoj::menu::MenuCommand& c) -> std::string {
+    const auto& a = c.action;
+    if (a == "win.new-page-before" || a == "win.new-page-after" || a == "win.new-page-at-end" ||
+        a == "win.duplicate-page") {
+        return "insert add page";
+    }
+    if (a == "win.export-as-pdf") {
+        return "save pdf";
+    }
+    if (c.path.find("Recent") != std::string::npos && c.action.find("clear") == std::string::npos) {
+        return "reopen recent open";  // the files themselves, not "Clear list"
+    }
+    return {};
+}
+
+auto tokenCount(const std::string& q) -> int {
+    int n = 0;
+    bool inTok = false;
+    for (char ch: q) {
+        if (ch == ' ') {
+            inTok = false;
+        } else if (!inTok) {
+            inTok = true;
+            ++n;
+        }
+    }
+    return n;
+}
+
 auto isRecentFileEntry(const xoj::menu::MenuCommand& c) -> bool {
     // Checked before and after recent files are relabelled with the "Recent file" path.
-    return c.path.find("Recent Documents") != std::string::npos || c.path == _("Recent file");
+    return c.path.find("Recent Documents") != std::string::npos || c.path.starts_with(_("Recent file"));
 }
 
 auto rowIndex(GtkListBoxRow* row) -> int {
@@ -99,11 +130,9 @@ CommandPalette::CommandPalette(GtkWindow* window, GtkWidget* anchor, std::functi
                      this);
     g_signal_connect(entry, "activate", G_CALLBACK(+[](GtkSearchEntry*, gpointer self) {
                          auto* p = static_cast<CommandPalette*>(self);
+                         // Enter runs the selected row only; with no confident match nothing is preselected.
                          GtkListBoxRow* row = gtk_list_box_get_selected_row(GTK_LIST_BOX(p->list));
-                         if (!row || !gtk_widget_get_child_visible(GTK_WIDGET(row))) {
-                             row = p->firstVisibleRow();
-                         }
-                         if (row) {
+                         if (row && gtk_widget_get_child_visible(GTK_WIDGET(row))) {
                              p->activateRow(row);
                          }
                      }),
@@ -224,7 +253,13 @@ void CommandPalette::rebuild() {
                 label = label.substr(dot + 2);
             }
             if (auto slash = label.rfind('/'); slash != std::string::npos) {
-                c.path = _("Recent file");
+                // Same-name files in different folders must be told apart (and found by folder): show the
+                // folder, with the home directory abbreviated, after "Recent file".
+                std::string folder = label.substr(0, slash);
+                if (const char* home = g_get_home_dir(); home && folder.starts_with(home)) {
+                    folder = "~" + folder.substr(std::strlen(home));
+                }
+                c.path = std::string(_("Recent file")) + " · " + folder;
                 c.label = label.substr(slash + 1);
             }
         }
@@ -258,6 +293,10 @@ void CommandPalette::rebuild() {
         gtk_widget_set_hexpand(path, true);
         gtk_widget_add_css_class(path, "dim-label");
         gtk_widget_add_css_class(path, "caption");
+        if (isRecentFileEntry(cmd)) {
+            // Keep the distinguishing end of a long folder visible.
+            gtk_label_set_ellipsize(GTK_LABEL(path), PANGO_ELLIPSIZE_START);
+        }
         gtk_box_append(GTK_BOX(row), path);
 
         gtk_box_append(GTK_BOX(row), xoj::menu::makeKeyCaps(xoj::menu::acceleratorKeys(app, cmd.detailedAction)));
@@ -278,6 +317,14 @@ void CommandPalette::refilter() {
         int s = xoj::menu::fuzzyScore(query, c.label);
         int sp = xoj::menu::fuzzyScore(query, c.path + " " + c.label);
         scores[i] = s >= 0 ? s * 2 : (sp >= 0 ? sp : -1);
+        // Task aliases ("insert page", "reopen") rank like label hits, but only when every word is a real
+        // substring: loose letter-by-letter matches against alias words would only add noise.
+        if (const std::string aliases = aliasesFor(c); !aliases.empty() && !query.empty()) {
+            const int sa = xoj::menu::fuzzyScore(query, c.label + " " + aliases);
+            if (sa >= 100 * tokenCount(query)) {
+                scores[i] = std::max(scores[i], sa * 2);
+            }
+        }
         if (query.empty()) {
             // Empty query: recently run commands first, then the menu in order; recent-file maintenance stays
             // out of the way until searched for.
@@ -296,8 +343,17 @@ void CommandPalette::refilter() {
     GtkListBoxRow* first = firstVisibleRow();
     gtk_widget_set_visible(empty, first == nullptr);
     gtk_widget_set_visible(scroller, first != nullptr);
+    gtk_list_box_unselect_all(GTK_LIST_BOX(list));
     if (first) {
-        gtk_list_box_select_row(GTK_LIST_BOX(list), first);
+        // Preselect (so Enter runs it) only a confident match: a whole-word hit or a tight abbreviation like
+        // "shw tlbr". A loose letter-by-letter match ("reopen" -> "very fine") is listed, not preselected;
+        // Ctrl+N or Down still selects it.
+        const int idx = rowIndex(first);
+        const int tokens = std::max(1, tokenCount(query));
+        const bool confident = query.empty() || (idx >= 0 && scores[static_cast<size_t>(idx)] >= 2 * 40 * tokens);
+        if (confident) {
+            gtk_list_box_select_row(GTK_LIST_BOX(list), first);
+        }
         gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller)), 0);
     }
 }

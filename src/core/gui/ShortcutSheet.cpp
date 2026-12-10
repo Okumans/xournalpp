@@ -1,5 +1,7 @@
 #include "ShortcutSheet.h"
 
+#include <algorithm>
+
 #include <map>
 #include <string>
 #include <vector>
@@ -98,13 +100,12 @@ ShortcutSheet::ShortcutSheet(GtkWindow* window, GtkWidget* anchor, std::function
     gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(flow), 3);
     gtk_widget_set_valign(flow, GTK_ALIGN_START);
 
-    GtkWidget* scroller = gtk_scrolled_window_new();
+    scroller = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroller), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     // A permanent scrollbar is the cue that more groups follow below the fold.
     gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(scroller), false);
-    gtk_widget_set_size_request(scroller, 860, -1);
     gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroller), true);
-    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroller), 540);
+    // Width and height are fitted to the window on every open() (one column in narrow windows).
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), flow);
     gtk_box_append(GTK_BOX(box), scroller);
 
@@ -134,6 +135,14 @@ ShortcutSheet::~ShortcutSheet() {
 
 void ShortcutSheet::open() {
     rebuild();
+    // Fit the window: a popover larger than the window cannot be shown on some backends (e.g. an 800px display).
+    const int winW = gtk_widget_get_width(GTK_WIDGET(window));
+    const int winH = gtk_widget_get_height(GTK_WIDGET(window));
+    const int width = std::clamp(winW - 48, 280, 860);
+    const int height = std::clamp(winH - 180, 160, 540);
+    gtk_widget_set_size_request(scroller, width, -1);
+    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroller), height);
+    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(flow), width < 600 ? 1 : 3);
     gtk_editable_set_text(GTK_EDITABLE(entry), "");
     gtk_popover_popup(GTK_POPOVER(popover));
     gtk_widget_grab_focus(entry);
