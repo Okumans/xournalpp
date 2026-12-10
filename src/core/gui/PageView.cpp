@@ -188,6 +188,7 @@ auto XojPageView::searchTextOnPage(const std::string& text, size_t index, size_t
 void XojPageView::endText() {
     if (this->textEditor) {
         this->textEditor.reset();
+        this->xournal->getControl()->setStatusTextEditing(false);
         this->xournal->getCursor()->setSmartSelectText(false);
     }
 }
@@ -209,6 +210,7 @@ void XojPageView::startText(double x, double y) {
     if (this->textEditor == nullptr) {
         this->textEditor = std::make_unique<TextEditor>(xournal->getControl(), page, xournal->getWidget(), x, y);
         this->overlayViews.emplace_back(std::make_unique<xoj::view::TextEditionView>(this->textEditor.get(), this));
+        this->xournal->getControl()->setStatusTextEditing(true);
     }
     this->xournal->getCursor()->setSmartSelectText(true);
 }

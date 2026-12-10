@@ -387,14 +387,6 @@ struct ActionProperties<Action::SET_COLUMNS_OR_ROWS> {
 };
 
 template <>
-struct ActionProperties<Action::MANAGE_TOOLBAR> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->manageToolbars(); }
-};
-template <>
-struct ActionProperties<Action::CUSTOMIZE_TOOLBAR> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->customizeToolbars(); }
-};
-template <>
 struct ActionProperties<Action::SHOW_MENUBAR> {
     using state_type = bool;
     static state_type initialState(Control* ctrl) { return ctrl->getSettings()->isMenubarVisible(); }

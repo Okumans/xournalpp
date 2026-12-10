@@ -24,7 +24,6 @@
 #include "gui/GladeGui.h"                               // for GladeGui
 #include "gui/PdfFloatingToolbox.h"                     // for PdfFloatingToolbox
 #include "gui/SearchBar.h"                              // for SearchBar
-#include "gui/ToolitemDragDrop.h"                       // for XOJ_TYPE_TOOL_ITEM_DRAG_DATA
 #include "gui/inputdevices/InputEvents.h"               // for INPUT_DEVICE_TOUCHSCREEN
 #include "gui/menus/menubar/Menubar.h"                  // for Menubar
 #include "gui/menus/menubar/ToolbarSelectionSubmenu.h"  // for ToolbarSelectionSubmenu
@@ -229,6 +228,7 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
 GMenuModel* MainWindow::getMenuModel() const { return menubar->getModel(); }
 
 MainWindow::~MainWindow() {
+    control->detachStatusLine();
     disconnectSurfaceMonitor();
     // AdwStyleManager outlives a window; its callbacks must not retain a dead window.
     g_signal_handlers_disconnect_by_data(adw_style_manager_get_default(), this);
@@ -374,15 +374,7 @@ void MainWindow::setGtkTouchscreenScrollingEnabled(bool enabled) {
 auto MainWindow::getLayout() const -> Layout* { return this->xournal->getLayout(); }
 
 auto MainWindow::dropAcceptCallback(GtkDropTarget* /*target*/, GdkDrop* drop, MainWindow* /*win*/) -> gboolean {
-    // Ignore internal drags (including toolbar customization drags)
-    if (gdk_drop_get_drag(drop) != nullptr) {
-        return FALSE;
-    }
-    GdkContentFormats* formats = gdk_drop_get_formats(drop);
-    if (formats && gdk_content_formats_contain_gtype(formats, XOJ_TYPE_TOOL_ITEM_DRAG_DATA)) {
-        return FALSE;
-    }
-    return TRUE;
+    return gdk_drop_get_drag(drop) == nullptr;
 }
 
 auto MainWindow::dropReceivedCallback(GtkDropTarget* /*target*/, const GValue* value, double /*x*/, double /*y*/,

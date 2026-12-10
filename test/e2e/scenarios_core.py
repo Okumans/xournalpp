@@ -32,8 +32,8 @@ def launch_blank(t):
         t.check(abs(w - 800) <= 2 and abs(h - 480) <= 2, "fixture page 800x480pt renders at 1:1 (zoom 100%)", f"{w}x{h}")
     bar = region(img, 0, 0, 1280, 100)
     t.check(int((bar.sum(axis=2) < 600).sum()) > 400, "menubar + toolbars rendered (dark glyph pixels present)", "")
-    status = region(img, 0, 655, 1280, 720)
-    t.check(int((status.sum(axis=2) < 600).sum()) > 100, "bottom bar (page / layer / zoom) rendered", "")
+    status = region(img, 0, 692, 1280, 720)
+    t.check(int((status.sum(axis=2) < 600).sum()) > 100, "status line rendered below the layout toolbar")
 
 
 @scenario("app.no_client_side_decorations", "app")
@@ -214,42 +214,24 @@ def settings_dialog(t):
     t.snap("closed")
 
 
-@scenario("dialog.toolbar_customize_opens", "dialogs")
-def toolbar_customize(t):
-    t.start()
-    before = t.frame()
-    t.menu_open("Edit")
-    t.click(110, 602)  # Toolbars (submenu)
-    t.settle(timeout=2, quiet=0.15)
-    t.snap("toolbars-submenu")
-    t.check(frame_diff(before, t.frame()) > 20000, "Edit > Toolbars opens the toolbar-layout submenu")
-    before2 = t.frame()
-    t.click(363, 693)  # Customize
-    shown = wait_dialog(t, before2, timeout=6, min_px=15000)
-    t.snap("customize-dialog")
-    t.check(bool(shown), "Edit > Toolbars > Customize opens the customize dialog")
-    t.check(t.alive(), "application alive with the customize dialog open")
-    t.key("Escape")
-    t.settle(timeout=3)
-
-
 @scenario("toolbar.switch_layout", "dialogs")
 def toolbar_switch(t):
     t.start()
     before = t.frame()
-    t.menu_open("Edit")
-    t.click(110, 602)
+    t.menu_open("View")
+    t.click(153, 486)
     t.settle(timeout=2, quiet=0.15)
-    t.click(370, 424)  # "Xournal++" layout
+    t.snap("toolbars-submenu")
+    t.click(370, 502)  # "Xournal++" layout
     t.settle(timeout=3)
     after = t.settle()
     t.snap("xournalpp-layout")
     t.check(frame_diff(before[:106], after[:106]) > 3000, "selecting another toolbar layout re-renders the toolbars")
     # switch to the empty toolbar
-    t.menu_open("Edit")
-    t.click(110, 602)
+    t.menu_open("View")
+    t.click(153, 486)
     t.settle(timeout=2, quiet=0.15)
-    t.click(370, 616)  # "Empty Toolbar"
+    t.click(370, 694)  # "Empty Toolbar"
     t.settle(timeout=3)
     empty = t.settle()
     t.snap("empty-toolbar")

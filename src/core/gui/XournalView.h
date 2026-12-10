@@ -168,7 +168,6 @@ public:
     void onSettingsChanged();
     bool isSpacePanHeld() const { return spacePanHeld; }
     void releaseSpacePan();
-    void showWidthIndicator(double width);
 
 private:
     void fireZoomChanged();
@@ -197,8 +196,6 @@ private:
 
     xoj::util::WidgetSPtr widget;
     bool spacePanHeld = false;
-    GtkWidget* widthPopover = nullptr;
-    guint widthPopoverTimeout = 0;
 
     std::vector<std::unique_ptr<XojPageView>> viewPages;
 

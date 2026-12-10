@@ -774,6 +774,7 @@ private:
      *  The selected Toolbar name
      */
     std::string selectedToolbar;
+    bool keyboardLayoutMigrated = false;
 
     /**
      *  The last saved folder

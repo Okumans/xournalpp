@@ -43,7 +43,7 @@ WIN_PATH = APP_PATH + "/window/1"
 
 
 # ----------------------------------------------------------------------------------------------------------------
-# UI geometry of the default toolbar layout at 1280x720 (cage headless output). The layout is deterministic in this
+# UI geometry of the Portrait toolbar fixture at 1280x720 (cage headless output). The layout is deterministic in this
 # environment; dropdown popover items are listed relative to the screen. Calibrated from screenshots.
 # ----------------------------------------------------------------------------------------------------------------
 TB = {
@@ -61,7 +61,7 @@ TB = {
     "size_fine": (877, 83), "size_medium": (913, 83), "size_thick": (949, 83), "fill": (992, 83),
     "black": (1035, 83), "green": (1071, 83), "cyan": (1107, 83), "lime": (1143, 83), "blue": (1179, 83),
     "gray": (1215, 83), "red": (1251, 83),
-    "layer_dd": (318, 685), "zoom100": (1025, 685), "zoom_fit": (1061, 685), "zoom_out": (1097, 685),
+    "layer_dd": (318, 657), "zoom100": (1025, 657), "zoom_fit": (1061, 657), "zoom_out": (1097, 657),
 }
 # dropdown popover entries: (x, y)
 DD = {
@@ -615,14 +615,16 @@ class T:
             "defaultSaveName": "e2e",
             "showSidebar": "false",
             "maximized": "true",
+            "selectedToolbar": "Portrait",
+            "keyboardLayoutMigrated": "true",
         }
         if extra:
             props.update(extra)
-        body = "\n".join(f'  <property name="{k}" value="{v}"/>' for k, v in props.items())
+        body = "\n".join(f'  <property name="{k}" value="{v}"/>' for k, v in props.items() if v is not None)
         return f'<?xml version="1.0" encoding="UTF-8"?>\n<settings>\n{body}\n</settings>\n'
 
     def launch(self, doc: str | Path | None = None, args=(), settings: dict | None = None, wait=True,
-               extra_env: dict | None = None, plugins: list | None = None, timeout=40):
+               extra_env: dict | None = None, plugins: list | None = None, timeout=40, keep_settings=False):
         """Start a fresh xournalpp with throw-away XDG dirs. Returns once the window is mapped."""
         for sub in ("config", "data", "cache", "state"):
             (self.xdg / sub).mkdir(parents=True, exist_ok=True)
@@ -631,7 +633,8 @@ class T:
         s = dict(settings or {})
         if plugins:
             s["pluginEnabled"] = ",".join(str(self.sess.build_dir / "plugins" / pl) for pl in plugins)
-        (cfg / "settings.xml").write_text(self.settings_xml(s))
+        if not keep_settings:
+            (cfg / "settings.xml").write_text(self.settings_xml(s))
         env = dict(self.sess.base_env, XDG_CONFIG_HOME=str(self.xdg / "config"), XDG_DATA_HOME=str(self.xdg / "data"),
                    XDG_CACHE_HOME=str(self.xdg / "cache"), XDG_STATE_HOME=str(self.xdg / "state"),
                    GTK_A11Y="none", G_MESSAGES_DEBUG="", HOME=str(self.work / "home"))
