@@ -154,76 +154,29 @@
               <object class="AdwToastOverlay" id="toastOverlay">
                 <property name="name">toastOverlay</property>
                 <property name="child">
-                  <object class="AdwOverlaySplitView" id="splitView">
-                    <property name="name">splitView</property>
-                    <property name="show-sidebar">True</property>
-                    <property name="sidebar">
-                      <object class="GtkBox" id="sidebar">
-                        <property name="name">sidebar</property>
+                  <object class="GtkOverlay" id="mainOverlay">
+                    <property name="name">mainOverlay</property>
+                    <property name="hexpand">True</property>
+                    <property name="vexpand">True</property>
+                    <property name="child">
+                      <object class="GtkBox" id="mainBox">
+                        <property name="name">mainBox</property>
                         <property name="orientation">vertical</property>
-                        <child>
-                          <object class="GtkBox">
-                            <style>
-                              <class name="inline-toolbar"/>
-                            </style>
-                            <child>
-                              <object class="GtkBox" id="bxSidebarTopActions">
-                                <style>
-                                  <class name="linked"/>
-                                </style>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="GtkSeparator">
-                                <property name="hexpand">True</property>
-                                <property name="orientation">vertical</property>
-                                <style>
-                                  <class name="spacer"/>
-                                </style>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="GtkButton" id="buttonCloseSidebar">
-                                <property name="name">buttonCloseSidebar</property>
-                                <property name="focusable">True</property>
-                                <property name="action-name">win.show-sidebar</property>
-                                <property name="has-frame">False</property>
-                                <child>
-                                  <object class="GtkImage" id="image8">
-                                    <property name="icon-name">window-close-symbolic</property>
-                                  </object>
-                                </child>
-                              </object>
-                            </child>
-                          </object>
-                        </child>
-                        <child>
-                          <object class="GtkBox" id="sidebarContents">
-                            <property name="name">sidebarContents</property>
-                            <property name="orientation">vertical</property>
-                            <property name="vexpand">True</property>
-                          </object>
-                        </child>
-                      </object>
-                    </property>
-                    <property name="content">
-                      <object class="GtkOverlay" id="mainOverlay">
-                        <property name="name">mainOverlay</property>
                         <property name="hexpand">True</property>
                         <property name="vexpand">True</property>
-                        <property name="child">
-                          <object class="GtkBox" id="mainBox">
-                            <property name="name">mainBox</property>
-                            <property name="orientation">vertical</property>
+                        <child>
+                          <object class="GtkBox" id="mainContainerBox">
+                            <property name="name">mainContainerBox</property>
+                            <property name="orientation">horizontal</property>
                             <property name="hexpand">True</property>
                             <property name="vexpand">True</property>
                             <child>
-                              <object class="GtkBox" id="mainContainerBox">
-                                <property name="name">mainContainerBox</property>
-                                <property name="orientation">horizontal</property>
-                                <property name="hexpand">True</property>
-                                <property name="vexpand">True</property>
-                                <child>
+                              <object class="GtkScrolledWindow">
+                                <property name="visible" bind-source="tbLeft1" bind-property="visible" bind-flags="sync-create"/>
+                                <property name="hscrollbar-policy">never</property>
+                                <property name="vscrollbar-policy">automatic</property>
+                                <property name="overlay-scrolling">True</property>
+                                <property name="child">
                                   <object class="GtkBox" id="tbLeft1">
                                     <property name="name">tbLeft1</property>
                                     <property name="orientation">vertical</property>
@@ -231,8 +184,16 @@
                                       <class name="toolbar"/>
                                     </style>
                                   </object>
-                                </child>
-                                <child>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkScrolledWindow">
+                                <property name="visible" bind-source="tbLeft2" bind-property="visible" bind-flags="sync-create"/>
+                                <property name="hscrollbar-policy">never</property>
+                                <property name="vscrollbar-policy">automatic</property>
+                                <property name="overlay-scrolling">True</property>
+                                <property name="child">
                                   <object class="GtkBox" id="tbLeft2">
                                     <property name="name">tbLeft2</property>
                                     <property name="orientation">vertical</property>
@@ -240,23 +201,81 @@
                                       <class name="toolbar"/>
                                     </style>
                                   </object>
-                                </child>
-                                <child>
-                                  <object class="GtkBox" id="mainContentContainer">
-                                    <property name="hexpand">True</property>
-                                    <property name="vexpand">True</property>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwOverlaySplitView" id="splitView">
+                                <property name="name">splitView</property>
+                                <property name="show-sidebar">True</property>
+                                <property name="hexpand">True</property>
+                                <property name="vexpand">True</property>
+                                <property name="sidebar">
+                                  <object class="GtkBox" id="sidebar">
+                                    <property name="name">sidebar</property>
                                     <property name="orientation">vertical</property>
                                     <child>
-                                      <object class="GtkBox" id="boxContents">
-                                        <property name="name">boxContents</property>
+                                      <object class="GtkBox">
+                                        <style>
+                                          <class name="inline-toolbar"/>
+                                        </style>
+                                        <child>
+                                          <object class="GtkBox" id="bxSidebarTopActions">
+                                            <style>
+                                              <class name="linked"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                        <child>
+                                          <object class="GtkSeparator">
+                                            <property name="hexpand">True</property>
+                                            <property name="orientation">vertical</property>
+                                            <style>
+                                              <class name="spacer"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                        <child>
+                                          <object class="GtkButton" id="buttonCloseSidebar">
+                                            <property name="name">buttonCloseSidebar</property>
+                                            <property name="focusable">True</property>
+                                            <property name="action-name">win.show-sidebar</property>
+                                            <property name="has-frame">False</property>
+                                            <child>
+                                              <object class="GtkImage" id="image8">
+                                                <property name="icon-name">window-close-symbolic</property>
+                                              </object>
+                                            </child>
+                                          </object>
+                                        </child>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkBox" id="sidebarContents">
+                                        <property name="name">sidebarContents</property>
                                         <property name="orientation">vertical</property>
-                                        <property name="hexpand">True</property>
                                         <property name="vexpand">True</property>
                                       </object>
                                     </child>
                                   </object>
-                                </child>
-                                <child>
+                                </property>
+                                <property name="content">
+                                  <object class="GtkBox" id="boxContents">
+                                    <property name="name">boxContents</property>
+                                    <property name="orientation">vertical</property>
+                                    <property name="hexpand">True</property>
+                                    <property name="vexpand">True</property>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkScrolledWindow">
+                                <property name="visible" bind-source="tbRight1" bind-property="visible" bind-flags="sync-create"/>
+                                <property name="hscrollbar-policy">never</property>
+                                <property name="vscrollbar-policy">automatic</property>
+                                <property name="overlay-scrolling">True</property>
+                                <property name="child">
                                   <object class="GtkBox" id="tbRight1">
                                     <property name="name">tbRight1</property>
                                     <property name="orientation">vertical</property>
@@ -264,8 +283,16 @@
                                       <class name="toolbar"/>
                                     </style>
                                   </object>
-                                </child>
-                                <child>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkScrolledWindow">
+                                <property name="visible" bind-source="tbRight2" bind-property="visible" bind-flags="sync-create"/>
+                                <property name="hscrollbar-policy">never</property>
+                                <property name="vscrollbar-policy">automatic</property>
+                                <property name="overlay-scrolling">True</property>
+                                <property name="child">
                                   <object class="GtkBox" id="tbRight2">
                                     <property name="name">tbRight2</property>
                                     <property name="orientation">vertical</property>
@@ -273,85 +300,85 @@
                                       <class name="toolbar"/>
                                     </style>
                                   </object>
-                                </child>
+                                </property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox" id="searchBar">
+                            <property name="name">searchBar</property>
+                            <property name="visible">False</property>
+                            <property name="orientation">vertical</property>
+                            <child>
+                              <object class="GtkSeparator" id="separator1">
+                                <property name="name">separator1</property>
                               </object>
                             </child>
                             <child>
-                              <object class="GtkBox" id="searchBar">
-                                <property name="name">searchBar</property>
-                                <property name="visible">False</property>
-                                <property name="orientation">vertical</property>
+                              <object class="GtkBox" id="searchToolbar">
+                                <property name="name">searchToolbar</property>
+                                <property name="orientation">horizontal</property>
+                                <property name="spacing">6</property>
+                                <property name="margin-start">6</property>
+                                <property name="margin-end">6</property>
+                                <property name="margin-top">2</property>
+                                <property name="margin-bottom">2</property>
+                                <style>
+                                  <class name="toolbar"/>
+                                </style>
                                 <child>
-                                  <object class="GtkSeparator" id="separator1">
-                                    <property name="name">separator1</property>
+                                  <object class="GtkBox" id="box3">
+                                    <property name="margin-end">12</property>
+                                    <style>
+                                      <class name="linked"/>
+                                    </style>
+                                    <child>
+                                      <object class="GtkSearchEntry" id="searchTextField">
+                                        <property name="name">searchTextField</property>
+                                        <property name="hexpand">True</property>
+                                        <property name="focusable">True</property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkButton" id="btSearchBack">
+                                        <property name="name">btSearchBack</property>
+                                        <property name="tooltip-text" translatable="yes">Find previous occurrence of the search string</property>
+                                        <child>
+                                          <object class="GtkImage" id="image3">
+                                            <property name="icon-name">go-up-symbolic</property>
+                                          </object>
+                                        </child>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkButton" id="btSearchForward">
+                                        <property name="name">btSearchForward</property>
+                                        <property name="tooltip-text" translatable="yes">Find next occurrence of the search string</property>
+                                        <child>
+                                          <object class="GtkImage" id="image4">
+                                            <property name="icon-name">go-down-symbolic</property>
+                                          </object>
+                                        </child>
+                                      </object>
+                                    </child>
                                   </object>
                                 </child>
                                 <child>
-                                  <object class="GtkBox" id="searchToolbar">
-                                    <property name="name">searchToolbar</property>
-                                    <property name="orientation">horizontal</property>
-                                    <property name="spacing">6</property>
-                                    <property name="margin-start">6</property>
-                                    <property name="margin-end">6</property>
-                                    <property name="margin-top">2</property>
-                                    <property name="margin-bottom">2</property>
-                                    <style>
-                                      <class name="toolbar"/>
-                                    </style>
+                                  <object class="GtkLabel" id="lbSearchState">
+                                    <property name="name">lbSearchState</property>
+                                    <property name="hexpand">True</property>
+                                    <property name="ellipsize">end</property>
+                                    <property name="xalign">0</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkButton" id="buttonCloseSearch">
+                                    <property name="name">buttonCloseSearch</property>
+                                    <property name="has-frame">False</property>
                                     <child>
-                                      <object class="GtkBox" id="box3">
-                                        <property name="margin-end">12</property>
-                                        <style>
-                                          <class name="linked"/>
-                                        </style>
-                                        <child>
-                                          <object class="GtkSearchEntry" id="searchTextField">
-                                            <property name="name">searchTextField</property>
-                                            <property name="hexpand">True</property>
-                                            <property name="focusable">True</property>
-                                          </object>
-                                        </child>
-                                        <child>
-                                          <object class="GtkButton" id="btSearchBack">
-                                            <property name="name">btSearchBack</property>
-                                            <property name="tooltip-text" translatable="yes">Find previous occurrence of the search string</property>
-                                            <child>
-                                              <object class="GtkImage" id="image3">
-                                                <property name="icon-name">go-up-symbolic</property>
-                                              </object>
-                                            </child>
-                                          </object>
-                                        </child>
-                                        <child>
-                                          <object class="GtkButton" id="btSearchForward">
-                                            <property name="name">btSearchForward</property>
-                                            <property name="tooltip-text" translatable="yes">Find next occurrence of the search string</property>
-                                            <child>
-                                              <object class="GtkImage" id="image4">
-                                                <property name="icon-name">go-down-symbolic</property>
-                                              </object>
-                                            </child>
-                                          </object>
-                                        </child>
-                                      </object>
-                                    </child>
-                                    <child>
-                                      <object class="GtkLabel" id="lbSearchState">
-                                        <property name="name">lbSearchState</property>
-                                        <property name="hexpand">True</property>
-                                        <property name="ellipsize">end</property>
-                                        <property name="xalign">0</property>
-                                      </object>
-                                    </child>
-                                    <child>
-                                      <object class="GtkButton" id="buttonCloseSearch">
-                                        <property name="name">buttonCloseSearch</property>
-                                        <property name="has-frame">False</property>
-                                        <child>
-                                          <object class="GtkImage" id="image2">
-                                            <property name="icon-name">window-close-symbolic</property>
-                                          </object>
-                                        </child>
+                                      <object class="GtkImage" id="image2">
+                                        <property name="icon-name">window-close-symbolic</property>
                                       </object>
                                     </child>
                                   </object>
@@ -359,7 +386,7 @@
                               </object>
                             </child>
                           </object>
-                        </property>
+                        </child>
                       </object>
                     </property>
                   </object>

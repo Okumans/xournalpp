@@ -2,6 +2,7 @@
 
 #include <algorithm>  // for std::replace
 
+#include "gui/toolbarMenubar/ToolbarIcon.h"
 #include "plugin/Plugin.h"  // for ToolbarPlaceholderEntry
 
 #include "config-features.h"
@@ -77,7 +78,7 @@ void PluginPlaceholderLabel::setText(std::string text) {
 auto PluginPlaceholderLabel::getToolDisplayName() const -> std::string { return this->t->description; }
 
 auto PluginPlaceholderLabel::getNewToolIcon() const -> GtkWidget* {
-    return gtk_image_new_from_icon_name("dialog-information");
+    return xoj::toolbar::newToolbarIcon("dialog-information");
 }
 
 #endif /* ENABLE_PLUGINS */

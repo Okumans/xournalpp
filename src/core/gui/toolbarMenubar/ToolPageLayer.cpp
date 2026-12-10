@@ -10,11 +10,12 @@
 #include "enums/Action.enum.h"                    // for Action
 #include "gui/IconNameHelper.h"                   // for IconNameHelper
 #include "gui/toolbarMenubar/AbstractToolItem.h"  // for AbstractToolItem
-#include "model/PageRef.h"                        // for PageRef
-#include "model/XojPage.h"                        // for XojPage
-#include "util/glib_casts.h"                      // for closure_notify_cb
-#include "util/i18n.h"                            // for _
-#include "util/raii/PangoSPtr.h"                  // for PangoAttrListSPtr
+#include "gui/toolbarMenubar/ToolbarIcon.h"
+#include "model/PageRef.h"        // for PageRef
+#include "model/XojPage.h"        // for XojPage
+#include "util/glib_casts.h"      // for closure_notify_cb
+#include "util/i18n.h"            // for _
+#include "util/raii/PangoSPtr.h"  // for PangoAttrListSPtr
 
 
 class ShowLayerEntry final {
@@ -262,7 +263,9 @@ ToolPageLayer::~ToolPageLayer() = default;
 
 auto ToolPageLayer::getToolDisplayName() const -> std::string { return _("Layer Combo"); }
 
-auto ToolPageLayer::getNewToolIcon() const -> GtkWidget* { return gtk_image_new_from_icon_name(this->iconName.c_str()); }
+auto ToolPageLayer::getNewToolIcon() const -> GtkWidget* {
+    return xoj::toolbar::newToolbarIcon(this->iconName.c_str());
+}
 
 auto ToolPageLayer::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
     auto data = std::make_unique<InstanceData>(lc);

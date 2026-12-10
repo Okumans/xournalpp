@@ -14,6 +14,7 @@
 #include "gui/GladeGui.h"                            // for GladeGui
 #include "gui/sidebar/AbstractSidebarPage.h"         // for AbstractSidebar...
 #include "gui/sidebar/indextree/SidebarIndexPage.h"  // for SidebarIndexPage
+#include "gui/toolbarMenubar/ToolbarIcon.h"          // for setToolbarButtonIcon
 #include "model/Document.h"                          // for Document
 #include "model/XojPage.h"                           // for XojPage
 #include "pdf/base/XojPdfPage.h"                     // for XojPdfPageSPtr
@@ -47,7 +48,7 @@ void Sidebar::initTabs(GtkWidget* sidebarContents) {
         GtkWidget* btn = gtk_toggle_button_new();
         p->tabButton = btn;
 
-        gtk_button_set_icon_name(GTK_BUTTON(btn), p->getIconName().c_str());
+        xoj::toolbar::setToolbarButtonIcon(GTK_BUTTON(btn), p->getIconName().c_str());
         g_signal_connect_data(btn, "clicked", G_CALLBACK(&buttonClicked), new SidebarTabButton(this, i, p.get()),
                               xoj::util::closure_notify_cb<SidebarTabButton>, GConnectFlags(0));
         gtk_widget_set_tooltip_text(btn, p->getName().c_str());

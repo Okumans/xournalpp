@@ -2,6 +2,7 @@
 
 #include <gtk/gtk.h>
 
+#include "gui/toolbarMenubar/ToolbarIcon.h"
 #include "util/i18n.h"
 #include "util/raii/GObjectSPtr.h"  // for WidgetSPtr
 
@@ -16,4 +17,4 @@ auto SeparatorItem::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
 
 auto SeparatorItem::getToolDisplayName() const -> std::string { return _("Separator"); }
 
-auto SeparatorItem::getNewToolIcon() const -> GtkWidget* { return gtk_image_new_from_icon_name(ICON_NAME); }
+auto SeparatorItem::getNewToolIcon() const -> GtkWidget* { return xoj::toolbar::newToolbarIcon(ICON_NAME); }

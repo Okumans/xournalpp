@@ -7,6 +7,7 @@
 
 #include "control/actions/ActionDatabase.h"
 #include "gui/IconNameHelper.h"
+#include "gui/toolbarMenubar/ToolbarIcon.h"
 #include "util/glib_casts.h"
 #include "util/i18n.h"
 
@@ -69,7 +70,7 @@ struct Data {
         xoj::util::GVariantSPtr state(g_action_get_state(G_ACTION(action)), xoj::util::adopt);
         if (getGVariantValue<bool>(state.get())) {
             auto& e = (*self->entries)[s];
-            gtk_button_set_icon_name(self->button, e.icon.c_str());
+            xoj::toolbar::setToolbarButtonIcon(self->button, e.icon.c_str());
             gtk_widget_set_tooltip_text(GTK_WIDGET(self->button), e.name.c_str());
             gtk_actionable_set_action_name(GTK_ACTIONABLE(self->button), e.fullActionName.c_str());
         }
@@ -102,7 +103,7 @@ auto DrawingTypeComboToolButton::createItem(bool horizontal) -> xoj::util::Widge
         });
         const Entry& e = it == entries->end() ? (*entries)[Type::RECTANGLE] : *it;  // Select an entry by default
         gtk_actionable_set_action_name(GTK_ACTIONABLE(btn), e.fullActionName.data());
-        gtk_button_set_icon_name(GTK_BUTTON(btn), e.icon.c_str());
+        xoj::toolbar::setToolbarButtonIcon(GTK_BUTTON(btn), e.icon.c_str());
         gtk_widget_set_tooltip_text(btn, e.name.c_str());
     }
 
@@ -161,5 +162,5 @@ auto DrawingTypeComboToolButton::createItem(bool horizontal) -> xoj::util::Widge
 auto DrawingTypeComboToolButton::getToolDisplayName() const -> std::string { return this->description; }
 
 auto DrawingTypeComboToolButton::getNewToolIcon() const -> GtkWidget* {
-    return gtk_image_new_from_icon_name(iconName.c_str());
+    return xoj::toolbar::newToolbarIcon(iconName.c_str());
 }

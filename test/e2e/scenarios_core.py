@@ -285,6 +285,58 @@ def sidebar(t):
     t.check(red > 5, "the red stroke of page 2 is visible in its preview thumbnail", f"red px={red}")
 
 
+# Vertical side toolbars are taller than the window: they must scroll instead of stretching the window, and they sit
+# OUTSIDE the sidebar ([tbLeft | sidebar | canvas] and [tbLeft | canvas | sidebar]), as in the GTK3 layout.
+SIDE_TOOLBAR_INI = (
+    "[SideTest]\n"
+    "name=SideTest\n"
+    "toolbarTop1=SAVE,NEW,OPEN,SEPARATOR,PEN,HIGHLIGHTER,ERASER\n"
+    "toolbarLeft1=COLOR(1),COLOR(2),COLOR(3),COLOR(4),COLOR(5),COLOR(6),COLOR(7),COLOR(8),COLOR(9),COLOR(10),SEPARATOR,"
+    "COLOR_SELECT,ZOOM_FIT,SEPARATOR,DRAW_CIRCLE,DRAW_RECTANGLE,DRAW_ARROW,DRAW_COORDINATE_SYSTEM,GRID_SNAPPING,"
+    "SEPARATOR,PEN,HIGHLIGHTER,ERASER,TEXT,IMAGE\n"
+)
+
+
+def _side_toolbar_scenario(t, sidebar_right: bool):
+    cfg = t.xdg / "config" / "xournalpp"
+    cfg.mkdir(parents=True, exist_ok=True)
+    (cfg / "toolbar.ini").write_text(SIDE_TOOLBAR_INI)
+    t.start(settings={"showSidebar": "true", "sidebarOnRight": "true" if sidebar_right else "false",
+                      "selectedToolbar": "SideTest", "maximized": "false"})
+    img = t.settle()
+    t.snap("sidebar-right" if sidebar_right else "sidebar-left")
+    log = (t.work / "app.log").read_text(errors="replace")
+    t.check("Adwaita-WARNING" not in log and "exceeds AdwBreakpointBin" not in log,
+            "no Adwaita size warning with a tall vertical toolbar")
+    t.check(img.shape[0] == 720, "window still fits the 720px output", str(img.shape))
+    # the left toolbar column (x < 42) shows colour swatches all the way down to the bottom edge region
+    col = region(img, 0, 80, 40, 700)
+    t.check(int((col.sum(axis=2) < 600).sum()) > 400, "side toolbar is on the left edge of the window")
+    white = lambda r: int(((r[..., 0] > 253) & (r[..., 1] > 253) & (r[..., 2] > 253)).sum())
+    t.check(white(region(img, 0, 110, 44, 650)) < 150, "nothing but the toolbar is left of x=44 (no sidebar swap)")
+    near = region(img, 44, 110, 120, 650)  # just right of the left toolbar
+    if sidebar_right:
+        t.check(white(near) < 200, "canvas, not the sidebar, is next to the left toolbar", f"white={white(near)}")
+        tabs = region(img, 1100, 75, 1280, 110)
+        t.check(int((tabs.sum(axis=2) < 500).sum()) > 60, "sidebar tab row is on the right edge")
+        bottom = region(img, 1100, 670, 1280, 716)
+    else:
+        t.check(white(near) > 3000, "sidebar (page thumbnail) is next to the left toolbar", f"white={white(near)}")
+        bottom = region(img, 44, 670, 222, 716)
+    t.check(int((bottom.sum(axis=2) < 600).sum()) > 30,
+            "sidebar bottom action buttons are inside the window (not clipped)")
+
+
+@scenario("ui.side_toolbar_left_sidebar_left", "ui")
+def side_toolbar_sidebar_left(t):
+    _side_toolbar_scenario(t, False)
+
+
+@scenario("ui.side_toolbar_left_sidebar_right", "ui")
+def side_toolbar_sidebar_right(t):
+    _side_toolbar_scenario(t, True)
+
+
 # --------------------------------------------------------------------------------------------------------------
 @scenario("pages.add_delete_navigate", "pages")
 def pages(t):

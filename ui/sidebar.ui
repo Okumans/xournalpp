@@ -8,6 +8,9 @@
     </style>
     <child>
       <object class="GtkButton">
+        <style>
+          <class name="raised"/>
+        </style>
         <property name="action-name">win.move-page-towards-beginning</property>
         <property name="tooltip-text" translatable="yes">Swap the current page with the one above</property>
         <child>
@@ -19,6 +22,9 @@
     </child>
     <child>
       <object class="GtkButton">
+        <style>
+          <class name="raised"/>
+        </style>
         <property name="action-name">win.move-page-towards-end</property>
         <property name="tooltip-text" translatable="yes">Swap the current page with the one below</property>
         <child>
@@ -30,6 +36,9 @@
     </child>
     <child>
       <object class="GtkButton">
+        <style>
+          <class name="raised"/>
+        </style>
         <property name="action-name">win.duplicate-page</property>
         <property name="tooltip-text" translatable="yes">Insert a copy of the current page below</property>
         <child>
@@ -41,6 +50,9 @@
     </child>
     <child>
       <object class="GtkButton">
+        <style>
+          <class name="raised"/>
+        </style>
         <property name="action-name">win.delete-page</property>
         <property name="tooltip-text" translatable="yes">Delete this page</property>
         <child>
@@ -89,6 +101,9 @@
     </style>
     <child>
       <object class="GtkButton">
+        <style>
+          <class name="raised"/>
+        </style>
         <property name="action-name">win.layer-move-up</property>
         <property name="tooltip-text" translatable="yes">Swap the current layer with the one above</property>
         <child>
@@ -100,6 +115,9 @@
     </child>
     <child>
       <object class="GtkButton">
+        <style>
+          <class name="raised"/>
+        </style>
         <property name="action-name">win.layer-move-down</property>
         <property name="tooltip-text" translatable="yes">Swap the current layer with the one below</property>
         <child>
@@ -111,6 +129,9 @@
     </child>
     <child>
       <object class="GtkButton">
+        <style>
+          <class name="raised"/>
+        </style>
         <property name="action-name">win.layer-copy</property>
         <property name="tooltip-text" translatable="yes">Insert a copy of the current layer below</property>
         <child>
@@ -122,6 +143,9 @@
     </child>
     <child>
       <object class="GtkButton">
+        <style>
+          <class name="raised"/>
+        </style>
         <property name="action-name">win.layer-delete</property>
         <property name="tooltip-text" translatable="yes">Delete this layer</property>
         <child>
