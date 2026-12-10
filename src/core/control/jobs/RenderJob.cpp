@@ -31,6 +31,9 @@
 
 using xoj::util::Rectangle;
 
+// Redrawing the fringe prevents artefacts when a stroke is removed.
+static constexpr int RENDER_PADDING = 1;
+
 RenderJob::RenderJob(XojPageView* view): view(view) {}
 
 RenderJob::RenderJob(XojPageView* view, std::uint64_t preloadGeneration):
@@ -43,14 +46,6 @@ bool RenderJob::isPreload() const { return this->preloadGeneration.has_value(); 
 std::optional<std::uint64_t> RenderJob::getPreloadGeneration() const { return this->preloadGeneration; }
 
 void RenderJob::rerenderRectangle(Rectangle<double> const& rect) {
-    /**
-     * Padding seems to be necessary to prevent artefacts of most strokes.
-     * These artefacts are most pronounced when using the stroke deletion
-     * tool on ellipses, but also occur occasionally when removing regular
-     * strokes.
-     **/
-    constexpr int RENDER_PADDING = 1;
-
     Range maskRange(rect);
     maskRange.addPadding(RENDER_PADDING);
     xoj::view::Mask newMask(view->xournal->getDpiScaleFactor(), maskRange, view->xournal->getZoom(),
@@ -93,14 +88,15 @@ void RenderJob::run() {
         }
         if (sizeChanged) {
             // We do not have any control on what portion of the widget needs to be redrawn. Redraw it all.
-            Util::execInUiThread([w = view->xournal->getWidget()]() { gtk_widget_queue_draw(w); });
+            Util::execInUiThread([w = view->xournal->getWidget()]() { gtk_xournal_repaint(w); });
         } else {
             repaintPage();
         }
     } else {
         for (Rectangle<double> const& rect: rerenderRects) {
             rerenderRectangle(rect);
-            repaintPageArea(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height);
+            repaintPageArea(rect.x - RENDER_PADDING, rect.y - RENDER_PADDING, rect.x + rect.width + RENDER_PADDING,
+                            rect.y + rect.height + RENDER_PADDING);
         }
     }
 }

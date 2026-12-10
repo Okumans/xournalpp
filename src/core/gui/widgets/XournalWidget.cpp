@@ -1,9 +1,14 @@
 #include "XournalWidget.h"
 
-#include <algorithm>  // for max
-#include <cmath>      // for NAN
-#include <optional>   // for optional
-#include <vector>     // for vector
+#include <algorithm>    // for max
+#include <cmath>        // for NAN
+#include <cstdio>       // for fprintf, stderr
+#include <cstdlib>      // for getenv
+#include <deque>        // for deque
+#include <optional>     // for optional
+#include <string_view>  // for string_view
+#include <utility>      // for exchange, move
+#include <vector>       // for vector
 
 #include <cairo.h>     // for cairo_restore, cairo_save
 #include <gdk/gdk.h>   // for GdkRectangle, gdk_rectangle_intersect
@@ -21,6 +26,8 @@
 #include "gui/scroll/ScrollHandling.h"      // for ScrollHandling
 #include "util/Color.h"                     // for cairo_set_source_rgbi
 #include "util/Rectangle.h"                 // for Rectangle
+#include "util/raii/CairoWrappers.h"        // for CairoSPtr, CairoSurfaceSPtr, CairoRegionSPtr
+#include "util/raii/GObjectSPtr.h"          // for GObjectSPtr
 
 #include "config-debug.h"  // for DEBUG_DRAW_WIDGET
 
@@ -43,6 +50,136 @@ static void gtk_xournal_dispose(GObject* object);
 static void gtk_xournal_set_property(GObject* object, guint prop_id, const GValue* value, GParamSpec* pspec);
 static void gtk_xournal_get_property(GObject* object, guint prop_id, GValue* value, GParamSpec* pspec);
 
+// Viewport tiles cache the composited canvas, including effects such as the highlighter's multiply
+// operator and the text cursor's difference operator. Both need to see the underlying page pixels.
+struct GtkXournalTileCache {
+    static constexpr int tileSize = 128;
+
+    int width = 0;
+    int height = 0;
+    int scale = 0;
+    double scrollX = 0;
+    double scrollY = 0;
+    bool fullRepaint = false;
+    xoj::util::CairoRegionSPtr damage{cairo_region_create(), xoj::util::adopt};
+    std::vector<xoj::util::GObjectSPtr<GdkTexture>> tiles;
+};
+
+struct GtkXournalPerfState {
+    struct MotionSample {
+        gint64 dispatchUs;
+        gint64 eventUs;
+        gint64 handlerUs;
+    };
+
+    struct Frame {
+        gint64 counter = 0;
+        gint64 startUs = 0;
+        gint64 snapshotStartUs = 0;
+        gint64 snapshotEndUs = 0;
+        gint64 afterPaintUs = 0;
+        int width = 0;
+        int height = 0;
+        int scale = 1;
+        size_t pages = 0;
+        size_t texturesUpdated = 0;
+        gint64 rasterPixels = 0;
+        const char* renderer = "unknown";
+        std::vector<MotionSample> motion;
+    };
+
+    GdkFrameClock* clock = nullptr;
+    Frame frame;
+    std::vector<MotionSample> motion;
+    std::deque<Frame> pendingFrames;
+    bool wayland = false;
+
+    void flushCompleted(bool force = false) {
+        while (!pendingFrames.empty()) {
+            const auto& f = pendingFrames.front();
+            auto* timings = gdk_frame_clock_get_timings(clock, f.counter);
+            if (!force && timings && !gdk_frame_timings_get_complete(timings) && pendingFrames.size() <= 8) {
+                break;
+            }
+
+            const gint64 actualUs = timings ? gdk_frame_timings_get_presentation_time(timings) : 0;
+            const gint64 predictedUs = timings ? gdk_frame_timings_get_predicted_presentation_time(timings) : 0;
+            const gint64 presentUs = actualUs > 0 ? actualUs : predictedUs;
+            std::fprintf(stderr,
+                         "XOJ_PERF frame=%" G_GINT64_FORMAT " w=%d h=%d scale=%d renderer=%s pages=%zu "
+                         "tex_up=%zu raster_px=%" G_GINT64_FORMAT " snap_us=%" G_GINT64_FORMAT
+                         " post_snapshot_us=%" G_GINT64_FORMAT " paint_us=%" G_GINT64_FORMAT
+                         " motion_n=%zu pres_actual=%d samples=",
+                         f.counter, f.width, f.height, f.scale, f.renderer, f.pages, f.texturesUpdated, f.rasterPixels,
+                         f.snapshotEndUs - f.snapshotStartUs, f.afterPaintUs - f.snapshotEndUs,
+                         f.afterPaintUs - f.startUs, f.motion.size(), actualUs > 0);
+            // Each sample reports event-to-present, dispatch-to-present and handler time, in microseconds.
+            for (const auto& sample: f.motion) {
+                std::fprintf(stderr, "%" G_GINT64_FORMAT ":%" G_GINT64_FORMAT ":%" G_GINT64_FORMAT ",",
+                             presentUs && sample.eventUs ? presentUs - sample.eventUs : -1,
+                             presentUs ? presentUs - sample.dispatchUs : -1, sample.handlerUs);
+            }
+            std::fputc('\n', stderr);
+            pendingFrames.pop_front();
+        }
+    }
+
+    void detachClock() {
+        if (clock) {
+            flushCompleted(true);
+            g_signal_handlers_disconnect_by_data(clock, this);
+            g_clear_object(&clock);
+        }
+        motion.clear();
+    }
+
+    ~GtkXournalPerfState() { detachClock(); }
+};
+
+bool gtk_xournal_perf_enabled() {
+    static const auto* value = std::getenv("XOJ_PERF");
+    return value && std::string_view(value) == "1";
+}
+
+void gtk_xournal_perf_record_motion(GtkWidget* widget, guint32 eventTimeMs, gint64 dispatchUs, gint64 handlerUs) {
+    auto* perf = GTK_XOURNAL(widget)->perf;
+    if (!perf) {
+        return;
+    }
+
+    // The Wayland compositor may use monotonic milliseconds with a 32-bit wrap. Only use timestamps
+    // consistent with that clock. The dispatch timestamp is available on every backend.
+    const auto ageMs = static_cast<guint32>(dispatchUs / 1000) - eventTimeMs;
+    const gint64 eventUs = perf->wayland && eventTimeMs && ageMs < 10000 ? (dispatchUs / 1000 - ageMs) * 1000 : 0;
+    perf->motion.push_back({dispatchUs, eventUs, handlerUs});
+}
+
+static void gtk_xournal_perf_attach_clock(GtkXournal* xoj) {
+    auto& perf = *xoj->perf;
+    if (auto* clock = gtk_widget_get_frame_clock(GTK_WIDGET(xoj))) {
+        perf.clock = GDK_FRAME_CLOCK(g_object_ref(clock));
+        perf.wayland = g_type_is_a(G_OBJECT_TYPE(gtk_widget_get_display(GTK_WIDGET(xoj))),
+                                   g_type_from_name("GdkWaylandDisplay"));
+        g_signal_connect(clock, "before-paint", G_CALLBACK(+[](GdkFrameClock* clock, gpointer data) {
+                             auto& perf = *static_cast<GtkXournalPerfState*>(data);
+                             perf.flushCompleted();
+                             perf.frame = {};
+                             perf.frame.counter = gdk_frame_clock_get_frame_counter(clock);
+                             perf.frame.startUs = g_get_monotonic_time();
+                         }),
+                         &perf);
+        g_signal_connect(clock, "after-paint", G_CALLBACK(+[](GdkFrameClock*, gpointer data) {
+                             auto& perf = *static_cast<GtkXournalPerfState*>(data);
+                             if (perf.frame.snapshotEndUs) {
+                                 perf.frame.afterPaintUs = g_get_monotonic_time();
+                                 perf.pendingFrames.push_back(std::move(perf.frame));
+                             }
+                             perf.flushCompleted();
+                         }),
+                         &perf);
+    }
+}
+
 auto gtk_xournal_new(XournalView* view, InputContext* inputContext, GtkAdjustment* vadj, GtkAdjustment* hadj)
         -> GtkWidget* {
     GtkXournal* xoj = GTK_XOURNAL(g_object_new(gtk_xournal_get_type(), nullptr));
@@ -57,6 +194,20 @@ auto gtk_xournal_new(XournalView* view, InputContext* inputContext, GtkAdjustmen
     xoj->hadjustment = GTK_ADJUSTMENT(g_object_ref(hadj));
     xoj->vscroll_policy = GTK_SCROLL_NATURAL;
     xoj->hscroll_policy = GTK_SCROLL_NATURAL;
+    xoj->tileCache = new GtkXournalTileCache();
+    xoj->perf = gtk_xournal_perf_enabled() ? new GtkXournalPerfState() : nullptr;
+
+    if (xoj->perf) {
+        g_signal_connect(xoj, "map",
+                         G_CALLBACK(+[](GtkWidget* w, gpointer) { gtk_xournal_perf_attach_clock(GTK_XOURNAL(w)); }),
+                         nullptr);
+        g_signal_connect(xoj, "unmap", G_CALLBACK(+[](GtkWidget* w, gpointer) {
+                             if (auto* perf = GTK_XOURNAL(w)->perf) {
+                                 perf->detachClock();
+                             }
+                         }),
+                         nullptr);
+    }
 
     g_signal_connect(xoj, "notify::scale-factor", G_CALLBACK(+[](GtkWidget* w, GParamSpec*, gpointer) {
                          auto* self = GTK_XOURNAL(w);
@@ -70,7 +221,7 @@ auto gtk_xournal_new(XournalView* view, InputContext* inputContext, GtkAdjustmen
                                  pv->deleteViewBuffer();
                              }
                          }
-                         gtk_widget_queue_draw(w);
+                         gtk_xournal_repaint(w);
                      }),
                      nullptr);
 
@@ -235,6 +386,11 @@ static void gtk_xournal_draw_shadow(GtkXournal* xournal, cairo_t* cr, int left, 
     }
 }
 
+void gtk_xournal_repaint(GtkWidget* widget) {
+    GTK_XOURNAL(widget)->tileCache->fullRepaint = true;
+    gtk_widget_queue_draw(widget);
+}
+
 void gtk_xournal_repaint_area(GtkWidget* widget, int x1, int y1, int x2, int y2) {
     g_return_if_fail(widget != nullptr);
     g_return_if_fail(GTK_IS_XOURNAL(widget));
@@ -248,34 +404,25 @@ void gtk_xournal_repaint_area(GtkWidget* widget, int x1, int y1, int x2, int y2)
     if (!xournal->hadjustment || !xournal->vadjustment) {
         return;
     }
-    Range visible(xoj::util::Rectangle<double>(gtk_adjustment_get_value(xournal->hadjustment),
-                                               gtk_adjustment_get_value(xournal->vadjustment),
-                                               gtk_adjustment_get_page_size(xournal->hadjustment),
-                                               gtk_adjustment_get_page_size(xournal->vadjustment)));
+    const double x = gtk_adjustment_get_value(xournal->hadjustment);
+    const double y = gtk_adjustment_get_value(xournal->vadjustment);
+    const Range visible(x, y, x + gtk_widget_get_width(widget), y + gtk_widget_get_height(widget));
 
+    // Include the antialiased fringe, even if the page's scroll offset is fractional.
+    rg.addPadding(2);
     rg = visible.intersect(rg);
     if (rg.empty()) {
         return;
     }
 
+    const int left = floor_cast<int>(rg.minX - x);
+    const int top = floor_cast<int>(rg.minY - y);
+    const cairo_rectangle_int_t rect{left, top, ceil_cast<int>(rg.maxX - x) - left, ceil_cast<int>(rg.maxY - y) - top};
+    cairo_region_union_rectangle(xournal->tileCache->damage.get(), &rect);
     gtk_widget_queue_draw(widget);
 }
 
-static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
-    g_return_if_fail(widget != nullptr);
-    g_return_if_fail(GTK_IS_XOURNAL(widget));
-
-    GtkXournal* xournal = GTK_XOURNAL(widget);
-    const int width = gtk_widget_get_width(widget);
-    const int height = gtk_widget_get_height(widget);
-    if (width <= 0 || height <= 0 || !xournal->hadjustment || !xournal->vadjustment) {
-        return;
-    }
-
-    graphene_rect_t bounds = GRAPHENE_RECT_INIT(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height));
-    cairo_t* cr = gtk_snapshot_append_cairo(snapshot, &bounds);
-
-
+static size_t gtk_xournal_paint_canvas(GtkXournal* xournal, cairo_t* cr) {
 #ifdef DEBUG_DRAW_WIDGET
     {
         double x1 = NAN, x2 = NAN, y1 = NAN, y2 = NAN;
@@ -346,9 +493,125 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
         xournal->view->getControl()->reportFirstPageRendered();
     }
 
+    return pages.size();
+}
+
+static GdkTexture* rasterizeTile(cairo_surface_t* recording, const cairo_rectangle_int_t& rect, int scale) {
+    auto* image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, rect.width * scale, rect.height * scale);
+    cairo_surface_set_device_scale(image, scale, scale);
+    auto* cr = cairo_create(image);
+    cairo_set_source_surface(cr, recording, -rect.x, -rect.y);
+    cairo_paint(cr);
     cairo_destroy(cr);
+    cairo_surface_flush(image);
+
+    const auto stride = static_cast<gsize>(cairo_image_surface_get_stride(image));
+    // Keep the raster alive for GDK. Its pixels are immutable from this point on.
+    auto* bytes = g_bytes_new_with_free_func(
+            cairo_image_surface_get_data(image), stride * rect.height * scale,
+            [](gpointer data) { cairo_surface_destroy(static_cast<cairo_surface_t*>(data)); }, image);
+    auto* texture = gdk_memory_texture_new(rect.width * scale, rect.height * scale, GDK_MEMORY_DEFAULT, bytes, stride);
+    g_bytes_unref(bytes);
+    return texture;
+}
+
+static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
+    auto* xournal = GTK_XOURNAL(widget);
+    const int width = gtk_widget_get_width(widget);
+    const int height = gtk_widget_get_height(widget);
+    if (width <= 0 || height <= 0 || !xournal->hadjustment || !xournal->vadjustment) {
+        return;
+    }
+
+    const int scale = gtk_widget_get_scale_factor(widget);
+    auto* perf = xournal->perf;
+    if (perf) {
+        perf->frame.snapshotStartUs = g_get_monotonic_time();
+        perf->frame.width = width;
+        perf->frame.height = height;
+        perf->frame.scale = scale;
+        perf->frame.motion = std::exchange(perf->motion, {});
+        if (auto* renderer = gtk_native_get_renderer(gtk_widget_get_native(widget))) {
+            perf->frame.renderer = G_OBJECT_TYPE_NAME(renderer);
+        }
+    }
+
+    const double scrollX = gtk_adjustment_get_value(xournal->hadjustment);
+    const double scrollY = gtk_adjustment_get_value(xournal->vadjustment);
+    auto& cache = *xournal->tileCache;
+    auto damage = std::exchange(cache.damage, xoj::util::CairoRegionSPtr{cairo_region_create(), xoj::util::adopt});
+    const bool fullRepaint = std::exchange(cache.fullRepaint, false);
+    const auto& recolor = xournal->view->getControl()->getSettings()->getRecolorParameters();
+
+    bool integerScale = true;
+#if GTK_CHECK_VERSION(4, 12, 0)
+    if (auto* native = gtk_widget_get_native(widget)) {
+        integerScale = gdk_surface_get_scale(gtk_native_get_surface(native)) == scale;
+    }
+#endif
+
+    // Full viewport updates (scroll, resize, layout changes) retain the single-node path. This also
+    // keeps fractional-scale sampling and whole-canvas recoloring on the original Cairo path.
+    if (fullRepaint || cairo_region_is_empty(damage.get()) || !integerScale || recolor.recolorizeMainView) {
+        cache.tiles.clear();
+        const auto bounds = GRAPHENE_RECT_INIT(0, 0, static_cast<float>(width), static_cast<float>(height));
+        auto* cr = gtk_snapshot_append_cairo(snapshot, &bounds);
+        const auto pages = gtk_xournal_paint_canvas(xournal, cr);
+        cairo_destroy(cr);
+        if (perf) {
+            perf->frame.pages = pages;
+            perf->frame.rasterPixels = static_cast<gint64>(width) * height * scale * scale;
+        }
+    } else {
+        constexpr int tileSize = GtkXournalTileCache::tileSize;
+        const int columns = (width + tileSize - 1) / tileSize;
+        const int rows = (height + tileSize - 1) / tileSize;
+        if (cache.width != width || cache.height != height || cache.scale != scale || cache.scrollX != scrollX ||
+            cache.scrollY != scrollY) {
+            cache.tiles.clear();
+        }
+        cache.width = width;
+        cache.height = height;
+        cache.scale = scale;
+        cache.scrollX = scrollX;
+        cache.scrollY = scrollY;
+        cache.tiles.resize(static_cast<size_t>(columns) * rows);
+
+        // Record once per snapshot: overlay painters can consume points from the current input batch.
+        // Replay into the dirty tiles at device resolution and reuse the other textures.
+        const cairo_rectangle_t extents{0, 0, static_cast<double>(width), static_cast<double>(height)};
+        xoj::util::CairoSurfaceSPtr recording{cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, &extents),
+                                              xoj::util::adopt};
+        auto* cr = cairo_create(recording.get());
+        const auto pages = gtk_xournal_paint_canvas(xournal, cr);
+        cairo_destroy(cr);
+        if (perf) {
+            perf->frame.pages = pages;
+        }
+
+        auto tile = cache.tiles.begin();
+        for (int y = 0; y < height; y += tileSize) {
+            for (int x = 0; x < width; x += tileSize, ++tile) {
+                const cairo_rectangle_int_t rect{x, y, std::min(tileSize, width - x), std::min(tileSize, height - y)};
+                if (!*tile || cairo_region_contains_rectangle(damage.get(), &rect) != CAIRO_REGION_OVERLAP_OUT) {
+                    tile->reset(rasterizeTile(recording.get(), rect, scale), xoj::util::adopt);
+                    if (perf) {
+                        ++perf->frame.texturesUpdated;
+                        perf->frame.rasterPixels += static_cast<gint64>(rect.width) * rect.height * scale * scale;
+                    }
+                }
+                const auto bounds = GRAPHENE_RECT_INIT(static_cast<float>(x), static_cast<float>(y),
+                                                       static_cast<float>(rect.width), static_cast<float>(rect.height));
+                gtk_snapshot_append_texture(snapshot, tile->get(), &bounds);
+            }
+        }
+    }
 
     GTK_WIDGET_CLASS(gtk_xournal_parent_class)->snapshot(widget, snapshot);
+
+    if (perf) {
+        perf->frame.snapshotEndUs = g_get_monotonic_time();
+    }
 }
 
 static void gtk_xournal_dispose(GObject* object) {
@@ -377,6 +640,12 @@ static void gtk_xournal_dispose(GObject* object) {
 
     delete xournal->input;
     xournal->input = nullptr;
+
+    delete xournal->tileCache;
+    xournal->tileCache = nullptr;
+
+    delete xournal->perf;
+    xournal->perf = nullptr;
 
     xournal->view = nullptr;
 

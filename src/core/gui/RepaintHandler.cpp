@@ -1,7 +1,5 @@
 #include "RepaintHandler.h"
 
-#include <gtk/gtk.h>  // for gtk_widget_queue_draw
-
 #include "gui/widgets/XournalWidget.h"  // for gtk_xournal_repaint_area
 
 #include "PageView.h"     // for XojPageView
@@ -23,4 +21,4 @@ void RepaintHandler::repaintPageArea(const XojPageView* view, int x1, int y1, in
     gtk_xournal_repaint_area(this->xournal->getWidget(), p.x + x1, p.y + y1, p.x + x2, p.y + y2);
 }
 
-void RepaintHandler::repaintPageBorder(const XojPageView* view) { gtk_widget_queue_draw(this->xournal->getWidget()); }
+void RepaintHandler::repaintPageBorder(const XojPageView* view) { gtk_xournal_repaint(this->xournal->getWidget()); }
