@@ -29,7 +29,8 @@ def launch_blank(t):
     if t.page_rect:
         w = t.page_rect[2] - t.page_rect[0] + 1
         h = t.page_rect[3] - t.page_rect[1] + 1
-        t.check(abs(w - 800) <= 2 and abs(h - 480) <= 2, "fixture page 800x480pt renders at 1:1 (zoom 100%)", f"{w}x{h}")
+        # The header bar + status line leave a canvas slightly under 480px tall: the page may be clipped vertically.
+        t.check(abs(w - 800) <= 2 and 460 <= h <= 482, "fixture page 800x480pt renders at 1:1 (zoom 100%)", f"{w}x{h}")
     bar = region(img, 0, 0, 1280, 100 + HEADER_H)
     t.check(int((bar.sum(axis=2) < 600).sum()) > 400, "menubar + toolbars rendered (dark glyph pixels present)", "")
     status = region(img, 0, 692, 1280, 720)
@@ -232,7 +233,7 @@ def toolbar_switch(t):
     pick_layout(t, "empty toolbar")
     empty = t.settle()
     t.snap("empty-toolbar")
-    row = region(empty, 0, 30 + HEADER_H, 1280, 100 + HEADER_H)
+    row = region(empty, 0, 30 + HEADER_H, 1280, 85 + HEADER_H)  # below the menubar, above the page border
     t.check(int((row.sum(axis=2) < 300).sum()) < 100, "Empty Toolbar layout removes all toolbar buttons")
     t.check(t.alive(), "application still alive")
 

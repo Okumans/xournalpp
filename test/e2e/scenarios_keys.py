@@ -1,7 +1,7 @@
 """Keyboard layout and status line driven by real Wayland input."""
 from xml.etree import ElementTree as ET
 
-from e2elib import frame_diff, scenario
+from e2elib import HEADER_H, frame_diff, scenario
 
 
 def tool_status(t):
@@ -25,9 +25,9 @@ def tools_colors_sizes(t):
         t.check(frame_diff(previous, current) > 15, f"{key.upper()} updates the status to {name}")
         previous = current
 
-    before_fill = t.frame()[30:65, 1020:1060]
+    before_fill = t.frame()[30 + HEADER_H:65 + HEADER_H, 1020:1060]
     t.key("f")
-    t.check(frame_diff(before_fill, t.settle()[30:65, 1020:1060]) > 20, "F toggles the fill button")
+    t.check(frame_diff(before_fill, t.settle()[30 + HEADER_H:65 + HEADER_H, 1020:1060]) > 20, "F toggles the fill button")
     t.key("f")
 
     # Clamp in both directions, then compare the data written by real pen strokes.
@@ -149,7 +149,7 @@ def toolbar_migration(t):
     # Layouts are listed in the command palette (and View > Toolbars).
     t.combo("ctrl+k")
     t.settle(timeout=2, quiet=0.2)
-    t.type("keyboard custom")
+    t.type("toolbars notes")
     t.settle(timeout=2, quiet=0.2)
     t.snap("keyboard-and-custom-layouts")
     t.key("Return")
