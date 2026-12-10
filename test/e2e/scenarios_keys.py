@@ -161,3 +161,99 @@ def toolbar_migration(t):
     t.check(selected_toolbar(cfg) == "Keyboard (Custom)", "migration preserves the later layout choice on restart")
     t.check((cfg / "toolbar.ini").read_text() == ini, "the custom toolbar file is preserved")
     t.snap("custom-bottom-toolbar")
+
+
+@scenario("keys.pen_key_leaves_shape_modes", "keys")
+def pen_key_leaves_shape_modes(t):
+    t.start(settings={"selectedToolbar": "Keyboard"})
+    rows = (60, 130, 200, 270)
+    for key, y in zip(("r", "o", "a", None), rows):
+        if key:
+            t.key(key)
+            t.key("p")
+        t.drag([t.pt(200, y), t.pt(240, y + 40), t.pt(280, y), t.pt(600, y + 40)])
+    t.check(t.save(via="shortcut"), "save the strokes")
+    strokes = t.doc().strokes
+    t.check(len(strokes) == 4, "four strokes saved", str(len(strokes)))
+
+    def freehand(s):
+        back = max((a[0] - b[0] for a, b in zip(s.pts, s.pts[1:])), default=0)
+        return len(s.pts) >= 20 and back < 1.0
+
+    for name, s in zip(("R then P", "O then P", "A then P", "plain P"), strokes):
+        t.check(freehand(s), f"{name} draws freehand", f"points={len(s.pts)}")
+    t.snap("pen-after-shapes")
+
+
+
+@scenario("keys.pen_key_after_shape_chosen_by_mouse", "keys")
+def pen_key_after_shape_chosen_by_mouse(t):
+    t.start(settings={"selectedToolbar": "Keyboard"})
+    # Coordinates are the Keyboard layout's header at 1280x720.
+    t.click(757, 23)            # shape dropdown in the header
+    t.settle(timeout=2, quiet=0.15)
+    t.click(725, 106)           # Draw Ellipse
+    t.settle(timeout=2, quiet=0.15)
+    t.drag([t.pt(200, 200), t.pt(600, 260)])
+    t.key("p")
+    t.drag([t.pt(200, 60), t.pt(240, 100), t.pt(280, 60), t.pt(600, 100)])
+    t.click(727, 23)            # shape button itself
+    t.settle(timeout=2, quiet=0.15)
+    t.drag([t.pt(200, 300), t.pt(600, 360)])
+    t.key("p")
+    t.drag([t.pt(200, 130), t.pt(240, 170), t.pt(280, 130), t.pt(600, 170)])
+    t.check(t.save(via="shortcut"), "save the strokes")
+    strokes = t.doc().strokes
+
+    def freehand(s):
+        return len(s.pts) >= 20 and max(a[0] - b[0] for a, b in zip(s.pts, s.pts[1:])) < 1.0
+
+    t.check(len(strokes) == 4, "four strokes saved", str(len(strokes)))
+    if len(strokes) == 4:
+        t.check(not freehand(strokes[0]) and not freehand(strokes[2]), "the mouse chose shape modes",
+                str([len(s.pts) for s in strokes]))
+        t.check(freehand(strokes[1]), "P after the shape dropdown draws freehand", str(len(strokes[1].pts)))
+        t.check(freehand(strokes[3]), "P after the shape button draws freehand", str(len(strokes[3].pts)))
+    t.snap("pen-after-mouse-shapes")
+
+
+@scenario("keys.tool_keys_and_esc_from_toolbar_focus", "keys")
+def tool_keys_and_esc_from_toolbar_focus(t):
+    # Coordinates are the Keyboard layout's header at 1280x720.
+    t.start(settings={"selectedToolbar": "Keyboard"})
+    t.click(443, 23)                # Highlighter button
+    t.settle(timeout=2, quiet=0.15)
+    t.key("p")                      # straight away, no click on the canvas
+    t.drag([t.pt(200, 60), t.pt(240, 100), t.pt(280, 60), t.pt(600, 100)])
+    t.click(757, 23)                # shape dropdown
+    t.settle(timeout=2, quiet=0.15)
+    t.click(725, 106)               # Draw Ellipse
+    t.settle(timeout=2, quiet=0.15)
+    t.key("p")
+    t.drag([t.pt(200, 140), t.pt(240, 180), t.pt(280, 140), t.pt(600, 180)])
+    t.check(t.save(via="shortcut"), "save the strokes")
+    strokes = t.doc().strokes
+
+    def freehand_pen(s):
+        return (s.tool == "pen" and len(s.pts) >= 20 and
+                max(a[0] - b[0] for a, b in zip(s.pts, s.pts[1:])) < 1.0)
+
+    t.check(len(strokes) == 2 and freehand_pen(strokes[0]), "P right after clicking Highlighter gives the pen",
+            str([(s.tool, len(s.pts)) for s in strokes]))
+    t.check(len(strokes) == 2 and freehand_pen(strokes[1]), "P right after the shape dropdown draws freehand",
+            str([(s.tool, len(s.pts)) for s in strokes]))
+
+    # A header button that does take focus: Space toggles it until Esc hands the keyboard back to the canvas.
+    t.click(1217, 23)               # sidebar toggle: open
+    t.settle(timeout=2, quiet=0.3)
+    t.click(1217, 23)               # and closed again, focus stays on the button
+    closed = t.settle(timeout=2, quiet=0.3)
+    t.key("space")
+    opened = t.settle(timeout=2, quiet=0.3)
+    t.check(frame_diff(closed, opened) > 5000, "Space activates the focused sidebar button")
+    t.key("space")
+    closed = t.settle(timeout=2, quiet=0.3)
+    t.key("Escape")
+    t.key("space")
+    after = t.settle(timeout=2, quiet=0.3)
+    t.check(frame_diff(closed, after) < 500, "after Esc the keyboard is back on the canvas", str(frame_diff(closed, after)))

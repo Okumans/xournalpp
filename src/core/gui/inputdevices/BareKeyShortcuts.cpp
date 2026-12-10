@@ -25,7 +25,7 @@ struct ToolBinding {
 constexpr ToolBinding toolBindings[] = {
         {GDK_KEY_v, "V", N_("Smart Select"), TOOL_SMART_SELECT},
         {GDK_KEY_g, "G", N_("Hand"), TOOL_HAND},
-        {GDK_KEY_p, "P", N_("Pen"), TOOL_PEN},
+        {GDK_KEY_p, "P", N_("Freehand pen (leaves shapes)"), TOOL_PEN},
         {GDK_KEY_h, "H", N_("Highlighter"), TOOL_HIGHLIGHTER},
         {GDK_KEY_e, "E", N_("Eraser"), TOOL_ERASER},
         {GDK_KEY_t, "T", N_("Text"), TOOL_TEXT},
@@ -83,13 +83,13 @@ std::vector<BareKeyBinding> bareKeyBindings() {
     return bindings;
 }
 
-bool handleBareKey(Control* control, guint keyval, GdkModifierType state) {
+bool handleBareKey(Control* control, guint keyval, GdkModifierType state, bool fromChrome) {
     auto* window = control->getWindow();
     if (!window) {
         return false;
     }
     auto* canvas = window->getXournal()->getWidget();
-    if (gtk_window_get_focus(GTK_WINDOW(window->getWindow())) != canvas || control->getTextEditor()) {
+    if ((!fromChrome && gtk_window_get_focus(GTK_WINDOW(window->getWindow())) != canvas) || control->getTextEditor()) {
         return false;
     }
 

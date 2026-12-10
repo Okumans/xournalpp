@@ -29,6 +29,7 @@
 #include "gui/inputdevices/InputEvents.h"               // for INPUT_DEVICE_TOUCHSCREEN
 #include "gui/CommandPalette.h"                         // for CommandPalette
 #include "gui/ShortcutSheet.h"                          // for ShortcutSheet
+#include "gui/inputdevices/BareKeyShortcuts.h"          // for handleBareKey
 #include "gui/menus/menubar/Menubar.h"                  // for Menubar
 #include "gui/menus/menubar/ToolbarSelectionSubmenu.h"  // for ToolbarSelectionSubmenu
 #include "gui/scroll/ScrollHandling.h"                  // for ScrollHandling
@@ -140,6 +141,33 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
 
     initXournalWidget();
     initHeaderBar();
+
+    // Keys that reach the window unhandled while a toolbar button has focus: Esc hands the keyboard back to the
+    // canvas, and the bare tool keys (P, R, 1-0, [ ] ...) work as if the canvas had focus.
+    {
+        GtkEventController* keys = gtk_event_controller_key_new();
+        gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_BUBBLE);
+        g_signal_connect(keys, "key-pressed",
+                         G_CALLBACK(+[](GtkEventControllerKey*, guint keyval, guint, GdkModifierType state,
+                                        gpointer self) -> gboolean {
+                             auto* win = static_cast<MainWindow*>(self);
+                             if (!win->focusIsOnToolChrome()) {
+                                 return false;
+                             }
+                             const auto mods = state & gtk_accelerator_get_default_mod_mask();
+                             if (keyval == GDK_KEY_Escape && mods == 0) {
+                                 win->focusCanvas();
+                                 return true;
+                             }
+                             if (xoj::keys::handleBareKey(win->control, keyval, state, true)) {
+                                 win->focusCanvas();
+                                 return true;
+                             }
+                             return false;
+                         }),
+                         this);
+        gtk_widget_add_controller(GTK_WIDGET(this->window), keys);
+    }
     g_signal_connect(get("floatingPalette"), "notify::visible", G_CALLBACK(+[](GObject*, GParamSpec*, gpointer self) {
                          auto* win = static_cast<MainWindow*>(self);
                          Util::execInUiThread([win]() { win->updateCanvasInset(); });
@@ -596,6 +624,19 @@ void MainWindow::focusCanvasAfterLoad() {
         }
         focusCanvas();
     });
+}
+
+bool MainWindow::focusIsOnToolChrome() {
+    GtkWidget* focus = gtk_window_get_focus(GTK_WINDOW(this->window));
+    if (!focus || (this->xournal && focus == this->xournal->getWidget()) || GTK_IS_EDITABLE(focus) ||
+        GTK_IS_TEXT_VIEW(focus)) {
+        return false;
+    }
+    auto inside = [focus](GtkWidget* area) { return area && (focus == area || gtk_widget_is_ancestor(focus, area)); };
+    if (inside(GTK_WIDGET(headerBar)) || inside(get("topToolRow")) || inside(get("floatingPalette"))) {
+        return true;
+    }
+    return std::any_of(toolbarWidgets.begin(), toolbarWidgets.end(), [&](auto& w) { return inside(w.get()); });
 }
 
 void MainWindow::focusCanvas() {

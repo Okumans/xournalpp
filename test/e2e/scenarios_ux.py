@@ -355,9 +355,11 @@ def shortcut_sheet_fits(t):
     t.snap("sheet-small")
     t.check(bool(ok), "Ctrl+? opens the sheet")
     img = t.frame()
-    # Fits: the window's outer columns are untouched by the popover.
-    t.check(changed(before, img, (0, 200, 16, 600)) < 400 and changed(before, img, (1264, 200, 1280, 600)) < 400,
-            "the sheet stays inside the window")
+    # Fits: the window's outer columns are untouched by the popover (the right probe skips the
+    # overlay scrollbar, which fades out on its own after launch).
+    t.check(changed(before, img, (0, 200, 16, 600)) < 400 and changed(before, img, (1080, 200, 1250, 600)) < 400,
+            "the sheet stays inside the window",
+            f"left={changed(before, img, (0, 200, 16, 600))} right={changed(before, img, (1080, 200, 1250, 600))}")
     full = img
     t.type("export")
     t.settle(timeout=2, quiet=0.2)
