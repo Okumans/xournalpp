@@ -36,6 +36,19 @@ from pathlib import Path
 import numpy as np
 
 SCREEN_W, SCREEN_H = 1280, 720
+# The libadwaita header bar (title + primary menu) sits above everything. Legacy scenarios pin the classic menubar and
+# the "Portrait" toolbar layout below it (LEGACY_CHROME), so their calibrated chrome coordinates shift down by this.
+HEADER_H = 40
+LEGACY_CHROME = {"menubarVisible": "true", "headerBarMigrated": "true", "selectedToolbar": "Portrait",
+                 "keyboardLayoutMigrated": "true",
+                 "defaultViewModeAttributes": "showMenubar,showToolbar"}
+# Pass as settings to start/launch to get the shipped defaults instead (header bar only, default layout).
+FRESH_CHROME = {k: None for k in LEGACY_CHROME}
+
+
+def chrome_y(y):
+    """Calibrated y of a top-chrome control -> on-screen y. The bottom bar does not move."""
+    return y + HEADER_H if y < SCREEN_H // 2 else y
 APP_ID = "com.github.xournalpp.xournalpp"
 APP_PATH = "/com/github/xournalpp/xournalpp"
 WIN_PATH = APP_PATH + "/window/1"
@@ -43,7 +56,7 @@ WIN_PATH = APP_PATH + "/window/1"
 
 
 # ----------------------------------------------------------------------------------------------------------------
-# UI geometry of the default toolbar layout at 1280x720 (cage headless output). The layout is deterministic in this
+# UI geometry of the Portrait toolbar fixture at 1280x720 (cage headless output). The layout is deterministic in this
 # environment; dropdown popover items are listed relative to the screen. Calibrated from screenshots.
 # ----------------------------------------------------------------------------------------------------------------
 TB = {
@@ -61,7 +74,7 @@ TB = {
     "size_fine": (877, 83), "size_medium": (913, 83), "size_thick": (949, 83), "fill": (992, 83),
     "black": (1035, 83), "green": (1071, 83), "cyan": (1107, 83), "lime": (1143, 83), "blue": (1179, 83),
     "gray": (1215, 83), "red": (1251, 83),
-    "layer_dd": (318, 685), "zoom100": (1025, 685), "zoom_fit": (1061, 685), "zoom_out": (1097, 685),
+    "layer_dd": (318, 657), "zoom100": (1025, 657), "zoom_fit": (1061, 657), "zoom_out": (1097, 657),
 }
 # dropdown popover entries: (x, y)
 DD = {
@@ -615,14 +628,15 @@ class T:
             "defaultSaveName": "e2e",
             "showSidebar": "false",
             "maximized": "true",
+            **LEGACY_CHROME,
         }
         if extra:
             props.update(extra)
-        body = "\n".join(f'  <property name="{k}" value="{v}"/>' for k, v in props.items())
+        body = "\n".join(f'  <property name="{k}" value="{v}"/>' for k, v in props.items() if v is not None)
         return f'<?xml version="1.0" encoding="UTF-8"?>\n<settings>\n{body}\n</settings>\n'
 
     def launch(self, doc: str | Path | None = None, args=(), settings: dict | None = None, wait=True,
-               extra_env: dict | None = None, plugins: list | None = None, timeout=40):
+               extra_env: dict | None = None, plugins: list | None = None, timeout=40, keep_settings=False):
         """Start a fresh xournalpp with throw-away XDG dirs. Returns once the window is mapped."""
         for sub in ("config", "data", "cache", "state"):
             (self.xdg / sub).mkdir(parents=True, exist_ok=True)
@@ -631,7 +645,8 @@ class T:
         s = dict(settings or {})
         if plugins:
             s["pluginEnabled"] = ",".join(str(self.sess.build_dir / "plugins" / pl) for pl in plugins)
-        (cfg / "settings.xml").write_text(self.settings_xml(s))
+        if not keep_settings:
+            (cfg / "settings.xml").write_text(self.settings_xml(s))
         env = dict(self.sess.base_env, XDG_CONFIG_HOME=str(self.xdg / "config"), XDG_DATA_HOME=str(self.xdg / "data"),
                    XDG_CACHE_HOME=str(self.xdg / "cache"), XDG_STATE_HOME=str(self.xdg / "state"),
                    GTK_A11Y="none", G_MESSAGES_DEBUG="", HOME=str(self.work / "home"))
@@ -869,9 +884,17 @@ class T:
                                 "org.gtk.Actions.Activate", name, "[]", "{}"])
 
     # -- toolbar / menus (all real pointer clicks) ---------------------------------------------------------------
+    def top_row_shift(self) -> int:
+        """The first top toolbar is centred when it fits: x shift of its first button versus the calibrated table."""
+        band = self.frame()[chrome_y(47) - 8 : chrome_y(47) + 8, :640]
+        xs = np.nonzero((band.sum(axis=2) < 450).any(axis=0))[0]
+        return max(0, int(xs[0]) - 11) if len(xs) else 0
+
     def tb(self, name, btn="left", count=1):
         x, y = TB[name]
-        self.click(x, y, btn, count)
+        if y == 47:
+            x += self.top_row_shift()
+        self.click(x, chrome_y(y), btn, count)
         time.sleep(0.08)
 
     def dropdown(self, group: str, item: str, arrow: str | None = None):
@@ -879,7 +902,7 @@ class T:
         self.tb(arrow or f"{group}_dd")
         self.settle(timeout=2, quiet=0.15)
         x, y = DD[group][item]
-        self.click(x, y)
+        self.click(x, y + HEADER_H)
         self.settle(timeout=2, quiet=0.15)
 
     def tool(self, name: str):
@@ -890,19 +913,24 @@ class T:
     def tool_active(self, name: str) -> bool:
         """True when the toolbar button shows the 'checked' highlight (pixel probe at the button's corner)."""
         x, y = TB[name]
+        if y == 47:
+            x += self.top_row_shift()
+        y = chrome_y(y)
         img = self.frame()
         corner = img[y - 14 : y - 10, x - 14 : x - 10].reshape(-1, 3).mean(axis=0)
-        return bool(corner[0] < 245 and abs(int(corner[0]) - int(corner[2])) < 12)
+        # Checked buttons get a tinted pill: neutral grey (classic) or the accent tint (keyboard-first chrome).
+        r, g, b = (int(v) for v in corner)
+        return bool(r < 245 and (abs(r - b) < 12 or b - r > 12))
 
     def menu_open(self, title: str):
-        self.click(MENU_X[title], 16)
+        self.click(MENU_X[title], 16 + HEADER_H)
         self.settle(timeout=2, quiet=0.12)
 
     def menu(self, title: str, label: str):
         """Menubar > entry (real clicks; entry rows are calibrated for the default menu layout)."""
         x, items = MENU[title]
         self.menu_open(title)
-        self.click(x, items[label])
+        self.click(x, items[label] + HEADER_H)
         self.settle(timeout=2, quiet=0.12)
 
     def color(self, name: str):

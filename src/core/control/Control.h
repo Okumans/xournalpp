@@ -46,7 +46,6 @@ class Sidebar;
 class GladeSearchpath;
 class MetadataManager;
 class XournalppCursor;
-class ToolbarDragDropHandler;
 class MetadataEntry;
 class MetadataCallbackData;
 class PageBackgroundChangeController;
@@ -64,6 +63,7 @@ class ObjectInputStream;
 class ScrollHandler;
 class SearchBar;
 class Settings;
+class StatusLine;
 class TextEditor;
 class XournalScheduler;
 class ZoomControl;
@@ -88,6 +88,8 @@ public:
     ~Control() override;
 
     void initWindow(MainWindow* win, bool disableAudio);
+    void detachStatusLine();
+    void setStatusTextEditing(bool editing);
 
 public:
     /// Asymchronously closes the current document and replaces it by a new file
@@ -195,8 +197,6 @@ public:
     void setViewLayoutR2L(bool r2l);
     void setViewLayoutB2T(bool b2t);
 
-    void manageToolbars();
-    void customizeToolbars();
     void setFullscreen(bool enabled);
     void setShowSidebar(bool enabled);
     void setShowToolbar(bool enabled);
@@ -501,12 +501,12 @@ private:
 
     Sidebar* sidebar = nullptr;
     SearchBar* searchBar = nullptr;
+    std::unique_ptr<StatusLine> statusLine;
 
     ToolHandler* toolHandler;
 
     ScrollHandler* scrollHandler;
 
-    ToolbarDragDropHandler* dragDropHandler = nullptr;
 
     GApplication* gtkApp = nullptr;
 

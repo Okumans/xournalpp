@@ -112,20 +112,22 @@ def clip(t):
     t.check(len(t.doc().strokes) == 2, "Ctrl+X then Ctrl+V twice yields two copies", f"{len(t.doc().strokes)}")
 
 
-@scenario("kbd.function_keys_sidebar_fullscreen", "kbd")
+@scenario("kbd.window_keys_sidebar_menu", "kbd")
 def fkeys(t):
     t.start(pages=2, strokes=[BOX])
     before = t.frame()
-    t.key("F12")
+    t.combo("ctrl+backslash")
     t.settle(timeout=4)
     time.sleep(0.6)
-    t.check(frame_diff(before, t.settle()) > 20000, "F12 toggles the sidebar")
-    t.key("F12")
+    t.check(frame_diff(before, t.settle()) > 20000, "Ctrl+\\ toggles the sidebar")
+    t.combo("ctrl+backslash")
     t.settle()
     b2 = t.frame()
-    t.key("F10")
+    t.combo("ctrl+shift+m")
     t.settle()
-    t.check(frame_diff(b2, t.frame()) > 2000, "F10 toggles the menubar")
+    t.check(frame_diff(b2, t.frame()) > 2000, "Ctrl+Shift+M opens the main menu")
+    t.key("Escape")
+    t.settle()
 
 
 @scenario("input.mouse_buttons_and_modifiers", "kbd")

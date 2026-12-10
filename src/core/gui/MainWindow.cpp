@@ -10,6 +10,7 @@
 #include <gio/gio.h>                // for g_cancellable_is_cancelled
 #include <gtk/gtk.h>
 
+
 #include "control/AudioController.h"                    // for AudioController
 #include "control/Control.h"                            // for Control
 #include "control/DeviceListHelper.h"                   // for getSourceMapping
@@ -20,12 +21,15 @@
 #include "control/settings/Settings.h"                  // for Settings
 #include "control/settings/SettingsEnums.h"             // for SCROLLBAR_HIDE_HORIZONTAL
 #include "control/zoom/ZoomControl.h"                   // for ZoomControl
+#include "gui/Layout.h"                                  // for Layout
 #include "gui/FloatingToolbox.h"                        // for FloatingToolbox
 #include "gui/GladeGui.h"                               // for GladeGui
 #include "gui/PdfFloatingToolbox.h"                     // for PdfFloatingToolbox
 #include "gui/SearchBar.h"                              // for SearchBar
-#include "gui/ToolitemDragDrop.h"                       // for XOJ_TYPE_TOOL_ITEM_DRAG_DATA
 #include "gui/inputdevices/InputEvents.h"               // for INPUT_DEVICE_TOUCHSCREEN
+#include "gui/CommandPalette.h"                         // for CommandPalette
+#include "gui/ShortcutSheet.h"                          // for ShortcutSheet
+#include "gui/inputdevices/BareKeyShortcuts.h"          // for handleBareKey
 #include "gui/menus/menubar/Menubar.h"                  // for Menubar
 #include "gui/menus/menubar/ToolbarSelectionSubmenu.h"  // for ToolbarSelectionSubmenu
 #include "gui/scroll/ScrollHandling.h"                  // for ScrollHandling
@@ -136,6 +140,39 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
     }
 
     initXournalWidget();
+    initHeaderBar();
+
+    // Keys that reach the window unhandled while a toolbar button has focus: Esc hands the keyboard back to the
+    // canvas, and the bare tool keys (P, R, 1-0, [ ] ...) work as if the canvas had focus.
+    {
+        GtkEventController* keys = gtk_event_controller_key_new();
+        gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_BUBBLE);
+        g_signal_connect(keys, "key-pressed",
+                         G_CALLBACK(+[](GtkEventControllerKey*, guint keyval, guint, GdkModifierType state,
+                                        gpointer self) -> gboolean {
+                             auto* win = static_cast<MainWindow*>(self);
+                             if (!win->focusIsOnToolChrome()) {
+                                 return false;
+                             }
+                             const auto mods = state & gtk_accelerator_get_default_mod_mask();
+                             if (keyval == GDK_KEY_Escape && mods == 0) {
+                                 win->focusCanvas();
+                                 return true;
+                             }
+                             if (xoj::keys::handleBareKey(win->control, keyval, state, true)) {
+                                 win->focusCanvas();
+                                 return true;
+                             }
+                             return false;
+                         }),
+                         this);
+        gtk_widget_add_controller(GTK_WIDGET(this->window), keys);
+    }
+    g_signal_connect(get("floatingPalette"), "notify::visible", G_CALLBACK(+[](GObject*, GParamSpec*, gpointer self) {
+                         auto* win = static_cast<MainWindow*>(self);
+                         Util::execInUiThread([win]() { win->updateCanvasInset(); });
+                     }),
+                     this);
 
     setSidebarVisible(control->getSettings()->isSidebarVisible());
 
@@ -214,6 +251,9 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
 
     if (auto* model = menubar->getModel(); this->mainMenuBar && model) {
         gtk_popover_menu_bar_set_menu_model(GTK_POPOVER_MENU_BAR(this->mainMenuBar), model);
+        // Nested (cascading) like a menubar: each submenu sizes to its own content and Right/Left walk the tree.
+        GtkWidget* primary = gtk_popover_menu_new_from_model_full(model, GTK_POPOVER_MENU_NESTED);
+        gtk_menu_button_set_popover(GTK_MENU_BUTTON(get("primaryMenuButton")), primary);
         // GtkPopoverMenuBar displays the model's accelerators. GTK4 needs them registered on the application.
         registerMenuAccelerators(gtk_window_get_application(GTK_WINDOW(this->window)), model);
     }
@@ -229,6 +269,7 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
 GMenuModel* MainWindow::getMenuModel() const { return menubar->getModel(); }
 
 MainWindow::~MainWindow() {
+    control->detachStatusLine();
     disconnectSurfaceMonitor();
     // AdwStyleManager outlives a window; its callbacks must not retain a dead window.
     g_signal_handlers_disconnect_by_data(adw_style_manager_get_default(), this);
@@ -374,15 +415,7 @@ void MainWindow::setGtkTouchscreenScrollingEnabled(bool enabled) {
 auto MainWindow::getLayout() const -> Layout* { return this->xournal->getLayout(); }
 
 auto MainWindow::dropAcceptCallback(GtkDropTarget* /*target*/, GdkDrop* drop, MainWindow* /*win*/) -> gboolean {
-    // Ignore internal drags (including toolbar customization drags)
-    if (gdk_drop_get_drag(drop) != nullptr) {
-        return FALSE;
-    }
-    GdkContentFormats* formats = gdk_drop_get_formats(drop);
-    if (formats && gdk_content_formats_contain_gtype(formats, XOJ_TYPE_TOOL_ITEM_DRAG_DATA)) {
-        return FALSE;
-    }
-    return TRUE;
+    return gdk_drop_get_drag(drop) == nullptr;
 }
 
 auto MainWindow::dropReceivedCallback(GtkDropTarget* /*target*/, const GValue* value, double /*x*/, double /*y*/,
@@ -511,9 +544,174 @@ void MainWindow::setToolbarVisible(bool visible) {
     Settings* settings = control->getSettings();
 
     settings->setToolbarVisible(visible);
+    if (headerBar) {
+        gtk_widget_set_visible(GTK_WIDGET(headerBar), visible);
+    }
     for (auto& w: this->toolbarWidgets) {
         if (!visible || (gtk_widget_get_first_child(w.get()) != nullptr)) {
             gtk_widget_set_visible(w.get(), visible);
+        }
+    }
+}
+
+void MainWindow::initHeaderBar() {
+    headerBar = ADW_HEADER_BAR(get("headerBar"));
+    windowTitle = ADW_WINDOW_TITLE(get("windowTitle"));
+    headerCenter = get("headerCenter");
+    statusFile = GTK_LABEL(get("statusFile"));
+
+    // Respect the compositor's decoration preference. GTK decides at realize time: with server-side
+    // decorations (niri/sway with "prefer no CSD", most X11 WMs) the header bar stays a plain in-window bar
+    // without window buttons. When GTK chose client-side decorations it marks the window ".csd"; then the
+    // header bar becomes the only title bar, the way AdwApplicationWindow does it.
+    adw_header_bar_set_show_start_title_buttons(headerBar, false);
+    adw_header_bar_set_show_end_title_buttons(headerBar, false);
+    g_signal_connect(this->window, "realize", G_CALLBACK(+[](GtkWidget* w, gpointer self) {
+                         if (!gtk_widget_has_css_class(w, "csd") || gtk_window_get_titlebar(GTK_WINDOW(w))) {
+                             return;
+                         }
+                         auto* win = static_cast<MainWindow*>(self);
+                         Util::execInUiThread([w, win]() {
+                             GtkWidget* placeholder = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+                             gtk_widget_set_visible(placeholder, false);
+                             gtk_window_set_titlebar(GTK_WINDOW(w), placeholder);
+                             adw_header_bar_set_show_start_title_buttons(win->headerBar, true);
+                             adw_header_bar_set_show_end_title_buttons(win->headerBar, true);
+                         });
+                     }),
+                     this);
+
+    auto model = [this]() { return this->menubar->getModel(); };
+    auto refocus = [this]() {
+        // The palette/sheet may have revealed a hidden header bar to anchor itself; hide it again.
+        gtk_widget_set_visible(GTK_WIDGET(this->headerBar), this->control->getSettings()->isToolbarVisible());
+        this->focusCanvas();
+    };
+    GtkWidget* anchor = headerCenter;
+    commandPalette = std::make_unique<CommandPalette>(GTK_WINDOW(this->window), anchor, model, refocus);
+    shortcutSheet = std::make_unique<ShortcutSheet>(GTK_WINDOW(this->window), anchor, model, refocus);
+
+    static const GActionEntry entries[] = {
+            {"command-palette",
+             +[](GSimpleAction*, GVariant*, gpointer self) { static_cast<MainWindow*>(self)->openCommandPalette(); },
+             nullptr, nullptr, nullptr, {}},
+            {"show-shortcuts",
+             +[](GSimpleAction*, GVariant*, gpointer self) { static_cast<MainWindow*>(self)->openShortcutSheet(); },
+             nullptr, nullptr, nullptr, {}},
+            {"main-menu",
+             +[](GSimpleAction*, GVariant*, gpointer self) {
+                 auto* win = static_cast<MainWindow*>(self);
+                 gtk_widget_set_visible(GTK_WIDGET(win->headerBar), true);
+                 Util::execInUiThread([win]() { gtk_menu_button_popup(GTK_MENU_BUTTON(win->get("primaryMenuButton"))); });
+             },
+             nullptr, nullptr, nullptr, {}},
+    };
+    g_action_map_add_action_entries(G_ACTION_MAP(this->window), entries, G_N_ELEMENTS(entries), this);
+    if (auto* app = gtk_window_get_application(GTK_WINDOW(this->window))) {
+        const char* mainMenuAccels[] = {"<Ctrl><Shift>m", nullptr};
+        gtk_application_set_accels_for_action(app, "win.main-menu", mainMenuAccels);
+    }
+}
+
+void MainWindow::focusCanvasAfterLoad() {
+    Util::execInUiThread([this]() {
+        if (!this->xournal || control->getTextEditor() || (commandPalette && commandPalette->isOpen())) {
+            return;
+        }
+        GtkWidget* focus = gtk_window_get_focus(GTK_WINDOW(this->window));
+        if (focus && (GTK_IS_EDITABLE(focus) || GTK_IS_TEXT_VIEW(focus))) {
+            return;
+        }
+        focusCanvas();
+    });
+}
+
+bool MainWindow::focusIsOnToolChrome() {
+    GtkWidget* focus = gtk_window_get_focus(GTK_WINDOW(this->window));
+    if (!focus || (this->xournal && focus == this->xournal->getWidget()) || GTK_IS_EDITABLE(focus) ||
+        GTK_IS_TEXT_VIEW(focus)) {
+        return false;
+    }
+    auto inside = [focus](GtkWidget* area) { return area && (focus == area || gtk_widget_is_ancestor(focus, area)); };
+    if (inside(GTK_WIDGET(headerBar)) || inside(get("topToolRow")) || inside(get("floatingPalette"))) {
+        return true;
+    }
+    return std::any_of(toolbarWidgets.begin(), toolbarWidgets.end(), [&](auto& w) { return inside(w.get()); });
+}
+
+void MainWindow::focusCanvas() {
+    if (this->xournal) {
+        gtk_widget_grab_focus(this->xournal->getWidget());
+    }
+}
+
+void MainWindow::openCommandPalette() {
+    if (gtk_widget_get_visible(GTK_WIDGET(headerBar)) && gtk_widget_get_mapped(headerCenter)) {
+        commandPalette->open();
+    } else {
+        // Chrome hidden (fullscreen/presentation): show the header bar long enough to anchor the palette.
+        gtk_widget_set_visible(GTK_WIDGET(headerBar), true);
+        Util::execInUiThread([this]() { commandPalette->open(); });
+    }
+}
+
+void MainWindow::openShortcutSheet() {
+    gtk_widget_set_visible(GTK_WIDGET(headerBar), true);
+    Util::execInUiThread([this]() { shortcutSheet->open(); });
+}
+
+void MainWindow::setDocumentTitle(const std::string& title, const std::string& subtitle) {
+    if (windowTitle) {
+        adw_window_title_set_title(windowTitle, title.c_str());
+        adw_window_title_set_subtitle(windowTitle, subtitle.c_str());
+    }
+    if (statusFile) {
+        gtk_label_set_text(statusFile, title.c_str());
+        gtk_widget_set_tooltip_text(GTK_WIDGET(statusFile), subtitle.empty() ? nullptr : subtitle.c_str());
+    }
+}
+
+void MainWindow::updateCanvasInset() {
+    GtkWidget* card = get("floatingPalette");
+    if (!card || !this->xournal) {
+        return;
+    }
+    int inset = 0;
+    if (gtk_widget_get_visible(card)) {
+        int natural = 0;
+        gtk_widget_measure(card, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &natural, nullptr, nullptr);
+        inset = natural + gtk_widget_get_margin_start(card) + 6;
+    }
+    if (inset != this->xournal->getLayout()->getLeftInset()) {
+        this->xournal->getLayout()->setLeftInset(inset);
+        control->getZoomControl()->updateZoomFitValue();
+    }
+}
+
+void MainWindow::updateToolStripPlacement() {
+    GtkWidget* scroller = get("tbTop1Scroller");
+    GtkWidget* headerSlot = get("headerToolSlot");
+    GtkWidget* topRow = get("topToolRow");
+    GtkWidget* top2 = get("tbTop2");
+    if (!scroller || !headerSlot || !topRow) {
+        return;
+    }
+    const bool merge = top2 == nullptr || gtk_widget_get_first_child(top2) == nullptr;
+    GtkWidget* target = merge ? headerSlot : topRow;
+    if (gtk_widget_get_parent(scroller) != target) {
+        g_object_ref(scroller);
+        gtk_box_remove(GTK_BOX(gtk_widget_get_parent(scroller)), scroller);
+        gtk_box_append(GTK_BOX(target), scroller);
+        g_object_unref(scroller);
+    }
+    gtk_widget_set_visible(headerSlot, merge);
+    gtk_widget_set_visible(topRow, !merge);
+    // The file name moves to the status line when the tools take the title's place.
+    gtk_widget_set_visible(GTK_WIDGET(windowTitle), !merge);
+    if (statusFile) {
+        gtk_widget_set_visible(GTK_WIDGET(statusFile), merge);
+        if (GtkWidget* sep = gtk_widget_get_next_sibling(GTK_WIDGET(statusFile))) {
+            gtk_widget_set_visible(sep, merge);
         }
     }
 }
@@ -580,6 +778,8 @@ void MainWindow::loadToolbar(ToolbarData* d) {
         this->toolbar->load(d, this->toolbarWidgets[i].get(), TOOLBAR_DEFINITIONS[i].propName,
                             TOOLBAR_DEFINITIONS[i].horizontal);
     }
+    updateToolStripPlacement();
+    Util::execInUiThread([this]() { updateCanvasInset(); });
 
     this->floatingToolbox->flagRecalculateSizeRequired();
 }

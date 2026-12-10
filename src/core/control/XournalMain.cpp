@@ -437,7 +437,11 @@ void on_startup(GApplication* application, XMPtr app_data) {
     app_data->control = std::make_unique<Control>(application, app_data->gladePath.get());
 
     auto& globalLatexTemplatePath = app_data->control->getSettings()->latexSettings.globalTemplatePath;
-    if (globalLatexTemplatePath.empty()) {
+    // The bundled template's path is stored on first launch. Re-point it when that copy is gone, e.g. after moving
+    // from a system install to ~/.local; a missing custom template is left alone so the LaTeX tool can report it.
+    const bool staleBundledTemplate = globalLatexTemplatePath.filename() == "default_template.tex" &&
+                                      !fs::is_regular_file(globalLatexTemplatePath);
+    if (globalLatexTemplatePath.empty() || staleBundledTemplate) {
         globalLatexTemplatePath = findResourcePath("resources/") / "default_template.tex";
         g_message("Using default latex template in %s", globalLatexTemplatePath.string().c_str());
         app_data->control->getSettings()->save();

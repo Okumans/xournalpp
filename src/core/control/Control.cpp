@@ -1,6 +1,7 @@
 #include "Control.h"
 
-#include <algorithm>   // for max
+#include <algorithm>
+#include <cstring>   // for max
 #include <cstdlib>     // for size_t
 #include <exception>   // for exce...
 #include <functional>  // for bind
@@ -49,6 +50,7 @@
 #include "gui/PageView.h"                                        // for XojP...
 #include "gui/PdfFloatingToolbox.h"                              // for PdfF...
 #include "gui/SearchBar.h"                                       // for Sear...
+#include "gui/StatusLine.h"
 #include "gui/XournalView.h"                                     // for Xour...
 #include "gui/XournalppCursor.h"                                 // for Xour...
 #include "gui/dialog/AboutDialog.h"                              // for Abou...
@@ -59,10 +61,8 @@
 #include "gui/dialog/SelectBackgroundColorDialog.h"              // for Sele...
 #include "gui/dialog/SelectOpacityDialog.h"                      // for Opac...
 #include "gui/dialog/SettingsDialog.h"                           // for Sett...
-#include "gui/dialog/ToolbarManageDialog.h"                      // for Tool...
 #include "gui/dialog/XojOpenDlg.h"                               // for XojO...
 #include "gui/dialog/XojSaveDlg.h"                               // for XojS...
-#include "gui/dialog/toolbarCustomize/ToolbarDragDropHandler.h"  // for Tool...
 #include "gui/inputdevices/CompassInputHandler.h"                // for Comp...
 #include "gui/inputdevices/GeometryToolInputHandler.h"           // for Geom...
 #include "gui/inputdevices/HandRecognition.h"                    // for Hand...
@@ -204,6 +204,7 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
 }
 
 Control::~Control() {
+    detachStatusLine();
     g_source_remove(this->changeTimout);
     this->enableAutosave(false);
 
@@ -241,8 +242,6 @@ Control::~Control() {
     this->zoom = nullptr;
     delete this->scheduler;
     this->scheduler = nullptr;
-    delete this->dragDropHandler;
-    this->dragDropHandler = nullptr;
     delete this->layerController;
     this->layerController = nullptr;
 }
@@ -359,8 +358,17 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
     toolLineStyleChanged();
 
     this->clipboardHandler = new ClipboardHandler(this, win->getXournal()->getWidget());
+    this->statusLine = std::make_unique<StatusLine>(*this, *win);
 
     this->enableAutosave(settings->isAutosaveEnabled());
+}
+
+void Control::detachStatusLine() { this->statusLine.reset(); }
+
+void Control::setStatusTextEditing(bool editing) {
+    if (statusLine) {
+        statusLine->setTextEditing(editing);
+    }
 }
 
 auto Control::autosaveCallback(Control* control) -> bool {
@@ -610,60 +618,6 @@ void Control::firePageSelected(size_t page) {
     }
 }
 
-void Control::manageToolbars() {
-    xoj::popup::PopupWindowWrapper<ToolbarManageDialog> dlg(
-            this->gladeSearchPath, this->win->getToolbarModel(), [win = this->win]() {
-                if (const auto& tbs = win->getToolbarModel()->getToolbars();
-                    std::none_of(tbs.begin(), tbs.end(),
-                                 [tb = win->getSelectedToolbar()](const auto& t) { return t.get() == tb; })) {
-                    // The active toolbar has been deleted!
-                    xoj_assert(!tbs.empty());
-                    win->toolbarSelected(tbs.front().get());
-                    XojMsgBox::showErrorToUser(
-                            GTK_WINDOW(win->getWindow()),
-                            _("You deleted the active toolbar. Falling back to the default toolbar."));
-                }
-
-                win->updateToolbarMenu();
-                auto filepath = Util::getConfigFile(TOOLBAR_CONFIG);
-                win->getToolbarModel()->save(filepath);
-            });
-    dlg.show(GTK_WINDOW(this->win->getWindow()));
-
-    this->win->updateToolbarMenu();
-    auto filepath = Util::getConfigFile(TOOLBAR_CONFIG);
-    this->win->getToolbarModel()->save(filepath);
-}
-
-void Control::customizeToolbars() {
-    xoj_assert(this->win != nullptr);
-
-    if (this->win->getSelectedToolbar()->isPredefined()) {
-        enum { YES = 1, NO };
-        XojMsgBox::askQuestion(getGtkWindow(),
-                               FC(_F("The Toolbarconfiguration \"{1}\" is predefined, "
-                                     "would you create a copy to edit?") %
-                                  this->win->getSelectedToolbar()->getName()),
-                               std::string(), {{_("Yes"), YES}, {_("No"), NO}}, [ctrl = this](int response) {
-                                   if (response == YES) {
-                                       auto data = std::make_unique<ToolbarData>(*ctrl->win->getSelectedToolbar());
-                                       ToolbarModel* model = ctrl->win->getToolbarModel();
-                                       model->initCopyNameId(data.get());
-                                       ctrl->win->toolbarSelected(model->add(std::move(data)));
-                                       ctrl->win->updateToolbarMenu();
-
-                                       xoj_assert(!ctrl->win->getSelectedToolbar()->isPredefined());
-                                       ctrl->customizeToolbars();
-                                   }
-                               });
-    } else {
-        if (!this->dragDropHandler) {
-            this->dragDropHandler = new ToolbarDragDropHandler(this);
-        }
-        this->dragDropHandler->configure();
-    }
-}
-
 void Control::setToolDrawingType(DrawingType type) {
     if (this->toolHandler->getDrawingType() != type) {
 
@@ -674,6 +628,9 @@ void Control::setToolDrawingType(DrawingType type) {
             }
         }
         this->toolHandler->setDrawingType(type);
+        if (statusLine) {
+            statusLine->updateTool();
+        }
     }
 }
 
@@ -1312,6 +1269,9 @@ void Control::toolChanged() {
             win->getXournal()->endSplineAllPages();
         }
     }
+    if (statusLine) {
+        statusLine->updateTool();
+    }
 }
 
 void Control::eraserSizeChanged() {
@@ -1336,6 +1296,9 @@ void Control::toolSizeChanged() {
     this->actionDB->setActionState(Action::TOOL_SIZE, toolHandler->getSize());
 
     getCursor()->updateCursor();
+    if (statusLine) {
+        statusLine->updateTool();
+    }
 }
 
 void Control::toolFillChanged() {
@@ -1397,6 +1360,9 @@ auto Control::getLineStyleToSelect() -> std::optional<string> const {
 void Control::toolColorChanged() {
     this->actionDB->setActionState(Action::TOOL_COLOR, getToolHandler()->getColorMaskAlpha());
     getCursor()->updateCursor();
+    if (statusLine) {
+        statusLine->updateTool();
+    }
 }
 
 void Control::changeColorOfSelection() {
@@ -1955,6 +1921,7 @@ void Control::fileLoaded(int scrollToPage) {
     win->getXournal()->forceUpdatePagenumbers();
     getCursor()->updateCursor();
     updatePageActions();
+    win->focusCanvasAfterLoad();
 }
 
 enum class MissingPdfDialogOptions : gint { USE_PROPOSED, SELECT_OTHER, REMOVE, CANCEL };
@@ -2193,6 +2160,8 @@ void Control::showColorChooserDialog() {
 
 void Control::updateWindowTitle() {
     std::string title{};  ///< Actually a UTF-8 string
+    std::string headerTitle{};
+    std::string headerSubtitle{};
 
     this->doc->lock_shared();
     const fs::path& refPath = doc->getFilepath().empty() ? doc->getPdfFilepath() : doc->getFilepath();
@@ -2210,8 +2179,26 @@ void Control::updateWindowTitle() {
             title += std::string("[") + char_cast(refPath.parent_path().u8string().c_str()) + "] - ";
         }
         title += char_cast(refPath.filename().u8string());
+
+        headerTitle = std::string{char_cast(refPath.filename().u8string())};
+        std::string folder{char_cast(refPath.parent_path().u8string())};
+        if (const char* home = g_get_home_dir(); home && folder.rfind(home, 0) == 0) {
+            folder = "~" + folder.substr(strlen(home));
+        }
+        headerSubtitle = folder;
     }
+    const bool changed = undoRedo->isChanged();
     this->doc->unlock_shared();
+
+    if (headerTitle.empty()) {
+        headerTitle = _("Unsaved Document");
+    }
+    if (changed) {
+        headerTitle = "• " + headerTitle;
+    }
+    if (win) {
+        win->setDocumentTitle(headerTitle, headerSubtitle);
+    }
 
     title += " - Xournal++";
 
@@ -2721,6 +2708,9 @@ void Control::clearSelection() {
 void Control::setClipboardHandlerSelection(EditSelection* selection) {
     if (this->clipboardHandler) {
         this->clipboardHandler->setSelection(selection);
+    }
+    if (statusLine) {
+        statusLine->setSelectionActive(selection != nullptr);
     }
 }
 

@@ -365,7 +365,7 @@ void Layout::computePrecalculated() {
         pc.paddingBottom += settings->getAddVerticalSpaceAmountBelow();
     }
 
-    pc.paddingLeft = XOURNAL_PADDING;
+    pc.paddingLeft = XOURNAL_PADDING + leftInset;
     pc.paddingRight = XOURNAL_PADDING;
     if (settings->getUnlimitedScrolling()) {
         pc.paddingLeft += round_cast<int>(gtk_adjustment_get_page_size(scrollHandling->getHorizontal()));
@@ -407,6 +407,14 @@ void Layout::recomputeCenteringPadding(int allocWidth, int allocHeight) {
     g.unlock();
     gtk_adjustment_set_upper(scrollHandling->getHorizontal(), width);
     gtk_adjustment_set_upper(scrollHandling->getVertical(), height);
+}
+
+void Layout::setLeftInset(int px) {
+    if (px == leftInset) {
+        return;
+    }
+    leftInset = px;
+    recalculate();
 }
 
 void Layout::recalculate() {

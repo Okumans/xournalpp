@@ -1939,7 +1939,7 @@ This setting can make it easier to draw with touch.</property>
                                                 <child>
                                                   <object class="GtkLabel" id="sid101">
                                                     <property name="margin-start">5</property>
-                                                    <property name="label" translatable="1">&lt;i&gt;Toggle visibility of menubar with F10&lt;/i&gt;</property>
+                                                    <property name="label" translatable="1">&lt;i&gt;Show it again with View › Show Menubar&lt;/i&gt;</property>
                                                     <property name="use-markup">1</property>
                                                   </object>
                                                 </child>

@@ -296,6 +296,11 @@ TEST_P(CanvasHiDpiRenderingTest, strokesAreRenderedAtDeviceResolutionWhileDrawin
     RecordProperty("scale", scale);
 
     auto* scroll = xv->getScrollHandling();
+    // Match the whole-pixel origin of the reference crop after zoom centers the new viewport.
+    for (auto* adjustment: {scroll->getHorizontal(), scroll->getVertical()}) {
+        gtk_adjustment_set_value(adjustment, std::round(gtk_adjustment_get_value(adjustment)));
+    }
+    pump(150);
     const auto layoutPos = pv->getPixelPosition();
     const int px = layoutPos.x - static_cast<int>(gtk_adjustment_get_value(scroll->getHorizontal()));
     const int py = layoutPos.y - static_cast<int>(gtk_adjustment_get_value(scroll->getVertical()));

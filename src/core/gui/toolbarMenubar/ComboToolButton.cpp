@@ -17,6 +17,7 @@ static GtkWidget* createEmptyButton(GSimpleAction* a, const ComboToolButton::Ent
     gtk_actionable_set_action_target_value(GTK_ACTIONABLE(btn), e.target.get());
     xoj::util::gtk::setToggleButtonUnreleasable(GTK_TOGGLE_BUTTON(btn));
     gtk_widget_set_tooltip_text(btn, e.name.c_str());
+    gtk_widget_set_focus_on_click(btn, false);  // keep keyboard focus on the canvas
     return btn;
 }
 /// Returns a floating ref
@@ -87,6 +88,7 @@ auto ComboToolButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
     // Create item
     GtkMenuButton* menubutton = GTK_MENU_BUTTON(gtk_menu_button_new());
     gtk_menu_button_set_popover(menubutton, GTK_WIDGET(data->popover));
+    gtk_widget_set_focus_on_click(GTK_WIDGET(menubutton), false);
     gtk_menu_button_set_direction(menubutton,
                                   horizontal ? GTK_ARROW_DOWN : GTK_ARROW_RIGHT);  // TODO: fix directions
 
