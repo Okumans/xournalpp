@@ -422,3 +422,25 @@ def palette_aliases(t):
     t.check(changed(listed, t.frame(), (0, 52, 1280, 690)) < 2000, "Enter on a weak match runs nothing (palette stays)")
     t.key("Escape")
     t.settle()
+
+
+@scenario("ux.stale_latex_template_path_is_repaired", "ux")
+def stale_latex_template(t):
+    """A stored path to the bundled LaTeX template from an old install is re-pointed at startup."""
+    from pathlib import Path
+    from xml.etree import ElementTree as ET
+
+    def stored(cfg):
+        node = ET.parse(cfg / "settings.xml").find("./property[@name='latexSettings.globalTemplatePath']")
+        return Path(node.get("value"))
+
+    cfg = t.xdg / "config" / "xournalpp"
+    t.launch(settings={"latexSettings.globalTemplatePath": "/nonexistent/xournalpp/resources/default_template.tex"})
+    path = stored(cfg)
+    t.check(path.name == "default_template.tex" and path.is_file(), "stale bundled template path is repaired",
+            str(path))
+    t.kill_app()
+    custom = "/nonexistent/my-notes/preamble.tex"
+    t.launch(settings={"latexSettings.globalTemplatePath": custom})
+    t.check(str(stored(cfg)) == custom, "a missing custom template is left for the LaTeX tool to report",
+            str(stored(cfg)))
