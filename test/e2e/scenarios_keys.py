@@ -257,3 +257,19 @@ def tool_keys_and_esc_from_toolbar_focus(t):
     t.key("space")
     after = t.settle(timeout=2, quiet=0.3)
     t.check(frame_diff(closed, after) < 500, "after Esc the keyboard is back on the canvas", str(frame_diff(closed, after)))
+
+
+@scenario("keys.pen_key_leaves_shape_with_tool_shortcuts_plugin", "keys")
+def pen_key_with_tool_shortcuts_plugin(t):
+    # The plugin claims P and H before the built-in keys, so it has to leave shape modes too.
+    t.start(settings={"selectedToolbar": "Keyboard"}, plugins=["ToolShortcuts"])
+    t.key("r")
+    t.drag([t.pt(200, 200), t.pt(600, 260)])
+    t.key("p")
+    t.drag([t.pt(200, 60), t.pt(240, 100), t.pt(280, 60), t.pt(600, 100)])
+    t.check(t.save(via="shortcut"), "save the strokes")
+    strokes = t.doc().strokes
+    t.check(len(strokes) == 2 and len(strokes[0].pts) == 5, "R draws a rectangle", str([len(s.pts) for s in strokes]))
+    t.check(len(strokes) == 2 and len(strokes[1].pts) >= 20 and
+            max(a[0] - b[0] for a, b in zip(strokes[1].pts, strokes[1].pts[1:])) < 1.0,
+            "P through the plugin draws freehand", str([len(s.pts) for s in strokes]))
