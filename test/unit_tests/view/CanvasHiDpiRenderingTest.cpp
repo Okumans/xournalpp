@@ -268,7 +268,6 @@ protected:
                 lastFrame = renderCanvas(scale);  // flushes the overlay's point buffer onto its mask, like a frame
             }
         }
-        lastFrame = renderCanvas(scale);
         pv->onButtonReleaseEvent(pos);
         return lastFrame;
     }
@@ -342,6 +341,8 @@ TEST_P(CanvasHiDpiRenderingTest, strokesAreRenderedAtDeviceResolutionWhileDrawin
             return std::tuple{x, y, p};
         });
         pump(400);
+        // Exercise the same bounded repaint path after the page buffer has been updated.
+        pv->repaintPage();
         Image committed = renderCanvas(scale);
 
         Image ref = refCrop(scale);

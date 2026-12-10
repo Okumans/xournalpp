@@ -917,7 +917,7 @@ void XournalView::zoomChanged() {
 
     this->control->getScheduler()->blockRerenderZoom();
 
-    gtk_widget_queue_draw(getWidget());
+    gtk_xournal_repaint(getWidget());
     this->refreshAnimatedImages(true);
 }
 
@@ -1068,7 +1068,7 @@ void XournalView::setSelection(EditSelection* selection) {
 
 void XournalView::repaintSelection(bool evenWithoutSelection) {
     if (evenWithoutSelection) {
-        gtk_widget_queue_draw(this->widget.get());
+        gtk_xournal_repaint(this->widget.get());
         return;
     }
 
@@ -1078,7 +1078,7 @@ void XournalView::repaintSelection(bool evenWithoutSelection) {
     }
 
     // repaint always the whole widget
-    gtk_widget_queue_draw(this->widget.get());
+    gtk_xournal_repaint(this->widget.get());
 }
 
 void XournalView::layoutPages() { this->getLayout()->recalculate(); }

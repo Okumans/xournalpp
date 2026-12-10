@@ -38,6 +38,9 @@ class XournalView;
 class InputContext;
 
 
+struct GtkXournalTileCache;
+struct GtkXournalPerfState;
+
 typedef struct _GtkXournal GtkXournal;
 typedef struct _GtkXournalClass GtkXournalClass;
 
@@ -72,6 +75,13 @@ struct _GtkXournal {
     GtkAdjustment* hadjustment;
     GtkScrollablePolicy hscroll_policy;
     GtkScrollablePolicy vscroll_policy;
+
+    GtkXournalTileCache* tileCache;
+
+    /**
+     * Optional performance instrumentation state (allocated only when XOJ_PERF=1)
+     */
+    GtkXournalPerfState* perf;
 };
 
 struct _GtkXournalClass {
@@ -86,9 +96,17 @@ Layout* gtk_xournal_get_layout(GtkWidget* widget);
 
 void gtk_xournal_scroll_relative(GtkWidget* widget, double x, double y);
 
+void gtk_xournal_repaint(GtkWidget* widget);
+
 /// The given area is in Layout pixel-coordinates
 void gtk_xournal_repaint_area(GtkWidget* widget, int x1, int y1, int x2, int y2);
 
 xoj::util::Rectangle<double>* gtk_xournal_get_visible_area(GtkWidget* widget, const XojPageView* p);
+
+/// Returns whether XOJ_PERF=1 performance instrumentation is active.
+bool gtk_xournal_perf_enabled();
+
+/// Records an active-stroke motion sample arrival and handler duration for XOJ_PERF=1 latency logging.
+void gtk_xournal_perf_record_motion(GtkWidget* widget, guint32 eventTimeMs, gint64 dispatchUs, gint64 handlerUs);
 
 G_END_DECLS

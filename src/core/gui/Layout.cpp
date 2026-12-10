@@ -14,6 +14,7 @@
 #include "gui/LayoutMapper.h"           // for LayoutMapper, GridPosition
 #include "gui/PageView.h"               // for XojPageView
 #include "gui/scroll/ScrollHandling.h"  // for ScrollHandling
+#include "gui/widgets/XournalWidget.h"  // for gtk_xournal_repaint
 #include "model/Document.h"             // for Document
 #include "util/Range.h"                 // for Range
 #include "util/Rectangle.h"             // for Rectangle
@@ -58,7 +59,7 @@ Layout::Layout(XournalView* view, ScrollHandling* scrollHandling): view(view), s
 
 static inline void afterMove(Layout* layout, GtkWidget* w) {
     layout->updateVisibility();
-    gtk_widget_queue_draw(w);
+    gtk_xournal_repaint(w);
 }
 
 void Layout::horizontalScrollChanged(GtkAdjustment*, Layout* layout) {
@@ -412,7 +413,7 @@ void Layout::recalculate() {
     computePrecalculated();
     gtk_adjustment_set_upper(scrollHandling->getHorizontal(), getTotalPixelWidth());
     gtk_adjustment_set_upper(scrollHandling->getVertical(), getTotalPixelHeight());
-    gtk_widget_queue_draw(view->getWidget());
+    gtk_xournal_repaint(view->getWidget());
 }
 
 auto Layout::getFixedPaddingBeforePoint(const xoj::util::Point<double>& ref) const -> xoj::util::Point<int> {
