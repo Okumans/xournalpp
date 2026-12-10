@@ -28,7 +28,7 @@ auto splitKeyLabel(const std::string& label) -> std::vector<std::string> {
     return {label};
 }
 
-auto buildGroup(const Group& g, GtkSizeGroup* capsColumn) -> GtkWidget* {
+auto buildGroup(const Group& g) -> GtkWidget* {
     GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_widget_set_margin_start(box, 12);
     gtk_widget_set_margin_end(box, 12);
@@ -47,7 +47,8 @@ auto buildGroup(const Group& g, GtkSizeGroup* capsColumn) -> GtkWidget* {
     for (const auto& row: g.rows) {
         GtkWidget* caps = xoj::menu::makeKeyCaps(row.keys);
         gtk_widget_set_halign(caps, GTK_ALIGN_START);
-        gtk_size_group_add_widget(capsColumn, caps);  // one key column width across all groups
+        // A fixed key column keeps descriptions aligned across groups without letting one long combo widen it.
+        gtk_widget_set_size_request(caps, 112, -1);
         GtkWidget* desc = gtk_label_new(row.description.c_str());
         gtk_label_set_xalign(GTK_LABEL(desc), 0);
         gtk_label_set_wrap(GTK_LABEL(desc), true);
@@ -201,13 +202,11 @@ void ShortcutSheet::rebuild() {
         groups[it->second].rows.push_back({std::move(keys), cmd.label});
     }
 
-    GtkSizeGroup* capsColumn = gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
     for (const auto& g: groups) {
         if (!g.rows.empty()) {
-            gtk_flow_box_append(GTK_FLOW_BOX(flow), buildGroup(g, capsColumn));
+            gtk_flow_box_append(GTK_FLOW_BOX(flow), buildGroup(g));
         }
     }
-    g_object_unref(capsColumn);  // the member widgets keep the group alive
 }
 
 void ShortcutSheet::refilter() {
