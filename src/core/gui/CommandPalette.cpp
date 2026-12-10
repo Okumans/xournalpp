@@ -15,7 +15,8 @@ std::vector<std::string>& recentCommands() {
 }
 
 auto isRecentFileEntry(const xoj::menu::MenuCommand& c) -> bool {
-    return c.path.find("Recent Documents") != std::string::npos;
+    // Checked before and after recent files are relabelled with the "Recent file" path.
+    return c.path.find("Recent Documents") != std::string::npos || c.path == _("Recent file");
 }
 
 auto rowIndex(GtkListBoxRow* row) -> int {

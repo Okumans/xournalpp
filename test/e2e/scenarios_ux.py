@@ -114,6 +114,13 @@ def palette_run(t):
     t.settle()
     t.key("F9")
     t.settle()
+    # Empty query now lists the commands just run first (Show Toolbars, Pair Pages).
+    before = t.settle()
+    t.combo("ctrl+k")
+    t.wait_for(lambda: popover_open(t, before), 4, what="command palette")
+    t.snap("palette-recent-first")
+    t.key("Escape")
+    t.settle()
 
 
 @scenario("ux.command_palette_escape_keeps_canvas_focus", "ux")

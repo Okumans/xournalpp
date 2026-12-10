@@ -28,7 +28,7 @@ auto splitKeyLabel(const std::string& label) -> std::vector<std::string> {
     return {label};
 }
 
-auto buildGroup(const Group& g) -> GtkWidget* {
+auto buildGroup(const Group& g, GtkSizeGroup* capsColumn) -> GtkWidget* {
     GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_widget_set_margin_start(box, 12);
     gtk_widget_set_margin_end(box, 12);
@@ -47,6 +47,7 @@ auto buildGroup(const Group& g) -> GtkWidget* {
     for (const auto& row: g.rows) {
         GtkWidget* caps = xoj::menu::makeKeyCaps(row.keys);
         gtk_widget_set_halign(caps, GTK_ALIGN_START);
+        gtk_size_group_add_widget(capsColumn, caps);  // one key column width across all groups
         GtkWidget* desc = gtk_label_new(row.description.c_str());
         gtk_label_set_xalign(GTK_LABEL(desc), 0);
         gtk_label_set_wrap(GTK_LABEL(desc), true);
@@ -98,6 +99,8 @@ ShortcutSheet::ShortcutSheet(GtkWindow* window, GtkWidget* anchor, std::function
 
     GtkWidget* scroller = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroller), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    // A permanent scrollbar is the cue that more groups follow below the fold.
+    gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(scroller), false);
     gtk_widget_set_size_request(scroller, 860, -1);
     gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroller), true);
     gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroller), 540);
@@ -198,11 +201,13 @@ void ShortcutSheet::rebuild() {
         groups[it->second].rows.push_back({std::move(keys), cmd.label});
     }
 
+    GtkSizeGroup* capsColumn = gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
     for (const auto& g: groups) {
         if (!g.rows.empty()) {
-            gtk_flow_box_append(GTK_FLOW_BOX(flow), buildGroup(g));
+            gtk_flow_box_append(GTK_FLOW_BOX(flow), buildGroup(g, capsColumn));
         }
     }
+    g_object_unref(capsColumn);  // the member widgets keep the group alive
 }
 
 void ShortcutSheet::refilter() {
