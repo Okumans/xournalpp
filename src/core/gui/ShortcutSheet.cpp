@@ -8,10 +8,7 @@
 
 #include "gui/menus/MenuIndex.h"
 
-#if __has_include("gui/inputdevices/BareKeyShortcuts.h")
 #include "gui/inputdevices/BareKeyShortcuts.h"
-#define XOJ_HAS_BARE_KEYS 1
-#endif
 
 namespace {
 constexpr const char* SEARCH_KEY = "xopp-shortcut-search";
@@ -143,7 +140,6 @@ void ShortcutSheet::rebuild() {
 
     std::vector<Group> groups;
 
-#ifdef XOJ_HAS_BARE_KEYS
     {
         std::map<std::string, size_t> byGroup;
         for (const auto& b: xoj::keys::bareKeyBindings()) {
@@ -156,7 +152,6 @@ void ShortcutSheet::rebuild() {
             groups[it->second].rows.push_back({splitKeyLabel(b.keyLabel), b.description});
         }
     }
-#endif
 
     groups.push_back({_("Window"),
                       {{{"Ctrl", "K"}, _("Command palette")},
