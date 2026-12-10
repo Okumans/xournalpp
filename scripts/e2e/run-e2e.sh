@@ -20,8 +20,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$(cd "$HERE/../.." && pwd)"
 BUILD="$(cd "$1" && pwd)"
 shift
-FILTER="${1:-}"
-[ $# -gt 0 ] && shift || true
+FILTER=""
+if [[ $# -gt 0 && $1 != --* ]]; then
+    FILTER="$1"
+    shift
+fi
 
 for tool in cage grim ffmpeg gdbus dbus-daemon wayland-scanner cc python3 pkg-config; do
     command -v "$tool" >/dev/null || { echo "e2e: missing tool '$tool'" >&2; exit 77; }

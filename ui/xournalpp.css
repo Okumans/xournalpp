@@ -44,15 +44,24 @@
 	box-shadow: none;
 }
 
-/* Add additional padding and a border to make editing toolbars easier */
-.toolbar.editing {
-	padding-top: 4px;
-	padding-bottom: 4px;
+.status-line {
+	font-feature-settings: "tnum" 1;
+}
 
-	border: 4px dashed orange;
-	border-radius: 3px;
+.status-line .dim-label {
+	opacity: 0.75;
+}
 
-	box-shadow: inset -2px -2px 8px orange;
+/* The page count remains readable when there is only one page to jump to. */
+.status-line > button:disabled,
+.status-line > button:disabled > label {
+	filter: none;
+}
+
+.status-line > button,
+.status-line menubutton > button {
+	min-height: 24px;
+	padding: 0 6px;
 }
 
 /*

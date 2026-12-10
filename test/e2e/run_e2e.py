@@ -17,7 +17,8 @@ sys.path.insert(0, str(HERE))
 import e2elib  # noqa: E402
 from e2elib import Session, run_scenario  # noqa: E402
 
-SCENARIO_MODULES = ["scenarios_core", "scenarios_tools", "scenarios_input", "scenarios_fork", "scenarios_ux"]
+SCENARIO_MODULES = ["scenarios_core", "scenarios_tools", "scenarios_input", "scenarios_fork", "scenarios_ux",
+                    "scenarios_keys"]
 
 
 def srt_time(s: float) -> str:
@@ -162,7 +163,7 @@ def main():
         sys.exit(2)
 
     build = Path(a.build_dir).resolve()
-    art = Path(a.out) if a.out else build / "e2e-artifacts"
+    art = Path(a.out).resolve() if a.out else build / "e2e-artifacts"
     if art.exists():
         shutil.rmtree(art)
     art.mkdir(parents=True)

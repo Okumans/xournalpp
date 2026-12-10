@@ -103,7 +103,10 @@ void ToolbarData::load(GKeyFile* config, const char* group, const Palette& color
         gchar** list = g_key_file_get_string_list(config, group, keys[i], &keyLen, nullptr);
 
         for (gsize x = 0; x < keyLen; x++) {
-            e.addItem(filterDeprecatedItemNames(StringUtils::trim(std::string(list[x]))));
+            auto item = StringUtils::trim(std::string(list[x]));
+            if (item != "MANAGE_TOOLBAR" && item != "CUSTOMIZE_TOOLBAR") {
+                e.addItem(filterDeprecatedItemNames(std::move(item)));
+            }
         }
 
         g_strfreev(list);

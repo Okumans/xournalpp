@@ -167,16 +167,27 @@ public:
             grid(nullptr) {}
     ~InstanceData() = default;
 
-    xoj::util::WidgetSPtr makeWidget(bool horizontal) {
+    xoj::util::WidgetSPtr makeWidget(bool horizontal, bool compact) {
         xoj::util::WidgetSPtr item(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 1), xoj::util::adopt);
         GtkBox* hbox = GTK_BOX(item.get());
-        GtkWidget* lbl = gtk_label_new(_("Layer"));
-        gtk_widget_set_margin_start(lbl, 7);
-        gtk_widget_set_margin_end(lbl, 7);
-        gtk_box_append(hbox, lbl);
         GtkWidget* menuButton = gtk_menu_button_new();
         gtk_menu_button_set_child(GTK_MENU_BUTTON(menuButton), GTK_WIDGET(this->label));
-        gtk_menu_button_set_always_show_arrow(GTK_MENU_BUTTON(menuButton), true);
+        if (compact) {
+            gtk_widget_set_focus_on_click(menuButton, false);
+            gtk_widget_add_css_class(menuButton, "flat");
+            gtk_widget_add_css_class(GTK_WIDGET(this->label), "caption");
+            gtk_widget_add_css_class(GTK_WIDGET(this->label), "dim-label");
+            gtk_widget_set_tooltip_text(menuButton, _("Choose layer"));
+            gtk_label_set_attributes(this->label, nullptr);
+            gtk_label_set_max_width_chars(this->label, 24);
+            gtk_label_set_ellipsize(this->label, PANGO_ELLIPSIZE_END);
+        } else {
+            GtkWidget* lbl = gtk_label_new(_("Layer"));
+            gtk_widget_set_margin_start(lbl, 7);
+            gtk_widget_set_margin_end(lbl, 7);
+            gtk_box_append(hbox, lbl);
+            gtk_menu_button_set_always_show_arrow(GTK_MENU_BUTTON(menuButton), true);
+        }
         gtk_box_append(hbox, menuButton);
         gtk_menu_button_set_direction(GTK_MENU_BUTTON(menuButton), horizontal ? GTK_ARROW_DOWN : GTK_ARROW_RIGHT);
         gtk_menu_button_set_popover(GTK_MENU_BUTTON(menuButton), GTK_WIDGET(this->popover));
@@ -267,13 +278,21 @@ auto ToolPageLayer::getNewToolIcon() const -> GtkWidget* {
     return xoj::toolbar::newToolbarIcon(this->iconName.c_str());
 }
 
-auto ToolPageLayer::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
+static auto createLayerItem(LayerController* lc, bool horizontal, bool compact) -> xoj::util::WidgetSPtr {
     auto data = std::make_unique<InstanceData>(lc);
-    auto item = data->makeWidget(horizontal);
+    auto item = data->makeWidget(horizontal, compact);
 
     // Destroy *data if the widget is destroyed
     g_object_weak_ref(
             G_OBJECT(item.get()), +[](gpointer d, GObject*) { delete static_cast<InstanceData*>(d); }, data.release());
 
     return item;
+}
+
+auto ToolPageLayer::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
+    return createLayerItem(lc, horizontal, false);
+}
+
+auto ToolPageLayer::createCompactItem(LayerController* lc) -> xoj::util::WidgetSPtr {
+    return createLayerItem(lc, true, true);
 }

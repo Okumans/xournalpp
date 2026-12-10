@@ -500,23 +500,62 @@
                     <property name="valign">center</property>
                   </object>
                 </child>
+              </object>
+            </child>
+            <child type="bottom">
+              <object class="GtkBox" id="statusLine">
+                <property name="height-request">28</property>
+                <property name="spacing">8</property>
+                <property name="margin-start">10</property>
+                <property name="margin-end">6</property>
+                <style><class name="status-line"/></style>
                 <child>
-                  <object class="GtkBox" id="statusbar1">
-                    <property name="name">statusbar1</property>
+                  <object class="GtkLabel" id="statusTool">
+                    <style><class name="caption"/></style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkDrawingArea" id="statusColor">
+                    <property name="content-width">10</property>
+                    <property name="content-height">10</property>
+                    <property name="valign">center</property>
+                    <property name="can-target">False</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="statusSize">
+                    <style><class name="caption"/><class name="dim-label"/></style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="statusHint">
                     <property name="hexpand">True</property>
-                    <property name="halign">end</property>
-                    <property name="margin-start">10</property>
-                    <property name="margin-end">10</property>
-                    <property name="margin-top">6</property>
-                    <property name="margin-bottom">6</property>
-                    <property name="orientation">horizontal</property>
-                    <property name="spacing">2</property>
-                    <child>
-                      <object class="GtkLabel" id="statusbar1Label">
-                        <property name="name">statusbar1Label</property>
-                        <property name="xalign">0</property>
-                      </object>
-                    </child>
+                    <property name="xalign">0</property>
+                    <property name="ellipsize">end</property>
+                    <property name="margin-start">6</property>
+                    <style><class name="caption"/><class name="dim-label"/></style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="statusPage">
+                    <property name="focus-on-click">False</property>
+                    <property name="valign">center</property>
+                    <property name="action-name">win.goto-page</property>
+                    <property name="tooltip-text" translatable="yes">Go to page</property>
+                    <style><class name="flat"/><class name="caption"/><class name="dim-label"/></style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkBox" id="statusLayer">
+                    <property name="valign">center</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="statusZoom">
+                    <property name="focus-on-click">False</property>
+                    <property name="valign">center</property>
+                    <property name="tooltip-text" translatable="yes">Fit page to window</property>
+                    <style><class name="flat"/><class name="caption"/><class name="dim-label"/></style>
                   </object>
                 </child>
               </object>

@@ -162,19 +162,6 @@
      <attribute name="action">app.preferences</attribute>
      <attribute name="hidden-when">macos-menubar</attribute>
     </item>
-    <submenu id="menuViewToolbar">
-     <attribute name="label" translatable="yes">T_oolbars</attribute>
-     <section>
-      <item>
-       <attribute name="label" translatable="yes">_Manage</attribute>
-       <attribute name="action">win.manage-toolbar</attribute>
-      </item>
-      <item>
-       <attribute name="label" translatable="yes">_Customize</attribute>
-       <attribute name="action">win.customize-toolbar</attribute>
-      </item>
-     </section>
-    </submenu>
    </section>
   </submenu>
   <submenu>
@@ -368,6 +355,11 @@
      <attribute name="label" translatable="yes">Zoom to Fit</attribute>
      <attribute name="action">win.zoom-fit</attribute>
     </item>
+   </section>
+   <section>
+    <submenu id="menuViewToolbar">
+     <attribute name="label" translatable="yes">T_oolbars</attribute>
+    </submenu>
    </section>
   </submenu>
   <submenu>

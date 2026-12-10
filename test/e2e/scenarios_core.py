@@ -32,8 +32,8 @@ def launch_blank(t):
         t.check(abs(w - 800) <= 2 and abs(h - 480) <= 2, "fixture page 800x480pt renders at 1:1 (zoom 100%)", f"{w}x{h}")
     bar = region(img, 0, 0, 1280, 100 + HEADER_H)
     t.check(int((bar.sum(axis=2) < 600).sum()) > 400, "menubar + toolbars rendered (dark glyph pixels present)", "")
-    status = region(img, 0, 655, 1280, 720)
-    t.check(int((status.sum(axis=2) < 600).sum()) > 100, "bottom bar (page / layer / zoom) rendered", "")
+    status = region(img, 0, 692, 1280, 720)
+    t.check(int((status.sum(axis=2) < 600).sum()) > 100, "status line rendered below the layout toolbar")
 
 
 @scenario("app.no_client_side_decorations", "app")
@@ -219,48 +219,32 @@ def settings_dialog(t):
     t.snap("closed")
 
 
-@scenario("dialog.toolbar_customize_opens", "dialogs")
-def toolbar_customize(t):
-    t.start()
-    before = t.frame()
-    t.menu_open("Edit")
-    t.click(110, 602 + HEADER_H)  # Toolbars (submenu)
-    t.settle(timeout=2, quiet=0.15)
-    t.snap("toolbars-submenu")
-    t.check(frame_diff(before, t.frame()) > 20000, "Edit > Toolbars opens the toolbar-layout submenu")
-    before2 = t.frame()
-    t.click(363, 693 + HEADER_H)  # Customize
-    shown = wait_dialog(t, before2, timeout=6, min_px=15000)
-    t.snap("customize-dialog")
-    t.check(bool(shown), "Edit > Toolbars > Customize opens the customize dialog")
-    t.check(t.alive(), "application alive with the customize dialog open")
-    t.key("Escape")
-    t.settle(timeout=3)
-
-
 @scenario("toolbar.switch_layout", "dialogs")
 def toolbar_switch(t):
+    """Layouts are picked by name from the command palette (they also live in View > Toolbars)."""
     t.start()
     before = t.frame()
-    t.menu_open("Edit")
-    t.click(110, 602 + HEADER_H)
-    t.settle(timeout=2, quiet=0.15)
-    t.click(370, 424 + HEADER_H)  # "Xournal++" layout
-    t.settle(timeout=3)
+    pick_layout(t, "toolbars xournal++")
     after = t.settle()
     t.snap("xournalpp-layout")
-    t.check(frame_diff(before[:106], after[:106]) > 3000, "selecting another toolbar layout re-renders the toolbars")
-    # switch to the empty toolbar
-    t.menu_open("Edit")
-    t.click(110, 602 + HEADER_H)
-    t.settle(timeout=2, quiet=0.15)
-    t.click(370, 616 + HEADER_H)  # "Empty Toolbar"
-    t.settle(timeout=3)
+    top = 106 + HEADER_H
+    t.check(frame_diff(before[:top], after[:top]) > 3000, "selecting another toolbar layout re-renders the toolbars")
+    pick_layout(t, "empty toolbar")
     empty = t.settle()
     t.snap("empty-toolbar")
-    row = region(empty, 0, 30, 1280, 100)
+    row = region(empty, 0, 30 + HEADER_H, 1280, 100 + HEADER_H)
     t.check(int((row.sum(axis=2) < 300).sum()) < 100, "Empty Toolbar layout removes all toolbar buttons")
     t.check(t.alive(), "application still alive")
+
+
+def pick_layout(t, query):
+    t.combo("ctrl+k")
+    t.settle(timeout=2, quiet=0.2)
+    t.type(query)
+    t.settle(timeout=2, quiet=0.2)
+    t.snap("palette-" + query.replace(" ", "-").replace("+", "p"))
+    t.key("Return")
+    t.settle(timeout=3)
 
 
 @scenario("dialog.about_help_menu", "dialogs")

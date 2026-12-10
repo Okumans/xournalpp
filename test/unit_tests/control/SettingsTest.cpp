@@ -9,6 +9,8 @@
  * @license GNU GPLv2 or later
  */
 
+#include <fstream>
+
 #include <gtest/gtest.h>
 
 #include "control/settings/Settings.h"
@@ -78,4 +80,30 @@ TEST(SettingsTest, testReadWrite) {
         fs::remove(outPath);
     };
     saveReloadTest(fs::temp_directory_path());
+}
+
+TEST(SettingsTest, migratesToolbarOnceAndPersistsLaterSelections) {
+    auto* dir = g_dir_make_tmp("xournalpp-keyboard-settings-XXXXXX", nullptr);
+    ASSERT_NE(dir, nullptr);
+    const fs::path folder(dir);
+    g_free(dir);
+    const auto path = folder / "settings.xml";
+    {
+        std::ofstream legacy(path);
+        legacy << R"(<settings><property name="selectedToolbar" value="Custom Notes"/></settings>)";
+    }
+
+    Settings migrated(path);
+    EXPECT_TRUE(migrated.load());
+    EXPECT_EQ(migrated.getSelectedToolbar(), "Keyboard");
+
+    Settings reopened(path);
+    EXPECT_TRUE(reopened.load());
+    EXPECT_EQ(reopened.getSelectedToolbar(), "Keyboard");
+    reopened.setSelectedToolbar("Custom Notes");
+
+    Settings customized(path);
+    EXPECT_TRUE(customized.load());
+    EXPECT_EQ(customized.getSelectedToolbar(), "Custom Notes");
+    fs::remove_all(folder);
 }
