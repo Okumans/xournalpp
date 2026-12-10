@@ -161,6 +161,7 @@
      <attribute name="label" translatable="yes">Preferences</attribute>
      <attribute name="action">app.preferences</attribute>
      <attribute name="hidden-when">macos-menubar</attribute>
+     <attribute name="accel">&lt;Ctrl&gt;comma</attribute>
     </item>
    </section>
   </submenu>
@@ -174,19 +175,19 @@
     <item>
      <attribute name="label" translatable="yes">_Presentation Mode</attribute>
      <attribute name="action">win.presentation-mode</attribute>
-     <attribute name="accel">F5</attribute>
+     <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;Return</attribute>
     </item>
     <item>
      <attribute name="label" translatable="yes">Fullscreen</attribute>
      <attribute name="action">win.fullscreen</attribute>
-     <attribute name="accel">F11</attribute>
+     <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;f</attribute>
     </item>
    </section>
    <section>
     <item>
      <attribute name="label" translatable="yes">Show Toolbars</attribute>
      <attribute name="action">win.show-toolbar</attribute>
-     <attribute name="accel">F9</attribute>
+     <attribute name="accel">&lt;Ctrl&gt;period</attribute>
     </item>
     <item>
      <attribute name="label" translatable="yes">Show Menubar</attribute>
@@ -195,7 +196,7 @@
     <item>
      <attribute name="label" translatable="yes">Show Sidebar</attribute>
      <attribute name="action">win.show-sidebar</attribute>
-     <attribute name="accel">F12</attribute>
+     <attribute name="accel">&lt;Ctrl&gt;backslash</attribute>
     </item>
    </section>
    <section>
@@ -870,7 +871,7 @@
     <item>
      <attribute name="label" translatable="yes">Text Font...</attribute>
      <attribute name="action">win.select-font</attribute>
-     <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;f</attribute>
+     <attribute name="accel">&lt;Ctrl&gt;t</attribute>
     </item>
     <item>
      <attribute name="label" translatable="yes">Record / Stop</attribute>

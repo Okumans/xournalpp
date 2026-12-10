@@ -118,9 +118,9 @@ The chrome has no palette of its own: it is Adwaita's named colors plus one acce
 
 ## Layout
 
-Vertical stack inside an `AdwToolbarView`: header bar, hidden menubar (revealed by F10), one tool strip (the shipped Keyboard layout: select and hand | pen, highlighter, eraser, laser, text, LaTeX, image | shape | five sizes | ten swatches and color picker | fill), the canvas, then the status line. The canvas takes every remaining pixel.
+Vertical stack inside an `AdwToolbarView`: header bar holding the tool strip (single-row layouts), hidden menubar (View › Show Menubar), one tool strip (the shipped Keyboard layout: select and hand | pen, highlighter, eraser, laser, text, LaTeX, image | shape | five sizes | ten swatches and color picker | fill), the canvas, then the status line. The canvas takes every remaining pixel.
 
-- **Header bar:** undo and redo at the start; title and folder in the center; at the end, from the outer edge inward, the primary menu (☰, F10), the sidebar toggle (F12), and the command palette button (Ctrl+K). The primary menu sits at the end, per the GNOME HIG.
+- **Header bar:** undo and redo at the start; title and folder in the center; at the end, from the outer edge inward, the primary menu (☰, Ctrl+Shift+M), the sidebar toggle (Ctrl+\), and the command palette button (Ctrl+K). The primary menu sits at the end, per the GNOME HIG.
 - **Tool strip:** one row of flat icon buttons (3px padding), grouped by separators, horizontally scrollable when the window is narrow rather than wrapping or truncating.
 - **Status line:** 28px tall, 8px between items, 10px start and 6px end insets. Left: tool name, a 10px ink dot, size name, and a context hint that fills and ellipsizes. Right: page, layer and zoom, each a flat 24px button that acts (go to page, choose layer, fit page).
 - **Popovers:** command palette 520px wide (6px insets around the search entry and rows, 12px between row parts, 3px vertical row padding); shortcut sheet 860px wide in a flow of up to three columns, 12px insets, groups separated by 18px, row grid 12px by 6px, scrolling past 540px.

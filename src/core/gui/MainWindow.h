@@ -134,6 +134,8 @@ public:
 private:
     void initXournalWidget();
     void initHeaderBar();
+    /// Single-row layouts put their tool strip into the header bar; layouts with a second top row stack it.
+    void updateToolStripPlacement();
     void focusCanvas();
 
     void createToolbar();
@@ -196,6 +198,8 @@ private:
     AdwToolbarView* toolbarView = nullptr;
     AdwHeaderBar* headerBar = nullptr;
     AdwWindowTitle* windowTitle = nullptr;
+    GtkWidget* headerCenter = nullptr;
+    GtkLabel* statusFile = nullptr;
     std::unique_ptr<CommandPalette> commandPalette;
     std::unique_ptr<ShortcutSheet> shortcutSheet;
     GtkWidget* mainMenuBar = nullptr;

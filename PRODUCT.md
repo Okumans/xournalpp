@@ -47,5 +47,5 @@ It is a notebook and PDF annotator you can drive almost entirely from the keyboa
 
 1. Keyboard first, mouse welcome. Every action has a name, most have a key, and none require hunting through icons.
 2. Show state, not inventory. Chrome tells you what is active (tool, color, size, page), not every option available.
-3. Native over novel. Use Adwaita and GNOME conventions (header bar, primary menu, F10, toasts, Ctrl+?).
+3. Native over novel. Use Adwaita and GNOME conventions (header bar, primary menu, toasts, Ctrl+?; no function keys).
 4. Simplify without amputating. Rarely used features move behind the palette and menu, and nothing is deleted from the product.

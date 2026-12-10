@@ -25,9 +25,9 @@ def tools_colors_sizes(t):
         t.check(frame_diff(previous, current) > 15, f"{key.upper()} updates the status to {name}")
         previous = current
 
-    before_fill = t.frame()[30 + HEADER_H:65 + HEADER_H, 0:1280]
+    before_fill = t.frame()[0:110, 0:1280]
     t.key("f")
-    t.check(frame_diff(before_fill, t.settle()[30 + HEADER_H:65 + HEADER_H, 0:1280]) > 20, "F toggles the fill button")
+    t.check(frame_diff(before_fill, t.settle()[0:110, 0:1280]) > 20, "F toggles the fill button")
     t.key("f")
 
     # Clamp in both directions, then compare the data written by real pen strokes.

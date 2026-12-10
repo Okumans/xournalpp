@@ -523,6 +523,8 @@ void MainWindow::setToolbarVisible(bool visible) {
 void MainWindow::initHeaderBar() {
     headerBar = ADW_HEADER_BAR(get("headerBar"));
     windowTitle = ADW_WINDOW_TITLE(get("windowTitle"));
+    headerCenter = get("headerCenter");
+    statusFile = GTK_LABEL(get("statusFile"));
 
     // Respect the compositor's decoration preference. GTK decides at realize time: with server-side
     // decorations (niri/sway with "prefer no CSD", most X11 WMs) the header bar stays a plain in-window bar
@@ -551,7 +553,7 @@ void MainWindow::initHeaderBar() {
         gtk_widget_set_visible(GTK_WIDGET(this->headerBar), this->control->getSettings()->isToolbarVisible());
         this->focusCanvas();
     };
-    GtkWidget* anchor = GTK_WIDGET(windowTitle);
+    GtkWidget* anchor = headerCenter;
     commandPalette = std::make_unique<CommandPalette>(GTK_WINDOW(this->window), anchor, model, refocus);
     shortcutSheet = std::make_unique<ShortcutSheet>(GTK_WINDOW(this->window), anchor, model, refocus);
 
@@ -562,8 +564,19 @@ void MainWindow::initHeaderBar() {
             {"show-shortcuts",
              +[](GSimpleAction*, GVariant*, gpointer self) { static_cast<MainWindow*>(self)->openShortcutSheet(); },
              nullptr, nullptr, nullptr, {}},
+            {"main-menu",
+             +[](GSimpleAction*, GVariant*, gpointer self) {
+                 auto* win = static_cast<MainWindow*>(self);
+                 gtk_widget_set_visible(GTK_WIDGET(win->headerBar), true);
+                 Util::execInUiThread([win]() { gtk_menu_button_popup(GTK_MENU_BUTTON(win->get("primaryMenuButton"))); });
+             },
+             nullptr, nullptr, nullptr, {}},
     };
     g_action_map_add_action_entries(G_ACTION_MAP(this->window), entries, G_N_ELEMENTS(entries), this);
+    if (auto* app = gtk_window_get_application(GTK_WINDOW(this->window))) {
+        const char* mainMenuAccels[] = {"<Ctrl><Shift>m", nullptr};
+        gtk_application_set_accels_for_action(app, "win.main-menu", mainMenuAccels);
+    }
 }
 
 void MainWindow::focusCanvas() {
@@ -573,7 +586,7 @@ void MainWindow::focusCanvas() {
 }
 
 void MainWindow::openCommandPalette() {
-    if (gtk_widget_get_visible(GTK_WIDGET(headerBar)) && gtk_widget_get_mapped(GTK_WIDGET(windowTitle))) {
+    if (gtk_widget_get_visible(GTK_WIDGET(headerBar)) && gtk_widget_get_mapped(headerCenter)) {
         commandPalette->open();
     } else {
         // Chrome hidden (fullscreen/presentation): show the header bar long enough to anchor the palette.
@@ -591,6 +604,38 @@ void MainWindow::setDocumentTitle(const std::string& title, const std::string& s
     if (windowTitle) {
         adw_window_title_set_title(windowTitle, title.c_str());
         adw_window_title_set_subtitle(windowTitle, subtitle.c_str());
+    }
+    if (statusFile) {
+        gtk_label_set_text(statusFile, title.c_str());
+        gtk_widget_set_tooltip_text(GTK_WIDGET(statusFile), subtitle.empty() ? nullptr : subtitle.c_str());
+    }
+}
+
+void MainWindow::updateToolStripPlacement() {
+    GtkWidget* scroller = get("tbTop1Scroller");
+    GtkWidget* headerSlot = get("headerToolSlot");
+    GtkWidget* topRow = get("topToolRow");
+    GtkWidget* top2 = get("tbTop2");
+    if (!scroller || !headerSlot || !topRow) {
+        return;
+    }
+    const bool merge = top2 == nullptr || gtk_widget_get_first_child(top2) == nullptr;
+    GtkWidget* target = merge ? headerSlot : topRow;
+    if (gtk_widget_get_parent(scroller) != target) {
+        g_object_ref(scroller);
+        gtk_box_remove(GTK_BOX(gtk_widget_get_parent(scroller)), scroller);
+        gtk_box_append(GTK_BOX(target), scroller);
+        g_object_unref(scroller);
+    }
+    gtk_widget_set_visible(headerSlot, merge);
+    gtk_widget_set_visible(topRow, !merge);
+    // The file name moves to the status line when the tools take the title's place.
+    gtk_widget_set_visible(GTK_WIDGET(windowTitle), !merge);
+    if (statusFile) {
+        gtk_widget_set_visible(GTK_WIDGET(statusFile), merge);
+        if (GtkWidget* sep = gtk_widget_get_next_sibling(GTK_WIDGET(statusFile))) {
+            gtk_widget_set_visible(sep, merge);
+        }
     }
 }
 
@@ -656,6 +701,7 @@ void MainWindow::loadToolbar(ToolbarData* d) {
         this->toolbar->load(d, this->toolbarWidgets[i].get(), TOOLBAR_DEFINITIONS[i].propName,
                             TOOLBAR_DEFINITIONS[i].horizontal);
     }
+    updateToolStripPlacement();
 
     this->floatingToolbox->flagRecalculateSizeRequired();
 }

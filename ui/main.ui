@@ -95,8 +95,8 @@
   <object class="GtkApplicationWindow" id="mainWindow">
     <property name="name">mainWindow</property>
     <property name="icon-name">com.github.xournalpp.xournalpp</property>
-    <!-- F10 opens the primary menu (GtkMenuButton:primary), or the classic menubar when it is shown. -->
-    <property name="handle-menubar-accel">True</property>
+    <!-- Ctrl+Shift+M opens the primary menu. -->
+    <property name="handle-menubar-accel">False</property>
     <child>
       <object class="AdwBreakpointBin" id="mainBreakpointBin">
         <property name="name">mainBreakpointBin</property>
@@ -131,17 +131,29 @@
                   </object>
                 </child>
                 <property name="title-widget">
-                  <object class="AdwWindowTitle" id="windowTitle">
-                    <property name="name">windowTitle</property>
-                    <property name="title">Xournal++</property>
+                  <!-- Single-row layouts move their tool strip in here (replacing the title, which then lives in
+                       the status line); layouts with a second top row keep the classic stacked rows. -->
+                  <object class="GtkBox" id="headerCenter">
+                    <property name="name">headerCenter</property>
+                    <child>
+                      <object class="AdwWindowTitle" id="windowTitle">
+                        <property name="name">windowTitle</property>
+                        <property name="title">Xournal++</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox" id="headerToolSlot">
+                        <property name="name">headerToolSlot</property>
+                        <property name="visible">False</property>
+                      </object>
+                    </child>
                   </object>
                 </property>
                 <child type="end">
                   <object class="GtkMenuButton" id="primaryMenuButton">
                     <property name="name">primaryMenuButton</property>
                     <property name="icon-name">open-menu-symbolic</property>
-                    <property name="primary">True</property>
-                    <property name="tooltip-text" translatable="yes">Main Menu (F10)</property>
+                    <property name="tooltip-text" translatable="yes">Main Menu (Ctrl+Shift+M)</property>
                   </object>
                 </child>
                 <child type="end">
@@ -149,7 +161,7 @@
                     <property name="name">headerSidebarButton</property>
                     <property name="icon-name">sidebar-show-symbolic</property>
                     <property name="action-name">win.show-sidebar</property>
-                    <property name="tooltip-text" translatable="yes">Sidebar (F12)</property>
+                    <property name="tooltip-text" translatable="yes">Sidebar (Ctrl+\)</property>
                   </object>
                 </child>
                 <child type="end">
@@ -168,10 +180,15 @@
               </object>
             </child>
             <child type="top">
-              <object class="GtkScrolledWindow">
+              <object class="GtkBox" id="topToolRow">
+                <property name="name">topToolRow</property>
+                <child>
+              <object class="GtkScrolledWindow" id="tbTop1Scroller">
                 <property name="visible" bind-source="tbTop1" bind-property="visible" bind-flags="sync-create"/>
+                <property name="hexpand">True</property>
                 <property name="hscrollbar-policy">automatic</property>
                 <property name="vscrollbar-policy">never</property>
+                <property name="propagate-natural-width">True</property>
                 <property name="overlay-scrolling">True</property>
                 <property name="child">
                   <object class="GtkBox" id="tbTop1">
@@ -183,6 +200,8 @@
                     </style>
                   </object>
                 </property>
+              </object>
+                </child>
               </object>
             </child>
             <child type="top">
@@ -244,6 +263,9 @@
                               <object class="AdwOverlaySplitView" id="splitView">
                                 <property name="name">splitView</property>
                                 <property name="show-sidebar">True</property>
+                                <!-- Collapsing/expanding at the width breakpoint must not override the user's
+                                     sidebar choice (unpinned, AdwOverlaySplitView re-shows it on every expand). -->
+                                <property name="pin-sidebar">True</property>
                                 <property name="hexpand">True</property>
                                 <property name="vexpand">True</property>
                                 <property name="sidebar">
@@ -530,6 +552,20 @@
                 <property name="margin-start">10</property>
                 <property name="margin-end">6</property>
                 <style><class name="status-line"/></style>
+                <child>
+                  <object class="GtkLabel" id="statusFile">
+                    <property name="ellipsize">middle</property>
+                    <property name="max-width-chars">40</property>
+                    <style><class name="caption-heading"/></style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkSeparator">
+                    <property name="orientation">vertical</property>
+                    <property name="margin-top">7</property>
+                    <property name="margin-bottom">7</property>
+                  </object>
+                </child>
                 <child>
                   <object class="GtkLabel" id="statusTool">
                     <style><class name="caption"/></style>

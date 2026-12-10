@@ -1,4 +1,4 @@
-"""Keyboard-first chrome: header bar, primary menu (F10), Ctrl+K command palette, Ctrl+? shortcut sheet.
+"""Keyboard-first chrome: header bar, primary menu (Ctrl+Shift+M), Ctrl+K command palette, Ctrl+? shortcut sheet.
 
 Every behaviour is driven through real key presses; D-Bus action introspection only reads state.
 """
@@ -70,14 +70,14 @@ def run_palette(t, query):
     return t.settle()
 
 
-@scenario("ux.f10_opens_primary_menu", "ux")
-def f10_menu(t):
+@scenario("ux.ctrl_shift_m_opens_primary_menu", "ux")
+def main_menu_key(t):
     t.start(settings=FRESH_CHROME)
     before = t.settle()
-    t.key("F10")
+    t.combo("ctrl+shift+m")
     ok = t.wait_for(lambda: popover_open(t, before, 8000), 4, what="primary menu")
     t.snap("primary-menu")
-    t.check(bool(ok), "F10 opens the primary menu")
+    t.check(bool(ok), "Ctrl+Shift+M opens the primary menu")
     t.key("Escape")
     t.settle()
     t.key("Escape")
@@ -112,7 +112,7 @@ def palette_run(t):
     t.snap("palette-chrome-hidden")
     t.key("Escape")
     t.settle()
-    t.key("F9")
+    t.combo("ctrl+period")
     t.settle()
     # Empty query now lists the commands just run first (Show Toolbars, Pair Pages).
     before = t.settle()
@@ -231,3 +231,22 @@ def typing_hides_pointer(t):
     t.check(back > 5, "moving the mouse brings it back", f"dark={back}")
     t.key("Escape")
     t.settle()
+
+
+@scenario("ux.sidebar_hidden_at_startup", "ux")
+def sidebar_hidden_at_startup(t):
+    """A sidebar hidden in the last session stays hidden on the next start."""
+    settings = dict(FRESH_CHROME)
+    # Start narrow (below the 720sp collapse breakpoint): the compositor then grows the window to the output,
+    # which un-collapses the split view -- that must not bring the hidden sidebar back.
+    settings.update({"showSidebar": "false", "defaultViewModeAttributes": "showToolbar", "maximized": "false",
+                     "mainWndWidth": "600", "mainWndHeight": "400"})
+    t.start(settings=settings)
+    img = t.settle()
+    time.sleep(1.0)
+    img = t.settle()
+    t.snap("startup")
+    white = lambda r: int(((r[..., 0] > 253) & (r[..., 1] > 253) & (r[..., 2] > 253)).sum())
+    # The page thumbnail of the sidebar would be a white card at the left edge.
+    t.check(white(region(img, 60, 100, 180, 260)) < 500, "page sidebar is not shown at startup",
+            f"white={white(region(img, 60, 100, 180, 260))}")

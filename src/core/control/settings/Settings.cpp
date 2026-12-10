@@ -897,7 +897,7 @@ auto Settings::load() -> bool {
     xmlFreeDoc(doc);
 
     if (!this->headerBarMigrated) {
-        // One-time switch to the header bar layout: the menubar of older configs goes away (F10 still opens the
+        // One-time switch to the header bar layout: the menubar of older configs goes away (Ctrl+Shift+M opens the
         // primary menu, and View > Show Menubar brings the classic bar back).
         this->viewModes.at(PresetViewModeIds::VIEW_MODE_DEFAULT).showMenubar = false;
         this->menubarVisible = false;

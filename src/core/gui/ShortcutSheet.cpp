@@ -167,7 +167,7 @@ void ShortcutSheet::rebuild() {
     Group winGroup{_("Window"),
                  {{{"Ctrl", "K"}, _("Command palette")},
                   {{"Ctrl", "?"}, _("Keyboard shortcuts")},
-                  {{"F10"}, _("Main menu")},
+                  {{"Ctrl", "Shift", "M"}, _("Main menu")},
                   {{"Esc"}, _("Close popover or finish editing")}}};
     for (auto& r: windowExtras) {
         if (r.keys == std::vector<std::string>{"?"}) {
