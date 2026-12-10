@@ -6,6 +6,8 @@
 #include <glib.h>
 #include <gtk/gtk.h>
 
+#include "gui/toolbarMenubar/ToolbarIcon.h"
+
 
 StylePopoverFactory::StylePopoverFactory(Action styleAction, std::vector<Entry> entries):
         entries(std::move(entries)), styleAction(styleAction) {}
@@ -37,7 +39,7 @@ GtkWidget* StylePopoverFactory::createPopover() const {
 
         if (!e.icon.empty()) {
             GtkWidget* hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
-            gtk_box_append(GTK_BOX(hbox), gtk_image_new_from_icon_name(e.icon.c_str()));
+            gtk_box_append(GTK_BOX(hbox), xoj::toolbar::newToolbarIcon(e.icon.c_str()));
             gtk_box_append(GTK_BOX(hbox), gtk_label_new(e.name.c_str()));
             gtk_check_button_set_child(GTK_CHECK_BUTTON(btn), hbox);
         } else {

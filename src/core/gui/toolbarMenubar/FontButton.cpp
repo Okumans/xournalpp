@@ -7,8 +7,9 @@
 
 #include "control/actions/ActionDatabase.h"       // for ActionDatabase
 #include "gui/toolbarMenubar/AbstractToolItem.h"  // for AbstractToolItem
-#include "util/GtkUtil.h"                         // for setWidgetFollowActionEnabled
-#include "util/i18n.h"                            // for _
+#include "gui/toolbarMenubar/ToolbarIcon.h"
+#include "util/GtkUtil.h"  // for setWidgetFollowActionEnabled
+#include "util/i18n.h"     // for _
 #include "util/raii/GVariantSPtr.h"
 
 static constexpr const char* ICON_NAME = "xopp-font-button";
@@ -72,7 +73,7 @@ auto FontButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
 
     // In a vertical toolbar, we do not have the space to describe the font in the button
     GtkWidget* btn = gtk_button_new();
-    gtk_button_set_icon_name(GTK_BUTTON(btn), ICON_NAME);
+    xoj::toolbar::setToolbarButtonIcon(GTK_BUTTON(btn), ICON_NAME);
     gtk_widget_set_tooltip_text(btn, getToolDisplayName().c_str());
     gtk_actionable_set_action_name(GTK_ACTIONABLE(btn),
                                    (std::string("win.") + Action_toString(Action::SELECT_FONT)).c_str());
@@ -81,4 +82,4 @@ auto FontButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
 
 auto FontButton::getToolDisplayName() const -> std::string { return _("Font"); }
 
-auto FontButton::getNewToolIcon() const -> GtkWidget* { return gtk_image_new_from_icon_name(ICON_NAME); }
+auto FontButton::getNewToolIcon() const -> GtkWidget* { return xoj::toolbar::newToolbarIcon(ICON_NAME); }

@@ -2,6 +2,7 @@
 
 #include <gtk/gtk.h>
 
+#include "gui/toolbarMenubar/ToolbarIcon.h"
 #include "util/i18n.h"
 #include "util/raii/GObjectSPtr.h"  // for WidgetSPtr
 
@@ -22,4 +23,4 @@ auto SpacerItem::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
 
 auto SpacerItem::getToolDisplayName() const -> std::string { return _("Spacer"); }
 
-auto SpacerItem::getNewToolIcon() const -> GtkWidget* { return gtk_image_new_from_icon_name(ICON_NAME); }
+auto SpacerItem::getNewToolIcon() const -> GtkWidget* { return xoj::toolbar::newToolbarIcon(ICON_NAME); }

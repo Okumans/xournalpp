@@ -6,6 +6,7 @@
 
 #include <gtk/gtk.h>
 
+#include "gui/toolbarMenubar/ToolbarIcon.h"
 #include "util/GtkUtil.h"  // for setToggleButtonUnreleasable
 #include "util/glib_casts.h"
 
@@ -52,7 +53,7 @@ static void setProminentIconCallback(GObject* a, GParamSpec*, ComboToolInstanceD
     auto it = std::find_if(data->entries->begin(), data->entries->end(),
                            [s = state.get()](const auto& e) { return g_variant_equal(e.target.get(), s); });
     if (it != data->entries->end()) {
-        gtk_button_set_icon_name(data->btn, it->icon.c_str());
+        xoj::toolbar::setToolbarButtonIcon(data->btn, it->icon.c_str());
         gtk_widget_set_tooltip_text(GTK_WIDGET(data->btn), it->name.c_str());
         gtk_actionable_set_action_target_value(GTK_ACTIONABLE(data->btn), state.get());
         gtk_popover_popdown(data->popover);
@@ -80,7 +81,7 @@ auto ComboToolButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
     {                                      // Create prominent button
         const Entry& e = entries.front();  // Select the first entry by default
         data->btn = GTK_BUTTON(createEmptyButton(gAction.get(), e));
-        gtk_button_set_icon_name(data->btn, e.icon.c_str());
+        xoj::toolbar::setToolbarButtonIcon(data->btn, e.icon.c_str());
     }
 
     // Create item
@@ -116,6 +117,4 @@ auto ComboToolButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
 
 auto ComboToolButton::getToolDisplayName() const -> std::string { return this->description; }
 
-auto ComboToolButton::getNewToolIcon() const -> GtkWidget* {
-    return gtk_image_new_from_icon_name(iconName.c_str());
-}
+auto ComboToolButton::getNewToolIcon() const -> GtkWidget* { return xoj::toolbar::newToolbarIcon(iconName.c_str()); }

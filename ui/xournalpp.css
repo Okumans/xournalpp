@@ -65,7 +65,8 @@
 	background-image: none;
 }
 
-.toolbar button,
+/* GTK3 only matched GtkToolbar nodes here. The sidebar's linked action rows keep their regular framed buttons. */
+.toolbar:not(.linked) button,
 popover.toolbar button {
 	padding: 3px;
 }
@@ -76,7 +77,7 @@ popover.toolbar button {
 	margin-right: 3px;
 }
 
-.toolbar button:not(:checked):not(:active):not(:hover),
+.toolbar:not(.linked) button:not(:checked):not(:active):not(:hover),
 popover.toolbar button:not(:checked):not(:active):not(:hover) {
 	border-color: transparent;
 	box-shadow: none;

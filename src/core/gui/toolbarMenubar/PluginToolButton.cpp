@@ -6,6 +6,7 @@
 
 #include <utility>  // for move
 
+#include "gui/toolbarMenubar/ToolbarIcon.h"
 #include "plugin/Plugin.h"  // for ToolbarButtonEntry
 
 
@@ -18,7 +19,7 @@ auto PluginToolButton::createItem(bool) -> xoj::util::WidgetSPtr {
     GtkWidget* btn = gtk_button_new();
     gtk_widget_set_focus_on_click(btn, false);
     gtk_button_set_has_frame(GTK_BUTTON(btn), false);
-    gtk_button_set_icon_name(GTK_BUTTON(btn), t->iconName.c_str());
+    xoj::toolbar::setToolbarButtonIcon(GTK_BUTTON(btn), t->iconName.c_str());
     gtk_widget_set_tooltip_text(btn, t->description.c_str());
 
     g_signal_connect(btn, "clicked", G_CALLBACK(+[](GtkButton*, gpointer d) {
@@ -33,7 +34,7 @@ auto PluginToolButton::createItem(bool) -> xoj::util::WidgetSPtr {
 auto PluginToolButton::getToolDisplayName() const -> std::string { return this->t->description; }
 
 auto PluginToolButton::getNewToolIcon() const -> GtkWidget* {
-    return gtk_image_new_from_icon_name(t->iconName.c_str());
+    return xoj::toolbar::newToolbarIcon(t->iconName.c_str());
 }
 
 #endif /* ENABLE_PLUGINS */

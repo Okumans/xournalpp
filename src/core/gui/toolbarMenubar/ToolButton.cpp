@@ -6,6 +6,7 @@
 #include <gtk/gtk.h>
 
 #include "gui/toolbarMenubar/AbstractToolItem.h"  // for AbstractToolItem
+#include "gui/toolbarMenubar/ToolbarIcon.h"
 #include "util/GVariantTemplate.h"
 #include "util/GtkUtil.h"
 #include "util/raii/GObjectSPtr.h"  // for WidgetSPtr
@@ -57,6 +58,6 @@ auto ToolButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
 
 auto ToolButton::getToolDisplayName() const -> std::string { return description; }
 
-auto ToolButton::getNewToolIcon() const -> GtkWidget* { return gtk_image_new_from_icon_name(iconName.c_str()); }
+auto ToolButton::getNewToolIcon() const -> GtkWidget* { return xoj::toolbar::newToolbarIcon(iconName.c_str()); }
 
 void ToolButton::setPopoverFactory(const PopoverFactory* factory) { popoverFactory = factory; }
