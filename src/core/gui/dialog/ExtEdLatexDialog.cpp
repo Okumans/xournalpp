@@ -29,6 +29,7 @@ ExtEdLatexDialog::ExtEdLatexDialog(GladeSearchpath* gladeSearchPath, std::unique
     window.reset(GTK_WINDOW(builder.get(UI_DIALOG_ID)));
     populateStandardWidgetsFromBuilder(builder);
     btContEdit = GTK_BUTTON(builder.get("btContEdit"));
+    editorRow = ADW_ACTION_ROW(builder.get("extEditorRow"));
     connectStandardSignals();
 
     tempf = texCtrl->texTmpDir / "edit.";
@@ -132,11 +133,17 @@ void ExtEdLatexDialog::openEditor() {
         return;
     }
 
-    gtk_widget_set_sensitive(GTK_WIDGET(btContEdit), false);
+    setEditorRunning(true);
 
     editorCancellable = g_cancellable_new();
     g_subprocess_wait_async(process.get(), editorCancellable, reinterpret_cast<GAsyncReadyCallback>(editorWaitCallback),
                             this);
+}
+
+void ExtEdLatexDialog::setEditorRunning(bool running) {
+    gtk_widget_set_sensitive(GTK_WIDGET(btContEdit), !running);
+    adw_action_row_set_subtitle(editorRow, running ? _("Close the editor to update the preview") :
+                                                     _("Editor closed. Open it again to keep editing"));
 }
 
 void ExtEdLatexDialog::editorWaitCallback(GObject* processObj, GAsyncResult* res, ExtEdLatexDialog* self) {
@@ -164,7 +171,7 @@ void ExtEdLatexDialog::editorWaitCallback(GObject* processObj, GAsyncResult* res
     }
 
     g_clear_object(&self->editorCancellable);
-    gtk_widget_set_sensitive(GTK_WIDGET(self->btContEdit), true);
+    self->setEditorRunning(false);
 
     auto status = g_subprocess_get_status(process);
     if (status != 0) {

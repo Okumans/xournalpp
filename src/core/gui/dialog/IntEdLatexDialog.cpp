@@ -33,6 +33,7 @@
 #include "gui/Builder.h"
 #include "model/Font.h"        // for XojFont
 #include "util/StringUtils.h"  // for replace_pair, StringUtils
+#include "util/i18n.h"        // for _
 #include "util/raii/CStringWrapper.h"
 
 class GladeSearchpath;
@@ -74,6 +75,14 @@ IntEdLatexDialog::IntEdLatexDialog(GladeSearchpath* gladeSearchPath, std::unique
     }
 
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(builder.get("texBoxContainer")), this->texBox);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(this->texBox), GTK_ACCESSIBLE_PROPERTY_LABEL, _("TeX source"), -1);
+    gtk_text_view_set_top_margin(GTK_TEXT_VIEW(this->texBox), 8);
+    gtk_text_view_set_bottom_margin(GTK_TEXT_VIEW(this->texBox), 8);
+    gtk_text_view_set_left_margin(GTK_TEXT_VIEW(this->texBox), 12);
+    gtk_text_view_set_right_margin(GTK_TEXT_VIEW(this->texBox), 12);
+
+    // The formula is what the user came to type: start in the editor
+    gtk_window_set_focus(window.get(), this->texBox);
 
 
 #ifdef ENABLE_GTK_SOURCEVIEW
