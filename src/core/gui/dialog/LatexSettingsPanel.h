@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include <gtk/gtk.h>  // for GtkCheckButton, GtkWidget, GtkScrolledWindow, GtkButton
+#include <gtk/gtk.h>  // for GtkWidget
 
 #include "gui/Builder.h"
 
@@ -31,7 +31,8 @@ public:
     void load(const LatexSettings& settings);
     void save(LatexSettings& settings);
 
-    inline GtkWidget* getPanel() const { return GTK_WIDGET(panel); }
+    /// The AdwPreferencesPage holding all LaTeX settings
+    inline GtkWidget* getPanel() const { return panel; }
 
 private:
     void checkDeps();
@@ -45,12 +46,12 @@ private:
     void setTemplateFile(fs::path p);
 
     Builder builder;
-    GtkScrolledWindow* panel;
+    GtkWidget* panel;
 
-    GtkCheckButton* cbAutoDepCheck;
+    GtkWidget* cbAutoDepCheck;
     GtkWidget* sourceViewThemeSelector;
-    GtkCheckButton* cbUseSystemFont;
+    GtkWidget* cbUseSystemFont;
 
-    GtkButton* templateFileButton;
+    GtkWidget* templateFileRow;
     fs::path latexTemplateFile;
 };
