@@ -3,6 +3,7 @@
 #include <memory>  // for allocator
 
 #include "gui/Builder.h"
+#include "util/i18n.h"
 
 
 class GladeSearchpath;
@@ -17,16 +18,19 @@ GotoDialog::GotoDialog(GladeSearchpath* gladeSearchPath, size_t initialPage, siz
         callback(callback) {
     Builder builder(gladeSearchPath, UI_FILE);
     this->window.reset(GTK_WINDOW(builder.get(UI_DIALOG_NAME)));
-    this->spinButton = GTK_SPIN_BUTTON(builder.get("spinPage"));
-    gtk_spin_button_set_range(this->spinButton, 1, static_cast<double>(maxPage));
-    gtk_spin_button_set_value(this->spinButton, static_cast<double>(initialPage + 1));
-    gtk_editable_select_region(GTK_EDITABLE(this->spinButton), 0, -1);  // Select the entire content
+    this->spinRow = ADW_SPIN_ROW(builder.get("spinPage"));
+    adw_spin_row_set_range(this->spinRow, 1, static_cast<double>(maxPage));
+    adw_spin_row_set_value(this->spinRow, static_cast<double>(initialPage + 1));
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(this->spinRow), FC(_F("1 to {1}") % maxPage));
 
-    g_signal_connect_swapped(builder.get("btCancel"), "clicked", G_CALLBACK(gtk_window_close), this->window.get());
+    // Focus the number with its content selected, so typing replaces it
+    gtk_window_set_focus(this->window.get(), GTK_WIDGET(this->spinRow));
+    gtk_editable_select_region(GTK_EDITABLE(this->spinRow), 0, -1);
+
     g_signal_connect_swapped(builder.get("btOk"), "clicked", G_CALLBACK(+[](GotoDialog* self) { self->accept(); }),
                              this);
 
-    // Submit from the spin button on the same Enter press that commits the typed number.
+    // Submit from the spin row on the same Enter press that commits the typed number.
     auto* keys = gtk_event_controller_key_new();
     gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
     g_signal_connect(keys, "key-pressed",
@@ -40,13 +44,13 @@ GotoDialog::GotoDialog(GladeSearchpath* gladeSearchPath, size_t initialPage, siz
                          return false;
                      }),
                      this);
-    gtk_widget_add_controller(GTK_WIDGET(this->spinButton), keys);
+    gtk_widget_add_controller(GTK_WIDGET(this->spinRow), keys);
 }
 
 GotoDialog::~GotoDialog() = default;
 
 void GotoDialog::accept() {
-    gtk_spin_button_update(this->spinButton);
-    this->callback(static_cast<size_t>(gtk_spin_button_get_value(this->spinButton)));
+    adw_spin_row_update(this->spinRow);
+    this->callback(static_cast<size_t>(adw_spin_row_get_value(this->spinRow)));
     gtk_window_close(this->window.get());
 }

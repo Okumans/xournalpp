@@ -1,6 +1,7 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <interface>
   <requires lib="gtk" version="4.10" />
+  <requires lib="libadwaita" version="1.4" />
   <object class="GtkAdjustment" id="adjustment1">
     <property name="upper">10000</property>
     <property name="step-increment">1</property>
@@ -11,184 +12,52 @@
     <property name="step-increment">1</property>
     <property name="page-increment">10</property>
   </object>
-  <object class="GtkWindow" id="pageFormatDialog">
-    <property name="name">pagesizeDialog</property>
-    <property name="title" translatable="1">Paper Format</property>
-    <property name="resizable">0</property>
+  <object class="AdwWindow" id="pageFormatDialog">
+    <property name="default-widget">btOk</property>
+    <property name="title" translatable="1">Paper format</property>
     <property name="modal">1</property>
     <property name="destroy-with-parent">1</property>
-    <property name="child">
-      <object class="GtkBox" id="dialog-main-box">
-        <property name="margin-start">10</property>
-        <property name="margin-end">10</property>
-        <property name="margin-top">10</property>
-        <property name="margin-bottom">10</property>
-        <property name="orientation">vertical</property>
-        <property name="spacing">4</property>
+    <property name="default-width">480</property>
+    <property name="default-height">620</property>
+    <child>
+      <object class="GtkShortcutController">
         <child>
-          <object class="GtkBox" id="vbox1">
-            <property name="orientation">vertical</property>
-            <child>
-              <object class="GtkBox" id="hbox1">
-                <child>
-                  <object class="GtkLabel" id="label1">
-                    <property name="label" translatable="1">Template:</property>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkDropDown" id="cbTemplate">
-                    <property name="hexpand">1</property>
-                    <property name="name">cbTemplate</property>
-                  </object>
-                </child>
-              </object>
-            </child>
-            <child>
-              <object class="GtkBox" id="hbox2">
-                <child>
-                  <object class="GtkLabel" id="label2">
-                    <property name="label" translatable="1">&lt;b&gt;Pagesize&lt;/b&gt;</property>
-                    <property name="use-markup">1</property>
-                  </object>
-                </child>
-              </object>
-            </child>
-            <child>
-              <object class="GtkBox" id="hbox3">
-                <property name="vexpand">1</property>
-                <child>
-                  <object class="GtkFixed" id="fixed1">
-                    <property name="name">fixed1</property>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkGrid" id="grid1">
-                    <child>
-                      <object class="GtkBox" id="hbox4">
-                        <layout>
-                          <property name="column">0</property>
-                          <property name="row">0</property>
-                        </layout>
-                        <child>
-                          <object class="GtkLabel" id="label3">
-                            <property name="label" translatable="1">Width:</property>
-                          </object>
-                        </child>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkBox" id="hbox5">
-                        <layout>
-                          <property name="column">0</property>
-                          <property name="row">1</property>
-                        </layout>
-                        <child>
-                          <object class="GtkLabel" id="label4">
-                            <property name="label" translatable="1">Height:</property>
-                          </object>
-                        </child>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkSpinButton" id="spinWidth">
-                        <property name="name">spinWidth</property>
-                        <property name="focusable">1</property>
-                        <property name="text">0.00</property>
-                        <property name="adjustment">adjustment1</property>
-                        <property name="digits">2</property>
-                        <layout>
-                          <property name="column">1</property>
-                          <property name="row">0</property>
-                        </layout>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkSpinButton" id="spinHeight">
-                        <property name="name">spinHeight</property>
-                        <property name="focusable">1</property>
-                        <property name="text">0.00</property>
-                        <property name="adjustment">adjustment2</property>
-                        <property name="digits">2</property>
-                        <layout>
-                          <property name="column">1</property>
-                          <property name="row">1</property>
-                        </layout>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkDropDown" id="cbUnit">
-                        <property name="name">cbUnit</property>
-                        <layout>
-                          <property name="column">2</property>
-                          <property name="row">1</property>
-                        </layout>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkBox">
-                        <property name="halign">start</property>
-                        <layout>
-                          <property name="column">1</property>
-                          <property name="row">2</property>
-                        </layout>
-                        <child>
-                          <object class="GtkToggleButton" id="btPortrait">
-                            <property name="focusable">1</property>
-                            <property name="receives-default">1</property>
-                            <child>
-                              <object class="GtkImage">
-                                <property name="icon-name">xopp-orientation-portrait</property>
-                                <property name="icon-size">large</property>
-                              </object>
-                            </child>
-                          </object>
-                        </child>
-                        <child>
-                          <object class="GtkToggleButton" id="btLandscape">
-                            <property name="focusable">1</property>
-                            <property name="receives-default">1</property>
-                            <child>
-                              <object class="GtkImage">
-                                <property name="icon-name">xopp-orientation-landscape</property>
-                                <property name="icon-size">large</property>
-                              </object>
-                            </child>
-                          </object>
-                        </child>
-                      </object>
-                    </child>
-                  </object>
-                </child>
-              </object>
-            </child>
+          <object class="GtkShortcut">
+            <property name="trigger">Escape</property>
+            <property name="action">action(window.close)</property>
           </object>
         </child>
-        <child>
-          <object class="GtkBox">
-            <property name="valign">center</property>
-            <property name="halign">end</property>
-            <property name="spacing">4</property>
-            <property name="homogeneous">1</property>
-            <child>
-              <object class="GtkButton" id="btReset">
-                <property name="label" translatable="1">Reset</property>
-                <property name="name">btReset</property>
-                <property name="focusable">1</property>
-                <property name="receives-default">1</property>
+      </object>
+    </child>
+    <property name="content">
+      <object class="AdwToolbarView">
+        <child type="top">
+          <object class="AdwHeaderBar">
+            <property name="show-start-title-buttons">0</property>
+            <property name="show-end-title-buttons">0</property>
+            <property name="title-widget">
+              <object class="AdwWindowTitle">
+                <property name="title" translatable="1">Paper format</property>
               </object>
-            </child>
-            <child>
+            </property>
+            <child type="start">
               <object class="GtkButton" id="btCancel">
                 <property name="label" translatable="1">Cancel</property>
-                <property name="name">btCancel</property>
-                <property name="focusable">1</property>
-                <property name="receives-default">1</property>
+                <property name="action-name">window.close</property>
+              </object>
+            </child>
+            <child type="end">
+              <object class="GtkButton" id="btOk">
+                <property name="label" translatable="1">Apply</property>
+                <style>
+                  <class name="suggested-action" />
+                </style>
                 <child>
                   <object class="GtkShortcutController">
                     <property name="scope">managed</property>
                     <child>
                       <object class="GtkShortcut">
-                        <property name="trigger">Escape</property>
+                        <property name="trigger">&lt;Control&gt;Return|&lt;Control&gt;KP_Enter</property>
                         <property name="action">signal(activate)</property>
                       </object>
                     </child>
@@ -196,16 +65,108 @@
                 </child>
               </object>
             </child>
+          </object>
+        </child>
+        <property name="content">
+          <object class="AdwPreferencesPage">
             <child>
-              <object class="GtkButton" id="btOk">
-                <property name="label" translatable="1">Ok</property>
-                <property name="name">btOk</property>
-                <property name="focusable">1</property>
-                <property name="receives-default">1</property>
+              <object class="AdwPreferencesGroup">
+                <child>
+                  <object class="GtkBox">
+                    <property name="orientation">vertical</property>
+                    <property name="spacing">8</property>
+                    <property name="halign">center</property>
+                    <child>
+                      <object class="GtkDrawingArea" id="pagePreview">
+                        <property name="content-width">180</property>
+                        <property name="content-height">120</property>
+                        <property name="halign">center</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLabel" id="lbPageSummary">
+                        <property name="label">A4 · 210 × 297 mm</property>
+                        <style>
+                          <class name="dim-label" />
+                          <class name="numeric" />
+                        </style>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="AdwPreferencesGroup">
+                <child>
+                  <object class="AdwComboRow" id="cbTemplate">
+                    <property name="title" translatable="1">Paper size</property>
+                    <property name="use-subtitle">0</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwActionRow" id="rowOrientation">
+                    <property name="title" translatable="1">Orientation</property>
+                    <child type="suffix">
+                      <object class="GtkBox">
+                        <property name="valign">center</property>
+                        <style>
+                          <class name="linked" />
+                        </style>
+                        <child>
+                          <object class="GtkToggleButton" id="btPortrait">
+                            <property name="icon-name">xopp-orientation-portrait</property>
+                            <property name="tooltip-text" translatable="1">Portrait</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkToggleButton" id="btLandscape">
+                            <property name="icon-name">xopp-orientation-landscape</property>
+                            <property name="tooltip-text" translatable="1">Landscape</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="AdwPreferencesGroup">
+                <property name="title" translatable="1">Size</property>
+                <property name="header-suffix">
+                  <object class="GtkButton" id="btReset">
+                    <property name="label" translatable="1">Reset</property>
+                    <property name="valign">center</property>
+                    <property name="tooltip-text" translatable="1">Restore the size this dialog opened with</property>
+                    <style>
+                      <class name="flat" />
+                    </style>
+                  </object>
+                </property>
+                <child>
+                  <object class="AdwSpinRow" id="spinWidth">
+                    <property name="title" translatable="1">Width</property>
+                    <property name="adjustment">adjustment1</property>
+                    <property name="digits">2</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwSpinRow" id="spinHeight">
+                    <property name="title" translatable="1">Height</property>
+                    <property name="adjustment">adjustment2</property>
+                    <property name="digits">2</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwComboRow" id="cbUnit">
+                    <property name="title" translatable="1">Unit</property>
+                  </object>
+                </child>
               </object>
             </child>
           </object>
-        </child>
+        </property>
       </object>
     </property>
   </object>
