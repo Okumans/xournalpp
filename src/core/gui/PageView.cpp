@@ -59,6 +59,7 @@
 #include "model/Layer.h"                            // for Layer, Layer::Index
 #include "model/LinkDestination.h"                  // for LinkDestination
 #include "model/PageRef.h"                          // for PageRef
+#include "model/PageType.h"                         // for PageType
 #include "model/Stroke.h"                           // for Stroke
 #include "model/TexImage.h"                         // for TexImage
 #include "model/Text.h"                             // for Text
@@ -83,6 +84,7 @@
 #include "util/safe_casts.h"                        // for ceil_cast, floor_cast, round_cast
 #include "util/serdesstream.h"                      // for serdes_stream
 #include "view/DebugShowRepaintBounds.h"            // for IF_DEBUG_REPAINT
+#include "view/background/BackgroundView.h"         // for BackgroundView
 #include "view/overlays/OverlayView.h"              // for OverlayView, Tool...
 #include "view/overlays/PdfElementSelectionView.h"  // for PdfElementSelecti...
 #include "view/overlays/SearchResultView.h"         // for SearchResultView
@@ -1377,20 +1379,31 @@ auto XojPageView::actionDelete() -> bool {
 }
 
 void XojPageView::drawLoadingPage(cairo_t* cr) {
-    static const string txtLoading = _("Loading...");
-
-    cairo_set_source_rgb(cr, 1, 1, 1);
-    cairo_rectangle(cr, 0, 0, page->getWidth(), page->getHeight());
-    cairo_fill(cr);
-
-    cairo_set_source_rgb(cr, 0.5, 0.5, 0.5);
-    cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
-    cairo_set_font_size(cr, 32.0);
-    cairo_text_extents_t ex;
-    cairo_text_extents(cr, txtLoading.c_str(), &ex);
-    cairo_move_to(cr, (page->getWidth() - ex.width) / 2 - ex.x_bearing,
-                  (page->getHeight() - ex.height) / 2 - ex.y_bearing);
-    cairo_text_path(cr, txtLoading.c_str());
+    /*
+     * Placeholder painted until the first render job delivers the page buffer. It must already look like the page
+     * will: a white placeholder before a (e.g. dark) coloured page flashes white on load, on far scrolls and on zoom.
+     *
+     * Ruled/lined/graph/... pages get their real background (colour + pattern) painted synchronously: it is only a
+     * handful of cairo lines/dots and no PDF/image decoding is involved. PDF and image backgrounds depend on content
+     * that is not available yet; a PDF page is nearly always light, so it keeps a neutral white placeholder (a flat
+     * page colour would be wrong for it: the page colour of a PDF page is not what is shown).
+     */
+    const PageType pt = page->getBackgroundType();
+    if (pt.isSpecial()) {
+        cairo_set_source_rgb(cr, 1, 1, 1);
+        cairo_rectangle(cr, 0, 0, page->getWidth(), page->getHeight());
+        cairo_fill(cr);
+    } else {
+        auto bg = xoj::view::BackgroundView::createRuled(page->getWidth(), page->getHeight(),
+                                                         page->getBackgroundColor(), pt);
+        if (bg) {
+            bg->draw(cr);
+        } else {
+            Util::cairo_set_source_rgbi(cr, page->getBackgroundColor());
+            cairo_rectangle(cr, 0, 0, page->getWidth(), page->getHeight());
+            cairo_fill(cr);
+        }
+    }
 
     rerenderPage();
 }

@@ -200,6 +200,15 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
                 win->monitoredSurface = surface;
                 GdkDisplay* display = gdk_surface_get_display(surface);
                 GdkMonitor* monitor = display ? gdk_display_get_monitor_at_surface(display, surface) : nullptr;
+                // The page size depends on the screen DPI, and on Wayland the monitor (hence the DPI) is only known
+                // once the compositor reports it, after the first frame. Keep the canvas hidden until then, so the
+                // page appears once at its final size instead of jumping from a guessed size.
+                if (win->getControl()->getSettings()->getDisplayDpi() != -1) {
+                    win->setDPI();  // a calibrated DPI does not depend on the monitor
+                    win->revealCanvas();
+                } else if (!monitor) {
+                    win->hideCanvasUntilDpiKnown();
+                }
                 win->onMonitorChanged(monitor);
                 win->enterMonitorHandlerId = g_signal_connect(
                         surface, "enter-monitor", G_CALLBACK(+[](GdkSurface*, GdkMonitor* m, gpointer data) {
@@ -269,6 +278,9 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
 GMenuModel* MainWindow::getMenuModel() const { return menubar->getModel(); }
 
 MainWindow::~MainWindow() {
+    if (this->revealCanvasTimeoutId != 0) {
+        g_source_remove(this->revealCanvasTimeoutId);
+    }
     control->detachStatusLine();
     disconnectSurfaceMonitor();
     // AdwStyleManager outlives a window; its callbacks must not retain a dead window.
@@ -289,6 +301,33 @@ void MainWindow::onMonitorChanged(GdkMonitor* monitor) {
         const char* monitorName = gdk_monitor_get_model(monitor);
         g_debug("Window moved to monitor \"%s\"", monitorName ? monitorName : "unknown");
         this->setDPI();
+    }
+    if (monitor) {
+        revealCanvas();
+    }
+}
+
+void MainWindow::hideCanvasUntilDpiKnown() {
+    if (this->revealCanvasTimeoutId != 0 || !this->winXournal) {
+        return;
+    }
+    gtk_widget_set_opacity(this->winXournal, 0.0);
+    // Fallback for platforms that never report the monitor: show the canvas with the default DPI
+    this->revealCanvasTimeoutId = g_timeout_add(400, +[](gpointer data) -> gboolean {
+        auto* self = static_cast<MainWindow*>(data);
+        self->revealCanvasTimeoutId = 0;
+        self->revealCanvas();
+        return G_SOURCE_REMOVE;
+    }, this);
+}
+
+void MainWindow::revealCanvas() {
+    if (this->revealCanvasTimeoutId != 0) {
+        g_source_remove(this->revealCanvasTimeoutId);
+        this->revealCanvasTimeoutId = 0;
+    }
+    if (this->winXournal) {
+        gtk_widget_set_opacity(this->winXournal, 1.0);
     }
 }
 

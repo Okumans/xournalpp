@@ -133,6 +133,9 @@ public:
 
     /// Infer the window's DPI from available monitor info and use it to set the default zoom value.
     void setDPI() const;
+    /// Hide the canvas until the window's monitor (and so the DPI that sizes the pages) is known
+    void hideCanvasUntilDpiKnown();
+    void revealCanvas();
 
 private:
     void initXournalWidget();
@@ -201,6 +204,7 @@ private:
     GdkMonitor* lastMonitor = nullptr;
     GdkSurface* monitoredSurface = nullptr;
     gulong enterMonitorHandlerId = 0;
+    guint revealCanvasTimeoutId = 0;
 
     AdwToolbarView* toolbarView = nullptr;
     AdwHeaderBar* headerBar = nullptr;
