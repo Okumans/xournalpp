@@ -19,7 +19,8 @@ from e2elib import Session, run_scenario  # noqa: E402
 
 SCENARIO_MODULES = ["scenarios_core", "scenarios_tools", "scenarios_input", "scenarios_fork", "scenarios_ux",
                     "scenarios_keys", "scenarios_dialogs_latex", "scenarios_dialogs_small",
-                    "scenarios_dialogs_prefs", "scenarios_dialogs_misc", "scenarios_papercolor"]
+                    "scenarios_dialogs_prefs", "scenarios_dialogs_misc", "scenarios_papercolor",
+                    "scenarios_print"]
 
 
 def srt_time(s: float) -> str:
