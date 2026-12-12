@@ -4,6 +4,7 @@
 #include <cstdlib>    // for setenv
 #include <memory>     // for allocator, __alloc_traits<>::...
 
+#include <adwaita.h>
 #include <glib.h>  // for g_warning, guint
 
 #include "control/settings/Settings.h"  // for Settings
@@ -16,10 +17,7 @@
 #include "config.h"      // for GETTEXT_PACKAGE
 #include "filesystem.h"  // for directory_iterator, operator/
 
-LanguageConfigGui::LanguageConfigGui(GtkBox* parent, Settings* settings):
-        comboBox(gtk_drop_down_new(nullptr, nullptr), xoj::util::adopt), settings(settings) {
-    gtk_box_append(parent, comboBox.get());
-
+LanguageConfigGui::LanguageConfigGui(GtkWidget* comboRow, Settings* settings): comboBox(comboRow), settings(settings) {
     // Fetch available locales
     try {
         fs::path baseLocaleDir = Util::getGettextFilepath(Util::getLocalePath());
@@ -48,7 +46,7 @@ LanguageConfigGui::LanguageConfigGui(GtkBox* parent, Settings* settings):
     for (auto const& i: availableLocales) {
         gtk_string_list_append(gtkAvailableLocales.get(), i.c_str());
     }
-    gtk_drop_down_set_model(GTK_DROP_DOWN(comboBox.get()), G_LIST_MODEL(gtkAvailableLocales.get()));
+    adw_combo_row_set_model(ADW_COMBO_ROW(comboBox), G_LIST_MODEL(gtkAvailableLocales.get()));
 
     // Set the current locale if previously selected
     auto prefPos = [&]() {
@@ -62,13 +60,13 @@ LanguageConfigGui::LanguageConfigGui(GtkBox* parent, Settings* settings):
         // Use system default
         return availableLocales.begin();
     }();
-    gtk_drop_down_set_selected(GTK_DROP_DOWN(comboBox.get()),
+    adw_combo_row_set_selected(ADW_COMBO_ROW(comboBox),
                                static_cast<guint>(std::distance(availableLocales.begin(), prefPos)));
 }
 
 
 void LanguageConfigGui::saveSettings() {
-    guint pos = gtk_drop_down_get_selected(GTK_DROP_DOWN(comboBox.get()));
+    guint pos = adw_combo_row_get_selected(ADW_COMBO_ROW(comboBox));
     auto pref = (pos == 0 || pos == GTK_INVALID_LIST_POSITION || pos >= availableLocales.size()) ? "" :
                                                                                                    availableLocales[pos];
 

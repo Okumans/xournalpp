@@ -6,6 +6,7 @@
 #include <string>    // for allocator, string
 #include <variant>   // for get_if
 
+#include <adwaita.h>
 #include <gio/gio.h>      // for GSubprocess, g_subproces...
 #include <glib-object.h>  // for g_object_unref, g_object...
 #include <glib.h>         // for g_error_free, GError
@@ -38,19 +39,19 @@ constexpr auto UI_PANEL_NAME = "latexSettingsPanel";
 
 LatexSettingsPanel::LatexSettingsPanel(GladeSearchpath* gladeSearchPath):
         builder(gladeSearchPath, UI_FILE),
-        panel(GTK_SCROLLED_WINDOW(builder.get(UI_PANEL_NAME))),
-        cbAutoDepCheck(GTK_CHECK_BUTTON(builder.get("latexSettingsRunCheck"))),
-        cbUseSystemFont(GTK_CHECK_BUTTON(builder.get("cbUseSystemFont"))),
-        templateFileButton(GTK_BUTTON(builder.get("latexSettingsTemplateFile"))) {
+        panel(builder.get(UI_PANEL_NAME)),
+        cbAutoDepCheck(builder.get("latexSettingsRunCheck")),
+        cbUseSystemFont(builder.get("cbUseSystemFont")),
+        templateFileRow(builder.get("latexSettingsTemplateFile")) {
 
     g_signal_connect_swapped(builder.get("latexSettingsTestBtn"), "clicked",
                              G_CALLBACK(+[](LatexSettingsPanel* self) { self->checkDeps(); }), this);
-    g_signal_connect_swapped(this->cbUseSystemFont, "toggled",
+    g_signal_connect_swapped(this->cbUseSystemFont, "notify::active",
                              G_CALLBACK(+[](LatexSettingsPanel* self) { self->updateWidgetSensitivity(); }), this);
-    g_signal_connect_swapped(builder.get("cbUseExternalEditor"), "toggled",
+    g_signal_connect_swapped(builder.get("cbUseExternalEditor"), "notify::active",
                              G_CALLBACK(+[](LatexSettingsPanel* self) { self->updateWidgetSensitivity(); }), this);
 
-    g_signal_connect(templateFileButton, "clicked", G_CALLBACK(+[](GtkButton* btn, gpointer d) {
+    g_signal_connect(templateFileRow, "activated", G_CALLBACK(+[](AdwActionRow* btn, gpointer d) {
                          auto* self = static_cast<LatexSettingsPanel*>(d);
                          xoj::OpenDlg::showOpenTexDialog(
                                  GTK_WINDOW(gtk_widget_get_ancestor(GTK_WIDGET(btn), GTK_TYPE_WINDOW)),
@@ -66,18 +67,17 @@ LatexSettingsPanel::LatexSettingsPanel(GladeSearchpath* gladeSearchPath):
     this->sourceViewThemeSelector = gtk_source_style_scheme_chooser_button_new();
     gtk_box_append(themeSelectionBox, sourceViewThemeSelector);
 
-    gtk_label_set_text(GTK_LABEL(builder.get("lbSourceviewSettingsDescription")), _("LaTeX editor theme:"));
 #else
     this->sourceViewThemeSelector = nullptr;
 
-    gtk_label_set_text(GTK_LABEL(builder.get("lbSourceviewSettingsDescription")),
-                       _("GtkSourceView was disabled when building Xournal++! "
-                         "Some options will not be available."));
+    adw_preferences_group_set_description(ADW_PREFERENCES_GROUP(builder.get("bxGtkSourceviewSettings")),
+                                          _("GtkSourceView was disabled when building Xournal++! "
+                                            "Some options will not be available."));
 #endif
 }
 
 void LatexSettingsPanel::load(const LatexSettings& settings) {
-    gtk_check_button_set_active(this->cbAutoDepCheck, settings.autoCheckDependencies);
+    adw_switch_row_set_active(ADW_SWITCH_ROW(this->cbAutoDepCheck), settings.autoCheckDependencies);
     gtk_editable_set_text(GTK_EDITABLE(builder.get("latexDefaultEntry")), settings.defaultText.c_str());
     if (!settings.globalTemplatePath.empty()) {
         setTemplateFile(settings.globalTemplatePath);
@@ -96,9 +96,9 @@ void LatexSettingsPanel::load(const LatexSettings& settings) {
     }
 #endif
 
-    gtk_check_button_set_active(GTK_CHECK_BUTTON(builder.get("cbShowLineNumbers")), settings.sourceViewShowLineNumbers);
-    gtk_check_button_set_active(GTK_CHECK_BUTTON(builder.get("cbAutoIndent")), settings.sourceViewAutoIndent);
-    gtk_check_button_set_active(GTK_CHECK_BUTTON(builder.get("cbSyntaxHighlight")), settings.sourceViewSyntaxHighlight);
+    adw_switch_row_set_active(ADW_SWITCH_ROW(builder.get("cbShowLineNumbers")), settings.sourceViewShowLineNumbers);
+    adw_switch_row_set_active(ADW_SWITCH_ROW(builder.get("cbAutoIndent")), settings.sourceViewAutoIndent);
+    adw_switch_row_set_active(ADW_SWITCH_ROW(builder.get("cbSyntaxHighlight")), settings.sourceViewSyntaxHighlight);
 
     // Editor font
     std::string editorFontDescription{settings.editorFont.asString()};
@@ -107,14 +107,14 @@ void LatexSettingsPanel::load(const LatexSettings& settings) {
     pango_font_description_free(fontDesc);
 
     // Should we use the custom editor font?
-    gtk_check_button_set_active(this->cbUseSystemFont, !settings.useCustomEditorFont);
+    adw_switch_row_set_active(ADW_SWITCH_ROW(this->cbUseSystemFont), !settings.useCustomEditorFont);
 
     // Editor word wrap.
-    gtk_check_button_set_active(GTK_CHECK_BUTTON(builder.get("cbWordWrap")), settings.editorWordWrap);
+    adw_switch_row_set_active(ADW_SWITCH_ROW(builder.get("cbWordWrap")), settings.editorWordWrap);
 
     // External editor
-    gtk_check_button_set_active(GTK_CHECK_BUTTON(builder.get("cbUseExternalEditor")), settings.useExternalEditor);
-    gtk_check_button_set_active(GTK_CHECK_BUTTON(builder.get("cbExternalEditorAutoConfirm")),
+    adw_switch_row_set_active(ADW_SWITCH_ROW(builder.get("cbUseExternalEditor")), settings.useExternalEditor);
+    adw_switch_row_set_active(ADW_SWITCH_ROW(builder.get("cbExternalEditorAutoConfirm")),
                                 settings.externalEditorAutoConfirm);
     gtk_editable_set_text(GTK_EDITABLE(builder.get("latexExternalEditorCmd")), settings.externalEditorCmd.c_str());
     gtk_editable_set_text(GTK_EDITABLE(builder.get("latexTemporaryFileExt")), settings.temporaryFileExt.c_str());
@@ -123,7 +123,7 @@ void LatexSettingsPanel::load(const LatexSettings& settings) {
 }
 
 void LatexSettingsPanel::save(LatexSettings& settings) {
-    settings.autoCheckDependencies = gtk_check_button_get_active(this->cbAutoDepCheck);
+    settings.autoCheckDependencies = adw_switch_row_get_active(ADW_SWITCH_ROW(this->cbAutoDepCheck));
     settings.defaultText = gtk_editable_get_text(GTK_EDITABLE(builder.get("latexDefaultEntry")));
     settings.globalTemplatePath = latexTemplateFile;
     settings.genCmd = gtk_editable_get_text(GTK_EDITABLE(builder.get("latexSettingsGenCmd")));
@@ -137,22 +137,22 @@ void LatexSettingsPanel::save(LatexSettings& settings) {
 #endif
 
     settings.sourceViewShowLineNumbers =
-            gtk_check_button_get_active(GTK_CHECK_BUTTON(builder.get("cbShowLineNumbers")));
-    settings.sourceViewAutoIndent = gtk_check_button_get_active(GTK_CHECK_BUTTON(builder.get("cbAutoIndent")));
+            adw_switch_row_get_active(ADW_SWITCH_ROW(builder.get("cbShowLineNumbers")));
+    settings.sourceViewAutoIndent = adw_switch_row_get_active(ADW_SWITCH_ROW(builder.get("cbAutoIndent")));
     settings.sourceViewSyntaxHighlight =
-            gtk_check_button_get_active(GTK_CHECK_BUTTON(builder.get("cbSyntaxHighlight")));
+            adw_switch_row_get_active(ADW_SWITCH_ROW(builder.get("cbSyntaxHighlight")));
 
     auto* fontSelector = GTK_FONT_DIALOG_BUTTON(builder.get("selBtnEditorFont"));
     if (const PangoFontDescription* fontDesc = gtk_font_dialog_button_get_font_desc(fontSelector)) {
         auto fontStr = xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(fontDesc));
         settings.editorFont = fontStr.get();
     }
-    settings.useCustomEditorFont = !gtk_check_button_get_active(this->cbUseSystemFont);
-    settings.editorWordWrap = gtk_check_button_get_active(GTK_CHECK_BUTTON(builder.get("cbWordWrap")));
+    settings.useCustomEditorFont = !adw_switch_row_get_active(ADW_SWITCH_ROW(this->cbUseSystemFont));
+    settings.editorWordWrap = adw_switch_row_get_active(ADW_SWITCH_ROW(builder.get("cbWordWrap")));
 
-    settings.useExternalEditor = gtk_check_button_get_active(GTK_CHECK_BUTTON(builder.get("cbUseExternalEditor")));
+    settings.useExternalEditor = adw_switch_row_get_active(ADW_SWITCH_ROW(builder.get("cbUseExternalEditor")));
     settings.externalEditorAutoConfirm =
-            gtk_check_button_get_active(GTK_CHECK_BUTTON(builder.get("cbExternalEditorAutoConfirm")));
+            adw_switch_row_get_active(ADW_SWITCH_ROW(builder.get("cbExternalEditorAutoConfirm")));
     settings.externalEditorCmd = gtk_editable_get_text(GTK_EDITABLE(builder.get("latexExternalEditorCmd")));
     settings.temporaryFileExt = gtk_editable_get_text(GTK_EDITABLE(builder.get("latexTemporaryFileExt")));
 }
@@ -196,12 +196,12 @@ void LatexSettingsPanel::checkDeps() {
         fail = true;
     }
 
-    XojMsgBox::showMessageToUser(GTK_WINDOW(gtk_widget_get_ancestor(GTK_WIDGET(panel), GTK_TYPE_WINDOW)), msg,
+    XojMsgBox::showMessageToUser(GTK_WINDOW(gtk_widget_get_ancestor(panel, GTK_TYPE_WINDOW)), msg,
                                  fail ? GTK_MESSAGE_ERROR : GTK_MESSAGE_INFO);
 }
 
 void LatexSettingsPanel::updateWidgetSensitivity() {
-    bool useSystemFont = gtk_check_button_get_active(this->cbUseSystemFont);
+    bool useSystemFont = adw_switch_row_get_active(ADW_SWITCH_ROW(this->cbUseSystemFont));
 
     // Only select a custom font if we're not using the system's.
     gtk_widget_set_sensitive(builder.get("boxCustomFontOptions"), !useSystemFont);
@@ -210,13 +210,14 @@ void LatexSettingsPanel::updateWidgetSensitivity() {
     gtk_widget_set_sensitive(builder.get("bxGtkSourceviewSettings"), false);
 #endif
 
-    auto useExternalEditor = gtk_check_button_get_active(GTK_CHECK_BUTTON(builder.get("cbUseExternalEditor")));
+    auto useExternalEditor = adw_switch_row_get_active(ADW_SWITCH_ROW(builder.get("cbUseExternalEditor")));
     gtk_widget_set_sensitive(builder.get("cbExternalEditorAutoConfirm"), useExternalEditor);
     gtk_widget_set_sensitive(builder.get("latexExternalEditorCmd"), useExternalEditor);
     gtk_widget_set_sensitive(builder.get("latexTemporaryFileExt"), useExternalEditor);
 }
 
 void LatexSettingsPanel::setTemplateFile(fs::path p) {
-    gtk_button_set_label(templateFileButton, char_cast(p.u8string()).data());
+    gtk_label_set_text(GTK_LABEL(builder.get("lbTemplateFile")), char_cast(p.u8string()).data());
+    gtk_widget_set_tooltip_text(GTK_WIDGET(builder.get("lbTemplateFile")), char_cast(p.u8string()).data());
     latexTemplateFile = std::move(p);
 }

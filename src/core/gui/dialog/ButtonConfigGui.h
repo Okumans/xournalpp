@@ -26,8 +26,13 @@ class GladeSearchpath;
 
 class ButtonConfigGui {
 public:
-    ButtonConfigGui(GladeSearchpath* gladeSearchPath, GtkBox* box, Settings* settings, unsigned int button,
-                    bool withDevice);
+    /**
+     * @param group The AdwPreferencesGroup the rows are added to
+     * @param title If not null, the configuration is collapsed into an expander row with this title; otherwise the
+     *              rows are listed directly in the group
+     */
+    ButtonConfigGui(GladeSearchpath* gladeSearchPath, GtkWidget* group, Settings* settings, unsigned int button,
+                    bool withDevice, const char* title = nullptr);
 
 public:
     void loadSettings();
@@ -42,6 +47,8 @@ private:
 private:
     Settings* settings;
 
+    GtkWidget* mainRow = nullptr;
+    GtkWidget* imgTool = nullptr;
     GtkWidget* cbDevice;
     GtkWidget* cbDisableDrawing;
 

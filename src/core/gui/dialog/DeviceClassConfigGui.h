@@ -37,6 +37,10 @@ private:
     Settings* settings;
     InputDevice device;
 
-    GtkWidget* labelDevice;
     GtkWidget* cbDeviceClass;
+
+    /// In the device testing area, the class is saved (to the settings) as soon as it is changed
+    bool applyOnChange = false;
+    bool hasDevice = false;
+    bool loading = false;
 };

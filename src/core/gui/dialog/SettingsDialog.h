@@ -67,6 +67,16 @@ private:
     void updatePressureSensitivityOptions();
 
 private:
+    /// Whether a change of the settings has to be applied when the window gets closed
+    bool changed = false;
+    /// All the spin rows (their text is committed when the window gets closed)
+    std::vector<GtkWidget*> spinRows;
+    /// Connect the widgets so that changed is set when the user modifies a setting
+    void trackChanges(GtkWidget* widget);
+    /// Save the settings (if modified) and run the callback
+    void applyOnClose();
+    std::string pressureScaleDescription;
+
     void load();
     void loadCheckbox(const char* name, bool value);
     bool getCheckbox(const char* name);

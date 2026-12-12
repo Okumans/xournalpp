@@ -1,48 +1,34 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <interface>
   <requires lib="gtk" version="4.10" />
-  <object class="GtkScrolledWindow" id="paletteSettingsPanel">
-    <property name="focusable">1</property>
-    <property name="min-content-width">500</property>
-    <property name="min-content-height">450</property>
-    <property name="child">
-      <object class="GtkViewport">
-        <property name="child">
-          <object class="GtkBox">
-            <property name="orientation">vertical</property>
-            <child>
-              <object class="GtkFrame" id="frame1">
-                <property name="margin-bottom">8</property>
-                <property name="margin-end">12</property>
-                <property name="margin-start">12</property>
-                <property name="label-xalign">0.009999999776482582</property>
-                <child>
-                  <object class="GtkBox">
-                    <property name="margin-bottom">8</property>
-                    <property name="margin-end">12</property>
-                    <property name="margin-start">12</property>
-                    <property name="orientation">vertical</property>
-                    <child>
-                      <object class="GtkLabel" id="colorPaletteExplainLabel">
-                        <property name="halign">start</property>
-                        <property name="use-markup">1</property>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkListBox" id="paletteListBox" />
-                    </child>
-                  </object>
-                </child>
-                <child type="label">
-                  <object class="GtkLabel">
-                    <property name="label" translatable="1">Color Palettes</property>
-                  </object>
-                </child>
-              </object>
-            </child>
+  <requires lib="libadwaita" version="1.4" />
+  <object class="AdwPreferencesPage" id="paletteSettingsPanel">
+    <property name="title" translatable="yes">Palette</property>
+    <property name="icon-name">color-select-symbolic</property>
+    <child>
+      <object class="AdwPreferencesGroup" id="groupPalettes">
+        <property name="title" translatable="yes">Color palettes</property>
+        <child>
+          <object class="GtkLabel" id="colorPaletteExplainLabel">
+            <property name="xalign">0</property>
+            <property name="wrap">True</property>
+            <property name="use-markup">True</property>
+            <property name="margin-bottom">6</property>
+            <style>
+              <class name="dim-label" />
+            </style>
           </object>
-        </property>
+        </child>
+        <child>
+          <object class="GtkListBox" id="paletteListBox">
+            <property name="selection-mode">single</property>
+            <property name="activate-on-single-click">True</property>
+            <style>
+              <class name="boxed-list" />
+            </style>
+          </object>
+        </child>
       </object>
-    </property>
+    </child>
   </object>
 </interface>
