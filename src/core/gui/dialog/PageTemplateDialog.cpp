@@ -1,6 +1,7 @@
 #include "PageTemplateDialog.h"
 
-#include <cstdio>    // for sprintf
+#include <cmath>     // for abs
+#include <cstdio>    // for snprintf
 #include <ctime>     // for localtime, strftime, time
 #include <fstream>   // for ofstream, basic_ostream
 #include <memory>    // for allocator, unique_ptr
@@ -14,6 +15,7 @@
 #include "control/settings/Settings.h"            // for Settings
 #include "gui/Builder.h"                          // for Builder
 #include "gui/dialog/FileChooserFiltersHelper.h"  // for addFilterXopt
+#include "gui/PaperFormatUtils.h"                   // for PaperFormatUtils
 #include "gui/dialog/XojOpenDlg.h"                // for XojOpenDlg
 #include "gui/menus/popoverMenus/PageTypeSelectionPopoverGridOnly.h"
 #include "gui/toolbarMenubar/ToolMenuHandler.h"
@@ -24,6 +26,7 @@
 #include "util/PopupWindowWrapper.h"  // for PopupWindowWrapper
 #include "util/XojMsgBox.h"           // for XojMsgBox
 #include "util/i18n.h"                // for _
+#include "util/raii/GObjectSPtr.h"    // for GObjectSPtr
 #include "util/serdesstream.h"        // for serdes_stream
 
 #include "FormatDialog.h"  // for FormatDialog
@@ -47,26 +50,39 @@ PageTemplateDialog::PageTemplateDialog(GladeSearchpath* gladeSearchPath, Setting
 
     // Needs to be initialized after this->window
     pageTypeSelectionMenu = std::make_unique<PageTypeSelectionPopoverGridOnly>(types, settings, this);
-    gtk_menu_button_set_popover(GTK_MENU_BUTTON(builder.get("btBackgroundDropdown")),
-                                pageTypeSelectionMenu->getPopover());
+    backgroundTypeButton = GTK_MENU_BUTTON(builder.get("btBackgroundDropdown"));
+    gtk_menu_button_set_popover(backgroundTypeButton, pageTypeSelectionMenu->getPopover());
 
-    pageSizeLabel = GTK_LABEL(builder.get("lbPageSize"));
-    backgroundTypeLabel = GTK_LABEL(builder.get("lbBackgroundType"));
+    pageSizeRow = ADW_ACTION_ROW(builder.get("rowPageSize"));
     backgroundColorButton = GTK_COLOR_DIALOG_BUTTON(builder.get("cbBackgroundButton"));
-    copyLastPageButton = GTK_CHECK_BUTTON(builder.get("cbCopyLastPage"));
-    copyLastPageSizeButton = GTK_CHECK_BUTTON(builder.get("cbCopyLastPageSize"));
+    copyLastPageButton = ADW_SWITCH_ROW(builder.get("cbCopyLastPage"));
+    copyLastPageSizeButton = ADW_SWITCH_ROW(builder.get("cbCopyLastPageSize"));
 
+    // The explicit size / background rows do not apply while the current page is copied
+    g_object_bind_property(copyLastPageSizeButton, "active", builder.get("rowPageSize"), "sensitive",
+                           static_cast<GBindingFlags>(G_BINDING_SYNC_CREATE | G_BINDING_INVERT_BOOLEAN));
+    for (const char* id: {"rowBackgroundType", "rowBackgroundColor"}) {
+        g_object_bind_property(copyLastPageButton, "active", builder.get(id), "sensitive",
+                               static_cast<GBindingFlags>(G_BINDING_SYNC_CREATE | G_BINDING_INVERT_BOOLEAN));
+    }
+
+    // Template files live in a secondary menu of the header bar
+    {
+        xoj::util::GObjectSPtr<GSimpleActionGroup> group(g_simple_action_group_new(), xoj::util::adopt);
+        xoj::util::GObjectSPtr<GSimpleAction> save(g_simple_action_new("save", nullptr), xoj::util::adopt);
+        xoj::util::GObjectSPtr<GSimpleAction> load(g_simple_action_new("load", nullptr), xoj::util::adopt);
+        g_signal_connect_swapped(save.get(), "activate",
+                                 G_CALLBACK(+[](PageTemplateDialog* self) { self->saveToFile(); }), this);
+        g_signal_connect_swapped(load.get(), "activate",
+                                 G_CALLBACK(+[](PageTemplateDialog* self) { self->loadFromFile(); }), this);
+        g_action_map_add_action(G_ACTION_MAP(group.get()), G_ACTION(save.get()));
+        g_action_map_add_action(G_ACTION_MAP(group.get()), G_ACTION(load.get()));
+        gtk_widget_insert_action_group(GTK_WIDGET(window.get()), "template", G_ACTION_GROUP(group.get()));
+    }
 
     g_signal_connect_swapped(builder.get("btChangePaperSize"), "clicked",
                              G_CALLBACK(+[](PageTemplateDialog* self) { self->showPageSizeDialog(); }), this);
 
-    g_signal_connect_swapped(builder.get("btLoad"), "clicked",
-                             G_CALLBACK(+[](PageTemplateDialog* self) { self->loadFromFile(); }), this);
-
-    g_signal_connect_swapped(builder.get("btSave"), "clicked",
-                             G_CALLBACK(+[](PageTemplateDialog* self) { self->saveToFile(); }), this);
-
-    g_signal_connect_swapped(builder.get("btCancel"), "clicked", G_CALLBACK(gtk_window_close), this->getWindow());
     g_signal_connect_swapped(builder.get("btOk"), "clicked", G_CALLBACK(+[](PageTemplateDialog* self) {
                                  self->saveToModel();
                                  self->settings->setPageTemplateSettings(self->model);
@@ -93,19 +109,19 @@ void PageTemplateDialog::updateDataFromModel() {
     const auto* info = types->getInfoOn(model.getBackgroundType());
     changeCurrentPageBackground(info ? *info : PageTypeInfo{model.getBackgroundType(), _("Custom")});
 
-    gtk_check_button_set_active(copyLastPageButton, model.isCopyLastPageSettings());
-    gtk_check_button_set_active(copyLastPageSizeButton, model.isCopyLastPageSize());
+    adw_switch_row_set_active(copyLastPageButton, model.isCopyLastPageSettings());
+    adw_switch_row_set_active(copyLastPageSizeButton, model.isCopyLastPageSize());
 }
 
 void PageTemplateDialog::changeCurrentPageBackground(const PageTypeInfo& info) {
     model.setBackgroundType(info.page);
 
-    gtk_label_set_text(backgroundTypeLabel, info.name.c_str());
+    gtk_menu_button_set_label(backgroundTypeButton, info.name.c_str());
 }
 
 void PageTemplateDialog::saveToModel() {
-    model.setCopyLastPageSettings(gtk_check_button_get_active(copyLastPageButton));
-    model.setCopyLastPageSize(gtk_check_button_get_active(copyLastPageSizeButton));
+    model.setCopyLastPageSettings(adw_switch_row_get_active(copyLastPageButton));
+    model.setCopyLastPageSize(adw_switch_row_get_active(copyLastPageSizeButton));
 
     if (const GdkRGBA* color = gtk_color_dialog_button_get_rgba(backgroundColorButton)) {
         model.setBackgroundColor(Util::GdkRGBA_to_argb(*color));
@@ -152,17 +168,43 @@ void PageTemplateDialog::loadFromFile() {
 void PageTemplateDialog::updatePageSize() {
     const FormatUnits* formatUnit = &XOJ_UNITS[settings->getSizeUnitIndex()];
 
-    char buffer[64];
-    sprintf(buffer, "%0.2lf", model.getPageWidth() / formatUnit->scale);
-    std::string pageSize = buffer;
-    pageSize += formatUnit->name;
-    pageSize += " x ";
+    auto number = [](double v) {
+        char buffer[64];
+        snprintf(buffer, sizeof(buffer), "%.2f", v);
+        std::string str = buffer;
+        // Drop insignificant zeros: "210.00" -> "210"
+        while (!str.empty() && str.back() == '0' && str.find_first_of(".,") != std::string::npos) {
+            str.pop_back();
+        }
+        if (!str.empty() && (str.back() == '.' || str.back() == ',')) {
+            str.pop_back();
+        }
+        return str;
+    };
 
-    sprintf(buffer, "%0.2lf", model.getPageHeight() / formatUnit->scale);
-    pageSize += buffer;
-    pageSize += formatUnit->name;
+    // "A4 · 210 × 297 mm" (the name only when the size is a known paper size)
+    std::string pageSize = number(model.getPageWidth() / formatUnit->scale) + " \u00d7 " +
+                           number(model.getPageHeight() / formatUnit->scale) + " " + formatUnit->name;
 
-    gtk_label_set_text(pageSizeLabel, pageSize.c_str());
+    PaperFormatUtils::PaperFormatMenuOptionVector known;
+    PaperFormatUtils::loadDefaultPaperSizes(known);
+    for (auto& entry: known) {
+        auto* paper = std::get<xoj::util::GtkPaperSizeUPtr>(entry).get();
+        double w = gtk_paper_size_get_width(paper, GTK_UNIT_POINTS);
+        double h = gtk_paper_size_get_height(paper, GTK_UNIT_POINTS);
+        auto approx = [](double a, double b) { return std::abs(a - b) < 1.0; };
+        if ((approx(w, model.getPageWidth()) && approx(h, model.getPageHeight())) ||
+            (approx(h, model.getPageWidth()) && approx(w, model.getPageHeight()))) {
+            std::string name = gtk_paper_size_get_display_name(paper);
+            if (name.rfind("custom_", 0) == 0) {
+                name = name.substr(7);
+            }
+            pageSize = name + " \u00b7 " + pageSize;
+            break;
+        }
+    }
+
+    adw_action_row_set_subtitle(pageSizeRow, pageSize.c_str());
 }
 
 void PageTemplateDialog::showPageSizeDialog() {

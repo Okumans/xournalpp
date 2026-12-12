@@ -13,6 +13,7 @@
 
 #include <functional>
 
+#include <adwaita.h>
 #include <gtk/gtk.h>
 
 #include "util/raii/GtkWindowUPtr.h"
@@ -33,7 +34,7 @@ private:
     void accept();
 
     xoj::util::GtkWindowUPtr window;
-    GtkSpinButton* spinButton = nullptr;
+    AdwSpinRow* spinRow = nullptr;
 
     std::function<void(size_t)> callback;
 };

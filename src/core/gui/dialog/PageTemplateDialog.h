@@ -13,6 +13,7 @@
 
 #include <memory>  // for unique_ptr
 
+#include <adwaita.h>
 #include <gtk/gtk.h>
 
 #include "control/settings/PageTemplateSettings.h"  // for PageTemplateSettings
@@ -73,10 +74,10 @@ private:
 
 private:
     // Sub-widgets, owned by this->window
-    GtkLabel* pageSizeLabel;
-    GtkLabel* backgroundTypeLabel;
+    AdwActionRow* pageSizeRow;
+    GtkMenuButton* backgroundTypeButton;
     GtkColorDialogButton* backgroundColorButton;
-    GtkCheckButton* copyLastPageButton;
-    GtkCheckButton* copyLastPageSizeButton;
+    AdwSwitchRow* copyLastPageButton;
+    AdwSwitchRow* copyLastPageSizeButton;
 };
 };  // namespace xoj::popup

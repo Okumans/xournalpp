@@ -14,6 +14,7 @@
 #include <functional>  // for std::function
 #include <string>      // for String
 
+#include <adwaita.h>
 #include <gtk/gtk.h>  // for GtkTextView, GtkEntry, GtkFontDialogButton, GtkDropDown
 
 #include "model/Font.h"  // for XojFont
@@ -40,14 +41,14 @@ public:
 
 public:
     void okButtonPressed();
-    void cancelButtonPressed();
     void layoutToggled(TextAlignment l);
-    void urlPrefixChanged(GtkDropDown* source);
+    void urlPrefixChanged(AdwComboRow* source);
 
 private:
     bool isTextValid(const std::string& text);
     bool isUrlValid(const std::string& url);
     URLPrefix identifyAndShortenURL(std::string& url);
+    void updateStyleSummary();
 
 private:
     xoj::util::GtkWindowUPtr linkDialog;
@@ -55,7 +56,11 @@ private:
     std::function<void()> callbackCancel;
 
     GtkTextView* textInput = nullptr;
-    GtkEntry* urlInput = nullptr;
+    AdwEntryRow* urlInput = nullptr;
+    AdwPreferencesGroup* destinationGroup = nullptr;
+    AdwExpanderRow* styleRow = nullptr;
+    AdwWindowTitle* windowTitle = nullptr;
+    GtkButton* okButton = nullptr;
 
     GtkFontDialogButton* fontButton = nullptr;
 
@@ -63,7 +68,7 @@ private:
     GtkToggleButton* layoutCenter = nullptr;
     GtkToggleButton* layoutRight = nullptr;
 
-    GtkDropDown* linkTypeChooser = nullptr;
+    AdwComboRow* linkTypeChooser = nullptr;
 
     std::string linkText;
     std::string linkURL;
