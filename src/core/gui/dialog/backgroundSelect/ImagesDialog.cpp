@@ -30,14 +30,35 @@ ImagesDialog::ImagesDialog(GladeSearchpath* gladeSearchPath, Document* doc, Sett
         BackgroundSelectDialogBase(gladeSearchPath, doc, settings, _("Select Image")), callback(std::move(callback)) {
     loadImagesFromPages();
 
-    GtkWidget* lbl = gtk_label_new(_("<b>... or select already used Image:</b>"));
-    gtk_label_set_use_markup(GTK_LABEL(lbl), true);
-    gtk_box_prepend(vbox, lbl);
+    // Most of the time a new picture comes from a file: that is the first control, a plain list row
+    GtkWidget* fileList = gtk_list_box_new();
+    gtk_list_box_set_selection_mode(GTK_LIST_BOX(fileList), GTK_SELECTION_NONE);
+    gtk_widget_add_css_class(fileList, "boxed-list");
+    GtkWidget* fileRow = adw_action_row_new();
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(fileRow), _("Choose image from file…"));
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(fileRow), _("Pick a picture from your computer"));
+    adw_action_row_add_prefix(ADW_ACTION_ROW(fileRow), gtk_image_new_from_icon_name("document-open-symbolic"));
+    adw_action_row_add_suffix(ADW_ACTION_ROW(fileRow), gtk_image_new_from_icon_name("go-next-symbolic"));
+    gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(fileRow), true);
+    gtk_list_box_append(GTK_LIST_BOX(fileList), fileRow);
+    gtk_box_append(optionsBox, fileList);
+    fileChooserRow = fileRow;
 
-    fileChooserButton = GTK_BUTTON(gtk_button_new_with_label(_("Load file")));
-    gtk_box_prepend(vbox, GTK_WIDGET(fileChooserButton));
+    g_signal_connect(fileRow, "activated", G_CALLBACK(+[](AdwActionRow*, gpointer d) {
+                         static_cast<ImagesDialog*>(d)->chooseFile();
+                     }),
+                     this);
 
-    g_signal_connect(fileChooserButton, "clicked", G_CALLBACK(filechooserButtonCallback), this);
+    if (!entries.empty()) {
+        GtkWidget* lbl = gtk_label_new(_("Used in this document"));
+        gtk_widget_add_css_class(lbl, "heading");
+        gtk_label_set_xalign(GTK_LABEL(lbl), 0);
+        gtk_widget_set_margin_top(lbl, 6);
+        gtk_box_append(optionsBox, lbl);
+    }
+
+    setEmptyState("image-x-generic-symbolic", _("No images in this document yet"),
+                  _("Pictures you use as a page background are listed here so you can reuse them."));
 
     g_signal_connect_swapped(
             okButton, "clicked", G_CALLBACK(+[](ImagesDialog* self) {
@@ -52,6 +73,9 @@ ImagesDialog::ImagesDialog(GladeSearchpath* gladeSearchPath, Document* doc, Sett
             this);
 
     populate();
+    if (entries.empty()) {
+        gtk_window_set_focus(window.get(), fileChooserRow);
+    }
 }
 
 ImagesDialog::~ImagesDialog() = default;
@@ -92,7 +116,8 @@ auto ImagesDialog::isImageAlreadyInTheList(BackgroundImage& image) -> bool {
     return false;
 }
 
-void ImagesDialog::filechooserButtonCallback(GtkButton*, ImagesDialog* dlg) {
+void ImagesDialog::chooseFile() {
+    auto* dlg = this;
     xoj::OpenDlg::showOpenImageDialog(dlg->window.get(), dlg->settings, true, [dlg](fs::path p, bool attach) {
         BackgroundImage img;
         GError* err = nullptr;
