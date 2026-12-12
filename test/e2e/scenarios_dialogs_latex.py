@@ -82,11 +82,13 @@ def latex_insert(t):
 @scenario("dialogs.latex_escape_cancels", "dialogs")
 def latex_escape(t):
     t.start(settings=FRESH_CHROME)
-    page = t.frame()
+    t.park_pointer()
+    page = t.settle()
     open_img = open_dialog(t)
     t.type("x^3")
     compiled(t)
     t.key("Escape")
+    t.park_pointer()
     after = t.settle(timeout=4, quiet=0.5)
     t.snap("after-escape")
     t.check(frame_diff(canvas(page), canvas(after)) < 400, "Escape closes the dialog and the page looks as before",
@@ -195,12 +197,29 @@ def latex_external_escape(t):
     script = write_editor_script(t, "slow-editor.sh", 'sleep 30')
     t.start(settings={**FRESH_CHROME, "latexSettings.useExternalEditor": "true",
                       "latexSettings.externalEditorCmd": str(script)})
-    page = t.frame()
+    t.park_pointer()
+    page = t.settle()
     open_dialog(t)
     t.snap("waiting-for-editor")
     t.key("Escape")
+    t.park_pointer()
     after = t.settle(timeout=4, quiet=0.5)
     t.check(frame_diff(canvas(page), canvas(after)) < 400, "Escape closes the dialog while the editor is still running")
     t.combo("ctrl+s")
     time.sleep(1.0)
     t.check(len(teximages(t)) == 0, "nothing was inserted")
+
+
+@scenario("dialogs.latex_editor_follows_dark_style", "dialogs")
+def latex_dark(t):
+    # A saved light scheme ("classic") is shown in its dark variant when the app is dark, so the editor is not a
+    # bright white box inside a dark dialog; the preview keeps the page's white so the formula reads as on paper
+    t.start(settings={**FRESH_CHROME, "themeVariant": "forceDark", "latexSettings.sourceViewThemeId": "classic"})
+    img = open_dialog(t)
+    t.type("y^2")
+    img = compiled(t)
+    t.snap("dark")
+    editor = region(img, 380, 480, 950, 650)
+    t.check(editor.mean() < 110, "the TeX editor uses a dark scheme in dark mode", f"mean={editor.mean():.0f}")
+    preview = region(img, 380, 160, 950, 380)
+    t.check(preview.mean() > 200, "the formula preview stays white like the page", f"mean={preview.mean():.0f}")
