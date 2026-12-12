@@ -37,11 +37,11 @@ private:
      */
     bool isImageAlreadyInTheList(BackgroundImage& image);
 
-    static void okButtonCallback(GtkButton* button, ImagesDialog* dlg);
-    static void filechooserButtonCallback(GtkButton* button, ImagesDialog* dlg);
+    /// Let the user pick a new picture from disk and use it right away
+    void chooseFile();
 
 private:
-    GtkButton* fileChooserButton = nullptr;
+    GtkWidget* fileChooserRow = nullptr;
 
     std::function<void(BackgroundImage)> callback;
 };

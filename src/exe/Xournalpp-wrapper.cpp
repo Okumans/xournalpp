@@ -28,6 +28,7 @@
 #include "util/PathUtil.h"
 #include "util/VersionInfo.h"
 #include "util/XojMsgBox.h"
+#include "util/i18n.h"
 #include "util/glib_casts.h"
 #include "util/raii/CStringWrapper.h"
 #include "util/raii/GObjectSPtr.h"
@@ -77,31 +78,74 @@ static std::string makeCrashReportURL() {
 }
 
 static void activate(GtkApplication* app, std::string* str) {
+    // The builder finds these through the type system, which only knows them once they were used
+    g_type_ensure(ADW_TYPE_APPLICATION_WINDOW);
+    g_type_ensure(ADW_TYPE_TOOLBAR_VIEW);
+    g_type_ensure(ADW_TYPE_HEADER_BAR);
+    g_type_ensure(ADW_TYPE_WINDOW_TITLE);
+    g_type_ensure(ADW_TYPE_CLAMP);
+    g_type_ensure(ADW_TYPE_PREFERENCES_GROUP);
+    g_type_ensure(ADW_TYPE_ACTION_ROW);
+
     xoj::util::GObjectSPtr<GtkBuilder> builder(gtk_builder_new_from_resource(UI_RESOURCE), xoj::util::adopt);
     auto* window = GTK_WIDGET(gtk_builder_get_object(builder.get(), "crashDialog"));
     gtk_application_add_window(app, GTK_WINDOW(window));
     auto* view = GTK_TEXT_VIEW(gtk_builder_get_object(builder.get(), "textViewLog"));
     gtk_text_buffer_set_text(gtk_text_view_get_buffer(view), str->data(), -1);
 
-    auto* entry = GTK_ENTRY(gtk_builder_get_object(builder.get(), "entryPathEmergencySave"));
+    // The first thing a user wants to know after a crash: is my work gone?
+    auto* row = ADW_ACTION_ROW(gtk_builder_get_object(builder.get(), "rowSaved"));
+    auto* icon = GTK_WIDGET(gtk_builder_get_object(builder.get(), "iconSaved"));
+    auto* copyPathBtn = GTK_WIDGET(gtk_builder_get_object(builder.get(), "copyPathBtn"));
+    auto* showFolderBtn = GTK_WIDGET(gtk_builder_get_object(builder.get(), "showFolderBtn"));
     std::smatch res;
     std::regex_search(*str, res, std::regex(EMERGENCY_SAVE_MSG_REGEX));
     if (res.empty()) {
-        gtk_editable_set_text(GTK_EDITABLE(entry), "FAILED");
-        gtk_widget_add_css_class(GTK_WIDGET(entry), "error");
+        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), _("Your document could not be saved"));
+        adw_action_row_set_subtitle(row, _("No emergency copy was written. The log below may tell why."));
+        gtk_image_set_from_icon_name(GTK_IMAGE(icon), "dialog-error-symbolic");
+        gtk_widget_add_css_class(icon, "error");
+        gtk_widget_set_visible(copyPathBtn, false);
+        gtk_widget_set_visible(showFolderBtn, false);
     } else {
-        gtk_editable_set_text(GTK_EDITABLE(entry), res[1].str().c_str());
+        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), _("Your document was saved"));
+        adw_action_row_set_subtitle(row, res[1].str().c_str());
+        gtk_widget_add_css_class(icon, "success");
+
+        g_signal_connect_data(
+                copyPathBtn, "clicked",
+                G_CALLBACK(+[](GtkButton* btn, gpointer path) {
+                    gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(btn)),
+                                           static_cast<std::string*>(path)->c_str());
+                }),
+                new std::string(res[1].str()), xoj::util::closure_notify_cb<std::string>, GConnectFlags(0));
+        g_signal_connect_data(
+                showFolderBtn, "clicked",
+                G_CALLBACK(+[](GtkButton* btn, gpointer path) {
+                    // Show the folder; the file manager of the system decides how
+                    auto folder = fs::path(static_cast<std::string*>(path)->c_str()).parent_path();
+                    xoj::util::OwnedCString uri = xoj::util::OwnedCString::assumeOwnership(
+                            g_filename_to_uri(char_cast(folder.u8string().c_str()), nullptr, nullptr));
+                    if (uri) {
+                        XojMsgBox::openURL(GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(btn))), uri.get());
+                    }
+                }),
+                new std::string(res[1].str()), xoj::util::closure_notify_cb<std::string>, GConnectFlags(0));
     }
 
-    g_signal_connect_object(gtk_builder_get_object(builder.get(), "closeBtn"), "clicked",
-                            G_CALLBACK(+[](GtkButton* btn, gpointer w) { gtk_window_close(GTK_WINDOW(w)); }), window,
-                            GConnectFlags(0));
+    g_signal_connect_data(gtk_builder_get_object(builder.get(), "copyLogBtn"), "clicked",
+                          G_CALLBACK(+[](GtkButton* btn, gpointer log) {
+                              gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(btn)),
+                                                     static_cast<std::string*>(log)->c_str());
+                          }),
+                          new std::string(*str), xoj::util::closure_notify_cb<std::string>, GConnectFlags(0));
     g_signal_connect_object(gtk_builder_get_object(builder.get(), "reportBtn"), "clicked",
                             G_CALLBACK(+[](GtkButton* btn, gpointer w) {
                                 XojMsgBox::openURL(GTK_WINDOW(w), makeCrashReportURL().c_str());
                             }),
                             window, GConnectFlags(0));
     gtk_window_present(GTK_WINDOW(window));
+    gtk_window_set_focus(GTK_WINDOW(window), GTK_WIDGET(gtk_builder_get_object(builder.get(), "reportBtn")));
 }
 
 auto main(int argc, char* argv[]) -> int {

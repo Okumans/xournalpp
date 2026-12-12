@@ -18,7 +18,7 @@ import e2elib  # noqa: E402
 from e2elib import Session, run_scenario  # noqa: E402
 
 SCENARIO_MODULES = ["scenarios_core", "scenarios_tools", "scenarios_input", "scenarios_fork", "scenarios_ux",
-                    "scenarios_dialogs_prefs",
+                    "scenarios_dialogs_prefs", "scenarios_dialogs_misc",
                     "scenarios_keys"]
 
 
