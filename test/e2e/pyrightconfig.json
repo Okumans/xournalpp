@@ -1,1 +1,7 @@
-{"typeCheckingMode":"strict","pythonVersion":"3.11"}
+{
+  "include": ["../../scripts/e2e", "."],
+  "exclude": ["**/__pycache__"],
+  "typeCheckingMode": "strict",
+  "pythonVersion": "3.11",
+  "pythonPlatform": "Linux"
+}
