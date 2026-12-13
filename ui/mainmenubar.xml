@@ -155,6 +155,10 @@
      <attribute name="label" translatable="yes">Grid Snapping</attribute>
      <attribute name="action">win.grid-snapping</attribute>
     </item>
+    <item>
+     <attribute name="label" translatable="yes">Touch Drawing</attribute>
+     <attribute name="action">win.toggle-touch-drawing</attribute>
+    </item>
    </section>
    <section>
     <item>
@@ -188,10 +192,6 @@
      <attribute name="label" translatable="yes">Show Toolbars</attribute>
      <attribute name="action">win.show-toolbar</attribute>
      <attribute name="accel">&lt;Ctrl&gt;period</attribute>
-    </item>
-    <item>
-     <attribute name="label" translatable="yes">Show Menubar</attribute>
-     <attribute name="action">win.show-menubar</attribute>
     </item>
     <item>
      <attribute name="label" translatable="yes">Show Sidebar</attribute>
@@ -865,6 +865,27 @@
         <item>
           <attribute name="label" translatable="yes">Subscript</attribute>
           <attribute name="action">win.text-subscript</attribute>
+        </item>
+      </section>
+      <section>
+        <item>
+          <attribute name="label" translatable="yes">Align Left</attribute>
+          <attribute name="action">win.text-alignment</attribute>
+          <attribute name="target" type="t">0</attribute>
+        </item>
+        <item>
+          <attribute name="label" translatable="yes">Center</attribute>
+          <attribute name="action">win.text-alignment</attribute>
+          <attribute name="target" type="t">1</attribute>
+        </item>
+        <item>
+          <attribute name="label" translatable="yes">Align Right</attribute>
+          <attribute name="action">win.text-alignment</attribute>
+          <attribute name="target" type="t">2</attribute>
+        </item>
+        <item>
+          <attribute name="label" translatable="yes">Justify</attribute>
+          <attribute name="action">win.text-justify</attribute>
         </item>
       </section>
     </submenu>

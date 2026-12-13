@@ -104,9 +104,10 @@ superscript and subscript.
 
 The default "Keyboard" toolbar layout, color icons, a white A4-landscape dotted
 page, and a hidden sidebar are the starting setup. Other layouts are under
-`View › Toolbars` (or `Ctrl+K`, "toolbars"). Upgrading keeps an explicitly
-chosen layout and the menubar setting; only profiles still on the old default
-layout switch to Keyboard once. `View › Show Menubar` toggles the classic menubar.
+`View › Toolbars` (or `Ctrl+K`, "toolbars"). There is one window layout: no
+menubar and no extra toolbar rows. A layout has two slots (`toolbarTop1`, the
+header tool strip, and `toolbarLeft1`, the color card); a saved layout that no
+longer exists falls back to Keyboard.
 
 The colors float in a card at the left of the canvas; pages and zoom-to-fit keep
 clear of it, so the left margin stays writable. In `Ctrl+K`, recent files show

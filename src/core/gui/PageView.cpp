@@ -50,7 +50,6 @@
 #include "control/tools/StrokeHandler.h"            // for StrokeHandler
 #include "control/tools/TextEditor.h"               // for TextEditor, TextE...
 #include "control/tools/VerticalToolHandler.h"      // for VerticalToolHandler
-#include "gui/FloatingToolbox.h"                    // for FloatingToolbox
 #include "gui/MainWindow.h"                         // for MainWindow
 #include "gui/PdfFloatingToolbox.h"                 // for PdfFloatingToolbox
 #include "gui/SearchBar.h"                          // for SearchBar
@@ -1740,12 +1739,8 @@ void XojPageView::elementsChanged(const std::vector<const Element*>& elements, c
     }
 }
 
-void XojPageView::showFloatingToolbox(const PositionInputData& pos) {
-    // Convert to the widget-coordinate system
-    auto p = xoj::util::Point{pos.x, pos.y} - this->xournal->getScrollHandling()->getPosition();
-    auto q = xoj::util::Point{round_cast<int>(p.x), round_cast<int>(p.y)} + this->getPixelPosition();
-
-    this->getXournal()->getControl()->getWindow()->getFloatingToolbox()->show(q.x, q.y);
+void XojPageView::showFloatingToolbox(const PositionInputData& /*pos*/) {
+    // The floating toolbox was removed together with the classic multi-slot toolbars.
 }
 
 void XojPageView::setGridCoordinates(xoj::util::Point<int> coords) { this->gridCoordinates = coords; }

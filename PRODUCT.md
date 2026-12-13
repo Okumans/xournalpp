@@ -38,7 +38,8 @@ It is a notebook and PDF annotator you can drive almost entirely from the keyboa
   - Shift-axis selection behaviour;
   - HiDPI tile-cached canvas;
   - the plugins.
-- The user's existing `toolbar.ini` layouts remain selectable.
+- A `toolbar.ini` layout has two slots, `toolbarTop1` (header tool strip) and `toolbarLeft1` (floating palette); other `toolbar*` slots of older layouts are ignored. The shipped layouts are Keyboard (default), Keyboard (more tools) and Minimal.
+- The classic chrome (menubar and multi-slot toolbars) is removed by decision of 2026-12-13: one keyboard-first window layout.
 - The drag-and-drop toolbar customization UI is dropped by decision of 2026-12-10.
 - Bare-key tool shortcuts are approved. They are active only when not typing text.
 - The E2E harness (`scripts/e2e/run-e2e.sh`) must keep passing; scenarios may be updated where the UI deliberately changed.

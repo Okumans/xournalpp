@@ -200,7 +200,6 @@ public:
     void setFullscreen(bool enabled);
     void setShowSidebar(bool enabled);
     void setShowToolbar(bool enabled);
-    void setShowMenubar(bool enabled);
 
     void gotoPage();
 

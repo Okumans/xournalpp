@@ -17,7 +17,7 @@
 
 class CommandPalette {
 public:
-    /// @param anchor widget the popover points at (the header bar title).
+    /// @param anchor always-present widget (top centre of the content) the popover points at.
     /// @param onClosed called after the popover closes, e.g. to give focus back to the canvas.
     CommandPalette(GtkWindow* window, GtkWidget* anchor, std::function<GMenuModel*()> model,
                    std::function<void()> onClosed);

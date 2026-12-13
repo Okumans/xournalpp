@@ -45,7 +45,6 @@
 #include "control/tools/TextEditor.h"                            // for Text...
 #include "control/xojfile/LoadHandler.h"                         // for Load...
 #include "control/zoom/ZoomControl.h"                            // for Zoom...
-#include "gui/FloatingToolbox.h"                                 // for Floa...
 #include "gui/MainWindow.h"                                      // for Main...
 #include "gui/PageView.h"                                        // for XojP...
 #include "gui/PdfFloatingToolbox.h"                              // for PdfF...
@@ -467,15 +466,10 @@ void Control::resetGeometryTool() {
     xournal->input->resetGeometryToolInputHandler();
 }
 
-void Control::showFloatingToolbox(int x, int y) {
-    GtkWidget* mainWindow = GTK_WIDGET(this->getGtkWindow());
-    GtkWidget* mainBox = this->getWindow()->get("mainBox");
-
-    graphene_point_t srcPoint = GRAPHENE_POINT_INIT(static_cast<float>(x), static_cast<float>(y));
-    graphene_point_t dstPoint = GRAPHENE_POINT_INIT(0.0f, 0.0f);
-    gtk_widget_compute_point(mainWindow, mainBox, &srcPoint, &dstPoint);
-
-    this->getWindow()->getFloatingToolbox()->show(static_cast<int>(dstPoint.x), static_cast<int>(dstPoint.y));
+void Control::showFloatingToolbox(int /*x*/, int /*y*/) {
+    // The floating toolbox (toolbarFloat1..4) was removed together with the classic multi-slot toolbars. Kept so the
+    // plugin API (app.showFloatingToolbox) stays callable.
+    g_message("The floating toolbox no longer exists");
 }
 
 auto Control::copy() -> bool {
@@ -666,11 +660,6 @@ void Control::setShowToolbar(bool enabled) {
         viewMode.showToolbar = enabled;
         settings->setViewMode(PresetViewModeIds::VIEW_MODE_DEFAULT, viewMode);
     }
-}
-
-void Control::setShowMenubar(bool enabled) {
-    win->setMenubarVisible(enabled);
-    actionDB->setActionState(Action::SHOW_MENUBAR, enabled);
 }
 
 void Control::disableSidebarTmp(bool disabled) { this->sidebar->setTmpDisabled(disabled); }
@@ -2469,7 +2458,6 @@ auto Control::loadViewMode(ViewModeId mode) -> bool {
     if (!settings->loadViewMode(mode)) {
         return false;
     }
-    this->win->setMenubarVisible(settings->isMenubarVisible());
     this->win->setToolbarVisible(settings->isToolbarVisible());
     this->win->setSidebarVisible(settings->isSidebarVisible());
     setFullscreen(settings->isFullscreen());

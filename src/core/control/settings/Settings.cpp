@@ -115,8 +115,6 @@ void Settings::loadDefault() {
 
     this->scrollbarOnLeft = false;
 
-    this->menubarVisible = false;
-
     this->autoloadMostRecent = false;
     this->autoloadPdfXoj = true;
 
@@ -286,7 +284,6 @@ auto Settings::loadViewMode(ViewModeId mode) -> bool {
     }
     auto viewMode = viewModes.at(mode);
     fullscreenActive = viewMode.goFullscreen;
-    menubarVisible = viewMode.showMenubar;
     showToolbar = viewMode.showToolbar;
     showSidebar = viewMode.showSidebar;
     this->activeViewMode = mode;
@@ -429,8 +426,6 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
         this->zoomGesturesEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("selectedToolbar")) == 0) {
         this->selectedToolbar = reinterpret_cast<const char*>(value);
-    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("keyboardLayoutMigrated")) == 0) {
-        this->keyboardLayoutMigrated = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("lastSavePath")) == 0) {
         this->lastSavePath = fs::path(xoj::util::utf8(value));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("lastOpenPath")) == 0) {
@@ -483,10 +478,6 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
         this->sidebarOnRight = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("scrollbarOnLeft")) == 0) {
         this->scrollbarOnLeft = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
-    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("headerBarMigrated")) == 0) {
-        this->headerBarMigrated = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
-    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("menubarVisible")) == 0) {
-        this->menubarVisible = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("numColumns")) == 0) {
         this->numColumns = g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("numRows")) == 0) {
@@ -861,7 +852,6 @@ auto Settings::load() -> bool {
 
     if (!fs::exists(loadPath)) {
         g_warning("Settings file %s does not exist. Regenerating. ", loadPath.string().c_str());
-        this->keyboardLayoutMigrated = true;
         save();
     }
 
@@ -898,24 +888,8 @@ auto Settings::load() -> bool {
 
     xmlFreeDoc(doc);
 
-    if (!this->headerBarMigrated) {
-        // Upgrading to the header bar keeps the user's menubar choice: fresh profiles start without the menubar
-        // (see VIEW_MODE_STRUCT_DEFAULT); an existing one is left as saved (View > Show Menubar toggles it).
-        this->headerBarMigrated = true;
-    }
-
     loadButtonConfig();
     loadDeviceClasses();
-
-    if (!this->keyboardLayoutMigrated) {
-        // Only profiles still on upstream's default layout move to the Keyboard layout; an explicitly chosen layout
-        // is kept (all layouts stay one Ctrl+K "toolbars" away).
-        if (this->selectedToolbar.empty() || this->selectedToolbar == "Portrait") {
-            this->selectedToolbar = DEFAULT_TOOLBAR;
-        }
-        this->keyboardLayoutMigrated = true;
-        save();
-    }
 
     // This must be done before the color palette to ensure the color names are translated properly
 #ifdef _WIN32
@@ -1059,7 +1033,6 @@ void Settings::save() {
     SAVE_BOOL_PROP(zoomGesturesEnabled);
 
     SAVE_STRING_PROP(selectedToolbar);
-    SAVE_BOOL_PROP(keyboardLayoutMigrated);
 
     saveProperty("lastSavePath", char_cast(this->lastSavePath.u8string().c_str()), root);
     saveProperty("lastOpenPath", char_cast(this->lastOpenPath.u8string().c_str()), root);
@@ -1083,8 +1056,6 @@ void Settings::save() {
 
     SAVE_BOOL_PROP(sidebarOnRight);
     SAVE_BOOL_PROP(scrollbarOnLeft);
-    SAVE_BOOL_PROP(menubarVisible);
-    SAVE_BOOL_PROP(headerBarMigrated);
     SAVE_BOOL_PROP(filepathShownInTitlebar);
     SAVE_BOOL_PROP(pageNumberShownInTitlebar);
     SAVE_INT_PROP(numColumns);
@@ -1393,18 +1364,6 @@ void Settings::setScrollbarOnLeft(bool right) {
     }
 
     this->scrollbarOnLeft = right;
-
-    save();
-}
-
-auto Settings::isMenubarVisible() const -> bool { return this->menubarVisible; }
-
-void Settings::setMenubarVisible(bool visible) {
-    if (this->menubarVisible == visible) {
-        return;
-    }
-
-    this->menubarVisible = visible;
 
     save();
 }

@@ -1097,7 +1097,6 @@ function app.setFont(font) end
 ---| "set-layout-right-to-left"
 ---| "set-layout-bottom-to-top"
 ---| "set-columns-or-rows"
----| "show-menubar"
 ---| "zoom-in"
 ---| "zoom-out"
 ---| "zoom-100"

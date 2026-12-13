@@ -24,15 +24,13 @@ enum PresetViewModeIds {
     VIEW_MODE_PRESENTATION = 2
 };
 
-// view mode attributes
+// view mode attributes (a legacy "showMenubar" attribute in settings.xml is ignored: there is no menubar any more)
 constexpr auto ATTR_GO_FULLSCREEN = "goFullscren";
-constexpr auto ATTR_SHOW_MENUBAR  = "showMenubar";
 constexpr auto ATTR_SHOW_TOOLBAR  = "showToolbar";
 constexpr auto ATTR_SHOW_SIDEBAR  = "showSidebar";
 
 struct ViewMode {
     bool goFullscreen{false};
-    bool showMenubar{false};
     bool showToolbar{false};
     bool showSidebar{false};
 
@@ -40,10 +38,9 @@ struct ViewMode {
 };
 
 // default ViewModes
-// The classic menubar is hidden by default: the header bar's primary menu (F10) replaces it.
-constexpr ViewMode VIEW_MODE_STRUCT_DEFAULT{false, false, true, false};
-constexpr ViewMode VIEW_MODE_STRUCT_FULLSCREEN{true, false, true, true};
-constexpr ViewMode VIEW_MODE_STRUCT_PRESENTATION{true, false, false, false};
+constexpr ViewMode VIEW_MODE_STRUCT_DEFAULT{false, true, false};
+constexpr ViewMode VIEW_MODE_STRUCT_FULLSCREEN{true, true, true};
+constexpr ViewMode VIEW_MODE_STRUCT_PRESENTATION{true, false, false};
 
 struct ViewMode settingsStringToViewMode(std::string viewModeString);
 const std::string viewModeToSettingsString(struct ViewMode viewMode);

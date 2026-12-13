@@ -23,8 +23,8 @@ void ToolbarModel::parseGroup(GKeyFile* config, const char* group, bool predefin
     data->load(config, group, colorPalette);
 
     // A custom group may already use the newly shipped layout's identifier.
-    if (!predefined && data->getId() == "Keyboard" && existsId(data->getId())) {
-        const std::string base = "Keyboard (Custom)";
+    if (!predefined && data->getId() == DEFAULT_ID && existsId(data->getId())) {
+        const std::string base = std::string(DEFAULT_ID) + " (Custom)";
         std::string id = base;
         for (int suffix = 2; g_key_file_has_group(config, id.c_str()) || existsId(id); ++suffix) {
             id = base + " " + std::to_string(suffix);
@@ -58,4 +58,14 @@ auto ToolbarModel::parse(fs::path const& filepath, bool predefined, const Palett
 
 auto ToolbarModel::existsId(const std::string& id) const -> bool {
     return std::any_of(toolbars.begin(), toolbars.end(), [&id](const auto& d) { return d->getId() == id; });
+}
+
+auto ToolbarModel::findOrDefault(const std::string& id) const -> ToolbarData* {
+    for (const char* wanted: {id.c_str(), DEFAULT_ID}) {
+        auto it = std::find_if(toolbars.begin(), toolbars.end(), [&](const auto& d) { return d->getId() == wanted; });
+        if (it != toolbars.end()) {
+            return it->get();
+        }
+    }
+    return nullptr;
 }

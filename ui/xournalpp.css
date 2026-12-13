@@ -7,44 +7,7 @@
  *  See: https://docs.gtk.org/gtk4/running.html#interactive-debugging
  */
 
-/* Style the Floating Toolbox */
-#floatingToolbox > box {
-	background-color: var(--popover-bg-color);
-	color: var(--popover-fg-color);
-	border-radius: 12px;
-
-	box-shadow: 0 0 3px color-mix(in srgb, black 40%, transparent);
-
-	/* Add a margin so GTK does not clip the shadow */
-	margin: 7px;
-}
-
-#floatingToolbox box .toolbar {
-	background-color: transparent;
-}
-
-#floatingToolbox button {
-	background-color: color-mix(in srgb, var(--card-bg-color) 85%, transparent);
-	border-radius: 12px;
-}
-
-/* Use :checked for a selected ToggleButton */
-#floatingToolbox button:checked {
-	border-color: var(--accent-bg-color);
-	box-shadow: inset 0 0 3px var(--accent-bg-color);
-
-	transition: background-color 200ms ease, border-color 200ms ease, margin 200ms ease;
-}
-
-#floatingToolbox .toolbar {
-	/*
-	  Remove theme shadows on floating toolbars to avoid horizontal lines
-	  extending outside the edge of the floating toolbox.
-	 */
-	box-shadow: none;
-}
-
-/* The first left toolbar floats over the canvas as a compact card (e.g. the color palette). */
+/* toolbarLeft1 floats over the canvas as a compact card (the color palette). */
 .floating-palette {
 	background-color: var(--popover-bg-color);
 	color: var(--popover-fg-color);
@@ -92,7 +55,7 @@
 
 /*
  * Style the background drop-down button beside two labels without affecting
- * pen tools in the FloatingToolbox.
+ * pen tools in the toolbars.
  */
 .toolbar > box > label + label + button {
 	border-width: 0;
@@ -146,8 +109,8 @@ separator.spacer {
  * All toolbars:
  * .toolbar button { padding: 2px; }
  *
- * Individual toolbars (tbLeft1, tbLeft2, tbTop1, tbTop2, tbBottom1, tbFloat4, etc.):
- * #tbLeft2 button { padding: 2px; }
+ * Individual toolbars (tbTop1: header tool strip, tbLeft1: floating palette):
+ * #tbLeft1 button { padding: 2px; }
  */
 
 /* Labels for subsections of the Settings dialog */
@@ -273,22 +236,6 @@ image.flying-icon.TR {
 
 /* Dark color scheme adjustments */
 @media (prefers-color-scheme: dark) {
-	#floatingToolbox > box {
-		background-color: var(--popover-bg-color);
-		box-shadow: 0 0 5px color-mix(in srgb, var(--window-fg-color) 25%, transparent);
-	}
-
-	#floatingToolbox button {
-		background: color-mix(in srgb, var(--card-bg-color) 75%, transparent);
-		border: none;
-	}
-
-	#floatingToolbox button:checked {
-		background: color-mix(in srgb, var(--accent-bg-color) 20%, transparent);
-		border-color: var(--accent-bg-color);
-		box-shadow: 0 0 3px var(--accent-bg-color);
-	}
-
 	#pdfFloatingToolGrid {
 		background-color: var(--popover-bg-color);
 		box-shadow: 0 3px 10px color-mix(in srgb, black 40%, transparent);
@@ -307,15 +254,6 @@ image.flying-icon.TR {
 
 /* High contrast accessibility support */
 @media (prefers-contrast: more) {
-	#floatingToolbox > box {
-		border: 2px solid var(--window-fg-color);
-		box-shadow: none;
-	}
-
-	#floatingToolbox button:checked {
-		border: 2px solid var(--accent-bg-color);
-	}
-
 	#pdfFloatingToolGrid {
 		border: 2px solid var(--window-fg-color);
 		box-shadow: none;
