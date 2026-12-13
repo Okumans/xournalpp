@@ -154,43 +154,49 @@ void ShortcutSheet::rebuild() {
     }
 
     std::vector<Group> groups;
+    // Groups with the same title (bare-key "Tools" and the "Tools" menu) share one heading.
+    std::map<std::string, size_t> byTitle;
+    auto groupFor = [&](const std::string& title) -> Group& {
+        auto it = byTitle.find(title);
+        if (it == byTitle.end()) {
+            it = byTitle.emplace(title, groups.size()).first;
+            groups.push_back({title, {}});
+        }
+        return groups[it->second];
+    };
 
     std::vector<Row> windowExtras;  // bare keys about the window itself join the Window group
-    {
-        std::map<std::string, size_t> byGroup;
-        for (const auto& b: xoj::keys::bareKeyBindings()) {
-            std::string g = b.group ? b.group : _("Keys");
-            if (g == "Help" || g == _("Help")) {
-                windowExtras.push_back({splitKeyLabel(b.keyLabel), b.description});
-                continue;
-            }
-            auto it = byGroup.find(g);
-            if (it == byGroup.end()) {
-                it = byGroup.emplace(g, groups.size()).first;
-                groups.push_back({g, {}});
-            }
-            groups[it->second].rows.push_back({splitKeyLabel(b.keyLabel), b.description});
+    for (const auto& b: xoj::keys::bareKeyBindings()) {
+        std::string g = b.group ? b.group : _("Keys");
+        if (g == "Help" || g == _("Help")) {
+            windowExtras.push_back({splitKeyLabel(b.keyLabel), b.description});
+            continue;
         }
+        groupFor(g).rows.push_back({splitKeyLabel(b.keyLabel), b.description});
     }
 
-    Group winGroup{_("Window"),
-                 {{{"Ctrl", "K"}, _("Command palette")},
-                  {{"Ctrl", "?"}, _("Keyboard shortcuts")},
-                  {{"Ctrl", "Shift", "M"}, _("Main menu")},
-                  {{"Esc"}, _("Close popover or finish editing")}}};
-    for (auto& r: windowExtras) {
-        if (r.keys == std::vector<std::string>{"?"}) {
-            winGroup.rows[1].keys = {"Ctrl", "?"};  // "?" alone is listed with Ctrl+? below
-            winGroup.rows.insert(winGroup.rows.begin() + 2, {{"?"}, _("Keyboard shortcuts (outside text)")});
-        } else {
+    GtkApplication* app = gtk_window_get_application(window);
+    {
+        // Labels come from the accelerators actually registered on the application.
+        Group& winGroup = groupFor(_("Window"));
+        auto addAccelRow = [&](const char* action, const char* description) {
+            if (auto keys = xoj::menu::acceleratorKeys(app, action); !keys.empty()) {
+                winGroup.rows.push_back({std::move(keys), description});
+            }
+        };
+        addAccelRow("win.command-palette", _("Command palette"));
+        addAccelRow("win.show-shortcuts", _("Keyboard shortcuts"));
+        for (auto& r: windowExtras) {
+            if (r.keys == std::vector<std::string>{"?"}) {
+                r.description = _("Keyboard shortcuts (outside text)");
+            }
             winGroup.rows.push_back(std::move(r));
         }
+        addAccelRow("win.main-menu", _("Main menu"));
+        winGroup.rows.push_back({{"Esc"}, _("Close popover or finish editing")});
     }
-    groups.push_back(std::move(winGroup));
 
     // One group per top-level menu, holding the commands that have an accelerator.
-    GtkApplication* app = gtk_window_get_application(window);
-    std::map<std::string, size_t> byMenu;
     for (const auto& cmd: xoj::menu::collectMenuCommands(model ? model() : nullptr)) {
         if (cmd.action == "win.command-palette" || cmd.action == "win.show-shortcuts") {
             continue;
@@ -203,12 +209,7 @@ void ShortcutSheet::rebuild() {
         if (top.empty()) {
             top = _("Other");
         }
-        auto it = byMenu.find(top);
-        if (it == byMenu.end()) {
-            it = byMenu.emplace(top, groups.size()).first;
-            groups.push_back({top, {}});
-        }
-        groups[it->second].rows.push_back({std::move(keys), cmd.label});
+        groupFor(top).rows.push_back({std::move(keys), cmd.label});
     }
 
     for (const auto& g: groups) {

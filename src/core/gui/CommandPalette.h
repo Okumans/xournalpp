@@ -49,4 +49,5 @@ private:
     std::vector<xoj::menu::MenuCommand> commands;
     std::vector<int> scores;  ///< parallel to commands; < 0 = filtered out
     const xoj::menu::MenuCommand* pending = nullptr;  ///< activated after popdown
+    guint closedIdleId = 0;                           ///< idle source queued by the popover's "closed" signal
 };
