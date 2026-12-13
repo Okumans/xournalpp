@@ -10,10 +10,10 @@ import re
 import signal
 import subprocess
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
-from e2elib import *  # noqa: F401,F403
-from e2elib import scenario, FRESH_CHROME, region, count_color, write_solid_png, make_pdf
+from e2elib import (Frame, Rect, T, count_color, frame_diff, make_pdf, region, scenario, write_solid_png)
 
 SUGGESTED_BLUE = (53, 132, 228)  # Adwaita suggested-action button
 
@@ -21,7 +21,7 @@ SUGGESTED_BLUE = (53, 132, 228)  # Adwaita suggested-action button
 # -------------------------------------------------------------------------------------------------------------
 # helpers
 # -------------------------------------------------------------------------------------------------------------
-def palette(t, query):
+def palette(t: T, query: str) -> Frame:
     """Run a command from the Ctrl+K palette (real keyboard input) and wait for the screen to settle."""
     t.combo("ctrl+k")
     time.sleep(0.6)
@@ -32,7 +32,7 @@ def palette(t, query):
     return t.settle(timeout=3)
 
 
-def open_dialog(t, query, before):
+def open_dialog(t: T, query: str, before: Frame) -> tuple[bool, Frame]:
     """Palette command that opens a window; returns (appeared, frame)."""
     palette(t, query)
     shown = t.wait_for(lambda: frame_diff(before, t.frame()) > 30000, 6, 0.15)
@@ -40,31 +40,31 @@ def open_dialog(t, query, before):
     return bool(shown), t.settle(timeout=3)
 
 
-def settings_file(t) -> Path:
+def settings_file(t: T) -> Path:
     return t.xdg / "config" / "xournalpp" / "settings.xml"
 
 
-def settings_text(t) -> str:
+def settings_text(t: T) -> str:
     return settings_file(t).read_text(errors="replace")
 
 
-def prop(t, name):
+def prop(t: T, name: str) -> str | None:
     m = re.search(r'<property name="%s" value="([^"]*)"' % re.escape(name), settings_text(t))
     return m.group(1) if m else None
 
 
-def blue_buttons(img, box=(300, 60, 1100, 150)):
+def blue_buttons(img: Frame, box: Rect = (300, 60, 1100, 150)) -> int:
     """Number of suggested-action blue pixels inside the header area of a dialog (the primary button is enabled)."""
     return count_color(region(img, *box), SUGGESTED_BLUE, tol=30)
 
 
-def backgrounds(t):
+def backgrounds(t: T) -> list[dict[str, str]]:
     return [p["bg"] for p in t.doc().pages]
 
 
-def image_doc(t, n_images=2, pages=3):
+def image_doc(t: T, n_images: int = 2, pages: int = 3) -> tuple[Path, list[Path]]:
     """Pages 1..n have different image backgrounds, the last page is plain."""
-    imgs = []
+    imgs: list[Path] = []
     for i in range(n_images):
         f = t.work / f"bg{i}.png"
         write_solid_png(f, 320 + 80 * i, 240 + 20 * i, rgb=[(230, 60, 60), (60, 120, 230), (240, 200, 40)][i % 3])
@@ -85,9 +85,9 @@ PLUGINS = ["ColorCycle", "Example"]
 
 
 @scenario("dialogs.plugins_apply_saves_choice", "dialogs")
-def plugins_apply(t):
+def plugins_apply(t: T) -> None:
     """The first plugin's switch has the focus: Space flips it, Apply wakes up, Ctrl+Enter saves and closes."""
-    t.start(settings=FRESH_CHROME, plugins=PLUGINS)
+    t.start(plugins=PLUGINS)
     before = t.settle()
     shown, img = open_dialog(t, "plugin manager", before)
     t.snap("opened")
@@ -113,11 +113,11 @@ def plugins_apply(t):
 
 
 @scenario("dialogs.plugins_escape_discards", "dialogs")
-def plugins_escape(t):
+def plugins_escape(t: T) -> None:
     """Escape closes the plugin manager without saving the flipped switch."""
-    t.start(settings=FRESH_CHROME, plugins=PLUGINS)
+    t.start(plugins=PLUGINS)
     before = t.settle()
-    shown, img = open_dialog(t, "plugin manager", before)
+    shown, _ = open_dialog(t, "plugin manager", before)
     t.check(shown, "Plugin Manager opens")
     enabled_before = prop(t, "pluginEnabled")
     t.key("space")
@@ -131,9 +131,9 @@ def plugins_escape(t):
 
 
 @scenario("dialogs.plugins_details_unfold", "dialogs")
-def plugins_details(t):
+def plugins_details(t: T) -> None:
     """Name and one-line description are always visible; author, version, location unfold from a row (Enter)."""
-    t.start(settings=FRESH_CHROME, plugins=PLUGINS)
+    t.start(plugins=PLUGINS)
     before = t.settle()
     shown, img = open_dialog(t, "plugin manager", before)
     t.check(shown, "Plugin Manager opens")
@@ -154,9 +154,9 @@ def plugins_details(t):
 # page color
 # -------------------------------------------------------------------------------------------------------------
 @scenario("dialogs.color_swatch_keyboard_apply", "dialogs")
-def color_swatch(t):
+def color_swatch(t: T) -> None:
     """The swatch of the current color has the focus: arrows move through the paper colors (live preview), Enter takes."""
-    t.start(settings=FRESH_CHROME)
+    t.start()
     before = t.settle()
     shown, img = open_dialog(t, "paper color", before)
     t.snap("opened")
@@ -181,11 +181,11 @@ def color_swatch(t):
 
 
 @scenario("dialogs.color_hex_entry_and_recent", "dialogs")
-def color_hex(t):
+def color_hex(t: T) -> None:
     """A custom color is typed as hex (Tab to the field), Enter applies; it then shows up under 'Recently used'."""
-    t.start(settings=FRESH_CHROME)
+    t.start()
     before = t.settle()
-    shown, img = open_dialog(t, "paper color", before)
+    shown, _ = open_dialog(t, "paper color", before)
     t.check(shown, "Paper Color opens")
     t.key("Tab")  # swatches -> hex field
     t.combo("ctrl+a")
@@ -212,11 +212,11 @@ def color_hex(t):
 
 
 @scenario("dialogs.color_escape_keeps_color", "dialogs")
-def color_escape(t):
+def color_escape(t: T) -> None:
     """Escape leaves the page as it was, even after moving to another swatch."""
-    t.start(settings=FRESH_CHROME)
+    t.start()
     before = t.settle()
-    shown, img = open_dialog(t, "paper color", before)
+    shown, _ = open_dialog(t, "paper color", before)
     t.check(shown, "Paper Color opens")
     t.key("Right")
     t.key("Right")
@@ -231,16 +231,16 @@ def color_escape(t):
 # -------------------------------------------------------------------------------------------------------------
 # PDF page picker
 # -------------------------------------------------------------------------------------------------------------
-def pdf_doc(t):
+def pdf_doc(t: T) -> Path:
     pdf = t.work / "bg.pdf"
     make_pdf(pdf, pages=6)
     return pdf
 
 
 @scenario("dialogs.pdf_picker_keyboard_pick", "dialogs")
-def pdf_pick(t):
+def pdf_pick(t: T) -> None:
     """The first unused PDF page is preselected; arrows move through the grid, Enter picks it for the current page."""
-    t.start(settings=FRESH_CHROME, pdf=str(pdf_doc(t)), pages=3)
+    t.start(pdf=str(pdf_doc(t)), pages=3)
     before = t.settle()
     shown, img = open_dialog(t, "with pdf background", before)
     t.snap("opened")
@@ -259,9 +259,9 @@ def pdf_pick(t):
 
 
 @scenario("dialogs.pdf_picker_unused_filter_and_escape", "dialogs")
-def pdf_filter(t):
+def pdf_filter(t: T) -> None:
     """The switch hides pages that already are a background; Escape leaves the page alone."""
-    t.start(settings=FRESH_CHROME, pdf=str(pdf_doc(t)), pages=3)
+    t.start(pdf=str(pdf_doc(t)), pages=3)
     before = t.settle()
     shown, img = open_dialog(t, "with pdf background", before)
     t.check(shown, "the PDF page picker opens")
@@ -282,8 +282,8 @@ def pdf_filter(t):
 # -------------------------------------------------------------------------------------------------------------
 # image picker
 # -------------------------------------------------------------------------------------------------------------
-def to_plain_last_page(t):
-    t.launch(image_doc(t)[0], settings=FRESH_CHROME)
+def to_plain_last_page(t: T) -> Frame:
+    t.launch(image_doc(t)[0])
     t.park_pointer()
     t.settle()
     t.combo("ctrl+End")
@@ -294,9 +294,9 @@ def to_plain_last_page(t):
 
 
 @scenario("dialogs.image_picker_reuses_image", "dialogs")
-def image_pick(t):
+def image_pick(t: T) -> None:
     """The images already used in the document are offered; arrows + Enter pick one for the page."""
-    p, imgs = image_doc(t)
+    image_doc(t)
     before = to_plain_last_page(t)
     shown, img = open_dialog(t, "image", before)
     t.snap("opened")
@@ -316,10 +316,10 @@ def image_pick(t):
 
 
 @scenario("dialogs.image_picker_escape", "dialogs")
-def image_escape(t):
+def image_escape(t: T) -> None:
     """Escape closes the image picker without touching the page."""
     before = to_plain_last_page(t)
-    shown, img = open_dialog(t, "image", before)
+    shown, _ = open_dialog(t, "image", before)
     t.check(shown, "the image picker opens")
     t.key("Escape")
     after = t.settle(timeout=3)
@@ -333,29 +333,29 @@ def image_escape(t):
 DEVICES = (("Wacom Intuos Pro Pen", 1, 2), ("Logitech USB Mouse", 0, 1), ("ELAN Touchscreen", 3, 4))
 
 
-def seed_devices(t, devices=DEVICES):
+def seed_devices(t: T, devices: Sequence[tuple[str, int, int]] = DEVICES) -> None:
     """settings.xml that already knows some input devices (the headless compositor has none of its own)."""
     cfg = t.xdg / "config" / "xournalpp"
     cfg.mkdir(parents=True, exist_ok=True)
     body = "".join(
         f'<data name="{n}"><attribute name="deviceClass" type="int" value="{c}"/>'
         f'<attribute name="deviceSource" type="int" value="{s}"/></data>' for n, s, c in devices)
-    xml = t.settings_xml(dict(FRESH_CHROME)).replace(
+    xml = t.settings_xml().replace(
         "</settings>", f'<data name="deviceClasses">{body}</data>\n</settings>')
     (cfg / "settings.xml").write_text(xml)
 
 
-def device_class(t, name):
+def device_class(t: T, name: str) -> int | None:
     m = re.search(r'<data name="%s">\s*<attribute name="deviceClass" type="int" value="(\d+)"' % re.escape(name),
                   settings_text(t))
     return int(m.group(1)) if m else None
 
 
-def open_device_list(t):
+def open_device_list(t: T) -> tuple[Frame, Frame, Frame]:
     """Preferences > Input > 'Show all known devices'."""
     before = t.settle()
     palette(t, "preferences")
-    prefs = t.settle(timeout=3)
+    t.settle(timeout=3)
     t.click(329, 682)  # Input page
     time.sleep(1.0)
     t.move(664, 400)
@@ -370,11 +370,11 @@ def open_device_list(t):
 
 
 @scenario("dialogs.device_list_change_class", "dialogs")
-def device_list(t):
+def device_list(t: T) -> None:
     """Known devices are listed in one group; a class is changed with the keyboard and Ctrl+Enter applies."""
     seed_devices(t)
     t.start(keep_settings=True)
-    before, page, img = open_device_list(t)
+    _, page, img = open_device_list(t)
     t.snap("opened")
     t.check(frame_diff(page, img) > 20000, "the device list opens from the Input page")
     t.check(blue_buttons(img, (300, 90, 980, 170)) > 800, "Apply sits in the header bar, active")
@@ -403,11 +403,11 @@ def device_list(t):
 
 
 @scenario("dialogs.device_list_escape_discards", "dialogs")
-def device_list_escape(t):
+def device_list_escape(t: T) -> None:
     """Escape closes the device list without changing any class."""
     seed_devices(t)
     t.start(keep_settings=True)
-    before, page, img = open_device_list(t)
+    _, page, img = open_device_list(t)
     t.check(frame_diff(page, img) > 20000, "the device list opens")
     t.key("Return")
     time.sleep(0.4)
@@ -426,14 +426,14 @@ def device_list_escape(t):
 # crash report
 # -------------------------------------------------------------------------------------------------------------
 @scenario("dialogs.crash_report_shows_saved_document", "dialogs")
-def crash_report(t):
+def crash_report(t: T) -> None:
     """Run through the wrapper and kill the app with SIGSEGV: the crash window says where the work was saved."""
     p = t.fixture("doc.xopp", pages=1)
     for sub in ("config", "data", "cache", "state"):
         (t.xdg / sub).mkdir(parents=True, exist_ok=True)
     cfg = t.xdg / "config" / "xournalpp"
     cfg.mkdir(parents=True, exist_ok=True)
-    (cfg / "settings.xml").write_text(t.settings_xml(dict(FRESH_CHROME)))
+    (cfg / "settings.xml").write_text(t.settings_xml())
     env = dict(t.sess.base_env, XDG_CONFIG_HOME=str(t.xdg / "config"), XDG_DATA_HOME=str(t.xdg / "data"),
                XDG_CACHE_HOME=str(t.xdg / "cache"), XDG_STATE_HOME=str(t.xdg / "state"), GTK_A11Y="none",
                G_MESSAGES_DEBUG="", HOME=str(t.work / "home"))

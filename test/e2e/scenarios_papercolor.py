@@ -5,11 +5,9 @@ grim allows while the window maps / the view jumps, and every frame is scanned f
 """
 import random
 import time
+from collections.abc import Callable, Sequence
 
-import numpy as np
-
-from e2elib import *  # noqa: F401,F403
-from e2elib import scenario, FRESH_CHROME
+from e2elib import (Frame, StrokeSpec, T, count_color, scenario)
 
 DARK_BLUE = "#1a237eff"
 DARK_BLUE_RGB = (0x1A, 0x23, 0x7E)
@@ -18,14 +16,14 @@ BOX = (180, 190, 1100, 640)
 PAGE_W, PAGE_H = 800, 480
 
 
-def white_px(img):
+def white_px(img: Frame) -> int:
     """Pixels in BOX that are white (>= 250 on all channels): a white page placeholder is ~ 800x480 of them."""
     x0, y0, x1, y1 = BOX
     c = img[y0:y1, x0:x1]
     return int(((c[..., 0] >= 250) & (c[..., 1] >= 250) & (c[..., 2] >= 250)).sum())
 
 
-def blue_px(img):
+def blue_px(img: Frame) -> int:
     x0, y0, x1, y1 = BOX
     return count_color(img[y0:y1, x0:x1], DARK_BLUE_RGB, tol=70)
 
@@ -34,38 +32,38 @@ def blue_px(img):
 MARGIN = (180, 190, 220, 640)
 
 
-def margin_blue_px(img):
+def margin_blue_px(img: Frame) -> int:
     """Page colour outside the page: the placeholder flooding the whole canvas instead of just the page."""
     x0, y0, x1, y1 = MARGIN
     return count_color(img[y0:y1, x0:x1], DARK_BLUE_RGB, tol=70)
 
 
-def yellow_px(img):
+def yellow_px(img: Frame) -> int:
     x0, y0, x1, y1 = BOX
     return count_color(img[y0:y1, x0:x1], (0xFF, 0xD5, 0x4F), tol=40)
 
 
-def placeholder_frames(frames):
+def placeholder_frames(frames: Sequence[Frame]) -> list[Frame]:
     """Frames where the blue page is up but its strokes are not (the placeholder phase). Informational: it shows
     that the capture really caught the interval the test is about."""
     return [f for f in frames if blue_px(f) > 100_000 and yellow_px(f) < 150]
 
 
-def busy_strokes(pages, per_page, seed=7):
+def busy_strokes(pages: int, per_page: int, seed: int = 7) -> list[StrokeSpec]:
     """Many small strokes per page so that the render job takes long enough for the placeholder to be seen."""
     rnd = random.Random(seed)
-    out = []
+    out: list[StrokeSpec] = []
     for p in range(pages):
         for _ in range(per_page):
             x, y = rnd.uniform(20, PAGE_W - 40), rnd.uniform(20, PAGE_H - 40)
             pts = [(x + 12 * i, y + rnd.uniform(-6, 6)) for i in range(8)]
-            out.append(dict(page=p, color="#ffd54fff", width=1.4, pts=pts))
+            out.append({"page": p, "color": "#ffd54fff", "width": 1.4, "pts": pts})
     return out
 
 
-def scan(t, seconds, label, stop_when=None):
+def scan(t: T, seconds: float, label: str, stop_when: Callable[[Frame], bool] | None = None) -> list[Frame]:
     """Grab frames back to back. Returns (frames, worst white count, first frame index with the blue page)."""
-    frames = []
+    frames: list[Frame] = []
     t0 = time.monotonic()
     while time.monotonic() - t0 < seconds:
         img = t.frame()
@@ -76,13 +74,13 @@ def scan(t, seconds, label, stop_when=None):
 
 
 @scenario("papercolor.no_white_flash_on_open", "render")
-def no_white_flash_on_open(t):
+def no_white_flash_on_open(t: T) -> None:
     t.page_w = PAGE_W
     doc = t.fixture("blue.xopp", pages=3, width=PAGE_W, height=PAGE_H, bg=f"solid:{DARK_BLUE}:lined",
                     strokes=busy_strokes(3, 1500))
-    before = t.sess.fresh_frame()
-    t.launch(doc, settings=FRESH_CHROME, wait=False)
-    frames = []
+    t.sess.fresh_frame()
+    t.launch(doc, wait=False)
+    frames: list[Frame] = []
     t_end = time.monotonic() + 25
     seen_page = 0
     while time.monotonic() < t_end:
@@ -110,19 +108,20 @@ def no_white_flash_on_open(t):
 
 
 @scenario("papercolor.no_white_flash_on_far_scroll", "render")
-def no_white_flash_on_far_scroll(t):
+def no_white_flash_on_far_scroll(t: T) -> None:
     t.page_w = PAGE_W
     pages = 60
     doc = t.fixture("blue_long.xopp", pages=pages, width=PAGE_W, height=PAGE_H, bg=f"solid:{DARK_BLUE}:lined",
                     strokes=busy_strokes(pages, 600))
-    t.launch(doc, settings=FRESH_CHROME)
+    t.launch(doc)
     t.park_pointer()
     t.move(640, 420)
     t.settle(timeout=8)
     t.check(blue_px(t.frame()) > 100_000, "first page shows in dark blue before scrolling")
-    worst_white, worst_img, n, worst_margin = 0, None, 0, 0
-    ph = []
-    for jump in range(4):
+    worst_white, n, worst_margin = 0, 0, 0
+    worst_img: Frame | None = None
+    ph: list[Frame] = []
+    for _ in range(4):
         t.scroll(dy=400)           # far jump (many wheel steps): lands on pages that were never rendered
         for _ in range(12):
             img = t.frame()

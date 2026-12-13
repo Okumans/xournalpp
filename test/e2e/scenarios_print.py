@@ -3,17 +3,17 @@
 The dialog is opened from the command palette (Ctrl+K, "Print": Ctrl+P is bound to something else in this fork), the
 "Print to File" printer is chosen with real clicks and the PDF it writes is inspected with poppler's pdfinfo."""
 import re
-from pathlib import Path
 import subprocess
 import time
+from collections.abc import Sequence
+from pathlib import Path
 
 import numpy as np
 
-from e2elib import *  # noqa: F401,F403
-from e2elib import scenario
+from e2elib import (AppSettings, Frame, T, count_color, frame_diff, region, scenario)
 
 
-def write_mixed_doc(t, name="mixed.xopp"):
+def write_mixed_doc(t: T, name: str = "mixed.xopp") -> Path:
     """Three pages: portrait A4, landscape A4, portrait A4 - each with a stroke so the page is not blank."""
     sizes = [(595.27, 841.89), (841.89, 595.27), (595.27, 841.89)]
     ns = ["<?xml version='1.0' standalone='no'?>", '<xournal creator="xopp-e2e" fileversion="4">', "<title>mixed</title>"]
@@ -29,7 +29,7 @@ def write_mixed_doc(t, name="mixed.xopp"):
     return p
 
 
-def open_print_dialog(t):
+def open_print_dialog(t: T) -> Frame:
     t.combo("ctrl+k")
     t.settle(timeout=3, quiet=0.2)
     t.type("Print")
@@ -49,44 +49,45 @@ COPIES_PLUS = (915, 539)
 ACCENT = (53, 132, 228)
 
 
-def dialog_up(t):
+def dialog_up(t: T) -> bool:
     """The dialog's blue Print button is on screen."""
     return count_color(region(t.frame(), 925, 140, 1000, 172), ACCENT, tol=60) > 900
 
 
-def choose_print_to_file(t):
+def choose_print_to_file(t: T) -> None:
     t.click(*PRINT_TO_FILE_ROW)
     t.settle(timeout=2, quiet=0.3)
 
 
-def out_pdf(t):
+def out_pdf(t: T) -> Path:
     return t.work / "output.pdf"
 
 
-def page_boxes(pdf):
+def page_boxes(pdf: Path) -> list[tuple[int, int]]:
     """[(width, height)] of every page's MediaBox, from poppler's pdfinfo."""
     out = subprocess.run(["pdfinfo", "-f", "1", "-l", "99", "-box", str(pdf)], capture_output=True, text=True).stdout
-    boxes = {}
+    boxes: dict[int, tuple[int, int]] = {}
     for m in re.finditer(r"Page\s+(\d+) MediaBox:\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)", out):
         boxes[int(m.group(1))] = (round(float(m.group(4)) - float(m.group(2))), round(float(m.group(5)) - float(m.group(3))))
     return [boxes[k] for k in sorted(boxes)]
 
 
-def orientation(box):
+def orientation(box: tuple[int, int]) -> str:
     return "L" if box[0] > box[1] else "P"
 
 
-def start_printing(t, **kw):
+def start_printing(t: T, settings: AppSettings | None = None, plugins: Sequence[str] | None = None) -> Frame:
     doc = write_mixed_doc(t)
     t.page_w = 595
-    t.launch(doc, **kw)
+    t.launch(doc, settings=settings, plugins=plugins)
     t.last_before = t.settle()
     return open_print_dialog(t)
 
 
 @scenario("print.dialog_to_file", "print")
-def dialog_to_file(t):
+def dialog_to_file(t: T) -> None:
     img = start_printing(t)
+    assert t.last_before is not None
     before = t.last_before
     t.snap("print-dialog", img)
     t.check(frame_diff(before, img) > 100000 and not dialog_up(t),
@@ -116,7 +117,7 @@ def dialog_to_file(t):
 
 
 @scenario("print.page_range", "print")
-def page_range(t):
+def page_range(t: T) -> None:
     start_printing(t)
     choose_print_to_file(t)
     t.click(*PAGES_RADIO)
@@ -135,7 +136,7 @@ def page_range(t):
 
 
 @scenario("print.reverse_copies", "print")
-def reverse_copies(t):
+def reverse_copies(t: T) -> None:
     start_printing(t)
     choose_print_to_file(t)
     t.click(*PAGES_RADIO)
@@ -156,7 +157,7 @@ def reverse_copies(t):
 
 
 @scenario("print.cancel", "print")
-def cancel(t):
+def cancel(t: T) -> None:
     start_printing(t)
     choose_print_to_file(t)
     t.click(*CANCEL_BTN)
@@ -171,7 +172,7 @@ def cancel(t):
 
 
 @scenario("print.no_portal", "print")
-def no_portal(t):
+def no_portal(t: T) -> None:
     """Printing must not use the org.freedesktop.portal.Print portal (it would show xdg-desktop-portal-gtk's GTK3
     dialog). A fake portal on the private bus logs every Print call; the app is started the way a desktop session
     would run it (portals enabled), the whole dialog -> file round trip happens, and the log must stay empty."""
@@ -193,7 +194,7 @@ def no_portal(t):
         img = open_print_dialog(t)
         t.snap("print-dialog-portals-enabled", img)
         choose_print_to_file(t)
-        t.check(dialog_up(t), "the in-process print dialog opens although a portal is running and enabled")
+        t.check(bool(t.wait_for(lambda: dialog_up(t), 4)), "the in-process print dialog opens although a portal is running and enabled")
         t.click(*PRINT_BTN)
         ok = t.wait_for(lambda: out_pdf(t).exists() and out_pdf(t).stat().st_size > 0, 15, what="output.pdf")
         t.settle(timeout=3, quiet=0.4)
@@ -204,19 +205,20 @@ def no_portal(t):
         fake.wait(timeout=5)
 
 
-def ink_extent(pdf, page, dpi=36):
+def ink_extent(pdf: Path, page: int, dpi: int = 36) -> tuple[float, float]:
     """(max x, max y) in PDF points of the dark pixels of one page, via pdftoppm -gray."""
     raw = subprocess.run(["pdftoppm", "-r", str(dpi), "-f", str(page), "-l", str(page), "-gray", str(pdf)],
                          capture_output=True).stdout
     parts = raw.split(b"\n", 3)
     w, h = (int(v) for v in parts[1].split())
-    img = np.frombuffer(parts[3], dtype=np.uint8, count=w * h).reshape(h, w)
-    ys, xs = np.nonzero(img < 128)
-    return (xs.max() * 72.0 / dpi, ys.max() * 72.0 / dpi) if len(xs) else (0.0, 0.0)
+    img = np.ndarray(shape=(h, w), dtype=np.uint8, buffer=parts[3][: w * h])
+    dark = (img < 128).nonzero()
+    ys, xs = int(dark[0].max()) if len(dark[0]) else -1, int(dark[1].max()) if len(dark[1]) else -1
+    return (xs * 72.0 / dpi, ys * 72.0 / dpi) if xs >= 0 else (0.0, 0.0)
 
 
 @scenario("print.saved_settings", "print")
-def saved_settings(t):
+def saved_settings(t: T) -> None:
     """Settings stored in print-config.ini (the file the old code used) are loaded into the dialog: printer, even
     pages only and 50% scale. Nothing is clicked except Print."""
     cfg = t.xdg / "config" / "xournalpp"
@@ -224,7 +226,7 @@ def saved_settings(t):
     (cfg / "print-config.ini").write_text(
         "[Print Settings]\nprinter=Print to File\npage-set=even\nscale=50\noutput-file-format=pdf\n"
         f"output-uri=file://{t.work}/output.pdf\n")
-    start_printing(t, keep_settings=False)
+    start_printing(t)
     t.snap("preloaded")
     t.check(dialog_up(t), "the printer from print-config.ini is preselected")
     t.click(*PRINT_BTN)

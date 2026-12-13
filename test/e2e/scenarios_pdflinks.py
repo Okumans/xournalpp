@@ -4,8 +4,9 @@ The fixture PDF has three pages. Page 1 has an internal link over its red block 
 title. URIs use a test-only scheme whose handler (registered in the isolated XDG dirs) records the opened URI.
 """
 import time
+from pathlib import Path
 
-from e2elib import frame_diff, make_pdf, scenario
+from e2elib import CANVAS_X0, HEADER_BOTTOM, Frame, T, frame_diff, make_pdf, scenario
 
 PAGE_W, PAGE_H = 612, 792
 INTERNAL = (172, 232)      # centre of the red block of page 1 (page coordinates, top-left origin)
@@ -15,14 +16,14 @@ TEXTS = ["FIRST", "second page", "THE LAST PAGE OF IT ALL"]
 CANVAS = (slice(90, 600), slice(60, 1260))   # rows, cols: canvas without header and the toast area
 
 
-def link_doc(t):
+def link_doc(t: T) -> Path:
     pdf = t.work / "links.pdf"
     make_pdf(pdf, pages=3, texts=TEXTS,
              links=[(0, (72, 500, 272, 620), 2), (0, (72, 690, 400, 740), URI)])
     return pdf
 
 
-def register_uri_handler(t):
+def register_uri_handler(t: T) -> Path:
     """A desktop entry for the xoppe2e: scheme that writes the URI it was given to a file."""
     out = t.work / "opened-uri.txt"
     apps = t.xdg / "data" / "applications"
@@ -37,32 +38,32 @@ def register_uri_handler(t):
     return out
 
 
-def start(t):
+def start(t: T) -> Frame:
     pdf = link_doc(t)
-    t.start(width=PAGE_W, height=PAGE_H, pages=3, pdf=pdf, settings={"selectedToolbar": "Keyboard"})
+    t.start(width=PAGE_W, height=PAGE_H, pages=3, pdf=pdf)
     time.sleep(0.8)
     img = t.settle(timeout=8)
     locate_page(t, img)
     return img
 
 
-def locate_page(t, img):
+def locate_page(t: T, img: Frame) -> None:
     """The page is taller than the window, so find it by its red selection border (100% zoom: 1 px == 1 pt)."""
-    def red(px):
+    def red(px: Frame) -> bool:
         return px[0] > 180 and px[1] < 80 and px[2] < 80
     row = img[400]
-    x0 = next(x for x in range(img.shape[1]) if red(row[x]))
+    x0 = next(x for x in range(CANVAS_X0, img.shape[1]) if red(row[x]))     # right of the red palette swatch
     col = img[:, x0 + 40]
-    y0 = next(y for y in range(60, img.shape[0]) if red(col[y]))
+    y0 = next(y for y in range(HEADER_BOTTOM, img.shape[0]) if red(col[y]))
     t.page_rect = (x0 + 1, y0 + 1, x0 + PAGE_W, y0 + PAGE_H)
     t.note(f"page at {t.page_rect[:2]}, link at {t.pt(*INTERNAL)}")
 
 
-def canvas(img):
+def canvas(img: Frame) -> Frame:
     return img[CANVAS[0], CANVAS[1]]
 
 
-def ctrl_click(t, x, y):
+def ctrl_click(t: T, x: int, y: int) -> None:
     t.move(x, y)
     time.sleep(0.05)
     t.mod_down("ctrl")
@@ -72,7 +73,7 @@ def ctrl_click(t, x, y):
 
 
 @scenario("pdflinks.hand_click_follows_and_back", "pdf")
-def hand_click_follows_and_back(t):
+def hand_click_follows_and_back(t: T) -> None:
     """With the Hand tool a click on an internal link jumps there; Alt+Left (or the toast's Back) returns."""
     home = start(t)
     t.key("g")                                   # Hand
@@ -113,7 +114,7 @@ def hand_click_follows_and_back(t):
 
 
 @scenario("pdflinks.hand_drag_does_not_follow", "pdf")
-def hand_drag_does_not_follow(t):
+def hand_drag_does_not_follow(t: T) -> None:
     """Panning with the Hand tool that starts on a link scrolls; it does not follow the link."""
     start(t)
     t.key("g")
@@ -129,7 +130,7 @@ def hand_drag_does_not_follow(t):
 
 
 @scenario("pdflinks.pen_needs_ctrl", "pdf")
-def pen_needs_ctrl(t):
+def pen_needs_ctrl(t: T) -> None:
     """With the pen a click on a link draws as usual; Ctrl+click follows it without drawing."""
     home = start(t)
     t.key("p")
@@ -150,7 +151,7 @@ def pen_needs_ctrl(t):
 
 
 @scenario("pdflinks.smart_select_click_follows", "pdf")
-def smart_select_click_follows(t):
+def smart_select_click_follows(t: T) -> None:
     """With Smart Select a click on a link (no object there) follows it."""
     home = start(t)
     t.key("v")
@@ -163,7 +164,7 @@ def smart_select_click_follows(t):
             str(frame_diff(canvas(home), canvas(jumped))))
 
 
-def click_uri_link(t):
+def click_uri_link(t: T) -> tuple[Frame, bool]:
     """Click the URI link; returns the frame from before the click and whether the confirmation dialog showed up."""
     t.key("g")
     t.park_pointer()
@@ -174,7 +175,7 @@ def click_uri_link(t):
 
 
 @scenario("pdflinks.uri_opens_in_default_app", "pdf")
-def uri_opens_in_default_app(t):
+def uri_opens_in_default_app(t: T) -> None:
     """A link with an unknown scheme asks first; confirming ("Open") hands the URI to the desktop's handler."""
     out = register_uri_handler(t)
     start(t)
@@ -195,7 +196,7 @@ def uri_opens_in_default_app(t):
 
 
 @scenario("pdflinks.uri_cancel_does_not_open", "pdf")
-def uri_cancel_does_not_open(t):
+def uri_cancel_does_not_open(t: T) -> None:
     """Escape (and the Cancel button) dismiss the confirmation without launching anything."""
     out = register_uri_handler(t)
     start(t)
