@@ -9,8 +9,24 @@
 #pragma once
 
 #include <functional>
+#include <string>
+#include <vector>
 
 #include <gtk/gtk.h>
+
+struct ShortcutRow {
+    std::vector<std::string> keys;  ///< One key cap per entry
+    std::string description;
+};
+
+struct ShortcutGroup {
+    std::string title;
+    std::vector<ShortcutRow> rows;
+};
+
+/// Everything the sheet shows: the shared key registry (bare keys, window accelerators, Esc) followed by one group per
+/// top-level menu with the commands that have an accelerator. Rows without keys (unbound accelerators) are left out.
+std::vector<ShortcutGroup> collectShortcutGroups(GtkApplication* app, GMenuModel* model);
 
 class ShortcutSheet {
 public:

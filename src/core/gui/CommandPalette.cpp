@@ -6,6 +6,8 @@
 
 #include <glib/gi18n.h>
 
+#include "gui/inputdevices/BareKeyShortcuts.h"
+
 namespace {
 constexpr const char* INDEX_KEY = "xopp-command-index";
 
@@ -304,7 +306,18 @@ void CommandPalette::rebuild() {
         }
         gtk_box_append(GTK_BOX(row), path);
 
-        gtk_box_append(GTK_BOX(row), xoj::menu::makeKeyCaps(xoj::menu::acceleratorKeys(app, cmd.detailedAction)));
+        GtkWidget* caps = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+        gtk_box_append(GTK_BOX(caps), xoj::menu::makeKeyCaps(xoj::menu::acceleratorKeys(app, cmd.detailedAction)));
+        // The bare key that does the same ("Pen  P"), next to the accelerator when there is one.
+        if (auto bareKey = xoj::keys::bareKeyFor(cmd.action, cmd.target.get())) {
+            if (gtk_widget_get_first_child(gtk_widget_get_first_child(caps))) {
+                GtkWidget* separator = gtk_label_new("/");
+                gtk_widget_add_css_class(separator, "dim-label");
+                gtk_box_append(GTK_BOX(caps), separator);
+            }
+            gtk_box_append(GTK_BOX(caps), xoj::menu::makeKeyCaps({*bareKey}));
+        }
+        gtk_box_append(GTK_BOX(row), caps);
 
         gtk_list_box_append(GTK_LIST_BOX(list), row);
         GtkWidget* listRow = gtk_widget_get_parent(row);
