@@ -423,7 +423,7 @@ def tools_pick_color(t: T) -> None:
     red: StrokeSpec = {"pts": [(200, 200), (500, 200)], "color": "#ff0000ff", "width": 24.0}
     t.start(strokes=[red])
     t.tool("pen")
-    t.key("c")
+    t.key("i")
     t.settle(timeout=2, quiet=0.15)
     t.click(*t.pt(350, 200))
     t.settle(timeout=2, quiet=0.15)
@@ -431,7 +431,7 @@ def tools_pick_color(t: T) -> None:
 
     # Esc cancels: the click draws normally with the (red) pen instead of picking the white page
     t.settle(timeout=2, quiet=0.15)
-    t.key("c")
+    t.key("i")
     t.settle(timeout=2, quiet=0.15)
     t.key("Escape")
     t.settle(timeout=2, quiet=0.15)
