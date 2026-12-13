@@ -307,7 +307,9 @@ static bool handleColorPick(XournalView* view, InputEvent const& event) {
     if (!view || !view->isPickingColor()) {
         return false;
     }
-    if (event.type == BUTTON_PRESS_EVENT) {
+    if (event.type == MOTION_EVENT || event.type == ENTER_EVENT) {
+        view->updateColorPickLoupe(event.absolute, event.relative);
+    } else if (event.type == BUTTON_PRESS_EVENT) {
         if (event.button <= 1) {
             view->finishColorPick(event.relative);
         } else {

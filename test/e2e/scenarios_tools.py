@@ -425,6 +425,17 @@ def tools_pick_color(t: T) -> None:
     t.tool("pen")
     t.key("i")
     t.settle(timeout=2, quiet=0.15)
+    before = t.frame()
+    t.move(*t.pt(350, 200))
+    t.settle(timeout=2, quiet=0.15)
+    t.snap("magnifier")
+    # the magnifier shows the red under the pointer (a block of 121 px across, drawn next to the pointer)
+    px, py = t.pt(350, 200)
+    loupe = region(t.frame(), px + 22, py + 22, px + 150, py + 190)
+    t.check(count_color(loupe, (255, 0, 0), tol=40) > 4000, "the magnifier shows the pixel colors around the pointer",
+            str(count_color(loupe, (255, 0, 0), tol=40)))
+    t.check(count_color(before, (255, 0, 0), tol=40) < count_color(t.frame(), (255, 0, 0), tol=40),
+            "the magnifier adds red on screen")
     t.click(*t.pt(350, 200))
     t.settle(timeout=2, quiet=0.15)
     t.drag([t.pt(200, 400), t.pt(500, 400)], step=10)

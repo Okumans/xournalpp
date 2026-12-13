@@ -421,21 +421,23 @@ void XournalView::beginColorPick() {
 void XournalView::cancelColorPick() {
     this->pickingColor = false;
     getCursor()->setPickingColor(false);
+    if (pickLoupe) {
+        pickLoupe->hide();
+    }
 }
 
-std::optional<Color> XournalView::sampleColorAt(const xoj::util::Point<double>& layoutPos) const {
+xoj::util::CairoSurfaceSPtr XournalView::renderPixels(const xoj::util::Point<double>& layoutPos, int n) const {
     XojPageView* page = getLayout()->getPageViewAt(round_cast<int>(layoutPos.x), round_cast<int>(layoutPos.y));
     if (!page) {
-        return std::nullopt;
+        return nullptr;
     }
     const auto origin = page->getPixelPosition();
-    const double zoom = getZoom();
 
-    // Render the page like the canvas does, into a single pixel: what is under the pointer, background included
-    xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1), xoj::util::adopt);
+    // Render the page like the canvas does, into n x n pixels centered on the pointer: background included
+    xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, n, n), xoj::util::adopt);
     xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
-    cairo_translate(cr.get(), -(layoutPos.x - origin.x), -(layoutPos.y - origin.y));
-    cairo_scale(cr.get(), zoom, zoom);
+    cairo_translate(cr.get(), -(std::floor(layoutPos.x) - origin.x - n / 2), -(std::floor(layoutPos.y) - origin.y - n / 2));
+    cairo_scale(cr.get(), getZoom(), getZoom());
     {
         DocumentView view;
         view.setPdfCache(getCache());
@@ -443,7 +445,38 @@ std::optional<Color> XournalView::sampleColorAt(const xoj::util::Point<double>& 
         view.drawPage(page->getPage(), cr.get(), false);
     }
     cairo_surface_flush(surface.get());
+    return surface;
+}
 
+void XournalView::updateColorPickLoupe(const xoj::util::Point<double>& widgetPos,
+                                       const xoj::util::Point<double>& layoutPos) {
+    GtkWidget* overlay = gtk_widget_get_ancestor(getWidget(), GTK_TYPE_OVERLAY);
+    if (!overlay) {
+        return;
+    }
+    auto pixels = renderPixels(layoutPos, ColorPickLoupe::GRID);
+    if (!pixels) {
+        if (pickLoupe) {
+            pickLoupe->hide();
+        }
+        return;
+    }
+    if (!pickLoupe) {
+        pickLoupe = std::make_unique<ColorPickLoupe>(GTK_OVERLAY(overlay));
+    }
+    graphene_point_t in = GRAPHENE_POINT_INIT(static_cast<float>(widgetPos.x), static_cast<float>(widgetPos.y));
+    graphene_point_t out;
+    if (!gtk_widget_compute_point(getWidget(), overlay, &in, &out)) {
+        return;
+    }
+    pickLoupe->show({double(out.x), double(out.y)}, std::move(pixels));
+}
+
+std::optional<Color> XournalView::sampleColorAt(const xoj::util::Point<double>& layoutPos) const {
+    auto surface = renderPixels(layoutPos, 1);
+    if (!surface) {
+        return std::nullopt;
+    }
     const auto* px = reinterpret_cast<const uint32_t*>(cairo_image_surface_get_data(surface.get()));
     const uint32_t argb = *px;
     const uint32_t a = argb >> 24;

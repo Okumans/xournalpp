@@ -32,6 +32,8 @@
 #include "pdf/base/XojPdfPage.h"           // for XojPdfRectangle
 #include "util/Color.h"                    // for Color
 #include "util/Point.h"                    // for Point
+#include "gui/widgets/ColorPickLoupe.h"      // for ColorPickLoupe
+#include "util/raii/CairoWrappers.h"          // for CairoSurfaceSPtr
 #include "util/Util.h"                     // for npos
 #include "util/raii/GObjectSPtr.h"
 #include "util/raii/GSourceURef.h"
@@ -173,8 +175,12 @@ public:
     void cancelColorPick();
     bool isPickingColor() const { return pickingColor; }
     /// Ends the eyedropper mode. A press on a page (position in layout pixels) sets the tool color.
+    /// Follows the pointer while picking: moves the magnifier (position in widget coordinates, layout pixels)
+    void updateColorPickLoupe(const xoj::util::Point<double>& widgetPos, const xoj::util::Point<double>& layoutPos);
     void finishColorPick(const xoj::util::Point<double>& layoutPos);
     /// The color the page renders at `layoutPos` (layout pixels), nullopt outside any page
+    /// n x n pixels of the page rendering around `layoutPos` (nullptr outside any page)
+    xoj::util::CairoSurfaceSPtr renderPixels(const xoj::util::Point<double>& layoutPos, int n) const;
     std::optional<Color> sampleColorAt(const xoj::util::Point<double>& layoutPos) const;
 
     void onSettingsChanged();
@@ -209,6 +215,7 @@ private:
     xoj::util::WidgetSPtr widget;
     bool spacePanHeld = false;
     bool pickingColor = false;
+    std::unique_ptr<ColorPickLoupe> pickLoupe;
 
     std::vector<std::unique_ptr<XojPageView>> viewPages;
 
