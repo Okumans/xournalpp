@@ -1,3 +1,4 @@
+import time
 """Keyboard layout and status line driven by real Wayland input."""
 from xml.etree import ElementTree as ET
 
@@ -299,3 +300,83 @@ def text_tool_font_slot(t):
     texts = t.doc().texts
     t.check(len(texts) == 1 and abs(texts[0].size - 16) < 0.01, "] twice sets 16 pt text",
             str([(x.font, x.size) for x in texts]))
+
+
+@scenario("keys.smart_select_text_edit_font_slot", "keys")
+def smart_select_text_edit_font_slot(t):
+    """Editing a text from Smart Select (double click) shows the font control; it goes back when editing ends."""
+    t.start(settings={"selectedToolbar": "Keyboard"})
+    t.settle()
+    t.key("t")
+    t.click(*t.pt(250, 200))
+    t.settle(timeout=2, quiet=0.15)
+    t.type("alpha beta")
+    t.key("Escape")
+    t.key("v")
+    t.park_pointer()
+    smart = t.settle(timeout=2, quiet=0.3)
+    t.click(*t.pt(262, 204))
+    t.settle(timeout=2, quiet=0.15)
+    time.sleep(0.7)      # outside the GTK multi-click window so the next two clicks form a pure double click
+    t.click(*t.pt(262, 204), count=2, gap=0.08)
+    editing = t.settle(timeout=2, quiet=0.3)
+    t.snap("editing", editing)
+    t.check(frame_diff(smart[0:48, 790:1000], editing[0:48, 790:1000]) > 300,
+            "editing the text from Smart Select turns the size dots into the font control")
+    t.key("Escape")
+    t.key("Escape")
+    t.park_pointer()
+    back = t.settle(timeout=2, quiet=0.3)
+    t.snap("after", back)
+    t.check(frame_diff(editing[0:48, 790:1000], back[0:48, 790:1000]) > 300, "the size dots return when editing ends")
+
+
+@scenario("keys.escape_after_font_dialog", "keys")
+def escape_after_font_dialog(t):
+    """Picking a font from the header's font control while typing keeps the keyboard on the text: Escape ends it."""
+    t.start(settings={"selectedToolbar": "Keyboard"})
+    t.settle()
+    t.key("t")
+    t.click(*t.pt(250, 200))
+    t.settle(timeout=2, quiet=0.15)
+    t.type("alpha")
+    t.key("Home", ["shift"])         # select the typed word: the font then applies to the selection
+    t.click(880, 24)                 # the font name in the header
+    time.sleep(1.5)
+    t.settle(timeout=3, quiet=0.4)
+    t.snap("dialog")
+    t.click(580, 248)                # Adwaita Mono Regular
+    t.settle(timeout=2, quiet=0.3)
+    t.click(815, 158)                # Select
+    time.sleep(1.0)
+    t.settle(timeout=3, quiet=0.4)
+    t.snap("after-dialog")
+    t.key("Escape")
+    t.key("p")                       # Pen if the text was left; a typed "p" if the keyboard is still in the text
+    t.settle(timeout=2, quiet=0.3)
+    t.check(t.save(via="shortcut"), "save")
+    texts = t.doc().texts
+    t.check(len(texts) == 1 and texts[0].text == "alpha", "Escape ends the text after the font dialog",
+            repr([x.text for x in texts]))
+
+
+@scenario("keys.escape_from_toolbar_ends_text", "keys")
+def escape_from_toolbar_ends_text(t):
+    """While a text is edited and the keyboard sits on a header button, one Esc ends the text (as on the canvas)."""
+    t.start(settings={"selectedToolbar": "Keyboard"})
+    t.settle()
+    t.key("t")
+    t.click(*t.pt(250, 200))
+    t.settle(timeout=2, quiet=0.15)
+    t.type("alpha")
+    t.click(1217, 23)                # sidebar toggle: takes the keyboard focus
+    t.settle(timeout=2, quiet=0.3)
+    t.click(1217, 23)
+    t.settle(timeout=2, quiet=0.3)
+    t.key("Escape")                  # one press: ends the text and hands the keyboard back to the canvas
+    t.key("p")                       # Pen if the text was left; a typed "p" if it is still being edited
+    t.settle(timeout=2, quiet=0.3)
+    t.check(t.save(via="shortcut"), "save")
+    texts = t.doc().texts
+    t.check(len(texts) == 1 and texts[0].text == "alpha", "one Esc from the header ends the text",
+            repr([x.text for x in texts]))

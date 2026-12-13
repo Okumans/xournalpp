@@ -69,6 +69,7 @@
 #include "gui/inputdevices/SetsquareInputHandler.h"              // for Sets...
 #include "gui/menus/menubar/Menubar.h"                           // for Menubar
 #include "gui/sidebar/Sidebar.h"                                 // for Sidebar
+#include "gui/toolbarMenubar/SizeOrFontItem.h"                   // for setTextEditing
 #include "gui/toolbarMenubar/ToolMenuHandler.h"                  // for Tool...
 #include "gui/toolbarMenubar/model/ToolbarData.h"                // for Tool...
 #include "gui/toolbarMenubar/model/ToolbarModel.h"               // for Tool...
@@ -366,6 +367,7 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
 void Control::detachStatusLine() { this->statusLine.reset(); }
 
 void Control::setStatusTextEditing(bool editing) {
+    xoj::font::setTextEditing(editing);
     if (statusLine) {
         statusLine->setTextEditing(editing);
     }

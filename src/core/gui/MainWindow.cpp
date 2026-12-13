@@ -156,6 +156,13 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
                              }
                              const auto mods = state & gtk_accelerator_get_default_mod_mask();
                              if (keyval == GDK_KEY_Escape && mods == 0) {
+                                 // Do what Esc does on the canvas too (e.g. after picking a font while typing,
+                                 // the keyboard is on the font button but Esc is meant for the text box).
+                                 if (win->control->getTextEditor()) {
+                                     win->xournal->endTextAllPages();
+                                 } else if (win->xournal->getSelection()) {
+                                     win->xournal->clearSelection();
+                                 }
                                  win->focusCanvas();
                                  return true;
                              }

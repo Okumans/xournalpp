@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * The tool-size buttons, swapped in place for a font control while the Text tool is active
+ * The tool-size buttons, swapped in place for a font control while the Text tool is active or a text is edited
  *
  * @license GNU GPLv2 or later
  */
@@ -22,6 +22,8 @@ class ActionDatabase;
 namespace xoj::font {
 /// Steps the size of the font held by `fontAction` (Action::FONT) to the next common size up or down.
 void stepSize(GAction* fontAction, int direction);
+/// A text box is being edited (also from Smart Select, which stays the active tool): show the font control.
+void setTextEditing(bool editing);
 }  // namespace xoj::font
 
 class SizeOrFontItem: public AbstractToolItem {

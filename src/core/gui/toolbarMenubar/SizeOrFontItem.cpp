@@ -5,6 +5,7 @@
 #include <cmath>      // for lround
 #include <iterator>   // for prev
 #include <utility>    // for move
+#include <vector>     // for vector, erase
 
 #include <pango/pango.h>
 
@@ -16,7 +17,23 @@
 #include "util/i18n.h"                       // for _
 #include "util/raii/GVariantSPtr.h"
 
+namespace {
+bool textEditing = false;
+std::vector<GtkStack*> liveStacks;  // every size/font stack on screen; removed again when destroyed
+void showPageForTool(GtkStack* stack, GAction* selectTool);
+}  // namespace
+
 namespace xoj::font {
+void setTextEditing(bool editing) {
+    if (textEditing == editing) {
+        return;
+    }
+    textEditing = editing;
+    for (GtkStack* stack: liveStacks) {
+        showPageForTool(stack, G_ACTION(g_object_get_data(G_OBJECT(stack), "xopp-select-tool")));
+    }
+}
+
 void stepSize(GAction* fontAction, int direction) {
     static constexpr std::array<int, 16> steps{6, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72};
     xoj::util::GVariantSPtr state(g_action_get_state(fontAction), xoj::util::adopt);
@@ -50,7 +67,7 @@ constexpr const char* FONT_PAGE = "font";
 
 void showPageForTool(GtkStack* stack, GAction* selectTool) {
     xoj::util::GVariantSPtr state(g_action_get_state(selectTool), xoj::util::adopt);
-    const bool text = state && getGVariantValue<ToolType>(state.get()) == TOOL_TEXT;
+    const bool text = textEditing || (state && getGVariantValue<ToolType>(state.get()) == TOOL_TEXT);
     gtk_stack_set_visible_child_name(stack, text ? FONT_PAGE : SIZES_PAGE);
 }
 
@@ -106,7 +123,11 @@ auto SizeOrFontItem::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
     GAction* fa = G_ACTION(fontAction.get());
     gtk_box_append(GTK_BOX(fontBox), stepButton("list-remove-symbolic", _("Smaller text ( [ )"), fa, -1));
     auto fontWidget = font->createItem(true);
+    // The font dialog button wraps a GtkButton that takes the focus on click; keep the keyboard on the canvas.
     gtk_widget_set_focus_on_click(fontWidget.get(), false);
+    for (GtkWidget* c = gtk_widget_get_first_child(fontWidget.get()); c; c = gtk_widget_get_next_sibling(c)) {
+        gtk_widget_set_focus_on_click(c, false);
+    }
     gtk_box_append(GTK_BOX(fontBox), fontWidget.get());
     gtk_box_append(GTK_BOX(fontBox), stepButton("list-add-symbolic", _("Larger text ( ] )"), fa, 1));
 
@@ -117,6 +138,11 @@ auto SizeOrFontItem::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
     gtk_stack_add_named(GTK_STACK(stack), sizesBox, SIZES_PAGE);
     gtk_stack_add_named(GTK_STACK(stack), fontBox, FONT_PAGE);
     showPageForTool(GTK_STACK(stack), G_ACTION(selectTool.get()));
+    g_object_set_data_full(G_OBJECT(stack), "xopp-select-tool", g_object_ref(selectTool.get()), g_object_unref);
+    liveStacks.push_back(GTK_STACK(stack));
+    g_object_weak_ref(
+            G_OBJECT(stack),
+            +[](gpointer, GObject* dead) { std::erase(liveStacks, reinterpret_cast<GtkStack*>(dead)); }, nullptr);
     g_signal_connect_object(selectTool.get(), "notify::state", G_CALLBACK(+[](GObject* action, GParamSpec*, gpointer s) {
                                 showPageForTool(GTK_STACK(s), G_ACTION(action));
                             }),
