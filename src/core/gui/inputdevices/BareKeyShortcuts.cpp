@@ -70,6 +70,26 @@ void selectTool(Control* control, const ToolBinding& binding) {
     }
 }
 
+/// On a non-Latin layout (Cyrillic, Greek, Thai, ...) the translated keyval never matches a bare key. Look for the
+/// key's first Latin keyval in the other layout groups, so that the physical key keeps working.
+guint latinKeyvalForKeycode(GdkDisplay* display, guint keycode, guint fallback) {
+    GdkKeymapKey* keys = nullptr;
+    guint* keyvals = nullptr;
+    int count = 0;
+    guint result = fallback;
+    if (gdk_display_map_keycode(display, keycode, &keys, &keyvals, &count)) {
+        for (int i = 0; i < count; i++) {
+            if (keys[i].level == 0 && keyvals[i] != 0 && keyvals[i] <= 0x7f) {
+                result = keyvals[i];
+                break;
+            }
+        }
+        g_free(keys);
+        g_free(keyvals);
+    }
+    return result;
+}
+
 }  // namespace
 
 std::vector<BareKeyBinding> bareKeyBindings() {
@@ -84,7 +104,7 @@ std::vector<BareKeyBinding> bareKeyBindings() {
     return bindings;
 }
 
-bool handleBareKey(Control* control, guint keyval, GdkModifierType state, bool fromChrome) {
+bool handleBareKey(Control* control, guint keyval, GdkModifierType state, bool fromChrome, guint keycode) {
     auto* window = control->getWindow();
     if (!window) {
         return false;
@@ -102,6 +122,9 @@ bool handleBareKey(Control* control, guint keyval, GdkModifierType state, bool f
         return false;
     }
 
+    if (keyval > 0x7f && keycode != 0) {
+        keyval = latinKeyvalForKeycode(gtk_widget_get_display(canvas), keycode, keyval);
+    }
     keyval = gdk_keyval_to_lower(keyval);
     auto* actions = control->getActionDatabase();
     for (const auto& binding: toolBindings) {

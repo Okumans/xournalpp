@@ -5,6 +5,8 @@
 
 #include "InputContext.h"
 
+#include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <iostream>
@@ -48,6 +50,13 @@ KeyEvent buildKeyEvent(GtkEventControllerKey* self, guint keyval, GdkModifierTyp
     return e;
 }
 
+/// Bit representing a stylus button in InputContext::stylusButtonsHeld
+guint32 stylusButtonBit(guint button) { return guint32(1) << std::min<guint>(button, 31); }
+
+/// Touchpad scrolling in surface units: distance that makes one zoom step with Ctrl held
+constexpr double SCROLL_PIXELS_PER_ZOOM_STEP = 40.0;
+constexpr int MAX_ZOOM_STEPS_PER_SCROLL_EVENT = 4;
+
 }  // namespace
 
 InputContext::InputContext(XournalView* view, ScrollHandling* scrollHandling):
@@ -84,6 +93,9 @@ InputContext::InputContext(Settings* settings, DeviceTestingArea& testing):
 InputContext::~InputContext() { disconnect(); }
 
 void InputContext::disconnect() {
+    if (this->widget) {
+        g_signal_handlers_disconnect_by_data(this->widget, this);
+    }
     for (const auto& ctrl: this->controllers) {
         g_signal_handlers_disconnect_by_data(ctrl.get(), this);
         if (auto* target = gtk_event_controller_get_widget(ctrl.get())) {
@@ -92,6 +104,32 @@ void InputContext::disconnect() {
     }
     this->controllers.clear();
     this->widget = nullptr;
+
+    // The controllers are gone: do not keep pointers to them or state that refers to their sequences.
+    this->keyController = nullptr;
+    this->stylusGesture = nullptr;
+    this->mouseClickGesture = nullptr;
+    this->mouseDragGesture = nullptr;
+    this->touchZoomGesture = nullptr;
+    this->touchDragGesture = nullptr;
+    this->geomMouseDragGesture = nullptr;
+    this->geomTouchDragGesture = nullptr;
+    this->geomTouchZoomGesture = nullptr;
+    this->geomTouchRotateGesture = nullptr;
+
+    this->lastLoggedEvent = nullptr;
+    this->touchDragSequence = nullptr;
+    this->activeMouseSequence = nullptr;
+    this->activeMouseDevice.reset();
+    this->activeMouseButton = 0;
+    this->stylusDown = false;
+    this->activeStylusButton = 0;
+    this->stylusButtonsHeld = 0;
+    this->stylusTapCount = 0;
+    this->geomStylusActive = false;
+    this->geomMouseActive = false;
+    this->geomTouchActive = false;
+    this->zoomScrollAccumulator.reset();
 }
 
 void InputContext::addController(GtkEventController* controller, GtkWidget* target) {
@@ -178,6 +216,17 @@ bool InputContext::isTouchEvent(GtkEventController* controller) {
     GdkDevice* dev = gtk_event_controller_get_current_event_device(controller);
     return dev && gdk_device_get_source(dev) == GDK_SOURCE_TOUCHSCREEN;
 }
+
+bool InputContext::isTouchscreenClassEvent(GtkEventController* controller) const {
+    if (!isTouchEvent(controller)) {
+        return false;
+    }
+    // A touchscreen the user mapped to mouse or pen must reach the pointer pipeline instead of the touch gestures.
+    GdkDevice* dev = gtk_event_controller_get_current_event_device(controller);
+    return !dev || InputEvents::translateDeviceType(dev, nullptr, this->settings) == INPUT_DEVICE_TOUCHSCREEN;
+}
+
+bool InputContext::isGestureActive(GtkGesture* gesture) { return gesture && gtk_gesture_is_active(gesture); }
 
 bool InputContext::isTouchpadEvent(GtkEventController* controller) {
     GdkEvent* ev = gtk_event_controller_get_current_event(controller);
@@ -327,7 +376,15 @@ void InputContext::setupKeyboardAndFocusControllers(bool connectKeyboardHandler)
                              }
                          }),
                          this);
-        addController(keyCtrl, GTK_WIDGET(gtk_widget_get_root(this->widget)));
+        // The controller lives on the toplevel, which does not exist until the canvas is rooted.
+        this->keyController = keyCtrl;
+        this->controllers.emplace_back(keyCtrl, xoj::util::adopt);
+        g_signal_connect(this->widget, "notify::root",
+                         G_CALLBACK(+[](GObject*, GParamSpec*, gpointer data) {
+                             static_cast<InputContext*>(data)->updateKeyControllerRoot();
+                         }),
+                         this);
+        updateKeyControllerRoot();
     }
 
     GtkEventController* focusCtrl = gtk_event_controller_focus_new();
@@ -351,6 +408,24 @@ void InputContext::setupKeyboardAndFocusControllers(bool connectKeyboardHandler)
     addController(focusCtrl);
 }
 
+void InputContext::updateKeyControllerRoot() {
+    if (!this->keyController || !this->widget) {
+        return;
+    }
+    GtkWidget* root = GTK_WIDGET(gtk_widget_get_root(this->widget));
+    GtkWidget* current = gtk_event_controller_get_widget(this->keyController);
+    if (current == root) {
+        return;
+    }
+    if (current) {
+        // `controllers` keeps the controller alive
+        gtk_widget_remove_controller(current, this->keyController);
+    }
+    if (root) {
+        gtk_widget_add_controller(root, GTK_EVENT_CONTROLLER(g_object_ref(this->keyController)));
+    }
+}
+
 void InputContext::setupGeometryToolControllers() {
     // Capture pointer drags that start on a geometry tool.
     this->geomMouseDragGesture = gtk_gesture_drag_new();
@@ -362,7 +437,7 @@ void InputContext::setupGeometryToolControllers() {
             G_CALLBACK((+[](GtkGestureDrag* drag, gdouble startX, gdouble startY, gpointer d) {
                 auto* self = static_cast<InputContext*>(d);
                 auto* ctrl = GTK_EVENT_CONTROLLER(drag);
-                if (!self->geometryToolInputHandler || isStylusEvent(ctrl) || isTouchEvent(ctrl)) {
+                if (!self->geometryToolInputHandler || isStylusEvent(ctrl) || self->isTouchscreenClassEvent(ctrl)) {
                     gtk_gesture_set_state(GTK_GESTURE(drag), GTK_EVENT_SEQUENCE_DENIED);
                     return;
                 }
@@ -418,10 +493,30 @@ void InputContext::setupGeometryToolControllers() {
             })),
             this);
 
-    g_signal_connect(this->geomMouseDragGesture, "cancel", G_CALLBACK((+[](GtkGesture*, GdkEventSequence*, gpointer d) {
-                         static_cast<InputContext*>(d)->geomMouseActive = false;
-                     })),
-                     this);
+    // GTK emits "cancel" and then "drag-end" for a cancelled drag. The latter finds the drag inactive, so the geometry
+    // tool must get its release here or it keeps its stroke open.
+    g_signal_connect(
+            this->geomMouseDragGesture, "cancel", G_CALLBACK((+[](GtkGesture* gesture, GdkEventSequence*, gpointer d) {
+                auto* self = static_cast<InputContext*>(d);
+                if (!std::exchange(self->geomMouseActive, false) || !self->geometryToolInputHandler) {
+                    return;
+                }
+                auto* ctrl = GTK_EVENT_CONTROLLER(gesture);
+                GdkDevice* dev = gtk_event_controller_get_current_event_device(ctrl);
+                if (!dev) {
+                    dev = gtk_gesture_get_device(gesture);
+                }
+                if (!dev) {
+                    return;
+                }
+                double offsetX = 0.0, offsetY = 0.0;
+                gtk_gesture_drag_get_offset(GTK_GESTURE_DRAG(gesture), &offsetX, &offsetY);
+                InputEvent ev = self->makeInputEvent(ctrl, BUTTON_RELEASE_EVENT, self->geomMouseDragStart.x + offsetX,
+                                                     self->geomMouseDragStart.y + offsetY, dev, nullptr,
+                                                     gtk_gesture_single_get_current_button(GTK_GESTURE_SINGLE(gesture)));
+                self->geometryToolInputHandler->handle(ev);
+            })),
+            this);
 
     addController(GTK_EVENT_CONTROLLER(this->geomMouseDragGesture));
 
@@ -443,7 +538,7 @@ void InputContext::setupGeometryToolControllers() {
                 auto* self = static_cast<InputContext*>(d);
                 auto* ctrl = GTK_EVENT_CONTROLLER(drag);
                 if (!self->geometryToolInputHandler || !self->geometryToolInputHandler->canHandleTouch() ||
-                    !isTouchEvent(ctrl) || isTouchpadEvent(ctrl) ||
+                    !self->isTouchscreenClassEvent(ctrl) || isTouchpadEvent(ctrl) ||
                     !self->geometryToolInputHandler->isInsideTool({startX, startY})) {
                     gtk_gesture_set_state(GTK_GESTURE(drag), GTK_EVENT_SEQUENCE_DENIED);
                     return;
@@ -460,7 +555,7 @@ void InputContext::setupGeometryToolControllers() {
             G_CALLBACK((+[](GtkGestureDrag*, gdouble offsetX, gdouble offsetY, gpointer d) {
                 auto* self = static_cast<InputContext*>(d);
                 if (!self->geomTouchActive || !self->geometryToolInputHandler ||
-                    gtk_gesture_is_active(self->geomTouchZoomGesture)) {
+                    isGestureActive(self->geomTouchZoomGesture)) {
                     return;
                 }
                 self->geometryToolInputHandler->onTouchPanUpdate(
@@ -474,7 +569,7 @@ void InputContext::setupGeometryToolControllers() {
                 if (self->geometryToolInputHandler) {
                     self->geometryToolInputHandler->onTouchPanEnd();
                 }
-                if (!gtk_gesture_is_active(self->geomTouchZoomGesture)) {
+                if (!isGestureActive(self->geomTouchZoomGesture)) {
                     self->geomTouchActive = false;
                 }
             })),
@@ -486,7 +581,7 @@ void InputContext::setupGeometryToolControllers() {
                 if (self->geometryToolInputHandler) {
                     self->geometryToolInputHandler->onTouchPanEnd();
                 }
-                if (!gtk_gesture_is_active(self->geomTouchZoomGesture)) {
+                if (!isGestureActive(self->geomTouchZoomGesture)) {
                     self->geomTouchActive = false;
                 }
             })),
@@ -498,7 +593,7 @@ void InputContext::setupGeometryToolControllers() {
                 auto* self = static_cast<InputContext*>(d);
                 auto* ctrl = GTK_EVENT_CONTROLLER(gesture);
                 if (!self->geometryToolInputHandler || !self->geometryToolInputHandler->canHandleTouch() ||
-                    !isTouchEvent(ctrl) || isTouchpadEvent(ctrl)) {
+                    !self->isTouchscreenClassEvent(ctrl) || isTouchpadEvent(ctrl)) {
                     gtk_gesture_set_state(gesture, GTK_EVENT_SEQUENCE_DENIED);
                     return;
                 }
@@ -540,7 +635,7 @@ void InputContext::setupGeometryToolControllers() {
                 auto* self = static_cast<InputContext*>(d);
                 if (self->geometryToolInputHandler && !gtk_gesture_is_active(gesture)) {
                     self->geometryToolInputHandler->onTouchTransformEnd();
-                    if (!gtk_gesture_is_active(self->geomTouchDragGesture)) {
+                    if (!isGestureActive(self->geomTouchDragGesture)) {
                         self->geomTouchActive = false;
                     }
                 }
@@ -697,14 +792,28 @@ void InputContext::setupStylusController() {
                 }
 
                 gtk_gesture_set_state(GTK_GESTURE(stylus), GTK_EVENT_SEQUENCE_CLAIMED);
+
+                // The tip and each barrel button emit their own "down"/"up". Track them separately so that
+                // releasing a barrel button mid-stroke does not end the stroke, and the other way round.
+                const guint32 buttonBit = stylusButtonBit(button);
+                if (self->stylusButtonsHeld & buttonBit) {
+                    return;  // already pressed (synthesized from the button mask or a repeated "down")
+                }
+                const bool additionalButton = self->stylusButtonsHeld != 0;
+                self->stylusButtonsHeld |= buttonBit;
                 self->stylusDown = true;
-                self->activeStylusButton = button;
-                self->lastStylusState = ev.state;
-                self->geomStylusActive =
-                        self->geometryToolInputHandler && self->geometryToolInputHandler->handle(ev);
-                if (self->geomStylusActive) {
-                    self->focusWidget();
-                    return;
+                if (additionalButton) {
+                    if (self->geomStylusActive) {
+                        return;
+                    }
+                } else {
+                    self->activeStylusButton = button;
+                    self->geomStylusActive =
+                            self->geometryToolInputHandler && self->geometryToolInputHandler->handle(ev);
+                    if (self->geomStylusActive) {
+                        self->focusWidget();
+                        return;
+                    }
                 }
 
                 self->dispatchStylusEvent(ev);
@@ -782,10 +891,12 @@ void InputContext::setupStylusController() {
                 }
 
                 // Synthesize mid-stroke barrel button changes if modifier button masks changed
+                // Compare with the buttons we already reported, whether through "down"/"up" or earlier here.
                 const auto checkBarrelMask = [&](GdkModifierType mask, guint btn) {
-                    const bool wasDown = (self->lastStylusState & mask) != 0;
+                    const bool wasDown = (self->stylusButtonsHeld & stylusButtonBit(btn)) != 0;
                     const bool isDown = (baseEv.state & mask) != 0;
                     if (wasDown != isDown) {
+                        self->stylusButtonsHeld ^= stylusButtonBit(btn);
                         InputEvent btnEv = baseEv;
                         btnEv.type = isDown ? BUTTON_PRESS_EVENT : BUTTON_RELEASE_EVENT;
                         btnEv.button = btn;
@@ -794,7 +905,6 @@ void InputContext::setupStylusController() {
                 };
                 checkBarrelMask(GDK_BUTTON2_MASK, 2);
                 checkBarrelMask(GDK_BUTTON3_MASK, 3);
-                self->lastStylusState = baseEv.state;
 
                 self->dispatchMotion(ctrl, baseEv,
                                      [self](const InputEvent& sample) { self->dispatchStylusEvent(sample); });
@@ -824,12 +934,27 @@ void InputContext::setupStylusController() {
                     button = gdk_button_event_get_button(gdkEv);
                 }
 
+                self->stylusButtonsHeld &= ~stylusButtonBit(button);
+                if (self->stylusButtonsHeld != 0) {
+                    // Another button is still held (e.g. the tip lifted while a barrel button stays pressed, or a
+                    // barrel button was released mid-stroke): the stylus is still down, only this button ends.
+                    if (self->activeStylusButton == button) {
+                        self->activeStylusButton = static_cast<guint>(std::countr_zero(self->stylusButtonsHeld));
+                    }
+                    if (dev && !self->geomStylusActive) {
+                        self->dispatchStylusEvent(self->makeInputEvent(ctrl, BUTTON_RELEASE_EVENT, x, y, dev, tool, button));
+                    }
+                    return;
+                }
+
                 self->stylusDown = false;
                 self->activeStylusButton = 0;
+                // Reset unconditionally, also when the device is unknown
+                const bool geomActive = std::exchange(self->geomStylusActive, false);
 
                 if (dev) {
                     InputEvent ev = self->makeInputEvent(ctrl, BUTTON_RELEASE_EVENT, x, y, dev, tool, button);
-                    if (std::exchange(self->geomStylusActive, false)) {
+                    if (geomActive) {
                         if (self->geometryToolInputHandler) {
                             self->geometryToolInputHandler->handle(ev);
                         }
@@ -851,6 +976,7 @@ void InputContext::setupStylusController() {
                 GdkDeviceTool* tool = gtk_gesture_stylus_get_device_tool(GTK_GESTURE_STYLUS(gesture));
                 self->stylusDown = false;
                 self->activeStylusButton = 0;
+                self->stylusButtonsHeld = 0;
                 if (std::exchange(self->geomStylusActive, false)) {
                     if (dev && self->geometryToolInputHandler) {
                         InputEvent ev = self->makeInputEvent(ctrl, BUTTON_RELEASE_EVENT, self->lastPointerPos.x,
@@ -881,14 +1007,23 @@ void InputContext::finishMouseGesture(GtkEventController* controller, xoj::util:
     if (device && device != this->activeMouseDevice.get()) {
         return;
     }
-    if (!cancelled && (!source || gdk_event_get_event_type(source) != GDK_BUTTON_RELEASE ||
-                       gdk_button_event_get_button(source) != this->activeMouseButton || isStylusEvent(controller) ||
-                       isTouchEvent(controller))) {
-        return;
+    if (!cancelled) {
+        if (!source || isStylusEvent(controller) || isTouchscreenClassEvent(controller)) {
+            return;
+        }
+        const GdkEventType type = gdk_event_get_event_type(source);
+        // A touchscreen mapped to mouse/pen ends its press with the end of its touch sequence
+        const bool released = type == GDK_BUTTON_RELEASE ? gdk_button_event_get_button(source) == this->activeMouseButton
+                                                         : type == GDK_TOUCH_END && gdk_event_get_event_sequence(source) ==
+                                                                                            this->activeMouseSequence;
+        if (!released) {
+            return;
+        }
     }
 
     auto pressedDevice = std::move(this->activeMouseDevice);
     auto button = std::exchange(this->activeMouseButton, 0);
+    this->activeMouseSequence = nullptr;
     this->lastPointerPos = position;
     maybeLogCurrentEvent(controller);
     InputEvent event = makeInputEvent(controller, cancelled ? GRAB_BROKEN_EVENT : BUTTON_RELEASE_EVENT, position.x,
@@ -910,7 +1045,7 @@ void InputContext::setupMouseControllers() {
             G_CALLBACK((+[](GtkGestureClick* click, gint nPress, gdouble x, gdouble y, gpointer d) {
                 auto* self = static_cast<InputContext*>(d);
                 auto* ctrl = GTK_EVENT_CONTROLLER(click);
-                if (isStylusEvent(ctrl) || isTouchEvent(ctrl)) {
+                if (isStylusEvent(ctrl) || self->isTouchscreenClassEvent(ctrl)) {
                     gtk_gesture_set_state(GTK_GESTURE(click), GTK_EVENT_SEQUENCE_DENIED);
                     return;
                 }
@@ -936,6 +1071,7 @@ void InputContext::setupMouseControllers() {
                 self->mouseDragStart = {x, y};
                 self->activeMouseDevice.reset(dev, xoj::util::ref);
                 self->activeMouseButton = button;
+                self->activeMouseSequence = gtk_gesture_single_get_current_sequence(GTK_GESTURE_SINGLE(click));
                 self->dispatchMouseEvent(ev);
 
                 if (nPress == 2) {
@@ -954,11 +1090,7 @@ void InputContext::setupMouseControllers() {
             this->mouseClickGesture, "released",
             G_CALLBACK((+[](GtkGestureClick* click, gint /*nPress*/, gdouble x, gdouble y, gpointer d) {
                 auto* self = static_cast<InputContext*>(d);
-                auto* ctrl = GTK_EVENT_CONTROLLER(click);
-                if (isStylusEvent(ctrl) || isTouchEvent(ctrl)) {
-                    return;
-                }
-                self->finishMouseGesture(ctrl, {x, y});
+                self->finishMouseGesture(GTK_EVENT_CONTROLLER(click), {x, y});
             })),
             this);
 
@@ -975,7 +1107,8 @@ void InputContext::setupMouseControllers() {
                 auto* self = static_cast<InputContext*>(d);
                 auto* ctrl = GTK_EVENT_CONTROLLER(drag);
                 GdkDevice* device = gtk_event_controller_get_current_event_device(ctrl);
-                if (!device || device != self->activeMouseDevice.get() || isStylusEvent(ctrl) || isTouchEvent(ctrl)) {
+                if (!device || device != self->activeMouseDevice.get() || isStylusEvent(ctrl) ||
+                    self->isTouchscreenClassEvent(ctrl)) {
                     return;
                 }
                 self->maybeLogCurrentEvent(ctrl);
@@ -1001,7 +1134,8 @@ void InputContext::setupMouseControllers() {
 
     const auto cancel = +[](GtkGesture* gesture, GdkEventSequence* sequence, gpointer data) {
         auto* self = static_cast<InputContext*>(data);
-        if (!sequence) {
+        // Pointers cancel without a sequence. A touch sequence only concerns us if it started the active press.
+        if (sequence == self->activeMouseSequence) {
             self->finishMouseGesture(GTK_EVENT_CONTROLLER(gesture), self->lastPointerPos, true);
         }
     };
@@ -1318,17 +1452,26 @@ void InputContext::setupScrollController() {
                 const auto state =
                         gtk_event_controller_get_current_event_state(ctrl) & gtk_accelerator_get_default_mod_mask();
                 if ((state & GDK_CONTROL_MASK) && !(state & ~(GDK_CONTROL_MASK | GDK_SHIFT_MASK))) {
-                    if (dy != 0.0) {
-                        const ZoomDirection dir = dy < 0.0 ? ZOOM_IN : ZOOM_OUT;
+                    // One wheel notch is one zoom step. Smooth scrolling reports pixels (touchpad) or fractions of
+                    // a notch (high-resolution wheels): collect them until a whole step is due.
+                    const bool surfaceUnits = gtk_event_controller_scroll_get_unit(scroll) == GDK_SCROLL_UNIT_SURFACE;
+                    const int steps = self->zoomScrollAccumulator.add(surfaceUnits ? dy / SCROLL_PIXELS_PER_ZOOM_STEP : dy);
+                    const ZoomDirection dir = steps < 0 ? ZOOM_IN : ZOOM_OUT;
+                    for (int i = std::min(std::abs(steps), MAX_ZOOM_STEPS_PER_SCROLL_EVENT); i > 0; --i) {
                         self->view->getControl()->getZoomControl()->zoomScroll(dir, self->lastPointerPos);
                     }
                     return GDK_EVENT_STOP;
                 }
+                self->zoomScrollAccumulator.reset();
 
                 // Hand normal wheel/touchpad scroll to GtkScrolledWindow
                 return GDK_EVENT_PROPAGATE;
             })),
             this);
+    g_signal_connect(scrollCtrl, "scroll-end", G_CALLBACK(+[](GtkEventControllerScroll*, gpointer data) {
+                         static_cast<InputContext*>(data)->zoomScrollAccumulator.reset();
+                     }),
+                     this);
     addController(scrollCtrl);
 }
 

@@ -27,6 +27,7 @@
 #include "util/raii/GObjectSPtr.h"
 
 #include "InputEvents.h"
+#include "ScrollStepAccumulator.h"
 
 class GeometryToolInputHandler;
 class KeyboardInputHandler;
@@ -83,15 +84,18 @@ private:
     xoj::util::Point<double> mouseDragStart{0.0, 0.0};
     xoj::util::Point<double> touchDragStart{0.0, 0.0};
     GdkEventSequence* touchDragSequence = nullptr;
+    GdkEventSequence* activeMouseSequence = nullptr;  ///< Touch sequence of a touchscreen mapped to mouse/pen (or null)
     xoj::util::Point<double> geomMouseDragStart{0.0, 0.0};
     xoj::util::Point<double> geomTouchDragStart{0.0, 0.0};
 
     xoj::util::GObjectSPtr<GdkDevice> activeMouseDevice;
     guint activeMouseButton = 0;
 
+    /// True from the first stylus button/tip press until the last one is released (or the gesture is cancelled)
     bool stylusDown = false;
     guint activeStylusButton = 0;
-    GdkModifierType lastStylusState{static_cast<GdkModifierType>(0)};
+    /// Bitmask (1 << button) of the stylus tip/barrel buttons currently held
+    guint32 stylusButtonsHeld = 0;
     guint32 lastStylusTapTime = 0;
     xoj::util::Point<double> lastStylusTapPos{0.0, 0.0};
     int stylusTapCount = 0;
@@ -99,6 +103,12 @@ private:
     bool geomStylusActive = false;
     bool geomMouseActive = false;
     bool geomTouchActive = false;
+
+    /// Key controller sits on the toplevel (capture phase), which may only exist after the canvas is rooted
+    GtkEventController* keyController = nullptr;
+
+    /// Ctrl+scroll zoom accumulator (in zoom steps)
+    ScrollStepAccumulator zoomScrollAccumulator;
 
     std::set<std::string> knownDevices;
 
@@ -134,6 +144,10 @@ private:
 
     static bool isStylusEvent(GtkEventController* controller);
     static bool isTouchEvent(GtkEventController* controller);
+    /// Touch event from a device configured as touchscreen (handled by the touch gestures, not the pointer ones)
+    bool isTouchscreenClassEvent(GtkEventController* controller) const;
+    static bool isGestureActive(GtkGesture* gesture);
+    void updateKeyControllerRoot();
     static bool isTouchpadEvent(GtkEventController* controller);
 
     // Native controller setup helpers
