@@ -744,6 +744,8 @@ private:
      * If the menu bar is visible on startup
      */
     bool menubarVisible{};
+    /// Set once the one-time menubar -> header bar migration ran.
+    bool headerBarMigrated{false};
 
     /**
      * If the filepath is shown in titlebar
@@ -774,6 +776,7 @@ private:
      *  The selected Toolbar name
      */
     std::string selectedToolbar;
+    bool keyboardLayoutMigrated = false;
 
     /**
      *  The last saved folder

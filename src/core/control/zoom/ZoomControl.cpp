@@ -368,7 +368,8 @@ auto ZoomControl::updateZoomFitValue(size_t pageNo) -> bool {
     }
 
     Rectangle widget_rect = getVisibleRect();
-    double zoom_fit_width = widget_rect.width / (page->getWidth() + 20.0);
+    const double usableWidth = std::max(1.0, widget_rect.width - view->getLayout()->getLeftInset());
+    double zoom_fit_width = usableWidth / (page->getWidth() + 20.0);
 
     this->zoomFitValue = std::clamp(zoom_fit_width, this->zoomMin, this->zoomMax);
     fireZoomRangeValueChanged();

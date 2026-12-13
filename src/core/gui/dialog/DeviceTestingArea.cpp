@@ -3,6 +3,7 @@
 #include <bitset>
 #include <sstream>
 
+#include <adwaita.h>
 #include <config-git.h>
 #include <config.h>
 #include <zip.h>
@@ -92,15 +93,6 @@ static void draw(GtkDrawingArea*, cairo_t* cr, int width, int height, gpointer l
     cairo_paint(cr);
     cairo_set_source_rgb(cr, 0., 0., 0.);
     cairo_set_line_width(cr, 2);
-
-    // Draw a frame - using CSS seems not to work for GtkDrawingArea's
-    cairo_set_line_cap(cr, CAIRO_LINE_CAP_SQUARE);
-    cairo_line_to(cr, 0., 0.);
-    cairo_line_to(cr, width, 0.);
-    cairo_line_to(cr, width, height);
-    cairo_line_to(cr, 0., height);
-    cairo_close_path(cr);
-    cairo_stroke(cr);
 
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
 
@@ -207,11 +199,11 @@ DeviceTestingArea::DeviceTestingArea(GladeSearchpath* gladeSearchPath, GtkBox* p
                           xoj::util::closure_notify_cb<D>, GConnectFlags(0));
 
     auto* cbEmulateTipContactOnButtonPress = builder.get("cbEmulateTipContactOnButtonPress");
-    gtk_check_button_set_active(GTK_CHECK_BUTTON(cbEmulateTipContactOnButtonPress), emulateTipContactOnButtonPress);
-    g_signal_connect(cbEmulateTipContactOnButtonPress, "toggled",
-                     G_CALLBACK(+[](GtkCheckButton* btn, gpointer d) {
+    adw_switch_row_set_active(ADW_SWITCH_ROW(cbEmulateTipContactOnButtonPress), emulateTipContactOnButtonPress);
+    g_signal_connect(cbEmulateTipContactOnButtonPress, "notify::active",
+                     G_CALLBACK(+[](GObject* row, GParamSpec*, gpointer d) {
                          static_cast<DeviceTestingArea*>(d)->emulateTipContactOnButtonPress =
-                                 gtk_check_button_get_active(btn);
+                                 adw_switch_row_get_active(ADW_SWITCH_ROW(row));
                      }),
                      this);
 
@@ -222,7 +214,7 @@ DeviceTestingArea::DeviceTestingArea(GladeSearchpath* gladeSearchPath, GtkBox* p
                      }),
                      this);
 
-    g_signal_connect(builder.get("btnAllDevices"), "clicked", G_CALLBACK(+[](GtkButton* btn, gpointer d) {
+    g_signal_connect(builder.get("btnAllDevices"), "activated", G_CALLBACK(+[](AdwActionRow* btn, gpointer d) {
                          auto* self = static_cast<DeviceTestingArea*>(d);
                          auto dlg = xoj::popup::PopupWindowWrapper<DeviceListDialog>(self->gladeSearchPath,
                                                                                      self->settings);
@@ -420,5 +412,5 @@ bool DeviceTestingArea::handle(const InputEvent& e, HandlerType handlerType) {
 
 void DeviceTestingArea::saveSettings() const {
     this->settings->setInputSystemTPCButtonEnabled(this->emulateTipContactOnButtonPress);
-    this->lastDeviceClassConfig->saveSettings();
+    // The class of the last device used is saved as soon as it is changed (see DeviceClassConfigGui)
 }

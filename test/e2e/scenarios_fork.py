@@ -706,7 +706,7 @@ def pdf_highlight(t):
     time.sleep(0.4)
     img = t.settle()
     t.snap("after-swatch")
-    text_area = img[160:215, 480:845].astype(int)
+    text_area = img[ty - 25 : ty + 30, int(r[0] + 74 * sc) : end_x].astype(int)
     pinkish = int(((text_area[..., 0] > 220) & (text_area[..., 1] < 200) & (text_area[..., 2] > 140)
                    & (text_area[..., 1] > 100)).sum())
     t.check(pinkish > 1500, "clicking the pink swatch highlights the selected text in pink", f"pink px={pinkish}")

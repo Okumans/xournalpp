@@ -25,6 +25,7 @@
 #include "config-features.h"
 
 #ifdef ENABLE_GTK_SOURCEVIEW
+#include <adwaita.h>                  // for adw_style_manager_get_dark
 #include <gtksourceview/gtksource.h>  // for GTK_SOURCE_VIEW, gtk_sou...
 #endif
 
@@ -33,9 +34,42 @@
 #include "gui/Builder.h"
 #include "model/Font.h"        // for XojFont
 #include "util/StringUtils.h"  // for replace_pair, StringUtils
+#include "util/i18n.h"        // for _
 #include "util/raii/CStringWrapper.h"
 
 class GladeSearchpath;
+
+#ifdef ENABLE_GTK_SOURCEVIEW
+namespace {
+/// The chosen editor scheme in the variant that matches the app's light/dark style: "classic" becomes
+/// "classic-dark" in dark mode and "Adwaita-dark" becomes "Adwaita" in light mode, when that variant exists.
+auto schemeForStyle(GtkSourceStyleSchemeManager* manager, std::string id, bool dark) -> GtkSourceStyleScheme* {
+    if (id.empty()) {
+        id = "Adwaita";
+    }
+    const std::string suffix = "-dark";
+    const bool isDark = id.size() > suffix.size() && id.compare(id.size() - suffix.size(), suffix.size(), suffix) == 0;
+    std::string variant = id;
+    if (dark && !isDark) {
+        variant = id + suffix;
+    } else if (!dark && isDark) {
+        variant = id.substr(0, id.size() - suffix.size());
+    }
+    if (auto* scheme = gtk_source_style_scheme_manager_get_scheme(manager, variant.c_str())) {
+        return scheme;
+    }
+    return gtk_source_style_scheme_manager_get_scheme(manager, id.c_str());
+}
+
+void applySchemeForStyle(GtkSourceBuffer* buffer) {
+    const char* id = static_cast<const char*>(g_object_get_data(G_OBJECT(buffer), "xopp-scheme-id"));
+    const bool dark = adw_style_manager_get_dark(adw_style_manager_get_default());
+    if (auto* scheme = schemeForStyle(gtk_source_style_scheme_manager_get_default(), id ? id : "", dark)) {
+        gtk_source_buffer_set_style_scheme(buffer, scheme);
+    }
+}
+}  // namespace
+#endif
 
 constexpr auto UI_FILE_NAME = "intEdTexDialog.ui";
 constexpr auto UI_DIALOG_ID = "intEdTexDialog";
@@ -74,19 +108,23 @@ IntEdLatexDialog::IntEdLatexDialog(GladeSearchpath* gladeSearchPath, std::unique
     }
 
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(builder.get("texBoxContainer")), this->texBox);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(this->texBox), GTK_ACCESSIBLE_PROPERTY_LABEL, _("TeX source"), -1);
+    gtk_text_view_set_top_margin(GTK_TEXT_VIEW(this->texBox), 8);
+    gtk_text_view_set_bottom_margin(GTK_TEXT_VIEW(this->texBox), 8);
+    gtk_text_view_set_left_margin(GTK_TEXT_VIEW(this->texBox), 12);
+    gtk_text_view_set_right_margin(GTK_TEXT_VIEW(this->texBox), 12);
+
+    // The formula is what the user came to type: start in the editor
+    gtk_window_set_focus(window.get(), this->texBox);
 
 
 #ifdef ENABLE_GTK_SOURCEVIEW
-    // We own neither the languageManager, the styleSchemeManager, nor the sourceLanguage.
+    // We own neither the languageManager nor the sourceLanguage.
     // Do not attempt to free them.
-    GtkSourceStyleSchemeManager* styleSchemeManager = gtk_source_style_scheme_manager_get_default();
     GtkSourceLanguageManager* lm = gtk_source_language_manager_get_default();
 
     // Select the TeX highlighting scheme
     GtkSourceLanguage* lang = gtk_source_language_manager_guess_language(lm, "file.tex", nullptr);
-    std::string styleSchemeId = settings.sourceViewThemeId;
-    GtkSourceStyleScheme* styleScheme =
-            gtk_source_style_scheme_manager_get_scheme(styleSchemeManager, styleSchemeId.c_str());
 
     if (settings.sourceViewSyntaxHighlight) {
         gtk_source_buffer_set_language(GTK_SOURCE_BUFFER(this->textBuffer), lang);
@@ -97,9 +135,15 @@ IntEdLatexDialog::IntEdLatexDialog(GladeSearchpath* gladeSearchPath, std::unique
 
     gtk_source_view_set_show_line_numbers(GTK_SOURCE_VIEW(this->texBox), settings.sourceViewShowLineNumbers);
 
-    if (styleScheme) {
-        gtk_source_buffer_set_style_scheme(GTK_SOURCE_BUFFER(this->textBuffer), styleScheme);
-    }
+    // Follow the app's light/dark style, also when it changes while the dialog is open
+    g_object_set_data_full(G_OBJECT(this->textBuffer), "xopp-scheme-id", g_strdup(settings.sourceViewThemeId.c_str()),
+                           g_free);
+    applySchemeForStyle(GTK_SOURCE_BUFFER(this->textBuffer));
+    g_signal_connect_object(adw_style_manager_get_default(), "notify::dark",
+                            G_CALLBACK(+[](GObject*, GParamSpec*, gpointer buffer) {
+                                applySchemeForStyle(GTK_SOURCE_BUFFER(buffer));
+                            }),
+                            this->textBuffer, G_CONNECT_DEFAULT);
 #endif
 
     // Enable/disable word-wrap.

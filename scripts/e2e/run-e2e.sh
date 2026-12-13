@@ -7,7 +7,8 @@
 # wayland-client / xkbcommon development files. The suite runs a *private* headless compositor and a private session
 # bus; it never touches the user's desktop session or configuration.
 #
-# Optional env: E2E_HELPER_DIR (where the helper is compiled), XOPP_E2E_GSK_RENDERER. Extra args: --out DIR, --no-video,
+# Optional env: E2E_HELPER_DIR (where the helper is compiled), XOPP_E2E_GSK_RENDERER, XOPP_E2E_JOBS (parallel
+# sessions; default min(4, cores/2)). Extra args: -j/--jobs N (--jobs 1 for the video), --no-retry, --out DIR, --no-video,
 # --allow-fail, --list.
 # Artifacts land in <build-dir>/e2e-artifacts/ (results.json, index.html gallery, e2e.mp4, e2e.gif, shots/).
 set -euo pipefail
@@ -20,8 +21,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$(cd "$HERE/../.." && pwd)"
 BUILD="$(cd "$1" && pwd)"
 shift
-FILTER="${1:-}"
-[ $# -gt 0 ] && shift || true
+FILTER=""
+if [[ $# -gt 0 && $1 != --* ]]; then
+    FILTER="$1"
+    shift
+fi
 
 for tool in cage grim ffmpeg gdbus dbus-daemon wayland-scanner cc python3 pkg-config; do
     command -v "$tool" >/dev/null || { echo "e2e: missing tool '$tool'" >&2; exit 77; }

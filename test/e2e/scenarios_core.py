@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 
 from e2elib import *  # noqa: F401,F403
-from e2elib import scenario, make_pdf, write_solid_png
+from e2elib import scenario, make_pdf, write_solid_png, HEADER_H
 
 BOX = {"pts": [(250, 150), (350, 150), (350, 230), (250, 230), (250, 150)], "color": "#000000ff", "width": 2.0}
 
@@ -29,11 +29,12 @@ def launch_blank(t):
     if t.page_rect:
         w = t.page_rect[2] - t.page_rect[0] + 1
         h = t.page_rect[3] - t.page_rect[1] + 1
-        t.check(abs(w - 800) <= 2 and abs(h - 480) <= 2, "fixture page 800x480pt renders at 1:1 (zoom 100%)", f"{w}x{h}")
-    bar = region(img, 0, 0, 1280, 100)
+        # The header bar + status line leave a canvas slightly under 480px tall: the page may be clipped vertically.
+        t.check(abs(w - 800) <= 2 and 460 <= h <= 482, "fixture page 800x480pt renders at 1:1 (zoom 100%)", f"{w}x{h}")
+    bar = region(img, 0, 0, 1280, 100 + HEADER_H)
     t.check(int((bar.sum(axis=2) < 600).sum()) > 400, "menubar + toolbars rendered (dark glyph pixels present)", "")
-    status = region(img, 0, 655, 1280, 720)
-    t.check(int((status.sum(axis=2) < 600).sum()) > 100, "bottom bar (page / layer / zoom) rendered", "")
+    status = region(img, 0, 692, 1280, 720)
+    t.check(int((status.sum(axis=2) < 600).sum()) > 100, "status line rendered below the layout toolbar")
 
 
 @scenario("app.no_client_side_decorations", "app")
@@ -92,7 +93,11 @@ def save_reopen(t):
     before_shot = t.snap("before-save")
     t.check(t.save(), "toolbar Save writes the file")
     d1 = t.doc()
-    page_img = region(t.frame(), 321, 132, 1121, 612).copy()
+    t.park_pointer()
+    t.settle()
+    pr = t.page_rect
+    # Skip the left strip: the crash-recovery prompt shown after kill_app overlaps the page edge there.
+    page_img = region(t.frame(), pr[0] + 80, pr[1], pr[2] + 1, pr[3] + 1).copy()
     t.kill_app()
     t.launch(t.doc_path)
     t.park_pointer()
@@ -101,9 +106,10 @@ def save_reopen(t):
     t.snap("reopened")
     d2 = t.doc()
     t.check(len(d2.strokes) == len(d1.strokes) == 2, "reopened file still has both strokes", f"{len(d2.strokes)}")
-    img2 = region(t.frame(), 321, 132, 1121, 612)
+    # Same window layout on both launches.
+    img2 = region(t.frame(), pr[0] + 80, pr[1], pr[2] + 1, pr[3] + 1)
     diff = frame_diff(page_img, img2)
-    t.check(diff < 200, "page renders identically after reopening the saved file", f"differing px={diff}")
+    t.check(diff < 200, "page renders identically after reopening the saved file", f"differing px={diff} rect={pr}")
 
 
 @scenario("file.new_doc_save_as_dialog", "file")
@@ -214,48 +220,34 @@ def settings_dialog(t):
     t.snap("closed")
 
 
-@scenario("dialog.toolbar_customize_opens", "dialogs")
-def toolbar_customize(t):
-    t.start()
-    before = t.frame()
-    t.menu_open("Edit")
-    t.click(110, 602)  # Toolbars (submenu)
-    t.settle(timeout=2, quiet=0.15)
-    t.snap("toolbars-submenu")
-    t.check(frame_diff(before, t.frame()) > 20000, "Edit > Toolbars opens the toolbar-layout submenu")
-    before2 = t.frame()
-    t.click(363, 693)  # Customize
-    shown = wait_dialog(t, before2, timeout=6, min_px=15000)
-    t.snap("customize-dialog")
-    t.check(bool(shown), "Edit > Toolbars > Customize opens the customize dialog")
-    t.check(t.alive(), "application alive with the customize dialog open")
-    t.key("Escape")
-    t.settle(timeout=3)
-
-
 @scenario("toolbar.switch_layout", "dialogs")
 def toolbar_switch(t):
+    """Layouts are picked by name from the command palette (they also live in View > Toolbars)."""
     t.start()
     before = t.frame()
-    t.menu_open("Edit")
-    t.click(110, 602)
-    t.settle(timeout=2, quiet=0.15)
-    t.click(370, 424)  # "Xournal++" layout
-    t.settle(timeout=3)
+    pick_layout(t, "toolbars xournal++")
     after = t.settle()
     t.snap("xournalpp-layout")
-    t.check(frame_diff(before[:106], after[:106]) > 3000, "selecting another toolbar layout re-renders the toolbars")
-    # switch to the empty toolbar
-    t.menu_open("Edit")
-    t.click(110, 602)
-    t.settle(timeout=2, quiet=0.15)
-    t.click(370, 616)  # "Empty Toolbar"
-    t.settle(timeout=3)
+    top = 106 + HEADER_H
+    t.check(frame_diff(before[:top], after[:top]) > 3000, "selecting another toolbar layout re-renders the toolbars")
+    pick_layout(t, "empty toolbar")
     empty = t.settle()
     t.snap("empty-toolbar")
-    row = region(empty, 0, 30, 1280, 100)
-    t.check(int((row.sum(axis=2) < 300).sum()) < 100, "Empty Toolbar layout removes all toolbar buttons")
+    row = region(empty, 0, 40 + HEADER_H, 1280, 85 + HEADER_H)  # below the menubar, above the page border
+    # Icons are dark on the light bar; the canvas behind an empty bar is one flat colour, so look for contrast.
+    t.check(int((np.abs(row.astype(int) - row.reshape(-1, 3).mean(axis=0).astype(int)).sum(axis=2) > 120).sum()) < 100,
+            "Empty Toolbar layout removes all toolbar buttons")
     t.check(t.alive(), "application still alive")
+
+
+def pick_layout(t, query):
+    t.combo("ctrl+k")
+    t.settle(timeout=2, quiet=0.2)
+    t.type(query)
+    t.settle(timeout=2, quiet=0.2)
+    t.snap("palette-" + query.replace(" ", "-").replace("+", "p"))
+    t.key("Return")
+    t.settle(timeout=3)
 
 
 @scenario("dialog.about_help_menu", "dialogs")
@@ -309,20 +301,23 @@ def _side_toolbar_scenario(t, sidebar_right: bool):
     t.check("Adwaita-WARNING" not in log and "exceeds AdwBreakpointBin" not in log,
             "no Adwaita size warning with a tall vertical toolbar")
     t.check(img.shape[0] == 720, "window still fits the 720px output", str(img.shape))
-    # the left toolbar column (x < 42) shows colour swatches all the way down to the bottom edge region
-    col = region(img, 0, 80, 40, 700)
-    t.check(int((col.sum(axis=2) < 600).sum()) > 400, "side toolbar is on the left edge of the window")
+    # The first left toolbar floats over the canvas as a card: at the window edge when the page sidebar is on the
+    # right, just right of the page sidebar when it is on the left.
     white = lambda r: int(((r[..., 0] > 253) & (r[..., 1] > 253) & (r[..., 2] > 253)).sum())
-    t.check(white(region(img, 0, 110, 44, 650)) < 150, "nothing but the toolbar is left of x=44 (no sidebar swap)")
-    near = region(img, 44, 110, 120, 650)  # just right of the left toolbar
+    card_x = 10 if sidebar_right else 190
+    col = region(img, card_x, 120, card_x + 40, 680)
+    t.check(int((col.sum(axis=2) < 600).sum()) > 400, "floating color card sits beside the canvas edge",
+            f"x={card_x}")
+    t.check(white(col) > 3000, "the card has its own light background over the grey canvas", f"white={white(col)}")
     if sidebar_right:
-        t.check(white(near) < 200, "canvas, not the sidebar, is next to the left toolbar", f"white={white(near)}")
-        tabs = region(img, 1100, 75, 1280, 110)
+        t.check(white(region(img, 160, 170, 320, 620)) > 3000, "canvas (page) is right of the card, not the sidebar")
+        tabs = region(img, 1100, 75 + HEADER_H, 1280, 110 + HEADER_H)
         t.check(int((tabs.sum(axis=2) < 500).sum()) > 60, "sidebar tab row is on the right edge")
         bottom = region(img, 1100, 670, 1280, 716)
     else:
-        t.check(white(near) > 3000, "sidebar (page thumbnail) is next to the left toolbar", f"white={white(near)}")
-        bottom = region(img, 44, 670, 222, 716)
+        t.check(white(region(img, 8, 150, 130, 225)) > 3000, "sidebar (page thumbnail) is left of the card",
+                f"white={white(region(img, 8, 150, 130, 225))}")
+        bottom = region(img, 0, 650, 178, 690)
     t.check(int((bottom.sum(axis=2) < 600).sum()) > 30,
             "sidebar bottom action buttons are inside the window (not clipped)")
 

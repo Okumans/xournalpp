@@ -15,7 +15,6 @@
 #include "control/PdfCache.h"                           // for PdfCache
 #include "control/ScrollHandler.h"                      // for ScrollHandler
 #include "control/ToolHandler.h"                        // for ToolHandler
-#include "control/actions/ActionDatabase.h"             // for ActionDatabase
 #include "control/jobs/XournalScheduler.h"              // for XournalScheduler
 #include "control/settings/MetadataManager.h"           // for MetadataManager
 #include "control/settings/Settings.h"                  // for Settings
@@ -24,12 +23,11 @@
 #include "control/zoom/ZoomControl.h"                   // for ZoomControl
 #include "gui/MainWindow.h"                             // for MainWindow
 #include "gui/PdfFloatingToolbox.h"                     // for PdfFloatingToolbox
+#include "gui/inputdevices/BareKeyShortcuts.h"                   // for handleBareKey
 #include "gui/inputdevices/GeometryToolInputHandler.h"  // for GeometryToolInputHandler
 #include "gui/inputdevices/HandRecognition.h"           // for HandRecognition
 #include "gui/inputdevices/InputContext.h"              // for InputContext
 #include "gui/scroll/ScrollHandling.h"                  // for ScrollHandling
-#include "gui/toolbarMenubar/ColorToolItem.h"           // for ColorToolItem
-#include "gui/toolbarMenubar/ToolMenuHandler.h"         // for ToolMenuHandler
 #include "gui/widgets/XournalWidget.h"                  // for gtk_xournal_get_layout
 #include "model/Document.h"                             // for Document
 #include "model/Element.h"                              // for Element, ELEMENT_STROKE
@@ -116,13 +114,6 @@ XournalView::~XournalView() {
     GTK_XOURNAL(this->widget.get())->input->disconnect();
     g_signal_handlers_disconnect_by_data(this->widget.get(), this);
     this->stopAnimatedImages();
-    if (widthPopoverTimeout) {
-        g_source_remove(widthPopoverTimeout);
-    }
-    if (widthPopover) {
-        gtk_widget_unparent(widthPopover);
-        widthPopover = nullptr;
-    }
     if (this->preloadTimeout != 0) {
         g_source_remove(this->preloadTimeout);
         this->preloadTimeout = 0;
@@ -491,6 +482,12 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
         return true;
     }
 
+    // Use the physical modifiers here so a consumed Shift/AltGr cannot trigger bare tool keys.
+    const auto modifiers = event.sourceEvent ? gdk_event_get_modifier_state(event.sourceEvent) : state;
+    if (xoj::keys::handleBareKey(control, keyval, modifiers)) {
+        return true;
+    }
+
     Layout* layout = this->getLayout();
 
     if (!state) {
@@ -508,20 +505,6 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
         this->spacePanHeld = true;
         getCursor()->setTemporaryHand(true);
         return true;
-    }
-
-    if ((keyval == GDK_KEY_bracketleft || keyval == GDK_KEY_bracketright) &&
-        !(state & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SHIFT_MASK))) {
-        auto* tools = control->getToolHandler();
-        if (tools->isDrawingTool() && tools->hasCapability(TOOL_CAP_SIZE)) {
-            const int step = keyval == GDK_KEY_bracketright ? 1 : -1;
-            const auto size = static_cast<ToolSize>(std::clamp(static_cast<int>(tools->getSize()) + step,
-                                                               static_cast<int>(TOOL_SIZE_VERY_FINE),
-                                                               static_cast<int>(TOOL_SIZE_VERY_THICK)));
-            tools->setSize(size);
-            showWidthIndicator(tools->getThickness());
-            return true;
-        }
     }
 
     // Numeric keypad always navigates by page
@@ -619,59 +602,10 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
         return true;
     }
 
-    // Switch color on number key
-    auto& colors = control->getWindow()->getToolMenuHandler()->getColorToolItems();
-    if (!state && (keyval >= GDK_KEY_0) && (keyval < GDK_KEY_0 + std::min((std::size_t)10, colors.size()))) {
-        std::size_t index = std::min(colors.size() - 1, (std::size_t)(9 + (keyval - GDK_KEY_0)) % 10);
-        const auto& colorToolItem = colors.at(index);
-        if (auto* db = control->getActionDatabase(); db->isActionEnabled(Action::TOOL_COLOR)) {
-            control->getActionDatabase()->fireChangeActionState(Action::TOOL_COLOR, colorToolItem->getColor());
-        }
-        return true;
-    }
     return false;
 }
 
 auto XournalView::getRepaintHandler() const -> RepaintHandler* { return this->repaintHandler.get(); }
-
-void XournalView::showWidthIndicator(double width) {
-    if (widthPopoverTimeout) {
-        g_source_remove(widthPopoverTimeout);
-        widthPopoverTimeout = 0;
-    }
-    if (widthPopover) {
-        gtk_widget_unparent(widthPopover);
-        widthPopover = nullptr;
-    }
-    widthPopover = gtk_popover_new();
-    gtk_widget_set_parent(widthPopover, widget.get());
-    gtk_popover_set_autohide(GTK_POPOVER(widthPopover), false);
-    gtk_widget_set_can_focus(widthPopover, false);
-    auto* text = g_strdup_printf(_("Stroke width: %.2f"), width);
-    auto* label = gtk_label_new(text);
-    g_free(text);
-    gtk_widget_set_margin_start(label, 10);
-    gtk_widget_set_margin_end(label, 10);
-    gtk_widget_set_margin_top(label, 6);
-    gtk_widget_set_margin_bottom(label, 6);
-    gtk_popover_set_child(GTK_POPOVER(widthPopover), label);
-    const auto pointerPos = GTK_XOURNAL(widget.get())->input->getLastPointerPosition();
-    GdkRectangle anchor{round_cast<int>(pointerPos.x), round_cast<int>(pointerPos.y), 1, 1};
-    gtk_popover_set_pointing_to(GTK_POPOVER(widthPopover), &anchor);
-    gtk_popover_popup(GTK_POPOVER(widthPopover));
-    widthPopoverTimeout = g_timeout_add(
-            900,
-            +[](gpointer data) -> gboolean {
-                auto* self = static_cast<XournalView*>(data);
-                if (self->widthPopover) {
-                    gtk_widget_unparent(self->widthPopover);
-                    self->widthPopover = nullptr;
-                }
-                self->widthPopoverTimeout = 0;
-                return G_SOURCE_REMOVE;
-            },
-            this);
-}
 
 void XournalView::releaseSpacePan() {
     this->spacePanHeld = false;

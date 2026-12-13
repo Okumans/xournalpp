@@ -12,7 +12,7 @@ Xournal++ handlers. Assertions use the saved `.xopp` (gunzip + XML), `grim` scre
   `GTK_USE_PORTAL=0`; the user's desktop session and settings are never touched.
 * Requires: cage, grim, ffmpeg, dbus-daemon, wayland-scanner, cc, wayland-client + xkbcommon dev files,
   python3 with numpy (pdfinfo/pdftoppm optional). Missing tools -> exit 77 (ctest SKIPPED).
-* Layout assumptions: 1280x720 output, default toolbar ("Portrait"), fixture page 800x480 pt shown at 1:1.
+* Layout assumptions: 1280x720 output, explicit "Portrait" toolbar for coordinate-based scenarios, fixture page 800x480 pt shown at 1:1.
   Toolbar / menu coordinates are in `e2elib.TB`, `DD`, `MENU`.
 * Output: `<build>/e2e-artifacts/{index.html,results.json,summary.txt,e2e.mp4,e2e.gif,shots/}`.
 * Status: PASS / FAIL (an application behaviour check failed) / ERROR (harness or infrastructure problem).

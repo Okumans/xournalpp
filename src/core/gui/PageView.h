@@ -52,6 +52,7 @@ class PositionInputData;
 class Range;
 class TexImage;
 class XojPdfRectangle;
+class LinkDestination;
 class XojPdfPage;
 struct StraightLineConstraintState;
 
@@ -215,25 +216,16 @@ private:
 
     void drawLoadingPage(cairo_t* cr);
 
-    /**
-     * @brief Make and display a popover dialog near the given location.
-     *
-     * @param rect specifies the location of the dialog.
-     * @param child is added to the dialog before displaying.
-     * @returns a pointer to the popover dialog.
-     */
-    GtkWidget* makePopover(const XojPdfRectangle& rect, GtkWidget* child);
-
-    /**
-     * @brief Display a popover with link-related actions, if one
-     *  is at a given location on the page.
-     *
-     * @param page is the current page
-     * @param targetX
-     * @param targetY the link must contain (targetX, targetY)
-     * @returns true iff a URI link exists near/at (targetX, targetY) => a popover was shown
-     */
-    bool displayLinkPopover(std::shared_ptr<XojPdfPage> page, double targetX, double targetY);
+    /// A link of the page's PDF background, in page coordinates.
+    struct PdfLinkHit {
+        double x1, y1, x2, y2;
+        std::shared_ptr<const LinkDestination> dest;
+    };
+    /// The PDF link under (x, y) (page coordinates), if any. The page's links are read once and cached.
+    std::optional<PdfLinkHit> pdfLinkAt(double x, double y);
+    /// Hover feedback for PDF links: link cursor and a tooltip naming the target.
+    void updatePdfLinkHover(const PositionInputData& pos);
+    void clearPdfLinkHover();
 
     /**
      * Shows the floating toolbox at the location of an input event
@@ -310,6 +302,23 @@ private:
 
     DeviceId currentSequenceDeviceId;
     std::optional<xoj::util::Rectangle<double>> hoverBounds;
+
+    std::vector<PdfLinkHit> pdfLinkCache;
+    size_t pdfLinkCachePage = static_cast<size_t>(-1);
+    bool pdfLinkCacheValid = false;
+    bool pdfLinkHovered = false;
+    /// The hovered PDF link's area (page coordinates), highlighted on the page
+    std::optional<xoj::util::Rectangle<double>> pdfLinkHoverRect;
+    void setPdfLinkHoverRect(std::optional<xoj::util::Rectangle<double>> rect);
+    /// A press that may follow a PDF link on release: a click (no drag, no scroll) with a link-friendly tool, or a
+    /// Ctrl+click with any tool (then the press is consumed and no stroke is started).
+    struct PdfLinkPress {
+        PdfLinkHit link;
+        double x, y;              ///< press position (widget-relative to this page)
+        double scrollX, scrollY;  ///< scroll position at the press: the Hand tool pans without moving the pointer
+        bool consumed;
+    };
+    std::optional<PdfLinkPress> pdfLinkPress;
     bool hoverPdfText = false;
     std::shared_ptr<XojPdfPage> hitTestPage;
     std::optional<size_t> hitTestPageNumber;

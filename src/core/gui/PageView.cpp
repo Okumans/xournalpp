@@ -17,11 +17,14 @@
 #include <glib-object.h>     // for G_CALLBACK, g_sig...
 #include <glib.h>            // for gint, g_free, g_g...
 #include <gtk/gtk.h>         // for GtkWidget, gtk_co...
+#include <adwaita.h>          // for AdwToast
 
 #include "control/AudioController.h"                // for AudioController
 #include "control/Control.h"                        // for Control
 #include "control/LatexController.h"                // for LatexController
 #include "control/ScrollHandler.h"                  // for ScrollHandler
+#include "enums/Action.enum.h"                       // for Action::NAVIGATE_BACK
+#include "model/LinkDestination.h"                  // for LinkDestination
 #include "control/SearchControl.h"                  // for SearchControl
 #include "control/Tool.h"                           // for Tool
 #include "control/ToolEnums.h"                      // for DRAWING_TYPE_SPLINE
@@ -59,6 +62,7 @@
 #include "model/Layer.h"                            // for Layer, Layer::Index
 #include "model/LinkDestination.h"                  // for LinkDestination
 #include "model/PageRef.h"                          // for PageRef
+#include "model/PageType.h"                         // for PageType
 #include "model/Stroke.h"                           // for Stroke
 #include "model/TexImage.h"                         // for TexImage
 #include "model/Text.h"                             // for Text
@@ -83,6 +87,7 @@
 #include "util/safe_casts.h"                        // for ceil_cast, floor_cast, round_cast
 #include "util/serdesstream.h"                      // for serdes_stream
 #include "view/DebugShowRepaintBounds.h"            // for IF_DEBUG_REPAINT
+#include "view/background/BackgroundView.h"         // for BackgroundView
 #include "view/overlays/OverlayView.h"              // for OverlayView, Tool...
 #include "view/overlays/PdfElementSelectionView.h"  // for PdfElementSelecti...
 #include "view/overlays/SearchResultView.h"         // for SearchResultView
@@ -99,6 +104,11 @@ class OverlayBase;
 
 using std::string;
 using xoj::util::Rectangle;
+
+namespace {
+bool followsPdfLinksOnClick(ToolType t);
+void followPdfLink(Control* control, const LinkDestination& dest);
+}  // namespace
 
 XojPageView::XojPageView(XournalView* xournal, const PageRef& page):
         page(page),
@@ -188,6 +198,7 @@ auto XojPageView::searchTextOnPage(const std::string& text, size_t index, size_t
 void XojPageView::endText() {
     if (this->textEditor) {
         this->textEditor.reset();
+        this->xournal->getControl()->setStatusTextEditing(false);
         this->xournal->getCursor()->setSmartSelectText(false);
     }
 }
@@ -209,6 +220,7 @@ void XojPageView::startText(double x, double y) {
     if (this->textEditor == nullptr) {
         this->textEditor = std::make_unique<TextEditor>(xournal->getControl(), page, xournal->getWidget(), x, y);
         this->overlayViews.emplace_back(std::make_unique<xoj::view::TextEditionView>(this->textEditor.get(), this));
+        this->xournal->getControl()->setStatusTextEditing(true);
     }
     this->xournal->getCursor()->setSmartSelectText(true);
 }
@@ -445,6 +457,35 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
 
     XournalppCursor* cursor = xournal->getCursor();
     cursor->setMouseDown(true);
+
+    // PDF links: a click with a non-drawing tool follows them, Ctrl+click with any tool (see onButtonReleaseEvent)
+    this->pdfLinkPress.reset();
+    if (const ToolType tt = h->getToolType(); tt != TOOL_LINK && !this->textEditor) {
+        const bool ctrl = pos.isControlDown();
+        const bool onClick = followsPdfLinksOnClick(tt);
+        if (ctrl || onClick) {
+            if (auto link = pdfLinkAt(x, y)) {
+                bool objectHere = false;
+                if (tt == TOOL_SMART_SELECT && !ctrl) {  // a click on an object selects it, not the link below
+                    SelectObject hit(this);
+                    hit.findAt(x, y, false, false);
+                    objectHere = hit.getMatch() != nullptr;
+                }
+                if (!objectHere) {
+                    ScrollHandling* scroll = xournal->getScrollHandling();
+                    this->pdfLinkPress = PdfLinkPress{*link,
+                                                      pos.x,
+                                                      pos.y,
+                                                      gtk_adjustment_get_value(scroll->getHorizontal()),
+                                                      gtk_adjustment_get_value(scroll->getVertical()),
+                                                      ctrl && !onClick};
+                    if (this->pdfLinkPress->consumed) {
+                        return true;  // no stroke, no eraser: the release follows the link
+                    }
+                }
+            }
+        }
+    }
 
     if (((h->getToolType() == TOOL_PEN || h->getToolType() == TOOL_HIGHLIGHTER) &&
          h->getDrawingType() != DRAWING_TYPE_SPLINE) ||
@@ -814,6 +855,7 @@ void XojPageView::clearHover(bool releasePdf) {
     if (releasePdf) {
         hitTestPage.reset();
         hitTestPageNumber.reset();
+        clearPdfLinkHover();
     }
     if (hoverBounds) {
         auto bounds = *hoverBounds;
@@ -827,6 +869,7 @@ void XojPageView::clearHover(bool releasePdf) {
 }
 
 void XojPageView::updateHover(const PositionInputData& pos) {
+    updatePdfLinkHover(pos);
     auto* tools = xournal->getControl()->getToolHandler();
     const bool smart = tools->getToolType() == TOOL_SMART_SELECT;
     const bool deleting = tools->getToolType() == TOOL_ERASER && tools->getEraserType() == ERASER_TYPE_DELETE_STROKE;
@@ -1049,6 +1092,32 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
 
     Control* control = xournal->getControl();
 
+    if (auto press = std::exchange(this->pdfLinkPress, std::nullopt)) {
+        ScrollHandling* scroll = xournal->getScrollHandling();
+        const bool click = std::hypot(pos.x - press->x, pos.y - press->y) < 5.0 &&
+                           std::abs(gtk_adjustment_get_value(scroll->getHorizontal()) - press->scrollX) < 1.0 &&
+                           std::abs(gtk_adjustment_get_value(scroll->getVertical()) - press->scrollY) < 1.0;
+        if (click) {
+            clearPdfLinkHover();  // the view is about to move away from it
+        }
+        if (press->consumed) {
+            if (click) {
+                followPdfLink(control, *press->link.dest);
+            }
+            return true;
+        }
+        if (click) {
+            // Follow once the tool has finished with this release (Smart Select may still select something)
+            const bool smart = control->getToolHandler()->getToolType() == TOOL_SMART_SELECT;
+            Util::execInUiThread([control, dest = press->link.dest, smart]() {
+                if (smart && control->getWindow() && control->getWindow()->getXournal()->getSelection()) {
+                    return;
+                }
+                followPdfLink(control, *dest);
+            });
+        }
+    }
+
     if (this->inputHandler) {
         double zoom = xournal->getZoom();
         this->inputHandler->onButtonReleaseEvent(pos, zoom);
@@ -1107,20 +1176,6 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
         }
     }
 
-    ToolType toolType = control->getToolHandler()->getActiveTool()->getToolType();
-    if (xoj::tool::isPdfSelectionTool(toolType)) {
-        const double zoom = xournal->getZoom();
-        // Attempt PDF selection
-        auto& pdfDoc = this->xournal->getDocument()->getPdfDocument();
-        if (this->getPage()->getPdfPageNr() != npos) {
-            auto page = pdfDoc.getPage(this->getPage()->getPdfPageNr());
-
-            const double pageX = pos.x / zoom;
-            const double pageY = pos.y / zoom;
-
-            displayLinkPopover(page, pageX, pageY);
-        }
-    }
 
     if (this->selector) {
         const bool aggregate = pos.isShiftDown() && xournal->getSelection();
@@ -1375,120 +1430,167 @@ auto XojPageView::actionDelete() -> bool {
 }
 
 void XojPageView::drawLoadingPage(cairo_t* cr) {
-    static const string txtLoading = _("Loading...");
-
-    cairo_set_source_rgb(cr, 1, 1, 1);
+    /*
+     * Placeholder painted until the first render job delivers the page buffer. It must already look like the page
+     * will: a white placeholder before a (e.g. dark) coloured page flashes white on load, on far scrolls and on zoom.
+     *
+     * Ruled/lined/graph/... pages get their real background (colour + pattern) painted synchronously: it is only a
+     * handful of cairo lines/dots and no PDF/image decoding is involved. PDF and image backgrounds depend on content
+     * that is not available yet; a PDF page is nearly always light, so it keeps a neutral white placeholder (a flat
+     * page colour would be wrong for it: the page colour of a PDF page is not what is shown).
+     */
+    // Background views fill their whole clip (cairo_paint), so keep them to the page or they flood the canvas.
+    xoj::util::CairoSaveGuard saveGuard(cr);
     cairo_rectangle(cr, 0, 0, page->getWidth(), page->getHeight());
-    cairo_fill(cr);
+    cairo_clip(cr);
 
-    cairo_set_source_rgb(cr, 0.5, 0.5, 0.5);
-    cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
-    cairo_set_font_size(cr, 32.0);
-    cairo_text_extents_t ex;
-    cairo_text_extents(cr, txtLoading.c_str(), &ex);
-    cairo_move_to(cr, (page->getWidth() - ex.width) / 2 - ex.x_bearing,
-                  (page->getHeight() - ex.height) / 2 - ex.y_bearing);
-    cairo_text_path(cr, txtLoading.c_str());
+    const PageType pt = page->getBackgroundType();
+    if (pt.isSpecial()) {
+        cairo_set_source_rgb(cr, 1, 1, 1);
+        cairo_rectangle(cr, 0, 0, page->getWidth(), page->getHeight());
+        cairo_fill(cr);
+    } else {
+        auto bg = xoj::view::BackgroundView::createRuled(page->getWidth(), page->getHeight(),
+                                                         page->getBackgroundColor(), pt);
+        if (bg) {
+            bg->draw(cr);
+        } else {
+            Util::cairo_set_source_rgbi(cr, page->getBackgroundColor());
+            cairo_rectangle(cr, 0, 0, page->getWidth(), page->getHeight());
+            cairo_fill(cr);
+        }
+    }
 
     rerenderPage();
 }
 
-bool XojPageView::displayLinkPopover(std::shared_ptr<XojPdfPage> page, double pageX, double pageY) {
-    // Search for selected link
-    const auto links = page->getLinks();
-
-    for (auto&& [rect, action]: links) {
-        std::shared_ptr<const LinkDestination> dest = action->getDestination();
-
-        if (!(rect.x1 <= pageX && pageX <= rect.x2 && rect.y1 <= pageY && pageY <= rect.y2)) {
-            continue;
-        }
-
-        GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
-        GtkWidget* popover = makePopover(rect, box);
-
-        if (auto uriOpt = dest->getURI()) {
-            const std::string& uri = uriOpt.value();
-            char* uriLabel = g_markup_escape_text(uri.c_str(), -1);
-
-            auto labelMarkup = serdes_stream<std::stringstream>();
-            labelMarkup << "<a href=" << std::quoted(uri) << ">" << uriLabel << "</a>";
-
-            std::string linkMarkup = labelMarkup.str();
-
-            g_free(uriLabel);
-
-            GtkWidget* label = gtk_label_new(nullptr);
-            gtk_label_set_markup(GTK_LABEL(label), linkMarkup.c_str());
-            gtk_box_append(GTK_BOX(box), label);
-        } else {
-            size_t pdfPage = dest->getPdfPage();
-
-            Document* doc = xournal->getControl()->getDocument();
-            doc->lock_shared();
-            const size_t pageId = doc->findPdfPage(pdfPage);
-            doc->unlock_shared();
-
-            GtkWidget* button{};
-            if (pageId != npos) {
-                const auto pageNo = static_cast<int64_t>(pageId + 1);
-                button = gtk_button_new_with_label(FC(_F("Scroll to page {1}") % pageNo));
-            } else {
-                button = gtk_button_new_with_label(FC(_F("Add missing page")));
-            }
-            gtk_box_append(GTK_BOX(box), button);
-
-            using State = std::tuple<XojPageView*, std::shared_ptr<const LinkDestination>, GtkWidget*>;
-            g_signal_connect_data(GTK_BUTTON(button), "clicked", G_CALLBACK(+[](GtkButton* bt, gpointer state) {
-                                      XojPageView* self;
-                                      std::shared_ptr<const LinkDestination> dest;
-                                      GtkWidget* popover;
-                                      std::tie(self, dest, popover) = *static_cast<State*>(state);
-
-                                      self->getXournal()->getControl()->getScrollHandler()->scrollToLinkDest(*dest);
-                                      gtk_popover_popdown(GTK_POPOVER(popover));
-                                  }),
-                                  new State(this, dest, popover), xoj::util::closure_notify_cb<State>,
-                                  (GConnectFlags)0);
-        }
-
-        gtk_popover_popup(GTK_POPOVER(popover));
-        return true;
-    }
-
-    return false;
+namespace {
+/// Tools with which a plain click on a PDF link follows it (they do not draw). Other tools need Ctrl+click.
+bool followsPdfLinksOnClick(ToolType t) {
+    return t == TOOL_HAND || t == TOOL_SMART_SELECT || xoj::tool::isPdfSelectionTool(t);
 }
 
-GtkWidget* XojPageView::makePopover(const XojPdfRectangle& rect, GtkWidget* child) {
-    double zoom = xournal->getZoom();
+void followPdfLink(Control* control, const LinkDestination& dest) {
+    MainWindow* win = control->getWindow();
+    if (auto uri = dest.getURI()) {
+        XojMsgBox::openURL(win ? GTK_WINDOW(win->getWindow()) : nullptr, uri->c_str());
+        return;
+    }
+    const size_t pdfPage = dest.getPdfPage();
+    if (pdfPage == npos) {
+        return;
+    }
+    const size_t before = control->getCurrentPageNo();
+    control->getScrollHandler()->scrollToLinkDest(dest);  // records a history point: Alt+Left comes back
+    Document* doc = control->getDocument();
+    doc->lock_shared();
+    const size_t target = doc->findPdfPage(pdfPage);
+    doc->unlock_shared();
+    if (win && win->getToastOverlay() && target != npos && target != before) {
+        AdwToast* toast = adw_toast_new(FC(_F("Page {1}") % static_cast<int64_t>(target + 1)));
+        adw_toast_set_button_label(toast, _("Back"));
+        adw_toast_set_action_name(toast, (std::string("win.") + Action_toString(Action::NAVIGATE_BACK)).c_str());
+        adw_toast_set_timeout(toast, 4);
+        adw_toast_overlay_add_toast(win->getToastOverlay(), toast);
+    }
+}
 
-    GtkWidget* popover = gtk_popover_new();
-    gtk_widget_set_parent(popover, this->getXournal()->getWidget());
-    gtk_popover_set_child(GTK_POPOVER(popover), child);
-    g_signal_connect(popover, "closed", G_CALLBACK(+[](GtkPopover* p, gpointer) {
-                         g_idle_add_once(
-                                 [](gpointer data) {
-                                     auto* w = GTK_WIDGET(data);
-                                     if (gtk_widget_get_parent(w) != nullptr) {
-                                         gtk_widget_unparent(w);
-                                     }
-                                     g_object_unref(w);
-                                 },
-                                 g_object_ref(p));
-                     }),
-                     nullptr);
+std::string pdfLinkTooltip(const LinkDestination& dest, Document* doc) {
+    if (auto uri = dest.getURI()) {
+        return *uri;
+    }
+    const size_t pdfPage = dest.getPdfPage();
+    if (pdfPage == npos) {
+        return {};
+    }
+    doc->lock_shared();
+    const size_t page = doc->findPdfPage(pdfPage);
+    doc->unlock_shared();
+    if (page == npos) {
+        return FS(_F("PDF page {1} (not in this document)") % static_cast<int64_t>(pdfPage + 1));
+    }
+    return FS(_F("Go to page {1}") % static_cast<int64_t>(page + 1));
+}
+}  // namespace
 
-    auto p = getPixelPosition();
-    auto q = this->getXournal()->getScrollHandling()->getPosition();
-    auto x = floor_cast<int>(p.x - q.x + rect.x1 * zoom);
-    auto y = floor_cast<int>(p.y - q.y + rect.y1 * zoom);
-    auto w = ceil_cast<int>((rect.x2 - rect.x1) * zoom);
-    auto h = ceil_cast<int>((rect.y2 - rect.y1) * zoom);
+auto XojPageView::pdfLinkAt(double x, double y) -> std::optional<PdfLinkHit> {
+    const size_t pdfPageNr = this->page->getPdfPageNr();
+    if (pdfPageNr == npos) {
+        return std::nullopt;
+    }
+    if (!this->pdfLinkCacheValid || this->pdfLinkCachePage != pdfPageNr) {
+        this->pdfLinkCache.clear();
+        auto pdfPage = this->xournal->getDocument()->getPdfDocument().getPage(pdfPageNr);
+        if (pdfPage) {
+            for (auto&& [rect, action]: pdfPage->getLinks()) {
+                if (auto dest = action->getDestination()) {
+                    this->pdfLinkCache.push_back({rect.x1, rect.y1, rect.x2, rect.y2, std::move(dest)});
+                }
+            }
+        }
+        this->pdfLinkCachePage = pdfPageNr;
+        this->pdfLinkCacheValid = true;
+    }
+    for (const auto& l: this->pdfLinkCache) {
+        if (l.x1 <= x && x <= l.x2 && l.y1 <= y && y <= l.y2) {
+            return l;
+        }
+    }
+    return std::nullopt;
+}
 
-    GdkRectangle canvasRect{x, y, w, h};
-    gtk_popover_set_pointing_to(GTK_POPOVER(popover), &canvasRect);
+void XojPageView::setPdfLinkHoverRect(std::optional<xoj::util::Rectangle<double>> rect) {
+    if (rect == this->pdfLinkHoverRect) {
+        return;
+    }
+    auto flag = [this](const xoj::util::Rectangle<double>& r) {
+        Range dirty(r);
+        dirty.addPadding(4 / getZoom());
+        flagDirtyRegion(dirty);
+    };
+    if (this->pdfLinkHoverRect) {
+        flag(*this->pdfLinkHoverRect);
+    }
+    this->pdfLinkHoverRect = rect;
+    if (rect) {
+        flag(*rect);
+    }
+}
 
-    return popover;
+void XojPageView::clearPdfLinkHover() {
+    setPdfLinkHoverRect(std::nullopt);
+    if (!this->pdfLinkHovered) {
+        return;
+    }
+    this->pdfLinkHovered = false;
+    this->xournal->getCursor()->setIsLinkHighlighted(false);
+    gtk_widget_set_tooltip_text(this->xournal->getWidget(), nullptr);
+}
+
+void XojPageView::updatePdfLinkHover(const PositionInputData& pos) {
+    const ToolType tt = this->xournal->getControl()->getToolHandler()->getToolType();
+    std::optional<PdfLinkHit> hit;
+    if (tt != TOOL_LINK && !this->textEditor && (followsPdfLinksOnClick(tt) || pos.isControlDown())) {
+        const double zoom = this->xournal->getZoom();
+        hit = pdfLinkAt(pos.x / zoom, pos.y / zoom);
+    }
+    if (!hit) {
+        clearPdfLinkHover();
+        return;
+    }
+    this->pdfLinkHovered = true;
+    this->xournal->getCursor()->setIsLinkHighlighted(true);
+    setPdfLinkHoverRect(xoj::util::Rectangle<double>(hit->x1, hit->y1, hit->x2 - hit->x1, hit->y2 - hit->y1));
+    std::string tip = pdfLinkTooltip(*hit->dest, this->xournal->getControl()->getDocument());
+    if (!followsPdfLinksOnClick(tt)) {
+        // Only Ctrl is down here: a plain click draws, so say how to follow the link
+        tip += "\n";
+        tip += _("Ctrl+click to follow");
+    }
+    const char* current = gtk_widget_get_tooltip_text(this->xournal->getWidget());
+    if (!current || tip != current) {
+        gtk_widget_set_tooltip_text(this->xournal->getWidget(), tip.c_str());
+    }
 }
 
 auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
@@ -1537,6 +1639,33 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
         cairo_rectangle(cr, bounds.x - 1.0 / zoom, bounds.y - 1.0 / zoom, bounds.width + 2.0 / zoom,
                         bounds.height + 2.0 / zoom);
         cairo_stroke(cr);
+    }
+
+    if (pdfLinkHoverRect && !currentSequenceDeviceId) {
+        // Hovered PDF link: a light tint of the selection colour with an underline, like a link on a web page
+        const auto& r = *pdfLinkHoverRect;
+        auto color = getSelectionColor();
+        const double pad = 2.0 / zoom;
+        const double x = r.x - pad, y = r.y - pad, w = r.width + 2 * pad, h = r.height + 2 * pad;
+        const double rad = std::min({3.0 / zoom, w / 2, h / 2});
+        cairo_save(cr);
+        cairo_set_dash(cr, nullptr, 0, 0);
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, x + w - rad, y + rad, rad, -M_PI / 2, 0);
+        cairo_arc(cr, x + w - rad, y + h - rad, rad, 0, M_PI / 2);
+        cairo_arc(cr, x + rad, y + h - rad, rad, M_PI / 2, M_PI);
+        cairo_arc(cr, x + rad, y + rad, rad, M_PI, 3 * M_PI / 2);
+        cairo_close_path(cr);
+        color.alpha = 0.14f;
+        gdk_cairo_set_source_rgba(cr, &color);
+        cairo_fill(cr);
+        color.alpha = 0.85f;
+        gdk_cairo_set_source_rgba(cr, &color);
+        cairo_set_line_width(cr, 1.5 / zoom);
+        cairo_move_to(cr, x + rad, y + h - 0.75 / zoom);
+        cairo_line_to(cr, x + w - rad, y + h - 0.75 / zoom);
+        cairo_stroke(cr);
+        cairo_restore(cr);
     }
 
     return true;

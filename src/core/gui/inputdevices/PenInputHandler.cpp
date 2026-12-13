@@ -333,6 +333,17 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
     }
 
     if (toolHandler->getToolType() == TOOL_HAND) {
+        if (!this->deviceClassPressed) {
+            // Hover feedback (PDF links) for the Hand tool too
+            auto* previous = getPageAtCurrentPosition(this->lastEvent);
+            auto* current = getPageAtCurrentPosition(event);
+            if (previous && previous != current) {
+                previous->clearHover(true);
+            }
+            if (current) {
+                current->updateHover(getInputDataRelativeToCurrentPage(current, event));
+            }
+        }
         this->updateLastEvent(event);
         if (this->deviceClassPressed) {
             this->handleScrollEvent(event);

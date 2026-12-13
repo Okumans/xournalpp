@@ -96,6 +96,7 @@ auto DrawingTypeComboToolButton::createItem(bool horizontal) -> xoj::util::Widge
     {  // Create prominent button
         GtkWidget* btn = gtk_toggle_button_new();
         data->button = GTK_BUTTON(btn);
+        gtk_widget_set_focus_on_click(btn, false);  // keep keyboard focus on the canvas
 
         auto it = std::find_if(entries->begin(), entries->end(), [](auto& e) {
             xoj::util::GVariantSPtr state(g_action_get_state(G_ACTION(e.gAction.get())), xoj::util::adopt);
@@ -110,6 +111,7 @@ auto DrawingTypeComboToolButton::createItem(bool horizontal) -> xoj::util::Widge
     // Create item
     GtkMenuButton* menubutton = GTK_MENU_BUTTON(gtk_menu_button_new());
     gtk_menu_button_set_popover(menubutton, GTK_WIDGET(data->popover));
+    gtk_widget_set_focus_on_click(GTK_WIDGET(menubutton), false);
     gtk_menu_button_set_direction(menubutton,
                                   horizontal ? GTK_ARROW_DOWN : GTK_ARROW_RIGHT);  // TODO: fix directions
 

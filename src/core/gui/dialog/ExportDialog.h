@@ -17,7 +17,8 @@
 #include <string>
 #include <vector>
 
-#include <gtk/gtk.h>  // for GtkDropDown, GtkWindow
+#include <adwaita.h>
+#include <gtk/gtk.h>  // for GtkWindow
 
 #include "gui/Builder.h"
 #include "util/raii/GtkWindowUPtr.h"
@@ -43,6 +44,11 @@ private:
 
     static void onSuccessCallback(ExportDialog* self);
 
+    /**
+     * @brief Check the custom range (if selected), show how many pages will be exported and enable/disable Export
+     */
+    void updateRange();
+
 private:
     xoj::util::GtkWindowUPtr window;
 
@@ -50,6 +56,7 @@ private:
     size_t pageCount = 0;
 
     bool confirmed = false;
+    bool hasPdfBackground = false;
     std::unique_ptr<ExportParameters> parameters;
     std::vector<std::string> pdfBackendIds;
 

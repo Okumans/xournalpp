@@ -6,8 +6,9 @@
 ## About this fork
 
 This is a development fork of [upstream Xournal++](https://github.com/xournalpp/xournalpp).
-It keeps the upstream application and documentation while focusing on
-keyboard-first quality-of-life improvements for writing and text editing,
+It runs on GTK 4.10+ and Libadwaita 1.4+ and keeps the upstream application and
+documentation while focusing on a simpler, keyboard-first interface,
+quality-of-life improvements for writing and text editing,
 rich-text formatting, and consistent PDF annotations, with a smaller PDF
 page-loading performance improvement. This fork is not an official Xournal++
 release; use the upstream
@@ -18,6 +19,12 @@ versions.
 
 Compared with the upstream `master` branch, this fork currently includes:
 
+- A port to GTK 4.10+ and Libadwaita 1.4+, with a native GTK 4 input pipeline,
+  a tile-cached canvas for low stroke latency, and an interactive end-to-end
+  test suite (`scripts/e2e/run-e2e.sh`).
+- A keyboard-first interface: the tools live in the header bar, every command is
+  one `Ctrl+K` away, and no shortcut needs a function key (see
+  [Keyboard-first interface](#keyboard-first-interface)).
 - Keyboard-first tool, page-navigation, undo/redo, and search shortcuts that
   are handled by the canvas without stealing one-letter shortcuts while typing
   in a text object.
@@ -45,10 +52,74 @@ Compared with the upstream `master` branch, this fork currently includes:
 - A modest PDF page-loading improvement through background scheduling and cache
   work.
 
-### Keyboard shortcuts
+### Keyboard-first interface
 
-Enable `ToolShortcuts` from `Plugin > Plugin Manager` before using the
-canvas-scoped shortcuts. The plugin is disabled by default.
+<img src="readme/keyboard-ui.png" width=100% title="Keyboard-first main window"/>
+
+- **One bar.** Undo and redo, the tool strip, then search, sidebar and the main
+  menu (☰) share the header bar. With the Text tool, the size dots turn into
+  the font (click to pick a family) with − and + for the size. The colors
+  float in a small card over the canvas. The status line shows the file name (with `•` when unsaved), the
+  current tool, color and size, a hint for what you are doing, and the page,
+  layer and zoom. Click the page counter to jump to a page.
+- **Command palette (`Ctrl+K`).** Type any part of a command name; loose
+  matches work (`prsntn` finds Presentation Mode). The first match is selected;
+  `Ctrl+N`/`Ctrl+P` (or `↓`/`↑`, `Ctrl+J`/`Ctrl+K`) move the selection and
+  `Enter` runs it. Recently used commands come first.
+- **Shortcut sheet (`Ctrl+?`, or `?` on the canvas).** Every shortcut, searchable.
+- **No function keys.** Window commands use `Ctrl`/`Ctrl+Shift`, and single keys
+  pick tools when no text box is being edited.
+
+<img src="readme/command-palette.png" width=49% title="Command palette"/> <img src="readme/shortcut-sheet.png" width=49% title="Shortcut sheet"/>
+
+| Action | Shortcut |
+| --- | --- |
+| Command palette | `Ctrl+K` |
+| Keyboard shortcuts | `Ctrl+?` (`?` outside text) |
+| Main menu | `Ctrl+Shift+M` |
+| Preferences | `Ctrl+,` |
+| Show or hide the toolbars | `Ctrl+.` |
+| Page sidebar | `Ctrl+\` |
+| Fullscreen | `Ctrl+Shift+F` |
+| Presentation mode | `Ctrl+Shift+Enter` |
+| Text font | `Ctrl+T` |
+| Go to page | `Ctrl+G` |
+| Previous / next page | `Ctrl+Page Up` / `Ctrl+Page Down` |
+
+Single keys, active whenever no text box is being edited:
+
+| Tool | Key | | Tool | Key |
+| --- | --- | --- | --- | --- |
+| Smart Select | `V` | | LaTeX | `M` |
+| Hand | `G` | | Image | `I` |
+| Pen | `P` | | Laser pointer | `L` |
+| Highlighter | `H` | | Rectangle | `R` |
+| Eraser | `E` | | Ellipse / circle | `O` |
+| Text | `T` | | Arrow | `A` |
+
+`1`–`0` pick the ten palette colors, `[` and `]` change the tool size (the
+font size with the Text tool), and `F` toggles shape fill. `P` also leaves
+rectangle, ellipse and arrow mode. While editing text, `Ctrl+.` and `Ctrl+,` stay
+superscript and subscript.
+
+The default "Keyboard" toolbar layout, color icons, a white A4-landscape dotted
+page, and a hidden sidebar are the starting setup. Other layouts are under
+`View › Toolbars` (or `Ctrl+K`, "toolbars"). Upgrading keeps an explicitly
+chosen layout and the menubar setting; only profiles still on the old default
+layout switch to Keyboard once. `View › Show Menubar` toggles the classic menubar.
+
+The colors float in a card at the left of the canvas; pages and zoom-to-fit keep
+clear of it, so the left margin stays writable. In `Ctrl+K`, recent files show
+their folder (search by folder name too), and task words such as "insert page",
+"reopen" and "save pdf" find the matching commands.
+
+### Optional Vim-style plugin shortcuts
+
+
+The `ToolShortcuts` plugin adds a Vim-flavoured set on top of the built-in
+keys. Enable it from `Plugin > Plugin Manager`; it is disabled by default. Some
+of its keys overlap the built-in ones (for example `I`), so enable it only if you
+prefer its mapping.
 
 The layout is intentionally inspired by familiar Vim keybindings: `I` enters
 text/insert mode, `V` enters visual-style selection, `L` activates the laser
@@ -89,9 +160,8 @@ files and copying text between Xournal++ text boxes.
 
 While editing text, use `Ctrl+U` for underline, `Ctrl+Shift+K` for strikethrough,
 `Ctrl+.` for superscript, and `Ctrl+,` for subscript. The existing
-`Ctrl+=` and `Ctrl+-` shortcuts continue to adjust font size. Existing customized
-toolbars can add the new buttons through toolbar customization; the commands are
-also available from the Tools menu. These edits are undoable through
+`Ctrl+=` and `Ctrl+-` shortcuts continue to adjust font size. The commands are
+also available from the Tools menu and the command palette. These edits are undoable through
 the normal text-edit history.
 
 <img src="readme/main.png" width=550px% title="Xournal++ on GNU/Linux"/>

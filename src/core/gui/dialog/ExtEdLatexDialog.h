@@ -41,8 +41,14 @@ private:
      */
     void openEditor();
 
+    /**
+     * @brief Reflect on the editor row whether the external editor is running.
+     */
+    void setEditorRunning(bool running);
+
 private:
     GtkButton* btContEdit;
+    AdwActionRow* editorRow;
     fs::path tempf;
     GCancellable* editorCancellable = nullptr;
 };

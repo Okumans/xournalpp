@@ -8,6 +8,7 @@
 #include "control/Control.h"           // for Control
 #include "gui/Builder.h"               // for Builder
 #include "gui/GladeSearchpath.h"       // for GladeSearchPath
+#include "util/i18n.h"                 // for _
 #include "util/glib_casts.h"           // for wrap_for_g_callback_v
 #include "util/raii/CStringWrapper.h"  // for OwnedCString
 
@@ -49,12 +50,11 @@ static guint prefixToIndex(URLPrefix prefix) {
 }
 
 static void okButtonClicked(GtkButton*, LinkDialog* dialog) { dialog->okButtonPressed(); }
-static void cancelButtonClicked(GtkButton*, LinkDialog* dialog) { dialog->cancelButtonPressed(); }
 static void layoutToggledLeft(GtkButton*, LinkDialog* dialog) { dialog->layoutToggled(TextAlignment::LEFT); };
 static void layoutToggledCenter(GtkButton*, LinkDialog* dialog) { dialog->layoutToggled(TextAlignment::CENTER); };
 static void layoutToggledRight(GtkButton*, LinkDialog* dialog) { dialog->layoutToggled(TextAlignment::RIGHT); };
 static void urlPrefixChangedClb(GObject* source, GParamSpec*, LinkDialog* dialog) {
-    dialog->urlPrefixChanged(GTK_DROP_DOWN(source));
+    dialog->urlPrefixChanged(ADW_COMBO_ROW(source));
 };
 
 LinkDialog::LinkDialog(Control* control, std::function<void(LinkDialog*)> callbackOK,
@@ -66,9 +66,11 @@ LinkDialog::LinkDialog(Control* control, std::function<void(LinkDialog*)> callba
     this->linkDialog.reset(GTK_WINDOW(builder.get(UI_DIALOG_NAME)));
 
     this->textInput = GTK_TEXT_VIEW(builder.get("inpLinkEditText"));
-    this->urlInput = GTK_ENTRY(builder.get("inpLinkEditURL"));
-    auto* okButton = GTK_BUTTON(builder.get("btOk"));
-    auto* cancelButton = GTK_BUTTON(builder.get("btCancel"));
+    this->urlInput = ADW_ENTRY_ROW(builder.get("inpLinkEditURL"));
+    this->destinationGroup = ADW_PREFERENCES_GROUP(builder.get("groupDestination"));
+    this->styleRow = ADW_EXPANDER_ROW(builder.get("rowTextStyle"));
+    this->windowTitle = ADW_WINDOW_TITLE(builder.get("windowTitle"));
+    this->okButton = GTK_BUTTON(builder.get("btOk"));
 
     this->fontButton = GTK_FONT_DIALOG_BUTTON(builder.get("btnFontChooser"));
 
@@ -76,17 +78,48 @@ LinkDialog::LinkDialog(Control* control, std::function<void(LinkDialog*)> callba
     this->layoutCenter = GTK_TOGGLE_BUTTON(builder.get("btnCenterLayout"));
     this->layoutRight = GTK_TOGGLE_BUTTON(builder.get("btnRightLayout"));
 
-    this->linkTypeChooser = GTK_DROP_DOWN(builder.get("cbLinkPrefix"));
+    this->linkTypeChooser = ADW_COMBO_ROW(builder.get("cbLinkPrefix"));
     this->urlPrefixChanged(this->linkTypeChooser);
 
     g_signal_connect(G_OBJECT(okButton), "clicked", xoj::util::wrap_for_g_callback_v<okButtonClicked>, this);
-    g_signal_connect(G_OBJECT(cancelButton), "clicked", xoj::util::wrap_for_g_callback_v<cancelButtonClicked>, this);
+
+    // Enter adds a line break in the text field: Ctrl+Enter inserts the link from there
+    auto* keys = gtk_event_controller_key_new();
+    g_signal_connect(keys, "key-pressed",
+                     G_CALLBACK(+[](GtkEventControllerKey*, guint key, guint, GdkModifierType state,
+                                    gpointer data) -> gboolean {
+                         if ((state & gtk_accelerator_get_default_mod_mask()) == GDK_CONTROL_MASK &&
+                             (key == GDK_KEY_Return || key == GDK_KEY_KP_Enter || key == GDK_KEY_ISO_Enter)) {
+                             static_cast<LinkDialog*>(data)->okButtonPressed();
+                             return true;
+                         }
+                         return false;
+                     }),
+                     this);
+    gtk_widget_add_controller(GTK_WIDGET(this->textInput), keys);
+
+    g_signal_connect_swapped(this->fontButton, "notify::font-desc", G_CALLBACK(+[](LinkDialog* self) { self->updateStyleSummary(); }),
+                             this);
+    this->updateStyleSummary();
+    gtk_window_set_focus(this->linkDialog.get(), GTK_WIDGET(this->textInput));
 
     g_signal_connect(G_OBJECT(layoutLeft), "clicked", xoj::util::wrap_for_g_callback_v<layoutToggledLeft>, this);
     g_signal_connect(G_OBJECT(layoutCenter), "clicked", xoj::util::wrap_for_g_callback_v<layoutToggledCenter>, this);
     g_signal_connect(G_OBJECT(layoutRight), "clicked", xoj::util::wrap_for_g_callback_v<layoutToggledRight>, this);
 
     g_signal_connect(G_OBJECT(linkTypeChooser), "notify::selected", G_CALLBACK(urlPrefixChangedClb), this);
+
+    // Typing or pasting a full address ("https://...") picks the matching link type
+    g_signal_connect_swapped(this->urlInput, "changed", G_CALLBACK(+[](LinkDialog* self) {
+                                 std::string url = gtk_editable_get_text(GTK_EDITABLE(self->urlInput));
+                                 URLPrefix prefix = self->identifyAndShortenURL(url);
+                                 if (prefix != URLPrefix::NONE) {
+                                     adw_combo_row_set_selected(self->linkTypeChooser, prefixToIndex(prefix));
+                                     gtk_editable_set_text(GTK_EDITABLE(self->urlInput), url.c_str());
+                                     gtk_editable_set_position(GTK_EDITABLE(self->urlInput), -1);
+                                 }
+                             }),
+                             this);
 }
 
 LinkDialog::~LinkDialog() { this->callbackCancel(); };
@@ -99,7 +132,14 @@ void LinkDialog::preset(XojFont font, std::string text, std::string url, TextAli
     gtk_text_view_set_buffer(this->textInput, textBuffer);
     URLPrefix prefix = this->identifyAndShortenURL(url);
     gtk_editable_set_text(GTK_EDITABLE(this->urlInput), url.c_str());
-    gtk_drop_down_set_selected(this->linkTypeChooser, prefixToIndex(prefix));
+    if (!text.empty()) {
+        gtk_window_set_focus(this->linkDialog.get(), GTK_WIDGET(this->urlInput));
+    }
+    // Editing an existing link
+    adw_window_title_set_title(this->windowTitle, _("Edit link"));
+    gtk_window_set_title(this->linkDialog.get(), _("Edit link"));
+    gtk_button_set_label(this->okButton, _("Apply"));
+    adw_combo_row_set_selected(this->linkTypeChooser, prefixToIndex(prefix));
     std::string fontName = font.getName() + " " + std::to_string(font.getSize());
     PangoFontDescription* fontDesc = pango_font_description_from_string(fontName.c_str());
     gtk_font_dialog_button_set_font_desc(this->fontButton, fontDesc);
@@ -110,7 +150,7 @@ void LinkDialog::preset(XojFont font, std::string text, std::string url, TextAli
 std::string LinkDialog::getText() { return this->linkText; }
 
 std::string LinkDialog::getURL() {
-    auto* selectedObj = GTK_STRING_OBJECT(gtk_drop_down_get_selected_item(this->linkTypeChooser));
+    auto* selectedObj = GTK_STRING_OBJECT(adw_combo_row_get_selected_item(this->linkTypeChooser));
     std::string res = selectedObj ? gtk_string_object_get_string(selectedObj) : "";
     if (res == "<custom>") {
         res = "";
@@ -137,8 +177,6 @@ void LinkDialog::okButtonPressed() {
     gtk_window_close(this->linkDialog.get());
 }
 
-void LinkDialog::cancelButtonPressed() { gtk_window_close(this->linkDialog.get()); }
-
 bool LinkDialog::isTextValid(const std::string& text) {
     return !std::all_of(text.begin(), text.end(), [](unsigned char c) { return std::isblank(c); });
 }
@@ -150,6 +188,23 @@ void LinkDialog::layoutToggled(TextAlignment layout) {
     gtk_toggle_button_set_active(this->layoutLeft, layout == TextAlignment::LEFT);
     gtk_toggle_button_set_active(this->layoutCenter, layout == TextAlignment::CENTER);
     gtk_toggle_button_set_active(this->layoutRight, layout == TextAlignment::RIGHT);
+    this->updateStyleSummary();
+}
+
+void LinkDialog::updateStyleSummary() {
+    std::string summary;
+    if (const PangoFontDescription* fontDesc = gtk_font_dialog_button_get_font_desc(this->fontButton)) {
+        auto font = xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(fontDesc));
+        summary = font.get();
+    }
+    const char* alignment = this->layout == TextAlignment::CENTER ? _("Center") :
+                            this->layout == TextAlignment::RIGHT  ? _("Align right") :
+                                                                    _("Align left");
+    if (!summary.empty()) {
+        summary += ", ";
+    }
+    summary += alignment;
+    adw_expander_row_set_subtitle(this->styleRow, summary.c_str());
 }
 
 TextAlignment LinkDialog::getLayout() { return this->layout; }
@@ -162,25 +217,28 @@ XojFont LinkDialog::getFont() {
     return XojFont();
 }
 
-void LinkDialog::urlPrefixChanged(GtkDropDown* eventSource) {
-    URLPrefix prefix = indexToPrefix(gtk_drop_down_get_selected(eventSource));
+void LinkDialog::urlPrefixChanged(AdwComboRow* eventSource) {
+    // AdwEntryRow has no placeholder: show the example in the group description instead
+    URLPrefix prefix = indexToPrefix(adw_combo_row_get_selected(eventSource));
+    const char* example = PLACEHOLDER_OTHER;
     switch (prefix) {
         case URLPrefix::NONE:
-            gtk_entry_set_placeholder_text(this->urlInput, PLACEHOLDER_OTHER);
+            example = PLACEHOLDER_OTHER;
             break;
         case URLPrefix::HTTP:
         case URLPrefix::HTTPS:
-            gtk_entry_set_placeholder_text(this->urlInput, PLACEHOLDER_HTTPS);
+            example = PLACEHOLDER_HTTPS;
             break;
         case URLPrefix::MAILTO:
-            gtk_entry_set_placeholder_text(this->urlInput, PLACEHOLDER_MAIL);
+            example = PLACEHOLDER_MAIL;
             break;
         case URLPrefix::FILE:
-            gtk_entry_set_placeholder_text(this->urlInput, PLACEHOLDER_FILE);
+            example = PLACEHOLDER_FILE;
             break;
         default:
             break;
     }
+    adw_preferences_group_set_description(this->destinationGroup, FC(_F("For example: {1}") % example));
 }
 
 URLPrefix LinkDialog::identifyAndShortenURL(std::string& url) {

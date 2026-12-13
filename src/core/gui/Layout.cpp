@@ -365,7 +365,7 @@ void Layout::computePrecalculated() {
         pc.paddingBottom += settings->getAddVerticalSpaceAmountBelow();
     }
 
-    pc.paddingLeft = XOURNAL_PADDING;
+    pc.paddingLeft = XOURNAL_PADDING + leftInset;
     pc.paddingRight = XOURNAL_PADDING;
     if (settings->getUnlimitedScrolling()) {
         pc.paddingLeft += round_cast<int>(gtk_adjustment_get_page_size(scrollHandling->getHorizontal()));
@@ -381,8 +381,10 @@ void Layout::computePrecalculated() {
 
 void Layout::recomputeCenteringPaddingUnsafe(int allocWidth, int allocHeight) {
     if (int w = getMinimalPixelWidthUnsafe(); w < allocWidth) {
-        // We have more space than needed: add padding to center the content
-        pc.horizontalCenteringPadding = (allocWidth - w) / 2;
+        // We have more space than needed: add padding to center the content. paddingLeft already reserves the
+        // floating palette's strip (leftInset); center the pages in the whole canvas and only push them right as far
+        // as needed to clear the palette, instead of centering them in the area right of it.
+        pc.horizontalCenteringPadding = std::max(0, (allocWidth - w - leftInset) / 2);
     } else {
         pc.horizontalCenteringPadding = 0;
     }
@@ -407,6 +409,14 @@ void Layout::recomputeCenteringPadding(int allocWidth, int allocHeight) {
     g.unlock();
     gtk_adjustment_set_upper(scrollHandling->getHorizontal(), width);
     gtk_adjustment_set_upper(scrollHandling->getVertical(), height);
+}
+
+void Layout::setLeftInset(int px) {
+    if (px == leftInset) {
+        return;
+    }
+    leftInset = px;
+    recalculate();
 }
 
 void Layout::recalculate() {

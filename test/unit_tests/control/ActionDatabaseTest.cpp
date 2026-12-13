@@ -66,6 +66,9 @@ void exploreMenu(GMenuModel* m) {
             EXPECT_TRUE(pos != 0);
             std::string prefix = value.substr(0, pos);
             std::string action = value.substr(pos + 1);
+            if (action == "command-palette" || action == "show-shortcuts") {
+                continue;  // window-local actions owned by MainWindow, not the ActionDatabase
+            }
             auto opta = Action_fromString(action);
             EXPECT_TRUE(opta) << "Invalid action name in menu: \"" << action << "\"";
             if (!opta) {

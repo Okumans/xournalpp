@@ -37,13 +37,13 @@ using std::string;
 
 constexpr auto const* DEFAULT_FONT = "Sans";
 constexpr auto DEFAULT_FONT_SIZE = 12;
-constexpr auto DEFAULT_TOOLBAR = "Portrait";
+constexpr auto DEFAULT_TOOLBAR = "Keyboard";
 
 /// Zoomstep value for Ctrl - and Zoom In and Out Button. Effect depends on dpi (REAL_PERCENTAGE_VALUE * zoom100Value)
 constexpr auto DEFAULT_ZOOM_STEP{10.};
 
 /// Zoomstep value for Ctrl-Scroll zooming. Effect depends on dpi (REAL_PERCENTAGE_VALUE * zoom100Value)
-constexpr auto DEFAULT_ZOOM_STEP_SCROLL{1.};
+constexpr auto DEFAULT_ZOOM_STEP_SCROLL{2.};
 
 #define SAVE_BOOL_PROP(var) xmlNode = saveProperty((const char*)#var, (var) ? "true" : "false", root)
 #define SAVE_STRING_PROP(var) xmlNode = saveProperty((const char*)#var, (var).empty() ? "" : (var).data(), root)
@@ -103,8 +103,9 @@ void Settings::loadDefault() {
 
     this->fullscreenActive = false;
 
-    this->showSidebar = true;
-    this->sidebarWidth = 150;
+    this->showSidebar = false;
+    this->sidebarWidth = 180;
+    this->sizeUnit = "cm";
     this->sidebarNumberingStyle = SidebarNumberingStyle::DEFAULT;
 
     this->showToolbar = true;
@@ -114,7 +115,7 @@ void Settings::loadDefault() {
 
     this->scrollbarOnLeft = false;
 
-    this->menubarVisible = true;
+    this->menubarVisible = false;
 
     this->autoloadMostRecent = false;
     this->autoloadPdfXoj = true;
@@ -205,9 +206,9 @@ void Settings::loadDefault() {
 
     this->pageRerenderThreshold = 5.0;
     this->pdfPageCacheSize = 10;
-    this->preloadPagesBefore = 3U;
+    this->preloadPagesBefore = 4U;
     this->preloadPagesAfter = 5U;
-    this->eagerPageCleanup = true;
+    this->eagerPageCleanup = false;
 
     this->selectionBorderColor = Colors::red;
     this->selectionMarkerColor = Colors::xopp_cornflowerblue;
@@ -218,7 +219,8 @@ void Settings::loadDefault() {
     this->backgroundColor = Colors::xopp_gainsboro02;
 
     // clang-format off
-	this->pageTemplateSettings.parse("xoj/template\ncopyLastPageSettings=true\nsize=595.275591x841.889764\nbackgroundType=lined\nbackgroundColor=#ffffff\n");
+	// A4 landscape, isometric dots on a white page.
+	this->pageTemplateSettings.parse("xoj/template\ncopyLastPageSize=false\ncopyLastPageSettings=true\nsize=841.889764x595.275591\nbackgroundType=isodotted\nbackgroundColor=#ffffff\n");
     // clang-format on
 
 #ifdef ENABLE_AUDIO
@@ -427,6 +429,8 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
         this->zoomGesturesEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("selectedToolbar")) == 0) {
         this->selectedToolbar = reinterpret_cast<const char*>(value);
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("keyboardLayoutMigrated")) == 0) {
+        this->keyboardLayoutMigrated = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("lastSavePath")) == 0) {
         this->lastSavePath = fs::path(xoj::util::utf8(value));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("lastOpenPath")) == 0) {
@@ -479,6 +483,8 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
         this->sidebarOnRight = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("scrollbarOnLeft")) == 0) {
         this->scrollbarOnLeft = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("headerBarMigrated")) == 0) {
+        this->headerBarMigrated = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("menubarVisible")) == 0) {
         this->menubarVisible = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("numColumns")) == 0) {
@@ -855,6 +861,7 @@ auto Settings::load() -> bool {
 
     if (!fs::exists(loadPath)) {
         g_warning("Settings file %s does not exist. Regenerating. ", loadPath.string().c_str());
+        this->keyboardLayoutMigrated = true;
         save();
     }
 
@@ -891,8 +898,24 @@ auto Settings::load() -> bool {
 
     xmlFreeDoc(doc);
 
+    if (!this->headerBarMigrated) {
+        // Upgrading to the header bar keeps the user's menubar choice: fresh profiles start without the menubar
+        // (see VIEW_MODE_STRUCT_DEFAULT); an existing one is left as saved (View > Show Menubar toggles it).
+        this->headerBarMigrated = true;
+    }
+
     loadButtonConfig();
     loadDeviceClasses();
+
+    if (!this->keyboardLayoutMigrated) {
+        // Only profiles still on upstream's default layout move to the Keyboard layout; an explicitly chosen layout
+        // is kept (all layouts stay one Ctrl+K "toolbars" away).
+        if (this->selectedToolbar.empty() || this->selectedToolbar == "Portrait") {
+            this->selectedToolbar = DEFAULT_TOOLBAR;
+        }
+        this->keyboardLayoutMigrated = true;
+        save();
+    }
 
     // This must be done before the color palette to ensure the color names are translated properly
 #ifdef _WIN32
@@ -1036,6 +1059,7 @@ void Settings::save() {
     SAVE_BOOL_PROP(zoomGesturesEnabled);
 
     SAVE_STRING_PROP(selectedToolbar);
+    SAVE_BOOL_PROP(keyboardLayoutMigrated);
 
     saveProperty("lastSavePath", char_cast(this->lastSavePath.u8string().c_str()), root);
     saveProperty("lastOpenPath", char_cast(this->lastOpenPath.u8string().c_str()), root);
@@ -1060,6 +1084,7 @@ void Settings::save() {
     SAVE_BOOL_PROP(sidebarOnRight);
     SAVE_BOOL_PROP(scrollbarOnLeft);
     SAVE_BOOL_PROP(menubarVisible);
+    SAVE_BOOL_PROP(headerBarMigrated);
     SAVE_BOOL_PROP(filepathShownInTitlebar);
     SAVE_BOOL_PROP(pageNumberShownInTitlebar);
     SAVE_INT_PROP(numColumns);

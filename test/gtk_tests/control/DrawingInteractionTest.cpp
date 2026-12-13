@@ -1,6 +1,7 @@
 #include <cmath>
 #include <iostream>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include <adwaita.h>
@@ -12,6 +13,9 @@
 
 #include "control/Control.h"
 #include "control/ToolHandler.h"
+#include "control/actions/ActionDatabase.h"
+#include "control/layer/LayerController.h"
+#include "control/ScrollHandler.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
 #include "control/tools/ArrowHandler.h"
@@ -29,10 +33,12 @@
 #include "gui/PdfFloatingToolbox.h"
 #include "gui/XournalView.h"
 #include "gui/XournalppCursor.h"
+#include "gui/inputdevices/BareKeyShortcuts.h"
 #include "gui/inputdevices/MouseInputHandler.h"
 #include "gui/inputdevices/PositionInputData.h"
 #include "gui/scroll/ScrollHandling.h"
 #include "gui/widgets/XournalWidget.h"
+#include "gui/toolbarMenubar/model/ColorPalette.h"
 #include "model/Document.h"
 #include "model/Stroke.h"
 #include "model/Text.h"
@@ -504,6 +510,117 @@ TEST_F(DrawingInteractionTest, heldSpaceAndWidthShortcutsPreserveTheTool) {
     view->onKeyPressEvent(key(GDK_KEY_bracketright));
     EXPECT_EQ(control->getToolHandler()->getSize(), std::min(int(size) + 1, int(TOOL_SIZE_VERY_THICK)));
     view->releaseSpacePan();
+}
+
+TEST_F(DrawingInteractionTest, bareKeysSelectToolsAndChangeDrawingState) {
+    auto* canvas = window->getXournal()->getWidget();
+    ASSERT_TRUE(gtk_widget_grab_focus(canvas));
+    auto* tools = control->getToolHandler();
+    const auto press = [&](guint keyval, GdkModifierType state = GdkModifierType(0)) {
+        return xoj::keys::handleBareKey(control.get(), keyval, state);
+    };
+    const std::pair<guint, ToolType> toolKeys[] = {
+            {GDK_KEY_v, TOOL_SMART_SELECT}, {GDK_KEY_g, TOOL_HAND}, {GDK_KEY_h, TOOL_HIGHLIGHTER},
+            {GDK_KEY_e, TOOL_ERASER}, {GDK_KEY_t, TOOL_TEXT}, {GDK_KEY_m, TOOL_LATEX},
+            {GDK_KEY_i, TOOL_IMAGE}, {GDK_KEY_l, TOOL_LASER_POINTER_PEN}, {GDK_KEY_p, TOOL_PEN},
+    };
+    for (const auto& [keyval, tool]: toolKeys) {
+        EXPECT_TRUE(press(keyval)) << keyval;
+        EXPECT_EQ(tools->getToolType(), tool);
+    }
+    EXPECT_FALSE(press(GDK_KEY_h, GDK_CONTROL_MASK));
+    EXPECT_FALSE(press(GDK_KEY_H, GDK_SHIFT_MASK));
+    EXPECT_EQ(tools->getToolType(), TOOL_PEN);
+
+    EXPECT_TRUE(press(GDK_KEY_r));
+    EXPECT_EQ(tools->getDrawingType(), DRAWING_TYPE_RECTANGLE);
+    EXPECT_TRUE(press(GDK_KEY_o));
+    EXPECT_EQ(tools->getDrawingType(), DRAWING_TYPE_ELLIPSE);
+    EXPECT_TRUE(press(GDK_KEY_a));
+    EXPECT_EQ(tools->getDrawingType(), DRAWING_TYPE_ARROW);
+    EXPECT_TRUE(press(GDK_KEY_p));
+    EXPECT_EQ(tools->getDrawingType(), DRAWING_TYPE_DEFAULT);
+
+    const auto& palette = control->getPalette();
+    for (guint i = 0; i < 10; ++i) {
+        EXPECT_TRUE(press(GDK_KEY_0 + (i + 1) % 10));
+        EXPECT_EQ(tools->getColorMaskAlpha(), palette.getColorAt(i % palette.size()).getColor());
+    }
+    tools->setSize(TOOL_SIZE_VERY_FINE);
+    EXPECT_TRUE(press(GDK_KEY_bracketleft));
+    EXPECT_EQ(tools->getSize(), TOOL_SIZE_VERY_FINE);
+    EXPECT_TRUE(press(GDK_KEY_bracketright));
+    EXPECT_EQ(tools->getSize(), TOOL_SIZE_FINE);
+    tools->setSize(TOOL_SIZE_VERY_THICK);
+    EXPECT_TRUE(press(GDK_KEY_bracketright));
+    EXPECT_EQ(tools->getSize(), TOOL_SIZE_VERY_THICK);
+
+    const bool wasFilled = tools->getFill() != -1;
+    EXPECT_TRUE(press(GDK_KEY_f));
+    EXPECT_NE(tools->getFill() != -1, wasFilled);
+    EXPECT_TRUE(press(GDK_KEY_f));
+    EXPECT_EQ(tools->getFill() != -1, wasFilled);
+}
+
+TEST_F(DrawingInteractionTest, bareQuestionMarkDispatchesTheOptionalShortcutSheetAction) {
+    auto* view = window->getXournal();
+    ASSERT_TRUE(gtk_widget_grab_focus(view->getWidget()));
+    auto* actions = G_ACTION_MAP(window->getWindow());
+    g_action_map_remove_action(actions, "show-shortcuts");
+    EXPECT_FALSE(view->onKeyPressEvent(key(GDK_KEY_question, GDK_SHIFT_MASK)));
+    bool activated = false;
+    auto* action = g_simple_action_new("show-shortcuts", nullptr);
+    g_signal_connect(action, "activate", G_CALLBACK(+[](GSimpleAction*, GVariant*, gpointer data) {
+                         *static_cast<bool*>(data) = true;
+                     }),
+                     &activated);
+    g_action_map_add_action(actions, G_ACTION(action));
+    g_object_unref(action);
+
+    EXPECT_TRUE(view->onKeyPressEvent(key(GDK_KEY_question, GDK_SHIFT_MASK)));
+    EXPECT_TRUE(activated);
+    g_action_map_remove_action(actions, "show-shortcuts");
+}
+
+TEST_F(DrawingInteractionTest, bareKeysRespectTextAndSearchFocus) {
+    auto* view = window->getXournal();
+    ASSERT_TRUE(gtk_widget_grab_focus(view->getWidget()));
+    auto* pageView = view->getViewFor(0);
+    ASSERT_TRUE(view->onKeyPressEvent(key(GDK_KEY_t)));
+    pageView->onButtonPressEvent(pos(120, 120));
+    pageView->onButtonReleaseEvent(pos(120, 120));
+    ASSERT_NE(control->getTextEditor(), nullptr);
+    EXPECT_FALSE(xoj::keys::handleBareKey(control.get(), GDK_KEY_p, GdkModifierType(0)));
+    EXPECT_STREQ(gtk_label_get_text(GTK_LABEL(window->get("statusHint"))), "Esc finish · Ctrl+B bold");
+    view->onKeyPressEvent(key(GDK_KEY_Escape));
+    ASSERT_EQ(control->getTextEditor(), nullptr);
+
+    control->getActionDatabase()->fireActivateAction(Action::SEARCH);
+    EXPECT_FALSE(xoj::keys::handleBareKey(control.get(), GDK_KEY_p, GdkModifierType(0)));
+    EXPECT_EQ(control->getToolHandler()->getToolType(), TOOL_TEXT);
+}
+
+TEST_F(DrawingInteractionTest, statusLineReportsToolPageLayerAndZoom) {
+    auto* view = window->getXournal();
+    ASSERT_TRUE(gtk_widget_grab_focus(view->getWidget()));
+    ASSERT_TRUE(view->onKeyPressEvent(key(GDK_KEY_g)));
+    EXPECT_STREQ(gtk_label_get_text(GTK_LABEL(window->get("statusTool"))), "Hand");
+    EXPECT_STREQ(gtk_label_get_text(GTK_LABEL(window->get("statusHint"))), "Drag to pan");
+    EXPECT_STREQ(gtk_button_get_label(GTK_BUTTON(window->get("statusPage"))), "Page 1 of 1");
+
+    auto* zoom = control->getZoomControl();
+    zoom->setZoom(zoom->getZoom100Value() * 1.25);
+    EXPECT_STREQ(gtk_button_get_label(GTK_BUTTON(window->get("statusZoom"))), "125%");
+
+    control->getActionDatabase()->fireActivateAction(Action::NEW_PAGE_AFTER);
+    control->getScrollHandler()->scrollToPage(1);
+    EXPECT_STREQ(gtk_button_get_label(GTK_BUTTON(window->get("statusPage"))), "Page 2 of 2");
+
+    auto* layerBox = gtk_widget_get_first_child(window->get("statusLayer"));
+    auto* layerMenu = GTK_MENU_BUTTON(gtk_widget_get_first_child(layerBox));
+    auto* layerName = GTK_LABEL(gtk_menu_button_get_child(layerMenu));
+    control->getLayerController()->setCurrentLayerName("Notes");
+    EXPECT_STREQ(gtk_label_get_text(layerName), "Notes");
 }
 
 TEST_F(DrawingInteractionTest, pdfColorControlsDoNotChangeTheSelectedTool) {

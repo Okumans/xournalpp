@@ -9,15 +9,20 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import e2elib  # noqa: E402
 from e2elib import Session, run_scenario  # noqa: E402
 
-SCENARIO_MODULES = ["scenarios_core", "scenarios_tools", "scenarios_input", "scenarios_fork"]
+SCENARIO_MODULES = ["scenarios_core", "scenarios_tools", "scenarios_input", "scenarios_fork", "scenarios_ux",
+                    "scenarios_keys", "scenarios_dialogs_latex", "scenarios_dialogs_small",
+                    "scenarios_dialogs_prefs", "scenarios_dialogs_misc", "scenarios_papercolor",
+                    "scenarios_print", "scenarios_pdflinks"]
 
 
 def srt_time(s: float) -> str:
@@ -131,6 +136,98 @@ def compare(a: Path, b: Path) -> int:
     return 1 if diffs else 0
 
 
+def default_jobs() -> int:
+    """Parallel sessions: each runs its own compositor + app, so stay well below the core count."""
+    env = os.environ.get("XOPP_E2E_JOBS")
+    if env:
+        return max(1, int(env))
+    return max(1, min(4, (os.cpu_count() or 2) // 2))
+
+
+def previous_timings(art: Path) -> dict:
+    """Scenario durations of the last run (to balance the shards); empty if there is none."""
+    try:
+        return {r["name"]: r["seconds"] for r in json.loads((art / "results.json").read_text())["results"]}
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def make_shards(names, jobs, timings):
+    """Longest-first greedy split into `jobs` shards of similar total duration (unknown scenarios count 10 s)."""
+    shards = [[] for _ in range(jobs)]
+    load = [0.0] * jobs
+    for n in sorted(names, key=lambda n: -timings.get(n, 10.0)):
+        k = load.index(min(load))
+        shards[k].append(n)
+        load[k] += timings.get(n, 10.0)
+    order = {n: i for i, n in enumerate(names)}
+    return [sorted(sh, key=order.get) for sh in shards if sh]
+
+
+def run_shards(a, art: Path, shards, tag="") -> list:
+    """Run each shard in its own runner process (own compositor, bus and app) and merge the results."""
+    procs = []
+    lock = threading.Lock()
+
+    def pump(k, proc):
+        for line in proc.stdout:
+            if line.startswith("[e2e] ") or line.startswith("        "):
+                with lock:
+                    print(f"[{k}] {line}", end="", flush=True)
+
+    threads = []
+    for k, names in enumerate(shards):
+        out = art / "shards" / f"{tag}{k}"
+        names_file = art / "shards" / f"{tag}{k}.txt"
+        names_file.parent.mkdir(parents=True, exist_ok=True)
+        names_file.write_text("\n".join(names) + "\n")
+        cmd = [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--build-dir", a.build_dir,
+               "--src-dir", a.src_dir or "", "--out", str(out), "--no-video", "--allow-fail", "--jobs", "1",
+               "--names-file", str(names_file), "--fps", str(a.fps)]
+        if a.inject:
+            cmd += ["--inject", a.inject]
+        if a.renderer:
+            cmd += ["--renderer", a.renderer]
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        procs.append(proc)
+        th = threading.Thread(target=pump, args=(k, proc), daemon=True)
+        th.start()
+        threads.append(th)
+    for proc, th in zip(procs, threads):
+        proc.wait()
+        th.join()
+
+    merged = {}
+    for k in range(len(shards)):
+        out = art / "shards" / f"{tag}{k}"
+        for sub in ("shots", "work"):
+            src = out / sub
+            if src.exists():
+                (art / sub).mkdir(exist_ok=True)
+                for child in src.iterdir():
+                    dest = art / sub / child.name
+                    if dest.exists():
+                        shutil.rmtree(dest)
+                    shutil.move(str(child), str(dest))
+        try:
+            data = json.loads((out / "results.json").read_text())["results"]
+        except (OSError, ValueError, KeyError):
+            data = []
+        for r in data:
+            merged[r["name"]] = r
+        for missing in set(shards[k]) - {r["name"] for r in data}:
+            merged[missing] = {"name": missing, "group": "?", "status": "ERROR", "seconds": 0.0, "checks": [],
+                               "shots": [], "notes": [],
+                               "error": f"shard {k} did not report this scenario; see {out / 'cage.log'}"}
+    return [merged[n] for shard in shards for n in shard if n in merged]
+
+
+def as_result(d) -> SimpleNamespace:
+    return SimpleNamespace(name=d["name"], group=d["group"], status=d["status"], seconds=d["seconds"],
+                           checks=d["checks"], shots=[tuple(x) for x in d["shots"]], error=d.get("error"),
+                           notes=d.get("notes", []), t_start=0.0, t_end=0.0)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--build-dir")
@@ -145,6 +242,11 @@ def main():
     ap.add_argument("--allow-fail", action="store_true", help="exit 0 even if scenarios FAIL (ERRORs still fail)")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--compare", nargs=2, metavar=("A.json", "B.json"))
+    ap.add_argument("-j", "--jobs", type=int, default=None,
+                    help="parallel sessions (default: XOPP_E2E_JOBS or min(4, cores/2)); video needs --jobs 1")
+    ap.add_argument("--no-retry", action="store_true",
+                    help="parallel runs: do not re-run failed scenarios alone to tell load flakes from failures")
+    ap.add_argument("--names-file", default=None, help=argparse.SUPPRESS)  # exact scenario list (shard workers)
     a = ap.parse_args()
     if a.compare:
         sys.exit(compare(*a.compare))
@@ -153,6 +255,9 @@ def main():
         if (HERE / f"{m}.py").exists():
             importlib.import_module(m)
     sel = [s for s in e2elib.SCENARIOS if not a.filter or re.search(a.filter, s[0]) or re.search(a.filter, s[1])]
+    if a.names_file:
+        wanted = set(Path(a.names_file).read_text().split())
+        sel = [s for s in sel if s[0] in wanted]
     if a.list:
         for n, g, _ in sel:
             print(f"{g:6} {n}")
@@ -162,10 +267,16 @@ def main():
         sys.exit(2)
 
     build = Path(a.build_dir).resolve()
-    art = Path(a.out) if a.out else build / "e2e-artifacts"
+    art = Path(a.out).resolve() if a.out else build / "e2e-artifacts"
+    timings = previous_timings(art)
     if art.exists():
         shutil.rmtree(art)
     art.mkdir(parents=True)
+
+    jobs = a.jobs if a.jobs is not None else default_jobs()
+    jobs = max(1, min(jobs, len(sel)))
+    if jobs > 1:
+        return finish_parallel(a, build, art, sel, jobs, timings)
 
     sess = Session(build, art, video=not a.no_video, fps=a.fps, renderer=a.renderer, inject=a.inject)
     results = []
@@ -188,17 +299,54 @@ def main():
     mp4, gif = (None, None)
     if not a.no_video:
         mp4, gif = build_video(art, results)
+    report(a, build, art, results, mp4, gif)
+
+
+def report(a, build: Path, art: Path, results, mp4=None, gif=None, extra=""):
     meta = {"when": time.strftime("%Y-%m-%d %H:%M:%S"), "build": str(build), "renderer": a.renderer or "default"}
     (art / "results.json").write_text(json.dumps({"meta": meta, "results": [
         {"name": r.name, "group": r.group, "status": r.status, "seconds": round(r.seconds, 2), "checks": r.checks,
          "shots": r.shots, "error": r.error, "notes": r.notes} for r in results]}, indent=1))
     write_gallery(art, results, meta, mp4, gif)
-    table = summary_table(results)
+    table = summary_table(results) + extra
     (art / "summary.txt").write_text(table + "\n")
     print("\n" + table)
     print(f"\nartifacts: {art}\n  gallery: {art / 'index.html'}\n  video:   {mp4}\n  gif:     {gif}")
     bad = [r for r in results if r.status == "ERROR" or (r.status == "FAIL" and not a.allow_fail)]
     sys.exit(1 if bad else 0)
+
+
+def finish_parallel(a, build: Path, art: Path, sel, jobs: int, timings):
+    names = [n for n, _, _ in sel]
+    shards = make_shards(names, jobs, timings)
+    if not a.no_video:
+        print("[e2e] parallel run: no video (use --jobs 1 for the recording)", flush=True)
+    t0 = time.monotonic()
+    print(f"[e2e] {len(names)} scenarios in {len(shards)} parallel sessions "
+          f"({', '.join(str(len(s)) for s in shards)})", flush=True)
+    results = [as_result(d) for d in run_shards(a, art, shards)]
+    wall = time.monotonic() - t0
+
+    extra = ""
+    failed = [r.name for r in results if r.status in ("FAIL", "ERROR")]
+    if failed and not a.no_retry:
+        # Many scenarios are timing sensitive; run the failures again, one at a time, to tell load flakes apart.
+        print(f"[e2e] re-running {len(failed)} failed scenario(s) alone", flush=True)
+        retry = {d["name"]: d for d in run_shards(a, art, [failed], tag="retry-")}
+        flaky = []
+        for i, r in enumerate(results):
+            again = retry.get(r.name)
+            if again and again["status"] == "PASS":
+                again = dict(again)
+                again["notes"] = list(again.get("notes", [])) + ["failed in the parallel run, passed alone"]
+                results[i] = as_result(again)
+                flaky.append(r.name)
+            elif again:
+                results[i] = as_result(again)
+        if flaky:
+            extra = "\nFLAKY under parallel load (failed in parallel, passed alone): " + ", ".join(flaky)
+    extra += f"\nwall time {wall:.0f}s with {len(shards)} sessions"
+    report(a, build, art, results, extra=extra)
 
 
 if __name__ == "__main__":

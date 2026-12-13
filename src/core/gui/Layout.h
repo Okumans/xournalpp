@@ -88,6 +88,10 @@ public:
     /// recalculate and resize Layout
     void recalculate();
 
+    /// Width (px) at the left edge covered by a floating panel (the color card): pages and zoom-to-fit keep clear of it.
+    void setLeftInset(int px);
+    [[nodiscard]] int getLeftInset() const { return leftInset; }
+
     /**
      * Recompute the centering paddings (to center the content if the allocation is too big)
      * @params the size of the GtkAllocation of the GtkXournal instance - or -1 for computation from the GtkAdjustments
@@ -197,6 +201,7 @@ private:
     std::vector<size_t> previouslyVisiblePages;  ///< indexes of pages with XojPageView::isVisible() == true
 
     PreCalculated pc{};
+    int leftInset = 0;
 
     /// Used to have only one call when zooming in/out
     enum class DelayStatus { NO_DELAY, DELAY, MUST_RUN_AFTER } delayUpdate = DelayStatus::NO_DELAY;

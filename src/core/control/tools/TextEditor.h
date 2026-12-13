@@ -299,6 +299,13 @@ private:
 
     bool needImReset = false;
     bool mouseDown = false;
+    /// After a double/triple click, a drag extends the selection by whole words/paragraphs from the clicked one.
+    struct MultiClickAnchor {
+        SelectType type;
+        int start;  ///< char offsets of the word/paragraph that was clicked
+        int end;
+    };
+    std::optional<MultiClickAnchor> multiClickAnchor;
     bool cursorOverwrite = false;
     bool cursorVisible = false;
 

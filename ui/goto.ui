@@ -1,60 +1,59 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <interface>
   <requires lib="gtk" version="4.10" />
+  <requires lib="libadwaita" version="1.4" />
   <object class="GtkAdjustment" id="adjustment1">
+    <property name="lower">1</property>
     <property name="upper">100</property>
+    <property name="value">1</property>
     <property name="step-increment">1</property>
-    <property name="page-increment">1</property>
+    <property name="page-increment">10</property>
   </object>
-  <object class="GtkWindow" id="gotoDialog">
+  <object class="AdwWindow" id="gotoDialog">
     <property name="default-widget">btOk</property>
-    <property name="title" translatable="1">Go to Page</property>
-    <property name="resizable">0</property>
+    <property name="title" translatable="1">Go to page</property>
     <property name="modal">1</property>
     <property name="destroy-with-parent">1</property>
-    <property name="child">
-      <object class="GtkBox" id="dialog-main-box">
-        <property name="margin-start">10</property>
-        <property name="margin-end">10</property>
-        <property name="margin-top">10</property>
-        <property name="margin-bottom">10</property>
-        <property name="orientation">vertical</property>
-        <property name="spacing">2</property>
+    <property name="default-width">380</property>
+    <child>
+      <object class="GtkShortcutController">
         <child>
-          <object class="GtkBox" id="hbox1">
-            <child>
-              <object class="GtkSpinButton" id="spinPage">
-                <property name="hexpand">1</property>
-                <property name="name">spinPage</property>
-                <property name="focusable">1</property>
-                <property name="text">0</property>
-                <property name="adjustment">adjustment1</property>
-              </object>
-            </child>
-            <child>
-              <object class="GtkLabel" id="label1">
-                <property name="label" translatable="1">Go to page</property>
-              </object>
-            </child>
+          <object class="GtkShortcut">
+            <property name="trigger">Escape</property>
+            <property name="action">action(window.close)</property>
           </object>
         </child>
-        <child>
-          <object class="GtkBox" id="buttonBox">
-            <property name="halign">end</property>
-            <property name="spacing">4</property>
-            <property name="homogeneous">1</property>
-            <child>
+      </object>
+    </child>
+    <property name="content">
+      <object class="AdwToolbarView">
+        <child type="top">
+          <object class="AdwHeaderBar">
+            <property name="show-start-title-buttons">0</property>
+            <property name="show-end-title-buttons">0</property>
+            <property name="title-widget">
+              <object class="AdwWindowTitle">
+                <property name="title" translatable="1">Go to page</property>
+              </object>
+            </property>
+            <child type="start">
               <object class="GtkButton" id="btCancel">
                 <property name="label" translatable="1">Cancel</property>
-                <property name="name">btCancel</property>
-                <property name="focusable">1</property>
-                <property name="receives-default">1</property>
+                <property name="action-name">window.close</property>
+              </object>
+            </child>
+            <child type="end">
+              <object class="GtkButton" id="btOk">
+                <property name="label" translatable="1">Go</property>
+                <style>
+                  <class name="suggested-action" />
+                </style>
                 <child>
                   <object class="GtkShortcutController">
                     <property name="scope">managed</property>
                     <child>
                       <object class="GtkShortcut">
-                        <property name="trigger">Escape</property>
+                        <property name="trigger">&lt;Control&gt;Return|&lt;Control&gt;KP_Enter</property>
                         <property name="action">signal(activate)</property>
                       </object>
                     </child>
@@ -62,16 +61,30 @@
                 </child>
               </object>
             </child>
+          </object>
+        </child>
+        <property name="content">
+          <object class="GtkBox">
+            <property name="orientation">vertical</property>
+            <property name="valign">center</property>
+            <property name="vexpand">1</property>
+            <property name="margin-start">18</property>
+            <property name="margin-end">18</property>
+            <property name="margin-top">12</property>
+            <property name="margin-bottom">18</property>
             <child>
-              <object class="GtkButton" id="btOk">
-                <property name="label" translatable="1">Ok</property>
-                <property name="name">btOk</property>
-                <property name="focusable">1</property>
-                <property name="receives-default">1</property>
+              <object class="AdwPreferencesGroup">
+                <child>
+                  <object class="AdwSpinRow" id="spinPage">
+                    <property name="title" translatable="1">Page number</property>
+                    <property name="adjustment">adjustment1</property>
+                    <property name="numeric">1</property>
+                  </object>
+                </child>
               </object>
             </child>
           </object>
-        </child>
+        </property>
       </object>
     </property>
   </object>

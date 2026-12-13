@@ -91,13 +91,10 @@ public:
 
     void setPageInfo(size_t currentPage, size_t pageCount, size_t pdfpage);
 
-    [[maybe_unused]] void removeColorToolItem(AbstractToolItem* it);
-    void addColorToolItem(std::unique_ptr<ColorToolItem> it);
 
     ToolbarModel* getModel();
 
     const std::vector<std::unique_ptr<AbstractToolItem>>& getToolItems() const;
-    const std::vector<std::unique_ptr<ColorToolItem>>& getColorToolItems() const;
 
     Control* getControl();
 

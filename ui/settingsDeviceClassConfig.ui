@@ -1,22 +1,18 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <interface>
   <requires lib="gtk" version="4.10" />
-  <object class="GtkBox" id="deviceClassBox">
-    <property name="name">deviceClassGrid</property>
+  <requires lib="libadwaita" version="1.4" />
+  <object class="GtkListBox" id="deviceClassBox">
+    <property name="selection-mode">none</property>
     <property name="valign">start</property>
-    <property name="hexpand">1</property>
+    <property name="hexpand">True</property>
+    <style>
+      <class name="boxed-list" />
+    </style>
     <child>
-      <object class="GtkLabel" id="labelDevice">
-        <property name="name">labelDevice</property>
-        <property name="hexpand">1</property>
-        <property name="xalign">0</property>
-      </object>
-    </child>
-    <child>
-      <object class="GtkDropDown" id="cbDeviceClass">
-        <property name="name">cbDeviceClass</property>
-        <property name="halign">end</property>
-        <property name="selected">0</property>
+      <object class="AdwComboRow" id="cbDeviceClass">
+        <property name="title" translatable="yes">Device class</property>
+        <property name="use-markup">False</property>
         <property name="model">
           <object class="GtkStringList">
             <items>
@@ -28,13 +24,6 @@
             </items>
           </object>
         </property>
-      </object>
-    </child>
-    <child>
-      <object class="GtkButton" id="btnApply">
-        <property name="label" translatable="1">Apply</property>
-        <property name="focusable">1</property>
-        <property name="receives-default">1</property>
       </object>
     </child>
   </object>
