@@ -68,15 +68,15 @@ def build_video(art: Path, results, sess_start_offset: float = 0.0):
 def write_gallery(art: Path, results, meta, mp4, gif):
     css = """body{font:14px system-ui,sans-serif;margin:24px;background:#16181d;color:#e6e6e6}
     table{border-collapse:collapse;width:100%}td,th{padding:6px 10px;border-bottom:1px solid #333;text-align:left;vertical-align:top}
-    .PASS{color:#4ade80}.FAIL{color:#f87171}.ERROR{color:#fbbf24}.SKIP{color:#9ca3af}
+    .PASS{color:#4ade80}.FLAKY{color:#facc15}.FAIL{color:#f87171}.ERROR{color:#fbbf24}.SKIP{color:#9ca3af}
     .card{background:#1f2229;border-radius:8px;padding:12px;margin:16px 0}
     .shots img{height:170px;margin:4px;border:1px solid #444;border-radius:4px}
     code,pre{background:#0d0f12;padding:2px 5px;border-radius:3px;white-space:pre-wrap}a{color:#7cc4ff}h1,h2{font-weight:600}"""
-    n = {k: sum(1 for r in results if r.status == k) for k in ("PASS", "FAIL", "ERROR", "SKIP")}
+    n = {k: sum(1 for r in results if r.status == k) for k in ("PASS", "FLAKY", "FAIL", "ERROR", "SKIP")}
     out = [f"<!doctype html><meta charset=utf-8><title>Xournal++ E2E</title><style>{css}</style>",
            f"<h1>Xournal++ interactive E2E</h1><p>{html.escape(meta['when'])} &middot; build <code>{html.escape(meta['build'])}</code>"
            f" &middot; renderer <code>{html.escape(meta['renderer'])}</code></p>",
-           f"<p><b class=PASS>{n['PASS']} pass</b> &middot; <b class=FAIL>{n['FAIL']} fail</b> &middot; "
+           f"<p><b class=PASS>{n['PASS']} pass</b> &middot; <b class=FLAKY>{n['FLAKY']} flaky</b> &middot; <b class=FAIL>{n['FAIL']} fail</b> &middot; "
            f"<b class=ERROR>{n['ERROR']} error</b> &middot; <b class=SKIP>{n['SKIP']} skip</b></p>"]
     if mp4:
         out.append(f'<video src="{mp4.name}" controls width="960"></video>')
@@ -113,9 +113,9 @@ def summary_table(results) -> str:
     for r in results:
         ok = sum(1 for c in r.checks if c["ok"])
         lines.append(f"{r.name.ljust(w)}  {r.group.ljust(6)}  {r.status.ljust(6)}  {f'{ok}/{len(r.checks)}'.ljust(6)}  {r.seconds:5.1f}s")
-    n = {k: sum(1 for r in results if r.status == k) for k in ("PASS", "FAIL", "ERROR", "SKIP")}
+    n = {k: sum(1 for r in results if r.status == k) for k in ("PASS", "FLAKY", "FAIL", "ERROR", "SKIP")}
     lines.append("-" * (w + 34))
-    lines.append(f"TOTAL {len(results)}: PASS={n['PASS']} FAIL={n['FAIL']} ERROR={n['ERROR']} SKIP={n['SKIP']}")
+    lines.append(f"TOTAL {len(results)}: PASS={n['PASS']} FLAKY={n['FLAKY']} FAIL={n['FAIL']} ERROR={n['ERROR']} SKIP={n['SKIP']}")
     return "\n".join(lines)
 
 
@@ -246,6 +246,8 @@ def main():
                     help="parallel sessions (default: XOPP_E2E_JOBS or min(4, cores/2)); video needs --jobs 1")
     ap.add_argument("--no-retry", action="store_true",
                     help="parallel runs: do not re-run failed scenarios alone to tell load flakes from failures")
+    ap.add_argument("--fail-on-flaky", action="store_true",
+                    help="exit non-zero if a scenario failed in the parallel run and only passed on the solo retry (FLAKY)")
     ap.add_argument("--names-file", default=None, help=argparse.SUPPRESS)  # exact scenario list (shard workers)
     a = ap.parse_args()
     if a.compare:
@@ -312,7 +314,8 @@ def report(a, build: Path, art: Path, results, mp4=None, gif=None, extra=""):
     (art / "summary.txt").write_text(table + "\n")
     print("\n" + table)
     print(f"\nartifacts: {art}\n  gallery: {art / 'index.html'}\n  video:   {mp4}\n  gif:     {gif}")
-    bad = [r for r in results if r.status == "ERROR" or (r.status == "FAIL" and not a.allow_fail)]
+    bad = [r for r in results if r.status == "ERROR" or (r.status == "FAIL" and not a.allow_fail)
+           or (r.status == "FLAKY" and a.fail_on_flaky)]
     sys.exit(1 if bad else 0)
 
 
@@ -338,13 +341,16 @@ def finish_parallel(a, build: Path, art: Path, sel, jobs: int, timings):
             again = retry.get(r.name)
             if again and again["status"] == "PASS":
                 again = dict(again)
+                again["status"] = "FLAKY"  # visible in the summary/gallery, but not fatal unless --fail-on-flaky
                 again["notes"] = list(again.get("notes", [])) + ["failed in the parallel run, passed alone"]
                 results[i] = as_result(again)
                 flaky.append(r.name)
             elif again:
                 results[i] = as_result(again)
         if flaky:
-            extra = "\nFLAKY under parallel load (failed in parallel, passed alone): " + ", ".join(flaky)
+            extra = "\nFLAKY (failed in the parallel run, passed alone): " + ", ".join(flaky)
+            if a.fail_on_flaky:
+                extra += "\n--fail-on-flaky: flaky scenarios count as failures"
     extra += f"\nwall time {wall:.0f}s with {len(shards)} sessions"
     report(a, build, art, results, extra=extra)
 
