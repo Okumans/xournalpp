@@ -304,7 +304,8 @@ void Control::saveSettings() {
     gint width = gtk_widget_get_width(GTK_WIDGET(getGtkWindow()));
     gint height = gtk_widget_get_height(GTK_WIDGET(getGtkWindow()));
 
-    if (!this->win->isMaximized()) {
+    // Sizes are 0 when the window was never realized/mapped: do not persist a degenerate size
+    if (!this->win->isMaximized() && width > 0 && height > 0) {
         this->settings->setMainWndSize(width, height);
     }
     this->settings->setMainWndMaximized(this->win->isMaximized());
@@ -2395,7 +2396,8 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
                                    }
                                    bool safeToClose = response == DISCARD;
                                    execAfter(safeToClose);
-                               });
+                               },
+                               SAVE);
     } else {
         if (allowDestroy) {
             this->closeDocument();

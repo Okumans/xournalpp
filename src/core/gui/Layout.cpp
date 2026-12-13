@@ -10,6 +10,7 @@
 #include <glib-object.h>  // for G_CALLBACK, g_signal_connect
 
 #include "control/Control.h"            // for Control
+#include "control/zoom/ZoomControl.h"   // for ZoomControl
 #include "control/settings/Settings.h"  // for Settings
 #include "gui/LayoutMapper.h"           // for LayoutMapper, GridPosition
 #include "gui/PageView.h"               // for XojPageView
@@ -51,10 +52,8 @@ Layout::Layout(XournalView* view, ScrollHandling* scrollHandling): view(view), s
      * etc. were not drawn at all until the stroke was finished, because their overlay mask is clipped to
      * XojPageView::getVisiblePart(), which is empty for "invisible" pages.
      */
-    g_signal_connect(scrollHandling->getHorizontal(), "changed",
-                     xoj::util::wrap_for_g_callback_v<horizontalScrollChanged>, this);
-    g_signal_connect(scrollHandling->getVertical(), "changed",
-                     xoj::util::wrap_for_g_callback_v<horizontalScrollChanged>, this);
+    g_signal_connect(scrollHandling->getHorizontal(), "changed", xoj::util::wrap_for_g_callback_v<boundsChanged>, this);
+    g_signal_connect(scrollHandling->getVertical(), "changed", xoj::util::wrap_for_g_callback_v<boundsChanged>, this);
 }
 
 static inline void afterMove(Layout* layout, GtkWidget* w) {
@@ -63,6 +62,16 @@ static inline void afterMove(Layout* layout, GtkWidget* w) {
 }
 
 void Layout::horizontalScrollChanged(GtkAdjustment*, Layout* layout) {
+    if (layout->delayUpdate == DelayStatus::NO_DELAY) {
+        afterMove(layout, layout->view->getWidget());
+    } else {
+        layout->delayUpdate = DelayStatus::MUST_RUN_AFTER;
+    }
+}
+
+void Layout::boundsChanged(GtkAdjustment*, Layout* layout) {
+    // Same refresh as after a scroll, but without maybeAddLastPage(): a mere resize/zoom/relayout (which also emits
+    // "changed", possibly from within a page insertion) must not append pages. That is only done when the user scrolls.
     if (layout->delayUpdate == DelayStatus::NO_DELAY) {
         afterMove(layout, layout->view->getWidget());
     } else {
@@ -417,6 +426,8 @@ void Layout::setLeftInset(int px) {
     }
     leftInset = px;
     recalculate();
+    // The fit-width zoom reserves the inset: it must follow the floating palette showing/hiding
+    view->getControl()->getZoomControl()->updateZoomFitValue();
 }
 
 void Layout::recalculate() {

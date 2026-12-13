@@ -55,6 +55,9 @@ file (GLOB_RECURSE test-units-sources
   unit_tests/*.cpp
   main.cpp
 )
+# Redirects XDG_*_HOME to a temporary directory so that running the binary directly never touches the real user config
+set(test-xdg-isolation-source "${CMAKE_CURRENT_SOURCE_DIR}/xdg_isolation.cpp")
+list(APPEND test-units-sources "${test-xdg-isolation-source}")
 
 # Define test-units target
 add_executable (test-units EXCLUDE_FROM_ALL ${test-units-sources})
@@ -70,6 +73,7 @@ target_include_directories(test-units PRIVATE "${PROJECT_BINARY_DIR}/test")
 file (GLOB_RECURSE test-gtk-sources
         gtk_tests/*.cpp
         )
+list(APPEND test-gtk-sources "${test-xdg-isolation-source}")
 
 # Define test-gtk-integration target
 add_executable (test-gtk-integration EXCLUDE_FROM_ALL ${test-gtk-sources})
@@ -84,6 +88,7 @@ target_include_directories(test-gtk-integration PRIVATE "${PROJECT_BINARY_DIR}/t
 # Hence, set the timeout to 30s (default 5s)
 include(GoogleTest)
 # Tests create a real Control, which loads and saves settings.xml: never let them touch the user's own config.
+# xdg_isolation.cpp does the same for binaries that are run directly (without ctest); ctest's own variables stay as a fallback.
 set(TEST_XDG_ROOT "${CMAKE_CURRENT_BINARY_DIR}/test-xdg")
 file(MAKE_DIRECTORY "${TEST_XDG_ROOT}/config" "${TEST_XDG_ROOT}/data" "${TEST_XDG_ROOT}/cache")
 list(APPEND TEST_ENV_VARS

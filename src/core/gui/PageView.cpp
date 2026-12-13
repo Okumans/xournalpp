@@ -1283,6 +1283,8 @@ auto XojPageView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
 }
 
 void XojPageView::rerenderPage(bool sizeChanged) {
+    // The background (PDF document, PDF page, page type...) may have changed: forget the cached PDF links
+    this->pdfLinkCacheValid = false;
     this->rerenderComplete = true;
     this->sizeChanged = sizeChanged;
     this->xournal->getControl()->getScheduler()->addRerenderPage(this);

@@ -148,7 +148,7 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
         GtkEventController* keys = gtk_event_controller_key_new();
         gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_BUBBLE);
         g_signal_connect(keys, "key-pressed",
-                         G_CALLBACK(+[](GtkEventControllerKey*, guint keyval, guint, GdkModifierType state,
+                         G_CALLBACK(+[](GtkEventControllerKey*, guint keyval, guint keycode, GdkModifierType state,
                                         gpointer self) -> gboolean {
                              auto* win = static_cast<MainWindow*>(self);
                              if (!win->focusIsOnToolChrome()) {
@@ -166,7 +166,7 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
                                  win->focusCanvas();
                                  return true;
                              }
-                             if (xoj::keys::handleBareKey(win->control, keyval, state, true)) {
+                             if (xoj::keys::handleBareKey(win->control, keyval, state, true, keycode)) {
                                  win->focusCanvas();
                                  return true;
                              }
@@ -177,7 +177,7 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
     }
     g_signal_connect(get("floatingPalette"), "notify::visible", G_CALLBACK(+[](GObject*, GParamSpec*, gpointer self) {
                          auto* win = static_cast<MainWindow*>(self);
-                         Util::execInUiThread([win]() { win->updateCanvasInset(); });
+                         win->execInUiThreadSafe([win]() { win->updateCanvasInset(); });
                      }),
                      this);
 
@@ -241,9 +241,9 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
         gtk_window_unmaximize(GTK_WINDOW(this->window));
     }
 
-    Util::execInUiThread([=]() {
+    execInUiThreadSafe([this]() {
         // Execute after the window is visible, else the check won't work
-        control->setShowMenubar(control->getSettings()->isMenubarVisible());
+        this->control->setShowMenubar(this->control->getSettings()->isMenubarVisible());
     });
 
     // Drag and Drop (external files, textures, or text)
@@ -284,7 +284,28 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
 
 GMenuModel* MainWindow::getMenuModel() const { return menubar->getModel(); }
 
+void MainWindow::execInUiThreadSafe(std::function<void()> callback) {
+    Util::execInUiThread([alive = std::weak_ptr<bool>(aliveToken), callback = std::move(callback)]() {
+        if (alive.lock()) {
+            callback();
+        }
+    });
+}
+
 MainWindow::~MainWindow() {
+    // Expire pending UI-thread callbacks and detach handlers that carry `this`: the GtkWindow itself is only
+    // destroyed later, in ~GladeGui, and its signals must not reach this object any more.
+    aliveToken.reset();
+    if (this->window) {
+        g_signal_handlers_disconnect_by_data(this->window, this);
+        g_signal_handlers_disconnect_by_data(this->window, this->control);
+        if (this->splitView) {
+            g_signal_handlers_disconnect_by_data(this->splitView, this);
+        }
+        if (GtkWidget* palette = GTK_WIDGET(gtk_builder_get_object(getBuilder(), "floatingPalette"))) {
+            g_signal_handlers_disconnect_by_data(palette, this);
+        }
+    }
     if (this->revealCanvasTimeoutId != 0) {
         g_source_remove(this->revealCanvasTimeoutId);
     }
@@ -617,7 +638,7 @@ void MainWindow::initHeaderBar() {
                              return;
                          }
                          auto* win = static_cast<MainWindow*>(self);
-                         Util::execInUiThread([w, win]() {
+                         win->execInUiThreadSafe([w, win]() {
                              GtkWidget* placeholder = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
                              gtk_widget_set_visible(placeholder, false);
                              gtk_window_set_titlebar(GTK_WINDOW(w), placeholder);
@@ -648,7 +669,7 @@ void MainWindow::initHeaderBar() {
              +[](GSimpleAction*, GVariant*, gpointer self) {
                  auto* win = static_cast<MainWindow*>(self);
                  gtk_widget_set_visible(GTK_WIDGET(win->headerBar), true);
-                 Util::execInUiThread([win]() { gtk_menu_button_popup(GTK_MENU_BUTTON(win->get("primaryMenuButton"))); });
+                 win->execInUiThreadSafe([win]() { gtk_menu_button_popup(GTK_MENU_BUTTON(win->get("primaryMenuButton"))); });
              },
              nullptr, nullptr, nullptr, {}},
     };
@@ -660,7 +681,7 @@ void MainWindow::initHeaderBar() {
 }
 
 void MainWindow::focusCanvasAfterLoad() {
-    Util::execInUiThread([this]() {
+    execInUiThreadSafe([this]() {
         if (!this->xournal || control->getTextEditor() || (commandPalette && commandPalette->isOpen())) {
             return;
         }
@@ -697,13 +718,13 @@ void MainWindow::openCommandPalette() {
     } else {
         // Chrome hidden (fullscreen/presentation): show the header bar long enough to anchor the palette.
         gtk_widget_set_visible(GTK_WIDGET(headerBar), true);
-        Util::execInUiThread([this]() { commandPalette->open(); });
+        execInUiThreadSafe([this]() { commandPalette->open(); });
     }
 }
 
 void MainWindow::openShortcutSheet() {
     gtk_widget_set_visible(GTK_WIDGET(headerBar), true);
-    Util::execInUiThread([this]() { shortcutSheet->open(); });
+    execInUiThreadSafe([this]() { shortcutSheet->open(); });
 }
 
 void MainWindow::setDocumentTitle(const std::string& title, const std::string& subtitle) {
@@ -825,7 +846,7 @@ void MainWindow::loadToolbar(ToolbarData* d) {
                             TOOLBAR_DEFINITIONS[i].horizontal);
     }
     updateToolStripPlacement();
-    Util::execInUiThread([this]() { updateCanvasInset(); });
+    execInUiThreadSafe([this]() { updateCanvasInset(); });
 
     this->floatingToolbox->flagRecalculateSizeRequired();
 }

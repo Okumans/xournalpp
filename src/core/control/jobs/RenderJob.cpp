@@ -1,10 +1,13 @@
 #include "RenderJob.h"
 
+#include <memory>   // for shared_ptr
 #include <mutex>    // for mutex
 #include <utility>  // for move
 #include <vector>   // for vector
 
 #include <cairo.h>  // for cairo_create, cairo_destroy, cairo_...
+#include <glib-object.h>  // for GWeakRef
+#include <gtk/gtk.h>  // for GtkWidget
 
 #include "control/Control.h"            // for Control
 #include "control/ToolEnums.h"          // for TOOL_PLAY_OBJECT
@@ -19,6 +22,7 @@
 #include "util/Rectangle.h"             // for Rectangle
 #include "util/Util.h"                  // for execInUiThread
 #include "util/raii/CairoWrappers.h"    // for CairoSurfaceSPtr, CairoSPtr
+#include "util/raii/GObjectSPtr.h"       // for GObjectSPtr
 #include "util/safe_casts.h"            // for strict_cast, as_signed, as_si...
 #include "view/DocumentView.h"          // for DocumentView
 #include "view/Mask.h"                  // for Mask
@@ -44,6 +48,16 @@ auto RenderJob::getSource() -> void* { return this->view; }
 bool RenderJob::isPreload() const { return this->preloadGeneration.has_value(); }
 
 std::optional<std::uint64_t> RenderJob::getPreloadGeneration() const { return this->preloadGeneration; }
+
+/// Thread-safe weak reference to a widget, to be resolved in the UI thread
+static auto makeWidgetRef(GtkWidget* widget) -> std::shared_ptr<GWeakRef> {
+    auto* ref = new GWeakRef;
+    g_weak_ref_init(ref, widget);
+    return {ref, [](GWeakRef* r) {
+                g_weak_ref_clear(r);
+                delete r;
+            }};
+}
 
 void RenderJob::rerenderRectangle(Rectangle<double> const& rect) {
     Range maskRange(rect);
@@ -88,7 +102,12 @@ void RenderJob::run() {
         }
         if (sizeChanged) {
             // We do not have any control on what portion of the widget needs to be redrawn. Redraw it all.
-            Util::execInUiThread([w = view->xournal->getWidget()]() { gtk_xournal_repaint(w); });
+            Util::execInUiThread([w = makeWidgetRef(view->xournal->getWidget())]() {
+                if (xoj::util::GObjectSPtr<GtkWidget> widget{static_cast<GtkWidget*>(g_weak_ref_get(w.get())),
+                                                             xoj::util::adopt}) {
+                    gtk_xournal_repaint(widget.get());
+                }
+            });
         } else {
             repaintPage();
         }
@@ -102,7 +121,13 @@ void RenderJob::run() {
 }
 
 static void repaintWidgetArea(GtkWidget* widget, int x1, int y1, int x2, int y2) {
-    Util::execInUiThread([=]() { gtk_xournal_repaint_area(widget, x1, y1, x2, y2); });
+    // The callback runs later, in the UI thread: the widget may have been destroyed (document/window closed) by then
+    Util::execInUiThread([w = makeWidgetRef(widget), x1, y1, x2, y2]() {
+        if (xoj::util::GObjectSPtr<GtkWidget> widget{static_cast<GtkWidget*>(g_weak_ref_get(w.get())),
+                                                     xoj::util::adopt}) {
+            gtk_xournal_repaint_area(widget.get(), x1, y1, x2, y2);
+        }
+    });
 }
 
 void RenderJob::repaintPage() const { repaintPageArea(0, 0, view->getWidth(), view->getHeight()); }

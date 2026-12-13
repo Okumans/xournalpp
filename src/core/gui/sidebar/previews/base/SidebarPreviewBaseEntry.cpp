@@ -36,6 +36,29 @@ SidebarPreviewBaseEntry::SidebarPreviewBaseEntry(SidebarPreviewBase* sidebar, co
                      this);
     gtk_widget_add_controller(this->button.get(), GTK_EVENT_CONTROLLER(leftClick));
 
+    // Enter/Space on the focused thumbnail does what a primary click does
+    GtkEventController* keys = gtk_event_controller_key_new();
+    g_signal_connect(keys, "key-pressed",
+                     G_CALLBACK(+[](GtkEventControllerKey*, guint keyval, guint, GdkModifierType state,
+                                    gpointer self) -> gboolean {
+                         if (state & gtk_accelerator_get_default_mod_mask()) {
+                             return false;
+                         }
+                         switch (keyval) {
+                             case GDK_KEY_Return:
+                             case GDK_KEY_KP_Enter:
+                             case GDK_KEY_ISO_Enter:
+                             case GDK_KEY_space:
+                             case GDK_KEY_KP_Space:
+                                 static_cast<SidebarPreviewBaseEntry*>(self)->mouseButtonPressCallback();
+                                 return true;
+                             default:
+                                 return false;
+                         }
+                     }),
+                     this);
+    gtk_widget_add_controller(this->button.get(), keys);
+
     // Right click selects and opens the context popover menu
     GtkGesture* rightClick = gtk_gesture_click_new();
     gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(rightClick), GDK_BUTTON_SECONDARY);

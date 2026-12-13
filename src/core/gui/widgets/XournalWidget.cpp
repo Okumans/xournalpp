@@ -46,6 +46,9 @@ static void gtk_xournal_measure(GtkWidget* widget, GtkOrientation orientation, i
 static void gtk_xournal_size_allocate(GtkWidget* widget, int width, int height, int baseline);
 static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot);
 static void gtk_xournal_dispose(GObject* object);
+static void gtk_xournal_unmap(GtkWidget* widget);
+static void gtk_xournal_css_changed(GtkWidget* widget, GtkCssStyleChange* change);
+static void gtk_xournal_system_setting_changed(GtkWidget* widget, GtkSystemSetting setting);
 
 static void gtk_xournal_set_property(GObject* object, guint prop_id, const GValue* value, GParamSpec* pspec);
 static void gtk_xournal_get_property(GObject* object, guint prop_id, GValue* value, GParamSpec* pspec);
@@ -61,8 +64,23 @@ struct GtkXournalTileCache {
     double scrollX = 0;
     double scrollY = 0;
     bool fullRepaint = false;
+    // Everything but the canvas content (pages, strokes...) that the canvas painting depends on. The tiles are
+    // thrown away when it changes, as nothing reports those changes through the damage API.
+    struct PaintInputs {
+        bool showPageShadow = false;
+        uint32_t borderColor = 0;
+        uint32_t backgroundColor = 0;
+        bool operator==(const PaintInputs& o) const = default;
+    } paintInputs;
     xoj::util::CairoRegionSPtr damage{cairo_region_create(), xoj::util::adopt};
-    std::vector<xoj::util::GObjectSPtr<GdkTexture>> tiles;
+    using TileRef = xoj::util::GObjectSPtr<GdkTexture>;
+    std::vector<TileRef> tiles;
+
+    /// Forget the cached tiles: the next frame goes through the single-node path
+    void invalidate() {
+        tiles.clear();
+        fullRepaint = true;
+    }
 };
 
 struct GtkXournalPerfState {
@@ -236,6 +254,9 @@ static void gtk_xournal_class_init(GtkXournalClass* cptr) {
     widget_class->measure = gtk_xournal_measure;
     widget_class->size_allocate = gtk_xournal_size_allocate;
     widget_class->snapshot = gtk_xournal_snapshot;
+    widget_class->unmap = gtk_xournal_unmap;
+    widget_class->css_changed = gtk_xournal_css_changed;
+    widget_class->system_setting_changed = gtk_xournal_system_setting_changed;
 
     G_OBJECT_CLASS(cptr)->dispose = gtk_xournal_dispose;
 
@@ -258,8 +279,12 @@ auto gtk_xournal_get_visible_area(GtkWidget* widget, const XojPageView* p) -> xo
 
     GtkXournal* xournal = GTK_XOURNAL(widget);
 
-    GtkAdjustment* vadj = xournal->scrollHandling->getVertical();
-    GtkAdjustment* hadj = xournal->scrollHandling->getHorizontal();
+    // The widget can outlive its XournalView (and be disposed) while the window is being torn down
+    GtkAdjustment* vadj = xournal->vadjustment;
+    GtkAdjustment* hadj = xournal->hadjustment;
+    if (!xournal->view || !vadj || !hadj) {
+        return nullptr;
+    }
 
     GdkRectangle r2;
     r2.x = static_cast<int>(gtk_adjustment_get_value(hadj));
@@ -316,10 +341,11 @@ static void gtk_xournal_measure(GtkWidget* widget, GtkOrientation orientation, i
                                 int* natural, int* minimum_baseline, int* natural_baseline) {
     g_return_if_fail(GTK_IS_XOURNAL(widget));
     GtkXournal* xournal = GTK_XOURNAL(widget);
-    g_return_if_fail(xournal->layout);
 
-    const int size = (orientation == GTK_ORIENTATION_HORIZONTAL) ? xournal->layout->getMinimalPixelWidth() :
-                                                                   xournal->layout->getMinimalPixelHeight();
+    // No layout (or no view to compute it) once the widget has been detached from its XournalView
+    const int size = !xournal->layout || !xournal->view ? 0 :
+                     (orientation == GTK_ORIENTATION_HORIZONTAL)  ? xournal->layout->getMinimalPixelWidth() :
+                                                                    xournal->layout->getMinimalPixelHeight();
     if (minimum) {
         *minimum = size;
     }
@@ -359,7 +385,7 @@ static void gtk_xournal_size_allocate(GtkWidget* widget, int width, int height, 
         gtk_adjustment_set_page_size(xournal->vadjustment, height);
     }
 
-    if (auto* layout = gtk_xournal_get_layout(widget)) {
+    if (auto* layout = gtk_xournal_get_layout(widget); layout && xournal->view) {
         layout->recomputeCenteringPadding(width, height);
     }
 }
@@ -387,8 +413,14 @@ static void gtk_xournal_draw_shadow(GtkXournal* xournal, cairo_t* cr, int left, 
 }
 
 void gtk_xournal_repaint(GtkWidget* widget) {
-    GTK_XOURNAL(widget)->tileCache->fullRepaint = true;
-    gtk_widget_queue_draw(widget);
+    g_return_if_fail(widget != nullptr);
+    g_return_if_fail(GTK_IS_XOURNAL(widget));
+
+    // The tile cache is gone once the widget is disposed: nothing left to repaint
+    if (auto* cache = GTK_XOURNAL(widget)->tileCache) {
+        cache->fullRepaint = true;
+        gtk_widget_queue_draw(widget);
+    }
 }
 
 void gtk_xournal_repaint_area(GtkWidget* widget, int x1, int y1, int x2, int y2) {
@@ -401,7 +433,7 @@ void gtk_xournal_repaint_area(GtkWidget* widget, int x1, int y1, int x2, int y2)
     }
 
     GtkXournal* xournal = GTK_XOURNAL(widget);
-    if (!xournal->hadjustment || !xournal->vadjustment) {
+    if (!xournal->hadjustment || !xournal->vadjustment || !xournal->tileCache) {
         return;
     }
     const double x = gtk_adjustment_get_value(xournal->hadjustment);
@@ -519,7 +551,8 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
     auto* xournal = GTK_XOURNAL(widget);
     const int width = gtk_widget_get_width(widget);
     const int height = gtk_widget_get_height(widget);
-    if (width <= 0 || height <= 0 || !xournal->hadjustment || !xournal->vadjustment) {
+    if (width <= 0 || height <= 0 || !xournal->hadjustment || !xournal->vadjustment || !xournal->view ||
+        !xournal->layout || !xournal->tileCache) {
         return;
     }
 
@@ -540,13 +573,28 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
     const double scrollY = gtk_adjustment_get_value(xournal->vadjustment);
     auto& cache = *xournal->tileCache;
     auto damage = std::exchange(cache.damage, xoj::util::CairoRegionSPtr{cairo_region_create(), xoj::util::adopt});
-    const bool fullRepaint = std::exchange(cache.fullRepaint, false);
-    const auto& recolor = xournal->view->getControl()->getSettings()->getRecolorParameters();
+    bool fullRepaint = std::exchange(cache.fullRepaint, false);
+    const auto* settings = xournal->view->getControl()->getSettings();
+    const auto& recolor = settings->getRecolorParameters();
 
-    bool integerScale = true;
+    // The tiles are only reusable if the painting inputs that never go through the damage API are unchanged
+    // (e.g. the settings dialog toggling page shadows queues a plain redraw, possibly in the same frame as damage).
+    const GtkXournalTileCache::PaintInputs paintInputs{settings->isShowPageShadow(),
+                                                       static_cast<uint32_t>(settings->getBorderColor()),
+                                                       static_cast<uint32_t>(settings->getBackgroundColor())};
+    if (!(paintInputs == cache.paintInputs)) {
+        cache.paintInputs = paintInputs;
+        fullRepaint = true;
+    }
+
+    // Sampling a fractionally scaled surface through integer tiles blurs. Take the tile path only when the surface
+    // scale is known (GTK >= 4.12) and equals the widget's integer scale factor.
+    bool integerScale = false;
 #if GTK_CHECK_VERSION(4, 12, 0)
     if (auto* native = gtk_widget_get_native(widget)) {
-        integerScale = gdk_surface_get_scale(gtk_native_get_surface(native)) == scale;
+        if (auto* surface = gtk_native_get_surface(native)) {
+            integerScale = gdk_surface_get_scale(surface) == scale;
+        }
     }
 #endif
 
@@ -589,12 +637,43 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
             perf->frame.pages = pages;
         }
 
+        auto needsRaster = [&](const GtkXournalTileCache::TileRef& tile, const cairo_rectangle_int_t& rect) {
+            return !tile || cairo_region_contains_rectangle(damage.get(), &rect) != CAIRO_REGION_OVERLAP_OUT;
+        };
+
+        // Replaying a recording costs the same whatever the clip. When several tiles are stale (typically the first
+        // damaged frame after a full repaint emptied the cache), replay it once into a flat raster and cut the
+        // tiles out of that instead of replaying it for every tile.
+        size_t staleTiles = 0;
+        {
+            auto tile = cache.tiles.begin();
+            for (int y = 0; y < height; y += tileSize) {
+                for (int x = 0; x < width; x += tileSize, ++tile) {
+                    const cairo_rectangle_int_t rect{x, y, std::min(tileSize, width - x),
+                                                     std::min(tileSize, height - y)};
+                    staleTiles += needsRaster(*tile, rect);
+                }
+            }
+        }
+        xoj::util::CairoSurfaceSPtr flat;
+        cairo_surface_t* source = recording.get();
+        if (staleTiles > 1) {
+            flat.reset(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width * scale, height * scale), xoj::util::adopt);
+            cairo_surface_set_device_scale(flat.get(), scale, scale);
+            auto* flatCr = cairo_create(flat.get());
+            cairo_set_source_surface(flatCr, recording.get(), 0, 0);
+            cairo_paint(flatCr);
+            cairo_destroy(flatCr);
+            cairo_surface_flush(flat.get());
+            source = flat.get();
+        }
+
         auto tile = cache.tiles.begin();
         for (int y = 0; y < height; y += tileSize) {
             for (int x = 0; x < width; x += tileSize, ++tile) {
                 const cairo_rectangle_int_t rect{x, y, std::min(tileSize, width - x), std::min(tileSize, height - y)};
-                if (!*tile || cairo_region_contains_rectangle(damage.get(), &rect) != CAIRO_REGION_OVERLAP_OUT) {
-                    tile->reset(rasterizeTile(recording.get(), rect, scale), xoj::util::adopt);
+                if (needsRaster(*tile, rect)) {
+                    tile->reset(rasterizeTile(source, rect, scale), xoj::util::adopt);
                     if (perf) {
                         ++perf->frame.texturesUpdated;
                         perf->frame.rasterPixels += static_cast<gint64>(rect.width) * rect.height * scale * scale;
@@ -612,6 +691,29 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
     if (perf) {
         perf->frame.snapshotEndUs = g_get_monotonic_time();
     }
+}
+
+// Anything that may change how the canvas looks without going through the damage API invalidates the tiles.
+static void gtk_xournal_invalidate_tiles(GtkWidget* widget) {
+    if (auto* cache = GTK_XOURNAL(widget)->tileCache) {
+        cache->invalidate();
+    }
+}
+
+static void gtk_xournal_unmap(GtkWidget* widget) {
+    // Do not keep up to a screenful of textures around while the canvas is hidden
+    gtk_xournal_invalidate_tiles(widget);
+    GTK_WIDGET_CLASS(gtk_xournal_parent_class)->unmap(widget);
+}
+
+static void gtk_xournal_css_changed(GtkWidget* widget, GtkCssStyleChange* change) {
+    gtk_xournal_invalidate_tiles(widget);
+    GTK_WIDGET_CLASS(gtk_xournal_parent_class)->css_changed(widget, change);
+}
+
+static void gtk_xournal_system_setting_changed(GtkWidget* widget, GtkSystemSetting setting) {
+    gtk_xournal_invalidate_tiles(widget);
+    GTK_WIDGET_CLASS(gtk_xournal_parent_class)->system_setting_changed(widget, setting);
 }
 
 static void gtk_xournal_dispose(GObject* object) {

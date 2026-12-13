@@ -163,13 +163,57 @@ def smart_select_click_follows(t):
             str(frame_diff(canvas(home), canvas(jumped))))
 
 
+def click_uri_link(t):
+    """Click the URI link; returns the frame from before the click and whether the confirmation dialog showed up."""
+    t.key("g")
+    t.park_pointer()
+    before = t.settle(timeout=2, quiet=0.3)
+    t.click(*t.pt(*URI_SPOT))
+    shown = t.wait_for(lambda: frame_diff(before, t.frame()) > 8000, 6, 0.15)
+    return before, bool(shown)
+
+
 @scenario("pdflinks.uri_opens_in_default_app", "pdf")
 def uri_opens_in_default_app(t):
-    """A click on a web link hands the URI to the desktop's handler for it."""
+    """A link with an unknown scheme asks first; confirming ("Open") hands the URI to the desktop's handler."""
     out = register_uri_handler(t)
     start(t)
-    t.key("g")
-    t.click(*t.pt(*URI_SPOT))
+    before, shown = click_uri_link(t)
+    t.snap("confirm")
+    t.check(shown, "a click on a non-web link asks for confirmation")
+    time.sleep(1.0)
+    t.check(not out.exists(), "the handler has not run before the user confirms",
+            repr(out.read_text() if out.exists() else None))
+    t.key("Tab")                                 # focus: Cancel (default) -> Open
+    t.key("Return")
     ok = t.wait_for(lambda: out.exists() and out.read_text() == URI, 8)
-    t.check(bool(ok), "the link's URI is opened with the default handler",
+    t.check(bool(ok), "confirming opens the link's URI with the default handler",
+            repr(out.read_text() if out.exists() else None))
+    after = t.settle(timeout=3, quiet=0.3)
+    t.check(frame_diff(before, after) < 4000, "the confirmation is gone afterwards",
+            str(frame_diff(before, after)))
+
+
+@scenario("pdflinks.uri_cancel_does_not_open", "pdf")
+def uri_cancel_does_not_open(t):
+    """Escape (and the Cancel button) dismiss the confirmation without launching anything."""
+    out = register_uri_handler(t)
+    start(t)
+    before, shown = click_uri_link(t)
+    t.check(shown, "a click on a non-web link asks for confirmation")
+    t.key("Escape")
+    after = t.settle(timeout=3, quiet=0.3)
+    t.snap("escaped")
+    t.check(frame_diff(before, after) < 4000, "Escape closes the confirmation", str(frame_diff(before, after)))
+    time.sleep(1.5)
+    t.check(not out.exists(), "Escape does not open the link", repr(out.read_text() if out.exists() else None))
+    # Enter on the default (Cancel) response must not open it either
+    _, shown = click_uri_link(t)
+    t.check(shown, "the confirmation can be asked again")
+    t.key("Return")
+    after = t.settle(timeout=3, quiet=0.3)
+    t.check(frame_diff(before, after) < 4000, "Enter picks the safe default and closes the dialog",
+            str(frame_diff(before, after)))
+    time.sleep(1.5)
+    t.check(not out.exists(), "Enter (default Cancel) does not open the link",
             repr(out.read_text() if out.exists() else None))

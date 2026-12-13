@@ -149,14 +149,6 @@ CommandPalette::CommandPalette(GtkWindow* window, GtkWidget* anchor, std::functi
                                     gpointer self) -> gboolean {
                          auto* p = static_cast<CommandPalette*>(self);
                          const bool ctrl = (state & GDK_CONTROL_MASK) != 0;
-                         if (g_getenv("XOPP_DEBUG_KEYS")) {
-                             g_printerr("palette key: keyval=%s(0x%x) state=0x%x ctrl=%d focus=%s\n",
-                                        gdk_keyval_name(keyval), keyval, state, ctrl,
-                                        [p]() -> const char* {
-                                            GtkWidget* f = gtk_root_get_focus(gtk_widget_get_root(p->popover));
-                                            return f ? G_OBJECT_TYPE_NAME(f) : "none";
-                                        }());
-                         }
                          switch (keyval) {
                              case GDK_KEY_Down:
                              case GDK_KEY_KP_Down:
@@ -197,9 +189,14 @@ CommandPalette::CommandPalette(GtkWindow* window, GtkWidget* anchor, std::functi
     g_signal_connect(popover, "closed", G_CALLBACK(+[](GtkPopover*, gpointer self) {
                          auto* p = static_cast<CommandPalette*>(self);
                          // Run after the popover is gone so dialogs and focus changes land on the main window.
-                         g_idle_add_once(
+                         // The source id is kept so the destructor can cancel it (activation may close the window).
+                         if (p->closedIdleId) {
+                             return;
+                         }
+                         p->closedIdleId = g_idle_add_once(
                                  +[](gpointer data) {
                                      auto* p = static_cast<CommandPalette*>(data);
+                                     p->closedIdleId = 0;
                                      const auto* cmd = p->pending;
                                      p->pending = nullptr;
                                      if (p->onClosed) {
@@ -215,6 +212,14 @@ CommandPalette::CommandPalette(GtkWindow* window, GtkWidget* anchor, std::functi
 }
 
 CommandPalette::~CommandPalette() {
+    if (popover) {
+        // Unparenting a visible popover may emit "closed"; it must not queue work on a dying object.
+        g_signal_handlers_disconnect_by_data(popover, this);
+    }
+    if (closedIdleId) {
+        g_source_remove(closedIdleId);
+        closedIdleId = 0;
+    }
     if (popover) {
         gtk_widget_unparent(popover);
     }

@@ -14,6 +14,7 @@
 #include <array>    // for array
 #include <atomic>   // for atomic_bool
 #include <cstddef>  // for size_t
+#include <functional>  // for function
 #include <memory>   // for unique_ptr
 #include <string>   // for string
 
@@ -205,6 +206,11 @@ private:
     GdkSurface* monitoredSurface = nullptr;
     gulong enterMonitorHandlerId = 0;
     guint revealCanvasTimeoutId = 0;
+
+    /// Queued UI-thread work checks this token; it expires with the window, so late callbacks become no-ops.
+    std::shared_ptr<bool> aliveToken = std::make_shared<bool>(true);
+    /// Like Util::execInUiThread, but skipped if the MainWindow was destroyed before the idle ran.
+    void execInUiThreadSafe(std::function<void()> callback);
 
     AdwToolbarView* toolbarView = nullptr;
     AdwHeaderBar* headerBar = nullptr;

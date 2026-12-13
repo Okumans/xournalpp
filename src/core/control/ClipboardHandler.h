@@ -55,15 +55,21 @@ public:
 private:
     static void changedCallback(GdkClipboard* clip, ClipboardHandler* handler);
     void updateFormats();
-    void dispatchPaste();
+    /// @return false if no readable format is available
+    bool dispatchPaste(bool skipXournal = false);
 
     void requestUris();
     void requestImage();
+    void requestUrisOrImage();
+    /// Reading/parsing the application/xournal data failed: try the other formats, or report an error
+    void failXournalPaste();
+    void onXournalBytes(GBytes* bytes);
+
+    struct UriPasteState;
+    static void pasteNextGifFile(UriPasteState* state);
 
     static void pasteClipboardContents(GObject* source, GAsyncResult* res, gpointer userData);
-    static void pasteClipboardContentsSpliced(GObject* source, GAsyncResult* res, gpointer userData);
     static void pasteClipboardGif(GObject* source, GAsyncResult* res, gpointer userData);
-    static void pasteClipboardGifSpliced(GObject* source, GAsyncResult* res, gpointer userData);
     static void pasteClipboardUris(GObject* source, GAsyncResult* res, gpointer userData);
     static void pasteClipboardTexture(GObject* source, GAsyncResult* res, gpointer userData);
     static void pasteClipboardText(GObject* source, GAsyncResult* res, gpointer userData);
