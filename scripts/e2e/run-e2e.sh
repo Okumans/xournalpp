@@ -7,7 +7,8 @@
 # wayland-client / xkbcommon development files. The suite runs a *private* headless compositor and a private session
 # bus; it never touches the user's desktop session or configuration.
 #
-# Optional env: E2E_HELPER_DIR (where the helper is compiled), XOPP_E2E_GSK_RENDERER. Extra args: --out DIR, --no-video,
+# Optional env: E2E_HELPER_DIR (where the helper is compiled), XOPP_E2E_GSK_RENDERER, XOPP_E2E_JOBS (parallel
+# sessions; default min(4, cores/2)). Extra args: -j/--jobs N (--jobs 1 for the video), --no-retry, --out DIR, --no-video,
 # --allow-fail, --list.
 # Artifacts land in <build-dir>/e2e-artifacts/ (results.json, index.html gallery, e2e.mp4, e2e.gif, shots/).
 set -euo pipefail
