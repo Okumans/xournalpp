@@ -522,7 +522,7 @@ TEST_F(DrawingInteractionTest, bareKeysSelectToolsAndChangeDrawingState) {
     const std::pair<guint, ToolType> toolKeys[] = {
             {GDK_KEY_v, TOOL_SMART_SELECT}, {GDK_KEY_g, TOOL_HAND}, {GDK_KEY_h, TOOL_HIGHLIGHTER},
             {GDK_KEY_e, TOOL_ERASER}, {GDK_KEY_t, TOOL_TEXT}, {GDK_KEY_m, TOOL_LATEX},
-            {GDK_KEY_i, TOOL_IMAGE}, {GDK_KEY_l, TOOL_LASER_POINTER_PEN}, {GDK_KEY_p, TOOL_PEN},
+            {GDK_KEY_n, TOOL_IMAGE}, {GDK_KEY_l, TOOL_LASER_POINTER_PEN}, {GDK_KEY_p, TOOL_PEN},
     };
     for (const auto& [keyval, tool]: toolKeys) {
         EXPECT_TRUE(press(keyval)) << keyval;
