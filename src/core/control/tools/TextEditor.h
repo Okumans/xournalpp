@@ -199,7 +199,8 @@ private:
     void repaintCursorAfterChange();
     void resetImContext();
 
-    static void bufferPasteDoneCallback(GtkTextBuffer* buffer, GdkClipboard* clipboard, TextEditor* te);
+    /// Insert the text read from the clipboard (replacing the selection) as a single undoable edit
+    void insertPastedText(const char* text);
 
     static void iMCommitCallback(GtkIMContext* context, const gchar* str, TextEditor* te);
     static void iMPreeditChangedCallback(GtkIMContext* context, TextEditor* te);
@@ -240,6 +241,8 @@ private:
     xoj::util::GObjectSPtr<GtkIMContext> imContext;
     bool imFocused = false;
     xoj::util::GObjectSPtr<GtkTextBuffer> buffer;
+    /// Cancelled when the editor is deleted, to ignore the result of pending asynchronous clipboard reads
+    xoj::util::GObjectSPtr<GCancellable> pasteCancellable{g_cancellable_new(), xoj::util::adopt};
     xoj::util::GObjectSPtr<PangoLayout> layout;
 
     std::unordered_map<std::string, GtkTextTag*> fontTags;

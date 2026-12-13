@@ -1,6 +1,7 @@
 #include "util/GtkUtil.h"
 
 #include <algorithm>
+#include <string>
 #include <string_view>
 
 #include <cairo.h>
@@ -10,6 +11,20 @@
 #include "util/raii/GVariantSPtr.h"
 
 namespace xoj::util::gtk {
+
+static std::string actionGroupDataKey(std::string_view prefix) {
+    return "xoj-action-group:" + std::string(prefix);
+}
+
+void insertActionGroup(GtkWidget* widget, const char* prefix, GActionGroup* group) {
+    gtk_widget_insert_action_group(widget, prefix, group);
+    const std::string key = actionGroupDataKey(prefix);
+    if (group) {
+        g_object_set_data_full(G_OBJECT(widget), key.c_str(), g_object_ref(group), g_object_unref);
+    } else {
+        g_object_set_data(G_OBJECT(widget), key.c_str(), nullptr);
+    }
+}
 
 static GAction* findAction(GtkActionable* w) {
     const char* name = gtk_actionable_get_action_name(w);
@@ -39,6 +54,16 @@ static GAction* findAction(GtkActionable* w) {
         if (GtkApplication* app = gtk_window_get_application(GTK_WINDOW(root)); app && G_IS_ACTION_MAP(app)) {
             actionMap = G_ACTION_MAP(app);
         }
+    } else {
+        // GTK4 has no public getter for groups inserted with gtk_widget_insert_action_group(): look for the groups
+        // registered through insertActionGroup() on the widget and its ascendants
+        const std::string key = actionGroupDataKey(groupname);
+        for (GtkWidget* it = GTK_WIDGET(w); it && !actionMap; it = gtk_widget_get_parent(it)) {
+            gpointer group = g_object_get_data(G_OBJECT(it), key.c_str());
+            if (group && G_IS_ACTION_MAP(group)) {
+                actionMap = G_ACTION_MAP(group);
+            }
+        }
     }
 
     if (!actionMap) {
@@ -46,7 +71,7 @@ static GAction* findAction(GtkActionable* w) {
                 static_cast<int>(groupname.size()), groupname.data());
         return nullptr;
     }
-    return g_action_map_lookup_action(actionMap, shortname.data());
+    return g_action_map_lookup_action(actionMap, std::string(shortname).c_str());
 }
 
 static void onToggleButtonToggled(GtkToggleButton* btn, gpointer a) {

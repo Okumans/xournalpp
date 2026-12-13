@@ -33,6 +33,7 @@
 #include <gtk/gtk.h>
 #include "util/matrix/RectangleMultiply.h"
 #include "util/raii/CStringWrapper.h"
+#include "util/raii/GLibGuards.h"  // for GErrorGuard, out_ptr
 #include "util/safe_casts.h"  // for round_cast, as_unsigned
 #include "view/overlays/TextEditionView.h"
 
@@ -143,7 +144,6 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
     gtk_text_buffer_add_selection_clipboard(buffer.get(), gtk_widget_get_primary_clipboard(this->xournalWidget));
 
     this->initializeEditionAt(x, y);
-    g_signal_connect(this->buffer.get(), "paste-done", G_CALLBACK(bufferPasteDoneCallback), this);
 
     {  // Get cursor blinking settings
         GtkSettings* settings = gtk_widget_get_settings(this->xournalWidget);
@@ -297,6 +297,9 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
 }
 
 TextEditor::~TextEditor() {
+    // Any clipboard read still in flight must not touch this editor anymore
+    g_cancellable_cancel(this->pasteCancellable.get());
+
     setIMFocus(false);
     gtk_im_context_set_client_widget(this->imContext.get(), nullptr);
 
@@ -1744,24 +1747,59 @@ void TextEditor::cutToClipboard() {
     this->repaintEditor();
 }
 
+namespace {
+struct PasteRequest {
+    TextEditor* editor;
+    xoj::util::GObjectSPtr<GCancellable> cancellable;
+};
+}  // namespace
+
 void TextEditor::pasteFromClipboard() {
-    this->beginTextEditHistoryGroup();
     auto* clipboard = gtk_widget_get_clipboard(this->xournalWidget);
-    gtk_text_buffer_paste_clipboard(this->buffer.get(), clipboard, nullptr, true);
+    // The clipboard is read asynchronously. The request owns a reference on the cancellable, which is cancelled by the
+    // destructor: the editor must not be accessed once the cancellable is cancelled.
+    auto* req = new PasteRequest{this, this->pasteCancellable};
+    gdk_clipboard_read_text_async(
+            clipboard, this->pasteCancellable.get(),
+            +[](GObject* source, GAsyncResult* result, gpointer userData) {
+                std::unique_ptr<PasteRequest> req(static_cast<PasteRequest*>(userData));
+                xoj::util::GErrorGuard err{};
+                auto text = xoj::util::OwnedCString::assumeOwnership(
+                        gdk_clipboard_read_text_finish(GDK_CLIPBOARD(source), result, xoj::util::out_ptr(err)));
+                if (g_cancellable_is_cancelled(req->cancellable.get())) {
+                    return;  // The editor is gone
+                }
+                if (text) {
+                    req->editor->insertPastedText(text.get());
+                }
+            },
+            req);
 }
 
-void TextEditor::bufferPasteDoneCallback(GtkTextBuffer* buffer, GdkClipboard* clipboard, TextEditor* te) {
-    te->contentsChanged(true);
-    te->repaintEditor();
+void TextEditor::insertPastedText(const char* text) {
+    // The history group is opened and closed within this call: it can never be left open by a failed or empty paste
+    this->beginTextEditHistoryGroup();
+    gtk_text_buffer_begin_user_action(this->buffer.get());
+    if (gtk_text_buffer_get_has_selection(this->buffer.get())) {
+        gtk_text_buffer_delete_selection(this->buffer.get(), true, true);
+        this->control->setCopyCutEnabled(false);
+    }
+    if (!gtk_text_buffer_insert_interactive_at_cursor(this->buffer.get(), text, -1, true)) {
+        gtk_widget_error_bell(this->xournalWidget);
+    }
+    gtk_text_buffer_end_user_action(this->buffer.get());
 
-    if (te->textElement->getWrap() == Text::NO_WRAP && te->previousBoundingBox.maxX > te->page->getWidth()) {
-        te->textElement->setWrap(te->page->getWidth() - te->previousBoundingBox.minX);
-        te->currentWrapWidth = te->textElement->getWrap();
-        te->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
-        te->repaintEditor(true);
+    this->contentsChanged(true);
+    this->repaintEditor();
+
+    if (this->textElement->getWrap() == Text::NO_WRAP && this->previousBoundingBox.maxX > this->page->getWidth()) {
+        this->textElement->setWrap(this->page->getWidth() - this->previousBoundingBox.minX);
+        this->currentWrapWidth = this->textElement->getWrap();
+        this->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
+        this->repaintEditor(true);
     }
 
-    te->endTextEditHistoryGroup();
+    this->endTextEditHistoryGroup();
 }
 
 void TextEditor::resetImContext() {

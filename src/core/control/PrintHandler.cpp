@@ -24,6 +24,7 @@
 #include "util/StringUtils.h"     // for char_cast
 #include "util/XojMsgBox.h"       // for XojMsgBox
 #include "util/i18n.h"            // for _
+#include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
 #include "util/safe_casts.h"      // for strict_cast
 #include "view/DocumentView.h"    // for DocumentView
 
@@ -156,9 +157,22 @@ std::vector<size_t> collectPages(GtkPrintJob* job, size_t pageCount, size_t curr
 
 void showError(const std::string& msg, GtkWindow* parent) { XojMsgBox::showErrorToUser(parent, msg); }
 
-void onJobSent(GtkPrintJob* job, gpointer parent, const GError* error) {
+/// The parent window may be destroyed before the (asynchronous) job is sent: only keep a weak reference to it
+struct JobSentData {
+    explicit JobSentData(GtkWindow* parent) { g_weak_ref_init(&parentRef, parent); }
+    JobSentData(const JobSentData&) = delete;
+    JobSentData& operator=(const JobSentData&) = delete;
+    ~JobSentData() { g_weak_ref_clear(&parentRef); }
+    GWeakRef parentRef;
+};
+
+void onJobSent(GtkPrintJob* job, gpointer userData, const GError* error) {
+    std::unique_ptr<JobSentData> data(static_cast<JobSentData*>(userData));
     if (error) {
-        showError(FS(_F("Running print operation failed with {1}") % error->message), GTK_WINDOW(parent));
+        // Null if the parent got destroyed in the meantime
+        xoj::util::GObjectSPtr<GtkWindow> parent(static_cast<GtkWindow*>(g_weak_ref_get(&data->parentRef)),
+                                                 xoj::util::adopt);
+        showError(FS(_F("Running print operation failed with {1}") % error->message), parent.get());
     }
     g_object_unref(job);
 }
@@ -220,7 +234,7 @@ bool printWithJob(PrintRun* run, GtkPrinter* printer, GtkPrintSettings* settings
     }
 
     // The job is unreferenced in onJobSent()
-    gtk_print_job_send(job, onJobSent, run->parent, nullptr);
+    gtk_print_job_send(job, onJobSent, new JobSentData(run->parent), nullptr);
     return true;
 }
 

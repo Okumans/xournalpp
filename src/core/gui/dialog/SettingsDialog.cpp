@@ -260,6 +260,17 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
                          return false;  // Let the other handlers close and delete the window
                      }),
                      this);
+    // The window can also go away without any close-request (e.g. destroyed with its parent when the application
+    // quits, or hidden programmatically). Save the pending changes then (the window is still intact when it gets
+    // unmapped). Do not run the callback: it refreshes the main window, which may be going away as well.
+    // The "changed" flag guards against applying twice.
+    g_signal_connect(window.get(), "unmap", G_CALLBACK(+[](GtkWidget*, gpointer d) {
+                         auto* self = static_cast<SettingsDialog*>(d);
+                         if (!self->beingDeleted) {
+                             self->applyOnClose(false);
+                         }
+                     }),
+                     this);
     // Changes done while loading the window (e.g. the automatic DPI) are not changes done by the user
     g_signal_connect(window.get(), "map", G_CALLBACK(+[](GtkWidget*, gpointer d) {
                          g_idle_add_once(+[](gpointer self) { static_cast<SettingsDialog*>(self)->changed = false; },
@@ -268,7 +279,10 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
                      this);
 }
 
-SettingsDialog::~SettingsDialog() = default;
+SettingsDialog::~SettingsDialog() {
+    // The window is destroyed after this body ran: do not apply anything while it is torn down
+    beingDeleted = true;
+}
 
 void SettingsDialog::trackChanges(GtkWidget* widget) {
     auto markChanged = G_CALLBACK(+[](SettingsDialog* self) { self->changed = true; });
@@ -312,7 +326,7 @@ void SettingsDialog::trackChanges(GtkWidget* widget) {
     }
 }
 
-void SettingsDialog::applyOnClose() {
+void SettingsDialog::applyOnClose(bool runCallback) {
     // A number typed in a spin row is only taken into account once it is committed
     for (GtkWidget* row: spinRows) {
         adw_spin_row_update(ADW_SPIN_ROW(row));
@@ -322,7 +336,9 @@ void SettingsDialog::applyOnClose() {
     }
     changed = false;
     save();
-    callback();
+    if (runCallback) {
+        callback();
+    }
 }
 
 void SettingsDialog::initMouseButtonEvents(GladeSearchpath* gladeSearchPath) {

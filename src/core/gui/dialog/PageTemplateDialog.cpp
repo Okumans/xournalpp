@@ -140,13 +140,17 @@ void PageTemplateDialog::saveToFile() {
         saveFilename = settings->getLastSavePath() / saveFilename;
     }
 
-    auto callback = [parent = this](std::optional<fs::path> file) {
-        if (file) {
-            parent->settings->setLastSavePath(file->parent_path());
-
-            auto out = serdes_stream<std::ofstream>(file.value());
-            out << parent->model.toString();
+    // The dialog may be closed (and deleted) while the file chooser is still open
+    auto callback = [self = std::weak_ptr<PageTemplateDialog*>(selfRef)](std::optional<fs::path> file) {
+        auto lock = self.lock();
+        if (!lock || !file) {
+            return;
         }
+        PageTemplateDialog* parent = *lock;
+        parent->settings->setLastSavePath(file->parent_path());
+
+        auto out = serdes_stream<std::ofstream>(file.value());
+        out << parent->model.toString();
     };
     auto popup = xoj::popup::PopupWindowWrapper<SaveExportDialog>(settings, std::move(saveFilename), _("Save File"),
                                                                   _("Save"), xoj::FileTypes::XOPT, std::move(callback));
@@ -154,15 +158,23 @@ void PageTemplateDialog::saveToFile() {
 }
 
 void PageTemplateDialog::loadFromFile() {
-    xoj::OpenDlg::showOpenTemplateDialog(this->getWindow(), settings, [this](fs::path path) {
-        auto contents = Util::readString(path);
-        if (!contents.has_value()) {
-            return;
-        }
-        model.parse(*contents);
+    xoj::OpenDlg::showOpenTemplateDialog(this->getWindow(), settings,
+                                         [self = std::weak_ptr<PageTemplateDialog*>(selfRef)](fs::path path) {
+                                             // The dialog may be closed (and deleted) while the file chooser is still
+                                             // open
+                                             auto lock = self.lock();
+                                             if (!lock) {
+                                                 return;
+                                             }
+                                             PageTemplateDialog* dlg = *lock;
+                                             auto contents = Util::readString(path);
+                                             if (!contents.has_value()) {
+                                                 return;
+                                             }
+                                             dlg->model.parse(*contents);
 
-        updateDataFromModel();
-    });
+                                             dlg->updateDataFromModel();
+                                         });
 }
 
 void PageTemplateDialog::updatePageSize() {
@@ -210,7 +222,12 @@ void PageTemplateDialog::updatePageSize() {
 void PageTemplateDialog::showPageSizeDialog() {
     auto popup = xoj::popup::PopupWindowWrapper<xoj::popup::FormatDialog>(gladeSearchPath, settings,
                                                                           model.getPageWidth(), model.getPageHeight(),
-                                                                          [dlg = this](double width, double height) {
+                                                                          [self = std::weak_ptr<PageTemplateDialog*>(selfRef)](double width, double height) {
+                                                                              auto lock = self.lock();
+                                                                              if (!lock) {
+                                                                                  return;
+                                                                              }
+                                                                              PageTemplateDialog* dlg = *lock;
                                                                               dlg->model.setPageWidth(width);
                                                                               dlg->model.setPageHeight(height);
 
