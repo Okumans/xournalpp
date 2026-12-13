@@ -1388,6 +1388,11 @@ void XojPageView::drawLoadingPage(cairo_t* cr) {
      * that is not available yet; a PDF page is nearly always light, so it keeps a neutral white placeholder (a flat
      * page colour would be wrong for it: the page colour of a PDF page is not what is shown).
      */
+    // Background views fill their whole clip (cairo_paint), so keep them to the page or they flood the canvas.
+    xoj::util::CairoSaveGuard saveGuard(cr);
+    cairo_rectangle(cr, 0, 0, page->getWidth(), page->getHeight());
+    cairo_clip(cr);
+
     const PageType pt = page->getBackgroundType();
     if (pt.isSpecial()) {
         cairo_set_source_rgb(cr, 1, 1, 1);

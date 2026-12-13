@@ -30,6 +30,16 @@ def blue_px(img):
     return count_color(img[y0:y1, x0:x1], DARK_BLUE_RGB, tol=70)
 
 
+# canvas strip left of the (centred, 800 px wide) page: only canvas background belongs there
+MARGIN = (180, 190, 220, 640)
+
+
+def margin_blue_px(img):
+    """Page colour outside the page: the placeholder flooding the whole canvas instead of just the page."""
+    x0, y0, x1, y1 = MARGIN
+    return count_color(img[y0:y1, x0:x1], DARK_BLUE_RGB, tol=70)
+
+
 def yellow_px(img):
     x0, y0, x1, y1 = BOX
     return count_color(img[y0:y1, x0:x1], (0xFF, 0xD5, 0x4F), tol=40)
@@ -93,6 +103,10 @@ def no_white_flash_on_open(t):
             f"{len(frames)} frames, blue px {blue_px(frames[-1])}")
     t.check(white_px(frames[worst]) < 20_000, "no frame shows a white page area while the document opens",
             f"{len(frames)} frames, worst frame {worst} has {white_px(frames[worst])} white px")
+    flood = max(range(len(frames)), key=lambda i: margin_blue_px(frames[i]))
+    t.snap("worst_margin", frames[flood])
+    t.check(margin_blue_px(frames[flood]) < 200, "the page colour never spills outside the page while it loads",
+            f"worst frame {flood} has {margin_blue_px(frames[flood])} page-coloured px left of the page")
 
 
 @scenario("papercolor.no_white_flash_on_far_scroll", "render")
@@ -106,7 +120,7 @@ def no_white_flash_on_far_scroll(t):
     t.move(640, 420)
     t.settle(timeout=8)
     t.check(blue_px(t.frame()) > 100_000, "first page shows in dark blue before scrolling")
-    worst_white, worst_img, n = 0, None, 0
+    worst_white, worst_img, n, worst_margin = 0, None, 0, 0
     ph = []
     for jump in range(4):
         t.scroll(dy=400)           # far jump (many wheel steps): lands on pages that were never rendered
@@ -115,6 +129,7 @@ def no_white_flash_on_far_scroll(t):
             n += 1
             if blue_px(img) > 100_000 and yellow_px(img) < 150:
                 ph.append(img)
+            worst_margin = max(worst_margin, margin_blue_px(img))
             w = white_px(img)
             if w > worst_white:
                 worst_white, worst_img = w, img
@@ -126,3 +141,5 @@ def no_white_flash_on_far_scroll(t):
         t.snap("worst_white", worst_img)
     t.check(worst_white < 20_000, "scrolling to far, never-rendered pages never shows a white page area",
             f"{n} frames, worst has {worst_white} white px")
+    t.check(worst_margin < 200, "the page colour never spills outside the pages while they load",
+            f"worst frame has {worst_margin} page-coloured px left of the page")
