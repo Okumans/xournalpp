@@ -17,9 +17,10 @@
 #include <gdk/gdk.h>  // for GdkEvent
 #include <gtk/gtk.h>  // for GtkWidget, GtkEventControllerScroll
 
-#include "model/DocumentListener.h"  // for DocumentListener
-#include "util/Point.h"              // for Point
-#include "util/Rectangle.h"          // for Rectangle
+#include "gui/inputdevices/ScrollStepAccumulator.h"  // for ScrollStepAccumulator
+#include "model/DocumentListener.h"                  // for DocumentListener
+#include "util/Point.h"                              // for Point
+#include "util/Rectangle.h"                          // for Rectangle
 
 #include "TouchpadZoomGuard.h"
 
@@ -198,6 +199,9 @@ private:
 
 private:
     TouchpadZoomGuard touchpadZoomGuard;
+
+    /// Ctrl+scroll zoom accumulator (in zoom steps)
+    ScrollStepAccumulator zoomScrollAccumulator;
 
     XournalView* view = nullptr;
     Control* control = nullptr;

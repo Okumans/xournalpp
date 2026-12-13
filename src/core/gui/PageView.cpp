@@ -56,7 +56,8 @@
 #include "gui/SearchBar.h"                          // for SearchBar
 #include "gui/inputdevices/PositionInputData.h"     // for PositionInputData
 #include "gui/scroll/ScrollHandling.h"              // for ScrollHandling
-#include "gui/widgets/XournalWidget.h"              // for gtk_xournal_perf_...
+#include "gui/widgets/CanvasProfiler.h"             // for CanvasProfiler
+#include "gui/widgets/XournalWidget.h"              // for gtk_xournal_get_profiler
 #include "model/Document.h"                         // for Document
 #include "model/Element.h"                          // for Element, ELEMENT_...
 #include "model/Layer.h"                            // for Layer, Layer::Index
@@ -931,12 +932,11 @@ auto XojPageView::onMotionNotifyEvent(const PositionInputData& pos) -> bool {
     ToolHandler* h = xournal->getControl()->getToolHandler();
     auto* pdfToolbox = this->xournal->getControl()->getWindow()->getPdfToolbox();
 
-    const bool measureMotion = this->inputHandler && gtk_xournal_perf_enabled();
-    const gint64 motionStartUs = measureMotion ? g_get_monotonic_time() : 0;
+    auto* profiler = this->inputHandler ? gtk_xournal_get_profiler(this->xournal->getWidget()) : nullptr;
+    const gint64 motionStartUs = profiler ? g_get_monotonic_time() : 0;
     if (this->inputHandler && this->inputHandler->onMotionNotifyEvent(pos, zoom)) {
-        if (measureMotion) {
-            gtk_xournal_perf_record_motion(this->xournal->getWidget(), pos.timestamp, motionStartUs,
-                                           g_get_monotonic_time() - motionStartUs);
+        if (profiler) {
+            profiler->recordMotion(pos.timestamp, motionStartUs, g_get_monotonic_time() - motionStartUs);
         }
     } else if (this->smartSelectActive) {
         if (this->smartSelectState == SmartSelectState::Undecided) {

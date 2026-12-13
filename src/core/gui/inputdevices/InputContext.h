@@ -27,7 +27,6 @@
 #include "util/raii/GObjectSPtr.h"
 
 #include "InputEvents.h"
-#include "ScrollStepAccumulator.h"
 
 class GeometryToolInputHandler;
 class KeyboardInputHandler;
@@ -106,9 +105,6 @@ private:
 
     /// Key controller sits on the toplevel (capture phase), which may only exist after the canvas is rooted
     GtkEventController* keyController = nullptr;
-
-    /// Ctrl+scroll zoom accumulator (in zoom steps)
-    ScrollStepAccumulator zoomScrollAccumulator;
 
     std::set<std::string> knownDevices;
 

@@ -2,6 +2,7 @@
 
 #include <algorithm>  // for find, max
 #include <cmath>      // for isfinite
+#include <cstdlib>    // for abs
 
 #include <glib-object.h>  // for G_CALLBACK, g_signal_connect
 #include <glib.h>         // for g_warning, guint
@@ -25,10 +26,17 @@
 
 using xoj::util::Rectangle;
 
+namespace {
+/// Touchpad scrolling in surface units: distance that makes one zoom step with Ctrl held
+constexpr double SCROLL_PIXELS_PER_ZOOM_STEP = 40.0;
+constexpr int MAX_ZOOM_STEPS_PER_SCROLL_EVENT = 4;
+}  // namespace
+
 auto ZoomControl::onScrolledWindowScroll(GtkEventControllerScroll* ctrl, double /*dx*/, double dy, ZoomControl* zoom)
         -> gboolean {
     GdkEvent* event = gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(ctrl));
     if (zoom->touchpadZoomGuard.blocksScroll(event)) {
+        zoom->zoomScrollAccumulator.reset();
         return GDK_EVENT_STOP;
     }
 
@@ -37,17 +45,25 @@ auto ZoomControl::onScrolledWindowScroll(GtkEventControllerScroll* ctrl, double 
 
     // do not handle e.g. ALT + Scroll (e.g. Compiz use this shortcut for setting transparency...)
     if (state & ~(GDK_CONTROL_MASK | GDK_SHIFT_MASK)) {
+        zoom->zoomScrollAccumulator.reset();
         return GDK_EVENT_STOP;
     }
 
     if (state & GDK_CONTROL_MASK) {
-        if (dy != 0.0) {
-            auto direction = dy < 0.0 ? ZOOM_IN : ZOOM_OUT;
+        // One wheel notch is one zoom step. Smooth scrolling reports pixels (touchpad) or fractions of a notch
+        // (high-resolution wheels): collect them until a whole step is due.
+        const bool surfaceUnits = gtk_event_controller_scroll_get_unit(ctrl) == GDK_SCROLL_UNIT_SURFACE;
+        const int steps = zoom->zoomScrollAccumulator.add(surfaceUnits ? dy / SCROLL_PIXELS_PER_ZOOM_STEP : dy);
+        if (steps != 0) {
+            const auto direction = steps < 0 ? ZOOM_IN : ZOOM_OUT;
             const auto center = GTK_XOURNAL(zoom->view->getWidget())->input->getLastPointerPosition();
-            zoom->zoomScroll(direction, center);
+            for (int i = std::min(std::abs(steps), MAX_ZOOM_STEPS_PER_SCROLL_EVENT); i > 0; --i) {
+                zoom->zoomScroll(direction, center);
+            }
         }
         return GDK_EVENT_STOP;
     }
+    zoom->zoomScrollAccumulator.reset();
 
     return zoom->isZoomPresentationMode() ? GDK_EVENT_STOP : GDK_EVENT_PROPAGATE;
 }
@@ -211,6 +227,8 @@ void ZoomControl::initZoomHandler(GtkWidget* window, GtkWidget* widget, XournalV
     GtkEventController* scrollCtrl = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
     gtk_event_controller_set_propagation_phase(scrollCtrl, GTK_PHASE_CAPTURE);
     g_signal_connect(scrollCtrl, "scroll", G_CALLBACK(onScrolledWindowScroll), this);
+    g_signal_connect_swapped(scrollCtrl, "scroll-end",
+                             G_CALLBACK((+[](ZoomControl* zoom) { zoom->zoomScrollAccumulator.reset(); })), this);
     gtk_widget_add_controller(widget, scrollCtrl);
 
     // Native GTK4 GtkGestureZoom (capture phase on GtkScrolledWindow) for 2-finger touchpad pinch

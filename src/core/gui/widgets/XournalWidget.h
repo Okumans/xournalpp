@@ -39,7 +39,7 @@ class InputContext;
 
 
 struct GtkXournalTileCache;
-struct GtkXournalPerfState;
+class CanvasProfiler;
 
 typedef struct _GtkXournal GtkXournal;
 typedef struct _GtkXournalClass GtkXournalClass;
@@ -79,9 +79,9 @@ struct _GtkXournal {
     GtkXournalTileCache* tileCache;
 
     /**
-     * Optional performance instrumentation state (allocated only when XOJ_PERF=1)
+     * Optional performance instrumentation (allocated only when XOJ_PERF=1)
      */
-    GtkXournalPerfState* perf;
+    std::unique_ptr<CanvasProfiler> perf;
 };
 
 struct _GtkXournalClass {
@@ -103,10 +103,7 @@ void gtk_xournal_repaint_area(GtkWidget* widget, int x1, int y1, int x2, int y2)
 
 xoj::util::Rectangle<double>* gtk_xournal_get_visible_area(GtkWidget* widget, const XojPageView* p);
 
-/// Returns whether XOJ_PERF=1 performance instrumentation is active.
-bool gtk_xournal_perf_enabled();
-
-/// Records an active-stroke motion sample arrival and handler duration for XOJ_PERF=1 latency logging.
-void gtk_xournal_perf_record_motion(GtkWidget* widget, guint32 eventTimeMs, gint64 dispatchUs, gint64 handlerUs);
+/// The XOJ_PERF=1 profiler of the canvas; null when the instrumentation is disabled (or the widget is disposed).
+CanvasProfiler* gtk_xournal_get_profiler(GtkWidget* widget);
 
 G_END_DECLS
