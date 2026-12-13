@@ -1213,6 +1213,10 @@ void TextEditor::selectAtCursor(TextEditor::SelectType ty) {
     }
 
     gtk_text_buffer_select_range(this->buffer.get(), &startPos, &endPos);
+    if (this->mouseDown && ty != TextEditor::SelectType::ALL) {
+        this->multiClickAnchor = MultiClickAnchor{ty, gtk_text_iter_get_offset(&startPos),
+                                                  gtk_text_iter_get_offset(&endPos)};
+    }
 
     control->setCopyCutEnabled(gtk_text_buffer_get_has_selection(this->buffer.get()));
 
@@ -1401,19 +1405,55 @@ void TextEditor::markPos(double x, double y, bool extendSelection) {
 
 void TextEditor::mousePressed(double x, double y) {
     this->mouseDown = true;
+    this->multiClickAnchor.reset();
     // Todo select if SHIFT is pressed
     auto p = this->textElement->getTransformation().inverse() * xoj::util::Point<double>(x, y);
     this->markPos(p.x, p.y, false);
 }
 
 void TextEditor::mouseMoved(double x, double y) {
-    if (this->mouseDown) {
-        auto p = this->textElement->getTransformation().inverse() * xoj::util::Point<double>(x, y);
-        this->markPos(p.x, p.y, true);
+    if (!this->mouseDown) {
+        return;
     }
+    auto p = this->textElement->getTransformation().inverse() * xoj::util::Point<double>(x, y);
+    if (!this->multiClickAnchor) {
+        this->markPos(p.x, p.y, true);
+        return;
+    }
+    // Dragging after a double/triple click: keep the clicked word (paragraph) selected and grow by whole words, as
+    // in GTK text fields. A plain char-wise drag would cut the word at the pointer on the slightest movement.
+    const auto& anchor = *this->multiClickAnchor;
+    GtkTextIter pos = getIteratorAtCursor(this->buffer.get());
+    findPos(&pos, p.x, p.y);
+    GtkTextIter anchorStart, anchorEnd;
+    gtk_text_buffer_get_iter_at_offset(this->buffer.get(), &anchorStart, anchor.start);
+    gtk_text_buffer_get_iter_at_offset(this->buffer.get(), &anchorEnd, anchor.end);
+    GtkTextIter from = anchorEnd;  // the fixed end
+    GtkTextIter to = anchorStart;  // the end following the pointer
+    const int offset = gtk_text_iter_get_offset(&pos);
+    if (anchor.type == SelectType::WORD && offset < anchor.start) {
+        to = pos;
+        if (gtk_text_iter_inside_word(&to) && !gtk_text_iter_starts_word(&to)) {
+            gtk_text_iter_backward_word_start(&to);
+        }
+    } else if (anchor.type == SelectType::WORD && offset > anchor.end) {
+        from = anchorStart;
+        to = pos;
+        if (gtk_text_iter_inside_word(&to) && !gtk_text_iter_ends_word(&to)) {
+            gtk_text_iter_forward_word_end(&to);
+        }
+    }
+    gtk_text_buffer_select_range(this->buffer.get(), &to, &from);
+    control->setCopyCutEnabled(gtk_text_buffer_get_has_selection(this->buffer.get()));
+    this->layoutStatus = LayoutStatus::NEEDS_ATTRIBUTES_UPDATE;
+    this->repaintEditor(false);
+    this->updateFormattingActions();
 }
 
-void TextEditor::mouseReleased() { this->mouseDown = false; }
+void TextEditor::mouseReleased() {
+    this->mouseDown = false;
+    this->multiClickAnchor.reset();
+}
 
 bool TextEditor::isEventInEditor(double x, double y) const {
     return this->boxes.effectiveBounds.contains(this->textElement->getTransformation().inverse() *

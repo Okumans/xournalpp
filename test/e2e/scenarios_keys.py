@@ -380,3 +380,39 @@ def escape_from_toolbar_ends_text(t):
     texts = t.doc().texts
     t.check(len(texts) == 1 and texts[0].text == "alpha", "one Esc from the header ends the text",
             repr([x.text for x in texts]))
+
+
+@scenario("keys.double_click_selects_whole_word", "keys")
+def double_click_selects_whole_word(t):
+    """Double-clicking inside a word selects the whole word, even if the pointer moves a little before release."""
+    t.start(settings={"selectedToolbar": "Keyboard"})
+    t.settle()
+    t.key("t")
+    t.click(*t.pt(250, 200))
+    t.settle(timeout=2, quiet=0.15)
+    t.type("this is nice")
+    t.settle(timeout=2, quiet=0.2)
+    x, y = t.pt(263, 204)            # on the "i" of "this"
+    time.sleep(0.7)                  # outside the multi-click window of the click that placed the text
+    t.move(x, y)
+    time.sleep(0.03)
+    t.down()
+    time.sleep(0.03)
+    t.up()
+    time.sleep(0.06)
+    t.down()                         # second press: the double click
+    time.sleep(0.03)
+    t.move(x + 1, y)                 # a touchpad/pen jitters a pixel before release
+    time.sleep(0.03)
+    t.up()
+    t.sess.inj.cmd("sync")
+    t.settle(timeout=2, quiet=0.2)
+    t.snap("double-click")
+    t.type("Z")
+    t.key("Escape")
+    t.key("p")
+    t.settle(timeout=2, quiet=0.3)
+    t.check(t.save(via="shortcut"), "save")
+    texts = t.doc().texts
+    t.check(len(texts) == 1 and texts[0].text == "Z is nice", "the whole word under the double click is replaced",
+            repr([x.text for x in texts]))
