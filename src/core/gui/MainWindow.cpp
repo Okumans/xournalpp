@@ -22,7 +22,6 @@
 #include "control/settings/SettingsEnums.h"             // for SCROLLBAR_HIDE_HORIZONTAL
 #include "control/zoom/ZoomControl.h"                   // for ZoomControl
 #include "gui/Layout.h"                                  // for Layout
-#include "gui/FloatingToolbox.h"                        // for FloatingToolbox
 #include "gui/GladeGui.h"                               // for GladeGui
 #include "gui/PdfFloatingToolbox.h"                     // for PdfFloatingToolbox
 #include "gui/SearchBar.h"                              // for SearchBar
@@ -123,7 +122,7 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
     gtk_window_set_application(GTK_WINDOW(getWindow()), parent);
 
     toolbarView = ADW_TOOLBAR_VIEW(get("toolbarView"));
-    mainMenuBar = get("mainMenuBar");
+    popoverAnchor = get("popoverAnchor");
     toastOverlay = ADW_TOAST_OVERLAY(get("toastOverlay"));
     splitView = ADW_OVERLAY_SPLIT_VIEW(get("splitView"));
     mainContentWidget.reset(get("boxContents"), xoj::util::ref);
@@ -133,7 +132,6 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
 
     GtkOverlay* overlay = GTK_OVERLAY(get("mainOverlay"));
     this->pdfFloatingToolBox = std::make_unique<PdfFloatingToolbox>(this, overlay);
-    this->floatingToolbox = std::make_unique<FloatingToolbox>(this, overlay);
 
     for (size_t i = 0; i < TOOLBAR_DEFINITIONS_LEN; i++) {
         this->toolbarWidgets[i].reset(get(TOOLBAR_DEFINITIONS[i].guiName), xoj::util::ref);
@@ -241,11 +239,6 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
         gtk_window_unmaximize(GTK_WINDOW(this->window));
     }
 
-    execInUiThreadSafe([this]() {
-        // Execute after the window is visible, else the check won't work
-        this->control->setShowMenubar(this->control->getSettings()->isMenubarVisible());
-    });
-
     // Drag and Drop (external files, textures, or text)
     GtkDropTarget* dropTarget = gtk_drop_target_new(G_TYPE_INVALID, GDK_ACTION_COPY);
     GType dropTypes[] = {GDK_TYPE_FILE_LIST, GDK_TYPE_TEXTURE, G_TYPE_STRING};
@@ -265,12 +258,11 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
     toolbar->populate(gladeSearchPath);
     menubar->populate(gladeSearchPath, this);
 
-    if (auto* model = menubar->getModel(); this->mainMenuBar && model) {
-        gtk_popover_menu_bar_set_menu_model(GTK_POPOVER_MENU_BAR(this->mainMenuBar), model);
+    if (auto* model = menubar->getModel()) {
         // Nested (cascading) like a menubar: each submenu sizes to its own content and Right/Left walk the tree.
         GtkWidget* primary = gtk_popover_menu_new_from_model_full(model, GTK_POPOVER_MENU_NESTED);
         gtk_menu_button_set_popover(GTK_MENU_BUTTON(get("primaryMenuButton")), primary);
-        // GtkPopoverMenuBar displays the model's accelerators. GTK4 needs them registered on the application.
+        // The menu displays the model's accelerators. GTK4 needs them registered on the application.
         registerMenuAccelerators(gtk_window_get_application(GTK_WINDOW(this->window)), model);
     }
 
@@ -308,6 +300,10 @@ MainWindow::~MainWindow() {
     }
     if (this->revealCanvasTimeoutId != 0) {
         g_source_remove(this->revealCanvasTimeoutId);
+    }
+    if (this->anchoredMainMenu) {
+        gtk_widget_unparent(this->anchoredMainMenu);
+        this->anchoredMainMenu = nullptr;
     }
     control->detachStatusLine();
     disconnectSurfaceMonitor();
@@ -623,8 +619,6 @@ void MainWindow::setToolbarVisible(bool visible) {
 
 void MainWindow::initHeaderBar() {
     headerBar = ADW_HEADER_BAR(get("headerBar"));
-    windowTitle = ADW_WINDOW_TITLE(get("windowTitle"));
-    headerCenter = get("headerCenter");
     statusFile = GTK_LABEL(get("statusFile"));
 
     // Respect the compositor's decoration preference. GTK decides at realize time: with server-side
@@ -649,14 +643,9 @@ void MainWindow::initHeaderBar() {
                      this);
 
     auto model = [this]() { return this->menubar->getModel(); };
-    auto refocus = [this]() {
-        // The palette/sheet may have revealed a hidden header bar to anchor itself; hide it again.
-        gtk_widget_set_visible(GTK_WIDGET(this->headerBar), this->control->getSettings()->isToolbarVisible());
-        this->focusCanvas();
-    };
-    GtkWidget* anchor = headerCenter;
-    commandPalette = std::make_unique<CommandPalette>(GTK_WINDOW(this->window), anchor, model, refocus);
-    shortcutSheet = std::make_unique<ShortcutSheet>(GTK_WINDOW(this->window), anchor, model, refocus);
+    auto refocus = [this]() { this->focusCanvas(); };
+    commandPalette = std::make_unique<CommandPalette>(GTK_WINDOW(this->window), popoverAnchor, model, refocus);
+    shortcutSheet = std::make_unique<ShortcutSheet>(GTK_WINDOW(this->window), popoverAnchor, model, refocus);
 
     static const GActionEntry entries[] = {
             {"command-palette",
@@ -666,11 +655,7 @@ void MainWindow::initHeaderBar() {
              +[](GSimpleAction*, GVariant*, gpointer self) { static_cast<MainWindow*>(self)->openShortcutSheet(); },
              nullptr, nullptr, nullptr, {}},
             {"main-menu",
-             +[](GSimpleAction*, GVariant*, gpointer self) {
-                 auto* win = static_cast<MainWindow*>(self);
-                 gtk_widget_set_visible(GTK_WIDGET(win->headerBar), true);
-                 win->execInUiThreadSafe([win]() { gtk_menu_button_popup(GTK_MENU_BUTTON(win->get("primaryMenuButton"))); });
-             },
+             +[](GSimpleAction*, GVariant*, gpointer self) { static_cast<MainWindow*>(self)->openMainMenu(); },
              nullptr, nullptr, nullptr, {}},
     };
     g_action_map_add_action_entries(G_ACTION_MAP(this->window), entries, G_N_ELEMENTS(entries), this);
@@ -700,10 +685,7 @@ bool MainWindow::focusIsOnToolChrome() {
         return false;
     }
     auto inside = [focus](GtkWidget* area) { return area && (focus == area || gtk_widget_is_ancestor(focus, area)); };
-    if (inside(GTK_WIDGET(headerBar)) || inside(get("topToolRow")) || inside(get("floatingPalette"))) {
-        return true;
-    }
-    return std::any_of(toolbarWidgets.begin(), toolbarWidgets.end(), [&](auto& w) { return inside(w.get()); });
+    return inside(GTK_WIDGET(headerBar)) || inside(get("floatingPalette"));
 }
 
 void MainWindow::focusCanvas() {
@@ -712,26 +694,35 @@ void MainWindow::focusCanvas() {
     }
 }
 
-void MainWindow::openCommandPalette() {
-    if (gtk_widget_get_visible(GTK_WIDGET(headerBar)) && gtk_widget_get_mapped(headerCenter)) {
-        commandPalette->open();
-    } else {
-        // Chrome hidden (fullscreen/presentation): show the header bar long enough to anchor the palette.
-        gtk_widget_set_visible(GTK_WIDGET(headerBar), true);
-        execInUiThreadSafe([this]() { commandPalette->open(); });
-    }
-}
+void MainWindow::openCommandPalette() { commandPalette->open(); }
 
-void MainWindow::openShortcutSheet() {
-    gtk_widget_set_visible(GTK_WIDGET(headerBar), true);
-    execInUiThreadSafe([this]() { shortcutSheet->open(); });
+void MainWindow::openShortcutSheet() { shortcutSheet->open(); }
+
+void MainWindow::openMainMenu() {
+    GtkWidget* button = get("primaryMenuButton");
+    if (gtk_widget_get_mapped(button)) {
+        gtk_menu_button_popup(GTK_MENU_BUTTON(button));
+        return;
+    }
+    // Header bar hidden (fullscreen/presentation): show the same menu anchored to the top of the content instead.
+    GMenuModel* model = menubar->getModel();
+    if (!model) {
+        return;
+    }
+    if (!anchoredMainMenu) {
+        anchoredMainMenu = gtk_popover_menu_new_from_model_full(model, GTK_POPOVER_MENU_NESTED);
+        gtk_popover_set_has_arrow(GTK_POPOVER(anchoredMainMenu), false);
+        gtk_popover_set_position(GTK_POPOVER(anchoredMainMenu), GTK_POS_BOTTOM);
+        gtk_widget_set_parent(anchoredMainMenu, popoverAnchor);
+        g_signal_connect(anchoredMainMenu, "closed", G_CALLBACK(+[](GtkPopover*, gpointer self) {
+                             static_cast<MainWindow*>(self)->focusCanvas();
+                         }),
+                         this);
+    }
+    gtk_popover_popup(GTK_POPOVER(anchoredMainMenu));
 }
 
 void MainWindow::setDocumentTitle(const std::string& title, const std::string& subtitle) {
-    if (windowTitle) {
-        adw_window_title_set_title(windowTitle, title.c_str());
-        adw_window_title_set_subtitle(windowTitle, subtitle.c_str());
-    }
     if (statusFile) {
         gtk_label_set_text(statusFile, title.c_str());
         gtk_widget_set_tooltip_text(GTK_WIDGET(statusFile), subtitle.empty() ? nullptr : subtitle.c_str());
@@ -752,40 +743,6 @@ void MainWindow::updateCanvasInset() {
     if (inset != this->xournal->getLayout()->getLeftInset()) {
         this->xournal->getLayout()->setLeftInset(inset);
         control->getZoomControl()->updateZoomFitValue();
-    }
-}
-
-void MainWindow::updateToolStripPlacement() {
-    GtkWidget* scroller = get("tbTop1Scroller");
-    GtkWidget* headerSlot = get("headerToolSlot");
-    GtkWidget* topRow = get("topToolRow");
-    GtkWidget* top2 = get("tbTop2");
-    if (!scroller || !headerSlot || !topRow) {
-        return;
-    }
-    const bool merge = top2 == nullptr || gtk_widget_get_first_child(top2) == nullptr;
-    GtkWidget* target = merge ? headerSlot : topRow;
-    if (gtk_widget_get_parent(scroller) != target) {
-        g_object_ref(scroller);
-        gtk_box_remove(GTK_BOX(gtk_widget_get_parent(scroller)), scroller);
-        gtk_box_append(GTK_BOX(target), scroller);
-        g_object_unref(scroller);
-    }
-    gtk_widget_set_visible(headerSlot, merge);
-    gtk_widget_set_visible(topRow, !merge);
-    // The file name moves to the status line when the tools take the title's place.
-    gtk_widget_set_visible(GTK_WIDGET(windowTitle), !merge);
-    if (statusFile) {
-        gtk_widget_set_visible(GTK_WIDGET(statusFile), merge);
-        if (GtkWidget* sep = gtk_widget_get_next_sibling(GTK_WIDGET(statusFile))) {
-            gtk_widget_set_visible(sep, merge);
-        }
-    }
-}
-
-void MainWindow::setMenubarVisible(bool visible) {
-    if (this->mainMenuBar) {
-        gtk_widget_set_visible(this->mainMenuBar, visible);
     }
 }
 
@@ -810,9 +767,8 @@ auto MainWindow::windowMaximizedCallback(GObject* window, GParamSpec*, MainWindo
 }
 
 void MainWindow::toolbarSelected(const std::string& id) {
-    const auto& toolbars = toolbar->getModel()->getToolbars();
-    auto it = std::find_if(toolbars.begin(), toolbars.end(), [&](const auto& d) { return d->getId() == id; });
-    toolbarSelected(it == toolbars.end() ? nullptr : it->get());
+    // A selected layout that no longer exists (e.g. a removed classic one) falls back to the default layout.
+    toolbarSelected(toolbar->getModel()->findOrDefault(id));
 }
 
 void MainWindow::toolbarSelected(ToolbarData* d) {
@@ -845,10 +801,11 @@ void MainWindow::loadToolbar(ToolbarData* d) {
         this->toolbar->load(d, this->toolbarWidgets[i].get(), TOOLBAR_DEFINITIONS[i].propName,
                             TOOLBAR_DEFINITIONS[i].horizontal);
     }
-    updateToolStripPlacement();
+    // The layout may differ from the saved one (fallback to the default): keep the menu's radio state in sync
+    if (this->menubar->getModel()) {
+        updateToolbarMenu();
+    }
     execInUiThreadSafe([this]() { updateCanvasInset(); });
-
-    this->floatingToolbox->flagRecalculateSizeRequired();
 }
 
 void MainWindow::reloadToolbars() {
@@ -858,18 +815,6 @@ void MainWindow::reloadToolbars() {
 }
 
 auto MainWindow::getSelectedToolbar() const -> ToolbarData* { return this->selectedToolbar; }
-
-auto MainWindow::getToolbarWidgets() const -> const ToolbarWidgetArray& { return toolbarWidgets; }
-
-auto MainWindow::getToolbarName(GtkWidget* toolbar) const -> const char* {
-    for (size_t i = 0; i < TOOLBAR_DEFINITIONS_LEN; i++) {
-        if (this->toolbarWidgets[i].get() == toolbar) {
-            return TOOLBAR_DEFINITIONS[i].propName;
-        }
-    }
-
-    return "";
-}
 
 void MainWindow::setDynamicallyGeneratedSubmenuDisabled(bool disabled) { menubar->setDisabled(disabled); }
 
@@ -910,8 +855,6 @@ void MainWindow::loadMainCSS(GladeSearchpath* gladeSearchPath, const gchar* cssF
 }
 
 PdfFloatingToolbox* MainWindow::getPdfToolbox() const { return this->pdfFloatingToolBox.get(); }
-
-FloatingToolbox* MainWindow::getFloatingToolbox() const { return this->floatingToolbox.get(); }
 
 void MainWindow::setDPI() const {
     if (auto dpi = this->getControl()->getSettings()->getDisplayDpi(); dpi == -1) {

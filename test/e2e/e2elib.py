@@ -9,19 +9,22 @@ Everything the application sees arrives through the *real* input path:
       -> GDK Wayland backend -> GdkEvent -> GtkEventController / GtkGesture
       -> Xournal++ InputContext / handlers
 
-Assertions are made on (i) the saved .xopp file, (ii) pixels grabbed with grim from the compositor and
-(iii) read-only GAction state exported by the app over a private D-Bus session bus.
+Assertions are made on (i) the saved .xopp file, (ii) pixels grabbed with grim from the compositor.
+
+The application has a single keyboard-first chrome: a header bar with the tool strip, a floating colour palette on the
+canvas and a status line. Scenarios drive it with bare keys, accelerators and the Ctrl+K command palette wherever
+possible (``T.tool``, ``T.command``, ``T.combo``); the calibrated pointer targets below (``KEYBOARD``, ``SWATCH``,
+``STATUS``, ``DROPDOWN``) are for the tests whose point is the pointer itself.
+
+The whole package is checked with strict pyright (``test/e2e/pyrightconfig.json``).
 """
 from __future__ import annotations
 
+import base64
 import gzip
-import hashlib
-import json
 import os
 import re
 import shutil
-import signal
-import socket
 import struct
 import subprocess
 import tempfile
@@ -30,102 +33,122 @@ import time
 import traceback
 import xml.etree.ElementTree as ET
 import zlib
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import IO, Literal, TypeAlias, Required, TypedDict, cast
 
 import numpy as np
+import numpy.typing as npt
 
 SCREEN_W, SCREEN_H = 1280, 720
-# The libadwaita header bar (title + primary menu) sits above everything. Legacy scenarios pin the classic menubar and
-# the "Portrait" toolbar layout below it (LEGACY_CHROME), so their calibrated chrome coordinates shift down by this.
-HEADER_H = 40
-LEGACY_CHROME = {"menubarVisible": "true", "headerBarMigrated": "true", "selectedToolbar": "Portrait",
-                 "keyboardLayoutMigrated": "true",
-                 "defaultViewModeAttributes": "showMenubar,showToolbar"}
-# Pass as settings to start/launch to get the shipped defaults instead (header bar only, default layout).
-FRESH_CHROME = {k: None for k in LEGACY_CHROME}
-
-
-def chrome_y(y):
-    """Calibrated y of a top-chrome control -> on-screen y. The bottom bar does not move."""
-    return y + HEADER_H if y < SCREEN_H // 2 else y
 APP_ID = "com.github.xournalpp.xournalpp"
-APP_PATH = "/com/github/xournalpp/xournalpp"
-WIN_PATH = APP_PATH + "/window/1"
 
+Point: TypeAlias = tuple[int, int]
+Rect: TypeAlias = tuple[int, int, int, int]  # x0, y0, x1, y1
+Frame: TypeAlias = npt.NDArray[np.uint8]  # H x W x 3 RGB screenshot
+Pt: TypeAlias = tuple[float, float]
+RGB: TypeAlias = Sequence[int]
 
 
 # ----------------------------------------------------------------------------------------------------------------
-# UI geometry of the Portrait toolbar fixture at 1280x720 (cage headless output). The layout is deterministic in this
-# environment; dropdown popover items are listed relative to the screen. Calibrated from screenshots.
+# UI geometry at 1280x720 (cage headless output). The layout is deterministic in this environment; the numbers are
+# calibrated from screenshots. Only pointer-driven tests use them.
 # ----------------------------------------------------------------------------------------------------------------
-TB = {
-    "save": (21, 47), "new": (57, 47), "open": (93, 47), "export_pdf": (136, 47), "print": (172, 47),
-    "cut": (214, 47), "copy": (251, 47), "paste": (287, 47), "undo": (330, 47), "redo": (366, 47),
-    "first": (409, 47), "prev": (445, 47), "next_annot": (481, 47), "next": (517, 47), "last": (553, 47),
-    "new_page": (589, 47), "new_page_dd": (619, 47), "del_page": (655, 47), "fullscreen": (698, 47),
-    "bold": (748, 47), "italic": (784, 47), "underline": (820, 47), "strike": (856, 47), "super": (892, 47),
-    "sub": (928, 47), "align_left": (964, 47), "align_center": (1000, 47), "align_right": (1036, 47),
-    "pen": (20, 83), "pen_dd": (50, 83), "eraser": (86, 83), "eraser_dd": (117, 83), "highlighter": (152, 83),
-    "laser": (188, 83), "laser_dd": (219, 83), "pdf_text": (255, 83), "pdf_text_dd": (285, 83), "image": (321, 83),
-    "text": (357, 83), "link": (393, 83), "latex": (429, 83), "shape": (465, 83), "shape_dd": (495, 83),
-    "rot_snap": (538, 83), "grid_snap": (574, 83), "select": (617, 83), "select_dd": (647, 83),
-    "vspace": (683, 83), "hand": (719, 83), "setsquare": (755, 83), "compass": (791, 83), "default_tool": (834, 83),
-    "size_fine": (877, 83), "size_medium": (913, 83), "size_thick": (949, 83), "fill": (992, 83),
-    "black": (1035, 83), "green": (1071, 83), "cyan": (1107, 83), "lime": (1143, 83), "blue": (1179, 83),
-    "gray": (1215, 83), "red": (1251, 83),
-    "layer_dd": (318, 657), "zoom100": (1025, 657), "zoom_fit": (1061, 657), "zoom_out": (1097, 657),
+HEADER_BOTTOM = 54            # the header bar (tool strip) ends here, the canvas starts
+STATUS_TOP = 692              # the status line starts here, the canvas ends
+CANVAS_X0 = 56                # right of the floating colour palette (x 10..50)
+CANVAS_Y0, CANVAS_Y1 = HEADER_BOTTOM + 2, STATUS_TOP - 2
+PARK: Point = (1245, 380)     # harmless pointer spot: canvas margin, clear of palette, strip, sidebar and page
+
+STRIP_Y = 27                  # centre line of the header bar buttons
+PILL_RGB = (207, 224, 246)    # tint of a checked tool strip button
+PALETTE_ENTRY_RGB = (235, 235, 235)   # background of the command palette's search entry
+
+
+@dataclass(frozen=True)
+class Layout:
+    """A toolbar layout: its name in the layout list and the centres of the header bar tool strip buttons."""
+
+    name: str
+    strip: Mapping[str, Point]
+
+
+# Header bar items that every layout shares.
+_HEADER_COMMON: dict[str, Point] = {
+    "undo": (23, STRIP_Y), "redo": (63, STRIP_Y),
+    "search": (1177, STRIP_Y), "sidebar": (1217, STRIP_Y), "menu": (1257, STRIP_Y),
 }
-# dropdown popover entries: (x, y)
-DD = {
-    "shape": {"rect": (470, 135), "ellipse": (470, 165), "arrow": (470, 195), "double_arrow": (470, 225),
-              "line": (470, 255), "coords": (470, 285), "spline": (470, 315), "recognizer": (470, 345)},
-    "select": {"smart": (600, 135), "rect": (600, 165), "region": (600, 195), "ml_rect": (600, 225),
-               "ml_region": (600, 255), "object": (600, 285)},
-    "eraser": {"standard": (110, 131), "whiteout": (110, 159), "delete": (110, 187)},
-    "pen": {"plain": (90, 131), "dash": (90, 157), "dashdot": (90, 183), "dot": (90, 209)},
-    "pdf_text": {"linear": (280, 135), "rect": (280, 165)},
-    "laser": {"pen": (200, 135), "highlighter": (200, 165)},
+
+# "Keyboard" (default): select, pen, highlighter, eraser, laser, text, LaTeX, image, shapes, fill, five sizes.
+KEYBOARD = Layout("Keyboard", {
+    **_HEADER_COMMON,
+    "select": (310, STRIP_Y), "pen": (353, STRIP_Y), "pen_dd": (383, STRIP_Y),
+    "highlighter": (418, STRIP_Y), "eraser": (455, STRIP_Y), "eraser_dd": (485, STRIP_Y),
+    "laser": (519, STRIP_Y), "laser_dd": (551, STRIP_Y), "text": (587, STRIP_Y), "latex": (623, STRIP_Y),
+    "image": (659, STRIP_Y), "shape": (702, STRIP_Y), "shape_dd": (732, STRIP_Y), "fill": (768, STRIP_Y),
+    "size_very_fine": (811, STRIP_Y), "size_fine": (841, STRIP_Y), "size_medium": (871, STRIP_Y),
+    "size_thick": (901, STRIP_Y), "size_very_thick": (931, STRIP_Y),
+})
+
+# "Keyboard (more tools)": adds region select, vertical space, hand, link and the shape recognizer.
+KEYBOARD_MORE = Layout("Keyboard (more tools)", {
+    **_HEADER_COMMON,
+    "select": (205, STRIP_Y), "select_region": (241, STRIP_Y), "select_dd": (271, STRIP_Y),
+    "vspace": (307, STRIP_Y), "hand": (343, STRIP_Y), "pen": (385, STRIP_Y), "pen_dd": (416, STRIP_Y),
+    "highlighter": (451, STRIP_Y), "eraser": (488, STRIP_Y), "eraser_dd": (518, STRIP_Y),
+    "laser": (550, STRIP_Y), "laser_dd": (584, STRIP_Y), "text": (620, STRIP_Y), "link": (656, STRIP_Y),
+    "latex": (692, STRIP_Y), "image": (728, STRIP_Y), "shape": (771, STRIP_Y), "shape_dd": (801, STRIP_Y),
+    "recognizer": (837, STRIP_Y), "fill": (873, STRIP_Y),
+    "size_very_fine": (916, STRIP_Y), "size_fine": (946, STRIP_Y), "size_medium": (976, STRIP_Y),
+    "size_thick": (1006, STRIP_Y), "size_very_thick": (1036, STRIP_Y),
+})
+
+# The floating colour palette: ten swatches in palette order (keys 1..9, 0), then the custom colour button.
+COLORS = ("black", "green", "cyan", "lime", "blue", "gray", "red", "magenta", "orange", "yellow")
+SWATCH_X = 30
+SWATCH_Y0, SWATCH_DY = 166, 40
+
+
+def swatch_point(name: str) -> Point:
+    return SWATCH_X, SWATCH_Y0 + SWATCH_DY * COLORS.index(name)
+
+
+# Clickable parts of the status line.
+STATUS: Mapping[str, Point] = {"page": (1115, 706), "layer": (1191, 706), "zoom": (1253, 706)}
+
+# Popover entries of the tool strip's dropdown arrows (the "Keyboard" layout): (x, y) of each row.
+DROPDOWN: Mapping[str, Mapping[str, Point]] = {
+    "shape": {"rect": (700, 83), "ellipse": (700, 113), "arrow": (700, 143), "double_arrow": (700, 173),
+              "line": (700, 203), "coords": (700, 233), "spline": (700, 263), "recognizer": (700, 293)},
+    "eraser": {"standard": (485, 76), "whiteout": (485, 104), "delete": (485, 132)},
 }
-MENU_X = {"File": 24, "Edit": 62, "View": 109, "Navigation": 187, "Journal": 259, "Tools": 331, "Plugin": 376,
-          "Help": 430}
-# menubar entries: title -> (x of the entries, {label: y centre})
-MENU = {
-    "File": (100, {"New": 50, "Open": 82, "Recent": 114, "Annotate PDF": 146, "Save": 178, "Save As": 210,
-                   "Export as PDF": 255, "Export as": 287, "Print": 332, "Quit": 364}),
-    "Edit": (110, {"Undo": 50, "Redo": 82, "Cut": 127, "Copy": 159, "Paste": 191, "Select All": 236, "Find": 281,
-                   "Delete": 326, "Arrange": 371, "Layer Up": 416, "Layer Down": 448, "Rotation Snapping": 493,
-                   "Grid Snapping": 525, "Preferences": 570, "Toolbars": 602}),
-    "View": (150, {"Pair Pages": 50, "Presentation": 82, "Fullscreen": 114, "Toolbars": 159, "Menubar": 191,
-                   "Sidebar": 223, "Layout": 268, "Cols/Rows": 300, "Zoom In": 345, "Zoom Out": 377,
-                   "Normal Size": 409, "Zoom to Fit": 441}),
-    "Navigation": (300, {"First": 50, "Previous": 82, "Jump Back": 114, "Goto": 146, "Jump Forward": 178,
-                         "Next": 210, "Last": 242, "Prev Layer": 287, "Next Layer": 319, "Top Layer": 351,
-                         "Next Annotated": 396, "Prev Annotated": 428}),
-    "Journal": (340, {"New Page Before": 50, "New Page After": 82, "New Page at End": 114, "Duplicate Page": 146,
-                      "Move Page Up": 178, "Move Page Down": 210, "Append PDF Pages": 242, "Page Template": 274,
-                      "Delete Page": 306, "Layer Above": 351, "Layer Below": 383, "Delete Layer": 415,
-                      "Merge Layer Down": 447, "Rename Layer": 479, "Paper Format": 524, "Paper Color": 556,
-                      "Paper Background": 588}),
-    "Tools": (400, {"Pen": 50, "Eraser": 82, "Select Linear Text": 114, "Select Text In Rectangle": 146,
-                    "Highlighter": 178, "Text": 210, "Link": 242, "LaTeX": 274, "Image": 306, "Default Tool": 338,
-                    "Drawing Type": 383, "Select Rectangle": 428, "Select Region": 460, "Select ML Rectangle": 492,
-                    "Select ML Region": 524, "Select Object": 556, "Smart Select": 588, "Vertical Space": 620,
-                    "Hand Tool": 652, "Setsquare": 684}),
-}
-CANVAS_Y0, CANVAS_Y1 = 106, 648
+
+# Tool -> bare key (the same keys the shortcut sheet lists).
+TOOL_KEYS: Mapping[str, str] = {"pen": "p", "highlighter": "h", "eraser": "e", "text": "t", "image": "i",
+                                "latex": "m", "laser": "l", "select": "v", "hand": "g"}
+# Selection tools have no dropdown in the "Keyboard" layout: pick them with their accelerator or, without one, with a
+# query that matches only their Ctrl+K command ("select rectangle" would also rank "Select Text In Rectangle").
+SELECT_ACCELS: Mapping[str, str] = {"rect": "ctrl+shift+r", "region": "ctrl+shift+g", "object": "ctrl+shift+o"}
+SELECT_COMMANDS: Mapping[str, str] = {"smart": "smart select", "ml_rect": "multi rectangle",
+                                      "ml_region": "multi region"}
+# Tools without a bare key: their menu accelerator, or the Ctrl+K command that selects them.
+TOOL_ACCELS: Mapping[str, str] = {"link": "ctrl+shift+u", "pdf_text": "ctrl+shift+w", "pdf_text_rect": "ctrl+shift+y",
+                                  "vspace": "ctrl+shift+v"}
+TOOL_COMMANDS: Mapping[str, str] = {"setsquare": "setsquare", "compass": "compass"}
+
 
 # ----------------------------------------------------------------------------------------------------------------
 # image helpers
 # ----------------------------------------------------------------------------------------------------------------
-def parse_ppm(data: bytes) -> np.ndarray:
+def parse_ppm(data: bytes) -> Frame:
     # "P6\n<w> <h>\n255\n<raw>"
     parts = data.split(b"\n", 3)
     w, h = (int(v) for v in parts[1].split())
-    return np.frombuffer(parts[3], dtype=np.uint8, count=w * h * 3).reshape(h, w, 3)
+    return np.ndarray(shape=(h, w, 3), dtype=np.uint8, buffer=parts[3])
 
 
-def write_png(path: str | Path, img: np.ndarray) -> None:
+def write_png(path: str | Path, img: Frame) -> None:
     h, w = img.shape[:2]
     raw = b"".join(b"\x00" + img[y].tobytes() for y in range(h))
 
@@ -138,31 +161,31 @@ def write_png(path: str | Path, img: np.ndarray) -> None:
     Path(path).write_bytes(png)
 
 
-def write_solid_png(path: str | Path, w: int, h: int, rgb=(255, 0, 0), pattern=True) -> None:
-    img = np.zeros((h, w, 3), dtype=np.uint8)
-    img[:, :] = rgb
+def write_solid_png(path: str | Path, w: int, h: int, rgb: RGB = (255, 0, 0), pattern: bool = True) -> None:
+    img: Frame = np.zeros((h, w, 3), dtype=np.uint8)
+    img[:, :] = tuple(rgb)
     if pattern:
         img[: h // 2, : w // 2] = (0, 0, 255)
         img[h // 2 :, w // 2 :] = (0, 160, 0)
     write_png(path, img)
 
 
-def region(img: np.ndarray, x0, y0, x1, y1) -> np.ndarray:
+def region(img: Frame, x0: float, y0: float, x1: float, y1: float) -> Frame:
     return img[max(0, int(y0)) : int(y1), max(0, int(x0)) : int(x1)]
 
 
-def count_color(img: np.ndarray, rgb, tol=40) -> int:
+def count_color(img: Frame, rgb: RGB, tol: int = 40) -> int:
     d = np.abs(img.astype(int) - np.array(rgb, dtype=int)).sum(axis=2)
     return int((d <= tol).sum())
 
 
-def frame_diff(a: np.ndarray, b: np.ndarray, thresh=24) -> int:
+def frame_diff(a: Frame, b: Frame, thresh: int = 24) -> int:
     d = np.abs(a.astype(int) - b.astype(int)).sum(axis=2)
     return int((d > thresh).sum())
 
 
-def bbox_of_mask(mask: np.ndarray):
-    ys, xs = np.where(mask)
+def bbox_of_mask(mask: npt.NDArray[np.bool_]) -> Rect | None:
+    ys, xs = mask.nonzero()
     if len(xs) == 0:
         return None
     return int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())
@@ -176,41 +199,16 @@ class Stroke:
     tool: str
     color: str
     width: float
-    pts: list
-    attrs: dict
+    pts: list[Pt]
+    attrs: dict[str, str]
     layer: int = 0
     page: int = 0
 
     @property
-    def bbox(self):
+    def bbox(self) -> tuple[float, float, float, float]:
         xs = [p[0] for p in self.pts]
         ys = [p[1] for p in self.pts]
         return min(xs), min(ys), max(xs), max(ys)
-
-
-@dataclass
-class Doc:
-    pages: list = field(default_factory=list)  # list[dict(width,height,bg,layers=[{strokes,texts,images}])]
-    path: str = ""
-
-    def all(self, kind):
-        out = []
-        for pi, p in enumerate(self.pages):
-            for li, l in enumerate(p["layers"]):
-                out.extend(l[kind])
-        return out
-
-    @property
-    def strokes(self):
-        return self.all("strokes")
-
-    @property
-    def texts(self):
-        return self.all("texts")
-
-    @property
-    def images(self):
-        return self.all("images")
 
 
 @dataclass
@@ -221,7 +219,7 @@ class TextItem:
     x: float
     y: float
     text: str
-    attrs: dict
+    attrs: dict[str, str]
     page: int = 0
     layer: int = 0
 
@@ -232,17 +230,49 @@ class ImageItem:
     top: float
     right: float
     bottom: float
-    attrs: dict
+    attrs: dict[str, str]
     page: int = 0
     layer: int = 0
 
     @property
-    def w(self):
+    def w(self) -> float:
         return self.right - self.left
 
     @property
-    def h(self):
+    def h(self) -> float:
         return self.bottom - self.top
+
+
+class LayerData(TypedDict):
+    strokes: list[Stroke]
+    texts: list[TextItem]
+    images: list[ImageItem]
+    name: str | None
+
+
+class PageData(TypedDict):
+    width: float
+    height: float
+    bg: dict[str, str]
+    layers: list[LayerData]
+
+
+@dataclass
+class Doc:
+    pages: list[PageData] = field(default_factory=lambda: list[PageData]())
+    path: str = ""
+
+    @property
+    def strokes(self) -> list[Stroke]:
+        return [s for p in self.pages for layer in p["layers"] for s in layer["strokes"]]
+
+    @property
+    def texts(self) -> list[TextItem]:
+        return [s for p in self.pages for layer in p["layers"] for s in layer["texts"]]
+
+    @property
+    def images(self) -> list[ImageItem]:
+        return [s for p in self.pages for layer in p["layers"] for s in layer["images"]]
 
 
 def read_xopp(path: str | Path) -> Doc:
@@ -253,55 +283,62 @@ def read_xopp(path: str | Path) -> Doc:
         pass
     root = ET.fromstring(raw)
     doc = Doc(path=str(path))
-    for pnode in root.findall("page"):
-        page = {
-            "width": float(pnode.get("width")),
-            "height": float(pnode.get("height")),
-            "bg": (pnode.find("background").attrib if pnode.find("background") is not None else {}),
+    for pi, pnode in enumerate(root.findall("page")):
+        bg = pnode.find("background")
+        page: PageData = {
+            "width": float(pnode.get("width") or 0),
+            "height": float(pnode.get("height") or 0),
+            "bg": dict(bg.attrib) if bg is not None else {},
             "layers": [],
         }
-        for lnode in pnode.findall("layer"):
-            layer = {"strokes": [], "texts": [], "images": [], "name": lnode.get("name")}
+        for li, lnode in enumerate(pnode.findall("layer")):
+            layer: LayerData = {"strokes": [], "texts": [], "images": [], "name": lnode.get("name")}
             for s in lnode.findall("stroke"):
                 widths = (s.get("width") or "0").split()
                 nums = [float(v) for v in (s.text or "").split()]
                 pts = [(nums[i], nums[i + 1]) for i in range(0, len(nums) - 1, 2)]
-                layer["strokes"].append(
-                    Stroke(s.get("tool", "pen"), s.get("color", ""), float(widths[0]), pts, dict(s.attrib))
-                )
+                layer["strokes"].append(Stroke(s.get("tool", "pen"), s.get("color", ""), float(widths[0]), pts,
+                                               dict(s.attrib), li, pi))
             for t in lnode.findall("text"):
-                layer["texts"].append(
-                    TextItem(
-                        t.get("font", ""),
-                        float(t.get("size", 0)),
-                        t.get("color", ""),
-                        float(t.get("x", 0)),
-                        float(t.get("y", 0)),
-                        t.text or "",
-                        dict(t.attrib),
-                    )
-                )
+                layer["texts"].append(TextItem(t.get("font", ""), float(t.get("size", 0)), t.get("color", ""),
+                                               float(t.get("x", 0)), float(t.get("y", 0)), t.text or "",
+                                               dict(t.attrib), pi, li))
             for i in lnode.findall("image"):
-                layer["images"].append(
-                    ImageItem(
-                        float(i.get("left", 0)), float(i.get("top", 0)), float(i.get("right", 0)), float(i.get("bottom", 0)),
-                        dict(i.attrib),
-                    )
-                )
+                layer["images"].append(ImageItem(float(i.get("left", 0)), float(i.get("top", 0)),
+                                                 float(i.get("right", 0)), float(i.get("bottom", 0)),
+                                                 dict(i.attrib), pi, li))
             page["layers"].append(layer)
         doc.pages.append(page)
-    # tag page/layer index on items
-    for pi, p in enumerate(doc.pages):
-        for li, l in enumerate(p["layers"]):
-            for k in ("strokes", "texts", "images"):
-                for o in l[k]:
-                    o.page, o.layer = pi, li
     return doc
 
 
-def write_xopp(path: str | Path, pages=1, width=595.275590551181, height=841.889763779528, bg="solid:#ffffffff:plain",
-               strokes=(), pdf=None, layers=1, images=()) -> None:
-    """Create a minimal fixture. strokes = list of dict(page, layer, tool, color, width, pts)."""
+class StrokeSpec(TypedDict, total=False):
+    """A stroke of a generated fixture document."""
+
+    page: int
+    layer: int
+    tool: str
+    color: str
+    width: float
+    pts: Sequence[Pt]
+
+
+class ImageSpec(TypedDict, total=False):
+    """An image of a generated fixture document (``file`` is read and embedded)."""
+
+    page: int
+    layer: int
+    file: Required[str | Path]
+    x: Required[float]
+    y: Required[float]
+    w: Required[float]
+    h: Required[float]
+
+
+def write_xopp(path: str | Path, pages: int = 1, width: float = 595.275590551181, height: float = 841.889763779528,
+               bg: str = "solid:#ffffffff:plain", strokes: Sequence[StrokeSpec] = (),
+               pdf: str | Path | None = None, layers: int = 1, images: Sequence[ImageSpec] = ()) -> None:
+    """Create a minimal fixture document."""
     ns = ["<?xml version='1.0' standalone='no'?>", '<xournal creator="xopp-e2e" fileversion="4">', "<title>fixture</title>"]
     for p in range(pages):
         ns.append(f'<page width="{width}" height="{height}">')
@@ -312,18 +349,17 @@ def write_xopp(path: str | Path, pages=1, width=595.275590551181, height=841.889
         else:
             _, color, style = bg.split(":")
             ns.append(f'<background type="solid" color="{color}" style="{style}"/>')
-        for l in range(layers):
+        for layer in range(layers):
             ns.append("<layer>")
             for s in strokes:
-                if s.get("page", 0) == p and s.get("layer", 0) == l:
-                    pts = " ".join(f"{x:.2f} {y:.2f}" for x, y in s["pts"])
+                if s.get("page", 0) == p and s.get("layer", 0) == layer:
+                    pts = " ".join(f"{x:.2f} {y:.2f}" for x, y in s.get("pts", ()))
                     ns.append(
                         f'<stroke tool="{s.get("tool", "pen")}" color="{s.get("color", "#000000ff")}" '
                         f'width="{s.get("width", 1.41)}">{pts}</stroke>'
                     )
             for im in images:
-                if im.get("page", 0) == p and im.get("layer", 0) == l:
-                    import base64
+                if im.get("page", 0) == p and im.get("layer", 0) == layer:
                     data = base64.b64encode(Path(im["file"]).read_bytes()).decode()
                     ns.append(f'<image left="{im["x"]}" top="{im["y"]}" right="{im["x"] + im["w"]}" '
                               f'bottom="{im["y"] + im["h"]}">{data}</image>')
@@ -334,19 +370,20 @@ def write_xopp(path: str | Path, pages=1, width=595.275590551181, height=841.889
         f.write("\n".join(ns).encode())
 
 
-def make_pdf(path: str | Path, pages=2, texts=None, links=()) -> None:
+def make_pdf(path: str | Path, pages: int = 2, texts: Sequence[str] | None = None,
+             links: Sequence[tuple[int, tuple[int, int, int, int], int | str]] = ()) -> None:
     """Hand-written minimal PDF (Helvetica text, 612x792) - no external dependencies.
 
     links: (page index, (x1, y1, x2, y2) in PDF points from the bottom left, target) where target is a page index
     (internal link) or a URI string.
     """
     texts = texts or [f"E2E PDF page {i + 1}" for i in range(pages)]
-    objs = []
+    objs: list[bytes] = []
     objs.append(b"<< /Type /Catalog /Pages 2 0 R >>")
     kids = " ".join(f"{3 + 2 * i} 0 R" for i in range(pages))
     objs.append(f"<< /Type /Pages /Kids [{kids}] /Count {pages} >>".encode())
     fontobj = 3 + 2 * pages
-    annot_nums = {}
+    annot_nums: dict[int, list[int]] = {}
     for n, (pg, _rect, _target) in enumerate(links):
         annot_nums.setdefault(pg, []).append(fontobj + 1 + n)
     for i in range(pages):
@@ -360,7 +397,7 @@ def make_pdf(path: str | Path, pages=2, texts=None, links=()) -> None:
         stream = f"BT /F1 40 Tf 72 700 Td ({texts[i]}) Tj ET 0.9 0.2 0.2 rg 72 500 200 120 re f".encode()
         objs.append(b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream")
     objs.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
-    for pg, (x1, y1, x2, y2), target in links:
+    for _pg, (x1, y1, x2, y2), target in links:
         if isinstance(target, int):
             action = f"/Dest [{3 + 2 * target} 0 R /XYZ null null null]"
         else:
@@ -368,7 +405,7 @@ def make_pdf(path: str | Path, pages=2, texts=None, links=()) -> None:
         objs.append(f"<< /Type /Annot /Subtype /Link /Rect [{x1} {y1} {x2} {y2}] /Border [0 0 0] {action} >>"
                     .encode())
     out = bytearray(b"%PDF-1.4\n")
-    offs = []
+    offs: list[int] = []
     for i, o in enumerate(objs):
         offs.append(len(out))
         out += f"{i + 1} 0 obj\n".encode() + o + b"\nendobj\n"
@@ -380,7 +417,7 @@ def make_pdf(path: str | Path, pages=2, texts=None, links=()) -> None:
     Path(path).write_bytes(bytes(out))
 
 
-def make_gif(path: str | Path, frames=4, size=96) -> bool:
+def make_gif(path: str | Path, frames: int = 4, size: int = 96) -> bool:
     """Animated GIF through ffmpeg (changes colour every frame)."""
     try:
         subprocess.run(
@@ -401,11 +438,14 @@ MOD_KEYS = {"ctrl": "Control_L", "control": "Control_L", "shift": "Shift_L", "al
 class Injector:
     """Wrapper around the xopp-inject helper (one process per compositor)."""
 
-    def __init__(self, binary: str, env: dict, w=SCREEN_W, h=SCREEN_H):
+    def __init__(self, binary: str, env: Mapping[str, str], w: int = SCREEN_W, h: int = SCREEN_H) -> None:
         self.proc = subprocess.Popen(
             [binary, "-W", str(w), "-H", str(h)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, env=env, text=True, bufsize=1)
-        line = self.proc.stdout.readline().strip()
+            stderr=subprocess.PIPE, env=dict(env), text=True, bufsize=1)
+        assert self.proc.stdin is not None and self.proc.stdout is not None and self.proc.stderr is not None
+        self.stdin: IO[str] = self.proc.stdin
+        self.stdout: IO[str] = self.proc.stdout
+        line = self.stdout.readline().strip()
         if line != "ready":
             err = self.proc.stderr.read() if self.proc.poll() is not None else ""
             raise RuntimeError(f"xopp-inject did not become ready: {line!r} {err}")
@@ -413,13 +453,13 @@ class Injector:
 
     def cmd(self, line: str) -> None:
         with self.lock:
-            self.proc.stdin.write(line + "\n")
-            self.proc.stdin.flush()
-            r = self.proc.stdout.readline().strip()
+            self.stdin.write(line + "\n")
+            self.stdin.flush()
+            r = self.stdout.readline().strip()
         if r != "ok":
             raise RuntimeError(f"inject '{line}' -> {r!r}")
 
-    def close(self):
+    def close(self) -> None:
         try:
             self.cmd("quit")
         except Exception:
@@ -434,35 +474,41 @@ class Injector:
 # Session: private D-Bus + cage + capture
 # ----------------------------------------------------------------------------------------------------------------
 class Session:
-    def __init__(self, build_dir: Path, art_dir: Path, video=True, fps=20, renderer: str | None = None,
-                 inject: str | None = None):
+    def __init__(self, build_dir: Path, art_dir: Path, video: bool = True, fps: int = 20,
+                 renderer: str | None = None, inject: str | None = None, log_dir: Path | None = None) -> None:
         self.inject_bin = inject
         self.build_dir = Path(build_dir).resolve()
         self.art = Path(art_dir).resolve()
+        # per-session files (cage.log, raw video); several sessions can share one artifact dir by using distinct log dirs
+        self.log_dir = Path(log_dir).resolve() if log_dir else self.art
         self.video = video
         self.fps = fps
         self.renderer = renderer
         self.rt = Path(tempfile.mkdtemp(prefix="xopp-e2e-rt-"))
         os.chmod(self.rt, 0o700)
-        self.base_env = {k: v for k, v in os.environ.items() if k not in
-                         ("WAYLAND_DISPLAY", "DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_SESSION_TYPE")}
+        self.base_env: dict[str, str] = {k: v for k, v in os.environ.items() if k not in
+                                         ("WAYLAND_DISPLAY", "DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_SESSION_TYPE")}
         self.base_env.update(XDG_RUNTIME_DIR=str(self.rt), GDK_BACKEND="wayland", NO_AT_BRIDGE="1",
                              LC_ALL="C.UTF-8", LANG="C.UTF-8", LANGUAGE="C",
                              GSETTINGS_BACKEND="memory", GTK_USE_PORTAL="0", GIO_USE_VFS="local",
                              GIO_USE_VOLUME_MONITOR="unix")
-        self.procs: list[subprocess.Popen] = []
-        self.frame = None
+        self.procs: list[subprocess.Popen[str] | subprocess.Popen[bytes]] = []
+        self.frame: Frame | None = None
         self.frame_seq = 0
         self.frame_t0 = 0.0
         self.frame_lock = threading.Condition()
         self.stop_capture = threading.Event()
-        self.ffmpeg = None
+        self.ffmpeg: subprocess.Popen[bytes] | None = None
+        self.cap_thread: threading.Thread | None = None
+        self.cage_log: IO[bytes] | None = None
+        self.inj: Injector | None = None
         self.t_start = time.monotonic()
         self.markers: list[tuple[float, str]] = []
 
     # -- lifecycle ----------------------------------------------------------------------------------------------
-    def start(self):
+    def start(self) -> None:
         self.art.mkdir(parents=True, exist_ok=True)
+        self.log_dir.mkdir(parents=True, exist_ok=True)
         # private session bus: no <servicedir>, so nothing (portals, keyrings, file managers...) is auto-activated
         conf = self.rt / "bus.conf"
         conf.write_text(
@@ -474,6 +520,7 @@ class Session:
         bus = subprocess.Popen(["dbus-daemon", f"--config-file={conf}", "--nofork", "--print-address=1"],
                                env=self.base_env, stdout=subprocess.PIPE, text=True)
         self.procs.append(bus)
+        assert bus.stdout is not None
         addr = bus.stdout.readline().strip()
         if not addr:
             raise RuntimeError("dbus-daemon failed to start")
@@ -482,7 +529,7 @@ class Session:
         cenv = dict(self.base_env, WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1")
         if os.environ.get("XOPP_E2E_WLR_RENDERER"):
             cenv["WLR_RENDERER"] = os.environ["XOPP_E2E_WLR_RENDERER"]
-        self.cage_log = open(self.art / "cage.log", "wb")
+        self.cage_log = open(self.log_dir / "cage.log", "wb")
         cage = subprocess.Popen(["cage", "-d", "--", "sleep", "86400"], env=cenv, stdout=self.cage_log,
                                 stderr=subprocess.STDOUT)
         self.procs.append(cage)
@@ -490,7 +537,7 @@ class Session:
         t0 = time.monotonic()
         while not sock.exists():
             if cage.poll() is not None or time.monotonic() - t0 > 15:
-                raise RuntimeError("cage did not start; see " + str(self.art / "cage.log"))
+                raise RuntimeError("cage did not start; see " + str(self.log_dir / "cage.log"))
             time.sleep(0.05)
         self.base_env["WAYLAND_DISPLAY"] = "wayland-0"
         time.sleep(0.3)
@@ -498,9 +545,14 @@ class Session:
         self._start_capture()
         self.fresh_frame()  # prime
 
-    def _start_capture(self):
+    def inject(self, line: str) -> None:
+        """Send one command to the input injector (after start())."""
+        assert self.inj is not None, "Session.start() was not called"
+        self.inj.cmd(line)
+
+    def _start_capture(self) -> None:
         if self.video:
-            vpath = self.art / "e2e-raw.mp4"
+            vpath = self.log_dir / "e2e-raw.mp4"
             self.ffmpeg = subprocess.Popen(
                 ["ffmpeg", "-y", "-loglevel", "error", "-use_wallclock_as_timestamps", "1", "-f", "image2pipe",
                  "-c:v", "ppm", "-i", "-", "-vf", f"fps={self.fps},format=yuv420p", "-c:v", "libx264", "-preset",
@@ -509,7 +561,7 @@ class Session:
         self.cap_thread = threading.Thread(target=self._capture_loop, daemon=True)
         self.cap_thread.start()
 
-    def _capture_loop(self):
+    def _capture_loop(self) -> None:
         period = 1.0 / self.fps
         while not self.stop_capture.is_set():
             t0 = time.monotonic()
@@ -534,22 +586,23 @@ class Session:
             if dt < period:
                 time.sleep(period - dt)
 
-    def fresh_frame(self, timeout=5.0) -> np.ndarray:
+    def fresh_frame(self, timeout: float = 5.0) -> Frame:
         """A frame whose capture started after this call."""
         t = time.monotonic()
         with self.frame_lock:
-            ok = self.frame_lock.wait_for(lambda: self.frame is not None and self.frame_t0 >= t, timeout)
+            self.frame_lock.wait_for(lambda: self.frame is not None and self.frame_t0 >= t, timeout)
             if self.frame is None:
                 raise RuntimeError("no frame captured")
             return self.frame.copy()
 
-    def mark(self, label: str):
+    def mark(self, label: str) -> None:
         self.markers.append((time.monotonic() - self.t_start, label))
 
-    def stop(self):
+    def stop(self) -> None:
         self.stop_capture.set()
         try:
-            self.cap_thread.join(timeout=5)
+            if self.cap_thread is not None:
+                self.cap_thread.join(timeout=5)
         except Exception:
             pass
         if self.ffmpeg and self.ffmpeg.stdin:
@@ -559,7 +612,8 @@ class Session:
             except Exception:
                 self.ffmpeg.kill()
         try:
-            self.inj.close()
+            if self.inj is not None:
+                self.inj.close()
         except Exception:
             pass
         for p in reversed(self.procs):
@@ -571,7 +625,7 @@ class Session:
         shutil.rmtree(self.rt, ignore_errors=True)
 
     # -- dbus helpers ------------------------------------------------------------------------------------------
-    def gdbus(self, args, timeout=5):
+    def gdbus(self, args: Sequence[str], timeout: float = 5) -> tuple[int, str, str]:
         r = subprocess.run(["gdbus", *args], env=self.base_env, capture_output=True, text=True, timeout=timeout)
         return r.returncode, r.stdout.strip(), r.stderr.strip()
 
@@ -583,51 +637,73 @@ class CheckFailed(Exception):
     pass
 
 
+class CheckRecord(TypedDict):
+    ok: bool
+    msg: str
+    detail: str
+
+
+Status: TypeAlias = Literal["PASS", "FAIL", "ERROR", "SKIP"]
+
+
 @dataclass
 class Result:
     name: str
     group: str
-    status: str = "PASS"  # PASS / FAIL / ERROR / SKIP
-    checks: list = field(default_factory=list)
-    shots: list = field(default_factory=list)
+    status: Status = "PASS"
+    checks: list[CheckRecord] = field(default_factory=lambda: list[CheckRecord]())
+    shots: list[tuple[str, str]] = field(default_factory=lambda: list[tuple[str, str]]())
     seconds: float = 0.0
     error: str = ""
     t_start: float = 0.0
     t_end: float = 0.0
-    notes: list = field(default_factory=list)
+    notes: list[str] = field(default_factory=lambda: list[str]())
+
+
+# Settings the harness (or a scenario) writes into settings.xml. Values are the strings the file stores.
+AppSettings = TypedDict("AppSettings", {
+    "autosaveEnabled": str, "autoloadMostRecent": str, "autoloadPdfXoj": str, "disableAudio": str,
+    "defaultSaveName": str, "showSidebar": str, "sidebarOnRight": str, "maximized": str, "mainWndWidth": str,
+    "mainWndHeight": str, "selectedToolbar": str, "defaultViewModeAttributes": str, "themeVariant": str,
+    "pluginEnabled": str, "latexSettings.globalTemplatePath": str, "latexSettings.sourceViewThemeId": str,
+    "latexSettings.useExternalEditor": str, "latexSettings.externalEditorCmd": str,
+}, total=False)
 
 
 class T:
     """Context handed to every scenario; owns one app instance."""
 
-    def __init__(self, sess: Session, name: str, group: str, shot_dir: Path, work_dir: Path):
+    def __init__(self, sess: Session, name: str, group: str, shot_dir: Path, work_dir: Path) -> None:
         self.sess = sess
         self.res = Result(name, group)
         self.shot_dir = shot_dir
         self.work = work_dir
         shot_dir.mkdir(parents=True, exist_ok=True)
         work_dir.mkdir(parents=True, exist_ok=True)
-        self.app: subprocess.Popen | None = None
-        self.app_log = None
-        self.doc_path: Path | None = None
+        self.app: subprocess.Popen[bytes] | None = None
+        self.app_log: IO[bytes] | None = None
+        self.doc_path: Path = work_dir / "doc.xopp"
         self.mods_down: list[str] = []
         self._nshot = 0
         self.xdg = work_dir / "xdg"
-        self.page_rect = None
-        self.page_w_pt = 595.2756
-        self.zoom = None
+        self.page_rect: Rect | None = None
+        self.page_w: float | None = None
+        self.last_before: Frame | None = None
+        self.t_launch = 0.0
+        self.layout = KEYBOARD
 
     # -- bookkeeping --------------------------------------------------------------------------------------------
-    def check(self, cond: bool, msg: str, detail: str = ""):
-        self.res.checks.append({"ok": bool(cond), "msg": msg, "detail": detail})
-        if not cond:
+    def check(self, cond: object, msg: str, detail: str = "") -> bool:
+        ok = bool(cond)
+        self.res.checks.append({"ok": ok, "msg": msg, "detail": detail})
+        if not ok:
             self.res.status = "FAIL" if self.res.status != "ERROR" else "ERROR"
-        return bool(cond)
+        return ok
 
-    def note(self, msg: str):
+    def note(self, msg: str) -> None:
         self.res.notes.append(msg)
 
-    def snap(self, label="shot", img=None) -> Path:
+    def snap(self, label: str = "shot", img: Frame | None = None) -> Path:
         img = self.sess.fresh_frame() if img is None else img
         self._nshot += 1
         p = self.shot_dir / f"{self._nshot:02d}-{re.sub(r'[^A-Za-z0-9_.-]+', '_', label)}.png"
@@ -636,8 +712,8 @@ class T:
         return p
 
     # -- app lifecycle ------------------------------------------------------------------------------------------
-    def settings_xml(self, extra: dict | None = None) -> str:
-        props = {
+    def settings_xml(self, extra: AppSettings | None = None) -> str:
+        props: dict[str, str] = {
             "autosaveEnabled": "false",
             "autoloadMostRecent": "false",
             "autoloadPdfXoj": "false",
@@ -645,23 +721,28 @@ class T:
             "defaultSaveName": "e2e",
             "showSidebar": "false",
             "maximized": "true",
-            **LEGACY_CHROME,
         }
         if extra:
-            props.update(extra)
-        body = "\n".join(f'  <property name="{k}" value="{v}"/>' for k, v in props.items() if v is not None)
+            props.update(cast(Mapping[str, str], extra))
+        body = "\n".join(f'  <property name="{k}" value="{v}"/>' for k, v in props.items())
         return f'<?xml version="1.0" encoding="UTF-8"?>\n<settings>\n{body}\n</settings>\n'
 
-    def launch(self, doc: str | Path | None = None, args=(), settings: dict | None = None, wait=True,
-               extra_env: dict | None = None, plugins: list | None = None, timeout=40, keep_settings=False):
-        """Start a fresh xournalpp with throw-away XDG dirs. Returns once the window is mapped."""
+    def launch(self, doc: str | Path | None = None, args: Sequence[str] = (), settings: AppSettings | None = None,
+               wait: bool = True, extra_env: Mapping[str, str] | None = None, plugins: Sequence[str] | None = None,
+               timeout: float = 40, keep_settings: bool = False, layout: Layout | None = None) -> subprocess.Popen[bytes]:
+        """Start a fresh xournalpp with throw-away XDG dirs. Returns once the window is mapped.
+
+        layout: toolbar layout to start with (default: the shipped "Keyboard" layout)."""
         for sub in ("config", "data", "cache", "state"):
             (self.xdg / sub).mkdir(parents=True, exist_ok=True)
         cfg = self.xdg / "config" / "xournalpp"
         cfg.mkdir(parents=True, exist_ok=True)
-        s = dict(settings or {})
+        s: AppSettings = {**(settings or {})}
         if plugins:
             s["pluginEnabled"] = ",".join(str(self.sess.build_dir / "plugins" / pl) for pl in plugins)
+        self.layout = layout or KEYBOARD
+        if layout is not None:
+            s["selectedToolbar"] = layout.name
         if not keep_settings:
             (cfg / "settings.xml").write_text(self.settings_xml(s))
         env = dict(self.sess.base_env, XDG_CONFIG_HOME=str(self.xdg / "config"), XDG_DATA_HOME=str(self.xdg / "data"),
@@ -684,7 +765,8 @@ class T:
             self.wait_window(before, timeout)
         return self.app
 
-    def wait_window(self, baseline: np.ndarray, timeout=40):
+    def wait_window(self, baseline: Frame, timeout: float = 40) -> None:
+        assert self.app is not None
         t0 = time.monotonic()
         while time.monotonic() - t0 < timeout:
             if self.app.poll() is not None:
@@ -701,7 +783,7 @@ class T:
     def alive(self) -> bool:
         return self.app is not None and self.app.poll() is None
 
-    def kill_app(self):
+    def kill_app(self) -> None:
         if self.app and self.app.poll() is None:
             self.app.terminate()
             try:
@@ -710,7 +792,8 @@ class T:
                 self.app.kill()
                 self.app.wait()
 
-    def wait_exit(self, timeout=8) -> bool:
+    def wait_exit(self, timeout: float = 8) -> bool:
+        assert self.app is not None
         try:
             self.app.wait(timeout=timeout)
             return True
@@ -718,10 +801,10 @@ class T:
             return False
 
     # -- screen ---------------------------------------------------------------------------------------------------
-    def frame(self) -> np.ndarray:
+    def frame(self) -> Frame:
         return self.sess.fresh_frame()
 
-    def settle(self, timeout=4.0, quiet=0.25, max_diff=30):
+    def settle(self, timeout: float = 4.0, quiet: float = 0.25, max_diff: int = 30) -> Frame:
         """Wait until the screen stops changing for `quiet` seconds (caret blink tolerated via max_diff px)."""
         t0 = time.monotonic()
         prev = self.sess.fresh_frame()
@@ -735,7 +818,9 @@ class T:
             prev = cur
         return prev
 
-    def wait_for(self, pred, timeout=8.0, interval=0.1, what="condition"):
+    def wait_for(self, pred: Callable[[], object], timeout: float = 8.0, interval: float = 0.1,
+                 what: str = "condition") -> bool:
+        """Poll `pred` until it is truthy (exceptions count as false). `what` only documents the call site."""
         t0 = time.monotonic()
         while time.monotonic() - t0 < timeout:
             try:
@@ -743,60 +828,71 @@ class T:
             except Exception:
                 v = None
             if v:
-                return v
+                return True
             time.sleep(interval)
-        return None
+        return False
 
-    def find_page(self, img=None):
+    def find_page(self, img: Frame | None = None) -> Rect | None:
         """Locate the page (white rectangle) in the canvas area. Returns (x0, y0, x1, y1), inclusive pixels."""
         img = self.frame() if img is None else img
-        cv = img[CANVAS_Y0 + 2 : CANVAS_Y1 - 2]
+        cv = img[CANVAS_Y0:CANVAS_Y1, CANVAS_X0:]       # skips the header bar, the status line and the colour palette
         white = (cv[..., 0] > 250) & (cv[..., 1] > 250) & (cv[..., 2] > 250)
         cols, rows = white.sum(axis=0), white.sum(axis=1)
         if cols.max() < 40:
             return None
-        xs = np.where(cols >= 0.5 * cols.max())[0]
-        ys = np.where(rows >= 0.5 * rows.max())[0]
+        xs = (cols >= 0.5 * cols.max()).nonzero()[0]
+        ys = (rows >= 0.5 * rows.max()).nonzero()[0]
         # a page taller than the viewport is clipped at the canvas edge
-        self.page_rect = (int(xs.min()), int(ys.min()) + CANVAS_Y0 + 2, int(xs.max()), int(ys.max()) + CANVAS_Y0 + 2)
+        self.page_rect = (int(xs.min()) + CANVAS_X0, int(ys.min()) + CANVAS_Y0,
+                          int(xs.max()) + CANVAS_X0, int(ys.max()) + CANVAS_Y0)
         return self.page_rect
 
-    def pt(self, x: float, y: float):
+    def page(self, img: Frame | None = None) -> Rect:
+        """find_page() that fails the scenario when no page is visible."""
+        r = self.find_page(img)
+        assert r is not None, "page not visible"
+        return r
+
+    def pt(self, x: float, y: float) -> Point:
         """Page coordinates (pt) -> screen pixel, assuming zoom 100% (1 px == 1 pt) and the cached page origin."""
+        assert self.page_rect is not None, "no page located: call find_page() first"
         x0, y0 = self.page_rect[0], self.page_rect[1]
         return int(round(x0 + x * self.scale)), int(round(y0 + y * self.scale))
 
     @property
-    def scale(self):
-        if not self.page_rect or not getattr(self, "page_w", None):
+    def scale(self) -> float:
+        if not self.page_rect or not self.page_w:
             return 1.0
         return (self.page_rect[2] - self.page_rect[0] + 1) / self.page_w
 
-    def start(self, width=800, height=480, pages=1, strokes=(), doc_name="doc.xopp", pdf=None, images=(), **kw):
+    def start(self, width: float = 800, height: float = 480, pages: int = 1, strokes: Sequence[StrokeSpec] = (),
+              doc_name: str = "doc.xopp", pdf: str | Path | None = None, images: Sequence[ImageSpec] = (),
+              settings: AppSettings | None = None, plugins: Sequence[str] | None = None, layout: Layout | None = None,
+              keep_settings: bool = False) -> Path:
         """Fixture document + launch + locate page. The page fits the 1280x720 viewport at 100% zoom."""
         self.page_w = width
         p = self.fixture(doc_name, pages=pages, width=width, height=height, strokes=strokes, pdf=pdf, images=images)
-        self.launch(p, **kw)
+        self.launch(p, settings=settings, plugins=plugins, layout=layout, keep_settings=keep_settings)
         self.park_pointer()
         self.settle()
         self.find_page()
         return p
 
-    def park_pointer(self):
-        self.move(8, 330)
+    def park_pointer(self) -> None:
+        self.move(*PARK)
         time.sleep(0.05)
 
     # -- input ----------------------------------------------------------------------------------------------------
-    def move(self, x, y):
-        self.sess.inj.cmd(f"m {int(x)} {int(y)}")
+    def move(self, x: float, y: float) -> None:
+        self.sess.inject(f"m {int(x)} {int(y)}")
 
-    def down(self, btn="left"):
-        self.sess.inj.cmd(f"b {btn} 1")
+    def down(self, btn: str = "left") -> None:
+        self.sess.inject(f"b {btn} 1")
 
-    def up(self, btn="left"):
-        self.sess.inj.cmd(f"b {btn} 0")
+    def up(self, btn: str = "left") -> None:
+        self.sess.inject(f"b {btn} 0")
 
-    def click(self, x, y, btn="left", count=1, gap=0.06):
+    def click(self, x: float, y: float, btn: str = "left", count: int = 1, gap: float = 0.06) -> None:
         self.move(x, y)
         time.sleep(0.03)
         for i in range(count):
@@ -805,9 +901,10 @@ class T:
             self.up(btn)
             if i + 1 < count:
                 time.sleep(gap)
-        self.sess.inj.cmd("sync")
+        self.sess.inject("sync")
 
-    def drag(self, pts, btn="left", step=4.0, delay=0.008, hold_after=0.05, mods=()):
+    def drag(self, pts: Sequence[tuple[float, float]], btn: str = "left", step: float = 4.0, delay: float = 0.008,
+             hold_after: float = 0.05, mods: Sequence[str] = ()) -> int:
         """Press at pts[0], move along the polyline (interpolated every ~step px), release at the last point."""
         for m in mods:
             self.mod_down(m)
@@ -830,175 +927,176 @@ class T:
         self.up(btn)
         for m in reversed(mods):
             self.mod_up(m)
-        self.sess.inj.cmd("sync")
+        self.sess.inject("sync")
         self.settle(timeout=2, quiet=0.15)
         return n_samples
 
-    def scroll(self, dy=0, dx=0, steps_gap=0.03):
-        if dy:
-            self.sess.inj.cmd(f"s v {dy}")
-        if dx:
-            self.sess.inj.cmd(f"s h {dx}")
-        self.sess.inj.cmd("sync")
+    def draw(self, pts_pt: Sequence[tuple[float, float]], btn: str = "left", step: float = 4.0, delay: float = 0.008,
+             hold_after: float = 0.05, mods: Sequence[str] = ()) -> int:
+        """drag() along a polyline given in page-point coordinates (see pt())."""
+        return self.drag([self.pt(x, y) for x, y in pts_pt], btn=btn, step=step, delay=delay,
+                         hold_after=hold_after, mods=mods)
 
-    def key(self, name, mods=()):
+    def scroll(self, dy: int = 0, dx: int = 0) -> None:
+        if dy:
+            self.sess.inject(f"s v {dy}")
+        if dx:
+            self.sess.inject(f"s h {dx}")
+        self.sess.inject("sync")
+
+    def key(self, name: str, mods: Sequence[str] = ()) -> None:
         """Tap a key, e.g. key('p'), key('s', ['ctrl']), key('Return')."""
         for m in mods:
             self.mod_down(m)
-        self.sess.inj.cmd(f"k {name}")
+        self.sess.inject(f"k {name}")
         for m in reversed(mods):
             self.mod_up(m)
-        self.sess.inj.cmd("sync")
+        self.sess.inject("sync")
         time.sleep(0.04)
 
-    def combo(self, spec: str):
+    def combo(self, spec: str) -> None:
         """combo('ctrl+shift+p')"""
         parts = spec.split("+")
         mods, key = parts[:-1], parts[-1]
         self.key(key, mods)
 
-    def mod_down(self, m):
-        self.sess.inj.cmd(f"kd {MOD_KEYS[m.lower()]}")
+    def mod_down(self, m: str) -> None:
+        self.sess.inject(f"kd {MOD_KEYS[m.lower()]}")
         time.sleep(0.02)
 
-    def mod_up(self, m):
-        self.sess.inj.cmd(f"ku {MOD_KEYS[m.lower()]}")
+    def mod_up(self, m: str) -> None:
+        self.sess.inject(f"ku {MOD_KEYS[m.lower()]}")
         time.sleep(0.02)
 
-    def type_path(self, path):
+    def type_path(self, path: str | Path) -> None:
         """Replace the whole content of the focused entry with `path` (select-all first)."""
         self.combo("ctrl+a")
         self.type(str(path))
 
-    def type(self, text):
-        self.sess.inj.cmd("type " + text)
-        self.sess.inj.cmd("sync")
+    def type(self, text: str) -> None:
+        self.sess.inject("type " + text)
+        self.sess.inject("sync")
         time.sleep(0.05)
 
-    # -- app state (read-only GAction introspection over D-Bus) ---------------------------------------------------
-    def action_state(self, name: str, scope="win"):
-        path = WIN_PATH if scope == "win" else APP_PATH
-        rc, out, err = self.sess.gdbus(["call", "--session", "--dest", APP_ID, "--object-path", path, "--method",
-                                        "org.gtk.Actions.Describe", name])
-        if rc != 0:
-            return None
-        # ((true, <int32 1>, []),)  or  ((true, <'plain'>, []),)
-        m = re.search(r"<(.*)>", out)
-        if not m:
-            return None
-        v = m.group(1)
-        m2 = re.match(r"(?:u?int\d+|double|byte)\s+(-?[\d.]+)", v)
-        if m2:
-            return float(m2.group(1)) if "." in m2.group(1) else int(m2.group(1))
-        if v in ("true", "false"):
-            return v == "true"
-        return v.strip("'")
+    # -- the chrome: bare keys, the command palette, pointer targets ----------------------------------------------
+    def command(self, query: str, settle: bool = True) -> None:
+        """Run a menu command by name: Ctrl+K, type the query, Enter on the preselected best match."""
+        self.settle(timeout=3, quiet=0.2)
+        self.combo("ctrl+k")
+        self.wait_for(self.palette_open, 5, what="command palette")
+        self.settle(timeout=2, quiet=0.15)
+        self.type(query)
+        self.settle(timeout=2, quiet=0.2)
+        self.key("Return")
+        if settle:
+            self.settle(timeout=3, quiet=0.2)
 
-    def action(self, name: str, scope="win"):
-        """Activate a GAction. Setup shortcut only - never used for the behaviour under test."""
-        path = WIN_PATH if scope == "win" else APP_PATH
-        return self.sess.gdbus(["call", "--session", "--dest", APP_ID, "--object-path", path, "--method",
-                                "org.gtk.Actions.Activate", name, "[]", "{}"])
+    def palette_open(self) -> bool:
+        """The Ctrl+K palette's search entry (a light grey bar below the header bar) is on screen."""
+        return count_color(region(self.frame(), 420, 70, 860, 86), PALETTE_ENTRY_RGB, tol=6) > 3000
 
-    # -- toolbar / menus (all real pointer clicks) ---------------------------------------------------------------
-    def top_row_shift(self) -> int:
-        """The first top toolbar is centred when it fits: x shift of its first button versus the calibrated table."""
-        band = self.frame()[chrome_y(47) - 8 : chrome_y(47) + 8, :640]
-        xs = np.nonzero((band.sum(axis=2) < 450).any(axis=0))[0]
-        return max(0, int(xs[0]) - 11) if len(xs) else 0
+    def tool(self, name: str) -> None:
+        """Select a tool by its bare key (or, for tools without one, its accelerator or palette command)."""
+        if name in TOOL_KEYS:
+            self.key(TOOL_KEYS[name])
+        elif name in TOOL_ACCELS:
+            self.combo(TOOL_ACCELS[name])
+        else:
+            self.command(TOOL_COMMANDS[name], settle=False)
+        self.settle(timeout=2, quiet=0.12)
 
-    def tb(self, name, btn="left", count=1):
-        x, y = TB[name]
-        if y == 47:
-            x += self.top_row_shift()
-        self.click(x, chrome_y(y), btn, count)
+    def select_tool(self, kind: str) -> None:
+        """Select one of the selection tools: "rect", "region", "object", "smart", "ml_rect" or "ml_region"."""
+        if kind in SELECT_ACCELS:
+            self.combo(SELECT_ACCELS[kind])
+        else:
+            self.command(SELECT_COMMANDS[kind], settle=False)
+        self.settle(timeout=2, quiet=0.12)
+
+    def color(self, name: str) -> None:
+        """Pick a palette colour with its number key (1..9, 0)."""
+        self.key(str((COLORS.index(name) + 1) % 10))
+        self.settle(timeout=2, quiet=0.12)
+
+    def swatch(self, name: str) -> None:
+        """Pick a palette colour by clicking its swatch in the floating palette."""
+        self.click(*swatch_point(name))
+        self.settle(timeout=2, quiet=0.12)
+        self.park_pointer()
+
+    def tb(self, name: str, btn: str = "left", count: int = 1) -> None:
+        """Click a header bar button (tool strip, undo/redo, search, sidebar, main menu) of the active layout."""
+        x, y = self.layout.strip[name]
+        self.click(x, y, btn, count)
         time.sleep(0.08)
 
-    def dropdown(self, group: str, item: str, arrow: str | None = None):
-        """Open a toolbar dropdown arrow and click one of its items."""
+    def dropdown(self, group: str, item: str, arrow: str | None = None) -> None:
+        """Open a tool strip dropdown arrow ("shape", "eraser") and click one of its popover entries."""
         self.tb(arrow or f"{group}_dd")
         self.settle(timeout=2, quiet=0.15)
-        x, y = DD[group][item]
-        self.click(x, y + HEADER_H)
+        x, y = DROPDOWN[group][item]
+        self.click(x, y)
         self.settle(timeout=2, quiet=0.15)
-
-    def tool(self, name: str):
-        """Select a tool through the toolbar (primary buttons)."""
-        self.tb(name)
-        self.settle(timeout=2, quiet=0.12)
+        self.park_pointer()
 
     def tool_active(self, name: str) -> bool:
-        """True when the toolbar button shows the 'checked' highlight (pixel probe at the button's corner)."""
-        x, y = TB[name]
-        if y == 47:
-            x += self.top_row_shift()
-        y = chrome_y(y)
-        img = self.frame()
-        corner = img[y - 14 : y - 10, x - 14 : x - 10].reshape(-1, 3).mean(axis=0)
-        # Checked buttons get a tinted pill: neutral grey (classic) or the accent tint (keyboard-first chrome).
-        r, g, b = (int(v) for v in corner)
-        return bool(r < 245 and (abs(r - b) < 12 or b - r > 12))
-
-    def menu_open(self, title: str):
-        self.click(MENU_X[title], 16 + HEADER_H)
-        self.settle(timeout=2, quiet=0.12)
-
-    def menu(self, title: str, label: str):
-        """Menubar > entry (real clicks; entry rows are calibrated for the default menu layout)."""
-        x, items = MENU[title]
-        self.menu_open(title)
-        self.click(x, items[label] + HEADER_H)
-        self.settle(timeout=2, quiet=0.12)
-
-    def color(self, name: str):
-        self.tb(name)
+        """True when the strip button shows the 'checked' pill (the pill's tint fills much of the button's box)."""
+        x, y = self.layout.strip[name]
+        return count_color(self.frame()[y - 17 : y + 18, x - 17 : x + 18], PILL_RGB, tol=30) > 150
 
     # -- documents ------------------------------------------------------------------------------------------------
-    def save(self, timeout=10, via="toolbar"):
-        """Save in place. via='toolbar' clicks the Save button (real click); via='shortcut' presses Ctrl+S."""
-        before = self.doc_path.stat().st_mtime_ns if self.doc_path and self.doc_path.exists() else 0
-        if via == "toolbar":
-            self.tb("save")
+    def save(self, timeout: float = 10, via: Literal["shortcut", "palette"] = "shortcut") -> bool:
+        """Save in place. via='shortcut' presses Ctrl+S; via='palette' runs "Save" from the command palette."""
+        before = self.doc_path.stat().st_mtime_ns if self.doc_path.exists() else 0
+        if via == "palette":
+            self.command("save", settle=False)
         else:
             self.combo("ctrl+s")
 
-        def saved():
+        def saved() -> bool:
             return self.doc_path.exists() and self.doc_path.stat().st_mtime_ns != before
 
         ok = self.wait_for(saved, timeout, what="save")
         if ok:
             # The blocking save job restores action sensitivity and canvas focus after writing the file.
             self.settle(quiet=0.5)
-        return bool(ok)
+        return ok
 
     def doc(self) -> Doc:
         return read_xopp(self.doc_path)
 
-    def fixture(self, name="doc.xopp", **kw) -> Path:
+    def fixture(self, name: str = "doc.xopp", pages: int = 1, width: float = 595.275590551181,
+                height: float = 841.889763779528, bg: str = "solid:#ffffffff:plain",
+                strokes: Sequence[StrokeSpec] = (), pdf: str | Path | None = None, layers: int = 1,
+                images: Sequence[ImageSpec] = ()) -> Path:
         p = self.work / name
-        write_xopp(p, **kw)
+        write_xopp(p, pages=pages, width=width, height=height, bg=bg, strokes=strokes, pdf=pdf, layers=layers,
+                   images=images)
         return p
 
-    def quit_discard(self):
-        """Ctrl+Q and, if a 'save?' dialog shows, press the discard response via keyboard."""
+    def quit_discard(self) -> None:
+        """Ctrl+Q (the caller handles a 'save?' dialog)."""
         self.combo("ctrl+q")
 
 
 # ----------------------------------------------------------------------------------------------------------------
 # registry & runner
 # ----------------------------------------------------------------------------------------------------------------
-SCENARIOS: list[tuple[str, str, callable]] = []
+ScenarioFn: TypeAlias = Callable[[T], None]
+SCENARIOS: list[tuple[str, str, ScenarioFn]] = []
 
 
-def scenario(name: str, group: str = "core"):
-    def deco(fn):
+def scenario(name: str, group: str = "core") -> Callable[[ScenarioFn], ScenarioFn]:
+    """Register a scenario function `fn(t: T) -> None` under `name` (e.g. "pen.stroke_saved") in `group`."""
+
+    def deco(fn: ScenarioFn) -> ScenarioFn:
         SCENARIOS.append((name, group, fn))
         return fn
 
     return deco
 
 
-def run_scenario(sess: Session, name: str, group: str, fn, art: Path) -> Result:
+def run_scenario(sess: Session, name: str, group: str, fn: ScenarioFn, art: Path) -> Result:
     safe = name.replace("/", "_")
     t = T(sess, name, group, art / "shots" / safe, art / "work" / safe)
     t.res.t_start = time.monotonic() - sess.t_start

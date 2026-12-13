@@ -24,6 +24,9 @@ struct Palette;
 
 class ToolbarModel {
 public:
+    /// The layout used when none is selected or the selected one does not exist (any more)
+    static constexpr const char* DEFAULT_ID = "Keyboard";
+
     ToolbarModel();
     virtual ~ToolbarModel();
 
@@ -33,6 +36,8 @@ private:
 
 public:
     const std::vector<std::unique_ptr<ToolbarData>>& getToolbars() const;
+    /// The layout with this id, or the default layout, or nullptr if there is none at all
+    ToolbarData* findOrDefault(const std::string& id) const;
     bool parse(fs::path const& filepath, bool predefined, const Palette& colorPalette);
 
 private:

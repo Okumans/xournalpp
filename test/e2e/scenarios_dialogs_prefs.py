@@ -9,8 +9,7 @@ import shutil
 import time
 from pathlib import Path
 
-from e2elib import *  # noqa: F401,F403
-from e2elib import scenario, FRESH_CHROME, region
+from e2elib import (Frame, T, frame_diff, region, scenario)
 
 PAGE_NAMES = ["files", "input", "mouse", "stylus", "touch", "view", "zoom", "drawing", "tools", "audio", "latex",
               "language", "palette"]
@@ -18,21 +17,21 @@ PAGE_NAMES = ["files", "input", "mouse", "stylus", "touch", "view", "zoom", "dra
 PAGE_BAR_Y = 682
 
 
-def page_x(name):
+def page_x(name: str) -> int:
     return 262 + int(PAGE_NAMES.index(name) * 67.2)
 
 
-def settings_file(t) -> Path:
+def settings_file(t: T) -> Path:
     return t.xdg / "config" / "xournalpp" / "settings.xml"
 
 
-def prop(t, name):
+def prop(t: T, name: str) -> str | None:
     """Value of <property name="..." value="..."/> in the saved settings.xml (None if absent)."""
     m = re.search(r'<property name="%s" value="([^"]*)"' % re.escape(name), settings_file(t).read_text(errors="replace"))
     return m.group(1) if m else None
 
 
-def open_prefs(t):
+def open_prefs(t: T) -> tuple[Frame, bool, Frame]:
     """Open the window through the command palette (Ctrl+K) and wait until it is up."""
     before = t.settle()
     t.combo("ctrl+k")
@@ -45,13 +44,13 @@ def open_prefs(t):
     return before, bool(shown), t.settle(timeout=3)
 
 
-def close_prefs(t, before):
+def close_prefs(t: T, before: Frame) -> Frame:
     t.key("Escape")
     t.wait_for(lambda: frame_diff(before, t.frame()) < 4000, 4, 0.2)
     return t.settle(timeout=3)
 
 
-def goto(t, name):
+def goto(t: T, name: str) -> Frame:
     t.click(page_x(name), PAGE_BAR_Y)
     time.sleep(0.9)
     return t.settle(timeout=2, quiet=0.3)
@@ -59,9 +58,9 @@ def goto(t, name):
 
 # -------------------------------------------------------------------------------------------------------------
 @scenario("dialogs.prefs_keyboard_edit_applies_on_close", "dialogs")
-def prefs_keyboard_edit(t):
+def prefs_keyboard_edit(t: T) -> None:
     """A switch and a spin value are changed with the keyboard only; Escape closes the window and applies them."""
-    t.start(settings=FRESH_CHROME)
+    t.start()
     before, shown, img = open_prefs(t)
     t.snap("opened")
     t.check(shown, "Preferences opens from the command palette")
@@ -89,11 +88,11 @@ def prefs_keyboard_edit(t):
 
 
 @scenario("dialogs.prefs_escape_without_changes", "dialogs")
-def prefs_escape_untouched(t):
+def prefs_escape_untouched(t: T) -> None:
     """Closing Preferences without touching anything leaves the settings file alone."""
-    t.start(settings=FRESH_CHROME)
+    t.start()
     mt = settings_file(t).stat().st_mtime_ns
-    before, shown, img = open_prefs(t)
+    before, shown, _ = open_prefs(t)
     t.check(shown, "Preferences opens")
     for name in ("view", "zoom", "stylus"):
         goto(t, name)       # looking around is not changing
@@ -103,9 +102,9 @@ def prefs_escape_untouched(t):
 
 
 @scenario("dialogs.prefs_search_finds_setting", "dialogs")
-def prefs_search(t):
+def prefs_search(t: T) -> None:
     """Ctrl+F searches all pages; picking a result jumps to the setting, which is then toggled with Enter."""
-    t.start(settings=FRESH_CHROME)
+    t.start()
     before, shown, img = open_prefs(t)
     t.check(shown, "Preferences opens")
     t.check(prop(t, "pressureSensitivity") in (None, "true"), "pressure sensitivity starts enabled",
@@ -134,18 +133,18 @@ def prefs_search(t):
 
 
 @scenario("dialogs.prefs_palette_page_lists_palettes", "dialogs")
-def prefs_palette(t):
+def prefs_palette(t: T) -> None:
     """The Palette page lists the palettes; a different one is chosen with the keyboard and saved."""
-    t.start(settings=FRESH_CHROME)
+    t.start()
     pal_dir = t.xdg / "config" / "xournalpp" / "palettes"
     pal_dir.mkdir(parents=True, exist_ok=True)
     src = Path(__file__).resolve().parents[2] / "palettes"
     for f in sorted(src.glob("*.gpl")):
         shutil.copy(f, pal_dir / f.name)
-    before, shown, img = open_prefs(t)
+    before, shown, _ = open_prefs(t)
     t.check(shown, "Preferences opens")
     goto(t, "palette")
-    page = t.snap("palette-page")
+    t.snap("palette-page")
     rows = region(t.frame(), 377, 200, 952, 400)
     t.check(int((rows.sum(axis=2) < 600).sum()) > 400, "palette names and swatches are drawn on the page")
     t.key("Tab")      # into the list
@@ -160,10 +159,10 @@ def prefs_palette(t):
 
 # -------------------------------------------------------------------------------------------------------------
 @scenario("dialogs.prefs_pages_render", "dialogs")
-def prefs_pages(t):
+def prefs_pages(t: T) -> None:
     """Every page opens and draws its settings (screenshots of each page for the gallery)."""
-    t.start(settings=FRESH_CHROME)
-    before, shown, img = open_prefs(t)
+    t.start()
+    before, shown, _ = open_prefs(t)
     t.check(shown, "Preferences opens")
     for name in PAGE_NAMES:
         page = goto(t, name)
@@ -177,8 +176,8 @@ def prefs_pages(t):
 # Exploratory helper (not part of the regular suite: needs PREFS_EXPLORE=1): scrolls through chosen pages
 if os.environ.get("PREFS_EXPLORE"):
     @scenario("dialogs.prefs_explore", "dialogs")
-    def prefs_explore(t):
-        t.start(settings=FRESH_CHROME)
+    def prefs_explore(t: T) -> None:
+        t.start()
         open_prefs(t)
         only = os.environ.get("PREFS_PAGES", "").split(",")
         for name in PAGE_NAMES:

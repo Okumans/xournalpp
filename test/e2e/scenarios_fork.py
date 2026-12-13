@@ -1,31 +1,29 @@
 """Fork-specific features (git log upstream/master..master). Behaviour is taken from the commits / README."""
 import time
 
-from e2elib import *  # noqa: F401,F403
-from e2elib import CANVAS_Y0, CANVAS_Y1
-from e2elib import scenario, make_gif, make_pdf
+import numpy as np
+import numpy.typing as npt
 
-BOX = {"pts": [(250, 150), (350, 150), (350, 230), (250, 230), (250, 150)], "color": "#000000ff", "width": 2.0}
-DIAG = {"pts": [(300 + i * 4, 150 + i * 4) for i in range(0, 51)], "color": "#000000ff", "width": 2.0}
+from e2elib import (CANVAS_Y0, CANVAS_Y1, Frame, StrokeSpec, T, count_color, frame_diff, make_gif, make_pdf, region,
+                    scenario)
+
+BOX: StrokeSpec = {"pts": [(250, 150), (350, 150), (350, 230), (250, 230), (250, 150)], "color": "#000000ff", "width": 2.0}
+DIAG: StrokeSpec = {"pts": [(300 + i * 4, 150 + i * 4) for i in range(0, 51)], "color": "#000000ff", "width": 2.0}
 
 
-def near(a, b, tol):
+def near(a: float, b: float, tol: float) -> bool:
     return abs(a - b) <= tol
 
 
-def draw(t, pts, **kw):
-    return t.drag([t.pt(x, y) for x, y in pts], **kw)
-
-
-def plugin_start(t, **kw):
-    t.start(plugins=["ToolShortcuts"], **kw)
+def plugin_start(t: T, pages: int = 1) -> None:
+    t.start(plugins=["ToolShortcuts"], pages=pages)
     t.move(*t.pt(400, 300))      # keep the pointer over the canvas so it holds keyboard focus for canvas shortcuts
     time.sleep(0.2)
 
 
 # ------------------------------------------------------------------ canvas keyboard UX / ToolShortcuts plugin ---
 @scenario("fork.toolshortcuts_tools", "fork")
-def toolshortcuts_tools(t):
+def toolshortcuts_tools(t: T) -> None:
     """Plugin ToolShortcuts: single-key tool shortcuts handled by the canvas (P E H I V L, Esc)."""
     plugin_start(t)
     for key, tool in [("e", "eraser"), ("h", "highlighter"), ("i", "text"), ("p", "pen"), ("v", "select"),
@@ -37,24 +35,29 @@ def toolshortcuts_tools(t):
     t.settle(timeout=2, quiet=0.15)
     t.key("Escape")
     t.settle(timeout=2, quiet=0.15)
-    t.check(t.tool_active("pen") or t.tool_active("default_tool"), "Esc returns to the default tool", "")
+    t.check(t.tool_active("pen"), "Esc returns to the default tool (the pen)", "")
     t.snap("after-esc")
 
 
 @scenario("fork.plugin_menu_lists_toolshortcuts", "fork")
-def plugin_menu(t):
+def plugin_menu(t: T) -> None:
     t.start(plugins=["ToolShortcuts"])
-    before = t.frame()
-    t.menu_open("Plugin")
+    t.combo("ctrl+shift+m")
+    t.settle(timeout=2, quiet=0.2)
+    for _ in range(6):                  # File, Edit, View, Navigation, Journal, Tools, Plugin
+        t.key("Down")
+    t.key("Right")
     img = t.settle(timeout=2)
     t.snap("plugin-menu")
-    # popover has two rows (Plugin Manager, ToolShortcuts >): second row is at y~82
-    row = region(img, 355, 70, 495, 96)
+    # the submenu has two rows (Plugin Manager, ToolShortcuts >): the second row is at y~312
+    row = region(img, 1010, 298, 1150, 326)
     t.check(int((row.sum(axis=2) < 300).sum()) > 60, "Plugin menu lists the enabled ToolShortcuts plugin submenu", "")
+    t.key("Escape")
+    t.key("Escape")
 
 
 @scenario("fork.toolshortcuts_do_not_steal_text_input", "fork")
-def toolshortcuts_text(t):
+def toolshortcuts_text(t: T) -> None:
     """One-letter shortcuts must not fire while a text object is being edited."""
     plugin_start(t)
     t.tool("text")
@@ -72,14 +75,14 @@ def toolshortcuts_text(t):
 
 
 @scenario("fork.toolshortcuts_page_nav_undo_redo", "fork")
-def toolshortcuts_nav(t):
+def toolshortcuts_nav(t: T) -> None:
     plugin_start(t, pages=3)
-    draw(t, [(300, 200), (500, 200)])               # page 1
+    t.draw([(300, 200), (500, 200)])               # page 1
     t.move(*t.pt(400, 300))
     t.key("j", ["shift"])                           # Shift+J -> next page
     t.settle()
     t.find_page()
-    draw(t, [(300, 300), (500, 300)])               # page 2
+    t.draw([(300, 300), (500, 300)])               # page 2
     t.save()
     t.check(sorted(s.page for s in t.doc().strokes) == [0, 1], "Shift+J moves to the next page (stroke lands on page 2)",
             str(sorted(s.page for s in t.doc().strokes)))
@@ -91,7 +94,6 @@ def toolshortcuts_nav(t):
     before = t.frame()
     t.key("r", ["ctrl"])
     t.settle(timeout=2)
-    dialog = frame_diff(before, t.frame()) > 8000 and not t.alive() is False
     t.snap("after-ctrl-r")
     t.save()
     n = len(t.doc().strokes)
@@ -103,14 +105,14 @@ def toolshortcuts_nav(t):
     t.key("k", ["shift"])
     t.settle()
     t.find_page()
-    draw(t, [(300, 400), (500, 400)])
+    t.draw([(300, 400), (500, 400)])
     t.save()
     pages = sorted(s.page for s in t.doc().strokes)
     t.check(pages.count(0) == 2, "Shift+K goes back to page 1", f"stroke pages={pages}")
 
 
 @scenario("fork.goto_page_colon_shortcut", "fork")
-def goto_page(t):
+def goto_page(t: T) -> None:
     plugin_start(t, pages=3)
     before = t.frame()
     t.key("colon")
@@ -125,14 +127,14 @@ def goto_page(t):
         t.snap("after-enter")
         # Jumping to a different page changes the canvas too. Saving through the main window verifies dismissal.
         t.find_page()
-        draw(t, [(300, 300), (500, 300)])
+        t.draw([(300, 300), (500, 300)])
         t.check(t.save(), "Enter confirms the Go to Page dialog and lets the main window save")
         t.check([s.page for s in t.doc().strokes] == [2], "jumping to page 3 then drawing lands on page 3",
                 str([s.page for s in t.doc().strokes]))
 
 
 @scenario("fork.laser_pointer_shortcut", "fork")
-def laser(t):
+def laser(t: T) -> None:
     plugin_start(t)
     t.key("l")
     t.settle(timeout=2, quiet=0.15)
@@ -155,7 +157,7 @@ def laser(t):
 
 
 @scenario("fork.search_slash_shortcut", "fork")
-def search_slash(t):
+def search_slash(t: T) -> None:
     plugin_start(t)
     before = t.frame()
     t.key("slash")
@@ -166,14 +168,14 @@ def search_slash(t):
 
 # ------------------------------------------------------------------------------------- drawing interactions ---
 @scenario("fork.shift_line_constraint_persists", "fork")
-def shift_constraint(t):
+def shift_constraint(t: T) -> None:
     """Holding Shift constrains freehand strokes to a straight H/V line and keeps doing so across strokes."""
     t.start()
     t.mod_down("shift")
-    draw(t, [(250, 200), (330, 215), (410, 185), (500, 210)], step=4)     # wobbles in y
-    draw(t, [(250, 320), (330, 335), (410, 305), (500, 330)], step=4)     # 2nd stroke, Shift still held
+    t.draw([(250, 200), (330, 215), (410, 185), (500, 210)], step=4)     # wobbles in y
+    t.draw([(250, 320), (330, 335), (410, 305), (500, 330)], step=4)     # 2nd stroke, Shift still held
     t.mod_up("shift")
-    draw(t, [(250, 420), (330, 440), (410, 400), (500, 430)], step=4)     # free stroke
+    t.draw([(250, 420), (330, 440), (410, 400), (500, 430)], step=4)     # free stroke
     t.save()
     d = t.doc()
     t.check(len(d.strokes) == 3, "three strokes saved", f"{len(d.strokes)}")
@@ -191,10 +193,10 @@ def shift_constraint(t):
 
 
 @scenario("fork.shift_click_connects_segments", "fork")
-def shift_click(t):
+def shift_click(t: T) -> None:
     """Shift-click with the pen connects the previous stroke endpoint to the click position."""
     t.start()
-    draw(t, [(250, 200), (330, 200), (400, 200)])
+    t.draw([(250, 200), (330, 200), (400, 200)])
     t.mod_down("shift")
     t.click(*t.pt(500, 300))
     t.mod_up("shift")
@@ -208,7 +210,7 @@ def shift_click(t):
 
 
 @scenario("fork.space_pans_canvas", "fork")
-def space_pan(t):
+def space_pan(t: T) -> None:
     t.page_w = 800
     p = t.fixture("tall.xopp", width=800, height=1400)
     t.launch(p)
@@ -216,10 +218,10 @@ def space_pan(t):
     t.settle()
     first = t.frame()
     t.move(700, 400)
-    t.sess.inj.cmd("kd space")
+    t.sess.inject("kd space")
     time.sleep(0.1)
     t.drag([(700, 500), (700, 330)], step=5)
-    t.sess.inj.cmd("ku space")
+    t.sess.inject("ku space")
     t.settle()
     after = t.frame()
     t.snap("space-panned")
@@ -233,21 +235,21 @@ def space_pan(t):
 
 
 @scenario("fork.bracket_keys_change_width", "fork")
-def bracket_width(t):
+def bracket_width(t: T) -> None:
     t.start()
     t.tool("pen")
-    draw(t, [(250, 150), (450, 150)])
+    t.draw([(250, 150), (450, 150)])
     t.move(*t.pt(400, 300))
     t.key("bracketright")
     t.key("bracketright")
     t.settle()
     t.snap("after-bracket")
-    draw(t, [(250, 250), (450, 250)])
+    t.draw([(250, 250), (450, 250)])
     t.key("bracketleft")
     t.key("bracketleft")
     t.key("bracketleft")
     t.key("bracketleft")
-    draw(t, [(250, 350), (450, 350)])
+    t.draw([(250, 350), (450, 350)])
     t.save()
     d = t.doc()
     if len(d.strokes) == 3:
@@ -259,10 +261,10 @@ def bracket_width(t):
 
 
 @scenario("fork.alt_shape_symmetric", "fork")
-def alt_symmetric(t):
+def alt_symmetric(t: T) -> None:
     t.start()
     t.dropdown("shape", "rect")
-    draw(t, [(400, 240), (500, 300)], mods=("alt",), step=5)
+    t.draw([(400, 240), (500, 300)], mods=("alt",), step=5)
     t.save()
     d = t.doc()
     t.check(len(d.strokes) == 1, "one rectangle saved", f"{len(d.strokes)}")
@@ -275,10 +277,10 @@ def alt_symmetric(t):
 
 # --------------------------------------------------------------------------------------------- selection ---
 @scenario("fork.selection_shift_axis_move", "fork")
-def shift_move(t):
+def shift_move(t: T) -> None:
     """Shift while dragging a selection locks movement to the dominant axis (Shift pressed mid-drag)."""
     t.start(strokes=[BOX])
-    t.dropdown("select", "rect")
+    t.select_tool("rect")
     t.drag([t.pt(230, 130), t.pt(380, 250)], step=5)
     x, y = t.pt(300, 190)
     t.move(x, y)
@@ -307,13 +309,14 @@ def shift_move(t):
 
 
 @scenario("fork.selection_shift_axis_move_press_with_shift", "fork")
-def shift_move2(t):
+def shift_move2(t: T) -> None:
     t.start(strokes=[BOX])
-    t.dropdown("select", "rect")
+    t.select_tool("rect")
     t.drag([t.pt(230, 130), t.pt(380, 250)], step=5)
     t.save()
     d0 = t.doc()
-    before = (d0.strokes[0].bbox[0], d0.strokes[0].bbox[1]) if d0.strokes else (None, None)
+    assert d0.strokes, "stroke present"
+    before = (d0.strokes[0].bbox[0], d0.strokes[0].bbox[1])
     t.drag([t.pt(230, 130), t.pt(380, 250)], step=5)
     # master (GTK3) semantics: with a single-layer select tool, a press that starts with Shift held
     # extends the selection instead of grabbing it, so the object must not move. Shift pressed
@@ -321,20 +324,20 @@ def shift_move2(t):
     t.drag([t.pt(300, 190), t.pt(400, 210)], mods=("shift",), step=4)
     t.save()
     d = t.doc()
-    x0, y0 = (d.strokes[0].bbox[0], d.strokes[0].bbox[1]) if d.strokes else (None, None)
-    t.check(d.strokes and before[0] is not None and near(x0, before[0], 1) and near(y0, before[1], 1),
+    x0, y0 = (d.strokes[0].bbox[0], d.strokes[0].bbox[1]) if d.strokes else (-1.0, -1.0)
+    t.check(bool(d.strokes) and near(x0, before[0], 1) and near(y0, before[1], 1),
             "Shift held at press extends the selection (master behaviour) instead of moving it",
             f"before={before} after=({x0},{y0})")
 
 
 @scenario("fork.selection_cursor_states", "fork")
-def cursor_states(t):
+def cursor_states(t: T) -> None:
     """Cursor sprite must differ over the selection body / a resize handle / empty canvas and settle after a drag."""
     t.start(strokes=[BOX])
-    t.dropdown("select", "rect")
+    t.select_tool("rect")
     t.drag([t.pt(230, 130), t.pt(380, 250)], step=5)
 
-    def sprite(pt):
+    def sprite(pt: tuple[float, float]) -> npt.NDArray[np.bool_]:
         x, y = t.pt(*pt)
         t.move(x, y)
         time.sleep(0.15)
@@ -362,34 +365,34 @@ def cursor_states(t):
 
 
 @scenario("fork.tight_object_selection_bounds", "fork")
-def tight_bounds(t):
+def tight_bounds(t: T) -> None:
     """Select Object must hit the stroke geometry, not its (large, empty) bounding box."""
     t.start(strokes=[DIAG])
-    t.dropdown("select", "object")
+    t.select_tool("object")
     t.click(*t.pt(480, 170))        # inside bbox (300..500 x 150..350) but ~110pt away from the diagonal
     t.settle(timeout=2, quiet=0.15)
     t.snap("miss-click")
-    t.tb("cut")
+    t.combo("ctrl+x")
     t.settle()
     t.save()
     t.check(len(t.doc().strokes) == 1, "clicking empty space inside the stroke's bbox selects nothing",
             f"strokes left={len(t.doc().strokes)}")
     t.click(*t.pt(400, 250))        # on the stroke
     t.settle(timeout=2, quiet=0.15)
-    t.tb("cut")
+    t.combo("ctrl+x")
     t.settle()
     t.save()
     t.check(len(t.doc().strokes) == 0, "clicking on the stroke selects it", f"strokes left={len(t.doc().strokes)}")
 
 
 @scenario("fork.rect_select_ignores_empty_bbox_corner", "fork")
-def rect_select_tight(t):
+def rect_select_tight(t: T) -> None:
     t.start(strokes=[DIAG])
-    t.dropdown("select", "rect")
+    t.select_tool("rect")
     t.drag([t.pt(440, 140), t.pt(520, 200)], step=5)   # touches only the empty corner of the stroke's bbox
     t.settle()
     t.snap("corner-select")
-    t.tb("cut")
+    t.combo("ctrl+x")
     t.settle()
     t.save()
     t.check(len(t.doc().strokes) == 1, "a rectangle covering only the empty bbox corner does not select the diagonal stroke",
@@ -397,10 +400,11 @@ def rect_select_tight(t):
 
 
 @scenario("fork.smart_select_modes", "fork")
-def smart_select(t):
+def smart_select(t: T) -> None:
     """Smart Select: click picks an object, drag on empty space selects a region, drag on object moves it."""
-    big = dict(BOX, pts=[(250, 150), (450, 150), (450, 260), (250, 260), (250, 150)])
-    t.start(strokes=[big, dict(BOX, pts=[(550, 330), (650, 330), (650, 400), (550, 400), (550, 330)], color="#ff0000ff")])
+    big: StrokeSpec = {**BOX, "pts": [(250, 150), (450, 150), (450, 260), (250, 260), (250, 150)]}
+    small: StrokeSpec = {**BOX, "pts": [(550, 330), (650, 330), (650, 400), (550, 400), (550, 330)], "color": "#ff0000ff"}
+    t.start(strokes=[big, small])
     t.tool("select")   # main button = Smart Select
     t.click(*t.pt(290, 150))      # click on the black box's top edge (away from the N resize handle)
     t.settle(timeout=2, quiet=0.15)
@@ -416,7 +420,7 @@ def smart_select(t):
     t.drag([t.pt(520, 300), t.pt(690, 430)], step=6)
     t.settle()
     t.snap("region")
-    t.tb("cut")
+    t.combo("ctrl+x")
     t.settle()
     t.save()
     t.check(len(t.doc().strokes) == 1, "Smart Select: dragging on empty space lassos objects (red box cut)",
@@ -424,10 +428,10 @@ def smart_select(t):
 
 
 @scenario("fork.selection_arrow_keys_nudge", "fork")
-def arrow_nudge(t):
+def arrow_nudge(t: T) -> None:
     """Control for the canvas key handler: arrow keys nudge the selection (works => key routing is fine)."""
     t.start(strokes=[BOX])
-    t.dropdown("select", "rect")
+    t.select_tool("rect")
     t.drag([t.pt(230, 130), t.pt(380, 250)], step=5)
     t.key("Right")
     t.key("Right")
@@ -439,9 +443,9 @@ def arrow_nudge(t):
 
 
 @scenario("fork.selection_ctrl_equal_resizes", "fork")
-def ctrl_equal_resize(t):
+def ctrl_equal_resize(t: T) -> None:
     t.start(strokes=[BOX])
-    t.dropdown("select", "rect")
+    t.select_tool("rect")
     t.drag([t.pt(230, 130), t.pt(380, 250)], step=5)
     w_before = t.find_page()
     t.combo("ctrl+equal")
@@ -456,7 +460,7 @@ def ctrl_equal_resize(t):
     t.save()
     d = t.doc()
     if d.strokes:
-        x0, y0, x1, y1 = d.strokes[0].bbox
+        x0, _, x1, _ = d.strokes[0].bbox
         t.check((x1 - x0) > 105, "Ctrl+= grows the selected object (width 100 -> larger)", f"w={x1 - x0:.1f}")
     # Save finishes the selection on GTK3 too. Select the enlarged object before sending the shrink shortcuts.
     t.drag([t.pt(230, 130), t.pt(380, 250)], step=5)
@@ -467,12 +471,12 @@ def ctrl_equal_resize(t):
     t.save()
     d2 = t.doc()
     if d2.strokes:
-        x0, y0, x1, y1 = d2.strokes[0].bbox
+        x0, _, x1, _ = d2.strokes[0].bbox
         t.check((x1 - x0) < 100, "Ctrl+- shrinks it again", f"w={x1 - x0:.1f}")
 
 
 # ------------------------------------------------------------------------------------------------ rich text ---
-def type_text(t, s="Hello"):
+def type_text(t: T, s: str = "Hello") -> None:
     t.tool("text")
     t.click(*t.pt(250, 200))
     t.settle(timeout=2, quiet=0.15)
@@ -480,7 +484,7 @@ def type_text(t, s="Hello"):
 
 
 @scenario("fork.rich_text_styles_saved", "fork")
-def rich_text(t):
+def rich_text(t: T) -> None:
     t.start()
     type_text(t, "Hello World")
     t.combo("ctrl+a")                 # select all inside the editor
@@ -498,14 +502,14 @@ def rich_text(t):
                 f"attrs={ {k: v for k, v in d.texts[0].attrs.items() if k not in ('x', 'y')} }")
 
 
-@scenario("fork.rich_text_partial_bold_toolbar", "fork")
-def rich_bold(t):
+@scenario("fork.rich_text_partial_bold", "fork")
+def rich_bold(t: T) -> None:
     t.start()
     type_text(t, "abcdef")
     # select the last 3 chars: shift+Left x3
     for _ in range(3):
         t.key("Left", ["shift"])
-    t.tb("bold")
+    t.combo("ctrl+b")                 # Bold (the text editor's own key; there is no Bold button any more)
     t.settle()
     t.snap("bold-part")
     t.key("Escape")
@@ -521,7 +525,7 @@ def rich_bold(t):
 
 
 @scenario("fork.rich_text_shortcuts_strike_super_sub", "fork")
-def rich_shortcuts(t):
+def rich_shortcuts(t: T) -> None:
     t.start()
     type_text(t, "xyz")
     t.combo("ctrl+a")
@@ -541,7 +545,7 @@ def rich_shortcuts(t):
 
 
 @scenario("fork.text_font_size_ctrl_equal", "fork")
-def text_font_size(t):
+def text_font_size(t: T) -> None:
     t.start()
     type_text(t, "size")
     t.save()
@@ -570,7 +574,7 @@ def text_font_size(t):
 
 
 @scenario("fork.text_undo_history", "fork")
-def text_undo(t):
+def text_undo(t: T) -> None:
     t.start()
     type_text(t, "one")
     time.sleep(0.6)
@@ -589,7 +593,7 @@ def text_undo(t):
 
 
 @scenario("fork.text_double_click_with_smart_select", "fork")
-def smart_text(t):
+def smart_text(t: T) -> None:
     """Double-clicking a selected text object with Smart Select enters editing and selects the word."""
     t.start()
     type_text(t, "alpha beta")
@@ -614,17 +618,17 @@ def smart_text(t):
 
 # ------------------------------------------------------------------------------------------ animated GIF ---
 @scenario("fork.animated_gif_plays", "fork")
-def gif(t):
+def gif(t: T) -> None:
     g = t.work / "anim.gif"
     if not make_gif(g, frames=8, size=120):
         t.res.status = "SKIP"
         t.note("ffmpeg could not create the GIF fixture")
         t.res.checks.append({"ok": True, "msg": "skipped", "detail": ""})
         return
-    t.start(images=[dict(file=g, x=300, y=150, w=240, h=240)])
+    t.start(images=[{"file": g, "x": 300, "y": 150, "w": 240, "h": 240}])
     x0, y0 = t.pt(300, 150)
     x1, y1 = t.pt(540, 390)
-    frames = []
+    frames: list[Frame] = []
     t0 = time.monotonic()
     while time.monotonic() - t0 < 3.0:
         frames.append(t.sess.fresh_frame()[y0:y1, x0:x1].copy())
@@ -632,10 +636,10 @@ def gif(t):
     distinct = len({f.tobytes()[::97] for f in frames})
     t.check(distinct >= 3, "animated GIF shows >= 3 distinct frames within 3 seconds", f"distinct={distinct} of {len(frames)}")
     # selected GIF keeps animating
-    t.dropdown("select", "rect")
+    t.select_tool("rect")
     t.drag([t.pt(280, 130), t.pt(560, 410)], step=8)
     time.sleep(0.4)
-    frames = []
+    frames: list[Frame] = []
     t0 = time.monotonic()
     while time.monotonic() - t0 < 2.5:
         frames.append(t.sess.fresh_frame()[y0 + 20 : y1 - 20, x0 + 20 : x1 - 20].copy())
@@ -648,7 +652,7 @@ def gif(t):
 
 # ---------------------------------------------------------------------------------- PDF annotation toolbar ---
 @scenario("fork.pdf_text_selection_floating_toolbar", "fork")
-def pdf_toolbar(t):
+def pdf_toolbar(t: T) -> None:
     pdf = t.work / "sample.pdf"
     make_pdf(pdf, pages=1, texts=["Highlight me please"])
     t.launch(pdf)
@@ -676,7 +680,7 @@ def pdf_toolbar(t):
 
 
 @scenario("fork.pdf_highlight_swatch_creates_highlight", "fork")
-def pdf_highlight(t):
+def pdf_highlight(t: T) -> None:
     """Floating PDF toolbar: pick a highlight swatch (pink) -> highlight is created with that colour, tool unchanged."""
     pdf = t.work / "sample.pdf"
     make_pdf(pdf, pages=1, texts=["Highlight me please"])
@@ -685,7 +689,7 @@ def pdf_highlight(t):
     t.settle(timeout=8)
     time.sleep(1.0)
     img = t.settle(timeout=8)
-    r = t.find_page(img)
+    r = t.page(img)
     sc = (r[2] - r[0] + 1) / 612.0
     ty = int(r[1] + 80 * sc)
     t.tool("pdf_text")
@@ -711,8 +715,10 @@ def pdf_highlight(t):
                    & (text_area[..., 1] > 100)).sum())
     t.check(pinkish > 1500, "clicking the pink swatch highlights the selected text in pink", f"pink px={pinkish}")
     target = t.work / "hl.xopp"
-    t.menu("File", "Save As")
-    time.sleep(0.8)
+    before = t.frame()
+    t.command("save as", settle=False)
+    t.wait_for(lambda: frame_diff(before, t.frame()) > 20000, 10, 0.15)
+    t.settle(timeout=3, quiet=0.4)
     t.type_path(target)
     t.key("Return")
     ok = t.wait_for(lambda: target.exists() and target.stat().st_size > 50, 10)
@@ -728,7 +734,7 @@ def pdf_highlight(t):
 
 
 @scenario("fork.smart_select_repeated_text_clicks", "fork")
-def smart_text_repeated(t):
+def smart_text_repeated(t: T) -> None:
     """Repeated Smart Select double-clicks inside an active text editor keep selecting the word under the pointer."""
     t.start()
     type_text(t, "aaaa bbbb cccc")

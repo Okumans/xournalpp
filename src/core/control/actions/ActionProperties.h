@@ -386,13 +386,6 @@ struct ActionProperties<Action::SET_COLUMNS_OR_ROWS> {
     }
 };
 
-template <>
-struct ActionProperties<Action::SHOW_MENUBAR> {
-    using state_type = bool;
-    static state_type initialState(Control* ctrl) { return ctrl->getSettings()->isMenubarVisible(); }
-    static void callback(GSimpleAction*, GVariant* p, Control* ctrl) { ctrl->setShowMenubar(g_variant_get_boolean(p)); }
-};
-
 
 /*
  * Zoom callbacks are postponed to later in the UI Thread

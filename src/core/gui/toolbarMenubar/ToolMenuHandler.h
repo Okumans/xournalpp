@@ -64,7 +64,7 @@ public:
      * @brief Load the toolbar.ini file
      * This file persists the customized toolbars and is loaded upon starting the application.
      *
-     * @param d Data Object representing the selected toolbars (e.g Portrait)
+     * @param d Data Object representing the selected toolbars (e.g Keyboard)
      * @param toolbar reference to the widget representing the toolbar
      * @param toolbarName toolbarName which should be read from the file
      * @param horizontal whether the toolbar is horizontal

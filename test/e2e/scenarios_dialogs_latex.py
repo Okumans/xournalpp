@@ -3,28 +3,28 @@
 Opened the way a user does: pick the LaTeX tool with M and click on the page. The result is read from the saved .xopp.
 """
 import gzip
-import os
 import stat
 import time
-import xml.etree.ElementTree as ET
+from pathlib import Path
+from xml.etree import ElementTree as XET
+from xml.etree.ElementTree import Element
 
-from e2elib import *  # noqa: F401,F403
-from e2elib import scenario, FRESH_CHROME, region, frame_diff
+from e2elib import (Frame, Rect, T, frame_diff, region, scenario)
 
 # The dialog is the only thing on screen once it is open: header bar on top, preview card, editor.
 SCREEN = (0, 0, 1280, 720)
 
 
-def teximages(t):
+def teximages(t: T) -> list[Element]:
     raw = t.doc_path.read_bytes()
     try:
         raw = gzip.decompress(raw)
     except OSError:
         pass
-    return ET.fromstring(raw).findall(".//teximage")
+    return XET.fromstring(raw).findall(".//teximage")
 
 
-def open_dialog(t, x=200, y=150):
+def open_dialog(t: T, x: float = 200, y: float = 150) -> Frame:
     """LaTeX tool, click on the page (page coordinates), wait for the dialog to take over the screen."""
     before = t.settle()
     t.key("m")
@@ -34,33 +34,33 @@ def open_dialog(t, x=200, y=150):
     return t.settle(timeout=6, quiet=0.6)
 
 
-def compiled(t, timeout=15):
+def compiled(t: T, timeout: float = 15) -> Frame:
     """Wait until the first/last compilation is done: the screen stops changing for a while (pdflatex takes ~1 s)."""
     time.sleep(1.0)
     return t.settle(timeout=timeout, quiet=1.0)
 
 
-def save_and_read(t):
+def save_and_read(t: T) -> list[Element]:
     t.combo("ctrl+s")
     time.sleep(1.5)
     t.settle(quiet=0.5)
     return teximages(t)
 
 
-def canvas(img):
+def canvas(img: Frame) -> Frame:
     """The page area right of the click point: unaffected by the tool highlight in the toolbars and the I-beam."""
     return region(img, 330, 110, 1280, 650)
 
 
-def dark_pixels(img, box):
+def dark_pixels(img: Frame, box: Rect) -> int:
     x0, y0, x1, y1 = box
     sub = region(img, x0, y0, x1, y1)
     return int((sub.sum(axis=2) < 200).sum())
 
 
 @scenario("dialogs.latex_insert_with_keyboard", "dialogs")
-def latex_insert(t):
-    t.start(settings=FRESH_CHROME)
+def latex_insert(t: T) -> None:
+    t.start()
     page = t.frame()
     open_img = open_dialog(t)
     t.snap("open")
@@ -80,11 +80,11 @@ def latex_insert(t):
 
 
 @scenario("dialogs.latex_escape_cancels", "dialogs")
-def latex_escape(t):
-    t.start(settings=FRESH_CHROME)
+def latex_escape(t: T) -> None:
+    t.start()
     t.park_pointer()
     page = t.settle()
-    open_img = open_dialog(t)
+    open_dialog(t)
     t.type("x^3")
     compiled(t)
     t.key("Escape")
@@ -100,8 +100,8 @@ def latex_escape(t):
 
 
 @scenario("dialogs.latex_edit_update_and_errors", "dialogs")
-def latex_edit(t):
-    t.start(settings=FRESH_CHROME)
+def latex_edit(t: T) -> None:
+    t.start()
     open_dialog(t)
     t.type("x^2")
     compiled(t)
@@ -143,9 +143,9 @@ def latex_edit(t):
 
 
 @scenario("dialogs.latex_update_without_changes", "dialogs")
-def latex_update_unchanged(t):
+def latex_update_unchanged(t: T) -> None:
     """Opening an existing formula is not a compilation: Update works at once, without a re-render."""
-    t.start(settings=FRESH_CHROME)
+    t.start()
     open_dialog(t)
     t.type("z^4")
     compiled(t)
@@ -167,7 +167,7 @@ def latex_update_unchanged(t):
     t.check(len(texs) == 1 and texs[0].get("text") == "z^4", "the formula is unchanged and not duplicated")
 
 
-def write_editor_script(t, name, body):
+def write_editor_script(t: T, name: str, body: str) -> Path:
     path = t.work / name
     path.write_text("#!/bin/sh\n" + body + "\n")
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
@@ -175,10 +175,10 @@ def write_editor_script(t, name, body):
 
 
 @scenario("dialogs.latex_external_editor", "dialogs")
-def latex_external(t):
+def latex_external(t: T) -> None:
     # A scripted "editor": writes a formula into the file it is given and exits right away
     script = write_editor_script(t, "fake-editor.sh", 'printf "c^2" > "$1"')
-    t.start(settings={**FRESH_CHROME, "latexSettings.useExternalEditor": "true",
+    t.start(settings={"latexSettings.useExternalEditor": "true",
                       "latexSettings.externalEditorCmd": str(script)})
     open_dialog(t)
     t.snap("open")
@@ -192,10 +192,10 @@ def latex_external(t):
 
 
 @scenario("dialogs.latex_external_editor_escape", "dialogs")
-def latex_external_escape(t):
+def latex_external_escape(t: T) -> None:
     # An editor that stays open: Escape must still close the dialog and insert nothing
     script = write_editor_script(t, "slow-editor.sh", 'sleep 30')
-    t.start(settings={**FRESH_CHROME, "latexSettings.useExternalEditor": "true",
+    t.start(settings={"latexSettings.useExternalEditor": "true",
                       "latexSettings.externalEditorCmd": str(script)})
     t.park_pointer()
     page = t.settle()
@@ -211,10 +211,10 @@ def latex_external_escape(t):
 
 
 @scenario("dialogs.latex_editor_follows_dark_style", "dialogs")
-def latex_dark(t):
+def latex_dark(t: T) -> None:
     # A saved light scheme ("classic") is shown in its dark variant when the app is dark, so the editor is not a
     # bright white box inside a dark dialog; the preview keeps the page's white so the formula reads as on paper
-    t.start(settings={**FRESH_CHROME, "themeVariant": "forceDark", "latexSettings.sourceViewThemeId": "classic"})
+    t.start(settings={"themeVariant": "forceDark", "latexSettings.sourceViewThemeId": "classic"})
     img = open_dialog(t)
     t.type("y^2")
     img = compiled(t)

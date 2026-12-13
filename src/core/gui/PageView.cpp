@@ -50,7 +50,6 @@
 #include "control/tools/StrokeHandler.h"            // for StrokeHandler
 #include "control/tools/TextEditor.h"               // for TextEditor, TextE...
 #include "control/tools/VerticalToolHandler.h"      // for VerticalToolHandler
-#include "gui/FloatingToolbox.h"                    // for FloatingToolbox
 #include "gui/MainWindow.h"                         // for MainWindow
 #include "gui/PdfFloatingToolbox.h"                 // for PdfFloatingToolbox
 #include "gui/SearchBar.h"                          // for SearchBar
@@ -705,21 +704,7 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
 }
 
 auto XojPageView::onButtonClickEvent(const PositionInputData& pos) -> bool {
-    Control* control = xournal->getControl();
-    double x = pos.x;
-    double y = pos.y;
-
-    if (x < 0 || y < 0) {
-        return false;
-    }
-
-    ToolHandler* h = control->getToolHandler();
-
-    if (h->getToolType() == TOOL_FLOATING_TOOLBOX) {
-        this->showFloatingToolbox(pos);
-    }
-
-    return true;
+    return pos.x >= 0 && pos.y >= 0;
 }
 
 auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool {
@@ -1030,24 +1015,14 @@ void XojPageView::onTapEvent(const PositionInputData& pos) {
     }
 
     auto* settings = xournal->getControl()->getSettings();
-    bool doAction = settings->getDoActionOnStrokeFiltered();
     if (settings->getTrySelectOnStrokeFiltered()) {
         double zoom = xournal->getZoom();
         SelectObject select(this);
         if (pos.isShiftDown()) {
-            if (select.atAggregate(pos.x / zoom, pos.y / zoom)) {
-                doAction = false;  // selection made.. no action.
-            }
+            select.atAggregate(pos.x / zoom, pos.y / zoom);
         } else {
-            if (select.at(pos.x / zoom, pos.y / zoom)) {
-                doAction = false;  // selection made.. no action.
-            }
+            select.at(pos.x / zoom, pos.y / zoom);
         }
-    }
-
-    if (doAction)  // pop up a menu
-    {
-        this->showFloatingToolbox(pos);
     }
 }
 
@@ -1738,14 +1713,6 @@ void XojPageView::elementsChanged(const std::vector<const Element*>& elements, c
     if (!range.empty()) {
         rerenderRange(range);
     }
-}
-
-void XojPageView::showFloatingToolbox(const PositionInputData& pos) {
-    // Convert to the widget-coordinate system
-    auto p = xoj::util::Point{pos.x, pos.y} - this->xournal->getScrollHandling()->getPosition();
-    auto q = xoj::util::Point{round_cast<int>(p.x), round_cast<int>(p.y)} + this->getPixelPosition();
-
-    this->getXournal()->getControl()->getWindow()->getFloatingToolbox()->show(q.x, q.y);
 }
 
 void XojPageView::setGridCoordinates(xoj::util::Point<int> coords) { this->gridCoordinates = coords; }

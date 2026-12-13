@@ -155,6 +155,10 @@
      <attribute name="label" translatable="yes">Grid Snapping</attribute>
      <attribute name="action">win.grid-snapping</attribute>
     </item>
+    <item>
+     <attribute name="label" translatable="yes">Touch Drawing</attribute>
+     <attribute name="action">win.toggle-touch-drawing</attribute>
+    </item>
    </section>
    <section>
     <item>
@@ -188,10 +192,6 @@
      <attribute name="label" translatable="yes">Show Toolbars</attribute>
      <attribute name="action">win.show-toolbar</attribute>
      <attribute name="accel">&lt;Ctrl&gt;period</attribute>
-    </item>
-    <item>
-     <attribute name="label" translatable="yes">Show Menubar</attribute>
-     <attribute name="action">win.show-menubar</attribute>
     </item>
     <item>
      <attribute name="label" translatable="yes">Show Sidebar</attribute>
@@ -529,13 +529,13 @@
     <item>
      <attribute name="label" translatable="yes">Select Linear Text</attribute>
      <attribute name="action">win.select-tool</attribute>
-     <attribute name="target" type="t">21</attribute> <!-- TOOL_SELECT_PDF_TEXT_LINEAR -->
+     <attribute name="target" type="t">20</attribute> <!-- TOOL_SELECT_PDF_TEXT_LINEAR -->
      <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;w</attribute>
     </item>
     <item>
      <attribute name="label" translatable="yes">Select Text In Rectangle</attribute>
      <attribute name="action">win.select-tool</attribute>
-     <attribute name="target" type="t">22</attribute> <!-- TOOL_SELECT_PDF_TEXT_RECT -->
+     <attribute name="target" type="t">21</attribute> <!-- TOOL_SELECT_PDF_TEXT_RECT -->
      <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;y</attribute>
     </item>
     <item>
@@ -553,13 +553,13 @@
     <item>
      <attribute name="label" translatable="yes">_Link</attribute>
      <attribute name="action">win.select-tool</attribute>
-     <attribute name="target" type="t">25</attribute> <!-- TOOL_LINK -->
+     <attribute name="target" type="t">24</attribute> <!-- TOOL_LINK -->
      <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;u</attribute>
     </item>
     <item>
      <attribute name="label" translatable="yes">LaTe_X</attribute>
      <attribute name="action">win.select-tool</attribute>
-     <attribute name="target" type="t">26</attribute> <!-- TOOL_LATEX -->
+     <attribute name="target" type="t">25</attribute> <!-- TOOL_LATEX -->
      <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;x</attribute>
     </item>
     <item>
@@ -651,7 +651,7 @@
     <item>
      <attribute name="label" translatable="yes">Smart Select</attribute>
      <attribute name="action">win.select-tool</attribute>
-     <attribute name="target" type="t">27</attribute> <!-- TOOL_SMART_SELECT -->
+     <attribute name="target" type="t">26</attribute> <!-- TOOL_SMART_SELECT -->
     </item>
     <item>
      <attribute name="label" translatable="yes">_Vertical Space</attribute>
@@ -865,6 +865,27 @@
         <item>
           <attribute name="label" translatable="yes">Subscript</attribute>
           <attribute name="action">win.text-subscript</attribute>
+        </item>
+      </section>
+      <section>
+        <item>
+          <attribute name="label" translatable="yes">Align Left</attribute>
+          <attribute name="action">win.text-alignment</attribute>
+          <attribute name="target" type="t">0</attribute>
+        </item>
+        <item>
+          <attribute name="label" translatable="yes">Center</attribute>
+          <attribute name="action">win.text-alignment</attribute>
+          <attribute name="target" type="t">1</attribute>
+        </item>
+        <item>
+          <attribute name="label" translatable="yes">Align Right</attribute>
+          <attribute name="action">win.text-alignment</attribute>
+          <attribute name="target" type="t">2</attribute>
+        </item>
+        <item>
+          <attribute name="label" translatable="yes">Justify</attribute>
+          <attribute name="action">win.text-justify</attribute>
         </item>
       </section>
     </submenu>

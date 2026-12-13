@@ -842,12 +842,6 @@ Illegal characters are replaced with "_"</property>
           <object class="AdwPreferencesGroup" id="groupWindow">
             <property name="title" translatable="yes">Window</property>
             <child>
-              <object class="AdwSwitchRow" id="cbHideMenubarStartup">
-                <property name="title" translatable="yes">Show the menu bar on startup</property>
-                <property name="subtitle" translatable="yes">Show it again with View › Show Menubar.</property>
-              </object>
-            </child>
-            <child>
               <object class="AdwSwitchRow" id="cbShowFilepathInTitlebar">
                 <property name="title" translatable="yes">Show the file path in the title bar</property>
               </object>
@@ -1127,11 +1121,6 @@ Illegal characters are replaced with "_"</property>
                 <property name="title" translatable="yes">Show the sidebar</property>
               </object>
             </child>
-            <child>
-              <object class="AdwSwitchRow" id="cbShowFullscreenMenubar">
-                <property name="title" translatable="yes">Show the menu bar</property>
-              </object>
-            </child>
           </object>
         </child>
         <child>
@@ -1150,11 +1139,6 @@ Illegal characters are replaced with "_"</property>
             <child>
               <object class="AdwSwitchRow" id="cbShowPresentationSidebar">
                 <property name="title" translatable="yes">Show the sidebar</property>
-              </object>
-            </child>
-            <child>
-              <object class="AdwSwitchRow" id="cbShowPresentationMenubar">
-                <property name="title" translatable="yes">Show the menu bar</property>
               </object>
             </child>
           </object>
@@ -1426,11 +1410,6 @@ Illegal characters are replaced with "_"</property>
                 <property name="adjustment">adjustmentStrokeSuccessiveTime</property>
                 <property name="digits">0</property>
                 <property name="numeric">True</property>
-              </object>
-            </child>
-            <child>
-              <object class="AdwSwitchRow" id="cbDoActionOnStrokeFiltered">
-                <property name="title" translatable="yes">Show the floating toolbox</property>
               </object>
             </child>
             <child>

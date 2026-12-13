@@ -239,8 +239,6 @@ public:
     bool isScrollbarOnLeft() const;
     void setScrollbarOnLeft(bool right);
 
-    bool isMenubarVisible() const;
-    void setMenubarVisible(bool visible);
 
     const bool isFilepathInTitlebarShown() const;
     void setFilepathInTitlebarShown(const bool shown);
@@ -518,16 +516,6 @@ public:
     void setStrokeFilter(int strokeFilterIgnoreTime, double strokeFilterIgnoreLength, int strokeFilterSuccessiveTime);
 
     /**
-     * Set DoActionOnStrokeFilter enabled
-     */
-    void setDoActionOnStrokeFiltered(bool enabled);
-
-    /**
-     * Get DoActionOnStrokeFilter enabled
-     */
-    bool getDoActionOnStrokeFiltered() const;
-
-    /**
      * Set TrySelectOnStrokeFilter enabled
      */
     void setTrySelectOnStrokeFiltered(bool enabled);
@@ -741,13 +729,6 @@ private:
     bool useStockIcons{};
 
     /**
-     * If the menu bar is visible on startup
-     */
-    bool menubarVisible{};
-    /// Set once the one-time menubar -> header bar migration ran.
-    bool headerBarMigrated{false};
-
-    /**
      * If the filepath is shown in titlebar
      */
     bool filepathShownInTitlebar{};
@@ -776,7 +757,6 @@ private:
      *  The selected Toolbar name
      */
     std::string selectedToolbar;
-    bool keyboardLayoutMigrated = false;
 
     /**
      *  The last saved folder
@@ -1137,7 +1117,6 @@ private:
     double strokeFilterIgnoreLength{};
     int strokeFilterSuccessiveTime{};
     bool strokeFilterEnabled{};
-    bool doActionOnStrokeFiltered{};
     bool trySelectOnStrokeFiltered{};
 
     /**

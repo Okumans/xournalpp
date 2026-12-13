@@ -135,17 +135,6 @@ function app.getActionState(action) end
 --- Example 3: app.activateAction("tool-fill")
 function app.activateAction(action, state) end
 
---- Show the floating toolbox at the specified coordinates relative to the main window
---- 
---- @param x integer x coordinate relative to main window
---- @param y integer y coordinate relative to main window
---- 
---- Example: app.showFloatingToolbox(100, 200)
---- Shows the floating toolbox at position (100, 200) relative to the main window
---- 
---- Note: Coordinates are automatically clamped to window bounds.
-function app.showFloatingToolbox(x, y) end
-
 --- Given a table containing a series of splines, draws a batch of strokes on the canvas.
 --- Expects a table of tables containing eight coordinate pairs, along with attributes of the stroke.
 --- 
@@ -1097,7 +1086,6 @@ function app.setFont(font) end
 ---| "set-layout-right-to-left"
 ---| "set-layout-bottom-to-top"
 ---| "set-columns-or-rows"
----| "show-menubar"
 ---| "zoom-in"
 ---| "zoom-out"
 ---| "zoom-100"
@@ -1213,15 +1201,14 @@ app.C = {
     Tool_drawArrow = 16,
     Tool_drawDoubleArrow = 17,
     Tool_drawCoordinateSystem = 18,
-    Tool_showFloatingToolbox = 19,
-    Tool_drawSpline = 20,
-    Tool_selectPdfTextLinear = 21,
-    Tool_selectPdfTextRect = 22,
-    Tool_laserPointerPen = 23,
-    Tool_laserPointerHighlighter = 24,
-    Tool_link = 25,
-    Tool_latex = 26,
-    Tool_smartSelect = 27,
+    Tool_drawSpline = 19,
+    Tool_selectPdfTextLinear = 20,
+    Tool_selectPdfTextRect = 21,
+    Tool_laserPointerPen = 22,
+    Tool_laserPointerHighlighter = 23,
+    Tool_link = 24,
+    Tool_latex = 25,
+    Tool_smartSelect = 26,
     EraserType_none = 0,
     EraserType_default = 1,
     EraserType_whiteout = 2,

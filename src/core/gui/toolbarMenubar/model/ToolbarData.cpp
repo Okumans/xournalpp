@@ -1,8 +1,11 @@
 #include "ToolbarData.h"
 
-#include <cstring>  // for strcmp, strncmp
-#include <utility>  // for move
+#include <algorithm>    // for none_of
+#include <cstring>    // for strcmp, strncmp
+#include <string>     // for string
+#include <utility>    // for move
 
+#include "gui/ToolbarDefinitions.h"                 // for TOOLBAR_DEFINITIONS
 #include "gui/toolbarMenubar/model/ColorPalette.h"  // for Palette
 #include "gui/toolbarMenubar/model/ToolbarEntry.h"  // for ToolbarEntry, Too...
 #include "gui/toolbarMenubar/model/ToolbarItem.h"   // for ToolbarItem
@@ -91,8 +94,17 @@ void ToolbarData::load(GKeyFile* config, const char* group, const Palette& color
         g_free(name);
     }
 
+    std::string ignoredKeys;
     for (gsize i = 0; i < length; i++) {
         if (strcmp(keys[i], "name") == 0 || strncmp(keys[i], "name[", 5) == 0) {
+            continue;
+        }
+
+        // Only the slots of TOOLBAR_DEFINITIONS exist; layouts written for the classic multi-slot chrome may still
+        // define others (toolbarTop2, toolbarBottom1, ...). They are ignored.
+        if (std::none_of(std::begin(TOOLBAR_DEFINITIONS), std::end(TOOLBAR_DEFINITIONS),
+                         [&](const auto& def) { return strcmp(def.propName, keys[i]) == 0; })) {
+            ignoredKeys += (ignoredKeys.empty() ? "" : ", ") + std::string(keys[i]);
             continue;
         }
 
@@ -113,6 +125,12 @@ void ToolbarData::load(GKeyFile* config, const char* group, const Palette& color
     }
 
     g_strfreev(keys);
+
+    if (!ignoredKeys.empty()) {
+        g_warning("Toolbar layout \"%s\": ignoring unsupported toolbar slot(s) %s (only toolbarTop1 and toolbarLeft1 "
+                  "exist)",
+                  group, ignoredKeys.c_str());
+    }
 }
 
 void ToolbarData::saveToKeyFile(GKeyFile* config) const {

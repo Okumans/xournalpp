@@ -1,34 +1,28 @@
 """Keyboard accelerators and generic input-path scenarios (these exercise GtkShortcut/accelerator routing)."""
 import time
 
-from e2elib import *  # noqa: F401,F403
-from e2elib import scenario
+from e2elib import (KEYBOARD_MORE, StrokeSpec, T, frame_diff, scenario)
 
-BOX = {"pts": [(250, 150), (350, 150), (350, 230), (250, 230), (250, 150)], "color": "#000000ff", "width": 2.0}
+BOX: StrokeSpec = {"pts": [(250, 150), (350, 150), (350, 230), (250, 230), (250, 150)], "color": "#000000ff", "width": 2.0}
 LINE = [(300, 200), (420, 230), (540, 200)]
 
 
-def draw(t, pts, **kw):
-    return t.drag([t.pt(x, y) for x, y in pts], **kw)
-
-
 @scenario("kbd.ctrl_s_saves", "kbd")
-def ctrl_s(t):
+def ctrl_s(t: T) -> None:
     t.start()
-    draw(t, LINE)
+    t.draw(LINE)
     t.check(t.save(via="shortcut"), "Ctrl+S saves the document in place")
     if t.doc_path.exists():
         t.check(len(t.doc().strokes) == 1, "saved file contains the stroke", f"{len(t.doc().strokes)}")
 
 
 @scenario("kbd.tool_accelerators", "kbd")
-def tool_accels(t):
-    """Menu accelerators (<Ctrl><Shift>P/E/H/T/...) must select the tool; checked via the toolbar highlight."""
-    t.start()
-    base = t.frame()
+def tool_accels(t: T) -> None:
+    """Menu accelerators (<Ctrl><Shift>P/E/H/T/...) must select the tool; checked via the tool strip highlight."""
+    t.start(layout=KEYBOARD_MORE)      # the layout that has a hand button too
     cases = [("ctrl+shift+e", "eraser"), ("ctrl+shift+h", "highlighter"), ("ctrl+shift+t", "text"),
              ("ctrl+shift+a", "hand"), ("ctrl+shift+p", "pen"), ("ctrl+shift+i", "image"),
-             ("ctrl+shift+r", "select")]
+             ("ctrl+shift+r", "select_region")]
     for spec, name in cases:
         t.combo(spec)
         t.settle(timeout=2, quiet=0.15)
@@ -37,9 +31,9 @@ def tool_accels(t):
 
 
 @scenario("kbd.delete_key_deletes_selection", "kbd")
-def delete_key(t):
+def delete_key(t: T) -> None:
     t.start(strokes=[BOX])
-    t.dropdown("select", "rect")
+    t.select_tool("rect")
     t.drag([t.pt(230, 130), t.pt(380, 250)], step=5)
     t.key("Delete")
     t.save()
@@ -47,9 +41,9 @@ def delete_key(t):
 
 
 @scenario("kbd.select_all_ctrl_a", "kbd")
-def select_all(t):
-    t.start(strokes=[BOX, dict(BOX, pts=[(500, 300), (600, 300), (600, 380)])])
-    t.dropdown("select", "rect")
+def select_all(t: T) -> None:
+    t.start(strokes=[BOX, {**BOX, "pts": [(500, 300), (600, 300), (600, 380)]}])
+    t.select_tool("rect")
     t.combo("ctrl+a")
     t.settle()
     t.snap("select-all")
@@ -59,7 +53,7 @@ def select_all(t):
 
 
 @scenario("kbd.page_shortcuts", "kbd")
-def page_shortcuts(t):
+def page_shortcuts(t: T) -> None:
     t.start()
     t.combo("ctrl+d")
     t.settle()
@@ -71,11 +65,11 @@ def page_shortcuts(t):
     t.settle()
     t.page_rect = None
     t.find_page()
-    draw(t, LINE)
+    t.draw(LINE)
     t.combo("ctrl+Next")   # Ctrl+Page_Down -> next page
     t.settle()
     t.find_page()
-    draw(t, [(300, 300), (500, 300)])
+    t.draw([(300, 300), (500, 300)])
     t.save()
     d = t.doc()
     on = sorted({s.page for s in d.strokes})
@@ -83,24 +77,24 @@ def page_shortcuts(t):
 
 
 @scenario("kbd.zoom_shortcuts", "kbd")
-def zoom_shortcuts(t):
+def zoom_shortcuts(t: T) -> None:
     t.start()
-    w0 = t.find_page()
+    w0 = t.page()
     t.combo("ctrl+minus")
     t.settle()
-    r = t.find_page()
-    t.check(r and (r[2] - r[0]) < (w0[2] - w0[0]), "Ctrl+- zooms out", f"{w0} -> {r}")
+    r = t.page()
+    t.check((r[2] - r[0]) < (w0[2] - w0[0]), "Ctrl+- zooms out", f"{w0} -> {r}")
     t.combo("ctrl+plus")
     t.combo("ctrl+plus")
     t.settle()
-    r2 = t.find_page()
-    t.check(r2 and r and (r2[2] - r2[0]) > (r[2] - r[0]), "Ctrl++ zooms in", f"{r} -> {r2}")
+    r2 = t.page()
+    t.check((r2[2] - r2[0]) > (r[2] - r[0]), "Ctrl++ zooms in", f"{r} -> {r2}")
 
 
 @scenario("kbd.copy_cut_paste", "kbd")
-def clip(t):
+def clip(t: T) -> None:
     t.start(strokes=[BOX])
-    t.dropdown("select", "rect")
+    t.select_tool("rect")
     t.drag([t.pt(230, 130), t.pt(380, 250)], step=5)
     t.combo("ctrl+x")
     t.settle()
@@ -113,7 +107,7 @@ def clip(t):
 
 
 @scenario("kbd.window_keys_sidebar_menu", "kbd")
-def fkeys(t):
+def fkeys(t: T) -> None:
     t.start(pages=2, strokes=[BOX])
     before = t.frame()
     t.combo("ctrl+backslash")
@@ -131,7 +125,7 @@ def fkeys(t):
 
 
 @scenario("input.mouse_buttons_and_modifiers", "kbd")
-def mouse_buttons(t):
+def mouse_buttons(t: T) -> None:
     """Right / middle button: must not draw with the pen (default mapping)."""
     t.start()
     t.drag([t.pt(300, 200), t.pt(450, 250)], btn="middle")
@@ -145,7 +139,7 @@ def mouse_buttons(t):
 
 
 @scenario("input.pointer_leave_during_stroke", "kbd")
-def leave_window(t):
+def leave_window(t: T) -> None:
     t.start()
     x, y = t.pt(700, 300)
     t.move(x, y)

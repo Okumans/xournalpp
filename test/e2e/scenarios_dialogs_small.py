@@ -2,20 +2,15 @@
 Page template, Export. Each is opened through the command palette (Ctrl+K) or the real tool, driven with the keyboard
 and checked on the saved document or on the dialog disappearing; Escape must back out without changes."""
 import gzip
-import time
-import xml.etree.ElementTree as ET
+from xml.etree import ElementTree as XET
+from pathlib import Path
 
-from e2elib import *  # noqa: F401,F403
-from e2elib import scenario
+from e2elib import (Frame, T, count_color, frame_diff, scenario)
 
 OPEN_MIN_PX = 5000
 
 
-def draw(t, pts, **kw):
-    return t.drag([t.pt(x, y) for x, y in pts], **kw)
-
-
-def open_via_palette(t, query):
+def open_via_palette(t: T, query: str) -> tuple[Frame, Frame]:
     """Ctrl+K, type a command name, Return. Returns the settled frame with the dialog on top."""
     before = t.settle()
     t.combo("ctrl+k")
@@ -30,26 +25,29 @@ def open_via_palette(t, query):
 ACCENT = (53, 132, 228)     # the suggested-action button every one of these dialogs carries in its header bar
 
 
-def accent_px(img):
+def accent_px(img: Frame) -> int:
     return count_color(img, ACCENT, tol=30)
 
 
-def dialog_shown(t, before=None):
+def dialog_shown(t: T, before: Frame | None = None) -> bool:
     """A header-bar dialog is up: its blue primary button is on screen."""
     return t.wait_for(lambda: accent_px(t.frame()) > 1200, 4, what="dialog")
 
 
-def dialog_closed(t, before=None):
+def dialog_closed(t: T, before: Frame | None = None) -> bool:
     return t.wait_for(lambda: accent_px(t.frame()) < 700, 4, what="dialog closed")
 
 
-def read_links(path):
-    raw = gzip.decompress(open(path, "rb").read())
-    return [(e.get("url"), e.text, dict(e.attrib)) for e in ET.fromstring(raw).iter("link")]
+def read_links(path: Path) -> list[tuple[str | None, str | None, dict[str, str]]]:
+    root = XET.fromstring(gzip.decompress(path.read_bytes()))
+    out: list[tuple[str | None, str | None, dict[str, str]]] = []
+    for e in root.iter("link"):
+        out.append((e.get("url"), e.text, dict(e.attrib)))
+    return out
 
 
 @scenario("dlg.goto_page", "dlg")
-def goto_page(t):
+def goto_page(t: T) -> None:
     t.start(pages=3)
     before, img = open_via_palette(t, "go to page")
     t.snap("goto", img)
@@ -59,7 +57,7 @@ def goto_page(t):
     t.check(bool(dialog_closed(t, before)), "Enter in the page field goes there and closes the dialog")
     t.settle(timeout=3, quiet=0.5)
     t.find_page()
-    draw(t, [(300, 300), (500, 300)])
+    t.draw([(300, 300), (500, 300)])
     t.check(t.save(), "the main window is usable again after the dialog closes")
     pages = [s.page for s in t.doc().strokes]
     t.check(pages == [2], "typing 3 + Enter jumps to page 3 (a stroke drawn next lands there)", str(pages))
@@ -69,14 +67,14 @@ def goto_page(t):
     t.type("1")
     t.key("Escape")
     t.settle(timeout=3, quiet=0.5)
-    draw(t, [(300, 350), (500, 350)])
+    t.draw([(300, 350), (500, 350)])
     t.check(t.save(), "Escape closes the dialog")
     pages = sorted(s.page for s in t.doc().strokes)
     t.check(pages == [2, 2], "Escape stays on page 3 (no jump)", str(pages))
 
 
 @scenario("dlg.rename_layer", "dlg")
-def rename_layer(t):
+def rename_layer(t: T) -> None:
     t.start()
     before, img = open_via_palette(t, "rename layer")
     t.snap("rename", img)
@@ -84,7 +82,7 @@ def rename_layer(t):
     t.type("Sketch")
     t.key("Return")
     t.settle(timeout=3, quiet=0.5)
-    draw(t, [(300, 300), (500, 300)])
+    t.draw([(300, 300), (500, 300)])
     t.check(t.save(), "the dialog closed and the main window saves")
     names = [l.get("name") for l in t.doc().pages[0]["layers"]]
     t.check(names == ["Sketch"], "typing a name + Enter renames the layer", str(names))
@@ -94,16 +92,16 @@ def rename_layer(t):
     t.type("Other")
     t.key("Escape")
     t.settle(timeout=3, quiet=0.5)
-    draw(t, [(300, 350), (500, 350)])
+    t.draw([(300, 350), (500, 350)])
     t.check(t.save(), "Escape closes the dialog")
     names = [l.get("name") for l in t.doc().pages[0]["layers"]]
     t.check(names == ["Sketch"], "Escape keeps the old name", str(names))
 
 
 @scenario("dlg.opacity", "dlg")
-def opacity(t):
+def opacity(t: T) -> None:
     t.start()
-    t.tb("pen")
+    t.tool("pen")
     before, img = open_via_palette(t, "fill opacity")
     t.snap("opacity", img)
     t.check(bool(dialog_shown(t, before)), "the Opacity dialog opens from the command palette")
@@ -121,7 +119,7 @@ def opacity(t):
     t.settle(timeout=3, quiet=0.5)
     t.check(bool(dialog_closed(t, before)), "Enter applies and closes")
     t.tb("fill")                       # pen fill on
-    draw(t, [(300, 150), (500, 150), (500, 250), (300, 250), (300, 150)])
+    t.draw([(300, 150), (500, 150), (500, 250), (300, 250), (300, 150)])
     t.check(t.save(), "the main window saves")
     fills = [s.attrs.get("fill") for s in t.doc().strokes]
     t.check(len(fills) == 1 and fills[0] is not None and abs(int(fills[0]) - 252) <= 2,
@@ -129,7 +127,7 @@ def opacity(t):
 
 
 @scenario("dlg.link", "dlg")
-def link(t):
+def link(t: T) -> None:
     t.start()
     t.tool("link")
     before = t.settle()
@@ -169,7 +167,7 @@ def link(t):
 
 
 @scenario("dlg.paper_format", "dlg")
-def paper_format(t):
+def paper_format(t: T) -> None:
     t.start()
     before, img = open_via_palette(t, "paper format")
     t.snap("format", img)
@@ -206,14 +204,14 @@ def paper_format(t):
             "A4 keeps the landscape orientation of the page", f"{p['width']:.1f} x {p['height']:.1f}")
 
 
-def quit_and_read_settings(t):
+def quit_and_read_settings(t: T) -> str:
     t.combo("ctrl+q")
     t.wait_exit(8)
     return (t.xdg / "config" / "xournalpp" / "settings.xml").read_text(errors="replace")
 
 
 @scenario("dlg.page_template_apply", "dlg")
-def page_template_apply(t):
+def page_template_apply(t: T) -> None:
     t.start()
     before, img = open_via_palette(t, "page template")
     t.snap("template", img)
@@ -229,9 +227,9 @@ def page_template_apply(t):
 
 
 @scenario("dlg.page_template_cancel", "dlg")
-def page_template_cancel(t):
+def page_template_cancel(t: T) -> None:
     t.start()
-    before, img = open_via_palette(t, "page template")
+    before, _ = open_via_palette(t, "page template")
     t.check(bool(dialog_shown(t, before)), "the dialog opens")
     t.key("space")
     t.key("Escape")
@@ -242,7 +240,7 @@ def page_template_cancel(t):
 
 
 @scenario("dlg.page_template_size", "dlg")
-def page_template_size(t):
+def page_template_size(t: T) -> None:
     t.start()
     before, img = open_via_palette(t, "page template")
     t.check(bool(dialog_shown(t, before)), "the dialog opens")
@@ -263,11 +261,11 @@ def page_template_size(t):
 
 
 @scenario("dlg.export_png", "dlg")
-def export_png(t):
+def export_png(t: T) -> None:
     t.start(pages=3)
     before = t.settle()
-    t.menu("File", "Export as")
-    t.check(bool(dialog_shown(t, before)), "File > Export as... opens the export settings dialog")
+    t.command("export as...", settle=False)
+    t.check(bool(dialog_shown(t, before)), "the Export as... command opens the export settings dialog")
     t.snap("export-pdf", t.frame())
     t.key("space")                      # Format row: open the list, pick PNG
     t.settle(timeout=2, quiet=0.3)
@@ -298,10 +296,10 @@ def export_png(t):
 
 
 @scenario("dlg.export_cancel", "dlg")
-def export_cancel(t):
+def export_cancel(t: T) -> None:
     t.start(pages=2)
     before = t.settle()
-    t.menu("File", "Export as")
+    t.command("export as...", settle=False)
     t.check(bool(dialog_shown(t, before)), "the export settings dialog opens")
     t.key("Escape")
     t.settle(timeout=3, quiet=0.5)

@@ -1,33 +1,29 @@
 """Drawing / editing tool scenarios: pen, highlighter, eraser, shapes, text, selection, clipboard, undo/redo."""
 import time
+from collections.abc import Sequence
 
-from e2elib import *  # noqa: F401,F403
-from e2elib import scenario
+from e2elib import (Doc, StrokeSpec, T, region, scenario)
 
 PEN_LINE = [(300, 200), (420, 230), (540, 200), (660, 260)]   # page pt coordinates (page is 800x480 at 1:1)
 
 
-def drawn(t, pts_pt, **kw):
-    return t.drag([t.pt(x, y) for x, y in pts_pt], **kw)
+def hexrgb(c: str) -> tuple[int, int, int]:
+    return int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16)
 
 
-def hexrgb(c):
-    return tuple(int(c[i : i + 2], 16) for i in (1, 3, 5))
-
-
-def near(a, b, tol):
+def near(a: float, b: float, tol: float) -> bool:
     return abs(a - b) <= tol
 
 
 # --------------------------------------------------------------------------------------------------------------
 @scenario("pen.stroke_saved", "tools")
-def pen_stroke_saved(t):
+def pen_stroke_saved(t: T) -> None:
     t.start()
     t.snap("blank")
-    n = drawn(t, PEN_LINE)
+    t.draw(PEN_LINE)
     t.snap("after-stroke")
     ok = t.save()
-    t.check(ok, "Save button writes the document")
+    t.check(ok, "Ctrl+S writes the document")
     d = t.doc()
     t.check(len(d.strokes) == 1, "exactly one stroke saved", f"strokes={len(d.strokes)}")
     if d.strokes:
@@ -48,10 +44,10 @@ def pen_stroke_saved(t):
 
 
 @scenario("pen.point_density", "tools")
-def pen_point_density(t):
+def pen_point_density(t: T) -> None:
     """A slow drag with ~1 event per 3px must be recorded densely (regression guard for dropped GdkEvents)."""
     t.start()
-    n = drawn(t, [(200, 240), (600, 240)], step=2.5, delay=0.008)
+    n = t.draw([(200, 240), (600, 240)], step=2.5, delay=0.008)
     t.save()
     d = t.doc()
     t.check(len(d.strokes) == 1, "one stroke saved", f"strokes={len(d.strokes)}")
@@ -64,15 +60,15 @@ def pen_point_density(t):
 
 
 @scenario("pen.color_and_width", "tools")
-def pen_color_width(t):
+def pen_color_width(t: T) -> None:
     t.start()
     t.tool("pen")
-    t.color("red")
+    t.swatch("red")
     t.tb("size_thick")
-    drawn(t, [(250, 150), (450, 150)])
-    t.tb("black")
+    t.draw([(250, 150), (450, 150)])
+    t.swatch("black")
     t.tb("size_fine")
-    drawn(t, [(250, 250), (450, 250)])
+    t.draw([(250, 250), (450, 250)])
     t.save()
     d = t.doc()
     t.check(len(d.strokes) == 2, "two strokes saved", f"{len(d.strokes)}")
@@ -85,10 +81,10 @@ def pen_color_width(t):
 
 
 @scenario("highlighter.stroke", "tools")
-def highlighter_stroke(t):
+def highlighter_stroke(t: T) -> None:
     t.start()
     t.tool("highlighter")
-    drawn(t, [(250, 200), (550, 200)])
+    t.draw([(250, 200), (550, 200)])
     t.save()
     d = t.doc()
     t.check(len(d.strokes) == 1, "one highlighter stroke saved", f"{len(d.strokes)}")
@@ -101,8 +97,8 @@ def highlighter_stroke(t):
 
 
 @scenario("eraser.standard", "tools")
-def eraser_standard(t):
-    line = {"pts": [(200 + i * 4, 240) for i in range(0, 101)], "color": "#000000ff", "width": 2.0}
+def eraser_standard(t: T) -> None:
+    line: StrokeSpec = {"pts": [(200 + i * 4, 240) for i in range(0, 101)], "color": "#000000ff", "width": 2.0}
     t.start(strokes=[line])
     t.tool("eraser")
     t.drag([t.pt(395, 220), t.pt(395, 260)], step=3)  # cross the middle of the stroke
@@ -116,9 +112,9 @@ def eraser_standard(t):
 
 
 @scenario("eraser.delete_stroke", "tools")
-def eraser_delete(t):
-    s1 = {"pts": [(200 + i * 4, 200) for i in range(0, 51)], "color": "#000000ff", "width": 2.0}
-    s2 = {"pts": [(200 + i * 4, 320) for i in range(0, 51)], "color": "#000000ff", "width": 2.0}
+def eraser_delete(t: T) -> None:
+    s1: StrokeSpec = {"pts": [(200 + i * 4, 200) for i in range(0, 51)], "color": "#000000ff", "width": 2.0}
+    s2: StrokeSpec = {"pts": [(200 + i * 4, 320) for i in range(0, 51)], "color": "#000000ff", "width": 2.0}
     t.start(strokes=[s1, s2])
     t.dropdown("eraser", "delete")
     t.tool("eraser")
@@ -132,8 +128,8 @@ def eraser_delete(t):
 
 
 @scenario("eraser.whiteout", "tools")
-def eraser_whiteout(t):
-    line = {"pts": [(200 + i * 4, 240) for i in range(0, 101)], "color": "#000000ff", "width": 2.0}
+def eraser_whiteout(t: T) -> None:
+    line: StrokeSpec = {"pts": [(200 + i * 4, 240) for i in range(0, 101)], "color": "#000000ff", "width": 2.0}
     t.start(strokes=[line])
     t.dropdown("eraser", "whiteout")
     t.tool("eraser")
@@ -150,16 +146,16 @@ def eraser_whiteout(t):
 
 
 # --------------------------------------------------------------------------------------------------------------
-def shape_case(t, kind, drag, mods=(), nstrokes=1):
+def shape_case(t: T, kind: str, drag: Sequence[tuple[float, float]], mods: Sequence[str] = ()) -> Doc:
     t.start()
     t.dropdown("shape", kind)
-    drawn(t, drag, mods=mods, step=5)
+    t.draw(drag, mods=mods, step=5)
     t.save()
     return t.doc()
 
 
 @scenario("shape.rectangle", "tools")
-def shape_rect(t):
+def shape_rect(t: T) -> None:
     d = shape_case(t, "rect", [(250, 150), (450, 300)])
     t.check(len(d.strokes) == 1, "rectangle saved as a single stroke", f"{len(d.strokes)}")
     if d.strokes:
@@ -172,7 +168,7 @@ def shape_rect(t):
 
 
 @scenario("shape.rectangle_shift_square", "tools")
-def shape_rect_shift(t):
+def shape_rect_shift(t: T) -> None:
     d = shape_case(t, "rect", [(250, 150), (500, 250)], mods=("shift",))
     t.check(len(d.strokes) == 1, "one stroke saved", f"{len(d.strokes)}")
     if d.strokes:
@@ -183,7 +179,7 @@ def shape_rect_shift(t):
 
 
 @scenario("shape.ellipse", "tools")
-def shape_ellipse(t):
+def shape_ellipse(t: T) -> None:
     d = shape_case(t, "ellipse", [(250, 150), (500, 300)])
     t.check(len(d.strokes) == 1, "one ellipse stroke saved", f"{len(d.strokes)}")
     if d.strokes:
@@ -196,7 +192,7 @@ def shape_ellipse(t):
 
 
 @scenario("shape.line", "tools")
-def shape_line(t):
+def shape_line(t: T) -> None:
     d = shape_case(t, "line", [(250, 150), (500, 300)])
     t.check(len(d.strokes) == 1, "one line stroke saved", f"{len(d.strokes)}")
     if d.strokes:
@@ -211,7 +207,7 @@ def shape_line(t):
 
 
 @scenario("shape.line_shift_45deg", "tools")
-def shape_line_shift(t):
+def shape_line_shift(t: T) -> None:
     d = shape_case(t, "line", [(250, 150), (500, 230)], mods=("shift",))
     t.check(len(d.strokes) == 1, "one line stroke saved", f"{len(d.strokes)}")
     if d.strokes and len(d.strokes[0].pts) >= 2:
@@ -223,11 +219,11 @@ def shape_line_shift(t):
 
 
 @scenario("shape.arrow", "tools")
-def shape_arrow(t):
+def shape_arrow(t: T) -> None:
     d = shape_case(t, "arrow", [(250, 150), (500, 300)])
     t.check(len(d.strokes) >= 1, "arrow saved", f"{len(d.strokes)}")
     if d.strokes:
-        x0, y0, x1, y1 = d.strokes[0].bbox
+        x0, _, x1, y1 = d.strokes[0].bbox
         t.check(x1 >= 495 and y1 >= 295 and x0 <= 255, "arrow spans the dragged line (tip at release point)",
                 f"bbox={tuple(round(v) for v in d.strokes[0].bbox)}")
         t.check(len(d.strokes[0].pts) >= 4, "arrow has head vertices", f"{len(d.strokes[0].pts)}")
@@ -235,7 +231,7 @@ def shape_arrow(t):
 
 
 @scenario("shape.escape_cancels", "tools")
-def shape_escape_cancel(t):
+def shape_escape_cancel(t: T) -> None:
     """Fork: Esc during a shape drag cancels without creating an object."""
     t.start()
     t.dropdown("shape", "rect")
@@ -257,7 +253,7 @@ def shape_escape_cancel(t):
 
 # --------------------------------------------------------------------------------------------------------------
 @scenario("text.type_and_save", "tools")
-def text_type(t):
+def text_type(t: T) -> None:
     t.start()
     t.tool("text")
     x, y = t.pt(250, 200)
@@ -277,7 +273,7 @@ def text_type(t):
 
 
 @scenario("text.edit_and_delete", "tools")
-def text_edit(t):
+def text_edit(t: T) -> None:
     t.start()
     t.tool("text")
     x, y = t.pt(250, 200)
@@ -301,7 +297,7 @@ def text_edit(t):
         t.check(d.texts[0].text == "Hello Wor", "edit (append + 2x BackSpace) is reflected", repr(d.texts[0].text))
     t.snap("edited")
     # delete the text with Select + Delete
-    t.dropdown("select", "rect")
+    t.select_tool("rect")
     t.drag([t.pt(230, 170), t.pt(420, 240)], step=5)
     t.key("Delete")
     t.save()
@@ -310,16 +306,16 @@ def text_edit(t):
 
 
 # --------------------------------------------------------------------------------------------------------------
-def two_boxes():
-    a = {"pts": [(250, 150), (350, 150), (350, 230), (250, 230), (250, 150)], "color": "#000000ff", "width": 2.0}
-    b = {"pts": [(500, 300), (600, 300), (600, 380), (500, 380), (500, 300)], "color": "#ff0000ff", "width": 2.0}
+def two_boxes() -> list[StrokeSpec]:
+    a: StrokeSpec = {"pts": [(250, 150), (350, 150), (350, 230), (250, 230), (250, 150)], "color": "#000000ff", "width": 2.0}
+    b: StrokeSpec = {"pts": [(500, 300), (600, 300), (600, 380), (500, 380), (500, 300)], "color": "#ff0000ff", "width": 2.0}
     return [a, b]
 
 
 @scenario("select.rect_move", "tools")
-def select_rect_move(t):
+def select_rect_move(t: T) -> None:
     t.start(strokes=two_boxes())
-    t.dropdown("select", "rect")
+    t.select_tool("rect")
     t.drag([t.pt(230, 130), t.pt(380, 250)], step=5)
     t.snap("selected")
     # drag the selection by 100pt right and 60pt down
@@ -331,16 +327,16 @@ def select_rect_move(t):
     moved = [s for s in d.strokes if s.color.startswith("#000000")]
     other = [s for s in d.strokes if s.color.startswith("#ff0000")]
     if moved and other:
-        x0, y0, x1, y1 = moved[0].bbox
+        x0, y0, _, _ = moved[0].bbox
         t.check(near(x0, 350, 5) and near(y0, 210, 5), "selected box moved by (+100, +60)",
                 f"bbox={tuple(round(v) for v in moved[0].bbox)}")
         t.check(near(other[0].bbox[0], 500, 2), "unselected box did not move", str(other[0].bbox))
 
 
 @scenario("select.delete", "tools")
-def select_delete(t):
+def select_delete(t: T) -> None:
     t.start(strokes=two_boxes())
-    t.dropdown("select", "rect")
+    t.select_tool("rect")
     t.drag([t.pt(230, 130), t.pt(380, 250)], step=5)
     t.key("Delete")
     t.save()
@@ -350,9 +346,9 @@ def select_delete(t):
 
 
 @scenario("select.lasso_region", "tools")
-def select_lasso(t):
+def select_lasso(t: T) -> None:
     t.start(strokes=two_boxes())
-    t.dropdown("select", "region")
+    t.select_tool("region")
     # lasso around the red box
     pts = [(470, 270), (640, 270), (640, 410), (470, 410), (470, 270)]
     t.drag([t.pt(x, y) for x, y in pts], step=6)
@@ -365,9 +361,9 @@ def select_lasso(t):
 
 
 @scenario("select.object_click", "tools")
-def select_object(t):
+def select_object(t: T) -> None:
     t.start(strokes=two_boxes())
-    t.dropdown("select", "object")
+    t.select_tool("object")
     t.click(*t.pt(300, 150))   # click on the top edge of the black box
     t.settle(timeout=2, quiet=0.15)
     t.snap("object-selected")
@@ -379,9 +375,9 @@ def select_object(t):
 
 
 @scenario("select.resize_handle", "tools")
-def select_resize(t):
+def select_resize(t: T) -> None:
     t.start(strokes=[two_boxes()[0]])
-    t.dropdown("select", "rect")
+    t.select_tool("rect")
     t.drag([t.pt(230, 130), t.pt(380, 250)], step=5)
     t.snap("selected")
     # bottom-right handle of the selection sits at the bbox corner (350,230)
@@ -398,9 +394,9 @@ def select_resize(t):
 
 
 @scenario("edit.copy_paste", "tools")
-def copy_paste(t):
+def copy_paste(t: T) -> None:
     t.start(strokes=[two_boxes()[0]])
-    t.dropdown("select", "rect")
+    t.select_tool("rect")
     t.drag([t.pt(230, 130), t.pt(380, 250)], step=5)
     t.combo("ctrl+c")
     time.sleep(0.2)
@@ -413,10 +409,10 @@ def copy_paste(t):
 
 
 @scenario("edit.undo_redo", "tools")
-def undo_redo(t):
+def undo_redo(t: T) -> None:
     t.start()
-    drawn(t, PEN_LINE)
-    drawn(t, [(300, 300), (600, 300)])
+    t.draw(PEN_LINE)
+    t.draw([(300, 300), (600, 300)])
     t.combo("ctrl+z")
     t.settle()
     t.snap("undone-1")
@@ -430,8 +426,8 @@ def undo_redo(t):
     t.tb("undo")
     t.settle()
     t.save()
-    t.check(len(t.doc().strokes) == 0, "two toolbar Undo clicks remove both strokes", f"{len(t.doc().strokes)}")
+    t.check(len(t.doc().strokes) == 0, "two header bar Undo clicks remove both strokes", f"{len(t.doc().strokes)}")
     t.tb("redo")
     t.settle()
     t.save()
-    t.check(len(t.doc().strokes) == 1, "toolbar Redo click restores one", f"{len(t.doc().strokes)}")
+    t.check(len(t.doc().strokes) == 1, "header bar Redo click restores one", f"{len(t.doc().strokes)}")

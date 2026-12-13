@@ -3,24 +3,29 @@ import re
 import time
 from pathlib import Path
 
-from e2elib import *  # noqa: F401,F403
-from e2elib import scenario, make_pdf, write_solid_png, HEADER_H
+import shutil
+import subprocess
+from glob import glob
 
-BOX = {"pts": [(250, 150), (350, 150), (350, 230), (250, 230), (250, 150)], "color": "#000000ff", "width": 2.0}
+from e2elib import (HEADER_BOTTOM, STATUS, STATUS_TOP, Frame, StrokeSpec, T, count_color, frame_diff, make_pdf, parse_ppm,
+                    region, scenario, write_solid_png)
+
+BOX: StrokeSpec = {"pts": [(250, 150), (350, 150), (350, 230), (250, 230), (250, 150)], "color": "#000000ff",
+                   "width": 2.0}
 
 
-def dialog_visible(t, before, min_px=20000):
+def dialog_visible(t: T, before: Frame, min_px: int = 20000) -> bool:
     """A modal dialog / popover shows up as a large pixel change."""
     return frame_diff(before, t.frame()) > min_px
 
 
-def wait_dialog(t, before, timeout=6, min_px=20000):
+def wait_dialog(t: T, before: Frame, timeout: float = 6, min_px: int = 20000) -> bool:
     return t.wait_for(lambda: dialog_visible(t, before, min_px), timeout, 0.15)
 
 
 # --------------------------------------------------------------------------------------------------------------
 @scenario("app.launch_blank", "app")
-def launch_blank(t):
+def launch_blank(t: T) -> None:
     t.start()
     img = t.frame()
     t.snap("blank")
@@ -31,14 +36,16 @@ def launch_blank(t):
         h = t.page_rect[3] - t.page_rect[1] + 1
         # The header bar + status line leave a canvas slightly under 480px tall: the page may be clipped vertically.
         t.check(abs(w - 800) <= 2 and 460 <= h <= 482, "fixture page 800x480pt renders at 1:1 (zoom 100%)", f"{w}x{h}")
-    bar = region(img, 0, 0, 1280, 100 + HEADER_H)
-    t.check(int((bar.sum(axis=2) < 600).sum()) > 400, "menubar + toolbars rendered (dark glyph pixels present)", "")
-    status = region(img, 0, 692, 1280, 720)
-    t.check(int((status.sum(axis=2) < 600).sum()) > 100, "status line rendered below the layout toolbar")
+    bar = region(img, 0, 0, 1280, HEADER_BOTTOM)
+    t.check(int((bar.sum(axis=2) < 600).sum()) > 400, "header bar + tool strip rendered (dark glyph pixels present)", "")
+    log = (t.work / "app.log").read_text(errors="replace")
+    t.check("Could not find UI Widget" not in log, "all header bar widgets exist in main.ui")
+    status = region(img, 0, STATUS_TOP, 1280, 720)
+    t.check(int((status.sum(axis=2) < 600).sum()) > 100, "status line rendered below the canvas")
 
 
 @scenario("app.no_client_side_decorations", "app")
-def no_csd(t):
+def no_csd(t: T) -> None:
     """The compositor (cage -d) offers server-side decorations; the app must not paint its own titlebar/frame."""
     t.launch(None, extra_env={"WAYLAND_DEBUG": "1"})
     t.park_pointer()
@@ -50,18 +57,17 @@ def no_csd(t):
     t.note(f"decoration set_mode requests={set_modes} configure events={cfgs}")
     t.check("1" not in set_modes, "app never requests client-side decoration mode", str(set_modes))
     # CSD windows have rounded/transparent corners -> compositor background shows through at (0,0) and (W-1,0)
-    bg = img[300, 5]  # sample inside the window; compositor bg is black (0,0,0)
     corners = [img[0, 0], img[0, 1279], img[719, 0], img[719, 1279]]
     t.check(all(int(c.sum()) > 60 for c in corners), "window corners are opaque (no rounded CSD corners)",
             str([tuple(int(v) for v in c) for c in corners]))
     first = region(img, 0, 0, 1280, 4)
-    t.check(int(first.mean()) > 150, "top rows are menubar content, not a CSD headerbar/shadow", str(int(first.mean())))
+    t.check(int(first.mean()) > 150, "top rows are header bar content, not a CSD headerbar/shadow", str(int(first.mean())))
     t.check("headerBar" not in log, "no 'Could not find UI Widget headerBar' warning at startup",
             "app.log mentions headerBar" if "headerBar" in log else "")
 
 
 @scenario("app.window_fills_output", "app")
-def window_fills(t):
+def window_fills(t: T) -> None:
     t.launch(None)
     t.park_pointer()
     img = t.settle()
@@ -71,8 +77,8 @@ def window_fills(t):
 
 
 @scenario("app.toolbar_fits_window", "app")
-def toolbar_fits(t):
-    """libadwaita warns when the toolbar's minimum width exceeds the window (colour palette gets clipped)."""
+def toolbar_fits(t: T) -> None:
+    """libadwaita warns when the toolbar's minimum width exceeds the window (header end buttons get clipped)."""
     t.launch(None)
     t.settle()
     log = (t.work / "app.log").read_text(errors="replace")
@@ -80,22 +86,23 @@ def toolbar_fits(t):
             "Adwaita warns: AdwToolbarView exceeds AdwBreakpointBin width (requested 1452 px, 1280 available)"
             if "exceeds AdwBreakpointBin" in log else "")
     img = t.frame()
-    last = region(img, 1262, 70, 1280, 98)
-    t.check(int(last.mean()) > 240, "toolbar palette is not clipped at the right window edge", f"mean={int(last.mean())}")
+    end = region(img, 1240, 8, 1280, 46)
+    t.check(int((end.sum(axis=2) < 450).sum()) > 20, "header bar main menu button is not clipped at the right window edge",
+            f"dark px={int((end.sum(axis=2) < 450).sum())}")
 
 
 # --------------------------------------------------------------------------------------------------------------
 @scenario("file.save_reopen_roundtrip", "file")
-def save_reopen(t):
+def save_reopen(t: T) -> None:
     t.start(strokes=[BOX])
     t.tool("pen")
     t.drag([t.pt(450, 150), t.pt(550, 200), t.pt(650, 150)])
-    before_shot = t.snap("before-save")
-    t.check(t.save(), "toolbar Save writes the file")
+    t.snap("before-save")
+    t.check(t.save(), "Ctrl+S writes the file")
     d1 = t.doc()
     t.park_pointer()
     t.settle()
-    pr = t.page_rect
+    pr = t.page()
     # Skip the left strip: the crash-recovery prompt shown after kill_app overlaps the page edge there.
     page_img = region(t.frame(), pr[0] + 80, pr[1], pr[2] + 1, pr[3] + 1).copy()
     t.kill_app()
@@ -113,17 +120,17 @@ def save_reopen(t):
 
 
 @scenario("file.new_doc_save_as_dialog", "file")
-def save_as_dialog(t):
+def save_as_dialog(t: T) -> None:
     t.launch(None)
     t.park_pointer()
     t.settle()
     t.tool("pen")
     t.drag([(500, 300), (650, 350), (700, 300)])
     before = t.frame()
-    t.menu("File", "Save As")
+    t.command("save as", settle=False)
     shown = wait_dialog(t, before)
     t.snap("save-as-dialog")
-    t.check(bool(shown), "File > Save As opens the file chooser")
+    t.check(bool(shown), "the Save As command opens the file chooser")
     target = t.work / "saved-as.xopp"
     t.type_path(target)
     t.settle(timeout=2, quiet=0.2)
@@ -138,14 +145,14 @@ def save_as_dialog(t):
 
 
 @scenario("file.open_dialog", "file")
-def open_dialog(t):
+def open_dialog(t: T) -> None:
     f = t.fixture("to-open.xopp", width=800, height=480, strokes=[BOX])
     t.launch(None)
     t.park_pointer()
     t.settle()
     before = t.frame()
-    t.tb("open")
-    t.check(bool(wait_dialog(t, before)), "toolbar Open button shows a file chooser")
+    t.combo("ctrl+o")
+    t.check(bool(wait_dialog(t, before)), "Ctrl+O shows a file chooser")
     t.snap("open-dialog")
     t.type_path(f)
     t.settle(timeout=2, quiet=0.2)
@@ -160,7 +167,7 @@ def open_dialog(t):
 
 
 @scenario("file.quit_discard", "file")
-def quit_discard(t):
+def quit_discard(t: T) -> None:
     t.start()
     t.tool("pen")
     t.drag([t.pt(300, 200), t.pt(500, 260)])
@@ -176,7 +183,7 @@ def quit_discard(t):
 
 
 @scenario("file.quit_cancel", "file")
-def quit_cancel(t):
+def quit_cancel(t: T) -> None:
     t.start()
     t.drag([t.pt(300, 200), t.pt(500, 260)])
     before = t.frame()
@@ -190,7 +197,7 @@ def quit_cancel(t):
 
 
 @scenario("file.quit_save", "file")
-def quit_save(t):
+def quit_save(t: T) -> None:
     t.start()
     t.drag([t.pt(300, 200), t.pt(500, 260)])
     before = t.frame()
@@ -206,14 +213,13 @@ def quit_save(t):
 
 # --------------------------------------------------------------------------------------------------------------
 @scenario("dialog.settings_opens", "dialogs")
-def settings_dialog(t):
+def settings_dialog(t: T) -> None:
     t.start()
     before = t.frame()
-    t.menu("Edit", "Preferences")
+    t.command("preferences", settle=False)
     shown = wait_dialog(t, before, min_px=30000)
     t.snap("preferences")
-    t.check(bool(shown), "Edit > Preferences opens the settings window")
-    img = t.frame()
+    t.check(bool(shown), "the Preferences command opens the settings window")
     t.check(t.alive(), "application alive with settings open")
     t.key("Escape")
     t.settle(timeout=3)
@@ -221,54 +227,66 @@ def settings_dialog(t):
 
 
 @scenario("toolbar.switch_layout", "dialogs")
-def toolbar_switch(t):
+def toolbar_switch(t: T) -> None:
     """Layouts are picked by name from the command palette (they also live in View > Toolbars)."""
     t.start()
     before = t.frame()
-    pick_layout(t, "toolbars xournal++")
+    pick_layout(t, "toolbars more tools")
     after = t.settle()
-    t.snap("xournalpp-layout")
-    top = 106 + HEADER_H
-    t.check(frame_diff(before[:top], after[:top]) > 3000, "selecting another toolbar layout re-renders the toolbars")
-    pick_layout(t, "empty toolbar")
-    empty = t.settle()
-    t.snap("empty-toolbar")
-    row = region(empty, 0, 40 + HEADER_H, 1280, 85 + HEADER_H)  # below the menubar, above the page border
-    # Icons are dark on the light bar; the canvas behind an empty bar is one flat colour, so look for contrast.
-    t.check(int((np.abs(row.astype(int) - row.reshape(-1, 3).mean(axis=0).astype(int)).sum(axis=2) > 120).sum()) < 100,
-            "Empty Toolbar layout removes all toolbar buttons")
+    t.snap("more-tools-layout")
+    t.check(frame_diff(before[:HEADER_BOTTOM], after[:HEADER_BOTTOM]) > 3000,
+            "selecting another toolbar layout re-renders the toolbars")
+    t.check(glyph_px(after) > glyph_px(before) * 1.15, "Keyboard (more tools) adds buttons to the tool strip",
+            f"{glyph_px(before)} -> {glyph_px(after)}")
+    pick_layout(t, "toolbars minimal")
+    minimal = t.settle()
+    t.snap("minimal-layout")
+    t.check(glyph_px(minimal) < glyph_px(before) * 0.7, "the Minimal layout has fewer tool strip buttons",
+            f"{glyph_px(before)} -> {glyph_px(minimal)}")
     t.check(t.alive(), "application still alive")
 
 
-def pick_layout(t, query):
+def glyph_px(img: Frame) -> int:
+    """Dark glyph pixels of the header bar (the tool strip's icons)."""
+    return int((region(img, 0, 0, 1280, HEADER_BOTTOM).sum(axis=2) < 450).sum())
+
+
+def pick_layout(t: T, query: str) -> None:
     t.combo("ctrl+k")
     t.settle(timeout=2, quiet=0.2)
     t.type(query)
     t.settle(timeout=2, quiet=0.2)
     t.snap("palette-" + query.replace(" ", "-").replace("+", "p"))
     t.key("Return")
+    t.park_pointer()
     t.settle(timeout=3)
 
 
 @scenario("dialog.about_help_menu", "dialogs")
-def help_menu(t):
+def help_menu(t: T) -> None:
+    """The primary menu (Ctrl+Shift+M) is driven with its mnemonics: H opens the Help submenu."""
     t.start()
-    before = t.frame()
-    t.menu_open("Help")
+    t.combo("ctrl+shift+m")
+    menu = t.settle(timeout=2, quiet=0.2)
+    t.snap("main-menu")
+    t.key("h")
+    help_open = t.settle(timeout=2, quiet=0.2)
     t.snap("help-menu")
-    t.check(frame_diff(before, t.frame()) > 3000, "Help menu opens")
+    t.check(frame_diff(menu, help_open) > 3000, "Help menu opens")
+    t.key("Escape")
+    t.key("Escape")
 
 
 @scenario("ui.sidebar_page_previews", "ui")
-def sidebar(t):
-    t.start(pages=3, strokes=[dict(BOX, page=0), dict(BOX, page=1, color="#ff0000ff"), dict(BOX, page=2)])
+def sidebar(t: T) -> None:
+    t.start(pages=3, strokes=[{**BOX, "page": 0}, {**BOX, "page": 1, "color": "#ff0000ff"}, {**BOX, "page": 2}])
     before = t.frame()
-    t.menu("View", "Sidebar")
+    t.command("show sidebar")
     t.settle(timeout=4)
     time.sleep(0.8)
     img = t.settle()
     t.snap("sidebar")
-    t.check(frame_diff(before, img) > 20000, "View > Show Sidebar reveals the sidebar")
+    t.check(frame_diff(before, img) > 20000, "the Show Sidebar command reveals the sidebar")
     # thumbnails: white rectangles in the left ~250px region below the tab row
     left = img[110:650, 0:260]
     white = (left[..., 0] > 245) & (left[..., 1] > 245) & (left[..., 2] > 245)
@@ -289,7 +307,7 @@ SIDE_TOOLBAR_INI = (
 )
 
 
-def _side_toolbar_scenario(t, sidebar_right: bool):
+def _side_toolbar_scenario(t: T, sidebar_right: bool) -> None:
     cfg = t.xdg / "config" / "xournalpp"
     cfg.mkdir(parents=True, exist_ok=True)
     (cfg / "toolbar.ini").write_text(SIDE_TOOLBAR_INI)
@@ -303,7 +321,9 @@ def _side_toolbar_scenario(t, sidebar_right: bool):
     t.check(img.shape[0] == 720, "window still fits the 720px output", str(img.shape))
     # The first left toolbar floats over the canvas as a card: at the window edge when the page sidebar is on the
     # right, just right of the page sidebar when it is on the left.
-    white = lambda r: int(((r[..., 0] > 253) & (r[..., 1] > 253) & (r[..., 2] > 253)).sum())
+    def white(r: Frame) -> int:
+        return int(((r[..., 0] > 253) & (r[..., 1] > 253) & (r[..., 2] > 253)).sum())
+
     card_x = 10 if sidebar_right else 190
     col = region(img, card_x, 120, card_x + 40, 680)
     t.check(int((col.sum(axis=2) < 600).sum()) > 400, "floating color card sits beside the canvas edge",
@@ -311,38 +331,38 @@ def _side_toolbar_scenario(t, sidebar_right: bool):
     t.check(white(col) > 3000, "the card has its own light background over the grey canvas", f"white={white(col)}")
     if sidebar_right:
         t.check(white(region(img, 160, 170, 320, 620)) > 3000, "canvas (page) is right of the card, not the sidebar")
-        tabs = region(img, 1100, 75 + HEADER_H, 1280, 110 + HEADER_H)
+        tabs = region(img, 1100, HEADER_BOTTOM, 1280, HEADER_BOTTOM + 35)
         t.check(int((tabs.sum(axis=2) < 500).sum()) > 60, "sidebar tab row is on the right edge")
         bottom = region(img, 1100, 670, 1280, 716)
     else:
-        t.check(white(region(img, 8, 150, 130, 225)) > 3000, "sidebar (page thumbnail) is left of the card",
-                f"white={white(region(img, 8, 150, 130, 225))}")
+        t.check(white(region(img, 8, 100, 130, 170)) > 3000, "sidebar (page thumbnail) is left of the card",
+                f"white={white(region(img, 8, 100, 130, 170))}")
         bottom = region(img, 0, 650, 178, 690)
     t.check(int((bottom.sum(axis=2) < 600).sum()) > 30,
             "sidebar bottom action buttons are inside the window (not clipped)")
 
 
 @scenario("ui.side_toolbar_left_sidebar_left", "ui")
-def side_toolbar_sidebar_left(t):
+def side_toolbar_sidebar_left(t: T) -> None:
     _side_toolbar_scenario(t, False)
 
 
 @scenario("ui.side_toolbar_left_sidebar_right", "ui")
-def side_toolbar_sidebar_right(t):
+def side_toolbar_sidebar_right(t: T) -> None:
     _side_toolbar_scenario(t, True)
 
 
 # --------------------------------------------------------------------------------------------------------------
 @scenario("pages.add_delete_navigate", "pages")
-def pages(t):
+def pages(t: T) -> None:
     t.start()
-    t.tb("new_page")
+    t.command("new page after")
     t.settle()
     t.snap("page-added")
-    t.tb("first")
+    t.command("first page")
     t.settle()
     t.drag([t.pt(300, 200), t.pt(500, 220)])      # stroke on page 1 (after navigating to first page)
-    t.tb("last")
+    t.command("last page")
     t.settle()
     t.snap("last-page")
     # now on page 2: draw a red stroke
@@ -359,7 +379,7 @@ def pages(t):
         t.check(len(p0) == 1 and len(p1) == 1, "one stroke on each page (First/Last navigation hit the right page)",
                 f"p0={len(p0)} p1={len(p1)}")
     # delete the last page
-    t.tb("del_page")
+    t.command("delete page")
     t.settle(timeout=3)
     t.snap("after-delete-click")
     # a confirmation is not expected; page count drops to 1
@@ -369,10 +389,10 @@ def pages(t):
 
 
 @scenario("layers.add_draw_save", "pages")
-def layers(t):
+def layers(t: T) -> None:
     t.start()
     t.drag([t.pt(300, 150), t.pt(400, 150)])
-    t.menu("Journal", "Layer Above")
+    t.command("add a layer above")
     t.settle()
     t.snap("layer-added")
     t.color("red")
@@ -380,36 +400,37 @@ def layers(t):
     t.save()
     d = t.doc()
     layers_n = len(d.pages[0]["layers"])
-    t.check(layers_n == 2, "Journal > Add layer creates a second layer", f"layers={layers_n}")
+    t.check(layers_n == 2, "Journal > Add a layer above creates a second layer", f"layers={layers_n}")
     if layers_n == 2:
         l0, l1 = d.pages[0]["layers"]
         t.check(len(l0["strokes"]) == 1 and len(l1["strokes"]) == 1, "each layer holds its own stroke",
                 f"{len(l0['strokes'])}/{len(l1['strokes'])}")
     before = t.frame()
-    t.tb("layer_dd")
+    t.click(*STATUS["layer"])
     t.settle(timeout=2)
     t.snap("layer-dropdown")
-    t.check(frame_diff(before, t.frame()) > 3000, "layer dropdown opens in the bottom bar")
+    t.check(frame_diff(before, t.frame()) > 3000, "clicking the layer in the status line opens the layer chooser")
 
 
 # --------------------------------------------------------------------------------------------------------------
-def page_geom(t):
+def page_geom(t: T) -> tuple[int, int] | None:
     r = t.find_page()
     return None if r is None else (r[2] - r[0] + 1, r[3] - r[1] + 1)
 
 
 @scenario("view.zoom_buttons_and_ctrl_wheel", "view")
-def zoom(t):
+def zoom(t: T) -> None:
     t.start()
     base = page_geom(t)
-    t.tb("zoom_out")
+    t.command("zoom out")
     t.settle()
     out = page_geom(t)
     t.snap("zoom-out")
-    t.check(out and base and out[0] < base[0], "toolbar Zoom Out shrinks the page", f"{base} -> {out}")
-    t.tb("zoom100")
+    t.check(out and base and out[0] < base[0], "Zoom Out shrinks the page", f"{base} -> {out}")
+    t.command("normal size")
     t.settle()
-    t.check(page_geom(t) and abs(page_geom(t)[0] - 800) <= 3, "Normal Size (100%) restores 1:1", str(page_geom(t)))
+    now = page_geom(t)
+    t.check(now and abs(now[0] - 800) <= 3, "Normal Size (100%) restores 1:1", str(now))
     # ctrl + wheel zoom
     t.move(700, 380)
     t.mod_down("ctrl")
@@ -425,7 +446,7 @@ def zoom(t):
     t.settle()
     small = page_geom(t)
     t.check(small and big and small[0] < big[0], "Ctrl+wheel down zooms out", f"{big} -> {small}")
-    t.tb("zoom_fit")
+    t.command("zoom to fit")
     t.settle()
     fit = page_geom(t)
     t.snap("zoom-fit")
@@ -433,10 +454,10 @@ def zoom(t):
 
 
 @scenario("view.scroll_and_hand_pan", "view")
-def scroll_pan(t):
+def scroll_pan(t: T) -> None:
     # tall page: 800 x 1400 pt => needs vertical scrolling at 100%
     t.page_w = 800
-    p = t.fixture("tall.xopp", width=800, height=1400, strokes=[dict(BOX)])
+    p = t.fixture("tall.xopp", width=800, height=1400, strokes=[BOX])
     t.launch(p)
     t.park_pointer()
     t.settle()
@@ -460,7 +481,7 @@ def scroll_pan(t):
 
 # --------------------------------------------------------------------------------------------------------------
 @scenario("pdf.open_annotate_save", "pdf")
-def pdf_annotate(t):
+def pdf_annotate(t: T) -> None:
     pdf = t.work / "sample.pdf"
     make_pdf(pdf, pages=2)
     t.launch(pdf)
@@ -479,8 +500,10 @@ def pdf_annotate(t):
     t.drag([(520, 300), (600, 360), (680, 300)])
     t.snap("annotated")
     target = t.work / "annotated.xopp"
-    t.menu("File", "Save As")
-    time.sleep(0.8)
+    before = t.frame()
+    t.command("save as", settle=False)
+    wait_dialog(t, before)
+    t.settle(timeout=3, quiet=0.4)
     t.type_path(target)
     t.key("Return")
     ok = t.wait_for(lambda: target.exists() and target.stat().st_size > 50, 10)
@@ -494,14 +517,14 @@ def pdf_annotate(t):
 
 
 @scenario("pdf.export_pdf", "pdf")
-def pdf_export(t):
+def pdf_export(t: T) -> None:
     t.start(strokes=[BOX])
     out = t.work / "exported.pdf"
     before = t.frame()
-    t.menu("File", "Export as PDF")
+    t.command("export as pdf", settle=False)
     shown = wait_dialog(t, before)
     t.snap("export-dialog")
-    t.check(bool(shown), "File > Export as PDF opens a file chooser")
+    t.check(bool(shown), "the Export as PDF command opens a file chooser")
     t.type_path(out)
     t.key("Return")
     t.settle(timeout=3)
@@ -511,7 +534,6 @@ def pdf_export(t):
     if ok:
         data = out.read_bytes()
         t.check(data.startswith(b"%PDF"), "output starts with %PDF")
-        import shutil, subprocess
         if shutil.which("pdfinfo"):
             info = subprocess.run(["pdfinfo", str(out)], capture_output=True, text=True).stdout
             m = re.search(r"Pages:\s+(\d+)", info)
@@ -519,8 +541,7 @@ def pdf_export(t):
         if shutil.which("pdftoppm"):
             ppm = t.work / "page"
             subprocess.run(["pdftoppm", "-r", "72", "-f", "1", "-l", "1", str(out), str(ppm)], check=False)
-            import glob
-            files = sorted(glob.glob(str(ppm) + "*"))
+            files = sorted(glob(str(ppm) + "*"))
             if files:
                 pimg = parse_ppm(Path(files[0]).read_bytes())
                 dark = int(((pimg[..., 0] < 80) & (pimg[..., 1] < 80) & (pimg[..., 2] < 80)).sum())
@@ -528,7 +549,7 @@ def pdf_export(t):
 
 
 @scenario("image.insert", "pdf")
-def insert_image(t):
+def insert_image(t: T) -> None:
     png = t.work / "pic.png"
     write_solid_png(png, 120, 80, rgb=(250, 30, 30))
     t.start()
@@ -558,11 +579,11 @@ def insert_image(t):
 
 
 @scenario("file.new_document_discard", "file")
-def new_document(t):
+def new_document(t: T) -> None:
     t.start()
     t.drag([t.pt(300, 200), t.pt(500, 260)])
     before = t.frame()
-    t.tb("new")
+    t.combo("ctrl+n")
     shown = wait_dialog(t, before, min_px=8000)
     t.snap("new-dialog")
     t.check(bool(shown), "New with unsaved changes asks to save / discard")

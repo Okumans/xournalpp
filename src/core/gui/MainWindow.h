@@ -39,7 +39,6 @@ class ToolbarData;
 class ToolbarModel;
 class XournalView;
 class PdfFloatingToolbox;
-class FloatingToolbox;
 class GladeSearchpath;
 
 class Menubar;
@@ -87,21 +86,20 @@ public:
 
     XournalView* getXournal() const;
 
-    void setMenubarVisible(bool visible);
-    /// Header bar title: document name (with a dot when modified) and its folder as subtitle.
+    /// Document name (with a dot when modified) and its folder as tooltip, shown in the status line.
     void setDocumentTitle(const std::string& title, const std::string& subtitle);
     /// After a document finished opening: give the canvas keyboard focus (so single-key tools work at once) unless
     /// the user is typing somewhere (text box, search field, palette).
     void focusCanvasAfterLoad();
     void openCommandPalette();
     void openShortcutSheet();
+    void openMainMenu();
     void setSidebarVisible(bool visible);
     void setToolbarVisible(bool visible);
 
     Control* getControl() const;
 
     PdfFloatingToolbox* getPdfToolbox() const;
-    FloatingToolbox* getFloatingToolbox() const;
 
     void updateScrollbarSidebarPosition();
 
@@ -115,9 +113,6 @@ public:
 
     void updateToolbarMenu();
     void updateColorscheme();
-
-    const ToolbarWidgetArray& getToolbarWidgets() const;
-    const char* getToolbarName(GtkWidget* toolbar) const;
 
     Layout* getLayout() const;
 
@@ -141,8 +136,6 @@ public:
 private:
     void initXournalWidget();
     void initHeaderBar();
-    /// Single-row layouts put their tool strip into the header bar; layouts with a second top row stack it.
-    void updateToolStripPlacement();
     /// Keep pages and zoom-to-fit clear of the floating color card.
     void updateCanvasInset();
     void focusCanvas();
@@ -186,7 +179,6 @@ private:
     std::atomic_bool gtkTouchscreenScrollingEnabled{true};
 
     std::unique_ptr<PdfFloatingToolbox> pdfFloatingToolBox;
-    std::unique_ptr<FloatingToolbox> floatingToolbox;
 
     // Toolbars
     std::unique_ptr<ToolMenuHandler> toolbar;
@@ -214,12 +206,14 @@ private:
 
     AdwToolbarView* toolbarView = nullptr;
     AdwHeaderBar* headerBar = nullptr;
-    AdwWindowTitle* windowTitle = nullptr;
-    GtkWidget* headerCenter = nullptr;
     GtkLabel* statusFile = nullptr;
     std::unique_ptr<CommandPalette> commandPalette;
     std::unique_ptr<ShortcutSheet> shortcutSheet;
-    GtkWidget* mainMenuBar = nullptr;
+    /// Always-present widget at the top centre of the content: palette, shortcut sheet and the main menu anchor here
+    /// (the header bar is hidden in fullscreen/presentation mode)
+    GtkWidget* popoverAnchor = nullptr;
+    /// The primary menu popover used while the header bar (and so its menu button) is hidden
+    GtkWidget* anchoredMainMenu = nullptr;
     AdwToastOverlay* toastOverlay = nullptr;
     AdwOverlaySplitView* splitView = nullptr;
     xoj::util::WidgetSPtr mainContentWidget;

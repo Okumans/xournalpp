@@ -69,7 +69,6 @@ enum class Action : size_t {
     SET_LAYOUT_RIGHT_TO_LEFT,
     SET_LAYOUT_BOTTOM_TO_TOP,
     SET_COLUMNS_OR_ROWS,
-    SHOW_MENUBAR,
     ZOOM_IN,
     ZOOM_OUT,
     ZOOM_100,

@@ -10,9 +10,12 @@
  */
 
 #include <fstream>
+#include <iterator>
+#include <string>
 
 #include <gtest/gtest.h>
 
+#include "control/settings/ButtonConfig.h"
 #include "control/settings/Settings.h"
 
 TEST(SettingsTest, testLoadDoesNotThrowForNonExistingFilePath) {
@@ -82,49 +85,92 @@ TEST(SettingsTest, testReadWrite) {
     saveReloadTest(fs::temp_directory_path());
 }
 
-TEST(SettingsTest, migratesToolbarOnceAndPersistsLaterSelections) {
-    auto* dir = g_dir_make_tmp("xournalpp-keyboard-settings-XXXXXX", nullptr);
-    ASSERT_NE(dir, nullptr);
-    const fs::path folder(dir);
+namespace {
+auto makeTmpDir() -> fs::path {
+    auto* dir = g_dir_make_tmp("xournalpp-chrome-settings-XXXXXX", nullptr);
+    EXPECT_NE(dir, nullptr);
+    fs::path folder(dir);
     g_free(dir);
+    return folder;
+}
+}  // namespace
+
+TEST(SettingsTest, selectedToolbarIsKeptAsSaved) {
+    // Falling back to the default layout when the saved one does not exist is the window's job (not Settings')
+    const auto folder = makeTmpDir();
     const auto path = folder / "settings.xml";
     {
-        // A profile still on upstream's default layout moves to the Keyboard layout once.
         std::ofstream legacy(path);
         legacy << R"(<settings><property name="selectedToolbar" value="Portrait"/></settings>)";
     }
 
-    Settings migrated(path);
-    EXPECT_TRUE(migrated.load());
-    EXPECT_EQ(migrated.getSelectedToolbar(), "Keyboard");
-
-    Settings reopened(path);
-    EXPECT_TRUE(reopened.load());
-    EXPECT_EQ(reopened.getSelectedToolbar(), "Keyboard");
-    reopened.setSelectedToolbar("Portrait");
-
-    // Once migrated, a later choice (even the old default) is kept.
-    Settings customized(path);
-    EXPECT_TRUE(customized.load());
-    EXPECT_EQ(customized.getSelectedToolbar(), "Portrait");
+    Settings loaded(path);
+    EXPECT_TRUE(loaded.load());
+    EXPECT_EQ(loaded.getSelectedToolbar(), "Portrait");
     fs::remove_all(folder);
 }
 
-TEST(SettingsTest, upgradeKeepsAnExplicitlyChosenLayout) {
-    auto* dir = g_dir_make_tmp("xournalpp-keyboard-settings-XXXXXX", nullptr);
-    ASSERT_NE(dir, nullptr);
-    const fs::path folder(dir);
-    g_free(dir);
+TEST(SettingsTest, legacyChromeSettingsAreIgnoredSilently) {
+    const auto folder = makeTmpDir();
     const auto path = folder / "settings.xml";
     {
         std::ofstream legacy(path);
-        legacy << R"(<settings><property name="selectedToolbar" value="Custom Notes"/>)"
-                  R"(<property name="menubarVisible" value="true"/></settings>)";
+        legacy << R"(<settings><property name="menubarVisible" value="true"/>)"
+                  R"(<property name="headerBarMigrated" value="true"/>)"
+                  R"(<property name="keyboardLayoutMigrated" value="true"/>)"
+                  R"(<property name="fullscreenViewModeAttributes" value="goFullscren,showMenubar,showSidebar"/>)"
+                  R"(<property name="defaultViewModeAttributes" value="showMenubar"/></settings>)";
     }
 
-    Settings upgraded(path);
-    EXPECT_TRUE(upgraded.load());
-    EXPECT_EQ(upgraded.getSelectedToolbar(), "Custom Notes");
-    EXPECT_TRUE(upgraded.isMenubarVisible());
+    Settings loaded(path);
+    EXPECT_TRUE(loaded.load());
+
+    // The legacy showMenubar attribute is dropped, the others are kept
+    const auto& modes = loaded.getViewModes();
+    EXPECT_TRUE(modes.at(PresetViewModeIds::VIEW_MODE_FULLSCREEN).goFullscreen);
+    EXPECT_TRUE(modes.at(PresetViewModeIds::VIEW_MODE_FULLSCREEN).showSidebar);
+    EXPECT_FALSE(modes.at(PresetViewModeIds::VIEW_MODE_FULLSCREEN).showToolbar);
+    EXPECT_EQ(viewModeToSettingsString(modes.at(PresetViewModeIds::VIEW_MODE_FULLSCREEN)), "goFullscren,showSidebar");
+
+    // The removed keys are not written back
+    loaded.save();
+    std::ifstream saved(path);
+    const std::string content((std::istreambuf_iterator<char>(saved)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(content.find("menubarVisible"), std::string::npos);
+    EXPECT_EQ(content.find("headerBarMigrated"), std::string::npos);
+    EXPECT_EQ(content.find("keyboardLayoutMigrated"), std::string::npos);
+    EXPECT_EQ(content.find("showMenubar"), std::string::npos);
+    fs::remove_all(folder);
+}
+
+TEST(ViewModesTest, showMenubarAttributeIsIgnored) {
+    const auto mode = settingsStringToViewMode("showMenubar,showToolbar");
+    EXPECT_TRUE(mode.showToolbar);
+    EXPECT_FALSE(mode.goFullscreen);
+    EXPECT_FALSE(mode.showSidebar);
+    EXPECT_EQ(viewModeToSettingsString(mode), "showToolbar");
+    EXPECT_EQ(viewModeToSettingsString(settingsStringToViewMode("showMenubar")), "");
+}
+
+TEST(SettingsTest, removedFloatingToolboxButtonActionLoadsAsNoAction) {
+    const auto folder = makeTmpDir();
+    const auto path = folder / "settings.xml";
+    {
+        std::ofstream legacy(path);
+        legacy << R"(<settings><property name="doActionOnStrokeFiltered" value="true"/>)"
+                  R"(<data name="buttonConfig"><data name="middle">)"
+                  R"(<attribute name="tool" type="string" value="showFloatingToolbox"/>)"
+                  R"(</data></data></settings>)";
+    }
+
+    Settings loaded(path);
+    EXPECT_TRUE(loaded.load());
+    EXPECT_EQ(loaded.getButtonConfig(BUTTON_MOUSE_MIDDLE)->getAction(), TOOL_NONE);
+
+    loaded.save();
+    std::ifstream saved(path);
+    const std::string content((std::istreambuf_iterator<char>(saved)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(content.find("showFloatingToolbox"), std::string::npos);
+    EXPECT_EQ(content.find("doActionOnStrokeFiltered"), std::string::npos);
     fs::remove_all(folder);
 }
