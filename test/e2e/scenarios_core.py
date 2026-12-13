@@ -252,8 +252,7 @@ def glyph_px(img: Frame) -> int:
 
 
 def pick_layout(t: T, query: str) -> None:
-    t.combo("ctrl+k")
-    t.settle(timeout=2, quiet=0.2)
+    t.open_palette()
     t.type(query)
     t.settle(timeout=2, quiet=0.2)
     t.snap("palette-" + query.replace(" ", "-").replace("+", "p"))

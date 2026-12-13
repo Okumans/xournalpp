@@ -23,8 +23,7 @@ SUGGESTED_BLUE = (53, 132, 228)  # Adwaita suggested-action button
 # -------------------------------------------------------------------------------------------------------------
 def palette(t: T, query: str) -> Frame:
     """Run a command from the Ctrl+K palette (real keyboard input) and wait for the screen to settle."""
-    t.combo("ctrl+k")
-    time.sleep(0.6)
+    t.open_palette()
     t.type(query)
     t.settle(timeout=2, quiet=0.25)
     t.key("Return")
@@ -249,8 +248,14 @@ def pdf_pick(t: T) -> None:
     t.wait_for(lambda: blue_buttons(t.frame()) > 800, 5, 0.15, what="Select enabled")
     img = t.settle(timeout=2)
     t.check(blue_buttons(img) > 800, "Select is active: a page is preselected", str(blue_buttons(img)))
-    t.key("End")  # page 4 (first unused) -> the last page, 6
-    img2 = t.settle(timeout=2)
+    img2 = img
+    for _ in range(5):
+        # Page 4 (first unused) -> the last page, 6. Right after the dialog appears the grid may not hold the keyboard
+        # focus yet (slow under load) and the key goes nowhere; End is idempotent, so press it until the grid reacts.
+        t.key("End")
+        img2 = t.settle(timeout=2)
+        if frame_diff(img, img2) > 1500:
+            break
     t.snap("moved")
     t.check(frame_diff(img, img2) > 1500, "the arrow keys move the selection")
     t.key("Return")

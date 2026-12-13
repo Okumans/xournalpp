@@ -117,21 +117,25 @@
            <attribute name="label" translatable="yes">Bring to Front</attribute>
            <attribute name="action">win.arrange-selection-order</attribute>
            <attribute name="target" type="t">0</attribute>
+           <attribute name="accel">&lt;Ctrl&gt;braceright</attribute>
          </item>
          <item>
            <attribute name="label" translatable="yes">Bring Forward</attribute>
            <attribute name="action">win.arrange-selection-order</attribute>
            <attribute name="target" type="t">1</attribute>
+           <attribute name="accel">&lt;Ctrl&gt;bracketright</attribute>
          </item>
          <item>
            <attribute name="label" translatable="yes">Send Backward</attribute>
            <attribute name="action">win.arrange-selection-order</attribute>
            <attribute name="target" type="t">2</attribute>
+           <attribute name="accel">&lt;Ctrl&gt;bracketleft</attribute>
          </item>
          <item>
            <attribute name="label" translatable="yes">Send to Back</attribute>
            <attribute name="action">win.arrange-selection-order</attribute>
            <attribute name="target" type="t">3</attribute>
+           <attribute name="accel">&lt;Ctrl&gt;braceleft</attribute>
          </item>
        </section>
      </submenu>

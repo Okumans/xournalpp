@@ -60,6 +60,8 @@ def run(out: Callable[[str], object] = print) -> int:
     check(n == 1, f"2.5 GB free -> RAM limits to 1 session (got {n})")
     n, _ = policy.default_jobs(8, 4, 12000 * MB, 6.0, 600 * MB, 166)
     check(n == 2, f"load 6 on 8 cores -> 2 sessions (got {n})")
+    n, _ = policy.default_jobs(8, 4, 12000 * MB, 6.0, 600 * MB, 166, load_aware=False)
+    check(n == 4, f"capacity ignores the instantaneous load: busy 8 cores still -> 4 sessions (got {n})")
     n, _ = policy.default_jobs(2, 2, 12000 * MB, 0.1, 600 * MB, 166)
     check(n == 1, f"2 cores -> 1 session (got {n})")
     n, _ = policy.default_jobs(8, 4, 12000 * MB, 0.5, 600 * MB, 2)

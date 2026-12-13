@@ -979,12 +979,17 @@ class T:
         time.sleep(0.05)
 
     # -- the chrome: bare keys, the command palette, pointer targets ----------------------------------------------
-    def command(self, query: str, settle: bool = True) -> None:
-        """Run a menu command by name: Ctrl+K, type the query, Enter on the preselected best match."""
+    def open_palette(self) -> None:
+        """Ctrl+K and wait until the palette's search entry is on screen. Typing before that would send the text to
+        the canvas, where bare keys select tools and colours."""
         self.settle(timeout=3, quiet=0.2)
         self.combo("ctrl+k")
         self.wait_for(self.palette_open, 5, what="command palette")
         self.settle(timeout=2, quiet=0.15)
+
+    def command(self, query: str, settle: bool = True) -> None:
+        """Run a menu command by name: Ctrl+K, type the query, Enter on the preselected best match."""
+        self.open_palette()
         self.type(query)
         self.settle(timeout=2, quiet=0.2)
         self.key("Return")

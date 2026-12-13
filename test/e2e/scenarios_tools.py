@@ -374,6 +374,49 @@ def select_object(t: T) -> None:
             "select-object by click picks the clicked stroke only", f"{[s.color for s in d.strokes]}")
 
 
+def stack_order(t: T) -> list[str]:
+    """Stroke colours of the saved document, bottom to top. Saving finalizes (and so clears) the selection."""
+    t.save()
+    return [s.color[:7] for s in t.doc().strokes]
+
+
+@scenario("select.arrange_shortcuts", "tools")
+def select_arrange_shortcuts(t: T) -> None:
+    """Ctrl+] / Ctrl+[ move the selection one step up or down the stack; Ctrl+Shift+] / Ctrl+Shift+[ go all the way."""
+    black: StrokeSpec = {"pts": [(250, 150), (450, 150), (450, 330), (250, 330), (250, 150)],
+                         "color": "#000000ff", "width": 2.0}
+    red: StrokeSpec = {"pts": [(300, 200), (500, 200), (500, 380), (300, 380), (300, 200)],
+                       "color": "#ff0000ff", "width": 2.0}
+    blue: StrokeSpec = {"pts": [(350, 250), (550, 250), (550, 430), (350, 430), (350, 250)],
+                        "color": "#0000ffff", "width": 2.0}
+    t.start(strokes=[black, red, blue])
+    t.select_tool("object")
+
+    def pick_black() -> None:
+        t.click(*t.pt(260, 150))   # the black box's top edge: no other box covers it, whatever the stacking
+        t.settle(timeout=2, quiet=0.15)
+
+    def arrange(key: str, mods: list[str]) -> list[str]:
+        pick_black()
+        t.key(key, mods)
+        t.settle(timeout=2, quiet=0.15)
+        return stack_order(t)
+
+    order = stack_order(t)
+    t.check(order == ["#000000", "#ff0000", "#0000ff"], "fixture stacks black, red, blue (bottom to top)", str(order))
+    pick_black()
+    t.snap("black-selected")
+    t.key("Escape")
+    order = arrange("bracketright", ["ctrl"])
+    t.check(order == ["#ff0000", "#000000", "#0000ff"], "Ctrl+] brings the selection forward by one", str(order))
+    order = arrange("braceright", ["ctrl"])
+    t.check(order == ["#ff0000", "#0000ff", "#000000"], "Ctrl+Shift+] brings the selection to the front", str(order))
+    order = arrange("bracketleft", ["ctrl"])
+    t.check(order == ["#ff0000", "#000000", "#0000ff"], "Ctrl+[ sends the selection backward by one", str(order))
+    order = arrange("braceleft", ["ctrl"])
+    t.check(order == ["#000000", "#ff0000", "#0000ff"], "Ctrl+Shift+[ sends the selection to the back", str(order))
+
+
 @scenario("select.resize_handle", "tools")
 def select_resize(t: T) -> None:
     t.start(strokes=[two_boxes()[0]])
