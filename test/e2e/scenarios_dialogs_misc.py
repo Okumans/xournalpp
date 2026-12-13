@@ -245,6 +245,9 @@ def pdf_pick(t: T) -> None:
     shown, img = open_dialog(t, "with pdf background", before)
     t.snap("opened")
     t.check(shown, "the PDF page picker opens")
+    # The preselection is applied after the first frame; under load the one-shot frame can precede it.
+    t.wait_for(lambda: blue_buttons(t.frame()) > 800, 5, 0.15, what="Select enabled")
+    img = t.settle(timeout=2)
     t.check(blue_buttons(img) > 800, "Select is active: a page is preselected", str(blue_buttons(img)))
     t.key("End")  # page 4 (first unused) -> the last page, 6
     img2 = t.settle(timeout=2)
