@@ -166,6 +166,7 @@ protected:
     // Todo(Fabian): move to ScrollHandling also it must not depend on Layout
     static void horizontalScrollChanged(GtkAdjustment* adjustment, Layout* layout);
     static void verticalScrollChanged(GtkAdjustment* adjustment, Layout* layout);
+    static void boundsChanged(GtkAdjustment* adjustment, Layout* layout);
 
 private:
     void computePrecalculated();

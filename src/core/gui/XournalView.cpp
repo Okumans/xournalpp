@@ -111,7 +111,13 @@ XournalView::XournalView(GtkScrolledWindow* parent, Control* control, ScrollHand
 
 XournalView::~XournalView() {
     // GtkScrolledWindow can keep the canvas alive until the window is destroyed.
-    GTK_XOURNAL(this->widget.get())->input->disconnect();
+    // The widget may already have been disposed (its input then is gone).
+    auto* xournalWidget = GTK_XOURNAL(this->widget.get());
+    if (xournalWidget->input) {
+        xournalWidget->input->disconnect();
+    }
+    // The widget can outlive this view: do not leave it with a dangling pointer to it
+    xournalWidget->view = nullptr;
     g_signal_handlers_disconnect_by_data(this->widget.get(), this);
     this->stopAnimatedImages();
     if (this->preloadTimeout != 0) {
