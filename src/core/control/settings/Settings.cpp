@@ -248,7 +248,6 @@ void Settings::loadDefault() {
     this->strokeFilterIgnoreLength = 1;
     this->strokeFilterSuccessiveTime = 500;
     this->strokeFilterEnabled = false;
-    this->doActionOnStrokeFiltered = false;
     this->trySelectOnStrokeFiltered = false;
 
     this->snapRecognizedShapesEnabled = false;
@@ -677,8 +676,6 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
         this->strokeFilterSuccessiveTime = g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("strokeFilterEnabled")) == 0) {
         this->strokeFilterEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
-    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("doActionOnStrokeFiltered")) == 0) {
-        this->doActionOnStrokeFiltered = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("trySelectOnStrokeFiltered")) == 0) {
         this->trySelectOnStrokeFiltered = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.autoCheckDependencies")) == 0) {
@@ -1192,7 +1189,6 @@ void Settings::save() {
     SAVE_DOUBLE_PROP(strokeFilterIgnoreLength);
     SAVE_INT_PROP(strokeFilterSuccessiveTime);
     SAVE_BOOL_PROP(strokeFilterEnabled);
-    SAVE_BOOL_PROP(doActionOnStrokeFiltered);
     SAVE_BOOL_PROP(trySelectOnStrokeFiltered);
 
     SAVE_BOOL_PROP(snapRecognizedShapesEnabled);
@@ -2341,10 +2337,6 @@ void Settings::setStrokeFilter(int ignoreTime, double ignoreLength, int successi
 void Settings::setStrokeFilterEnabled(bool enabled) { this->strokeFilterEnabled = enabled; }
 
 auto Settings::getStrokeFilterEnabled() const -> bool { return this->strokeFilterEnabled; }
-
-void Settings::setDoActionOnStrokeFiltered(bool enabled) { this->doActionOnStrokeFiltered = enabled; }
-
-auto Settings::getDoActionOnStrokeFiltered() const -> bool { return this->doActionOnStrokeFiltered; }
 
 void Settings::setTrySelectOnStrokeFiltered(bool enabled) { this->trySelectOnStrokeFiltered = enabled; }
 

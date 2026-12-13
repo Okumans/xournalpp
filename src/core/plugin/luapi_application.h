@@ -655,26 +655,6 @@ static int applib_activateAction(lua_State* L) {
 
 
 /**
- * Show the floating toolbox at the specified coordinates relative to the main window
- *
- * @param x integer x coordinate relative to main window
- * @param y integer y coordinate relative to main window
- *
- * Example: app.showFloatingToolbox(100, 200)
- * Shows the floating toolbox at position (100, 200) relative to the main window
- *
- * Note: Coordinates are automatically clamped to window bounds.
- */
-static int applib_showFloatingToolbox(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    int x = static_cast<int>(luaL_checkinteger(L, 1));
-    int y = static_cast<int>(luaL_checkinteger(L, 2));
-
-    plugin->getControl()->showFloatingToolbox(x, y);
-    return 0;
-}
-
-/**
  * Helper function to handle a allowUndoRedoAction string parameter. allowUndoRedoAction can take the following values:
  * - "grouped": the elements get a single undo-redo-action
  * - "individual" each of the elements get an own undo-redo-action
@@ -3933,7 +3913,6 @@ static const luaL_Reg applib[] = {
         {"glib_rename", applib_glib_rename},
         {"fileDialogSave", applib_fileDialogSave},
         {"registerUi", applib_registerUi},
-        {"showFloatingToolbox", applib_showFloatingToolbox},
         {"changeToolColor", applib_changeToolColor},
         {"getColorPalette", applib_getColorPalette},
         {"changeCurrentPageBackground", applib_changeCurrentPageBackground},

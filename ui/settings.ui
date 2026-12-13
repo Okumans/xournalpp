@@ -1413,11 +1413,6 @@ Illegal characters are replaced with "_"</property>
               </object>
             </child>
             <child>
-              <object class="AdwSwitchRow" id="cbDoActionOnStrokeFiltered">
-                <property name="title" translatable="yes">Show the floating toolbox</property>
-              </object>
-            </child>
-            <child>
               <object class="AdwSwitchRow" id="cbTrySelectOnStrokeFiltered">
                 <property name="title" translatable="yes">Try to select the object first</property>
               </object>

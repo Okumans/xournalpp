@@ -44,7 +44,6 @@ const char* toolName(const ToolHandler& tools) {
             N_("Arrow"),
             N_("Double Arrow"),
             N_("Coordinate System"),
-            N_("Floating Toolbox"),
             N_("Spline"),
             N_("Select Linear PDF Text"),
             N_("Select PDF Text in Rectangle"),

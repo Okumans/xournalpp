@@ -377,7 +377,7 @@ public:
     bool acceptsOutOfPageEvents() const;
 
     /**
-     * @brief Whether the tool supports short taps filtering (for floating toolbox or selection)
+     * @brief Whether the tool supports short taps filtering (for selection)
      * see Preferences->Drawing Area->Action on Tool tap
      */
     bool supportsTapFilter() const;

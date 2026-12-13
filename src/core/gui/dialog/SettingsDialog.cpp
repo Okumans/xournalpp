@@ -185,7 +185,6 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
                                  self->enableWithCheckbox("cbStrokeFilterEnabled", "spStrokeIgnoreTime");
                                  self->enableWithCheckbox("cbStrokeFilterEnabled", "spStrokeIgnoreLength");
                                  self->enableWithCheckbox("cbStrokeFilterEnabled", "spStrokeSuccessiveTime");
-                                 self->enableWithCheckbox("cbStrokeFilterEnabled", "cbDoActionOnStrokeFiltered");
                                  self->enableWithCheckbox("cbStrokeFilterEnabled", "cbTrySelectOnStrokeFiltered");
                              }),
                              this);
@@ -493,7 +492,6 @@ void SettingsDialog::load() {
     loadCheckbox("cbUnlimitedScrolling", settings->getUnlimitedScrolling());
     loadCheckbox("cbDrawDirModsEnabled", settings->getDrawDirModsEnabled());
     loadCheckbox("cbStrokeFilterEnabled", settings->getStrokeFilterEnabled());
-    loadCheckbox("cbDoActionOnStrokeFiltered", settings->getDoActionOnStrokeFiltered());
     loadCheckbox("cbTrySelectOnStrokeFiltered", settings->getTrySelectOnStrokeFiltered());
     loadCheckbox("cbSnapRecognizedShapesEnabled", settings->getSnapRecognizedShapesEnabled());
     loadCheckbox("cbRestoreLineWidthEnabled", settings->getRestoreLineWidthEnabled());
@@ -792,7 +790,6 @@ void SettingsDialog::load() {
     enableWithCheckbox("cbStrokeFilterEnabled", "spStrokeIgnoreTime");
     enableWithCheckbox("cbStrokeFilterEnabled", "spStrokeIgnoreLength");
     enableWithCheckbox("cbStrokeFilterEnabled", "spStrokeSuccessiveTime");
-    enableWithCheckbox("cbStrokeFilterEnabled", "cbDoActionOnStrokeFiltered");
     enableWithCheckbox("cbStrokeFilterEnabled", "cbTrySelectOnStrokeFiltered");
     enableWithCheckbox("cbEnableZoomGestures", "spTouchZoomStartThreshold");
     customHandRecognitionToggled();
@@ -908,7 +905,6 @@ void SettingsDialog::save() {
     settings->setUnlimitedScrolling(getCheckbox("cbUnlimitedScrolling"));
     settings->setDrawDirModsEnabled(getCheckbox("cbDrawDirModsEnabled"));
     settings->setStrokeFilterEnabled(getCheckbox("cbStrokeFilterEnabled"));
-    settings->setDoActionOnStrokeFiltered(getCheckbox("cbDoActionOnStrokeFiltered"));
     settings->setTrySelectOnStrokeFiltered(getCheckbox("cbTrySelectOnStrokeFiltered"));
     settings->setSnapRecognizedShapesEnabled(getCheckbox("cbSnapRecognizedShapesEnabled"));
     settings->setRestoreLineWidthEnabled(getCheckbox("cbRestoreLineWidthEnabled"));

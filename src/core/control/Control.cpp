@@ -466,12 +466,6 @@ void Control::resetGeometryTool() {
     xournal->input->resetGeometryToolInputHandler();
 }
 
-void Control::showFloatingToolbox(int /*x*/, int /*y*/) {
-    // The floating toolbox (toolbarFloat1..4) was removed together with the classic multi-slot toolbars. Kept so the
-    // plugin API (app.showFloatingToolbox) stays callable.
-    g_message("The floating toolbox no longer exists");
-}
-
 auto Control::copy() -> bool {
     if (this->win && this->win->getXournal()->copy()) {
         return true;

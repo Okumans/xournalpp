@@ -15,6 +15,7 @@
 
 #include <gtest/gtest.h>
 
+#include "control/settings/ButtonConfig.h"
 #include "control/settings/Settings.h"
 
 TEST(SettingsTest, testLoadDoesNotThrowForNonExistingFilePath) {
@@ -149,4 +150,27 @@ TEST(ViewModesTest, showMenubarAttributeIsIgnored) {
     EXPECT_FALSE(mode.showSidebar);
     EXPECT_EQ(viewModeToSettingsString(mode), "showToolbar");
     EXPECT_EQ(viewModeToSettingsString(settingsStringToViewMode("showMenubar")), "");
+}
+
+TEST(SettingsTest, removedFloatingToolboxButtonActionLoadsAsNoAction) {
+    const auto folder = makeTmpDir();
+    const auto path = folder / "settings.xml";
+    {
+        std::ofstream legacy(path);
+        legacy << R"(<settings><property name="doActionOnStrokeFiltered" value="true"/>)"
+                  R"(<data name="buttonConfig"><data name="middle">)"
+                  R"(<attribute name="tool" type="string" value="showFloatingToolbox"/>)"
+                  R"(</data></data></settings>)";
+    }
+
+    Settings loaded(path);
+    EXPECT_TRUE(loaded.load());
+    EXPECT_EQ(loaded.getButtonConfig(BUTTON_MOUSE_MIDDLE)->getAction(), TOOL_NONE);
+
+    loaded.save();
+    std::ifstream saved(path);
+    const std::string content((std::istreambuf_iterator<char>(saved)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(content.find("showFloatingToolbox"), std::string::npos);
+    EXPECT_EQ(content.find("doActionOnStrokeFiltered"), std::string::npos);
+    fs::remove_all(folder);
 }

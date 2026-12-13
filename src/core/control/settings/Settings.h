@@ -516,16 +516,6 @@ public:
     void setStrokeFilter(int strokeFilterIgnoreTime, double strokeFilterIgnoreLength, int strokeFilterSuccessiveTime);
 
     /**
-     * Set DoActionOnStrokeFilter enabled
-     */
-    void setDoActionOnStrokeFiltered(bool enabled);
-
-    /**
-     * Get DoActionOnStrokeFilter enabled
-     */
-    bool getDoActionOnStrokeFiltered() const;
-
-    /**
      * Set TrySelectOnStrokeFilter enabled
      */
     void setTrySelectOnStrokeFiltered(bool enabled);
@@ -1127,7 +1117,6 @@ private:
     double strokeFilterIgnoreLength{};
     int strokeFilterSuccessiveTime{};
     bool strokeFilterEnabled{};
-    bool doActionOnStrokeFiltered{};
     bool trySelectOnStrokeFiltered{};
 
     /**
