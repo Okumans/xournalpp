@@ -381,8 +381,10 @@ void Layout::computePrecalculated() {
 
 void Layout::recomputeCenteringPaddingUnsafe(int allocWidth, int allocHeight) {
     if (int w = getMinimalPixelWidthUnsafe(); w < allocWidth) {
-        // We have more space than needed: add padding to center the content
-        pc.horizontalCenteringPadding = (allocWidth - w) / 2;
+        // We have more space than needed: add padding to center the content. paddingLeft already reserves the
+        // floating palette's strip (leftInset); center the pages in the whole canvas and only push them right as far
+        // as needed to clear the palette, instead of centering them in the area right of it.
+        pc.horizontalCenteringPadding = std::max(0, (allocWidth - w - leftInset) / 2);
     } else {
         pc.horizontalCenteringPadding = 0;
     }
