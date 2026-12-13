@@ -59,6 +59,9 @@ private:
     GladeSearchpath* gladeSearchPath;  // For opening subdialogs as needed
     xoj::util::GtkWindowUPtr window;
 
+    /// Lets asynchronous callbacks (file choosers, subdialogs) detect that this dialog has been deleted
+    std::shared_ptr<PageTemplateDialog*> selfRef = std::make_shared<PageTemplateDialog*>(this);
+
     Settings* settings;
     ToolMenuHandler* toolMenuHandler;
     PageTypeHandler* types;

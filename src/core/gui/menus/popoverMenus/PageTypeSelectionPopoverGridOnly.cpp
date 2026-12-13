@@ -10,6 +10,7 @@
 #include "gui/menus/popoverMenus/PageTypeSelectionPopover.h"
 #include "model/PageType.h"  // for PageType
 #include "util/Assert.h"
+#include "util/GtkUtil.h"
 
 namespace {
 constexpr auto G_ACTION_NAMESPACE = "popover";
@@ -26,7 +27,7 @@ PageTypeSelectionPopoverGridOnly::PageTypeSelectionPopoverGridOnly(PageTypeHandl
 
     xoj::util::GObjectSPtr<GSimpleActionGroup> group(g_simple_action_group_new(), xoj::util::adopt);
     g_action_map_add_action(G_ACTION_MAP(group.get()), G_ACTION(typeSelectionAction.get()));
-    gtk_widget_insert_action_group(GTK_WIDGET(parent->getWindow()), G_ACTION_NAMESPACE, G_ACTION_GROUP(group.get()));
+    xoj::util::gtk::insertActionGroup(GTK_WIDGET(parent->getWindow()), G_ACTION_NAMESPACE, G_ACTION_GROUP(group.get()));
 }
 
 xoj::util::WidgetSPtr PageTypeSelectionPopoverGridOnly::createPopover() {

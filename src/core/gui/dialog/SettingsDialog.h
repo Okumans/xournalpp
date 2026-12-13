@@ -69,12 +69,14 @@ private:
 private:
     /// Whether a change of the settings has to be applied when the window gets closed
     bool changed = false;
+    /// Set by the destructor: the window is then torn down without applying anything
+    bool beingDeleted = false;
     /// All the spin rows (their text is committed when the window gets closed)
     std::vector<GtkWidget*> spinRows;
     /// Connect the widgets so that changed is set when the user modifies a setting
     void trackChanges(GtkWidget* widget);
-    /// Save the settings (if modified) and run the callback
-    void applyOnClose();
+    /// Save the settings (if modified) and, if runCallback is set, run the callback. Applies at most once.
+    void applyOnClose(bool runCallback = true);
     std::string pressureScaleDescription;
 
     void load();

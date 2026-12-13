@@ -47,8 +47,17 @@ std::function<void(fs::path, Args...)> addSetLastOpenPathToCallback(std::functio
 }
 
 struct OpenCallbackData {
+    OpenCallbackData(std::function<void(fs::path, bool)> callback, GtkWindow* parent, bool askAttach):
+            callback(std::move(callback)), askAttach(askAttach) {
+        g_weak_ref_init(&parentRef, parent);
+    }
+    OpenCallbackData(const OpenCallbackData&) = delete;
+    OpenCallbackData& operator=(const OpenCallbackData&) = delete;
+    ~OpenCallbackData() { g_weak_ref_clear(&parentRef); }
+
     std::function<void(fs::path, bool)> callback;
-    GtkWindow* parent = nullptr;
+    /// The parent may be destroyed while the (asynchronous) file chooser is open
+    GWeakRef parentRef;
     bool askAttach = false;
 };
 
@@ -59,8 +68,11 @@ void handleSelectedPath(std::unique_ptr<OpenCallbackData> cbData, fs::path path)
                 {_("Do not attach"), NO_ATTACH},
                 {_("Attach"), ATTACH},
         };
+        // Null if the parent window got destroyed in the meantime: XojMsgBox then falls back to its default window
+        xoj::util::GObjectSPtr<GtkWindow> parent(static_cast<GtkWindow*>(g_weak_ref_get(&cbData->parentRef)),
+                                                 xoj::util::adopt);
         XojMsgBox::askQuestion(
-                cbData->parent, _("Attach file to the journal?"),
+                parent.get(), _("Attach file to the journal?"),
                 _("Attaching copies the file into the journal so it remains available even if the original file is "
                   "moved or deleted."),
                 buttons,

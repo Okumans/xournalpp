@@ -27,6 +27,13 @@ namespace xoj::util::gtk {
 void setToggleButtonUnreleasable(GtkToggleButton* btn);
 
 /**
+ * @brief Same as gtk_widget_insert_action_group(), but also remembers the group on the widget so that
+ * setToggleButtonUnreleasable() can find actions whose prefix is neither "win" nor "app" (GTK4 offers no public way
+ * to fetch a previously inserted group). Use it for every group a "unreleasable" toggle button relies on.
+ */
+void insertActionGroup(GtkWidget* widget, const char* prefix, GActionGroup* group);
+
+/**
  * @brief Make so a widget is automatically enabled/disabled whenever the given action is
  */
 void setWidgetFollowActionEnabled(GtkWidget* w, GAction* a);
