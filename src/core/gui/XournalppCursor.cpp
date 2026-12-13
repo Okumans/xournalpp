@@ -97,7 +97,7 @@ XournalppCursor::XournalppCursor(Control* control): control(control) {
 	cssCursors[CRSR_BLANK_CURSOR        ] = 	{"none", 		""					};
 	cssCursors[CRSR_XTERM               ] = 	{"text", 		""					};
 	cssCursors[CRSR_DEFAULT             ] = 	{"default", 	""					};
-	cssCursors[CRSR_HAND2               ] = 	{"hand2", 		""					};
+	cssCursors[CRSR_HAND2               ] = 	{"pointer", 	"hand2"				};
 	cssCursors[CRSR_TCROSS              ] = 	{"crosshair", 	""					};
 	cssCursors[CRSR_PENORHIGHLIGHTER    ] = 	{"",""};			// custom cursors - enum used only for check
 	cssCursors[CRSR_ERASER              ] = 	{"",""};			// "
@@ -251,7 +251,9 @@ void XournalppCursor::updateCursor() {
         ToolType type = handler->getToolType();
 
 
-        if (temporaryHand || type == TOOL_HAND) {
+        if (this->linkHighlighted && type != TOOL_LINK && !this->mouseDown) {
+            setCursor(CRSR_HAND2);  // over a PDF link that a click (or Ctrl+click) follows
+        } else if (temporaryHand || type == TOOL_HAND) {
             if (this->mouseDown) {
                 setCursor(CRSR_GRABBING);
             } else {

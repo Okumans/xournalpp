@@ -334,22 +334,39 @@ def write_xopp(path: str | Path, pages=1, width=595.275590551181, height=841.889
         f.write("\n".join(ns).encode())
 
 
-def make_pdf(path: str | Path, pages=2, texts=None) -> None:
-    """Hand-written minimal PDF (Helvetica text, 612x792) - no external dependencies."""
+def make_pdf(path: str | Path, pages=2, texts=None, links=()) -> None:
+    """Hand-written minimal PDF (Helvetica text, 612x792) - no external dependencies.
+
+    links: (page index, (x1, y1, x2, y2) in PDF points from the bottom left, target) where target is a page index
+    (internal link) or a URI string.
+    """
     texts = texts or [f"E2E PDF page {i + 1}" for i in range(pages)]
     objs = []
     objs.append(b"<< /Type /Catalog /Pages 2 0 R >>")
     kids = " ".join(f"{3 + 2 * i} 0 R" for i in range(pages))
     objs.append(f"<< /Type /Pages /Kids [{kids}] /Count {pages} >>".encode())
     fontobj = 3 + 2 * pages
+    annot_nums = {}
+    for n, (pg, _rect, _target) in enumerate(links):
+        annot_nums.setdefault(pg, []).append(fontobj + 1 + n)
     for i in range(pages):
+        annots = ""
+        if i in annot_nums:
+            annots = " /Annots [" + " ".join(f"{a} 0 R" for a in annot_nums[i]) + "]"
         objs.append(
             f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {4 + 2 * i} 0 R "
-            f"/Resources << /Font << /F1 {fontobj} 0 R >> >> >>".encode()
+            f"/Resources << /Font << /F1 {fontobj} 0 R >> >>{annots} >>".encode()
         )
         stream = f"BT /F1 40 Tf 72 700 Td ({texts[i]}) Tj ET 0.9 0.2 0.2 rg 72 500 200 120 re f".encode()
         objs.append(b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream")
     objs.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    for pg, (x1, y1, x2, y2), target in links:
+        if isinstance(target, int):
+            action = f"/Dest [{3 + 2 * target} 0 R /XYZ null null null]"
+        else:
+            action = f"/A << /S /URI /URI ({target}) >>"
+        objs.append(f"<< /Type /Annot /Subtype /Link /Rect [{x1} {y1} {x2} {y2}] /Border [0 0 0] {action} >>"
+                    .encode())
     out = bytearray(b"%PDF-1.4\n")
     offs = []
     for i, o in enumerate(objs):
