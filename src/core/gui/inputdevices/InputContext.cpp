@@ -418,6 +418,7 @@ void InputContext::setupKeyboardAndFocusControllers(bool connectKeyboardHandler)
     g_signal_connect(focusCtrl, "leave", G_CALLBACK((+[](GtkEventControllerFocus*, gpointer data) {
                          if (auto* v = static_cast<InputContext*>(data)->getView()) {
                              v->releaseSpacePan();
+                             v->releaseAltColorPick();
                              if (auto* te = v->getControl()->getTextEditor()) {
                                  te->setIMFocus(false);
                              }

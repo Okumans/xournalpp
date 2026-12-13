@@ -418,6 +418,13 @@ void XournalView::beginColorPick() {
     getCursor()->setPickingColor(true);
 }
 
+void XournalView::releaseAltColorPick() {
+    if (pickingWithAlt) {
+        pickingWithAlt = false;
+        cancelColorPick();
+    }
+}
+
 void XournalView::cancelColorPick() {
     this->pickingColor = false;
     getCursor()->setPickingColor(false);
@@ -491,6 +498,9 @@ std::optional<Color> XournalView::sampleColorAt(const xoj::util::Point<double>& 
 
 void XournalView::finishColorPick(const xoj::util::Point<double>& layoutPos) {
     cancelColorPick();
+    if (pickingWithAlt) {
+        beginColorPick();  // Alt is still held: keep picking until it is released
+    }
     auto picked = sampleColorAt(layoutPos);
     if (!picked) {
         return;
@@ -512,7 +522,17 @@ void XournalView::finishColorPick(const xoj::util::Point<double>& layoutPos) {
 }
 
 auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
+    if ((event.keyval == GDK_KEY_Alt_L || event.keyval == GDK_KEY_Alt_R) && !pickingColor &&
+        !(event.state & (GDK_CONTROL_MASK | GDK_SHIFT_MASK)) && !control->getTextEditor() &&
+        control->getToolHandler()->hasCapability(TOOL_CAP_COLOR) &&
+        control->getToolHandler()->getToolType() != TOOL_ERASER) {
+        // Like Photoshop: Alt turns a drawing tool into the eyedropper for as long as it is held
+        pickingWithAlt = true;
+        beginColorPick();
+        return false;
+    }
     if (this->pickingColor && event.keyval == GDK_KEY_Escape) {
+        pickingWithAlt = false;
         cancelColorPick();
         return true;
     }
@@ -725,6 +745,9 @@ void XournalView::releaseSpacePan() {
 }
 
 auto XournalView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
+    if (event.keyval == GDK_KEY_Alt_L || event.keyval == GDK_KEY_Alt_R) {
+        releaseAltColorPick();
+    }
     if (event.keyval == GDK_KEY_space && this->spacePanHeld) {
         releaseSpacePan();
         return true;

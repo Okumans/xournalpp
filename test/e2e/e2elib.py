@@ -125,7 +125,7 @@ DROPDOWN: Mapping[str, Mapping[str, Point]] = {
 }
 
 # Tool -> bare key (the same keys the shortcut sheet lists).
-TOOL_KEYS: Mapping[str, str] = {"pen": "p", "highlighter": "h", "eraser": "e", "text": "t", "image": "n",
+TOOL_KEYS: Mapping[str, str] = {"pen": "p", "highlighter": "h", "eraser": "e", "text": "t", "image": "i",
                                 "latex": "m", "laser": "l", "select": "v", "hand": "g"}
 # Selection tools have no dropdown in the "Keyboard" layout: pick them with their accelerator or, without one, with a
 # query that matches only their Ctrl+K command ("select rectangle" would also rank "Select Text In Rectangle").

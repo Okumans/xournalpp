@@ -423,7 +423,7 @@ def tools_pick_color(t: T) -> None:
     red: StrokeSpec = {"pts": [(200, 200), (500, 200)], "color": "#ff0000ff", "width": 24.0}
     t.start(strokes=[red])
     t.tool("pen")
-    t.key("i")
+    t.key("c")
     t.settle(timeout=2, quiet=0.15)
     before = t.frame()
     t.move(*t.pt(350, 200))
@@ -442,7 +442,7 @@ def tools_pick_color(t: T) -> None:
 
     # Esc cancels: the click draws normally with the (red) pen instead of picking the white page
     t.settle(timeout=2, quiet=0.15)
-    t.key("i")
+    t.key("c")
     t.settle(timeout=2, quiet=0.15)
     t.key("Escape")
     t.settle(timeout=2, quiet=0.15)
@@ -484,6 +484,24 @@ def view_presentation(t: T) -> None:
     t.scroll(dy=-1)
     t.settle(timeout=2, quiet=0.3)
     t.check(dominant() == "red", "wheel up flips back to page one", dominant())
+
+
+@scenario("tools.pick_color_alt", "tools")
+def tools_pick_color_alt(t: T) -> None:
+    """Holding Alt turns the pen into the eyedropper (Photoshop style); releasing it gives the pen back."""
+    red: StrokeSpec = {"pts": [(200, 200), (500, 200)], "color": "#ff0000ff", "width": 24.0}
+    t.start(strokes=[red])
+    t.tool("pen")
+    t.mod_down("alt")
+    t.settle(timeout=2, quiet=0.15)
+    t.click(*t.pt(350, 200))
+    t.settle(timeout=2, quiet=0.15)
+    t.mod_up("alt")
+    t.settle(timeout=2, quiet=0.15)
+    t.drag([t.pt(200, 400), t.pt(500, 400)], step=10)
+    t.save()
+    colors = [s.color[:7].lower() for s in t.doc().strokes]
+    t.check(colors == ["#ff0000", "#ff0000"], "Alt+click picked red, then the pen drew with it", str(colors))
 
 
 @scenario("select.resize_handle", "tools")

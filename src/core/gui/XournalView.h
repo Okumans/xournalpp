@@ -173,6 +173,8 @@ public:
     /// Eyedropper mode: while active, the next press on a page picks its color instead of drawing
     void beginColorPick();
     void cancelColorPick();
+    /// Drops an eyedropper that is only armed while Alt is held (the window lost focus, Alt was released)
+    void releaseAltColorPick();
     bool isPickingColor() const { return pickingColor; }
     /// Ends the eyedropper mode. A press on a page (position in layout pixels) sets the tool color.
     /// Follows the pointer while picking: moves the magnifier (position in widget coordinates, layout pixels)
@@ -215,6 +217,7 @@ private:
     xoj::util::WidgetSPtr widget;
     bool spacePanHeld = false;
     bool pickingColor = false;
+    bool pickingWithAlt = false;  ///< the eyedropper is armed by holding Alt (Photoshop style) and ends with it
     std::unique_ptr<ColorPickLoupe> pickLoupe;
 
     std::vector<std::unique_ptr<XojPageView>> viewPages;
