@@ -456,8 +456,8 @@ def tools_pick_color(t: T) -> None:
 @scenario("view.presentation_chrome_and_wheel", "tools")
 def view_presentation(t: T) -> None:
     """Presentation mode shows only the page (no header, palette or status line) and the wheel flips pages."""
-    red: StrokeSpec = {"pts": [(100, 100), (500, 100)], "color": "#ff0000ff", "width": 60.0, "page": 0}
-    blue: StrokeSpec = {"pts": [(100, 100), (500, 100)], "color": "#0000ffff", "width": 60.0, "page": 1}
+    red: StrokeSpec = {"pts": [(100, 100), (500, 100), (500, 460), (100, 460)], "color": "#ff0000ff", "width": 40.0, "page": 0}
+    blue: StrokeSpec = {"pts": [(100, 20), (500, 20), (500, 100)], "color": "#0000ffff", "width": 40.0, "page": 1}
     t.start(pages=2, strokes=[red, blue])
     t.command("presentation mode")
     t.settle(timeout=3, quiet=0.3)
@@ -467,8 +467,8 @@ def view_presentation(t: T) -> None:
         r = region(img, x0, y0, x1, y1).astype(int)
         return float(((r > 250).all(axis=2)).mean())
 
-    t.check(white_share(300, 20, 900, 45) > 0.95, "the page reaches the top: no header bar", "")
-    t.check(white_share(300, 692, 900, 702) > 0.95, "the page reaches the bottom: no status line", "")
+    t.check(white_share(900, 20, 1150, 45) > 0.95, "the page reaches the top: no header bar", "")
+    t.check(white_share(900, 692, 1150, 702) > 0.95, "the page reaches the bottom: no status line", "")
     left = region(img, 8, 60, 48, 680).reshape(-1, 3)
     t.check(int(left.std(axis=0).max()) < 6, "no floating palette on the left", "")
 
@@ -477,6 +477,9 @@ def view_presentation(t: T) -> None:
         r, b = count_color(f, (255, 0, 0), tol=60), count_color(f, (0, 0, 255), tol=60)
         return "red" if r > b and r > 500 else "blue" if b > r and b > 500 else "none"
 
+    # A page reaching the window edge must not be followed by the neighbour's edge: the strip below page one stays the
+    # canvas background (a darker grey than the page) on a page-height window, so look for blue-free, page-free rows
+    t.check(count_color(t.frame(), (0, 0, 255), tol=60) < 500, "page two is not drawn next to page one", "")
     t.check(dominant() == "red", "presentation starts on page one", dominant())
     t.scroll(dy=1)
     t.settle(timeout=2, quiet=0.3)

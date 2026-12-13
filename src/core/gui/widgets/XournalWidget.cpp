@@ -376,8 +376,15 @@ static size_t gtk_xournal_paint_canvas(GtkXournal* xournal, cairo_t* cr) {
     xournal->layout->forEachEntriesIntersectingRange(
             clip, [&](size_t index, const Range&, xoj::util::Point<int> pos) { pages.emplace_back(index, pos); });
 
+    // Presentation shows one page at a time: the neighbours' edges must not peek in above and below it
+    const bool presentation = settings->isPresentationMode();
+    const size_t presentedPage = presentation ? xournal->view->getCurrentPage() : 0;
+
     bool renderedPage = false;
     for (auto [index, pos]: pages) {
+        if (presentation && index != presentedPage) {
+            continue;
+        }
         const auto& pv = views[index];
         int pw = pv->getDisplayWidth();
         int ph = pv->getDisplayHeight();

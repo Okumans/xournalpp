@@ -8,6 +8,7 @@
 
 #include <glib.h>  // for gdouble
 
+#include "control/Control.h"                      // for Control
 #include "control/settings/Settings.h"           // for Settings
 #include "gui/Layout.h"                          // for Layout
 #include "gui/PageView.h"                        // for XojPageView
@@ -65,7 +66,12 @@ auto AbstractInputHandler::getPageAtCurrentPosition(InputEvent const& event) con
     int x = round_cast<int>(event.relative.x);
     int y = round_cast<int>(event.relative.y);
 
-    return xournal->layout->getPageViewAt(x, y);
+    XojPageView* page = xournal->layout->getPageViewAt(x, y);
+    if (page && this->inputContext->getView()->getControl()->getSettings()->isPresentationMode() &&
+        page->getPage() != this->inputContext->getView()->getControl()->getCurrentPage()) {
+        return nullptr;  // Only the presented page is visible, so only it can be drawn on
+    }
+    return page;
 }
 
 /**
