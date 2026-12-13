@@ -69,13 +69,16 @@ def order_longest_first(names: Iterable[str], est: dict[str, float]) -> list[str
 
 # -- worker count ------------------------------------------------------------------------------------------------
 def default_jobs(cpu_logical: int, cpu_physical: int | None, avail: int, load1: float, footprint: int,
-                n_scenarios: int, max_jobs: int = 8) -> tuple[int, str]:
-    """(number of sessions, human-readable reason). Limits: CPU, free RAM, current load, scenario count, max_jobs."""
+                n_scenarios: int, max_jobs: int = 8, load_aware: bool = True) -> tuple[int, str]:
+    """(number of sessions, human-readable reason). Limits: CPU, free RAM, current load, scenario count, max_jobs.
+
+    With ``load_aware=False`` the instantaneous load is ignored: that is the *capacity* of the machine (the cap the
+    adaptive scaler may grow back to), whereas the load-aware count is only where a run starts."""
     cpu_physical = cpu_physical or cpu_logical
     effective = cpu_physical + (cpu_logical - cpu_physical) / 2          # SMT siblings count half
     by_cpu = max(1, min(cpu_logical - 1, int(effective / 1.5)))          # a session wants ~1.5 cores while it works
     by_ram = max(1, int((avail - RAM_RESERVE) // footprint))
-    by_load = max(1, cpu_logical - math.ceil(load1))
+    by_load = max(1, cpu_logical - math.ceil(load1)) if load_aware else cpu_logical
     n = max(1, min(max_jobs, by_cpu, by_ram, by_load, n_scenarios))
     why = (f"cpu={by_cpu} ({cpu_logical} logical/{cpu_physical} physical) ram={by_ram} "
            f"({avail // MB} MB free, ~{footprint // MB} MB/session) load={by_load} (load1 {load1:.1f}) "

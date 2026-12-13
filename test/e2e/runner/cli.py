@@ -122,14 +122,15 @@ def select(scenarios: Sequence[Scenario], a: Args) -> list[Scenario]:
     return sel
 
 
-def plan_jobs(a: Args, n: int, footprint: int) -> tuple[int, str]:
-    """-> (sessions, reason)"""
+def plan_jobs(a: Args, n: int, footprint: int, load_aware: bool = True) -> tuple[int, str]:
+    """-> (sessions, reason). `load_aware=False` gives the machine's capacity (the adaptive scaler's cap)."""
     env = os.environ.get("XOPP_E2E_JOBS")
     explicit = a.jobs if a.jobs is not None else (int(env) if env else None)
     if explicit is not None:
         return max(1, min(explicit, n)), "requested"
     return policy.default_jobs(psutil.cpu_count() or 2, psutil.cpu_count(logical=False),
-                               int(psutil.virtual_memory().available), os.getloadavg()[0], footprint, n, a.max_jobs)
+                               int(psutil.virtual_memory().available), os.getloadavg()[0], footprint, n, a.max_jobs,
+                               load_aware)
 
 
 def main(argv: Sequence[str], entry: Path, here: Path) -> None:
@@ -176,9 +177,11 @@ def main(argv: Sequence[str], entry: Path, here: Path) -> None:
         policy.save_timings(art, stored)     # survives the artifact wipe; refreshed at the end of the run
 
     ui = make_ui(a.plain)
-    jobs_n, why = plan_jobs(a, len(sel), policy.INITIAL_FOOTPRINT)
-    video = not a.no_video and jobs_n == 1
-    if not a.no_video and jobs_n > 1:
+    jobs_n, why = plan_jobs(a, len(sel), policy.INITIAL_FOOTPRINT)                       # where the run starts
+    cap_n, _ = plan_jobs(a, len(sel), policy.INITIAL_FOOTPRINT, load_aware=False)        # what the machine can take
+    cap_n = max(cap_n, jobs_n)
+    video = not a.no_video and cap_n == 1
+    if not a.no_video and cap_n > 1:
         ui.info("parallel run: no video (use --jobs 1 for the recording)")
 
     names = [n for n, _, _ in sel]
@@ -196,16 +199,17 @@ def main(argv: Sequence[str], entry: Path, here: Path) -> None:
         return cmd
 
     cfg = SchedConfig(worker_cmd=worker_cmd, art=art, scenario_timeout=a.scenario_timeout)
-    adaptive = not a.no_adaptive and jobs_n > 1
+    adaptive = not a.no_adaptive and cap_n > 1
     known = sum(1 for n in names if n in stored)
-    ui.info(f"{len(names)} scenarios in {jobs_n} parallel session(s) ({why}); "
+    start_note = f", starting with {jobs_n} because of the current load" if jobs_n < cap_n else ""
+    ui.info(f"{len(names)} scenarios in up to {cap_n} parallel session(s){start_note} ({why}); "
             f"{known} with known timings{'' if adaptive else ', adaptive scaling off'}")
 
     ui.start()
     t0 = time.monotonic()
     sched = Scheduler(cfg, ui)
     try:
-        main_res = sched.run(job_list, jobs_n, adaptive)
+        main_res = sched.run(job_list, cap_n, adaptive, jobs_n)
     finally:
         ui.stop()
     wall = time.monotonic() - t0
@@ -214,7 +218,7 @@ def main(argv: Sequence[str], entry: Path, here: Path) -> None:
     results: dict[str, ResultDict] = {n: main_res[n] for n in names}
     extra = ""
     failed = [n for n in names if results[n]["status"] in ("FAIL", "ERROR")]
-    if failed and not a.no_retry and jobs_n > 1:
+    if failed and not a.no_retry and cap_n > 1:
         ui.info(f"re-running {len(failed)} failed scenario(s) alone")
         ui.start()
         try:
@@ -234,8 +238,8 @@ def main(argv: Sequence[str], entry: Path, here: Path) -> None:
             extra = "\nFLAKY (failed in the parallel run, passed alone): " + ", ".join(flaky)
             if a.fail_on_flaky:
                 extra += "\n--fail-on-flaky: flaky scenarios count as failures"
-    scaled = f", scaled down to {sched.min_target}" if sched.min_target < jobs_n else ""
-    extra += f"\nwall time {wall:.0f}s with {jobs_n} sessions{scaled}"
+    scaled = f", scaled down to {sched.min_target}" if sched.min_target < cap_n else ""
+    extra += f"\nwall time {wall:.0f}s with {cap_n} sessions{scaled}"
 
     final = [as_result(results[n]) for n in names]
     mp4 = gif = None

@@ -13,8 +13,7 @@ OPEN_MIN_PX = 5000
 def open_via_palette(t: T, query: str) -> tuple[Frame, Frame]:
     """Ctrl+K, type a command name, Return. Returns the settled frame with the dialog on top."""
     before = t.settle()
-    t.combo("ctrl+k")
-    t.wait_for(lambda: frame_diff(before, t.frame()) > 8000, 4, what="command palette")
+    t.open_palette()
     t.type(query)
     t.settle(timeout=2, quiet=0.2)
     t.key("Return")

@@ -123,13 +123,16 @@ class Scheduler:
         self.scaler: Scaler | None = None
 
     # -- public ------------------------------------------------------------------------------------------------
-    def run(self, jobs: list[Job], workers: int, adaptive: bool) -> dict[str, ResultDict]:
-        """At most `workers` sessions (also the cap the scaler never exceeds); `adaptive` lets the scaler pause some."""
+    def run(self, jobs: list[Job], workers: int, adaptive: bool, initial: int | None = None) -> dict[str, ResultDict]:
+        """At most `workers` sessions (also the cap the scaler never exceeds); `adaptive` lets the scaler pause some.
+        `initial` (default: `workers`) is how many sessions start pulling work; the scaler may grow it up to the cap."""
         self.queue.extend(jobs)
-        self.target = self.min_target = workers
+        start = max(1, min(initial if initial is not None else workers, workers))
+        self.target = self.min_target = start
         self.ui.begin_pass(self.label, len(jobs), workers, {j.name: j.est for j in jobs})
         slots = [threading.Thread(target=self._slot, args=(i,), daemon=True) for i in range(workers)]
         self.scaler = Scaler(cap=workers, ncpu=psutil.cpu_count() or 1)
+        self.scaler.target = start
         threading.Thread(target=self._monitor, args=(adaptive,), daemon=True).start()
         for t in slots:
             t.start()

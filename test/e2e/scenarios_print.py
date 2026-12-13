@@ -30,8 +30,7 @@ def write_mixed_doc(t: T, name: str = "mixed.xopp") -> Path:
 
 
 def open_print_dialog(t: T) -> Frame:
-    t.combo("ctrl+k")
-    t.settle(timeout=3, quiet=0.2)
+    t.open_palette()
     t.type("Print")
     t.settle(timeout=2, quiet=0.2)
     t.key("Return")
