@@ -53,10 +53,6 @@ KeyEvent buildKeyEvent(GtkEventControllerKey* self, guint keyval, GdkModifierTyp
 /// Bit representing a stylus button in InputContext::stylusButtonsHeld
 guint32 stylusButtonBit(guint button) { return guint32(1) << std::min<guint>(button, 31); }
 
-/// Touchpad scrolling in surface units: distance that makes one zoom step with Ctrl held
-constexpr double SCROLL_PIXELS_PER_ZOOM_STEP = 40.0;
-constexpr int MAX_ZOOM_STEPS_PER_SCROLL_EVENT = 4;
-
 }  // namespace
 
 InputContext::InputContext(XournalView* view, ScrollHandling* scrollHandling):
@@ -129,7 +125,6 @@ void InputContext::disconnect() {
     this->geomStylusActive = false;
     this->geomMouseActive = false;
     this->geomTouchActive = false;
-    this->zoomScrollAccumulator.reset();
 }
 
 void InputContext::addController(GtkEventController* controller, GtkWidget* target) {
@@ -1440,38 +1435,16 @@ void InputContext::setupScrollController() {
     GtkEventController* scrollCtrl = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
     g_signal_connect(
             scrollCtrl, "scroll",
-            G_CALLBACK((+[](GtkEventControllerScroll* scroll, gdouble /*dx*/, gdouble dy, gpointer d) -> gboolean {
+            G_CALLBACK((+[](GtkEventControllerScroll* scroll, gdouble /*dx*/, gdouble /*dy*/, gpointer d) -> gboolean {
                 auto* self = static_cast<InputContext*>(d);
                 auto* ctrl = GTK_EVENT_CONTROLLER(scroll);
                 self->maybeLogCurrentEvent(ctrl);
 
-                if (!self->view) {
-                    return GDK_EVENT_PROPAGATE;
-                }
-
-                const auto state =
-                        gtk_event_controller_get_current_event_state(ctrl) & gtk_accelerator_get_default_mod_mask();
-                if ((state & GDK_CONTROL_MASK) && !(state & ~(GDK_CONTROL_MASK | GDK_SHIFT_MASK))) {
-                    // One wheel notch is one zoom step. Smooth scrolling reports pixels (touchpad) or fractions of
-                    // a notch (high-resolution wheels): collect them until a whole step is due.
-                    const bool surfaceUnits = gtk_event_controller_scroll_get_unit(scroll) == GDK_SCROLL_UNIT_SURFACE;
-                    const int steps = self->zoomScrollAccumulator.add(surfaceUnits ? dy / SCROLL_PIXELS_PER_ZOOM_STEP : dy);
-                    const ZoomDirection dir = steps < 0 ? ZOOM_IN : ZOOM_OUT;
-                    for (int i = std::min(std::abs(steps), MAX_ZOOM_STEPS_PER_SCROLL_EVENT); i > 0; --i) {
-                        self->view->getControl()->getZoomControl()->zoomScroll(dir, self->lastPointerPos);
-                    }
-                    return GDK_EVENT_STOP;
-                }
-                self->zoomScrollAccumulator.reset();
-
-                // Hand normal wheel/touchpad scroll to GtkScrolledWindow
+                // Ctrl+scroll zoom is owned by ZoomControl (capture phase on the scrolled window, so it runs before
+                // this controller). Hand wheel/touchpad scroll to GtkScrolledWindow
                 return GDK_EVENT_PROPAGATE;
             })),
             this);
-    g_signal_connect(scrollCtrl, "scroll-end", G_CALLBACK(+[](GtkEventControllerScroll*, gpointer data) {
-                         static_cast<InputContext*>(data)->zoomScrollAccumulator.reset();
-                     }),
-                     this);
     addController(scrollCtrl);
 }
 

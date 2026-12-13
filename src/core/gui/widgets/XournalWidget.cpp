@@ -24,6 +24,7 @@
 #include "gui/XournalView.h"                // for XournalView
 #include "gui/inputdevices/InputContext.h"  // for InputContext
 #include "gui/scroll/ScrollHandling.h"      // for ScrollHandling
+#include "gui/widgets/CanvasProfiler.h"     // for CanvasProfiler
 #include "util/Color.h"                     // for cairo_set_source_rgbi
 #include "util/Rectangle.h"                 // for Rectangle
 #include "util/raii/CairoWrappers.h"        // for CairoSPtr, CairoSurfaceSPtr, CairoRegionSPtr
@@ -83,120 +84,7 @@ struct GtkXournalTileCache {
     }
 };
 
-struct GtkXournalPerfState {
-    struct MotionSample {
-        gint64 dispatchUs;
-        gint64 eventUs;
-        gint64 handlerUs;
-    };
-
-    struct Frame {
-        gint64 counter = 0;
-        gint64 startUs = 0;
-        gint64 snapshotStartUs = 0;
-        gint64 snapshotEndUs = 0;
-        gint64 afterPaintUs = 0;
-        int width = 0;
-        int height = 0;
-        int scale = 1;
-        size_t pages = 0;
-        size_t texturesUpdated = 0;
-        gint64 rasterPixels = 0;
-        const char* renderer = "unknown";
-        std::vector<MotionSample> motion;
-    };
-
-    GdkFrameClock* clock = nullptr;
-    Frame frame;
-    std::vector<MotionSample> motion;
-    std::deque<Frame> pendingFrames;
-    bool wayland = false;
-
-    void flushCompleted(bool force = false) {
-        while (!pendingFrames.empty()) {
-            const auto& f = pendingFrames.front();
-            auto* timings = gdk_frame_clock_get_timings(clock, f.counter);
-            if (!force && timings && !gdk_frame_timings_get_complete(timings) && pendingFrames.size() <= 8) {
-                break;
-            }
-
-            const gint64 actualUs = timings ? gdk_frame_timings_get_presentation_time(timings) : 0;
-            const gint64 predictedUs = timings ? gdk_frame_timings_get_predicted_presentation_time(timings) : 0;
-            const gint64 presentUs = actualUs > 0 ? actualUs : predictedUs;
-            std::fprintf(stderr,
-                         "XOJ_PERF frame=%" G_GINT64_FORMAT " w=%d h=%d scale=%d renderer=%s pages=%zu "
-                         "tex_up=%zu raster_px=%" G_GINT64_FORMAT " snap_us=%" G_GINT64_FORMAT
-                         " post_snapshot_us=%" G_GINT64_FORMAT " paint_us=%" G_GINT64_FORMAT
-                         " motion_n=%zu pres_actual=%d samples=",
-                         f.counter, f.width, f.height, f.scale, f.renderer, f.pages, f.texturesUpdated, f.rasterPixels,
-                         f.snapshotEndUs - f.snapshotStartUs, f.afterPaintUs - f.snapshotEndUs,
-                         f.afterPaintUs - f.startUs, f.motion.size(), actualUs > 0);
-            // Each sample reports event-to-present, dispatch-to-present and handler time, in microseconds.
-            for (const auto& sample: f.motion) {
-                std::fprintf(stderr, "%" G_GINT64_FORMAT ":%" G_GINT64_FORMAT ":%" G_GINT64_FORMAT ",",
-                             presentUs && sample.eventUs ? presentUs - sample.eventUs : -1,
-                             presentUs ? presentUs - sample.dispatchUs : -1, sample.handlerUs);
-            }
-            std::fputc('\n', stderr);
-            pendingFrames.pop_front();
-        }
-    }
-
-    void detachClock() {
-        if (clock) {
-            flushCompleted(true);
-            g_signal_handlers_disconnect_by_data(clock, this);
-            g_clear_object(&clock);
-        }
-        motion.clear();
-    }
-
-    ~GtkXournalPerfState() { detachClock(); }
-};
-
-bool gtk_xournal_perf_enabled() {
-    static const auto* value = std::getenv("XOJ_PERF");
-    return value && std::string_view(value) == "1";
-}
-
-void gtk_xournal_perf_record_motion(GtkWidget* widget, guint32 eventTimeMs, gint64 dispatchUs, gint64 handlerUs) {
-    auto* perf = GTK_XOURNAL(widget)->perf;
-    if (!perf) {
-        return;
-    }
-
-    // The Wayland compositor may use monotonic milliseconds with a 32-bit wrap. Only use timestamps
-    // consistent with that clock. The dispatch timestamp is available on every backend.
-    const auto ageMs = static_cast<guint32>(dispatchUs / 1000) - eventTimeMs;
-    const gint64 eventUs = perf->wayland && eventTimeMs && ageMs < 10000 ? (dispatchUs / 1000 - ageMs) * 1000 : 0;
-    perf->motion.push_back({dispatchUs, eventUs, handlerUs});
-}
-
-static void gtk_xournal_perf_attach_clock(GtkXournal* xoj) {
-    auto& perf = *xoj->perf;
-    if (auto* clock = gtk_widget_get_frame_clock(GTK_WIDGET(xoj))) {
-        perf.clock = GDK_FRAME_CLOCK(g_object_ref(clock));
-        perf.wayland = g_type_is_a(G_OBJECT_TYPE(gtk_widget_get_display(GTK_WIDGET(xoj))),
-                                   g_type_from_name("GdkWaylandDisplay"));
-        g_signal_connect(clock, "before-paint", G_CALLBACK(+[](GdkFrameClock* clock, gpointer data) {
-                             auto& perf = *static_cast<GtkXournalPerfState*>(data);
-                             perf.flushCompleted();
-                             perf.frame = {};
-                             perf.frame.counter = gdk_frame_clock_get_frame_counter(clock);
-                             perf.frame.startUs = g_get_monotonic_time();
-                         }),
-                         &perf);
-        g_signal_connect(clock, "after-paint", G_CALLBACK(+[](GdkFrameClock*, gpointer data) {
-                             auto& perf = *static_cast<GtkXournalPerfState*>(data);
-                             if (perf.frame.snapshotEndUs) {
-                                 perf.frame.afterPaintUs = g_get_monotonic_time();
-                                 perf.pendingFrames.push_back(std::move(perf.frame));
-                             }
-                             perf.flushCompleted();
-                         }),
-                         &perf);
-    }
-}
+CanvasProfiler* gtk_xournal_get_profiler(GtkWidget* widget) { return GTK_XOURNAL(widget)->perf.get(); }
 
 auto gtk_xournal_new(XournalView* view, InputContext* inputContext, GtkAdjustment* vadj, GtkAdjustment* hadj)
         -> GtkWidget* {
@@ -213,15 +101,17 @@ auto gtk_xournal_new(XournalView* view, InputContext* inputContext, GtkAdjustmen
     xoj->vscroll_policy = GTK_SCROLL_NATURAL;
     xoj->hscroll_policy = GTK_SCROLL_NATURAL;
     xoj->tileCache = new GtkXournalTileCache();
-    xoj->perf = gtk_xournal_perf_enabled() ? new GtkXournalPerfState() : nullptr;
-
-    if (xoj->perf) {
-        g_signal_connect(xoj, "map",
-                         G_CALLBACK(+[](GtkWidget* w, gpointer) { gtk_xournal_perf_attach_clock(GTK_XOURNAL(w)); }),
+    if (CanvasProfiler::enabled()) {
+        xoj->perf = std::make_unique<CanvasProfiler>();
+        g_signal_connect(xoj, "map", G_CALLBACK(+[](GtkWidget* w, gpointer) {
+                             if (auto* perf = GTK_XOURNAL(w)->perf.get()) {
+                                 perf->attach(w);
+                             }
+                         }),
                          nullptr);
         g_signal_connect(xoj, "unmap", G_CALLBACK(+[](GtkWidget* w, gpointer) {
-                             if (auto* perf = GTK_XOURNAL(w)->perf) {
-                                 perf->detachClock();
+                             if (auto* perf = GTK_XOURNAL(w)->perf.get()) {
+                                 perf->detach();
                              }
                          }),
                          nullptr);
@@ -557,16 +447,9 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
     }
 
     const int scale = gtk_widget_get_scale_factor(widget);
-    auto* perf = xournal->perf;
+    auto* perf = xournal->perf.get();
     if (perf) {
-        perf->frame.snapshotStartUs = g_get_monotonic_time();
-        perf->frame.width = width;
-        perf->frame.height = height;
-        perf->frame.scale = scale;
-        perf->frame.motion = std::exchange(perf->motion, {});
-        if (auto* renderer = gtk_native_get_renderer(gtk_widget_get_native(widget))) {
-            perf->frame.renderer = G_OBJECT_TYPE_NAME(renderer);
-        }
+        perf->beginSnapshot(widget, width, height, scale);
     }
 
     const double scrollX = gtk_adjustment_get_value(xournal->hadjustment);
@@ -607,8 +490,8 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
         const auto pages = gtk_xournal_paint_canvas(xournal, cr);
         cairo_destroy(cr);
         if (perf) {
-            perf->frame.pages = pages;
-            perf->frame.rasterPixels = static_cast<gint64>(width) * height * scale * scale;
+            perf->setPages(pages);
+            perf->setRasterPixels(static_cast<gint64>(width) * height * scale * scale);
         }
     } else {
         constexpr int tileSize = GtkXournalTileCache::tileSize;
@@ -634,7 +517,7 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
         const auto pages = gtk_xournal_paint_canvas(xournal, cr);
         cairo_destroy(cr);
         if (perf) {
-            perf->frame.pages = pages;
+            perf->setPages(pages);
         }
 
         auto needsRaster = [&](const GtkXournalTileCache::TileRef& tile, const cairo_rectangle_int_t& rect) {
@@ -675,8 +558,7 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
                 if (needsRaster(*tile, rect)) {
                     tile->reset(rasterizeTile(source, rect, scale), xoj::util::adopt);
                     if (perf) {
-                        ++perf->frame.texturesUpdated;
-                        perf->frame.rasterPixels += static_cast<gint64>(rect.width) * rect.height * scale * scale;
+                        perf->addTile(static_cast<gint64>(rect.width) * rect.height * scale * scale);
                     }
                 }
                 const auto bounds = GRAPHENE_RECT_INIT(static_cast<float>(x), static_cast<float>(y),
@@ -689,7 +571,7 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
     GTK_WIDGET_CLASS(gtk_xournal_parent_class)->snapshot(widget, snapshot);
 
     if (perf) {
-        perf->frame.snapshotEndUs = g_get_monotonic_time();
+        perf->endSnapshot();
     }
 }
 
@@ -746,8 +628,7 @@ static void gtk_xournal_dispose(GObject* object) {
     delete xournal->tileCache;
     xournal->tileCache = nullptr;
 
-    delete xournal->perf;
-    xournal->perf = nullptr;
+    xournal->perf.reset();
 
     xournal->view = nullptr;
 
