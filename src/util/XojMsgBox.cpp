@@ -26,7 +26,7 @@
 
 namespace {
 
-GtkWindow* defaultWindow = nullptr;
+GtkWindow* defaultWindow = nullptr;  ///< Cleared automatically when the window is destroyed (weak pointer)
 
 int parseResponseId(const char* response) {
     if (!response) {
@@ -51,42 +51,40 @@ int parseResponseId(const char* response) {
 
 XojMsgBox::XojMsgBox(AdwMessageDialog* dialog, xoj::util::move_only_function<void(int)> callback, CallbackPolicy pol):
         window(GTK_WINDOW(dialog)), callback(std::move(callback)), policy(pol) {
-    this->signalId =
-            g_signal_connect(dialog, "response",
-                             G_CALLBACK(+[](AdwMessageDialog* dialog, const char* response, gpointer data) {
-                                 auto* self = static_cast<XojMsgBox*>(data);
-                                 const int responseId = parseResponseId(response);
+    this->signalId = g_signal_connect(
+            dialog, "response", G_CALLBACK(+[](AdwMessageDialog* dialog, const char* response, gpointer data) {
+                auto* self = static_cast<XojMsgBox*>(data);
+                const int responseId = parseResponseId(response);
 
-                                 // Closing/destroying the window may trigger another signal, which we want to ignore
-                                 if (self->signalId != 0) {
-                                     g_signal_handler_disconnect(dialog, self->signalId);
-                                     self->signalId = 0;
-                                 }
+                // Closing/destroying the window may trigger another signal, which we want to ignore
+                if (self->signalId != 0) {
+                    g_signal_handler_disconnect(dialog, self->signalId);
+                    self->signalId = 0;
+                }
 
-                                 auto cb = std::move(self->callback);
-                                 self->callback = nullptr;
-                                 const CallbackPolicy policy = self->policy;
+                auto cb = std::move(self->callback);
+                self->callback = nullptr;
+                const CallbackPolicy policy = self->policy;
 
-                                 // Keep a ref across an IMMEDIATE callback in case it destroys the dialog or parent
-                                 g_object_ref(dialog);
+                // Keep a ref across an IMMEDIATE callback in case it destroys the dialog or parent
+                g_object_ref(dialog);
 
-                                 if (cb) {
-                                     if (policy == IMMEDIATE) {
-                                         cb(responseId);
-                                     } else {  // POSTPONED
-                                         // Defer invoking the callback until after the dialog has been closed,
-                                         // because the callback may pop up another modal dialog (e.g. Save As...).
-                                         Util::execInUiThread(
-                                                 [cb = std::move(cb), r = responseId]() mutable { cb(r); });
-                                     }
-                                 }
+                if (cb) {
+                    if (policy == IMMEDIATE) {
+                        cb(responseId);
+                    } else {  // POSTPONED
+                        // Defer invoking the callback until after the dialog has been closed,
+                        // because the callback may pop up another modal dialog (e.g. Save As...).
+                        Util::execInUiThread([cb = std::move(cb), r = responseId]() mutable { cb(r); });
+                    }
+                }
 
-                                 // Ensure the dialog is destroyed (triggering "destroy" -> delete *self) even if
-                                 // "response" was emitted programmatically via adw_message_dialog_response().
-                                 gtk_window_destroy(GTK_WINDOW(dialog));
-                                 g_object_unref(dialog);
-                             }),
-                             this);
+                // Ensure the dialog is destroyed (triggering "destroy" -> delete *self) even if
+                // "response" was emitted programmatically via adw_message_dialog_response().
+                gtk_window_destroy(GTK_WINDOW(dialog));
+                g_object_unref(dialog);
+            }),
+            this);
 }
 
 void XojMsgBox::show(GtkWindow* parent) {
@@ -99,17 +97,16 @@ void XojMsgBox::show(GtkWindow* parent) {
     // when a response button is clicked. Do NOT intercept "close-request" to delete *this; instead
     // delete *this on "destroy", which runs after AdwMessageDialog emits "response" (or if the dialog
     // or its parent is destroyed externally).
-    this->destroySignalId = g_signal_connect(
-            this->window.get(), "destroy",
-            G_CALLBACK(+[](GtkWidget*, gpointer data) {
-                auto* self = static_cast<XojMsgBox*>(data);
-                self->destroySignalId = 0;
-                self->signalId = 0;
-                // Already being destroyed by GTK; release ownership so ~GtkWindowUPtr() won't re-destroy it.
-                self->window.release();
-                delete self;
-            }),
-            this);
+    this->destroySignalId = g_signal_connect(this->window.get(), "destroy", G_CALLBACK(+[](GtkWidget*, gpointer data) {
+                                                 auto* self = static_cast<XojMsgBox*>(data);
+                                                 self->destroySignalId = 0;
+                                                 self->signalId = 0;
+                                                 // Already being destroyed by GTK; release ownership so
+                                                 // ~GtkWindowUPtr() won't re-destroy it.
+                                                 self->window.release();
+                                                 delete self;
+                                             }),
+                                             this);
 
     gtk_window_present(this->window.get());
 }
@@ -139,10 +136,19 @@ XojMsgBox::~XojMsgBox() {
 /**
  * Set window for messages without window
  */
-void XojMsgBox::setDefaultWindow(GtkWindow* win) { defaultWindow = win; }
+void XojMsgBox::setDefaultWindow(GtkWindow* win) {
+    if (defaultWindow) {
+        g_object_remove_weak_pointer(G_OBJECT(defaultWindow), reinterpret_cast<gpointer*>(&defaultWindow));
+    }
+    defaultWindow = win;
+    if (defaultWindow) {
+        // Avoid a dangling pointer once the main window is destroyed
+        g_object_add_weak_pointer(G_OBJECT(defaultWindow), reinterpret_cast<gpointer*>(&defaultWindow));
+    }
+}
 
 void XojMsgBox::showMarkupMessageToUser(GtkWindow* win, const std::string_view& markupTitle, const std::string& msg,
-                                        GtkMessageType /*type*/) {
+                                        GtkMessageType type) {
     if (win == nullptr) {
         win = defaultWindow;
     }
@@ -160,6 +166,36 @@ void XojMsgBox::showMarkupMessageToUser(GtkWindow* win, const std::string_view& 
     adw_message_dialog_add_response(msgDialog, "ok", _("OK"));
     adw_message_dialog_set_default_response(msgDialog, "ok");
     adw_message_dialog_set_close_response(msgDialog, "ok");
+
+    // Reflect the message type: icon below the message + a style class that themes can hook on
+    const char* icon = nullptr;
+    const char* styleClass = nullptr;
+    switch (type) {
+        case GTK_MESSAGE_ERROR:
+            icon = "dialog-error-symbolic";
+            styleClass = "error";
+            break;
+        case GTK_MESSAGE_WARNING:
+            icon = "dialog-warning-symbolic";
+            styleClass = "warning";
+            break;
+        case GTK_MESSAGE_INFO:
+            icon = "dialog-information-symbolic";
+            break;
+        default:
+            break;
+    }
+    if (icon) {
+        GtkWidget* image = gtk_image_new_from_icon_name(icon);
+        gtk_image_set_pixel_size(GTK_IMAGE(image), 32);
+        if (styleClass) {
+            gtk_widget_add_css_class(image, styleClass);
+        }
+        adw_message_dialog_set_extra_child(msgDialog, image);
+    }
+    if (styleClass) {
+        gtk_widget_add_css_class(dialog, styleClass);
+    }
 
     xoj::popup::PopupWindowWrapper<XojMsgBox> popup(msgDialog);
     popup.show(win);
@@ -181,15 +217,17 @@ void XojMsgBox::showErrorToUser(GtkWindow* win, const std::string& msg) {
 }
 
 void XojMsgBox::askQuestion(GtkWindow* win, const std::string& maintext, const std::string& secondarytext,
-                            const std::vector<Button>& buttons, xoj::util::move_only_function<void(int)> callback) {
+                            const std::vector<Button>& buttons, xoj::util::move_only_function<void(int)> callback,
+                            int defaultResponse) {
 
     auto formattedMsg = xoj::util::OwnedCString::assumeOwnership(g_markup_escape_text(maintext.c_str(), -1));
-    askQuestionWithMarkup(win, std::string_view(formattedMsg), secondarytext, buttons, std::move(callback));
+    askQuestionWithMarkup(win, std::string_view(formattedMsg), secondarytext, buttons, std::move(callback),
+                          defaultResponse);
 }
 
 void XojMsgBox::askQuestionWithMarkup(GtkWindow* win, std::string_view maintext, const std::string& secondarytext,
                                       const std::vector<Button>& buttons,
-                                      xoj::util::move_only_function<void(int)> callback) {
+                                      xoj::util::move_only_function<void(int)> callback, int defaultResponse) {
     if (win == nullptr) {
         win = defaultWindow;
     }
@@ -209,6 +247,10 @@ void XojMsgBox::askQuestionWithMarkup(GtkWindow* win, std::string_view maintext,
         adw_message_dialog_add_response(msgDialog, id.c_str(), b.label.c_str());
         if (b.response == GTK_RESPONSE_CANCEL) {
             adw_message_dialog_set_close_response(msgDialog, id.c_str());
+        }
+        if (defaultResponse != GTK_RESPONSE_NONE && b.response == defaultResponse) {
+            // Let Enter activate the (safe) default choice
+            adw_message_dialog_set_default_response(msgDialog, id.c_str());
         }
     }
 
@@ -283,10 +325,58 @@ constexpr auto* XOJ_HELP = "https://xournalpp.github.io/community/help/";
 
 void XojMsgBox::showHelp(GtkWindow* win) { openURL(win, XOJ_HELP); }
 
+XojMsgBox::UriTrust XojMsgBox::classifyURI(std::string_view uri) {
+    // g_uri_peek_scheme() needs a NUL-terminated string and returns the lower-cased scheme (nullptr if none/invalid)
+    const std::string str(uri);
+    const char* scheme = g_uri_peek_scheme(str.c_str());  // static string: not to be freed
+    if (scheme) {
+        const std::string_view sv(scheme);
+        if (sv == "http" || sv == "https" || sv == "mailto") {
+            return UriTrust::SAFE;
+        }
+    }
+    return UriTrust::NEEDS_CONFIRMATION;
+}
+
 void XojMsgBox::openURL(GtkWindow* win, const char* url) {
+    if (!url) {
+        return;
+    }
+    if (classifyURI(url) == UriTrust::SAFE) {
+        openTrustedURL(win, url);
+        return;
+    }
+
+    if (win == nullptr) {
+        win = defaultWindow;
+    }
+    // The dialog may outlive win: only keep a weak reference
+    auto* winRef = new GWeakRef;
+    g_weak_ref_init(winRef, win);
+    enum { CANCEL = GTK_RESPONSE_CANCEL, OPEN = GTK_RESPONSE_OK };
+    askQuestion(
+            win, _("Open this link?"),
+            FS(_F("This link is not a web address. Opening it may launch another application or access local files:"
+                  "\n\n{1}") %
+               url),
+            {{_("Cancel"), CANCEL}, {_("Open"), OPEN}},
+            [winRef, url = std::string(url)](int response) {
+                xoj::util::GObjectSPtr<GtkWindow> parent(static_cast<GtkWindow*>(g_weak_ref_get(winRef)),
+                                                         xoj::util::adopt);
+                g_weak_ref_clear(winRef);
+                delete winRef;
+                if (response == OPEN) {
+                    openTrustedURL(parent.get(), url.c_str());
+                }
+            },
+            CANCEL);
+}
+
+void XojMsgBox::openTrustedURL(GtkWindow* win, const char* url) {
 #ifdef _WIN32
     // gvfs is not in MSYS repositories, so we can't use GtkUriLauncher reliably on all MSYS setups.
     // Instead, we use the native API.
+    // Callers must have checked the URL (see openURL)
     ShellExecute(nullptr, "open", url, nullptr, nullptr, SW_SHOW);
 #else
     if (win == nullptr) {

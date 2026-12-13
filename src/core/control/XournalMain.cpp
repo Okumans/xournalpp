@@ -439,7 +439,10 @@ void on_startup(GApplication* application, XMPtr app_data) {
     auto& globalLatexTemplatePath = app_data->control->getSettings()->latexSettings.globalTemplatePath;
     // The bundled template's path is stored on first launch. Re-point it when that copy is gone, e.g. after moving
     // from a system install to ~/.local; a missing custom template is left alone so the LaTeX tool can report it.
+    // The bundled copy always lives in a "resources" directory; a user's own file that merely shares the name
+    // default_template.tex elsewhere must not be overwritten in the settings.
     const bool staleBundledTemplate = globalLatexTemplatePath.filename() == "default_template.tex" &&
+                                      globalLatexTemplatePath.parent_path().filename() == "resources" &&
                                       !fs::is_regular_file(globalLatexTemplatePath);
     if (globalLatexTemplatePath.empty() || staleBundledTemplate) {
         globalLatexTemplatePath = findResourcePath("resources/") / "default_template.tex";

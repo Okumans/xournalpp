@@ -127,7 +127,7 @@ static void activate(GtkApplication* app, std::string* str) {
                     xoj::util::OwnedCString uri = xoj::util::OwnedCString::assumeOwnership(
                             g_filename_to_uri(char_cast(folder.u8string().c_str()), nullptr, nullptr));
                     if (uri) {
-                        XojMsgBox::openURL(GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(btn))), uri.get());
+                        XojMsgBox::openTrustedURL(GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(btn))), uri.get());
                     }
                 }),
                 new std::string(res[1].str()), xoj::util::closure_notify_cb<std::string>, GConnectFlags(0));

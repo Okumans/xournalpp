@@ -133,7 +133,7 @@ void SettingsDialogPaletteTab::renderColorPaletteExplainLabel() const {
     gtk_label_set_wrap(colorPaletteExplainLabel, true);
     gtk_label_set_use_markup(colorPaletteExplainLabel, true);
     g_signal_connect(colorPaletteExplainLabel, "activate-link", G_CALLBACK(+[](GtkLabel*, gchar* uri, gpointer) {
-                         XojMsgBox::openURL(nullptr, uri);
+                         XojMsgBox::openTrustedURL(nullptr, uri);
                          return true;  // default handler does not work on Windows
                      }),
                      nullptr);
