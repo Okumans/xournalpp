@@ -202,6 +202,8 @@ private:
 
     /// Ctrl+scroll zoom accumulator (in zoom steps)
     ScrollStepAccumulator zoomScrollAccumulator;
+    /// Wheel page flipping in presentation mode (in wheel notches)
+    ScrollStepAccumulator presentationFlipAccumulator;
 
     XournalView* view = nullptr;
     Control* control = nullptr;

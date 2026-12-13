@@ -58,6 +58,7 @@ bool runColor(Control* control, GtkWidget* canvas, const Entry& entry, guint key
 bool runSize(Control* control, GtkWidget* canvas, const Entry& entry, guint keyval);
 bool runFill(Control* control, GtkWidget* canvas, const Entry& entry, guint keyval);
 bool runShortcutSheet(Control* control, GtkWidget* canvas, const Entry& entry, guint keyval);
+bool runPickColor(Control* control, GtkWidget* canvas, const Entry& entry, guint keyval);
 
 constexpr Entry toolKey(guint keyval, const char* label, const char* description, ToolType tool) {
     return {Kind::BARE, label, description, GROUP_TOOLS, "win.select-tool", tool, {KeySpan{keyval, keyval}},
@@ -113,6 +114,17 @@ constexpr Entry registry[] = {
          false,
          true,
          runFill},
+
+        {Kind::BARE,
+         "C",
+         N_("Pick color from page"),
+         GROUP_COLOR_SIZE,
+         "win.pick-color",
+         NO_TARGET,
+         {KeySpan{GDK_KEY_c, GDK_KEY_c}},
+         false,
+         true,
+         runPickColor},
 
         {Kind::ACCEL, nullptr, N_("Command palette"), GROUP_WINDOW, "win.command-palette"},
         {Kind::ACCEL, nullptr, N_("Keyboard shortcuts"), GROUP_WINDOW, "win.show-shortcuts"},
@@ -222,6 +234,11 @@ bool runFill(Control* control, GtkWidget*, const Entry&, guint) {
         return false;
     }
     actions->fireChangeActionState(Action::TOOL_FILL, control->getToolHandler()->getFill() == -1);
+    return true;
+}
+
+bool runPickColor(Control* control, GtkWidget*, const Entry&, guint) {
+    control->beginColorPick();
     return true;
 }
 

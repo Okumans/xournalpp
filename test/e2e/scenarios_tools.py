@@ -2,7 +2,7 @@
 import time
 from collections.abc import Sequence
 
-from e2elib import (Doc, StrokeSpec, T, region, scenario)
+from e2elib import (Doc, StrokeSpec, T, count_color, region, scenario)
 
 PEN_LINE = [(300, 200), (420, 230), (540, 200), (660, 260)]   # page pt coordinates (page is 800x480 at 1:1)
 
@@ -415,6 +415,64 @@ def select_arrange_shortcuts(t: T) -> None:
     t.check(order == ["#ff0000", "#000000", "#0000ff"], "Ctrl+[ sends the selection backward by one", str(order))
     order = arrange("braceleft", ["ctrl"])
     t.check(order == ["#000000", "#ff0000", "#0000ff"], "Ctrl+Shift+[ sends the selection to the back", str(order))
+
+
+@scenario("tools.pick_color", "tools")
+def tools_pick_color(t: T) -> None:
+    """C arms the eyedropper: the next click on the page sets the pen color to what is rendered there."""
+    red: StrokeSpec = {"pts": [(200, 200), (500, 200)], "color": "#ff0000ff", "width": 24.0}
+    t.start(strokes=[red])
+    t.tool("pen")
+    t.key("c")
+    t.settle(timeout=2, quiet=0.15)
+    t.click(*t.pt(350, 200))
+    t.settle(timeout=2, quiet=0.15)
+    t.drag([t.pt(200, 400), t.pt(500, 400)], step=10)
+
+    # Esc cancels: the click draws normally with the (red) pen instead of picking the white page
+    t.settle(timeout=2, quiet=0.15)
+    t.key("c")
+    t.settle(timeout=2, quiet=0.15)
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.15)
+    t.drag([t.pt(200, 300), t.pt(500, 300)], step=10)
+    t.save()
+    colors = [s.color[:7].lower() for s in t.doc().strokes]
+    t.check(colors == ["#ff0000"] * 3, "picked red is used, and Esc cancels the eyedropper",
+            str([(round(s.bbox[1]), s.color) for s in t.doc().strokes]))
+
+
+@scenario("view.presentation_chrome_and_wheel", "tools")
+def view_presentation(t: T) -> None:
+    """Presentation mode shows only the page (no header, palette or status line) and the wheel flips pages."""
+    red: StrokeSpec = {"pts": [(100, 100), (500, 100)], "color": "#ff0000ff", "width": 60.0, "page": 0}
+    blue: StrokeSpec = {"pts": [(100, 100), (500, 100)], "color": "#0000ffff", "width": 60.0, "page": 1}
+    t.start(pages=2, strokes=[red, blue])
+    t.command("presentation mode")
+    t.settle(timeout=3, quiet=0.3)
+    t.snap("presentation")
+    img = t.frame()
+    def white_share(x0: int, y0: int, x1: int, y1: int) -> float:
+        r = region(img, x0, y0, x1, y1).astype(int)
+        return float(((r > 250).all(axis=2)).mean())
+
+    t.check(white_share(300, 20, 900, 45) > 0.95, "the page reaches the top: no header bar", "")
+    t.check(white_share(300, 692, 900, 702) > 0.95, "the page reaches the bottom: no status line", "")
+    left = region(img, 8, 60, 48, 680).reshape(-1, 3)
+    t.check(int(left.std(axis=0).max()) < 6, "no floating palette on the left", "")
+
+    def dominant() -> str:
+        f = t.frame()
+        r, b = count_color(f, (255, 0, 0), tol=60), count_color(f, (0, 0, 255), tol=60)
+        return "red" if r > b and r > 500 else "blue" if b > r and b > 500 else "none"
+
+    t.check(dominant() == "red", "presentation starts on page one", dominant())
+    t.scroll(dy=1)
+    t.settle(timeout=2, quiet=0.3)
+    t.check(dominant() == "blue", "wheel down flips to page two", dominant())
+    t.scroll(dy=-1)
+    t.settle(timeout=2, quiet=0.3)
+    t.check(dominant() == "red", "wheel up flips back to page one", dominant())
 
 
 @scenario("select.resize_handle", "tools")

@@ -1038,6 +1038,11 @@ void Control::setViewPresentationMode(bool enabled) {
     zoom->setZoomPresentationMode(enabled);
     settings->setPresentationMode(enabled);
 
+    // Presentation shows nothing but the page: no header bar, palette, sidebar or status line
+    if (GtkWidget* status = win->get("statusLine")) {
+        gtk_widget_set_visible(status, !enabled);
+    }
+
     // Disable Zoom
     this->actionDB->enableAction(Action::ZOOM_IN, !enabled);
     this->actionDB->enableAction(Action::ZOOM_OUT, !enabled);
@@ -2115,6 +2120,17 @@ void Control::showFontDialog() {
             },
             this);
     pango_font_description_free(initialFont);
+}
+
+void Control::beginColorPick() {
+    if (auto* xournal = win ? win->getXournal() : nullptr) {
+        xournal->beginColorPick();
+        if (auto* overlay = win->getToastOverlay()) {
+            AdwToast* toast = adw_toast_new(_("Click the page to pick a color (Esc cancels)"));
+            adw_toast_set_timeout(toast, 3);
+            adw_toast_overlay_add_toast(overlay, toast);
+        }
+    }
 }
 
 void Control::showColorChooserDialog() {

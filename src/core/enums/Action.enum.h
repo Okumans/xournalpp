@@ -160,6 +160,7 @@ enum class Action : size_t {
     TOOL_FILL_OPACITY,
     TOOL_COLOR,    ///< Action whose state is the current color with alpha set to 0xff (in ARGB as a uint32_t)
     SELECT_COLOR,  ///< Pops up a color chooser dialog
+    PICK_COLOR,    ///< Eyedropper: the next click on a page sets the tool color to the pixel under the pointer
 
     // Layer handling
     LAYER_SHOW_ALL,

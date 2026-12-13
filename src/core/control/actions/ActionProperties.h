@@ -1065,6 +1065,11 @@ struct ActionProperties<Action::SELECT_COLOR> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->showColorChooserDialog(); }
 };
 
+template <>
+struct ActionProperties<Action::PICK_COLOR> {
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->beginColorPick(); }
+};
+
 // Layers
 template <>
 struct ActionProperties<Action::LAYER_SHOW_ALL> {

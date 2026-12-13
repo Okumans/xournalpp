@@ -16,6 +16,7 @@
 #include <cstdint>  // for uint64_t
 #include <limits>   // for numeric_limits
 #include <memory>   // for unique_ptr
+#include <optional>  // for optional
 #include <string>   // for string
 #include <utility>  // for pair
 #include <vector>   // for vector
@@ -29,6 +30,8 @@
 #include "model/DocumentChangeType.h"      // for DocumentChangeType
 #include "model/DocumentListener.h"        // for DocumentListener
 #include "pdf/base/XojPdfPage.h"           // for XojPdfRectangle
+#include "util/Color.h"                    // for Color
+#include "util/Point.h"                    // for Point
 #include "util/Util.h"                     // for npos
 #include "util/raii/GObjectSPtr.h"
 #include "util/raii/GSourceURef.h"
@@ -165,6 +168,15 @@ public:
     bool onKeyPressEvent(const KeyEvent& event);
     bool onKeyReleaseEvent(const KeyEvent& event);
 
+    /// Eyedropper mode: while active, the next press on a page picks its color instead of drawing
+    void beginColorPick();
+    void cancelColorPick();
+    bool isPickingColor() const { return pickingColor; }
+    /// Ends the eyedropper mode. A press on a page (position in layout pixels) sets the tool color.
+    void finishColorPick(const xoj::util::Point<double>& layoutPos);
+    /// The color the page renders at `layoutPos` (layout pixels), nullopt outside any page
+    std::optional<Color> sampleColorAt(const xoj::util::Point<double>& layoutPos) const;
+
     void onSettingsChanged();
     bool isSpacePanHeld() const { return spacePanHeld; }
     void releaseSpacePan();
@@ -196,6 +208,7 @@ private:
 
     xoj::util::WidgetSPtr widget;
     bool spacePanHeld = false;
+    bool pickingColor = false;
 
     std::vector<std::unique_ptr<XojPageView>> viewPages;
 

@@ -13,7 +13,8 @@
 
 #include "control/Control.h"                            // for Control
 #include "control/PdfCache.h"                           // for PdfCache
-#include "control/ScrollHandler.h"                      // for ScrollHandler
+#include "control/ScrollHandler.h"
+#include "control/actions/ActionDatabase.h"                      // for ScrollHandler
 #include "control/ToolHandler.h"                        // for ToolHandler
 #include "control/jobs/XournalScheduler.h"              // for XournalScheduler
 #include "control/settings/MetadataManager.h"           // for MetadataManager
@@ -43,6 +44,8 @@
 #include "util/Point.h"                                 // for Point
 #include "util/Rectangle.h"                             // for Rectangle
 #include "util/Util.h"                                  // for npos
+#include "util/raii/CairoWrappers.h"                     // for CairoSurfaceSPtr, CairoSPtr
+#include "view/DocumentView.h"                         // for DocumentView
 #include "util/glib_casts.h"                            // for wrap_v
 #include <gtk/gtk.h>
 #include "util/i18n.h"
@@ -410,7 +413,76 @@ auto XournalView::getCurrentPage() const -> size_t { return currentPage; }
 
 const int scrollKeySize = 30;
 
+void XournalView::beginColorPick() {
+    this->pickingColor = true;
+    getCursor()->setPickingColor(true);
+}
+
+void XournalView::cancelColorPick() {
+    this->pickingColor = false;
+    getCursor()->setPickingColor(false);
+}
+
+std::optional<Color> XournalView::sampleColorAt(const xoj::util::Point<double>& layoutPos) const {
+    XojPageView* page = getLayout()->getPageViewAt(round_cast<int>(layoutPos.x), round_cast<int>(layoutPos.y));
+    if (!page) {
+        return std::nullopt;
+    }
+    const auto origin = page->getPixelPosition();
+    const double zoom = getZoom();
+
+    // Render the page like the canvas does, into a single pixel: what is under the pointer, background included
+    xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1), xoj::util::adopt);
+    xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
+    cairo_translate(cr.get(), -(layoutPos.x - origin.x), -(layoutPos.y - origin.y));
+    cairo_scale(cr.get(), zoom, zoom);
+    {
+        DocumentView view;
+        view.setPdfCache(getCache());
+        std::shared_lock<Document> lock(*getDocument());
+        view.drawPage(page->getPage(), cr.get(), false);
+    }
+    cairo_surface_flush(surface.get());
+
+    const auto* px = reinterpret_cast<const uint32_t*>(cairo_image_surface_get_data(surface.get()));
+    const uint32_t argb = *px;
+    const uint32_t a = argb >> 24;
+    if (a == 0) {
+        return std::nullopt;
+    }
+    // Un-premultiply (the page background is opaque, so this is normally the identity)
+    auto un = [a](uint32_t c) { return std::min<uint32_t>(255, (c * 255 + a / 2) / a); };
+    return Color(static_cast<uint8_t>(un((argb >> 16) & 0xFF)), static_cast<uint8_t>(un((argb >> 8) & 0xFF)),
+                 static_cast<uint8_t>(un(argb & 0xFF)));
+}
+
+void XournalView::finishColorPick(const xoj::util::Point<double>& layoutPos) {
+    cancelColorPick();
+    auto picked = sampleColorAt(layoutPos);
+    if (!picked) {
+        return;
+    }
+    Control* ctrl = getControl();
+    auto* actions = ctrl->getActionDatabase();
+    if (!actions->isActionEnabled(Action::TOOL_COLOR)) {
+        ctrl->selectTool(TOOL_PEN);  // The current tool has no color: pick it up with the pen
+    }
+    actions->fireChangeActionState(Action::TOOL_COLOR, *picked);
+    if (auto* overlay = ctrl->getWindow()->getToastOverlay()) {
+        char text[32];
+        g_snprintf(text, sizeof text, "#%02X%02X%02X", picked->red, picked->green, picked->blue);
+        std::string msg = std::string(_("Color picked")) + " " + text;
+        AdwToast* toast = adw_toast_new(msg.c_str());
+        adw_toast_set_timeout(toast, 2);
+        adw_toast_overlay_add_toast(overlay, toast);
+    }
+}
+
 auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
+    if (this->pickingColor && event.keyval == GDK_KEY_Escape) {
+        cancelColorPick();
+        return true;
+    }
     size_t p = getCurrentPage();
     if (p != npos && p < this->viewPages.size()) {
         auto& v = this->viewPages[p];

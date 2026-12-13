@@ -10,6 +10,7 @@
 
 #include "control/Control.h"  // for Control
 #include "control/actions/ActionDatabase.h"
+#include "control/ScrollHandler.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"  // for Settings
 #include "control/zoom/ZoomListener.h"  // for ZoomListener
@@ -30,6 +31,9 @@ namespace {
 /// Touchpad scrolling in surface units: distance that makes one zoom step with Ctrl held
 constexpr double SCROLL_PIXELS_PER_ZOOM_STEP = 40.0;
 constexpr int MAX_ZOOM_STEPS_PER_SCROLL_EVENT = 4;
+/// Touchpad scrolling in surface units: distance that flips one page in presentation mode
+constexpr double SCROLL_PIXELS_PER_PAGE_FLIP = 60.0;
+constexpr int MAX_PAGE_FLIPS_PER_SCROLL_EVENT = 2;
 }  // namespace
 
 auto ZoomControl::onScrolledWindowScroll(GtkEventControllerScroll* ctrl, double /*dx*/, double dy, ZoomControl* zoom)
@@ -65,7 +69,18 @@ auto ZoomControl::onScrolledWindowScroll(GtkEventControllerScroll* ctrl, double 
     }
     zoom->zoomScrollAccumulator.reset();
 
-    return zoom->isZoomPresentationMode() ? GDK_EVENT_STOP : GDK_EVENT_PROPAGATE;
+    if (zoom->isZoomPresentationMode()) {
+        // One page fills the window: the wheel (or two-finger swipe) flips pages instead of scrolling
+        const bool surfaceUnits = gtk_event_controller_scroll_get_unit(ctrl) == GDK_SCROLL_UNIT_SURFACE;
+        const int steps = zoom->presentationFlipAccumulator.add(surfaceUnits ? dy / SCROLL_PIXELS_PER_PAGE_FLIP : dy);
+        auto* scrollHandler = zoom->control->getScrollHandler();
+        for (int i = std::min(std::abs(steps), MAX_PAGE_FLIPS_PER_SCROLL_EVENT); i > 0; --i) {
+            steps < 0 ? scrollHandler->goToPreviousPage() : scrollHandler->goToNextPage();
+        }
+        return GDK_EVENT_STOP;
+    }
+    zoom->presentationFlipAccumulator.reset();
+    return GDK_EVENT_PROPAGATE;
 }
 
 void ZoomControl::cancelActiveTouchpadPinch() {

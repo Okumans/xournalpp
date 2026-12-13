@@ -219,6 +219,14 @@ void XournalppCursor::setIsLinkHighlighted(bool highlighted) {
     updateCursor();
 }
 
+void XournalppCursor::setPickingColor(bool picking) {
+    if (this->pickingColor == picking) {
+        return;
+    }
+    this->pickingColor = picking;
+    updateCursor();
+}
+
 void XournalppCursor::setInvisible(bool invisible) {
     if (this->invisible == invisible) {
         return;
@@ -246,6 +254,8 @@ void XournalppCursor::updateCursor() {
 
     if (this->busy) {
         setCursor(CRSR_BUSY);
+    } else if (this->pickingColor) {
+        setCursor(CRSR_TCROSS);
     } else {
         ToolHandler* handler = control->getToolHandler();
         ToolType type = handler->getToolType();

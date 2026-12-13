@@ -33,6 +33,7 @@ public:
     void setTemporaryHand(bool enabled);
     void setSmartSelectText(bool enabled);
     void setInvisible(bool invisible);
+    void setPickingColor(bool picking);
     bool isInvisible() const { return invisible; }
     void setInsidePage(bool insidePage);
     void setIsLinkHighlighted(bool higlighted);
@@ -65,6 +66,7 @@ private:
     bool temporaryHand = false;
     bool smartSelectText = false;
     bool invisible = false;
+    bool pickingColor = false;
     bool linkHighlighted = false;
 
     // One shot drawDir custom cursor -drawn instead of pen/stylus then cleared.

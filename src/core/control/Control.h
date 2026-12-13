@@ -175,6 +175,8 @@ public:
     void eraserTypeChanged() override;
 
     void selectTool(ToolType type);
+    /// Eyedropper: the next click on a page sets the tool color to the color rendered under the pointer
+    void beginColorPick();
     void selectDefaultTool();
 
     void fontChanged(const XojFont& font);  ///< Set the font after the user selected a font

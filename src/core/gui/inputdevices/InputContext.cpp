@@ -301,8 +301,27 @@ void InputContext::dispatchMotion(GtkEventController* controller, InputEvent eve
     dispatch(event);
 }
 
+/// Eyedropper mode: a press picks the color under the pointer (any button but the first cancels), the rest of
+/// the gesture is swallowed. Returns true when the event has been consumed.
+static bool handleColorPick(XournalView* view, InputEvent const& event) {
+    if (!view || !view->isPickingColor()) {
+        return false;
+    }
+    if (event.type == BUTTON_PRESS_EVENT) {
+        if (event.button <= 1) {
+            view->finishColorPick(event.relative);
+        } else {
+            view->cancelColorPick();
+        }
+    }
+    return true;
+}
+
 bool InputContext::dispatchStylusEvent(InputEvent const& event) {
     if (event.deviceClass == INPUT_DEVICE_IGNORE) {
+        return true;
+    }
+    if (handleColorPick(this->view, event)) {
         return true;
     }
     if (event.deviceClass == INPUT_DEVICE_MOUSE) {
@@ -318,6 +337,9 @@ bool InputContext::dispatchStylusEvent(InputEvent const& event) {
 }
 
 bool InputContext::dispatchMouseEvent(InputEvent const& event) {
+    if (event.deviceClass != INPUT_DEVICE_IGNORE && handleColorPick(this->view, event)) {
+        return true;
+    }
     if (event.deviceClass == INPUT_DEVICE_IGNORE) {
         return true;
     }
