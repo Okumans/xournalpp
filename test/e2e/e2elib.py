@@ -434,11 +434,13 @@ class Injector:
 # Session: private D-Bus + cage + capture
 # ----------------------------------------------------------------------------------------------------------------
 class Session:
-    def __init__(self, build_dir: Path, art_dir: Path, video=True, fps=20, renderer: str | None = None,
-                 inject: str | None = None):
+    def __init__(self, build_dir: Path, art_dir: Path, video: bool = True, fps: int = 20, renderer: str | None = None,
+                 inject: str | None = None, log_dir: Path | None = None):
         self.inject_bin = inject
         self.build_dir = Path(build_dir).resolve()
         self.art = Path(art_dir).resolve()
+        # per-session files (cage.log, raw video); several sessions can share one artifact dir by using distinct log dirs
+        self.log_dir = Path(log_dir).resolve() if log_dir else self.art
         self.video = video
         self.fps = fps
         self.renderer = renderer
@@ -463,6 +465,7 @@ class Session:
     # -- lifecycle ----------------------------------------------------------------------------------------------
     def start(self):
         self.art.mkdir(parents=True, exist_ok=True)
+        self.log_dir.mkdir(parents=True, exist_ok=True)
         # private session bus: no <servicedir>, so nothing (portals, keyrings, file managers...) is auto-activated
         conf = self.rt / "bus.conf"
         conf.write_text(
@@ -482,7 +485,7 @@ class Session:
         cenv = dict(self.base_env, WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1")
         if os.environ.get("XOPP_E2E_WLR_RENDERER"):
             cenv["WLR_RENDERER"] = os.environ["XOPP_E2E_WLR_RENDERER"]
-        self.cage_log = open(self.art / "cage.log", "wb")
+        self.cage_log = open(self.log_dir / "cage.log", "wb")
         cage = subprocess.Popen(["cage", "-d", "--", "sleep", "86400"], env=cenv, stdout=self.cage_log,
                                 stderr=subprocess.STDOUT)
         self.procs.append(cage)
@@ -490,7 +493,7 @@ class Session:
         t0 = time.monotonic()
         while not sock.exists():
             if cage.poll() is not None or time.monotonic() - t0 > 15:
-                raise RuntimeError("cage did not start; see " + str(self.art / "cage.log"))
+                raise RuntimeError("cage did not start; see " + str(self.log_dir / "cage.log"))
             time.sleep(0.05)
         self.base_env["WAYLAND_DISPLAY"] = "wayland-0"
         time.sleep(0.3)
@@ -500,7 +503,7 @@ class Session:
 
     def _start_capture(self):
         if self.video:
-            vpath = self.art / "e2e-raw.mp4"
+            vpath = self.log_dir / "e2e-raw.mp4"
             self.ffmpeg = subprocess.Popen(
                 ["ffmpeg", "-y", "-loglevel", "error", "-use_wallclock_as_timestamps", "1", "-f", "image2pipe",
                  "-c:v", "ppm", "-i", "-", "-vf", f"fps={self.fps},format=yuv420p", "-c:v", "libx264", "-preset",
