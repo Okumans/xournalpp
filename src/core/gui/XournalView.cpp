@@ -862,7 +862,12 @@ void XournalView::scrollTo(size_t pageNo, XojPdfRectangle rect) {
         height = round_cast<int>((rect.y2 - rect.y1) * zoom);
     }
 
-    layout->ensureRectIsVisible(x, y, width, height);
+    if (control->getSettings()->isPresentationMode() && rect.x2 == -1 && rect.y2 == -1) {
+        // Presentation: the page sits in the exact center of the window, never glued to the top or bottom edge
+        layout->centerRectInView(x, y, width, height);
+    } else {
+        layout->ensureRectIsVisible(x, y, width, height);
+    }
 
     // Select the page
     control->firePageSelected(pageNo);

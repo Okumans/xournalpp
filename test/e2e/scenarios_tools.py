@@ -2,6 +2,8 @@
 import time
 from collections.abc import Sequence
 
+import numpy as np
+
 from e2elib import (Doc, StrokeSpec, T, count_color, region, scenario)
 
 PEN_LINE = [(300, 200), (420, 230), (540, 200), (660, 260)]   # page pt coordinates (page is 800x480 at 1:1)
@@ -481,12 +483,24 @@ def view_presentation(t: T) -> None:
     # canvas background (a darker grey than the page) on a page-height window, so look for blue-free, page-free rows
     t.check(count_color(t.frame(), (0, 0, 255), tol=60) < 500, "page two is not drawn next to page one", "")
     t.check(dominant() == "red", "presentation starts on page one", dominant())
+
+    def gaps() -> tuple[int, int]:
+        f = t.frame()
+        rows = np.nonzero((f[:, 1000].astype(int) > 250).all(axis=1))[0]
+        return int(rows[0]), int(f.shape[0] - 1 - rows[-1])
+
+    top, bottom = gaps()
+    t.check(abs(top - bottom) <= 2, "page one is vertically centered", f"top={top} bottom={bottom}")
     t.scroll(dy=1)
     t.settle(timeout=2, quiet=0.3)
     t.check(dominant() == "blue", "wheel down flips to page two", dominant())
+    top, bottom = gaps()
+    t.check(abs(top - bottom) <= 2, "page two is vertically centered too", f"top={top} bottom={bottom}")
     t.scroll(dy=-1)
     t.settle(timeout=2, quiet=0.3)
     t.check(dominant() == "red", "wheel up flips back to page one", dominant())
+    top, bottom = gaps()
+    t.check(abs(top - bottom) <= 2, "page one stays centered after coming back", f"top={top} bottom={bottom}")
 
 
 @scenario("tools.pick_color_alt", "tools")

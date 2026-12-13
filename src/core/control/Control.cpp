@@ -1038,6 +1038,14 @@ void Control::setViewPresentationMode(bool enabled) {
     zoom->setZoomPresentationMode(enabled);
     settings->setPresentationMode(enabled);
 
+    // The layout's vertical padding depends on the mode: recompute it and center the presented page
+    if (auto* xournal = win->getXournal()) {
+        xournal->layoutPages();
+        if (enabled) {
+            xournal->scrollTo(xournal->getCurrentPage());
+        }
+    }
+
     // Presentation shows nothing but the page: no header bar, palette, sidebar or status line
     if (GtkWidget* status = win->get("statusLine")) {
         gtk_widget_set_visible(status, !enabled);

@@ -398,7 +398,11 @@ void Layout::recomputeCenteringPaddingUnsafe(int allocWidth, int allocHeight) {
         pc.horizontalCenteringPadding = 0;
     }
 
-    if (int h = getMinimalPixelHeightUnsafe(); h < allocHeight) {
+    if (view->getControl()->getSettings()->isPresentationMode()) {
+        // Presentation shows one page at a time: leave half a window of room above the first and below the last
+        // page, so that every page can be scrolled to the exact vertical center of the window
+        pc.verticalCenteringPadding = allocHeight / 2;
+    } else if (int h = getMinimalPixelHeightUnsafe(); h < allocHeight) {
         // We have more space than needed: add padding to center the content
         pc.verticalCenteringPadding = (allocHeight - h) / 2;
     } else {
@@ -492,6 +496,19 @@ void Layout::ensureRectIsVisible(int x, int y, int width, int height) {
     gtk_adjustment_clamp_page(scrollHandling->getVertical(), y - 5, y + height + 10);
     if (delayUpdate == DelayStatus::MUST_RUN_AFTER) {
         // At least one of the two values really was changed. Update
+        afterMove(this, this->view->getWidget());
+    }
+    this->delayUpdate = DelayStatus::NO_DELAY;
+}
+
+void Layout::centerRectInView(int x, int y, int width, int height) {
+    // We delay the update to avoid calling updateVisibility() twice. Values are clamped by the adjustments.
+    this->delayUpdate = DelayStatus::DELAY;
+    auto* hadj = scrollHandling->getHorizontal();
+    auto* vadj = scrollHandling->getVertical();
+    gtk_adjustment_set_value(hadj, x + width / 2.0 - gtk_adjustment_get_page_size(hadj) / 2.0);
+    gtk_adjustment_set_value(vadj, y + height / 2.0 - gtk_adjustment_get_page_size(vadj) / 2.0);
+    if (delayUpdate == DelayStatus::MUST_RUN_AFTER) {
         afterMove(this, this->view->getWidget());
     }
     this->delayUpdate = DelayStatus::NO_DELAY;

@@ -277,6 +277,10 @@ static void gtk_xournal_size_allocate(GtkWidget* widget, int width, int height, 
 
     if (auto* layout = gtk_xournal_get_layout(widget); layout && xournal->view) {
         layout->recomputeCenteringPadding(width, height);
+        if (xournal->view->getControl()->getSettings()->isPresentationMode()) {
+            // Keep the presented page in the exact center when the window is resized
+            xournal->view->scrollTo(xournal->view->getCurrentPage());
+        }
     }
 }
 

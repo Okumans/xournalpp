@@ -65,6 +65,8 @@ public:
      *         then only its top left corner will be visible
      */
     void ensureRectIsVisible(int x, int y, int width, int height);
+    /// Scrolls so that the given rectangle is centered in the viewport (as far as the scroll range allows)
+    void centerRectInView(int x, int y, int width, int height);
 
     /// Returns the height of the entire Layout - including centering padding
     int getTotalPixelHeight() const;
