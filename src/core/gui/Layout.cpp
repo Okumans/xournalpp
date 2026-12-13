@@ -375,7 +375,8 @@ void Layout::computePrecalculated() {
     }
 
     pc.paddingLeft = XOURNAL_PADDING + leftInset;
-    pc.paddingRight = XOURNAL_PADDING;
+    // Reserve the floating palette's strip on both sides so the pages sit exactly centered in the window
+    pc.paddingRight = XOURNAL_PADDING + leftInset;
     if (settings->getUnlimitedScrolling()) {
         pc.paddingLeft += round_cast<int>(gtk_adjustment_get_page_size(scrollHandling->getHorizontal()));
         pc.paddingRight = pc.paddingLeft;
@@ -390,10 +391,9 @@ void Layout::computePrecalculated() {
 
 void Layout::recomputeCenteringPaddingUnsafe(int allocWidth, int allocHeight) {
     if (int w = getMinimalPixelWidthUnsafe(); w < allocWidth) {
-        // We have more space than needed: add padding to center the content. paddingLeft already reserves the
-        // floating palette's strip (leftInset); center the pages in the whole canvas and only push them right as far
-        // as needed to clear the palette, instead of centering them in the area right of it.
-        pc.horizontalCenteringPadding = std::max(0, (allocWidth - w - leftInset) / 2);
+        // We have more space than needed: add padding to center the content. Both paddings reserve the floating
+        // palette's strip (leftInset), so the pages are centered in the whole window.
+        pc.horizontalCenteringPadding = (allocWidth - w) / 2;
     } else {
         pc.horizontalCenteringPadding = 0;
     }
