@@ -148,7 +148,7 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
         GtkEventController* keys = gtk_event_controller_key_new();
         gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_BUBBLE);
         g_signal_connect(keys, "key-pressed",
-                         G_CALLBACK(+[](GtkEventControllerKey*, guint keyval, guint, GdkModifierType state,
+                         G_CALLBACK(+[](GtkEventControllerKey*, guint keyval, guint keycode, GdkModifierType state,
                                         gpointer self) -> gboolean {
                              auto* win = static_cast<MainWindow*>(self);
                              if (!win->focusIsOnToolChrome()) {
@@ -166,7 +166,7 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
                                  win->focusCanvas();
                                  return true;
                              }
-                             if (xoj::keys::handleBareKey(win->control, keyval, state, true)) {
+                             if (xoj::keys::handleBareKey(win->control, keyval, state, true, keycode)) {
                                  win->focusCanvas();
                                  return true;
                              }

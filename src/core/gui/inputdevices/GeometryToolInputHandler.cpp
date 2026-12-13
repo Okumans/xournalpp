@@ -45,7 +45,7 @@ auto GeometryToolInputHandler::handle(InputEvent const& event) -> bool {
     }
     const auto device = event.deviceClass;
     if ((device == INPUT_DEVICE_MOUSE && isBlocked[InputContext::DeviceType::MOUSE]) ||
-        (device == INPUT_DEVICE_PEN && isBlocked[InputContext::DeviceType::STYLUS]) ||
+        ((device == INPUT_DEVICE_PEN || device == INPUT_DEVICE_ERASER) && isBlocked[InputContext::DeviceType::STYLUS]) ||
         (device == INPUT_DEVICE_TOUCHSCREEN && isBlocked[InputContext::DeviceType::TOUCHSCREEN])) {
         return false;  // don't intervene
     }
@@ -56,6 +56,10 @@ auto GeometryToolInputHandler::handle(InputEvent const& event) -> bool {
         case INPUT_DEVICE_PEN:
         case INPUT_DEVICE_MOUSE:
             return this->handlePointer(event);
+        case INPUT_DEVICE_ERASER:
+        case INPUT_DEVICE_IGNORE:
+            // The eraser end and disabled devices have no role on the geometry tool: let the regular tool handle them
+            return false;
         default:
             g_warning("Device class %d not handled by geometry tool", event.deviceClass);
             return false;

@@ -484,7 +484,8 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
 
     // Use the physical modifiers here so a consumed Shift/AltGr cannot trigger bare tool keys.
     const auto modifiers = event.sourceEvent ? gdk_event_get_modifier_state(event.sourceEvent) : state;
-    if (xoj::keys::handleBareKey(control, keyval, modifiers)) {
+    if (xoj::keys::handleBareKey(control, keyval, modifiers, false,
+                                 event.sourceEvent ? gdk_key_event_get_keycode(event.sourceEvent) : 0)) {
         return true;
     }
 
