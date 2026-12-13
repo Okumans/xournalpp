@@ -307,6 +307,9 @@ private:
     size_t pdfLinkCachePage = static_cast<size_t>(-1);
     bool pdfLinkCacheValid = false;
     bool pdfLinkHovered = false;
+    /// The hovered PDF link's area (page coordinates), highlighted on the page
+    std::optional<xoj::util::Rectangle<double>> pdfLinkHoverRect;
+    void setPdfLinkHoverRect(std::optional<xoj::util::Rectangle<double>> rect);
     /// A press that may follow a PDF link on release: a click (no drag, no scroll) with a link-friendly tool, or a
     /// Ctrl+click with any tool (then the press is consumed and no stroke is started).
     struct PdfLinkPress {

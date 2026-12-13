@@ -1097,6 +1097,9 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
         const bool click = std::hypot(pos.x - press->x, pos.y - press->y) < 5.0 &&
                            std::abs(gtk_adjustment_get_value(scroll->getHorizontal()) - press->scrollX) < 1.0 &&
                            std::abs(gtk_adjustment_get_value(scroll->getVertical()) - press->scrollY) < 1.0;
+        if (click) {
+            clearPdfLinkHover();  // the view is about to move away from it
+        }
         if (press->consumed) {
             if (click) {
                 followPdfLink(control, *press->link.dest);
@@ -1536,7 +1539,26 @@ auto XojPageView::pdfLinkAt(double x, double y) -> std::optional<PdfLinkHit> {
     return std::nullopt;
 }
 
+void XojPageView::setPdfLinkHoverRect(std::optional<xoj::util::Rectangle<double>> rect) {
+    if (rect == this->pdfLinkHoverRect) {
+        return;
+    }
+    auto flag = [this](const xoj::util::Rectangle<double>& r) {
+        Range dirty(r);
+        dirty.addPadding(4 / getZoom());
+        flagDirtyRegion(dirty);
+    };
+    if (this->pdfLinkHoverRect) {
+        flag(*this->pdfLinkHoverRect);
+    }
+    this->pdfLinkHoverRect = rect;
+    if (rect) {
+        flag(*rect);
+    }
+}
+
 void XojPageView::clearPdfLinkHover() {
+    setPdfLinkHoverRect(std::nullopt);
     if (!this->pdfLinkHovered) {
         return;
     }
@@ -1558,6 +1580,7 @@ void XojPageView::updatePdfLinkHover(const PositionInputData& pos) {
     }
     this->pdfLinkHovered = true;
     this->xournal->getCursor()->setIsLinkHighlighted(true);
+    setPdfLinkHoverRect(xoj::util::Rectangle<double>(hit->x1, hit->y1, hit->x2 - hit->x1, hit->y2 - hit->y1));
     std::string tip = pdfLinkTooltip(*hit->dest, this->xournal->getControl()->getDocument());
     if (!followsPdfLinksOnClick(tt)) {
         // Only Ctrl is down here: a plain click draws, so say how to follow the link
@@ -1616,6 +1639,33 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
         cairo_rectangle(cr, bounds.x - 1.0 / zoom, bounds.y - 1.0 / zoom, bounds.width + 2.0 / zoom,
                         bounds.height + 2.0 / zoom);
         cairo_stroke(cr);
+    }
+
+    if (pdfLinkHoverRect && !currentSequenceDeviceId) {
+        // Hovered PDF link: a light tint of the selection colour with an underline, like a link on a web page
+        const auto& r = *pdfLinkHoverRect;
+        auto color = getSelectionColor();
+        const double pad = 2.0 / zoom;
+        const double x = r.x - pad, y = r.y - pad, w = r.width + 2 * pad, h = r.height + 2 * pad;
+        const double rad = std::min({3.0 / zoom, w / 2, h / 2});
+        cairo_save(cr);
+        cairo_set_dash(cr, nullptr, 0, 0);
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, x + w - rad, y + rad, rad, -M_PI / 2, 0);
+        cairo_arc(cr, x + w - rad, y + h - rad, rad, 0, M_PI / 2);
+        cairo_arc(cr, x + rad, y + h - rad, rad, M_PI / 2, M_PI);
+        cairo_arc(cr, x + rad, y + rad, rad, M_PI, 3 * M_PI / 2);
+        cairo_close_path(cr);
+        color.alpha = 0.14f;
+        gdk_cairo_set_source_rgba(cr, &color);
+        cairo_fill(cr);
+        color.alpha = 0.85f;
+        gdk_cairo_set_source_rgba(cr, &color);
+        cairo_set_line_width(cr, 1.5 / zoom);
+        cairo_move_to(cr, x + rad, y + h - 0.75 / zoom);
+        cairo_line_to(cr, x + w - rad, y + h - 0.75 / zoom);
+        cairo_stroke(cr);
+        cairo_restore(cr);
     }
 
     return true;

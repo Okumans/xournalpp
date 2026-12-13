@@ -88,6 +88,15 @@ def hand_click_follows_and_back(t):
     near = (slice(y + 20, y + 90), slice(max(0, x - 150), x + 250))  # below the pointer: tooltip, not cursor
     t.check(frame_diff(home[near], hover[near]) > 300, "hovering a link shows where it goes",
             str(frame_diff(home[near], hover[near])))
+    # the hovered link is highlighted: its area (here the title, white around black text) gets tinted
+    t.move(*t.pt(URI_SPOT[0], URI_SPOT[1]))
+    time.sleep(0.1)
+    t.move(*t.pt(URI_SPOT[0] + 3, URI_SPOT[1]))
+    uri_hover = t.settle(timeout=2, quiet=0.3)
+    t.snap("hover-uri", uri_hover)
+    lx0, ly0 = t.pt(330, 55)                     # inside the title link, right of the text (white page)
+    tint = uri_hover[ly0:ly0 + 20, lx0:lx0 + 40].reshape(-1, 3).mean(axis=0)
+    t.check(tint.min() < 245, "the hovered link's area is highlighted", str(tint))
     t.click(*t.pt(*INTERNAL))
     t.park_pointer()
     jumped = t.settle(timeout=3, quiet=0.4)
