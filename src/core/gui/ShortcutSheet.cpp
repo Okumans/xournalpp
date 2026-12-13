@@ -15,22 +15,7 @@
 namespace {
 constexpr const char* SEARCH_KEY = "xopp-shortcut-search";
 
-struct Row {
-    std::vector<std::string> keys;
-    std::string description;
-};
-
-struct Group {
-    std::string title;
-    std::vector<Row> rows;
-};
-
-auto splitKeyLabel(const std::string& label) -> std::vector<std::string> {
-    // Bare-key labels are short and literal ("P", "1–0", "[ ]"); keep them as a single cap.
-    return {label};
-}
-
-auto buildGroup(const Group& g) -> GtkWidget* {
+auto buildGroup(const ShortcutGroup& g) -> GtkWidget* {
     GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_widget_set_margin_start(box, 12);
     gtk_widget_set_margin_end(box, 12);
@@ -148,15 +133,11 @@ void ShortcutSheet::open() {
     gtk_widget_grab_focus(entry);
 }
 
-void ShortcutSheet::rebuild() {
-    while (GtkWidget* child = gtk_widget_get_first_child(flow)) {
-        gtk_flow_box_remove(GTK_FLOW_BOX(flow), child);
-    }
-
-    std::vector<Group> groups;
+std::vector<ShortcutGroup> collectShortcutGroups(GtkApplication* app, GMenuModel* model) {
+    std::vector<ShortcutGroup> groups;
     // Groups with the same title (bare-key "Tools" and the "Tools" menu) share one heading.
     std::map<std::string, size_t> byTitle;
-    auto groupFor = [&](const std::string& title) -> Group& {
+    auto groupFor = [&](const std::string& title) -> ShortcutGroup& {
         auto it = byTitle.find(title);
         if (it == byTitle.end()) {
             it = byTitle.emplace(title, groups.size()).first;
@@ -165,41 +146,21 @@ void ShortcutSheet::rebuild() {
         return groups[it->second];
     };
 
-    std::vector<Row> windowExtras;  // bare keys about the window itself join the Window group
-    for (const auto& b: xoj::keys::bareKeyBindings()) {
-        std::string g = b.group ? b.group : _("Keys");
-        if (g == "Help" || g == _("Help")) {
-            windowExtras.push_back({splitKeyLabel(b.keyLabel), b.description});
-            continue;
+    for (const auto& e: xoj::keys::sheetEntries()) {
+        // Bare keys and Esc are literal key caps; the rest shows the accelerators registered on the application.
+        // Both are groups of the registry: nothing here depends on a particular key or group.
+        ShortcutGroup& group = groupFor(e.group);
+        if (e.keyLabel) {
+            group.rows.push_back({{e.keyLabel}, e.description});
+        } else if (auto keys = xoj::menu::acceleratorKeys(app, e.action); !keys.empty()) {
+            group.rows.push_back({std::move(keys), e.description});
         }
-        groupFor(g).rows.push_back({splitKeyLabel(b.keyLabel), b.description});
-    }
-
-    GtkApplication* app = gtk_window_get_application(window);
-    {
-        // Labels come from the accelerators actually registered on the application.
-        Group& winGroup = groupFor(_("Window"));
-        auto addAccelRow = [&](const char* action, const char* description) {
-            if (auto keys = xoj::menu::acceleratorKeys(app, action); !keys.empty()) {
-                winGroup.rows.push_back({std::move(keys), description});
-            }
-        };
-        addAccelRow("win.command-palette", _("Command palette"));
-        addAccelRow("win.show-shortcuts", _("Keyboard shortcuts"));
-        for (auto& r: windowExtras) {
-            if (r.keys == std::vector<std::string>{"?"}) {
-                r.description = _("Keyboard shortcuts (outside text)");
-            }
-            winGroup.rows.push_back(std::move(r));
-        }
-        addAccelRow("win.main-menu", _("Main menu"));
-        winGroup.rows.push_back({{"Esc"}, _("Close popover or finish editing")});
     }
 
     // One group per top-level menu, holding the commands that have an accelerator.
-    for (const auto& cmd: xoj::menu::collectMenuCommands(model ? model() : nullptr)) {
-        if (cmd.action == "win.command-palette" || cmd.action == "win.show-shortcuts") {
-            continue;
+    for (const auto& cmd: xoj::menu::collectMenuCommands(model)) {
+        if (xoj::keys::isSheetAction(cmd.action)) {
+            continue;  // already listed by the registry, with its own description
         }
         auto keys = xoj::menu::acceleratorKeys(app, cmd.detailedAction);
         if (keys.empty()) {
@@ -212,10 +173,16 @@ void ShortcutSheet::rebuild() {
         groupFor(top).rows.push_back({std::move(keys), cmd.label});
     }
 
-    for (const auto& g: groups) {
-        if (!g.rows.empty()) {
-            gtk_flow_box_append(GTK_FLOW_BOX(flow), buildGroup(g));
-        }
+    std::erase_if(groups, [](const ShortcutGroup& g) { return g.rows.empty(); });
+    return groups;
+}
+
+void ShortcutSheet::rebuild() {
+    while (GtkWidget* child = gtk_widget_get_first_child(flow)) {
+        gtk_flow_box_remove(GTK_FLOW_BOX(flow), child);
+    }
+    for (const auto& g: collectShortcutGroups(gtk_window_get_application(window), model ? model() : nullptr)) {
+        gtk_flow_box_append(GTK_FLOW_BOX(flow), buildGroup(g));
     }
 }
 
