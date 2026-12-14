@@ -15,6 +15,14 @@ SidebarPreviewPageEntry::SidebarPreviewPageEntry(SidebarPreviewPages* sidebar, c
     }
 }
 
+void SidebarPreviewPageEntry::updateSize() {
+    SidebarPreviewBaseEntry::updateSize();
+    if (sidebar->getControl()->getSettings()->getSidebarNumberingStyle() ==
+        SidebarNumberingStyle::NUMBER_BELOW_PREVIEW) {
+        gtk_widget_set_size_request(this->button.get(), imageWidth, imageHeight + PagePreviewDecoration::MARGIN_BOTTOM);
+    }
+}
+
 SidebarPreviewPageEntry::~SidebarPreviewPageEntry() {
     GtkWidget* w = this->getWidget();
     gtk_fixed_remove(GTK_FIXED(gtk_widget_get_parent(w)), w);

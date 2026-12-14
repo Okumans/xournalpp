@@ -21,6 +21,7 @@
 #include "model/DocumentChangeType.h"         // for DocumentChangeType
 #include "util/Util.h"
 #include "util/raii/GObjectSPtr.h"
+#include "util/raii/GSourceURef.h"
 
 class PdfCache;
 class SidebarLayout;
@@ -66,6 +67,9 @@ public:
      */
     PdfCache* getCache();
 
+    /// True only when this sidebar page is enabled and mapped on screen (false when hidden in AdwOverlaySplitView).
+    bool isDisplayed() const;
+
 public:
     // DocumentListener interface (only the part handled by SidebarPreviewBase)
     void documentChanged(DocumentChangeType type) override;
@@ -73,10 +77,9 @@ public:
     void pageDeleted(size_t page) override;
 
 protected:
-    /**
-     * Timeout callback to scroll to a page
-     */
-    static bool scrollToPreview(SidebarPreviewBase* sidebar);
+    static bool scrollToPreviewCallback(SidebarPreviewBase* sidebar);
+    bool tryScrollToPreview();
+    void requestScrollToPreview();
 
     /// The width of the sidebar has changed
     void newWidth(double width);
@@ -88,6 +91,8 @@ public:
     void openPreviewContextMenu(GtkWidget* sourceWidget, double x, double y);
 
 private:
+    static void onMapped(GtkWidget*, SidebarPreviewBase* self);
+
     /**
      * The Zoom of the previews
      */
@@ -100,6 +105,12 @@ private:
      * For preview rendering
      */
     std::unique_ptr<PdfCache> cache;
+
+    xoj::util::GSourceURef scrollIdle;
+    bool pendingScrollToSelected = false;
+    bool scrollRetryUsed = false;
+    gulong mapSignalId = 0;
+    gulong adjPageSizeSignalId = 0;
 
 protected:
     /// The scrollable area with the miniatures

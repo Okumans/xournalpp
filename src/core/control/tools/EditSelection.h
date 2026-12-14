@@ -28,6 +28,7 @@
 #include "util/Color.h"                      // for Color
 #include "util/PointerContainerView.h"       // for PointerContainerView
 #include "util/Point.h"
+#include "util/Range.h"
 #include "util/Rectangle.h"                  // for Rectangle
 #include "util/raii/GSourceURef.h"           // for GSourceURef
 #include "util/serializing/Serializable.h"   // for Serializable
@@ -258,12 +259,16 @@ public:
      */
     void paint(cairo_t* cr, double zoom);
     void invalidateRenderBuffer();
+    bool hasPendingRescale() const;
 
     /**
      * Gets the selection's bounding box in view coordinates. This takes document zoom
      * and selection rotation into account.
      */
     auto getBoundingBoxInView() const -> xoj::util::Rectangle<double>;
+
+    /// Selection bounding box including interactive handles and antialias padding, in layout pixel coordinates.
+    auto getPaintBoundsInView() const -> Range;
 
     /**
      * If the selection is outside the visible area correct the coordinates

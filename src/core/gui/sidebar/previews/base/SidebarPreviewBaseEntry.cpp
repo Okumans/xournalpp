@@ -1,5 +1,8 @@
 #include "SidebarPreviewBaseEntry.h"
 
+#include <algorithm>  // for max, min
+#include <optional>   // for optional
+
 #include <gdk/gdk.h>      // for GdkEvent, GDK_BUTTON_PRESS
 #include <glib-object.h>  // for G_CALLBACK, g_object_ref
 #include <gtk/gtk.h>      //
@@ -71,9 +74,32 @@ SidebarPreviewBaseEntry::SidebarPreviewBaseEntry(SidebarPreviewBase* sidebar, co
                      }),
                      this);
     gtk_widget_add_controller(this->button.get(), GTK_EVENT_CONTROLLER(rightClick));
+
+    this->scaleNotifyId = g_signal_connect(
+            this->button.get(), "notify::scale-factor",
+            G_CALLBACK(+[](GObject* obj, GParamSpec*, gpointer self) {
+                auto* entry = static_cast<SidebarPreviewBaseEntry*>(self);
+                if (!gtk_widget_get_root(GTK_WIDGET(obj))) {
+                    return;
+                }
+                const int newScale = std::max(1, gtk_widget_get_scale_factor(GTK_WIDGET(obj)));
+                if (newScale != entry->DPIscaling) {
+                    entry->DPIscaling = newScale;
+                    {
+                        std::lock_guard lock(entry->drawingMutex);
+                        entry->buffer.reset();
+                    }
+                    entry->repaint();
+                }
+            }),
+            this);
 }
 
 SidebarPreviewBaseEntry::~SidebarPreviewBaseEntry() {
+    if (this->scaleNotifyId != 0 && this->button) {
+        g_signal_handler_disconnect(this->button.get(), this->scaleNotifyId);
+        this->scaleNotifyId = 0;
+    }
     this->sidebar->getControl()->getScheduler()->removeSidebar(this);
 }
 
@@ -91,10 +117,29 @@ void SidebarPreviewBaseEntry::setSelected(bool selected) {
     gtk_widget_queue_draw(this->button.get());
 }
 
-void SidebarPreviewBaseEntry::repaint() { sidebar->getControl()->getScheduler()->addRepaintSidebar(this); }
+void SidebarPreviewBaseEntry::repaint() {
+    if (!this->sidebar->isDisplayed()) {
+        this->needsRepaint = true;
+        return;
+    }
+    this->needsRepaint = false;
+    sidebar->getControl()->getScheduler()->addRepaintSidebar(this);
+}
+
+void SidebarPreviewBaseEntry::repaintIfDirty() {
+    if (this->needsRepaint) {
+        this->repaint();
+    }
+}
 
 void SidebarPreviewBaseEntry::drawLoadingPage() {
-    this->buffer.reset(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, imageWidth, imageHeight), xoj::util::adopt);
+    const int w = std::max(1, this->imageWidth);
+    const int h = std::max(1, this->imageHeight);
+    const int scale = std::max(1, this->DPIscaling);
+    this->buffer.reset(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w * scale, h * scale), xoj::util::adopt);
+    cairo_surface_set_device_scale(this->buffer.get(), scale, scale);
+    this->bufferDpiScale = scale;
+    this->bufferRecolor.reset();
 
     double zoom = sidebar->getZoom();
 
@@ -116,6 +161,7 @@ void SidebarPreviewBaseEntry::drawLoadingPage() {
     cairo_move_to(cr2, (page->getWidth() - ex.width) / 2 - ex.x_bearing,
                   (page->getHeight() - ex.height) / 2 - ex.y_bearing);
     cairo_text_path(cr2, txtLoading);
+    cairo_fill(cr2);
 
     cairo_destroy(cr2);
 }
@@ -123,6 +169,11 @@ void SidebarPreviewBaseEntry::drawLoadingPage() {
 void SidebarPreviewBaseEntry::paint(cairo_t* cr) {
     double height = page->getHeight() * sidebar->getZoom();
     double width = page->getWidth() * sidebar->getZoom();
+
+    const int currentScale = std::max(1, gtk_widget_get_scale_factor(this->button.get()));
+    if (currentScale != this->DPIscaling) {
+        this->DPIscaling = currentScale;
+    }
 
     if (this->selected) {
         Shadow::drawShadow(cr, Shadow::getShadowTopLeftSize(), Shadow::getShadowTopLeftSize(),
@@ -142,38 +193,42 @@ void SidebarPreviewBaseEntry::paint(cairo_t* cr) {
                            round_cast<int>(width), round_cast<int>(height));
     }
 
-    this->drawingMutex.lock();
+    const auto& recolorParams = sidebar->getControl()->getSettings()->getRecolorParameters();
+    const auto targetRecolor =
+            recolorParams.recolorizeSidebarMiniatures ? std::make_optional(recolorParams.recolor) : std::nullopt;
 
     bool doRepaint = false;
-    if (!this->buffer) {
-        drawLoadingPage();
-        doRepaint = true;
+    bool needsInlineRecolorFallback = false;
+    {
+        std::lock_guard lock(this->drawingMutex);
+        if (!this->buffer) {
+            drawLoadingPage();
+            doRepaint = true;
+        } else if (this->needsRepaint || this->bufferDpiScale != this->DPIscaling ||
+                   this->bufferRecolor != targetRecolor) {
+            doRepaint = true;
+        }
+
+        needsInlineRecolorFallback = targetRecolor.has_value() && !this->bufferRecolor.has_value();
+        cairo_set_source_surface(cr, this->buffer.get(), 0, 0);
+        cairo_paint(cr);
     }
 
-    cairo_set_source_surface(cr, this->buffer.get(), 0, 0);
-    cairo_paint(cr);
-
-    this->drawingMutex.unlock();
-
-    const auto& recolorParams = sidebar->getControl()->getSettings()->getRecolorParameters();
-    auto recolor = recolorParams.recolorizeSidebarMiniatures ? std::make_optional(recolorParams.recolor) : std::nullopt;
-
-    if (recolor) {
-        // encapsulate in save/restore to limit the scope of the clip operation
+    if (needsInlineRecolorFallback) {
+        // Fallback while waiting for the background PreviewJob to deliver a pre-recolored buffer
         xoj::util::CairoSaveGuard const saveGuard(cr);
         cairo_rectangle(cr, Shadow::getShadowTopLeftSize() + 2, Shadow::getShadowTopLeftSize() + 2, width, height);
-        // constrain the area which is painted on
         cairo_clip(cr);
-        recolor->recolorCurrentCairoRegion(cr);
+        targetRecolor->recolorCurrentCairoRegion(cr);
     }
 
     if (doRepaint) {
-        repaint();
+        this->repaint();
     }
 }
 
 void SidebarPreviewBaseEntry::updateSize() {
-    this->DPIscaling = gtk_widget_get_scale_factor(this->button.get());
+    this->DPIscaling = std::max(1, gtk_widget_get_scale_factor(this->button.get()));
 
     const int shadowPadding = Shadow::getShadowBottomRightSize() + Shadow::getShadowTopLeftSize() + 4;
     // To avoid having a black line, we use floor rather than ceil

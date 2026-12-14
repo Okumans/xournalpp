@@ -104,13 +104,16 @@ void Sidebar::setSelectedTab(size_t tab) {
         i++;
     }
     if (this->visibleTab) {
-        g_idle_add(
+        this->layoutIdle = g_idle_add(
                 [](gpointer data) -> gboolean {
-                    Sidebar* sidebar = static_cast<Sidebar*>(data);
+                    auto* sidebar = static_cast<Sidebar*>(data);
+                    sidebar->layoutIdle.consume();
                     sidebar->layout();
                     return G_SOURCE_REMOVE;
                 },
                 this);
+    } else {
+        this->layoutIdle.cancel();
     }
 }
 

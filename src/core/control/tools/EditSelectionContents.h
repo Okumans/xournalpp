@@ -26,6 +26,7 @@
 #include "util/Color.h"                      // for Color
 #include "util/PointerContainerView.h"       // for PointerContainerView
 #include "util/Rectangle.h"                  // for Rectangle
+#include "util/raii/GSourceURef.h"           // for GSourceURef
 #include "util/serializing/Serializable.h"   // for Serializable
 
 #include "CursorSelectionType.h"  // for CursorSelectionType
@@ -118,6 +119,7 @@ public:
      */
     void paint(cairo_t* cr, double x, double y, double rotation, double width, double height, double zoom);
     void invalidateRenderBuffer();
+    bool hasPendingRescale() const { return static_cast<bool>(this->rescaleId); }
 
     /// Applies the transformation to the selected elements, empties the selection and return the modified elements
     InsertionOrder makeMoveEffective(const xoj::util::Rectangle<double>& bounds,
@@ -208,11 +210,13 @@ private:
      * The rendered elements
      */
     cairo_surface_t* crBuffer = nullptr;
+    bool bufferMirroredX = false;
+    bool bufferMirroredY = false;
 
     /**
      * The source id for the rescaling task
      */
-    guint rescaleId = 0;
+    xoj::util::GSourceURef rescaleId;
 
     /**
      * Source Page for Undo operations

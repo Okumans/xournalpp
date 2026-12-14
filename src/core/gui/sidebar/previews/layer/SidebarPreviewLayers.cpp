@@ -123,7 +123,7 @@ void SidebarPreviewLayers::updateSelectedLayer() {
     if (this->selectedEntry != npos && this->selectedEntry < this->previews.size()) {
         auto& p = this->previews[this->selectedEntry];
         p->setSelected(true);
-        scrollToPreview(this);
+        requestScrollToPreview();
     }
 }
 

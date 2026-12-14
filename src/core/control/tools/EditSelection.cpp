@@ -1035,6 +1035,31 @@ auto EditSelection::getBoundingBoxInView() const -> Rectangle<double> {
     return {viewpos.x + minx * zoom, viewpos.y + miny * zoom, w * zoom, h * zoom};
 }
 
+auto EditSelection::getPaintBoundsInView() const -> Range {
+    const auto viewpos = this->view->getPixelPosition();
+    const double zoom = this->view->getXournal()->getZoom();
+
+    const double left = std::min(this->x, this->x + this->width) * zoom - (DELETE_PADDING + this->btnWidth * 1.5 + 4.0);
+    const double right =
+            std::max(this->x, this->x + this->width) * zoom + (ROTATE_PADDING + this->btnWidth * 1.5 + 4.0);
+    const double top = std::min(this->y, this->y + this->height) * zoom - (this->btnWidth * 0.5 + 4.0);
+    const double bottom = std::max(this->y, this->y + this->height) * zoom + (this->btnWidth * 0.5 + 4.0);
+
+    const double rx = (this->snappedBounds.x + this->snappedBounds.width / 2.0) * zoom;
+    const double ry = (this->snappedBounds.y + this->snappedBounds.height / 2.0) * zoom;
+    const double cosA = std::cos(this->rotation);
+    const double sinA = std::sin(this->rotation);
+
+    Range rg;
+    const std::array<std::pair<double, double>, 4> corners{{{left, top}, {right, top}, {right, bottom}, {left, bottom}}};
+    for (const auto& [cx, cy]: corners) {
+        const double dx = cx - rx;
+        const double dy = cy - ry;
+        rg.addPoint(viewpos.x + rx + dx * cosA - dy * sinA, viewpos.y + ry + dx * sinA + dy * cosA);
+    }
+    return rg;
+}
+
 void EditSelection::ensureWithinVisibleArea() {
     const Rectangle<double> viewRect = this->getBoundingBoxInView();
     // need to modify this to take into account the position
@@ -1206,6 +1231,8 @@ void EditSelection::drawAnchorRotation(cairo_t* cr, double x, double y, double z
 }
 
 void EditSelection::invalidateRenderBuffer() { this->contents->invalidateRenderBuffer(); }
+
+bool EditSelection::hasPendingRescale() const { return this->contents->hasPendingRescale(); }
 
 /**
  * draws an idicator where you can scale the selection

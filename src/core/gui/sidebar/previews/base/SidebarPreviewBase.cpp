@@ -42,11 +42,12 @@ SidebarPreviewBase::SidebarPreviewBase(Control* control, const char* menuId, con
     this->control->addChangedDocumentListener(this);
 
     auto* adj = gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(scrollableBox.get()));
-    g_signal_connect(
+    this->adjPageSizeSignalId = g_signal_connect(
             adj, "notify::page-size", G_CALLBACK(+[](GObject* adj, GParamSpec*, gpointer d) {
                 static_cast<SidebarPreviewBase*>(d)->newWidth(gtk_adjustment_get_page_size(GTK_ADJUSTMENT(adj)));
             }),
             this);
+    this->mapSignalId = g_signal_connect(scrollableBox.get(), "map", G_CALLBACK(onMapped), this);
 
     Builder builder(control->getGladeSearchPath(), XML_FILE);
     GMenuModel* menu = G_MENU_MODEL(builder.getObject(menuId));
@@ -58,6 +59,19 @@ SidebarPreviewBase::SidebarPreviewBase(Control* control, const char* menuId, con
 }
 
 SidebarPreviewBase::~SidebarPreviewBase() {
+    this->scrollIdle.cancel();
+    if (this->scrollableBox) {
+        if (this->mapSignalId != 0) {
+            g_signal_handler_disconnect(this->scrollableBox.get(), this->mapSignalId);
+            this->mapSignalId = 0;
+        }
+        if (this->adjPageSizeSignalId != 0) {
+            if (auto* adj = gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(this->scrollableBox.get()))) {
+                g_signal_handler_disconnect(adj, this->adjPageSizeSignalId);
+            }
+            this->adjPageSizeSignalId = 0;
+        }
+    }
     this->control->removeChangedDocumentListener(this);
     if (this->contextMenu) {
         gtk_widget_unparent(GTK_WIDGET(this->contextMenu.get()));
@@ -86,9 +100,17 @@ auto SidebarPreviewBase::getZoom() const -> double { return this->zoom; }
 
 auto SidebarPreviewBase::getCache() -> PdfCache* { return this->cache.get(); }
 
+auto SidebarPreviewBase::isDisplayed() const -> bool {
+    return this->enabled && this->scrollableBox && gtk_widget_get_mapped(this->scrollableBox.get());
+}
+
 void SidebarPreviewBase::layout() {
     if (enabled) {
         SidebarLayout::layout(this);
+        if (this->pendingScrollToSelected && this->isDisplayed() && !this->scrollIdle) {
+            this->scrollRetryUsed = false;
+            this->scrollIdle = g_idle_add(xoj::util::wrap_for_once_v<scrollToPreviewCallback>, this);
+        }
     }
 }
 
@@ -98,6 +120,9 @@ auto SidebarPreviewBase::getWidget() -> GtkWidget* { return this->mainBox.get();
 
 void SidebarPreviewBase::documentChanged(DocumentChangeType type) {
     if (type == DOCUMENT_CHANGE_COMPLETE || type == DOCUMENT_CHANGE_CLEARED) {
+        this->pendingScrollToSelected = false;
+        this->scrollRetryUsed = false;
+        this->scrollIdle.cancel();
         this->cache.reset();
 
         Document* doc = control->getDocument();
@@ -111,35 +136,73 @@ void SidebarPreviewBase::documentChanged(DocumentChangeType type) {
     }
 }
 
-auto SidebarPreviewBase::scrollToPreview(SidebarPreviewBase* sidebar) -> bool {
-    if (!sidebar->enabled) {
+void SidebarPreviewBase::onMapped(GtkWidget*, SidebarPreviewBase* self) {
+    if (self->pendingScrollToSelected && !self->scrollIdle) {
+        self->scrollRetryUsed = false;
+        self->scrollIdle = g_idle_add(xoj::util::wrap_for_once_v<scrollToPreviewCallback>, self);
+    }
+    for (auto& preview: self->previews) {
+        preview->repaintIfDirty();
+    }
+}
+
+void SidebarPreviewBase::requestScrollToPreview() {
+    this->scrollIdle.cancel();
+    this->pendingScrollToSelected = true;
+    this->scrollRetryUsed = false;
+    tryScrollToPreview();
+}
+
+auto SidebarPreviewBase::scrollToPreviewCallback(SidebarPreviewBase* sidebar) -> bool {
+    sidebar->scrollIdle.consume();
+    return sidebar->tryScrollToPreview();
+}
+
+auto SidebarPreviewBase::tryScrollToPreview() -> bool {
+    if (!this->enabled) {
+        this->pendingScrollToSelected = false;
+        this->scrollRetryUsed = false;
         return false;
     }
 
-    MainWindow* win = sidebar->control->getWindow();
+    MainWindow* win = this->control->getWindow();
     if (win == nullptr) {
         return false;
     }
 
-    GtkWidget* w = win->get("sidebar");
-    if (!gtk_widget_get_visible(w)) {
+    if (!this->isDisplayed()) {
+        this->pendingScrollToSelected = this->selectedEntry != npos && this->selectedEntry < this->previews.size();
+        this->scrollRetryUsed = false;
         return false;
     }
 
-    if (sidebar->selectedEntry != npos && sidebar->selectedEntry < sidebar->previews.size()) {
-        auto& p = sidebar->previews[sidebar->selectedEntry];
+    if (this->selectedEntry != npos && this->selectedEntry < this->previews.size()) {
+        auto& p = this->previews[this->selectedEntry];
 
         // scroll to preview
-        GtkAdjustment* vadj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(sidebar->scrollableBox.get()));
+        GtkAdjustment* vadj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(this->scrollableBox.get()));
         GtkWidget* widget = p->getWidget();
-
-        graphene_rect_t bounds;
-        if (!gtk_widget_compute_bounds(widget, GTK_WIDGET(sidebar->miniaturesContainer.get()), &bounds)) {
-            g_idle_add(xoj::util::wrap_for_once_v<scrollToPreview>, sidebar);
+        if (!gtk_widget_get_mapped(widget)) {
+            this->pendingScrollToSelected = true;
             return false;
         }
 
+        graphene_rect_t bounds;
+        if (!gtk_widget_compute_bounds(widget, GTK_WIDGET(this->miniaturesContainer.get()), &bounds)) {
+            this->pendingScrollToSelected = true;
+            if (!this->scrollRetryUsed) {
+                this->scrollRetryUsed = true;
+                this->scrollIdle = g_idle_add(xoj::util::wrap_for_once_v<scrollToPreviewCallback>, this);
+            }
+            return false;
+        }
+
+        this->pendingScrollToSelected = false;
+        this->scrollRetryUsed = false;
         gtk_adjustment_clamp_page(vadj, bounds.origin.y, bounds.origin.y + bounds.size.height);
+    } else {
+        this->pendingScrollToSelected = false;
+        this->scrollRetryUsed = false;
     }
     return false;
 }

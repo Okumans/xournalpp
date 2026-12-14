@@ -32,6 +32,7 @@
 #include "pdf/base/XojPdfPage.h"           // for XojPdfRectangle
 #include "util/Color.h"                    // for Color
 #include "util/Point.h"                    // for Point
+#include "util/Range.h"                    // for Range
 #include "gui/widgets/ColorPickLoupe.h"      // for ColorPickLoupe
 #include "util/raii/CairoWrappers.h"          // for CairoSurfaceSPtr
 #include "util/Util.h"                     // for npos
@@ -266,6 +267,7 @@ private:
      * Direction of the latest page transition: 1 for forward/downward, -1 for backward/upward.
      */
     int preloadDirection = 1;
+    std::optional<Range> lastSelectionPaintBounds;
 
     friend class Layout;
 };

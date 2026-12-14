@@ -991,6 +991,7 @@ void XournalView::zoomChanged() {
 
     this->control->getScheduler()->blockRerenderZoom();
 
+    this->lastSelectionPaintBounds.reset();
     gtk_xournal_repaint(getWidget());
     this->refreshAnimatedImages(true);
 }
@@ -1064,6 +1065,11 @@ void XournalView::clearSelection() {
         }
     }
     EditSelection* sel = GTK_XOURNAL(widget.get())->selection;
+    if (sel) {
+        const Range oldBounds = sel->getPaintBoundsInView();
+        this->lastSelectionPaintBounds =
+                this->lastSelectionPaintBounds ? this->lastSelectionPaintBounds->unite(oldBounds) : oldBounds;
+    }
     GTK_XOURNAL(widget.get())->selection = nullptr;
     delete sel;
 
@@ -1141,21 +1147,35 @@ void XournalView::setSelection(EditSelection* selection) {
 }
 
 void XournalView::repaintSelection(bool evenWithoutSelection) {
-    if (evenWithoutSelection) {
-        gtk_xournal_repaint(this->widget.get());
-        return;
-    }
-
     EditSelection* selection = getSelection();
-    if (selection == nullptr) {
+    if (!evenWithoutSelection && selection == nullptr) {
         return;
     }
 
-    // repaint always the whole widget
-    gtk_xournal_repaint(this->widget.get());
+    Range dirty;
+    if (this->lastSelectionPaintBounds) {
+        dirty = *this->lastSelectionPaintBounds;
+    }
+    if (selection) {
+        const Range current = selection->getPaintBoundsInView();
+        dirty = dirty.isValid() ? dirty.unite(current) : current;
+        this->lastSelectionPaintBounds = current;
+    } else {
+        this->lastSelectionPaintBounds.reset();
+    }
+
+    if (dirty.isValid() && !dirty.empty()) {
+        gtk_xournal_repaint_area(this->widget.get(), floor_cast<int>(dirty.minX), floor_cast<int>(dirty.minY),
+                                 ceil_cast<int>(dirty.maxX), ceil_cast<int>(dirty.maxY));
+    } else if (evenWithoutSelection) {
+        gtk_xournal_repaint(this->widget.get());
+    }
 }
 
-void XournalView::layoutPages() { this->getLayout()->recalculate(); }
+void XournalView::layoutPages() {
+    this->lastSelectionPaintBounds.reset();
+    this->getLayout()->recalculate();
+}
 
 auto XournalView::getDisplayHeight() const -> int { return gtk_widget_get_height(this->widget.get()); }
 
