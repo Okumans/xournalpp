@@ -12,7 +12,9 @@
 #pragma once
 
 #include <limits>  // for numeric_limits
+#include <memory>  // for shared_ptr
 #include <string>  // for string
+#include <vector>  // for vector
 
 #include <gdk-pixbuf/gdk-pixbuf.h>  // for GdkPixbuf
 #include <gdk/gdk.h>                // for GdkClipboard
@@ -41,6 +43,7 @@ public:
 class ClipboardHandler {
 public:
     ClipboardHandler(ClipboardListener* listener, GtkWidget* widget);
+    ClipboardHandler(ClipboardListener* listener, GdkClipboard* clipboard);
     virtual ~ClipboardHandler();
 
 public:
@@ -53,6 +56,11 @@ public:
     void setCopyCutEnabled(bool enabled);
 
 private:
+    struct AsyncContext;
+    struct UriPasteState;
+
+    AsyncContext* makeAsyncContext() const;
+
     static void changedCallback(GdkClipboard* clip, ClipboardHandler* handler);
     void updateFormats();
     /// @return false if no readable format is available
@@ -60,16 +68,17 @@ private:
 
     void requestUris();
     void requestImage();
-    void requestUrisOrImage();
+    void requestText();
+    void fallbackAfterEncodedImageFailure();
+    void fallbackAfterUriFailure();
     /// Reading/parsing the application/xournal data failed: try the other formats, or report an error
     void failXournalPaste();
     void onXournalBytes(GBytes* bytes);
 
-    struct UriPasteState;
-    static void pasteNextGifFile(UriPasteState* state);
+    static void pasteNextMediaFile(std::shared_ptr<UriPasteState> state);
 
     static void pasteClipboardContents(GObject* source, GAsyncResult* res, gpointer userData);
-    static void pasteClipboardGif(GObject* source, GAsyncResult* res, gpointer userData);
+    static void pasteClipboardEncodedImage(GObject* source, GAsyncResult* res, gpointer userData);
     static void pasteClipboardUris(GObject* source, GAsyncResult* res, gpointer userData);
     static void pasteClipboardTexture(GObject* source, GAsyncResult* res, gpointer userData);
     static void pasteClipboardText(GObject* source, GAsyncResult* res, gpointer userData);
@@ -79,12 +88,13 @@ private:
     GdkClipboard* clipboard = nullptr;
     gulong handlerId = std::numeric_limits<gulong>::max();
     xoj::util::GObjectSPtr<GCancellable> cancellable;
+    std::shared_ptr<bool> alive;
 
     EditSelection* selection = nullptr;
 
     bool containsText = false;
     bool containsXournal = false;
     bool containsImage = false;
-    bool containsGif = false;
     bool containsUri = false;
+    std::vector<const char*> availableEncodedMimes;
 };

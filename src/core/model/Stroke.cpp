@@ -106,7 +106,7 @@ auto Stroke::cloneStroke() const -> std::unique_ptr<Stroke> {
     s->points = this->points;
     s->boundingBox = this->boundingBox;
     s->snappedBounds = this->snappedBounds;
-    s->sizeCalculated = this->sizeCalculated;
+    s->sizeCalculated.store(this->sizeCalculated.load(std::memory_order_acquire), std::memory_order_relaxed);
     return s;
 }
 

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <set>  // for multiset
 #include <string_view>
 #include <utility>  // for move
@@ -15,6 +16,8 @@
 
 #include "control/tools/EditSelection.h"          // for EditSelection
 #include "model/Element.h"                        // for Element, ELEMENT_TEXT
+#include "model/Image.h"                          // for Image
+#include "model/ImageCodec.h"                     // for probeEncodedImage, supportedClipboardImageMimes
 #include "model/Text.h"                           // for Text
 #include "util/GtkUtil.h"                         // for cairoSurfaceToGdkTexture
 #include "util/Util.h"                            // for DPI_NORMALIZATION_FACTOR
@@ -33,7 +36,6 @@ using std::string;
 namespace {
 
 constexpr const char* MIME_XOURNAL = "application/xournal";
-constexpr const char* MIME_GIF = "image/gif";
 constexpr const char* MIME_PNG = "image/png";
 constexpr const char* MIME_SVG = "image/svg";
 constexpr const char* MIME_SVG_XML = "image/svg+xml";
@@ -52,18 +54,23 @@ struct ClipboardProviderData {
     cairo_surface_t* recordingSurface = nullptr;
     double width = 0.0;
     double height = 0.0;
+    string nativeImageMime;
+    std::shared_ptr<const std::string> nativeImageData;
 
     xoj::util::GObjectSPtr<GdkTexture> cachedTexture;
     GBytes* cachedPngBytes = nullptr;
     GBytes* cachedSvgBytes = nullptr;
 
     ClipboardProviderData(GBytes* xournalBytes, string text, cairo_surface_t* recordingSurface, double width,
-                          double height):
+                          double height, string nativeImageMime = {},
+                          std::shared_ptr<const std::string> nativeImageData = {}):
             xournalBytes(xournalBytes),
             text(std::move(text)),
             recordingSurface(recordingSurface),
             width(width),
-            height(height) {}
+            height(height),
+            nativeImageMime(std::move(nativeImageMime)),
+            nativeImageData(std::move(nativeImageData)) {}
 
     ~ClipboardProviderData() {
         if (xournalBytes) {
@@ -171,10 +178,22 @@ auto xoj_clipboard_content_provider_ref_formats(GdkContentProvider* provider) ->
     GdkContentFormatsBuilder* builder = gdk_content_formats_builder_new();
 
     gdk_content_formats_builder_add_mime_type(builder, MIME_XOURNAL);
+
+    if (self->data && !self->data->nativeImageMime.empty() && self->data->nativeImageData &&
+        !self->data->nativeImageData->empty()) {
+        gdk_content_formats_builder_add_mime_type(builder, self->data->nativeImageMime.c_str());
+    }
+
     gdk_content_formats_builder_add_gtype(builder, GDK_TYPE_TEXTURE);
-    gdk_content_formats_builder_add_mime_type(builder, MIME_PNG);
-    gdk_content_formats_builder_add_mime_type(builder, MIME_SVG_XML);
-    gdk_content_formats_builder_add_mime_type(builder, MIME_SVG);
+    if (!self->data || self->data->nativeImageMime != MIME_PNG) {
+        gdk_content_formats_builder_add_mime_type(builder, MIME_PNG);
+    }
+    if (!self->data || self->data->nativeImageMime != MIME_SVG_XML) {
+        gdk_content_formats_builder_add_mime_type(builder, MIME_SVG_XML);
+    }
+    if (!self->data || self->data->nativeImageMime != MIME_SVG) {
+        gdk_content_formats_builder_add_mime_type(builder, MIME_SVG);
+    }
 
     if (self->data && !self->data->text.empty()) {
         gdk_content_formats_builder_add_gtype(builder, G_TYPE_STRING);
@@ -229,6 +248,13 @@ void xoj_clipboard_content_provider_write_mime_type_async(GdkContentProvider* pr
     if (self->data) {
         if (std::strcmp(mimeType, MIME_XOURNAL) == 0 && self->data->xournalBytes) {
             bytes = g_bytes_ref(self->data->xournalBytes);
+        } else if (!self->data->nativeImageMime.empty() && self->data->nativeImageData &&
+                   !self->data->nativeImageData->empty() &&
+                   std::strcmp(mimeType, self->data->nativeImageMime.c_str()) == 0) {
+            auto* holder = new std::shared_ptr<const std::string>(self->data->nativeImageData);
+            bytes = g_bytes_new_with_free_func(
+                    (*holder)->data(), (*holder)->size(),
+                    +[](gpointer p) { delete static_cast<std::shared_ptr<const std::string>*>(p); }, holder);
         } else if (std::strcmp(mimeType, MIME_PNG) == 0) {
             if (GBytes* png = self->data->ensurePngBytes()) {
                 bytes = g_bytes_ref(png);
@@ -293,16 +319,12 @@ auto xoj_clipboard_content_provider_new(ClipboardProviderData* data) -> GdkConte
 constexpr gsize MAX_PASTE_BYTES = 256UL * 1024UL * 1024UL;
 constexpr gsize PASTE_CHUNK_BYTES = 256UL * 1024UL;
 
-/// bytes is nullptr if reading failed, the data was too big or the operation was cancelled (in this last case,
-/// cancelled is true and userData's owner might have been destroyed)
-using ReadAllCallback = void (*)(GBytes* bytes, bool cancelled, gpointer userData);
-
 struct ReadAllState {
     xoj::util::GObjectSPtr<GInputStream> stream;
     xoj::util::GObjectSPtr<GCancellable> cancellable;
+    std::shared_ptr<bool> alive;
     GByteArray* data = g_byte_array_new();
-    ReadAllCallback callback;
-    gpointer userData;
+    std::function<void(GBytes* bytes, bool cancelled)> callback;
     ~ReadAllState() { g_byte_array_free(data, true); }
 };
 
@@ -312,6 +334,16 @@ void onReadAllChunk(GObject* source, GAsyncResult* res, gpointer userData) {
     auto* st = static_cast<ReadAllState*>(userData);
     GError* error = nullptr;
     GBytes* chunk = g_input_stream_read_bytes_finish(G_INPUT_STREAM(source), res, &error);
+
+    if (!st->alive || !*st->alive) {
+        if (chunk) {
+            g_bytes_unref(chunk);
+        }
+        g_clear_error(&error);
+        g_input_stream_close_async(st->stream.get(), G_PRIORITY_DEFAULT, nullptr, nullptr, nullptr);
+        delete st;
+        return;
+    }
 
     bool cancelled = false;
     GBytes* result = nullptr;
@@ -331,9 +363,7 @@ void onReadAllChunk(GObject* source, GAsyncResult* res, gpointer userData) {
             g_warning("Pasted data is too big (more than %zu bytes): ignoring it", MAX_PASTE_BYTES);
         } else {
             g_byte_array_append(st->data, static_cast<const guint8*>(d), static_cast<guint>(len));
-            if (chunk) {
-                g_bytes_unref(chunk);
-            }
+            g_bytes_unref(chunk);
             readAllNextChunk(st);
             return;
         }
@@ -343,7 +373,9 @@ void onReadAllChunk(GObject* source, GAsyncResult* res, gpointer userData) {
     }
 
     g_input_stream_close_async(st->stream.get(), G_PRIORITY_DEFAULT, nullptr, nullptr, nullptr);
-    st->callback(result, cancelled, st->userData);
+    if (st->alive && *st->alive) {
+        st->callback(result, cancelled);
+    }
     if (result) {
         g_bytes_unref(result);
     }
@@ -355,13 +387,14 @@ void readAllNextChunk(ReadAllState* st) {
                                     onReadAllChunk, st);
 }
 
-/// Reads the whole stream into memory, asynchronously, refusing more than MAX_PASTE_BYTES. Takes ownership of stream.
-void readAllCapped(GInputStream* stream, GCancellable* cancellable, ReadAllCallback cb, gpointer userData) {
+/// Reads the whole stream into memory asynchronously, refusing more than MAX_PASTE_BYTES. Takes ownership of stream.
+void readAllCapped(GInputStream* stream, GCancellable* cancellable, std::shared_ptr<bool> alive,
+                   std::function<void(GBytes* bytes, bool cancelled)> cb) {
     auto* st = new ReadAllState();
     st->stream.reset(stream, xoj::util::adopt);
     st->cancellable.reset(cancellable, xoj::util::ref);
-    st->callback = cb;
-    st->userData = userData;
+    st->alive = std::move(alive);
+    st->callback = std::move(cb);
     readAllNextChunk(st);
 }
 
@@ -373,25 +406,50 @@ auto ElementCompareFunc(const Element* a, const Element* b) -> bool {
 
 }  // namespace
 
+struct ClipboardHandler::AsyncContext {
+    ClipboardHandler* handler = nullptr;
+    std::shared_ptr<bool> alive;
+};
+
+struct ClipboardHandler::UriPasteState {
+    ClipboardHandler* handler = nullptr;
+    std::shared_ptr<bool> alive;
+    std::vector<xoj::util::GObjectSPtr<GFile>> files;
+    size_t next = 0;
+};
+
 ClipboardListener::~ClipboardListener() = default;
 
 ClipboardHandler::ClipboardHandler(ClipboardListener* listener, GtkWidget* widget):
+        ClipboardHandler(listener, widget ? gtk_widget_get_clipboard(widget) : nullptr) {}
+
+ClipboardHandler::ClipboardHandler(ClipboardListener* listener, GdkClipboard* clipboard):
         listener(listener),
-        clipboard(gtk_widget_get_clipboard(widget)),
-        cancellable(g_cancellable_new(), xoj::util::adopt) {
-    this->handlerId = g_signal_connect(this->clipboard, "changed", G_CALLBACK(&changedCallback), this);
+        clipboard(clipboard),
+        cancellable(g_cancellable_new(), xoj::util::adopt),
+        alive(std::make_shared<bool>(true)) {
+    if (this->clipboard) {
+        this->handlerId = g_signal_connect(this->clipboard, "changed", G_CALLBACK(&changedCallback), this);
+    }
 
     this->listener->clipboardCutCopyEnabled(false);
     this->updateFormats();
 }
 
 ClipboardHandler::~ClipboardHandler() {
+    if (this->alive) {
+        *this->alive = false;
+    }
     if (this->cancellable) {
         g_cancellable_cancel(this->cancellable.get());
     }
     if (this->clipboard && this->handlerId != std::numeric_limits<gulong>::max()) {
         g_signal_handler_disconnect(this->clipboard, this->handlerId);
     }
+}
+
+auto ClipboardHandler::makeAsyncContext() const -> AsyncContext* {
+    return new AsyncContext{const_cast<ClipboardHandler*>(this), this->alive};
 }
 
 auto ClipboardHandler::paste() -> bool {
@@ -411,7 +469,7 @@ auto ClipboardHandler::cut() -> bool {
 }
 
 auto ClipboardHandler::copy() -> bool {
-    if (!this->selection) {
+    if (!this->selection || !this->clipboard) {
         return false;
     }
 
@@ -449,6 +507,24 @@ auto ClipboardHandler::copy() -> bool {
     }
 
     /////////////////////////////////////////////////////////////////
+    // preserve native encoded media payload when copying a single Image
+    /////////////////////////////////////////////////////////////////
+
+    string nativeImageMime;
+    std::shared_ptr<const std::string> nativeImageData;
+    const auto& elements = this->selection->getElementsView();
+    if (elements.size() == 1 && elements[0]->getType() == ELEMENT_IMAGE) {
+        const auto* img = static_cast<const Image*>(elements[0]);
+        if (img->hasData()) {
+            const std::string_view mime = img->getMimeType();
+            if (!mime.empty()) {
+                nativeImageMime = std::string(mime);
+                nativeImageData = img->getSharedData();
+            }
+        }
+    }
+
+    /////////////////////////////////////////////////////////////////
     // record vector snapshot for lazy PNG & SVG serialization
     /////////////////////////////////////////////////////////////////
 
@@ -467,7 +543,8 @@ auto ClipboardHandler::copy() -> bool {
     // publish lazy GdkContentProvider to GdkClipboard
     /////////////////////////////////////////////////////////////////
 
-    auto* providerData = new ClipboardProviderData(xournalBytes, std::move(text), recordingSurface, width, height);
+    auto* providerData = new ClipboardProviderData(xournalBytes, std::move(text), recordingSurface, width, height,
+                                                   std::move(nativeImageMime), std::move(nativeImageData));
     GdkContentProvider* provider = xoj_clipboard_content_provider_new(providerData);
     gdk_clipboard_set_content(this->clipboard, provider);
     g_object_unref(provider);
@@ -492,28 +569,59 @@ void ClipboardHandler::setCopyCutEnabled(bool enabled) {
 void ClipboardHandler::changedCallback(GdkClipboard* /*clip*/, ClipboardHandler* handler) { handler->updateFormats(); }
 
 void ClipboardHandler::updateFormats() {
+    if (!this->clipboard) {
+        this->containsXournal = false;
+        this->containsUri = false;
+        this->containsImage = false;
+        this->containsText = false;
+        this->availableEncodedMimes.clear();
+        this->listener->clipboardPasteEnabled(false);
+        return;
+    }
+
     GdkContentFormats* formats = gdk_clipboard_get_formats(this->clipboard);
     GdkContentFormats* expanded = gdk_content_formats_union_deserialize_gtypes(gdk_content_formats_ref(formats));
+    // For local providers (e.g. GdkTexture-only), inspect the provider's native formats so GDK's
+    // synthesized texture serializers (e.g. image/webp) don't shadow direct GdkTexture -> PNG handling.
+    GdkContentFormats* nativeFormats = nullptr;
+    if (GdkContentProvider* localProvider = gdk_clipboard_get_content(this->clipboard)) {
+        nativeFormats = gdk_content_provider_ref_formats(localProvider);
+    } else {
+        nativeFormats = gdk_content_formats_ref(formats);
+    }
 
     this->containsXournal = gdk_content_formats_contain_mime_type(formats, MIME_XOURNAL);
-    this->containsGif = gdk_content_formats_contain_mime_type(formats, MIME_GIF);
+
+    this->availableEncodedMimes.clear();
+    for (const char* mime: xoj::media::supportedClipboardImageMimes()) {
+        if (gdk_content_formats_contain_mime_type(nativeFormats, mime)) {
+            this->availableEncodedMimes.push_back(mime);
+        }
+    }
+
     this->containsUri = gdk_content_formats_contain_gtype(expanded, GDK_TYPE_FILE_LIST);
     this->containsImage = gdk_content_formats_contain_gtype(expanded, GDK_TYPE_TEXTURE);
     this->containsText = gdk_content_formats_contain_gtype(expanded, G_TYPE_STRING);
 
+    gdk_content_formats_unref(nativeFormats);
     gdk_content_formats_unref(expanded);
 
-    this->listener->clipboardPasteEnabled(this->containsText || this->containsXournal || this->containsGif ||
+    this->listener->clipboardPasteEnabled(this->containsText || this->containsXournal ||
+                                          !this->availableEncodedMimes.empty() || this->containsUri ||
                                           this->containsImage);
 }
 
 void ClipboardHandler::requestUris() {
     gdk_clipboard_read_value_async(this->clipboard, GDK_TYPE_FILE_LIST, G_PRIORITY_DEFAULT, this->cancellable.get(),
-                                   pasteClipboardUris, this);
+                                   pasteClipboardUris, makeAsyncContext());
 }
 
 void ClipboardHandler::requestImage() {
-    gdk_clipboard_read_texture_async(this->clipboard, this->cancellable.get(), pasteClipboardTexture, this);
+    gdk_clipboard_read_texture_async(this->clipboard, this->cancellable.get(), pasteClipboardTexture, makeAsyncContext());
+}
+
+void ClipboardHandler::requestText() {
+    gdk_clipboard_read_text_async(this->clipboard, this->cancellable.get(), pasteClipboardText, makeAsyncContext());
 }
 
 void ClipboardHandler::failXournalPaste() {
@@ -523,25 +631,47 @@ void ClipboardHandler::failXournalPaste() {
     }
 }
 
-void ClipboardHandler::requestUrisOrImage() {
-    if (this->containsUri && this->containsImage) {
+void ClipboardHandler::fallbackAfterEncodedImageFailure() {
+    if (this->containsUri) {
         this->requestUris();
-    } else {
+    } else if (this->containsImage) {
         this->requestImage();
+    } else if (this->containsText) {
+        this->requestText();
+    }
+}
+
+void ClipboardHandler::fallbackAfterUriFailure() {
+    if (this->containsImage) {
+        this->requestImage();
+    } else if (this->containsText) {
+        this->requestText();
     }
 }
 
 void ClipboardHandler::pasteClipboardContents(GObject* source, GAsyncResult* res, gpointer userData) {
+    std::unique_ptr<AsyncContext> ctx(static_cast<AsyncContext*>(userData));
     GError* error = nullptr;
     const char* outMime = nullptr;
     GInputStream* stream = gdk_clipboard_read_finish(GDK_CLIPBOARD(source), res, &outMime, &error);
-    auto* handler = static_cast<ClipboardHandler*>(userData);
+    if (!ctx || !ctx->alive || !*ctx->alive) {
+        if (stream) {
+            g_object_unref(stream);
+        }
+        g_clear_error(&error);
+        return;
+    }
+
+    ClipboardHandler* handler = ctx->handler;
     if (error) {
         const bool cancelled = g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
         if (!cancelled) {
             g_warning("Failed to read Xournal clipboard contents: %s", error->message);
         }
         g_error_free(error);
+        if (stream) {
+            g_object_unref(stream);
+        }
         if (!cancelled) {
             handler->failXournalPaste();
         }
@@ -552,15 +682,12 @@ void ClipboardHandler::pasteClipboardContents(GObject* source, GAsyncResult* res
         return;
     }
 
-    readAllCapped(
-            stream, handler->cancellable.get(),
-            +[](GBytes* bytes, bool cancelled, gpointer data) {
-                if (cancelled) {
-                    return;
-                }
-                static_cast<ClipboardHandler*>(data)->onXournalBytes(bytes);
-            },
-            handler);
+    readAllCapped(stream, handler->cancellable.get(), handler->alive,
+                  [handler](GBytes* bytes, bool cancelled) {
+                      if (!cancelled) {
+                          handler->onXournalBytes(bytes);
+                      }
+                  });
 }
 
 void ClipboardHandler::onXournalBytes(GBytes* bytes) {
@@ -575,116 +702,137 @@ void ClipboardHandler::onXournalBytes(GBytes* bytes) {
     this->failXournalPaste();
 }
 
-void ClipboardHandler::pasteClipboardGif(GObject* source, GAsyncResult* res, gpointer userData) {
+void ClipboardHandler::pasteClipboardEncodedImage(GObject* source, GAsyncResult* res, gpointer userData) {
+    std::unique_ptr<AsyncContext> ctx(static_cast<AsyncContext*>(userData));
     GError* error = nullptr;
     const char* outMime = nullptr;
     GInputStream* stream = gdk_clipboard_read_finish(GDK_CLIPBOARD(source), res, &outMime, &error);
-    auto* handler = static_cast<ClipboardHandler*>(userData);
+    if (!ctx || !ctx->alive || !*ctx->alive) {
+        if (stream) {
+            g_object_unref(stream);
+        }
+        g_clear_error(&error);
+        return;
+    }
+
+    ClipboardHandler* handler = ctx->handler;
     if (error) {
         const bool cancelled = g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
         g_error_free(error);
+        if (stream) {
+            g_object_unref(stream);
+        }
         if (!cancelled) {
-            handler->requestUrisOrImage();
+            handler->fallbackAfterEncodedImageFailure();
         }
         return;
     }
 
     if (!stream) {
-        handler->requestUrisOrImage();
+        handler->fallbackAfterEncodedImageFailure();
         return;
     }
 
-    readAllCapped(
-            stream, handler->cancellable.get(),
-            +[](GBytes* bytes, bool cancelled, gpointer data) {
-                if (cancelled) {
-                    return;
-                }
-                auto* handler = static_cast<ClipboardHandler*>(data);
-                gsize length = 0;
-                const void* d = bytes ? g_bytes_get_data(bytes, &length) : nullptr;
-                if (d && length > 0) {
-                    handler->listener->clipboardPasteImageData(std::string(static_cast<const char*>(d), length));
-                    return;
-                }
-                handler->requestUrisOrImage();
-            },
-            handler);
+    readAllCapped(stream, handler->cancellable.get(), handler->alive,
+                  [handler](GBytes* bytes, bool cancelled) {
+                      if (cancelled) {
+                          return;
+                      }
+                      gsize length = 0;
+                      const void* d = bytes ? g_bytes_get_data(bytes, &length) : nullptr;
+                      const std::string_view view(d ? static_cast<const char*>(d) : "", d ? length : 0);
+                      if (!view.empty() && xoj::media::probeEncodedImage(view).isKnown()) {
+                          handler->listener->clipboardPasteImageData(std::string(view));
+                          return;
+                      }
+                      handler->fallbackAfterEncodedImageFailure();
+                  });
 }
 
-/// Remaining GIF files (from the clipboard's file list) that we may paste
-struct ClipboardHandler::UriPasteState {
-    ClipboardHandler* handler;
-    std::vector<xoj::util::GObjectSPtr<GFile>> files;
-    size_t next = 0;
-};
-
-void ClipboardHandler::pasteNextGifFile(UriPasteState* st) {
-    if (st->next >= st->files.size()) {
-        ClipboardHandler* handler = st->handler;
-        delete st;
-        handler->requestImage();
+void ClipboardHandler::pasteNextMediaFile(std::shared_ptr<UriPasteState> st) {
+    if (!st || !st->alive || !*st->alive) {
         return;
     }
+    if (st->next >= st->files.size()) {
+        st->handler->fallbackAfterUriFailure();
+        return;
+    }
+
     GFile* file = st->files[st->next++].get();
+    auto* stateHolder = new std::shared_ptr<UriPasteState>(st);
     g_file_read_async(
             file, G_PRIORITY_DEFAULT, st->handler->cancellable.get(),
             +[](GObject* source, GAsyncResult* res, gpointer data) {
-                auto* st = static_cast<UriPasteState*>(data);
+                std::unique_ptr<std::shared_ptr<UriPasteState>> holder(
+                        static_cast<std::shared_ptr<UriPasteState>*>(data));
+                auto st = std::move(*holder);
                 GError* error = nullptr;
                 GFileInputStream* stream = g_file_read_finish(G_FILE(source), res, &error);
+                if (!st || !st->alive || !*st->alive) {
+                    if (stream) {
+                        g_object_unref(stream);
+                    }
+                    g_clear_error(&error);
+                    return;
+                }
                 if (error) {
                     const bool cancelled = g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
                     g_error_free(error);
-                    if (cancelled) {
-                        delete st;
-                    } else {
-                        pasteNextGifFile(st);
+                    if (stream) {
+                        g_object_unref(stream);
+                    }
+                    if (!cancelled) {
+                        pasteNextMediaFile(std::move(st));
                     }
                     return;
                 }
+                if (!stream) {
+                    pasteNextMediaFile(std::move(st));
+                    return;
+                }
+
                 readAllCapped(
-                        G_INPUT_STREAM(stream), st->handler->cancellable.get(),
-                        +[](GBytes* bytes, bool cancelled, gpointer data) {
-                            auto* st = static_cast<UriPasteState*>(data);
+                        G_INPUT_STREAM(stream), st->handler->cancellable.get(), st->alive,
+                        [st](GBytes* bytes, bool cancelled) {
                             if (cancelled) {
-                                delete st;
                                 return;
                             }
                             gsize length = 0;
                             const void* d = bytes ? g_bytes_get_data(bytes, &length) : nullptr;
-                            const std::string_view view(static_cast<const char*>(d), d ? length : 0);
-                            if (view.starts_with("GIF87a") || view.starts_with("GIF89a")) {
-                                ClipboardHandler* handler = st->handler;
-                                delete st;
-                                handler->listener->clipboardPasteImageData(std::string(view));
+                            const std::string_view view(d ? static_cast<const char*>(d) : "", d ? length : 0);
+                            if (!view.empty() && xoj::media::probeEncodedImage(view).isKnown()) {
+                                st->handler->listener->clipboardPasteImageData(std::string(view));
                                 return;
                             }
-                            pasteNextGifFile(st);
-                        },
-                        st);
+                            pasteNextMediaFile(st);
+                        });
             },
-            st);
+            stateHolder);
 }
 
 void ClipboardHandler::pasteClipboardUris(GObject* source, GAsyncResult* res, gpointer userData) {
+    std::unique_ptr<AsyncContext> ctx(static_cast<AsyncContext*>(userData));
     GError* error = nullptr;
     const GValue* val = gdk_clipboard_read_value_finish(GDK_CLIPBOARD(source), res, &error);
-    if (error) {
-        const bool cancelled = g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
-        g_error_free(error);
-        if (cancelled) {
-            return;
-        }
-        static_cast<ClipboardHandler*>(userData)->requestImage();
+    if (!ctx || !ctx->alive || !*ctx->alive) {
+        g_clear_error(&error);
         return;
     }
 
-    auto* handler = static_cast<ClipboardHandler*>(userData);
+    ClipboardHandler* handler = ctx->handler;
+    if (error) {
+        const bool cancelled = g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+        g_error_free(error);
+        if (!cancelled) {
+            handler->fallbackAfterUriFailure();
+        }
+        return;
+    }
+
     if (val && G_VALUE_HOLDS(val, GDK_TYPE_FILE_LIST)) {
         auto* fileList = static_cast<GdkFileList*>(g_value_get_boxed(val));
         GSList* files = fileList ? gdk_file_list_get_files(fileList) : nullptr;
-        auto* st = new UriPasteState{handler, {}, 0};
+        auto st = std::make_shared<UriPasteState>(UriPasteState{handler, handler->alive, {}, 0});
         for (GSList* l = files; l != nullptr; l = l->next) {
             GFile* file = G_FILE(l->data);
             if (!file || !g_file_is_native(file)) {
@@ -692,31 +840,41 @@ void ClipboardHandler::pasteClipboardUris(GObject* source, GAsyncResult* res, gp
             }
 
             gchar* basename = g_file_get_basename(file);
-            const gchar* extension = basename ? g_strrstr(basename, ".") : nullptr;
-            const bool isGif = extension && g_ascii_strcasecmp(extension, ".gif") == 0;
+            const bool isImageFile = basename && xoj::media::isSupportedImageExtension(basename);
             g_free(basename);
-            if (isGif) {
+            if (isImageFile) {
                 st->files.emplace_back(file, xoj::util::ref);
             }
         }
         g_slist_free(files);
-        // Loads the files asynchronously (never block the main thread on disk/network access); falls back on the
-        // image if none of them is a valid GIF
-        pasteNextGifFile(st);
+        // Loads the files asynchronously without blocking the UI thread; falls back on texture/text if none is valid
+        pasteNextMediaFile(std::move(st));
         return;
     }
 
-    handler->requestImage();
+    handler->fallbackAfterUriFailure();
 }
 
 void ClipboardHandler::pasteClipboardTexture(GObject* source, GAsyncResult* res, gpointer userData) {
+    std::unique_ptr<AsyncContext> ctx(static_cast<AsyncContext*>(userData));
     GError* error = nullptr;
     GdkTexture* texture = gdk_clipboard_read_texture_finish(GDK_CLIPBOARD(source), res, &error);
+    if (!ctx || !ctx->alive || !*ctx->alive) {
+        if (texture) {
+            g_object_unref(texture);
+        }
+        g_clear_error(&error);
+        return;
+    }
+
     if (error) {
         if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
             g_warning("Trying to paste image, but failed to read texture: %s", error->message);
         }
         g_error_free(error);
+        if (texture) {
+            g_object_unref(texture);
+        }
         return;
     }
 
@@ -725,7 +883,6 @@ void ClipboardHandler::pasteClipboardTexture(GObject* source, GAsyncResult* res,
         return;
     }
 
-    auto* handler = static_cast<ClipboardHandler*>(userData);
     GBytes* pngBytes = gdk_texture_save_to_png_bytes(texture);
     g_object_unref(texture);
     if (!pngBytes) {
@@ -733,55 +890,60 @@ void ClipboardHandler::pasteClipboardTexture(GObject* source, GAsyncResult* res,
         return;
     }
 
-    GInputStream* memIn = g_memory_input_stream_new_from_bytes(pngBytes);
-    GError* pixbufErr = nullptr;
-    GdkPixbuf* pixbuf = gdk_pixbuf_new_from_stream(memIn, nullptr, &pixbufErr);
-    g_object_unref(memIn);
-    g_bytes_unref(pngBytes);
-
-    if (pixbuf) {
-        handler->listener->clipboardPasteImage(pixbuf);
-        g_object_unref(pixbuf);
+    gsize length = 0;
+    const void* data = g_bytes_get_data(pngBytes, &length);
+    if (data && length > 0) {
+        ctx->handler->listener->clipboardPasteImageData(std::string(static_cast<const char*>(data), length));
     } else {
-        g_warning("Trying to paste image, but pixbuf decoding failed: %s",
-                  pixbufErr ? pixbufErr->message : "unknown error");
-        g_clear_error(&pixbufErr);
+        g_warning("Trying to paste image, but PNG conversion produced empty bytes");
     }
+    g_bytes_unref(pngBytes);
 }
 
 void ClipboardHandler::pasteClipboardText(GObject* source, GAsyncResult* res, gpointer userData) {
+    std::unique_ptr<AsyncContext> ctx(static_cast<AsyncContext*>(userData));
     GError* error = nullptr;
     char* text = gdk_clipboard_read_text_finish(GDK_CLIPBOARD(source), res, &error);
+    if (!ctx || !ctx->alive || !*ctx->alive) {
+        g_free(text);
+        g_clear_error(&error);
+        return;
+    }
+
     if (error) {
         if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
             g_warning("Failed to read clipboard text: %s", error->message);
         }
         g_error_free(error);
+        g_free(text);
         return;
     }
 
     if (text) {
-        auto* handler = static_cast<ClipboardHandler*>(userData);
-        handler->listener->clipboardPasteText(text);
+        ctx->handler->listener->clipboardPasteText(text);
         g_free(text);
     }
 }
 
 bool ClipboardHandler::dispatchPaste(bool skipXournal) {
+    if (!this->clipboard) {
+        return false;
+    }
     if (!skipXournal && this->containsXournal) {
         const char* mimes[] = {MIME_XOURNAL, nullptr};
         gdk_clipboard_read_async(this->clipboard, mimes, G_PRIORITY_DEFAULT, this->cancellable.get(),
-                                 pasteClipboardContents, this);
-    } else if (this->containsGif) {
-        const char* mimes[] = {MIME_GIF, nullptr};
-        gdk_clipboard_read_async(this->clipboard, mimes, G_PRIORITY_DEFAULT, this->cancellable.get(), pasteClipboardGif,
-                                 this);
-    } else if (this->containsUri && this->containsImage) {
+                                 pasteClipboardContents, makeAsyncContext());
+    } else if (!this->availableEncodedMimes.empty()) {
+        std::vector<const char*> mimes = this->availableEncodedMimes;
+        mimes.push_back(nullptr);
+        gdk_clipboard_read_async(this->clipboard, mimes.data(), G_PRIORITY_DEFAULT, this->cancellable.get(),
+                                 pasteClipboardEncodedImage, makeAsyncContext());
+    } else if (this->containsUri) {
         this->requestUris();
     } else if (this->containsImage) {
         this->requestImage();
     } else if (this->containsText) {
-        gdk_clipboard_read_text_async(this->clipboard, this->cancellable.get(), pasteClipboardText, this);
+        this->requestText();
     } else {
         return false;
     }

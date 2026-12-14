@@ -3442,7 +3442,15 @@ static int applib_getImages(lua_State* L) {
         lua_setfield(L, -2, "data");
 
         // format: string
-        lua_pushstring(L, gdk_pixbuf_format_get_name(im->getImageFormat()));
+        if (const std::string_view fmt = im->getImageFormatName(); !fmt.empty()) {
+            lua_pushlstring(L, fmt.data(), fmt.size());
+        } else if (GdkPixbufFormat* gdkFmt = im->getImageFormat()) {
+            gchar* name = gdk_pixbuf_format_get_name(gdkFmt);
+            lua_pushstring(L, name ? name : "");
+            g_free(name);
+        } else {
+            lua_pushstring(L, "");
+        }
         lua_setfield(L, -2, "format");
 
         auto imageSize = im->getNaturalSize();
