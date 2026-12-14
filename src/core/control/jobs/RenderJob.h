@@ -18,6 +18,7 @@
 #include <gtk/gtk.h>  // for GtkWidget
 
 #include "Job.h"  // for Job, JobType
+#include "gui/MediaAnimationController.h"
 
 class XojPageView;
 namespace xoj::util {
@@ -50,7 +51,8 @@ private:
 
     bool rerenderRectangle(xoj::util::Rectangle<double> const& rect, double jobZoom, int jobDpiScale);
 
-    void renderToBuffer(cairo_t* cr) const;
+    void renderToBuffer(cairo_t* cr,
+                        xoj::gui::MediaAnimationController::RenderOverrideSnapshot* outSnapshot = nullptr) const;
 
 private:
     XojPageView* view;

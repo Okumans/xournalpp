@@ -43,7 +43,6 @@ class Control;
 class XournalppCursor;
 class Document;
 class EditSelection;
-class Image;
 class XojPageView;
 class XojPdfRectangle;
 class PdfCache;
@@ -52,6 +51,9 @@ class ScrollHandling;
 class TextEditor;
 class HandRecognition;
 class Layout;
+namespace xoj::gui {
+class MediaAnimationController;
+}  // namespace xoj::gui
 namespace xoj::util {
 template <class T>
 class Rectangle;
@@ -195,6 +197,9 @@ public:
     bool isSpacePanHeld() const { return spacePanHeld; }
     void releaseSpacePan();
 
+    xoj::gui::MediaAnimationController* getMediaAnimationController() const { return mediaAnimationController.get(); }
+    void syncMediaAnimations();
+
 private:
     void fireZoomChanged();
 
@@ -202,13 +207,8 @@ private:
 
     static auto clearMemoryTimer(XournalView* widget) -> gboolean;
     static auto preloadPagesTimer(XournalView* widget) -> gboolean;
-    static auto animatedImagesTimer(XournalView* widget) -> void;
 
     void cleanupBufferCache();
-    void refreshAnimatedImages(bool rescanPages = false);
-    void stopAnimatedImages();
-    void scheduleAnimatedImagesTimer();
-    void advanceVisibleAnimatedImages();
     void preloadVisiblePages(std::uint64_t generation);
     void preloadSurroundingPages(std::uint64_t generation);
     void schedulePreloadPages();
@@ -228,16 +228,7 @@ private:
 
     std::vector<std::unique_ptr<XojPageView>> viewPages;
 
-    struct AnimatedImage {
-        XojPageView* view;
-        const Image* image;
-        EditSelection* selection = nullptr;
-    };
-    xoj::util::Rectangle<double> animatedImageBounds(const AnimatedImage& animatedImage) const;
-    std::vector<size_t> animationPageIndices;
-    std::vector<AnimatedImage> animatedImages;
-    guint animationTimeout = 0;
-    gint64 animationTimeoutDeadlineUs = 0;
+    std::unique_ptr<xoj::gui::MediaAnimationController> mediaAnimationController;
 
     Control* control = nullptr;
 

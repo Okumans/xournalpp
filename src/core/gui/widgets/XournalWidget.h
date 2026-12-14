@@ -111,6 +111,7 @@ struct CanvasSnapshotStats {
     size_t staticPageTileNodes = 0;
     size_t overlayTilesCached = 0;
     size_t overlayTilesRasterized = 0;
+    size_t animatedMediaOverlayNodes = 0;
     bool recolorGpuActive = false;
 };
 

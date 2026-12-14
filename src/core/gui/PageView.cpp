@@ -53,6 +53,7 @@
 #include "control/tools/TextEditor.h"               // for TextEditor, TextE...
 #include "control/tools/VerticalToolHandler.h"      // for VerticalToolHandler
 #include "gui/MainWindow.h"                         // for MainWindow
+#include "gui/MediaAnimationController.h"           // for MediaAnimationController
 #include "gui/PdfFloatingToolbox.h"                 // for PdfFloatingToolbox
 #include "gui/SearchBar.h"                          // for SearchBar
 #include "gui/inputdevices/PositionInputData.h"     // for PositionInputData
@@ -127,6 +128,12 @@ XojPageView::XojPageView(XournalView* xournal, const PageRef& page):
 XojPageView::~XojPageView() {
     this->unregisterFromHandler();
 
+    if (this->xournal) {
+        if (auto* mc = this->xournal->getMediaAnimationController()) {
+            mc->onPageViewRemoved(this);
+        }
+    }
+
     this->xournal->getControl()->getScheduler()->removePage(this);
 
     this->overlayViews.clear();
@@ -146,22 +153,36 @@ void XojPageView::setIsVisible(bool visible) {
 }
 
 void XojPageView::deleteViewBuffer() {
-    std::lock_guard lock(this->drawingMutex);
-    this->buffer.reset();
-    this->textureCache.reset();
-    this->markBufferFullDirtyLocked();
+    {
+        std::lock_guard lock(this->drawingMutex);
+        this->buffer.reset();
+        this->textureCache.reset();
+        this->markBufferFullDirtyLocked();
+    }
+    if (this->xournal) {
+        if (auto* mc = this->xournal->getMediaAnimationController()) {
+            mc->recordViewBufferCleared(this);
+        }
+    }
     std::lock_guard rectLock(this->repaintRectMutex);
     this->rerenderTargetScheduled = false;
 }
 
 bool XojPageView::tryDeleteViewBuffer() {
-    std::unique_lock lock(this->drawingMutex, std::try_to_lock);
-    if (!lock.owns_lock()) {
-        return false;
+    {
+        std::unique_lock lock(this->drawingMutex, std::try_to_lock);
+        if (!lock.owns_lock()) {
+            return false;
+        }
+        this->buffer.reset();
+        this->textureCache.reset();
+        this->markBufferFullDirtyLocked();
     }
-    this->buffer.reset();
-    this->textureCache.reset();
-    this->markBufferFullDirtyLocked();
+    if (this->xournal) {
+        if (auto* mc = this->xournal->getMediaAnimationController()) {
+            mc->recordViewBufferCleared(this);
+        }
+    }
     std::lock_guard rectLock(this->repaintRectMutex);
     this->rerenderTargetScheduled = false;
     return true;
@@ -1402,13 +1423,24 @@ void XojPageView::drawAndDeleteToolView(xoj::view::ToolView* v, const Range& rg)
     if (v->isViewOf(this->inputHandler.get()) || v->isViewOf(this->verticalSpace.get()) ||
         v->isViewOf(this->textEditor.get())) {
         // Draw the inputHandler's view onto the page buffer only if buffer matches current zoom and HiDPI scale.
-        std::lock_guard lock(this->drawingMutex);
-        if (auto cr = buffer.get(); cr && this->buffer.getZoom() == xournal->getZoom() &&
-                                    this->buffer.getDpiScale() == static_cast<double>(this->getDpiScaleFactor())) {
-            v->drawWithoutDrawingAids(cr);
-            this->markBufferFullDirtyLocked();
-        } else {
-            rerenderPage();
+        uint64_t updatedBufferGen = 0;
+        bool drewOnBuffer = false;
+        {
+            std::lock_guard lock(this->drawingMutex);
+            if (auto cr = buffer.get(); cr && this->buffer.getZoom() == xournal->getZoom() &&
+                                        this->buffer.getDpiScale() == static_cast<double>(this->getDpiScaleFactor())) {
+                v->drawWithoutDrawingAids(cr);
+                this->markBufferFullDirtyLocked();
+                updatedBufferGen = this->bufferGeneration;
+                drewOnBuffer = true;
+            } else {
+                rerenderPage();
+            }
+        }
+        if (drewOnBuffer && this->xournal) {
+            if (auto* mc = this->xournal->getMediaAnimationController()) {
+                mc->recordToolDrawOnBuffer(this, updatedBufferGen);
+            }
         }
     }
     this->deleteOverlayView(v, rg);
@@ -1739,6 +1771,10 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
      *
      * To anyone adding another painter here: please keep this assumption true
      */
+    if (auto* mc = this->xournal->getMediaAnimationController()) {
+        const bool fadeOut = this->xournal->getControl()->getToolHandler()->getToolType() == TOOL_PLAY_OBJECT;
+        mc->paintPageOverlays(this, cr, fadeOut);
+    }
     for (const auto& v: this->overlayViews) {
         v->draw(cr);
     }
@@ -2046,10 +2082,16 @@ void XojPageView::rangeChanged(Range& range) { rerenderRange(range); }
 
 void XojPageView::pageChanged() {
     clearHover(true);
+    if (this->xournal) {
+        this->xournal->syncMediaAnimations();
+    }
     rerenderPage();
 }
 
 void XojPageView::elementChanged(const Element* elem) {
+    if (this->xournal) {
+        this->xournal->syncMediaAnimations();
+    }
     /*
      * The input handlers issue an elementChanged event when creating an element.
      * There is however no need to redraw the element in this case: the element was already painted to the buffer via a
@@ -2068,6 +2110,9 @@ void XojPageView::elementChanged(const Element* elem) {
 }
 
 void XojPageView::elementsChanged(const std::vector<const Element*>& elements, const Range& range) {
+    if (this->xournal) {
+        this->xournal->syncMediaAnimations();
+    }
     if (!range.empty()) {
         rerenderRange(range);
     }

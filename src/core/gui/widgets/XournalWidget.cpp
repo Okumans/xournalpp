@@ -1,7 +1,7 @@
 #include "XournalWidget.h"
 
 #include <algorithm>      // for max, min
-#include <cmath>          // for NAN, floor, ceil, llround
+#include <cmath>          // for NAN, floor, ceil, llround, hypot, atan2, atan
 #include <cstdio>         // for fprintf, stderr
 #include <cstdlib>        // for getenv
 #include <cstring>        // for memcpy
@@ -18,10 +18,13 @@
 #include <graphene.h>  // for graphene_rect_t, GRAPHENE_RECT_INIT
 
 #include "control/Control.h"                // for Control
+#include "control/ToolEnums.h"              // for TOOL_PLAY_OBJECT
+#include "control/ToolHandler.h"            // for ToolHandler
 #include "control/settings/Settings.h"      // for Settings
 #include "control/tools/EditSelection.h"    // for EditSelection
 #include "gui/Layout.h"                     // for Layout
 #include "gui/LegacyRedrawable.h"           // for Redrawable
+#include "gui/MediaAnimationController.h"   // for MediaAnimationController
 #include "gui/PageView.h"                   // for XojPageView
 #include "gui/Shadow.h"                     // for Shadow
 #include "gui/XournalView.h"                // for XournalView
@@ -32,6 +35,7 @@
 #include "util/Rectangle.h"                 // for Rectangle
 #include "util/raii/CairoWrappers.h"        // for CairoSPtr, CairoSurfaceSPtr, CairoRegionSPtr
 #include "util/raii/GObjectSPtr.h"          // for GObjectSPtr
+#include "view/View.h"                      // for OPACITY_NO_AUDIO
 
 #include "config-debug.h"  // for DEBUG_DRAW_WIDGET
 
@@ -109,6 +113,7 @@ struct GtkXournalTileCache {
     int scratchH = 0;
 
     std::vector<XojPageView::PageTextureTile> pageTilesScratch;
+    std::vector<xoj::gui::MediaAnimationController::OverlayDrawItem> mediaOverlaysScratch;
     CanvasSnapshotStats lastStats;
 
     void invalidateOverlayTiles() {
@@ -493,6 +498,36 @@ static GdkTexture* rasterizeSingleOverlayTile(cairo_surface_t* recording, int px
     return wrapImageSurfaceAsTexture(image, pw, ph);
 }
 
+static void snapshotTransform2dAffine(GtkSnapshot* snapshot, const xoj::util::Matrix& m) {
+    constexpr double kRadToDeg = 180.0 / M_PI;
+    const graphene_point_t shift = GRAPHENE_POINT_INIT(static_cast<float>(m.shift.x), static_cast<float>(m.shift.y));
+    gtk_snapshot_translate(snapshot, &shift);
+
+    const double sx = std::hypot(m.xx, m.yx);
+    if (sx <= 1e-12) {
+        gtk_snapshot_scale(snapshot, static_cast<float>(m.xx), static_cast<float>(m.yy));
+        return;
+    }
+
+    if (m.yx != 0.0 || m.xx < 0.0) {
+        gtk_snapshot_rotate(snapshot, static_cast<float>(std::atan2(m.yx, m.xx) * kRadToDeg));
+    }
+
+    const double c = m.xx / sx;
+    const double s = m.yx / sx;
+    const double shearX = c * m.xy + s * m.yy;
+    const double sy = -s * m.xy + c * m.yy;
+    if (std::abs(sy) > 1e-12 && std::abs(shearX) > 1e-12) {
+        GskTransform* skewTf =
+                gsk_transform_skew(nullptr, static_cast<float>(std::atan(shearX / sy) * kRadToDeg), 0.f);
+        gtk_snapshot_transform(snapshot, skewTf);
+        gsk_transform_unref(skewTf);
+    }
+    if (sx != 1.0 || sy != 1.0) {
+        gtk_snapshot_scale(snapshot, static_cast<float>(sx), static_cast<float>(sy));
+    }
+}
+
 static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
     auto* xournal = GTK_XOURNAL(widget);
     const int width = gtk_widget_get_width(widget);
@@ -624,6 +659,47 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
                     gtk_snapshot_append_scaled_texture(snapshot, t.texture, GSK_SCALING_FILTER_LINEAR, &tileBounds);
                 }
                 ++stats.staticPageTileNodes;
+            }
+            if (auto* mc = xournal->view->getMediaAnimationController()) {
+                cache.mediaOverlaysScratch.clear();
+                mc->collectPageOverlays(pv.get(), cache.mediaOverlaysScratch);
+                if (!cache.mediaOverlaysScratch.empty()) {
+                    const auto pageClip = GRAPHENE_RECT_INIT(static_cast<float>(wx), static_cast<float>(wy),
+                                                             static_cast<float>(pw), static_cast<float>(ph));
+                    gtk_snapshot_push_clip(snapshot, &pageClip);
+                    const bool fadeOut =
+                            xournal->view->getControl()->getToolHandler()->getToolType() == TOOL_PLAY_OBJECT;
+                    if (fadeOut) {
+                        gtk_snapshot_push_opacity(snapshot, xoj::view::OPACITY_NO_AUDIO);
+                    }
+                    for (const auto& ov: cache.mediaOverlaysScratch) {
+                        if (!ov.texture) {
+                            continue;
+                        }
+                        const int texW = gdk_texture_get_width(ov.texture.get());
+                        const int texH = gdk_texture_get_height(ov.texture.get());
+                        if (texW <= 0 || texH <= 0) {
+                            continue;
+                        }
+                        gtk_snapshot_save(snapshot);
+                        const graphene_point_t origin =
+                                GRAPHENE_POINT_INIT(static_cast<float>(wx), static_cast<float>(wy));
+                        gtk_snapshot_translate(snapshot, &origin);
+                        gtk_snapshot_scale(snapshot, static_cast<float>(zoom), static_cast<float>(zoom));
+                        snapshotTransform2dAffine(snapshot, ov.transform);
+
+                        const auto texBounds =
+                                GRAPHENE_RECT_INIT(0.f, 0.f, static_cast<float>(texW), static_cast<float>(texH));
+                        gtk_snapshot_append_scaled_texture(snapshot, ov.texture.get(), GSK_SCALING_FILTER_LINEAR,
+                                                           &texBounds);
+                        gtk_snapshot_restore(snapshot);
+                        ++stats.animatedMediaOverlayNodes;
+                    }
+                    if (fadeOut) {
+                        gtk_snapshot_pop(snapshot);
+                    }
+                    gtk_snapshot_pop(snapshot);  // pageClip
+                }
             }
             renderedPage = true;
         } else {

@@ -13,6 +13,7 @@
 #include "control/ToolEnums.h"          // for TOOL_PLAY_OBJECT
 #include "control/ToolHandler.h"        // for ToolHandler
 #include "control/jobs/Job.h"           // for JOB_TYPE_RENDER, JobType
+#include "gui/MediaAnimationController.h"
 #include "gui/PageView.h"               // for XojPageView
 #include "gui/XournalView.h"            // for XournalView
 #include "gui/widgets/XournalWidget.h"  // for gtk_xournal_repaint_area
@@ -81,9 +82,11 @@ bool RenderJob::rerenderRectangle(Rectangle<double> const& rect, double jobZoom,
     maskRange.addPadding(RENDER_PADDING);
     xoj::view::Mask newMask(jobDpiScale, maskRange, jobZoom, CAIRO_CONTENT_COLOR_ALPHA);
 
-    renderToBuffer(newMask.get());
+    xoj::gui::MediaAnimationController::RenderOverrideSnapshot usedSnapshot;
+    renderToBuffer(newMask.get(), &usedSnapshot);
 
     bool stale = false;
+    uint64_t newBufferGen = 0;
     {
         std::lock_guard lock(this->view->drawingMutex);
         if (!view->buffer.isInitialized()) {
@@ -96,11 +99,15 @@ bool RenderJob::rerenderRectangle(Rectangle<double> const& rect, double jobZoom,
         } else {
             newMask.paintTo(view->buffer.get());
             view->markBufferRangeDirtyLocked(maskRange);
+            newBufferGen = view->bufferGeneration;
         }
     }
     if (stale) {
         scheduleFullRerenderOnUiThread(this->view, view->xournal->getWidget());
         return false;
+    }
+    if (auto* mc = this->view->xournal->getMediaAnimationController()) {
+        mc->recordPageRenderCompleted(this->view, newBufferGen, /*fullPage=*/false, {rect}, usedSnapshot);
     }
     return true;
 }
@@ -133,11 +140,17 @@ void RenderJob::run() {
         xoj::view::Mask newMask(jobDpiScale, Range(0, 0, view->page->getWidth(), view->page->getHeight()), jobZoom,
                                 CAIRO_CONTENT_COLOR_ALPHA);
 
-        renderToBuffer(newMask.get());
+        xoj::gui::MediaAnimationController::RenderOverrideSnapshot usedSnapshot;
+        renderToBuffer(newMask.get(), &usedSnapshot);
+        uint64_t newBufferGen = 0;
         {
             std::lock_guard lock(this->view->drawingMutex);
             std::swap(this->view->buffer, newMask);
             this->view->markBufferFullDirtyLocked();
+            newBufferGen = this->view->bufferGeneration;
+        }
+        if (auto* mc = this->view->xournal->getMediaAnimationController()) {
+            mc->recordPageRenderCompleted(this->view, newBufferGen, /*fullPage=*/true, {}, usedSnapshot);
         }
         {
             std::lock_guard lock(this->view->repaintRectMutex);
@@ -188,14 +201,24 @@ void RenderJob::repaintPageArea(double x1, double y1, double x2, double y2, doub
                       p.x + ceil_cast<int>(jobZoom * x2), p.y + ceil_cast<int>(jobZoom * y2));
 }
 
-void RenderJob::renderToBuffer(cairo_t* cr) const {
+void RenderJob::renderToBuffer(cairo_t* cr,
+                               xoj::gui::MediaAnimationController::RenderOverrideSnapshot* outSnapshot) const {
+    xoj::gui::MediaAnimationController::RenderOverrideSnapshot snap;
+    if (auto* mc = this->view->xournal->getMediaAnimationController()) {
+        snap = mc->snapshotRenderOverridesForPage(this->view);
+    }
+
     DocumentView localView;
     localView.setMarkAudioStroke(this->view->getXournal()->getControl()->getToolHandler()->getToolType() ==
                                  TOOL_PLAY_OBJECT);
     localView.setPdfCache(this->view->xournal->getCache());
+    localView.setMediaOverrides(snap.overrides.empty() ? nullptr : &snap.overrides);
 
     std::shared_lock<Document> lock(*this->view->xournal->getDocument());
     localView.drawPage(this->view->page, cr, false);
+    if (outSnapshot) {
+        *outSnapshot = std::move(snap);
+    }
 }
 
 auto RenderJob::getType() -> JobType { return JOB_TYPE_RENDER; }

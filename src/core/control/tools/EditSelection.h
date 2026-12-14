@@ -151,6 +151,7 @@ public:
     Layer* getSourceLayer() const;
 
     inline XojPageView* getView() const { return view; }
+    XojPageView* getSourceView() const;
 
 public:
     /**

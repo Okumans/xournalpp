@@ -300,6 +300,9 @@ void EditSelection::finalizeSelection() {
     }
     doc->unlock();
 
+    if (auto* xv = this->view->getXournal()) {
+        xv->syncMediaAnimations();
+    }
 
     // Calculate new clip region delta due to rotation:
     double addW =
@@ -791,6 +794,9 @@ void EditSelection::translateToView(XojPageView* v) {
     this->lastMousePos.y += diff.y / zoom;
 
     this->view = v;
+    if (auto* xv = this->view->getXournal()) {
+        xv->syncMediaAnimations();
+    }
 }
 
 void EditSelection::copySelection() {
@@ -812,6 +818,10 @@ void EditSelection::copySelection() {
     PageRef page = this->view->getPage();
     Layer* layer = page->getSelectedLayer();
     undo->addUndoAction(std::make_unique<InsertsUndoAction>(page, layer, getElementsView().clone()));
+
+    if (auto* xv = this->view->getXournal()) {
+        xv->syncMediaAnimations();
+    }
 }
 
 /**
@@ -1269,6 +1279,8 @@ void EditSelection::drawDeleteRect(cairo_t* cr, double x, double y, double zoom)
 
 
 auto EditSelection::getView() -> XojPageView* { return this->view; }
+
+auto EditSelection::getSourceView() const -> XojPageView* { return this->contents->getSourceView(); }
 
 void EditSelection::serialize(ObjectOutputStream& out) const {
     out.writeObject("EditSelection");

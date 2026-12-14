@@ -92,6 +92,9 @@ void Scheduler::stop() {
 void Scheduler::addJob(Job* job, JobPriority priority) {
     SDEBUG("Adding job...");
     const bool isRender = (job->getType() == JOB_TYPE_RENDER);
+    if (isRender) {
+        this->renderJobsEnqueuedCount.fetch_add(1, std::memory_order_relaxed);
+    }
 
     {
         std::lock_guard lock{this->jobQueueMutex};

@@ -34,6 +34,7 @@
 class UndoRedoHandler;
 class Layer;
 class XojPageView;
+class XournalView;
 class DeleteUndoAction;
 class LineStyle;
 class ObjectInputStream;
@@ -232,4 +233,5 @@ private:
      * Source View for Undo operations
      */
     XojPageView* sourceView;
+    XournalView* xournal = nullptr;
 };

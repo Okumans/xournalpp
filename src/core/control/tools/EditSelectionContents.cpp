@@ -12,6 +12,7 @@
 #include "control/Control.h"                      // for Control
 #include "control/settings/Settings.h"            // for Settings
 #include "control/tools/CursorSelectionType.h"    // for CURSOR_SELECTION_TO...
+#include "gui/MediaAnimationController.h"          // for MediaAnimationController
 #include "gui/PageView.h"                         // for XojPageView
 #include "gui/XournalView.h"                      // for XournalView
 #include "model/Element.h"                        // for Element, Element::I...
@@ -51,10 +52,11 @@ EditSelectionContents::EditSelectionContents(Rectangle<double> bounds, Rectangle
         lastSnappedBounds(snappedBounds),
         sourcePage(sourcePage),
         sourceLayer(sourceLayer),
-        sourceView(sourceView) {
+        sourceView(sourceView),
+        xournal(sourceView ? sourceView->getXournal() : nullptr) {
 
     this->restoreLineWidth =
-            this->getSourceView()->getXournal()->getControl()->getSettings()->getRestoreLineWidthEnabled();
+            this->xournal->getControl()->getSettings()->getRestoreLineWidthEnabled();
 }
 
 EditSelectionContents::~EditSelectionContents() {
@@ -477,8 +479,16 @@ void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotati
         cairo_translate(cr2, -dx, -dy);
         cairo_scale(cr2, zoom, zoom);
 
+        std::vector<xoj::view::MediaRenderOverride> mediaOverrides;
+        if (this->xournal) {
+            if (auto* mc = this->xournal->getMediaAnimationController()) {
+                mediaOverrides = mc->snapshotSelectionOverrides(this->selected);
+            }
+        }
+        auto ctx = xoj::view::Context::createDefault(cr2);
+        ctx.mediaOverrides = mediaOverrides.empty() ? nullptr : &mediaOverrides;
         xoj::view::ElementContainerView view(this);
-        view.draw(xoj::view::Context::createDefault(cr2));
+        view.draw(ctx);
 
         cairo_destroy(cr2);
     }

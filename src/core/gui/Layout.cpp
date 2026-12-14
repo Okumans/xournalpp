@@ -624,14 +624,19 @@ auto Layout::getPixelCoordinatesOfEntryUnsafe(xoj::util::Point<int> gridCoords) 
     GridPosition pos{size_t(gridCoords.x), size_t(gridCoords.y)};
 
     auto optionalPage = pc.mapper.at(pos);
+    const auto& pages = this->view->getViewPages();
 
-    if (optionalPage) {
-        return getPixelCoords(this->pc, pos, *this->view->getViewPages()[*optionalPage]);
+    if (optionalPage && *optionalPage < pages.size() && pages[*optionalPage]) {
+        return getPixelCoords(this->pc, pos, *pages[*optionalPage]);
     } else {
         return {0, 0};
     }
 }
 
 auto Layout::getPixelCoordinatesOfEntryUnsafe(size_t n) const -> xoj::util::Point<int> {
-    return getPixelCoords(this->pc, pc.mapper.at(n), *this->view->getViewPages()[n]);
+    const auto& pages = this->view->getViewPages();
+    if (n < pages.size() && pages[n]) {
+        return getPixelCoords(this->pc, pc.mapper.at(n), *pages[n]);
+    }
+    return {0, 0};
 }
