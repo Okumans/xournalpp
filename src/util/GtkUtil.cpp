@@ -20,7 +20,13 @@ void insertActionGroup(GtkWidget* widget, const char* prefix, GActionGroup* grou
     gtk_widget_insert_action_group(widget, prefix, group);
     const std::string key = actionGroupDataKey(prefix);
     if (group) {
-        g_object_set_data_full(G_OBJECT(widget), key.c_str(), g_object_ref(group), g_object_unref);
+        auto* weak = new GWeakRef;
+        g_weak_ref_init(weak, group);
+        g_object_set_data_full(G_OBJECT(widget), key.c_str(), weak, +[](gpointer data) {
+            auto* w = static_cast<GWeakRef*>(data);
+            g_weak_ref_clear(w);
+            delete w;
+        });
     } else {
         g_object_set_data(G_OBJECT(widget), key.c_str(), nullptr);
     }
@@ -59,9 +65,11 @@ static GAction* findAction(GtkActionable* w) {
         // registered through insertActionGroup() on the widget and its ascendants
         const std::string key = actionGroupDataKey(groupname);
         for (GtkWidget* it = GTK_WIDGET(w); it && !actionMap; it = gtk_widget_get_parent(it)) {
-            gpointer group = g_object_get_data(G_OBJECT(it), key.c_str());
-            if (group && G_IS_ACTION_MAP(group)) {
-                actionMap = G_ACTION_MAP(group);
+            if (auto* weak = static_cast<GWeakRef*>(g_object_get_data(G_OBJECT(it), key.c_str()))) {
+                xoj::util::GObjectSPtr<GObject> group(static_cast<GObject*>(g_weak_ref_get(weak)), xoj::util::adopt);
+                if (group && G_IS_ACTION_MAP(group.get())) {
+                    actionMap = G_ACTION_MAP(group.get());
+                }
             }
         }
     }
@@ -83,6 +91,10 @@ static void onToggleButtonToggled(GtkToggleButton* btn, gpointer a) {
 }
 
 static void onToggleButtonRootChanged(GtkWidget* btn, GParamSpec*, gpointer) {
+    // Always disconnect any prior handler (including when removed from root or reparented to another action).
+    g_signal_handlers_disconnect_matched(btn, G_SIGNAL_MATCH_FUNC, 0, 0, nullptr,
+                                         reinterpret_cast<gpointer>(onToggleButtonToggled), nullptr);
+
     GtkRoot* root = gtk_widget_get_root(btn);
     if (!GTK_IS_WINDOW(root)) {
         return;  // The widget was removed from the hierarchy
@@ -92,7 +104,6 @@ static void onToggleButtonRootChanged(GtkWidget* btn, GParamSpec*, gpointer) {
         return;
     }
 
-    g_signal_handlers_disconnect_by_func(btn, reinterpret_cast<gpointer>(onToggleButtonToggled), action);
     g_signal_connect_object(btn, "toggled", G_CALLBACK(onToggleButtonToggled), action, GConnectFlags(0));
 }
 

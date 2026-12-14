@@ -38,6 +38,7 @@
 #include "undo/UndoRedoHandler.h"            // for UndoRedoHandler
 #include "util/PathUtil.h"                   // for getConfigFolder, openFil...
 #include "util/PlaceholderString.h"          // for PlaceholderString
+#include "util/StringUtils.h"                // for markup_escape, char_cast
 #include "util/Util.h"                       // for execInUiThread
 #include "util/VersionInfo.h"                // for getVersionInfo
 #include "util/XojMsgBox.h"                  // for XojMsgBox
@@ -372,16 +373,19 @@ void initResourcePath(GladeSearchpath* gladePath, const gchar* relativePathAndFi
         return;
     }
 
-    std::string msg =
-            FS(_F("<span foreground='red' size='x-large'>Missing the needed UI file:\n<b>{1}</b></span>\nCould "
-                  "not find them at any location.\n  Not relative\n  Not in the Working Path\n  Not in {2}") %
-               relativePathAndFile % Util::getDataPath().u8string());
-
     if (!failIfNotFound) {
-        msg += _("\n\nWill now attempt to run without this file.");
-        XojMsgBox::showErrorToUser(nullptr, msg);
+        std::string plainMsg = FS(_F("Missing the needed UI file:\n{1}\nCould "
+                                     "not find them at any location.\n  Not relative\n  Not in the Working Path\n  Not "
+                                     "in {2}\n\nWill now attempt to run without this file.") %
+                                  relativePathAndFile % Util::getDataPath().u8string());
+        XojMsgBox::showErrorToUser(nullptr, plainMsg);
     } else {
-        XojMsgBox::showErrorAndQuit(msg, 12);
+        std::string msg =
+                FS(_F("<span foreground='red' size='x-large'>Missing the needed UI file:\n<b>{1}</b></span>\nCould "
+                      "not find them at any location.\n  Not relative\n  Not in the Working Path\n  Not in {2}") %
+                   StringUtils::markup_escape(relativePathAndFile) %
+                   StringUtils::markup_escape(char_cast(Util::getDataPath().u8string())));
+        XojMsgBox::showMarkupErrorAndQuit(msg, 12);
     }
 }
 

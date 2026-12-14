@@ -258,12 +258,13 @@ void XojMsgBox::askQuestionWithMarkup(GtkWindow* win, std::string_view maintext,
     popup.show(win);
 }
 
-void XojMsgBox::showErrorAndQuit(std::string& msg, int exitCode) {
+namespace {
+[[noreturn]] void showErrorAndQuitImpl(const char* body, bool useMarkup, int exitCode) {
     GtkWidget* dialog = adw_message_dialog_new(defaultWindow, _("Error"), nullptr);
     auto* msgDialog = ADW_MESSAGE_DIALOG(dialog);
 
-    adw_message_dialog_set_body_use_markup(msgDialog, true);
-    adw_message_dialog_set_body(msgDialog, msg.c_str());
+    adw_message_dialog_set_body_use_markup(msgDialog, useMarkup);
+    adw_message_dialog_set_body(msgDialog, body ? body : "");
     adw_message_dialog_add_response(msgDialog, "ok", _("OK"));
     adw_message_dialog_set_default_response(msgDialog, "ok");
     adw_message_dialog_set_close_response(msgDialog, "ok");
@@ -271,7 +272,7 @@ void XojMsgBox::showErrorAndQuit(std::string& msg, int exitCode) {
     // We use a hack to ensure the app does not exit until the user has read the error message and closed the popup
     bool done = false;
 
-    xoj::popup::PopupWindowWrapper<XojMsgBox> popup(msgDialog, [&done](int) { done = true; });
+    xoj::popup::PopupWindowWrapper<XojMsgBox> popup(msgDialog, [&done](int) { done = true; }, XojMsgBox::IMMEDIATE);
 
     popup.show(defaultWindow);
 
@@ -281,6 +282,16 @@ void XojMsgBox::showErrorAndQuit(std::string& msg, int exitCode) {
     }
 
     exit(exitCode);
+}
+}  // namespace
+
+void XojMsgBox::showErrorAndQuit(const std::string& msg, int exitCode) {
+    showErrorAndQuitImpl(msg.c_str(), false, exitCode);
+}
+
+void XojMsgBox::showMarkupErrorAndQuit(std::string_view markupMsg, int exitCode) {
+    const std::string body(markupMsg);
+    showErrorAndQuitImpl(body.c_str(), true, exitCode);
 }
 
 void XojMsgBox::showPluginMessage(const std::string& pluginName, const std::string& msg, bool error) {

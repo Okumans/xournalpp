@@ -13,10 +13,12 @@
 
 #pragma once
 
+#include <atomic>         // for atomic
 #include <cstddef>        // for size_t
 #include <memory>         // for unique_ptr
 #include <shared_mutex>   // for shared_mutex
 #include <string>         // for string
+#include <thread>         // for thread
 #include <unordered_map>  // for unordered_map
 #include <vector>         // for vector
 
@@ -172,6 +174,7 @@ private:
      * The lock of the document
      */
     std::shared_mutex documentLock;
+    std::atomic<std::thread::id> exclusiveOwner{};
 };
 
 template <class InputIter>

@@ -11,11 +11,12 @@
 
 #pragma once
 
-#include <cstdlib>     // size_t
-#include <functional>  // for function
-#include <limits>      // for numeric_limits
-#include <string>      // for string
-#include <typeinfo>    // for typeid
+#include <cstdlib>      // size_t
+#include <functional>   // for function
+#include <limits>       // for numeric_limits
+#include <string>       // for string
+#include <type_traits>  // for decay_t, is_convertible_v
+#include <typeinfo>     // for typeid
 #include <utility>
 
 #include <cairo.h>    // for cairo_t
@@ -60,19 +61,18 @@ bool isFlatpakInstallation();
  */
 template <typename Fun>
 void execInUiThread(Fun&& callback, gint priority = G_PRIORITY_DEFAULT_IDLE) {
-    if constexpr (std::is_function_v<Fun>) {
-        g_idle_add_full(priority, std::forward<Fun>(callback), nullptr, nullptr);
+    using Decayed = std::decay_t<Fun>;
+    if constexpr (std::is_convertible_v<Decayed, GSourceFunc>) {
+        g_idle_add_full(priority, static_cast<GSourceFunc>(callback), nullptr, nullptr);
     } else {
         constexpr auto fn = +[](gpointer functor) -> int {
-            auto fun = static_cast<Fun*>(functor);
+            auto* fun = static_cast<Decayed*>(functor);
             (*fun)();
             return G_SOURCE_REMOVE;
         };
-        g_idle_add_full(priority, fn, new auto(std::forward<Fun>(callback)), &xoj::util::destroy_cb<Fun>);
+        g_idle_add_full(priority, fn, new Decayed(std::forward<Fun>(callback)), &xoj::util::destroy_cb<Decayed>);
     }
 }
-
-gboolean paintBackgroundWhite(GtkWidget* widget, cairo_t* cr, void* unused);
 
 void cairo_set_dash_from_vector(cairo_t* cr, const std::vector<double>& dashes, double offset);
 

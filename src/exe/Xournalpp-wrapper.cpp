@@ -10,6 +10,7 @@
  */
 
 #include <iostream>
+#include <memory>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -68,7 +69,8 @@ static std::string makeCrashReportURL() {
         }
     };
     str << "&desktop=" << escape(getEnvTruncated("DESKTOP_SESSION") + " " + getEnvTruncated("XDG_SESSION_TYPE")).get();
-    str << "&displayserver=" << escape(xoj::util::getGdkBackend()).get();
+    const char* backend = xoj::util::getGdkBackend();
+    str << "&displayserver=" << escape(backend ? backend : "unknown").get();
 #endif
 
     str << "&version=" << escape(xoj::util::getXournalppVersion()).get();
@@ -124,10 +126,8 @@ static void activate(GtkApplication* app, std::string* str) {
                 G_CALLBACK(+[](GtkButton* btn, gpointer path) {
                     // Show the folder; the file manager of the system decides how
                     auto folder = fs::path(static_cast<std::string*>(path)->c_str()).parent_path();
-                    xoj::util::OwnedCString uri = xoj::util::OwnedCString::assumeOwnership(
-                            g_filename_to_uri(char_cast(folder.u8string().c_str()), nullptr, nullptr));
-                    if (uri) {
-                        XojMsgBox::openTrustedURL(GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(btn))), uri.get());
+                    if (auto uri = Util::toUri(folder); uri) {
+                        XojMsgBox::openTrustedURL(GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(btn))), uri->c_str());
                     }
                 }),
                 new std::string(res[1].str()), xoj::util::closure_notify_cb<std::string>, GConnectFlags(0));
@@ -163,7 +163,6 @@ auto main(int argc, char* argv[]) -> int {
         );
 
         std::vector<const char*> subargv;
-        std::cout << Util::getExePath() << std::endl;
 
         const std::u8string path = (Util::getExePath() / "xournalpp").u8string();
         subargv.emplace_back(char_cast(path.c_str()));  // Data is owned by `path` - Do not delete it
@@ -226,21 +225,26 @@ auto main(int argc, char* argv[]) -> int {
         g_error_free(err);
         err = nullptr;
     } else {
-        xoj::util::OwnedCString stdoutBuffer;
+        GBytes* rawStdout = nullptr;
 #ifdef _WIN32  // On Windows, STDERR_MERGE does not work. See https://gitlab.gnome.org/GNOME/glib/-/issues/3723
-        xoj::util::OwnedCString stderrBuffer;
+        GBytes* rawStderr = nullptr;
 #endif
 
         std::cout << "Xournal++ started with PID: " << g_subprocess_get_identifier(p.get()) << std::endl;
         errorlog << "Xournal++ started with PID: " << g_subprocess_get_identifier(p.get()) << std::endl;
 
-        g_subprocess_communicate_utf8(p.get(), nullptr, nullptr, stdoutBuffer.contentReplacer(),
+        g_subprocess_communicate(p.get(), nullptr, nullptr, &rawStdout,
 #ifdef _WIN32  // On Windows, STDERR_MERGE does not work. See https://gitlab.gnome.org/GNOME/glib/-/issues/3723
-                                      stderrBuffer.contentReplacer(),
+                                 &rawStderr,
 #else
-                                      nullptr,
+                                 nullptr,
 #endif
-                                      &err);
+                                 &err);
+
+        std::unique_ptr<GBytes, decltype(&g_bytes_unref)> stdoutBytes(rawStdout, g_bytes_unref);
+#ifdef _WIN32
+        std::unique_ptr<GBytes, decltype(&g_bytes_unref)> stderrBytes(rawStderr, g_bytes_unref);
+#endif
 
         if (g_subprocess_get_if_exited(p.get())) {
             exitstatus = g_subprocess_get_exit_status(p.get());
@@ -270,15 +274,28 @@ auto main(int argc, char* argv[]) -> int {
         errorlog << xoj::util::getVersionInfo();
         errorlog << "  (The GDK backend is probably printed out below)\n";
 
-        errorlog << "\n*** Output: ***\n\n" << stdoutBuffer.get();
+        auto bytesToValidUtf8 = [](GBytes* bytes) -> std::string {
+            if (!bytes) {
+                return {};
+            }
+            gsize size = 0;
+            const char* raw = static_cast<const char*>(g_bytes_get_data(bytes, &size));
+            if (!raw || size == 0) {
+                return {};
+            }
+            auto valid = xoj::util::OwnedCString::assumeOwnership(g_utf8_make_valid(raw, static_cast<gssize>(size)));
+            return valid ? std::string(valid.get()) : std::string{};
+        };
+
+        errorlog << "\n*** Output: ***\n\n" << bytesToValidUtf8(stdoutBytes.get());
 
 #ifdef _WIN32
-        errorlog << "\n\n*** Cerr: ***\n\n" << stderrBuffer.get();
+        errorlog << "\n\n*** Cerr: ***\n\n" << bytesToValidUtf8(stderrBytes.get());
 #endif
     }
 
     GtkApplication* app =
-            GTK_APPLICATION(adw_application_new("com.github.xournalpp.xournalpp", G_APPLICATION_DEFAULT_FLAGS));
+            GTK_APPLICATION(adw_application_new("com.github.xournalpp.xournalpp", G_APPLICATION_NON_UNIQUE));
     g_signal_connect_data(app, "activate", xoj::util::wrap_for_g_callback_v<activate>, new std::string(errorlog.str()),
                           xoj::util::closure_notify_cb<std::string>, GConnectFlags(0));
 

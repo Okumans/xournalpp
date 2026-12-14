@@ -39,13 +39,6 @@ auto Util::getPid() -> PID {
 #endif
 }
 
-auto Util::paintBackgroundWhite(GtkWidget* widget, cairo_t* cr, void*) -> gboolean {
-    cairo_set_source_rgb(cr, 1, 1, 1);
-    cairo_rectangle(cr, 0, 0, gtk_widget_get_width(widget), gtk_widget_get_height(widget));
-    cairo_fill(cr);
-    return false;
-}
-
 void Util::cairo_set_dash_from_vector(cairo_t* cr, const std::vector<double>& dashes, double offset) {
     cairo_set_dash(cr, dashes.data(), static_cast<int>(dashes.size()), offset);
 }

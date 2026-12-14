@@ -2,6 +2,7 @@
 
 #include <algorithm>  // for max, min
 #include <memory>     // for __shared_ptr_access, __shared_ptr_acces...
+#include <mutex>      // for unique_lock
 
 #include "control/Control.h"
 #include "model/Document.h"
@@ -41,14 +42,14 @@ auto ColorUndoAction::undo(Control* control) -> bool {
 
     Range range;
     Document* doc = control->getDocument();
-    doc->lock();
+    {
+        std::unique_lock<Document> lock(*doc);
 
-    for (ColorUndoActionEntry* e: this->data) {
-        e->e->setColor(e->oldColor);
-        range = range.unite(Range(e->e->getBoundingBox()));
+        for (ColorUndoActionEntry* e: this->data) {
+            e->e->setColor(e->oldColor);
+            range = range.unite(Range(e->e->getBoundingBox()));
+        }
     }
-
-    doc->unlock();
 
     xoj_assert(!range.empty());
     this->page->fireRangeChanged(range);
@@ -63,14 +64,14 @@ auto ColorUndoAction::redo(Control* control) -> bool {
 
     Range range;
     Document* doc = control->getDocument();
-    doc->lock();
+    {
+        std::unique_lock<Document> lock(*doc);
 
-    for (ColorUndoActionEntry* e: this->data) {
-        e->e->setColor(e->newColor);
-        range = range.unite(Range(e->e->getBoundingBox()));
+        for (ColorUndoActionEntry* e: this->data) {
+            e->e->setColor(e->newColor);
+            range = range.unite(Range(e->e->getBoundingBox()));
+        }
     }
-
-    doc->unlock();
 
     xoj_assert(!range.empty());
     this->page->fireRangeChanged(range);

@@ -2,6 +2,7 @@
 
 #include <algorithm>  // for max, min
 #include <memory>     // for __shared_ptr_access, __shared_ptr_acces...
+#include <mutex>      // for unique_lock
 
 #include "control/Control.h"
 #include "model/Document.h"
@@ -48,15 +49,15 @@ auto FontUndoAction::undo(Control* control) -> bool {
 
     Range r;
     Document* doc = control->getDocument();
-    doc->lock();
+    {
+        std::unique_lock<Document> lock(*doc);
 
-    for (FontUndoActionEntry* e: this->data) {
-        r = r.unite(Range(e->e->getBoundingBox()));
-        e->e->setFont(e->oldFont);
-        r = r.unite(Range(e->e->getBoundingBox()));
+        for (FontUndoActionEntry* e: this->data) {
+            r = r.unite(Range(e->e->getBoundingBox()));
+            e->e->setFont(e->oldFont);
+            r = r.unite(Range(e->e->getBoundingBox()));
+        }
     }
-
-    doc->unlock();
 
     xoj_assert(!r.empty());
     this->page->fireRangeChanged(r);
@@ -71,15 +72,15 @@ auto FontUndoAction::redo(Control* control) -> bool {
 
     Range r;
     Document* doc = control->getDocument();
-    doc->lock();
+    {
+        std::unique_lock<Document> lock(*doc);
 
-    for (FontUndoActionEntry* e: this->data) {
-        r = r.unite(Range(e->e->getBoundingBox()));
-        e->e->setFont(e->newFont);
-        r = r.unite(Range(e->e->getBoundingBox()));
+        for (FontUndoActionEntry* e: this->data) {
+            r = r.unite(Range(e->e->getBoundingBox()));
+            e->e->setFont(e->newFont);
+            r = r.unite(Range(e->e->getBoundingBox()));
+        }
     }
-
-    doc->unlock();
 
     xoj_assert(!r.empty());
     this->page->fireRangeChanged(r);

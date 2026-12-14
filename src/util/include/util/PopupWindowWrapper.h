@@ -44,15 +44,16 @@ public:
             popup = nullptr;
             return;
         } else {
-            gtk_window_set_transient_for(popup->getWindow(), parent);
-            gtk_window_set_modal(popup->getWindow(), true);
+            GtkWindow* win = popup->getWindow();
+            gtk_window_set_transient_for(win, parent);
+            gtk_window_set_modal(win, true);
 
-            gtk_window_present(popup->getWindow());
-            g_signal_connect(popup->getWindow(), "close-request", G_CALLBACK(+[](GtkWindow*, gpointer popup) -> gboolean {
-                                 delete reinterpret_cast<PopupType*>(popup);
-                                 return true;  // Block the default callback: we destroy the window via ~GtkWindowUPtr()
-                             }),
+            // Bind C++ lifetime to GTK "destroy" rather than "close-request" so destroy-with-parent
+            // dialogs are also freed cleanly without double-destroy.
+            g_signal_connect(win, "destroy",
+                             G_CALLBACK(+[](GtkWidget*, gpointer popupPtr) { delete static_cast<PopupType*>(popupPtr); }),
                              popup);
+            gtk_window_present(win);
 
             /*
              * The actual popup must outlive this wrapper (so the main loop can go on).
@@ -68,10 +69,17 @@ public:
             popup = nullptr;
             return;
         } else {
-            gtk_native_dialog_set_transient_for(popup->getNativeDialog(), parent);
-            gtk_native_dialog_set_modal(popup->getNativeDialog(), modal);
+            GtkNativeDialog* native = popup->getNativeDialog();
+            gtk_native_dialog_set_transient_for(native, parent);
+            gtk_native_dialog_set_modal(native, modal);
 
-            gtk_native_dialog_show(popup->getNativeDialog());
+            g_signal_connect(native, "response", G_CALLBACK(+[](GtkNativeDialog* dlg, gint, gpointer popupPtr) {
+                                 g_object_ref(dlg);
+                                 delete static_cast<PopupType*>(popupPtr);
+                                 g_object_unref(dlg);
+                             }),
+                             popup);
+            gtk_native_dialog_show(native);
             /*
              * The actual popup must outlive this wrapper (so the main loop can go on).
              * As a consequence, once the popup is shown, this wrapper does not own the popup anymore.

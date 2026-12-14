@@ -43,27 +43,46 @@ Document::~Document() {
 
 void Document::freeTreeContentModel() { this->contents.clear(); }
 
-void Document::lock() { this->documentLock.lock(); }
-void Document::unlock() { this->documentLock.unlock(); }
-auto Document::try_lock() -> bool { return this->documentLock.try_lock(); }
+void Document::lock() {
+    this->documentLock.lock();
+    this->exclusiveOwner.store(std::this_thread::get_id(), std::memory_order_relaxed);
+}
+void Document::unlock() {
+    xoj_assert(this->exclusiveOwner.load(std::memory_order_relaxed) == std::this_thread::get_id());
+    this->exclusiveOwner.store(std::thread::id{}, std::memory_order_relaxed);
+    this->documentLock.unlock();
+}
+auto Document::try_lock() -> bool {
+    if (this->documentLock.try_lock()) {
+        this->exclusiveOwner.store(std::this_thread::get_id(), std::memory_order_relaxed);
+        return true;
+    }
+    return false;
+}
 void Document::lock_shared() { this->documentLock.lock_shared(); }
 void Document::unlock_shared() { this->documentLock.unlock_shared(); }
 auto Document::try_lock_shared() -> bool { return this->documentLock.try_lock_shared(); }
 
 void Document::clearDocument(bool destroy) {
-    this->preview.reset();
-
+    const bool callerLocked = this->exclusiveOwner.load(std::memory_order_relaxed) == std::this_thread::get_id();
     if (!destroy) {
-        // release lock
-        bool lastLock = try_lock();
-        unlock();
-        this->handler->fireDocumentChanged(DOCUMENT_CHANGE_CLEARED);
-        if (!lastLock)  // document was locked before
-        {
-            lock();
+        if (callerLocked) {
+            this->unlock();
+        }
+        if (this->handler) {
+            this->handler->fireDocumentChanged(DOCUMENT_CHANGE_CLEARED);
+        }
+        if (callerLocked) {
+            this->lock();
         }
     }
 
+    std::unique_lock<Document> lockGuard;
+    if (!callerLocked && !destroy) {
+        lockGuard = std::unique_lock<Document>(*this);
+    }
+
+    this->preview.reset();
     this->pages.clear();
     this->pageIndex.reset();
     freeTreeContentModel();
@@ -396,30 +415,43 @@ auto Document::getPdfPage(size_t page) const -> XojPdfPageSPtr { return this->pd
 auto Document::getPdfDocument() const -> const XojPdfDocument& { return this->pdfDocument; }
 
 auto Document::operator=(const Document& doc) -> Document& {
+    if (this == &doc) {
+        return *this;
+    }
+
+    const bool callerLocked = this->exclusiveOwner.load(std::memory_order_relaxed) == std::this_thread::get_id();
     clearDocument();
 
-    // Copy PDF Document
-    this->pdfDocument = doc.pdfDocument;
-
-    this->password = doc.password;
-    this->createBackupOnSave = doc.createBackupOnSave;
-    this->pdfFilepath = doc.pdfFilepath;
-    this->filepath = doc.filepath;
-    this->pages = doc.pages;
-    this->attachPdf = doc.attachPdf;
-    this->pathStorageMode = doc.pathStorageMode;
-
-    indexPdfPages();
-    buildContentsModel();
-    updateIndexPageNumbers();
-
-    bool lastLock = try_lock();
-    xoj_assert(!lastLock);
-    unlock();
-    this->handler->fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE);
-    if (!lastLock)  // document was locked before
     {
-        lock();
+        std::unique_lock<Document> lockGuard;
+        if (!callerLocked) {
+            lockGuard = std::unique_lock<Document>(*this);
+        }
+
+        // Copy PDF Document
+        this->pdfDocument = doc.pdfDocument;
+
+        this->password = doc.password;
+        this->createBackupOnSave = doc.createBackupOnSave;
+        this->pdfFilepath = doc.pdfFilepath;
+        this->filepath = doc.filepath;
+        this->pages = doc.pages;
+        this->attachPdf = doc.attachPdf;
+        this->pathStorageMode = doc.pathStorageMode;
+
+        indexPdfPages();
+        buildContentsModel();
+        updateIndexPageNumbers();
+    }
+
+    if (callerLocked) {
+        this->unlock();
+    }
+    if (this->handler) {
+        this->handler->fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE);
+    }
+    if (callerLocked) {
+        this->lock();
     }
     return *this;
 }
