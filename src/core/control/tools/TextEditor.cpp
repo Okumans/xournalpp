@@ -45,6 +45,23 @@ static constexpr auto MOVE_ICON_NAME = "xopp-move";
 static constexpr auto EXTEND_ICON_NAME = "xopp-wrap";
 static constexpr size_t MAX_TEXT_EDIT_HISTORY = 256;
 
+namespace {
+GQuark fontTagQuark() {
+    static const GQuark quark = g_quark_from_static_string("xournalpp-font-tag");
+    return quark;
+}
+
+GQuark colorTagQuark() {
+    static const GQuark quark = g_quark_from_static_string("xournalpp-color-tag");
+    return quark;
+}
+
+GQuark attrTagQuark() {
+    static const GQuark quark = g_quark_from_static_string("xournalpp-inline-attributes");
+    return quark;
+}
+}  // namespace
+
 /** GtkTextBuffer helper functions **/
 static auto getIteratorAtCursor(GtkTextBuffer* buffer) -> GtkTextIter {
     GtkTextIter cursorIter = {nullptr};
@@ -525,6 +542,8 @@ GtkTextTag* TextEditor::getFontTag(const XojFont& font) {
 
     GtkTextTag* tag = gtk_text_buffer_create_tag(this->buffer.get(), nullptr, "font", key.c_str(), nullptr);
     xoj_assert(tag != nullptr);
+    g_object_set_qdata_full(G_OBJECT(tag), fontTagQuark(), new XojFont(font),
+                            +[](gpointer p) { delete static_cast<XojFont*>(p); });
     this->fontTags.emplace(key, tag);
     return tag;
 }
@@ -538,6 +557,8 @@ GtkTextTag* TextEditor::getColorTag(Color color) {
     const auto rgba = Util::argb_to_GdkRGBA(color);
     GtkTextTag* tag = gtk_text_buffer_create_tag(this->buffer.get(), nullptr, "foreground-rgba", &rgba, nullptr);
     xoj_assert(tag != nullptr);
+    g_object_set_qdata_full(G_OBJECT(tag), colorTagQuark(), new Color(color),
+                            +[](gpointer p) { delete static_cast<Color*>(p); });
     this->colorTags.emplace(key, tag);
     return tag;
 }
@@ -554,7 +575,7 @@ GtkTextTag* TextEditor::getAttributeTag(uint32_t attributes, const XojFont& font
             static_cast<gboolean>((attributes & Text::STRIKETHROUGH) != 0), "rise",
             static_cast<int>(Text::scriptRise(attributes, font.getSize()) * PANGO_SCALE), "scale",
             attributes & (Text::SUPERSCRIPT | Text::SUBSCRIPT) ? 0.75 : 1.0, nullptr);
-    g_object_set_data(G_OBJECT(tag), "xournalpp-inline-attributes", GUINT_TO_POINTER(attributes + 1));
+    g_object_set_qdata(G_OBJECT(tag), attrTagQuark(), GUINT_TO_POINTER(attributes + 1));
     this->attributeTags.emplace(key, tag);
     return tag;
 }
@@ -569,6 +590,13 @@ auto TextEditor::getAttributesAtIterator(const GtkTextIter& iter) const -> uint3
     GSList* tags = gtk_text_iter_get_tags(&lookup);
     for (GSList* item = tags; item != nullptr; item = item->next) {
         auto* tag = GTK_TEXT_TAG(item->data);
+        if (auto* raw = g_object_get_qdata(G_OBJECT(tag), attrTagQuark())) {
+            attributes |= static_cast<uint32_t>(GPOINTER_TO_UINT(raw) - 1);
+            continue;
+        }
+        if (g_object_get_qdata(G_OBJECT(tag), fontTagQuark()) || g_object_get_qdata(G_OBJECT(tag), colorTagQuark())) {
+            continue;
+        }
         // Also accept GTK rich-text clipboard tags, which do not carry our marker.
         gboolean underlineSet = false;
         gboolean strikeSet = false;
@@ -604,12 +632,15 @@ auto TextEditor::currentAttribute(Text::InlineAttribute attribute) const -> bool
         return (attributes & attribute) != 0;
     }
 
-    do {
-        if (!(this->getAttributesAtIterator(start) & attribute)) {
+    GtkTextIter iter = start;
+    while (gtk_text_iter_compare(&iter, &end) < 0) {
+        if (!(this->getAttributesAtIterator(iter) & attribute)) {
             return false;
         }
-        gtk_text_iter_forward_char(&start);
-    } while (!gtk_text_iter_equal(&start, &end));
+        if (!gtk_text_iter_forward_to_tag_toggle(&iter, nullptr)) {
+            break;
+        }
+    }
     return true;
 }
 
@@ -642,13 +673,12 @@ auto TextEditor::getFontAtIterator(const GtkTextIter& iter) const -> XojFont {
     GSList* tags = gtk_text_iter_get_tags(&lookup);
     for (GSList* item = tags; item != nullptr; item = item->next) {
         auto* tag = GTK_TEXT_TAG(item->data);
-        bool recognized = false;
-        for (const auto& [fontDescription, knownTag]: this->fontTags) {
-            if (knownTag == tag) {
-                result = XojFont(fontDescription.c_str());
-                recognized = true;
-                break;
-            }
+        if (const auto* font = static_cast<const XojFont*>(g_object_get_qdata(G_OBJECT(tag), fontTagQuark()))) {
+            result = *font;
+            continue;
+        }
+        if (g_object_get_qdata(G_OBJECT(tag), colorTagQuark()) || g_object_get_qdata(G_OBJECT(tag), attrTagQuark())) {
+            continue;
         }
 
         PangoFontDescription* tagDescription = nullptr;
@@ -657,7 +687,7 @@ auto TextEditor::getFontAtIterator(const GtkTextIter& iter) const -> XojFont {
         if (tagDescription) {
             pango_font_description_free(tagDescription);
         }
-        if (!recognized && hasFont && !g_object_get_data(G_OBJECT(tag), "xournalpp-inline-attributes")) {
+        if (hasFont) {
             gchar* fontDescription = nullptr;
             g_object_get(tag, "font", &fontDescription, nullptr);
             if (fontDescription != nullptr) {
@@ -682,11 +712,10 @@ auto TextEditor::getColorAtIterator(const GtkTextIter& iter) const -> std::optio
     GSList* tags = gtk_text_iter_get_tags(&lookup);
     for (GSList* item = tags; item != nullptr; item = item->next) {
         auto* tag = GTK_TEXT_TAG(item->data);
-        for (const auto& [color, knownTag]: this->colorTags) {
-            if (knownTag == tag) {
-                g_slist_free(tags);
-                return Color(color);
-            }
+        if (const auto* col = static_cast<const Color*>(g_object_get_qdata(G_OBJECT(tag), colorTagQuark()))) {
+            const Color result = *col;
+            g_slist_free(tags);
+            return result;
         }
     }
     g_slist_free(tags);
@@ -778,12 +807,11 @@ auto TextEditor::currentFontAttribute(bool bold) const -> bool {
     bool hasCharacters = false;
     bool allMatch = true;
     GtkTextIter iter = start;
-    while (!gtk_text_iter_equal(&iter, &end)) {
+    while (gtk_text_iter_compare(&iter, &end) < 0) {
         hasCharacters = true;
         const auto font = this->getFontAtIterator(iter);
         allMatch = allMatch && (bold ? Text::isBold(font) : Text::isItalic(font));
-
-        if (!gtk_text_iter_forward_char(&iter)) {
+        if (!allMatch || !gtk_text_iter_forward_to_tag_toggle(&iter, nullptr)) {
             break;
         }
     }
@@ -1036,7 +1064,8 @@ void TextEditor::iMPreeditChangedCallback(GtkIMContext* context, TextEditor* te)
 
     te->preeditString = std::move(str);
     te->preeditCursor = cursor_pos;
-    te->contentsChanged();
+    te->layoutStatus = LayoutStatus::NEEDS_COMPLETE_UPDATE;
+    te->computeVirtualCursorPosition();
     te->repaintEditor();
 }
 
@@ -1351,35 +1380,51 @@ void TextEditor::updateTextElementContent() {
     gtk_text_buffer_get_start_iter(this->buffer.get(), &iter);
     gtk_text_buffer_get_end_iter(this->buffer.get(), &end);
 
+    const auto& defaultFont = this->textElement->getFont();
+    size_t byteOffset = 0;
+    int charOffset = 0;
+
     while (!gtk_text_iter_equal(&iter, &end)) {
         GtkTextIter next = iter;
-        // GTK returns false when moving from the final character to the end
-        // iterator, but the iterator is still advanced.  Do not discard that
-        // final character: its tag is exactly the state we need to preserve
-        // when synchronizing inline styles back to the model.
-        gtk_text_iter_forward_char(&next);
+        gtk_text_iter_forward_to_tag_toggle(&next, nullptr);
         if (gtk_text_iter_equal(&next, &iter)) {
             break;
+        }
+
+        size_t finishByte = 0;
+        int nextCharOffset = charOffset;
+        if (gtk_text_iter_is_end(&next)) {
+            finishByte = content.size();
+            nextCharOffset = gtk_text_iter_get_offset(&next);
+        } else {
+            nextCharOffset = gtk_text_iter_get_offset(&next);
+            const int deltaChars = nextCharOffset - charOffset;
+            size_t pos = byteOffset;
+            for (int i = 0; i < deltaChars && pos < content.size(); ++i) {
+                const char* nextCh = g_utf8_next_char(content.data() + pos);
+                pos = static_cast<size_t>(nextCh - content.data());
+            }
+            finishByte = std::min(pos, content.size());
         }
 
         const XojFont currentFont = getFontAtIterator(iter);
         const auto currentColor = getColorAtIterator(iter);
         const auto attributes = getAttributesAtIterator(iter);
-        const auto& defaultFont = this->textElement->getFont();
         if (currentFont.getName() != defaultFont.getName() || currentFont.getSize() != defaultFont.getSize() ||
             currentColor || attributes) {
-            const size_t start = static_cast<size_t>(getByteOffsetOfIterator(iter));
-            const size_t finish = static_cast<size_t>(getByteOffsetOfIterator(next));
-            if (!runs.empty() && runs.back().end == start && runs.back().font.getName() == currentFont.getName() &&
+            if (!runs.empty() && runs.back().end == byteOffset &&
+                runs.back().font.getName() == currentFont.getName() &&
                 runs.back().font.getSize() == currentFont.getSize() && runs.back().color == currentColor &&
                 runs.back().attributes == attributes) {
-                runs.back().end = finish;
+                runs.back().end = finishByte;
             } else {
-                runs.push_back({start, finish, currentFont, currentColor, attributes});
+                runs.push_back({byteOffset, finishByte, currentFont, currentColor, attributes});
             }
         }
 
         iter = next;
+        byteOffset = finishByte;
+        charOffset = nextCharOffset;
     }
 
     this->textElement->setStyleRuns(std::move(runs));

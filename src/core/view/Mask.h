@@ -16,9 +16,8 @@
 #include <cairo.h>
 #include <gdk/gdk.h>
 
+#include "util/Range.h"
 #include "util/raii/CairoWrappers.h"
-
-class Range;
 
 namespace xoj::view {
 
@@ -92,6 +91,7 @@ public:
 
     inline double getZoom() const { return zoom; }
     inline double getDpiScale() const { return dpiScale; }
+    inline const Range& getExtent() const { return extent; }
     [[nodiscard]] size_t getEstimatedMemoryBytes() const { return estimatedMemoryBytes; }
 
 private:
@@ -99,6 +99,7 @@ private:
     void constructorImpl(DPIInfoType dpiInfo, const Range& extent, double zoom, cairo_content_t contentType);
 
     xoj::util::CairoSPtr cr;
+    Range extent;
     int xOffset = 0;
     int yOffset = 0;
     double zoom = 1.0;

@@ -319,4 +319,5 @@ private:
 
     struct KeyBindings;
     static const KeyBindings keyBindings;
+    friend struct TextEditorTestPeer;
 };

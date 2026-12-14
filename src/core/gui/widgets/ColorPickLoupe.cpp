@@ -15,6 +15,8 @@ constexpr double OFFSET = 22.0;                          // gap between the poin
 }  // namespace
 
 ColorPickLoupe::ColorPickLoupe(GtkOverlay* overlay): overlay(overlay), area(gtk_drawing_area_new()) {
+    g_object_add_weak_pointer(G_OBJECT(this->overlay), reinterpret_cast<gpointer*>(&this->overlay));
+    g_object_add_weak_pointer(G_OBJECT(this->area), reinterpret_cast<gpointer*>(&this->area));
     gtk_widget_set_halign(area, GTK_ALIGN_START);
     gtk_widget_set_valign(area, GTK_ALIGN_START);
     gtk_widget_set_can_target(area, false);
@@ -23,13 +25,39 @@ ColorPickLoupe::ColorPickLoupe(GtkOverlay* overlay): overlay(overlay), area(gtk_
     gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(area), WIDTH);
     gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(area), HEIGHT);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(area), &ColorPickLoupe::draw, this, nullptr);
+    this->childPosSignalId =
+            g_signal_connect(overlay, "get-child-position", G_CALLBACK(&ColorPickLoupe::onGetChildPosition), this);
     gtk_overlay_add_overlay(overlay, area);
 }
 
 ColorPickLoupe::~ColorPickLoupe() {
-    if (gtk_widget_get_parent(area) == GTK_WIDGET(overlay)) {
-        gtk_overlay_remove_overlay(overlay, area);
+    if (this->overlay) {
+        if (this->childPosSignalId != 0) {
+            g_signal_handler_disconnect(this->overlay, this->childPosSignalId);
+            this->childPosSignalId = 0;
+        }
+        if (this->area && gtk_widget_get_parent(this->area) == GTK_WIDGET(this->overlay)) {
+            gtk_overlay_remove_overlay(this->overlay, this->area);
+        }
+        g_object_remove_weak_pointer(G_OBJECT(this->overlay), reinterpret_cast<gpointer*>(&this->overlay));
+        this->overlay = nullptr;
     }
+    if (this->area) {
+        g_object_remove_weak_pointer(G_OBJECT(this->area), reinterpret_cast<gpointer*>(&this->area));
+        this->area = nullptr;
+    }
+}
+
+gboolean ColorPickLoupe::onGetChildPosition(GtkOverlay*, GtkWidget* widget, GdkRectangle* allocation, gpointer data) {
+    auto* self = static_cast<ColorPickLoupe*>(data);
+    if (widget != self->area) {
+        return FALSE;
+    }
+    allocation->x = self->posX;
+    allocation->y = self->posY;
+    allocation->width = WIDTH;
+    allocation->height = HEIGHT;
+    return TRUE;
 }
 
 void ColorPickLoupe::show(const xoj::util::Point<double>& pointer, xoj::util::CairoSurfaceSPtr newPixels) {
@@ -46,9 +74,17 @@ void ColorPickLoupe::show(const xoj::util::Point<double>& pointer, xoj::util::Ca
     if (y > maxY) {
         y = pointer.y - OFFSET - HEIGHT;
     }
-    gtk_widget_set_margin_start(area, static_cast<int>(std::max(0.0, x)));
-    gtk_widget_set_margin_top(area, static_cast<int>(std::max(0.0, y)));
-    gtk_widget_set_visible(area, true);
+    const int nextX = static_cast<int>(std::max(0.0, x));
+    const int nextY = static_cast<int>(std::max(0.0, y));
+    const bool posChanged = (nextX != this->posX || nextY != this->posY);
+    this->posX = nextX;
+    this->posY = nextY;
+
+    if (!gtk_widget_get_visible(area)) {
+        gtk_widget_set_visible(area, true);
+    } else if (posChanged) {
+        gtk_widget_queue_allocate(GTK_WIDGET(overlay));
+    }
     gtk_widget_queue_draw(area);
 }
 

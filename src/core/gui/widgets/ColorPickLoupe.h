@@ -35,8 +35,13 @@ public:
 
 private:
     static void draw(GtkDrawingArea*, cairo_t* cr, int width, int height, gpointer self);
+    static gboolean onGetChildPosition(GtkOverlay* overlay, GtkWidget* widget, GdkRectangle* allocation,
+                                       gpointer self);
 
-    GtkOverlay* overlay;
-    GtkWidget* area;
+    GtkOverlay* overlay = nullptr;
+    GtkWidget* area = nullptr;
+    gulong childPosSignalId = 0;
+    int posX = 0;
+    int posY = 0;
     xoj::util::CairoSurfaceSPtr pixels;
 };

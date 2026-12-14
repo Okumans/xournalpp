@@ -150,6 +150,8 @@ void XojPageView::deleteViewBuffer() {
     this->buffer.reset();
     this->textureCache.reset();
     this->markBufferFullDirtyLocked();
+    std::lock_guard rectLock(this->repaintRectMutex);
+    this->rerenderTargetScheduled = false;
 }
 
 bool XojPageView::tryDeleteViewBuffer() {
@@ -160,6 +162,8 @@ bool XojPageView::tryDeleteViewBuffer() {
     this->buffer.reset();
     this->textureCache.reset();
     this->markBufferFullDirtyLocked();
+    std::lock_guard rectLock(this->repaintRectMutex);
+    this->rerenderTargetScheduled = false;
     return true;
 }
 
@@ -233,6 +237,7 @@ auto XojPageView::searchTextOnPage(const std::string& text, size_t index, size_t
 
 void XojPageView::endText() {
     if (this->textEditor) {
+        this->lastHoverSample.reset();
         this->textEditor.reset();
         this->xournal->getControl()->setStatusTextEditing(false);
         this->xournal->getCursor()->setSmartSelectText(false);
@@ -874,6 +879,7 @@ bool XojPageView::isConnectingTap() const {
 }
 
 void XojPageView::clearHover(bool releasePdf) {
+    this->lastHoverSample.reset();
     if (releasePdf) {
         hitTestPage.reset();
         hitTestPageNumber.reset();
@@ -891,19 +897,46 @@ void XojPageView::clearHover(bool releasePdf) {
 }
 
 void XojPageView::updateHover(const PositionInputData& pos) {
-    updatePdfLinkHover(pos);
     auto* tools = xournal->getControl()->getToolHandler();
+    const double zoom = getZoom();
+    const HoverSampleCache sample{pos.x,
+                                 pos.y,
+                                 zoom,
+                                 tools->getToolType(),
+                                 tools->getEraserType(),
+                                 pos.isControlDown(),
+                                 this->textEditor != nullptr,
+                                 this->xournal->getSelection() != nullptr,
+                                 static_cast<bool>(this->currentSequenceDeviceId),
+                                 this->page->getPdfPageNr()};
+    if (this->lastHoverSample && this->lastHoverSample->zoom == sample.zoom &&
+        this->lastHoverSample->toolType == sample.toolType &&
+        this->lastHoverSample->eraserType == sample.eraserType &&
+        this->lastHoverSample->controlDown == sample.controlDown &&
+        this->lastHoverSample->hasTextEditor == sample.hasTextEditor &&
+        this->lastHoverSample->hasSelection == sample.hasSelection &&
+        this->lastHoverSample->hasSequence == sample.hasSequence &&
+        this->lastHoverSample->pdfPageNr == sample.pdfPageNr) {
+        const double dx = sample.x - this->lastHoverSample->x;
+        const double dy = sample.y - this->lastHoverSample->y;
+        if (dx * dx + dy * dy < 1.0) {
+            return;
+        }
+    }
+
+    updatePdfLinkHover(pos);
     const bool smart = tools->getToolType() == TOOL_SMART_SELECT;
     const bool deleting = tools->getToolType() == TOOL_ERASER && tools->getEraserType() == ERASER_TYPE_DELETE_STROKE;
     if ((!smart && !deleting) || textEditor || currentSequenceDeviceId || xournal->getSelection()) {
         clearHover();
         if (smart && textEditor) {
-            xournal->getCursor()->setSmartSelectText(textEditor->isEventInEditor(pos.x / getZoom(), pos.y / getZoom()));
+            xournal->getCursor()->setSmartSelectText(textEditor->isEventInEditor(pos.x / zoom, pos.y / zoom));
         }
+        this->lastHoverSample = sample;
         return;
     }
-    const double x = pos.x / getZoom();
-    const double y = pos.y / getZoom();
+    const double x = pos.x / zoom;
+    const double y = pos.y / zoom;
     SelectObject hit(this);
     hit.findAt(x, y, false, false);
     const auto* element = hit.getMatch();
@@ -928,7 +961,7 @@ void XojPageView::updateHover(const PositionInputData& pos) {
         hoverBounds = next;
         if (hoverBounds) {
             Range dirty(*hoverBounds);
-            dirty.addPadding(3 / getZoom());
+            dirty.addPadding(3 / zoom);
             flagDirtyRegion(dirty);
         }
     }
@@ -938,6 +971,7 @@ void XojPageView::updateHover(const PositionInputData& pos) {
         hoverPdfText = pdf && pdf->hasTextAt(x, y);
     }
     xournal->getCursor()->setSmartSelectText(hoverPdfText);
+    this->lastHoverSample = sample;
 }
 
 auto XojPageView::onMotionNotifyEvent(const PositionInputData& pos) -> bool {
@@ -1296,15 +1330,62 @@ auto XojPageView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
 void XojPageView::rerenderPage(bool sizeChanged) {
     // The background (PDF document, PDF page, page type...) may have changed: forget the cached PDF links
     this->pdfLinkCacheValid = false;
-    this->rerenderComplete = true;
-    this->sizeChanged = sizeChanged;
+    this->lastHoverSample.reset();
+    {
+        std::lock_guard lock(this->repaintRectMutex);
+        this->rerenderComplete = true;
+        this->sizeChanged = this->sizeChanged || sizeChanged;
+        this->requestedZoom = this->getZoom();
+        this->requestedDpiScale = this->getDpiScaleFactor();
+        this->rerenderTargetScheduled = true;
+        this->pendingPreloadGeneration.reset();
+    }
     this->xournal->getControl()->getScheduler()->addRerenderPage(this);
 }
 
 void XojPageView::rerenderPageForPreload(std::uint64_t generation) {
-    this->rerenderComplete = true;
-    this->sizeChanged = false;
+    {
+        std::lock_guard lock(this->repaintRectMutex);
+        this->rerenderComplete = true;
+        this->requestedZoom = this->getZoom();
+        this->requestedDpiScale = this->getDpiScaleFactor();
+        this->rerenderTargetScheduled = true;
+        this->pendingPreloadGeneration = generation;
+    }
     this->xournal->getControl()->getScheduler()->addPreloadPage(this, generation);
+}
+
+void XojPageView::rerenderPageForTarget(double zoom, int dpiScale) {
+    {
+        std::lock_guard lock(this->repaintRectMutex);
+        if (this->rerenderTargetScheduled && this->requestedZoom == zoom && this->requestedDpiScale == dpiScale) {
+            return;
+        }
+        this->rerenderComplete = true;
+        this->requestedZoom = zoom;
+        this->requestedDpiScale = dpiScale;
+        this->rerenderTargetScheduled = true;
+        this->pendingPreloadGeneration.reset();
+    }
+    this->pdfLinkCacheValid = false;
+    this->lastHoverSample.reset();
+    this->xournal->getControl()->getScheduler()->addRerenderPage(this);
+}
+
+void XojPageView::clearCancelledPreload(std::uint64_t expectedGeneration) {
+    std::lock_guard lock(this->repaintRectMutex);
+    if (this->pendingPreloadGeneration == expectedGeneration) {
+        this->rerenderComplete = false;
+        this->rerenderTargetScheduled = false;
+        this->pendingPreloadGeneration.reset();
+    }
+}
+
+void XojPageView::clearCancelledRender() {
+    std::lock_guard lock(this->repaintRectMutex);
+    this->rerenderComplete = false;
+    this->rerenderTargetScheduled = false;
+    this->pendingPreloadGeneration.reset();
 }
 
 void XojPageView::repaintPage() const { xournal->getRepaintHandler()->repaintPage(this); }
@@ -1377,27 +1458,37 @@ auto XojPageView::toWidgetCoordinates(const xoj::util::Rectangle<double>& r) con
 }
 
 void XojPageView::rerenderRect(double x, double y, double width, double height) {
-    if (this->rerenderComplete) {
-        return;
-    }
-
+    this->lastHoverSample.reset();
     auto rect = Rectangle<double>{x, y, width, height};
 
-    this->repaintRectMutex.lock();
+    bool promotePreload = false;
+    {
+        std::lock_guard lock(this->repaintRectMutex);
+        this->requestedZoom = this->getZoom();
+        this->requestedDpiScale = this->getDpiScaleFactor();
+        if (this->rerenderComplete) {
+            if (this->pendingPreloadGeneration.has_value()) {
+                this->pendingPreloadGeneration.reset();
+                promotePreload = true;
+            } else {
+                return;
+            }
+        }
+        if (!promotePreload) {
+            this->pendingPreloadGeneration.reset();
+            for (auto&& r: this->rerenderRects) {
+                // its faster to redraw only one rect than repaint twice the same area
+                // so loop through the rectangles to be redrawn, if new rectangle
+                // intersects any of them, replace it by the union with the new one
+                if (r.intersects(rect)) {
+                    r.unite(rect);
+                    return;
+                }
+            }
 
-    for (auto&& r: this->rerenderRects) {
-        // its faster to redraw only one rect than repaint twice the same area
-        // so loop through the rectangles to be redrawn, if new rectangle
-        // intersects any of them, replace it by the union with the new one
-        if (r.intersects(rect)) {
-            r.unite(rect);
-            this->repaintRectMutex.unlock();
-            return;
+            this->rerenderRects.push_back(rect);
         }
     }
-
-    this->rerenderRects.push_back(rect);
-    this->repaintRectMutex.unlock();
 
     this->xournal->getControl()->getScheduler()->addRerenderPage(this);
 }
@@ -1481,7 +1572,7 @@ void XojPageView::drawLoadingPage(cairo_t* cr) {
         }
     }
 
-    rerenderPage();
+    rerenderPageForTarget(getZoom(), getDpiScaleFactor());
 }
 
 namespace {
@@ -1540,7 +1631,12 @@ auto XojPageView::pdfLinkAt(double x, double y) -> std::optional<PdfLinkHit> {
     }
     if (!this->pdfLinkCacheValid || this->pdfLinkCachePage != pdfPageNr) {
         this->pdfLinkCache.clear();
-        auto pdfPage = this->xournal->getDocument()->getPdfDocument().getPage(pdfPageNr);
+        XojPdfPageSPtr pdfPage;
+        {
+            Document* doc = this->xournal->getDocument();
+            std::shared_lock<Document> lock(*doc);
+            pdfPage = doc->getPdfDocument().getPage(pdfPageNr);
+        }
         if (pdfPage) {
             for (auto&& [rect, action]: pdfPage->getLinks()) {
                 if (auto dest = action->getDestination()) {
@@ -1622,7 +1718,7 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
     {
         std::lock_guard lock(this->drawingMutex);  // Lock the mutex first
         xoj::util::CairoSaveGuard saveGuard(cr);   // see comment at the end of the scope
-        if (!this->hasBuffer()) {
+        if (!this->buffer.isInitialized()) {
             drawLoadingPage(cr);
             return true;
         }
@@ -1631,7 +1727,7 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
         const bool scaledPreview =
                 this->buffer.getZoom() != zoom || this->buffer.getDpiScale() != static_cast<double>(dpiScale);
         if (scaledPreview) {
-            rerenderPage();
+            rerenderPageForTarget(zoom, dpiScale);
         }
         this->buffer.paintTo(cr, scaledPreview ? CAIRO_FILTER_FAST : CAIRO_FILTER_GOOD);
     }  // Restore the state of cr and then release the mutex
@@ -1842,7 +1938,7 @@ void XojPageView::emitLoadingPlaceholderNodes(GtkSnapshot* snapshot, double posX
         }
     }
 
-    rerenderPage();
+    rerenderPageForTarget(zoom, scale);
 }
 
 void XojPageView::emitHoverNodes(GtkSnapshot* snapshot, double posX, double posY, double zoom, double surfaceScale,
@@ -1901,7 +1997,22 @@ Range XojPageView::getOverlayBoundsInLayout(xoj::util::Point<int> pos, double zo
 
 auto XojPageView::isSelected() const -> bool { return selected; }
 
-auto XojPageView::hasBuffer() const -> bool { return this->buffer.isInitialized(); }
+auto XojPageView::hasBuffer() const -> bool {
+    std::lock_guard lock(this->drawingMutex);
+    return this->buffer.isInitialized();
+}
+
+bool XojPageView::sampleBufferPixels(cairo_t* cr, double layoutRelX, double layoutRelY, double viewZoom) const {
+    std::lock_guard lock(this->drawingMutex);
+    if (!this->buffer.isInitialized()) {
+        return false;
+    }
+    xoj::util::CairoSaveGuard guard(cr);
+    cairo_translate(cr, -layoutRelX, -layoutRelY);
+    cairo_scale(cr, viewZoom, viewZoom);
+    this->buffer.paintTo(cr, CAIRO_FILTER_GOOD);
+    return true;
+}
 
 auto XojPageView::getSelectionColor() -> GdkRGBA { return Util::rgb_to_GdkRGBA(settings->getSelectionColor()); }
 

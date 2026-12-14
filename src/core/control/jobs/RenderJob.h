@@ -44,11 +44,11 @@ public:
     std::optional<std::uint64_t> getPreloadGeneration() const;
 
 private:
-    void repaintPage() const;
+    void repaintPage(double jobZoom) const;
 
-    void repaintPageArea(double x1, double y1, double x2, double y2) const;
+    void repaintPageArea(double x1, double y1, double x2, double y2, double jobZoom) const;
 
-    void rerenderRectangle(xoj::util::Rectangle<double> const& rect);
+    bool rerenderRectangle(xoj::util::Rectangle<double> const& rect, double jobZoom, int jobDpiScale);
 
     void renderToBuffer(cairo_t* cr) const;
 

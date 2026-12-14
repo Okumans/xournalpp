@@ -449,13 +449,16 @@ xoj::util::CairoSurfaceSPtr XournalView::renderPixels(const xoj::util::Point<dou
         return nullptr;
     }
     const auto origin = page->getPixelPosition();
+    const double relX = std::floor(layoutPos.x) - origin.x - n / 2;
+    const double relY = std::floor(layoutPos.y) - origin.y - n / 2;
+    const double zoom = getZoom();
 
-    // Render the page like the canvas does, into n x n pixels centered on the pointer: background included
+    // Sample directly from the cached page buffer when available; fall back to DocumentView only when unbuffered.
     xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, n, n), xoj::util::adopt);
     xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
-    cairo_translate(cr.get(), -(std::floor(layoutPos.x) - origin.x - n / 2), -(std::floor(layoutPos.y) - origin.y - n / 2));
-    cairo_scale(cr.get(), getZoom(), getZoom());
-    {
+    if (!page->sampleBufferPixels(cr.get(), relX, relY, zoom)) {
+        cairo_translate(cr.get(), -relX, -relY);
+        cairo_scale(cr.get(), zoom, zoom);
         DocumentView view;
         view.setPdfCache(getCache());
         std::shared_lock<Document> lock(*getDocument());

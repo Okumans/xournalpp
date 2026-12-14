@@ -602,7 +602,7 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
         XojPageView::TextureSyncInfo syncInfo;
         if (pv->syncAndCollectTextureTiles(zoom, dpiScale, cache.pageTilesScratch, syncInfo)) {
             if (syncInfo.scaledPreview) {
-                pv->rerenderPage();
+                pv->rerenderPageForTarget(zoom, dpiScale);
             }
             stats.texturesUpdated += syncInfo.tilesUpdated;
             tileRasterPixels += syncInfo.pixelsCopied;

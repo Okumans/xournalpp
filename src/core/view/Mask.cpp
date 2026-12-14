@@ -25,7 +25,10 @@ std::string getSurfaceTypeName(cairo_surface_t*);
 #endif
 
 Mask::Mask(cairo_surface_t* target, const Range& extent, double zoom, cairo_content_t contentType):
-        xOffset(floor_cast<int>(extent.minX * zoom)), yOffset(floor_cast<int>(extent.minY * zoom)), zoom(zoom) {
+        extent(extent),
+        xOffset(floor_cast<int>(extent.minX * zoom)),
+        yOffset(floor_cast<int>(extent.minY * zoom)),
+        zoom(zoom) {
     constructorImpl(target, extent, zoom, contentType);
     const auto width = static_cast<size_t>(ceil_cast<int>(extent.getWidth() * zoom));
     const auto height = static_cast<size_t>(ceil_cast<int>(extent.getHeight() * zoom));
@@ -34,7 +37,10 @@ Mask::Mask(cairo_surface_t* target, const Range& extent, double zoom, cairo_cont
 }
 
 Mask::Mask(int DPIScaling, const Range& extent, double zoom, cairo_content_t contentType):
-        xOffset(floor_cast<int>(extent.minX * zoom)), yOffset(floor_cast<int>(extent.minY * zoom)), zoom(zoom) {
+        extent(extent),
+        xOffset(floor_cast<int>(extent.minX * zoom)),
+        yOffset(floor_cast<int>(extent.minY * zoom)),
+        zoom(zoom) {
     DPIScaling = std::max(1, DPIScaling);
     constructorImpl(DPIScaling, extent, zoom, contentType);
     const auto width = static_cast<size_t>(ceil_cast<int>(extent.getWidth() * zoom));
@@ -183,6 +189,7 @@ void Mask::wipeRange(const Range& rg) {
 
 void Mask::reset() {
     cr.reset();
+    extent = Range();
     dpiScale = 1.0;
     estimatedMemoryBytes = 0;
 }

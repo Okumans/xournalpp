@@ -59,41 +59,78 @@ static auto makeWidgetRef(GtkWidget* widget) -> std::shared_ptr<GWeakRef> {
             }};
 }
 
-void RenderJob::rerenderRectangle(Rectangle<double> const& rect) {
+static void scheduleFullRerenderOnUiThread(XojPageView* pageView, GtkWidget* rawWidget) {
+    Util::execInUiThread([pageView, w = makeWidgetRef(rawWidget)]() {
+        if (xoj::util::GObjectSPtr<GtkWidget> widget{static_cast<GtkWidget*>(g_weak_ref_get(w.get())),
+                                                     xoj::util::adopt}) {
+            auto* xoj = GTK_XOURNAL(widget.get());
+            if (xoj && xoj->view) {
+                for (const auto& pv: xoj->view->getViewPages()) {
+                    if (pv.get() == pageView) {
+                        pv->rerenderPage();
+                        break;
+                    }
+                }
+            }
+        }
+    });
+}
+
+bool RenderJob::rerenderRectangle(Rectangle<double> const& rect, double jobZoom, int jobDpiScale) {
     Range maskRange(rect);
     maskRange.addPadding(RENDER_PADDING);
-    xoj::view::Mask newMask(view->xournal->getDpiScaleFactor(), maskRange, view->xournal->getZoom(),
-                            CAIRO_CONTENT_COLOR_ALPHA);
+    xoj::view::Mask newMask(jobDpiScale, maskRange, jobZoom, CAIRO_CONTENT_COLOR_ALPHA);
 
     renderToBuffer(newMask.get());
 
-    std::lock_guard lock(this->view->drawingMutex);
-    if (!view->buffer.isInitialized()) {
-        // Todo: the buffer must not be uninitializable here, either by moving it into the job or by locking it at job
-        // creation a shared prt may also be suffice.
-        XOJ_CPP20_UNLIKELY return;
+    bool stale = false;
+    {
+        std::lock_guard lock(this->view->drawingMutex);
+        if (!view->buffer.isInitialized()) {
+            // Todo: the buffer must not be uninitializable here, either by moving it into the job or by locking it at
+            // job creation a shared prt may also be suffice.
+            XOJ_CPP20_UNLIKELY return false;
+        }
+        if (view->buffer.getZoom() != jobZoom || view->buffer.getDpiScale() != static_cast<double>(jobDpiScale)) {
+            stale = true;
+        } else {
+            newMask.paintTo(view->buffer.get());
+            view->markBufferRangeDirtyLocked(maskRange);
+        }
     }
-    newMask.paintTo(view->buffer.get());
-    view->markBufferRangeDirtyLocked(maskRange);
+    if (stale) {
+        scheduleFullRerenderOnUiThread(this->view, view->xournal->getWidget());
+        return false;
+    }
+    return true;
 }
 
 void RenderJob::run() {
     if (this->preloadGeneration &&
         !this->view->getXournal()->isPreloadGenerationCurrent(*this->preloadGeneration)) {
+        this->view->clearCancelledPreload(*this->preloadGeneration);
         return;
     }
 
-    this->view->repaintRectMutex.lock();
-
-    bool rerenderComplete = std::exchange(this->view->rerenderComplete, false);
-    bool sizeChanged = std::exchange(this->view->sizeChanged, false);
-    auto rerenderRects = std::move(this->view->rerenderRects);
-
-    this->view->repaintRectMutex.unlock();
+    bool rerenderComplete = false;
+    bool sizeChanged = false;
+    std::vector<Rectangle<double>> rerenderRects;
+    double jobZoom = 1.0;
+    int jobDpiScale = 1;
+    {
+        std::lock_guard lock(this->view->repaintRectMutex);
+        rerenderComplete = std::exchange(this->view->rerenderComplete, false);
+        sizeChanged = std::exchange(this->view->sizeChanged, false);
+        rerenderRects = std::move(this->view->rerenderRects);
+        jobZoom = this->view->requestedZoom;
+        jobDpiScale = this->view->requestedDpiScale;
+        if (rerenderComplete) {
+            this->view->pendingPreloadGeneration.reset();
+        }
+    }
 
     if (rerenderComplete) {
-        xoj::view::Mask newMask(view->xournal->getDpiScaleFactor(),
-                                Range(0, 0, view->page->getWidth(), view->page->getHeight()), view->xournal->getZoom(),
+        xoj::view::Mask newMask(jobDpiScale, Range(0, 0, view->page->getWidth(), view->page->getHeight()), jobZoom,
                                 CAIRO_CONTENT_COLOR_ALPHA);
 
         renderToBuffer(newMask.get());
@@ -101,6 +138,13 @@ void RenderJob::run() {
             std::lock_guard lock(this->view->drawingMutex);
             std::swap(this->view->buffer, newMask);
             this->view->markBufferFullDirtyLocked();
+        }
+        {
+            std::lock_guard lock(this->view->repaintRectMutex);
+            if (!this->view->rerenderComplete && this->view->requestedZoom == jobZoom &&
+                this->view->requestedDpiScale == jobDpiScale) {
+                this->view->rerenderTargetScheduled = false;
+            }
         }
         if (sizeChanged) {
             // We do not have any control on what portion of the widget needs to be redrawn. Redraw it all.
@@ -111,13 +155,15 @@ void RenderJob::run() {
                 }
             });
         } else {
-            repaintPage();
+            repaintPage(jobZoom);
         }
     } else {
         for (Rectangle<double> const& rect: rerenderRects) {
-            rerenderRectangle(rect);
+            if (!rerenderRectangle(rect, jobZoom, jobDpiScale)) {
+                break;
+            }
             repaintPageArea(rect.x - RENDER_PADDING, rect.y - RENDER_PADDING, rect.x + rect.width + RENDER_PADDING,
-                            rect.y + rect.height + RENDER_PADDING);
+                            rect.y + rect.height + RENDER_PADDING, jobZoom);
         }
     }
 }
@@ -132,13 +178,14 @@ static void repaintWidgetArea(GtkWidget* widget, int x1, int y1, int x2, int y2)
     });
 }
 
-void RenderJob::repaintPage() const { repaintPageArea(0, 0, view->getWidth(), view->getHeight()); }
+void RenderJob::repaintPage(double jobZoom) const {
+    repaintPageArea(0, 0, view->getWidth(), view->getHeight(), jobZoom);
+}
 
-void RenderJob::repaintPageArea(double x1, double y1, double x2, double y2) const {
-    double zoom = view->xournal->getZoom();
+void RenderJob::repaintPageArea(double x1, double y1, double x2, double y2, double jobZoom) const {
     auto p = this->view->getPixelPosition();
-    repaintWidgetArea(view->xournal->getWidget(), p.x + floor_cast<int>(zoom * x1), p.y + floor_cast<int>(zoom * y1),
-                      p.x + ceil_cast<int>(zoom * x2), p.y + ceil_cast<int>(zoom * y2));
+    repaintWidgetArea(view->xournal->getWidget(), p.x + floor_cast<int>(jobZoom * x1), p.y + floor_cast<int>(jobZoom * y1),
+                      p.x + ceil_cast<int>(jobZoom * x2), p.y + ceil_cast<int>(jobZoom * y2));
 }
 
 void RenderJob::renderToBuffer(cairo_t* cr) const {

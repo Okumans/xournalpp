@@ -23,12 +23,14 @@
 #include <gdk/gdk.h>  // for GdkEventKey, GdkRGBA, GdkRectangle
 #include <gtk/gtk.h>  // for GtkWidget
 
+#include "control/ToolEnums.h"
 #include "gui/inputdevices/DeviceId.h"
 #include "gui/inputdevices/InputEvents.h"
 #include "model/PageListener.h"       // for PageListener
 #include "model/PageRef.h"            // for PageRef
 #include "util/Range.h"               // for Range
 #include "util/Rectangle.h"           // for Rectangle
+#include "util/Util.h"                // for npos
 #include "util/raii/CairoWrappers.h"  // for CairoSurfaceSPtr
 #include "util/raii/GObjectSPtr.h"    // for GObjectSPtr
 #include "view/Mask.h"                // for Mask
@@ -72,7 +74,10 @@ public:
     void addOverlayView(std::unique_ptr<xoj::view::OverlayView>);
     void rerenderPage(bool sizeChanged = false) override;
     void rerenderPageForPreload(std::uint64_t generation);
+    void rerenderPageForTarget(double zoom, int dpiScale);
     void rerenderRect(double x, double y, double width, double height) override;
+    void clearCancelledPreload(std::uint64_t expectedGeneration);
+    void clearCancelledRender();
 
     void repaintPage() const override;
     void repaintArea(double x1, double y1, double x2, double y2) const override;
@@ -140,6 +145,7 @@ public:
 
     GdkRGBA getSelectionColor() override;
     bool hasBuffer() const;
+    bool sampleBufferPixels(cairo_t* cr, double layoutRelX, double layoutRelY, double viewZoom) const;
     bool hasOverlayViews() const { return !this->overlayViews.empty(); }
 
     struct PageTextureTile {
@@ -346,12 +352,29 @@ private:
     std::vector<xoj::util::Rectangle<double>> rerenderRects;
     bool rerenderComplete = false;
     bool sizeChanged = false;
+    double requestedZoom = 1.0;
+    int requestedDpiScale = 1;
+    bool rerenderTargetScheduled = false;
+    std::optional<std::uint64_t> pendingPreloadGeneration;
 
     xoj::util::Point<int> gridCoordinates;  ///< Coordinates in the layout grid
 
 
     DeviceId currentSequenceDeviceId;
     std::optional<xoj::util::Rectangle<double>> hoverBounds;
+    struct HoverSampleCache {
+        double x = 0.0;
+        double y = 0.0;
+        double zoom = 0.0;
+        ToolType toolType = TOOL_NONE;
+        EraserType eraserType = ERASER_TYPE_NONE;
+        bool controlDown = false;
+        bool hasTextEditor = false;
+        bool hasSelection = false;
+        bool hasSequence = false;
+        size_t pdfPageNr = npos;
+    };
+    std::optional<HoverSampleCache> lastHoverSample;
 
     std::vector<PdfLinkHit> pdfLinkCache;
     size_t pdfLinkCachePage = static_cast<size_t>(-1);
