@@ -1,14 +1,17 @@
 #include "XournalWidget.h"
 
-#include <algorithm>    // for max
-#include <cmath>        // for NAN
-#include <cstdio>       // for fprintf, stderr
-#include <cstdlib>      // for getenv
-#include <deque>        // for deque
-#include <optional>     // for optional
-#include <string_view>  // for string_view
-#include <utility>      // for exchange, move
-#include <vector>       // for vector
+#include <algorithm>      // for max, min
+#include <cmath>          // for NAN, floor, ceil, llround
+#include <cstdio>         // for fprintf, stderr
+#include <cstdlib>        // for getenv
+#include <cstring>        // for memcpy
+#include <deque>          // for deque
+#include <optional>       // for optional
+#include <string_view>    // for string_view
+#include <unordered_map>  // for unordered_map
+#include <unordered_set>  // for unordered_set
+#include <utility>        // for exchange, move
+#include <vector>         // for vector
 
 #include <cairo.h>     // for cairo_restore, cairo_save
 #include <gdk/gdk.h>   // for GdkRectangle, gdk_rectangle_intersect
@@ -54,17 +57,37 @@ static void gtk_xournal_system_setting_changed(GtkWidget* widget, GtkSystemSetti
 static void gtk_xournal_set_property(GObject* object, guint prop_id, const GValue* value, GParamSpec* pspec);
 static void gtk_xournal_get_property(GObject* object, guint prop_id, GValue* value, GParamSpec* pspec);
 
-// Viewport tiles cache the composited canvas, including effects such as the highlighter's multiply
-// operator and the text cursor's difference operator. Both need to see the underlying page pixels.
+// Layout-space tiles cache the composited canvas for pages with active overlays (such as the
+// highlighter's multiply operator and the text cursor's difference operator). Static pages use
+// per-page GPU texture tiles in page-local coordinates and never invalidate on scroll.
 struct GtkXournalTileCache {
     static constexpr int tileSize = 128;
 
-    int width = 0;
-    int height = 0;
-    int scale = 0;
-    double scrollX = 0;
-    double scrollY = 0;
+    struct TileKey {
+        int tx = 0;
+        int ty = 0;
+        bool operator==(const TileKey&) const = default;
+    };
+
+    struct TileKeyHash {
+        size_t operator()(const TileKey& k) const noexcept {
+            const uint64_t a = static_cast<uint32_t>(k.tx);
+            const uint64_t b = static_cast<uint32_t>(k.ty);
+            return std::hash<uint64_t>{}((a << 32) | b);
+        }
+    };
+
+    struct ActiveOverlayPage {
+        const XojPageView* view = nullptr;
+        xoj::util::Point<int> pos{};
+        uint64_t bufferGeneration = 0;
+    };
+
+    double surfaceScale = 0.0;
+    double zoom = 0.0;
+    int dpiScale = 0;
     bool fullRepaint = false;
+
     // Everything but the canvas content (pages, strokes...) that the canvas painting depends on. The tiles are
     // thrown away when it changes, as nothing reports those changes through the damage API.
     struct PaintInputs {
@@ -73,18 +96,44 @@ struct GtkXournalTileCache {
         uint32_t backgroundColor = 0;
         bool operator==(const PaintInputs& o) const = default;
     } paintInputs;
+
+    /// Damage accumulated in Layout pixel-coordinates
     xoj::util::CairoRegionSPtr damage{cairo_region_create(), xoj::util::adopt};
     using TileRef = xoj::util::GObjectSPtr<GdkTexture>;
-    std::vector<TileRef> tiles;
+    std::unordered_map<TileKey, TileRef, TileKeyHash> overlayTiles;
+    std::vector<ActiveOverlayPage> activeOverlayPages;
 
-    /// Forget the cached tiles: the next frame goes through the single-node path
+    /// Reusable scratch surface for staleTiles > 1 flat replay
+    xoj::util::CairoSurfaceSPtr scratchFlat;
+    int scratchW = 0;
+    int scratchH = 0;
+
+    std::vector<XojPageView::PageTextureTile> pageTilesScratch;
+    CanvasSnapshotStats lastStats;
+
+    void invalidateOverlayTiles() {
+        overlayTiles.clear();
+        activeOverlayPages.clear();
+        scratchFlat.reset();
+        scratchW = 0;
+        scratchH = 0;
+    }
+
+    /// Forget the cached tiles: the next frame rebuilds them
     void invalidate() {
-        tiles.clear();
+        invalidateOverlayTiles();
         fullRepaint = true;
     }
 };
 
 CanvasProfiler* gtk_xournal_get_profiler(GtkWidget* widget) { return GTK_XOURNAL(widget)->perf.get(); }
+
+CanvasSnapshotStats gtk_xournal_get_last_snapshot_stats(GtkWidget* widget) {
+    g_return_val_if_fail(widget != nullptr, CanvasSnapshotStats{});
+    g_return_val_if_fail(GTK_IS_XOURNAL(widget), CanvasSnapshotStats{});
+    auto* cache = GTK_XOURNAL(widget)->tileCache;
+    return cache ? cache->lastStats : CanvasSnapshotStats{};
+}
 
 auto gtk_xournal_new(XournalView* view, InputContext* inputContext, GtkAdjustment* vadj, GtkAdjustment* hadj)
         -> GtkWidget* {
@@ -306,6 +355,26 @@ static void gtk_xournal_draw_shadow(GtkXournal* xournal, cairo_t* cr, int left, 
     }
 }
 
+static void gtk_xournal_draw_page_chrome_nodes(GtkSnapshot* snapshot, const Settings* settings, double left, double top,
+                                               int width, int height, bool selected) {
+    const bool showShadow = settings->isShowPageShadow();
+    if (selected) {
+        if (showShadow) {
+            Shadow::drawShadowNodes(snapshot, left - 2.0, top - 2.0, width + 4, height + 4);
+        }
+        GskRoundedRect outline;
+        const auto borderRect = GRAPHENE_RECT_INIT(static_cast<float>(left - 2.0), static_cast<float>(top - 2.0),
+                                                   static_cast<float>(width + 4), static_cast<float>(height + 4));
+        gsk_rounded_rect_init_from_rect(&outline, &borderRect, 0.f);
+        const float widths[4] = {2.f, 2.f, 2.f, 2.f};
+        const GdkRGBA rgba = Util::rgb_to_GdkRGBA(settings->getBorderColor());
+        const GdkRGBA colors[4] = {rgba, rgba, rgba, rgba};
+        gtk_snapshot_append_border(snapshot, &outline, widths, colors);
+    } else if (showShadow) {
+        Shadow::drawShadowNodes(snapshot, left, top, width, height);
+    }
+}
+
 void gtk_xournal_repaint(GtkWidget* widget) {
     g_return_if_fail(widget != nullptr);
     g_return_if_fail(GTK_IS_XOURNAL(widget));
@@ -341,111 +410,80 @@ void gtk_xournal_repaint_area(GtkWidget* widget, int x1, int y1, int x2, int y2)
         return;
     }
 
-    const int left = floor_cast<int>(rg.minX - x);
-    const int top = floor_cast<int>(rg.minY - y);
-    const cairo_rectangle_int_t rect{left, top, ceil_cast<int>(rg.maxX - x) - left, ceil_cast<int>(rg.maxY - y) - top};
+    // Store damage in layout pixel-coordinates so scrolling never invalidates cached overlay tiles.
+    const int left = floor_cast<int>(rg.minX);
+    const int top = floor_cast<int>(rg.minY);
+    const cairo_rectangle_int_t rect{left, top, std::max(1, ceil_cast<int>(rg.maxX) - left),
+                                     std::max(1, ceil_cast<int>(rg.maxY) - top)};
     cairo_region_union_rectangle(xournal->tileCache->damage.get(), &rect);
     gtk_widget_queue_draw(widget);
 }
 
-static size_t gtk_xournal_paint_canvas(GtkXournal* xournal, cairo_t* cr) {
-#ifdef DEBUG_DRAW_WIDGET
-    {
-        double x1 = NAN, x2 = NAN, y1 = NAN, y2 = NAN;
-        cairo_clip_extents(cr, &x1, &y1, &x2, &y2);
-        printf("$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$\n\n"
-               "      DRAW  %d x %d + (%d ; %d)\n\n"
-               "$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$&&&&&&&&&&&&&&&&&&&&&&\n",
-               round_cast<int>(x2 - x1), round_cast<int>(y2 - y1), round_cast<int>(x1), round_cast<int>(y1));
-    }
-#endif
+static int floorDiv(int a, int b) {
+    const int q = a / b;
+    const int r = a % b;
+    return (r != 0 && ((r < 0) != (b < 0))) ? q - 1 : q;
+}
 
-    cairo_translate(cr, -gtk_adjustment_get_value(xournal->hadjustment),
-                    -gtk_adjustment_get_value(xournal->vadjustment));
-
-    Range clip;
-    cairo_clip_extents(cr, &clip.minX, &clip.minY, &clip.maxX, &clip.maxY);
-
-    // Draw background
+static bool gtk_xournal_paint_overlay_region(GtkXournal* xournal, cairo_t* cr,
+                                             const std::vector<std::pair<size_t, xoj::util::Point<int>>>& pages,
+                                             const Range& recRange, bool presentation, size_t presentedPage) {
     Settings* settings = xournal->view->getControl()->getSettings();
     Util::cairo_set_source_rgbi(cr, settings->getBackgroundColor());
     cairo_paint(cr);
 
-    // Add a padding for the shadow of the pages
-    clip.addPadding(10);
+    Range pageClip = recRange;
+    pageClip.addPadding(16);
 
     const auto& views = xournal->view->getViewPages();
-    // Store the pages to release the layout mutex ASAP
-    std::vector<std::pair<size_t, xoj::util::Point<int>>> pages;
-    xournal->layout->forEachEntriesIntersectingRange(
-            clip, [&](size_t index, const Range&, xoj::util::Point<int> pos) { pages.emplace_back(index, pos); });
-
-    // Presentation shows one page at a time: the neighbours' edges must not peek in above and below it
-    const bool presentation = settings->isPresentationMode();
-    const size_t presentedPage = presentation ? xournal->view->getCurrentPage() : 0;
-
+    const double zoom = xournal->view->getZoom();
     bool renderedPage = false;
     for (auto [index, pos]: pages) {
         if (presentation && index != presentedPage) {
             continue;
         }
         const auto& pv = views[index];
-        int pw = pv->getDisplayWidth();
-        int ph = pv->getDisplayHeight();
+        const int pw = pv->getDisplayWidth();
+        const int ph = pv->getDisplayHeight();
+        const Range pageExt = pv->hasOverlayViews() ? pv->getOverlayBoundsInLayout(pos, zoom) :
+                                                      Range(pos.x, pos.y, pos.x + pw, pos.y + ph);
+        if (pageExt.intersect(pageClip).empty()) {
+            continue;
+        }
 
         gtk_xournal_draw_shadow(xournal, cr, pos.x, pos.y, pw, ph, pv->isSelected());
 
         cairo_save(cr);
         cairo_translate(cr, pos.x, pos.y);
-
         pv->paintPage(cr, nullptr);
         renderedPage = renderedPage || pv->hasBuffer();
         cairo_restore(cr);
     }
-
-    if (xournal->selection) {
-        cairo_save(cr);
-        double zoom = xournal->view->getZoom();
-
-        auto pos = xournal->selection->getView()->getPixelPosition();
-        cairo_translate(cr, pos.x, pos.y);
-
-        xournal->selection->paint(cr, zoom);
-        cairo_restore(cr);
-    }
-
-    std::optional<Recolor> recolor = settings->getRecolorParameters().recolorizeMainView ?
-                                             std::make_optional(settings->getRecolorParameters().recolor) :
-                                             std::nullopt;
-
-    if (recolor) {
-        recolor->recolorCurrentCairoRegion(cr);
-    }
-
-    if (renderedPage) {
-        xournal->view->getControl()->reportFirstPageRendered();
-    }
-
-    return pages.size();
+    return renderedPage;
 }
 
-static GdkTexture* rasterizeTile(cairo_surface_t* recording, const cairo_rectangle_int_t& rect, int scale) {
-    auto* image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, rect.width * scale, rect.height * scale);
-    cairo_surface_set_device_scale(image, scale, scale);
-    auto* cr = cairo_create(image);
-    cairo_set_source_surface(cr, recording, -rect.x, -rect.y);
-    cairo_paint(cr);
-    cairo_destroy(cr);
+static GdkTexture* wrapImageSurfaceAsTexture(cairo_surface_t* image, int w, int h) {
     cairo_surface_flush(image);
-
     const auto stride = static_cast<gsize>(cairo_image_surface_get_stride(image));
     // Keep the raster alive for GDK. Its pixels are immutable from this point on.
     auto* bytes = g_bytes_new_with_free_func(
-            cairo_image_surface_get_data(image), stride * rect.height * scale,
+            cairo_image_surface_get_data(image), stride * static_cast<gsize>(h),
             [](gpointer data) { cairo_surface_destroy(static_cast<cairo_surface_t*>(data)); }, image);
-    auto* texture = gdk_memory_texture_new(rect.width * scale, rect.height * scale, GDK_MEMORY_DEFAULT, bytes, stride);
+    auto* texture = gdk_memory_texture_new(w, h, GDK_MEMORY_DEFAULT, bytes, stride);
     g_bytes_unref(bytes);
     return texture;
+}
+
+static GdkTexture* rasterizeSingleOverlayTile(cairo_surface_t* recording, int px0, int py0, int pw, int ph,
+                                              double surfaceScale) {
+    auto* image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
+    auto* cr = cairo_create(image);
+    cairo_translate(cr, -static_cast<double>(px0), -static_cast<double>(py0));
+    cairo_scale(cr, surfaceScale, surfaceScale);
+    cairo_set_source_surface(cr, recording, 0, 0);
+    cairo_paint(cr);
+    cairo_destroy(cr);
+    return wrapImageSurfaceAsTexture(image, pw, ph);
 }
 
 static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
@@ -457,7 +495,18 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
         return;
     }
 
-    const int scale = gtk_widget_get_scale_factor(widget);
+    const int scale = std::max(1, gtk_widget_get_scale_factor(widget));
+    double surfaceScale = static_cast<double>(scale);
+#if GTK_CHECK_VERSION(4, 12, 0)
+    if (auto* native = gtk_widget_get_native(widget)) {
+        if (auto* surface = gtk_native_get_surface(native)) {
+            if (const double s = gdk_surface_get_scale(surface); s > 0.0) {
+                surfaceScale = s;
+            }
+        }
+    }
+#endif
+
     auto* perf = xournal->perf.get();
     if (perf) {
         perf->beginSnapshot(widget, width, height, scale);
@@ -465,123 +514,404 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
 
     const double scrollX = gtk_adjustment_get_value(xournal->hadjustment);
     const double scrollY = gtk_adjustment_get_value(xournal->vadjustment);
+    const double zoom = xournal->view->getZoom();
+    const int dpiScale = xournal->view->getDpiScaleFactor();
+
     auto& cache = *xournal->tileCache;
     auto damage = std::exchange(cache.damage, xoj::util::CairoRegionSPtr{cairo_region_create(), xoj::util::adopt});
     bool fullRepaint = std::exchange(cache.fullRepaint, false);
     const auto* settings = xournal->view->getControl()->getSettings();
     const auto& recolor = settings->getRecolorParameters();
 
-    // The tiles are only reusable if the painting inputs that never go through the damage API are unchanged
-    // (e.g. the settings dialog toggling page shadows queues a plain redraw, possibly in the same frame as damage).
     const GtkXournalTileCache::PaintInputs paintInputs{settings->isShowPageShadow(),
                                                        static_cast<uint32_t>(settings->getBorderColor()),
                                                        static_cast<uint32_t>(settings->getBackgroundColor())};
-    if (!(paintInputs == cache.paintInputs)) {
+    if (fullRepaint || !(paintInputs == cache.paintInputs) || cache.surfaceScale != surfaceScale ||
+        cache.zoom != zoom || cache.dpiScale != dpiScale) {
         cache.paintInputs = paintInputs;
-        fullRepaint = true;
+        cache.surfaceScale = surfaceScale;
+        cache.zoom = zoom;
+        cache.dpiScale = dpiScale;
+        cache.invalidateOverlayTiles();
     }
 
-    // Sampling a fractionally scaled surface through integer tiles blurs. Take the tile path only when the surface
-    // scale is known (GTK >= 4.12) and equals the widget's integer scale factor.
-    bool integerScale = false;
-#if GTK_CHECK_VERSION(4, 12, 0)
-    if (auto* native = gtk_widget_get_native(widget)) {
-        if (auto* surface = gtk_native_get_surface(native)) {
-            integerScale = gdk_surface_get_scale(surface) == scale;
+    Range clip(scrollX, scrollY, scrollX + width, scrollY + height);
+    clip.addPadding(16);
+
+    const auto& views = xournal->view->getViewPages();
+    std::vector<std::pair<size_t, xoj::util::Point<int>>> pages;
+    xournal->layout->forEachEntriesIntersectingRange(
+            clip, [&](size_t index, const Range&, xoj::util::Point<int> pos) { pages.emplace_back(index, pos); });
+
+    // Presentation shows one page at a time: the neighbours' edges must not peek in above and below it
+    const bool presentation = settings->isPresentationMode();
+    const size_t presentedPage = presentation ? xournal->view->getCurrentPage() : 0;
+
+    std::vector<std::pair<size_t, xoj::util::Point<int>>> staticPages;
+    std::vector<std::pair<size_t, xoj::util::Point<int>>> overlayPages;
+    staticPages.reserve(pages.size());
+    for (const auto& entry: pages) {
+        if (presentation && entry.first != presentedPage) {
+            continue;
+        }
+        if (views[entry.first]->hasOverlayViews()) {
+            overlayPages.push_back(entry);
+        } else {
+            staticPages.push_back(entry);
         }
     }
-#endif
 
-    // Full viewport updates (scroll, resize, layout changes) retain the single-node path. This also
-    // keeps fractional-scale sampling and whole-canvas recoloring on the original Cairo path.
-    if (fullRepaint || cairo_region_is_empty(damage.get()) || !integerScale || recolor.recolorizeMainView) {
-        cache.tiles.clear();
-        const auto bounds = GRAPHENE_RECT_INIT(0, 0, static_cast<float>(width), static_cast<float>(height));
-        auto* cr = gtk_snapshot_append_cairo(snapshot, &bounds);
-        const auto pages = gtk_xournal_paint_canvas(xournal, cr);
-        cairo_destroy(cr);
-        if (perf) {
-            perf->setPages(pages);
-            perf->setRasterPixels(static_cast<gint64>(width) * height * scale * scale);
-        }
-    } else {
-        constexpr int tileSize = GtkXournalTileCache::tileSize;
-        const int columns = (width + tileSize - 1) / tileSize;
-        const int rows = (height + tileSize - 1) / tileSize;
-        if (cache.width != width || cache.height != height || cache.scale != scale || cache.scrollX != scrollX ||
-            cache.scrollY != scrollY) {
-            cache.tiles.clear();
-        }
-        cache.width = width;
-        cache.height = height;
-        cache.scale = scale;
-        cache.scrollX = scrollX;
-        cache.scrollY = scrollY;
-        cache.tiles.resize(static_cast<size_t>(columns) * rows);
+    CanvasSnapshotStats stats;
+    stats.pages = staticPages.size() + overlayPages.size();
+    gint64 tileRasterPixels = 0;
+    gint64 nonTileRasterPixels = 0;
 
-        // Record once per snapshot: overlay painters can consume points from the current input batch.
-        // Replay into the dirty tiles at device resolution and reuse the other textures.
-        const cairo_rectangle_t extents{0, 0, static_cast<double>(width), static_cast<double>(height)};
-        xoj::util::CairoSurfaceSPtr recording{cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, &extents),
-                                              xoj::util::adopt};
-        auto* cr = cairo_create(recording.get());
-        const auto pages = gtk_xournal_paint_canvas(xournal, cr);
-        cairo_destroy(cr);
-        if (perf) {
-            perf->setPages(pages);
-        }
+    if (recolor.recolorizeMainView) {
+        graphene_matrix_t colorMatrix;
+        graphene_vec4_t colorOffset;
+        recolor.recolor.toGrapheneColorMatrix(colorMatrix, colorOffset);
+        gtk_snapshot_push_color_matrix(snapshot, &colorMatrix, &colorOffset);
+        stats.recolorGpuActive = true;
+    }
 
-        auto needsRaster = [&](const GtkXournalTileCache::TileRef& tile, const cairo_rectangle_int_t& rect) {
-            return !tile || cairo_region_contains_rectangle(damage.get(), &rect) != CAIRO_REGION_OVERLAP_OUT;
-        };
+    const auto viewportBounds = GRAPHENE_RECT_INIT(0, 0, static_cast<float>(width), static_cast<float>(height));
+    gtk_snapshot_push_clip(snapshot, &viewportBounds);
 
-        // Replaying a recording costs the same whatever the clip. When several tiles are stale (typically the first
-        // damaged frame after a full repaint emptied the cache), replay it once into a flat raster and cut the
-        // tiles out of that instead of replaying it for every tile.
-        size_t staleTiles = 0;
-        {
-            auto tile = cache.tiles.begin();
-            for (int y = 0; y < height; y += tileSize) {
-                for (int x = 0; x < width; x += tileSize, ++tile) {
-                    const cairo_rectangle_int_t rect{x, y, std::min(tileSize, width - x),
-                                                     std::min(tileSize, height - y)};
-                    staleTiles += needsRaster(*tile, rect);
+    const GdkRGBA bgColor = Util::rgb_to_GdkRGBA(settings->getBackgroundColor());
+    gtk_snapshot_append_color(snapshot, &bgColor, &viewportBounds);
+
+    bool renderedPage = false;
+
+    // 1. Static pages without active overlays: pure GPU scene graph with per-page texture tile cache
+    for (const auto& [index, pos]: staticPages) {
+        const auto& pv = views[index];
+        const int pw = pv->getDisplayWidth();
+        const int ph = pv->getDisplayHeight();
+        const double wx = pos.x - scrollX;
+        const double wy = pos.y - scrollY;
+
+        gtk_xournal_draw_page_chrome_nodes(snapshot, settings, wx, wy, pw, ph, pv->isSelected());
+
+        XojPageView::TextureSyncInfo syncInfo;
+        if (pv->syncAndCollectTextureTiles(zoom, dpiScale, cache.pageTilesScratch, syncInfo)) {
+            if (syncInfo.scaledPreview) {
+                pv->rerenderPage();
+            }
+            stats.texturesUpdated += syncInfo.tilesUpdated;
+            tileRasterPixels += syncInfo.pixelsCopied;
+
+            const bool exactOneToOne =
+                    !syncInfo.scaledPreview && surfaceScale == static_cast<double>(syncInfo.bufferDpiScale);
+            for (const auto& t: cache.pageTilesScratch) {
+                const double tx = wx + t.x;
+                const double ty = wy + t.y;
+                if (tx + t.width <= 0.0 || ty + t.height <= 0.0 || tx >= width || ty >= height) {
+                    continue;
                 }
+                const auto tileBounds =
+                        GRAPHENE_RECT_INIT(static_cast<float>(tx), static_cast<float>(ty),
+                                           static_cast<float>(t.width), static_cast<float>(t.height));
+                if (exactOneToOne) {
+                    gtk_snapshot_append_texture(snapshot, t.texture, &tileBounds);
+                } else {
+                    gtk_snapshot_append_scaled_texture(snapshot, t.texture, GSK_SCALING_FILTER_LINEAR, &tileBounds);
+                }
+                ++stats.staticPageTileNodes;
+            }
+            renderedPage = true;
+        } else {
+            pv->emitLoadingPlaceholderNodes(snapshot, wx, wy, pw, ph, zoom, scale, width, height, nonTileRasterPixels);
+        }
+
+        pv->emitHoverNodes(snapshot, wx, wy, zoom, surfaceScale, nonTileRasterPixels);
+    }
+
+    // 2. Visible pages with active overlays: layout-space tile cache supporting fractional scales
+    if (overlayPages.empty()) {
+        cache.invalidateOverlayTiles();
+    } else {
+        // Detect newly-activated overlays, moved page positions, or underlying page buffer updates
+        std::vector<GtkXournalTileCache::ActiveOverlayPage> nextActive;
+        nextActive.reserve(overlayPages.size());
+        for (const auto& [index, pos]: overlayPages) {
+            const auto* pv = views[index].get();
+            const uint64_t gen = pv->getBufferGeneration();
+            nextActive.push_back({pv, pos, gen});
+
+            auto prevIt = std::find_if(cache.activeOverlayPages.begin(), cache.activeOverlayPages.end(),
+                                       [pv](const auto& entry) { return entry.view == pv; });
+            if (prevIt == cache.activeOverlayPages.end() || prevIt->pos != pos || prevIt->bufferGeneration != gen) {
+                const Range ovRg = pv->getOverlayBoundsInLayout(pos, zoom);
+                const cairo_rectangle_int_t ovRect{
+                        floor_cast<int>(ovRg.minX), floor_cast<int>(ovRg.minY),
+                        std::max(1, ceil_cast<int>(ovRg.maxX) - floor_cast<int>(ovRg.minX)),
+                        std::max(1, ceil_cast<int>(ovRg.maxY) - floor_cast<int>(ovRg.minY))};
+                cairo_region_union_rectangle(damage.get(), &ovRect);
             }
         }
-        xoj::util::CairoSurfaceSPtr flat;
-        cairo_surface_t* source = recording.get();
-        if (staleTiles > 1) {
-            flat.reset(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width * scale, height * scale), xoj::util::adopt);
-            cairo_surface_set_device_scale(flat.get(), scale, scale);
-            auto* flatCr = cairo_create(flat.get());
-            cairo_set_source_surface(flatCr, recording.get(), 0, 0);
-            cairo_paint(flatCr);
-            cairo_destroy(flatCr);
-            cairo_surface_flush(flat.get());
-            source = flat.get();
-        }
+        cache.activeOverlayPages = std::move(nextActive);
 
-        auto tile = cache.tiles.begin();
-        for (int y = 0; y < height; y += tileSize) {
-            for (int x = 0; x < width; x += tileSize, ++tile) {
-                const cairo_rectangle_int_t rect{x, y, std::min(tileSize, width - x), std::min(tileSize, height - y)};
-                if (needsRaster(*tile, rect)) {
-                    tile->reset(rasterizeTile(source, rect, scale), xoj::util::adopt);
-                    if (perf) {
-                        perf->addTile(static_cast<gint64>(rect.width) * rect.height * scale * scale);
+        constexpr int tileSize = GtkXournalTileCache::tileSize;
+        const Range viewportRg(scrollX, scrollY, scrollX + width, scrollY + height);
+        std::vector<GtkXournalTileCache::TileKey> neededKeys;
+        std::unordered_set<GtkXournalTileCache::TileKey, GtkXournalTileCache::TileKeyHash> neededSet;
+
+        for (const auto& [index, pos]: overlayPages) {
+            const Range ovRg = views[index]->getOverlayBoundsInLayout(pos, zoom).intersect(viewportRg);
+            if (ovRg.empty()) {
+                continue;
+            }
+            const int tx0 = floorDiv(floor_cast<int>(ovRg.minX), tileSize);
+            const int ty0 = floorDiv(floor_cast<int>(ovRg.minY), tileSize);
+            const int tx1 = floorDiv(std::max(floor_cast<int>(ovRg.minX), ceil_cast<int>(ovRg.maxX) - 1), tileSize);
+            const int ty1 = floorDiv(std::max(floor_cast<int>(ovRg.minY), ceil_cast<int>(ovRg.maxY) - 1), tileSize);
+            for (int ty = ty0; ty <= ty1; ++ty) {
+                for (int tx = tx0; tx <= tx1; ++tx) {
+                    const GtkXournalTileCache::TileKey key{tx, ty};
+                    if (neededSet.insert(key).second) {
+                        neededKeys.push_back(key);
                     }
                 }
-                const auto bounds = GRAPHENE_RECT_INIT(static_cast<float>(x), static_cast<float>(y),
-                                                       static_cast<float>(rect.width), static_cast<float>(rect.height));
-                gtk_snapshot_append_texture(snapshot, tile->get(), &bounds);
             }
         }
+
+        // Prune tiles outside active overlay pages / viewport
+        for (auto it = cache.overlayTiles.begin(); it != cache.overlayTiles.end();) {
+            if (!neededSet.contains(it->first)) {
+                it = cache.overlayTiles.erase(it);
+            } else {
+                ++it;
+            }
+        }
+
+        struct StaleTile {
+            GtkXournalTileCache::TileKey key;
+            int px0 = 0;
+            int py0 = 0;
+            int pw = 0;
+            int ph = 0;
+            bool missing = false;
+        };
+        std::vector<StaleTile> staleList;
+
+        for (const auto& key: neededKeys) {
+            const int x0 = key.tx * tileSize;
+            const int y0 = key.ty * tileSize;
+            const int x1 = x0 + tileSize;
+            const int y1 = y0 + tileSize;
+            const int px0 = static_cast<int>(std::llround(x0 * surfaceScale));
+            const int py0 = static_cast<int>(std::llround(y0 * surfaceScale));
+            const int px1 = static_cast<int>(std::llround(x1 * surfaceScale));
+            const int py1 = static_cast<int>(std::llround(y1 * surfaceScale));
+
+            auto it = cache.overlayTiles.find(key);
+            const bool missing = (it == cache.overlayTiles.end() || !it->second);
+            const cairo_rectangle_int_t tileLayoutRect{x0, y0, tileSize, tileSize};
+            const bool damaged =
+                    !missing && (cairo_region_contains_rectangle(damage.get(), &tileLayoutRect) != CAIRO_REGION_OVERLAP_OUT);
+            if (missing || damaged) {
+                staleList.push_back({key, px0, py0, std::max(1, px1 - px0), std::max(1, py1 - py0), missing});
+            }
+        }
+
+        if (!staleList.empty()) {
+            // Compute exact physical pixel bounds for the replay surface.
+            // When all stale tiles already exist in cache, clip strictly to cairo_region_get_extents(damage).
+            int dmgPx0 = 0;
+            int dmgPy0 = 0;
+            int dmgPx1 = 0;
+            int dmgPy1 = 0;
+            const bool hasDamageExtents = !cairo_region_is_empty(damage.get());
+            if (hasDamageExtents) {
+                cairo_rectangle_int_t dmgExt{};
+                cairo_region_get_extents(damage.get(), &dmgExt);
+                dmgPx0 = floor_cast<int>(dmgExt.x * surfaceScale);
+                dmgPy0 = floor_cast<int>(dmgExt.y * surfaceScale);
+                dmgPx1 = ceil_cast<int>((dmgExt.x + dmgExt.width) * surfaceScale);
+                dmgPy1 = ceil_cast<int>((dmgExt.y + dmgExt.height) * surfaceScale);
+            }
+
+            Range recRange;
+            int flatPx0 = 0;
+            int flatPy0 = 0;
+            int flatPx1 = 0;
+            int flatPy1 = 0;
+            bool flatBoundsInit = false;
+
+            for (const auto& item: staleList) {
+                int ux0 = item.px0;
+                int uy0 = item.py0;
+                int ux1 = item.px0 + item.pw;
+                int uy1 = item.py0 + item.ph;
+                if (staleList.size() > 1 && !item.missing && hasDamageExtents) {
+                    ux0 = std::max(ux0, dmgPx0);
+                    uy0 = std::max(uy0, dmgPy0);
+                    ux1 = std::min(ux1, dmgPx1);
+                    uy1 = std::min(uy1, dmgPy1);
+                }
+                if (ux1 > ux0 && uy1 > uy0) {
+                    if (!flatBoundsInit) {
+                        flatPx0 = ux0;
+                        flatPy0 = uy0;
+                        flatPx1 = ux1;
+                        flatPy1 = uy1;
+                        flatBoundsInit = true;
+                    } else {
+                        flatPx0 = std::min(flatPx0, ux0);
+                        flatPy0 = std::min(flatPy0, uy0);
+                        flatPx1 = std::max(flatPx1, ux1);
+                        flatPy1 = std::max(flatPy1, uy1);
+                    }
+                }
+            }
+
+            if (flatBoundsInit) {
+                recRange = Range(flatPx0 / surfaceScale - 2.0, flatPy0 / surfaceScale - 2.0,
+                                 flatPx1 / surfaceScale + 2.0, flatPy1 / surfaceScale + 2.0);
+                const cairo_rectangle_t recExtents{recRange.minX, recRange.minY, recRange.getWidth(),
+                                                   recRange.getHeight()};
+                xoj::util::CairoSurfaceSPtr recording{
+                        cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, &recExtents), xoj::util::adopt};
+                {
+                    xoj::util::CairoSPtr cr(cairo_create(recording.get()), xoj::util::adopt);
+                    renderedPage =
+                            gtk_xournal_paint_overlay_region(xournal, cr.get(), pages, recRange, presentation,
+                                                             presentedPage) ||
+                            renderedPage;
+                }
+
+                if (staleList.size() == 1) {
+                    const auto& item = staleList.front();
+                    cache.overlayTiles[item.key].reset(
+                            rasterizeSingleOverlayTile(recording.get(), item.px0, item.py0, item.pw, item.ph,
+                                                       surfaceScale),
+                            xoj::util::adopt);
+                    ++stats.overlayTilesRasterized;
+                    ++stats.texturesUpdated;
+                    tileRasterPixels += static_cast<gint64>(item.pw) * item.ph;
+                } else {
+                    const int flatW = flatPx1 - flatPx0;
+                    const int flatH = flatPy1 - flatPy0;
+                    if (!cache.scratchFlat || cache.scratchW < flatW || cache.scratchH < flatH) {
+                        cache.scratchW = flatW;
+                        cache.scratchH = flatH;
+                        cache.scratchFlat.reset(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, flatW, flatH),
+                                                xoj::util::adopt);
+                    }
+                    {
+                        xoj::util::CairoSPtr fcr(cairo_create(cache.scratchFlat.get()), xoj::util::adopt);
+                        cairo_rectangle(fcr.get(), 0, 0, flatW, flatH);
+                        cairo_clip(fcr.get());
+                        cairo_set_operator(fcr.get(), CAIRO_OPERATOR_SOURCE);
+                        cairo_translate(fcr.get(), -static_cast<double>(flatPx0), -static_cast<double>(flatPy0));
+                        cairo_scale(fcr.get(), surfaceScale, surfaceScale);
+                        cairo_set_source_surface(fcr.get(), recording.get(), 0, 0);
+                        cairo_paint(fcr.get());
+                    }
+                    cairo_surface_flush(cache.scratchFlat.get());
+                    const int flatStride = cairo_image_surface_get_stride(cache.scratchFlat.get());
+                    const uint8_t* flatData = cairo_image_surface_get_data(cache.scratchFlat.get());
+
+                    for (const auto& item: staleList) {
+                        const size_t dstStride = static_cast<size_t>(item.pw) * 4U;
+                        const size_t totalBytes = dstStride * static_cast<size_t>(item.ph);
+                        auto* copy = static_cast<uint8_t*>(g_malloc(totalBytes));
+
+                        auto& slot = cache.overlayTiles[item.key];
+                        if (!item.missing && slot) {
+                            gdk_texture_download(slot.get(), copy, dstStride);
+                        }
+
+                        const int ix0 = std::max(item.px0, flatPx0);
+                        const int iy0 = std::max(item.py0, flatPy0);
+                        const int ix1 = std::min(item.px0 + item.pw, flatPx1);
+                        const int iy1 = std::min(item.py0 + item.ph, flatPy1);
+                        if (ix1 > ix0 && iy1 > iy0) {
+                            const size_t copyRowBytes = static_cast<size_t>(ix1 - ix0) * 4U;
+                            for (int y = iy0; y < iy1; ++y) {
+                                std::memcpy(copy + static_cast<size_t>(y - item.py0) * dstStride +
+                                                    static_cast<size_t>(ix0 - item.px0) * 4U,
+                                            flatData + static_cast<size_t>(y - flatPy0) * flatStride +
+                                                    static_cast<size_t>(ix0 - flatPx0) * 4U,
+                                            copyRowBytes);
+                            }
+                        }
+
+                        auto* bytes = g_bytes_new_take(copy, totalBytes);
+                        slot.reset(gdk_memory_texture_new(item.pw, item.ph, GDK_MEMORY_DEFAULT, bytes, dstStride),
+                                   xoj::util::adopt);
+                        g_bytes_unref(bytes);
+
+                        ++stats.overlayTilesRasterized;
+                        ++stats.texturesUpdated;
+                        tileRasterPixels += static_cast<gint64>(item.pw) * item.ph;
+                    }
+                }
+            }
+        }
+
+        for (const auto& key: neededKeys) {
+            auto it = cache.overlayTiles.find(key);
+            if (it == cache.overlayTiles.end() || !it->second) {
+                continue;
+            }
+            const int x0 = key.tx * tileSize;
+            const int y0 = key.ty * tileSize;
+            const int px0 = static_cast<int>(std::llround(x0 * surfaceScale));
+            const int py0 = static_cast<int>(std::llround(y0 * surfaceScale));
+            const int px1 = static_cast<int>(std::llround((x0 + tileSize) * surfaceScale));
+            const int py1 = static_cast<int>(std::llround((y0 + tileSize) * surfaceScale));
+            const auto tileBounds =
+                    GRAPHENE_RECT_INIT(static_cast<float>(px0 / surfaceScale - scrollX),
+                                       static_cast<float>(py0 / surfaceScale - scrollY),
+                                       static_cast<float>((px1 - px0) / surfaceScale),
+                                       static_cast<float>((py1 - py0) / surfaceScale));
+            gtk_snapshot_append_texture(snapshot, it->second.get(), &tileBounds);
+        }
+        stats.overlayTilesCached = cache.overlayTiles.size();
     }
+
+    // 3. EditSelection rendered in its own tightly bounded node on top of page textures & overlay tiles
+    if (xournal->selection) {
+        Range selRg = xournal->selection->getPaintBoundsInView();
+        selRg.addPadding(4.0);
+        const Range viewportRg(scrollX, scrollY, scrollX + width, scrollY + height);
+        if (const Range visSel = selRg.intersect(viewportRg); !visSel.empty()) {
+            const double sx = std::floor(visSel.minX - scrollX);
+            const double sy = std::floor(visSel.minY - scrollY);
+            const double sw = std::ceil(visSel.maxX - scrollX) - sx;
+            const double sh = std::ceil(visSel.maxY - scrollY) - sy;
+            const auto selBounds = GRAPHENE_RECT_INIT(static_cast<float>(sx), static_cast<float>(sy),
+                                                      static_cast<float>(sw), static_cast<float>(sh));
+            auto* cr = gtk_snapshot_append_cairo(snapshot, &selBounds);
+            const auto selPos = xournal->selection->getView()->getPixelPosition();
+            cairo_translate(cr, selPos.x - scrollX, selPos.y - scrollY);
+            xournal->selection->paint(cr, zoom);
+            cairo_destroy(cr);
+            nonTileRasterPixels +=
+                    static_cast<gint64>(std::llround(sw * surfaceScale)) * std::llround(sh * surfaceScale);
+        }
+    }
+
+    gtk_snapshot_pop(snapshot);  // viewport clip
+
+    if (recolor.recolorizeMainView) {
+        gtk_snapshot_pop(snapshot);  // color matrix
+    }
+
+    if (renderedPage) {
+        xournal->view->getControl()->reportFirstPageRendered();
+    }
+
+    stats.rasterPixels = tileRasterPixels + nonTileRasterPixels;
+    cache.lastStats = stats;
 
     GTK_WIDGET_CLASS(gtk_xournal_parent_class)->snapshot(widget, snapshot);
 
     if (perf) {
+        perf->setPages(stats.pages);
+        perf->addTiles(stats.texturesUpdated, tileRasterPixels);
+        perf->addRasterPixels(nonTileRasterPixels);
         perf->endSnapshot();
     }
 }
@@ -594,8 +924,14 @@ static void gtk_xournal_invalidate_tiles(GtkWidget* widget) {
 }
 
 static void gtk_xournal_unmap(GtkWidget* widget) {
-    // Do not keep up to a screenful of textures around while the canvas is hidden
+    // Do not keep GPU textures around while the canvas is hidden
+    auto* xournal = GTK_XOURNAL(widget);
     gtk_xournal_invalidate_tiles(widget);
+    if (xournal->view) {
+        for (const auto& pv: xournal->view->getViewPages()) {
+            pv->clearTextureCache();
+        }
+    }
     GTK_WIDGET_CLASS(gtk_xournal_parent_class)->unmap(widget);
 }
 

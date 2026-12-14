@@ -49,6 +49,17 @@ public:
      */
     Mask(int DPIScaling, const Range& extent, double zoom, cairo_content_t contentType = CAIRO_CONTENT_ALPHA);
 
+    /**
+     * @brief Create a mask tailored for @p target, using @p fallbackDpiScale when @p target is a recording surface.
+     */
+    static Mask createForTarget(cairo_surface_t* target, int fallbackDpiScale, const Range& extent, double zoom,
+                                cairo_content_t contentType = CAIRO_CONTENT_ALPHA);
+
+    /**
+     * @brief Returns the effective DPI scale of @p target, falling back to @p fallbackDpiScale on recording surfaces.
+     */
+    static double targetDpiScale(cairo_surface_t* target, int fallbackDpiScale);
+
     cairo_t* get();
     bool isInitialized() const;
     /**

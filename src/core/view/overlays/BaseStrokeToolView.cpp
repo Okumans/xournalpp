@@ -48,10 +48,7 @@ auto BaseStrokeToolView::createMask(cairo_t* tgtcr) const -> Mask {
     // area's border
     visibleRange.addPadding(0.5 * this->strokeWidth);
 
-    cairo_surface_t* target = cairo_get_target(tgtcr);
-    Mask mask = (cairo_surface_get_type(target) == CAIRO_SURFACE_TYPE_RECORDING) ?
-                        Mask(this->parent->getDpiScaleFactor(), visibleRange, zoom) :
-                        Mask(target, visibleRange, zoom);
+    Mask mask = Mask::createForTarget(cairo_get_target(tgtcr), this->parent->getDpiScaleFactor(), visibleRange, zoom);
     cairo_t* cr = mask.get();
 
     cairo_set_source_rgba(cr, 1, 1, 1, 1);

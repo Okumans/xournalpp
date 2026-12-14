@@ -103,7 +103,21 @@ void gtk_xournal_repaint_area(GtkWidget* widget, int x1, int y1, int x2, int y2)
 
 xoj::util::Rectangle<double>* gtk_xournal_get_visible_area(GtkWidget* widget, const XojPageView* p);
 
+/// Per-snapshot instrumentation summary (always updated on gtk_xournal_snapshot for profiling and testing).
+struct CanvasSnapshotStats {
+    size_t pages = 0;
+    size_t texturesUpdated = 0;
+    gint64 rasterPixels = 0;
+    size_t staticPageTileNodes = 0;
+    size_t overlayTilesCached = 0;
+    size_t overlayTilesRasterized = 0;
+    bool recolorGpuActive = false;
+};
+
 /// The XOJ_PERF=1 profiler of the canvas; null when the instrumentation is disabled (or the widget is disposed).
 CanvasProfiler* gtk_xournal_get_profiler(GtkWidget* widget);
+
+/// Snapshot statistics from the most recent gtk_xournal_snapshot() invocation.
+CanvasSnapshotStats gtk_xournal_get_last_snapshot_stats(GtkWidget* widget);
 
 G_END_DECLS

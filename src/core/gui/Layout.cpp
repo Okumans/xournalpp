@@ -58,7 +58,7 @@ Layout::Layout(XournalView* view, ScrollHandling* scrollHandling): view(view), s
 
 static inline void afterMove(Layout* layout, GtkWidget* w) {
     layout->updateVisibility();
-    gtk_xournal_repaint(w);
+    gtk_widget_queue_draw(w);
 }
 
 void Layout::horizontalScrollChanged(GtkAdjustment*, Layout* layout) {

@@ -42,13 +42,12 @@ void VerticalToolView::draw(cairo_t* cr) const {
 void VerticalToolView::drawWithoutDrawingAids(cairo_t* cr) const {
     xoj::util::CairoSaveGuard saveGuard(cr);
 
-    const bool recordingTarget = cairo_surface_get_type(cairo_get_target(cr)) == CAIRO_SURFACE_TYPE_RECORDING;
     if (!mask.isInitialized() ||
-        (recordingTarget && mask.getDpiScale() != static_cast<double>(this->parent->getDpiScaleFactor()))) {
+        mask.getDpiScale() != Mask::targetDpiScale(cairo_get_target(cr), this->parent->getDpiScaleFactor())) {
         // Initialize the mask on first call, when changing sides, upon zoom change, or upon HiDPI scale change
         mask = createMask(cr);
         xoj::view::ElementContainerView v(this->toolHandler);
-        v.draw(xoj::view::Context::createDefault(mask.get()));
+        v.draw(xoj::view::Context::createDefault(mask.get(), this->parent->getDpiScaleFactor()));
     }
 
     cairo_translate(cr, 0, toolHandler->getEndY() - toolHandler->getStartY());
@@ -119,10 +118,8 @@ Mask VerticalToolView::createMask(cairo_t* tgtcr) const {
         range.translate(0, startY - range.minY);
     }
 
-    cairo_surface_t* target = cairo_get_target(tgtcr);
-    return (cairo_surface_get_type(target) == CAIRO_SURFACE_TYPE_RECORDING) ?
-                   Mask(this->parent->getDpiScaleFactor(), range, zoom, CAIRO_CONTENT_COLOR_ALPHA) :
-                   Mask(target, range, zoom, CAIRO_CONTENT_COLOR_ALPHA);
+    return Mask::createForTarget(cairo_get_target(tgtcr), this->parent->getDpiScaleFactor(), range, zoom,
+                                 CAIRO_CONTENT_COLOR_ALPHA);
 }
 
 void VerticalToolView::zoomChanged() {

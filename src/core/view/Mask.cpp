@@ -44,6 +44,24 @@ Mask::Mask(int DPIScaling, const Range& extent, double zoom, cairo_content_t con
                                  (contentType == CAIRO_CONTENT_ALPHA ? 1U : 4U);
 }
 
+Mask Mask::createForTarget(cairo_surface_t* target, int fallbackDpiScale, const Range& extent, double zoom,
+                           cairo_content_t contentType) {
+    if (target && cairo_surface_get_type(target) == CAIRO_SURFACE_TYPE_RECORDING) {
+        return Mask(fallbackDpiScale, extent, zoom, contentType);
+    }
+    return Mask(target, extent, zoom, contentType);
+}
+
+double Mask::targetDpiScale(cairo_surface_t* target, int fallbackDpiScale) {
+    if (!target || cairo_surface_get_type(target) == CAIRO_SURFACE_TYPE_RECORDING) {
+        return static_cast<double>(std::max(1, fallbackDpiScale));
+    }
+    double scaleX = 1.0;
+    double scaleY = 1.0;
+    cairo_surface_get_device_scale(target, &scaleX, &scaleY);
+    return std::max(scaleX, scaleY);
+}
+
 template <typename DPIInfoType>
 class SurfaceCreator {};
 template <>

@@ -74,6 +74,7 @@ void RenderJob::rerenderRectangle(Rectangle<double> const& rect) {
         XOJ_CPP20_UNLIKELY return;
     }
     newMask.paintTo(view->buffer.get());
+    view->markBufferRangeDirtyLocked(maskRange);
 }
 
 void RenderJob::run() {
@@ -99,6 +100,7 @@ void RenderJob::run() {
         {
             std::lock_guard lock(this->view->drawingMutex);
             std::swap(this->view->buffer, newMask);
+            this->view->markBufferFullDirtyLocked();
         }
         if (sizeChanged) {
             // We do not have any control on what portion of the widget needs to be redrawn. Redraw it all.

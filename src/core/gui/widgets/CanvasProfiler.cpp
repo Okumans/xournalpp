@@ -26,6 +26,9 @@ void CanvasProfiler::beginSnapshot(GtkWidget* widget, int width, int height, int
     frame.width = width;
     frame.height = height;
     frame.scale = scale;
+    frame.pages = 0;
+    frame.texturesUpdated = 0;
+    frame.rasterPixels = 0;
     frame.motion = std::exchange(motion, {});
     if (auto* renderer = gtk_native_get_renderer(gtk_widget_get_native(widget))) {
         frame.renderer = G_OBJECT_TYPE_NAME(renderer);

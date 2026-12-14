@@ -27,8 +27,10 @@
 #include "gui/inputdevices/InputEvents.h"
 #include "model/PageListener.h"       // for PageListener
 #include "model/PageRef.h"            // for PageRef
+#include "util/Range.h"               // for Range
 #include "util/Rectangle.h"           // for Rectangle
 #include "util/raii/CairoWrappers.h"  // for CairoSurfaceSPtr
+#include "util/raii/GObjectSPtr.h"    // for GObjectSPtr
 #include "view/Mask.h"                // for Mask
 #include "view/Repaintable.h"         // for Repaintable
 
@@ -138,6 +140,33 @@ public:
 
     GdkRGBA getSelectionColor() override;
     bool hasBuffer() const;
+    bool hasOverlayViews() const { return !this->overlayViews.empty(); }
+
+    struct PageTextureTile {
+        double x = 0;
+        double y = 0;
+        double width = 0;
+        double height = 0;
+        GdkTexture* texture = nullptr;
+    };
+    struct TextureSyncInfo {
+        bool hasBuffer = false;
+        bool scaledPreview = false;
+        int bufferDpiScale = 1;
+        size_t tilesUpdated = 0;
+        gint64 pixelsCopied = 0;
+    };
+
+    uint64_t getBufferGeneration() const;
+    void clearTextureCache();
+    bool syncAndCollectTextureTiles(double zoom, int dpiScale, std::vector<PageTextureTile>& outTiles,
+                                    TextureSyncInfo& info);
+    void emitLoadingPlaceholderNodes(GtkSnapshot* snapshot, double posX, double posY, int displayWidth,
+                                     int displayHeight, double zoom, int scale, double viewportW, double viewportH,
+                                     gint64& outRasterPixels);
+    void emitHoverNodes(GtkSnapshot* snapshot, double posX, double posY, double zoom, double surfaceScale,
+                        gint64& outRasterPixels) const;
+    Range getOverlayBoundsInLayout(xoj::util::Point<int> pos, double zoom) const;
 
     TextEditor* getTextEditor();
 
@@ -215,6 +244,10 @@ private:
     void startLink();
 
     void drawLoadingPage(cairo_t* cr);
+    void paintHoverBounds(cairo_t* cr, double zoom) const;
+    void paintPdfLinkHover(cairo_t* cr, double zoom) const;
+    void markBufferFullDirtyLocked();
+    void markBufferRangeDirtyLocked(const Range& rg);
 
     /// A link of the page's PDF background, in page coordinates.
     struct PdfLinkHit {
@@ -270,7 +303,29 @@ private:
     bool selected = false;
 
     xoj::view::Mask buffer;
-    std::mutex drawingMutex;
+    mutable std::mutex drawingMutex;
+    uint64_t bufferGeneration = 0;
+    bool bufferFullDirty = true;
+    Range bufferDirtyRange;
+    struct PageTextureCache {
+        uint64_t syncedGeneration = 0;
+        double zoom = 0.0;
+        int dpiScale = 0;
+        int imgW = 0;
+        int imgH = 0;
+        int tileDevSize = 0;
+        std::vector<xoj::util::GObjectSPtr<GdkTexture>> tiles;
+
+        void reset() {
+            syncedGeneration = 0;
+            zoom = 0.0;
+            dpiScale = 0;
+            imgW = 0;
+            imgH = 0;
+            tileDevSize = 0;
+            tiles.clear();
+        }
+    } textureCache;
 
     bool inEraser = false;
     bool startEditingOnButtonRelease = false;

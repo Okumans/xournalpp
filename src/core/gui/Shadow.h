@@ -11,7 +11,10 @@
 
 #pragma once
 
-#include <cairo.h>  // for cairo_surface_t, cairo_t
+#include <cairo.h>    // for cairo_surface_t, cairo_t
+#include <gtk/gtk.h>  // for GtkSnapshot, GdkTexture
+
+#include "util/raii/GObjectSPtr.h"
 
 class Shadow {
 private:
@@ -34,10 +37,14 @@ public:
      * This is the public interface of this class
      */
     static void drawShadow(cairo_t* cr, int x, int y, int width, int height);
+    static void drawShadowNodes(GtkSnapshot* snapshot, double x, double y, int width, int height);
     static int getShadowBottomRightSize();
     static int getShadowTopLeftSize();
 
 private:
+    void ensureTextures();
+    void drawShadowNodesImpl(GtkSnapshot* snapshot, double x, double y, int width, int height);
+
     static Shadow* instance;
 
     cairo_surface_t* edgeTopLeft = nullptr;
@@ -49,4 +56,13 @@ private:
     cairo_surface_t* right = nullptr;
     cairo_surface_t* bottom = nullptr;
     cairo_surface_t* left = nullptr;
+
+    xoj::util::GObjectSPtr<GdkTexture> texEdgeTopLeft;
+    xoj::util::GObjectSPtr<GdkTexture> texEdgeTopRight;
+    xoj::util::GObjectSPtr<GdkTexture> texEdgeBottomLeft;
+    xoj::util::GObjectSPtr<GdkTexture> texEdgeBottomRight;
+    xoj::util::GObjectSPtr<GdkTexture> texTop;
+    xoj::util::GObjectSPtr<GdkTexture> texRight;
+    xoj::util::GObjectSPtr<GdkTexture> texBottom;
+    xoj::util::GObjectSPtr<GdkTexture> texLeft;
 };

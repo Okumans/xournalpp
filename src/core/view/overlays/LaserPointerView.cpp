@@ -77,10 +77,8 @@ auto xoj::view::LaserPointerView::createMask(cairo_t* tgtcr) const -> Mask {
         return Mask();
     }
 
-    cairo_surface_t* target = cairo_get_target(tgtcr);
-    Mask mask = (cairo_surface_get_type(target) == CAIRO_SURFACE_TYPE_RECORDING) ?
-                        Mask(this->parent->getDpiScaleFactor(), visibleRange, zoom, CAIRO_CONTENT_COLOR_ALPHA) :
-                        Mask(target, visibleRange, zoom, CAIRO_CONTENT_COLOR_ALPHA);
+    Mask mask = Mask::createForTarget(cairo_get_target(tgtcr), this->parent->getDpiScaleFactor(), visibleRange, zoom,
+                                      CAIRO_CONTENT_COLOR_ALPHA);
     cairo_t* cr = mask.get();
 
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);

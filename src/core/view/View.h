@@ -31,9 +31,14 @@ public:
     EditionTreatment showCurrentEdition;
     ColorTreatment noColor;
     cairo_operator_t highlighterOperator = CAIRO_OPERATOR_MULTIPLY;
+    int dpiScale = 1;
 
-    static Context createDefault(cairo_t* cr) { return {cr, NORMAL_NON_AUDIO, HIDE_CURRENT_EDITING, NORMAL_COLOR}; }
-    static Context createColorBlind(cairo_t* cr) { return {cr, NORMAL_NON_AUDIO, HIDE_CURRENT_EDITING, COLORBLIND}; }
+    static Context createDefault(cairo_t* cr, int dpiScale = 1) {
+        return {cr, NORMAL_NON_AUDIO, HIDE_CURRENT_EDITING, NORMAL_COLOR, CAIRO_OPERATOR_MULTIPLY, dpiScale};
+    }
+    static Context createColorBlind(cairo_t* cr, int dpiScale = 1) {
+        return {cr, NORMAL_NON_AUDIO, HIDE_CURRENT_EDITING, COLORBLIND, CAIRO_OPERATOR_MULTIPLY, dpiScale};
+    }
 };
 
 class ElementView {

@@ -22,9 +22,8 @@ void GeometryToolView::draw(cairo_t* cr) const {
     xoj::util::CairoSaveGuard saveGuard(cr);
     cairo_save(cr);
 
-    const bool recordingTarget = cairo_surface_get_type(cairo_get_target(cr)) == CAIRO_SURFACE_TYPE_RECORDING;
     if (!mask.isInitialized() ||
-        (recordingTarget && mask.getDpiScale() != static_cast<double>(this->parent->getDpiScaleFactor()))) {
+        mask.getDpiScale() != Mask::targetDpiScale(cairo_get_target(cr), this->parent->getDpiScaleFactor())) {
         // Initialize the mask on first call, when the geometry tool changes size, when zooming, or on HiDPI scale change
         mask = createMask(cr);
         this->drawGeometryTool(mask.get());
@@ -39,9 +38,11 @@ void GeometryToolView::draw(cairo_t* cr) const {
 
 bool GeometryToolView::isViewOf(const OverlayBase* overlay) const { return overlay == this->geometryTool; }
 
+Range GeometryToolView::getOverlayBounds() const { return geometryTool->getToolRange(true); }
+
 void GeometryToolView::drawTemporaryStroke(cairo_t* cr) const {
     if (geometryTool->getStroke()) {
-        auto context = xoj::view::Context::createDefault(cr);
+        auto context = xoj::view::Context::createDefault(cr, this->parent->getDpiScaleFactor());
         xoj::view::StrokeView strokeView(geometryTool->getStroke());
         strokeView.draw(context);
     }
@@ -50,10 +51,8 @@ void GeometryToolView::drawTemporaryStroke(cairo_t* cr) const {
 auto GeometryToolView::createMask(cairo_t* targetCr) const -> Mask {
     const double zoom = this->parent->getZoom();
     Range rg = geometryTool->getToolRange(false);
-    cairo_surface_t* target = cairo_get_target(targetCr);
-    return (cairo_surface_get_type(target) == CAIRO_SURFACE_TYPE_RECORDING) ?
-                   Mask(this->parent->getDpiScaleFactor(), rg, zoom, CAIRO_CONTENT_COLOR_ALPHA) :
-                   Mask(target, rg, zoom, CAIRO_CONTENT_COLOR_ALPHA);
+    return Mask::createForTarget(cairo_get_target(targetCr), this->parent->getDpiScaleFactor(), rg, zoom,
+                                 CAIRO_CONTENT_COLOR_ALPHA);
 }
 
 void GeometryToolView::on(ResetMaskRequest) { mask.reset(); }

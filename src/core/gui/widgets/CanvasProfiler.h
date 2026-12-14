@@ -49,9 +49,14 @@ public:
     /// Per frame counters
     void setPages(size_t pages) { frame.pages = pages; }
     void setRasterPixels(gint64 pixels) { frame.rasterPixels = pixels; }
-    /// One tile texture has been re-rasterized
+    void addRasterPixels(gint64 pixels) { frame.rasterPixels += pixels; }
+    /// One or more tile textures have been re-rasterized
     void addTile(gint64 pixels) {
         ++frame.texturesUpdated;
+        frame.rasterPixels += pixels;
+    }
+    void addTiles(size_t count, gint64 pixels) {
+        frame.texturesUpdated += count;
         frame.rasterPixels += pixels;
     }
 

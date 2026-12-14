@@ -1,6 +1,10 @@
 #include "util/Recolor.h"
 
+#include <algorithm>
+#include <cstdlib>
+
 #include "util/Color.h"
+#include "util/raii/CairoWrappers.h"
 
 Recolor::Recolor(const ColorU8& light, const ColorU8& dark): dark(dark), light(light) { recalcDiffAndOff(); }
 
@@ -40,18 +44,41 @@ ColorU8 Recolor::convertColor(const ColorU8& other) const {
 }
 
 void Recolor::recolorCurrentCairoRegion(cairo_t* cr) const {
+    xoj::util::CairoSaveGuard guard(cr);
+
     // Apply inversion
-    cairo_set_operator(cr, CAIRO_OPERATOR_DIFFERENCE);
-    Util::cairo_set_source_rgbi(cr, ref);
-    cairo_paint(cr);
+    if (ref.red != 0 || ref.green != 0 || ref.blue != 0) {
+        cairo_set_operator(cr, CAIRO_OPERATOR_DIFFERENCE);
+        Util::cairo_set_source_rgbi(cr, ref);
+        cairo_paint(cr);
+    }
 
     // Scale the spectrum
-    cairo_set_operator(cr, CAIRO_OPERATOR_MULTIPLY);
-    Util::cairo_set_source_rgbi(cr, difference);
-    cairo_paint(cr);
+    if (difference.red != 255 || difference.green != 255 || difference.blue != 255) {
+        cairo_set_operator(cr, CAIRO_OPERATOR_MULTIPLY);
+        Util::cairo_set_source_rgbi(cr, difference);
+        cairo_paint(cr);
+    }
 
     // Move the spectrum
-    cairo_set_operator(cr, CAIRO_OPERATOR_ADD);
-    Util::cairo_set_source_rgbi(cr, offset);
-    cairo_paint(cr);
+    if (offset.red != 0 || offset.green != 0 || offset.blue != 0) {
+        cairo_set_operator(cr, CAIRO_OPERATOR_ADD);
+        Util::cairo_set_source_rgbi(cr, offset);
+        cairo_paint(cr);
+    }
+}
+
+void Recolor::toGrapheneColorMatrix(graphene_matrix_t& matrix, graphene_vec4_t& offsetVec) const {
+    const float sr = (static_cast<float>(light.red) - static_cast<float>(dark.red)) / 255.0f;
+    const float sg = (static_cast<float>(light.green) - static_cast<float>(dark.green)) / 255.0f;
+    const float sb = (static_cast<float>(light.blue) - static_cast<float>(dark.blue)) / 255.0f;
+    const float m[16] = {
+            sr,  0.f, 0.f, 0.f,  //
+            0.f, sg,  0.f, 0.f,  //
+            0.f, 0.f, sb,  0.f,  //
+            0.f, 0.f, 0.f, 1.f,  //
+    };
+    graphene_matrix_init_from_float(&matrix, m);
+    graphene_vec4_init(&offsetVec, static_cast<float>(dark.red) / 255.0f, static_cast<float>(dark.green) / 255.0f,
+                       static_cast<float>(dark.blue) / 255.0f, 0.f);
 }

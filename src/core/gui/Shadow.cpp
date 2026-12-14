@@ -1,6 +1,10 @@
 #include "Shadow.h"
 
 #include <cmath>
+#include <cstdint>
+#include <cstring>
+
+#include <graphene.h>
 
 #include "ShadowCode.c"
 
@@ -214,4 +218,98 @@ void Shadow::drawShadowImpl(cairo_t* cr, int x, int y, int width, int height) {
 
 void Shadow::drawShadow(cairo_t* cr, int x, int y, int width, int height) {
     Shadow::instance->drawShadowImpl(cr, x, y, width, height);
+}
+
+static xoj::util::GObjectSPtr<GdkTexture> textureFromCairoSurface(cairo_surface_t* surf) {
+    cairo_surface_flush(surf);
+    const int w = cairo_image_surface_get_width(surf);
+    const int h = cairo_image_surface_get_height(surf);
+    const auto stride = static_cast<gsize>(cairo_image_surface_get_stride(surf));
+    const gsize totalBytes = stride * static_cast<gsize>(h);
+    auto* copy = static_cast<uint8_t*>(g_malloc(totalBytes));
+    std::memcpy(copy, cairo_image_surface_get_data(surf), totalBytes);
+    auto* bytes = g_bytes_new_take(copy, totalBytes);
+    xoj::util::GObjectSPtr<GdkTexture> tex(gdk_memory_texture_new(w, h, GDK_MEMORY_DEFAULT, bytes, stride),
+                                           xoj::util::adopt);
+    g_bytes_unref(bytes);
+    return tex;
+}
+
+static xoj::util::GObjectSPtr<GdkTexture> makeShadowStripTexture(const unsigned char* alphas, int count,
+                                                                 bool horizontal) {
+    const int w = horizontal ? 1 : count;
+    const int h = horizontal ? count : 1;
+    cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+    cairo_t* cr = cairo_create(surf);
+    for (int i = 0; i < count; ++i) {
+        cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, alphas[i] / 255.0);
+        cairo_rectangle(cr, horizontal ? 0 : i, horizontal ? i : 0, 1, 1);
+        cairo_fill(cr);
+    }
+    cairo_destroy(cr);
+    auto tex = textureFromCairoSurface(surf);
+    cairo_surface_destroy(surf);
+    return tex;
+}
+
+void Shadow::ensureTextures() {
+    if (this->texEdgeTopLeft) {
+        return;
+    }
+    this->texEdgeTopLeft = textureFromCairoSurface(this->edgeTopLeft);
+    this->texEdgeTopRight = textureFromCairoSurface(this->edgeTopRight);
+    this->texEdgeBottomLeft = textureFromCairoSurface(this->edgeBottomLeft);
+    this->texEdgeBottomRight = textureFromCairoSurface(this->edgeBottomRight);
+    this->texTop = makeShadowStripTexture(shadowTopLeft, shadowTopLeftSize, true);
+    this->texLeft = makeShadowStripTexture(shadowTopLeft, shadowTopLeftSize, false);
+    this->texRight = makeShadowStripTexture(shadowBottomRight, shadowBottomRightSize, false);
+    this->texBottom = makeShadowStripTexture(shadowBottomRight, shadowBottomRightSize, true);
+}
+
+void Shadow::drawShadowNodesImpl(GtkSnapshot* snapshot, double x, double y, int width, int height) {
+    const int sBrSize = shadowBottomRightSize;
+    const int sTlSize = shadowTopLeftSize;
+
+    const int topW = width - 3 - 2 * sTlSize;
+    const int leftH = height - 3 - 2 * sTlSize;
+    const int rightH = height + 5 - 2 * sBrSize;
+    const int bottomW = width + 5 - 2 * sBrSize;
+
+    if (topW <= 0 || leftH <= 0 || rightH <= 0 || bottomW <= 0) {
+        const auto bounds = GRAPHENE_RECT_INIT(static_cast<float>(x - sTlSize), static_cast<float>(y - sTlSize),
+                                               static_cast<float>(width + sTlSize + sBrSize + 2),
+                                               static_cast<float>(height + sTlSize + sBrSize + 2));
+        auto* cr = gtk_snapshot_append_cairo(snapshot, &bounds);
+        cairo_translate(cr, x, y);
+        drawShadowImpl(cr, 0, 0, width, height);
+        cairo_destroy(cr);
+        return;
+    }
+
+    ensureTextures();
+
+    const auto appendStrip = [&](GdkTexture* tex, double rx, double ry, int rw, int rh) {
+        const auto rect = GRAPHENE_RECT_INIT(static_cast<float>(rx), static_cast<float>(ry), static_cast<float>(rw),
+                                             static_cast<float>(rh));
+        gtk_snapshot_append_scaled_texture(snapshot, tex, GSK_SCALING_FILTER_LINEAR, &rect);
+    };
+    const auto appendCorner = [&](GdkTexture* tex, double cx, double cy, int cw, int ch) {
+        const auto rect = GRAPHENE_RECT_INIT(static_cast<float>(cx - cw), static_cast<float>(cy - ch),
+                                             static_cast<float>(cw * 2), static_cast<float>(ch * 2));
+        gtk_snapshot_append_texture(snapshot, tex, &rect);
+    };
+
+    appendStrip(this->texTop.get(), x + sTlSize, y - sTlSize, topW, sTlSize);
+    appendStrip(this->texLeft.get(), x - sTlSize, y + sTlSize, sTlSize, leftH);
+    appendStrip(this->texRight.get(), x + width, y - 4 + sBrSize, sBrSize, rightH);
+    appendStrip(this->texBottom.get(), x - 4 + sBrSize, y + height, bottomW, sBrSize);
+
+    appendCorner(this->texEdgeTopLeft.get(), x, y, sTlSize, sTlSize);
+    appendCorner(this->texEdgeTopRight.get(), x + width + 1, y, sBrSize, sTlSize);
+    appendCorner(this->texEdgeBottomLeft.get(), x, y + height + 1, sTlSize, sBrSize);
+    appendCorner(this->texEdgeBottomRight.get(), x + width + 1, y + height + 1, sBrSize, sBrSize);
+}
+
+void Shadow::drawShadowNodes(GtkSnapshot* snapshot, double x, double y, int width, int height) {
+    Shadow::instance->drawShadowNodesImpl(snapshot, x, y, width, height);
 }

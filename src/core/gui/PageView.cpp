@@ -5,6 +5,7 @@
 #include <cmath>      // for abs
 #include <cstdint>    // for int64_t
 #include <cstdlib>    // for size_t
+#include <cstring>    // for memcpy
 #include <iomanip>    // for operator<<, quoted
 #include <memory>     // for unique_ptr, make_...
 #include <optional>   // for optional
@@ -16,6 +17,7 @@
 #include <gdk/gdkkeysyms.h>  // for GDK_KEY_Escape
 #include <glib-object.h>     // for G_CALLBACK, g_sig...
 #include <glib.h>            // for gint, g_free, g_g...
+#include <graphene.h>        // for graphene_rect_t
 #include <gtk/gtk.h>         // for GtkWidget, gtk_co...
 #include <adwaita.h>          // for AdwToast
 
@@ -146,6 +148,8 @@ void XojPageView::setIsVisible(bool visible) {
 void XojPageView::deleteViewBuffer() {
     std::lock_guard lock(this->drawingMutex);
     this->buffer.reset();
+    this->textureCache.reset();
+    this->markBufferFullDirtyLocked();
 }
 
 bool XojPageView::tryDeleteViewBuffer() {
@@ -154,7 +158,39 @@ bool XojPageView::tryDeleteViewBuffer() {
         return false;
     }
     this->buffer.reset();
+    this->textureCache.reset();
+    this->markBufferFullDirtyLocked();
     return true;
+}
+
+void XojPageView::clearTextureCache() {
+    std::lock_guard lock(this->drawingMutex);
+    this->textureCache.reset();
+    this->bufferFullDirty = true;
+    this->bufferDirtyRange = Range();
+}
+
+uint64_t XojPageView::getBufferGeneration() const {
+    std::lock_guard lock(this->drawingMutex);
+    return this->bufferGeneration;
+}
+
+void XojPageView::markBufferFullDirtyLocked() {
+    ++this->bufferGeneration;
+    this->bufferFullDirty = true;
+    this->bufferDirtyRange = Range();
+}
+
+void XojPageView::markBufferRangeDirtyLocked(const Range& rg) {
+    ++this->bufferGeneration;
+    if (!this->bufferFullDirty) {
+        if (rg.isValid() && !rg.empty()) {
+            this->bufferDirtyRange = this->bufferDirtyRange.isValid() ? this->bufferDirtyRange.unite(rg) : rg;
+        } else {
+            this->bufferFullDirty = true;
+            this->bufferDirtyRange = Range();
+        }
+    }
 }
 
 auto XojPageView::containsPoint(int x, int y, bool local) const -> bool {
@@ -1289,6 +1325,7 @@ void XojPageView::drawAndDeleteToolView(xoj::view::ToolView* v, const Range& rg)
         if (auto cr = buffer.get(); cr && this->buffer.getZoom() == xournal->getZoom() &&
                                     this->buffer.getDpiScale() == static_cast<double>(this->getDpiScaleFactor())) {
             v->drawWithoutDrawingAids(cr);
+            this->markBufferFullDirtyLocked();
         } else {
             rerenderPage();
         }
@@ -1301,6 +1338,8 @@ void XojPageView::deleteOverlayView(xoj::view::OverlayView* v, const Range& rg) 
     if (!rg.empty()) {
         xoj_assert(rg.isValid());
         this->flagDirtyRegion(rg);
+    } else if (this->xournal && this->xournal->getWidget()) {
+        gtk_widget_queue_draw(this->xournal->getWidget());
     }
 }
 
@@ -1364,13 +1403,17 @@ void XojPageView::rerenderRect(double x, double y, double width, double height) 
 }
 
 void XojPageView::setSelected(bool selected) {
+    const bool changed = this->selected != selected;
     this->selected = selected;
 
     if (selected) {
         this->xournal->requestFocus();
-        this->xournal->getRepaintHandler()->repaintPageBorder(this);
     } else {
         this->endSpline();
+    }
+
+    if (changed) {
+        this->xournal->getRepaintHandler()->repaintPageBorder(this);
     }
 }
 
@@ -1607,45 +1650,249 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
     if (hoverBounds && !currentSequenceDeviceId && !xournal->getSelection() &&
         (tools->getToolType() == TOOL_SMART_SELECT ||
          (tools->getToolType() == TOOL_ERASER && tools->getEraserType() == ERASER_TYPE_DELETE_STROKE))) {
-        const auto& bounds = *hoverBounds;
-        const auto color = getSelectionColor();
-        gdk_cairo_set_source_rgba(cr, &color);
-        cairo_set_line_width(cr, 1.0 / zoom);
-        const double dash[] = {3.0 / zoom, 3.0 / zoom};
-        cairo_set_dash(cr, dash, 2, 0);
-        cairo_rectangle(cr, bounds.x - 1.0 / zoom, bounds.y - 1.0 / zoom, bounds.width + 2.0 / zoom,
-                        bounds.height + 2.0 / zoom);
-        cairo_stroke(cr);
+        paintHoverBounds(cr, zoom);
     }
 
     if (pdfLinkHoverRect && !currentSequenceDeviceId) {
-        // Hovered PDF link: a light tint of the selection colour with an underline, like a link on a web page
-        const auto& r = *pdfLinkHoverRect;
-        auto color = getSelectionColor();
-        const double pad = 2.0 / zoom;
-        const double x = r.x - pad, y = r.y - pad, w = r.width + 2 * pad, h = r.height + 2 * pad;
-        const double rad = std::min({3.0 / zoom, w / 2, h / 2});
-        cairo_save(cr);
-        cairo_set_dash(cr, nullptr, 0, 0);
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, x + w - rad, y + rad, rad, -M_PI / 2, 0);
-        cairo_arc(cr, x + w - rad, y + h - rad, rad, 0, M_PI / 2);
-        cairo_arc(cr, x + rad, y + h - rad, rad, M_PI / 2, M_PI);
-        cairo_arc(cr, x + rad, y + rad, rad, M_PI, 3 * M_PI / 2);
-        cairo_close_path(cr);
-        color.alpha = 0.14f;
-        gdk_cairo_set_source_rgba(cr, &color);
-        cairo_fill(cr);
-        color.alpha = 0.85f;
-        gdk_cairo_set_source_rgba(cr, &color);
-        cairo_set_line_width(cr, 1.5 / zoom);
-        cairo_move_to(cr, x + rad, y + h - 0.75 / zoom);
-        cairo_line_to(cr, x + w - rad, y + h - 0.75 / zoom);
-        cairo_stroke(cr);
-        cairo_restore(cr);
+        paintPdfLinkHover(cr, zoom);
     }
 
     return true;
+}
+
+void XojPageView::paintHoverBounds(cairo_t* cr, double zoom) const {
+    const auto& bounds = *hoverBounds;
+    const auto color = Util::rgb_to_GdkRGBA(settings->getSelectionColor());
+    gdk_cairo_set_source_rgba(cr, &color);
+    cairo_set_line_width(cr, 1.0 / zoom);
+    const double dash[] = {3.0 / zoom, 3.0 / zoom};
+    cairo_set_dash(cr, dash, 2, 0);
+    cairo_rectangle(cr, bounds.x - 1.0 / zoom, bounds.y - 1.0 / zoom, bounds.width + 2.0 / zoom,
+                    bounds.height + 2.0 / zoom);
+    cairo_stroke(cr);
+}
+
+void XojPageView::paintPdfLinkHover(cairo_t* cr, double zoom) const {
+    // Hovered PDF link: a light tint of the selection colour with an underline, like a link on a web page
+    const auto& r = *pdfLinkHoverRect;
+    auto color = Util::rgb_to_GdkRGBA(settings->getSelectionColor());
+    const double pad = 2.0 / zoom;
+    const double x = r.x - pad, y = r.y - pad, w = r.width + 2 * pad, h = r.height + 2 * pad;
+    const double rad = std::min({3.0 / zoom, w / 2, h / 2});
+    cairo_save(cr);
+    cairo_set_dash(cr, nullptr, 0, 0);
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, x + w - rad, y + rad, rad, -M_PI / 2, 0);
+    cairo_arc(cr, x + w - rad, y + h - rad, rad, 0, M_PI / 2);
+    cairo_arc(cr, x + rad, y + h - rad, rad, M_PI / 2, M_PI);
+    cairo_arc(cr, x + rad, y + rad, rad, M_PI, 3 * M_PI / 2);
+    cairo_close_path(cr);
+    color.alpha = 0.14f;
+    gdk_cairo_set_source_rgba(cr, &color);
+    cairo_fill(cr);
+    color.alpha = 0.85f;
+    gdk_cairo_set_source_rgba(cr, &color);
+    cairo_set_line_width(cr, 1.5 / zoom);
+    cairo_move_to(cr, x + rad, y + h - 0.75 / zoom);
+    cairo_line_to(cr, x + w - rad, y + h - 0.75 / zoom);
+    cairo_stroke(cr);
+    cairo_restore(cr);
+}
+
+bool XojPageView::syncAndCollectTextureTiles(double zoom, int dpiScale, std::vector<PageTextureTile>& outTiles,
+                                             TextureSyncInfo& info) {
+    outTiles.clear();
+    info = {};
+
+    std::lock_guard lock(this->drawingMutex);
+    if (!this->buffer.isInitialized()) {
+        return false;
+    }
+
+    cairo_surface_t* surf = cairo_get_target(this->buffer.get());
+    if (!surf || cairo_surface_get_type(surf) != CAIRO_SURFACE_TYPE_IMAGE ||
+        cairo_image_surface_get_format(surf) != CAIRO_FORMAT_ARGB32) {
+        return false;
+    }
+
+    cairo_surface_flush(surf);
+    const int imgW = cairo_image_surface_get_width(surf);
+    const int imgH = cairo_image_surface_get_height(surf);
+    const int srcStride = cairo_image_surface_get_stride(surf);
+    const uint8_t* srcData = cairo_image_surface_get_data(surf);
+    if (imgW <= 0 || imgH <= 0 || !srcData) {
+        return false;
+    }
+
+    const double bufZoom = this->buffer.getZoom();
+    const int bufDpiScale = std::max(1, static_cast<int>(std::lround(this->buffer.getDpiScale())));
+    info.hasBuffer = true;
+    info.bufferDpiScale = bufDpiScale;
+    info.scaledPreview = (bufZoom != zoom || this->buffer.getDpiScale() != static_cast<double>(dpiScale));
+
+    const int tileDevSize = std::max(bufDpiScale, (512 / bufDpiScale) * bufDpiScale);
+    const int cols = (imgW + tileDevSize - 1) / tileDevSize;
+    const int rows = (imgH + tileDevSize - 1) / tileDevSize;
+
+    bool fullSync = this->bufferFullDirty || textureCache.tiles.empty() || textureCache.imgW != imgW ||
+                    textureCache.imgH != imgH || textureCache.zoom != bufZoom ||
+                    textureCache.dpiScale != bufDpiScale || textureCache.tileDevSize != tileDevSize;
+    const bool generationChanged = (textureCache.syncedGeneration != this->bufferGeneration);
+
+    int devMinX = 0;
+    int devMinY = 0;
+    int devMaxX = 0;
+    int devMaxY = 0;
+    if (!fullSync && generationChanged) {
+        if (this->bufferDirtyRange.isValid() && !this->bufferDirtyRange.empty()) {
+            devMinX = std::max(0, floor_cast<int>(this->bufferDirtyRange.minX * bufZoom) * bufDpiScale - 2);
+            devMinY = std::max(0, floor_cast<int>(this->bufferDirtyRange.minY * bufZoom) * bufDpiScale - 2);
+            devMaxX = std::min(imgW, ceil_cast<int>(this->bufferDirtyRange.maxX * bufZoom) * bufDpiScale + 2);
+            devMaxY = std::min(imgH, ceil_cast<int>(this->bufferDirtyRange.maxY * bufZoom) * bufDpiScale + 2);
+        } else {
+            fullSync = true;
+        }
+    }
+
+    if (fullSync) {
+        textureCache.tiles.assign(static_cast<size_t>(cols) * rows, {});
+    }
+
+    const double devToLogical = zoom / (bufZoom * static_cast<double>(bufDpiScale));
+    outTiles.reserve(textureCache.tiles.size());
+
+    for (int row = 0; row < rows; ++row) {
+        const int py = row * tileDevSize;
+        const int ph = std::min(tileDevSize, imgH - py);
+        for (int col = 0; col < cols; ++col) {
+            const int px = col * tileDevSize;
+            const int pw = std::min(tileDevSize, imgW - px);
+            auto& tile = textureCache.tiles[static_cast<size_t>(row) * cols + col];
+            const bool dirty = !tile || fullSync ||
+                               (generationChanged && px < devMaxX && px + pw > devMinX && py < devMaxY &&
+                                py + ph > devMinY);
+            if (dirty) {
+                const size_t dstStride = static_cast<size_t>(pw) * 4U;
+                const size_t totalBytes = dstStride * static_cast<size_t>(ph);
+                auto* copy = static_cast<uint8_t*>(g_malloc(totalBytes));
+                for (int y = 0; y < ph; ++y) {
+                    std::memcpy(copy + static_cast<size_t>(y) * dstStride,
+                                srcData + static_cast<size_t>(py + y) * srcStride + static_cast<size_t>(px) * 4U,
+                                dstStride);
+                }
+                auto* bytes = g_bytes_new_take(copy, totalBytes);
+                tile.reset(gdk_memory_texture_new(pw, ph, GDK_MEMORY_DEFAULT, bytes, dstStride), xoj::util::adopt);
+                g_bytes_unref(bytes);
+                ++info.tilesUpdated;
+                info.pixelsCopied += static_cast<gint64>(pw) * ph;
+            }
+            outTiles.push_back(
+                    {px * devToLogical, py * devToLogical, pw * devToLogical, ph * devToLogical, tile.get()});
+        }
+    }
+
+    textureCache.syncedGeneration = this->bufferGeneration;
+    textureCache.zoom = bufZoom;
+    textureCache.dpiScale = bufDpiScale;
+    textureCache.imgW = imgW;
+    textureCache.imgH = imgH;
+    textureCache.tileDevSize = tileDevSize;
+    this->bufferFullDirty = false;
+    this->bufferDirtyRange = Range();
+    return true;
+}
+
+void XojPageView::emitLoadingPlaceholderNodes(GtkSnapshot* snapshot, double posX, double posY, int displayWidth,
+                                              int displayHeight, double zoom, int scale, double viewportW,
+                                              double viewportH, gint64& outRasterPixels) {
+    const auto pageRect = GRAPHENE_RECT_INIT(static_cast<float>(posX), static_cast<float>(posY),
+                                             static_cast<float>(displayWidth), static_cast<float>(displayHeight));
+    const PageType pt = page->getBackgroundType();
+    if (pt.isSpecial()) {
+        constexpr GdkRGBA white{1.f, 1.f, 1.f, 1.f};
+        gtk_snapshot_append_color(snapshot, &white, &pageRect);
+    } else if (pt.format == PageTypeFormat::Plain) {
+        const GdkRGBA bg = Util::rgb_to_GdkRGBA(page->getBackgroundColor());
+        gtk_snapshot_append_color(snapshot, &bg, &pageRect);
+    } else {
+        auto bg = xoj::view::BackgroundView::createRuled(page->getWidth(), page->getHeight(),
+                                                         page->getBackgroundColor(), pt);
+        if (!bg) {
+            const GdkRGBA bgCol = Util::rgb_to_GdkRGBA(page->getBackgroundColor());
+            gtk_snapshot_append_color(snapshot, &bgCol, &pageRect);
+        } else {
+            const double vx0 = std::max(0.0, posX);
+            const double vy0 = std::max(0.0, posY);
+            const double vx1 = std::min(viewportW, posX + displayWidth);
+            const double vy1 = std::min(viewportH, posY + displayHeight);
+            if (vx1 > vx0 && vy1 > vy0) {
+                const auto visBounds =
+                        GRAPHENE_RECT_INIT(static_cast<float>(vx0), static_cast<float>(vy0),
+                                           static_cast<float>(vx1 - vx0), static_cast<float>(vy1 - vy0));
+                auto* cr = gtk_snapshot_append_cairo(snapshot, &visBounds);
+                cairo_rectangle(cr, posX, posY, displayWidth, displayHeight);
+                cairo_clip(cr);
+                cairo_translate(cr, posX, posY);
+                cairo_scale(cr, zoom, zoom);
+                bg->draw(cr);
+                cairo_destroy(cr);
+                outRasterPixels +=
+                        static_cast<gint64>(std::llround((vx1 - vx0) * scale)) * std::llround((vy1 - vy0) * scale);
+            }
+        }
+    }
+
+    rerenderPage();
+}
+
+void XojPageView::emitHoverNodes(GtkSnapshot* snapshot, double posX, double posY, double zoom, double surfaceScale,
+                                 gint64& outRasterPixels) const {
+    const auto* tools = xournal->getControl()->getToolHandler();
+    if (hoverBounds && !currentSequenceDeviceId && !xournal->getSelection() &&
+        (tools->getToolType() == TOOL_SMART_SELECT ||
+         (tools->getToolType() == TOOL_ERASER && tools->getEraserType() == ERASER_TYPE_DELETE_STROKE))) {
+        const auto& b = *hoverBounds;
+        const double rx = posX + std::floor(b.x * zoom) - 3.0;
+        const double ry = posY + std::floor(b.y * zoom) - 3.0;
+        const double rw = std::ceil((b.x + b.width) * zoom) - std::floor(b.x * zoom) + 6.0;
+        const double rh = std::ceil((b.y + b.height) * zoom) - std::floor(b.y * zoom) + 6.0;
+        const auto bounds = GRAPHENE_RECT_INIT(static_cast<float>(rx), static_cast<float>(ry), static_cast<float>(rw),
+                                               static_cast<float>(rh));
+        auto* cr = gtk_snapshot_append_cairo(snapshot, &bounds);
+        cairo_translate(cr, posX, posY);
+        cairo_scale(cr, zoom, zoom);
+        paintHoverBounds(cr, zoom);
+        cairo_destroy(cr);
+        outRasterPixels += static_cast<gint64>(std::llround(rw * surfaceScale)) * std::llround(rh * surfaceScale);
+    }
+
+    if (pdfLinkHoverRect && !currentSequenceDeviceId) {
+        const auto& r = *pdfLinkHoverRect;
+        const double rx = posX + std::floor(r.x * zoom) - 4.0;
+        const double ry = posY + std::floor(r.y * zoom) - 4.0;
+        const double rw = std::ceil((r.x + r.width) * zoom) - std::floor(r.x * zoom) + 8.0;
+        const double rh = std::ceil((r.y + r.height) * zoom) - std::floor(r.y * zoom) + 8.0;
+        const auto bounds = GRAPHENE_RECT_INIT(static_cast<float>(rx), static_cast<float>(ry), static_cast<float>(rw),
+                                               static_cast<float>(rh));
+        auto* cr = gtk_snapshot_append_cairo(snapshot, &bounds);
+        cairo_translate(cr, posX, posY);
+        cairo_scale(cr, zoom, zoom);
+        paintPdfLinkHover(cr, zoom);
+        cairo_destroy(cr);
+        outRasterPixels += static_cast<gint64>(std::llround(rw * surfaceScale)) * std::llround(rh * surfaceScale);
+    }
+}
+
+Range XojPageView::getOverlayBoundsInLayout(xoj::util::Point<int> pos, double zoom) const {
+    Range rg(pos.x - 16, pos.y - 16, pos.x + getDisplayWidth() + 16, pos.y + getDisplayHeight() + 16);
+    for (const auto& v: this->overlayViews) {
+        const Range ob = v->getOverlayBounds();
+        if (ob.isValid() && !ob.empty()) {
+            rg = rg.unite(Range(pos.x + ob.minX * zoom - 4, pos.y + ob.minY * zoom - 4,
+                                pos.x + ob.maxX * zoom + 4, pos.y + ob.maxY * zoom + 4));
+        }
+    }
+    return rg;
 }
 
 /**
