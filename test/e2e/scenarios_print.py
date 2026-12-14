@@ -29,6 +29,24 @@ def write_mixed_doc(t: T, name: str = "mixed.xopp") -> Path:
     return p
 
 
+def write_big_doc(t: T, pages: int = 150, name: str = "big.xopp") -> Path:
+    """Many dense A4 pages: printing them takes long enough to need the progress window."""
+    import gzip
+    import math
+    ns = ["<?xml version='1.0' standalone='no'?>", '<xournal creator="xopp-e2e" fileversion="4">', "<title>big</title>"]
+    for _ in range(pages):
+        ns.append('<page width="595.27" height="841.89"><background type="solid" color="#ffffffff" style="lined"/><layer>')
+        for k in range(12):
+            pts = " ".join(f"{50 + 500 * i / 400:.1f} {100 + 60 * k + 25 * math.sin(i / 8 + k):.1f}" for i in range(400))
+            ns.append(f'<stroke tool="pen" color="#000000ff" width="1.5">{pts}</stroke>')
+        ns.append("</layer></page>")
+    ns.append("</xournal>")
+    p = t.work / name
+    with gzip.open(p, "wb") as f:
+        f.write("\n".join(ns).encode())
+    return p
+
+
 def open_print_dialog(t: T) -> Frame:
     t.open_palette()
     t.type("Print")
@@ -62,9 +80,9 @@ def out_pdf(t: T) -> Path:
     return t.work / "output.pdf"
 
 
-def page_boxes(pdf: Path) -> list[tuple[int, int]]:
+def page_boxes(pdf: Path, last: int = 99999) -> list[tuple[int, int]]:
     """[(width, height)] of every page's MediaBox, from poppler's pdfinfo."""
-    out = subprocess.run(["pdfinfo", "-f", "1", "-l", "99", "-box", str(pdf)], capture_output=True, text=True).stdout
+    out = subprocess.run(["pdfinfo", "-f", "1", "-l", str(last), "-box", str(pdf)], capture_output=True, text=True).stdout
     boxes: dict[int, tuple[int, int]] = {}
     for m in re.finditer(r"Page\s+(\d+) MediaBox:\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)", out):
         boxes[int(m.group(1))] = (round(float(m.group(4)) - float(m.group(2))), round(float(m.group(5)) - float(m.group(3))))
@@ -238,3 +256,24 @@ def saved_settings(t: T) -> None:
         # page 2: stroke from (50,90) to (792,545) at 50%: the ink ends near (396, 272)
         x, y = ink_extent(out_pdf(t), 1)
         t.check(abs(x - 396) < 12 and abs(y - 272) < 12, "50% scale shrinks the page content", f"ink ends at ({x:.0f}, {y:.0f})")
+
+
+@scenario("print.big_document_progress", "print")
+def big_document_progress(t: T) -> None:
+    """A long print keeps the window alive (progress window, cancel) and still writes every page."""
+    pages = 150
+    doc = write_big_doc(t, pages)
+    t.page_w = 595
+    t.launch(doc)
+    t.last_before = t.settle()
+    open_print_dialog(t)
+    choose_print_to_file(t)
+    t.click(*PRINT_BTN)
+    time.sleep(0.8)
+    t.snap("print-progress", t.frame())
+    ok = t.wait_for(lambda: out_pdf(t).exists() and out_pdf(t).stat().st_size > 0, 90, what="output.pdf")
+    t.settle(timeout=3, quiet=0.4)
+    t.check(bool(ok), "a long print still writes output.pdf")
+    if ok:
+        n = len(page_boxes(out_pdf(t)))
+        t.check(n == pages, f"the PDF has all {pages} pages", str(n))

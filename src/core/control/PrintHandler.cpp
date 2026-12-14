@@ -184,8 +184,169 @@ struct PrintRun {
     fs::path settingsFile;
 };
 
-/// Prints the pages chosen in the dialog. Returns false (after telling the user) if nothing was sent.
-bool printWithJob(PrintRun* run, GtkPrinter* printer, GtkPrintSettings* settings, GtkPageSetup* pageSetup) {
+/// Pages are rendered into the job's surface a slice at a time, so the UI stays responsive (and the print can be
+/// cancelled) while a big document is being printed.
+constexpr gint64 FIRST_SLICE_US = 250 * 1000;  // Rendered synchronously: small prints never show a progress window
+constexpr gint64 SLICE_US = 40 * 1000;         // Per main loop iteration afterwards
+
+struct PrintJobState {
+    PrintJobState(Document* doc, GtkWindow* parent, GtkPrintJob* job, cairo_surface_t* surface, GtkPrintSettings* settings,
+                  fs::path settingsFile, double scale, std::vector<PageRef> pages):
+            doc(doc),
+            job(job),
+            surface(surface),
+            settings(settings),
+            settingsFile(std::move(settingsFile)),
+            scale(scale),
+            pages(std::move(pages)) {
+        g_weak_ref_init(&parentRef, parent);
+    }
+    PrintJobState(const PrintJobState&) = delete;
+    PrintJobState& operator=(const PrintJobState&) = delete;
+    ~PrintJobState() {
+        if (progressWindow) {
+            gtk_window_destroy(GTK_WINDOW(progressWindow));
+        }
+        g_object_unref(settings);
+        g_weak_ref_clear(&parentRef);
+    }
+
+    /// Null if the parent got destroyed in the meantime
+    xoj::util::GObjectSPtr<GtkWindow> getParent() {
+        return xoj::util::GObjectSPtr<GtkWindow>(static_cast<GtkWindow*>(g_weak_ref_get(&parentRef)), xoj::util::adopt);
+    }
+
+    Document* doc;
+    GtkPrintJob* job;          // Owned until it is sent (or aborted)
+    cairo_surface_t* surface;  // Owned by the job
+    GtkPrintSettings* settings;
+    fs::path settingsFile;
+    double scale;
+    std::vector<PageRef> pages;  // Snapshot taken when the print started, in printing order
+    size_t next = 0;
+    GWeakRef parentRef;
+
+    GtkWidget* progressWindow = nullptr;
+    GtkWidget* progressBar = nullptr;
+    GtkWidget* progressLabel = nullptr;
+    guint idleId = 0;
+};
+
+/// Draws pages until the time budget is used up. Returns true once every page is drawn.
+bool renderSlice(PrintJobState* s, gint64 budgetUs) {
+    const gint64 start = g_get_monotonic_time();
+    while (s->next < s->pages.size()) {
+        const PageRef& page = s->pages[s->next];
+        setSurfacePageSize(s->surface, page->getWidth(), page->getHeight());
+        cairo_t* cr = cairo_create(s->surface);
+        s->doc->lock_shared();  // Only around one page: the UI may need the document between two pages
+        drawPage(cr, s->doc, page, s->scale > 0.0 ? s->scale : 1.0);
+        s->doc->unlock_shared();
+        cairo_show_page(cr);
+        cairo_destroy(cr);
+        s->next++;
+        if (g_get_monotonic_time() - start >= budgetUs) {
+            break;
+        }
+    }
+    return s->next >= s->pages.size();
+}
+
+/// Throws away the job without sending anything
+void abortPrint(PrintJobState* s) {
+    if (s->idleId) {
+        g_source_remove(s->idleId);
+    }
+    g_object_unref(s->job);
+    delete s;
+}
+
+/// Every page is drawn: close the surface and hand the job to the printer
+void finishPrint(PrintJobState* s) {
+    cairo_surface_finish(s->surface);
+    if (cairo_surface_status(s->surface) != CAIRO_STATUS_SUCCESS) {
+        auto parent = s->getParent();
+        showError(FS(_F("Running print operation failed with {1}") % cairo_status_to_string(cairo_surface_status(s->surface))),
+                  parent.get());
+        abortPrint(s);
+        return;
+    }
+
+    gtk_print_settings_to_file(s->settings, char_cast(s->settingsFile.u8string().c_str()), nullptr);
+
+    // The job is unreferenced in onJobSent()
+    auto parent = s->getParent();
+    gtk_print_job_send(s->job, onJobSent, new JobSentData(parent.get()), nullptr);
+    s->job = nullptr;
+    delete s;
+}
+
+void updateProgress(PrintJobState* s) {
+    if (!s->progressWindow) {
+        return;
+    }
+    const double total = static_cast<double>(s->pages.size());
+    gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(s->progressBar), total > 0 ? static_cast<double>(s->next) / total : 1.0);
+    std::string text = FS(_F("Page {1} of {2}") % std::min(s->next + 1, s->pages.size()) % s->pages.size());
+    gtk_label_set_text(GTK_LABEL(s->progressLabel), text.c_str());
+}
+
+gboolean printIdle(gpointer data) {
+    auto* s = static_cast<PrintJobState*>(data);
+    const bool done = renderSlice(s, SLICE_US);
+    if (done) {
+        s->idleId = 0;
+        finishPrint(s);
+        return G_SOURCE_REMOVE;
+    }
+    updateProgress(s);
+    return G_SOURCE_CONTINUE;
+}
+
+void onCancelClicked(GtkButton*, gpointer data) { abortPrint(static_cast<PrintJobState*>(data)); }
+
+gboolean onProgressCloseRequest(GtkWindow*, gpointer data) {
+    abortPrint(static_cast<PrintJobState*>(data));
+    return TRUE;  // The window is destroyed with the state
+}
+
+void showProgressWindow(PrintJobState* s, GtkWindow* parent) {
+    GtkWidget* win = gtk_window_new();
+    gtk_window_set_title(GTK_WINDOW(win), _("Printing"));
+    gtk_window_set_modal(GTK_WINDOW(win), true);
+    gtk_window_set_resizable(GTK_WINDOW(win), false);
+    gtk_window_set_default_size(GTK_WINDOW(win), 360, -1);
+    if (parent) {
+        gtk_window_set_transient_for(GTK_WINDOW(win), parent);
+    }
+
+    GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+    gtk_widget_set_margin_top(box, 18);
+    gtk_widget_set_margin_bottom(box, 18);
+    gtk_widget_set_margin_start(box, 18);
+    gtk_widget_set_margin_end(box, 18);
+
+    s->progressLabel = gtk_label_new("");
+    gtk_widget_set_halign(s->progressLabel, GTK_ALIGN_START);
+    s->progressBar = gtk_progress_bar_new();
+    GtkWidget* cancel = gtk_button_new_with_mnemonic(_("_Cancel"));
+    gtk_widget_set_halign(cancel, GTK_ALIGN_END);
+
+    gtk_box_append(GTK_BOX(box), s->progressLabel);
+    gtk_box_append(GTK_BOX(box), s->progressBar);
+    gtk_box_append(GTK_BOX(box), cancel);
+    gtk_window_set_child(GTK_WINDOW(win), box);
+
+    g_signal_connect(cancel, "clicked", G_CALLBACK(onCancelClicked), s);
+    g_signal_connect(win, "close-request", G_CALLBACK(onProgressCloseRequest), s);
+
+    s->progressWindow = win;
+    updateProgress(s);
+    gtk_window_present(GTK_WINDOW(win));
+}
+
+/// Prints the pages chosen in the dialog (tells the user if nothing could be sent)
+void printWithJob(PrintRun* run, GtkPrinter* printer, GtkPrintSettings* settings, GtkPageSetup* pageSetup) {
     GtkPrintJob* job = gtk_print_job_new("Xournal++", printer, settings, pageSetup);
 
     GError* error{};
@@ -197,45 +358,35 @@ bool printWithJob(PrintRun* run, GtkPrinter* printer, GtkPrintSettings* settings
             g_error_free(error);
         }
         g_object_unref(job);
-        return false;
+        return;
     }
 
+    // Snapshot the pages: they stay valid however the document changes while we are rendering
+    std::vector<PageRef> pages;
     run->doc->lock_shared();
-    const std::vector<size_t> pages = collectPages(job, run->doc->getPageCount(), run->currentPage);
-    const double scale = gtk_print_job_get_scale(job);
-
-    bool drewAny = false;
-    for (size_t pageNr: pages) {
-        PageRef page = run->doc->getPage(pageNr);
-        if (!page) {
-            continue;
+    for (size_t pageNr: collectPages(job, run->doc->getPageCount(), run->currentPage)) {
+        if (PageRef page = run->doc->getPage(pageNr)) {
+            pages.push_back(std::move(page));
         }
-        setSurfacePageSize(surface, page->getWidth(), page->getHeight());
-        cairo_t* cr = cairo_create(surface);
-        drawPage(cr, run->doc, page, scale > 0.0 ? scale : 1.0);
-        cairo_show_page(cr);
-        cairo_destroy(cr);
-        drewAny = true;
     }
     run->doc->unlock_shared();
 
-    if (!drewAny) {
+    if (pages.empty()) {
         showError(_("Nothing to print: the selected page range is empty."), run->parent);
         g_object_unref(job);
-        return false;
+        return;
     }
 
-    cairo_surface_finish(surface);
-    if (cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
-        showError(FS(_F("Running print operation failed with {1}") % cairo_status_to_string(cairo_surface_status(surface))),
-                  run->parent);
-        g_object_unref(job);
-        return false;
+    auto* state = new PrintJobState(run->doc, run->parent, job, surface, g_object_ref(settings), run->settingsFile,
+                                    gtk_print_job_get_scale(job), std::move(pages));
+    if (renderSlice(state, FIRST_SLICE_US)) {
+        finishPrint(state);
+        return;
     }
 
-    // The job is unreferenced in onJobSent()
-    gtk_print_job_send(job, onJobSent, new JobSentData(run->parent), nullptr);
-    return true;
+    // Big document: keep going from the main loop, with a progress window the user can cancel
+    showProgressWindow(state, run->parent);
+    state->idleId = g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, printIdle, state, nullptr);
 }
 
 void onDialogResponse(GtkDialog* dialog, int response, gpointer data) {
@@ -247,9 +398,7 @@ void onDialogResponse(GtkDialog* dialog, int response, gpointer data) {
         GtkPrintSettings* settings = gtk_print_unix_dialog_get_settings(printDialog);  // new reference
         GtkPageSetup* pageSetup = gtk_print_unix_dialog_get_page_setup(printDialog);   // borrowed
         if (printer) {
-            if (printWithJob(run, printer, settings, pageSetup)) {
-                gtk_print_settings_to_file(settings, char_cast(run->settingsFile.u8string().c_str()), nullptr);
-            }
+            printWithJob(run, printer, settings, pageSetup);
         } else {
             showError(_("No printer selected."), run->parent);
         }
