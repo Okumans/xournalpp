@@ -772,6 +772,7 @@ void Settings::loadDeviceClasses() {
         }
         inputDeviceClasses.emplace(device.first, std::make_pair(devClass, static_cast<GdkInputSource>(deviceSource)));
     }
+    ++this->deviceClassRevision;
 }
 
 void Settings::loadButtonConfig() {
@@ -2393,10 +2394,14 @@ void Settings::setDeviceClassForDevice(const string& deviceName, GdkInputSource 
                                        InputDeviceTypeOption deviceClass) {
     auto it = inputDeviceClasses.find(deviceName);
     if (it != inputDeviceClasses.end()) {
-        it->second.first = deviceClass;
-        it->second.second = deviceSource;
+        if (it->second.first != deviceClass || it->second.second != deviceSource) {
+            it->second.first = deviceClass;
+            it->second.second = deviceSource;
+            ++this->deviceClassRevision;
+        }
     } else {
         inputDeviceClasses.emplace(deviceName, std::make_pair(deviceClass, deviceSource));
+        ++this->deviceClassRevision;
     }
 }
 

@@ -99,6 +99,11 @@ void InputContext::disconnect() {
         }
     }
     this->controllers.clear();
+    for (const auto& seat: this->watchedSeats) {
+        g_signal_handlers_disconnect_by_data(seat.get(), this);
+    }
+    this->watchedSeats.clear();
+    this->deviceCache.clear();
     this->widget = nullptr;
 
     // The controllers are gone: do not keep pointers to them or state that refers to their sequences.
@@ -138,6 +143,84 @@ auto InputContext::getScrollOffset() const -> xoj::util::Point<double> {
     }
     GtkXournal* xournal = GTK_XOURNAL(this->view->getWidget());
     return {gtk_adjustment_get_value(xournal->hadjustment), gtk_adjustment_get_value(xournal->vadjustment)};
+}
+
+void InputContext::invalidateDeviceCache() {
+    this->deviceCache.clear();
+    if (this->settings) {
+        this->cachedDeviceClassRevision = this->settings->getDeviceClassRevision();
+    }
+}
+
+void InputContext::watchSeat(GdkSeat* seat) const {
+    if (!seat) {
+        return;
+    }
+    for (const auto& existing: this->watchedSeats) {
+        if (existing.get() == seat) {
+            return;
+        }
+    }
+    auto onDeviceChanged = +[](GdkSeat*, GdkDevice*, gpointer data) {
+        static_cast<InputContext*>(data)->invalidateDeviceCache();
+    };
+    g_signal_connect(seat, "device-added", G_CALLBACK(onDeviceChanged), const_cast<InputContext*>(this));
+    g_signal_connect(seat, "device-removed", G_CALLBACK(onDeviceChanged), const_cast<InputContext*>(this));
+    this->watchedSeats.emplace_back(seat, xoj::util::ref);
+}
+
+auto InputContext::classifyDevice(GdkDevice* device, GdkDeviceTool* tool) const -> const CachedDeviceInfo& {
+    static const CachedDeviceInfo emptyInfo{nullptr, INPUT_DEVICE_IGNORE, DeviceId{}, ""};
+    if (!device) {
+        return emptyInfo;
+    }
+
+    const auto revision = this->settings ? this->settings->getDeviceClassRevision() : 0;
+    if (this->cachedDeviceClassRevision != revision) {
+        this->deviceCache.clear();
+        this->cachedDeviceClassRevision = revision;
+    }
+
+    const DeviceCacheKey key{device, tool};
+    if (auto it = this->deviceCache.find(key); it != this->deviceCache.end()) {
+        return it->second;
+    }
+
+    if (GdkSeat* seat = gdk_device_get_seat(device)) {
+        watchSeat(seat);
+    }
+
+    GdkDevice* resolved = InputEvents::resolveDevice(device, tool);
+    const InputDeviceClass deviceClass = InputEvents::translateDeviceType(resolved, tool, this->settings);
+    const gchar* name = resolved ? gdk_device_get_name(resolved) : nullptr;
+    CachedDeviceInfo info{resolved, deviceClass, DeviceId(resolved), name ? name : ""};
+    return this->deviceCache.emplace(key, info).first->second;
+}
+
+bool InputContext::shouldReplayMotionBacklog(const InputEvent& event) const {
+    if (!this->view || this->geomStylusActive || this->geomMouseActive || this->geomTouchActive) {
+        return false;
+    }
+
+    const PenInputHandler* handler = nullptr;
+    switch (event.deviceClass) {
+        case INPUT_DEVICE_MOUSE:
+            handler = this->mouseHandler.get();
+            break;
+        case INPUT_DEVICE_PEN:
+        case INPUT_DEVICE_ERASER:
+            handler = this->stylusHandler.get();
+            break;
+        case INPUT_DEVICE_TOUCHSCREEN:
+            if (this->settings && this->settings->getTouchDrawingEnabled()) {
+                handler = this->touchDrawingHandler.get();
+            }
+            break;
+        case INPUT_DEVICE_IGNORE:
+        default:
+            return false;
+    }
+    return handler && handler->isActiveFreehandStroke();
 }
 
 void InputContext::recordKnownDevice(GdkDevice* device) {
@@ -218,7 +301,7 @@ bool InputContext::isTouchscreenClassEvent(GtkEventController* controller) const
     }
     // A touchscreen the user mapped to mouse or pen must reach the pointer pipeline instead of the touch gestures.
     GdkDevice* dev = gtk_event_controller_get_current_event_device(controller);
-    return !dev || InputEvents::translateDeviceType(dev, nullptr, this->settings) == INPUT_DEVICE_TOUCHSCREEN;
+    return !dev || classifyDevice(dev, nullptr).deviceClass == INPUT_DEVICE_TOUCHSCREEN;
 }
 
 bool InputContext::isGestureActive(GtkGesture* gesture) { return gesture && gtk_gesture_is_active(gesture); }
@@ -239,64 +322,71 @@ InputEvent InputContext::makeInputEvent(GtkEventController* controller, InputEve
                                         GdkDevice* device, GdkDeviceTool* tool, guint button,
                                         GdkEventSequence* sequence) const {
     InputEvent ev{};
-    device = InputEvents::resolveDevice(device, tool);
+    const auto& info = classifyDevice(device, tool);
     ev.type = type;
-    ev.device = device;
-    ev.deviceClass = InputEvents::translateDeviceType(device, tool, this->settings);
-    ev.deviceName = device ? gdk_device_get_name(device) : "";
-    ev.deviceId = DeviceId(device);
+    ev.device = info.resolvedDevice;
+    ev.deviceClass = info.deviceClass;
+    ev.deviceName = info.deviceName;
+    ev.deviceId = info.deviceId;
     ev.absolute = {x, y};
     ev.relative = ev.absolute + getScrollOffset();
     ev.button = button;
-    ev.state = gtk_event_controller_get_current_event_state(controller);
-    if (GdkEvent* source = gtk_event_controller_get_current_event(controller)) {
-        double axis;
-        if (gdk_event_get_axis(source, GDK_AXIS_PRESSURE, &axis)) {
-            ev.pressure = axis;
+    if (controller) {
+        ev.state = gtk_event_controller_get_current_event_state(controller);
+        if (GdkEvent* source = gtk_event_controller_get_current_event(controller)) {
+            double axis;
+            if (gdk_event_get_axis(source, GDK_AXIS_PRESSURE, &axis)) {
+                ev.pressure = axis;
+            }
+            gdk_event_get_axis(source, GDK_AXIS_XTILT, &ev.xTilt);
+            gdk_event_get_axis(source, GDK_AXIS_YTILT, &ev.yTilt);
         }
-        gdk_event_get_axis(source, GDK_AXIS_XTILT, &ev.xTilt);
-        gdk_event_get_axis(source, GDK_AXIS_YTILT, &ev.yTilt);
+        ev.timestamp = gtk_event_controller_get_current_event_time(controller);
     }
     ev.sequence = sequence;
-    ev.timestamp = gtk_event_controller_get_current_event_time(controller);
     return ev;
 }
 
 void InputContext::dispatchMotion(GtkEventController* controller, InputEvent event,
                                   const std::function<void(const InputEvent&)>& dispatch) const {
-    GdkEvent* source = gtk_event_controller_get_current_event(controller);
-    GdkTimeCoord* history = nullptr;
-    guint count = 0;
-    xoj::util::Point<double> origin{0, 0};
-    if (GTK_IS_GESTURE_STYLUS(controller)) {
-        // GtkGestureStylus translates its backlog to widget coordinates.
-        gtk_gesture_stylus_get_backlog(GTK_GESTURE_STYLUS(controller), &history, &count);
-    } else if (source) {
-        // GDK's history is surface-relative. The current point is available in both spaces.
-        xoj::util::Point<double> surface;
-        if (gdk_event_get_position(source, &surface.x, &surface.y)) {
-            history = gdk_event_get_history(source, &count);
-            origin = event.absolute - surface;
+    if (shouldReplayMotionBacklog(event)) {
+        GdkEvent* source = gtk_event_controller_get_current_event(controller);
+        GdkTimeCoord* history = nullptr;
+        guint count = 0;
+        xoj::util::Point<double> origin{0, 0};
+        if (GTK_IS_GESTURE_STYLUS(controller)) {
+            // GtkGestureStylus translates its backlog to widget coordinates.
+            gtk_gesture_stylus_get_backlog(GTK_GESTURE_STYLUS(controller), &history, &count);
+        } else if (source) {
+            // GDK's history is surface-relative. The current point is available in both spaces.
+            xoj::util::Point<double> surface;
+            if (gdk_event_get_position(source, &surface.x, &surface.y)) {
+                history = gdk_event_get_history(source, &count);
+                origin = event.absolute - surface;
+            }
         }
+
+        const auto scrollOffset = getScrollOffset();
+        constexpr auto positionAxes = GDK_AXIS_FLAG_X | GDK_AXIS_FLAG_Y;
+        for (guint i = 0; i < count; ++i) {
+            const auto& coord = history[i];
+            if ((coord.flags & positionAxes) != positionAxes) {
+                continue;
+            }
+            InputEvent sample = event;
+            sample.isBacklog = true;
+            sample.timestamp = coord.time;
+            sample.absolute = origin + xoj::util::Point<double>{coord.axes[GDK_AXIS_X], coord.axes[GDK_AXIS_Y]};
+            sample.relative = sample.absolute + scrollOffset;
+            sample.pressure = coord.flags & GDK_AXIS_FLAG_PRESSURE ? coord.axes[GDK_AXIS_PRESSURE] : Point::NO_PRESSURE;
+            sample.xTilt = coord.flags & GDK_AXIS_FLAG_XTILT ? coord.axes[GDK_AXIS_XTILT] : 0.0;
+            sample.yTilt = coord.flags & GDK_AXIS_FLAG_YTILT ? coord.axes[GDK_AXIS_YTILT] : 0.0;
+            dispatch(sample);
+        }
+        g_free(history);
     }
 
-    constexpr auto positionAxes = GDK_AXIS_FLAG_X | GDK_AXIS_FLAG_Y;
-    for (guint i = 0; i < count; ++i) {
-        const auto& coord = history[i];
-        if ((coord.flags & positionAxes) != positionAxes) {
-            continue;
-        }
-        InputEvent sample = event;
-        sample.timestamp = coord.time;
-        sample.absolute = origin + xoj::util::Point<double>{coord.axes[GDK_AXIS_X], coord.axes[GDK_AXIS_Y]};
-        sample.relative = sample.absolute + getScrollOffset();
-        sample.pressure = coord.flags & GDK_AXIS_FLAG_PRESSURE ? coord.axes[GDK_AXIS_PRESSURE] : Point::NO_PRESSURE;
-        sample.xTilt = coord.flags & GDK_AXIS_FLAG_XTILT ? coord.axes[GDK_AXIS_XTILT] : 0.0;
-        sample.yTilt = coord.flags & GDK_AXIS_FLAG_YTILT ? coord.axes[GDK_AXIS_YTILT] : 0.0;
-        dispatch(sample);
-    }
-    g_free(history);
-
+    event.isBacklog = false;
     event.relative = event.absolute + getScrollOffset();
     dispatch(event);
 }
@@ -362,6 +452,16 @@ void InputContext::connect(GtkWidget* pWidget, bool connectKeyboardHandler,
     xoj_assert(!this->widget && pWidget);
     this->widget = pWidget;
     this->logFunction = std::move(logfunction);
+    this->invalidateDeviceCache();
+
+    if (GdkDisplay* display = gtk_widget_get_display(pWidget)) {
+        GList* seats = gdk_display_list_seats(display);
+        for (GList* node = seats; node; node = node->next) {
+            watchSeat(GDK_SEAT(node->data));
+        }
+        g_list_free(seats);
+        watchSeat(gdk_display_get_default_seat(display));
+    }
 
     setupKeyboardAndFocusControllers(connectKeyboardHandler);
     if (this->view) {

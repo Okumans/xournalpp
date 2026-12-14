@@ -1,9 +1,12 @@
 #pragma once
 
+#include <cstddef>
+
 #include <gtk/gtk.h>
 
 #include "control/zoom/ZoomListener.h"
 #include "model/DocumentListener.h"
+#include "util/Util.h"
 
 class Control;
 class MainWindow;
@@ -36,4 +39,7 @@ private:
     GtkButton* zoomButton;
     bool textEditing = false;
     bool selectionActive = false;
+    size_t lastPage = npos;
+    size_t lastPageCount = npos;
+    long lastZoomPercent = -1;
 };

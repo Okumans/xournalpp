@@ -6,6 +6,7 @@
 #include <numeric>      // for accumulate
 #include <optional>     // for optional
 #include <type_traits>  // for make_signed_t, remove_referen...
+#include <utility>      // for exchange, move
 
 #include <glib-object.h>  // for G_CALLBACK, g_signal_connect
 
@@ -61,30 +62,53 @@ static inline void afterMove(Layout* layout, GtkWidget* w) {
     gtk_widget_queue_draw(w);
 }
 
+Layout::DelayUpdateGuard::DelayUpdateGuard(Layout& layout, bool fullRepaint): layout(layout) {
+    ++this->layout.delayDepth;
+    if (fullRepaint) {
+        this->layout.deferredFullRepaint = true;
+    }
+}
+
+Layout::DelayUpdateGuard::~DelayUpdateGuard() {
+    xoj_assert(this->layout.delayDepth > 0);
+    if (--this->layout.delayDepth == 0) {
+        const bool needsUpdate = std::exchange(this->layout.deferredUpdate, false);
+        const bool needsFullRepaint = std::exchange(this->layout.deferredFullRepaint, false);
+        if (needsFullRepaint) {
+            if (needsUpdate) {
+                this->layout.updateVisibility();
+            }
+            gtk_xournal_repaint(this->layout.view->getWidget());
+        } else if (needsUpdate) {
+            afterMove(&this->layout, this->layout.view->getWidget());
+        }
+    }
+}
+
 void Layout::horizontalScrollChanged(GtkAdjustment*, Layout* layout) {
-    if (layout->delayUpdate == DelayStatus::NO_DELAY) {
+    if (layout->delayDepth == 0) {
         afterMove(layout, layout->view->getWidget());
     } else {
-        layout->delayUpdate = DelayStatus::MUST_RUN_AFTER;
+        layout->deferredUpdate = true;
     }
 }
 
 void Layout::boundsChanged(GtkAdjustment*, Layout* layout) {
     // Same refresh as after a scroll, but without maybeAddLastPage(): a mere resize/zoom/relayout (which also emits
     // "changed", possibly from within a page insertion) must not append pages. That is only done when the user scrolls.
-    if (layout->delayUpdate == DelayStatus::NO_DELAY) {
+    if (layout->delayDepth == 0) {
         afterMove(layout, layout->view->getWidget());
     } else {
-        layout->delayUpdate = DelayStatus::MUST_RUN_AFTER;
+        layout->deferredUpdate = true;
     }
 }
 
 void Layout::verticalScrollChanged(GtkAdjustment*, Layout* layout) {
     layout->maybeAddLastPage(layout);
-    if (layout->delayUpdate == DelayStatus::NO_DELAY) {
+    if (layout->delayDepth == 0) {
         afterMove(layout, layout->view->getWidget());
     } else {
-        layout->delayUpdate = DelayStatus::MUST_RUN_AFTER;
+        layout->deferredUpdate = true;
     }
 }
 
@@ -411,6 +435,7 @@ void Layout::recomputeCenteringPaddingUnsafe(int allocWidth, int allocHeight) {
 }
 
 void Layout::recomputeCenteringPadding(int allocWidth, int allocHeight) {
+    DelayUpdateGuard guard(*this);
     if (allocWidth == -1 || allocHeight == -1) {
         allocWidth = round_cast<int>(gtk_adjustment_get_page_size(scrollHandling->getHorizontal()));
         allocHeight = round_cast<int>(gtk_adjustment_get_page_size(scrollHandling->getVertical()));
@@ -435,10 +460,10 @@ void Layout::setLeftInset(int px) {
 }
 
 void Layout::recalculate() {
+    DelayUpdateGuard guard(*this, /*fullRepaint=*/true);
     computePrecalculated();
     gtk_adjustment_set_upper(scrollHandling->getHorizontal(), getTotalPixelWidth());
     gtk_adjustment_set_upper(scrollHandling->getVertical(), getTotalPixelHeight());
-    gtk_xournal_repaint(view->getWidget());
 }
 
 auto Layout::getFixedPaddingBeforePoint(const xoj::util::Point<double>& ref) const -> xoj::util::Point<int> {
@@ -479,39 +504,25 @@ void Layout::scrollAbs(double x, double y) {
     }
 
     // We delay the update to avoid calling updateVisibility() twice
-    this->delayUpdate = DelayStatus::DELAY;
+    DelayUpdateGuard guard(*this);
     gtk_adjustment_set_value(scrollHandling->getHorizontal(), x);
     gtk_adjustment_set_value(scrollHandling->getVertical(), y);
-    if (delayUpdate == DelayStatus::MUST_RUN_AFTER) {
-        // At least one of the two values really was changed. Update
-        afterMove(this, this->view->getWidget());
-    }
-    this->delayUpdate = DelayStatus::NO_DELAY;
 }
 
 void Layout::ensureRectIsVisible(int x, int y, int width, int height) {
     // We delay the update to avoid calling updateVisibility() twice
-    this->delayUpdate = DelayStatus::DELAY;
+    DelayUpdateGuard guard(*this);
     gtk_adjustment_clamp_page(scrollHandling->getHorizontal(), x - 5, x + width + 10);
     gtk_adjustment_clamp_page(scrollHandling->getVertical(), y - 5, y + height + 10);
-    if (delayUpdate == DelayStatus::MUST_RUN_AFTER) {
-        // At least one of the two values really was changed. Update
-        afterMove(this, this->view->getWidget());
-    }
-    this->delayUpdate = DelayStatus::NO_DELAY;
 }
 
 void Layout::centerRectInView(int x, int y, int width, int height) {
     // We delay the update to avoid calling updateVisibility() twice. Values are clamped by the adjustments.
-    this->delayUpdate = DelayStatus::DELAY;
+    DelayUpdateGuard guard(*this);
     auto* hadj = scrollHandling->getHorizontal();
     auto* vadj = scrollHandling->getVertical();
     gtk_adjustment_set_value(hadj, x + width / 2.0 - gtk_adjustment_get_page_size(hadj) / 2.0);
     gtk_adjustment_set_value(vadj, y + height / 2.0 - gtk_adjustment_get_page_size(vadj) / 2.0);
-    if (delayUpdate == DelayStatus::MUST_RUN_AFTER) {
-        afterMove(this, this->view->getWidget());
-    }
-    this->delayUpdate = DelayStatus::NO_DELAY;
 }
 
 auto Layout::getGridPositionAtUnsafe(const xoj::util::Point<double>& p) const -> GridPosition {

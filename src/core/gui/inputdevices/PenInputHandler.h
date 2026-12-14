@@ -92,6 +92,8 @@ public:
     explicit PenInputHandler(InputContext* inputContext);
     ~PenInputHandler() override;
 
+    bool isActiveFreehandStroke() const;
+
 protected:
     /**
      * Action for the start of an input
@@ -140,6 +142,7 @@ protected:
      * @param event
      */
     void updateLastEvent(InputEvent const& event);
+    void updateLastEvent(InputEvent const& event, XojPageView* currentPage);
 
     /**
      * Estimate pressure based on pen speed using the previous event.

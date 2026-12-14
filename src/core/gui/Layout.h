@@ -41,6 +41,20 @@ class Rectangle;
  */
 class Layout final {
 public:
+    class DelayUpdateGuard final {
+    public:
+        explicit DelayUpdateGuard(Layout& layout, bool fullRepaint = false);
+        ~DelayUpdateGuard();
+
+        DelayUpdateGuard(const DelayUpdateGuard&) = delete;
+        DelayUpdateGuard& operator=(const DelayUpdateGuard&) = delete;
+        DelayUpdateGuard(DelayUpdateGuard&&) = delete;
+        DelayUpdateGuard& operator=(DelayUpdateGuard&&) = delete;
+
+    private:
+        Layout& layout;
+    };
+
     Layout(XournalView* view, ScrollHandling* scrollHandling);
 
 public:
@@ -93,6 +107,7 @@ public:
     /// Width (px) at the left edge covered by a floating panel (the color card): pages and zoom-to-fit keep clear of it.
     void setLeftInset(int px);
     [[nodiscard]] int getLeftInset() const { return leftInset; }
+    [[nodiscard]] size_t getDelayDepth() const { return delayDepth; }
 
     /**
      * Recompute the centering paddings (to center the content if the allocation is too big)
@@ -206,6 +221,8 @@ private:
     PreCalculated pc{};
     int leftInset = 0;
 
-    /// Used to have only one call when zooming in/out
-    enum class DelayStatus { NO_DELAY, DELAY, MUST_RUN_AFTER } delayUpdate = DelayStatus::NO_DELAY;
+    /// Used to coalesce nested adjustment/layout updates
+    size_t delayDepth = 0;
+    bool deferredUpdate = false;
+    bool deferredFullRepaint = false;
 };

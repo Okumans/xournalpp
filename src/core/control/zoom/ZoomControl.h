@@ -48,12 +48,13 @@ public:
     void zoomOneStep(ZoomDirection direction);
 
     /**
-     * Zoom one step
+     * Zoom one or more scroll steps
      *
      * @param direction to zoom in or out
      * @param zoomCenter position of zoom focus
+     * @param steps number of steps to apply in one batch
      */
-    void zoomScroll(ZoomDirection direction, xoj::util::Point<double> zoomCenter);
+    void zoomScroll(ZoomDirection direction, xoj::util::Point<double> zoomCenter, int steps = 1);
 
     /**
      * Zoom so that the page fits the current size of the window
@@ -186,13 +187,14 @@ private:
     void zoomPresentation();
 
     /**
-     * Get this->zoom changed by a step in the given direction.
+     * Get this->zoom changed by steps in the given direction.
      *
      * @param direction Direction to change the zoom (step direction).
      * @param stepSize Size of the step to take
-     * @return The new zoom if a step is taken in the given direction.
+     * @param steps Number of steps to apply
+     * @return The new zoom if steps are taken in the given direction.
      */
-    double withZoomStep(ZoomDirection direction, double stepSize) const;
+    double withZoomStep(ZoomDirection direction, double stepSize, int steps = 1) const;
 
     void cancelActiveTouchpadPinch();
     static gboolean onScrolledWindowScroll(GtkEventControllerScroll* ctrl, double dx, double dy, ZoomControl* zoom);

@@ -239,7 +239,7 @@ public:
     /**
      * Move the selection
      */
-    void moveSelection(double dx, double dy, bool addMoveUndo = false);
+    void moveSelection(double dx, double dy, bool addMoveUndo = false, bool repaint = true);
 
     /**
      * Scale the selection around its center and add an undo action.
@@ -355,7 +355,7 @@ private:
     /**
      * scales and shifts to update bounding boxes
      */
-    void scaleShift(double fx, double fy, bool changeLeft, bool changeTop);
+    void scaleShift(double fx, double fy, bool changeLeft, bool changeTop, bool repaint = true);
 
     /**
      * Set edge panning signal.

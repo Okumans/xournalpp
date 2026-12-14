@@ -601,7 +601,7 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift
 
         // move
         if (!this->edgePanInhibitNext) {
-            moveSelection(p.x - cx, p.y - cy);
+            moveSelection(p.x - cx, p.y - cy, false, false);
             this->setEdgePan(true);
         } else {
             this->edgePanInhibitNext = false;
@@ -666,7 +666,7 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift
             f = std::copysign(std::max(std::abs(f), minSize / std::min(std::abs(this->width), std::abs(this->height))),
                               f);
 
-            scaleShift(xSide ? f : 1, ySide ? f : 1, xSide == -1, ySide == -1);
+            scaleShift(xSide ? f : 1, ySide ? f : 1, xSide == -1, ySide == -1, false);
 
             // in each case first scale without snapping consideration then snap
             // take care that wSnap and hSnap are not too small
@@ -685,7 +685,7 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift
             f = (((std::abs(dx) < std::abs(dy)) && (fx != 1)) || fy == 1) ? fx : fy;
             f = (std::abs(this->width) * std::abs(f) < minSize || std::abs(this->height) * std::abs(f) < minSize) ? 1 :
                                                                                                                     f;
-            scaleShift(xSide ? f : 1, ySide ? f : 1, xSide == -1, ySide == -1);
+            scaleShift(xSide ? f : 1, ySide ? f : 1, xSide == -1, ySide == -1, false);
 
             this->view->getXournal()->getCursor()->setMirror(this->width * this->height < 0);
         }
@@ -725,7 +725,7 @@ bool EditSelection::onModifierKeyEvent(const KeyEvent& event, bool pressed) {
 
 // scales with scale factors fx and fy fixing the corner of the reduced bounding box defined by changeLeft and
 // changeTop
-void EditSelection::scaleShift(double fx, double fy, bool changeLeft, bool changeTop) {
+void EditSelection::scaleShift(double fx, double fy, bool changeLeft, bool changeTop, bool repaint) {
     double dx = (changeLeft) ? this->snappedBounds.width * (1 - fx) : 0;
     double dy = (changeTop) ? this->snappedBounds.height * (1 - fy) : 0;
     this->width *= fx;
@@ -751,7 +751,7 @@ void EditSelection::scaleShift(double fx, double fy, bool changeLeft, bool chang
     cxRot /= zoom;
     cyRot /= zoom;
     // move to compensate for changed rotation centers
-    moveSelection(cxRot - cx, cyRot - cy);
+    moveSelection(cxRot - cx, cyRot - cy, false, repaint);
 }
 
 auto EditSelection::getPageViewUnderCursor() -> XojPageView* {
@@ -838,7 +838,7 @@ void EditSelection::updateMatrix() {
     cairo_matrix_translate(&this->cmatrix, -rx, -ry);
 }
 
-void EditSelection::moveSelection(double dx, double dy, bool addMoveUndo) {
+void EditSelection::moveSelection(double dx, double dy, bool addMoveUndo, bool repaint) {
     this->x += dx;
     this->y += dy;
     this->snappedBounds.x += dx;
@@ -862,7 +862,9 @@ void EditSelection::moveSelection(double dx, double dy, bool addMoveUndo) {
                                       CURSOR_SELECTION_MOVE);
     }
 
-    this->view->getXournal()->repaintSelection();
+    if (repaint) {
+        this->view->getXournal()->repaintSelection();
+    }
 }
 
 bool EditSelection::scaleSelection(double factor) {
@@ -887,10 +889,10 @@ bool EditSelection::scaleSelection(double factor) {
     // scaleShift() contains the existing rotation/matrix bookkeeping used by
     // handle-based resizing. Move the result back so keyboard resizing stays
     // centered instead of behaving like a top-left handle drag.
-    this->scaleShift(factor, factor, false, false);
+    this->scaleShift(factor, factor, false, false, false);
     const double newCenterX = this->snappedBounds.x + this->snappedBounds.width / 2.0;
     const double newCenterY = this->snappedBounds.y + this->snappedBounds.height / 2.0;
-    this->moveSelection(centerX - newCenterX, centerY - newCenterY);
+    this->moveSelection(centerX - newCenterX, centerY - newCenterY, false, true);
 
     PageRef page = this->view->getPage();
     this->contents->updateContent(this->getRect(), this->snappedBounds, this->rotation, page->getSelectedLayer(), page,

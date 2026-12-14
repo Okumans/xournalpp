@@ -91,6 +91,16 @@ StatusLine::StatusLine(Control& control, MainWindow& window):
                      }),
                      &control);
 
+    auto configureFixedLabel = [](GtkButton* btn, int widthChars, float xalign) {
+        gtk_button_set_label(btn, "");
+        if (GtkWidget* child = gtk_button_get_child(btn); GTK_IS_LABEL(child)) {
+            gtk_label_set_width_chars(GTK_LABEL(child), widthChars);
+            gtk_label_set_xalign(GTK_LABEL(child), xalign);
+        }
+    };
+    configureFixedLabel(pageButton, 16, 0.5f);
+    configureFixedLabel(zoomButton, 6, 1.0f);
+
     registerListener(&control);
     control.getZoomControl()->addZoomListener(this);
     updateTool();
@@ -150,11 +160,21 @@ void StatusLine::pageSelected(size_t page) { updatePage(page); }
 
 void StatusLine::updatePage(size_t page) {
     const auto count = control.getDocument()->getPageCount();
-    const auto text = FS(_F("Page {1} of {2}") % (page < count ? page + 1 : 0) % count);
+    const size_t displayPage = page < count ? page + 1 : 0;
+    if (displayPage == this->lastPage && count == this->lastPageCount) {
+        return;
+    }
+    this->lastPage = displayPage;
+    this->lastPageCount = count;
+    const auto text = FS(_F("Page {1} of {2}") % displayPage % count);
     gtk_button_set_label(pageButton, text.c_str());
 }
 
 void StatusLine::zoomChanged() {
-    const auto percent = std::lround(control.getZoomControl()->getZoomReal() * 100);
+    const long percent = std::lround(control.getZoomControl()->getZoomReal() * 100);
+    if (percent == this->lastZoomPercent) {
+        return;
+    }
+    this->lastZoomPercent = percent;
     gtk_button_set_label(zoomButton, FS(_F("{1}%") % percent).c_str());
 }

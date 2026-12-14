@@ -13,6 +13,7 @@
 
 #include <array>     // for array
 #include <cstddef>   // for size_t
+#include <cstdint>   // for uint64_t
 #include <map>       // for map
 #include <memory>    // for make_shared, shared_ptr
 #include <optional>  // for optional
@@ -473,6 +474,7 @@ public:
     InputDeviceTypeOption getDeviceClassForDevice(GdkDevice* device) const;
     InputDeviceTypeOption getDeviceClassForDevice(const std::string& deviceName, GdkInputSource deviceSource) const;
     std::vector<InputDevice> getKnownInputDevices() const;
+    [[nodiscard]] std::uint64_t getDeviceClassRevision() const { return this->deviceClassRevision; }
 
     /**
      * Get name, e.g. "cm"
@@ -1143,6 +1145,7 @@ private:
     bool inputSystemDrawOutsideWindow{};
 
     std::map<std::string, std::pair<InputDeviceTypeOption, GdkInputSource>> inputDeviceClasses = {};
+    std::uint64_t deviceClassRevision = 0;
 
     /**
      * "Transaction" running, do not save until the end is reached

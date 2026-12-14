@@ -61,9 +61,8 @@ auto ZoomControl::onScrolledWindowScroll(GtkEventControllerScroll* ctrl, double 
         if (steps != 0) {
             const auto direction = steps < 0 ? ZOOM_IN : ZOOM_OUT;
             const auto center = GTK_XOURNAL(zoom->view->getWidget())->input->getLastPointerPosition();
-            for (int i = std::min(std::abs(steps), MAX_ZOOM_STEPS_PER_SCROLL_EVENT); i > 0; --i) {
-                zoom->zoomScroll(direction, center);
-            }
+            const int clampedSteps = std::min(std::abs(steps), MAX_ZOOM_STEPS_PER_SCROLL_EVENT);
+            zoom->zoomScroll(direction, center, clampedSteps);
         }
         return GDK_EVENT_STOP;
     }
@@ -91,17 +90,15 @@ void ZoomControl::cancelActiveTouchpadPinch() {
     this->touchpadZoomGuard.reset();
 }
 
-auto ZoomControl::withZoomStep(ZoomDirection direction, double zoomStep) const -> double {
-    double multiplier = 1.0 + zoomStep;
-    double newZoom;
-
-    if (direction == ZOOM_IN) {
-        newZoom = this->zoom * multiplier;
-    } else {
-        newZoom = this->zoom / multiplier;
+auto ZoomControl::withZoomStep(ZoomDirection direction, double zoomStep, int steps) const -> double {
+    if (steps <= 0) {
+        return this->zoom;
     }
-
-    return newZoom;
+    const double base = 1.0 + zoomStep;
+    if (steps == 1) {
+        return direction == ZOOM_IN ? this->zoom * base : this->zoom / base;
+    }
+    return this->zoom * std::pow(base, direction == ZOOM_IN ? steps : -steps);
 }
 
 void ZoomControl::zoomOneStep(ZoomDirection direction, xoj::util::Point<double> zoomCenter) {
@@ -123,8 +120,8 @@ void ZoomControl::zoomOneStep(ZoomDirection direction) {
 }
 
 
-void ZoomControl::zoomScroll(ZoomDirection direction, xoj::util::Point<double> zoomCenter) {
-    if (this->zoomPresentationMode) {
+void ZoomControl::zoomScroll(ZoomDirection direction, xoj::util::Point<double> zoomCenter, int steps) {
+    if (this->zoomPresentationMode || steps <= 0) {
         return;
     }
 
@@ -132,7 +129,7 @@ void ZoomControl::zoomScroll(ZoomDirection direction, xoj::util::Point<double> z
         this->setZoomFitMode(false);
     }
 
-    double newZoom = this->withZoomStep(direction, this->control->getSettings()->getZoomStepScroll() / 100.);
+    double newZoom = this->withZoomStep(direction, this->control->getSettings()->getZoomStepScroll() / 100., steps);
     startZoomSequence(zoomCenter);
     this->zoomSequenceChange(newZoom, false);
     endZoomSequence();

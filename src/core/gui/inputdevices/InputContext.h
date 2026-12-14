@@ -11,12 +11,15 @@
 
 #pragma once
 
+#include <cstddef>  // for size_t
+#include <cstdint>  // for uint64_t
 #include <functional>
-#include <memory>  // for unique_ptr
+#include <memory>   // for unique_ptr
 #include <optional>
-#include <set>     // for set
-#include <string>  // for string
-#include <vector>  // for vector
+#include <set>            // for set
+#include <string>         // for string
+#include <unordered_map>  // for unordered_map
+#include <vector>         // for vector
 
 #include <gdk/gdk.h>  // for GdkEvent, GdkModifierType
 #include <glib.h>     // for guint, guint32
@@ -108,6 +111,26 @@ private:
 
     std::set<std::string> knownDevices;
 
+    struct DeviceCacheKey {
+        GdkDevice* device = nullptr;
+        GdkDeviceTool* tool = nullptr;
+        bool operator==(const DeviceCacheKey&) const = default;
+    };
+    struct DeviceCacheKeyHash {
+        size_t operator()(const DeviceCacheKey& k) const noexcept {
+            return std::hash<const void*>{}(k.device) ^ (std::hash<const void*>{}(k.tool) * 0x9e3779b97f4a7c15ULL);
+        }
+    };
+    struct CachedDeviceInfo {
+        GdkDevice* resolvedDevice = nullptr;
+        InputDeviceClass deviceClass = INPUT_DEVICE_IGNORE;
+        DeviceId deviceId{};
+        const gchar* deviceName = "";
+    };
+    mutable std::unordered_map<DeviceCacheKey, CachedDeviceInfo, DeviceCacheKeyHash> deviceCache;
+    mutable std::uint64_t cachedDeviceClassRevision = 0;
+    mutable std::vector<xoj::util::GObjectSPtr<GdkSeat>> watchedSeats;
+
 public:
     enum DeviceType {
         MOUSE,
@@ -126,6 +149,9 @@ private:
     void addController(GtkEventController* controller, GtkWidget* target = nullptr);
     xoj::util::Point<double> getScrollOffset() const;
     void recordKnownDevice(GdkDevice* device);
+    void watchSeat(GdkSeat* seat) const;
+    const CachedDeviceInfo& classifyDevice(GdkDevice* device, GdkDeviceTool* tool) const;
+    bool shouldReplayMotionBacklog(const InputEvent& event) const;
     void maybeLogCurrentEvent(GtkEventController* controller);
     void printDebug(GdkEvent* event);
     void cancelActiveTouchGestures();
@@ -177,6 +203,15 @@ public:
     void resetGeometryToolInputHandler();
 
     void focusWidget();
+    void invalidateDeviceCache();
+    size_t getDeviceCacheSize() const { return this->deviceCache.size(); }
+    bool isMotionBacklogEnabledForEvent(const InputEvent& event) const { return shouldReplayMotionBacklog(event); }
+    InputEvent makeInputEventForTest(GtkEventController* controller, InputEventType type, double x, double y,
+                                     GdkDevice* device, GdkDeviceTool* tool, guint button) const {
+        return makeInputEvent(controller, type, x, y, device, tool, button);
+    }
+    bool dispatchMouseEventForTest(InputEvent const& event) { return dispatchMouseEvent(event); }
+    bool dispatchStylusEventForTest(InputEvent const& event) { return dispatchStylusEvent(event); }
     void blockDevice(DeviceType deviceType);
     void unblockDevice(DeviceType deviceType);
     bool isBlocked(DeviceType deviceType);

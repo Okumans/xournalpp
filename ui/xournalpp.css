@@ -35,6 +35,7 @@
 
 .status-line {
 	font-feature-settings: "tnum" 1;
+	font-variant-numeric: tabular-nums;
 }
 
 .status-line .dim-label {

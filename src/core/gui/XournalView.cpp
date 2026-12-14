@@ -123,22 +123,30 @@ XournalView::~XournalView() {
     xournalWidget->view = nullptr;
     g_signal_handlers_disconnect_by_data(this->widget.get(), this);
     this->stopAnimatedImages();
-    if (this->preloadTimeout != 0) {
-        g_source_remove(this->preloadTimeout);
-        this->preloadTimeout = 0;
-    }
+    this->preloadTimeout.cancel();
+    this->preloadDeadlineUs = 0;
 }
 
 auto XournalView::clearMemoryTimer(XournalView* widget) -> gboolean {
     // Let the scroll-settle timer own cleanup while an adjustment burst is active.
-    if (widget->preloadTimeout == 0) {
+    if (!widget->preloadTimeout) {
         widget->cleanupBufferCache();
     }
     return G_SOURCE_CONTINUE;
 }
 
 auto XournalView::preloadPagesTimer(XournalView* widget) -> gboolean {
-    widget->preloadTimeout = 0;
+    const gint64 now = g_get_monotonic_time();
+    if (now < widget->preloadDeadlineUs) {
+        const gint64 remainingMs = (widget->preloadDeadlineUs - now + 999) / 1000;
+        const guint delayMs = static_cast<guint>(std::max<gint64>(1, remainingMs));
+        widget->preloadTimeout.consume();
+        widget->preloadTimeout = g_timeout_add(delayMs, xoj::util::wrap_v<preloadPagesTimer>, widget);
+        return G_SOURCE_REMOVE;
+    }
+
+    widget->preloadTimeout.consume();
+    widget->preloadDeadlineUs = 0;
     const auto generation = widget->preloadGeneration.load(std::memory_order_acquire);
     widget->preloadSurroundingPages(generation);
     if (widget->currentPage != npos && widget->currentPage < widget->viewPages.size() &&
@@ -360,12 +368,14 @@ auto XournalView::preloadSurroundingPages(std::uint64_t generation) -> void {
 }
 
 auto XournalView::schedulePreloadPages() -> void {
-    if (this->preloadTimeout != 0) {
-        g_source_remove(this->preloadTimeout);
-        this->preloadTimeout = 0;
+    if (this->currentPage == npos || this->currentPage >= this->viewPages.size()) {
+        this->preloadTimeout.cancel();
+        this->preloadDeadlineUs = 0;
+        return;
     }
 
-    if (this->currentPage != npos && this->currentPage < this->viewPages.size()) {
+    this->preloadDeadlineUs = g_get_monotonic_time() + static_cast<gint64>(PRELOAD_DEBOUNCE_MILLISECONDS) * 1000;
+    if (!this->preloadTimeout) {
         this->preloadTimeout = g_timeout_add(PRELOAD_DEBOUNCE_MILLISECONDS, xoj::util::wrap_v<preloadPagesTimer>, this);
     }
 }
@@ -771,6 +781,9 @@ void XournalView::onSettingsChanged() {
     if (this->cache) {
         this->cache->updateSettings(control->getSettings());
     }
+    if (this->widget && GTK_XOURNAL(this->widget.get())->input) {
+        GTK_XOURNAL(this->widget.get())->input->invalidateDeviceCache();
+    }
 }
 
 // send the focus back to the appropriate widget
@@ -972,14 +985,19 @@ void XournalView::ensureRectIsVisible(int x, int y, int width, int height) {
 
 void XournalView::zoomChanged() {
     ZoomControl* zoom = control->getZoomControl();
-    this->getLayout()->recomputeCenteringPadding();
+    {
+        Layout::DelayUpdateGuard guard(*this->getLayout(), /*fullRepaint=*/true);
+        this->getLayout()->recomputeCenteringPadding();
 
-    if (zoom->isZoomPresentationMode()) {
-        scrollTo(this->getCurrentPage());
-    } else if (zoom->isZoomSequenceActive()) {
-        auto pos = zoom->getScrollPositionAfterZoom();
-        Layout* layout = this->getLayout();
-        layout->scrollAbs(pos.x, pos.y);
+        if (zoom->isZoomPresentationMode()) {
+            scrollTo(this->getCurrentPage());
+        } else if (zoom->isZoomSequenceActive()) {
+            auto pos = zoom->getScrollPositionAfterZoom();
+            Layout* layout = this->getLayout();
+            layout->scrollAbs(pos.x, pos.y);
+        }
+
+        this->lastSelectionPaintBounds.reset();
     }
 
     // Updates the Eraser's cursor icon in order to make it as big as the erasing area
@@ -991,8 +1009,6 @@ void XournalView::zoomChanged() {
 
     this->control->getScheduler()->blockRerenderZoom();
 
-    this->lastSelectionPaintBounds.reset();
-    gtk_xournal_repaint(getWidget());
     this->refreshAnimatedImages(true);
 }
 

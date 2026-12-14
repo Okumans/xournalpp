@@ -57,17 +57,25 @@ auto MouseInputHandler::handleImpl(InputEvent const& event) -> bool {
     if (event.type == MOTION_EVENT)  // mouse or pen moved
     {
         XournalppCursor* cursor = xournal->view->getCursor();
-        const bool moved = std::abs(event.absolute.x - lastMotionX) > 0.5 || std::abs(event.absolute.y - lastMotionY) > 0.5;
-        lastMotionX = event.absolute.x;
-        lastMotionY = event.absolute.y;
-        if (!moved && cursor->isInvisible() && pressedButton == BUTTON_NONE) {
-            // GTK synthesizes a motion event at the same position after each redraw (e.g. every keystroke while
-            // typing). It is not a real mouse move, so it must not bring back the pointer hidden by typing.
-            return true;
+        if (!event.isBacklog) {
+            const bool moved =
+                    std::abs(event.absolute.x - lastMotionX) > 0.5 || std::abs(event.absolute.y - lastMotionY) > 0.5;
+            lastMotionX = event.absolute.x;
+            lastMotionY = event.absolute.y;
+            if (!moved && cursor->isInvisible() && pressedButton == BUTTON_NONE) {
+                // GTK synthesizes a motion event at the same position after each redraw (e.g. every keystroke while
+                // typing). It is not a real mouse move, so it must not bring back the pointer hidden by typing.
+                return true;
+            }
+        } else {
+            lastMotionX = event.absolute.x;
+            lastMotionY = event.absolute.y;
         }
         this->actionMotion(event);
-        cursor->setInvisible(false);
-        cursor->updateCursor();
+        if (!event.isBacklog) {
+            cursor->setInvisible(false);
+            cursor->updateCursor();
+        }
     }
 
     // Notify if mouse enters/leaves widget
@@ -104,9 +112,10 @@ auto MouseInputHandler::handleImpl(InputEvent const& event) -> bool {
 }
 
 void MouseInputHandler::setPressedState(InputEvent const& event) {
-    XojPageView* currentPage = getPageAtCurrentPosition(event);
-
-    this->inputContext->getXournal()->view->getCursor()->setInsidePage(currentPage != nullptr);
+    if (!event.isBacklog) {
+        XojPageView* currentPage = getPageAtCurrentPosition(event);
+        this->inputContext->getXournal()->view->getCursor()->setInsidePage(currentPage != nullptr);
+    }
 
     if (event.type == BUTTON_PRESS_EVENT)  // mouse button pressed or pen touching surface
     {

@@ -81,9 +81,11 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
         } else {
             this->actionMotion(event);
         }
-        XournalppCursor* cursor = xournal->view->getCursor();
-        cursor->setInvisible(false);
-        cursor->updateCursor();
+        if (!event.isBacklog) {
+            XournalppCursor* cursor = xournal->view->getCursor();
+            cursor->setInvisible(false);
+            cursor->updateCursor();
+        }
     }
 
 
@@ -139,9 +141,10 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
 }
 
 void StylusInputHandler::setPressedState(InputEvent const& event) {
-    XojPageView* currentPage = getPageAtCurrentPosition(event);
-
-    this->inputContext->getXournal()->view->getCursor()->setInsidePage(currentPage != nullptr);
+    if (!event.isBacklog) {
+        XojPageView* currentPage = getPageAtCurrentPosition(event);
+        this->inputContext->getXournal()->view->getCursor()->setInsidePage(currentPage != nullptr);
+    }
 
     if (event.type == BUTTON_PRESS_EVENT)  // mouse button pressed or pen touching surface
     {

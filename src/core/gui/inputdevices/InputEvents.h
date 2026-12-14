@@ -66,6 +66,7 @@ struct InputEvent final {
 
     GdkEventSequence* sequence{};
     guint32 timestamp{0};
+    bool isBacklog{false};
 
     DeviceId deviceId;
 };

@@ -48,10 +48,37 @@ void PenInputHandler::updateLastEvent(InputEvent const& event) {
     if (!event) {
         return;
     }
+    this->updateLastEvent(event, getPageAtCurrentPosition(event));
+}
+
+void PenInputHandler::updateLastEvent(InputEvent const& event, XojPageView* currentPage) {
+    if (!event) {
+        return;
+    }
     this->lastEvent = event;
-    if (getPageAtCurrentPosition(event)) {
+    if (currentPage) {
         this->lastHitEvent = event;
     }
+}
+
+bool PenInputHandler::isActiveFreehandStroke() const {
+    if (!this->deviceClassPressed || !this->inputRunning || this->temporaryPan || this->inputStartedOutsidePageArea) {
+        return false;
+    }
+    auto* view = this->inputContext ? this->inputContext->getView() : nullptr;
+    if (!view || view->isPickingColor() || this->inputContext->getXournal()->selection != nullptr) {
+        return false;
+    }
+    ToolHandler* toolHandler = this->inputContext->getToolHandler();
+    if (!toolHandler) {
+        return false;
+    }
+    const ToolType tt = toolHandler->getToolType();
+    if (tt == TOOL_PEN || tt == TOOL_HIGHLIGHTER) {
+        const DrawingType dt = toolHandler->getDrawingType();
+        return dt == DRAWING_TYPE_DEFAULT || dt == DRAWING_TYPE_SHAPE_RECOGNIZER;
+    }
+    return tt == TOOL_ERASER || tt == TOOL_LASER_POINTER_PEN || tt == TOOL_LASER_POINTER_HIGHLIGHTER;
 }
 
 void PenInputHandler::handleScrollEvent(InputEvent const& event) {
@@ -90,7 +117,7 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
 
     XojPageView* currentPage = this->getPageAtCurrentPosition(event);
     // set reference data for handling of entering/leaving page
-    this->updateLastEvent(event);
+    this->updateLastEvent(event, currentPage);
 
     // Change the tool depending on the key
     if (!changeTool(event))
@@ -293,47 +320,49 @@ bool PenInputHandler::isCurrentTapSelection(InputEvent const& event) const {
 
 auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
     if (this->temporaryPan) {
-        this->updateLastEvent(event);
+        this->updateLastEvent(event, nullptr);
         if (this->deviceClassPressed) {
             this->handleScrollEvent(event);
         }
         return true;
     }
-    /*
-     * Workaround for misbehaving devices where Enter events are not published every time
-     * This is required to disable outside scrolling again
-     */
-    gdouble eventX = event.relative.x;
-    gdouble eventY = event.relative.y;
 
-    GtkAdjustment* adjHorizontal = this->inputContext->getScrollHandling()->getHorizontal();
-    GtkAdjustment* adjVertical = this->inputContext->getScrollHandling()->getVertical();
-    double h = gtk_adjustment_get_value(adjHorizontal);
-    double v = gtk_adjustment_get_value(adjVertical);
-    eventX -= h;
-    eventY -= v;
+    if (!this->penInWidget) {
+        /*
+         * Workaround for misbehaving devices where Enter events are not published every time
+         * This is required to disable outside scrolling again
+         */
+        gdouble eventX = event.relative.x;
+        gdouble eventY = event.relative.y;
 
-    GtkWidget* widget = this->inputContext->getView()->getWidget();
-    gint width = gtk_widget_get_width(widget);
-    gint height = gtk_widget_get_height(widget);
+        GtkAdjustment* adjHorizontal = this->inputContext->getScrollHandling()->getHorizontal();
+        GtkAdjustment* adjVertical = this->inputContext->getScrollHandling()->getVertical();
+        double h = gtk_adjustment_get_value(adjHorizontal);
+        double v = gtk_adjustment_get_value(adjVertical);
+        eventX -= h;
+        eventY -= v;
 
-    if (!this->penInWidget && eventX > WIDGET_SCROLL_BORDER && eventY > WIDGET_SCROLL_BORDER &&
-        eventX < width - WIDGET_SCROLL_BORDER && eventY < height - WIDGET_SCROLL_BORDER) {
-        this->penInWidget = true;
+        GtkWidget* widget = this->inputContext->getView()->getWidget();
+        gint width = gtk_widget_get_width(widget);
+        gint height = gtk_widget_get_height(widget);
+
+        if (eventX > WIDGET_SCROLL_BORDER && eventY > WIDGET_SCROLL_BORDER && eventX < width - WIDGET_SCROLL_BORDER &&
+            eventY < height - WIDGET_SCROLL_BORDER) {
+            this->penInWidget = true;
+        }
     }
-
 
     GtkXournal* xournal = this->inputContext->getXournal();
     ToolHandler* toolHandler = this->inputContext->getToolHandler();
 
     // If this is a drag starting outside the page area, we'd have set active tool to HAND.
     // In this case we don't want changeTool to change it back to the toolbar / button tool.
-    if (!this->inputStartedOutsidePageArea) {
+    if (!event.isBacklog && !this->inputStartedOutsidePageArea) {
         this->changeTool(event);
     }
 
     if (toolHandler->getToolType() == TOOL_HAND) {
-        if (!this->deviceClassPressed) {
+        if (!this->deviceClassPressed && !event.isBacklog) {
             // Hover feedback (PDF links) for the Hand tool too
             auto* previous = getPageAtCurrentPosition(this->lastEvent);
             auto* current = getPageAtCurrentPosition(event);
@@ -343,8 +372,10 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
             if (current) {
                 current->updateHover(getInputDataRelativeToCurrentPage(current, event));
             }
+            this->updateLastEvent(event, current);
+        } else {
+            this->updateLastEvent(event);
         }
-        this->updateLastEvent(event);
         if (this->deviceClassPressed) {
             this->handleScrollEvent(event);
             return true;
@@ -352,9 +383,13 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
         return false;
     }
 
-    if (!this->deviceClassPressed) {
+    XojPageView* precomputedCurrentPage = nullptr;
+    bool hasPrecomputedCurrentPage = false;
+    if (!this->deviceClassPressed && !event.isBacklog) {
         auto* previous = getPageAtCurrentPosition(this->lastEvent);
         auto* current = getPageAtCurrentPosition(event);
+        precomputedCurrentPage = current;
+        hasPrecomputedCurrentPage = true;
         if (previous && previous != current) {
             previous->clearHover(true);
         }
@@ -400,12 +435,24 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
         return true;
     }
 
-    // Check if page was left / entered
-    XojPageView* lastEventPage = getPageAtCurrentPosition(this->lastEvent);
-    XojPageView* lastHitEventPage = getPageAtCurrentPosition(this->lastHitEvent);
-    XojPageView* currentPage = getPageAtCurrentPosition(event);
+    const bool singlePageTool = toolHandler->isSinglePageTool();
+    XojPageView* currentPage = nullptr;
+    bool stayedOnActivePage = false;
 
-    if (!toolHandler->isSinglePageTool()) {
+    if (this->deviceClassPressed && this->sequenceStartPage && !singlePageTool &&
+        (!this->inputContext->getSettings()->isPresentationMode() ||
+         this->sequenceStartPage->getPage() == xournal->view->getControl()->getCurrentPage()) &&
+        this->sequenceStartPage->containsPoint(round_cast<int>(event.relative.x), round_cast<int>(event.relative.y),
+                                               false)) {
+        currentPage = this->sequenceStartPage;
+        stayedOnActivePage = true;
+    } else {
+        currentPage = hasPrecomputedCurrentPage ? precomputedCurrentPage : getPageAtCurrentPosition(event);
+    }
+
+    if (!singlePageTool && !stayedOnActivePage) {
+        XojPageView* lastEventPage = getPageAtCurrentPosition(this->lastEvent);
+        XojPageView* lastHitEventPage = getPageAtCurrentPosition(this->lastHitEvent);
         /*
          * Get all events where the input sequence moved from one page to another without stopping the input.
          * Only trigger once the new page was entered to ensure that an input device can leave the page temporarily.
@@ -416,10 +463,10 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
             g_message("PenInputHandler: Start new input on switching page...");
 #endif
             this->actionEnd(this->lastHitEvent);
-            this->updateLastEvent(event);
+            this->updateLastEvent(event, currentPage);
 
             bool result = this->actionStart(event);
-            this->updateLastEvent(event);
+            this->updateLastEvent(event, currentPage);
             return result;
         }
         /*
@@ -431,16 +478,18 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
             g_message("PenInputHandler: Start new input on entering page...");
 #endif
             bool result = this->actionStart(event);
-            this->updateLastEvent(event);
+            this->updateLastEvent(event, currentPage);
             return result;
         }
     }
 
     // Update the cursor
-    xournal->view->getCursor()->setInsidePage(currentPage != nullptr);
+    if (!event.isBacklog) {
+        xournal->view->getCursor()->setInsidePage(currentPage != nullptr);
+    }
 
     // Selections and single-page elements will always work on one page so we need to handle them differently
-    if (this->sequenceStartPage && toolHandler->isSinglePageTool()) {
+    if (this->sequenceStartPage && singlePageTool) {
         // Relay the event to the page
         PositionInputData pos = getInputDataRelativeToCurrentPage(sequenceStartPage, event);
 
@@ -454,7 +503,7 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
 
         bool result = sequenceStartPage->onMotionNotifyEvent(pos);
 
-        this->updateLastEvent(event);  // Update the last position of the input device
+        this->updateLastEvent(event, currentPage);  // Update the last position of the input device
         return result;
     }
 
@@ -465,11 +514,11 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
 
         bool result = currentPage->onMotionNotifyEvent(pos);
 
-        this->updateLastEvent(event);  // Update the last position of the input device
+        this->updateLastEvent(event, currentPage);  // Update the last position of the input device
         return result;
     }
 
-    this->updateLastEvent(event);  // Update the last position of the input device
+    this->updateLastEvent(event, currentPage);  // Update the last position of the input device
     return false;
 }
 

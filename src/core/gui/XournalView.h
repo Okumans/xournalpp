@@ -126,6 +126,11 @@ public:
     Layout* getLayout() const;
 
     bool isPreloadGenerationCurrent(std::uint64_t generation) const;
+    [[nodiscard]] std::uint64_t getPreloadGeneration() const {
+        return this->preloadGeneration.load(std::memory_order_acquire);
+    }
+    [[nodiscard]] unsigned int getPreloadTimerId() const { return this->preloadTimeout.getId(); }
+    [[nodiscard]] gint64 getPreloadDeadlineUs() const { return this->preloadDeadlineUs; }
 
 
     /// Return the rectangle (if any) which is visible on screen in page cooordinates
@@ -255,7 +260,8 @@ private:
      * Debounced preload timeout. Surrounding pages are rendered after scrolling settles so that
      * the render worker does not compete with the pages currently entering the viewport.
      */
-    guint preloadTimeout = 0;
+    xoj::util::GSourceURef preloadTimeout;
+    gint64 preloadDeadlineUs = 0;
 
     /**
      * Generation of the latest scroll/preload request. Jobs from an older generation are speculative and can be

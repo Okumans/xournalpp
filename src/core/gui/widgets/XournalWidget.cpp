@@ -317,18 +317,25 @@ static void gtk_xournal_size_allocate(GtkWidget* widget, int width, int height, 
 
     GtkXournal* xournal = GTK_XOURNAL(widget);
 
-    if (xournal->hadjustment) {
-        gtk_adjustment_set_page_size(xournal->hadjustment, width);
-    }
-    if (xournal->vadjustment) {
-        gtk_adjustment_set_page_size(xournal->vadjustment, height);
-    }
-
     if (auto* layout = gtk_xournal_get_layout(widget); layout && xournal->view) {
+        Layout::DelayUpdateGuard guard(*layout);
+        if (xournal->hadjustment) {
+            gtk_adjustment_set_page_size(xournal->hadjustment, width);
+        }
+        if (xournal->vadjustment) {
+            gtk_adjustment_set_page_size(xournal->vadjustment, height);
+        }
         layout->recomputeCenteringPadding(width, height);
         if (xournal->view->getControl()->getSettings()->isPresentationMode()) {
             // Keep the presented page in the exact center when the window is resized
             xournal->view->scrollTo(xournal->view->getCurrentPage());
+        }
+    } else {
+        if (xournal->hadjustment) {
+            gtk_adjustment_set_page_size(xournal->hadjustment, width);
+        }
+        if (xournal->vadjustment) {
+            gtk_adjustment_set_page_size(xournal->vadjustment, height);
         }
     }
 }
