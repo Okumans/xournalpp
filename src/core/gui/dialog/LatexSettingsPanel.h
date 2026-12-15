@@ -11,10 +11,12 @@
 
 #pragma once
 
+#include <gio/gio.h>  // for GCancellable, GSubprocess
 #include <gtk/gtk.h>  // for GtkWidget
 
 #include "gui/Builder.h"
 #include "util/raii/AliveFlag.h"
+#include "util/raii/GObjectSPtr.h"
 
 #include "filesystem.h"
 
@@ -32,12 +34,14 @@ public:
 
     void load(const LatexSettings& settings);
     void save(LatexSettings& settings);
+    void checkDeps();
+    [[nodiscard]] bool isDepCheckRunning() const noexcept { return static_cast<bool>(depCheckCancellable); }
 
     /// The AdwPreferencesPage holding all LaTeX settings
     inline GtkWidget* getPanel() const { return panel; }
 
 private:
-    void checkDeps();
+    void cancelDepCheck();
 
     /**
      * @brief Update whether options accept input ("grayed-out" or not)
@@ -56,5 +60,7 @@ private:
 
     GtkWidget* templateFileRow;
     fs::path latexTemplateFile;
+    xoj::util::GObjectSPtr<GCancellable> depCheckCancellable;
+    xoj::util::GObjectSPtr<GSubprocess> depCheckProc;
     xoj::util::AliveFlag aliveFlag;
 };

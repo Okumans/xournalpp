@@ -125,4 +125,7 @@ constexpr const char* ACTION_NAMES[] = {  // Action to string conversion map
         "layer-goto-previous",
         "layer-goto-top",
         "layer-active",
-        "position-highlighting"};
+        "position-highlighting",
+        "command-palette",
+        "show-shortcuts",
+        "main-menu"};

@@ -25,7 +25,7 @@
 
 RUN THE GENERATOR IF YOU CHANGE THIS FILE!
 
-php generateConvertNEW.php
+php generateConvert.php
 
 *******************************************************************************
 ******************************************************************************/
@@ -180,6 +180,11 @@ enum class Action : size_t {
 
     // Miscellaneous
     POSITION_HIGHLIGHTING,
+
+    // Window chrome overlays
+    COMMAND_PALETTE,
+    SHOW_SHORTCUTS,
+    MAIN_MENU,
 
     // Keep this last value
     ENUMERATOR_COUNT

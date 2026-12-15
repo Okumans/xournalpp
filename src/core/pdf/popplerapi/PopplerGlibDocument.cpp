@@ -32,6 +32,10 @@ PopplerGlibDocument::~PopplerGlibDocument() {
     }
 }
 
+auto PopplerGlibDocument::clone() const -> std::unique_ptr<XojPdfDocumentInterface> {
+    return std::make_unique<PopplerGlibDocument>(*this);
+}
+
 void PopplerGlibDocument::assign(XojPdfDocumentInterface* doc) {
     auto* popplerdoc = dynamic_cast<PopplerGlibDocument*>(doc);
     if (!popplerdoc || this == popplerdoc) {

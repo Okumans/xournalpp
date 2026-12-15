@@ -15,46 +15,12 @@
 namespace {
 
 const char* toolName(const ToolHandler& tools) {
-    constexpr std::array drawingNames{
-            N_("Line"),         N_("Rectangle"),         N_("Ellipse"),          N_("Arrow"),
-            N_("Double Arrow"), N_("Coordinate System"), N_("Shape Recognizer"), N_("Spline"),
-    };
     const auto drawing = tools.getDrawingType();
     if ((tools.getToolType() == TOOL_PEN || tools.getToolType() == TOOL_HIGHLIGHTER) && drawing >= DRAWING_TYPE_LINE) {
-        return _(drawingNames.at(drawing - DRAWING_TYPE_LINE));
+        return _(xoj::tool::getDrawingTypeSpec(drawing).displayName);
     }
 
-    constexpr std::array toolNames{
-            "",
-            N_("Pen"),
-            N_("Eraser"),
-            N_("Highlighter"),
-            N_("Text"),
-            N_("Image"),
-            N_("Select Rectangle"),
-            N_("Select Region"),
-            N_("Select Rectangle Across Layers"),
-            N_("Select Region Across Layers"),
-            N_("Select Object"),
-            N_("Play Object"),
-            N_("Vertical Space"),
-            N_("Hand"),
-            N_("Rectangle"),
-            N_("Ellipse"),
-            N_("Arrow"),
-            N_("Double Arrow"),
-            N_("Coordinate System"),
-            N_("Spline"),
-            N_("Select Linear PDF Text"),
-            N_("Select PDF Text in Rectangle"),
-            N_("Laser Pointer"),
-            N_("Laser Highlighter"),
-            N_("Link"),
-            N_("LaTeX"),
-            N_("Smart Select"),
-    };
-    static_assert(toolNames.size() == TOOL_END_ENTRY);
-    return _(toolNames.at(tools.getToolType()));
+    return _(xoj::tool::getToolSpec(tools.getToolType()).displayName);
 }
 
 }  // namespace

@@ -387,6 +387,7 @@ protected:
 
 private:
     std::array<std::unique_ptr<Tool>, TOOL_COUNT> tools;
+    std::unique_ptr<Tool> noneTool;
 
     /**
      * @brief Get the Button Tool pointer based on enum

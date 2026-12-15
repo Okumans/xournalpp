@@ -1206,3 +1206,31 @@ struct ActionProperties<Action::POSITION_HIGHLIGHTING> {
         ctrl->getSettings()->setHighlightPosition(enable);
     }
 };
+
+template <>
+struct ActionProperties<Action::COMMAND_PALETTE> {
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
+        if (auto* win = ctrl->getWindow()) {
+            win->openCommandPalette();
+        }
+    }
+};
+
+template <>
+struct ActionProperties<Action::SHOW_SHORTCUTS> {
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
+        if (auto* win = ctrl->getWindow()) {
+            win->openShortcutSheet();
+        }
+    }
+};
+
+template <>
+struct ActionProperties<Action::MAIN_MENU> {
+    static constexpr const char* accelerators[] = {"<Ctrl><Shift>m", nullptr};
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
+        if (auto* win = ctrl->getWindow()) {
+            win->openMainMenu();
+        }
+    }
+};

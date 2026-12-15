@@ -756,23 +756,6 @@ void MainWindow::initHeaderBar() {
     auto refocus = [this]() { this->focusCanvas(); };
     commandPalette = std::make_unique<CommandPalette>(GTK_WINDOW(this->window), popoverAnchor, model, refocus);
     shortcutSheet = std::make_unique<ShortcutSheet>(GTK_WINDOW(this->window), popoverAnchor, model, refocus);
-
-    static const GActionEntry entries[] = {
-            {"command-palette",
-             +[](GSimpleAction*, GVariant*, gpointer self) { static_cast<MainWindow*>(self)->openCommandPalette(); },
-             nullptr, nullptr, nullptr, {}},
-            {"show-shortcuts",
-             +[](GSimpleAction*, GVariant*, gpointer self) { static_cast<MainWindow*>(self)->openShortcutSheet(); },
-             nullptr, nullptr, nullptr, {}},
-            {"main-menu",
-             +[](GSimpleAction*, GVariant*, gpointer self) { static_cast<MainWindow*>(self)->openMainMenu(); },
-             nullptr, nullptr, nullptr, {}},
-    };
-    g_action_map_add_action_entries(G_ACTION_MAP(this->window), entries, G_N_ELEMENTS(entries), this);
-    if (auto* app = gtk_window_get_application(GTK_WINDOW(this->window))) {
-        const char* mainMenuAccels[] = {"<Ctrl><Shift>m", nullptr};
-        gtk_application_set_accels_for_action(app, "win.main-menu", mainMenuAccels);
-    }
 }
 
 void MainWindow::focusCanvasAfterLoad() {

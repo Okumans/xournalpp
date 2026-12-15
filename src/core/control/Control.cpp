@@ -1338,7 +1338,7 @@ void Control::toolChanged() {
     }
     bool enableTextJustify = toolHandler->hasCapability(TOOL_CAP_JUSTIFY);
     this->actionDB->enableAction(Action::TEXT_JUSTIFY, enableTextJustify);
-    if (enableTextAlign) {
+    if (enableTextJustify) {
         this->actionDB->setActionState(Action::TEXT_JUSTIFY, toolHandler->getActiveTool()->getTextJustify());
     }
 
@@ -2609,7 +2609,7 @@ static void onGtkDemoShown(GObject* proc_object, GAsyncResult* res, gpointer) {
 }
 
 void Control::showGtkDemo() {
-    std::string binary = "gtk3-demo";
+    std::string binary = "gtk4-demo";
 #ifdef __APPLE__
     if (!xoj::util::OwnedCString::assumeOwnership(g_find_program_in_path(binary.c_str()))) {
         // Try absolute path for binary
@@ -2618,33 +2618,35 @@ void Control::showGtkDemo() {
         binary = Util::toGFilename(path).c_str();
     }
 #endif
-    gchar* prog = g_find_program_in_path(binary.c_str());
+    auto prog = xoj::util::OwnedCString::assumeOwnership(g_find_program_in_path(binary.c_str()));
     if (!prog) {
-        XojMsgBox::showErrorToUser(getGtkWindow(), "gtk3-demo was not found in path");
+        XojMsgBox::showErrorToUser(getGtkWindow(), "gtk4-demo was not found in path");
         return;
     }
-    GError* err = nullptr;
-    GSubprocess* process = g_subprocess_new(G_SUBPROCESS_FLAGS_NONE, &err, prog, nullptr);
-    g_free(prog);
+    xoj::util::GErrorGuard err{};
+    xoj::util::GObjectSPtr<GSubprocess> process(
+            g_subprocess_new(G_SUBPROCESS_FLAGS_NONE, xoj::util::out_ptr(err), prog.get(), nullptr), xoj::util::adopt);
 
-    if (err != nullptr) {
-        std::string message =
-                FS(_F("Creating Gtk demo subprocess failed: {1} (exit code: {2})") % err->message % err->code);
+    if (err || !process) {
+        std::string message = FS(_F("Creating Gtk demo subprocess failed: {1} (exit code: {2})") %
+                                 (err ? err->message : "unknown error") % (err ? err->code : -1));
         XojMsgBox::showErrorToUser(getGtkWindow(), message);
-        g_error_free(err);
+        return;
     }
 
-    g_subprocess_wait_async(process, nullptr, reinterpret_cast<GAsyncReadyCallback>(onGtkDemoShown), nullptr);
+    g_subprocess_wait_async(process.get(), nullptr, reinterpret_cast<GAsyncReadyCallback>(onGtkDemoShown), nullptr);
 }
 
 auto Control::loadViewMode(ViewModeId mode) -> bool {
     if (!settings->loadViewMode(mode)) {
         return false;
     }
-    this->win->setToolbarVisible(settings->isToolbarVisible());
-    this->win->setSidebarVisible(settings->isSidebarVisible());
-    setFullscreen(settings->isFullscreen());
-    return false;
+    if (this->win) {
+        this->win->setToolbarVisible(settings->isToolbarVisible());
+        this->win->setSidebarVisible(settings->isSidebarVisible());
+        setFullscreen(settings->isFullscreen());
+    }
+    return true;
 }
 
 void Control::clipboardCutCopyEnabled(bool enabled) {

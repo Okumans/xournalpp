@@ -931,7 +931,6 @@
   </submenu>
   <submenu>
    <attribute name="label" translatable="yes">_Help</attribute>
-   <attribute name="accel">&lt;Ctrl&gt;h</attribute>
    <section>
     <item>
      <attribute name="label" translatable="yes">Command Palette</attribute>
@@ -950,7 +949,7 @@
      <attribute name="action">win.help</attribute>
     </item>
     <item>
-     <attribute name="label" translatable="yes">Run Gtk3 demo</attribute>
+     <attribute name="label" translatable="yes">Run Gtk4 demo</attribute>
      <attribute name="action">win.demo</attribute>
     </item>
     <item>

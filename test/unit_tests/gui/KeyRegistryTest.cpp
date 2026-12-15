@@ -11,8 +11,6 @@
 #include "gui/inputdevices/BareKeyShortcuts.h"
 
 namespace {
-constexpr std::string_view SHOW_SHORTCUTS = "win.show-shortcuts";  // a window action that is not in enums/Action.enum.h
-
 GVariant* toolTarget(ToolType tool) { return g_variant_new_uint64(tool); }
 }  // namespace
 
@@ -24,9 +22,7 @@ TEST(KeyRegistry, everyBareKeyTriggersAKnownAction) {
         ASSERT_NE(b.action, nullptr);
         const std::string_view action = b.action;
         ASSERT_TRUE(action.starts_with("win.")) << action;
-        if (action != SHOW_SHORTCUTS) {
-            EXPECT_TRUE(Action_fromString(action.substr(4)).has_value()) << action;
-        }
+        EXPECT_TRUE(Action_fromString(action.substr(4)).has_value()) << action;
         if (action == "win.select-tool") {
             EXPECT_GE(b.target, 0);
             EXPECT_LT(b.target, static_cast<gint64>(TOOL_END_ENTRY));

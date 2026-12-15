@@ -10,6 +10,7 @@
 #include "control/actions/ActionDatabase.h"
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
+#include "util/StringUtils.h"
 
 using namespace std::literals::string_view_literals;
 
@@ -197,7 +198,7 @@ void ActionBackwardCompatibilityLayer::actionPerformed(Control* ctrl, std::strin
             int offset = ctrl->getSettings()->getPairsOffset();
             actionDB->fireChangeActionState(Action::PAIRED_PAGES_OFFSET, offset + (offset % 2 == 0 ? 1 : -1));
         } else {
-            g_warning("Plugin: Unhandled action event: %s", type.data());
+            g_warning("Plugin: Unhandled action event: " SV_FMT, SV_ARG(type));
         }
     }
 }

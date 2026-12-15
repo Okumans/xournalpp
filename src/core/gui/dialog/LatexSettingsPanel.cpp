@@ -28,6 +28,7 @@
 #include "util/XojMsgBox.h"
 #include "util/i18n.h"  // for FS, _F, _
 #include "util/raii/CStringWrapper.h"
+#include "util/raii/GLibGuards.h"
 #include "util/raii/GObjectSPtr.h"
 
 #include "filesystem.h"  // for path, is_regular_file
@@ -82,7 +83,21 @@ LatexSettingsPanel::LatexSettingsPanel(GladeSearchpath* gladeSearchPath):
 #endif
 }
 
-LatexSettingsPanel::~LatexSettingsPanel() { aliveFlag.invalidate(); }
+LatexSettingsPanel::~LatexSettingsPanel() {
+    aliveFlag.invalidate();
+    cancelDepCheck();
+}
+
+void LatexSettingsPanel::cancelDepCheck() {
+    if (depCheckCancellable) {
+        g_cancellable_cancel(depCheckCancellable.get());
+        depCheckCancellable.reset();
+    }
+    if (depCheckProc) {
+        g_subprocess_force_exit(depCheckProc.get());
+        depCheckProc.reset();
+    }
+}
 
 void LatexSettingsPanel::load(const LatexSettings& settings) {
     adw_switch_row_set_active(ADW_SWITCH_ROW(this->cbAutoDepCheck), settings.autoCheckDependencies);
@@ -166,6 +181,8 @@ void LatexSettingsPanel::save(LatexSettings& settings) {
 }
 
 void LatexSettingsPanel::checkDeps() {
+    cancelDepCheck();
+
     LatexSettings settings;
     this->save(settings);
     std::string msg;
@@ -181,18 +198,51 @@ void LatexSettingsPanel::checkDeps() {
         } else {
             std::string templ(std::istreambuf_iterator<char>(is), {});
             std::string sample = LatexGenerator::templateSub(settings.defaultText, templ, Colors::black);
-            auto const& tmpDir = Util::getTmpDirSubfolder("tex");
+            fs::path tmpDir = Util::getTmpDirSubfolder("tex");
             auto result = LatexGenerator(settings).asyncRun(tmpDir, sample);
-            if (auto* proc = std::get_if<GSubprocess*>(&result)) {
-                GError* err = nullptr;
-                if (g_subprocess_wait_check(*proc, nullptr, &err)) {
-                    msg = _("Sample LaTeX file generated successfully.");
-                } else {
-                    msg = FS(_F("Error: {1}. Please check the contents of {2}") % err->message % tmpDir.u8string());
-                    g_error_free(err);
-                    fail = true;
-                }
-                g_object_unref(*proc);
+            if (auto* rawProc = std::get_if<GSubprocess*>(&result)) {
+                struct DepCheckContext {
+                    LatexSettingsPanel* panel;
+                    xoj::util::AliveToken alive;
+                    xoj::util::GObjectSPtr<GCancellable> cancellable;
+                    fs::path tmpDir;
+                };
+
+                depCheckProc.reset(*rawProc, xoj::util::adopt);
+                depCheckCancellable.reset(g_cancellable_new(), xoj::util::adopt);
+                auto* ctx = new DepCheckContext{this, aliveFlag.token(), depCheckCancellable, std::move(tmpDir)};
+                g_subprocess_wait_check_async(
+                        depCheckProc.get(), depCheckCancellable.get(),
+                        +[](GObject* source, GAsyncResult* res, gpointer userData) {
+                            std::unique_ptr<DepCheckContext> ctx(static_cast<DepCheckContext*>(userData));
+                            xoj::util::GErrorGuard err{};
+                            const bool ok =
+                                    g_subprocess_wait_check_finish(G_SUBPROCESS(source), res, xoj::util::out_ptr(err));
+                            if (!ctx->alive || g_cancellable_is_cancelled(ctx->cancellable.get()) ||
+                                (err && g_error_matches(err.get(), G_IO_ERROR, G_IO_ERROR_CANCELLED))) {
+                                return;
+                            }
+
+                            LatexSettingsPanel* self = ctx->panel;
+                            if (self->depCheckCancellable.get() == ctx->cancellable.get()) {
+                                self->depCheckCancellable.reset();
+                                self->depCheckProc.reset();
+                            }
+
+                            std::string resultMsg;
+                            if (ok) {
+                                resultMsg = _("Sample LaTeX file generated successfully.");
+                            } else {
+                                const char* errMsg = err ? err->message : _("Unknown error");
+                                resultMsg = FS(_F("Error: {1}. Please check the contents of {2}") % errMsg %
+                                               ctx->tmpDir.u8string());
+                            }
+                            XojMsgBox::showMessageToUser(
+                                    GTK_WINDOW(gtk_widget_get_ancestor(self->panel, GTK_TYPE_WINDOW)), resultMsg,
+                                    ok ? GTK_MESSAGE_INFO : GTK_MESSAGE_ERROR);
+                        },
+                        ctx);
+                return;
             } else if (auto* err = std::get_if<LatexGenerator::GenError>(&result)) {
                 msg = err->message;
                 fail = true;

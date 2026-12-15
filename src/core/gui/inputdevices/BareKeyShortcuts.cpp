@@ -164,19 +164,9 @@ bool runTool(Control* control, GtkWidget*, const Entry& entry, guint) {
     actions->fireChangeActionState(Action::SELECT_TOOL, tool);
     if (tool == TOOL_PEN || tool == TOOL_HIGHLIGHTER) {
         // These keys return to freehand when a drawing mode is active.
-        constexpr std::array shapeActions{
-                Action::TOOL_DRAW_LINE,
-                Action::TOOL_DRAW_RECTANGLE,
-                Action::TOOL_DRAW_ELLIPSE,
-                Action::TOOL_DRAW_ARROW,
-                Action::TOOL_DRAW_DOUBLE_ARROW,
-                Action::TOOL_DRAW_COORDINATE_SYSTEM,
-                Action::TOOL_DRAW_SHAPE_RECOGNIZER,
-                Action::TOOL_DRAW_SPLINE,
-        };
-        const auto drawing = control->getToolHandler()->getDrawingType();
-        if (drawing >= DRAWING_TYPE_LINE) {
-            actions->fireChangeActionState(shapeActions.at(drawing - DRAWING_TYPE_LINE), false);
+        const Action shapeAction = xoj::tool::drawingTypeAction(control->getToolHandler()->getDrawingType());
+        if (shapeAction != Action::ENUMERATOR_COUNT) {
+            actions->fireChangeActionState(shapeAction, false);
         }
     }
     return true;

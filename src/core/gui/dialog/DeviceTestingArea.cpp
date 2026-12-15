@@ -79,7 +79,7 @@ enum class DevCategory : size_t {
 struct DeviceTestingArea::Data {
     CircularBuffer<Ev> lastEvs{20};
     EnumIndexedArray<std::bitset<MAX_NB_BUTTONS>, DevCategory> buttonsStatus;
-    size_t nbTouchSequences;
+    size_t nbTouchSequences = 0;
     std::stringstream log;            ///< all the events as received (after conversion) by the handlers
     std::stringstream ellipsizedLog;  ///< Same as log, but sequences of MOTION_EVENT's are ellipsized
     std::stringstream allGdkEvents;   ///< all the events, as emitted by GDK
@@ -359,7 +359,7 @@ bool DeviceTestingArea::handle(const InputEvent& e, HandlerType handlerType) {
             }
         } else if (handlerType == TOUCH) {
             data->nbTouchSequences++;
-            if (data->nbTouchSequences <= 5) {
+            if (data->nbTouchSequences <= touchIndicators.size()) {
                 gtk_widget_add_css_class(touchIndicators[data->nbTouchSequences - 1].get(), "pressed");
             }
             data->buttonsStatus[DevCategory::TOUCHSCREEN].set(CONTACT_BUTTON_INDEX);
@@ -373,10 +373,12 @@ bool DeviceTestingArea::handle(const InputEvent& e, HandlerType handlerType) {
         } else if (handlerType == TOUCH) {
             if (data->nbTouchSequences == 0) {
                 data->log << "ERROR: Terminating more touch sequences than had been started" << std::endl;
-            } else if (data->nbTouchSequences <= 5) {
-                gtk_widget_remove_css_class(touchIndicators[data->nbTouchSequences - 1].get(), "pressed");
+            } else {
+                if (data->nbTouchSequences <= touchIndicators.size()) {
+                    gtk_widget_remove_css_class(touchIndicators[data->nbTouchSequences - 1].get(), "pressed");
+                }
                 if (--data->nbTouchSequences == 0) {
-                    data->buttonsStatus[DevCategory::TOUCHSCREEN].reset(0);
+                    data->buttonsStatus[DevCategory::TOUCHSCREEN].reset(CONTACT_BUTTON_INDEX);
                 }
             }
         } else {
@@ -413,4 +415,10 @@ bool DeviceTestingArea::handle(const InputEvent& e, HandlerType handlerType) {
 void DeviceTestingArea::saveSettings() const {
     this->settings->setInputSystemTPCButtonEnabled(this->emulateTipContactOnButtonPress);
     // The class of the last device used is saved as soon as it is changed (see DeviceClassConfigGui)
+}
+
+size_t DeviceTestingArea::getTouchSequenceCount() const noexcept { return data->nbTouchSequences; }
+
+bool DeviceTestingArea::isTouchContactPressed() const noexcept {
+    return data->buttonsStatus[DevCategory::TOUCHSCREEN].test(CONTACT_BUTTON_INDEX);
 }
