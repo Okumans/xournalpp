@@ -121,6 +121,10 @@ bool XojCairoPdfExport::endPdf() {
 
 void XojCairoPdfExport::exportPage(size_t page, bool exportPdfBackground) {
     PageRef p = doc->getPage(page);
+    if (!p) {
+        g_warning("XojCairoPdfExport::exportPage(): missing page %zu", page);
+        return;
+    }
 
     cairo_pdf_surface_set_size(this->surface, p->getWidth(), p->getHeight());
 
@@ -130,8 +134,11 @@ void XojCairoPdfExport::exportPage(size_t page, bool exportPdfBackground) {
     if (exportPdfBackground && p->getBackgroundType().isPdfPage() && (exportBackground != EXPORT_BACKGROUND_NONE)) {
         auto pgNo = p->getPdfPageNr();
         XojPdfPageSPtr popplerPage = doc->getPdfPage(pgNo);
-
-        popplerPage->renderForPrinting(cr);
+        if (popplerPage) {
+            popplerPage->renderForPrinting(cr);
+        } else {
+            g_warning("XojCairoPdfExport::exportPage(): missing PDF page %zu", pgNo);
+        }
     }
 
     xoj::view::BackgroundFlags flags;
@@ -155,6 +162,10 @@ void XojCairoPdfExport::exportPage(size_t page, bool exportPdfBackground) {
 // export layers one by one to produce as many PDF pages as there are layers.
 void XojCairoPdfExport::exportPageLayers(size_t page) {
     PageRef p = doc->getPage(page);
+    if (!p) {
+        g_warning("XojCairoPdfExport::exportPageLayers(): missing page %zu", page);
+        return;
+    }
 
     // We keep a copy of the layers initial Visible state
     std::map<Layer*, bool> initialVisibility;
@@ -175,14 +186,15 @@ void XojCairoPdfExport::exportPageLayers(size_t page) {
 }
 
 auto XojCairoPdfExport::createPdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) -> bool {
-    if (range.empty()) {
+    const size_t pageCount = doc->getPageCount();
+    if (range.empty() || pageCount == 0) {
         this->lastError = _("No pages to export!");
         return false;
     }
 
     // Only export the outline if we are exporting the entire document. otherwise, links may point to page numbers
     // greater than the total number of pages, leading to corrupt pdf files
-    bool outline = range.size() == 1 && range.front().first == 0 && range.front().last >= doc->getPageCount() - 1;
+    bool outline = range.size() == 1 && range.front().first == 0 && range.front().last >= pageCount - 1;
 
     if (!startPdf(file, outline)) {
         this->lastError = _("Failed to initialize PDF Cairo surface");
@@ -194,7 +206,9 @@ auto XojCairoPdfExport::createPdf(fs::path const& file, const PageRangeVector& r
     size_t count = 0;
     for (const auto& e: range) {
         xoj_assert(e.last >= e.first);  // Ok, when the PageRangeVector was the result of parsing
-        count += e.last - e.first + 1;  // Not accurate, if e.last is > doc->getPageCount()
+        if (e.first < pageCount) {
+            count += std::min(e.last, pageCount - 1) - e.first + 1;
+        }
     }
 
     if (this->progressListener) {
@@ -203,7 +217,10 @@ auto XojCairoPdfExport::createPdf(fs::path const& file, const PageRangeVector& r
 
     size_t c = 0;
     for (const auto& e: range) {
-        auto max = std::min(e.last, doc->getPageCount());  // Should be e.last for parsed PageRangeVector
+        if (e.first >= pageCount) {
+            continue;
+        }
+        auto max = std::min(e.last, pageCount - 1);  // Should be e.last for parsed PageRangeVector
         for (size_t i = e.first; i <= max; i++) {
             if (progressiveMode) {
                 exportPageLayers(i);

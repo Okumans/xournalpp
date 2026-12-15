@@ -27,8 +27,8 @@ auto aliasesFor(const xoj::menu::MenuCommand& c) -> std::string {
     if (a == "win.export-as-pdf") {
         return "save pdf";
     }
-    if (c.path.find("Recent") != std::string::npos && c.action.find("clear") == std::string::npos) {
-        return "reopen recent open";  // the files themselves, not "Clear list"
+    if (a == "win.open-file-at") {
+        return "reopen recent open";  // the files themselves, not "Clear list" or "Dismiss"
     }
     return {};
 }
@@ -48,8 +48,8 @@ auto tokenCount(const std::string& q) -> int {
 }
 
 auto isRecentFileEntry(const xoj::menu::MenuCommand& c) -> bool {
-    // Checked before and after recent files are relabelled with the "Recent file" path.
-    return c.path.find("Recent Documents") != std::string::npos || c.path.starts_with(_("Recent file"));
+    return c.action == "win.open-file-at" || c.action == "win.remove-file-at" ||
+           c.action == "win.clear-recent-files";
 }
 
 auto rowIndex(GtkListBoxRow* row) -> int {
@@ -247,14 +247,14 @@ void CommandPalette::rebuild() {
     commands = xoj::menu::collectMenuCommands(model ? model() : nullptr);
     std::erase_if(commands, [&](const auto& c) {
         // "Dismiss" entries of the recent-files menu only make sense next to the file they belong to.
-        return c.action == "win.command-palette" || c.path.find("› Dismiss") != std::string::npos ||
+        return c.action == "win.command-palette" || c.action == "win.remove-file-at" ||
                !xoj::menu::isCommandEnabled(window, c);
     });
     scores.assign(commands.size(), 0);
 
     // Recent files read as "notes.xopp  ~/folder" instead of a path truncated at the front.
     for (auto& c: commands) {
-        if (isRecentFileEntry(c) && c.action != "win.recent-clear") {
+        if (c.action == "win.open-file-at") {
             std::string label = c.label;
             if (auto dot = label.find(". "); dot != std::string::npos && dot < 4) {
                 label = label.substr(dot + 2);

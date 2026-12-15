@@ -68,6 +68,7 @@
 #include "util/PopupWindowWrapper.h"  // for PopupWindowWrapper
 #include "util/StringUtils.h"
 #include "util/XojMsgBox.h"
+#include "util/raii/GVariantSPtr.h"
 #include "util/i18n.h"              // for _
 #include "util/raii/GObjectSPtr.h"  // for GObjectSPtr (font validation)
 #include "util/safe_casts.h"        // for round_cast, as_signed, as_unsigned
@@ -511,6 +512,10 @@ GVariant* lua_to_gvariant(lua_State* L, int idx, const GVariantType* typeHint) {
 }
 
 void lua_push_gvariant(lua_State* L, GVariant* state, const GVariantType* typeHint) {
+    if (!state || !typeHint) {
+        lua_pushnil(L);
+        return;
+    }
     std::string typeString =
             std::string(g_variant_type_peek_string(typeHint), g_variant_type_get_string_length(typeHint));
     if (typeString.length() > 1) {
@@ -572,9 +577,16 @@ static int applib_changeActionState(lua_State* L) {
     Plugin* plugin = Plugin::getPluginFromLua(L);
     Control* control = plugin->getControl();
     auto* actionDB = control->getActionDatabase();
-    GAction* gAction = G_ACTION(actionDB->getAction(action).get());
+    auto gActionSPtr = actionDB->getAction(action);
+    GAction* gAction = G_ACTION(gActionSPtr.get());
+    if (!gAction) {
+        return luaL_error(L, "Action \"%s\" is unavailable!", actionStr);
+    }
 
     auto* type = g_action_get_state_type(gAction);
+    if (!type) {
+        return luaL_error(L, "Action \"%s\" is stateless!", actionStr);
+    }
     GVariant* state = lua_to_gvariant(L, 2, type);
 
     actionDB->fireChangeActionState(action, state);
@@ -610,10 +622,15 @@ static int applib_getActionState(lua_State* L) {
     Plugin* plugin = Plugin::getPluginFromLua(L);
     Control* control = plugin->getControl();
     auto* actionDB = control->getActionDatabase();
-    GAction* gAction = G_ACTION(actionDB->getAction(action).get());
-    auto* state = g_action_get_state(gAction);
+    auto gActionSPtr = actionDB->getAction(action);
+    GAction* gAction = G_ACTION(gActionSPtr.get());
+    if (!gAction) {
+        lua_pushnil(L);
+        return 1;
+    }
+    xoj::util::GVariantSPtr state(g_action_get_state(gAction), xoj::util::adopt);
     auto* type = g_action_get_state_type(gAction);
-    lua_push_gvariant(L, state, type);
+    lua_push_gvariant(L, state.get(), type);
     return 1;
 }
 
@@ -2158,7 +2175,9 @@ static int applib_changeBackgroundPdfPageNr(lua_State* L) {
         page->setBackgroundPdfPageNr(selected);
 
         XojPdfPageSPtr p = doc->getPdfPage(selected);
-        page->setSize(p->getWidth(), p->getHeight());
+        if (p) {
+            page->setSize(p->getWidth(), p->getHeight());
+        }
     } else {
         return luaL_error(L, "Pdf page number %d does not exist!", selected + 1);
     }
@@ -2653,8 +2672,12 @@ static int applib_scrollToPage(lua_State* L) {
     }
     int page = (relative) ? static_cast<int>(control->getCurrentPageNo()) + val : val - 1;
 
+    const size_t pageCount = control->getDocument()->getPageCount();
+    if (pageCount == 0) {
+        return 0;
+    }
     const int first = 0;
-    const int last = static_cast<int>(control->getDocument()->getPageCount()) - 1;
+    const int last = static_cast<int>(pageCount) - 1;
     control->getScrollHandler()->scrollToPage(static_cast<size_t>(std::clamp(page, first, last)));
 
     return 0;
@@ -2759,7 +2782,13 @@ static int applib_getPageLabel(lua_State* L) {
         return 2;
     }
 
-    std::string label = doc.getPage(pagenr)->getPageLabel();
+    auto pdfPage = doc.getPage(pagenr);
+    if (!pdfPage) {
+        lua_pushnil(L);
+        lua_pushfstring(L, "page nr %zu is out of range", pagenr);
+        return 2;
+    }
+    std::string label = pdfPage->getPageLabel();
     lua_pushlstring(L, label.c_str(), label.length());
     return 1;
 }
@@ -2779,6 +2808,9 @@ static int applib_setCurrentPage(lua_State* L) {
     size_t pageId = as_unsigned(luaL_checkinteger(L, 1));
     const size_t first = 1;
     const size_t last = control->getDocument()->getPageCount();
+    if (last == 0) {
+        return 0;
+    }
     control->firePageSelected(std::clamp(pageId, first, last) - 1);
 
     return 0;
@@ -3040,7 +3072,7 @@ static int applib_export(lua_State* L) {
     lua_getfield(L, 1, "progressiveMode");
     lua_getfield(L, 1, "pngDpi");
     lua_getfield(L, 1, "pngWidth");
-    lua_getfield(L, 1, "dpiHeight");
+    lua_getfield(L, 1, "pngHeight");
 
     // stack now has following:
     //    1 = param table
@@ -3052,7 +3084,7 @@ static int applib_export(lua_State* L) {
     //   -4 = progressiveMode
     //   -3 = pngDpi
     //   -2 = pngWidth
-    //   -1 = dpiHeight
+    //   -1 = pngHeight
 
     const char* outputFile = luaL_optstring(L, -8, nullptr);
     const char* range = luaL_optstring(L, -7, nullptr);
@@ -3298,6 +3330,11 @@ static int applib_addImages(lua_State* L) {
         }
 
         auto [width, height] = img->getNaturalSize();
+        if (width <= 0 || height <= 0) {
+            lua_pushfstring(L, "Error: creating the image (%s) failed.", path ? path : "<data>");
+            lua_settable(L, -4);
+            continue;
+        }
 
         // apply width/height parameter
         if (maxWidthParam != -1 && maxHeightParam != -1) {
@@ -3332,23 +3369,28 @@ static int applib_addImages(lua_State* L) {
         height *= scale;
 
         PageRef page = control->getCurrentPage();
+        if (!page) {
+            lua_pushfstring(L, "Error: Inserting the image (%s) failed.", path ? path : "<data>");
+            lua_settable(L, -4);
+            continue;
+        }
 
         // scale down keeping the current aspect ratio after the manual scaling to fit the image on the page
         // if the image already fits on the screen, no other scaling is applied here
         // already sets width/height in the image
         ImageHandler::automaticScaling(*img, {x, y, width, height}, page);
 
-        // store the image to later build the undo/redo action chain
-        images.push_back(img.get());
-
-        auto ptr = static_cast<void*>(img.get());
+        auto* ptr = img.get();
         bool succ = ImageHandler::addImageToDocument(std::move(img), page, control, false);
         if (!succ) {
-            lua_pushfstring(L, "Error: Inserting the image (%s) failed.", path);  // soft error
+            lua_pushfstring(L, "Error: Inserting the image (%s) failed.", path ? path : "<data>");  // soft error
             lua_settable(L, -4);
+            continue;
         }
-        lua_pushlightuserdata(L, ptr);  // value
-        lua_settable(L, -4);            // insert
+        // store the image to later build the undo/redo action chain
+        images.push_back(ptr);
+        lua_pushlightuserdata(L, static_cast<void*>(ptr));  // value
+        lua_settable(L, -4);                               // insert
     }
     // Check how the user wants to handle undoing
     lua_getfield(L, 1, "allowUndoRedoAction");
@@ -3995,7 +4037,14 @@ inline int luaopen_app(lua_State* L) {
         lua_pushinteger(L, i);  // value
         lua_setfield(L, -2, key.c_str());
     }
-    // EditSelection::OrderChange enum
+    // EditSelection::OrderChange enum (both documented app.C.OrderChange.<name> table and legacy OrderChange_<name>)
+    lua_newtable(L);
+    for (auto change: EditSelection::allChanges) {
+        std::string s = EditSelection::orderChangeToString(change).data();
+        lua_pushinteger(L, static_cast<int>(change));
+        lua_setfield(L, -2, s.c_str());
+    }
+    lua_setfield(L, -2, "OrderChange");
     for (auto change: EditSelection::allChanges) {
         std::string s = EditSelection::orderChangeToString(change).data();
         std::string key = "OrderChange_" + s;

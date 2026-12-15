@@ -208,15 +208,17 @@ auto PopplerGlibPage::selectText(const XojPdfRectangle& rect, XojPdfPageSelectio
     PopplerRectangle pRect = {rect.x1, rect.y1, rect.x2, rect.y2};
     const auto pStyle = getPopplerSelectionStyle(style);
     if (style == XojPdfPageSelectionStyle::Area) {
-        PopplerRectangle* rectArray = nullptr;
+        PopplerRectangle* rawRectArray = nullptr;
         guint numRects = 0;
-        if (!poppler_page_get_text_layout_for_area(this->page, &pRect, &rectArray, &numRects) || !rectArray ||
-            numRects == 0) {
-            g_free(rectArray);
+        const bool ok = poppler_page_get_text_layout_for_area(this->page, &pRect, &rawRectArray, &numRects);
+        std::unique_ptr<PopplerRectangle[], decltype(&g_free)> rectArray(rawRectArray, g_free);
+        if (!ok || !rectArray || numRects == 0) {
             return "";
         }
-        char* textBytes = poppler_page_get_text_for_area(page, &pRect);
-        xoj_assert(textBytes);
+        std::unique_ptr<char, decltype(&g_free)> textBytes(poppler_page_get_text_for_area(page, &pRect), g_free);
+        if (!textBytes) {
+            return "";
+        }
 
         double y = rectArray[0].y2;
         std::ostringstream ss;
@@ -241,14 +243,12 @@ auto PopplerGlibPage::selectText(const XojPdfRectangle& rect, XojPdfPageSelectio
                 y = rectArray[i].y2;
             }
 
-            char* const startPos = g_utf8_offset_to_pointer(textBytes, i);
-            char* const endPos = g_utf8_offset_to_pointer(textBytes, i + 1);
+            char* const startPos = g_utf8_offset_to_pointer(textBytes.get(), i);
+            char* const endPos = g_utf8_offset_to_pointer(textBytes.get(), i + 1);
             for (long j = 0; j < static_cast<ptrdiff_t>(endPos - startPos); ++j) {
                 ss << startPos[j];
             }
         }
-        g_free(rectArray);
-        g_free(textBytes);
         return ss.str();
     } else {
         char* text = poppler_page_get_selected_text(page, pStyle, &pRect);
@@ -302,21 +302,26 @@ auto PopplerGlibPage::selectTextLines(const XojPdfRectangle& selectRect, XojPdfP
     PopplerRectangle rect{std::min(selectRect.x1, selectRect.x2), std::min(selectRect.y1, selectRect.y2),
                           std::max(selectRect.x1, selectRect.x2), std::max(selectRect.y1, selectRect.y2)};
 
-    PopplerRectangle* rectArray = nullptr;
+    PopplerRectangle* rawRectArray = nullptr;
     guint numRects = 0;
     if (style == XojPdfPageSelectionStyle::Area) {
         // We always want to select in the "proper" rectangle.
         PopplerRectangle area{rect.x1, rect.y1, rect.x2, rect.y2};
-        if (!poppler_page_get_text_layout_for_area(this->page, &area, &rectArray, &numRects) || !rectArray ||
-            numRects == 0) {
-            g_free(rectArray);
-            return {xoj::util::CairoRegionSPtr(cairo_region_create(), xoj::util::adopt), textRects};
+        const bool ok = poppler_page_get_text_layout_for_area(this->page, &area, &rawRectArray, &numRects);
+        if (!ok) {
+            g_free(rawRectArray);
+            rawRectArray = nullptr;
         }
     } else {
-        if (!poppler_page_get_text_layout(this->page, &rectArray, &numRects) || !rectArray || numRects == 0) {
-            g_free(rectArray);
-            return {xoj::util::CairoRegionSPtr(cairo_region_create(), xoj::util::adopt), textRects};
+        const bool ok = poppler_page_get_text_layout(this->page, &rawRectArray, &numRects);
+        if (!ok) {
+            g_free(rawRectArray);
+            rawRectArray = nullptr;
         }
+    }
+    std::unique_ptr<PopplerRectangle[], decltype(&g_free)> rectArray(rawRectArray, g_free);
+    if (!rectArray || numRects == 0) {
+        return {xoj::util::CairoRegionSPtr(cairo_region_create(), xoj::util::adopt), textRects};
     }
 
     // construct the region later for area selection, but use poppler's region
@@ -357,7 +362,7 @@ auto PopplerGlibPage::selectTextLines(const XojPdfRectangle& selectRect, XojPdfP
                 bool shouldMerge = (rect.x1 <= prevRect.x1 && prevRect.x2 <= rect.x2 && rect.x1 <= nextRect.x1 &&
                                     nextRect.x2 <= rect.x2);
                 if (shouldMerge) {
-                    prevRect.x1 = std::min(prevRect.x1, nextRect.x2);
+                    prevRect.x1 = std::min(prevRect.x1, nextRect.x1);
                     prevRect.x2 = std::max(prevRect.x2, nextRect.x2);
                     continue;
                 }
@@ -393,7 +398,7 @@ auto PopplerGlibPage::selectTextLines(const XojPdfRectangle& selectRect, XojPdfP
             PopplerRectangle nextRect = rectArray[i];
             if (isSameLine(prevRect, nextRect)) {
                 // merge the rectangles if they, when combined, are contained in the selection region
-                auto x1 = std::min(prevRect.x1, nextRect.x2);
+                auto x1 = std::min(prevRect.x1, nextRect.x1);
                 auto x2 = std::max(prevRect.x2, nextRect.x2);
                 auto crect = cairoRectFromDouble(x1, prevRect.y1, x2 - x1, prevRect.y2 - prevRect.y1);
                 if (cairo_region_contains_rectangle(region, &crect) == CAIRO_REGION_OVERLAP_IN) {
@@ -408,8 +413,9 @@ auto PopplerGlibPage::selectTextLines(const XojPdfRectangle& selectRect, XojPdfP
         addTextRectsInRegion(prevRect);
     }
 
-    g_free(rectArray);
-    xoj_assert(region);
+    if (!region) {
+        region = cairo_region_create();
+    }
     return {xoj::util::CairoRegionSPtr(region, xoj::util::adopt), textRects};
 }
 

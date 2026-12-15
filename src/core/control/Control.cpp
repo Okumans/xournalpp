@@ -334,6 +334,10 @@ void Control::saveSettings() {
     if (this->sidebar) {
         this->sidebar->saveSize();
     }
+
+    if (this->settings) {
+        this->settings->flush();
+    }
 }
 
 void Control::initWindow(MainWindow* win, bool disableAudio) {
@@ -952,12 +956,12 @@ void Control::appendNewPdfPages() {
     }();
 
     auto pdfPageCount = this->doc->getPdfPageCount();
-    auto insertCount = pdfPageCount - currentPdfPageCount;
-
-    if (insertCount == 0) {
+    if (currentPdfPageCount >= pdfPageCount) {
         string msg = FS(_F("No pdf pages available to append. You may need to reopen the document first."));
         XojMsgBox::showErrorToUser(getGtkWindow(), msg);
+        return;
     }
+    auto insertCount = pdfPageCount - currentPdfPageCount;
     for (size_t i = 0; i != insertCount; ++i) {
 
         doc->lock_shared();
@@ -2843,7 +2847,7 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
 
 void Control::moveSelectionToLayer(size_t layerNo) {
     PageRef currentP = getCurrentPage();
-    if (layerNo >= currentP->getLayerCount()) {
+    if (!currentP || layerNo >= currentP->getLayerCount()) {
         return;
     }
     auto selection = getWindow()->getXournal()->getSelection();
@@ -3019,6 +3023,9 @@ auto Control::getPalette() const -> const Palette& { return *(this->palette); }
 auto Control::loadPaletteFromSettings() -> void {
     const auto palettePath = this->settings->getColorPaletteSetting();
     if (palettePath.empty()) {
+        if (!this->palette) {
+            this->palette = std::make_unique<Palette>(palettePath);
+        }
         this->palette->load_default();
         return;
     }

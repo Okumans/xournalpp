@@ -33,10 +33,10 @@ PopplerGlibDocument::~PopplerGlibDocument() {
 }
 
 void PopplerGlibDocument::assign(XojPdfDocumentInterface* doc) {
-    if (this == doc) {
+    auto* popplerdoc = dynamic_cast<PopplerGlibDocument*>(doc);
+    if (!popplerdoc || this == popplerdoc) {
         return;
     }
-    auto* popplerdoc = dynamic_cast<PopplerGlibDocument*>(doc);
     if (document) {
         std::lock_guard guard(*mutex);
         g_object_unref(document);
@@ -54,8 +54,12 @@ void PopplerGlibDocument::assign(XojPdfDocumentInterface* doc) {
 }
 
 auto PopplerGlibDocument::equals(XojPdfDocumentInterface* doc) const -> bool {
+    auto* popplerdoc = dynamic_cast<PopplerGlibDocument*>(doc);
+    if (!popplerdoc) {
+        return false;
+    }
     std::lock_guard guard(*mutex);
-    return document == (dynamic_cast<PopplerGlibDocument*>(doc))->document;
+    return document == popplerdoc->document;
 }
 
 auto PopplerGlibDocument::save(fs::path const& file, GError** error) const -> bool {

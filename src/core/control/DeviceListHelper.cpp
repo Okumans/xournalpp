@@ -10,6 +10,10 @@
 #include "util/GListView.h"             // for GListView, GListView<>::GList...
 #include "util/i18n.h"                  // for _
 
+#ifdef GDK_WINDOWING_X11
+#include <gdk/x11/gdkx.h>
+#endif
+
 
 void storeNewUnlistedDevice(std::vector<InputDevice>& deviceList, GdkDevice* device) {
     // This could potentially be problematic with systems having a multitude of input devices as it searches linearily
@@ -28,9 +32,17 @@ void addDevicesToList(std::vector<InputDevice>& deviceList, GListView<GdkDevice>
         if (GDK_SOURCE_KEYBOARD == gdk_device_get_source(&dev)) {
             continue;
         }
-        if (gdk_device_get_vendor_id(&dev) == nullptr && gdk_device_get_product_id(&dev) == nullptr) {
+        const char* name = gdk_device_get_name(&dev);
+        if (!name || !*name) {
             continue;
         }
+#ifdef GDK_WINDOWING_X11
+        if (GdkDisplay* display = gdk_device_get_display(&dev);
+            display && GDK_IS_X11_DISPLAY(display) && gdk_device_get_vendor_id(&dev) == nullptr &&
+            gdk_device_get_product_id(&dev) == nullptr) {
+            continue;
+        }
+#endif
         if (ignoreTouchDevices && GDK_SOURCE_TOUCHSCREEN == gdk_device_get_source(&dev)) {
             continue;
         }
@@ -83,7 +95,9 @@ InputDeviceClass DeviceListHelper::getSourceMapping(GdkInputSource source, Setti
 
 InputDevice::InputDevice() = default;
 
-InputDevice::InputDevice(GdkDevice* device): name(gdk_device_get_name(device)), source(gdk_device_get_source(device)) {}
+InputDevice::InputDevice(GdkDevice* device):
+        name(device && gdk_device_get_name(device) ? gdk_device_get_name(device) : ""),
+        source(device ? gdk_device_get_source(device) : GDK_SOURCE_MOUSE) {}
 
 InputDevice::InputDevice(std::string name, GdkInputSource source): name(std::move(name)), source(source) {}
 

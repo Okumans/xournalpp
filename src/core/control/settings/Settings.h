@@ -28,6 +28,7 @@
 #include "control/tools/StrokeStabilizerEnum.h"  // for AveragingMethod, Pre...
 #include "model/Font.h"                          // for XojFont
 #include "util/Color.h"                          // for Color
+#include "util/raii/GSourceURef.h"               // for GSourceURef
 
 #include "LatexSettings.h"         // for LatexSettings
 #include "PageTemplateSettings.h"  // for PageTemplateSettings
@@ -115,8 +116,11 @@ public:
     void parseData(xmlNodePtr cur, SElement& elem);
 
     void save();
+    void flush();
+    bool isDirty() const;
 
 private:
+    void scheduleSave();
     void loadDefault();
     void parseItem(xmlDocPtr doc, xmlNodePtr cur);
 
@@ -1151,6 +1155,8 @@ private:
      * "Transaction" running, do not save until the end is reached
      */
     bool inTransaction{};
+    bool dirty{};
+    xoj::util::GSourceURef saveTimer;
 
     /** The preferred locale as its language code
      * e.g. "en_US"

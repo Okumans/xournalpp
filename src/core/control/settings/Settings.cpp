@@ -1,11 +1,14 @@
 #include "Settings.h"
 
 #include <algorithm>    // for max
+#include <atomic>       // for atomic
+#include <charconv>     // for from_chars
 #include <cstdint>      // for uint32_t, int32_t
 #include <cstdio>       // for sscanf, size_t
 #include <cstdlib>      // for atoi
-#include <cstring>      // for strcmp
+#include <cstring>      // for strcmp, strlen
 #include <exception>    // for exception
+#include <memory>       // for unique_ptr
 #include <type_traits>  // for add_const<>::type
 #include <utility>      // for pair, move, make_...
 
@@ -35,6 +38,41 @@
 
 using std::string;
 
+namespace {
+struct XmlFreeDeleter {
+    void operator()(xmlChar* ptr) const noexcept {
+        if (ptr) {
+            xmlFree(ptr);
+        }
+    }
+};
+
+struct XmlPropPtr {
+    explicit XmlPropPtr(xmlChar* ptr = nullptr) noexcept: ptr(ptr) {}
+
+    explicit operator bool() const noexcept { return ptr != nullptr; }
+    const xmlChar* get() const noexcept { return ptr.get(); }
+    const char* c_str() const noexcept { return reinterpret_cast<const char*>(ptr.get()); }
+
+private:
+    std::unique_ptr<xmlChar, XmlFreeDeleter> ptr;
+};
+
+struct XmlDocDeleter {
+    void operator()(xmlDoc* doc) const noexcept {
+        if (doc) {
+            xmlFreeDoc(doc);
+        }
+    }
+};
+
+using XmlDocUPtr = std::unique_ptr<xmlDoc, XmlDocDeleter>;
+
+XmlPropPtr getXmlProp(xmlNodePtr node, const char* propName) {
+    return XmlPropPtr(xmlGetProp(node, reinterpret_cast<const xmlChar*>(propName)));
+}
+}  // namespace
+
 constexpr auto const* DEFAULT_FONT = "Sans";
 constexpr auto DEFAULT_FONT_SIZE = 12;
 constexpr auto DEFAULT_TOOLBAR = "Keyboard";
@@ -61,7 +99,10 @@ Settings::Settings(fs::path savePath, fs::path loadPath): savePath(std::move(sav
     loadDefault();
 }
 
-Settings::~Settings() = default;
+Settings::~Settings() {
+    this->saveTimer.cancel();
+    flush();
+}
 
 void Settings::loadDefault() {
     this->pressureSensitivity = true;
@@ -308,44 +349,47 @@ auto tempg_ascii_strtod(const gchar* txt, gchar** endptr) -> double {
 void Settings::parseData(xmlNodePtr cur, SElement& elem) {
     for (xmlNodePtr x = cur->children; x != nullptr; x = x->next) {
         if (!xmlStrcmp(x->name, reinterpret_cast<const xmlChar*>("data"))) {
-            xmlChar* name = xmlGetProp(x, reinterpret_cast<const xmlChar*>("name"));
-            parseData(x, elem.child(reinterpret_cast<const char*>(name)));
-            xmlFree(name);
+            const auto name = getXmlProp(x, "name");
+            if (!name) {
+                g_warning("Settings::parseData: <data> missing name property!");
+                continue;
+            }
+            parseData(x, elem.child(name.c_str()));
         } else if (!xmlStrcmp(x->name, reinterpret_cast<const xmlChar*>("attribute"))) {
-            xmlChar* name = xmlGetProp(x, reinterpret_cast<const xmlChar*>("name"));
-            xmlChar* value = xmlGetProp(x, reinterpret_cast<const xmlChar*>("value"));
-            xmlChar* type = xmlGetProp(x, reinterpret_cast<const xmlChar*>("type"));
+            const auto name = getXmlProp(x, "name");
+            const auto value = getXmlProp(x, "value");
+            const auto type = getXmlProp(x, "type");
+            if (!name || !value || !type) {
+                g_warning("Settings::parseData: <attribute> missing required property!");
+                continue;
+            }
 
-            string sType = reinterpret_cast<const char*>(type);
+            string sType = type.c_str();
 
             if (sType == "int") {
-                int i = atoi(reinterpret_cast<const char*>(value));
-                elem.setInt(reinterpret_cast<const char*>(name), i);
+                int i = atoi(value.c_str());
+                elem.setInt(name.c_str(), i);
             } else if (sType == "double") {
-                double d = tempg_ascii_strtod(reinterpret_cast<const char*>(value),
-                                              nullptr);  // g_ascii_strtod ignores locale setting.
-                elem.setDouble(reinterpret_cast<const char*>(name), d);
+                double d = tempg_ascii_strtod(value.c_str(), nullptr);  // g_ascii_strtod ignores locale setting.
+                elem.setDouble(name.c_str(), d);
             } else if (sType == "hex") {
                 int i = 0;
-                if (sscanf(reinterpret_cast<const char*>(value), "%x", &i)) {
-                    elem.setIntHex(reinterpret_cast<const char*>(name), i);
+                if (sscanf(value.c_str(), "%x", &i) == 1) {
+                    elem.setIntHex(name.c_str(), i);
                 } else {
-                    g_warning("Settings::Unknown hex value: %s:%s\n", name, value);
+                    g_warning("Settings::Unknown hex value: %s:%s\n", name.c_str(), value.c_str());
                 }
             } else if (sType == "string") {
-                elem.setString(reinterpret_cast<const char*>(name), reinterpret_cast<const char*>(value));
+                elem.setString(name.c_str(), value.c_str());
             } else if (sType == "boolean") {
-                elem.setBool(reinterpret_cast<const char*>(name),
-                             strcmp(reinterpret_cast<const char*>(value), "true") == 0);
+                elem.setBool(name.c_str(), strcmp(value.c_str(), "true") == 0);
             } else {
                 g_warning("Settings::Unknown datatype: %s\n", sType.c_str());
             }
-
-            xmlFree(name);
-            xmlFree(type);
-            xmlFree(value);
         } else {
-            g_warning("Settings::parseData: Unknown XML node: %s\n", x->name);
+            if (x->type != XML_COMMENT_NODE) {
+                g_warning("Settings::parseData: Unknown XML node: %s\n", x->name);
+            }
             continue;
         }
     }
@@ -354,15 +398,13 @@ void Settings::parseData(xmlNodePtr cur, SElement& elem) {
 void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     // Parse data map
     if (!xmlStrcmp(cur->name, reinterpret_cast<const xmlChar*>("data"))) {
-        xmlChar* name = xmlGetProp(cur, reinterpret_cast<const xmlChar*>("name"));
-        if (name == nullptr) {
+        const auto name = getXmlProp(cur, "name");
+        if (!name) {
             g_warning("Settings::%s:No name property!\n", cur->name);
             return;
         }
 
-        parseData(cur, data[reinterpret_cast<const char*>(name)]);
-
-        xmlFree(name);
+        parseData(cur, data[name.c_str()]);
         return;
     }
 
@@ -375,46 +417,38 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
         return;
     }
 
-    xmlChar* name = xmlGetProp(cur, reinterpret_cast<const xmlChar*>("name"));
-    if (name == nullptr) {
+    const auto nameProp = getXmlProp(cur, "name");
+    if (!nameProp) {
         g_warning("Settings::%s:No name property!\n", cur->name);
         return;
     }
+    const xmlChar* name = nameProp.get();
 
     if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("font")) == 0) {
-        xmlFree(name);
-        xmlChar* font = nullptr;
-        xmlChar* size = nullptr;
-
-        font = xmlGetProp(cur, reinterpret_cast<const xmlChar*>("font"));
-        if (font) {
-            this->font.setName(reinterpret_cast<const char*>(font));
-            xmlFree(font);
+        if (const auto font = getXmlProp(cur, "font")) {
+            this->font.setName(font.c_str());
         }
 
-        size = xmlGetProp(cur, reinterpret_cast<const xmlChar*>("size"));
-        if (size) {
+        if (const auto size = getXmlProp(cur, "size")) {
             double dSize = DEFAULT_FONT_SIZE;
-            if (sscanf(reinterpret_cast<const char*>(size), "%lf", &dSize) == 1) {
+            if (sscanf(size.c_str(), "%lf", &dSize) == 1) {
                 this->font.setSize(dSize);
             }
-            xmlFree(size);
         }
         return;
     }
 
-    xmlChar* value = xmlGetProp(cur, reinterpret_cast<const xmlChar*>("value"));
-    if (value == nullptr) {
-        xmlFree(name);
+    const auto valueProp = getXmlProp(cur, "value");
+    if (!valueProp) {
         g_warning("Settings::No value property!\n");
         return;
     }
+    const xmlChar* value = valueProp.get();
 
     // TODO(fabian): remove this typo fix in 2-3 release cycles
     if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("presureSensitivity")) == 0) {
         this->pressureSensitivity = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
-    }
-    if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("pressureSensitivity")) == 0) {
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("pressureSensitivity")) == 0) {
         this->pressureSensitivity = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("minimumPressure")) == 0) {
         // std::max is for backwards compatibility for users who might have set this value too small
@@ -465,10 +499,13 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("showSidebar")) == 0) {
         this->showSidebar = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("sidebarNumberingStyle")) == 0) {
-        int num = std::stoi(reinterpret_cast<char*>(value));
-        if (num < static_cast<int>(SidebarNumberingStyle::MIN) || static_cast<int>(SidebarNumberingStyle::MAX) < num) {
+        const char* str = valueProp.c_str();
+        int num = static_cast<int>(SidebarNumberingStyle::DEFAULT);
+        auto [ptr, ec] = std::from_chars(str, str + std::strlen(str), num);
+        if (ec != std::errc{} || *ptr != '\0' || num < static_cast<int>(SidebarNumberingStyle::MIN) ||
+            static_cast<int>(SidebarNumberingStyle::MAX) < num) {
             num = static_cast<int>(SidebarNumberingStyle::DEFAULT);
-            g_warning("Settings::Invalid sidebarNumberingStyle value. Reset to default.");
+            g_warning("Settings::Invalid sidebarNumberingStyle value \"%s\". Reset to default.", str);
         }
         this->sidebarNumberingStyle = static_cast<SidebarNumberingStyle>(num);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("sidebarWidth")) == 0) {
@@ -598,8 +635,8 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("addVerticalSpaceAmount")) == 0) {
         const int oldVerticalAmount =
                 static_cast<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
-        this->addHorizontalSpaceAmountLeft = oldVerticalAmount;
-        this->addHorizontalSpaceAmountRight = oldVerticalAmount;
+        this->addVerticalSpaceAmountAbove = oldVerticalAmount;
+        this->addVerticalSpaceAmountBelow = oldVerticalAmount;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("addVerticalSpaceAmountAbove")) == 0) {
         this->addVerticalSpaceAmountAbove =
                 static_cast<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
@@ -667,7 +704,7 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("inputSystemDrawOutsideWindow")) == 0) {
         this->inputSystemDrawOutsideWindow = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("emptyLastPageAppend")) == 0) {
-        this->emptyLastPageAppend = emptyLastPageAppendFromString(reinterpret_cast<char*>(value));
+        this->emptyLastPageAppend = emptyLastPageAppendFromString(valueProp.c_str());
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("strokeFilterIgnoreTime")) == 0) {
         this->strokeFilterIgnoreTime = g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("strokeFilterIgnoreLength")) == 0) {
@@ -681,15 +718,15 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.autoCheckDependencies")) == 0) {
         this->latexSettings.autoCheckDependencies = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.defaultText")) == 0) {
-        this->latexSettings.defaultText = reinterpret_cast<char*>(value);
+        this->latexSettings.defaultText = valueProp.c_str();
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.globalTemplatePath")) == 0) {
         this->latexSettings.globalTemplatePath = fs::path(xoj::util::utf8(value));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.genCmd")) == 0) {
-        this->latexSettings.genCmd = reinterpret_cast<char*>(value);
+        this->latexSettings.genCmd = valueProp.c_str();
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.sourceViewThemeId")) == 0) {
-        this->latexSettings.sourceViewThemeId = reinterpret_cast<char*>(value);
+        this->latexSettings.sourceViewThemeId = valueProp.c_str();
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.editorFont")) == 0) {
-        this->latexSettings.editorFont = std::string{reinterpret_cast<char*>(value)};
+        this->latexSettings.editorFont = std::string{valueProp.c_str()};
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.useCustomEditorFont")) == 0) {
         this->latexSettings.useCustomEditorFont = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.editorWordWrap")) == 0) {
@@ -705,15 +742,15 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.externalEditorAutoConfirm")) == 0) {
         this->latexSettings.externalEditorAutoConfirm = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.externalEditorCmd")) == 0) {
-        this->latexSettings.externalEditorCmd = std::string{reinterpret_cast<char*>(value)};
+        this->latexSettings.externalEditorCmd = std::string{valueProp.c_str()};
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.temporaryFileExt")) == 0) {
-        this->latexSettings.temporaryFileExt = std::string{reinterpret_cast<char*>(value)};
+        this->latexSettings.temporaryFileExt = std::string{valueProp.c_str()};
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("snapRecognizedShapesEnabled")) == 0) {
         this->snapRecognizedShapesEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("restoreLineWidthEnabled")) == 0) {
         this->restoreLineWidthEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("preferredLocale")) == 0) {
-        this->preferredLocale = reinterpret_cast<char*>(value);
+        this->preferredLocale = valueProp.c_str();
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("useSpacesForTab")) == 0) {
         this->setUseSpacesAsTab(xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("numberOfSpacesForTab")) == 0) {
@@ -746,15 +783,10 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("stabilizerFinalizeStroke")) == 0) {
         this->stabilizerFinalizeStroke = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("colorPalette")) == 0) {
-        std::string_view paletteConfig = std::string_view{reinterpret_cast<const char*>(value)};
-        if (!paletteConfig.empty()) {
-            this->colorPaletteSetting = fs::path(xoj::util::utf8(paletteConfig));
-        }
+        std::string_view paletteConfig = std::string_view{valueProp.c_str()};
+        this->colorPaletteSetting = paletteConfig.empty() ? fs::path{} : fs::path(xoj::util::utf8(paletteConfig));
     }
     /**/
-
-    xmlFree(name);
-    xmlFree(value);
 }
 
 void Settings::loadDeviceClasses() {
@@ -999,25 +1031,25 @@ void Settings::transactionEnd() {
 }
 
 void Settings::save() {
-    if (inTransaction) {
+    if (inTransaction || savePath.empty()) {
         return;
     }
 
-    xmlDocPtr doc = nullptr;
+    this->saveTimer.cancel();
+
+    XmlDocUPtr doc(xmlNewDoc(reinterpret_cast<const xmlChar*>("1.0")));
+    if (!doc) {
+        return;
+    }
     xmlNodePtr root = nullptr;
     xmlNodePtr xmlNode = nullptr;
-
-    doc = xmlNewDoc(reinterpret_cast<const xmlChar*>("1.0"));
-    if (doc == nullptr) {
-        return;
-    }
 
     saveButtonConfig();
     saveDeviceClasses();
 
     /* Create metadata root */
-    root = xmlNewDocNode(doc, nullptr, reinterpret_cast<const xmlChar*>("settings"), nullptr);
-    xmlDocSetRootElement(doc, root);
+    root = xmlNewDocNode(doc.get(), nullptr, reinterpret_cast<const xmlChar*>("settings"), nullptr);
+    xmlDocSetRootElement(doc.get(), root);
     xmlNodePtr com = xmlNewComment(
             reinterpret_cast<const xmlChar*>("The Xournal++ settings file. Do not edit this file! "
                                              "Most settings are available in the Settings dialog, "
@@ -1220,9 +1252,7 @@ void Settings::save() {
     SAVE_BOOL_PROP(stabilizerCuspDetection);
     SAVE_BOOL_PROP(stabilizerFinalizeStroke);
 
-    if (!this->colorPaletteSetting.empty()) {
-        saveProperty("colorPalette", char_cast(this->colorPaletteSetting.u8string().c_str()), root);
-    }
+    saveProperty("colorPalette", char_cast(this->colorPaletteSetting.u8string().c_str()), root);
 
     /**/
 
@@ -1263,8 +1293,64 @@ void Settings::save() {
         saveData(root, p.first, p.second);
     }
 
-    xmlSaveFormatFileEnc(char_cast(savePath.u8string().c_str()), doc, "UTF-8", true);
-    xmlFreeDoc(doc);
+    if (const auto parent = savePath.parent_path(); !parent.empty()) {
+        std::error_code ec;
+        fs::create_directories(parent, ec);
+    }
+
+    static std::atomic<uint64_t> tmpSeq{0};
+    fs::path tmpPath = savePath;
+    tmpPath += ".tmp." + std::to_string(Util::getPid()) + "." + std::to_string(++tmpSeq);
+
+    if (xmlSaveFormatFileEnc(char_cast(tmpPath.u8string().c_str()), doc.get(), "UTF-8", true) < 0) {
+        g_warning("Settings::save: Failed to write temporary settings file \"%s\"",
+                  char_cast(tmpPath.u8string().c_str()));
+        std::error_code ec;
+        fs::remove(tmpPath, ec);
+        return;
+    }
+
+    try {
+        if (!Util::safeRenameFile(tmpPath, savePath)) {
+            std::error_code ec;
+            fs::remove(tmpPath, ec);
+            return;
+        }
+    } catch (const fs::filesystem_error& e) {
+        g_warning("Settings::save: Renaming temporary settings file failed: %s", e.what());
+        std::error_code ec;
+        fs::remove(tmpPath, ec);
+        return;
+    }
+
+    this->dirty = false;
+}
+
+void Settings::flush() {
+    if (this->dirty && !this->inTransaction) {
+        save();
+    }
+}
+
+bool Settings::isDirty() const { return this->dirty; }
+
+void Settings::scheduleSave() {
+    this->dirty = true;
+    if (this->inTransaction) {
+        return;
+    }
+    if (!this->saveTimer) {
+        constexpr guint SAVE_DEBOUNCE_MS = 200;
+        this->saveTimer = g_timeout_add(
+                SAVE_DEBOUNCE_MS,
+                +[](gpointer data) -> gboolean {
+                    auto* self = static_cast<Settings*>(data);
+                    self->saveTimer.consume();
+                    self->flush();
+                    return G_SOURCE_REMOVE;
+                },
+                this);
+    }
 }
 
 void Settings::saveData(xmlNodePtr root, const string& name, SElement& elem) {
@@ -1338,7 +1424,7 @@ void Settings::setZoomGesturesEnabled(bool enable) {
         return;
     }
     this->zoomGesturesEnabled = enable;
-    save();
+    scheduleSave();
 }
 
 auto Settings::isSidebarOnRight() const -> bool { return this->sidebarOnRight; }
@@ -1350,7 +1436,7 @@ void Settings::setSidebarOnRight(bool right) {
 
     this->sidebarOnRight = right;
 
-    save();
+    scheduleSave();
 }
 
 auto Settings::isScrollbarOnLeft() const -> bool { return this->scrollbarOnLeft; }
@@ -1362,7 +1448,7 @@ void Settings::setScrollbarOnLeft(bool right) {
 
     this->scrollbarOnLeft = right;
 
-    save();
+    scheduleSave();
 }
 
 const bool Settings::isFilepathInTitlebarShown() const { return this->filepathShownInTitlebar; }
@@ -1374,7 +1460,7 @@ void Settings::setFilepathInTitlebarShown(const bool shown) {
 
     this->filepathShownInTitlebar = shown;
 
-    save();
+    scheduleSave();
 }
 
 const bool Settings::isPageNumberInTitlebarShown() const { return this->pageNumberShownInTitlebar; }
@@ -1386,7 +1472,7 @@ void Settings::setPageNumberInTitlebarShown(const bool shown) {
 
     this->pageNumberShownInTitlebar = shown;
 
-    save();
+    scheduleSave();
 }
 
 auto Settings::getAutosaveTimeout() const -> int { return this->autosaveTimeout; }
@@ -1398,7 +1484,7 @@ void Settings::setAutosaveTimeout(int autosave) {
 
     this->autosaveTimeout = autosave;
 
-    save();
+    scheduleSave();
 }
 
 auto Settings::isAutosaveEnabled() const -> bool { return this->autosaveEnabled; }
@@ -1410,7 +1496,7 @@ void Settings::setAutosaveEnabled(bool autosave) {
 
     this->autosaveEnabled = autosave;
 
-    save();
+    scheduleSave();
 }
 
 auto Settings::getAddVerticalSpace() const -> bool { return this->addVerticalSpace; }
@@ -1484,7 +1570,7 @@ void Settings::setDrawDirModsRadius(int pixels) {
     }
 
     this->drawDirModsRadius = pixels;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getStylusCursorType() const -> StylusCursorType { return this->stylusCursorType; }
@@ -1496,7 +1582,7 @@ void Settings::setStylusCursorType(StylusCursorType type) {
 
     this->stylusCursorType = type;
 
-    save();
+    scheduleSave();
 }
 
 auto Settings::getEraserVisibility() const -> EraserVisibility { return this->eraserVisibility; }
@@ -1508,7 +1594,7 @@ void Settings::setEraserVisibility(EraserVisibility eraserVisibility) {
 
     this->eraserVisibility = eraserVisibility;
 
-    save();
+    scheduleSave();
 }
 
 auto Settings::getIconTheme() const -> IconTheme { return this->iconTheme; }
@@ -1520,7 +1606,7 @@ void Settings::setIconTheme(IconTheme iconTheme) {
 
     this->iconTheme = iconTheme;
 
-    save();
+    scheduleSave();
 }
 
 auto Settings::getThemeVariant() const -> ThemeVariant { return this->themeVariant; }
@@ -1530,7 +1616,7 @@ void Settings::setThemeVariant(ThemeVariant theme) {
         return;
     }
     this->themeVariant = theme;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getSidebarNumberingStyle() const -> SidebarNumberingStyle { return this->sidebarNumberingStyle; };
@@ -1542,7 +1628,7 @@ void Settings::setSidebarNumberingStyle(SidebarNumberingStyle numberingStyle) {
 
     this->sidebarNumberingStyle = numberingStyle;
 
-    save();
+    scheduleSave();
 }
 
 auto Settings::isHighlightPosition() const -> bool { return this->highlightPosition; }
@@ -1553,7 +1639,7 @@ void Settings::setHighlightPosition(bool highlight) {
     }
 
     this->highlightPosition = highlight;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getCursorHighlightColor() const -> Color { return this->cursorHighlightColor; }
@@ -1561,7 +1647,7 @@ auto Settings::getCursorHighlightColor() const -> Color { return this->cursorHig
 void Settings::setCursorHighlightColor(Color color) {
     if (this->cursorHighlightColor != color) {
         this->cursorHighlightColor = color;
-        save();
+        scheduleSave();
     }
 }
 
@@ -1570,7 +1656,7 @@ auto Settings::getCursorHighlightRadius() const -> double { return this->cursorH
 void Settings::setCursorHighlightRadius(double radius) {
     if (this->cursorHighlightRadius != radius) {
         this->cursorHighlightRadius = radius;
-        save();
+        scheduleSave();
     }
 }
 
@@ -1579,7 +1665,7 @@ auto Settings::getCursorHighlightBorderColor() const -> Color { return this->cur
 void Settings::setCursorHighlightBorderColor(Color color) {
     if (this->cursorHighlightBorderColor != color) {
         this->cursorHighlightBorderColor = color;
-        save();
+        scheduleSave();
     }
 }
 
@@ -1588,7 +1674,7 @@ auto Settings::getCursorHighlightBorderWidth() const -> double { return this->cu
 void Settings::setCursorHighlightBorderWidth(double radius) {
     if (this->cursorHighlightBorderWidth != radius) {
         this->cursorHighlightBorderWidth = radius;
-        save();
+        scheduleSave();
     }
 }
 
@@ -1600,14 +1686,14 @@ void Settings::setSnapRotation(bool b) {
     }
 
     this->snapRotation = b;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getSnapRotationTolerance() const -> double { return this->snapRotationTolerance; }
 
 void Settings::setSnapRotationTolerance(double tolerance) {
     this->snapRotationTolerance = tolerance;
-    save();
+    scheduleSave();
 }
 
 auto Settings::isSnapGrid() const -> bool { return this->snapGrid; }
@@ -1618,12 +1704,12 @@ void Settings::setSnapGrid(bool b) {
     }
 
     this->snapGrid = b;
-    save();
+    scheduleSave();
 }
 
 void Settings::setSnapGridTolerance(double tolerance) {
     this->snapGridTolerance = tolerance;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getSnapGridTolerance() const -> double { return this->snapGridTolerance; }
@@ -1633,7 +1719,7 @@ void Settings::setSnapGridSize(double gridSize) {
         return;
     }
     this->snapGridSize = gridSize;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getStrokeRecognizerMinSize() const -> double { return this->strokeRecognizerMinSize; };
@@ -1643,7 +1729,7 @@ void Settings::setStrokeRecognizerMinSize(double value) {
     }
 
     this->strokeRecognizerMinSize = value;
-    save();
+    scheduleSave();
 };
 
 auto Settings::getTouchDrawingEnabled() const -> bool { return this->touchDrawing; }
@@ -1654,7 +1740,7 @@ void Settings::setTouchDrawingEnabled(bool b) {
     }
 
     this->touchDrawing = b;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getGtkTouchInertialScrollingEnabled() const -> bool { return this->gtkTouchInertialScrolling; };
@@ -1665,7 +1751,7 @@ void Settings::setGtkTouchInertialScrollingEnabled(bool b) {
     }
 
     this->gtkTouchInertialScrolling = b;
-    save();
+    scheduleSave();
 }
 
 auto Settings::isPressureGuessingEnabled() const -> bool { return this->pressureGuessing; }
@@ -1675,7 +1761,7 @@ void Settings::setPressureGuessingEnabled(bool b) {
     }
 
     this->pressureGuessing = b;
-    save();
+    scheduleSave();
 }
 
 double Settings::getMinimumPressure() const { return this->minimumPressure; }
@@ -1685,7 +1771,7 @@ void Settings::setMinimumPressure(double minimumPressure) {
     }
 
     this->minimumPressure = minimumPressure;
-    save();
+    scheduleSave();
 }
 
 double Settings::getPressureMultiplier() const { return this->pressureMultiplier; }
@@ -1695,7 +1781,7 @@ void Settings::setPressureMultiplier(double multiplier) {
     }
 
     this->pressureMultiplier = multiplier;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getScrollbarHideType() const -> ScrollbarHideType { return this->scrollbarHideType; }
@@ -1707,7 +1793,7 @@ void Settings::setScrollbarHideType(ScrollbarHideType type) {
 
     this->scrollbarHideType = type;
 
-    save();
+    scheduleSave();
 }
 
 auto Settings::isAutoloadMostRecent() const -> bool { return this->autoloadMostRecent; }
@@ -1717,7 +1803,7 @@ void Settings::setAutoloadMostRecent(bool load) {
         return;
     }
     this->autoloadMostRecent = load;
-    save();
+    scheduleSave();
 }
 
 auto Settings::isAutoloadPdfXoj() const -> bool { return this->autoloadPdfXoj; }
@@ -1727,7 +1813,7 @@ void Settings::setAutoloadPdfXoj(bool load) {
         return;
     }
     this->autoloadPdfXoj = load;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getDefaultSaveName() const -> std::u8string const& { return this->defaultSaveName; }
@@ -1739,7 +1825,7 @@ void Settings::setDefaultSaveName(const std::u8string& name) {
 
     this->defaultSaveName = name;
 
-    save();
+    scheduleSave();
 }
 
 auto Settings::getDefaultPdfExportName() const -> std::u8string const& { return this->defaultPdfExportName; }
@@ -1751,7 +1837,7 @@ void Settings::setDefaultPdfExportName(const std::u8string& name) {
 
     this->defaultPdfExportName = name;
 
-    save();
+    scheduleSave();
 }
 
 auto Settings::getPageTemplateSettings() const -> PageTemplateSettings const& { return this->pageTemplateSettings; }
@@ -1763,7 +1849,7 @@ void Settings::setPageTemplateSettings(const PageTemplateSettings& newSettings) 
 
     this->pageTemplateSettings = newSettings;
 
-    save();
+    scheduleSave();
 }
 
 auto Settings::getSizeUnit() const -> string const& { return sizeUnit; }
@@ -1775,7 +1861,7 @@ void Settings::setSizeUnit(const string& sizeUnit) {
 
     this->sizeUnit = sizeUnit;
 
-    save();
+    scheduleSave();
 }
 
 /**
@@ -1810,7 +1896,7 @@ void Settings::setShowPairedPages(bool showPairedPages) {
     }
 
     this->showPairedPages = showPairedPages;
-    save();
+    scheduleSave();
 }
 
 auto Settings::isShowPairedPages() const -> bool { return this->showPairedPages; }
@@ -1821,7 +1907,7 @@ void Settings::setShowPageShadow(bool showPageShadow) {
     }
 
     this->showPageShadow = showPageShadow;
-    save();
+    scheduleSave();
 }
 
 auto Settings::isShowPageShadow() const -> bool { return this->showPageShadow; }
@@ -1834,7 +1920,7 @@ void Settings::setPresentationMode(bool presentationMode) {
         this->activeViewMode = PresetViewModeIds::VIEW_MODE_PRESENTATION;
     }
     this->presentationMode = presentationMode;
-    save();
+    scheduleSave();
 }
 
 auto Settings::isPresentationMode() const -> bool {
@@ -1847,7 +1933,7 @@ void Settings::setPressureSensitivity(gboolean presureSensitivity) {
     }
     this->pressureSensitivity = presureSensitivity;
 
-    save();
+    scheduleSave();
 }
 
 void Settings::setPairsOffset(int numOffset) {
@@ -1856,7 +1942,7 @@ void Settings::setPairsOffset(int numOffset) {
     }
 
     this->numPairsOffset = numOffset;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getPairsOffset() const -> int { return this->numPairsOffset; }
@@ -1867,7 +1953,7 @@ void Settings::setEmptyLastPageAppend(EmptyLastPageAppendType emptyLastPageAppen
     }
 
     this->emptyLastPageAppend = emptyLastPageAppend;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getEmptyLastPageAppend() const -> EmptyLastPageAppendType { return this->emptyLastPageAppend; }
@@ -1878,7 +1964,7 @@ void Settings::setViewColumns(int numColumns) {
     }
 
     this->numColumns = numColumns;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getViewColumns() const -> int { return this->numColumns; }
@@ -1890,7 +1976,7 @@ void Settings::setViewRows(int numRows) {
     }
 
     this->numRows = numRows;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getViewRows() const -> int { return this->numRows; }
@@ -1901,7 +1987,7 @@ void Settings::setViewFixedRows(bool viewFixedRows) {
     }
 
     this->viewFixedRows = viewFixedRows;
-    save();
+    scheduleSave();
 }
 
 auto Settings::isViewFixedRows() const -> bool { return this->viewFixedRows; }
@@ -1912,7 +1998,7 @@ void Settings::setViewLayoutVert(bool vert) {
     }
 
     this->layoutVertical = vert;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getViewLayoutVert() const -> bool { return this->layoutVertical; }
@@ -1923,7 +2009,7 @@ void Settings::setViewLayoutR2L(bool r2l) {
     }
 
     this->layoutRightToLeft = r2l;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getViewLayoutR2L() const -> bool { return this->layoutRightToLeft; }
@@ -1934,21 +2020,21 @@ void Settings::setViewLayoutB2T(bool b2t) {
     }
 
     this->layoutBottomToTop = b2t;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getViewLayoutB2T() const -> bool { return this->layoutBottomToTop; }
 
 void Settings::setLastSavePath(fs::path p) {
     this->lastSavePath = std::move(p);
-    save();
+    scheduleSave();
 }
 
 auto Settings::getLastSavePath() const -> fs::path const& { return this->lastSavePath; }
 
 void Settings::setLastOpenPath(fs::path p) {
     this->lastOpenPath = std::move(p);
-    save();
+    scheduleSave();
 }
 
 auto Settings::getLastOpenPath() const -> fs::path const& { return this->lastOpenPath; }
@@ -1958,7 +2044,7 @@ void Settings::setLastImagePath(const fs::path& path) {
         return;
     }
     this->lastImagePath = path;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getLastImagePath() const -> fs::path const& { return this->lastImagePath; }
@@ -1968,7 +2054,7 @@ void Settings::setZoomStep(double zoomStep) {
         return;
     }
     this->zoomStep = zoomStep;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getZoomStep() const -> double { return this->zoomStep; }
@@ -1978,7 +2064,7 @@ void Settings::setZoomStepScroll(double zoomStepScroll) {
         return;
     }
     this->zoomStepScroll = zoomStepScroll;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getZoomStepScroll() const -> double { return this->zoomStepScroll; }
@@ -1990,7 +2076,7 @@ void Settings::setForceZoomToFitOnLoad(bool force) {
 
     this->forceZoomToFitOnLoad = force;
 
-    save();
+    scheduleSave();
 }
 
 auto Settings::getForceZoomToFitOnLoad() const -> bool { return this->forceZoomToFitOnLoad; }
@@ -2000,7 +2086,7 @@ void Settings::setEdgePanSpeed(double speed) {
         return;
     }
     this->edgePanSpeed = speed;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getEdgePanSpeed() const -> double { return this->edgePanSpeed; }
@@ -2010,7 +2096,7 @@ void Settings::setEdgePanMaxMult(double maxMult) {
         return;
     }
     this->edgePanMaxMult = maxMult;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getEdgePanMaxMult() const -> double { return this->edgePanMaxMult; }
@@ -2020,7 +2106,7 @@ void Settings::setDisplayDpi(int dpi) {
         return;
     }
     this->displayDpi = dpi;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getDisplayDpi() const -> int { return this->displayDpi; }
@@ -2030,7 +2116,7 @@ void Settings::setAreStockIconsUsed(bool use) {
         return;
     }
     this->useStockIcons = use;
-    save();
+    scheduleSave();
 }
 
 auto Settings::areStockIconsUsed() const -> bool { return this->useStockIcons; }
@@ -2044,7 +2130,7 @@ void Settings::setSidebarVisible(bool visible) {
         return;
     }
     this->showSidebar = visible;
-    save();
+    scheduleSave();
 }
 
 auto Settings::isToolbarVisible() const -> bool { return this->showToolbar; }
@@ -2054,7 +2140,7 @@ void Settings::setToolbarVisible(bool visible) {
         return;
     }
     this->showToolbar = visible;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getSidebarWidth() const -> int { return this->sidebarWidth; }
@@ -2066,14 +2152,14 @@ void Settings::setSidebarWidth(int width) {
         return;
     }
     this->sidebarWidth = width;
-    save();
+    scheduleSave();
 }
 
 void Settings::setMainWndSize(int width, int height) {
     this->mainWndWidth = width;
     this->mainWndHeight = height;
 
-    save();
+    scheduleSave();
 }
 
 auto Settings::getMainWndWidth() const -> int { return this->mainWndWidth; }
@@ -2087,7 +2173,7 @@ void Settings::setMainWndMaximized(bool max) {
         return;
     }
     this->maximized = max;
-    save();
+    scheduleSave();
 }
 
 void Settings::setSelectedToolbar(const string& name) {
@@ -2095,14 +2181,14 @@ void Settings::setSelectedToolbar(const string& name) {
         return;
     }
     this->selectedToolbar = name;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getSelectedToolbar() const -> string const& { return this->selectedToolbar; }
 
 auto Settings::getCustomElement(const string& name) -> SElement& { return this->data[name]; }
 
-void Settings::customSettingsChanged() { save(); }
+void Settings::customSettingsChanged() { scheduleSave(); }
 
 auto Settings::getButtonConfig(unsigned int id) -> ButtonConfig* {
     if (id >= this->buttonConfig.size()) {
@@ -2117,7 +2203,7 @@ void Settings::setViewMode(ViewModeId mode, ViewMode viewMode) {
         return;
     }
     this->viewModes.at(mode) = viewMode;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getTouchZoomStartThreshold() const -> double { return this->touchZoomStartThreshold; }
@@ -2127,7 +2213,7 @@ void Settings::setTouchZoomStartThreshold(double threshold) {
     }
 
     this->touchZoomStartThreshold = threshold;
-    save();
+    scheduleSave();
 }
 
 
@@ -2138,7 +2224,7 @@ void Settings::setPDFPageRerenderThreshold(double threshold) {
     }
 
     this->pageRerenderThreshold = threshold;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getPdfPageCacheSize() const -> int { return this->pdfPageCacheSize; }
@@ -2148,7 +2234,7 @@ void Settings::setPdfPageCacheSize(int size) {
         return;
     }
     this->pdfPageCacheSize = size;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getPreloadPagesBefore() const -> unsigned int { return this->preloadPagesBefore; }
@@ -2158,7 +2244,7 @@ void Settings::setPreloadPagesBefore(unsigned int n) {
         return;
     }
     this->preloadPagesBefore = n;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getPreloadPagesAfter() const -> unsigned int { return this->preloadPagesAfter; }
@@ -2168,7 +2254,7 @@ void Settings::setPreloadPagesAfter(unsigned int n) {
         return;
     }
     this->preloadPagesAfter = n;
-    save();
+    scheduleSave();
 }
 
 auto Settings::isEagerPageCleanup() const -> bool { return this->eagerPageCleanup; }
@@ -2178,7 +2264,7 @@ void Settings::setEagerPageCleanup(bool b) {
         return;
     }
     this->eagerPageCleanup = b;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getBorderColor() const -> Color { return this->selectionBorderColor; }
@@ -2188,7 +2274,7 @@ void Settings::setBorderColor(Color color) {
         return;
     }
     this->selectionBorderColor = color;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getSelectionColor() const -> Color { return this->selectionMarkerColor; }
@@ -2198,7 +2284,7 @@ void Settings::setSelectionColor(Color color) {
         return;
     }
     this->selectionMarkerColor = color;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getActiveSelectionColor() const -> Color { return this->activeSelectionColor; }
@@ -2208,7 +2294,7 @@ void Settings::setActiveSelectionColor(Color color) {
         return;
     }
     this->activeSelectionColor = color;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getRecolorParameters() const -> const RecolorParameters& { return this->recolorParameters; }
@@ -2218,7 +2304,7 @@ void Settings::setRecolorParameters(RecolorParameters&& recolor) {
         return;
     }
     this->recolorParameters = recolor;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getBackgroundColor() const -> Color { return this->backgroundColor; }
@@ -2228,14 +2314,14 @@ void Settings::setBackgroundColor(Color color) {
         return;
     }
     this->backgroundColor = color;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getFont() -> XojFont& { return this->font; }
 
 void Settings::setFont(const XojFont& font) {
     this->font = font;
-    save();
+    scheduleSave();
 }
 
 #ifdef ENABLE_AUDIO
@@ -2248,7 +2334,7 @@ void Settings::setAudioFolder(fs::path audioFolder) {
 
     this->audioFolder = std::move(audioFolder);
 
-    save();
+    scheduleSave();
 }
 
 auto Settings::getAudioInputDevice() const -> PaDeviceIndex { return this->audioInputDevice; }
@@ -2258,7 +2344,7 @@ void Settings::setAudioInputDevice(PaDeviceIndex deviceIndex) {
         return;
     }
     this->audioInputDevice = deviceIndex;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getAudioOutputDevice() const -> PaDeviceIndex { return this->audioOutputDevice; }
@@ -2268,7 +2354,7 @@ void Settings::setAudioOutputDevice(PaDeviceIndex deviceIndex) {
         return;
     }
     this->audioOutputDevice = deviceIndex;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getAudioSampleRate() const -> double { return this->audioSampleRate; }
@@ -2278,7 +2364,7 @@ void Settings::setAudioSampleRate(double sampleRate) {
         return;
     }
     this->audioSampleRate = sampleRate;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getAudioGain() const -> double { return this->audioGain; }
@@ -2288,7 +2374,7 @@ void Settings::setAudioGain(double gain) {
         return;
     }
     this->audioGain = gain;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getDefaultSeekTime() const -> unsigned int { return this->defaultSeekTime; }
@@ -2298,7 +2384,7 @@ void Settings::setDefaultSeekTime(unsigned int t) {
         return;
     }
     this->defaultSeekTime = t;
-    save();
+    scheduleSave();
 }
 #endif
 
@@ -2309,7 +2395,7 @@ void Settings::setPluginEnabled(const string& pluginEnabled) {
         return;
     }
     this->pluginEnabled = pluginEnabled;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getPluginDisabled() const -> string const& { return this->pluginDisabled; }
@@ -2319,7 +2405,7 @@ void Settings::setPluginDisabled(const string& pluginDisabled) {
         return;
     }
     this->pluginDisabled = pluginDisabled;
-    save();
+    scheduleSave();
 }
 
 
@@ -2361,7 +2447,7 @@ void Settings::setIgnoredStylusEvents(int numEvents) {
         return;
     }
     this->numIgnoredStylusEvents = std::max<int>(numEvents, 0);
-    save();
+    scheduleSave();
 }
 
 auto Settings::getIgnoredStylusEvents() const -> int { return this->numIgnoredStylusEvents; }
@@ -2371,7 +2457,7 @@ void Settings::setInputSystemTPCButtonEnabled(bool tpcButtonEnabled) {
         return;
     }
     this->inputSystemTPCButton = tpcButtonEnabled;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getInputSystemTPCButtonEnabled() const -> bool { return this->inputSystemTPCButton; }
@@ -2381,13 +2467,20 @@ void Settings::setInputSystemDrawOutsideWindowEnabled(bool drawOutsideWindowEnab
         return;
     }
     this->inputSystemDrawOutsideWindow = drawOutsideWindowEnabled;
-    save();
+    scheduleSave();
 }
 
 auto Settings::getInputSystemDrawOutsideWindowEnabled() const -> bool { return this->inputSystemDrawOutsideWindow; }
 
 void Settings::setDeviceClassForDevice(GdkDevice* device, InputDeviceTypeOption deviceClass) {
-    this->setDeviceClassForDevice(gdk_device_get_name(device), gdk_device_get_source(device), deviceClass);
+    if (!device) {
+        return;
+    }
+    const char* name = gdk_device_get_name(device);
+    if (!name) {
+        return;
+    }
+    this->setDeviceClassForDevice(name, gdk_device_get_source(device), deviceClass);
 }
 
 void Settings::setDeviceClassForDevice(const string& deviceName, GdkInputSource deviceSource,
@@ -2416,7 +2509,11 @@ auto Settings::getKnownInputDevices() const -> std::vector<InputDevice> {
 }
 
 auto Settings::getDeviceClassForDevice(GdkDevice* device) const -> InputDeviceTypeOption {
-    return this->getDeviceClassForDevice(gdk_device_get_name(device), gdk_device_get_source(device));
+    if (!device) {
+        return InputDeviceTypeOption::Disabled;
+    }
+    const char* name = gdk_device_get_name(device);
+    return this->getDeviceClassForDevice(name ? name : "", gdk_device_get_source(device));
 }
 
 auto Settings::getDeviceClassForDevice(const string& deviceName, GdkInputSource deviceSource) const
@@ -2457,7 +2554,7 @@ void Settings::setScrollbarFadeoutDisabled(bool disable) {
         return;
     }
     disableScrollbarFadeout = disable;
-    save();
+    scheduleSave();
 }
 
 auto Settings::isAudioDisabled() const -> bool { return disableAudio; }
@@ -2467,7 +2564,7 @@ void Settings::setAudioDisabled(bool disable) {
         return;
     }
     disableAudio = disable;
-    save();
+    scheduleSave();
 }
 
 //////////////////////////////////////////////////
@@ -2617,49 +2714,49 @@ void Settings::setStabilizerCuspDetection(bool cuspDetection) {
         return;
     }
     stabilizerCuspDetection = cuspDetection;
-    save();
+    scheduleSave();
 }
 void Settings::setStabilizerFinalizeStroke(bool finalizeStroke) {
     if (stabilizerFinalizeStroke == finalizeStroke) {
         return;
     }
     stabilizerFinalizeStroke = finalizeStroke;
-    save();
+    scheduleSave();
 }
 void Settings::setStabilizerBuffersize(size_t buffersize) {
     if (stabilizerBuffersize == buffersize) {
         return;
     }
     stabilizerBuffersize = buffersize;
-    save();
+    scheduleSave();
 }
 void Settings::setStabilizerDeadzoneRadius(double deadzoneRadius) {
     if (stabilizerDeadzoneRadius == deadzoneRadius) {
         return;
     }
     stabilizerDeadzoneRadius = deadzoneRadius;
-    save();
+    scheduleSave();
 }
 void Settings::setStabilizerDrag(double drag) {
     if (stabilizerDrag == drag) {
         return;
     }
     stabilizerDrag = drag;
-    save();
+    scheduleSave();
 }
 void Settings::setStabilizerMass(double mass) {
     if (stabilizerMass == mass) {
         return;
     }
     stabilizerMass = mass;
-    save();
+    scheduleSave();
 }
 void Settings::setStabilizerSigma(double sigma) {
     if (stabilizerSigma == sigma) {
         return;
     }
     stabilizerSigma = sigma;
-    save();
+    scheduleSave();
 }
 void Settings::setStabilizerAveragingMethod(StrokeStabilizer::AveragingMethod averagingMethod) {
     const StrokeStabilizer::AveragingMethod method =
@@ -2669,7 +2766,7 @@ void Settings::setStabilizerAveragingMethod(StrokeStabilizer::AveragingMethod av
         return;
     }
     stabilizerAveragingMethod = method;
-    save();
+    scheduleSave();
 }
 void Settings::setStabilizerPreprocessor(StrokeStabilizer::Preprocessor preprocessor) {
     const StrokeStabilizer::Preprocessor p =
@@ -2679,13 +2776,19 @@ void Settings::setStabilizerPreprocessor(StrokeStabilizer::Preprocessor preproce
         return;
     }
     stabilizerPreprocessor = p;
-    save();
+    scheduleSave();
 }
 
 
 auto Settings::getColorPaletteSetting() -> fs::path const& { return this->colorPaletteSetting; }
 
-void Settings::setColorPaletteSetting(fs::path palettePath) { this->colorPaletteSetting = palettePath; }
+void Settings::setColorPaletteSetting(fs::path palettePath) {
+    if (this->colorPaletteSetting == palettePath) {
+        return;
+    }
+    this->colorPaletteSetting = std::move(palettePath);
+    scheduleSave();
+}
 
 
 void Settings::setUseSpacesAsTab(bool useSpaces) { this->useSpacesForTab = useSpaces; }
@@ -2703,7 +2806,7 @@ void Settings::setNumberOfSpacesForTab(unsigned int numberOfSpaces) {
         numberOfSpaces = 4;
     }
     this->numberOfSpacesForTab = numberOfSpaces;
-    save();
+    scheduleSave();
 }
 
 unsigned int Settings::getNumberOfSpacesForTab() const { return this->numberOfSpacesForTab; }
@@ -2713,7 +2816,7 @@ void Settings::setLaserPointerFadeOutTime(unsigned int timeInMs) {
         return;
     }
     this->laserPointerFadeOutTime = timeInMs;
-    save();
+    scheduleSave();
 }
 
 unsigned int Settings::getLaserPointerFadeOutTime() const { return this->laserPointerFadeOutTime; }
