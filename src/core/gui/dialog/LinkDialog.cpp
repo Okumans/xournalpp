@@ -263,7 +263,8 @@ void LinkDialog::urlPrefixChanged(AdwComboRow* eventSource) {
         default:
             break;
     }
-    adw_preferences_group_set_description(this->destinationGroup, FC(_F("For example: {1}") % example));
+    const std::string desc = FS(_F("For example: {1}") % example);
+    adw_preferences_group_set_description(this->destinationGroup, desc.c_str());
 }
 
 URLPrefix LinkDialog::identifyAndShortenURL(std::string& url) {

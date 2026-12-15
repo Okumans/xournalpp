@@ -26,6 +26,12 @@
 
 namespace {
 
+struct ErrorDialogHandlerRegistrar {
+    ErrorDialogHandlerRegistrar() {
+        Util::setErrorDialogHandler(+[](const std::string& msg) { XojMsgBox::showErrorToUser(nullptr, msg); });
+    }
+} errorDialogHandlerRegistrar;
+
 GtkWindow* defaultWindow = nullptr;  ///< Cleared automatically when the window is destroyed (weak pointer)
 
 int parseResponseId(const char* response) {
@@ -137,6 +143,7 @@ XojMsgBox::~XojMsgBox() {
  * Set window for messages without window
  */
 void XojMsgBox::setDefaultWindow(GtkWindow* win) {
+    Util::setErrorDialogHandler(+[](const std::string& msg) { XojMsgBox::showErrorToUser(nullptr, msg); });
     if (defaultWindow) {
         g_object_remove_weak_pointer(G_OBJECT(defaultWindow), reinterpret_cast<gpointer*>(&defaultWindow));
     }

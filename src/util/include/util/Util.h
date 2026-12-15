@@ -18,16 +18,12 @@
 #include <type_traits>  // for decay_t, is_convertible_v
 #include <typeinfo>     // for typeid
 #include <utility>
+#include <vector>       // for vector
 
-#include <cairo.h>    // for cairo_t
-#include <glib.h>     // for G_PRIORITY_DEFAULT_IDLE, gboolean, gchar, gint
-#include <gtk/gtk.h>  // for GtkWidget
+#include <cairo.h>  // for cairo_t, cairo_set_dash
+#include <glib.h>   // for G_PRIORITY_DEFAULT_IDLE, gboolean, gchar, gint
 
-#include "config-features.h"
-#ifdef ENABLE_CPPTRACE
-#include <cpptrace/cpptrace.hpp>
-#endif
-
+#include "util/Stacktrace.h"
 #include "util/glib_casts.h"
 
 #include "Point.h"
@@ -48,6 +44,10 @@ auto getPid() -> PID;
  * Wrap the system call to redirect errors to a dialog
  */
 void systemWithMessage(const char* command);
+
+using ErrorDialogHandler = void (*)(const std::string& msg);
+void setErrorDialogHandler(ErrorDialogHandler handler);
+void showErrorDialog(const std::string& msg);
 
 /**
  * Check if currently running in a Flatpak sandbox
@@ -74,7 +74,9 @@ void execInUiThread(Fun&& callback, gint priority = G_PRIORITY_DEFAULT_IDLE) {
     }
 }
 
-void cairo_set_dash_from_vector(cairo_t* cr, const std::vector<double>& dashes, double offset);
+inline void cairo_set_dash_from_vector(cairo_t* cr, const std::vector<double>& dashes, double offset) {
+    cairo_set_dash(cr, dashes.data(), static_cast<int>(dashes.size()), offset);
+}
 
 /**
  * Format coordinates to use 8 digits of precision https://m.xkcd.com/2170/
@@ -91,13 +93,7 @@ constexpr const auto DPI_NORMALIZATION_FACTOR = 72.0;
  */
 template <typename T>
 std::string demangledTypeName() {
-    const auto mangledName = typeid(T).name();
-#ifdef ENABLE_CPPTRACE
-    return cpptrace::demangle(mangledName);
-#else
-    // Cannot demangle name, but it might still be readable or not mangled in the first place
-    return mangledName;
-#endif
+    return Stacktrace::demangle(typeid(T).name());
 }
 
 }  // namespace Util

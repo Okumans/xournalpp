@@ -41,6 +41,18 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # enable clang tidy to use correct includes
 set_directory_properties(PROPERTIES EP_BASE "${PROJECT_BINARY_DIR}/external")
 
+option(ENABLE_LTO "Enable Link-Time Optimization (IPO)" OFF)
+if (ENABLE_LTO)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT _LTO_SUPPORTED OUTPUT _LTO_ERROR)
+    if (_LTO_SUPPORTED)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
+        message(STATUS "Link-Time Optimization (IPO) enabled")
+    else()
+        message(WARNING "ENABLE_LTO is ON, but IPO is not supported: ${_LTO_ERROR}")
+    endif()
+endif()
+
 add_definitions(-D_USE_MATH_DEFINES)
 add_definitions(-DGDK_DISABLE_DEPRECATED -DGTK_DISABLE_DEPRECATED)
 
@@ -162,6 +174,7 @@ if (ENABLE_PROFILING)
 endif (ENABLE_PROFILING)
 
 pkg_check_modules(ExternalModules REQUIRED IMPORTED_TARGET ${pkg-module-spec})
+pkg_check_modules(ThumbnailerModules REQUIRED IMPORTED_TARGET "glib-2.0 >= 2.74.0" "libzip >= 1.0.1" "librsvg-2.0 >= 2.46" "cairo")
 
 find_package(ZLIB REQUIRED)
 find_package(Threads REQUIRED)
@@ -285,9 +298,6 @@ target_compile_definitions(external_modules INTERFACE
         GLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_74
         GDK_VERSION_MIN_REQUIRED=GDK_VERSION_4_10
         ADW_VERSION_MIN_REQUIRED=ADW_VERSION_1_4
-        )
-target_link_options(external_modules INTERFACE
-        $<$<AND:$<NOT:$<PLATFORM_ID:Windows>>,$<OR:$<CXX_COMPILER_ID:Clang>,$<CXX_COMPILER_ID:GNU>>>:-rdynamic>
         )
 add_library(xoj::external_modules ALIAS external_modules)
 
@@ -470,6 +480,7 @@ Configuration:
     Compiler:                   ${CMAKE_CXX_COMPILER}
     X11 support enabled:        ${X11_FOUND}
     GTEST enabled:              ${ENABLE_GTEST}
+    LTO enabled:                ${ENABLE_LTO}
     GCOV enabled:               ${DEV_ENABLE_GCOV}
     Profiling enabled:          ${ENABLE_PROFILING}
 ")

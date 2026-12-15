@@ -1,6 +1,7 @@
 #include "util/GtkUtil.h"
 
 #include <algorithm>
+#include <limits>
 #include <string>
 #include <string_view>
 
@@ -192,13 +193,33 @@ xoj::util::GObjectSPtr<GdkTexture> cairoSurfaceToGdkTexture(cairo_surface_t* sur
     const int stride = cairo_image_surface_get_stride(src);
     const unsigned char* data = cairo_image_surface_get_data(src);
 
-    if (width <= 0 || height <= 0 || stride <= 0 || !data) {
+    if (width <= 0 || height <= 0 || stride < width * 4 || !data) {
+        return {};
+    }
+    if (static_cast<gsize>(stride) > std::numeric_limits<gsize>::max() / static_cast<gsize>(height)) {
         return {};
     }
 
+#if G_BYTE_ORDER == G_LITTLE_ENDIAN
+    constexpr GdkMemoryFormat CAIRO_ARGB32_GDK_FORMAT = GDK_MEMORY_B8G8R8A8_PREMULTIPLIED;
+#elif G_BYTE_ORDER == G_BIG_ENDIAN
+    constexpr GdkMemoryFormat CAIRO_ARGB32_GDK_FORMAT = GDK_MEMORY_A8R8G8B8_PREMULTIPLIED;
+#else
+    constexpr GdkMemoryFormat CAIRO_ARGB32_GDK_FORMAT = GDK_MEMORY_DEFAULT;
+#endif
+
     const gsize byteCount = static_cast<gsize>(stride) * static_cast<gsize>(height);
-    GBytes* bytes = g_bytes_new(data, byteCount);
-    GdkTexture* texture = gdk_memory_texture_new(width, height, GDK_MEMORY_DEFAULT, bytes, static_cast<gsize>(stride));
+    GBytes* bytes = nullptr;
+    if (converted) {
+        // `converted` was newly allocated just for this texture; hand ownership directly to GBytes without a 2nd copy.
+        bytes = g_bytes_new_with_free_func(
+                data, byteCount, +[](gpointer surf) { cairo_surface_destroy(static_cast<cairo_surface_t*>(surf)); },
+                converted.release());
+    } else {
+        bytes = g_bytes_new(data, byteCount);
+    }
+    GdkTexture* texture =
+            gdk_memory_texture_new(width, height, CAIRO_ARGB32_GDK_FORMAT, bytes, static_cast<gsize>(stride));
     g_bytes_unref(bytes);
 
     return xoj::util::GObjectSPtr<GdkTexture>(texture, xoj::util::adopt);

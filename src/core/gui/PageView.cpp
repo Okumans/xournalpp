@@ -1695,7 +1695,8 @@ void followPdfLink(Control* control, const LinkDestination& dest) {
     const size_t target = doc->findPdfPage(pdfPage);
     doc->unlock_shared();
     if (win && win->getToastOverlay() && target != npos && target != before) {
-        AdwToast* toast = adw_toast_new(FC(_F("Page {1}") % static_cast<int64_t>(target + 1)));
+        const std::string toastTitle = FS(_F("Page {1}") % static_cast<int64_t>(target + 1));
+        AdwToast* toast = adw_toast_new(toastTitle.c_str());
         adw_toast_set_button_label(toast, _("Back"));
         adw_toast_set_action_name(toast, (std::string("win.") + Action_toString(Action::NAVIGATE_BACK)).c_str());
         adw_toast_set_timeout(toast, 4);

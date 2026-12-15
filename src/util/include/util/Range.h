@@ -14,11 +14,11 @@
 #include <algorithm>
 #include <limits>
 
+#include "util/Point.h"
+
 namespace xoj::util {
 template <typename Float>
 class Rectangle;
-template <typename Float>
-struct Point;
 };
 
 class Range final {
@@ -36,7 +36,7 @@ public:
         this->minY = std::min(this->minY, y);
         this->maxY = std::max(this->maxY, y);
     }
-    void addPoint(const xoj::util::Point<double>& p);
+    constexpr void addPoint(const xoj::util::Point<double>& p) { addPoint(p.x, p.y); }
 
     [[nodiscard]] constexpr Range unite(const Range& o) const {
         return Range(std::min(minX, o.minX), std::min(minY, o.minY), std::max(maxX, o.maxX), std::max(maxY, o.maxY));

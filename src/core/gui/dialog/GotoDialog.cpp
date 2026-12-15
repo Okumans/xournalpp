@@ -21,7 +21,8 @@ GotoDialog::GotoDialog(GladeSearchpath* gladeSearchPath, size_t initialPage, siz
     this->spinRow = ADW_SPIN_ROW(builder.get("spinPage"));
     adw_spin_row_set_range(this->spinRow, 1, static_cast<double>(maxPage));
     adw_spin_row_set_value(this->spinRow, static_cast<double>(initialPage + 1));
-    adw_action_row_set_subtitle(ADW_ACTION_ROW(this->spinRow), FC(_F("1 to {1}") % maxPage));
+    const std::string spinSubtitle = FS(_F("1 to {1}") % maxPage);
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(this->spinRow), spinSubtitle.c_str());
 
     // Focus the number with its content selected, so typing replaces it
     gtk_window_set_focus(this->window.get(), GTK_WIDGET(this->spinRow));

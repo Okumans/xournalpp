@@ -65,7 +65,8 @@ PdfPagesDialog::PdfPagesDialog(GladeSearchpath* gladeSearchPath, Document* doc, 
         } else if (unused == 1) {
             adw_action_row_set_subtitle(ADW_ACTION_ROW(row), _("One page is not used yet"));
         } else {
-            adw_action_row_set_subtitle(ADW_ACTION_ROW(row), FC(_F("{1} pages are not used yet") % unused));
+            const std::string unusedSubtitle = FS(_F("{1} pages are not used yet") % unused);
+            adw_action_row_set_subtitle(ADW_ACTION_ROW(row), unusedSubtitle.c_str());
         }
         gtk_list_box_append(GTK_LIST_BOX(list), row);
         gtk_box_append(optionsBox, list);

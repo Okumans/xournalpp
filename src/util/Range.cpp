@@ -5,8 +5,6 @@
 
 Range::Range(const xoj::util::Rectangle<double>& r): minX(r.x), minY(r.y), maxX(r.x + r.width), maxY(r.y + r.height) {}
 
-void Range::addPoint(const xoj::util::Point<double>& p) { addPoint(p.x, p.y); }
-
 bool Range::contains(const xoj::util::Rectangle<double>& r) const {
     if (!isValid() || r.width < 0.0 || r.height < 0.0) {
         return false;

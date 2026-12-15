@@ -351,7 +351,7 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
         } catch (const std::exception& e) {
             XojMsgBox::showErrorToUser(
                     GTK_WINDOW(win->getWindow()),
-                    FC(_F("Initialization of audio devices failed. You can disable audio support in Settings->Audio") %
+                    FS(_F("Initialization of audio devices failed. You can disable audio support in Settings->Audio") %
                        e.what()));
         }
     }
@@ -917,7 +917,7 @@ void Control::askInsertPdfPage(size_t pdfPage) {
                                                   std::string(" → ") + _("With PDF background"));
 
     XojMsgBox::askQuestion(this->getGtkWindow(),
-                           FC(_F("Your current document does not contain PDF Page no {1}\n"
+                           FS(_F("Your current document does not contain PDF Page no {1}\n"
                                  "Would you like to insert this page?\n\n"
                                  "Tip: You can select {2} to insert a PDF page.") %
                               static_cast<int64_t>(pdfPage + 1) % pathToMenuEntry),

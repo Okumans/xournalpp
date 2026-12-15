@@ -776,7 +776,8 @@ static void addStrokeHelper(lua_State* L, std::unique_ptr<Stroke> stroke) {
         color = tool.getColor();
     } else {
         if (!(strcmp("pen", tool) == 0)) {
-            g_warning("%s", FC(_F("Unknown stroke type: \"{1}\", defaulting to pen") % tool));
+            const std::string msg = FS(_F("Unknown stroke type: \"{1}\", defaulting to pen") % tool);
+            g_warning("%s", msg.c_str());
         }
         stroke->setToolType(StrokeTool::PEN);
 

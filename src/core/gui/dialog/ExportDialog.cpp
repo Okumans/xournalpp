@@ -42,10 +42,10 @@ ExportDialog::ExportDialog(GladeSearchpath* gladeSearchPath, size_t currentPage,
         currentPage(currentPage), pageCount(pageCount), builder(gladeSearchPath, UI_FILE), callbackFun(callbackFun) {
     window.reset(GTK_WINDOW(builder.get(UI_DIALOG_NAME)));
 
-    adw_action_row_set_subtitle(ADW_ACTION_ROW(builder.get("rowRangeAll")),
-                                FC(_F("Pages 1 to {1}") % pageCount));
-    adw_action_row_set_subtitle(ADW_ACTION_ROW(builder.get("rowRangeCurrent")),
-                                FC(_F("Page {1}") % currentPage));
+    const std::string allPagesSubtitle = FS(_F("Pages 1 to {1}") % pageCount);
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(builder.get("rowRangeAll")), allPagesSubtitle.c_str());
+    const std::string currentPageSubtitle = FS(_F("Page {1}") % currentPage);
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(builder.get("rowRangeCurrent")), currentPageSubtitle.c_str());
 
     auto visibilityCb = +[](GObject* dd, GParamSpec*, ExportDialog* self) {
         auto fmt = readFormat(ADW_COMBO_ROW(dd));
@@ -143,8 +143,8 @@ void ExportDialog::updateRange() {
 
     if (valid) {
         gtk_widget_remove_css_class(txtPages, "error");
-        adw_preferences_group_set_description(ADW_PREFERENCES_GROUP(groupPages),
-                                              FC(_F("Pages to export: {1} of {2}") % count % pageCount));
+        const std::string exportDesc = FS(_F("Pages to export: {1} of {2}") % count % pageCount);
+        adw_preferences_group_set_description(ADW_PREFERENCES_GROUP(groupPages), exportDesc.c_str());
     } else {
         gtk_widget_add_css_class(txtPages, "error");
         adw_preferences_group_set_description(ADW_PREFERENCES_GROUP(groupPages),
