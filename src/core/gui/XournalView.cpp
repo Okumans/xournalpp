@@ -548,7 +548,7 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
 
 
     if (keyval == GDK_KEY_Up || keyval == GDK_KEY_k || keyval == GDK_KEY_K) {
-        if (control->getSettings()->isPresentationMode()) {
+        if (layout->isPresentationMode()) {
             control->getScrollHandler()->goToPreviousPage();
             return true;
         }
@@ -564,7 +564,7 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
     }
 
     if (keyval == GDK_KEY_Down || keyval == GDK_KEY_j || keyval == GDK_KEY_J) {
-        if (control->getSettings()->isPresentationMode()) {
+        if (layout->isPresentationMode()) {
             control->getScrollHandler()->goToNextPage();
             return true;
         }
@@ -585,7 +585,7 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             return true;
         }
         if (!state) {
-            if (control->getSettings()->isPresentationMode()) {
+            if (layout->isPresentationMode()) {
                 control->getScrollHandler()->goToPreviousPage();
             } else {
                 layout->scrollRelative(-scrollKeySize, 0);
@@ -601,7 +601,7 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
         }
 
         if (!state) {
-            if (control->getSettings()->isPresentationMode()) {
+            if (layout->isPresentationMode()) {
                 control->getScrollHandler()->goToNextPage();
             } else {
                 layout->scrollRelative(scrollKeySize, 0);
@@ -734,6 +734,14 @@ void XournalView::pageSelected(size_t page) {
 
     control->updateBackgroundSizeButton();
 
+    if (auto* layout = this->getLayout(); layout && layout->isPresentationMode() && page != npos &&
+        page < viewPages.size() && layout->getPresentedPage() != page) {
+        layout->setPresentedPage(page);
+        if (auto* zoom = control->getZoomControl(); zoom && zoom->isZoomPresentationMode()) {
+            zoom->updateZoomPresentationValue(page);
+        }
+    }
+
     // Keep pages entering the viewport responsive. Defer surrounding preloads until scrolling settles so the
     // background renderer does not spend the scroll burst on pages which are already stale.
     this->scrollChanged();
@@ -742,13 +750,20 @@ void XournalView::pageSelected(size_t page) {
 auto XournalView::getControl() const -> Control* { return control; }
 
 void XournalView::scrollTo(size_t pageNo, XojPdfRectangle rect) {
-    double zoom = getZoom();
     if (pageNo >= this->viewPages.size()) {
         return;
     }
 
-    // Make sure it is visible
     Layout* layout = this->getLayout();
+    const bool presentationMode = layout->isPresentationMode();
+    if (presentationMode) {
+        // Update the single-page LayoutMapper and presentation zoom to pageNo before reading geometry.
+        control->firePageSelected(pageNo);
+    }
+
+    double zoom = getZoom();
+
+    // Make sure it is visible
     auto p = layout->getPixelCoordinatesOfEntry(pageNo);
 
     int x = p.x + round_cast<int>(rect.x1 * zoom);
@@ -764,7 +779,7 @@ void XournalView::scrollTo(size_t pageNo, XojPdfRectangle rect) {
         height = round_cast<int>((rect.y2 - rect.y1) * zoom);
     }
 
-    if (control->getSettings()->isPresentationMode() && rect.x2 == -1 && rect.y2 == -1) {
+    if (presentationMode && rect.x2 == -1 && rect.y2 == -1) {
         // Presentation: the page sits in the exact center of the window, never glued to the top or bottom edge
         layout->centerRectInView(x, y, width, height);
     } else {
@@ -835,25 +850,22 @@ void XournalView::getPasteTarget(double& x, double& y) const {
         return;
     }
 
-    Rectangle<double>* rect = getVisibleRect(pageNo);
-
-    if (rect) {
+    if (auto rect = getVisibleRect(pageNo)) {
         x = rect->x + rect->width / 2;
         y = rect->y + rect->height / 2;
-        delete rect;
     }
 }
 
-auto XournalView::getVisibleRect(size_t page) const -> Rectangle<double>* {
+auto XournalView::getVisibleRect(size_t page) const -> std::optional<Rectangle<double>> {
     if (page == npos || page >= this->viewPages.size()) {
-        return nullptr;
+        return std::nullopt;
     }
     auto& p = this->viewPages[page];
 
     return getVisibleRect(p.get());
 }
 
-auto XournalView::getVisibleRect(const XojPageView* redrawable) const -> Rectangle<double>* {
+auto XournalView::getVisibleRect(const XojPageView* redrawable) const -> std::optional<Rectangle<double>> {
     return gtk_xournal_get_visible_area(this->widget.get(), redrawable);
 }
 
@@ -1131,13 +1143,10 @@ auto XournalView::getDisplayHeight() const -> int { return gtk_widget_get_height
 auto XournalView::getDisplayWidth() const -> int { return gtk_widget_get_width(this->widget.get()); }
 
 auto XournalView::isPageVisible(size_t page, int* visibleHeight) const -> bool {
-    Rectangle<double>* rect = getVisibleRect(page);
-    if (rect) {
+    if (auto rect = getVisibleRect(page)) {
         if (visibleHeight) {
             *visibleHeight = round_cast<int>(rect->height);
         }
-
-        delete rect;
         return true;
     }
     if (visibleHeight) {

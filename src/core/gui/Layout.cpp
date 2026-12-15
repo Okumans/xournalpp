@@ -20,6 +20,7 @@
 #include "model/Document.h"             // for Document
 #include "util/Range.h"                 // for Range
 #include "util/Rectangle.h"             // for Rectangle
+#include "util/Util.h"                  // for npos
 #include "util/safe_casts.h"            // for strict_cast, as_signed, as_si...
 
 #include "XournalView.h"  // for XournalView
@@ -351,9 +352,12 @@ auto Layout::getVisibleRect() -> xoj::util::Rectangle<double> {
                                         gtk_adjustment_get_page_size(scrollHandling->getVertical()));
 }
 
-void Layout::computePrecalculated() {
+void Layout::computePrecalculated(std::optional<size_t> activePageOverride) {
+    std::lock_guard g{pc.m};
     auto len = view->getViewPages().size();
-    pc.mapper.configureFromSettings(len, view->getControl()->getSettings());
+    const size_t currentPage = activePageOverride.value_or(view->getCurrentPage());
+    const size_t activePage = (currentPage != npos && currentPage < len) ? currentPage : 0;
+    pc.mapper.configureFromSettings(len, view->getControl()->getSettings(), activePage);
     auto colCount = pc.mapper.getColumns();
     auto rowCount = pc.mapper.getRows();
 
@@ -364,13 +368,16 @@ void Layout::computePrecalculated() {
     previouslyVisiblePages.clear();
 
     for (size_t pageIdx{}; pageIdx < len; ++pageIdx) {
-        auto const& raster_p = pc.mapper.at(pageIdx);  // auto [c, r] raster = mapper.at();
-        auto const& c = raster_p.col;
-        auto const& r = raster_p.row;
         auto& v = view->viewPages[pageIdx];
-        pc.widthCols[c] = std::max(pc.widthCols[c], v->getWidth());
-        pc.heightRows[r] = std::max(pc.heightRows[r], v->getHeight());
-        v->setGridCoordinates({strict_cast<int>(c), strict_cast<int>(r)});
+        if (auto const raster_p = pc.mapper.at(pageIdx)) {
+            auto const& c = raster_p->col;
+            auto const& r = raster_p->row;
+            pc.widthCols[c] = std::max(pc.widthCols[c], v->getWidth());
+            pc.heightRows[r] = std::max(pc.heightRows[r], v->getHeight());
+            v->setGridCoordinates({strict_cast<int>(c), strict_cast<int>(r)});
+        } else {
+            v->setGridCoordinates({-1, -1});
+        }
         if (v->isVisible()) {
             // The page may no longer be visible after the relayout. That will be handled in updateVisibility() later
             previouslyVisiblePages.emplace_back(pageIdx);
@@ -388,12 +395,13 @@ void Layout::computePrecalculated() {
                      std::back_inserter(pc.stretchableVerticalPixelsAfterRow));
 
     auto* settings = view->getControl()->getSettings();
+    const bool presentation = pc.mapper.isPresentationMode();
     pc.paddingTop = XOURNAL_PADDING;
     pc.paddingBottom = XOURNAL_PADDING;
-    if (settings->getUnlimitedScrolling()) {
+    if (!presentation && settings->getUnlimitedScrolling()) {
         pc.paddingTop += round_cast<int>(gtk_adjustment_get_page_size(scrollHandling->getVertical()));
         pc.paddingBottom = pc.paddingTop;
-    } else if (settings->getAddVerticalSpace()) {
+    } else if (!presentation && settings->getAddVerticalSpace()) {
         pc.paddingTop += settings->getAddVerticalSpaceAmountAbove();
         pc.paddingBottom += settings->getAddVerticalSpaceAmountBelow();
     }
@@ -401,10 +409,10 @@ void Layout::computePrecalculated() {
     pc.paddingLeft = XOURNAL_PADDING + leftInset;
     // Reserve the floating palette's strip on both sides so the pages sit exactly centered in the window
     pc.paddingRight = XOURNAL_PADDING + leftInset;
-    if (settings->getUnlimitedScrolling()) {
+    if (!presentation && settings->getUnlimitedScrolling()) {
         pc.paddingLeft += round_cast<int>(gtk_adjustment_get_page_size(scrollHandling->getHorizontal()));
         pc.paddingRight = pc.paddingLeft;
-    } else if (settings->getAddHorizontalSpace()) {
+    } else if (!presentation && settings->getAddHorizontalSpace()) {
         pc.paddingLeft += settings->getAddHorizontalSpaceAmountLeft();
         pc.paddingRight += settings->getAddHorizontalSpaceAmountRight();
     }
@@ -422,11 +430,7 @@ void Layout::recomputeCenteringPaddingUnsafe(int allocWidth, int allocHeight) {
         pc.horizontalCenteringPadding = 0;
     }
 
-    if (view->getControl()->getSettings()->isPresentationMode()) {
-        // Presentation shows one page at a time: leave half a window of room above the first and below the last
-        // page, so that every page can be scrolled to the exact vertical center of the window
-        pc.verticalCenteringPadding = allocHeight / 2;
-    } else if (int h = getMinimalPixelHeightUnsafe(); h < allocHeight) {
+    if (int h = getMinimalPixelHeightUnsafe(); h < allocHeight) {
         // We have more space than needed: add padding to center the content
         pc.verticalCenteringPadding = (allocHeight - h) / 2;
     } else {
@@ -462,6 +466,31 @@ void Layout::setLeftInset(int px) {
 void Layout::recalculate() {
     DelayUpdateGuard guard(*this, /*fullRepaint=*/true);
     computePrecalculated();
+    this->deferredUpdate = true;
+    gtk_adjustment_set_upper(scrollHandling->getHorizontal(), getTotalPixelWidth());
+    gtk_adjustment_set_upper(scrollHandling->getVertical(), getTotalPixelHeight());
+}
+
+bool Layout::isPresentationMode() const {
+    std::lock_guard g{pc.m};
+    return pc.mapper.isPresentationMode();
+}
+
+std::optional<size_t> Layout::getPresentedPage() const {
+    std::lock_guard g{pc.m};
+    return pc.mapper.getActivePage();
+}
+
+void Layout::setPresentedPage(size_t page) {
+    {
+        std::lock_guard g{pc.m};
+        if (!pc.mapper.isPresentationMode() || pc.mapper.getActivePage() == page) {
+            return;
+        }
+    }
+    DelayUpdateGuard guard(*this, /*fullRepaint=*/true);
+    computePrecalculated(page);
+    this->deferredUpdate = true;
     gtk_adjustment_set_upper(scrollHandling->getHorizontal(), getTotalPixelWidth());
     gtk_adjustment_set_upper(scrollHandling->getVertical(), getTotalPixelHeight());
 }
@@ -499,7 +528,7 @@ void Layout::scrollRelative(double x, double y) {
 }
 
 void Layout::scrollAbs(double x, double y) {
-    if (this->view->getControl()->getSettings()->isPresentationMode()) {
+    if (isPresentationMode()) {
         return;
     }
 
@@ -553,8 +582,8 @@ auto Layout::getPageViewAt(int x, int y) const -> XojPageView* {
 
 auto Layout::getPageWithRelativePosition(size_t referencePageNumber, int columnOffset, int rowOffset) const
         -> std::optional<size_t> {
-    auto pos = pc.mapper.at(referencePageNumber);
-    return pc.mapper.at({as_unsigned(as_signed(pos.col) + columnOffset), as_unsigned(as_signed(pos.row) + rowOffset)});
+    std::lock_guard g{pc.m};
+    return pc.mapper.getRelativePage(referencePageNumber, columnOffset, rowOffset);
 }
 
 auto Layout::getTotalPixelHeight() const -> int {
@@ -636,7 +665,9 @@ auto Layout::getPixelCoordinatesOfEntryUnsafe(xoj::util::Point<int> gridCoords) 
 auto Layout::getPixelCoordinatesOfEntryUnsafe(size_t n) const -> xoj::util::Point<int> {
     const auto& pages = this->view->getViewPages();
     if (n < pages.size() && pages[n]) {
-        return getPixelCoords(this->pc, pc.mapper.at(n), *pages[n]);
+        if (auto pos = pc.mapper.at(n)) {
+            return getPixelCoords(this->pc, *pos, *pages[n]);
+        }
     }
     return {0, 0};
 }

@@ -11,16 +11,14 @@
 
 #pragma once
 
-#include <memory>  // for unique_ptr
+#include <memory>    // for unique_ptr
+#include <optional>  // for optional
 
 #include <glib-object.h>  // for G_TYPE_CHECK_INSTANCE_CAST, G_TYPE_C...
 #include <glib.h>         // for G_BEGIN_DECLS, G_END_DECLS
 #include <gtk/gtk.h>      // for GtkWidget, GtkWidgetClass
 
-namespace xoj::util {
-template <class T>
-class Rectangle;
-}  // namespace xoj::util
+#include "util/Rectangle.h"  // for Rectangle
 struct _GtkXournal;
 struct _GtkXournalClass;
 
@@ -101,7 +99,9 @@ void gtk_xournal_repaint(GtkWidget* widget);
 /// The given area is in Layout pixel-coordinates
 void gtk_xournal_repaint_area(GtkWidget* widget, int x1, int y1, int x2, int y2);
 
-xoj::util::Rectangle<double>* gtk_xournal_get_visible_area(GtkWidget* widget, const XojPageView* p);
+G_END_DECLS
+
+std::optional<xoj::util::Rectangle<double>> gtk_xournal_get_visible_area(GtkWidget* widget, const XojPageView* p);
 
 /// Per-snapshot instrumentation summary (always updated on gtk_xournal_snapshot for profiling and testing).
 struct CanvasSnapshotStats {
@@ -120,5 +120,3 @@ CanvasProfiler* gtk_xournal_get_profiler(GtkWidget* widget);
 
 /// Snapshot statistics from the most recent gtk_xournal_snapshot() invocation.
 CanvasSnapshotStats gtk_xournal_get_last_snapshot_stats(GtkWidget* widget);
-
-G_END_DECLS

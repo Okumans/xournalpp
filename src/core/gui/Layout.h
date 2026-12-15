@@ -104,6 +104,10 @@ public:
     /// recalculate and resize Layout
     void recalculate();
 
+    bool isPresentationMode() const;
+    std::optional<size_t> getPresentedPage() const;
+    void setPresentedPage(size_t page);
+
     /// Width (px) at the left edge covered by a floating panel (the color card): pages and zoom-to-fit keep clear of it.
     void setLeftInset(int px);
     [[nodiscard]] int getLeftInset() const { return leftInset; }
@@ -186,7 +190,7 @@ protected:
     static void boundsChanged(GtkAdjustment* adjustment, Layout* layout);
 
 private:
-    void computePrecalculated();
+    void computePrecalculated(std::optional<size_t> activePageOverride = std::nullopt);
 
     void maybeAddLastPage(Layout* layout);
 

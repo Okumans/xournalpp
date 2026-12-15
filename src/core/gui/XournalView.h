@@ -34,6 +34,7 @@
 #include "util/Color.h"                    // for Color
 #include "util/Point.h"                    // for Point
 #include "util/Range.h"                    // for Range
+#include "util/Rectangle.h"                // for Rectangle
 #include "gui/widgets/ColorPickLoupe.h"      // for ColorPickLoupe
 #include "util/raii/CairoWrappers.h"          // for CairoSurfaceSPtr
 #include "util/Util.h"                     // for npos
@@ -55,10 +56,6 @@ class Layout;
 namespace xoj::gui {
 class MediaAnimationController;
 }  // namespace xoj::gui
-namespace xoj::util {
-template <class T>
-class Rectangle;
-}  // namespace xoj::util
 
 class XournalView: public DocumentListener, public ZoomListener {
 public:
@@ -141,9 +138,9 @@ public:
 
 
     /// Return the rectangle (if any) which is visible on screen in page cooordinates
-    xoj::util::Rectangle<double>* getVisibleRect(size_t page) const;
+    std::optional<xoj::util::Rectangle<double>> getVisibleRect(size_t page) const;
     /// Return the rectangle (if any) which is visible on screen in page cooordinates
-    xoj::util::Rectangle<double>* getVisibleRect(const XojPageView* redrawable) const;
+    std::optional<xoj::util::Rectangle<double>> getVisibleRect(const XojPageView* redrawable) const;
 
     /**
      * Recreate the PDF cache, for example after the underlying PDF file has changed

@@ -292,7 +292,9 @@ bool MediaAnimationController::reconcile(gint64 nowMonotonicUs) {
         return true;
     }
 
-    // Step 1 (outside Document lock): gather visible pages, viewport rects, presentation mode, and selection.
+    // Step 1 (outside Document lock): gather visible pages, viewport rects, and selection.
+    // LayoutMapper models Presentation Mode as a single-page layout, so layout->getVisiblePages() already excludes
+    // non-presented pages.
     const auto& viewPages = this->xournal->getViewPages();
     Control* control = this->xournal->getControl();
     if (!control || viewPages.empty()) {
@@ -305,15 +307,8 @@ bool MediaAnimationController::reconcile(gint64 nowMonotonicUs) {
         return true;
     }
 
-    const bool presentationMode = control->getSettings()->isPresentationMode();
-    const size_t currentPage = this->xournal->getCurrentPage();
-
     std::vector<size_t> candidatePageIndices;
-    if (presentationMode) {
-        if (currentPage != npos && currentPage < viewPages.size()) {
-            candidatePageIndices.push_back(currentPage);
-        }
-    } else if (Layout* layout = this->xournal->getLayout()) {
+    if (Layout* layout = this->xournal->getLayout()) {
         candidatePageIndices = layout->getVisiblePages();
     }
 
@@ -332,7 +327,7 @@ bool MediaAnimationController::reconcile(gint64 nowMonotonicUs) {
         if (!pv) {
             continue;
         }
-        std::unique_ptr<xoj::util::Rectangle<double>> visRect(this->xournal->getVisibleRect(pv));
+        auto visRect = this->xournal->getVisibleRect(pv);
         if (!visRect || visRect->width <= 0.0 || visRect->height <= 0.0) {
             continue;
         }

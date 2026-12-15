@@ -1532,8 +1532,7 @@ int XojPageView::getDpiScaleFactor() const { return std::max(1, xournal->getDpiS
 ZoomControl* XojPageView::getZoomControl() const { return this->getXournal()->getControl()->getZoomControl(); }
 
 Range XojPageView::getVisiblePart() const {
-    std::unique_ptr<xoj::util::Rectangle<double>> rect(xournal->getVisibleRect(this));
-    if (rect) {
+    if (auto rect = xournal->getVisibleRect(this)) {
         return Range(*rect);
     }
     return Range();  // empty range
@@ -1662,11 +1661,8 @@ void XojPageView::drawLoadingPage(cairo_t* cr) {
         cairo_rectangle(cr, 0, 0, page->getWidth(), page->getHeight());
         cairo_fill(cr);
     } else {
-        auto bg = xoj::view::BackgroundView::createRuled(page->getWidth(), page->getHeight(),
-                                                         page->getBackgroundColor(), pt);
-        if (bg) {
-            bg->draw(cr);
-        } else {
+        if (!xoj::view::BackgroundView::drawRuled(cr, page->getWidth(), page->getHeight(), page->getBackgroundColor(),
+                                                  pt)) {
             Util::cairo_set_source_rgbi(cr, page->getBackgroundColor());
             cairo_rectangle(cr, 0, 0, page->getWidth(), page->getHeight());
             cairo_fill(cr);
@@ -2015,31 +2011,28 @@ void XojPageView::emitLoadingPlaceholderNodes(GtkSnapshot* snapshot, double posX
     } else if (pt.format == PageTypeFormat::Plain) {
         const GdkRGBA bg = Util::rgb_to_GdkRGBA(page->getBackgroundColor());
         gtk_snapshot_append_color(snapshot, &bg, &pageRect);
+    } else if (!xoj::view::BackgroundView::isSupportedRuledFormat(pt)) {
+        const GdkRGBA bgCol = Util::rgb_to_GdkRGBA(page->getBackgroundColor());
+        gtk_snapshot_append_color(snapshot, &bgCol, &pageRect);
     } else {
-        auto bg = xoj::view::BackgroundView::createRuled(page->getWidth(), page->getHeight(),
-                                                         page->getBackgroundColor(), pt);
-        if (!bg) {
-            const GdkRGBA bgCol = Util::rgb_to_GdkRGBA(page->getBackgroundColor());
-            gtk_snapshot_append_color(snapshot, &bgCol, &pageRect);
-        } else {
-            const double vx0 = std::max(0.0, posX);
-            const double vy0 = std::max(0.0, posY);
-            const double vx1 = std::min(viewportW, posX + displayWidth);
-            const double vy1 = std::min(viewportH, posY + displayHeight);
-            if (vx1 > vx0 && vy1 > vy0) {
-                const auto visBounds =
-                        GRAPHENE_RECT_INIT(static_cast<float>(vx0), static_cast<float>(vy0),
-                                           static_cast<float>(vx1 - vx0), static_cast<float>(vy1 - vy0));
-                auto* cr = gtk_snapshot_append_cairo(snapshot, &visBounds);
-                cairo_rectangle(cr, posX, posY, displayWidth, displayHeight);
-                cairo_clip(cr);
-                cairo_translate(cr, posX, posY);
-                cairo_scale(cr, zoom, zoom);
-                bg->draw(cr);
-                cairo_destroy(cr);
-                outRasterPixels +=
-                        static_cast<gint64>(std::llround((vx1 - vx0) * scale)) * std::llround((vy1 - vy0) * scale);
-            }
+        const double vx0 = std::max(0.0, posX);
+        const double vy0 = std::max(0.0, posY);
+        const double vx1 = std::min(viewportW, posX + displayWidth);
+        const double vy1 = std::min(viewportH, posY + displayHeight);
+        if (vx1 > vx0 && vy1 > vy0) {
+            const auto visBounds =
+                    GRAPHENE_RECT_INIT(static_cast<float>(vx0), static_cast<float>(vy0),
+                                       static_cast<float>(vx1 - vx0), static_cast<float>(vy1 - vy0));
+            auto* cr = gtk_snapshot_append_cairo(snapshot, &visBounds);
+            cairo_rectangle(cr, posX, posY, displayWidth, displayHeight);
+            cairo_clip(cr);
+            cairo_translate(cr, posX, posY);
+            cairo_scale(cr, zoom, zoom);
+            xoj::view::BackgroundView::drawRuled(cr, page->getWidth(), page->getHeight(), page->getBackgroundColor(),
+                                                 pt);
+            cairo_destroy(cr);
+            outRasterPixels +=
+                    static_cast<gint64>(std::llround((vx1 - vx0) * scale)) * std::llround((vy1 - vy0) * scale);
         }
     }
 

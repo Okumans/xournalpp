@@ -45,6 +45,7 @@
 #include "control/tools/TextEditor.h"                            // for Text...
 #include "control/xojfile/LoadHandler.h"                         // for Load...
 #include "control/zoom/ZoomControl.h"                            // for Zoom...
+#include "gui/Layout.h"                                          // for Layout
 #include "gui/MainWindow.h"                                      // for Main...
 #include "gui/PageView.h"                                        // for XojP...
 #include "gui/PdfFloatingToolbox.h"                              // for PdfF...
@@ -1098,35 +1099,43 @@ void Control::setViewFullscreenMode(bool enabled) {
 }
 
 void Control::setViewPresentationMode(bool enabled) {
-    if (enabled) {
-        this->loadViewMode(VIEW_MODE_PRESENTATION);
-
-        bool success = zoom->updateZoomPresentationValue();
-        if (!success) {
-            g_warning("Error calculating zoom value");
-            return;
-        }
-    } else {
-        this->loadViewMode(VIEW_MODE_DEFAULT);
-
-        if (settings->isViewFixedRows()) {
-            setViewRows(settings->getViewRows());
-        } else {
-            setViewColumns(settings->getViewColumns());
+    const size_t preservedPage = win->getXournal() ? win->getXournal()->getCurrentPage() : npos;
+    {
+        std::optional<Layout::DelayUpdateGuard> guard;
+        if (auto* xournal = win->getXournal()) {
+            guard.emplace(*xournal->getLayout(), /*fullRepaint=*/true);
         }
 
-        setViewLayoutVert(settings->getViewLayoutVert());
-        setViewLayoutR2L(settings->getViewLayoutR2L());
-        setViewLayoutB2T(settings->getViewLayoutB2T());
-    }
-    zoom->setZoomPresentationMode(enabled);
-    settings->setPresentationMode(enabled);
-
-    // The layout's vertical padding depends on the mode: recompute it and center the presented page
-    if (auto* xournal = win->getXournal()) {
-        xournal->layoutPages();
         if (enabled) {
-            xournal->scrollTo(xournal->getCurrentPage());
+            this->loadViewMode(VIEW_MODE_PRESENTATION);
+
+            bool success = zoom->updateZoomPresentationValue();
+            if (!success) {
+                g_warning("Error calculating zoom value");
+                return;
+            }
+        } else {
+            this->loadViewMode(VIEW_MODE_DEFAULT);
+
+            if (settings->isViewFixedRows()) {
+                setViewRows(settings->getViewRows());
+            } else {
+                setViewColumns(settings->getViewColumns());
+            }
+
+            setViewLayoutVert(settings->getViewLayoutVert());
+            setViewLayoutR2L(settings->getViewLayoutR2L());
+            setViewLayoutB2T(settings->getViewLayoutB2T());
+        }
+        zoom->setZoomPresentationMode(enabled);
+        settings->setPresentationMode(enabled);
+
+        // The layout's mapper and padding depend on the mode: recompute and keep the current page visible/centered
+        if (auto* xournal = win->getXournal()) {
+            xournal->layoutPages();
+            if (preservedPage != npos) {
+                xournal->scrollTo(preservedPage);
+            }
         }
     }
 

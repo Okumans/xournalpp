@@ -59,7 +59,9 @@ class ElementView {
 public:
     virtual ~ElementView() = default;
     virtual void draw(const Context& ctx) const = 0;
-    static std::unique_ptr<ElementView> createFromElement(const Element* e);
+
+    /// Dispatch directly onto the stack-allocated concrete view for `e` without heap allocation.
+    static void drawElement(const Element* e, const Context& ctx);
 };
 
 class TexImageView;

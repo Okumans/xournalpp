@@ -476,8 +476,7 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
     bool stayedOnActivePage = false;
 
     if (this->deviceClassPressed && this->sequenceStartPage && !singlePageTool &&
-        (!this->inputContext->getSettings()->isPresentationMode() ||
-         this->sequenceStartPage->getPage() == xournal->view->getControl()->getCurrentPage()) &&
+        this->sequenceStartPage->isVisible() &&
         this->sequenceStartPage->containsPoint(round_cast<int>(event.relative.x), round_cast<int>(event.relative.y),
                                                false)) {
         currentPage = this->sequenceStartPage;

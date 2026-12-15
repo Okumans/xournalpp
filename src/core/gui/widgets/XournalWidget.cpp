@@ -213,13 +213,14 @@ static void gtk_xournal_class_init(GtkXournalClass* cptr) {
     g_object_class_override_property(G_OBJECT_CLASS(cptr), PROP_VSCROLL_POLICY, "vscroll-policy");
 }
 
-auto gtk_xournal_get_visible_area(GtkWidget* widget, const XojPageView* p) -> xoj::util::Rectangle<double>* {
+auto gtk_xournal_get_visible_area(GtkWidget* widget, const XojPageView* p)
+        -> std::optional<xoj::util::Rectangle<double>> {
     if (!p || !p->isVisible()) {
-        return nullptr;
+        return std::nullopt;
     }
 
-    g_return_val_if_fail(widget != nullptr, nullptr);
-    g_return_val_if_fail(GTK_IS_XOURNAL(widget), nullptr);
+    g_return_val_if_fail(widget != nullptr, std::nullopt);
+    g_return_val_if_fail(GTK_IS_XOURNAL(widget), std::nullopt);
 
     GtkXournal* xournal = GTK_XOURNAL(widget);
 
@@ -227,7 +228,7 @@ auto gtk_xournal_get_visible_area(GtkWidget* widget, const XojPageView* p) -> xo
     GtkAdjustment* vadj = xournal->vadjustment;
     GtkAdjustment* hadj = xournal->hadjustment;
     if (!xournal->view || !vadj || !hadj) {
-        return nullptr;
+        return std::nullopt;
     }
 
     GdkRectangle r2;
@@ -247,7 +248,7 @@ auto gtk_xournal_get_visible_area(GtkWidget* widget, const XojPageView* p) -> xo
     gdk_rectangle_intersect(&r1, &r2, &r3);
 
     if (r3.width == 0 && r3.height == 0) {
-        return nullptr;
+        return std::nullopt;
     }
 
     r3.x -= r1.x;
@@ -260,8 +261,8 @@ auto gtk_xournal_get_visible_area(GtkWidget* widget, const XojPageView* p) -> xo
                   "should never happen");
     }
 
-    return new xoj::util::Rectangle<double>(std::max(r3.x, 0) / zoom, std::max(r3.y, 0) / zoom, r3.width / zoom,
-                                            r3.height / zoom);
+    return xoj::util::Rectangle<double>(std::max(r3.x, 0) / zoom, std::max(r3.y, 0) / zoom, r3.width / zoom,
+                                        r3.height / zoom);
 }
 
 auto gtk_xournal_get_layout(GtkWidget* widget) -> Layout* {
@@ -331,7 +332,7 @@ static void gtk_xournal_size_allocate(GtkWidget* widget, int width, int height, 
             gtk_adjustment_set_page_size(xournal->vadjustment, height);
         }
         layout->recomputeCenteringPadding(width, height);
-        if (xournal->view->getControl()->getSettings()->isPresentationMode()) {
+        if (layout->isPresentationMode()) {
             // Keep the presented page in the exact center when the window is resized
             xournal->view->scrollTo(xournal->view->getCurrentPage());
         }
@@ -439,7 +440,7 @@ static int floorDiv(int a, int b) {
 
 static bool gtk_xournal_paint_overlay_region(GtkXournal* xournal, cairo_t* cr,
                                              const std::vector<std::pair<size_t, xoj::util::Point<int>>>& pages,
-                                             const Range& recRange, bool presentation, size_t presentedPage) {
+                                             const Range& recRange) {
     Settings* settings = xournal->view->getControl()->getSettings();
     Util::cairo_set_source_rgbi(cr, settings->getBackgroundColor());
     cairo_paint(cr);
@@ -451,9 +452,6 @@ static bool gtk_xournal_paint_overlay_region(GtkXournal* xournal, cairo_t* cr,
     const double zoom = xournal->view->getZoom();
     bool renderedPage = false;
     for (auto [index, pos]: pages) {
-        if (presentation && index != presentedPage) {
-            continue;
-        }
         const auto& pv = views[index];
         const int pw = pv->getDisplayWidth();
         const int ph = pv->getDisplayHeight();
@@ -585,17 +583,10 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
     xournal->layout->forEachEntriesIntersectingRange(
             clip, [&](size_t index, const Range&, xoj::util::Point<int> pos) { pages.emplace_back(index, pos); });
 
-    // Presentation shows one page at a time: the neighbours' edges must not peek in above and below it
-    const bool presentation = settings->isPresentationMode();
-    const size_t presentedPage = presentation ? xournal->view->getCurrentPage() : 0;
-
     std::vector<std::pair<size_t, xoj::util::Point<int>>> staticPages;
     std::vector<std::pair<size_t, xoj::util::Point<int>>> overlayPages;
     staticPages.reserve(pages.size());
     for (const auto& entry: pages) {
-        if (presentation && entry.first != presentedPage) {
-            continue;
-        }
         if (views[entry.first]->hasOverlayViews()) {
             overlayPages.push_back(entry);
         } else {
@@ -857,10 +848,7 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
                         cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, &recExtents), xoj::util::adopt};
                 {
                     xoj::util::CairoSPtr cr(cairo_create(recording.get()), xoj::util::adopt);
-                    renderedPage =
-                            gtk_xournal_paint_overlay_region(xournal, cr.get(), pages, recRange, presentation,
-                                                             presentedPage) ||
-                            renderedPage;
+                    renderedPage = gtk_xournal_paint_overlay_region(xournal, cr.get(), pages, recRange) || renderedPage;
                 }
 
                 if (staleList.size() == 1) {
