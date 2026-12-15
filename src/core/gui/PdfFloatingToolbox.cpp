@@ -93,16 +93,16 @@ PdfFloatingToolbox::PdfFloatingToolbox(MainWindow* theMainWindow, GtkOverlay* ov
 
     gtk_overlay_add_overlay(overlay, this->floatingToolbox);
 
-    g_signal_connect(overlay, "get-child-position", G_CALLBACK(this->getOverlayPosition), this);
+    connectSignal(overlay, "get-child-position", G_CALLBACK(this->getOverlayPosition));
 
-    g_signal_connect(theMainWindow->get("pdfTbHighlight"), "clicked", G_CALLBACK(this->highlightCb), this);
-    g_signal_connect(theMainWindow->get("pdfTbCopyText"), "clicked", G_CALLBACK(this->copyTextCb), this);
-    g_signal_connect(theMainWindow->get("pdfTbUnderline"), "clicked", G_CALLBACK(this->underlineCb), this);
-    g_signal_connect(theMainWindow->get("pdfTbStrikethrough"), "clicked", G_CALLBACK(this->strikethroughCb), this);
-    g_signal_connect(theMainWindow->get("pdfTbChangeType"), "clicked", G_CALLBACK(this->switchSelectTypeCb), this);
+    connectSignal(theMainWindow->get("pdfTbHighlight"), "clicked", G_CALLBACK(this->highlightCb));
+    connectSignal(theMainWindow->get("pdfTbCopyText"), "clicked", G_CALLBACK(this->copyTextCb));
+    connectSignal(theMainWindow->get("pdfTbUnderline"), "clicked", G_CALLBACK(this->underlineCb));
+    connectSignal(theMainWindow->get("pdfTbStrikethrough"), "clicked", G_CALLBACK(this->strikethroughCb));
+    connectSignal(theMainWindow->get("pdfTbChangeType"), "clicked", G_CALLBACK(this->switchSelectTypeCb));
 
-    g_signal_connect(theMainWindow->get("pdfTbHighlightColor"), "notify::rgba", G_CALLBACK(highlightColorCb), this);
-    g_signal_connect(theMainWindow->get("pdfTbTextColor"), "notify::rgba", G_CALLBACK(textColorCb), this);
+    connectSignal(theMainWindow->get("pdfTbHighlightColor"), "notify::rgba", G_CALLBACK(highlightColorCb));
+    connectSignal(theMainWindow->get("pdfTbTextColor"), "notify::rgba", G_CALLBACK(textColorCb));
     for (const auto* name: {"pdfTbCopyText", "pdfTbHighlight", "pdfTbUnderline", "pdfTbStrikethrough", "pdfTbTextColor",
                             "pdfTbChangeType", "pdfTbHighlightColor"}) {
         auto* widget = theMainWindow->get(name);
@@ -115,13 +115,28 @@ PdfFloatingToolbox::PdfFloatingToolbox(MainWindow* theMainWindow, GtkOverlay* ov
         g_object_set_data(G_OBJECT(button), "pdf-highlight-preset", GINT_TO_POINTER(int(i)));
         gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                        _(HIGHLIGHT_PRESETS[i].label), -1);
-        g_signal_connect(button, "clicked", G_CALLBACK(highlightPresetCb), this);
+        connectSignal(button, "clicked", G_CALLBACK(highlightPresetCb));
     }
     this->clearSelection();
     this->hide();
 }
 
-PdfFloatingToolbox::~PdfFloatingToolbox() = default;
+void PdfFloatingToolbox::connectSignal(gpointer instance, const char* detailedSignal, GCallback handler) {
+    if (!instance) {
+        return;
+    }
+    const gulong id = g_signal_connect(instance, detailedSignal, handler, this);
+    signalConnections.emplace_back(xoj::util::GObjectSPtr<GObject>(G_OBJECT(instance), xoj::util::ref), id);
+}
+
+PdfFloatingToolbox::~PdfFloatingToolbox() {
+    for (const auto& [obj, id]: signalConnections) {
+        if (obj && id != 0 && g_signal_handler_is_connected(obj.get(), id)) {
+            g_signal_handler_disconnect(obj.get(), id);
+        }
+    }
+    signalConnections.clear();
+}
 
 PdfElemSelection* PdfFloatingToolbox::getSelection() const { return this->pdfElemSelection.get(); }
 bool PdfFloatingToolbox::hasSelection() const { return this->getSelection() != nullptr; }
@@ -318,8 +333,11 @@ void PdfFloatingToolbox::strikethroughCb(GtkButton* button, PdfFloatingToolbox* 
 }
 
 void PdfFloatingToolbox::show() {
-    gtk_widget_set_visible(this->floatingToolbox, false);  // force showing in new position
-    gtk_widget_set_visible(this->floatingToolbox, true);
+    if (!gtk_widget_get_visible(this->floatingToolbox)) {
+        gtk_widget_set_visible(this->floatingToolbox, true);
+    } else if (this->overlay) {
+        gtk_widget_queue_allocate(GTK_WIDGET(this->overlay.get()));
+    }
     gtk_widget_set_visible(theMainWindow->get("pdfTbTextActions"), !this->objectSelection);
     auto* palette = theMainWindow->get("pdfTbPalette");
     const auto* description = objectSelection ? _("Recolor selected highlight") : _("Highlight colors");
@@ -328,6 +346,9 @@ void PdfFloatingToolbox::show() {
 }
 
 void PdfFloatingToolbox::copyTextToClipboard() {
+    if (!this->pdfElemSelection) {
+        return;
+    }
     GdkClipboard* clipboard = gtk_widget_get_clipboard(this->theMainWindow->getWindow());
     if (const std::string& text = this->pdfElemSelection->getSelectedText(); !text.empty()) {
         gdk_clipboard_set_text(clipboard, text.c_str());
@@ -335,6 +356,9 @@ void PdfFloatingToolbox::copyTextToClipboard() {
 }
 
 void PdfFloatingToolbox::createStrokes(PdfMarkerStyle position, PdfMarkerStyle width, int markerOpacity) {
+    if (!this->pdfElemSelection) {
+        return;
+    }
     const size_t pdfPageNo = this->pdfElemSelection->getSelectionPageNr();
     const size_t currentPage = theMainWindow->getXournal()->getCurrentPage();
 
@@ -342,10 +366,11 @@ void PdfFloatingToolbox::createStrokes(PdfMarkerStyle position, PdfMarkerStyle w
     // It should be the same as the PDF page of the selection.
     auto doc = this->theMainWindow->getControl()->getDocument();
     doc->lock_shared();
-    const size_t pdfPageOfCurrentPage = doc->getPage(currentPage)->getPdfPageNr();
+    PageRef currentPageRef = doc->getPage(currentPage);
+    const size_t pdfPageOfCurrentPage = currentPageRef ? currentPageRef->getPdfPageNr() : npos;
     doc->unlock_shared();
 
-    if (pdfPageOfCurrentPage != pdfPageNo) {
+    if (!currentPageRef || pdfPageOfCurrentPage != pdfPageNo) {
         // There's probably a bug that violates our assumptions, so no-op.
         g_warning("The current page's PDF page is not the same as the PDF page of the selection!");
         return;
@@ -451,6 +476,9 @@ void PdfFloatingToolbox::createStrokes(PdfMarkerStyle position, PdfMarkerStyle w
 }
 
 void PdfFloatingToolbox::switchSelectTypeCb(GtkButton* button, PdfFloatingToolbox* pft) {
+    if (!pft->pdfElemSelection) {
+        return;
+    }
     auto* toolHandler = pft->theMainWindow->getControl()->getToolHandler();
     const ToolType activeType = toolHandler->getToolType();
     ToolType type = activeType;

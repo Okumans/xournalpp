@@ -14,6 +14,7 @@
 #include <gtk/gtk.h>  // for GtkWidget
 
 #include "gui/Builder.h"
+#include "util/raii/AliveFlag.h"
 
 #include "filesystem.h"
 
@@ -23,6 +24,7 @@ class LatexSettings;
 class LatexSettingsPanel {
 public:
     explicit LatexSettingsPanel(GladeSearchpath*);
+    ~LatexSettingsPanel();
     LatexSettingsPanel(const LatexSettingsPanel&) = delete;
     LatexSettingsPanel& operator=(const LatexSettingsPanel&) = delete;
     LatexSettingsPanel(const LatexSettingsPanel&&) = delete;
@@ -54,4 +56,5 @@ private:
 
     GtkWidget* templateFileRow;
     fs::path latexTemplateFile;
+    xoj::util::AliveFlag aliveFlag;
 };

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <adwaita.h>
 #include <gtk/gtk.h>  // for GtkWidget, GtkBox
 
 #include "control/DeviceListHelper.h"  // for InputDevice
@@ -21,7 +22,10 @@ class GladeSearchpath;
 class DeviceClassConfigGui {
 public:
     DeviceClassConfigGui(GladeSearchpath* gladeSearchPath, GtkBox* box, Settings* settings, bool showApplyBtn = false);
+    DeviceClassConfigGui(GladeSearchpath* gladeSearchPath, AdwPreferencesGroup* group, Settings* settings);
     ~DeviceClassConfigGui();
+
+    [[nodiscard]] GtkWidget* getRow() const { return cbDeviceClass; }
 
 public:
     void loadSettings();
@@ -43,4 +47,5 @@ private:
     bool applyOnChange = false;
     bool hasDevice = false;
     bool loading = false;
+    bool compactRow = false;
 };

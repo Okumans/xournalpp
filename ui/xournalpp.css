@@ -9,11 +9,11 @@
 
 /* toolbarLeft1 floats over the canvas as a compact card (the color palette). */
 .floating-palette {
-	background-color: var(--popover-bg-color);
-	color: var(--popover-fg-color);
+	background-color: @popover_bg_color;
+	color: @popover_fg_color;
 	border-radius: 14px;
-	box-shadow: 0 1px 4px color-mix(in srgb, black 25%, transparent),
-	            0 0 0 1px color-mix(in srgb, currentColor 8%, transparent);
+	box-shadow: 0 1px 4px alpha(black, 0.25),
+	            0 0 0 1px alpha(currentColor, 0.08);
 }
 
 .floating-palette .toolbar {
@@ -116,29 +116,29 @@ separator.spacer {
 
 /* Labels for subsections of the Settings dialog */
 notebook frame > label {
-	color: color-mix(in srgb, var(--window-fg-color) 65%, transparent);
+	color: alpha(@window_fg_color, 0.65);
 	font-weight: bold;
 }
 
 label.setting-button-indicator {
-	border: 1px solid color-mix(in srgb, var(--window-fg-color) 40%, transparent);
+	border: 1px solid alpha(@window_fg_color, 0.40);
 	border-radius: 3px;
 	margin: 1px;
 	padding: 2px;
 }
 
 label.setting-button-indicator.pressed {
-	background-color: var(--destructive-bg-color);
-	color: var(--destructive-fg-color);
+	background-color: @destructive_bg_color;
+	color: @destructive_fg_color;
 }
 
 label.setting-touch-indicator {
 	border: none;
 	background: radial-gradient(
 		circle at center,
-		color-mix(in srgb, gray 70%, transparent) 0%,
-		color-mix(in srgb, gray 70%, transparent) 20%,
-		color-mix(in srgb, gray 10%, transparent) 60%,
+		alpha(gray, 0.70) 0%,
+		alpha(gray, 0.70) 20%,
+		alpha(gray, 0.10) 60%,
 		transparent 100%
 	);
 	border-radius: 50%;
@@ -151,7 +151,7 @@ label.setting-touch-indicator.pressed {
 		circle at center,
 		red 0%,
 		red 20%,
-		color-mix(in srgb, red 10%, transparent) 60%,
+		alpha(red, 0.10) 60%,
 		transparent 100%
 	);
 }
@@ -171,13 +171,13 @@ image.flying-icon.TR {
 
 /* PDF annotation controls: clear action groups and direct, keyboard-accessible colors */
 #pdfFloatingToolGrid {
-	background-color: var(--popover-bg-color);
-	color: var(--window-fg-color);
-	border: 1px solid color-mix(in srgb, var(--window-fg-color) 14%, transparent);
+	background-color: @popover_bg_color;
+	color: @window_fg_color;
+	border: 1px solid alpha(@window_fg_color, 0.14);
 	border-radius: 12px;
 	padding: 6px;
 	margin: 8px;
-	box-shadow: 0 3px 10px color-mix(in srgb, black 18%, transparent);
+	box-shadow: 0 3px 10px alpha(black, 0.18);
 }
 
 #pdfFloatingToolGrid button {
@@ -187,18 +187,18 @@ image.flying-icon.TR {
 	border: 1px solid transparent;
 	border-radius: 7px;
 	background: transparent;
-	color: var(--window-fg-color);
+	color: @window_fg_color;
 	box-shadow: none;
 }
 
 #pdfFloatingToolGrid button:hover {
-	background: color-mix(in srgb, var(--window-fg-color) 7%, transparent);
-	border-color: color-mix(in srgb, var(--window-fg-color) 12%, transparent);
+	background: alpha(@window_fg_color, 0.07);
+	border-color: alpha(@window_fg_color, 0.12);
 	box-shadow: none;
 }
 
 #pdfFloatingToolGrid button:focus {
-	outline: 2px solid var(--accent-bg-color);
+	outline: 2px solid @accent_bg_color;
 	outline-offset: -2px;
 }
 
@@ -209,7 +209,7 @@ image.flying-icon.TR {
 }
 
 #pdfFloatingToolGrid colorswatch overlay {
-	border: 1px solid color-mix(in srgb, var(--window-fg-color) 30%, transparent);
+	border: 1px solid alpha(@window_fg_color, 0.30);
 	border-radius: 6px;
 }
 
@@ -220,7 +220,7 @@ image.flying-icon.TR {
 	margin: 5px 2px;
 	border: 2px solid transparent;
 	border-radius: 50%;
-	box-shadow: inset 0 0 0 1px color-mix(in srgb, black 12%, transparent);
+	box-shadow: inset 0 0 0 1px alpha(black, 0.12);
 }
 
 #pdfFloatingToolGrid button.pdf-highlight-yellow { background: #ffe066; }
@@ -232,14 +232,14 @@ image.flying-icon.TR {
 
 #pdfFloatingToolGrid button.pdf-highlight-swatch:hover,
 #pdfFloatingToolGrid button.pdf-highlight-swatch.selected {
-	border-color: var(--window-fg-color);
+	border-color: @window_fg_color;
 }
 
 /* Dark color scheme adjustments */
 @media (prefers-color-scheme: dark) {
 	#pdfFloatingToolGrid {
-		background-color: var(--popover-bg-color);
-		box-shadow: 0 3px 10px color-mix(in srgb, black 40%, transparent);
+		background-color: @popover_bg_color;
+		box-shadow: 0 3px 10px alpha(black, 0.40);
 	}
 
 	#pdfFloatingToolGrid button:not(.pdf-highlight-swatch) {
@@ -248,24 +248,24 @@ image.flying-icon.TR {
 	}
 
 	#pdfFloatingToolGrid button:not(.pdf-highlight-swatch):hover {
-		background: color-mix(in srgb, var(--window-fg-color) 12%, transparent);
-		border-color: color-mix(in srgb, var(--window-fg-color) 20%, transparent);
+		background: alpha(@window_fg_color, 0.12);
+		border-color: alpha(@window_fg_color, 0.20);
 	}
 }
 
 /* High contrast accessibility support */
 @media (prefers-contrast: more) {
 	#pdfFloatingToolGrid {
-		border: 2px solid var(--window-fg-color);
+		border: 2px solid @window_fg_color;
 		box-shadow: none;
 	}
 
 	#pdfFloatingToolGrid button:hover {
-		border-color: var(--window-fg-color);
+		border-color: @window_fg_color;
 	}
 
 	label.setting-button-indicator {
-		border: 2px solid var(--window-fg-color);
+		border: 2px solid @window_fg_color;
 	}
 }
 

@@ -233,7 +233,10 @@ SelectBackgroundColorDialog::SelectBackgroundColorDialog(Control* control, std::
 }
 
 SelectBackgroundColorDialog::~SelectBackgroundColorDialog() {
-    g_cancellable_cancel(cancellable.get());  // the chooser's answer would find nobody home
+    aliveFlag.invalidate();
+    if (cancellable) {
+        g_cancellable_cancel(cancellable.get());  // the chooser's answer would find nobody home
+    }
     // The draw functions point into this object
     for (Swatch& s: swatches) { gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(s.area), nullptr, nullptr, nullptr); }
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(preview), nullptr, nullptr, nullptr);
@@ -397,21 +400,33 @@ void SelectBackgroundColorDialog::onHexChanged() {
 }
 
 void SelectBackgroundColorDialog::chooseWithSystemDialog() {
+    struct ColorDialogState {
+        xoj::util::AliveToken alive;
+        SelectBackgroundColorDialog* self;
+    };
     gtk_color_dialog_choose_rgba(
             systemDialog.get(), window.get(), &current, cancellable.get(),
             +[](GObject* source, GAsyncResult* res, gpointer data) {
-                auto* self = static_cast<SelectBackgroundColorDialog*>(data);
+                std::unique_ptr<ColorDialogState> state(static_cast<ColorDialogState*>(data));
                 xoj::util::GErrorGuard err{};
                 GdkRGBA* rgba =
                         gtk_color_dialog_choose_rgba_finish(GTK_COLOR_DIALOG(source), res, xoj::util::out_ptr(err));
+                if (!state->alive) {
+                    if (rgba) {
+                        gdk_rgba_free(rgba);
+                    }
+                    return;
+                }
+                auto* self = state->self;
                 if (rgba) {
                     self->setCurrent(*rgba);
                     gdk_rgba_free(rgba);
-                } else if (err && !g_error_matches(err.get(), GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED)) {
+                } else if (err && !g_error_matches(err.get(), GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED) &&
+                           !g_error_matches(err.get(), G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
                     g_warning("Select background color dialog error: %s", err->message);
                 }
             },
-            this);
+            new ColorDialogState{aliveFlag.token(), this});
 }
 
 void SelectBackgroundColorDialog::apply() {

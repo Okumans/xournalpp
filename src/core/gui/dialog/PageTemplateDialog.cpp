@@ -180,23 +180,10 @@ void PageTemplateDialog::loadFromFile() {
 void PageTemplateDialog::updatePageSize() {
     const FormatUnits* formatUnit = &XOJ_UNITS[settings->getSizeUnitIndex()];
 
-    auto number = [](double v) {
-        char buffer[64];
-        snprintf(buffer, sizeof(buffer), "%.2f", v);
-        std::string str = buffer;
-        // Drop insignificant zeros: "210.00" -> "210"
-        while (!str.empty() && str.back() == '0' && str.find_first_of(".,") != std::string::npos) {
-            str.pop_back();
-        }
-        if (!str.empty() && (str.back() == '.' || str.back() == ',')) {
-            str.pop_back();
-        }
-        return str;
-    };
-
     // "A4 · 210 × 297 mm" (the name only when the size is a known paper size)
-    std::string pageSize = number(model.getPageWidth() / formatUnit->scale) + " \u00d7 " +
-                           number(model.getPageHeight() / formatUnit->scale) + " " + formatUnit->name;
+    std::string pageSize = PaperFormatUtils::formatDimension(model.getPageWidth() / formatUnit->scale) + " \u00d7 " +
+                           PaperFormatUtils::formatDimension(model.getPageHeight() / formatUnit->scale) + " " +
+                           formatUnit->name;
 
     PaperFormatUtils::PaperFormatMenuOptionVector known;
     PaperFormatUtils::loadDefaultPaperSizes(known);

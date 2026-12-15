@@ -399,7 +399,12 @@ struct ActionProperties<Action::ZOOM_IN> {
     static constexpr const char* accelerators[] = {"<Ctrl>plus", "<Ctrl>KP_Add", "<Ctrl>equal", nullptr};
 #endif
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
-        Util::execInUiThread([zoom = ctrl->getZoomControl()]() { zoom->zoomOneStep(ZOOM_IN); });
+        auto* zoom = ctrl->getZoomControl();
+        Util::execInUiThread([zoom, alive = zoom->getAliveToken()]() {
+            if (alive) {
+                zoom->zoomOneStep(ZOOM_IN);
+            }
+        });
     }
 };
 
@@ -411,14 +416,24 @@ struct ActionProperties<Action::ZOOM_OUT> {
     static constexpr const char* accelerators[] = {"<Ctrl>minus", "<Ctrl>KP_Subtract", nullptr};
 #endif
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
-        Util::execInUiThread([zoom = ctrl->getZoomControl()]() { zoom->zoomOneStep(ZOOM_OUT); });
+        auto* zoom = ctrl->getZoomControl();
+        Util::execInUiThread([zoom, alive = zoom->getAliveToken()]() {
+            if (alive) {
+                zoom->zoomOneStep(ZOOM_OUT);
+            }
+        });
     }
 };
 
 template <>
 struct ActionProperties<Action::ZOOM_100> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
-        Util::execInUiThread([zoom = ctrl->getZoomControl()]() { zoom->zoom100(); });
+        auto* zoom = ctrl->getZoomControl();
+        Util::execInUiThread([zoom, alive = zoom->getAliveToken()]() {
+            if (alive) {
+                zoom->zoom100();
+            }
+        });
     }
 };
 
@@ -429,7 +444,11 @@ struct ActionProperties<Action::ZOOM_FIT> {
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
         g_simple_action_set_state(ga, p);
         bool enabled = g_variant_get_boolean(p);
-        Util::execInUiThread([enabled, zoom = ctrl->getZoomControl()]() {
+        auto* zoom = ctrl->getZoomControl();
+        Util::execInUiThread([enabled, zoom, alive = zoom->getAliveToken()]() {
+            if (!alive) {
+                return;
+            }
             if (enabled) {
                 zoom->updateZoomFitValue();
             }
@@ -447,7 +466,11 @@ struct ActionProperties<Action::ZOOM> {
         g_simple_action_set_state(ga, p);
         double scale = g_variant_get_double(p);
         xoj_assert(scale >= DEFAULT_ZOOM_MIN && scale <= DEFAULT_ZOOM_MAX);
-        Util::execInUiThread([scale, zoomctrl = ctrl->getZoomControl()]() {
+        auto* zoomctrl = ctrl->getZoomControl();
+        Util::execInUiThread([scale, zoomctrl, alive = zoomctrl->getAliveToken()]() {
+            if (!alive) {
+                return;
+            }
             double newZoom = zoomctrl->getZoom100Value() * scale;
             zoomctrl->setZoomFitMode(false);
             zoomctrl->startZoomSequence();

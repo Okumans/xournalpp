@@ -114,11 +114,23 @@ ShortcutSheet::ShortcutSheet(GtkWindow* window, GtkWidget* anchor, std::function
 
 ShortcutSheet::~ShortcutSheet() {
     if (popover) {
+        // Unparenting a visible popover may emit "closed"; disconnect handlers before tearing down.
+        g_signal_handlers_disconnect_by_data(popover, this);
+        if (entry) {
+            g_signal_handlers_disconnect_by_data(entry, this);
+        }
         gtk_widget_unparent(popover);
+        popover = nullptr;
     }
 }
 
+bool ShortcutSheet::isOpen() const { return popover && gtk_widget_get_visible(popover); }
+
 void ShortcutSheet::open() {
+    if (isOpen()) {
+        gtk_widget_grab_focus(entry);
+        return;
+    }
     rebuild();
     // Fit the window: a popover larger than the window cannot be shown on some backends (e.g. an 800px display).
     const int winW = gtk_widget_get_width(GTK_WIDGET(window));

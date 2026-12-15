@@ -73,6 +73,8 @@ private:
     std::string linkText;
     std::string linkURL;
     TextAlignment layout = TextAlignment::LEFT;
+    bool confirmed = false;
+    bool updatingUrl = false;
 
 public:
     inline GtkWindow* getWindow() const { return linkDialog.get(); }

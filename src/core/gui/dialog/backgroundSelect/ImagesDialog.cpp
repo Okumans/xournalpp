@@ -78,7 +78,7 @@ ImagesDialog::ImagesDialog(GladeSearchpath* gladeSearchPath, Document* doc, Sett
     }
 }
 
-ImagesDialog::~ImagesDialog() = default;
+ImagesDialog::~ImagesDialog() { aliveFlag.invalidate(); }
 
 void ImagesDialog::loadImagesFromPages() {
     doc->lock_shared();
@@ -118,24 +118,30 @@ auto ImagesDialog::isImageAlreadyInTheList(BackgroundImage& image) -> bool {
 
 void ImagesDialog::chooseFile() {
     auto* dlg = this;
-    xoj::OpenDlg::showOpenImageDialog(dlg->window.get(), dlg->settings, true, [dlg](fs::path p, bool attach) {
-        BackgroundImage img;
-        GError* err = nullptr;
-        img.loadFile(p, &err);
-        img.setAttach(attach);
-        if (err) {
-            XojMsgBox::showErrorToUser(dlg->window.get(),
-                                       FS(_F("This image could not be loaded. Error message: {1}") % err->message));
-            g_error_free(err);
-            return;
-        }
+    xoj::OpenDlg::showOpenImageDialog(
+            dlg->window.get(), dlg->settings, true,
+            [dlg, alive = aliveFlag.token()](fs::path p, bool attach) {
+                if (!alive) {
+                    return;
+                }
+                BackgroundImage img;
+                GError* err = nullptr;
+                img.loadFile(p, &err);
+                img.setAttach(attach);
+                if (err) {
+                    XojMsgBox::showErrorToUser(
+                            dlg->window.get(),
+                            FS(_F("This image could not be loaded. Error message: {1}") % err->message));
+                    g_error_free(err);
+                    return;
+                }
 
-        if (img.isEmpty()) {
-            XojMsgBox::showErrorToUser(dlg->window.get(), _("This image could not be loaded."));
-            return;
-        }
+                if (img.isEmpty()) {
+                    XojMsgBox::showErrorToUser(dlg->window.get(), _("This image could not be loaded."));
+                    return;
+                }
 
-        dlg->callback(std::move(img));
-        gtk_window_close(dlg->window.get());
-    });
+                dlg->callback(std::move(img));
+                gtk_window_close(dlg->window.get());
+            });
 }

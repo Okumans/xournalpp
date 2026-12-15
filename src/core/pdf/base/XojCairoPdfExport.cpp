@@ -24,7 +24,6 @@
 #include "util/Util.h"                      // for npos
 #include "util/i18n.h"                      // for _
 #include "util/serdesstream.h"              // for serdes_stream
-#include "view/DocumentView.h"              // for DocumentView
 
 #include "config.h"      // for PROJECT_STRING
 #include "filesystem.h"  // for path
@@ -125,8 +124,6 @@ void XojCairoPdfExport::exportPage(size_t page, bool exportPdfBackground) {
 
     cairo_pdf_surface_set_size(this->surface, p->getWidth(), p->getHeight());
 
-    DocumentView view;
-
     cairo_save(this->cr);
 
     // For a better pdf quality, we use a dedicated pdf rendering
@@ -145,9 +142,9 @@ void XojCairoPdfExport::exportPage(size_t page, bool exportPdfBackground) {
                                                                        xoj::view::SHOW_RULING_BACKGROUND;
 
     if (layerRange) {
-        view.drawLayersOfPage(*layerRange, p, this->cr, true /* dont render eraseable */, flags);
+        this->documentView.drawLayersOfPage(*layerRange, p, this->cr, true /* dont render eraseable */, flags);
     } else {
-        view.drawPage(p, this->cr, true /* dont render eraseable */, flags);
+        this->documentView.drawPage(p, this->cr, true /* dont render eraseable */, flags);
     }
 
     // next page

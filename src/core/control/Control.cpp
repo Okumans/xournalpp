@@ -94,6 +94,7 @@
 #include "plugin/PluginController.h"                             // for Plug...
 #include "settings/RecolorParameters.h"                          // for RecolorParameters
 #include "undo/AddUndoAction.h"                                  // for AddU...
+#include "undo/EmergencySaveRestore.h"                           // for Emer...
 #include "undo/InsertDeletePageUndoAction.h"                     // for Inse...
 #include "undo/InsertUndoAction.h"                               // for Inse...
 #include "undo/MoveSelectionToLayerUndoAction.h"                 // for Move...
@@ -204,6 +205,16 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
 }
 
 Control::~Control() {
+    aliveFlag.invalidate();
+    if (fontDialogCancellable) {
+        g_cancellable_cancel(fontDialogCancellable.get());
+        fontDialogCancellable.reset();
+    }
+    if (colorDialogCancellable) {
+        g_cancellable_cancel(colorDialogCancellable.get());
+        colorDialogCancellable.reset();
+    }
+    cancelPrintSession();
     detachStatusLine();
     g_source_remove(this->changeTimout);
     this->enableAutosave(false);
@@ -244,6 +255,7 @@ Control::~Control() {
     this->scheduler = nullptr;
     delete this->layerController;
     this->layerController = nullptr;
+    this->win = nullptr;
 }
 
 struct Control::MissingPdfData {
@@ -259,7 +271,11 @@ void Control::setLastAutosaveFile(fs::path newAutosaveFile) {
         }
     } catch (const fs::filesystem_error& e) {
         auto fmtstr = FS(_F("Filesystem error: {1}") % e.what());
-        Util::execInUiThread([fmtstr, win = getGtkWindow()]() { XojMsgBox::showErrorToUser(win, fmtstr); });
+        Util::execInUiThread([fmtstr, this, alive = aliveFlag.token()]() {
+            if (alive) {
+                XojMsgBox::showErrorToUser(getGtkWindow(), fmtstr);
+            }
+        });
     }
     this->lastAutosaveFilename = std::move(newAutosaveFile);
 }
@@ -272,7 +288,11 @@ void Control::deleteLastAutosaveFile() {
     } catch (const fs::filesystem_error& e) {
         auto fmtstr = FS(_F("Could not remove old autosave file \"{1}\": {2}") % this->lastAutosaveFilename.u8string() %
                          e.what());
-        Util::execInUiThread([fmtstr, win = getGtkWindow()]() { XojMsgBox::showErrorToUser(win, fmtstr); });
+        Util::execInUiThread([fmtstr, this, alive = aliveFlag.token()]() {
+            if (alive) {
+                XojMsgBox::showErrorToUser(getGtkWindow(), fmtstr);
+            }
+        });
     }
     this->lastAutosaveFilename.clear();
 }
@@ -300,16 +320,20 @@ auto Control::checkChangedDocument(Control* control) -> bool {
 void Control::saveSettings() {
     this->toolHandler->saveState();
 
-    gint width = gtk_widget_get_width(GTK_WIDGET(getGtkWindow()));
-    gint height = gtk_widget_get_height(GTK_WIDGET(getGtkWindow()));
+    if (this->win) {
+        gint width = gtk_widget_get_width(GTK_WIDGET(getGtkWindow()));
+        gint height = gtk_widget_get_height(GTK_WIDGET(getGtkWindow()));
 
-    // Sizes are 0 when the window was never realized/mapped: do not persist a degenerate size
-    if (!this->win->isMaximized() && width > 0 && height > 0) {
-        this->settings->setMainWndSize(width, height);
+        // Sizes are 0 when the window was never realized/mapped: do not persist a degenerate size
+        if (!this->win->isMaximized() && width > 0 && height > 0) {
+            this->settings->setMainWndSize(width, height);
+        }
+        this->settings->setMainWndMaximized(this->win->isMaximized());
     }
-    this->settings->setMainWndMaximized(this->win->isMaximized());
 
-    this->sidebar->saveSize();
+    if (this->sidebar) {
+        this->sidebar->saveSize();
+    }
 }
 
 void Control::initWindow(MainWindow* win, bool disableAudio) {
@@ -365,6 +389,57 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
 }
 
 void Control::detachStatusLine() { this->statusLine.reset(); }
+
+void Control::detachWindow() {
+    if (fontDialogCancellable) {
+        g_cancellable_cancel(fontDialogCancellable.get());
+        fontDialogCancellable.reset();
+    }
+    if (colorDialogCancellable) {
+        g_cancellable_cancel(colorDialogCancellable.get());
+        colorDialogCancellable.reset();
+    }
+    cancelPrintSession();
+    detachStatusLine();
+    delete this->sidebar;
+    this->sidebar = nullptr;
+    delete this->searchBar;
+    this->searchBar = nullptr;
+    this->statusbar = nullptr;
+    this->lbState = nullptr;
+    this->pgState = nullptr;
+    this->win = nullptr;
+}
+
+void Control::finishEmergencySaveRestore(const fs::path& file, bool loaded) {
+    if (!loaded) {
+        return;
+    }
+    this->doc->setFilepath("");
+
+    // Todo Make sure the document is changed + ask for saving
+    this->undoRedo->addUndoAction(std::make_unique<EmergencySaveRestore>());
+
+    std::error_code error;
+    if (!fs::remove(file, error) && error) {
+        std::stringstream msg;
+        msg << FS(_F("Failed to delete file: {1}") % file.u8string()) << std::endl;
+        msg << error << std::endl << error.message() << std::endl;
+        msg << FS(_F("Please delete the file manually"));
+        XojMsgBox::showErrorToUser(getGtkWindow(), msg.str());
+    }
+}
+
+void Control::cancelPrintSession() {
+    if (this->printSession) {
+        this->printSession->cancel();
+        this->printSession.reset();
+    }
+}
+
+bool Control::hasActivePrintSession() const {
+    return this->printSession && this->printSession->isActive();
+}
 
 void Control::setStatusTextEditing(bool editing) {
     xoj::font::setTextEditing(editing);
@@ -1133,13 +1208,16 @@ auto Control::getCurrentPage() -> PageRef {
 }
 
 void Control::undoRedoChanged() {
-    this->actionDB->enableAction(Action::UNDO, undoRedo->canUndo());
-    this->actionDB->enableAction(Action::REDO, undoRedo->canRedo());
+    if (this->actionDB) {
+        this->actionDB->enableAction(Action::UNDO, undoRedo->canUndo());
+        this->actionDB->enableAction(Action::REDO, undoRedo->canRedo());
+    }
 
-    win->setUndoDescription(undoRedo->undoDescription());
-    win->setRedoDescription(undoRedo->redoDescription());
-
-    updateWindowTitle();
+    if (this->win) {
+        this->win->setUndoDescription(undoRedo->undoDescription());
+        this->win->setRedoDescription(undoRedo->redoDescription());
+        updateWindowTitle();
+    }
 }
 
 void Control::undoRedoPageChanged(PageRef page) {
@@ -2052,9 +2130,11 @@ void Control::askToAnnotatePdf() {
 }
 
 void Control::print() {
+    cancelPrintSession();
     this->doc->lock_shared();
-    PrintHandler::print(this->doc, getCurrentPageNo(), this->getGtkWindow());
+    const size_t currentPage = getCurrentPageNo();
     this->doc->unlock_shared();
+    this->printSession = PrintHandler::print(this->doc, currentPage, this->getGtkWindow());
 }
 
 void Control::block(const string& name) {
@@ -2097,36 +2177,61 @@ void Control::unblock() {
 void Control::setMaximumState(size_t max) { this->maxState = max; }
 
 void Control::setCurrentState(size_t state) {
-    Util::execInUiThread([state, this]() {
+    Util::execInUiThread([state, this, alive = aliveFlag.token()]() {
+        if (!alive || !this->pgState || this->maxState == 0) {
+            return;
+        }
         gtk_progress_bar_set_fraction(this->pgState,
                                       static_cast<gdouble>(state) / static_cast<gdouble>(this->maxState));
     });
 }
 
 void Control::showFontDialog() {
+    if (!this->win) {
+        return;
+    }
     this->actionDB->enableAction(Action::SELECT_FONT, false);  // Only one dialog
+    if (fontDialogCancellable) {
+        g_cancellable_cancel(fontDialogCancellable.get());
+    }
+    fontDialogCancellable.reset(g_cancellable_new(), xoj::util::adopt);
+
     xoj::util::GObjectSPtr<GtkFontDialog> dlg(gtk_font_dialog_new(), xoj::util::adopt);
     gtk_font_dialog_set_title(dlg.get(), _("Select font"));
     gtk_font_dialog_set_modal(dlg.get(), true);
 
+    struct FontDialogState {
+        xoj::util::AliveToken alive;
+        Control* self;
+    };
+
     PangoFontDescription* initialFont = pango_font_description_from_string(settings->getFont().asString().c_str());
     gtk_font_dialog_choose_font(
-            dlg.get(), GTK_WINDOW(this->win->getWindow()), initialFont, nullptr,
+            dlg.get(), getGtkWindow(), initialFont, fontDialogCancellable.get(),
             +[](GObject* source, GAsyncResult* res, gpointer data) {
-                auto* self = static_cast<Control*>(data);
+                std::unique_ptr<FontDialogState> state(static_cast<FontDialogState*>(data));
                 xoj::util::GErrorGuard err{};
                 PangoFontDescription* chosen =
                         gtk_font_dialog_choose_font_finish(GTK_FONT_DIALOG(source), res, xoj::util::out_ptr(err));
+                if (!state->alive) {
+                    if (chosen) {
+                        pango_font_description_free(chosen);
+                    }
+                    return;
+                }
+                auto* self = state->self;
                 if (chosen) {
                     auto font = xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(chosen));
                     pango_font_description_free(chosen);
                     self->actionDB->fireChangeActionState(Action::FONT, font.get());
-                } else if (err && !g_error_matches(err.get(), GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED)) {
+                } else if (err && !g_error_matches(err.get(), GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED) &&
+                           !g_error_matches(err.get(), G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
                     g_warning("Select font dialog error: %s", err->message);
                 }
+                self->fontDialogCancellable.reset();
                 self->actionDB->enableAction(Action::SELECT_FONT, true);
             },
-            this);
+            new FontDialogState{aliveFlag.token(), this});
     pango_font_description_free(initialFont);
 }
 
@@ -2142,33 +2247,58 @@ void Control::beginColorPick() {
 }
 
 void Control::showColorChooserDialog() {
+    if (!this->win) {
+        return;
+    }
     this->actionDB->enableAction(Action::SELECT_COLOR, false);  // Only one dialog
+    if (colorDialogCancellable) {
+        g_cancellable_cancel(colorDialogCancellable.get());
+    }
+    colorDialogCancellable.reset(g_cancellable_new(), xoj::util::adopt);
+
     xoj::util::GObjectSPtr<GtkColorDialog> dlg(gtk_color_dialog_new(), xoj::util::adopt);
     gtk_color_dialog_set_title(dlg.get(), _("Select color"));
     gtk_color_dialog_set_modal(dlg.get(), true);
     gtk_color_dialog_set_with_alpha(dlg.get(), false);
 
+    struct ColorDialogState {
+        xoj::util::AliveToken alive;
+        Control* self;
+    };
+
     GdkRGBA c = Util::argb_to_GdkRGBA(toolHandler->getColor());
     gtk_color_dialog_choose_rgba(
-            dlg.get(), GTK_WINDOW(this->win->getWindow()), &c, nullptr,
+            dlg.get(), getGtkWindow(), &c, colorDialogCancellable.get(),
             +[](GObject* source, GAsyncResult* res, gpointer data) {
-                auto* self = static_cast<Control*>(data);
+                std::unique_ptr<ColorDialogState> state(static_cast<ColorDialogState*>(data));
                 xoj::util::GErrorGuard err{};
                 GdkRGBA* chosen =
                         gtk_color_dialog_choose_rgba_finish(GTK_COLOR_DIALOG(source), res, xoj::util::out_ptr(err));
+                if (!state->alive) {
+                    if (chosen) {
+                        gdk_rgba_free(chosen);
+                    }
+                    return;
+                }
+                auto* self = state->self;
                 if (chosen) {
                     GdkRGBA color = *chosen;
                     gdk_rgba_free(chosen);
                     self->actionDB->fireChangeActionState(Action::TOOL_COLOR, Util::GdkRGBA_to_rgb(color));
-                } else if (err && !g_error_matches(err.get(), GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED)) {
+                } else if (err && !g_error_matches(err.get(), GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED) &&
+                           !g_error_matches(err.get(), G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
                     g_warning("Select color dialog error: %s", err->message);
                 }
+                self->colorDialogCancellable.reset();
                 self->actionDB->enableAction(Action::SELECT_COLOR, true);
             },
-            this);
+            new ColorDialogState{aliveFlag.token(), this});
 }
 
 void Control::updateWindowTitle() {
+    if (!this->win) {
+        return;
+    }
     std::string title{};  ///< Actually a UTF-8 string
     std::string headerTitle{};
     std::string headerSubtitle{};
@@ -2414,6 +2544,8 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
 }
 
 void Control::closeDocument() {
+    cancelPrintSession();
+
     this->undoRedo->clearContents();
 
     this->doc->lock();
@@ -2810,7 +2942,9 @@ auto Control::getScheduler() const -> XournalScheduler* { return this->scheduler
 
 auto Control::getWindow() const -> MainWindow* { return this->win; }
 
-auto Control::getGtkWindow() const -> GtkWindow* { return GTK_WINDOW(this->win->getWindow()); }
+auto Control::getGtkWindow() const -> GtkWindow* {
+    return this->win ? GTK_WINDOW(this->win->getWindow()) : nullptr;
+}
 
 void Control::setRotationSnapping(bool enable) {
     settings->setSnapRotation(enable);

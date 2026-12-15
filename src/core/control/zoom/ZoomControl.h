@@ -21,6 +21,7 @@
 #include "model/DocumentListener.h"                  // for DocumentListener
 #include "util/Point.h"                              // for Point
 #include "util/Rectangle.h"                          // for Rectangle
+#include "util/raii/AliveFlag.h"                     // for AliveFlag, AliveToken
 
 #include "TouchpadZoomGuard.h"
 
@@ -36,7 +37,9 @@ class ZoomListener;
 class ZoomControl: public DocumentListener {
 public:
     ZoomControl() = default;
-    ~ZoomControl() override = default;
+    ~ZoomControl() override { aliveFlag.invalidate(); }
+
+    [[nodiscard]] xoj::util::AliveToken getAliveToken() const noexcept { return aliveFlag.token(); }
 
     /**
      * Zoom one step
@@ -255,4 +258,6 @@ private:
     size_t current_page = static_cast<size_t>(-1);
     size_t last_page = static_cast<size_t>(-1);
     bool isZoomFittingNow = false;
+
+    xoj::util::AliveFlag aliveFlag;
 };

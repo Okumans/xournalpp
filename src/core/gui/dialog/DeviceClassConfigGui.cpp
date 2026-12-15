@@ -39,6 +39,19 @@ DeviceClassConfigGui::DeviceClassConfigGui(GladeSearchpath* gladeSearchPath, Gtk
     }
 }
 
+DeviceClassConfigGui::DeviceClassConfigGui(GladeSearchpath* gladeSearchPath, AdwPreferencesGroup* group, Settings* settings):
+        settings(settings), compactRow(true) {
+    Builder builder(gladeSearchPath, UI_FILE);
+    GtkWidget* listBox = builder.get(UI_WIDGET_NAME);
+    this->cbDeviceClass = builder.get("cbDeviceClass");
+
+    g_object_ref(this->cbDeviceClass);
+    gtk_list_box_remove(GTK_LIST_BOX(listBox), this->cbDeviceClass);
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(this->cbDeviceClass), nullptr);
+    adw_preferences_group_add(group, this->cbDeviceClass);
+    g_object_unref(this->cbDeviceClass);
+}
+
 DeviceClassConfigGui::~DeviceClassConfigGui() = default;
 
 void DeviceClassConfigGui::setDevice(const InputDevice& d) {
@@ -46,7 +59,9 @@ void DeviceClassConfigGui::setDevice(const InputDevice& d) {
     this->hasDevice = true;
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(this->cbDeviceClass),
                                   (device.getName() + " (" + device.getType() + ")").c_str());
-    adw_action_row_set_subtitle(ADW_ACTION_ROW(this->cbDeviceClass), _("Class of device"));
+    if (!this->compactRow) {
+        adw_action_row_set_subtitle(ADW_ACTION_ROW(this->cbDeviceClass), _("Class of device"));
+    }
     gtk_widget_set_sensitive(cbDeviceClass, true);
 
     loadSettings();

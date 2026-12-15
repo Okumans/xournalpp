@@ -4,6 +4,7 @@
 
 #include "gui/toolbarMenubar/icon/ColorIcon.h"
 #include "util/PathUtil.h"
+#include "util/StringUtils.h"
 #include "util/XojMsgBox.h"
 #include <gtk/gtk.h>
 #include "util/i18n.h"
@@ -124,14 +125,27 @@ auto SettingsDialogPaletteTab::renderPaletteListBoxRow(GtkListBox* lb, const fs:
 }
 
 void SettingsDialogPaletteTab::renderColorPaletteExplainLabel() const {
-    gtk_label_set_label(colorPaletteExplainLabel, FS(_F("The palettes shown below are obtained from the "
-                                                        "<a href=\"{1}\">Built-in palettes</a> and "
-                                                        "<a href=\"{2}\">User palettes</a> directories:") %
-                                                     Util::toUri(Util::getBuiltInPaletteDirectoryPath()).value() %
-                                                     Util::toUri(Util::getCustomPaletteDirectoryPath()).value())
-                                                          .c_str());
+    const auto builtInDir = Util::getBuiltInPaletteDirectoryPath();
+    const auto customDir = Util::getCustomPaletteDirectoryPath();
+    const auto builtInUri = Util::toUri(builtInDir);
+    const auto customUri = Util::toUri(customDir);
+
+    if (builtInUri && customUri) {
+        gtk_label_set_label(colorPaletteExplainLabel,
+                            FS(_F("The palettes shown below are obtained from the "
+                                  "<a href=\"{1}\">Built-in palettes</a> and "
+                                  "<a href=\"{2}\">User palettes</a> directories:") %
+                               StringUtils::markup_escape(*builtInUri) % StringUtils::markup_escape(*customUri))
+                                    .c_str());
+        gtk_label_set_use_markup(colorPaletteExplainLabel, true);
+    } else {
+        gtk_label_set_label(colorPaletteExplainLabel,
+                            FS(_F("The palettes shown below are obtained from \"{1}\" and \"{2}\":") %
+                               char_cast(builtInDir.u8string()) % char_cast(customDir.u8string()))
+                                    .c_str());
+        gtk_label_set_use_markup(colorPaletteExplainLabel, false);
+    }
     gtk_label_set_wrap(colorPaletteExplainLabel, true);
-    gtk_label_set_use_markup(colorPaletteExplainLabel, true);
     g_signal_connect(colorPaletteExplainLabel, "activate-link", G_CALLBACK(+[](GtkLabel*, gchar* uri, gpointer) {
                          XojMsgBox::openTrustedURL(nullptr, uri);
                          return true;  // default handler does not work on Windows

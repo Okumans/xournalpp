@@ -25,6 +25,7 @@
 #include <gtk/gtk.h>      // for GtkWidget, GtkWindow, GtkDropTarget
 
 #include "util/Point.h"
+#include "util/raii/AliveFlag.h"
 #include "util/raii/GObjectSPtr.h"
 
 #include "GladeGui.h"            // for GladeGui
@@ -167,7 +168,7 @@ private:
     /**
      * Load Overall CSS file with custom icons, other styling and potentially, user changes
      */
-    static void loadMainCSS(GladeSearchpath* gladeSearchPath, const gchar* cssFilename);
+    void loadMainCSS(GladeSearchpath* gladeSearchPath, const gchar* cssFilename);
 
 private:
     Control* control;
@@ -200,9 +201,12 @@ private:
     guint revealCanvasTimeoutId = 0;
 
     /// Queued UI-thread work checks this token; it expires with the window, so late callbacks become no-ops.
-    std::shared_ptr<bool> aliveToken = std::make_shared<bool>(true);
+    xoj::util::AliveFlag aliveFlag;
     /// Like Util::execInUiThread, but skipped if the MainWindow was destroyed before the idle ran.
     void execInUiThreadSafe(std::function<void()> callback);
+
+    xoj::util::GObjectSPtr<GtkCssProvider> cssProvider;
+    std::vector<xoj::util::GObjectSPtr<GCancellable>> activeDropCancellables;
 
     AdwToolbarView* toolbarView = nullptr;
     AdwHeaderBar* headerBar = nullptr;

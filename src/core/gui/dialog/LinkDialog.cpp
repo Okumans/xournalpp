@@ -49,6 +49,22 @@ static guint prefixToIndex(URLPrefix prefix) {
     }
 }
 
+static std::string prefixToString(URLPrefix prefix) {
+    switch (prefix) {
+        case URLPrefix::HTTP:
+            return "http://";
+        case URLPrefix::HTTPS:
+            return "https://";
+        case URLPrefix::MAILTO:
+            return "mailto:";
+        case URLPrefix::FILE:
+            return "file://";
+        case URLPrefix::NONE:
+        default:
+            return "";
+    }
+}
+
 static void okButtonClicked(GtkButton*, LinkDialog* dialog) { dialog->okButtonPressed(); }
 static void layoutToggledLeft(GtkButton*, LinkDialog* dialog) { dialog->layoutToggled(TextAlignment::LEFT); };
 static void layoutToggledCenter(GtkButton*, LinkDialog* dialog) { dialog->layoutToggled(TextAlignment::CENTER); };
@@ -111,18 +127,27 @@ LinkDialog::LinkDialog(Control* control, std::function<void(LinkDialog*)> callba
 
     // Typing or pasting a full address ("https://...") picks the matching link type
     g_signal_connect_swapped(this->urlInput, "changed", G_CALLBACK(+[](LinkDialog* self) {
+                                 if (self->updatingUrl) {
+                                     return;
+                                 }
                                  std::string url = gtk_editable_get_text(GTK_EDITABLE(self->urlInput));
                                  URLPrefix prefix = self->identifyAndShortenURL(url);
                                  if (prefix != URLPrefix::NONE) {
+                                     self->updatingUrl = true;
                                      adw_combo_row_set_selected(self->linkTypeChooser, prefixToIndex(prefix));
                                      gtk_editable_set_text(GTK_EDITABLE(self->urlInput), url.c_str());
                                      gtk_editable_set_position(GTK_EDITABLE(self->urlInput), -1);
+                                     self->updatingUrl = false;
                                  }
                              }),
                              this);
 }
 
-LinkDialog::~LinkDialog() { this->callbackCancel(); };
+LinkDialog::~LinkDialog() {
+    if (!this->confirmed && this->callbackCancel) {
+        this->callbackCancel();
+    }
+}
 
 void LinkDialog::preset(XojFont font, std::string text, std::string url, TextAlignment layout) {
     GtkTextBuffer* textBuffer = gtk_text_view_get_buffer(this->textInput);
@@ -131,7 +156,10 @@ void LinkDialog::preset(XojFont font, std::string text, std::string url, TextAli
     gtk_text_buffer_insert(textBuffer, &start, text.c_str(), static_cast<int>(text.length()));
     gtk_text_view_set_buffer(this->textInput, textBuffer);
     URLPrefix prefix = this->identifyAndShortenURL(url);
+    this->updatingUrl = true;
+    adw_combo_row_set_selected(this->linkTypeChooser, prefixToIndex(prefix));
     gtk_editable_set_text(GTK_EDITABLE(this->urlInput), url.c_str());
+    this->updatingUrl = false;
     if (!text.empty()) {
         gtk_window_set_focus(this->linkDialog.get(), GTK_WIDGET(this->urlInput));
     }
@@ -139,7 +167,6 @@ void LinkDialog::preset(XojFont font, std::string text, std::string url, TextAli
     adw_window_title_set_title(this->windowTitle, _("Edit link"));
     gtk_window_set_title(this->linkDialog.get(), _("Edit link"));
     gtk_button_set_label(this->okButton, _("Apply"));
-    adw_combo_row_set_selected(this->linkTypeChooser, prefixToIndex(prefix));
     std::string fontName = font.getName() + " " + std::to_string(font.getSize());
     PangoFontDescription* fontDesc = pango_font_description_from_string(fontName.c_str());
     gtk_font_dialog_button_set_font_desc(this->fontButton, fontDesc);
@@ -150,13 +177,8 @@ void LinkDialog::preset(XojFont font, std::string text, std::string url, TextAli
 std::string LinkDialog::getText() { return this->linkText; }
 
 std::string LinkDialog::getURL() {
-    auto* selectedObj = GTK_STRING_OBJECT(adw_combo_row_get_selected_item(this->linkTypeChooser));
-    std::string res = selectedObj ? gtk_string_object_get_string(selectedObj) : "";
-    if (res == "<custom>") {
-        res = "";
-    }
-    res = res + this->linkURL;
-    return res;
+    URLPrefix prefix = indexToPrefix(adw_combo_row_get_selected(this->linkTypeChooser));
+    return prefixToString(prefix) + this->linkURL;
 }
 
 void LinkDialog::okButtonPressed() {
@@ -173,7 +195,10 @@ void LinkDialog::okButtonPressed() {
     if (!this->isUrlValid(this->linkURL)) {
         this->linkURL = PLACEHOLDER_HTTPS;
     }
-    this->callbackOK(this);
+    this->confirmed = true;
+    if (this->callbackOK) {
+        this->callbackOK(this);
+    }
     gtk_window_close(this->linkDialog.get());
 }
 

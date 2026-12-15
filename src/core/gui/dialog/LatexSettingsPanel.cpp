@@ -55,7 +55,13 @@ LatexSettingsPanel::LatexSettingsPanel(GladeSearchpath* gladeSearchPath):
                          auto* self = static_cast<LatexSettingsPanel*>(d);
                          xoj::OpenDlg::showOpenTexDialog(
                                  GTK_WINDOW(gtk_widget_get_ancestor(GTK_WIDGET(btn), GTK_TYPE_WINDOW)),
-                                 self->latexTemplateFile, [self](fs::path p) { self->setTemplateFile(p); });
+                                 self->latexTemplateFile,
+                                 [self, alive = self->aliveFlag.token()](fs::path p) {
+                                     if (!alive) {
+                                         return;
+                                     }
+                                     self->setTemplateFile(std::move(p));
+                                 });
                      }),
                      this);
 
@@ -75,6 +81,8 @@ LatexSettingsPanel::LatexSettingsPanel(GladeSearchpath* gladeSearchPath):
                                             "Some options will not be available."));
 #endif
 }
+
+LatexSettingsPanel::~LatexSettingsPanel() { aliveFlag.invalidate(); }
 
 void LatexSettingsPanel::load(const LatexSettings& settings) {
     adw_switch_row_set_active(ADW_SWITCH_ROW(this->cbAutoDepCheck), settings.autoCheckDependencies);

@@ -34,7 +34,6 @@
 #include "gui/MainWindow.h"                  // for MainWindow
 #include "gui/XournalView.h"                 // for XournalView
 #include "model/Document.h"                  // for Document
-#include "undo/EmergencySaveRestore.h"       // for EmergencySaveRestore
 #include "undo/UndoRedoHandler.h"            // for UndoRedoHandler
 #include "util/PathUtil.h"                   // for getConfigFolder, openFil...
 #include "util/PlaceholderString.h"          // for PlaceholderString
@@ -121,7 +120,7 @@ auto migrateSettings() -> MigrateResult {
 
 static void deleteFile(const fs::path& file, GtkWindow* win) {
     std::error_code error;
-    if (!fs::remove(file, error)) {
+    if (!fs::remove(file, error) && error) {
         std::stringstream msg;
         msg << FS(_F("Failed to delete file: {1}") % file.u8string()) << std::endl;
         msg << error << std::endl << error.message() << std::endl;
@@ -142,17 +141,20 @@ void checkForEmergencySave(Control* control) {
     XojMsgBox::askQuestion(
             control->getGtkWindow(), _("Recovery file detected"), msg,
             {{_("Delete file"), DELETE_FILE}, {_("Restore file"), RESTORE_FILE}},
-            [file = std::move(file), ctrl = control](int response) mutable {
+            [file = std::move(file), ctrl = control, alive = control->getAliveToken()](int response) mutable {
+                if (!alive) {
+                    return;
+                }
                 if (response == DELETE_FILE) {
                     deleteFile(file, ctrl->getGtkWindow());
                 } else if (response == RESTORE_FILE) {
-                    ctrl->openFileWithoutSavingTheCurrentDocument(file, false, -1, [ctrl, file](bool) {
-                        ctrl->getDocument()->setFilepath("");
-
-                        // Todo Make sure the document is changed + ask for saving
-                        ctrl->getUndoRedoHandler()->addUndoAction(std::make_unique<EmergencySaveRestore>());
-                        deleteFile(file, ctrl->getGtkWindow());
-                    });
+                    ctrl->openFileWithoutSavingTheCurrentDocument(file, false, -1,
+                                                                  [ctrl, alive, file](bool loaded) {
+                                                                      if (!alive) {
+                                                                          return;
+                                                                      }
+                                                                      ctrl->finishEmergencySaveRestore(file, loaded);
+                                                                  });
                 }
             });
 }
@@ -286,6 +288,9 @@ struct XournalMainPrivate {
         g_free(pdfFilename);
         g_free(imgFilename);
         g_free(docFilename);
+        g_free(exportRange);
+        g_free(exportLayerRange);
+        g_free(exportPdfBackend);
     }
 
     gchar** optFilename{};  ///< Array of paths, in GFilename encoding
@@ -352,6 +357,17 @@ auto findResourcePath(const fs::path& searchFile) -> fs::path {
         return *path;
     }
     // Not found
+    return {};
+}
+
+auto resolveDefaultLatexTemplatePath() -> fs::path {
+    constexpr auto kRelativeTemplate = "resources/default_template.tex";
+    if (auto dir = findResourcePath(kRelativeTemplate); !dir.empty()) {
+        return dir / "default_template.tex";
+    }
+    if (auto dataCandidate = Util::getDataPath() / kRelativeTemplate; fs::is_regular_file(dataCandidate)) {
+        return dataCandidate;
+    }
     return {};
 }
 
@@ -449,9 +465,11 @@ void on_startup(GApplication* application, XMPtr app_data) {
                                       globalLatexTemplatePath.parent_path().filename() == "resources" &&
                                       !fs::is_regular_file(globalLatexTemplatePath);
     if (globalLatexTemplatePath.empty() || staleBundledTemplate) {
-        globalLatexTemplatePath = findResourcePath("resources/") / "default_template.tex";
-        g_message("Using default latex template in %s", globalLatexTemplatePath.string().c_str());
-        app_data->control->getSettings()->save();
+        if (auto resolved = resolveDefaultLatexTemplatePath(); !resolved.empty()) {
+            globalLatexTemplatePath = std::move(resolved);
+            g_message("Using default latex template in %s", globalLatexTemplatePath.string().c_str());
+            app_data->control->getSettings()->save();
+        }
     }
 
     app_data->win = std::make_unique<MainWindow>(app_data->gladePath.get(), app_data->control.get(),
@@ -460,8 +478,17 @@ void on_startup(GApplication* application, XMPtr app_data) {
     app_data->win->populate(app_data->gladePath.get());
 
     if (migrateResult.status != MigrateStatus::NotNeeded) {
-        Util::execInUiThread(
-                [=]() { XojMsgBox::showErrorToUser(app_data->control->getGtkWindow(), migrateResult.message); });
+        Util::execInUiThread([ctrl = app_data->control.get(), alive = app_data->control->getAliveToken(),
+                              status = migrateResult.status, msg = migrateResult.message]() {
+            if (!alive) {
+                return;
+            }
+            if (status == MigrateStatus::Success) {
+                XojMsgBox::showMessageToUser(ctrl->getGtkWindow(), msg, GTK_MESSAGE_INFO);
+            } else {
+                XojMsgBox::showErrorToUser(ctrl->getGtkWindow(), msg);
+            }
+        });
     }
 
     gtk_application_set_menubar(GTK_APPLICATION(application), app_data->win->getMenuModel());
@@ -503,15 +530,28 @@ void on_startup(GApplication* application, XMPtr app_data) {
 
     app_data->control->openFileWithoutSavingTheCurrentDocument(
             std::move(p), app_data->attachMode, app_data->openAtPageNumber - 1,
-            [ctrl = app_data->control.get(), app = GTK_APPLICATION(application)](bool) {
+            [ctrl = app_data->control.get(), alive = app_data->control->getAliveToken(),
+             app = GTK_APPLICATION(application)](bool) {
+                if (!alive) {
+                    return;
+                }
                 ctrl->getScheduler()->start();
 
                 checkForEmergencySave(ctrl);
 
                 // There is a timing issue with the layout
                 // This fixes it, see #405
-                Util::execInUiThread([ctrl]() { ctrl->getWindow()->getXournal()->layoutPages(); });
-                gtk_application_add_window(app, ctrl->getGtkWindow());
+                Util::execInUiThread([ctrl, alive]() {
+                    if (!alive) {
+                        return;
+                    }
+                    if (auto* win = ctrl->getWindow()) {
+                        win->getXournal()->layoutPages();
+                    }
+                });
+                if (auto* gtkWin = ctrl->getGtkWindow()) {
+                    gtk_application_add_window(app, gtkWin);
+                }
             });
 }
 

@@ -57,13 +57,7 @@ FormatDialog::FormatDialog(GladeSearchpath* gladeSearchPath, Settings* settings,
 
     PaperFormatUtils::loadDefaultPaperSizes(paperSizes);
     paperSizes.emplace_back(_("Custom"));
-    {
-        // The helper fills a GtkDropDown: borrow its model for the combo row
-        GtkWidget* tmpDropDown = g_object_ref_sink(gtk_drop_down_new(nullptr, nullptr));
-        PaperFormatUtils::fillPaperFormatDropDown(paperSizes, GTK_DROP_DOWN(tmpDropDown));
-        adw_combo_row_set_model(paperTemplatesDropDown, gtk_drop_down_get_model(GTK_DROP_DOWN(tmpDropDown)));
-        g_object_unref(tmpDropDown);
-    }
+    adw_combo_row_set_model(paperTemplatesDropDown, PaperFormatUtils::createPaperFormatModel(paperSizes).get());
     paperSizes.pop_back();  // Remove the custom option to prevent it from being matched in the
                             // spinValueChangedCb function, as its presence would lead to errors
 
@@ -179,8 +173,8 @@ void FormatDialog::syncWithSize() {
         double w = gtk_paper_size_get_width(std::get<GtkPaperSizeUPtr>(size).get(), GTK_UNIT_POINTS);
         double h = gtk_paper_size_get_height(std::get<GtkPaperSizeUPtr>(size).get(), GTK_UNIT_POINTS);
 
-        if ((static_cast<int>(w - width) == 0 && static_cast<int>(h - height) == 0) ||
-            (static_cast<int>(h - width) == 0 && static_cast<int>(w - height) == 0)) {
+        if ((std::abs(w - width) < 0.5 && std::abs(h - height) < 0.5) ||
+            (std::abs(h - width) < 0.5 && std::abs(w - height) < 0.5)) {
             break;
         }
         i++;
@@ -190,23 +184,10 @@ void FormatDialog::syncWithSize() {
     updatePreview();
 }
 
-static std::string formatNumber(double v) {
-    char buffer[64];
-    snprintf(buffer, sizeof(buffer), "%.2f", v);
-    std::string str = buffer;
-    // Drop insignificant zeros: "210.00" -> "210", "21.50" -> "21.5"
-    while (!str.empty() && str.back() == '0' && str.find_first_of(".,") != std::string::npos) {
-        str.pop_back();
-    }
-    if (!str.empty() && (str.back() == '.' || str.back() == ',')) {
-        str.pop_back();
-    }
-    return str;
-}
-
 void FormatDialog::updatePreview() {
-    std::string summary = formatNumber(adw_spin_row_get_value(widthSpin)) + " \u00d7 " +
-                          formatNumber(adw_spin_row_get_value(heightSpin)) + " " + XOJ_UNITS[selectedScale].name;
+    std::string summary = PaperFormatUtils::formatDimension(adw_spin_row_get_value(widthSpin)) + " \u00d7 " +
+                          PaperFormatUtils::formatDimension(adw_spin_row_get_value(heightSpin)) + " " +
+                          XOJ_UNITS[selectedScale].name;
     guint selected = adw_combo_row_get_selected(paperTemplatesDropDown);
     if (selected < paperSizes.size()) {
         // A known paper size: lead with its name ("A4 \u00b7 210 \u00d7 297 mm")

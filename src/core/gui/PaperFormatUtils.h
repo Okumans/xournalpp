@@ -18,6 +18,7 @@
 
 #include <gtk/gtk.h>
 
+#include "util/raii/GObjectSPtr.h"
 #include "util/raii/GtkPaperSizeUPtr.h"
 
 namespace PaperFormatUtils {
@@ -35,9 +36,19 @@ using PaperFormatMenuOptionVector = std::vector<std::variant<std::string, xoj::u
 void loadDefaultPaperSizes(PaperFormatMenuOptionVector& menuOptions);
 
 /**
+ * @brief Creates a GListModel (GtkStringList) for the given paper format options
+ */
+xoj::util::GObjectSPtr<GListModel> createPaperFormatModel(const PaperFormatMenuOptionVector& menuOptions);
+
+/**
  * @brief Adds the entries passed as vector of GtkPaperSize entries and/or special entries to the given dropdown
  * @param menuOptions The vector of menu options
  * @param paperFormatDropDown A pointer to the dropdown which should be configured as a paper format dropdown
  */
 void fillPaperFormatDropDown(const PaperFormatMenuOptionVector& menuOptions, GtkDropDown* paperFormatDropDown);
+
+/**
+ * @brief Formats a numeric page dimension dropping insignificant trailing zeros ("210.00" -> "210", "21.50" -> "21.5")
+ */
+std::string formatDimension(double v);
 }  // namespace PaperFormatUtils

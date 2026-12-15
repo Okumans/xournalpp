@@ -2,6 +2,8 @@
 
 #include <cstdint>  // for uint8_t
 #include <memory>   // for unique_ptr
+#include <utility>  // for pair
+#include <vector>   // for vector
 
 #include <gdk/gdk.h>  // for GdkRectangle
 #include <glib.h>     // for gboolean
@@ -85,6 +87,7 @@ private:
     static void highlightCb(GtkButton* button, PdfFloatingToolbox* pft);
 
     void createStrokes(PdfMarkerStyle position, PdfMarkerStyle width, int markerOpacity);
+    void connectSignal(gpointer instance, const char* detailedSignal, GCallback handler);
 
 private:
     bool objectSelection = false;
@@ -98,6 +101,7 @@ private:
     xoj::util::GObjectSPtr<GtkOverlay> overlay;
 
     std::unique_ptr<PdfElemSelection> pdfElemSelection;
+    std::vector<std::pair<xoj::util::GObjectSPtr<GObject>, gulong>> signalConnections;
 
     struct {
         int x;

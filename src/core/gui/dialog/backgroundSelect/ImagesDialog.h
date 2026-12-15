@@ -14,6 +14,7 @@
 #include <gtk/gtk.h>  // for GtkButton, GtkWindow
 
 #include "BackgroundSelectDialogBase.h"  // for BackgroundSelectDialogBase
+#include "util/raii/AliveFlag.h"         // for AliveFlag
 
 struct BackgroundImage;
 class Document;
@@ -44,4 +45,5 @@ private:
     GtkWidget* fileChooserRow = nullptr;
 
     std::function<void(BackgroundImage)> callback;
+    xoj::util::AliveFlag aliveFlag;
 };

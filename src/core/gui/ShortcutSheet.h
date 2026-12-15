@@ -38,6 +38,7 @@ public:
     ShortcutSheet& operator=(const ShortcutSheet&) = delete;
 
     void open();
+    [[nodiscard]] bool isOpen() const;
 
 private:
     void rebuild();

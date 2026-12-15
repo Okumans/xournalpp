@@ -37,6 +37,8 @@
 #include "ClipboardHandler.h"  // for ClipboardListener
 #include "ToolHandler.h"       // for ToolListener
 #include "filesystem.h"        // for path
+#include "util/raii/AliveFlag.h"
+#include "util/raii/GObjectSPtr.h"
 
 class LoadHandler;
 class GeometryToolController;
@@ -73,6 +75,10 @@ class XojPdfRectangle;
 class ActionDatabase;
 class NavigationHistory;
 
+namespace PrintHandler {
+class PrintSession;
+}
+
 class Control:
         public ToolListener,
         public DocumentHandler,
@@ -88,8 +94,14 @@ public:
     ~Control() override;
 
     void initWindow(MainWindow* win, bool disableAudio);
+    void detachWindow();
     void detachStatusLine();
     void setStatusTextEditing(bool editing);
+
+    [[nodiscard]] xoj::util::AliveToken getAliveToken() const noexcept { return aliveFlag.token(); }
+    void finishEmergencySaveRestore(const fs::path& file, bool loaded);
+    void cancelPrintSession();
+    [[nodiscard]] bool hasActivePrintSession() const;
 
 public:
     /// Asymchronously closes the current document and replaces it by a new file
@@ -573,4 +585,9 @@ private:
 
     // Keep after the ActionDatabase so it is destroyed first: ~AudioController refers to the ActionDatabase
     std::unique_ptr<AudioController> audioController;
+
+    std::unique_ptr<PrintHandler::PrintSession> printSession;
+    xoj::util::GObjectSPtr<GCancellable> fontDialogCancellable;
+    xoj::util::GObjectSPtr<GCancellable> colorDialogCancellable;
+    xoj::util::AliveFlag aliveFlag;
 };

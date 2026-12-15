@@ -242,7 +242,12 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
                          xoj::OpenDlg::showSelectFolderDialog(
                                  GTK_WINDOW(gtk_widget_get_ancestor(GTK_WIDGET(row), GTK_TYPE_WINDOW)),
                                  _("Select folder for audio recordings"), self->audioRecordingsFolder,
-                                 [self](fs::path p) { self->setAudioRecordingFolder(std::move(p)); });
+                                 [self, alive = self->aliveFlag.token()](fs::path p) {
+                                     if (!alive) {
+                                         return;
+                                     }
+                                     self->setAudioRecordingFolder(std::move(p));
+                                 });
                      }),
                      this);
 #endif
@@ -272,8 +277,15 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
                      this);
     // Changes done while loading the window (e.g. the automatic DPI) are not changes done by the user
     g_signal_connect(window.get(), "map", G_CALLBACK(+[](GtkWidget*, gpointer d) {
-                         g_idle_add_once(+[](gpointer self) { static_cast<SettingsDialog*>(self)->changed = false; },
-                                         d);
+                         auto* self = static_cast<SettingsDialog*>(d);
+                         self->mapIdle = g_idle_add(
+                                 +[](gpointer data) -> gboolean {
+                                     auto* dlg = static_cast<SettingsDialog*>(data);
+                                     dlg->mapIdle.consume();
+                                     dlg->changed = false;
+                                     return G_SOURCE_REMOVE;
+                                 },
+                                 self);
                      }),
                      this);
 }
@@ -281,6 +293,8 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
 SettingsDialog::~SettingsDialog() {
     // The window is destroyed after this body ran: do not apply anything while it is torn down
     beingDeleted = true;
+    aliveFlag.invalidate();
+    mapIdle.cancel();
 }
 
 void SettingsDialog::trackChanges(GtkWidget* widget) {

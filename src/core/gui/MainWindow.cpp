@@ -46,6 +46,8 @@
 #include "util/glib_casts.h"                            // for wrap_for_once_v
 #include "util/i18n.h"                                  // for FS, _F
 #include "util/raii/CStringWrapper.h"
+#include "util/raii/GLibGuards.h"
+#include "util/raii/GSourceURef.h"
 #include "util/raii/GVariantSPtr.h"
 
 #include "GladeSearchpath.h"     // for GladeSearchpath
@@ -86,10 +88,121 @@ void registerMenuAccelerators(GtkApplication* application, GMenuModel* model) {
 
 void themeCallback(GObject*, GParamSpec*, gpointer data) { static_cast<MainWindow*>(data)->updateColorscheme(); }
 
-auto cancellableCancel(GCancellable* cancel) -> bool {
-    g_cancellable_cancel(cancel);
-    g_warning("Timeout... Cancel loading URL");
-    return false;
+constexpr gsize MAX_DROP_FILE_BYTES = 64UL * 1024UL * 1024UL;
+constexpr gsize DROP_CHUNK_BYTES = 256UL * 1024UL;
+constexpr int MAX_DROPPED_FILES = 3;
+
+struct DropFileAsyncState {
+    MainWindow* win = nullptr;
+    xoj::util::AliveToken alive;
+    xoj::util::GObjectSPtr<GCancellable> cancellable;
+    xoj::util::GObjectSPtr<GInputStream> stream;
+    GByteArray* data = nullptr;
+    xoj::util::GSourceURef timeoutId;
+
+    DropFileAsyncState(MainWindow* win, xoj::util::AliveToken alive, xoj::util::GObjectSPtr<GCancellable> cancellable):
+            win(win), alive(std::move(alive)), cancellable(std::move(cancellable)), data(g_byte_array_new()) {}
+
+    ~DropFileAsyncState() {
+        timeoutId.cancel();
+        if (data) {
+            g_byte_array_free(data, TRUE);
+            data = nullptr;
+        }
+    }
+};
+
+void readNextDropChunk(DropFileAsyncState* st);
+
+void onDropPixbufReady(GObject* source, GAsyncResult* res, gpointer userData) {
+    std::unique_ptr<DropFileAsyncState> st(static_cast<DropFileAsyncState*>(userData));
+    st->timeoutId.cancel();
+    xoj::util::GErrorGuard err{};
+    xoj::util::GObjectSPtr<GdkPixbuf> pixbuf(
+            gdk_pixbuf_new_from_stream_finish(res, xoj::util::out_ptr(err)), xoj::util::adopt);
+    if (!st->alive) {
+        return;
+    }
+    if (pixbuf) {
+        st->win->getControl()->clipboardPasteImage(pixbuf.get());
+    } else if (err && !g_error_matches(err.get(), G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+        g_warning("Failed to decode dropped image: %s", err->message);
+    }
+    (void)source;
+}
+
+void onDropChunkReady(GObject* source, GAsyncResult* res, gpointer userData) {
+    auto* st = static_cast<DropFileAsyncState*>(userData);
+    xoj::util::GErrorGuard err{};
+    GBytes* chunk = g_input_stream_read_bytes_finish(G_INPUT_STREAM(source), res, xoj::util::out_ptr(err));
+
+    if (!st->alive) {
+        if (chunk) {
+            g_bytes_unref(chunk);
+        }
+        g_input_stream_close_async(st->stream.get(), G_PRIORITY_DEFAULT, nullptr, nullptr, nullptr);
+        delete st;
+        return;
+    }
+
+    if (err) {
+        if (!g_error_matches(err.get(), G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+            g_warning("Failed to read dropped file: %s", err->message);
+        }
+        g_input_stream_close_async(st->stream.get(), G_PRIORITY_DEFAULT, nullptr, nullptr, nullptr);
+        delete st;
+        return;
+    }
+
+    if (g_bytes_get_size(chunk) == 0) {
+        g_bytes_unref(chunk);
+        g_input_stream_close_async(st->stream.get(), G_PRIORITY_DEFAULT, nullptr, nullptr, nullptr);
+        GBytes* allBytes = g_byte_array_free_to_bytes(st->data);
+        st->data = nullptr;
+        xoj::util::GObjectSPtr<GInputStream> memIn(g_memory_input_stream_new_from_bytes(allBytes), xoj::util::adopt);
+        g_bytes_unref(allBytes);
+        gdk_pixbuf_new_from_stream_async(memIn.get(), st->cancellable.get(), onDropPixbufReady, st);
+        return;
+    }
+
+    gsize len = 0;
+    const void* ptr = g_bytes_get_data(chunk, &len);
+    if (st->data->len + len > MAX_DROP_FILE_BYTES) {
+        g_warning("Dropped file exceeds maximum allowed size (%zu bytes); ignoring", MAX_DROP_FILE_BYTES);
+        g_bytes_unref(chunk);
+        g_input_stream_close_async(st->stream.get(), G_PRIORITY_DEFAULT, nullptr, nullptr, nullptr);
+        delete st;
+        return;
+    }
+
+    g_byte_array_append(st->data, static_cast<const guint8*>(ptr), static_cast<guint>(len));
+    g_bytes_unref(chunk);
+    readNextDropChunk(st);
+}
+
+void readNextDropChunk(DropFileAsyncState* st) {
+    g_input_stream_read_bytes_async(st->stream.get(), DROP_CHUNK_BYTES, G_PRIORITY_DEFAULT, st->cancellable.get(),
+                                    onDropChunkReady, st);
+}
+
+void onDropFileReadReady(GObject* source, GAsyncResult* res, gpointer userData) {
+    auto* st = static_cast<DropFileAsyncState*>(userData);
+    xoj::util::GErrorGuard err{};
+    xoj::util::GObjectSPtr<GFileInputStream> fileIn(
+            g_file_read_finish(G_FILE(source), res, xoj::util::out_ptr(err)), xoj::util::adopt);
+    if (!st->alive) {
+        delete st;
+        return;
+    }
+    if (!fileIn) {
+        if (err && !g_error_matches(err.get(), G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+            g_warning("Failed to open dropped file: %s", err->message);
+        }
+        delete st;
+        return;
+    }
+    st->stream.reset(G_INPUT_STREAM(fileIn.release()), xoj::util::adopt);
+    readNextDropChunk(st);
 }
 
 auto textureToPixbuf(GdkTexture* texture) -> xoj::util::GObjectSPtr<GdkPixbuf> {
@@ -277,8 +390,8 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
 GMenuModel* MainWindow::getMenuModel() const { return menubar->getModel(); }
 
 void MainWindow::execInUiThreadSafe(std::function<void()> callback) {
-    Util::execInUiThread([alive = std::weak_ptr<bool>(aliveToken), callback = std::move(callback)]() {
-        if (alive.lock()) {
+    Util::execInUiThread([alive = aliveFlag.token(), callback = std::move(callback)]() {
+        if (alive) {
             callback();
         }
     });
@@ -287,7 +400,19 @@ void MainWindow::execInUiThreadSafe(std::function<void()> callback) {
 MainWindow::~MainWindow() {
     // Expire pending UI-thread callbacks and detach handlers that carry `this`: the GtkWindow itself is only
     // destroyed later, in ~GladeGui, and its signals must not reach this object any more.
-    aliveToken.reset();
+    aliveFlag.invalidate();
+    for (auto& cancellable: activeDropCancellables) {
+        if (cancellable) {
+            g_cancellable_cancel(cancellable.get());
+        }
+    }
+    activeDropCancellables.clear();
+    if (cssProvider) {
+        if (GdkDisplay* display = gdk_display_get_default()) {
+            gtk_style_context_remove_provider_for_display(display, GTK_STYLE_PROVIDER(cssProvider.get()));
+        }
+        cssProvider.reset();
+    }
     if (this->window) {
         g_signal_handlers_disconnect_by_data(this->window, this);
         g_signal_handlers_disconnect_by_data(this->window, this->control);
@@ -305,7 +430,7 @@ MainWindow::~MainWindow() {
         gtk_widget_unparent(this->anchoredMainMenu);
         this->anchoredMainMenu = nullptr;
     }
-    control->detachStatusLine();
+    control->detachWindow();
     disconnectSurfaceMonitor();
     // AdwStyleManager outlives a window; its callbacks must not retain a dead window.
     g_signal_handlers_disconnect_by_data(adw_style_manager_get_default(), this);
@@ -432,12 +557,6 @@ void MainWindow::updateColorscheme() {
         gtk_icon_theme_set_search_path(iconTheme, cPaths.data());
     }
 
-    if (this->darkMode) {
-        gtk_widget_add_css_class(this->window, "darkMode");
-    } else {
-        gtk_widget_remove_css_class(this->window, "darkMode");
-    }
-
     g_debug("Theme variant: %s", this->darkMode ? "dark" : "light");
     g_debug("Icon theme: %s", iconThemeToString(control->getSettings()->getIconTheme()));
 
@@ -484,49 +603,40 @@ auto MainWindow::dropAcceptCallback(GtkDropTarget* /*target*/, GdkDrop* drop, Ma
 auto MainWindow::dropReceivedCallback(GtkDropTarget* /*target*/, const GValue* value, double /*x*/, double /*y*/,
                                       MainWindow* win) -> gboolean {
     if (G_VALUE_HOLDS(value, GDK_TYPE_FILE_LIST)) {
+        // Prune already-completed/cancelled drop cancellables to avoid unbounded growth
+        std::erase_if(win->activeDropCancellables, [](const auto& c) {
+            return !c || g_cancellable_is_cancelled(c.get());
+        });
+
         auto* fileList = static_cast<GdkFileList*>(g_value_get_boxed(value));
         GSList* files = fileList ? gdk_file_list_get_files(fileList) : nullptr;
-        bool handled = false;
+        bool dispatched = false;
         int i = 0;
-        for (GSList* l = files; l != nullptr && i < 3; l = l->next, ++i) {
+        for (GSList* l = files; l != nullptr && i < MAX_DROPPED_FILES; l = l->next, ++i) {
             GFile* file = G_FILE(l->data);
             if (!file) {
                 continue;
             }
 
-            GCancellable* cancel = g_cancellable_new();
-            auto cancelTimeout = g_timeout_add(3000, xoj::util::wrap_for_once_v<cancellableCancel>, cancel);
+            xoj::util::GObjectSPtr<GCancellable> cancel(g_cancellable_new(), xoj::util::adopt);
+            win->activeDropCancellables.push_back(cancel);
 
-            GError* err = nullptr;
-            GFileInputStream* in = g_file_read(file, cancel, &err);
-            if (!g_cancellable_is_cancelled(cancel)) {
-                if (err == nullptr && in != nullptr) {
-                    xoj::util::GObjectSPtr<GdkPixbuf> pixbuf(
-                            gdk_pixbuf_new_from_stream(G_INPUT_STREAM(in), cancel, nullptr), xoj::util::adopt);
-                    if (!g_cancellable_is_cancelled(cancel)) {
-                        g_input_stream_close(G_INPUT_STREAM(in), cancel, nullptr);
-                        if (!g_cancellable_is_cancelled(cancel) && pixbuf) {
-                            win->control->clipboardPasteImage(pixbuf.get());
-                            handled = true;
-                        }
-                    }
-                } else if (err != nullptr) {
-                    g_error_free(err);
-                }
-            } else {
-                g_clear_error(&err);
-            }
+            auto* state = new DropFileAsyncState(win, win->aliveFlag.token(), cancel);
+            state->timeoutId = g_timeout_add_full(
+                    G_PRIORITY_DEFAULT, 3000,
+                    +[](gpointer data) -> gboolean {
+                        auto* c = static_cast<GCancellable*>(data);
+                        g_cancellable_cancel(c);
+                        g_warning("Timeout... Cancel loading URL");
+                        return G_SOURCE_REMOVE;
+                    },
+                    g_object_ref(cancel.get()), g_object_unref);
 
-            if (in) {
-                g_object_unref(in);
-            }
-            if (!g_cancellable_is_cancelled(cancel)) {
-                g_source_remove(cancelTimeout);
-            }
-            g_object_unref(cancel);
+            g_file_read_async(file, G_PRIORITY_DEFAULT, cancel.get(), onDropFileReadReady, state);
+            dispatched = true;
         }
         g_slist_free(files);
-        return handled ? TRUE : FALSE;
+        return dispatched ? TRUE : FALSE;
     }
 
     if (G_VALUE_HOLDS(value, GDK_TYPE_TEXTURE)) {
@@ -848,10 +958,12 @@ auto MainWindow::getToolMenuHandler() const -> ToolMenuHandler* { return this->t
 
 void MainWindow::loadMainCSS(GladeSearchpath* gladeSearchPath, const gchar* cssFilename) {
     auto filepath = gladeSearchPath->findFile("", cssFilename);
-    xoj::util::GObjectSPtr<GtkCssProvider> provider(gtk_css_provider_new(), xoj::util::adopt);
-    gtk_css_provider_load_from_path(provider.get(), char_cast(filepath.u8string().c_str()));
-    gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(provider.get()),
-                                               GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    cssProvider.reset(gtk_css_provider_new(), xoj::util::adopt);
+    gtk_css_provider_load_from_path(cssProvider.get(), char_cast(filepath.u8string().c_str()));
+    if (GdkDisplay* display = gdk_display_get_default()) {
+        gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(cssProvider.get()),
+                                                   GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    }
 }
 
 PdfFloatingToolbox* MainWindow::getPdfToolbox() const { return this->pdfFloatingToolBox.get(); }

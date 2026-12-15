@@ -1,5 +1,7 @@
 #include "PaperFormatUtils.h"
 
+#include <cstdio>
+
 #include "util/GListView.h"
 #include "util/StringUtils.h"
 #include "util/raii/GObjectSPtr.h"
@@ -24,8 +26,8 @@ void PaperFormatUtils::loadDefaultPaperSizes(PaperFormatMenuOptionVector& paperS
     paperSizes.emplace_back(GtkPaperSizeUPtr(gtk_paper_size_new("custom_4x3_320x240mm")));
 }
 
-void PaperFormatUtils::fillPaperFormatDropDown(const PaperFormatMenuOptionVector& menuOptions,
-                                               GtkDropDown* paperFormatDropDown) {
+xoj::util::GObjectSPtr<GListModel> PaperFormatUtils::createPaperFormatModel(
+        const PaperFormatMenuOptionVector& menuOptions) {
     xoj::util::GObjectSPtr<GtkStringList> store(gtk_string_list_new(nullptr), xoj::util::adopt);
 
     for (const auto& menuOption: menuOptions) {
@@ -44,5 +46,24 @@ void PaperFormatUtils::fillPaperFormatDropDown(const PaperFormatMenuOptionVector
         }
     }
 
-    gtk_drop_down_set_model(paperFormatDropDown, G_LIST_MODEL(store.get()));
+    return xoj::util::GObjectSPtr<GListModel>(G_LIST_MODEL(store.get()), xoj::util::ref);
+}
+
+void PaperFormatUtils::fillPaperFormatDropDown(const PaperFormatMenuOptionVector& menuOptions,
+                                               GtkDropDown* paperFormatDropDown) {
+    auto model = createPaperFormatModel(menuOptions);
+    gtk_drop_down_set_model(paperFormatDropDown, model.get());
+}
+
+std::string PaperFormatUtils::formatDimension(double v) {
+    char buffer[64];
+    std::snprintf(buffer, sizeof(buffer), "%.2f", v);
+    std::string str = buffer;
+    while (!str.empty() && str.back() == '0' && str.find_first_of(".,") != std::string::npos) {
+        str.pop_back();
+    }
+    if (!str.empty() && (str.back() == '.' || str.back() == ',')) {
+        str.pop_back();
+    }
+    return str;
 }

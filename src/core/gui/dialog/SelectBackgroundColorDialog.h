@@ -20,6 +20,7 @@
 #include <gtk/gtk.h>  // for GtkWindow
 
 #include "util/Color.h"
+#include "util/raii/AliveFlag.h"
 #include "util/raii/GObjectSPtr.h"
 #include "util/raii/GtkWindowUPtr.h"
 
@@ -89,4 +90,5 @@ private:
 
     xoj::util::GObjectSPtr<GtkColorDialog> systemDialog;
     xoj::util::GObjectSPtr<GCancellable> cancellable;
+    xoj::util::AliveFlag aliveFlag;
 };
