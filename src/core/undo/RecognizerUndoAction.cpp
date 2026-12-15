@@ -44,14 +44,12 @@ auto RecognizerUndoAction::undo(Control* control) -> bool {
 }
 
 auto RecognizerUndoAction::redo(Control* control) -> bool {
-    Element::Index pos = 0;
-
     Document* doc = control->getDocument();
     {
         std::unique_lock<Document> lock(*doc);
         auto [owned, posi] = this->layer->removeElement(original);
         this->originalOwned = std::move(owned);
-        this->layer->insertElement(std::move(this->recognizedOwned), pos);
+        this->layer->insertElement(std::move(this->recognizedOwned), posi);
     }
 
     this->page->fireElementChanged(original);

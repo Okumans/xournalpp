@@ -384,11 +384,34 @@ void XournalView::finishColorPick(const xoj::util::Point<double>& layoutPos) {
     }
 }
 
+bool XournalView::canArmAltColorPick(const KeyEvent& event) const {
+    if ((event.keyval != GDK_KEY_Alt_L && event.keyval != GDK_KEY_Alt_R) || this->pickingColor ||
+        (event.state & (GDK_CONTROL_MASK | GDK_SHIFT_MASK)) || control->getTextEditor() || getSelection() != nullptr) {
+        return false;
+    }
+    if (this->widget && GTK_XOURNAL(this->widget.get())->input &&
+        GTK_XOURNAL(this->widget.get())->input->hasActiveInput()) {
+        return false;
+    }
+    const ToolHandler* toolHandler = control->getToolHandler();
+    if (!toolHandler->hasCapability(TOOL_CAP_COLOR)) {
+        return false;
+    }
+    const ToolType tt = toolHandler->getToolType();
+    if (tt == TOOL_ERASER || tt == TOOL_SMART_SELECT) {
+        return false;
+    }
+    if (tt == TOOL_PEN || tt == TOOL_HIGHLIGHTER) {
+        const DrawingType dt = toolHandler->getDrawingType();
+        if (dt != DRAWING_TYPE_DEFAULT && dt != DRAWING_TYPE_SHAPE_RECOGNIZER) {
+            return false;
+        }
+    }
+    return true;
+}
+
 auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
-    if ((event.keyval == GDK_KEY_Alt_L || event.keyval == GDK_KEY_Alt_R) && !pickingColor &&
-        !(event.state & (GDK_CONTROL_MASK | GDK_SHIFT_MASK)) && !control->getTextEditor() &&
-        control->getToolHandler()->hasCapability(TOOL_CAP_COLOR) &&
-        control->getToolHandler()->getToolType() != TOOL_ERASER) {
+    if (canArmAltColorPick(event)) {
         // Like Photoshop: Alt turns a drawing tool into the eyedropper for as long as it is held
         pickingWithAlt = true;
         beginColorPick();
@@ -667,6 +690,18 @@ auto XournalView::getViewFor(size_t pageNr) const -> XojPageView* {
     return this->viewPages[pageNr].get();
 }
 
+auto XournalView::getViewFor(const PageRef& page) const -> XojPageView* {
+    if (!page) {
+        return nullptr;
+    }
+    for (const auto& vp: this->viewPages) {
+        if (vp && vp->getPage() == page) {
+            return vp.get();
+        }
+    }
+    return nullptr;
+}
+
 void XournalView::pageSelected(size_t page) {
     if (this->currentPage == page && this->lastSelectedPage == page) {
         return;
@@ -769,6 +804,21 @@ void XournalView::endLinkAllPages(XojPageView* except) const {
 void XournalView::endSplineAllPages() const {
     for (auto& v: this->viewPages) {
         v->endSpline();
+    }
+}
+
+void XournalView::cancelActiveToolInput() const {
+    if (this->widget && GTK_XOURNAL(this->widget.get())->input) {
+        GTK_XOURNAL(this->widget.get())->input->cancelActiveToolInput();
+    }
+    for (auto& v: this->viewPages) {
+        v->cancelActiveToolInput();
+    }
+}
+
+void XournalView::resetShapeRecognizers() const {
+    for (auto& v: this->viewPages) {
+        v->resetShapeRecognizer();
     }
 }
 
@@ -994,6 +1044,17 @@ void XournalView::setSelection(EditSelection* selection) {
 
     GTK_XOURNAL(this->widget.get())->selection = selection;
     control->setClipboardHandlerSelection(getSelection());
+    syncSelectionEditTools();
+    repaintSelection();
+    this->syncMediaAnimations();
+}
+
+void XournalView::syncSelectionEditTools() {
+    EditSelection* selection = getSelection();
+    if (!selection) {
+        control->getToolHandler()->setSelectionEditTools(false, false, false, false);
+        return;
+    }
 
     bool canChangeSize = false;
     bool canChangeColor = false;
@@ -1031,9 +1092,6 @@ void XournalView::setSelection(EditSelection* selection) {
     }
 
     control->getToolHandler()->setSelectionEditTools(canChangeColor, canChangeSize, canChangeFill, canChangeLineStyle);
-
-    repaintSelection();
-    this->syncMediaAnimations();
 }
 
 void XournalView::repaintSelection(bool evenWithoutSelection) {

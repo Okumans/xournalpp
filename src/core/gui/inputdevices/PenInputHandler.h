@@ -13,6 +13,8 @@
 
 #include "gui/inputdevices/InputEvents.h"  // for InputEvent
 #include "util/Point.h"
+#include "util/raii/AliveFlag.h"
+#include "util/raii/GSourceURef.h"
 
 #include "AbstractInputHandler.h"  // for AbstractInputHandler
 
@@ -88,11 +90,18 @@ protected:
     guint32 lastActionStartTimeStamp = 0U;
     xoj::util::Point<double> sequenceStartPosition;
 
+    xoj::util::GSourceURef leaveScrollTimer;
+    xoj::util::Point<int> leaveScrollOffset{0, 0};
+    bool scrollDispatchPending = false;
+    xoj::util::AliveFlag aliveFlag;
+
 public:
     explicit PenInputHandler(InputContext* inputContext);
     ~PenInputHandler() override;
 
     bool isActiveFreehandStroke() const;
+    void cancelActiveInput();
+    bool hasLeaveScrollTimerForTest() const { return static_cast<bool>(leaveScrollTimer); }
 
 protected:
     /**

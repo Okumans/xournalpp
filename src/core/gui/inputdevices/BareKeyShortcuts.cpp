@@ -248,14 +248,14 @@ bool runShortcutSheet(Control*, GtkWidget* canvas, const Entry& entry, guint) {
 
 /// On a non-Latin layout (Cyrillic, Greek, Thai, ...) the translated keyval never matches a bare key. Look for the
 /// key's first Latin keyval in the other layout groups, so that the physical key keeps working.
-guint latinKeyvalForKeycode(GdkDisplay* display, guint keycode, guint fallback) {
+guint latinKeyvalForKeycode(GdkDisplay* display, guint keycode, int targetLevel, guint fallback) {
     GdkKeymapKey* keys = nullptr;
     guint* keyvals = nullptr;
     int count = 0;
     guint result = fallback;
     if (gdk_display_map_keycode(display, keycode, &keys, &keyvals, &count)) {
         for (int i = 0; i < count; i++) {
-            if (keys[i].level == 0 && keyvals[i] != 0 && keyvals[i] <= 0x7f) {
+            if (keys[i].level == targetLevel && keyvals[i] != 0 && keyvals[i] <= 0x7f) {
                 result = keyvals[i];
                 break;
             }
@@ -322,8 +322,9 @@ bool handleBareKey(Control* control, guint keyval, GdkModifierType state, bool f
         return false;
     }
 
-    if (modifiers == 0 && keyval > 0x7f && keycode != 0) {
-        keyval = latinKeyvalForKeycode(gtk_widget_get_display(canvas), keycode, keyval);
+    if (keyval > 0x7f && keycode != 0) {
+        const int targetLevel = (modifiers & GDK_SHIFT_MASK) ? 1 : 0;
+        keyval = latinKeyvalForKeycode(gtk_widget_get_display(canvas), keycode, targetLevel, keyval);
     }
     keyval = gdk_keyval_to_lower(keyval);
     for (const auto& entry: registry) {

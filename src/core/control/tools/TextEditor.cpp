@@ -203,6 +203,12 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
         GtkGesture* drag = gtk_gesture_drag_new();
         gtk_widget_add_controller(w, GTK_EVENT_CONTROLLER(drag));
 
+        icon->addSignal(G_OBJECT(drag),
+                        g_signal_connect(drag, "drag-begin",
+                                         G_CALLBACK(+[](GtkGestureDrag*, gdouble, gdouble, gpointer p) {
+                                             static_cast<TextEditor*>(p)->prepareTextEditHistory();
+                                         }),
+                                         this));
         icon->addSignal(
                 G_OBJECT(drag),
                 g_signal_connect(drag, "drag-update",
@@ -227,7 +233,12 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
                                      }
                                  }),
                                  this));
-        // Should we implement signals drag-end/cancel here?
+        icon->addSignal(G_OBJECT(drag),
+                        g_signal_connect(drag, "drag-end",
+                                         G_CALLBACK(+[](GtkGestureDrag*, gdouble, gdouble, gpointer p) {
+                                             static_cast<TextEditor*>(p)->recordTextEditHistory();
+                                         }),
+                                         this));
         return icon;
     }();
     this->extendIcon = [&]() {
@@ -244,6 +255,7 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
                         g_signal_connect(drag, "drag-begin",
                                          G_CALLBACK(+[](GtkGestureDrag*, gdouble startX, gdouble startY, gpointer p) {
                                              auto* self = static_cast<TextEditor*>(p);
+                                             self->prepareTextEditHistory();
                                              if (self->currentWrapWidth == Text::NO_WRAP) {
                                                  self->currentWrapWidth = self->previousBoundingBox.getWidth();
                                              }
@@ -291,6 +303,7 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
                                          G_CALLBACK(+[](GtkGestureDrag*, gdouble offsetX, gdouble offsetY, gpointer p) {
                                              auto* self = static_cast<TextEditor*>(p);
                                              self->textElement->setWrap(self->currentWrapWidth);
+                                             self->recordTextEditHistory();
                                          }),
                                          this));
         icon->addSignal(G_OBJECT(drag),
@@ -375,6 +388,7 @@ auto TextEditor::captureTextEditState() const -> TextEditState {
                                      gtk_text_buffer_get_selection_bound(this->buffer.get()));
     state.cursorOffset = static_cast<size_t>(getByteOffsetOfIterator(cursor));
     state.selectionBoundOffset = static_cast<size_t>(getByteOffsetOfIterator(selectionBound));
+    state.origin = this->textElement->getOrigin();
     return state;
 }
 
@@ -390,8 +404,13 @@ void TextEditor::restoreTextEditState(const TextEditState& state) {
     }
     this->textElement->setColor(state.color);
     this->textElement->setWrap(state.wrapWidth);
+    this->currentWrapWidth = state.wrapWidth;
     this->textElement->setAlignment(TextAlignment(static_cast<TextAlignment::Value>(state.alignment)));
     this->textElement->setJustify(state.justify);
+    const auto delta = state.origin - this->textElement->getOrigin();
+    if (delta.x != 0.0 || delta.y != 0.0) {
+        this->textElement->move(delta.x, delta.y);
+    }
 
     gtk_text_buffer_set_text(this->buffer.get(), state.text.c_str(), -1);
     this->applyModelStylesToBuffer();
@@ -454,7 +473,8 @@ void TextEditor::recordTextEditHistory() {
                lhs.color == rhs.color && lhs.wrapWidth == rhs.wrapWidth && lhs.alignment == rhs.alignment &&
                lhs.justify == rhs.justify && sameOptionalFont(lhs.typingFont, rhs.typingFont) &&
                lhs.typingColor == rhs.typingColor && lhs.typingAttributes == rhs.typingAttributes &&
-               lhs.cursorOffset == rhs.cursorOffset && lhs.selectionBoundOffset == rhs.selectionBoundOffset;
+               lhs.cursorOffset == rhs.cursorOffset && lhs.selectionBoundOffset == rhs.selectionBoundOffset &&
+               lhs.origin == rhs.origin;
     };
 
     if (sameState(this->textEditHistory[this->textEditHistoryIndex], current)) {
@@ -1514,7 +1534,7 @@ void TextEditor::jumpALine(GtkTextIter* textIter, int count) {
         return;
     }
 
-    PangoLayoutLine* line = pango_layout_get_line_readonly(this->layout.get(), count);
+    PangoLayoutLine* line = pango_layout_get_line_readonly(this->getUpToDateLayout(), count);
     if (line == nullptr) {
         return;
     }
@@ -1554,6 +1574,8 @@ void TextEditor::moveCursorIterator(const GtkTextIter* newLocation, gboolean ext
         control->setCopyCutEnabled(false);
     }
 
+    this->typingFont.reset();
+    this->typingColor.reset();
     this->typingAttributes.reset();
 
     if (this->cursorBlink) {
@@ -1829,8 +1851,12 @@ void TextEditor::insertPastedText(const char* text) {
         gtk_text_buffer_delete_selection(this->buffer.get(), true, true);
         this->control->setCopyCutEnabled(false);
     }
+    const size_t insertionStart = static_cast<size_t>(getByteOffsetOfCursor(this->buffer.get()));
     if (!gtk_text_buffer_insert_interactive_at_cursor(this->buffer.get(), text, -1, true)) {
         gtk_widget_error_bell(this->xournalWidget);
+    } else {
+        const size_t insertionEnd = static_cast<size_t>(getByteOffsetOfCursor(this->buffer.get()));
+        this->applyTypingFont(insertionStart, insertionEnd);
     }
     gtk_text_buffer_end_user_action(this->buffer.get());
 
@@ -1995,16 +2021,27 @@ void TextEditor::finalizeEdition() {
     auto* doc = this->control->getDocument();
     UndoRedoHandler* undo = this->control->getUndoRedoHandler();
 
+    auto resolveOriginatingLayer = [this]() -> Layer* {
+        if (this->layer) {
+            for (const auto* l: this->page->getLayers()) {
+                if (l == this->layer) {
+                    return this->layer;
+                }
+            }
+        }
+        return this->page->getSelectedLayer();
+    };
+
     if (this->bufferEmpty()) {
         // Delete the edited element from layer
         if (originalTextElement) {
             auto eraseDeleteUndoAction = std::make_unique<DeleteUndoAction>(page, true);
             doc->lock();
-            Layer* layer = this->page->getSelectedLayer();
-            auto [orig, elementIndex] = layer->removeElement(originalTextElement);
+            Layer* targetLayer = resolveOriginatingLayer();
+            auto [orig, elementIndex] = targetLayer->removeElement(originalTextElement);
             doc->unlock();
             if (elementIndex != Element::InvalidIndex) [[likely]] {
-                eraseDeleteUndoAction->addElement(layer, std::move(orig), elementIndex);
+                eraseDeleteUndoAction->addElement(targetLayer, std::move(orig), elementIndex);
                 undo->addUndoAction(std::move(eraseDeleteUndoAction));
             }  // A warning has already been issued otherwise
             originalTextElement = nullptr;
@@ -2019,10 +2056,10 @@ void TextEditor::finalizeEdition() {
         this->viewPool->dispatchAndClear(xoj::view::TextEditionView::FINALIZATION_REQUEST, this->previousBoundingBox);
 
         doc->lock();
-        Layer* layer = this->page->getSelectedLayer();
-        auto [orig, _] = layer->removeElement(this->originalTextElement);
+        Layer* targetLayer = resolveOriginatingLayer();
+        auto [orig, _] = targetLayer->removeElement(this->originalTextElement);
         auto ptr = this->textElement.get();
-        layer->addElement(std::move(this->textElement));
+        targetLayer->addElement(std::move(this->textElement));
         doc->unlock();
 
         this->page->fireElementChanged(ptr);
@@ -2030,22 +2067,22 @@ void TextEditor::finalizeEdition() {
         if (orig) [[likely]] {
             xoj_assert(orig.get() == this->originalTextElement);
             this->originalTextElement->setInEditing(false);
-            undo->addUndoAction(std::make_unique<TextBoxUndoAction>(this->page, layer, ptr, std::move(orig)));
+            undo->addUndoAction(std::make_unique<TextBoxUndoAction>(this->page, targetLayer, ptr, std::move(orig)));
         } else {
             // A warning has already been issued
-            undo->addUndoAction(std::make_unique<InsertUndoAction>(this->page, layer, ptr));
+            undo->addUndoAction(std::make_unique<InsertUndoAction>(this->page, targetLayer, ptr));
         }
         originalTextElement = nullptr;
     } else {
         // Creating a new element
         auto ptr = this->textElement.get();
         doc->lock();
-        Layer* layer = this->page->getSelectedLayer();
-        layer->addElement(std::move(this->textElement));
+        Layer* targetLayer = resolveOriginatingLayer();
+        targetLayer->addElement(std::move(this->textElement));
         doc->unlock();
         this->viewPool->dispatchAndClear(xoj::view::TextEditionView::FINALIZATION_REQUEST, this->previousBoundingBox);
         this->page->fireElementChanged(ptr);
-        undo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, ptr));
+        undo->addUndoAction(std::make_unique<InsertUndoAction>(page, targetLayer, ptr));
     }
 }
 
@@ -2054,8 +2091,10 @@ void TextEditor::initializeEditionAt(double x, double y) {
     Text* text = nullptr;
     std::shared_lock lock(*this->control->getDocument());
 
+    this->layer = this->page->getSelectedLayer();
+
     // Should we reverse this loop to select the most recent text rather than the oldest?
-    for (auto&& e: this->page->getSelectedLayer()->getElements()) {
+    for (auto&& e: this->layer->getElements()) {
         if (e->getType() == ELEMENT_TEXT && e->hasBoundingBoxContaining(x, y)) {
             text = dynamic_cast<Text*>(e.get());
             break;

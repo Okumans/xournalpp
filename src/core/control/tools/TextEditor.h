@@ -29,6 +29,7 @@
 #include "model/PageRef.h"  // for PageRef
 #include "model/Text.h"
 #include "util/Color.h"     // for Color
+#include "util/Point.h"
 #include "util/Range.h"
 #include "util/raii/CStringWrapper.h"
 #include "util/raii/GObjectSPtr.h"
@@ -36,6 +37,7 @@
 #include "util/raii/PangoSPtr.h"
 
 class Control;
+class Layer;
 class TextEditorCallbacks;
 struct KeyEvent;
 class FlyingClickableIcon;
@@ -75,6 +77,8 @@ public:
      * Use `updateTextElementContent` to sync them
      */
     Text* getTextElement() const;
+    const PageRef& getPage() const { return this->page; }
+    Layer* getLayer() const { return this->layer; }
 
     bool bufferEmpty() const;
 
@@ -160,6 +164,7 @@ private:
         std::optional<uint32_t> typingAttributes;
         size_t cursorOffset = 0;
         size_t selectionBoundOffset = 0;
+        xoj::util::Point<double> origin{0., 0.};
     };
 
     TextEditState captureTextEditState() const;
@@ -226,6 +231,7 @@ private:
 private:
     Control* control;
     PageRef page;
+    Layer* layer = nullptr;
 
     /**
      * @brief Pointer to the main window's widget. Used for fetching settings and clipboards, and ringing the bell.

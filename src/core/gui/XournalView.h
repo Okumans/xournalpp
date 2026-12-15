@@ -29,6 +29,7 @@
 #include "gui/inputdevices/InputEvents.h"  // for KeyEvent
 #include "model/DocumentChangeType.h"      // for DocumentChangeType
 #include "model/DocumentListener.h"        // for DocumentListener
+#include "model/PageRef.h"                 // for PageRef
 #include "pdf/base/XojPdfPage.h"           // for XojPdfRectangle
 #include "util/Color.h"                    // for Color
 #include "util/Point.h"                    // for Point
@@ -84,6 +85,7 @@ public:
     void forceUpdatePagenumbers();
 
     XojPageView* getViewFor(size_t pageNr) const;
+    XojPageView* getViewFor(const PageRef& page) const;
 
     bool searchTextOnPage(const std::string& text, size_t pageNumber, size_t index, size_t* occurrences,
                           XojPdfRectangle* matchRect);
@@ -101,6 +103,8 @@ public:
     void endLinkAllPages(XojPageView* except = nullptr) const;
 
     void endSplineAllPages() const;
+    void cancelActiveToolInput() const;
+    void resetShapeRecognizers() const;
 
     int getDisplayWidth() const;
     int getDisplayHeight() const;
@@ -110,6 +114,7 @@ public:
     void ensureRectIsVisible(int x, int y, int width, int height);
 
     void setSelection(EditSelection* selection);
+    void syncSelectionEditTools();
     EditSelection* getSelection() const;
     void deleteSelection(EditSelection* sel = nullptr);
     void repaintSelection(bool evenWithoutSelection = false);
@@ -184,6 +189,7 @@ public:
     /// Drops an eyedropper that is only armed while Alt is held (the window lost focus, Alt was released)
     void releaseAltColorPick();
     bool isPickingColor() const { return pickingColor; }
+    bool canArmAltColorPick(const KeyEvent& event) const;
     /// Ends the eyedropper mode. A press on a page (position in layout pixels) sets the tool color.
     /// Follows the pointer while picking: moves the magnifier (position in widget coordinates, layout pixels)
     void updateColorPickLoupe(const xoj::util::Point<double>& widgetPos, const xoj::util::Point<double>& layoutPos);

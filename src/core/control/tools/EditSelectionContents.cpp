@@ -265,8 +265,8 @@ auto EditSelectionContents::setColor(Color color) -> UndoActionPtr {
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_TEXT || e->getType() == ELEMENT_STROKE) {
             auto lastColor = e->getColor();
+            undo->addStroke(e, lastColor, color);
             e->setColor(color);
-            undo->addStroke(e, lastColor, e->getColor());
 
             found = true;
         }

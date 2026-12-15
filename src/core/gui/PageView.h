@@ -43,6 +43,7 @@ class EraseHandler;
 class ImageSizeSelection;
 class InputHandler;
 class LaserPointerHandler;
+class Layer;
 class SearchControl;
 class Selector;
 class Settings;
@@ -58,6 +59,7 @@ class TexImage;
 class XojPdfRectangle;
 class LinkDestination;
 class XojPdfPage;
+class ShapeRecognizer;
 struct StraightLineConstraintState;
 
 namespace xoj::view {
@@ -122,6 +124,10 @@ public:
     void endLink();
 
     void endSpline();
+
+    void cancelActiveToolInput();
+    void resetShapeRecognizer();
+    void finalizeEraser();
 
     bool searchTextOnPage(const std::string& text, size_t index, size_t* occurrences, XojPdfRectangle* matchRect);
 
@@ -279,6 +285,8 @@ private:
     Settings* settings = nullptr;
     std::unique_ptr<EraseHandler> eraser;
     std::unique_ptr<StraightLineConstraintState> straightLineConstraint;
+    std::unique_ptr<ShapeRecognizer> shapeRecognizer;
+    Layer* shapeRecognizerLayer = nullptr;
     std::unique_ptr<InputHandler> inputHandler;
 
     std::vector<std::unique_ptr<xoj::view::OverlayView>> overlayViews;

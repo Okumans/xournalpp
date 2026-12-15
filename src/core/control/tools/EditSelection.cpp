@@ -84,20 +84,26 @@ auto createFromFloatingElements(Control* ctrl, const PageRef& page, Layer* layer
             std::make_unique<EditSelection>(ctrl, std::move(elts), page, layer, view, bounds, snappingBounds), bounds);
 }
 
-auto createFromElementOnActiveLayer(Control* ctrl, const PageRef& page, XojPageView* view, const Element* e,
-                                    Element::Index pos) -> std::unique_ptr<EditSelection> {
+auto createFromElementOnLayer(Control* ctrl, const PageRef& page, Layer* layer, XojPageView* view, const Element* e,
+                              Element::Index pos) -> std::unique_ptr<EditSelection> {
     Document* doc = ctrl->getDocument();
-    Layer* layer = nullptr;
 
     InsertionOrder i(1);
     i[0] = [&] {
         std::lock_guard lock(*doc);  // lock scope
-        layer = page->getSelectedLayer();
+        if (!layer) {
+            layer = page->getSelectedLayer();
+        }
         return layer->removeElementAt(e, pos);
     }();
     page->fireElementChanged(e);
     return std::make_unique<EditSelection>(ctrl, std::move(i), page, layer, view, Range(e->getSelectionBounds()),
                                            Range(e->getSnappedBounds()));
+}
+
+auto createFromElementOnActiveLayer(Control* ctrl, const PageRef& page, XojPageView* view, const Element* e,
+                                    Element::Index pos) -> std::unique_ptr<EditSelection> {
+    return createFromElementOnLayer(ctrl, page, nullptr, view, e, pos);
 }
 
 auto createFromElementsOnActiveLayer(Control* ctrl, const PageRef& page, XojPageView* view, InsertionOrderRef elts)

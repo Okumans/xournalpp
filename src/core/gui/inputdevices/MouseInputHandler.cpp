@@ -215,4 +215,7 @@ auto MouseInputHandler::changeTool(InputEvent const& event) -> bool {
     return true;
 }
 
-void MouseInputHandler::onBlock() {}
+void MouseInputHandler::onBlock() {
+    this->pressedButton = BUTTON_NONE;
+    this->cancelActiveInput();
+}

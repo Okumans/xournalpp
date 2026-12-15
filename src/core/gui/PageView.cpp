@@ -34,6 +34,7 @@
 #include "control/jobs/XournalScheduler.h"          // for XournalScheduler
 #include "control/layer/LayerController.h"          // for LayerControl
 #include "control/settings/Settings.h"              // for Settings
+#include "control/shaperecognizer/ShapeRecognizer.h"  // for ShapeRecognizer
 #include "control/tools/ArrowHandler.h"             // for ArrowHandler
 #include "control/tools/CoordinateSystemHandler.h"  // for CoordinateSystemH...
 #include "control/tools/EditSelection.h"            // for EditSelection
@@ -121,6 +122,7 @@ XojPageView::XojPageView(XournalView* xournal, const PageRef& page):
                                               xournal->getControl()->getDocument(), this->page,
                                               xournal->getControl()->getToolHandler(), this)),
         straightLineConstraint(std::make_unique<StraightLineConstraintState>()),
+        shapeRecognizer(std::make_unique<ShapeRecognizer>()),
         oldtext(nullptr) {
     this->registerToHandler(this->page);
 }
@@ -484,9 +486,67 @@ void XojPageView::endSpline() {
     }
 }
 
+void XojPageView::resetShapeRecognizer() {
+    if (this->shapeRecognizer) {
+        this->shapeRecognizer->resetRecognizer();
+    }
+    this->shapeRecognizerLayer = nullptr;
+}
+
+void XojPageView::cancelActiveToolInput() {
+    this->currentSequenceDeviceId.reset();
+    this->pdfLinkPress.reset();
+    this->inLatex = false;
+    this->inLatexDoubleClick = false;
+    this->startEditingOnButtonRelease = false;
+    this->cancelSmartSelect();
+
+    if (this->inputHandler) {
+        if (auto* h = dynamic_cast<SplineHandler*>(this->inputHandler.get()); h) {
+            h->finalizeSpline();
+        } else {
+            this->inputHandler->onSequenceCancelEvent();
+        }
+        eraseViewsOf(this->overlayViews, this->inputHandler.get());
+        this->inputHandler.reset();
+    }
+
+    if (this->laserPointer) {
+        this->laserPointer->onSequenceCancelEvent();
+    }
+
+    finalizeEraser();
+
+    if (this->verticalSpace) {
+        auto* control = this->xournal->getControl();
+        control->getUndoRedoHandler()->addUndoAction(this->verticalSpace->finalize());
+        this->verticalSpace.reset();
+    }
+
+    if (this->imageSizeSelection) {
+        eraseViewsOf(this->overlayViews, this->imageSizeSelection.get());
+        this->imageSizeSelection.reset();
+    }
+}
+
 void XojPageView::deleteLaserPointerHandler() {
     xoj_assert(hasNoViewOf(overlayViews, laserPointer.get()));
     laserPointer.reset();
+}
+
+void XojPageView::finalizeEraser() {
+    if (!this->inEraser) {
+        return;
+    }
+    this->inEraser = false;
+    auto* control = this->xournal->getControl();
+    Document* doc = control->getDocument();
+    doc->lock();
+    auto undoAction = this->eraser->finalize();
+    doc->unlock();
+    if (undoAction) {
+        control->getUndoRedoHandler()->addUndoAction(std::move(undoAction));
+    }
 }
 
 auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
@@ -586,7 +646,12 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
                 this->inputHandler = std::make_unique<CoordinateSystemHandler>(control, getPage());
                 break;
             default:
-                this->inputHandler = std::make_unique<StrokeHandler>(control, getPage(), *this->straightLineConstraint);
+                if (this->shapeRecognizerLayer != this->page->getSelectedLayer()) {
+                    this->shapeRecognizer->resetRecognizer();
+                    this->shapeRecognizerLayer = this->page->getSelectedLayer();
+                }
+                this->inputHandler = std::make_unique<StrokeHandler>(control, getPage(), *this->straightLineConstraint,
+                                                                     *this->shapeRecognizer);
         }
         this->inputHandler->onButtonPressEvent(pos, zoom);
         this->overlayViews.emplace_back(this->inputHandler->createView(this));
@@ -1085,6 +1150,17 @@ void XojPageView::onSequenceCancelEvent(DeviceId deviceId) {
     } else if (this->laserPointer) {
         this->laserPointer->onSequenceCancelEvent();
     }
+
+    finalizeEraser();
+    if (this->verticalSpace) {
+        auto* control = this->xournal->getControl();
+        control->getUndoRedoHandler()->addUndoAction(this->verticalSpace->finalize());
+        this->verticalSpace.reset();
+    }
+    if (this->imageSizeSelection) {
+        eraseViewsOf(this->overlayViews, this->imageSizeSelection.get());
+        this->imageSizeSelection.reset();
+    }
 }
 
 void XojPageView::onTapEvent(const PositionInputData& pos) {
@@ -1194,21 +1270,14 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
             xoj_assert(hasNoViewOf(overlayViews, inputHandler.get()));
             this->inputHandler.reset();
         }
-    } else if (auto tt = control->getToolHandler()->getToolType();
-               this->laserPointer && (tt == TOOL_LASER_POINTER_PEN || tt == TOOL_LASER_POINTER_HIGHLIGHTER)) {
+    } else if (this->laserPointer) {
         this->laserPointer->onButtonReleaseEvent(pos, xournal->getZoom());
     } else if (control->getToolHandler()->getToolType() == TOOL_LINK) {
         startLink();
         this->linkHandler->select(this->getPage(), x, y, pos.isControlDown(), this);
     }
 
-    if (this->inEraser) {
-        this->inEraser = false;
-        Document* doc = this->xournal->getControl()->getDocument();
-        doc->lock();
-        this->eraser->finalize();
-        doc->unlock();
-    }
+    finalizeEraser();
     if (this->inLatex) {
         this->inLatex = false;
         const double zoom = xournal->getZoom();

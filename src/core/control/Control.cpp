@@ -686,7 +686,12 @@ void Control::firePageSelected(size_t page) {
 
 void Control::setToolDrawingType(DrawingType type) {
     if (this->toolHandler->getDrawingType() != type) {
-
+        if (win && win->getXournal()) {
+            win->getXournal()->cancelActiveToolInput();
+            if (this->toolHandler->getDrawingType() == DRAWING_TYPE_SHAPE_RECOGNIZER) {
+                win->getXournal()->resetShapeRecognizers();
+            }
+        }
         if (this->toolHandler->getDrawingType() == DRAWING_TYPE_SPLINE) {
             // Shape changed from spline to something else: finish ongoing splines
             if (win) {
@@ -1232,16 +1237,34 @@ void Control::selectTool(ToolType type) {
     if (oldTool && win && isSelectToolType(type) && oldTool->getToolType() == ToolType::TOOL_TEXT &&
         this->win->getXournal()->getTextEditor() && !(this->win->getXournal()->getTextEditor()->bufferEmpty())) {
         auto xournal = this->win->getXournal();
-        Text* textobj = xournal->getTextEditor()->getTextElement();
+        auto* editor = xournal->getTextEditor();
+        Text* textobj = editor->getTextElement();
+        PageRef editorPage = editor->getPage();
+        Layer* editorLayer = editor->getLayer();
         clearSelectionEndText();
 
-        auto pageNr = getCurrentPageNo();
-        XojPageView* view = xournal->getViewFor(pageNr);
-        xoj_assert(view != nullptr);
-        PageRef page = view->getPage();
-        auto sel = SelectionFactory::createFromElementOnActiveLayer(this, page, view, textobj);
+        if (editorPage) {
+            bool layerValid = false;
+            for (const auto* l: editorPage->getLayers()) {
+                if (l == editorLayer) {
+                    layerValid = true;
+                    break;
+                }
+            }
+            if (!layerValid) {
+                editorLayer = editorPage->getSelectedLayer();
+            }
 
-        xournal->setSelection(sel.release());
+            XojPageView* view = xournal->getViewFor(editorPage);
+            if (view != nullptr && editorLayer != nullptr) {
+                auto sel = SelectionFactory::createFromElementOnLayer(this, editorPage, editorLayer, view, textobj);
+                xournal->setSelection(sel.release());
+            }
+        }
+    }
+
+    if (win && win->getXournal()) {
+        win->getXournal()->cancelActiveToolInput();
     }
 
     toolHandler->selectTool(type);
@@ -1344,6 +1367,11 @@ void Control::toolChanged() {
     if (toolHandler->getDrawingType() != DRAWING_TYPE_SPLINE) {
         if (win) {
             win->getXournal()->endSplineAllPages();
+        }
+    }
+    if (toolHandler->getDrawingType() != DRAWING_TYPE_SHAPE_RECOGNIZER) {
+        if (win) {
+            win->getXournal()->resetShapeRecognizers();
         }
     }
     if (statusLine) {
@@ -2237,6 +2265,7 @@ void Control::showFontDialog() {
 
 void Control::beginColorPick() {
     if (auto* xournal = win ? win->getXournal() : nullptr) {
+        xournal->cancelActiveToolInput();
         xournal->beginColorPick();
         if (auto* overlay = win->getToastOverlay()) {
             AdwToast* toast = adw_toast_new(_("Click the page to pick a color (Esc cancels)"));

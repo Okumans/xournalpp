@@ -212,6 +212,10 @@ public:
     }
     bool dispatchMouseEventForTest(InputEvent const& event) { return dispatchMouseEvent(event); }
     bool dispatchStylusEventForTest(InputEvent const& event) { return dispatchStylusEvent(event); }
+    MouseInputHandler* getMouseHandlerForTest() const { return mouseHandler.get(); }
+    TouchDrawingInputHandler* getTouchDrawingHandlerForTest() const { return touchDrawingHandler.get(); }
+    bool hasActiveInput() const;
+    void cancelActiveToolInput();
     void blockDevice(DeviceType deviceType);
     void unblockDevice(DeviceType deviceType);
     bool isBlocked(DeviceType deviceType);

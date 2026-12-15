@@ -6,8 +6,7 @@
 
 #include <algorithm>  // for max, min
 #include <cmath>      // for abs, atan, sqrt
-#include <thread>     // for thread
-#include <utility>    // for move
+#include <utility>    // for move, exchange
 
 #include <glib.h>     // for gdouble, gint, g_message
 #include <gtk/gtk.h>  // for gtk_adjustment_get_value
@@ -42,7 +41,10 @@
 
 PenInputHandler::PenInputHandler(InputContext* inputContext): AbstractInputHandler(inputContext) {}
 
-PenInputHandler::~PenInputHandler() = default;
+PenInputHandler::~PenInputHandler() {
+    this->leaveScrollTimer.cancel();
+    this->aliveFlag.invalidate();
+}
 
 void PenInputHandler::updateLastEvent(InputEvent const& event) {
     if (!event) {
@@ -81,6 +83,36 @@ bool PenInputHandler::isActiveFreehandStroke() const {
     return tt == TOOL_ERASER || tt == TOOL_LASER_POINTER_PEN || tt == TOOL_LASER_POINTER_HIGHLIGHTER;
 }
 
+void PenInputHandler::cancelActiveInput() {
+    this->leaveScrollTimer.cancel();
+    this->scrollOffsetVector = xoj::util::Point<double>(0., 0.);
+    this->scrollDispatchPending = false;
+
+    const bool hadActiveSequence = this->deviceClassPressed || this->inputRunning || this->sequenceStartPage != nullptr ||
+                                   this->temporaryPan;
+    if (hadActiveSequence) {
+        const DeviceId deviceId = this->lastEvent.deviceId;
+        if (XojPageView* page =
+                    this->sequenceStartPage ? this->sequenceStartPage : this->getPageAtCurrentPosition(this->lastEvent)) {
+            page->onSequenceCancelEvent(deviceId);
+        }
+        if (auto* view = this->inputContext ? this->inputContext->getView() : nullptr) {
+            view->getCursor()->setMouseDown(false);
+            view->getCursor()->setTemporaryHand(view->isSpacePanHeld());
+        }
+    }
+
+    this->deviceClassPressed = false;
+    this->inputRunning = false;
+    this->temporaryPan = false;
+    this->inputStartedOutsidePageArea = false;
+    this->sequenceStartPage = nullptr;
+    this->modifier2 = false;
+    this->modifier3 = false;
+    this->modifier4 = false;
+    this->modifier5 = false;
+}
+
 void PenInputHandler::handleScrollEvent(InputEvent const& event) {
     // use root coordinates as reference point because
     // scrolling changes window relative coordinates
@@ -93,19 +125,22 @@ void PenInputHandler::handleScrollEvent(InputEvent const& event) {
         return;
     }
 
-    if (this->scrollOffsetVector == xoj::util::Point<double>(0., 0.)) {
-        this->scrollOffsetVector = this->scrollStartPosition - event.absolute;
+    this->scrollOffsetVector += this->scrollStartPosition - event.absolute;
+    this->scrollStartPosition = event.absolute;
 
-        Util::execInUiThread([&]() {
-            this->inputContext->getXournal()->layout->scrollRelative(this->scrollOffsetVector.x,
-                                                                     this->scrollOffsetVector.y);
-
-            // Scrolling done, so reset our counters
-            this->scrollOffsetVector = xoj::util::Point<double>(0., 0.);
+    if (!this->scrollDispatchPending) {
+        this->scrollDispatchPending = true;
+        Util::execInUiThread([this, alive = this->aliveFlag.token()]() {
+            if (!alive) {
+                return;
+            }
+            const auto offset = std::exchange(this->scrollOffsetVector, xoj::util::Point<double>(0., 0.));
+            this->scrollDispatchPending = false;
+            if (auto* xournal = this->inputContext ? this->inputContext->getXournal() : nullptr;
+                xournal && xournal->layout) {
+                xournal->layout->scrollRelative(offset.x, offset.y);
+            }
         });
-
-        // Update the reference for the scroll-offset
-        this->scrollStartPosition = event.absolute;
     }
 }
 
@@ -349,6 +384,7 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
         if (eventX > WIDGET_SCROLL_BORDER && eventY > WIDGET_SCROLL_BORDER && eventX < width - WIDGET_SCROLL_BORDER &&
             eventY < height - WIDGET_SCROLL_BORDER) {
             this->penInWidget = true;
+            this->leaveScrollTimer.cancel();
         }
     }
 
@@ -523,12 +559,16 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
 }
 
 auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
+    this->leaveScrollTimer.cancel();
     GtkXournal* xournal = inputContext->getXournal();
     XournalppCursor* cursor = xournal->view->getCursor();
     ToolHandler* toolHandler = inputContext->getToolHandler();
     EditSelection* selection = xournal->view->getSelection();
 
     cursor->setMouseDown(false);
+    if (!this->inputRunning && !this->sequenceStartPage && !this->temporaryPan) {
+        return false;
+    }
     if (this->temporaryPan) {
         this->temporaryPan = false;
         this->inputRunning = false;
@@ -582,10 +622,7 @@ auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
          * Use the last active page if you can't find a page under the cursor position.
          * This is a workaround for input leaving the page while being active and then stopping outside.
          */
-        if (!currentPage) {
-            if (!this->lastHitEvent) {
-                return false;
-            }
+        if (!currentPage && this->lastHitEvent) {
             currentPage = getPageAtCurrentPosition(this->lastHitEvent);
         }
 
@@ -597,21 +634,20 @@ auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
         }
     }
 
-    // Reset the selection
-    EditSelection* tmpSelection = xournal->selection;
-    xournal->selection = nullptr;
     this->sequenceStartPage = nullptr;
 
-    if (toolHandler->pointActiveToolToToolbarTool()) {
+    const bool toolRestored = toolHandler->pointActiveToolToToolbarTool();
+    if (toolRestored) {
         toolHandler->fireToolChanged();
     }
 
-    // we need this workaround so it's possible to select something with the middle button
-    if (tmpSelection) {
-        xournal->view->setSelection(tmpSelection);
+    if (EditSelection* activeSelection = xournal->selection) {
+        if (toolRestored) {
+            xournal->view->syncSelectionEditTools();
+        }
         if (!(event.state & GDK_SHIFT_MASK) || !isSelectToolTypeSingleLayer(toolHandler->getToolType())) {
-            auto pos = getInputDataRelativeToCurrentPage(tmpSelection->getView(), event);
-            cursor->setMouseSelectionType(tmpSelection->getSelectionTypeForPos(pos.x, pos.y, xournal->view->getZoom()));
+            auto pos = getInputDataRelativeToCurrentPage(activeSelection->getView(), event);
+            cursor->setMouseSelectionType(activeSelection->getSelectionTypeForPos(pos.x, pos.y, xournal->view->getZoom()));
         }
         if (isSmartSelectToolType(toolHandler->getToolType())) {
             auto scroll = xournal->view->getScrollHandling()->getPosition();
@@ -678,45 +714,58 @@ void PenInputHandler::actionLeaveWindow(InputEvent const& event) {
         gint width = gtk_widget_get_width(widget);
         gint height = gtk_widget_get_height(widget);
 
-        new std::thread([&, eventX, eventY, width, height]() {
-            int offsetX = 0, offsetY = 0;
+        int offsetX = 0, offsetY = 0;
 
-            // TODO(fabian): make offset dependent on how big the distance between pen and view is
-            if (eventX < WIDGET_SCROLL_BORDER) {
-                offsetX = -10;
-            }
+        // TODO(fabian): make offset dependent on how big the distance between pen and view is
+        if (eventX < WIDGET_SCROLL_BORDER) {
+            offsetX = -10;
+        }
 
-            if (eventY < WIDGET_SCROLL_BORDER) {
-                offsetY = -10;
-            }
+        if (eventY < WIDGET_SCROLL_BORDER) {
+            offsetY = -10;
+        }
 
-            if (eventX > width - WIDGET_SCROLL_BORDER) {
-                offsetX = 10;
-            }
+        if (eventX > width - WIDGET_SCROLL_BORDER) {
+            offsetX = 10;
+        }
 
-            if (eventY > height - WIDGET_SCROLL_BORDER) {
-                offsetY = 10;
-            }
+        if (eventY > height - WIDGET_SCROLL_BORDER) {
+            offsetY = 10;
+        }
 
 #ifdef DEBUG_INPUT
-            g_message("Offset: X:%d\tY:%d", offsetX, offsetY);
+        g_message("Offset: X:%d\tY:%d", offsetX, offsetY);
 #endif
 
-            while (!this->penInWidget) {
-                Util::execInUiThread([&]() {
-                    GtkXournal* xournal = this->inputContext->getXournal();
-                    xournal->layout->scrollRelative(offsetX, offsetY);
-                });
+        this->leaveScrollOffset = {offsetX, offsetY};
+        this->leaveScrollTimer.cancel();
 
-                // sleep for half a second until we scroll again
-                g_usleep(static_cast<gulong>(0.5 * G_USEC_PER_SEC));
+        if (!this->penInWidget && (offsetX != 0 || offsetY != 0)) {
+            if (GtkXournal* xournal = this->inputContext->getXournal(); xournal && xournal->layout) {
+                xournal->layout->scrollRelative(this->leaveScrollOffset.x, this->leaveScrollOffset.y);
             }
-        });
+            this->leaveScrollTimer = g_timeout_add(
+                    500,
+                    +[](gpointer data) -> gboolean {
+                        auto* self = static_cast<PenInputHandler*>(data);
+                        if (self->penInWidget || !self->deviceClassPressed) {
+                            self->leaveScrollTimer.consume();
+                            return G_SOURCE_REMOVE;
+                        }
+                        if (GtkXournal* xournal = self->inputContext ? self->inputContext->getXournal() : nullptr;
+                            xournal && xournal->layout) {
+                            xournal->layout->scrollRelative(self->leaveScrollOffset.x, self->leaveScrollOffset.y);
+                        }
+                        return G_SOURCE_CONTINUE;
+                    },
+                    this);
+        }
     }
 }
 
 void PenInputHandler::actionEnterWindow(InputEvent const& event) {
     this->penInWidget = true;
+    this->leaveScrollTimer.cancel();
 
     if (!this->inputContext->getSettings()->getInputSystemDrawOutsideWindowEnabled()) {
         // Restart input sequence if the tool is pressed and not a single-page tool

@@ -41,20 +41,17 @@ TouchDrawingInputHandler::~TouchDrawingInputHandler() = default;
 void TouchDrawingInputHandler::cancelActiveStroke(InputEvent const& event) {
     if (this->deviceClassPressed || this->primarySequence) {
         // GtkGesture can be reset without a current GdkEvent or after a second finger has landed.
-        const DeviceId deviceId = this->lastEvent ? this->lastEvent.deviceId : event.deviceId;
-        if (XojPageView* page = this->sequenceStartPage ? this->sequenceStartPage : this->getPageAtCurrentPosition(event)) {
-            page->onSequenceCancelEvent(deviceId);
+        if (this->lastEvent || !event) {
+            this->cancelActiveInput();
+        } else {
+            if (XojPageView* page = this->sequenceStartPage ? this->sequenceStartPage : this->getPageAtCurrentPosition(event)) {
+                page->onSequenceCancelEvent(event.deviceId);
+            }
+            this->sequenceStartPage = nullptr;
+            this->cancelActiveInput();
         }
-        auto* view = this->inputContext->getView();
-        view->getCursor()->setMouseDown(false);
-        view->getCursor()->setTemporaryHand(view->isSpacePanHeld());
         this->primarySequence = nullptr;
         this->secondarySequence = nullptr;
-        this->deviceClassPressed = false;
-        this->inputRunning = false;
-        this->sequenceStartPage = nullptr;
-        this->temporaryPan = false;
-        this->inputStartedOutsidePageArea = false;
     }
 }
 
@@ -112,10 +109,12 @@ auto TouchDrawingInputHandler::handleImpl(InputEvent const& event) -> bool {
 
     // Trigger start of action when pen/mouse is pressed
     if (event.type == BUTTON_PRESS_EVENT && this->primarySequence == nullptr) {
-        this->primarySequence = event.sequence;
         this->deviceClassPressed = true;
-
-        this->actionStart(event);
+        if (this->actionStart(event)) {
+            this->primarySequence = event.sequence;
+        } else {
+            this->deviceClassPressed = false;
+        }
 
         return false;
     }
@@ -126,8 +125,6 @@ auto TouchDrawingInputHandler::handleImpl(InputEvent const& event) -> bool {
     // what to do...
     if (this->deviceClassPressed && event.type == MOTION_EVENT && toolHandler->getToolType() != TOOL_HAND) {
         GtkXournal* xournal = inputContext->getXournal();
-
-        this->inputContext->getView()->getCursor()->setRotationAngle(event.relative.x);
 
         this->actionMotion(event);
         XournalppCursor* cursor = xournal->view->getCursor();
