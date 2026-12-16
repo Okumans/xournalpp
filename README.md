@@ -48,6 +48,28 @@ Compared with the upstream `master` branch, this fork currently includes:
 - Zoom previews use fast cached-image scaling. Expensive page renders wait until
   the touchpad pinch ends, then refresh at the final zoom for sharp text and PDFs.
   PDF caching applies display scaling once to avoid oversized HiDPI buffers.
+- **Battery-saver & GPU canvas pipeline:** GTK4 GPU scene graph with per-page
+  `GdkMemoryTexture` tile caching (zero CPU raster on steady scroll/zoom),
+  fractional Wayland scale and GPU color-matrix recoloring
+  (`Recolor::toGrapheneColorMatrix`), damage-clipped overlay tiles, coalesced
+  motion/scroll/zoom/layout updates, a two-lane `Scheduler`, O(1) LRU `PdfCache`
+  with zoom-out downscaling, buffered eyedropper sampling, and linear
+  `TextEditor` tag-toggle extraction.
+- **Extensible animated media & clipboard:** Zero-decode magic-byte/container
+  media probing (GIF, WebP, APNG, PNG, JPEG, BMP, SVG, TIFF, ICO), memory-capped
+  monotonic playback sessions, zero-decode lazy save/autosave, deterministic
+  frame-0 `.xoj` export, UAF-safe native MIME + URI clipboard paste, and a
+  visibility/power-gated `MediaAnimationController` with zero-`RenderJob` GPU
+  `GdkTexture` overlays (falling back cleanly to bounded dirty-rect rendering
+  when occluded by higher-z strokes).
+- **Eyedropper / color picker:** Press `C` (or hold `Alt` with a drawing tool) to
+  sample rendered page pixels with a live magnifier loupe.
+- **Stability, async lifetimes & headless thumbnailer:** Cancellable off-thread
+  printing (`PrintHandler`), `AliveToken`-guarded GTK4/GIO async dialogs & LaTeX
+  controller, debounced atomic `settings.xml` writes, thread-safe Poppler and
+  single-mutex audio queue, signal-safe crash diagnostics with alarm-bounded
+  emergency save, and a lightweight headless `xournalpp-thumbnailer` free of
+  GUI/Poppler/Lua/Audio linkage.
 - Keyboard resizing for selected objects with `Ctrl+=` and `Ctrl+-`.
 - A modest PDF page-loading improvement through background scheduling and cache
   work.
@@ -92,13 +114,15 @@ Single keys, active whenever no text box is being edited:
 | --- | --- | --- | --- | --- |
 | Smart Select | `V` | | LaTeX | `M` |
 | Hand | `G` | | Image | `I` |
-| Pen | `P` | | Laser pointer | `L` |
-| Highlighter | `H` | | Rectangle | `R` |
-| Eraser | `E` | | Ellipse / circle | `O` |
-| Text | `T` | | Arrow | `A` |
+| Pen | `P` | | Eyedropper | `C` |
+| Highlighter | `H` | | Laser pointer | `L` |
+| Eraser | `E` | | Rectangle | `R` |
+| Text | `T` | | Ellipse / circle | `O` |
+| | | | Arrow | `A` |
 
 `1`–`0` pick the ten palette colors, `[` and `]` change the tool size (the
-font size with the Text tool), and `F` toggles shape fill. `P` also leaves
+font size with the Text tool), `Alt` temporarily activates the eyedropper while
+holding a drawing tool, and `F` toggles shape fill. `P` also leaves
 rectangle, ellipse and arrow mode. While editing text, `Ctrl+.` and `Ctrl+,` stay
 superscript and subscript.
 
@@ -468,6 +492,21 @@ We support building on three operating systems:
 - [macOS](readme/MacBuild.md)
 - [Windows](readme/WindowsBuild.md)
 - [Windows on ARM (not officially supported)](readme/WindowsBuildArm.md)
+
+### Dependencies
+
+- **Build toolchain:** C++20 compiler (GCC 11+ or Clang 15+), CMake `>= 3.18`, Ninja (`cpptrace` uses C++20 modules), `pkg-config`, `gettext`, `help2man` (optional manpage generation).
+- **Required runtime / development libraries:** `glib-2.0 >= 2.74.0`, `gtk4 >= 4.10.0` (`gtk4-unix-print >= 4.10.0` on Linux/BSD), `libadwaita-1 >= 1.4.0`, `poppler-glib >= 0.41.0` (`poppler-cpp >= 0.41.0` on macOS), `libxml-2.0 >= 2.0.0`, `libzip >= 1.0.1`, `librsvg-2.0 >= 2.46`, `zlib`, `cairo`, and `x11` (`Xi`/`Xext`, optional if X11 support is disabled).
+  *(The standalone `xournalpp-thumbnailer` executable links only `glib-2.0`, `libzip`, `librsvg-2.0`, `cairo`, and `zlib` — no GUI, PDF, audio, or Lua libraries.)*
+- **Optional feature dependencies & CMake flags:**
+  - `gtksourceview-5 >= 5.0.0` (`-DENABLE_GTK_SOURCEVIEW=ON`, default `ON`) — syntax highlighting in the internal LaTeX editor
+  - `portaudiocpp >= 12` + `libsndfile >= 1.0.25` (`-DENABLE_AUDIO=ON`, default `ON`) — audio note recording & playback
+  - `libqpdf >= 10.6.0` (`-DENABLE_QPDF=ON`, default `ON`) — QPDF export preserving outlines & XObjects
+  - `Lua` (`-DENABLE_PLUGINS=ON`, default `ON`) — Lua scripting plugins
+  - Runtime LaTeX rendering (optional): `pdflatex` with `standalone.cls` (e.g. `texlive-latexextra` on Arch/CachyOS, `tex(standalone.cls)` on Fedora, `texlive-latex-extra` on Debian/Ubuntu)
+  - `-DENABLE_LTO=ON` (default `OFF`) — opt-in Link-Time Optimization (IPO) for release builds
+  - `-DENABLE_GTEST=ON` (default `OFF`) — GoogleTest unit & GTK4 integration suite (`test-units`, `test-gtk-integration`)
+  - `-DENABLE_E2E=ON` (default `OFF`) — interactive Wayland E2E suite (`scripts/e2e/run-e2e.sh`); requires `cage`, `grim`, `ffmpeg`, `dbus-daemon`, `wayland-scanner`, `wayland-client`, `xkbcommon`, `poppler` CLI tools (`pdfinfo`/`pdftoppm`), and `uv` (or Python >= 3.11 with `numpy`, `rich`, `psutil`)
 
 
 ## File format
