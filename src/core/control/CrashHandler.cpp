@@ -117,10 +117,11 @@ extern "C" void forceClose(int sig) {
 #endif
 }
 
-void setEmergencyDocument(const Document* doc) { document = doc; }
+void setEmergencyDocument(const Document* doc) { document.store(doc, std::memory_order_release); }
 
 void emergencySave() {
-    if (document == nullptr) {
+    const Document* doc = document.load(std::memory_order_acquire);
+    if (doc == nullptr) {
         return;
     }
 
@@ -129,7 +130,7 @@ void emergencySave() {
     auto const& filepath = Util::getConfigFile("emergencysave.xopp");
 
     SaveHandler handler;
-    handler.prepareSave(document, filepath);
+    handler.prepareSave(doc, filepath);
     handler.saveTo(filepath);
 
     if (!handler.getErrorMessage().empty()) {
@@ -168,6 +169,17 @@ extern "C" void crashHandler(int sig) {
 #else
         writeStr(STDERR_FILENO, "No async-signal-safe stacktrace support available\n");
 #endif
+        if (document.load(std::memory_order_acquire) != nullptr) {
+            // Diagnostics and stacktrace are already flushed via async-signal-safe write().
+            // Bound best-effort emergencySave() with SIGALRM so a wedged heap/lock can never hang crash teardown.
+            installSignal(SIGALRM, SIG_DFL);
+            ::alarm(5);
+            try {
+                emergencySave();
+            } catch (...) {
+            }
+            ::alarm(0);
+        }
     }
 
     // Forward the signal for the system's default handling - we may get a coredump

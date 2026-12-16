@@ -264,8 +264,8 @@ def palette_recent_same_name(t: T) -> None:
     """Two recent 'lecture.xopp' in different folders: the folder is shown and searchable, and opens the right one."""
     from e2elib import write_xopp
     w1, w2 = t.work / "Week-01", t.work / "Week-02"
-    w1.mkdir()
-    w2.mkdir()
+    w1.mkdir(exist_ok=True)
+    w2.mkdir(exist_ok=True)
     stroke: StrokeSpec = {"page": 0, "layer": 0, "tool": "pen", "color": "#ff0000ff", "width": 6,
                           "pts": [(100 + 4 * i, 150 + (i % 2) * 3) for i in range(100)]}
     write_xopp(w1 / "lecture.xopp", strokes=[stroke])
