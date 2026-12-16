@@ -461,7 +461,10 @@ def crash_report(t: T) -> None:
         time.sleep(0.25)
     t.check(bool(kids), "the wrapper started the application")
     os.kill(int(kids[0]), signal.SIGSEGV)
-    shown = t.wait_for(lambda: frame_diff(running, t.sess.fresh_frame()) > 100000, 15, 0.3)
+    def crash_dialog_shown() -> bool:
+        frame = t.sess.fresh_frame()
+        return frame_diff(running, frame) > 100000 and float(frame.mean()) > 5.0
+    shown = t.wait_for(crash_dialog_shown, 15, 0.3)
     time.sleep(1.0)
     img = t.settle(timeout=3)
     t.snap("crash-dialog")
