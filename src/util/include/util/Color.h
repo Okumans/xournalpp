@@ -16,11 +16,28 @@
 #include <functional>  // for hash
 #include <iostream>    // for istream, ostream, basic_istream<>::__istream_...
 #include <limits>      // for numeric_limits
+#include <locale>      // for locale
 #include <string>      // for string
 
 #include <cairo.h>    // for cairo_t
 #include <gdk/gdk.h>  // for GdkRGBA
 
+
+namespace xoj::util::detail {
+/// Colors are (de)serialized as plain integers: ignore the stream's locale (e.g. thousands
+/// separators in fr_FR) so that the text round-trips everywhere.
+class ClassicLocaleGuard {
+public:
+    explicit ClassicLocaleGuard(std::ios_base& s): stream(s), old(s.imbue(std::locale::classic())) {}
+    ~ClassicLocaleGuard() { stream.imbue(old); }
+    ClassicLocaleGuard(const ClassicLocaleGuard&) = delete;
+    ClassicLocaleGuard& operator=(const ClassicLocaleGuard&) = delete;
+
+private:
+    std::ios_base& stream;
+    std::locale old;
+};
+}  // namespace xoj::util::detail
 
 struct ColorU8 {
     uint8_t red{};
@@ -56,8 +73,12 @@ struct ColorU8 {
     constexpr friend bool operator!=(ColorU8 const& lhs, uint32_t rhs) { return uint32_t(lhs) != rhs; }
     constexpr friend bool operator<(ColorU8 const& lhs, uint32_t rhs) { return uint32_t(lhs) < rhs; }
 
-    inline friend std::ostream& operator<<(std::ostream& os, ColorU8 rhs) { return os << uint32_t(rhs); }
+    inline friend std::ostream& operator<<(std::ostream& os, ColorU8 rhs) {
+        xoj::util::detail::ClassicLocaleGuard guard(os);
+        return os << uint32_t(rhs);
+    }
     inline friend std::istream& operator>>(std::istream& is, ColorU8& rhs) {
+        xoj::util::detail::ClassicLocaleGuard guard(is);
         uint32_t val{};
         is >> val;
         rhs = val;
@@ -95,9 +116,11 @@ struct ColorU16 {
 };
 
 inline std::ostream& operator<<(std::ostream& os, ColorU16 rhs) {
+    xoj::util::detail::ClassicLocaleGuard guard(os);
     return os << rhs.red << ' ' << rhs.green << ' ' << rhs.blue << ' ' << rhs.alpha;
 }
 inline std::istream& operator>>(std::istream& is, ColorU16& rhs) {
+    xoj::util::detail::ClassicLocaleGuard guard(is);
     return is >> rhs.red >> rhs.green >> rhs.blue >> rhs.alpha;
 }
 
