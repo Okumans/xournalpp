@@ -404,10 +404,17 @@ TEST_F(PhaseB2MediaAnimationTest, LazyLoadedAnimatedGifFromXoppDiscoveredWithout
         ASSERT_TRUE(saver.getErrorMessage().empty()) << saver.getErrorMessage();
     }
 
+    // The window must be mapped and laid out before the load, otherwise (e.g. under a headless compositor) the
+    // controller has no visible page to scan yet. This is independent of the discovery-without-RenderJob check.
+    ASSERT_TRUE(waitForMainLoopCondition([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
+
     // Stop scheduler first to verify discovery happens purely on document load/sync without needing RenderJob!
     control->getScheduler()->stop();
     control->openFileWithoutSavingTheCurrentDocument(xoppPath, false, -1, [](bool) {});
-    drainMainContext();
+    // The GIF sits at the top of the page; make sure the viewport shows it (the initial scroll offset is not
+    // guaranteed), then wait for the controller to discover it. The scheduler is stopped, so no RenderJob can help.
+    xv()->scrollTo(0);
+    ASSERT_TRUE(waitForMainLoopCondition([&]() { return mc()->getActiveSessionCount() == 1U; }));
 
     PageRef loadedPage = control->getDocument()->getPage(0);
     ASSERT_TRUE(loadedPage);

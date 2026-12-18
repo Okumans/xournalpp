@@ -429,13 +429,13 @@ TEST(PhaseD3UtilBuildPerf, loggerConcurrentWritesAreSynchronizedAndComplete) {
 
 TEST(PhaseD3UtilBuildPerf, thumbnailerXdgDataDirsAndClosureBounds) {
     std::vector<fs::path> dirs;
-    xoj::thumbnailer::appendXdgIconDirs(dirs, "/usr/local/share:/usr/share");
+    xoj::thumbnailer::appendXdgIconDirs(dirs, "/usr/local/share" G_SEARCHPATH_SEPARATOR_S "/usr/share");
     ASSERT_EQ(dirs.size(), 2U);
     EXPECT_EQ(dirs[0], fs::path("/usr/local/share/icons"));
     EXPECT_EQ(dirs[1], fs::path("/usr/share/icons"));
 
     dirs.clear();
-    xoj::thumbnailer::appendXdgIconDirs(dirs, "/custom/share:");
+    xoj::thumbnailer::appendXdgIconDirs(dirs, "/custom/share" G_SEARCHPATH_SEPARATOR_S);
     ASSERT_EQ(dirs.size(), 1U);
     EXPECT_EQ(dirs[0], fs::path("/custom/share/icons"));
 

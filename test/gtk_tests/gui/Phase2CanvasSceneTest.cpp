@@ -73,6 +73,9 @@ protected:
         settings->setSnapGrid(false);
         settings->setSnapRotation(false);
         settings->setShowPageShadow(true);
+        // Settings are persisted to the shared test config dir when a Control is destroyed, so state set by an
+        // earlier test (e.g. dark recoloring) would otherwise leak into this one. Start from a known state.
+        settings->setRecolorParameters(RecolorParameters{});
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
