@@ -2,6 +2,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -47,15 +48,22 @@ TEST(KeyRegistry, sheetRowsAreTheRegistryEntries) {
     const auto bindings = xoj::keys::bareKeyBindings();
     std::vector<std::string> expected;
     for (const auto& b: bindings) {
-        expected.push_back(std::string(b.keyLabel) + "|" + b.description + "|" + b.group);
+        std::string caps;
+        for (const auto& cap: xoj::keys::keyCaps(b.keyLabel)) {
+            caps += (caps.empty() ? "" : " ") + cap;
+        }
+        expected.push_back(caps + "|" + b.description + "|" + b.group);
     }
     expected.push_back("Esc|Close popover, finish editing, clear selection, else default tool|Window");
 
     std::vector<std::string> shown;
     for (const auto& group: collectShortcutGroups(nullptr, nullptr)) {
         for (const auto& row: group.rows) {
-            ASSERT_EQ(row.keys.size(), 1u) << row.description;
-            shown.push_back(row.keys.front() + "|" + row.description + "|" + group.title);
+            std::string caps;
+            for (const auto& cap: row.keys) {
+                caps += (caps.empty() ? "" : " ") + cap;
+            }
+            shown.push_back(caps + "|" + row.description + "|" + group.title);
         }
     }
     std::sort(expected.begin(), expected.end());
@@ -148,4 +156,13 @@ TEST(KeyRegistry, listsTheBuiltInToolShortcutKeys) {
     for (const char* key: {"I", "T", "Shift+I", "V", "P", "E", "H", "L", "Shift+J", "Shift+K", ":", "U", "/"}) {
         EXPECT_TRUE(labels.contains(key)) << key;
     }
+}
+
+TEST(KeyRegistry, keyLabelsSplitIntoOneCapPerKey) {
+    using V = std::vector<std::string>;
+    EXPECT_EQ(xoj::keys::keyCaps("Shift+I"), (V{"Shift", "I"}));
+    EXPECT_EQ(xoj::keys::keyCaps("P"), (V{"P"}));
+    EXPECT_EQ(xoj::keys::keyCaps("+"), (V{"+"}));
+    EXPECT_EQ(xoj::keys::keyCaps("[ ]"), (V{"[ ]"}));
+    EXPECT_EQ(xoj::keys::keyCaps("Ctrl++"), (V{"Ctrl", "+"}));
 }

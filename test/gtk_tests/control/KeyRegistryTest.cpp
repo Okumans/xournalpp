@@ -115,18 +115,16 @@ TEST_F(KeyRegistryGtkTest, theMenuCommandsOfTheBareKeysGetTheirHint) {
 TEST_F(KeyRegistryGtkTest, sheetListsEachBareKeyOnceAndNoCommandTwice) {
     const auto groups = collectShortcutGroups(app, window->getMenubar()->getModel());
     std::multiset<std::string> descriptions;
-    std::multiset<std::string> singleCaps;
+    std::multiset<std::vector<std::string>> capRows;
     for (const auto& g: groups) {
         for (const auto& row: g.rows) {
             EXPECT_FALSE(row.keys.empty()) << row.description;
             descriptions.insert(row.description);
-            if (row.keys.size() == 1) {
-                singleCaps.insert(row.keys.front());
-            }
+            capRows.insert(row.keys);
         }
     }
     for (const auto& b: xoj::keys::bareKeyBindings()) {
-        EXPECT_EQ(singleCaps.count(b.keyLabel), 1u) << b.keyLabel;
+        EXPECT_EQ(capRows.count(xoj::keys::keyCaps(b.keyLabel)), 1u) << b.keyLabel;
     }
     // The window accelerators come from the registry, not a second time from the Help menu.
     EXPECT_LE(descriptions.count("Command palette"), 1u);
