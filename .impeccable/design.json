@@ -1,24 +1,113 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-10T00:00:00Z",
+  "generatedAt": "2026-12-18T08:22:55Z",
   "title": "Design System: Xournal++ (keyboard-first fork)",
   "extensions": {
     "colorMeta": {
-      "accent": { "role": "primary", "displayName": "System Accent", "canonical": "@accent_bg_color (Adwaita, user-selectable)", "tonalRamp": ["#0b2a52", "#123f78", "#1a56a0", "#2a6fc8", "#3584e4", "#6aa4ec", "#a3c7f3", "#dbe9fb"] },
-      "accent-text": { "role": "primary", "displayName": "Accent Text", "canonical": "@accent_color (Adwaita; lighter in dark mode)", "tonalRamp": ["#011e3d", "#022f5e", "#03417f", "#0461be", "#2d7fd4", "#6aa3e0", "#a8c9ee", "#dfecfa"] },
-      "window-bg": { "role": "neutral", "displayName": "Window Surface", "canonical": "--window-bg-color (dark: #222226)", "tonalRamp": ["#1d1d20", "#222226", "#2e2e32", "#5e5e64", "#9a9a9f", "#d6d6da", "#ebebed", "#fafafb"] },
-      "view-bg": { "role": "neutral", "displayName": "View White", "canonical": "--view-bg-color / --popover-bg-color (dark: #1d1d20 / #36363a)", "tonalRamp": ["#1d1d20", "#36363a", "#56565b", "#7c7c82", "#a6a6ab", "#cfcfd3", "#ededef", "#ffffff"] },
-      "window-fg": { "role": "neutral", "displayName": "Window Ink", "canonical": "--window-fg-color (dark: #ffffff)", "tonalRamp": ["rgb(0 0 6 / 100%)", "rgb(0 0 6 / 80%)", "rgb(0 0 6 / 60%)", "rgb(0 0 6 / 45%)", "rgb(0 0 6 / 30%)", "rgb(0 0 6 / 18%)", "rgb(0 0 6 / 8%)", "rgb(0 0 6 / 4%)"] }
+      "accent": {
+        "role": "primary",
+        "displayName": "System Accent",
+        "canonical": "@accent_bg_color (Adwaita, user-selectable)",
+        "tonalRamp": [
+          "#0b2a52",
+          "#123f78",
+          "#1a56a0",
+          "#2a6fc8",
+          "#3584e4",
+          "#6aa4ec",
+          "#a3c7f3",
+          "#dbe9fb"
+        ]
+      },
+      "accent-text": {
+        "role": "primary",
+        "displayName": "Accent Text",
+        "canonical": "@accent_color (Adwaita; lighter in dark mode)",
+        "tonalRamp": [
+          "#011e3d",
+          "#022f5e",
+          "#03417f",
+          "#0461be",
+          "#2d7fd4",
+          "#6aa3e0",
+          "#a8c9ee",
+          "#dfecfa"
+        ]
+      },
+      "window-bg": {
+        "role": "neutral",
+        "displayName": "Window Surface",
+        "canonical": "--window-bg-color (dark: #222226)",
+        "tonalRamp": [
+          "#1d1d20",
+          "#222226",
+          "#2e2e32",
+          "#5e5e64",
+          "#9a9a9f",
+          "#d6d6da",
+          "#ebebed",
+          "#fafafb"
+        ]
+      },
+      "view-bg": {
+        "role": "neutral",
+        "displayName": "View White",
+        "canonical": "--view-bg-color / --popover-bg-color (dark: #1d1d20 / #36363a)",
+        "tonalRamp": [
+          "#1d1d20",
+          "#36363a",
+          "#56565b",
+          "#7c7c82",
+          "#a6a6ab",
+          "#cfcfd3",
+          "#ededef",
+          "#ffffff"
+        ]
+      },
+      "window-fg": {
+        "role": "neutral",
+        "displayName": "Window Ink",
+        "canonical": "--window-fg-color (dark: #ffffff)",
+        "tonalRamp": [
+          "rgb(0 0 6 / 100%)",
+          "rgb(0 0 6 / 80%)",
+          "rgb(0 0 6 / 60%)",
+          "rgb(0 0 6 / 45%)",
+          "rgb(0 0 6 / 30%)",
+          "rgb(0 0 6 / 18%)",
+          "rgb(0 0 6 / 8%)",
+          "rgb(0 0 6 / 4%)"
+        ]
+      }
     },
     "typographyMeta": {
-      "title": { "displayName": "Title", "purpose": "Document name in the header bar window title; a bullet prefix marks unsaved changes." },
-      "heading": { "displayName": "Heading", "purpose": "Group titles in the shortcut sheet (Adwaita .heading)." },
-      "body": { "displayName": "Body", "purpose": "Palette command labels, shortcut descriptions (wrap at 28ch), layer popover rows at normal weight." },
-      "caption": { "displayName": "Caption", "purpose": "Status line labels and buttons, palette menu paths; dim, tabular figures." },
-      "keycap": { "displayName": "Key Cap", "purpose": "Key names inside key caps in the palette and shortcut sheet." }
+      "title": {
+        "displayName": "Title",
+        "purpose": "Document name in the header bar window title; a bullet prefix marks unsaved changes."
+      },
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "Group titles in the shortcut sheet (Adwaita .heading)."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Palette command labels, shortcut descriptions (wrap at 28ch), layer popover rows at normal weight."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Status line labels and buttons, palette menu paths; dim, tabular figures."
+      },
+      "keycap": {
+        "displayName": "Key Cap",
+        "purpose": "Key names inside key caps in the palette and shortcut sheet."
+      }
     },
     "shadows": [
-      { "name": "keycap-edge", "value": "inset 0 -1px alpha(currentColor, 0.18)", "purpose": "The 1px bottom edge that makes a key cap read as a physical key; the only custom depth in the main chrome." }
+      {
+        "name": "keycap-edge",
+        "value": "inset 0 -1px alpha(currentColor, 0.18)",
+        "purpose": "The 1px bottom edge that makes a key cap read as a physical key; the only custom depth in the main chrome."
+      }
     ],
     "motion": [],
     "breakpoints": []
@@ -71,6 +160,14 @@
       "description": "Frameless, left-aligned, normal-weight menu-row button.",
       "html": "<div class=\"ds-menu\"><button class=\"ds-menurow\">Show All Layers</button><button class=\"ds-menurow\">Hide All Layers</button><hr class=\"ds-sep\"><button class=\"ds-menurow\">New Layer Above</button></div>",
       "css": ".ds-menu { display: flex; flex-direction: column; width: 200px; padding: 6px; background: #ffffff; border-radius: 12px; font-family: system-ui, sans-serif; color: rgb(0 0 6 / 80%); } .ds-menurow { text-align: left; font: inherit; font-weight: 400; padding: 6px 10px; border: none; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; } .ds-menurow:hover { background: rgb(0 0 6 / 7%); } .ds-menurow:focus-visible { outline: 2px solid color-mix(in srgb, #3584e4 50%, transparent); outline-offset: -2px; } .ds-sep { border: none; border-top: 1px solid rgb(0 0 6 / 15%); margin: 4px 0; width: 100%; }"
+    },
+    {
+      "name": "Palette Swatch",
+      "kind": "custom",
+      "refersTo": "color-palette",
+      "description": "One ink of the floating color palette: an 18px dot in a circular button; the checked swatch gets a 2px accent ring and is never tinted.",
+      "html": "<div class=\"ds-palette\"><button class=\"ds-swatch\"><span style=\"background:#000\"></span></button><button class=\"ds-swatch\" aria-pressed=\"true\"><span style=\"background:#ff0000\"></span></button><button class=\"ds-swatch\"><span style=\"background:#ffffff\"></span></button><hr><button class=\"ds-swatch\"><span class=\"ds-ring\" style=\"color:#ff0000\"></span></button></div>",
+      "css": ".ds-palette{display:inline-flex;flex-direction:column;gap:2px;padding:4px;background:#fff;border-radius:14px;box-shadow:0 1px 4px rgba(0,0,0,.25),0 0 0 1px rgba(0,0,6,.08)}.ds-palette hr{border:0;height:1px;margin:4px 8px;background:rgba(0,0,6,.12)}.ds-swatch{width:30px;height:30px;display:grid;place-items:center;border:0;border-radius:999px;background:none;padding:0;transition:box-shadow .12s ease-out,background-color .12s ease-out}.ds-swatch:hover{background:rgba(0,0,6,.08)}.ds-swatch:active{background:rgba(0,0,6,.14)}.ds-swatch:focus-visible{outline:2px solid rgba(53,132,228,.5);outline-offset:-2px}.ds-swatch[aria-pressed=true]{box-shadow:inset 0 0 0 2px #3584e4}.ds-swatch span{width:18px;height:18px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,6,.22)}.ds-swatch .ds-ring{width:22px;height:22px;box-shadow:none;background:radial-gradient(circle,currentColor 0 6px,#fff 6.5px 8.5px,transparent 9px),conic-gradient(red,yellow,lime,cyan,blue,magenta,red)}"
     }
   ],
   "narrative": {
@@ -81,13 +178,30 @@
       "The accent appears only as the checked state of a tool, size or swatch.",
       "Status line in dim caption text with tabular numerals.",
       "Key caps are the shared signature of the palette and the shortcut sheet.",
-      "No labels in the tool strip; names live in tooltips, the palette and the sheet."
+      "No labels in the tool strip; names live in tooltips, the palette and the sheet.",
+      "The floating color palette shows inks as crisp vector dots; the checked ink is ringed in the accent, never tinted."
     ],
     "rules": [
-      { "name": "The One Signal Rule", "body": "The accent marks what is checked, and only that. The palette's highlighted row uses Adwaita's neutral selection, not the accent.", "section": "colors" },
-      { "name": "The Ink Is Content Rule", "body": "The ten swatches in the tool strip are the user's palette (document ink, loaded from the palette file), never chrome tokens. Do not derive UI colors from them.", "section": "colors" },
-      { "name": "The Tabular Status Rule", "body": "Every number in the status line (page, zoom) uses tabular figures so the line never jitters as values change.", "section": "typography" },
-      { "name": "The Borrowed Depth Rule", "body": "Do not add shadows to main-window chrome. Popovers get their elevation from Adwaita.", "section": "elevation" }
+      {
+        "name": "The One Signal Rule",
+        "body": "The accent marks what is checked, and only that. The palette's highlighted row uses Adwaita's neutral selection, not the accent.",
+        "section": "colors"
+      },
+      {
+        "name": "The Ink Is Content Rule",
+        "body": "The ten swatches in the tool strip are the user's palette (document ink, loaded from the palette file), never chrome tokens. Do not derive UI colors from them.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Status Rule",
+        "body": "Every number in the status line (page, zoom) uses tabular figures so the line never jitters as values change.",
+        "section": "typography"
+      },
+      {
+        "name": "The Borrowed Depth Rule",
+        "body": "Do not add shadows to main-window chrome. Popovers get their elevation from Adwaita.",
+        "section": "elevation"
+      }
     ],
     "dos": [
       "Do reference Adwaita named colors (`@accent_bg_color`, `@accent_color`, `--window-fg-color`) instead of hex values, so dark mode and the user's accent apply.",

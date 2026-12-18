@@ -13,23 +13,23 @@
 
 #include <optional>
 
-#include <gdk/gdk.h>  // for GdkTexture
 #include <gtk/gtk.h>  // for GtkWidget
 
 #include "util/Color.h"  // for Color
-#include "util/raii/GObjectSPtr.h"
 
 namespace ColorIcon {
-/**
- * @brief Create a new GtkImage with preview color
- * @return The pointer is a floating ref
- */
-GtkWidget* newGtkImage(Color color, int size = 22, bool circle = true,
-                       std::optional<Color> secondaryColor = std::nullopt);
+/// What the icon shows.
+enum class Style {
+    /// A filled dot: one ink of the palette. A secondary color (the recolored ink) shows as a quarter in a corner.
+    SWATCH,
+    /// The custom color button: the current color as a dot inside a thin hue ring ("any color").
+    PICKER,
+};
 
 /**
- * @brief Create a new GdkTexture* with preview color
+ * A `size` x `size` widget drawing the color as vector shapes, so it stays crisp at any display scale.
+ * The edge is derived from the widget's foreground color and therefore follows light and dark mode.
  */
-xoj::util::GObjectSPtr<GdkTexture> newGdkTexture(Color color, int size = 22, bool circle = true,
-                                                 std::optional<Color> secondaryColor = std::nullopt);
+GtkWidget* newGtkImage(Color color, int size = 22, Style style = Style::SWATCH,
+                       std::optional<Color> secondaryColor = std::nullopt);
 };  // namespace ColorIcon
