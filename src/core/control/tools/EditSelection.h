@@ -34,6 +34,7 @@
 #include "util/serializing/Serializable.h"  // for Serializable
 
 #include "CursorSelectionType.h"     // for CursorSelectionType, CURS...
+#include "SelectionHandles.h"        // for Layout
 #include "SnapToGridInputHandler.h"  // for SnapToGridInputHandler
 
 class UndoRedoHandler;
@@ -317,21 +318,14 @@ public:
     InsertionOrder makeMoveEffective();
 
 private:
-    /**
-     * Draws an indicator where you can scale the selection
-     */
-    void drawAnchorRect(cairo_t* cr, double x, double y, double zoom);
+    /// Positions of all handles for the given zoom (view pixels, selection frame before rotation)
+    SelectionHandles::Layout getHandleLayout(double zoom) const;
 
-    /**
-     * Draws an indicator where you can rotate the selection
-     */
-    void drawAnchorRotation(cairo_t* cr, double x, double y, double zoom);
+    /// Draws the resize, rotate and delete handles
+    void paintHandles(cairo_t* cr, const SelectionHandles::Layout& layout) const;
 
-
-    /**
-     * Draws an indicator where you can delete the selection
-     */
-    void drawDeleteRect(cairo_t* cr, double x, double y, double zoom) const;
+    /// Remembers which handle the pointer is on (highlighted when painted), repaints on change
+    void setHoveredHandle(CursorSelectionType type);
 
 
     /**
@@ -402,16 +396,15 @@ private:  // DATA
      * Mouse coordinates for moving / resizing
      */
     CursorSelectionType mouseDownType = CURSOR_SELECTION_NONE;
+
+    /// The handle under the pointer, painted highlighted
+    CursorSelectionType hoveredHandle = CURSOR_SELECTION_NONE;
     double relMousePosX{};
     double relMousePosY{};
     double relMousePosRotX{};
     double relMousePosRotY{};
 
-    enum class MoveAxis {
-        None,
-        Horizontal,
-        Vertical
-    };
+    enum class MoveAxis { None, Horizontal, Vertical };
     MoveAxis moveAxis = MoveAxis::None;
     xoj::util::Point<double> moveStart;
     xoj::util::Point<double> lastMousePos;
