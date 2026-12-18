@@ -666,7 +666,7 @@ AppSettings = TypedDict("AppSettings", {
     "defaultSaveName": str, "showSidebar": str, "sidebarOnRight": str, "maximized": str, "mainWndWidth": str,
     "mainWndHeight": str, "selectedToolbar": str, "defaultViewModeAttributes": str, "themeVariant": str,
     "pluginEnabled": str, "latexSettings.globalTemplatePath": str, "latexSettings.sourceViewThemeId": str,
-    "latexSettings.useExternalEditor": str, "latexSettings.externalEditorCmd": str,
+    "latexSettings.useExternalEditor": str, "latexSettings.externalEditorCmd": str, "pageTemplate": str,
 }, total=False)
 
 

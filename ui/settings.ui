@@ -799,6 +799,56 @@ Illegal characters are replaced with "_"</property>
         <property name="title" translatable="yes">View</property>
         <property name="icon-name">preferences-desktop-appearance-symbolic</property>
         <child>
+          <object class="AdwPreferencesGroup" id="groupThemePreset">
+            <property name="title" translatable="yes">Theme preset</property>
+            <property name="description" translatable="yes">Sets the page colors, the color palette and the light or dark variant in one step. Each value stays editable on its own.</property>
+            <child>
+              <object class="AdwComboRow" id="cbThemePreset">
+                <property name="title" translatable="yes">Preset</property>
+                <property name="model">
+                  <object class="GtkStringList"/>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwActionRow" id="rowThemePresetActions">
+                <property name="title" translatable="yes">Custom presets</property>
+                <property name="subtitle" translatable="yes">Built-in presets cannot be deleted, but can be duplicated.</property>
+                <child type="suffix">
+                  <object class="GtkBox">
+                    <property name="spacing">6</property>
+                    <property name="valign">center</property>
+                    <child>
+                      <object class="GtkButton" id="btThemePresetSave">
+                        <property name="label" translatable="yes">Save current…</property>
+                        <property name="tooltip-text" translatable="yes">Save the current colors, palette and variant as a new preset</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="btThemePresetDuplicate">
+                        <property name="label" translatable="yes">Duplicate…</property>
+                        <property name="tooltip-text" translatable="yes">Copy the selected preset under a new name</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="btThemePresetDelete">
+                        <property name="label" translatable="yes">Delete</property>
+                        <property name="tooltip-text" translatable="yes">Delete the selected custom preset</property>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSwitchRow" id="cbThemePresetFollowSystem">
+                <property name="title" translatable="yes">Follow the system style</property>
+                <property name="subtitle" translatable="yes">Apply the Dark or Light preset whenever the system switches between dark and light. Requires the theme variant to be “Use system default”.</property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
           <object class="AdwPreferencesGroup" id="groupAppearance">
             <property name="title" translatable="yes">Appearance</property>
             <child>

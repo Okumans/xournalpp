@@ -164,6 +164,13 @@ Adwaita's corner language throughout: rounded popovers (12px), Adwaita's rounded
 ### Layer Popover
 - **Rows:** flat, frameless buttons with left-aligned normal-weight labels ("Show All Layers", "New Layer Above"...), grouped by separators, above the layer list of radio and visibility check rows.
 
+### Theme Presets (Preferences > View)
+- **Structure:** the first group of the View page, stock Adwaita: an `AdwComboRow` "Preset" (Custom, Dark, Light, then the user's own presets, alphabetical), one `AdwActionRow` with three plain buttons ("Save current...", "Duplicate...", "Delete"), and an opt-in `AdwSwitchRow` "Follow the system style" that is off by default.
+- **Behavior:** choosing a preset copies its values into the ordinary settings widgets below (page border, between-page background, selection, theme variant, palette); every one of them stays editable and editing any of them flips the row back to "Custom". The page color is applied to the template of new pages and never recolors an existing document. Settings are applied when the window closes, like the rest of Preferences.
+- **Presets:** Dark (between pages `#1b1b1e`, libadwaita's dark window `#222226` taken down a step so the pages lift off the canvas; page `#2e3440`; border = system accent, else `#99c1f1`; ten light-on-dark inks) and Light (stock colors, white page, border = system accent, else `#3584e4`). Built-ins cannot be deleted, only duplicated. User presets live as `themes/*.ini` in the config folder; colors are written as `#rrggbb`.
+- **Color rule:** no preview cards, swatch strips or accent fill in the group. The row has no color of its own; the accent shows only through the system accent that a preset may adopt for the page border, so the One Signal Rule holds for the chrome.
+- **Name prompt:** an `AdwMessageDialog` with a single entry; Save is disabled for an empty name or one that collides with a built-in.
+
 ## Do's and Don'ts
 
 ### Do:

@@ -28,6 +28,7 @@
 #include "LanguageConfigGui.h"
 #include "LatexSettingsPanel.h"
 #include "SettingsDialogPaletteTab.h"
+#include "SettingsDialogThemePresets.h"
 #include "config-features.h"  // for ENABLE_AUDIO
 #include "filesystem.h"       // for path
 
@@ -119,6 +120,7 @@ private:
 
     LatexSettingsPanel latexPanel;
     SettingsDialogPaletteTab paletteTab;
+    SettingsDialogThemePresets themePresets;
 
     std::function<void()> callback;
 

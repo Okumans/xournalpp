@@ -10,15 +10,16 @@
 #include <gio/gio.h>                // for g_cancellable_is_cancelled
 #include <gtk/gtk.h>
 
-#include "control/AudioController.h"                    // for AudioController
-#include "control/Control.h"                            // for Control
-#include "control/DeviceListHelper.h"                   // for getSourceMapping
-#include "control/ScrollHandler.h"                      // for ScrollHandler
-#include "control/actions/ActionDatabase.h"             // for ActionDatabase
-#include "control/jobs/XournalScheduler.h"              // for XournalScheduler
-#include "control/layer/LayerController.h"              // for LayerController
-#include "control/settings/Settings.h"                  // for Settings
-#include "control/settings/SettingsEnums.h"             // for SCROLLBAR_HIDE_HORIZONTAL
+#include "control/AudioController.h"         // for AudioController
+#include "control/Control.h"                 // for Control
+#include "control/DeviceListHelper.h"        // for getSourceMapping
+#include "control/ScrollHandler.h"           // for ScrollHandler
+#include "control/actions/ActionDatabase.h"  // for ActionDatabase
+#include "control/jobs/XournalScheduler.h"   // for XournalScheduler
+#include "control/layer/LayerController.h"   // for LayerController
+#include "control/settings/Settings.h"       // for Settings
+#include "control/settings/SettingsEnums.h"  // for SCROLLBAR_HIDE_HORIZONTAL
+#include "control/settings/ThemePreset.h"
 #include "control/zoom/ZoomControl.h"                   // for ZoomControl
 #include "gui/CommandPalette.h"                         // for CommandPalette
 #include "gui/GladeGui.h"                               // for GladeGui
@@ -85,7 +86,11 @@ void registerMenuAccelerators(GtkApplication* application, GMenuModel* model) {
     }
 }
 
-void themeCallback(GObject*, GParamSpec*, gpointer data) { static_cast<MainWindow*>(data)->updateColorscheme(); }
+void themeCallback(GObject*, GParamSpec*, gpointer data) {
+    auto* win = static_cast<MainWindow*>(data);
+    win->updateColorscheme();
+    win->followSystemThemePreset();
+}
 
 constexpr gsize MAX_DROP_FILE_BYTES = 64UL * 1024UL * 1024UL;
 constexpr gsize DROP_CHUNK_BYTES = 256UL * 1024UL;
@@ -487,6 +492,25 @@ void MainWindow::revealCanvas() {
     }
     if (this->winXournal) {
         gtk_widget_set_opacity(this->winXournal, 1.0);
+    }
+}
+
+void MainWindow::followSystemThemePreset() {
+    Settings* settings = control->getSettings();
+    if (!settings->isThemePresetFollowSystem() || settings->getThemeVariant() != THEME_VARIANT_USE_SYSTEM) {
+        return;
+    }
+    const char* wanted = adw_style_manager_get_dark(adw_style_manager_get_default()) ? ThemePresets::DARK_ID :
+                                                                                       ThemePresets::LIGHT_ID;
+    if (settings->getThemePresetName() == wanted) {
+        return;
+    }
+    for (const ThemePreset& preset: ThemePresets::builtinPresets()) {
+        if (preset.name == wanted) {
+            // Keep following the system: do not force a variant
+            control->applyThemePreset(preset, false);
+            break;
+        }
     }
 }
 

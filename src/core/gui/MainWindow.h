@@ -115,6 +115,8 @@ public:
 
     void updateToolbarMenu();
     void updateColorscheme();
+    /// Opt-in: apply the Dark/Light theme preset matching the system style
+    void followSystemThemePreset();
     /// Add/remove the dark and high-contrast stylesheets to follow AdwStyleManager.
     void updateConditionalCss();
 

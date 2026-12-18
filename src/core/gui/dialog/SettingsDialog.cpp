@@ -82,6 +82,7 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
         languageConfig(builder.get("cbLanguage"), settings),
         latexPanel(gladeSearchPath),
         paletteTab(gladeSearchPath, paletteDirectories),
+        themePresets(builder, settings, paletteTab, GTK_WINDOW(window.get())),
         callback(callback) {
 
     // Pages are listed in the order LaTeX, Language, Palette: re-add the language page behind the LaTeX page
@@ -894,6 +895,7 @@ void SettingsDialog::load() {
 
     this->latexPanel.load(settings->latexSettings);
     paletteTab.renderPaletteTab(this->control->getPalette().getFilePath());
+    themePresets.load();
 }
 
 void SettingsDialog::save() {
@@ -1223,6 +1225,8 @@ void SettingsDialog::save() {
     if (selectedPalette.has_value()) {
         settings->setColorPaletteSetting(selectedPalette.value());
     }
+
+    themePresets.save();
 
     this->deviceTestingArea->saveSettings();
 
