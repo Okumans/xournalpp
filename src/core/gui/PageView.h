@@ -164,7 +164,6 @@ public:
     struct TextureSyncInfo {
         bool hasBuffer = false;
         bool scaledPreview = false;
-        int bufferDpiScale = 1;
         size_t tilesUpdated = 0;
         gint64 pixelsCopied = 0;
     };
