@@ -820,13 +820,13 @@ Illegal characters are replaced with "_"</property>
                     <property name="valign">center</property>
                     <child>
                       <object class="GtkButton" id="btThemePresetSave">
-                        <property name="label" translatable="yes">Save current…</property>
+                        <property name="label" translatable="yes">Save current...</property>
                         <property name="tooltip-text" translatable="yes">Save the current colors, palette and variant as a new preset</property>
                       </object>
                     </child>
                     <child>
                       <object class="GtkButton" id="btThemePresetDuplicate">
-                        <property name="label" translatable="yes">Duplicate…</property>
+                        <property name="label" translatable="yes">Duplicate...</property>
                         <property name="tooltip-text" translatable="yes">Copy the selected preset under a new name</property>
                       </object>
                     </child>
@@ -843,7 +843,7 @@ Illegal characters are replaced with "_"</property>
             <child>
               <object class="AdwSwitchRow" id="cbThemePresetFollowSystem">
                 <property name="title" translatable="yes">Follow the system style</property>
-                <property name="subtitle" translatable="yes">Apply the Dark or Light preset whenever the system switches between dark and light. Requires the theme variant to be “Use system default”.</property>
+                <property name="subtitle" translatable="yes">Apply the Dark or Light preset whenever the system switches between dark and light. Requires the theme variant to be &quot;Use system default&quot;.</property>
               </object>
             </child>
           </object>
