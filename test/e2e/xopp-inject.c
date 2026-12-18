@@ -138,8 +138,7 @@ static int configure_outputs(int w, int h, double scale) {
     }
     config_result = 0;
     zwlr_output_configuration_v1_apply(cfg);
-    while (config_result == 0 && wl_display_dispatch(display) >= 0) {
-    }
+    while (config_result == 0 && wl_display_dispatch(display) >= 0) {}
     zwlr_output_configuration_v1_destroy(cfg);
     wl_display_roundtrip(display);
     return config_result == 1 ? 0 : config_result;
