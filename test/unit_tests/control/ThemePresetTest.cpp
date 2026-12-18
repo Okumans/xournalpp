@@ -1,0 +1,250 @@
+#include <fstream>
+#include <optional>
+#include <string>
+
+#include <gtest/gtest.h>
+
+#include "control/settings/PageTemplateSettings.h"
+#include "control/settings/Settings.h"
+#include "control/settings/ThemePreset.h"
+
+namespace {
+auto tempDir(const char* name) -> fs::path {
+    fs::path dir = fs::temp_directory_path() / (std::string("xournalpp-test-units_") + name);
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    return dir;
+}
+}  // namespace
+
+TEST(ThemePresetTest, builtinPresets) {
+    auto presets = ThemePresets::builtinPresets();
+    ASSERT_EQ(presets.size(), 2U);
+    EXPECT_EQ(presets[0].name, "dark");
+    EXPECT_EQ(presets[0].pageColor, Color(0xff2e3440U));
+    EXPECT_EQ(presets[0].betweenPagesColor, Color(0xff1b1b1eU));
+    EXPECT_EQ(presets[0].pageBorderColor, Color(0xff99c1f1U));
+    EXPECT_TRUE(presets[0].pageBorderUsesAccent);
+    EXPECT_EQ(presets[1].name, "light");
+    EXPECT_EQ(presets[1].pageColor, Colors::white);
+    EXPECT_EQ(presets[1].pageBorderColor, Color(0xff3584e4U));
+}
+
+TEST(ThemePresetTest, pageBorderUsesAccentOnlyWhenAvailable) {
+    auto dark = ThemePresets::builtinPresets()[0];
+    EXPECT_EQ(ThemePresets::resolvePageBorder(dark, std::nullopt), Color(0xff99c1f1U));
+    EXPECT_EQ(ThemePresets::resolvePageBorder(dark, Color(0xff112233U)), Color(0xff112233U));
+    dark.pageBorderUsesAccent = false;
+    EXPECT_EQ(ThemePresets::resolvePageBorder(dark, Color(0xff112233U)), Color(0xff99c1f1U));
+}
+
+TEST(ThemePresetTest, serializeParseRoundTrip) {
+    ThemePreset p;
+    p.name = "Mé thème €";
+    p.betweenPagesColor = Color(0xff010203U);
+    p.pageColor = Color(0xff0a0b0cU);
+    p.pageBorderColor = Color(0xff102030U);
+    p.pageBorderUsesAccent = true;
+    p.selectionMarkerColor = Color(0xffaabbccU);
+    p.palette = fs::absolute(fs::temp_directory_path() / "palettes" / "pal_test.gpl");  // absolute on every platform
+    p.variant = THEME_VARIANT_FORCE_DARK;
+    auto parsed = ThemePresets::parse(ThemePresets::serialize(p));
+    ASSERT_TRUE(parsed.has_value());
+    EXPECT_EQ(*parsed, p);
+
+    p.variant = std::nullopt;
+    p.palette = "xournalpp-dark.gpl";
+    parsed = ThemePresets::parse(ThemePresets::serialize(p));
+    ASSERT_TRUE(parsed.has_value());
+    EXPECT_EQ(*parsed, p);
+}
+
+TEST(ThemePresetTest, parseRejectsGarbage) {
+    EXPECT_FALSE(ThemePresets::parse("").has_value());
+    EXPECT_FALSE(ThemePresets::parse("hello\nname=x\n").has_value());
+    EXPECT_FALSE(ThemePresets::parse("xoj/themepreset\nbetweenPages=#000000\n").has_value());  // no name
+}
+
+TEST(ThemePresetTest, fileNamesAreDistinctAndSafe) {
+    EXPECT_NE(ThemePresets::fileNameFor("Foo"), ThemePresets::fileNameFor("foo"));
+    EXPECT_NE(ThemePresets::fileNameFor("a/b"), ThemePresets::fileNameFor("a_b"));
+    const std::string name = ThemePresets::fileNameFor("../x y");
+    EXPECT_EQ(name.find('/'), std::string::npos);
+    EXPECT_EQ(name.find(' '), std::string::npos);
+}
+
+TEST(ThemePresetTest, saveLoadDeleteUserPresets) {
+    fs::path dir = tempDir("ThemePresetTest_saveLoadDelete");
+    ThemePreset a = ThemePresets::builtinPresets()[0];
+    a.name = "Beta";
+    a.builtin = false;
+    ThemePreset b = a;
+    b.name = "alpha";
+    b.pageColor = Color(0xff123456U);
+
+    EXPECT_TRUE(ThemePresets::saveUserPreset(dir, a));
+    EXPECT_TRUE(ThemePresets::saveUserPreset(dir, b));
+    // Stray files are ignored
+    { std::ofstream(dir / "junk.ini") << "not a preset"; }
+
+    auto loaded = ThemePresets::loadUserPresets(dir);
+    ASSERT_EQ(loaded.size(), 2U);
+    EXPECT_EQ(loaded[0], b);  // sorted by name
+    EXPECT_EQ(loaded[1], a);
+
+    EXPECT_TRUE(ThemePresets::deleteUserPreset(dir, "Beta"));
+    EXPECT_FALSE(ThemePresets::deleteUserPreset(dir, "Beta"));
+    EXPECT_EQ(ThemePresets::loadUserPresets(dir).size(), 1U);
+    EXPECT_TRUE(ThemePresets::loadUserPresets(dir / "missing").empty());
+    fs::remove_all(dir);
+}
+
+TEST(ThemePresetTest, applyCopiesValuesIntoSettings) {
+    fs::path dir = tempDir("ThemePresetTest_apply");
+    Settings settings(dir / "settings.xml");
+    const auto dark = ThemePresets::builtinPresets()[0];
+    const Color accent(0xff0a0b0cU);
+
+    ThemePresets::apply(settings, dark, accent);
+    EXPECT_EQ(settings.getBackgroundColor(), dark.betweenPagesColor);
+    EXPECT_EQ(settings.getPageTemplateSettings().getBackgroundColor(), dark.pageColor);
+    EXPECT_EQ(settings.getBorderColor(), accent);
+    EXPECT_EQ(settings.getSelectionColor(), dark.selectionMarkerColor);
+    EXPECT_EQ(settings.getColorPaletteSetting().filename(), "xournalpp-dark.gpl");
+    EXPECT_EQ(settings.getThemeVariant(), THEME_VARIANT_FORCE_DARK);
+    EXPECT_EQ(settings.getThemePresetName(), "dark");
+    EXPECT_TRUE(ThemePresets::matches(settings, dark, accent));
+    EXPECT_FALSE(ThemePresets::matches(settings, ThemePresets::builtinPresets()[1], accent));
+
+    // Without accent: the fallback color; the variant can be left alone
+    ThemePresets::apply(settings, ThemePresets::builtinPresets()[1], std::nullopt, false);
+    EXPECT_EQ(settings.getBorderColor(), Color(0xff3584e4U));
+    EXPECT_EQ(settings.getThemeVariant(), THEME_VARIANT_FORCE_DARK);
+    EXPECT_EQ(settings.getPageTemplateSettings().getBackgroundColor(), Colors::white);
+    fs::remove_all(dir);
+}
+
+TEST(ThemePresetTest, fromSettingsAndPersistence) {
+    fs::path dir = tempDir("ThemePresetTest_persist");
+    {
+        Settings settings(dir / "settings.xml");
+        ThemePresets::apply(settings, ThemePresets::builtinPresets()[0], std::nullopt);
+        settings.setThemePresetFollowSystem(true);
+        ThemePreset snap = ThemePresets::fromSettings(settings, "mine");
+        EXPECT_EQ(snap.pageColor, Color(0xff2e3440U));
+        EXPECT_EQ(snap.pageBorderColor, Color(0xff99c1f1U));
+        EXPECT_EQ(snap.variant, THEME_VARIANT_FORCE_DARK);
+        settings.transactionStart();
+        settings.setThemePresetName("mine");
+        settings.transactionEnd();
+    }
+    Settings loaded(dir / "settings.xml");
+    loaded.load();
+    EXPECT_EQ(loaded.getThemePresetName(), "mine");
+    EXPECT_TRUE(loaded.isThemePresetFollowSystem());
+    EXPECT_EQ(loaded.getBackgroundColor(), Color(0xff1b1b1eU));
+    fs::remove_all(dir);
+}
+
+TEST(ThemePresetTest, roundTripIsDrivenByTheFieldTable) {
+    ThemePreset p;
+    p.name = "table";
+    uint32_t next = 0xff010101U;
+    for (const auto& f: ThemePresets::COLOR_FIELDS) {
+        p.*f.member = Color(next);
+        next += 0x010203U;
+        if (f.accentMember) {
+            p.*f.accentMember = true;
+        }
+    }
+    p.palette = "xournalpp-dark.gpl";
+    p.variant = THEME_VARIANT_FORCE_LIGHT;
+
+    const std::string text = ThemePresets::serialize(p);
+    for (const auto& f: ThemePresets::COLOR_FIELDS) {
+        EXPECT_NE(text.find(std::string(f.key) + "=#"), std::string::npos) << f.key;
+        if (f.accentMember) {
+            EXPECT_NE(text.find(std::string(f.accentKey) + "=true"), std::string::npos) << f.accentKey;
+        }
+    }
+    auto parsed = ThemePresets::parse(text);
+    ASSERT_TRUE(parsed.has_value());
+    EXPECT_EQ(*parsed, p);  // defaulted operator==: a new member cannot be forgotten
+
+    for (auto v: {THEME_VARIANT_USE_SYSTEM, THEME_VARIANT_FORCE_DARK}) {
+        p.variant = v;
+        EXPECT_EQ(ThemePresets::parse(ThemePresets::serialize(p))->variant, v);
+    }
+}
+
+TEST(ThemePresetTest, parseReadsFilesWrittenByEarlierVersions) {
+    // Exactly what the first version of the preset feature wrote
+    const std::string old =
+            "xoj/themepreset\nname=Old one\nbetweenPages=#010203\npageColor=#0a0b0c\npageBorder=#102030\n"
+            "pageBorderAccent=true\nselectionMarker=#aabbcc\npalette=builtin:xournalpp-dark.gpl\nvariant=keep\n";
+    auto p = ThemePresets::parse(old);
+    ASSERT_TRUE(p.has_value());
+    EXPECT_EQ(p->name, "Old one");
+    EXPECT_EQ(p->betweenPagesColor, Color(0xff010203U));
+    EXPECT_EQ(p->pageColor, Color(0xff0a0b0cU));
+    EXPECT_EQ(p->pageBorderColor, Color(0xff102030U));
+    EXPECT_TRUE(p->pageBorderUsesAccent);
+    EXPECT_EQ(p->selectionMarkerColor, Color(0xffaabbccU));
+    EXPECT_EQ(p->palette, fs::path("xournalpp-dark.gpl"));
+    EXPECT_EQ(p->variant, std::nullopt);
+
+    EXPECT_EQ(ThemePresets::parse(old + "variant=forceDark\n")->variant, THEME_VARIANT_FORCE_DARK);
+
+    // Missing keys come from the Light preset
+    auto sparse = ThemePresets::parse("xoj/themepreset\nname=Sparse\npageColor=#123456\n");
+    ASSERT_TRUE(sparse.has_value());
+    const ThemePreset light = ThemePresets::builtinPresets()[1];
+    EXPECT_EQ(sparse->pageColor, Color(0xff123456U));
+    EXPECT_EQ(sparse->betweenPagesColor, light.betweenPagesColor);
+    EXPECT_EQ(sparse->selectionMarkerColor, light.selectionMarkerColor);
+    EXPECT_EQ(sparse->palette, light.palette);
+    EXPECT_FALSE(sparse->builtin);
+}
+
+TEST(ThemePresetTest, presetsAreLookedUpByName) {
+    fs::path dir = tempDir("ThemePresetTest_lookup");
+    ThemePreset mine = ThemePresets::builtinPresets()[0];
+    mine.name = "Mine";
+    mine.builtin = false;
+    mine.pageColor = Color(0xff123456U);
+    ASSERT_TRUE(ThemePresets::saveUserPreset(dir, mine));
+
+    ASSERT_EQ(ThemePresets::allPresets(dir).size(), 3U);
+    EXPECT_EQ(ThemePresets::findPreset("dark", dir)->builtin, true);
+    EXPECT_EQ(ThemePresets::findPreset("Mine", dir), mine);
+    EXPECT_FALSE(ThemePresets::findPreset("missing", dir).has_value());
+
+    // Follow system: the name to apply comes from the settings, for any preset
+    Settings settings(dir / "settings.xml");
+    EXPECT_EQ(settings.getThemePresetForLightStyle(), "light");
+    EXPECT_EQ(settings.getThemePresetForDarkStyle(), "dark");
+    settings.setThemePresetForDarkStyle("Mine");
+    auto wanted = ThemePresets::findPreset(settings.getThemePresetForDarkStyle(), dir);
+    ASSERT_TRUE(wanted.has_value());
+    ThemePresets::apply(settings, *wanted, std::nullopt, false);
+    EXPECT_EQ(settings.getThemePresetName(), "Mine");
+    EXPECT_EQ(settings.getThemeVariant(), THEME_VARIANT_USE_SYSTEM);  // following keeps the variant
+    EXPECT_EQ(settings.getPageTemplateSettings().getBackgroundColor(), Color(0xff123456U));
+    fs::remove_all(dir);
+}
+
+TEST(ThemePresetTest, accentIsReResolvedWithoutTouchingTheRest) {
+    fs::path dir = tempDir("ThemePresetTest_accent");
+    Settings settings(dir / "settings.xml");
+    const auto dark = ThemePresets::builtinPresets()[0];
+    ThemePresets::apply(settings, dark, Color(0xff0a0b0cU));
+    EXPECT_TRUE(ThemePresets::usesAccent(dark));
+    settings.setBackgroundColor(Color(0xff777777U));  // an unrelated value stays as it is
+    ThemePresets::applyAccent(settings, dark, Color(0xff112233U));
+    EXPECT_EQ(settings.getBorderColor(), Color(0xff112233U));
+    EXPECT_EQ(settings.getBackgroundColor(), Color(0xff777777U));
+    ThemePreset fixed = dark;
+    fixed.pageBorderUsesAccent = false;
+    EXPECT_FALSE(ThemePresets::usesAccent(fixed));
+    fs::remove_all(dir);
+}

@@ -40,6 +40,7 @@
 #include "ToolHandler.h"       // for ToolListener
 #include "filesystem.h"        // for path
 
+struct ThemePreset;
 class LoadHandler;
 class GeometryToolController;
 class AudioController;
@@ -65,6 +66,7 @@ class ObjectInputStream;
 class ScrollHandler;
 class SearchBar;
 class Settings;
+struct ThemePreset;
 class StatusLine;
 class TextEditor;
 class XournalScheduler;
@@ -375,6 +377,10 @@ public:
     void registerPluginToolButtons(ToolMenuHandler* toolMenuHandler);
     inline ActionDatabase* getActionDatabase() const { return actionDB.get(); }
     void loadPaletteFromSettings();
+    /// Apply a theme preset to the settings and refresh whatever shows it (canvas, palette, color scheme)
+    void applyThemePreset(const ThemePreset& preset, bool applyVariant);
+    /// The system accent color changed: re-resolve the colors of the applied theme preset that follow it
+    void refreshThemePresetAccent();
 
 protected:
     void setRotationSnapping(bool enable);
