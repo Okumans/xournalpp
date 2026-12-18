@@ -66,7 +66,7 @@ void bakeAccent(ThemePreset& preset, std::optional<Color> accent) {
     for (const ThemePresets::ColorField& f: ThemePresets::COLOR_FIELDS) {
         preset.*f.member = ThemePresets::resolveColor(f, preset, accent);
         if (f.accentMember) {
-            preset.*f.accentMember = false;
+            preset.*f.accentMember = AccentRule{};
         }
     }
 }
@@ -285,7 +285,7 @@ auto SettingsDialogThemePresets::fromWidgets(const std::string& name) const -> T
         if (f.widgetId) {
             p.*f.member = buttonColor(builder.get(f.widgetId));  // already resolved: no accent flag
             if (f.accentMember) {
-                p.*f.accentMember = false;
+                p.*f.accentMember = AccentRule{};
             }
         }
     }

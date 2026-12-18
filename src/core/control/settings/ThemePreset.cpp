@@ -40,6 +40,16 @@ auto parseHex(std::string_view s) -> std::optional<Color> {
     return Color(0xff000000U | v);
 }
 
+/// Signed integer percent, clamped to -100..100
+auto parsePercent(std::string_view s) -> std::optional<int> {
+    int v = 0;
+    auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
+    if (s.empty() || ec != std::errc{} || ptr != s.data() + s.size()) {
+        return std::nullopt;
+    }
+    return std::clamp(v, -100, 100);
+}
+
 auto sanitizeName(const std::string& name) -> std::string {
     std::string out;
     for (char c: name) {
@@ -57,6 +67,7 @@ const std::array<ColorField, 4> COLOR_FIELDS = {{
          [](Settings& s, Color c) { s.setBackgroundColor(c); },
          "colorBackground",
          nullptr,
+         {},
          {}},
         {"pageColor",
          &ThemePreset::pageColor,
@@ -68,16 +79,18 @@ const std::array<ColorField, 4> COLOR_FIELDS = {{
          },
          nullptr,
          nullptr,
+         {},
          {}},
         {"pageBorder", &ThemePreset::pageBorderColor, [](Settings& s) { return s.getBorderColor(); },
-         [](Settings& s, Color c) { s.setBorderColor(c); }, "colorBorder", &ThemePreset::pageBorderUsesAccent,
-         "pageBorderAccent"},
+         [](Settings& s, Color c) { s.setBorderColor(c); }, "colorBorder", &ThemePreset::pageBorderAccent,
+         "pageBorderAccent", "pageBorderAccentShade"},
         {"selectionMarker",
          &ThemePreset::selectionMarkerColor,
          [](Settings& s) { return s.getSelectionColor(); },
          [](Settings& s, Color c) { s.setSelectionColor(c); },
          "colorSelection",
          nullptr,
+         {},
          {}},
 }};
 }  // namespace ThemePresets
@@ -93,7 +106,8 @@ auto builtinPresets() -> std::vector<ThemePreset> {
     dark.betweenPagesColor = Color(0xff1b1b1eU);
     dark.pageColor = Color(0xff2e3440U);
     dark.pageBorderColor = Color(0xff99c1f1U);
-    dark.pageBorderUsesAccent = true;
+    // The accent darkened, so the border frames the dark page instead of glowing around it
+    dark.pageBorderAccent = {true, -20};
     dark.selectionMarkerColor = Color(0xff729fcfU);
     dark.palette = "xournalpp-dark.gpl";
     dark.variant = THEME_VARIANT_FORCE_DARK;
@@ -104,7 +118,7 @@ auto builtinPresets() -> std::vector<ThemePreset> {
     light.betweenPagesColor = Colors::xopp_gainsboro02;
     light.pageColor = Colors::white;
     light.pageBorderColor = Color(0xff3584e4U);
-    light.pageBorderUsesAccent = true;
+    light.pageBorderAccent = {true, 0};
     light.selectionMarkerColor = Colors::xopp_cornflowerblue;
     light.palette = DEFAULT_PALETTE_FILE;
     light.variant = THEME_VARIANT_FORCE_LIGHT;
@@ -154,7 +168,9 @@ auto serialize(const ThemePreset& p) -> std::string {
     for (const ColorField& f: COLOR_FIELDS) {
         s += std::string(f.key) + "=" + Util::rgb_to_hex_string(p.*f.member) + "\n";
         if (f.accentMember) {
-            s += std::string(f.accentKey) + "=" + (p.*f.accentMember ? "true" : "false") + "\n";
+            const AccentRule& rule = p.*f.accentMember;
+            s += std::string(f.accentKey) + "=" + (rule.use ? "true" : "false") + "\n";
+            s += std::string(f.accentShadeKey) + "=" + std::to_string(rule.shade) + "\n";
         }
     }
     s += "palette=" + paletteToString(p.palette) + "\n";
@@ -181,7 +197,7 @@ auto parse(std::string_view text) -> std::optional<ThemePreset> {
     p.variant = std::nullopt;
     for (const ColorField& f: COLOR_FIELDS) {
         if (f.accentMember) {
-            p.*f.accentMember = false;
+            p.*f.accentMember = AccentRule{};
         }
     }
     bool hasName = false;
@@ -209,7 +225,11 @@ auto parse(std::string_view text) -> std::optional<ThemePreset> {
                         p.*f.member = *c;
                     }
                 } else if (f.accentMember && key == f.accentKey) {
-                    p.*f.accentMember = value == "true";
+                    (p.*f.accentMember).use = value == "true";
+                } else if (f.accentMember && key == f.accentShadeKey) {
+                    if (auto shade = parsePercent(value)) {
+                        (p.*f.accentMember).shade = *shade;
+                    }
                 }
             }
         }
@@ -315,8 +335,11 @@ auto deleteUserPreset(const fs::path& dir, const std::string& name) -> bool {
 }
 
 auto resolveColor(const ColorField& field, const ThemePreset& preset, std::optional<Color> accent) -> Color {
-    if (field.accentMember && preset.*field.accentMember && accent) {
-        return *accent;
+    if (field.accentMember && accent) {
+        const AccentRule& rule = preset.*field.accentMember;
+        if (rule.use) {
+            return Util::shade(*accent, rule.shade);
+        }
     }
     return preset.*field.member;
 }
@@ -332,7 +355,7 @@ auto resolvePageBorder(const ThemePreset& preset, std::optional<Color> accent) -
 
 auto usesAccent(const ThemePreset& preset) -> bool {
     return std::any_of(COLOR_FIELDS.begin(), COLOR_FIELDS.end(),
-                       [&](const ColorField& f) { return f.accentMember && preset.*f.accentMember; });
+                       [&](const ColorField& f) { return f.accentMember && (preset.*f.accentMember).use; });
 }
 
 void apply(Settings& settings, const ThemePreset& preset, std::optional<Color> accent, bool applyVariant) {
@@ -353,7 +376,7 @@ void apply(Settings& settings, const ThemePreset& preset, std::optional<Color> a
 void applyAccent(Settings& settings, const ThemePreset& preset, std::optional<Color> accent) {
     settings.transactionStart();
     for (const ColorField& f: COLOR_FIELDS) {
-        if (f.accentMember && preset.*f.accentMember) {
+        if (f.accentMember && (preset.*f.accentMember).use) {
             f.set(settings, resolveColor(f, preset, accent));
         }
     }

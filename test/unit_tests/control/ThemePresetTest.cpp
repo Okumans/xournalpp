@@ -24,7 +24,8 @@ TEST(ThemePresetTest, builtinPresets) {
     EXPECT_EQ(presets[0].pageColor, Color(0xff2e3440U));
     EXPECT_EQ(presets[0].betweenPagesColor, Color(0xff1b1b1eU));
     EXPECT_EQ(presets[0].pageBorderColor, Color(0xff99c1f1U));
-    EXPECT_TRUE(presets[0].pageBorderUsesAccent);
+    EXPECT_EQ(presets[0].pageBorderAccent, (AccentRule{true, -20}));
+    EXPECT_EQ(presets[1].pageBorderAccent, (AccentRule{true, 0}));
     EXPECT_EQ(presets[1].name, "light");
     EXPECT_EQ(presets[1].pageColor, Colors::white);
     EXPECT_EQ(presets[1].pageBorderColor, Color(0xff3584e4U));
@@ -33,8 +34,11 @@ TEST(ThemePresetTest, builtinPresets) {
 TEST(ThemePresetTest, pageBorderUsesAccentOnlyWhenAvailable) {
     auto dark = ThemePresets::builtinPresets()[0];
     EXPECT_EQ(ThemePresets::resolvePageBorder(dark, std::nullopt), Color(0xff99c1f1U));
-    EXPECT_EQ(ThemePresets::resolvePageBorder(dark, Color(0xff112233U)), Color(0xff112233U));
-    dark.pageBorderUsesAccent = false;
+    // Dark: the accent 20% darker
+    EXPECT_EQ(ThemePresets::resolvePageBorder(dark, Color(0xff6450c8U)), Color(0xff5040a0U));
+    auto light = ThemePresets::builtinPresets()[1];
+    EXPECT_EQ(ThemePresets::resolvePageBorder(light, Color(0xff112233U)), Color(0xff112233U));
+    dark.pageBorderAccent.use = false;
     EXPECT_EQ(ThemePresets::resolvePageBorder(dark, Color(0xff112233U)), Color(0xff99c1f1U));
 }
 
@@ -44,7 +48,7 @@ TEST(ThemePresetTest, serializeParseRoundTrip) {
     p.betweenPagesColor = Color(0xff010203U);
     p.pageColor = Color(0xff0a0b0cU);
     p.pageBorderColor = Color(0xff102030U);
-    p.pageBorderUsesAccent = true;
+    p.pageBorderAccent = {true, -35};
     p.selectionMarkerColor = Color(0xffaabbccU);
     p.palette = fs::absolute(fs::temp_directory_path() / "palettes" / "pal_test.gpl");  // absolute on every platform
     p.variant = THEME_VARIANT_FORCE_DARK;
@@ -57,6 +61,21 @@ TEST(ThemePresetTest, serializeParseRoundTrip) {
     parsed = ThemePresets::parse(ThemePresets::serialize(p));
     ASSERT_TRUE(parsed.has_value());
     EXPECT_EQ(*parsed, p);
+}
+
+TEST(ThemePresetTest, accentShadeIsClampedAndTolerant) {
+    const std::string base = "xoj/themepreset\nname=S\npageBorderAccent=true\n";
+    EXPECT_EQ(ThemePresets::parse(base + "pageBorderAccentShade=-250\n")->pageBorderAccent.shade, -100);
+    EXPECT_EQ(ThemePresets::parse(base + "pageBorderAccentShade=40\n")->pageBorderAccent.shade, 40);
+    EXPECT_EQ(ThemePresets::parse(base + "pageBorderAccentShade=dark\n")->pageBorderAccent.shade, 0);
+}
+
+TEST(ThemePresetTest, shadeMixesTowardBlackOrWhite) {
+    EXPECT_EQ(Util::shade(Color(0xff6450c8U), -20), Color(0xff5040a0U));
+    EXPECT_EQ(Util::shade(Color(0xff6450c8U), 0), Color(0xff6450c8U));
+    EXPECT_EQ(Util::shade(Color(0xff000000U), 50), Color(0xff808080U));
+    EXPECT_EQ(Util::shade(Color(0x80ffffffU), -100), Color(0x80000000U));  // alpha kept
+    EXPECT_EQ(Util::shade(Color(0xff6450c8U), -500), Color(0xff000000U));
 }
 
 TEST(ThemePresetTest, parseRejectsGarbage) {
@@ -108,7 +127,7 @@ TEST(ThemePresetTest, applyCopiesValuesIntoSettings) {
     ThemePresets::apply(settings, dark, accent);
     EXPECT_EQ(settings.getBackgroundColor(), dark.betweenPagesColor);
     EXPECT_EQ(settings.getPageTemplateSettings().getBackgroundColor(), dark.pageColor);
-    EXPECT_EQ(settings.getBorderColor(), accent);
+    EXPECT_EQ(settings.getBorderColor(), Util::shade(accent, -20));
     EXPECT_EQ(settings.getSelectionColor(), dark.selectionMarkerColor);
     EXPECT_EQ(settings.getColorPaletteSetting().filename(), "xournalpp-dark.gpl");
     EXPECT_EQ(settings.getThemeVariant(), THEME_VARIANT_FORCE_DARK);
@@ -154,7 +173,7 @@ TEST(ThemePresetTest, roundTripIsDrivenByTheFieldTable) {
         p.*f.member = Color(next);
         next += 0x010203U;
         if (f.accentMember) {
-            p.*f.accentMember = true;
+            p.*f.accentMember = AccentRule{true, 15};
         }
     }
     p.palette = "xournalpp-dark.gpl";
@@ -165,6 +184,7 @@ TEST(ThemePresetTest, roundTripIsDrivenByTheFieldTable) {
         EXPECT_NE(text.find(std::string(f.key) + "=#"), std::string::npos) << f.key;
         if (f.accentMember) {
             EXPECT_NE(text.find(std::string(f.accentKey) + "=true"), std::string::npos) << f.accentKey;
+            EXPECT_NE(text.find(std::string(f.accentShadeKey) + "=15"), std::string::npos) << f.accentShadeKey;
         }
     }
     auto parsed = ThemePresets::parse(text);
@@ -188,7 +208,7 @@ TEST(ThemePresetTest, parseReadsFilesWrittenByEarlierVersions) {
     EXPECT_EQ(p->betweenPagesColor, Color(0xff010203U));
     EXPECT_EQ(p->pageColor, Color(0xff0a0b0cU));
     EXPECT_EQ(p->pageBorderColor, Color(0xff102030U));
-    EXPECT_TRUE(p->pageBorderUsesAccent);
+    EXPECT_EQ(p->pageBorderAccent, (AccentRule{true, 0}));  // no shade key: the plain accent
     EXPECT_EQ(p->selectionMarkerColor, Color(0xffaabbccU));
     EXPECT_EQ(p->palette, fs::path("xournalpp-dark.gpl"));
     EXPECT_EQ(p->variant, std::nullopt);
@@ -241,10 +261,10 @@ TEST(ThemePresetTest, accentIsReResolvedWithoutTouchingTheRest) {
     EXPECT_TRUE(ThemePresets::usesAccent(dark));
     settings.setBackgroundColor(Color(0xff777777U));  // an unrelated value stays as it is
     ThemePresets::applyAccent(settings, dark, Color(0xff112233U));
-    EXPECT_EQ(settings.getBorderColor(), Color(0xff112233U));
+    EXPECT_EQ(settings.getBorderColor(), Util::shade(Color(0xff112233U), -20));
     EXPECT_EQ(settings.getBackgroundColor(), Color(0xff777777U));
     ThemePreset fixed = dark;
-    fixed.pageBorderUsesAccent = false;
+    fixed.pageBorderAccent.use = false;
     EXPECT_FALSE(ThemePresets::usesAccent(fixed));
     fs::remove_all(dir);
 }

@@ -21,6 +21,16 @@
 
 class Settings;
 
+/// How a preset color follows the system accent color
+struct AccentRule {
+    /// Use the system accent color when the platform exposes one (else the preset's fixed color)
+    bool use = false;
+    /// Tone of the accent, -100..100 (see Util::shade): -20 = 20% darker, 30 = 30% lighter
+    int shade = 0;
+
+    bool operator==(const AccentRule&) const = default;
+};
+
 struct ThemePreset {
     /// Identifier. For built-in presets: "dark" or "light" (translated by the UI). For user presets: the user's name.
     std::string name;
@@ -32,8 +42,8 @@ struct ThemePreset {
     Color pageColor;
     /// Settings::selectionBorderColor; used when the system accent is not wanted or not available
     Color pageBorderColor;
-    /// Use the system accent color as page border when the platform exposes one
-    bool pageBorderUsesAccent = false;
+    /// Whether (and in which tone) the page border follows the system accent
+    AccentRule pageBorderAccent;
     /// Settings::selectionMarkerColor
     Color selectionMarkerColor;
     /// Palette file: a file name in the built-in palette directory, or an absolute path
@@ -56,9 +66,10 @@ struct ColorField {
     void (*set)(Settings&, Color);
     /// Color button of the settings dialog; nullptr: no widget (the value is carried along unchanged)
     const char* widgetId;
-    /// Optional "use the system accent instead" flag (member and key in the preset file); nullptr: none
-    bool ThemePreset::* accentMember;
-    std::string_view accentKey;
+    /// Optional accent rule (member and keys in the preset file); nullptr: the color never follows the accent
+    AccentRule ThemePreset::* accentMember;
+    std::string_view accentKey;       ///< key=true|false: AccentRule::use
+    std::string_view accentShadeKey;  ///< key=<percent>: AccentRule::shade
 };
 
 extern const std::array<ColorField, 4> COLOR_FIELDS;
