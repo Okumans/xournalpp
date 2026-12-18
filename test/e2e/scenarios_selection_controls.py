@@ -79,15 +79,17 @@ def controls_dark(t: T) -> None:
     ring = rotate_handle(t, frame)
     t.check(ring[1] < t.pt(0, TOP)[1] - 12, "the rotate handle floats above the top edge", f"ring={ring}")
 
-    def near(f: Frame) -> int:
-        return count_color(region(f, tr[0] - 8, tr[1] - 8, tr[0] + 8, tr[1] + 8), SELECTION, tol=12)
+    def face(f: Frame) -> int:
+        """White face pixels of the corner handle (the pointer hides part of the accent fill once hovered)."""
+        return count_color(region(f, tr[0] - 8, tr[1] - 8, tr[0] + 8, tr[1] + 8), (255, 255, 255), tol=12)
 
-    before = near(frame)
+    before = face(frame)
+    t.check(before >= 10, "resize handles have a white face on a dark page", f"{before} px")
     t.move(*tr)
     time.sleep(0.2)
     hovered = snap_all(t, "controls-dark-hover")
-    t.check(near(hovered) > before + 6, "the handle under the pointer is filled with the selection color",
-            f"{before} -> {near(hovered)} px")
+    t.check(face(hovered) < before - 6, "the handle under the pointer is filled with the selection color",
+            f"white {before} -> {face(hovered)} px")
 
 
 @scenario("selection.controls_light_page", "selection")

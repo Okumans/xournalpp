@@ -1176,9 +1176,8 @@ void EditSelection::paintHandles(cairo_t* cr, const SelectionHandles::Layout& la
     using namespace SelectionHandles;
     const GdkRGBA selectionColor = view->getCanvasColor(CanvasRole::Selection);
     const GdkRGBA actionColor = view->getCanvasColor(CanvasRole::SelectionAction);
-    // Handles sit on the page, so their face is the page color: hollow on a dark page, white on a light one
-    GdkRGBA face = Util::argb_to_GdkRGBA(view->getPage()->getBackgroundColor());
-    face.alpha = 1;
+    // Handles have a solid white face on any page, so they read as grabbable controls on dark and light pages alike
+    const GdkRGBA face = Util::argb_to_GdkRGBA(Colors::white);
     const GdkRGBA white = {1, 1, 1, 1};
 
     // Stem of the rotate handle
