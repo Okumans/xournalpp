@@ -13,7 +13,7 @@ from typing import cast
 from e2elib import AppSettings, T, count_color, make_pdf, scenario
 
 PURPLE = (0x91, 0x41, 0xAC)          # libadwaita's "purple" accent
-DARK_PAGE = (0x2E, 0x34, 0x40)
+DARK_PAGE = (0x33, 0x33, 0x33)
 DARK_BETWEEN = 0xFF1B1B1E
 DARK_FIXED_SELECTION = (0x72, 0x9F, 0xCF)
 LIGHT_FIXED_SELECTION = (0x72, 0x9F, 0xCF)
@@ -82,7 +82,7 @@ def start_dark(t: T) -> None:
     """A dark page with light strokes and the Dark theme preset."""
     strokes = [{"pts": BOX, "color": "#eceff4ff", "width": 2.0},
                {"pts": [(520, 400), (640, 400), (640, 480)], "color": "#bf616aff", "width": 2.0}]
-    doc = t.fixture(width=800, height=560, bg="solid:#2e3440ff:plain", strokes=strokes)  # type: ignore[arg-type]
+    doc = t.fixture(width=800, height=560, bg="solid:#333333ff:plain", strokes=strokes)  # type: ignore[arg-type]
     t.launch(doc, settings=app_settings(themePresetName="dark", themeVariant="forceDark",
                                         backgroundColor=str(DARK_BETWEEN),
                                         selectionActionColor=str(0xFFE01B24)))
