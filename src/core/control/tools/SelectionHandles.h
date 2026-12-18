@@ -49,6 +49,9 @@ constexpr double PILL_GAP = 4;        ///< side handles are hidden if they would
 constexpr double ROTATE_DIAMETER = 10;
 constexpr double ROTATE_STEM = 18;  ///< length of the stem between the top edge and the rotate handle
 constexpr double DELETE_DIAMETER = 16;
+/// Center of the delete button, diagonally off the top corner (each axis): close enough to read as part of the
+/// selection, far enough that its hit area leaves the corner handle itself grabbable
+constexpr double DELETE_OFFSET = 16;
 constexpr double MIN_HIT_SIZE = 20;  ///< rotate and delete hit areas are at least this big
 constexpr double HANDLE_STROKE = 1.5;
 constexpr double BOX_STROKE = 1;

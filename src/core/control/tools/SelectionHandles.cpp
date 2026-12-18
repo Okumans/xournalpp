@@ -100,11 +100,14 @@ Layout computeLayout(double x1, double y1, double x2, double y2, double hitSize,
     l.stemFromY = ymin;
     l.stemToY = ymin - rotateDist + Metrics::ROTATE_DIAMETER / 2;
 
-    const double deleteDist = cornerHalfHit + actionHit / 2 + 2;
-    const bool deleteOnRight = xmax + deleteDist + actionHit / 2 <= viewWidth || xmin - deleteDist - actionHit / 2 < 0;
+    // Delete: pinned to the corner at a fixed distance, whatever the button size setting, so it never floats away. Its
+    // hit area may overlap the corner's (it has priority) but never the corner handle that is drawn.
+    const double deleteDist = Metrics::DELETE_OFFSET;
+    const double deleteHit = std::min(actionHit, 2 * (deleteDist - Metrics::CORNER_SIZE / 2 - 2));
+    const bool deleteOnRight = xmax + deleteDist + deleteHit / 2 <= viewWidth || xmin - deleteDist - deleteHit / 2 < 0;
     const double deleteX = deleteOnRight ? xmax + deleteDist : xmin - deleteDist;
     l.handles.push_back(makeCircle(CURSOR_SELECTION_DELETE, Role::Delete, deleteX, ymin - deleteDist,
-                                   Metrics::DELETE_DIAMETER, actionHit));
+                                   Metrics::DELETE_DIAMETER, deleteHit));
 
     l.handles.push_back(makeCorner(CURSOR_SELECTION_TOP_LEFT, x1, y1, hitSize));
     l.handles.push_back(makeCorner(CURSOR_SELECTION_TOP_RIGHT, x2, y1, hitSize));

@@ -56,6 +56,15 @@ TEST(SelectionHandlesTest, CornersSitOnTheBoxCornersAndSidesOnTheEdgeMiddles) {
     EXPECT_LT(cx(CURSOR_SELECTION_DELETE).y, 200);
 }
 
+TEST(SelectionHandlesTest, DeleteStaysAtTheCornerWhateverTheButtonSize) {
+    for (double hit: {10., 20., 40.}) {
+        const Layout l = computeLayout(100, 200, 400, 500, hit);
+        const auto c = centerOf(l.find(CURSOR_SELECTION_DELETE)->visual);
+        EXPECT_NEAR(c.x, 400 + Metrics::DELETE_OFFSET, 1) << hit;
+        EXPECT_NEAR(c.y, 200 - Metrics::DELETE_OFFSET, 1) << hit;
+    }
+}
+
 TEST(SelectionHandlesTest, DeleteMovesToTheLeftWhenTheViewIsTooNarrow) {
     const Layout roomy = computeLayout(100, 200, 400, 500, 12, 1000);
     const Layout tight = computeLayout(100, 200, 400, 500, 12, 405);
@@ -89,13 +98,20 @@ TEST(SelectionHandlesTest, ActionHandlesNeverTouchResizeHitAreasEvenOnSmallBoxes
     for (double hit: {10., 12., 16., 20., 24.}) {
         // the smallest box EditSelection creates is 2 * hit wide and high
         const Layout l = computeLayout(50, 50, 50 + 2 * hit, 50 + 2 * hit, hit);
-        for (auto action: {CURSOR_SELECTION_ROTATE, CURSOR_SELECTION_DELETE}) {
-            const Handle* a = l.find(action);
-            EXPECT_GE(a->hit.w, hit);  // generous targets, at least the button size setting
-            for (auto& r: l.handles) {
-                if (r.role == Role::Resize) {
-                    EXPECT_FALSE(overlap(a->hit, r.hit)) << "hit " << hit << " action " << action << " vs " << r.type;
-                }
+        const Handle* rotate = l.find(CURSOR_SELECTION_ROTATE);
+        EXPECT_GE(rotate->hit.w, hit);  // generous target, at least the button size setting
+        for (auto& r: l.handles) {
+            if (r.role == Role::Resize) {
+                EXPECT_FALSE(overlap(rotate->hit, r.hit)) << "hit " << hit << " vs " << r.type;
+            }
+        }
+        // Delete stays next to its corner and never covers a drawn handle: every corner is grabbable at its center
+        const Handle* del = l.find(CURSOR_SELECTION_DELETE);
+        EXPECT_GE(del->hit.w, Metrics::DELETE_DIAMETER);
+        for (auto& r: l.handles) {
+            if (r.role == Role::Resize && r.visible) {
+                EXPECT_FALSE(overlap(del->hit, r.visual)) << "hit " << hit << " vs " << r.type;
+                EXPECT_EQ(l.hitTest(centerOf(r.visual).x, centerOf(r.visual).y), r.type) << "hit " << hit;
             }
         }
         EXPECT_FALSE(overlap(l.find(CURSOR_SELECTION_ROTATE)->hit, l.find(CURSOR_SELECTION_DELETE)->hit));
