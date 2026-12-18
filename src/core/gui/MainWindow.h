@@ -17,6 +17,7 @@
 #include <functional>  // for function
 #include <memory>   // for unique_ptr
 #include <string>   // for string
+#include <vector>   // for vector
 
 #include <adwaita.h>      // for AdwOverlaySplitView, AdwToastOverlay, AdwToolbarView
 #include <gdk/gdk.h>      // for GdkDrop, GdkMonitor, GdkSurface
