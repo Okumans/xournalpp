@@ -157,7 +157,21 @@ xoj::util::GObjectSPtr<GtkFileDialog> makeFileDialog(const char* title, const ch
 }
 
 GtkWindow* realizedParentOrNull(GtkWindow* parent) {
-    return (parent && gtk_widget_get_realized(GTK_WIDGET(parent))) ? parent : nullptr;
+    if (!parent || !gtk_widget_get_realized(GTK_WIDGET(parent))) {
+        return nullptr;
+    }
+    // GTK < 4.18 crashes if the transient parent of a portal file chooser is destroyed before the chooser is done:
+    // the portal cleanup calls gtk_window_unexport_handle() on the dead window's NULL surface (guarded since 4.18).
+    // Short-lived dialogs (settings, LaTeX settings, images...) can be closed while their chooser is pending, so on
+    // those versions anchor the chooser to the top of the transient-for chain (the main window), which outlives it.
+    if (gtk_get_major_version() == 4 && gtk_get_minor_version() < 18) {
+        GtkWindow* top = parent;
+        while (GtkWindow* next = gtk_window_get_transient_for(top)) {
+            top = next;
+        }
+        return gtk_widget_get_realized(GTK_WIDGET(top)) ? top : nullptr;
+    }
+    return parent;
 }
 
 }  // namespace
