@@ -17,6 +17,14 @@ Changes of the Okumans/xournalpp fork:
   Select is the default tool of a fresh configuration (#160)
 * Theme presets in Preferences: built-in Dark and Light, user presets, and an
   optional switch that follows the system style (#158)
+* Canvas interaction colors (selection, lasso, text selection, search hits,
+  link highlight, page border) come from one role table and follow the system
+  accent; the Dark preset darkens it 20% and uses `#333333` pages (#163)
+* Redesigned edit-selection controls: rounded resize handles, a rotate handle
+  on a stem, a delete button pinned to the corner, constant size at any zoom
+  (#164); they use the cursor theme's resize, grab and pointer cursors (#165)
+* Fix faint grid lines between page render tiles (#162), and tile lines plus
+  blurry pages on HiDPI and fractional-scale displays (#166)
 
 ## 1.3.8
 

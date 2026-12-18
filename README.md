@@ -34,6 +34,15 @@ Compared with the upstream `master` branch, this fork currently includes:
   your own. A preset sets the canvas and page colors, the page border, the
   color palette and the light/dark variant in one step, and can follow the
   system style (see [Theme presets](#theme-presets)).
+- Canvas colors that follow the desktop accent: the selection box, lasso,
+  text selection, search hits, link highlight and page border all come from
+  one table of color roles, so they change with the system accent and the
+  active preset.
+- Redesigned selection controls: small rounded resize handles, a rotate handle
+  on a stem above the selection and a delete button next to its corner. They
+  stay the same size at any zoom, and their cursors come from the cursor theme.
+- Crisp page rendering on HiDPI and fractional scales, without lines where the
+  page's render tiles meet.
 - Keyboard-first tool, page-navigation, undo/redo, and search shortcuts that
   are handled by the canvas without stealing one-letter shortcuts while typing
   in a text object.
@@ -196,8 +205,9 @@ the normal text-edit history.
 | | Dark | Light |
 | --- | --- | --- |
 | Between pages | `#1b1b1e` (Adwaita's dark window color, a step darker) | `#dcdad5` (as before) |
-| New pages | `#2e3440` | white |
-| Page border | system accent color, else `#99c1f1` | system accent color, else `#3584e4` |
+| New pages | `#333333` | white |
+| Page border | system accent color 20% darker, else `#99c1f1` | system accent color, else `#3584e4` |
+| Selection, search hits, links, text selection | system accent color 20% darker, else `#729fcf` | system accent color, else `#729fcf` |
 | Color palette | `xournalpp-dark.gpl`, inks that read on dark pages | `xournal.gpl` (the default) |
 | Light/dark variant | dark | light |
 
@@ -209,8 +219,12 @@ the normal text-edit history.
 - *Follow the system style* applies the preset chosen for the light style or
   for the dark style whenever the system switches, and once at start-up. Any
   preset, including your own, can be chosen for either style.
-- The page border follows the system accent color when libadwaita 1.6 or newer
-  reports one, and updates when you change it.
+- The page border and the canvas interaction colors follow the system accent
+  color when libadwaita 1.6 or newer reports one, and update when you change it.
+  A preset decides how far each color is lightened or darkened from the accent;
+  in a preset file that is `<role>AccentShade=-100..100` (negative darkens).
+  The active search hit and the delete button keep fixed colors so they stay
+  distinct from the accent.
 - The page color applies to new pages and new documents; existing pages keep
   their background. Tool colors are not part of a preset, so after switching
   to Dark pick a light ink for text and pens (key `1` selects the first color
