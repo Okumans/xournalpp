@@ -170,7 +170,7 @@ uint32_t readPixel(cairo_surface_t* surf, int x, int y) {
 class Phase4ToolsPdfSchedulerTest: public ::testing::Test {
 protected:
     void SetUp() override {
-        if (!gtk_init_check()) {
+        if (!gtk_init_check() || gdk_display_get_default() == nullptr) {
             GTEST_SKIP() << "Requires a GTK display";
         }
         adw_init();

@@ -9,6 +9,7 @@
 #include <memory>      // for make...
 #include <optional>    // for opti...
 #include <regex>       // for regex
+#include <sstream>     // for stringstream
 #include <string>      // for string
 #include <utility>     // for move
 

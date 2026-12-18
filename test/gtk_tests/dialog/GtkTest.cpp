@@ -9,7 +9,7 @@
 
 // Setting up the testing environment
 void GtkTest::SetUp() {
-    if (!gtk_init_check()) {
+    if (!gtk_init_check() || gdk_display_get_default() == nullptr) {
         GTEST_SKIP() << "Requires a GTK display";
     }
     argn = 1;
