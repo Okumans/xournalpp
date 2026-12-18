@@ -31,6 +31,7 @@
 #include "gui/inputdevices/InputContext.h"  // for InputContext
 #include "gui/scroll/ScrollHandling.h"      // for ScrollHandling
 #include "gui/widgets/CanvasProfiler.h"     // for CanvasProfiler
+#include "gui/widgets/TileSnap.h"           // for snapTileRect
 #include "util/Color.h"                     // for cairo_set_source_rgbi
 #include "util/Rectangle.h"                 // for Rectangle
 #include "util/raii/CairoWrappers.h"        // for CairoSPtr, CairoSurfaceSPtr, CairoRegionSPtr
@@ -640,8 +641,15 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
                 if (tx + t.width <= 0.0 || ty + t.height <= 0.0 || tx >= width || ty >= height) {
                     continue;
                 }
-                const auto tileBounds = GRAPHENE_RECT_INIT(static_cast<float>(tx), static_cast<float>(ty),
-                                                           static_cast<float>(t.width), static_cast<float>(t.height));
+                // Snap to the device pixel grid so neighbouring tiles abut: otherwise their shared edge is
+                // antialiased and a faint grid line shows through
+                const auto snapped = xoj::view::snapTileRect(tx, ty, t.width, t.height, surfaceScale);
+                if (snapped.width <= 0.0 || snapped.height <= 0.0) {
+                    continue;
+                }
+                const auto tileBounds =
+                        GRAPHENE_RECT_INIT(static_cast<float>(snapped.x), static_cast<float>(snapped.y),
+                                           static_cast<float>(snapped.width), static_cast<float>(snapped.height));
                 if (exactOneToOne) {
                     gtk_snapshot_append_texture(snapshot, t.texture, &tileBounds);
                 } else {
@@ -928,9 +936,13 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
             const int py0 = static_cast<int>(std::llround(y0 * surfaceScale));
             const int px1 = static_cast<int>(std::llround((x0 + tileSize) * surfaceScale));
             const int py1 = static_cast<int>(std::llround((y0 + tileSize) * surfaceScale));
-            const auto tileBounds = GRAPHENE_RECT_INIT(
-                    static_cast<float>(px0 / surfaceScale - scrollX), static_cast<float>(py0 / surfaceScale - scrollY),
-                    static_cast<float>((px1 - px0) / surfaceScale), static_cast<float>((py1 - py0) / surfaceScale));
+            // The scroll offset may be fractional: snap the final widget position too
+            const auto snapped =
+                    xoj::view::snapTileRect(px0 / surfaceScale - scrollX, py0 / surfaceScale - scrollY,
+                                            (px1 - px0) / surfaceScale, (py1 - py0) / surfaceScale, surfaceScale);
+            const auto tileBounds =
+                    GRAPHENE_RECT_INIT(static_cast<float>(snapped.x), static_cast<float>(snapped.y),
+                                       static_cast<float>(snapped.width), static_cast<float>(snapped.height));
             gtk_snapshot_append_texture(snapshot, it->second.get(), &tileBounds);
         }
         stats.overlayTilesCached = cache.overlayTiles.size();
