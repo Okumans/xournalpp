@@ -7,6 +7,24 @@ contribute to the project.
 
 If you have questions after reading this file, feel free to ask them on our [Gitter channel](https://gitter.im/xournalpp/xournalpp).
 
+## Working on this fork
+
+This fork ([Okumans/xournalpp](https://github.com/Okumans/xournalpp)) has its own
+branch flow:
+
+* Open pull requests on the fork with `dev` as the base branch, never on
+  upstream xournalpp/xournalpp.
+* `dev` collects finished features. Merging `dev` into `master` is the release
+  step: the nightly release is built from `master`.
+* CI (builds and tests on Ubuntu 24.04 and Windows, x86_64 and ARM64, plus
+  clang-format) runs on every pull request into `dev` or `master`.
+* Run `git clang-format` before committing. The interactive end-to-end suite
+  (`scripts/e2e/run-e2e.sh <build-dir> [filter]`, see `test/e2e/README.md`)
+  covers the UI, and its Python must pass strict pyright.
+* A pull request that changes the UI shows screenshots, and a GIF where
+  something moves, in its description. Follow `DESIGN.md` for the look of the
+  interface.
+
 ## Overview
 
 Several of the main ways that you can contribute to the project include:

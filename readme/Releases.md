@@ -1,5 +1,11 @@
 # Releases
 
+> **This fork:** feature branches merge into `dev`; `dev` is merged into
+> `master` when it is ready. The [nightly
+> release](https://github.com/Okumans/xournalpp/releases/tag/nightly) is built
+> from `master` every night (or on demand from the *Create Release* workflow).
+> The rest of this page describes the upstream process.
+
 ## Versioning
 
 Every release of Xournal++ is tagged with a unique incrementing version. In the history of the project, two changes to the versioning scheme happened. Be careful when trying to automatically parse older versions.
