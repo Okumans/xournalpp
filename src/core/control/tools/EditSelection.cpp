@@ -1190,7 +1190,7 @@ void EditSelection::paint(cairo_t* cr, double zoom) {
 
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
 
-    GdkRGBA selectionColor = view->getSelectionColor();
+    GdkRGBA selectionColor = view->getCanvasColor(CanvasRole::Selection);
 
     // set the line always the same size on display
     cairo_set_line_width(cr, 1);
@@ -1207,7 +1207,8 @@ void EditSelection::paint(cairo_t* cr, double zoom) {
     // snappedBounds.height * zoom);
 
     cairo_stroke_preserve(cr);
-    auto applied = GdkRGBA{selectionColor.red, selectionColor.green, selectionColor.blue, 0.3};
+    auto applied = GdkRGBA{selectionColor.red, selectionColor.green, selectionColor.blue,
+                           static_cast<float>(CanvasColors::fillAlpha(CanvasRole::Selection))};
     gdk_cairo_set_source_rgba(cr, &applied);
     cairo_fill(cr);
 
@@ -1240,12 +1241,13 @@ void EditSelection::paint(cairo_t* cr, double zoom) {
 }
 
 void EditSelection::drawAnchorRotation(cairo_t* cr, double x, double y, double zoom) {
-    GdkRGBA selectionColor = view->getSelectionColor();
+    GdkRGBA selectionColor = view->getCanvasColor(CanvasRole::Selection);
     gdk_cairo_set_source_rgba(cr, &selectionColor);
     cairo_rectangle(cr, x * zoom - (this->btnWidth / 2), y * zoom - (this->btnWidth / 2), this->btnWidth,
                     this->btnWidth);
     cairo_stroke_preserve(cr);
-    cairo_set_source_rgb(cr, 1, 0, 0);
+    const GdkRGBA actionColor = view->getCanvasColor(CanvasRole::SelectionAction);
+    gdk_cairo_set_source_rgba(cr, &actionColor);
     cairo_fill(cr);
 }
 
@@ -1257,7 +1259,7 @@ bool EditSelection::hasPendingRescale() const { return this->contents->hasPendin
  * draws an idicator where you can scale the selection
  */
 void EditSelection::drawAnchorRect(cairo_t* cr, double x, double y, double zoom) {
-    GdkRGBA selectionColor = view->getSelectionColor();
+    GdkRGBA selectionColor = view->getCanvasColor(CanvasRole::Selection);
     gdk_cairo_set_source_rgba(cr, &selectionColor);
     cairo_rectangle(cr, x * zoom - (this->btnWidth / 2), y * zoom - (this->btnWidth / 2), this->btnWidth,
                     this->btnWidth);
@@ -1275,7 +1277,8 @@ void EditSelection::drawDeleteRect(cairo_t* cr, double x, double y, double zoom)
     cairo_rectangle(cr, x * zoom - (this->btnWidth / 2), y * zoom - (this->btnWidth / 2), this->btnWidth,
                     this->btnWidth);
     cairo_stroke(cr);
-    cairo_set_source_rgb(cr, 1, 0, 0);
+    const GdkRGBA actionColor = view->getCanvasColor(CanvasRole::SelectionAction);
+    gdk_cairo_set_source_rgba(cr, &actionColor);
     cairo_move_to(cr, x * zoom - (this->btnWidth / 2), y * zoom - (this->btnWidth / 2));
     cairo_rel_move_to(cr, this->btnWidth, 0);
     cairo_rel_line_to(cr, -this->btnWidth, this->btnWidth);

@@ -149,7 +149,7 @@ public:
      */
     bool containsPoint(int x, int y, bool local = false) const;
 
-    GdkRGBA getSelectionColor() override;
+    GdkRGBA getCanvasColor(CanvasRole role) override;
     bool hasBuffer() const;
     bool sampleBufferPixels(cairo_t* cr, double layoutRelX, double layoutRelY, double viewZoom) const;
     bool hasOverlayViews() const { return !this->overlayViews.empty(); }

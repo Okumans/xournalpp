@@ -357,7 +357,7 @@ static void gtk_xournal_draw_shadow(GtkXournal* xournal, cairo_t* cr, int left, 
         }
 
         // Draw border
-        Util::cairo_set_source_rgbi(cr, settings->getBorderColor());
+        Util::cairo_set_source_rgbi(cr, settings->getCanvasColor(CanvasRole::PageBorder));
         cairo_set_line_width(cr, 2.0);
         cairo_set_line_cap(cr, CAIRO_LINE_CAP_SQUARE);
         cairo_set_line_join(cr, CAIRO_LINE_JOIN_MITER);
@@ -381,7 +381,7 @@ static void gtk_xournal_draw_page_chrome_nodes(GtkSnapshot* snapshot, const Sett
                                                    static_cast<float>(width + 4), static_cast<float>(height + 4));
         gsk_rounded_rect_init_from_rect(&outline, &borderRect, 0.f);
         const float widths[4] = {2.f, 2.f, 2.f, 2.f};
-        const GdkRGBA rgba = Util::rgb_to_GdkRGBA(settings->getBorderColor());
+        const GdkRGBA rgba = Util::rgb_to_GdkRGBA(settings->getCanvasColor(CanvasRole::PageBorder));
         const GdkRGBA colors[4] = {rgba, rgba, rgba, rgba};
         gtk_snapshot_append_border(snapshot, &outline, widths, colors);
     } else if (showShadow) {
@@ -563,9 +563,9 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
     const auto* settings = xournal->view->getControl()->getSettings();
     const auto& recolor = settings->getRecolorParameters();
 
-    const GtkXournalTileCache::PaintInputs paintInputs{settings->isShowPageShadow(),
-                                                       static_cast<uint32_t>(settings->getBorderColor()),
-                                                       static_cast<uint32_t>(settings->getBackgroundColor())};
+    const GtkXournalTileCache::PaintInputs paintInputs{
+            settings->isShowPageShadow(), static_cast<uint32_t>(settings->getCanvasColor(CanvasRole::PageBorder)),
+            static_cast<uint32_t>(settings->getBackgroundColor())};
     if (fullRepaint || !(paintInputs == cache.paintInputs) || cache.surfaceScale != surfaceScale ||
         cache.zoom != zoom || cache.dpiScale != dpiScale) {
         cache.paintInputs = paintInputs;

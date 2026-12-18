@@ -1908,7 +1908,9 @@ void TextEditor::setTextToPangoLayout(PangoLayout* pl) const {
     }
 }
 
-Color TextEditor::getSelectionColor() const { return this->control->getSettings()->getSelectionColor(); }
+Color TextEditor::getSelectionColor() const {
+    return this->control->getSettings()->getCanvasColor(CanvasRole::TextSelection);
+}
 
 void TextEditor::setSelectionAttributesToPangoLayout(PangoLayout* pl) const {
     auto attrlist = this->textElement->createPangoAttrList();

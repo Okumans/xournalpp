@@ -12,6 +12,7 @@
 
 #include <cairo.h>  // for cairo_t
 
+#include "control/settings/CanvasColors.h"
 #include "control/tools/VerticalToolHandler.h"  // for Side
 #include "control/zoom/ZoomListener.h"
 #include "util/Color.h"
@@ -77,6 +78,6 @@ public:
     // Width of the line delimiting moved elements
     static constexpr int BORDER_WIDTH_IN_PIXELS = 1;
     // Opacity of the background
-    static constexpr double BACKGROUND_OPACITY = 0.3;
+    static constexpr double BACKGROUND_OPACITY = CanvasColors::fillAlpha(CanvasRole::Selection);
 };
 };  // namespace xoj::view

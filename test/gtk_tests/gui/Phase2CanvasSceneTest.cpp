@@ -288,7 +288,7 @@ TEST_F(Phase2CanvasSceneTest, RecolorMainViewUsesGpuColorMatrixWithoutDisablingC
 
 TEST_F(Phase2CanvasSceneTest, PageBorderSelectionAndDeselectionRepaintViaAreaDamage) {
     control->insertNewPage(1);
-    control->getSettings()->setBorderColor(Color{0xff0000U});
+    control->getSettings()->setCanvasColor(CanvasRole::PageBorder, Color{0xff0000U});
     control->getSettings()->setShowPageShadow(false);
     control->getZoomControl()->setZoom(0.35);
     pump(200);

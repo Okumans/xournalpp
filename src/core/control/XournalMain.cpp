@@ -477,6 +477,7 @@ void on_startup(GApplication* application, XMPtr app_data) {
     app_data->win->populate(app_data->gladePath.get());
     // Start with the preset matching the system style (otherwise it would wait for the next flip)
     app_data->win->followSystemThemePreset();
+    app_data->win->refreshCanvasColors();  // the accent may have changed while the application was closed
 
     if (migrateResult.status != MigrateStatus::NotNeeded) {
         Util::execInUiThread([ctrl = app_data->control.get(), alive = app_data->control->getAliveToken(),

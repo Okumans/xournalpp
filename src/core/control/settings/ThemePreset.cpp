@@ -40,6 +40,16 @@ auto parseHex(std::string_view s) -> std::optional<Color> {
     return Color(0xff000000U | v);
 }
 
+/// Signed integer percent, clamped to -100..100
+auto parsePercent(std::string_view s) -> std::optional<int> {
+    int v = 0;
+    auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
+    if (s.empty() || ec != std::errc{} || ptr != s.data() + s.size()) {
+        return std::nullopt;
+    }
+    return std::clamp(v, -100, 100);
+}
+
 auto sanitizeName(const std::string& name) -> std::string {
     std::string out;
     for (char c: name) {
@@ -50,36 +60,49 @@ auto sanitizeName(const std::string& name) -> std::string {
 }  // namespace
 
 namespace ThemePresets {
-const std::array<ColorField, 4> COLOR_FIELDS = {{
-        {"betweenPages",
-         &ThemePreset::betweenPagesColor,
-         [](Settings& s) { return s.getBackgroundColor(); },
-         [](Settings& s, Color c) { s.setBackgroundColor(c); },
-         "colorBackground",
-         nullptr,
-         {}},
-        {"pageColor",
-         &ThemePreset::pageColor,
-         [](Settings& s) { return s.getPageTemplateSettings().getBackgroundColor(); },
-         [](Settings& s, Color c) {
-             PageTemplateSettings tpl = s.getPageTemplateSettings();
-             tpl.setBackgroundColor(c);
-             s.setPageTemplateSettings(tpl);
-         },
-         nullptr,
-         nullptr,
-         {}},
-        {"pageBorder", &ThemePreset::pageBorderColor, [](Settings& s) { return s.getBorderColor(); },
-         [](Settings& s, Color c) { s.setBorderColor(c); }, "colorBorder", &ThemePreset::pageBorderUsesAccent,
-         "pageBorderAccent"},
-        {"selectionMarker",
-         &ThemePreset::selectionMarkerColor,
-         [](Settings& s) { return s.getSelectionColor(); },
-         [](Settings& s, Color c) { s.setSelectionColor(c); },
-         "colorSelection",
-         nullptr,
-         {}},
-}};
+auto ColorField::value(ThemePreset& preset) const -> Color& { return role ? preset.role(*role).color : preset.*member; }
+auto ColorField::value(const ThemePreset& preset) const -> const Color& {
+    return role ? preset.role(*role).color : preset.*member;
+}
+auto ColorField::accent(ThemePreset& preset) const -> AccentRule* {
+    return role && followsAccent() ? &preset.role(*role).accent : nullptr;
+}
+auto ColorField::accent(const ThemePreset& preset) const -> const AccentRule* {
+    return role && followsAccent() ? &preset.role(*role).accent : nullptr;
+}
+auto ColorField::get(Settings& settings) const -> Color {
+    if (role) {
+        return settings.getCanvasColor(*role);
+    }
+    return member == &ThemePreset::betweenPagesColor ? settings.getBackgroundColor() :
+                                                       settings.getPageTemplateSettings().getBackgroundColor();
+}
+void ColorField::set(Settings& settings, Color color) const {
+    if (role) {
+        settings.setCanvasColor(*role, color);
+    } else if (member == &ThemePreset::betweenPagesColor) {
+        settings.setBackgroundColor(color);
+    } else {
+        PageTemplateSettings tpl = settings.getPageTemplateSettings();
+        tpl.setBackgroundColor(color);
+        settings.setPageTemplateSettings(tpl);
+    }
+}
+
+namespace {
+auto makeColorFields() -> std::vector<ColorField> {
+    std::vector<ColorField> fields;
+    fields.push_back({"betweenPages", std::nullopt, &ThemePreset::betweenPagesColor, "colorBackground", {}, {}});
+    fields.push_back({"pageColor", std::nullopt, &ThemePreset::pageColor, nullptr, {}, {}});
+    for (const CanvasRoleSpec& spec: CANVAS_ROLES) {
+        const std::string key(spec.key);
+        fields.push_back({key, spec.role, nullptr, spec.widgetId, key + "Accent", key + "AccentShade"});
+    }
+    return fields;
+}
+}  // namespace
+
+const std::vector<ColorField> COLOR_FIELDS = makeColorFields();
 }  // namespace ThemePresets
 
 namespace ThemePresets {
@@ -88,13 +111,19 @@ auto builtinPresets() -> std::vector<ThemePreset> {
     ThemePreset dark;
     dark.name = DARK_ID;
     dark.builtin = true;
-    // libadwaita's dark window background (#222226) darkened a little, so the pages (#2e3440) stand out from the
+    // libadwaita's dark window background (#222226) darkened a little, so the pages (#333333) stand out from the
     // between-page area while the canvas still sits below the (lighter) window chrome.
     dark.betweenPagesColor = Color(0xff1b1b1eU);
-    dark.pageColor = Color(0xff2e3440U);
-    dark.pageBorderColor = Color(0xff99c1f1U);
-    dark.pageBorderUsesAccent = true;
-    dark.selectionMarkerColor = Color(0xff729fcfU);
+    dark.pageColor = Color(0xff333333U);
+    // Strokes and borders use the accent darkened, so they frame the dark page instead of glowing around it.
+    // Fills keep the alpha of the role (CanvasRoleSpec::fillAlpha).
+    dark.role(CanvasRole::PageBorder) = {Color(0xff99c1f1U), {true, -20}};
+    dark.role(CanvasRole::Selection) = {Color(0xff729fcfU), {true, -20}};
+    dark.role(CanvasRole::SearchHit) = {Color(0xff729fcfU), {true, -20}};
+    dark.role(CanvasRole::SearchHitActive) = {Colors::lawngreen, {}};  // must stand out from the accent-tinted hits
+    dark.role(CanvasRole::LinkHighlight) = {Color(0xff729fcfU), {true, -20}};
+    dark.role(CanvasRole::TextSelection) = {Color(0xff729fcfU), {true, -20}};
+    dark.role(CanvasRole::SelectionAction) = {Color(0xffe01b24U), {}};  // libadwaita's destructive color (dark)
     dark.palette = "xournalpp-dark.gpl";
     dark.variant = THEME_VARIANT_FORCE_DARK;
 
@@ -103,9 +132,13 @@ auto builtinPresets() -> std::vector<ThemePreset> {
     light.builtin = true;
     light.betweenPagesColor = Colors::xopp_gainsboro02;
     light.pageColor = Colors::white;
-    light.pageBorderColor = Color(0xff3584e4U);
-    light.pageBorderUsesAccent = true;
-    light.selectionMarkerColor = Colors::xopp_cornflowerblue;
+    light.role(CanvasRole::PageBorder) = {Color(0xff3584e4U), {true, 0}};
+    light.role(CanvasRole::Selection) = {Colors::xopp_cornflowerblue, {true, 0}};
+    light.role(CanvasRole::SearchHit) = {Colors::xopp_cornflowerblue, {true, 0}};
+    light.role(CanvasRole::SearchHitActive) = {Colors::lawngreen, {}};
+    light.role(CanvasRole::LinkHighlight) = {Colors::xopp_cornflowerblue, {true, 0}};
+    light.role(CanvasRole::TextSelection) = {Colors::xopp_cornflowerblue, {true, 0}};
+    light.role(CanvasRole::SelectionAction) = {Color(0xffc01c28U), {}};  // libadwaita's destructive color (light)
     light.palette = DEFAULT_PALETTE_FILE;
     light.variant = THEME_VARIANT_FORCE_LIGHT;
     return {dark, light};
@@ -152,9 +185,10 @@ auto serialize(const ThemePreset& p) -> std::string {
     s += "\n";
     s += "name=" + sanitizeName(p.name) + "\n";
     for (const ColorField& f: COLOR_FIELDS) {
-        s += std::string(f.key) + "=" + Util::rgb_to_hex_string(p.*f.member) + "\n";
-        if (f.accentMember) {
-            s += std::string(f.accentKey) + "=" + (p.*f.accentMember ? "true" : "false") + "\n";
+        s += f.key + "=" + Util::rgb_to_hex_string(f.value(p)) + "\n";
+        if (const AccentRule* rule = f.accent(p)) {
+            s += f.accentKey + "=" + (rule->use ? "true" : "false") + "\n";
+            s += f.accentShadeKey + "=" + std::to_string(rule->shade) + "\n";
         }
     }
     s += "palette=" + paletteToString(p.palette) + "\n";
@@ -180,8 +214,8 @@ auto parse(std::string_view text) -> std::optional<ThemePreset> {
     p.builtin = false;
     p.variant = std::nullopt;
     for (const ColorField& f: COLOR_FIELDS) {
-        if (f.accentMember) {
-            p.*f.accentMember = false;
+        if (AccentRule* rule = f.accent(p)) {
+            *rule = AccentRule{};
         }
     }
     bool hasName = false;
@@ -206,10 +240,14 @@ auto parse(std::string_view text) -> std::optional<ThemePreset> {
             for (const ColorField& f: COLOR_FIELDS) {
                 if (key == f.key) {
                     if (auto c = parseHex(value)) {
-                        p.*f.member = *c;
+                        f.value(p) = *c;
                     }
-                } else if (f.accentMember && key == f.accentKey) {
-                    p.*f.accentMember = value == "true";
+                } else if (AccentRule* rule = f.accent(p); rule && key == f.accentKey) {
+                    rule->use = value == "true";
+                } else if (rule && key == f.accentShadeKey) {
+                    if (auto shade = parsePercent(value)) {
+                        rule->shade = *shade;
+                    }
                 }
             }
         }
@@ -315,24 +353,19 @@ auto deleteUserPreset(const fs::path& dir, const std::string& name) -> bool {
 }
 
 auto resolveColor(const ColorField& field, const ThemePreset& preset, std::optional<Color> accent) -> Color {
-    if (field.accentMember && preset.*field.accentMember && accent) {
-        return *accent;
-    }
-    return preset.*field.member;
+    const AccentRule* rule = field.accent(preset);
+    return CanvasColors::resolve({field.value(preset), rule ? *rule : AccentRule{}}, accent);
 }
 
-auto resolvePageBorder(const ThemePreset& preset, std::optional<Color> accent) -> Color {
-    for (const ColorField& f: COLOR_FIELDS) {
-        if (f.member == &ThemePreset::pageBorderColor) {
-            return resolveColor(f, preset, accent);
-        }
-    }
-    return preset.pageBorderColor;
+auto resolveRole(const ThemePreset& preset, CanvasRole role, std::optional<Color> accent) -> Color {
+    return CanvasColors::resolve(preset.role(role), accent);
 }
 
 auto usesAccent(const ThemePreset& preset) -> bool {
-    return std::any_of(COLOR_FIELDS.begin(), COLOR_FIELDS.end(),
-                       [&](const ColorField& f) { return f.accentMember && preset.*f.accentMember; });
+    return std::any_of(COLOR_FIELDS.begin(), COLOR_FIELDS.end(), [&](const ColorField& f) {
+        const AccentRule* rule = f.accent(preset);
+        return rule && rule->use;
+    });
 }
 
 void apply(Settings& settings, const ThemePreset& preset, std::optional<Color> accent, bool applyVariant) {
@@ -353,7 +386,8 @@ void apply(Settings& settings, const ThemePreset& preset, std::optional<Color> a
 void applyAccent(Settings& settings, const ThemePreset& preset, std::optional<Color> accent) {
     settings.transactionStart();
     for (const ColorField& f: COLOR_FIELDS) {
-        if (f.accentMember && preset.*f.accentMember) {
+        const AccentRule* rule = f.accent(preset);
+        if (rule && rule->use) {
             f.set(settings, resolveColor(f, preset, accent));
         }
     }
@@ -365,7 +399,7 @@ auto fromSettings(Settings& settings, const std::string& name) -> ThemePreset {
     p.name = name;
     p.builtin = false;
     for (const ColorField& f: COLOR_FIELDS) {
-        p.*f.member = f.get(settings);
+        f.value(p) = f.get(settings);
     }
     p.palette = settings.getColorPaletteSetting();
     p.variant = settings.getThemeVariant();

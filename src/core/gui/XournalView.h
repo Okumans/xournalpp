@@ -197,6 +197,9 @@ public:
     std::optional<Color> sampleColorAt(const xoj::util::Point<double>& layoutPos) const;
 
     void onSettingsChanged();
+
+    /// Redraw the overlays and the page frames (the canvas colors changed, see CanvasColors.h)
+    void repaintCanvasOverlays();
     bool isSpacePanHeld() const { return spacePanHeld; }
     void releaseSpacePan();
 

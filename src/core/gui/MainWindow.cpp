@@ -90,7 +90,7 @@ void themeCallback(GObject*, GParamSpec*, gpointer data) {
     auto* win = static_cast<MainWindow*>(data);
     win->updateColorscheme();
     win->followSystemThemePreset();
-    win->refreshThemePresetAccent();
+    win->refreshCanvasColors();
 }
 
 constexpr gsize MAX_DROP_FILE_BYTES = 64UL * 1024UL * 1024UL;
@@ -518,7 +518,7 @@ void MainWindow::followSystemThemePreset() {
     }
 }
 
-void MainWindow::refreshThemePresetAccent() { control->refreshThemePresetAccent(); }
+void MainWindow::refreshCanvasColors() { control->refreshCanvasColors(); }
 
 void MainWindow::updateColorscheme() {
     AdwStyleManager* styleManager = adw_style_manager_get_default();

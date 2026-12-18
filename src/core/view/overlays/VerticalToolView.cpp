@@ -11,7 +11,10 @@ using namespace xoj::view;
 
 VerticalToolView::VerticalToolView(const VerticalToolHandler* handler, Repaintable* parent, ZoomControl* zoomControl,
                                    const Settings* settings):
-        ToolView(parent), toolHandler(handler), zoomControl(zoomControl), aidColor(settings->getSelectionColor()) {
+        ToolView(parent),
+        toolHandler(handler),
+        zoomControl(zoomControl),
+        aidColor(settings->getCanvasColor(CanvasRole::Selection)) {
     this->registerToPool(handler->getViewPool());
     zoomControl->addZoomListener(this);
 }

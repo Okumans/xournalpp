@@ -118,7 +118,7 @@ public:
     /// Opt-in: apply the Dark/Light theme preset matching the system style
     void followSystemThemePreset();
     /// Re-resolve the applied theme preset's accent-following colors (the system accent or style changed)
-    void refreshThemePresetAccent();
+    void refreshCanvasColors();
     /// Add/remove the dark and high-contrast stylesheets to follow AdwStyleManager.
     void updateConditionalCss();
 
