@@ -317,7 +317,7 @@ void CommandPalette::rebuild() {
                     gtk_widget_add_css_class(separator, "dim-label");
                     gtk_box_append(GTK_BOX(caps), separator);
                 }
-                gtk_box_append(GTK_BOX(caps), xoj::menu::makeKeyCaps({*bareKey}));
+                gtk_box_append(GTK_BOX(caps), xoj::menu::makeKeyCaps(xoj::keys::keyCaps(*bareKey)));
             }
             gtk_box_append(GTK_BOX(row), caps);
         }

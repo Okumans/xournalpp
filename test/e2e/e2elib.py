@@ -125,7 +125,7 @@ DROPDOWN: Mapping[str, Mapping[str, Point]] = {
 }
 
 # Tool -> bare key (the same keys the shortcut sheet lists).
-TOOL_KEYS: Mapping[str, str] = {"pen": "p", "highlighter": "h", "eraser": "e", "text": "t", "image": "i",
+TOOL_KEYS: Mapping[str, str] = {"pen": "p", "highlighter": "h", "eraser": "e", "text": "t", "image": "shift+i",
                                 "latex": "m", "laser": "l", "select": "v", "hand": "g"}
 # Selection tools have no dropdown in the "Keyboard" layout: pick them with their accelerator or, without one, with a
 # query that matches only their Ctrl+K command ("select rectangle" would also rank "Select Text In Rectangle").
@@ -665,8 +665,9 @@ AppSettings = TypedDict("AppSettings", {
     "autosaveEnabled": str, "autoloadMostRecent": str, "autoloadPdfXoj": str, "disableAudio": str,
     "defaultSaveName": str, "showSidebar": str, "sidebarOnRight": str, "maximized": str, "mainWndWidth": str,
     "mainWndHeight": str, "selectedToolbar": str, "defaultViewModeAttributes": str, "themeVariant": str,
-    "pluginEnabled": str, "latexSettings.globalTemplatePath": str, "latexSettings.sourceViewThemeId": str,
-    "latexSettings.useExternalEditor": str, "latexSettings.externalEditorCmd": str, "pageTemplate": str,
+    "pluginEnabled": str, "tools.current": str, "latexSettings.globalTemplatePath": str,
+    "latexSettings.sourceViewThemeId": str, "latexSettings.useExternalEditor": str,
+    "latexSettings.externalEditorCmd": str, "pageTemplate": str,
 }, total=False)
 
 
@@ -721,10 +722,16 @@ class T:
             "defaultSaveName": "e2e",
             "showSidebar": "false",
             "maximized": "true",
+            # A fresh config starts with Smart Select. Most scenarios draw right away, so they start with the pen like
+            # a returning user would; pass "tools.current": "" for a first start.
+            "tools.current": "pen",
         }
         if extra:
             props.update(cast(Mapping[str, str], extra))
+        current = props.pop("tools.current", "")
         body = "\n".join(f'  <property name="{k}" value="{v}"/>' for k, v in props.items())
+        if current:
+            body += f'\n  <data name="tools">\n    <attribute name="current" value="{current}" type="string"/>\n  </data>\n'.rstrip("\n")
         return f'<?xml version="1.0" encoding="UTF-8"?>\n<settings>\n{body}\n</settings>\n'
 
     def launch(self, doc: str | Path | None = None, args: Sequence[str] = (), settings: AppSettings | None = None,
@@ -1003,7 +1010,7 @@ class T:
     def tool(self, name: str) -> None:
         """Select a tool by its bare key (or, for tools without one, its accelerator or palette command)."""
         if name in TOOL_KEYS:
-            self.key(TOOL_KEYS[name])
+            self.combo(TOOL_KEYS[name])
         elif name in TOOL_ACCELS:
             self.combo(TOOL_ACCELS[name])
         else:

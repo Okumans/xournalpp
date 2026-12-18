@@ -2,7 +2,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "control/Control.h"
 #include "control/ToolHandler.h"
@@ -19,6 +23,7 @@ namespace {
 constexpr const char* GROUP_TOOLS = N_("Tools");
 constexpr const char* GROUP_COLOR_SIZE = N_("Color & size");
 constexpr const char* GROUP_WINDOW = N_("Window");
+constexpr const char* GROUP_NAVIGATION = N_("Navigation & editing");
 
 constexpr const char* ACTION_PREFIX = "win.";
 constexpr gint64 NO_TARGET = -1;
@@ -35,6 +40,13 @@ struct KeySpan {
     guint last = 0;
 };
 
+/// How a bare key treats Shift.
+enum class Shift : uint8_t {
+    NONE,      ///< Only without Shift (I), so the shifted key can mean something else
+    ANY,       ///< With or without Shift, for keys that need Shift to be typed on some layouts (?, :, /)
+    REQUIRED,  ///< Only with Shift held (Shift+I, Shift+J)
+};
+
 struct Entry;
 using Handler = bool (*)(Control* control, GtkWidget* canvas, const Entry& entry, guint keyval);
 
@@ -47,7 +59,7 @@ struct Entry {
     const char* action;             ///< Prefixed action name the key triggers (BARE) or the sheet row is about (ACCEL)
     gint64 target = NO_TARGET;      ///< uint64 target of the menu item the key stands for, or NO_TARGET
     std::array<KeySpan, 2> keys{};  ///< BARE: the keyvals handled (lowercase)
-    bool allowShift = false;        ///< BARE: also accepted with Shift held (for keys that need Shift to be typed)
+    Shift shift = Shift::NONE;      ///< BARE: how Shift is treated
     bool hint = false;      ///< BARE: show the key in the command palette next to the menu command action+target
     Handler run = nullptr;  ///< BARE: what the key does
 };
@@ -59,16 +71,30 @@ bool runSize(Control* control, GtkWidget* canvas, const Entry& entry, guint keyv
 bool runFill(Control* control, GtkWidget* canvas, const Entry& entry, guint keyval);
 bool runShortcutSheet(Control* control, GtkWidget* canvas, const Entry& entry, guint keyval);
 bool runPickColor(Control* control, GtkWidget* canvas, const Entry& entry, guint keyval);
+bool runAction(Control* control, GtkWidget* canvas, const Entry& entry, guint keyval);
 
-constexpr Entry toolKey(guint keyval, const char* label, const char* description, ToolType tool) {
-    return {Kind::BARE, label, description, GROUP_TOOLS, "win.select-tool", tool, {KeySpan{keyval, keyval}},
-            false,      true,  runTool};
+constexpr Entry toolKey(guint keyval, const char* label, const char* description, ToolType tool, bool hint = true) {
+    return {Kind::BARE,  label, description, GROUP_TOOLS, "win.select-tool", tool, {KeySpan{keyval, keyval}},
+            Shift::NONE, hint,  runTool};
 }
 
 /// Shapes are drawn with the pen: `action` is the boolean drawing-type action.
 constexpr Entry shapeKey(guint keyval, const char* label, const char* description, const char* action) {
-    return {Kind::BARE, label, description, GROUP_TOOLS, action, NO_TARGET, {KeySpan{keyval, keyval}},
-            false,      true,  runShape};
+    return {Kind::BARE,  label, description, GROUP_TOOLS, action, NO_TARGET, {KeySpan{keyval, keyval}},
+            Shift::NONE, true,  runShape};
+}
+
+/// A key that activates a parameterless window action (navigation, undo, search...).
+constexpr Entry actionKey(guint keyval, const char* label, const char* description, const char* action,
+                          Shift shift = Shift::NONE) {
+    return {Kind::BARE, label, description, GROUP_NAVIGATION, action, NO_TARGET, {KeySpan{keyval, keyval}},
+            shift,      true,  runAction};
+}
+
+/// The same tool key but only with Shift held (Shift+I for Image next to I for Text).
+constexpr Entry shiftedToolKey(guint keyval, const char* label, const char* description, ToolType tool) {
+    return {Kind::BARE,      label, description, GROUP_TOOLS, "win.select-tool", tool, {KeySpan{keyval, keyval}},
+            Shift::REQUIRED, true,  runTool};
 }
 
 constexpr Entry registry[] = {
@@ -77,9 +103,10 @@ constexpr Entry registry[] = {
         toolKey(GDK_KEY_p, "P", N_("Freehand pen (leaves shapes)"), TOOL_PEN),
         toolKey(GDK_KEY_h, "H", N_("Highlighter"), TOOL_HIGHLIGHTER),
         toolKey(GDK_KEY_e, "E", N_("Eraser"), TOOL_ERASER),
-        toolKey(GDK_KEY_t, "T", N_("Text"), TOOL_TEXT),
+        toolKey(GDK_KEY_i, "I", N_("Text"), TOOL_TEXT),
+        toolKey(GDK_KEY_t, "T", N_("Text (same as I)"), TOOL_TEXT, /*hint=*/false),
         toolKey(GDK_KEY_m, "M", N_("LaTeX"), TOOL_LATEX),
-        toolKey(GDK_KEY_i, "I", N_("Image"), TOOL_IMAGE),
+        shiftedToolKey(GDK_KEY_i, "Shift+I", N_("Image"), TOOL_IMAGE),
         toolKey(GDK_KEY_l, "L", N_("Laser Pointer"), TOOL_LASER_POINTER_PEN),
         shapeKey(GDK_KEY_r, "R", N_("Rectangle"), "win.tool-draw-rectangle"),
         shapeKey(GDK_KEY_o, "O", N_("Ellipse / Circle"), "win.tool-draw-ellipse"),
@@ -91,7 +118,7 @@ constexpr Entry registry[] = {
          "win.tool-color",
          NO_TARGET,
          {KeySpan{GDK_KEY_0, GDK_KEY_9}},
-         false,
+         Shift::NONE,
          false,
          runColor},
         {Kind::BARE,
@@ -101,7 +128,7 @@ constexpr Entry registry[] = {
          "win.tool-size",
          NO_TARGET,
          {KeySpan{GDK_KEY_bracketleft, GDK_KEY_bracketleft}, KeySpan{GDK_KEY_bracketright, GDK_KEY_bracketright}},
-         false,
+         Shift::NONE,
          false,
          runSize},
         {Kind::BARE,
@@ -111,7 +138,7 @@ constexpr Entry registry[] = {
          "win.tool-fill",
          NO_TARGET,
          {KeySpan{GDK_KEY_f, GDK_KEY_f}},
-         false,
+         Shift::NONE,
          true,
          runFill},
 
@@ -122,9 +149,15 @@ constexpr Entry registry[] = {
          "win.pick-color",
          NO_TARGET,
          {KeySpan{GDK_KEY_c, GDK_KEY_c}},
-         false,
+         Shift::NONE,
          true,
          runPickColor},
+
+        actionKey(GDK_KEY_j, "Shift+J", N_("Next page"), "win.goto-next", Shift::REQUIRED),
+        actionKey(GDK_KEY_k, "Shift+K", N_("Previous page"), "win.goto-previous", Shift::REQUIRED),
+        actionKey(GDK_KEY_colon, ":", N_("Go to page"), "win.goto-page", Shift::ANY),
+        actionKey(GDK_KEY_u, "U", N_("Undo"), "win.undo"),
+        actionKey(GDK_KEY_slash, "/", N_("Search"), "win.search", Shift::ANY),
 
         {Kind::ACCEL, nullptr, N_("Command palette"), GROUP_WINDOW, "win.command-palette"},
         {Kind::ACCEL, nullptr, N_("Keyboard shortcuts"), GROUP_WINDOW, "win.show-shortcuts"},
@@ -135,11 +168,12 @@ constexpr Entry registry[] = {
          "win.show-shortcuts",
          NO_TARGET,
          {KeySpan{GDK_KEY_question, GDK_KEY_question}},
-         true,
+         Shift::ANY,
          true,
          runShortcutSheet},
         {Kind::ACCEL, nullptr, N_("Main menu"), GROUP_WINDOW, "win.main-menu"},
-        {Kind::LITERAL, "Esc", N_("Close popover or finish editing"), GROUP_WINDOW, nullptr},
+        {Kind::LITERAL, "Esc", N_("Close popover, finish editing, clear selection, else default tool"), GROUP_WINDOW,
+         nullptr},
 };
 
 bool matches(const Entry& entry, guint keyval) {
@@ -232,6 +266,10 @@ bool runPickColor(Control* control, GtkWidget*, const Entry&, guint) {
     return true;
 }
 
+bool runAction(Control*, GtkWidget* canvas, const Entry& entry, guint) {
+    return gtk_widget_activate_action(canvas, entry.action, nullptr);
+}
+
 bool runShortcutSheet(Control*, GtkWidget* canvas, const Entry& entry, guint) {
     return gtk_widget_activate_action(canvas, entry.action, nullptr);
 }
@@ -297,6 +335,18 @@ std::optional<std::string> bareKeyFor(const std::string& action, GVariant* targe
     return std::nullopt;
 }
 
+auto keyCaps(std::string_view label) -> std::vector<std::string> {
+    std::vector<std::string> caps;
+    size_t start = 0;
+    for (size_t plus = label.find('+', 1); plus != std::string_view::npos && plus + 1 < label.size();
+         plus = label.find('+', start + 1)) {
+        caps.emplace_back(label.substr(start, plus - start));
+        start = plus + 1;
+    }
+    caps.emplace_back(label.substr(start));
+    return caps;
+}
+
 bool handleBareKey(Control* control, guint keyval, GdkModifierType state, bool fromChrome, guint keycode) {
     auto* window = control->getWindow();
     if (!window) {
@@ -318,9 +368,15 @@ bool handleBareKey(Control* control, guint keyval, GdkModifierType state, bool f
     }
     keyval = gdk_keyval_to_lower(keyval);
     for (const auto& entry: registry) {
-        if (matches(entry, keyval)) {
-            return (modifiers == 0 || entry.allowShift) && entry.run(control, canvas, entry, keyval);
+        if (!matches(entry, keyval)) {
+            continue;
         }
+        const bool shifted = (modifiers & GDK_SHIFT_MASK) != 0;
+        const bool accepted = entry.shift == Shift::ANY || (entry.shift == Shift::REQUIRED) == shifted;
+        if (accepted) {
+            return entry.run(control, canvas, entry, keyval);
+        }
+        // Same key, other Shift state: a later entry (I / Shift+I) may take it.
     }
     return false;
 }

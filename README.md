@@ -113,12 +113,29 @@ Single keys, active whenever no text box is being edited:
 | Tool | Key | | Tool | Key |
 | --- | --- | --- | --- | --- |
 | Smart Select | `V` | | LaTeX | `M` |
-| Hand | `G` | | Image | `I` |
+| Hand | `G` | | Image | `Shift+I` |
 | Pen | `P` | | Eyedropper | `C` |
 | Highlighter | `H` | | Laser pointer | `L` |
 | Eraser | `E` | | Rectangle | `R` |
-| Text | `T` | | Ellipse / circle | `O` |
+| Text | `I` (or `T`) | | Ellipse / circle | `O` |
 | | | | Arrow | `A` |
+
+Smart Select is the default tool of a fresh configuration (the *Default tool*
+button profile in Preferences; saved settings are left alone). Navigation and
+editing keys, also only outside text boxes:
+
+| Action | Shortcut |
+| --- | --- |
+| Next page | `Shift+J` |
+| Previous page | `Shift+K` |
+| Go to page | `:` |
+| Undo | `U` |
+| Redo | `Ctrl+R` (also `Ctrl+Shift+Z`, `Ctrl+Y`) |
+| Search | `/` |
+| Clear selection, else return to the default tool | `Esc` |
+
+`Esc` first closes a popover, ends text editing, cancels a shape being drawn or
+clears the selection; with nothing left to dismiss it selects the default tool.
 
 `1`–`0` pick the ten palette colors, `[` and `]` change the tool size (the
 font size with the Text tool), `Alt` temporarily activates the eyedropper while
@@ -138,37 +155,8 @@ clear of it, so the left margin stays writable. In `Ctrl+K`, recent files show
 their folder (search by folder name too), and task words such as "insert page",
 "reopen" and "save pdf" find the matching commands.
 
-### Optional Vim-style plugin shortcuts
-
-
-The `ToolShortcuts` plugin adds a Vim-flavoured set on top of the built-in
-keys. Enable it from `Plugin > Plugin Manager`; it is disabled by default. Some
-of its keys overlap the built-in ones (for example `I`), so enable it only if you
-prefer its mapping.
-
-The layout is intentionally inspired by familiar Vim keybindings: `I` enters
-text/insert mode, `V` enters visual-style selection, `L` activates the laser
-pointer, `Esc` returns to the default tool, `U` undoes, and `/` opens search.
-`J`/`K` page navigation, `:` to open the page jump dialog, and `Ctrl+R` redo
-extend that keyboard-oriented workflow for Xournal++. This is an adaptation
-for a drawing and note-taking application, not a full Vim mode.
-
 | Action | Shortcut |
 | --- | --- |
-| Text tool | `I` |
-| Image tool | `Shift+I` |
-| Smart Select | `V` |
-| Pen | `P` |
-| Eraser | `E` |
-| Highlighter | `H` |
-| Laser pointer | `L` |
-| Next page | `Shift+J` |
-| Previous page | `Shift+K` |
-| Go to page | `:` |
-| Undo | `U` |
-| Redo | `Ctrl+R` |
-| Search | `/` |
-| Clear selection or return to the default tool | `Esc` |
 | Increase selected-object size | `Ctrl+=` |
 | Decrease selected-object size | `Ctrl+-` |
 

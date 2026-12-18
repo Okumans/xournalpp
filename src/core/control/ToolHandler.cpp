@@ -69,8 +69,9 @@ void ToolHandler::initTools() {
         }
     }
 
-    this->toolbarSelectedTool = &getTool(TOOL_PEN);
-    this->activeTool = &getTool(TOOL_PEN);
+    // Smart Select is the tool of a fresh configuration; loadState() restores the saved one of existing users.
+    this->toolbarSelectedTool = &getTool(TOOL_SMART_SELECT);
+    this->activeTool = &getTool(TOOL_SMART_SELECT);
 }
 
 ToolHandler::~ToolHandler() {
@@ -437,6 +438,7 @@ void ToolHandler::loadState() {
 
             if (selectedTool == tool->getName()) {
                 this->activeTool = tool.get();
+                this->toolbarSelectedTool = tool.get();
             }
 
             int iColor{};
