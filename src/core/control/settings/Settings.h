@@ -358,6 +358,12 @@ public:
     /// Opt-in: apply the Dark/Light theme preset when the system switches between dark and light
     bool isThemePresetFollowSystem() const;
     void setThemePresetFollowSystem(bool follow);
+    /// Name of the theme preset applied while following the system and the system style is light (default "light")
+    std::string getThemePresetForLightStyle() const;
+    void setThemePresetForLightStyle(const std::string& name);
+    /// Same for the dark system style (default "dark")
+    std::string getThemePresetForDarkStyle() const;
+    void setThemePresetForDarkStyle(const std::string& name);
 
     SidebarNumberingStyle getSidebarNumberingStyle() const;
     void setSidebarNumberingStyle(SidebarNumberingStyle numberingStyle);
@@ -705,6 +711,8 @@ private:
     ThemeVariant themeVariant;
     std::string themePresetName;
     bool themePresetFollowSystem = false;
+    std::string themePresetForLightStyle = "light";
+    std::string themePresetForDarkStyle = "dark";
 
     /**
      * Sidebar page number style

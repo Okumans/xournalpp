@@ -1,10 +1,12 @@
 #include "ThemePreset.h"
 
-#include <algorithm>  // for sort, transform
+#include <algorithm>  // for sort, transform, any_of, all_of
+#include <array>
 #include <cctype>     // for tolower
 #include <charconv>   // for from_chars
 #include <cstdint>    // for uint32_t
 #include <fstream>    // for ifstream, ofstream
+#include <optional>
 #include <sstream>    // for stringstream
 #include <string>     // for string
 #include <string_view>
@@ -24,6 +26,7 @@
 namespace {
 constexpr std::string_view HEADER = "xoj/themepreset";
 constexpr std::string_view BUILTIN_PREFIX = "builtin:";
+constexpr const char* VARIANT_KEEP = "keep";  ///< variant text of a preset that leaves the variant alone
 
 auto parseHex(std::string_view s) -> std::optional<Color> {
     if (s.size() != 7 || s[0] != '#') {
@@ -37,10 +40,6 @@ auto parseHex(std::string_view s) -> std::optional<Color> {
     return Color(0xff000000U | v);
 }
 
-auto variantToText(const std::optional<ThemeVariant>& v) -> const char* {
-    return v ? themeVariantToString(*v) : "keep";
-}
-
 auto sanitizeName(const std::string& name) -> std::string {
     std::string out;
     for (char c: name) {
@@ -50,12 +49,38 @@ auto sanitizeName(const std::string& name) -> std::string {
 }
 }  // namespace
 
-bool ThemePreset::operator==(const ThemePreset& o) const {
-    return name == o.name && builtin == o.builtin && betweenPagesColor == o.betweenPagesColor &&
-           pageColor == o.pageColor && pageBorderColor == o.pageBorderColor &&
-           pageBorderUsesAccent == o.pageBorderUsesAccent && selectionMarkerColor == o.selectionMarkerColor &&
-           palette == o.palette && variant == o.variant;
-}
+namespace ThemePresets {
+const std::array<ColorField, 4> COLOR_FIELDS = {{
+        {"betweenPages",
+         &ThemePreset::betweenPagesColor,
+         [](Settings& s) { return s.getBackgroundColor(); },
+         [](Settings& s, Color c) { s.setBackgroundColor(c); },
+         "colorBackground",
+         nullptr,
+         {}},
+        {"pageColor",
+         &ThemePreset::pageColor,
+         [](Settings& s) { return s.getPageTemplateSettings().getBackgroundColor(); },
+         [](Settings& s, Color c) {
+             PageTemplateSettings tpl = s.getPageTemplateSettings();
+             tpl.setBackgroundColor(c);
+             s.setPageTemplateSettings(tpl);
+         },
+         nullptr,
+         nullptr,
+         {}},
+        {"pageBorder", &ThemePreset::pageBorderColor, [](Settings& s) { return s.getBorderColor(); },
+         [](Settings& s, Color c) { s.setBorderColor(c); }, "colorBorder", &ThemePreset::pageBorderUsesAccent,
+         "pageBorderAccent"},
+        {"selectionMarker",
+         &ThemePreset::selectionMarkerColor,
+         [](Settings& s) { return s.getSelectionColor(); },
+         [](Settings& s, Color c) { s.setSelectionColor(c); },
+         "colorSelection",
+         nullptr,
+         {}},
+}};
+}  // namespace ThemePresets
 
 namespace ThemePresets {
 
@@ -126,13 +151,14 @@ auto serialize(const ThemePreset& p) -> std::string {
     std::string s(HEADER);
     s += "\n";
     s += "name=" + sanitizeName(p.name) + "\n";
-    s += "betweenPages=" + Util::rgb_to_hex_string(p.betweenPagesColor) + "\n";
-    s += "pageColor=" + Util::rgb_to_hex_string(p.pageColor) + "\n";
-    s += "pageBorder=" + Util::rgb_to_hex_string(p.pageBorderColor) + "\n";
-    s += std::string("pageBorderAccent=") + (p.pageBorderUsesAccent ? "true" : "false") + "\n";
-    s += "selectionMarker=" + Util::rgb_to_hex_string(p.selectionMarkerColor) + "\n";
+    for (const ColorField& f: COLOR_FIELDS) {
+        s += std::string(f.key) + "=" + Util::rgb_to_hex_string(p.*f.member) + "\n";
+        if (f.accentMember) {
+            s += std::string(f.accentKey) + "=" + (p.*f.accentMember ? "true" : "false") + "\n";
+        }
+    }
     s += "palette=" + paletteToString(p.palette) + "\n";
-    s += std::string("variant=") + variantToText(p.variant) + "\n";
+    s += std::string("variant=") + (p.variant ? themeVariantToString(*p.variant) : VARIANT_KEEP) + "\n";
     return s;
 }
 
@@ -148,12 +174,16 @@ auto parse(std::string_view text) -> std::optional<ThemePreset> {
     if (line != HEADER) {
         return std::nullopt;
     }
-    ThemePreset p;
-    p.betweenPagesColor = Colors::xopp_gainsboro02;
-    p.pageColor = Colors::white;
-    p.pageBorderColor = Color(0xff3584e4U);
-    p.selectionMarkerColor = Colors::xopp_cornflowerblue;
-    p.palette = DEFAULT_PALETTE_FILE;
+    // Keys missing from the file default to the Light preset (one source of truth), except that a missing variant
+    // keeps the current one and a missing accent flag means "no accent"
+    ThemePreset p = builtinPresets()[1];
+    p.builtin = false;
+    p.variant = std::nullopt;
+    for (const ColorField& f: COLOR_FIELDS) {
+        if (f.accentMember) {
+            p.*f.accentMember = false;
+        }
+    }
     bool hasName = false;
     while (std::getline(ss, line)) {
         if (!line.empty() && line.back() == '\r') {
@@ -165,35 +195,22 @@ auto parse(std::string_view text) -> std::optional<ThemePreset> {
         }
         const std::string key = line.substr(0, pos);
         const std::string value = line.substr(pos + 1);
-        auto color = [&](Color& target) {
-            if (auto c = parseHex(value)) {
-                target = *c;
-            }
-        };
         if (key == "name") {
             p.name = value;
             hasName = !value.empty();
-        } else if (key == "betweenPages") {
-            color(p.betweenPagesColor);
-        } else if (key == "pageColor") {
-            color(p.pageColor);
-        } else if (key == "pageBorder") {
-            color(p.pageBorderColor);
-        } else if (key == "pageBorderAccent") {
-            p.pageBorderUsesAccent = value == "true";
-        } else if (key == "selectionMarker") {
-            color(p.selectionMarkerColor);
         } else if (key == "palette") {
             p.palette = paletteFromString(value);
         } else if (key == "variant") {
-            if (value == "useSystem") {
-                p.variant = THEME_VARIANT_USE_SYSTEM;
-            } else if (value == "forceLight") {
-                p.variant = THEME_VARIANT_FORCE_LIGHT;
-            } else if (value == "forceDark") {
-                p.variant = THEME_VARIANT_FORCE_DARK;
-            } else {
-                p.variant = std::nullopt;
+            p.variant = value == VARIANT_KEEP ? std::nullopt : std::optional(themeVariantFromString(value));
+        } else {
+            for (const ColorField& f: COLOR_FIELDS) {
+                if (key == f.key) {
+                    if (auto c = parseHex(value)) {
+                        p.*f.member = *c;
+                    }
+                } else if (f.accentMember && key == f.accentKey) {
+                    p.*f.accentMember = value == "true";
+                }
             }
         }
     }
@@ -259,6 +276,25 @@ auto loadUserPresets(const fs::path& dir) -> std::vector<ThemePreset> {
     return result;
 }
 
+auto userPresetDir() -> fs::path { return Util::getConfigSubfolder("themes"); }
+
+auto allPresets(const fs::path& dir) -> std::vector<ThemePreset> {
+    std::vector<ThemePreset> presets = builtinPresets();
+    for (auto& p: loadUserPresets(dir)) {
+        presets.push_back(std::move(p));
+    }
+    return presets;
+}
+
+auto findPreset(const std::string& name, const fs::path& dir) -> std::optional<ThemePreset> {
+    for (auto& p: allPresets(dir)) {
+        if (p.name == name) {
+            return std::move(p);
+        }
+    }
+    return std::nullopt;
+}
+
 auto saveUserPreset(const fs::path& dir, const ThemePreset& preset) -> bool {
     if (preset.name.empty()) {
         return false;
@@ -278,21 +314,32 @@ auto deleteUserPreset(const fs::path& dir, const std::string& name) -> bool {
     return fs::remove(dir / fs::path(xoj::util::utf8(fileNameFor(name))), ec);
 }
 
-auto resolvePageBorder(const ThemePreset& preset, std::optional<Color> accent) -> Color {
-    if (preset.pageBorderUsesAccent && accent) {
+auto resolveColor(const ColorField& field, const ThemePreset& preset, std::optional<Color> accent) -> Color {
+    if (field.accentMember && preset.*field.accentMember && accent) {
         return *accent;
+    }
+    return preset.*field.member;
+}
+
+auto resolvePageBorder(const ThemePreset& preset, std::optional<Color> accent) -> Color {
+    for (const ColorField& f: COLOR_FIELDS) {
+        if (f.member == &ThemePreset::pageBorderColor) {
+            return resolveColor(f, preset, accent);
+        }
     }
     return preset.pageBorderColor;
 }
 
+auto usesAccent(const ThemePreset& preset) -> bool {
+    return std::any_of(COLOR_FIELDS.begin(), COLOR_FIELDS.end(),
+                       [&](const ColorField& f) { return f.accentMember && preset.*f.accentMember; });
+}
+
 void apply(Settings& settings, const ThemePreset& preset, std::optional<Color> accent, bool applyVariant) {
     settings.transactionStart();
-    settings.setBackgroundColor(preset.betweenPagesColor);
-    PageTemplateSettings tpl = settings.getPageTemplateSettings();
-    tpl.setBackgroundColor(preset.pageColor);
-    settings.setPageTemplateSettings(tpl);
-    settings.setBorderColor(resolvePageBorder(preset, accent));
-    settings.setSelectionColor(preset.selectionMarkerColor);
+    for (const ColorField& f: COLOR_FIELDS) {
+        f.set(settings, resolveColor(f, preset, accent));
+    }
     if (!preset.palette.empty()) {
         settings.setColorPaletteSetting(resolvePalettePath(preset));
     }
@@ -303,25 +350,31 @@ void apply(Settings& settings, const ThemePreset& preset, std::optional<Color> a
     settings.transactionEnd();
 }
 
+void applyAccent(Settings& settings, const ThemePreset& preset, std::optional<Color> accent) {
+    settings.transactionStart();
+    for (const ColorField& f: COLOR_FIELDS) {
+        if (f.accentMember && preset.*f.accentMember) {
+            f.set(settings, resolveColor(f, preset, accent));
+        }
+    }
+    settings.transactionEnd();
+}
+
 auto fromSettings(Settings& settings, const std::string& name) -> ThemePreset {
     ThemePreset p;
     p.name = name;
     p.builtin = false;
-    p.betweenPagesColor = settings.getBackgroundColor();
-    p.pageColor = settings.getPageTemplateSettings().getBackgroundColor();
-    p.pageBorderColor = settings.getBorderColor();
-    p.pageBorderUsesAccent = false;
-    p.selectionMarkerColor = settings.getSelectionColor();
+    for (const ColorField& f: COLOR_FIELDS) {
+        p.*f.member = f.get(settings);
+    }
     p.palette = settings.getColorPaletteSetting();
     p.variant = settings.getThemeVariant();
     return p;
 }
 
 auto matches(Settings& settings, const ThemePreset& preset, std::optional<Color> accent) -> bool {
-    return settings.getBackgroundColor() == preset.betweenPagesColor &&
-           settings.getPageTemplateSettings().getBackgroundColor() == preset.pageColor &&
-           settings.getBorderColor() == resolvePageBorder(preset, accent) &&
-           settings.getSelectionColor() == preset.selectionMarkerColor &&
+    return std::all_of(COLOR_FIELDS.begin(), COLOR_FIELDS.end(),
+                       [&](const ColorField& f) { return f.get(settings) == resolveColor(f, preset, accent); }) &&
            (preset.palette.empty() || settings.getColorPaletteSetting() == resolvePalettePath(preset)) &&
            (!preset.variant || settings.getThemeVariant() == *preset.variant);
 }

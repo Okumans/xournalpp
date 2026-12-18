@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <array>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -40,8 +41,28 @@ struct ThemePreset {
     /// Light/dark variant to force. std::nullopt: leave the current variant alone.
     std::optional<ThemeVariant> variant;
 
-    bool operator==(const ThemePreset& o) const;
+    bool operator==(const ThemePreset&) const = default;
 };
+
+namespace ThemePresets {
+/**
+ * One color of a preset. Adding a color to presets: add the member to ThemePreset and one row to COLOR_FIELDS.
+ * File format, apply, fromSettings, matches and the settings dialog's widget sync all iterate the table.
+ */
+struct ColorField {
+    std::string_view key;  ///< Key in the preset file
+    Color ThemePreset::* member;
+    Color (*get)(Settings&);
+    void (*set)(Settings&, Color);
+    /// Color button of the settings dialog; nullptr: no widget (the value is carried along unchanged)
+    const char* widgetId;
+    /// Optional "use the system accent instead" flag (member and key in the preset file); nullptr: none
+    bool ThemePreset::* accentMember;
+    std::string_view accentKey;
+};
+
+extern const std::array<ColorField, 4> COLOR_FIELDS;
+}  // namespace ThemePresets
 
 namespace ThemePresets {
 constexpr const char* DARK_ID = "dark";
@@ -54,6 +75,15 @@ std::vector<ThemePreset> builtinPresets();
 std::string serialize(const ThemePreset& preset);
 std::optional<ThemePreset> parse(std::string_view text);
 
+/// Directory of the user presets (~/.config/xournalpp/themes)
+fs::path userPresetDir();
+
+/// Built-in presets, then the user presets of the directory (see loadUserPresets)
+std::vector<ThemePreset> allPresets(const fs::path& dir = userPresetDir());
+
+/// The preset of that name (built-in or user preset)
+std::optional<ThemePreset> findPreset(const std::string& name, const fs::path& dir = userPresetDir());
+
 /// Name -> file name (without directory); stable, unique per name, filesystem-safe
 std::string fileNameFor(const std::string& name);
 
@@ -61,6 +91,9 @@ std::string fileNameFor(const std::string& name);
 std::vector<ThemePreset> loadUserPresets(const fs::path& dir);
 bool saveUserPreset(const fs::path& dir, const ThemePreset& preset);
 bool deleteUserPreset(const fs::path& dir, const std::string& name);
+
+/// Value of the color field given the system accent (if any)
+Color resolveColor(const ColorField& field, const ThemePreset& preset, std::optional<Color> accent);
 
 /// Page border color of the preset given the system accent (if any)
 Color resolvePageBorder(const ThemePreset& preset, std::optional<Color> accent);
@@ -74,6 +107,12 @@ fs::path resolvePalettePath(const ThemePreset& preset);
  * @param applyVariant false: do not change the theme variant (e.g. when following the system)
  */
 void apply(Settings& settings, const ThemePreset& preset, std::optional<Color> accent, bool applyVariant = true);
+
+/// Re-resolve the colors following the system accent only (the system accent changed since the preset was applied)
+void applyAccent(Settings& settings, const ThemePreset& preset, std::optional<Color> accent);
+
+/// Whether any color of the preset follows the system accent
+bool usesAccent(const ThemePreset& preset);
 
 /// Snapshot of the current settings as a (user) preset
 ThemePreset fromSettings(Settings& settings, const std::string& name);

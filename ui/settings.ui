@@ -843,7 +843,23 @@ Illegal characters are replaced with "_"</property>
             <child>
               <object class="AdwSwitchRow" id="cbThemePresetFollowSystem">
                 <property name="title" translatable="yes">Follow the system style</property>
-                <property name="subtitle" translatable="yes">Apply the Dark or Light preset whenever the system switches between dark and light. Requires the theme variant to be &quot;Use system default&quot;.</property>
+                <property name="subtitle" translatable="yes">Apply the presets chosen below whenever the system switches between light and dark. The theme variant stays &quot;Use system default&quot;.</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwComboRow" id="cbThemePresetForLight">
+                <property name="title" translatable="yes">Preset for the light style</property>
+                <property name="model">
+                  <object class="GtkStringList"/>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwComboRow" id="cbThemePresetForDark">
+                <property name="title" translatable="yes">Preset for the dark style</property>
+                <property name="model">
+                  <object class="GtkStringList"/>
+                </property>
               </object>
             </child>
           </object>

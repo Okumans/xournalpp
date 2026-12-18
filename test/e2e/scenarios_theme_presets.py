@@ -12,6 +12,7 @@ ITEM_LIGHT = (880, 331)
 SAVE_BUTTON = (656, 300)
 DELETE_BUTTON = (897, 300)
 FOLLOW_SWITCH = (915, 369)
+FOLLOW_DARK_COMBO = (880, 486)
 
 DARK_BETWEEN = 0xFF1B1B1E
 LIGHT_BETWEEN = 0xFFDCDAD5
@@ -139,12 +140,25 @@ def presets_user(t: T) -> None:
 
 @scenario("dialogs.theme_presets_follow_system", "dialogs")
 def presets_follow(t: T) -> None:
-    """The opt-in switch is saved and off by default."""
+    """The opt-in switch and the presets to follow with are saved; the theme variant stays on the system."""
     t.start()
     install_palettes(t)
     before = open_view(t)
     t.click(*FOLLOW_SWITCH)
     time.sleep(0.4)
+    t.snap("follow-on")
+    t.click(*FOLLOW_DARK_COMBO)
+    time.sleep(0.5)
+    t.snap("dark-style-list")
+    t.click(880, 541)  # "Light"
+    time.sleep(0.5)
+    t.snap("dark-style-chosen")
     close_prefs(t, before)
     t.check(prop(t, "themePresetFollowSystem") == "true", "follow-system is saved when switched on",
             str(prop(t, "themePresetFollowSystem")))
+    t.check(prop(t, "themePresetForDarkStyle") == "light", "the preset for the dark style is saved",
+            str(prop(t, "themePresetForDarkStyle")))
+    t.check(prop(t, "themePresetForLightStyle") == "light", "the preset for the light style defaults to Light",
+            str(prop(t, "themePresetForLightStyle")))
+    t.check(prop(t, "themeVariant") == "useSystem", "following the system keeps the theme variant",
+            str(prop(t, "themeVariant")))

@@ -36,6 +36,8 @@ private:
     void onSelectionChanged();
     void applyToWidgets(const ThemePreset& preset);
     ThemePreset fromWidgets(const std::string& name) const;
+    void rememberStyleChoices();
+    bool followSystem() const;
     void selectCustom();
     void updateButtons();
     void promptName(const std::string& title, const std::string& initial, ThemePreset base);
@@ -49,7 +51,10 @@ private:
     GtkWindow* window;
 
     std::vector<ThemePreset> presets;  ///< built-in first, then user presets; combo index = position + 1
-    std::optional<Color> pendingPageColor;
+    /// The preset last chosen in the list: provides the values that have no widget (e.g. the page color)
+    std::optional<ThemePreset> pending;
+    std::string lightStylePreset;  ///< Presets to apply when following the system (preset names)
+    std::string darkStylePreset;
     std::optional<Color> accent;
     bool updating = false;
 };

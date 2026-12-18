@@ -3045,7 +3045,21 @@ void Control::applyThemePreset(const ThemePreset& preset, bool applyVariant) {
         this->win->getXournal()->onSettingsChanged();
         if (applyVariant) {
             this->win->updateColorscheme();
+            // The accent depends on the (possibly just changed) light/dark style
+            ThemePresets::applyAccent(*this->settings, preset, xoj::theme::systemAccentColor());
+            this->win->getXournal()->onSettingsChanged();
         }
+    }
+}
+
+void Control::refreshThemePresetAccent() {
+    auto preset = ThemePresets::findPreset(this->settings->getThemePresetName());
+    if (!preset || !ThemePresets::usesAccent(*preset)) {
+        return;
+    }
+    ThemePresets::applyAccent(*this->settings, *preset, xoj::theme::systemAccentColor());
+    if (this->win) {
+        this->win->getXournal()->onSettingsChanged();
     }
 }
 

@@ -165,6 +165,8 @@ void Settings::loadDefault() {
     this->themeVariant = THEME_VARIANT_USE_SYSTEM;
     this->themePresetName.clear();
     this->themePresetFollowSystem = false;
+    this->themePresetForLightStyle = "light";
+    this->themePresetForDarkStyle = "dark";
     this->highlightPosition = false;
     this->cursorHighlightColor = 0x80FFFF00;  // Yellow with 50% opacity
     this->cursorHighlightRadius = 30.0;
@@ -552,6 +554,10 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
         this->themePresetName = valueProp.c_str();
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("themePresetFollowSystem")) == 0) {
         this->themePresetFollowSystem = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("themePresetForLightStyle")) == 0) {
+        this->themePresetForLightStyle = valueProp.c_str();
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("themePresetForDarkStyle")) == 0) {
+        this->themePresetForDarkStyle = valueProp.c_str();
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("highlightPosition")) == 0) {
         this->highlightPosition = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("cursorHighlightColor")) == 0) {
@@ -1134,7 +1140,11 @@ void Settings::save() {
     SAVE_STRING_PROP(themePresetName);
     ATTACH_COMMENT("Name of the theme preset applied last (\"dark\", \"light\" or a user preset)");
     SAVE_BOOL_PROP(themePresetFollowSystem);
-    ATTACH_COMMENT("Apply the Dark/Light theme preset when the system switches between dark and light");
+    ATTACH_COMMENT("Apply a theme preset when the system switches between dark and light");
+    SAVE_STRING_PROP(themePresetForLightStyle);
+    ATTACH_COMMENT("Theme preset applied when following the system and the system style is light");
+    SAVE_STRING_PROP(themePresetForDarkStyle);
+    ATTACH_COMMENT("Theme preset applied when following the system and the system style is dark");
 
     SAVE_BOOL_PROP(highlightPosition);
     xmlNode = savePropertyUnsigned("cursorHighlightColor", uint32_t(cursorHighlightColor), root);
@@ -1647,6 +1657,26 @@ void Settings::setThemePresetFollowSystem(bool follow) {
         return;
     }
     this->themePresetFollowSystem = follow;
+    scheduleSave();
+}
+
+auto Settings::getThemePresetForLightStyle() const -> std::string { return this->themePresetForLightStyle; }
+
+void Settings::setThemePresetForLightStyle(const std::string& name) {
+    if (this->themePresetForLightStyle == name) {
+        return;
+    }
+    this->themePresetForLightStyle = name;
+    scheduleSave();
+}
+
+auto Settings::getThemePresetForDarkStyle() const -> std::string { return this->themePresetForDarkStyle; }
+
+void Settings::setThemePresetForDarkStyle(const std::string& name) {
+    if (this->themePresetForDarkStyle == name) {
+        return;
+    }
+    this->themePresetForDarkStyle = name;
     scheduleSave();
 }
 

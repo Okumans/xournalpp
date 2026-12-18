@@ -90,6 +90,7 @@ void themeCallback(GObject*, GParamSpec*, gpointer data) {
     auto* win = static_cast<MainWindow*>(data);
     win->updateColorscheme();
     win->followSystemThemePreset();
+    win->refreshThemePresetAccent();
 }
 
 constexpr gsize MAX_DROP_FILE_BYTES = 64UL * 1024UL * 1024UL;
@@ -365,6 +366,11 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
     g_signal_connect(styleManager, "notify::dark", G_CALLBACK(themeCallback), this);
     g_signal_connect(styleManager, "notify::color-scheme", G_CALLBACK(themeCallback), this);
     g_signal_connect(styleManager, "notify::high-contrast", G_CALLBACK(themeCallback), this);
+#if ADW_CHECK_VERSION(1, 6, 0)
+    if (adw_get_minor_version() >= 6) {  // the property only exists in libadwaita >= 1.6 at run time
+        g_signal_connect(styleManager, "notify::accent-color", G_CALLBACK(themeCallback), this);
+    }
+#endif
 
     updateColorscheme();
 }
@@ -500,19 +506,19 @@ void MainWindow::followSystemThemePreset() {
     if (!settings->isThemePresetFollowSystem() || settings->getThemeVariant() != THEME_VARIANT_USE_SYSTEM) {
         return;
     }
-    const char* wanted = adw_style_manager_get_dark(adw_style_manager_get_default()) ? ThemePresets::DARK_ID :
-                                                                                       ThemePresets::LIGHT_ID;
+    const std::string wanted = adw_style_manager_get_dark(adw_style_manager_get_default()) ?
+                                       settings->getThemePresetForDarkStyle() :
+                                       settings->getThemePresetForLightStyle();
     if (settings->getThemePresetName() == wanted) {
         return;
     }
-    for (const ThemePreset& preset: ThemePresets::builtinPresets()) {
-        if (preset.name == wanted) {
-            // Keep following the system: do not force a variant
-            control->applyThemePreset(preset, false);
-            break;
-        }
+    if (auto preset = ThemePresets::findPreset(wanted)) {
+        // Keep following the system: do not force a variant
+        control->applyThemePreset(*preset, false);
     }
 }
+
+void MainWindow::refreshThemePresetAccent() { control->refreshThemePresetAccent(); }
 
 void MainWindow::updateColorscheme() {
     AdwStyleManager* styleManager = adw_style_manager_get_default();

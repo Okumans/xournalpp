@@ -379,6 +379,8 @@ public:
     void loadPaletteFromSettings();
     /// Apply a theme preset to the settings and refresh whatever shows it (canvas, palette, color scheme)
     void applyThemePreset(const ThemePreset& preset, bool applyVariant);
+    /// The system accent color changed: re-resolve the colors of the applied theme preset that follow it
+    void refreshThemePresetAccent();
 
 protected:
     void setRotationSnapping(bool enable);
