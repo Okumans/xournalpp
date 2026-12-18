@@ -68,6 +68,17 @@ constexpr std::array<CanvasRoleSpec, CANVAS_ROLE_COUNT> CANVAS_ROLES = {{
 }};
 
 constexpr auto indexOf(CanvasRole role) -> size_t { return static_cast<size_t>(role); }
+
+/// specOf() indexes the table by role: the rows must stay in CanvasRole order
+constexpr auto rolesInEnumOrder() -> bool {
+    for (size_t i = 0; i < CANVAS_ROLES.size(); ++i) {
+        if (indexOf(CANVAS_ROLES[i].role) != i) {
+            return false;
+        }
+    }
+    return true;
+}
+static_assert(rolesInEnumOrder(), "CANVAS_ROLES rows must follow the CanvasRole order");
 constexpr auto specOf(CanvasRole role) -> const CanvasRoleSpec& { return CANVAS_ROLES[indexOf(role)]; }
 
 /// A role of a theme preset: a fixed color and whether (and in which tone) the system accent replaces it
