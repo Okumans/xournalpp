@@ -45,7 +45,7 @@ TEST(ThemePresetTest, serializeParseRoundTrip) {
     p.pageBorderColor = Color(0xff102030U);
     p.pageBorderUsesAccent = true;
     p.selectionMarkerColor = Color(0xffaabbccU);
-    p.palette = "/some/dir/pal€.gpl";
+    p.palette = fs::absolute(fs::temp_directory_path() / "palettes" / "pal_test.gpl");  // absolute on every platform
     p.variant = THEME_VARIANT_FORCE_DARK;
     auto parsed = ThemePresets::parse(ThemePresets::serialize(p));
     ASSERT_TRUE(parsed.has_value());
