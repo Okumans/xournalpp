@@ -49,7 +49,8 @@ private:
 
     GdkCursor* getEraserCursor();
     GdkCursor* getHighlighterCursor();
-    GdkCursor* getResizeCursor(double deltaAngle);
+    /// The theme resize cursor (an AVAILABLECURSORS id) for a handle at deltaAngle degrees in the unrotated selection
+    guint resizeCursor(double deltaAngle) const;
 
     GdkCursor* createHighlighterOrPenCursor(double alpha);
     GdkCursor* createCustomDrawDirCursor(int size, bool shift, bool ctrl);

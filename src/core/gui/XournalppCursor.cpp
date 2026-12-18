@@ -16,6 +16,7 @@
 #include "control/zoom/ZoomControl.h"        // for ZoomControl
 #include "gui/EraserCursor.h"
 #include "gui/MainWindow.h"         // for MainWindow
+#include "gui/ResizeCursorAxis.h"   // for nearestResizeAxis
 #include "util/Color.h"             // for argb_to_GdkRGBA, rgb_to_...
 #include "util/GtkUtil.h"           // for cairoSurfaceToGdkTexture
 #include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
@@ -43,8 +44,8 @@ enum AVAILABLECURSORS {
     CRSR_BOTTOM_LEFT_CORNER,
     CRSR_BOTTOM_RIGHT_CORNER,
     CRSR_SB_H_DOUBLE_ARROW,
-    CRSR_EXCHANGE,
-    CRSR_PIRATE,
+    CRSR_RESIZE_NWSE,
+    CRSR_RESIZE_NESW,
     CRSR_SB_V_DOUBLE_ARROW,
     CRSR_ARROW,
     CRSR_BLANK_CURSOR,
@@ -58,7 +59,6 @@ enum AVAILABLECURSORS {
     CRSR_DRAWDIRSHIFT,      // "
     CRSR_DRAWDIRCTRL,       // "
     CRSR_DRAWDIRSHIFTCTRL,  // "
-    CRSR_RESIZE,
     CRSR_ALIAS,
 
     CRSR_END_OF_CURSORS
@@ -90,8 +90,8 @@ XournalppCursor::XournalppCursor(Control* control): control(control) {
 	cssCursors[CRSR_BOTTOM_LEFT_CORNER  ] = 	{"sw-resize", 	""					};
 	cssCursors[CRSR_BOTTOM_RIGHT_CORNER ] = 	{"se-resize", 	""					};
 	cssCursors[CRSR_SB_H_DOUBLE_ARROW   ] = 	{"ew-resize", 	""					};
-	cssCursors[CRSR_EXCHANGE            ] = 	{"exchange", 	"arrow"				};
-	cssCursors[CRSR_PIRATE              ] = 	{"pirate", 		"arrow" 			};
+	cssCursors[CRSR_RESIZE_NWSE         ] = 	{"nwse-resize", 	"se-resize"			};
+	cssCursors[CRSR_RESIZE_NESW         ] = 	{"nesw-resize", 	"ne-resize"			};
 	cssCursors[CRSR_SB_V_DOUBLE_ARROW   ] = 	{"ns-resize", 	""					};
 	cssCursors[CRSR_ARROW               ] = 	{"default", 	""					};
 	cssCursors[CRSR_BLANK_CURSOR        ] = 	{"none", 		""					};
@@ -105,15 +105,9 @@ XournalppCursor::XournalppCursor(Control* control): control(control) {
 	cssCursors[CRSR_DRAWDIRSHIFT        ] = 	{"",""};			// "
 	cssCursors[CRSR_DRAWDIRCTRL         ] = 	{"",""};			// "
 	cssCursors[CRSR_DRAWDIRSHIFTCTRL    ] = 	{"",""};			// "
-    cssCursors[CRSR_RESIZE              ] =     {"",""};            // "
     cssCursors[CRSR_ALIAS               ] =     {"alias", ""};
 };
 // clang-format on
-
-constexpr auto RESIZE_CURSOR_SIZE = 16;
-constexpr auto DELTA_ANGLE_ARROW_HEAD = M_PI / 6.0;
-constexpr auto LENGTH_ARROW_HEAD = 0.7;
-constexpr auto RESIZE_CURSOR_HASH_PRECISION = 1000;
 
 
 XournalppCursor::~XournalppCursor() = default;
@@ -281,28 +275,29 @@ void XournalppCursor::updateCursor() {
                 case CURSOR_SELECTION_TOP_LEFT:
                     [[fallthrough]];
                 case CURSOR_SELECTION_BOTTOM_RIGHT:
-                    cursor = getResizeCursor(45);
+                    setCursor(resizeCursor(45));
                     break;
                 case CURSOR_SELECTION_TOP_RIGHT:
                     [[fallthrough]];
                 case CURSOR_SELECTION_BOTTOM_LEFT:
-                    cursor = getResizeCursor(135);
+                    setCursor(resizeCursor(135));
                     break;
                 case CURSOR_SELECTION_LEFT:
                     [[fallthrough]];
                 case CURSOR_SELECTION_RIGHT:
-                    cursor = getResizeCursor(180);
+                    setCursor(resizeCursor(180));
                     break;
                 case CURSOR_SELECTION_TOP:
                     [[fallthrough]];
                 case CURSOR_SELECTION_BOTTOM:
-                    cursor = getResizeCursor(90);
+                    setCursor(resizeCursor(90));
                     break;
                 case CURSOR_SELECTION_ROTATE:
-                    setCursor(CRSR_EXCHANGE);
+                    // No standard "rotate" cursor: the theme's grab hand, drawn by the compositor like every other
+                    setCursor(this->mouseDown ? CRSR_GRABBING : CRSR_GRAB);
                     break;
                 case CURSOR_SELECTION_DELETE:
-                    setCursor(CRSR_PIRATE);
+                    setCursor(CRSR_HAND2);
                     break;
                 default:
                     break;
@@ -374,46 +369,23 @@ void XournalppCursor::updateCursor() {
     }
 }
 
-auto XournalppCursor::getResizeCursor(double deltaAngle) -> GdkCursor* {
+auto XournalppCursor::resizeCursor(double deltaAngle) const -> guint {
+    // Theme cursors only (the compositor draws them at the user's size and style): the closest of the four resize axes
+    // to the handle's direction on screen, after the selection's rotation and mirroring
     if (this->mirror) {
         deltaAngle = -deltaAngle;
     }
-    gulong flavour = static_cast<gulong>(RESIZE_CURSOR_HASH_PRECISION * fmod(angle + deltaAngle, 180.0));
-    if (CRSR_RESIZE == this->currentCursor && flavour == this->currentCursorFlavour) {
-        return nullptr;
+    switch (xoj::cursor::nearestResizeAxis(this->angle + deltaAngle)) {
+        case xoj::cursor::ResizeAxis::EW:
+            return CRSR_SB_H_DOUBLE_ARROW;
+        case xoj::cursor::ResizeAxis::NWSE:
+            return CRSR_RESIZE_NWSE;
+        case xoj::cursor::ResizeAxis::NS:
+            return CRSR_SB_V_DOUBLE_ARROW;
+        case xoj::cursor::ResizeAxis::NESW:
+            return CRSR_RESIZE_NESW;
     }
-    this->currentCursor = CRSR_RESIZE;
-    this->currentCursorFlavour = flavour;
-
-    double a = (this->angle + deltaAngle) * M_PI / 180;
-    cairo_surface_t* crCursor = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, RESIZE_CURSOR_SIZE, RESIZE_CURSOR_SIZE);
-    cairo_t* cr = cairo_create(crCursor);
-    cairo_set_source_rgba(cr, 0.1, 0.1, 0.1, 1);
-    cairo_translate(cr, RESIZE_CURSOR_SIZE / 2, RESIZE_CURSOR_SIZE / 2);
-    cairo_scale(cr, RESIZE_CURSOR_SIZE / 2, RESIZE_CURSOR_SIZE / 2);
-    cairo_set_line_width(cr, 0.2);
-    // draw double headed arrow rotated accordingly
-    cairo_move_to(cr, cos(a), sin(a));
-    cairo_line_to(cr, -cos(a), -sin(a));
-    cairo_stroke(cr);
-    // head and tail
-    for (auto s: {-1, 1}) {
-        cairo_move_to(cr, s * cos(a), s * sin(a));
-        cairo_rel_line_to(cr, s * cos(a + M_PI + DELTA_ANGLE_ARROW_HEAD) * LENGTH_ARROW_HEAD,
-                          s * sin(a + M_PI + DELTA_ANGLE_ARROW_HEAD) * LENGTH_ARROW_HEAD);
-        cairo_move_to(cr, s * cos(a), s * sin(a));
-        cairo_rel_line_to(cr, s * cos(a + M_PI - DELTA_ANGLE_ARROW_HEAD) * LENGTH_ARROW_HEAD,
-                          s * sin(a + M_PI - DELTA_ANGLE_ARROW_HEAD) * LENGTH_ARROW_HEAD);
-        cairo_stroke(cr);
-    }
-
-    cairo_destroy(cr);
-    auto texture = xoj::util::gtk::cairoSurfaceToGdkTexture(crCursor);
-    cairo_surface_destroy(crCursor);
-    if (!texture) {
-        return nullptr;
-    }
-    return gdk_cursor_new_from_texture(texture.get(), RESIZE_CURSOR_SIZE / 2, RESIZE_CURSOR_SIZE / 2, nullptr);
+    return CRSR_DEFAULT;
 }
 
 auto XournalppCursor::getEraserCursor() -> GdkCursor* {
