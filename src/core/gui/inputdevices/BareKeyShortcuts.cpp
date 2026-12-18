@@ -77,14 +77,14 @@ constexpr Entry shapeKey(guint keyval, const char* label, const char* descriptio
 /// A key that activates a parameterless window action (navigation, undo, search...).
 constexpr Entry actionKey(guint keyval, const char* label, const char* description, const char* action,
                           bool allowShift = false, bool requireShift = false) {
-    return {Kind::BARE, label,  description, GROUP_NAVIGATION, action, NO_TARGET, {KeySpan{keyval, keyval}},
-            allowShift, true,   runAction,   requireShift};
+    return {Kind::BARE, label, description, GROUP_NAVIGATION, action, NO_TARGET, {KeySpan{keyval, keyval}},
+            allowShift, true,  runAction,   requireShift};
 }
 
 /// The same tool key but only with Shift held (Shift+I for Image next to I for Text).
 constexpr Entry shiftedToolKey(guint keyval, const char* label, const char* description, ToolType tool) {
     return {Kind::BARE, label, description, GROUP_TOOLS, "win.select-tool", tool, {KeySpan{keyval, keyval}},
-            false,      true,  runTool, true};
+            false,      true,  runTool,     true};
 }
 
 constexpr Entry registry[] = {

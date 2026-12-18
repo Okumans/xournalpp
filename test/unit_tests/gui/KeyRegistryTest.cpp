@@ -133,7 +133,7 @@ TEST(KeyRegistry, everyPaletteHintComesFromABareKeyEntry) {
             // T is an alias of I without a palette hint of its own.
             const auto hint = xoj::keys::bareKeyFor(b.action, target);
             EXPECT_EQ(hint, std::string_view(b.keyLabel) == "T" ? std::optional<std::string>("I") :
-                                    std::optional<std::string>(b.keyLabel));
+                                                                  std::optional<std::string>(b.keyLabel));
             g_variant_unref(target);
         }
     }
