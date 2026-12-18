@@ -142,6 +142,13 @@ jobs:
             cage -- sh -c './test/test-gtk-integration; echo $? > gtk-integration.rc'
           exit "$(cat gtk-integration.rc)"
         working-directory: ${{github.workspace}}/build
+      - name: 'Run gtk-integration tests (X11)'
+        # Same suite as an X11 client under xvfb: the X11 backend takes different paths (e.g. window handle export).
+        if: always() && steps.build-test.outcome == 'success'
+        run: |
+          sudo apt-get install -y xvfb
+          GDK_BACKEND=x11 CI=true xvfb-run -a ./test/test-gtk-integration
+        working-directory: ${{github.workspace}}/build
       - name: 'Run display-dependent unit tests'
         # These tests skip themselves without a GTK display, so the plain test-units runs above never exercise them.
         if: always() && steps.build-test.outcome == 'success'
