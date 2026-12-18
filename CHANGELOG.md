@@ -2,6 +2,22 @@
 
 ## 1.3.8+dev (Unreleased)
 
+Changes of the Okumans/xournalpp fork:
+
+* Port to GTK 4.10+ and Libadwaita 1.4+ with a keyboard-first interface: tools
+  in the header bar, a command palette (`Ctrl+K`), a searchable shortcut sheet
+  and a status line (#151)
+* CI and nightly releases for GNU/Linux (AppImage, `.deb`, `.tar.gz`) and
+  Windows (installer, portable), x86_64 and ARM64 (#157)
+* Redesigned floating color palette: vector swatches, an accent ring on the
+  chosen color and a hue-ring custom-color button (#159)
+* The ToolShortcuts plugin's keys are built in (`I` text, `Shift+I` image,
+  `Shift+J`/`Shift+K` pages, `:` go to page, `U` undo, `/` search, `Ctrl+R`
+  redo); `Esc` with nothing to dismiss returns to the default tool, and Smart
+  Select is the default tool of a fresh configuration (#160)
+* Theme presets in Preferences: built-in Dark and Light, user presets, and an
+  optional switch that follows the system style (#158)
+
 ## 1.3.8
 
 * Fix QPDF export when background PDF has a CropBox (#7701)

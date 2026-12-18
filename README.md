@@ -1,7 +1,7 @@
 # <img src="ui/pixmaps/com.github.xournalpp.xournalpp.svg" align="left" width="100" height="100">  <br> Xournal++
 
 
-[![Build Status](https://dev.azure.com/xournalpp/xournalpp/_apis/build/status/CI?branchName=master)](https://dev.azure.com/xournalpp/xournalpp/_build/latest?definitionId=1&branchName=master)
+[![Build](https://github.com/Okumans/xournalpp/actions/workflows/continuous-integration.yml/badge.svg?branch=dev)](https://github.com/Okumans/xournalpp/actions/workflows/continuous-integration.yml)
 
 ## About this fork
 
@@ -11,9 +11,11 @@ documentation while focusing on a simpler, keyboard-first interface,
 quality-of-life improvements for writing and text editing,
 rich-text formatting, and consistent PDF annotations, with a smaller PDF
 page-loading performance improvement. This fork is not an official Xournal++
-release; use the upstream
-[Releases](https://github.com/xournalpp/xournalpp/releases) page for stable
-versions.
+release: for stable versions use the upstream
+[Releases](https://github.com/xournalpp/xournalpp/releases) page. Builds of this
+fork are published as its [nightly
+release](https://github.com/Okumans/xournalpp/releases/tag/nightly) (see
+[Builds of this fork](#builds-of-this-fork)).
 
 ### Fork-specific improvements
 
@@ -25,6 +27,13 @@ Compared with the upstream `master` branch, this fork currently includes:
 - A keyboard-first interface: the tools live in the header bar, every command is
   one `Ctrl+K` away, and no shortcut needs a function key (see
   [Keyboard-first interface](#keyboard-first-interface)).
+- A floating color palette drawn as crisp vector swatches: the chosen color is
+  ringed in the accent color, and the custom-color button shows the current ink
+  inside a hue ring.
+- Theme presets in Preferences: Dark and Light are built in, and you can save
+  your own. A preset sets the canvas and page colors, the page border, the
+  color palette and the light/dark variant in one step, and can follow the
+  system style (see [Theme presets](#theme-presets)).
 - Keyboard-first tool, page-navigation, undo/redo, and search shortcuts that
   are handled by the canvas without stealing one-letter shortcuts while typing
   in a text object.
@@ -81,7 +90,8 @@ Compared with the upstream `master` branch, this fork currently includes:
 - **One bar.** Undo and redo, the tool strip, then search, sidebar and the main
   menu (☰) share the header bar. With the Text tool, the size dots turn into
   the font (click to pick a family) with − and + for the size. The colors
-  float in a small card over the canvas. The status line shows the file name (with `•` when unsaved), the
+  float in a small card over the canvas; the chosen color is ringed in the
+  accent color. The status line shows the file name (with `•` when unsaved), the
   current tool, color and size, a hint for what you are doing, and the page,
   layer and zoom. Click the page counter to jump to a page.
 - **Command palette (`Ctrl+K`).** Type any part of a command name; loose
@@ -176,6 +186,35 @@ While editing text, use `Ctrl+U` for underline, `Ctrl+Shift+K` for strikethrough
 `Ctrl+=` and `Ctrl+-` shortcuts continue to adjust font size. The commands are
 also available from the Tools menu and the command palette. These edits are undoable through
 the normal text-edit history.
+
+### Theme presets
+
+<img src="readme/keyboard-ui-dark.png" width=49% title="The Dark preset"/> <img src="readme/theme-presets.png" width=49% title="Theme presets in Preferences"/>
+
+*Preferences › View › Theme preset* sets the look of the canvas in one step:
+
+| | Dark | Light |
+| --- | --- | --- |
+| Between pages | `#1b1b1e` (Adwaita's dark window color, a step darker) | `#dcdad5` (as before) |
+| New pages | `#2e3440` | white |
+| Page border | system accent color, else `#99c1f1` | system accent color, else `#3584e4` |
+| Color palette | `xournalpp-dark.gpl`, inks that read on dark pages | `xournal.gpl` (the default) |
+| Light/dark variant | dark | light |
+
+- Every value stays editable on its own; changing one shows the preset as
+  *Custom*.
+- *Save current…* stores the current look as a preset of your own, and
+  *Duplicate…* copies any preset. Your presets are files in
+  `~/.config/xournalpp/themes/` and can be deleted; the built-in ones cannot.
+- *Follow the system style* applies the preset chosen for the light style or
+  for the dark style whenever the system switches, and once at start-up. Any
+  preset, including your own, can be chosen for either style.
+- The page border follows the system accent color when libadwaita 1.6 or newer
+  reports one, and updates when you change it.
+- The page color applies to new pages and new documents; existing pages keep
+  their background. Tool colors are not part of a preset, so after switching
+  to Dark pick a light ink for text and pens (key `1` selects the first color
+  of the dark palette).
 
 <img src="readme/main.png" width=550px% title="Xournal++ on GNU/Linux"/>
 
@@ -276,6 +315,18 @@ Multiple page background, easy selectable on the toolbar
 Check out the [website](https://xournalpp.github.io/guide/overview/) for a detailed user guide.
 
 ## Installing
+
+### Builds of this fork
+
+The fork's [nightly release](https://github.com/Okumans/xournalpp/releases/tag/nightly)
+is rebuilt every night from its `master` branch, for x86_64 and ARM64:
+
+- GNU/Linux: an AppImage (with `.zsync` for updates), a `.deb` built on
+  Ubuntu 24.04, and a binary `.tar.gz`
+- Windows: an installer and a portable `.zip`
+
+There are no macOS builds of this fork yet. The rest of this section is about
+the upstream releases.
 
 The official releases of Xournal++ can be found on the
 [Releases](https://github.com/xournalpp/xournalpp/releases) page. We provide
