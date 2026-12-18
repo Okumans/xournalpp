@@ -12,6 +12,7 @@
 
 #include <cairo.h>  // for cairo_t
 
+#include "control/settings/CanvasColors.h"
 #include "util/Color.h"
 #include "util/DispatchPool.h"  // for Listener
 #include "view/overlays/OverlayView.h"
@@ -52,6 +53,6 @@ private:
 
 public:
     // Opacity of the background
-    static constexpr double SELECTION_OPACITY = 0.3;
+    static constexpr double SELECTION_OPACITY = CanvasColors::fillAlpha(CanvasRole::Selection);
 };
 };  // namespace xoj::view

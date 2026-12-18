@@ -64,9 +64,9 @@ auto isValidPresetName(const std::string& name) -> bool {
 /// The colors a preset resolves to right now become fixed values (for copies that outlive the system accent)
 void bakeAccent(ThemePreset& preset, std::optional<Color> accent) {
     for (const ThemePresets::ColorField& f: ThemePresets::COLOR_FIELDS) {
-        preset.*f.member = ThemePresets::resolveColor(f, preset, accent);
-        if (f.accentMember) {
-            preset.*f.accentMember = AccentRule{};
+        f.value(preset) = ThemePresets::resolveColor(f, preset, accent);
+        if (AccentRule* rule = f.accent(preset)) {
+            *rule = AccentRule{};
         }
     }
 }
@@ -283,10 +283,12 @@ auto SettingsDialogThemePresets::fromWidgets(const std::string& name) const -> T
     p.builtin = false;
     for (const ThemePresets::ColorField& f: ThemePresets::COLOR_FIELDS) {
         if (f.widgetId) {
-            p.*f.member = buttonColor(builder.get(f.widgetId));  // already resolved: no accent flag
-            if (f.accentMember) {
-                p.*f.accentMember = AccentRule{};
-            }
+            f.value(p) = buttonColor(builder.get(f.widgetId));  // already resolved: no accent flag
+        } else {
+            f.value(p) = ThemePresets::resolveColor(f, p, accent);  // carried along: the current system accent
+        }
+        if (AccentRule* rule = f.accent(p)) {
+            *rule = AccentRule{};
         }
     }
     p.palette = paletteTab.getSelectedPalette().value_or(settings->getColorPaletteSetting());
@@ -359,7 +361,7 @@ void SettingsDialogThemePresets::save() {
     if (pending) {
         for (const ThemePresets::ColorField& f: ThemePresets::COLOR_FIELDS) {
             if (!f.widgetId) {
-                f.set(*settings, (*pending).*f.member);
+                f.set(*settings, ThemePresets::resolveColor(f, *pending, accent));
             }
         }
     }

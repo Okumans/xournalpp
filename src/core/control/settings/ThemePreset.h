@@ -14,22 +14,13 @@
 #include <string_view>
 #include <vector>
 
+#include "control/settings/CanvasColors.h"
 #include "control/settings/SettingsEnums.h"  // for ThemeVariant
 #include "util/Color.h"
 
 #include "filesystem.h"
 
 class Settings;
-
-/// How a preset color follows the system accent color
-struct AccentRule {
-    /// Use the system accent color when the platform exposes one (else the preset's fixed color)
-    bool use = false;
-    /// Tone of the accent, -100..100 (see Util::shade): -20 = 20% darker, 30 = 30% lighter
-    int shade = 0;
-
-    bool operator==(const AccentRule&) const = default;
-};
 
 struct ThemePreset {
     /// Identifier. For built-in presets: "dark" or "light" (translated by the UI). For user presets: the user's name.
@@ -40,39 +31,45 @@ struct ThemePreset {
     Color betweenPagesColor;
     /// Background color of new pages (page template)
     Color pageColor;
-    /// Settings::selectionBorderColor; used when the system accent is not wanted or not available
-    Color pageBorderColor;
-    /// Whether (and in which tone) the page border follows the system accent
-    AccentRule pageBorderAccent;
-    /// Settings::selectionMarkerColor
-    Color selectionMarkerColor;
+    /// The canvas colors (page border, selection, ...): the fixed color and the accent rule of each CanvasRole
+    std::array<RoleColor, CANVAS_ROLE_COUNT> canvas;
     /// Palette file: a file name in the built-in palette directory, or an absolute path
     fs::path palette;
     /// Light/dark variant to force. std::nullopt: leave the current variant alone.
     std::optional<ThemeVariant> variant;
+
+    auto role(CanvasRole r) -> RoleColor& { return canvas[indexOf(r)]; }
+    auto role(CanvasRole r) const -> const RoleColor& { return canvas[indexOf(r)]; }
 
     bool operator==(const ThemePreset&) const = default;
 };
 
 namespace ThemePresets {
 /**
- * One color of a preset. Adding a color to presets: add the member to ThemePreset and one row to COLOR_FIELDS.
- * File format, apply, fromSettings, matches and the settings dialog's widget sync all iterate the table.
+ * One color of a preset: betweenPages, pageColor and one row per CanvasRole (generated from CANVAS_ROLES, so a new
+ * role needs no row here). File format, apply, fromSettings, matches and the settings dialog's widget sync all
+ * iterate the table.
  */
 struct ColorField {
-    std::string_view key;  ///< Key in the preset file
-    Color ThemePreset::* member;
-    Color (*get)(Settings&);
-    void (*set)(Settings&, Color);
+    std::string key;                 ///< Key in the preset file
+    std::optional<CanvasRole> role;  ///< nullopt: betweenPages or pageColor
+    Color ThemePreset::* member;     ///< The color when there is no role
     /// Color button of the settings dialog; nullptr: no widget (the value is carried along unchanged)
     const char* widgetId;
-    /// Optional accent rule (member and keys in the preset file); nullptr: the color never follows the accent
-    AccentRule ThemePreset::* accentMember;
-    std::string_view accentKey;       ///< key=true|false: AccentRule::use
-    std::string_view accentShadeKey;  ///< key=<percent>: AccentRule::shade
+    std::string accentKey;       ///< key=true|false: AccentRule::use (empty: the color never follows the accent)
+    std::string accentShadeKey;  ///< key=<percent>: AccentRule::shade
+
+    bool followsAccent() const { return !accentKey.empty(); }
+    Color& value(ThemePreset& preset) const;
+    const Color& value(const ThemePreset& preset) const;
+    /// nullptr when the color never follows the accent
+    AccentRule* accent(ThemePreset& preset) const;
+    const AccentRule* accent(const ThemePreset& preset) const;
+    Color get(Settings& settings) const;
+    void set(Settings& settings, Color color) const;
 };
 
-extern const std::array<ColorField, 4> COLOR_FIELDS;
+extern const std::vector<ColorField> COLOR_FIELDS;
 }  // namespace ThemePresets
 
 namespace ThemePresets {
@@ -106,8 +103,8 @@ bool deleteUserPreset(const fs::path& dir, const std::string& name);
 /// Value of the color field given the system accent (if any)
 Color resolveColor(const ColorField& field, const ThemePreset& preset, std::optional<Color> accent);
 
-/// Page border color of the preset given the system accent (if any)
-Color resolvePageBorder(const ThemePreset& preset, std::optional<Color> accent);
+/// Color of the canvas role in the preset given the system accent (if any)
+Color resolveRole(const ThemePreset& preset, CanvasRole role, std::optional<Color> accent);
 
 /// The palette path (absolute) of the preset
 fs::path resolvePalettePath(const ThemePreset& preset);

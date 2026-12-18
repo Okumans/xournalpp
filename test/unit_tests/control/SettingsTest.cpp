@@ -74,7 +74,8 @@ TEST(SettingsTest, testReadWrite) {
         EXPECT_EQ(settings.getStabilizerDrag(), loaded.getStabilizerDrag());                                // double
         EXPECT_EQ(settings.getCursorHighlightBorderWidth(), loaded.getCursorHighlightBorderWidth());        // double
         EXPECT_EQ(settings.getBackgroundColor(), loaded.getBackgroundColor());                              // Color
-        EXPECT_EQ(settings.getActiveSelectionColor(), loaded.getActiveSelectionColor());                    // Color
+        EXPECT_EQ(settings.getCanvasColor(CanvasRole::SearchHitActive),
+                  loaded.getCanvasColor(CanvasRole::SearchHitActive));                                      // Color
         EXPECT_EQ(settings.getColorPaletteSetting(), loaded.getColorPaletteSetting());                      // path
         EXPECT_EQ(settings.getLastOpenPath(), loaded.getLastOpenPath());                                    // path
         EXPECT_EQ(settings.getEraserVisibility(), loaded.getEraserVisibility());                            // enum

@@ -30,6 +30,7 @@
 #include "util/Color.h"                          // for Color
 #include "util/raii/GSourceURef.h"               // for GSourceURef
 
+#include "CanvasColors.h"          // for CanvasRole
 #include "LatexSettings.h"         // for LatexSettings
 #include "PageTemplateSettings.h"  // for PageTemplateSettings
 #include "RecolorParameters.h"     // for RecolorParameters
@@ -402,17 +403,12 @@ public:
 
     void setViewMode(ViewModeId mode, ViewMode ViewMode);
 
-    Color getBorderColor() const;
-    void setBorderColor(Color color);
-
-    Color getSelectionColor() const;
-    void setSelectionColor(Color color);
+    /// The color of a canvas role, resolved (see CanvasColors.h, ThemePresets::apply)
+    Color getCanvasColor(CanvasRole role) const;
+    void setCanvasColor(CanvasRole role, Color color);
 
     Color getBackgroundColor() const;
     void setBackgroundColor(Color color);
-
-    Color getActiveSelectionColor() const;
-    void setActiveSelectionColor(Color color);
 
     const RecolorParameters& getRecolorParameters() const;
     void setRecolorParameters(RecolorParameters&& recolorParameters);
@@ -1019,21 +1015,8 @@ private:
      */
     double touchZoomStartThreshold{};
 
-    /**
-     * The color to draw borders on selected elements
-     * (Page, insert image selection etc.)
-     */
-    Color selectionBorderColor{};
-
-    /**
-     * Color for Text selection, Stroke selection etc.
-     */
-    Color selectionMarkerColor{};
-
-    /**
-     * Color for active selection.
-     */
-    Color activeSelectionColor{};
+    /// Resolved colors of the canvas roles, indexed by CanvasRole
+    std::array<Color, CANVAS_ROLE_COUNT> canvasColors{};
 
     /**
      * The color for Xournal page background

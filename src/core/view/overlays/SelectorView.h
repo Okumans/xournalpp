@@ -10,6 +10,7 @@
  */
 #pragma once
 
+#include "control/settings/CanvasColors.h"
 #include "util/Color.h"
 #include "util/DispatchPool.h"
 
@@ -46,6 +47,6 @@ private:
     Color selectorColor;
 
     static constexpr double BORDER_WIDTH_IN_PIXELS = 1;
-    static constexpr double FILLING_OPACITY = 0.3;
+    static constexpr double FILLING_OPACITY = CanvasColors::fillAlpha(CanvasRole::Selection);
 };
 };  // namespace xoj::view
