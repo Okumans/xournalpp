@@ -57,3 +57,42 @@ TEST(TileSnap, neighbouringTilesAbutWithoutGapOrOverlap) {
         }
     }
 }
+
+TEST(TileSnap, edgesAreOnTheSurfaceGridWhenTheWidgetIsOffset) {
+    // A widget at an integer logical position can start between two device pixels on a fractional scale: the canvas
+    // below a 54 px header bar starts at device pixel 67.5 on a 1.25 surface. Its tiles must snap to the surface's
+    // grid, not to one that starts at the widget's origin.
+    for (double scale: {1.0, 1.25, 1.5, 1.75, 2.0}) {
+        for (double offset: {0.0, 54.0, 101.0, 253.0}) {
+            for (double v: {0.0, 0.3, 17.49, 256.0, 590.5, 1234.567}) {
+                const double snapped = xoj::view::snapToDevicePixel(v, scale, offset);
+                const double device = (snapped + offset) * scale;
+                EXPECT_NEAR(device, std::round(device), 1e-6) << "scale " << scale << " offset " << offset;
+                EXPECT_LE(std::abs(snapped - v), 0.5 / scale + 1e-9);
+            }
+        }
+    }
+    // The widget-relative grid (no offset) is off by half a device pixel there: every tile edge would be antialiased
+    const double unaware = xoj::view::snapToDevicePixel(256.0, 1.25);
+    const double device = (unaware + 54.0) * 1.25;
+    EXPECT_NEAR(device - std::floor(device), 0.5, 1e-9);
+}
+
+TEST(TileSnap, offsetGridKeepsNeighboursAbutting) {
+    const xoj::view::DeviceGrid grid{1.25, 0.0, 54.0};
+    const double devToLogical = 1.0 / 2.0;  // a buffer rendered at the widget scale factor (2) shown at 1.25
+    double prevBottom = 0;
+    for (int py = 0; py < 4000; py += 512) {
+        const auto r = xoj::view::snapTileRect(3.7, -12.3 + py * devToLogical, 256, 512 * devToLogical, grid);
+        EXPECT_GT(r.height, 0.0);
+        if (py) {
+            // Both edges come from the same snapped value: only floating point noise of y + (y1 - y) remains
+            EXPECT_NEAR(prevBottom, r.y, 1e-9) << "py " << py;
+        }
+        const double top = (r.y + grid.offsetY) * grid.scale;
+        const double bottom = (r.y + r.height + grid.offsetY) * grid.scale;
+        EXPECT_NEAR(top, std::round(top), 1e-6);
+        EXPECT_NEAR(bottom, std::round(bottom), 1e-6);
+        prevBottom = r.y + r.height;
+    }
+}

@@ -1921,7 +1921,6 @@ bool XojPageView::syncAndCollectTextureTiles(double zoom, int dpiScale, std::vec
     const double bufZoom = this->buffer.getZoom();
     const int bufDpiScale = std::max(1, static_cast<int>(std::lround(this->buffer.getDpiScale())));
     info.hasBuffer = true;
-    info.bufferDpiScale = bufDpiScale;
     info.scaledPreview = (bufZoom != zoom || this->buffer.getDpiScale() != static_cast<double>(dpiScale));
 
     const int tileDevSize = std::max(bufDpiScale, (512 / bufDpiScale) * bufDpiScale);

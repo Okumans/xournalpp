@@ -16,6 +16,8 @@
  *   type TEXT...   type TEXT (rest of the line); each char via "k"
  *   sync           wl_display_roundtrip
  *   sleep MS       wait MS milliseconds (processing wayland events meanwhile)
+ *   output W H S   give every output a W x H device pixel mode and scale S (e.g. 2560 1440 2 keeps a 1280x720 logical
+ *                  layout at HiDPI), via zwlr_output_manager_v1. Answers "err ..." if the compositor refuses.
  *   quit
  */
 #define _GNU_SOURCE
@@ -32,6 +34,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include "virtual-keyboard-unstable-v1-client-protocol.h"
+#include "wlr-output-management-unstable-v1-client-protocol.h"
 #include "wlr-virtual-pointer-unstable-v1-client-protocol.h"
 
 static struct wl_display* display;
@@ -41,6 +44,15 @@ static struct zwp_virtual_keyboard_manager_v1* kmgr;
 static struct zwlr_virtual_pointer_v1* ptr;
 static struct zwp_virtual_keyboard_v1* kbd;
 static uint32_t ext_w = 1280, ext_h = 720;
+
+/* Output configuration (zwlr_output_manager_v1, version 1) */
+#define MAX_HEADS 8
+static struct zwlr_output_manager_v1* omgr;
+static struct zwlr_output_head_v1* heads[MAX_HEADS];
+static int nheads;
+static uint32_t omgr_serial;
+static int omgr_done;
+static int config_result; /* 0 pending, 1 succeeded, -1 failed, -2 cancelled */
 
 static struct xkb_context* xctx;
 static struct xkb_keymap* xmap;
@@ -54,10 +66,84 @@ static void reg_global(void* data, struct wl_registry* r, uint32_t name, const c
         pmgr = wl_registry_bind(r, name, &zwlr_virtual_pointer_manager_v1_interface, ver < 2 ? ver : 2);
     } else if (!strcmp(iface, zwp_virtual_keyboard_manager_v1_interface.name)) {
         kmgr = wl_registry_bind(r, name, &zwp_virtual_keyboard_manager_v1_interface, 1);
+    } else if (!strcmp(iface, zwlr_output_manager_v1_interface.name)) {
+        omgr = wl_registry_bind(r, name, &zwlr_output_manager_v1_interface, 1);
     }
 }
 static void reg_remove(void* d, struct wl_registry* r, uint32_t n) {}
 static const struct wl_registry_listener reg_listener = {reg_global, reg_remove};
+
+static void head_name(void* d, struct zwlr_output_head_v1* h, const char* n) {}
+static void head_description(void* d, struct zwlr_output_head_v1* h, const char* n) {}
+static void head_physical_size(void* d, struct zwlr_output_head_v1* h, int32_t w, int32_t hh) {}
+static void head_mode(void* d, struct zwlr_output_head_v1* h, struct zwlr_output_mode_v1* m) {}
+static void head_enabled(void* d, struct zwlr_output_head_v1* h, int32_t e) {}
+static void head_current_mode(void* d, struct zwlr_output_head_v1* h, struct zwlr_output_mode_v1* m) {}
+static void head_position(void* d, struct zwlr_output_head_v1* h, int32_t x, int32_t y) {}
+static void head_transform(void* d, struct zwlr_output_head_v1* h, int32_t t) {}
+static void head_scale(void* d, struct zwlr_output_head_v1* h, wl_fixed_t s) {}
+static void head_finished(void* d, struct zwlr_output_head_v1* h) {
+    for (int i = 0; i < nheads; i++) {
+        if (heads[i] == h) {
+            heads[i] = heads[--nheads];
+            break;
+        }
+    }
+    zwlr_output_head_v1_destroy(h);
+}
+/* Bound at version 1: the later events (make, model...) are never sent */
+static const struct zwlr_output_head_v1_listener head_listener = {
+        .name = head_name,
+        .description = head_description,
+        .physical_size = head_physical_size,
+        .mode = head_mode,
+        .enabled = head_enabled,
+        .current_mode = head_current_mode,
+        .position = head_position,
+        .transform = head_transform,
+        .scale = head_scale,
+        .finished = head_finished,
+};
+
+static void omgr_head(void* d, struct zwlr_output_manager_v1* m, struct zwlr_output_head_v1* h) {
+    zwlr_output_head_v1_add_listener(h, &head_listener, NULL);
+    if (nheads < MAX_HEADS)
+        heads[nheads++] = h;
+}
+static void omgr_done_ev(void* d, struct zwlr_output_manager_v1* m, uint32_t serial) {
+    omgr_serial = serial;
+    omgr_done = 1;
+}
+static void omgr_finished(void* d, struct zwlr_output_manager_v1* m) {}
+static const struct zwlr_output_manager_v1_listener omgr_listener = {omgr_head, omgr_done_ev, omgr_finished};
+
+static void cfg_succeeded(void* d, struct zwlr_output_configuration_v1* c) { config_result = 1; }
+static void cfg_failed(void* d, struct zwlr_output_configuration_v1* c) { config_result = -1; }
+static void cfg_cancelled(void* d, struct zwlr_output_configuration_v1* c) { config_result = -2; }
+static const struct zwlr_output_configuration_v1_listener cfg_listener = {cfg_succeeded, cfg_failed, cfg_cancelled};
+
+/* Apply a W x H custom mode and a scale to every output. 0 on success. */
+static int configure_outputs(int w, int h, double scale) {
+    if (!omgr)
+        return -3;
+    wl_display_roundtrip(display);
+    if (!omgr_done || nheads == 0)
+        return -4;
+    struct zwlr_output_configuration_v1* cfg = zwlr_output_manager_v1_create_configuration(omgr, omgr_serial);
+    zwlr_output_configuration_v1_add_listener(cfg, &cfg_listener, NULL);
+    for (int i = 0; i < nheads; i++) {
+        struct zwlr_output_configuration_head_v1* ch = zwlr_output_configuration_v1_enable_head(cfg, heads[i]);
+        zwlr_output_configuration_head_v1_set_custom_mode(ch, w, h, 0);
+        zwlr_output_configuration_head_v1_set_scale(ch, wl_fixed_from_double(scale));
+    }
+    config_result = 0;
+    zwlr_output_configuration_v1_apply(cfg);
+    while (config_result == 0 && wl_display_dispatch(display) >= 0) {
+    }
+    zwlr_output_configuration_v1_destroy(cfg);
+    wl_display_roundtrip(display);
+    return config_result == 1 ? 0 : config_result;
+}
 
 static uint32_t now_ms(void) {
     struct timespec ts;
@@ -275,6 +361,21 @@ static void handle(char* line) {
         wl_display_roundtrip(display);
     } else if (!strcmp(cmd, "sleep") && n >= 2) {
         sleep_ms(atoi(a1));
+    } else if (!strcmp(cmd, "output")) {
+        int w = 0, h = 0;
+        double sc = 0;
+        if (sscanf(line, "%*s %d %d %lf", &w, &h, &sc) != 3 || w <= 0 || h <= 0 || sc <= 0) {
+            printf("err usage: output W H SCALE\n");
+            fflush(stdout);
+            return;
+        }
+        int r = configure_outputs(w, h, sc);
+        if (r) {
+            const char* why = r == -1 ? "failed" : r == -2 ? "cancelled" : r == -3 ? "unsupported" : "has no heads";
+            printf("err output configuration %s\n", why);
+            fflush(stdout);
+            return;
+        }
     } else if (!strcmp(cmd, "quit")) {
         printf("ok\n");
         fflush(stdout);
@@ -304,6 +405,9 @@ int main(int argc, char** argv) {
     struct wl_registry* reg = wl_display_get_registry(display);
     wl_registry_add_listener(reg, &reg_listener, NULL);
     wl_display_roundtrip(display);
+    if (omgr) {
+        zwlr_output_manager_v1_add_listener(omgr, &omgr_listener, NULL);
+    }
     if (!seat || !pmgr || !kmgr) {
         fprintf(stderr, "xopp-inject: compositor lacks seat/virtual-pointer/virtual-keyboard (seat=%p ptr=%p kbd=%p)\n",
                 (void*)seat, (void*)pmgr, (void*)kmgr);

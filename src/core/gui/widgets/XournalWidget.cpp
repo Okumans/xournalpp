@@ -526,6 +526,36 @@ static void snapshotTransform2dAffine(GtkSnapshot* snapshot, const xoj::util::Ma
     }
 }
 
+/// The device pixel grid the widget is drawn on: the surface scale and where the widget sits on the surface
+static xoj::view::DeviceGrid gtk_xournal_device_grid(GtkWidget* widget, double surfaceScale) {
+    xoj::view::DeviceGrid grid{surfaceScale, 0.0, 0.0};
+    auto* native = gtk_widget_get_native(widget);
+    if (!native) {
+        return grid;
+    }
+    graphene_point_t origin = GRAPHENE_POINT_INIT(0.f, 0.f);
+#if GTK_CHECK_VERSION(4, 12, 0)
+    const graphene_point_t zero = GRAPHENE_POINT_INIT(0.f, 0.f);
+    if (!gtk_widget_compute_point(widget, GTK_WIDGET(native), &zero, &origin)) {
+        return grid;
+    }
+#else
+    double ox = 0;
+    double oy = 0;
+    if (!gtk_widget_translate_coordinates(widget, GTK_WIDGET(native), 0, 0, &ox, &oy)) {
+        return grid;
+    }
+    origin = GRAPHENE_POINT_INIT(static_cast<float>(ox), static_cast<float>(oy));
+#endif
+    // The native's own origin may be inset into its surface (client-side decorations, shadows)
+    double sx = 0;
+    double sy = 0;
+    gtk_native_get_surface_transform(native, &sx, &sy);
+    grid.offsetX = static_cast<double>(origin.x) + sx;
+    grid.offsetY = static_cast<double>(origin.y) + sy;
+    return grid;
+}
+
 static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
     auto* xournal = GTK_XOURNAL(widget);
     const int width = gtk_widget_get_width(widget);
@@ -546,6 +576,8 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
         }
     }
 #endif
+
+    const xoj::view::DeviceGrid grid = gtk_xournal_device_grid(widget, surfaceScale);
 
     auto* perf = xournal->perf.get();
     if (perf) {
@@ -633,8 +665,6 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
             stats.texturesUpdated += syncInfo.tilesUpdated;
             tileRasterPixels += syncInfo.pixelsCopied;
 
-            const bool exactOneToOne =
-                    !syncInfo.scaledPreview && surfaceScale == static_cast<double>(syncInfo.bufferDpiScale);
             for (const auto& t: cache.pageTilesScratch) {
                 const double tx = wx + t.x;
                 const double ty = wy + t.y;
@@ -643,18 +673,18 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
                 }
                 // Snap to the device pixel grid so neighbouring tiles abut: otherwise their shared edge is
                 // antialiased and a faint grid line shows through
-                const auto snapped = xoj::view::snapTileRect(tx, ty, t.width, t.height, surfaceScale);
+                const auto snapped = xoj::view::snapTileRect(tx, ty, t.width, t.height, grid);
                 if (snapped.width <= 0.0 || snapped.height <= 0.0) {
                     continue;
                 }
                 const auto tileBounds =
                         GRAPHENE_RECT_INIT(static_cast<float>(snapped.x), static_cast<float>(snapped.y),
                                            static_cast<float>(snapped.width), static_cast<float>(snapped.height));
-                if (exactOneToOne) {
-                    gtk_snapshot_append_texture(snapshot, t.texture, &tileBounds);
-                } else {
-                    gtk_snapshot_append_scaled_texture(snapshot, t.texture, GSK_SCALING_FILTER_LINEAR, &tileBounds);
-                }
+                // A texture node, also when the buffer is scaled (zoom preview, buffer scale differing from the
+                // surface scale): it is sampled at the surface's device resolution with its edges clamped. A texture
+                // *scale* node is drawn by the GPU renderer into an offscreen at 1x and then upscaled whenever the
+                // surface scale is not 1: on HiDPI the page turned blurry and every tile edge showed as a line.
+                gtk_snapshot_append_texture(snapshot, t.texture, &tileBounds);
                 ++stats.staticPageTileNodes;
             }
             if (auto* mc = xournal->view->getMediaAnimationController()) {
@@ -687,8 +717,8 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
 
                         const auto texBounds =
                                 GRAPHENE_RECT_INIT(0.f, 0.f, static_cast<float>(texW), static_cast<float>(texH));
-                        gtk_snapshot_append_scaled_texture(snapshot, ov.texture.get(), GSK_SCALING_FILTER_LINEAR,
-                                                           &texBounds);
+                        // Not a texture scale node: see the page tiles above
+                        gtk_snapshot_append_texture(snapshot, ov.texture.get(), &texBounds);
                         gtk_snapshot_restore(snapshot);
                         ++stats.animatedMediaOverlayNodes;
                     }
@@ -937,9 +967,8 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
             const int px1 = static_cast<int>(std::llround((x0 + tileSize) * surfaceScale));
             const int py1 = static_cast<int>(std::llround((y0 + tileSize) * surfaceScale));
             // The scroll offset may be fractional: snap the final widget position too
-            const auto snapped =
-                    xoj::view::snapTileRect(px0 / surfaceScale - scrollX, py0 / surfaceScale - scrollY,
-                                            (px1 - px0) / surfaceScale, (py1 - py0) / surfaceScale, surfaceScale);
+            const auto snapped = xoj::view::snapTileRect(px0 / surfaceScale - scrollX, py0 / surfaceScale - scrollY,
+                                                         (px1 - px0) / surfaceScale, (py1 - py0) / surfaceScale, grid);
             const auto tileBounds =
                     GRAPHENE_RECT_INIT(static_cast<float>(snapped.x), static_cast<float>(snapped.y),
                                        static_cast<float>(snapped.width), static_cast<float>(snapped.height));

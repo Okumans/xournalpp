@@ -148,6 +148,13 @@ def parse_ppm(data: bytes) -> Frame:
     return np.ndarray(shape=(h, w, 3), dtype=np.uint8, buffer=parts[3])
 
 
+def resample_nearest(img: Frame, w: int, h: int) -> Frame:
+    """Nearest neighbour resize (keeps the screen recording at one size while a scenario changes the output scale)."""
+    ys = (np.arange(h) * img.shape[0]) // h
+    xs = (np.arange(w) * img.shape[1]) // w
+    return img[ys][:, xs]
+
+
 def write_png(path: str | Path, img: Frame) -> None:
     h, w = img.shape[:2]
     raw = b"".join(b"\x00" + img[y].tobytes() for y in range(h))
@@ -470,6 +477,18 @@ class Injector:
             self.proc.kill()
 
 
+# niri, nested in cage, for fractional scales: cage has no wp_fractional_scale_v1, so under it GTK renders a 1.25 output
+# at 2 and lets the compositor scale down. Local use only (XOPP_E2E_NESTED_NIRI=1).
+NESTED_NIRI_CONFIG = """
+output "winit" { scale 1; }
+animations { off; }
+layout { gaps 0; focus-ring { off; }; border { off; }; }
+prefer-no-csd
+hotkey-overlay { skip-at-startup; }
+window-rule { open-maximized true; }
+"""
+
+
 # ----------------------------------------------------------------------------------------------------------------
 # Session: private D-Bus + cage + capture
 # ----------------------------------------------------------------------------------------------------------------
@@ -504,6 +523,10 @@ class Session:
         self.inj: Injector | None = None
         self.t_start = time.monotonic()
         self.markers: list[tuple[float, str]] = []
+        self.output_scale = 1.0
+        # XOPP_E2E_NESTED_NIRI=1: run the app in a niri nested in cage, for real fractional scales (see set_output_scale)
+        self.nested_niri = os.environ.get("XOPP_E2E_NESTED_NIRI") == "1"
+        self.host_inj: Injector | None = None
 
     # -- lifecycle ----------------------------------------------------------------------------------------------
     def start(self) -> None:
@@ -530,7 +553,12 @@ class Session:
         if os.environ.get("XOPP_E2E_WLR_RENDERER"):
             cenv["WLR_RENDERER"] = os.environ["XOPP_E2E_WLR_RENDERER"]
         self.cage_log = open(self.log_dir / "cage.log", "wb")
-        cage = subprocess.Popen(["cage", "-d", "--", "sleep", "86400"], env=cenv, stdout=self.cage_log,
+        client = ["sleep", "86400"]
+        if self.nested_niri:
+            cfg = self.rt / "niri.kdl"
+            cfg.write_text(NESTED_NIRI_CONFIG)
+            client = ["env", "WAYLAND_DISPLAY=wayland-0", "niri", "-c", str(cfg)]
+        cage = subprocess.Popen(["cage", "-d", "--", *client], env=cenv, stdout=self.cage_log,
                                 stderr=subprocess.STDOUT)
         self.procs.append(cage)
         sock = self.rt / "wayland-0"
@@ -541,6 +569,16 @@ class Session:
             time.sleep(0.05)
         self.base_env["WAYLAND_DISPLAY"] = "wayland-0"
         time.sleep(0.3)
+        if self.nested_niri:
+            self.host_inj = Injector(self.inject_bin or str(self.build_dir / "e2e" / "xopp-inject"), self.base_env)
+            nested = self.rt / "wayland-1"
+            while not nested.exists() or not list(self.rt.glob("niri.*.sock")):
+                if cage.poll() is not None or time.monotonic() - t0 > 20:
+                    raise RuntimeError("nested niri did not start; see " + str(self.log_dir / "cage.log"))
+                time.sleep(0.05)
+            self.base_env["WAYLAND_DISPLAY"] = "wayland-1"
+            self.base_env["NIRI_SOCKET"] = str(next(self.rt.glob("niri.*.sock")))
+            time.sleep(0.3)
         self.inj = Injector(self.inject_bin or str(self.build_dir / "e2e" / "xopp-inject"), self.base_env)
         self._start_capture()
         self.fresh_frame()  # prime
@@ -549,6 +587,25 @@ class Session:
         """Send one command to the input injector (after start())."""
         assert self.inj is not None, "Session.start() was not called"
         self.inj.cmd(line)
+
+    def set_output_scale(self, scale: float) -> None:
+        """Give the headless output `scale` and a mode of SCREEN_W x SCREEN_H * scale device pixels.
+
+        The logical layout (and so every UI coordinate and the pointer) stays SCREEN_W x SCREEN_H; frames grabbed from
+        then on are in device pixels. A scenario that changes the scale gets it reset to 1 when it ends."""
+        size = f"{round(SCREEN_W * scale)} {round(SCREEN_H * scale)}"
+        if self.host_inj is None:
+            self.inject(f"output {size} {scale:g}")
+            self.inject("sync")
+        else:
+            # cage's output becomes the nested niri's window, hence its output; niri then applies the scale
+            self.host_inj.cmd(f"output {size} 1")
+            self.host_inj.cmd("sync")
+            subprocess.run(["niri", "msg", "output", "winit", "scale", f"{scale:g}"], env=self.base_env, check=True,
+                           capture_output=True, timeout=10)
+            self.inject("sync")
+            time.sleep(0.3)
+        self.output_scale = scale
 
     def _start_capture(self) -> None:
         if self.video:
@@ -570,6 +627,9 @@ class Session:
                                      timeout=10).stdout
                 if out:
                     img = parse_ppm(out)
+                    if img.shape[:2] != (SCREEN_H, SCREEN_W):
+                        small = np.ascontiguousarray(resample_nearest(img, SCREEN_W, SCREEN_H))
+                        out = f"P6\n{SCREEN_W} {SCREEN_H}\n255\n".encode() + small.tobytes()
                     with self.frame_lock:
                         self.frame = img
                         self.frame_t0 = t0
@@ -611,11 +671,12 @@ class Session:
                 self.ffmpeg.wait(timeout=60)
             except Exception:
                 self.ffmpeg.kill()
-        try:
-            if self.inj is not None:
-                self.inj.close()
-        except Exception:
-            pass
+        for inj in (self.inj, self.host_inj):
+            try:
+                if inj is not None:
+                    inj.close()
+            except Exception:
+                pass
         for p in reversed(self.procs):
             try:
                 p.terminate()
@@ -810,6 +871,10 @@ class T:
     # -- screen ---------------------------------------------------------------------------------------------------
     def frame(self) -> Frame:
         return self.sess.fresh_frame()
+
+    def set_output_scale(self, scale: float) -> None:
+        """HiDPI: see Session.set_output_scale. Call before start()/launch() so the app maps at that scale."""
+        self.sess.set_output_scale(scale)
 
     def settle(self, timeout: float = 4.0, quiet: float = 0.25, max_diff: int = 30) -> Frame:
         """Wait until the screen stops changing for `quiet` seconds (caret blink tolerated via max_diff px)."""
@@ -1130,6 +1195,12 @@ def run_scenario(sess: Session, name: str, group: str, fn: ScenarioFn, art: Path
         except Exception:
             pass
         t.kill_app()
+        if sess.output_scale != 1.0:
+            try:
+                sess.set_output_scale(1.0)
+            except Exception as e:
+                t.res.status = "ERROR"
+                t.res.error = f"could not reset the output scale: {e}"
         if t.res.status == "PASS" and not t.res.checks:
             t.res.status = "ERROR"
             t.res.error = "scenario made no checks"

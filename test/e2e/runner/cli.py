@@ -93,7 +93,7 @@ def check_tools() -> None:
 
 
 def build_helper(src: Path, build: Path) -> str:
-    """Compile xopp-inject (one C file + two scanner-generated protocol stubs) unless it is up to date."""
+    """Compile xopp-inject (one C file + the scanner-generated protocol stubs) unless it is up to date."""
     out = Path(os.environ.get("E2E_HELPER_DIR") or build / "e2e")
     gen = out / "gen"
     gen.mkdir(parents=True, exist_ok=True)
@@ -102,7 +102,7 @@ def build_helper(src: Path, build: Path) -> str:
     proto = src / "test/e2e/protocols"
     if exe.exists() and os.access(exe, os.X_OK) and csrc.stat().st_mtime <= exe.stat().st_mtime:
         return str(exe)
-    for x in ("virtual-keyboard-unstable-v1", "wlr-virtual-pointer-unstable-v1"):
+    for x in ("virtual-keyboard-unstable-v1", "wlr-virtual-pointer-unstable-v1", "wlr-output-management-unstable-v1"):
         subprocess.run(["wayland-scanner", "client-header", str(proto / f"{x}.xml"), str(gen / f"{x}-client-protocol.h")],
                        check=True)
         subprocess.run(["wayland-scanner", "private-code", str(proto / f"{x}.xml"), str(gen / f"{x}-protocol.c")],
