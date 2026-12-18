@@ -1,0 +1,101 @@
+/*
+ * Xournal++
+ *
+ * Geometry of the controls drawn around an edit selection (resize handles, rotate handle, delete button).
+ * One layout function is the single source for painting, hit testing and the repaint bounds, so they cannot drift
+ * apart. Adding a handle kind = one entry in SelectionHandles::computeLayout (+ its painting style).
+ *
+ * All values are in view pixels of the unrotated selection frame: visual sizes are constant at any zoom.
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#pragma once
+
+#include <limits>
+#include <vector>
+
+#include "control/tools/CursorSelectionType.h"
+
+namespace SelectionHandles {
+
+/// Axis aligned rectangle (x, y = top left)
+struct Box {
+    double x = 0;
+    double y = 0;
+    double w = 0;
+    double h = 0;
+
+    [[nodiscard]] bool contains(double px, double py) const { return x <= px && px <= x + w && y <= py && py <= y + h; }
+};
+
+/// How a handle is painted
+enum class Shape {
+    Square,  ///< rounded square (corner resize handles)
+    Pill,    ///< rounded bar aligned with its edge (side resize handles)
+    Circle,  ///< rotate and delete
+};
+
+/// What a handle does, painting picks its look from it
+enum class Role { Resize, Rotate, Delete };
+
+/// The visual constants, in view pixels
+namespace Metrics {
+constexpr double CORNER_SIZE = 8;     ///< corner handle: square side
+constexpr double CORNER_RADIUS = 2;   ///< corner handle: rounded corners
+constexpr double PILL_LENGTH = 12;    ///< side handle: length along its edge
+constexpr double PILL_THICKNESS = 5;  ///< side handle: thickness
+constexpr double PILL_GAP = 4;        ///< side handles are hidden if they would be closer than this to a corner handle
+constexpr double ROTATE_DIAMETER = 10;
+constexpr double ROTATE_STEM = 18;  ///< length of the stem between the top edge and the rotate handle
+constexpr double DELETE_DIAMETER = 16;
+/// Center of the delete button, diagonally off the top corner (each axis): close enough to read as part of the
+/// selection, far enough that its hit area leaves the corner handle itself grabbable
+constexpr double DELETE_OFFSET = 16;
+constexpr double MIN_HIT_SIZE = 20;  ///< rotate and delete hit areas are at least this big
+constexpr double HANDLE_STROKE = 1.5;
+constexpr double BOX_STROKE = 1;
+/// Breathing space around everything that is drawn, for repainting
+constexpr double PAINT_MARGIN = 4;
+}  // namespace Metrics
+
+struct Handle {
+    CursorSelectionType type = CURSOR_SELECTION_NONE;
+    Role role = Role::Resize;
+    Shape shape = Shape::Square;
+    /// Visual extent (the pill of a left/right handle is tall, of a top/bottom handle wide)
+    Box visual;
+    /// Pointer area, never smaller than the visual extent
+    Box hit;
+    /// Not painted (side handle on a short edge); its hit area still works so the edge stays grabbable
+    bool visible = true;
+};
+
+struct Layout {
+    /// The selection box, normalized (w, h >= 0)
+    Box box;
+    /// Highest hit priority first. Hit areas of different handles do not overlap, except the long side areas which
+    /// the corner handles precede.
+    std::vector<Handle> handles;
+    /// Where the stem of the rotate handle starts (top edge middle) and ends (the handle's near side)
+    double stemX = 0;
+    double stemFromY = 0;
+    double stemToY = 0;
+    /// Everything drawn or grabbable, incl. PAINT_MARGIN
+    Box extent;
+
+    [[nodiscard]] const Handle* find(CursorSelectionType type) const;
+    /// @return the handle type under (x, y); CURSOR_SELECTION_NONE if no handle (callers fall back to MOVE / NONE)
+    [[nodiscard]] CursorSelectionType hitTest(double x, double y) const;
+};
+
+/**
+ * @param x1, y1, x2, y2 Corners as the selection stores them (x1 may be right of x2 after a mirror): the corner
+ *                       handle types follow these, not the screen position
+ * @param hitSize        Size of the resize hit areas (the user's button size setting)
+ * @param viewWidth      Right limit: the delete button moves to the top left corner if it would not fit on the right
+ */
+Layout computeLayout(double x1, double y1, double x2, double y2, double hitSize,
+                     double viewWidth = std::numeric_limits<double>::infinity());
+
+}  // namespace SelectionHandles

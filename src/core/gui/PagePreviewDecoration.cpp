@@ -30,7 +30,7 @@ void PagePreviewDecoration::drawPageNumberBelowPreview(cairo_t* cr, SidebarPrevi
     std::string pageNumber = std::to_string(pageEntry->getIndex() + 1);
     Color color = control->getWindow()->isDarkTheme() ? Colors::white : Colors::xopp_darkslategray;
     if (pageEntry->isSelected()) {
-        color = control->getSettings()->getBorderColor();
+        color = control->getSettings()->getCanvasColor(CanvasRole::PageBorder);
     }
     Util::cairo_set_source_rgbi(cr, color);
     cairo_select_font_face(cr, FONT_NAME, CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
@@ -53,7 +53,7 @@ void PagePreviewDecoration::drawPageNumberWithCircleBackground(cairo_t* cr, Side
 
     // Set the color for drawing the circle. This circle is required to provide good contrast for the page number.
     if (pageEntry->isSelected()) {
-        Color color = control->getSettings()->getBorderColor();
+        Color color = control->getSettings()->getCanvasColor(CanvasRole::PageBorder);
         Util::cairo_set_source_rgbi(cr, color, CIRCLE_LABEL_OPACITY);
     } else {
         Util::cairo_set_source_rgbi(cr, Colors::xopp_darkslategray, CIRCLE_LABEL_OPACITY);
@@ -95,7 +95,7 @@ void PagePreviewDecoration::drawPageNumberWithSquareBackground(cairo_t* cr, Side
 
     // Select the color for painting the square background
     if (pageEntry->isSelected()) {
-        Util::cairo_set_source_rgbi(cr, control->getSettings()->getBorderColor());
+        Util::cairo_set_source_rgbi(cr, control->getSettings()->getCanvasColor(CanvasRole::PageBorder));
     } else {
         Util::cairo_set_source_rgbi(cr, Colors::xopp_darkslategray);
 

@@ -80,8 +80,8 @@ def presets_apply(t: T) -> None:
     t.check(between[0] < 50 and between[2] < 50, "the canvas background is dark", str(between))
     t.command("new page after")
     t.snap("dark-new-page")
-    nord = count_color(t.frame(), (0x2E, 0x34, 0x40), tol=6)
-    t.check(nord > 60000, "a new page uses the preset's page color", str(nord))
+    page = count_color(t.frame(), (0x33, 0x33, 0x33), tol=6)
+    t.check(page > 60000, "a new page uses the preset's page color", str(page))
     before = open_view(t)
     t.snap("dark-prefs-reopened")
     close_prefs(t, before)
@@ -119,7 +119,7 @@ def presets_user(t: T) -> None:
     t.check(len(files) == 1, "one preset file is written", str(files))
     if files:
         text = files[0].read_text()
-        t.check("name=Night shift" in text and "pageColor=#2e3440" in text, "the file holds the name and colors", text)
+        t.check("name=Night shift" in text and "pageColor=#333333" in text, "the file holds the name and colors", text)
     close_prefs(t, before)
 
     before = open_view(t)

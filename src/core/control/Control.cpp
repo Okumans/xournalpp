@@ -1519,7 +1519,7 @@ void Control::showSettings() {
         std::optional<std::filesystem::path> colorPaletteSetting;
         RecolorParameters recolorParameters;
     } settingsBeforeDialog = {
-            settings->getBorderColor(),
+            settings->getCanvasColor(CanvasRole::PageBorder),
             settings->getAddVerticalSpace(),
             settings->getAddVerticalSpaceAmountAbove(),
             settings->getAddVerticalSpaceAmountBelow(),
@@ -1542,7 +1542,7 @@ void Control::showSettings() {
                 MainWindow* win = ctrl->win;
                 XournalView* xournal = win->getXournal();
                 // note which settings have changed and act accordingly
-                if (settingsBeforeDialog.selectionColor != settings->getBorderColor()) {
+                if (settingsBeforeDialog.selectionColor != settings->getCanvasColor(CanvasRole::PageBorder)) {
                     xournal->forceUpdatePagenumbers();
                 }
 
@@ -3043,16 +3043,18 @@ void Control::applyThemePreset(const ThemePreset& preset, bool applyVariant) {
         }
         this->win->getXournal()->forceUpdatePagenumbers();
         this->win->getXournal()->onSettingsChanged();
+        this->win->getXournal()->repaintCanvasOverlays();
         if (applyVariant) {
             this->win->updateColorscheme();
             // The accent depends on the (possibly just changed) light/dark style
             ThemePresets::applyAccent(*this->settings, preset, xoj::theme::systemAccentColor());
             this->win->getXournal()->onSettingsChanged();
+            this->win->getXournal()->repaintCanvasOverlays();
         }
     }
 }
 
-void Control::refreshThemePresetAccent() {
+void Control::refreshCanvasColors() {
     auto preset = ThemePresets::findPreset(this->settings->getThemePresetName());
     if (!preset || !ThemePresets::usesAccent(*preset)) {
         return;
@@ -3060,6 +3062,7 @@ void Control::refreshThemePresetAccent() {
     ThemePresets::applyAccent(*this->settings, *preset, xoj::theme::systemAccentColor());
     if (this->win) {
         this->win->getXournal()->onSettingsChanged();
+        this->win->getXournal()->repaintCanvasOverlays();
     }
 }
 

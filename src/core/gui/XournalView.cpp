@@ -668,6 +668,16 @@ void XournalView::onSettingsChanged() {
     this->syncMediaAnimations();
 }
 
+void XournalView::repaintCanvasOverlays() {
+    for (auto& page: this->viewPages) {
+        page->repaintPage();
+    }
+    repaintSelection(true);
+    if (this->widget) {
+        gtk_widget_queue_draw(this->widget.get());
+    }
+}
+
 // send the focus back to the appropriate widget
 void XournalView::requestFocus() { gtk_widget_grab_focus(this->widget.get()); }
 

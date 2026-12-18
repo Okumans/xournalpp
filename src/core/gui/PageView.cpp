@@ -246,8 +246,8 @@ auto XojPageView::searchTextOnPage(const std::string& text, size_t index, size_t
             doc->unlock_shared();
         }
         this->search = std::make_unique<SearchControl>(page, pdf);
-        this->overlayViews.emplace_back(std::make_unique<xoj::view::SearchResultView>(
-                this->search.get(), this, settings->getSelectionColor(), settings->getActiveSelectionColor()));
+        this->overlayViews.emplace_back(
+                std::make_unique<xoj::view::SearchResultView>(this->search.get(), this, settings));
     }
 
     bool found = this->search->search(text, index, occurrences, matchRect);
@@ -328,7 +328,7 @@ void XojPageView::startSmartSelectDelegate(double x, double y) {
             pdfToolbox->selectionStyle = XojPdfPageSelectionStyle::Linear;
             auto selection = pdfToolbox->newSelection(this->smartSelectStartX, this->smartSelectStartY);
             this->overlayViews.emplace_back(std::make_unique<xoj::view::PdfElementSelectionView>(
-                    selection, this, this->settings->getSelectionColor()));
+                    selection, this, this->settings->getCanvasColor(CanvasRole::Selection)));
             pdfToolbox->getSelection()->setToolType(TOOL_SELECT_PDF_TEXT_LINEAR);
             pdfToolbox->getSelection()->currentPos(x, y, XojPdfPageSelectionStyle::Linear);
         }
@@ -344,8 +344,8 @@ void XojPageView::startSmartSelectDelegate(double x, double y) {
     }
 
     this->selector = std::make_unique<RectangularSelector>(this->smartSelectStartX, this->smartSelectStartY);
-    this->overlayViews.emplace_back(
-            std::make_unique<xoj::view::SelectorView>(this->selector.get(), this, this->settings->getSelectionColor()));
+    this->overlayViews.emplace_back(std::make_unique<xoj::view::SelectorView>(
+            this->selector.get(), this, this->settings->getCanvasColor(CanvasRole::Selection)));
     this->selector->currentPos(x, y);
 }
 
@@ -460,7 +460,7 @@ void XojPageView::startLink() {
     this->xournal->endLinkAllPages(this);
     if (this->linkHandler == nullptr) {
         this->linkHandler = std::make_unique<LinkHandler>(xournal);
-        this->overlayViews.emplace_back(this->linkHandler->createView(this));
+        this->overlayViews.emplace_back(this->linkHandler->createView(this, this->settings));
     }
 }
 
@@ -732,7 +732,7 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
             if (!selector) {
                 this->selector = std::make_unique<RectangularSelector>(x, y);
                 this->overlayViews.emplace_back(std::make_unique<xoj::view::SelectorView>(
-                        this->selector.get(), this, this->settings->getSelectionColor()));
+                        this->selector.get(), this, this->settings->getCanvasColor(CanvasRole::Selection)));
             } else {
                 xoj_assert_message(
                         settings->getInputSystemTPCButtonEnabled(),
@@ -743,7 +743,7 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
             if (!selector) {
                 this->selector = std::make_unique<LassoSelector>(x, y);
                 this->overlayViews.emplace_back(std::make_unique<xoj::view::SelectorView>(
-                        this->selector.get(), this, this->settings->getSelectionColor()));
+                        this->selector.get(), this, this->settings->getCanvasColor(CanvasRole::Selection)));
             } else {
                 xoj_assert_message(
                         settings->getInputSystemTPCButtonEnabled(),
@@ -754,7 +754,7 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
             if (!selector) {
                 this->selector = std::make_unique<RectangularSelector>(x, y, /*multiLayer*/ true);
                 this->overlayViews.emplace_back(std::make_unique<xoj::view::SelectorView>(
-                        this->selector.get(), this, this->settings->getSelectionColor()));
+                        this->selector.get(), this, this->settings->getCanvasColor(CanvasRole::Selection)));
             } else {
                 xoj_assert_message(
                         settings->getInputSystemTPCButtonEnabled(),
@@ -765,7 +765,7 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
             if (!selector) {
                 this->selector = std::make_unique<LassoSelector>(x, y, /*multiLayer*/ true);
                 this->overlayViews.emplace_back(std::make_unique<xoj::view::SelectorView>(
-                        this->selector.get(), this, this->settings->getSelectionColor()));
+                        this->selector.get(), this, this->settings->getCanvasColor(CanvasRole::Selection)));
             } else {
                 xoj_assert_message(
                         settings->getInputSystemTPCButtonEnabled(),
@@ -791,8 +791,8 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
             if (this->page->getPdfPageNr() != npos && !pdfToolbox->hasSelection()) {
                 pdfToolbox->selectionStyle = PdfElemSelection::selectionStyleForToolType(h->getToolType());
                 auto sel = pdfToolbox->newSelection(x, y);
-                this->overlayViews.emplace_back(
-                        std::make_unique<xoj::view::PdfElementSelectionView>(sel, this, settings->getSelectionColor()));
+                this->overlayViews.emplace_back(std::make_unique<xoj::view::PdfElementSelectionView>(
+                        sel, this, settings->getCanvasColor(CanvasRole::Selection)));
             }
         } else if (h->getToolType() == TOOL_SELECT_OBJECT) {
             SelectObject select(this);
@@ -821,7 +821,7 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
         // start selecting the size for the image
         this->imageSizeSelection = std::make_unique<ImageSizeSelection>(x, y);
         this->overlayViews.emplace_back(std::make_unique<xoj::view::ImageSizeSelectionView>(
-                this->imageSizeSelection.get(), this, settings->getSelectionColor()));
+                this->imageSizeSelection.get(), this, settings->getCanvasColor(CanvasRole::Selection)));
     }
 
     this->onButtonClickEvent(pos);
@@ -1856,7 +1856,7 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
 
 void XojPageView::paintHoverBounds(cairo_t* cr, double zoom) const {
     const auto& bounds = *hoverBounds;
-    const auto color = Util::rgb_to_GdkRGBA(settings->getSelectionColor());
+    const auto color = Util::rgb_to_GdkRGBA(settings->getCanvasColor(CanvasRole::Selection));
     gdk_cairo_set_source_rgba(cr, &color);
     cairo_set_line_width(cr, 1.0 / zoom);
     const double dash[] = {3.0 / zoom, 3.0 / zoom};
@@ -1867,9 +1867,9 @@ void XojPageView::paintHoverBounds(cairo_t* cr, double zoom) const {
 }
 
 void XojPageView::paintPdfLinkHover(cairo_t* cr, double zoom) const {
-    // Hovered PDF link: a light tint of the selection colour with an underline, like a link on a web page
+    // Hovered PDF link: a light tint of the link highlight colour with an underline, like a link on a web page
     const auto& r = *pdfLinkHoverRect;
-    auto color = Util::rgb_to_GdkRGBA(settings->getSelectionColor());
+    auto color = Util::rgb_to_GdkRGBA(settings->getCanvasColor(CanvasRole::LinkHighlight));
     const double pad = 2.0 / zoom;
     const double x = r.x - pad, y = r.y - pad, w = r.width + 2 * pad, h = r.height + 2 * pad;
     const double rad = std::min({3.0 / zoom, w / 2, h / 2});
@@ -1881,7 +1881,7 @@ void XojPageView::paintPdfLinkHover(cairo_t* cr, double zoom) const {
     cairo_arc(cr, x + rad, y + h - rad, rad, M_PI / 2, M_PI);
     cairo_arc(cr, x + rad, y + rad, rad, M_PI, 3 * M_PI / 2);
     cairo_close_path(cr);
-    color.alpha = 0.14f;
+    color.alpha = static_cast<float>(CanvasColors::fillAlpha(CanvasRole::LinkHighlight));
     gdk_cairo_set_source_rgba(cr, &color);
     cairo_fill(cr);
     color.alpha = 0.85f;
@@ -1921,7 +1921,6 @@ bool XojPageView::syncAndCollectTextureTiles(double zoom, int dpiScale, std::vec
     const double bufZoom = this->buffer.getZoom();
     const int bufDpiScale = std::max(1, static_cast<int>(std::lround(this->buffer.getDpiScale())));
     info.hasBuffer = true;
-    info.bufferDpiScale = bufDpiScale;
     info.scaledPreview = (bufZoom != zoom || this->buffer.getDpiScale() != static_cast<double>(dpiScale));
 
     const int tileDevSize = std::max(bufDpiScale, (512 / bufDpiScale) * bufDpiScale);
@@ -2108,7 +2107,9 @@ bool XojPageView::sampleBufferPixels(cairo_t* cr, double layoutRelX, double layo
     return true;
 }
 
-auto XojPageView::getSelectionColor() -> GdkRGBA { return Util::rgb_to_GdkRGBA(settings->getSelectionColor()); }
+auto XojPageView::getCanvasColor(CanvasRole role) -> GdkRGBA {
+    return Util::rgb_to_GdkRGBA(settings->getCanvasColor(role));
+}
 
 auto XojPageView::getTextEditor() -> TextEditor* { return textEditor.get(); }
 

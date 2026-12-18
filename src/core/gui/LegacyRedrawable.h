@@ -13,6 +13,8 @@
 
 #include <gdk/gdk.h>  // for GdkRGBA
 
+#include "control/settings/CanvasColors.h"  // for CanvasRole
+
 class Element;
 class Range;
 
@@ -75,9 +77,9 @@ public:
     virtual void rerenderRect(double x, double y, double width, double height) = 0;
 
     /**
-     * Return the GTK selection color
+     * Return the (resolved) color of a canvas role: it follows the theme and the system accent
      */
-    virtual GdkRGBA getSelectionColor() = 0;
+    virtual GdkRGBA getCanvasColor(CanvasRole role) = 0;
 
 
     virtual void deleteViewBuffer() = 0;

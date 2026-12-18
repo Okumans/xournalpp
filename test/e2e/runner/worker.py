@@ -22,7 +22,8 @@ from typing import Any, NoReturn, Protocol
 SCENARIO_MODULES = ["scenarios_core", "scenarios_tools", "scenarios_input", "scenarios_fork", "scenarios_ux",
                     "scenarios_keys", "scenarios_dialogs_latex", "scenarios_dialogs_small",
                     "scenarios_dialogs_prefs", "scenarios_dialogs_misc", "scenarios_papercolor", "scenarios_theme_presets",
-                    "scenarios_print", "scenarios_pdflinks"]
+                    "scenarios_canvas_accent", "scenarios_print", "scenarios_pdflinks", "scenarios_renderseams",
+                    "scenarios_selection_controls"]
 
 ScenarioFn = Callable[[Any], None]
 Scenario = tuple[str, str, ScenarioFn]
