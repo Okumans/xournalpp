@@ -5,6 +5,7 @@
 #include <cstddef>    // for size_t
 #include <limits>     // for numeric_limits
 #include <memory>     // for make_unique, __sha...
+#include <numbers>    // for pi
 #include <numeric>    // for reduce
 #include <string>     // for string
 #include <utility>
@@ -22,8 +23,8 @@
 #include "gui/XournalView.h"                       // for XournalView
 #include "gui/XournalppCursor.h"                   // for XournalppCursor
 #include "gui/inputdevices/InputEvents.h"
-#include "model/Document.h"                        // for Document
-#include "model/Element.h"                         // for Element::Index
+#include "model/Document.h"  // for Document
+#include "model/Element.h"   // for Element::Index
 #include "model/ElementInsertionPosition.h"
 #include "model/Layer.h"                          // for Layer
 #include "model/LineStyle.h"                      // for LineStyle
@@ -48,10 +49,6 @@ using xoj::util::Rectangle;
 
 /// Smallest can scale down to, in pixels.
 constexpr size_t MINPIXSIZE = 5;
-
-/// Padding for ui buttons
-constexpr int DELETE_PADDING = 20;
-constexpr int ROTATE_PADDING = 8;
 
 /// Number of times to trigger edge pan timer per second
 constexpr unsigned int PAN_TIMER_RATE = 30;
@@ -619,9 +616,10 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift
         double rdx = mouseX / zoom - this->snappedBounds.x - this->snappedBounds.width / 2;
         double rdy = mouseY / zoom - this->snappedBounds.y - this->snappedBounds.height / 2;
 
-        double angle = atan2(rdy, rdx);
+        // The rotate handle sits above the box (at -90 degrees from the center): the unrotated selection is at angle 0
+        const double angle = std::remainder(atan2(rdy, rdx) + std::numbers::pi / 2, 2 * std::numbers::pi);
         this->rotation = angle;
-        this->view->getXournal()->getCursor()->setRotationAngle(180 / M_PI * angle);
+        this->view->getXournal()->getCursor()->setRotationAngle(180 / std::numbers::pi * angle);
     } else {
         // Translate mouse position into rotated coordinate system:
         double rx = mouseX;
@@ -1057,11 +1055,11 @@ auto EditSelection::getPaintBoundsInView() const -> Range {
     const auto viewpos = this->view->getPixelPosition();
     const double zoom = this->view->getXournal()->getZoom();
 
-    const double left = std::min(this->x, this->x + this->width) * zoom - (DELETE_PADDING + this->btnWidth * 1.5 + 4.0);
-    const double right =
-            std::max(this->x, this->x + this->width) * zoom + (ROTATE_PADDING + this->btnWidth * 1.5 + 4.0);
-    const double top = std::min(this->y, this->y + this->height) * zoom - (this->btnWidth * 0.5 + 4.0);
-    const double bottom = std::max(this->y, this->y + this->height) * zoom + (this->btnWidth * 0.5 + 4.0);
+    const SelectionHandles::Box ext = this->getHandleLayout(zoom).extent;
+    const double left = ext.x;
+    const double right = ext.x + ext.w;
+    const double top = ext.y;
+    const double bottom = ext.y + ext.h;
 
     const double rx = (this->snappedBounds.x + this->snappedBounds.width / 2.0) * zoom;
     const double ry = (this->snappedBounds.y + this->snappedBounds.height / 2.0) * zoom;
@@ -1091,73 +1089,32 @@ void EditSelection::ensureWithinVisibleArea() {
  * Get the cursor type for the current position (if 0 then the default cursor should be used)
  */
 auto EditSelection::getSelectionTypeForPos(double x, double y, double zoom) -> CursorSelectionType {
-    double x1 = getXOnView() * zoom;
-    double x2 = x1 + this->width * zoom;
-    double y1 = getYOnView() * zoom;
-    double y2 = y1 + this->height * zoom;
-    auto [xmin, xmax] = std::minmax(x1, x2);
-    auto [ymin, ymax] = std::minmax(y1, y2);
-
     cairo_matrix_transform_point(&this->cmatrix, &x, &y);
 
-
-    const int EDGE_PADDING = (this->btnWidth / 2) + 2;
-    const int BORDER_PADDING = (this->btnWidth / 2);
-
-    if (x1 - EDGE_PADDING <= x && x <= x1 + EDGE_PADDING && y1 - EDGE_PADDING <= y && y <= y1 + EDGE_PADDING) {
-        return CURSOR_SELECTION_TOP_LEFT;
+    const SelectionHandles::Layout layout = this->getHandleLayout(zoom);
+    CursorSelectionType type = layout.hitTest(x, y);
+    if (type == CURSOR_SELECTION_NONE && layout.box.contains(x, y)) {
+        type = CURSOR_SELECTION_MOVE;
     }
+    this->setHoveredHandle(type);
+    return type;
+}
 
-    if (x2 - EDGE_PADDING <= x && x <= x2 + EDGE_PADDING && y1 - EDGE_PADDING <= y && y <= y1 + EDGE_PADDING) {
-        return CURSOR_SELECTION_TOP_RIGHT;
+auto EditSelection::getHandleLayout(double zoom) const -> SelectionHandles::Layout {
+    return SelectionHandles::computeLayout(getXOnView() * zoom, getYOnView() * zoom,
+                                           (getXOnView() + this->width) * zoom, (getYOnView() + this->height) * zoom,
+                                           this->btnWidth, this->view->getDisplayWidthDouble());
+}
+
+void EditSelection::setHoveredHandle(CursorSelectionType type) {
+    if (type == CURSOR_SELECTION_MOVE) {
+        type = CURSOR_SELECTION_NONE;
     }
-
-    if (x1 - EDGE_PADDING <= x && x <= x1 + EDGE_PADDING && y2 - EDGE_PADDING <= y && y <= y2 + EDGE_PADDING) {
-        return CURSOR_SELECTION_BOTTOM_LEFT;
+    if (type == this->hoveredHandle || this->isMoving()) {
+        return;
     }
-
-    if (x2 - EDGE_PADDING <= x && x <= x2 + EDGE_PADDING && y2 - EDGE_PADDING <= y && y <= y2 + EDGE_PADDING) {
-        return CURSOR_SELECTION_BOTTOM_RIGHT;
-    }
-
-    if (xmin - (DELETE_PADDING + this->btnWidth) - BORDER_PADDING <= x &&
-        x <= xmin - (DELETE_PADDING + this->btnWidth) + BORDER_PADDING && y1 - BORDER_PADDING <= y &&
-        y <= y1 + BORDER_PADDING) {
-        return CURSOR_SELECTION_DELETE;
-    }
-
-
-    if (xmax - BORDER_PADDING + ROTATE_PADDING + this->btnWidth <= x &&
-        x <= xmax + BORDER_PADDING + ROTATE_PADDING + this->btnWidth && (y2 + y1) / 2 - 4 - BORDER_PADDING <= y &&
-        (y2 + y1) / 2 + 4 + BORDER_PADDING >= y) {
-        return CURSOR_SELECTION_ROTATE;
-    }
-
-    if (xmin <= x && x <= xmax) {
-        if (y1 - BORDER_PADDING <= y && y <= y1 + BORDER_PADDING) {
-            return CURSOR_SELECTION_TOP;
-        }
-
-        if (y2 - BORDER_PADDING <= y && y <= y2 + BORDER_PADDING) {
-            return CURSOR_SELECTION_BOTTOM;
-        }
-    }
-
-    if (ymin <= y && y <= ymax) {
-        if (x1 - BORDER_PADDING <= x && x <= x1 + BORDER_PADDING) {
-            return CURSOR_SELECTION_LEFT;
-        }
-
-        if (x2 - BORDER_PADDING <= x && x <= x2 + BORDER_PADDING) {
-            return CURSOR_SELECTION_RIGHT;
-        }
-    }
-
-    if (xmin <= x && x <= xmax && ymin <= y && y <= ymax) {
-        return CURSOR_SELECTION_MOVE;
-    }
-
-    return CURSOR_SELECTION_NONE;
+    this->hoveredHandle = type;
+    this->view->getXournal()->repaintSelection();
 }
 
 /**
@@ -1192,101 +1149,108 @@ void EditSelection::paint(cairo_t* cr, double zoom) {
 
     GdkRGBA selectionColor = view->getCanvasColor(CanvasRole::Selection);
 
-    // set the line always the same size on display
-    cairo_set_line_width(cr, 1);
+    const SelectionHandles::Layout layout = this->getHandleLayout(zoom);
 
-    const std::vector<double> dashes = {10.0, 10.0};
-    Util::cairo_set_dash_from_vector(cr, dashes, 0);
+    // The box: a solid hairline on whole pixels, with the translucent fill
+    const double bx = std::floor(layout.box.x) + 0.5;
+    const double by = std::floor(layout.box.y) + 0.5;
+    const double bw = std::floor(layout.box.x + layout.box.w) + 0.5 - bx;
+    const double bh = std::floor(layout.box.y + layout.box.h) + 0.5 - by;
+    cairo_set_dash(cr, nullptr, 0, 0);
+    cairo_set_line_width(cr, SelectionHandles::Metrics::BOX_STROKE);
+    cairo_rectangle(cr, bx, by, bw, bh);
+    const auto fill = GdkRGBA{selectionColor.red, selectionColor.green, selectionColor.blue,
+                              static_cast<float>(CanvasColors::fillAlpha(CanvasRole::Selection))};
+    gdk_cairo_set_source_rgba(cr, &fill);
+    cairo_fill_preserve(cr);
     gdk_cairo_set_source_rgba(cr, &selectionColor);
-
-    cairo_rectangle(cr, std::min(x, x + width) * zoom, std::min(y, y + height) * zoom, std::abs(width) * zoom,
-                    std::abs(height) * zoom);
-
-    // for debugging
-    // cairo_rectangle(cr, snappedBounds.x * zoom, snappedBounds.y * zoom, snappedBounds.width * zoom,
-    // snappedBounds.height * zoom);
-
-    cairo_stroke_preserve(cr);
-    auto applied = GdkRGBA{selectionColor.red, selectionColor.green, selectionColor.blue,
-                           static_cast<float>(CanvasColors::fillAlpha(CanvasRole::Selection))};
-    gdk_cairo_set_source_rgba(cr, &applied);
-    cairo_fill(cr);
+    cairo_stroke(cr);
 
     ToolHandler* toolHandler = view->getXournal()->getControl()->getToolHandler();
     if (toolHandler->getToolType() != TOOL_HAND) {
-        cairo_set_dash(cr, nullptr, 0, 0);
-        // top
-        drawAnchorRect(cr, x + width / 2, y, zoom);
-        // bottom
-        drawAnchorRect(cr, x + width / 2, y + height, zoom);
-        // left
-        drawAnchorRect(cr, x, y + height / 2, zoom);
-        // right
-        drawAnchorRect(cr, x + width, y + height / 2, zoom);
-        // top left
-        drawAnchorRect(cr, x, y, zoom);
-        // top right
-        drawAnchorRect(cr, x + width, y, zoom);
-        // bottom left
-        drawAnchorRect(cr, x, y + height, zoom);
-        // bottom right
-        drawAnchorRect(cr, x + width, y + height, zoom);
-
-        drawDeleteRect(cr, std::min(x, x + width) - (DELETE_PADDING + this->btnWidth) / zoom, y, zoom);
-
-        // rotation handle
-        drawAnchorRotation(cr, std::min(x, x + width) + std::abs(width) + (ROTATE_PADDING + this->btnWidth) / zoom,
-                           y + height / 2, zoom);
+        this->paintHandles(cr, layout);
     }
 }
 
-void EditSelection::drawAnchorRotation(cairo_t* cr, double x, double y, double zoom) {
-    GdkRGBA selectionColor = view->getCanvasColor(CanvasRole::Selection);
-    gdk_cairo_set_source_rgba(cr, &selectionColor);
-    cairo_rectangle(cr, x * zoom - (this->btnWidth / 2), y * zoom - (this->btnWidth / 2), this->btnWidth,
-                    this->btnWidth);
-    cairo_stroke_preserve(cr);
+void EditSelection::paintHandles(cairo_t* cr, const SelectionHandles::Layout& layout) const {
+    using namespace SelectionHandles;
+    const GdkRGBA selectionColor = view->getCanvasColor(CanvasRole::Selection);
     const GdkRGBA actionColor = view->getCanvasColor(CanvasRole::SelectionAction);
-    gdk_cairo_set_source_rgba(cr, &actionColor);
-    cairo_fill(cr);
+    // Handles have a solid white face on any page, so they read as grabbable controls on dark and light pages alike
+    const GdkRGBA face = Util::argb_to_GdkRGBA(Colors::white);
+    const GdkRGBA white = {1, 1, 1, 1};
+
+    // Stem of the rotate handle
+    cairo_set_line_width(cr, Metrics::BOX_STROKE);
+    gdk_cairo_set_source_rgba(cr, &selectionColor);
+    cairo_move_to(cr, layout.stemX, layout.stemFromY);
+    cairo_line_to(cr, layout.stemX, layout.stemToY);
+    cairo_stroke(cr);
+
+    auto path = [cr](const Handle& h, double inset) {
+        const double x = h.visual.x + inset;
+        const double y = h.visual.y + inset;
+        const double w = h.visual.w - 2 * inset;
+        const double hh = h.visual.h - 2 * inset;
+        double r = Metrics::CORNER_RADIUS;
+        switch (h.shape) {
+            case Shape::Circle:
+                cairo_new_sub_path(cr);
+                cairo_arc(cr, x + w / 2, y + hh / 2, w / 2, 0, 2 * std::numbers::pi);
+                return;
+            case Shape::Pill:
+                r = std::min(w, hh) / 2;
+                break;
+            case Shape::Square:
+                break;
+        }
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, x + w - r, y + r, r, -std::numbers::pi / 2, 0);
+        cairo_arc(cr, x + w - r, y + hh - r, r, 0, std::numbers::pi / 2);
+        cairo_arc(cr, x + r, y + hh - r, r, std::numbers::pi / 2, std::numbers::pi);
+        cairo_arc(cr, x + r, y + r, r, std::numbers::pi, 3 * std::numbers::pi / 2);
+        cairo_close_path(cr);
+    };
+
+    // Delete last so its button is on top; resize handles first
+    for (const Role role: {Role::Resize, Role::Rotate, Role::Delete}) {
+        for (const Handle& h: layout.handles) {
+            if (h.role != role || !h.visible) {
+                continue;
+            }
+            const bool hovered = h.type == this->hoveredHandle;
+            if (role == Role::Delete) {
+                path(h, 0);
+                gdk_cairo_set_source_rgba(cr, &actionColor);
+                cairo_fill(cr);
+                const double cx = h.visual.x + h.visual.w / 2;
+                const double cy = h.visual.y + h.visual.h / 2;
+                const double arm = hovered ? 4.5 : 3.5;
+                cairo_set_line_width(cr, Metrics::HANDLE_STROKE);
+                cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+                gdk_cairo_set_source_rgba(cr, &white);
+                cairo_move_to(cr, cx - arm, cy - arm);
+                cairo_line_to(cr, cx + arm, cy + arm);
+                cairo_move_to(cr, cx + arm, cy - arm);
+                cairo_line_to(cr, cx - arm, cy + arm);
+                cairo_stroke(cr);
+                cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT);
+                continue;
+            }
+            // Resize and rotate: face with an accent outline; the hovered one is filled with the accent
+            path(h, Metrics::HANDLE_STROKE / 2);
+            gdk_cairo_set_source_rgba(cr, hovered ? &selectionColor : &face);
+            cairo_fill_preserve(cr);
+            cairo_set_line_width(cr, Metrics::HANDLE_STROKE);
+            gdk_cairo_set_source_rgba(cr, &selectionColor);
+            cairo_stroke(cr);
+        }
+    }
 }
 
 void EditSelection::invalidateRenderBuffer() { this->contents->invalidateRenderBuffer(); }
 
 bool EditSelection::hasPendingRescale() const { return this->contents->hasPendingRescale(); }
-
-/**
- * draws an idicator where you can scale the selection
- */
-void EditSelection::drawAnchorRect(cairo_t* cr, double x, double y, double zoom) {
-    GdkRGBA selectionColor = view->getCanvasColor(CanvasRole::Selection);
-    gdk_cairo_set_source_rgba(cr, &selectionColor);
-    cairo_rectangle(cr, x * zoom - (this->btnWidth / 2), y * zoom - (this->btnWidth / 2), this->btnWidth,
-                    this->btnWidth);
-    cairo_stroke_preserve(cr);
-    cairo_set_source_rgb(cr, 1, 1, 1);
-    cairo_fill(cr);
-}
-
-
-/**
- * draws an idicator where you can delete the selection
- */
-void EditSelection::drawDeleteRect(cairo_t* cr, double x, double y, double zoom) const {
-    cairo_set_source_rgb(cr, 0, 0, 0);
-    cairo_rectangle(cr, x * zoom - (this->btnWidth / 2), y * zoom - (this->btnWidth / 2), this->btnWidth,
-                    this->btnWidth);
-    cairo_stroke(cr);
-    const GdkRGBA actionColor = view->getCanvasColor(CanvasRole::SelectionAction);
-    gdk_cairo_set_source_rgba(cr, &actionColor);
-    cairo_move_to(cr, x * zoom - (this->btnWidth / 2), y * zoom - (this->btnWidth / 2));
-    cairo_rel_move_to(cr, this->btnWidth, 0);
-    cairo_rel_line_to(cr, -this->btnWidth, this->btnWidth);
-    cairo_rel_move_to(cr, this->btnWidth, 0);
-    cairo_rel_line_to(cr, -this->btnWidth, -this->btnWidth);
-    cairo_stroke(cr);
-}
-
 
 auto EditSelection::getView() -> XojPageView* { return this->view; }
 
