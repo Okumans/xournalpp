@@ -2,13 +2,13 @@
 
 #include <algorithm>  // for sort, transform, any_of, all_of
 #include <array>
-#include <cctype>     // for tolower
-#include <charconv>   // for from_chars
-#include <cstdint>    // for uint32_t
-#include <fstream>    // for ifstream, ofstream
+#include <cctype>    // for tolower
+#include <charconv>  // for from_chars
+#include <cstdint>   // for uint32_t
+#include <fstream>   // for ifstream, ofstream
 #include <optional>
-#include <sstream>    // for stringstream
-#include <string>     // for string
+#include <sstream>  // for stringstream
+#include <string>   // for string
 #include <string_view>
 #include <system_error>  // for error_code
 #include <utility>       // for move
