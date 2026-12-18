@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <gdk/gdk.h>
@@ -43,6 +44,9 @@ std::vector<SheetEntry> sheetEntries();
 
 /// Is this action listed by sheetEntries() with a description of its own? The sheet then skips its menu item.
 bool isSheetAction(const std::string& action);
+
+/// The key caps of a key label: "Shift+I" -> {"Shift", "I"}; a single key ("+", "[ ]", "1–0") stays one cap.
+std::vector<std::string> keyCaps(std::string_view label);
 
 /// The bare key that triggers the menu command `action` + `target` (as in the menu item), if any.
 std::optional<std::string> bareKeyFor(const std::string& action, GVariant* target);

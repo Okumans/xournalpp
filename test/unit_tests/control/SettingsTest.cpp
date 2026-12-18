@@ -23,6 +23,12 @@ TEST(SettingsTest, testLoadDoesNotThrowForNonExistingFilePath) {
     EXPECT_NO_THROW(settings.load());
 }
 
+TEST(SettingsTest, defaultToolOfAFreshConfigurationIsSmartSelect) {
+    Settings settings{"non-existing-file-path"};
+    settings.load();
+    EXPECT_EQ(settings.getButtonConfig(BUTTON_DEFAULT)->getAction(), TOOL_SMART_SELECT);
+}
+
 // Rudimentary test for Settings save/load - very crude
 TEST(SettingsTest, testReadWrite) {
     auto saveReloadTest = [&](const fs::path& dir) {
