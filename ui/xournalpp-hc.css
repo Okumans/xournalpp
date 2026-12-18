@@ -1,0 +1,14 @@
+/* Loaded on top of xournalpp.css while libadwaita high contrast is on (see MainWindow::updateConditionalCss). */
+
+#pdfFloatingToolGrid {
+	border: 2px solid @window_fg_color;
+	box-shadow: none;
+}
+
+#pdfFloatingToolGrid button:hover {
+	border-color: @window_fg_color;
+}
+
+label.setting-button-indicator {
+	border: 2px solid @window_fg_color;
+}

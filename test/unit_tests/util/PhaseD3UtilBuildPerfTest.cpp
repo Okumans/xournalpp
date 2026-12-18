@@ -163,9 +163,8 @@ TEST(PhaseD3UtilBuildPerf, xmlPointNodeBufferedWriteMatchesExactOutput) {
         MemoryOutputStream out;
         node.writeOut(&out);
 
-        const std::string expectedXml =
-                "<stroke tool=\"pen\" color=\"#000000ff\" width=\"2.5\" capStyle=\"round\">" + expectedCoords +
-                "</stroke>\n";
+        const std::string expectedXml = "<stroke tool=\"pen\" color=\"#000000ff\" width=\"2.5\" capStyle=\"round\">" +
+                                        expectedCoords + "</stroke>\n";
         EXPECT_EQ(out.buffer, expectedXml);
         // Header + 4 attributes + closing tag (~22 writes) + ~2 chunk flushes for 1500 points (vs 6000+ unbuffered)
         EXPECT_LT(out.writeCalls, 40U);
@@ -412,13 +411,15 @@ TEST(PhaseD3UtilBuildPerf, loggerConcurrentWritesAreSynchronizedAndComplete) {
     }
     Log::closelog();
 
-    std::ifstream ifs(logPath);
-    ASSERT_TRUE(ifs.is_open());
-    std::string line;
     int count = 0;
-    while (std::getline(ifs, line)) {
-        EXPECT_NE(line.find(" - CALL TestClass:testFn ("), std::string::npos);
-        ++count;
+    {
+        std::ifstream ifs(logPath);
+        ASSERT_TRUE(ifs.is_open());
+        std::string line;
+        while (std::getline(ifs, line)) {
+            EXPECT_NE(line.find(" - CALL TestClass:testFn ("), std::string::npos);
+            ++count;
+        }
     }
     EXPECT_EQ(count, numThreads * linesPerThread);
 
@@ -428,13 +429,13 @@ TEST(PhaseD3UtilBuildPerf, loggerConcurrentWritesAreSynchronizedAndComplete) {
 
 TEST(PhaseD3UtilBuildPerf, thumbnailerXdgDataDirsAndClosureBounds) {
     std::vector<fs::path> dirs;
-    xoj::thumbnailer::appendXdgIconDirs(dirs, "/usr/local/share:/usr/share");
+    xoj::thumbnailer::appendXdgIconDirs(dirs, "/usr/local/share" G_SEARCHPATH_SEPARATOR_S "/usr/share");
     ASSERT_EQ(dirs.size(), 2U);
     EXPECT_EQ(dirs[0], fs::path("/usr/local/share/icons"));
     EXPECT_EQ(dirs[1], fs::path("/usr/share/icons"));
 
     dirs.clear();
-    xoj::thumbnailer::appendXdgIconDirs(dirs, "/custom/share:");
+    xoj::thumbnailer::appendXdgIconDirs(dirs, "/custom/share" G_SEARCHPATH_SEPARATOR_S);
     ASSERT_EQ(dirs.size(), 1U);
     EXPECT_EQ(dirs[0], fs::path("/custom/share/icons"));
 

@@ -105,7 +105,7 @@ std::string makePngBytes(int width, int height) {
 class PhaseC3InputToolsTest: public ::testing::Test {
 protected:
     void SetUp() override {
-        if (!gtk_init_check()) {
+        if (!gtk_init_check() || gdk_display_get_default() == nullptr) {
             GTEST_SKIP() << "Requires a GTK display";
         }
         adw_init();
@@ -139,8 +139,8 @@ protected:
             pump(20);
             auto* pv0 = xv ? xv->getViewFor(0) : nullptr;
             auto* xournalWidget = xv ? GTK_XOURNAL(xv->getWidget()) : nullptr;
-            if (pv0 && xournalWidget && xournalWidget->layout &&
-                gtk_widget_get_width(xv->getWidget()) > 0 && pv0->getDisplayWidth() > 0) {
+            if (pv0 && xournalWidget && xournalWidget->layout && gtk_widget_get_width(xv->getWidget()) > 0 &&
+                pv0->getDisplayWidth() > 0) {
                 const auto pos = pv0->getPixelPosition();
                 if (xournalWidget->layout->getPageViewAt(pos.x + 50, pos.y + 50) == pv0) {
                     break;

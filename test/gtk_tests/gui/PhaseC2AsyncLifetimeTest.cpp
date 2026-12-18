@@ -14,6 +14,7 @@
 #include <atomic>
 #include <chrono>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <thread>
@@ -49,6 +50,7 @@
 #include "model/Link.h"
 #include "util/PathUtil.h"
 #include "util/StringUtils.h"
+#include "util/raii/CStringWrapper.h"
 #include "util/raii/GObjectSPtr.h"
 
 #include "filesystem.h"
@@ -110,7 +112,7 @@ struct WarningCapture {
 class PhaseC2AsyncLifetimeTest: public ::testing::Test {
 protected:
     void SetUp() override {
-        if (!gtk_init_check()) {
+        if (!gtk_init_check() || gdk_display_get_default() == nullptr) {
             GTEST_SKIP() << "Requires a GTK display";
         }
         adw_init();
@@ -179,7 +181,8 @@ TEST_F(PhaseC2AsyncLifetimeTest, AsyncDialogsDestroyWhilePendingWithoutUaf) {
         gtk_window_set_transient_for(dlg->getWindow(), GTK_WINDOW(window->getWindow()));
         gtk_window_present(dlg->getWindow());
         drainMainContext(20);
-        if (GtkWidget* row = findWidget(GTK_WIDGET(dlg->getWindow()), [](GtkWidget* w) { return ADW_IS_ACTION_ROW(w); })) {
+        if (GtkWidget* row =
+                    findWidget(GTK_WIDGET(dlg->getWindow()), [](GtkWidget* w) { return ADW_IS_ACTION_ROW(w); })) {
             g_signal_emit_by_name(row, "activated");
         }
         drainMainContext(20);
@@ -187,10 +190,12 @@ TEST_F(PhaseC2AsyncLifetimeTest, AsyncDialogsDestroyWhilePendingWithoutUaf) {
         drainMainContext();
     }
 
-    // 3. SettingsDialog: map queues idle; destroy before idle runs, and also destroy while fcAudioPath chooser is pending.
+    // 3. SettingsDialog: map queues idle; destroy before idle runs, and also destroy while fcAudioPath chooser is
+    // pending.
     {
         std::vector<fs::path> paletteDirs = {fs::path(PROJECT_SOURCE_DIR) / "resources-templates"};
-        auto dlg = std::make_unique<SettingsDialog>(&paths, control->getSettings(), control.get(), paletteDirs, []() {});
+        auto dlg =
+                std::make_unique<SettingsDialog>(&paths, control->getSettings(), control.get(), paletteDirs, []() {});
         gtk_window_set_transient_for(dlg->getWindow(), GTK_WINDOW(window->getWindow()));
         gtk_window_present(dlg->getWindow());
         // Destroy immediately BEFORE draining main context so "map" idle finishes after dtor!
@@ -199,7 +204,8 @@ TEST_F(PhaseC2AsyncLifetimeTest, AsyncDialogsDestroyWhilePendingWithoutUaf) {
     }
     {
         std::vector<fs::path> paletteDirs = {fs::path(PROJECT_SOURCE_DIR) / "resources-templates"};
-        auto dlg = std::make_unique<SettingsDialog>(&paths, control->getSettings(), control.get(), paletteDirs, []() {});
+        auto dlg =
+                std::make_unique<SettingsDialog>(&paths, control->getSettings(), control.get(), paletteDirs, []() {});
         gtk_window_set_transient_for(dlg->getWindow(), GTK_WINDOW(window->getWindow()));
         gtk_window_present(dlg->getWindow());
         drainMainContext(20);
@@ -263,7 +269,8 @@ TEST_F(PhaseC2AsyncLifetimeTest, LinkPopoverEscapesSpecialMarkupAndHandlesNullPa
     popover.linkTo(&link);
 
     GtkWidget* labelWidget = findWidget(window->getXournal()->getWidget(), [](GtkWidget* w) {
-        return GTK_IS_LABEL(w) && std::string_view(gtk_label_get_text(GTK_LABEL(w))).find("example.com") != std::string_view::npos;
+        return GTK_IS_LABEL(w) &&
+               std::string_view(gtk_label_get_text(GTK_LABEL(w))).find("example.com") != std::string_view::npos;
     });
     // LinkPopover parents its GtkPopover directly to XournalView widget; check all popover children too.
     if (!labelWidget) {
@@ -390,23 +397,36 @@ TEST_F(PhaseC2AsyncLifetimeTest, ShortcutSheetAndPdfFloatingToolboxTeardownAndNu
 }
 
 TEST_F(PhaseC2AsyncLifetimeTest, MainWindowAsyncDropAndCssLoadProduceZeroParseErrors) {
-    // 1. Verify ui/xournalpp.css loads with zero GtkCssProvider parsing errors.
-    const fs::path cssPath = fs::path(PROJECT_SOURCE_DIR) / "ui" / "xournalpp.css";
-    ASSERT_TRUE(fs::exists(cssPath));
+    // 1. Verify the stylesheets load with zero GtkCssProvider parsing errors on every supported GTK (>= 4.10).
+    for (const char* name: {"xournalpp.css", "xournalpp-dark.css", "xournalpp-hc.css"}) {
+        const fs::path cssPath = fs::path(PROJECT_SOURCE_DIR) / "ui" / name;
+        ASSERT_TRUE(fs::exists(cssPath)) << name;
 
-    std::vector<std::string> cssErrors;
-    xoj::util::GObjectSPtr<GtkCssProvider> provider(gtk_css_provider_new(), xoj::util::adopt);
-    g_signal_connect(provider.get(), "parsing-error",
-                     G_CALLBACK(+[](GtkCssProvider*, GtkCssSection*, const GError* error, gpointer data) {
-                         static_cast<std::vector<std::string>*>(data)->emplace_back(error ? error->message : "error");
-                     }),
-                     &cssErrors);
-    gtk_css_provider_load_from_path(provider.get(), char_cast(cssPath.u8string().c_str()));
-    EXPECT_TRUE(cssErrors.empty()) << cssErrors.front();
+        std::vector<std::string> cssErrors;
+        xoj::util::GObjectSPtr<GtkCssProvider> provider(gtk_css_provider_new(), xoj::util::adopt);
+        g_signal_connect(provider.get(), "parsing-error",
+                         G_CALLBACK(+[](GtkCssProvider*, GtkCssSection* section, const GError* error, gpointer data) {
+                             std::string msg = error ? error->message : "error";
+                             if (section) {
+                                 auto loc =
+                                         xoj::util::OwnedCString::assumeOwnership(gtk_css_section_to_string(section));
+                                 msg = std::string(loc.get()) + ": " + msg;
+                             }
+                             static_cast<std::vector<std::string>*>(data)->emplace_back(std::move(msg));
+                         }),
+                         &cssErrors);
+        gtk_css_provider_load_from_path(provider.get(), char_cast(cssPath.u8string().c_str()));
+        EXPECT_TRUE(cssErrors.empty()) << name << ": " << (cssErrors.empty() ? "" : cssErrors.front());
+        // GTK < 4.20 does not understand @media; keep conditional rules in the separate stylesheets.
+        std::ifstream in(cssPath);
+        std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        EXPECT_EQ(text.find("@media"), std::string::npos) << name;
+    }
 
     // 2. Verify MainWindow async drop dispatches non-blocking GIO read and tears down safely while pending.
     GtkDropTarget* dropTarget = nullptr;
-    xoj::util::GObjectSPtr<GListModel> controllers(gtk_widget_observe_controllers(window->getWindow()), xoj::util::adopt);
+    xoj::util::GObjectSPtr<GListModel> controllers(gtk_widget_observe_controllers(window->getWindow()),
+                                                   xoj::util::adopt);
     const guint n = g_list_model_get_n_items(controllers.get());
     for (guint i = 0; i < n; ++i) {
         xoj::util::GObjectSPtr<GObject> item(G_OBJECT(g_list_model_get_item(controllers.get(), i)), xoj::util::adopt);

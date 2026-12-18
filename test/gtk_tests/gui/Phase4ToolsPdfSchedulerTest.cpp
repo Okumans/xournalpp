@@ -53,9 +53,7 @@ struct TextEditorTestPeer {
         TextEditor::iMCommitCallback(te->imContext.get(), str, te);
     }
 
-    static void invokePreedit(TextEditor* te, GtkIMContext* ctx) {
-        TextEditor::iMPreeditChangedCallback(ctx, te);
-    }
+    static void invokePreedit(TextEditor* te, GtkIMContext* ctx) { TextEditor::iMPreeditChangedCallback(ctx, te); }
 
     static size_t historySize(const TextEditor* te) { return te->textEditHistory.size(); }
 
@@ -172,7 +170,7 @@ uint32_t readPixel(cairo_surface_t* surf, int x, int y) {
 class Phase4ToolsPdfSchedulerTest: public ::testing::Test {
 protected:
     void SetUp() override {
-        if (!gtk_init_check()) {
+        if (!gtk_init_check() || gdk_display_get_default() == nullptr) {
             GTEST_SKIP() << "Requires a GTK display";
         }
         adw_init();
@@ -275,8 +273,7 @@ TEST_F(Phase4ToolsPdfSchedulerTest, TextEditorLinearStyleRunUpdateAndPreeditSkip
     GtkTextBuffer* buf = TextEditorTestPeer::buffer(te);
     GtkTextIter s1, e1;
     gtk_text_buffer_get_iter_at_offset(buf, &s1, static_cast<gint>(g_utf8_strlen(prefix.c_str(), -1)));
-    gtk_text_buffer_get_iter_at_offset(
-            buf, &e1, static_cast<gint>(g_utf8_strlen((prefix + cjk + emoji).c_str(), -1)));
+    gtk_text_buffer_get_iter_at_offset(buf, &e1, static_cast<gint>(g_utf8_strlen((prefix + cjk + emoji).c_str(), -1)));
     gtk_text_buffer_select_range(buf, &s1, &e1);
     te->setBold(true);
     te->setColor(Color(0xFF112233));
@@ -659,7 +656,8 @@ TEST_F(Phase4ToolsPdfSchedulerTest, CancelledPreloadAndStaleRenderJobDoNotWedgeR
     EXPECT_EQ(red->green, 0x22);
     EXPECT_EQ(red->blue, 0x11);
 
-    // 4. rerenderPageForPreload -> rerenderRect -> cancelStalePreloadPages must promote preload to non-preload RenderJob
+    // 4. rerenderPageForPreload -> rerenderRect -> cancelStalePreloadPages must promote preload to non-preload
+    // RenderJob
     pv->deleteViewBuffer();
     ASSERT_FALSE(pv->hasBuffer());
     scheduler->beginZoomGesture();

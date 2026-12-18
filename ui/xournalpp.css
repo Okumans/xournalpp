@@ -235,39 +235,8 @@ image.flying-icon.TR {
 	border-color: @window_fg_color;
 }
 
-/* Dark color scheme adjustments */
-@media (prefers-color-scheme: dark) {
-	#pdfFloatingToolGrid {
-		background-color: @popover_bg_color;
-		box-shadow: 0 3px 10px alpha(black, 0.40);
-	}
-
-	#pdfFloatingToolGrid button:not(.pdf-highlight-swatch) {
-		background: transparent;
-		border: 1px solid transparent;
-	}
-
-	#pdfFloatingToolGrid button:not(.pdf-highlight-swatch):hover {
-		background: alpha(@window_fg_color, 0.12);
-		border-color: alpha(@window_fg_color, 0.20);
-	}
-}
-
-/* High contrast accessibility support */
-@media (prefers-contrast: more) {
-	#pdfFloatingToolGrid {
-		border: 2px solid @window_fg_color;
-		box-shadow: none;
-	}
-
-	#pdfFloatingToolGrid button:hover {
-		border-color: @window_fg_color;
-	}
-
-	label.setting-button-indicator {
-		border: 2px solid @window_fg_color;
-	}
-}
+/* Dark and high-contrast adjustments live in xournalpp-dark.css and xournalpp-hc.css.
+ * MainWindow loads them according to AdwStyleManager (CSS media queries need GTK >= 4.20). */
 
 /* Keyboard-first chrome: key caps in the command palette and shortcut sheet. */
 .keycap {

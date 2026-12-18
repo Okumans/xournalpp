@@ -1,6 +1,12 @@
 name: Build
 
 on:
+  push:
+    branches:
+      - "master"
+    paths-ignore:
+      - 'po/xournalpp.pot'
+      - 'po/*.po'
   pull_request:
     branches: 
       - "master"
@@ -60,6 +66,7 @@ jobs:
   ubuntu:
     needs: ['prepare']
     strategy:
+      fail-fast: false
       matrix:
         run: ${{fromJSON(needs.prepare.outputs.linux_builds)}}
     runs-on: ${{ matrix.run.runner }}
@@ -124,19 +131,38 @@ jobs:
         working-directory: ${{github.workspace}}/build
       - name: 'Run gtk-integration tests'
         # Todo: Port this to MacOS and Windows
+        # Run inside a headless Wayland compositor (cage, software renderer), the same setup used locally.
         run: |
-          sudo apt install xvfb
+          sudo apt-get install -y cage
           cmake --build . --target test-gtk-integration
-          CI=true xvfb-run -a ./test/test-gtk-integration
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          # cage may not forward the client's exit status, so record it explicitly
+          WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 CI=true \
+            cage -- sh -c './test/test-gtk-integration; echo $? > gtk-integration.rc'
+          exit "$(cat gtk-integration.rc)"
+        working-directory: ${{github.workspace}}/build
+      - name: 'Run gtk-integration tests (X11)'
+        # Same suite as an X11 client under xvfb: the X11 backend takes different paths (e.g. window handle export).
+        if: always() && steps.build-test.outcome == 'success'
+        run: |
+          sudo apt-get install -y xvfb
+          GDK_BACKEND=x11 CI=true xvfb-run -a ./test/test-gtk-integration
         working-directory: ${{github.workspace}}/build
       - name: 'Run display-dependent unit tests'
         # These tests skip themselves without a GTK display, so the plain test-units runs above never exercise them.
+        if: always() && steps.build-test.outcome == 'success'
         run: |
-          GDK_BACKEND=x11 GSK_RENDERER=cairo CI=true xvfb-run -a ./test/test-units --gtest_filter='*CanvasHiDpiRenderingTest*'
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 GSK_RENDERER=cairo CI=true \
+            cage -- sh -c "./test/test-units --gtest_filter='*CanvasHiDpiRenderingTest*'; echo \$? > hidpi.rc"
+          exit "$(cat hidpi.rc)"
         working-directory: ${{github.workspace}}/build
   Windows:
     needs: ['prepare']
     strategy:
+      fail-fast: false
       matrix:
         run: ${{fromJSON(needs.prepare.outputs.windows_builds)}}
     runs-on: ${{ matrix.run.runner }}
@@ -167,6 +193,7 @@ jobs:
   MacOS:
     needs: ['prepare']
     strategy:
+      fail-fast: false
       matrix:
         run: ${{fromJSON(needs.prepare.outputs.macos_builds)}}
     runs-on: ${{ matrix.run.runner }}
