@@ -21,7 +21,7 @@ TEST(ThemePresetTest, builtinPresets) {
     auto presets = ThemePresets::builtinPresets();
     ASSERT_EQ(presets.size(), 2U);
     EXPECT_EQ(presets[0].name, "dark");
-    EXPECT_EQ(presets[0].pageColor, Color(0xff2e3440U));
+    EXPECT_EQ(presets[0].pageColor, Color(0xff333333U));
     EXPECT_EQ(presets[0].betweenPagesColor, Color(0xff1b1b1eU));
     EXPECT_EQ(presets[0].pageBorderColor, Color(0xff99c1f1U));
     EXPECT_EQ(presets[0].pageBorderAccent, (AccentRule{true, -20}));
@@ -150,7 +150,7 @@ TEST(ThemePresetTest, fromSettingsAndPersistence) {
         ThemePresets::apply(settings, ThemePresets::builtinPresets()[0], std::nullopt);
         settings.setThemePresetFollowSystem(true);
         ThemePreset snap = ThemePresets::fromSettings(settings, "mine");
-        EXPECT_EQ(snap.pageColor, Color(0xff2e3440U));
+        EXPECT_EQ(snap.pageColor, Color(0xff333333U));
         EXPECT_EQ(snap.pageBorderColor, Color(0xff99c1f1U));
         EXPECT_EQ(snap.variant, THEME_VARIANT_FORCE_DARK);
         settings.transactionStart();

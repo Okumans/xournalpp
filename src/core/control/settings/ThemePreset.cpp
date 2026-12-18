@@ -101,10 +101,10 @@ auto builtinPresets() -> std::vector<ThemePreset> {
     ThemePreset dark;
     dark.name = DARK_ID;
     dark.builtin = true;
-    // libadwaita's dark window background (#222226) darkened a little, so the pages (#2e3440) stand out from the
+    // libadwaita's dark window background (#222226) darkened a little, so the pages (#333333) stand out from the
     // between-page area while the canvas still sits below the (lighter) window chrome.
     dark.betweenPagesColor = Color(0xff1b1b1eU);
-    dark.pageColor = Color(0xff2e3440U);
+    dark.pageColor = Color(0xff333333U);
     dark.pageBorderColor = Color(0xff99c1f1U);
     // The accent darkened, so the border frames the dark page instead of glowing around it
     dark.pageBorderAccent = {true, -20};

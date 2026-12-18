@@ -119,7 +119,7 @@ def presets_user(t: T) -> None:
     t.check(len(files) == 1, "one preset file is written", str(files))
     if files:
         text = files[0].read_text()
-        t.check("name=Night shift" in text and "pageColor=#2e3440" in text, "the file holds the name and colors", text)
+        t.check("name=Night shift" in text and "pageColor=#333333" in text, "the file holds the name and colors", text)
     close_prefs(t, before)
 
     before = open_view(t)
