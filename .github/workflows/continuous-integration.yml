@@ -4,12 +4,14 @@ on:
   push:
     branches:
       - "master"
+      - "dev"
     paths-ignore:
       - 'po/xournalpp.pot'
       - 'po/*.po'
   pull_request:
-    branches: 
+    branches:
       - "master"
+      - "dev"
       - "release-*"
     paths-ignore:
       - 'po/xournalpp.pot'
