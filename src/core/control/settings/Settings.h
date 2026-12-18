@@ -30,6 +30,7 @@
 #include "util/Color.h"                          // for Color
 #include "util/raii/GSourceURef.h"               // for GSourceURef
 
+#include "CanvasColors.h"          // for CanvasRole
 #include "LatexSettings.h"         // for LatexSettings
 #include "PageTemplateSettings.h"  // for PageTemplateSettings
 #include "RecolorParameters.h"     // for RecolorParameters
@@ -352,6 +353,18 @@ public:
 
     void setThemeVariant(ThemeVariant theme);
     ThemeVariant getThemeVariant() const;
+    /// Name of the theme preset applied last ("dark", "light" or a user preset); empty if none
+    std::string getThemePresetName() const;
+    void setThemePresetName(const std::string& name);
+    /// Opt-in: apply the Dark/Light theme preset when the system switches between dark and light
+    bool isThemePresetFollowSystem() const;
+    void setThemePresetFollowSystem(bool follow);
+    /// Name of the theme preset applied while following the system and the system style is light (default "light")
+    std::string getThemePresetForLightStyle() const;
+    void setThemePresetForLightStyle(const std::string& name);
+    /// Same for the dark system style (default "dark")
+    std::string getThemePresetForDarkStyle() const;
+    void setThemePresetForDarkStyle(const std::string& name);
 
     SidebarNumberingStyle getSidebarNumberingStyle() const;
     void setSidebarNumberingStyle(SidebarNumberingStyle numberingStyle);
@@ -390,17 +403,12 @@ public:
 
     void setViewMode(ViewModeId mode, ViewMode ViewMode);
 
-    Color getBorderColor() const;
-    void setBorderColor(Color color);
-
-    Color getSelectionColor() const;
-    void setSelectionColor(Color color);
+    /// The color of a canvas role, resolved (see CanvasColors.h, ThemePresets::apply)
+    Color getCanvasColor(CanvasRole role) const;
+    void setCanvasColor(CanvasRole role, Color color);
 
     Color getBackgroundColor() const;
     void setBackgroundColor(Color color);
-
-    Color getActiveSelectionColor() const;
-    void setActiveSelectionColor(Color color);
 
     const RecolorParameters& getRecolorParameters() const;
     void setRecolorParameters(RecolorParameters&& recolorParameters);
@@ -697,6 +705,10 @@ private:
      * Follow system's default theme variant or force one or the other
      */
     ThemeVariant themeVariant;
+    std::string themePresetName;
+    bool themePresetFollowSystem = false;
+    std::string themePresetForLightStyle = "light";
+    std::string themePresetForDarkStyle = "dark";
 
     /**
      * Sidebar page number style
@@ -1003,21 +1015,8 @@ private:
      */
     double touchZoomStartThreshold{};
 
-    /**
-     * The color to draw borders on selected elements
-     * (Page, insert image selection etc.)
-     */
-    Color selectionBorderColor{};
-
-    /**
-     * Color for Text selection, Stroke selection etc.
-     */
-    Color selectionMarkerColor{};
-
-    /**
-     * Color for active selection.
-     */
-    Color activeSelectionColor{};
+    /// Resolved colors of the canvas roles, indexed by CanvasRole
+    std::array<Color, CANVAS_ROLE_COUNT> canvasColors{};
 
     /**
      * The color for Xournal page background

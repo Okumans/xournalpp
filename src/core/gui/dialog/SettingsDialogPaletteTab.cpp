@@ -175,6 +175,30 @@ void SettingsDialogPaletteTab::setAllPaletteFilePaths(const std::vector<fs::path
     }
 }
 
+bool SettingsDialogPaletteTab::selectPalette(const fs::path& palettePath) {
+    for (bool byFileName: {false, true}) {
+        if (selectPalette(palettePath, byFileName)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool SettingsDialogPaletteTab::selectPalette(const fs::path& palettePath, bool byFileName) {
+    for (GtkWidget* row = gtk_widget_get_first_child(GTK_WIDGET(paletteListBox)); row;
+         row = gtk_widget_get_next_sibling(row)) {
+        if (!GTK_IS_LIST_BOX_ROW(row) || !g_object_get_data(G_OBJECT(row), G_OBJECT_PALETTE_PATH)) {
+            continue;
+        }
+        const fs::path rowPath = getGObjectPalettePath(G_OBJECT(row));
+        if (byFileName ? rowPath.filename() == palettePath.filename() : rowPath == palettePath) {
+            gtk_list_box_select_row(paletteListBox, GTK_LIST_BOX_ROW(row));
+            return true;
+        }
+    }
+    return false;
+}
+
 auto SettingsDialogPaletteTab::getSelectedPalette() const -> std::optional<fs::path> {
     GtkListBoxRow* selected_listbox_row = gtk_list_box_get_selected_row(paletteListBox);
     if (allPaletteFilePaths.empty()) {
@@ -215,7 +239,7 @@ auto SettingsDialogPaletteTab::newPaletteColorIconsBox(const Palette& palette) -
     for (unsigned long i = 0; i < palette.size(); i++) {
         const NamedColor& namedColor = palette.getColorAt(i);
         const Color c = namedColor.getColor();
-        GtkWidget* icon = ColorIcon::newGtkImage(c, 16, true);
+        GtkWidget* icon = ColorIcon::newGtkImage(c, 16);
         gtk_box_append(GTK_BOX(colors), icon);
     }
     gtk_widget_set_halign(colors, GTK_ALIGN_END);

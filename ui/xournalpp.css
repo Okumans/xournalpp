@@ -27,10 +27,38 @@
 	min-height: 26px;
 	padding: 2px;
 	margin: 1px 0;
+	border-radius: 999px;
+	background: none;
+	box-shadow: none;
+	transition: box-shadow 120ms ease-out, background-color 120ms ease-out;
+}
+
+.floating-palette .toolbar button:hover {
+	background-color: alpha(currentColor, 0.08);
+}
+
+.floating-palette .toolbar button:active {
+	background-color: alpha(currentColor, 0.14);
+}
+
+/* The chosen colour is ringed in the accent colour; the swatch itself stays untinted. */
+.floating-palette .toolbar button.color-swatch:checked {
+	background: none;
+	box-shadow: inset 0 0 0 2px @accent_color;
+}
+
+.floating-palette .toolbar button.color-swatch:checked:hover {
+	background-color: alpha(currentColor, 0.06);
+}
+
+.floating-palette .toolbar button:focus-visible {
+	outline: 2px solid alpha(@accent_color, 0.5);
+	outline-offset: -2px;
 }
 
 .floating-palette .toolbar separator {
-	margin: 4px 6px;
+	margin: 4px 8px;
+	background-color: alpha(currentColor, 0.12);
 }
 
 .status-line {

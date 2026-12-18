@@ -21,13 +21,14 @@
 class OverlayBase;
 class LinkHandler;
 class Range;
+class Settings;
 namespace xoj::view {
 class Repaintable;
 
 class LinkHighlightView: public OverlayView, public xoj::util::Listener<LinkHighlightView> {
 
 public:
-    LinkHighlightView(const LinkHandler* handler, Repaintable* parent);
+    LinkHighlightView(const LinkHandler* handler, Repaintable* parent, const Settings* settings);
     ~LinkHighlightView();
 
     void draw(cairo_t* cr) const override;
@@ -49,5 +50,6 @@ public:
 
 private:
     const LinkHandler* handler;
+    const Settings* settings;  ///< read at draw time: the color follows the theme and the system accent
 };
 };  // namespace xoj::view

@@ -23,6 +23,7 @@ auto ColorToolItem::getColor() const -> Color { return this->namedColor.getColor
 
 auto ColorToolItem::createItem(bool) -> xoj::util::WidgetSPtr {
     auto* btn = gtk_toggle_button_new();
+    gtk_widget_add_css_class(btn, "color-swatch");
     gtk_widget_set_focus_on_click(btn, false);
     auto actionName = std::string("win.") + Action_toString(Action::TOOL_COLOR);
     gtk_actionable_set_action_name(GTK_ACTIONABLE(btn), actionName.data());
@@ -38,7 +39,7 @@ auto ColorToolItem::createItem(bool) -> xoj::util::WidgetSPtr {
 auto ColorToolItem::getToolDisplayName() const -> std::string { return this->namedColor.getName(); }
 
 auto ColorToolItem::getNewToolIcon() const -> GtkWidget* {
-    return ColorIcon::newGtkImage(this->namedColor.getColor(), 16, true, this->secondaryColor);
+    return ColorIcon::newGtkImage(this->namedColor.getColor(), 18, ColorIcon::Style::SWATCH, this->secondaryColor);
 }
 
 void ColorToolItem::updateColor(const Palette& palette) { namedColor = palette.getColorAt(namedColor.getIndex()); }

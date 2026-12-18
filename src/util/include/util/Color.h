@@ -171,6 +171,13 @@ float get_color_contrast(Color color1, Color color2);
  *          red might be #ff0000, green, #00ff00, and blue, #0000ff.
  */
 std::string rgb_to_hex_string(Color rgb);
+
+/**
+ * Darken or lighten a color, keeping its alpha.
+ * @param percent -100..100: negative mixes toward black by that much (-20: 20% darker), positive toward white.
+ *        Values outside the range are clamped.
+ */
+Color shade(Color color, int percent);
 }  // namespace Util
 
 constexpr auto Util::rgb_to_GdkRGBA(Color color) -> GdkRGBA {  //

@@ -22,9 +22,9 @@ def tools_colors_sizes(t: T) -> None:
     t.move(*t.pt(200, 100))
     previous = tool_status(t)
     for key, name in (("v", "Smart Select"), ("g", "Hand"), ("e", "Eraser"), ("m", "LaTeX"),
-                      ("i", "Image"), ("l", "Laser Pointer"), ("h", "Highlighter"), ("p", "Pen"),
+                      ("shift+i", "Image"), ("i", "Text"), ("l", "Laser Pointer"), ("h", "Highlighter"), ("p", "Pen"),
                       ("r", "Rectangle"), ("o", "Ellipse"), ("a", "Arrow"), ("p", "freehand Pen")):
-        t.key(key)
+        t.combo(key)
         current = tool_status(t)
         t.check(frame_diff(previous, current) > 15, f"{key.upper()} updates the status to {name}")
         previous = current
@@ -260,10 +260,9 @@ def tool_keys_and_esc_from_toolbar_focus(t: T) -> None:
     t.check(frame_diff(closed, after) < 500, "after Esc the keyboard is back on the canvas", str(frame_diff(closed, after)))
 
 
-@scenario("keys.pen_key_leaves_shape_with_tool_shortcuts_plugin", "keys")
-def pen_key_with_tool_shortcuts_plugin(t: T) -> None:
-    # The plugin claims P and H before the built-in keys, so it has to leave shape modes too.
-    t.start(plugins=["ToolShortcuts"])
+@scenario("keys.pen_key_leaves_shape", "keys")
+def pen_key_leaves_shape(t: T) -> None:
+    t.start()
     t.key("r")
     t.drag([t.pt(200, 200), t.pt(600, 260)])
     t.key("p")
@@ -273,8 +272,7 @@ def pen_key_with_tool_shortcuts_plugin(t: T) -> None:
     t.check(len(strokes) == 2 and len(strokes[0].pts) == 5, "R draws a rectangle", str([len(s.pts) for s in strokes]))
     t.check(len(strokes) == 2 and len(strokes[1].pts) >= 20 and
             max(a[0] - b[0] for a, b in zip(strokes[1].pts, strokes[1].pts[1:])) < 1.0,
-            "P through the plugin draws freehand", str([len(s.pts) for s in strokes]))
-
+            "P draws freehand", str([len(s.pts) for s in strokes]))
 
 
 @scenario("keys.text_tool_font_slot", "keys")

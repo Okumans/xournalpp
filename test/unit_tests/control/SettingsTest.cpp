@@ -23,6 +23,12 @@ TEST(SettingsTest, testLoadDoesNotThrowForNonExistingFilePath) {
     EXPECT_NO_THROW(settings.load());
 }
 
+TEST(SettingsTest, defaultToolOfAFreshConfigurationIsSmartSelect) {
+    Settings settings{"non-existing-file-path"};
+    settings.load();
+    EXPECT_EQ(settings.getButtonConfig(BUTTON_DEFAULT)->getAction(), TOOL_SMART_SELECT);
+}
+
 // Rudimentary test for Settings save/load - very crude
 TEST(SettingsTest, testReadWrite) {
     auto saveReloadTest = [&](const fs::path& dir) {
@@ -68,7 +74,8 @@ TEST(SettingsTest, testReadWrite) {
         EXPECT_EQ(settings.getStabilizerDrag(), loaded.getStabilizerDrag());                                // double
         EXPECT_EQ(settings.getCursorHighlightBorderWidth(), loaded.getCursorHighlightBorderWidth());        // double
         EXPECT_EQ(settings.getBackgroundColor(), loaded.getBackgroundColor());                              // Color
-        EXPECT_EQ(settings.getActiveSelectionColor(), loaded.getActiveSelectionColor());                    // Color
+        EXPECT_EQ(settings.getCanvasColor(CanvasRole::SearchHitActive),
+                  loaded.getCanvasColor(CanvasRole::SearchHitActive));                                      // Color
         EXPECT_EQ(settings.getColorPaletteSetting(), loaded.getColorPaletteSetting());                      // path
         EXPECT_EQ(settings.getLastOpenPath(), loaded.getLastOpenPath());                                    // path
         EXPECT_EQ(settings.getEraserVisibility(), loaded.getEraserVisibility());                            // enum

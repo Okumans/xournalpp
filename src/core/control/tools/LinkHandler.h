@@ -27,6 +27,7 @@ class XournalView;
 class XojPageView;
 class LinkPopover;
 class Link;
+class Settings;
 
 namespace xoj::util {
 template <class T>
@@ -63,7 +64,8 @@ public:
 
     void zoomChanged() override;
 
-    auto createView(xoj::view::Repaintable* parent) const -> std::unique_ptr<xoj::view::OverlayView>;
+    auto createView(xoj::view::Repaintable* parent, const Settings* settings) const
+            -> std::unique_ptr<xoj::view::OverlayView>;
 
     const std::shared_ptr<xoj::util::DispatchPool<xoj::view::LinkHighlightView>>& getViewPool() const {
         return viewPool;

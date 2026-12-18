@@ -161,7 +161,7 @@ std::vector<ShortcutGroup> collectShortcutGroups(GtkApplication* app, GMenuModel
         // Both are groups of the registry: nothing here depends on a particular key or group.
         ShortcutGroup& group = groupFor(e.group);
         if (e.keyLabel) {
-            group.rows.push_back({{e.keyLabel}, e.description});
+            group.rows.push_back({xoj::keys::keyCaps(e.keyLabel), e.description});
         } else if (auto keys = xoj::menu::acceleratorKeys(app, e.action); !keys.empty()) {
             group.rows.push_back({std::move(keys), e.description});
         }

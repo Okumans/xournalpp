@@ -15,17 +15,17 @@ def near(a: float, b: float, tol: float) -> bool:
     return abs(a - b) <= tol
 
 
-def plugin_start(t: T, pages: int = 1) -> None:
-    t.start(plugins=["ToolShortcuts"], pages=pages)
+def canvas_start(t: T, pages: int = 1) -> None:
+    t.start(pages=pages)
     t.move(*t.pt(400, 300))      # keep the pointer over the canvas so it holds keyboard focus for canvas shortcuts
     time.sleep(0.2)
 
 
-# ------------------------------------------------------------------ canvas keyboard UX / ToolShortcuts plugin ---
-@scenario("fork.toolshortcuts_tools", "fork")
+# ------------------------------------------------------------------ canvas keyboard UX / built-in single-key shortcuts ---
+@scenario("fork.builtin_tool_keys", "fork")
 def toolshortcuts_tools(t: T) -> None:
-    """Plugin ToolShortcuts: single-key tool shortcuts handled by the canvas (P E H I V L, Esc)."""
-    plugin_start(t)
+    """Single-key tool shortcuts handled by the canvas (P E H I V L, Esc)."""
+    canvas_start(t)
     for key, tool in [("e", "eraser"), ("h", "highlighter"), ("i", "text"), ("p", "pen"), ("v", "select"),
                       ("l", "laser")]:
         t.key(key)
@@ -35,31 +35,29 @@ def toolshortcuts_tools(t: T) -> None:
     t.settle(timeout=2, quiet=0.15)
     t.key("Escape")
     t.settle(timeout=2, quiet=0.15)
-    t.check(t.tool_active("pen"), "Esc returns to the default tool (the pen)", "")
+    t.check(t.tool_active("select"), "Esc returns to the default tool (Smart Select)", "")
     t.snap("after-esc")
 
 
-@scenario("fork.plugin_menu_lists_toolshortcuts", "fork")
-def plugin_menu(t: T) -> None:
-    t.start(plugins=["ToolShortcuts"])
-    t.combo("ctrl+shift+m")
-    t.settle(timeout=2, quiet=0.2)
-    for _ in range(6):                  # File, Edit, View, Navigation, Journal, Tools, Plugin
-        t.key("Down")
-    t.key("Right")
-    img = t.settle(timeout=2)
-    t.snap("plugin-menu")
-    # the submenu has two rows (Plugin Manager, ToolShortcuts >): the second row is at y~312
-    row = region(img, 1010, 298, 1150, 326)
-    t.check(int((row.sum(axis=2) < 300).sum()) > 60, "Plugin menu lists the enabled ToolShortcuts plugin submenu", "")
-    t.key("Escape")
-    t.key("Escape")
+@scenario("fork.first_start_selects_smart_select", "fork")
+def first_start_tool(t: T) -> None:
+    """A fresh configuration starts with Smart Select; Shift+I is Image and plain I is Text."""
+    t.start(settings={"tools.current": ""})
+    t.move(*t.pt(400, 300))
+    t.settle(timeout=2, quiet=0.15)
+    t.check(t.tool_active("select"), "Smart Select is the tool of a fresh configuration", "")
+    t.key("i")
+    t.settle(timeout=2, quiet=0.15)
+    t.check(t.tool_active("text"), "I activates Text", "")
+    t.key("i", ["shift"])
+    t.settle(timeout=2, quiet=0.15)
+    t.check(t.tool_active("image"), "Shift+I activates Image", "")
 
 
-@scenario("fork.toolshortcuts_do_not_steal_text_input", "fork")
+@scenario("fork.tool_keys_do_not_steal_text_input", "fork")
 def toolshortcuts_text(t: T) -> None:
     """One-letter shortcuts must not fire while a text object is being edited."""
-    plugin_start(t)
+    canvas_start(t)
     t.tool("text")
     t.click(*t.pt(250, 200))
     t.settle(timeout=2, quiet=0.15)
@@ -74,9 +72,9 @@ def toolshortcuts_text(t: T) -> None:
             repr(d.texts[0].text) if d.texts else "no text saved")
 
 
-@scenario("fork.toolshortcuts_page_nav_undo_redo", "fork")
+@scenario("fork.page_nav_undo_redo_keys", "fork")
 def toolshortcuts_nav(t: T) -> None:
-    plugin_start(t, pages=3)
+    canvas_start(t, pages=3)
     t.draw([(300, 200), (500, 200)])               # page 1
     t.move(*t.pt(400, 300))
     t.key("j", ["shift"])                           # Shift+J -> next page
@@ -97,10 +95,11 @@ def toolshortcuts_nav(t: T) -> None:
     t.snap("after-ctrl-r")
     t.save()
     n = len(t.doc().strokes)
-    t.check(n == 2, "Ctrl+R (plugin) redoes the stroke - it must not open 'Rename Layer'",
+    t.check(n == 2, "Ctrl+R  redoes the stroke - it must not open 'Rename Layer'",
             f"strokes={n}; frame changed by {frame_diff(before, t.frame())} px (a dialog is open if large)")
-    t.key("Escape")      # close a possible Rename Layer dialog
+    t.key("Escape")      # close a possible Rename Layer dialog; with nothing open Esc selects the default tool
     t.settle(timeout=2)
+    t.key("p")
     t.move(*t.pt(400, 400))
     t.key("k", ["shift"])
     t.settle()
@@ -113,7 +112,7 @@ def toolshortcuts_nav(t: T) -> None:
 
 @scenario("fork.goto_page_colon_shortcut", "fork")
 def goto_page(t: T) -> None:
-    plugin_start(t, pages=3)
+    canvas_start(t, pages=3)
     before = t.frame()
     t.key("colon")
     t.settle(timeout=3)
@@ -135,7 +134,7 @@ def goto_page(t: T) -> None:
 
 @scenario("fork.laser_pointer_shortcut", "fork")
 def laser(t: T) -> None:
-    plugin_start(t)
+    canvas_start(t)
     t.key("l")
     t.settle(timeout=2, quiet=0.15)
     x, y = t.pt(300, 250)
@@ -158,7 +157,7 @@ def laser(t: T) -> None:
 
 @scenario("fork.search_slash_shortcut", "fork")
 def search_slash(t: T) -> None:
-    plugin_start(t)
+    canvas_start(t)
     before = t.frame()
     t.key("slash")
     t.settle(timeout=3)

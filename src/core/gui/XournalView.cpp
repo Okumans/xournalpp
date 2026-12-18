@@ -448,8 +448,6 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
     }
 
     // Let enabled plugins handle canvas-scoped shortcuts after text/input editing but before built-in navigation.
-    // This keeps one-letter shortcuts out of text entry and allows plugins to override layout-relative keys such as
-    // Shift+J/K without changing the fallback behavior when the plugin is disabled.
     if (control->getPluginController()->handleKeyPress(event)) {
         return true;
     }
@@ -496,6 +494,13 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
     }
 
     if (auto* geom = GTK_XOURNAL(widget.get())->input->getGeometryToolInputHandler(); geom && geom->keyPressed(event)) {
+        return true;
+    }
+
+    // Esc with nothing left to dismiss (popovers, text editing, selections and shape drawing took it before) returns
+    // to the default tool.
+    if (keyval == GDK_KEY_Escape && !(state & gtk_accelerator_get_default_mod_mask())) {
+        control->selectDefaultTool();
         return true;
     }
 
@@ -661,6 +666,16 @@ void XournalView::onSettingsChanged() {
         GTK_XOURNAL(this->widget.get())->input->invalidateDeviceCache();
     }
     this->syncMediaAnimations();
+}
+
+void XournalView::repaintCanvasOverlays() {
+    for (auto& page: this->viewPages) {
+        page->repaintPage();
+    }
+    repaintSelection(true);
+    if (this->widget) {
+        gtk_widget_queue_draw(this->widget.get());
+    }
 }
 
 // send the focus back to the appropriate widget

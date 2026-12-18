@@ -228,7 +228,8 @@ void Shadow::drawShadowNodesImpl(GtkSnapshot* snapshot, double x, double y, int 
     const auto appendStrip = [&](GdkTexture* tex, double rx, double ry, int rw, int rh) {
         const auto rect = GRAPHENE_RECT_INIT(static_cast<float>(rx), static_cast<float>(ry), static_cast<float>(rw),
                                              static_cast<float>(rh));
-        gtk_snapshot_append_scaled_texture(snapshot, tex, GSK_SCALING_FILTER_LINEAR, &rect);
+        // A texture node, not a texture scale node: on HiDPI the GPU renderer draws the latter at 1x and upscales it
+        gtk_snapshot_append_texture(snapshot, tex, &rect);
     };
     const auto appendCorner = [&](GdkTexture* tex, double cx, double cy, int cw, int ch) {
         const auto rect = GRAPHENE_RECT_INIT(static_cast<float>(cx - cw), static_cast<float>(cy - ch),

@@ -163,6 +163,10 @@ void Settings::loadDefault() {
     this->eraserVisibility = ERASER_VISIBILITY_ALWAYS;
     this->iconTheme = ICON_THEME_COLOR;
     this->themeVariant = THEME_VARIANT_USE_SYSTEM;
+    this->themePresetName.clear();
+    this->themePresetFollowSystem = false;
+    this->themePresetForLightStyle = "light";
+    this->themePresetForDarkStyle = "dark";
     this->highlightPosition = false;
     this->cursorHighlightColor = 0x80FFFF00;  // Yellow with 50% opacity
     this->cursorHighlightRadius = 30.0;
@@ -227,8 +231,8 @@ void Settings::loadDefault() {
     this->buttonConfig[BUTTON_TOUCH] = std::make_unique<ButtonConfig>(TOOL_NONE, Colors::black, TOOL_SIZE_NONE,
                                                                       DRAWING_TYPE_DEFAULT, ERASER_TYPE_NONE);
     // Default config
-    this->buttonConfig[BUTTON_DEFAULT] = std::make_unique<ButtonConfig>(TOOL_PEN, Colors::black, TOOL_SIZE_FINE,
-                                                                        DRAWING_TYPE_DEFAULT, ERASER_TYPE_NONE);
+    this->buttonConfig[BUTTON_DEFAULT] = std::make_unique<ButtonConfig>(
+            TOOL_SMART_SELECT, Colors::black, TOOL_SIZE_NONE, DRAWING_TYPE_DEFAULT, ERASER_TYPE_NONE);
     // Pen button 1
     this->buttonConfig[BUTTON_STYLUS_ONE] = std::make_unique<ButtonConfig>(TOOL_NONE, Colors::black, TOOL_SIZE_NONE,
                                                                            DRAWING_TYPE_DEFAULT, ERASER_TYPE_NONE);
@@ -249,9 +253,9 @@ void Settings::loadDefault() {
     this->preloadPagesAfter = 5U;
     this->eagerPageCleanup = false;
 
-    this->selectionBorderColor = Colors::red;
-    this->selectionMarkerColor = Colors::xopp_cornflowerblue;
-    this->activeSelectionColor = Colors::lawngreen;
+    for (const CanvasRoleSpec& spec: CANVAS_ROLES) {
+        this->canvasColors[indexOf(spec.role)] = spec.fallback;
+    }
 
     this->recolorParameters = {false, false, Recolor(ColorU8{198, 208, 245}, ColorU8{48, 52, 70})};
 
@@ -445,6 +449,14 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     }
     const xmlChar* value = valueProp.get();
 
+    for (const CanvasRoleSpec& spec: CANVAS_ROLES) {
+        if (spec.settingsKey == reinterpret_cast<const char*>(name)) {
+            this->canvasColors[indexOf(spec.role)] =
+                    Color(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10));
+            return;
+        }
+    }
+
     // TODO(fabian): remove this typo fix in 2-3 release cycles
     if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("presureSensitivity")) == 0) {
         this->pressureSensitivity = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
@@ -546,6 +558,14 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
         this->iconTheme = iconThemeFromString(reinterpret_cast<const char*>(value));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("themeVariant")) == 0) {
         this->themeVariant = themeVariantFromString(reinterpret_cast<const char*>(value));
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("themePresetName")) == 0) {
+        this->themePresetName = valueProp.c_str();
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("themePresetFollowSystem")) == 0) {
+        this->themePresetFollowSystem = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("themePresetForLightStyle")) == 0) {
+        this->themePresetForLightStyle = valueProp.c_str();
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("themePresetForDarkStyle")) == 0) {
+        this->themePresetForDarkStyle = valueProp.c_str();
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("highlightPosition")) == 0) {
         this->highlightPosition = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("cursorHighlightColor")) == 0) {
@@ -597,13 +617,6 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
         this->preloadPagesAfter = g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("eagerPageCleanup")) == 0) {
         this->eagerPageCleanup = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
-    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("selectionBorderColor")) == 0) {
-        this->selectionBorderColor = Color(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10));
-    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("selectionMarkerColor")) == 0) {
-        this->selectionMarkerColor = Color(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10));
-    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("activeSelectionColor")) == 0) {
-        this->activeSelectionColor = Color(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10));
-
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("recolor.enabled")) == 0) {
         this->recolorParameters.recolorizeMainView = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("recolor.sidebar")) == 0) {
@@ -1125,6 +1138,15 @@ void Settings::save() {
     xmlNode = saveProperty("themeVariant", themeVariantToString(this->themeVariant), root);
     ATTACH_COMMENT("Dark/light mode, allowed values are \"useSystem\", \"forceLight\", \"forceDark\"");
 
+    SAVE_STRING_PROP(themePresetName);
+    ATTACH_COMMENT("Name of the theme preset applied last (\"dark\", \"light\" or a user preset)");
+    SAVE_BOOL_PROP(themePresetFollowSystem);
+    ATTACH_COMMENT("Apply a theme preset when the system switches between dark and light");
+    SAVE_STRING_PROP(themePresetForLightStyle);
+    ATTACH_COMMENT("Theme preset applied when following the system and the system style is light");
+    SAVE_STRING_PROP(themePresetForDarkStyle);
+    ATTACH_COMMENT("Theme preset applied when following the system and the system style is dark");
+
     SAVE_BOOL_PROP(highlightPosition);
     xmlNode = savePropertyUnsigned("cursorHighlightColor", uint32_t(cursorHighlightColor), root);
     xmlNode = savePropertyUnsigned("cursorHighlightBorderColor", uint32_t(cursorHighlightBorderColor), root);
@@ -1186,10 +1208,11 @@ void Settings::save() {
     xmlNode = savePropertyUnsigned("recolor.dark", uint32_t(recolorParameters.recolor.getDark()), root);
     xmlNode = savePropertyUnsigned("recolor.light", uint32_t(recolorParameters.recolor.getLight()), root);
 
-    xmlNode = savePropertyUnsigned("selectionBorderColor", uint32_t(selectionBorderColor), root);
+    for (const CanvasRoleSpec& spec: CANVAS_ROLES) {
+        xmlNode = savePropertyUnsigned(std::string(spec.settingsKey).c_str(),
+                                       uint32_t(canvasColors[indexOf(spec.role)]), root);
+    }
     xmlNode = savePropertyUnsigned("backgroundColor", uint32_t(backgroundColor), root);
-    xmlNode = savePropertyUnsigned("selectionMarkerColor", uint32_t(selectionMarkerColor), root);
-    xmlNode = savePropertyUnsigned("activeSelectionColor", uint32_t(activeSelectionColor), root);
 
     SAVE_DOUBLE_PROP(touchZoomStartThreshold);
     SAVE_DOUBLE_PROP(pageRerenderThreshold);
@@ -1616,6 +1639,46 @@ void Settings::setThemeVariant(ThemeVariant theme) {
         return;
     }
     this->themeVariant = theme;
+    scheduleSave();
+}
+
+auto Settings::getThemePresetName() const -> std::string { return this->themePresetName; }
+
+void Settings::setThemePresetName(const std::string& name) {
+    if (this->themePresetName == name) {
+        return;
+    }
+    this->themePresetName = name;
+    scheduleSave();
+}
+
+auto Settings::isThemePresetFollowSystem() const -> bool { return this->themePresetFollowSystem; }
+
+void Settings::setThemePresetFollowSystem(bool follow) {
+    if (this->themePresetFollowSystem == follow) {
+        return;
+    }
+    this->themePresetFollowSystem = follow;
+    scheduleSave();
+}
+
+auto Settings::getThemePresetForLightStyle() const -> std::string { return this->themePresetForLightStyle; }
+
+void Settings::setThemePresetForLightStyle(const std::string& name) {
+    if (this->themePresetForLightStyle == name) {
+        return;
+    }
+    this->themePresetForLightStyle = name;
+    scheduleSave();
+}
+
+auto Settings::getThemePresetForDarkStyle() const -> std::string { return this->themePresetForDarkStyle; }
+
+void Settings::setThemePresetForDarkStyle(const std::string& name) {
+    if (this->themePresetForDarkStyle == name) {
+        return;
+    }
+    this->themePresetForDarkStyle = name;
     scheduleSave();
 }
 
@@ -2267,33 +2330,13 @@ void Settings::setEagerPageCleanup(bool b) {
     scheduleSave();
 }
 
-auto Settings::getBorderColor() const -> Color { return this->selectionBorderColor; }
+auto Settings::getCanvasColor(CanvasRole role) const -> Color { return this->canvasColors[indexOf(role)]; }
 
-void Settings::setBorderColor(Color color) {
-    if (this->selectionBorderColor == color) {
+void Settings::setCanvasColor(CanvasRole role, Color color) {
+    if (this->canvasColors[indexOf(role)] == color) {
         return;
     }
-    this->selectionBorderColor = color;
-    scheduleSave();
-}
-
-auto Settings::getSelectionColor() const -> Color { return this->selectionMarkerColor; }
-
-void Settings::setSelectionColor(Color color) {
-    if (this->selectionMarkerColor == color) {
-        return;
-    }
-    this->selectionMarkerColor = color;
-    scheduleSave();
-}
-
-auto Settings::getActiveSelectionColor() const -> Color { return this->activeSelectionColor; }
-
-void Settings::setActiveSelectionColor(Color color) {
-    if (this->activeSelectionColor == color) {
-        return;
-    }
-    this->activeSelectionColor = color;
+    this->canvasColors[indexOf(role)] = color;
     scheduleSave();
 }
 

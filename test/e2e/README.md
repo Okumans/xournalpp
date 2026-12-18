@@ -26,6 +26,8 @@ itself. Without uv, install `numpy rich psutil` for `python3`; a missing module 
 | `--allow-fail` | exit 0 even if scenarios FAIL (ERRORs still fail) |
 | `--no-video` | skip the screen recording (the video is only recorded with exactly one session) |
 | `--renderer R`, `XOPP_E2E_GSK_RENDERER` | force `GSK_RENDERER` for the app |
+| `XOPP_E2E_WLR_RENDERER` | cage's `WLR_RENDERER`; `gles2` (or `vulkan`) gives cage a GPU, and GTK then uses its GPU renderer |
+| `XOPP_E2E_NESTED_NIRI=1` | run the app in a niri nested in cage (needs `niri`), so HiDPI scenarios get a real fractional scale |
 | `--fps N`, `--out DIR` | capture frame rate, artifact directory (default `<build>/e2e-artifacts`) |
 | `--compare A.json B.json` | diff two `results.json` (status and per-check) |
 | `--plain` | line-per-event output even on a terminal |
@@ -64,6 +66,12 @@ itself. Without uv, install `numpy rich psutil` for `python3`; a missing module 
   (bare keys, accelerators, the Ctrl+K command palette via `T.tool`, `T.select_tool`, `T.color`, `T.command`); pointer
   coordinates are only used where the pointer is the point of the test, and live in `e2elib` (`KEYBOARD`,
   `KEYBOARD_MORE`, `STATUS`, `DROPDOWN`, `swatch_point`, `HEADER_BOTTOM`, `STATUS_TOP`).
+* HiDPI: `T.set_output_scale(s)` (before `T.start`) gives the output a mode of 1280x720 x `s` device pixels and scale
+  `s` through `zwlr_output_manager_v1` (the injector's `output W H S` command): the logical layout, every coordinate
+  above and the pointer stay the same, frames come in device pixels, and the scale is reset when the scenario ends.
+  The recording is kept at 1280x720. cage cannot offer a fractional scale to clients (no `wp_fractional_scale_v1`):
+  GTK renders at the next integer and cage scales down. `XOPP_E2E_NESTED_NIRI=1` nests a niri in cage instead, whose
+  scale GTK renders at itself.
 * Typing: `test/e2e/pyrightconfig.json` selects strict mode. Check with
   `uvx --with numpy --with rich --with psutil pyright -p test/e2e`. Every scenario is `def f(t: T) -> None`,
   registered with the typed `@scenario(name, group)` decorator.

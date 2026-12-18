@@ -15,6 +15,9 @@ public:
     SettingsDialogPaletteTab(GladeSearchpath* gladeSearchPath, const std::vector<fs::path>& paletteDirectories);
     void renderPaletteTab(const fs::path& currentlySetPalettePath);
     auto getSelectedPalette() const -> std::optional<fs::path>;
+    /// Select the row of the given palette file (no-op if it is not listed). @return whether it was found
+    bool selectPalette(const fs::path& palettePath);
+    inline GtkListBox* getListBox() const { return paletteListBox; }
     /// The AdwPreferencesPage listing the palettes
     inline GtkWidget* getPanel() const { return panel; }
 
@@ -25,6 +28,7 @@ private:
     Builder builder;
     GtkWidget* panel;
 
+    bool selectPalette(const fs::path& palettePath, bool byFileName);
     void setAllPaletteFilePaths(const std::vector<fs::path>& paletteDirectories);
     void renderColorPaletteExplainLabel() const;
 

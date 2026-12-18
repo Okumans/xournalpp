@@ -16,10 +16,11 @@ ColorSelectorToolItem::ColorSelectorToolItem(ActionDatabase& db):
 
 auto ColorSelectorToolItem::createItem(bool) -> xoj::util::WidgetSPtr {
     GtkWidget* btn = gtk_button_new();
+    gtk_widget_add_css_class(btn, "color-picker");
     gtk_widget_set_focus_on_click(btn, false);
     xoj::util::GVariantSPtr v(g_action_get_state(G_ACTION(gAction.get())), xoj::util::adopt);
     Color initialColor = getGVariantValue<Color>(v.get());
-    gtk_button_set_child(GTK_BUTTON(btn), ColorIcon::newGtkImage(initialColor, ICON_SIZE, false));
+    gtk_button_set_child(GTK_BUTTON(btn), ColorIcon::newGtkImage(initialColor, ICON_SIZE, ColorIcon::Style::PICKER));
 
     gtk_widget_set_tooltip_text(btn, this->getToolDisplayName().c_str());
     xoj::util::gtk::setWidgetFollowActionEnabled(btn, G_ACTION(gAction.get()));
@@ -63,7 +64,8 @@ auto ColorSelectorToolItem::createItem(bool) -> xoj::util::WidgetSPtr {
     g_signal_connect_object(gAction.get(), "notify::state", G_CALLBACK(+[](GObject* a, GParamSpec*, gpointer btn) {
                                 xoj::util::GVariantSPtr state(g_action_get_state(G_ACTION(a)), xoj::util::adopt);
                                 auto c = getGVariantValue<Color>(state.get());
-                                gtk_button_set_child(GTK_BUTTON(btn), ColorIcon::newGtkImage(c, ICON_SIZE, false));
+                                gtk_button_set_child(GTK_BUTTON(btn),
+                                                     ColorIcon::newGtkImage(c, ICON_SIZE, ColorIcon::Style::PICKER));
                             }),
                             btn, GConnectFlags(0));
 
@@ -73,5 +75,5 @@ auto ColorSelectorToolItem::createItem(bool) -> xoj::util::WidgetSPtr {
 auto ColorSelectorToolItem::getToolDisplayName() const -> std::string { return _("Select color"); }
 
 auto ColorSelectorToolItem::getNewToolIcon() const -> GtkWidget* {
-    return ColorIcon::newGtkImage(Colors::gray, ICON_SIZE, false);
+    return ColorIcon::newGtkImage(Colors::gray, ICON_SIZE, ColorIcon::Style::PICKER);
 }

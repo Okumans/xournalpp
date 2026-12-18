@@ -47,8 +47,9 @@ LinkHandler::~LinkHandler() {
     this->viewPool->dispatchAndClear(xoj::view::LinkHighlightView::FINALIZATION_REQUEST, rg);
 }
 
-std::unique_ptr<xoj::view::OverlayView> LinkHandler::createView(xoj::view::Repaintable* parent) const {
-    auto view = std::make_unique<xoj::view::LinkHighlightView>(this, parent);
+std::unique_ptr<xoj::view::OverlayView> LinkHandler::createView(xoj::view::Repaintable* parent,
+                                                                const Settings* settings) const {
+    auto view = std::make_unique<xoj::view::LinkHighlightView>(this, parent, settings);
     return view;
 }
 

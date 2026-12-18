@@ -153,7 +153,7 @@ struct ActionProperties<Action::REDO> {
 #ifdef __APPLE__
     static constexpr const char* accelerators[] = {"<Meta><Shift>Z", "<Meta>Y", nullptr};
 #else
-    static constexpr const char* accelerators[] = {"<Ctrl><Shift>Z", "<Ctrl>Y", nullptr};
+    static constexpr const char* accelerators[] = {"<Ctrl><Shift>Z", "<Ctrl>Y", "<Ctrl>R", nullptr};
 #endif
     static bool initiallyEnabled(Control* ctrl) { return ctrl->undoRedo->canRedo(); }
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {

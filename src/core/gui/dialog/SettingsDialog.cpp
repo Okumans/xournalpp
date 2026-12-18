@@ -82,6 +82,7 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
         languageConfig(builder.get("cbLanguage"), settings),
         latexPanel(gladeSearchPath),
         paletteTab(gladeSearchPath, paletteDirectories),
+        themePresets(builder, settings, paletteTab, GTK_WINDOW(window.get())),
         callback(callback) {
 
     // Pages are listed in the order LaTeX, Language, Palette: re-add the language page behind the LaTeX page
@@ -684,14 +685,14 @@ void SettingsDialog::load() {
     loadSlider("scaleMinimumPressure", settings->getMinimumPressure());
     loadSlider("scalePressureMultiplier", settings->getPressureMultiplier());
 
-    GdkRGBA color = Util::rgb_to_GdkRGBA(settings->getBorderColor());
-    gtk_color_dialog_button_set_rgba(GTK_COLOR_DIALOG_BUTTON(builder.get("colorBorder")), &color);
-    color = Util::rgb_to_GdkRGBA(settings->getBackgroundColor());
+    GdkRGBA color = Util::rgb_to_GdkRGBA(settings->getBackgroundColor());
     gtk_color_dialog_button_set_rgba(GTK_COLOR_DIALOG_BUTTON(builder.get("colorBackground")), &color);
-    color = Util::rgb_to_GdkRGBA(settings->getSelectionColor());
-    gtk_color_dialog_button_set_rgba(GTK_COLOR_DIALOG_BUTTON(builder.get("colorSelection")), &color);
-    color = Util::rgb_to_GdkRGBA(settings->getActiveSelectionColor());
-    gtk_color_dialog_button_set_rgba(GTK_COLOR_DIALOG_BUTTON(builder.get("colorSelectionActive")), &color);
+    for (const CanvasRoleSpec& spec: CANVAS_ROLES) {
+        if (spec.widgetId) {
+            color = Util::rgb_to_GdkRGBA(settings->getCanvasColor(spec.role));
+            gtk_color_dialog_button_set_rgba(GTK_COLOR_DIALOG_BUTTON(builder.get(spec.widgetId)), &color);
+        }
+    }
 
     {
         const auto& recolor = settings->getRecolorParameters();
@@ -894,6 +895,7 @@ void SettingsDialog::load() {
 
     this->latexPanel.load(settings->latexSettings);
     paletteTab.renderPaletteTab(this->control->getPalette().getFilePath());
+    themePresets.load();
 }
 
 void SettingsDialog::save() {
@@ -966,10 +968,13 @@ void SettingsDialog::save() {
         return c ? Util::GdkRGBA_to_argb(*c) : Colors::black;
     };
 
-    settings->setBorderColor(getButtonColor("colorBorder"));
     settings->setBackgroundColor(getButtonColor("colorBackground"));
-    settings->setSelectionColor(getButtonColor("colorSelection"));
-    settings->setActiveSelectionColor(getButtonColor("colorSelectionActive"));
+    // The roles without a button keep their value (it follows the preset and the system accent)
+    for (const CanvasRoleSpec& spec: CANVAS_ROLES) {
+        if (spec.widgetId) {
+            settings->setCanvasColor(spec.role, getButtonColor(spec.widgetId));
+        }
+    }
 
     {
         settings->setRecolorParameters({getCheckbox("cbRecolorDrawingArea"), getCheckbox("cbRecolorPreviewSidebar"),
@@ -1223,6 +1228,8 @@ void SettingsDialog::save() {
     if (selectedPalette.has_value()) {
         settings->setColorPaletteSetting(selectedPalette.value());
     }
+
+    themePresets.save();
 
     this->deviceTestingArea->saveSettings();
 
