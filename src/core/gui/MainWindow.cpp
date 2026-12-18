@@ -359,6 +359,7 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
     AdwStyleManager* styleManager = adw_style_manager_get_default();
     g_signal_connect(styleManager, "notify::dark", G_CALLBACK(themeCallback), this);
     g_signal_connect(styleManager, "notify::color-scheme", G_CALLBACK(themeCallback), this);
+    g_signal_connect(styleManager, "notify::high-contrast", G_CALLBACK(themeCallback), this);
 
     updateColorscheme();
 }
@@ -406,8 +407,18 @@ MainWindow::~MainWindow() {
     if (cssProvider) {
         if (GdkDisplay* display = gdk_display_get_default()) {
             gtk_style_context_remove_provider_for_display(display, GTK_STYLE_PROVIDER(cssProvider.get()));
+            if (darkCssActive && darkCssProvider) {
+                gtk_style_context_remove_provider_for_display(display, GTK_STYLE_PROVIDER(darkCssProvider.get()));
+            }
+            if (highContrastCssActive && highContrastCssProvider) {
+                gtk_style_context_remove_provider_for_display(display,
+                                                              GTK_STYLE_PROVIDER(highContrastCssProvider.get()));
+            }
         }
         cssProvider.reset();
+        darkCssProvider.reset();
+        highContrastCssProvider.reset();
+        darkCssActive = highContrastCssActive = false;
     }
     if (this->window) {
         g_signal_handlers_disconnect_by_data(this->window, this);
@@ -555,6 +566,8 @@ void MainWindow::updateColorscheme() {
         cPaths.push_back(nullptr);
         gtk_icon_theme_set_search_path(iconTheme, cPaths.data());
     }
+
+    updateConditionalCss();
 
     g_debug("Theme variant: %s", this->darkMode ? "dark" : "light");
     g_debug("Icon theme: %s", iconThemeToString(control->getSettings()->getIconTheme()));
@@ -944,6 +957,43 @@ void MainWindow::loadMainCSS(GladeSearchpath* gladeSearchPath, const gchar* cssF
         gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(cssProvider.get()),
                                                    GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     }
+
+    // Colour-scheme specific overrides. CSS @media queries would need GTK >= 4.20, so these are separate
+    // stylesheets toggled by updateConditionalCss().
+    auto loadOptional = [&](const char* name) -> xoj::util::GObjectSPtr<GtkCssProvider> {
+        auto path = gladeSearchPath->findFile("", name);
+        if (path.empty() || !fs::exists(path)) {
+            return {};
+        }
+        xoj::util::GObjectSPtr<GtkCssProvider> provider(gtk_css_provider_new(), xoj::util::adopt);
+        gtk_css_provider_load_from_path(provider.get(), char_cast(path.u8string().c_str()));
+        return provider;
+    };
+    darkCssProvider = loadOptional("xournalpp-dark.css");
+    highContrastCssProvider = loadOptional("xournalpp-hc.css");
+}
+
+void MainWindow::updateConditionalCss() {
+    GdkDisplay* display = gdk_display_get_default();
+    if (!display) {
+        return;
+    }
+    AdwStyleManager* styleManager = adw_style_manager_get_default();
+    auto sync = [display](GtkCssProvider* provider, bool wanted, bool& active) {
+        if (!provider || wanted == active) {
+            return;
+        }
+        if (wanted) {
+            // One above the main stylesheet so these rules win over it.
+            gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(provider),
+                                                       GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+        } else {
+            gtk_style_context_remove_provider_for_display(display, GTK_STYLE_PROVIDER(provider));
+        }
+        active = wanted;
+    };
+    sync(darkCssProvider.get(), adw_style_manager_get_dark(styleManager), darkCssActive);
+    sync(highContrastCssProvider.get(), adw_style_manager_get_high_contrast(styleManager), highContrastCssActive);
 }
 
 PdfFloatingToolbox* MainWindow::getPdfToolbox() const { return this->pdfFloatingToolBox.get(); }

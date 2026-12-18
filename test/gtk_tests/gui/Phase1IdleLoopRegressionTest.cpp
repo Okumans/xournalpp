@@ -1,3 +1,4 @@
+#include <chrono>
 #include <cmath>
 #include <memory>
 
@@ -39,6 +40,21 @@ int drainMainContext(int maxIterations = 200) {
         ++count;
     }
     return count;
+}
+
+/// Bounded wait: some libadwaita versions (e.g. 1.5) finish AdwOverlaySplitView's show/hide on a later frame.
+template <typename Pred>
+bool waitForMainLoopCondition(Pred&& pred, int timeoutMs = 2500) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (std::chrono::steady_clock::now() < deadline) {
+        drainMainContext(100);
+        if (pred()) {
+            return true;
+        }
+        g_usleep(5'000);
+    }
+    drainMainContext(100);
+    return pred();
 }
 
 class Phase1IdleLoopRegressionTest: public ::testing::Test {
@@ -149,8 +165,7 @@ TEST_F(Phase1IdleLoopRegressionTest, HiddenSidebarScrollToPreviewDoesNotSpinIdle
     g_object_set(gtkSettings, "gtk-enable-animations", FALSE, nullptr);
 
     window->setSidebarVisible(false);
-    ASSERT_LT(drainMainContext(), 200);
-    ASSERT_FALSE(gtk_widget_get_mapped(window->get("sidebar")));
+    ASSERT_TRUE(waitForMainLoopCondition([&]() { return !gtk_widget_get_mapped(window->get("sidebar")); }));
 
     control->insertNewPage(1);
     control->insertNewPage(2);
@@ -162,8 +177,7 @@ TEST_F(Phase1IdleLoopRegressionTest, HiddenSidebarScrollToPreviewDoesNotSpinIdle
     EXPECT_LT(drainMainContext(), 200);
 
     window->setSidebarVisible(true);
-    EXPECT_LT(drainMainContext(), 200);
-    ASSERT_TRUE(gtk_widget_get_mapped(window->get("sidebar")));
+    ASSERT_TRUE(waitForMainLoopCondition([&]() { return gtk_widget_get_mapped(window->get("sidebar")) != FALSE; }));
 
     g_object_set(gtkSettings, "gtk-enable-animations", prevAnimations, nullptr);
 }

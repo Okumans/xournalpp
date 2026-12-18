@@ -115,6 +115,8 @@ public:
 
     void updateToolbarMenu();
     void updateColorscheme();
+    /// Add/remove the dark and high-contrast stylesheets to follow AdwStyleManager.
+    void updateConditionalCss();
 
     Layout* getLayout() const;
 
@@ -207,6 +209,10 @@ private:
     void execInUiThreadSafe(std::function<void()> callback);
 
     xoj::util::GObjectSPtr<GtkCssProvider> cssProvider;
+    xoj::util::GObjectSPtr<GtkCssProvider> darkCssProvider;
+    xoj::util::GObjectSPtr<GtkCssProvider> highContrastCssProvider;
+    bool darkCssActive = false;
+    bool highContrastCssActive = false;
     std::vector<xoj::util::GObjectSPtr<GCancellable>> activeDropCancellables;
 
     AdwToolbarView* toolbarView = nullptr;
