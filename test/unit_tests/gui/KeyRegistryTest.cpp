@@ -49,7 +49,7 @@ TEST(KeyRegistry, sheetRowsAreTheRegistryEntries) {
     for (const auto& b: bindings) {
         expected.push_back(std::string(b.keyLabel) + "|" + b.description + "|" + b.group);
     }
-    expected.push_back("Esc|Close popover or finish editing|Window");
+    expected.push_back("Esc|Close popover, finish editing, clear selection, else default tool|Window");
 
     std::vector<std::string> shown;
     for (const auto& group: collectShortcutGroups(nullptr, nullptr)) {
@@ -99,6 +99,22 @@ TEST(KeyRegistry, paletteHintFindsTheKeyOfAToolCommand) {
     GVariant* wrongType = g_variant_ref_sink(g_variant_new_int32(TOOL_PEN));
     EXPECT_FALSE(xoj::keys::bareKeyFor("win.select-tool", wrongType));
 
+    // I is Text and Shift+I is Image; T is a hint-less alias of I.
+    GVariant* text = g_variant_ref_sink(toolTarget(TOOL_TEXT));
+    GVariant* image = g_variant_ref_sink(toolTarget(TOOL_IMAGE));
+    GVariant* smart = g_variant_ref_sink(toolTarget(TOOL_SMART_SELECT));
+    EXPECT_EQ(xoj::keys::bareKeyFor("win.select-tool", text), std::optional<std::string>("I"));
+    EXPECT_EQ(xoj::keys::bareKeyFor("win.select-tool", image), std::optional<std::string>("Shift+I"));
+    EXPECT_EQ(xoj::keys::bareKeyFor("win.select-tool", smart), std::optional<std::string>("V"));
+    g_variant_unref(text);
+    g_variant_unref(image);
+    g_variant_unref(smart);
+    EXPECT_EQ(xoj::keys::bareKeyFor("win.goto-next", nullptr), std::optional<std::string>("Shift+J"));
+    EXPECT_EQ(xoj::keys::bareKeyFor("win.goto-previous", nullptr), std::optional<std::string>("Shift+K"));
+    EXPECT_EQ(xoj::keys::bareKeyFor("win.goto-page", nullptr), std::optional<std::string>(":"));
+    EXPECT_EQ(xoj::keys::bareKeyFor("win.undo", nullptr), std::optional<std::string>("U"));
+    EXPECT_EQ(xoj::keys::bareKeyFor("win.search", nullptr), std::optional<std::string>("/"));
+
     EXPECT_EQ(xoj::keys::bareKeyFor("win.tool-draw-rectangle", nullptr), std::optional<std::string>("R"));
     EXPECT_EQ(xoj::keys::bareKeyFor("win.show-shortcuts", nullptr), std::optional<std::string>("?"));
     g_variant_unref(pen);
@@ -114,9 +130,22 @@ TEST(KeyRegistry, everyPaletteHintComesFromABareKeyEntry) {
         labels.insert(b.keyLabel);
         if (b.target >= 0) {
             GVariant* target = g_variant_ref_sink(g_variant_new_uint64(static_cast<guint64>(b.target)));
-            EXPECT_EQ(xoj::keys::bareKeyFor(b.action, target), std::optional<std::string>(b.keyLabel));
+            // T is an alias of I without a palette hint of its own.
+            const auto hint = xoj::keys::bareKeyFor(b.action, target);
+            EXPECT_EQ(hint, std::string_view(b.keyLabel) == "T" ? std::optional<std::string>("I") :
+                                    std::optional<std::string>(b.keyLabel));
             g_variant_unref(target);
         }
     }
     EXPECT_TRUE(labels.contains("P"));
+}
+
+TEST(KeyRegistry, listsTheBuiltInToolShortcutKeys) {
+    std::set<std::string> labels;
+    for (const auto& b: xoj::keys::bareKeyBindings()) {
+        labels.insert(b.keyLabel);
+    }
+    for (const char* key: {"I", "T", "Shift+I", "V", "P", "E", "H", "L", "Shift+J", "Shift+K", ":", "U", "/"}) {
+        EXPECT_TRUE(labels.contains(key)) << key;
+    }
 }

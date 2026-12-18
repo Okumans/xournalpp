@@ -11,6 +11,7 @@
 
 #include "control/Control.h"
 #include "control/ToolHandler.h"
+#include "control/settings/ButtonConfig.h"
 #include "control/settings/Settings.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
@@ -85,9 +86,11 @@ TEST_F(KeyRegistryGtkTest, everyToolKeySelectsThePaletteCommandsTool) {
         }
         SCOPED_TRACE(b.keyLabel);
         control->selectTool(TOOL_PEN == b.target ? TOOL_ERASER : TOOL_PEN);
-        ASSERT_EQ(std::string(b.keyLabel).size(), 1u);
-        const guint keyval = static_cast<guint>(std::tolower(b.keyLabel[0]));
-        EXPECT_TRUE(xoj::keys::handleBareKey(control.get(), keyval, GdkModifierType(0)));
+        const std::string label = b.keyLabel;
+        const bool shifted = label.starts_with("Shift+");
+        ASSERT_EQ(label.size(), shifted ? 7u : 1u);
+        const guint keyval = static_cast<guint>(std::tolower(label.back()));
+        EXPECT_TRUE(xoj::keys::handleBareKey(control.get(), keyval, shifted ? GDK_SHIFT_MASK : GdkModifierType(0)));
         EXPECT_EQ(static_cast<gint64>(control->getToolHandler()->getToolType()), b.target);
         ++checked;
     }
@@ -104,7 +107,7 @@ TEST_F(KeyRegistryGtkTest, theMenuCommandsOfTheBareKeysGetTheirHint) {
         }
     }
     // The tools the toolbar and the Tools menu also offer, the drawing shapes and the shortcut sheet.
-    for (const char* key: {"V", "G", "P", "H", "E", "T", "M", "I", "R", "O", "A", "?"}) {
+    for (const char* key: {"V", "G", "P", "H", "E", "I", "M", "Shift+I", "R", "O", "A", "?"}) {
         EXPECT_TRUE(hinted.contains(key)) << key;
     }
 }
@@ -128,5 +131,26 @@ TEST_F(KeyRegistryGtkTest, sheetListsEachBareKeyOnceAndNoCommandTwice) {
     // The window accelerators come from the registry, not a second time from the Help menu.
     EXPECT_LE(descriptions.count("Command palette"), 1u);
     EXPECT_LE(descriptions.count("Keyboard shortcuts"), 1u);
-    EXPECT_EQ(descriptions.count("Close popover or finish editing"), 1u);
+    EXPECT_EQ(descriptions.count("Close popover, finish editing, clear selection, else default tool"), 1u);
+}
+
+TEST_F(KeyRegistryGtkTest, iIsTextAndShiftIIsImage) {
+    ASSERT_TRUE(gtk_widget_grab_focus(window->getXournal()->getWidget()));
+    auto* tools = control->getToolHandler();
+    EXPECT_TRUE(xoj::keys::handleBareKey(control.get(), GDK_KEY_i, GdkModifierType(0)));
+    EXPECT_EQ(tools->getToolType(), TOOL_TEXT);
+    EXPECT_TRUE(xoj::keys::handleBareKey(control.get(), GDK_KEY_I, GDK_SHIFT_MASK));
+    EXPECT_EQ(tools->getToolType(), TOOL_IMAGE);
+    EXPECT_TRUE(xoj::keys::handleBareKey(control.get(), GDK_KEY_t, GdkModifierType(0)));
+    EXPECT_EQ(tools->getToolType(), TOOL_TEXT);
+    // Shift+J needs Shift: plain J does nothing.
+    EXPECT_FALSE(xoj::keys::handleBareKey(control.get(), GDK_KEY_j, GdkModifierType(0)));
+    EXPECT_TRUE(xoj::keys::handleBareKey(control.get(), GDK_KEY_J, GDK_SHIFT_MASK));
+}
+
+TEST_F(KeyRegistryGtkTest, defaultToolOfAFreshConfigurationIsSmartSelect) {
+    EXPECT_EQ(control->getSettings()->getButtonConfig(BUTTON_DEFAULT)->getAction(), TOOL_SMART_SELECT);
+    control->selectTool(TOOL_ERASER);
+    control->selectDefaultTool();
+    EXPECT_EQ(control->getToolHandler()->getToolType(), TOOL_SMART_SELECT);
 }
