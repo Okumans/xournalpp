@@ -12,10 +12,12 @@
 #pragma once
 
 #include <memory>  // for unique_ptr
+#include <vector>  // for vector
 
 #include "model/PageRef.h"  // for PageRef
 
 class DeleteUndoAction;
+class Element;
 class Document;
 class EraseUndoAction;
 class Layer;
@@ -55,6 +57,10 @@ private:
 
     std::unique_ptr<DeleteUndoAction> eraseDeleteUndoAction;
     std::unique_ptr<EraseUndoAction> eraseUndoAction;
+
+    /// Layer and z-order of its elements when the current gesture began (see MixedEraseUndoAction)
+    Layer* gestureLayer = nullptr;
+    std::vector<const Element*> orderBefore;
 
     double halfEraserSize;
 

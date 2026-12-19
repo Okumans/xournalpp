@@ -305,3 +305,75 @@ TEST_F(ShapeEditing, EraserMissesFarShape) {
     EXPECT_EQ(layer->getElements().size(), 1U);
     EXPECT_FALSE(undo.canUndo());
 }
+
+namespace {
+auto orderOf(Layer* layer) -> std::vector<const Element*> {
+    std::vector<const Element*> order;
+    for (const auto& e: layer->getElements()) {
+        order.push_back(e.get());
+    }
+    return order;
+}
+}  // namespace
+
+/// One default-eraser gesture that deletes a shape and cuts a stroke: undo and redo restore the exact z-order
+TEST_F(ShapeEditing, MixedEraserGestureKeepsZOrder) {
+    for (bool shapeBelow: {true, false}) {
+        for (bool shapeFirst: {true, false}) {
+            SCOPED_TRACE(testing::Message() << "shapeBelow=" << shapeBelow << " shapeFirst=" << shapeFirst);
+            layer->getElements().clear();
+            auto shape = makeRect();  // left edge at x = 60
+            auto stroke = std::make_unique<Stroke>();
+            stroke->setToolType(StrokeTool::PEN);
+            stroke->setWidth(1.41);
+            stroke->setColor(Color(0x000000U));
+            for (int x = 200; x <= 400; x += 10) {
+                stroke->addPoint(Point(x, 300));
+            }
+            const Element* shapePtr = shape.get();
+            const Element* strokePtr = stroke.get();
+            if (shapeBelow) {
+                layer->addElement(std::move(shape));
+                layer->addElement(std::move(stroke));
+            } else {
+                layer->addElement(std::move(stroke));
+                layer->addElement(std::move(shape));
+            }
+            const auto before = orderOf(layer);
+            ASSERT_EQ(before.size(), 2U);
+
+            StubToolListener listener;
+            Settings settings{fs::path{}};
+            ToolHandler tools(&listener, &settings);
+            tools.selectTool(TOOL_ERASER);
+            tools.setEraserType(ERASER_TYPE_DEFAULT);
+            UndoRedoHandler undo(control.get());
+            NullRedrawable view;
+            {
+                EraseHandler eraser(&undo, control->getDocument(), page, &tools, &view);
+                if (shapeFirst) {
+                    eraser.erase(60.0, 100.0);
+                    eraser.erase(300.0, 300.0);
+                } else {
+                    eraser.erase(300.0, 300.0);
+                    eraser.erase(60.0, 100.0);
+                }
+            }
+            const auto after = orderOf(layer);
+            // the shape is gone, the stroke is cut in (at least) two pieces, none of them the original
+            ASSERT_GE(after.size(), 2U);
+            for (const Element* e: after) {
+                EXPECT_NE(e, shapePtr);
+                EXPECT_NE(e, strokePtr);
+            }
+
+            ASSERT_TRUE(undo.canUndo());
+            undo.undo();
+            EXPECT_EQ(orderOf(layer), before);
+            undo.redo();
+            EXPECT_EQ(orderOf(layer), after);
+            undo.undo();
+            EXPECT_EQ(orderOf(layer), before);
+        }
+    }
+}
