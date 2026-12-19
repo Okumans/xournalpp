@@ -318,6 +318,38 @@ TEST_F(ShapeStyleBarTest, StrokePopoverMarksCurrentColour) {
     EXPECT_EQ(source.applyCount, 0);
 }
 
+TEST_F(ShapeStyleBarTest, FillPopoverLeadsWithNoneSwatch) {
+    // No fill is the first swatch of the first row; the palette colours sit in the columns after it on every row
+    setState(rectangles());  // no fill
+    auto* button = GTK_MENU_BUTTON(findFirst(bar->groupWidget(StyleGroup::Fill), GTK_TYPE_MENU_BUTTON));
+    ASSERT_NE(button, nullptr);
+    gtk_menu_button_popup(button);
+    pump(100);
+    GtkWidget* popover = GTK_WIDGET(gtk_menu_button_get_popover(button));
+    auto* grid = GTK_GRID(findFirst(popover, GTK_TYPE_GRID));
+    ASSERT_NE(grid, nullptr);
+    GtkWidget* none = gtk_grid_get_child_at(grid, 0, 0);
+    ASSERT_NE(none, nullptr);
+    EXPECT_STREQ(gtk_widget_get_name(none), "shapeStyleNoFill");
+    EXPECT_TRUE(gtk_widget_has_css_class(none, "selected"));
+    ASSERT_GE(palette->size(), 6U);
+    EXPECT_NE(gtk_grid_get_child_at(grid, 1, 0), nullptr);  // the first colour
+    EXPECT_NE(gtk_grid_get_child_at(grid, 5, 0), nullptr);  // the fifth
+    EXPECT_EQ(gtk_grid_get_child_at(grid, 0, 1), nullptr);  // later rows leave the None column empty
+    EXPECT_NE(gtk_grid_get_child_at(grid, 1, 1), nullptr);  // the sixth colour, under the first
+
+    // A fill colour moves the mark off None
+    auto st = rectangles();
+    st.summary.fill = std::optional<Color>(palette->getColorAt(0).getColor());
+    setState(st);
+    pump(50);
+    EXPECT_FALSE(gtk_widget_has_css_class(none, "selected"));
+
+    g_signal_emit_by_name(none, "clicked");
+    pump(50);
+    EXPECT_EQ(source.applyCount, 1);
+}
+
 namespace {
 /// Shown in the row: visible for the context and not moved into the overflow menu
 bool inRow(GtkWidget* w) { return w && gtk_widget_get_visible(w) && gtk_widget_get_child_visible(w); }

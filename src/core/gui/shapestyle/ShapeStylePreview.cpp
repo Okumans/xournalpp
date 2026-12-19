@@ -90,7 +90,7 @@ GtkWidget* newHead(ArrowHead head, bool atStart) {
     return newArea(28, 16, draw, GINT_TO_POINTER(static_cast<int>(head) | (atStart ? 0x100 : 0)));
 }
 
-GtkWidget* newNoFill() {
+GtkWidget* newNoFill(int size) {
     auto draw = +[](GtkDrawingArea* a, cairo_t* cr, int width, int height, gpointer) {
         prepare(GTK_WIDGET(a), cr);
         const double r = std::min(width, height) / 2.0 - 1;
@@ -101,7 +101,7 @@ GtkWidget* newNoFill() {
         cairo_line_to(cr, width / 2.0 + d, height / 2.0 - d);
         cairo_stroke(cr);
     };
-    return newArea(16, 16, draw, nullptr);
+    return newArea(size, size, draw, nullptr);
 }
 
 }  // namespace xoj::shapestyle::preview

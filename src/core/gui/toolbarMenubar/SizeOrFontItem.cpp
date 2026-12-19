@@ -179,6 +179,9 @@ auto SizeOrFontItem::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
     gtk_stack_set_hhomogeneous(GTK_STACK(stack), true);  // same width either way: the centered strip stays put
     gtk_stack_set_transition_type(GTK_STACK(stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
     gtk_stack_set_transition_duration(GTK_STACK(stack), 120);
+    // The slot is as wide as the font controls; the narrower size button sits at its start, right after the
+    // preceding item, so the spare room trails off into the empty header instead of opening a gap on both sides.
+    gtk_widget_set_halign(sizesButton, GTK_ALIGN_START);
     gtk_stack_add_named(GTK_STACK(stack), sizesButton, SIZES_PAGE);
     gtk_stack_add_named(GTK_STACK(stack), fontBox, FONT_PAGE);
     showPageForTool(GTK_STACK(stack), G_ACTION(selectTool.get()));

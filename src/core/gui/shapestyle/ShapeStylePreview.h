@@ -21,6 +21,6 @@ GtkWidget* newCorners(ShapeCorners corners);
 GtkWidget* newHead(ArrowHead head, bool atStart);
 
 /// A circle crossed by a diagonal: no fill
-GtkWidget* newNoFill();
+GtkWidget* newNoFill(int size = 16);
 
 }  // namespace xoj::shapestyle::preview

@@ -191,16 +191,33 @@ struct ShapeStyleBar::SwatchGrid {
     std::function<std::optional<Color>(const State&)> current;
     std::function<void(Color)> picked;
     std::vector<std::pair<GtkWidget*, Color>> swatches;
+    /// An optional first swatch (the fill's None) in column 0 of the first row; the palette colours then start in
+    /// column 1 on every row, so the columns stay aligned and the lead sticks out on the left.
+    GtkWidget* lead = nullptr;
+    std::function<bool(const State&)> leadSelected;
 
     void mark(const State& st) {
         const std::optional<Color> c = current(st);
         for (auto& [w, color]: swatches) {
-            if (c && opaque(*c) == color) {
-                gtk_widget_add_css_class(w, "selected");
-            } else {
-                gtk_widget_remove_css_class(w, "selected");
-            }
+            setSelected(w, c && opaque(*c) == color);
         }
+        if (lead) {
+            setSelected(lead, leadSelected && leadSelected(st));
+        }
+    }
+
+    static void setSelected(GtkWidget* w, bool selected) {
+        if (selected) {
+            gtk_widget_add_css_class(w, "selected");
+        } else {
+            gtk_widget_remove_css_class(w, "selected");
+        }
+    }
+
+    void setLead(GtkWidget* w, std::function<bool(const State&)> selected) {
+        lead = w;
+        leadSelected = std::move(selected);
+        gtk_grid_attach(grid, w, 0, 0, 1, 1);
     }
 
     /// The swatch buttons carry their colour; their one handler points at the grid, which lives as long as the bar
@@ -219,7 +236,7 @@ struct ShapeStyleBar::SwatchGrid {
             gtk_button_set_child(GTK_BUTTON(b), ColorIcon::newGtkImage(color, SWATCH_SIZE));
             gtk_widget_set_tooltip_text(b, p.getColorAt(i).getName().c_str());
             setAccessibleLabel(b, p.getColorAt(i).getName().c_str());
-            const int col = static_cast<int>(i % SWATCH_COLUMNS);
+            const int col = static_cast<int>(i % SWATCH_COLUMNS) + (lead ? 1 : 0);
             const int row = static_cast<int>(i / SWATCH_COLUMNS);
             gtk_grid_attach(grid, b, col, row, 1, 1);
             g_object_set_data(G_OBJECT(b), "xoj-swatch-color", GUINT_TO_POINTER(static_cast<uint32_t>(color)));
@@ -355,6 +372,8 @@ auto ShapeStyleBar::newSwatchGrid(std::function<std::optional<Color>(const State
     g->grid = GTK_GRID(gtk_grid_new());
     gtk_grid_set_row_spacing(g->grid, 2);
     gtk_grid_set_column_spacing(g->grid, 2);
+    // The popover is as wide as its widest row (the opacity slider); keep the swatches centred under it
+    gtk_widget_set_halign(GTK_WIDGET(g->grid), GTK_ALIGN_CENTER);
     g->current = std::move(current);
     g->picked = std::move(picked);
     syncers.emplace_back([grid = g.get()](const State& st) { grid->mark(st); });
@@ -675,23 +694,21 @@ GtkWidget* ShapeStyleBar::buildFill() {
     addCaption(group, _("Fill"));
 
     GtkWidget* content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    GtkWidget* none = gtk_button_new();
-    {
-        GtkWidget* b = hbox(8);
-        gtk_box_append(GTK_BOX(b), preview::newNoFill());
-        gtk_box_append(GTK_BOX(b), gtk_label_new(C_("fill", "None")));
-        gtk_button_set_child(GTK_BUTTON(none), b);
-    }
-    gtk_widget_add_css_class(none, "flat");
-    gtk_widget_add_css_class(none, "shape-style-item");
-    gtk_widget_set_tooltip_text(none, _("No fill"));
-    gtk_box_append(GTK_BOX(content), none);
-
     SwatchGrid* grid = newSwatchGrid(
             [](const State& st) -> std::optional<Color> {
                 return st.summary.fill && *st.summary.fill ? std::optional<Color>(**st.summary.fill) : std::nullopt;
             },
             nullptr);
+    // No fill is the first swatch, ahead of the palette colours
+    GtkWidget* none = gtk_button_new();
+    gtk_widget_set_name(none, "shapeStyleNoFill");
+    gtk_widget_add_css_class(none, "flat");
+    gtk_widget_add_css_class(none, "shape-style-swatch");
+    gtk_widget_set_focus_on_click(none, false);
+    gtk_button_set_child(GTK_BUTTON(none), preview::newNoFill(SWATCH_SIZE));
+    gtk_widget_set_tooltip_text(none, _("No fill"));
+    setAccessibleLabel(none, _("No fill"));
+    grid->setLead(none, [](const State& st) { return st.summary.fill && !*st.summary.fill; });
     gtk_box_append(GTK_BOX(content), GTK_WIDGET(grid->grid));
 
     GtkWidget* opacityRow = hbox(6);

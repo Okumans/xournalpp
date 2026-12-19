@@ -38,8 +38,8 @@ TOOL_CLOSED = ("stroke", "fill", "width", "lineStyle", "corners", "opacity")
 TOOL_LINEAR = ("stroke", "width", "lineStyle", "heads", "opacity")
 
 # Popover geometry, relative to the centre of the control that opened it
-SWATCH_DX0, SWATCH_DX, SWATCH_COLS = {"stroke": -68, "fill": -127}, 34, 5
-SWATCH_Y0, SWATCH_DY = {"stroke": 125, "fill": 161}, 34
+SWATCH_DX0, SWATCH_DX, SWATCH_COLS = {"stroke": -68, "fill": -51}, 34, 5
+SWATCH_Y0, SWATCH_DY = {"stroke": 125, "fill": 125}, 34
 FILL_NONE_Y = 124
 SLIDER = {"opacity": (124, -74, 78), "fill": (265, -76, 77)}    # y, x of 0 %, x of 100 %
 HEAD_Y0, HEAD_DY = 124, 30
@@ -412,6 +412,10 @@ def gallery_dark(t: T) -> None:
     select_object(t, 400, 200)
     t.check(len(separators(t.frame())) == len(CLOSED) - 1, "rectangle: its groups", str(separators(t.frame())))
     t.snap("dark-rectangle")
+    open_popover(t, CLOSED, "fill")
+    t.snap("dark-fill-popover")
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.2)
     click_ink(t, 400, 390)
     t.check(len(separators(t.frame())) == len(LINEAR) - 1, "arrow: its groups", str(separators(t.frame())))
     t.snap("dark-arrow")

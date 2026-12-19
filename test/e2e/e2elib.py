@@ -89,7 +89,7 @@ KEYBOARD = Layout("Keyboard", {
     "laser": (486, STRIP_Y), "laser_dd": (518, STRIP_Y), "text": (554, STRIP_Y), "latex": (590, STRIP_Y),
     "image": (626, STRIP_Y), "shape": (669, STRIP_Y), "shape_dd": (699, STRIP_Y), "draw": (735, STRIP_Y),
     "draw_dd": (765, STRIP_Y), "fill": (801, STRIP_Y),
-    "size": (925, STRIP_Y),
+    "size": (855, STRIP_Y),
 })
 
 # "Keyboard (more tools)": adds region select, vertical space, hand, link and the shape recognizer.
@@ -101,7 +101,7 @@ KEYBOARD_MORE = Layout("Keyboard (more tools)", {
     "laser": (517, STRIP_Y), "laser_dd": (551, STRIP_Y), "text": (587, STRIP_Y), "link": (623, STRIP_Y),
     "latex": (659, STRIP_Y), "image": (695, STRIP_Y), "shape": (738, STRIP_Y), "shape_dd": (768, STRIP_Y),
     "draw": (804, STRIP_Y), "draw_dd": (834, STRIP_Y), "recognizer": (870, STRIP_Y), "fill": (906, STRIP_Y),
-    "size": (1030, STRIP_Y),
+    "size": (960, STRIP_Y),
 })
 
 # The floating colour palette: ten swatches in palette order (keys 1..9, 0), then the custom colour button.
