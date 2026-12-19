@@ -2422,6 +2422,8 @@ static const xoj::FileType& getFileType(ExportFormat fmt) {
             return xoj::FileTypes::SVG;
         case EXPORT_XOJ:
             return xoj::FileTypes::XOJ;
+        case EXPORT_XOPP_LEGACY:
+            return xoj::FileTypes::XOPP;
         case EXPORT_GRAPHICS_PDF:
         default:
             return xoj::FileTypes::PDF;

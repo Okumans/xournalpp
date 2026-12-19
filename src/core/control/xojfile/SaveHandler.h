@@ -65,6 +65,8 @@ protected:
     virtual void visitLayer(XmlNode* page, const Layer* l);
     virtual void visitImage(XmlImageNode* image, const Image* i);
     virtual void visitShape(XmlNode* layer, const Shape* s);
+    /// For formats without shape support: writes the shape as plain strokes (via visitStroke)
+    void visitShapeAsStrokes(XmlNode* layer, const Shape* s);
     virtual void visitStroke(XmlPointNode* stroke, const Stroke* s);
 
     /**

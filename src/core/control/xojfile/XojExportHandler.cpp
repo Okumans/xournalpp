@@ -29,6 +29,8 @@ void XojExportHandler::visitImage(XmlImageNode* image, const Image* i) {
     image->setImage(surface.get());
 }
 
+void XojExportHandler::visitShape(XmlNode* layer, const Shape* s) { visitShapeAsStrokes(layer, s); }
+
 /**
  * Export the fill attributes
  */

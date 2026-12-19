@@ -38,6 +38,10 @@ protected:
      */
     void exportGraphics();
 
+    /// Writes the document as XML with the given SaveHandler subclass
+    template <class Handler>
+    void runXmlExport();
+
 
 private:
     std::unique_ptr<ExportParameters> parameters;

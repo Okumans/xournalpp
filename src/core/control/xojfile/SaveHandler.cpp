@@ -30,17 +30,18 @@
 #include "model/Link.h"                        // for Link
 #include "model/PageType.h"                    // for PageType
 #include "model/Point.h"                       // for Point
-#include "model/Shape.h"                       // for Shape
-#include "model/Stroke.h"                      // for Stroke, StrokeCapStyle
-#include "model/StrokeStyle.h"                 // for StrokeStyle
-#include "model/TexImage.h"                    // for TexImage
-#include "model/Text.h"                        // for Text
-#include "model/XojPage.h"                     // for XojPage
-#include "pdf/base/XojPdfDocument.h"           // for XojPdfDocument
-#include "util/OutputStream.h"                 // for GzOutputStream, Output...
-#include "util/PathUtil.h"                     // for clearExtensions, normalizeAssetPath
-#include "util/PlaceholderString.h"            // for PlaceholderString
-#include "util/i18n.h"                         // for FS, _F
+#include "model/Shape.h"
+#include "model/ShapeFlatten.h"       // for flattenToElements
+#include "model/Stroke.h"             // for Stroke, StrokeCapStyle
+#include "model/StrokeStyle.h"        // for StrokeStyle
+#include "model/TexImage.h"           // for TexImage
+#include "model/Text.h"               // for Text
+#include "model/XojPage.h"            // for XojPage
+#include "pdf/base/XojPdfDocument.h"  // for XojPdfDocument
+#include "util/OutputStream.h"        // for GzOutputStream, Output...
+#include "util/PathUtil.h"            // for clearExtensions, normalizeAssetPath
+#include "util/PlaceholderString.h"   // for PlaceholderString
+#include "util/i18n.h"                // for FS, _F
 
 #include "config.h"  // for FILE_FORMAT_VERSION
 #include "filesystem.h"
@@ -242,6 +243,14 @@ void SaveHandler::visitShape(XmlNode* layer, const Shape* s) {
                         std::string(toString(style.startHead)) + " " + std::string(toString(style.endHead)));
     }
     writeAudio(node, *s);
+}
+
+void SaveHandler::visitShapeAsStrokes(XmlNode* layer, const Shape* s) {
+    for (const auto& e: xoj::shape::flattenToElements(*s)) {
+        auto* stroke = new XmlPointNode(TAG_NAMES[TagType::STROKE]);
+        layer->addChild(stroke);
+        visitStroke(stroke, dynamic_cast<const Stroke*>(e.get()));
+    }
 }
 
 void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
