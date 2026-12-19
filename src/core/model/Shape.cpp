@@ -4,8 +4,9 @@
 #include <array>      // for array
 #include <cmath>      // for abs, sqrt
 #include <cstdint>    // for uint32_t
-#include <limits>     // for numeric_limits
-#include <utility>    // for move, swap
+#include <limits>
+#include <memory>   // for numeric_limits
+#include <utility>  // for move, swap
 
 #include "util/Assert.h"                          // for xoj_assert
 #include "util/Matrix.h"                          // for Matrix
@@ -53,9 +54,14 @@ auto Shape::makeLinear(ShapeKind kind, std::vector<P> pts, Color color, const Sh
 }
 
 void Shape::invalidate() {
-    std::lock_guard<std::mutex> lock(outlineMutex);
-    outlineValid = false;
-    sizeCalculated = false;
+    // sizeMutex first (same order as calcSize -> getOutline), so that a concurrent ensureSizeCalculated can not
+    // store sizeCalculated = true after this reset
+    std::lock_guard<std::mutex> sizeLock(sizeMutex);
+    {
+        std::lock_guard<std::mutex> lock(outlineMutex);
+        outline.reset();
+    }
+    sizeCalculated.store(false, std::memory_order_release);
 }
 
 auto Shape::getKind() const -> ShapeKind { return kind; }
@@ -86,16 +92,16 @@ void Shape::setStyle(const ShapeStyle& s) {
 
 void Shape::setColor(Color color) { Element::setColor(color); }
 
-auto Shape::getOutline() const -> const std::vector<OutlinePath>& {
+auto Shape::getOutline() const -> OutlinePtr {
     std::lock_guard<std::mutex> lock(outlineMutex);
-    if (!outlineValid) {
-        outline.clear();
+    if (!outline) {
+        std::vector<OutlinePath> paths;
         if (isClosed()) {
-            outline.push_back(xoj::shape::closedOutline(kind, frame, style.corners));
+            paths.push_back(xoj::shape::closedOutline(kind, frame, style.corners));
         } else {
-            outline = xoj::shape::linearOutline(points, style.startHead, style.endHead, style.width);
+            paths = xoj::shape::linearOutline(points, style.startHead, style.endHead, style.width);
         }
-        outlineValid = true;
+        outline = std::make_shared<const std::vector<OutlinePath>>(std::move(paths));
     }
     return outline;
 }
@@ -168,7 +174,8 @@ void Shape::scale(double x0, double y0, double fx, double fy, double rotation, b
 }
 
 double Shape::distanceTo(double x, double y) const {
-    const auto& paths = getOutline();
+    const auto outlinePtr = getOutline();
+    const auto& paths = *outlinePtr;
     const P p(x, y);
     if (isClosed() && style.fill && !paths.empty() && xoj::shape::containsPoint(paths[0], p)) {
         return 0.0;
@@ -177,7 +184,8 @@ double Shape::distanceTo(double x, double y) const {
 }
 
 bool Shape::isInSelection(ShapeContainer* container) const {
-    for (const auto& path: getOutline()) {
+    const auto outlinePtr = getOutline();
+    for (const auto& path: *outlinePtr) {
         for (const auto& p: path.pts) {
             if (!container->contains(p.x, p.y)) {
                 return false;
@@ -251,7 +259,8 @@ void Shape::calcSize() const {
     double minX = std::numeric_limits<double>::max(), minY = minX;
     double maxX = std::numeric_limits<double>::lowest(), maxY = maxX;
     bool any = false;
-    for (const auto& path: getOutline()) {
+    const auto outlinePtr = getOutline();
+    for (const auto& path: *outlinePtr) {
         for (const auto& p: path.pts) {
             any = true;
             minX = std::min(minX, p.x);

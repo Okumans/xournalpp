@@ -198,9 +198,9 @@ TEST(Shape, SerializeRoundTrip) {
 
 TEST(Shape, SettersInvalidateOutline) {
     auto s = rect();
-    auto before = s->getOutline()[0].pts[0];
+    auto before = (*s->getOutline())[0].pts[0];
     s->setFrame({{200, 50}, 40, 20, 0});
-    auto after = s->getOutline()[0].pts[0];
+    auto after = (*s->getOutline())[0].pts[0];
     EXPECT_NE(before.x, after.x);
     EXPECT_NEAR(s->getBoundingBox().x, 179, 1e-9);
 }

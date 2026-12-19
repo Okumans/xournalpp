@@ -57,8 +57,10 @@ public:
 
     void setColor(Color color) override;
 
-    /// Cached, rebuilt lazily after any setter
-    auto getOutline() const -> const std::vector<xoj::shape::OutlinePath>&;
+    using OutlinePtr = std::shared_ptr<const std::vector<xoj::shape::OutlinePath>>;
+    /// Immutable snapshot, cached and rebuilt lazily after any setter. Safe to keep and iterate while the shape
+    /// changes.
+    auto getOutline() const -> OutlinePtr;
 
     const xoj::util::Point<double>& getOrigin() const override;
 
@@ -87,6 +89,5 @@ private:
     ShapeStyle style{};
 
     mutable std::mutex outlineMutex;
-    mutable bool outlineValid = false;
-    mutable std::vector<xoj::shape::OutlinePath> outline{};
+    mutable OutlinePtr outline;
 };
