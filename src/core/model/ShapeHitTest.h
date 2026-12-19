@@ -9,25 +9,28 @@
 
 #pragma once
 
-#include "control/interaction/ElementInteraction.h"  // for Hit, HitKind
+#include "control/interaction/HitResult.h"  // for Hit, HitKind, HitPurpose
 
 class Shape;
 
 namespace xoj::shape {
 
 /// How far from a shape's stroke a click still hits it, in screen pixels (divided by the zoom for page units).
-/// Only shapes use this. Strokes, text and images keep xoj::interaction::DEFAULT_HIT_RADIUS: a wider radius
+/// Only shapes use this. Strokes, text and images keep xoj::interaction::CLASSIC_PICK_RADIUS: a wider radius
 /// there would make it hard to start a PDF text selection next to a highlighter stroke.
 constexpr double HIT_TOLERANCE_PX = 6.0;
 
 /**
- * Where (x, y), in page coordinates, lies relative to the shape.
- *  - Outline: within HIT_TOLERANCE_PX / zoom of the stroke (measured from the stroke's edge), or inside a filled
- *    closed shape. `distance` is the page distance to the stroke edge, 0 on the stroke or inside the fill.
- *  - Interior: inside the outline of a closed shape without fill, further than the tolerance from the stroke.
- *    `distance` is the page distance to the stroke edge.
+ * Where (x, y), in page coordinates, lies relative to the shape. The tolerance is the same for both purposes.
+ *  - Outline: within HIT_TOLERANCE_PX / zoom of the stroke (measured from the stroke's edge), inside a solid arrow
+ *    head, or inside a solid closed shape. `distance` is the page distance to the stroke edge; 0 on the stroke or in
+ *    a head. Inside the solid fill but beyond the tolerance, the distance is the tolerance itself: a stroke or an
+ *    outline hit nearby ranks above a fill-only hit.
+ *  - Interior (HitPurpose::Activate only): inside a closed shape that is not solid (no fill, or a fill with zero
+ *    alpha or a shape with zero opacity), beyond the tolerance. `distance` is the page distance to the stroke edge.
+ *    For HitPurpose::Pick the same point is None, so a click on the empty inside never picks the shape.
  *  - None: anywhere else.
  */
-xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom);
+xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom, xoj::interaction::HitPurpose purpose);
 
 }  // namespace xoj::shape

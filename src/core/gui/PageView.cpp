@@ -853,29 +853,28 @@ auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool
         // original coordinates of the selection.
         double origx = x - (selection->getXOnView() - selection->getOriginalXOnView());
         double origy = y - (selection->getYOnView() - selection->getOriginalYOnView());
-        auto elems = selection->getElementsView();
-        // The element is already selected, so the press can be generous: 5 page units for the classic rule (the old
-        // radius). A shape ignores that radius and uses its own screen-pixel tolerance; its hollow inside counts too
-        // (double-click on a shape's inside edits its label). A real hit on the stroke beats a hit on the inside.
-        constexpr double SELECTED_HIT_RADIUS = 5.0;
-        const xoj::interaction::HitContext hitCtx{zoom, toolType, SELECTED_HIT_RADIUS};
-        auto it = elems.end();
-        for (auto cand = elems.begin(); cand != elems.end(); ++cand) {
-            const Element& e = **cand;
+        // HitPurpose::Activate: the element is already selected, so the press can be generous (the classic rule uses
+        // CLASSIC_ACTIVATE_RADIUS, a shape its screen-pixel tolerance) and the hollow inside of a shape counts too
+        // (a double-click there edits its label). Topmost first (the insertion order is back to front); a real hit
+        // on a stroke beats a hit on an inside.
+        const xoj::interaction::HitContext hitCtx{zoom, toolType, xoj::interaction::HitPurpose::Activate};
+        const Element* found = nullptr;
+        const auto& order = selection->getInsertionOrder();
+        for (auto cand = order.rbegin(); cand != order.rend(); ++cand) {
+            const Element& e = *cand->e;
             const auto kind = xoj::interaction::interactionFor(e).hitTest(e, origx, origy, hitCtx).kind;
             if (kind == xoj::interaction::HitKind::Outline) {
-                it = cand;
+                found = &e;
                 break;
             }
-            if (kind == xoj::interaction::HitKind::Interior && it == elems.end()) {
-                it = cand;
+            if (kind == xoj::interaction::HitKind::Interior && !found) {
+                found = &e;
             }
         }
-        if (it != elems.end()) {
+        if (found) {
             // Enter editing mode on the selected object; what that means is up to the element's kind
-            const Element& object = **it;
-            xoj::interaction::interactionFor(object).activate(
-                    object, xoj::interaction::ActivateContext{*this, pos, x, y, toolType});
+            xoj::interaction::interactionFor(*found).activate(
+                    *found, xoj::interaction::ActivateContext{*this, pos, x, y, toolType});
         }
     } else if (toolType == TOOL_TEXT) {
         this->startText(x, y);

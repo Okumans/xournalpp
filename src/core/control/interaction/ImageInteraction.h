@@ -15,7 +15,7 @@
 
 namespace xoj::interaction {
 
-/// Classic hit rule (DEFAULT_HIT_RADIUS); a double-click does nothing.
+/// Classic hit rule (CLASSIC_PICK_RADIUS, CLASSIC_ACTIVATE_RADIUS); a double-click does nothing.
 class ImageInteraction final: public ElementInteraction {};
 
 }  // namespace xoj::interaction

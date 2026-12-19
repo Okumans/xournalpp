@@ -434,7 +434,10 @@ def click_hollow_center_does_nothing(t: T) -> None:
 
 @scenario("shape.lasso_inside_hollow_rectangle_selects_content", "shapes")
 def lasso_inside_hollow_rectangle(t: T) -> None:
-    """Dragging inside a big hollow rectangle starts a lasso, which picks up the stroke inside and not the shape."""
+    """Dragging inside a big hollow rectangle starts a lasso, which picks up the stroke inside and not the shape.
+
+    Regression guard: it also passes without the wide tolerance. It keeps the hollow inside from ever counting as a
+    hit on a press (Interior is not a click hit), so the press does not move the rectangle instead of lassoing."""
     t.start()
     shape_tool(t, "rectangle")
     t.draw([(200, 100), (600, 400)], step=5)
@@ -496,6 +499,31 @@ def stroke_beside_shape_wins(t: T) -> None:
             f"shapes={len(d.shapes)} strokes={len(d.strokes)}")
 
 
+@scenario("shape.click_stroke_on_filled_rectangle", "shapes")
+def click_stroke_on_filled_rectangle(t: T) -> None:
+    """A stroke lying under a filled rectangle: a click on the stroke selects the stroke (a fill-only hit ranks below
+    a stroke hit), a click on the fill elsewhere selects the rectangle."""
+    t.start()
+    t.draw([(350, 250), (400, 270), (450, 250)])
+    shape_tool(t, "rectangle")
+    t.key("f")                                  # fill on
+    t.settle(timeout=2, quiet=0.12)
+    t.draw([(300, 200), (500, 300)], step=5)
+    d = saved_doc(t)
+    t.check(len(d.shapes) == 1 and d.shapes[0].fill is not None and len(d.strokes) == 1,
+            "a stroke under a filled rectangle", f"shapes={[(fmt(s), s.fill) for s in d.shapes]} strokes={len(d.strokes)}")
+    if not d.shapes or not d.strokes:
+        return
+    sx, sy = d.strokes[0].pts[1][0], d.strokes[0].pts[1][1]
+    to_smart_select(t)
+    d = click_then_delete(t, sx, sy)
+    t.check(len(d.strokes) == 0 and len(d.shapes) == 1, "the click on the stroke selected the stroke",
+            f"shapes={len(d.shapes)} strokes={len(d.strokes)}")
+    d = click_then_delete(t, 330, 280)
+    t.check(len(d.shapes) == 0, "a click on the fill selects the rectangle (Delete removed it)",
+            str([fmt(s) for s in d.shapes]))
+
+
 def pdf_text_page(t: T) -> None:
     pdf = t.work / "text.pdf"
     make_pdf(pdf, pages=1, texts=["Highlight me please"])
@@ -508,7 +536,10 @@ def pdf_text_page(t: T) -> None:
 @scenario("shape.pdf_highlight_next_to_highlight", "shapes")
 def pdf_highlight_next_to_highlight(t: T) -> None:
     """The wide tolerance is for shapes only: pressing 3 px beside a highlighter stroke still starts a PDF text
-    selection and leaves the stroke alone."""
+    selection and leaves the stroke alone.
+
+    Regression guard: it also passes without the shape tolerance. It keeps strokes on the tight ACTION_RADIUS (now
+    CLASSIC_PICK_RADIUS), so nobody widens it for every element."""
     pdf_text_page(t)
     t.key("h")                                  # the highlighter
     t.settle(timeout=2, quiet=0.12)
@@ -539,7 +570,10 @@ def pdf_highlight_next_to_highlight(t: T) -> None:
 
 @scenario("shape.pdf_text_inside_hollow_rectangle", "shapes")
 def pdf_text_inside_hollow_rectangle(t: T) -> None:
-    """A hollow rectangle drawn over PDF text: dragging on the text inside it selects the text, not the rectangle."""
+    """A hollow rectangle drawn over PDF text: dragging on the text inside it selects the text, not the rectangle.
+
+    Regression guard: it also passes without the shape tolerance. It keeps the hollow inside from ever counting as a
+    hit on a press (Interior is not a click hit), so PDF text keeps priority there."""
     pdf_text_page(t)
     shape_tool(t, "rectangle")
     t.draw([(50, 40), (500, 130)], step=5)

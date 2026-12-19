@@ -81,7 +81,8 @@ TEST(ElementInteraction, DefaultHitMatchesOldRule) {
     const HitContext ctx{1.0, TOOL_SMART_SELECT};
     const auto& in = interactionFor(*stroke);
 
-    EXPECT_DOUBLE_EQ(DEFAULT_HIT_RADIUS, 0.5);
+    EXPECT_DOUBLE_EQ(CLASSIC_PICK_RADIUS, 0.5);
+    EXPECT_DOUBLE_EQ(CLASSIC_ACTIVATE_RADIUS, 5.0);
 
     Hit on = in.hitTest(*stroke, 50, 10, ctx);
     EXPECT_EQ(on.kind, HitKind::Outline);
@@ -101,30 +102,44 @@ TEST(ElementInteraction, DefaultHitMatchesOldRule) {
 }
 
 TEST(ElementInteraction, DefaultHitBoundaryIsStrict) {
-    // Inside the bounding box, exactly DEFAULT_HIT_RADIUS (0.5) from the stroke's edge at y = 10.5: not a hit.
+    // Inside the bounding box, exactly CLASSIC_PICK_RADIUS (0.5) from the stroke's edge at y = 10.5: not a hit.
     auto stroke = lShapedStroke();
     const HitContext ctx{1.0, TOOL_SMART_SELECT};
     const auto& in = interactionFor(*stroke);
 
     EXPECT_TRUE(stroke->intersectsArea(60 - 0.5, 11.0 - 0.5, 1.0, 1.0));  // the rough check does not reject it
-    EXPECT_DOUBLE_EQ(stroke->distanceTo(60, 11.0), DEFAULT_HIT_RADIUS);
+    EXPECT_DOUBLE_EQ(stroke->distanceTo(60, 11.0), CLASSIC_PICK_RADIUS);
     EXPECT_EQ(in.hitTest(*stroke, 60, 11.0, ctx).kind, HitKind::None);
     EXPECT_EQ(in.hitTest(*stroke, 60, 10.99, ctx).kind, HitKind::Outline);
 }
 
-TEST(ElementInteraction, ClassicRadiusFromContext) {
-    // A double-click on a selected element passes a wider radius
+TEST(ElementInteraction, ClassicRuleHasAWiderRadiusForActivate) {
+    // A double-click on a selected element is more generous than a click
     auto stroke = horizontalStroke();
     const auto& in = interactionFor(*stroke);
-    EXPECT_EQ(in.hitTest(*stroke, 50, 14, HitContext{1.0, TOOL_SMART_SELECT}).kind, HitKind::None);
-    EXPECT_EQ(in.hitTest(*stroke, 50, 14, HitContext{1.0, TOOL_SMART_SELECT, 5.0}).kind, HitKind::Outline);
+    const HitContext pick{1.0, TOOL_SMART_SELECT, HitPurpose::Pick};
+    const HitContext activate{1.0, TOOL_SMART_SELECT, HitPurpose::Activate};
+    EXPECT_EQ(in.hitTest(*stroke, 50, 14, pick).kind, HitKind::None);
+    EXPECT_EQ(in.hitTest(*stroke, 50, 14, activate).kind, HitKind::Outline);
+    EXPECT_EQ(in.hitTest(*stroke, 50, 16, activate).kind, HitKind::None);  // 5.5 from the edge
 }
 
-TEST(ElementInteraction, ShapesIgnoreClassicRadiusAndUseScreenTolerance) {
+TEST(ElementInteraction, ShapesUseScreenToleranceForBothPurposes) {
     auto rect = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 100, 60, 0}, Color(0x000000U), ShapeStyle{});
     const auto& in = interactionFor(*rect);
     const double top = 100 - 30 - rect->getStyle().width / 2.0;  // outer edge of the top side
-    // 5 px above the edge at zoom 1 is a hit, with the default radius 0.5 it would not be
-    EXPECT_EQ(in.hitTest(*rect, 100, top - 5, HitContext{1.0, TOOL_SMART_SELECT}).kind, HitKind::Outline);
-    EXPECT_EQ(in.hitTest(*rect, 100, top - 8, HitContext{1.0, TOOL_SMART_SELECT}).kind, HitKind::None);
+    for (auto purpose: {HitPurpose::Pick, HitPurpose::Activate}) {
+        const HitContext ctx{1.0, TOOL_SMART_SELECT, purpose};
+        // 5 px above the edge at zoom 1 is a hit, with the classic radius it would not be
+        EXPECT_EQ(in.hitTest(*rect, 100, top - 5, ctx).kind, HitKind::Outline);
+        EXPECT_EQ(in.hitTest(*rect, 100, top - 8, ctx).kind, HitKind::None);
+    }
+}
+
+TEST(ElementInteraction, HollowInsideIsInteriorOnlyForActivate) {
+    auto rect = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 100, 60, 0}, Color(0x000000U), ShapeStyle{});
+    const auto& in = interactionFor(*rect);
+    EXPECT_EQ(in.hitTest(*rect, 100, 100, HitContext{1.0, TOOL_SMART_SELECT, HitPurpose::Pick}).kind, HitKind::None);
+    EXPECT_EQ(in.hitTest(*rect, 100, 100, HitContext{1.0, TOOL_SMART_SELECT, HitPurpose::Activate}).kind,
+              HitKind::Interior);
 }

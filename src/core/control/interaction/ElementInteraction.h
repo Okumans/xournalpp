@@ -15,9 +15,9 @@
 
 #pragma once
 
-#include <limits>  // for numeric_limits
-
 #include "control/ToolEnums.h"  // for ToolType
+
+#include "HitResult.h"  // for Hit, HitKind, HitPurpose
 
 class Element;
 class XojPageView;
@@ -25,32 +25,15 @@ struct PositionInputData;
 
 namespace xoj::interaction {
 
-/// Click distance from an element's edge, in page coordinates, for elements that keep the classic rule.
-constexpr double DEFAULT_HIT_RADIUS = 0.5;
-
-enum class HitKind {
-    None,
-    /// On the element (its stroke, or its filled area). Counts for clicks, drags and double-clicks.
-    Outline,
-    /// Inside a hollow closed shape. Counts for double-clicks only, never for a click or a drag.
-    Interior
-};
-
-struct Hit {
-    HitKind kind = HitKind::None;
-    /// Distance from the press to the element in page coordinates; the caller prefers the nearest Outline hit.
-    double distance = std::numeric_limits<double>::infinity();
-
-    static constexpr Hit none() { return {}; }
-    bool isOutline() const { return kind == HitKind::Outline; }
-};
+/// Hit radius of the classic rule (strokes, text, images), in page coordinates, for a click or a drag.
+constexpr double CLASSIC_PICK_RADIUS = 0.5;
+/// Hit radius of the classic rule for a double-click on an element that is already selected.
+constexpr double CLASSIC_ACTIVATE_RADIUS = 5.0;
 
 struct HitContext {
     double zoom;
     ToolType tool;
-    /// Radius of the classic rule, in page coordinates. A double-click on an already selected element passes a
-    /// wider one. Shapes ignore it: their tolerance is in screen pixels (see xoj::shape::hitTest).
-    double classicRadius = DEFAULT_HIT_RADIUS;
+    HitPurpose purpose = HitPurpose::Pick;
 };
 
 /// A double-click with a select tool and no modifiers. Lives on the caller's stack for the duration of one
@@ -72,7 +55,8 @@ public:
     virtual ~ElementInteraction() = default;
 
     /// Click/press hit at (x, y) in page coordinates.
-    /// Default: intersectsArea + distanceTo < ctx.classicRadius gives an Outline hit.
+    /// Each implementation picks its own radius for ctx.purpose; Interior is only ever returned for Activate.
+    /// Default: intersectsArea + distanceTo < CLASSIC_PICK_RADIUS (CLASSIC_ACTIVATE_RADIUS) gives an Outline hit.
     virtual Hit hitTest(const Element& e, double x, double y, const HitContext& ctx) const;
 
     /// Double-click with a select tool on an element hit by the caller. Default: does nothing.

@@ -114,7 +114,8 @@ public:
 
     bool checkLayer(const Layer* l) override {
         Control* ctrl = view->getXournal()->getControl();
-        const xoj::interaction::HitContext ctx{view->getXournal()->getZoom(), ctrl->getToolHandler()->getToolType()};
+        const xoj::interaction::HitContext ctx{view->getXournal()->getZoom(), ctrl->getToolHandler()->getToolType(),
+                                               xoj::interaction::HitPurpose::Pick};
         bool found = false;
         double minDistance = std::numeric_limits<double>::infinity();
         // Iterate starting from the front-most element: an exact hit wins at once, otherwise the nearest one does
@@ -124,7 +125,7 @@ public:
             const Element& e = **it;
             const xoj::interaction::Hit hit = xoj::interaction::interactionFor(e).hitTest(e, x, y, ctx);
             if (!hit.isOutline()) {
-                continue;  // Interior hits only count for double-clicks
+                continue;  // Guard: Interior is only reported for HitPurpose::Activate
             }
             if (hit.distance < minDistance) {
                 this->match = *it;
