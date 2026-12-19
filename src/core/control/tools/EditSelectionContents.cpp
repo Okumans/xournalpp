@@ -2,9 +2,11 @@
 
 #include <algorithm>  // for min, max, transform
 #include <cmath>      // for abs, isnan
+#include <cstdint>    // for uint8_t
 #include <iterator>   // for back_insert_iterator
 #include <limits>     // for numeric_limits
 #include <memory>     // for make_unique, __shar...
+#include <optional>   // for nullopt
 #include <utility>
 
 #include <glib.h>  // for g_idle_add, g_sourc...
@@ -18,6 +20,7 @@
 #include "model/Element.h"                        // for Element, Element::I...
 #include "model/Layer.h"                          // for Layer
 #include "model/LineStyle.h"                      // for LineStyle
+#include "model/Shape.h"                          // for Shape
 #include "model/Stroke.h"                         // for Stroke, StrokeTool...
 #include "model/Text.h"                           // for Text
 #include "model/XojPage.h"                        // for XojPage
@@ -25,11 +28,13 @@
 #include "undo/DeleteUndoAction.h"                // for DeleteUndoAction
 #include "undo/FillUndoAction.h"                  // for FillUndoAction
 #include "undo/FontUndoAction.h"                  // for FontUndoAction
+#include "undo/GroupUndoAction.h"                 // for GroupUndoAction
 #include "undo/InsertUndoAction.h"                // for InsertsUndoAction
 #include "undo/LineStyleUndoAction.h"             // for LineStyleUndoAction
 #include "undo/MoveUndoAction.h"                  // for MoveUndoAction
 #include "undo/RotateUndoAction.h"                // for RotateUndoAction
 #include "undo/ScaleUndoAction.h"                 // for ScaleUndoAction
+#include "undo/ShapeStyleUndoAction.h"            // for ShapeStyleUndoAction
 #include "undo/SizeUndoAction.h"                  // for SizeUndoAction
 #include "undo/UndoRedoHandler.h"                 // for UndoRedoHandler
 #include "util/Assert.h"                          // for xoj_assert
@@ -55,7 +60,9 @@ EditSelectionContents::EditSelectionContents(Rectangle<double> bounds, Rectangle
         sourceView(sourceView),
         xournal(sourceView ? sourceView->getXournal() : nullptr) {
 
-    this->restoreLineWidth = this->xournal->getControl()->getSettings()->getRestoreLineWidthEnabled();
+    if (this->xournal) {
+        this->restoreLineWidth = this->xournal->getControl()->getSettings()->getRestoreLineWidthEnabled();
+    }
 }
 
 EditSelectionContents::~EditSelectionContents() {
@@ -101,15 +108,40 @@ void EditSelectionContents::forEachElement(std::function<void(const Element*)> f
  */
 auto EditSelectionContents::getInsertionOrder() const -> const InsertionOrder& { return this->insertionOrder; }
 
+namespace {
+/// Merges the undo actions of the strokes and of the shapes of a selection: one action for the user
+auto combineUndoActions(UndoActionPtr strokes, UndoActionPtr shapes) -> UndoActionPtr {
+    if (!strokes) {
+        return shapes;
+    }
+    if (!shapes) {
+        return strokes;
+    }
+    auto group = std::make_unique<GroupUndoAction>();
+    group->addAction(std::move(strokes));
+    group->addAction(std::move(shapes));
+    return group;
+}
+}  // namespace
+
+void EditSelectionContents::repaintAfterChange() {
+    this->deleteViewBuffer();
+    if (this->sourceView) {
+        this->sourceView->getXournal()->repaintSelection();
+    }
+}
+
 /**
  * Sets the tool size for pen or eraser, returs an undo action
  * (or nullptr if nothing is done)
  */
-auto EditSelectionContents::setSize(double thicknessPen, double thicknessHighlighter, double thicknessEraser)
-        -> UndoActionPtr {
+auto EditSelectionContents::setSize(double thicknessPen, double thicknessHighlighter, double thicknessEraser,
+                                    double thicknessShape) -> UndoActionPtr {
     auto undo = std::make_unique<SizeUndoAction>(this->sourcePage, this->sourceLayer);
+    auto shapeUndo = std::make_unique<ShapeStyleUndoAction>(this->sourcePage, this->sourceLayer);
 
     bool found = false;
+    bool foundShape = false;
 
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_STROKE) {
@@ -138,14 +170,24 @@ auto EditSelectionContents::setSize(double thicknessPen, double thicknessHighlig
 
             undo->addStroke(s, originalWidth, s->getWidth(), originalPressure, newPressure, pointCount);
             found = true;
+        } else if (e->getType() == ELEMENT_SHAPE) {
+            auto* sh = static_cast<Shape*>(e);
+            ShapeStyle before = sh->getStyle();
+            ShapeStyle after = before;
+            after.width = thicknessShape;
+            if (after == before) {
+                continue;
+            }
+            sh->setStyle(after);
+            shapeUndo->add(sh, std::move(before), std::move(after));
+            foundShape = true;
         }
     }
 
-    if (found) {
-        this->deleteViewBuffer();
-        this->sourceView->getXournal()->repaintSelection();
-
-        return undo;
+    if (found || foundShape) {
+        repaintAfterChange();
+        return combineUndoActions(found ? UndoActionPtr(std::move(undo)) : nullptr,
+                                  foundShape ? UndoActionPtr(std::move(shapeUndo)) : nullptr);
     }
 
     return nullptr;
@@ -155,10 +197,12 @@ auto EditSelectionContents::setSize(double thicknessPen, double thicknessHighlig
  * Fills the stroke, return an undo action
  * (Or nullptr if nothing done, e.g. because there is only an image)
  */
-auto EditSelectionContents::setFill(int alphaPen, int alphaHighligther) -> UndoActionPtr {
+auto EditSelectionContents::setFill(int alphaPen, int alphaHighligther, int alphaShape) -> UndoActionPtr {
     auto undo = std::make_unique<FillUndoAction>(this->sourcePage, this->sourceLayer);
+    auto shapeUndo = std::make_unique<ShapeStyleUndoAction>(this->sourcePage, this->sourceLayer);
 
     bool found = false;
+    bool foundShape = false;
 
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_STROKE) {
@@ -183,14 +227,30 @@ auto EditSelectionContents::setFill(int alphaPen, int alphaHighligther) -> UndoA
 
             undo->addStroke(s, originalFill, newFill);
             found = true;
+        } else if (e->getType() == ELEMENT_SHAPE) {
+            auto* sh = static_cast<Shape*>(e);
+            ShapeStyle before = sh->getStyle();
+            ShapeStyle after = before;
+            if (alphaShape >= 0) {
+                Color fill = sh->getColor();
+                fill.alpha = static_cast<uint8_t>(std::min(alphaShape, 255));
+                after.fill = fill;
+            } else {
+                after.fill = std::nullopt;
+            }
+            if (after == before) {
+                continue;
+            }
+            sh->setStyle(after);
+            shapeUndo->add(sh, std::move(before), std::move(after));
+            foundShape = true;
         }
     }
 
-    if (found) {
-        this->deleteViewBuffer();
-        this->sourceView->getXournal()->repaintSelection();
-
-        return undo;
+    if (found || foundShape) {
+        repaintAfterChange();
+        return combineUndoActions(found ? UndoActionPtr(std::move(undo)) : nullptr,
+                                  foundShape ? UndoActionPtr(std::move(shapeUndo)) : nullptr);
     }
 
     return nullptr;
@@ -214,8 +274,7 @@ auto EditSelectionContents::setFont(const XojFont& font) -> UndoActionPtr {
     }
 
     if (foundOne) {
-        this->deleteViewBuffer();
-        this->sourceView->getXournal()->repaintSelection();
+        repaintAfterChange();
         return undo;
     }
 
@@ -228,8 +287,10 @@ auto EditSelectionContents::setFont(const XojFont& font) -> UndoActionPtr {
  */
 auto EditSelectionContents::setLineStyle(LineStyle style) -> UndoActionPtr {
     auto undo = std::make_unique<LineStyleUndoAction>(this->sourcePage, this->sourceLayer);
+    auto shapeUndo = std::make_unique<ShapeStyleUndoAction>(this->sourcePage, this->sourceLayer);
 
     bool found = false;
+    bool foundShape = false;
 
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_STROKE) {
@@ -239,14 +300,24 @@ auto EditSelectionContents::setLineStyle(LineStyle style) -> UndoActionPtr {
             undo->addStroke(s, lastLineStyle, s->getLineStyle());
 
             found = true;
+        } else if (e->getType() == ELEMENT_SHAPE) {
+            auto* sh = static_cast<Shape*>(e);
+            ShapeStyle before = sh->getStyle();
+            ShapeStyle after = before;
+            after.lineStyle = style;
+            if (after == before) {
+                continue;
+            }
+            sh->setStyle(after);
+            shapeUndo->add(sh, std::move(before), std::move(after));
+            foundShape = true;
         }
     }
 
-    if (found) {
-        this->deleteViewBuffer();
-        this->sourceView->getXournal()->repaintSelection();
-
-        return undo;
+    if (found || foundShape) {
+        repaintAfterChange();
+        return combineUndoActions(found ? UndoActionPtr(std::move(undo)) : nullptr,
+                                  foundShape ? UndoActionPtr(std::move(shapeUndo)) : nullptr);
     }
 
     return nullptr;
@@ -262,7 +333,7 @@ auto EditSelectionContents::setColor(Color color) -> UndoActionPtr {
     bool found = false;
 
     for (Element* e: this->selected) {
-        if (e->getType() == ELEMENT_TEXT || e->getType() == ELEMENT_STROKE) {
+        if (e->getType() == ELEMENT_TEXT || e->getType() == ELEMENT_STROKE || e->getType() == ELEMENT_SHAPE) {
             auto lastColor = e->getColor();
             undo->addStroke(e, lastColor, color);
             e->setColor(color);
@@ -272,8 +343,7 @@ auto EditSelectionContents::setColor(Color color) -> UndoActionPtr {
     }
 
     if (found) {
-        this->deleteViewBuffer();
-        this->sourceView->getXournal()->repaintSelection();
+        repaintAfterChange();
 
         return undo;
     }

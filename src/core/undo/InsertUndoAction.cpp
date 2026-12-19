@@ -30,6 +30,8 @@ auto InsertUndoAction::getText() -> std::string {
             return _("Insert image");
         case ELEMENT_TEXIMAGE:
             return _("Insert latex");
+        case ELEMENT_SHAPE:
+            return _("Draw shape");
         default:
             return "";
     }

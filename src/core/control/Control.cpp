@@ -89,6 +89,8 @@
 #include "model/Link.h"                                 // for Link
 #include "model/PageType.h"                             // for Page...
 #include "model/Setsquare.h"                            // for Sets...
+#include "model/Shape.h"                                // for Shape
+#include "model/ShapeIds.h"                             // for assignFreshIds
 #include "model/Stroke.h"                               // for Stroke
 #include "model/StrokeStyle.h"                          // for Stro...
 #include "model/TexImage.h"                             // for TexI...
@@ -828,6 +830,9 @@ void Control::duplicatePage() {
         return;
     }
     auto pageCopy = std::make_shared<XojPage>(*page);
+    for (Layer* l: pageCopy->getLayers()) {
+        xoj::shape::assignFreshIds(l->getElements());
+    }
 
     insertPage(pageCopy, getCurrentPageNo() + 1);
 }
@@ -1488,6 +1493,15 @@ auto Control::getLineStyleToSelect() -> std::optional<string> const {
                         return std::nullopt;
                     }
                 }
+            }
+        } else if (e->getType() == ELEMENT_SHAPE) {
+            style = StrokeStyle::formatStyle(static_cast<const Shape*>(e)->getStyle().lineStyle);
+
+            if (isFirstPenStrokeElement) {
+                previous_style = style;
+                isFirstPenStrokeElement = false;
+            } else if (style != previous_style) {
+                return std::nullopt;
             }
         }
     }
@@ -2844,11 +2858,15 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
                 element = std::make_unique<Text>();
             } else if (name == "Link") {
                 element = std::make_unique<Link>();
+            } else if (name == "Shape") {
+                element = std::make_unique<Shape>();
             } else {
                 throw InputStreamException(FS(FORMAT_STR("Get unknown object {1}") % name), __FILE__, __LINE__);
             }
 
             element->readSerialized(in);
+            // The clipboard keeps shape ids: the paste must not share them with the copied shapes
+            xoj::shape::assignFreshIds(std::vector<Element*>{element.get()});
 
             pasteAddUndoAction->addElement(layer, element.get(), layer->indexOf(element.get()));
             // Todo: unique_ptr
@@ -2937,7 +2955,8 @@ void Control::setFill(bool fill) {
 
     if (sel) {
         undoRedo->addUndoAction(UndoActionPtr(
-                sel->setFill(fill ? toolHandler->getPenFill() : -1, fill ? toolHandler->getHighlighterFill() : -1)));
+                sel->setFill(fill ? toolHandler->getPenFill() : -1, fill ? toolHandler->getHighlighterFill() : -1,
+                             fill ? toolHandler->getTool(TOOL_SHAPE).getFillAlpha() : -1)));
     }
     toolHandler->setFillEnabled(fill);
 }
@@ -2972,7 +2991,8 @@ void Control::setToolSize(ToolSize size) {
     if (sel) {
         undoRedo->addUndoAction(UndoActionPtr(sel->setSize(toolHandler->getToolThickness(TOOL_PEN)[size],
                                                            toolHandler->getToolThickness(TOOL_HIGHLIGHTER)[size],
-                                                           toolHandler->getToolThickness(TOOL_ERASER)[size])));
+                                                           toolHandler->getToolThickness(TOOL_ERASER)[size],
+                                                           toolHandler->getTool(TOOL_SHAPE).getThickness(size))));
     }
     this->toolHandler->setSize(size);
 }

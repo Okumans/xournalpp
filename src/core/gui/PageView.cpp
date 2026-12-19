@@ -1032,6 +1032,11 @@ void XojPageView::updateHover(const PositionInputData& pos) {
                 element = stroke;
                 break;
             }
+            // The eraser deletes shapes whole
+            if ((*it)->getType() == ELEMENT_SHAPE && (*it)->distanceTo(x, y) <= tools->getThickness()) {
+                element = *it;
+                break;
+            }
         }
     }
     std::optional<xoj::util::Rectangle<double>> next;

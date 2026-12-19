@@ -105,7 +105,7 @@ auto DeleteUndoAction::getText() -> std::string {
                 text += _("link");
                 break;
             case ELEMENT_SHAPE:
-                // handled in a later phase-1 task
+                text += _("shape");
                 break;
         }
     }

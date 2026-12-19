@@ -1094,6 +1094,13 @@ void XournalView::syncSelectionEditTools() {
             case ELEMENT_TEXT:
                 canChangeColor = true;
                 continue;
+            case ELEMENT_SHAPE:
+                // A shape has a colour, a width, a fill and a line style
+                canChangeColor = true;
+                canChangeSize = true;
+                canChangeFill = true;
+                canChangeLineStyle = true;
+                break;
             case ELEMENT_STROKE: {
                 canChangeSize = true;
 

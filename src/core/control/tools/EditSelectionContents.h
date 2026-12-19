@@ -49,7 +49,7 @@ public:
 
 public:
     /**
-     * Sets the line style for all strokes, returns an undo action
+     * Sets the line style for all strokes and shapes, returns an undo action (a single one for strokes and shapes)
      * (or nullptr if nothing is done)
      */
     UndoActionPtr setLineStyle(LineStyle style);
@@ -58,7 +58,8 @@ public:
      * Sets the tool size for pen or eraser, returns an undo action
      * (or nullptr if nothing is done)
      */
-    UndoActionPtr setSize(double thicknessPen, double thicknessHighlighter, double thicknessEraser);
+    UndoActionPtr setSize(double thicknessPen, double thicknessHighlighter, double thicknessEraser,
+                          double thicknessShape);
 
     /**
      * Set the color of all elements, return an undo action
@@ -82,7 +83,7 @@ public:
      * Fills the stroke, return an undo action
      * (Or nullptr if nothing done, e.g. because there is only an image)
      */
-    UndoActionPtr setFill(int alphaPen, int alphaHighligther);
+    UndoActionPtr setFill(int alphaPen, int alphaHighligther, int alphaShape);
 
 public:
     /**
@@ -135,6 +136,9 @@ private:
      * it will be recreated when the selection is painted next time
      */
     void deleteViewBuffer();
+
+    /// Drops the view buffer and repaints the selection (when there is a view)
+    void repaintAfterChange();
 
     /**
      * Callback to redrawing the buffer asynchrony

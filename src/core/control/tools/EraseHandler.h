@@ -20,6 +20,7 @@ class Document;
 class EraseUndoAction;
 class Layer;
 class Range;
+class Shape;
 class LegacyRedrawable;
 class Stroke;
 class ToolHandler;
@@ -43,6 +44,7 @@ public:
 
 private:
     void eraseStroke(Layer* l, Stroke* s, double x, double y, Range& range);
+    void eraseShape(Layer* l, Shape* s, double x, double y, Range& range);
 
 private:
     PageRef page;

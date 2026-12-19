@@ -162,7 +162,8 @@ public:
      * Sets the tool size for pen or eraser, returns an undo action
      * (or nullptr if nothing is done)
      */
-    UndoActionPtr setSize(double thicknessPen, double thicknessHighlighter, double thicknessEraser);
+    UndoActionPtr setSize(double thicknessPen, double thicknessHighlighter, double thicknessEraser,
+                          double thicknessShape);
 
     /**
      * Set the line style of all strokes, return an undo action
@@ -192,7 +193,7 @@ public:
      * Fills the stroke, return an undo action
      * (Or nullptr if nothing done, e.g. because there is only an image)
      */
-    UndoActionPtr setFill(int alphaPen, int alphaHighligther);
+    UndoActionPtr setFill(int alphaPen, int alphaHighligther, int alphaShape);
 
 public:
     /**

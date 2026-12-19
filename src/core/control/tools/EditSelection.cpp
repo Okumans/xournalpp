@@ -29,6 +29,7 @@
 #include "model/Layer.h"                          // for Layer
 #include "model/LineStyle.h"                      // for LineStyle
 #include "model/Point.h"                          // for Point
+#include "model/ShapeIds.h"                       // for assignFreshIds
 #include "model/XojPage.h"                        // for XojPage
 #include "undo/ArrangeUndoAction.h"               // for ArrangeUndoAction
 #include "undo/InsertUndoAction.h"                // for InsertsUndoAction
@@ -389,16 +390,17 @@ auto EditSelection::getSourceLayer() const -> Layer* { return this->sourceLayer;
  * Sets the tool size for pen or eraser, returs an undo action
  * (or nullptr if nothing is done)
  */
-auto EditSelection::setSize(double thicknessPen, double thicknessHighlighter, double thicknessEraser) -> UndoActionPtr {
-    return this->contents->setSize(thicknessPen, thicknessHighlighter, thicknessEraser);
+auto EditSelection::setSize(double thicknessPen, double thicknessHighlighter, double thicknessEraser,
+                            double thicknessShape) -> UndoActionPtr {
+    return this->contents->setSize(thicknessPen, thicknessHighlighter, thicknessEraser, thicknessShape);
 }
 
 /**
  * Fills the stroke, return an undo action
  * (Or nullptr if nothing done, e.g. because there is only an image)
  */
-auto EditSelection::setFill(int alphaPen, int alphaHighligther) -> UndoActionPtr {
-    return this->contents->setFill(alphaPen, alphaHighligther);
+auto EditSelection::setFill(int alphaPen, int alphaHighligther, int alphaShape) -> UndoActionPtr {
+    return this->contents->setFill(alphaPen, alphaHighligther, alphaShape);
 }
 
 /**
@@ -810,6 +812,10 @@ void EditSelection::copySelection() {
     clonedInsertionOrder.reserve(orig.size());
     for (const auto& [e, index]: orig) {
         clonedInsertionOrder.emplace_back(e->clone(), index);
+    }
+    // The clones stay next to the originals: they must not share their shape ids
+    for (auto& [e, index]: clonedInsertionOrder) {
+        xoj::shape::assignFreshIds(std::vector<Element*>{e.get()});
     }
 
     // apply transformations and add to layer
