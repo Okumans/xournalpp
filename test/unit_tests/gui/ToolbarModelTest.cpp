@@ -19,6 +19,8 @@
 #include "gui/ToolbarDefinitions.h"
 #include "gui/toolbarMenubar/model/ColorPalette.h"
 #include "gui/toolbarMenubar/model/ToolbarData.h"
+#include "gui/toolbarMenubar/model/ToolbarEntry.h"
+#include "gui/toolbarMenubar/model/ToolbarItem.h"
 #include "gui/toolbarMenubar/model/ToolbarModel.h"
 
 #include "config-test.h"
@@ -63,7 +65,48 @@ auto ids(const ToolbarModel& model) -> std::vector<std::string> {
     return result;
 }
 
+/// The item names of the first slot of the layout `id`
+auto items(const ToolbarModel& model, const std::string& id) -> std::vector<std::string> {
+    std::vector<std::string> result;
+    const auto* data = model.findOrDefault(id);
+    EXPECT_NE(data, nullptr);
+    if (data && !data->getContents().empty()) {
+        for (const auto& item: data->getContents().front().getItems()) {
+            result.push_back(item.getName());
+        }
+    }
+    return result;
+}
+
 }  // namespace
+
+TEST(ToolbarModel, layoutWithDrawGetsShapeBeforeIt) {
+    const auto path = writeIni("[Keyboard]\ntoolbarTop1=PEN\n\n"
+                               "[Old]\ntoolbarTop1=PEN,SEPARATOR,DRAW,TOOL_FILL\ntoolbarLeft1=DRAW\n\n"
+                               "[Has]\ntoolbarTop1=DRAW,SHAPE\n\n"
+                               "[HasElsewhere]\ntoolbarTop1=DRAW\ntoolbarLeft1=SHAPE\n\n"
+                               "[NoDraw]\ntoolbarTop1=PEN,ERASER\n");
+    Palette palette(fs::path{});
+    ToolbarModel model;
+    ASSERT_TRUE(model.parse(path, false, palette));
+    EXPECT_EQ(items(model, "Old"), (std::vector<std::string>{"PEN", "SEPARATOR", "SHAPE", "DRAW", "TOOL_FILL"}));
+    EXPECT_EQ(items(model, "Has"), (std::vector<std::string>{"DRAW", "SHAPE"}));
+    EXPECT_EQ(items(model, "HasElsewhere"), (std::vector<std::string>{"DRAW"}));
+    EXPECT_EQ(items(model, "NoDraw"), (std::vector<std::string>{"PEN", "ERASER"}));
+    fs::remove_all(path.parent_path());
+}
+
+TEST(ToolbarModel, oldShapeItemIdsAreMappedToTheShapeItems) {
+    const auto path = writeIni("[Keyboard]\ntoolbarTop1=DRAW_RECTANGLE,DRAW_ELLIPSE,DRAW_CIRCLE,DRAW_ARROW,"
+                               "DRAW_DOUBLE_ARROW,RULER,DRAW_SPLINE\n");
+    Palette palette(fs::path{});
+    ToolbarModel model;
+    ASSERT_TRUE(model.parse(path, false, palette));
+    EXPECT_EQ(items(model, "Keyboard"),
+              (std::vector<std::string>{"SHAPE_RECTANGLE", "SHAPE_ELLIPSE", "SHAPE_ELLIPSE", "SHAPE_ARROW",
+                                        "SHAPE_DOUBLE_ARROW", "SHAPE_LINE", "DRAW_SPLINE"}));
+    fs::remove_all(path.parent_path());
+}
 
 TEST(ToolbarModel, onlyTwoSlotsExist) {
     ASSERT_EQ(TOOLBAR_DEFINITIONS_LEN, 2);

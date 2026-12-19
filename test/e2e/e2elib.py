@@ -84,25 +84,26 @@ _HEADER_COMMON: dict[str, Point] = {
 # "Keyboard" (default): select, pen, highlighter, eraser, laser, text, LaTeX, image, shapes, fill, five sizes.
 KEYBOARD = Layout("Keyboard", {
     **_HEADER_COMMON,
-    "select": (310, STRIP_Y), "pen": (353, STRIP_Y), "pen_dd": (383, STRIP_Y),
-    "highlighter": (418, STRIP_Y), "eraser": (455, STRIP_Y), "eraser_dd": (485, STRIP_Y),
-    "laser": (519, STRIP_Y), "laser_dd": (551, STRIP_Y), "text": (587, STRIP_Y), "latex": (623, STRIP_Y),
-    "image": (659, STRIP_Y), "shape": (702, STRIP_Y), "shape_dd": (732, STRIP_Y), "fill": (768, STRIP_Y),
-    "size_very_fine": (811, STRIP_Y), "size_fine": (841, STRIP_Y), "size_medium": (871, STRIP_Y),
-    "size_thick": (901, STRIP_Y), "size_very_thick": (931, STRIP_Y),
+    "select": (277, STRIP_Y), "pen": (320, STRIP_Y), "pen_dd": (350, STRIP_Y),
+    "highlighter": (385, STRIP_Y), "eraser": (422, STRIP_Y), "eraser_dd": (452, STRIP_Y),
+    "laser": (486, STRIP_Y), "laser_dd": (518, STRIP_Y), "text": (554, STRIP_Y), "latex": (590, STRIP_Y),
+    "image": (626, STRIP_Y), "shape": (669, STRIP_Y), "shape_dd": (699, STRIP_Y), "draw": (735, STRIP_Y),
+    "draw_dd": (765, STRIP_Y), "fill": (801, STRIP_Y),
+    "size_very_fine": (844, STRIP_Y), "size_fine": (874, STRIP_Y), "size_medium": (904, STRIP_Y),
+    "size_thick": (934, STRIP_Y), "size_very_thick": (964, STRIP_Y),
 })
 
 # "Keyboard (more tools)": adds region select, vertical space, hand, link and the shape recognizer.
 KEYBOARD_MORE = Layout("Keyboard (more tools)", {
     **_HEADER_COMMON,
-    "select": (205, STRIP_Y), "select_region": (241, STRIP_Y), "select_dd": (271, STRIP_Y),
-    "vspace": (307, STRIP_Y), "hand": (343, STRIP_Y), "pen": (385, STRIP_Y), "pen_dd": (416, STRIP_Y),
-    "highlighter": (451, STRIP_Y), "eraser": (488, STRIP_Y), "eraser_dd": (518, STRIP_Y),
-    "laser": (550, STRIP_Y), "laser_dd": (584, STRIP_Y), "text": (620, STRIP_Y), "link": (656, STRIP_Y),
-    "latex": (692, STRIP_Y), "image": (728, STRIP_Y), "shape": (771, STRIP_Y), "shape_dd": (801, STRIP_Y),
-    "recognizer": (837, STRIP_Y), "fill": (873, STRIP_Y),
-    "size_very_fine": (916, STRIP_Y), "size_fine": (946, STRIP_Y), "size_medium": (976, STRIP_Y),
-    "size_thick": (1006, STRIP_Y), "size_very_thick": (1036, STRIP_Y),
+    "select": (172, STRIP_Y), "select_region": (208, STRIP_Y), "select_dd": (238, STRIP_Y),
+    "vspace": (274, STRIP_Y), "hand": (310, STRIP_Y), "pen": (352, STRIP_Y), "pen_dd": (383, STRIP_Y),
+    "highlighter": (418, STRIP_Y), "eraser": (455, STRIP_Y), "eraser_dd": (485, STRIP_Y),
+    "laser": (517, STRIP_Y), "laser_dd": (551, STRIP_Y), "text": (587, STRIP_Y), "link": (623, STRIP_Y),
+    "latex": (659, STRIP_Y), "image": (695, STRIP_Y), "shape": (738, STRIP_Y), "shape_dd": (768, STRIP_Y),
+    "draw": (804, STRIP_Y), "draw_dd": (834, STRIP_Y), "recognizer": (870, STRIP_Y), "fill": (906, STRIP_Y),
+    "size_very_fine": (949, STRIP_Y), "size_fine": (979, STRIP_Y), "size_medium": (1009, STRIP_Y),
+    "size_thick": (1039, STRIP_Y), "size_very_thick": (1069, STRIP_Y),
 })
 
 # The floating colour palette: ten swatches in palette order (keys 1..9, 0), then the custom colour button.
@@ -132,8 +133,9 @@ STATUS: Mapping[str, Point] = {"page": (1115, 706), "layer": (1191, 706), "zoom"
 
 # Popover entries of the tool strip's dropdown arrows (the "Keyboard" layout): (x, y) of each row.
 DROPDOWN: Mapping[str, Mapping[str, Point]] = {
-    "shape": {"rect": (700, 83), "ellipse": (700, 113), "arrow": (700, 143), "double_arrow": (700, 173),
-              "line": (700, 203), "coords": (700, 233), "spline": (700, 263), "recognizer": (700, 293)},
+    "shape": {"rectangle": (667, 83), "diamond": (667, 113), "ellipse": (667, 143), "line": (667, 173),
+              "arrow": (667, 203), "double_arrow": (667, 233)},
+    "draw": {"coords": (733, 83), "spline": (733, 113), "recognizer": (733, 143)},
     "eraser": {"standard": (485, 76), "whiteout": (485, 104), "delete": (485, 132)},
 }
 

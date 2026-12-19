@@ -37,6 +37,9 @@ public:
      */
     int addItem(std::string item);
 
+    /// Inserts a new item right before the first item named `before`, or at the end if there is none
+    void insertItemBefore(const std::string& before, std::string item);
+
     const ToolbarItemVector& getItems() const;
 
 private:

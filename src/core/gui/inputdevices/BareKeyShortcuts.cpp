@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "control/Control.h"
+#include "control/ShapeToolKind.h"
 #include "control/ToolHandler.h"
 #include "control/actions/ActionDatabase.h"
 #include "gui/MainWindow.h"
@@ -21,6 +22,7 @@ namespace xoj::keys {
 namespace {
 
 constexpr const char* GROUP_TOOLS = N_("Tools");
+constexpr const char* GROUP_SHAPE = N_("Shape");
 constexpr const char* GROUP_COLOR_SIZE = N_("Color & size");
 constexpr const char* GROUP_WINDOW = N_("Window");
 constexpr const char* GROUP_NAVIGATION = N_("Navigation & editing");
@@ -80,7 +82,7 @@ constexpr Entry toolKey(guint keyval, const char* label, const char* description
 
 /// Shapes are drawn with the Shape tool: `action` is the boolean shape kind action (it selects the Shape tool).
 constexpr Entry shapeKey(guint keyval, const char* label, const char* description, const char* action) {
-    return {Kind::BARE,  label, description, GROUP_TOOLS, action, NO_TARGET, {KeySpan{keyval, keyval}},
+    return {Kind::BARE,  label, description, GROUP_SHAPE, action, NO_TARGET, {KeySpan{keyval, keyval}},
             Shift::NONE, true,  runShape};
 }
 
@@ -314,6 +316,24 @@ std::vector<SheetEntry> sheetEntries() {
 bool isSheetAction(const std::string& action) {
     return std::any_of(std::begin(registry), std::end(registry),
                        [&](const Entry& e) { return e.kind == Kind::ACCEL && action == e.action; });
+}
+
+std::string shapeGroupTitle() { return _(GROUP_SHAPE); }
+
+bool isShapeAction(const std::string& action) {
+    if (!action.starts_with(ACTION_PREFIX)) {
+        return false;
+    }
+    const auto a = Action_fromString(std::string_view(action).substr(std::string_view(ACTION_PREFIX).size()));
+    if (!a) {
+        return false;
+    }
+    for (size_t i = 0; i < SHAPE_TOOL_KIND_COUNT; ++i) {
+        if (getShapeToolKindSpec(static_cast<ShapeToolKind>(i)).action == *a) {
+            return true;
+        }
+    }
+    return false;
 }
 
 std::optional<std::string> bareKeyFor(const std::string& action, GVariant* target) {

@@ -5,7 +5,7 @@ import time
 from collections.abc import Sequence
 from pathlib import Path
 
-from e2elib import Doc, ShapeItem, T, grid_snap, region, scenario
+from e2elib import STRIP_Y, Doc, Frame, Layout, ShapeItem, T, frame_diff, grid_snap, region, scenario
 
 
 def near(a: float, b: float, tol: float) -> bool:
@@ -13,16 +13,13 @@ def near(a: float, b: float, tol: float) -> bool:
 
 
 def shape_tool(t: T, kind: str) -> None:
-    """Select the Shape tool with `kind`: bare keys R/O/A, the shape dropdown, or the Ctrl+K command (diamond)."""
+    """Select the Shape tool with `kind`: bare keys R/O/A, or the Shape button's dropdown."""
     keys = {"rectangle": "r", "ellipse": "o", "arrow": "a"}
-    dropdown = {"line": "line", "double_arrow": "double_arrow"}
     if kind in keys:
         t.key(keys[kind])
         t.settle(timeout=2, quiet=0.12)
-    elif kind in dropdown:
-        t.dropdown("shape", dropdown[kind])
     else:
-        t.command(kind)
+        t.dropdown("shape", kind)
 
 
 def shape_case(t: T, kind: str, drag: Sequence[tuple[float, float]], mods: Sequence[str] = ()) -> Doc:
@@ -225,7 +222,7 @@ def pen_unaffected(t: T) -> None:
 @scenario("shape.recognizer_rectangle", "shapes")
 def recognizer_rectangle(t: T) -> None:
     t.start()
-    t.dropdown("shape", "recognizer")           # pen + shape recogniser
+    t.dropdown("draw", "recognizer")           # pen + shape recogniser
     t.draw([(250, 150), (450, 153), (452, 300), (248, 297), (251, 152)], step=3)
     t.snap("recognized")
     t.save()
@@ -283,3 +280,91 @@ def legacy_export(t: T) -> None:
     t.check('fileversion="6"' in text, "the legacy file has fileversion=\"6\"", text[:200])
     t.check("<shape" not in text, "the legacy file has no <shape>")
     t.check(text.count("<stroke") >= 3, "shapes are flattened into >= 3 strokes", f"{text.count('<stroke')} strokes")
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Toolbar: the SHAPE item and the trimmed DRAW combo
+# --------------------------------------------------------------------------------------------------------------
+def button_box(t: T, name: str) -> Frame:
+    """The header strip button `name` as an image (its icon and its checked pill)."""
+    x, y = t.layout.strip[name]
+    return t.frame()[y - 17 : y + 18, x - 17 : x + 18]
+
+
+@scenario("shape.toolbar_combo", "shapes")
+def toolbar_combo(t: T) -> None:
+    t.start()
+    t.key("p")                                  # pen active: the Shape button is not checked
+    t.settle(timeout=2, quiet=0.12)
+    initial = button_box(t, "shape")
+    t.snap("shape-button-initial")
+    t.dropdown("shape", "diamond")              # Diamond from the Shape button's popover
+    t.check(t.tool_active("shape"), "picking a kind from the popover checks the Shape button")
+    t.draw([(300, 200), (500, 300)], step=5)
+    t.key("p")                                  # leave the tool: the button keeps the diamond icon, unchecked
+    t.settle(timeout=2, quiet=0.12)
+    diamond = button_box(t, "shape")
+    t.snap("shape-button-diamond")
+    t.check(not t.tool_active("shape"), "P unchecks the Shape button")
+    t.check(frame_diff(initial, diamond) > 20, "the Shape button shows the diamond icon after picking Diamond",
+            f"diff={frame_diff(initial, diamond)}")
+    t.command("double arrow")                   # Ctrl+K picks a kind: the icon follows
+    t.key("p")
+    t.settle(timeout=2, quiet=0.12)
+    double = button_box(t, "shape")
+    t.check(frame_diff(diamond, double) > 20, "the icon follows a kind picked from the command palette",
+            f"diff={frame_diff(diamond, double)}")
+    t.tb("shape")                               # the button itself selects the Shape tool with the current kind
+    t.settle(timeout=2, quiet=0.12)
+    t.draw([(300, 350), (500, 420)], step=5)
+    t.save()
+    d = t.doc()
+    got = [(s.kind, s.heads if not s.closed else None) for s in d.shapes]
+    t.check(got == [("diamond", None), ("arrow", ("arrow", "arrow"))],
+            "the diamond and the double arrow (the button's current kind) were drawn", str(got))
+
+
+@scenario("shape.draw_combo_trimmed", "shapes")
+def draw_combo_trimmed(t: T) -> None:
+    t.start()
+    t.tb("draw_dd")
+    t.settle(timeout=2, quiet=0.15)
+    img = t.frame()
+    t.snap("draw-popover", img)
+    x, _ = t.layout.strip["draw_dd"]
+
+    def ink(row: int) -> int:
+        y = 83 + 30 * row                       # rows are 30 px apart, the first one at y=83
+        band = region(img, x - 60, y - 8, x + 60, y + 8)
+        return int((band.sum(axis=2) < 450).sum())
+
+    t.check(all(ink(r) > 10 for r in range(3)), "DRAW lists three entries (coordinate system, spline, recogniser)",
+            str([ink(r) for r in range(3)]))
+    t.check(all(ink(r) == 0 for r in range(3, 8)), "DRAW lists no shape kinds any more",
+            str([ink(r) for r in range(3, 8)]))
+
+
+@scenario("shape.custom_layout_gets_shape", "shapes")
+def custom_layout_gets_shape(t: T) -> None:
+    """A custom layout with DRAW but no SHAPE gets the Shape button right before DRAW; old item ids still work."""
+    cfg = t.xdg / "config" / "xournalpp"
+    cfg.mkdir(parents=True, exist_ok=True)
+    (cfg / "toolbar.ini").write_text("[Mine]\nname=Mine\ntoolbarTop1=PEN,DRAW,DRAW_RECTANGLE\n")
+    strip = {"pen": (541, STRIP_Y), "shape": (607, STRIP_Y), "shape_dd": (637, STRIP_Y), "draw": (673, STRIP_Y),
+             "draw_dd": (703, STRIP_Y), "old_rect": (739, STRIP_Y)}   # SHAPE was inserted before DRAW
+    t.start(layout=Layout("Mine", strip))
+    t.snap("custom-layout")
+    t.key("o")                                  # the Shape tool picks the ellipse, then P leaves it
+    t.key("p")
+    t.settle(timeout=2, quiet=0.12)
+    t.tb("shape")                               # the inserted SHAPE button selects the Shape tool: an ellipse
+    t.settle(timeout=2, quiet=0.12)
+    t.check(t.tool_active("shape"), "the Shape button the layout got is checked once clicked")
+    t.draw([(300, 150), (500, 250)], step=5)
+    t.tb("pen")
+    t.tb("old_rect")                            # DRAW_RECTANGLE of the old layout is the Rectangle item
+    t.settle(timeout=2, quiet=0.12)
+    t.draw([(300, 300), (500, 400)], step=5)
+    t.save()
+    got = [s.kind for s in t.doc().shapes]
+    t.check(got == ["ellipse", "rectangle"], "the Shape button and the old DRAW_RECTANGLE item both draw", str(got))

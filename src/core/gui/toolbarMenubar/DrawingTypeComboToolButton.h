@@ -44,17 +44,7 @@ public:
 public:
     std::string getToolDisplayName() const override;
 
-    enum class Type : size_t {
-        RECTANGLE,
-        ELLIPSE,
-        ARROW,
-        DOUBLE_ARROW,
-        LINE,
-        COORDINATE_SYSTEM,
-        SPLINE,
-        SHAPE_RECOGNIZER,
-        ENUMERATOR_COUNT
-    };
+    enum class Type : size_t { COORDINATE_SYSTEM, SPLINE, SHAPE_RECOGNIZER, ENUMERATOR_COUNT };
 
 protected:
     xoj::util::WidgetSPtr createItem(bool horizontal) override;

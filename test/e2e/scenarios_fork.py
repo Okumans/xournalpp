@@ -262,7 +262,7 @@ def bracket_width(t: T) -> None:
 @scenario("fork.alt_shape_symmetric", "fork")
 def alt_symmetric(t: T) -> None:
     t.start()
-    t.dropdown("shape", "rect")
+    t.dropdown("shape", "rectangle")
     t.draw([(400, 240), (500, 300)], mods=("alt",), step=5)
     t.save()
     d = t.doc()

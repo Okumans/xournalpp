@@ -59,7 +59,7 @@ def tools_colors_sizes(t: T) -> None:
 @scenario("keys.existing_handlers_keep_priority", "keys")
 def existing_handlers(t: T) -> None:
     t.start()
-    t.dropdown("shape", "spline")
+    t.dropdown("draw", "spline")
     t.drag([t.pt(200, 150), t.pt(270, 180)])
     spline = tool_status(t)
     t.key("r")
@@ -286,7 +286,9 @@ def text_tool_font_slot(t: T) -> None:
     text = t.settle(timeout=2, quiet=0.3)
     t.snap("font-slot", text)
     t.check(frame_diff(pen[0:48, 790:1000], text[0:48, 790:1000]) > 300, "the size dots turn into the font control")
-    t.check(frame_diff(pen[0:48, 290:330], text[0:48, 290:330]) < 20, "the tool strip does not move")
+    sx = t.layout.strip["select"][0]    # the first strip button: it moves when the strip's width changes
+    t.check(frame_diff(pen[0:48, sx - 20 : sx + 20], text[0:48, sx - 20 : sx + 20]) < 20,
+            "the tool strip does not move")
     t.key("bracketright")
     t.key("bracketright")          # 12 -> 14 -> 16
     t.click(*t.pt(300, 150))

@@ -33,4 +33,9 @@ void ToolbarEntry::setName(std::string name) { this->name = std::move(name); }
 
 auto ToolbarEntry::addItem(std::string item) -> int { return entries.emplace_back(std::move(item)).getId(); }
 
+void ToolbarEntry::insertItemBefore(const std::string& before, std::string item) {
+    auto it = std::find_if(entries.begin(), entries.end(), [&](const ToolbarItem& e) { return e.getName() == before; });
+    entries.emplace(it, std::move(item));
+}
+
 auto ToolbarEntry::getItems() const -> const ToolbarItemVector& { return entries; }
