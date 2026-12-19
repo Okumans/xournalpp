@@ -612,8 +612,8 @@ void Control::selectAlpha(OpacityFeature feature) {
     dlg.show(getGtkWindow());
 }
 
-void Control::clearSelectionEndText() {
-    clearSelection();
+void Control::clearSelectionEndText(bool keepFocus) {
+    clearSelection(keepFocus);
     if (win) {
         win->getXournal()->endTextAllPages();
     }
@@ -2952,11 +2952,14 @@ void Control::deleteSelection() {
     }
 }
 
-void Control::clearSelection() {
+void Control::clearSelection(bool keepFocus) {
     if (this->win) {
         this->win->getXournal()->clearSelection();
-        // Clearing from code (e.g. the style row rebuilding the selection after an edit) leaves the keyboard focus
-        this->win->getPdfToolbox()->cancelSelection();
+        if (keepFocus) {
+            this->win->getPdfToolbox()->cancelSelection();
+        } else {
+            this->win->getPdfToolbox()->userCancelSelection();
+        }
     }
 }
 

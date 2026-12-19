@@ -285,7 +285,12 @@ public:
     NavigationHistory* getNavigationHistory() const;
 
     // selection handling
-    void clearSelection();
+    /**
+     * Clears the selection (and the PDF text selection). The keyboard goes back to the canvas, as when the user
+     * cancels the selection, unless keepFocus: for a change made by code while the user works in a toolbar widget,
+     * e.g. the style row rebuilding the selection after an edit.
+     */
+    void clearSelection(bool keepFocus = false);
 
     void moveSelectionToLayer(size_t layerNo);
 
@@ -293,7 +298,8 @@ public:
 
     void enableAutosave(bool enable);
 
-    void clearSelectionEndText();
+    /// Like clearSelection(keepFocus), and ends the text editing
+    void clearSelectionEndText(bool keepFocus = false);
 
     void selectAllOnPage();
 
