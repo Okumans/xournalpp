@@ -93,6 +93,7 @@ enum ToolType {
     TOOL_LINK = 24,
     TOOL_LATEX = 25,
     TOOL_SMART_SELECT = 26,
+    TOOL_SHAPE = 27,
 
     TOOL_END_ENTRY
 };
@@ -150,7 +151,9 @@ enum ToolCapabilities : unsigned int {
     TOOL_CAP_SPLINE = 1 << 9,
     TOOL_CAP_LINE_STYLE = 1 << 10,
     TOOL_CAP_ALIGN = 1 << 11,
-    TOOL_CAP_JUSTIFY = 1 << 12
+    TOOL_CAP_JUSTIFY = 1 << 12,
+    /// The pen modes that draw a coordinate system (the shape capabilities above moved to the Shape tool)
+    TOOL_CAP_COORDINATE_SYSTEM = 1 << 13
 };
 
 enum StrokeType {
@@ -217,7 +220,8 @@ const std::array<ToolSpec, TOOL_END_ENTRY>& allToolSpecs();
 /// \return The declarative metadata for `type` (falls back to `DRAWING_TYPE_DONT_CHANGE` when out of range).
 const DrawingTypeSpec& getDrawingTypeSpec(DrawingType type);
 
-/// \return The toggle action associated with a shape/drawing type, or `Action::ENUMERATOR_COUNT` if none.
+/// \return The toggle action associated with a pen drawing type, or `Action::ENUMERATOR_COUNT` if none.
+/// The shape drawing types (line, rectangle, ...) have none: their actions select the Shape tool.
 Action drawingTypeAction(DrawingType type);
 
 /// \return Whether the provided tool is used for selecting objects on a PDF.

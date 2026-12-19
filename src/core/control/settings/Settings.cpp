@@ -17,6 +17,7 @@
 #include <libxml/xmlstring.h>  // for xmlStrcmp, xmlChar
 
 #include "control/DeviceListHelper.h"               // for InputDevice
+#include "control/ShapeToolKind.h"                  // for shapeToolKindForDrawingType
 #include "control/ToolEnums.h"                      // for ERASER_TYPE_NONE
 #include "control/settings/LatexSettings.h"         // for LatexSettings
 #include "control/settings/PageTemplateSettings.h"  // for PageTemplateSettings
@@ -843,6 +844,16 @@ void Settings::loadButtonConfig() {
                     string drawingType;
                     if (e.getString("drawingType", drawingType)) {
                         cfg->drawingType = drawingTypeFromString(drawingType);
+                        if (shapeToolKindForDrawingType(cfg->drawingType)) {
+                            // Shapes are no longer a pen/highlighter mode: the button selects the Shape tool (with
+                            // the Shape tool's current kind), keeping its colour and size.
+                            g_message("Settings: button \"%s\" drew \"%s\" with the %s, it now selects the Shape tool",
+                                      buttonToString(static_cast<Button>(i)), drawingType.c_str(), sType.c_str());
+                            type = TOOL_SHAPE;
+                            cfg->action = TOOL_SHAPE;
+                            cfg->drawingType = DRAWING_TYPE_DONT_CHANGE;
+                            cfg->strokeType = STROKE_TYPE_NONE;
+                        }
                     }
                 }
 

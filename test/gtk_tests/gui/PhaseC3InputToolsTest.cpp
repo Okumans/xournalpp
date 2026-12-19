@@ -64,6 +64,7 @@
 #include "util/Color.h"
 #include "util/Matrix.h"
 #include "util/Point.h"
+#include "util/raii/GVariantSPtr.h"
 
 #include "filesystem.h"
 
@@ -386,10 +387,13 @@ TEST_F(PhaseC3InputToolsTest, TouchDrawingDisallowedDoesNotLatchAndAltEyedropper
     control->setToolDrawingType(DRAWING_TYPE_DEFAULT);
     EXPECT_TRUE(xv->canArmAltColorPick(altPress));
 
-    control->setToolDrawingType(DRAWING_TYPE_RECTANGLE);
+    control->setToolDrawingType(DRAWING_TYPE_COORDINATE_SYSTEM);
     EXPECT_FALSE(xv->canArmAltColorPick(altPress));
 
     control->setToolDrawingType(DRAWING_TYPE_DEFAULT);
+    control->selectShapeTool(ShapeToolKind::Rectangle);  // Alt draws from the centre
+    EXPECT_FALSE(xv->canArmAltColorPick(altPress));
+
     control->selectTool(TOOL_SMART_SELECT);
     EXPECT_FALSE(xv->canArmAltColorPick(altPress));
 
@@ -570,3 +574,50 @@ TEST_F(PhaseC3InputToolsTest, TextEditorJumpALineClearedTypingOverridesPasteAndM
 }
 
 }  // namespace
+
+TEST_F(PhaseC3InputToolsTest, ShapeToolActionsSelectTheToolAndCanvasInputIsSafe) {
+    auto* xv = window->getXournal();
+    auto* pv = xv->getViewFor(0);
+    ASSERT_NE(pv, nullptr);
+    auto* tools = control->getToolHandler();
+    auto* actions = control->getActionDatabase();
+
+    control->selectTool(TOOL_PEN);
+    actions->fireChangeActionState(Action::TOOL_DRAW_DIAMOND, true);
+    EXPECT_EQ(tools->getToolType(), TOOL_SHAPE);
+    EXPECT_EQ(tools->getShapeKind(), ShapeToolKind::Diamond);
+    EXPECT_EQ(tools->getTool(TOOL_PEN).getDrawingType(), DRAWING_TYPE_DEFAULT);
+
+    // Unchecking the active kind keeps the tool and its kind
+    actions->fireChangeActionState(Action::TOOL_DRAW_DIAMOND, false);
+    EXPECT_EQ(tools->getToolType(), TOOL_SHAPE);
+    EXPECT_EQ(tools->getShapeKind(), ShapeToolKind::Diamond);
+
+    actions->fireChangeActionState(Action::TOOL_DRAW_DOUBLE_ARROW, true);
+    EXPECT_EQ(tools->getShapeKind(), ShapeToolKind::DoubleArrow);
+    xoj::util::GVariantSPtr state(
+            g_action_get_state(G_ACTION(actions->getAction(Action::TOOL_DRAW_DOUBLE_ARROW).get())), xoj::util::adopt);
+    EXPECT_TRUE(g_variant_get_boolean(state.get()));
+    state.reset(g_action_get_state(G_ACTION(actions->getAction(Action::TOOL_DRAW_DIAMOND).get())), xoj::util::adopt);
+    EXPECT_FALSE(g_variant_get_boolean(state.get()));
+
+    // Until the shape input handler exists, a press/drag/release with the Shape tool creates nothing and does not crash
+    Layer* layer = pv->getPage()->getSelectedLayer();
+    const size_t before = layer->getElements().size();
+    PositionInputData p{};
+    p.x = 100.0;
+    p.y = 100.0;
+    p.timestamp = 1;
+    pv->onButtonPressEvent(p);
+    p.x = 200.0;
+    p.timestamp = 2;
+    pv->onMotionNotifyEvent(p);
+    pv->onButtonReleaseEvent(p);
+    EXPECT_EQ(layer->getElements().size(), before);
+
+    // Selecting another tool leaves no shape kind checked
+    control->selectTool(TOOL_PEN);
+    state.reset(g_action_get_state(G_ACTION(actions->getAction(Action::TOOL_DRAW_DOUBLE_ARROW).get())),
+                xoj::util::adopt);
+    EXPECT_FALSE(g_variant_get_boolean(state.get()));
+}

@@ -103,6 +103,10 @@ auto ButtonConfig::applyNoChangeSettings(ToolHandler* toolHandler, Button button
     if (this->action == TOOL_ERASER && this->eraserMode == ERASER_TYPE_NONE) {
         toolHandler->setButtonEraserType(t.getEraserType(), button);
     }
+    if (this->action == TOOL_SHAPE) {
+        // No per-button shape settings: draw what the toolbar's Shape tool draws
+        toolHandler->setButtonShapeSettings(button);
+    }
 
     return true;
 }

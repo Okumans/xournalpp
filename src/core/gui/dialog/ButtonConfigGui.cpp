@@ -1,7 +1,9 @@
 #include "ButtonConfigGui.h"
 
-#include <memory>   // for allocator, allocator_trai...
-#include <utility>  // for pair
+#include <algorithm>  // for find
+#include <array>      // for array
+#include <memory>     // for allocator, allocator_trai...
+#include <utility>    // for pair
 
 #include <adwaita.h>
 #include <gdk/gdk.h>      // for GdkRGBA
@@ -79,6 +81,21 @@ static void bindToolListItem(GtkSignalListItemFactory*, GtkListItem* listItem, g
     gtk_label_set_text(GTK_LABEL(label), item->label);
 }
 
+/// The drawing types a button can set, in the order of the drawing type combo row
+constexpr std::array<DrawingType, 5> BUTTON_DRAWING_TYPES{DRAWING_TYPE_DONT_CHANGE, DRAWING_TYPE_DEFAULT,
+                                                          DRAWING_TYPE_COORDINATE_SYSTEM, DRAWING_TYPE_SHAPE_RECOGNIZER,
+                                                          DRAWING_TYPE_SPLINE};
+
+guint drawingTypeToIndex(DrawingType type) {
+    auto it = std::find(BUTTON_DRAWING_TYPES.begin(), BUTTON_DRAWING_TYPES.end(), type);
+    // A former shape drawing type (settings migrate it, but be safe) shows as "don't change"
+    return it == BUTTON_DRAWING_TYPES.end() ? 0U : static_cast<guint>(it - BUTTON_DRAWING_TYPES.begin());
+}
+
+DrawingType indexToDrawingType(guint index) {
+    return index < BUTTON_DRAWING_TYPES.size() ? BUTTON_DRAWING_TYPES[index] : DRAWING_TYPE_DONT_CHANGE;
+}
+
 }  // namespace
 
 ButtonConfigGui::ToolSizeIndexMap ButtonConfigGui::toolSizeIndexMap = {{0, TOOL_SIZE_NONE},  {1, TOOL_SIZE_VERY_FINE},
@@ -138,6 +155,7 @@ ButtonConfigGui::ButtonConfigGui(GladeSearchpath* gladeSearchPath, GtkWidget* gr
     addTypeCB("tool-eraser", _("Eraser"), TOOL_ERASER);
     addTypeCB("tool-highlighter", _("Highlighter"), TOOL_HIGHLIGHTER);
     addTypeCB("tool-text", _("Text"), TOOL_TEXT);
+    addTypeCB("draw-rect", _("Shape"), TOOL_SHAPE);
     addTypeCB("tool-image", _("Insert image"), TOOL_IMAGE);
     addTypeCB("laser-pointer", _("Laser Pointer - Pen"), TOOL_LASER_POINTER_PEN);
     addTypeCB("laser-pointer", _("Laser Pointer - Highlighter"), TOOL_LASER_POINTER_HIGHLIGHTER);
@@ -186,25 +204,11 @@ ButtonConfigGui::ButtonConfigGui(GladeSearchpath* gladeSearchPath, GtkWidget* gr
     this->cbDrawingType = builder.get("cbDrawingType");
     {
         xoj::util::GObjectSPtr<GtkStringList> drawingModel(gtk_string_list_new(nullptr), xoj::util::adopt);
-        // DRAWING_TYPE_DONT_CHANGE
+        // Same order as BUTTON_DRAWING_TYPES. Shapes (line, rectangle, ...) are drawn with the Shape tool.
         gtk_string_list_append(drawingModel.get(), _("Drawing Type - don't change"));
-        // DRAWING_TYPE_DEFAULT
         gtk_string_list_append(drawingModel.get(), _("Normal drawing"));
-        // DRAWING_TYPE_RULER
-        gtk_string_list_append(drawingModel.get(), _("Draw Line"));
-        // DRAWING_TYPE_RECTANGLE
-        gtk_string_list_append(drawingModel.get(), _("Draw Rectangle"));
-        // DRAWING_TYPE_ELLIPSE
-        gtk_string_list_append(drawingModel.get(), _("Draw Ellipse"));
-        // DRAWING_TYPE_ARROW
-        gtk_string_list_append(drawingModel.get(), _("Draw Arrow"));
-        // DRAWING_TYPE_DOUBLE_ARROW
-        gtk_string_list_append(drawingModel.get(), _("Draw Double Arrow"));
-        // DRAWING_TYPE_COORDINATE_SYSTEM
         gtk_string_list_append(drawingModel.get(), _("Draw Coordinate System"));
-        // DRAWING_TYPE_STROKE_RECOGNIZER
         gtk_string_list_append(drawingModel.get(), _("Shape Recognizer"));
-        // DRAWING_TYPE_SPLINE
         gtk_string_list_append(drawingModel.get(), _("Draw Spline"));
         adw_combo_row_set_model(ADW_COMBO_ROW(this->cbDrawingType), G_LIST_MODEL(drawingModel.get()));
     }
@@ -278,7 +282,7 @@ void ButtonConfigGui::loadSettings() {
 
     adw_combo_row_set_selected(ADW_COMBO_ROW(cbColor), cfg->color.has_value() ? 1 : 0);
 
-    adw_combo_row_set_selected(ADW_COMBO_ROW(this->cbDrawingType), static_cast<guint>(cfg->drawingType));
+    adw_combo_row_set_selected(ADW_COMBO_ROW(this->cbDrawingType), drawingTypeToIndex(cfg->drawingType));
 
     if (cfg->eraserMode == ERASER_TYPE_DEFAULT) {
         adw_combo_row_set_selected(ADW_COMBO_ROW(cbEraserType), 1);
@@ -332,7 +336,7 @@ void ButtonConfigGui::saveSettings() {
         cfg->color = color ? Util::GdkRGBA_to_argb(*color) : Colors::black;
     }
 
-    cfg->drawingType = static_cast<DrawingType>(adw_combo_row_get_selected(ADW_COMBO_ROW(this->cbDrawingType)));
+    cfg->drawingType = indexToDrawingType(adw_combo_row_get_selected(ADW_COMBO_ROW(this->cbDrawingType)));
 
     guint eraserMode = adw_combo_row_get_selected(ADW_COMBO_ROW(this->cbEraserType));
 
@@ -375,7 +379,7 @@ void ButtonConfigGui::enableDisableTools() {
     bool hasColor = action != TOOL_NONE && xoj::tool::hasCapability(action, TOOL_CAP_COLOR);
     gtk_widget_set_visible(cbColor, hasColor);
     gtk_widget_set_visible(colorButton, adw_combo_row_get_selected(ADW_COMBO_ROW(cbColor)) == 1);
-    gtk_widget_set_visible(cbDrawingType, action != TOOL_NONE && xoj::tool::hasCapability(action, TOOL_CAP_RECTANGLE));
+    gtk_widget_set_visible(cbDrawingType, action != TOOL_NONE && xoj::tool::hasCapability(action, TOOL_CAP_RECOGNIZER));
     gtk_widget_set_visible(cbEraserType, action == TOOL_ERASER);
     gtk_widget_set_visible(cbStrokeType, action == TOOL_PEN);
 

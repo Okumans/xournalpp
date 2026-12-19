@@ -1285,6 +1285,30 @@ void Control::selectTool(ToolType type) {
     toolHandler->fireToolChanged();
 }
 
+void Control::selectShapeTool(ShapeToolKind kind) {
+    if (requiresClearedSelection(TOOL_SHAPE)) {
+        clearSelection();
+    }
+    selectTool(TOOL_SHAPE);  // the active tool is now the toolbar's Shape tool
+    if (toolHandler->getShapeKind() != kind) {
+        toolHandler->setShapeKind(kind);
+        updateShapeKindActions();
+        if (statusLine) {
+            statusLine->updateTool();
+        }
+    }
+}
+
+void Control::updateShapeKindActions() {
+    const bool shapeActive = toolHandler->getToolType() == TOOL_SHAPE;
+    const ShapeToolKind current = toolHandler->getShapeKind();
+    for (size_t i = 0; i < SHAPE_TOOL_KIND_COUNT; ++i) {
+        const auto& spec = getShapeToolKindSpec(static_cast<ShapeToolKind>(i));
+        this->actionDB->enableAction(spec.action, true);
+        this->actionDB->setActionState(spec.action, shapeActive && spec.kind == current);
+    }
+}
+
 void Control::selectDefaultTool() {
     ButtonConfig* cfg = settings->getButtonConfig(Button::BUTTON_DEFAULT);
     cfg->applyConfigToToolbarTool(toolHandler);
@@ -1299,24 +1323,19 @@ void Control::toolChanged() {
 
     this->actionDB->setActionState(Action::SELECT_TOOL, type);
 
-    this->actionDB->enableAction(Action::TOOL_DRAW_LINE, toolHandler->hasCapability(TOOL_CAP_RULER));
-    this->actionDB->enableAction(Action::TOOL_DRAW_RECTANGLE, toolHandler->hasCapability(TOOL_CAP_RECTANGLE));
-    this->actionDB->enableAction(Action::TOOL_DRAW_ELLIPSE, toolHandler->hasCapability(TOOL_CAP_ELLIPSE));
-    this->actionDB->enableAction(Action::TOOL_DRAW_ARROW, toolHandler->hasCapability(TOOL_CAP_ARROW));
-    this->actionDB->enableAction(Action::TOOL_DRAW_DOUBLE_ARROW, toolHandler->hasCapability(TOOL_CAP_DOUBLE_ARROW));
-    this->actionDB->enableAction(Action::TOOL_DRAW_COORDINATE_SYSTEM, toolHandler->hasCapability(TOOL_CAP_ARROW));
+    // The pen/highlighter drawing modes
+    this->actionDB->enableAction(Action::TOOL_DRAW_COORDINATE_SYSTEM,
+                                 toolHandler->hasCapability(TOOL_CAP_COORDINATE_SYSTEM));
     this->actionDB->enableAction(Action::TOOL_DRAW_SPLINE, toolHandler->hasCapability(TOOL_CAP_SPLINE));
     this->actionDB->enableAction(Action::TOOL_DRAW_SHAPE_RECOGNIZER, toolHandler->hasCapability(TOOL_CAP_RECOGNIZER));
 
     DrawingType dt = toolHandler->getDrawingType();
-    this->actionDB->setActionState(Action::TOOL_DRAW_LINE, dt == DRAWING_TYPE_LINE);
-    this->actionDB->setActionState(Action::TOOL_DRAW_RECTANGLE, dt == DRAWING_TYPE_RECTANGLE);
-    this->actionDB->setActionState(Action::TOOL_DRAW_ELLIPSE, dt == DRAWING_TYPE_ELLIPSE);
-    this->actionDB->setActionState(Action::TOOL_DRAW_ARROW, dt == DRAWING_TYPE_ARROW);
-    this->actionDB->setActionState(Action::TOOL_DRAW_DOUBLE_ARROW, dt == DRAWING_TYPE_DOUBLE_ARROW);
     this->actionDB->setActionState(Action::TOOL_DRAW_COORDINATE_SYSTEM, dt == DRAWING_TYPE_COORDINATE_SYSTEM);
     this->actionDB->setActionState(Action::TOOL_DRAW_SPLINE, dt == DRAWING_TYPE_SPLINE);
     this->actionDB->setActionState(Action::TOOL_DRAW_SHAPE_RECOGNIZER, dt == DRAWING_TYPE_SHAPE_RECOGNIZER);
+
+    // The shape kinds select the Shape tool: always enabled, checked for the kind of an active Shape tool
+    updateShapeKindActions();
 
     bool enableSize = toolHandler->hasCapability(TOOL_CAP_SIZE);
     this->actionDB->enableAction(Action::TOOL_SIZE, enableSize);

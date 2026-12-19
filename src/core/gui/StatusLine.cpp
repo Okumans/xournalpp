@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "control/Control.h"
+#include "control/ShapeToolKind.h"
 #include "control/ToolHandler.h"
 #include "control/actions/ActionDatabase.h"
 #include "control/zoom/ZoomControl.h"
@@ -15,6 +16,9 @@
 namespace {
 
 const char* toolName(const ToolHandler& tools) {
+    if (tools.getToolType() == TOOL_SHAPE) {
+        return _(getShapeToolKindSpec(tools.getShapeKind()).label);
+    }
     const auto drawing = tools.getDrawingType();
     if ((tools.getToolType() == TOOL_PEN || tools.getToolType() == TOOL_HIGHLIGHTER) && drawing >= DRAWING_TYPE_LINE) {
         return _(xoj::tool::getDrawingTypeSpec(drawing).displayName);

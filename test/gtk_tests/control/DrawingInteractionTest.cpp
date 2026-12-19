@@ -537,13 +537,17 @@ TEST_F(DrawingInteractionTest, bareKeysSelectToolsAndChangeDrawingState) {
     EXPECT_FALSE(press(GDK_KEY_H, GDK_SHIFT_MASK));
     EXPECT_EQ(tools->getToolType(), TOOL_PEN);
 
+    // Shape keys select the Shape tool with that kind; P goes back to the freehand pen
     EXPECT_TRUE(press(GDK_KEY_r));
-    EXPECT_EQ(tools->getDrawingType(), DRAWING_TYPE_RECTANGLE);
+    EXPECT_EQ(tools->getToolType(), TOOL_SHAPE);
+    EXPECT_EQ(tools->getShapeKind(), ShapeToolKind::Rectangle);
     EXPECT_TRUE(press(GDK_KEY_o));
-    EXPECT_EQ(tools->getDrawingType(), DRAWING_TYPE_ELLIPSE);
+    EXPECT_EQ(tools->getToolType(), TOOL_SHAPE);
+    EXPECT_EQ(tools->getShapeKind(), ShapeToolKind::Ellipse);
     EXPECT_TRUE(press(GDK_KEY_a));
-    EXPECT_EQ(tools->getDrawingType(), DRAWING_TYPE_ARROW);
+    EXPECT_EQ(tools->getShapeKind(), ShapeToolKind::Arrow);
     EXPECT_TRUE(press(GDK_KEY_p));
+    EXPECT_EQ(tools->getToolType(), TOOL_PEN);
     EXPECT_EQ(tools->getDrawingType(), DRAWING_TYPE_DEFAULT);
 
     const auto& palette = control->getPalette();

@@ -12,6 +12,7 @@
 #include "control/Control.h"
 #include "control/NavigationHistory.h"
 #include "control/ScrollHandler.h"
+#include "control/ShapeToolKind.h"
 #include "control/ToolEnums.h"
 #include "control/UndoRedoController.h"
 #include "control/layer/LayerController.h"
@@ -611,8 +612,8 @@ struct ActionProperties<Action::SELECT_DEFAULT_TOOL> {
 };
 
 /*
- * To have the menu entries drawn as check boxes and not as radio buttons, each drawing type has a boolean-state
- * action (on/off). This action cannot take a parameter: we need one callback per drawing type
+ * To have the menu entries drawn as check boxes and not as radio buttons, each pen/highlighter drawing type has a
+ * boolean-state action (on/off). This action cannot take a parameter: we need one callback per drawing type
  */
 template <DrawingType type>
 struct ActionPropDrawingTypes {
@@ -624,12 +625,7 @@ struct ActionPropDrawingTypes {
         auto* actionDB = ctrl->getActionDatabase();
 
         actionDB->setActionState(Action::TOOL_DRAW_SHAPE_RECOGNIZER, false);
-        actionDB->setActionState(Action::TOOL_DRAW_RECTANGLE, false);
-        actionDB->setActionState(Action::TOOL_DRAW_ELLIPSE, false);
-        actionDB->setActionState(Action::TOOL_DRAW_ARROW, false);
-        actionDB->setActionState(Action::TOOL_DRAW_DOUBLE_ARROW, false);
         actionDB->setActionState(Action::TOOL_DRAW_COORDINATE_SYSTEM, false);
-        actionDB->setActionState(Action::TOOL_DRAW_LINE, false);
         actionDB->setActionState(Action::TOOL_DRAW_SPLINE, false);
 
         g_simple_action_set_state(ga, p);
@@ -642,19 +638,44 @@ struct ActionPropDrawingTypes {
 template <>
 struct ActionProperties<Action::TOOL_DRAW_SHAPE_RECOGNIZER>: ActionPropDrawingTypes<DRAWING_TYPE_SHAPE_RECOGNIZER> {};
 template <>
-struct ActionProperties<Action::TOOL_DRAW_RECTANGLE>: ActionPropDrawingTypes<DRAWING_TYPE_RECTANGLE> {};
-template <>
-struct ActionProperties<Action::TOOL_DRAW_ELLIPSE>: ActionPropDrawingTypes<DRAWING_TYPE_ELLIPSE> {};
-template <>
-struct ActionProperties<Action::TOOL_DRAW_ARROW>: ActionPropDrawingTypes<DRAWING_TYPE_ARROW> {};
-template <>
-struct ActionProperties<Action::TOOL_DRAW_DOUBLE_ARROW>: ActionPropDrawingTypes<DRAWING_TYPE_DOUBLE_ARROW> {};
-template <>
 struct ActionProperties<Action::TOOL_DRAW_COORDINATE_SYSTEM>: ActionPropDrawingTypes<DRAWING_TYPE_COORDINATE_SYSTEM> {};
 template <>
-struct ActionProperties<Action::TOOL_DRAW_LINE>: ActionPropDrawingTypes<DRAWING_TYPE_LINE> {};
-template <>
 struct ActionProperties<Action::TOOL_DRAW_SPLINE>: ActionPropDrawingTypes<DRAWING_TYPE_SPLINE> {};
+
+/*
+ * Each shape kind has a boolean-state action selecting the Shape tool with that kind. Checked while the Shape tool is
+ * active with that kind; unchecking it keeps it checked (it is a tool choice, not a toggle).
+ */
+template <ShapeToolKind kind>
+struct ActionPropShapeKind {
+    using state_type = bool;
+    static state_type initialState(Control* ctrl) {
+        auto* h = ctrl->getToolHandler();
+        return h->getToolType() == TOOL_SHAPE && h->getShapeKind() == kind;
+    }
+    static void callback(GSimpleAction*, GVariant* p, Control* ctrl) {
+        if (g_variant_get_boolean(p)) {
+            // Updates the states of all shape kind actions
+            ctrl->selectShapeTool(kind);
+        } else {
+            // Unchecking a kind does not leave the tool: keep the states as they are
+            ctrl->updateShapeKindActions();
+        }
+    }
+};
+
+template <>
+struct ActionProperties<Action::TOOL_DRAW_RECTANGLE>: ActionPropShapeKind<ShapeToolKind::Rectangle> {};
+template <>
+struct ActionProperties<Action::TOOL_DRAW_DIAMOND>: ActionPropShapeKind<ShapeToolKind::Diamond> {};
+template <>
+struct ActionProperties<Action::TOOL_DRAW_ELLIPSE>: ActionPropShapeKind<ShapeToolKind::Ellipse> {};
+template <>
+struct ActionProperties<Action::TOOL_DRAW_LINE>: ActionPropShapeKind<ShapeToolKind::Line> {};
+template <>
+struct ActionProperties<Action::TOOL_DRAW_ARROW>: ActionPropShapeKind<ShapeToolKind::Arrow> {};
+template <>
+struct ActionProperties<Action::TOOL_DRAW_DOUBLE_ARROW>: ActionPropShapeKind<ShapeToolKind::DoubleArrow> {};
 
 template <>
 struct ActionProperties<Action::SETSQUARE> {

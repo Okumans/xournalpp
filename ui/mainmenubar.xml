@@ -587,39 +587,46 @@
       <attribute name="accel">&lt;Ctrl&gt;1</attribute>
      </item>
      <item>
-      <attribute name="label" translatable="yes">Draw Rectangle</attribute>
-      <attribute name="action">win.tool-draw-rectangle</attribute>
-      <attribute name="accel">&lt;Ctrl&gt;2</attribute>
-     </item>
-     <item>
-      <attribute name="label" translatable="yes">Draw Ellipse</attribute>
-      <attribute name="action">win.tool-draw-ellipse</attribute>
-      <attribute name="accel">&lt;Ctrl&gt;3</attribute>
-     </item>
-     <item>
-      <attribute name="label" translatable="yes">Draw Arrow</attribute>
-      <attribute name="action">win.tool-draw-arrow</attribute>
-      <attribute name="accel">&lt;Ctrl&gt;4</attribute>
-     </item>
-     <item>
-      <attribute name="label" translatable="yes">Draw Double Arrow</attribute>
-      <attribute name="action">win.tool-draw-double-arrow</attribute>
-      <attribute name="accel">&lt;Ctrl&gt;5</attribute>
-     </item>
-     <item>
       <attribute name="label" translatable="yes">Draw Coordinate System</attribute>
       <attribute name="action">win.tool-draw-coordinate-system</attribute>
       <attribute name="accel">&lt;Ctrl&gt;6</attribute>
      </item>
      <item>
-      <attribute name="label" translatable="yes">Draw _Line</attribute>
+      <attribute name="label" translatable="yes">Draw Spline</attribute>
+      <attribute name="action">win.tool-draw-spline</attribute>
+      <attribute name="accel">&lt;Ctrl&gt;8</attribute>
+     </item>
+    </submenu>
+    <submenu>
+     <attribute name="label" translatable="yes">Shape</attribute>
+     <item>
+      <attribute name="label" translatable="yes">Rectangle</attribute>
+      <attribute name="action">win.tool-draw-rectangle</attribute>
+      <attribute name="accel">&lt;Ctrl&gt;2</attribute>
+     </item>
+     <item>
+      <attribute name="label" translatable="yes">Diamond</attribute>
+      <attribute name="action">win.tool-draw-diamond</attribute>
+     </item>
+     <item>
+      <attribute name="label" translatable="yes">Ellipse</attribute>
+      <attribute name="action">win.tool-draw-ellipse</attribute>
+      <attribute name="accel">&lt;Ctrl&gt;3</attribute>
+     </item>
+     <item>
+      <attribute name="label" translatable="yes">_Line</attribute>
       <attribute name="action">win.tool-draw-line</attribute>
       <attribute name="accel">&lt;Ctrl&gt;7</attribute>
      </item>
      <item>
-      <attribute name="label" translatable="yes">Draw Spline</attribute>
-      <attribute name="action">win.tool-draw-spline</attribute>
-      <attribute name="accel">&lt;Ctrl&gt;8</attribute>
+      <attribute name="label" translatable="yes">Arrow</attribute>
+      <attribute name="action">win.tool-draw-arrow</attribute>
+      <attribute name="accel">&lt;Ctrl&gt;4</attribute>
+     </item>
+     <item>
+      <attribute name="label" translatable="yes">Double Arrow</attribute>
+      <attribute name="action">win.tool-draw-double-arrow</attribute>
+      <attribute name="accel">&lt;Ctrl&gt;5</attribute>
      </item>
     </submenu>
    </section>

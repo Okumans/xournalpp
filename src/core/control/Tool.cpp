@@ -11,7 +11,14 @@ Tool::Tool(std::string name, ToolType type, Color color, std::optional<std::arra
     setColor(color);
 }
 
-Tool::Tool(const Tool& t): name{t.name}, type{t.type}, thickness{t.thickness}, capabilities{t.capabilities} {
+Tool::Tool(const Tool& t):
+        name{t.name},
+        type{t.type},
+        thickness{t.thickness},
+        capabilities{t.capabilities},
+        shapeKind{t.shapeKind},
+        shapeCorners{t.shapeCorners},
+        shapeFillColor{t.shapeFillColor} {
     setColor(t.getColor());
 }
 

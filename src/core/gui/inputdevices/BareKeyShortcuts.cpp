@@ -78,7 +78,7 @@ constexpr Entry toolKey(guint keyval, const char* label, const char* description
             Shift::NONE, hint,  runTool};
 }
 
-/// Shapes are drawn with the pen: `action` is the boolean drawing-type action.
+/// Shapes are drawn with the Shape tool: `action` is the boolean shape kind action (it selects the Shape tool).
 constexpr Entry shapeKey(guint keyval, const char* label, const char* description, const char* action) {
     return {Kind::BARE,  label, description, GROUP_TOOLS, action, NO_TARGET, {KeySpan{keyval, keyval}},
             Shift::NONE, true,  runShape};
@@ -211,11 +211,8 @@ bool runShape(Control* control, GtkWidget*, const Entry& entry, guint) {
     if (!actions->isActionEnabled(Action::SELECT_TOOL)) {
         return false;
     }
-    const Action shape = actionOf(entry);
-    if (!actions->isActionEnabled(shape)) {
-        actions->fireChangeActionState(Action::SELECT_TOOL, TOOL_PEN);
-    }
-    actions->fireChangeActionState(shape, true);
+    // Selects the Shape tool with that kind
+    actions->fireChangeActionState(actionOf(entry), true);
     return true;
 }
 

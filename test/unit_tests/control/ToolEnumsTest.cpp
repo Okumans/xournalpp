@@ -56,6 +56,8 @@ TEST(ToolEnumsTest, toolIdsMatchTheMenuTargets) {
     EXPECT_EQ(TOOL_LINK, 24);
     EXPECT_EQ(TOOL_LATEX, 25);
     EXPECT_EQ(TOOL_SMART_SELECT, 26);
+    EXPECT_EQ(TOOL_SHAPE, 27);
+    EXPECT_EQ(toolTypeToString(TOOL_SHAPE), "shape");
     EXPECT_EQ(toolTypeToString(TOOL_SMART_SELECT), "smartSelect");
     // A button configured with the removed tool loads as "no action"
     EXPECT_EQ(toolTypeFromString("showFloatingToolbox"), TOOL_NONE);

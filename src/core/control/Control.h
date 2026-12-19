@@ -22,6 +22,7 @@
 #include <glib.h>                   // for guint
 #include <gtk/gtk.h>                // for GtkLabel
 
+#include "control/ShapeToolKind.h"                  // for ShapeToolKind
 #include "control/ToolEnums.h"                      // for ToolSize, ToolType
 #include "control/jobs/ProgressListener.h"          // for ProgressListener
 #include "control/settings/ViewModes.h"             // for ViewModeId
@@ -183,12 +184,16 @@ public:
      */
     void changeColorOfSelection() override;
     void toolChanged() override;
+    /// Set the state of the shape kind actions from the active tool
+    void updateShapeKindActions();
     void toolSizeChanged() override;
     void toolFillChanged() override;
     void toolLineStyleChanged() override;
     void eraserTypeChanged() override;
 
     void selectTool(ToolType type);
+    /// Select the Shape tool drawing `kind` (the shape actions, shortcuts and toolbar items)
+    void selectShapeTool(ShapeToolKind kind);
     /// Eyedropper: the next click on a page sets the tool color to the color rendered under the pointer
     void beginColorPick();
     void selectDefaultTool();
