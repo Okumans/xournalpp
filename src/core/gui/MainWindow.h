@@ -153,7 +153,7 @@ private:
     /// Keep pages and zoom-to-fit clear of the floating color card.
     void updateCanvasInset();
     void focusCanvas();
-    /// True when keyboard focus sits on a toolbar, header or color card widget (never a text field).
+    /// True when keyboard focus sits on a toolbar, header or color card widget (never a text field), or nowhere.
     bool focusIsOnToolChrome();
 
     void createToolbar();

@@ -55,6 +55,12 @@ public:
      */
     void setTopInsetListener(std::function<void(int)> listener);
 
+    /**
+     * Called when the row is about to hide while the keyboard focus sits in it (or in one of its popovers): the owner
+     * moves the focus to the canvas, so the tool keys keep working. Without it the focus would end up nowhere.
+     */
+    void setFocusCanvasCallback(std::function<void()> callback);
+
     /// The group's widget in the row
     GtkWidget* groupWidget(StyleGroup group) const;
     /// The group's entry in the "⋯" menu: visible while the group applies but does not fit in the row
@@ -75,6 +81,8 @@ private:
     GtkWidget* buildGroup(StyleGroup group, Placement placement);
     /// A dim caption before a control; the menu shows the group's title instead
     void addCaption(GtkWidget* box, const char* text);
+    /// The keyboard focus of the window is on a widget of the row or of one of its popovers
+    bool focusIsInRow() const;
     GtkWidget* buildMenu();
     void updateMenuRows(uint32_t overflow);
 
@@ -123,12 +131,13 @@ private:
 
     /// An XojStyleRowBox
     xoj::util::GObjectSPtr<GtkWidget> row;
-    std::array<GtkWidget*, 8> groups{};
-    std::array<GtkWidget*, 8> menuRows{};
+    std::array<GtkWidget*, STYLE_GROUP_COUNT> groups{};
+    std::array<GtkWidget*, STYLE_GROUP_COUNT> menuRows{};
     GtkWidget* more = nullptr;
     /// The placement of the group being built (buildGroup)
     Placement building = Placement::Row;
 
+    std::function<void()> focusCanvas;
     std::function<void(int)> topInsetListener;
     /// The height reported to topInsetListener when the row appeared; 0 while it is hidden
     int reportedInset = 0;

@@ -270,6 +270,9 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
         }
     });
 
+    // The row about to hide while it holds the keyboard: the canvas takes it, or the tool keys would stop working
+    shapeStyleBar->setFocusCanvasCallback([this]() { this->focusCanvas(); });
+
     // Keys that reach the window unhandled while a toolbar button has focus: Esc hands the keyboard back to the
     // canvas, and the bare tool keys (P, R, 1-0, [ ] ...) work as if the canvas had focus.
     {
@@ -831,8 +834,12 @@ void MainWindow::focusCanvasAfterLoad() {
 
 bool MainWindow::focusIsOnToolChrome() {
     GtkWidget* focus = gtk_window_get_focus(GTK_WINDOW(this->window));
-    if (!focus || (this->xournal && focus == this->xournal->getWidget()) || GTK_IS_EDITABLE(focus) ||
-        GTK_IS_TEXT_VIEW(focus)) {
+    if (!focus) {
+        // Nothing has the keyboard (e.g. the widget that had it was hidden): the keys are meant for the canvas, and
+        // no widget took them
+        return true;
+    }
+    if ((this->xournal && focus == this->xournal->getWidget()) || GTK_IS_EDITABLE(focus) || GTK_IS_TEXT_VIEW(focus)) {
         return false;
     }
     auto inside = [focus](GtkWidget* area) { return area && (focus == area || gtk_widget_is_ancestor(focus, area)); };

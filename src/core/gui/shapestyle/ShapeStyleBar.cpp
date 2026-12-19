@@ -3,6 +3,7 @@
 #include <algorithm>  // for find, max
 #include <cmath>      // for lround, round
 #include <cstdint>    // for uint8_t, uint32_t
+#include <iterator>   // for size
 #include <memory>     // for make_shared, make_unique
 #include <string>     // for string, to_string
 #include <utility>    // for move
@@ -29,8 +30,11 @@ constexpr int SWATCH_SIZE = 20;
 constexpr int SWATCH_COLUMNS = 5;
 constexpr const char* MIXED = "—";
 
-constexpr std::array<const char*, 8> GROUP_NAMES = {"stroke",  "fill",  "width",   "lineStyle",
-                                                    "corners", "heads", "opacity", "order"};
+/// In StyleGroup order (the display order). The size is deduced: a group added to the enum fails the assertion.
+constexpr const char* GROUP_NAMES[] = {"stroke", "fill", "width", "lineStyle", "corners", "heads", "opacity", "order"};
+static_assert(std::size(GROUP_NAMES) == STYLE_GROUP_COUNT, "GROUP_NAMES must name every StyleGroup, in order");
+/// The overflow masks hold one bit per group
+static_assert(STYLE_GROUP_COUNT <= 32, "the overflow and visibility masks are 32 bits");
 
 size_t index(StyleGroup g) { return static_cast<size_t>(g); }
 
@@ -70,6 +74,11 @@ GtkWidget* caption(const char* text) {
     gtk_widget_add_css_class(l, "dim-label");
     gtk_widget_set_margin_end(l, 2);
     return l;
+}
+
+/// The name a screen reader announces: buttons that show only a colour dot, a drawing or "—" have no text of their own
+void setAccessibleLabel(GtkWidget* widget, const char* label) {
+    gtk_accessible_update_property(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
 }
 
 GtkWidget* hbox(int spacing) { return gtk_box_new(GTK_ORIENTATION_HORIZONTAL, spacing); }
@@ -205,6 +214,7 @@ struct ShapeStyleBar::SwatchGrid {
             gtk_widget_set_focus_on_click(b, false);
             gtk_button_set_child(GTK_BUTTON(b), ColorIcon::newGtkImage(color, SWATCH_SIZE));
             gtk_widget_set_tooltip_text(b, p.getColorAt(i).getName().c_str());
+            setAccessibleLabel(b, p.getColorAt(i).getName().c_str());
             const int col = static_cast<int>(i % SWATCH_COLUMNS);
             const int row = static_cast<int>(i / SWATCH_COLUMNS);
             gtk_grid_attach(grid, b, col, row, 1, 1);
@@ -254,6 +264,7 @@ void ShapeStyleBar::apply(const ShapeStyleEdit& edit) {
 GtkWidget* ShapeStyleBar::newMenuButton(GtkWidget* content, const char* tooltip, GtkWidget** popoverOut) {
     GtkWidget* button = gtk_menu_button_new();
     gtk_widget_set_tooltip_text(button, tooltip);
+    setAccessibleLabel(button, tooltip);
     gtk_widget_set_focus_on_click(button, false);
     gtk_menu_button_set_always_show_arrow(GTK_MENU_BUTTON(button), true);
     GtkWidget* popover = gtk_popover_new();
@@ -418,6 +429,15 @@ void ShapeStyleBar::setAllowed(bool allowed) {
     }
 }
 
+void ShapeStyleBar::setFocusCanvasCallback(std::function<void()> callback) { focusCanvas = std::move(callback); }
+
+bool ShapeStyleBar::focusIsInRow() const {
+    GtkRoot* root = gtk_widget_get_root(GTK_WIDGET(revealer));
+    GtkWidget* focus = root ? gtk_root_get_focus(root) : nullptr;
+    // The popovers are children of their buttons, so they count as well
+    return focus && (focus == GTK_WIDGET(revealer) || gtk_widget_is_ancestor(focus, GTK_WIDGET(revealer)));
+}
+
 void ShapeStyleBar::setTopInsetListener(std::function<void(int)> listener) { topInsetListener = std::move(listener); }
 
 GtkWidget* ShapeStyleBar::groupWidget(StyleGroup group) const { return groups[index(group)]; }
@@ -527,6 +547,19 @@ void ShapeStyleBar::refresh() {
         }
     }
     last = st;
+    if (st.mode == RowMode::Tool && st.toolFillAlpha) {
+        // A fill turned on from None takes the opacity the tool stores
+        fillAlpha = *st.toolFillAlpha;
+    }
+
+    const bool shown = st.mode != RowMode::Hidden && allowed;
+    // Hiding the widget that holds the keyboard focus leaves the window without one, and the tool keys stop working
+    // until a click on the canvas: hand the focus to the canvas first (and again once hidden, a closing popover may
+    // give the focus back to its button meanwhile)
+    const bool focusInRow = !shown && focusIsInRow();
+    if (focusInRow && focusCanvas) {
+        focusCanvas();
+    }
 
     syncing = true;
     if (targetChanged) {
@@ -537,7 +570,6 @@ void ShapeStyleBar::refresh() {
         }
     }
 
-    const bool shown = st.mode != RowMode::Hidden && allowed;
     if (gtk_revealer_get_reveal_child(revealer) != shown) {
         gtk_revealer_set_reveal_child(revealer, shown);
     }
@@ -545,6 +577,9 @@ void ShapeStyleBar::refresh() {
     // hide it altogether
     if (gtk_widget_get_visible(GTK_WIDGET(revealer)) != shown) {
         gtk_widget_set_visible(GTK_WIDGET(revealer), shown);
+    }
+    if (focusInRow && focusCanvas) {
+        focusCanvas();
     }
     if (shown) {
         // The row lays out the visible groups that fit, and tells which go to the "⋯" menu (updateMenuRows)
@@ -685,11 +720,11 @@ GtkWidget* ShapeStyleBar::buildFill() {
             },
             [this](double v) {
                 fillAlpha = static_cast<int>(std::lround(v * 255.0 / 100.0));
+                // Only the opacity: the fill keeps its colour (a fill in the tool colour keeps following it). Without
+                // a fill the Shape tool still stores it, for the next fill; for selected shapes it waits in fillAlpha.
                 const auto& fill = last.summary.fill;
-                if (fill && *fill) {
-                    Color c = **fill;
-                    c.alpha = static_cast<uint8_t>(fillAlpha);
-                    apply(ShapeStyleEdit{.fill = std::optional<Color>(c)});
+                if (last.mode == RowMode::Tool || (fill && *fill)) {
+                    apply(ShapeStyleEdit{.fillAlpha = static_cast<uint8_t>(fillAlpha)});
                 }
             });
     GtkWidget* scale = GTK_WIDGET(slider->range);
@@ -707,12 +742,20 @@ GtkWidget* ShapeStyleBar::buildFill() {
     onClicked(none, [this, popover, slider]() {
         // An opacity not committed yet is only kept for a later fill: removing the fill stays one undo step (closing
         // the popover would otherwise commit it first)
+        std::optional<ShapeStyleEdit> keepOpacity;
         if (slider->pending) {
             fillAlpha = static_cast<int>(std::lround(*slider->pending * 255.0 / 100.0));
             slider->pending.reset();
+            if (last.mode == RowMode::Tool) {
+                // The tool has no undo history: keep the opacity for the next fill
+                keepOpacity = ShapeStyleEdit{.fillAlpha = static_cast<uint8_t>(fillAlpha)};
+            }
         }
         slider->pressed = false;
         gtk_popover_popdown(GTK_POPOVER(popover));
+        if (keepOpacity) {
+            apply(*keepOpacity);
+        }
         apply(ShapeStyleEdit{.fill = std::optional<Color>()});
     });
     grid->picked = [this, slider](Color c) {
@@ -777,6 +820,7 @@ GtkWidget* ShapeStyleBar::buildToggles(std::vector<ToggleSpec> specs) {
         GtkWidget* b = gtk_toggle_button_new();
         gtk_button_set_child(GTK_BUTTON(b), spec.content);
         gtk_widget_set_tooltip_text(b, spec.tooltip);
+        setAccessibleLabel(b, spec.tooltip);
         gtk_widget_set_focus_on_click(b, false);
         if (first) {
             gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(b), first);
@@ -983,6 +1027,7 @@ GtkWidget* ShapeStyleBar::buildOrder() {
     auto button = [group](const char* icon, const char* tooltip, guint64 target) {
         GtkWidget* b = gtk_button_new_from_icon_name(icon);
         gtk_widget_set_tooltip_text(b, tooltip);
+        setAccessibleLabel(b, tooltip);
         gtk_widget_set_focus_on_click(b, false);
         gtk_actionable_set_action_name(GTK_ACTIONABLE(b), "win.arrange-selection-order");
         gtk_actionable_set_action_target_value(GTK_ACTIONABLE(b), g_variant_new_uint64(target));

@@ -21,12 +21,12 @@ SEP_BAND = (68, 80)          # the group separators cross this band
 # x offset of each control from the separator left of its group (the first group: from the separator right of it)
 OFFSETS: dict[str, int] = {
     "stroke": -34, "fill": 80, "width_s": 65, "width_m": 90, "width_l": 115, "solid": 28, "dashed": 57, "dotted": 86,
-    "sharp": 24, "round": 45, "start": 85, "end": 143, "opacity": 100, "front": 28, "back": 58,
+    "sharp": 24, "round": 45, "start": 85, "end": 143, "tool_head": 85, "opacity": 100, "front": 28, "back": 58,
 }
 CONTROL_GROUP: dict[str, str] = {
     "stroke": "stroke", "fill": "fill", "width_s": "width", "width_m": "width", "width_l": "width",
     "solid": "lineStyle", "dashed": "lineStyle", "dotted": "lineStyle", "sharp": "corners", "round": "corners",
-    "start": "heads", "end": "heads", "opacity": "opacity", "front": "order", "back": "order",
+    "start": "heads", "end": "heads", "tool_head": "heads", "opacity": "opacity", "front": "order", "back": "order",
 }
 
 # The visible groups per context
@@ -34,6 +34,7 @@ CLOSED = ("stroke", "fill", "width", "lineStyle", "corners", "opacity", "order")
 LINEAR = ("stroke", "width", "lineStyle", "heads", "opacity", "order")
 MIXED = ("stroke", "width", "lineStyle", "opacity", "order")
 TOOL_CLOSED = ("stroke", "fill", "width", "lineStyle", "corners", "opacity")
+TOOL_LINEAR = ("stroke", "width", "lineStyle", "heads", "opacity")
 
 # Popover geometry, relative to the centre of the control that opened it
 SWATCH_DX0, SWATCH_DX, SWATCH_COLS = {"stroke": -68, "fill": -127}, 34, 5
@@ -325,6 +326,29 @@ def tool_defaults(t: T) -> None:
     t.check(s is not None and abs(s.width - SHAPE_S) < 0.01, "and the S width", str(s.width if s else None))
     t.check(len(d.strokes) == 2 and abs(d.strokes[0].width - d.strokes[1].width) < 0.01,
             "the pen keeps its width", str([x.width for x in d.strokes]))
+
+
+@scenario("shapestyle.tool_head", "shapestyle")
+def tool_head(t: T) -> None:
+    """No selection, the Shape tool on Arrow: the row's single Head control sets the head of the next arrow."""
+    t.start()
+    t.key("a")
+    relocate(t)
+    t.check(row_visible(t), "the Shape tool (Arrow) shows the row without a selection")
+    t.check(len(separators(t.frame())) == len(TOOL_LINEAR) - 1, "with the arrow's tool groups (Heads, no Order)",
+            str(separators(t.frame())))
+    bx, _ = open_popover(t, TOOL_LINEAR, "tool_head")
+    t.snap("tool-head-popover")
+    # The tool has one head style: the list holds the four heads, without None
+    t.click(bx, HEAD_Y0 + HEAD_DY * (HEADS.index("triangle") - 1))
+    t.settle(timeout=2, quiet=0.2)
+    t.park_pointer()
+    t.snap("tool-head-triangle")
+    relocate(t)
+    t.draw(ARROW_PTS, step=5)
+    s = only_shape(t, saved(t))
+    t.check(s is not None and s.attrs.get("heads") == "none triangle", "the new arrow has heads=\"none triangle\"",
+            str(s.attrs if s else None))
 
 
 @scenario("shapestyle.palette_still_works", "shapestyle")

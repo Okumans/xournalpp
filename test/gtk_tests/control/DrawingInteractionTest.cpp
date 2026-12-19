@@ -1054,3 +1054,151 @@ TEST_F(DrawingInteractionTest, shapeStyleRowKeepsTheKeyboardFocusAcrossEdits) {
     EXPECT_EQ(gtk_window_get_focus(win), thin);
     control->clearSelection();
 }
+
+namespace {
+void pumpMain(int ms) {
+    const gint64 end = g_get_monotonic_time() + ms * 1000;
+    do {
+        while (g_main_context_iteration(nullptr, false)) {}
+        g_usleep(5000);
+    } while (g_get_monotonic_time() < end);
+}
+}  // namespace
+
+TEST_F(DrawingInteractionTest, shapeStyleRowHandsTheFocusToTheCanvasWhenItHides) {
+    control->selectTool(TOOL_SELECT_RECT);
+    auto* view = window->getXournal();
+    auto rect = Shape::makeClosed(ShapeKind::Rectangle, xoj::shape::Frame{{150, 130}, 100, 60, 0}, Color(0xff000000U),
+                                  ShapeStyle{});
+    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
+                                                                 view->getViewFor(0), std::move(rect));
+    view->setSelection(selection.release());
+    pumpMain(100);
+    auto* bar = window->getShapeStyleBar();
+    ASSERT_NE(bar, nullptr);
+    GtkWindow* win = GTK_WINDOW(window->getWindow());
+    GtkWidget* revealer = window->get("shapeStyleRevealer");
+    ASSERT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+
+    // The keyboard is on the row's Opacity button (where a popover leaves it), then the selection goes away
+    auto* opacity =
+            GTK_MENU_BUTTON(firstOfType(bar->groupWidget(xoj::shapestyle::StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
+    ASSERT_NE(opacity, nullptr);
+    gtk_widget_grab_focus(GTK_WIDGET(opacity));
+    // The focus is on the toggle inside the menu button
+    GtkWidget* focused = gtk_window_get_focus(win);
+    ASSERT_NE(focused, nullptr);
+    ASSERT_TRUE(gtk_widget_is_ancestor(focused, GTK_WIDGET(opacity)));
+
+    // Delete: the selection (and the row's reason to show) goes away without anything moving the focus
+    control->deleteSelection();
+    // Straight away: GTK would move the keyboard on its own some time later, once the hidden widget lost it
+    EXPECT_FALSE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+    EXPECT_EQ(gtk_window_get_focus(win), view->getWidget());
+}
+
+TEST_F(DrawingInteractionTest, shapeStyleRowHandsTheFocusToTheCanvasFromAnOpenPopover) {
+    control->selectTool(TOOL_SELECT_RECT);
+    auto* view = window->getXournal();
+    auto rect = Shape::makeClosed(ShapeKind::Rectangle, xoj::shape::Frame{{150, 130}, 100, 60, 0}, Color(0xff000000U),
+                                  ShapeStyle{});
+    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
+                                                                 view->getViewFor(0), std::move(rect));
+    view->setSelection(selection.release());
+    pumpMain(100);
+    auto* bar = window->getShapeStyleBar();
+    ASSERT_NE(bar, nullptr);
+    GtkWindow* win = GTK_WINDOW(window->getWindow());
+
+    auto* opacity =
+            GTK_MENU_BUTTON(firstOfType(bar->groupWidget(xoj::shapestyle::StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
+    ASSERT_NE(opacity, nullptr);
+    gtk_menu_button_popup(opacity);
+    pumpMain(100);
+    GtkWidget* slider = firstOfType(GTK_WIDGET(gtk_menu_button_get_popover(opacity)), GTK_TYPE_RANGE);
+    ASSERT_NE(slider, nullptr);
+    gtk_widget_grab_focus(slider);
+    ASSERT_EQ(gtk_window_get_focus(win), slider);
+
+    control->deleteSelection();
+    EXPECT_EQ(gtk_window_get_focus(win), view->getWidget());
+}
+
+TEST_F(DrawingInteractionTest, shapeStyleRowStaysWhileAGestureSwitchesTheActiveTool) {
+    control->selectTool(TOOL_SHAPE);
+    pumpMain(100);
+    GtkWidget* revealer = window->get("shapeStyleRevealer");
+    ASSERT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+    auto* tools = control->getToolHandler();
+
+    // A middle-drag pan, then the eraser tip, then the release
+    tools->pointActiveToolToToolType(TOOL_HAND);
+    tools->fireToolChanged();
+    EXPECT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+    EXPECT_TRUE(gtk_widget_get_visible(revealer));
+    tools->pointActiveToolToToolType(TOOL_ERASER);
+    tools->fireToolChanged();
+    EXPECT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+    tools->pointActiveToolToToolbarTool();
+    tools->fireToolChanged();
+    EXPECT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+    EXPECT_TRUE(gtk_widget_get_visible(revealer));
+}
+
+TEST_F(DrawingInteractionTest, shapeStyleRowHandsTheFocusToTheCanvasWhenTheToolChanges) {
+    control->selectTool(TOOL_SHAPE);
+    pumpMain(100);
+    auto* bar = window->getShapeStyleBar();
+    ASSERT_NE(bar, nullptr);
+    GtkWindow* win = GTK_WINDOW(window->getWindow());
+    GtkWidget* revealer = window->get("shapeStyleRevealer");
+    ASSERT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+
+    auto* opacity =
+            GTK_MENU_BUTTON(firstOfType(bar->groupWidget(xoj::shapestyle::StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
+    ASSERT_NE(opacity, nullptr);
+    gtk_widget_grab_focus(GTK_WIDGET(opacity));
+    GtkWidget* focused = gtk_window_get_focus(win);
+    ASSERT_NE(focused, nullptr);
+    ASSERT_TRUE(gtk_widget_is_ancestor(focused, GTK_WIDGET(opacity)));
+
+    // Only the state changes: nothing else moves the keyboard
+    control->getToolHandler()->selectTool(TOOL_PEN);
+    control->getShapeStyleController()->notifyChanged();
+    // Straight away: GTK would move the keyboard on its own some time later, once the hidden widget lost it
+    EXPECT_FALSE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+    EXPECT_EQ(gtk_window_get_focus(win), window->getXournal()->getWidget());
+}
+
+TEST_F(DrawingInteractionTest, clearSelectionGivesTheFocusBackToTheCanvasUnlessToldOtherwise) {
+    control->selectTool(TOOL_SELECT_RECT);
+    auto* view = window->getXournal();
+    GtkWindow* win = GTK_WINDOW(window->getWindow());
+    GtkWidget* menuButton = window->get("primaryMenuButton");
+    ASSERT_NE(menuButton, nullptr);
+
+    auto select = [&]() {
+        auto rect = Shape::makeClosed(ShapeKind::Rectangle, xoj::shape::Frame{{150, 130}, 100, 60, 0},
+                                      Color(0xff000000U), ShapeStyle{});
+        auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
+                                                                     view->getViewFor(0), std::move(rect));
+        view->setSelection(selection.release());
+        pumpMain(50);
+    };
+
+    // Code rebuilding the selection while the user works elsewhere leaves the keyboard alone
+    select();
+    gtk_widget_grab_focus(menuButton);
+    GtkWidget* focused = gtk_window_get_focus(win);
+    ASSERT_NE(focused, nullptr);
+    ASSERT_NE(focused, view->getWidget());
+    control->clearSelection(true);
+    EXPECT_EQ(gtk_window_get_focus(win), focused);
+
+    // The default is what every other caller always had: the canvas gets the keyboard
+    select();
+    gtk_widget_grab_focus(menuButton);
+    ASSERT_NE(gtk_window_get_focus(win), view->getWidget());
+    control->clearSelection();
+    EXPECT_EQ(gtk_window_get_focus(win), view->getWidget());
+}
