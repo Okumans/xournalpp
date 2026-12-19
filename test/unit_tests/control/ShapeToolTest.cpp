@@ -178,7 +178,53 @@ TEST(ShapeTool, MigratesStylusButtonShapeMode) {
     const ButtonConfig* cfg = settings.getButtonConfig(BUTTON_STYLUS_ONE);
     EXPECT_EQ(cfg->getAction(), TOOL_SHAPE);
     EXPECT_EQ(cfg->getDrawingType(), DRAWING_TYPE_DONT_CHANGE);
+    EXPECT_EQ(cfg->getShapeKind(), std::optional(ShapeToolKind::Ellipse));
     fs::remove_all(folder);
+}
+
+TEST(ShapeTool, StylusButtonKeepsMigratedKindAcrossSaveAndLoad) {
+    const auto folder = makeTmpDir();
+    const auto path = folder / "settings.xml";
+    writeFile(path, R"(<settings><data name="buttonConfig"><data name="stylus">)"
+                    R"(<attribute name="tool" type="string" value="pen"/>)"
+                    R"(<attribute name="drawingType" type="string" value="line"/>)"
+                    R"(</data></data></settings>)");
+    {
+        Settings settings(path);
+        ASSERT_TRUE(settings.load());
+        const ButtonConfig* cfg = settings.getButtonConfig(BUTTON_STYLUS_ONE);
+        EXPECT_EQ(cfg->getAction(), TOOL_SHAPE);
+        EXPECT_EQ(cfg->getShapeKind(), std::optional(ShapeToolKind::Line));
+        settings.save();
+    }
+    Settings reloaded(path);
+    ASSERT_TRUE(reloaded.load());
+    const ButtonConfig* cfg = reloaded.getButtonConfig(BUTTON_STYLUS_ONE);
+    EXPECT_EQ(cfg->getAction(), TOOL_SHAPE);
+    EXPECT_EQ(cfg->getShapeKind(), std::optional(ShapeToolKind::Line));
+
+    // The button draws its own kind, not the toolbar Shape tool's
+    StubToolListener listener;
+    ToolHandler tools(&listener, &reloaded);
+    tools.setShapeKind(ShapeToolKind::Rectangle);
+    cfg->initButton(&tools, BUTTON_STYLUS_ONE);
+    cfg->applyNoChangeSettings(&tools, BUTTON_STYLUS_ONE);
+    ASSERT_TRUE(tools.pointActiveToolToButtonTool(BUTTON_STYLUS_ONE));
+    EXPECT_EQ(tools.getShapeKind(), ShapeToolKind::Line);
+    fs::remove_all(folder);
+}
+
+TEST(ShapeTool, ButtonWithoutKindUsesToolbarShapeKind) {
+    Settings settings{fs::path{}};
+    StubToolListener listener;
+    ToolHandler tools(&listener, &settings);
+    tools.setShapeKind(ShapeToolKind::Diamond);
+    ButtonConfig cfg(TOOL_SHAPE, std::nullopt, TOOL_SIZE_NONE, DRAWING_TYPE_DONT_CHANGE, ERASER_TYPE_NONE);
+    EXPECT_FALSE(cfg.getShapeKind().has_value());
+    cfg.initButton(&tools, BUTTON_STYLUS_ONE);
+    cfg.applyNoChangeSettings(&tools, BUTTON_STYLUS_ONE);
+    ASSERT_TRUE(tools.pointActiveToolToButtonTool(BUTTON_STYLUS_ONE));
+    EXPECT_EQ(tools.getShapeKind(), ShapeToolKind::Diamond);
 }
 
 TEST(ShapeTool, CurrentStyleForDoubleArrow) {

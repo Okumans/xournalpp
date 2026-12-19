@@ -244,9 +244,10 @@ public:
     ShapeStyle currentShapeStyle() const;
 
     /**
-     * @brief Copy the toolbar Shape tool's shape settings (kind, corners, fill) to a button tool
+     * @brief Copy the toolbar Shape tool's shape settings (corners, fill) to a button tool
+     * @param kind The kind the button draws; if empty, the toolbar Shape tool's kind
      */
-    void setButtonShapeSettings(Button button);
+    void setButtonShapeSettings(Button button, std::optional<ShapeToolKind> kind = std::nullopt);
 
     TextAlignment getTextAlignment() const;
     void setTextAlignment(TextAlignment a);

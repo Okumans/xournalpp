@@ -2,7 +2,9 @@
 
 #include <algorithm>  // for find
 #include <array>      // for array
+#include <cstddef>    // for size_t
 #include <memory>     // for allocator, allocator_trai...
+#include <optional>   // for optional, nullopt
 #include <utility>    // for pair
 
 #include <adwaita.h>
@@ -11,6 +13,7 @@
 #include <glib-object.h>  // for G_DECLARE_FINAL_TYPE
 
 #include "control/DeviceListHelper.h"       // for InputDevice, getDeviceList
+#include "control/ShapeToolKind.h"          // for ShapeToolKind, getShapeToolKindSpec
 #include "control/settings/ButtonConfig.h"  // for ButtonConfig
 #include "control/settings/Settings.h"      // for Settings
 #include "gui/Builder.h"
@@ -213,6 +216,17 @@ ButtonConfigGui::ButtonConfigGui(GladeSearchpath* gladeSearchPath, GtkWidget* gr
         adw_combo_row_set_model(ADW_COMBO_ROW(this->cbDrawingType), G_LIST_MODEL(drawingModel.get()));
     }
 
+    this->cbShapeKind = builder.get("cbShapeKind");
+    {
+        xoj::util::GObjectSPtr<GtkStringList> shapeModel(gtk_string_list_new(nullptr), xoj::util::adopt);
+        // 0: use the toolbar Shape tool's kind, then the kinds in ShapeToolKind order
+        gtk_string_list_append(shapeModel.get(), _("Shape - don't change"));
+        for (size_t i = 0; i < SHAPE_TOOL_KIND_COUNT; ++i) {
+            gtk_string_list_append(shapeModel.get(), _(getShapeToolKindSpec(static_cast<ShapeToolKind>(i)).label));
+        }
+        adw_combo_row_set_model(ADW_COMBO_ROW(this->cbShapeKind), G_LIST_MODEL(shapeModel.get()));
+    }
+
     // Values in .ui file!
     this->cbEraserType = builder.get("cbEraserType");
 
@@ -223,8 +237,8 @@ ButtonConfigGui::ButtonConfigGui(GladeSearchpath* gladeSearchPath, GtkWidget* gr
     // collapsed in an expander row whose subtitle summarizes the chosen tool.
     auto* prefGroup = ADW_PREFERENCES_GROUP(group);
     const bool inlineRows = title == nullptr;
-    GtkWidget* rows[] = {cbDevice, cbDisableDrawing, cbTool,       cbThickness,
-                         cbColor,  cbDrawingType,    cbEraserType, cbStrokeType};
+    GtkWidget* rows[] = {cbDevice,      cbDisableDrawing, cbTool,       cbThickness, cbColor,
+                         cbDrawingType, cbShapeKind,      cbEraserType, cbStrokeType};
     if (inlineRows) {
         for (GtkWidget* row: rows) {
             if (!withDevice && (row == cbDevice || row == cbDisableDrawing)) {
@@ -284,6 +298,9 @@ void ButtonConfigGui::loadSettings() {
 
     adw_combo_row_set_selected(ADW_COMBO_ROW(this->cbDrawingType), drawingTypeToIndex(cfg->drawingType));
 
+    adw_combo_row_set_selected(ADW_COMBO_ROW(this->cbShapeKind),
+                               cfg->shapeKind ? static_cast<guint>(*cfg->shapeKind) + 1U : 0U);
+
     if (cfg->eraserMode == ERASER_TYPE_DEFAULT) {
         adw_combo_row_set_selected(ADW_COMBO_ROW(cbEraserType), 1);
     } else if (cfg->eraserMode == ERASER_TYPE_WHITEOUT) {
@@ -338,6 +355,13 @@ void ButtonConfigGui::saveSettings() {
 
     cfg->drawingType = indexToDrawingType(adw_combo_row_get_selected(ADW_COMBO_ROW(this->cbDrawingType)));
 
+    const guint shapeKind = adw_combo_row_get_selected(ADW_COMBO_ROW(this->cbShapeKind));
+    if (action == TOOL_SHAPE && shapeKind >= 1 && shapeKind <= SHAPE_TOOL_KIND_COUNT) {
+        cfg->shapeKind = static_cast<ShapeToolKind>(shapeKind - 1);
+    } else {
+        cfg->shapeKind = std::nullopt;
+    }
+
     guint eraserMode = adw_combo_row_get_selected(ADW_COMBO_ROW(this->cbEraserType));
 
     if (eraserMode == 1) {
@@ -380,6 +404,7 @@ void ButtonConfigGui::enableDisableTools() {
     gtk_widget_set_visible(cbColor, hasColor);
     gtk_widget_set_visible(colorButton, adw_combo_row_get_selected(ADW_COMBO_ROW(cbColor)) == 1);
     gtk_widget_set_visible(cbDrawingType, action != TOOL_NONE && xoj::tool::hasCapability(action, TOOL_CAP_RECOGNIZER));
+    gtk_widget_set_visible(cbShapeKind, action == TOOL_SHAPE);
     gtk_widget_set_visible(cbEraserType, action == TOOL_ERASER);
     gtk_widget_set_visible(cbStrokeType, action == TOOL_PEN);
 

@@ -273,11 +273,11 @@ auto ToolHandler::currentShapeStyle() const -> ShapeStyle {
     return style;
 }
 
-void ToolHandler::setButtonShapeSettings(Button button) {
+void ToolHandler::setButtonShapeSettings(Button button, std::optional<ShapeToolKind> kind) {
     Tool* tool = getButtonTool(button);
     xoj_assert(tool);
     const Tool& from = getTool(TOOL_SHAPE);
-    tool->shapeKind = from.shapeKind;
+    tool->shapeKind = kind.value_or(from.shapeKind);
     tool->shapeCorners = from.shapeCorners;
     tool->shapeFillColor = from.shapeFillColor;
     tool->setFill(from.getFill());
