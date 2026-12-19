@@ -137,6 +137,9 @@ public:
                 }
                 // Keep going, we may find something closer
             }
+            if (hit.occludes) {
+                return found;  // Elements behind an opaque fill cannot be seen, so they cannot be clicked
+            }
         }
         return found;
     }

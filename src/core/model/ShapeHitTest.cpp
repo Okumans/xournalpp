@@ -44,13 +44,15 @@ xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom, x
         // and still be clickable.
         const bool solid = style.fill && style.fill->alpha > 0 && style.opacity > 0.0;
         if (solid) {
-            return {HitKind::Outline, tol};
+            // Rank below a real outline or stroke hit nearby; an opaque fill hides what lies behind it
+            const bool opaque = style.fill->alpha == 255 && style.opacity >= 1.0;
+            return {HitKind::Outline, tol, opaque};
         }
         return purpose == HitPurpose::Activate ? Hit{HitKind::Interior, d} : Hit::none();
     }
 
     // Arrow heads that are drawn solid (triangle, dot): their whole area is ink, however thin the stroke
-    for (size_t i = 1; i < paths.size(); ++i) {
+    for (std::size_t i = 1; i < paths.size(); ++i) {
         if (paths[i].fillable && paths[i].closed && containsPoint(paths[i], p)) {
             return {HitKind::Outline, 0.0};
         }

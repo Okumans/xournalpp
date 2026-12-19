@@ -28,6 +28,8 @@ struct Hit {
     HitKind kind = HitKind::None;
     /// Distance from the press to the element in page coordinates; the caller prefers the nearest Outline hit.
     double distance = std::numeric_limits<double>::infinity();
+    /// The press is on an opaque area that hides whatever lies behind it: a front-to-back search stops here.
+    bool occludes = false;
 
     static constexpr Hit none() { return {}; }
     bool isOutline() const { return kind == HitKind::Outline; }

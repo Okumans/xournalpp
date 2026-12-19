@@ -173,6 +173,25 @@ TEST(ShapeHitTest, InvisibleFillIsHollow) {
     EXPECT_EQ(pick(*faint, 100, 100, 1.0).kind, HitKind::Outline);
 }
 
+TEST(ShapeHitTest, OnlyAnOpaqueFillOccludes) {
+    // A front-to-back search stops at an opaque fill, so a stroke hidden behind it cannot be clicked
+    ShapeStyle st = style();
+    st.fill = Color(0xffff0000U);
+    auto opaque = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 80, 40, 0}, Color(0x000000U), st);
+    EXPECT_TRUE(pick(*opaque, 100, 100, 1.0).occludes);
+    // Near the outline the hit is a real outline hit, which does not occlude
+    EXPECT_FALSE(pick(*opaque, 100, TOP_EDGE, 1.0).occludes);
+
+    // A translucent fill (or a translucent shape) shows what lies behind it
+    st.fill = Color(0x80ff0000U);
+    auto translucent = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 80, 40, 0}, Color(0x000000U), st);
+    EXPECT_FALSE(pick(*translucent, 100, 100, 1.0).occludes);
+    st.fill = Color(0xffff0000U);
+    st.opacity = 0.5;
+    auto faded = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 80, 40, 0}, Color(0x000000U), st);
+    EXPECT_FALSE(pick(*faded, 100, 100, 1.0).occludes);
+}
+
 TEST(ShapeHitTest, SolidArrowHeadsAreHitInTheMiddle) {
     // A thick triangle head: its middle is more than the tolerance from every edge
     ShapeStyle st = style(1.0);
