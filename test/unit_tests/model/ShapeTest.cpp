@@ -451,3 +451,108 @@ TEST(Shape, LabelEditingFlag) {
     EXPECT_TRUE(s->isLabelInEditing());
     EXPECT_FALSE(Shape(*s).isLabelInEditing());
 }
+
+namespace {
+/// Serializes the shape and overwrites the first occurrence of the double `from` with `to`
+std::string bytesWithDoubleReplaced(const Shape& s, double from, double to) {
+    ObjectOutputStream out(new BinObjectEncoding);
+    s.serialize(out);
+    GString* gs = out.stealData();
+    std::string bytes(gs->str, gs->len);
+    g_string_free(gs, TRUE);
+    const size_t pos = bytes.find(std::string(reinterpret_cast<const char*>(&from), sizeof(from)));
+    EXPECT_NE(pos, std::string::npos);
+    std::memcpy(&bytes[pos], &to, sizeof(to));
+    return bytes;
+}
+}  // namespace
+
+TEST(Shape, ReadSerializedRejectsANonFiniteFrame) {
+    auto s = Shape::makeClosed(ShapeKind::Rectangle, {{100, 50}, 123.456, 77.25, 0}, Color(0xff0000U), styleOfWidth(2));
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(readBytes(bytesWithDoubleReplaced(*s, 123.456, nan)), InputStreamException);
+    EXPECT_THROW(readBytes(bytesWithDoubleReplaced(*s, 77.25, inf)), InputStreamException);
+}
+
+TEST(Shape, ReadSerializedFallsBackToTheDefaultFontForAnAbsurdLabelFontSize) {
+    auto s = Shape::makeClosed(ShapeKind::Rectangle, {{100, 50}, 300, 200, 0}, Color(0xff0000U), styleOfWidth(2));
+    s->setLabel(makeLabel("big", 777.0));
+    auto r = readBytes(bytesWithDoubleReplaced(*s, 777.0, 5000.0));
+    ASSERT_NE(r->getLabel(), nullptr);
+    EXPECT_EQ(r->getLabel()->getFontSize(), Text().getFontSize());
+}
+
+TEST(Shape, LabelOnATinyOrNanFrameKeepsAPositiveWrapWidth) {
+    auto s = Shape::makeClosed(ShapeKind::Rectangle, {{0, 0}, 3, 3, 0}, Color(0xff0000U), styleOfWidth(2));
+    s->setLabel(makeLabel("x"));
+    EXPECT_GE(s->getLabel()->getWrap(), 1.0);
+    EXPECT_GE(closedLabelBox(ShapeKind::Ellipse, {{0, 0}, std::numeric_limits<double>::quiet_NaN(), 10, 0}).wrapWidth,
+              1.0);
+}
+
+namespace {
+void expectSameFrame(const Shape& a, const Frame& f, double unfitted) {
+    EXPECT_NEAR(a.getFrame().centre.x, f.centre.x, 1e-9);
+    EXPECT_NEAR(a.getFrame().centre.y, f.centre.y, 1e-9);
+    EXPECT_NEAR(a.getFrame().width, f.width, 1e-9);
+    EXPECT_NEAR(a.getFrame().height, f.height, 1e-9);
+    EXPECT_NEAR(a.getFrame().angle, f.angle, 1e-12);
+    EXPECT_NEAR(a.getUnfittedHeight(), unfitted, 1e-9);
+}
+}  // namespace
+
+TEST(Shape, ScaleThenInverseScaleRestoresALabelledFrame) {
+    // What ScaleUndoAction does: scale by the factors, then by their inverses, then again by the factors
+    for (const double angle: {0.0, 0.6}) {
+        auto s = Shape::makeClosed(ShapeKind::Rectangle, {{100, 50}, 120, 100, angle}, Color(0xff0000U),
+                                   styleOfWidth(2));
+        s->setLabel(makeLabel("one two three four five six seven eight"));
+        ASSERT_DOUBLE_EQ(s->getFrame().height, 100);  // fits: no growth yet
+        const Frame before = s->getFrame();
+
+        s->scale(80, 30, 1, 0.2, angle, false);
+        const Frame after = s->getFrame();
+        EXPECT_GT(after.height, 100 * 0.2 + 1) << "the label holds the box open";
+        EXPECT_NEAR(s->getUnfittedHeight(), 20, 1e-9);
+
+        s->scale(80, 30, 1, 1 / 0.2, angle, false);
+        expectSameFrame(*s, before, 100);
+
+        s->scale(80, 30, 1, 0.2, angle, false);
+        expectSameFrame(*s, after, 20);
+    }
+}
+
+TEST(Shape, ChainedScalesUndoOneAtATime) {
+    // makeMoveEffective scales once by the product of the gestures; undo then steps back through the gestures
+    auto s = Shape::makeClosed(ShapeKind::Ellipse, {{100, 50}, 160, 120, 0}, Color(0xff0000U), styleOfWidth(2));
+    s->setLabel(makeLabel("alpha beta gamma delta epsilon zeta eta theta"));
+    const Frame before = s->getFrame();
+    s->scale(0, 0, 0.5, 0.5, 0, false);  // gesture 1 and 2 combined: 0.5 * 0.4
+    s->scale(0, 0, 1, 0.8, 0, false);
+    s->scale(0, 0, 1, 1 / 0.8, 0, false);
+    s->scale(0, 0, 2, 2, 0, false);
+    expectSameFrame(*s, before, 120);
+}
+
+TEST(Shape, MoveAndRotateUndoKeepALabelledFrame) {
+    auto s = Shape::makeClosed(ShapeKind::Rectangle, {{100, 50}, 80, 20, 0}, Color(0xff0000U), styleOfWidth(2));
+    s->setLabel(makeLabel("one\ntwo\nthree"));  // grown
+    const Frame grown = s->getFrame();
+    const double unfitted = s->getUnfittedHeight();
+    s->move(13, -7);
+    s->move(-13, 7);
+    s->rotate(10, 20, 0.7);
+    s->rotate(10, 20, -0.7);
+    expectSameFrame(*s, grown, unfitted);
+}
+
+TEST(Shape, RestoreFrameBringsBackFrameAndUnfittedHeight) {
+    auto s = Shape::makeClosed(ShapeKind::Rectangle, {{100, 50}, 80, 100, 0}, Color(0xff0000U), styleOfWidth(2));
+    s->setLabel(makeLabel("one two three four five six seven"));
+    const Frame f = s->getFrame();
+    s->scale(0, 0, 1, 0.1, 0, false);
+    s->restoreFrame(f, 100);
+    expectSameFrame(*s, f, 100);
+}

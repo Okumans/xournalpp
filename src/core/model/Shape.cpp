@@ -23,6 +23,11 @@ using xoj::shape::Frame;
 using xoj::shape::OutlinePath;
 using P = xoj::util::Point<double>;
 
+namespace {
+/// Larger label fonts read from a file or the clipboard are taken as corrupt
+constexpr double MAX_LABEL_FONT_SIZE = 1000;
+}  // namespace
+
 Shape::Shape(): Element(ELEMENT_SHAPE) {}
 
 Shape::~Shape() = default;
@@ -33,6 +38,7 @@ Shape::Shape(const Shape& other):
         id(other.id),
         kind(other.kind),
         frame(other.frame),
+        unfittedHeight(other.unfittedHeight),
         points(other.points),
         style(other.style),
         label(other.label ? other.label->cloneText() : nullptr) {}
@@ -43,6 +49,7 @@ auto Shape::makeClosed(ShapeKind kind, const Frame& frame, Color color, const Sh
     auto s = std::make_unique<Shape>();
     s->kind = kind;
     s->frame = frame;
+    s->unfittedHeight = frame.height;
     s->style = style;
     s->Element::setColor(color);
     s->id = newShapeId();
@@ -62,6 +69,8 @@ auto Shape::makeLinear(ShapeKind kind, std::vector<P> pts, Color color, const Sh
 }
 
 void Shape::invalidate() {
+    // Note: placeLabel() below runs a Pango layout eagerly on every geometry change (moves included). Cheap for a
+    // few shapes; revisit if moving many labelled shapes gets slow.
     // sizeMutex first (same order as calcSize -> getOutline), so that a concurrent ensureSizeCalculated can not
     // store sizeCalculated = true after this reset
     std::lock_guard<std::mutex> sizeLock(sizeMutex);
@@ -83,7 +92,17 @@ auto Shape::getFrame() const -> const Frame& { return frame; }
 void Shape::setFrame(const Frame& f) {
     xoj_assert(isClosed());
     frame = f;
+    unfittedHeight = f.height;
     growToFitLabel();
+    invalidate();
+}
+
+auto Shape::getUnfittedHeight() const -> double { return unfittedHeight; }
+
+void Shape::restoreFrame(const Frame& f, double height) {
+    xoj_assert(isClosed());
+    frame = f;
+    unfittedHeight = height;
     invalidate();
 }
 
@@ -112,6 +131,8 @@ void Shape::setLabel(std::unique_ptr<Text> newLabel) {
         label->setInEditing(false);
         growToFitLabel();
     }
+    // The box keeps whatever height it has now (it never shrinks on its own)
+    unfittedHeight = frame.height;
     invalidate();
 }
 
@@ -216,7 +237,11 @@ void Shape::scale(double x0, double y0, double fx, double fy, double rotation, b
     matrix = matrix.translate(-x0, -y0);
 
     if (isClosed()) {
-        auto corners = xoj::shape::frameCorners(frame);
+        // Scale the frame as it was before a label made it grow, then grow it again for the new size: scaling is
+        // then exactly undone by the opposite scaling
+        Frame unfitted = frame;
+        unfitted.height = unfittedHeight;
+        auto corners = xoj::shape::frameCorners(unfitted);
         for (auto& c: corners) {
             c = matrix * c;
         }
@@ -227,6 +252,7 @@ void Shape::scale(double x0, double y0, double fx, double fy, double rotation, b
             std::swap(corners[2], corners[3]);
         }
         frame = xoj::shape::fitFrame(corners);
+        unfittedHeight = frame.height;
         growToFitLabel();
     } else {
         for (auto& p: points) {
@@ -313,6 +339,11 @@ void Shape::readSerialized(ObjectInputStream& in) {
     frame.width = in.readDouble();
     frame.height = in.readDouble();
     frame.angle = in.readDouble();
+    if (!std::isfinite(frame.centre.x) || !std::isfinite(frame.centre.y) || !std::isfinite(frame.width) ||
+        !std::isfinite(frame.height) || !std::isfinite(frame.angle)) {
+        throw InputStreamException("A shape frame must be finite", __FILE__, __LINE__);
+    }
+    unfittedHeight = frame.height;
 
     in.readData(points);
     if (!isClosed() && points.size() < 2) {
@@ -352,7 +383,8 @@ void Shape::readSerialized(ObjectInputStream& in) {
         // The label is only a look: fall back to the defaults for a font that can not be used
         const XojFont fallback = Text().getFont();
         const XojFont& font = text->getFont();
-        if (font.getName().empty() || !std::isfinite(font.getSize()) || font.getSize() <= 0) {
+        if (font.getName().empty() || !std::isfinite(font.getSize()) || font.getSize() <= 0 ||
+            font.getSize() > MAX_LABEL_FONT_SIZE) {
             text->setFont(fallback);
         }
         text->setInEditing(false);

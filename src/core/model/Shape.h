@@ -47,8 +47,15 @@ public:
     void setId(ShapeId id);
 
     const xoj::shape::Frame& getFrame() const;
-    /// Closed shapes only
+    /// Closed shapes only. A label that does not fit grows the frame height, see setLabel.
     void setFrame(const xoj::shape::Frame& frame);
+    /// The height the frame has (or had) without the growth a label forces: what scale() works on, so that
+    /// scaling by f and then by 1/f gives back the same frame even when a label made the box grow in between.
+    /// Equals getFrame().height unless a label is holding the box open.
+    double getUnfittedHeight() const;
+    /// Puts back exactly a frame and unfitted height that were read from getFrame() / getUnfittedHeight(). For
+    /// undo; does not grow.
+    void restoreFrame(const xoj::shape::Frame& frame, double unfittedHeight);
 
     const std::vector<xoj::util::Point<double>>& getPoints() const;
     /// Linear shapes only
@@ -105,6 +112,8 @@ private:
     ShapeId id = 0;
     ShapeKind kind = ShapeKind::Rectangle;
     xoj::shape::Frame frame{};
+    /// frame.height before the growth a label forced; always <= frame.height
+    double unfittedHeight = 0;
     std::vector<xoj::util::Point<double>> points{};
     ShapeStyle style{};
     std::unique_ptr<Text> label;

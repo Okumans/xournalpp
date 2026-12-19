@@ -1,9 +1,8 @@
 #include "ShapeLabelLayout.h"
 
-#include <algorithm>  // for max
-#include <cmath>      // for sqrt, hypot
-#include <numbers>    // for sqrt2
-#include <vector>     // for vector
+#include <cmath>    // for sqrt, hypot
+#include <numbers>  // for sqrt2
+#include <vector>   // for vector
 
 #include "util/Assert.h"  // for xoj_assert
 
@@ -12,7 +11,7 @@ constexpr double SQRT2 = std::numbers::sqrt2;
 
 auto closedLabelBox(ShapeKind kind, const Frame& frame) -> LabelBox {
     xoj_assert(isClosedKind(kind));
-    double width = frame.width;
+    double width;
     switch (kind) {
         case ShapeKind::Diamond:
             width = frame.width / 2.0;
@@ -24,7 +23,11 @@ auto closedLabelBox(ShapeKind kind, const Frame& frame) -> LabelBox {
             width = frame.width - 2.0 * LABEL_PADDING;
             break;
     }
-    return {frame.centre, std::max(width, 1.0), frame.angle};
+    // `!(width >= 1)` also catches NaN, which std::max would let through to Pango
+    if (!(width >= 1.0)) {
+        width = 1.0;
+    }
+    return {frame.centre, width, frame.angle};
 }
 
 double innerHeight(ShapeKind kind, double frameHeight) {
