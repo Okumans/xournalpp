@@ -2,7 +2,7 @@
 
 #include <algorithm>      // for copy
 #include <array>          // for array
-#include <cmath>          // for isnan
+#include <cmath>          // for isnan, isfinite
 #include <cstddef>        // for byte
 #include <cstdlib>        // for atoi, size_t
 #include <cstring>        // for strcmp, strlen
@@ -34,6 +34,7 @@
 #include "model/PageType.h"             // for PageType, PageTypeFormat
 #include "model/Point.h"                // for Point
 #include "model/Shape.h"
+#include "model/ShapeLabelLayout.h"    // for MAX_LABEL_FONT_SIZE
 #include "model/Stroke.h"              // for Stroke, StrokeCapStyle
 #include "model/TexImage.h"            // for TexImage
 #include "model/Text.h"                // for Text
@@ -355,6 +356,8 @@ void LoadHandler::finalizeStroke() {
 void LoadHandler::addShape(std::unique_ptr<Shape> newShape, fs::path filename, size_t timestamp) {
     xoj_assert(!this->shape);
     this->shape = std::move(newShape);
+    this->shapeLabel.reset();
+    this->shapeLabelStyles.clear();
     setAudioAttributes(*this->shape, std::move(filename), timestamp);
 }
 
@@ -366,7 +369,49 @@ void LoadHandler::setShapePoints(std::vector<xoj::util::Point<double>> pts) {
     this->shape->setPoints(std::move(pts));
 }
 
+/// Growth (pt) of a shape's frame by its label that is taken as rounding of the saved number rather than as a change
+constexpr double LABEL_FRAME_TOLERANCE = 0.01;
+
+void LoadHandler::addShapeLabel(std::string font, double size, Color color, std::optional<TextAlignment> align,
+                                std::string styles) {
+    // Unknown kinds are skipped by the parser: there is then no current shape
+    if (!this->shape) {
+        return;
+    }
+    if (this->shapeLabel) {
+        g_warning("LoadHandler: Ignoring a second label in a shape");
+        this->shapeLabel.reset();
+    }
+    this->shapeLabel = std::make_unique<Text>();
+    XojFont& f = this->shapeLabel->getFont();
+    // The label is only a look: keep the default font name or size for values that can not be used
+    if (!font.empty()) {
+        f.setName(std::move(font));
+    }
+    if (std::isfinite(size) && size > 0 && size <= xoj::shape::MAX_LABEL_FONT_SIZE) {
+        f.setSize(size);
+    }
+    this->shapeLabel->setColor(color);
+    this->shapeLabel->setAlignment(align.value_or(TextAlignment::CENTER));
+    this->shapeLabelStyles = std::move(styles);
+}
+
+void LoadHandler::setShapeLabelContents(std::string contents) {
+    if (!this->shapeLabel) {
+        return;
+    }
+    this->shapeLabel->setText(std::move(contents));
+    if (!this->shapeLabelStyles.empty() && !this->shapeLabel->deserializeStyleRuns(this->shapeLabelStyles)) {
+        g_warning("LoadHandler: ignoring one or more invalid inline text styles in a shape label");
+    }
+    this->shapeLabelStyles.clear();
+}
+
 void LoadHandler::finalizeShape() {
+    // The label is attached once the frame and the points are known: setLabel() lays it out and may grow the frame.
+    // The file already holds the grown frame, so this keeps it as it was saved.
+    auto label = std::move(this->shapeLabel);
+    this->shapeLabelStyles.clear();
     if (!this->shape) {
         return;
     }
@@ -374,6 +419,20 @@ void LoadHandler::finalizeShape() {
         g_warning("LoadHandler: Ignoring linear shape with less than two points");
         this->shape.reset();
         return;
+    }
+    if (label) {
+        if (this->shape->isClosed()) {
+            // The saved frame already holds the height the label forced. It is written with 8 significant digits, so
+            // setLabel() may find it a hair too small and grow it again: keep the frame exactly as it was saved. A
+            // real difference (a font that is laid out larger on this system) still makes the box grow.
+            const auto saved = this->shape->getFrame();
+            this->shape->setLabel(std::move(label));  // An empty label is dropped
+            if (this->shape->getFrame().height - saved.height < LABEL_FRAME_TOLERANCE) {
+                this->shape->restoreFrame(saved, saved.height);
+            }
+        } else {
+            this->shape->setLabel(std::move(label));
+        }
     }
     this->layer->addElement(std::move(this->shape));
 }

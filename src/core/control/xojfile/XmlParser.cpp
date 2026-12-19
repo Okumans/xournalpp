@@ -129,7 +129,7 @@ void XmlParser::parserStartElement(GMarkupParseContext* context, const gchar* el
     // Check for unknown tags
     if (tagType == TagType::UNKNOWN) {
         if (self->lastValidTag == TagType::SHAPE) {
-            // Shapes may get more children in later versions of the format (e.g. a label): skip them silently
+            // Shapes may get more children in later versions of the format: skip them silently
             g_debug("XML parser: ignoring unknown tag %s under shape", elementName);
         } else if (!self->lastValidTag) {
             if (!self->hierarchy.empty()) {
@@ -552,6 +552,21 @@ void XmlParser::parseShapePointsText(std::string_view text) {
     }
 }
 
+void XmlParser::parseLabelTag(const XmlParserHelper::AttributeMap& attributeMap) {
+    // Same attributes as <text>, minus the position, the wrap width and the transformation: a label is placed by its
+    // shape. The alignment is only written when it is not the default of a label, which is centred.
+    const auto font =
+            XmlParserHelper::getAttribMandatory<std::string_view>(xoj::xml_attrs::FONT_STR, attributeMap, "Sans");
+    const auto size = XmlParserHelper::getAttribMandatory<double>(xoj::xml_attrs::SIZE_STR, attributeMap, 12);
+    const auto color = XmlParserHelper::getAttribColorMandatory(attributeMap, Colors::black);
+    const auto align = XmlParserHelper::getAttrib<TextAlignment>(xoj::xml_attrs::ALIGN_STR, attributeMap);
+    const auto styles = XmlParserHelper::getAttrib<std::string_view>(xoj::xml_attrs::STYLES_STR, attributeMap);
+
+    this->builder.addShapeLabel(std::string{font}, size, color, align, styles ? std::string{*styles} : std::string{});
+}
+
+void XmlParser::parseLabelText(std::string_view text) { this->builder.setShapeLabelContents(std::string{text}); }
+
 void XmlParser::parseTextTag(const XmlParserHelper::AttributeMap& attributeMap) {
     const auto font =
             XmlParserHelper::getAttribMandatory<std::string_view>(xoj::xml_attrs::FONT_STR, attributeMap, "Sans");
@@ -737,6 +752,8 @@ auto XmlParser::getTagType(c_string_utf8_view name) const -> TagType {
             case TagType::SHAPE:
                 if (TAG_NAMES[TagType::POINTS] == name)
                     return TagType::POINTS;
+                if (TAG_NAMES[TagType::LABEL] == name)
+                    return TagType::LABEL;
                 break;
             case TagType::IMAGE:
             case TagType::TEXIMAGE:

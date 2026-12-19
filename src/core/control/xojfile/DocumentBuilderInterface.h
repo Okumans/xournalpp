@@ -62,6 +62,11 @@ public:
     /// The shape is fully built except for the points of a linear shape (see setShapePoints())
     virtual void addShape(std::unique_ptr<Shape> shape, fs::path filename, size_t timestamp) = 0;
     virtual void setShapePoints(std::vector<xoj::util::Point<double>> pts) = 0;
+    /// The label of the current shape (if any), in any order relative to the points. It is attached to the shape in
+    /// finalizeShape(), once the geometry is complete. The alignment defaults to centred.
+    virtual void addShapeLabel(std::string font, double size, Color color, std::optional<TextAlignment> align,
+                               std::string styles) = 0;
+    virtual void setShapeLabelContents(std::string contents) = 0;
     virtual void finalizeShape() = 0;
     virtual void addText(std::string font, double size, xoj::util::Matrix matrix, Color color,
                          std::optional<double> wrap, std::optional<TextAlignment> align, bool justify,

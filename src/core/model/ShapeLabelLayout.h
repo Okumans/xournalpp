@@ -16,6 +16,8 @@
 namespace xoj::shape {
 /// Padding between a closed shape's outline and its label, on each side (pt)
 constexpr double LABEL_PADDING = 6.0;
+/// Label fonts larger than this read from a file or the clipboard are taken as corrupt (pt)
+constexpr double MAX_LABEL_FONT_SIZE = 1000;
 /// Wrap width of the label of a linear shape (pt)
 constexpr double LINEAR_LABEL_MAX_WIDTH = 200;
 /// The body of a linear shape is cut this far around its label (pt)

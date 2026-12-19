@@ -23,11 +23,6 @@ using xoj::shape::Frame;
 using xoj::shape::OutlinePath;
 using P = xoj::util::Point<double>;
 
-namespace {
-/// Larger label fonts read from a file or the clipboard are taken as corrupt
-constexpr double MAX_LABEL_FONT_SIZE = 1000;
-}  // namespace
-
 Shape::Shape(): Element(ELEMENT_SHAPE) {}
 
 Shape::~Shape() = default;
@@ -384,7 +379,7 @@ void Shape::readSerialized(ObjectInputStream& in) {
         const XojFont fallback = Text().getFont();
         const XojFont& font = text->getFont();
         if (font.getName().empty() || !std::isfinite(font.getSize()) || font.getSize() <= 0 ||
-            font.getSize() > MAX_LABEL_FONT_SIZE) {
+            font.getSize() > xoj::shape::MAX_LABEL_FONT_SIZE) {
             text->setFont(fallback);
         }
         text->setInEditing(false);

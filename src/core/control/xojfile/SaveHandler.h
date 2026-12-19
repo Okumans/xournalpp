@@ -33,6 +33,7 @@ class Layer;
 class OutputStream;
 class Shape;
 class Stroke;
+class Text;
 
 class SaveHandler {
 public:
@@ -68,6 +69,7 @@ protected:
     /// For formats without shape support: writes the shape as plain strokes (via visitStroke)
     void visitShapeAsStrokes(XmlNode* layer, const Shape* s);
     virtual void visitStroke(XmlPointNode* stroke, const Stroke* s);
+    void visitText(XmlNode* layer, const Text* t);
 
     /**
      * Export the fill attributes

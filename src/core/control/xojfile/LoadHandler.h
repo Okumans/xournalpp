@@ -105,6 +105,9 @@ private:
     void finalizeStroke() override;
     void addShape(std::unique_ptr<Shape> shape, fs::path filename, size_t timestamp) override;
     void setShapePoints(std::vector<xoj::util::Point<double>> pts) override;
+    void addShapeLabel(std::string font, double size, Color color, std::optional<TextAlignment> align,
+                       std::string styles) override;
+    void setShapeLabelContents(std::string contents) override;
     void finalizeShape() override;
     void addText(std::string font, double size, xoj::util::Matrix matrix, Color color, std::optional<double> wrap,
                  std::optional<TextAlignment> align, bool justify, std::string styles, fs::path filename,
@@ -211,6 +214,9 @@ private:
     std::unique_ptr<Layer> layer;
     std::unique_ptr<Stroke> stroke;
     std::unique_ptr<Shape> shape;
+    /// Label of `shape`, kept aside until the shape is complete (it may come before the points)
+    std::unique_ptr<Text> shapeLabel;
+    std::string shapeLabelStyles;
     std::unique_ptr<Text> text;
     std::string textStyles;
     std::unique_ptr<Image> image;

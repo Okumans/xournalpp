@@ -215,6 +215,22 @@ void SaveHandler::visitShape(XmlNode* layer, const Shape* s) {
         pointNode->setPoints(std::move(pts));
         node->addChild(pointNode);
     }
+    // The label always comes after the points. Its position is not stored: it follows from the geometry
+    if (const Text* label = s->getLabel(); label && !label->getText().empty()) {
+        auto* labelNode = new XmlTextNode(TAG_NAMES[TagType::LABEL], label->getText());
+        node->addChild(labelNode);
+        const XojFont& f = label->getFont();
+        labelNode->setAttrib(attrs::FONT_STR, f.getName().c_str());
+        labelNode->setAttrib(attrs::SIZE_STR, f.getSize());
+        labelNode->setAttrib(attrs::COLOR_STR, getColorStr(label->getColor()).c_str());
+        if (auto styles = label->serializeStyleRuns(); !styles.empty()) {
+            labelNode->setAttrib(attrs::STYLES_STR, styles);
+        }
+        // Centred is the default of a label
+        if (auto al = label->getAlign(); al != TextAlignment::CENTER) {
+            labelNode->setAttrib(attrs::ALIGN_STR, TextAlignment::NAMES[al]);
+        }
+    }
 
     char idStr[17];
     snprintf(idStr, sizeof(idStr), "%016" PRIx64, static_cast<uint64_t>(s->getId()));
@@ -251,13 +267,56 @@ void SaveHandler::visitShape(XmlNode* layer, const Shape* s) {
 
 void SaveHandler::visitShapeAsStrokes(XmlNode* layer, const Shape* s) {
     for (const auto& e: xoj::shape::flattenToElements(*s)) {
+        if (e->getType() == ELEMENT_TEXT) {
+            // The label of the shape
+            visitText(layer, dynamic_cast<const Text*>(e.get()));
+            continue;
+        }
         const auto* flat = dynamic_cast<const Stroke*>(e.get());
-        // Only strokes can be written here: other kinds of flattened element (e.g. labels) need their own tag
+        // Only strokes and texts can be written here: any other kind of flattened element needs its own tag
         xoj_assert(flat);
         auto* stroke = new XmlPointNode(TAG_NAMES[TagType::STROKE]);
         layer->addChild(stroke);
         visitStroke(stroke, flat);
     }
+}
+
+void SaveHandler::visitText(XmlNode* layer, const Text* t) {
+    if (t->getText().empty()) {
+        g_warning("Trying to save an empty Text element. Discarding it!");
+        return;
+    }
+    auto* text = new XmlTextNode(TAG_NAMES[TagType::TEXT], t->getText());
+    layer->addChild(text);
+
+    const XojFont& f = t->getFont();
+
+    text->setAttrib(xoj::xml_attrs::FONT_STR, f.getName().c_str());
+    if (isMatrixHomogeneousScaling(*t)) {
+        // Save as file version 4 for backward compatibility
+        text->setAttrib(xoj::xml_attrs::SIZE_STR, t->getTransformation().xx * f.getSize());
+        const auto& origin = t->getTransformation().shift;
+        text->setAttrib(xoj::xml_attrs::X_COORD_STR, origin.x);
+        text->setAttrib(xoj::xml_attrs::Y_COORD_STR, origin.y);
+    } else {
+        text->setAttrib(xoj::xml_attrs::SIZE_STR, f.getSize());
+        text->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*t));
+    }
+    text->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(t->getColor()).c_str());
+    if (auto styles = t->serializeStyleRuns(); !styles.empty()) {
+        text->setAttrib(xoj::xml_attrs::STYLES_STR, styles);
+    }
+    if (auto w = t->getWrap(); w != Text::NO_WRAP) {
+        text->setAttrib(xoj::xml_attrs::WRAP_STR, w);
+    }
+    if (auto al = t->getAlign(); al != TextAlignment::LEFT) {
+        text->setAttrib(xoj::xml_attrs::ALIGN_STR, TextAlignment::NAMES[al]);
+    }
+    if (t->getJustify()) {
+        text->setAttrib(xoj::xml_attrs::JUSTIFY_STR, xoj::xml_values::TRUE_STR);
+    }
+
+    writeAudio(text, *t);
 }
 
 void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
@@ -276,42 +335,7 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
             layer->addChild(stroke);
             visitStroke(stroke, s);
         } else if (e->getType() == ELEMENT_TEXT) {
-            const Text* t = dynamic_cast<const Text*>(e);
-            if (t->getText().empty()) {
-                g_warning("Trying to save an empty Text element. Discarding it!");
-                continue;
-            }
-            auto* text = new XmlTextNode(TAG_NAMES[TagType::TEXT], t->getText());
-            layer->addChild(text);
-
-            const XojFont& f = t->getFont();
-
-            text->setAttrib(xoj::xml_attrs::FONT_STR, f.getName().c_str());
-            if (isMatrixHomogeneousScaling(*t)) {
-                // Save as file version 4 for backward compatibility
-                text->setAttrib(xoj::xml_attrs::SIZE_STR, t->getTransformation().xx * f.getSize());
-                const auto& origin = t->getTransformation().shift;
-                text->setAttrib(xoj::xml_attrs::X_COORD_STR, origin.x);
-                text->setAttrib(xoj::xml_attrs::Y_COORD_STR, origin.y);
-            } else {
-                text->setAttrib(xoj::xml_attrs::SIZE_STR, f.getSize());
-                text->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*t));
-            }
-            text->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(t->getColor()).c_str());
-            if (auto styles = t->serializeStyleRuns(); !styles.empty()) {
-                text->setAttrib(xoj::xml_attrs::STYLES_STR, styles);
-            }
-            if (auto w = t->getWrap(); w != Text::NO_WRAP) {
-                text->setAttrib(xoj::xml_attrs::WRAP_STR, w);
-            }
-            if (auto al = t->getAlign(); al != TextAlignment::LEFT) {
-                text->setAttrib(xoj::xml_attrs::ALIGN_STR, TextAlignment::NAMES[al]);
-            }
-            if (t->getJustify()) {
-                text->setAttrib(xoj::xml_attrs::JUSTIFY_STR, xoj::xml_values::TRUE_STR);
-            }
-
-            writeAudio(text, *t);
+            visitText(layer, dynamic_cast<const Text*>(e));
         } else if (e->getType() == ELEMENT_IMAGE) {
             auto* i = dynamic_cast<const Image*>(e);
             auto* image = new XmlImageNode(TAG_NAMES[TagType::IMAGE]);

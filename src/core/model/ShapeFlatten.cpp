@@ -5,13 +5,15 @@
 #include <memory>     // for make_unique
 #include <utility>    // for move
 
-#include "util/Color.h"  // for Color
-#include "util/Point.h"  // for Point
+#include "util/Color.h"   // for Color
+#include "util/Matrix.h"  // for Matrix
+#include "util/Point.h"   // for Point
 
 #include "Point.h"       // for Point
 #include "Shape.h"       // for Shape
 #include "ShapeTypes.h"  // for ShapeStyle
 #include "Stroke.h"      // for Stroke, StrokeTool
+#include "Text.h"        // for Text
 
 namespace xoj::shape {
 
@@ -67,6 +69,17 @@ auto flattenToElements(const Shape& shape) -> std::vector<ElementPtr> {
         auto* first = dynamic_cast<Stroke*>(result.front().get());
         first->setTimestamp(shape.getTimestamp());
         first->setAudioFilename(shape.getAudioFilename());
+    }
+
+    if (const Text* label = shape.getLabel(); label && !label->getText().empty()) {
+        // The old format has no rotated text: the text box is axis-aligned, centred on the centre of the label box
+        auto text = label->cloneText();
+        const auto box = shape.getLabelBox();
+        const double textHeight = label->getNaturalSize().height;
+        text->setWrap(box.wrapWidth);
+        text->setTransformation(
+                xoj::util::Matrix::TRANSLATION(box.centre.x - box.wrapWidth / 2.0, box.centre.y - textHeight / 2.0));
+        result.push_back(std::move(text));
     }
     return result;
 }

@@ -13,11 +13,14 @@
 #include "control/xojfile/XojExportHandler.h"
 #include "model/Document.h"
 #include "model/Element.h"
+#include "model/Font.h"
 #include "model/Layer.h"
 #include "model/LineStyle.h"
 #include "model/Shape.h"
 #include "model/ShapeFlatten.h"
 #include "model/Stroke.h"
+#include "model/Text.h"
+#include "model/TextAlignment.h"
 #include "model/XojPage.h"
 #include "util/Color.h"
 #include "util/PathUtil.h"
@@ -216,4 +219,124 @@ TEST(LegacyExport, XojExportFlattensShapes) {
     EXPECT_EQ(count(xml, "<stroke "), expected);
     // .xoj never has fill
     EXPECT_EQ(xml.find("fill="), std::string::npos);
+}
+
+namespace {
+std::unique_ptr<Text> makeLabel(const std::string& text) {
+    auto t = std::make_unique<Text>();
+    t->setFont(XojFont("Serif", 14));
+    t->setAlignment(TextAlignment::CENTER);
+    t->setColor(Color(0xff336699U));
+    t->setText(text);
+    t->setBold(0, 5, true);
+    return t;
+}
+}  // namespace
+
+TEST(LegacyExport, LabelBecomesTextBox) {
+    auto shape = rectangle(std::nullopt);
+    shape->setLabel(makeLabel("alpha beta"));
+    const auto* label = shape->getLabel();
+    ASSERT_NE(label, nullptr);
+
+    auto els = xoj::shape::flattenToElements(*shape);
+    ASSERT_EQ(els.size(), 2U);
+    ASSERT_EQ(els[0]->getType(), ELEMENT_STROKE);
+    ASSERT_EQ(els[1]->getType(), ELEMENT_TEXT);
+    const auto* text = static_cast<const Text*>(els[1].get());
+    EXPECT_EQ(text->getText(), "alpha beta");
+    EXPECT_EQ(text->getFontName(), "Serif");
+    EXPECT_DOUBLE_EQ(text->getFontSize(), 14);
+    EXPECT_EQ(text->getColor(), Color(0xff336699U));
+    EXPECT_EQ(text->getAlign(), TextAlignment::CENTER);
+    EXPECT_EQ(text->serializeStyleRuns(), label->serializeStyleRuns());
+    EXPECT_FALSE(text->serializeStyleRuns().empty());
+    // The label is still the shape's own
+    EXPECT_NE(text, label);
+    EXPECT_EQ(shape->getLabel(), label);
+
+    // Placed at the label box: the text block is centred on it
+    const auto box = shape->getLabelBox();
+    const auto& m = text->getTransformation();
+    EXPECT_DOUBLE_EQ(m.xx, 1.0);
+    EXPECT_DOUBLE_EQ(m.yy, 1.0);
+    EXPECT_DOUBLE_EQ(m.xy, 0.0);
+    EXPECT_DOUBLE_EQ(m.yx, 0.0);
+    EXPECT_NEAR(m.shift.x + text->getWrap() / 2.0, box.centre.x, 1e-9);
+    EXPECT_NEAR(m.shift.y + text->getNaturalSize().height / 2.0, box.centre.y, 1e-9);
+}
+
+TEST(LegacyExport, RotatedLabelIsUnrotated) {
+    ShapeStyle st;
+    auto shape = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 100, 60, 0.9}, Color(0xff0000U), st);
+    shape->setLabel(makeLabel("alpha beta"));
+    EXPECT_NEAR(shape->getLabelBox().angle, 0.9, 1e-12);
+    auto els = xoj::shape::flattenToElements(*shape);
+    ASSERT_EQ(els.size(), 2U);
+    ASSERT_EQ(els[1]->getType(), ELEMENT_TEXT);
+    const auto* text = static_cast<const Text*>(els[1].get());
+    const auto& m = text->getTransformation();
+    EXPECT_DOUBLE_EQ(m.xx, 1.0);
+    EXPECT_DOUBLE_EQ(m.yy, 1.0);
+    EXPECT_DOUBLE_EQ(m.yx, 0.0);
+    EXPECT_DOUBLE_EQ(m.xy, 0.0);
+    // Still centred on the label's centre
+    const auto box = shape->getLabelBox();
+    EXPECT_NEAR(m.shift.x + text->getWrap() / 2.0, box.centre.x, 1e-9);
+    EXPECT_NEAR(m.shift.y + text->getNaturalSize().height / 2.0, box.centre.y, 1e-9);
+}
+
+TEST(LegacyExport, LabelsAreWrittenAsTextByBothLegacyFormats) {
+    auto labelled = [] {
+        std::vector<std::unique_ptr<Shape>> shapes;
+        auto r = rectangle(std::nullopt);
+        r->setLabel(makeLabel("alpha beta"));
+        shapes.push_back(std::move(r));
+        auto a = arrow();
+        a->setLabel(makeLabel("gamma delta"));
+        shapes.push_back(std::move(a));
+        return shapes;
+    };
+
+    {
+        auto doc = makeDoc(labelled());
+        LegacyXoppExportHandler h;
+        auto path = tmpFile("legacy-label.xopp");
+        h.prepareSave(doc.get(), path);
+        h.saveTo(path);
+        const std::string xml = readGz(path);
+        EXPECT_EQ(xml.find("<shape"), std::string::npos);
+        EXPECT_EQ(xml.find("<label"), std::string::npos);
+        EXPECT_EQ(count(xml, "<text "), 2U);
+
+        LoadHandler loader;
+        auto loaded = loader.loadDocument(path);
+        ASSERT_TRUE(loaded);
+        std::vector<const Text*> texts;
+        for (const Layer* l: loaded->getPage(0)->getLayersView()) {
+            for (const Element* e: l->getElementsView()) {
+                if (e->getType() == ELEMENT_TEXT) {
+                    texts.push_back(static_cast<const Text*>(e));
+                }
+            }
+        }
+        ASSERT_EQ(texts.size(), 2U);
+        EXPECT_EQ(texts[0]->getText(), "alpha beta");
+        EXPECT_EQ(texts[0]->getFontName(), "Serif");
+        EXPECT_EQ(texts[0]->getAlign(), TextAlignment::CENTER);
+        EXPECT_EQ(texts[1]->getText(), "gamma delta");
+        EXPECT_FALSE(texts[0]->serializeStyleRuns().empty());
+    }
+    {
+        auto doc = makeDoc(labelled());
+        XojExportHandler h;
+        auto path = tmpFile("legacy-label.xoj");
+        h.prepareSave(doc.get(), path);
+        h.saveTo(path);
+        const std::string xml = readGz(path);
+        EXPECT_EQ(xml.find("<shape"), std::string::npos);
+        EXPECT_EQ(xml.find("<label"), std::string::npos);
+        EXPECT_EQ(count(xml, "<text "), 2U);
+        EXPECT_NE(xml.find(">alpha beta</text>"), std::string::npos) << xml;
+    }
 }

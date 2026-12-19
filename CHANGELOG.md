@@ -44,6 +44,10 @@ Changes of the Okumans/xournalpp fork:
   The page keeps its place on screen when the row appears or disappears
 * The legacy export keeps a shape's opacity only for its fill: the fill's alpha
   takes it, and the outline is drawn opaque
+* A shape's text label is saved in the `<shape>` element (a `<label>` child).
+  The legacy export and `.xoj` export write it as a plain text box at the label
+  position. Format version 6 has no text rotation, so a label of a rotated shape
+  is exported upright. Search finds words in labels
 * The eraser deletes a whole shape instead of cutting it into strokes
 * Breaking: the pen and highlighter no longer have the rectangle, ellipse,
   arrow, double arrow and ruler drawing modes. Use the Shape tool instead.
