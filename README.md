@@ -32,6 +32,15 @@ Compared with the upstream `master` branch, this fork currently includes:
   requiring `Shift`.
 - A Smart Select tool that can select or move objects, select regions, and
   select text from a PDF background depending on the gesture.
+- A Shape tool that draws live shapes: rectangle, diamond, ellipse, line,
+  arrow and double arrow. A shape stays an editable object after it is drawn,
+  so it can be selected, moved, resized, restyled, copied and undone like any
+  other element, and the eraser removes a whole shape at once. Shapes are saved
+  as `<shape>` elements in `.xopp` file format version 7, which older
+  Xournal++ versions cannot open. Export as... with the
+  "Xournal++ legacy (shapes as strokes)" format writes a version 6 file with
+  every shape flattened to a stroke. The pen and
+  highlighter no longer have rectangle, ellipse, arrow or ruler drawing modes.
 - Rich-text formatting for selected parts of a text object, including
   independent font size, bold, italic, underline, strikethrough, superscript,
   subscript, and color changes with text-edit undo history.
@@ -116,9 +125,13 @@ Single keys, active whenever no text box is being edited:
 | Hand | `G` | | Image | `Shift+I` |
 | Pen | `P` | | Eyedropper | `C` |
 | Highlighter | `H` | | Laser pointer | `L` |
-| Eraser | `E` | | Rectangle | `R` |
-| Text | `I` (or `T`) | | Ellipse / circle | `O` |
-| | | | Arrow | `A` |
+| Eraser | `E` | | Shape: rectangle | `R` |
+| Text | `I` (or `T`) | | Shape: ellipse / circle | `O` |
+| | | | Shape: arrow | `A` |
+
+`R`, `O` and `A` select the Shape tool with that kind. Diamond, line and double
+arrow have no default key; pick them from the Shape button in the toolbar or
+the command palette.
 
 Smart Select is the default tool of a fresh configuration (the *Default tool*
 button profile in Preferences; saved settings are left alone). Navigation and
@@ -140,7 +153,7 @@ clears the selection; with nothing left to dismiss it selects the default tool.
 `1`–`0` pick the ten palette colors, `[` and `]` change the tool size (the
 font size with the Text tool), `Alt` temporarily activates the eyedropper while
 holding a drawing tool, and `F` toggles shape fill. `P` also leaves
-rectangle, ellipse and arrow mode. While editing text, `Ctrl+.` and `Ctrl+,` stay
+the Shape tool and returns to the freehand pen. While editing text, `Ctrl+.` and `Ctrl+,` stay
 superscript and subscript.
 
 The default "Keyboard" toolbar layout, color icons, a white A4-landscape dotted
@@ -203,7 +216,7 @@ Xournal++ features:
 - Follow links from the background PDF
 - Export to a variety of formats including SVG, PNG and PDF, both from the GUI and command line
 - Different drawing tools (e.g. pen, highlighter) and stroke styles (e.g. solid, dotted)
-- Shape drawing (line, arrow, circle, rectangle, spline)
+- Shape tool for editable shapes (rectangle, diamond, ellipse, line, arrow, double arrow), and spline drawing with the pen
 - Use the set-square and compass tools for measurements or as a guide for drawing straight lines, circular arcs and radii
 - Fill shape functionality
 - Shape resizing and rotation
@@ -525,7 +538,7 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md). If your pull request does not need Xou
 
 ### Drawing and PDF interaction improvements
 
-The existing tool shortcuts and shape-tool selection behavior are unchanged.
+The existing tool shortcuts are unchanged; `R`, `O` and `A` now select the Shape tool.
 Tool colors remain independent: choosing a PDF annotation color does not change
 the Pen color or switch away from Smart Select.
 
