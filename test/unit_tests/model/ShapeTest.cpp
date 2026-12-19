@@ -1,12 +1,14 @@
-#include <cmath>   // for abs
-#include <memory>  // for unique_ptr
-#include <string>  // for string
+#include <cmath>    // for abs
+#include <cstring>  // for memcpy
+#include <memory>   // for unique_ptr
+#include <string>   // for string
 
 #include <glib.h>  // for GString
 #include <gtest/gtest.h>
 
 #include "model/Shape.h"
 #include "util/serializing/BinObjectEncoding.h"
+#include "util/serializing/InputStreamException.h"
 #include "util/serializing/ObjectInputStream.h"
 #include "util/serializing/ObjectOutputStream.h"
 
@@ -194,6 +196,59 @@ TEST(Shape, SerializeRoundTrip) {
     EXPECT_TRUE(rl->getStyle() == ls);
     EXPECT_FALSE(rl->getStyle().fill.has_value());
     EXPECT_EQ(rl->getTimestamp(), 77u);
+}
+
+namespace {
+/// The serialized bytes of a shape with the given raw enum values, written over a valid stream: the integers sit at
+/// known places (each value is "_i" + 4 bytes; the id precedes the kind and the object ends with "_}")
+std::string corruptedShapeBytes(int kind, int corners, int startHead, int endHead) {
+    auto s = Shape::makeLinear(ShapeKind::Arrow, {{0, 0}, {10, 10}}, Color(0xff0000ffU), ShapeStyle{});
+    ObjectOutputStream out(new BinObjectEncoding);
+    s->serialize(out);
+    GString* gs = out.stealData();
+    std::string bytes(gs->str, gs->len);
+    g_string_free(gs, TRUE);
+
+    const ShapeId id = s->getId();
+    const size_t idPos = bytes.find(std::string(reinterpret_cast<const char*>(&id), sizeof(id)));
+    EXPECT_NE(idPos, std::string::npos);
+    const auto put = [&](size_t pos, int value) { std::memcpy(&bytes[pos], &value, sizeof(int)); };
+    put(idPos + sizeof(id) + 2, kind);
+    put(bytes.size() - 18, corners);
+    put(bytes.size() - 12, startHead);
+    put(bytes.size() - 6, endHead);
+    return bytes;
+}
+
+std::unique_ptr<Shape> readBytes(const std::string& bytes) {
+    ObjectInputStream in;
+    EXPECT_TRUE(in.read(bytes.data(), bytes.size()));
+    auto r = std::make_unique<Shape>();
+    r->readSerialized(in);
+    return r;
+}
+}  // namespace
+
+TEST(Shape, ReadSerializedAcceptsTheValuesItWrote) {
+    auto r = readBytes(corruptedShapeBytes(static_cast<int>(ShapeKind::Line), static_cast<int>(ShapeCorners::Sharp),
+                                           static_cast<int>(ArrowHead::Dot), static_cast<int>(ArrowHead::Bar)));
+    EXPECT_EQ(r->getKind(), ShapeKind::Line);
+    EXPECT_EQ(r->getStyle().corners, ShapeCorners::Sharp);
+    EXPECT_EQ(r->getStyle().startHead, ArrowHead::Dot);
+    EXPECT_EQ(r->getStyle().endHead, ArrowHead::Bar);
+}
+
+TEST(Shape, ReadSerializedRejectsAnInvalidKind) {
+    EXPECT_THROW(readBytes(corruptedShapeBytes(99, 0, 0, 0)), InputStreamException);
+    EXPECT_THROW(readBytes(corruptedShapeBytes(-1, 0, 0, 0)), InputStreamException);
+}
+
+TEST(Shape, ReadSerializedFallsBackToDefaultsForInvalidLookValues) {
+    auto r = readBytes(corruptedShapeBytes(static_cast<int>(ShapeKind::Arrow), 7, -3, 1000));
+    EXPECT_EQ(r->getKind(), ShapeKind::Arrow);
+    EXPECT_EQ(r->getStyle().corners, ShapeStyle().corners);
+    EXPECT_EQ(r->getStyle().startHead, ArrowHead::None);
+    EXPECT_EQ(r->getStyle().endHead, ArrowHead::None);
 }
 
 TEST(Shape, SettersInvalidateOutline) {

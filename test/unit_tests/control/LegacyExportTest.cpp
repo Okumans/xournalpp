@@ -14,6 +14,7 @@
 #include "model/Document.h"
 #include "model/Element.h"
 #include "model/Layer.h"
+#include "model/LineStyle.h"
 #include "model/Shape.h"
 #include "model/ShapeFlatten.h"
 #include "model/Stroke.h"
@@ -118,6 +119,30 @@ TEST(LegacyExport, FlattenArrowIsBodyPlusHead) {
     for (auto& e: els) {
         EXPECT_EQ(e->getType(), ELEMENT_STROKE);
     }
+}
+
+TEST(LegacyExport, DashedArrowHasDashedBodyAndSolidHead) {
+    ShapeStyle st;
+    st.endHead = ArrowHead::Arrow;
+    LineStyle dashed;
+    dashed.setDashes({6.0, 3.0});
+    st.lineStyle = dashed;
+    auto shape = Shape::makeLinear(ShapeKind::Arrow, {{10, 10}, {110, 60}}, Color(0x00ff00U), st);
+    auto els = xoj::shape::flattenToElements(*shape);
+    ASSERT_EQ(els.size(), 2U);
+    EXPECT_TRUE(static_cast<const Stroke*>(els[0].get())->getLineStyle().hasDashes());
+    EXPECT_FALSE(static_cast<const Stroke*>(els[1].get())->getLineStyle().hasDashes());
+}
+
+TEST(LegacyExport, DashedRectangleIsDashedEverywhere) {
+    ShapeStyle st;
+    LineStyle dashed;
+    dashed.setDashes({6.0, 3.0});
+    st.lineStyle = dashed;
+    auto shape = Shape::makeClosed(ShapeKind::Rectangle, {{50, 50}, 40, 20, 0}, Color(0x00ff00U), st);
+    auto els = xoj::shape::flattenToElements(*shape);
+    ASSERT_EQ(els.size(), 1U);
+    EXPECT_TRUE(static_cast<const Stroke*>(els[0].get())->getLineStyle().hasDashes());
 }
 
 TEST(LegacyExport, WritesVersion6WithoutShapeTags) {

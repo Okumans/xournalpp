@@ -2,17 +2,19 @@
 
 #include <algorithm>  // for min, max
 #include <array>      // for array
-#include <cmath>      // for abs, sqrt
+#include <cmath>      // for abs, sqrt, isfinite
 #include <cstdint>    // for uint32_t
 #include <limits>
 #include <memory>   // for numeric_limits
+#include <string>   // for string, to_string
 #include <utility>  // for move, swap
 
-#include "util/Assert.h"                          // for xoj_assert
-#include "util/Matrix.h"                          // for Matrix
-#include "util/Rectangle.h"                       // for Rectangle
-#include "util/serializing/ObjectInputStream.h"   // for ObjectInputStream
-#include "util/serializing/ObjectOutputStream.h"  // for ObjectOutputStream
+#include "util/Assert.h"                            // for xoj_assert
+#include "util/Matrix.h"                            // for Matrix
+#include "util/Rectangle.h"                         // for Rectangle
+#include "util/serializing/InputStreamException.h"  // for InputStreamException
+#include "util/serializing/ObjectInputStream.h"     // for ObjectInputStream
+#include "util/serializing/ObjectOutputStream.h"    // for ObjectOutputStream
 
 using xoj::shape::Frame;
 using xoj::shape::OutlinePath;
@@ -232,7 +234,11 @@ void Shape::readSerialized(ObjectInputStream& in) {
     this->AudioContent::readSerialized(in);
 
     id = static_cast<ShapeId>(in.readSizeT());
-    kind = static_cast<ShapeKind>(in.readInt());
+    const int rawKind = in.readInt();
+    if (rawKind < static_cast<int>(ShapeKind::Rectangle) || rawKind > static_cast<int>(ShapeKind::Arrow)) {
+        throw InputStreamException("Invalid shape kind " + std::to_string(rawKind), __FILE__, __LINE__);
+    }
+    kind = static_cast<ShapeKind>(rawKind);
 
     frame.centre.x = in.readDouble();
     frame.centre.y = in.readDouble();
@@ -241,15 +247,34 @@ void Shape::readSerialized(ObjectInputStream& in) {
     frame.angle = in.readDouble();
 
     in.readData(points);
+    if (!isClosed() && points.size() < 2) {
+        throw InputStreamException("A linear shape needs at least 2 points, got " + std::to_string(points.size()),
+                                   __FILE__, __LINE__);
+    }
 
     style.width = in.readDouble();
+    if (!(style.width > 0.0) || !std::isfinite(style.width)) {
+        style.width = ShapeStyle().width;
+    }
     style.lineStyle.readSerialized(in);
     const bool hasFill = in.readInt() != 0;
     const Color fill(in.readUInt());
     style.fill = hasFill ? std::optional<Color>(fill) : std::nullopt;
-    style.corners = static_cast<ShapeCorners>(in.readInt());
-    style.startHead = static_cast<ArrowHead>(in.readInt());
-    style.endHead = static_cast<ArrowHead>(in.readInt());
+    // The remaining values only change the look: fall back to the defaults if they are out of range
+    const ShapeStyle defaults;
+    const int corners = in.readInt();
+    style.corners =
+            corners >= static_cast<int>(ShapeCorners::Sharp) && corners <= static_cast<int>(ShapeCorners::Round) ?
+                    static_cast<ShapeCorners>(corners) :
+                    defaults.corners;
+    const auto readHead = [&](ArrowHead fallback) {
+        const int head = in.readInt();
+        return head >= static_cast<int>(ArrowHead::None) && head <= static_cast<int>(ArrowHead::Bar) ?
+                       static_cast<ArrowHead>(head) :
+                       fallback;
+    };
+    style.startHead = readHead(defaults.startHead);
+    style.endHead = readHead(defaults.endHead);
 
     in.endObject();
     invalidate();

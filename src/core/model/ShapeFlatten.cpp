@@ -41,6 +41,7 @@ auto flattenToElements(const Shape& shape) -> std::vector<ElementPtr> {
         return s;
     };
 
+    bool isBody = true;
     for (const auto& path: *outline) {
         if (path.closed && path.fillable && style.fill && shape.isClosed() && result.empty()) {
             Color fillColor = *style.fill;
@@ -51,7 +52,12 @@ auto flattenToElements(const Shape& shape) -> std::vector<ElementPtr> {
         // Fillable head paths (closed arrow heads) are painted solid
         const bool solidHead = !shape.isClosed() && path.fillable;
         auto s = addStroke(path, shape.getColor(), style.width, solidHead ? 255 : -1);
-        s->setLineStyle(style.lineStyle);
+        // As on the canvas, the line style only applies to the body: the heads of a linear shape (all paths after
+        // the first) are solid
+        if (shape.isClosed() || isBody) {
+            s->setLineStyle(style.lineStyle);
+        }
+        isBody = false;
         result.push_back(std::move(s));
     }
 

@@ -38,6 +38,7 @@
 #include "model/Text.h"               // for Text
 #include "model/XojPage.h"            // for XojPage
 #include "pdf/base/XojPdfDocument.h"  // for XojPdfDocument
+#include "util/Assert.h"              // for xoj_assert
 #include "util/OutputStream.h"        // for GzOutputStream, Output...
 #include "util/PathUtil.h"            // for clearExtensions, normalizeAssetPath
 #include "util/PlaceholderString.h"   // for PlaceholderString
@@ -247,9 +248,12 @@ void SaveHandler::visitShape(XmlNode* layer, const Shape* s) {
 
 void SaveHandler::visitShapeAsStrokes(XmlNode* layer, const Shape* s) {
     for (const auto& e: xoj::shape::flattenToElements(*s)) {
+        const auto* flat = dynamic_cast<const Stroke*>(e.get());
+        // Only strokes can be written here: other kinds of flattened element (e.g. labels) need their own tag
+        xoj_assert(flat);
         auto* stroke = new XmlPointNode(TAG_NAMES[TagType::STROKE]);
         layer->addChild(stroke);
-        visitStroke(stroke, dynamic_cast<const Stroke*>(e.get()));
+        visitStroke(stroke, flat);
     }
 }
 
