@@ -66,6 +66,7 @@ public:
 
 class TexImageView;
 class ImageView;
+class ShapeView;
 class StrokeView;
 class TextView;
 class LinkView;
