@@ -31,6 +31,7 @@ class Document;
 class Image;
 class Layer;
 class OutputStream;
+class Shape;
 class Stroke;
 
 class SaveHandler {
@@ -55,11 +56,15 @@ public:
     const std::string& getErrorMessage();
 
 protected:
+    /// The value of the fileversion attribute written by writeHeader()
+    virtual int fileFormatVersion() const;
+
     static std::string getColorStr(Color c, unsigned char alpha = 0xff);
 
     virtual void visitPage(XmlNode* root, ConstPageRef p, const Document* doc, int id, const fs::path& target);
     virtual void visitLayer(XmlNode* page, const Layer* l);
     virtual void visitImage(XmlImageNode* image, const Image* i);
+    virtual void visitShape(XmlNode* layer, const Shape* s);
     virtual void visitStroke(XmlPointNode* stroke, const Stroke* s);
 
     /**

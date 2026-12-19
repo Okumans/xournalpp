@@ -25,6 +25,7 @@
 #include "model/Document.h"                            // for Document
 #include "model/DocumentHandler.h"                     // for DocumentHandler
 #include "model/PageRef.h"                             // for PageRef
+#include "model/Shape.h"                               // for Shape
 #include "model/Stroke.h"                              // for Stroke, StrokeTool,...
 #include "util/Color.h"                                // for Color
 #include "util/Rectangle.h"                            // for Rectangle
@@ -102,6 +103,9 @@ private:
                    const LineStyle& lineStyle, fs::path filename, size_t timestamp) override;
     void setStrokePoints(std::vector<Point> pointVector, bool hasPressure) override;
     void finalizeStroke() override;
+    void addShape(std::unique_ptr<Shape> shape, fs::path filename, size_t timestamp) override;
+    void setShapePoints(std::vector<xoj::util::Point<double>> pts) override;
+    void finalizeShape() override;
     void addText(std::string font, double size, xoj::util::Matrix matrix, Color color, std::optional<double> wrap,
                  std::optional<TextAlignment> align, bool justify, std::string styles, fs::path filename,
                  size_t timestamp) override;
@@ -206,6 +210,7 @@ private:
     PageRef page;
     std::unique_ptr<Layer> layer;
     std::unique_ptr<Stroke> stroke;
+    std::unique_ptr<Shape> shape;
     std::unique_ptr<Text> text;
     std::string textStyles;
     std::unique_ptr<Image> image;

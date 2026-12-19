@@ -13,18 +13,21 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "util/Color.h"
+#include "util/Point.h"
 #include "util/Size.h"
 
 #include "filesystem.h"
 
 class LineStyle;
 class PageType;
+class Shape;
 class Point;
 class StrokeCapStyle;
 class StrokeTool;
@@ -56,6 +59,10 @@ public:
                            const LineStyle& lineStyle, fs::path filename, size_t timestamp) = 0;
     virtual void setStrokePoints(std::vector<Point> pointVector, bool hasPressure) = 0;
     virtual void finalizeStroke() = 0;
+    /// The shape is fully built except for the points of a linear shape (see setShapePoints())
+    virtual void addShape(std::unique_ptr<Shape> shape, fs::path filename, size_t timestamp) = 0;
+    virtual void setShapePoints(std::vector<xoj::util::Point<double>> pts) = 0;
+    virtual void finalizeShape() = 0;
     virtual void addText(std::string font, double size, xoj::util::Matrix matrix, Color color,
                          std::optional<double> wrap, std::optional<TextAlignment> align, bool justify,
                          std::string styles, fs::path filename, size_t timestamp) = 0;

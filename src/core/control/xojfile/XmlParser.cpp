@@ -1,14 +1,19 @@
 #include "control/xojfile/XmlParser.h"
 
-#include <algorithm>    // for all_of
-#include <cctype>       // for isspace
-#include <cstddef>      // for size_t
-#include <ranges>       // for all_of, reverse_view
-#include <stdexcept>    // for domain_error
-#include <string>       // for stod, string
-#include <string_view>  // for string_view
-#include <utility>      // for move
-#include <vector>       // for vector
+#include <algorithm>     // for all_of
+#include <cctype>        // for isspace
+#include <charconv>      // for from_chars
+#include <cstddef>       // for size_t
+#include <cstdint>       // for uint64_t
+#include <memory>        // for make_unique
+#include <optional>      // for optional, nullopt
+#include <ranges>        // for all_of, reverse_view
+#include <stdexcept>     // for domain_error
+#include <string>        // for stod, string
+#include <string_view>   // for string_view
+#include <system_error>  // for errc
+#include <utility>       // for move
+#include <vector>        // for vector
 
 #include <glib.h>        // for GMarkupParseContext, g_warning...
 #include <glibconfig.h>  // for gsize
@@ -20,6 +25,9 @@
 #include "control/xojfile/XmlTags.h"                   // for XmlTags
 #include "model/PageType.h"                            // for PageType
 #include "model/Point.h"                               // for Point
+#include "model/Shape.h"                               // for Shape
+#include "model/ShapeGeometry.h"                       // for Frame
+#include "model/ShapeTypes.h"                          // for ShapeKind
 #include "model/Stroke.h"                              // for StrokeTool, StrokeCapStyle
 #include "model/TextAlignment.h"                       // for TextAlignment
 #include "util/Assert.h"                               // for xoj_assert
@@ -448,6 +456,96 @@ void XmlParser::parseStrokeText(std::string_view text) {
     this->pressureBuffer.clear();
 }
 
+void XmlParser::parseShapeTag(const XmlParserHelper::AttributeMap& attributeMap) {
+    namespace attrs = xoj::xml_attrs;
+
+    const auto kindSV = XmlParserHelper::getAttrib<std::string_view>(attrs::KIND_STR, attributeMap);
+    const auto kind = kindSV ? shapeKindFromString(*kindSV) : std::nullopt;
+    if (!kind) {
+        // Keep the audio state clean: the element is skipped
+        this->tempFilename.clear();
+        this->tempTimestamp = 0;
+        this->builder.logError(FS(_F("Ignoring shape of unknown kind \"{1}\"") % std::string(kindSV.value_or(""))));
+        return;
+    }
+
+    ShapeId id = 0;
+    if (const auto idSV = XmlParserHelper::getAttrib<std::string_view>(attrs::ID_STR, attributeMap)) {
+        uint64_t val = 0;
+        auto [ptr, ec] = std::from_chars(idSV->data(), idSV->data() + idSV->size(), val, 16);
+        if (ec == std::errc{} && ptr == idSV->data() + idSV->size()) {
+            id = val;
+        }
+    }
+    if (id == 0) {
+        id = newShapeId();
+    }
+
+    const auto color = XmlParserHelper::getAttribColorMandatory(attributeMap, Colors::black);
+
+    ShapeStyle style;
+    style.width = XmlParserHelper::getAttribMandatory<double>(attrs::WIDTH_STR, attributeMap, style.width, false);
+    style.lineStyle = XmlParserHelper::getAttribMandatory<LineStyle>(attrs::STYLE_STR, attributeMap, {}, false);
+    if (const auto fillSV = XmlParserHelper::getAttrib<std::string_view>(attrs::FILL_STR, attributeMap)) {
+        style.fill = XmlParserHelper::parseColorCode(*fillSV);
+    }
+    if (const auto cornersSV = XmlParserHelper::getAttrib<std::string_view>(attrs::CORNERS_STR, attributeMap)) {
+        style.corners = shapeCornersFromString(*cornersSV).value_or(style.corners);
+    }
+    if (const auto headsSV = XmlParserHelper::getAttrib<std::string_view>(attrs::HEADS_STR, attributeMap)) {
+        const auto sep = headsSV->find(' ');
+        style.startHead = arrowHeadFromString(headsSV->substr(0, sep)).value_or(ArrowHead::None);
+        if (sep != std::string_view::npos) {
+            style.endHead = arrowHeadFromString(headsSV->substr(sep + 1)).value_or(ArrowHead::None);
+        }
+    }
+
+    auto shape = std::make_unique<Shape>();
+    shape->setId(id);
+    if (isClosedKind(*kind)) {
+        xoj::shape::Frame frame;
+        auto num = [&](std::u8string_view name) {
+            return XmlParserHelper::getAttribMandatory<double>(name, attributeMap, 0.0, false);
+        };
+        frame.centre = {num(attrs::X_COORD_STR), num(attrs::Y_COORD_STR)};
+        frame.width = num(attrs::W_STR);
+        frame.height = num(attrs::H_STR);
+        frame.angle = num(attrs::ANGLE_STR);
+        shape = Shape::makeClosed(*kind, frame, color, style);
+    } else {
+        shape = Shape::makeLinear(*kind, {}, color, style);
+    }
+    shape->setId(id);
+
+    // audio filename and timestamp
+    const auto optFilename = XmlParserHelper::getAttrib<fs::path>(attrs::AUDIO_FILENAME_STR, attributeMap);
+    if (optFilename && !optFilename->empty()) {
+        this->tempFilename = *optFilename;
+        this->tempTimestamp = XmlParserHelper::getAttribMandatory<size_t>(attrs::TIMESTAMP_STR, attributeMap, 0UL);
+    }
+
+    this->builder.addShape(std::move(shape), std::move(this->tempFilename), this->tempTimestamp);
+    this->tempTimestamp = 0;
+}
+
+void XmlParser::parseShapeText(std::string_view text) {
+    std::vector<xoj::util::Point<double>> pts;
+    auto it = text.data();
+    const auto end = text.data() + text.size();
+    double x{}, y{};
+    while (parseDouble(it, end, x)) {
+        if (!parseDouble(it, end, y)) {
+            this->builder.logError(_("Found shape that contains an odd number of valid coordinates. "
+                                     "Discarding the last value"));
+            break;
+        }
+        pts.emplace_back(x, y);
+    }
+    if (!pts.empty()) {
+        this->builder.setShapePoints(std::move(pts));
+    }
+}
+
 void XmlParser::parseTextTag(const XmlParserHelper::AttributeMap& attributeMap) {
     const auto font =
             XmlParserHelper::getAttribMandatory<std::string_view>(xoj::xml_attrs::FONT_STR, attributeMap, "Sans");
@@ -619,6 +717,8 @@ auto XmlParser::getTagType(c_string_utf8_view name) const -> TagType {
                     return TagType::TIMESTAMP;
                 if (TAG_NAMES[TagType::STROKE] == name)
                     return TagType::STROKE;
+                if (TAG_NAMES[TagType::SHAPE] == name)
+                    return TagType::SHAPE;
                 if (TAG_NAMES[TagType::TEXT] == name)
                     return TagType::TEXT;
                 if (TAG_NAMES[TagType::IMAGE] == name)

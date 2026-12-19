@@ -54,11 +54,20 @@ constexpr auto CAPSTYLE_STR = u8"capStyle";
 constexpr auto FONT_STR = u8"font";  // also in link
 constexpr auto SIZE_STR = u8"size";  // also in link
 constexpr auto WRAP_STR = u8"wrap";
-constexpr auto X_COORD_STR = u8"x";  // also in link
-constexpr auto Y_COORD_STR = u8"y";  // also in link
+constexpr auto X_COORD_STR = u8"x";    // also in link
+constexpr auto Y_COORD_STR = u8"y";    // also in link
 constexpr auto ALIGN_STR = u8"align";  // also in link
 constexpr auto JUSTIFY_STR = u8"justify";
 constexpr auto STYLES_STR = u8"styles";  ///< optional inline text styles
+
+// shape
+constexpr auto ID_STR = u8"id";
+constexpr auto KIND_STR = u8"kind";
+constexpr auto CORNERS_STR = u8"corners";
+constexpr auto HEADS_STR = u8"heads";
+constexpr auto ANGLE_STR = u8"angle";
+constexpr auto W_STR = u8"w";
+constexpr auto H_STR = u8"h";
 
 // image
 constexpr auto LEFT_POS_STR = u8"left";      // also in teximage
