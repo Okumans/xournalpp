@@ -404,3 +404,23 @@ TEST_F(ShapeStyleBarTest, DestroyWithOpenOverflowMenu) {
     pump(50);
     EXPECT_EQ(source.applyCount, 0);
 }
+
+TEST_F(ShapeStyleBarTest, MenuEntryReturnsWhenAGroupComesBackBeforeTheNextLayout) {
+    adw_clamp_set_maximum_size(clamp, 320);
+    adw_clamp_set_tightening_threshold(clamp, 320);
+    setState(rectangles());
+    pump(100);
+    ASSERT_TRUE(gtk_widget_get_visible(bar->menuGroupWidget(StyleGroup::Order)));
+
+    // Order does not apply to the Shape tool: hidden, then back, with no layout in between
+    auto tool = rectangles();
+    tool.mode = RowMode::Tool;
+    source.st = tool;
+    bar->refresh();
+    EXPECT_FALSE(gtk_widget_get_visible(bar->menuGroupWidget(StyleGroup::Order)));
+    source.st = rectangles(5);
+    bar->refresh();
+    pump(100);
+    EXPECT_FALSE(inRow(bar->groupWidget(StyleGroup::Order)));
+    EXPECT_TRUE(gtk_widget_get_visible(bar->menuGroupWidget(StyleGroup::Order)));
+}

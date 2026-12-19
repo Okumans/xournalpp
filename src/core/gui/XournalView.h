@@ -283,13 +283,13 @@ private:
     int preloadDirection = 1;
     std::optional<Range> lastSelectionPaintBounds;
 
-    /// See compensateTopInset()
-    struct PendingTopInset {
-        int delta;
-        gint64 deadlineUs;
-    };
-    std::optional<PendingTopInset> pendingTopInset;
-    /// The inset passed to the Layout: the height of the bars above the canvas that appeared since the start
+    /// See compensateTopInset(): the change not yet applied by an allocation
+    std::optional<int> pendingTopInset;
+    xoj::util::GSourceURef topInsetExpiry;
+    static auto expireTopInset(XournalView* self) -> gboolean;
+    /// The height of the bars above the canvas, as reported
+    int barInset = 0;
+    /// The inset passed to the Layout: what the allocations compensated so far (0 once the bars are gone)
     int topInset = 0;
     int lastCanvasHeight = -1;
 

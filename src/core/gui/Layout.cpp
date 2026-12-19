@@ -13,6 +13,7 @@
 #include "control/Control.h"            // for Control
 #include "control/settings/Settings.h"  // for Settings
 #include "control/zoom/ZoomControl.h"   // for ZoomControl
+#include "gui/LayoutCentering.h"        // for verticalCentering
 #include "gui/LayoutMapper.h"           // for LayoutMapper, GridPosition
 #include "gui/PageView.h"               // for XojPageView
 #include "gui/scroll/ScrollHandling.h"  // for ScrollHandling
@@ -430,17 +431,10 @@ void Layout::recomputeCenteringPaddingUnsafe(int allocWidth, int allocHeight) {
         pc.horizontalCenteringPadding = 0;
     }
 
-    if (int h = getMinimalPixelHeightUnsafe(); h < allocHeight + topInset) {
-        // We have more space than needed: add padding to center the content, in the canvas plus the top inset (a bar
-        // above the canvas). Where that would start above the canvas, the padding below makes up the difference: the
-        // canvas scrolls by it, and the view scrolls down by it when the bar appears, so the pages do not move.
-        const int centered = (allocHeight + topInset - h) / 2 - topInset;
-        pc.verticalCenteringPadding = std::max(0, centered);
-        pc.verticalCenteringPaddingBottom = allocHeight + std::max(0, -centered) - h - pc.verticalCenteringPadding;
-    } else {
-        pc.verticalCenteringPadding = 0;
-        pc.verticalCenteringPaddingBottom = 0;
-    }
+    // Centered in the canvas plus the top inset (a bar above the canvas): see verticalCentering()
+    const auto vertical = xoj::layout::verticalCentering(allocHeight, getMinimalPixelHeightUnsafe(), topInset);
+    pc.verticalCenteringPadding = vertical.top;
+    pc.verticalCenteringPaddingBottom = vertical.bottom;
 }
 
 void Layout::recomputeCenteringPadding(int allocWidth, int allocHeight) {

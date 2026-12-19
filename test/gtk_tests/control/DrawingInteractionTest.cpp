@@ -38,6 +38,7 @@
 #include "gui/inputdevices/MouseInputHandler.h"
 #include "gui/inputdevices/PositionInputData.h"
 #include "gui/scroll/ScrollHandling.h"
+#include "gui/shapestyle/ShapeStyleBar.h"
 #include "gui/toolbarMenubar/model/ColorPalette.h"
 #include "gui/widgets/XournalWidget.h"
 #include "model/Document.h"
@@ -980,4 +981,76 @@ TEST_F(DrawingInteractionTest, shapeStyleEditKeepsTheSelectionOnItsOwnPage) {
     EXPECT_EQ(shape->getStyle().endHead, ArrowHead::Arrow);
 
     expectShapeOnPageA("finalised");
+}
+
+namespace {
+GtkWidget* firstOfType(GtkWidget* root, GType type) {
+    if (!root) {
+        return nullptr;
+    }
+    if (G_TYPE_CHECK_INSTANCE_TYPE(root, type)) {
+        return root;
+    }
+    for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
+        if (GtkWidget* found = firstOfType(c, type)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+}  // namespace
+
+TEST_F(DrawingInteractionTest, shapeStyleRowKeepsTheKeyboardFocusAcrossEdits) {
+    control->selectTool(TOOL_SELECT_RECT);
+    auto* view = window->getXournal();
+    auto rect = Shape::makeClosed(ShapeKind::Rectangle, xoj::shape::Frame{{150, 130}, 100, 60, 0}, Color(0xff000000U),
+                                  ShapeStyle{});
+    Shape* shape = rect.get();
+    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
+                                                                 view->getViewFor(0), std::move(rect));
+    view->setSelection(selection.release());
+    auto pump = [](int ms) {
+        const gint64 end = g_get_monotonic_time() + ms * 1000;
+        do {
+            while (g_main_context_iteration(nullptr, false)) {}
+            g_usleep(5000);
+        } while (g_get_monotonic_time() < end);
+    };
+    pump(100);
+    auto* bar = window->getShapeStyleBar();
+    ASSERT_NE(bar, nullptr);
+    GtkWindow* win = GTK_WINDOW(window->getWindow());
+
+    // A step of the opacity slider (as an arrow key does) is applied, and the slider keeps the keyboard for the next
+    auto* opacity =
+            GTK_MENU_BUTTON(firstOfType(bar->groupWidget(xoj::shapestyle::StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
+    ASSERT_NE(opacity, nullptr);
+    gtk_menu_button_popup(opacity);
+    pump(100);
+    GtkWidget* slider = firstOfType(GTK_WIDGET(gtk_menu_button_get_popover(opacity)), GTK_TYPE_RANGE);
+    ASSERT_NE(slider, nullptr);
+    gtk_widget_grab_focus(slider);
+    ASSERT_EQ(gtk_window_get_focus(win), slider);
+    gtk_range_set_value(GTK_RANGE(slider), 90);
+    pump(50);
+    EXPECT_DOUBLE_EQ(shape->getStyle().opacity, 0.9);
+    EXPECT_EQ(gtk_window_get_focus(win), slider);
+    gtk_range_set_value(GTK_RANGE(slider), 80);
+    pump(50);
+    EXPECT_DOUBLE_EQ(shape->getStyle().opacity, 0.8);
+    EXPECT_EQ(gtk_window_get_focus(win), slider);
+    gtk_popover_popdown(gtk_menu_button_get_popover(opacity));
+    pump(50);
+
+    // A toggle activated from the keyboard keeps it too
+    GtkWidget* thin = firstOfType(bar->groupWidget(xoj::shapestyle::StyleGroup::Width), GTK_TYPE_TOGGLE_BUTTON);
+    ASSERT_NE(thin, nullptr);
+    gtk_widget_grab_focus(thin);
+    ASSERT_EQ(gtk_window_get_focus(win), thin);
+    const double before = shape->getStyle().width;
+    gtk_widget_activate(thin);
+    pump(400);  // a button's keyboard activation clicks after its press animation
+    EXPECT_NE(shape->getStyle().width, before);
+    EXPECT_EQ(gtk_window_get_focus(win), thin);
+    control->clearSelection();
 }

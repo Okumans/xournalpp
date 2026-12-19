@@ -430,6 +430,7 @@ def overflow_narrow(t: T) -> None:
     t.set_output_size(760)
     relocate(t)
     draw_shape(t, "r", [(120, 100), (320, 220)])
+    start = only_shape(t, saved(t))                          # where the rectangle is (saving ends a selection)
     select_object(t, 220, 100)
     t.check(row_visible(t), "the rectangle is selected and the row is shown")
     seps = separators(t.frame())
@@ -465,31 +466,27 @@ def overflow_narrow(t: T) -> None:
     if ox is None:
         return
     t.click(ox, oy)
-    # The slider's popover is pushed in from the window edge: find the slider by its accent fill (0 % to the knob at
-    # 100 %) and click half way
-    sy = oy + SLIDER["opacity"][0] - ROW_Y
-
-    def accent() -> list[int]:
-        line = t.frame()[sy, :].astype(int)
-        return [int(x) for x in ((line[:, 2] > 180) & (line[:, 0] < 120)).nonzero()[0]]
-
-    t.wait_for(lambda: len(accent()) > 100, 5, what="opacity slider")
-    t.settle(timeout=2, quiet=0.25)
-    fill = accent()
-    t.check(len(fill) > 100, "the opacity slider is found under the menu", str(len(fill)))
+    t.settle(timeout=2, quiet=0.3)
     t.snap("menu-opacity")
-    if len(fill) <= 100:
-        return
-    t.click((min(fill) + max(fill)) // 2, sy)
-    t.settle(timeout=2, quiet=0.2)
+    # The slider has the keyboard: 100 % -> 50 % in five steps of 10, each its own edit; the shape stays where it is
+    for _ in range(5):
+        t.key("Left")
+        t.settle(timeout=2, quiet=0.15)
     t.key("Escape")
     t.settle(timeout=2, quiet=0.2)
     t.key("Escape")
     t.settle(timeout=2, quiet=0.2)
     t.park_pointer()
     s = only_shape(t, saved(t))
-    t.check(s is not None and s.attrs.get("opacity") == "0.5", "the menu's Opacity sets opacity 0.5",
+    t.check(s is not None and s.attrs.get("opacity") == "0.5", "five Left keys on the menu's Opacity set opacity 0.5",
             str(s.attrs if s else None))
+    if s and start:
+        t.check((s.attrs.get("x"), s.attrs.get("y")) == (start.attrs.get("x"), start.attrs.get("y")),
+                "the arrow keys stayed on the slider: the shape did not move",
+                f"{start.attrs.get('x')},{start.attrs.get('y')} -> {s.attrs.get('x')},{s.attrs.get('y')}")
+    u = only_shape(t, undo(t))
+    t.check(u is not None and u.attrs.get("opacity") == "0.6", "each key was its own edit: one Ctrl+Z gives 0.6",
+            str(u.attrs if u else None))
 
 
 def menu_control_x(t: T, more_x: int, y: int) -> int | None:

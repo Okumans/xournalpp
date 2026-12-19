@@ -549,15 +549,17 @@ void ShapeStyleBar::refresh() {
     if (shown) {
         // The row lays out the visible groups that fit, and tells which go to the "⋯" menu (updateMenuRows)
         const std::vector<StyleGroup> visible = visibleGroups(st.mode, st.summary);
+        uint32_t visibleMask = 0;
         for (size_t i = 0; i < groups.size(); ++i) {
             const bool on = std::find(visible.begin(), visible.end(), static_cast<StyleGroup>(i)) != visible.end();
             if (gtk_widget_get_visible(groups[i]) != on) {
                 gtk_widget_set_visible(groups[i], on);
             }
-            if (!on && gtk_widget_get_visible(menuRows[i])) {
-                gtk_widget_set_visible(menuRows[i], false);
-            }
+            visibleMask |= on ? 1u << i : 0u;
         }
+        // Until the next allocation, the menu keeps the groups that did not fit last time, if they still apply (a
+        // group hidden and shown again between two allocations does not change the row's overflow)
+        updateMenuRows(xoj_style_row_box_get_overflow(XOJ_STYLE_ROW_BOX(row.get())) & visibleMask);
         for (auto& sync: syncers) {
             sync(st);
         }

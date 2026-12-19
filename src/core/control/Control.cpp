@@ -2955,7 +2955,8 @@ void Control::deleteSelection() {
 void Control::clearSelection() {
     if (this->win) {
         this->win->getXournal()->clearSelection();
-        this->win->getPdfToolbox()->userCancelSelection();
+        // Clearing from code (e.g. the style row rebuilding the selection after an edit) leaves the keyboard focus
+        this->win->getPdfToolbox()->cancelSelection();
     }
 }
 

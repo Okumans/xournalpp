@@ -305,9 +305,13 @@ auto PdfFloatingToolbox::getOverlayPosition(GtkOverlay* overlay, GtkWidget* widg
     return false;
 }
 
-void PdfFloatingToolbox::userCancelSelection() {
+void PdfFloatingToolbox::cancelSelection() {
     this->pdfElemSelection.reset();
     this->hide();
+}
+
+void PdfFloatingToolbox::userCancelSelection() {
+    cancelSelection();
     this->theMainWindow->getXournal()->requestFocus();
 }
 
