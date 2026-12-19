@@ -10,6 +10,7 @@
 #include <memory>      // for unique_ptr, make_unique
 #include <string>      // for string
 #include <utility>     // for move
+#include <vector>      // for vector
 
 #include <adwaita.h>
 #include <gtest/gtest.h>
@@ -117,7 +118,12 @@ protected:
         revealer = GTK_REVEALER(gtk_revealer_new());
         gtk_revealer_set_transition_type(revealer, GTK_REVEALER_TRANSITION_TYPE_NONE);
         slot = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0));
-        gtk_revealer_set_child(revealer, GTK_WIDGET(slot));
+        // The clamp lets a test give the row a narrow width in the real layout (the window is as wide as the screen)
+        clamp = ADW_CLAMP(adw_clamp_new());
+        adw_clamp_set_maximum_size(clamp, 10000);
+        adw_clamp_set_tightening_threshold(clamp, 10000);
+        adw_clamp_set_child(clamp, GTK_WIDGET(slot));
+        gtk_revealer_set_child(revealer, GTK_WIDGET(clamp));
         gtk_box_append(GTK_BOX(box), GTK_WIDGET(revealer));
         gtk_box_append(GTK_BOX(box), gtk_label_new("canvas"));
         gtk_window_set_child(GTK_WINDOW(window), box);
@@ -165,6 +171,7 @@ protected:
     GtkWidget* window = nullptr;
     GtkRevealer* revealer = nullptr;
     GtkBox* slot = nullptr;
+    AdwClamp* clamp = nullptr;
     std::unique_ptr<ShapeStyleBar> bar;
 };
 
@@ -273,6 +280,127 @@ TEST_F(ShapeStyleBarTest, StrokePopoverMarksCurrentColour) {
     EXPECT_EQ(swatches, static_cast<int>(palette->size()));
     EXPECT_EQ(selected, 1);
     gtk_popover_popdown(GTK_POPOVER(popover));
+    pump(50);
+    EXPECT_EQ(source.applyCount, 0);
+}
+
+namespace {
+/// Shown in the row: visible for the context and not moved into the overflow menu
+bool inRow(GtkWidget* w) { return w && gtk_widget_get_visible(w) && gtk_widget_get_child_visible(w); }
+
+/// Lays the row out at `width` px, as the window would
+void allocateRow(GtkWidget* row, int width) {
+    int height = 0;
+    gtk_widget_measure(row, GTK_ORIENTATION_VERTICAL, -1, nullptr, &height, nullptr, nullptr);
+    gtk_widget_allocate(row, width, height, -1, nullptr);
+}
+}  // namespace
+
+TEST_F(ShapeStyleBarTest, OverflowMovesLowestPriorityGroups) {
+    setState(rectangles());
+    GtkWidget* row = findByName(GTK_WIDGET(slot), "shapeStyleRow");
+    ASSERT_NE(row, nullptr);
+    GtkWidget* more = bar->moreButton();
+    ASSERT_NE(more, nullptr);
+
+    // The row never asks for more than the "⋯" button: it cannot force the window wider
+    int minWidth = 0;
+    int natWidth = 0;
+    gtk_widget_measure(row, GTK_ORIENTATION_HORIZONTAL, -1, &minWidth, &natWidth, nullptr, nullptr);
+    EXPECT_LT(minWidth, 120);
+    EXPECT_LE(natWidth, 900);
+
+    allocateRow(row, 900);
+    EXPECT_FALSE(inRow(more));
+    for (StyleGroup g: {StyleGroup::Stroke, StyleGroup::Fill, StyleGroup::Width, StyleGroup::LineStyle,
+                        StyleGroup::Corners, StyleGroup::Opacity, StyleGroup::Order}) {
+        EXPECT_TRUE(inRow(bar->groupWidget(g))) << static_cast<int>(g);
+        EXPECT_FALSE(gtk_widget_get_visible(bar->menuGroupWidget(g))) << static_cast<int>(g);
+    }
+
+    allocateRow(row, 320);
+    EXPECT_TRUE(inRow(more));
+    EXPECT_TRUE(inRow(bar->groupWidget(StyleGroup::Stroke)));
+    EXPECT_FALSE(gtk_widget_get_visible(bar->menuGroupWidget(StyleGroup::Stroke)));
+    for (StyleGroup g: {StyleGroup::Opacity, StyleGroup::Order}) {
+        EXPECT_FALSE(inRow(bar->groupWidget(g))) << static_cast<int>(g);
+        EXPECT_TRUE(gtk_widget_get_visible(bar->menuGroupWidget(g))) << static_cast<int>(g);
+    }
+    // Groups that do not apply to rectangles are in neither place
+    EXPECT_FALSE(inRow(bar->groupWidget(StyleGroup::Heads)));
+    EXPECT_FALSE(gtk_widget_get_visible(bar->menuGroupWidget(StyleGroup::Heads)));
+
+    allocateRow(row, 900);
+    EXPECT_FALSE(inRow(more));
+    EXPECT_TRUE(inRow(bar->groupWidget(StyleGroup::Order)));
+    EXPECT_FALSE(gtk_widget_get_visible(bar->menuGroupWidget(StyleGroup::Order)));
+    EXPECT_EQ(source.applyCount, 0);
+}
+
+TEST_F(ShapeStyleBarTest, TopInsetFollowsRowVisibility) {
+    std::vector<int> deltas;
+    bar->setTopInsetListener([&deltas](int d) { deltas.push_back(d); });
+    setState(rectangles(1));
+    ASSERT_EQ(deltas.size(), 1u);
+    EXPECT_GT(deltas[0], 20);
+    EXPECT_LT(deltas[0], 80);
+    setState(rectangles(2));  // still shown
+    setState(arrows());
+    EXPECT_EQ(deltas.size(), 1u);
+    setState(ShapeStyleSource::State{});
+    ASSERT_EQ(deltas.size(), 2u);
+    EXPECT_EQ(deltas[1], -deltas[0]);
+    bar->setAllowed(false);
+    setState(rectangles());
+    EXPECT_EQ(deltas.size(), 2u);  // not shown without the header bar
+}
+
+TEST_F(ShapeStyleBarTest, SwatchPopoverDoesNotGrowHandlers) {
+    setState(rectangles());
+    auto* button = GTK_MENU_BUTTON(findFirst(bar->groupWidget(StyleGroup::Stroke), GTK_TYPE_MENU_BUTTON));
+    ASSERT_NE(button, nullptr);
+    auto openClose = [&]() {
+        gtk_menu_button_popup(button);
+        pump(50);
+        gtk_popover_popdown(gtk_menu_button_get_popover(button));
+        pump(30);
+    };
+    openClose();
+    const size_t handlers = bar->handlerCount();
+    for (int i = 0; i < 5; ++i) {
+        openClose();
+    }
+    EXPECT_EQ(bar->handlerCount(), handlers);
+    EXPECT_EQ(source.applyCount, 0);
+}
+
+TEST_F(ShapeStyleBarTest, SyncShowsExactSliderValue) {
+    auto st = rectangles();
+    st.summary.opacity = 0.37;
+    setState(st);
+    auto* button = GTK_MENU_BUTTON(findFirst(bar->groupWidget(StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
+    ASSERT_NE(button, nullptr);
+    GtkWidget* range = findFirst(GTK_WIDGET(gtk_menu_button_get_popover(button)), GTK_TYPE_RANGE);
+    ASSERT_NE(range, nullptr);
+    // The knob shows the shapes' value: it is not snapped to the slider's steps, and nothing is applied
+    EXPECT_DOUBLE_EQ(gtk_range_get_value(GTK_RANGE(range)), 37.0);
+    EXPECT_EQ(source.applyCount, 0);
+}
+
+TEST_F(ShapeStyleBarTest, DestroyWithOpenOverflowMenu) {
+    setState(rectangles());
+    adw_clamp_set_maximum_size(clamp, 320);
+    adw_clamp_set_tightening_threshold(clamp, 320);
+    pump(100);
+    ASSERT_TRUE(inRow(bar->moreButton()));
+    gtk_menu_button_popup(GTK_MENU_BUTTON(bar->moreButton()));
+    pump(100);
+    auto* opacity = GTK_MENU_BUTTON(findFirst(bar->menuGroupWidget(StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
+    ASSERT_NE(opacity, nullptr);
+    gtk_menu_button_popup(opacity);
+    pump(100);
+    EXPECT_TRUE(gtk_widget_get_visible(GTK_WIDGET(gtk_menu_button_get_popover(opacity))));
+    bar.reset();
     pump(50);
     EXPECT_EQ(source.applyCount, 0);
 }

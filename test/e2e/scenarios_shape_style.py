@@ -3,15 +3,17 @@ edits them with one undo step per change, and leaves the pen and non-shape eleme
 
 The row is centred, so where a control is depends on the visible groups. The scenarios find the 1 px separators
 between the groups on screen and click at fixed offsets from them (every group has a constant width: the value labels
-and pictures take the same space whatever they show). Revealing the row moves the page down (until the page-jump
-compensation lands), so the page is located again after each change of the row's visibility.
+and pictures take the same space whatever they show). The page keeps its screen position when the row appears
+(shapestyle.no_page_jump checks it); the scenarios still locate it again after each change, which costs little and
+keeps a regression there from failing every scenario at once.
 """
 from collections.abc import Sequence
 from typing import cast
 
 import numpy as np
 
-from e2elib import COLORS, AppSettings, Doc, Frame, Point, ShapeItem, T, count_color, frame_diff, region, scenario
+from e2elib import (COLORS, AppSettings, Doc, Frame, Point, ShapeItem, StrokeSpec, T, count_color, frame_diff, region,
+                    scenario)
 
 ROW_Y = 75                   # centre line of the row's controls (the row spans y 54..95, under the header bar)
 SEP_BAND = (68, 80)          # the group separators cross this band
@@ -59,7 +61,7 @@ def separators(img: Frame) -> list[int]:
 def row_visible(t: T) -> bool:
     """The row is shown: the band under the header bar has the header's background instead of the canvas."""
     img = t.settle(timeout=2, quiet=0.2)
-    header, below = img[20, 150].astype(int), img[70, 150].astype(int)
+    header, below = img[20, 3].astype(int), img[70, 3].astype(int)
     return bool(np.abs(header - below).sum() < 6)
 
 
@@ -134,7 +136,7 @@ def pick_head(t: T, which: str, head: str) -> None:
 # Canvas helpers
 # ----------------------------------------------------------------------------------------------------------------
 def relocate(t: T) -> None:
-    """Find the page again: showing or hiding the row moves it."""
+    """Find the page again (after the row or the window changed)."""
     t.settle(timeout=2, quiet=0.2)
     t.find_page()
 
@@ -400,3 +402,179 @@ def gallery_dark(t: T) -> None:
     t.snap("dark-mixed")
     open_popover(t, MIXED, "stroke")
     t.snap("dark-stroke-popover")
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Narrow windows and the page position
+# ----------------------------------------------------------------------------------------------------------------
+MORE_DX = 26                 # the "⋯" button: x offset from the separator left of it
+# The "⋯" menu lists the groups that do not fit, one row each: y of the first row and the step between rows (rows of
+# groups that fit or do not apply take no space)
+MENU_Y0, MENU_DY = 124, 34
+
+
+def marker_y(t: T) -> float | None:
+    """Mean screen y of the blue marker stroke in the canvas, or None when it is not on screen."""
+    img = t.settle(timeout=2, quiet=0.25)
+    band = img[100:690, 60:1200].astype(int)
+    blue = (band[..., 2] > 200) & (band[..., 0] < 60) & (band[..., 1] < 60)
+    ys = blue.nonzero()[0]
+    return float(ys.mean()) + 100 if len(ys) > 50 else None
+
+
+@scenario("shapestyle.overflow_narrow", "shapestyle")
+def overflow_narrow(t: T) -> None:
+    """In a narrow window the row keeps its first groups and moves the rest into "⋯", whose controls still edit the
+    shape. (At 760 px every group of a rectangle fits: the row is about 720 px wide.)"""
+    t.start(width=500, height=360)
+    t.set_output_size(760)
+    relocate(t)
+    draw_shape(t, "r", [(120, 100), (320, 220)])
+    select_object(t, 220, 100)
+    t.check(row_visible(t), "the rectangle is selected and the row is shown")
+    seps = separators(t.frame())
+    t.snap("row-760")
+    t.check(len(seps) == len(CLOSED) - 1, "at 760 px every group of a rectangle fits", str(seps))
+    t.set_output_size(640)
+    relocate(t)
+    seps = separators(t.frame())
+    t.snap("row-640")
+    t.check(0 < len(seps) < len(CLOSED) - 1, "the row has fewer groups than a wide window, plus the \"⋯\" button",
+            str(seps))
+    if not seps:
+        return
+    more = seps[-1] + MORE_DX
+    band = (more - 30, 104, more + 30, 116)
+    before = region(t.frame(), *band).copy()
+    t.click(more, ROW_Y)
+    opened = t.wait_for(lambda: frame_diff(before, region(t.frame(), *band)) > 300, 5, what="menu")
+    t.settle(timeout=2, quiet=0.25)
+    t.park_pointer()
+    t.snap("more-menu")
+    t.check(opened, "\"⋯\" opens a menu")
+    if not opened:
+        return
+    # The menu lists the groups that did not fit, in order, one row each
+    hidden = CLOSED[len(seps):]
+    t.check("opacity" in hidden and "order" in hidden, "Opacity and Order moved into the menu", str(hidden))
+    if "opacity" not in hidden:
+        return
+    oy = MENU_Y0 + MENU_DY * hidden.index("opacity")
+    ox = menu_control_x(t, more, oy)
+    t.check(ox is not None, "the menu's Opacity control is found", str(ox))
+    if ox is None:
+        return
+    t.click(ox, oy)
+    # The slider's popover is pushed in from the window edge: find the slider by its accent fill (0 % to the knob at
+    # 100 %) and click half way
+    sy = oy + SLIDER["opacity"][0] - ROW_Y
+
+    def accent() -> list[int]:
+        line = t.frame()[sy, :].astype(int)
+        return [int(x) for x in ((line[:, 2] > 180) & (line[:, 0] < 120)).nonzero()[0]]
+
+    t.wait_for(lambda: len(accent()) > 100, 5, what="opacity slider")
+    t.settle(timeout=2, quiet=0.25)
+    fill = accent()
+    t.check(len(fill) > 100, "the opacity slider is found under the menu", str(len(fill)))
+    t.snap("menu-opacity")
+    if len(fill) <= 100:
+        return
+    t.click((min(fill) + max(fill)) // 2, sy)
+    t.settle(timeout=2, quiet=0.2)
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.2)
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.2)
+    t.park_pointer()
+    s = only_shape(t, saved(t))
+    t.check(s is not None and s.attrs.get("opacity") == "0.5", "the menu's Opacity sets opacity 0.5",
+            str(s.attrs if s else None))
+
+
+def menu_control_x(t: T, more_x: int, y: int) -> int | None:
+    """x of the control in the menu row at y: its dark text, right of the row's dim title."""
+    img = t.frame()
+    x0 = max(0, more_x - 250)
+    band = img[y - 7 : y + 8, x0:].astype(int)
+    dark = (band.max(axis=2) < 100).any(axis=0).nonzero()[0]
+    return int(dark.mean()) + x0 if len(dark) > 10 else None
+
+
+@scenario("shapestyle.no_page_jump", "shapestyle")
+def no_page_jump(t: T) -> None:
+    """Showing and hiding the row leaves the page where it is on screen."""
+    marker: StrokeSpec = {"page": 1, "color": "#0000ffff", "width": 6, "pts": [(150, 150), (350, 150)]}
+    t.start(pages=3, strokes=[marker])
+    t.scroll(dy=5)
+    t.settle()
+    y0 = marker_y(t)
+    t.check(y0 is not None and 200 < y0 < 500, "page 2's marker is on screen, away from the edges", str(y0))
+    if y0 is None:
+        return
+
+    def same(what: str) -> None:
+        y = marker_y(t)
+        t.check(y is not None and abs(y - y0) <= 1, f"{what}: the marker stays at y {y0:.1f}", str(y))
+
+    t.key("r")
+    t.check(row_visible(t), "the Shape tool shows the row")
+    t.snap("row-shown")
+    same("row shown")
+    x0 = 300
+    t.drag([(x0, int(y0) + 60), (x0 + 200, int(y0) + 160)], step=5)
+    t.park_pointer()
+    t.key("p")
+    t.check(not row_visible(t), "the pen hides the row")
+    same("row hidden")
+    t.select_tool("object")
+    t.click(x0 + 100, int(y0) + 60)
+    t.settle(timeout=2, quiet=0.2)
+    t.park_pointer()
+    t.check(row_visible(t), "selecting the rectangle on page 2 shows the row")
+    same("shape selected")
+    t.click(x0 + 100, int(y0) + 200)
+    t.settle(timeout=2, quiet=0.2)
+    t.park_pointer()
+    t.check(not row_visible(t), "clicking empty space hides the row")
+    same("deselected")
+
+
+def more_dots_x(t: T) -> int:
+    """x of the "⋯" button, the last control of the row: its rightmost grey dot (a focus ring may hide the separator
+    left of it)."""
+    img = t.frame()
+    band = img[ROW_Y - 2 : ROW_Y + 3].astype(int)
+    bg = img[60, 3].astype(int)
+    grey = (band.max(axis=2) - band.min(axis=2) < 20) & (np.abs(band - bg).sum(axis=2) > 200)
+    xs = grey.any(axis=0).nonzero()[0]
+    return int(xs.max()) - 7 if len(xs) else 0
+
+
+@scenario("shapestyle.gallery_narrow", "shapestyle")
+def gallery_narrow(t: T) -> None:
+    """The row and its "⋯" menu in narrow windows, light and dark: for looking at, with a few sanity checks."""
+    for dark in (False, True):
+        settings = cast(AppSettings, {"themePresetName": "dark", "themeVariant": "forceDark"}) if dark else None
+        name = "dark" if dark else "light"
+        t.start(width=300, height=300, settings=settings)
+        draw_shape(t, "a", [(60, 120), (240, 180)])
+        select_object(t, 150, 150)
+        for width in (760, 640, 480, 360):
+            t.set_output_size(width)
+            relocate(t)
+            seps = separators(t.frame())
+            t.snap(f"{name}-arrow-{width}")
+            if not seps or width == 760:
+                continue
+            t.park_pointer()
+            more = more_dots_x(t)
+            t.click(more, ROW_Y)
+            t.settle(timeout=2, quiet=0.3)
+            t.park_pointer()
+            t.snap(f"{name}-arrow-{width}-menu")
+            t.key("Escape")
+            t.settle(timeout=2, quiet=0.2)
+        t.check(row_visible(t), f"{name}: the row is still shown at 360 px")
+        t.kill_app()
+        t.set_output_size(1280)

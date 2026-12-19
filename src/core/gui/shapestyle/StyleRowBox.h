@@ -1,0 +1,50 @@
+/*
+ * Xournal++
+ *
+ * The container of the shape style row: lays out the groups that fit, the rest moves into the "⋯" menu
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#pragma once
+
+#include <cstdint>     // for uint32_t
+#include <functional>  // for function
+
+#include <glib-object.h>  // for G_DECLARE_FINAL_TYPE
+#include <gtk/gtk.h>      // for GtkWidget
+
+G_BEGIN_DECLS
+
+#define XOJ_TYPE_STYLE_ROW_BOX (xoj_style_row_box_get_type())
+G_DECLARE_FINAL_TYPE(XojStyleRowBox, xoj_style_row_box, XOJ, STYLE_ROW_BOX, GtkWidget)
+
+G_END_DECLS
+
+/**
+ * A horizontal row of groups in priority order, with a 1 px separator between neighbours and a "more" button at the
+ * end.
+ *
+ * - The groups the context hides (gtk_widget_set_visible) take no space.
+ * - Of the others, the first ones that fit the allocated width are shown (xoj::shapestyle::fittingGroupCount); the rest
+ *   are hidden with gtk_widget_set_child_visible, which does not queue a resize. The "more" button is shown only then.
+ * - The minimum width is the "more" button's: the row never forces the window wider. The natural width shows every
+ *   group.
+ * - Every child is laid out from the start edge. A row with every group sits wherever the parent puts it (halign).
+ */
+GtkWidget* xoj_style_row_box_new();
+
+/// Appends a group (after the existing ones: the order is the priority order). The row owns it.
+void xoj_style_row_box_append_group(XojStyleRowBox* self, GtkWidget* group);
+
+/// The button at the end, shown when some visible group does not fit. The row owns it.
+void xoj_style_row_box_set_more(XojStyleRowBox* self, GtkWidget* more);
+
+/**
+ * Called during the allocation when the set of groups moved out of the row changes. Bit i is set for the i-th group
+ * appended when it is visible but does not fit. Runs inside size_allocate: the callback must not resize the row.
+ */
+void xoj_style_row_box_set_overflow_callback(XojStyleRowBox* self, std::function<void(uint32_t)> callback);
+
+/// Bit i is set for the i-th group when it is visible but does not fit, as of the last allocation
+uint32_t xoj_style_row_box_get_overflow(XojStyleRowBox* self);

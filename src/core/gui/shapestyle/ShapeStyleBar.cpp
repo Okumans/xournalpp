@@ -1,8 +1,8 @@
 #include "ShapeStyleBar.h"
 
-#include <algorithm>  // for find
+#include <algorithm>  // for find, max
 #include <cmath>      // for lround, round
-#include <cstdint>    // for uint8_t
+#include <cstdint>    // for uint8_t, uint32_t
 #include <memory>     // for make_shared, make_unique
 #include <string>     // for string, to_string
 #include <utility>    // for move
@@ -11,11 +11,12 @@
 
 #include "control/ToolEnums.h"                      // for ToolSize
 #include "gui/shapestyle/ShapeStylePreview.h"       // for newCorners, newHead, newNoFill
+#include "gui/shapestyle/StyleRowBox.h"             // for XojStyleRowBox
 #include "gui/toolbarMenubar/icon/ColorIcon.h"      // for newGtkImage
 #include "gui/toolbarMenubar/model/ColorPalette.h"  // for Palette
 #include "model/LineStyle.h"                        // for LineStyle
 #include "model/StrokeStyle.h"                      // for parseStyle
-#include "util/Color.h"                             // for Color
+#include "util/Color.h"                             // for Color, Colors, Util::rgb_to_GdkRGBA, Util::GdkRGBA_to_rgb
 #include "util/i18n.h"                              // for _, C_
 #include "util/raii/GLibGuards.h"                   // for GErrorGuard
 #include "util/raii/GObjectSPtr.h"                  // for GObjectSPtr
@@ -33,6 +34,29 @@ constexpr std::array<const char*, 8> GROUP_NAMES = {"stroke",  "fill",  "width",
 
 size_t index(StyleGroup g) { return static_cast<size_t>(g); }
 
+/// The group's title in the "⋯" menu
+const char* groupTitle(StyleGroup g) {
+    switch (g) {
+        case StyleGroup::Stroke:
+            return _("Stroke");
+        case StyleGroup::Fill:
+            return _("Fill");
+        case StyleGroup::Width:
+            return _("Width");
+        case StyleGroup::LineStyle:
+            return _("Line style");
+        case StyleGroup::Corners:
+            return _("Corners");
+        case StyleGroup::Heads:
+            return _("Heads");
+        case StyleGroup::Opacity:
+            return _("Opacity");
+        case StyleGroup::Order:
+            return _("Order");
+    }
+    return "";
+}
+
 int percent(double fraction) { return static_cast<int>(std::lround(fraction * 100.0)); }
 
 std::string percentLabel(int value) {
@@ -49,6 +73,12 @@ GtkWidget* caption(const char* text) {
 }
 
 GtkWidget* hbox(int spacing) { return gtk_box_new(GTK_ORIENTATION_HORIZONTAL, spacing); }
+
+int measuredHeight(GtkWidget* w) {
+    int nat = 0;
+    gtk_widget_measure(w, GTK_ORIENTATION_VERTICAL, -1, nullptr, &nat, nullptr, nullptr);
+    return nat;
+}
 
 /// The colour a swatch shows. The palette's alpha is not part of the ink.
 Color opaque(Color c) {
@@ -160,6 +190,7 @@ struct ShapeStyleBar::SwatchGrid {
         }
     }
 
+    /// The swatch buttons carry their colour; their one handler points at the grid, which lives as long as the bar
     void rebuild() {
         for (auto& sw: swatches) {
             gtk_grid_remove(grid, sw.first);
@@ -177,7 +208,15 @@ struct ShapeStyleBar::SwatchGrid {
             const int col = static_cast<int>(i % SWATCH_COLUMNS);
             const int row = static_cast<int>(i / SWATCH_COLUMNS);
             gtk_grid_attach(grid, b, col, row, 1, 1);
-            bar->onClicked(b, [this, color]() { picked(color); });
+            g_object_set_data(G_OBJECT(b), "xoj-swatch-color", GUINT_TO_POINTER(static_cast<uint32_t>(color)));
+            g_signal_connect(b, "clicked", G_CALLBACK(+[](GtkWidget* button, gpointer d) {
+                                 auto* g = static_cast<SwatchGrid*>(d);
+                                 if (!g->bar->syncing && !g->bar->destroying) {
+                                     g->picked(Color(static_cast<uint32_t>(GPOINTER_TO_UINT(
+                                             g_object_get_data(G_OBJECT(button), "xoj-swatch-color")))));
+                                 }
+                             }),
+                             this);
             swatches.emplace_back(b, color);
         }
         mark(bar->last);
@@ -247,13 +286,14 @@ auto ShapeStyleBar::newSlider(double max, double step, std::function<void(double
 
     g_signal_connect(scale, "value-changed", G_CALLBACK(+[](GtkRange* r, gpointer d) {
                          auto* s = static_cast<Slider*>(d);
+                         // A value shown from the state is exact (e.g. 37 %): only the user's values snap
+                         if (s->bar->syncing || s->bar->destroying) {
+                             return;
+                         }
                          const double v = gtk_range_get_value(r);
                          // Pointer positions fall between the steps: snap (this signal is emitted again)
                          if (const double snapped = std::round(v / s->step) * s->step; snapped != v) {
                              gtk_range_set_value(r, snapped);
-                             return;
-                         }
-                         if (s->bar->syncing || s->bar->destroying) {
                              return;
                          }
                          s->pending = v;
@@ -312,7 +352,7 @@ auto ShapeStyleBar::newSwatchGrid(std::function<std::optional<Color>(const State
 
 ShapeStyleBar::ShapeStyleBar(GtkRevealer* revealer, GtkBox* slot, ShapeStyleSource* source, PaletteGetter palette):
         revealer(revealer), slot(slot), source(source), palette(std::move(palette)) {
-    GtkWidget* r = hbox(0);
+    GtkWidget* r = xoj_style_row_box_new();
     row.reset(r, xoj::util::ref);
     gtk_widget_set_name(r, "shapeStyleRow");
     gtk_widget_add_css_class(r, "shape-style-row");
@@ -321,14 +361,26 @@ ShapeStyleBar::ShapeStyleBar(GtkRevealer* revealer, GtkBox* slot, ShapeStyleSour
     gtk_widget_set_halign(r, GTK_ALIGN_CENTER);
 
     for (size_t i = 0; i < groups.size(); ++i) {
-        if (i > 0) {
-            separators[i] = gtk_separator_new(GTK_ORIENTATION_VERTICAL);
-            gtk_widget_add_css_class(separators[i], "shape-style-separator");
-            gtk_box_append(GTK_BOX(r), separators[i]);
-        }
-        groups[i] = buildGroup(static_cast<StyleGroup>(i));
-        gtk_box_append(GTK_BOX(r), groups[i]);
+        groups[i] = buildGroup(static_cast<StyleGroup>(i), Placement::Row);
+        xoj_style_row_box_append_group(XOJ_STYLE_ROW_BOX(r), groups[i]);
     }
+
+    // What does not fit goes into "⋯": the same groups again, one entry each
+    more = gtk_menu_button_new();
+    gtk_widget_set_name(more, "shapeStyleMore");
+    gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(more), "view-more-horizontal-symbolic");
+    gtk_widget_set_tooltip_text(more, _("More style options"));
+    gtk_widget_set_focus_on_click(more, false);
+    gtk_widget_set_valign(more, GTK_ALIGN_CENTER);
+    GtkWidget* menu = gtk_popover_new();
+    gtk_widget_add_css_class(menu, "shape-style-popover");
+    gtk_widget_add_css_class(menu, "shape-style-menu");
+    gtk_popover_set_child(GTK_POPOVER(menu), buildMenu());
+    gtk_menu_button_set_popover(GTK_MENU_BUTTON(more), menu);
+    popovers.push_back(GTK_POPOVER(menu));
+    xoj_style_row_box_set_more(XOJ_STYLE_ROW_BOX(r), more);
+    xoj_style_row_box_set_overflow_callback(XOJ_STYLE_ROW_BOX(r),
+                                            [this](uint32_t overflow) { updateMenuRows(overflow); });
     gtk_box_append(slot, r);
 
     colorDialogCancellable.reset(g_cancellable_new(), xoj::util::adopt);
@@ -349,6 +401,12 @@ ShapeStyleBar::~ShapeStyleBar() {
     if (gtk_widget_get_parent(row.get()) == GTK_WIDGET(slot)) {
         gtk_box_remove(slot, row.get());
     }
+    // Finalize the widgets now, before the members their handlers point to (syncers, sliders, grids) are destroyed
+    row.reset();
+    groups.fill(nullptr);
+    menuRows.fill(nullptr);
+    more = nullptr;
+    popovers.clear();
     gtk_revealer_set_reveal_child(revealer, false);
     gtk_widget_set_visible(GTK_WIDGET(revealer), false);
 }
@@ -360,9 +418,62 @@ void ShapeStyleBar::setAllowed(bool allowed) {
     }
 }
 
+void ShapeStyleBar::setTopInsetListener(std::function<void(int)> listener) { topInsetListener = std::move(listener); }
+
 GtkWidget* ShapeStyleBar::groupWidget(StyleGroup group) const { return groups[index(group)]; }
 
-GtkWidget* ShapeStyleBar::buildGroup(StyleGroup group) {
+GtkWidget* ShapeStyleBar::menuGroupWidget(StyleGroup group) const { return menuRows[index(group)]; }
+
+GtkWidget* ShapeStyleBar::moreButton() const { return more; }
+
+void ShapeStyleBar::addCaption(GtkWidget* box, const char* text) {
+    if (building == Placement::Row) {
+        gtk_box_append(GTK_BOX(box), caption(text));
+    }
+}
+
+GtkWidget* ShapeStyleBar::buildMenu() {
+    GtkWidget* list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    // The titles take one column
+    GtkSizeGroup* titles = gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
+    for (size_t i = 0; i < menuRows.size(); ++i) {
+        const auto group = static_cast<StyleGroup>(i);
+        GtkWidget* entry = hbox(12);
+        gtk_widget_add_css_class(entry, "shape-style-menu-entry");
+        GtkWidget* title = gtk_label_new(groupTitle(group));
+        gtk_widget_add_css_class(title, "dim-label");
+        gtk_label_set_xalign(GTK_LABEL(title), 0);
+        gtk_size_group_add_widget(titles, title);
+        gtk_box_append(GTK_BOX(entry), title);
+        GtkWidget* controls = buildGroup(group, Placement::Menu);
+        gtk_widget_set_halign(controls, GTK_ALIGN_START);
+        gtk_box_append(GTK_BOX(entry), controls);
+        if (group == StyleGroup::Heads) {
+            // The Shape tool has one head style
+            syncers.emplace_back([title](const State& st) {
+                gtk_label_set_text(GTK_LABEL(title), st.mode == RowMode::Tool ? _("Head") : _("Heads"));
+            });
+        }
+        // Shown by updateMenuRows() while the group applies but does not fit in the row
+        gtk_widget_set_visible(entry, false);
+        menuRows[i] = entry;
+        gtk_box_append(GTK_BOX(list), entry);
+    }
+    g_object_unref(titles);  // the labels keep it
+    return list;
+}
+
+void ShapeStyleBar::updateMenuRows(uint32_t overflow) {
+    for (size_t i = 0; i < menuRows.size(); ++i) {
+        const bool on = (overflow >> i) & 1u;
+        if (gtk_widget_get_visible(menuRows[i]) != on) {
+            gtk_widget_set_visible(menuRows[i], on);
+        }
+    }
+}
+
+GtkWidget* ShapeStyleBar::buildGroup(StyleGroup group, Placement placement) {
+    building = placement;
     GtkWidget* w = nullptr;
     switch (group) {
         case StyleGroup::Stroke:
@@ -390,9 +501,11 @@ GtkWidget* ShapeStyleBar::buildGroup(StyleGroup group) {
             w = buildOrder();
             break;
     }
-    gtk_widget_set_name(w, (std::string("shapeStyleGroup-") + GROUP_NAMES[index(group)]).c_str());
+    const char* prefix = placement == Placement::Row ? "shapeStyleGroup-" : "shapeStyleMenuGroup-";
+    gtk_widget_set_name(w, (std::string(prefix) + GROUP_NAMES[index(group)]).c_str());
     gtk_widget_add_css_class(w, "shape-style-group");
     gtk_widget_set_valign(w, GTK_ALIGN_CENTER);
+    building = Placement::Row;
     return w;
 }
 
@@ -434,21 +547,32 @@ void ShapeStyleBar::refresh() {
         gtk_widget_set_visible(GTK_WIDGET(revealer), shown);
     }
     if (shown) {
+        // The row lays out the visible groups that fit, and tells which go to the "⋯" menu (updateMenuRows)
         const std::vector<StyleGroup> visible = visibleGroups(st.mode, st.summary);
-        bool any = false;
         for (size_t i = 0; i < groups.size(); ++i) {
             const bool on = std::find(visible.begin(), visible.end(), static_cast<StyleGroup>(i)) != visible.end();
-            gtk_widget_set_visible(groups[i], on);
-            if (separators[i]) {
-                gtk_widget_set_visible(separators[i], on && any);
+            if (gtk_widget_get_visible(groups[i]) != on) {
+                gtk_widget_set_visible(groups[i], on);
             }
-            any = any || on;
+            if (!on && gtk_widget_get_visible(menuRows[i])) {
+                gtk_widget_set_visible(menuRows[i], false);
+            }
         }
         for (auto& sync: syncers) {
             sync(st);
         }
     }
     syncing = false;
+
+    // The canvas keeps the page in place while the row takes or gives back its height
+    const int inset = shown ? std::max(1, measuredHeight(GTK_WIDGET(revealer))) : 0;
+    if ((inset > 0) != (reportedInset > 0)) {
+        const int delta = shown ? inset : -reportedInset;
+        reportedInset = shown ? inset : 0;
+        if (topInsetListener) {
+            topInsetListener(delta);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -457,7 +581,7 @@ void ShapeStyleBar::refresh() {
 
 GtkWidget* ShapeStyleBar::buildStroke() {
     GtkWidget* group = hbox(4);
-    gtk_box_append(GTK_BOX(group), caption(_("Stroke")));
+    addCaption(group, _("Stroke"));
 
     GtkWidget* content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     SwatchGrid* grid = newSwatchGrid([](const State& st) { return st.summary.color; }, nullptr);
@@ -507,7 +631,7 @@ GtkWidget* ShapeStyleBar::buildStroke() {
 
 GtkWidget* ShapeStyleBar::buildFill() {
     GtkWidget* group = hbox(4);
-    gtk_box_append(GTK_BOX(group), caption(_("Fill")));
+    addCaption(group, _("Fill"));
 
     GtkWidget* content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     GtkWidget* none = gtk_button_new();
@@ -578,7 +702,14 @@ GtkWidget* ShapeStyleBar::buildFill() {
     gtk_menu_button_set_child(GTK_MENU_BUTTON(button), GTK_WIDGET(value));
     gtk_box_append(GTK_BOX(group), button);
 
-    onClicked(none, [this, popover]() {
+    onClicked(none, [this, popover, slider]() {
+        // An opacity not committed yet is only kept for a later fill: removing the fill stays one undo step (closing
+        // the popover would otherwise commit it first)
+        if (slider->pending) {
+            fillAlpha = static_cast<int>(std::lround(*slider->pending * 255.0 / 100.0));
+            slider->pending.reset();
+        }
+        slider->pressed = false;
         gtk_popover_popdown(GTK_POPOVER(popover));
         apply(ShapeStyleEdit{.fill = std::optional<Color>()});
     });
@@ -675,7 +806,7 @@ GtkWidget* ShapeStyleBar::buildToggles(std::vector<ToggleSpec> specs) {
 
 GtkWidget* ShapeStyleBar::buildWidth() {
     GtkWidget* group = hbox(4);
-    gtk_box_append(GTK_BOX(group), caption(_("Width")));
+    addCaption(group, _("Width"));
     auto spec = [](WidthPreset p, const char* text, const char* tooltip, ToolSize size) {
         GtkWidget* l = gtk_label_new(text);
         gtk_label_set_width_chars(GTK_LABEL(l), 2);
@@ -763,7 +894,7 @@ GtkWidget* ShapeStyleBar::buildHeads() {
                                         ArrowHead::Bar};
 
     GtkWidget* selectionBox = hbox(4);
-    gtk_box_append(GTK_BOX(selectionBox), caption(_("Heads")));
+    addCaption(selectionBox, _("Heads"));
     GtkStack* startValue = nullptr;
     GtkStack* endValue = nullptr;
     gtk_box_append(GTK_BOX(selectionBox),
@@ -777,7 +908,7 @@ GtkWidget* ShapeStyleBar::buildHeads() {
 
     // The Shape tool has one head style, drawn wherever its kind has a head
     GtkWidget* toolBox = hbox(4);
-    gtk_box_append(GTK_BOX(toolBox), caption(_("Head")));
+    addCaption(toolBox, _("Head"));
     GtkStack* toolValue = nullptr;
     gtk_box_append(GTK_BOX(toolBox), headButton(
                                              _("Arrow head"), false, {all.begin() + 1, all.end()},
@@ -800,7 +931,7 @@ GtkWidget* ShapeStyleBar::buildHeads() {
 
 GtkWidget* ShapeStyleBar::buildOpacity() {
     GtkWidget* group = hbox(4);
-    gtk_box_append(GTK_BOX(group), caption(_("Opacity")));
+    addCaption(group, _("Opacity"));
 
     GtkWidget* label = gtk_label_new("");
     gtk_widget_add_css_class(label, "numeric");

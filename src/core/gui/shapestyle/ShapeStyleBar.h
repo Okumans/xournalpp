@@ -10,6 +10,7 @@
 
 #include <array>       // for array
 #include <cstddef>     // for size_t
+#include <cstdint>     // for uint32_t
 #include <functional>  // for function
 #include <memory>      // for unique_ptr
 #include <optional>    // for optional
@@ -48,16 +49,35 @@ public:
     /// False keeps the row hidden whatever the state: it is never shown without the header bar
     void setAllowed(bool allowed);
 
+    /**
+     * Called with the row's height when the row appears, and with its negation when it disappears (the canvas below
+     * keeps the page in place: XournalView::compensateTopInset).
+     */
+    void setTopInsetListener(std::function<void(int)> listener);
+
     /// The group's widget in the row
     GtkWidget* groupWidget(StyleGroup group) const;
+    /// The group's entry in the "⋯" menu: visible while the group applies but does not fit in the row
+    GtkWidget* menuGroupWidget(StyleGroup group) const;
+    /// The "⋯" button at the end of the row
+    GtkWidget* moreButton() const;
 
-    /**
-     * Builds one more instance of the group's controls, bound to the same state as the row's (refresh() updates every
-     * instance). The row is built from these; the overflow menu builds a second set.
-     */
-    GtkWidget* buildGroup(StyleGroup group);
+    /// Signal handler data held by the bar (stays constant while popovers open and close)
+    size_t handlerCount() const { return handlers.size(); }
 
 private:
+    /**
+     * Where an instance of a group's controls goes. Every group is built twice, by the same function and bound to the
+     * same state: in the row and in the "⋯" menu. Both instances live as long as the bar (the row owns them), so the
+     * syncers, popovers, sliders and swatch grids they register stay valid.
+     */
+    enum class Placement { Row, Menu };
+    GtkWidget* buildGroup(StyleGroup group, Placement placement);
+    /// A dim caption before a control; the menu shows the group's title instead
+    void addCaption(GtkWidget* box, const char* text);
+    GtkWidget* buildMenu();
+    void updateMenuRows(uint32_t overflow);
+
     using State = ShapeStyleSource::State;
 
     /// A GtkRange that commits once per gesture (see Slider in the .cpp)
@@ -101,9 +121,17 @@ private:
     ShapeStyleSource* source;
     PaletteGetter palette;
 
+    /// An XojStyleRowBox
     xoj::util::GObjectSPtr<GtkWidget> row;
     std::array<GtkWidget*, 8> groups{};
-    std::array<GtkWidget*, 8> separators{};
+    std::array<GtkWidget*, 8> menuRows{};
+    GtkWidget* more = nullptr;
+    /// The placement of the group being built (buildGroup)
+    Placement building = Placement::Row;
+
+    std::function<void(int)> topInsetListener;
+    /// The height reported to topInsetListener when the row appeared; 0 while it is hidden
+    int reportedInset = 0;
 
     /// Updates the controls of every instance to a state
     std::vector<std::function<void(const State&)>> syncers;

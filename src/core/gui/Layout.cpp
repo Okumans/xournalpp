@@ -430,11 +430,16 @@ void Layout::recomputeCenteringPaddingUnsafe(int allocWidth, int allocHeight) {
         pc.horizontalCenteringPadding = 0;
     }
 
-    if (int h = getMinimalPixelHeightUnsafe(); h < allocHeight) {
-        // We have more space than needed: add padding to center the content
-        pc.verticalCenteringPadding = (allocHeight - h) / 2;
+    if (int h = getMinimalPixelHeightUnsafe(); h < allocHeight + topInset) {
+        // We have more space than needed: add padding to center the content, in the canvas plus the top inset (a bar
+        // above the canvas). Where that would start above the canvas, the padding below makes up the difference: the
+        // canvas scrolls by it, and the view scrolls down by it when the bar appears, so the pages do not move.
+        const int centered = (allocHeight + topInset - h) / 2 - topInset;
+        pc.verticalCenteringPadding = std::max(0, centered);
+        pc.verticalCenteringPaddingBottom = allocHeight + std::max(0, -centered) - h - pc.verticalCenteringPadding;
     } else {
         pc.verticalCenteringPadding = 0;
+        pc.verticalCenteringPaddingBottom = 0;
     }
 }
 
@@ -592,7 +597,7 @@ auto Layout::getTotalPixelHeight() const -> int {
 }
 
 auto Layout::getTotalPixelHeightUnsafe() const -> int {
-    return getMinimalPixelHeightUnsafe() + 2 * pc.verticalCenteringPadding;
+    return getMinimalPixelHeightUnsafe() + pc.verticalCenteringPadding + pc.verticalCenteringPaddingBottom;
 }
 
 auto Layout::getMinimalPixelHeight() const -> int {

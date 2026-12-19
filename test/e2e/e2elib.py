@@ -592,6 +592,8 @@ class Session:
         self.t_start = time.monotonic()
         self.markers: list[tuple[float, str]] = []
         self.output_scale = 1.0
+        # logical output size (set_output_size); frames and pointer coordinates use it
+        self.output_w, self.output_h = SCREEN_W, SCREEN_H
         # XOPP_E2E_NESTED_NIRI=1: run the app in a niri nested in cage, for real fractional scales (see set_output_scale)
         self.nested_niri = os.environ.get("XOPP_E2E_NESTED_NIRI") == "1"
         self.host_inj: Injector | None = None
@@ -674,6 +676,17 @@ class Session:
             self.inject("sync")
             time.sleep(0.3)
         self.output_scale = scale
+        self.output_w, self.output_h = SCREEN_W, SCREEN_H
+
+    def set_output_size(self, w: int, h: int = SCREEN_H) -> None:
+        """Give the headless output a w x h mode at scale 1: the app window (fullscreen under cage) gets that size.
+
+        Frames are then w x h; pointer coordinates stay in output pixels (T.move maps them to the injector's extent).
+        A scenario that changes the size gets it reset when it ends."""
+        assert self.host_inj is None, "set_output_size is not supported with XOPP_E2E_NESTED_NIRI"
+        self.inject(f"output {w} {h} 1")
+        self.inject("sync")
+        self.output_w, self.output_h = w, h
 
     def _start_capture(self) -> None:
         if self.video:
@@ -944,6 +957,10 @@ class T:
         """HiDPI: see Session.set_output_scale. Call before start()/launch() so the app maps at that scale."""
         self.sess.set_output_scale(scale)
 
+    def set_output_size(self, w: int, h: int = SCREEN_H) -> None:
+        """A narrower or shorter window: see Session.set_output_size."""
+        self.sess.set_output_size(w, h)
+
     def settle(self, timeout: float = 4.0, quiet: float = 0.25, max_diff: int = 30) -> Frame:
         """Wait until the screen stops changing for `quiet` seconds (caret blink tolerated via max_diff px)."""
         t0 = time.monotonic()
@@ -1019,11 +1036,16 @@ class T:
         return p
 
     def park_pointer(self) -> None:
-        self.move(*PARK)
+        # the same distance from the right edge in a narrower window (set_output_size)
+        self.move(PARK[0] - (SCREEN_W - self.sess.output_w), PARK[1])
         time.sleep(0.05)
 
     # -- input ----------------------------------------------------------------------------------------------------
     def move(self, x: float, y: float) -> None:
+        w, h = self.sess.output_w, self.sess.output_h
+        if (w, h) != (SCREEN_W, SCREEN_H):
+            # the injector maps its SCREEN_W x SCREEN_H extent onto the output
+            x, y = x * SCREEN_W / w, y * SCREEN_H / h
         self.sess.inject(f"m {int(x)} {int(y)}")
 
     def down(self, btn: str = "left") -> None:
@@ -1263,7 +1285,7 @@ def run_scenario(sess: Session, name: str, group: str, fn: ScenarioFn, art: Path
         except Exception:
             pass
         t.kill_app()
-        if sess.output_scale != 1.0:
+        if sess.output_scale != 1.0 or (sess.output_w, sess.output_h) != (SCREEN_W, SCREEN_H):
             try:
                 sess.set_output_scale(1.0)
             except Exception as e:

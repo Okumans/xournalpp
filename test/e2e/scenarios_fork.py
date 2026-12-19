@@ -263,7 +263,6 @@ def bracket_width(t: T) -> None:
 def alt_symmetric(t: T) -> None:
     t.start()
     t.dropdown("shape", "rectangle")
-    t.find_page()                               # the style row appeared and moved the page
     t.draw([(400, 240), (500, 300)], mods=("alt",), step=5)
     t.save()
     d = t.doc()

@@ -325,7 +325,8 @@ image.flying-icon.TR {
 }
 
 /* AdwToolbarView tightens stacked top bars. The header bar must not shrink when the row appears: the tool strip stays
-   in place. */
+   in place. The values copy libadwaita's default header bar metrics: check them after a libadwaita
+   update. */
 #toolbarView > .top-bar .collapse-spacing {
   padding-top: 0;
   padding-bottom: 0;
@@ -350,6 +351,15 @@ image.flying-icon.TR {
 
 #shapeStyleRow .shape-style-group {
   margin: 0 6px;
+}
+
+/* The "⋯" menu: the groups that did not fit, one per entry, the title in a column */
+#shapeStyleRow popover.shape-style-menu > contents {
+  padding: 8px 10px;
+}
+
+#shapeStyleRow popover.shape-style-menu .shape-style-group {
+  margin: 0;
 }
 
 #shapeStyleRow separator.shape-style-separator {

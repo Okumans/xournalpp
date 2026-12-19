@@ -59,7 +59,9 @@ Compared with the upstream `master` branch, this fork currently includes:
   they drop every shape, and saving the file there deletes the shapes for good.
   File → Export as… with the "Xournal++ legacy (shapes as strokes)" format
   writes a version 6 file with every shape flattened to a stroke, for sharing
-  with older versions. The pen and
+  with older versions. A style row under the header bar edits the selected
+  shapes or the Shape tool's next shape: stroke and fill colour, width, line
+  style, corners, arrow heads, opacity and stacking order. The pen and
   highlighter no longer have rectangle, ellipse, arrow or ruler drawing modes.
 - Rich-text formatting for selected parts of a text object, including
   independent font size, bold, italic, underline, strikethrough, superscript,

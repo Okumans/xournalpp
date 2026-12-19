@@ -38,6 +38,12 @@ Changes of the Okumans/xournalpp fork:
   as... > "Xournal++ legacy (shapes as strokes)"
 * Added "Xournal++ legacy (shapes as strokes)" to Export as..., which writes a
   format version 6 `.xopp` file with every shape flattened to a stroke
+* Added a style row under the header bar for selected shapes and the Shape
+  tool: stroke, fill, width, line style, corners, arrow heads, opacity and
+  order. In a narrow window the groups that do not fit move into a "⋯" menu.
+  The page keeps its place on screen when the row appears or disappears
+* The legacy export keeps a shape's opacity only for its fill: the fill's alpha
+  takes it, and the outline is drawn opaque
 * The eraser deletes a whole shape instead of cutting it into strokes
 * Breaking: the pen and highlighter no longer have the rectangle, ellipse,
   arrow, double arrow and ruler drawing modes. Use the Shape tool instead.

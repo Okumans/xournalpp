@@ -13,17 +13,13 @@ def near(a: float, b: float, tol: float) -> bool:
 
 
 def shape_tool(t: T, kind: str) -> None:
-    """Select the Shape tool with `kind`: bare keys R/O/A, or the Shape button's dropdown.
-
-    The Shape tool shows the style row under the header bar, which moves the page: locate it again."""
+    """Select the Shape tool with `kind`: bare keys R/O/A, or the Shape button's dropdown."""
     keys = {"rectangle": "r", "ellipse": "o", "arrow": "a"}
     if kind in keys:
         t.key(keys[kind])
         t.settle(timeout=2, quiet=0.12)
     else:
         t.dropdown("shape", kind)
-    t.settle(timeout=2, quiet=0.2)
-    t.find_page()
 
 
 def shape_case(t: T, kind: str, drag: Sequence[tuple[float, float]], mods: Sequence[str] = ()) -> Doc:
@@ -304,7 +300,6 @@ def toolbar_combo(t: T) -> None:
     t.snap("shape-button-initial")
     t.dropdown("shape", "diamond")              # Diamond from the Shape button's popover
     t.check(t.tool_active("shape"), "picking a kind from the popover checks the Shape button")
-    t.find_page()                               # the style row appeared and moved the page
     t.draw([(300, 200), (500, 300)], step=5)
     t.key("p")                                  # leave the tool: the button keeps the diamond icon, unchecked
     t.settle(timeout=2, quiet=0.12)
@@ -320,8 +315,7 @@ def toolbar_combo(t: T) -> None:
     t.check(frame_diff(diamond, double) > 20, "the icon follows a kind picked from the command palette",
             f"diff={frame_diff(diamond, double)}")
     t.tb("shape")                               # the button itself selects the Shape tool with the current kind
-    t.settle(timeout=2, quiet=0.2)
-    t.find_page()
+    t.settle(timeout=2, quiet=0.12)
     t.draw([(300, 350), (500, 420)], step=5)
     t.save()
     d = t.doc()
@@ -363,8 +357,7 @@ def custom_layout_gets_shape(t: T) -> None:
     t.key("p")
     t.settle(timeout=2, quiet=0.12)
     t.tb("shape")                               # the inserted SHAPE button selects the Shape tool: an ellipse
-    t.settle(timeout=2, quiet=0.2)
-    t.find_page()
+    t.settle(timeout=2, quiet=0.12)
     t.check(t.tool_active("shape"), "the Shape button the layout got is checked once clicked")
     t.draw([(300, 150), (500, 250)], step=5)
     t.save()

@@ -110,6 +110,17 @@ public:
 
     void ensureRectIsVisible(int x, int y, int width, int height);
 
+    /**
+     * A bar above the canvas appeared (`delta` > 0: its height) or disappeared (`delta` < 0). At the next canvas
+     * allocation that changes the height, the vertical scroll and the centering absorb it, so the pages keep their
+     * screen position (Layout::setTopInset keeps the room to scroll). The scroll is clamped to its range: when the bar
+     * disappears with the view at the top, the pages move up. Expires if no such allocation follows soon.
+     */
+    void compensateTopInset(int delta);
+
+    /// The canvas widget's size_allocate: recomputes the centering and applies a pending top-inset compensation
+    void allocateCanvas(int width, int height);
+
     void setSelection(EditSelection* selection);
     void syncSelectionEditTools();
     EditSelection* getSelection() const;
@@ -271,6 +282,16 @@ private:
      */
     int preloadDirection = 1;
     std::optional<Range> lastSelectionPaintBounds;
+
+    /// See compensateTopInset()
+    struct PendingTopInset {
+        int delta;
+        gint64 deadlineUs;
+    };
+    std::optional<PendingTopInset> pendingTopInset;
+    /// The inset passed to the Layout: the height of the bars above the canvas that appeared since the start
+    int topInset = 0;
+    int lastCanvasHeight = -1;
 
     friend class Layout;
 };

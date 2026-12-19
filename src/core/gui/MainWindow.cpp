@@ -263,6 +263,12 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
     shapeStyleBar = std::make_unique<xoj::shapestyle::ShapeStyleBar>(
             GTK_REVEALER(get("shapeStyleRevealer")), GTK_BOX(get("shapeStyleSlot")), control->getShapeStyleController(),
             [control]() -> const Palette& { return control->getPalette(); });
+    // The page keeps its screen position while the row comes and goes
+    shapeStyleBar->setTopInsetListener([this](int delta) {
+        if (this->xournal) {
+            this->xournal->compensateTopInset(delta);
+        }
+    });
 
     // Keys that reach the window unhandled while a toolbar button has focus: Esc hands the keyboard back to the
     // canvas, and the bare tool keys (P, R, 1-0, [ ] ...) work as if the canvas had focus.
