@@ -1455,6 +1455,8 @@ void Control::toolLineStyleChanged() {
     this->actionDB->setActionState(Action::TOOL_PEN_LINE_STYLE, style ? style->c_str() : "none");
 }
 
+void Control::toolShapeSettingsChanged() {}
+
 void Control::eraserTypeChanged() {
     this->actionDB->setActionState(Action::TOOL_ERASER_TYPE, this->toolHandler->getEraserType());
 }

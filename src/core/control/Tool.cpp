@@ -18,7 +18,9 @@ Tool::Tool(const Tool& t):
         capabilities{t.capabilities},
         shapeKind{t.shapeKind},
         shapeCorners{t.shapeCorners},
-        shapeFillColor{t.shapeFillColor} {
+        shapeFillColor{t.shapeFillColor},
+        shapeHeadStyle{t.shapeHeadStyle},
+        shapeOpacity{t.shapeOpacity} {
     setColor(t.getColor());
 }
 

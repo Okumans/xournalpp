@@ -39,6 +39,8 @@ public:
     void toolLineStyleChanged() override {}
     void eraserTypeChanged() override {}
     void toolChanged() override {}
+    void toolShapeSettingsChanged() override { shapeSettingsChanges++; }
+    int shapeSettingsChanges = 0;
 };
 
 auto makeTmpDir() -> fs::path {
@@ -287,4 +289,135 @@ TEST(ShapeTool, ColourIsIndependentOfPen) {
     tools.setColor(Color(0xff123456U), true);
     EXPECT_EQ(tools.getTool(TOOL_PEN).getColor(), penBefore);
     EXPECT_EQ(tools.getTool(TOOL_SHAPE).getColor(), Color(0xff123456U));
+}
+
+TEST(ShapeTool, HeadStyleAppliesToTheKindsHeads) {
+    Settings settings{fs::path{}};
+    StubToolListener listener;
+    ToolHandler tools(&listener, &settings);
+    tools.selectTool(TOOL_SHAPE);
+
+    tools.setShapeKind(ShapeToolKind::Arrow);
+    tools.setShapeHeadStyle(ArrowHead::Triangle);
+    EXPECT_EQ(tools.getShapeHeadStyle(), ArrowHead::Triangle);
+    ShapeStyle style = tools.currentShapeStyle();
+    EXPECT_EQ(style.startHead, ArrowHead::None);
+    EXPECT_EQ(style.endHead, ArrowHead::Triangle);
+
+    tools.setShapeKind(ShapeToolKind::DoubleArrow);
+    tools.setShapeHeadStyle(ArrowHead::Dot);
+    style = tools.currentShapeStyle();
+    EXPECT_EQ(style.startHead, ArrowHead::Dot);
+    EXPECT_EQ(style.endHead, ArrowHead::Dot);
+
+    tools.setShapeKind(ShapeToolKind::Line);
+    tools.setShapeHeadStyle(ArrowHead::Bar);
+    style = tools.currentShapeStyle();
+    EXPECT_EQ(style.startHead, ArrowHead::None);
+    EXPECT_EQ(style.endHead, ArrowHead::None);
+}
+
+TEST(ShapeTool, OpacityGoesIntoTheStyle) {
+    Settings settings{fs::path{}};
+    StubToolListener listener;
+    ToolHandler tools(&listener, &settings);
+    tools.selectTool(TOOL_SHAPE);
+    EXPECT_EQ(tools.currentShapeStyle().opacity, 1.0);
+
+    tools.setShapeOpacity(0.3);
+    EXPECT_EQ(tools.getShapeOpacity(), 0.3);
+    EXPECT_EQ(tools.currentShapeStyle().opacity, 0.3);
+
+    tools.setShapeOpacity(4);
+    EXPECT_EQ(tools.currentShapeStyle().opacity, 1.0);
+    tools.setShapeOpacity(-2);
+    EXPECT_EQ(tools.currentShapeStyle().opacity, 0.0);
+}
+
+TEST(ShapeTool, HeadStyleAndOpacityPersist) {
+    const auto folder = makeTmpDir();
+    const auto path = folder / "settings.xml";
+    {
+        Settings settings(path);
+        StubToolListener listener;
+        ToolHandler tools(&listener, &settings);
+        tools.selectTool(TOOL_SHAPE);
+        tools.setShapeHeadStyle(ArrowHead::Bar);
+        tools.setShapeOpacity(0.4);
+        tools.saveState();
+        settings.save();
+    }
+    Settings loaded(path);
+    ASSERT_TRUE(loaded.load());
+    StubToolListener listener;
+    ToolHandler tools(&listener, &loaded);
+    tools.loadState();
+    EXPECT_EQ(tools.getShapeHeadStyle(), ArrowHead::Bar);
+    EXPECT_EQ(tools.getShapeOpacity(), 0.4);
+    EXPECT_EQ(listener.shapeSettingsChanges, 0);  // loading fires no event
+    fs::remove_all(folder);
+}
+
+TEST(ShapeTool, ShapeSettingChangesNotifyListener) {
+    Settings settings{fs::path{}};
+    StubToolListener listener;
+    ToolHandler tools(&listener, &settings);
+    tools.selectTool(TOOL_SHAPE);
+    listener.shapeSettingsChanges = 0;
+
+    tools.setShapeKind(ShapeToolKind::Diamond);
+    EXPECT_EQ(listener.shapeSettingsChanges, 1);
+    tools.setShapeKind(ShapeToolKind::Diamond);
+    EXPECT_EQ(listener.shapeSettingsChanges, 1);
+
+    tools.setShapeCorners(ShapeCorners::Sharp);
+    EXPECT_EQ(listener.shapeSettingsChanges, 2);
+    tools.setShapeCorners(ShapeCorners::Sharp);
+    EXPECT_EQ(listener.shapeSettingsChanges, 2);
+
+    tools.setShapeFillColor(Color(0xff00ff00U));
+    EXPECT_EQ(listener.shapeSettingsChanges, 3);
+    tools.setShapeFillColor(Color(0xff00ff00U));
+    EXPECT_EQ(listener.shapeSettingsChanges, 3);
+    tools.setShapeFillColor(std::nullopt);
+    EXPECT_EQ(listener.shapeSettingsChanges, 4);
+
+    tools.setShapeHeadStyle(ArrowHead::Dot);
+    EXPECT_EQ(listener.shapeSettingsChanges, 5);
+    tools.setShapeHeadStyle(ArrowHead::Dot);
+    EXPECT_EQ(listener.shapeSettingsChanges, 5);
+
+    tools.setShapeOpacity(0.5);
+    EXPECT_EQ(listener.shapeSettingsChanges, 6);
+    tools.setShapeOpacity(0.5);
+    EXPECT_EQ(listener.shapeSettingsChanges, 6);
+    tools.setShapeOpacity(9);  // clamps to 1: a change
+    EXPECT_EQ(listener.shapeSettingsChanges, 7);
+    tools.setShapeOpacity(1);  // already 1
+    EXPECT_EQ(listener.shapeSettingsChanges, 7);
+}
+
+TEST(ShapeTool, PenUnaffectedByShapeSettings) {
+    Settings settings{fs::path{}};
+    StubToolListener listener;
+    ToolHandler tools(&listener, &settings);
+    const Tool& pen = tools.getTool(TOOL_PEN);
+    const Color color = pen.getColor();
+    const ToolSize size = pen.getSize();
+    const int fill = pen.getFill();
+    const int fillAlpha = pen.getFillAlpha();
+    const LineStyle lineStyle = pen.getLineStyle();
+
+    tools.selectTool(TOOL_SHAPE);
+    tools.setShapeKind(ShapeToolKind::Arrow);
+    tools.setShapeCorners(ShapeCorners::Sharp);
+    tools.setShapeFillColor(Color(0xff00ff00U));
+    tools.setShapeHeadStyle(ArrowHead::Triangle);
+    tools.setShapeOpacity(0.2);
+
+    EXPECT_EQ(pen.getColor(), color);
+    EXPECT_EQ(pen.getSize(), size);
+    EXPECT_EQ(pen.getFill(), fill);
+    EXPECT_EQ(pen.getFillAlpha(), fillAlpha);
+    EXPECT_EQ(pen.getLineStyle(), lineStyle);
 }

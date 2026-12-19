@@ -59,6 +59,8 @@ public:
     virtual void toolLineStyleChanged() = 0;
     virtual void eraserTypeChanged() = 0;
     virtual void toolChanged() = 0;
+    /// A setting of the Shape tool changed (kind, corners, fill colour, head style or opacity)
+    virtual void toolShapeSettingsChanged() = 0;
 
     virtual ~ToolListener();
 };
@@ -236,6 +238,12 @@ public:
     /// fillAlpha)
     void setShapeFillColor(std::optional<Color> color);
     std::optional<Color> getShapeFillColor() const;
+    /// The head drawn wherever the current kind has a head
+    void setShapeHeadStyle(ArrowHead head);
+    ArrowHead getShapeHeadStyle() const;
+    /// Whole-shape opacity, clamped to [0, 1]
+    void setShapeOpacity(double opacity);
+    double getShapeOpacity() const;
 
     /**
      * @brief The style of the next shape drawn with the Shape tool: thickness, line style, fill (own fill colour or

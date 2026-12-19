@@ -74,6 +74,7 @@ public:
     void toolLineStyleChanged() override {}
     void eraserTypeChanged() override {}
     void toolChanged() override {}
+    void toolShapeSettingsChanged() override {}
 };
 
 class ShapeEditing: public ::testing::Test {

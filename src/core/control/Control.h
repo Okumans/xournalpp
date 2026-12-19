@@ -189,6 +189,7 @@ public:
     void toolSizeChanged() override;
     void toolFillChanged() override;
     void toolLineStyleChanged() override;
+    void toolShapeSettingsChanged() override;
     void eraserTypeChanged() override;
 
     void selectTool(ToolType type);

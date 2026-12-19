@@ -12,6 +12,7 @@
 #include "control/Tool.h"  // for Tool, Tool::toolSizes
 #include "control/settings/ButtonConfig.h"
 #include "control/settings/Settings.h"  // for SElement, Settings
+#include "model/ShapeTypes.h"           // for ArrowHead, clampShapeOpacity
 #include "model/StrokeStyle.h"          // for StrokeStyle
 #include "model/TextAlignment.h"
 #include "util/Assert.h"
@@ -241,17 +242,56 @@ auto ToolHandler::shapeTool() const -> Tool& {
     return getTool(TOOL_SHAPE);
 }
 
-void ToolHandler::setShapeKind(ShapeToolKind kind) { shapeTool().shapeKind = kind; }
+void ToolHandler::setShapeKind(ShapeToolKind kind) {
+    Tool& tool = shapeTool();
+    if (tool.shapeKind != kind) {
+        tool.shapeKind = kind;
+        stateChangeListener->toolShapeSettingsChanged();
+    }
+}
 
 auto ToolHandler::getShapeKind() const -> ShapeToolKind { return shapeTool().shapeKind; }
 
-void ToolHandler::setShapeCorners(ShapeCorners corners) { shapeTool().shapeCorners = corners; }
+void ToolHandler::setShapeCorners(ShapeCorners corners) {
+    Tool& tool = shapeTool();
+    if (tool.shapeCorners != corners) {
+        tool.shapeCorners = corners;
+        stateChangeListener->toolShapeSettingsChanged();
+    }
+}
 
 auto ToolHandler::getShapeCorners() const -> ShapeCorners { return shapeTool().shapeCorners; }
 
-void ToolHandler::setShapeFillColor(std::optional<Color> color) { shapeTool().shapeFillColor = color; }
+void ToolHandler::setShapeFillColor(std::optional<Color> color) {
+    Tool& tool = shapeTool();
+    if (tool.shapeFillColor != color) {
+        tool.shapeFillColor = color;
+        stateChangeListener->toolShapeSettingsChanged();
+    }
+}
 
 auto ToolHandler::getShapeFillColor() const -> std::optional<Color> { return shapeTool().shapeFillColor; }
+
+void ToolHandler::setShapeHeadStyle(ArrowHead head) {
+    Tool& tool = shapeTool();
+    if (tool.shapeHeadStyle != head) {
+        tool.shapeHeadStyle = head;
+        stateChangeListener->toolShapeSettingsChanged();
+    }
+}
+
+auto ToolHandler::getShapeHeadStyle() const -> ArrowHead { return shapeTool().shapeHeadStyle; }
+
+void ToolHandler::setShapeOpacity(double opacity) {
+    Tool& tool = shapeTool();
+    opacity = clampShapeOpacity(opacity);
+    if (tool.shapeOpacity != opacity) {
+        tool.shapeOpacity = opacity;
+        stateChangeListener->toolShapeSettingsChanged();
+    }
+}
+
+auto ToolHandler::getShapeOpacity() const -> double { return shapeTool().shapeOpacity; }
 
 auto ToolHandler::currentShapeStyle() const -> ShapeStyle {
     const Tool& tool = shapeTool();
@@ -268,8 +308,9 @@ auto ToolHandler::currentShapeStyle() const -> ShapeStyle {
         style.fill = fill;
     }
     style.corners = tool.shapeCorners;
-    style.startHead = kind.start;
-    style.endHead = kind.end;
+    style.startHead = kind.start == ArrowHead::None ? ArrowHead::None : tool.shapeHeadStyle;
+    style.endHead = kind.end == ArrowHead::None ? ArrowHead::None : tool.shapeHeadStyle;
+    style.opacity = tool.shapeOpacity;
     return style;
 }
 
@@ -280,6 +321,8 @@ void ToolHandler::setButtonShapeSettings(Button button, std::optional<ShapeToolK
     tool->shapeKind = kind.value_or(from.shapeKind);
     tool->shapeCorners = from.shapeCorners;
     tool->shapeFillColor = from.shapeFillColor;
+    tool->shapeHeadStyle = from.shapeHeadStyle;
+    tool->shapeOpacity = from.shapeOpacity;
     tool->setFill(from.getFill());
     tool->setFillAlpha(from.getFillAlpha());
 }
@@ -481,6 +524,8 @@ void ToolHandler::saveState() const {
             if (tool->shapeFillColor) {
                 st.setIntHex("shapeFillColor", int(uint32_t(*tool->shapeFillColor)));
             }
+            st.setString("shapeHeadStyle", std::string(toString(tool->shapeHeadStyle)));
+            st.setDouble("shapeOpacity", tool->shapeOpacity);
         }
     }
 
@@ -596,6 +641,12 @@ void ToolHandler::loadState() {
                 }
                 if (int iFill{}; st.getInt("shapeFillColor", iFill)) {
                     tool->shapeFillColor = Color(as_unsigned(iFill));
+                }
+                if (st.getString("shapeHeadStyle", str)) {
+                    tool->shapeHeadStyle = arrowHeadFromString(str).value_or(ArrowHead::Arrow);
+                }
+                if (double opacity{}; st.getDouble("shapeOpacity", opacity)) {
+                    tool->shapeOpacity = clampShapeOpacity(opacity);
                 }
             }
         }

@@ -80,6 +80,10 @@ private:
     ShapeCorners shapeCorners = ShapeCorners::Round;
     /// nullopt = fill in the tool colour; the alpha channel is ignored (the fill opacity is fillAlpha)
     std::optional<Color> shapeFillColor;
+    /// The head drawn wherever the current kind has a head
+    ArrowHead shapeHeadStyle = ArrowHead::Arrow;
+    /// Whole-shape opacity, in [0, 1]
+    double shapeOpacity = 1.0;
 
     friend class ToolHandler;
 };
