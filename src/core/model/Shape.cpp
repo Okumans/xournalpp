@@ -16,11 +16,16 @@
 #include "util/serializing/ObjectInputStream.h"     // for ObjectInputStream
 #include "util/serializing/ObjectOutputStream.h"    // for ObjectOutputStream
 
+#include "Font.h"  // for XojFont
+#include "Text.h"  // for Text
+
 using xoj::shape::Frame;
 using xoj::shape::OutlinePath;
 using P = xoj::util::Point<double>;
 
 Shape::Shape(): Element(ELEMENT_SHAPE) {}
+
+Shape::~Shape() = default;
 
 Shape::Shape(const Shape& other):
         Element(other),
@@ -29,7 +34,8 @@ Shape::Shape(const Shape& other):
         kind(other.kind),
         frame(other.frame),
         points(other.points),
-        style(other.style) {}
+        style(other.style),
+        label(other.label ? other.label->cloneText() : nullptr) {}
 
 auto Shape::makeClosed(ShapeKind kind, const Frame& frame, Color color, const ShapeStyle& style)
         -> std::unique_ptr<Shape> {
@@ -63,6 +69,7 @@ void Shape::invalidate() {
         std::lock_guard<std::mutex> lock(outlineMutex);
         outline.reset();
     }
+    placeLabel();
     sizeCalculated.store(false, std::memory_order_release);
 }
 
@@ -76,6 +83,7 @@ auto Shape::getFrame() const -> const Frame& { return frame; }
 void Shape::setFrame(const Frame& f) {
     xoj_assert(isClosed());
     frame = f;
+    growToFitLabel();
     invalidate();
 }
 
@@ -93,6 +101,59 @@ void Shape::setStyle(const ShapeStyle& s) {
 }
 
 void Shape::setColor(Color color) { Element::setColor(color); }
+
+auto Shape::getLabel() const -> const Text* { return label.get(); }
+
+void Shape::setLabel(std::unique_ptr<Text> newLabel) {
+    if (!newLabel || newLabel->getText().empty()) {
+        label.reset();
+    } else {
+        label = std::move(newLabel);
+        label->setInEditing(false);
+        growToFitLabel();
+    }
+    invalidate();
+}
+
+void Shape::setLabelInEditing(bool editing) { labelInEditing = editing; }
+bool Shape::isLabelInEditing() const { return labelInEditing; }
+
+auto Shape::getLabelBox() const -> xoj::shape::LabelBox {
+    if (isClosed()) {
+        return xoj::shape::closedLabelBox(kind, frame);
+    }
+    const auto outlinePtr = getOutline();
+    return outlinePtr->empty() ? xoj::shape::LabelBox{{}, xoj::shape::LINEAR_LABEL_MAX_WIDTH, 0} :
+                                 xoj::shape::linearLabelBox(outlinePtr->front());
+}
+
+void Shape::growToFitLabel() {
+    if (!label || !isClosed()) {
+        return;
+    }
+    const double wrap = xoj::shape::closedLabelBox(kind, frame).wrapWidth;
+    if (label->getWrap() != wrap) {
+        label->setWrap(wrap);
+    }
+    const double needed = xoj::shape::heightToFit(kind, label->getNaturalSize().height);
+    if (frame.height < needed) {
+        frame.height = needed;
+    }
+}
+
+void Shape::placeLabel() {
+    if (!label) {
+        return;
+    }
+    const auto box = getLabelBox();
+    if (label->getWrap() != box.wrapWidth) {
+        label->setWrap(box.wrapWidth);
+    }
+    const double textHeight = label->getNaturalSize().height;
+    label->setTransformation(xoj::util::Matrix::TRANSLATION(box.centre.x, box.centre.y)
+                                     .rotate(box.angle)
+                                     .translate(-box.wrapWidth / 2.0, -textHeight / 2.0));
+}
 
 auto Shape::getOutline() const -> OutlinePtr {
     std::lock_guard<std::mutex> lock(outlineMutex);
@@ -166,6 +227,7 @@ void Shape::scale(double x0, double y0, double fx, double fy, double rotation, b
             std::swap(corners[2], corners[3]);
         }
         frame = xoj::shape::fitFrame(corners);
+        growToFitLabel();
     } else {
         for (auto& p: points) {
             p = matrix * p;
@@ -225,6 +287,11 @@ void Shape::serialize(ObjectOutputStream& out) const {
     out.writeInt(static_cast<int>(style.endHead));
     out.writeDouble(style.opacity);
 
+    out.writeInt(label ? 1 : 0);
+    if (label) {
+        label->serialize(out);
+    }
+
     out.endObject();
 }
 
@@ -278,7 +345,24 @@ void Shape::readSerialized(ObjectInputStream& in) {
     style.endHead = readHead(defaults.endHead);
     style.opacity = clampShapeOpacity(in.readDouble());
 
+    label.reset();
+    if (in.readInt() != 0) {
+        auto text = std::make_unique<Text>();
+        text->readSerialized(in);
+        // The label is only a look: fall back to the defaults for a font that can not be used
+        const XojFont fallback = Text().getFont();
+        const XojFont& font = text->getFont();
+        if (font.getName().empty() || !std::isfinite(font.getSize()) || font.getSize() <= 0) {
+            text->setFont(fallback);
+        }
+        text->setInEditing(false);
+        if (!text->getText().empty()) {
+            label = std::move(text);
+        }
+    }
+
     in.endObject();
+    // The position is derived from the geometry, never trusted from the stream
     invalidate();
 }
 
@@ -305,4 +389,8 @@ void Shape::calcSize() const {
     Element::snappedBounds = xoj::util::Rectangle<double>(minX, minY, maxX - minX, maxY - minY);
     Element::boundingBox = xoj::util::Rectangle<double>(minX - half, minY - half, maxX - minX + style.width,
                                                         maxY - minY + style.width);
+    if (label) {
+        // The text can stick out of the outline (a long word, a label on a line)
+        Element::boundingBox.unite(label->getBoundingBox());
+    }
 }

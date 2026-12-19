@@ -1,14 +1,20 @@
 #include "ShapeView.h"
 
-#include <cstddef>  // for size_t
-#include <vector>   // for vector
+#include <algorithm>  // for min, max
+#include <cstddef>    // for size_t
+#include <vector>     // for vector
 
 #include <cairo.h>  // for cairo_t
 
-#include "model/Shape.h"          // for Shape
-#include "model/ShapeGeometry.h"  // for OutlinePath
-#include "util/Color.h"           // for cairo_set_source_rgbi
-#include "util/Util.h"            // for cairo_set_dash_from_vector
+#include "model/Shape.h"             // for Shape
+#include "model/ShapeGeometry.h"     // for OutlinePath
+#include "model/ShapeLabelLayout.h"  // for LINEAR_LABEL_GAP
+#include "model/Text.h"              // for Text
+#include "util/Color.h"              // for cairo_set_source_rgbi
+#include "util/Rectangle.h"          // for Rectangle
+#include "util/Util.h"               // for cairo_set_dash_from_vector
+
+#include "TextView.h"  // for TextView
 
 using namespace xoj::view;
 
@@ -27,6 +33,15 @@ static void pathToCairo(cairo_t* cr, const xoj::shape::OutlinePath& path) {
     if (path.closed && !first) {
         cairo_close_path(cr);
     }
+}
+
+/// Clips to everything but `hole`, inside `outer`
+static void clipAround(cairo_t* cr, const xoj::util::Rectangle<double>& outer,
+                       const xoj::util::Rectangle<double>& hole) {
+    cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
+    cairo_rectangle(cr, outer.x, outer.y, outer.width, outer.height);
+    cairo_rectangle(cr, hole.x, hole.y, hole.width, hole.height);
+    cairo_clip(cr);
 }
 
 void ShapeView::draw(const Context& ctx) const {
@@ -69,6 +84,25 @@ void ShapeView::draw(const Context& ctx) const {
         }
     }
 
+    // A linear shape's line stops short of its label
+    const Text* label = s->getLabel();
+    bool cutBody = false;
+    xoj::util::Rectangle<double> bodyArea, labelHole;
+    if (label && !s->isClosed()) {
+        const auto& box = label->getBoundingBox();
+        labelHole = xoj::util::Rectangle<double>(
+                box.x - xoj::shape::LINEAR_LABEL_GAP, box.y - xoj::shape::LINEAR_LABEL_GAP,
+                box.width + 2 * xoj::shape::LINEAR_LABEL_GAP, box.height + 2 * xoj::shape::LINEAR_LABEL_GAP);
+        bodyArea = labelHole;
+        for (const auto& p: outline->front().pts) {
+            bodyArea.unite(xoj::util::Rectangle<double>(p.x, p.y, 0, 0));
+        }
+        const double margin = style.width + 2;
+        bodyArea = xoj::util::Rectangle<double>(bodyArea.x - margin, bodyArea.y - margin, bodyArea.width + 2 * margin,
+                                                bodyArea.height + 2 * margin);
+        cutBody = true;
+    }
+
     setColor(s->getColor(), 1.0);
     for (size_t i = 0; i < outline->size(); ++i) {
         const auto& path = (*outline)[i];
@@ -89,8 +123,23 @@ void ShapeView::draw(const Context& ctx) const {
         } else {
             Util::cairo_set_dash_from_vector(cr, style.lineStyle.getDashes(), 0.0);
         }
-        pathToCairo(cr, path);
-        cairo_stroke(cr);
+        if (cutBody && i == 0) {
+            cairo_save(cr);
+            clipAround(cr, bodyArea, labelHole);  // consumes the current path: build the body afterwards
+            pathToCairo(cr, path);
+            cairo_stroke(cr);
+            cairo_restore(cr);
+        } else {
+            pathToCairo(cr, path);
+            cairo_stroke(cr);
+        }
+    }
+
+    if (label && !s->isLabelInEditing()) {
+        // The group above already carries the audio fade and the opacity
+        auto labelCtx = ctx;
+        labelCtx.fadeOutNonAudio = xoj::view::NORMAL_NON_AUDIO;
+        TextView(label).draw(labelCtx);
     }
 
     if (translucent || hasOpacity) {

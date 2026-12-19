@@ -7,7 +7,11 @@
 #include <glib.h>  // for GString
 #include <gtest/gtest.h>
 
+#include "model/Font.h"
 #include "model/Shape.h"
+#include "model/ShapeLabelLayout.h"
+#include "model/Text.h"
+#include "model/TextAlignment.h"
 #include "util/serializing/BinObjectEncoding.h"
 #include "util/serializing/InputStreamException.h"
 #include "util/serializing/ObjectInputStream.h"
@@ -216,10 +220,12 @@ std::string corruptedShapeBytes(int kind, int corners, int startHead, int endHea
     EXPECT_NE(idPos, std::string::npos);
     const auto put = [&](size_t pos, int value) { std::memcpy(&bytes[pos], &value, sizeof(int)); };
     put(idPos + sizeof(id) + 2, kind);
-    put(bytes.size() - 28, corners);
-    put(bytes.size() - 22, startHead);
-    put(bytes.size() - 16, endHead);
-    std::memcpy(&bytes[bytes.size() - 10], &opacity, sizeof(double));
+    // The label flag ("_i" + 4 bytes) sits between the opacity and the end of the object
+    constexpr size_t labelFlag = 6;
+    put(bytes.size() - labelFlag - 28, corners);
+    put(bytes.size() - labelFlag - 22, startHead);
+    put(bytes.size() - labelFlag - 16, endHead);
+    std::memcpy(&bytes[bytes.size() - labelFlag - 10], &opacity, sizeof(double));
     return bytes;
 }
 
@@ -279,4 +285,169 @@ TEST(Shape, SettersInvalidateOutline) {
     auto after = (*s->getOutline())[0].pts[0];
     EXPECT_NE(before.x, after.x);
     EXPECT_NEAR(s->getBoundingBox().x, 179, 1e-9);
+}
+
+namespace {
+std::unique_ptr<Text> makeLabel(const std::string& text, double fontSize = 12) {
+    auto t = std::make_unique<Text>();
+    t->setFont(XojFont("Sans", fontSize));
+    t->setAlignment(TextAlignment::CENTER);
+    t->setColor(Color(0x000000U));
+    t->setText(text);
+    return t;
+}
+
+double rotationOf(const Text& t) { return std::atan2(t.getTransformation().yx, t.getTransformation().xx); }
+}  // namespace
+
+TEST(Shape, LabelGrowsBoxNeverShrinks) {
+    auto s = Shape::makeClosed(ShapeKind::Rectangle, {{100, 50}, 80, 20, 0}, Color(0xff0000U), styleOfWidth(2));
+    EXPECT_EQ(s->getLabel(), nullptr);
+    s->setLabel(makeLabel("one\ntwo\nthree"));
+    ASSERT_NE(s->getLabel(), nullptr);
+
+    const double textH = s->getLabel()->getNaturalSize().height;
+    EXPECT_GT(textH, 30);  // three lines
+    EXPECT_NEAR(s->getFrame().height, heightToFit(ShapeKind::Rectangle, textH), 1e-6);
+    EXPECT_GT(s->getFrame().height, 20);
+    EXPECT_DOUBLE_EQ(s->getFrame().centre.y, 50);  // grows about the centre
+    EXPECT_DOUBLE_EQ(s->getFrame().width, 80);
+    EXPECT_NEAR(s->getLabel()->getWrap(), 80 - 2 * LABEL_PADDING, 1e-9);
+
+    const double grown = s->getFrame().height;
+    s->setLabel(nullptr);
+    EXPECT_EQ(s->getLabel(), nullptr);
+    EXPECT_DOUBLE_EQ(s->getFrame().height, grown);
+
+    // An empty text is no label either
+    s->setLabel(makeLabel(""));
+    EXPECT_EQ(s->getLabel(), nullptr);
+}
+
+TEST(Shape, LabelDoesNotGrowAShapeItFitsIn) {
+    auto s = Shape::makeClosed(ShapeKind::Ellipse, {{100, 50}, 200, 120, 0}, Color(0xff0000U), styleOfWidth(2));
+    s->setLabel(makeLabel("hello"));
+    EXPECT_DOUBLE_EQ(s->getFrame().height, 120);
+    EXPECT_NEAR(s->getLabel()->getWrap(), 200 / std::sqrt(2.0), 1e-9);
+}
+
+TEST(Shape, LabelStaysCentredWhenMovedAndShapeFramesAreResized) {
+    auto s = Shape::makeClosed(ShapeKind::Rectangle, {{100, 50}, 80, 40, 0}, Color(0xff0000U), styleOfWidth(2));
+    s->setLabel(makeLabel("hi"));
+    auto centreOf = [](const Shape& sh) {
+        const auto& t = *sh.getLabel();
+        return t.getTransformation() * P(t.getWrap() / 2, t.getNaturalSize().height / 2);
+    };
+    EXPECT_NEAR(centreOf(*s).x, 100, 1e-6);
+    EXPECT_NEAR(centreOf(*s).y, 50, 1e-6);
+    s->move(10, -5);
+    EXPECT_NEAR(centreOf(*s).x, 110, 1e-6);
+    EXPECT_NEAR(centreOf(*s).y, 45, 1e-6);
+    s->setFrame({{20, 30}, 60, 40, 0});
+    EXPECT_NEAR(centreOf(*s).x, 20, 1e-6);
+    EXPECT_NEAR(centreOf(*s).y, 30, 1e-6);
+    EXPECT_NEAR(s->getLabel()->getWrap(), 48, 1e-9);
+}
+
+TEST(Shape, LabelFollowsRotateAndScale) {
+    auto s = Shape::makeClosed(ShapeKind::Rectangle, {{100, 50}, 80, 40, 0}, Color(0xff0000U), styleOfWidth(2));
+    s->setLabel(makeLabel("hello world", 14));
+    EXPECT_NEAR(rotationOf(*s->getLabel()), 0, 1e-9);
+    EXPECT_NEAR(s->getLabelBox().angle, 0, 1e-9);
+
+    s->rotate(100, 50, PI / 2);
+    EXPECT_NEAR(s->getLabelBox().angle, PI / 2, 1e-9);
+    EXPECT_NEAR(rotationOf(*s->getLabel()), PI / 2, 1e-9);
+    EXPECT_DOUBLE_EQ(s->getLabel()->getFontSize(), 14);
+
+    auto u = Shape::makeClosed(ShapeKind::Rectangle, {{100, 50}, 80, 40, 0}, Color(0xff0000U), styleOfWidth(2));
+    u->setLabel(makeLabel("hello world", 14));
+    const double w0 = u->getLabel()->getWrap();
+    u->scale(100, 50, 2, 1, 0, false);
+    EXPECT_NEAR(u->getFrame().width, 160, 1e-6);
+    EXPECT_GT(u->getLabel()->getWrap(), w0);
+    EXPECT_NEAR(u->getLabel()->getWrap(), 160 - 2 * LABEL_PADDING, 1e-9);
+    EXPECT_DOUBLE_EQ(u->getLabel()->getFontSize(), 14);
+}
+
+TEST(Shape, LabelOfALinearShapeSitsAtTheMidpointAndStaysUpright) {
+    auto s = Shape::makeLinear(ShapeKind::Arrow, {{0, 0}, {100, 0}, {100, 100}}, Color(0xff0000U), ShapeStyle{});
+    s->setLabel(makeLabel("go"));
+    const auto box = s->getLabelBox();
+    EXPECT_NEAR(box.centre.x, 100, 1e-6);
+    EXPECT_NEAR(box.centre.y, 0, 1e-6);
+    EXPECT_DOUBLE_EQ(s->getLabel()->getWrap(), LINEAR_LABEL_MAX_WIDTH);
+
+    s->rotate(0, 0, PI / 2);
+    EXPECT_NEAR(s->getLabelBox().centre.x, 0, 1e-6);
+    EXPECT_NEAR(s->getLabelBox().centre.y, 100, 1e-6);
+    EXPECT_NEAR(rotationOf(*s->getLabel()), 0, 1e-9);  // the text does not turn with a line
+
+    const auto before = s->getBoundingBox();
+    s->move(50, 0);
+    EXPECT_NEAR(s->getBoundingBox().x, before.x + 50, 1e-6);
+}
+
+TEST(Shape, LabelWidensTheBoundingBox) {
+    auto s = Shape::makeClosed(ShapeKind::Rectangle, {{100, 50}, 40, 20, 0}, Color(0xff0000U), styleOfWidth(2));
+    auto b = s->getBoundingBox();
+    s->setLabel(makeLabel("a very long unbreakablewordthatdoesnotfit"));
+    auto grown = s->getBoundingBox();
+    EXPECT_LE(grown.x, b.x);
+    EXPECT_GE(grown.width, b.width);
+    EXPECT_GE(grown.height, b.height);
+}
+
+TEST(Shape, LabelSurvivesCloneAndSerialize) {
+    auto s = Shape::makeClosed(ShapeKind::Diamond, {{100, 50}, 120, 60, 0.3}, Color(0xff0000U), styleOfWidth(2));
+    auto label = makeLabel("kept");
+    label->setColor(Color(0x336699U));
+    s->setLabel(std::move(label));
+
+    auto c = s->clone();
+    auto* cs = static_cast<Shape*>(c.get());
+    ASSERT_NE(cs->getLabel(), nullptr);
+    EXPECT_NE(cs->getLabel(), s->getLabel());  // deep copy
+    EXPECT_EQ(cs->getLabel()->getText(), "kept");
+    EXPECT_EQ(cs->getLabel()->getColor(), Color(0x336699U));
+    EXPECT_NEAR(cs->getLabel()->getWrap(), 60, 1e-9);
+    EXPECT_TRUE(cs->getLabel()->getTransformation() == s->getLabel()->getTransformation());
+    // Changing the copy leaves the original alone
+    cs->setLabel(nullptr);
+    EXPECT_NE(s->getLabel(), nullptr);
+
+    Shape copy(*s);
+    ASSERT_NE(copy.getLabel(), nullptr);
+    EXPECT_EQ(copy.getLabel()->getText(), "kept");
+
+    auto r = roundTrip(*s);
+    ASSERT_NE(r->getLabel(), nullptr);
+    EXPECT_EQ(r->getLabel()->getText(), "kept");
+    EXPECT_EQ(r->getLabel()->getColor(), Color(0x336699U));
+    EXPECT_EQ(r->getLabel()->getFontSize(), s->getLabel()->getFontSize());
+    EXPECT_EQ(r->getLabel()->getAlign(), TextAlignment::CENTER);
+    EXPECT_NEAR(r->getLabel()->getWrap(), 60, 1e-9);
+    EXPECT_NEAR(rotationOf(*r->getLabel()), 0.3, 1e-9);
+    EXPECT_DOUBLE_EQ(r->getFrame().height, s->getFrame().height);
+
+    auto none = roundTrip(*Shape::makeLinear(ShapeKind::Line, {{0, 0}, {5, 5}}, Color(0xff0000U), ShapeStyle{}));
+    EXPECT_EQ(none->getLabel(), nullptr);
+}
+
+TEST(Shape, LabelKeepsStyleRunsThroughCloneAndSerialize) {
+    auto s = Shape::makeClosed(ShapeKind::Rectangle, {{100, 50}, 120, 60, 0}, Color(0xff0000U), styleOfWidth(2));
+    auto label = makeLabel("bold plain");
+    label->setBold(0, 4, true);
+    ASSERT_EQ(label->getStyleRuns().size(), 1u);
+    s->setLabel(std::move(label));
+    EXPECT_EQ(static_cast<Shape*>(s->clone().get())->getLabel()->getStyleRuns().size(), 1u);
+    EXPECT_EQ(roundTrip(*s)->getLabel()->getStyleRuns().size(), 1u);
+}
+
+TEST(Shape, LabelEditingFlag) {
+    auto s = rect();
+    EXPECT_FALSE(s->isLabelInEditing());
+    s->setLabelInEditing(true);
+    EXPECT_TRUE(s->isLabelInEditing());
+    EXPECT_FALSE(Shape(*s).isLabelInEditing());
 }
