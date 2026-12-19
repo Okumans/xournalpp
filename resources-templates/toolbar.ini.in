@@ -7,6 +7,9 @@
 #   toolbarTop1: the tool strip in the header bar
 #   toolbarLeft1: the floating color palette over the left edge of the canvas
 # Any other toolbar* key is ignored (with a warning).
+# A layout may set toolbarVersion=2. Layouts without it predate the Shape tool: if they have a DRAW button but no
+# Shape button (SHAPE, SHAPE_RECTANGLE, ...), SHAPE is added in front of DRAW. Set toolbarVersion=2 to keep a layout
+# without Shape buttons.
 #
 # Available buttons:
 # File: NEW,OPEN,SAVE,SAVEPDF,PRINT

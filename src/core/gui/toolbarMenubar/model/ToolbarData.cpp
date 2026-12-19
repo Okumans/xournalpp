@@ -15,6 +15,13 @@
 
 using std::string;
 
+namespace {
+/// Key of a layout group: the version of the layout format the layout was written for.
+constexpr const char* LAYOUT_VERSION_KEY = "toolbarVersion";
+/// First layout version that knows the Shape tool: its layouts are used as they are
+constexpr int SHAPE_TOOL_LAYOUT_VERSION = 2;
+}  // namespace
+
 ToolbarData::ToolbarData(bool predefined): predefined(predefined) {}
 
 ToolbarData::ToolbarData(const ToolbarData& data) {
@@ -118,6 +125,9 @@ void ToolbarData::load(GKeyFile* config, const char* group, const Palette& color
         if (strcmp(keys[i], "name") == 0 || strncmp(keys[i], "name[", 5) == 0) {
             continue;
         }
+        if (strcmp(keys[i], LAYOUT_VERSION_KEY) == 0) {
+            continue;
+        }
 
         // Only the slots of TOOLBAR_DEFINITIONS exist; layouts written for the classic multi-slot chrome may still
         // define others (toolbarTop2, toolbarBottom1, ...). They are ignored.
@@ -145,7 +155,10 @@ void ToolbarData::load(GKeyFile* config, const char* group, const Palette& color
 
     g_strfreev(keys);
 
-    addShapeItem();
+    // Layouts written before the Shape tool have no version. The shipped layouts already list the Shape items.
+    if (!predefined && g_key_file_get_integer(config, group, LAYOUT_VERSION_KEY, nullptr) < SHAPE_TOOL_LAYOUT_VERSION) {
+        addShapeItem();
+    }
 
     if (!ignoredKeys.empty()) {
         g_warning("Toolbar layout \"%s\": ignoring unsupported toolbar slot(s) %s (only toolbarTop1 and toolbarLeft1 "
@@ -160,7 +173,16 @@ void ToolbarData::addShapeItem() {
         const auto& items = e.getItems();
         return std::any_of(items.begin(), items.end(), [&](const ToolbarItem& i) { return i.getName() == name; });
     };
-    if (std::any_of(contents.begin(), contents.end(), [&](const ToolbarEntry& e) { return hasItem(e, "SHAPE"); })) {
+    const auto hasShapeItem = [](const ToolbarEntry& e) {
+        const auto& items = e.getItems();
+        return std::any_of(items.begin(), items.end(), [](const ToolbarItem& i) {
+            const std::string& name = i.getName();
+            // Not SHAPE_RECOGNIZER: that one is a pen mode, older than the Shape tool
+            return name == "SHAPE" || name == "SHAPE_RECTANGLE" || name == "SHAPE_DIAMOND" || name == "SHAPE_ELLIPSE" ||
+                   name == "SHAPE_LINE" || name == "SHAPE_ARROW" || name == "SHAPE_DOUBLE_ARROW";
+        });
+    };
+    if (std::any_of(contents.begin(), contents.end(), hasShapeItem)) {
         return;
     }
     for (ToolbarEntry& e: contents) {

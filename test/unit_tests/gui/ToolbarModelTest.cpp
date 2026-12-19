@@ -96,6 +96,38 @@ TEST(ToolbarModel, layoutWithDrawGetsShapeBeforeIt) {
     fs::remove_all(path.parent_path());
 }
 
+TEST(ToolbarModel, shapeIsAddedOnlyToLayoutsFromBeforeTheShapeTool) {
+    const auto path = writeIni("[Keyboard]\ntoolbarTop1=PEN\n\n"
+                               "[Old]\ntoolbarTop1=PEN,DRAW\n\n"
+                               "[OldWithRecognizer]\ntoolbarTop1=PEN,DRAW,SHAPE_RECOGNIZER\n\n"
+                               "[OldWithKind]\ntoolbarTop1=DRAW,SHAPE_LINE\n\n"
+                               "[Current]\ntoolbarVersion=2\ntoolbarTop1=PEN,DRAW\n\n"
+                               "[Future]\ntoolbarVersion=3\ntoolbarTop1=PEN,DRAW\n");
+    LogCapture log;
+    Palette palette(fs::path{});
+    ToolbarModel model;
+    ASSERT_TRUE(model.parse(path, false, palette));
+    EXPECT_EQ(items(model, "Old"), (std::vector<std::string>{"PEN", "SHAPE", "DRAW"}));
+    EXPECT_EQ(items(model, "OldWithRecognizer"),
+              (std::vector<std::string>{"PEN", "SHAPE", "DRAW", "SHAPE_RECOGNIZER"}));
+    EXPECT_EQ(items(model, "OldWithKind"), (std::vector<std::string>{"DRAW", "SHAPE_LINE"}));
+    // Written for the Shape tool: a user who removed the Shape button keeps it removed
+    EXPECT_EQ(items(model, "Current"), (std::vector<std::string>{"PEN", "DRAW"}));
+    EXPECT_EQ(items(model, "Future"), (std::vector<std::string>{"PEN", "DRAW"}));
+    // The version key is not a toolbar slot
+    EXPECT_TRUE(log.warnings.empty());
+    fs::remove_all(path.parent_path());
+}
+
+TEST(ToolbarModel, predefinedLayoutsAreNotMigrated) {
+    const auto path = writeIni("[Keyboard]\ntoolbarTop1=PEN,DRAW\n");
+    Palette palette(fs::path{});
+    ToolbarModel model;
+    ASSERT_TRUE(model.parse(path, true, palette));
+    EXPECT_EQ(items(model, "Keyboard"), (std::vector<std::string>{"PEN", "DRAW"}));
+    fs::remove_all(path.parent_path());
+}
+
 TEST(ToolbarModel, oldShapeItemIdsAreMappedToTheShapeItems) {
     const auto path = writeIni("[Keyboard]\ntoolbarTop1=DRAW_RECTANGLE,DRAW_ELLIPSE,DRAW_CIRCLE,DRAW_ARROW,"
                                "DRAW_DOUBLE_ARROW,RULER,DRAW_SPLINE\n");
