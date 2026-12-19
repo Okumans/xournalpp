@@ -204,11 +204,60 @@ TEST(ShapeFileFormat, MissingIdGetsFreshId) {
 }
 
 TEST(ShapeFileFormat, LinearWithTooFewPointsSkipped) {
-    auto doc = load(writeXml("shapes-short.xopp",
-                             R"(<shape kind="line" color="#000000ff" width="1" heads="none none">5 5</shape>)"
-                             R"(<shape kind="line" color="#000000ff" width="1" heads="none none"></shape>)"));
+    auto doc = load(
+            writeXml("shapes-short.xopp",
+                     R"(<shape kind="line" color="#000000ff" width="1" heads="none none"><points>5 5</points></shape>)"
+                     R"(<shape kind="line" color="#000000ff" width="1" heads="none none"></shape>)"
+                     R"(<shape kind="line" color="#000000ff" width="1" heads="none none">5 5 20 20</shape>)"));
     ASSERT_TRUE(doc);
     EXPECT_EQ(doc->getPage(0)->getLayersView()[0]->getElementsView().size(), 0U);
+}
+
+TEST(ShapeFileFormat, PointsAreAChildElementOfLinearShapes) {
+    std::vector<std::unique_ptr<Shape>> shapes;
+    shapes.push_back(Shape::makeLinear(ShapeKind::Line, {{10, 10}, {110, 60}}, Color(0x000000U), ShapeStyle{}));
+    shapes.push_back(Shape::makeClosed(ShapeKind::Rectangle, {{100, 120}, 80, 40, 0}, Color(0xff0000U), ShapeStyle{}));
+    auto doc = makeDoc(std::move(shapes));
+    SaveHandler saver;
+    auto path = tmpFile("shapes-points-child.xopp");
+    saver.prepareSave(doc.get(), path);
+    saver.saveTo(path);
+    std::string xml;
+    {
+        gzFile f = gzopen(path.string().c_str(), "rb");
+        ASSERT_TRUE(f);
+        char buf[4096];
+        int n;
+        while ((n = gzread(f, buf, sizeof(buf))) > 0) {
+            xml.append(buf, static_cast<size_t>(n));
+        }
+        gzclose(f);
+    }
+    EXPECT_NE(xml.find("<points>10 10 110 60</points>\n</shape>"), std::string::npos) << xml;
+    // Closed shapes have no children
+    EXPECT_NE(xml.find("kind=\"rectangle\""), std::string::npos);
+    EXPECT_EQ(xml.find("<points>", xml.find("<points>") + 1), std::string::npos);
+}
+
+TEST(ShapeFileFormat, UnknownChildOfShapeIsIgnored) {
+    std::vector<std::string> errors;
+    LoadHandler handler(&errors);
+    auto doc = handler.loadDocument(
+            writeXml("shapes-extra-child.xopp",
+                     R"(<shape kind="arrow" color="#000000ff" width="1" heads="none arrow">)"
+                     R"(<label font="Sans" size="12">hello <b>there</b></label>)"
+                     R"(<points>10 10 110 60</points>)"
+                     R"(</shape>)"
+                     R"(<shape kind="rectangle" color="#000000ff" width="1" x="50" y="50" w="20" h="10" angle="0">)"
+                     R"(<future a="1"/></shape>)"));
+    ASSERT_TRUE(doc);
+    auto shapes = shapesOf(*doc);
+    ASSERT_EQ(shapes.size(), 2U);
+    ASSERT_EQ(shapes[0]->getPoints().size(), 2U);
+    EXPECT_EQ(shapes[0]->getPoints()[1].x, 110);
+    EXPECT_EQ(shapes[0]->getStyle().endHead, ArrowHead::Arrow);
+    EXPECT_EQ(shapes[1]->getKind(), ShapeKind::Rectangle);
+    EXPECT_TRUE(errors.empty()) << errors.front();
 }
 
 TEST(ShapeFileFormat, XojExportDoesNotCrashOnShapes) {

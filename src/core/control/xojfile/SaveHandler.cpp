@@ -203,20 +203,18 @@ void SaveHandler::visitShape(XmlNode* layer, const Shape* s) {
     namespace attrs = xoj::xml_attrs;
     const auto& style = s->getStyle();
 
-    XmlNode* node = nullptr;
-    if (s->isClosed()) {
-        node = new XmlNode(TAG_NAMES[TagType::SHAPE]);
-    } else {
-        auto* pointNode = new XmlPointNode(TAG_NAMES[TagType::SHAPE]);
+    auto* node = new XmlNode(TAG_NAMES[TagType::SHAPE]);
+    layer->addChild(node);
+    if (!s->isClosed()) {
+        auto* pointNode = new XmlPointNode(TAG_NAMES[TagType::POINTS]);
         std::vector<Point> pts;
         pts.reserve(s->getPoints().size());
         for (const auto& p: s->getPoints()) {
             pts.emplace_back(p.x, p.y);
         }
         pointNode->setPoints(std::move(pts));
-        node = pointNode;
+        node->addChild(pointNode);
     }
-    layer->addChild(node);
 
     char idStr[17];
     snprintf(idStr, sizeof(idStr), "%016" PRIx64, static_cast<uint64_t>(s->getId()));

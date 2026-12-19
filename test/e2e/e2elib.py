@@ -340,7 +340,7 @@ def read_shape(node: ET.Element, layer: int, page: int) -> ShapeItem:
     def num(name: str) -> float:
         return float(node.get(name) or 0)
 
-    nums = [float(v) for v in (node.text or "").split()]
+    nums = [float(v) for v in (node.findtext("points") or "").split()]
     heads = (node.get("heads") or "none none").split()
     return ShapeItem(node.get("id", ""), node.get("kind", ""), node.get("color", ""), num("width"), node.get("fill"),
                      dict(node.attrib), num("x"), num("y"), num("w"), num("h"), num("angle"),

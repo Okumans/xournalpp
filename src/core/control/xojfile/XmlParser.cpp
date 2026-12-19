@@ -128,7 +128,10 @@ void XmlParser::parserStartElement(GMarkupParseContext* context, const gchar* el
 
     // Check for unknown tags
     if (tagType == TagType::UNKNOWN) {
-        if (!self->lastValidTag) {
+        if (self->lastValidTag == TagType::SHAPE) {
+            // Shapes may get more children in later versions of the format (e.g. a label): skip them silently
+            g_debug("XML parser: ignoring unknown tag %s under shape", elementName);
+        } else if (!self->lastValidTag) {
             if (!self->hierarchy.empty()) {
                 self->builder.logError(
                         FS(_F("Ignoring unexpected {1} tag inside unrecognized document structure") % elementName));
@@ -528,7 +531,7 @@ void XmlParser::parseShapeTag(const XmlParserHelper::AttributeMap& attributeMap)
     this->tempTimestamp = 0;
 }
 
-void XmlParser::parseShapeText(std::string_view text) {
+void XmlParser::parseShapePointsText(std::string_view text) {
     std::vector<xoj::util::Point<double>> pts;
     auto it = text.data();
     const auto end = text.data() + text.size();
@@ -727,6 +730,10 @@ auto XmlParser::getTagType(c_string_utf8_view name) const -> TagType {
                     return TagType::TEXIMAGE;
                 if (TAG_NAMES[TagType::LINK] == name)
                     return TagType::LINK;
+                break;
+            case TagType::SHAPE:
+                if (TAG_NAMES[TagType::POINTS] == name)
+                    return TagType::POINTS;
                 break;
             case TagType::IMAGE:
             case TagType::TEXIMAGE:
