@@ -1,7 +1,8 @@
 /*
  * Xournal++
  *
- * The tool-size buttons, swapped in place for a font control while the Text tool is active or a text is edited
+ * The stroke width button (a dot that opens the five sizes on demand), swapped in place for a font control while the
+ * Text tool is active or a text is edited
  *
  * @license GNU GPLv2 or later
  */
@@ -10,7 +11,6 @@
 
 #include <memory>  // for unique_ptr
 #include <string>  // for string
-#include <vector>  // for vector
 
 #include <gio/gio.h>  // for GAction
 
@@ -28,9 +28,8 @@ void setTextEditing(bool editing);
 
 class SizeOrFontItem: public AbstractToolItem {
 public:
-    /// sizes: the tool-size buttons, in order. font: the font button shown with the Text tool.
-    SizeOrFontItem(std::string id, ActionDatabase& db, std::vector<std::unique_ptr<AbstractToolItem>> sizes,
-                   std::unique_ptr<AbstractToolItem> font);
+    /// font: the font button shown with the Text tool.
+    SizeOrFontItem(std::string id, ActionDatabase& db, std::unique_ptr<AbstractToolItem> font);
     ~SizeOrFontItem() override;
 
     std::string getToolDisplayName() const override;
@@ -38,8 +37,8 @@ public:
     xoj::util::WidgetSPtr createItem(bool horizontal) override;
 
 private:
-    std::vector<std::unique_ptr<AbstractToolItem>> sizes;
     std::unique_ptr<AbstractToolItem> font;
     ActionRef selectTool;
     ActionRef fontAction;
+    ActionRef sizeAction;
 };

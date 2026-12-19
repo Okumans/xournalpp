@@ -337,18 +337,8 @@ void ToolHandler::applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edi
         stateChangeListener->toolColorChanged();
     }
     if (edit.width && tool.thickness) {
-        if (auto preset = xoj::shapestyle::matchWidthPreset(*edit.width, *tool.thickness)) {
-            switch (*preset) {
-                case xoj::shapestyle::WidthPreset::S:
-                    tool.setSize(TOOL_SIZE_FINE);
-                    break;
-                case xoj::shapestyle::WidthPreset::M:
-                    tool.setSize(TOOL_SIZE_MEDIUM);
-                    break;
-                case xoj::shapestyle::WidthPreset::L:
-                    tool.setSize(TOOL_SIZE_THICK);
-                    break;
-            }
+        if (auto size = xoj::shapestyle::matchToolSize(*edit.width, *tool.thickness)) {
+            tool.setSize(*size);
             stateChangeListener->toolSizeChanged();
         }
     }

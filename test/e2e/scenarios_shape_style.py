@@ -20,11 +20,12 @@ SEP_BAND = (68, 80)          # the group separators cross this band
 
 # x offset of each control from the separator left of its group (the first group: from the separator right of it)
 OFFSETS: dict[str, int] = {
-    "stroke": -34, "fill": 80, "width_s": 65, "width_m": 90, "width_l": 115, "solid": 28, "dashed": 57, "dotted": 86,
+    "stroke": -34, "fill": 80, "width_very_fine": 59, "width_fine": 82, "width_medium": 105, "width_thick": 128, "width_very_thick": 151, "solid": 28, "dashed": 57, "dotted": 86,
     "sharp": 24, "round": 45, "start": 85, "end": 143, "tool_head": 85, "opacity": 100, "front": 28, "back": 58,
 }
 CONTROL_GROUP: dict[str, str] = {
-    "stroke": "stroke", "fill": "fill", "width_s": "width", "width_m": "width", "width_l": "width",
+    "stroke": "stroke", "fill": "fill", "width_very_fine": "width", "width_fine": "width", "width_medium": "width", "width_thick": "width",
+    "width_very_thick": "width",
     "solid": "lineStyle", "dashed": "lineStyle", "dotted": "lineStyle", "sharp": "corners", "round": "corners",
     "start": "heads", "end": "heads", "tool_head": "heads", "opacity": "opacity", "front": "order", "back": "order",
 }
@@ -44,7 +45,8 @@ SLIDER = {"opacity": (124, -74, 78), "fill": (265, -76, 77)}    # y, x of 0 %, x
 HEAD_Y0, HEAD_DY = 124, 30
 HEADS = ("none", "arrow", "triangle", "dot", "bar")
 
-SHAPE_S, SHAPE_M, SHAPE_L = 0.85, 1.41, 2.26     # Shape tool thickness at the fine, medium and thick sizes
+# Shape tool thickness at the very fine, fine, medium, thick and very thick sizes
+SHAPE_VF, SHAPE_S, SHAPE_M, SHAPE_L, SHAPE_VT = 0.42, 0.85, 1.41, 2.26, 5.67
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -233,7 +235,7 @@ def edit_closed_shape(t: T) -> None:
 
     pick_swatch(t, CLOSED, "stroke", "red")
     pick_swatch(t, CLOSED, "fill", "blue")
-    press(t, CLOSED, "width_l")
+    press(t, CLOSED, "width_very_thick")
     press(t, CLOSED, "dashed")
     press(t, CLOSED, "sharp")
     set_opacity(t, CLOSED, 50)
@@ -244,7 +246,7 @@ def edit_closed_shape(t: T) -> None:
     t.check(s.color.lower() == "#ff0000ff", "Stroke: red", s.color)
     t.check(s.fill is not None and s.fill.lower().endswith("80"), "Fill: a palette colour at the fill opacity (50 %)",
             str(s.fill))
-    t.check(abs(s.width - SHAPE_L) < 0.01, "Width: L", str(s.width))
+    t.check(abs(s.width - SHAPE_VT) < 0.01, "Width: the very thick circle", str(s.width))
     t.check(s.attrs.get("style") == "dash", "Line style: dashed", str(s.attrs.get("style")))
     t.check(s.attrs.get("corners") == "sharp", "Corners: sharp", str(s.attrs.get("corners")))
     t.check(s.attrs.get("opacity") == "0.5", "Opacity: 50 %", str(s.attrs.get("opacity")))
@@ -312,7 +314,7 @@ def tool_defaults(t: T) -> None:
     relocate(t)
     t.check(row_visible(t), "the Shape tool shows the row without a selection")
     set_opacity(t, TOOL_CLOSED, 50)
-    press(t, TOOL_CLOSED, "width_s")
+    press(t, TOOL_CLOSED, "width_fine")
     t.park_pointer()
     t.snap("tool-settings")
     t.draw(RECT_PTS, step=5)
@@ -323,7 +325,7 @@ def tool_defaults(t: T) -> None:
     s = d.shapes[0] if d.shapes else None
     t.check(s is not None and s.attrs.get("opacity") == "0.5", "the new rectangle has opacity 0.5",
             str(s.attrs if s else None))
-    t.check(s is not None and abs(s.width - SHAPE_S) < 0.01, "and the S width", str(s.width if s else None))
+    t.check(s is not None and abs(s.width - SHAPE_S) < 0.01, "and the width of the fine circle", str(s.width if s else None))
     t.check(len(d.strokes) == 2 and abs(d.strokes[0].width - d.strokes[1].width) < 0.01,
             "the pen keeps its width", str([x.width for x in d.strokes]))
 
@@ -572,6 +574,11 @@ def more_dots_x(t: T) -> int:
     return int(xs.max()) - 7 if len(xs) else 0
 
 
+# The narrowest output of gallery_narrow. The window cannot get much narrower than the header bar's own minimum; with the
+# five width circles the row's Stroke, Width and Line style groups plus the "⋯" button need about 405 px.
+NARROWEST = 420
+
+
 @scenario("shapestyle.gallery_narrow", "shapestyle")
 def gallery_narrow(t: T) -> None:
     """The row and its "⋯" menu in narrow windows, light and dark: for looking at, with a few sanity checks."""
@@ -581,7 +588,7 @@ def gallery_narrow(t: T) -> None:
         t.start(width=300, height=300, settings=settings)
         draw_shape(t, "a", [(60, 120), (240, 180)])
         select_object(t, 150, 150)
-        for width in (760, 640, 480, 360):
+        for width in (760, 640, 480, NARROWEST):
             t.set_output_size(width)
             relocate(t)
             seps = separators(t.frame())
@@ -596,6 +603,6 @@ def gallery_narrow(t: T) -> None:
             t.snap(f"{name}-arrow-{width}-menu")
             t.key("Escape")
             t.settle(timeout=2, quiet=0.2)
-        t.check(row_visible(t), f"{name}: the row is still shown at 360 px")
+        t.check(row_visible(t), f"{name}: the row is still shown at {NARROWEST} px")
         t.kill_app()
         t.set_output_size(1280)

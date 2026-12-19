@@ -13,6 +13,7 @@
 #include "control/ToolEnums.h"                      // for ToolSize
 #include "gui/shapestyle/ShapeStylePreview.h"       // for newCorners, newHead, newNoFill
 #include "gui/shapestyle/StyleRowBox.h"             // for XojStyleRowBox
+#include "gui/toolbarMenubar/SizeDot.h"             // for newSizeDot, toolSizeName
 #include "gui/toolbarMenubar/icon/ColorIcon.h"      // for newGtkImage
 #include "gui/toolbarMenubar/model/ColorPalette.h"  // for Palette
 #include "model/LineStyle.h"                        // for LineStyle
@@ -80,6 +81,9 @@ GtkWidget* caption(const char* text) {
 void setAccessibleLabel(GtkWidget* widget, const char* label) {
     gtk_accessible_update_property(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
 }
+
+/// The size of the stroke width circles of the Width group
+constexpr int SIZE_DOT_PIXELS = 18;
 
 GtkWidget* hbox(int spacing) { return gtk_box_new(GTK_ORIENTATION_HORIZONTAL, spacing); }
 
@@ -853,21 +857,20 @@ GtkWidget* ShapeStyleBar::buildToggles(std::vector<ToggleSpec> specs) {
 GtkWidget* ShapeStyleBar::buildWidth() {
     GtkWidget* group = hbox(4);
     addCaption(group, _("Width"));
-    auto spec = [](WidthPreset p, const char* text, const char* tooltip, ToolSize size) {
-        GtkWidget* l = gtk_label_new(text);
-        gtk_label_set_width_chars(GTK_LABEL(l), 2);
-        return ToggleSpec{l, tooltip,
-                          [p](const State& st) {
-                              return st.summary.width && matchWidthPreset(*st.summary.width, st.widthPresets) == p;
+    // The same circles as the header's size popover, one per tool size of the Shape tool
+    auto spec = [](ToolSize size) {
+        return ToggleSpec{xoj::toolbar::newSizeDot(size, SIZE_DOT_PIXELS), xoj::toolbar::toolSizeName(size),
+                          [size](const State& st) {
+                              return st.summary.width && matchToolSize(*st.summary.width, st.widthPresets) == size;
                           },
                           [size](const State& st) {
                               return ShapeStyleEdit{.width = st.widthPresets[static_cast<size_t>(size)]};
                           }};
     };
     std::vector<ToggleSpec> specs;
-    specs.push_back(spec(WidthPreset::S, C_("shape width", "S"), _("Thin"), TOOL_SIZE_FINE));
-    specs.push_back(spec(WidthPreset::M, C_("shape width", "M"), _("Medium"), TOOL_SIZE_MEDIUM));
-    specs.push_back(spec(WidthPreset::L, C_("shape width", "L"), _("Thick"), TOOL_SIZE_THICK));
+    for (int i = TOOL_SIZE_VERY_FINE; i <= TOOL_SIZE_VERY_THICK; ++i) {
+        specs.push_back(spec(static_cast<ToolSize>(i)));
+    }
     gtk_box_append(GTK_BOX(group), buildToggles(std::move(specs)));
     return group;
 }

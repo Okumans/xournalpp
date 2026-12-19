@@ -95,10 +95,8 @@ enum class RowMode { Hidden, Selection, Tool };
  */
 std::vector<StyleGroup> visibleGroups(RowMode mode, const ShapeStyleSummary& summary);
 
-enum class WidthPreset { S, M, L };
-
-/// S, M and L are the Shape tool thickness at TOOL_SIZE_FINE, TOOL_SIZE_MEDIUM and TOOL_SIZE_THICK
-std::optional<WidthPreset> matchWidthPreset(double width, const std::array<double, Tool::toolSizes>& thickness);
+/// The tool size whose entry of the Shape tool thickness table is `width` (to within a rounding error), if any
+std::optional<ToolSize> matchToolSize(double width, const std::array<double, Tool::toolSizes>& thickness);
 
 /**
  * How many leading groups fit in `available` pixels. When some do not fit, the width of the overflow button (and the

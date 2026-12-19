@@ -81,7 +81,7 @@ _HEADER_COMMON: dict[str, Point] = {
     "search": (1177, STRIP_Y), "sidebar": (1217, STRIP_Y), "menu": (1257, STRIP_Y),
 }
 
-# "Keyboard" (default): select, pen, highlighter, eraser, laser, text, LaTeX, image, shapes, fill, five sizes.
+# "Keyboard" (default): select, pen, highlighter, eraser, laser, text, LaTeX, image, shapes, fill, the stroke width button.
 KEYBOARD = Layout("Keyboard", {
     **_HEADER_COMMON,
     "select": (277, STRIP_Y), "pen": (320, STRIP_Y), "pen_dd": (350, STRIP_Y),
@@ -89,8 +89,7 @@ KEYBOARD = Layout("Keyboard", {
     "laser": (486, STRIP_Y), "laser_dd": (518, STRIP_Y), "text": (554, STRIP_Y), "latex": (590, STRIP_Y),
     "image": (626, STRIP_Y), "shape": (669, STRIP_Y), "shape_dd": (699, STRIP_Y), "draw": (735, STRIP_Y),
     "draw_dd": (765, STRIP_Y), "fill": (801, STRIP_Y),
-    "size_very_fine": (844, STRIP_Y), "size_fine": (874, STRIP_Y), "size_medium": (904, STRIP_Y),
-    "size_thick": (934, STRIP_Y), "size_very_thick": (964, STRIP_Y),
+    "size": (925, STRIP_Y),
 })
 
 # "Keyboard (more tools)": adds region select, vertical space, hand, link and the shape recognizer.
@@ -102,8 +101,7 @@ KEYBOARD_MORE = Layout("Keyboard (more tools)", {
     "laser": (517, STRIP_Y), "laser_dd": (551, STRIP_Y), "text": (587, STRIP_Y), "link": (623, STRIP_Y),
     "latex": (659, STRIP_Y), "image": (695, STRIP_Y), "shape": (738, STRIP_Y), "shape_dd": (768, STRIP_Y),
     "draw": (804, STRIP_Y), "draw_dd": (834, STRIP_Y), "recognizer": (870, STRIP_Y), "fill": (906, STRIP_Y),
-    "size_very_fine": (949, STRIP_Y), "size_fine": (979, STRIP_Y), "size_medium": (1009, STRIP_Y),
-    "size_thick": (1039, STRIP_Y), "size_very_thick": (1069, STRIP_Y),
+    "size": (1030, STRIP_Y),
 })
 
 # The floating colour palette: ten swatches in palette order (keys 1..9, 0), then the custom colour button.
@@ -130,6 +128,11 @@ def swatch_point(name: str) -> Point:
 
 # Clickable parts of the status line.
 STATUS: Mapping[str, Point] = {"page": (1115, 706), "layer": (1191, 706), "zoom": (1253, 706)}
+
+# The five stroke widths in the popover of the "size" button: the offset of each toggle's centre from the button's.
+SIZE_POPOVER: Mapping[str, Point] = {
+    "very_fine": (-60, 46), "fine": (-30, 46), "medium": (0, 46), "thick": (30, 46), "very_thick": (60, 46),
+}
 
 # Popover entries of the tool strip's dropdown arrows (the "Keyboard" layout): (x, y) of each row.
 DROPDOWN: Mapping[str, Mapping[str, Point]] = {
@@ -1196,6 +1199,16 @@ class T:
         x, y = self.layout.strip[name]
         self.click(x, y, btn, count)
         time.sleep(0.08)
+
+    def size(self, name: str) -> None:
+        """Pick a stroke width ("very_fine" ... "very_thick") from the header's size popover."""
+        bx, by = self.layout.strip["size"]
+        self.click(bx, by)
+        self.settle(timeout=2, quiet=0.15)
+        dx, dy = SIZE_POPOVER[name]
+        self.click(bx + dx, by + dy)
+        self.settle(timeout=2, quiet=0.15)
+        self.park_pointer()
 
     def dropdown(self, group: str, item: str, arrow: str | None = None) -> None:
         """Open a tool strip dropdown arrow ("shape", "eraser") and click one of its popover entries."""

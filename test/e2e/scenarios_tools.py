@@ -65,10 +65,10 @@ def pen_color_width(t: T) -> None:
     t.start()
     t.tool("pen")
     t.swatch("red")
-    t.tb("size_thick")
+    t.size("thick")
     t.draw([(250, 150), (450, 150)])
     t.swatch("black")
-    t.tb("size_fine")
+    t.size("fine")
     t.draw([(250, 250), (450, 250)])
     t.save()
     d = t.doc()
@@ -79,6 +79,35 @@ def pen_color_width(t: T) -> None:
         t.check(hexrgb(b.color) == (0, 0, 0), "second stroke is black", b.color)
         t.check(a.width > b.width * 2, "thick stroke at least 2x wider than fine", f"{a.width} vs {b.width}")
     t.snap("two-strokes")
+
+
+@scenario("toolbar.size_popover", "tools")
+def toolbar_size_popover(t: T) -> None:
+    """The header shows one stroke width button: its popover lists the sizes, picking one closes it and the pen draws
+    at that width."""
+    t.start()
+    t.tool("pen")
+    x, y = t.layout.strip["size"]
+    t.click(x, y)
+    t.settle(timeout=2, quiet=0.15)
+    t.snap("popover-open")
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.15)
+    t.size("very_thick")
+    t.snap("after-pick")
+    t.draw([(250, 150), (450, 150)])
+    t.size("very_fine")
+    t.draw([(250, 250), (450, 250)])
+    t.size("medium")
+    t.draw([(250, 350), (450, 350)])
+    t.save()
+    d = t.doc()
+    t.check(len(d.strokes) == 3, "three strokes saved", f"{len(d.strokes)}")
+    if len(d.strokes) == 3:
+        thick, fine, medium = (s.width for s in d.strokes)
+        t.check(thick > medium > fine, "the pen draws at the size picked in the popover",
+                f"very thick={thick} very fine={fine} medium={medium}")
+        t.check(thick > fine * 4, "very thick is much wider than very fine", f"{thick} vs {fine}")
 
 
 @scenario("highlighter.stroke", "tools")

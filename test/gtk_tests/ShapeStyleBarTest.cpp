@@ -19,6 +19,7 @@
 #include "control/shapestyle/ShapeStyleModel.h"
 #include "control/shapestyle/ShapeStyleSource.h"
 #include "gui/shapestyle/ShapeStyleBar.h"
+#include "gui/toolbarMenubar/SizeDot.h"
 #include "gui/toolbarMenubar/model/ColorPalette.h"
 #include "model/LineStyle.h"
 #include "model/ShapeTypes.h"
@@ -100,6 +101,15 @@ GtkWidget* findFirst(GtkWidget* root, GType type) {
         }
     }
     return nullptr;
+}
+
+void collectToggles(GtkWidget* root, std::vector<GtkToggleButton*>& out) {
+    if (GTK_IS_TOGGLE_BUTTON(root)) {
+        out.push_back(GTK_TOGGLE_BUTTON(root));
+    }
+    for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
+        collectToggles(c, out);
+    }
 }
 
 class ShapeStyleBarTest: public ::testing::Test {
@@ -184,6 +194,30 @@ TEST_F(ShapeStyleBarTest, HiddenWithoutShapes) {
     setState(hidden);
     EXPECT_FALSE(gtk_revealer_get_reveal_child(revealer));
     EXPECT_NE(findByName(GTK_WIDGET(slot), "shapeStyleRow"), nullptr);
+}
+
+TEST_F(ShapeStyleBarTest, WidthIsFiveStrokeCircles) {
+    auto st = rectangles();
+    st.summary.width = st.widthPresets[TOOL_SIZE_THICK];
+    setState(st);
+    std::vector<GtkToggleButton*> toggles;
+    collectToggles(bar->groupWidget(StyleGroup::Width), toggles);
+    ASSERT_EQ(toggles.size(), 5u);
+    for (size_t i = 0; i < toggles.size(); ++i) {
+        // Each toggle shows the dot of its size (the painter the header popover uses), in the header's order
+        GtkWidget* dot = gtk_button_get_child(GTK_BUTTON(toggles[i]));
+        ASSERT_NE(dot, nullptr) << i;
+        EXPECT_EQ(xoj::toolbar::getSizeDot(dot), static_cast<ToolSize>(i)) << i;
+        EXPECT_EQ(gtk_toggle_button_get_active(toggles[i]), i == TOOL_SIZE_THICK) << i;
+        EXPECT_NE(gtk_widget_get_tooltip_text(GTK_WIDGET(toggles[i])), nullptr) << i;
+    }
+    // A width that is none of the sizes lights none of them
+    st.summary.width = 3.0;
+    setState(st);
+    for (auto* t: toggles) {
+        EXPECT_FALSE(gtk_toggle_button_get_active(t));
+    }
+    EXPECT_EQ(source.applyCount, 0);
 }
 
 TEST_F(ShapeStyleBarTest, GroupsFollowContext) {

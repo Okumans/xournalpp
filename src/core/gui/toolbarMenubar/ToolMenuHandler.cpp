@@ -511,20 +511,9 @@ void ToolMenuHandler::initToolItems() {
     emplaceCustomItemWithTarget("VERY_THICK", Cat::TOOLS, Action::TOOL_SIZE, TOOL_SIZE_VERY_THICK, "thickness-thicker",
                                 _("Very Thick"));
 
-    {  // The five sizes, swapped for a font control while the Text tool is active.
-        std::vector<std::unique_ptr<AbstractToolItem>> sizes;
-        auto size = [&](const char* name, ToolSize target, const char* icon, std::string description) {
-            sizes.push_back(std::make_unique<ToolButton>(name, Cat::TOOLS, Action::TOOL_SIZE, makeGVariant(target),
-                                                         iconName(icon), std::move(description)));
-        };
-        size("VERY_FINE", TOOL_SIZE_VERY_FINE, "thickness-finer", _("Very Fine"));
-        size("FINE", TOOL_SIZE_FINE, "thickness-fine", _("Fine"));
-        size("MEDIUM", TOOL_SIZE_MEDIUM, "thickness-medium", _("Medium"));
-        size("THICK", TOOL_SIZE_THICK, "thickness-thick", _("Thick"));
-        size("VERY_THICK", TOOL_SIZE_VERY_THICK, "thickness-thicker", _("Very Thick"));
-        emplaceItem<SizeOrFontItem>("SIZE_OR_FONT", *control->getActionDatabase(), std::move(sizes),
-                                    std::make_unique<FontButton>("SELECT_FONT", *control->getActionDatabase()));
-    }
+    // One size button with a popover of the five sizes, swapped for a font control while the Text tool is active
+    emplaceItem<SizeOrFontItem>("SIZE_OR_FONT", *control->getActionDatabase(),
+                                std::make_unique<FontButton>("SELECT_FONT", *control->getActionDatabase()));
 
     emplaceItem<SeparatorItem>("SEPARATOR");
     emplaceItem<SpacerItem>("SPACER");

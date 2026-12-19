@@ -32,7 +32,7 @@ public:
         /// Identifies the selected elements (Selection mode only; 0 otherwise). Rebuilding the selection around the
         /// same elements keeps it; selecting other elements changes it.
         size_t targetKey = 0;
-        /// The Shape tool thickness per tool size: the S, M and L widths (see matchWidthPreset)
+        /// The Shape tool thickness per tool size: the width of each of the five sizes (see matchToolSize)
         std::array<double, Tool::toolSizes> widthPresets{};
     };
 

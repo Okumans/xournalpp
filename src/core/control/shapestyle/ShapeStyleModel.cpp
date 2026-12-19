@@ -104,16 +104,11 @@ std::vector<StyleGroup> visibleGroups(RowMode mode, const ShapeStyleSummary& s) 
     return groups;
 }
 
-std::optional<WidthPreset> matchWidthPreset(double width, const std::array<double, Tool::toolSizes>& thickness) {
+std::optional<ToolSize> matchToolSize(double width, const std::array<double, Tool::toolSizes>& thickness) {
     constexpr double eps = 1e-6;
-    const struct {
-        WidthPreset preset;
-        ToolSize size;
-    } presets[] = {
-            {WidthPreset::S, TOOL_SIZE_FINE}, {WidthPreset::M, TOOL_SIZE_MEDIUM}, {WidthPreset::L, TOOL_SIZE_THICK}};
-    for (const auto& p: presets) {
-        if (std::abs(width - thickness[p.size]) < eps) {
-            return p.preset;
+    for (int i = TOOL_SIZE_VERY_FINE; i <= TOOL_SIZE_VERY_THICK; ++i) {
+        if (std::abs(width - thickness[static_cast<size_t>(i)]) < eps) {
+            return static_cast<ToolSize>(i);
         }
     }
     return std::nullopt;

@@ -189,15 +189,15 @@ TEST(ShapeStyleModel, VisibleGroupsPerContext) {
     EXPECT_FALSE(visibleGroups(RowMode::Tool, summarize(ptrs({r1.get()}))).empty());
 }
 
-TEST(ShapeStyleModel, WidthPresetMatching) {
+TEST(ShapeStyleModel, MatchToolSize) {
     std::array<double, Tool::toolSizes> t{0.15, 0.85, 1.41, 2.26, 5.67};
-    // S / M / L are the FINE / MEDIUM / THICK slots
-    EXPECT_EQ(matchWidthPreset(t[TOOL_SIZE_FINE], t), WidthPreset::S);
-    EXPECT_EQ(matchWidthPreset(t[TOOL_SIZE_MEDIUM], t), WidthPreset::M);
-    EXPECT_EQ(matchWidthPreset(t[TOOL_SIZE_THICK], t), WidthPreset::L);
-    EXPECT_EQ(matchWidthPreset(t[TOOL_SIZE_MEDIUM] + 1e-7, t), WidthPreset::M);
-    EXPECT_EQ(matchWidthPreset(t[TOOL_SIZE_MEDIUM] + 1e-3, t), std::nullopt);
-    EXPECT_EQ(matchWidthPreset(3.0, t), std::nullopt);
+    // Every table value maps to its own size, the five of them
+    for (int i = TOOL_SIZE_VERY_FINE; i <= TOOL_SIZE_VERY_THICK; ++i) {
+        EXPECT_EQ(matchToolSize(t[static_cast<size_t>(i)], t), static_cast<ToolSize>(i));
+    }
+    EXPECT_EQ(matchToolSize(t[TOOL_SIZE_MEDIUM] + 1e-7, t), TOOL_SIZE_MEDIUM);
+    EXPECT_EQ(matchToolSize(t[TOOL_SIZE_MEDIUM] + 1e-3, t), std::nullopt);
+    EXPECT_EQ(matchToolSize(3.0, t), std::nullopt);
 }
 
 TEST(ShapeStyleModel, FittingGroupCount) {
