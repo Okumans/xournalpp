@@ -1,6 +1,7 @@
 #include <cmath>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <utility>
 #include <vector>
 
@@ -14,6 +15,7 @@
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
+#include "control/UndoRedoController.h"
 #include "control/actions/ActionDatabase.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/layer/LayerController.h"
@@ -921,4 +923,61 @@ TEST_F(DrawingInteractionTest, shapeStyleEditResizesTheSelectionFrame) {
     control->getUndoRedoHandler()->undo();
     EXPECT_EQ(shape->getStyle().endHead, ArrowHead::None);
     control->clearSelection();
+}
+
+TEST_F(DrawingInteractionTest, shapeStyleEditKeepsTheSelectionOnItsOwnPage) {
+    control->selectTool(TOOL_SELECT_RECT);
+    control->getActionDatabase()->fireActivateAction(Action::NEW_PAGE_AFTER);
+    auto* view = window->getXournal();
+    auto doc = control->getDocument();
+    PageRef pageA = doc->getPage(0);
+    PageRef pageB = doc->getPage(1);
+    ASSERT_TRUE(pageA);
+    ASSERT_TRUE(pageB);
+    auto* viewA = view->getViewFor(0);
+    ASSERT_NE(viewA, nullptr);
+
+    auto line = Shape::makeLinear(ShapeKind::Line, {{100, 100}, {200, 100}}, Color(0xff000000U), ShapeStyle{});
+    Shape* shape = line.get();
+    auto selection = SelectionFactory::createFromFloatingElement(control.get(), pageA, pageA->getSelectedLayer(), viewA,
+                                                                 std::move(line));
+    view->setSelection(selection.release());
+
+    // The current page follows the scrolling: page B is current while page A holds the selection
+    control->firePageSelected(1);
+    ASSERT_EQ(control->getCurrentPageNo(), 1u);
+
+    auto expectSelectionOnPageA = [&](const char* step) {
+        SCOPED_TRACE(step);
+        EditSelection* sel = view->getSelection();
+        ASSERT_NE(sel, nullptr);
+        EXPECT_EQ(sel->getSourcePage(), pageA);
+        EXPECT_EQ(sel->getView()->getPage(), pageA);
+        EXPECT_EQ(sel->getSourceLayer(), pageA->getSelectedLayer());
+    };
+    auto expectShapeOnPageA = [&](const char* step) {
+        SCOPED_TRACE(step);
+        control->clearSelection();
+        std::lock_guard lock(*doc);
+        ASSERT_EQ(pageA->getSelectedLayer()->getElements().size(), 1u);
+        EXPECT_EQ(pageA->getSelectedLayer()->getElements()[0].get(), shape);
+        EXPECT_TRUE(pageB->getSelectedLayer()->getElements().empty());
+    };
+
+    xoj::shapestyle::ShapeStyleEdit edit;
+    edit.endHead = ArrowHead::Arrow;
+    edit.width = 6.0;
+    control->getShapeStyleController()->apply(edit);
+    expectSelectionOnPageA("edit");
+    EXPECT_EQ(shape->getStyle().endHead, ArrowHead::Arrow);
+
+    UndoRedoController::undo(control.get());
+    expectSelectionOnPageA("undo");
+    EXPECT_EQ(shape->getStyle().endHead, ArrowHead::None);
+
+    UndoRedoController::redo(control.get());
+    expectSelectionOnPageA("redo");
+    EXPECT_EQ(shape->getStyle().endHead, ArrowHead::Arrow);
+
+    expectShapeOnPageA("finalised");
 }

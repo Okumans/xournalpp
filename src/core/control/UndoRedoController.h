@@ -13,6 +13,8 @@
 
 #include <vector>  // for vector
 
+#include "model/PageRef.h"  // for PageRef
+
 class Control;
 class Layer;
 class Element;
@@ -46,6 +48,11 @@ private:
      * Layer of the selection before change
      */
     Layer* layer = nullptr;
+
+    /**
+     * Page of the selection before change
+     */
+    PageRef page;
 
     /**
      * Selected elements

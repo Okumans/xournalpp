@@ -11,6 +11,7 @@
 #include <filesystem>  // for path
 #include <memory>      // for unique_ptr, make_unique, make_shared
 #include <optional>    // for optional
+#include <stdexcept>   // for runtime_error
 #include <utility>     // for move
 #include <vector>      // for vector
 
@@ -353,4 +354,46 @@ TEST_F(ShapeStyleApply, ControllerFollowsTheShapeTool) {
     edit.opacity = 0.75;
     controller->apply(edit);
     EXPECT_DOUBLE_EQ(tools->getShapeOpacity(), 0.25);
+}
+
+TEST_F(ShapeStyleApply, NotificationRaisedByTheListenerIsDeliveredOnceAfterwards) {
+    auto* controller = control->getShapeStyleController();
+    ASSERT_NE(controller, nullptr);
+
+    int calls = 0;
+    controller->setStateListener([&] {
+        calls++;
+        // The listener refreshes something the state depends on, from inside every delivery
+        controller->notifyChanged();
+    });
+    controller->notifyChanged();
+    // Once for the notification, once more for the one raised meanwhile; the second one's own is not looped on
+    EXPECT_EQ(calls, 2);
+
+    // A listener that stays quiet is called once
+    calls = 0;
+    controller->setStateListener([&] { calls++; });
+    controller->notifyChanged();
+    EXPECT_EQ(calls, 1);
+}
+
+TEST_F(ShapeStyleApply, NotifyGuardSurvivesAThrowingListener) {
+    auto* controller = control->getShapeStyleController();
+    ASSERT_NE(controller, nullptr);
+
+    int calls = 0;
+    bool fail = true;
+    controller->setStateListener([&] {
+        calls++;
+        if (fail) {
+            throw std::runtime_error("listener failed");
+        }
+    });
+    EXPECT_THROW(controller->notifyChanged(), std::runtime_error);
+    EXPECT_EQ(calls, 1);
+
+    // The guard was released: the next notification reaches the listener
+    fail = false;
+    controller->notifyChanged();
+    EXPECT_EQ(calls, 2);
 }

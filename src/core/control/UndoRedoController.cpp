@@ -27,6 +27,7 @@ void UndoRedoController::before() {
     EditSelection* selection = control->getWindow()->getXournal()->getSelection();
     if (selection != nullptr) {
         layer = selection->getSourceLayer();
+        page = selection->getSourcePage();
         elements = selection->getElementsView().clone();
     }
 
@@ -43,7 +44,7 @@ void UndoRedoController::after() {
 
     Document* doc = control->getDocument();
 
-    PageRef page = control->getCurrentPage();
+    // The page of the selection, not the current one: the current page follows the scrolling
     std::unique_lock lock(*doc);
     size_t pageNo = doc->indexOf(page);
     XojPageView* view = control->getWindow()->getXournal()->getViewFor(pageNo);

@@ -56,6 +56,21 @@ static size_t targetKeyOf(const EditSelection* selection) {
     return key == 0 ? 1 : key;
 }
 
+namespace {
+/// Sets a flag for a scope and restores its previous value, whatever leaves the scope
+class FlagScope {
+public:
+    explicit FlagScope(bool& flag): flag(flag), previous(flag) { flag = true; }
+    ~FlagScope() { flag = previous; }
+    FlagScope(const FlagScope&) = delete;
+    FlagScope& operator=(const FlagScope&) = delete;
+
+private:
+    bool& flag;
+    bool previous;
+};
+}  // namespace
+
 RowMode ShapeStyleController::mode() const {
     const EditSelection* selection = currentSelection(control);
     if (selection) {
@@ -120,12 +135,13 @@ void ShapeStyleController::apply(const ShapeStyleEdit& edit) {
                 break;
             }
             // Adding the undo action and rebuilding the selection notify: send one notification at the end
-            holdNotifications = true;
-            if (selection->applyShapeStyleEdit(edit)) {
-                // The shapes may have grown (width, heads): rebuild the selection so its frame contains them
-                UndoRedoController::reselect(control);
+            {
+                FlagScope hold(holdNotifications);
+                if (selection->applyShapeStyleEdit(edit)) {
+                    // The shapes may have grown (width, heads): rebuild the selection so its frame contains them
+                    UndoRedoController::reselect(control);
+                }
             }
-            holdNotifications = false;
             notifyChanged();
             break;
         }
@@ -140,12 +156,25 @@ void ShapeStyleController::apply(const ShapeStyleEdit& edit) {
 void ShapeStyleController::setStateListener(std::function<void()> cb) { listener = std::move(cb); }
 
 void ShapeStyleController::notifyChanged() {
-    if (holdNotifications || !listener || inListener) {
+    if (holdNotifications || !listener) {
         return;
     }
-    inListener = true;
-    listener();
-    inListener = false;
+    if (inListener) {
+        pendingNotification = true;
+        return;
+    }
+    {
+        FlagScope running(inListener);
+        pendingNotification = false;
+        listener();
+    }
+    if (pendingNotification) {
+        // The listener changed something the state depends on: tell it once more, without looping
+        FlagScope running(inListener);
+        pendingNotification = false;
+        listener();
+        pendingNotification = false;
+    }
 }
 
 }  // namespace xoj::shapestyle

@@ -31,8 +31,9 @@ public:
     void setStateListener(std::function<void()> cb) override;
 
     /// To be called whenever something the state depends on changed (tool, tool settings, selection, undo history).
-    /// A notification raised by the listener itself is dropped. While apply() rebuilds the selection, the
-    /// notifications are held back and sent once at the end.
+    /// A notification raised while the listener runs is remembered and delivered once more when it returns (what it
+    /// raises during that second delivery is dropped). While apply() rebuilds the selection, the notifications are
+    /// held back and sent once at the end.
     void notifyChanged();
 
 private:
@@ -43,6 +44,8 @@ private:
     std::function<void()> listener;
     bool inListener = false;
     bool holdNotifications = false;
+    /// A notification came in while the listener was running
+    bool pendingNotification = false;
 };
 
 }  // namespace xoj::shapestyle
