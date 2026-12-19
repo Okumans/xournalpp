@@ -27,6 +27,12 @@ private:
     void after();
 
 public:
+    /**
+     * Rebuilds the selection (if any) around its elements: the frame is recomputed from their current bounds. For
+     * changes of the elements made in place, e.g. a width or a head, that grow what has to be painted.
+     */
+    static void reselect(Control* control);
+
     static void undo(Control* control);
     static void redo(Control* control);
 

@@ -18,6 +18,8 @@
 #include "control/jobs/XournalScheduler.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/Settings.h"
+#include "control/shapestyle/ShapeStyleController.h"
+#include "control/shapestyle/ShapeStyleModel.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/PdfElemSelection.h"
 #include "control/tools/ShapeToolHandler.h"
@@ -881,3 +883,42 @@ TEST_F(DrawingInteractionTest, presetColorHighlightsPdfTextInOneClickAndSupports
 }
 
 }  // namespace
+
+TEST_F(DrawingInteractionTest, shapeStyleEditResizesTheSelectionFrame) {
+    control->selectTool(TOOL_SELECT_RECT);
+    auto* view = window->getXournal();
+    auto* pageView = view->getViewFor(0);
+    auto line = Shape::makeLinear(ShapeKind::Line, {{100, 100}, {200, 100}}, Color(0xff000000U), ShapeStyle{});
+    Shape* shape = line.get();
+    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
+                                                                 pageView, std::move(line));
+    view->setSelection(selection.release());
+    ASSERT_NE(view->getSelection(), nullptr);
+
+    int notifications = 0;
+    auto* controller = control->getShapeStyleController();
+    ASSERT_NE(controller, nullptr);
+    controller->setStateListener([&] { notifications++; });
+
+    xoj::shapestyle::ShapeStyleEdit edit;
+    edit.endHead = ArrowHead::Arrow;
+    edit.width = 6.0;
+    controller->apply(edit);
+
+    // The selection was rebuilt around the shape, whose new bounds fit in the frame
+    EditSelection* sel = view->getSelection();
+    ASSERT_NE(sel, nullptr);
+    const auto frame = sel->getRect();
+    const auto box = shape->getBoundingBox();
+    EXPECT_LE(frame.x, box.x);
+    EXPECT_LE(frame.y, box.y);
+    EXPECT_GE(frame.x + frame.width, box.x + box.width);
+    EXPECT_GE(frame.y + frame.height, box.y + box.height);
+    EXPECT_EQ(notifications, 1);
+
+    // One undo step for the edit, which brings the frame back around the old shape
+    EXPECT_TRUE(control->getUndoRedoHandler()->canUndo());
+    control->getUndoRedoHandler()->undo();
+    EXPECT_EQ(shape->getStyle().endHead, ArrowHead::None);
+    control->clearSelection();
+}

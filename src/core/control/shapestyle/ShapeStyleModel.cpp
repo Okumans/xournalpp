@@ -1,7 +1,7 @@
 #include "ShapeStyleModel.h"
 
 #include <algorithm>  // for clamp
-#include <cmath>      // for abs
+#include <cmath>      // for abs, isfinite
 
 #include "control/ToolEnums.h"  // for ToolSize
 #include "model/Shape.h"        // for Shape
@@ -19,7 +19,7 @@ ShapeLook applyEdit(ShapeKind kind, ShapeLook look, const ShapeStyleEdit& edit) 
     if (edit.fill) {
         look.style.fill = *edit.fill;
     }
-    if (edit.width) {
+    if (edit.width && std::isfinite(*edit.width) && *edit.width > 0) {
         look.style.width = *edit.width;
     }
     if (edit.lineStyle) {

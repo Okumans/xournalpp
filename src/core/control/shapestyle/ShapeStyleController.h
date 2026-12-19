@@ -38,12 +38,19 @@ public:
     /// The row subscribes here. A new listener replaces the old one; an empty function unsubscribes.
     void setStateListener(std::function<void()> cb);
 
-    /// To be called whenever something the state depends on changed (tool, tool settings, selection, undo history)
+    /// To be called whenever something the state depends on changed (tool, tool settings, selection, undo history).
+    /// A notification raised by the listener itself is dropped. While apply() rebuilds the selection, the
+    /// notifications are held back and sent once at the end.
     void notifyChanged();
 
 private:
+    /// The mode only: cheaper than state()
+    RowMode mode() const;
+
     Control* control;
     std::function<void()> listener;
+    bool inListener = false;
+    bool holdNotifications = false;
 };
 
 }  // namespace xoj::shapestyle

@@ -409,10 +409,13 @@ auto EditSelection::setFill(int alphaPen, int alphaHighligther, int alphaShape) 
  */
 auto EditSelection::setLineStyle(LineStyle style) -> UndoActionPtr { return this->contents->setLineStyle(style); }
 
-void EditSelection::applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edit) {
-    if (UndoActionPtr action = this->contents->applyShapeStyleEdit(edit)) {
-        this->undo->addUndoAction(std::move(action));
+bool EditSelection::applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edit) {
+    UndoActionPtr action = this->contents->applyShapeStyleEdit(edit);
+    if (!action) {
+        return false;
     }
+    this->undo->addUndoAction(std::move(action));
+    return true;
 }
 
 /**

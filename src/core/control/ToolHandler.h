@@ -230,6 +230,9 @@ public:
     void setSelectPDFTextMarkerOpacity(int alpha);
     int getSelectPDFTextMarkerOpacity() const;
 
+    /// The Shape tool in use: the active tool if it is a Shape tool, else the toolbar's Shape tool
+    Tool& shapeTool() const;
+
     /**
      * Settings of the Shape tool (TOOL_SHAPE). They apply to the Shape tool in use: the active tool if it is a Shape
      * tool (e.g. a button tool), else the toolbar's Shape tool. Setting them never changes the selected tool.
@@ -450,9 +453,6 @@ private:
      * @return Tool*
      */
     Tool* getSelectedTool(SelectedTool selectedTool) const;
-
-    /// The Shape tool in use: the active tool if it is a Shape tool, else the toolbar's Shape tool
-    Tool& shapeTool() const;
 
     // active Tool which is used for drawing
     Tool* activeTool = nullptr;

@@ -10,10 +10,10 @@
 #include "gui/XournalView.h"              // for XournalView
 #include "model/Document.h"               // for Document
 #include "model/ElementInsertionPosition.h"
-#include "model/Layer.h"                  // for Layer
-#include "model/PageRef.h"                // for PageRef
-#include "model/XojPage.h"                // for XojPage
-#include "undo/UndoRedoHandler.h"         // for UndoRedoHandler
+#include "model/Layer.h"           // for Layer
+#include "model/PageRef.h"         // for PageRef
+#include "model/XojPage.h"         // for XojPage
+#include "undo/UndoRedoHandler.h"  // for UndoRedoHandler
 
 #include "Control.h"  // for Control
 
@@ -68,6 +68,12 @@ void UndoRedoController::after() {
         control->getWindow()->getXournal()->setSelection(sel.release());
         page->fireRangeChanged(bounds);
     }
+}
+
+void UndoRedoController::reselect(Control* control) {
+    UndoRedoController handler(control);
+    handler.before();
+    handler.after();
 }
 
 void UndoRedoController::undo(Control* control) {

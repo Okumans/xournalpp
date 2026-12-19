@@ -7,6 +7,7 @@
 #include "control/ShapeToolKind.h"        // for getShapeToolKindSpec
 #include "control/ToolEnums.h"            // for TOOL_SHAPE
 #include "control/ToolHandler.h"          // for ToolHandler
+#include "control/UndoRedoController.h"   // for UndoRedoController
 #include "control/tools/EditSelection.h"  // for EditSelection
 #include "gui/MainWindow.h"               // for MainWindow
 #include "gui/XournalView.h"              // for XournalView
@@ -36,25 +37,34 @@ static std::vector<const Shape*> shapesOf(const EditSelection* selection) {
     return shapes;
 }
 
+RowMode ShapeStyleController::mode() const {
+    const EditSelection* selection = currentSelection(control);
+    if (selection) {
+        for (const Element* e: selection->getElementsView()) {
+            if (e->getType() == ELEMENT_SHAPE) {
+                return RowMode::Selection;
+            }
+        }
+    }
+    ToolHandler* tools = control->getToolHandler();
+    return tools && tools->getToolType() == TOOL_SHAPE ? RowMode::Tool : RowMode::Hidden;
+}
+
 ShapeStyleController::State ShapeStyleController::state() const {
     State st;
-
-    const std::vector<const Shape*> shapes = shapesOf(currentSelection(control));
-    if (!shapes.empty()) {
-        st.mode = RowMode::Selection;
-        st.summary = summarize(shapes);
+    st.mode = mode();
+    if (st.mode == RowMode::Selection) {
+        st.summary = summarize(shapesOf(currentSelection(control)));
         return st;
     }
-
-    ToolHandler* tools = control->getToolHandler();
-    if (!tools || tools->getToolType() != TOOL_SHAPE) {
+    if (st.mode == RowMode::Hidden) {
         return st;
     }
 
     // One synthetic look: the next shape the tool draws. Read from the ToolHandler, not from action state.
-    st.mode = RowMode::Tool;
+    ToolHandler* tools = control->getToolHandler();
     const ShapeToolKindSpec& kind = getShapeToolKindSpec(tools->getShapeKind());
-    const Tool& tool = tools->getTool(TOOL_SHAPE);
+    const Tool& tool = tools->shapeTool();
     const ShapeStyle style = tools->currentShapeStyle();
 
     ShapeStyleSummary& s = st.summary;
@@ -77,12 +87,22 @@ ShapeStyleController::State ShapeStyleController::state() const {
 }
 
 void ShapeStyleController::apply(const ShapeStyleEdit& edit) {
-    switch (state().mode) {
-        case RowMode::Selection:
-            if (EditSelection* selection = currentSelection(control)) {
-                selection->applyShapeStyleEdit(edit);
+    switch (mode()) {
+        case RowMode::Selection: {
+            EditSelection* selection = currentSelection(control);
+            if (!selection) {
+                break;
             }
+            // Adding the undo action and rebuilding the selection notify: send one notification at the end
+            holdNotifications = true;
+            if (selection->applyShapeStyleEdit(edit)) {
+                // The shapes may have grown (width, heads): rebuild the selection so its frame contains them
+                UndoRedoController::reselect(control);
+            }
+            holdNotifications = false;
+            notifyChanged();
             break;
+        }
         case RowMode::Tool:
             control->getToolHandler()->applyShapeStyleEdit(edit);
             break;
@@ -94,9 +114,12 @@ void ShapeStyleController::apply(const ShapeStyleEdit& edit) {
 void ShapeStyleController::setStateListener(std::function<void()> cb) { listener = std::move(cb); }
 
 void ShapeStyleController::notifyChanged() {
-    if (listener) {
-        listener();
+    if (holdNotifications || !listener || inListener) {
+        return;
     }
+    inListener = true;
+    listener();
+    inListener = false;
 }
 
 }  // namespace xoj::shapestyle

@@ -202,8 +202,11 @@ public:
     /**
      * Applies a change of the shape style row to the shapes of the selection: one undo step for all of them, which is
      * added to the undo history here. The other elements are untouched.
+     * The frame of the selection is NOT resized: when this returns true, the caller rebuilds the selection (see
+     * UndoRedoController::reselect), as the shapes may have grown (width, heads).
+     * @return whether a shape changed
      */
-    void applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edit);
+    [[nodiscard]] bool applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edit);
 
 public:
     /**

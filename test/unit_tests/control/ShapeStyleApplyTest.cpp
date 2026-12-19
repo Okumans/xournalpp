@@ -213,6 +213,33 @@ TEST_F(ShapeStyleApply, NoChangeNoUndo) {
     EXPECT_FALSE(contents->applyShapeStyleEdit(ShapeStyleEdit{}));
 }
 
+TEST_F(ShapeStyleApply, EditGrowsWhatTheSelectionFrameMustContain) {
+    // A horizontal line: its end head and a thicker stroke stick out of the box the selection was created with
+    auto line = Shape::makeLinear(ShapeKind::Line, {{100, 100}, {200, 100}}, Color(0xff000000U), ShapeStyle{});
+    Shape* sh = line.get();
+    const auto before = sh->getSelectionBounds();
+
+    std::vector<std::unique_ptr<Element>> elements;
+    elements.push_back(std::move(line));
+    auto contents = select(std::move(elements));
+
+    ShapeStyleEdit edit;
+    edit.endHead = ArrowHead::Arrow;
+    edit.width = 6.0;
+    ASSERT_TRUE(contents->applyShapeStyleEdit(edit));
+
+    const auto after = sh->getSelectionBounds();
+    EXPECT_GT(after.height, before.height);
+    EXPECT_GE(after.width, before.width);
+    EXPECT_LE(after.x, before.x);
+    // Which is why EditSelection callers rebuild the frame from these bounds
+    const auto box = sh->getBoundingBox();
+    EXPECT_LE(after.x, box.x);
+    EXPECT_LE(after.y, box.y);
+    EXPECT_GE(after.x + after.width, box.x + box.width);
+    EXPECT_GE(after.y + after.height, box.y + box.height);
+}
+
 TEST(ShapeStyleApplyTool, ToolModeEditsShapeToolOnly) {
     TmpSettings tmp;
     StubToolListener listener;

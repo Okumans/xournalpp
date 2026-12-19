@@ -9,6 +9,7 @@
  */
 
 #include <array>     // for array
+#include <limits>    // for numeric_limits
 #include <memory>    // for unique_ptr
 #include <optional>  // for optional
 #include <vector>    // for vector
@@ -66,6 +67,20 @@ TEST(ShapeStyleModel, ApplyEditForcesOpaqueStrokeAndClampsOpacity) {
 
     edit.opacity = -3.0;
     EXPECT_EQ(applyEdit(ShapeKind::Rectangle, look, edit).style.opacity, 0.0);
+}
+
+TEST(ShapeStyleModel, ApplyEditIgnoresInvalidWidth) {
+    ShapeStyle style;
+    style.width = 2.0;
+    ShapeLook look{Color(0xff000000), style};
+    ShapeStyleEdit edit;
+    for (double bad: {0.0, -1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(),
+                      -std::numeric_limits<double>::infinity()}) {
+        edit.width = bad;
+        EXPECT_EQ(applyEdit(ShapeKind::Rectangle, look, edit), look) << bad;
+    }
+    edit.width = 4.0;
+    EXPECT_DOUBLE_EQ(applyEdit(ShapeKind::Rectangle, look, edit).style.width, 4.0);
 }
 
 TEST(ShapeStyleModel, ApplyEditRemovesAndSetsFill) {
