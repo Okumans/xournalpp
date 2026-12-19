@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <algorithm>    // for clamp
+#include <cmath>        // for isnan
 #include <cstdint>      // for uint8_t, uint64_t
 #include <optional>     // for optional
 #include <string_view>  // for string_view
@@ -31,9 +33,14 @@ struct ShapeStyle {
     ShapeCorners corners = ShapeCorners::Round;
     ArrowHead startHead = ArrowHead::None;
     ArrowHead endHead = ArrowHead::None;
+    /// Whole-shape opacity (outline, fill and heads together), in [0, 1]
+    double opacity = 1.0;
 
     bool operator==(const ShapeStyle&) const = default;
 };
+
+/// Brings an opacity read from a file or the clipboard into [0, 1]. NaN counts as opaque.
+inline double clampShapeOpacity(double opacity) { return std::isnan(opacity) ? 1.0 : std::clamp(opacity, 0.0, 1.0); }
 
 constexpr bool isClosedKind(ShapeKind k) {
     return k == ShapeKind::Rectangle || k == ShapeKind::Diamond || k == ShapeKind::Ellipse;

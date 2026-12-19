@@ -268,3 +268,76 @@ TEST(ShapeFileFormat, XojExportDoesNotCrashOnShapes) {
     exporter.saveTo(path);
     EXPECT_TRUE(fs::exists(path));
 }
+
+namespace {
+std::string readGzFile(const fs::path& path) {
+    std::string xml;
+    gzFile f = gzopen(path.string().c_str(), "rb");
+    if (!f) {
+        return xml;
+    }
+    char buf[4096];
+    int n;
+    while ((n = gzread(f, buf, sizeof(buf))) > 0) {
+        xml.append(buf, static_cast<size_t>(n));
+    }
+    gzclose(f);
+    return xml;
+}
+
+/// Saves a document holding just this shape and returns the XML
+std::string saveToXml(std::unique_ptr<Shape> shape, const char* name) {
+    std::vector<std::unique_ptr<Shape>> shapes;
+    shapes.push_back(std::move(shape));
+    auto doc = makeDoc(std::move(shapes));
+    SaveHandler saver;
+    auto path = tmpFile(name);
+    saver.prepareSave(doc.get(), path);
+    saver.saveTo(path);
+    return readGzFile(path);
+}
+
+std::unique_ptr<Shape> plainRectangle(double opacity) {
+    ShapeStyle st;
+    st.opacity = opacity;
+    return Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 80, 40, 0}, Color(0xff0000U), st);
+}
+
+/// Loads the shape of a document written as `xml`, whose <shape> tag has `extraAttr` added
+std::unique_ptr<Document> loadWithShapeAttribute(std::string xml, const std::string& extraAttr, const char* name) {
+    const size_t pos = xml.find("<shape ");
+    EXPECT_NE(pos, std::string::npos);
+    xml.insert(pos + std::string("<shape ").size(), extraAttr + " ");
+    auto path = tmpFile(name);
+    gzFile f = gzopen(path.string().c_str(), "wb");
+    EXPECT_TRUE(f);
+    gzwrite(f, xml.data(), static_cast<unsigned>(xml.size()));
+    gzclose(f);
+    return load(path);
+}
+}  // namespace
+
+TEST(ShapeFileFormat, OpacityRoundTrips) {
+    const auto xml = saveToXml(plainRectangle(0.4), "shapes-opacity.xopp");
+    EXPECT_NE(xml.find("opacity=\"0.4\""), std::string::npos) << xml;
+    auto loaded = loadWithShapeAttribute(xml, "", "shapes-opacity-reload.xopp");
+    ASSERT_TRUE(loaded);
+    auto got = shapesOf(*loaded);
+    ASSERT_EQ(got.size(), 1U);
+    EXPECT_NEAR(got[0]->getStyle().opacity, 0.4, 1e-3);
+
+    EXPECT_EQ(saveToXml(plainRectangle(1.0), "shapes-opaque.xopp").find("opacity"), std::string::npos);
+}
+
+TEST(ShapeFileFormat, OpacityOutOfRangeIsClamped) {
+    const auto xml = saveToXml(plainRectangle(1.0), "shapes-opacity-src.xopp");
+    auto high = loadWithShapeAttribute(xml, "opacity=\"7\"", "shapes-opacity-high.xopp");
+    ASSERT_TRUE(high);
+    ASSERT_EQ(shapesOf(*high).size(), 1U);
+    EXPECT_DOUBLE_EQ(shapesOf(*high)[0]->getStyle().opacity, 1.0);
+
+    auto low = loadWithShapeAttribute(xml, "opacity=\"-1\"", "shapes-opacity-low.xopp");
+    ASSERT_TRUE(low);
+    ASSERT_EQ(shapesOf(*low).size(), 1U);
+    EXPECT_DOUBLE_EQ(shapesOf(*low)[0]->getStyle().opacity, 0.0);
+}

@@ -241,6 +241,11 @@ void SaveHandler::visitShape(XmlNode* layer, const Shape* s) {
         node->setAttrib(attrs::HEADS_STR,
                         std::string(toString(style.startHead)) + " " + std::string(toString(style.endHead)));
     }
+    if (style.opacity < 1.0) {
+        char opacityStr[G_ASCII_DTOSTR_BUF_SIZE];
+        g_ascii_formatd(opacityStr, sizeof(opacityStr), "%.3g", style.opacity);
+        node->setAttrib(attrs::OPACITY_STR, opacityStr);
+    }
     writeAudio(node, *s);
 }
 

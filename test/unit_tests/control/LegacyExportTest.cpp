@@ -113,6 +113,20 @@ TEST(LegacyExport, FlattenFilledShapeIsFillThenOutline) {
     EXPECT_DOUBLE_EQ(outline->getWidth(), 2.0);
 }
 
+TEST(LegacyExport, OpacityScalesFillAlpha) {
+    ShapeStyle st;
+    st.fill = Color(0x80, 0xff, 0x00, 200);
+    st.opacity = 0.5;
+    st.width = 2.0;
+    auto shape = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 80, 40, 0}, Color(0xff0000U), st);
+    auto els = xoj::shape::flattenToElements(*shape);
+    ASSERT_EQ(els.size(), 2U);
+    EXPECT_NEAR(asStroke(els[0])->getFill(), 100, 1);
+    // Strokes have no opacity: the outline keeps its colour
+    EXPECT_EQ(asStroke(els[1])->getColor(), Color(0xff0000U));
+    EXPECT_EQ(asStroke(els[1])->getFill(), -1);
+}
+
 TEST(LegacyExport, FlattenArrowIsBodyPlusHead) {
     auto els = xoj::shape::flattenToElements(*arrow());
     EXPECT_EQ(els.size(), 2U);

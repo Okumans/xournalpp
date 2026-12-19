@@ -495,6 +495,9 @@ void XmlParser::parseShapeTag(const XmlParserHelper::AttributeMap& attributeMap)
     if (const auto cornersSV = XmlParserHelper::getAttrib<std::string_view>(attrs::CORNERS_STR, attributeMap)) {
         style.corners = shapeCornersFromString(*cornersSV).value_or(style.corners);
     }
+    if (const auto opacity = XmlParserHelper::getAttrib<double>(attrs::OPACITY_STR, attributeMap)) {
+        style.opacity = clampShapeOpacity(*opacity);
+    }
     if (const auto headsSV = XmlParserHelper::getAttrib<std::string_view>(attrs::HEADS_STR, attributeMap)) {
         const auto sep = headsSV->find(' ');
         style.startHead = arrowHeadFromString(headsSV->substr(0, sep)).value_or(ArrowHead::None);

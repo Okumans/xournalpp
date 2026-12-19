@@ -1,6 +1,7 @@
 #include "ShapeFlatten.h"
 
 #include <algorithm>  // for min
+#include <cmath>      // for lround
 #include <memory>     // for make_unique
 #include <utility>    // for move
 
@@ -45,7 +46,8 @@ auto flattenToElements(const Shape& shape) -> std::vector<ElementPtr> {
     for (const auto& path: *outline) {
         if (path.closed && path.fillable && style.fill && shape.isClosed() && result.empty()) {
             Color fillColor = *style.fill;
-            const int fillAlpha = fillColor.alpha;
+            // Strokes have no opacity of their own: fold it into the fill alpha (the outline keeps its colour)
+            const int fillAlpha = static_cast<int>(std::lround(fillColor.alpha * style.opacity));
             fillColor.alpha = 0xff;
             result.push_back(addStroke(path, fillColor, std::min(style.width, 0.5), fillAlpha));
         }

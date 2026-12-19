@@ -223,6 +223,7 @@ void Shape::serialize(ObjectOutputStream& out) const {
     out.writeInt(static_cast<int>(style.corners));
     out.writeInt(static_cast<int>(style.startHead));
     out.writeInt(static_cast<int>(style.endHead));
+    out.writeDouble(style.opacity);
 
     out.endObject();
 }
@@ -275,6 +276,7 @@ void Shape::readSerialized(ObjectInputStream& in) {
     };
     style.startHead = readHead(defaults.startHead);
     style.endHead = readHead(defaults.endHead);
+    style.opacity = clampShapeOpacity(in.readDouble());
 
     in.endObject();
     invalidate();

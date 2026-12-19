@@ -65,6 +65,7 @@ constexpr auto ID_STR = u8"id";
 constexpr auto KIND_STR = u8"kind";
 constexpr auto CORNERS_STR = u8"corners";
 constexpr auto HEADS_STR = u8"heads";
+constexpr auto OPACITY_STR = u8"opacity";
 constexpr auto ANGLE_STR = u8"angle";
 constexpr auto W_STR = u8"w";
 constexpr auto H_STR = u8"h";

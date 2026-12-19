@@ -1,5 +1,6 @@
 #include <cmath>    // for abs
 #include <cstring>  // for memcpy
+#include <limits>   // for numeric_limits
 #include <memory>   // for unique_ptr
 #include <string>   // for string
 
@@ -200,8 +201,9 @@ TEST(Shape, SerializeRoundTrip) {
 
 namespace {
 /// The serialized bytes of a shape with the given raw enum values, written over a valid stream: the integers sit at
-/// known places (each value is "_i" + 4 bytes; the id precedes the kind and the object ends with "_}")
-std::string corruptedShapeBytes(int kind, int corners, int startHead, int endHead) {
+/// known places (each int is "_i" + 4 bytes, the trailing opacity "_d" + 8 bytes; the id precedes the kind and the
+/// object ends with "_}")
+std::string corruptedShapeBytes(int kind, int corners, int startHead, int endHead, double opacity = 1.0) {
     auto s = Shape::makeLinear(ShapeKind::Arrow, {{0, 0}, {10, 10}}, Color(0xff0000ffU), ShapeStyle{});
     ObjectOutputStream out(new BinObjectEncoding);
     s->serialize(out);
@@ -214,9 +216,10 @@ std::string corruptedShapeBytes(int kind, int corners, int startHead, int endHea
     EXPECT_NE(idPos, std::string::npos);
     const auto put = [&](size_t pos, int value) { std::memcpy(&bytes[pos], &value, sizeof(int)); };
     put(idPos + sizeof(id) + 2, kind);
-    put(bytes.size() - 18, corners);
-    put(bytes.size() - 12, startHead);
-    put(bytes.size() - 6, endHead);
+    put(bytes.size() - 28, corners);
+    put(bytes.size() - 22, startHead);
+    put(bytes.size() - 16, endHead);
+    std::memcpy(&bytes[bytes.size() - 10], &opacity, sizeof(double));
     return bytes;
 }
 
@@ -249,6 +252,24 @@ TEST(Shape, ReadSerializedFallsBackToDefaultsForInvalidLookValues) {
     EXPECT_EQ(r->getStyle().corners, ShapeStyle().corners);
     EXPECT_EQ(r->getStyle().startHead, ArrowHead::None);
     EXPECT_EQ(r->getStyle().endHead, ArrowHead::None);
+}
+
+TEST(Shape, SerializedOpacityRoundTrips) {
+    ShapeStyle st;
+    st.opacity = 0.25;
+    auto s = Shape::makeClosed(ShapeKind::Rectangle, {{10, 20}, 30, 40, 0}, Color(0xff0000U), st);
+    auto r = roundTrip(*s);
+    EXPECT_DOUBLE_EQ(r->getStyle().opacity, 0.25);
+    EXPECT_TRUE(r->getStyle() == st);
+
+    const auto kind = static_cast<int>(ShapeKind::Arrow);
+    EXPECT_DOUBLE_EQ(readBytes(corruptedShapeBytes(kind, 0, 0, 0, 0.5))->getStyle().opacity, 0.5);
+    EXPECT_DOUBLE_EQ(readBytes(corruptedShapeBytes(kind, 0, 0, 0, 5.0))->getStyle().opacity, 1.0);
+    EXPECT_DOUBLE_EQ(readBytes(corruptedShapeBytes(kind, 0, 0, 0, -2.0))->getStyle().opacity, 0.0);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double opacityOfNan = readBytes(corruptedShapeBytes(kind, 0, 0, 0, nan))->getStyle().opacity;
+    EXPECT_GE(opacityOfNan, 0.0);
+    EXPECT_LE(opacityOfNan, 1.0);
 }
 
 TEST(Shape, SettersInvalidateOutline) {

@@ -75,3 +75,25 @@ TEST(ShapeView, DashedLineStyleLeavesGaps) {
     EXPECT_TRUE(coloured);
     EXPECT_TRUE(gap);
 }
+
+TEST(ShapeView, HalfOpacityHalvesCoverage) {
+    ShapeStyle style;
+    style.width = 4;
+    style.fill = Color(0xff000000U);  // opaque black
+    style.opacity = 0.5;
+    auto shape = Shape::makeClosed(ShapeKind::Rectangle, {{100, 50}, 100, 50, 0}, Color(0x000000U), style);
+
+    Rendered out{
+            xoj::util::CairoSurfaceSPtr(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 200, 100), xoj::util::adopt)};
+    xoj::util::CairoSPtr cr(cairo_create(out.surface.get()), xoj::util::adopt);
+    cairo_set_source_rgb(cr.get(), 1, 1, 1);
+    cairo_paint(cr.get());
+    xoj::view::ShapeView(shape.get()).draw(xoj::view::Context::createDefault(cr.get()));
+
+    const auto centre = out.at(100, 50);
+    EXPECT_NEAR(centre.r, 128, 3);
+    EXPECT_NEAR(centre.g, 128, 3);
+    EXPECT_NEAR(centre.b, 128, 3);
+    // The outline overlaps the fill: grouped, the overlap is not darker than the rest of the shape
+    EXPECT_NEAR(out.at(50, 50).r, 128, 3);
+}

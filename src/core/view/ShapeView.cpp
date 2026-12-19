@@ -39,7 +39,9 @@ void ShapeView::draw(const Context& ctx) const {
 
     cairo_t* cr = ctx.cr;
     cairo_save(cr);
-    if (translucent) {
+    const bool hasOpacity = style.opacity < 1.0;
+    // Group the whole shape so that overlapping outline and fill blend as one object
+    if (translucent || hasOpacity) {
         cairo_push_group(cr);
     }
 
@@ -91,9 +93,9 @@ void ShapeView::draw(const Context& ctx) const {
         cairo_stroke(cr);
     }
 
-    if (translucent) {
+    if (translucent || hasOpacity) {
         cairo_pop_group_to_source(cr);
-        cairo_paint_with_alpha(cr, OPACITY_NO_AUDIO);
+        cairo_paint_with_alpha(cr, (translucent ? OPACITY_NO_AUDIO : 1.0) * style.opacity);
     }
     cairo_restore(cr);
 }
