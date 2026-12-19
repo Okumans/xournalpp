@@ -346,12 +346,11 @@ def draw_combo_trimmed(t: T) -> None:
 
 @scenario("shape.custom_layout_gets_shape", "shapes")
 def custom_layout_gets_shape(t: T) -> None:
-    """A custom layout with DRAW but no SHAPE gets the Shape button right before DRAW; old item ids still work."""
+    """A custom layout from before the Shape tool (DRAW, no Shape item) gets the Shape button right before DRAW."""
     cfg = t.xdg / "config" / "xournalpp"
     cfg.mkdir(parents=True, exist_ok=True)
-    (cfg / "toolbar.ini").write_text("[Mine]\nname=Mine\ntoolbarTop1=PEN,DRAW,DRAW_RECTANGLE\n")
-    strip = {"pen": (541, STRIP_Y), "shape": (607, STRIP_Y), "shape_dd": (637, STRIP_Y), "draw": (673, STRIP_Y),
-             "draw_dd": (703, STRIP_Y), "old_rect": (739, STRIP_Y)}   # SHAPE was inserted before DRAW
+    (cfg / "toolbar.ini").write_text("[Mine]\nname=Mine\ntoolbarTop1=PEN,DRAW\n")
+    strip = {"pen": (559, STRIP_Y), "shape": (625, STRIP_Y)}   # SHAPE was inserted before DRAW
     t.start(layout=Layout("Mine", strip))
     t.snap("custom-layout")
     t.key("o")                                  # the Shape tool picks the ellipse, then P leaves it
@@ -361,10 +360,23 @@ def custom_layout_gets_shape(t: T) -> None:
     t.settle(timeout=2, quiet=0.12)
     t.check(t.tool_active("shape"), "the Shape button the layout got is checked once clicked")
     t.draw([(300, 150), (500, 250)], step=5)
-    t.tb("pen")
-    t.tb("old_rect")                            # DRAW_RECTANGLE of the old layout is the Rectangle item
+    t.save()
+    got = [s.kind for s in t.doc().shapes]
+    t.check(got == ["ellipse"], "the inserted Shape button draws", str(got))
+
+
+@scenario("shape.old_item_id_is_a_shape_item", "shapes")
+def old_item_id_is_a_shape_item(t: T) -> None:
+    """In a layout from before the Shape tool, DRAW_RECTANGLE is the Rectangle item; it counts as a Shape item, so
+    no Shape button is added."""
+    cfg = t.xdg / "config" / "xournalpp"
+    cfg.mkdir(parents=True, exist_ok=True)
+    (cfg / "toolbar.ini").write_text("[Mine]\nname=Mine\ntoolbarTop1=PEN,DRAW,DRAW_RECTANGLE\n")
+    strip = {"pen": (574, STRIP_Y), "draw": (640, STRIP_Y), "old_rect": (706, STRIP_Y)}
+    t.start(layout=Layout("Mine", strip))
+    t.tb("old_rect")
     t.settle(timeout=2, quiet=0.12)
     t.draw([(300, 300), (500, 400)], step=5)
     t.save()
     got = [s.kind for s in t.doc().shapes]
-    t.check(got == ["ellipse", "rectangle"], "the Shape button and the old DRAW_RECTANGLE item both draw", str(got))
+    t.check(got == ["rectangle"], "DRAW_RECTANGLE of the old layout is the Rectangle item", str(got))
