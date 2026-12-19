@@ -316,3 +316,61 @@ image.flying-icon.TR {
 .status-line button {
   font-feature-settings: "tnum";
 }
+
+/* The shape style row (ShapeStyleBar): a second header row under the header bar, on the same background, with a
+   hairline below it like a search bar. Its buttons are flat like the tool strip's; the checked one carries the accent
+   (the .toolbar rules above). */
+.shape-style-bar > box {
+  box-shadow: inset 0 -1px @headerbar_shade_color;
+}
+
+/* AdwToolbarView tightens stacked top bars. The header bar must not shrink when the row appears: the tool strip stays
+   in place. */
+#toolbarView > .top-bar .collapse-spacing {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+#toolbarView > .top-bar .collapse-spacing headerbar {
+  min-height: 47px;
+}
+
+#toolbarView > .top-bar .collapse-spacing headerbar > windowhandle > box {
+  padding: 6px 7px 7px 7px;
+}
+
+#toolbarView > .top-bar .collapse-spacing headerbar .toolbar {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+#shapeStyleRow {
+  padding: 5px 6px 6px 6px;
+}
+
+#shapeStyleRow .shape-style-group {
+  margin: 0 6px;
+}
+
+#shapeStyleRow separator.shape-style-separator {
+  margin: 8px 0;
+  background-color: alpha(currentColor, 0.15);
+}
+
+/* Palette swatches in the row's popovers: the current colour is ringed in the accent, like the floating palette. The
+   popovers are CSS children of the row: the ID outranks the .toolbar button rules above. */
+#shapeStyleRow popover button.shape-style-swatch {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 2px;
+  border-radius: 999px;
+}
+
+#shapeStyleRow popover button.shape-style-swatch.selected {
+  box-shadow: inset 0 0 0 2px @accent_color;
+}
+
+/* Popover entries read like menu items */
+#shapeStyleRow popover button.shape-style-item label {
+  font-weight: normal;
+}

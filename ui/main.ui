@@ -102,6 +102,25 @@
                 </child>
               </object>
             </child>
+            <child type="top">
+              <!-- The shape style row (ShapeStyleBar): a second header row, shown while shapes are selected or the
+                   Shape tool is active, and never without the header bar (toolbar off, presentation). -->
+              <object class="GtkRevealer" id="shapeStyleRevealer">
+                <property name="name">shapeStyleRevealer</property>
+                <property name="transition-type">none</property>
+                <property name="reveal-child">False</property>
+                <property name="visible">False</property>
+                <style>
+                  <class name="shape-style-bar"/>
+                </style>
+                <property name="child">
+                  <object class="GtkBox" id="shapeStyleSlot">
+                    <property name="name">shapeStyleSlot</property>
+                    <property name="orientation">horizontal</property>
+                  </object>
+                </property>
+              </object>
+            </child>
             <property name="content">
               <object class="AdwToastOverlay" id="toastOverlay">
                 <property name="name">toastOverlay</property>

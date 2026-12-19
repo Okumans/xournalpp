@@ -11,13 +11,13 @@
 
 #pragma once
 
-#include <array>    // for array
-#include <atomic>   // for atomic_bool
-#include <cstddef>  // for size_t
+#include <array>       // for array
+#include <atomic>      // for atomic_bool
+#include <cstddef>     // for size_t
 #include <functional>  // for function
-#include <memory>   // for unique_ptr
-#include <string>   // for string
-#include <vector>   // for vector
+#include <memory>      // for unique_ptr
+#include <string>      // for string
+#include <vector>      // for vector
 
 #include <adwaita.h>      // for AdwOverlaySplitView, AdwToastOverlay, AdwToolbarView
 #include <gdk/gdk.h>      // for GdkDrop, GdkMonitor, GdkSurface
@@ -46,6 +46,9 @@ class GladeSearchpath;
 class Menubar;
 class CommandPalette;
 class ShortcutSheet;
+namespace xoj::shapestyle {
+class ShapeStyleBar;
+}
 
 typedef std::array<xoj::util::WidgetSPtr, TOOLBAR_DEFINITIONS_LEN> ToolbarWidgetArray;
 
@@ -102,6 +105,9 @@ public:
     Control* getControl() const;
 
     PdfFloatingToolbox* getPdfToolbox() const;
+
+    /// The shape style row under the header bar
+    xoj::shapestyle::ShapeStyleBar* getShapeStyleBar() const;
 
     void updateScrollbarSidebarPosition();
 
@@ -187,6 +193,8 @@ private:
     std::atomic_bool gtkTouchscreenScrollingEnabled{true};
 
     std::unique_ptr<PdfFloatingToolbox> pdfFloatingToolBox;
+
+    std::unique_ptr<xoj::shapestyle::ShapeStyleBar> shapeStyleBar;
 
     // Toolbars
     std::unique_ptr<ToolMenuHandler> toolbar;

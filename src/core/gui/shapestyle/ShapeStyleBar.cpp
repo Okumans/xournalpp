@@ -1,0 +1,912 @@
+#include "ShapeStyleBar.h"
+
+#include <algorithm>  // for find
+#include <cmath>      // for lround, round
+#include <cstdint>    // for uint8_t
+#include <memory>     // for make_shared, make_unique
+#include <string>     // for string, to_string
+#include <utility>    // for move
+
+#include <gio/gio.h>  // for GCancellable
+
+#include "control/ToolEnums.h"                      // for ToolSize
+#include "gui/shapestyle/ShapeStylePreview.h"       // for newCorners, newHead, newNoFill
+#include "gui/toolbarMenubar/icon/ColorIcon.h"      // for newGtkImage
+#include "gui/toolbarMenubar/model/ColorPalette.h"  // for Palette
+#include "model/LineStyle.h"                        // for LineStyle
+#include "model/StrokeStyle.h"                      // for parseStyle
+#include "util/Color.h"                             // for Color
+#include "util/i18n.h"                              // for _, C_
+#include "util/raii/GLibGuards.h"                   // for GErrorGuard
+#include "util/raii/GObjectSPtr.h"                  // for GObjectSPtr
+
+namespace xoj::shapestyle {
+
+namespace {
+
+constexpr int SWATCH_SIZE = 20;
+constexpr int SWATCH_COLUMNS = 5;
+constexpr const char* MIXED = "—";
+
+constexpr std::array<const char*, 8> GROUP_NAMES = {"stroke",  "fill",  "width",   "lineStyle",
+                                                    "corners", "heads", "opacity", "order"};
+
+size_t index(StyleGroup g) { return static_cast<size_t>(g); }
+
+int percent(double fraction) { return static_cast<int>(std::lround(fraction * 100.0)); }
+
+std::string percentLabel(int value) {
+    // TRANSLATORS: an opacity, e.g. "50 %"
+    return FS(_F("{1} %") % value);
+}
+
+GtkWidget* caption(const char* text) {
+    GtkWidget* l = gtk_label_new(text);
+    gtk_widget_add_css_class(l, "caption");
+    gtk_widget_add_css_class(l, "dim-label");
+    gtk_widget_set_margin_end(l, 2);
+    return l;
+}
+
+GtkWidget* hbox(int spacing) { return gtk_box_new(GTK_ORIENTATION_HORIZONTAL, spacing); }
+
+/// The colour a swatch shows. The palette's alpha is not part of the ink.
+Color opaque(Color c) {
+    c.alpha = 0xff;
+    return c;
+}
+
+/// One page per displayed value, so a refresh only switches the visible page. All pages take the same width: the row
+/// does not shift when a value changes.
+GtkStack* newValueStack() {
+    GtkStack* stack = GTK_STACK(gtk_stack_new());
+    gtk_stack_set_transition_type(stack, GTK_STACK_TRANSITION_TYPE_NONE);
+    gtk_stack_set_hhomogeneous(stack, true);
+    gtk_stack_set_vhomogeneous(stack, true);
+    gtk_stack_set_interpolate_size(stack, false);
+    gtk_stack_add_named(stack, gtk_label_new(MIXED), "mixed");
+    return stack;
+}
+
+const char* headName(ArrowHead h) {
+    switch (h) {
+        case ArrowHead::None:
+            return "none";
+        case ArrowHead::Arrow:
+            return "arrow";
+        case ArrowHead::Triangle:
+            return "triangle";
+        case ArrowHead::Dot:
+            return "dot";
+        case ArrowHead::Bar:
+            return "bar";
+    }
+    return "none";
+}
+
+const char* headLabel(ArrowHead h) {
+    switch (h) {
+        case ArrowHead::None:
+            return C_("arrow head", "None");
+        case ArrowHead::Arrow:
+            return C_("arrow head", "Arrow");
+        case ArrowHead::Triangle:
+            return C_("arrow head", "Triangle");
+        case ArrowHead::Dot:
+            return C_("arrow head", "Dot");
+        case ArrowHead::Bar:
+            return C_("arrow head", "Bar");
+    }
+    return "";
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Helpers owned by the bar
+// ---------------------------------------------------------------------------------------------------------------------
+
+struct ShapeStyleBar::Handler {
+    ShapeStyleBar* bar;
+    std::function<void()> fn;
+};
+
+/**
+ * One undo step per slider gesture: while the pointer is down only `live` runs (the label follows); the value is
+ * committed on release. A value change without a pointer (keyboard step, scroll) commits at once. An uncommitted value
+ * is committed when the popover closes, and dropped when the target changes.
+ */
+struct ShapeStyleBar::Slider {
+    ShapeStyleBar* bar = nullptr;
+    GtkRange* range = nullptr;
+    double step = 1;
+    bool pressed = false;
+    std::optional<double> pending;
+    std::function<void(double)> live;
+    std::function<void(double)> commit;
+
+    void flush() {
+        if (auto v = pending) {
+            pending.reset();
+            commit(*v);
+        }
+    }
+    /// Shows a value from the state, unless the user is moving the slider
+    void show(double v) {
+        if (pressed || pending) {
+            return;
+        }
+        if (gtk_range_get_value(range) != v) {
+            gtk_range_set_value(range, v);
+        }
+    }
+};
+
+struct ShapeStyleBar::SwatchGrid {
+    ShapeStyleBar* bar = nullptr;
+    GtkGrid* grid = nullptr;
+    std::function<std::optional<Color>(const State&)> current;
+    std::function<void(Color)> picked;
+    std::vector<std::pair<GtkWidget*, Color>> swatches;
+
+    void mark(const State& st) {
+        const std::optional<Color> c = current(st);
+        for (auto& [w, color]: swatches) {
+            if (c && opaque(*c) == color) {
+                gtk_widget_add_css_class(w, "selected");
+            } else {
+                gtk_widget_remove_css_class(w, "selected");
+            }
+        }
+    }
+
+    void rebuild() {
+        for (auto& sw: swatches) {
+            gtk_grid_remove(grid, sw.first);
+        }
+        swatches.clear();
+        const Palette& p = bar->palette();
+        for (size_t i = 0; i < p.size(); ++i) {
+            const Color color = opaque(p.getColorAt(i).getColor());
+            GtkWidget* b = gtk_button_new();
+            gtk_widget_add_css_class(b, "flat");
+            gtk_widget_add_css_class(b, "shape-style-swatch");
+            gtk_widget_set_focus_on_click(b, false);
+            gtk_button_set_child(GTK_BUTTON(b), ColorIcon::newGtkImage(color, SWATCH_SIZE));
+            gtk_widget_set_tooltip_text(b, p.getColorAt(i).getName().c_str());
+            const int col = static_cast<int>(i % SWATCH_COLUMNS);
+            const int row = static_cast<int>(i / SWATCH_COLUMNS);
+            gtk_grid_attach(grid, b, col, row, 1, 1);
+            bar->onClicked(b, [this, color]() { picked(color); });
+            swatches.emplace_back(b, color);
+        }
+        mark(bar->last);
+    }
+};
+
+void ShapeStyleBar::onClicked(GtkWidget* button, std::function<void()> fn) {
+    auto& h = handlers.emplace_back(std::make_unique<Handler>(Handler{this, std::move(fn)}));
+    g_signal_connect(button, "clicked", G_CALLBACK(+[](GtkWidget*, gpointer d) {
+                         auto* h = static_cast<Handler*>(d);
+                         if (!h->bar->syncing && !h->bar->destroying) {
+                             h->fn();
+                         }
+                     }),
+                     h.get());
+}
+
+void ShapeStyleBar::onToggledOn(GtkWidget* toggle, std::function<void()> fn) {
+    auto& h = handlers.emplace_back(std::make_unique<Handler>(Handler{this, std::move(fn)}));
+    g_signal_connect(toggle, "toggled", G_CALLBACK(+[](GtkToggleButton* b, gpointer d) {
+                         auto* h = static_cast<Handler*>(d);
+                         if (gtk_toggle_button_get_active(b) && !h->bar->syncing && !h->bar->destroying) {
+                             h->fn();
+                         }
+                     }),
+                     h.get());
+}
+
+void ShapeStyleBar::apply(const ShapeStyleEdit& edit) {
+    if (last.mode != RowMode::Hidden) {
+        source->apply(edit);
+    }
+}
+
+GtkWidget* ShapeStyleBar::newMenuButton(GtkWidget* content, const char* tooltip, GtkWidget** popoverOut) {
+    GtkWidget* button = gtk_menu_button_new();
+    gtk_widget_set_tooltip_text(button, tooltip);
+    gtk_widget_set_focus_on_click(button, false);
+    gtk_menu_button_set_always_show_arrow(GTK_MENU_BUTTON(button), true);
+    GtkWidget* popover = gtk_popover_new();
+    gtk_widget_add_css_class(popover, "shape-style-popover");
+    gtk_popover_set_child(GTK_POPOVER(popover), content);
+    gtk_menu_button_set_popover(GTK_MENU_BUTTON(button), popover);
+    popovers.push_back(GTK_POPOVER(popover));
+    if (popoverOut) {
+        *popoverOut = popover;
+    }
+    return button;
+}
+
+auto ShapeStyleBar::newSlider(double max, double step, std::function<void(double)> live,
+                              std::function<void(double)> commit) -> Slider* {
+    auto& s = sliders.emplace_back(std::make_unique<Slider>());
+    s->bar = this;
+    s->step = step;
+    s->live = std::move(live);
+    s->commit = std::move(commit);
+    GtkWidget* scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, max, step);
+    s->range = GTK_RANGE(scale);
+    gtk_scale_set_draw_value(GTK_SCALE(scale), false);
+    gtk_range_set_round_digits(s->range, 0);
+    gtk_range_set_increments(s->range, step, step);
+    gtk_widget_set_size_request(scale, 180, -1);
+    for (double v = 0; v <= max + 0.5; v += 50) {
+        gtk_scale_add_mark(GTK_SCALE(scale), v, GTK_POS_BOTTOM, nullptr);
+    }
+
+    g_signal_connect(scale, "value-changed", G_CALLBACK(+[](GtkRange* r, gpointer d) {
+                         auto* s = static_cast<Slider*>(d);
+                         const double v = gtk_range_get_value(r);
+                         // Pointer positions fall between the steps: snap (this signal is emitted again)
+                         if (const double snapped = std::round(v / s->step) * s->step; snapped != v) {
+                             gtk_range_set_value(r, snapped);
+                             return;
+                         }
+                         if (s->bar->syncing || s->bar->destroying) {
+                             return;
+                         }
+                         s->pending = v;
+                         s->live(*s->pending);
+                         if (!s->pressed) {
+                             s->flush();
+                         }
+                     }),
+                     s.get());
+
+    // The press must be seen before the range moves its value: capture phase, and never claim the event
+    GtkEventController* legacy = gtk_event_controller_legacy_new();
+    gtk_event_controller_set_propagation_phase(legacy, GTK_PHASE_CAPTURE);
+    g_signal_connect(legacy, "event", G_CALLBACK(+[](GtkEventControllerLegacy*, GdkEvent* e, gpointer d) -> gboolean {
+                         auto* s = static_cast<Slider*>(d);
+                         if (s->bar->destroying) {
+                             return false;
+                         }
+                         switch (gdk_event_get_event_type(e)) {
+                             case GDK_BUTTON_PRESS:
+                             case GDK_TOUCH_BEGIN:
+                                 s->pressed = true;
+                                 break;
+                             case GDK_BUTTON_RELEASE:
+                             case GDK_TOUCH_END:
+                             case GDK_TOUCH_CANCEL:
+                                 s->pressed = false;
+                                 s->flush();
+                                 break;
+                             default:
+                                 break;
+                         }
+                         return false;
+                     }),
+                     s.get());
+    gtk_widget_add_controller(scale, legacy);
+    return s.get();
+}
+
+auto ShapeStyleBar::newSwatchGrid(std::function<std::optional<Color>(const State&)> current,
+                                  std::function<void(Color)> picked) -> SwatchGrid* {
+    auto& g = swatchGrids.emplace_back(std::make_unique<SwatchGrid>());
+    g->bar = this;
+    g->grid = GTK_GRID(gtk_grid_new());
+    gtk_grid_set_row_spacing(g->grid, 2);
+    gtk_grid_set_column_spacing(g->grid, 2);
+    g->current = std::move(current);
+    g->picked = std::move(picked);
+    syncers.emplace_back([grid = g.get()](const State& st) { grid->mark(st); });
+    return g.get();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Construction
+// ---------------------------------------------------------------------------------------------------------------------
+
+ShapeStyleBar::ShapeStyleBar(GtkRevealer* revealer, GtkBox* slot, ShapeStyleSource* source, PaletteGetter palette):
+        revealer(revealer), slot(slot), source(source), palette(std::move(palette)) {
+    GtkWidget* r = hbox(0);
+    row.reset(r, xoj::util::ref);
+    gtk_widget_set_name(r, "shapeStyleRow");
+    gtk_widget_add_css_class(r, "shape-style-row");
+    gtk_widget_add_css_class(r, "toolbar");
+    gtk_widget_set_hexpand(r, true);
+    gtk_widget_set_halign(r, GTK_ALIGN_CENTER);
+
+    for (size_t i = 0; i < groups.size(); ++i) {
+        if (i > 0) {
+            separators[i] = gtk_separator_new(GTK_ORIENTATION_VERTICAL);
+            gtk_widget_add_css_class(separators[i], "shape-style-separator");
+            gtk_box_append(GTK_BOX(r), separators[i]);
+        }
+        groups[i] = buildGroup(static_cast<StyleGroup>(i));
+        gtk_box_append(GTK_BOX(r), groups[i]);
+    }
+    gtk_box_append(slot, r);
+
+    colorDialogCancellable.reset(g_cancellable_new(), xoj::util::adopt);
+    source->setStateListener([this]() { refresh(); });
+    refresh();
+}
+
+ShapeStyleBar::~ShapeStyleBar() {
+    source->setStateListener({});
+    destroying = true;
+    alive.invalidate();
+    g_cancellable_cancel(colorDialogCancellable.get());
+    for (GtkPopover* p: popovers) {
+        gtk_popover_popdown(p);
+    }
+    // The widgets may outlive the bar (the window is destroyed later): take them out now, while the handlers' data is
+    // still valid, and leave no handler that could reach it afterwards
+    if (gtk_widget_get_parent(row.get()) == GTK_WIDGET(slot)) {
+        gtk_box_remove(slot, row.get());
+    }
+    gtk_revealer_set_reveal_child(revealer, false);
+    gtk_widget_set_visible(GTK_WIDGET(revealer), false);
+}
+
+void ShapeStyleBar::setAllowed(bool allowed) {
+    if (this->allowed != allowed) {
+        this->allowed = allowed;
+        refresh();
+    }
+}
+
+GtkWidget* ShapeStyleBar::groupWidget(StyleGroup group) const { return groups[index(group)]; }
+
+GtkWidget* ShapeStyleBar::buildGroup(StyleGroup group) {
+    GtkWidget* w = nullptr;
+    switch (group) {
+        case StyleGroup::Stroke:
+            w = buildStroke();
+            break;
+        case StyleGroup::Fill:
+            w = buildFill();
+            break;
+        case StyleGroup::Width:
+            w = buildWidth();
+            break;
+        case StyleGroup::LineStyle:
+            w = buildLineStyle();
+            break;
+        case StyleGroup::Corners:
+            w = buildCorners();
+            break;
+        case StyleGroup::Heads:
+            w = buildHeads();
+            break;
+        case StyleGroup::Opacity:
+            w = buildOpacity();
+            break;
+        case StyleGroup::Order:
+            w = buildOrder();
+            break;
+    }
+    gtk_widget_set_name(w, (std::string("shapeStyleGroup-") + GROUP_NAMES[index(group)]).c_str());
+    gtk_widget_add_css_class(w, "shape-style-group");
+    gtk_widget_set_valign(w, GTK_ALIGN_CENTER);
+    return w;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Refresh
+// ---------------------------------------------------------------------------------------------------------------------
+
+void ShapeStyleBar::refresh() {
+    if (destroying) {
+        return;
+    }
+    State st = source->state();
+    const bool targetChanged = st.mode != last.mode || st.targetKey != last.targetKey;
+    if (targetChanged) {
+        // Never apply a value meant for the old target to the new one
+        for (auto& s: sliders) {
+            s->pending.reset();
+            s->pressed = false;
+        }
+    }
+    last = st;
+
+    syncing = true;
+    if (targetChanged) {
+        for (GtkPopover* p: popovers) {
+            if (gtk_widget_get_visible(GTK_WIDGET(p))) {
+                gtk_popover_popdown(p);
+            }
+        }
+    }
+
+    const bool shown = st.mode != RowMode::Hidden && allowed;
+    if (gtk_revealer_get_reveal_child(revealer) != shown) {
+        gtk_revealer_set_reveal_child(revealer, shown);
+    }
+    // Without a transition a hidden revealer keeps its size, and AdwToolbarView tightens the bars while it is visible:
+    // hide it altogether
+    if (gtk_widget_get_visible(GTK_WIDGET(revealer)) != shown) {
+        gtk_widget_set_visible(GTK_WIDGET(revealer), shown);
+    }
+    if (shown) {
+        const std::vector<StyleGroup> visible = visibleGroups(st.mode, st.summary);
+        bool any = false;
+        for (size_t i = 0; i < groups.size(); ++i) {
+            const bool on = std::find(visible.begin(), visible.end(), static_cast<StyleGroup>(i)) != visible.end();
+            gtk_widget_set_visible(groups[i], on);
+            if (separators[i]) {
+                gtk_widget_set_visible(separators[i], on && any);
+            }
+            any = any || on;
+        }
+        for (auto& sync: syncers) {
+            sync(st);
+        }
+    }
+    syncing = false;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Groups
+// ---------------------------------------------------------------------------------------------------------------------
+
+GtkWidget* ShapeStyleBar::buildStroke() {
+    GtkWidget* group = hbox(4);
+    gtk_box_append(GTK_BOX(group), caption(_("Stroke")));
+
+    GtkWidget* content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    SwatchGrid* grid = newSwatchGrid([](const State& st) { return st.summary.color; }, nullptr);
+    gtk_box_append(GTK_BOX(content), GTK_WIDGET(grid->grid));
+    GtkWidget* custom = gtk_button_new_with_label(_("Custom…"));
+    gtk_widget_add_css_class(custom, "flat");
+    gtk_widget_add_css_class(custom, "shape-style-item");
+    gtk_widget_set_tooltip_text(custom, _("Pick any colour"));
+    gtk_box_append(GTK_BOX(content), custom);
+
+    GtkStack* value = newValueStack();
+    GtkWidget* popover = nullptr;
+    GtkWidget* button = newMenuButton(content, _("Stroke colour"), &popover);
+    gtk_menu_button_set_child(GTK_MENU_BUTTON(button), GTK_WIDGET(value));
+    gtk_box_append(GTK_BOX(group), button);
+
+    grid->picked = [this, popover](Color c) {
+        gtk_popover_popdown(GTK_POPOVER(popover));
+        apply(ShapeStyleEdit{.color = c});
+    };
+    onClicked(custom, [this, popover, button]() {
+        gtk_popover_popdown(GTK_POPOVER(popover));
+        chooseCustomColor(button);
+    });
+    g_signal_connect(popover, "show",
+                     G_CALLBACK(+[](GtkWidget*, gpointer d) { static_cast<SwatchGrid*>(d)->rebuild(); }), grid);
+
+    // The dot shows the colour; it is recreated only when the colour changes
+    auto shownColor = std::make_shared<std::optional<Color>>();
+    syncers.emplace_back([value, shownColor](const State& st) {
+        const std::optional<Color> c = st.summary.color;
+        if (!c) {
+            gtk_stack_set_visible_child_name(value, "mixed");
+            return;
+        }
+        if (*shownColor != c) {
+            *shownColor = c;
+            if (GtkWidget* old = gtk_stack_get_child_by_name(value, "dot")) {
+                gtk_stack_remove(value, old);
+            }
+            gtk_stack_add_named(value, ColorIcon::newGtkImage(opaque(*c), 18), "dot");
+        }
+        gtk_stack_set_visible_child_name(value, "dot");
+    });
+    return group;
+}
+
+GtkWidget* ShapeStyleBar::buildFill() {
+    GtkWidget* group = hbox(4);
+    gtk_box_append(GTK_BOX(group), caption(_("Fill")));
+
+    GtkWidget* content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    GtkWidget* none = gtk_button_new();
+    {
+        GtkWidget* b = hbox(8);
+        gtk_box_append(GTK_BOX(b), preview::newNoFill());
+        gtk_box_append(GTK_BOX(b), gtk_label_new(C_("fill", "None")));
+        gtk_button_set_child(GTK_BUTTON(none), b);
+    }
+    gtk_widget_add_css_class(none, "flat");
+    gtk_widget_add_css_class(none, "shape-style-item");
+    gtk_widget_set_tooltip_text(none, _("No fill"));
+    gtk_box_append(GTK_BOX(content), none);
+
+    SwatchGrid* grid = newSwatchGrid(
+            [](const State& st) -> std::optional<Color> {
+                return st.summary.fill && *st.summary.fill ? std::optional<Color>(**st.summary.fill) : std::nullopt;
+            },
+            nullptr);
+    gtk_box_append(GTK_BOX(content), GTK_WIDGET(grid->grid));
+
+    GtkWidget* opacityRow = hbox(6);
+    gtk_box_append(GTK_BOX(opacityRow), caption(_("Opacity")));
+    GtkWidget* opacityValue = gtk_label_new("");
+    gtk_widget_add_css_class(opacityValue, "numeric");
+    gtk_label_set_width_chars(GTK_LABEL(opacityValue), 5);
+    gtk_label_set_xalign(GTK_LABEL(opacityValue), 1);
+
+    GtkStack* value = newValueStack();
+    GtkWidget* valueLabel = gtk_label_new("");
+    gtk_widget_add_css_class(valueLabel, "numeric");
+    gtk_label_set_width_chars(GTK_LABEL(valueLabel), 5);
+    {
+        GtkWidget* b = hbox(6);
+        gtk_box_append(GTK_BOX(b), preview::newNoFill());
+        gtk_box_append(GTK_BOX(b), gtk_label_new(C_("fill", "None")));
+        gtk_stack_add_named(value, b, "none");
+    }
+    GtkWidget* colorBox = hbox(6);
+    gtk_box_append(GTK_BOX(colorBox), valueLabel);
+    gtk_stack_add_named(value, colorBox, "color");
+
+    Slider* slider = newSlider(
+            100, 10,
+            [opacityValue, valueLabel](double v) {
+                const std::string text = percentLabel(static_cast<int>(std::lround(v)));
+                gtk_label_set_text(GTK_LABEL(opacityValue), text.c_str());
+                gtk_label_set_text(GTK_LABEL(valueLabel), text.c_str());
+            },
+            [this](double v) {
+                fillAlpha = static_cast<int>(std::lround(v * 255.0 / 100.0));
+                const auto& fill = last.summary.fill;
+                if (fill && *fill) {
+                    Color c = **fill;
+                    c.alpha = static_cast<uint8_t>(fillAlpha);
+                    apply(ShapeStyleEdit{.fill = std::optional<Color>(c)});
+                }
+            });
+    GtkWidget* scale = GTK_WIDGET(slider->range);
+    gtk_widget_set_hexpand(scale, true);
+    gtk_widget_set_tooltip_text(scale, _("Fill opacity"));
+    gtk_box_append(GTK_BOX(opacityRow), scale);
+    gtk_box_append(GTK_BOX(opacityRow), opacityValue);
+    gtk_box_append(GTK_BOX(content), opacityRow);
+
+    GtkWidget* popover = nullptr;
+    GtkWidget* button = newMenuButton(content, _("Fill"), &popover);
+    gtk_menu_button_set_child(GTK_MENU_BUTTON(button), GTK_WIDGET(value));
+    gtk_box_append(GTK_BOX(group), button);
+
+    onClicked(none, [this, popover]() {
+        gtk_popover_popdown(GTK_POPOVER(popover));
+        apply(ShapeStyleEdit{.fill = std::optional<Color>()});
+    });
+    grid->picked = [this, slider](Color c) {
+        // A fill turned on from None takes the slider's opacity; an existing fill keeps its own
+        slider->flush();
+        const auto& fill = last.summary.fill;
+        c.alpha = fill && *fill ? (*fill)->alpha : static_cast<uint8_t>(fillAlpha);
+        apply(ShapeStyleEdit{.fill = std::optional<Color>(c)});
+    };
+    g_signal_connect(popover, "show",
+                     G_CALLBACK(+[](GtkWidget*, gpointer d) { static_cast<SwatchGrid*>(d)->rebuild(); }), grid);
+    g_signal_connect(popover, "closed", G_CALLBACK(+[](GtkPopover*, gpointer d) {
+                         auto* s = static_cast<Slider*>(d);
+                         if (!s->bar->destroying) {
+                             s->pressed = false;
+                             s->flush();
+                         }
+                     }),
+                     slider);
+
+    auto shownColor = std::make_shared<std::optional<Color>>();
+    syncers.emplace_back([this, value, colorBox, valueLabel, opacityValue, slider, shownColor](const State& st) {
+        const auto& fill = st.summary.fill;
+        // The slider edits the opacity of one fill colour: not of fills that differ
+        gtk_widget_set_sensitive(GTK_WIDGET(slider->range), fill.has_value());
+        if (!fill) {
+            gtk_stack_set_visible_child_name(value, "mixed");
+            return;
+        }
+        int alpha = fillAlpha;
+        if (*fill) {
+            alpha = (*fill)->alpha;
+            const Color c = opaque(**fill);
+            if (*shownColor != c) {
+                *shownColor = c;
+                if (GtkWidget* old = gtk_widget_get_first_child(colorBox); old && old != valueLabel) {
+                    gtk_box_remove(GTK_BOX(colorBox), old);
+                }
+                gtk_box_prepend(GTK_BOX(colorBox), ColorIcon::newGtkImage(c, 18));
+            }
+            gtk_stack_set_visible_child_name(value, "color");
+        } else {
+            gtk_stack_set_visible_child_name(value, "none");
+        }
+        if (!slider->pressed && !slider->pending) {
+            const int pct = static_cast<int>(std::lround(alpha * 100.0 / 255.0));
+            const std::string text = percentLabel(pct);
+            gtk_label_set_text(GTK_LABEL(opacityValue), text.c_str());
+            gtk_label_set_text(GTK_LABEL(valueLabel), text.c_str());
+            slider->show(pct);
+        }
+    });
+    return group;
+}
+
+GtkWidget* ShapeStyleBar::buildToggles(std::vector<ToggleSpec> specs) {
+    GtkWidget* box = hbox(0);
+    gtk_widget_add_css_class(box, "linked");
+    GtkToggleButton* first = nullptr;
+    auto buttons = std::make_shared<std::vector<std::pair<GtkToggleButton*, std::function<bool(const State&)>>>>();
+    for (auto& spec: specs) {
+        GtkWidget* b = gtk_toggle_button_new();
+        gtk_button_set_child(GTK_BUTTON(b), spec.content);
+        gtk_widget_set_tooltip_text(b, spec.tooltip);
+        gtk_widget_set_focus_on_click(b, false);
+        if (first) {
+            gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(b), first);
+        } else {
+            first = GTK_TOGGLE_BUTTON(b);
+        }
+        gtk_box_append(GTK_BOX(box), b);
+        onToggledOn(b, [this, edit = spec.edit]() { apply(edit(last)); });
+        buttons->emplace_back(GTK_TOGGLE_BUTTON(b), std::move(spec.isOn));
+    }
+    syncers.emplace_back([buttons](const State& st) {
+        GtkToggleButton* on = nullptr;
+        for (auto& [b, isOn]: *buttons) {
+            if (!on && isOn(st)) {
+                on = b;
+            }
+        }
+        for (auto& [b, isOn]: *buttons) {
+            if (b != on && gtk_toggle_button_get_active(b)) {
+                gtk_toggle_button_set_active(b, false);
+            }
+        }
+        if (on && !gtk_toggle_button_get_active(on)) {
+            gtk_toggle_button_set_active(on, true);
+        }
+    });
+    return box;
+}
+
+GtkWidget* ShapeStyleBar::buildWidth() {
+    GtkWidget* group = hbox(4);
+    gtk_box_append(GTK_BOX(group), caption(_("Width")));
+    auto spec = [](WidthPreset p, const char* text, const char* tooltip, ToolSize size) {
+        GtkWidget* l = gtk_label_new(text);
+        gtk_label_set_width_chars(GTK_LABEL(l), 2);
+        return ToggleSpec{l, tooltip,
+                          [p](const State& st) {
+                              return st.summary.width && matchWidthPreset(*st.summary.width, st.widthPresets) == p;
+                          },
+                          [size](const State& st) {
+                              return ShapeStyleEdit{.width = st.widthPresets[static_cast<size_t>(size)]};
+                          }};
+    };
+    std::vector<ToggleSpec> specs;
+    specs.push_back(spec(WidthPreset::S, C_("shape width", "S"), _("Thin"), TOOL_SIZE_FINE));
+    specs.push_back(spec(WidthPreset::M, C_("shape width", "M"), _("Medium"), TOOL_SIZE_MEDIUM));
+    specs.push_back(spec(WidthPreset::L, C_("shape width", "L"), _("Thick"), TOOL_SIZE_THICK));
+    gtk_box_append(GTK_BOX(group), buildToggles(std::move(specs)));
+    return group;
+}
+
+GtkWidget* ShapeStyleBar::buildLineStyle() {
+    auto spec = [](const char* style, const char* icon, const char* tooltip) {
+        LineStyle ls = StrokeStyle::parseStyle(style);
+        return ToggleSpec{gtk_image_new_from_icon_name(icon), tooltip,
+                          [ls](const State& st) { return st.summary.lineStyle && *st.summary.lineStyle == ls; },
+                          [ls](const State&) { return ShapeStyleEdit{.lineStyle = ls}; }};
+    };
+    std::vector<ToggleSpec> specs;
+    specs.push_back(spec("plain", "xopp-line-style-plain", _("Solid")));
+    specs.push_back(spec("dash", "xopp-line-style-dash", _("Dashed")));
+    specs.push_back(spec("dot", "xopp-line-style-dot", _("Dotted")));
+    GtkWidget* group = hbox(4);
+    gtk_box_append(GTK_BOX(group), buildToggles(std::move(specs)));
+    return group;
+}
+
+GtkWidget* ShapeStyleBar::buildCorners() {
+    auto spec = [](ShapeCorners c, const char* tooltip) {
+        return ToggleSpec{preview::newCorners(c), tooltip,
+                          [c](const State& st) { return st.summary.corners && *st.summary.corners == c; },
+                          [c](const State&) { return ShapeStyleEdit{.corners = c}; }};
+    };
+    std::vector<ToggleSpec> specs;
+    specs.push_back(spec(ShapeCorners::Sharp, _("Sharp corners")));
+    specs.push_back(spec(ShapeCorners::Round, _("Round corners")));
+    GtkWidget* group = hbox(4);
+    gtk_box_append(GTK_BOX(group), buildToggles(std::move(specs)));
+    return group;
+}
+
+GtkWidget* ShapeStyleBar::buildHeads() {
+    GtkWidget* group = hbox(4);
+
+    // One menu button: its value shows the current head, its popover lists `choices`
+    auto headButton = [this](const char* tooltip, bool atStart, std::vector<ArrowHead> choices,
+                             std::function<ShapeStyleEdit(ArrowHead)> edit, GtkStack** valueOut) {
+        GtkWidget* list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        GtkStack* value = newValueStack();
+        for (ArrowHead h: {ArrowHead::None, ArrowHead::Arrow, ArrowHead::Triangle, ArrowHead::Dot, ArrowHead::Bar}) {
+            gtk_stack_add_named(value, preview::newHead(h, atStart), headName(h));
+        }
+        GtkWidget* popover = nullptr;
+        GtkWidget* button = newMenuButton(list, tooltip, &popover);
+        gtk_menu_button_set_child(GTK_MENU_BUTTON(button), GTK_WIDGET(value));
+        for (ArrowHead h: choices) {
+            GtkWidget* item = gtk_button_new();
+            gtk_widget_add_css_class(item, "flat");
+            gtk_widget_add_css_class(item, "shape-style-item");
+            gtk_widget_set_focus_on_click(item, false);
+            GtkWidget* b = hbox(10);
+            gtk_box_append(GTK_BOX(b), preview::newHead(h, atStart));
+            GtkWidget* l = gtk_label_new(headLabel(h));
+            gtk_label_set_xalign(GTK_LABEL(l), 0);
+            gtk_box_append(GTK_BOX(b), l);
+            gtk_button_set_child(GTK_BUTTON(item), b);
+            gtk_box_append(GTK_BOX(list), item);
+            onClicked(item, [this, popover, h, edit]() {
+                gtk_popover_popdown(GTK_POPOVER(popover));
+                apply(edit(h));
+            });
+        }
+        *valueOut = value;
+        return button;
+    };
+    const std::vector<ArrowHead> all = {ArrowHead::None, ArrowHead::Arrow, ArrowHead::Triangle, ArrowHead::Dot,
+                                        ArrowHead::Bar};
+
+    GtkWidget* selectionBox = hbox(4);
+    gtk_box_append(GTK_BOX(selectionBox), caption(_("Heads")));
+    GtkStack* startValue = nullptr;
+    GtkStack* endValue = nullptr;
+    gtk_box_append(GTK_BOX(selectionBox),
+                   headButton(
+                           _("Start head"), true, all, [](ArrowHead h) { return ShapeStyleEdit{.startHead = h}; },
+                           &startValue));
+    gtk_box_append(
+            GTK_BOX(selectionBox),
+            headButton(_("End head"), false, all, [](ArrowHead h) { return ShapeStyleEdit{.endHead = h}; }, &endValue));
+    gtk_box_append(GTK_BOX(group), selectionBox);
+
+    // The Shape tool has one head style, drawn wherever its kind has a head
+    GtkWidget* toolBox = hbox(4);
+    gtk_box_append(GTK_BOX(toolBox), caption(_("Head")));
+    GtkStack* toolValue = nullptr;
+    gtk_box_append(GTK_BOX(toolBox), headButton(
+                                             _("Arrow head"), false, {all.begin() + 1, all.end()},
+                                             [](ArrowHead h) { return ShapeStyleEdit{.endHead = h}; }, &toolValue));
+    gtk_box_append(GTK_BOX(group), toolBox);
+
+    syncers.emplace_back([selectionBox, toolBox, startValue, endValue, toolValue](const State& st) {
+        const bool tool = st.mode == RowMode::Tool;
+        gtk_widget_set_visible(selectionBox, !tool);
+        gtk_widget_set_visible(toolBox, tool);
+        auto show = [](GtkStack* stack, const std::optional<ArrowHead>& h) {
+            gtk_stack_set_visible_child_name(stack, h ? headName(*h) : "mixed");
+        };
+        show(startValue, st.summary.startHead);
+        show(endValue, st.summary.endHead);
+        show(toolValue, st.toolHeadStyle);
+    });
+    return group;
+}
+
+GtkWidget* ShapeStyleBar::buildOpacity() {
+    GtkWidget* group = hbox(4);
+    gtk_box_append(GTK_BOX(group), caption(_("Opacity")));
+
+    GtkWidget* label = gtk_label_new("");
+    gtk_widget_add_css_class(label, "numeric");
+    gtk_label_set_width_chars(GTK_LABEL(label), 5);
+
+    GtkWidget* content = hbox(6);
+    Slider* slider = newSlider(
+            100, 10,
+            [label](double v) {
+                gtk_label_set_text(GTK_LABEL(label), percentLabel(static_cast<int>(std::lround(v))).c_str());
+            },
+            [this](double v) { apply(ShapeStyleEdit{.opacity = v / 100.0}); });
+    gtk_widget_set_tooltip_text(GTK_WIDGET(slider->range), _("Opacity"));
+    gtk_box_append(GTK_BOX(content), GTK_WIDGET(slider->range));
+
+    GtkWidget* popover = nullptr;
+    GtkWidget* button = newMenuButton(content, _("Opacity"), &popover);
+    gtk_menu_button_set_child(GTK_MENU_BUTTON(button), label);
+    gtk_box_append(GTK_BOX(group), button);
+
+    g_signal_connect(popover, "closed", G_CALLBACK(+[](GtkPopover*, gpointer d) {
+                         auto* s = static_cast<Slider*>(d);
+                         if (!s->bar->destroying) {
+                             s->pressed = false;
+                             s->flush();
+                         }
+                     }),
+                     slider);
+
+    syncers.emplace_back([label, slider](const State& st) {
+        if (slider->pressed || slider->pending) {
+            return;
+        }
+        if (!st.summary.opacity) {
+            gtk_label_set_text(GTK_LABEL(label), MIXED);
+            return;
+        }
+        const int pct = percent(*st.summary.opacity);
+        gtk_label_set_text(GTK_LABEL(label), percentLabel(pct).c_str());
+        slider->show(pct);
+    });
+    return group;
+}
+
+GtkWidget* ShapeStyleBar::buildOrder() {
+    GtkWidget* group = hbox(0);
+    auto button = [group](const char* icon, const char* tooltip, guint64 target) {
+        GtkWidget* b = gtk_button_new_from_icon_name(icon);
+        gtk_widget_set_tooltip_text(b, tooltip);
+        gtk_widget_set_focus_on_click(b, false);
+        gtk_actionable_set_action_name(GTK_ACTIONABLE(b), "win.arrange-selection-order");
+        gtk_actionable_set_action_target_value(GTK_ACTIONABLE(b), g_variant_new_uint64(target));
+        gtk_box_append(GTK_BOX(group), b);
+    };
+    // Targets: EditSelection::OrderChange::BringToFront and SendToBack
+    button("go-top-symbolic", _("Bring to Front (Ctrl+})"), 0);
+    button("go-bottom-symbolic", _("Send to Back (Ctrl+{)"), 3);
+    return group;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Custom colour
+// ---------------------------------------------------------------------------------------------------------------------
+
+void ShapeStyleBar::chooseCustomColor(GtkWidget* parent) {
+    // The same dialog as the palette's custom colour button
+    xoj::util::GObjectSPtr<GtkColorDialog> dlg(gtk_color_dialog_new(), xoj::util::adopt);
+    gtk_color_dialog_set_title(dlg.get(), _("Select color"));
+    gtk_color_dialog_set_modal(dlg.get(), true);
+    gtk_color_dialog_set_with_alpha(dlg.get(), false);
+
+    struct DialogState {
+        xoj::util::AliveToken alive;
+        ShapeStyleBar* self;
+        RowMode mode;
+        size_t targetKey;
+    };
+
+    g_cancellable_cancel(colorDialogCancellable.get());
+    colorDialogCancellable.reset(g_cancellable_new(), xoj::util::adopt);
+
+    GdkRGBA initial = Util::rgb_to_GdkRGBA(last.summary.color.value_or(Colors::black));
+    GtkRoot* root = gtk_widget_get_root(parent);
+    gtk_color_dialog_choose_rgba(
+            dlg.get(), GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : nullptr, &initial, colorDialogCancellable.get(),
+            +[](GObject* src, GAsyncResult* res, gpointer data) {
+                std::unique_ptr<DialogState> st(static_cast<DialogState*>(data));
+                xoj::util::GErrorGuard err{};
+                GdkRGBA* chosen =
+                        gtk_color_dialog_choose_rgba_finish(GTK_COLOR_DIALOG(src), res, xoj::util::out_ptr(err));
+                if (!chosen) {
+                    return;
+                }
+                const Color c = Util::GdkRGBA_to_rgb(*chosen);
+                gdk_rgba_free(chosen);
+                if (!st->alive) {
+                    return;
+                }
+                // The colour was picked for the shapes selected when the dialog opened
+                ShapeStyleBar* self = st->self;
+                const State now = self->source->state();
+                if (now.mode == st->mode && now.targetKey == st->targetKey) {
+                    self->apply(ShapeStyleEdit{.color = c});
+                }
+            },
+            new DialogState{alive.token(), this, last.mode, last.targetKey});
+}
+
+}  // namespace xoj::shapestyle

@@ -20,6 +20,7 @@
 #include "control/settings/Settings.h"       // for Settings
 #include "control/settings/SettingsEnums.h"  // for SCROLLBAR_HIDE_HORIZONTAL
 #include "control/settings/ThemePreset.h"
+#include "control/shapestyle/ShapeStyleController.h"    // for ShapeStyleController
 #include "control/zoom/ZoomControl.h"                   // for ZoomControl
 #include "gui/CommandPalette.h"                         // for CommandPalette
 #include "gui/GladeGui.h"                               // for GladeGui
@@ -32,8 +33,10 @@
 #include "gui/menus/menubar/Menubar.h"                  // for Menubar
 #include "gui/menus/menubar/ToolbarSelectionSubmenu.h"  // for ToolbarSelectionSubmenu
 #include "gui/scroll/ScrollHandling.h"                  // for ScrollHandling
+#include "gui/shapestyle/ShapeStyleBar.h"               // for ShapeStyleBar
 #include "gui/sidebar/Sidebar.h"                        // for Sidebar
 #include "gui/toolbarMenubar/ToolMenuHandler.h"         // for ToolMenuHandler
+#include "gui/toolbarMenubar/model/ColorPalette.h"      // for Palette
 #include "gui/toolbarMenubar/model/ToolbarData.h"       // for ToolbarData
 #include "gui/toolbarMenubar/model/ToolbarModel.h"      // for ToolbarModel
 #include "gui/widgets/SpinPageAdapter.h"                // for SpinPageAdapter
@@ -257,6 +260,9 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
 
     initXournalWidget();
     initHeaderBar();
+    shapeStyleBar = std::make_unique<xoj::shapestyle::ShapeStyleBar>(
+            GTK_REVEALER(get("shapeStyleRevealer")), GTK_BOX(get("shapeStyleSlot")), control->getShapeStyleController(),
+            [control]() -> const Palette& { return control->getPalette(); });
 
     // Keys that reach the window unhandled while a toolbar button has focus: Esc hands the keyboard back to the
     // canvas, and the bare tool keys (P, R, 1-0, [ ] ...) work as if the canvas had focus.
@@ -394,6 +400,8 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
 
     setToolbarVisible(control->getSettings()->isToolbarVisible());
 }
+
+auto MainWindow::getShapeStyleBar() const -> xoj::shapestyle::ShapeStyleBar* { return shapeStyleBar.get(); }
 
 GMenuModel* MainWindow::getMenuModel() const { return menubar->getModel(); }
 
@@ -761,6 +769,9 @@ void MainWindow::setToolbarVisible(bool visible) {
     if (headerBar) {
         gtk_widget_set_visible(GTK_WIDGET(headerBar), visible);
     }
+    if (shapeStyleBar) {
+        shapeStyleBar->setAllowed(visible);
+    }
     for (auto& w: this->toolbarWidgets) {
         if (!visible || (gtk_widget_get_first_child(w.get()) != nullptr)) {
             gtk_widget_set_visible(w.get(), visible);
@@ -819,7 +830,7 @@ bool MainWindow::focusIsOnToolChrome() {
         return false;
     }
     auto inside = [focus](GtkWidget* area) { return area && (focus == area || gtk_widget_is_ancestor(focus, area)); };
-    return inside(GTK_WIDGET(headerBar)) || inside(get("floatingPalette"));
+    return inside(GTK_WIDGET(headerBar)) || inside(get("floatingPalette")) || inside(get("shapeStyleRevealer"));
 }
 
 void MainWindow::focusCanvas() {

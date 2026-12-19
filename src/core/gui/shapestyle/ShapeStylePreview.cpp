@@ -1,0 +1,107 @@
+#include "ShapeStylePreview.h"
+
+#include <algorithm>  // for min
+#include <cmath>      // for M_PI, M_SQRT1_2
+#include <cstddef>    // for size_t
+#include <vector>     // for vector
+
+#include "model/ShapeGeometry.h"  // for closedOutline, linearOutline, OutlinePath, Frame
+
+namespace xoj::shapestyle::preview {
+namespace {
+
+constexpr double LINE_WIDTH = 1.5;
+
+GdkRGBA foreground(GtkWidget* w) {
+    GdkRGBA fg{0, 0, 0, 1};
+    gtk_widget_get_color(w, &fg);
+    return fg;
+}
+
+void pathToCairo(cairo_t* cr, const xoj::shape::OutlinePath& path) {
+    cairo_new_path(cr);
+    if (path.pts.empty()) {
+        return;
+    }
+    cairo_move_to(cr, path.pts.front().x, path.pts.front().y);
+    for (size_t i = 1; i < path.pts.size(); ++i) {
+        cairo_line_to(cr, path.pts[i].x, path.pts[i].y);
+    }
+    if (path.closed) {
+        cairo_close_path(cr);
+    }
+}
+
+void prepare(GtkWidget* w, cairo_t* cr) {
+    const GdkRGBA fg = foreground(w);
+    cairo_set_source_rgba(cr, fg.red, fg.green, fg.blue, fg.alpha);
+    cairo_set_line_width(cr, LINE_WIDTH);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+}
+
+GtkWidget* newArea(int w, int h, GtkDrawingAreaDrawFunc fn, gpointer data) {
+    GtkWidget* area = gtk_drawing_area_new();
+    gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(area), w);
+    gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(area), h);
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(area), fn, data, nullptr);
+    gtk_widget_set_halign(area, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(area, GTK_ALIGN_CENTER);
+    gtk_widget_set_can_target(area, false);
+    return area;
+}
+
+}  // namespace
+
+GtkWidget* newCorners(ShapeCorners corners) {
+    auto draw = +[](GtkDrawingArea* a, cairo_t* cr, int width, int height, gpointer data) {
+        prepare(GTK_WIDGET(a), cr);
+        const auto c = static_cast<ShapeCorners>(GPOINTER_TO_INT(data));
+        xoj::shape::Frame frame;
+        frame.centre = {width / 2.0, height / 2.0};
+        frame.width = width - 2 * LINE_WIDTH;
+        frame.height = height - 2 * LINE_WIDTH;
+        pathToCairo(cr, xoj::shape::closedOutline(ShapeKind::Rectangle, frame, c));
+        cairo_stroke(cr);
+    };
+    return newArea(16, 16, draw, GINT_TO_POINTER(static_cast<int>(corners)));
+}
+
+GtkWidget* newHead(ArrowHead head, bool atStart) {
+    auto draw = +[](GtkDrawingArea* a, cairo_t* cr, int width, int height, gpointer data) {
+        prepare(GTK_WIDGET(a), cr);
+        const int v = GPOINTER_TO_INT(data);
+        const auto h = static_cast<ArrowHead>(v & 0xff);
+        const bool start = (v & 0x100) != 0;
+        const double y = height / 2.0;
+        // Leave room for the head beyond the tip: a dot is centred on it, a bar crosses it
+        const double margin = 4.5;
+        std::vector<xoj::shape::P> pts = {{margin, y}, {width - margin, y}};
+        const auto paths =
+                xoj::shape::linearOutline(pts, start ? h : ArrowHead::None, start ? ArrowHead::None : h, LINE_WIDTH);
+        for (size_t i = 0; i < paths.size(); ++i) {
+            pathToCairo(cr, paths[i]);
+            if (i > 0 && paths[i].fillable) {
+                cairo_fill_preserve(cr);
+            }
+            cairo_stroke(cr);
+        }
+    };
+    return newArea(28, 16, draw, GINT_TO_POINTER(static_cast<int>(head) | (atStart ? 0x100 : 0)));
+}
+
+GtkWidget* newNoFill() {
+    auto draw = +[](GtkDrawingArea* a, cairo_t* cr, int width, int height, gpointer) {
+        prepare(GTK_WIDGET(a), cr);
+        const double r = std::min(width, height) / 2.0 - 1;
+        cairo_arc(cr, width / 2.0, height / 2.0, r, 0, 2 * M_PI);
+        cairo_stroke(cr);
+        const double d = r * M_SQRT1_2;
+        cairo_move_to(cr, width / 2.0 - d, height / 2.0 + d);
+        cairo_line_to(cr, width / 2.0 + d, height / 2.0 - d);
+        cairo_stroke(cr);
+    };
+    return newArea(16, 16, draw, nullptr);
+}
+
+}  // namespace xoj::shapestyle::preview
