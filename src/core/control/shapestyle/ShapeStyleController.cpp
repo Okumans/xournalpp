@@ -1,7 +1,10 @@
 #include "ShapeStyleController.h"
 
-#include <utility>  // for move
-#include <vector>   // for vector
+#include <cstddef>     // for size_t
+#include <cstdint>     // for uint64_t
+#include <functional>  // for hash
+#include <utility>     // for move
+#include <vector>      // for vector
 
 #include "control/Control.h"              // for Control
 #include "control/ShapeToolKind.h"        // for getShapeToolKindSpec
@@ -37,6 +40,22 @@ static std::vector<const Shape*> shapesOf(const EditSelection* selection) {
     return shapes;
 }
 
+/// Order-independent: rebuilding the selection around the same elements gives the same key
+static size_t targetKeyOf(const EditSelection* selection) {
+    size_t key = 0;
+    if (selection) {
+        for (const Element* e: selection->getElementsView()) {
+            // Mix each pointer hash so that sums of nearby addresses do not collide easily
+            uint64_t h = std::hash<const Element*>{}(e);
+            h ^= h >> 33;
+            h *= 0xff51afd7ed558ccdULL;
+            h ^= h >> 33;
+            key += static_cast<size_t>(h);
+        }
+    }
+    return key == 0 ? 1 : key;
+}
+
 RowMode ShapeStyleController::mode() const {
     const EditSelection* selection = currentSelection(control);
     if (selection) {
@@ -53,16 +72,23 @@ RowMode ShapeStyleController::mode() const {
 ShapeStyleController::State ShapeStyleController::state() const {
     State st;
     st.mode = mode();
-    if (st.mode == RowMode::Selection) {
-        st.summary = summarize(shapesOf(currentSelection(control)));
+    if (st.mode == RowMode::Hidden) {
         return st;
     }
-    if (st.mode == RowMode::Hidden) {
+    ToolHandler* tools = control->getToolHandler();
+    if (const Tool& shapes = tools->getTool(TOOL_SHAPE); shapes.hasCapability(TOOL_CAP_SIZE)) {
+        for (int i = 0; i < Tool::toolSizes; ++i) {
+            st.widthPresets[static_cast<size_t>(i)] = shapes.getThickness(static_cast<ToolSize>(i));
+        }
+    }
+    if (st.mode == RowMode::Selection) {
+        const EditSelection* selection = currentSelection(control);
+        st.summary = summarize(shapesOf(selection));
+        st.targetKey = targetKeyOf(selection);
         return st;
     }
 
     // One synthetic look: the next shape the tool draws. Read from the ToolHandler, not from action state.
-    ToolHandler* tools = control->getToolHandler();
     const ShapeToolKindSpec& kind = getShapeToolKindSpec(tools->getShapeKind());
     const Tool& tool = tools->shapeTool();
     const ShapeStyle style = tools->currentShapeStyle();
