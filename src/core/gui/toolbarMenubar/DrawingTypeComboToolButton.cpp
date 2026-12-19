@@ -30,12 +30,6 @@ static auto makeEntries(IconNameHelper& icons, const ActionDatabase& db)
     using Entry = DrawingTypeComboToolButton::Entry;
     auto res = std::make_shared<EnumIndexedArray<Entry, Type>>();
     auto& entries = *res;
-    entries[Type::RECTANGLE] = Entry(_("Draw Rectangle"), icons.iconName("draw-rect"), db, Action::TOOL_DRAW_RECTANGLE);
-    entries[Type::ELLIPSE] = Entry(_("Draw Ellipse"), icons.iconName("draw-ellipse"), db, Action::TOOL_DRAW_ELLIPSE);
-    entries[Type::ARROW] = Entry(_("Draw Arrow"), icons.iconName("draw-arrow"), db, Action::TOOL_DRAW_ARROW);
-    entries[Type::DOUBLE_ARROW] =
-            Entry(_("Draw Double Arrow"), icons.iconName("draw-double-arrow"), db, Action::TOOL_DRAW_DOUBLE_ARROW);
-    entries[Type::LINE] = Entry(_("Draw Line"), icons.iconName("draw-line"), db, Action::TOOL_DRAW_LINE);
     entries[Type::COORDINATE_SYSTEM] = Entry(_("Draw coordinate system"), icons.iconName("draw-coordinate-system"), db,
                                              Action::TOOL_DRAW_COORDINATE_SYSTEM);
     entries[Type::SPLINE] = Entry(_("Draw Spline"), icons.iconName("draw-spline"), db, Action::TOOL_DRAW_SPLINE);
@@ -102,7 +96,7 @@ auto DrawingTypeComboToolButton::createItem(bool horizontal) -> xoj::util::Widge
             xoj::util::GVariantSPtr state(g_action_get_state(G_ACTION(e.gAction.get())), xoj::util::adopt);
             return getGVariantValue<bool>(state.get());
         });
-        const Entry& e = it == entries->end() ? (*entries)[Type::RECTANGLE] : *it;  // Select an entry by default
+        const Entry& e = it == entries->end() ? (*entries)[Type::SHAPE_RECOGNIZER] : *it;  // Select an entry by default
         gtk_actionable_set_action_name(GTK_ACTIONABLE(btn), e.fullActionName.data());
         xoj::toolbar::setToolbarButtonIcon(GTK_BUTTON(btn), e.icon.c_str());
         gtk_widget_set_tooltip_text(btn, e.name.c_str());
@@ -122,16 +116,6 @@ auto DrawingTypeComboToolButton::createItem(bool horizontal) -> xoj::util::Widge
     auto item = xoj::util::WidgetSPtr(GTK_WIDGET(box), xoj::util::adopt);
 
     /// change the prominent icon when selecting an entry (by any means)
-    g_signal_connect((*entries)[Type::RECTANGLE].gAction.get(), "notify::state",
-                     xoj::util::wrap_for_g_callback_v<Data::setProminentIconCallback<Type::RECTANGLE>>, data.get());
-    g_signal_connect((*entries)[Type::ELLIPSE].gAction.get(), "notify::state",
-                     xoj::util::wrap_for_g_callback_v<Data::setProminentIconCallback<Type::ELLIPSE>>, data.get());
-    g_signal_connect((*entries)[Type::ARROW].gAction.get(), "notify::state",
-                     xoj::util::wrap_for_g_callback_v<Data::setProminentIconCallback<Type::ARROW>>, data.get());
-    g_signal_connect((*entries)[Type::DOUBLE_ARROW].gAction.get(), "notify::state",
-                     xoj::util::wrap_for_g_callback_v<Data::setProminentIconCallback<Type::DOUBLE_ARROW>>, data.get());
-    g_signal_connect((*entries)[Type::LINE].gAction.get(), "notify::state",
-                     xoj::util::wrap_for_g_callback_v<Data::setProminentIconCallback<Type::LINE>>, data.get());
     g_signal_connect((*entries)[Type::COORDINATE_SYSTEM].gAction.get(), "notify::state",
                      xoj::util::wrap_for_g_callback_v<Data::setProminentIconCallback<Type::COORDINATE_SYSTEM>>,
                      data.get());
@@ -146,11 +130,6 @@ auto DrawingTypeComboToolButton::createItem(bool horizontal) -> xoj::util::Widge
             G_OBJECT(item.get()),
             +[](gpointer d, GObject*) {
                 Data* data = static_cast<Data*>(d);
-                g_signal_handlers_disconnect_by_data((*data->entries)[Type::RECTANGLE].gAction.get(), d);
-                g_signal_handlers_disconnect_by_data((*data->entries)[Type::ELLIPSE].gAction.get(), d);
-                g_signal_handlers_disconnect_by_data((*data->entries)[Type::ARROW].gAction.get(), d);
-                g_signal_handlers_disconnect_by_data((*data->entries)[Type::DOUBLE_ARROW].gAction.get(), d);
-                g_signal_handlers_disconnect_by_data((*data->entries)[Type::LINE].gAction.get(), d);
                 g_signal_handlers_disconnect_by_data((*data->entries)[Type::COORDINATE_SYSTEM].gAction.get(), d);
                 g_signal_handlers_disconnect_by_data((*data->entries)[Type::SPLINE].gAction.get(), d);
                 g_signal_handlers_disconnect_by_data((*data->entries)[Type::SHAPE_RECOGNIZER].gAction.get(), d);

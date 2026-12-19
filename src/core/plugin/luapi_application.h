@@ -86,6 +86,8 @@ extern "C" {
  * - "type" is a string ("layer", "page", "selection" or "all") specifying if we want to retrieve, respectively,
  * elements from the current layer, page, selection, or from all the document.
  * - "elType" is the kind of elements we want to extract (ELEMENT_TEXT, ELEMENT_IMAGE, ELEMENT_STROKE...)
+ * Shapes (ELEMENT_SHAPE) are not exposed to Lua (out of scope for phase 1): the helper filters by type, so they are
+ * simply never returned, and no API function switches on the element type.
  * It returns a tuple containing:
  * - an (optional) string to check if an error occurred
  * - a list of tuples containing for each element the element itself, and optionally (when type == all) its page and

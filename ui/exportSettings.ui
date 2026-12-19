@@ -85,6 +85,7 @@
                           <item>PNG</item>
                           <item>SVG</item>
                           <item>XOJ</item>
+                          <item translatable="yes">Xournal++ legacy (shapes as strokes)</item>
                         </items>
                       </object>
                     </property>

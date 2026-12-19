@@ -21,7 +21,7 @@ constexpr auto UI_DIALOG_NAME = "exportDialog";
 using namespace xoj::popup;
 
 static ExportFormat readFormat(AdwComboRow* dd) {
-    // Matches the item order in exportSettings.ui (cbtExportFormat): PDF, PNG, SVG, XOJ
+    // Matches the item order in exportSettings.ui (cbtExportFormat): PDF, PNG, SVG, XOJ, legacy XOPP
     switch (adw_combo_row_get_selected(dd)) {
         case 0:
             return EXPORT_GRAPHICS_PDF;
@@ -31,6 +31,8 @@ static ExportFormat readFormat(AdwComboRow* dd) {
             return EXPORT_GRAPHICS_SVG;
         case 3:
             return EXPORT_XOJ;
+        case 4:
+            return EXPORT_XOPP_LEGACY;
         default:
             g_warning("Unable to convert selected index %u to export format", adw_combo_row_get_selected(dd));
             return EXPORT_GRAPHICS_UNDEFINED;

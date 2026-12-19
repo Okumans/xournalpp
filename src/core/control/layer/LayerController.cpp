@@ -10,6 +10,8 @@
 #include "gui/MainWindow.h"                  // for MainWindow
 #include "gui/XournalView.h"                 // for XournalView
 #include "model/Document.h"                  // for Document
+#include "model/Layer.h"                     // for Layer
+#include "model/ShapeIds.h"                  // for assignFreshIds
 #include "model/XojPage.h"                   // for XojPage
 #include "undo/InsertLayerUndoAction.h"      // for InsertLayerUndoAction
 #include "undo/MergeLayerDownUndoAction.h"   // for MergeLayerDownUndoAction
@@ -345,6 +347,7 @@ void LayerController::copyCurrentLayer() {
     }
     Layer* l = p->getSelectedLayer();
     Layer* cloned = l->clone();
+    xoj::shape::assignFreshIds(cloned->getElements());
 
     p->insertLayer(cloned, lId);
     lock.unlock();

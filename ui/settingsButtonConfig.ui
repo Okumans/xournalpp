@@ -65,6 +65,15 @@
       </object>
     </property>
   </object>
+  <object class="AdwComboRow" id="cbShapeKind">
+    <property name="title" translatable="yes">Shape</property>
+    <property name="use-subtitle">True</property>
+    <property name="model">
+      <object class="GtkStringList">
+        <items />
+      </object>
+    </property>
+  </object>
   <object class="AdwComboRow" id="cbEraserType">
     <property name="title" translatable="yes">Eraser type</property>
     <property name="use-subtitle">True</property>

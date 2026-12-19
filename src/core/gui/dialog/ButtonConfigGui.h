@@ -58,6 +58,7 @@ private:
     GtkWidget* colorButton;
     GtkWidget* cbEraserType;
     GtkWidget* cbDrawingType;
+    GtkWidget* cbShapeKind;
     GtkWidget* cbStrokeType;
 
     std::vector<InputDevice> deviceList;

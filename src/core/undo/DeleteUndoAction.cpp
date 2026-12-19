@@ -7,11 +7,11 @@
 
 #include "control/Control.h"
 #include "model/Document.h"
-#include "model/Element.h"           // for Element, ELEMENT_IMAGE, ELEMENT_...
-#include "model/Layer.h"             // for Layer
-#include "model/XojPage.h"           // for XojPage
-#include "undo/UndoAction.h"         // for UndoAction
-#include "util/i18n.h"               // for _
+#include "model/Element.h"    // for Element, ELEMENT_IMAGE, ELEMENT_...
+#include "model/Layer.h"      // for Layer
+#include "model/XojPage.h"    // for XojPage
+#include "undo/UndoAction.h"  // for UndoAction
+#include "util/i18n.h"        // for _
 
 
 DeleteUndoAction::DeleteUndoAction(const PageRef& page, bool eraser): UndoAction("DeleteUndoAction"), eraser(eraser) {
@@ -103,6 +103,9 @@ auto DeleteUndoAction::getText() -> std::string {
                 break;
             case ELEMENT_LINK:
                 text += _("link");
+                break;
+            case ELEMENT_SHAPE:
+                text += _("shape");
                 break;
         }
     }

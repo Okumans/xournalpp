@@ -33,22 +33,23 @@
 #include "model/Link.h"                 // for Link
 #include "model/PageType.h"             // for PageType, PageTypeFormat
 #include "model/Point.h"                // for Point
-#include "model/Stroke.h"               // for Stroke, StrokeCapStyle
-#include "model/TexImage.h"             // for TexImage
-#include "model/Text.h"                 // for Text
-#include "model/XojPage.h"              // for XojPage
-#include "util/Assert.h"                // for xoj_assert
-#include "util/Color.h"                 // for Color
-#include "util/GzInputStream.h"         // for GzInputStream
-#include "util/LoopUtil.h"              // for for_first_then_each
-#include "util/Matrix.h"                // for Matrix
-#include "util/PathUtil.h"              // for PathStorageMode
-#include "util/StringUtils.h"           // for char_cast
-#include "util/ZipInputStream.h"        // for ZipInputStream
-#include "util/i18n.h"                  // for _F, FS, _
-#include "util/raii/CLibrariesSPtr.h"   // for adopt
-#include "util/raii/GLibGuards.h"       // for GErrorGuard
-#include "util/raii/GObjectSPtr.h"      // for GObjectSPtr
+#include "model/Shape.h"
+#include "model/Stroke.h"              // for Stroke, StrokeCapStyle
+#include "model/TexImage.h"            // for TexImage
+#include "model/Text.h"                // for Text
+#include "model/XojPage.h"             // for XojPage
+#include "util/Assert.h"               // for xoj_assert
+#include "util/Color.h"                // for Color
+#include "util/GzInputStream.h"        // for GzInputStream
+#include "util/LoopUtil.h"             // for for_first_then_each
+#include "util/Matrix.h"               // for Matrix
+#include "util/PathUtil.h"             // for PathStorageMode
+#include "util/StringUtils.h"          // for char_cast
+#include "util/ZipInputStream.h"       // for ZipInputStream
+#include "util/i18n.h"                 // for _F, FS, _
+#include "util/raii/CLibrariesSPtr.h"  // for adopt
+#include "util/raii/GLibGuards.h"      // for GErrorGuard
+#include "util/raii/GObjectSPtr.h"     // for GObjectSPtr
 
 #include "filesystem.h"  // for path, is_regular_file
 
@@ -349,6 +350,32 @@ void LoadHandler::finalizeStroke() {
 
         this->layer->addElement(std::move(this->stroke));
     }
+}
+
+void LoadHandler::addShape(std::unique_ptr<Shape> newShape, fs::path filename, size_t timestamp) {
+    xoj_assert(!this->shape);
+    this->shape = std::move(newShape);
+    setAudioAttributes(*this->shape, std::move(filename), timestamp);
+}
+
+void LoadHandler::setShapePoints(std::vector<xoj::util::Point<double>> pts) {
+    // Unknown kinds are skipped by the parser: there is then no current shape. Closed shapes have no points.
+    if (!this->shape || this->shape->isClosed() || !this->shape->getPoints().empty()) {
+        return;
+    }
+    this->shape->setPoints(std::move(pts));
+}
+
+void LoadHandler::finalizeShape() {
+    if (!this->shape) {
+        return;
+    }
+    if (!this->shape->isClosed() && this->shape->getPoints().size() < 2) {
+        g_warning("LoadHandler: Ignoring linear shape with less than two points");
+        this->shape.reset();
+        return;
+    }
+    this->layer->addElement(std::move(this->shape));
 }
 
 void LoadHandler::addText(std::string font, double size, xoj::util::Matrix matrix, Color color,

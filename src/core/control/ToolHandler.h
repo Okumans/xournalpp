@@ -14,10 +14,13 @@
 #include <array>       // for array
 #include <functional>  // for function
 #include <memory>      // for unique_ptr
+#include <optional>    // for optional
 #include <vector>      // for vector
 
+#include "control/ShapeToolKind.h"           // for ShapeToolKind
 #include "control/ToolEnums.h"               // for ToolSize, ToolType, Draw...
 #include "control/settings/SettingsEnums.h"  // for Button
+#include "model/ShapeTypes.h"                // for ShapeStyle, ShapeCorners
 #include "util/Color.h"                      // for Color
 
 #include "Tool.h"  // for Tool
@@ -221,6 +224,31 @@ public:
     void setSelectPDFTextMarkerOpacity(int alpha);
     int getSelectPDFTextMarkerOpacity() const;
 
+    /**
+     * Settings of the Shape tool (TOOL_SHAPE). They apply to the Shape tool in use: the active tool if it is a Shape
+     * tool (e.g. a button tool), else the toolbar's Shape tool. Setting them never changes the selected tool.
+     */
+    void setShapeKind(ShapeToolKind kind);
+    ShapeToolKind getShapeKind() const;
+    void setShapeCorners(ShapeCorners corners);
+    ShapeCorners getShapeCorners() const;
+    /// nullopt: fill in the Shape tool's colour. The alpha channel is ignored (the fill opacity is the tool's
+    /// fillAlpha)
+    void setShapeFillColor(std::optional<Color> color);
+    std::optional<Color> getShapeFillColor() const;
+
+    /**
+     * @brief The style of the next shape drawn with the Shape tool: thickness, line style, fill (own fill colour or
+     * the tool colour, at the fill opacity, when fill is enabled), corners and the heads of the current kind.
+     */
+    ShapeStyle currentShapeStyle() const;
+
+    /**
+     * @brief Copy the toolbar Shape tool's shape settings (corners, fill) to a button tool
+     * @param kind The kind the button draws; if empty, the toolbar Shape tool's kind
+     */
+    void setButtonShapeSettings(Button button, std::optional<ShapeToolKind> kind = std::nullopt);
+
     TextAlignment getTextAlignment() const;
     void setTextAlignment(TextAlignment a);
     bool getTextJustify() const;
@@ -404,6 +432,9 @@ private:
      * @return Tool*
      */
     Tool* getSelectedTool(SelectedTool selectedTool) const;
+
+    /// The Shape tool in use: the active tool if it is a Shape tool, else the toolbar's Shape tool
+    Tool& shapeTool() const;
 
     // active Tool which is used for drawing
     Tool* activeTool = nullptr;

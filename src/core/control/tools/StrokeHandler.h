@@ -27,6 +27,7 @@ class Control;
 class Layer;
 class PositionInputData;
 class ShapeRecognizer;
+class Shape;
 class Stroke;
 
 namespace xoj::util {
@@ -109,6 +110,8 @@ protected:
     void drawSegmentTo(const Point& point);
 
     void strokeRecognizerDetected(std::unique_ptr<Stroke> recognized, Layer* layer);
+    /// Insert the live shape replacing a recognised pen stroke
+    void insertRecognizedShape(std::unique_ptr<Shape> shape, Layer* layer);
 
     /// Finalizes the stroke using the provided pressure as last point
     void finalizeStroke(double pressure);

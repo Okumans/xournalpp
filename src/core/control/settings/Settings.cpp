@@ -17,6 +17,7 @@
 #include <libxml/xmlstring.h>  // for xmlStrcmp, xmlChar
 
 #include "control/DeviceListHelper.h"               // for InputDevice
+#include "control/ShapeToolKind.h"                  // for shapeToolKind*, getShapeToolKindSpec
 #include "control/ToolEnums.h"                      // for ERASER_TYPE_NONE
 #include "control/settings/LatexSettings.h"         // for LatexSettings
 #include "control/settings/PageTemplateSettings.h"  // for PageTemplateSettings
@@ -831,6 +832,7 @@ void Settings::loadButtonConfig() {
         if (e.getString("tool", sType)) {
             ToolType type = toolTypeFromString(sType);
             cfg->action = type;
+            cfg->shapeKind = std::nullopt;
 
             if (type != TOOL_NONE) {
                 if (type == TOOL_PEN) {
@@ -843,6 +845,27 @@ void Settings::loadButtonConfig() {
                     string drawingType;
                     if (e.getString("drawingType", drawingType)) {
                         cfg->drawingType = drawingTypeFromString(drawingType);
+                        if (auto kind = shapeToolKindForDrawingType(cfg->drawingType)) {
+                            // Shapes are no longer a pen/highlighter mode: the button selects the Shape tool (with
+                            // the same kind), keeping its colour and size.
+                            g_message("Settings: button \"%s\" drew \"%s\" with the %s, it now selects the Shape tool",
+                                      buttonToString(static_cast<Button>(i)), drawingType.c_str(), sType.c_str());
+                            type = TOOL_SHAPE;
+                            cfg->action = TOOL_SHAPE;
+                            cfg->drawingType = DRAWING_TYPE_DONT_CHANGE;
+                            cfg->strokeType = STROKE_TYPE_NONE;
+                            cfg->shapeKind = kind;
+                        }
+                    }
+                }
+
+                if (type == TOOL_SHAPE) {
+                    string shapeKind;
+                    if (e.getString("shapeKind", shapeKind)) {
+                        // Keep the kind chosen by the migration above if the attribute is absent or unknown
+                        if (auto kind = shapeToolKindFromString(shapeKind)) {
+                            cfg->shapeKind = kind;
+                        }
                     }
                 }
 
@@ -1007,6 +1030,10 @@ void Settings::saveButtonConfig() {
 
             if (type == TOOL_PEN || type == TOOL_HIGHLIGHTER) {
                 e.setString("drawingType", drawingTypeToString(cfg->drawingType).data());
+            }
+
+            if (type == TOOL_SHAPE && cfg->shapeKind) {
+                e.setString("shapeKind", std::string(getShapeToolKindSpec(*cfg->shapeKind).name));
             }
 
             if (type == TOOL_ERASER) {

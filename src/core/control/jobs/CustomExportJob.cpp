@@ -3,15 +3,16 @@
 #include <memory>   // for unique_ptr
 #include <utility>  // for move
 
-#include "control/Control.h"                   // for Control
-#include "control/jobs/BaseExportJob.h"        // for BaseExportJob::ExportType
-#include "control/jobs/ExportParameters.h"     // for ExportParameters
-#include "control/xojfile/XojExportHandler.h"  // for XojExportHandler
-#include "model/Document.h"                    // for Document
-#include "pdf/base/XojPdfExport.h"             // for XojPdfExport
-#include "pdf/base/XojPdfExportFactory.h"      // for XojPdfExportFactory
-#include "util/XojMsgBox.h"                    // for XojMsgBox
-#include "util/i18n.h"                         // for _, FS, _F
+#include "control/Control.h"                          // for Control
+#include "control/jobs/BaseExportJob.h"               // for BaseExportJob::ExportType
+#include "control/jobs/ExportParameters.h"            // for ExportParameters
+#include "control/xojfile/LegacyXoppExportHandler.h"  // for LegacyXoppExportHandler
+#include "control/xojfile/XojExportHandler.h"         // for XojExportHandler
+#include "model/Document.h"                           // for Document
+#include "pdf/base/XojPdfExport.h"                    // for XojPdfExport
+#include "pdf/base/XojPdfExportFactory.h"             // for XojPdfExportFactory
+#include "util/XojMsgBox.h"                           // for XojMsgBox
+#include "util/i18n.h"                                // for _, FS, _F
 
 #include "ImageExport.h"  // for ImageExport, EXPORT_GR...
 #include "SaveJob.h"      // for SaveJob
@@ -37,22 +38,29 @@ void CustomExportJob::exportGraphics() {
     errorMsg = imgExport.getLastErrorMsg();
 }
 
+template <class Handler>
+void CustomExportJob::runXmlExport() {
+    SaveJob::updatePreview(control);
+    Document* doc = this->control->getDocument();
+
+    Handler h;
+    doc->lock_shared();
+    h.prepareSave(doc, filepath);
+    h.saveTo(filepath, this->control);
+    doc->unlock_shared();
+
+    if (!h.getErrorMessage().empty()) {
+        this->lastError = FS(_F("Save file error: {1}") % h.getErrorMessage());
+
+        callAfterRun();
+    }
+}
+
 void CustomExportJob::run() {
     if (parameters->format == EXPORT_XOJ) {
-        SaveJob::updatePreview(control);
-        Document* doc = this->control->getDocument();
-
-        XojExportHandler h;
-        doc->lock_shared();
-        h.prepareSave(doc, filepath);
-        h.saveTo(filepath, this->control);
-        doc->unlock_shared();
-
-        if (!h.getErrorMessage().empty()) {
-            this->lastError = FS(_F("Save file error: {1}") % h.getErrorMessage());
-
-            callAfterRun();
-        }
+        runXmlExport<XojExportHandler>();
+    } else if (parameters->format == EXPORT_XOPP_LEGACY) {
+        runXmlExport<LegacyXoppExportHandler>();
     } else if (parameters->format == EXPORT_GRAPHICS_PDF) {
         // don't lock the page here for the whole flow, else we get a dead lock...
         // the ui is blocked, so there should be no changes...

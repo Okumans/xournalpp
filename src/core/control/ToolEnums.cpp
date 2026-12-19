@@ -18,13 +18,14 @@ constexpr std::array<double, 5> ERASER_THICKNESS{1.0, 2.83, 8.50, 12.0, 18.0};
 constexpr std::array<double, 5> HIGHLIGHTER_THICKNESS{1.0, 2.83, 8.50, 19.84, 30.0};
 constexpr std::array<double, 5> LASER_PEN_THICKNESS{0.7, 1.41, 2.4, 4.0, 7.0};
 
-constexpr unsigned int PEN_CAPS = TOOL_CAP_COLOR | TOOL_CAP_SIZE | TOOL_CAP_RULER | TOOL_CAP_RECTANGLE |
-                                  TOOL_CAP_ELLIPSE | TOOL_CAP_ARROW | TOOL_CAP_DOUBLE_ARROW | TOOL_CAP_SPLINE |
-                                  TOOL_CAP_RECOGNIZER | TOOL_CAP_FILL | TOOL_CAP_LINE_STYLE;
+// Shapes (rectangle, ellipse, line, arrows) are drawn with the Shape tool, not as pen/highlighter modes
+constexpr unsigned int PEN_CAPS = TOOL_CAP_COLOR | TOOL_CAP_SIZE | TOOL_CAP_SPLINE | TOOL_CAP_RECOGNIZER |
+                                  TOOL_CAP_COORDINATE_SYSTEM | TOOL_CAP_FILL | TOOL_CAP_LINE_STYLE;
 
-constexpr unsigned int HIGHLIGHTER_CAPS = TOOL_CAP_COLOR | TOOL_CAP_SIZE | TOOL_CAP_RULER | TOOL_CAP_RECTANGLE |
-                                          TOOL_CAP_ELLIPSE | TOOL_CAP_ARROW | TOOL_CAP_DOUBLE_ARROW | TOOL_CAP_SPLINE |
-                                          TOOL_CAP_RECOGNIZER | TOOL_CAP_FILL;
+constexpr unsigned int HIGHLIGHTER_CAPS = TOOL_CAP_COLOR | TOOL_CAP_SIZE | TOOL_CAP_SPLINE | TOOL_CAP_RECOGNIZER |
+                                          TOOL_CAP_COORDINATE_SYSTEM | TOOL_CAP_FILL;
+
+constexpr unsigned int SHAPE_TOOL_CAPS = TOOL_CAP_COLOR | TOOL_CAP_SIZE | TOOL_CAP_FILL | TOOL_CAP_LINE_STYLE;
 
 constexpr std::array<ToolSpec, TOOL_END_ENTRY> TOOL_SPECS{{
         {TOOL_NONE, "none", "", TOOL_CAP_NONE, Colors::black},
@@ -80,6 +81,8 @@ constexpr std::array<ToolSpec, TOOL_END_ENTRY> TOOL_SPECS{{
          true, false, false, false, false},
         {TOOL_SMART_SELECT, "smartSelect", N_("Smart Select"), TOOL_CAP_COLOR, Colors::black, std::nullopt, true, true,
          false, true, false, false, true, false, false},
+        {TOOL_SHAPE, "shape", N_("Shape"), SHAPE_TOOL_CAPS, Colors::black, PEN_THICKNESS, false, false, false, false,
+         true, true, true, false, true},
 }};
 
 constexpr bool verifyToolSpecs() {
@@ -229,16 +232,6 @@ const xoj::tool::DrawingTypeSpec& xoj::tool::getDrawingTypeSpec(DrawingType type
 
 Action xoj::tool::drawingTypeAction(DrawingType type) {
     switch (type) {
-        case DRAWING_TYPE_LINE:
-            return Action::TOOL_DRAW_LINE;
-        case DRAWING_TYPE_RECTANGLE:
-            return Action::TOOL_DRAW_RECTANGLE;
-        case DRAWING_TYPE_ELLIPSE:
-            return Action::TOOL_DRAW_ELLIPSE;
-        case DRAWING_TYPE_ARROW:
-            return Action::TOOL_DRAW_ARROW;
-        case DRAWING_TYPE_DOUBLE_ARROW:
-            return Action::TOOL_DRAW_DOUBLE_ARROW;
         case DRAWING_TYPE_COORDINATE_SYSTEM:
             return Action::TOOL_DRAW_COORDINATE_SYSTEM;
         case DRAWING_TYPE_SHAPE_RECOGNIZER:

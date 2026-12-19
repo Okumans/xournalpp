@@ -154,7 +154,8 @@ TEST(PhaseD1CoreArchTest, toolSpecRegistryCoversAllToolTypesAndPredicates) {
         EXPECT_EQ(drawingTypeToString(dt), dspec.name);
         EXPECT_EQ(drawingTypeFromString(std::string(dspec.name)), dt);
     }
-    EXPECT_EQ(xoj::tool::drawingTypeAction(DRAWING_TYPE_RECTANGLE), Action::TOOL_DRAW_RECTANGLE);
+    // The shape drawing types moved to the Shape tool: no pen toggle action
+    EXPECT_EQ(xoj::tool::drawingTypeAction(DRAWING_TYPE_RECTANGLE), Action::ENUMERATOR_COUNT);
     EXPECT_EQ(xoj::tool::drawingTypeAction(DRAWING_TYPE_SPLINE), Action::TOOL_DRAW_SPLINE);
     EXPECT_EQ(xoj::tool::drawingTypeAction(DRAWING_TYPE_DEFAULT), Action::ENUMERATOR_COUNT);
 }

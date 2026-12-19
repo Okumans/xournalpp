@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import base64
 import gzip
+import math
 import os
 import re
 import shutil
@@ -83,28 +84,41 @@ _HEADER_COMMON: dict[str, Point] = {
 # "Keyboard" (default): select, pen, highlighter, eraser, laser, text, LaTeX, image, shapes, fill, five sizes.
 KEYBOARD = Layout("Keyboard", {
     **_HEADER_COMMON,
-    "select": (310, STRIP_Y), "pen": (353, STRIP_Y), "pen_dd": (383, STRIP_Y),
-    "highlighter": (418, STRIP_Y), "eraser": (455, STRIP_Y), "eraser_dd": (485, STRIP_Y),
-    "laser": (519, STRIP_Y), "laser_dd": (551, STRIP_Y), "text": (587, STRIP_Y), "latex": (623, STRIP_Y),
-    "image": (659, STRIP_Y), "shape": (702, STRIP_Y), "shape_dd": (732, STRIP_Y), "fill": (768, STRIP_Y),
-    "size_very_fine": (811, STRIP_Y), "size_fine": (841, STRIP_Y), "size_medium": (871, STRIP_Y),
-    "size_thick": (901, STRIP_Y), "size_very_thick": (931, STRIP_Y),
+    "select": (277, STRIP_Y), "pen": (320, STRIP_Y), "pen_dd": (350, STRIP_Y),
+    "highlighter": (385, STRIP_Y), "eraser": (422, STRIP_Y), "eraser_dd": (452, STRIP_Y),
+    "laser": (486, STRIP_Y), "laser_dd": (518, STRIP_Y), "text": (554, STRIP_Y), "latex": (590, STRIP_Y),
+    "image": (626, STRIP_Y), "shape": (669, STRIP_Y), "shape_dd": (699, STRIP_Y), "draw": (735, STRIP_Y),
+    "draw_dd": (765, STRIP_Y), "fill": (801, STRIP_Y),
+    "size_very_fine": (844, STRIP_Y), "size_fine": (874, STRIP_Y), "size_medium": (904, STRIP_Y),
+    "size_thick": (934, STRIP_Y), "size_very_thick": (964, STRIP_Y),
 })
 
 # "Keyboard (more tools)": adds region select, vertical space, hand, link and the shape recognizer.
 KEYBOARD_MORE = Layout("Keyboard (more tools)", {
     **_HEADER_COMMON,
-    "select": (205, STRIP_Y), "select_region": (241, STRIP_Y), "select_dd": (271, STRIP_Y),
-    "vspace": (307, STRIP_Y), "hand": (343, STRIP_Y), "pen": (385, STRIP_Y), "pen_dd": (416, STRIP_Y),
-    "highlighter": (451, STRIP_Y), "eraser": (488, STRIP_Y), "eraser_dd": (518, STRIP_Y),
-    "laser": (550, STRIP_Y), "laser_dd": (584, STRIP_Y), "text": (620, STRIP_Y), "link": (656, STRIP_Y),
-    "latex": (692, STRIP_Y), "image": (728, STRIP_Y), "shape": (771, STRIP_Y), "shape_dd": (801, STRIP_Y),
-    "recognizer": (837, STRIP_Y), "fill": (873, STRIP_Y),
-    "size_very_fine": (916, STRIP_Y), "size_fine": (946, STRIP_Y), "size_medium": (976, STRIP_Y),
-    "size_thick": (1006, STRIP_Y), "size_very_thick": (1036, STRIP_Y),
+    "select": (172, STRIP_Y), "select_region": (208, STRIP_Y), "select_dd": (238, STRIP_Y),
+    "vspace": (274, STRIP_Y), "hand": (310, STRIP_Y), "pen": (352, STRIP_Y), "pen_dd": (383, STRIP_Y),
+    "highlighter": (418, STRIP_Y), "eraser": (455, STRIP_Y), "eraser_dd": (485, STRIP_Y),
+    "laser": (517, STRIP_Y), "laser_dd": (551, STRIP_Y), "text": (587, STRIP_Y), "link": (623, STRIP_Y),
+    "latex": (659, STRIP_Y), "image": (695, STRIP_Y), "shape": (738, STRIP_Y), "shape_dd": (768, STRIP_Y),
+    "draw": (804, STRIP_Y), "draw_dd": (834, STRIP_Y), "recognizer": (870, STRIP_Y), "fill": (906, STRIP_Y),
+    "size_very_fine": (949, STRIP_Y), "size_fine": (979, STRIP_Y), "size_medium": (1009, STRIP_Y),
+    "size_thick": (1039, STRIP_Y), "size_very_thick": (1069, STRIP_Y),
 })
 
 # The floating colour palette: ten swatches in palette order (keys 1..9, 0), then the custom colour button.
+# Grid snapping is on by default: shape tools snap their corners to this grid (Settings DEFAULT_GRID_SIZE, 5 mm)
+GRID_PT = 14.17
+GRID_TOLERANCE = 0.5
+
+
+def grid_snap(p: tuple[float, float]) -> tuple[float, float]:
+    """Where default grid snapping moves a page point: to the nearest grid vertex if it is close enough."""
+    v = (round(p[0] / GRID_PT) * GRID_PT, round(p[1] / GRID_PT) * GRID_PT)
+    close = math.dist(p, v) < 0.5 * math.hypot(GRID_PT, GRID_PT) * GRID_TOLERANCE
+    return v if close else p
+
+
 COLORS = ("black", "green", "cyan", "lime", "blue", "gray", "red", "magenta", "orange", "yellow")
 SWATCH_X = 30
 SWATCH_Y0, SWATCH_DY = 166, 40
@@ -119,8 +133,9 @@ STATUS: Mapping[str, Point] = {"page": (1115, 706), "layer": (1191, 706), "zoom"
 
 # Popover entries of the tool strip's dropdown arrows (the "Keyboard" layout): (x, y) of each row.
 DROPDOWN: Mapping[str, Mapping[str, Point]] = {
-    "shape": {"rect": (700, 83), "ellipse": (700, 113), "arrow": (700, 143), "double_arrow": (700, 173),
-              "line": (700, 203), "coords": (700, 233), "spline": (700, 263), "recognizer": (700, 293)},
+    "shape": {"rectangle": (667, 83), "diamond": (667, 113), "ellipse": (667, 143), "line": (667, 173),
+              "arrow": (667, 203), "double_arrow": (667, 233)},
+    "draw": {"coords": (733, 83), "spline": (733, 113), "recognizer": (733, 143)},
     "eraser": {"standard": (485, 76), "whiteout": (485, 104), "delete": (485, 132)},
 }
 
@@ -219,6 +234,40 @@ class Stroke:
 
 
 @dataclass
+class ShapeItem:
+    """A live shape (<shape>, file format 7). Closed kinds have a frame, linear kinds (line, arrow) points."""
+
+    id: str
+    kind: str
+    color: str
+    width: float
+    fill: str | None
+    attrs: dict[str, str]
+    x: float = 0.0           # frame centre (closed kinds)
+    y: float = 0.0
+    w: float = 0.0
+    h: float = 0.0
+    angle: float = 0.0
+    pts: list[Pt] = field(default_factory=lambda: list[Pt]())   # linear kinds
+    heads: tuple[str, str] = ("none", "none")                    # start, end (linear kinds)
+    layer: int = 0
+    page: int = 0
+
+    @property
+    def closed(self) -> bool:
+        return self.kind in ("rectangle", "diamond", "ellipse")
+
+    @property
+    def bbox(self) -> tuple[float, float, float, float]:
+        """Axis-aligned box of the frame (unrotated) or of the points."""
+        if self.closed:
+            return self.x - self.w / 2, self.y - self.h / 2, self.x + self.w / 2, self.y + self.h / 2
+        xs = [p[0] for p in self.pts]
+        ys = [p[1] for p in self.pts]
+        return min(xs), min(ys), max(xs), max(ys)
+
+
+@dataclass
 class TextItem:
     font: str
     size: float
@@ -252,6 +301,7 @@ class ImageItem:
 
 class LayerData(TypedDict):
     strokes: list[Stroke]
+    shapes: list[ShapeItem]
     texts: list[TextItem]
     images: list[ImageItem]
     name: str | None
@@ -274,12 +324,28 @@ class Doc:
         return [s for p in self.pages for layer in p["layers"] for s in layer["strokes"]]
 
     @property
+    def shapes(self) -> list[ShapeItem]:
+        return [s for p in self.pages for layer in p["layers"] for s in layer["shapes"]]
+
+    @property
     def texts(self) -> list[TextItem]:
         return [s for p in self.pages for layer in p["layers"] for s in layer["texts"]]
 
     @property
     def images(self) -> list[ImageItem]:
         return [s for p in self.pages for layer in p["layers"] for s in layer["images"]]
+
+
+def read_shape(node: ET.Element, layer: int, page: int) -> ShapeItem:
+    def num(name: str) -> float:
+        return float(node.get(name) or 0)
+
+    nums = [float(v) for v in (node.findtext("points") or "").split()]
+    heads = (node.get("heads") or "none none").split()
+    return ShapeItem(node.get("id", ""), node.get("kind", ""), node.get("color", ""), num("width"), node.get("fill"),
+                     dict(node.attrib), num("x"), num("y"), num("w"), num("h"), num("angle"),
+                     [(nums[i], nums[i + 1]) for i in range(0, len(nums) - 1, 2)],
+                     (heads[0], heads[-1]), layer, page)
 
 
 def read_xopp(path: str | Path) -> Doc:
@@ -299,13 +365,15 @@ def read_xopp(path: str | Path) -> Doc:
             "layers": [],
         }
         for li, lnode in enumerate(pnode.findall("layer")):
-            layer: LayerData = {"strokes": [], "texts": [], "images": [], "name": lnode.get("name")}
+            layer: LayerData = {"strokes": [], "shapes": [], "texts": [], "images": [], "name": lnode.get("name")}
             for s in lnode.findall("stroke"):
                 widths = (s.get("width") or "0").split()
                 nums = [float(v) for v in (s.text or "").split()]
                 pts = [(nums[i], nums[i + 1]) for i in range(0, len(nums) - 1, 2)]
                 layer["strokes"].append(Stroke(s.get("tool", "pen"), s.get("color", ""), float(widths[0]), pts,
                                                dict(s.attrib), li, pi))
+            for sh in lnode.findall("shape"):
+                layer["shapes"].append(read_shape(sh, li, pi))
             for t in lnode.findall("text"):
                 layer["texts"].append(TextItem(t.get("font", ""), float(t.get("size", 0)), t.get("color", ""),
                                                float(t.get("x", 0)), float(t.get("y", 0)), t.text or "",

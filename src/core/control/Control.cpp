@@ -89,6 +89,8 @@
 #include "model/Link.h"                                 // for Link
 #include "model/PageType.h"                             // for Page...
 #include "model/Setsquare.h"                            // for Sets...
+#include "model/Shape.h"                                // for Shape
+#include "model/ShapeIds.h"                             // for assignFreshIds
 #include "model/Stroke.h"                               // for Stroke
 #include "model/StrokeStyle.h"                          // for Stro...
 #include "model/TexImage.h"                             // for TexI...
@@ -828,6 +830,9 @@ void Control::duplicatePage() {
         return;
     }
     auto pageCopy = std::make_shared<XojPage>(*page);
+    for (Layer* l: pageCopy->getLayers()) {
+        xoj::shape::assignFreshIds(l->getElements());
+    }
 
     insertPage(pageCopy, getCurrentPageNo() + 1);
 }
@@ -1285,6 +1290,30 @@ void Control::selectTool(ToolType type) {
     toolHandler->fireToolChanged();
 }
 
+void Control::selectShapeTool(ShapeToolKind kind) {
+    if (requiresClearedSelection(TOOL_SHAPE)) {
+        clearSelection();
+    }
+    selectTool(TOOL_SHAPE);  // the active tool is now the toolbar's Shape tool
+    if (toolHandler->getShapeKind() != kind) {
+        toolHandler->setShapeKind(kind);
+        updateShapeKindActions();
+        if (statusLine) {
+            statusLine->updateTool();
+        }
+    }
+}
+
+void Control::updateShapeKindActions() {
+    const bool shapeActive = toolHandler->getToolType() == TOOL_SHAPE;
+    const ShapeToolKind current = toolHandler->getShapeKind();
+    for (size_t i = 0; i < SHAPE_TOOL_KIND_COUNT; ++i) {
+        const auto& spec = getShapeToolKindSpec(static_cast<ShapeToolKind>(i));
+        this->actionDB->enableAction(spec.action, true);
+        this->actionDB->setActionState(spec.action, shapeActive && spec.kind == current);
+    }
+}
+
 void Control::selectDefaultTool() {
     ButtonConfig* cfg = settings->getButtonConfig(Button::BUTTON_DEFAULT);
     cfg->applyConfigToToolbarTool(toolHandler);
@@ -1299,24 +1328,19 @@ void Control::toolChanged() {
 
     this->actionDB->setActionState(Action::SELECT_TOOL, type);
 
-    this->actionDB->enableAction(Action::TOOL_DRAW_LINE, toolHandler->hasCapability(TOOL_CAP_RULER));
-    this->actionDB->enableAction(Action::TOOL_DRAW_RECTANGLE, toolHandler->hasCapability(TOOL_CAP_RECTANGLE));
-    this->actionDB->enableAction(Action::TOOL_DRAW_ELLIPSE, toolHandler->hasCapability(TOOL_CAP_ELLIPSE));
-    this->actionDB->enableAction(Action::TOOL_DRAW_ARROW, toolHandler->hasCapability(TOOL_CAP_ARROW));
-    this->actionDB->enableAction(Action::TOOL_DRAW_DOUBLE_ARROW, toolHandler->hasCapability(TOOL_CAP_DOUBLE_ARROW));
-    this->actionDB->enableAction(Action::TOOL_DRAW_COORDINATE_SYSTEM, toolHandler->hasCapability(TOOL_CAP_ARROW));
+    // The pen/highlighter drawing modes
+    this->actionDB->enableAction(Action::TOOL_DRAW_COORDINATE_SYSTEM,
+                                 toolHandler->hasCapability(TOOL_CAP_COORDINATE_SYSTEM));
     this->actionDB->enableAction(Action::TOOL_DRAW_SPLINE, toolHandler->hasCapability(TOOL_CAP_SPLINE));
     this->actionDB->enableAction(Action::TOOL_DRAW_SHAPE_RECOGNIZER, toolHandler->hasCapability(TOOL_CAP_RECOGNIZER));
 
     DrawingType dt = toolHandler->getDrawingType();
-    this->actionDB->setActionState(Action::TOOL_DRAW_LINE, dt == DRAWING_TYPE_LINE);
-    this->actionDB->setActionState(Action::TOOL_DRAW_RECTANGLE, dt == DRAWING_TYPE_RECTANGLE);
-    this->actionDB->setActionState(Action::TOOL_DRAW_ELLIPSE, dt == DRAWING_TYPE_ELLIPSE);
-    this->actionDB->setActionState(Action::TOOL_DRAW_ARROW, dt == DRAWING_TYPE_ARROW);
-    this->actionDB->setActionState(Action::TOOL_DRAW_DOUBLE_ARROW, dt == DRAWING_TYPE_DOUBLE_ARROW);
     this->actionDB->setActionState(Action::TOOL_DRAW_COORDINATE_SYSTEM, dt == DRAWING_TYPE_COORDINATE_SYSTEM);
     this->actionDB->setActionState(Action::TOOL_DRAW_SPLINE, dt == DRAWING_TYPE_SPLINE);
     this->actionDB->setActionState(Action::TOOL_DRAW_SHAPE_RECOGNIZER, dt == DRAWING_TYPE_SHAPE_RECOGNIZER);
+
+    // The shape kinds select the Shape tool: always enabled, checked for the kind of an active Shape tool
+    updateShapeKindActions();
 
     bool enableSize = toolHandler->hasCapability(TOOL_CAP_SIZE);
     this->actionDB->enableAction(Action::TOOL_SIZE, enableSize);
@@ -1469,6 +1493,15 @@ auto Control::getLineStyleToSelect() -> std::optional<string> const {
                         return std::nullopt;
                     }
                 }
+            }
+        } else if (e->getType() == ELEMENT_SHAPE) {
+            style = StrokeStyle::formatStyle(static_cast<const Shape*>(e)->getStyle().lineStyle);
+
+            if (isFirstPenStrokeElement) {
+                previous_style = style;
+                isFirstPenStrokeElement = false;
+            } else if (style != previous_style) {
+                return std::nullopt;
             }
         }
     }
@@ -2422,6 +2455,8 @@ static const xoj::FileType& getFileType(ExportFormat fmt) {
             return xoj::FileTypes::SVG;
         case EXPORT_XOJ:
             return xoj::FileTypes::XOJ;
+        case EXPORT_XOPP_LEGACY:
+            return xoj::FileTypes::XOPP;
         case EXPORT_GRAPHICS_PDF:
         default:
             return xoj::FileTypes::PDF;
@@ -2823,11 +2858,15 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
                 element = std::make_unique<Text>();
             } else if (name == "Link") {
                 element = std::make_unique<Link>();
+            } else if (name == "Shape") {
+                element = std::make_unique<Shape>();
             } else {
                 throw InputStreamException(FS(FORMAT_STR("Get unknown object {1}") % name), __FILE__, __LINE__);
             }
 
             element->readSerialized(in);
+            // The clipboard keeps shape ids: the paste must not share them with the copied shapes
+            xoj::shape::assignFreshIds(std::vector<Element*>{element.get()});
 
             pasteAddUndoAction->addElement(layer, element.get(), layer->indexOf(element.get()));
             // Todo: unique_ptr
@@ -2916,7 +2955,8 @@ void Control::setFill(bool fill) {
 
     if (sel) {
         undoRedo->addUndoAction(UndoActionPtr(
-                sel->setFill(fill ? toolHandler->getPenFill() : -1, fill ? toolHandler->getHighlighterFill() : -1)));
+                sel->setFill(fill ? toolHandler->getPenFill() : -1, fill ? toolHandler->getHighlighterFill() : -1,
+                             fill ? toolHandler->getTool(TOOL_SHAPE).getFillAlpha() : -1)));
     }
     toolHandler->setFillEnabled(fill);
 }
@@ -2951,7 +2991,8 @@ void Control::setToolSize(ToolSize size) {
     if (sel) {
         undoRedo->addUndoAction(UndoActionPtr(sel->setSize(toolHandler->getToolThickness(TOOL_PEN)[size],
                                                            toolHandler->getToolThickness(TOOL_HIGHLIGHTER)[size],
-                                                           toolHandler->getToolThickness(TOOL_ERASER)[size])));
+                                                           toolHandler->getToolThickness(TOOL_ERASER)[size],
+                                                           toolHandler->getTool(TOOL_SHAPE).getThickness(size))));
     }
     this->toolHandler->setSize(size);
 }

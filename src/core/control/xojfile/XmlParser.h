@@ -70,6 +70,8 @@ private:
     void parseTimestampTag(const XmlParserHelper::AttributeMap& attributeMap);
     void parseStrokeTag(const XmlParserHelper::AttributeMap& attributeMap);
     void parseStrokeText(std::string_view text);
+    void parseShapeTag(const XmlParserHelper::AttributeMap& attributeMap);
+    void parseShapePointsText(std::string_view text);
     void parseTextTag(const XmlParserHelper::AttributeMap& attributeMap);
     void parseTextText(std::string_view text);
     void parseImageTag(const XmlParserHelper::AttributeMap& attributeMap);
@@ -127,8 +129,10 @@ private:
                     {&XmlParser::parseTexImageTag, &XmlParser::parseTexImageText,
                      &DocumentBuilderInterface::finalizeTexImage},  // TagType::TEXIMAGE
                     {&XmlParser::parseLinkTag, &XmlParser::parseLinkText,
-                     &DocumentBuilderInterface::finalizeLink},  // TagType::LINK
-                    {&XmlParser::parseAttachmentTag, {}, {}},   // TagType::ATTACHMENT
+                     &DocumentBuilderInterface::finalizeLink},                                  // TagType::LINK
+                    {&XmlParser::parseAttachmentTag, {}, {}},                                   // TagType::ATTACHMENT
+                    {&XmlParser::parseShapeTag, {}, &DocumentBuilderInterface::finalizeShape},  // TagType::SHAPE
+                    {{}, &XmlParser::parseShapePointsText, {}},                                 // TagType::POINTS
             }}};
 
     // Builder interface to which the parsed data is forwarded

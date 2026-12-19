@@ -2,12 +2,14 @@
 
 #include <algorithm>  // for max
 #include <sstream>    // for istringstream
+#include <utility>    // for pair
 
 #include <gtk/gtk.h>
 
 #include "control/Control.h"                         // for Control
 #include "control/PageBackgroundChangeController.h"  // for PageBackgroundChangeController
 #include "control/ScrollHandler.h"                   // for ScrollHandler
+#include "control/ShapeToolKind.h"                   // for ShapeToolKind
 #include "control/actions/ActionDatabase.h"          // for ActionDatabase
 #include "control/settings/Settings.h"               // for Settings
 #include "gui/GladeGui.h"                            // for GladeGui
@@ -35,7 +37,8 @@
 #include "PluginPlaceholderLabel.h"  // for PluginPlaceholderLabel
 #include "PluginToolButton.h"        // for PluginToolButton
 #include "SeparatorItem.h"
-#include "SizeOrFontItem.h"  // for SizeOrFontItem
+#include "ShapeKindComboToolButton.h"  // for ShapeKindComboToolButton
+#include "SizeOrFontItem.h"            // for SizeOrFontItem
 #include "SpacerItem.h"
 #include "StylePopoverFactory.h"     // for ToolButtonWithStylePopover
 #include "ToolButton.h"              // for ToolButton
@@ -160,7 +163,6 @@ void ToolMenuHandler::load(const ToolbarData* d, GtkWidget* toolbar, const char*
 
     gtk_widget_set_visible(toolbar, count != 0);
 }
-
 
 
 template <class tool_item, class... Args>
@@ -396,14 +398,18 @@ void ToolMenuHandler::initToolItems() {
 
     emplaceCustomItemTgl("SHAPE_RECOGNIZER", Cat::TOOLS, Action::TOOL_DRAW_SHAPE_RECOGNIZER, "shape-recognizer",
                          _("Shape Recognizer"));
-    emplaceCustomItemTgl("DRAW_RECTANGLE", Cat::TOOLS, Action::TOOL_DRAW_RECTANGLE, "draw-rect", _("Draw Rectangle"));
-    emplaceCustomItemTgl("DRAW_ELLIPSE", Cat::TOOLS, Action::TOOL_DRAW_ELLIPSE, "draw-ellipse", _("Draw Ellipse"));
-    emplaceCustomItemTgl("DRAW_ARROW", Cat::TOOLS, Action::TOOL_DRAW_ARROW, "draw-arrow", _("Draw Arrow"));
-    emplaceCustomItemTgl("DRAW_DOUBLE_ARROW", Cat::TOOLS, Action::TOOL_DRAW_DOUBLE_ARROW, "draw-double-arrow",
-                         _("Draw Double Arrow"));
+    // One toggle item per kind of shape (the ids DRAW_RECTANGLE, DRAW_ELLIPSE, DRAW_ARROW, DRAW_DOUBLE_ARROW and RULER
+    // of older layouts are mapped to these when a toolbar layout is loaded)
+    for (auto [id, kind]:
+         {std::pair{"SHAPE_RECTANGLE", ShapeToolKind::Rectangle}, std::pair{"SHAPE_DIAMOND", ShapeToolKind::Diamond},
+          std::pair{"SHAPE_ELLIPSE", ShapeToolKind::Ellipse}, std::pair{"SHAPE_LINE", ShapeToolKind::Line},
+          std::pair{"SHAPE_ARROW", ShapeToolKind::Arrow},
+          std::pair{"SHAPE_DOUBLE_ARROW", ShapeToolKind::DoubleArrow}}) {
+        const auto& spec = getShapeToolKindSpec(kind);
+        emplaceCustomItemTgl(id, Cat::TOOLS, spec.action, spec.icon, _(spec.label));
+    }
     emplaceCustomItemTgl("DRAW_COORDINATE_SYSTEM", Cat::TOOLS, Action::TOOL_DRAW_COORDINATE_SYSTEM,
                          "draw-coordinate-system", _("Draw Coordinate System"));
-    emplaceCustomItemTgl("RULER", Cat::TOOLS, Action::TOOL_DRAW_LINE, "draw-line", _("Draw Line"));
     emplaceCustomItemTgl("DRAW_SPLINE", Cat::TOOLS, Action::TOOL_DRAW_SPLINE, "draw-spline", _("Draw Spline"));
 
     emplaceCustomItemWithTarget("SELECT_REGION", Cat::SELECTION, Action::SELECT_TOOL, TOOL_SELECT_REGION,
@@ -480,6 +486,8 @@ void ToolMenuHandler::initToolItems() {
 
     bool hideAudio = !this->control->getAudioController();
     emplaceItem<ToolSelectCombocontrol>("SELECT", this->iconNameHelper, *this->control->getActionDatabase(), hideAudio);
+    emplaceItem<ShapeKindComboToolButton>("SHAPE", this->iconNameHelper, *this->control->getActionDatabase(),
+                                          *this->toolHandler);
     emplaceItem<DrawingTypeComboToolButton>("DRAW", this->iconNameHelper, *this->control->getActionDatabase());
     emplaceItem<ToolPdfCombocontrol>("PDF_TOOL", this->iconNameHelper, *this->control->getActionDatabase());
 

@@ -165,35 +165,18 @@ void BaseShapeHandler::onButtonDoublePressEvent(const PositionInputData&, double
 }
 
 void BaseShapeHandler::modifyModifiersByDrawDir(double width, double height, double zoom, bool changeCursor) {
-    bool gestureShift = this->flipShift;
-    bool gestureControl = this->flipControl;
-
-    if (this->drawModifierFixed == NONE) {
-        // User hasn't dragged out past DrawDirModsRadius  i.e. modifier not yet locked.
-        gestureShift = (width < 0) != gestureShift;
-        gestureControl = (height < 0) != gestureControl;
-
-        this->modShift = this->modShift == !gestureShift;
-        this->modControl = this->modControl == !gestureControl;
-
-        double fixate_Dir_Mods_Dist = control->getSettings()->getDrawDirModsRadius() / zoom;
-        xoj_assert(fixate_Dir_Mods_Dist > 0.0);
-        if (std::abs(width) > fixate_Dir_Mods_Dist || std::abs(height) > fixate_Dir_Mods_Dist) {
-            this->drawModifierFixed = static_cast<DIRSET_MODIFIERS>(SET | (gestureShift ? SHIFT : NONE) |
-                                                                    (gestureControl ? CONTROL : NONE));
-            if (changeCursor) {
-                control->getCursor()->activateDrawDirCursor(false);
-            }
-        } else {
-            if (changeCursor) {
-                control->getCursor()->activateDrawDirCursor(true, this->modShift, this->modControl);
-            }
-        }
-    } else {
-        gestureShift = gestureShift == !(this->drawModifierFixed & SHIFT);
-        gestureControl = gestureControl == !(this->drawModifierFixed & CONTROL);
-        this->modShift = this->modShift == !gestureShift;
-        this->modControl = this->modControl == !gestureControl;
+    const double lockRadius = control->getSettings()->getDrawDirModsRadius() / zoom;
+    xoj_assert(lockRadius > 0.0);
+    const auto toggles = this->drawDirModifiers.update(width, height, lockRadius, this->flipShift, this->flipControl);
+    this->modShift = this->modShift != toggles.shift;
+    this->modControl = this->modControl != toggles.control;
+    if (!changeCursor) {
+        return;
+    }
+    if (toggles.state == DrawDirModifiers::State::Following) {
+        control->getCursor()->activateDrawDirCursor(true, this->modShift, this->modControl);
+    } else if (toggles.state == DrawDirModifiers::State::JustLocked) {
+        control->getCursor()->activateDrawDirCursor(false);
     }
 }
 

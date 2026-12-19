@@ -4,7 +4,7 @@ import time
 import numpy as np
 import numpy.typing as npt
 
-from e2elib import (CANVAS_Y0, CANVAS_Y1, Frame, StrokeSpec, T, count_color, frame_diff, make_gif, make_pdf, region,
+from e2elib import (CANVAS_Y0, CANVAS_Y1, Frame, StrokeSpec, T, count_color, frame_diff, grid_snap, make_gif, make_pdf, region,
                     scenario)
 
 BOX: StrokeSpec = {"pts": [(250, 150), (350, 150), (350, 230), (250, 230), (250, 150)], "color": "#000000ff", "width": 2.0}
@@ -262,16 +262,18 @@ def bracket_width(t: T) -> None:
 @scenario("fork.alt_shape_symmetric", "fork")
 def alt_symmetric(t: T) -> None:
     t.start()
-    t.dropdown("shape", "rect")
+    t.dropdown("shape", "rectangle")
     t.draw([(400, 240), (500, 300)], mods=("alt",), step=5)
     t.save()
     d = t.doc()
-    t.check(len(d.strokes) == 1, "one rectangle saved", f"{len(d.strokes)}")
-    if d.strokes:
-        x0, y0, x1, y1 = d.strokes[0].bbox
-        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-        t.check(near(cx, 400, 4) and near(cy, 240, 4), "Alt draws the rectangle symmetrically around the start point",
-                f"centre=({cx:.0f},{cy:.0f}) bbox={tuple(round(v) for v in d.strokes[0].bbox)}")
+    t.check(len(d.shapes) == 1, "one rectangle shape saved", f"shapes={len(d.shapes)} strokes={len(d.strokes)}")
+    if d.shapes:
+        s = d.shapes[0]
+        (px, py), (cx, cy) = grid_snap((400, 240)), grid_snap((500, 300))
+        t.check(near(s.x, px, 4) and near(s.y, py, 4) and near(s.w, 2 * abs(cx - px), 6)
+                and near(s.h, 2 * abs(cy - py), 6),
+                "Alt draws the rectangle symmetrically around the (grid-snapped) start point",
+                f"centre=({s.x:.0f},{s.y:.0f}) w={s.w:.0f} h={s.h:.0f}")
 
 
 # --------------------------------------------------------------------------------------------- selection ---

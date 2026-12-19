@@ -1,8 +1,10 @@
 #include "SaveHandler.h"
 
-#include <cinttypes>   // for PRIx32
-#include <cstdint>     // for uint32_t
-#include <cstdio>      // for sprintf, size_t
+#include <cinttypes>  // for PRIx32
+#include <cstdint>    // for uint32_t
+#include <cstdio>     // for sprintf, size_t
+#include <string>     // for string
+#include <vector>     // for vector
 
 #include <cairo.h>                  // for cairo_surface_t
 #include <gdk-pixbuf/gdk-pixbuf.h>  // for gdk_pixbuf_save
@@ -28,16 +30,19 @@
 #include "model/Link.h"                        // for Link
 #include "model/PageType.h"                    // for PageType
 #include "model/Point.h"                       // for Point
-#include "model/Stroke.h"                      // for Stroke, StrokeCapStyle
-#include "model/StrokeStyle.h"                 // for StrokeStyle
-#include "model/TexImage.h"                    // for TexImage
-#include "model/Text.h"                        // for Text
-#include "model/XojPage.h"                     // for XojPage
-#include "pdf/base/XojPdfDocument.h"           // for XojPdfDocument
-#include "util/OutputStream.h"                 // for GzOutputStream, Output...
-#include "util/PathUtil.h"                     // for clearExtensions, normalizeAssetPath
-#include "util/PlaceholderString.h"            // for PlaceholderString
-#include "util/i18n.h"                         // for FS, _F
+#include "model/Shape.h"
+#include "model/ShapeFlatten.h"       // for flattenToElements
+#include "model/Stroke.h"             // for Stroke, StrokeCapStyle
+#include "model/StrokeStyle.h"        // for StrokeStyle
+#include "model/TexImage.h"           // for TexImage
+#include "model/Text.h"               // for Text
+#include "model/XojPage.h"            // for XojPage
+#include "pdf/base/XojPdfDocument.h"  // for XojPdfDocument
+#include "util/Assert.h"              // for xoj_assert
+#include "util/OutputStream.h"        // for GzOutputStream, Output...
+#include "util/PathUtil.h"            // for clearExtensions, normalizeAssetPath
+#include "util/PlaceholderString.h"   // for PlaceholderString
+#include "util/i18n.h"                // for FS, _F
 
 #include "config.h"  // for FILE_FORMAT_VERSION
 #include "filesystem.h"
@@ -82,9 +87,11 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
     }
 }
 
+int SaveHandler::fileFormatVersion() const { return FILE_FORMAT_VERSION; }
+
 void SaveHandler::writeHeader() {
     this->root->setAttrib(xoj::xml_attrs::CREATOR_STR, PROJECT_STRING);
-    this->root->setAttrib(xoj::xml_attrs::FILEVERSION_STR, FILE_FORMAT_VERSION);
+    this->root->setAttrib(xoj::xml_attrs::FILEVERSION_STR, fileFormatVersion());
     this->root->addChild(new XmlTextNode(TAG_NAMES[TagType::TITLE],
                                          std::string{"Xournal++ document - see "} + PROJECT_HOMEPAGE_URL));
 }
@@ -192,6 +199,62 @@ void SaveHandler::visitImage(XmlImageNode* image, const Image* i) {
     }
 }
 
+void SaveHandler::visitShape(XmlNode* layer, const Shape* s) {
+    namespace attrs = xoj::xml_attrs;
+    const auto& style = s->getStyle();
+
+    auto* node = new XmlNode(TAG_NAMES[TagType::SHAPE]);
+    layer->addChild(node);
+    if (!s->isClosed()) {
+        auto* pointNode = new XmlPointNode(TAG_NAMES[TagType::POINTS]);
+        std::vector<Point> pts;
+        pts.reserve(s->getPoints().size());
+        for (const auto& p: s->getPoints()) {
+            pts.emplace_back(p.x, p.y);
+        }
+        pointNode->setPoints(std::move(pts));
+        node->addChild(pointNode);
+    }
+
+    char idStr[17];
+    snprintf(idStr, sizeof(idStr), "%016" PRIx64, static_cast<uint64_t>(s->getId()));
+    node->setAttrib(attrs::ID_STR, idStr);
+    node->setAttrib(attrs::KIND_STR, std::string(toString(s->getKind())));
+    node->setAttrib(attrs::COLOR_STR, getColorStr(s->getColor(), s->getColor().alpha));
+    node->setAttrib(attrs::WIDTH_STR, style.width);
+    if (style.lineStyle.hasDashes()) {
+        node->setAttrib(attrs::STYLE_STR, StrokeStyle::formatStyle(style.lineStyle));
+    }
+
+    if (s->isClosed()) {
+        if (style.fill) {
+            node->setAttrib(attrs::FILL_STR, getColorStr(*style.fill, style.fill->alpha));
+        }
+        node->setAttrib(attrs::CORNERS_STR, std::string(toString(style.corners)));
+        const auto& f = s->getFrame();
+        node->setAttrib(attrs::X_COORD_STR, f.centre.x);
+        node->setAttrib(attrs::Y_COORD_STR, f.centre.y);
+        node->setAttrib(attrs::W_STR, f.width);
+        node->setAttrib(attrs::H_STR, f.height);
+        node->setAttrib(attrs::ANGLE_STR, f.angle);
+    } else {
+        node->setAttrib(attrs::HEADS_STR,
+                        std::string(toString(style.startHead)) + " " + std::string(toString(style.endHead)));
+    }
+    writeAudio(node, *s);
+}
+
+void SaveHandler::visitShapeAsStrokes(XmlNode* layer, const Shape* s) {
+    for (const auto& e: xoj::shape::flattenToElements(*s)) {
+        const auto* flat = dynamic_cast<const Stroke*>(e.get());
+        // Only strokes can be written here: other kinds of flattened element (e.g. labels) need their own tag
+        xoj_assert(flat);
+        auto* stroke = new XmlPointNode(TAG_NAMES[TagType::STROKE]);
+        layer->addChild(stroke);
+        visitStroke(stroke, flat);
+    }
+}
+
 void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
     auto* layer = new XmlNode(TAG_NAMES[TagType::LAYER]);
     page->addChild(layer);
@@ -200,7 +263,9 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
     }
 
     for (const auto& e: l->getElementsView()) {
-        if (e->getType() == ELEMENT_STROKE) {
+        if (e->getType() == ELEMENT_SHAPE) {
+            visitShape(layer, dynamic_cast<const Shape*>(e));
+        } else if (e->getType() == ELEMENT_STROKE) {
             auto* s = dynamic_cast<const Stroke*>(e);
             auto* stroke = new XmlPointNode(TAG_NAMES[TagType::STROKE]);
             layer->addChild(stroke);

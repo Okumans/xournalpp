@@ -1,6 +1,7 @@
 #include "model/Element.h"   // for Element, ELEMENT_IMAGE, ELEMENT_STROKE
 #include "model/Image.h"     // for Image
 #include "model/Link.h"      // for Link
+#include "model/Shape.h"     // for Shape
 #include "model/Stroke.h"    // for Stroke
 #include "model/TexImage.h"  // for TexImage
 #include "model/Text.h"      // for Text
@@ -8,6 +9,7 @@
 
 #include "ImageView.h"     // for ImageView
 #include "LinkView.h"      // for LinkView
+#include "ShapeView.h"     // for ShapeView
 #include "StrokeView.h"    // for StrokeView
 #include "TexImageView.h"  // for TexImageView
 #include "TextView.h"      // for TextView
@@ -34,6 +36,9 @@ void ElementView::drawElement(const Element* e, const Context& ctx) {
             break;
         case ELEMENT_LINK:
             LinkView(static_cast<const Link*>(e)).draw(ctx);
+            break;
+        case ELEMENT_SHAPE:
+            ShapeView(static_cast<const Shape*>(e)).draw(ctx);
             break;
         default:
             xoj_assert_message(false, "ElementView::drawElement: Unknown element type!");

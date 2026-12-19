@@ -59,7 +59,7 @@ def tools_colors_sizes(t: T) -> None:
 @scenario("keys.existing_handlers_keep_priority", "keys")
 def existing_handlers(t: T) -> None:
     t.start()
-    t.dropdown("shape", "spline")
+    t.dropdown("draw", "spline")
     t.drag([t.pt(200, 150), t.pt(270, 180)])
     spline = tool_status(t)
     t.key("r")
@@ -205,18 +205,18 @@ def pen_key_after_shape_chosen_by_mouse(t: T) -> None:
     t.drag([t.pt(200, 300), t.pt(600, 360)])
     t.key("p")
     t.drag([t.pt(200, 130), t.pt(240, 170), t.pt(280, 130), t.pt(600, 170)])
-    t.check(t.save(via="shortcut"), "save the strokes")
-    strokes = t.doc().strokes
+    t.check(t.save(via="shortcut"), "save the document")
+    d = t.doc()
+    strokes = d.strokes
 
     def freehand(s: Stroke) -> bool:
         return len(s.pts) >= 20 and max(a[0] - b[0] for a, b in zip(s.pts, s.pts[1:])) < 1.0
 
-    t.check(len(strokes) == 4, "four strokes saved", str(len(strokes)))
-    if len(strokes) == 4:
-        t.check(not freehand(strokes[0]) and not freehand(strokes[2]), "the mouse chose shape modes",
-                str([len(s.pts) for s in strokes]))
-        t.check(freehand(strokes[1]), "P after the shape dropdown draws freehand", str(len(strokes[1].pts)))
-        t.check(freehand(strokes[3]), "P after the shape button draws freehand", str(len(strokes[3].pts)))
+    kinds = [s.kind for s in d.shapes]
+    t.check(kinds == ["ellipse", "ellipse"], "the dropdown and the shape button choose the Shape tool (two ellipses)",
+            str(kinds))
+    t.check(len(strokes) == 2 and all(freehand(s) for s in strokes),
+            "P after the shape dropdown and after the shape button draws freehand", str([len(s.pts) for s in strokes]))
     t.snap("pen-after-mouse-shapes")
 
 
@@ -267,11 +267,13 @@ def pen_key_leaves_shape(t: T) -> None:
     t.drag([t.pt(200, 200), t.pt(600, 260)])
     t.key("p")
     t.drag([t.pt(200, 60), t.pt(240, 100), t.pt(280, 60), t.pt(600, 100)])
-    t.check(t.save(via="shortcut"), "save the strokes")
-    strokes = t.doc().strokes
-    t.check(len(strokes) == 2 and len(strokes[0].pts) == 5, "R draws a rectangle", str([len(s.pts) for s in strokes]))
-    t.check(len(strokes) == 2 and len(strokes[1].pts) >= 20 and
-            max(a[0] - b[0] for a, b in zip(strokes[1].pts, strokes[1].pts[1:])) < 1.0,
+    t.check(t.save(via="shortcut"), "save the document")
+    d = t.doc()
+    strokes = d.strokes
+    t.check(len(d.shapes) == 1 and d.shapes[0].kind == "rectangle", "R draws a rectangle shape",
+            str([s.kind for s in d.shapes]))
+    t.check(len(strokes) == 1 and len(strokes[0].pts) >= 20 and
+            max(a[0] - b[0] for a, b in zip(strokes[0].pts, strokes[0].pts[1:])) < 1.0,
             "P draws freehand", str([len(s.pts) for s in strokes]))
 
 
@@ -284,7 +286,9 @@ def text_tool_font_slot(t: T) -> None:
     text = t.settle(timeout=2, quiet=0.3)
     t.snap("font-slot", text)
     t.check(frame_diff(pen[0:48, 790:1000], text[0:48, 790:1000]) > 300, "the size dots turn into the font control")
-    t.check(frame_diff(pen[0:48, 290:330], text[0:48, 290:330]) < 20, "the tool strip does not move")
+    sx = t.layout.strip["select"][0]    # the first strip button: it moves when the strip's width changes
+    t.check(frame_diff(pen[0:48, sx - 20 : sx + 20], text[0:48, sx - 20 : sx + 20]) < 20,
+            "the tool strip does not move")
     t.key("bracketright")
     t.key("bracketright")          # 12 -> 14 -> 16
     t.click(*t.pt(300, 150))

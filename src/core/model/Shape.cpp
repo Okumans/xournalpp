@@ -1,0 +1,306 @@
+#include "Shape.h"
+
+#include <algorithm>  // for min, max
+#include <array>      // for array
+#include <cmath>      // for abs, sqrt, isfinite
+#include <cstdint>    // for uint32_t
+#include <limits>
+#include <memory>   // for numeric_limits
+#include <string>   // for string, to_string
+#include <utility>  // for move, swap
+
+#include "util/Assert.h"                            // for xoj_assert
+#include "util/Matrix.h"                            // for Matrix
+#include "util/Rectangle.h"                         // for Rectangle
+#include "util/serializing/InputStreamException.h"  // for InputStreamException
+#include "util/serializing/ObjectInputStream.h"     // for ObjectInputStream
+#include "util/serializing/ObjectOutputStream.h"    // for ObjectOutputStream
+
+using xoj::shape::Frame;
+using xoj::shape::OutlinePath;
+using P = xoj::util::Point<double>;
+
+Shape::Shape(): Element(ELEMENT_SHAPE) {}
+
+Shape::Shape(const Shape& other):
+        Element(other),
+        AudioContent(other),
+        id(other.id),
+        kind(other.kind),
+        frame(other.frame),
+        points(other.points),
+        style(other.style) {}
+
+auto Shape::makeClosed(ShapeKind kind, const Frame& frame, Color color, const ShapeStyle& style)
+        -> std::unique_ptr<Shape> {
+    xoj_assert(isClosedKind(kind));
+    auto s = std::make_unique<Shape>();
+    s->kind = kind;
+    s->frame = frame;
+    s->style = style;
+    s->Element::setColor(color);
+    s->id = newShapeId();
+    return s;
+}
+
+auto Shape::makeLinear(ShapeKind kind, std::vector<P> pts, Color color, const ShapeStyle& style)
+        -> std::unique_ptr<Shape> {
+    xoj_assert(!isClosedKind(kind));
+    auto s = std::make_unique<Shape>();
+    s->kind = kind;
+    s->points = std::move(pts);
+    s->style = style;
+    s->Element::setColor(color);
+    s->id = newShapeId();
+    return s;
+}
+
+void Shape::invalidate() {
+    // sizeMutex first (same order as calcSize -> getOutline), so that a concurrent ensureSizeCalculated can not
+    // store sizeCalculated = true after this reset
+    std::lock_guard<std::mutex> sizeLock(sizeMutex);
+    {
+        std::lock_guard<std::mutex> lock(outlineMutex);
+        outline.reset();
+    }
+    sizeCalculated.store(false, std::memory_order_release);
+}
+
+auto Shape::getKind() const -> ShapeKind { return kind; }
+bool Shape::isClosed() const { return isClosedKind(kind); }
+
+auto Shape::getId() const -> ShapeId { return id; }
+void Shape::setId(ShapeId newId) { id = newId; }
+
+auto Shape::getFrame() const -> const Frame& { return frame; }
+void Shape::setFrame(const Frame& f) {
+    xoj_assert(isClosed());
+    frame = f;
+    invalidate();
+}
+
+auto Shape::getPoints() const -> const std::vector<P>& { return points; }
+void Shape::setPoints(std::vector<P> pts) {
+    xoj_assert(!isClosed());
+    points = std::move(pts);
+    invalidate();
+}
+
+auto Shape::getStyle() const -> const ShapeStyle& { return style; }
+void Shape::setStyle(const ShapeStyle& s) {
+    style = s;
+    invalidate();
+}
+
+void Shape::setColor(Color color) { Element::setColor(color); }
+
+auto Shape::getOutline() const -> OutlinePtr {
+    std::lock_guard<std::mutex> lock(outlineMutex);
+    if (!outline) {
+        std::vector<OutlinePath> paths;
+        if (isClosed()) {
+            paths.push_back(xoj::shape::closedOutline(kind, frame, style.corners));
+        } else {
+            paths = xoj::shape::linearOutline(points, style.startHead, style.endHead, style.width);
+        }
+        outline = std::make_shared<const std::vector<OutlinePath>>(std::move(paths));
+    }
+    return outline;
+}
+
+auto Shape::getOrigin() const -> const P& {
+    if (isClosed()) {
+        return frame.centre;
+    }
+    xoj_assert(!points.empty());
+    return points.front();
+}
+
+void Shape::move(double dx, double dy) {
+    if (isClosed()) {
+        frame.centre.x += dx;
+        frame.centre.y += dy;
+    } else {
+        for (auto& p: points) {
+            p.x += dx;
+            p.y += dy;
+        }
+    }
+    invalidate();
+}
+
+void Shape::rotate(double x0, double y0, double th) {
+    auto matrix = xoj::util::Matrix::TRANSLATION(x0, y0);
+    matrix = matrix.rotate(th);
+    matrix = matrix.translate(-x0, -y0);
+
+    if (isClosed()) {
+        frame.centre = matrix * frame.centre;
+        frame.angle += th;
+    } else {
+        for (auto& p: points) {
+            p = matrix * p;
+        }
+    }
+    invalidate();
+}
+
+void Shape::scale(double x0, double y0, double fx, double fy, double rotation, bool restoreLineWidth) {
+    const double fz = restoreLineWidth ? 1 : std::sqrt(std::abs(fx * fy));
+
+    auto matrix = xoj::util::Matrix::TRANSLATION(x0, y0);
+    matrix = matrix.rotate(rotation);
+    matrix = matrix.scale(fx, fy);
+    matrix = matrix.rotate(-rotation);
+    matrix = matrix.translate(-x0, -y0);
+
+    if (isClosed()) {
+        auto corners = xoj::shape::frameCorners(frame);
+        for (auto& c: corners) {
+            c = matrix * c;
+        }
+        if (fx * fy < 0) {
+            // A mirror reverses the winding of the corners. Swap TL<->TR and BR<->BL to restore the
+            // TL, TR, BR, BL order that fitFrame expects.
+            std::swap(corners[0], corners[1]);
+            std::swap(corners[2], corners[3]);
+        }
+        frame = xoj::shape::fitFrame(corners);
+    } else {
+        for (auto& p: points) {
+            p = matrix * p;
+        }
+    }
+    style.width *= fz;
+    invalidate();
+}
+
+double Shape::distanceTo(double x, double y) const {
+    const auto outlinePtr = getOutline();
+    const auto& paths = *outlinePtr;
+    const P p(x, y);
+    if (isClosed() && style.fill && !paths.empty() && xoj::shape::containsPoint(paths[0], p)) {
+        return 0.0;
+    }
+    return std::max(xoj::shape::distanceToOutline(paths, p) - style.width / 2.0, 0.0);
+}
+
+bool Shape::isInSelection(ShapeContainer* container) const {
+    const auto outlinePtr = getOutline();
+    for (const auto& path: *outlinePtr) {
+        for (const auto& p: path.pts) {
+            if (!container->contains(p.x, p.y)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+auto Shape::clone() const -> ElementPtr { return std::make_unique<Shape>(*this); }
+
+void Shape::serialize(ObjectOutputStream& out) const {
+    out.writeObject("Shape");
+
+    this->Element::serialize(out);
+    this->AudioContent::serialize(out);
+
+    out.writeSizeT(static_cast<size_t>(id));
+    out.writeInt(static_cast<int>(kind));
+
+    out.writeDouble(frame.centre.x);
+    out.writeDouble(frame.centre.y);
+    out.writeDouble(frame.width);
+    out.writeDouble(frame.height);
+    out.writeDouble(frame.angle);
+
+    out.writeData(points.data(), points.size(), sizeof(P));
+
+    out.writeDouble(style.width);
+    style.lineStyle.serialize(out);
+    out.writeInt(style.fill ? 1 : 0);
+    out.writeUInt(style.fill ? uint32_t(*style.fill) : 0U);
+    out.writeInt(static_cast<int>(style.corners));
+    out.writeInt(static_cast<int>(style.startHead));
+    out.writeInt(static_cast<int>(style.endHead));
+
+    out.endObject();
+}
+
+void Shape::readSerialized(ObjectInputStream& in) {
+    in.readObject("Shape");
+
+    this->Element::readSerialized(in);
+    this->AudioContent::readSerialized(in);
+
+    id = static_cast<ShapeId>(in.readSizeT());
+    const int rawKind = in.readInt();
+    if (rawKind < static_cast<int>(ShapeKind::Rectangle) || rawKind > static_cast<int>(ShapeKind::Arrow)) {
+        throw InputStreamException("Invalid shape kind " + std::to_string(rawKind), __FILE__, __LINE__);
+    }
+    kind = static_cast<ShapeKind>(rawKind);
+
+    frame.centre.x = in.readDouble();
+    frame.centre.y = in.readDouble();
+    frame.width = in.readDouble();
+    frame.height = in.readDouble();
+    frame.angle = in.readDouble();
+
+    in.readData(points);
+    if (!isClosed() && points.size() < 2) {
+        throw InputStreamException("A linear shape needs at least 2 points, got " + std::to_string(points.size()),
+                                   __FILE__, __LINE__);
+    }
+
+    style.width = in.readDouble();
+    if (!(style.width > 0.0) || !std::isfinite(style.width)) {
+        style.width = ShapeStyle().width;
+    }
+    style.lineStyle.readSerialized(in);
+    const bool hasFill = in.readInt() != 0;
+    const Color fill(in.readUInt());
+    style.fill = hasFill ? std::optional<Color>(fill) : std::nullopt;
+    // The remaining values only change the look: fall back to the defaults if they are out of range
+    const ShapeStyle defaults;
+    const int corners = in.readInt();
+    style.corners =
+            corners >= static_cast<int>(ShapeCorners::Sharp) && corners <= static_cast<int>(ShapeCorners::Round) ?
+                    static_cast<ShapeCorners>(corners) :
+                    defaults.corners;
+    const auto readHead = [&](ArrowHead fallback) {
+        const int head = in.readInt();
+        return head >= static_cast<int>(ArrowHead::None) && head <= static_cast<int>(ArrowHead::Bar) ?
+                       static_cast<ArrowHead>(head) :
+                       fallback;
+    };
+    style.startHead = readHead(defaults.startHead);
+    style.endHead = readHead(defaults.endHead);
+
+    in.endObject();
+    invalidate();
+}
+
+void Shape::calcSize() const {
+    double minX = std::numeric_limits<double>::max(), minY = minX;
+    double maxX = std::numeric_limits<double>::lowest(), maxY = maxX;
+    bool any = false;
+    const auto outlinePtr = getOutline();
+    for (const auto& path: *outlinePtr) {
+        for (const auto& p: path.pts) {
+            any = true;
+            minX = std::min(minX, p.x);
+            minY = std::min(minY, p.y);
+            maxX = std::max(maxX, p.x);
+            maxY = std::max(maxY, p.y);
+        }
+    }
+    if (!any) {
+        Element::boundingBox = xoj::util::Rectangle<double>{};
+        Element::snappedBounds = xoj::util::Rectangle<double>{};
+        return;
+    }
+    const double half = style.width / 2.0;
+    Element::snappedBounds = xoj::util::Rectangle<double>(minX, minY, maxX - minX, maxY - minY);
+    Element::boundingBox = xoj::util::Rectangle<double>(minX - half, minY - half, maxX - minX + style.width,
+                                                        maxY - minY + style.width);
+}

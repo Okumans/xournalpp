@@ -18,12 +18,9 @@
 #include "control/jobs/XournalScheduler.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/Settings.h"
-#include "control/tools/ArrowHandler.h"
 #include "control/tools/EditSelection.h"
-#include "control/tools/EllipseHandler.h"
 #include "control/tools/PdfElemSelection.h"
-#include "control/tools/RectangleHandler.h"
-#include "control/tools/RulerHandler.h"
+#include "control/tools/ShapeToolHandler.h"
 #include "control/tools/StrokeHandler.h"
 #include "control/tools/TextEditor.h"
 #include "control/zoom/ZoomControl.h"
@@ -40,6 +37,7 @@
 #include "gui/toolbarMenubar/model/ColorPalette.h"
 #include "gui/widgets/XournalWidget.h"
 #include "model/Document.h"
+#include "model/Shape.h"
 #include "model/Stroke.h"
 #include "model/Text.h"
 #include "model/XojPage.h"
@@ -122,6 +120,14 @@ protected:
     }
 
     KeyEvent key(guint keyval, GdkModifierType state = GdkModifierType(0)) { return {keyval, state, nullptr}; }
+
+    ShapeToolHandler shapeTool(ShapeToolKind kind) {
+        control->selectTool(TOOL_SHAPE);
+        control->getToolHandler()->setShapeKind(kind);
+        return ShapeToolHandler(control.get(), page);
+    }
+
+    static const xoj::shape::Frame& frame(const ShapeToolHandler& h) { return h.getPreview()->getFrame(); }
 
     GladeSearchpath paths;
     GtkApplication* app = nullptr;
@@ -391,43 +397,44 @@ TEST_F(DrawingInteractionTest, smartSelectShiftRectangleStillAddsToTheExistingSe
 }
 
 TEST_F(DrawingInteractionTest, rectangleModifiersChangeTheLivePreview) {
-    RectangleHandler shape(control.get(), page);
+    auto shape = shapeTool(ShapeToolKind::Rectangle);
     shape.onButtonPressEvent(pos(100, 100), 1);
     shape.onMotionNotifyEvent(pos(140, 120), 1);
-    EXPECT_DOUBLE_EQ(shape.getShape()[2].x, 140);
-    EXPECT_DOUBLE_EQ(shape.getShape()[2].y, 120);
+    ASSERT_NE(shape.getPreview(), nullptr);
+    EXPECT_DOUBLE_EQ(frame(shape).centre.x, 120);
+    EXPECT_DOUBLE_EQ(frame(shape).height, 20);
     shape.onKeyPressEvent(key(GDK_KEY_Shift_L));
-    EXPECT_DOUBLE_EQ(shape.getShape()[2].y, 140);
+    EXPECT_DOUBLE_EQ(frame(shape).height, 40);
     shape.onKeyPressEvent(key(GDK_KEY_Alt_L, GDK_SHIFT_MASK));
-    EXPECT_DOUBLE_EQ(shape.getShape().front().x, 60);
-    EXPECT_DOUBLE_EQ(shape.getShape().front().y, 60);
+    EXPECT_DOUBLE_EQ(frame(shape).centre.x, 100);
+    EXPECT_DOUBLE_EQ(frame(shape).centre.y, 100);
+    EXPECT_DOUBLE_EQ(frame(shape).width, 80);
     shape.onKeyReleaseEvent(key(GDK_KEY_Shift_L, GdkModifierType(GDK_SHIFT_MASK | GDK_ALT_MASK)));
-    EXPECT_DOUBLE_EQ(shape.getShape().front().y, 80);
+    EXPECT_DOUBLE_EQ(frame(shape).height, 40);
+    EXPECT_DOUBLE_EQ(frame(shape).width, 80);
     shape.onSequenceCancelEvent();
 }
 
 TEST_F(DrawingInteractionTest, centeredCircleFitsItsDragBox) {
-    EllipseHandler shape(control.get(), page);
+    auto shape = shapeTool(ShapeToolKind::Ellipse);
     shape.onButtonPressEvent(pos(100, 100), 1);
     shape.onMotionNotifyEvent(pos(140, 120, GdkModifierType(GDK_SHIFT_MASK | GDK_ALT_MASK)), 1);
-    const auto& points = shape.getShape();
-    EXPECT_DOUBLE_EQ(points.front().x, 140);
-    EXPECT_DOUBLE_EQ(points.front().y, 100);
-    auto ymin = points.front().y, ymax = ymin;
-    for (const auto& p: points) {
-        ymin = std::min(ymin, p.y);
-        ymax = std::max(ymax, p.y);
-    }
-    EXPECT_DOUBLE_EQ(ymin, 60);
-    EXPECT_DOUBLE_EQ(ymax, 140);
+    ASSERT_NE(shape.getPreview(), nullptr);
+    EXPECT_EQ(shape.getPreview()->getKind(), ShapeKind::Ellipse);
+    EXPECT_DOUBLE_EQ(frame(shape).centre.x, 100);
+    EXPECT_DOUBLE_EQ(frame(shape).centre.y, 100);
+    EXPECT_DOUBLE_EQ(frame(shape).width, 80);
+    EXPECT_DOUBLE_EQ(frame(shape).height, 80);
     shape.onSequenceCancelEvent();
 }
 
 TEST_F(DrawingInteractionTest, linesSnapToDiagonalAndSupportCenteredDrawing) {
-    RulerHandler shape(control.get(), page);
+    auto shape = shapeTool(ShapeToolKind::Line);
     shape.onButtonPressEvent(pos(100, 100), 1);
     shape.onMotionNotifyEvent(pos(140, 130, GdkModifierType(GDK_SHIFT_MASK | GDK_ALT_MASK)), 1);
-    const auto& points = shape.getShape();
+    ASSERT_NE(shape.getPreview(), nullptr);
+    const auto& points = shape.getPreview()->getPoints();
+    ASSERT_EQ(points.size(), 2U);
     EXPECT_NEAR(points[1].x - 100, points[1].y - 100, 1e-8);
     EXPECT_NEAR((points[0].x + points[1].x) / 2, 100, 1e-8);
     EXPECT_NEAR((points[0].y + points[1].y) / 2, 100, 1e-8);
@@ -435,41 +442,53 @@ TEST_F(DrawingInteractionTest, linesSnapToDiagonalAndSupportCenteredDrawing) {
 }
 
 TEST_F(DrawingInteractionTest, spaceMovesTheUnfinishedRectangleWithoutResizing) {
-    RectangleHandler shape(control.get(), page);
+    auto shape = shapeTool(ShapeToolKind::Rectangle);
     shape.onButtonPressEvent(pos(100, 100), 1);
     shape.onMotionNotifyEvent(pos(140, 120), 1);
     ASSERT_TRUE(shape.onKeyPressEvent(key(GDK_KEY_space)));
     shape.onMotionNotifyEvent(pos(150, 135), 1);
-    EXPECT_DOUBLE_EQ(shape.getShape().front().x, 110);
-    EXPECT_DOUBLE_EQ(shape.getShape().front().y, 115);
-    EXPECT_DOUBLE_EQ(shape.getShape()[2].x, 150);
-    EXPECT_DOUBLE_EQ(shape.getShape()[2].y, 135);
+    EXPECT_DOUBLE_EQ(frame(shape).centre.x, 130);
+    EXPECT_DOUBLE_EQ(frame(shape).centre.y, 125);
+    EXPECT_DOUBLE_EQ(frame(shape).width, 40);
+    EXPECT_DOUBLE_EQ(frame(shape).height, 20);
     shape.onKeyReleaseEvent(key(GDK_KEY_space));
     shape.onMotionNotifyEvent(pos(160, 145), 1);
-    EXPECT_DOUBLE_EQ(shape.getShape().front().x, 110);
-    EXPECT_DOUBLE_EQ(shape.getShape()[2].x, 160);
+    EXPECT_DOUBLE_EQ(frame(shape).width, 50);
+    EXPECT_DOUBLE_EQ(frame(shape).height, 30);
     shape.onSequenceCancelEvent();
 }
 
 TEST_F(DrawingInteractionTest, escapeCancelsWithoutAnUndoEntryEvenAfterPointerRelease) {
-    RectangleHandler shape(control.get(), page);
+    auto shape = shapeTool(ShapeToolKind::Rectangle);
     shape.onButtonPressEvent(pos(100, 100), 1);
     shape.onMotionNotifyEvent(pos(140, 120), 1);
     ASSERT_TRUE(shape.onKeyPressEvent(key(GDK_KEY_Escape)));
     shape.onMotionNotifyEvent(pos(180, 180), 1);
     shape.onButtonReleaseEvent(pos(180, 180), 1);
-    EXPECT_TRUE(shape.getShape().empty());
+    EXPECT_EQ(shape.getPreview(), nullptr);
     EXPECT_TRUE(page->getSelectedLayer()->getElementsView().size() == 0);
     EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
 }
 
 TEST_F(DrawingInteractionTest, completedShapeIsOneUndoStep) {
-    RectangleHandler shape(control.get(), page);
+    auto shape = shapeTool(ShapeToolKind::Rectangle);
     shape.onButtonPressEvent(pos(100, 100), 1);
     shape.onMotionNotifyEvent(pos(140, 120), 1);
     shape.onButtonReleaseEvent(pos(150, 130), 1);
     ASSERT_EQ(page->getSelectedLayer()->getElementsView().size(), 1);
+    const auto* inserted = dynamic_cast<const Shape*>(page->getSelectedLayer()->getElementsView().front());
+    ASSERT_NE(inserted, nullptr);
+    EXPECT_EQ(inserted->getKind(), ShapeKind::Rectangle);
+    EXPECT_DOUBLE_EQ(inserted->getFrame().width, 50);
     control->getUndoRedoHandler()->undo();
+    EXPECT_TRUE(page->getSelectedLayer()->getElementsView().size() == 0);
+    EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
+}
+
+TEST_F(DrawingInteractionTest, clickWithTheShapeToolInsertsNothing) {
+    auto shape = shapeTool(ShapeToolKind::Arrow);
+    shape.onButtonPressEvent(pos(100, 100), 1);
+    shape.onButtonReleaseEvent(pos(100.2, 100.2), 1);
     EXPECT_TRUE(page->getSelectedLayer()->getElementsView().size() == 0);
     EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
 }
@@ -537,13 +556,17 @@ TEST_F(DrawingInteractionTest, bareKeysSelectToolsAndChangeDrawingState) {
     EXPECT_FALSE(press(GDK_KEY_H, GDK_SHIFT_MASK));
     EXPECT_EQ(tools->getToolType(), TOOL_PEN);
 
+    // Shape keys select the Shape tool with that kind; P goes back to the freehand pen
     EXPECT_TRUE(press(GDK_KEY_r));
-    EXPECT_EQ(tools->getDrawingType(), DRAWING_TYPE_RECTANGLE);
+    EXPECT_EQ(tools->getToolType(), TOOL_SHAPE);
+    EXPECT_EQ(tools->getShapeKind(), ShapeToolKind::Rectangle);
     EXPECT_TRUE(press(GDK_KEY_o));
-    EXPECT_EQ(tools->getDrawingType(), DRAWING_TYPE_ELLIPSE);
+    EXPECT_EQ(tools->getToolType(), TOOL_SHAPE);
+    EXPECT_EQ(tools->getShapeKind(), ShapeToolKind::Ellipse);
     EXPECT_TRUE(press(GDK_KEY_a));
-    EXPECT_EQ(tools->getDrawingType(), DRAWING_TYPE_ARROW);
+    EXPECT_EQ(tools->getShapeKind(), ShapeToolKind::Arrow);
     EXPECT_TRUE(press(GDK_KEY_p));
+    EXPECT_EQ(tools->getToolType(), TOOL_PEN);
     EXPECT_EQ(tools->getDrawingType(), DRAWING_TYPE_DEFAULT);
 
     const auto& palette = control->getPalette();

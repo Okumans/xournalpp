@@ -398,7 +398,8 @@ bool XournalView::canArmAltColorPick(const KeyEvent& event) const {
         return false;
     }
     const ToolType tt = toolHandler->getToolType();
-    if (tt == TOOL_ERASER || tt == TOOL_SMART_SELECT) {
+    if (tt == TOOL_ERASER || tt == TOOL_SMART_SELECT || tt == TOOL_SHAPE) {
+        // Shape tool: Alt draws from the centre
         return false;
     }
     if (tt == TOOL_PEN || tt == TOOL_HIGHLIGHTER) {
@@ -1093,6 +1094,13 @@ void XournalView::syncSelectionEditTools() {
             case ELEMENT_TEXT:
                 canChangeColor = true;
                 continue;
+            case ELEMENT_SHAPE:
+                // A shape has a colour, a width, a fill and a line style
+                canChangeColor = true;
+                canChangeSize = true;
+                canChangeFill = true;
+                canChangeLineStyle = true;
+                break;
             case ELEMENT_STROKE: {
                 canChangeSize = true;
 

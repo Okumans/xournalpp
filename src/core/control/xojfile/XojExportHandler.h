@@ -18,6 +18,7 @@
 
 class AudioContent;
 class Image;
+class Shape;
 class Stroke;
 class XmlImageNode;
 class XmlNode;
@@ -31,6 +32,8 @@ public:
 
 protected:
     void visitImage(XmlImageNode* image, const Image* i) override;
+    /// Shapes are not known to Xournal: export them as strokes
+    void visitShape(XmlNode* layer, const Shape* s) override;
 
     /**
      * Export the fill attributes

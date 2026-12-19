@@ -15,8 +15,10 @@
 #include <optional>  // for optional
 #include <string>    // for string
 
-#include "control/ToolEnums.h"  // for ToolType, ToolCapabilities, ToolSize
-#include "util/Color.h"         // for Color
+#include "control/ShapeToolKind.h"  // for ShapeToolKind
+#include "control/ToolEnums.h"      // for ToolType, ToolCapabilities, ToolSize
+#include "model/ShapeTypes.h"       // for ShapeCorners
+#include "util/Color.h"             // for Color
 
 #include "ToolBase.h"  // for ToolBase
 
@@ -72,6 +74,12 @@ private:
     std::optional<std::array<double, toolSizes>> thickness;
 
     ToolCapabilities capabilities;
+
+    // Settings used only by TOOL_SHAPE
+    ShapeToolKind shapeKind = ShapeToolKind::Rectangle;
+    ShapeCorners shapeCorners = ShapeCorners::Round;
+    /// nullopt = fill in the tool colour; the alpha channel is ignored (the fill opacity is fillAlpha)
+    std::optional<Color> shapeFillColor;
 
     friend class ToolHandler;
 };

@@ -25,6 +25,32 @@ Changes of the Okumans/xournalpp fork:
   (#164); they use the cursor theme's resize, grab and pointer cursors (#165)
 * Fix faint grid lines between page render tiles (#162), and tile lines plus
   blurry pages on HiDPI and fractional-scale displays (#166)
+* Added a Shape tool that creates live shapes: rectangle, diamond, ellipse,
+  line, arrow and double arrow. A shape stays an editable object after it is
+  drawn and works with selection, styling, clipboard, undo and the eraser
+* Added a Shape button to the toolbar with a dropdown to choose the shape kind.
+  The toolbar items `SHAPE`, `SHAPE_RECTANGLE`, `SHAPE_DIAMOND`,
+  `SHAPE_ELLIPSE`, `SHAPE_LINE`, `SHAPE_ARROW` and `SHAPE_DOUBLE_ARROW` are new
+* Breaking: shapes are saved as `<shape>` elements and the file format version
+  is now 7. Older Xournal++ versions can open such a file after an "Open
+  anyways?" prompt, but they drop every shape, and saving the file there deletes
+  the shapes for good. To share a file with older versions, use File > Export
+  as... > "Xournal++ legacy (shapes as strokes)"
+* Added "Xournal++ legacy (shapes as strokes)" to Export as..., which writes a
+  format version 6 `.xopp` file with every shape flattened to a stroke
+* The eraser deletes a whole shape instead of cutting it into strokes
+* Breaking: the pen and highlighter no longer have the rectangle, ellipse,
+  arrow, double arrow and ruler drawing modes. Use the Shape tool instead.
+  Coordinate system, spline and the shape recognizer stay on the pen
+* The shortcuts for rectangle, ellipse and arrow (`R`, `O`, `A`) and the actions
+  `TOOL_DRAW_RECTANGLE`, `TOOL_DRAW_ELLIPSE`, `TOOL_DRAW_ARROW`,
+  `TOOL_DRAW_DOUBLE_ARROW` and `TOOL_DRAW_LINE` now select the Shape tool with
+  that kind. The older toolbar items `DRAW_RECTANGLE`, `DRAW_ELLIPSE`,
+  `DRAW_ARROW`, `DRAW_DOUBLE_ARROW` and `RULER` are mapped to the matching Shape
+  items. A custom `toolbar.ini` layout from before the Shape tool gets a `SHAPE`
+  item in front of `DRAW`; add `toolbarVersion=2` to a layout to keep it as it
+  is. Settings that had the pen or highlighter in one of the removed modes are
+  reset to the default pen mode
 
 ## 1.3.8
 
