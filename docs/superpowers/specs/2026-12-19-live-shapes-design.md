@@ -1,6 +1,6 @@
 # Live shapes: Excalidraw-style shapes, labels, connectors and curves
 
-Status: approved 2026-12-19 · 2026-12-19 · fork `Okumans/xournalpp`, target branch `dev`
+Status: approved 2026-12-19 · 2026-12-19 · fork `Okumans/xournalpp`, integration branch `feat/excalidraw-shapes` (cut from `dev`; merged to `dev` when all phases are done)
 
 ## Intent
 
@@ -347,8 +347,10 @@ of scope). The builder should grep for `ELEMENT_STROKE`, `ELEMENT_TEXT`,
 
 ## Phases
 
-Each phase is its own PR to `dev` on `Okumans/xournalpp`, with unit tests and
-e2e scenarios (strict pyright), and is usable on its own.
+Each phase lands on the integration branch `feat/excalidraw-shapes` of
+`Okumans/xournalpp` (phase 1 via PR #168), with unit tests and e2e scenarios
+(strict pyright), and is usable on its own. The finished branch goes to `dev`
+in one PR.
 
 1. **Shape element + Shape tool + file format + legacy export.** Model, `ShapeView`,
    save/load (format 7), legacy export, eraser/selection/clipboard/undo/export
