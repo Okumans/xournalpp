@@ -43,15 +43,16 @@
 #include "control/settings/Settings.h"
 #include "control/settings/SettingsEnums.h"  // for Button
 #include "control/settings/ThemePreset.h"
-#include "control/settings/ViewModes.h"   // for ViewM..
-#include "control/tools/TextEditor.h"     // for Text...
-#include "control/xojfile/LoadHandler.h"  // for Load...
-#include "control/zoom/ZoomControl.h"     // for Zoom...
-#include "gui/Layout.h"                   // for Layout
-#include "gui/MainWindow.h"               // for Main...
-#include "gui/PageView.h"                 // for XojP...
-#include "gui/PdfFloatingToolbox.h"       // for PdfF...
-#include "gui/SearchBar.h"                // for Sear...
+#include "control/settings/ViewModes.h"               // for ViewM..
+#include "control/shapestyle/ShapeStyleController.h"  // for ShapeStyleController
+#include "control/tools/TextEditor.h"                 // for Text...
+#include "control/xojfile/LoadHandler.h"              // for Load...
+#include "control/zoom/ZoomControl.h"                 // for Zoom...
+#include "gui/Layout.h"                               // for Layout
+#include "gui/MainWindow.h"                           // for Main...
+#include "gui/PageView.h"                             // for XojP...
+#include "gui/PdfFloatingToolbox.h"                   // for PdfF...
+#include "gui/SearchBar.h"                            // for Sear...
 #include "gui/StatusLine.h"
 #include "gui/ThemeAccent.h"                            // for Sett...
 #include "gui/XournalView.h"                            // for Xour...
@@ -158,6 +159,7 @@ auto getPeakRssKiBForBenchmark() -> std::optional<long> {
 }  // namespace
 
 Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp(gtkApp) {
+    this->shapeStyleController = std::make_unique<xoj::shapestyle::ShapeStyleController>(this);
     this->undoRedo = new UndoRedoHandler(this);
     this->undoRedo->addUndoRedoListener(this);
     this->isBlocking = false;
@@ -1242,6 +1244,9 @@ void Control::undoRedoChanged() {
         this->win->setRedoDescription(undoRedo->redoDescription());
         updateWindowTitle();
     }
+    if (shapeStyleController) {
+        shapeStyleController->notifyChanged();
+    }
 }
 
 void Control::undoRedoPageChanged(PageRef page) {
@@ -1415,6 +1420,9 @@ void Control::toolChanged() {
     if (statusLine) {
         statusLine->updateTool();
     }
+    if (shapeStyleController) {
+        shapeStyleController->notifyChanged();
+    }
 }
 
 void Control::eraserSizeChanged() {
@@ -1442,20 +1450,34 @@ void Control::toolSizeChanged() {
     if (statusLine) {
         statusLine->updateTool();
     }
+    if (shapeStyleController) {
+        shapeStyleController->notifyChanged();
+    }
 }
 
 void Control::toolFillChanged() {
     this->actionDB->setActionState(Action::TOOL_FILL, toolHandler->getFill() != -1);
     this->actionDB->setActionState(Action::TOOL_PEN_FILL, toolHandler->getPenFillEnabled());
     this->actionDB->setActionState(Action::TOOL_HIGHLIGHTER_FILL, toolHandler->getHighlighterFillEnabled());
+    if (shapeStyleController) {
+        shapeStyleController->notifyChanged();
+    }
 }
 
 void Control::toolLineStyleChanged() {
     std::optional<string> style = getLineStyleToSelect();
     this->actionDB->setActionState(Action::TOOL_PEN_LINE_STYLE, style ? style->c_str() : "none");
+    if (shapeStyleController) {
+        shapeStyleController->notifyChanged();
+    }
 }
 
-void Control::toolShapeSettingsChanged() {}
+void Control::toolShapeSettingsChanged() {
+    // May fire at startup, before the window and its style row exist
+    if (shapeStyleController) {
+        shapeStyleController->notifyChanged();
+    }
+}
 
 void Control::eraserTypeChanged() {
     this->actionDB->setActionState(Action::TOOL_ERASER_TYPE, this->toolHandler->getEraserType());
@@ -1516,6 +1538,9 @@ void Control::toolColorChanged() {
     getCursor()->updateCursor();
     if (statusLine) {
         statusLine->updateTool();
+    }
+    if (shapeStyleController) {
+        shapeStyleController->notifyChanged();
     }
 }
 
@@ -3030,6 +3055,10 @@ auto Control::getToolHandler() const -> ToolHandler* { return this->toolHandler;
 auto Control::getScheduler() const -> XournalScheduler* { return this->scheduler; }
 
 auto Control::getWindow() const -> MainWindow* { return this->win; }
+
+auto Control::getShapeStyleController() const -> xoj::shapestyle::ShapeStyleController* {
+    return this->shapeStyleController.get();
+}
 
 auto Control::getGtkWindow() const -> GtkWindow* { return this->win ? GTK_WINDOW(this->win->getWindow()) : nullptr; }
 

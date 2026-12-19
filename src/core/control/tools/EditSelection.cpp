@@ -409,6 +409,12 @@ auto EditSelection::setFill(int alphaPen, int alphaHighligther, int alphaShape) 
  */
 auto EditSelection::setLineStyle(LineStyle style) -> UndoActionPtr { return this->contents->setLineStyle(style); }
 
+void EditSelection::applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edit) {
+    if (UndoActionPtr action = this->contents->applyShapeStyleEdit(edit)) {
+        this->undo->addUndoAction(std::move(action));
+    }
+}
+
 /**
  * Set the color of all elements, return an undo action
  * (Or nullptr if nothing done, e.g. because there is only an image)

@@ -20,6 +20,7 @@
 #include "control/jobs/XournalScheduler.h"              // for XournalScheduler
 #include "control/settings/MetadataManager.h"           // for MetadataManager
 #include "control/settings/Settings.h"                  // for Settings
+#include "control/shapestyle/ShapeStyleController.h"    // for ShapeStyleController
 #include "control/tools/CursorSelectionType.h"          // for CURSOR_SELECTION_NONE
 #include "control/tools/EditSelection.h"                // for EditSelection
 #include "control/zoom/ZoomControl.h"                   // for ZoomControl
@@ -1025,6 +1026,13 @@ auto XournalView::getZoom() const -> double { return control->getZoomControl()->
 
 auto XournalView::getDpiScaleFactor() const -> int { return gtk_widget_get_scale_factor(widget.get()); }
 
+/// The shape style row follows the selection
+static void notifyShapeStyleChanged(Control* control) {
+    if (auto* shapeStyle = control->getShapeStyleController()) {
+        shapeStyle->notifyChanged();
+    }
+}
+
 void XournalView::clearSelection() {
     if (control->getWindow()) {
         auto* toolbox = control->getWindow()->getPdfToolbox();
@@ -1045,6 +1053,7 @@ void XournalView::clearSelection() {
 
     getCursor()->setMouseSelectionType(CURSOR_SELECTION_NONE);
     control->getToolHandler()->setSelectionEditTools(false, false, false, false);
+    notifyShapeStyleChanged(control);
     this->syncMediaAnimations();
 }
 
@@ -1081,6 +1090,7 @@ void XournalView::syncSelectionEditTools() {
     EditSelection* selection = getSelection();
     if (!selection) {
         control->getToolHandler()->setSelectionEditTools(false, false, false, false);
+        notifyShapeStyleChanged(control);
         return;
     }
 
@@ -1127,6 +1137,7 @@ void XournalView::syncSelectionEditTools() {
     }
 
     control->getToolHandler()->setSelectionEditTools(canChangeColor, canChangeSize, canChangeFill, canChangeLineStyle);
+    notifyShapeStyleChanged(control);
 }
 
 void XournalView::repaintSelection(bool evenWithoutSelection) {

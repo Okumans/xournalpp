@@ -13,6 +13,7 @@
 
 #include "control/Control.h"                      // for Control
 #include "control/settings/Settings.h"            // for Settings
+#include "control/shapestyle/ShapeStyleModel.h"   // for ShapeStyleEdit, applyEdit
 #include "control/tools/CursorSelectionType.h"    // for CURSOR_SELECTION_TO...
 #include "gui/MediaAnimationController.h"         // for MediaAnimationController
 #include "gui/PageView.h"                         // for XojPageView
@@ -172,13 +173,13 @@ auto EditSelectionContents::setSize(double thicknessPen, double thicknessHighlig
             found = true;
         } else if (e->getType() == ELEMENT_SHAPE) {
             auto* sh = static_cast<Shape*>(e);
-            ShapeStyle before = sh->getStyle();
-            ShapeStyle after = before;
-            after.width = thicknessShape;
+            xoj::shapestyle::ShapeLook before{sh->getColor(), sh->getStyle()};
+            xoj::shapestyle::ShapeLook after = before;
+            after.style.width = thicknessShape;
             if (after == before) {
                 continue;
             }
-            sh->setStyle(after);
+            sh->setStyle(after.style);
             shapeUndo->add(sh, std::move(before), std::move(after));
             foundShape = true;
         }
@@ -229,19 +230,19 @@ auto EditSelectionContents::setFill(int alphaPen, int alphaHighligther, int alph
             found = true;
         } else if (e->getType() == ELEMENT_SHAPE) {
             auto* sh = static_cast<Shape*>(e);
-            ShapeStyle before = sh->getStyle();
-            ShapeStyle after = before;
+            xoj::shapestyle::ShapeLook before{sh->getColor(), sh->getStyle()};
+            xoj::shapestyle::ShapeLook after = before;
             if (alphaShape >= 0) {
                 Color fill = sh->getColor();
                 fill.alpha = static_cast<uint8_t>(std::min(alphaShape, 255));
-                after.fill = fill;
+                after.style.fill = fill;
             } else {
-                after.fill = std::nullopt;
+                after.style.fill = std::nullopt;
             }
             if (after == before) {
                 continue;
             }
-            sh->setStyle(after);
+            sh->setStyle(after.style);
             shapeUndo->add(sh, std::move(before), std::move(after));
             foundShape = true;
         }
@@ -302,13 +303,13 @@ auto EditSelectionContents::setLineStyle(LineStyle style) -> UndoActionPtr {
             found = true;
         } else if (e->getType() == ELEMENT_SHAPE) {
             auto* sh = static_cast<Shape*>(e);
-            ShapeStyle before = sh->getStyle();
-            ShapeStyle after = before;
-            after.lineStyle = style;
+            xoj::shapestyle::ShapeLook before{sh->getColor(), sh->getStyle()};
+            xoj::shapestyle::ShapeLook after = before;
+            after.style.lineStyle = style;
             if (after == before) {
                 continue;
             }
-            sh->setStyle(after);
+            sh->setStyle(after.style);
             shapeUndo->add(sh, std::move(before), std::move(after));
             foundShape = true;
         }
@@ -321,6 +322,35 @@ auto EditSelectionContents::setLineStyle(LineStyle style) -> UndoActionPtr {
     }
 
     return nullptr;
+}
+
+/**
+ * Applies a change of the shape style row to the shapes of the selection, return one undo action
+ * (Or nullptr if no shape changed)
+ */
+auto EditSelectionContents::applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edit) -> UndoActionPtr {
+    auto undo = std::make_unique<ShapeStyleUndoAction>(this->sourcePage, this->sourceLayer);
+
+    for (Element* e: this->selected) {
+        if (e->getType() != ELEMENT_SHAPE) {
+            continue;
+        }
+        auto* sh = static_cast<Shape*>(e);
+        xoj::shapestyle::ShapeLook before{sh->getColor(), sh->getStyle()};
+        xoj::shapestyle::ShapeLook after = xoj::shapestyle::applyEdit(sh->getKind(), before, edit);
+        if (after == before) {
+            continue;
+        }
+        sh->setColor(after.color);
+        sh->setStyle(after.style);
+        undo->add(sh, std::move(before), std::move(after));
+    }
+
+    if (undo->empty()) {
+        return nullptr;
+    }
+    repaintAfterChange();
+    return undo;
 }
 
 /**

@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * Undo action for style changes of shapes (size, line style, fill)
+ * Undo action for style changes of shapes (colour, size, line style, fill, corners, heads, opacity)
  *
  * @license GNU GPLv2 or later
  */
@@ -11,8 +11,8 @@
 #include <string>  // for string
 #include <vector>  // for vector
 
-#include "model/PageRef.h"     // for PageRef
-#include "model/ShapeTypes.h"  // for ShapeStyle
+#include "control/shapestyle/ShapeStyleModel.h"  // for ShapeLook
+#include "model/PageRef.h"                       // for PageRef
 
 #include "UndoAction.h"  // for UndoAction
 
@@ -34,8 +34,8 @@ public:
     bool redo(Control* control) override;
     std::string getText() override;
 
-    /// The shape must already carry (or be about to carry) `after`; this action only swaps styles on undo/redo
-    void add(Shape* shape, ShapeStyle before, ShapeStyle after);
+    /// The shape must already carry (or be about to carry) `after`; this action only swaps looks on undo/redo
+    void add(Shape* shape, xoj::shapestyle::ShapeLook before, xoj::shapestyle::ShapeLook after);
 
     bool empty() const;
 
@@ -44,8 +44,8 @@ private:
 
     struct Entry {
         Shape* shape;
-        ShapeStyle before;
-        ShapeStyle after;
+        xoj::shapestyle::ShapeLook before;
+        xoj::shapestyle::ShapeLook after;
     };
     std::vector<Entry> data;
     Layer* layer;

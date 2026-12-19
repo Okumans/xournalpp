@@ -78,6 +78,10 @@ class XojPdfRectangle;
 class ActionDatabase;
 class NavigationHistory;
 
+namespace xoj::shapestyle {
+class ShapeStyleController;
+}  // namespace xoj::shapestyle
+
 namespace PrintHandler {
 class PrintSession;
 }
@@ -334,6 +338,7 @@ public:
     Document* getDocument() const;
     UndoRedoHandler* getUndoRedoHandler() const;
     MainWindow* getWindow() const;
+    xoj::shapestyle::ShapeStyleController* getShapeStyleController() const;
     GtkWindow* getGtkWindow() const;
     ScrollHandler* getScrollHandler() const;
     PageRef getCurrentPage();
@@ -507,6 +512,9 @@ private:
      * selection with differing line styles)
      */
     auto getLineStyleToSelect() -> std::optional<std::string> const;
+
+    // Created first: the listeners of the tool handler may fire while the other members are built
+    std::unique_ptr<xoj::shapestyle::ShapeStyleController> shapeStyleController;
 
     UndoRedoHandler* undoRedo = nullptr;
     ZoomControl* zoom = nullptr;

@@ -41,6 +41,10 @@ class ObjectInputStream;
 class ObjectOutputStream;
 class XojFont;
 
+namespace xoj::shapestyle {
+struct ShapeStyleEdit;
+}  // namespace xoj::shapestyle
+
 class EditSelectionContents: public ElementContainer, public Serializable {
 public:
     EditSelectionContents(xoj::util::Rectangle<double> bounds, xoj::util::Rectangle<double> snappedBounds,
@@ -84,6 +88,12 @@ public:
      * (Or nullptr if nothing done, e.g. because there is only an image)
      */
     UndoActionPtr setFill(int alphaPen, int alphaHighligther, int alphaShape);
+
+    /**
+     * Applies a change of the shape style row to the shapes of the selection (the other elements are untouched),
+     * returns one undo action for all of them (or nullptr if nothing changed)
+     */
+    UndoActionPtr applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edit);
 
 public:
     /**

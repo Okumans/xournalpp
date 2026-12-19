@@ -11,9 +11,10 @@
 
 #include "control/Tool.h"  // for Tool, Tool::toolSizes
 #include "control/settings/ButtonConfig.h"
-#include "control/settings/Settings.h"  // for SElement, Settings
-#include "model/ShapeTypes.h"           // for ArrowHead, clampShapeOpacity
-#include "model/StrokeStyle.h"          // for StrokeStyle
+#include "control/settings/Settings.h"           // for SElement, Settings
+#include "control/shapestyle/ShapeStyleModel.h"  // for ShapeStyleEdit, matchWidthPreset
+#include "model/ShapeTypes.h"                    // for ArrowHead, clampShapeOpacity
+#include "model/StrokeStyle.h"                   // for StrokeStyle
 #include "model/TextAlignment.h"
 #include "util/Assert.h"
 #include "util/Color.h"
@@ -312,6 +313,66 @@ auto ToolHandler::currentShapeStyle() const -> ShapeStyle {
     style.endHead = kind.end == ArrowHead::None ? ArrowHead::None : tool.shapeHeadStyle;
     style.opacity = tool.shapeOpacity;
     return style;
+}
+
+void ToolHandler::applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edit) {
+    Tool& tool = shapeTool();
+
+    if (edit.color) {
+        // Set directly, not through setColor(color, true): that would recolour the selection
+        Color color = *edit.color;
+        color.alpha = tool.getColor().alpha;
+        tool.setColor(color);
+        stateChangeListener->toolColorChanged();
+    }
+    if (edit.width && tool.thickness) {
+        if (auto preset = xoj::shapestyle::matchWidthPreset(*edit.width, *tool.thickness)) {
+            switch (*preset) {
+                case xoj::shapestyle::WidthPreset::S:
+                    tool.setSize(TOOL_SIZE_FINE);
+                    break;
+                case xoj::shapestyle::WidthPreset::M:
+                    tool.setSize(TOOL_SIZE_MEDIUM);
+                    break;
+                case xoj::shapestyle::WidthPreset::L:
+                    tool.setSize(TOOL_SIZE_THICK);
+                    break;
+            }
+            stateChangeListener->toolSizeChanged();
+        }
+    }
+    if (edit.lineStyle) {
+        tool.setLineStyle(*edit.lineStyle);
+        stateChangeListener->toolLineStyleChanged();
+    }
+    if (edit.fill) {
+        if (*edit.fill) {
+            Color fill = **edit.fill;
+            tool.setFill(true);
+            tool.setFillAlpha(fill.alpha);
+            // The alpha of the fill colour is the fill opacity, stored apart
+            fill.alpha = 0xff;
+            setShapeFillColor(fill);
+        } else {
+            tool.setFill(false);
+        }
+        stateChangeListener->toolFillChanged();
+    }
+    if (edit.corners) {
+        setShapeCorners(*edit.corners);
+    }
+    if (edit.startHead || edit.endHead) {
+        // The tool has one head style, drawn wherever the kind has a head
+        const ArrowHead head = edit.startHead && *edit.startHead != ArrowHead::None ? *edit.startHead :
+                               edit.endHead                                         ? *edit.endHead :
+                                                                                      ArrowHead::None;
+        if (head != ArrowHead::None) {
+            setShapeHeadStyle(head);
+        }
+    }
+    if (edit.opacity) {
+        setShapeOpacity(*edit.opacity);
+    }
 }
 
 void ToolHandler::setButtonShapeSettings(Button button, std::optional<ShapeToolKind> kind) {

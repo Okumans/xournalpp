@@ -47,6 +47,10 @@ class LineStyle;
 class ObjectInputStream;
 class ObjectOutputStream;
 class XojFont;
+
+namespace xoj::shapestyle {
+struct ShapeStyleEdit;
+}  // namespace xoj::shapestyle
 class Document;
 class EditSelection;
 struct KeyEvent;
@@ -194,6 +198,12 @@ public:
      * (Or nullptr if nothing done, e.g. because there is only an image)
      */
     UndoActionPtr setFill(int alphaPen, int alphaHighligther, int alphaShape);
+
+    /**
+     * Applies a change of the shape style row to the shapes of the selection: one undo step for all of them, which is
+     * added to the undo history here. The other elements are untouched.
+     */
+    void applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edit);
 
 public:
     /**

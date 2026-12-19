@@ -29,6 +29,10 @@ class LineStyle;
 class Settings;
 class TextAlignment;
 
+namespace xoj::shapestyle {
+struct ShapeStyleEdit;
+}  // namespace xoj::shapestyle
+
 
 // enum for ptrs that are dynamically pointing to different tools
 /**
@@ -250,6 +254,12 @@ public:
      * the tool colour, at the fill opacity, when fill is enabled), corners and the heads of the current kind.
      */
     ShapeStyle currentShapeStyle() const;
+
+    /**
+     * @brief Applies a change of the shape style row to the Shape tool (never to the pen). The colour does not recolour
+     * the selection. A width matching none of the thickness presets is ignored.
+     */
+    void applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edit);
 
     /**
      * @brief Copy the toolbar Shape tool's shape settings (corners, fill) to a button tool
