@@ -1,7 +1,8 @@
 #include "ShapeStyleController.h"
 
+#include <algorithm>   // for clamp
 #include <cstddef>     // for size_t
-#include <cstdint>     // for uint64_t
+#include <cstdint>     // for uint8_t, uint64_t
 #include <functional>  // for hash
 #include <utility>     // for move
 #include <vector>      // for vector
@@ -80,8 +81,10 @@ RowMode ShapeStyleController::mode() const {
             }
         }
     }
+    // The tool selected in the toolbar, not the active one: a middle-drag pan, the stylus eraser tip or a drag in the
+    // margin switch the active tool for the length of a gesture, and the row must stay where it is
     ToolHandler* tools = control->getToolHandler();
-    return tools && tools->getToolType() == TOOL_SHAPE ? RowMode::Tool : RowMode::Hidden;
+    return tools && tools->getToolbarToolType() == TOOL_SHAPE ? RowMode::Tool : RowMode::Hidden;
 }
 
 ShapeStyleController::State ShapeStyleController::state() const {
@@ -103,10 +106,11 @@ ShapeStyleController::State ShapeStyleController::state() const {
         return st;
     }
 
-    // One synthetic look: the next shape the tool draws. Read from the ToolHandler, not from action state.
-    const ShapeToolKindSpec& kind = getShapeToolKindSpec(tools->getShapeKind());
-    const Tool& tool = tools->shapeTool();
-    const ShapeStyle style = tools->currentShapeStyle();
+    // One synthetic look: the next shape the toolbar's Shape tool draws. Read from the ToolHandler, not from action
+    // state.
+    const Tool& tool = tools->getTool(TOOL_SHAPE);
+    const ShapeToolKindSpec& kind = getShapeToolKindSpec(tools->getToolbarShapeKind());
+    const ShapeStyle style = tools->toolbarShapeStyle();
 
     ShapeStyleSummary& s = st.summary;
     s.count = 1;
@@ -123,7 +127,8 @@ ShapeStyleController::State ShapeStyleController::state() const {
     s.startHead = style.startHead;
     s.endHead = style.endHead;
     s.opacity = style.opacity;
-    st.toolHeadStyle = tools->getShapeHeadStyle();
+    st.toolHeadStyle = tools->getToolbarShapeHeadStyle();
+    st.toolFillAlpha = static_cast<uint8_t>(std::clamp(tool.getFillAlpha(), 0, 255));
     return st;
 }
 

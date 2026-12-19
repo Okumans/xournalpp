@@ -19,6 +19,9 @@ ShapeLook applyEdit(ShapeKind kind, ShapeLook look, const ShapeStyleEdit& edit) 
     if (edit.fill) {
         look.style.fill = *edit.fill;
     }
+    if (edit.fillAlpha && look.style.fill) {
+        look.style.fill->alpha = *edit.fillAlpha;
+    }
     if (edit.width && std::isfinite(*edit.width) && *edit.width > 0) {
         look.style.width = *edit.width;
     }
@@ -79,7 +82,7 @@ ShapeStyleSummary summarize(const std::vector<const Shape*>& shapes) {
 
 std::vector<StyleGroup> visibleGroups(RowMode mode, const ShapeStyleSummary& s) {
     std::vector<StyleGroup> groups;
-    if (mode == RowMode::Hidden) {
+    if (mode == RowMode::Hidden || (mode == RowMode::Selection && s.count == 0)) {
         return groups;
     }
     groups.push_back(StyleGroup::Stroke);

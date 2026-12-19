@@ -309,6 +309,200 @@ TEST(ShapeStyleApplyTool, ToolModeFillAndHeads) {
     EXPECT_FALSE(tools.currentShapeStyle().fill.has_value());
 }
 
+TEST(ShapeStyleApplyTool, ToolModeEditsTheToolbarShapeToolNotTheActiveButtonTool) {
+    TmpSettings tmp;
+    StubToolListener listener;
+    ToolHandler tools(&listener, &tmp.settings);
+    tools.selectTool(TOOL_SHAPE);
+    tools.resetButtonTool(TOOL_SHAPE, Button::BUTTON_STYLUS_ONE);
+    ASSERT_TRUE(tools.pointActiveToolToButtonTool(Button::BUTTON_STYLUS_ONE));
+    ASSERT_NE(tools.getActiveTool(), &tools.getTool(TOOL_SHAPE));
+    ASSERT_EQ(tools.getToolType(), TOOL_SHAPE);
+
+    ShapeStyleEdit edit;
+    edit.opacity = 0.3;
+    edit.corners = ShapeCorners::Sharp;
+    edit.color = Color(0xff00ff00U);
+    tools.applyShapeStyleEdit(edit);
+
+    const Tool& toolbar = tools.getTool(TOOL_SHAPE);
+    const ShapeStyle style = tools.toolbarShapeStyle();
+    EXPECT_DOUBLE_EQ(style.opacity, 0.3);
+    EXPECT_EQ(style.corners, ShapeCorners::Sharp);
+    EXPECT_EQ(toolbar.getColor().green, 0xff);
+    // The button tool's own settings (what the active tool draws) did not change
+    EXPECT_DOUBLE_EQ(tools.currentShapeStyle().opacity, 1.0);
+    EXPECT_EQ(tools.currentShapeStyle().corners, ShapeCorners::Round);
+}
+
+TEST(ShapeStyleApplyTool, ToolbarToolTypeIgnoresTheActiveTool) {
+    TmpSettings tmp;
+    StubToolListener listener;
+    ToolHandler tools(&listener, &tmp.settings);
+    tools.selectTool(TOOL_SHAPE);
+    EXPECT_EQ(tools.getToolbarToolType(), TOOL_SHAPE);
+
+    ASSERT_TRUE(tools.pointActiveToolToToolType(TOOL_HAND));
+    EXPECT_EQ(tools.getToolType(), TOOL_HAND);
+    EXPECT_EQ(tools.getToolbarToolType(), TOOL_SHAPE);
+
+    ASSERT_TRUE(tools.pointActiveToolToToolbarTool());
+    tools.selectTool(TOOL_PEN);
+    EXPECT_EQ(tools.getToolbarToolType(), TOOL_PEN);
+}
+
+TEST(ShapeStyleApplyTool, ButtonCopyTakesHeadAndOpacity) {
+    TmpSettings tmp;
+    StubToolListener listener;
+    ToolHandler tools(&listener, &tmp.settings);
+    tools.selectTool(TOOL_SHAPE);
+    tools.setShapeHeadStyle(ArrowHead::Triangle);
+    tools.setShapeOpacity(0.4);
+    tools.resetButtonTool(TOOL_SHAPE, Button::BUTTON_STYLUS_ONE);
+
+    // The copy made by resetButtonTool is overwritten by the toolbar tool's settings
+    tools.setShapeHeadStyle(ArrowHead::Dot);
+    tools.setShapeOpacity(0.7);
+    tools.setButtonShapeSettings(Button::BUTTON_STYLUS_ONE);
+
+    ASSERT_TRUE(tools.pointActiveToolToButtonTool(Button::BUTTON_STYLUS_ONE));
+    ASSERT_NE(tools.getActiveTool(), &tools.getTool(TOOL_SHAPE));
+    // currentShapeStyle() reads the active (button) tool; the kind has to have heads for them to show
+    tools.setShapeKind(ShapeToolKind::Arrow);
+    EXPECT_EQ(tools.currentShapeStyle().endHead, ArrowHead::Dot);
+    EXPECT_DOUBLE_EQ(tools.currentShapeStyle().opacity, 0.7);
+}
+
+TEST(ShapeStyleApplyTool, FillOpacityEditKeepsTheFillFollowingTheToolColour) {
+    TmpSettings tmp;
+    StubToolListener listener;
+    ToolHandler tools(&listener, &tmp.settings);
+    tools.selectTool(TOOL_SHAPE);
+
+    // A fill in the tool colour (no fill colour of its own)
+    Tool& shape = tools.getTool(TOOL_SHAPE);
+    shape.setFill(true);
+    shape.setFillAlpha(100);
+    ASSERT_FALSE(tools.getShapeFillColor().has_value());
+
+    ShapeStyleEdit opacity;
+    opacity.fillAlpha = 200;
+    tools.applyShapeStyleEdit(opacity);
+    EXPECT_EQ(shape.getFillAlpha(), 200);
+    EXPECT_FALSE(tools.getShapeFillColor().has_value());
+
+    // A later stroke colour change still recolours the fill
+    ShapeStyleEdit recolour;
+    recolour.color = Color(0xff0000ffU);
+    tools.applyShapeStyleEdit(recolour);
+    const ShapeStyle style = tools.currentShapeStyle();
+    ASSERT_TRUE(style.fill.has_value());
+    EXPECT_EQ(style.fill->blue, 0xff);
+    EXPECT_EQ(style.fill->alpha, 200);
+}
+
+TEST(ShapeStyleApplyTool, FillOpacityEditWithoutFillOnlyStoresTheOpacity) {
+    TmpSettings tmp;
+    StubToolListener listener;
+    ToolHandler tools(&listener, &tmp.settings);
+    tools.selectTool(TOOL_SHAPE);
+    Tool& shape = tools.getTool(TOOL_SHAPE);
+    shape.setFill(false);
+
+    ShapeStyleEdit opacity;
+    opacity.fillAlpha = 77;
+    tools.applyShapeStyleEdit(opacity);
+    EXPECT_FALSE(shape.getFill());
+    EXPECT_EQ(shape.getFillAlpha(), 77);
+    EXPECT_FALSE(tools.getShapeFillColor().has_value());
+    EXPECT_FALSE(tools.currentShapeStyle().fill.has_value());
+}
+
+TEST(ShapeStyleApplyModel, FillOpacityEditIsAlphaOnlyAndNeedsAFill) {
+    ShapeLook withFill;
+    withFill.color = Color(0xff112233U);
+    withFill.style.fill = Color(0x80445566U);
+    ShapeStyleEdit edit;
+    edit.fillAlpha = 0x20;
+
+    const ShapeLook out = applyEdit(ShapeKind::Rectangle, withFill, edit);
+    ASSERT_TRUE(out.style.fill.has_value());
+    EXPECT_EQ(out.style.fill->alpha, 0x20);
+    EXPECT_EQ(out.style.fill->red, 0x44);
+    EXPECT_EQ(out.style.fill->green, 0x55);
+    EXPECT_EQ(out.style.fill->blue, 0x66);
+
+    ShapeLook noFill;
+    noFill.color = Color(0xff112233U);
+    EXPECT_FALSE(applyEdit(ShapeKind::Rectangle, noFill, edit).style.fill.has_value());
+}
+
+TEST_F(ShapeStyleApply, ControllerModeFollowsTheToolbarToolNotTheActiveTool) {
+    auto* controller = control->getShapeStyleController();
+    ASSERT_NE(controller, nullptr);
+    ToolHandler* tools = control->getToolHandler();
+    tools->selectTool(TOOL_SHAPE);
+    ASSERT_EQ(controller->state().mode, RowMode::Tool);
+
+    std::vector<RowMode> seen;
+    controller->setStateListener([&] { seen.push_back(controller->state().mode); });
+
+    // A middle-drag pan, the eraser tip, a drag in the margin: the active tool changes, then changes back
+    // (Control::toolChanged needs a window; the GTK suite runs the real fireToolChanged)
+    tools->pointActiveToolToToolType(TOOL_HAND);
+    controller->notifyChanged();
+    EXPECT_EQ(controller->state().mode, RowMode::Tool);
+    tools->resetButtonTool(TOOL_ERASER, Button::BUTTON_ERASER);
+    tools->pointActiveToolToButtonTool(Button::BUTTON_ERASER);
+    controller->notifyChanged();
+    EXPECT_EQ(controller->state().mode, RowMode::Tool);
+    tools->pointActiveToolToToolbarTool();
+    controller->notifyChanged();
+    EXPECT_EQ(controller->state().mode, RowMode::Tool);
+
+    EXPECT_EQ(seen.size(), 3U);
+    for (RowMode mode: seen) {
+        EXPECT_EQ(mode, RowMode::Tool);
+    }
+
+    // The tool settings it shows are the toolbar Shape tool's, whatever the active tool is
+    tools->setShapeOpacity(0.5);
+    tools->pointActiveToolToToolType(TOOL_HAND);
+    ShapeStyleController::State st = controller->state();
+    ASSERT_TRUE(st.summary.opacity.has_value());
+    EXPECT_DOUBLE_EQ(*st.summary.opacity, 0.5);
+    ShapeStyleEdit edit;
+    edit.opacity = 0.25;
+    controller->apply(edit);
+    EXPECT_DOUBLE_EQ(tools->toolbarShapeStyle().opacity, 0.25);
+}
+
+TEST_F(ShapeStyleApply, ControllerStaysHiddenForAButtonMappedToTheShapeTool) {
+    auto* controller = control->getShapeStyleController();
+    ASSERT_NE(controller, nullptr);
+    ToolHandler* tools = control->getToolHandler();
+    tools->selectTool(TOOL_PEN);
+    tools->resetButtonTool(TOOL_SHAPE, Button::BUTTON_STYLUS_ONE);
+
+    tools->pointActiveToolToButtonTool(Button::BUTTON_STYLUS_ONE);
+    ASSERT_EQ(tools->getToolType(), TOOL_SHAPE);
+    EXPECT_EQ(controller->state().mode, RowMode::Hidden);
+}
+
+TEST_F(ShapeStyleApply, ControllerExposesTheToolFillOpacity) {
+    auto* controller = control->getShapeStyleController();
+    ASSERT_NE(controller, nullptr);
+    ToolHandler* tools = control->getToolHandler();
+    tools->selectTool(TOOL_SHAPE);
+    tools->getTool(TOOL_SHAPE).setFill(false);
+    tools->getTool(TOOL_SHAPE).setFillAlpha(33);
+
+    ShapeStyleController::State st = controller->state();
+    ASSERT_EQ(st.mode, RowMode::Tool);
+    ASSERT_TRUE(st.toolFillAlpha.has_value());
+    EXPECT_EQ(*st.toolFillAlpha, 33);
+}
+
 TEST_F(ShapeStyleApply, ControllerFollowsTheShapeTool) {
     auto* controller = control->getShapeStyleController();
     ASSERT_NE(controller, nullptr);

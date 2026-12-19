@@ -140,6 +140,8 @@ auto ToolHandler::getToolType() const -> ToolType {
     return tool->type;
 }
 
+auto ToolHandler::getToolbarToolType() const -> ToolType { return this->toolbarSelectedTool->type; }
+
 auto ToolHandler::hasCapability(ToolCapabilities cap, SelectedTool selectedTool) const -> bool {
     Tool* tool = getSelectedTool(selectedTool);
     return (tool->capabilities & cap) != 0;
@@ -294,8 +296,7 @@ void ToolHandler::setShapeOpacity(double opacity) {
 
 auto ToolHandler::getShapeOpacity() const -> double { return shapeTool().shapeOpacity; }
 
-auto ToolHandler::currentShapeStyle() const -> ShapeStyle {
-    const Tool& tool = shapeTool();
+auto ToolHandler::shapeStyleOf(const Tool& tool) -> ShapeStyle {
     const auto& kind = getShapeToolKindSpec(tool.shapeKind);
 
     ShapeStyle style;
@@ -315,8 +316,18 @@ auto ToolHandler::currentShapeStyle() const -> ShapeStyle {
     return style;
 }
 
+auto ToolHandler::currentShapeStyle() const -> ShapeStyle { return shapeStyleOf(shapeTool()); }
+
+auto ToolHandler::toolbarShapeStyle() const -> ShapeStyle { return shapeStyleOf(getTool(TOOL_SHAPE)); }
+
+auto ToolHandler::getToolbarShapeKind() const -> ShapeToolKind { return getTool(TOOL_SHAPE).shapeKind; }
+
+auto ToolHandler::getToolbarShapeHeadStyle() const -> ArrowHead { return getTool(TOOL_SHAPE).shapeHeadStyle; }
+
 void ToolHandler::applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edit) {
-    Tool& tool = shapeTool();
+    // The toolbar's Shape tool, not shapeTool(): a button tool mapped to the Shape tool may be active mid-gesture
+    Tool& tool = getTool(TOOL_SHAPE);
+    bool shapeSettingsChanged = false;
 
     if (edit.color) {
         // Set directly, not through setColor(color, true): that would recolour the selection
@@ -352,26 +363,44 @@ void ToolHandler::applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edi
             tool.setFillAlpha(fill.alpha);
             // The alpha of the fill colour is the fill opacity, stored apart
             fill.alpha = 0xff;
-            setShapeFillColor(fill);
+            if (tool.shapeFillColor != fill) {
+                tool.shapeFillColor = fill;
+                shapeSettingsChanged = true;
+            }
         } else {
             tool.setFill(false);
         }
         stateChangeListener->toolFillChanged();
     }
-    if (edit.corners) {
-        setShapeCorners(*edit.corners);
+    if (edit.fillAlpha) {
+        // Only the opacity: a fill in the tool colour keeps following the tool colour. Stored even while there is no
+        // fill, for the next fill to turn on with.
+        tool.setFillAlpha(*edit.fillAlpha);
+        stateChangeListener->toolFillChanged();
+    }
+    if (edit.corners && tool.shapeCorners != *edit.corners) {
+        tool.shapeCorners = *edit.corners;
+        shapeSettingsChanged = true;
     }
     if (edit.startHead || edit.endHead) {
         // The tool has one head style, drawn wherever the kind has a head
         const ArrowHead head = edit.startHead && *edit.startHead != ArrowHead::None ? *edit.startHead :
                                edit.endHead                                         ? *edit.endHead :
                                                                                       ArrowHead::None;
-        if (head != ArrowHead::None) {
-            setShapeHeadStyle(head);
+        if (head != ArrowHead::None && tool.shapeHeadStyle != head) {
+            tool.shapeHeadStyle = head;
+            shapeSettingsChanged = true;
         }
     }
     if (edit.opacity) {
-        setShapeOpacity(*edit.opacity);
+        const double opacity = clampShapeOpacity(*edit.opacity);
+        if (tool.shapeOpacity != opacity) {
+            tool.shapeOpacity = opacity;
+            shapeSettingsChanged = true;
+        }
+    }
+    if (shapeSettingsChanged) {
+        stateChangeListener->toolShapeSettingsChanged();
     }
 }
 

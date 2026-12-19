@@ -21,7 +21,8 @@ class ShapeStyleController: public ShapeStyleSource {
 public:
     explicit ShapeStyleController(Control* control);
 
-    /// Selection if the selection holds at least one shape, else Tool if the active tool is the Shape tool, else Hidden
+    /// Selection if the selection holds at least one shape, else Tool if the tool selected in the toolbar is the Shape
+    /// tool, else Hidden
     State state() const override;
 
     /// Routes the edit by state().mode; Hidden does nothing

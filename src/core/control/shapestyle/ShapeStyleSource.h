@@ -10,6 +10,7 @@
 
 #include <array>       // for array
 #include <cstddef>     // for size_t
+#include <cstdint>     // for uint8_t
 #include <functional>  // for function
 #include <optional>    // for optional
 
@@ -26,6 +27,8 @@ public:
         ShapeStyleSummary summary;
         /// The head the Shape tool draws (Tool mode only)
         std::optional<ArrowHead> toolHeadStyle;
+        /// The fill opacity (0-255) stored in the Shape tool, whether or not it has a fill (Tool mode only)
+        std::optional<uint8_t> toolFillAlpha;
         /// Identifies the selected elements (Selection mode only; 0 otherwise). Rebuilding the selection around the
         /// same elements keeps it; selecting other elements changes it.
         size_t targetKey = 0;

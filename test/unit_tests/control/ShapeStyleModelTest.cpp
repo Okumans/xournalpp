@@ -183,6 +183,10 @@ TEST(ShapeStyleModel, VisibleGroupsPerContext) {
     EXPECT_EQ(visibleGroups(RowMode::Tool, line), (std::vector<G>{G::Stroke, G::Width, G::LineStyle, G::Opacity}));
 
     EXPECT_TRUE(visibleGroups(RowMode::Hidden, summarize(ptrs({r1.get()}))).empty());
+
+    // A selection without shapes has no row; the Shape tool's synthetic look (count 1) always has one
+    EXPECT_TRUE(visibleGroups(RowMode::Selection, summarize({})).empty());
+    EXPECT_FALSE(visibleGroups(RowMode::Tool, summarize(ptrs({r1.get()}))).empty());
 }
 
 TEST(ShapeStyleModel, WidthPresetMatching) {

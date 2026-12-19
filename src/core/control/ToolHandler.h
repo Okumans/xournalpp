@@ -259,8 +259,17 @@ public:
     ShapeStyle currentShapeStyle() const;
 
     /**
-     * @brief Applies a change of the shape style row to the Shape tool (never to the pen). The colour does not recolour
-     * the selection. A width matching none of the thickness presets is ignored.
+     * @brief What the style row shows in Tool mode: the settings of the toolbar's Shape tool (TOOL_SHAPE), whichever
+     * tool is active. toolbarShapeStyle() is the style of the next shape it draws.
+     */
+    ShapeStyle toolbarShapeStyle() const;
+    ShapeToolKind getToolbarShapeKind() const;
+    ArrowHead getToolbarShapeHeadStyle() const;
+
+    /**
+     * @brief Applies a change of the shape style row to the toolbar's Shape tool, getTool(TOOL_SHAPE): never to the pen
+     * nor to a button tool. The colour does not recolour the selection. A width matching none of the thickness
+     * presets is ignored.
      */
     void applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edit);
 
@@ -290,6 +299,13 @@ public:
      * @return ToolType
      */
     ToolType getToolType() const;
+
+    /**
+     * @brief Get the Tool Type of the tool selected in the toolbar
+     * Unlike getToolType(), it does not follow the temporary switches of a gesture (button tools, middle-drag pan,
+     * the stylus eraser tip, a drag in the margin).
+     */
+    ToolType getToolbarToolType() const;
 
     /**
      * @brief Update the Toolbar and the cursor based on the active Tool
@@ -435,6 +451,8 @@ protected:
     void initTools();
 
 private:
+    static ShapeStyle shapeStyleOf(const Tool& shapeTool);
+
     std::array<std::unique_ptr<Tool>, TOOL_COUNT> tools;
     std::unique_ptr<Tool> noneTool;
 
