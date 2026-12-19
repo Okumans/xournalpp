@@ -33,10 +33,8 @@
 #include "control/layer/LayerController.h"            // for LayerControl
 #include "control/settings/Settings.h"                // for Settings
 #include "control/shaperecognizer/ShapeRecognizer.h"  // for ShapeRecognizer
-#include "control/tools/ArrowHandler.h"               // for ArrowHandler
 #include "control/tools/CoordinateSystemHandler.h"    // for CoordinateSystemH...
 #include "control/tools/EditSelection.h"              // for EditSelection
-#include "control/tools/EllipseHandler.h"             // for EllipseHandler
 #include "control/tools/EraseHandler.h"               // for EraseHandler
 #include "control/tools/ImageHandler.h"               // for ImageHandler
 #include "control/tools/ImageSizeSelection.h"         // for ImageSizeSelection
@@ -44,9 +42,8 @@
 #include "control/tools/LaserPointerHandler.h"        // for LaserPointerHandler
 #include "control/tools/LinkHandler.h"                // for LinkHandler
 #include "control/tools/PdfElemSelection.h"           // for PdfElemSelection
-#include "control/tools/RectangleHandler.h"           // for RectangleHandler
-#include "control/tools/RulerHandler.h"               // for RulerHandler
 #include "control/tools/Selector.h"                   // for RectangularSelector
+#include "control/tools/ShapeToolHandler.h"           // for ShapeToolHandler
 #include "control/tools/SplineHandler.h"              // for SplineHandler
 #include "control/tools/StrokeHandler.h"              // for StrokeHandler
 #include "control/tools/TextEditor.h"                 // for TextEditor, TextE...
@@ -610,7 +607,8 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
 
     if (((h->getToolType() == TOOL_PEN || h->getToolType() == TOOL_HIGHLIGHTER) &&
          h->getDrawingType() != DRAWING_TYPE_SPLINE) ||
-        (h->getToolType() == TOOL_ERASER && h->getEraserType() == ERASER_TYPE_WHITEOUT)) {
+        (h->getToolType() == TOOL_ERASER && h->getEraserType() == ERASER_TYPE_WHITEOUT) ||
+        h->getToolType() == TOOL_SHAPE) {
 
         if (this->inputHandler) {
             /**
@@ -625,32 +623,17 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
         }
 
         Control* control = this->xournal->getControl();
-        switch (h->getDrawingType()) {
-            case DRAWING_TYPE_LINE:
-                this->inputHandler = std::make_unique<RulerHandler>(control, getPage());
-                break;
-            case DRAWING_TYPE_RECTANGLE:
-                this->inputHandler = std::make_unique<RectangleHandler>(control, getPage());
-                break;
-            case DRAWING_TYPE_ELLIPSE:
-                this->inputHandler = std::make_unique<EllipseHandler>(control, getPage());
-                break;
-            case DRAWING_TYPE_ARROW:
-                this->inputHandler = std::make_unique<ArrowHandler>(control, getPage(), false);
-                break;
-            case DRAWING_TYPE_DOUBLE_ARROW:
-                this->inputHandler = std::make_unique<ArrowHandler>(control, getPage(), true);
-                break;
-            case DRAWING_TYPE_COORDINATE_SYSTEM:
-                this->inputHandler = std::make_unique<CoordinateSystemHandler>(control, getPage());
-                break;
-            default:
-                if (this->shapeRecognizerLayer != this->page->getSelectedLayer()) {
-                    this->shapeRecognizer->resetRecognizer();
-                    this->shapeRecognizerLayer = this->page->getSelectedLayer();
-                }
-                this->inputHandler = std::make_unique<StrokeHandler>(control, getPage(), *this->straightLineConstraint,
-                                                                     *this->shapeRecognizer);
+        if (h->getToolType() == TOOL_SHAPE) {
+            this->inputHandler = std::make_unique<ShapeToolHandler>(control, getPage());
+        } else if (h->getDrawingType() == DRAWING_TYPE_COORDINATE_SYSTEM) {
+            this->inputHandler = std::make_unique<CoordinateSystemHandler>(control, getPage());
+        } else {
+            if (this->shapeRecognizerLayer != this->page->getSelectedLayer()) {
+                this->shapeRecognizer->resetRecognizer();
+                this->shapeRecognizerLayer = this->page->getSelectedLayer();
+            }
+            this->inputHandler = std::make_unique<StrokeHandler>(control, getPage(), *this->straightLineConstraint,
+                                                                 *this->shapeRecognizer);
         }
         this->inputHandler->onButtonPressEvent(pos, zoom);
         this->overlayViews.emplace_back(this->inputHandler->createView(this));
@@ -1112,7 +1095,8 @@ auto XojPageView::onMotionNotifyEvent(const PositionInputData& pos) -> bool {
         XournalppCursor* cursor = getXournal()->getCursor();
         cursor->setInvisible(false);
 
-        cursor->setSmartSelectText(static_cast<bool>(currentSequenceDeviceId) || this->textEditor->isEventInEditor(x, y));
+        cursor->setSmartSelectText(static_cast<bool>(currentSequenceDeviceId) ||
+                                   this->textEditor->isEventInEditor(x, y));
         this->textEditor->mouseMoved(x, y);
     } else if (this->laserPointer && this->laserPointer->onMotionNotifyEvent(pos, zoom)) {
         // used this event

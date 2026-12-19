@@ -1,18 +1,28 @@
 #include "ShapeRecognizer.h"
 
-#include <cmath>     // for fabs, M_PI
-#include <iterator>  // for begin, next
-#include <memory>    // for allocator...
-#include <span>      // for span
-#include <utility>   // for move
-#include <vector>    // for vector
+#include <algorithm>  // for clamp
+#include <cmath>      // for fabs, M_PI, atan2, sqrt
+#include <cstddef>    // for size_t
+#include <cstdint>    // for uint8_t
+#include <iterator>   // for begin, next
+#include <limits>     // for numeric_limits
+#include <memory>     // for allocator...
+#include <optional>   // for optional
+#include <span>       // for span
+#include <utility>    // for move
+#include <vector>     // for vector
 
 #include <glib.h>  // for g_message
 
 #include "control/shaperecognizer/RecoSegment.h"            // for RecoSegment
 #include "control/shaperecognizer/ShapeRecognizerConfig.h"  // for RDEBUG
 #include "model/Point.h"                                    // for Point
+#include "model/Shape.h"                                    // for Shape
+#include "model/ShapeGeometry.h"                            // for Frame, fitFrame
+#include "model/ShapeTypes.h"                               // for ShapeStyle, ShapeKind
 #include "model/Stroke.h"                                   // for Stroke
+#include "util/Color.h"                                     // for Color
+#include "util/Point.h"                                     // for Point
 #include "util/safe_casts.h"                                // for as_unsigned
 
 #include "CircleRecognizer.h"  // for CircleRec...
@@ -336,6 +346,7 @@ auto ShapeRecognizer::isStrokeLargeEnough(Stroke* stroke, double strokeMinSize) 
  */
 auto ShapeRecognizer::recognizePatterns(Stroke* stroke, double strokeMinSize) -> std::unique_ptr<Stroke> {
     this->stroke = stroke;
+    this->kind = RecognizedKind::None;
 
     if (!isStrokeLargeEnough(stroke, strokeMinSize)) {
         return nullptr;
@@ -381,11 +392,13 @@ auto ShapeRecognizer::recognizePatterns(Stroke* stroke, double strokeMinSize) ->
 
         if (auto result = tryTriangle(); result != nullptr) {
             RDEBUG("return triangle");
+            this->kind = RecognizedKind::Triangle;
             resetRecognizer();
             return result;
         }
         if (auto result = tryRectangle(); result != nullptr) {
             RDEBUG("return rectangle");
+            this->kind = RecognizedKind::Rectangle;
             resetRecognizer();
             return result;
         }
@@ -436,6 +449,7 @@ auto ShapeRecognizer::recognizePatterns(Stroke* stroke, double strokeMinSize) ->
             }
 
             RDEBUG("return line");
+            this->kind = RecognizedKind::Line;
             return s;
         }
     }
@@ -444,8 +458,113 @@ auto ShapeRecognizer::recognizePatterns(Stroke* stroke, double strokeMinSize) ->
     auto s = CircleRecognizer::recognize(stroke);
     if (s) {
         RDEBUG("return circle");
+        this->kind = RecognizedKind::Circle;
         return s;
     }
 
     return nullptr;
+}
+
+auto ShapeRecognizer::lastKind() const -> RecognizedKind { return this->kind; }
+
+namespace {
+using P = xoj::util::Point<double>;
+
+auto styleOf(const Stroke& s) -> ShapeStyle {
+    ShapeStyle style;
+    style.width = s.getWidth();
+    style.lineStyle = s.getLineStyle();
+    if (s.getFill() != -1) {
+        Color fill = s.getColor();
+        fill.alpha = static_cast<uint8_t>(std::clamp(s.getFill(), 0, 255));
+        style.fill = fill;
+    }
+    // Hand-drawn rectangles were sharp before they became shapes
+    style.corners = ShapeCorners::Sharp;
+    return style;
+}
+
+/// The distinct points of a closed polygon (the last point repeats the first)
+auto openRing(const std::vector<Point>& pts) -> std::vector<P> {
+    std::vector<P> res;
+    res.reserve(pts.size());
+    for (const auto& p: pts) {
+        res.emplace_back(p.x, p.y);
+    }
+    if (res.size() > 1 && res.front().distance(res.back()) < 1e-6) {
+        res.pop_back();
+    }
+    return res;
+}
+
+auto rectangleFrame(const std::vector<P>& c) -> std::optional<xoj::shape::Frame> {
+    if (c.size() != 4) {
+        return std::nullopt;
+    }
+    // Start at the corner whose next edge is the most horizontal one going right, so that an axis-aligned rectangle
+    // gets angle 0
+    size_t first = 0;
+    double best = std::numeric_limits<double>::infinity();
+    for (size_t i = 0; i < 4; ++i) {
+        const P e = c[(i + 1) % 4] - c[i];
+        const double a = std::abs(std::atan2(e.y, e.x));
+        if (a < best - 1e-12) {
+            best = a;
+            first = i;
+        }
+    }
+    return xoj::shape::fitFrame({c[first], c[(first + 1) % 4], c[(first + 2) % 4], c[(first + 3) % 4]});
+}
+
+/// The recogniser samples the circle evenly: the mean is the centre and the mean square offset is r²/2 on each axis
+/// (also after a non-uniform scale from grid snapping, which makes it an ellipse)
+auto circleFrame(const std::vector<P>& pts) -> std::optional<xoj::shape::Frame> {
+    if (pts.size() < 3) {
+        return std::nullopt;
+    }
+    P centre{0, 0};
+    for (const auto& p: pts) {
+        centre += p;
+    }
+    centre = centre / static_cast<double>(pts.size());
+    double sx = 0, sy = 0;
+    for (const auto& p: pts) {
+        sx += (p.x - centre.x) * (p.x - centre.x);
+        sy += (p.y - centre.y) * (p.y - centre.y);
+    }
+    const double n = static_cast<double>(pts.size());
+    xoj::shape::Frame f;
+    f.centre = centre;
+    f.width = 2 * std::sqrt(2 * sx / n);
+    f.height = 2 * std::sqrt(2 * sy / n);
+    return f;
+}
+}  // namespace
+
+auto xoj::shape::fromRecognizedStroke(ShapeRecognizer::RecognizedKind kind, const Stroke& recognized)
+        -> std::unique_ptr<Shape> {
+    const auto& pts = recognized.getPointVector();
+    switch (kind) {
+        case ShapeRecognizer::RecognizedKind::Rectangle:
+            if (auto f = rectangleFrame(openRing(pts))) {
+                return Shape::makeClosed(ShapeKind::Rectangle, *f, recognized.getColor(), styleOf(recognized));
+            }
+            return nullptr;
+        case ShapeRecognizer::RecognizedKind::Circle:
+            if (auto f = circleFrame(openRing(pts))) {
+                return Shape::makeClosed(ShapeKind::Ellipse, *f, recognized.getColor(), styleOf(recognized));
+            }
+            return nullptr;
+        case ShapeRecognizer::RecognizedKind::Line: {
+            if (pts.size() < 2) {
+                return nullptr;
+            }
+            std::vector<P> ends{{pts.front().x, pts.front().y}, {pts.back().x, pts.back().y}};
+            ShapeStyle style = styleOf(recognized);
+            style.fill.reset();
+            return Shape::makeLinear(ShapeKind::Line, std::move(ends), recognized.getColor(), style);
+        }
+        default:
+            return nullptr;
+    }
 }

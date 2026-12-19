@@ -21,6 +21,7 @@
 #include "model/Point.h"    // for Point
 #include "util/Range.h"     // for Range
 
+#include "DrawDirModifiers.h"        // for DrawDirModifiers
 #include "InputHandler.h"            // for InputHandler
 #include "SnapToGridInputHandler.h"  // for SnapToGridInputHandler
 
@@ -36,9 +37,6 @@ class OverlayView;
 class Repaintable;
 class ShapeToolView;
 };  // namespace xoj::view
-
-enum DIRSET_MODIFIERS { NONE = 0, SET = 1, SHIFT = 1 << 1, CONTROL = 1 << 2 };
-
 
 class BaseShapeHandler: public InputHandler {
 public:
@@ -103,7 +101,7 @@ protected:
      */
     Range lastSnappingRange;
 
-    DIRSET_MODIFIERS drawModifierFixed = NONE;
+    DrawDirModifiers drawDirModifiers;
     bool flipShift =
             false;  // use to reverse Shift key modifier action. i.e.  for separate Rectangle and Square Tool buttons.
     bool flipControl = false;  // use to reverse Control key modifier action.

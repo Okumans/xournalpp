@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import base64
 import gzip
+import math
 import os
 import re
 import shutil
@@ -105,6 +106,18 @@ KEYBOARD_MORE = Layout("Keyboard (more tools)", {
 })
 
 # The floating colour palette: ten swatches in palette order (keys 1..9, 0), then the custom colour button.
+# Grid snapping is on by default: shape tools snap their corners to this grid (Settings DEFAULT_GRID_SIZE, 5 mm)
+GRID_PT = 14.17
+GRID_TOLERANCE = 0.5
+
+
+def grid_snap(p: tuple[float, float]) -> tuple[float, float]:
+    """Where default grid snapping moves a page point: to the nearest grid vertex if it is close enough."""
+    v = (round(p[0] / GRID_PT) * GRID_PT, round(p[1] / GRID_PT) * GRID_PT)
+    close = math.dist(p, v) < 0.5 * math.hypot(GRID_PT, GRID_PT) * GRID_TOLERANCE
+    return v if close else p
+
+
 COLORS = ("black", "green", "cyan", "lime", "blue", "gray", "red", "magenta", "orange", "yellow")
 SWATCH_X = 30
 SWATCH_Y0, SWATCH_DY = 166, 40
@@ -219,6 +232,40 @@ class Stroke:
 
 
 @dataclass
+class ShapeItem:
+    """A live shape (<shape>, file format 7). Closed kinds have a frame, linear kinds (line, arrow) points."""
+
+    id: str
+    kind: str
+    color: str
+    width: float
+    fill: str | None
+    attrs: dict[str, str]
+    x: float = 0.0           # frame centre (closed kinds)
+    y: float = 0.0
+    w: float = 0.0
+    h: float = 0.0
+    angle: float = 0.0
+    pts: list[Pt] = field(default_factory=lambda: list[Pt]())   # linear kinds
+    heads: tuple[str, str] = ("none", "none")                    # start, end (linear kinds)
+    layer: int = 0
+    page: int = 0
+
+    @property
+    def closed(self) -> bool:
+        return self.kind in ("rectangle", "diamond", "ellipse")
+
+    @property
+    def bbox(self) -> tuple[float, float, float, float]:
+        """Axis-aligned box of the frame (unrotated) or of the points."""
+        if self.closed:
+            return self.x - self.w / 2, self.y - self.h / 2, self.x + self.w / 2, self.y + self.h / 2
+        xs = [p[0] for p in self.pts]
+        ys = [p[1] for p in self.pts]
+        return min(xs), min(ys), max(xs), max(ys)
+
+
+@dataclass
 class TextItem:
     font: str
     size: float
@@ -252,6 +299,7 @@ class ImageItem:
 
 class LayerData(TypedDict):
     strokes: list[Stroke]
+    shapes: list[ShapeItem]
     texts: list[TextItem]
     images: list[ImageItem]
     name: str | None
@@ -274,12 +322,28 @@ class Doc:
         return [s for p in self.pages for layer in p["layers"] for s in layer["strokes"]]
 
     @property
+    def shapes(self) -> list[ShapeItem]:
+        return [s for p in self.pages for layer in p["layers"] for s in layer["shapes"]]
+
+    @property
     def texts(self) -> list[TextItem]:
         return [s for p in self.pages for layer in p["layers"] for s in layer["texts"]]
 
     @property
     def images(self) -> list[ImageItem]:
         return [s for p in self.pages for layer in p["layers"] for s in layer["images"]]
+
+
+def read_shape(node: ET.Element, layer: int, page: int) -> ShapeItem:
+    def num(name: str) -> float:
+        return float(node.get(name) or 0)
+
+    nums = [float(v) for v in (node.text or "").split()]
+    heads = (node.get("heads") or "none none").split()
+    return ShapeItem(node.get("id", ""), node.get("kind", ""), node.get("color", ""), num("width"), node.get("fill"),
+                     dict(node.attrib), num("x"), num("y"), num("w"), num("h"), num("angle"),
+                     [(nums[i], nums[i + 1]) for i in range(0, len(nums) - 1, 2)],
+                     (heads[0], heads[-1]), layer, page)
 
 
 def read_xopp(path: str | Path) -> Doc:
@@ -299,13 +363,15 @@ def read_xopp(path: str | Path) -> Doc:
             "layers": [],
         }
         for li, lnode in enumerate(pnode.findall("layer")):
-            layer: LayerData = {"strokes": [], "texts": [], "images": [], "name": lnode.get("name")}
+            layer: LayerData = {"strokes": [], "shapes": [], "texts": [], "images": [], "name": lnode.get("name")}
             for s in lnode.findall("stroke"):
                 widths = (s.get("width") or "0").split()
                 nums = [float(v) for v in (s.text or "").split()]
                 pts = [(nums[i], nums[i + 1]) for i in range(0, len(nums) - 1, 2)]
                 layer["strokes"].append(Stroke(s.get("tool", "pen"), s.get("color", ""), float(widths[0]), pts,
                                                dict(s.attrib), li, pi))
+            for sh in lnode.findall("shape"):
+                layer["shapes"].append(read_shape(sh, li, pi))
             for t in lnode.findall("text"):
                 layer["texts"].append(TextItem(t.get("font", ""), float(t.get("size", 0)), t.get("color", ""),
                                                float(t.get("x", 0)), float(t.get("y", 0)), t.text or "",

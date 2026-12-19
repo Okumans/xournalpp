@@ -74,13 +74,14 @@ TEST(ShapeTool, SpecHasDrawingCaps) {
 TEST(ShapeTool, PenLostShapeCaps) {
     for (ToolType t: {TOOL_PEN, TOOL_HIGHLIGHTER}) {
         const unsigned int caps = xoj::tool::getToolSpec(t).capabilities;
-        EXPECT_FALSE(caps & TOOL_CAP_RECTANGLE) << t;
-        EXPECT_FALSE(caps & TOOL_CAP_ELLIPSE) << t;
-        EXPECT_FALSE(caps & TOOL_CAP_ARROW) << t;
-        EXPECT_FALSE(caps & TOOL_CAP_DOUBLE_ARROW) << t;
-        EXPECT_FALSE(caps & TOOL_CAP_RULER) << t;
+        // The pen modes that stay: default, spline, recogniser, coordinate system
         EXPECT_TRUE(caps & TOOL_CAP_SPLINE) << t;
         EXPECT_TRUE(caps & TOOL_CAP_RECOGNIZER) << t;
+        EXPECT_TRUE(caps & TOOL_CAP_COORDINATE_SYSTEM) << t;
+        // Nothing but the known pen capabilities (the retired shape bits 1 << 2 ... 1 << 6 stay clear)
+        constexpr unsigned int penLike = TOOL_CAP_COLOR | TOOL_CAP_SIZE | TOOL_CAP_RECOGNIZER | TOOL_CAP_FILL |
+                                         TOOL_CAP_SPLINE | TOOL_CAP_LINE_STYLE | TOOL_CAP_COORDINATE_SYSTEM;
+        EXPECT_EQ(caps & ~penLike, 0U) << t;
     }
 }
 

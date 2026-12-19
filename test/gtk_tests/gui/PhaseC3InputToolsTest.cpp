@@ -57,6 +57,8 @@
 #include "model/Image.h"
 #include "model/Layer.h"
 #include "model/Point.h"
+#include "model/Shape.h"
+#include "model/ShapeTypes.h"
 #include "model/Stroke.h"
 #include "model/Text.h"
 #include "model/XojPage.h"
@@ -601,7 +603,7 @@ TEST_F(PhaseC3InputToolsTest, ShapeToolActionsSelectTheToolAndCanvasInputIsSafe)
     state.reset(g_action_get_state(G_ACTION(actions->getAction(Action::TOOL_DRAW_DIAMOND).get())), xoj::util::adopt);
     EXPECT_FALSE(g_variant_get_boolean(state.get()));
 
-    // Until the shape input handler exists, a press/drag/release with the Shape tool creates nothing and does not crash
+    // A press/drag/release on the page view inserts a double arrow shape
     Layer* layer = pv->getPage()->getSelectedLayer();
     const size_t before = layer->getElements().size();
     PositionInputData p{};
@@ -613,7 +615,12 @@ TEST_F(PhaseC3InputToolsTest, ShapeToolActionsSelectTheToolAndCanvasInputIsSafe)
     p.timestamp = 2;
     pv->onMotionNotifyEvent(p);
     pv->onButtonReleaseEvent(p);
-    EXPECT_EQ(layer->getElements().size(), before);
+    ASSERT_EQ(layer->getElements().size(), before + 1);
+    const auto* shape = dynamic_cast<const Shape*>(layer->getElementsView().back());
+    ASSERT_NE(shape, nullptr);
+    EXPECT_EQ(shape->getKind(), ShapeKind::Arrow);
+    EXPECT_EQ(shape->getStyle().startHead, ArrowHead::Arrow);
+    EXPECT_EQ(shape->getStyle().endHead, ArrowHead::Arrow);
 
     // Selecting another tool leaves no shape kind checked
     control->selectTool(TOOL_PEN);

@@ -1,0 +1,104 @@
+/*
+ * Xournal++
+ *
+ * Handles input of the Shape tool: drags out a live shape
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#pragma once
+
+#include <array>   // for array
+#include <memory>  // for unique_ptr, shared_ptr
+
+#include "control/ShapeToolKind.h"  // for ShapeToolKindSpec
+#include "model/PageRef.h"          // for PageRef
+#include "model/Point.h"            // for Point
+#include "model/ShapeGeometry.h"    // for Frame
+#include "util/Point.h"             // for Point
+#include "util/Range.h"             // for Range
+
+#include "DrawDirModifiers.h"        // for DrawDirModifiers
+#include "InputHandler.h"            // for InputHandler
+#include "SnapToGridInputHandler.h"  // for SnapToGridInputHandler
+
+class Control;
+class PositionInputData;
+class Shape;
+struct KeyEvent;
+
+namespace xoj::util {
+template <class T>
+class DispatchPool;
+}
+
+namespace xoj::view {
+class OverlayView;
+class Repaintable;
+class ShapePreviewView;
+}  // namespace xoj::view
+
+/// A drag with the Shape tool, in page coordinates (already snapped to the grid if enabled)
+struct ShapeDrag {
+    xoj::util::Point<double> press, current;
+    bool shift = false, alt = false, ctrl = false;
+};
+
+namespace xoj::shape {
+/// Frame of a closed shape dragged from `press` to `current`. Shift = square/circle; Alt or Ctrl = from the centre
+auto placeClosed(const ShapeDrag& drag) -> Frame;
+/// End points of a linear shape. Shift = 45° steps; Alt = from the centre; Ctrl has no effect (reserved: binding)
+auto placeLinear(const ShapeDrag& drag) -> std::array<xoj::util::Point<double>, 2>;
+}  // namespace xoj::shape
+
+class ShapeToolHandler: public InputHandler {
+public:
+    ShapeToolHandler(Control* control, const PageRef& page);
+    ~ShapeToolHandler() override;
+
+    bool onMotionNotifyEvent(const PositionInputData& pos, double zoom) override;
+    bool onKeyPressEvent(const KeyEvent& event) override;
+    bool onKeyReleaseEvent(const KeyEvent& event) override;
+    void onButtonReleaseEvent(const PositionInputData& pos, double zoom) override;
+    void onButtonPressEvent(const PositionInputData& pos, double zoom) override;
+    void onButtonDoublePressEvent(const PositionInputData& pos, double zoom) override;
+    void onSequenceCancelEvent() override;
+
+    std::unique_ptr<xoj::view::OverlayView> createView(xoj::view::Repaintable* parent) const override;
+
+    /// The shape being dragged out; nullptr until the pointer moves, and after cancellation or insertion
+    const Shape* getPreview() const;
+
+    const std::shared_ptr<xoj::util::DispatchPool<xoj::view::ShapePreviewView>>& getViewPool() const;
+
+private:
+    struct Modifiers {
+        bool shift = false, alt = false, ctrl = false;
+    };
+
+    /// Rebuild the preview from the current point and modifiers, and repaint
+    void update(Modifiers mods);
+    /// Drop the preview and close the views
+    void cancel();
+    bool onKeyEvent(const KeyEvent& event, bool pressed);
+    /// Smaller shapes (a click, a jitter) are not inserted
+    bool isLargeEnough() const;
+    Range previewRange() const;
+
+    const ShapeToolKindSpec& kind;
+    SnapToGridInputHandler snappingHandler;
+    DrawDirModifiers drawDirModifiers;
+
+    /// Press point, may be snapped to the grid; moved by Space (repositioning)
+    Point startPoint;
+    /// Latest pointer position, not snapped
+    Point currPoint;
+    double zoom = 1.0;
+    bool repositioning = false;
+    bool cancelled = false;
+
+    std::unique_ptr<Shape> shape;
+    Range lastRange;
+
+    std::shared_ptr<xoj::util::DispatchPool<xoj::view::ShapePreviewView>> viewPool;
+};
