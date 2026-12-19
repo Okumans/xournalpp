@@ -2,13 +2,55 @@
 
 ## 1.3.8+dev (Unreleased)
 
-* Added a Shape tool that creates live shapes: rectangle, diamond, ellipse, line, arrow and double arrow. A shape stays an editable object after it is drawn and works with selection, styling, clipboard, undo and the eraser
-* Added a Shape button to the toolbar with a dropdown to choose the shape kind. The toolbar items `SHAPE`, `SHAPE_RECTANGLE`, `SHAPE_DIAMOND`, `SHAPE_ELLIPSE`, `SHAPE_LINE`, `SHAPE_ARROW` and `SHAPE_DOUBLE_ARROW` are new
-* Breaking: shapes are saved as `<shape>` elements and the file format version is now 7. Older Xournal++ versions can open such a file after an "Open anyways?" prompt, but they drop every shape, and saving the file there deletes the shapes for good. To share a file with older versions, use File > Export as... > "Xournal++ legacy (shapes as strokes)"
-* Added "Xournal++ legacy (shapes as strokes)" to Export as..., which writes a format version 6 `.xopp` file with every shape flattened to a stroke
+Changes of the Okumans/xournalpp fork:
+
+* Port to GTK 4.10+ and Libadwaita 1.4+ with a keyboard-first interface: tools
+  in the header bar, a command palette (`Ctrl+K`), a searchable shortcut sheet
+  and a status line (#151)
+* CI and nightly releases for GNU/Linux (AppImage, `.deb`, `.tar.gz`) and
+  Windows (installer, portable), x86_64 and ARM64 (#157)
+* Redesigned floating color palette: vector swatches, an accent ring on the
+  chosen color and a hue-ring custom-color button (#159)
+* The ToolShortcuts plugin's keys are built in (`I` text, `Shift+I` image,
+  `Shift+J`/`Shift+K` pages, `:` go to page, `U` undo, `/` search, `Ctrl+R`
+  redo); `Esc` with nothing to dismiss returns to the default tool, and Smart
+  Select is the default tool of a fresh configuration (#160)
+* Theme presets in Preferences: built-in Dark and Light, user presets, and an
+  optional switch that follows the system style (#158)
+* Canvas interaction colors (selection, lasso, text selection, search hits,
+  link highlight, page border) come from one role table and follow the system
+  accent; the Dark preset darkens it 20% and uses `#333333` pages (#163)
+* Redesigned edit-selection controls: rounded resize handles, a rotate handle
+  on a stem, a delete button pinned to the corner, constant size at any zoom
+  (#164); they use the cursor theme's resize, grab and pointer cursors (#165)
+* Fix faint grid lines between page render tiles (#162), and tile lines plus
+  blurry pages on HiDPI and fractional-scale displays (#166)
+* Added a Shape tool that creates live shapes: rectangle, diamond, ellipse,
+  line, arrow and double arrow. A shape stays an editable object after it is
+  drawn and works with selection, styling, clipboard, undo and the eraser
+* Added a Shape button to the toolbar with a dropdown to choose the shape kind.
+  The toolbar items `SHAPE`, `SHAPE_RECTANGLE`, `SHAPE_DIAMOND`,
+  `SHAPE_ELLIPSE`, `SHAPE_LINE`, `SHAPE_ARROW` and `SHAPE_DOUBLE_ARROW` are new
+* Breaking: shapes are saved as `<shape>` elements and the file format version
+  is now 7. Older Xournal++ versions can open such a file after an "Open
+  anyways?" prompt, but they drop every shape, and saving the file there deletes
+  the shapes for good. To share a file with older versions, use File > Export
+  as... > "Xournal++ legacy (shapes as strokes)"
+* Added "Xournal++ legacy (shapes as strokes)" to Export as..., which writes a
+  format version 6 `.xopp` file with every shape flattened to a stroke
 * The eraser deletes a whole shape instead of cutting it into strokes
-* Breaking: the pen and highlighter no longer have the rectangle, ellipse, arrow, double arrow and ruler drawing modes. Use the Shape tool instead. Coordinate system, spline and the shape recognizer stay on the pen
-* The shortcuts for rectangle, ellipse and arrow (`R`, `O`, `A`) and the actions `TOOL_DRAW_RECTANGLE`, `TOOL_DRAW_ELLIPSE`, `TOOL_DRAW_ARROW`, `TOOL_DRAW_DOUBLE_ARROW` and `TOOL_DRAW_LINE` now select the Shape tool with that kind. The older toolbar items `DRAW_RECTANGLE`, `DRAW_ELLIPSE`, `DRAW_ARROW`, `DRAW_DOUBLE_ARROW` and `RULER` are mapped to the matching Shape items. A custom `toolbar.ini` layout from before the Shape tool gets a `SHAPE` item in front of `DRAW`; add `toolbarVersion=2` to a layout to keep it as it is. Settings that had the pen or highlighter in one of the removed modes are reset to the default pen mode
+* Breaking: the pen and highlighter no longer have the rectangle, ellipse,
+  arrow, double arrow and ruler drawing modes. Use the Shape tool instead.
+  Coordinate system, spline and the shape recognizer stay on the pen
+* The shortcuts for rectangle, ellipse and arrow (`R`, `O`, `A`) and the actions
+  `TOOL_DRAW_RECTANGLE`, `TOOL_DRAW_ELLIPSE`, `TOOL_DRAW_ARROW`,
+  `TOOL_DRAW_DOUBLE_ARROW` and `TOOL_DRAW_LINE` now select the Shape tool with
+  that kind. The older toolbar items `DRAW_RECTANGLE`, `DRAW_ELLIPSE`,
+  `DRAW_ARROW`, `DRAW_DOUBLE_ARROW` and `RULER` are mapped to the matching Shape
+  items. A custom `toolbar.ini` layout from before the Shape tool gets a `SHAPE`
+  item in front of `DRAW`; add `toolbarVersion=2` to a layout to keep it as it
+  is. Settings that had the pen or highlighter in one of the removed modes are
+  reset to the default pen mode
 
 ## 1.3.8
 
