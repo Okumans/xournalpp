@@ -31,7 +31,7 @@ template <class T>
 struct Point;
 };
 
-enum ElementType { ELEMENT_STROKE = 1, ELEMENT_IMAGE, ELEMENT_TEXIMAGE, ELEMENT_TEXT, ELEMENT_LINK };
+enum ElementType { ELEMENT_STROKE = 1, ELEMENT_IMAGE, ELEMENT_TEXIMAGE, ELEMENT_TEXT, ELEMENT_LINK, ELEMENT_SHAPE };
 
 class ShapeContainer {
 public:
