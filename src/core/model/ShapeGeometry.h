@@ -1,0 +1,48 @@
+/*
+ * Xournal++
+ *
+ * Outline geometry of live shapes
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#pragma once
+
+#include <array>   // for array
+#include <vector>  // for vector
+
+#include "util/Point.h"  // for Point
+
+#include "ShapeTypes.h"  // for ShapeKind, ShapeCorners, ArrowHead
+
+namespace xoj::shape {
+using P = xoj::util::Point<double>;
+
+/// Frame of a closed shape. The angle is in radians.
+struct Frame {
+    P centre;
+    double width = 0, height = 0, angle = 0;
+};
+
+struct OutlinePath {
+    std::vector<P> pts;
+    bool closed = false;
+    bool fillable = false;
+};
+
+/// Outline of a closed shape (closed = true, fillable = true)
+auto closedOutline(ShapeKind kind, const Frame& frame, ShapeCorners corners) -> OutlinePath;
+
+/// [0] = body (open), then one path per arrow head
+auto linearOutline(const std::vector<P>& pts, ArrowHead start, ArrowHead end, double strokeWidth)
+        -> std::vector<OutlinePath>;
+
+/// TL, TR, BR, BL after rotation
+auto frameCorners(const Frame& frame) -> std::array<P, 4>;
+/// Inverse of frameCorners. Skew is dropped.
+auto fitFrame(const std::array<P, 4>& corners) -> Frame;
+
+double distanceToOutline(const std::vector<OutlinePath>& paths, P p);
+/// Even-odd rule
+bool containsPoint(const OutlinePath& closedPath, P p);
+}  // namespace xoj::shape
