@@ -40,6 +40,17 @@ std::unique_ptr<Stroke> horizontalStroke() {
     s->addPoint(Point(110, 10));
     return s;
 }
+
+/// An L with a 1 pt stroke. The bounding box covers a whole square, so a point beside the long edge passes the rough
+/// intersectsArea() check and only the `d < r` comparison decides.
+std::unique_ptr<Stroke> lShapedStroke() {
+    auto s = std::make_unique<Stroke>();
+    s->setWidth(1.0);
+    s->addPoint(Point(10, 10));
+    s->addPoint(Point(110, 10));
+    s->addPoint(Point(110, 110));
+    return s;
+}
 }  // namespace
 
 TEST(ElementInteraction, RegistryDispatch) {
@@ -81,10 +92,39 @@ TEST(ElementInteraction, DefaultHitMatchesOldRule) {
     EXPECT_NEAR(near.distance, 0.4, 1e-9);
 
     EXPECT_EQ(in.hitTest(*stroke, 50, 11.1, ctx).kind, HitKind::None);
-    EXPECT_EQ(in.hitTest(*stroke, 50, 11.0, ctx).kind, HitKind::None);  // strict, as before
+    EXPECT_EQ(in.hitTest(*stroke, 50, 11.0, ctx).kind, HitKind::None);
     EXPECT_EQ(in.hitTest(*stroke, 300, 10, ctx).kind, HitKind::None);
 
     // The default rule does not depend on the zoom.
     EXPECT_EQ(in.hitTest(*stroke, 50, 10.9, HitContext{4.0, TOOL_SELECT_OBJECT}).kind, HitKind::Outline);
     EXPECT_EQ(in.hitTest(*stroke, 50, 11.1, HitContext{4.0, TOOL_SELECT_OBJECT}).kind, HitKind::None);
+}
+
+TEST(ElementInteraction, DefaultHitBoundaryIsStrict) {
+    // Inside the bounding box, exactly DEFAULT_HIT_RADIUS (0.5) from the stroke's edge at y = 10.5: not a hit.
+    auto stroke = lShapedStroke();
+    const HitContext ctx{1.0, TOOL_SMART_SELECT};
+    const auto& in = interactionFor(*stroke);
+
+    EXPECT_TRUE(stroke->intersectsArea(60 - 0.5, 11.0 - 0.5, 1.0, 1.0));  // the rough check does not reject it
+    EXPECT_DOUBLE_EQ(stroke->distanceTo(60, 11.0), DEFAULT_HIT_RADIUS);
+    EXPECT_EQ(in.hitTest(*stroke, 60, 11.0, ctx).kind, HitKind::None);
+    EXPECT_EQ(in.hitTest(*stroke, 60, 10.99, ctx).kind, HitKind::Outline);
+}
+
+TEST(ElementInteraction, ClassicRadiusFromContext) {
+    // A double-click on a selected element passes a wider radius
+    auto stroke = horizontalStroke();
+    const auto& in = interactionFor(*stroke);
+    EXPECT_EQ(in.hitTest(*stroke, 50, 14, HitContext{1.0, TOOL_SMART_SELECT}).kind, HitKind::None);
+    EXPECT_EQ(in.hitTest(*stroke, 50, 14, HitContext{1.0, TOOL_SMART_SELECT, 5.0}).kind, HitKind::Outline);
+}
+
+TEST(ElementInteraction, ShapesIgnoreClassicRadiusAndUseScreenTolerance) {
+    auto rect = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 100, 60, 0}, Color(0x000000U), ShapeStyle{});
+    const auto& in = interactionFor(*rect);
+    const double top = 100 - 30 - rect->getStyle().width / 2.0;  // outer edge of the top side
+    // 5 px above the edge at zoom 1 is a hit, with the default radius 0.5 it would not be
+    EXPECT_EQ(in.hitTest(*rect, 100, top - 5, HitContext{1.0, TOOL_SMART_SELECT}).kind, HitKind::Outline);
+    EXPECT_EQ(in.hitTest(*rect, 100, top - 8, HitContext{1.0, TOOL_SMART_SELECT}).kind, HitKind::None);
 }

@@ -1,0 +1,46 @@
+#include "ShapeHitTest.h"
+
+#include <algorithm>  // for max
+
+#include "util/Point.h"  // for Point
+
+#include "Shape.h"          // for Shape
+#include "ShapeGeometry.h"  // for distanceToOutline, containsPoint
+#include "ShapeTypes.h"     // for ShapeStyle
+
+namespace xoj::shape {
+
+xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom) {
+    using xoj::interaction::Hit;
+    using xoj::interaction::HitKind;
+
+    const double tol = HIT_TOLERANCE_PX / (zoom > 0.0 ? zoom : 1.0);
+
+    // Rough check first, to avoid computing the distance to every segment. The bounding box includes the stroke.
+    if (!s.intersectsArea(x - tol, y - tol, 2. * tol, 2. * tol)) {
+        return Hit::none();
+    }
+
+    const auto outlinePtr = s.getOutline();
+    const auto& paths = *outlinePtr;
+    if (paths.empty()) {
+        return Hit::none();
+    }
+    const P p(x, y);
+    const ShapeStyle& style = s.getStyle();
+    const bool inside = s.isClosed() && containsPoint(paths[0], p);
+    if (inside && style.fill) {
+        return {HitKind::Outline, 0.0};
+    }
+
+    const double d = std::max(distanceToOutline(paths, p) - style.width / 2.0, 0.0);
+    if (d < tol) {
+        return {HitKind::Outline, d};
+    }
+    if (inside) {
+        return {HitKind::Interior, d};
+    }
+    return Hit::none();
+}
+
+}  // namespace xoj::shape

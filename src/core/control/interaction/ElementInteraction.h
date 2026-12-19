@@ -48,6 +48,9 @@ struct Hit {
 struct HitContext {
     double zoom;
     ToolType tool;
+    /// Radius of the classic rule, in page coordinates. A double-click on an already selected element passes a
+    /// wider one. Shapes ignore it: their tolerance is in screen pixels (see xoj::shape::hitTest).
+    double classicRadius = DEFAULT_HIT_RADIUS;
 };
 
 /// A double-click with a select tool and no modifiers. Lives on the caller's stack for the duration of one
@@ -69,10 +72,11 @@ public:
     virtual ~ElementInteraction() = default;
 
     /// Click/press hit at (x, y) in page coordinates.
-    /// Default: intersectsArea + distanceTo < DEFAULT_HIT_RADIUS gives an Outline hit.
+    /// Default: intersectsArea + distanceTo < ctx.classicRadius gives an Outline hit.
     virtual Hit hitTest(const Element& e, double x, double y, const HitContext& ctx) const;
 
-    /// Double-click with a select tool on an element hit by the caller. Returns true if handled. Default: false.
+    /// Double-click with a select tool on an element hit by the caller. Default: does nothing.
+    /// The returned bool (true = handled) is advisory: the caller has nothing else to try and ignores it.
     /// Ending the selection (e.g. to open an editor) may free `e`: do not touch it after that.
     virtual bool activate(const Element& e, const ActivateContext& ctx) const;
 };

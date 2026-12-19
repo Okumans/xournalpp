@@ -854,9 +854,23 @@ auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool
         double origx = x - (selection->getXOnView() - selection->getOriginalXOnView());
         double origy = y - (selection->getYOnView() - selection->getOriginalYOnView());
         auto elems = selection->getElementsView();
-        auto it = std::find_if(elems.begin(), elems.end(), [&](const Element* elem) {
-            return elem->intersectsArea(origx - 5, origy - 5, 5, 5) && elem->distanceTo(x, y) < 5;
-        });
+        // The element is already selected, so the press can be generous: 5 page units for the classic rule (the old
+        // radius). A shape ignores that radius and uses its own screen-pixel tolerance; its hollow inside counts too
+        // (double-click on a shape's inside edits its label). A real hit on the stroke beats a hit on the inside.
+        constexpr double SELECTED_HIT_RADIUS = 5.0;
+        const xoj::interaction::HitContext hitCtx{zoom, toolType, SELECTED_HIT_RADIUS};
+        auto it = elems.end();
+        for (auto cand = elems.begin(); cand != elems.end(); ++cand) {
+            const Element& e = **cand;
+            const auto kind = xoj::interaction::interactionFor(e).hitTest(e, origx, origy, hitCtx).kind;
+            if (kind == xoj::interaction::HitKind::Outline) {
+                it = cand;
+                break;
+            }
+            if (kind == xoj::interaction::HitKind::Interior && it == elems.end()) {
+                it = cand;
+            }
+        }
         if (it != elems.end()) {
             // Enter editing mode on the selected object; what that means is up to the element's kind
             const Element& object = **it;

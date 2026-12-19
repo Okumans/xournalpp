@@ -5,7 +5,7 @@ import time
 from collections.abc import Sequence
 from pathlib import Path
 
-from e2elib import STRIP_Y, Doc, Frame, Layout, ShapeItem, T, frame_diff, grid_snap, region, scenario
+from e2elib import STRIP_Y, Doc, Frame, Layout, ShapeItem, T, frame_diff, grid_snap, make_pdf, region, scenario
 
 
 def near(a: float, b: float, tol: float) -> bool:
@@ -380,3 +380,183 @@ def old_item_id_is_a_shape_item(t: T) -> None:
     t.save()
     got = [s.kind for s in t.doc().shapes]
     t.check(got == ["rectangle"], "DRAW_RECTANGLE of the old layout is the Rectangle item", str(got))
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Selecting shapes: a click hits the outline within 6 screen pixels; the empty inside of a hollow shape does nothing
+# --------------------------------------------------------------------------------------------------------------
+PDF_W, PDF_H = 612, 792
+PDF_TEXT_Y = 80                                 # the line of "Highlight me please" (page coordinates)
+
+
+def to_smart_select(t: T) -> None:
+    """Switch to Smart Select (the style row of the Shape tool goes away) and find the page again."""
+    t.tool("select")
+    t.park_pointer()
+    t.settle(timeout=2, quiet=0.2)
+    t.find_page()
+
+
+def saved_doc(t: T) -> Doc:
+    t.save()
+    t.find_page()
+    return t.doc()
+
+
+def click_then_delete(t: T, x: float, y: float) -> Doc:
+    """Smart Select click at page point (x, y), Delete what got selected, and return the saved document."""
+    t.click(*t.pt(x, y))
+    t.settle(timeout=2, quiet=0.2)
+    t.key("Delete")
+    t.settle(timeout=2, quiet=0.2)
+    return saved_doc(t)
+
+
+@scenario("shape.click_hollow_center_does_nothing", "shapes")
+def click_hollow_center_does_nothing(t: T) -> None:
+    """The empty centre of a hollow rectangle selects nothing; a click 4 px off its edge selects it."""
+    t.start()
+    shape_tool(t, "rectangle")
+    t.draw([(300, 200), (500, 300)], step=5)
+    d = saved_doc(t)
+    t.check(len(d.shapes) == 1, "one rectangle drawn", str([fmt(s) for s in d.shapes]))
+    if not d.shapes:
+        return
+    x0, y0, x1, y1 = d.shapes[0].bbox
+    to_smart_select(t)
+    d = click_then_delete(t, (x0 + x1) / 2, (y0 + y1) / 2)
+    t.check(len(d.shapes) == 1, "a click in the empty centre selects nothing (Delete keeps the rectangle)",
+            str([fmt(s) for s in d.shapes]))
+    d = click_then_delete(t, (x0 + x1) / 2, y0 - 4)
+    t.check(len(d.shapes) == 0, "a click 4 px outside the edge selects the rectangle (Delete removed it)",
+            str([fmt(s) for s in d.shapes]))
+
+
+@scenario("shape.lasso_inside_hollow_rectangle_selects_content", "shapes")
+def lasso_inside_hollow_rectangle(t: T) -> None:
+    """Dragging inside a big hollow rectangle starts a lasso, which picks up the stroke inside and not the shape."""
+    t.start()
+    shape_tool(t, "rectangle")
+    t.draw([(200, 100), (600, 400)], step=5)
+    t.key("p")
+    t.settle(timeout=2, quiet=0.12)
+    t.find_page()
+    t.draw([(350, 250), (400, 280), (450, 250)])
+    d = saved_doc(t)
+    t.check(len(d.shapes) == 1 and len(d.strokes) == 1, "a rectangle and a stroke inside it",
+            f"shapes={len(d.shapes)} strokes={len(d.strokes)}")
+    to_smart_select(t)
+    t.drag([t.pt(240, 140), t.pt(560, 360)], step=6)
+    t.settle(timeout=2, quiet=0.2)
+    t.snap("lasso-inside")
+    t.key("Delete")
+    t.settle(timeout=2, quiet=0.2)
+    d = saved_doc(t)
+    t.check(len(d.strokes) == 0 and len(d.shapes) == 1, "only the stroke was selected (Delete removed it)",
+            f"shapes={len(d.shapes)} strokes={len(d.strokes)}")
+
+
+@scenario("shape.click_thin_arrow", "shapes")
+def click_thin_arrow(t: T) -> None:
+    """A click 4 px off a thin arrow's body selects it."""
+    t.start()
+    shape_tool(t, "arrow")
+    t.draw([(300, 360), (500, 360)], step=5)
+    d = saved_doc(t)
+    t.check(len(d.shapes) == 1 and not d.shapes[0].closed, "one arrow drawn", str([fmt(s) for s in d.shapes]))
+    if not d.shapes:
+        return
+    pts = d.shapes[0].pts
+    mid_x, mid_y = (pts[0][0] + pts[-1][0]) / 2, (pts[0][1] + pts[-1][1]) / 2
+    to_smart_select(t)
+    d = click_then_delete(t, mid_x, mid_y + 4)
+    t.check(len(d.shapes) == 0, "a click 4 px off the arrow's body selects it (Delete removed it)",
+            str([fmt(s) for s in d.shapes]))
+
+
+@scenario("shape.stroke_beside_shape_wins", "shapes")
+def stroke_beside_shape_wins(t: T) -> None:
+    """A stroke lying 3 px inside a rectangle's edge is picked over the rectangle (in front of it) on a click on the
+    stroke: the nearest hit wins, not the widest tolerance."""
+    top = grid_snap((300, 200))[1]
+    t.start()
+    t.draw([(340, top + 3), (400, top + 3), (460, top + 3)])
+    shape_tool(t, "rectangle")
+    t.draw([(300, 200), (500, 300)], step=5)
+    d = saved_doc(t)
+    t.check(len(d.shapes) == 1 and len(d.strokes) == 1, "a stroke under a rectangle's top edge",
+            f"shapes={len(d.shapes)} strokes={len(d.strokes)}")
+    if not d.shapes:
+        return
+    t.check(near(d.shapes[0].bbox[1], top, 1), "the rectangle's top edge is where the stroke expects it",
+            fmt(d.shapes[0]))
+    to_smart_select(t)
+    d = click_then_delete(t, 400, top + 3)
+    t.check(len(d.strokes) == 0 and len(d.shapes) == 1, "the click selected the stroke, not the rectangle",
+            f"shapes={len(d.shapes)} strokes={len(d.strokes)}")
+
+
+def pdf_text_page(t: T) -> None:
+    pdf = t.work / "text.pdf"
+    make_pdf(pdf, pages=1, texts=["Highlight me please"])
+    t.start(width=PDF_W, height=PDF_H, pdf=pdf)
+    time.sleep(1.0)                             # the PDF page renders and its text becomes searchable
+    t.settle(timeout=8)
+    t.find_page()
+
+
+@scenario("shape.pdf_highlight_next_to_highlight", "shapes")
+def pdf_highlight_next_to_highlight(t: T) -> None:
+    """The wide tolerance is for shapes only: pressing 3 px beside a highlighter stroke still starts a PDF text
+    selection and leaves the stroke alone."""
+    pdf_text_page(t)
+    t.key("h")                                  # the highlighter
+    t.settle(timeout=2, quiet=0.12)
+    t.draw([(72, PDF_TEXT_Y), (110, PDF_TEXT_Y), (150, PDF_TEXT_Y)], step=5)
+    d = saved_doc(t)
+    hl = [s for s in d.strokes if s.tool == "highlighter"]
+    t.check(len(hl) == 1, "one highlighter stroke over the first letters", str([(s.tool, len(s.pts)) for s in d.strokes]))
+    if not hl:
+        return
+    before_bbox = hl[0].bbox
+    edge = before_bbox[2] + hl[0].width / 2     # the stroke's right edge
+    press = edge + 3
+    t.check(press < 220, "the press is still on the word, not in the gap after it", f"x={press:.1f}")
+    to_smart_select(t)
+    before = t.frame()
+    t.drag([t.pt(press, PDF_TEXT_Y), t.pt(press + 60, PDF_TEXT_Y), t.pt(290, PDF_TEXT_Y)], step=6)
+    t.settle(timeout=3)
+    time.sleep(0.4)
+    after = t.settle()
+    t.snap("pdf-selection-next-to-highlight")
+    t.check(frame_diff(before, after) > 4000, "the drag selects PDF text (selection and floating toolbar shown)",
+            f"diff={frame_diff(before, after)}")
+    d = saved_doc(t)
+    hl = [s for s in d.strokes if s.tool == "highlighter"]
+    t.check(len(hl) == 1 and all(near(a, b, 0.5) for a, b in zip(hl[0].bbox, before_bbox)),
+            "the highlighter stroke was not selected or moved", str([s.bbox for s in hl]))
+
+
+@scenario("shape.pdf_text_inside_hollow_rectangle", "shapes")
+def pdf_text_inside_hollow_rectangle(t: T) -> None:
+    """A hollow rectangle drawn over PDF text: dragging on the text inside it selects the text, not the rectangle."""
+    pdf_text_page(t)
+    shape_tool(t, "rectangle")
+    t.draw([(50, 40), (500, 130)], step=5)
+    d = saved_doc(t)
+    t.check(len(d.shapes) == 1, "one rectangle over the text", str([fmt(s) for s in d.shapes]))
+    if not d.shapes:
+        return
+    before_bbox = d.shapes[0].bbox
+    to_smart_select(t)
+    before = t.frame()
+    t.drag([t.pt(100, PDF_TEXT_Y), t.pt(200, PDF_TEXT_Y), t.pt(300, PDF_TEXT_Y)], step=6)
+    t.settle(timeout=3)
+    time.sleep(0.4)
+    after = t.settle()
+    t.snap("pdf-selection-in-rectangle")
+    t.check(frame_diff(before, after) > 4000, "the drag selects PDF text (selection and floating toolbar shown)",
+            f"diff={frame_diff(before, after)}")
+    d = saved_doc(t)
+    t.check(len(d.shapes) == 1 and all(near(a, b, 0.5) for a, b in zip(d.shapes[0].bbox, before_bbox)),
+            "the rectangle was not selected or moved", str([fmt(s) for s in d.shapes]))

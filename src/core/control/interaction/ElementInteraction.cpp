@@ -13,8 +13,8 @@
 
 namespace xoj::interaction {
 
-Hit ElementInteraction::hitTest(const Element& e, double x, double y, const HitContext&) const {
-    constexpr double r = DEFAULT_HIT_RADIUS;
+Hit ElementInteraction::hitTest(const Element& e, double x, double y, const HitContext& ctx) const {
+    const double r = ctx.classicRadius;
     // Rough check first, to avoid expensive calls to Stroke::distanceTo()
     if (!e.intersectsArea(x - r, y - r, 2. * r, 2. * r)) {
         return Hit::none();
