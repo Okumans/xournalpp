@@ -1256,10 +1256,19 @@ void Control::undoRedoPageChanged(PageRef page) {
 }
 
 void Control::selectTool(ToolType type) {
+    // Picking any tool commits an open shape label: the label editor belongs to the select tool that opened it, and
+    // its text element is a copy that dies with the editor (it is never a text box of the layer)
+    if (win) {
+        if (auto* editor = this->win->getXournal()->getTextEditor(); editor && editor->getLabelShape()) {
+            this->win->getXournal()->endTextAllPages();
+        }
+    }
+
     // keep text-selection when switching from text to seletion tool
     auto oldTool = getToolHandler()->getActiveTool();
     if (oldTool && win && isSelectToolType(type) && oldTool->getToolType() == ToolType::TOOL_TEXT &&
-        this->win->getXournal()->getTextEditor() && !(this->win->getXournal()->getTextEditor()->bufferEmpty())) {
+        this->win->getXournal()->getTextEditor() && !(this->win->getXournal()->getTextEditor()->bufferEmpty()) &&
+        this->win->getXournal()->getTextEditor()->getLabelShape() == nullptr) {
         auto xournal = this->win->getXournal();
         auto* editor = xournal->getTextEditor();
         Text* textobj = editor->getTextElement();
@@ -1397,8 +1406,10 @@ void Control::toolChanged() {
 
     getCursor()->updateCursor();
 
-    if (type != TOOL_TEXT) {
-        if (win) {
+    if (win) {
+        // A shape label editor ends with any tool change, even to the Text tool (see selectTool)
+        auto* editor = win->getXournal()->getTextEditor();
+        if (type != TOOL_TEXT || (editor && editor->getLabelShape())) {
             win->getXournal()->endTextAllPages();
         }
     }

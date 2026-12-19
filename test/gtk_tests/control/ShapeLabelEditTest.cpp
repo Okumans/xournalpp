@@ -11,7 +11,9 @@
 #include "../TextEditorTestPeer.h"
 #include "control/Control.h"
 #include "control/ToolHandler.h"
+#include "control/UndoRedoController.h"
 #include "control/jobs/XournalScheduler.h"
+#include "control/layer/LayerController.h"
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/TextEditor.h"
@@ -22,7 +24,6 @@
 #include "gui/XournalView.h"
 #include "gui/inputdevices/InputEvents.h"
 #include "gui/inputdevices/PositionInputData.h"
-#include "model/Document.h"
 #include "model/Font.h"
 #include "model/Layer.h"
 #include "model/Shape.h"
@@ -291,4 +292,116 @@ TEST_F(ShapeLabelEdit, ArrowLabel) {
     doubleClick(box.x + box.width / 2, box.y + 1);
     ASSERT_NE(editor(), nullptr);
     EXPECT_EQ(editor()->getLabelShape(), arrow);
+}
+
+// Review fix round 1: whatever ends the label editor, the label is committed first and nothing outlives it
+
+TEST_F(ShapeLabelEdit, ToolChangeToTextCommitsTheLabel) {
+    control->selectTool(TOOL_SMART_SELECT);
+    Shape* shape = addRectangle();
+    doubleClick(200, 150);
+    ASSERT_NE(editor(), nullptr);
+    TextEditorTestPeer::commitString(editor(), "x");
+    // The Text tool used to keep the editor open; going back to a select tool then turned the freed label copy into
+    // a selection
+    control->selectTool(TOOL_TEXT);
+    EXPECT_EQ(editor(), nullptr);
+    ASSERT_NE(shape->getLabel(), nullptr);
+    EXPECT_EQ(shape->getLabel()->getText(), "x");
+    EXPECT_FALSE(shape->isLabelInEditing());
+    control->selectTool(TOOL_SMART_SELECT);
+    EXPECT_EQ(window->getXournal()->getSelection(), nullptr);
+    EXPECT_EQ(count(ELEMENT_TEXT), 0U) << "the label never becomes a text box";
+    EXPECT_EQ(shape->getLabel()->getText(), "x");
+}
+
+TEST_F(ShapeLabelEdit, ToolChangeToPenCommitsTheLabel) {
+    control->selectTool(TOOL_SELECT_RECT);
+    Shape* shape = addRectangle();
+    doubleClick(200, 150);
+    ASSERT_NE(editor(), nullptr);
+    TextEditorTestPeer::commitString(editor(), "pen");
+    control->selectTool(TOOL_PEN);
+    EXPECT_EQ(editor(), nullptr);
+    ASSERT_NE(shape->getLabel(), nullptr);
+    EXPECT_EQ(shape->getLabel()->getText(), "pen");
+    EXPECT_FALSE(shape->isLabelInEditing());
+}
+
+TEST_F(ShapeLabelEdit, UndoWhileEditingCommitsThenUndoes) {
+    control->selectTool(TOOL_SMART_SELECT);
+    Shape* shape = addRectangle();
+    doubleClick(200, 150);
+    ASSERT_NE(editor(), nullptr);
+    TextEditorTestPeer::commitString(editor(), "typed");
+    UndoRedoController::undo(control.get());
+    EXPECT_EQ(editor(), nullptr);
+    EXPECT_EQ(shape->getLabel(), nullptr);
+    EXPECT_FALSE(shape->isLabelInEditing());
+    UndoRedoController::redo(control.get());
+    ASSERT_NE(shape->getLabel(), nullptr);
+    EXPECT_EQ(shape->getLabel()->getText(), "typed");
+}
+
+TEST_F(ShapeLabelEdit, DeletingTheLayerWhileEditing) {
+    control->selectTool(TOOL_SMART_SELECT);
+    control->getLayerController()->addNewLayer(false);
+    addRectangle();
+    doubleClick(200, 150);
+    ASSERT_NE(editor(), nullptr);
+    TextEditorTestPeer::commitString(editor(), "gone");
+    // The shape goes away with its layer: the editor is ended (and writes the label) before that
+    control->getLayerController()->deleteCurrentLayer();
+    EXPECT_EQ(editor(), nullptr);
+    EXPECT_EQ(count(ELEMENT_SHAPE), 0U);
+    // Undo brings back the layer with the shape and its label
+    UndoRedoController::undo(control.get());
+    while (g_main_context_iteration(nullptr, false)) {}
+    const Shape* back = nullptr;
+    for (const auto* l: page->getLayers()) {
+        for (const auto* e: l->getElementsView()) {
+            if (e->getType() == ELEMENT_SHAPE) {
+                back = static_cast<const Shape*>(e);
+            }
+        }
+    }
+    ASSERT_NE(back, nullptr);
+    ASSERT_NE(back->getLabel(), nullptr);
+    EXPECT_EQ(back->getLabel()->getText(), "gone");
+}
+
+TEST_F(ShapeLabelEdit, MultiLayerToolsReachShapesOnOtherLayers) {
+    Shape* shape = addRectangle();  // on layer 1
+    control->getLayerController()->addNewLayer(false);
+    ASSERT_EQ(page->getSelectedLayerId(), 2U);
+
+    control->selectTool(TOOL_SELECT_RECT);
+    doubleClick(200, 150);
+    EXPECT_EQ(editor(), nullptr) << "a single-layer tool only sees the active layer";
+
+    control->selectTool(TOOL_SELECT_MULTILAYER_RECT);
+    doubleClick(200, 150);
+    ASSERT_NE(editor(), nullptr);
+    EXPECT_EQ(editor()->getLabelShape(), shape);
+    EXPECT_EQ(page->getSelectedLayerId(), 1U) << "the shape's layer becomes the active one";
+}
+
+TEST_F(ShapeLabelEdit, DoubleClickInsideAnOpenLabelSelectsAWord) {
+    for (const auto tool: {TOOL_SELECT_RECT, TOOL_SELECT_REGION, TOOL_SELECT_OBJECT, TOOL_SMART_SELECT}) {
+        SCOPED_TRACE(int(tool));
+        control->selectTool(tool);
+        Shape* shape = addRectangle();
+        shape->setLabel(label("Hello world"));
+        doubleClick(200, 150);
+        TextEditor* first = editor();
+        ASSERT_NE(first, nullptr);
+        const auto box = shape->getLabel()->getBoundingBox();
+        doubleClick(box.x + 4, box.y + box.height / 2);
+        EXPECT_EQ(editor(), first) << "the editor stays open (it is not ended and reopened)";
+        EXPECT_TRUE(gtk_text_buffer_get_has_selection(TextEditorTestPeer::buffer(editor())))
+                << "the double-click selects the word under it";
+        pageView->endText();
+        EXPECT_EQ(shape->getLabel()->getText(), "Hello world");
+        page->getSelectedLayer()->clearNoFree();  // frees the shape
+    }
 }

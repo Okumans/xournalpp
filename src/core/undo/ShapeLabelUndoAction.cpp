@@ -12,11 +12,10 @@
 #include "util/Range.h"       // for Range
 #include "util/i18n.h"        // for _
 
-ShapeLabelUndoAction::ShapeLabelUndoAction(const PageRef& page, Layer* layer, Shape* shape,
-                                           std::unique_ptr<Text> before, const Geometry& beforeGeometry,
-                                           std::unique_ptr<Text> after, const Geometry& afterGeometry):
+ShapeLabelUndoAction::ShapeLabelUndoAction(const PageRef& page, Shape* shape, std::unique_ptr<Text> before,
+                                           const Geometry& beforeGeometry, std::unique_ptr<Text> after,
+                                           const Geometry& afterGeometry):
         UndoAction("ShapeLabelUndoAction"),
-        layer(layer),
         shape(shape),
         before(std::move(before)),
         beforeGeometry(beforeGeometry),

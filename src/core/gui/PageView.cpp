@@ -1,17 +1,19 @@
 #include "PageView.h"
 
-#include <algorithm>  // for max, find_if
-#include <cinttypes>  // for int64_t
-#include <cmath>      // for abs
-#include <cstdint>    // for int64_t
-#include <cstdlib>    // for size_t
-#include <cstring>    // for memcpy
-#include <iomanip>    // for operator<<, quoted
-#include <memory>     // for unique_ptr, make_...
-#include <optional>   // for optional
-#include <sstream>    // for operator<<, basic...
-#include <tuple>      // for tuple, tie
-#include <utility>    // for move
+#include <algorithm>     // for max, find_if
+#include <cinttypes>     // for int64_t
+#include <cmath>         // for abs
+#include <cstdint>       // for int64_t
+#include <cstdlib>       // for size_t
+#include <cstring>       // for memcpy
+#include <iomanip>       // for operator<<, quoted
+#include <memory>        // for unique_ptr, make_...
+#include <mutex>         // for unique_lock
+#include <optional>      // for optional
+#include <shared_mutex>  // for shared_lock
+#include <sstream>       // for operator<<, basic...
+#include <tuple>         // for tuple, tie
+#include <utility>       // for move
 
 #include <adwaita.h>         // for AdwToast
 #include <gdk/gdk.h>         // for GdkRectangle, Gdk...
@@ -875,42 +877,72 @@ void XojPageView::editLinkOnRelease() { this->startEditingOnButtonRelease = true
 
 void XojPageView::activateTopmostAt(const PositionInputData& pos, double x, double y, ToolType toolType) {
     // Outline hits first, topmost element first (what a click would pick, so a text box above a shape wins); then
-    // the topmost element whose inside holds the point (a hollow shape, the label of a line)
+    // the topmost element whose inside holds the point (a hollow shape, the label of a line). The multi-layer select
+    // tools look through every visible layer, top layer first, like their clicks (PageViewFindObjectHelper).
     const double zoom = this->xournal->getZoom();
     const Element* found = nullptr;
+    Layer::Index foundLayer = 0;  ///< 1-based, as LayerController::switchToLay takes it; 0 = the selected layer
     {
         std::shared_lock lock(*this->xournal->getControl()->getDocument());
-        Layer* layer = this->page->getSelectedLayer();
-        if (!layer || !layer->isVisible()) {
-            return;
+        std::vector<std::pair<Layer*, Layer::Index>> layers;  // topmost first
+        if (isSelectToolTypeSingleLayer(toolType)) {
+            if (Layer* layer = this->page->getSelectedLayer(); layer && layer->isVisible()) {
+                layers.emplace_back(layer, 0);
+            }
+        } else {
+            const auto& all = this->page->getLayers();
+            for (auto l = all.rbegin(); l != all.rend(); ++l) {
+                if ((*l)->isVisible()) {
+                    layers.emplace_back(*l, static_cast<Layer::Index>(std::distance(l, all.rend())));
+                }
+            }
         }
-        const auto& elements = layer->getElements();
+
         const xoj::interaction::HitContext pick{zoom, toolType, xoj::interaction::HitPurpose::Pick};
-        for (auto it = elements.rbegin(); it != elements.rend() && !found; ++it) {
-            const Element& e = **it;
-            const auto hit = xoj::interaction::interactionFor(e).hitTest(e, x, y, pick);
-            if (hit.kind == xoj::interaction::HitKind::Outline) {
-                found = &e;
-            } else if (hit.occludes) {
+        bool occluded = false;
+        for (const auto& [layer, index]: layers) {
+            const auto& elements = layer->getElements();
+            for (auto it = elements.rbegin(); it != elements.rend() && !found && !occluded; ++it) {
+                const Element& e = **it;
+                const auto hit = xoj::interaction::interactionFor(e).hitTest(e, x, y, pick);
+                if (hit.kind == xoj::interaction::HitKind::Outline) {
+                    found = &e;
+                    foundLayer = index;
+                } else if (hit.occludes) {
+                    occluded = true;
+                }
+            }
+            if (found || occluded) {
                 break;
             }
         }
-        if (!found) {
-            const xoj::interaction::HitContext activate{zoom, toolType, xoj::interaction::HitPurpose::Activate};
+        const xoj::interaction::HitContext activate{zoom, toolType, xoj::interaction::HitPurpose::Activate};
+        for (const auto& [layer, index]: layers) {
+            if (found) {
+                break;
+            }
+            const auto& elements = layer->getElements();
             for (auto it = elements.rbegin(); it != elements.rend(); ++it) {
                 const Element& e = **it;
                 if (xoj::interaction::interactionFor(e).hitTest(e, x, y, activate).kind ==
                     xoj::interaction::HitKind::Interior) {
                     found = &e;
+                    foundLayer = index;
                     break;
                 }
             }
         }
     }
-    if (found) {
-        xoj::interaction::interactionFor(*found).activate(
-                *found, xoj::interaction::ActivateContext{*this, pos, x, y, toolType});
+    if (!found) {
+        return;
     }
+    if (foundLayer != 0 && this->page->getSelectedLayerId() != foundLayer) {
+        // Edit where the element lives (a text box is looked up on the active layer). Switching ends the selection,
+        // which only puts elements back into their layers: `found`, taken from a layer, stays valid.
+        this->xournal->getControl()->getLayerController()->switchToLay(foundLayer);
+    }
+    xoj::interaction::interactionFor(*found).activate(*found,
+                                                      xoj::interaction::ActivateContext{*this, pos, x, y, toolType});
 }
 
 auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool {
@@ -929,6 +961,12 @@ auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool
 
     if (toolType == TOOL_SMART_SELECT && this->textEditor && this->textEditor->isEventInEditor(x, y)) {
         this->startText(x, y);
+        this->textEditor->selectAtCursor(TextEditor::SelectType::WORD);
+        return true;
+    }
+    if (isSelectToolType(toolType) && this->textEditor && this->textEditor->getLabelShape() &&
+        this->textEditor->isEventInEditor(x, y)) {
+        // A shape label opened with another select tool: the press already placed the cursor, select the word
         this->textEditor->selectAtCursor(TextEditor::SelectType::WORD);
         return true;
     }
@@ -1006,8 +1044,10 @@ auto XojPageView::onButtonTriplePressEvent(const PositionInputData& pos) -> bool
     ToolHandler* toolHandler = this->xournal->getControl()->getToolHandler();
     ToolType toolType = toolHandler->getToolType();
 
-    if (toolType == TOOL_TEXT ||
-        (toolType == TOOL_SMART_SELECT && this->textEditor && this->textEditor->isEventInEditor(x, y))) {
+    const bool inEditor =
+            this->textEditor && this->textEditor->isEventInEditor(x, y) &&
+            (toolType == TOOL_SMART_SELECT || (isSelectToolType(toolType) && this->textEditor->getLabelShape()));
+    if (toolType == TOOL_TEXT || inEditor) {
         this->startText(x, y);
         this->textEditor->selectAtCursor(TextEditor::SelectType::PARAGRAPH);
     } else if (toolType == TOOL_SELECT_PDF_TEXT_LINEAR || toolType == TOOL_SELECT_PDF_TEXT_RECT) {

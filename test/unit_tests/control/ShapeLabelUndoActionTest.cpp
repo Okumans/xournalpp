@@ -45,14 +45,13 @@ void expectGeometry(const Shape& s, const ShapeLabelUndoAction::Geometry& g) {
 }
 
 /// What TextEditor::finalizeLabelEdition does: capture, set, capture, make the action
-std::unique_ptr<ShapeLabelUndoAction> editLabel(const PageRef& page, Layer* layer, Shape* shape,
-                                                std::unique_ptr<Text> newLabel) {
+std::unique_ptr<ShapeLabelUndoAction> editLabel(const PageRef& page, Shape* shape, std::unique_ptr<Text> newLabel) {
     auto before = shape->getLabel() ? shape->getLabel()->cloneText() : nullptr;
     const auto beforeGeometry = ShapeLabelUndoAction::geometryOf(*shape);
     shape->setLabel(std::move(newLabel));
     auto after = shape->getLabel() ? shape->getLabel()->cloneText() : nullptr;
-    return std::make_unique<ShapeLabelUndoAction>(page, layer, shape, std::move(before), beforeGeometry,
-                                                  std::move(after), ShapeLabelUndoAction::geometryOf(*shape));
+    return std::make_unique<ShapeLabelUndoAction>(page, shape, std::move(before), beforeGeometry, std::move(after),
+                                                  ShapeLabelUndoAction::geometryOf(*shape));
 }
 
 std::unique_ptr<Shape> rectangle(double angle) {
@@ -72,7 +71,7 @@ TEST(ShapeLabelUndoAction, UndoAndRedoRestoreTheLabelAndTheGrownFrame) {
         layer->addElement(std::move(owned));
         const auto before = ShapeLabelUndoAction::geometryOf(*shape);
 
-        auto action = editLabel(page, layer, shape, label(LONG_TEXT));
+        auto action = editLabel(page, shape, label(LONG_TEXT));
         const auto after = ShapeLabelUndoAction::geometryOf(*shape);
         ASSERT_GT(after.frame.height, before.frame.height + 1);  // the label made the box grow
 
@@ -106,7 +105,7 @@ TEST(ShapeLabelUndoAction, UndoAfterAShrinkingScaleKeepsTheUnfittedHeight) {
         ASSERT_NEAR(shrunk.unfittedHeight, 20, 1e-9);
         ASSERT_GT(shrunk.frame.height, shrunk.unfittedHeight + 1);
 
-        auto action = editLabel(page, layer, shape, label(LONG_TEXT));
+        auto action = editLabel(page, shape, label(LONG_TEXT));
         const auto edited = ShapeLabelUndoAction::geometryOf(*shape);
 
         ASSERT_TRUE(action->undo(control.get()));
@@ -135,7 +134,7 @@ TEST(ShapeLabelUndoAction, RemovingALabelIsUndone) {
     shape->setLabel(label(LONG_TEXT));
     const auto withLabel = ShapeLabelUndoAction::geometryOf(*shape);
 
-    auto action = editLabel(page, layer, shape, nullptr);
+    auto action = editLabel(page, shape, nullptr);
     EXPECT_EQ(shape->getLabel(), nullptr);
     expectGeometry(*shape, withLabel);  // the box keeps its height
 
@@ -156,7 +155,7 @@ TEST(ShapeLabelUndoAction, LinearShapesHaveNoFrameToRestore) {
     Shape* shape = owned.get();
     layer->addElement(std::move(owned));
 
-    auto action = editLabel(page, layer, shape, label("go"));
+    auto action = editLabel(page, shape, label("go"));
     ASSERT_TRUE(action->undo(control.get()));
     EXPECT_EQ(shape->getLabel(), nullptr);
     ASSERT_TRUE(action->redo(control.get()));

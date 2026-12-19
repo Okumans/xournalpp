@@ -28,6 +28,7 @@
 #include "model/OverlayBase.h"
 #include "model/PageRef.h"        // for PageRef
 #include "model/ShapeGeometry.h"  // for Frame
+#include "model/ShapeTypes.h"     // for ShapeId
 #include "model/Text.h"
 #include "util/Color.h"  // for Color
 #include "util/Point.h"
@@ -263,6 +264,7 @@ private:
 
     /// Label mode: the shape whose label is edited (nullptr for a text box), and what it had when editing started
     Shape* labelShape = nullptr;
+    ShapeId labelShapeId = 0;
     std::unique_ptr<Text> labelBefore;
     xoj::shape::Frame labelFrameBefore{};
     double labelUnfittedHeightBefore = 0;

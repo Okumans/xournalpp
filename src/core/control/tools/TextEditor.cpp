@@ -2179,11 +2179,13 @@ bool sameLabel(const Text* a, const Text* b) {
            a->getJustify() == b->getJustify();
 }
 
-/// The layer of `page` holding `shape`, or nullptr if the shape is not on the page anymore
-Layer* layerOf(const PageRef& page, const Shape* shape) {
+/// The layer of `page` holding `shape` (same address and id), or nullptr if the shape is not on the page anymore.
+/// `shape` is only compared, never dereferenced: it may have been freed.
+Layer* layerOf(const PageRef& page, const Shape* shape, ShapeId id) {
     for (auto* l: page->getLayers()) {
         for (const auto& e: l->getElements()) {
-            if (e.get() == shape) {
+            if (e.get() == shape && e->getType() == ELEMENT_SHAPE &&
+                static_cast<const Shape*>(e.get())->getId() == id) {
                 return l;
             }
         }
@@ -2196,7 +2198,8 @@ void TextEditor::initializeLabelEdition() {
     xoj_assert(this->labelShape);
     {
         std::shared_lock lock(*this->control->getDocument());
-        this->layer = layerOf(this->page, this->labelShape);
+        this->labelShapeId = this->labelShape->getId();
+        this->layer = layerOf(this->page, this->labelShape, this->labelShapeId);
         if (!this->layer) {
             this->layer = this->page->getSelectedLayer();
         }
@@ -2262,7 +2265,7 @@ void TextEditor::finalizeLabelEdition() {
     bool changed = false;
     {
         std::unique_lock lock(*doc);
-        Layer* targetLayer = layerOf(this->page, shape);
+        Layer* targetLayer = layerOf(this->page, shape, this->labelShapeId);
         if (!targetLayer) {
             // The shape left the page while its label was edited: nothing to write back to
             return;
@@ -2285,8 +2288,7 @@ void TextEditor::finalizeLabelEdition() {
 
     if (changed) {
         const ShapeLabelUndoAction::Geometry beforeGeometry{this->labelFrameBefore, this->labelUnfittedHeightBefore};
-        this->control->getUndoRedoHandler()->addUndoAction(
-                std::make_unique<ShapeLabelUndoAction>(this->page, this->layer, shape, std::move(this->labelBefore),
-                                                       beforeGeometry, std::move(afterLabel), afterGeometry));
+        this->control->getUndoRedoHandler()->addUndoAction(std::make_unique<ShapeLabelUndoAction>(
+                this->page, shape, std::move(this->labelBefore), beforeGeometry, std::move(afterLabel), afterGeometry));
     }
 }

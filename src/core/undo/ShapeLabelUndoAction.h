@@ -18,7 +18,6 @@
 #include "UndoAction.h"  // for UndoAction
 
 class Control;
-class Layer;
 class Shape;
 class Text;
 
@@ -27,12 +26,12 @@ public:
     /// The geometry a label edit can change: the frame and the height it has without the growth a label forces
     struct Geometry {
         xoj::shape::Frame frame;
-        double unfittedHeight;
+        double unfittedHeight = 0;
     };
 
     /// `before` and `after` are copies owned by the action (nullptr = no label). The shape must already carry
     /// `after` and `afterGeometry`.
-    ShapeLabelUndoAction(const PageRef& page, Layer* layer, Shape* shape, std::unique_ptr<Text> before,
+    ShapeLabelUndoAction(const PageRef& page, Shape* shape, std::unique_ptr<Text> before,
                          const Geometry& beforeGeometry, std::unique_ptr<Text> after, const Geometry& afterGeometry);
     ShapeLabelUndoAction(const ShapeLabelUndoAction&) = delete;
     ShapeLabelUndoAction& operator=(const ShapeLabelUndoAction&) = delete;
@@ -48,7 +47,6 @@ public:
 private:
     bool apply(Control* control, const Text* label, const Geometry& geometry, bool undone);
 
-    Layer* layer;
     Shape* shape;
     std::unique_ptr<Text> before;
     Geometry beforeGeometry;
