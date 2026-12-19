@@ -19,6 +19,8 @@
 
 #include "control/AudioController.h"
 #include "control/Control.h"
+#include "control/ToolHandler.h"
+#include "control/interaction/ElementInteraction.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
@@ -110,32 +112,32 @@ public:
 
     const Element* getMatch() const { return match; }
 
-    // Keep click selection close to the object edge (in document coordinates).
-    static constexpr double ACTION_RADIUS = 0.5;
-
     bool checkLayer(const Layer* l) override {
-        double minDistance = ACTION_RADIUS;
-        // Iterate starting from the front-most element
+        Control* ctrl = view->getXournal()->getControl();
+        const xoj::interaction::HitContext ctx{view->getXournal()->getZoom(), ctrl->getToolHandler()->getToolType()};
+        bool found = false;
+        double minDistance = std::numeric_limits<double>::infinity();
+        // Iterate starting from the front-most element: an exact hit wins at once, otherwise the nearest one does
         Element::Index pos = as_signed(l->getElementsView().size());
         for (auto it = l->getElementsView().rbegin(); it < l->getElementsView().rend(); ++it) {
             pos--;
-            // First perform a rough check to avoid expensive calls to Stroke::distanceTo()
-            if ((*it)->intersectsArea(x - minDistance, y - minDistance, 2. * minDistance, 2. * minDistance)) {
-                double d = (*it)->distanceTo(x, y);
-                if (d == 0.0) {
-                    this->match = *it;
-                    this->matchIndex = pos;
+            const Element& e = **it;
+            const xoj::interaction::Hit hit = xoj::interaction::interactionFor(e).hitTest(e, x, y, ctx);
+            if (!hit.isOutline()) {
+                continue;  // Interior hits only count for double-clicks
+            }
+            if (hit.distance < minDistance) {
+                this->match = *it;
+                this->matchIndex = pos;
+                minDistance = hit.distance;
+                found = true;
+                if (hit.distance == 0.0) {
                     return true;
                 }
-                if (d < minDistance) {
-                    this->match = *it;
-                    this->matchIndex = pos;
-                    minDistance = d;
-                    // Keep going, we may find something closer
-                }
+                // Keep going, we may find something closer
             }
         }
-        return minDistance != ACTION_RADIUS;
+        return found;
     }
 
 private:

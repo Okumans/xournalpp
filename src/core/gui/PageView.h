@@ -217,6 +217,16 @@ public:  // event handler
     void clearHover(bool releasePdf = false);
     bool isConnectingTap() const;
 
+public:  // verbs for xoj::interaction::ElementInteraction::activate
+    /// Opens (or moves the cursor of) the text editor at (x, y) in page coordinates
+    void startText(double x, double y);
+    /// Ends a Smart Select gesture in progress without applying it
+    void cancelSmartSelect();
+    /// Opens the LaTeX editor for the selected TeX image when the button of this press is released
+    void editLatexOnRelease(const PositionInputData& pos);
+    /// Opens the link editor when the button of this press is released
+    void editLinkOnRelease();
+
     /**
      * This event fires after onButtonPressEvent and also
      * if no input sequence is actively running and a stylus button was pressed
@@ -244,11 +254,8 @@ public:  // listener
 private:
     enum class SmartSelectState { Undecided, ObjectMove, Rectangle, PdfText };
 
-    void startText(double x, double y);
-
     void startSmartSelectDelegate(double x, double y);
     void finalizeSmartSelect(const PositionInputData& pos);
-    void cancelSmartSelect();
     bool smartSelectTextAtPress();
     std::shared_ptr<XojPdfPage> getHitTestPage();
 

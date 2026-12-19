@@ -29,6 +29,7 @@
 #include "control/Tool.h"                             // for Tool
 #include "control/ToolEnums.h"                        // for DRAWING_TYPE_SPLINE
 #include "control/ToolHandler.h"                      // for ToolHandler
+#include "control/interaction/ElementInteraction.h"   // for interactionFor, ActivateContext
 #include "control/jobs/XournalScheduler.h"            // for XournalScheduler
 #include "control/layer/LayerController.h"            // for LayerControl
 #include "control/settings/Settings.h"                // for Settings
@@ -814,6 +815,15 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
 
 auto XojPageView::onButtonClickEvent(const PositionInputData& pos) -> bool { return pos.x >= 0 && pos.y >= 0; }
 
+void XojPageView::editLatexOnRelease(const PositionInputData& pos) {
+    // Open latex dialog... but only after the buttonReleaseEvent
+    this->inLatexDoubleClick = true;
+    // Make sure the buttonReleaseEvent corresponding to this device gets processed
+    this->currentSequenceDeviceId = pos.deviceId;
+}
+
+void XojPageView::editLinkOnRelease() { this->startEditingOnButtonRelease = true; }
+
 auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool {
     // This method assumes that it is called after onButtonPressEvent but before
     // onButtonReleaseEvent
@@ -848,47 +858,10 @@ auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool
             return elem->intersectsArea(origx - 5, origy - 5, 5, 5) && elem->distanceTo(x, y) < 5;
         });
         if (it != elems.end()) {
-            // Enter editing mode on the selected object
-            const Element* object = *it;
-            ElementType elemType = object->getType();
-            if (elemType == ELEMENT_TEXT) {
-                const bool keepSmartSelect = toolType == TOOL_SMART_SELECT;
-                if (keepSmartSelect) {
-                    // The second press started a Smart Select gesture and may
-                    // have put the object selection into move mode.  End that
-                    // gesture before entering the text editor, but keep Smart
-                    // Select as the active toolbar tool.
-                    this->cancelSmartSelect();
-                }
-                this->xournal->clearSelection();
-                if (keepSmartSelect) {
-                    this->startText(x, y);
-                    // startText constructs an editor for an existing text
-                    // object, whose initialization simulates a press.  This
-                    // Smart Select double-click is not a text drag, so clear
-                    // that synthetic press before hover motion is delivered.
-                    if (this->textEditor) {
-                        this->textEditor->mouseReleased();
-                        this->textEditor->selectAtCursor(TextEditor::SelectType::WORD);
-                    }
-                } else {
-                    toolHandler->selectTool(TOOL_TEXT);
-                    toolHandler->fireToolChanged();
-                    // Simulate a button press; there's too many things that we
-                    // could forget to do if we manually call startText
-                    this->onButtonPressEvent(pos);
-                    if (this->textEditor) {
-                        this->textEditor->selectAtCursor(TextEditor::SelectType::WORD);
-                    }
-                }
-            } else if (elemType == ELEMENT_TEXIMAGE) {
-                // Open latex dialog... but only after the buttonReleaseEvent
-                this->inLatexDoubleClick = true;
-                // Make sure the buttonReleaseEvent corresponding to this device gets processed
-                currentSequenceDeviceId = pos.deviceId;
-            } else if (elemType == ELEMENT_LINK) {
-                this->startEditingOnButtonRelease = true;
-            }
+            // Enter editing mode on the selected object; what that means is up to the element's kind
+            const Element& object = **it;
+            xoj::interaction::interactionFor(object).activate(
+                    object, xoj::interaction::ActivateContext{*this, pos, x, y, toolType});
         }
     } else if (toolType == TOOL_TEXT) {
         this->startText(x, y);
