@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>  // for strcmp, size_t
-#include <memory>   // for allocator, make_unique, __shared_p...
-#include <string>   // for std::string()
-#include <utility>  // for move
+#include <cstring>       // for strcmp, size_t
+#include <memory>        // for allocator, make_unique, __shared_p...
+#include <mutex>         // for unique_lock
+#include <shared_mutex>  // for shared_lock
+#include <string>        // for std::string()
+#include <utility>       // for move
 #include <vector>
 
 #include <gdk/gdkkeysyms.h>  // for GDK_KEY_B, GDK_KEY_ISO_Enter, GDK_...
@@ -20,11 +22,14 @@
 #include "gui/XournalppCursor.h"  // for XournalppCursor
 #include "model/Document.h"       // for Document
 #include "model/Font.h"           // for XojFont
+#include "model/Layer.h"          // for Layer
+#include "model/Shape.h"          // for Shape
 #include "model/Text.h"           // for Text
 #include "model/TextAlignment.h"  // for TextAlignment
 #include "model/XojPage.h"        // for XojPage
 #include "undo/DeleteUndoAction.h"
 #include "undo/InsertUndoAction.h"
+#include "undo/ShapeLabelUndoAction.h"
 #include "undo/TextBoxUndoAction.h"
 #include "undo/UndoRedoHandler.h"  // for UndoRedoHandler
 #include "util/Assert.h"
@@ -151,6 +156,10 @@ static auto cloneWithInsertToStdString(GtkTextBuffer* buf, std::string_view inse
 }
 
 TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournalWidget, double x, double y):
+        TextEditor(control, page, xournalWidget, nullptr, x, y) {}
+
+TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournalWidget, Shape* labelTarget, double x,
+                       double y):
         control(control),
         page(page),
         xournalWidget(xournalWidget),
@@ -160,7 +169,12 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
     // Informs the windowing system of the selection -- i.e. for accessibility purposes
     gtk_text_buffer_add_selection_clipboard(buffer.get(), gtk_widget_get_primary_clipboard(this->xournalWidget));
 
-    this->initializeEditionAt(x, y);
+    if (labelTarget) {
+        this->labelShape = labelTarget;
+        this->initializeLabelEdition();
+    } else {
+        this->initializeEditionAt(x, y);
+    }
 
     {  // Get cursor blinking settings
         GtkSettings* settings = gtk_widget_get_settings(this->xournalWidget);
@@ -182,8 +196,8 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
     g_signal_connect(this->imContext.get(), "delete-surrounding", G_CALLBACK(imDeleteSurroundingCallback), this);
     setIMFocus(gtk_widget_has_focus(this->xournalWidget));
 
-    if (this->originalTextElement) {
-        // If editing a preexisting text, put the cursor at the right location
+    if (this->originalTextElement || this->labelBefore) {
+        // If editing a preexisting text (or label), put the cursor at the right location
         this->mousePressed(x, y);
     } else if (this->cursorBlink) {
         blinkCallback(this);
@@ -192,6 +206,11 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
     }
 
     this->initializeTextEditHistory();
+
+    if (this->labelShape) {
+        // A label is placed and wrapped by its shape: no move or wrap handles
+        return;
+    }
 
     this->moveIcon = [&]() {
         auto icon = std::make_unique<FlyingClickableIcon>(control->getWindow(), MOVE_ICON_NAME,
@@ -208,30 +227,29 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
                                                              static_cast<TextEditor*>(p)->prepareTextEditHistory();
                                                          }),
                                                          this));
-        icon->addSignal(
-                G_OBJECT(drag),
-                g_signal_connect(drag, "drag-update",
-                                 G_CALLBACK(+[](GtkGestureDrag*, gdouble offsetX, gdouble offsetY, gpointer p) {
-                                     // Warning: because the icon is moved, the parameters offsetX and offsetY
-                                     // are NOT relative to the starting point, but rather to the last update's
-                                     // position.
-                                     auto* self = static_cast<TextEditor*>(p);
-                                     if (!self->viewPool->empty()) {
-                                         // We use the first view as the main view
-                                         auto* text = self->getTextElement();
-                                         const auto zoom = self->viewPool->front().getZoom();
-                                         const xoj::util::Point<double> move(offsetX / zoom, offsetY / zoom);
-                                         auto newBox = self->previousBoundingBox;
-                                         newBox.translate(move.x, move.y);
-                                         if (newBox.minX > 0 && newBox.maxX < self->page->getWidth() &&
-                                             newBox.minY > 0 && newBox.maxY < self->page->getHeight()) {
-                                             // The text stays entirely in the page
-                                             text->move(move.x, move.y);
-                                             self->repaintEditor(true);
-                                         }
-                                     }
-                                 }),
-                                 this));
+        icon->addSignal(G_OBJECT(drag),
+                        g_signal_connect(drag, "drag-update",
+                                         G_CALLBACK(+[](GtkGestureDrag*, gdouble offsetX, gdouble offsetY, gpointer p) {
+                                             // Warning: because the icon is moved, the parameters offsetX and offsetY
+                                             // are NOT relative to the starting point, but rather to the last update's
+                                             // position.
+                                             auto* self = static_cast<TextEditor*>(p);
+                                             if (!self->viewPool->empty()) {
+                                                 // We use the first view as the main view
+                                                 auto* text = self->getTextElement();
+                                                 const auto zoom = self->viewPool->front().getZoom();
+                                                 const xoj::util::Point<double> move(offsetX / zoom, offsetY / zoom);
+                                                 auto newBox = self->previousBoundingBox;
+                                                 newBox.translate(move.x, move.y);
+                                                 if (newBox.minX > 0 && newBox.maxX < self->page->getWidth() &&
+                                                     newBox.minY > 0 && newBox.maxY < self->page->getHeight()) {
+                                                     // The text stays entirely in the page
+                                                     text->move(move.x, move.y);
+                                                     self->repaintEditor(true);
+                                                 }
+                                             }
+                                         }),
+                                         this));
         icon->addSignal(G_OBJECT(drag), g_signal_connect(drag, "drag-end",
                                                          G_CALLBACK(+[](GtkGestureDrag*, gdouble, gdouble, gpointer p) {
                                                              static_cast<TextEditor*>(p)->recordTextEditHistory();
@@ -416,9 +434,7 @@ void TextEditor::restoreTextEditState(const TextEditState& state) {
     this->typingColor = state.typingColor;
     this->typingAttributes = state.typingAttributes;
 
-    const auto clampOffset = [&state](size_t offset) {
-        return static_cast<int>(std::min(offset, state.text.size()));
-    };
+    const auto clampOffset = [&state](size_t offset) { return static_cast<int>(std::min(offset, state.text.size())); };
     GtkTextIter cursor = getIteratorAtByteOffset(this->buffer.get(), clampOffset(state.cursorOffset));
     GtkTextIter selectionBound = getIteratorAtByteOffset(this->buffer.get(), clampOffset(state.selectionBoundOffset));
     gtk_text_buffer_select_range(this->buffer.get(), &cursor, &selectionBound);
@@ -459,8 +475,7 @@ void TextEditor::recordTextEditHistory() {
     const auto sameFont = [](const XojFont& lhs, const XojFont& rhs) {
         return lhs.getName() == rhs.getName() && lhs.getSize() == rhs.getSize();
     };
-    const auto sameOptionalFont = [&sameFont](const std::optional<XojFont>& lhs,
-                                               const std::optional<XojFont>& rhs) {
+    const auto sameOptionalFont = [&sameFont](const std::optional<XojFont>& lhs, const std::optional<XojFont>& rhs) {
         if (lhs.has_value() != rhs.has_value()) {
             return false;
         }
@@ -481,9 +496,9 @@ void TextEditor::recordTextEditHistory() {
     }
 
     if (this->textEditHistoryIndex + 1 < this->textEditHistory.size()) {
-        this->textEditHistory.erase(this->textEditHistory.begin() +
-                                            static_cast<std::ptrdiff_t>(this->textEditHistoryIndex + 1),
-                                    this->textEditHistory.end());
+        this->textEditHistory.erase(
+                this->textEditHistory.begin() + static_cast<std::ptrdiff_t>(this->textEditHistoryIndex + 1),
+                this->textEditHistory.end());
     }
 
     this->textEditHistory.emplace_back(current);
@@ -1179,21 +1194,13 @@ void TextEditor::toggleOverwrite() {
  * I know it's a bit rough and duplicated
  * Improve that later on...
  */
-void TextEditor::decreaseFontSize() {
-    adjustFontSize(-1);
-}
+void TextEditor::decreaseFontSize() { adjustFontSize(-1); }
 
-void TextEditor::increaseFontSize() {
-    adjustFontSize(1);
-}
+void TextEditor::increaseFontSize() { adjustFontSize(1); }
 
-void TextEditor::toggleBoldFace() {
-    setBold(!currentFontAttribute(true));
-}
+void TextEditor::toggleBoldFace() { setBold(!currentFontAttribute(true)); }
 
-void TextEditor::toggleItalicFace() {
-    setItalic(!currentFontAttribute(false));
-}
+void TextEditor::toggleItalicFace() { setItalic(!currentFontAttribute(false)); }
 
 void TextEditor::selectAtCursor(TextEditor::SelectType ty) {
     const auto searchFlag = GTK_TEXT_SEARCH_TEXT_ONLY;  // To be used to find double newlines
@@ -1521,8 +1528,15 @@ void TextEditor::mouseReleased() {
 }
 
 bool TextEditor::isEventInEditor(double x, double y) const {
-    return this->boxes.effectiveBounds.contains(this->textElement->getTransformation().inverse() *
-                                                xoj::util::Point<double>(x, y));
+    const auto p = this->textElement->getTransformation().inverse() * xoj::util::Point<double>(x, y);
+    if (this->labelShape) {
+        // The whole wrap box of a label belongs to the editor, even where a short line leaves it empty
+        const xoj::util::Rectangle<double> box{{0, 0}, this->boxes.theoreticalSize};
+        if (box.contains(p)) {
+            return true;
+        }
+    }
+    return this->boxes.effectiveBounds.contains(p);
 }
 
 void TextEditor::jumpALine(GtkTextIter* textIter, int count) {
@@ -1611,7 +1625,7 @@ void TextEditor::updateCursorBox() {
 }
 
 void TextEditor::updateDraggableIcons() const {
-    if (!viewPool->empty()) {
+    if (moveIcon && extendIcon && !viewPool->empty()) {
         // We use the first view as the main view
         auto moveIconPos = viewPool->front().toWidgetCoordinates(textElement->getTransformation().shift);
         auto extendIconPos = viewPool->front().toWidgetCoordinates(
@@ -1938,6 +1952,10 @@ void TextEditor::updateBoxes() {
      * preeditString into account.
      */
     this->boxes = Text::computeBoxesForLayout(getUpToDateLayout(), this->currentWrapWidth);
+    if (this->labelShape) {
+        // Keep the text centred on the label box while it grows or shrinks (the shape grows on commit)
+        this->placeLabelText();
+    }
     auto edBounds = boxes.effectiveBounds;
     edBounds.width = std::max(edBounds.width, boxes.theoreticalSize.width);
     this->previousBoundingBox = Range(this->textElement->getTransformation() * edBounds);
@@ -2015,6 +2033,11 @@ void TextEditor::finalizeEdition() {
                        Action::TEXT_SUPERSCRIPT, Action::TEXT_SUBSCRIPT}) {
         db->setActionState(action, false);
         db->enableAction(action, th->getToolType() == TOOL_TEXT);
+    }
+
+    if (this->labelShape) {
+        this->finalizeLabelEdition();
+        return;
     }
 
     auto* doc = this->control->getDocument();
@@ -2141,4 +2164,129 @@ void TextEditor::initializeEditionAt(double x, double y) {
     this->layout = this->textElement->createPangoLayout();
     this->replaceBufferContent(this->textElement->getText());
     this->updateBoxes();
+}
+
+namespace {
+/// Whether two labels (nullptr = none) look and read the same. The wrap width and position are the shape's.
+bool sameLabel(const Text* a, const Text* b) {
+    if (!a || !b) {
+        return a == b;
+    }
+    return a->getText() == b->getText() && a->serializeStyleRuns() == b->serializeStyleRuns() &&
+           a->getFont().getName() == b->getFont().getName() && a->getFont().getSize() == b->getFont().getSize() &&
+           a->getColor() == b->getColor() &&
+           static_cast<TextAlignment::Value>(a->getAlign()) == static_cast<TextAlignment::Value>(b->getAlign()) &&
+           a->getJustify() == b->getJustify();
+}
+
+/// The layer of `page` holding `shape`, or nullptr if the shape is not on the page anymore
+Layer* layerOf(const PageRef& page, const Shape* shape) {
+    for (auto* l: page->getLayers()) {
+        for (const auto& e: l->getElements()) {
+            if (e.get() == shape) {
+                return l;
+            }
+        }
+    }
+    return nullptr;
+}
+}  // namespace
+
+void TextEditor::initializeLabelEdition() {
+    xoj_assert(this->labelShape);
+    {
+        std::shared_lock lock(*this->control->getDocument());
+        this->layer = layerOf(this->page, this->labelShape);
+        if (!this->layer) {
+            this->layer = this->page->getSelectedLayer();
+        }
+
+        if (const Text* old = this->labelShape->getLabel()) {
+            this->labelBefore = old->cloneText();
+            this->textElement = old->cloneText();
+        } else {
+            this->textElement = std::make_unique<Text>();
+            this->textElement->setFont(this->control->getSettings()->getFont());
+            Color c = this->labelShape->getColor();
+            c.alpha = 0xff;
+            this->textElement->setColor(c);
+            this->textElement->setAlignment(TextAlignment::CENTER);
+        }
+        if (this->labelShape->isClosed()) {
+            this->labelFrameBefore = this->labelShape->getFrame();
+            this->labelUnfittedHeightBefore = this->labelShape->getUnfittedHeight();
+        }
+        this->currentWrapWidth = this->labelShape->getLabelBox().wrapWidth;
+        this->textElement->setWrap(this->currentWrapWidth);
+        this->labelShape->setLabelInEditing(true);
+    }
+    this->page->fireElementChanged(this->labelShape);
+
+    auto* db = this->control->getActionDatabase();
+    db->setActionState(Action::FONT, this->textElement->getFont().asString().c_str());
+    db->setActionState(Action::TEXT_ALIGNMENT, this->textElement->getAlign());
+    db->setActionState(Action::TEXT_JUSTIFY, this->textElement->getJustify());
+    Color c = this->textElement->getColor();
+    c.alpha = 0xff;
+    db->setActionState(Action::TOOL_COLOR, c);
+
+    this->layout = this->textElement->createPangoLayout();
+    this->replaceBufferContent(this->textElement->getText());
+    this->updateBoxes();
+}
+
+void TextEditor::placeLabelText() {
+    const auto box = this->labelShape->getLabelBox();
+    const double height = this->boxes.theoreticalSize.height;
+    this->textElement->setTransformation(xoj::util::Matrix::TRANSLATION(box.centre.x, box.centre.y)
+                                                 .rotate(box.angle)
+                                                 .translate(-this->currentWrapWidth / 2.0, -height / 2.0));
+}
+
+void TextEditor::finalizeLabelEdition() {
+    this->viewPool->dispatchAndClear(xoj::view::TextEditionView::FINALIZATION_REQUEST, this->previousBoundingBox);
+
+    Shape* shape = this->labelShape;
+    this->labelShape = nullptr;
+    auto* doc = this->control->getDocument();
+
+    std::unique_ptr<Text> newLabel;
+    if (!this->bufferEmpty()) {
+        this->updateTextElementContent();
+        newLabel = this->textElement->cloneText();
+    }
+
+    Range range;
+    std::unique_ptr<Text> afterLabel;
+    ShapeLabelUndoAction::Geometry afterGeometry{};
+    bool changed = false;
+    {
+        std::unique_lock lock(*doc);
+        Layer* targetLayer = layerOf(this->page, shape);
+        if (!targetLayer) {
+            // The shape left the page while its label was edited: nothing to write back to
+            return;
+        }
+        this->layer = targetLayer;
+        shape->setLabelInEditing(false);
+        range = Range(shape->getBoundingBox());
+        // An unchanged label is not set again: setLabel would commit the grown height as the unfitted one
+        changed = !sameLabel(this->labelBefore.get(), newLabel.get());
+        if (changed) {
+            shape->setLabel(std::move(newLabel));
+            range = range.unite(Range(shape->getBoundingBox()));
+            if (const Text* l = shape->getLabel()) {
+                afterLabel = l->cloneText();
+            }
+            afterGeometry = ShapeLabelUndoAction::geometryOf(*shape);
+        }
+    }
+    this->page->fireRangeChanged(range);
+
+    if (changed) {
+        const ShapeLabelUndoAction::Geometry beforeGeometry{this->labelFrameBefore, this->labelUnfittedHeightBefore};
+        this->control->getUndoRedoHandler()->addUndoAction(
+                std::make_unique<ShapeLabelUndoAction>(this->page, this->layer, shape, std::move(this->labelBefore),
+                                                       beforeGeometry, std::move(afterLabel), afterGeometry));
+    }
 }

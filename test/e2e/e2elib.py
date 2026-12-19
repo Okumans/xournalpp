@@ -255,6 +255,8 @@ class ShapeItem:
     heads: tuple[str, str] = ("none", "none")                    # start, end (linear kinds)
     layer: int = 0
     page: int = 0
+    label: str | None = None                                     # <label> text, None without a label
+    label_attrs: dict[str, str] = field(default_factory=lambda: dict[str, str]())
 
     @property
     def closed(self) -> bool:
@@ -345,10 +347,12 @@ def read_shape(node: ET.Element, layer: int, page: int) -> ShapeItem:
 
     nums = [float(v) for v in (node.findtext("points") or "").split()]
     heads = (node.get("heads") or "none none").split()
+    lab = node.find("label")
     return ShapeItem(node.get("id", ""), node.get("kind", ""), node.get("color", ""), num("width"), node.get("fill"),
                      dict(node.attrib), num("x"), num("y"), num("w"), num("h"), num("angle"),
                      [(nums[i], nums[i + 1]) for i in range(0, len(nums) - 1, 2)],
-                     (heads[0], heads[-1]), layer, page)
+                     (heads[0], heads[-1]), layer, page,
+                     None if lab is None else (lab.text or ""), {} if lab is None else dict(lab.attrib))
 
 
 def read_xopp(path: str | Path) -> Doc:

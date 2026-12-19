@@ -26,9 +26,10 @@
 
 #include "model/Font.h"
 #include "model/OverlayBase.h"
-#include "model/PageRef.h"  // for PageRef
+#include "model/PageRef.h"        // for PageRef
+#include "model/ShapeGeometry.h"  // for Frame
 #include "model/Text.h"
-#include "util/Color.h"     // for Color
+#include "util/Color.h"  // for Color
 #include "util/Point.h"
 #include "util/Range.h"
 #include "util/raii/CStringWrapper.h"
@@ -38,6 +39,7 @@
 
 class Control;
 class Layer;
+class Shape;
 class TextEditorCallbacks;
 struct KeyEvent;
 class FlyingClickableIcon;
@@ -48,7 +50,7 @@ template <class T>
 class DispatchPool;
 template <class T>
 struct Point;
-};
+};  // namespace xoj::util
 
 namespace xoj::view {
 class TextEditionView;
@@ -57,7 +59,18 @@ class TextEditionView;
 class TextEditor: public OverlayBase {
 public:
     TextEditor(Control* control, const PageRef& page, GtkWidget* xournalWidget, double x, double y);
+    /**
+     * @brief Label mode: edits the label of `labelTarget` (a shape of `page`) instead of a text box of the layer.
+     * The edited text is a copy of the label, or a new centred text in the default font and the shape's colour.
+     * It wraps and sits where the shape lays its label out. The shape hides its own label while the editor is open.
+     * On finalisation the label is written back to the shape with one undo action (none if nothing changed); the
+     * layer is never touched.
+     */
+    TextEditor(Control* control, const PageRef& page, GtkWidget* xournalWidget, Shape* labelTarget, double x, double y);
     virtual ~TextEditor();
+
+    /// The shape whose label is edited, or nullptr for a text box
+    Shape* getLabelShape() const { return this->labelShape; }
 
     /** Represents the different kinds of text selection */
     enum class SelectType { WORD, PARAGRAPH, ALL };
@@ -177,7 +190,11 @@ private:
     void updateTextEditUndoActions() const;
 
     void finalizeEdition();
+    void finalizeLabelEdition();
     void initializeEditionAt(double x, double y);
+    void initializeLabelEdition();
+    /// Label mode: centres the text block on the shape's label box for the current text height
+    void placeLabelText();
 
 private:
     /**
@@ -242,7 +259,13 @@ private:
      * @brief Text element under edition, clone of the original Text element (if any)
      */
     std::unique_ptr<Text> textElement;
-    Text* originalTextElement;
+    Text* originalTextElement = nullptr;
+
+    /// Label mode: the shape whose label is edited (nullptr for a text box), and what it had when editing started
+    Shape* labelShape = nullptr;
+    std::unique_ptr<Text> labelBefore;
+    xoj::shape::Frame labelFrameBefore{};
+    double labelUnfittedHeightBefore = 0;
 
     xoj::util::GObjectSPtr<GtkIMContext> imContext;
     bool imFocused = false;

@@ -22,6 +22,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../TextEditorTestPeer.h"
 #include "control/Control.h"
 #include "control/SetsquareController.h"
 #include "control/ToolEnums.h"
@@ -69,25 +70,6 @@
 #include "util/raii/GVariantSPtr.h"
 
 #include "filesystem.h"
-
-struct TextEditorTestPeer {
-    static void commitString(TextEditor* te, const char* str) {
-        TextEditor::iMCommitCallback(te->imContext.get(), str, te);
-    }
-    static void insertPasted(TextEditor* te, const char* str) { te->insertPastedText(str); }
-    static void moveCursorToEnd(TextEditor* te) {
-        GtkTextIter endIter;
-        gtk_text_buffer_get_end_iter(te->buffer.get(), &endIter);
-        te->moveCursorIterator(&endIter, false);
-    }
-    static void jumpLines(TextEditor* te, GtkTextIter* iter, int count) { te->jumpALine(iter, count); }
-    static GtkTextBuffer* buffer(const TextEditor* te) { return te->buffer.get(); }
-    static const std::optional<XojFont>& typingFont(const TextEditor* te) { return te->typingFont; }
-    static const std::optional<Color>& typingColor(const TextEditor* te) { return te->typingColor; }
-    static size_t historySize(const TextEditor* te) { return te->textEditHistory.size(); }
-    static void prepareHistory(TextEditor* te) { te->prepareTextEditHistory(); }
-    static void recordHistory(TextEditor* te) { te->recordTextEditHistory(); }
-};
 
 namespace {
 

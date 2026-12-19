@@ -28,6 +28,7 @@
 #include "gui/inputdevices/InputEvents.h"
 #include "model/PageListener.h"       // for PageListener
 #include "model/PageRef.h"            // for PageRef
+#include "model/ShapeTypes.h"         // for ShapeId
 #include "util/Range.h"               // for Range
 #include "util/Rectangle.h"           // for Rectangle
 #include "util/Util.h"                // for npos
@@ -217,6 +218,10 @@ public:  // event handler
     void clearHover(bool releasePdf = false);
     bool isConnectingTap() const;
 
+private:
+    /// Double-click with a select tool off the selection: activates the topmost element under (x, y)
+    void activateTopmostAt(const PositionInputData& pos, double x, double y, ToolType toolType);
+
 public:  // verbs for xoj::interaction::ElementInteraction::activate
     /// Opens (or moves the cursor of) the text editor at (x, y) in page coordinates
     void startText(double x, double y);
@@ -226,6 +231,12 @@ public:  // verbs for xoj::interaction::ElementInteraction::activate
     void editLatexOnRelease(const PositionInputData& pos);
     /// Opens the link editor when the button of this press is released
     void editLinkOnRelease();
+    /**
+     * Opens the label editor of a shape of this page, with the cursor at (x, y) in page coordinates. The shape is
+     * looked up on the page by address and id (`shape` is never dereferenced unless it is found there, so it may be
+     * a dangling pointer after the selection ended). Returns false if it is not on the page.
+     */
+    bool startShapeLabel(const Element* shape, ShapeId id, double x, double y);
 
     /**
      * This event fires after onButtonPressEvent and also

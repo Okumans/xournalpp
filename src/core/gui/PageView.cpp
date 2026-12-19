@@ -64,6 +64,7 @@
 #include "model/LinkDestination.h"                    // for LinkDestination
 #include "model/PageRef.h"                            // for PageRef
 #include "model/PageType.h"                           // for PageType
+#include "model/Shape.h"                              // for Shape
 #include "model/Stroke.h"                             // for Stroke
 #include "model/TexImage.h"                           // for TexImage
 #include "model/Text.h"                               // for Text
@@ -284,6 +285,45 @@ void XojPageView::startText(double x, double y) {
         this->xournal->getControl()->setStatusTextEditing(true);
     }
     this->xournal->getCursor()->setSmartSelectText(true);
+}
+
+bool XojPageView::startShapeLabel(const Element* shape, ShapeId id, double x, double y) {
+    Shape* target = nullptr;
+    {
+        std::shared_lock lock(*this->xournal->getControl()->getDocument());
+        for (auto* layer: this->page->getLayers()) {
+            for (const auto& e: layer->getElements()) {
+                // Compare the address first: `shape` may be dangling and is only dereferenced through the layer
+                if (e.get() == shape && e->getType() == ELEMENT_SHAPE && static_cast<Shape*>(e.get())->getId() == id) {
+                    target = static_cast<Shape*>(e.get());
+                    break;
+                }
+            }
+            if (target) {
+                break;
+            }
+        }
+    }
+    if (!target) {
+        return false;
+    }
+
+    if (this->selector) {
+        // The second press of the double-click started a rectangle or lasso: its release must not select anything
+        this->selector->getViewPool()->dispatchAndClear(xoj::view::SelectorView::DELETE_VIEWS_REQUEST,
+                                                        Range(0, 0, this->getWidth(), this->getHeight()));
+        this->selector.reset();
+    }
+    this->xournal->endTextAllPages(this);
+    this->xournal->getControl()->getSearchBar()->showSearchBar(false);
+    endText();
+    this->textEditor = std::make_unique<TextEditor>(xournal->getControl(), page, xournal->getWidget(), target, x, y);
+    this->overlayViews.emplace_back(std::make_unique<xoj::view::TextEditionView>(this->textEditor.get(), this));
+    // The editor placed the cursor with a synthetic press; this double-click is not a drag in the text
+    this->textEditor->mouseReleased();
+    this->xournal->getControl()->setStatusTextEditing(true);
+    this->xournal->getCursor()->setSmartSelectText(true);
+    return true;
 }
 
 std::shared_ptr<XojPdfPage> XojPageView::getHitTestPage() {
@@ -673,6 +713,15 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
                h->getToolType() == TOOL_PLAY_OBJECT || h->getToolType() == TOOL_SELECT_OBJECT ||
                h->getToolType() == TOOL_SELECT_PDF_TEXT_LINEAR || h->getToolType() == TOOL_SELECT_PDF_TEXT_RECT ||
                h->getToolType() == TOOL_SMART_SELECT) {
+        if (this->textEditor && h->getToolType() != TOOL_SMART_SELECT && isSelectToolType(h->getToolType())) {
+            // A shape label opened with a select tool: a press in it places the cursor, a press elsewhere commits
+            if (this->textEditor->isEventInEditor(x, y)) {
+                this->textEditor->mousePressed(x, y);
+                this->onButtonClickEvent(pos);
+                return true;
+            }
+            this->endText();
+        }
         if (h->getToolType() == TOOL_SMART_SELECT) {
             if (this->textEditor) {
                 if (this->textEditor->isEventInEditor(x, y)) {
@@ -824,6 +873,46 @@ void XojPageView::editLatexOnRelease(const PositionInputData& pos) {
 
 void XojPageView::editLinkOnRelease() { this->startEditingOnButtonRelease = true; }
 
+void XojPageView::activateTopmostAt(const PositionInputData& pos, double x, double y, ToolType toolType) {
+    // Outline hits first, topmost element first (what a click would pick, so a text box above a shape wins); then
+    // the topmost element whose inside holds the point (a hollow shape, the label of a line)
+    const double zoom = this->xournal->getZoom();
+    const Element* found = nullptr;
+    {
+        std::shared_lock lock(*this->xournal->getControl()->getDocument());
+        Layer* layer = this->page->getSelectedLayer();
+        if (!layer || !layer->isVisible()) {
+            return;
+        }
+        const auto& elements = layer->getElements();
+        const xoj::interaction::HitContext pick{zoom, toolType, xoj::interaction::HitPurpose::Pick};
+        for (auto it = elements.rbegin(); it != elements.rend() && !found; ++it) {
+            const Element& e = **it;
+            const auto hit = xoj::interaction::interactionFor(e).hitTest(e, x, y, pick);
+            if (hit.kind == xoj::interaction::HitKind::Outline) {
+                found = &e;
+            } else if (hit.occludes) {
+                break;
+            }
+        }
+        if (!found) {
+            const xoj::interaction::HitContext activate{zoom, toolType, xoj::interaction::HitPurpose::Activate};
+            for (auto it = elements.rbegin(); it != elements.rend(); ++it) {
+                const Element& e = **it;
+                if (xoj::interaction::interactionFor(e).hitTest(e, x, y, activate).kind ==
+                    xoj::interaction::HitKind::Interior) {
+                    found = &e;
+                    break;
+                }
+            }
+        }
+    }
+    if (found) {
+        xoj::interaction::interactionFor(*found).activate(
+                *found, xoj::interaction::ActivateContext{*this, pos, x, y, toolType});
+    }
+}
+
 auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool {
     // This method assumes that it is called after onButtonPressEvent but before
     // onButtonReleaseEvent
@@ -875,7 +964,13 @@ auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool
             // Enter editing mode on the selected object; what that means is up to the element's kind
             xoj::interaction::interactionFor(*found).activate(
                     *found, xoj::interaction::ActivateContext{*this, pos, x, y, toolType});
+        } else if (isSelectToolType(toolType)) {
+            activateTopmostAt(pos, x, y, toolType);
         }
+    } else if (hasNoModifiers && isSelectToolType(toolType)) {
+        // Nothing selected: the first click of a double-click on a hollow shape's inside selects nothing (owner
+        // decision), but the double-click still edits its label
+        activateTopmostAt(pos, x, y, toolType);
     } else if (toolType == TOOL_TEXT) {
         this->startText(x, y);
         this->textEditor->selectAtCursor(TextEditor::SelectType::WORD);
