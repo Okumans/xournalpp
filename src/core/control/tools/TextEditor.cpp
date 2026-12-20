@@ -19,14 +19,15 @@
 #include "control/actions/ActionDatabase.h"
 #include "control/settings/Settings.h"
 #include "gui/FlyingClickableIcon.h"
-#include "gui/XournalppCursor.h"  // for XournalppCursor
-#include "model/Document.h"       // for Document
-#include "model/Font.h"           // for XojFont
-#include "model/Layer.h"          // for Layer
-#include "model/Shape.h"          // for Shape
-#include "model/Text.h"           // for Text
-#include "model/TextAlignment.h"  // for TextAlignment
-#include "model/XojPage.h"        // for XojPage
+#include "gui/XournalppCursor.h"     // for XournalppCursor
+#include "model/Document.h"          // for Document
+#include "model/Font.h"              // for XojFont
+#include "model/Layer.h"             // for Layer
+#include "model/Shape.h"             // for Shape
+#include "model/ShapeLabelLayout.h"  // for sameLabel
+#include "model/Text.h"              // for Text
+#include "model/TextAlignment.h"     // for TextAlignment
+#include "model/XojPage.h"           // for XojPage
 #include "undo/DeleteUndoAction.h"
 #include "undo/InsertUndoAction.h"
 #include "undo/ShapeLabelUndoAction.h"
@@ -2167,18 +2168,6 @@ void TextEditor::initializeEditionAt(double x, double y) {
 }
 
 namespace {
-/// Whether two labels (nullptr = none) look and read the same. The wrap width and position are the shape's.
-bool sameLabel(const Text* a, const Text* b) {
-    if (!a || !b) {
-        return a == b;
-    }
-    return a->getText() == b->getText() && a->serializeStyleRuns() == b->serializeStyleRuns() &&
-           a->getFont().getName() == b->getFont().getName() && a->getFont().getSize() == b->getFont().getSize() &&
-           a->getColor() == b->getColor() &&
-           static_cast<TextAlignment::Value>(a->getAlign()) == static_cast<TextAlignment::Value>(b->getAlign()) &&
-           a->getJustify() == b->getJustify();
-}
-
 /// The layer of `page` holding `shape` (same address and id), or nullptr if the shape is not on the page anymore.
 /// `shape` is only compared, never dereferenced: it may have been freed.
 Layer* layerOf(const PageRef& page, const Shape* shape, ShapeId id) {
@@ -2274,7 +2263,7 @@ void TextEditor::finalizeLabelEdition() {
         shape->setLabelInEditing(false);
         range = Range(shape->getBoundingBox());
         // An unchanged label is not set again: setLabel would commit the grown height as the unfitted one
-        changed = !sameLabel(this->labelBefore.get(), newLabel.get());
+        changed = !xoj::shape::sameLabel(this->labelBefore.get(), newLabel.get());
         if (changed) {
             shape->setLabel(std::move(newLabel));
             range = range.unite(Range(shape->getBoundingBox()));

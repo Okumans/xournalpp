@@ -38,7 +38,7 @@ void setTextEditing(bool editing) {
 }
 
 void stepSize(GAction* fontAction, int direction) {
-    static constexpr std::array<int, 16> steps{6, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72};
+    const auto& steps = FONT_SIZE_STEPS;
     xoj::util::GVariantSPtr state(g_action_get_state(fontAction), xoj::util::adopt);
     const char* str = state ? g_variant_get_string(state.get(), nullptr) : nullptr;
     if (!str || !*str) {

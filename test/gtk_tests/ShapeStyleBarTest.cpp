@@ -6,6 +6,7 @@
  * @license GNU GPLv2 or later
  */
 
+#include <cstddef>     // for size_t
 #include <functional>  // for function
 #include <memory>      // for unique_ptr, make_unique
 #include <string>      // for string
@@ -20,9 +21,11 @@
 #include "control/shapestyle/ShapeStyleSource.h"
 #include "gui/shapestyle/ShapeStyleBar.h"
 #include "gui/toolbarMenubar/SizeDot.h"
+#include "gui/toolbarMenubar/SizeOrFontItem.h"
 #include "gui/toolbarMenubar/model/ColorPalette.h"
 #include "model/LineStyle.h"
 #include "model/ShapeTypes.h"
+#include "model/TextAlignment.h"
 #include "util/Color.h"
 
 #include "filesystem.h"
@@ -35,10 +38,14 @@ class FakeSource: public ShapeStyleSource {
 public:
     State st;
     int applyCount = 0;
+    ShapeStyleEdit lastEdit;
     std::function<void()> listener;
 
     State state() const override { return st; }
-    void apply(const ShapeStyleEdit&) override { ++applyCount; }
+    void apply(const ShapeStyleEdit& edit) override {
+        ++applyCount;
+        lastEdit = edit;
+    }
     void setStateListener(std::function<void()> cb) override { listener = std::move(cb); }
 };
 
@@ -70,6 +77,15 @@ ShapeStyleSource::State arrows(size_t key = 2) {
     s.corners.reset();
     s.startHead = ArrowHead::None;
     s.endHead = ArrowHead::Arrow;
+    return st;
+}
+
+ShapeStyleSource::State labelled(ShapeStyleSource::State st = rectangles()) {
+    ShapeStyleSummary& s = st.summary;
+    s.hasLabel = true;
+    s.labelSize = 18;
+    s.labelAlignment = TextAlignment::CENTER;
+    s.labelColor = Color(0xff00ff00U);
     return st;
 }
 
@@ -489,4 +505,253 @@ TEST_F(ShapeStyleBarTest, MenuEntryReturnsWhenAGroupComesBackBeforeTheNextLayout
     pump(100);
     EXPECT_FALSE(inRow(bar->groupWidget(StyleGroup::Order)));
     EXPECT_TRUE(gtk_widget_get_visible(bar->menuGroupWidget(StyleGroup::Order)));
+}
+
+namespace {
+std::string labelText(GtkWidget* w) {
+    auto* label = GTK_LABEL(findFirst(w, GTK_TYPE_LABEL));
+    return label ? gtk_label_get_text(label) : "";
+}
+
+void collectWithClass(GtkWidget* root, const char* cssClass, std::vector<GtkWidget*>& out) {
+    if (gtk_widget_has_css_class(root, cssClass)) {
+        out.push_back(root);
+    }
+    for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
+        collectWithClass(c, cssClass, out);
+    }
+}
+}  // namespace
+
+TEST_F(ShapeStyleBarTest, TextGroupShowsOnlyForLabelledSelections) {
+    setState(rectangles());
+    EXPECT_FALSE(groupVisible("text"));
+
+    setState(labelled());
+    EXPECT_TRUE(groupVisible("text"));
+    EXPECT_EQ(bar->groupWidget(StyleGroup::Text), findByName(GTK_WIDGET(slot), "shapeStyleGroup-text"));
+    // The group sits between Heads/Corners and Opacity in the row
+    GtkWidget* text = bar->groupWidget(StyleGroup::Text);
+    auto position = [this](GtkWidget* w) {
+        int i = 0;
+        for (GtkWidget* c = gtk_widget_get_first_child(findByName(GTK_WIDGET(slot), "shapeStyleRow")); c;
+             c = gtk_widget_get_next_sibling(c), ++i) {
+            if (c == w) {
+                return i;
+            }
+        }
+        return -1;
+    };
+    EXPECT_GE(position(bar->groupWidget(StyleGroup::Heads)), 0);
+    EXPECT_LT(position(bar->groupWidget(StyleGroup::Heads)), position(text));
+    EXPECT_LT(position(text), position(bar->groupWidget(StyleGroup::Opacity)));
+
+    // Never in Tool mode
+    auto tool = labelled();
+    tool.mode = RowMode::Tool;
+    tool.summary.hasLabel = false;
+    setState(tool);
+    EXPECT_FALSE(groupVisible("text"));
+    EXPECT_EQ(source.applyCount, 0);
+}
+
+TEST_F(ShapeStyleBarTest, TextGroupClosedShapesGetSizeAlignmentAndColour) {
+    setState(labelled());
+    GtkWidget* text = bar->groupWidget(StyleGroup::Text);
+    GtkWidget* size = findByName(text, "shapeStyleTextSize");
+    GtkWidget* align = findByName(text, "shapeStyleTextAlignment");
+    GtkWidget* color = findByName(text, "shapeStyleTextColor");
+    ASSERT_NE(size, nullptr);
+    ASSERT_NE(align, nullptr);
+    ASSERT_NE(color, nullptr);
+    EXPECT_TRUE(gtk_widget_get_visible(align));
+    EXPECT_TRUE(gtk_widget_get_visible(color));
+    EXPECT_EQ(labelText(size), "18");
+
+    // Every control has a tooltip and an accessible name
+    for (GtkWidget* w: {size, color}) {
+        EXPECT_NE(gtk_widget_get_tooltip_text(w), nullptr);
+    }
+    std::vector<GtkToggleButton*> toggles;
+    collectToggles(align, toggles);
+    ASSERT_EQ(toggles.size(), 3u);
+    for (size_t i = 0; i < toggles.size(); ++i) {
+        EXPECT_NE(gtk_widget_get_tooltip_text(GTK_WIDGET(toggles[i])), nullptr) << i;
+        EXPECT_EQ(gtk_toggle_button_get_active(toggles[i]), i == 1) << i;  // centre
+    }
+
+    // A caption names the group in the row
+    std::vector<GtkWidget*> captions;
+    collectWithClass(text, "caption", captions);
+    ASSERT_FALSE(captions.empty());
+    EXPECT_STREQ(gtk_label_get_text(GTK_LABEL(captions.front())), "Text");
+
+    // Mixed values show a dash and light no alignment
+    auto mixed = labelled();
+    mixed.summary.labelSize.reset();
+    mixed.summary.labelAlignment.reset();
+    mixed.summary.labelColor.reset();
+    setState(mixed);
+    EXPECT_EQ(labelText(size), "—");
+    for (auto* t: toggles) {
+        EXPECT_FALSE(gtk_toggle_button_get_active(t));
+    }
+    EXPECT_EQ(source.applyCount, 0);
+}
+
+TEST_F(ShapeStyleBarTest, TextGroupLinearShapesGetOnlyTheSize) {
+    auto st = labelled(arrows());
+    setState(st);
+    GtkWidget* text = bar->groupWidget(StyleGroup::Text);
+    EXPECT_TRUE(groupVisible("text"));
+    EXPECT_TRUE(gtk_widget_get_visible(findByName(text, "shapeStyleTextSize")));
+    EXPECT_FALSE(gtk_widget_get_visible(findByName(text, "shapeStyleTextAlignment")));
+    EXPECT_FALSE(gtk_widget_get_visible(findByName(text, "shapeStyleTextColor")));
+
+    // A mixed selection of closed and linear shapes is the same
+    auto mixed = labelled();
+    mixed.summary.allClosed = false;
+    setState(mixed);
+    EXPECT_FALSE(gtk_widget_get_visible(findByName(text, "shapeStyleTextColor")));
+    EXPECT_TRUE(gtk_widget_get_visible(findByName(text, "shapeStyleTextSize")));
+}
+
+TEST_F(ShapeStyleBarTest, TextSizeMenuListsTheFontSteps) {
+    auto st = labelled();
+    st.summary.labelSize = 24;
+    setState(st);
+    auto* button = GTK_MENU_BUTTON(findByName(bar->groupWidget(StyleGroup::Text), "shapeStyleTextSize"));
+    ASSERT_NE(button, nullptr);
+    gtk_menu_button_popup(button);
+    pump(100);
+    GtkWidget* popover = GTK_WIDGET(gtk_menu_button_get_popover(button));
+    std::vector<GtkWidget*> items;
+    collectWithClass(popover, "shape-style-item", items);
+    // The sizes the font size shortcuts step through, in that order
+    ASSERT_EQ(items.size(), xoj::font::FONT_SIZE_STEPS.size());
+    int selected = 0;
+    for (size_t i = 0; i < items.size(); ++i) {
+        EXPECT_EQ(labelText(items[i]), std::to_string(xoj::font::FONT_SIZE_STEPS[i])) << i;
+        EXPECT_NE(gtk_widget_get_tooltip_text(items[i]), nullptr) << i;
+        if (gtk_widget_has_css_class(items[i], "selected")) {
+            ++selected;
+            EXPECT_EQ(xoj::font::FONT_SIZE_STEPS[i], 24);
+        }
+    }
+    EXPECT_EQ(selected, 1);
+
+    // Picking one applies the size alone, and closes the menu
+    g_signal_emit_by_name(items[3], "clicked");  // 10
+    pump(50);
+    ASSERT_EQ(source.applyCount, 1);
+    ASSERT_TRUE(source.lastEdit.labelSize.has_value());
+    EXPECT_DOUBLE_EQ(*source.lastEdit.labelSize, 10);
+    EXPECT_FALSE(source.lastEdit.labelColor.has_value());
+    EXPECT_FALSE(source.lastEdit.color.has_value());
+    EXPECT_FALSE(gtk_widget_get_visible(popover));
+
+    // A size that is no step marks none
+    st.summary.labelSize = 15;
+    setState(st);
+    EXPECT_EQ(labelText(GTK_WIDGET(button)), "15");
+    items.clear();
+    collectWithClass(popover, "shape-style-item", items);
+    for (auto* i: items) {
+        EXPECT_FALSE(gtk_widget_has_css_class(i, "selected"));
+    }
+}
+
+TEST_F(ShapeStyleBarTest, TextAlignmentTogglesApplyTheAlignment) {
+    setState(labelled());
+    std::vector<GtkToggleButton*> toggles;
+    collectToggles(findByName(bar->groupWidget(StyleGroup::Text), "shapeStyleTextAlignment"), toggles);
+    ASSERT_EQ(toggles.size(), 3u);
+    gtk_toggle_button_set_active(toggles[2], true);
+    pump(50);
+    ASSERT_EQ(source.applyCount, 1);
+    ASSERT_TRUE(source.lastEdit.labelAlignment.has_value());
+    EXPECT_EQ(*source.lastEdit.labelAlignment, TextAlignment::RIGHT);
+    EXPECT_FALSE(source.lastEdit.labelSize.has_value());
+}
+
+TEST_F(ShapeStyleBarTest, TextColourPopoverIsTheStrokeSwatchesAndAppliesTheLabelColour) {
+    auto st = labelled();
+    st.summary.labelColor = palette->getColorAt(2).getColor();
+    st.summary.color = palette->getColorAt(0).getColor();
+    setState(st);
+    auto* button = GTK_MENU_BUTTON(findByName(bar->groupWidget(StyleGroup::Text), "shapeStyleTextColor"));
+    ASSERT_NE(button, nullptr);
+    gtk_menu_button_popup(button);
+    pump(100);
+    GtkWidget* popover = GTK_WIDGET(gtk_menu_button_get_popover(button));
+    auto* grid = GTK_GRID(findFirst(popover, GTK_TYPE_GRID));
+    ASSERT_NE(grid, nullptr);
+    EXPECT_EQ(gtk_widget_get_halign(GTK_WIDGET(grid)), GTK_ALIGN_CENTER);
+    EXPECT_EQ(findByName(popover, "shapeStyleNoFill"), nullptr);  // no None swatch
+    std::vector<GtkWidget*> swatches;
+    collectWithClass(popover, "shape-style-swatch", swatches);
+    ASSERT_EQ(swatches.size(), palette->size());
+    // The mark follows the label colour, not the stroke colour
+    int selected = 0;
+    for (size_t i = 0; i < swatches.size(); ++i) {
+        if (gtk_widget_has_css_class(swatches[i], "selected")) {
+            ++selected;
+            EXPECT_EQ(i, 2u);
+        }
+    }
+    EXPECT_EQ(selected, 1);
+
+    g_signal_emit_by_name(swatches[4], "clicked");
+    pump(50);
+    ASSERT_EQ(source.applyCount, 1);
+    ASSERT_TRUE(source.lastEdit.labelColor.has_value());
+    EXPECT_FALSE(source.lastEdit.color.has_value());
+    EXPECT_EQ(*source.lastEdit.labelColor,
+              Color(palette->getColorAt(4).getColor().red, palette->getColorAt(4).getColor().green,
+                    palette->getColorAt(4).getColor().blue, 0xff));
+}
+
+TEST_F(ShapeStyleBarTest, StrokeSwatchStillAppliesTheStrokeColourAlone) {
+    setState(labelled());
+    auto* button = GTK_MENU_BUTTON(findFirst(bar->groupWidget(StyleGroup::Stroke), GTK_TYPE_MENU_BUTTON));
+    ASSERT_NE(button, nullptr);
+    gtk_menu_button_popup(button);
+    pump(100);
+    std::vector<GtkWidget*> swatches;
+    collectWithClass(GTK_WIDGET(gtk_menu_button_get_popover(button)), "shape-style-swatch", swatches);
+    ASSERT_FALSE(swatches.empty());
+    g_signal_emit_by_name(swatches[1], "clicked");
+    pump(50);
+    ASSERT_EQ(source.applyCount, 1);
+    EXPECT_TRUE(source.lastEdit.color.has_value());
+    EXPECT_FALSE(source.lastEdit.labelColor.has_value());
+}
+
+TEST_F(ShapeStyleBarTest, TextGroupMovesIntoTheOverflowMenuBeforeOpacityAndOrder) {
+    setState(labelled());
+    GtkWidget* row = findByName(GTK_WIDGET(slot), "shapeStyleRow");
+    ASSERT_NE(row, nullptr);
+    allocateRow(row, 1400);
+    EXPECT_TRUE(inRow(bar->groupWidget(StyleGroup::Text)));
+    EXPECT_FALSE(gtk_widget_get_visible(bar->menuGroupWidget(StyleGroup::Text)));
+
+    allocateRow(row, 320);
+    EXPECT_TRUE(inRow(bar->moreButton()));
+    EXPECT_FALSE(inRow(bar->groupWidget(StyleGroup::Text)));
+    GtkWidget* entry = bar->menuGroupWidget(StyleGroup::Text);
+    ASSERT_NE(entry, nullptr);
+    EXPECT_TRUE(gtk_widget_get_visible(entry));
+    // The menu entry builds the same controls
+    EXPECT_NE(findByName(entry, "shapeStyleTextSize"), nullptr);
+    EXPECT_NE(findByName(entry, "shapeStyleTextAlignment"), nullptr);
+    EXPECT_NE(findByName(entry, "shapeStyleTextColor"), nullptr);
+    EXPECT_EQ(labelText(findByName(entry, "shapeStyleTextSize")), "18");
+
+    // Opacity and Order collapse before Text; between a wide and a narrow row Text is the one that stays longer
+    allocateRow(row, 1100);
+    if (!inRow(bar->groupWidget(StyleGroup::Text))) {
+        EXPECT_FALSE(inRow(bar->groupWidget(StyleGroup::Opacity)));
+        EXPECT_FALSE(inRow(bar->groupWidget(StyleGroup::Order)));
+    }
+    EXPECT_EQ(source.applyCount, 0);
 }

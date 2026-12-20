@@ -33,17 +33,21 @@ auto ShapeLabelUndoAction::geometryOf(const Shape& shape) -> Geometry {
     return {shape.getFrame(), shape.getUnfittedHeight()};
 }
 
+void ShapeLabelUndoAction::put(Shape& shape, const Text* label, const Geometry& geometry) {
+    // setLabel grows the box and commits the unfitted height: restoreFrame then puts back exactly what was there
+    // (a setFrame would take the grown height as the unfitted one, and a later scale undo would overshoot)
+    shape.setLabel(label ? label->cloneText() : nullptr);
+    if (shape.isClosed()) {
+        shape.restoreFrame(geometry.frame, geometry.unfittedHeight);
+    }
+}
+
 auto ShapeLabelUndoAction::apply(Control* control, const Text* label, const Geometry& geometry, bool undone) -> bool {
     Range range;
     {
         std::unique_lock<Document> lock(*control->getDocument());
         range = Range(shape->getBoundingBox());
-        // setLabel grows the box and commits the unfitted height: restoreFrame then puts back exactly what was there
-        // (a setFrame would take the grown height as the unfitted one, and a later scale undo would overshoot)
-        shape->setLabel(label ? label->cloneText() : nullptr);
-        if (shape->isClosed()) {
-            shape->restoreFrame(geometry.frame, geometry.unfittedHeight);
-        }
+        put(*shape, label, geometry);
         range = range.unite(Range(shape->getBoundingBox()));
     }
     this->page->fireRangeChanged(range);

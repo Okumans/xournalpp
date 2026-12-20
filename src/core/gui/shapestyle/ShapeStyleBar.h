@@ -101,6 +101,7 @@ private:
     GtkWidget* buildLineStyle();
     GtkWidget* buildCorners();
     GtkWidget* buildHeads();
+    GtkWidget* buildText();
     GtkWidget* buildOpacity();
     GtkWidget* buildOrder();
 
@@ -122,7 +123,13 @@ private:
     void onClicked(GtkWidget* button, std::function<void()> fn);
     void onToggledOn(GtkWidget* toggle, std::function<void()> fn);
     void apply(const ShapeStyleEdit& edit);
-    void chooseCustomColor(GtkWidget* parent);
+    /**
+     * A menu button showing a colour (a dot, or "—" where the shapes differ). Its popover holds the palette swatches
+     * and a "Custom…" entry; a pick applies `edit(color)`. Shared by the Stroke and the Text group.
+     */
+    GtkWidget* newColorButton(const char* tooltip, std::function<std::optional<Color>(const State&)> current,
+                              std::function<ShapeStyleEdit(Color)> edit);
+    void chooseCustomColor(GtkWidget* parent, std::optional<Color> initial, std::function<ShapeStyleEdit(Color)> edit);
 
     GtkRevealer* revealer;
     GtkBox* slot;

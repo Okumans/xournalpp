@@ -3,8 +3,10 @@
 #include <algorithm>  // for clamp
 #include <cmath>      // for abs, isfinite
 
-#include "control/ToolEnums.h"  // for ToolSize
-#include "model/Shape.h"        // for Shape
+#include "control/ToolEnums.h"       // for ToolSize
+#include "model/Shape.h"             // for Shape
+#include "model/ShapeLabelLayout.h"  // for MAX_LABEL_FONT_SIZE
+#include "model/Text.h"              // for Text
 
 namespace xoj::shapestyle {
 
@@ -45,6 +47,28 @@ ShapeLook applyEdit(ShapeKind kind, ShapeLook look, const ShapeStyleEdit& edit) 
     return look;
 }
 
+void applyLabelEdit(ShapeKind kind, Text& label, const ShapeStyleEdit& edit) {
+    const size_t end = label.getText().size();
+    if (edit.labelSize && std::isfinite(*edit.labelSize) && *edit.labelSize > 0) {
+        const double size = std::min(*edit.labelSize, xoj::shape::MAX_LABEL_FONT_SIZE);
+        // The base font first: a run that then has the base font and nothing else is dropped
+        label.setFont(Text::withSize(label.getFont(), size));
+        label.setFontSize(0, end, size);
+    }
+    if (isClosedKind(kind)) {
+        if (edit.labelAlignment) {
+            label.setAlignment(*edit.labelAlignment);
+        }
+        if (edit.labelColor) {
+            Color c = *edit.labelColor;
+            c.alpha = 0xff;
+            // The base colour first: a run with that colour is made inherit
+            label.setColor(c);
+            label.setColorRange(0, end, c);
+        }
+    }
+}
+
 /// The value of `get` over all shapes, or nullopt if they differ
 template <class Get>
 static auto uniform(const std::vector<const Shape*>& shapes, Get get) -> Mixed<decltype(get(*shapes.front()))> {
@@ -77,6 +101,17 @@ ShapeStyleSummary summarize(const std::vector<const Shape*>& shapes) {
     s.startHead = uniform(shapes, [](const Shape& p) { return p.getStyle().startHead; });
     s.endHead = uniform(shapes, [](const Shape& p) { return p.getStyle().endHead; });
     s.opacity = uniform(shapes, [](const Shape& p) { return p.getStyle().opacity; });
+    s.hasLabel = std::all_of(shapes.begin(), shapes.end(), [](const Shape* p) { return p->getLabel() != nullptr; });
+    if (s.hasLabel) {
+        s.labelSize = uniform(shapes, [](const Shape& p) { return p.getLabel()->getFontSize(); });
+        s.labelAlignment = uniform(
+                shapes, [](const Shape& p) { return static_cast<TextAlignment::Value>(p.getLabel()->getAlign()); });
+        s.labelColor = uniform(shapes, [](const Shape& p) {
+            Color c = p.getLabel()->getColor();
+            c.alpha = 0xff;
+            return c;
+        });
+    }
     return s;
 }
 
@@ -96,6 +131,9 @@ std::vector<StyleGroup> visibleGroups(RowMode mode, const ShapeStyleSummary& s) 
     }
     if (s.allLinear) {
         groups.push_back(StyleGroup::Heads);
+    }
+    if (mode == RowMode::Selection && s.hasLabel) {
+        groups.push_back(StyleGroup::Text);
     }
     groups.push_back(StyleGroup::Opacity);
     if (mode == RowMode::Selection) {

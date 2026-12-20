@@ -44,6 +44,11 @@ public:
     /// Reads the frame and unfitted height of a closed shape (a linear shape has no frame: both stay default)
     static Geometry geometryOf(const Shape& shape);
 
+    /// Puts a label (nullptr = none) on the shape, then the exact frame and unfitted height. Under the document lock.
+    /// Setting the label grows the frame and commits its height as the unfitted one: restoring both afterwards is what
+    /// keeps a later scale undo exact. Never call Shape::setFrame for this.
+    static void put(Shape& shape, const Text* label, const Geometry& geometry);
+
 private:
     bool apply(Control* control, const Text* label, const Geometry& geometry, bool undone);
 

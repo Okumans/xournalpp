@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <array>   // for array
 #include <memory>  // for unique_ptr
 #include <string>  // for string
 
@@ -20,6 +21,8 @@
 class ActionDatabase;
 
 namespace xoj::font {
+/// The common font sizes (pt) that the size shortcuts step through, and the style row's label size menu lists
+inline constexpr std::array<int, 16> FONT_SIZE_STEPS{6, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72};
 /// Steps the size of the font held by `fontAction` (Action::FONT) to the next common size up or down.
 void stepSize(GAction* fontAction, int direction);
 /// A text box is being edited (also from Smart Select, which stays the active tool): show the font control.

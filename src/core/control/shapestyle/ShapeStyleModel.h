@@ -14,12 +14,14 @@
 #include <optional>  // for optional
 #include <vector>    // for vector
 
-#include "control/Tool.h"      // for Tool
-#include "model/LineStyle.h"   // for LineStyle
-#include "model/ShapeTypes.h"  // for ShapeKind, ShapeStyle, ShapeCorners, ArrowHead
-#include "util/Color.h"        // for Color
+#include "control/Tool.h"         // for Tool
+#include "model/LineStyle.h"      // for LineStyle
+#include "model/ShapeTypes.h"     // for ShapeKind, ShapeStyle, ShapeCorners, ArrowHead
+#include "model/TextAlignment.h"  // for TextAlignment
+#include "util/Color.h"           // for Color
 
 class Shape;
+class Text;
 
 namespace xoj::shapestyle {
 
@@ -50,10 +52,26 @@ struct ShapeStyleEdit {
     std::optional<ArrowHead> endHead;
     /// Clamped to [0, 1]
     std::optional<double> opacity;
+    /// The label's font size in points (a label only; the whole label, style runs included)
+    std::optional<double> labelSize;
+    /// Ignored unless the kind is closed (a linear shape's label is always centred)
+    std::optional<TextAlignment::Value> labelAlignment;
+    /// The label's colour, independent of the stroke colour; its alpha is forced to 255. Ignored unless the kind is
+    /// closed.
+    std::optional<Color> labelColor;
+
+    /// Whether the edit changes a label (the rest of the edit then needs no label)
+    bool touchesLabel() const { return labelSize || labelAlignment || labelColor; }
 };
 
 /// Applies the edit to the look of a shape of the given kind. Fields that do not apply to the kind are skipped.
+/// The label fields are not part of the look: see applyLabelEdit.
 ShapeLook applyEdit(ShapeKind kind, ShapeLook look, const ShapeStyleEdit& edit);
+
+/// Applies the label fields of the edit to a label (a copy: the shape's own label is replaced through
+/// Shape::setLabel). Fields that do not apply to the kind are skipped. A size or colour edit covers the whole text,
+/// style runs included.
+void applyLabelEdit(ShapeKind kind, Text& label, const ShapeStyleEdit& edit);
 
 /// nullopt = the shapes differ
 template <class T>
@@ -74,6 +92,12 @@ struct ShapeStyleSummary {
     Mixed<ArrowHead> startHead;
     Mixed<ArrowHead> endHead;
     Mixed<double> opacity;
+    /// Every shape has a label (and there is at least one shape). Only then the Text group applies. The values below
+    /// are those of the labels' base font, colour and alignment, and are empty otherwise.
+    bool hasLabel = false;
+    Mixed<double> labelSize;
+    Mixed<TextAlignment::Value> labelAlignment;
+    Mixed<Color> labelColor;
 };
 
 /// Count 0 gives every Mixed empty and every flag false
@@ -81,7 +105,7 @@ ShapeStyleSummary summarize(const std::vector<const Shape*>& shapes);
 
 /// Declaration order is the display order, and the priority order: the last groups collapse into the overflow menu
 /// first. Add new groups before STYLE_GROUP_COUNT is updated, and in the position they take in the row.
-enum class StyleGroup { Stroke, Fill, Width, LineStyle, Corners, Heads, Opacity, Order };
+enum class StyleGroup { Stroke, Fill, Width, LineStyle, Corners, Heads, Text, Opacity, Order };
 
 /// The number of groups: size every per-group array from it
 constexpr size_t STYLE_GROUP_COUNT = static_cast<size_t>(StyleGroup::Order) + 1;

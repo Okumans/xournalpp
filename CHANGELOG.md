@@ -48,6 +48,23 @@ Changes of the Okumans/xournalpp fork:
   The legacy export and `.xoj` export write it as a plain text box at the label
   position. Format version 6 has no text rotation, so a label of a rotated shape
   is exported upright. Search finds words in labels
+* Shapes can carry a text label. With a select tool, double-click a shape (on
+  its outline, or in the empty inside of a hollow one) and type. `Esc` or a
+  click outside ends the edit and an empty text removes the label. The label
+  is centred, a box that is too small grows to fit it, and one undo step
+  restores both the text and the box. The line of an arrow or line is cut
+  around its label
+* The style row has a Text group for labelled shapes: the label size (a menu of
+  the common font sizes), the alignment and the colour for closed shapes, and
+  the size for lines and arrows. The label colour is independent of the stroke
+  colour, and one undo step covers all selected shapes. While a label is being
+  typed the group is hidden
+* The stroke width buttons of the header are now one button that opens the five
+  sizes in a popover, and the Width group of the style row shows the same five
+  circles. The fill menu has "None" as its first swatch
+* Shapes are easier to click: their outline takes clicks within 6 screen pixels
+  of the stroke, at any zoom. The empty inside of a hollow shape stays
+  click-through, so it still selects what is behind it
 * The eraser deletes a whole shape instead of cutting it into strokes
 * Breaking: the pen and highlighter no longer have the rectangle, ellipse,
   arrow, double arrow and ruler drawing modes. Use the Shape tool instead.

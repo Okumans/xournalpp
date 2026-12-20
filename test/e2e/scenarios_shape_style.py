@@ -20,19 +20,28 @@ SEP_BAND = (68, 80)          # the group separators cross this band
 
 # x offset of each control from the separator left of its group (the first group: from the separator right of it)
 OFFSETS: dict[str, int] = {
-    "stroke": -34, "fill": 80, "width_very_fine": 59, "width_fine": 82, "width_medium": 105, "width_thick": 128, "width_very_thick": 151, "solid": 28, "dashed": 57, "dotted": 86,
-    "sharp": 24, "round": 45, "start": 85, "end": 143, "tool_head": 85, "opacity": 100, "front": 28, "back": 58,
+    "stroke": -34, "fill": 80,
+    "width_very_fine": 59, "width_fine": 82, "width_medium": 105, "width_thick": 128, "width_very_thick": 151,
+    "solid": 28, "dashed": 57, "dotted": 86, "sharp": 24, "round": 45,
+    "start": 85, "end": 143, "tool_head": 85,
+    "text_size": 70, "align_left": 113, "align_center": 142, "align_right": 171, "text_color": 210,
+    "opacity": 100, "front": 28, "back": 58,
 }
 CONTROL_GROUP: dict[str, str] = {
-    "stroke": "stroke", "fill": "fill", "width_very_fine": "width", "width_fine": "width", "width_medium": "width", "width_thick": "width",
+    "stroke": "stroke", "fill": "fill",
+    "width_very_fine": "width", "width_fine": "width", "width_medium": "width", "width_thick": "width",
     "width_very_thick": "width",
     "solid": "lineStyle", "dashed": "lineStyle", "dotted": "lineStyle", "sharp": "corners", "round": "corners",
-    "start": "heads", "end": "heads", "tool_head": "heads", "opacity": "opacity", "front": "order", "back": "order",
+    "start": "heads", "end": "heads", "tool_head": "heads",
+    "text_size": "text", "align_left": "text", "align_center": "text", "align_right": "text", "text_color": "text",
+    "opacity": "opacity", "front": "order", "back": "order",
 }
 
 # The visible groups per context
 CLOSED = ("stroke", "fill", "width", "lineStyle", "corners", "opacity", "order")
 LINEAR = ("stroke", "width", "lineStyle", "heads", "opacity", "order")
+CLOSED_LABELLED = ("stroke", "fill", "width", "lineStyle", "corners", "text", "opacity", "order")
+LINEAR_LABELLED = ("stroke", "width", "lineStyle", "heads", "text", "opacity", "order")
 MIXED = ("stroke", "width", "lineStyle", "opacity", "order")
 TOOL_CLOSED = ("stroke", "fill", "width", "lineStyle", "corners", "opacity")
 TOOL_LINEAR = ("stroke", "width", "lineStyle", "heads", "opacity")
@@ -397,6 +406,139 @@ def opacity_drag_one_undo(t: T) -> None:
     u = only_shape(t, undo(t))
     t.check(u is not None and "opacity" not in u.attrs, "one Ctrl+Z restores 100 %: the drag was one undo step",
             str(u.attrs if u else None))
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# The Text group (labelled shapes)
+# ----------------------------------------------------------------------------------------------------------------
+# Popovers of the Text group, relative to the centre of the control that opened them
+SIZE_DX0, SIZE_DX, SIZE_COLS = -46, 27, 4
+SIZE_Y0, SIZE_DY = 125, 32
+FONT_STEPS = (6, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72)
+RED = "#ff0000ff"
+
+
+def label_shape(t: T, x: float, y: float, text: str = "Hi") -> None:
+    """Double-click the shape's centre with Smart Select and type its label."""
+    t.tool("select")
+    t.park_pointer()
+    relocate(t)
+    t.click(*t.pt(x, y), count=2)
+    t.settle(timeout=2, quiet=0.25)
+    t.type(text)
+    t.settle(timeout=2, quiet=0.25)
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.25)
+
+
+def pick_text_swatch(t: T, groups: Sequence[str], color: str) -> None:
+    bx, _ = open_popover(t, groups, "text_color")
+    i = COLORS.index(color)
+    # The same popover as Stroke's
+    x0, y0 = SWATCH_DX0["stroke"], SWATCH_Y0["stroke"]
+    t.click(bx + x0 + SWATCH_DX * (i % SWATCH_COLS), y0 + SWATCH_DY * (i // SWATCH_COLS))
+    t.settle(timeout=2, quiet=0.2)
+    t.park_pointer()
+
+
+def pick_text_size(t: T, groups: Sequence[str], size: int) -> None:
+    bx, _ = open_popover(t, groups, "text_size")
+    i = FONT_STEPS.index(size)
+    t.click(bx + SIZE_DX0 + SIZE_DX * (i % SIZE_COLS), SIZE_Y0 + SIZE_DY * (i // SIZE_COLS))
+    t.settle(timeout=2, quiet=0.2)
+    t.park_pointer()
+
+
+@scenario("shapestyle.label_size_and_colour", "shapestyle")
+def label_size_and_colour(t: T) -> None:
+    """A labelled rectangle shows the Text group between Corners and Opacity. The size menu, the alignment toggles
+    and the colour popover edit the label (not the stroke), a size that does not fit grows the box, and each edit is
+    one Ctrl+Z."""
+    t.start()
+    draw_shape(t, "r", [(300, 200), (440, 230)])
+    label_shape(t, 370, 215)
+    before = only_shape(t, saved(t))
+    if not before:
+        return
+    t.check(before.label == "Hi", "the rectangle has a label", str(before.label))
+    select_object(t, 370, 200)
+    t.check(row_visible(t), "the rectangle is selected and the row is shown")
+    t.check(len(separators(t.frame())) == len(CLOSED_LABELLED) - 1, "with the Text group between Corners and Opacity",
+            str(separators(t.frame())))
+    t.snap("text-group")
+
+    bx, _ = open_popover(t, CLOSED_LABELLED, "text_color")
+    t.snap("text-colour-popover")
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.2)
+    open_popover(t, CLOSED_LABELLED, "text_size")
+    t.snap("text-size-popover")
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.2)
+
+    # Colour: the label turns red, the stroke stays
+    pick_text_swatch(t, CLOSED_LABELLED, "red")
+    s = only_shape(t, saved(t))
+    if not s:
+        return
+    t.check(s.label_attrs.get("color", "").lower() == RED, "Text colour: the label is red", str(s.label_attrs))
+    t.check(s.color.lower() == before.color.lower(), "... and the stroke colour is unchanged",
+            f"{before.color} -> {s.color}")
+    t.check(s.label == "Hi" and abs(s.h - before.h) < 0.01, "... the box is unchanged", f"h {before.h} -> {s.h}")
+
+    # Size: 36 pt does not fit the 30 pt box, which grows about its centre
+    select_object(t, 370, 200)
+    pick_text_size(t, CLOSED_LABELLED, 36)
+    s = only_shape(t, saved(t))
+    if not s:
+        return
+    t.check(s.label_attrs.get("size") in ("36", "36.0"), "Text size: 36", str(s.label_attrs))
+    t.check(s.h > before.h + 10, "the box grew to fit the label", f"h {before.h} -> {s.h}")
+    t.check(abs(s.y - before.y) < 0.5, "... about its centre", f"y {before.y} -> {s.y}")
+    grown = s
+
+    # One Ctrl+Z puts back the size and the frame
+    u = only_shape(t, undo(t))
+    t.check(u is not None and u.label_attrs.get("size") in ("12", "12.0") and abs(u.h - before.h) < 0.01,
+            "one Ctrl+Z restores the size and the box height", str(u and (u.label_attrs, u.h)))
+    t.combo("ctrl+shift+z")
+    t.settle(timeout=2, quiet=0.2)
+    r = only_shape(t, saved(t))
+    t.check(r is not None and abs(r.h - grown.h) < 0.01 and r.label_attrs.get("size") in ("36", "36.0"),
+            "Ctrl+Shift+Z brings both back", str(r and (r.label_attrs, r.h)))
+
+    # Alignment (the box is taller now)
+    select_object(t, 370, grown.y - grown.h / 2)
+    press(t, CLOSED_LABELLED, "align_left")
+    s = only_shape(t, saved(t))
+    t.check(s is not None and s.label_attrs.get("align") == "left", "Text alignment: left",
+            str(s and s.label_attrs))
+    u = only_shape(t, undo(t))
+    t.check(u is not None and "align" not in u.label_attrs, "one Ctrl+Z restores the centred label",
+            str(u and u.label_attrs))
+
+
+@scenario("shapestyle.label_text_on_arrow", "shapestyle")
+def label_text_on_arrow(t: T) -> None:
+    """A labelled arrow has the Text group too, with the size only (its label is always centred and keeps its colour);
+    a rectangle and an arrow with labels show the same size-only group."""
+    t.start()
+    draw_shape(t, "a", ARROW_PTS)
+    label_shape(t, 400, 390, "go")
+    select_object(t, 400, 390)
+    t.check(row_visible(t), "the arrow is selected and the row is shown")
+    t.check(len(separators(t.frame())) == len(LINEAR_LABELLED) - 1, "with the Text group after Heads",
+            str(separators(t.frame())))
+    t.snap("arrow-text-group")
+    seps = separators(t.frame())
+    # The group is narrower than a rectangle's: nothing else in it to the right of the size button
+    t.check(len(seps) == 6 and seps[5] - seps[4] < 190, "the Text group holds the size button only",
+            f"Text group {seps[5] - seps[4] if len(seps) == 6 else '?'} px")
+    pick_text_size(t, LINEAR_LABELLED, 24)
+    s = only_shape(t, saved(t))
+    t.check(s is not None and s.label == "go" and s.label_attrs.get("size") in ("24", "24.0"), "Text size: 24",
+            str(s and s.label_attrs))
+    t.check(s is not None and "align" not in s.label_attrs, "the label stays centred", str(s and s.label_attrs))
 
 
 @scenario("shapestyle.gallery_dark", "shapestyle")

@@ -1,12 +1,13 @@
 #include "ShapeStyleBar.h"
 
 #include <algorithm>  // for find, max
-#include <cmath>      // for lround, round
+#include <cmath>      // for abs, lround, round
 #include <cstdint>    // for uint8_t, uint32_t
 #include <iterator>   // for size
 #include <memory>     // for make_shared, make_unique
 #include <string>     // for string, to_string
-#include <utility>    // for move
+#include <utility>    // for move, pair
+#include <vector>     // for vector
 
 #include <gio/gio.h>  // for GCancellable
 
@@ -14,6 +15,7 @@
 #include "gui/shapestyle/ShapeStylePreview.h"       // for newCorners, newHead, newNoFill
 #include "gui/shapestyle/StyleRowBox.h"             // for XojStyleRowBox
 #include "gui/toolbarMenubar/SizeDot.h"             // for newSizeDot, toolSizeName
+#include "gui/toolbarMenubar/SizeOrFontItem.h"      // for FONT_SIZE_STEPS
 #include "gui/toolbarMenubar/icon/ColorIcon.h"      // for newGtkImage
 #include "gui/toolbarMenubar/model/ColorPalette.h"  // for Palette
 #include "model/LineStyle.h"                        // for LineStyle
@@ -32,7 +34,8 @@ constexpr int SWATCH_COLUMNS = 5;
 constexpr const char* MIXED = "—";
 
 /// In StyleGroup order (the display order). The size is deduced: a group added to the enum fails the assertion.
-constexpr const char* GROUP_NAMES[] = {"stroke", "fill", "width", "lineStyle", "corners", "heads", "opacity", "order"};
+constexpr const char* GROUP_NAMES[] = {"stroke", "fill", "width",   "lineStyle", "corners",
+                                       "heads",  "text", "opacity", "order"};
 static_assert(std::size(GROUP_NAMES) == STYLE_GROUP_COUNT, "GROUP_NAMES must name every StyleGroup, in order");
 /// The overflow masks hold one bit per group
 static_assert(STYLE_GROUP_COUNT <= 32, "the overflow and visibility masks are 32 bits");
@@ -54,6 +57,8 @@ const char* groupTitle(StyleGroup g) {
             return _("Corners");
         case StyleGroup::Heads:
             return _("Heads");
+        case StyleGroup::Text:
+            return _("Text");
         case StyleGroup::Opacity:
             return _("Opacity");
         case StyleGroup::Order:
@@ -537,6 +542,9 @@ GtkWidget* ShapeStyleBar::buildGroup(StyleGroup group, Placement placement) {
         case StyleGroup::Heads:
             w = buildHeads();
             break;
+        case StyleGroup::Text:
+            w = buildText();
+            break;
         case StyleGroup::Opacity:
             w = buildOpacity();
             break;
@@ -639,12 +647,10 @@ void ShapeStyleBar::refresh() {
 // Groups
 // ---------------------------------------------------------------------------------------------------------------------
 
-GtkWidget* ShapeStyleBar::buildStroke() {
-    GtkWidget* group = hbox(4);
-    addCaption(group, _("Stroke"));
-
+GtkWidget* ShapeStyleBar::newColorButton(const char* tooltip, std::function<std::optional<Color>(const State&)> current,
+                                         std::function<ShapeStyleEdit(Color)> edit) {
     GtkWidget* content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    SwatchGrid* grid = newSwatchGrid([](const State& st) { return st.summary.color; }, nullptr);
+    SwatchGrid* grid = newSwatchGrid(current, nullptr);
     gtk_box_append(GTK_BOX(content), GTK_WIDGET(grid->grid));
     GtkWidget* custom = gtk_button_new_with_label(_("Custom…"));
     gtk_widget_add_css_class(custom, "flat");
@@ -654,25 +660,24 @@ GtkWidget* ShapeStyleBar::buildStroke() {
 
     GtkStack* value = newValueStack();
     GtkWidget* popover = nullptr;
-    GtkWidget* button = newMenuButton(content, _("Stroke colour"), &popover);
+    GtkWidget* button = newMenuButton(content, tooltip, &popover);
     gtk_menu_button_set_child(GTK_MENU_BUTTON(button), GTK_WIDGET(value));
-    gtk_box_append(GTK_BOX(group), button);
 
-    grid->picked = [this, popover](Color c) {
+    grid->picked = [this, popover, edit](Color c) {
         gtk_popover_popdown(GTK_POPOVER(popover));
-        apply(ShapeStyleEdit{.color = c});
+        apply(edit(c));
     };
-    onClicked(custom, [this, popover, button]() {
+    onClicked(custom, [this, popover, button, current, edit]() {
         gtk_popover_popdown(GTK_POPOVER(popover));
-        chooseCustomColor(button);
+        chooseCustomColor(button, current(last), edit);
     });
     g_signal_connect(popover, "show",
                      G_CALLBACK(+[](GtkWidget*, gpointer d) { static_cast<SwatchGrid*>(d)->rebuild(); }), grid);
 
     // The dot shows the colour; it is recreated only when the colour changes
     auto shownColor = std::make_shared<std::optional<Color>>();
-    syncers.emplace_back([value, shownColor](const State& st) {
-        const std::optional<Color> c = st.summary.color;
+    syncers.emplace_back([value, shownColor, current](const State& st) {
+        const std::optional<Color> c = current(st);
         if (!c) {
             gtk_stack_set_visible_child_name(value, "mixed");
             return;
@@ -686,6 +691,15 @@ GtkWidget* ShapeStyleBar::buildStroke() {
         }
         gtk_stack_set_visible_child_name(value, "dot");
     });
+    return button;
+}
+
+GtkWidget* ShapeStyleBar::buildStroke() {
+    GtkWidget* group = hbox(4);
+    addCaption(group, _("Stroke"));
+    gtk_box_append(GTK_BOX(group), newColorButton(
+                                           _("Stroke colour"), [](const State& st) { return st.summary.color; },
+                                           [](Color c) { return ShapeStyleEdit{.color = c}; }));
     return group;
 }
 
@@ -995,6 +1009,92 @@ GtkWidget* ShapeStyleBar::buildHeads() {
     return group;
 }
 
+GtkWidget* ShapeStyleBar::buildText() {
+    // The label's text: its size for every shape; closed shapes add the alignment and the colour (a linear shape's
+    // label is always centred and keeps its colour)
+    GtkWidget* group = hbox(4);
+    addCaption(group, _("Text"));
+
+    // The size: a menu of the common font sizes, the ones the size shortcuts step through
+    GtkWidget* sizeList = gtk_grid_new();
+    gtk_grid_set_row_spacing(GTK_GRID(sizeList), 2);
+    gtk_grid_set_column_spacing(GTK_GRID(sizeList), 2);
+    gtk_widget_set_halign(sizeList, GTK_ALIGN_CENTER);
+    GtkWidget* sizePopover = nullptr;
+    GtkWidget* sizeButton = newMenuButton(sizeList, _("Label size"), &sizePopover);
+    gtk_widget_set_name(sizeButton, "shapeStyleTextSize");
+    GtkWidget* sizeValue = gtk_label_new("");
+    gtk_widget_add_css_class(sizeValue, "numeric");
+    gtk_label_set_width_chars(GTK_LABEL(sizeValue), 3);
+    gtk_label_set_xalign(GTK_LABEL(sizeValue), 1);
+    gtk_menu_button_set_child(GTK_MENU_BUTTON(sizeButton), sizeValue);
+    gtk_box_append(GTK_BOX(group), sizeButton);
+
+    auto items = std::make_shared<std::vector<std::pair<GtkWidget*, int>>>();
+    constexpr int SIZE_COLUMNS = 4;
+    int position = 0;
+    for (const int size: xoj::font::FONT_SIZE_STEPS) {
+        GtkWidget* item = gtk_button_new_with_label(std::to_string(size).c_str());
+        gtk_widget_add_css_class(item, "flat");
+        gtk_widget_add_css_class(item, "shape-style-item");
+        gtk_widget_set_focus_on_click(item, false);
+        const std::string name = FS(_F("{1} pt") % size);
+        gtk_widget_set_tooltip_text(item, name.c_str());
+        setAccessibleLabel(item, name.c_str());
+        gtk_grid_attach(GTK_GRID(sizeList), item, position % SIZE_COLUMNS, position / SIZE_COLUMNS, 1, 1);
+        ++position;
+        onClicked(item, [this, sizePopover, size]() {
+            gtk_popover_popdown(GTK_POPOVER(sizePopover));
+            apply(ShapeStyleEdit{.labelSize = static_cast<double>(size)});
+        });
+        items->emplace_back(item, size);
+    }
+
+    // The alignment (closed shapes)
+    auto align = [](TextAlignment::Value a, const char* icon, const char* tooltip) {
+        return ToggleSpec{gtk_image_new_from_icon_name(icon), tooltip,
+                          [a](const State& st) { return st.summary.labelAlignment && *st.summary.labelAlignment == a; },
+                          [a](const State&) { return ShapeStyleEdit{.labelAlignment = a}; }};
+    };
+    std::vector<ToggleSpec> alignments;
+    alignments.push_back(align(TextAlignment::LEFT, "format-justify-left", _("Align text to the left")));
+    alignments.push_back(align(TextAlignment::CENTER, "format-justify-center", _("Center text")));
+    alignments.push_back(align(TextAlignment::RIGHT, "format-justify-right", _("Align text to the right")));
+    GtkWidget* alignBox = buildToggles(std::move(alignments));
+    gtk_widget_set_name(alignBox, "shapeStyleTextAlignment");
+    gtk_box_append(GTK_BOX(group), alignBox);
+
+    // The colour (closed shapes): the same swatches as the stroke, but the label has a colour of its own
+    GtkWidget* colorButton = newColorButton(
+            _("Text colour"), [](const State& st) { return st.summary.labelColor; },
+            [](Color c) { return ShapeStyleEdit{.labelColor = c}; });
+    gtk_widget_set_name(colorButton, "shapeStyleTextColor");
+    gtk_box_append(GTK_BOX(group), colorButton);
+
+    syncers.emplace_back([sizeValue, items, alignBox, colorButton](const State& st) {
+        const bool closed = st.summary.allClosed;
+        gtk_widget_set_visible(alignBox, closed);
+        gtk_widget_set_visible(colorButton, closed);
+        const std::optional<double>& size = st.summary.labelSize;
+        if (size) {
+            gchar* text = g_strdup_printf("%g", *size);
+            gtk_label_set_text(GTK_LABEL(sizeValue), text);
+            g_free(text);
+        } else {
+            gtk_label_set_text(GTK_LABEL(sizeValue), MIXED);
+        }
+        for (auto& [item, value]: *items) {
+            const bool on = size && std::abs(*size - value) < 1e-6;
+            if (on) {
+                gtk_widget_add_css_class(item, "selected");
+            } else {
+                gtk_widget_remove_css_class(item, "selected");
+            }
+        }
+    });
+    return group;
+}
+
 GtkWidget* ShapeStyleBar::buildOpacity() {
     GtkWidget* group = hbox(4);
     addCaption(group, _("Opacity"));
@@ -1063,7 +1163,8 @@ GtkWidget* ShapeStyleBar::buildOrder() {
 // Custom colour
 // ---------------------------------------------------------------------------------------------------------------------
 
-void ShapeStyleBar::chooseCustomColor(GtkWidget* parent) {
+void ShapeStyleBar::chooseCustomColor(GtkWidget* parent, std::optional<Color> initialColor,
+                                      std::function<ShapeStyleEdit(Color)> edit) {
     // The same dialog as the palette's custom colour button
     xoj::util::GObjectSPtr<GtkColorDialog> dlg(gtk_color_dialog_new(), xoj::util::adopt);
     gtk_color_dialog_set_title(dlg.get(), _("Select color"));
@@ -1075,12 +1176,13 @@ void ShapeStyleBar::chooseCustomColor(GtkWidget* parent) {
         ShapeStyleBar* self;
         RowMode mode;
         size_t targetKey;
+        std::function<ShapeStyleEdit(Color)> edit;
     };
 
     g_cancellable_cancel(colorDialogCancellable.get());
     colorDialogCancellable.reset(g_cancellable_new(), xoj::util::adopt);
 
-    GdkRGBA initial = Util::rgb_to_GdkRGBA(last.summary.color.value_or(Colors::black));
+    GdkRGBA initial = Util::rgb_to_GdkRGBA(initialColor.value_or(Colors::black));
     GtkRoot* root = gtk_widget_get_root(parent);
     gtk_color_dialog_choose_rgba(
             dlg.get(), GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : nullptr, &initial, colorDialogCancellable.get(),
@@ -1101,10 +1203,10 @@ void ShapeStyleBar::chooseCustomColor(GtkWidget* parent) {
                 ShapeStyleBar* self = st->self;
                 const State now = self->source->state();
                 if (now.mode == st->mode && now.targetKey == st->targetKey) {
-                    self->apply(ShapeStyleEdit{.color = c});
+                    self->apply(st->edit(c));
                 }
             },
-            new DialogState{alive.token(), this, last.mode, last.targetKey});
+            new DialogState{alive.token(), this, last.mode, last.targetKey, std::move(edit)});
 }
 
 }  // namespace xoj::shapestyle

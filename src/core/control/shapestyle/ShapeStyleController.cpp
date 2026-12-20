@@ -13,6 +13,7 @@
 #include "control/ToolHandler.h"          // for ToolHandler
 #include "control/UndoRedoController.h"   // for UndoRedoController
 #include "control/tools/EditSelection.h"  // for EditSelection
+#include "control/tools/TextEditor.h"     // for TextEditor
 #include "gui/MainWindow.h"               // for MainWindow
 #include "gui/XournalView.h"              // for XournalView
 #include "model/Element.h"                // for Element, ELEMENT_SHAPE
@@ -39,6 +40,17 @@ static std::vector<const Shape*> shapesOf(const EditSelection* selection) {
         }
     }
     return shapes;
+}
+
+/**
+ * A shape label is being edited. The row then leaves the label alone: the Text group is hidden and its edits are
+ * dropped. The editor owns a copy of the label and writes it back, in one undo step, when it ends: a change made to the
+ * shape in the meantime would be overwritten, and the editor's own history and layout would not know about it. (Opening
+ * the editor clears the selection, so the row is not even shown then: this is the guard for any other way in.)
+ */
+static bool labelEditorOpen(Control* control) {
+    const TextEditor* editor = control->getTextEditor();
+    return editor && editor->getLabelShape() != nullptr;
 }
 
 /// Order-independent: rebuilding the selection around the same elements gives the same key
@@ -102,6 +114,9 @@ ShapeStyleController::State ShapeStyleController::state() const {
     if (st.mode == RowMode::Selection) {
         const EditSelection* selection = currentSelection(control);
         st.summary = summarize(shapesOf(selection));
+        if (labelEditorOpen(control)) {
+            st.summary.hasLabel = false;
+        }
         st.targetKey = targetKeyOf(selection);
         return st;
     }
@@ -140,9 +155,15 @@ void ShapeStyleController::apply(const ShapeStyleEdit& edit) {
                 break;
             }
             // Adding the undo action and rebuilding the selection notify: send one notification at the end
+            ShapeStyleEdit allowed = edit;
+            if (labelEditorOpen(control)) {
+                allowed.labelSize.reset();
+                allowed.labelAlignment.reset();
+                allowed.labelColor.reset();
+            }
             {
                 FlagScope hold(holdNotifications);
-                if (selection->applyShapeStyleEdit(edit)) {
+                if (selection->applyShapeStyleEdit(allowed)) {
                     // The shapes may have grown (width, heads): rebuild the selection so its frame contains them
                     UndoRedoController::reselect(control);
                 }

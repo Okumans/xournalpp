@@ -6,6 +6,7 @@
 #include "control/Control.h"
 #include "model/Document.h"
 #include "model/Shape.h"    // for Shape
+#include "model/Text.h"     // for Text
 #include "model/XojPage.h"  // for XojPage
 #include "util/Range.h"     // for Range
 #include "util/i18n.h"      // for _
@@ -16,7 +17,12 @@ ShapeStyleUndoAction::ShapeStyleUndoAction(const PageRef& page, Layer* layer):
 }
 
 void ShapeStyleUndoAction::add(Shape* shape, xoj::shapestyle::ShapeLook before, xoj::shapestyle::ShapeLook after) {
-    data.push_back({shape, std::move(before), std::move(after)});
+    data.push_back({shape, std::move(before), std::move(after), std::nullopt});
+}
+
+void ShapeStyleUndoAction::add(Shape* shape, xoj::shapestyle::ShapeLook before, xoj::shapestyle::ShapeLook after,
+                               LabelChange label) {
+    data.push_back({shape, std::move(before), std::move(after), std::move(label)});
 }
 
 auto ShapeStyleUndoAction::empty() const -> bool { return data.empty(); }
@@ -36,6 +42,11 @@ auto ShapeStyleUndoAction::apply(Control* control, bool useAfter) -> bool {
             const xoj::shapestyle::ShapeLook& look = useAfter ? e.after : e.before;
             e.shape->setColor(look.color);
             e.shape->setStyle(look.style);
+            if (e.label) {
+                // The label, its frame and the unfitted height travel with the look: one step
+                const Text* label = useAfter ? e.label->after.get() : e.label->before.get();
+                ShapeLabelUndoAction::put(*e.shape, label, useAfter ? e.label->afterGeometry : e.label->beforeGeometry);
+            }
             range = range.unite(Range(e.shape->getBoundingBox()));
         }
     }

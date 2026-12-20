@@ -9,6 +9,7 @@
  */
 
 #include <array>     // for array
+#include <cstddef>   // for size_t
 #include <limits>    // for numeric_limits
 #include <memory>    // for unique_ptr
 #include <optional>  // for optional
@@ -19,8 +20,12 @@
 #include "control/Tool.h"
 #include "control/ToolEnums.h"
 #include "control/shapestyle/ShapeStyleModel.h"
+#include "model/Font.h"
 #include "model/Shape.h"
+#include "model/ShapeLabelLayout.h"
 #include "model/ShapeTypes.h"
+#include "model/Text.h"
+#include "model/TextAlignment.h"
 #include "util/Color.h"
 
 using namespace xoj::shapestyle;
@@ -32,6 +37,15 @@ std::unique_ptr<Shape> closed(ShapeKind kind, ShapeStyle style = {}, Color color
 }
 std::unique_ptr<Shape> linear(ShapeKind kind, ShapeStyle style = {}) {
     return Shape::makeLinear(kind, {{0, 0}, {30, 10}}, Color(0xff112233), style);
+}
+std::unique_ptr<Text> labelText(const char* text = "label", double size = 12, Color color = Color(0xff445566),
+                                TextAlignment::Value align = TextAlignment::CENTER) {
+    auto t = std::make_unique<Text>();
+    t->setFont(XojFont("Sans", size));
+    t->setColor(color);
+    t->setAlignment(align);
+    t->setText(text);
+    return t;
 }
 std::vector<const Shape*> ptrs(std::initializer_list<const Shape*> l) { return std::vector<const Shape*>(l); }
 }  // namespace
@@ -208,4 +222,140 @@ TEST(ShapeStyleModel, FittingGroupCount) {
     EXPECT_EQ(fittingGroupCount(w, 4, 30, 33), 0U);
     EXPECT_EQ(fittingGroupCount(w, 4, 30, 10), 0U);
     EXPECT_EQ(fittingGroupCount({}, 4, 30, 0), 0U);
+}
+
+TEST(ShapeStyleModel, TextGroupOnlyWhenAllLabelled) {
+    auto a = closed(ShapeKind::Rectangle);
+    auto b = closed(ShapeKind::Ellipse);
+    auto arrow = linear(ShapeKind::Arrow);
+    const std::vector<G> bare = {G::Stroke, G::Fill, G::Width, G::LineStyle, G::Opacity, G::Order};
+
+    // No label: no Text group
+    EXPECT_FALSE(summarize(ptrs({a.get()})).hasLabel);
+    EXPECT_EQ(visibleGroups(RowMode::Selection, summarize(ptrs({b.get()}))), bare);
+
+    a->setLabel(labelText());
+    EXPECT_TRUE(summarize(ptrs({a.get()})).hasLabel);
+    // After Heads (none here) and before Opacity
+    EXPECT_EQ(visibleGroups(RowMode::Selection, summarize(ptrs({a.get()}))),
+              (std::vector<G>{G::Stroke, G::Fill, G::Width, G::LineStyle, G::Corners, G::Text, G::Opacity, G::Order}));
+
+    // One shape without a label hides it
+    EXPECT_FALSE(summarize(ptrs({a.get(), b.get()})).hasLabel);
+    EXPECT_EQ(visibleGroups(RowMode::Selection, summarize(ptrs({a.get(), b.get()}))),
+              (std::vector<G>{G::Stroke, G::Fill, G::Width, G::LineStyle, G::Opacity, G::Order}));
+    b->setLabel(labelText());
+    EXPECT_TRUE(summarize(ptrs({a.get(), b.get()})).hasLabel);
+
+    // A linear shape has the group too, and sits after Heads
+    arrow->setLabel(labelText());
+    EXPECT_EQ(visibleGroups(RowMode::Selection, summarize(ptrs({arrow.get()}))),
+              (std::vector<G>{G::Stroke, G::Width, G::LineStyle, G::Heads, G::Text, G::Opacity, G::Order}));
+    ShapeStyleSummary mixed = summarize(ptrs({a.get(), arrow.get()}));
+    EXPECT_TRUE(mixed.hasLabel);
+    EXPECT_FALSE(mixed.allClosed);
+
+    // Never in Tool mode, and never without a selection
+    EXPECT_EQ(visibleGroups(RowMode::Tool, summarize(ptrs({a.get()}))),
+              (std::vector<G>{G::Stroke, G::Fill, G::Width, G::LineStyle, G::Corners, G::Opacity}));
+    EXPECT_TRUE(visibleGroups(RowMode::Selection, summarize({})).empty());
+    EXPECT_FALSE(summarize({}).hasLabel);
+
+    // An emptied label is no label
+    a->setLabel(nullptr);
+    EXPECT_FALSE(summarize(ptrs({a.get()})).hasLabel);
+}
+
+TEST(ShapeStyleModel, TextGroupIsAfterHeadsAndBeforeOpacityInTheEnum) {
+    EXPECT_LT(static_cast<int>(G::Heads), static_cast<int>(G::Text));
+    EXPECT_LT(static_cast<int>(G::Text), static_cast<int>(G::Opacity));
+    EXPECT_EQ(STYLE_GROUP_COUNT, static_cast<size_t>(G::Order) + 1);
+    EXPECT_EQ(STYLE_GROUP_COUNT, 9U);
+}
+
+TEST(ShapeStyleModel, SummarizeLabelValuesUniformAndMixed) {
+    auto a = closed(ShapeKind::Rectangle);
+    auto b = closed(ShapeKind::Rectangle);
+    a->setLabel(labelText("a", 12, Color(0xff112233), TextAlignment::LEFT));
+    b->setLabel(labelText("b", 12, Color(0xff112233), TextAlignment::LEFT));
+    ShapeStyleSummary same = summarize(ptrs({a.get(), b.get()}));
+    ASSERT_TRUE(same.labelSize.has_value());
+    EXPECT_DOUBLE_EQ(*same.labelSize, 12);
+    ASSERT_TRUE(same.labelAlignment.has_value());
+    EXPECT_EQ(*same.labelAlignment, TextAlignment::LEFT);
+    ASSERT_TRUE(same.labelColor.has_value());
+    EXPECT_EQ(*same.labelColor, Color(0xff112233));
+
+    b->setLabel(labelText("b", 20, Color(0xff00ff00), TextAlignment::RIGHT));
+    ShapeStyleSummary mixed = summarize(ptrs({a.get(), b.get()}));
+    EXPECT_TRUE(mixed.hasLabel);
+    EXPECT_FALSE(mixed.labelSize.has_value());
+    EXPECT_FALSE(mixed.labelAlignment.has_value());
+    EXPECT_FALSE(mixed.labelColor.has_value());
+
+    // The label colour is read from the label, not from the stroke
+    EXPECT_EQ(*mixed.color, Color(0xff112233));
+    a->setColor(Color(0xffaaaaaa));
+    EXPECT_EQ(*summarize(ptrs({a.get()})).labelColor, Color(0xff112233));
+}
+
+TEST(ShapeStyleModel, ApplyLabelEdit) {
+    auto text = labelText("hello", 12, Color(0xff112233), TextAlignment::CENTER);
+    ShapeStyleEdit edit;
+    edit.labelSize = 24;
+    edit.labelAlignment = TextAlignment::RIGHT;
+    edit.labelColor = Color(0x80ff0000);
+    applyLabelEdit(ShapeKind::Rectangle, *text, edit);
+    EXPECT_DOUBLE_EQ(text->getFontSize(), 24);
+    EXPECT_EQ(text->getAlign(), TextAlignment::RIGHT);
+    EXPECT_EQ(text->getColor(), Color(0xffff0000));  // opaque
+
+    // A linear shape keeps its alignment and colour, the size applies
+    auto linearText = labelText("hello", 12, Color(0xff112233), TextAlignment::CENTER);
+    applyLabelEdit(ShapeKind::Arrow, *linearText, edit);
+    EXPECT_DOUBLE_EQ(linearText->getFontSize(), 24);
+    EXPECT_EQ(linearText->getAlign(), TextAlignment::CENTER);
+    EXPECT_EQ(linearText->getColor(), Color(0xff112233));
+
+    // Absurd sizes are ignored or clamped
+    auto t = labelText();
+    ShapeStyleEdit bad;
+    bad.labelSize = std::numeric_limits<double>::quiet_NaN();
+    applyLabelEdit(ShapeKind::Rectangle, *t, bad);
+    EXPECT_DOUBLE_EQ(t->getFontSize(), 12);
+    bad.labelSize = -3;
+    applyLabelEdit(ShapeKind::Rectangle, *t, bad);
+    EXPECT_DOUBLE_EQ(t->getFontSize(), 12);
+    bad.labelSize = 1e9;
+    applyLabelEdit(ShapeKind::Rectangle, *t, bad);
+    EXPECT_DOUBLE_EQ(t->getFontSize(), xoj::shape::MAX_LABEL_FONT_SIZE);
+}
+
+TEST(ShapeStyleModel, ApplyLabelEditCoversStyleRuns) {
+    auto text = labelText("hello world", 12, Color(0xff112233));
+    text->setFontSize(0, 5, 30);                    // a run with its own size
+    text->setColorRange(6, 11, Color(0xff00ff00));  // and one with its own colour
+    ASSERT_FALSE(text->getStyleRuns().empty());
+
+    ShapeStyleEdit edit;
+    edit.labelSize = 18;
+    edit.labelColor = Color(0xffff0000);
+    applyLabelEdit(ShapeKind::Ellipse, *text, edit);
+    EXPECT_DOUBLE_EQ(text->getFontSize(), 18);
+    EXPECT_TRUE(text->getStyleRuns().empty()) << text->serializeStyleRuns();
+    EXPECT_DOUBLE_EQ(text->getFontAtByteOffset(2).getSize(), 18);
+    EXPECT_EQ(text->getColorAtByteOffset(8), Color(0xffff0000));
+}
+
+TEST(ShapeStyleModel, ApplyEditDoesNotTouchTheLabelOrItsColourFromTheStroke) {
+    // The stroke colour and the label colour are independent: applyEdit works on the look only
+    ShapeLook look{Color(0xff000000), ShapeStyle{}};
+    ShapeStyleEdit edit;
+    edit.labelColor = Color(0xffff0000);
+    edit.labelSize = 30;
+    EXPECT_EQ(applyEdit(ShapeKind::Rectangle, look, edit), look);
+    ShapeStyleEdit stroke;
+    stroke.color = Color(0xff00ff00);
+    EXPECT_FALSE(stroke.touchesLabel());
+    EXPECT_TRUE(edit.touchesLabel());
 }

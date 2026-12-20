@@ -13,6 +13,8 @@
 #include "ShapeGeometry.h"  // for Frame, OutlinePath
 #include "ShapeTypes.h"     // for ShapeKind
 
+class Text;
+
 namespace xoj::shape {
 /// Padding between a closed shape's outline and its label, on each side (pt)
 constexpr double LABEL_PADDING = 6.0;
@@ -44,4 +46,8 @@ double heightToFit(ShapeKind kind, double textHeight);
 
 /// The arc-length midpoint of the body path of a linear shape, unrotated, wrapping at LINEAR_LABEL_MAX_WIDTH
 auto linearLabelBox(const OutlinePath& body) -> LabelBox;
+
+/// Whether two labels (nullptr = none) look and read the same: text, style runs, base font, colour, alignment and
+/// justify. The wrap width and the position belong to the shape and are not compared.
+bool sameLabel(const Text* a, const Text* b);
 }  // namespace xoj::shape

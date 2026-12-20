@@ -22,6 +22,7 @@
 #include "model/Layer.h"                          // for Layer
 #include "model/LineStyle.h"                      // for LineStyle
 #include "model/Shape.h"                          // for Shape
+#include "model/ShapeLabelLayout.h"               // for sameLabel
 #include "model/Stroke.h"                         // for Stroke, StrokeTool...
 #include "model/Text.h"                           // for Text
 #include "model/XojPage.h"                        // for XojPage
@@ -35,6 +36,7 @@
 #include "undo/MoveUndoAction.h"                  // for MoveUndoAction
 #include "undo/RotateUndoAction.h"                // for RotateUndoAction
 #include "undo/ScaleUndoAction.h"                 // for ScaleUndoAction
+#include "undo/ShapeLabelUndoAction.h"            // for ShapeLabelUndoAction
 #include "undo/ShapeStyleUndoAction.h"            // for ShapeStyleUndoAction
 #include "undo/SizeUndoAction.h"                  // for SizeUndoAction
 #include "undo/UndoRedoHandler.h"                 // for UndoRedoHandler
@@ -338,12 +340,47 @@ auto EditSelectionContents::applyShapeStyleEdit(const xoj::shapestyle::ShapeStyl
         auto* sh = static_cast<Shape*>(e);
         xoj::shapestyle::ShapeLook before{sh->getColor(), sh->getStyle()};
         xoj::shapestyle::ShapeLook after = xoj::shapestyle::applyEdit(sh->getKind(), before, edit);
-        if (after == before) {
+
+        // The label look is changed on a copy that goes back through setLabel (which regrows the box): only for a
+        // label whose look really changes, because setLabel commits the frame height as the unfitted one
+        std::optional<ShapeStyleUndoAction::LabelChange> labelChange;
+        std::unique_ptr<Text> newLabel;
+        if (edit.touchesLabel() && sh->getLabel()) {
+            newLabel = sh->getLabel()->cloneText();
+            xoj::shapestyle::applyLabelEdit(sh->getKind(), *newLabel, edit);
+            if (xoj::shape::sameLabel(sh->getLabel(), newLabel.get())) {
+                newLabel.reset();
+            }
+        }
+        if (after == before && !newLabel) {
             continue;
         }
+
         sh->setColor(after.color);
         sh->setStyle(after.style);
-        undo->add(sh, std::move(before), std::move(after));
+        if (newLabel) {
+            ShapeStyleUndoAction::LabelChange change;
+            change.before = sh->getLabel()->cloneText();
+            change.beforeGeometry = ShapeLabelUndoAction::geometryOf(*sh);
+            sh->setLabel(std::move(newLabel));
+            change.after = sh->getLabel()->cloneText();
+            change.afterGeometry = ShapeLabelUndoAction::geometryOf(*sh);
+            const auto& f0 = change.beforeGeometry.frame;
+            const auto& f1 = change.afterGeometry.frame;
+            if (sh->isClosed() && f0.centre == f1.centre && f0.width == f1.width && f0.height == f1.height &&
+                f0.angle == f1.angle) {
+                // The box did not grow (an alignment or colour change, or a smaller size): setLabel took the height
+                // for the unfitted one, but nothing about the frame changed, so keep what the shape had
+                sh->restoreFrame(f0, change.beforeGeometry.unfittedHeight);
+                change.afterGeometry = change.beforeGeometry;
+            }
+            labelChange = std::move(change);
+        }
+        if (labelChange) {
+            undo->add(sh, std::move(before), std::move(after), std::move(*labelChange));
+        } else {
+            undo->add(sh, std::move(before), std::move(after));
+        }
     }
 
     if (undo->empty()) {

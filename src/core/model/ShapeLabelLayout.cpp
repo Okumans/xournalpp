@@ -4,6 +4,7 @@
 #include <numbers>  // for sqrt2
 #include <vector>   // for vector
 
+#include "model/Text.h"   // for Text
 #include "util/Assert.h"  // for xoj_assert
 
 namespace xoj::shape {
@@ -77,5 +78,16 @@ auto linearLabelBox(const OutlinePath& body) -> LabelBox {
         box.centre = pts[i];
     }
     return box;
+}
+
+bool sameLabel(const Text* a, const Text* b) {
+    if (!a || !b) {
+        return a == b;
+    }
+    return a->getText() == b->getText() && a->serializeStyleRuns() == b->serializeStyleRuns() &&
+           a->getFont().getName() == b->getFont().getName() && a->getFont().getSize() == b->getFont().getSize() &&
+           a->getColor() == b->getColor() &&
+           static_cast<TextAlignment::Value>(a->getAlign()) == static_cast<TextAlignment::Value>(b->getAlign()) &&
+           a->getJustify() == b->getJustify();
 }
 }  // namespace xoj::shape

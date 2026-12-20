@@ -63,6 +63,8 @@ Compared with the upstream `master` branch, this fork currently includes:
   shapes or the Shape tool's next shape: stroke and fill colour, width, line
   style, corners, arrow heads, opacity and stacking order. The pen and
   highlighter no longer have rectangle, ellipse, arrow or ruler drawing modes.
+  Double-clicking a shape with a select tool types a text label into it, and
+  shapes can be clicked anywhere near their outline.
 - Rich-text formatting for selected parts of a text object, including
   independent font size, bold, italic, underline, strikethrough, superscript,
   subscript, and color changes with text-edit undo history.

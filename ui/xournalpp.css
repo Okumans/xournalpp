@@ -384,3 +384,12 @@ image.flying-icon.TR {
 #shapeStyleRow popover button.shape-style-item label {
   font-weight: normal;
 }
+
+/* The current entry of a list of values (the label sizes): bold as well as tinted, so it does not rely on colour */
+#shapeStyleRow popover button.shape-style-item.selected {
+  background-color: alpha(@accent_color, 0.18);
+}
+
+#shapeStyleRow popover button.shape-style-item.selected label {
+  font-weight: bold;
+}

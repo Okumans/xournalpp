@@ -15,6 +15,7 @@
 #include "control/jobs/XournalScheduler.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/Settings.h"
+#include "control/shapestyle/ShapeStyleController.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/TextEditor.h"
 #include "control/zoom/ZoomControl.h"
@@ -404,4 +405,50 @@ TEST_F(ShapeLabelEdit, DoubleClickInsideAnOpenLabelSelectsAWord) {
         EXPECT_EQ(shape->getLabel()->getText(), "Hello world");
         page->getSelectedLayer()->clearNoFree();  // frees the shape
     }
+}
+
+TEST_F(ShapeLabelEdit, StyleRowCannotReachALabelThatIsBeingEdited) {
+    // The Text group of the style row is hidden while a label is edited, and its edits are dropped (see
+    // ShapeStyleController::labelEditorOpen). In the app the situation cannot even arise: opening the label editor
+    // clears the selection, and selecting something ends the editor first. This pins both down.
+    control->selectTool(TOOL_SMART_SELECT);
+    Shape* edited = addRectangle();
+    auto other = Shape::makeClosed(ShapeKind::Rectangle, {{500, 400}, 100, 60, 0}, Color(0xff00ff00U), {});
+    other->setLabel(label("other"));
+    Shape* otherRaw = other.get();
+    page->getSelectedLayer()->addElement(std::move(other));
+
+    auto* controller = control->getShapeStyleController();
+    ASSERT_NE(controller, nullptr);
+
+    // No editor: the Text group applies to a selected labelled shape
+    {
+        auto selected = SelectionFactory::createFromElementOnActiveLayer(control.get(), page, pageView, otherRaw);
+        window->getXournal()->setSelection(selected.release());
+        EXPECT_EQ(controller->state().mode, xoj::shapestyle::RowMode::Selection);
+        EXPECT_TRUE(controller->state().summary.hasLabel);
+        control->clearSelection();
+    }
+
+    // Editor open: nothing is selected, so the row is hidden and an edit goes nowhere
+    doubleClick(200, 150);
+    ASSERT_NE(editor(), nullptr);
+    ASSERT_EQ(editor()->getLabelShape(), edited);
+    EXPECT_EQ(controller->state().mode, xoj::shapestyle::RowMode::Hidden);
+    xoj::shapestyle::ShapeStyleEdit edit;
+    edit.labelSize = 40;
+    controller->apply(edit);
+    EXPECT_EQ(edited->getLabel(), nullptr) << "the label being edited is not touched";
+    EXPECT_TRUE(edited->isLabelInEditing());
+    ASSERT_NE(editor(), nullptr);
+
+    // Selecting a shape while editing commits the editor first
+    TextEditorTestPeer::commitString(editor(), "typed");
+    auto selected = SelectionFactory::createFromElementOnActiveLayer(control.get(), page, pageView, otherRaw);
+    window->getXournal()->setSelection(selected.release());
+    EXPECT_EQ(editor(), nullptr);
+    ASSERT_NE(edited->getLabel(), nullptr);
+    EXPECT_EQ(edited->getLabel()->getText(), "typed");
+    EXPECT_FALSE(edited->isLabelInEditing());
+    control->clearSelection();
 }
