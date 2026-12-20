@@ -3,13 +3,24 @@
 #include <algorithm>  // for max
 #include <cstddef>    // for size_t
 
-#include "util/Point.h"  // for Point
+#include "util/Point.h"      // for Point
+#include "util/Rectangle.h"  // for Rectangle
 
 #include "Shape.h"          // for Shape
 #include "ShapeGeometry.h"  // for distanceToOutline, containsPoint
 #include "ShapeTypes.h"     // for ShapeStyle
+#include "Text.h"           // for Text
 
 namespace xoj::shape {
+
+namespace {
+/// A press on the label's text picks the shape, closed or linear. It ranks like a fill-only hit, below a real
+/// outline nearby, and hides nothing.
+bool onLabelText(const Shape& s, double x, double y) {
+    const Text* label = s.getLabel();
+    return label && label->getBoundingBox().contains(xoj::util::Point<double>(x, y));
+}
+}  // namespace
 
 xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom, xoj::interaction::HitPurpose purpose) {
     using xoj::interaction::Hit;
@@ -37,16 +48,20 @@ xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom, x
     }
 
     if (s.isClosed()) {
-        if (!containsPoint(paths[0], p)) {
-            return Hit::none();
-        }
+        const bool inside = containsPoint(paths[0], p);
         // Drawn as a fill? An invisible fill (zero alpha, or zero opacity) must not make the shape look hollow
         // and still be clickable.
         const bool solid = style.fill && style.fill->alpha > 0 && style.opacity > 0.0;
-        if (solid) {
+        if (inside && solid) {
             // Rank below a real outline or stroke hit nearby; an opaque fill hides what lies behind it
             const bool opaque = style.fill->alpha == 255 && style.opacity >= 1.0;
             return {HitKind::Outline, tol, opaque};
+        }
+        if (onLabelText(s, x, y)) {  // also where a long word sticks out of the shape
+            return {HitKind::Outline, tol, false};
+        }
+        if (!inside) {
+            return Hit::none();
         }
         return purpose == HitPurpose::Activate ? Hit{HitKind::Interior, d} : Hit::none();
     }
@@ -56,6 +71,9 @@ xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom, x
         if (paths[i].fillable && paths[i].closed && containsPoint(paths[i], p)) {
             return {HitKind::Outline, 0.0};
         }
+    }
+    if (onLabelText(s, x, y)) {
+        return {HitKind::Outline, tol, false};
     }
     return Hit::none();
 }

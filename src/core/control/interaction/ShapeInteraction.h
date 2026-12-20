@@ -15,17 +15,17 @@
 
 namespace xoj::interaction {
 
-/// Rectangle, diamond, ellipse. A click hits the stroke within a screen-pixel tolerance (or the area of a filled
-/// shape). The empty inside of a hollow shape is an Interior hit for a double-click and nothing for a click.
-/// A double-click edits the label.
+/// Rectangle, diamond, ellipse. A click hits the stroke within a screen-pixel tolerance, the area of a filled shape,
+/// or the label's text. The rest of the inside of a hollow shape is an Interior hit for a double-click and nothing for
+/// a click. A double-click edits the label.
 class ClosedShapeInteraction final: public ElementInteraction {
 public:
     Hit hitTest(const Element& e, double x, double y, const HitContext& ctx) const override;
     bool activate(const Element& e, const ActivateContext& ctx) const override;
 };
 
-/// Line, arrow. A click hits the body or a head within a screen-pixel tolerance; for a double-click the label's
-/// text is an Interior hit too. A double-click edits the label.
+/// Line, arrow. A click hits the body or a head within a screen-pixel tolerance, or the label's text. A double-click
+/// edits the label.
 class LinearShapeInteraction final: public ElementInteraction {
 public:
     Hit hitTest(const Element& e, double x, double y, const HitContext& ctx) const override;

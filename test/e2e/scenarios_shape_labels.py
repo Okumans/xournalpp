@@ -1,10 +1,11 @@
 """Shape labels: with a select tool, a double-click on a shape (its outline, or the empty inside of a hollow one)
-types a centred label into it. Esc or a click outside commits, an empty text removes the label, the box grows to
-fit on commit, and one undo step restores text and size. With the pen a double-click still draws dots."""
+types a centred label into it. A click on the label text selects the shape. Esc or a click outside commits, an
+empty text removes the label, the box grows to fit on commit, and one undo step restores text and size. With the pen
+a double-click still draws dots."""
 import numpy as np
 
 from e2elib import Doc, ShapeItem, T, bbox_of_mask, region, scenario
-from scenarios_shapes import fmt, saved_doc, shape_tool, to_smart_select
+from scenarios_shapes import click_then_delete, fmt, saved_doc, shape_tool, to_smart_select
 
 LONG = "one two three four five six seven eight nine ten eleven twelve"
 
@@ -271,3 +272,58 @@ def label_survives_save_reload(t: T) -> None:
     type_label(t, " again")
     s = only_shape(t, saved_doc(t))
     t.check(s is not None and s.label == "Hello again", "the reopened label is edited in place", str(s and s.label))
+
+
+@scenario("shape.click_label_text_selects_shape", "shapes")
+def click_label_text_selects_shape(t: T) -> None:
+    """A click on the label text of a hollow rectangle selects it; the empty inside away from the text still selects
+    nothing."""
+    s = draw_rectangle(t, 300, 200, 500, 300)
+    if not s:
+        return
+    to_smart_select(t)
+    double_click(t, s.x, s.bbox[1])
+    type_label(t, "Hello")
+    s = only_shape(t, saved_doc(t))
+    if not s:
+        return
+    t.park_pointer()
+    t.settle(timeout=2, quiet=0.2)
+    d = click_then_delete(t, s.bbox[0] + 20, s.y)
+    t.check(len(d.shapes) == 1, "a click in the empty inside, away from the text, selects nothing",
+            str([fmt(x) for x in d.shapes]))
+    d = click_then_delete(t, s.x + 5, s.y)
+    t.check(len(d.shapes) == 0, "a click on the label text selects the rectangle (Delete removed it)",
+            str([fmt(x) for x in d.shapes]))
+
+
+@scenario("shape.click_arrow_label_text_selects_arrow", "shapes")
+def click_arrow_label_text_selects_arrow(t: T) -> None:
+    """A click on an arrow's label text, away from the line and its midpoint, selects the arrow."""
+    t.start()
+    shape_tool(t, "arrow")
+    t.draw([(200, 300), (500, 300)], step=5)
+    d = saved_doc(t)
+    t.check(len(d.shapes) == 1 and d.shapes[0].kind == "arrow", "one arrow drawn", str([fmt(s) for s in d.shapes]))
+    if not d.shapes:
+        return
+    (ax, ay), (bx, by) = d.shapes[0].pts[0], d.shapes[0].pts[-1]
+    mx, my = (ax + bx) / 2, (ay + by) / 2
+    to_smart_select(t)
+    double_click(t, mx, my)
+    # Three lines: the top one lies well beyond the line's click tolerance
+    t.type("far away")
+    t.key("Return")
+    t.type("far away")
+    t.key("Return")
+    type_label(t, "far away")
+    s = only_shape(t, saved_doc(t))
+    t.check(s is not None and s.label is not None and s.label.count("far away") == 3, "a three-line label",
+            str(s and s.label))
+    t.park_pointer()
+    t.settle(timeout=2, quiet=0.2)
+    d = click_then_delete(t, mx, my - 40)
+    t.check(len(d.shapes) == 1, "a click above the label selects nothing", str([fmt(x) for x in d.shapes]))
+    d = click_then_delete(t, mx + 15, my - 15)
+    t.check(len(d.shapes) == 0, "a click on the label text selects the arrow (Delete removed it)",
+            str([fmt(x) for x in d.shapes]))

@@ -23,12 +23,14 @@ constexpr double HIT_TOLERANCE_PX = 6.0;
 /**
  * Where (x, y), in page coordinates, lies relative to the shape. The tolerance is the same for both purposes.
  *  - Outline: within HIT_TOLERANCE_PX / zoom of the stroke (measured from the stroke's edge), inside a solid arrow
- *    head, or inside a solid closed shape. `distance` is the page distance to the stroke edge; 0 on the stroke or in
- *    a head. Inside the solid fill but beyond the tolerance, the distance is the tolerance itself: a stroke or an
- *    outline hit nearby ranks above a fill-only hit.
+ *    head, inside a solid closed shape, or on the label's text (its bounding box). `distance` is the page distance to
+ *    the stroke edge; 0 on the stroke or in a head. Inside the solid fill or on the label text but beyond the
+ *    tolerance, the distance is the tolerance itself: a stroke or an outline hit nearby ranks above them. Only an
+ *    opaque fill occludes.
  *  - Interior (HitPurpose::Activate only): inside a closed shape that is not solid (no fill, or a fill with zero
- *    alpha or a shape with zero opacity), beyond the tolerance. `distance` is the page distance to the stroke edge.
- *    For HitPurpose::Pick the same point is None, so a click on the empty inside never picks the shape.
+ *    alpha or a shape with zero opacity), beyond the tolerance and off the label text. `distance` is the page distance
+ * to the stroke edge. For HitPurpose::Pick the same point is None, so a click on the empty inside never picks the
+ * shape.
  *  - None: anywhere else.
  */
 xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom, xoj::interaction::HitPurpose purpose);

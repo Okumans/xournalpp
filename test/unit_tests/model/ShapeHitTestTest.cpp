@@ -18,6 +18,7 @@
 #include "model/Shape.h"
 #include "model/ShapeHitTest.h"
 #include "model/ShapeTypes.h"
+#include "model/Text.h"
 #include "util/Color.h"
 
 using namespace xoj::shape;
@@ -42,6 +43,14 @@ std::unique_ptr<Shape> rect(bool filled = false) {
     return Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 80, 40, 0}, Color(0x000000U), st);
 }
 constexpr double TOP_EDGE = 79.0;
+
+std::unique_ptr<Text> label(const char* text, double size) {
+    auto t = std::make_unique<Text>();
+    t->setFont(XojFont("Sans", size));
+    t->setAlignment(TextAlignment::CENTER);
+    t->setText(text);
+    return t;
+}
 
 Hit pick(const Shape& s, double x, double y, double zoom) { return hitTest(s, x, y, zoom, HitPurpose::Pick); }
 Hit activate(const Shape& s, double x, double y, double zoom) { return hitTest(s, x, y, zoom, HitPurpose::Activate); }
@@ -306,4 +315,35 @@ TEST(ShapeHitTest, ZeroSizeShapesDoNotCrash) {
     auto dotLine = Shape::makeLinear(ShapeKind::Line, {{100, 100}, {100, 100}}, Color(0x000000U), style());
     EXPECT_EQ(pick(*dotLine, 300, 300, 1.0).kind, HitKind::None);
     pick(*dotLine, 100, 100, 1.0);  // no crash
+}
+
+TEST(ShapeHitTest, LabelTextPicksTheShape) {
+    // A hollow rectangle, 200 x 100 around (200, 200), with a short centred label
+    auto box = Shape::makeClosed(ShapeKind::Rectangle, {{200, 200}, 200, 100, 0}, Color(0x000000U), style());
+    box->setLabel(label("Hi", 12));
+    ASSERT_NE(box->getLabel(), nullptr);
+    const auto text = box->getLabel()->getBoundingBox();
+    const double tol = HIT_TOLERANCE_PX;
+    for (const auto purpose: {HitPurpose::Pick, HitPurpose::Activate}) {
+        const Hit onText = hitTest(*box, text.x + 1, text.y + text.height / 2, 1.0, purpose);
+        EXPECT_EQ(onText.kind, HitKind::Outline) << "a click on the label text picks the shape";
+        EXPECT_DOUBLE_EQ(onText.distance, tol) << "and ranks below a real outline hit nearby";
+        EXPECT_FALSE(onText.occludes);
+    }
+    // The empty inside away from the text still picks nothing
+    EXPECT_EQ(pick(*box, 130, 200, 1.0).kind, HitKind::None);
+    EXPECT_EQ(activate(*box, 130, 200, 1.0).kind, HitKind::Interior);
+
+    // An arrow whose line is cut around its label: the text picks the arrow, away from the line's midpoint too
+    ShapeStyle st = style();
+    st.endHead = ArrowHead::Arrow;
+    auto arrow = Shape::makeLinear(ShapeKind::Arrow, {{0, 100}, {400, 100}}, Color(0x000000U), st);
+    arrow->setLabel(label("A long arrow label", 40));
+    ASSERT_NE(arrow->getLabel(), nullptr);
+    const auto words = arrow->getLabel()->getBoundingBox();
+    ASSERT_LT(words.y + 2, 100 - 1 - tol) << "the press below is beyond the line's tolerance";
+    const Hit offMidpoint = pick(*arrow, words.x + 3, words.y + 2, 1.0);
+    EXPECT_EQ(offMidpoint.kind, HitKind::Outline);
+    EXPECT_DOUBLE_EQ(offMidpoint.distance, tol);
+    EXPECT_EQ(pick(*arrow, words.x - 3, words.y + 2, 1.0).kind, HitKind::None) << "beside the text: nothing";
 }

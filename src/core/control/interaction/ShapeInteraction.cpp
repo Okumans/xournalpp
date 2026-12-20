@@ -5,9 +5,6 @@
 #include "gui/XournalView.h"     // for XournalView
 #include "model/Shape.h"         // for Shape
 #include "model/ShapeHitTest.h"  // for hitTest
-#include "model/Text.h"          // for Text
-#include "util/Point.h"          // for Point
-#include "util/Rectangle.h"      // for Rectangle
 
 namespace xoj::interaction {
 
@@ -37,16 +34,8 @@ bool ClosedShapeInteraction::activate(const Element& e, const ActivateContext& c
 }
 
 Hit LinearShapeInteraction::hitTest(const Element& e, double x, double y, const HitContext& ctx) const {
-    const auto& shape = static_cast<const Shape&>(e);
-    const Hit hit = xoj::shape::hitTest(shape, x, y, ctx.zoom, ctx.purpose);
-    if (hit.kind == HitKind::None && ctx.purpose == HitPurpose::Activate) {
-        // The line is cut around its label: a double-click on the label's text edits it
-        if (const Text* label = shape.getLabel();
-            label && label->getBoundingBox().contains(xoj::util::Point<double>(x, y))) {
-            return {HitKind::Interior, 0.0, false};
-        }
-    }
-    return hit;
+    // The line is cut around its label: the label's text is an Outline hit of its own (see xoj::shape::hitTest)
+    return xoj::shape::hitTest(static_cast<const Shape&>(e), x, y, ctx.zoom, ctx.purpose);
 }
 
 bool LinearShapeInteraction::activate(const Element& e, const ActivateContext& ctx) const {
