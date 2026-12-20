@@ -263,8 +263,13 @@ auto XojPageView::searchTextOnPage(const std::string& text, size_t index, size_t
 
 void XojPageView::endText() {
     if (this->textEditor) {
+        // A label editor lent the select tools the colour capability (see editLabel): hand it back with the editor
+        const bool wasLabel = this->textEditor->getLabelShape() != nullptr;
         this->lastHoverSample.reset();
         this->textEditor.reset();
+        if (wasLabel) {
+            this->xournal->syncSelectionEditTools();
+        }
         this->xournal->getControl()->setStatusTextEditing(false);
         this->xournal->getCursor()->setSmartSelectText(false);
     }

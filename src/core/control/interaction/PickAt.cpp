@@ -67,7 +67,10 @@ std::vector<PickLayer> pickLayers(XojPage& page, bool multiLayer) {
         return result;
     }
     if (!multiLayer) {
-        result.push_back(elementsOf(*page.getSelectedLayer(), page.getSelectedLayerId()));
+        // A hidden layer shows nothing to click on, even when it is the selected one
+        if (const Layer* layer = page.getSelectedLayer(); layer->isVisible()) {
+            result.push_back(elementsOf(*layer, page.getSelectedLayerId()));
+        }
         return result;
     }
     const auto layers = page.getLayersView();

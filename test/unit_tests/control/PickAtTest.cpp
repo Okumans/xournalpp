@@ -163,9 +163,12 @@ TEST(PickAt, PickLayersSearchesVisibleLayersTopmostFirst) {
     page.getLayers()[2]->addElement(strokeAt(30));
     page.getLayers()[1]->setVisible(false);
 
+    // A hidden selected layer shows nothing to click on
+    EXPECT_TRUE(pickLayers(page, false).empty());
+    page.setSelectedLayerId(3);
     const auto single = pickLayers(page, false);
     ASSERT_EQ(single.size(), 1U);
-    EXPECT_EQ(single[0].layerId, 2U);
+    EXPECT_EQ(single[0].layerId, 3U);
     ASSERT_EQ(single[0].elements.size(), 1U);
 
     const auto multi = pickLayers(page, true);
