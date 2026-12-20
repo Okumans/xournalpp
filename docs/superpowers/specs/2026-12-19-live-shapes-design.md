@@ -109,7 +109,8 @@ State:
 
 - **Identity:** `ShapeId id` — a 64-bit value unique within the document.
   Needed because nothing in the model has a persistent ID today, and bindings
-  must survive save/load and undo. The document keeps an id → shape index.
+  must survive save/load and undo. *Phase 4:* no document-wide index; binding
+  targets are on the arrow's own layer, so a lookup scans that layer.
   Every operation that duplicates shapes assigns fresh ids and remaps bindings
   among the copied shapes: clipboard paste, duplicate page/layer, copy to
   another page, insert pages from another document. Undo/redo restores the
@@ -274,13 +275,19 @@ Builds on the redesigned handles from #164 (`SelectionHandles.{h,cpp}`).
   label growth, undo/redo of any of those), every linear shape bound to it
   recomputes the bound end(s). It follows **live during the drag** (as in
   Excalidraw), not only on release, so the selection preview must also redraw
-  bound shapes that are not in the selection. The update is recorded inside
-  the **same undo action** as the change that caused it. *(My call.)*
+  bound shapes that are not in the selection. *Phase 4:* a bound end is
+  derived state, a pure function of its target and the neighbouring free point
+  (both ends bound: the line between the two target centres). Following adds no
+  undo record of its own: undoing the change re-derives the end, so one undo
+  step still restores shape and arrow together.
 - **Releasing:** an end unbinds when (a) the user drags that end away, (b)
   the user drags the linear shape's body alone (Excalidraw behaviour: both
   ends unbind), (c) the target is deleted, erased, or moved to another layer
-  or page — the end stays where it was. The release is recorded in that
-  action's undo, so undoing the delete/move restores the binding.
+  or page — the end stays where it was. *Phase 4 (default, to confirm with
+  the owner):* the binding stays dormant while the target is gone, so undoing
+  the delete/move restores it; a dormant binding is dropped on save, on copy,
+  and when that end is dragged, and re-attaches if the target returns to the
+  layer.
 - **Moving both:** if a selection contains both the arrow and its target,
   the arrow moves rigidly with it and stays bound.
 - **Clipboard:** pasting a linear shape together with its target remaps both
