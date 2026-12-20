@@ -74,6 +74,8 @@ priority ("do the best way, don't preserve legacy stuff that much").
 | Undo | Every edit is undoable: moving an end, binding/unbinding, label changes, style changes. |
 | Approach | A: a new element type (below). |
 | Tool | Shapes become their own **Shape tool** with its own settings, no longer a pen/highlighter drawing mode (see §5). |
+| Click tolerance | A click hits a shape within 6 screen pixels of its stroke (constant on screen, whatever the zoom). Shapes only: strokes, text and images keep the classic 0.5 pt radius, because a wider one next to a highlighter stroke would make it hard to start a PDF text selection there. |
+| Header size button | The header shows one stroke width button (the dot of the current size); the five sizes open on demand in its popover instead of taking five header slots. |
 
 ## Approaches considered
 
@@ -240,6 +242,8 @@ Builds on the redesigned handles from #164 (`SelectionHandles.{h,cpp}`).
 
 - **Closed shapes:** normal box handles (resize, rotate, delete). Resizing a
   labelled shape re-wraps the label; the label never scales its font.
+  *Phase 4 ruling:* a resize cannot shrink a labelled shape below its label
+  (Excalidraw behaviour); the handle stops where the label still fits.
 - **Linear shapes, single selection:** no box resize handles; instead a dot on
   every point (ends and bend points) and a small midpoint handle on every
   segment. Dragging an end or bend point moves it; dragging a midpoint inserts
@@ -284,17 +288,28 @@ Builds on the redesigned handles from #164 (`SelectionHandles.{h,cpp}`).
 
 ### 8. Labels
 
-- With the **select tool**, double-click on a closed shape (anywhere inside
-  it) or near a linear shape opens the existing `TextEditor`
-  (`src/core/control/tools/TextEditor.{h,cpp}`) in place over the label, with
-  centred alignment and the shape's inner width. The current double-click
-  handling in `PageView.cpp` (`XojPageView::onButtonDoublePressEvent`, used
-  for LaTeX re-edit) is the place to extend; it must also work on a shape
-  that is not yet selected (the first click selects it, the second opens the
-  editor). The topmost shape under the pointer wins. Other tools are
+- With a **select tool** (any of the six: Smart Select, rectangle, region,
+  multi-layer rectangle, multi-layer region, object), double-click on a
+  closed shape (anywhere inside it) or near a linear shape opens the existing
+  `TextEditor` (`src/core/control/tools/TextEditor.{h,cpp}`) in place over
+  the label, with centred alignment and the shape's inner width. The current
+  double-click handling in `PageView.cpp`
+  (`XojPageView::onButtonDoublePressEvent`, used for LaTeX re-edit) is the
+  place to extend; it must also work on a shape that is not yet selected (the
+  first click selects it, the second opens the editor). Other tools are
   untouched: the pen draws two dots, the text tool creates a text box.
-- Commit on Escape or clicking outside, like text boxes today. An empty label
-  means no label.
+- Which element a press is on is decided in one place,
+  `xoj::interaction::pickAt`: the nearest outline hit wins, an opaque fill
+  hides what lies behind it, and a double-click falls back to the topmost
+  hollow shape whose inside holds the pointer. So a text box lying on top of
+  a shape is what a double-click edits, not the shape's label.
+- A first click on the empty inside of a hollow shape selects nothing (the
+  double-click still opens the label). A click on the label's **text**
+  selects the shape, for closed and linear shapes alike (Excalidraw
+  behaviour); it ranks below a real outline nearby.
+- Commit on Escape or clicking outside, like text boxes today. Any tool
+  change commits the label too, even to the Text tool. An empty label means
+  no label.
 - Labels move, rotate and re-wrap with their shape; they are part of the
   shape, not separate elements.
 - Text search (`SearchResultView` / search control) finds words in labels.
@@ -312,11 +327,18 @@ The whiteout eraser keeps its current behaviour (it draws, it doesn't delete).
   tool is active. Hidden otherwise.
 - **Contents by context** (from the approved mockup, `style-panel-v2.html`):
   - Closed shapes: Stroke colour (recent colours + picker), Fill (dropdown:
-    none / colour + opacity), Width (S/M/L), Line style (solid / dashed /
-    dotted), Corners (sharp / round; rectangle and diamond only), Text (size,
-    alignment, colour), Opacity, Order (bring to front / send to back).
+    none / colour + opacity), Width (five circles, very fine to very thick),
+    Line style (solid / dashed / dotted), Corners (sharp / round; rectangle
+    and diamond only), Text (size, alignment, colour), Opacity, Order (bring
+    to front / send to back).
   - Linear shapes: Stroke colour, Width, Line style, Path (sharp / curved),
-    Heads (start, end dropdowns), Label size, Opacity, Order.
+    Heads (start, end dropdowns), Text (size, colour; a linear label is
+    always centred), Opacity, Order.
+  - The Fill popover starts with a "None" swatch in the first column of its
+    first row; the palette colours fill columns 1 to 5 of every row, so that
+    row has six swatches, the others five, and the columns line up.
+  - The Text group is shown only in Selection mode, when every selected
+    shape has a label. It edits the labels, never the stroke colour.
   - Mixed selection: show the controls that apply to every selected shape;
     differing values show as indeterminate; non-shape elements in the
     selection are ignored by the row.

@@ -44,21 +44,22 @@ Changes of the Okumans/xournalpp fork:
   The page keeps its place on screen when the row appears or disappears
 * The legacy export keeps a shape's opacity only for its fill: the fill's alpha
   takes it, and the outline is drawn opaque
-* A shape's text label is saved in the `<shape>` element (a `<label>` child).
-  The legacy export and `.xoj` export write it as a plain text box at the label
-  position. Format version 6 has no text rotation, so a label of a rotated shape
-  is exported upright. Search finds words in labels
 * Shapes can carry a text label. With a select tool, double-click a shape (on
-  its outline, or in the empty inside of a hollow one) and type. `Esc` or a
-  click outside ends the edit and an empty text removes the label. The label
-  is centred, a box that is too small grows to fit it, and one undo step
-  restores both the text and the box. The line of an arrow or line is cut
-  around its label
+  its outline, or in the empty inside of a hollow one) and type; a click on the
+  label's text selects the shape. `Esc`, a click outside or a tool change ends
+  the edit, and an empty text removes the label. The label is centred by
+  default, a box that is too small grows to fit it, and one undo step restores
+  both the text and the box. The line of an arrow or line is cut around its
+  label. A label is saved in the `<shape>` element (a `<label>` child), and
+  search finds words in labels. The legacy export and `.xoj` export write a
+  label as a plain text box at its position: upright for a rotated shape
+  (format version 6 has no text rotation), and without the cut in the line of
+  an arrow or line
 * The style row has a Text group for labelled shapes: the label size (a menu of
-  the common font sizes), the alignment and the colour for closed shapes, and
-  the size for lines and arrows. The label colour is independent of the stroke
-  colour, and one undo step covers all selected shapes. While a label is being
-  typed the group is hidden
+  the common font sizes) and the colour for every shape, and the alignment for
+  closed shapes. The label colour is independent of the stroke colour, and one
+  undo step covers all selected shapes. While a label is being typed the group
+  is hidden
 * The stroke width buttons of the header are now one button that opens the five
   sizes in a popover, and the Width group of the style row shows the same five
   circles. The fill menu has "None" as its first swatch
@@ -66,6 +67,8 @@ Changes of the Okumans/xournalpp fork:
   of the stroke, at any zoom. The empty inside of a hollow shape stays
   click-through, so it still selects what is behind it
 * The eraser deletes a whole shape instead of cutting it into strokes
+* Fixed: typing in a centred text box could leave stale edges of its frame on
+  the page (the repainted area missed the box's full width)
 * Breaking: the pen and highlighter no longer have the rectangle, ellipse,
   arrow, double arrow and ruler drawing modes. Use the Shape tool instead.
   Coordinate system, spline and the shape recognizer stay on the pen
