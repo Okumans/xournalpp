@@ -1957,9 +1957,15 @@ void TextEditor::updateBoxes() {
         // Keep the text centred on the label box while it grows or shrinks (the shape grows on commit)
         this->placeLabelText();
     }
-    auto edBounds = boxes.effectiveBounds;
-    edBounds.width = std::max(edBounds.width, boxes.theoreticalSize.width);
-    this->previousBoundingBox = Range(this->textElement->getTransformation() * edBounds);
+    /*
+     * The view draws its frame around the theoretical box, which starts at the text origin, while the ink may start
+     * further in (centred or right-aligned text). Cover both, or the part of the frame left of the ink is never
+     * invalidated and leaves stale edges behind when the box grows. The frame's padding and border are added by
+     * TextEditionView (repaintMargin).
+     */
+    const auto& m = this->textElement->getTransformation();
+    const xoj::util::Rectangle<double> frameBox{{0, 0}, boxes.theoreticalSize};
+    this->previousBoundingBox = Range(m * boxes.effectiveBounds).unite(Range(m * frameBox));
 }
 
 auto TextEditor::getUpToDateLayout() const -> PangoLayout* {

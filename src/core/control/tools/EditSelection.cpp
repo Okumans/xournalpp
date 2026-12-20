@@ -290,6 +290,13 @@ void EditSelection::finalizeSelection() {
     auto insertOrder = this->contents->makeMoveEffective(this->getRect(), this->snappedBounds);
 
 
+    // The elements may no longer fit the selection's rectangle after the move: scaling can make them grow (a shape
+    // regrows to fit its label). Collect their real bounds now, before ownership goes back to the layer.
+    Range elementsRange;
+    for (auto&& [e, index]: insertOrder) {
+        elementsRange = elementsRange.unite(Range(e->getBoundingBox()));
+    }
+
     auto* doc = view->getXournal()->getControl()->getDocument();
     doc->lock();
 
@@ -315,7 +322,10 @@ void EditSelection::finalizeSelection() {
             std::abs(this->width * sin(this->rotation)) + std::abs(this->height * cos(this->rotation)) - this->height;
 
 
-    this->view->rerenderRect(this->x - addW / 2.0, this->y - addH / 2.0, this->width + addW, this->height + addH);
+    // Repaint the selection's own rectangle and wherever the elements actually ended up
+    const Range selectionRange(this->x - addW / 2.0, this->y - addH / 2.0, this->x + this->width + addW / 2.0,
+                               this->y + this->height + addH / 2.0);
+    this->view->rerenderRange(selectionRange.unite(elementsRange));
 
     // This is needed if the selection not was 100% on a page
     this->view->getXournal()->repaintSelection(true);

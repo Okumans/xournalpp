@@ -1,6 +1,9 @@
-#include <memory>   // for unique_ptr, make_unique
-#include <string>   // for string, to_string
-#include <utility>  // for move
+#include <algorithm>  // for max
+#include <memory>     // for unique_ptr, make_unique
+#include <mutex>      // for lock_guard
+#include <string>     // for string, to_string
+#include <utility>    // for move
+#include <vector>     // for vector
 
 #include <adwaita.h>
 #include <config-test.h>
@@ -32,10 +35,50 @@
 #include "model/TextAlignment.h"
 #include "model/XojPage.h"
 #include "undo/UndoRedoHandler.h"
+#include "util/Range.h"
+#include "util/Rectangle.h"
+#include "util/matrix/RectangleMultiply.h"
+#include "view/Repaintable.h"
+#include "view/overlays/TextEditionView.h"
 
 #include "filesystem.h"
 
+/// Reads the page view's pending rerender rectangles (a friend of XojPageView)
+struct PageViewTestPeer {
+    /// Forget everything pending, so the next rerenderRect() is recorded rather than folded into a full rerender
+    static void resetPending(XojPageView* v) {
+        std::lock_guard lock(v->repaintRectMutex);
+        v->rerenderRects.clear();
+        v->rerenderComplete = false;
+    }
+    static std::vector<xoj::util::Rectangle<double>> pending(XojPageView* v) {
+        std::lock_guard lock(v->repaintRectMutex);
+        return v->rerenderRects;
+    }
+};
+
 namespace {
+
+/// Records the regions a TextEditionView asks to repaint
+class RecordingRepaintable final: public xoj::view::Repaintable {
+public:
+    Range getVisiblePart() const override { return Range(0, 0, 10000, 10000); }
+    double getZoom() const override { return 1.0; }
+    ZoomControl* getZoomControl() const override { return nullptr; }
+    double getWidth() const override { return 10000; }
+    double getHeight() const override { return 10000; }
+    xoj::util::Point<double> toWidgetCoordinates(const xoj::util::Point<double>& p) const override { return p; }
+    xoj::util::Rectangle<double> toWidgetCoordinates(const xoj::util::Rectangle<double>& r) const override { return r; }
+    void flagDirtyRegion(const Range& rg) const override { dirty = dirty.unite(rg); }
+    void drawAndDeleteToolView(xoj::view::ToolView* v, const Range& rg) override {
+        dirty = dirty.unite(rg);
+        delete v;  // what the page view does: the view must not outlive its pool
+    }
+    void deleteOverlayView(xoj::view::OverlayView*, const Range&) override {}
+    cairo_operator_t getHighlighterOperator() const override { return CAIRO_OPERATOR_MULTIPLY; }
+
+    mutable Range dirty;  ///< Union of everything flagged since the last reset
+};
 
 constexpr const char* LONG_TEXT = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen";
 
@@ -451,4 +494,94 @@ TEST_F(ShapeLabelEdit, StyleRowCannotReachALabelThatIsBeingEdited) {
     EXPECT_EQ(edited->getLabel()->getText(), "typed");
     EXPECT_FALSE(edited->isLabelInEditing());
     control->clearSelection();
+}
+
+namespace {
+
+/// The frame TextEditionView strokes around the text, padding and half the border included, in page coordinates
+Range editorFrame(const TextEditor* te) {
+    const xoj::util::Rectangle<double> box{{0, 0}, te->getBoxes().theoreticalSize};
+    Range frame(te->getTextElement()->getTransformation() * box);
+    frame.addPadding(xoj::view::TextEditionView::PADDING_IN_PIXELS +
+                     0.5 * xoj::view::TextEditionView::BORDER_WIDTH_IN_PIXELS);
+    return frame;
+}
+
+bool covers(const Range& outer, const Range& inner) {
+    constexpr double EPS = 1e-6;
+    return outer.minX <= inner.minX + EPS && outer.minY <= inner.minY + EPS && outer.maxX >= inner.maxX - EPS &&
+           outer.maxY >= inner.maxY - EPS;
+}
+
+}  // namespace
+
+TEST_F(ShapeLabelEdit, GrowingCentredLabelRepaintsTheWholeEditorFrame) {
+    control->selectTool(TOOL_SMART_SELECT);
+    addRectangle();
+    doubleClick(200, 150);
+    ASSERT_NE(editor(), nullptr);
+    ASSERT_EQ(static_cast<TextAlignment::Value>(editor()->getTextElement()->getAlign()), TextAlignment::CENTER);
+
+    RecordingRepaintable repaintable;
+    // Deleted by the repaintable when the editor ends. End it before the repaintable goes, even if an assertion fails
+    new xoj::view::TextEditionView(editor(), &repaintable);
+    struct EndEditor {
+        XojPageView* v;
+        ~EndEditor() { v->endText(); }
+    } endEditor{pageView};
+
+    TextEditorTestPeer::commitString(editor(), "ab");
+    const Range oneLine = editorFrame(editor());
+
+    // The ink of a short centred line starts well inside the wrap box: this is what the bug depended on
+    const auto& boxes = editor()->getBoxes();
+    ASSERT_GT(boxes.effectiveBounds.x, 20.0);
+
+    repaintable.dirty = Range();
+    TextEditorTestPeer::commitString(editor(), "\n");
+    TextEditorTestPeer::commitString(editor(), "cd");
+    TextEditorTestPeer::commitString(editor(), "\n");
+    TextEditorTestPeer::commitString(editor(), "ef");
+    const Range threeLines = editorFrame(editor());
+    ASSERT_GT(threeLines.maxY - threeLines.minY, oneLine.maxY - oneLine.minY + 10) << "the frame did grow";
+
+    EXPECT_TRUE(covers(repaintable.dirty, oneLine)) << "the old frame is cleared, left part included";
+    EXPECT_TRUE(covers(repaintable.dirty, threeLines)) << "the new frame is drawn, left part included";
+}
+
+TEST_F(ShapeLabelEdit, RegrownShapeIsRepaintedWhereItReallyIs) {
+    control->selectTool(TOOL_SMART_SELECT);
+    Shape* shape = addRectangle();
+    shape->setLabel(label("Hello"));
+
+    auto selected = SelectionFactory::createFromElementOnActiveLayer(control.get(), page, pageView, shape);
+    window->getXournal()->setSelection(selected.release());
+    auto* selection = window->getXournal()->getSelection();
+    ASSERT_NE(selection, nullptr);
+
+    // Drag the bottom handle up until the selection is much shorter than the label
+    const auto rect = selection->getRect();
+    const double cx = rect.x + rect.width / 2;
+    selection->mouseDown(CURSOR_SELECTION_BOTTOM, cx, rect.y + rect.height);
+    selection->mouseMove(cx, rect.y + 4, false, false);
+    selection->mouseUp();
+    const auto dragged = selection->getRect();
+    ASSERT_LT(dragged.height, 12.0);
+
+    // Nothing is rendered while the scheduler is stopped: the rectangles stay in the page view's list
+    control->getScheduler()->stop();
+    PageViewTestPeer::resetPending(pageView);
+
+    control->clearSelection();  // finalises the selection: the shape is scaled and put back on the layer
+
+    const auto bounds = shape->getBoundingBox();
+    ASSERT_GT(shape->getFrame().height, dragged.height + 10) << "the label made the shape regrow";
+    ASSERT_GT(bounds.height, dragged.height + 10);
+
+    Range repainted;
+    for (const auto& r: PageViewTestPeer::pending(pageView)) {
+        repainted = repainted.unite(Range(r));
+    }
+    ASSERT_FALSE(repainted.empty()) << "the page was told to repaint";
+    EXPECT_TRUE(covers(repainted, Range(bounds))) << "the whole regrown shape, top and bottom edges included";
 }

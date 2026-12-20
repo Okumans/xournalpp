@@ -435,6 +435,7 @@ private:
     friend class SelectObject;
     friend class PlayObject;
     friend class PdfFloatingToolbox;
+    friend struct PageViewTestPeer;  // Reads the pending rerender rectangles
 
     /**
      * The Link Editor
