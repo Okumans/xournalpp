@@ -217,6 +217,8 @@ private:
     /// Label of `shape`, kept aside until the shape is complete (it may come before the points)
     std::unique_ptr<Text> shapeLabel;
     std::string shapeLabelStyles;
+    /// A second <label> of the same shape is being read: its contents are dropped (the first label is kept)
+    bool skippingShapeLabel = false;
     std::unique_ptr<Text> text;
     std::string textStyles;
     std::unique_ptr<Image> image;

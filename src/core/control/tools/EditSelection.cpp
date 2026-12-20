@@ -1219,14 +1219,14 @@ void EditSelection::paintHandles(cairo_t* cr, const SelectionHandles::Layout& la
         const double hh = h.visual.h - 2 * inset;
         double r = Metrics::CORNER_RADIUS;
         switch (h.shape) {
-            case Shape::Circle:
+            case SelectionHandles::Shape::Circle:
                 cairo_new_sub_path(cr);
                 cairo_arc(cr, x + w / 2, y + hh / 2, w / 2, 0, 2 * std::numbers::pi);
                 return;
-            case Shape::Pill:
+            case SelectionHandles::Shape::Pill:
                 r = std::min(w, hh) / 2;
                 break;
-            case Shape::Square:
+            case SelectionHandles::Shape::Square:
                 break;
         }
         cairo_new_sub_path(cr);

@@ -336,7 +336,8 @@ def tool_defaults(t: T) -> None:
     s = d.shapes[0] if d.shapes else None
     t.check(s is not None and s.attrs.get("opacity") == "0.5", "the new rectangle has opacity 0.5",
             str(s.attrs if s else None))
-    t.check(s is not None and abs(s.width - SHAPE_S) < 0.01, "and the width of the fine circle", str(s.width if s else None))
+    t.check(s is not None and abs(s.width - SHAPE_S) < 0.01, "and the width of the fine circle",
+            str(s.width if s else None))
     t.check(len(d.strokes) == 2 and abs(d.strokes[0].width - d.strokes[1].width) < 0.01,
             "the pen keeps its width", str([x.width for x in d.strokes]))
 
@@ -729,8 +730,8 @@ def more_dots_x(t: T) -> int:
     return int(xs.max()) - 7 if len(xs) else 0
 
 
-# The narrowest output of gallery_narrow. The window cannot get much narrower than the header bar's own minimum; with the
-# five width circles the row's Stroke, Width and Line style groups plus the "⋯" button need about 405 px.
+# The narrowest output of gallery_narrow. The window cannot get much narrower than the header bar's own minimum;
+# with the five width circles the row's Stroke, Width and Line style groups plus the "⋯" button need about 405 px.
 NARROWEST = 420
 
 

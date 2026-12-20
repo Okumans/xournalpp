@@ -154,6 +154,27 @@ TEST_F(SizeOrFontItemTest, SizesOpenOnDemand) {
     EXPECT_EQ(dotSize(), TOOL_SIZE_THICK);
 }
 
+TEST_F(SizeOrFontItemTest, PopoverFocusesTheCurrentSize) {
+    // The popover used to focus its last toggle, which looked like a grey "very thick" next to the checked size
+    ASSERT_NE(button, nullptr);
+    control->getActionDatabase()->fireChangeActionState(Action::TOOL_SIZE, TOOL_SIZE_FINE);
+    pump(50);
+    auto* popover = GTK_WIDGET(gtk_menu_button_get_popover(GTK_MENU_BUTTON(button)));
+    gtk_menu_button_popup(GTK_MENU_BUTTON(button));
+    pump(100);
+    GtkWidget* fine = findByName(popover, "toolSize-thin");
+    ASSERT_NE(fine, nullptr);
+    EXPECT_TRUE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(fine)));
+    EXPECT_TRUE(gtk_widget_has_focus(fine));
+    for (const char* other: {"veryThin", "medium", "thick", "veryThick"}) {
+        GtkWidget* toggle = findByName(popover, std::string("toolSize-") + other);
+        ASSERT_NE(toggle, nullptr) << other;
+        EXPECT_FALSE(gtk_widget_has_focus(toggle)) << other;
+    }
+    gtk_menu_button_popdown(GTK_MENU_BUTTON(button));
+    pump(50);
+}
+
 TEST_F(SizeOrFontItemTest, DotFollowsTheToolSize) {
     ASSERT_NE(button, nullptr);
     // A keyboard shortcut ("[" and "]") changes the action state: the button follows

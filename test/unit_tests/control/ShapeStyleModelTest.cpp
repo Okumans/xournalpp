@@ -299,6 +299,27 @@ TEST(ShapeStyleModel, SummarizeLabelValuesUniformAndMixed) {
     EXPECT_EQ(*summarize(ptrs({a.get()})).labelColor, Color(0xff112233));
 }
 
+TEST(ShapeStyleModel, AnOpenLabelEditorDropsTheLabelFields) {
+    // The guard of ShapeStyleController::apply. The app cannot reach it (opening a label editor clears the selection,
+    // selecting ends the editor), so it is pinned down here.
+    ShapeStyleEdit edit;
+    edit.width = 3;
+    edit.color = Color(0xff00ff00);
+    edit.labelSize = 24;
+    edit.labelAlignment = TextAlignment::RIGHT;
+    edit.labelColor = Color(0xffff0000);
+
+    const ShapeStyleEdit open = allowedSelectionEdit(edit, true);
+    EXPECT_FALSE(open.touchesLabel());
+    EXPECT_EQ(open.width, 3) << "the rest of the edit still applies";
+    EXPECT_EQ(open.color, Color(0xff00ff00));
+
+    const ShapeStyleEdit closed = allowedSelectionEdit(edit, false);
+    EXPECT_EQ(closed.labelSize, 24);
+    EXPECT_EQ(closed.labelAlignment, TextAlignment::RIGHT);
+    EXPECT_EQ(closed.labelColor, Color(0xffff0000));
+}
+
 TEST(ShapeStyleModel, ApplyLabelEdit) {
     auto text = labelText("hello", 12, Color(0xff112233), TextAlignment::CENTER);
     ShapeStyleEdit edit;
@@ -335,16 +356,21 @@ TEST(ShapeStyleModel, ApplyLabelEditCoversStyleRuns) {
     auto text = labelText("hello world", 12, Color(0xff112233));
     text->setFontSize(0, 5, 30);                    // a run with its own size
     text->setColorRange(6, 11, Color(0xff00ff00));  // and one with its own colour
+    text->setBold(6, 11, true);                     // "world" is bold too
     ASSERT_FALSE(text->getStyleRuns().empty());
+    ASSERT_TRUE(Text::isBold(text->getFontAtByteOffset(8)));
 
     ShapeStyleEdit edit;
     edit.labelSize = 18;
     edit.labelColor = Color(0xffff0000);
     applyLabelEdit(ShapeKind::Ellipse, *text, edit);
     EXPECT_DOUBLE_EQ(text->getFontSize(), 18);
-    EXPECT_TRUE(text->getStyleRuns().empty()) << text->serializeStyleRuns();
     EXPECT_DOUBLE_EQ(text->getFontAtByteOffset(2).getSize(), 18);
+    EXPECT_DOUBLE_EQ(text->getFontAtByteOffset(8).getSize(), 18);
     EXPECT_EQ(text->getColorAtByteOffset(8), Color(0xffff0000));
+    // Sizes and colours are flattened, but a bold run survives a size change (it lives in the run's font name)
+    EXPECT_TRUE(Text::isBold(text->getFontAtByteOffset(8))) << text->serializeStyleRuns();
+    EXPECT_FALSE(Text::isBold(text->getFontAtByteOffset(2))) << text->serializeStyleRuns();
 }
 
 TEST(ShapeStyleModel, ApplyEditDoesNotTouchTheLabelOrItsColourFromTheStroke) {

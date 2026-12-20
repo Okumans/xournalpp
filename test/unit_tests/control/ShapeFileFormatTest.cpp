@@ -596,6 +596,27 @@ two</label></shape>)"));
     EXPECT_DOUBLE_EQ(shapes[0]->getUnfittedHeight(), 90);
 }
 
+TEST(ShapeFileFormat, SecondLabelIsIgnoredTheFirstIsKept) {
+    auto doc = load(writeXml(
+            "shapes-label-twice.xopp",
+            R"(<shape kind="rectangle" color="#000000ff" width="1" x="100" y="100" w="80" h="40" angle="0">)"
+            R"(<label font="Sans" size="12" color="#000000ff">first</label>)"
+            R"(<label font="Serif" size="20" color="#ff0000ff">second</label></shape>)"
+            // The second label has no text of its own: the first one is still kept as it is
+            R"(<shape kind="line" color="#000000ff" width="1" heads="none none"><points>10 10 110 60</points>)"
+            R"(<label font="Sans" size="12" color="#000000ff">one</label><label font="Serif" size="20"/></shape>)"));
+    ASSERT_TRUE(doc);
+    auto shapes = shapesOf(*doc);
+    ASSERT_EQ(shapes.size(), 2U);
+    ASSERT_NE(shapes[0]->getLabel(), nullptr);
+    EXPECT_EQ(shapes[0]->getLabel()->getText(), "first");
+    EXPECT_EQ(shapes[0]->getLabel()->getFontName(), "Sans");
+    EXPECT_DOUBLE_EQ(shapes[0]->getLabel()->getFontSize(), 12);
+    ASSERT_NE(shapes[1]->getLabel(), nullptr);
+    EXPECT_EQ(shapes[1]->getLabel()->getText(), "one");
+    EXPECT_EQ(shapes[1]->getLabel()->getFontName(), "Sans");
+}
+
 TEST(ShapeFileFormat, LabelWithUnusableFontKeepsTheDefault) {
     auto doc = load(
             writeXml("shapes-label-badfont.xopp",

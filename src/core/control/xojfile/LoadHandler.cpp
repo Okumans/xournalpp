@@ -358,6 +358,7 @@ void LoadHandler::addShape(std::unique_ptr<Shape> newShape, fs::path filename, s
     this->shape = std::move(newShape);
     this->shapeLabel.reset();
     this->shapeLabelStyles.clear();
+    this->skippingShapeLabel = false;
     setAudioAttributes(*this->shape, std::move(filename), timestamp);
 }
 
@@ -379,8 +380,9 @@ void LoadHandler::addShapeLabel(std::string font, double size, Color color, std:
         return;
     }
     if (this->shapeLabel) {
-        g_warning("LoadHandler: Ignoring a second label in a shape");
-        this->shapeLabel.reset();
+        g_warning("LoadHandler: Ignoring a second label in a shape (the first one is kept)");
+        this->skippingShapeLabel = true;
+        return;
     }
     this->shapeLabel = std::make_unique<Text>();
     XojFont& f = this->shapeLabel->getFont();
@@ -397,6 +399,10 @@ void LoadHandler::addShapeLabel(std::string font, double size, Color color, std:
 }
 
 void LoadHandler::setShapeLabelContents(std::string contents) {
+    if (this->skippingShapeLabel) {
+        this->skippingShapeLabel = false;
+        return;
+    }
     if (!this->shapeLabel) {
         return;
     }
@@ -412,6 +418,7 @@ void LoadHandler::finalizeShape() {
     // The file already holds the grown frame, so this keeps it as it was saved.
     auto label = std::move(this->shapeLabel);
     this->shapeLabelStyles.clear();
+    this->skippingShapeLabel = false;
     if (!this->shape) {
         return;
     }

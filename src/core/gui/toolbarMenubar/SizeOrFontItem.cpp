@@ -14,9 +14,9 @@
 #include "control/actions/ActionDatabase.h"  // for ActionDatabase
 #include "enums/Action.enum.h"               // for Action, Action_toString
 #include "gui/toolbarMenubar/SizeDot.h"      // for newSizeDot, newSizeDotFollowing, toolSizeName
-#include "gui/toolbarMenubar/ToolbarIcon.h"  // for newToolbarIcon
+#include "gui/toolbarMenubar/ToolbarIcon.h"  // for TOOLBAR_ICON_SIZE
 #include "util/GVariantTemplate.h"           // for getGVariantValue
-#include "util/GtkUtil.h"                    // for setWidgetFollowActionEnabled, setToggleButtonUnreleasable
+#include "util/GtkUtil.h"                    // for setAccessibleLabel, setWidgetFollowActionEnabled, ...
 #include "util/i18n.h"                       // for _
 #include "util/raii/GVariantSPtr.h"
 
@@ -74,10 +74,6 @@ void showPageForTool(GtkStack* stack, GAction* selectTool) {
     gtk_stack_set_visible_child_name(stack, text ? FONT_PAGE : SIZES_PAGE);
 }
 
-void setAccessibleLabel(GtkWidget* widget, const char* label) {
-    gtk_accessible_update_property(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
-}
-
 /// The popover with the five sizes, linked toggles on the win.tool-size action. Picking one closes the popover.
 GtkWidget* newSizePopover() {
     GtkWidget* popover = gtk_popover_new();
@@ -91,7 +87,7 @@ GtkWidget* newSizePopover() {
         gtk_widget_set_focus_on_click(btn, false);
         gtk_button_set_child(GTK_BUTTON(btn), xoj::toolbar::newSizeDot(size, xoj::toolbar::TOOLBAR_ICON_SIZE));
         gtk_widget_set_tooltip_text(btn, xoj::toolbar::toolSizeName(size));
-        setAccessibleLabel(btn, xoj::toolbar::toolSizeName(size));
+        xoj::util::gtk::setAccessibleLabel(btn, xoj::toolbar::toolSizeName(size));
         gtk_actionable_set_action_name(GTK_ACTIONABLE(btn),
                                        (std::string("win.") + Action_toString(Action::TOOL_SIZE)).c_str());
         gtk_actionable_set_action_target_value(GTK_ACTIONABLE(btn), makeGVariant(size));
@@ -100,6 +96,17 @@ GtkWidget* newSizePopover() {
         gtk_box_append(GTK_BOX(box), btn);
     }
     gtk_popover_set_child(GTK_POPOVER(popover), box);
+    // The popover focuses its first or last toggle on its own, which then looks pressed: focus the current size
+    g_signal_connect_after(popover, "map", G_CALLBACK(+[](GtkWidget*, gpointer b) {
+                               for (GtkWidget* c = gtk_widget_get_first_child(GTK_WIDGET(b)); c;
+                                    c = gtk_widget_get_next_sibling(c)) {
+                                   if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(c))) {
+                                       gtk_widget_grab_focus(c);
+                                       return;
+                                   }
+                               }
+                           }),
+                           box);
     return popover;
 }
 
@@ -117,7 +124,7 @@ GtkWidget* newSizeButton(GAction* sizeAction, bool horizontal) {
     gtk_menu_button_set_direction(GTK_MENU_BUTTON(btn), horizontal ? GTK_ARROW_DOWN : GTK_ARROW_RIGHT);
     gtk_menu_button_set_popover(GTK_MENU_BUTTON(btn), newSizePopover());
     gtk_widget_set_tooltip_text(btn, _("Stroke width"));
-    setAccessibleLabel(btn, _("Stroke width"));
+    xoj::util::gtk::setAccessibleLabel(btn, _("Stroke width"));
     xoj::util::gtk::setWidgetFollowActionEnabled(btn, sizeAction);
     return btn;
 }
@@ -150,7 +157,8 @@ SizeOrFontItem::~SizeOrFontItem() = default;
 auto SizeOrFontItem::getToolDisplayName() const -> std::string { return _("Tool size / text font"); }
 
 auto SizeOrFontItem::getNewToolIcon() const -> GtkWidget* {
-    return xoj::toolbar::newToolbarIcon("xopp-thickness-medium");
+    // The same painted dot as the header button, not the colour icon themes' thickness icon
+    return xoj::toolbar::newSizeDot(TOOL_SIZE_MEDIUM, xoj::toolbar::TOOLBAR_ICON_SIZE);
 }
 
 auto SizeOrFontItem::createItem(bool horizontal) -> xoj::util::WidgetSPtr {

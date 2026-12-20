@@ -511,7 +511,8 @@ def click_stroke_on_filled_rectangle(t: T) -> None:
     t.draw([(300, 200), (500, 300)], step=5)
     d = saved_doc(t)
     t.check(len(d.shapes) == 1 and d.shapes[0].fill is not None and len(d.strokes) == 1,
-            "a stroke under a filled rectangle", f"shapes={[(fmt(s), s.fill) for s in d.shapes]} strokes={len(d.strokes)}")
+            "a stroke under a filled rectangle",
+            f"shapes={[(fmt(s), s.fill) for s in d.shapes]} strokes={len(d.strokes)}")
     if not d.shapes or not d.strokes:
         return
     sx, sy = d.strokes[0].pts[1][0], d.strokes[0].pts[1][1]
@@ -546,7 +547,8 @@ def pdf_highlight_next_to_highlight(t: T) -> None:
     t.draw([(72, PDF_TEXT_Y), (110, PDF_TEXT_Y), (150, PDF_TEXT_Y)], step=5)
     d = saved_doc(t)
     hl = [s for s in d.strokes if s.tool == "highlighter"]
-    t.check(len(hl) == 1, "one highlighter stroke over the first letters", str([(s.tool, len(s.pts)) for s in d.strokes]))
+    t.check(len(hl) == 1, "one highlighter stroke over the first letters",
+            str([(s.tool, len(s.pts)) for s in d.strokes]))
     if not hl:
         return
     before_bbox = hl[0].bbox

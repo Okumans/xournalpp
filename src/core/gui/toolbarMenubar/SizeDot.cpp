@@ -24,9 +24,9 @@ ToolSize sizeOf(GtkWidget* dot) {
 
 void draw(GtkDrawingArea* area, cairo_t* cr, int width, int height, gpointer) {
     GtkWidget* w = GTK_WIDGET(area);
-    ToolSize size = sizeOf(w);
+    const ToolSize size = sizeOf(w);
     if (size == TOOL_SIZE_NONE) {
-        size = TOOL_SIZE_MEDIUM;
+        return;  // No size (a select tool with nothing sized selected): the button shows only its arrow
     }
     GdkRGBA fg{0, 0, 0, 1};
     gtk_widget_get_color(w, &fg);
@@ -47,7 +47,7 @@ namespace xoj::toolbar {
 const char* toolSizeName(ToolSize size) {
     switch (size) {
         case TOOL_SIZE_VERY_FINE:
-            return _("Very fine");
+            return _("Very Fine");
         case TOOL_SIZE_FINE:
             return _("Fine");
         case TOOL_SIZE_MEDIUM:
@@ -55,7 +55,7 @@ const char* toolSizeName(ToolSize size) {
         case TOOL_SIZE_THICK:
             return _("Thick");
         case TOOL_SIZE_VERY_THICK:
-            return _("Very thick");
+            return _("Very Thick");
         default:
             return _("Stroke width");
     }

@@ -96,6 +96,7 @@ auto Shape::getUnfittedHeight() const -> double { return unfittedHeight; }
 
 void Shape::restoreFrame(const Frame& f, double height) {
     xoj_assert(isClosed());
+    xoj_assert(height <= f.height + 1e-9);  // the unfitted height never exceeds the frame (see getUnfittedHeight)
     frame = f;
     unfittedHeight = height;
     invalidate();

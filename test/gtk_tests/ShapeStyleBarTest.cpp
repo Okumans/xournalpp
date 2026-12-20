@@ -748,11 +748,18 @@ TEST_F(ShapeStyleBarTest, TextGroupMovesIntoTheOverflowMenuBeforeOpacityAndOrder
     EXPECT_NE(findByName(entry, "shapeStyleTextColor"), nullptr);
     EXPECT_EQ(labelText(findByName(entry, "shapeStyleTextSize")), "18");
 
-    // Opacity and Order collapse before Text; between a wide and a narrow row Text is the one that stays longer
-    allocateRow(row, 1100);
-    if (!inRow(bar->groupWidget(StyleGroup::Text))) {
-        EXPECT_FALSE(inRow(bar->groupWidget(StyleGroup::Opacity)));
-        EXPECT_FALSE(inRow(bar->groupWidget(StyleGroup::Order)));
+    // Opacity and Order collapse before Text: shrinking the row step by step, Text never leaves it while either of
+    // them is still there, and some width shows Text without Order
+    bool textWithoutOrder = false;
+    for (int width = 1400; width >= 320; width -= 10) {
+        allocateRow(row, width);
+        if (!inRow(bar->groupWidget(StyleGroup::Text))) {
+            EXPECT_FALSE(inRow(bar->groupWidget(StyleGroup::Opacity))) << width;
+            EXPECT_FALSE(inRow(bar->groupWidget(StyleGroup::Order))) << width;
+        } else if (!inRow(bar->groupWidget(StyleGroup::Order))) {
+            textWithoutOrder = true;
+        }
     }
+    EXPECT_TRUE(textWithoutOrder);
     EXPECT_EQ(source.applyCount, 0);
 }

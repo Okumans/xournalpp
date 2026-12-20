@@ -2173,29 +2173,13 @@ void TextEditor::initializeEditionAt(double x, double y) {
     this->updateBoxes();
 }
 
-namespace {
-/// The layer of `page` holding `shape` (same address and id), or nullptr if the shape is not on the page anymore.
-/// `shape` is only compared, never dereferenced: it may have been freed.
-Layer* layerOf(const PageRef& page, const Shape* shape, ShapeId id) {
-    for (auto* l: page->getLayers()) {
-        for (const auto& e: l->getElements()) {
-            if (e.get() == shape && e->getType() == ELEMENT_SHAPE &&
-                static_cast<const Shape*>(e.get())->getId() == id) {
-                return l;
-            }
-        }
-    }
-    return nullptr;
-}
-}  // namespace
-
 void TextEditor::initializeLabelEdition() {
     xoj_assert(this->labelShape);
     {
         // Exclusive: setLabelInEditing() below writes to the shape, which the render threads read under a shared lock
         std::unique_lock lock(*this->control->getDocument());
         this->labelShapeId = this->labelShape->getId();
-        this->layer = layerOf(this->page, this->labelShape, this->labelShapeId);
+        this->layer = this->page->findShape(this->labelShape, this->labelShapeId).layer;
         if (!this->layer) {
             this->layer = this->page->getSelectedLayer();
         }
@@ -2261,7 +2245,7 @@ void TextEditor::finalizeLabelEdition() {
     bool changed = false;
     {
         std::unique_lock lock(*doc);
-        Layer* targetLayer = layerOf(this->page, shape, this->labelShapeId);
+        Layer* targetLayer = this->page->findShape(shape, this->labelShapeId).layer;
         if (!targetLayer) {
             // The shape left the page while its label was edited: nothing to write back to
             return;

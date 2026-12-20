@@ -34,6 +34,12 @@ void setToggleButtonUnreleasable(GtkToggleButton* btn);
 void insertActionGroup(GtkWidget* widget, const char* prefix, GActionGroup* group);
 
 /**
+ * @brief The name a screen reader announces for the widget: for controls that show no text of their own (a colour
+ * dot, a drawing, "—")
+ */
+void setAccessibleLabel(GtkWidget* widget, const char* label);
+
+/**
  * @brief Make so a widget is automatically enabled/disabled whenever the given action is
  */
 void setWidgetFollowActionEnabled(GtkWidget* w, GAction* a);

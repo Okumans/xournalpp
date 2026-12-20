@@ -21,6 +21,7 @@
 #include "model/LineStyle.h"                        // for LineStyle
 #include "model/StrokeStyle.h"                      // for parseStyle
 #include "util/Color.h"                             // for Color, Colors, Util::rgb_to_GdkRGBA, Util::GdkRGBA_to_rgb
+#include "util/GtkUtil.h"                           // for setAccessibleLabel
 #include "util/i18n.h"                              // for _, C_
 #include "util/raii/GLibGuards.h"                   // for GErrorGuard
 #include "util/raii/GObjectSPtr.h"                  // for GObjectSPtr
@@ -80,11 +81,6 @@ GtkWidget* caption(const char* text) {
     gtk_widget_add_css_class(l, "dim-label");
     gtk_widget_set_margin_end(l, 2);
     return l;
-}
-
-/// The name a screen reader announces: buttons that show only a colour dot, a drawing or "—" have no text of their own
-void setAccessibleLabel(GtkWidget* widget, const char* label) {
-    gtk_accessible_update_property(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
 }
 
 /// The size of the stroke width circles of the Width group
@@ -240,7 +236,7 @@ struct ShapeStyleBar::SwatchGrid {
             gtk_widget_set_focus_on_click(b, false);
             gtk_button_set_child(GTK_BUTTON(b), ColorIcon::newGtkImage(color, SWATCH_SIZE));
             gtk_widget_set_tooltip_text(b, p.getColorAt(i).getName().c_str());
-            setAccessibleLabel(b, p.getColorAt(i).getName().c_str());
+            xoj::util::gtk::setAccessibleLabel(b, p.getColorAt(i).getName().c_str());
             const int col = static_cast<int>(i % SWATCH_COLUMNS) + (lead ? 1 : 0);
             const int row = static_cast<int>(i / SWATCH_COLUMNS);
             gtk_grid_attach(grid, b, col, row, 1, 1);
@@ -290,7 +286,7 @@ void ShapeStyleBar::apply(const ShapeStyleEdit& edit) {
 GtkWidget* ShapeStyleBar::newMenuButton(GtkWidget* content, const char* tooltip, GtkWidget** popoverOut) {
     GtkWidget* button = gtk_menu_button_new();
     gtk_widget_set_tooltip_text(button, tooltip);
-    setAccessibleLabel(button, tooltip);
+    xoj::util::gtk::setAccessibleLabel(button, tooltip);
     gtk_widget_set_focus_on_click(button, false);
     gtk_menu_button_set_always_show_arrow(GTK_MENU_BUTTON(button), true);
     GtkWidget* popover = gtk_popover_new();
@@ -721,7 +717,7 @@ GtkWidget* ShapeStyleBar::buildFill() {
     gtk_widget_set_focus_on_click(none, false);
     gtk_button_set_child(GTK_BUTTON(none), preview::newNoFill(SWATCH_SIZE));
     gtk_widget_set_tooltip_text(none, _("No fill"));
-    setAccessibleLabel(none, _("No fill"));
+    xoj::util::gtk::setAccessibleLabel(none, _("No fill"));
     grid->setLead(none, [](const State& st) { return st.summary.fill && !*st.summary.fill; });
     gtk_box_append(GTK_BOX(content), GTK_WIDGET(grid->grid));
 
@@ -855,7 +851,7 @@ GtkWidget* ShapeStyleBar::buildToggles(std::vector<ToggleSpec> specs) {
         GtkWidget* b = gtk_toggle_button_new();
         gtk_button_set_child(GTK_BUTTON(b), spec.content);
         gtk_widget_set_tooltip_text(b, spec.tooltip);
-        setAccessibleLabel(b, spec.tooltip);
+        xoj::util::gtk::setAccessibleLabel(b, spec.tooltip);
         gtk_widget_set_focus_on_click(b, false);
         if (first) {
             gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(b), first);
@@ -1021,7 +1017,7 @@ GtkWidget* ShapeStyleBar::buildText() {
     gtk_grid_set_column_spacing(GTK_GRID(sizeList), 2);
     gtk_widget_set_halign(sizeList, GTK_ALIGN_CENTER);
     GtkWidget* sizePopover = nullptr;
-    GtkWidget* sizeButton = newMenuButton(sizeList, _("Label size"), &sizePopover);
+    GtkWidget* sizeButton = newMenuButton(sizeList, _("Text size"), &sizePopover);
     gtk_widget_set_name(sizeButton, "shapeStyleTextSize");
     GtkWidget* sizeValue = gtk_label_new("");
     gtk_widget_add_css_class(sizeValue, "numeric");
@@ -1040,7 +1036,7 @@ GtkWidget* ShapeStyleBar::buildText() {
         gtk_widget_set_focus_on_click(item, false);
         const std::string name = FS(_F("{1} pt") % size);
         gtk_widget_set_tooltip_text(item, name.c_str());
-        setAccessibleLabel(item, name.c_str());
+        xoj::util::gtk::setAccessibleLabel(item, name.c_str());
         gtk_grid_attach(GTK_GRID(sizeList), item, position % SIZE_COLUMNS, position / SIZE_COLUMNS, 1, 1);
         ++position;
         onClicked(item, [this, sizePopover, size]() {
@@ -1082,12 +1078,7 @@ GtkWidget* ShapeStyleBar::buildText() {
             gtk_label_set_text(GTK_LABEL(sizeValue), MIXED);
         }
         for (auto& [item, value]: *items) {
-            const bool on = size && std::abs(*size - value) < 1e-6;
-            if (on) {
-                gtk_widget_add_css_class(item, "selected");
-            } else {
-                gtk_widget_remove_css_class(item, "selected");
-            }
+            SwatchGrid::setSelected(item, size && std::abs(*size - value) < 1e-6);
         }
     });
     return group;
@@ -1145,7 +1136,7 @@ GtkWidget* ShapeStyleBar::buildOrder() {
     auto button = [group](const char* icon, const char* tooltip, guint64 target) {
         GtkWidget* b = gtk_button_new_from_icon_name(icon);
         gtk_widget_set_tooltip_text(b, tooltip);
-        setAccessibleLabel(b, tooltip);
+        xoj::util::gtk::setAccessibleLabel(b, tooltip);
         gtk_widget_set_focus_on_click(b, false);
         gtk_actionable_set_action_name(GTK_ACTIONABLE(b), "win.arrange-selection-order");
         gtk_actionable_set_action_target_value(GTK_ACTIONABLE(b), g_variant_new_uint64(target));

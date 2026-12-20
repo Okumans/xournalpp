@@ -1,6 +1,7 @@
 #include "ShapeLabelLayout.h"
 
 #include <cmath>    // for sqrt, hypot
+#include <cstddef>  // for size_t
 #include <numbers>  // for sqrt2
 #include <vector>   // for vector
 

@@ -4,8 +4,10 @@
 #include <iterator>   // for back_insert_iterator, back_inserter, begin
 #include <utility>    // for move
 
+#include "model/Element.h"   // for Element, ELEMENT_SHAPE
 #include "model/Layer.h"     // for Layer, Layer::Index
 #include "model/PageType.h"  // for PageType, PageTypeFormat, PageTypeForma...
+#include "model/Shape.h"     // for Shape
 #include "util/Assert.h"     // for xoj_assert
 #include "util/i18n.h"       // for _
 
@@ -171,6 +173,18 @@ auto XojPage::getSelectedLayer() -> Layer* {
     }
 
     return this->layer[layer];
+}
+
+auto XojPage::findShape(const Element* shape, ShapeId id) const -> FoundShape {
+    for (Layer* l: this->layer) {
+        for (const auto& e: l->getElements()) {
+            // The address first: `shape` is only dereferenced through the layer
+            if (e.get() == shape && e->getType() == ELEMENT_SHAPE && static_cast<Shape*>(e.get())->getId() == id) {
+                return {l, static_cast<Shape*>(e.get())};
+            }
+        }
+    }
+    return {};
 }
 
 auto XojPage::getBackgroundName() const -> std::string { return backgroundName.value_or(_("Background")); }

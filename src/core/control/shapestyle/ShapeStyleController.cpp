@@ -155,12 +155,7 @@ void ShapeStyleController::apply(const ShapeStyleEdit& edit) {
                 break;
             }
             // Adding the undo action and rebuilding the selection notify: send one notification at the end
-            ShapeStyleEdit allowed = edit;
-            if (labelEditorOpen(control)) {
-                allowed.labelSize.reset();
-                allowed.labelAlignment.reset();
-                allowed.labelColor.reset();
-            }
+            const ShapeStyleEdit allowed = allowedSelectionEdit(edit, labelEditorOpen(control));
             {
                 FlagScope hold(holdNotifications);
                 if (selection->applyShapeStyleEdit(allowed)) {

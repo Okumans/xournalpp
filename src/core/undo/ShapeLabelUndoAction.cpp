@@ -6,11 +6,14 @@
 
 #include "control/Control.h"  // for Control
 #include "model/Document.h"   // for Document
+#include "model/PageRef.h"    // for PageRef
 #include "model/Shape.h"      // for Shape
 #include "model/Text.h"       // for Text
 #include "model/XojPage.h"    // for XojPage
 #include "util/Range.h"       // for Range
 #include "util/i18n.h"        // for _
+
+#include "UndoAction.h"  // for UndoAction
 
 ShapeLabelUndoAction::ShapeLabelUndoAction(const PageRef& page, Shape* shape, std::unique_ptr<Text> before,
                                            const Geometry& beforeGeometry, std::unique_ptr<Text> after,
@@ -30,7 +33,7 @@ auto ShapeLabelUndoAction::geometryOf(const Shape& shape) -> Geometry {
     if (!shape.isClosed()) {
         return {};
     }
-    return {shape.getFrame(), shape.getUnfittedHeight()};
+    return {.frame = shape.getFrame(), .unfittedHeight = shape.getUnfittedHeight()};
 }
 
 void ShapeLabelUndoAction::put(Shape& shape, const Text* label, const Geometry& geometry) {
@@ -45,7 +48,7 @@ void ShapeLabelUndoAction::put(Shape& shape, const Text* label, const Geometry& 
 auto ShapeLabelUndoAction::apply(Control* control, const Text* label, const Geometry& geometry, bool undone) -> bool {
     Range range;
     {
-        std::unique_lock<Document> lock(*control->getDocument());
+        const std::unique_lock<Document> lock(*control->getDocument());
         range = Range(shape->getBoundingBox());
         put(*shape, label, geometry);
         range = range.unite(Range(shape->getBoundingBox()));

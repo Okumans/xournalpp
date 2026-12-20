@@ -16,11 +16,12 @@
 
 namespace xoj::toolbar {
 
-/// The translated name of a size ("Very fine" ... "Very thick"): the tooltip and accessible label of its control
+/// The translated name of a size ("Very Fine" ... "Very Thick", the strings the menus and the status line use): the
+/// tooltip and accessible label of its control
 const char* toolSizeName(ToolSize size);
 
 /// A square drawing area of `pixels` showing the dot of `size`, in the colour of the widget's text (it follows the
-/// button state: accent when checked, dimmed when insensitive). TOOL_SIZE_NONE is drawn like TOOL_SIZE_MEDIUM.
+/// button state: accent when checked, dimmed when insensitive). TOOL_SIZE_NONE draws nothing.
 GtkWidget* newSizeDot(ToolSize size, int pixels);
 
 /// Change the size a dot made by newSizeDot() shows

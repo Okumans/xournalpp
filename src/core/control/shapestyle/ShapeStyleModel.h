@@ -72,6 +72,10 @@ ShapeLook applyEdit(ShapeKind kind, ShapeLook look, const ShapeStyleEdit& edit);
 /// style runs included.
 void applyLabelEdit(ShapeKind kind, Text& label, const ShapeStyleEdit& edit);
 
+/// The part of an edit the style row may apply to a selection. While a shape label is being edited the label fields
+/// are dropped: the editor owns a copy of the label and writes it back when it ends, over any change made meanwhile.
+ShapeStyleEdit allowedSelectionEdit(ShapeStyleEdit edit, bool labelEditorOpen);
+
 /// nullopt = the shapes differ
 template <class T>
 using Mixed = std::optional<T>;

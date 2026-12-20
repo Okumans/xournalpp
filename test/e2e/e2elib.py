@@ -81,7 +81,8 @@ _HEADER_COMMON: dict[str, Point] = {
     "search": (1177, STRIP_Y), "sidebar": (1217, STRIP_Y), "menu": (1257, STRIP_Y),
 }
 
-# "Keyboard" (default): select, pen, highlighter, eraser, laser, text, LaTeX, image, shapes, fill, the stroke width button.
+# "Keyboard" (default): select, pen, highlighter, eraser, laser, text, LaTeX, image, shapes, fill, the stroke width
+# button.
 KEYBOARD = Layout("Keyboard", {
     **_HEADER_COMMON,
     "select": (277, STRIP_Y), "pen": (320, STRIP_Y), "pen_dd": (350, STRIP_Y),

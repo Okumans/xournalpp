@@ -1,8 +1,7 @@
 #include "ShapeView.h"
 
-#include <algorithm>  // for min, max
-#include <cstddef>    // for size_t
-#include <vector>     // for vector
+#include <cstddef>  // for size_t
+#include <vector>   // for vector
 
 #include <cairo.h>  // for cairo_t
 

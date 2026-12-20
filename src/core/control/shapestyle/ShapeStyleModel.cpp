@@ -67,6 +67,15 @@ void applyLabelEdit(ShapeKind kind, Text& label, const ShapeStyleEdit& edit) {
     }
 }
 
+ShapeStyleEdit allowedSelectionEdit(ShapeStyleEdit edit, bool labelEditorOpen) {
+    if (labelEditorOpen) {
+        edit.labelSize.reset();
+        edit.labelAlignment.reset();
+        edit.labelColor.reset();
+    }
+    return edit;
+}
+
 /// The value of `get` over all shapes, or nullopt if they differ
 template <class Get>
 static auto uniform(const std::vector<const Shape*>& shapes, Get get) -> Mixed<decltype(get(*shapes.front()))> {

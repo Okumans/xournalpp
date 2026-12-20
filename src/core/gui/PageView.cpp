@@ -296,18 +296,7 @@ bool XojPageView::startShapeLabel(const Element* shape, ShapeId id, double x, do
     Shape* target = nullptr;
     {
         std::shared_lock lock(*this->xournal->getControl()->getDocument());
-        for (auto* layer: this->page->getLayers()) {
-            for (const auto& e: layer->getElements()) {
-                // Compare the address first: `shape` may be dangling and is only dereferenced through the layer
-                if (e.get() == shape && e->getType() == ELEMENT_SHAPE && static_cast<Shape*>(e.get())->getId() == id) {
-                    target = static_cast<Shape*>(e.get());
-                    break;
-                }
-            }
-            if (target) {
-                break;
-            }
-        }
+        target = this->page->findShape(shape, id).shape;  // `shape` may be dangling
     }
     if (!target) {
         return false;
@@ -722,7 +711,8 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
                h->getToolType() == TOOL_PLAY_OBJECT || h->getToolType() == TOOL_SELECT_OBJECT ||
                h->getToolType() == TOOL_SELECT_PDF_TEXT_LINEAR || h->getToolType() == TOOL_SELECT_PDF_TEXT_RECT ||
                h->getToolType() == TOOL_SMART_SELECT) {
-        if (this->textEditor && h->getToolType() != TOOL_SMART_SELECT && isSelectToolType(h->getToolType())) {
+        if (this->textEditor && this->textEditor->getLabelShape() && h->getToolType() != TOOL_SMART_SELECT &&
+            isSelectToolType(h->getToolType())) {
             // A shape label opened with a select tool: a press in it places the cursor, a press elsewhere commits
             if (this->textEditor->isEventInEditor(x, y)) {
                 this->textEditor->mousePressed(x, y);
