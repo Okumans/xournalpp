@@ -2,6 +2,8 @@
 that end alone, with undo."""
 import math
 
+import numpy as np
+
 from e2elib import Doc, Pt, ShapeItem, T, frame_diff, region, scenario
 from scenarios_shapes import fmt, near, saved_doc, shape_tool, to_smart_select
 
@@ -112,7 +114,7 @@ def endpoint_dots_and_midflight(t: T) -> None:
     for name, (px, py) in (("start", s.pts[0]), ("end", s.pts[1])):
         sx, sy = t.pt(px, py)
         diff = frame_diff(region(before, sx - 9, sy - 9, sx + 9, sy + 9), region(after, sx - 9, sy - 9, sx + 9, sy + 9))
-        t.check(diff > 40, f"a dot is drawn on the {name}", f"diff={diff}")
+        t.check(diff > 90, f"a 16 px dot is drawn on the {name}", f"diff={diff}")
     # No box: the corner of the bounding box away from the arrow is untouched by the selection
     cx, cy = t.pt(s.pts[0][0], s.pts[1][1])
     diff = frame_diff(region(before, cx - 14, cy - 14, cx + 14, cy + 14), region(after, cx - 14, cy - 14, cx + 14, cy + 14))
@@ -127,6 +129,12 @@ def endpoint_dots_and_midflight(t: T) -> None:
     t.snap("arrow-mid-drag")
     live = t.frame()
     t.check(frame_diff(after, live) > 200, "the arrow follows the pointer while dragging")
+    # The dot being dragged keeps a halo around it, wider than the pointer, painted at the end
+    halo = region(live, ex + 56 - 16, ey + 72 - 16, ex + 56 + 16, ey + 72 + 16)
+    h = halo.astype(int)
+    tinted = np.asarray((h[..., 2] - h[..., 0] > 15) & (h[..., 0] > 150))  # light blue: neither page, ink nor cursor
+    t.check(int(tinted.sum()) > 150, "a translucent halo is drawn around the end being dragged",
+            f"tinted={int(tinted.sum())}")
     t.up()
     t.settle(timeout=2, quiet=0.2)
     d = saved_doc(t)

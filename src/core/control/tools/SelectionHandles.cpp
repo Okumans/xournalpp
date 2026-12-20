@@ -153,34 +153,51 @@ Layout computeHandlesLayout(double x1, double y1, double x2, double y2, double h
     Layout l;
     l.box = {xmin, ymin, xmax - xmin, ymax - ymin};
     l.handles.push_back(makeDelete(xmin, xmax, ymin, hitSize, viewWidth));
-    // The element handles lie inside the box (they are points of the element); their dots stick out by a radius
-    const double dotRadius = std::max(Metrics::ENDPOINT_DIAMETER, Metrics::MIDPOINT_DIAMETER) / 2;
-    l.extent = extentOf(l.box, l.handles, Metrics::PAINT_MARGIN + dotRadius + Metrics::HANDLE_STROKE);
+    // The element handles lie inside the box (they are points of the element); their dots stick out by a radius, and
+    // the halo of the dragged one by more
+    const double dotRadius = std::max(Metrics::DRAG_HALO_DIAMETER, Metrics::ENDPOINT_DRAG_DIAMETER) / 2;
+    l.extent = extentOf(l.box, l.handles, Metrics::PAINT_MARGIN + dotRadius + Metrics::DOT_RING);
     return l;
 }
 
-double handleDotDiameter(xoj::interaction::HandleRole role) {
+double handleDotDiameter(xoj::interaction::HandleRole role, DotState state) {
     using xoj::interaction::HandleRole;
     switch (role) {
         case HandleRole::Endpoint:
         case HandleRole::Point:
-            return Metrics::ENDPOINT_DIAMETER;
+            switch (state) {
+                case DotState::Normal:
+                    return Metrics::ENDPOINT_DIAMETER;
+                case DotState::Hovered:
+                    return Metrics::ENDPOINT_HOVER_DIAMETER;
+                case DotState::Dragged:
+                    return Metrics::ENDPOINT_DRAG_DIAMETER;
+            }
+            break;
         case HandleRole::Midpoint:
-            return Metrics::MIDPOINT_DIAMETER;
+            return state == DotState::Normal ? Metrics::MIDPOINT_DIAMETER : Metrics::MIDPOINT_HOVER_DIAMETER;
     }
     return Metrics::ENDPOINT_DIAMETER;
 }
 
-void paintHandleDot(cairo_t* cr, double cx, double cy, xoj::interaction::HandleRole role, bool hovered,
+void paintHandleDot(cairo_t* cr, double cx, double cy, xoj::interaction::HandleRole role, DotState state,
                     const GdkRGBA& accent) {
+    if (state == DotState::Dragged) {
+        // The pointer sits on the dot: a halo wider than it keeps the dot in sight
+        const GdkRGBA halo = {accent.red, accent.green, accent.blue, static_cast<float>(Metrics::DRAG_HALO_ALPHA)};
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, cx, cy, Metrics::DRAG_HALO_DIAMETER / 2, 0, 2 * std::numbers::pi);
+        gdk_cairo_set_source_rgba(cr, &halo);
+        cairo_fill(cr);
+    }
     // A solid white face on any page, so the dot reads as a grabbable control on dark and light pages alike
     const GdkRGBA face = {1, 1, 1, 1};
-    const double r = (handleDotDiameter(role) - Metrics::HANDLE_STROKE) / 2;
+    const double r = (handleDotDiameter(role, state) - Metrics::DOT_RING) / 2;
     cairo_new_sub_path(cr);
     cairo_arc(cr, cx, cy, r, 0, 2 * std::numbers::pi);
-    gdk_cairo_set_source_rgba(cr, hovered ? &accent : &face);
+    gdk_cairo_set_source_rgba(cr, state == DotState::Normal ? &face : &accent);
     cairo_fill_preserve(cr);
-    cairo_set_line_width(cr, Metrics::HANDLE_STROKE);
+    cairo_set_line_width(cr, Metrics::DOT_RING);
     gdk_cairo_set_source_rgba(cr, &accent);
     cairo_stroke(cr);
 }

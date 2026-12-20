@@ -18,13 +18,12 @@
 #include "UndoAction.h"  // for UndoAction
 
 class Control;
-class Layer;
 class Shape;
 
 class ShapeGeometryUndoAction: public UndoAction {
 public:
-    /// `text` is what the undo menu shows. `layer` is the layer the shapes are on.
-    ShapeGeometryUndoAction(const PageRef& page, Layer* layer, std::string text);
+    /// `text` is what the undo menu shows
+    ShapeGeometryUndoAction(const PageRef& page, std::string text);
     ShapeGeometryUndoAction(const ShapeGeometryUndoAction&) = delete;
     ShapeGeometryUndoAction& operator=(const ShapeGeometryUndoAction&) = delete;
     ~ShapeGeometryUndoAction() override = default;
@@ -47,6 +46,5 @@ private:
         ShapeGeometry after;
     };
     std::vector<Entry> data;
-    Layer* layer;
     std::string text;
 };

@@ -577,12 +577,14 @@ void EditSelection::mouseUp(xoj::interaction::DragModifiers mods) {
 void EditSelection::mouseDown(CursorSelectionType type, double x, double y) {
     double zoom = this->view->getXournal()->getZoom();
 
+    // None can be live (a release or a cancel ends the previous gesture), but never drop one unreverted
+    this->cancelHandleDrag();
+
     this->mouseDownType = type;
     this->view->getXournal()->getCursor()->setMouseSelectionType(type);
 
     // A press on an element handle starts its drag
     this->pressedHandle.reset();
-    this->handleDrag.reset();
     if (type == CURSOR_SELECTION_HANDLE) {
         this->beginHandleDrag(x, y, zoom);
         if (!this->handleDrag) {
@@ -780,18 +782,22 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift
 }
 
 bool EditSelection::onModifierKeyEvent(const KeyEvent& event, bool pressed) {
-    if (this->mouseDownType != CURSOR_SELECTION_MOVE) {
+    const bool dragging = this->mouseDownType == CURSOR_SELECTION_HANDLE && this->handleDrag;
+    if (this->mouseDownType != CURSOR_SELECTION_MOVE && !dragging) {
         return false;
     }
     const bool shiftKey = event.keyval == GDK_KEY_Shift_L || event.keyval == GDK_KEY_Shift_R;
     const bool altKey = event.keyval == GDK_KEY_Alt_L || event.keyval == GDK_KEY_Alt_R;
-    if (!shiftKey && !altKey) {
+    const bool ctrlKey = event.keyval == GDK_KEY_Control_L || event.keyval == GDK_KEY_Control_R;
+    if (!shiftKey && !altKey && !(dragging && ctrlKey)) {
         return false;
     }
     const bool shift = shiftKey ? pressed : (event.state & GDK_SHIFT_MASK) != 0;
     const bool alt = altKey ? pressed : (event.state & GDK_ALT_MASK) != 0;
+    const bool ctrl = ctrlKey ? pressed : (event.state & GDK_CONTROL_MASK) != 0;
     const double zoom = this->view->getXournal()->getZoom();
-    mouseMove(this->lastMousePos.x * zoom, this->lastMousePos.y * zoom, alt, shift);
+    // The last pointer position again with the new modifiers, without waiting for a motion
+    mouseMove(this->lastMousePos.x * zoom, this->lastMousePos.y * zoom, alt, shift, ctrl);
     return true;
 }
 
@@ -972,9 +978,13 @@ void EditSelection::beginHandleDrag(double x, double y, double zoom) {
     }
     this->pressedHandle = handles[*index];
 
-    PageRef page = this->view->getPage();
-    Layer* layer = page->getSelectedLayer();
-    const HandleDragContext ctx{*this->view->getXournal()->getControl(), *this->view, page, *layer, zoom};
+    // The layer the element came from (the page's selected layer may have changed since)
+    Layer* layer = this->getSourceLayer();
+    if (!layer) {
+        return;
+    }
+    const HandleDragContext ctx{*this->view->getXournal()->getControl(), *this->view, this->getSourcePage(), *layer,
+                                zoom};
     this->handleDrag = interaction.beginHandleDrag(*e, *this->pressedHandle, ctx);
     if (!this->handleDrag) {
         this->pressedHandle.reset();
@@ -1450,8 +1460,15 @@ void EditSelection::paintHandlesLook(cairo_t* cr, double zoom, const SelectionHa
     }
     const auto handles = this->getFrameHandles(*e);
     for (std::size_t i = 0; i < handles.size(); ++i) {
-        const bool hovered = this->hoveredHandle == CURSOR_SELECTION_HANDLE && this->hoveredElementHandle == i;
-        SelectionHandles::paintHandleDot(cr, handles[i].pos.x * zoom, handles[i].pos.y * zoom, handles[i].role, hovered,
+        using SelectionHandles::DotState;
+        DotState state = DotState::Normal;
+        if (this->handleDrag && this->pressedHandle && this->pressedHandle->index == handles[i].index &&
+            this->pressedHandle->role == handles[i].role) {
+            state = DotState::Dragged;
+        } else if (this->hoveredHandle == CURSOR_SELECTION_HANDLE && this->hoveredElementHandle == i) {
+            state = DotState::Hovered;
+        }
+        SelectionHandles::paintHandleDot(cr, handles[i].pos.x * zoom, handles[i].pos.y * zoom, handles[i].role, state,
                                          selectionColor);
     }
 

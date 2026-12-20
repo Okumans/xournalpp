@@ -8,7 +8,7 @@
  * @license GNU GPLv2 or later
  */
 
-#include <memory>  // for make_shared, make_unique, unique_ptr
+#include <memory>   // for make_shared, make_unique, unique_ptr
 #include <utility>  // for move
 
 #include <config-test.h>
@@ -56,7 +56,7 @@ TEST(ShapeGeometryUndoAction, UndoRedoExact) {
     const ShapeGeometry lineAfter = line->getGeometry();
     ASSERT_FALSE(arrowBefore == arrowAfter);
 
-    ShapeGeometryUndoAction action(page, layer, "Move end point");
+    ShapeGeometryUndoAction action(page, "Move end point");
     EXPECT_TRUE(action.empty());
     action.add(arrow, arrowBefore, arrowAfter);
     action.add(line, lineBefore, lineAfter);
@@ -91,7 +91,7 @@ TEST(ShapeGeometryUndoAction, ClosedShapeKeepsTheUnfittedHeight) {
     rect->setFrame({{210, 160}, 120, 60, 0.3});
     const ShapeGeometry after = rect->getGeometry();
 
-    ShapeGeometryUndoAction action(page, layer, "Change");
+    ShapeGeometryUndoAction action(page, "Change");
     action.add(rect, before, after);
     ASSERT_TRUE(action.undo(control.get()));
     EXPECT_EQ(rect->getGeometry(), before);

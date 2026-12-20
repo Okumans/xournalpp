@@ -65,8 +65,14 @@ constexpr double DELETE_DIAMETER = 16;
 constexpr double DELETE_OFFSET = 16;
 constexpr double MIN_HIT_SIZE = 20;  ///< rotate and delete hit areas are at least this big
 constexpr double HANDLE_STROKE = 1.5;
-constexpr double ENDPOINT_DIAMETER = 10;  ///< element handle dot of an end or a point
-constexpr double MIDPOINT_DIAMETER = 8;   ///< element handle dot in the middle of a segment
+constexpr double ENDPOINT_DIAMETER = 16;        ///< element handle dot of an end or a point
+constexpr double ENDPOINT_HOVER_DIAMETER = 18;  ///< ... under the pointer
+constexpr double ENDPOINT_DRAG_DIAMETER = 20;   ///< ... while it is dragged
+constexpr double DRAG_HALO_DIAMETER = 28;       ///< translucent disc around the dot being dragged, wider than a pointer
+constexpr double MIDPOINT_DIAMETER = 11;        ///< element handle dot in the middle of a segment
+constexpr double MIDPOINT_HOVER_DIAMETER = 12;  ///< ... under the pointer
+constexpr double DOT_RING = 2;                  ///< ring of an element handle dot
+constexpr double DRAG_HALO_ALPHA = 0.25;
 constexpr double BOX_STROKE = 1;
 /// Breathing space around everything that is drawn, for repainting
 constexpr double PAINT_MARGIN = 4;
@@ -113,17 +119,21 @@ Layout computeLayout(double x1, double y1, double x2, double y2, double hitSize,
 
 /**
  * The layout of the Handles look: the delete button only, no resize or rotate handles. The box is not painted; the
- * extent also covers the element handle dots that lie inside the box. Same parameters as computeLayout.
+ * extent also covers the element handle dots (and the halo of a dragged one) that lie inside the box. Same
+ * parameters as computeLayout.
  */
 Layout computeHandlesLayout(double x1, double y1, double x2, double y2, double hitSize,
                             double viewWidth = std::numeric_limits<double>::infinity());
 
-/// Diameter of the dot of an element handle with this role, in view pixels
-double handleDotDiameter(xoj::interaction::HandleRole role);
+/// How a handle dot is drawn
+enum class DotState : std::uint8_t { Normal, Hovered, Dragged };
 
-/// Paints the dot of an element handle centred on (cx, cy) in view pixels: a white face with an `accent` ring; the
-/// hovered one is filled with the accent
-void paintHandleDot(cairo_t* cr, double cx, double cy, xoj::interaction::HandleRole role, bool hovered,
+/// Diameter of the dot of an element handle with this role in this state, in view pixels
+double handleDotDiameter(xoj::interaction::HandleRole role, DotState state = DotState::Normal);
+
+/// Paints the dot of an element handle centred on (cx, cy) in view pixels: a white face with a `accent` ring; the
+/// hovered one is filled with the accent, the dragged one is bigger still and has a translucent accent halo around it
+void paintHandleDot(cairo_t* cr, double cx, double cy, xoj::interaction::HandleRole role, DotState state,
                     const GdkRGBA& accent);
 
 }  // namespace SelectionHandles

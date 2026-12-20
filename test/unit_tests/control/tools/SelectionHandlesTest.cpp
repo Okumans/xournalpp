@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include "control/interaction/ElementInteraction.h"  // for HandleRole
 #include "control/tools/SelectionHandles.h"
 
 using namespace SelectionHandles;
@@ -154,6 +155,16 @@ TEST(SelectionHandlesTest, HandlesLookLaysOutOnlyTheDeleteButton) {
 
     // The extent covers the delete button and an element handle dot on the box's edge
     EXPECT_TRUE(inside(l.extent, l.handles[0].hit));
-    const double r = Metrics::ENDPOINT_DIAMETER / 2 + Metrics::HANDLE_STROKE;
+    const double r = Metrics::DRAG_HALO_DIAMETER / 2 + Metrics::DOT_RING;
     EXPECT_TRUE(inside(l.extent, Box{100 - r, 500 - r, 2 * r, 2 * r}));
+}
+
+TEST(SelectionHandlesTest, DotSizesAndStates) {
+    using xoj::interaction::HandleRole;
+    EXPECT_DOUBLE_EQ(handleDotDiameter(HandleRole::Endpoint), 16);
+    EXPECT_DOUBLE_EQ(handleDotDiameter(HandleRole::Endpoint, DotState::Hovered), 18);
+    EXPECT_DOUBLE_EQ(handleDotDiameter(HandleRole::Endpoint, DotState::Dragged), 20);
+    EXPECT_GE(handleDotDiameter(HandleRole::Midpoint), 10);
+    EXPECT_LE(handleDotDiameter(HandleRole::Midpoint, DotState::Hovered), 12);
+    EXPECT_GT(Metrics::DRAG_HALO_DIAMETER, handleDotDiameter(HandleRole::Endpoint, DotState::Dragged));
 }

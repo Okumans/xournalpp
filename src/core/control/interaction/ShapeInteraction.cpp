@@ -1,6 +1,7 @@
 #include "ShapeInteraction.h"
 
-#include <cmath>    // for atan2, cos, hypot, isfinite, round, sin
+#include <cmath>    // for hypot, isfinite
+#include <cstddef>  // for size_t
 #include <memory>   // for make_unique, unique_ptr
 #include <utility>  // for move
 #include <vector>   // for vector
@@ -15,7 +16,6 @@
 #include "model/Shape.h"                           // for Shape
 #include "model/ShapeHitTest.h"                    // for hitTest
 #include "undo/ShapeGeometryUndoAction.h"          // for ShapeGeometryUndoAction
-#include "util/Assert.h"                           // for xoj_assert
 #include "util/Range.h"                            // for Range
 #include "util/i18n.h"                             // for _
 
@@ -45,7 +45,6 @@ public:
             shape(shape),
             index(index),
             page(ctx.page),
-            layer(ctx.layer),
             zoom(ctx.zoom),
             snapping(ctx.control.getSettings()),
             before(shape.getGeometry()),
@@ -76,7 +75,7 @@ public:
             covered = covered.unite(extent());
             return {nullptr, covered};
         }
-        auto undo = std::make_unique<ShapeGeometryUndoAction>(page, &layer, _("Move end point"));
+        auto undo = std::make_unique<ShapeGeometryUndoAction>(page, _("Move end point"));
         undo->add(&shape, before, after);
         return {std::move(undo), covered};
     }
@@ -120,7 +119,6 @@ private:
     Shape& shape;
     const std::size_t index;
     PageRef page;
-    Layer& layer;
     const double zoom;
     SnapToGridInputHandler snapping;
     /// The shape at press; the other points never change during the drag

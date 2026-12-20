@@ -9,8 +9,8 @@
 #include "model/XojPage.h"  // for XojPage
 #include "util/Range.h"     // for Range
 
-ShapeGeometryUndoAction::ShapeGeometryUndoAction(const PageRef& page, Layer* layer, std::string text):
-        UndoAction("ShapeGeometryUndoAction"), layer(layer), text(std::move(text)) {
+ShapeGeometryUndoAction::ShapeGeometryUndoAction(const PageRef& page, std::string text):
+        UndoAction("ShapeGeometryUndoAction"), text(std::move(text)) {
     this->page = page;
 }
 

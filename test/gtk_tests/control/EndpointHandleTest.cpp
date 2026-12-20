@@ -12,6 +12,7 @@
 #include <gtk/gtk.h>
 
 #include "control/Control.h"
+#include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
 #include "control/interaction/ElementInteraction.h"
@@ -25,6 +26,8 @@
 #include "gui/PageView.h"
 #include "gui/XournalView.h"
 #include "gui/inputdevices/InputEvents.h"
+#include "gui/inputdevices/MouseInputHandler.h"
+#include "gui/widgets/XournalWidget.h"
 #include "model/Layer.h"
 #include "model/Shape.h"
 #include "model/XojPage.h"
@@ -39,6 +42,21 @@ using P = xoj::util::Point<double>;
 using xoj::interaction::DragModifiers;
 using xoj::interaction::SelectionLook;
 
+
+/// A mouse whose presses and motions are driven by the test, through the real input handler
+class InjectedMouse: public MouseInputHandler {
+public:
+    using MouseInputHandler::MouseInputHandler;
+    void press(InputEvent event) {
+        deviceClassPressed = true;
+        actionStart(event);
+    }
+    void move(InputEvent event) { actionMotion(event); }
+    void release(InputEvent event) {
+        deviceClassPressed = false;
+        actionEnd(event);
+    }
+};
 
 class EndpointHandle: public ::testing::Test {
 protected:
@@ -429,4 +447,117 @@ TEST_F(EndpointHandle, EveryExitMidDragPutsTheEndBack) {
         // A fresh gesture works after any of them
         EXPECT_EQ(page->getSelectedLayer()->getElementsView().size(), 0U);
     }
+}
+
+TEST_F(EndpointHandle, TheDotsPressRadiusIsScreenPixelsAtAnyZoom) {
+    control->selectTool(TOOL_SMART_SELECT);
+    for (const double zoom: {0.5, 2.0}) {
+        SCOPED_TRACE(zoom);
+        window->getXournal()->clearSelection();
+        page->getSelectedLayer()->clearNoFree();
+        control->getZoomControl()->setZoom(zoom);
+        while (g_main_context_iteration(nullptr, false)) {}
+        ASSERT_NEAR(window->getXournal()->getZoom(), zoom, 1e-9);
+        Shape* line = addLine(ShapeKind::Line, {100, 300}, {300, 200});
+        select(line);
+        // The end (300, 200) is at (300, 200) * zoom in view pixels; the radius is 12 px whatever the zoom
+        const double ex = 300 * zoom;
+        const double ey = 200 * zoom;
+        EXPECT_EQ(typeAt(ex + 11, ey - 1), CURSOR_SELECTION_HANDLE) << "11 px away is on the dot";
+        EXPECT_EQ(typeAt(ex - 1, ey - 11), CURSOR_SELECTION_HANDLE);
+        EXPECT_NE(typeAt(ex + 13, ey), CURSOR_SELECTION_HANDLE) << "13 px away is off it";
+        EXPECT_NE(typeAt(ex + 9, ey + 9), CURSOR_SELECTION_HANDLE) << "12.7 px away diagonally is off it";
+        // And the press there starts the drag
+        selection()->mouseDown(CURSOR_SELECTION_HANDLE, ex + 11, ey - 1);
+        EXPECT_TRUE(selection()->hasHandleDrag());
+        selection()->mouseUp();
+    }
+}
+
+TEST_F(EndpointHandle, ModifierKeysApplyAtOnceMidDrag) {
+    control->selectTool(TOOL_SMART_SELECT);
+    Shape* line = addLine(ShapeKind::Line, {100, 100}, {300, 100});
+    select(line);
+    pressAndDrag({300, 100}, {270, 190});
+    expectPoint(line->getPoints()[1], {270, 190}, "free");
+
+    // Shift pressed with the pointer still: the end snaps without a motion
+    ASSERT_TRUE(window->getXournal()->onKeyPressEvent(KeyEvent{GDK_KEY_Shift_L, GdkModifierType(0), nullptr}));
+    {
+        const auto& e = line->getPoints()[1];
+        const double step = std::atan2(e.y - 100, e.x - 100) / (std::numbers::pi / 12);
+        EXPECT_NEAR(step, std::round(step), 1e-9) << "snapped to 15 degrees";
+        EXPECT_NEAR(std::hypot(e.x - 100, e.y - 100), std::hypot(170, 90), 1e-6);
+    }
+    // And let go again: free
+    ASSERT_TRUE(window->getXournal()->onKeyReleaseEvent(KeyEvent{GDK_KEY_Shift_L, GDK_SHIFT_MASK, nullptr}));
+    expectPoint(line->getPoints()[1], {270, 190}, "free again");
+
+    selection()->mouseUp();
+}
+
+TEST_F(EndpointHandle, AnInputSequenceCancelMidDragPutsTheEndBack) {
+    control->selectTool(TOOL_SMART_SELECT);
+    Shape* line = addLine(ShapeKind::Line, {100, 100}, {300, 200});
+    select(line);
+
+    auto* view = window->getXournal();
+    auto* display = gtk_widget_get_display(view->getWidget());
+    auto* pointer = gdk_seat_get_pointer(gdk_display_get_default_seat(display));
+    InjectedMouse mouse(GTK_XOURNAL(view->getWidget())->input);
+    const auto origin = pageView->getPixelPosition();
+    InputEvent event;
+    event.device = pointer;
+    event.deviceClass = INPUT_DEVICE_MOUSE;
+    event.deviceId = DeviceId(pointer);
+    event.button = 1;
+    event.timestamp = 1000;
+    auto at = [&](double x, double y) {
+        event.absolute = {x, y};
+        event.relative = {double(origin.x) + x, double(origin.y) + y};
+    };
+    at(300, 200);
+    event.type = MOTION_EVENT;
+    mouse.move(event);
+    event.type = BUTTON_PRESS_EVENT;
+    mouse.press(event);
+    ASSERT_TRUE(selection()->hasHandleDrag());
+    at(350, 260);
+    event.type = MOTION_EVENT;
+    mouse.move(event);
+    expectPoint(line->getPoints()[1], {350, 260}, "live");
+
+    mouse.cancelActiveInput();  // what a lost grab, a touch taking over or a window leave does
+    EXPECT_FALSE(selection()->hasHandleDrag());
+    expectPoint(line->getPoints()[1], {300, 200}, "put back");
+    EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
+
+    // The release that follows changes nothing
+    event.type = BUTTON_RELEASE_EVENT;
+    mouse.release(event);
+    expectPoint(line->getPoints()[1], {300, 200}, "still there");
+    EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
+}
+
+TEST_F(EndpointHandle, DeletingThePageMidDragPutsTheEndBack) {
+    control->selectTool(TOOL_SMART_SELECT);
+    control->insertNewPage(1);
+    while (g_main_context_iteration(nullptr, false)) {}
+    control->getScrollHandler()->scrollToPage(size_t{0});
+    while (g_main_context_iteration(nullptr, false)) {}
+    ASSERT_EQ(control->getCurrentPageNo(), 0U);
+    pageView = window->getXournal()->getViewFor(0);
+    ASSERT_NE(pageView, nullptr);
+
+    Shape* line = addLine(ShapeKind::Line, {100, 100}, {300, 200});
+    select(line);
+    pressAndDrag({300, 200}, {380, 280});
+    expectPoint(line->getPoints()[1], {380, 280}, "live");
+
+    control->deletePage();  // the page (and the line with it) stays alive in the undo of the deletion
+    EXPECT_EQ(selection(), nullptr);
+    expectPoint(line->getPoints()[0], {100, 100}, "start");
+    expectPoint(line->getPoints()[1], {300, 200}, "end put back, not left under the pointer");
+    UndoRedoController::undo(control.get());  // the page comes back with the line as it was
+    expectPoint(line->getPoints()[1], {300, 200}, "after undo");
 }

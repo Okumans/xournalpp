@@ -224,11 +224,11 @@ TEST(PickAt, EndpointOutranksMidpoint) {
 }
 
 TEST(PickAt, HandleRadiusIsScreenPixels) {
-    // At zoom 2, 9 screen px = 4.5 pt hits and 11 screen px = 5.5 pt misses
+    // At zoom 2, 11 screen px = 5.5 pt hits and 13 screen px = 6.5 pt misses (the radius is 12 screen px)
     auto line = Shape::makeLinear(ShapeKind::Line, {{0, 0}, {100, 0}}, Color(0xff000000U), ShapeStyle{});
     const HitContext zoom2{2.0, TOOL_SMART_SELECT, HitPurpose::Pick};
-    const std::vector<ElementHandle> near{{HandleRole::Endpoint, 0, {54.5, 300}}};
-    const std::vector<ElementHandle> far{{HandleRole::Endpoint, 0, {55.5, 300}}};
+    const std::vector<ElementHandle> near{{HandleRole::Endpoint, 0, {55.5, 300}}};
+    const std::vector<ElementHandle> far{{HandleRole::Endpoint, 0, {56.5, 300}}};
     const std::vector<HandleSet> nearSet{{line.get(), near}};
     const std::vector<HandleSet> farSet{{line.get(), far}};
     EXPECT_EQ(pickAt({}, 50, 300, zoom2, {.handles = nearSet}).hit.kind, HitKind::Handle);

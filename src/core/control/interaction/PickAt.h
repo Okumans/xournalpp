@@ -36,7 +36,7 @@ struct PickLayer {
 };
 
 /// How close to a handle a press must be, in screen pixels (divided by the zoom for page units)
-constexpr double HANDLE_HIT_RADIUS_PX = 10.0;
+constexpr double HANDLE_HIT_RADIUS_PX = 12.0;
 
 /// The handles of one element, as ElementInteraction::handles() lists them (page coordinates)
 struct HandleSet {
