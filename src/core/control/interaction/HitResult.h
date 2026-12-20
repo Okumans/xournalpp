@@ -8,7 +8,8 @@
 
 #pragma once
 
-#include <limits>  // for numeric_limits
+#include <cstddef>  // for size_t
+#include <limits>   // for numeric_limits
 
 namespace xoj::interaction {
 
@@ -17,7 +18,10 @@ enum class HitKind {
     /// On the element (its stroke, or its filled area). Counts for clicks, drags and double-clicks.
     Outline,
     /// Inside a hollow closed shape. Only reported for HitPurpose::Activate, never for a click or a drag.
-    Interior
+    Interior,
+    /// On one of the handles of a selected element (an endpoint dot, ...). Only pickAt() reports it, from the handle
+    /// sets it is given; an element's hitTest() never does.
+    Handle
 };
 
 /// Why the caller asks. A click or a drag picks an element (Pick); a double-click on an already selected element
@@ -30,6 +34,8 @@ struct Hit {
     double distance = std::numeric_limits<double>::infinity();
     /// The press is on an opaque area that hides whatever lies behind it: a front-to-back search stops here.
     bool occludes = false;
+    /// For HitKind::Handle: the index of the handle in its HandleSet's `handles` (see PickAt.h)
+    std::size_t handle = 0;
 
     static constexpr Hit none() { return {}; }
     bool isOutline() const { return kind == HitKind::Outline; }

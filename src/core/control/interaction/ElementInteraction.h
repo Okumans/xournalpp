@@ -1,11 +1,15 @@
 /*
  * Xournal++
  *
- * Per-element behaviour of the select tools: what counts as a click on an element, and what a double-click on it
- * does. Each element kind (and closed vs linear shapes) has one implementation, resolved by interactionFor().
+ * Per-element behaviour of the select tools: what counts as a click on an element, what a double-click on it does,
+ * and how a selection made of this one element looks and is grabbed (its selection look, its handles, and what
+ * dragging a handle does). Each element type, and each ShapeKind, has one implementation, resolved by
+ * interactionFor(). A new behaviour is a new implementation, never a type switch at a call site.
  *
  * An implementation only answers for its own element. The policy across elements (which layers, nearest Outline hit
  * wins, an opaque fill hides what lies behind it, Interior only as a fallback) lives in one place: pickAt() (PickAt.h).
+ *
+ * No GTK: callers that paint or own the selection (EditSelection) do so from what these methods return.
  *
  * @author Xournal++ Team
  * https://github.com/xournalpp/xournalpp
@@ -15,11 +19,25 @@
 
 #pragma once
 
+#include <cstddef>  // for size_t
+#include <cstdint>  // for uint8_t
+#include <memory>   // for unique_ptr
+#include <vector>   // for vector
+
+#include <cairo.h>  // for cairo_t
+
 #include "control/ToolEnums.h"  // for ToolType
+#include "model/PageRef.h"      // for PageRef
+#include "model/ShapeTypes.h"   // for ShapeKind
+#include "undo/UndoAction.h"    // for UndoActionPtr
+#include "util/Point.h"         // for Point
+#include "util/Range.h"         // for Range
 
 #include "HitResult.h"  // for Hit, HitKind, HitPurpose
 
+class Control;
 class Element;
+class Layer;
 class XojPageView;
 struct PositionInputData;
 
@@ -32,7 +50,7 @@ constexpr double CLASSIC_ACTIVATE_RADIUS = 5.0;
 
 struct HitContext {
     double zoom;
-    /// Reserved for per-tool hit rules (phase 4); no implementation reads it yet
+    /// Reserved for per-tool hit rules; no implementation reads it yet (phase 5 may)
     ToolType tool;
     HitPurpose purpose = HitPurpose::Pick;
 };
@@ -46,6 +64,62 @@ struct ActivateContext {
     double x;
     double y;
     ToolType tool;
+};
+
+/// How a selection made of this one element is drawn and grabbed. A multi-selection is always Frame.
+enum class SelectionLook {
+    Frame,    ///< the box, resize handles, rotate handle and delete button
+    Handles,  ///< the element's handles() and the delete button; no box, no resize or rotate handles
+};
+
+/// What a handle stands for. Painting and pick ranking go by role (see pickAt and SelectionHandles::paintHandleDot).
+enum class HandleRole : std::uint8_t {
+    Endpoint,  ///< first or last point of a linear shape
+    Point,     ///< reserved: a bend point (phase 5)
+    Midpoint,  ///< reserved: the middle of a segment, dragging it inserts a point (phase 5)
+};
+
+/// One grab point of an element, as handles() lists it
+struct ElementHandle {
+    HandleRole role = HandleRole::Endpoint;
+    /// Point index (Endpoint, Point) or segment index (Midpoint)
+    std::size_t index = 0;
+    /// Page coordinates
+    xoj::util::Point<double> pos;
+};
+
+/// The modifiers held during a handle drag
+struct DragModifiers {
+    bool shift = false;
+    bool alt = false;
+    bool ctrl = false;
+};
+
+/// What a handle drag may use. Lives as long as the gesture.
+struct HandleDragContext {
+    Control& control;
+    XojPageView& view;
+    PageRef page;
+    Layer& layer;
+    double zoom;
+};
+
+/// One handle gesture. Created on press, fed every motion, then finished or cancelled exactly once.
+class HandleDrag {
+public:
+    HandleDrag() = default;
+    HandleDrag(const HandleDrag&) = delete;
+    HandleDrag& operator=(const HandleDrag&) = delete;
+    virtual ~HandleDrag() = default;
+
+    /// Moves the handle to (x, y) in page coordinates. Returns the page range to repaint (old and new extent).
+    virtual Range move(double x, double y, DragModifiers mods) = 0;
+    /// Ends the gesture. Returns its undo action; nullptr when nothing changed.
+    virtual UndoActionPtr finish() = 0;
+    /// Puts the element back as it was at press. Returns the page range to repaint.
+    virtual Range cancel() = 0;
+    /// Extra feedback over the page while dragging, in page coordinates scaled by `zoom`. Default: nothing.
+    virtual void paintFeedback(cairo_t* cr, double zoom) const;
 };
 
 class ElementInteraction {
@@ -64,10 +138,23 @@ public:
     /// The returned bool (true = handled) is advisory: the caller has nothing else to try and ignores it.
     /// Ending the selection (e.g. to open an editor) may free `e`: do not touch it after that.
     virtual bool activate(const Element& e, const ActivateContext& ctx) const;
+
+    /// How a selection made of `e` alone looks. Default: Frame.
+    virtual SelectionLook selectionLook(const Element& e) const;
+
+    /// The handles of `e`, in page coordinates, for the Handles look. Default: none.
+    virtual std::vector<ElementHandle> handles(const Element& e) const;
+
+    /// Starts dragging handle `h` of `e` (one of handles(e)). Default: nullptr, the handle cannot be dragged.
+    virtual std::unique_ptr<HandleDrag> beginHandleDrag(Element& e, const ElementHandle& h,
+                                                        const HandleDragContext& ctx) const;
 };
 
 /// The interaction for this element. Never null; the instances live for the whole program.
-/// ELEMENT_SHAPE resolves to the closed or the linear shape interaction by kind.
+/// ELEMENT_SHAPE resolves through interactionFor(ShapeKind).
 const ElementInteraction& interactionFor(const Element& e);
+
+/// The interaction for a shape of this kind: one table entry per ShapeKind. Never null.
+const ElementInteraction& interactionFor(ShapeKind kind);
 
 }  // namespace xoj::interaction

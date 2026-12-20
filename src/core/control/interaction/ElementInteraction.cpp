@@ -1,12 +1,16 @@
 #include "ElementInteraction.h"
 
+#include <algorithm>  // for none_of
+#include <array>      // for array
+#include <cstddef>    // for size_t
+
 #include "model/Element.h"  // for Element, ElementType
 #include "model/Shape.h"    // for Shape
 #include "util/Assert.h"    // for xoj_assert
 
 #include "ImageInteraction.h"     // for ImageInteraction
 #include "LinkInteraction.h"      // for LinkInteraction
-#include "ShapeInteraction.h"     // for ClosedShapeInteraction, LinearShapeInteraction
+#include "ShapeInteraction.h"     // for ClosedShapeInteraction, LineInteraction, ArrowInteraction
 #include "StrokeInteraction.h"    // for StrokeInteraction
 #include "TexImageInteraction.h"  // for TexImageInteraction
 #include "TextInteraction.h"      // for TextInteraction
@@ -25,13 +29,42 @@ Hit ElementInteraction::hitTest(const Element& e, double x, double y, const HitC
 
 bool ElementInteraction::activate(const Element&, const ActivateContext&) const { return false; }
 
-namespace {
-const ElementInteraction& shapeInteractionFor(const Shape& s) {
-    static const ClosedShapeInteraction closed;
-    static const LinearShapeInteraction linear;
-    return s.isClosed() ? static_cast<const ElementInteraction&>(closed) : linear;
+SelectionLook ElementInteraction::selectionLook(const Element&) const { return SelectionLook::Frame; }
+
+std::vector<ElementHandle> ElementInteraction::handles(const Element&) const { return {}; }
+
+std::unique_ptr<HandleDrag> ElementInteraction::beginHandleDrag(Element&, const ElementHandle&,
+                                                                const HandleDragContext&) const {
+    return nullptr;
 }
+
+void HandleDrag::paintFeedback(cairo_t*, double) const {}
+
+namespace {
+// The shape interactions. Constant-initialised (no constructor runs), so the table below may point at them.
+const ClosedShapeInteraction closedShape{};
+const LineInteraction lineShape{};
+const ArrowInteraction arrowShape{};
+
+/// One entry per ShapeKind, in the order of the enum. A new kind adds an entry (and SHAPE_KIND_COUNT grows).
+constexpr std::array<const ElementInteraction*, SHAPE_KIND_COUNT> SHAPE_TABLE{
+        &closedShape,  // Rectangle
+        &closedShape,  // Diamond
+        &closedShape,  // Ellipse
+        &lineShape,    // Line
+        &arrowShape,   // Arrow
+};
+static_assert(std::none_of(SHAPE_TABLE.begin(), SHAPE_TABLE.end(), [](const auto* i) { return i == nullptr; }),
+              "every ShapeKind needs an interaction");
+static_assert(static_cast<std::size_t>(ShapeKind::Rectangle) == 0 && static_cast<std::size_t>(ShapeKind::Arrow) == 4,
+              "SHAPE_TABLE follows the order of ShapeKind");
 }  // namespace
+
+const ElementInteraction& interactionFor(ShapeKind kind) {
+    const auto k = static_cast<std::size_t>(kind);
+    xoj_assert_message(k < SHAPE_TABLE.size(), "interactionFor: unknown shape kind");
+    return k < SHAPE_TABLE.size() ? *SHAPE_TABLE[k] : closedShape;
+}
 
 const ElementInteraction& interactionFor(const Element& e) {
     static const StrokeInteraction stroke;
@@ -41,7 +74,8 @@ const ElementInteraction& interactionFor(const Element& e) {
     static const LinkInteraction link;
     static const ElementInteraction fallback;
 
-    // The registry: one entry per element type. A new kind adds an implementation and a case here.
+    // The registry: one entry per element type, the one place that switches on it. A new element type adds an
+    // implementation and a case here; a new shape kind adds an entry to SHAPE_TABLE.
     switch (e.getType()) {
         case ELEMENT_STROKE:
             return stroke;
@@ -54,7 +88,7 @@ const ElementInteraction& interactionFor(const Element& e) {
         case ELEMENT_LINK:
             return link;
         case ELEMENT_SHAPE:
-            return shapeInteractionFor(static_cast<const Shape&>(e));
+            return interactionFor(static_cast<const Shape&>(e).getKind());
     }
     xoj_assert_message(false, "interactionFor: unknown element type");
     return fallback;

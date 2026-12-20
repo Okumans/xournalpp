@@ -5,10 +5,48 @@
 #include "model/Element.h"  // for Element
 #include "model/Layer.h"    // for Layer
 #include "model/XojPage.h"  // for XojPage
+#include "util/Point.h"     // for Point
 
 namespace xoj::interaction {
 
 namespace {
+/// Lower ranks win over higher ones when both are in range: a future midpoint never steals an end
+int handleRank(HandleRole role) {
+    switch (role) {
+        case HandleRole::Endpoint:
+        case HandleRole::Point:
+            return 0;
+        case HandleRole::Midpoint:
+            return 1;
+    }
+    return 1;
+}
+
+/// The best handle within HANDLE_HIT_RADIUS_PX of the press
+Picked handleAt(std::span<const HandleSet> sets, double x, double y, const HitContext& ctx) {
+    const double radius = HANDLE_HIT_RADIUS_PX / (ctx.zoom > 0.0 ? ctx.zoom : 1.0);
+    const xoj::util::Point<double> press(x, y);
+    Picked best;
+    int bestRank = 0;
+    for (std::size_t s = 0; s < sets.size(); ++s) {
+        const auto& handles = sets[s].handles;
+        for (std::size_t h = 0; h < handles.size(); ++h) {
+            const double d = press.distance(handles[h].pos);
+            if (!(d < radius)) {
+                continue;
+            }
+            const int rank = handleRank(handles[h].role);
+            if (!best || rank < bestRank || (rank == bestRank && d < best.hit.distance)) {
+                Hit hit{HitKind::Handle, d};
+                hit.handle = h;
+                best = {sets[s].element, 0, s, hit};
+                bestRank = rank;
+            }
+        }
+    }
+    return best;
+}
+
 /// The topmost element whose inside holds the press, searched front to back; an occluding hit ends the search
 Picked interiorAt(std::span<const PickLayer> layers, double x, double y, const HitContext& ctx) {
     const HitContext activate{ctx.zoom, ctx.tool, HitPurpose::Activate};
@@ -30,6 +68,12 @@ Picked interiorAt(std::span<const PickLayer> layers, double x, double y, const H
 }  // namespace
 
 Picked pickAt(std::span<const PickLayer> layers, double x, double y, const HitContext& ctx, PickOptions options) {
+    if (!options.handles.empty()) {
+        if (Picked handle = handleAt(options.handles, x, y, ctx)) {
+            return handle;
+        }
+    }
+
     Picked best;
     for (std::size_t l = 0; l < layers.size() && !best; ++l) {
         const auto& elements = layers[l].elements;

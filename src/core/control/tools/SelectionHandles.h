@@ -2,8 +2,10 @@
  * Xournal++
  *
  * Geometry of the controls drawn around an edit selection (resize handles, rotate handle, delete button).
- * One layout function is the single source for painting, hit testing and the repaint bounds, so they cannot drift
- * apart. Adding a handle kind = one entry in SelectionHandles::computeLayout (+ its painting style).
+ * One layout function per selection look is the single source for painting, hit testing and the repaint bounds, so
+ * they cannot drift apart: computeLayout for the Frame look, computeHandlesLayout for the Handles look (whose element
+ * handles come from the element's interaction and are painted by role with paintHandleDot).
+ * Adding a handle kind = one entry in SelectionHandles::computeLayout (+ its painting style).
  *
  * All values are in view pixels of the unrotated selection frame: visual sizes are constant at any zoom.
  *
@@ -12,10 +14,19 @@
 
 #pragma once
 
+#include <cstdint>  // for uint8_t
 #include <limits>
 #include <vector>
 
+#include <cairo.h>  // for cairo_t
+
 #include "control/tools/CursorSelectionType.h"
+
+typedef struct _GdkRGBA GdkRGBA;
+
+namespace xoj::interaction {
+enum class HandleRole : std::uint8_t;
+}  // namespace xoj::interaction
 
 namespace SelectionHandles {
 
@@ -54,6 +65,8 @@ constexpr double DELETE_DIAMETER = 16;
 constexpr double DELETE_OFFSET = 16;
 constexpr double MIN_HIT_SIZE = 20;  ///< rotate and delete hit areas are at least this big
 constexpr double HANDLE_STROKE = 1.5;
+constexpr double ENDPOINT_DIAMETER = 10;  ///< element handle dot of an end or a point
+constexpr double MIDPOINT_DIAMETER = 8;   ///< element handle dot in the middle of a segment
 constexpr double BOX_STROKE = 1;
 /// Breathing space around everything that is drawn, for repainting
 constexpr double PAINT_MARGIN = 4;
@@ -97,5 +110,20 @@ struct Layout {
  */
 Layout computeLayout(double x1, double y1, double x2, double y2, double hitSize,
                      double viewWidth = std::numeric_limits<double>::infinity());
+
+/**
+ * The layout of the Handles look: the delete button only, no resize or rotate handles. The box is not painted; the
+ * extent also covers the element handle dots that lie inside the box. Same parameters as computeLayout.
+ */
+Layout computeHandlesLayout(double x1, double y1, double x2, double y2, double hitSize,
+                            double viewWidth = std::numeric_limits<double>::infinity());
+
+/// Diameter of the dot of an element handle with this role, in view pixels
+double handleDotDiameter(xoj::interaction::HandleRole role);
+
+/// Paints the dot of an element handle centred on (cx, cy) in view pixels: a white face with an `accent` ring; the
+/// hovered one is filled with the accent
+void paintHandleDot(cairo_t* cr, double cx, double cy, xoj::interaction::HandleRole role, bool hovered,
+                    const GdkRGBA& accent);
 
 }  // namespace SelectionHandles

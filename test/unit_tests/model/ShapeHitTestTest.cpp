@@ -347,3 +347,35 @@ TEST(ShapeHitTest, LabelTextPicksTheShape) {
     EXPECT_DOUBLE_EQ(offMidpoint.distance, tol);
     EXPECT_EQ(pick(*arrow, words.x - 3, words.y + 2, 1.0).kind, HitKind::None) << "beside the text: nothing";
 }
+
+TEST(ShapeHitTest, OpacityZeroIsNotClickable) {
+    // A shape with zero opacity draws nothing: its outline, its fill and its label text are never a hit
+    ShapeStyle st = style();
+    st.fill = Color(0xffff0000U);
+    st.opacity = 0.0;
+    auto box = Shape::makeClosed(ShapeKind::Rectangle, {{200, 200}, 200, 100, 0}, Color(0x000000U), st);
+    box->setLabel(label("Hi", 12));
+    ASSERT_NE(box->getLabel(), nullptr);
+    const auto text = box->getLabel()->getBoundingBox();
+    for (const auto purpose: {HitPurpose::Pick, HitPurpose::Activate}) {
+        EXPECT_EQ(hitTest(*box, 200, 150, 1.0, purpose).kind, HitKind::None) << "on the outline";
+        EXPECT_EQ(hitTest(*box, 130, 200, 1.0, purpose).kind, HitKind::None) << "in the fill";
+        EXPECT_EQ(hitTest(*box, text.x + 1, text.y + text.height / 2, 1.0, purpose).kind, HitKind::None)
+                << "on the label text";
+    }
+
+    // A linear shape too: its line, its solid head and its label
+    ShapeStyle ast = style();
+    ast.endHead = ArrowHead::Triangle;
+    ast.opacity = 0.0;
+    auto arrow = Shape::makeLinear(ShapeKind::Arrow, {{0, 100}, {400, 100}}, Color(0x000000U), ast);
+    arrow->setLabel(label("Label", 20));
+    ASSERT_NE(arrow->getLabel(), nullptr);
+    const auto words = arrow->getLabel()->getBoundingBox();
+    for (const auto purpose: {HitPurpose::Pick, HitPurpose::Activate}) {
+        EXPECT_EQ(hitTest(*arrow, 50, 100, 1.0, purpose).kind, HitKind::None) << "on the line";
+        EXPECT_EQ(hitTest(*arrow, 398, 100, 1.0, purpose).kind, HitKind::None) << "on the head";
+        EXPECT_EQ(hitTest(*arrow, words.x + 1, words.y + words.height / 2, 1.0, purpose).kind, HitKind::None)
+                << "on the label text";
+    }
+}

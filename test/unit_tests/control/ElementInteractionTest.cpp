@@ -8,8 +8,10 @@
  * @license GNU GPLv2 or later
  */
 
+#include <cstddef>   // for size_t
 #include <memory>    // for unique_ptr, make_unique
 #include <typeinfo>  // for typeid
+#include <vector>    // for vector
 
 #include <gtest/gtest.h>
 
@@ -25,6 +27,7 @@
 #include "model/Link.h"
 #include "model/Point.h"
 #include "model/Shape.h"
+#include "model/ShapeTypes.h"
 #include "model/Stroke.h"
 #include "model/TexImage.h"
 #include "model/Text.h"
@@ -68,7 +71,7 @@ TEST(ElementInteraction, RegistryDispatch) {
     EXPECT_EQ(typeid(interactionFor(link)), typeid(LinkInteraction));
     EXPECT_EQ(typeid(interactionFor(image)), typeid(ImageInteraction));
     EXPECT_EQ(typeid(interactionFor(*rect)), typeid(ClosedShapeInteraction));
-    EXPECT_EQ(typeid(interactionFor(*arrow)), typeid(LinearShapeInteraction));
+    EXPECT_EQ(typeid(interactionFor(*arrow)), typeid(ArrowInteraction));
     EXPECT_NE(&interactionFor(*rect), &interactionFor(*arrow));
 
     // One shared instance per implementation: lookups are stable.
@@ -142,4 +145,51 @@ TEST(ElementInteraction, HollowInsideIsInteriorOnlyForActivate) {
     EXPECT_EQ(in.hitTest(*rect, 100, 100, HitContext{1.0, TOOL_SMART_SELECT, HitPurpose::Pick}).kind, HitKind::None);
     EXPECT_EQ(in.hitTest(*rect, 100, 100, HitContext{1.0, TOOL_SMART_SELECT, HitPurpose::Activate}).kind,
               HitKind::Interior);
+}
+
+TEST(ElementInteraction, KindTable) {
+    // Every ShapeKind has an entry, and the closed kinds share one implementation
+    for (std::size_t k = 0; k < SHAPE_KIND_COUNT; ++k) {
+        EXPECT_NO_FATAL_FAILURE(interactionFor(static_cast<ShapeKind>(k)));
+    }
+    const ElementInteraction& closed = interactionFor(ShapeKind::Rectangle);
+    EXPECT_EQ(typeid(closed), typeid(ClosedShapeInteraction));
+    EXPECT_EQ(&interactionFor(ShapeKind::Diamond), &closed);
+    EXPECT_EQ(&interactionFor(ShapeKind::Ellipse), &closed);
+
+    // Line and arrow: two implementations of their own, sharing the linear base
+    const ElementInteraction& line = interactionFor(ShapeKind::Line);
+    const ElementInteraction& arrow = interactionFor(ShapeKind::Arrow);
+    EXPECT_EQ(typeid(line), typeid(LineInteraction));
+    EXPECT_EQ(typeid(arrow), typeid(ArrowInteraction));
+    EXPECT_NE(&line, &arrow);
+    EXPECT_NE(&line, &closed);
+    EXPECT_NE(&arrow, &closed);
+    EXPECT_NE(dynamic_cast<const LinearShapeInteraction*>(&line), nullptr);
+    EXPECT_NE(dynamic_cast<const LinearShapeInteraction*>(&arrow), nullptr);
+
+    // A shape element resolves through the table by its kind
+    auto line1 = Shape::makeLinear(ShapeKind::Line, {{0, 0}, {100, 0}}, Color(0x000000U), ShapeStyle{});
+    auto diamond = Shape::makeClosed(ShapeKind::Diamond, {{50, 50}, 40, 20, 0}, Color(0x000000U), ShapeStyle{});
+    EXPECT_EQ(&interactionFor(*line1), &line);
+    EXPECT_EQ(&interactionFor(*diamond), &closed);
+}
+
+TEST(ElementInteraction, DefaultLookIsFrame) {
+    auto stroke = horizontalStroke();
+    Text text;
+    TexImage tex;
+    Link link;
+    Image image;
+    auto rect = Shape::makeClosed(ShapeKind::Rectangle, {{50, 50}, 40, 20, 0}, Color(0x000000U), ShapeStyle{});
+    auto line = Shape::makeLinear(ShapeKind::Line, {{0, 0}, {100, 0}}, Color(0x000000U), ShapeStyle{});
+    auto arrow = Shape::makeLinear(ShapeKind::Arrow, {{0, 0}, {100, 0}}, Color(0x000000U), ShapeStyle{});
+
+    const std::vector<const Element*> all{stroke.get(), &text,      &tex,       &link,
+                                          &image,       rect.get(), line.get(), arrow.get()};
+    for (const Element* e: all) {
+        const ElementInteraction& i = interactionFor(*e);
+        EXPECT_EQ(i.selectionLook(*e), SelectionLook::Frame) << typeid(i).name();
+        EXPECT_TRUE(i.handles(*e).empty()) << typeid(i).name();
+    }
 }

@@ -21,6 +21,7 @@
 #include "model/Layer.h"
 #include "model/Point.h"
 #include "model/Shape.h"
+#include "model/ShapeTypes.h"
 #include "model/Stroke.h"
 #include "model/Text.h"
 #include "model/XojPage.h"
@@ -176,4 +177,60 @@ TEST(PickAt, PickLayersSearchesVisibleLayersTopmostFirst) {
     EXPECT_EQ(multi[0].layerId, 3U);
     EXPECT_EQ(multi[1].layerId, 1U);
     EXPECT_EQ(multi[0].elements.front(), page.getLayers()[2]->getElementsView()[0]);
+}
+
+TEST(PickAt, HandleBeatsOutline) {
+    // A stroke exactly under the press (0 pt) and an endpoint handle of another element 3 px away: the handle wins
+    auto stroke = strokeAt(10);
+    auto line = Shape::makeLinear(ShapeKind::Line, {{53, 10}, {53, 200}}, Color(0xff000000U), ShapeStyle{});
+    const std::vector<ElementHandle> dots{{HandleRole::Endpoint, 0, {53, 10}}, {HandleRole::Endpoint, 1, {53, 200}}};
+    const std::vector<HandleSet> sets{{line.get(), dots}};
+    const std::vector<PickLayer> layers{layerOf({stroke.get()})};
+
+    const auto picked = pickAt(layers, 50, 10, PICK, {.handles = sets});
+    ASSERT_TRUE(picked);
+    EXPECT_EQ(picked.element, line.get());
+    EXPECT_EQ(picked.hit.kind, HitKind::Handle);
+    EXPECT_EQ(picked.hit.handle, 0U);
+    EXPECT_EQ(picked.index, 0U) << "the index of the handle set";
+    EXPECT_NEAR(picked.hit.distance, 3.0, 1e-9);
+
+    // No handle in range: the layers are searched as before
+    const auto below = pickAt(layers, 30, 10, PICK, {.handles = sets});
+    EXPECT_EQ(below.element, stroke.get());
+    EXPECT_EQ(below.hit.kind, HitKind::Outline);
+}
+
+TEST(PickAt, EndpointOutranksMidpoint) {
+    // A midpoint 2 px away and an endpoint 8 px away: the endpoint wins (a future midpoint never steals an end)
+    auto line = Shape::makeLinear(ShapeKind::Line, {{58, 30}, {158, 30}}, Color(0xff000000U), ShapeStyle{});
+    const std::vector<ElementHandle> handles{{HandleRole::Midpoint, 0, {52, 30}}, {HandleRole::Endpoint, 0, {58, 30}}};
+    const std::vector<HandleSet> sets{{line.get(), handles}};
+
+    const auto picked = pickAt({}, 50, 30, PICK, {.handles = sets});
+    ASSERT_TRUE(picked);
+    EXPECT_EQ(picked.hit.kind, HitKind::Handle);
+    EXPECT_EQ(picked.hit.handle, 1U);
+
+    // Within one rank the nearest wins
+    const std::vector<ElementHandle> ends{{HandleRole::Endpoint, 0, {58, 30}}, {HandleRole::Endpoint, 1, {53, 30}}};
+    const std::vector<HandleSet> endSets{{line.get(), ends}};
+    EXPECT_EQ(pickAt({}, 50, 30, PICK, {.handles = endSets}).hit.handle, 1U);
+
+    // A midpoint alone in range is still a hit
+    const std::vector<ElementHandle> mid{{HandleRole::Midpoint, 3, {52, 30}}, {HandleRole::Endpoint, 0, {80, 30}}};
+    const std::vector<HandleSet> midSets{{line.get(), mid}};
+    EXPECT_EQ(pickAt({}, 50, 30, PICK, {.handles = midSets}).hit.handle, 0U);
+}
+
+TEST(PickAt, HandleRadiusIsScreenPixels) {
+    // At zoom 2, 9 screen px = 4.5 pt hits and 11 screen px = 5.5 pt misses
+    auto line = Shape::makeLinear(ShapeKind::Line, {{0, 0}, {100, 0}}, Color(0xff000000U), ShapeStyle{});
+    const HitContext zoom2{2.0, TOOL_SMART_SELECT, HitPurpose::Pick};
+    const std::vector<ElementHandle> near{{HandleRole::Endpoint, 0, {54.5, 300}}};
+    const std::vector<ElementHandle> far{{HandleRole::Endpoint, 0, {55.5, 300}}};
+    const std::vector<HandleSet> nearSet{{line.get(), near}};
+    const std::vector<HandleSet> farSet{{line.get(), far}};
+    EXPECT_EQ(pickAt({}, 50, 300, zoom2, {.handles = nearSet}).hit.kind, HitKind::Handle);
+    EXPECT_FALSE(pickAt({}, 50, 300, zoom2, {.handles = farSet}));
 }

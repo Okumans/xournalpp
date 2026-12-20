@@ -7,21 +7,26 @@
 #include <memory>     // for make_unique, __sha...
 #include <numbers>    // for pi
 #include <numeric>    // for reduce
+#include <optional>   // for optional
+#include <span>       // for span
 #include <string>     // for string
 #include <utility>
+#include <vector>  // for vector
 
 #include <gdk/gdk.h>  // for gdk_cairo_set_sour...
 #include <gdk/gdkkeysyms.h>
 
-#include "control/Control.h"                       // for Control
-#include "control/settings/Settings.h"             // for Settings
-#include "control/tools/CursorSelectionType.h"     // for CURSOR_SELECTION_NONE
-#include "control/tools/SnapToGridInputHandler.h"  // for SnapToGridInputHan...
-#include "control/zoom/ZoomControl.h"              // for ZoomControl
-#include "gui/Layout.h"                            // for Layout
-#include "gui/PageView.h"                          // for XojPageView
-#include "gui/XournalView.h"                       // for XournalView
-#include "gui/XournalppCursor.h"                   // for XournalppCursor
+#include "control/Control.h"                         // for Control
+#include "control/interaction/ElementInteraction.h"  // for interactionFor, SelectionLook, ElementHandle
+#include "control/interaction/PickAt.h"              // for pickAt, HandleSet, PickLayer
+#include "control/settings/Settings.h"               // for Settings
+#include "control/tools/CursorSelectionType.h"       // for CURSOR_SELECTION_NONE
+#include "control/tools/SnapToGridInputHandler.h"    // for SnapToGridInputHan...
+#include "control/zoom/ZoomControl.h"                // for ZoomControl
+#include "gui/Layout.h"                              // for Layout
+#include "gui/PageView.h"                            // for XojPageView
+#include "gui/XournalView.h"                         // for XournalView
+#include "gui/XournalppCursor.h"                     // for XournalppCursor
 #include "gui/inputdevices/InputEvents.h"
 #include "model/Document.h"  // for Document
 #include "model/Element.h"   // for Element::Index
@@ -541,6 +546,7 @@ void EditSelection::mouseUp() {
                                   this->mouseDownType);
 
     this->mouseDownType = CURSOR_SELECTION_NONE;
+    this->pressedHandle.reset();
 
     const bool wasEdgePanning = this->isEdgePanning();
     this->setEdgePan(false);
@@ -555,6 +561,23 @@ void EditSelection::mouseDown(CursorSelectionType type, double x, double y) {
 
     this->mouseDownType = type;
     this->view->getXournal()->getCursor()->setMouseSelectionType(type);
+
+    // Remember which element handle the press is on, as the element's interaction lists it
+    this->pressedHandle.reset();
+    if (type == CURSOR_SELECTION_HANDLE) {
+        if (const Element* e = this->getSingleElement()) {
+            double fx = x;
+            double fy = y;
+            cairo_matrix_transform_point(&this->cmatrix, &fx, &fy);
+            std::optional<std::size_t> index;
+            if (this->getHandlesLookTypeAt(fx, fy, zoom, index) == CURSOR_SELECTION_HANDLE && index) {
+                const auto handles = xoj::interaction::interactionFor(*e).handles(*e);
+                if (*index < handles.size()) {
+                    this->pressedHandle = handles[*index];
+                }
+            }
+        }
+    }
     this->moveStart = {this->snappedBounds.x, this->snappedBounds.y};
     this->lastMousePos = {x / zoom, y / zoom};
     this->moveAxis = MoveAxis::None;
@@ -860,6 +883,77 @@ auto EditSelection::isMoving() const -> bool { return this->mouseDownType != CUR
 
 auto EditSelection::isDeleting() const -> bool { return this->mouseDownType == CURSOR_SELECTION_DELETE; }
 
+auto EditSelection::getSingleElement() const -> const Element* {
+    if (!this->contents) {
+        return nullptr;
+    }
+    const auto& order = this->contents->getInsertionOrder();
+    return order.size() == 1 ? order.front().e.get() : nullptr;
+}
+
+auto EditSelection::getSelectionLook() const -> xoj::interaction::SelectionLook {
+    const Element* e = this->getSingleElement();
+    return e ? xoj::interaction::interactionFor(*e).selectionLook(*e) : xoj::interaction::SelectionLook::Frame;
+}
+
+auto EditSelection::getPressedHandle() const -> const std::optional<xoj::interaction::ElementHandle>& {
+    return this->pressedHandle;
+}
+
+auto EditSelection::toFrame(xoj::util::Point<double> p) const -> xoj::util::Point<double> {
+    // As EditSelectionContents::paint draws the elements: from their original bounds to the current frame
+    const Rectangle<double> orig = this->contents->getOriginalBounds();
+    const double fx = orig.width != 0.0 ? this->width / orig.width : 1.0;
+    const double fy = orig.height != 0.0 ? this->height / orig.height : 1.0;
+    return {this->x + (p.x - orig.x) * fx, this->y + (p.y - orig.y) * fy};
+}
+
+auto EditSelection::fromFrame(xoj::util::Point<double> p) const -> xoj::util::Point<double> {
+    const Rectangle<double> orig = this->contents->getOriginalBounds();
+    const double fx = orig.width != 0.0 && this->width != 0.0 ? this->width / orig.width : 1.0;
+    const double fy = orig.height != 0.0 && this->height != 0.0 ? this->height / orig.height : 1.0;
+    return {orig.x + (p.x - this->x) / fx, orig.y + (p.y - this->y) / fy};
+}
+
+auto EditSelection::getFrameHandles(const Element& e) const -> std::vector<xoj::interaction::ElementHandle> {
+    auto handles = xoj::interaction::interactionFor(e).handles(e);
+    for (auto& h: handles) {
+        h.pos = this->toFrame(h.pos);
+    }
+    return handles;
+}
+
+auto EditSelection::getHandlesLookTypeAt(double x, double y, double zoom, std::optional<std::size_t>& handle) const
+        -> CursorSelectionType {
+    using namespace xoj::interaction;
+    handle.reset();
+    const Element* e = this->getSingleElement();
+    if (!e) {
+        return CURSOR_SELECTION_NONE;
+    }
+    const HitContext ctx{zoom, this->view->getXournal()->getControl()->getToolHandler()->getToolType(),
+                         HitPurpose::Pick};
+    const xoj::util::Point<double> frame(x / zoom, y / zoom);
+
+    // The element's handles first, then the delete button, then the element itself
+    const auto handles = this->getFrameHandles(*e);
+    const HandleSet set{e, handles};
+    if (const Picked onHandle = pickAt({}, frame.x, frame.y, ctx, {.handles = std::span(&set, 1)})) {
+        handle = onHandle.hit.handle;
+        return CURSOR_SELECTION_HANDLE;
+    }
+    if (this->getHandleLayout(zoom).hitTest(x, y) == CURSOR_SELECTION_DELETE) {
+        return CURSOR_SELECTION_DELETE;
+    }
+    const xoj::util::Point<double> own = this->fromFrame(frame);
+    const PickLayer self{{e}};
+    if (pickAt(std::span(&self, 1), own.x, own.y, ctx)) {
+        return CURSOR_SELECTION_MOVE;
+    }
+    // Inside the box but off the element: the press falls through to the page
+    return CURSOR_SELECTION_NONE;
+}
+
 
 /**
  * Move the selection
@@ -1116,6 +1210,13 @@ void EditSelection::ensureWithinVisibleArea() {
 auto EditSelection::getSelectionTypeForPos(double x, double y, double zoom) -> CursorSelectionType {
     cairo_matrix_transform_point(&this->cmatrix, &x, &y);
 
+    if (this->getSelectionLook() == xoj::interaction::SelectionLook::Handles) {
+        std::optional<std::size_t> handle;
+        const CursorSelectionType type = this->getHandlesLookTypeAt(x, y, zoom, handle);
+        this->setHoveredHandle(type, handle);
+        return type;
+    }
+
     const SelectionHandles::Layout layout = this->getHandleLayout(zoom);
     CursorSelectionType type = layout.hitTest(x, y);
     if (type == CURSOR_SELECTION_NONE && layout.box.contains(x, y)) {
@@ -1126,19 +1227,25 @@ auto EditSelection::getSelectionTypeForPos(double x, double y, double zoom) -> C
 }
 
 auto EditSelection::getHandleLayout(double zoom) const -> SelectionHandles::Layout {
-    return SelectionHandles::computeLayout(getXOnView() * zoom, getYOnView() * zoom,
-                                           (getXOnView() + this->width) * zoom, (getYOnView() + this->height) * zoom,
-                                           this->btnWidth, this->view->getDisplayWidthDouble());
+    const auto layoutFor = this->getSelectionLook() == xoj::interaction::SelectionLook::Handles ?
+                                   &SelectionHandles::computeHandlesLayout :
+                                   &SelectionHandles::computeLayout;
+    return layoutFor(getXOnView() * zoom, getYOnView() * zoom, (getXOnView() + this->width) * zoom,
+                     (getYOnView() + this->height) * zoom, this->btnWidth, this->view->getDisplayWidthDouble());
 }
 
-void EditSelection::setHoveredHandle(CursorSelectionType type) {
+void EditSelection::setHoveredHandle(CursorSelectionType type, std::optional<std::size_t> elementHandle) {
     if (type == CURSOR_SELECTION_MOVE) {
         type = CURSOR_SELECTION_NONE;
     }
-    if (type == this->hoveredHandle || this->isMoving()) {
+    if (type != CURSOR_SELECTION_HANDLE) {
+        elementHandle.reset();
+    }
+    if ((type == this->hoveredHandle && elementHandle == this->hoveredElementHandle) || this->isMoving()) {
         return;
     }
     this->hoveredHandle = type;
+    this->hoveredElementHandle = elementHandle;
     this->view->getXournal()->repaintSelection();
 }
 
@@ -1172,9 +1279,13 @@ void EditSelection::paint(cairo_t* cr, double zoom) {
 
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
 
-    GdkRGBA selectionColor = view->getCanvasColor(CanvasRole::Selection);
-
     const SelectionHandles::Layout layout = this->getHandleLayout(zoom);
+    if (this->getSelectionLook() == xoj::interaction::SelectionLook::Handles) {
+        this->paintHandlesLook(cr, zoom, layout);
+        return;
+    }
+
+    GdkRGBA selectionColor = view->getCanvasColor(CanvasRole::Selection);
 
     // The box: a solid hairline on whole pixels, with the translucent fill
     const double bx = std::floor(layout.box.x) + 0.5;
@@ -1197,6 +1308,26 @@ void EditSelection::paint(cairo_t* cr, double zoom) {
     }
 }
 
+void EditSelection::paintHandlesLook(cairo_t* cr, double zoom, const SelectionHandles::Layout& layout) const {
+    const Element* e = this->getSingleElement();
+    if (!e) {
+        return;
+    }
+    // The dots show the selection, like the box of the Frame look: they are painted with every tool
+    const GdkRGBA selectionColor = view->getCanvasColor(CanvasRole::Selection);
+    const auto handles = this->getFrameHandles(*e);
+    for (std::size_t i = 0; i < handles.size(); ++i) {
+        const bool hovered = this->hoveredHandle == CURSOR_SELECTION_HANDLE && this->hoveredElementHandle == i;
+        SelectionHandles::paintHandleDot(cr, handles[i].pos.x * zoom, handles[i].pos.y * zoom, handles[i].role, hovered,
+                                         selectionColor);
+    }
+
+    ToolHandler* toolHandler = view->getXournal()->getControl()->getToolHandler();
+    if (toolHandler->getToolType() != TOOL_HAND) {
+        this->paintHandles(cr, layout);  // the delete button
+    }
+}
+
 void EditSelection::paintHandles(cairo_t* cr, const SelectionHandles::Layout& layout) const {
     using namespace SelectionHandles;
     const GdkRGBA selectionColor = view->getCanvasColor(CanvasRole::Selection);
@@ -1206,11 +1337,13 @@ void EditSelection::paintHandles(cairo_t* cr, const SelectionHandles::Layout& la
     const GdkRGBA white = {1, 1, 1, 1};
 
     // Stem of the rotate handle
-    cairo_set_line_width(cr, Metrics::BOX_STROKE);
-    gdk_cairo_set_source_rgba(cr, &selectionColor);
-    cairo_move_to(cr, layout.stemX, layout.stemFromY);
-    cairo_line_to(cr, layout.stemX, layout.stemToY);
-    cairo_stroke(cr);
+    if (layout.find(CURSOR_SELECTION_ROTATE)) {
+        cairo_set_line_width(cr, Metrics::BOX_STROKE);
+        gdk_cairo_set_source_rgba(cr, &selectionColor);
+        cairo_move_to(cr, layout.stemX, layout.stemFromY);
+        cairo_line_to(cr, layout.stemX, layout.stemToY);
+        cairo_stroke(cr);
+    }
 
     auto path = [cr](const Handle& h, double inset) {
         const double x = h.visual.x + inset;

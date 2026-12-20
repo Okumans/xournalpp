@@ -1,7 +1,8 @@
 /*
  * Xournal++
  *
- * Select-tool behaviour of live shapes, split by kind: closed (rectangle, diamond, ellipse) and linear (line, arrow)
+ * Select-tool behaviour of live shapes, one implementation per kind group: closed (rectangle, diamond, ellipse), line
+ * and arrow. interactionFor(ShapeKind) maps each kind to one of them.
  *
  * @author Xournal++ Team
  * https://github.com/xournalpp/xournalpp
@@ -24,12 +25,21 @@ public:
     bool activate(const Element& e, const ActivateContext& ctx) const override;
 };
 
-/// Line, arrow. A click hits the body or a head within a screen-pixel tolerance, or the label's text. A double-click
-/// edits the label.
-class LinearShapeInteraction final: public ElementInteraction {
+/// What lines and arrows share. A click hits the body or a head within a screen-pixel tolerance, or the label's text.
+/// A double-click edits the label. Not used on its own: LineInteraction and ArrowInteraction are the kinds.
+class LinearShapeInteraction: public ElementInteraction {
 public:
     Hit hitTest(const Element& e, double x, double y, const HitContext& ctx) const override;
     bool activate(const Element& e, const ActivateContext& ctx) const override;
+
+protected:
+    LinearShapeInteraction() = default;
 };
+
+/// ShapeKind::Line
+class LineInteraction final: public LinearShapeInteraction {};
+
+/// ShapeKind::Arrow (single and double headed)
+class ArrowInteraction final: public LinearShapeInteraction {};
 
 }  // namespace xoj::interaction

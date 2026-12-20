@@ -20,7 +20,7 @@
 
 #include "model/Layer.h"  // for Layer::Index
 
-#include "ElementInteraction.h"  // for HitContext
+#include "ElementInteraction.h"  // for HitContext, ElementHandle
 #include "HitResult.h"           // for Hit
 
 class Element;
@@ -35,18 +35,30 @@ struct PickLayer {
     Layer::Index layerId = 0;
 };
 
+/// How close to a handle a press must be, in screen pixels (divided by the zoom for page units)
+constexpr double HANDLE_HIT_RADIUS_PX = 10.0;
+
+/// The handles of one element, as ElementInteraction::handles() lists them (page coordinates)
+struct HandleSet {
+    const Element* element = nullptr;
+    std::span<const ElementHandle> handles;
+};
+
 struct PickOptions {
     /// When no element has an Outline hit, take the topmost one whose inside holds the press (HitKind::Interior,
     /// asked with HitPurpose::Activate). A double-click does this; a click or a drag never does.
     bool interior = false;
+    /// Handles searched before any layer: a press on a handle picks it, whatever lies under it
+    std::span<const HandleSet> handles = {};
 };
 
 /// What pickAt() found. `element` is null when the press is on nothing.
 struct Picked {
     const Element* element = nullptr;
-    /// Index of the element's layer in the layers given to pickAt()
+    /// Index of the element's layer in the layers given to pickAt(); 0 for a Handle hit
     std::size_t layer = 0;
-    /// Index of the element in that layer's `elements`: its position in the layer for a page layer
+    /// Index of the element in that layer's `elements`: its position in the layer for a page layer.
+    /// For a Handle hit: the index of the HandleSet in options.handles (hit.handle is the handle in that set).
     std::size_t index = 0;
     Hit hit;
 
@@ -55,6 +67,9 @@ struct Picked {
 
 /**
  * The element under a press at (x, y), in page coordinates.
+ *  - options.handles come first. A handle within HANDLE_HIT_RADIUS_PX / ctx.zoom is a HitKind::Handle hit on its set's
+ *    element. Endpoint and Point handles outrank Midpoint handles in range; within one rank the nearest wins (the
+ *    first given on a tie). With no handle in range, the layers are searched:
  *  - The layers are searched in the order given, topmost first. The first layer with a hit ends the search.
  *  - In a layer, elements are asked front to back with `ctx`. The nearest Outline hit wins (the one in front on a
  *    tie); a hit at distance 0 wins at once.

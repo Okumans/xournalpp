@@ -10,6 +10,7 @@
 
 #include <algorithm>    // for clamp
 #include <cmath>        // for isnan
+#include <cstddef>      // for size_t
 #include <cstdint>      // for uint8_t, uint64_t
 #include <optional>     // for optional
 #include <string_view>  // for string_view
@@ -19,6 +20,8 @@
 #include "LineStyle.h"  // for LineStyle
 
 enum class ShapeKind : uint8_t { Rectangle, Diamond, Ellipse, Line, Arrow };
+/// The number of ShapeKinds: tables indexed by kind have this size. Keep it in step with the last kind above.
+constexpr std::size_t SHAPE_KIND_COUNT = static_cast<std::size_t>(ShapeKind::Arrow) + 1;
 enum class ShapeCorners : uint8_t { Sharp, Round };
 enum class ArrowHead : uint8_t { None, Arrow, Triangle, Dot, Bar };
 

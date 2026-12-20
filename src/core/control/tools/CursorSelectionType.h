@@ -28,5 +28,7 @@ enum CursorSelectionType {
     CURSOR_SELECTION_TOP,
     CURSOR_SELECTION_BOTTOM,
     CURSOR_SELECTION_ROTATE,
-    CURSOR_SELECTION_DELETE
+    CURSOR_SELECTION_DELETE,
+    /// One of the element's own handles (Handles selection look), e.g. the end of a line
+    CURSOR_SELECTION_HANDLE
 };

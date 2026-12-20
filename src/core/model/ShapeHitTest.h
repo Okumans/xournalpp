@@ -28,10 +28,10 @@ constexpr double HIT_TOLERANCE_PX = 6.0;
  *    tolerance, the distance is the tolerance itself: a stroke or an outline hit nearby ranks above them. Only an
  *    opaque fill occludes.
  *  - Interior (HitPurpose::Activate only): inside a closed shape that is not solid (no fill, or a fill with zero
- *    alpha or a shape with zero opacity), beyond the tolerance and off the label text. `distance` is the page distance
- * to the stroke edge. For HitPurpose::Pick the same point is None, so a click on the empty inside never picks the
- * shape.
- *  - None: anywhere else.
+ *    alpha), beyond the tolerance and off the label text. `distance` is the page distance to the stroke edge. For
+ *    HitPurpose::Pick the same point is None, so a click on the empty inside never picks the shape.
+ *  - None: anywhere else, and everywhere for a shape with zero opacity (it draws nothing). Lasso and box selection
+ *    still pick such a shape.
  */
 xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom, xoj::interaction::HitPurpose purpose);
 

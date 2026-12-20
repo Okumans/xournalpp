@@ -138,3 +138,22 @@ TEST(SelectionHandlesTest, ExtentCoversEverythingDrawnAndGrabbable) {
         EXPECT_LE(l.extent.y, l.stemToY);
     }
 }
+
+TEST(SelectionHandlesTest, HandlesLookLaysOutOnlyTheDeleteButton) {
+    // The Handles look: no resize or rotate handles; the delete button sits where the Frame look puts it
+    const Layout frame = computeLayout(100, 200, 400, 500, 16);
+    const Layout l = computeHandlesLayout(100, 200, 400, 500, 16);
+    ASSERT_EQ(l.handles.size(), 1U);
+    EXPECT_EQ(l.handles[0].type, CURSOR_SELECTION_DELETE);
+    const Handle* del = frame.find(CURSOR_SELECTION_DELETE);
+    ASSERT_NE(del, nullptr);
+    EXPECT_DOUBLE_EQ(l.handles[0].visual.x, del->visual.x);
+    EXPECT_DOUBLE_EQ(l.handles[0].visual.y, del->visual.y);
+    EXPECT_EQ(l.hitTest(100, 200), CURSOR_SELECTION_NONE) << "no corner handle";
+    EXPECT_EQ(l.find(CURSOR_SELECTION_ROTATE), nullptr);
+
+    // The extent covers the delete button and an element handle dot on the box's edge
+    EXPECT_TRUE(inside(l.extent, l.handles[0].hit));
+    const double r = Metrics::ENDPOINT_DIAMETER / 2 + Metrics::HANDLE_STROKE;
+    EXPECT_TRUE(inside(l.extent, Box{100 - r, 500 - r, 2 * r, 2 * r}));
+}

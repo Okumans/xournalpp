@@ -299,6 +299,9 @@ void XournalppCursor::updateCursor() {
                 case CURSOR_SELECTION_DELETE:
                     setCursor(CRSR_HAND2);
                     break;
+                case CURSOR_SELECTION_HANDLE:
+                    setCursor(this->mouseDown ? CRSR_GRABBING : CRSR_HAND2);
+                    break;
                 default:
                     break;
             }

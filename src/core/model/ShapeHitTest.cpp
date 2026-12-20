@@ -27,6 +27,12 @@ xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom, x
     using xoj::interaction::HitKind;
     using xoj::interaction::HitPurpose;
 
+    // A shape with zero opacity draws nothing at all (outline, fill, heads and label): there is nothing to click on.
+    // Lasso and box selection do not go through here and still pick it.
+    if (s.getStyle().opacity <= 0.0) {
+        return Hit::none();
+    }
+
     const double tol = HIT_TOLERANCE_PX / (zoom > 0.0 ? zoom : 1.0);
 
     // Rough check first, to avoid computing the distance to every segment. The bounding box includes the stroke.
@@ -49,9 +55,8 @@ xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom, x
 
     if (s.isClosed()) {
         const bool inside = containsPoint(paths[0], p);
-        // Drawn as a fill? An invisible fill (zero alpha, or zero opacity) must not make the shape look hollow
-        // and still be clickable.
-        const bool solid = style.fill && style.fill->alpha > 0 && style.opacity > 0.0;
+        // Drawn as a fill? An invisible fill (zero alpha) must not make the shape look hollow and still be clickable.
+        const bool solid = style.fill && style.fill->alpha > 0;
         if (inside && solid) {
             // Rank below a real outline or stroke hit nearby; an opaque fill hides what lies behind it
             const bool opaque = style.fill->alpha == 255 && style.opacity >= 1.0;

@@ -13,19 +13,22 @@
 #pragma once
 
 #include <array>
-#include <memory>  // for unique_ptr
+#include <cstddef>   // for size_t
+#include <memory>    // for unique_ptr
+#include <optional>  // for optional
 #include <string>
 #include <utility>  // for pair
 #include <vector>   // for vector
 
 #include <cairo.h>  // for cairo_t, cairo_matrix_t
 
-#include "model/Element.h"                   // for Element, Element::Index
-#include "model/ElementContainer.h"          // for ElementContainer
-#include "model/ElementInsertionPosition.h"  // for InsertionOrder
-#include "model/PageRef.h"                   // for PageRef
-#include "undo/UndoAction.h"                 // for UndoAction (ptr only)
-#include "util/Color.h"                      // for Color
+#include "control/interaction/ElementInteraction.h"  // for SelectionLook, ElementHandle
+#include "model/Element.h"                           // for Element, Element::Index
+#include "model/ElementContainer.h"                  // for ElementContainer
+#include "model/ElementInsertionPosition.h"          // for InsertionOrder
+#include "model/PageRef.h"                           // for PageRef
+#include "undo/UndoAction.h"                         // for UndoAction (ptr only)
+#include "util/Color.h"                              // for Color
 #include "util/Point.h"
 #include "util/PointerContainerView.h"  // for PointerContainerView
 #include "util/Range.h"
@@ -317,6 +320,13 @@ public:
      */
     bool isDeleting() const;
 
+    /// How the selection is drawn and grabbed: the look of its single element's interaction, Frame for several
+    xoj::interaction::SelectionLook getSelectionLook() const;
+
+    /// The element handle pressed by the current CURSOR_SELECTION_HANDLE gesture (in the element's own coordinates,
+    /// as its interaction's handles() lists it); nullopt outside such a gesture
+    const std::optional<xoj::interaction::ElementHandle>& getPressedHandle() const;
+
     void copySelection();
 
 public:
@@ -332,14 +342,36 @@ public:
     InsertionOrder makeMoveEffective();
 
 private:
-    /// Positions of all handles for the given zoom (view pixels, selection frame before rotation)
+    /// Positions of the selection look's handles for the given zoom (view pixels, selection frame before rotation)
     SelectionHandles::Layout getHandleLayout(double zoom) const;
+
+    /// The element of a selection of one element; nullptr otherwise
+    const Element* getSingleElement() const;
+
+    /// Maps a point of the elements (page coordinates as they are stored) to the selection frame before rotation, as
+    /// the contents are painted: through the pending move and scale. fromFrame is the inverse.
+    xoj::util::Point<double> toFrame(xoj::util::Point<double> p) const;
+    xoj::util::Point<double> fromFrame(xoj::util::Point<double> p) const;
+
+    /// The single element's handles, mapped with toFrame (Handles look)
+    std::vector<xoj::interaction::ElementHandle> getFrameHandles(const Element& e) const;
+
+    /**
+     * What a pointer at (x, y), view pixels in the selection frame before rotation, is on with the Handles look: an
+     * element handle (its index in getFrameHandles in `handle`), the delete button, the element itself (MOVE) or
+     * nothing (NONE: the press goes to the page)
+     */
+    CursorSelectionType getHandlesLookTypeAt(double x, double y, double zoom, std::optional<std::size_t>& handle) const;
+
+    /// Paints the Handles look: the element's handle dots and the delete button, no box
+    void paintHandlesLook(cairo_t* cr, double zoom, const SelectionHandles::Layout& layout) const;
 
     /// Draws the resize, rotate and delete handles
     void paintHandles(cairo_t* cr, const SelectionHandles::Layout& layout) const;
 
-    /// Remembers which handle the pointer is on (highlighted when painted), repaints on change
-    void setHoveredHandle(CursorSelectionType type);
+    /// Remembers which handle the pointer is on (highlighted when painted), repaints on change. `elementHandle` is the
+    /// index of the element handle for CURSOR_SELECTION_HANDLE.
+    void setHoveredHandle(CursorSelectionType type, std::optional<std::size_t> elementHandle = std::nullopt);
 
 
     /**
@@ -413,6 +445,10 @@ private:  // DATA
 
     /// The handle under the pointer, painted highlighted
     CursorSelectionType hoveredHandle = CURSOR_SELECTION_NONE;
+    /// The element handle under the pointer (Handles look), painted highlighted
+    std::optional<std::size_t> hoveredElementHandle;
+    /// The element handle pressed by the current CURSOR_SELECTION_HANDLE gesture
+    std::optional<xoj::interaction::ElementHandle> pressedHandle;
     double relMousePosX{};
     double relMousePosY{};
     double relMousePosRotX{};
