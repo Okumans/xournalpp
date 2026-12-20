@@ -255,8 +255,9 @@ public:
     /**
      * Finish the current movement
      * (should be called in the mouse-button-released event handler)
+     * @param mods the modifiers held at the release; only a handle drag reads them (see HandleDrag::finish)
      */
-    void mouseUp();
+    void mouseUp(xoj::interaction::DragModifiers mods = {});
 
     /**
      * Move the selection
@@ -306,7 +307,7 @@ public:
     /**
      * Handles mouse input for moving and resizing, in pixel-coordinates relative to "view"
      */
-    void mouseMove(double x, double y, bool alt, bool shift);
+    void mouseMove(double x, double y, bool alt, bool shift, bool ctrl = false);
 
     bool onModifierKeyEvent(const KeyEvent& event, bool pressed);
 
@@ -327,6 +328,18 @@ public:
     /// as its interaction's handles() lists it); nullopt outside such a gesture
     const std::optional<xoj::interaction::ElementHandle>& getPressedHandle() const;
 
+    /// Whether a handle drag of the single element is running (between its press and release)
+    bool hasHandleDrag() const;
+
+    /**
+     * Puts the element back as it was when its handle was pressed, and ends the drag, as the gesture is over without a
+     * release: Escape, a cancelled sequence, a tool change. Also the first thing every way of letting go of the
+     * selection does (clearing it, deleting it, undo and redo, closing the page, destroying it), so a drag never
+     * outlives its gesture and an element is never left half-dragged. Does nothing without a drag.
+     * @return whether there was a drag
+     */
+    bool cancelHandleDrag();
+
     void copySelection();
 
 public:
@@ -346,7 +359,24 @@ private:
     SelectionHandles::Layout getHandleLayout(double zoom) const;
 
     /// The element of a selection of one element; nullptr otherwise
-    const Element* getSingleElement() const;
+    Element* getSingleElement() const;
+
+    /**
+     * Applies the pending move, scale and rotation to the elements, which stay in the selection, and makes the frame
+     * the elements' own. After it the elements' coordinates are the page's, so what is drawn at a handle is exactly at
+     * the point. Records nothing: the undo actions of the gestures that made the transformation were added when they
+     * ended. Done before a handle drag and after every gesture of a selection with the Handles look.
+     */
+    void bake();
+
+    /// Takes the frame (position, size, bounds for snapping) from the elements as they are, with nothing pending
+    void refreshFrame();
+
+    /// Starts the handle drag of the press at (x, y), in view pixels; leaves handleDrag empty if there is none
+    void beginHandleDrag(double x, double y, double zoom);
+
+    /// Ends the running handle drag at the release: its undo step, the frame and the repaint
+    void finishHandleDrag(xoj::interaction::DragModifiers mods);
 
     /// Maps a point of the elements (page coordinates as they are stored) to the selection frame before rotation, as
     /// the contents are painted: through the pending move and scale. fromFrame is the inverse.
@@ -449,6 +479,9 @@ private:  // DATA
     std::optional<std::size_t> hoveredElementHandle;
     /// The element handle pressed by the current CURSOR_SELECTION_HANDLE gesture
     std::optional<xoj::interaction::ElementHandle> pressedHandle;
+    /// The running drag of that handle. Owned by the selection, and gone with the gesture: finished on the release,
+    /// cancelled (element put back) whenever the selection lets go of its element before that.
+    std::unique_ptr<xoj::interaction::HandleDrag> handleDrag;
     double relMousePosX{};
     double relMousePosY{};
     double relMousePosRotX{};

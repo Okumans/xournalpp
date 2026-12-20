@@ -137,6 +137,14 @@ public:
     InsertionOrder makeMoveEffective(const xoj::util::Rectangle<double>& bounds,
                                      const xoj::util::Rectangle<double>& snappedBounds);
 
+    /// Applies the pending transformation to the elements, which stay in the selection. Follow it with resetFrame():
+    /// until then the contents still describe the transformation as pending.
+    void applyTransform(const xoj::util::Rectangle<double>& bounds, const xoj::util::Rectangle<double>& snappedBounds);
+
+    /// Makes `bounds` and `snappedBounds` the frame the elements are at now: nothing pending any more, no rotation.
+    /// Records nothing in the undo history.
+    void resetFrame(const xoj::util::Rectangle<double>& bounds, const xoj::util::Rectangle<double>& snappedBounds);
+
     void updateContent(xoj::util::Rectangle<double> bounds, xoj::util::Rectangle<double> snappedBounds, double rotation,
                        Layer* layer, const PageRef& targetPage, UndoRedoHandler* undo, CursorSelectionType type);
 
@@ -197,11 +205,14 @@ private:
     double rotation = 0;
     double lastRotation = 0;  // for undoing multiple rotations during one selection edit.
 
+    /// relativeX / relativeY before the first paint
+    static constexpr double UNSET_RELATIVE = -9999999999;
+
     /**
      * The offset to the original selection
      */
-    double relativeX = -9999999999;
-    double relativeY = -9999999999;
+    double relativeX = UNSET_RELATIVE;
+    double relativeY = UNSET_RELATIVE;
 
     /**
      * The setting for whether line width is restored after resizing operation (checked at creation time)

@@ -1,8 +1,7 @@
 #include "ElementInteraction.h"
 
-#include <algorithm>  // for none_of
-#include <array>      // for array
-#include <cstddef>    // for size_t
+#include <array>    // for array
+#include <cstddef>  // for size_t
 
 #include "model/Element.h"  // for Element, ElementType
 #include "model/Shape.h"    // for Shape
@@ -46,24 +45,37 @@ const ClosedShapeInteraction closedShape{};
 const LineInteraction lineShape{};
 const ArrowInteraction arrowShape{};
 
-/// One entry per ShapeKind, in the order of the enum. A new kind adds an entry (and SHAPE_KIND_COUNT grows).
-constexpr std::array<const ElementInteraction*, SHAPE_KIND_COUNT> SHAPE_TABLE{
-        &closedShape,  // Rectangle
-        &closedShape,  // Diamond
-        &closedShape,  // Ellipse
-        &lineShape,    // Line
-        &arrowShape,   // Arrow
+struct KindEntry {
+    ShapeKind kind;
+    const ElementInteraction* interaction;
 };
-static_assert(std::none_of(SHAPE_TABLE.begin(), SHAPE_TABLE.end(), [](const auto* i) { return i == nullptr; }),
-              "every ShapeKind needs an interaction");
-static_assert(static_cast<std::size_t>(ShapeKind::Rectangle) == 0 && static_cast<std::size_t>(ShapeKind::Arrow) == 4,
-              "SHAPE_TABLE follows the order of ShapeKind");
+
+/// One entry per ShapeKind, at the index of the kind. A kind added to the enum (SHAPE_KIND_COUNT grows) without an
+/// entry here leaves a zero entry, which the static_assert below rejects.
+constexpr std::array<KindEntry, SHAPE_KIND_COUNT> SHAPE_TABLE{{
+        {ShapeKind::Rectangle, &closedShape},
+        {ShapeKind::Diamond, &closedShape},
+        {ShapeKind::Ellipse, &closedShape},
+        {ShapeKind::Line, &lineShape},
+        {ShapeKind::Arrow, &arrowShape},
+}};
+
+constexpr bool shapeTableIsComplete() {
+    for (std::size_t i = 0; i < SHAPE_TABLE.size(); ++i) {
+        if (SHAPE_TABLE[i].interaction == nullptr || SHAPE_TABLE[i].kind != static_cast<ShapeKind>(i)) {
+            return false;
+        }
+    }
+    return true;
+}
+static_assert(shapeTableIsComplete(),
+              "SHAPE_TABLE needs one interaction per ShapeKind, at the index of the kind (the order of the enum)");
 }  // namespace
 
 const ElementInteraction& interactionFor(ShapeKind kind) {
     const auto k = static_cast<std::size_t>(kind);
     xoj_assert_message(k < SHAPE_TABLE.size(), "interactionFor: unknown shape kind");
-    return k < SHAPE_TABLE.size() ? *SHAPE_TABLE[k] : closedShape;
+    return k < SHAPE_TABLE.size() ? *SHAPE_TABLE[k].interaction : closedShape;
 }
 
 const ElementInteraction& interactionFor(const Element& e) {

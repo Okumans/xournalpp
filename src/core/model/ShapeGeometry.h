@@ -22,6 +22,8 @@ using P = xoj::util::Point<double>;
 struct Frame {
     P centre;
     double width = 0, height = 0, angle = 0;
+
+    bool operator==(const Frame&) const = default;
 };
 
 struct OutlinePath {
@@ -46,3 +48,14 @@ double distanceToOutline(const std::vector<OutlinePath>& paths, P p);
 /// Even-odd rule
 bool containsPoint(const OutlinePath& closedPath, P p);
 }  // namespace xoj::shape
+
+/// Everything a gesture can change in the geometry of one shape, to put it back exactly (undo, cancel). A closed shape
+/// has a frame, a linear one points; the other half stays default.
+struct ShapeGeometry {
+    xoj::shape::Frame frame;
+    /// The height the frame has without the growth a label forces (Shape::getUnfittedHeight); closed shapes only
+    double unfittedHeight = 0;
+    std::vector<xoj::util::Point<double>> points;
+
+    bool operator==(const ShapeGeometry&) const = default;
+};

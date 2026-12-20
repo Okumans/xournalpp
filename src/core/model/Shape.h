@@ -57,6 +57,12 @@ public:
     /// undo; does not grow.
     void restoreFrame(const xoj::shape::Frame& frame, double unfittedHeight);
 
+    /// The geometry of a closed or a linear shape, as setGeometry() takes it back
+    ShapeGeometry getGeometry() const;
+    /// Puts back exactly a geometry read from getGeometry(): no growth for a label, the label is laid out again.
+    /// The shape must be of the kind the geometry was read from. For undo and for cancelling a gesture.
+    void setGeometry(const ShapeGeometry& g);
+
     const std::vector<xoj::util::Point<double>>& getPoints() const;
     /// Linear shapes only
     void setPoints(std::vector<xoj::util::Point<double>> pts);

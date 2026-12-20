@@ -102,6 +102,25 @@ void Shape::restoreFrame(const Frame& f, double height) {
     invalidate();
 }
 
+auto Shape::getGeometry() const -> ShapeGeometry {
+    ShapeGeometry g;
+    if (isClosed()) {
+        g.frame = frame;
+        g.unfittedHeight = unfittedHeight;
+    } else {
+        g.points = points;
+    }
+    return g;
+}
+
+void Shape::setGeometry(const ShapeGeometry& g) {
+    if (isClosed()) {
+        restoreFrame(g.frame, g.unfittedHeight);
+    } else {
+        setPoints(g.points);
+    }
+}
+
 auto Shape::getPoints() const -> const std::vector<P>& { return points; }
 void Shape::setPoints(std::vector<P> pts) {
     xoj_assert(!isClosed());

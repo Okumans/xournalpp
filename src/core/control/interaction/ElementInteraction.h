@@ -104,7 +104,25 @@ struct HandleDragContext {
     double zoom;
 };
 
-/// One handle gesture. Created on press, fed every motion, then finished or cancelled exactly once.
+/// How a handle gesture ended
+struct HandleDragResult {
+    /// The undo step of the gesture, or nullptr when it changed nothing (a drag of less than a pixel, or one that came
+    /// back where it started: the element is then exactly as it was at press)
+    UndoActionPtr undo;
+    /// Page range to repaint: everything the gesture touched, wherever the element ended up (also when it reverted)
+    Range repaint;
+};
+
+/// One handle gesture on one element, created on press by beginHandleDrag().
+///
+/// Lifetime: a drag never outlives its gesture. It is created on press and ends in exactly one of finish() (the
+/// release) or cancel() (Escape, a cancelled sequence, or anything that takes the element away mid-gesture: the
+/// selection being cleared or deleted, undo or redo, a tool change, the page going away). EditSelection owns it and
+/// calls cancel() before it lets go of it, so an element is never left half-dragged, and no HandleDrag is kept after
+/// the selection that created it. Between press and the end, move() is called for every pointer motion.
+///
+/// The drag edits the element in place while it runs, so that it is painted live; the undo action of finish() only
+/// swaps the before and after states.
 class HandleDrag {
 public:
     HandleDrag() = default;
@@ -114,8 +132,11 @@ public:
 
     /// Moves the handle to (x, y) in page coordinates. Returns the page range to repaint (old and new extent).
     virtual Range move(double x, double y, DragModifiers mods) = 0;
-    /// Ends the gesture. Returns its undo action; nullptr when nothing changed.
-    virtual UndoActionPtr finish() = 0;
+    /// Ends the gesture at the release. `mods` are the modifiers held at the release, applied to the last pointer
+    /// position first (releasing Shift before the button gives the free position, holding Ctrl at the release
+    /// suppresses binding), so the result does not depend on whether a motion event came after the key change.
+    /// Returns the undo action (if anything changed) and the range to repaint.
+    virtual HandleDragResult finish(DragModifiers mods) = 0;
     /// Puts the element back as it was at press. Returns the page range to repaint.
     virtual Range cancel() = 0;
     /// Extra feedback over the page while dragging, in page coordinates scaled by `zoom`. Default: nothing.

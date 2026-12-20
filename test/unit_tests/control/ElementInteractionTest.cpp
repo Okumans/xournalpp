@@ -8,8 +8,10 @@
  * @license GNU GPLv2 or later
  */
 
+#include <cmath>     // for cos, hypot, sin
 #include <cstddef>   // for size_t
 #include <memory>    // for unique_ptr, make_unique
+#include <numbers>   // for pi
 #include <typeinfo>  // for typeid
 #include <vector>    // for vector
 
@@ -32,6 +34,7 @@
 #include "model/TexImage.h"
 #include "model/Text.h"
 #include "util/Color.h"
+#include "util/Point.h"
 
 using namespace xoj::interaction;
 
@@ -149,8 +152,23 @@ TEST(ElementInteraction, HollowInsideIsInteriorOnlyForActivate) {
 
 TEST(ElementInteraction, KindTable) {
     // Every ShapeKind has an entry, and the closed kinds share one implementation
+    static_assert(SHAPE_KIND_COUNT == 5, "a new ShapeKind needs its expectation below");
     for (std::size_t k = 0; k < SHAPE_KIND_COUNT; ++k) {
-        EXPECT_NO_FATAL_FAILURE(interactionFor(static_cast<ShapeKind>(k)));
+        const auto kind = static_cast<ShapeKind>(k);
+        const ElementInteraction& in = interactionFor(kind);
+        // A real implementation, stable across lookups; never a stand-in for a missing entry
+        EXPECT_EQ(&in, &interactionFor(kind)) << k;
+        EXPECT_NE(typeid(in), typeid(ElementInteraction)) << k;
+        EXPECT_TRUE(dynamic_cast<const ClosedShapeInteraction*>(&in) != nullptr ||
+                    dynamic_cast<const LinearShapeInteraction*>(&in) != nullptr)
+                << k;
+        // Closed kinds are never linear and the other way round
+        EXPECT_EQ(dynamic_cast<const ClosedShapeInteraction*>(&in) != nullptr, isClosedKind(kind)) << k;
+        // A shape of that kind reaches the same entry through its element
+        const Color black(0x000000U);
+        auto shape = isClosedKind(kind) ? Shape::makeClosed(kind, {{50, 50}, 40, 20, 0}, black, ShapeStyle{}) :
+                                          Shape::makeLinear(kind, {{0, 0}, {100, 0}}, black, ShapeStyle{});
+        EXPECT_EQ(&interactionFor(*shape), &in) << k;
     }
     const ElementInteraction& closed = interactionFor(ShapeKind::Rectangle);
     EXPECT_EQ(typeid(closed), typeid(ClosedShapeInteraction));
@@ -176,6 +194,7 @@ TEST(ElementInteraction, KindTable) {
 }
 
 TEST(ElementInteraction, DefaultLookIsFrame) {
+    // Everything but lines and arrows, which have the Handles look (see LinesAndArrowsHaveEndpointHandles)
     auto stroke = horizontalStroke();
     Text text;
     TexImage tex;
@@ -185,11 +204,53 @@ TEST(ElementInteraction, DefaultLookIsFrame) {
     auto line = Shape::makeLinear(ShapeKind::Line, {{0, 0}, {100, 0}}, Color(0x000000U), ShapeStyle{});
     auto arrow = Shape::makeLinear(ShapeKind::Arrow, {{0, 0}, {100, 0}}, Color(0x000000U), ShapeStyle{});
 
-    const std::vector<const Element*> all{stroke.get(), &text,      &tex,       &link,
-                                          &image,       rect.get(), line.get(), arrow.get()};
+    const std::vector<const Element*> all{stroke.get(), &text, &tex, &link, &image, rect.get()};
     for (const Element* e: all) {
         const ElementInteraction& i = interactionFor(*e);
         EXPECT_EQ(i.selectionLook(*e), SelectionLook::Frame) << typeid(i).name();
         EXPECT_TRUE(i.handles(*e).empty()) << typeid(i).name();
     }
+}
+
+TEST(ElementInteraction, LinesAndArrowsHaveEndpointHandles) {
+    auto line = Shape::makeLinear(ShapeKind::Line, {{10, 20}, {110, 70}}, Color(0x000000U), ShapeStyle{});
+    auto arrow = Shape::makeLinear(ShapeKind::Arrow, {{0, 0}, {100, 0}}, Color(0x000000U), ShapeStyle{});
+    for (const Shape* s: {line.get(), arrow.get()}) {
+        const ElementInteraction& i = interactionFor(*s);
+        EXPECT_EQ(i.selectionLook(*s), SelectionLook::Handles);
+        const auto handles = i.handles(*s);
+        ASSERT_EQ(handles.size(), 2U);
+        EXPECT_EQ(handles[0].role, HandleRole::Endpoint);
+        EXPECT_EQ(handles[1].role, HandleRole::Endpoint);
+        EXPECT_EQ(handles[0].index, 0U);
+        EXPECT_EQ(handles[1].index, 1U);
+        EXPECT_EQ(handles[0].pos, s->getPoints().front());
+        EXPECT_EQ(handles[1].pos, s->getPoints().back());
+    }
+}
+
+TEST(ElementInteraction, SnapAngleAboutKeepsTheLengthAndAnchor) {
+    using P = xoj::util::Point<double>;
+    const P anchor{100, 100};
+    // 9.7 degrees is nearer to 15 than to 0; 2.9 degrees snaps to the x axis
+    const double len = 80;
+    const P near0{anchor.x + len * std::cos(0.17), anchor.y + len * std::sin(0.17)};
+    const P snapped = snapAngleAbout(anchor, near0);
+    EXPECT_NEAR(snapped.x, anchor.x + len * std::cos(std::numbers::pi / 12), 1e-9);
+    EXPECT_NEAR(snapped.y, anchor.y + len * std::sin(std::numbers::pi / 12), 1e-9);
+    const P tiny{anchor.x + len * std::cos(0.05), anchor.y + len * std::sin(0.05)};
+    const P onAxis = snapAngleAbout(anchor, tiny);
+    EXPECT_NEAR(onAxis.x, anchor.x + len, 1e-9);
+    EXPECT_NEAR(onAxis.y, anchor.y, 1e-9);
+    EXPECT_NEAR(std::hypot(snapped.x - anchor.x, snapped.y - anchor.y), len, 1e-9);
+    // Every multiple of 15 degrees is a fixed point
+    for (int k = -11; k <= 12; ++k) {
+        const double a = k * std::numbers::pi / 12;
+        const P p{anchor.x + len * std::cos(a), anchor.y + len * std::sin(a)};
+        const P q = snapAngleAbout(anchor, p);
+        EXPECT_NEAR(q.x, p.x, 1e-9) << k;
+        EXPECT_NEAR(q.y, p.y, 1e-9) << k;
+    }
+    // No direction yet: the point stays
+    EXPECT_EQ(snapAngleAbout(anchor, anchor), anchor);
 }

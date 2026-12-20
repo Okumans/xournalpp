@@ -19,9 +19,11 @@
 
 #include "LineStyle.h"  // for LineStyle
 
-enum class ShapeKind : uint8_t { Rectangle, Diamond, Ellipse, Line, Arrow };
-/// The number of ShapeKinds: tables indexed by kind have this size. Keep it in step with the last kind above.
-constexpr std::size_t SHAPE_KIND_COUNT = static_cast<std::size_t>(ShapeKind::Arrow) + 1;
+/// A new kind goes before COUNT, which is not a kind: it sizes the tables indexed by kind, so that a kind without a
+/// table entry fails to build (see SHAPE_TABLE in ElementInteraction.cpp and kKinds in ShapeTypes.cpp)
+enum class ShapeKind : uint8_t { Rectangle, Diamond, Ellipse, Line, Arrow, COUNT };
+/// The number of ShapeKinds: tables indexed by kind have this size
+constexpr std::size_t SHAPE_KIND_COUNT = static_cast<std::size_t>(ShapeKind::COUNT);
 enum class ShapeCorners : uint8_t { Sharp, Round };
 enum class ArrowHead : uint8_t { None, Arrow, Triangle, Dot, Bar };
 

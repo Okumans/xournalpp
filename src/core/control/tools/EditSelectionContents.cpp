@@ -458,8 +458,8 @@ void EditSelectionContents::deleteViewBuffer() {
 
 void EditSelectionContents::invalidateRenderBuffer() { this->deleteViewBuffer(); }
 
-InsertionOrder EditSelectionContents::makeMoveEffective(const xoj::util::Rectangle<double>& bounds,
-                                                        const xoj::util::Rectangle<double>& snappedBounds) {
+void EditSelectionContents::applyTransform(const xoj::util::Rectangle<double>& bounds,
+                                           const xoj::util::Rectangle<double>& snappedBounds) {
     double fx = bounds.width / this->originalBounds.width;
     double fy = bounds.height / this->originalBounds.height;
 
@@ -483,8 +483,26 @@ InsertionOrder EditSelectionContents::makeMoveEffective(const xoj::util::Rectang
                       snappedBounds.y + this->lastSnappedBounds.height / 2, this->rotation);
         }
     }
+}
+
+InsertionOrder EditSelectionContents::makeMoveEffective(const xoj::util::Rectangle<double>& bounds,
+                                                        const xoj::util::Rectangle<double>& snappedBounds) {
+    this->applyTransform(bounds, snappedBounds);
     this->selected.clear();
     return std::move(this->insertionOrder);
+}
+
+void EditSelectionContents::resetFrame(const xoj::util::Rectangle<double>& bounds,
+                                       const xoj::util::Rectangle<double>& snappedBounds) {
+    this->originalBounds = bounds;
+    this->lastBounds = bounds;
+    this->lastSnappedBounds = snappedBounds;
+    this->rotation = 0;
+    this->lastRotation = 0;
+    // The next paint draws the elements from where they are now
+    this->relativeX = UNSET_RELATIVE;
+    this->relativeY = UNSET_RELATIVE;
+    this->deleteViewBuffer();
 }
 
 auto EditSelectionContents::getOriginalX() const -> double { return this->originalBounds.x; }
@@ -587,7 +605,7 @@ void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotati
         return;
     }
 
-    if (this->relativeX == -9999999999) {
+    if (this->relativeX == UNSET_RELATIVE) {
         this->relativeX = x;
         this->relativeY = y;
     }

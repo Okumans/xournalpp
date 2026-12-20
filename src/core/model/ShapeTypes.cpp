@@ -26,11 +26,23 @@ std::optional<E> enumFromString(const std::array<std::pair<E, std::string_view>,
     return std::nullopt;
 }
 
-constexpr std::array<std::pair<ShapeKind, std::string_view>, 5> kKinds{{{ShapeKind::Rectangle, "rectangle"},
-                                                                        {ShapeKind::Diamond, "diamond"},
-                                                                        {ShapeKind::Ellipse, "ellipse"},
-                                                                        {ShapeKind::Line, "line"},
-                                                                        {ShapeKind::Arrow, "arrow"}}};
+constexpr std::array<std::pair<ShapeKind, std::string_view>, SHAPE_KIND_COUNT> kKinds{
+        {{ShapeKind::Rectangle, "rectangle"},
+         {ShapeKind::Diamond, "diamond"},
+         {ShapeKind::Ellipse, "ellipse"},
+         {ShapeKind::Line, "line"},
+         {ShapeKind::Arrow, "arrow"}}};
+/// Every kind has its name, at the index of the kind: a kind added to the enum without an entry fails to build
+constexpr bool kindNamesAreComplete() {
+    for (std::size_t i = 0; i < kKinds.size(); ++i) {
+        if (kKinds[i].first != static_cast<ShapeKind>(i) || kKinds[i].second.empty()) {
+            return false;
+        }
+    }
+    return true;
+}
+static_assert(kindNamesAreComplete(), "kKinds needs one named entry per ShapeKind, in the order of the enum");
+
 constexpr std::array<std::pair<ShapeCorners, std::string_view>, 2> kCorners{
         {{ShapeCorners::Sharp, "sharp"}, {ShapeCorners::Round, "round"}}};
 constexpr std::array<std::pair<ArrowHead, std::string_view>, 5> kHeads{{{ArrowHead::None, "none"},

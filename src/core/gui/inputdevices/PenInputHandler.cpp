@@ -97,6 +97,9 @@ void PenInputHandler::cancelActiveInput() {
             page->onSequenceCancelEvent(deviceId);
         }
         if (auto* view = this->inputContext ? this->inputContext->getView() : nullptr) {
+            if (auto* selection = view->getSelection()) {
+                selection->cancelHandleDrag();
+            }
             view->getCursor()->setMouseDown(false);
             view->getCursor()->setTemporaryHand(view->isSpacePanHeld());
         }
@@ -462,7 +465,7 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
         PositionInputData pos = this->getInputDataRelativeToCurrentPage(view, event);
 
         if (xournal->selection->isMoving()) {
-            selection->mouseMove(pos.x, pos.y, pos.isAltDown(), pos.isShiftDown());
+            selection->mouseMove(pos.x, pos.y, pos.isAltDown(), pos.isShiftDown(), pos.isControlDown());
         } else if (!isShiftDown) {
             CursorSelectionType selType = selection->getSelectionTypeForPos(pos.x, pos.y, xournal->view->getZoom());
             xournal->view->getCursor()->setMouseSelectionType(selType);
@@ -590,6 +593,9 @@ auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
 
     if (cancelAction) {
         // Cancel the sequence and trigger the necessary action
+        if (selection) {
+            selection->cancelHandleDrag();  // a cancelled sequence is not a release: the end goes back
+        }
         XojPageView* pageUnderTap = this->sequenceStartPage ? this->sequenceStartPage : getPageAtCurrentPosition(event);
         if (pageUnderTap) {
             PositionInputData pos = getInputDataRelativeToCurrentPage(pageUnderTap, event);
@@ -604,7 +610,8 @@ auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
     this->lastActionEndTimeStamp = event.timestamp;
 
     if (selection) {
-        selection->mouseUp();
+        selection->mouseUp({(event.state & GDK_SHIFT_MASK) != 0, (event.state & GDK_ALT_MASK) != 0,
+                            (event.state & GDK_CONTROL_MASK) != 0});
     }
 
     // Selections and single-page elements will always work on one page so we need to handle them differently
