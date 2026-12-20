@@ -13,7 +13,7 @@
 
 // No include needed, this is included after PageView.h
 
-#include <limits>
+#include <iterator>  // for distance
 #include <optional>
 #include <shared_mutex>
 
@@ -21,6 +21,7 @@
 #include "control/Control.h"
 #include "control/ToolHandler.h"
 #include "control/interaction/ElementInteraction.h"
+#include "control/interaction/PickAt.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
@@ -74,11 +75,33 @@ protected:
     double y{0};
 };
 
-class SelectObject: public BaseSelectObject {
+class SelectObject {
 public:
-    SelectObject(XojPageView* view): BaseSelectObject(view), match(nullptr) {}
+    explicit SelectObject(XojPageView* view): view(view) {}
 
-    ~SelectObject() override = default;
+    /// Looks for the element a click at (x, y) picks (xoj::interaction::pickAt). A multi-layer search makes the
+    /// element's layer the active one.
+    bool findAt(double x, double y, bool multiLayer = false, bool clearSelection = true) {
+        Control* ctrl = this->view->getXournal()->getControl();
+        if (clearSelection) {
+            ctrl->clearSelection();
+        }
+
+        std::shared_lock lock(*ctrl->getDocument());
+        const auto layers = xoj::interaction::pickLayers(*this->view->getPage(), multiLayer);
+        const xoj::interaction::HitContext ctx{view->getXournal()->getZoom(), ctrl->getToolHandler()->getToolType(),
+                                               xoj::interaction::HitPurpose::Pick};
+        const auto picked = xoj::interaction::pickAt(layers, x, y, ctx);
+        if (!picked) {
+            return false;
+        }
+        this->match = picked.element;
+        this->matchIndex = picked.index;
+        if (multiLayer) {
+            ctrl->getLayerController()->switchToLay(layers[picked.layer].layerId);
+        }
+        return true;
+    }
 
     bool at(double x, double y, bool multiLayer = false) {
         findAt(x, y, multiLayer);
@@ -112,41 +135,10 @@ public:
 
     const Element* getMatch() const { return match; }
 
-    bool checkLayer(const Layer* l) override {
-        Control* ctrl = view->getXournal()->getControl();
-        const xoj::interaction::HitContext ctx{view->getXournal()->getZoom(), ctrl->getToolHandler()->getToolType(),
-                                               xoj::interaction::HitPurpose::Pick};
-        bool found = false;
-        double minDistance = std::numeric_limits<double>::infinity();
-        // Iterate starting from the front-most element: an exact hit wins at once, otherwise the nearest one does
-        Element::Index pos = as_signed(l->getElementsView().size());
-        for (auto it = l->getElementsView().rbegin(); it < l->getElementsView().rend(); ++it) {
-            pos--;
-            const Element& e = **it;
-            const xoj::interaction::Hit hit = xoj::interaction::interactionFor(e).hitTest(e, x, y, ctx);
-            if (!hit.isOutline()) {
-                continue;  // Guard: Interior is only reported for HitPurpose::Activate
-            }
-            if (hit.distance < minDistance) {
-                this->match = *it;
-                this->matchIndex = pos;
-                minDistance = hit.distance;
-                found = true;
-                if (hit.distance == 0.0) {
-                    return true;
-                }
-                // Keep going, we may find something closer
-            }
-            if (hit.occludes) {
-                return found;  // Elements behind an opaque fill cannot be seen, so they cannot be clicked
-            }
-        }
-        return found;
-    }
-
 private:
-    const Element* match;
-    Element::Index matchIndex;
+    XojPageView* view;
+    const Element* match = nullptr;
+    Element::Index matchIndex = 0;
 };
 
 class PlayObject: public BaseSelectObject {

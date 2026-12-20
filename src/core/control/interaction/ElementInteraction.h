@@ -4,8 +4,8 @@
  * Per-element behaviour of the select tools: what counts as a click on an element, and what a double-click on it
  * does. Each element kind (and closed vs linear shapes) has one implementation, resolved by interactionFor().
  *
- * Callers do one interactionFor() lookup per gesture and keep the policy across elements (topmost first, Outline
- * before Interior, nearest wins); an implementation only answers for its own element.
+ * An implementation only answers for its own element. The policy across elements (which layers, nearest Outline hit
+ * wins, an opaque fill hides what lies behind it, Interior only as a fallback) lives in one place: pickAt() (PickAt.h).
  *
  * @author Xournal++ Team
  * https://github.com/xournalpp/xournalpp
@@ -32,6 +32,7 @@ constexpr double CLASSIC_ACTIVATE_RADIUS = 5.0;
 
 struct HitContext {
     double zoom;
+    /// Reserved for per-tool hit rules (phase 4); no implementation reads it yet
     ToolType tool;
     HitPurpose purpose = HitPurpose::Pick;
 };

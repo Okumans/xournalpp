@@ -11,9 +11,11 @@
 #include <mutex>         // for unique_lock
 #include <optional>      // for optional
 #include <shared_mutex>  // for shared_lock
+#include <span>          // for span
 #include <sstream>       // for operator<<, basic...
 #include <tuple>         // for tuple, tie
 #include <utility>       // for move
+#include <vector>        // for vector
 
 #include <adwaita.h>         // for AdwToast
 #include <gdk/gdk.h>         // for GdkRectangle, Gdk...
@@ -32,6 +34,7 @@
 #include "control/ToolEnums.h"                        // for DRAWING_TYPE_SPLINE
 #include "control/ToolHandler.h"                      // for ToolHandler
 #include "control/interaction/ElementInteraction.h"   // for interactionFor, ActivateContext
+#include "control/interaction/PickAt.h"               // for pickAt, pickLayers
 #include "control/jobs/XournalScheduler.h"            // for XournalScheduler
 #include "control/layer/LayerController.h"            // for LayerControl
 #include "control/settings/Settings.h"                // for Settings
@@ -876,61 +879,19 @@ void XojPageView::editLatexOnRelease(const PositionInputData& pos) {
 void XojPageView::editLinkOnRelease() { this->startEditingOnButtonRelease = true; }
 
 void XojPageView::activateTopmostAt(const PositionInputData& pos, double x, double y, ToolType toolType) {
-    // Outline hits first, topmost element first (what a click would pick, so a text box above a shape wins); then
-    // the topmost element whose inside holds the point (a hollow shape, the label of a line). The multi-layer select
-    // tools look through every visible layer, top layer first, like their clicks (PageViewFindObjectHelper).
-    const double zoom = this->xournal->getZoom();
+    // The element a click would pick (xoj::interaction::pickAt: nearest Outline hit, an opaque fill hides what lies
+    // behind it, so a text box above a shape wins); failing that, the topmost element whose inside holds the point (a
+    // hollow shape). The multi-layer select tools look through every visible layer, top layer first, like their
+    // clicks.
     const Element* found = nullptr;
     Layer::Index foundLayer = 0;  ///< 1-based, as LayerController::switchToLay takes it; 0 = the selected layer
     {
         std::shared_lock lock(*this->xournal->getControl()->getDocument());
-        std::vector<std::pair<Layer*, Layer::Index>> layers;  // topmost first
-        if (isSelectToolTypeSingleLayer(toolType)) {
-            if (Layer* layer = this->page->getSelectedLayer(); layer && layer->isVisible()) {
-                layers.emplace_back(layer, 0);
-            }
-        } else {
-            const auto& all = this->page->getLayers();
-            for (auto l = all.rbegin(); l != all.rend(); ++l) {
-                if ((*l)->isVisible()) {
-                    layers.emplace_back(*l, static_cast<Layer::Index>(std::distance(l, all.rend())));
-                }
-            }
-        }
-
-        const xoj::interaction::HitContext pick{zoom, toolType, xoj::interaction::HitPurpose::Pick};
-        bool occluded = false;
-        for (const auto& [layer, index]: layers) {
-            const auto& elements = layer->getElements();
-            for (auto it = elements.rbegin(); it != elements.rend() && !found && !occluded; ++it) {
-                const Element& e = **it;
-                const auto hit = xoj::interaction::interactionFor(e).hitTest(e, x, y, pick);
-                if (hit.kind == xoj::interaction::HitKind::Outline) {
-                    found = &e;
-                    foundLayer = index;
-                } else if (hit.occludes) {
-                    occluded = true;
-                }
-            }
-            if (found || occluded) {
-                break;
-            }
-        }
-        const xoj::interaction::HitContext activate{zoom, toolType, xoj::interaction::HitPurpose::Activate};
-        for (const auto& [layer, index]: layers) {
-            if (found) {
-                break;
-            }
-            const auto& elements = layer->getElements();
-            for (auto it = elements.rbegin(); it != elements.rend(); ++it) {
-                const Element& e = **it;
-                if (xoj::interaction::interactionFor(e).hitTest(e, x, y, activate).kind ==
-                    xoj::interaction::HitKind::Interior) {
-                    found = &e;
-                    foundLayer = index;
-                    break;
-                }
-            }
+        const auto layers = xoj::interaction::pickLayers(*this->page, !isSelectToolTypeSingleLayer(toolType));
+        const xoj::interaction::HitContext ctx{this->xournal->getZoom(), toolType, xoj::interaction::HitPurpose::Pick};
+        if (const auto picked = xoj::interaction::pickAt(layers, x, y, ctx, {.interior = true})) {
+            found = picked.element;
+            foundLayer = layers[picked.layer].layerId;
         }
     }
     if (!found) {
@@ -982,22 +943,14 @@ auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool
         double origy = y - (selection->getYOnView() - selection->getOriginalYOnView());
         // HitPurpose::Activate: the element is already selected, so the press can be generous (the classic rule uses
         // CLASSIC_ACTIVATE_RADIUS, a shape its screen-pixel tolerance) and the hollow inside of a shape counts too
-        // (a double-click there edits its label). Topmost first (the insertion order is back to front); a real hit
-        // on a stroke beats a hit on an inside.
+        // (a double-click there edits its label). The insertion order is back to front, as pickAt wants it.
         const xoj::interaction::HitContext hitCtx{zoom, toolType, xoj::interaction::HitPurpose::Activate};
-        const Element* found = nullptr;
-        const auto& order = selection->getInsertionOrder();
-        for (auto cand = order.rbegin(); cand != order.rend(); ++cand) {
-            const Element& e = *cand->e;
-            const auto kind = xoj::interaction::interactionFor(e).hitTest(e, origx, origy, hitCtx).kind;
-            if (kind == xoj::interaction::HitKind::Outline) {
-                found = &e;
-                break;
-            }
-            if (kind == xoj::interaction::HitKind::Interior && !found) {
-                found = &e;
-            }
+        xoj::interaction::PickLayer selected;
+        for (const auto& cand: selection->getInsertionOrder()) {
+            selected.elements.push_back(cand.e.get());
         }
+        const Element* found =
+                xoj::interaction::pickAt(std::span(&selected, 1), origx, origy, hitCtx, {.interior = true}).element;
         if (found) {
             // Enter editing mode on the selected object; what that means is up to the element's kind
             xoj::interaction::interactionFor(*found).activate(
