@@ -1,13 +1,13 @@
-"""The controls around an edit selection: corner/side resize handles, rotate handle on a stem, delete button.
+"""The controls around an edit selection: corner/side resize handles and a rotate handle on a stem.
 
-Visuals are constant in screen pixels (8 px corner squares, 12x5 pills, 10 px rotate ring, 16 px delete button); the
+Visuals are constant in screen pixels (8 px corner squares, 12x5 pills, 10 px rotate ring); the
 tests locate them from pixels and drive them with real pointer input.
 """
 import time
 
 import numpy as np
 
-from e2elib import Frame, Rect, StrokeSpec, T, bbox_of_mask, count_color, region, scenario
+from e2elib import Frame, Rect, StrokeSpec, T, count_color, region, scenario
 
 BOX: StrokeSpec = {"pts": [(260, 160), (460, 160), (460, 300), (260, 300), (260, 160)], "color": "#000000ff",
                    "width": 2.0}
@@ -42,14 +42,6 @@ def page_rect(t: T) -> Rect:
     return t.page_rect
 
 
-def red_button(t: T, frame: Frame) -> tuple[int, int, int, int] | None:
-    """Screen bbox of the delete button: the destructive colored pixels inside the page."""
-    x0, y0, x1, y1 = page_rect(t)
-    d = np.abs(frame[y0:y1, x0:x1].astype(int) - np.array((0xC0, 0x1C, 0x28), dtype=int)).sum(axis=2)
-    box = bbox_of_mask(d <= 40)
-    return None if box is None else (box[0] + x0, box[1] + y0, box[2] + x0, box[3] + y0)
-
-
 def rotate_handle(t: T, frame: Frame, grown: float = 0) -> tuple[int, int]:
     """Center of the rotate ring: the topmost selection colored pixel in the column above the box's middle."""
     cx, ty = t.pt((LEFT + RIGHT + grown) / 2, TOP)
@@ -69,13 +61,7 @@ def snap_all(t: T, name: str) -> Frame:
 def controls_dark(t: T) -> None:
     open_selection(t, DARK)
     frame = snap_all(t, "controls-dark")
-    btn = red_button(t, frame)
-    t.check(btn is not None and (btn[2] - btn[0]) >= 12, "the delete button is drawn in the destructive color",
-            f"bbox={btn}")
     tr = t.pt(RIGHT, TOP)
-    if btn:
-        t.check(btn[0] > tr[0] and btn[3] < tr[1], "the delete button sits outside the top right corner",
-                f"button={btn} corner={tr}")
     ring = rotate_handle(t, frame)
     t.check(ring[1] < t.pt(0, TOP)[1] - 12, "the rotate handle floats above the top edge", f"ring={ring}")
 
@@ -96,9 +82,6 @@ def controls_dark(t: T) -> None:
 def controls_light(t: T) -> None:
     open_selection(t, LIGHT)
     frame = snap_all(t, "controls-light")
-    btn = red_button(t, frame)
-    t.check(btn is not None and (btn[2] - btn[0]) >= 12, "the delete button is drawn in the destructive color",
-            f"bbox={btn}")
     for name, (px, py) in {"top-left": (LEFT, TOP), "bottom-right": (RIGHT, BOTTOM)}.items():
         x, y = t.pt(px, py)
         patch = region(frame, x - 6, y - 6, x + 6, y + 6)
@@ -157,30 +140,31 @@ def rotate_rotates(t: T) -> None:
             f"size={x1 - x0:.0f}x{y1 - y0:.0f}")
 
 
-@scenario("selection.delete_button_deletes", "selection")
-def delete_deletes(t: T) -> None:
+@scenario("selection.delete_key_deletes", "selection")
+def delete_key_deletes(t: T) -> None:
+    """There is no delete button: the Delete key removes the selection, and one Ctrl+Z brings it back."""
     open_selection(t, LIGHT)
-    btn = red_button(t, snap_all(t, "before-delete"))
-    t.check(btn is not None, "the delete button is on screen")
-    if btn:
-        t.click((btn[0] + btn[2]) / 2, (btn[1] + btn[3]) / 2)
-        t.settle()
-        t.save()
-        t.check(len(t.doc().strokes) == 0, "clicking the delete button removes the selection",
-                f"strokes left={len(t.doc().strokes)}")
+    frame = snap_all(t, "before-delete")
+    red = np.abs(frame.astype(int) - np.array((0xC0, 0x1C, 0x28), dtype=int)).sum(axis=2) <= 40
+    x0, y0, x1, y1 = page_rect(t)
+    t.check(int(red[y0 + 6 : y1 - 6, x0 + 6 : x1 - 6].sum()) == 0, "no destructive-colored button is drawn")
+    t.key("Delete")
+    t.settle()
+    t.save()
+    t.check(len(t.doc().strokes) == 0, "the Delete key removes the selection", f"strokes left={len(t.doc().strokes)}")
+    t.combo("ctrl+z")
+    t.settle()
+    t.save()
+    t.check(len(t.doc().strokes) == 1, "one undo brings the stroke back", f"strokes={len(t.doc().strokes)}")
 
 
 @scenario("selection.controls_tour", "selection")
 def controls_tour(t: T) -> None:
-    """Hover each kind of handle, resize, rotate, then delete: paced for a screen recording."""
+    """Hover each kind of handle, resize, rotate, then delete with the Delete key: paced for a screen recording."""
     open_selection(t, DARK)
     frame = t.settle(timeout=2, quiet=0.3)
     ring = rotate_handle(t, frame)
-    btn = red_button(t, frame)
-    t.check(btn is not None, "the delete button is on screen")
     stops = [t.pt(LEFT, TOP), t.pt((LEFT + RIGHT) / 2, TOP), t.pt(RIGHT, (TOP + BOTTOM) / 2), t.pt(RIGHT, BOTTOM), ring]
-    if btn:
-        stops.append(((btn[0] + btn[2]) // 2, (btn[1] + btn[3]) // 2))
     for x, y in stops:
         t.move(x, y)
         time.sleep(0.45)
@@ -195,13 +179,8 @@ def controls_tour(t: T) -> None:
     r = cy - hy
     t.drag([(hx, hy), (cx + r * 0.5, cy - r * 0.87)], step=3, delay=0.02)
     time.sleep(0.6)
-    # the delete button follows the rotated box; find it again
-    frame = t.settle(timeout=2, quiet=0.3)
-    btn = red_button(t, frame)
-    if btn:
-        t.move((btn[0] + btn[2]) // 2, (btn[1] + btn[3]) // 2)
-        time.sleep(0.5)
-        t.click((btn[0] + btn[2]) // 2, (btn[1] + btn[3]) // 2)
+    t.settle(timeout=2, quiet=0.3)
+    t.key("Delete")
     t.settle()
     t.save()
     t.check(len(t.doc().strokes) == 0, "the tour ends by deleting the selection", f"strokes left={len(t.doc().strokes)}")

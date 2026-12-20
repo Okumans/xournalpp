@@ -17,7 +17,6 @@ DARK_PAGE = (0x33, 0x33, 0x33)
 DARK_BETWEEN = 0xFF1B1B1E
 DARK_FIXED_SELECTION = (0x72, 0x9F, 0xCF)
 LIGHT_FIXED_SELECTION = (0x72, 0x9F, 0xCF)
-DESTRUCTIVE_DARK = (0xE0, 0x1B, 0x24)
 BOX = [(260, 160), (460, 160), (460, 300), (260, 300), (260, 160)]
 PDF_TEXTS = ["alpha beta alpha", "second page", "THE LAST PAGE OF IT ALL"]
 LINK_RECT = (72, 500, 272, 620)
@@ -106,7 +105,7 @@ def expected_dark(accent: bool, base: tuple[int, int, int]) -> tuple[int, int, i
 
 
 def selection_checks(t: T, accent: bool) -> None:
-    """The selection box, its handles and the rubber band use the selection role; the handles the action role."""
+    """The selection box, its handles and the rubber band use the selection role."""
     sel = expected_dark(accent, DARK_FIXED_SELECTION)
     fill = blend(sel, 0.3, DARK_PAGE)  # the roles draw their filling translucent
     t.select_tool("rect")
@@ -131,8 +130,6 @@ def selection_checks(t: T, accent: bool) -> None:
     t.snap("selection-box", box)
     t.check(count_color(box, fill, tol=6) > 5000, "the selection box follows the selection color",
             f"{count_color(box, fill, tol=6)} px of {fill}")
-    t.check(count_color(box, DESTRUCTIVE_DARK, tol=10) > 30, "the rotation handle uses the destructive color",
-            f"{count_color(box, DESTRUCTIVE_DARK, tol=10)} px")
     if accent:
         old = blend(DARK_FIXED_SELECTION, 0.3, DARK_PAGE)
         t.check(count_color(box, old, tol=6) < 500, "the fixed fallback is not drawn when the accent applies")

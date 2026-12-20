@@ -68,8 +68,8 @@ struct ActivateContext {
 
 /// How a selection made of this one element is drawn and grabbed. A multi-selection is always Frame.
 enum class SelectionLook {
-    Frame,    ///< the box, resize handles, rotate handle and delete button
-    Handles,  ///< the element's handles() and the delete button; no box, no resize or rotate handles
+    Frame,    ///< the box, resize handles and rotate handle
+    Handles,  ///< the element's handles(); no box, no resize or rotate handles
 };
 
 /// What a handle stands for. Painting and pick ranking go by role (see pickAt and SelectionHandles::paintHandleDot).

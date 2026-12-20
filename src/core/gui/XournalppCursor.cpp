@@ -296,9 +296,6 @@ void XournalppCursor::updateCursor() {
                     // No standard "rotate" cursor: the theme's grab hand, drawn by the compositor like every other
                     setCursor(this->mouseDown ? CRSR_GRABBING : CRSR_GRAB);
                     break;
-                case CURSOR_SELECTION_DELETE:
-                    setCursor(CRSR_HAND2);
-                    break;
                 case CURSOR_SELECTION_HANDLE:
                     setCursor(this->mouseDown ? CRSR_GRABBING : CRSR_HAND2);
                     break;

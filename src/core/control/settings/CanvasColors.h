@@ -36,7 +36,7 @@ enum class CanvasRole : size_t {
     SearchHitActive,  ///< The search result in focus
     LinkHighlight,    ///< Hovered or edited link
     TextSelection,    ///< Selected text of the text tool
-    SelectionAction,  ///< Delete and rotate handles of the selection box (destructive, never the accent)
+    SelectionAction,  ///< Destructive actions on the selection (none is drawn today; kept for saved settings)
 };
 
 struct CanvasRoleSpec {

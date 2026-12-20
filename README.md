@@ -39,8 +39,8 @@ Compared with the upstream `master` branch, this fork currently includes:
   one table of color roles, so they change with the system accent and the
   active preset.
 - Redesigned selection controls: small rounded resize handles, a rotate handle
-  on a stem above the selection and a delete button next to its corner. They
-  stay the same size at any zoom, and their cursors come from the cursor theme.
+  on a stem above the selection. They stay the same size at any zoom, and their
+  cursors come from the cursor theme.
 - Crisp page rendering on HiDPI and fractional scales, without lines where the
   page's render tiles meet.
 - Keyboard-first tool, page-navigation, undo/redo, and search shortcuts that
@@ -242,8 +242,8 @@ the normal text-edit history.
   color when libadwaita 1.6 or newer reports one, and update when you change it.
   A preset decides how far each color is lightened or darkened from the accent;
   in a preset file that is `<role>AccentShade=-100..100` (negative darkens).
-  The active search hit and the delete button keep fixed colors so they stay
-  distinct from the accent.
+  The active search hit keeps a fixed color so it stays distinct from the
+  accent.
 - The page color applies to new pages and new documents; existing pages keep
   their background. Tool colors are not part of a preset, so after switching
   to Dark pick a light ink for text and pens (key `1` selects the first color

@@ -81,6 +81,8 @@ Changes of the Okumans/xournalpp fork:
   item in front of `DRAW`; add `toolbarVersion=2` to a layout to keep it as it
   is. Settings that had the pen or highlighter in one of the removed modes are
   reset to the default pen mode
+* Removed the red delete (x) button around a selection. Delete a selection
+  with the `Delete` key, the Edit menu or the command palette (`Ctrl+K`)
 
 ## 1.3.8
 

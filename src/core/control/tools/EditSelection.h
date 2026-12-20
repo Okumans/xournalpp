@@ -316,11 +316,6 @@ public:
      */
     bool isMoving() const;
 
-    /**
-     * If the user started pressing the delete button
-     */
-    bool isDeleting() const;
-
     /// How the selection is drawn and grabbed: the look of its single element's interaction, Frame for several
     xoj::interaction::SelectionLook getSelectionLook() const;
 
@@ -388,15 +383,15 @@ private:
 
     /**
      * What a pointer at (x, y), view pixels in the selection frame before rotation, is on with the Handles look: an
-     * element handle (its index in getFrameHandles in `handle`), the delete button, the element itself (MOVE) or
+     * element handle (its index in getFrameHandles in `handle`), the element itself (MOVE) or
      * nothing (NONE: the press goes to the page)
      */
     CursorSelectionType getHandlesLookTypeAt(double x, double y, double zoom, std::optional<std::size_t>& handle) const;
 
-    /// Paints the Handles look: the element's handle dots and the delete button, no box
-    void paintHandlesLook(cairo_t* cr, double zoom, const SelectionHandles::Layout& layout) const;
+    /// Paints the Handles look: the element's handle dots, no box
+    void paintHandlesLook(cairo_t* cr, double zoom) const;
 
-    /// Draws the resize, rotate and delete handles
+    /// Draws the resize and rotate handles
     void paintHandles(cairo_t* cr, const SelectionHandles::Layout& layout) const;
 
     /// Remembers which handle the pointer is on (highlighted when painted), repaints on change. `elementHandle` is the

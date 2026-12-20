@@ -537,11 +537,6 @@ auto EditSelection::rearrangeInsertionOrder(const OrderChange change) -> UndoAct
  * (should be called in the mouse-button-released event handler)
  */
 void EditSelection::mouseUp(xoj::interaction::DragModifiers mods) {
-    if (this->mouseDownType == CURSOR_SELECTION_DELETE) {
-        this->view->getXournal()->deleteSelection();
-        return;
-    }
-
     if (this->mouseDownType == CURSOR_SELECTION_HANDLE) {
         this->finishHandleDrag(mods);
         this->mouseDownType = CURSOR_SELECTION_NONE;
@@ -908,8 +903,6 @@ void EditSelection::copySelection() {
  */
 auto EditSelection::isMoving() const -> bool { return this->mouseDownType != CURSOR_SELECTION_NONE; }
 
-auto EditSelection::isDeleting() const -> bool { return this->mouseDownType == CURSOR_SELECTION_DELETE; }
-
 auto EditSelection::getSingleElement() const -> Element* {
     if (!this->contents) {
         return nullptr;
@@ -1069,15 +1062,12 @@ auto EditSelection::getHandlesLookTypeAt(double x, double y, double zoom, std::o
                          HitPurpose::Pick};
     const xoj::util::Point<double> frame(x / zoom, y / zoom);
 
-    // The element's handles first, then the delete button, then the element itself
+    // The element's handles first, then the element itself
     const auto handles = this->getFrameHandles(*e);
     const HandleSet set{e, handles};
     if (const Picked onHandle = pickAt({}, frame.x, frame.y, ctx, {.handles = std::span(&set, 1)})) {
         handle = onHandle.hit.handle;
         return CURSOR_SELECTION_HANDLE;
-    }
-    if (this->getHandleLayout(zoom).hitTest(x, y) == CURSOR_SELECTION_DELETE) {
-        return CURSOR_SELECTION_DELETE;
     }
     const xoj::util::Point<double> own = this->fromFrame(frame);
     const PickLayer self{{e}};
@@ -1367,11 +1357,14 @@ auto EditSelection::getSelectionTypeForPos(double x, double y, double zoom) -> C
 }
 
 auto EditSelection::getHandleLayout(double zoom) const -> SelectionHandles::Layout {
-    const auto layoutFor = this->getSelectionLook() == xoj::interaction::SelectionLook::Handles ?
-                                   &SelectionHandles::computeHandlesLayout :
-                                   &SelectionHandles::computeLayout;
-    return layoutFor(getXOnView() * zoom, getYOnView() * zoom, (getXOnView() + this->width) * zoom,
-                     (getYOnView() + this->height) * zoom, this->btnWidth, this->view->getDisplayWidthDouble());
+    const double x1 = getXOnView() * zoom;
+    const double y1 = getYOnView() * zoom;
+    const double x2 = (getXOnView() + this->width) * zoom;
+    const double y2 = (getYOnView() + this->height) * zoom;
+    if (this->getSelectionLook() == xoj::interaction::SelectionLook::Handles) {
+        return SelectionHandles::computeHandlesLayout(x1, y1, x2, y2);
+    }
+    return SelectionHandles::computeLayout(x1, y1, x2, y2, this->btnWidth);
 }
 
 void EditSelection::setHoveredHandle(CursorSelectionType type, std::optional<std::size_t> elementHandle) {
@@ -1419,11 +1412,11 @@ void EditSelection::paint(cairo_t* cr, double zoom) {
 
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
 
-    const SelectionHandles::Layout layout = this->getHandleLayout(zoom);
     if (this->getSelectionLook() == xoj::interaction::SelectionLook::Handles) {
-        this->paintHandlesLook(cr, zoom, layout);
+        this->paintHandlesLook(cr, zoom);
         return;
     }
+    const SelectionHandles::Layout layout = this->getHandleLayout(zoom);
 
     GdkRGBA selectionColor = view->getCanvasColor(CanvasRole::Selection);
 
@@ -1448,7 +1441,7 @@ void EditSelection::paint(cairo_t* cr, double zoom) {
     }
 }
 
-void EditSelection::paintHandlesLook(cairo_t* cr, double zoom, const SelectionHandles::Layout& layout) const {
+void EditSelection::paintHandlesLook(cairo_t* cr, double zoom) const {
     const Element* e = this->getSingleElement();
     if (!e) {
         return;
@@ -1471,20 +1464,13 @@ void EditSelection::paintHandlesLook(cairo_t* cr, double zoom, const SelectionHa
         SelectionHandles::paintHandleDot(cr, handles[i].pos.x * zoom, handles[i].pos.y * zoom, handles[i].role, state,
                                          selectionColor);
     }
-
-    ToolHandler* toolHandler = view->getXournal()->getControl()->getToolHandler();
-    if (toolHandler->getToolType() != TOOL_HAND) {
-        this->paintHandles(cr, layout);  // the delete button
-    }
 }
 
 void EditSelection::paintHandles(cairo_t* cr, const SelectionHandles::Layout& layout) const {
     using namespace SelectionHandles;
     const GdkRGBA selectionColor = view->getCanvasColor(CanvasRole::Selection);
-    const GdkRGBA actionColor = view->getCanvasColor(CanvasRole::SelectionAction);
     // Handles have a solid white face on any page, so they read as grabbable controls on dark and light pages alike
     const GdkRGBA face = Util::argb_to_GdkRGBA(Colors::white);
-    const GdkRGBA white = {1, 1, 1, 1};
 
     // Stem of the rotate handle
     if (layout.find(CURSOR_SELECTION_ROTATE)) {
@@ -1520,32 +1506,14 @@ void EditSelection::paintHandles(cairo_t* cr, const SelectionHandles::Layout& la
         cairo_close_path(cr);
     };
 
-    // Delete last so its button is on top; resize handles first
-    for (const Role role: {Role::Resize, Role::Rotate, Role::Delete}) {
+    // Resize handles first, the rotate handle on top
+    for (const Role role: {Role::Resize, Role::Rotate}) {
         for (const Handle& h: layout.handles) {
             if (h.role != role || !h.visible) {
                 continue;
             }
             const bool hovered = h.type == this->hoveredHandle;
-            if (role == Role::Delete) {
-                path(h, 0);
-                gdk_cairo_set_source_rgba(cr, &actionColor);
-                cairo_fill(cr);
-                const double cx = h.visual.x + h.visual.w / 2;
-                const double cy = h.visual.y + h.visual.h / 2;
-                const double arm = hovered ? 4.5 : 3.5;
-                cairo_set_line_width(cr, Metrics::HANDLE_STROKE);
-                cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-                gdk_cairo_set_source_rgba(cr, &white);
-                cairo_move_to(cr, cx - arm, cy - arm);
-                cairo_line_to(cr, cx + arm, cy + arm);
-                cairo_move_to(cr, cx + arm, cy - arm);
-                cairo_line_to(cr, cx - arm, cy + arm);
-                cairo_stroke(cr);
-                cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT);
-                continue;
-            }
-            // Resize and rotate: face with an accent outline; the hovered one is filled with the accent
+            // Face with an accent outline; the hovered one is filled with the accent
             path(h, Metrics::HANDLE_STROKE / 2);
             gdk_cairo_set_source_rgba(cr, hovered ? &selectionColor : &face);
             cairo_fill_preserve(cr);

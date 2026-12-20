@@ -15,6 +15,7 @@
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
+#include "control/actions/ActionDatabase.h"
 #include "control/interaction/ElementInteraction.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
@@ -232,7 +233,7 @@ TEST_F(EndpointHandle, DragMovesOnlyThatEndAndUndoRedo) {
         ASSERT_TRUE(control->getUndoRedoHandler()->canUndo());
         EXPECT_EQ(control->getUndoRedoHandler()->undoDescription(), "Undo: Move end point");
 
-        // The dot follows the end, and the box (the delete button) the new extent
+        // The dots follow the ends
         ASSERT_NE(selection(), nullptr);
         EXPECT_EQ(typeAt(350, 260), CURSOR_SELECTION_HANDLE);
         EXPECT_EQ(typeAt(100, 100), CURSOR_SELECTION_HANDLE);
@@ -560,4 +561,29 @@ TEST_F(EndpointHandle, DeletingThePageMidDragPutsTheEndBack) {
     expectPoint(line->getPoints()[1], {300, 200}, "end put back, not left under the pointer");
     UndoRedoController::undo(control.get());  // the page comes back with the line as it was
     expectPoint(line->getPoints()[1], {300, 200}, "after undo");
+}
+
+/// The selection has no delete button: the Delete action (the Delete key, the Edit menu, the command palette) removes
+/// it, for a Handles look (a line) and a Frame look (a rectangle) alike, and one undo brings it back
+TEST_F(EndpointHandle, TheDeleteActionRemovesTheSelection) {
+    control->selectTool(TOOL_SMART_SELECT);
+    for (const bool line: {true, false}) {
+        SCOPED_TRACE(line);
+        const Shape* shape = line ? addLine(ShapeKind::Line, {100, 100}, {300, 200}) : addRectangle();
+        select(shape);
+        ASSERT_EQ(page->getSelectedLayer()->getElementsView().size(), 0U) << "the selected element is off the layer";
+        // Nothing in the corners around the selection is a button
+        const auto box = selection()->getRect();
+        EXPECT_EQ(typeAt(box.x + box.width + 16, box.y - 16), CURSOR_SELECTION_NONE);
+
+        control->getActionDatabase()->fireActivateAction(Action::DELETE);
+        while (g_main_context_iteration(nullptr, false)) {}
+        EXPECT_EQ(selection(), nullptr);
+        EXPECT_EQ(page->getSelectedLayer()->getElementsView().size(), 0U);
+
+        UndoRedoController::undo(control.get());
+        EXPECT_EQ(page->getSelectedLayer()->getElementsView().size(), 1U) << "one undo brings it back";
+        page->getSelectedLayer()->clearNoFree();
+        control->getUndoRedoHandler()->clearContents();
+    }
 }

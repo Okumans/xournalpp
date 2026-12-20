@@ -59,18 +59,6 @@ Handle makeCircle(CursorSelectionType type, Role role, double cx, double cy, dou
     return h;
 }
 
-/// Delete: pinned to the top corner at a fixed distance, whatever the button size setting, so it never floats away.
-/// Its hit area may overlap the corner's (it has priority) but never the corner handle that is drawn.
-Handle makeDelete(double xmin, double xmax, double ymin, double hitSize, double viewWidth) {
-    const double actionHit = std::max(hitSize, Metrics::MIN_HIT_SIZE);
-    const double deleteDist = Metrics::DELETE_OFFSET;
-    const double deleteHit = std::min(actionHit, 2 * (deleteDist - Metrics::CORNER_SIZE / 2 - 2));
-    const bool deleteOnRight = xmax + deleteDist + deleteHit / 2 <= viewWidth || xmin - deleteDist - deleteHit / 2 < 0;
-    const double deleteX = deleteOnRight ? xmax + deleteDist : xmin - deleteDist;
-    return makeCircle(CURSOR_SELECTION_DELETE, Role::Delete, deleteX, ymin - deleteDist, Metrics::DELETE_DIAMETER,
-                      deleteHit);
-}
-
 void grow(Box& extent, const Box& b) {
     const double x2 = std::max(extent.x + extent.w, b.x + b.w);
     const double y2 = std::max(extent.y + extent.h, b.y + b.h);
@@ -108,7 +96,7 @@ CursorSelectionType Layout::hitTest(double x, double y) const {
     return CURSOR_SELECTION_NONE;
 }
 
-Layout computeLayout(double x1, double y1, double x2, double y2, double hitSize, double viewWidth) {
+Layout computeLayout(double x1, double y1, double x2, double y2, double hitSize) {
     const auto [xmin, xmax] = std::minmax(x1, x2);
     const auto [ymin, ymax] = std::minmax(y1, y2);
     const double cx = (x1 + x2) / 2;
@@ -117,11 +105,11 @@ Layout computeLayout(double x1, double y1, double x2, double y2, double hitSize,
     Layout l;
     l.box = {xmin, ymin, xmax - xmin, ymax - ymin};
 
-    // Rotate and delete: big enough to hit, and far enough away not to touch the resize hit areas (at any hitSize)
+    // Rotate: big enough to hit, and far enough away not to touch the resize hit areas (at any hitSize)
     const double actionHit = std::max(hitSize, Metrics::MIN_HIT_SIZE);
     const double cornerHalfHit = (hitSize + 4) / 2;
 
-    // Order = hit priority: the actions, then corners, then the long side areas
+    // Order = hit priority: the rotate handle, then corners, then the long side areas
     const double rotateDist =
             std::max(Metrics::ROTATE_STEM + Metrics::ROTATE_DIAMETER / 2, cornerHalfHit + actionHit / 2 + 1);
     l.handles.push_back(makeCircle(CURSOR_SELECTION_ROTATE, Role::Rotate, cx, ymin - rotateDist,
@@ -129,8 +117,6 @@ Layout computeLayout(double x1, double y1, double x2, double y2, double hitSize,
     l.stemX = std::round(cx) + 0.5;  // odd stroke width: sit on a pixel center
     l.stemFromY = ymin;
     l.stemToY = ymin - rotateDist + Metrics::ROTATE_DIAMETER / 2;
-
-    l.handles.push_back(makeDelete(xmin, xmax, ymin, hitSize, viewWidth));
 
     l.handles.push_back(makeCorner(CURSOR_SELECTION_TOP_LEFT, x1, y1, hitSize));
     l.handles.push_back(makeCorner(CURSOR_SELECTION_TOP_RIGHT, x2, y1, hitSize));
@@ -146,13 +132,12 @@ Layout computeLayout(double x1, double y1, double x2, double y2, double hitSize,
     return l;
 }
 
-Layout computeHandlesLayout(double x1, double y1, double x2, double y2, double hitSize, double viewWidth) {
+Layout computeHandlesLayout(double x1, double y1, double x2, double y2) {
     const auto [xmin, xmax] = std::minmax(x1, x2);
     const auto [ymin, ymax] = std::minmax(y1, y2);
 
     Layout l;
     l.box = {xmin, ymin, xmax - xmin, ymax - ymin};
-    l.handles.push_back(makeDelete(xmin, xmax, ymin, hitSize, viewWidth));
     // The element handles lie inside the box (they are points of the element); their dots stick out by a radius, and
     // the halo of the dragged one by more
     const double dotRadius = std::max(Metrics::DRAG_HALO_DIAMETER, Metrics::ENDPOINT_DRAG_DIAMETER) / 2;
