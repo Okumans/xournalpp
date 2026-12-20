@@ -15,6 +15,7 @@
 #include "control/Control.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
+#include "control/actions/ActionDatabase.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/Settings.h"
@@ -446,6 +447,26 @@ TEST_F(ShapeLabelEdit, DoubleClickInsideAnOpenLabelSelectsAWord) {
                 << "the double-click selects the word under it";
         pageView->endText();
         EXPECT_EQ(shape->getLabel()->getText(), "Hello world");
+        page->getSelectedLayer()->clearNoFree();  // frees the shape
+    }
+}
+
+TEST_F(ShapeLabelEdit, PaletteColoursTheLabelWithEverySelectTool) {
+    for (const auto tool: {TOOL_SELECT_RECT, TOOL_SELECT_REGION, TOOL_SELECT_MULTILAYER_RECT,
+                           TOOL_SELECT_MULTILAYER_REGION, TOOL_SELECT_OBJECT, TOOL_SMART_SELECT}) {
+        SCOPED_TRACE(int(tool));
+        control->selectTool(tool);
+        Shape* shape = addRectangle();
+        doubleClick(200, 150);
+        ASSERT_NE(editor(), nullptr);
+        ASSERT_EQ(editor()->getLabelShape(), shape);
+        TextEditorTestPeer::commitString(editor(), "tint");
+        EXPECT_TRUE(control->getActionDatabase()->isActionEnabled(Action::TOOL_COLOR)) << "the palette is usable";
+        control->getToolHandler()->setColor(Color(0xff00aa00U), true);  // a palette click
+        ASSERT_NE(editor(), nullptr) << "the colour does not end the editor";
+        pageView->endText();
+        ASSERT_NE(shape->getLabel(), nullptr);
+        EXPECT_EQ(shape->getLabel()->getColor(), Color(0xff00aa00U));
         page->getSelectedLayer()->clearNoFree();  // frees the shape
     }
 }

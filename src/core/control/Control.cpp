@@ -1564,9 +1564,10 @@ void Control::changeColorOfSelection() {
 
         TextEditor* edit = getTextEditor();
 
-
+        // A label editor is only open with a select tool: the palette colours its text with any of them
         if (edit != nullptr &&
-            (this->toolHandler->getToolType() == TOOL_TEXT || this->toolHandler->getToolType() == TOOL_SMART_SELECT)) {
+            (this->toolHandler->getToolType() == TOOL_TEXT || this->toolHandler->getToolType() == TOOL_SMART_SELECT ||
+             edit->getLabelShape() != nullptr)) {
             // Todo move into selection
             edit->setColor(toolHandler->getColor());
         }

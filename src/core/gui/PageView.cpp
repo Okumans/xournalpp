@@ -322,6 +322,10 @@ bool XojPageView::startShapeLabel(const Element* shape, ShapeId id, double x, do
     this->xournal->endTextAllPages(this);
     this->xournal->getControl()->getSearchBar()->showSearchBar(false);
     endText();
+    // The palette colours the label with any select tool (Control::changeColorOfSelection). Only Smart Select has the
+    // colour capability without a selection: give it to all of them, as a selection of coloured elements would. The
+    // next selection change sets it again. Before the editor exists: this fires a tool change, which ends text editors.
+    this->xournal->getControl()->getToolHandler()->setSelectionEditTools(true, false, false, false);
     this->textEditor = std::make_unique<TextEditor>(xournal->getControl(), page, xournal->getWidget(), target, x, y);
     this->overlayViews.emplace_back(std::make_unique<xoj::view::TextEditionView>(this->textEditor.get(), this));
     // The editor placed the cursor with a synthetic press; this double-click is not a drag in the text

@@ -2192,7 +2192,8 @@ Layer* layerOf(const PageRef& page, const Shape* shape, ShapeId id) {
 void TextEditor::initializeLabelEdition() {
     xoj_assert(this->labelShape);
     {
-        std::shared_lock lock(*this->control->getDocument());
+        // Exclusive: setLabelInEditing() below writes to the shape, which the render threads read under a shared lock
+        std::unique_lock lock(*this->control->getDocument());
         this->labelShapeId = this->labelShape->getId();
         this->layer = layerOf(this->page, this->labelShape, this->labelShapeId);
         if (!this->layer) {
