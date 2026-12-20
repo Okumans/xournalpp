@@ -1,7 +1,7 @@
 #include "ShapeToolHandler.h"
 
 #include <algorithm>  // for max
-#include <cmath>      // for abs, atan2, cos, hypot, round, sin, M_PI_4
+#include <cmath>      // for abs
 #include <memory>     // for make_unique, make_shared
 #include <utility>    // for move
 #include <vector>     // for vector
@@ -15,6 +15,7 @@
 #include "gui/XournalppCursor.h"                 // for XournalppCursor
 #include "gui/inputdevices/InputEvents.h"        // for KeyEvent
 #include "gui/inputdevices/PositionInputData.h"  // for PositionInputData
+#include "model/AngleSnap.h"                     // for snapAngleAbout
 #include "model/Document.h"                      // for Document
 #include "model/Layer.h"                         // for Layer
 #include "model/Shape.h"                         // for Shape
@@ -59,10 +60,7 @@ auto xoj::shape::placeClosed(const ShapeDrag& d) -> Frame {
 auto xoj::shape::placeLinear(const ShapeDrag& d) -> std::array<P, 2> {
     P end = d.current;
     if (d.shift) {
-        const P v = d.current - d.press;
-        const double angle = std::round(std::atan2(v.y, v.x) / M_PI_4) * M_PI_4;
-        const double length = std::hypot(v.x, v.y);
-        end = {d.press.x + length * std::cos(angle), d.press.y + length * std::sin(angle)};
+        end = xoj::shape::snapAngleAbout(d.press, d.current);  // 15 degrees steps, as when dragging an end later
     }
     // Ctrl is reserved for "don't bind" (later phase) and has no effect on placement
     const P start = d.alt ? d.press * 2.0 - end : d.press;

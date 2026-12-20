@@ -47,7 +47,8 @@ struct ShapeDrag {
 namespace xoj::shape {
 /// Frame of a closed shape dragged from `press` to `current`. Shift = square/circle; Alt or Ctrl = from the centre
 auto placeClosed(const ShapeDrag& drag) -> Frame;
-/// End points of a linear shape. Shift = 45° steps; Alt = from the centre; Ctrl has no effect (reserved: binding)
+/// End points of a linear shape. Shift = 15° steps (xoj::shape::snapAngleAbout); Alt = from the centre; Ctrl has no
+/// effect (reserved: binding)
 auto placeLinear(const ShapeDrag& drag) -> std::array<xoj::util::Point<double>, 2>;
 }  // namespace xoj::shape
 

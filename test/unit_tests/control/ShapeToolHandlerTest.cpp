@@ -8,8 +8,9 @@
  * @license GNU GPLv2 or later
  */
 
-#include <cmath>   // for M_PI, cos, sin
-#include <memory>  // for unique_ptr
+#include <cmath>    // for M_PI, atan2, cos, hypot, sin
+#include <memory>   // for unique_ptr
+#include <numbers>  // for pi
 
 #include <gtest/gtest.h>
 
@@ -78,16 +79,42 @@ TEST(ShapePlacement, LinearFromPress) {
     EXPECT_DOUBLE_EQ(pts[1].y, 10);
 }
 
-TEST(ShapePlacement, LinearShiftSnaps45) {
-    ShapeDrag d{{0, 0}, {100, 10}};
+TEST(ShapePlacement, LinearShiftSnaps15Degrees) {
+    ShapeDrag d{{0, 0}, {100, 10}};  // 5.7 degrees: nearer to 0 than to 15
     d.shift = true;
     const auto pts = placeLinear(d);
     EXPECT_NEAR(pts[1].y, 0, 1e-9);
     EXPECT_GT(pts[1].x, 100);
 
-    d.current = {100, 90};
+    d.current = {100, 90};  // 42 degrees: 45
     const auto diag = placeLinear(d);
     EXPECT_NEAR(diag[1].x, diag[1].y, 1e-9);
+
+    d.current = {100, 30};  // 16.7 degrees: 15, not 0 or 45
+    const auto shallow = placeLinear(d);
+    EXPECT_NEAR(std::atan2(shallow[1].y, shallow[1].x), std::numbers::pi / 12, 1e-9);
+    EXPECT_NEAR(std::hypot(shallow[1].x, shallow[1].y), std::hypot(100, 30), 1e-9) << "the length is the pointer's";
+}
+
+TEST(ShapePlacement, LinearShiftEveryMultipleOf15IsAFixedPoint) {
+    for (int k = -11; k <= 12; ++k) {
+        const double a = k * std::numbers::pi / 12;
+        ShapeDrag d{{20, 30}, {20 + 90 * std::cos(a), 30 + 90 * std::sin(a)}};
+        d.shift = true;
+        const auto pts = placeLinear(d);
+        EXPECT_NEAR(pts[1].x, d.current.x, 1e-9) << k;
+        EXPECT_NEAR(pts[1].y, d.current.y, 1e-9) << k;
+    }
+}
+
+TEST(ShapePlacement, LinearShiftAndAltSnapAboutThePress) {
+    ShapeDrag d{{50, 50}, {150, 62}};
+    d.shift = true;
+    d.alt = true;
+    const auto pts = placeLinear(d);
+    EXPECT_NEAR(pts[1].y, 50, 1e-9);
+    EXPECT_NEAR(pts[0].x + pts[1].x, 100, 1e-9) << "the start is the mirror of the end about the press";
+    EXPECT_NEAR(pts[0].y, 50, 1e-9);
 }
 
 TEST(ShapePlacement, LinearAltFromCentre) {

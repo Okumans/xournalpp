@@ -619,7 +619,7 @@ the Pen color or switch away from Smart Select.
 | Select an existing highlight with Smart Select | Use its contextual color swatch to recolor it directly; undo restores the previous color |
 | PDF text-color swatch | Choose the remembered Text-tool color for underlines and strikethroughs |
 | Shift while drawing a rectangle / ellipse | Constrain to a square / circle |
-| Shift while drawing a line / arrow | Constrain to 45-degree increments |
+| Shift while drawing a line / arrow, or while dragging one of its ends | Constrain to 15-degree increments |
 | Alt while drawing a shape | Draw symmetrically from the initial point; Shift + Alt combines both constraints |
 | Ctrl while drawing a shape | Legacy alias for drawing from the center |
 | Hold Space during a shape drag | Reposition the unfinished shape without changing its dimensions |

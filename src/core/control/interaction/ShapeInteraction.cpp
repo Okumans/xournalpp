@@ -21,17 +21,6 @@
 
 namespace xoj::interaction {
 
-xoj::util::Point<double> snapAngleAbout(xoj::util::Point<double> anchor, xoj::util::Point<double> p, double step) {
-    const double dx = p.x - anchor.x;
-    const double dy = p.y - anchor.y;
-    const double length = std::hypot(dx, dy);
-    if (!(length > 0.0) || !(step > 0.0)) {
-        return p;
-    }
-    const double angle = std::round(std::atan2(dy, dx) / step) * step;
-    return {anchor.x + length * std::cos(angle), anchor.y + length * std::sin(angle)};
-}
-
 namespace {
 /// Ends the selection (which may free the shape) and opens the label editor on the shape, found again on the page
 /// by its address and id.

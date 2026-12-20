@@ -2,6 +2,7 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <numbers>
 #include <utility>
 #include <vector>
 
@@ -433,14 +434,16 @@ TEST_F(DrawingInteractionTest, centeredCircleFitsItsDragBox) {
     shape.onSequenceCancelEvent();
 }
 
-TEST_F(DrawingInteractionTest, linesSnapToDiagonalAndSupportCenteredDrawing) {
+TEST_F(DrawingInteractionTest, linesSnapTo15DegreesAndSupportCenteredDrawing) {
     auto shape = shapeTool(ShapeToolKind::Line);
     shape.onButtonPressEvent(pos(100, 100), 1);
     shape.onMotionNotifyEvent(pos(140, 130, GdkModifierType(GDK_SHIFT_MASK | GDK_ALT_MASK)), 1);
     ASSERT_NE(shape.getPreview(), nullptr);
     const auto& points = shape.getPreview()->getPoints();
     ASSERT_EQ(points.size(), 2U);
-    EXPECT_NEAR(points[1].x - 100, points[1].y - 100, 1e-8);
+    // 36.9 degrees from the press: the nearest multiple of 15 is 30, at the pointer's distance
+    EXPECT_NEAR(std::atan2(points[1].y - 100, points[1].x - 100), std::numbers::pi / 6, 1e-8);
+    EXPECT_NEAR(std::hypot(points[1].x - 100, points[1].y - 100), 50, 1e-8);
     EXPECT_NEAR((points[0].x + points[1].x) / 2, 100, 1e-8);
     EXPECT_NEAR((points[0].y + points[1].y) / 2, 100, 1e-8);
     shape.onSequenceCancelEvent();

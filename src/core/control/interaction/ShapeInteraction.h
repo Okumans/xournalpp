@@ -12,21 +12,14 @@
 
 #pragma once
 
-#include <numbers>  // for pi
-
-#include "util/Point.h"  // for Point
+#include "model/AngleSnap.h"  // for snapAngleAbout
 
 #include "ElementInteraction.h"
 
 namespace xoj::interaction {
 
-/// Shift on an endpoint drag snaps the direction from the other end to multiples of this angle (15 degrees)
-constexpr double ENDPOINT_ANGLE_STEP = std::numbers::pi / 12.0;
-
-/// `p` turned about `anchor` to the nearest multiple of `step` radians (measured from the x axis), at the same
-/// distance from `anchor`. `anchor` itself stays where it is.
-xoj::util::Point<double> snapAngleAbout(xoj::util::Point<double> anchor, xoj::util::Point<double> p,
-                                        double step = ENDPOINT_ANGLE_STEP);
+/// Shift on an endpoint drag snaps the direction from the other end to multiples of 15 degrees, as when drawing
+using xoj::shape::snapAngleAbout;
 
 /// Rectangle, diamond, ellipse. A click hits the stroke within a screen-pixel tolerance, the area of a filled shape,
 /// or the label's text. The rest of the inside of a hollow shape is an Interior hit for a double-click and nothing for

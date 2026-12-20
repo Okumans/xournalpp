@@ -1,6 +1,7 @@
 """Live shapes: the Shape tool creates <shape> objects (rectangle, diamond, ellipse, line, arrow, double arrow), the
 pen's shape recogniser turns rectangles into shapes, and the legacy export flattens them to strokes."""
 import gzip
+import math
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -100,15 +101,16 @@ def line(t: T) -> None:
     t.snap("line")
 
 
-@scenario("shape.line_shift_45deg", "shapes")
-def line_shift_45deg(t: T) -> None:
+@scenario("shape.line_shift_15deg", "shapes")
+def line_shift_15deg(t: T) -> None:
+    # 17.7 degrees from the press: Shift snaps it to 15, not to 0 or 45
     d = shape_case(t, "line", [(250, 150), (500, 230)], mods=("shift",))
     t.check(len(d.shapes) == 1, "one line shape saved", str([fmt(s) for s in d.shapes]))
     if d.shapes and len(d.shapes[0].pts) == 2:
         (xa, ya), (xb, yb) = d.shapes[0].pts
-        dx, dy = abs(xb - xa), abs(yb - ya)
-        t.check(near(dy, 0, 3) or near(dx, dy, 3) or near(dx, 0, 3),
-                "Shift snaps the line to a multiple of 45 degrees", f"dx={dx:.0f} dy={dy:.0f}")
+        angle = math.degrees(math.atan2(yb - ya, xb - xa))
+        t.check(near(angle, 15, 0.5), "Shift snaps the line to a multiple of 15 degrees (here 15)",
+                f"angle={angle:.2f} pts={d.shapes[0].pts}")
     t.snap("line-shift")
 
 
