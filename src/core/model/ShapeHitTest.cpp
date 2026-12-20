@@ -33,6 +33,32 @@ xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom, x
         return Hit::none();
     }
 
+    if (purpose == HitPurpose::Bind) {
+        if (!s.isClosed()) {
+            return Hit::none();
+        }
+        const double bindTol = xoj::interaction::BIND_SNAP_PX / (zoom > 0.0 ? zoom : 1.0);
+        if (!s.intersectsArea(x - bindTol, y - bindTol, 2. * bindTol, 2. * bindTol)) {
+            return Hit::none();
+        }
+        const auto outlinePtr = s.getOutline();
+        const auto& paths = *outlinePtr;
+        if (paths.empty()) {
+            return Hit::none();
+        }
+        const P p(x, y);
+        const ShapeStyle& style = s.getStyle();
+        const double d = std::max(distanceToOutline(paths, p) - style.width / 2.0, 0.0);
+        const bool inside = containsPoint(paths[0], p);
+        if (!inside && d > bindTol) {
+            return Hit::none();
+        }
+        // Distance to outline even when inside, so the inner of two nested shapes wins.
+        // An opaque fill hides shapes behind it.
+        const bool opaque = inside && style.fill && style.fill->alpha == 255 && style.opacity >= 1.0;
+        return {HitKind::Outline, d, opaque};
+    }
+
     const double tol = HIT_TOLERANCE_PX / (zoom > 0.0 ? zoom : 1.0);
 
     // Rough check first, to avoid computing the distance to every segment. The bounding box includes the stroke.

@@ -1329,6 +1329,20 @@ auto EditSelection::getPaintBoundsInView() const -> Range {
         const double dy = cy - ry;
         rg.addPoint(viewpos.x + rx + dx * cosA - dy * sinA, viewpos.y + ry + dx * sinA + dy * cosA);
     }
+    if (this->handleDrag) {
+        const Range fb = this->handleDrag->feedbackBounds();
+        if (fb.isValid()) {
+            const std::array<std::pair<double, double>, 4> fbCorners{{{fb.minX * zoom, fb.minY * zoom},
+                                                                      {fb.maxX * zoom, fb.minY * zoom},
+                                                                      {fb.maxX * zoom, fb.maxY * zoom},
+                                                                      {fb.minX * zoom, fb.maxY * zoom}}};
+            for (const auto& [cx, cy]: fbCorners) {
+                const double dx = cx - rx;
+                const double dy = cy - ry;
+                rg.addPoint(viewpos.x + rx + dx * cosA - dy * sinA, viewpos.y + ry + dx * sinA + dy * cosA);
+            }
+        }
+    }
     return rg;
 }
 

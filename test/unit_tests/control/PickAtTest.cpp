@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include "control/ToolEnums.h"
+#include "control/interaction/BindCandidate.h"
 #include "control/interaction/ElementInteraction.h"
 #include "control/interaction/PickAt.h"
 #include "model/Element.h"
@@ -233,4 +234,48 @@ TEST(PickAt, HandleRadiusIsScreenPixels) {
     const std::vector<HandleSet> farSet{{line.get(), far}};
     EXPECT_EQ(pickAt({}, 50, 300, zoom2, {.handles = nearSet}).hit.kind, HitKind::Handle);
     EXPECT_FALSE(pickAt({}, 50, 300, zoom2, {.handles = farSet}));
+}
+
+TEST(PickAt, BindNearestOutlineNestedShapes) {
+    // Big hollow box centred at (100, 100), 120 x 100 (x in [40, 160], y in [50, 150])
+    // Small hollow box inside it, centred at (100, 100), 40 x 40 (x in [80, 120], y in [80, 120])
+    ShapeStyle style;
+    style.width = 0.0;
+    auto big = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 120, 100, 0}, Color(0xff000000U), style);
+    auto small = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 40, 40, 0}, Color(0xff000000U), style);
+    auto line = Shape::makeLinear(ShapeKind::Line, {{20, 100}, {180, 100}}, Color(0xff000000U), style);
+    auto stroke = strokeAt(100);
+    auto text = std::make_unique<Text>();
+    text->setText("Label");
+    text->setFont(XojFont("Sans", 14));
+    text->move(90, 90);
+
+    // Press inside small box: small box wins even when behind big box (nearest outline wins)
+    const HitContext bindZoom1{1.0, TOOL_NONE, HitPurpose::Bind};
+    const std::vector<PickLayer> nested{layerOf({small.get(), big.get()})};
+    const auto pickedNested = pickAt(nested, 100, 100, bindZoom1);
+    ASSERT_TRUE(pickedNested);
+    EXPECT_EQ(pickedNested.element, small.get());
+
+    // 8 px outside big box (x = 168) hits big box; 12 px outside (x = 172) misses (BIND_SNAP_PX = 10)
+    const std::vector<PickLayer> justBig{layerOf({big.get()})};
+    EXPECT_EQ(pickAt(justBig, 168, 100, bindZoom1).element, big.get());
+    EXPECT_FALSE(pickAt(justBig, 172, 100, bindZoom1));
+
+    // At zoom 2, 8 screen px = 4 pt hits, 12 screen px = 6 pt misses
+    const HitContext bindZoom2{2.0, TOOL_NONE, HitPurpose::Bind};
+    EXPECT_EQ(pickAt(justBig, 164, 100, bindZoom2).element, big.get());
+    EXPECT_FALSE(pickAt(justBig, 166, 100, bindZoom2));
+
+    // Opacity-0 closed shape never binds
+    ShapeStyle hiddenStyle;
+    hiddenStyle.opacity = 0;
+    auto hidden = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 80, 80, 0}, Color(0xff000000U), hiddenStyle);
+    const std::vector<PickLayer> onlyHidden{layerOf({hidden.get()})};
+    EXPECT_FALSE(pickAt(onlyHidden, 100, 100, bindZoom1));
+
+    // Linear shape, stroke, and text box never bind
+    const std::vector<PickLayer> nonBindable{layerOf({line.get(), stroke.get(), text.get()})};
+    EXPECT_FALSE(pickAt(nonBindable, 100, 100, bindZoom1));
+    EXPECT_FALSE(pickAt(nonBindable, 95, 95, bindZoom1));
 }

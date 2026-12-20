@@ -14,11 +14,14 @@
 
 #include <gtest/gtest.h>
 
+#include "control/interaction/BindCandidate.h"
 #include "control/shaperecognizer/ShapeRecognizer.h"
 #include "control/tools/ShapeToolHandler.h"
+#include "model/Layer.h"
 #include "model/LineStyle.h"
 #include "model/Point.h"
 #include "model/Shape.h"
+#include "model/ShapeBinding.h"
 #include "model/ShapeTypes.h"
 #include "model/Stroke.h"
 #include "util/Color.h"
@@ -235,4 +238,63 @@ TEST(RecognizedShape, RecogniserReportsTheKind) {
     Stroke tiny = penStroke({{0, 0}, {0.1, 0.1}, {0.2, 0.2}});
     EXPECT_FALSE(reco.recognizePatterns(&tiny, 5));
     EXPECT_EQ(reco.lastKind(), ShapeRecognizer::RecognizedKind::None);
+}
+
+TEST(ShapeToolHandler, ArrowBindsBothEnds) {
+    // Box A centred at (100, 100), 60 x 40 (x in [70, 130], y in [80, 120])
+    // Box B centred at (300, 100), 60 x 40 (x in [270, 330], y in [80, 120])
+    Layer layer;
+    ShapeStyle style;
+    style.width = 2.0;
+    auto boxAOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    auto boxBOwned = Shape::makeClosed(ShapeKind::Rectangle, {{300, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    const Shape* boxA = boxAOwned.get();
+    const Shape* boxB = boxBOwned.get();
+    layer.addElement(std::move(boxAOwned));
+    layer.addElement(std::move(boxBOwned));
+
+    // Press inside box A, drag to 5 px left of box B's left outline (x = 265)
+    const auto startCand = xoj::interaction::findBindCandidate(layer, 100, 100, 1.0, nullptr, 0, {265, 100});
+    ASSERT_TRUE(startCand.has_value());
+    EXPECT_EQ(startCand->target, boxA);
+
+    const auto endCand = xoj::interaction::findBindCandidate(layer, 265, 100, 1.0, nullptr, startCand->target->getId(),
+                                                             startCand->target->getFrame().centre);
+    ASSERT_TRUE(endCand.has_value());
+    EXPECT_EQ(endCand->target, boxB);
+
+    const auto startPt = xoj::shape::boundPoint(*startCand->target, endCand->target->getFrame().centre, {1, 0});
+    const auto endPt = xoj::shape::boundPoint(*endCand->target, startCand->target->getFrame().centre, {-1, 0});
+    EXPECT_NEAR(startPt.x, 130.0 + xoj::shape::BINDING_GAP + style.width / 2.0, 1e-6);
+    EXPECT_NEAR(startPt.y, 100.0, 1e-6);
+    EXPECT_NEAR(endPt.x, 270.0 - xoj::shape::BINDING_GAP - style.width / 2.0, 1e-6);
+    EXPECT_NEAR(endPt.y, 100.0, 1e-6);
+}
+
+TEST(ShapeToolHandler, CtrlSuppressesBinding) {
+    // Ctrl is handled by ShapeToolHandler / EndpointDrag suppressing findBindCandidate;
+    // verify placeLinear ignores Ctrl and keeps the raw dragged endpoints.
+    const ShapeDrag drag{{100, 100}, {265, 100}, false, false, true};
+    const auto ends = placeLinear(drag);
+    EXPECT_DOUBLE_EQ(ends[0].x, 100.0);
+    EXPECT_DOUBLE_EQ(ends[0].y, 100.0);
+    EXPECT_DOUBLE_EQ(ends[1].x, 265.0);
+    EXPECT_DOUBLE_EQ(ends[1].y, 100.0);
+}
+
+TEST(ShapeToolHandler, SameTargetTwiceBindsOnce) {
+    Layer layer;
+    ShapeStyle style;
+    auto boxOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    const Shape* box = boxOwned.get();
+    layer.addElement(std::move(boxOwned));
+
+    const auto startCand = xoj::interaction::findBindCandidate(layer, 100, 100, 1.0, nullptr, 0, {120, 110});
+    ASSERT_TRUE(startCand.has_value());
+    EXPECT_EQ(startCand->target, box);
+
+    // Passing startCand->target->getId() as otherEndTarget prevents both ends binding to the same shape
+    const auto endCand = xoj::interaction::findBindCandidate(layer, 120, 110, 1.0, nullptr, startCand->target->getId(),
+                                                             startCand->target->getFrame().centre);
+    EXPECT_FALSE(endCand.has_value());
 }

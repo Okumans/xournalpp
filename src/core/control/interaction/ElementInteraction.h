@@ -141,6 +141,8 @@ public:
     virtual Range cancel() = 0;
     /// Extra feedback over the page while dragging, in page coordinates scaled by `zoom`. Default: nothing.
     virtual void paintFeedback(cairo_t* cr, double zoom) const;
+    /// Page-coordinate bounds of what paintFeedback() draws. Empty when there is nothing to draw.
+    virtual Range feedbackBounds() const;
 };
 
 class ElementInteraction {

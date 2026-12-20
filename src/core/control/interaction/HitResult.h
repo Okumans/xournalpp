@@ -25,8 +25,11 @@ enum class HitKind {
 };
 
 /// Why the caller asks. A click or a drag picks an element (Pick); a double-click on an already selected element
-/// activates it (Activate). Activate may be more generous than Pick.
-enum class HitPurpose { Pick, Activate };
+/// activates it (Activate); binding an arrow or line end searches closed shapes within BIND_SNAP_PX (Bind).
+enum class HitPurpose { Pick, Activate, Bind };
+
+/// How close to a closed shape's outline an arrow or line end snaps to bind, in screen pixels (divided by zoom).
+constexpr double BIND_SNAP_PX = 10.0;
 
 struct Hit {
     HitKind kind = HitKind::None;

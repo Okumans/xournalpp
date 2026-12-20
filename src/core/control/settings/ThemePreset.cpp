@@ -124,6 +124,7 @@ auto builtinPresets() -> std::vector<ThemePreset> {
     dark.role(CanvasRole::LinkHighlight) = {Color(0xff729fcfU), {true, -20}};
     dark.role(CanvasRole::TextSelection) = {Color(0xff729fcfU), {true, -20}};
     dark.role(CanvasRole::SelectionAction) = {Color(0xffe01b24U), {}};  // libadwaita's destructive color (dark)
+    dark.role(CanvasRole::BindTarget) = {Color(0xff729fcfU), {true, -20}};
     dark.palette = "xournalpp-dark.gpl";
     dark.variant = THEME_VARIANT_FORCE_DARK;
 
@@ -139,6 +140,7 @@ auto builtinPresets() -> std::vector<ThemePreset> {
     light.role(CanvasRole::LinkHighlight) = {Colors::xopp_cornflowerblue, {true, 0}};
     light.role(CanvasRole::TextSelection) = {Colors::xopp_cornflowerblue, {true, 0}};
     light.role(CanvasRole::SelectionAction) = {Color(0xffc01c28U), {}};  // libadwaita's destructive color (light)
+    light.role(CanvasRole::BindTarget) = {Colors::xopp_cornflowerblue, {true, 0}};
     light.palette = DEFAULT_PALETTE_FILE;
     light.variant = THEME_VARIANT_FORCE_LIGHT;
     return {dark, light};

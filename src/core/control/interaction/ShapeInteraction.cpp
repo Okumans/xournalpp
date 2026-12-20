@@ -1,23 +1,31 @@
 #include "ShapeInteraction.h"
 
-#include <cmath>    // for hypot, isfinite
-#include <cstddef>  // for size_t
-#include <memory>   // for make_unique, unique_ptr
-#include <utility>  // for move
-#include <vector>   // for vector
+#include <cmath>     // for hypot, isfinite
+#include <cstddef>   // for size_t
+#include <memory>    // for make_unique, unique_ptr
+#include <optional>  // for optional
+#include <utility>   // for move
+#include <vector>    // for vector
 
 #include "control/Control.h"                       // for Control
 #include "control/ToolEnums.h"                     // for TOOL_SMART_SELECT
+#include "control/settings/CanvasColors.h"         // for CanvasRole
+#include "control/settings/Settings.h"             // for Settings
 #include "control/tools/SnapToGridInputHandler.h"  // for SnapToGridInputHandler
 #include "gui/PageView.h"                          // for XojPageView
 #include "gui/XournalView.h"                       // for XournalView
 #include "model/Layer.h"                           // for Layer
 #include "model/Point.h"                           // for Point
 #include "model/Shape.h"                           // for Shape
+#include "model/ShapeBinding.h"                    // for LayerBindingTargets, boundPoint
 #include "model/ShapeHitTest.h"                    // for hitTest
 #include "undo/ShapeGeometryUndoAction.h"          // for ShapeGeometryUndoAction
+#include "util/Color.h"                            // for Color
 #include "util/Range.h"                            // for Range
 #include "util/i18n.h"                             // for _
+#include "view/BindHighlight.h"                    // for BindHighlight, paintBindHighlight
+
+#include "BindCandidate.h"  // for BindCandidate, findBindCandidate
 
 namespace xoj::interaction {
 
@@ -45,7 +53,9 @@ public:
             shape(shape),
             index(index),
             page(ctx.page),
+            layer(ctx.layer),
             zoom(ctx.zoom),
+            bindColor(ctx.control.getSettings()->getCanvasColor(CanvasRole::BindTarget)),
             snapping(ctx.control.getSettings()),
             before(shape.getGeometry()),
             start(before.points[index]),
@@ -68,6 +78,10 @@ public:
             return {nullptr, covered};  // a click on the dot: nothing to do, nothing to undo
         }
         place(mods);  // the modifiers of the release, on the last position
+        if (highlight) {
+            covered = covered.unite(highlight->bounds(zoom));
+            highlight.reset();
+        }
         const ShapeGeometry after = shape.getGeometry();
         const auto& end = after.points[index];
         if (std::hypot(end.x - start.x, end.y - start.y) * zoom < MIN_DRAG_PX || after == before) {
@@ -81,10 +95,26 @@ public:
     }
 
     Range cancel() override {
+        if (highlight) {
+            covered = covered.unite(highlight->bounds(zoom));
+            highlight.reset();
+        }
         shape.setGeometry(before);
         covered = covered.unite(extent());
         return covered;
     }
+
+    void paintFeedback(cairo_t* cr, double zoom) const override {
+        if (!highlight) {
+            return;
+        }
+        cairo_save(cr);
+        cairo_scale(cr, zoom, zoom);
+        xoj::view::paintBindHighlight(cr, *highlight, zoom, bindColor);
+        cairo_restore(cr);
+    }
+
+    Range feedbackBounds() const override { return highlight ? highlight->bounds(zoom) : Range{}; }
 
 private:
     /// A drag shorter than this, in screen pixels, is a click
@@ -97,18 +127,56 @@ private:
         return rg;
     }
 
-    /// Puts the dragged end where the pointer is, snapped, and returns the range to repaint
+    /// Puts the dragged end where the pointer is, snapped or bound, and returns the range to repaint
     Range place(DragModifiers mods) {
         auto pts = before.points;
-        const auto& anchor = pts[index == 0 ? 1 : index - 1];
-        // As when the shape was drawn: the angle snap of the settings, then the grid
-        const Point snapped = snapping.snap(Point(last.x, last.y), Point(anchor.x, anchor.y), false);
-        xoj::util::Point<double> end{snapped.x, snapped.y};
-        if (mods.shift) {
-            end = snapAngleAbout(anchor, end);
+        const std::size_t otherIndex = index == 0 ? 1 : index - 1;
+        const auto& anchor = pts[otherIndex];
+        const ShapeEnd thisEnd = index == 0 ? ShapeEnd::Start : ShapeEnd::End;
+        const ShapeEnd otherEnd = index == 0 ? ShapeEnd::End : ShapeEnd::Start;
+        const ShapeId otherTarget = before.bindings[static_cast<std::size_t>(otherEnd)].target;
+        const bool twoPoint = pts.size() == 2;
+        const Shape* otherShape =
+                (twoPoint && otherTarget != 0) ? xoj::shape::LayerBindingTargets(layer).find(otherTarget) : nullptr;
+        const xoj::util::Point<double> adjacent = otherShape ? otherShape->getFrame().centre : anchor;
+
+        std::optional<BindCandidate> cand;
+        if (!mods.ctrl) {
+            cand = findBindCandidate(layer, last.x, last.y, zoom, &shape, otherTarget, adjacent);
         }
-        pts[index] = end;
-        shape.setPoints(std::move(pts));
+
+        if (highlight) {
+            covered = covered.unite(highlight->bounds(zoom));
+        }
+
+        if (cand) {
+            pts[index] = cand->landing;
+            if (otherShape) {
+                const xoj::util::Point<double> fallback =
+                        index == 0 ? xoj::util::Point<double>{-1, 0} : xoj::util::Point<double>{1, 0};
+                pts[otherIndex] = xoj::shape::boundPoint(*otherShape, cand->target->getFrame().centre, fallback);
+            }
+            shape.setPoints(std::move(pts));
+            shape.setBinding(thisEnd, {cand->target->getId()});
+            highlight = xoj::view::BindHighlight::fromCandidate(*cand->target, cand->landing);
+            covered = covered.unite(highlight->bounds(zoom));
+        } else {
+            highlight.reset();
+            // Grid snapping applies only when unbound; Shift snaps the angle about the anchor
+            const Point snapped = snapping.snap(Point(last.x, last.y), Point(anchor.x, anchor.y), false);
+            xoj::util::Point<double> end{snapped.x, snapped.y};
+            if (mods.shift) {
+                end = snapAngleAbout(anchor, end);
+            }
+            pts[index] = end;
+            if (otherShape) {
+                const xoj::util::Point<double> fallback =
+                        index == 0 ? xoj::util::Point<double>{-1, 0} : xoj::util::Point<double>{1, 0};
+                pts[otherIndex] = xoj::shape::boundPoint(*otherShape, end, fallback);
+            }
+            shape.setPoints(std::move(pts));
+            shape.setBinding(thisEnd, {});
+        }
 
         const Range now = extent();
         const Range rg = covered.unite(now);
@@ -119,14 +187,17 @@ private:
     Shape& shape;
     const std::size_t index;
     PageRef page;
+    Layer& layer;
     const double zoom;
+    const Color bindColor;
     SnapToGridInputHandler snapping;
-    /// The shape at press; the other points never change during the drag
+    /// The shape at press; the other points never change during the drag (except a bound opposite end re-aiming)
     const ShapeGeometry before;
     const xoj::util::Point<double> start;
     xoj::util::Point<double> last;
     bool moved = false;
-    /// Everything the shape covered since press
+    std::optional<xoj::view::BindHighlight> highlight;
+    /// Everything the shape and highlight covered since press
     Range covered;
 };
 }  // namespace

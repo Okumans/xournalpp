@@ -25,8 +25,10 @@ public:
     ShapePreviewView(const ShapeToolHandler* handler, Repaintable* parent);
     ~ShapePreviewView() noexcept override;
 
-    /// Draws the shape exactly as it will look once inserted
+    /// Draws the shape and any binding target highlights
     void draw(cairo_t* cr) const override;
+    /// Draws only the shape (without binding highlights), for blitting to the page buffer
+    void drawWithoutDrawingAids(cairo_t* cr) const override;
 
     bool isViewOf(const OverlayBase* overlay) const override;
 

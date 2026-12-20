@@ -34,6 +34,7 @@
 #include "model/ElementInsertionPosition.h"
 #include "model/Layer.h"
 #include "model/Shape.h"
+#include "model/ShapeBinding.h"
 #include "model/XojPage.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/Point.h"
@@ -767,4 +768,53 @@ TEST_F(EndpointHandle, DuplicatePageRebindsTheCopyToItsOwnTarget) {
     EXPECT_NE(copyBox->getId(), boxId);
     EXPECT_EQ(copyArrow->getBinding(ShapeEnd::End).target, copyBox->getId());
     EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, boxId);
+}
+
+TEST_F(EndpointHandle, DragOntoShapeBindsAndUndo) {
+    control->selectTool(TOOL_SMART_SELECT);
+    // Box centred at (400, 300), 80 x 60 (x in [360, 440], y in [270, 330])
+    Shape* box = addRectangle();
+    Shape* arrow = addLine(ShapeKind::Arrow, {100, 300}, {250, 300});
+    ASSERT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
+    select(arrow);
+
+    // Drag free end into the box (before release, it is already bound and highlights the box)
+    pressAndDrag({250, 300}, {400, 300});
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
+    const P expected = xoj::shape::boundPoint(*box, {100, 300});
+    expectPoint(arrow->getPoints()[1], expected, "live bound landing point");
+    selection()->mouseUp();
+
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
+    expectPoint(arrow->getPoints()[1], expected, "bound landing point after release");
+    ASSERT_TRUE(control->getUndoRedoHandler()->canUndo());
+
+    // One undo restores both the old point and the unbound state
+    UndoRedoController::undo(control.get());
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
+    expectPoint(arrow->getPoints()[1], {250, 300}, "undo restores free end");
+
+    UndoRedoController::redo(control.get());
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
+    expectPoint(arrow->getPoints()[1], expected, "redo restores bound end");
+}
+
+TEST_F(EndpointHandle, DragAwayUnbinds) {
+    control->selectTool(TOOL_SMART_SELECT);
+    auto [arrow, box] = addBoundArrow();
+    const P boundEnd = xoj::shape::boundPoint(*box, {100, 300});
+    arrow->setPoints({{100, 300}, boundEnd});
+    ASSERT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
+    select(arrow);
+
+    // Drag bound end well away from the box
+    drag(boundEnd, {220, 180});
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
+    expectPoint(arrow->getPoints()[1], {220, 180}, "free end where dropped");
+    ASSERT_TRUE(control->getUndoRedoHandler()->canUndo());
+
+    // Undo rebinds and restores the exact point
+    UndoRedoController::undo(control.get());
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
+    expectPoint(arrow->getPoints()[1], boundEnd, "undo restores binding and point");
 }

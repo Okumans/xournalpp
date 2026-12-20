@@ -3,6 +3,7 @@
 #include <algorithm>  // for max
 #include <cmath>      // for abs
 #include <memory>     // for make_unique, make_shared
+#include <optional>   // for optional
 #include <utility>    // for move
 #include <vector>     // for vector
 
@@ -11,6 +12,8 @@
 
 #include "control/Control.h"                     // for Control
 #include "control/ToolHandler.h"                 // for ToolHandler
+#include "control/interaction/BindCandidate.h"   // for BindCandidate, findBindCandidate
+#include "control/settings/CanvasColors.h"       // for CanvasRole
 #include "control/settings/Settings.h"           // for Settings
 #include "gui/XournalppCursor.h"                 // for XournalppCursor
 #include "gui/inputdevices/InputEvents.h"        // for KeyEvent
@@ -19,7 +22,8 @@
 #include "model/Document.h"                      // for Document
 #include "model/Layer.h"                         // for Layer
 #include "model/Shape.h"                         // for Shape
-#include "model/ShapeTypes.h"                    // for isClosedKind
+#include "model/ShapeBinding.h"                  // for boundPoint
+#include "model/ShapeTypes.h"                    // for isClosedKind, ShapeEnd
 #include "model/XojPage.h"                       // for XojPage
 #include "undo/InsertUndoAction.h"               // for InsertUndoAction
 #include "undo/UndoRedoHandler.h"                // for UndoRedoHandler
@@ -82,9 +86,12 @@ void ShapeToolHandler::onButtonPressEvent(const PositionInputData& pos, double z
     this->zoom = zoom;
     this->cancelled = false;
     this->repositioning = false;
-    this->startPoint = snappingHandler.snapToGrid(Point(pos.x / zoom, pos.y / zoom), false);
-    this->currPoint = this->startPoint;
+    this->startBindSuppressed = pos.isControlDown();
+    this->rawStartPoint = Point(pos.x / zoom, pos.y / zoom);
+    this->startPoint = snappingHandler.snapToGrid(this->rawStartPoint, false);
+    this->currPoint = this->rawStartPoint;
     this->shape.reset();
+    this->bindHighlights.clear();
     this->lastRange = Range();
 }
 
@@ -102,8 +109,12 @@ auto ShapeToolHandler::onMotionNotifyEvent(const PositionInputData& pos, double 
         return true;
     }
     if (this->repositioning) {
-        this->startPoint.x += newPoint.x - this->currPoint.x;
-        this->startPoint.y += newPoint.y - this->currPoint.y;
+        const double dx = newPoint.x - this->currPoint.x;
+        const double dy = newPoint.y - this->currPoint.y;
+        this->startPoint.x += dx;
+        this->startPoint.y += dy;
+        this->rawStartPoint.x += dx;
+        this->rawStartPoint.y += dy;
     }
     this->currPoint = newPoint;
     update({pos.isShiftDown(), pos.isAltDown(), pos.isControlDown()});
@@ -138,15 +149,62 @@ void ShapeToolHandler::update(Modifiers mods) {
             this->shape = Shape::makeClosed(kind.shape, frame, h->getColor(), h->currentShapeStyle());
         }
     } else {
-        drag.current = toUtil(snappingHandler.snap(this->currPoint, this->startPoint, false));
-        const auto ends = xoj::shape::placeLinear(drag);
-        std::vector<P> pts(ends.begin(), ends.end());
+        this->bindHighlights.clear();
+        Layer* layer = page->getSelectedLayer();
+
+        std::optional<xoj::interaction::BindCandidate> startCand;
+        if (!this->startBindSuppressed && layer) {
+            startCand = xoj::interaction::findBindCandidate(*layer, this->rawStartPoint.x, this->rawStartPoint.y,
+                                                            this->zoom, nullptr, 0, toUtil(this->currPoint));
+        }
+
+        std::optional<xoj::interaction::BindCandidate> endCand;
+        if (!mods.ctrl && layer) {
+            const ShapeId otherId = startCand ? startCand->target->getId() : 0;
+            const P adjForEnd = startCand ? startCand->target->getFrame().centre : toUtil(this->startPoint);
+            endCand = xoj::interaction::findBindCandidate(*layer, this->currPoint.x, this->currPoint.y, this->zoom,
+                                                          nullptr, otherId, adjForEnd);
+        }
+
+        P startPt;
+        P endPt;
+        if (startCand && endCand) {
+            const P startCentre = startCand->target->getFrame().centre;
+            const P endCentre = endCand->target->getFrame().centre;
+            startPt = xoj::shape::boundPoint(*startCand->target, endCentre, {1, 0});
+            endPt = xoj::shape::boundPoint(*endCand->target, startCentre, {-1, 0});
+        } else if (startCand) {
+            // Grid snapping applies only to the unbound end
+            drag.current = toUtil(snappingHandler.snap(this->currPoint, this->startPoint, false));
+            const auto ends = xoj::shape::placeLinear({drag.press, drag.current, drag.shift, false, false});
+            endPt = ends[1];
+            startPt = xoj::shape::boundPoint(*startCand->target, endPt);
+        } else if (endCand) {
+            startPt = toUtil(this->startPoint);
+            endPt = xoj::shape::boundPoint(*endCand->target, startPt, {-1, 0});
+        } else {
+            drag.current = toUtil(snappingHandler.snap(this->currPoint, this->startPoint, false));
+            const auto ends = xoj::shape::placeLinear(drag);
+            startPt = ends[0];
+            endPt = ends[1];
+        }
+
+        if (startCand) {
+            this->bindHighlights.push_back(xoj::view::BindHighlight::fromCandidate(*startCand->target, startPt));
+        }
+        if (endCand) {
+            this->bindHighlights.push_back(xoj::view::BindHighlight::fromCandidate(*endCand->target, endPt));
+        }
+
+        std::vector<P> pts{startPt, endPt};
         if (this->shape) {
             this->shape->setPoints(std::move(pts));
         } else {
             ToolHandler* h = control->getToolHandler();
             this->shape = Shape::makeLinear(kind.shape, std::move(pts), h->getColor(), h->currentShapeStyle());
         }
+        this->shape->setBinding(ShapeEnd::Start, {startCand ? startCand->target->getId() : 0});
+        this->shape->setBinding(ShapeEnd::End, {endCand ? endCand->target->getId() : 0});
     }
 
     const Range rg = previewRange();
@@ -155,18 +213,22 @@ void ShapeToolHandler::update(Modifiers mods) {
 }
 
 auto ShapeToolHandler::previewRange() const -> Range {
-    if (!this->shape) {
-        return Range();
+    Range rg;
+    if (this->shape) {
+        rg = Range(this->shape->getBoundingBox());
+        // Line joins of thin outlines may overshoot the bounding box slightly
+        rg.addPadding(this->shape->getStyle().width);
     }
-    Range rg(this->shape->getBoundingBox());
-    // Line joins of thin outlines may overshoot the bounding box slightly
-    rg.addPadding(this->shape->getStyle().width);
+    for (const auto& h: this->bindHighlights) {
+        rg = rg.unite(h.bounds(this->zoom));
+    }
     return rg;
 }
 
 void ShapeToolHandler::cancel() {
     const Range rg = this->lastRange;
     this->shape.reset();
+    this->bindHighlights.clear();
     this->lastRange = Range();
     this->viewPool->dispatchAndClear(xoj::view::ShapePreviewView::FINALIZATION_REQUEST, rg);
 }
@@ -187,12 +249,17 @@ void ShapeToolHandler::onButtonReleaseEvent(const PositionInputData& pos, double
     control->getCursor()->activateDrawDirCursor(false);  // in case released within the draw direction lock radius
 
     this->onMotionNotifyEvent(pos, zoom);
+    if (!this->cancelled && !isClosedKind(kind.shape) && this->shape) {
+        // Re-apply release modifiers (e.g. Ctrl pressed/released without pointer motion)
+        update({pos.isShiftDown(), pos.isAltDown(), pos.isControlDown()});
+    }
     if (this->cancelled || !isLargeEnough()) {
         cancel();
         return;
     }
 
     // Blit the preview to the page buffer and close the views; the inserted shape then replaces it
+    this->bindHighlights.clear();
     this->viewPool->dispatchAndClear(xoj::view::ShapePreviewView::FINALIZATION_REQUEST, this->lastRange);
 
     Layer* layer = page->getSelectedLayer();
@@ -252,6 +319,14 @@ auto ShapeToolHandler::onKeyPressEvent(const KeyEvent& event) -> bool { return o
 auto ShapeToolHandler::onKeyReleaseEvent(const KeyEvent& event) -> bool { return onKeyEvent(event, false); }
 
 auto ShapeToolHandler::getPreview() const -> const Shape* { return this->shape.get(); }
+
+auto ShapeToolHandler::getBindHighlights() const -> const std::vector<xoj::view::BindHighlight>& {
+    return this->bindHighlights;
+}
+
+auto ShapeToolHandler::getBindHighlightColor() const -> Color {
+    return control->getSettings()->getCanvasColor(CanvasRole::BindTarget);
+}
 
 auto ShapeToolHandler::createView(xoj::view::Repaintable* parent) const -> std::unique_ptr<xoj::view::OverlayView> {
     return std::make_unique<xoj::view::ShapePreviewView>(this, parent);

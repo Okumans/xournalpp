@@ -10,13 +10,16 @@
 
 #include <array>   // for array
 #include <memory>  // for unique_ptr, shared_ptr
+#include <vector>  // for vector
 
 #include "control/ShapeToolKind.h"  // for ShapeToolKindSpec
 #include "model/PageRef.h"          // for PageRef
 #include "model/Point.h"            // for Point
 #include "model/ShapeGeometry.h"    // for Frame
+#include "util/Color.h"             // for Color
 #include "util/Point.h"             // for Point
 #include "util/Range.h"             // for Range
+#include "view/BindHighlight.h"     // for BindHighlight
 
 #include "DrawDirModifiers.h"        // for DrawDirModifiers
 #include "InputHandler.h"            // for InputHandler
@@ -70,6 +73,12 @@ public:
     /// The shape being dragged out; nullptr until the pointer moves, and after cancellation or insertion
     const Shape* getPreview() const;
 
+    /// Target highlights for the linear shape currently being dragged out (empty for closed shapes or unbound drags)
+    const std::vector<xoj::view::BindHighlight>& getBindHighlights() const;
+
+    /// Color used to draw binding target highlights (CanvasRole::BindTarget)
+    Color getBindHighlightColor() const;
+
     const std::shared_ptr<xoj::util::DispatchPool<xoj::view::ShapePreviewView>>& getViewPool() const;
 
 private:
@@ -92,13 +101,18 @@ private:
 
     /// Press point, may be snapped to the grid; moved by Space (repositioning)
     Point startPoint;
+    /// Unsnapped press point, used for binding candidate hit-testing; moved by Space (repositioning)
+    Point rawStartPoint;
     /// Latest pointer position, not snapped
     Point currPoint;
     double zoom = 1.0;
     bool repositioning = false;
     bool cancelled = false;
+    /// True when Ctrl was held at press, suppressing binding for the start end of a linear shape
+    bool startBindSuppressed = false;
 
     std::unique_ptr<Shape> shape;
+    std::vector<xoj::view::BindHighlight> bindHighlights;
     Range lastRange;
 
     std::shared_ptr<xoj::util::DispatchPool<xoj::view::ShapePreviewView>> viewPool;

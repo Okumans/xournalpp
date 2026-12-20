@@ -17,6 +17,9 @@
 namespace xoj::interaction {
 
 Hit ElementInteraction::hitTest(const Element& e, double x, double y, const HitContext& ctx) const {
+    if (ctx.purpose == HitPurpose::Bind) {
+        return Hit::none();
+    }
     const double r = ctx.purpose == HitPurpose::Activate ? CLASSIC_ACTIVATE_RADIUS : CLASSIC_PICK_RADIUS;
     // Rough check first, to avoid expensive calls to Stroke::distanceTo()
     if (!e.intersectsArea(x - r, y - r, 2. * r, 2. * r)) {
@@ -38,6 +41,8 @@ std::unique_ptr<HandleDrag> ElementInteraction::beginHandleDrag(Element&, const 
 }
 
 void HandleDrag::paintFeedback(cairo_t*, double) const {}
+
+Range HandleDrag::feedbackBounds() const { return {}; }
 
 namespace {
 // The shape interactions. Constant-initialised (no constructor runs), so the table below may point at them.
