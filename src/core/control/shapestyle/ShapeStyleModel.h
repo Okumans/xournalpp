@@ -56,8 +56,7 @@ struct ShapeStyleEdit {
     std::optional<double> labelSize;
     /// Ignored unless the kind is closed (a linear shape's label is always centred)
     std::optional<TextAlignment::Value> labelAlignment;
-    /// The label's colour, independent of the stroke colour; its alpha is forced to 255. Ignored unless the kind is
-    /// closed.
+    /// The label's colour, independent of the stroke colour; its alpha is forced to 255. Every kind.
     std::optional<Color> labelColor;
 
     /// Whether the edit changes a label (the rest of the edit then needs no label)

@@ -25,6 +25,7 @@ OFFSETS: dict[str, int] = {
     "solid": 28, "dashed": 57, "dotted": 86, "sharp": 24, "round": 45,
     "start": 85, "end": 143, "tool_head": 85,
     "text_size": 70, "align_left": 113, "align_center": 142, "align_right": 171, "text_color": 210,
+    "text_color_linear": 120,
     "opacity": 100, "front": 28, "back": 58,
 }
 CONTROL_GROUP: dict[str, str] = {
@@ -34,6 +35,7 @@ CONTROL_GROUP: dict[str, str] = {
     "solid": "lineStyle", "dashed": "lineStyle", "dotted": "lineStyle", "sharp": "corners", "round": "corners",
     "start": "heads", "end": "heads", "tool_head": "heads",
     "text_size": "text", "align_left": "text", "align_center": "text", "align_right": "text", "text_color": "text",
+    "text_color_linear": "text",
     "opacity": "opacity", "front": "order", "back": "order",
 }
 
@@ -431,8 +433,8 @@ def label_shape(t: T, x: float, y: float, text: str = "Hi") -> None:
     t.settle(timeout=2, quiet=0.25)
 
 
-def pick_text_swatch(t: T, groups: Sequence[str], color: str) -> None:
-    bx, _ = open_popover(t, groups, "text_color")
+def pick_text_swatch(t: T, groups: Sequence[str], color: str, button: str = "text_color") -> None:
+    bx, _ = open_popover(t, groups, button)
     i = COLORS.index(color)
     # The same popover as Stroke's
     x0, y0 = SWATCH_DX0["stroke"], SWATCH_Y0["stroke"]
@@ -520,25 +522,32 @@ def label_size_and_colour(t: T) -> None:
 
 @scenario("shapestyle.label_text_on_arrow", "shapestyle")
 def label_text_on_arrow(t: T) -> None:
-    """A labelled arrow has the Text group too, with the size only (its label is always centred and keeps its colour);
-    a rectangle and an arrow with labels show the same size-only group."""
+    """A labelled arrow has the Text group too, with the size and the colour (no alignment: its label is always
+    centred). The colour changes the label, not the arrow."""
     t.start()
     draw_shape(t, "a", ARROW_PTS)
     label_shape(t, 400, 390, "go")
+    before = only_shape(t, saved(t))
+    if not before:
+        return
     select_object(t, 400, 390)
     t.check(row_visible(t), "the arrow is selected and the row is shown")
     t.check(len(separators(t.frame())) == len(LINEAR_LABELLED) - 1, "with the Text group after Heads",
             str(separators(t.frame())))
     t.snap("arrow-text-group")
-    seps = separators(t.frame())
-    # The group is narrower than a rectangle's: nothing else in it to the right of the size button
-    t.check(len(seps) == 6 and seps[5] - seps[4] < 190, "the Text group holds the size button only",
-            f"Text group {seps[5] - seps[4] if len(seps) == 6 else '?'} px")
     pick_text_size(t, LINEAR_LABELLED, 24)
     s = only_shape(t, saved(t))
     t.check(s is not None and s.label == "go" and s.label_attrs.get("size") in ("24", "24.0"), "Text size: 24",
             str(s and s.label_attrs))
     t.check(s is not None and "align" not in s.label_attrs, "the label stays centred", str(s and s.label_attrs))
+
+    select_object(t, 400, 390)
+    pick_text_swatch(t, LINEAR_LABELLED, "red", "text_color_linear")
+    s = only_shape(t, saved(t))
+    t.check(s is not None and s.label_attrs.get("color", "").lower() == RED, "Text colour: the label is red",
+            str(s and s.label_attrs))
+    t.check(s is not None and s.color.lower() == before.color.lower(), "... and the arrow's colour is unchanged",
+            f"{before.color} -> {s and s.color}")
 
 
 @scenario("shapestyle.gallery_dark", "shapestyle")

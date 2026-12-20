@@ -599,20 +599,21 @@ TEST_F(ShapeStyleBarTest, TextGroupClosedShapesGetSizeAlignmentAndColour) {
     EXPECT_EQ(source.applyCount, 0);
 }
 
-TEST_F(ShapeStyleBarTest, TextGroupLinearShapesGetOnlyTheSize) {
+TEST_F(ShapeStyleBarTest, TextGroupLinearShapesGetSizeAndColour) {
     auto st = labelled(arrows());
     setState(st);
     GtkWidget* text = bar->groupWidget(StyleGroup::Text);
     EXPECT_TRUE(groupVisible("text"));
     EXPECT_TRUE(gtk_widget_get_visible(findByName(text, "shapeStyleTextSize")));
     EXPECT_FALSE(gtk_widget_get_visible(findByName(text, "shapeStyleTextAlignment")));
-    EXPECT_FALSE(gtk_widget_get_visible(findByName(text, "shapeStyleTextColor")));
+    EXPECT_TRUE(gtk_widget_get_visible(findByName(text, "shapeStyleTextColor")));
 
     // A mixed selection of closed and linear shapes is the same
     auto mixed = labelled();
     mixed.summary.allClosed = false;
     setState(mixed);
-    EXPECT_FALSE(gtk_widget_get_visible(findByName(text, "shapeStyleTextColor")));
+    EXPECT_FALSE(gtk_widget_get_visible(findByName(text, "shapeStyleTextAlignment")));
+    EXPECT_TRUE(gtk_widget_get_visible(findByName(text, "shapeStyleTextColor")));
     EXPECT_TRUE(gtk_widget_get_visible(findByName(text, "shapeStyleTextSize")));
 }
 

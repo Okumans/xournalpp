@@ -310,12 +310,12 @@ TEST(ShapeStyleModel, ApplyLabelEdit) {
     EXPECT_EQ(text->getAlign(), TextAlignment::RIGHT);
     EXPECT_EQ(text->getColor(), Color(0xffff0000));  // opaque
 
-    // A linear shape keeps its alignment and colour, the size applies
+    // A linear shape keeps its alignment (always centred); the size and the colour apply
     auto linearText = labelText("hello", 12, Color(0xff112233), TextAlignment::CENTER);
     applyLabelEdit(ShapeKind::Arrow, *linearText, edit);
     EXPECT_DOUBLE_EQ(linearText->getFontSize(), 24);
     EXPECT_EQ(linearText->getAlign(), TextAlignment::CENTER);
-    EXPECT_EQ(linearText->getColor(), Color(0xff112233));
+    EXPECT_EQ(linearText->getColor(), Color(0xffff0000));
 
     // Absurd sizes are ignored or clamped
     auto t = labelText();

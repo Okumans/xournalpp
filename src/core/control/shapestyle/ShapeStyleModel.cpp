@@ -55,17 +55,15 @@ void applyLabelEdit(ShapeKind kind, Text& label, const ShapeStyleEdit& edit) {
         label.setFont(Text::withSize(label.getFont(), size));
         label.setFontSize(0, end, size);
     }
-    if (isClosedKind(kind)) {
-        if (edit.labelAlignment) {
-            label.setAlignment(*edit.labelAlignment);
-        }
-        if (edit.labelColor) {
-            Color c = *edit.labelColor;
-            c.alpha = 0xff;
-            // The base colour first: a run with that colour is made inherit
-            label.setColor(c);
-            label.setColorRange(0, end, c);
-        }
+    if (edit.labelAlignment && isClosedKind(kind)) {
+        label.setAlignment(*edit.labelAlignment);
+    }
+    if (edit.labelColor) {
+        Color c = *edit.labelColor;
+        c.alpha = 0xff;
+        // The base colour first: a run with that colour is made inherit
+        label.setColor(c);
+        label.setColorRange(0, end, c);
     }
 }
 

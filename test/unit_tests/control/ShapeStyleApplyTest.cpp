@@ -411,7 +411,7 @@ TEST_F(ShapeStyleApply, LabelColourAndStrokeColourAreIndependent) {
     EXPECT_EQ(pa->getLabel()->getColor(), Color(0xffff0000U));
 }
 
-TEST_F(ShapeStyleApply, LabelEditSkipsShapesWithoutALabelAndLinearAlignmentAndColour) {
+TEST_F(ShapeStyleApply, LabelEditSkipsShapesWithoutALabelAndLinearAlignment) {
     auto labelled = makeRect();
     labelled->setLabel(labelText("hi"));
     auto bare = makeRect();
@@ -437,11 +437,12 @@ TEST_F(ShapeStyleApply, LabelEditSkipsShapesWithoutALabelAndLinearAlignmentAndCo
     EXPECT_EQ(pl->getLabel()->getAlign(), TextAlignment::LEFT);
     EXPECT_EQ(pl->getLabel()->getColor(), Color(0xffff0000U));
     EXPECT_DOUBLE_EQ(pa->getLabel()->getFontSize(), 20);
-    EXPECT_EQ(pa->getLabel()->getAlign(), TextAlignment::CENTER);
-    EXPECT_EQ(pa->getLabel()->getColor(), Color(0xff445566U));
+    EXPECT_EQ(pa->getLabel()->getAlign(), TextAlignment::CENTER) << "a linear label stays centred";
+    EXPECT_EQ(pa->getLabel()->getColor(), Color(0xffff0000U)) << "but takes the colour";
 
     ASSERT_TRUE(undo->undo(control.get()));
     EXPECT_DOUBLE_EQ(pa->getLabel()->getFontSize(), 12);
+    EXPECT_EQ(pa->getLabel()->getColor(), Color(0xff445566U));
     EXPECT_DOUBLE_EQ(pl->getLabel()->getFontSize(), 12);
     EXPECT_EQ(pl->getLabel()->getAlign(), TextAlignment::CENTER);
     EXPECT_EQ(pl->getLabel()->getColor(), Color(0xff445566U));

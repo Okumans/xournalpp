@@ -1010,8 +1010,8 @@ GtkWidget* ShapeStyleBar::buildHeads() {
 }
 
 GtkWidget* ShapeStyleBar::buildText() {
-    // The label's text: its size for every shape; closed shapes add the alignment and the colour (a linear shape's
-    // label is always centred and keeps its colour)
+    // The label's text: its size and colour for every shape; closed shapes add the alignment (a linear shape's label
+    // is always centred)
     GtkWidget* group = hbox(4);
     addCaption(group, _("Text"));
 
@@ -1064,17 +1064,15 @@ GtkWidget* ShapeStyleBar::buildText() {
     gtk_widget_set_name(alignBox, "shapeStyleTextAlignment");
     gtk_box_append(GTK_BOX(group), alignBox);
 
-    // The colour (closed shapes): the same swatches as the stroke, but the label has a colour of its own
+    // The colour: the same swatches as the stroke, but the label has a colour of its own
     GtkWidget* colorButton = newColorButton(
             _("Text colour"), [](const State& st) { return st.summary.labelColor; },
             [](Color c) { return ShapeStyleEdit{.labelColor = c}; });
     gtk_widget_set_name(colorButton, "shapeStyleTextColor");
     gtk_box_append(GTK_BOX(group), colorButton);
 
-    syncers.emplace_back([sizeValue, items, alignBox, colorButton](const State& st) {
-        const bool closed = st.summary.allClosed;
-        gtk_widget_set_visible(alignBox, closed);
-        gtk_widget_set_visible(colorButton, closed);
+    syncers.emplace_back([sizeValue, items, alignBox](const State& st) {
+        gtk_widget_set_visible(alignBox, st.summary.allClosed);
         const std::optional<double>& size = st.summary.labelSize;
         if (size) {
             gchar* text = g_strdup_printf("%g", *size);
