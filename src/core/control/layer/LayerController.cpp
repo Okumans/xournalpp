@@ -11,7 +11,7 @@
 #include "gui/XournalView.h"                 // for XournalView
 #include "model/Document.h"                  // for Document
 #include "model/Layer.h"                     // for Layer
-#include "model/ShapeIds.h"                  // for assignFreshIds
+#include "model/ShapeIds.h"                  // for remapIds
 #include "model/XojPage.h"                   // for XojPage
 #include "undo/InsertLayerUndoAction.h"      // for InsertLayerUndoAction
 #include "undo/MergeLayerDownUndoAction.h"   // for MergeLayerDownUndoAction
@@ -136,12 +136,16 @@ void LayerController::updateActions() {
 }
 
 void LayerController::fireRebuildLayerMenu() {
-    for (LayerCtrlListener* l: this->listener) { l->rebuildLayerMenu(); }
+    for (LayerCtrlListener* l: this->listener) {
+        l->rebuildLayerMenu();
+    }
     updateActions();
 }
 
 void LayerController::fireLayerVisibilityChanged() {
-    for (LayerCtrlListener* l: this->listener) { l->layerVisibilityChanged(); }
+    for (LayerCtrlListener* l: this->listener) {
+        l->layerVisibilityChanged();
+    }
 
     // Rerenders the page - Todo: make this another listener
     if (auto* win = control->getWindow()) {
@@ -347,7 +351,7 @@ void LayerController::copyCurrentLayer() {
     }
     Layer* l = p->getSelectedLayer();
     Layer* cloned = l->clone();
-    xoj::shape::assignFreshIds(cloned->getElements());
+    xoj::shape::remapIds(cloned->getElements());
 
     p->insertLayer(cloned, lId);
     lock.unlock();
@@ -401,7 +405,9 @@ void LayerController::switchToLay(Layer::Index layerId, bool hideShow, bool clea
     fireSelectedLayerChanged();
 
     if (hideShow) {
-        for (Layer::Index i = 1; i <= p->getLayerCount(); i++) { p->setLayerVisible(i, i <= layerId); }
+        for (Layer::Index i = 1; i <= p->getLayerCount(); i++) {
+            p->setLayerVisible(i, i <= layerId);
+        }
 
         fireLayerVisibilityChanged();
     }

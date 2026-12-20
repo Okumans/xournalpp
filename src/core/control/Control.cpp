@@ -12,6 +12,7 @@
 #include <sstream>     // for stringstream
 #include <string>      // for string
 #include <utility>     // for move
+#include <vector>      // for vector
 
 #if defined(__unix__) || defined(__APPLE__)
 #include <sys/resource.h>
@@ -91,7 +92,7 @@
 #include "model/PageType.h"                             // for Page...
 #include "model/Setsquare.h"                            // for Sets...
 #include "model/Shape.h"                                // for Shape
-#include "model/ShapeIds.h"                             // for assignFreshIds
+#include "model/ShapeIds.h"                             // for remapIds
 #include "model/Stroke.h"                               // for Stroke
 #include "model/StrokeStyle.h"                          // for Stro...
 #include "model/TexImage.h"                             // for TexI...
@@ -833,7 +834,7 @@ void Control::duplicatePage() {
     }
     auto pageCopy = std::make_shared<XojPage>(*page);
     for (Layer* l: pageCopy->getLayers()) {
-        xoj::shape::assignFreshIds(l->getElements());
+        xoj::shape::remapIds(l->getElements());
     }
 
     insertPage(pageCopy, getCurrentPageNo() + 1);
@@ -2883,6 +2884,8 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
         auto pasteAddUndoAction = std::make_unique<AddUndoAction>(page, false);
         // this will undo a group of elements that are inserted
 
+        std::vector<Element*> pasted;  // The whole batch, to give its shapes fresh ids in one go
+
         for (int i = 0; i < count; i++) {
             std::string name = in.getNextObjectName();
             element.reset();
@@ -2904,13 +2907,15 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
             }
 
             element->readSerialized(in);
-            // The clipboard keeps shape ids: the paste must not share them with the copied shapes
-            xoj::shape::assignFreshIds(std::vector<Element*>{element.get()});
+            pasted.push_back(element.get());
 
             pasteAddUndoAction->addElement(layer, element.get(), layer->indexOf(element.get()));
             // Todo: unique_ptr
             selection->addElement(std::move(element), std::numeric_limits<Element::Index>::max());
         }
+        // The clipboard keeps shape ids and bindings: the paste must not share ids with the copied shapes, and its
+        // arrows are bound to the pasted targets, or to nothing. Done once, as the batch is complete.
+        xoj::shape::remapIds(pasted);
         undoRedo->addUndoAction(std::move(pasteAddUndoAction));
 
         double x = 0;

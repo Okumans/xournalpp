@@ -30,6 +30,18 @@ enum class ArrowHead : uint8_t { None, Arrow, Triangle, Dot, Bar };
 /// 0 = unassigned
 using ShapeId = uint64_t;
 
+/// The two ends of a linear shape
+enum class ShapeEnd : uint8_t { Start, End };
+
+/// What one end of a linear shape is bound to. A binding is stored on the arrow or line, by the id of its target (a
+/// closed shape on the same layer): the target holds no reverse list. The id is resolved whenever it is used, so a
+/// target that is gone (deleted, on another layer) leaves the binding dormant, not dangling.
+struct ShapeBinding {    // room for a phase-6 fixed point / focus without a format change
+    ShapeId target = 0;  ///< 0 = unbound
+
+    bool operator==(const ShapeBinding&) const = default;
+};
+
 struct ShapeStyle {
     double width = 1.41;
     LineStyle lineStyle{};

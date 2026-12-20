@@ -12,6 +12,8 @@
 <shape id="00000000000000a6" kind="arrow" color="#000000ff" width="1.41" heads="arrow arrow"><points>20 20 120 70</points></shape>
 <shape id="00000000000000a7" kind="rectangle" color="#000000ff" width="1.41" corners="round" x="100" y="300" w="120" h="60" angle="0.3"><label font="Sans" size="14" color="#0000ffff" styles="0-5:U2FucyBCb2xk:14">alpha beta</label></shape>
 <shape id="00000000000000a8" kind="arrow" color="#000000ff" width="1.41" heads="none arrow"><label font="Sans" size="12" color="#000000ff" align="left">to the right</label><points>20 400 220 400</points></shape>
+<shape id="00000000000000a9" kind="arrow" color="#000000ff" width="1.41" heads="none arrow" start="00000000000000a1" end="00000000000000a2"><points>0 0 1 1</points></shape>
+<shape id="00000000000000aa" kind="line" color="#000000ff" width="1.41" heads="none none" start="00000000000000ff" end="00000000000000a3"><points>400 400 500 500</points></shape>
 </layer>
 </page>
 </xournal>

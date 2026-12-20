@@ -98,3 +98,33 @@ TEST(ShapeGeometryUndoAction, ClosedShapeKeepsTheUnfittedHeight) {
     ASSERT_TRUE(action.redo(control.get()));
     EXPECT_EQ(rect->getGeometry(), after);
 }
+
+TEST(ShapeGeometryUndoAction, UndoRedoRestoresTheBindingsToo) {
+    auto control = makeHeadlessControl();
+    auto page = std::make_shared<XojPage>(500.0, 500.0);
+    auto* layer = page->getSelectedLayer();
+
+    auto target = Shape::makeClosed(ShapeKind::Rectangle, {{200, 100}, 60, 40, 0}, Color(0x000000U), ShapeStyle{});
+    auto a = Shape::makeLinear(ShapeKind::Arrow, {{10, 10}, {110, 10}}, Color(0x000000U), ShapeStyle{});
+    const ShapeId targetId = target->getId();
+    Shape* arrow = a.get();
+    layer->addElement(std::move(target));
+    layer->addElement(std::move(a));
+
+    // Free before, bound to the target after: one undo gives back the point and the binding together
+    const ShapeGeometry before = arrow->getGeometry();
+    arrow->setPoints({{10, 10}, {165, 100}});
+    arrow->setBinding(ShapeEnd::End, {targetId});
+    const ShapeGeometry after = arrow->getGeometry();
+    ASSERT_FALSE(before == after);
+
+    ShapeGeometryUndoAction action(page, "Move end point");
+    action.add(arrow, before, after);
+
+    ASSERT_TRUE(action.undo(control.get()));
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
+    EXPECT_EQ(arrow->getGeometry(), before);
+    ASSERT_TRUE(action.redo(control.get()));
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, targetId);
+    EXPECT_EQ(arrow->getGeometry(), after);
+}

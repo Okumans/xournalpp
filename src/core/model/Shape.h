@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <array>   // for array
 #include <memory>  // for unique_ptr
 #include <mutex>   // for mutex
 #include <vector>  // for vector
@@ -67,6 +68,12 @@ public:
     /// Linear shapes only
     void setPoints(std::vector<xoj::util::Point<double>> pts);
 
+    /// What an end of a linear shape is bound to. Closed shapes always return an unbound binding.
+    /// The binding does not move the end: xoj::shape::reroute() derives a bound end from its target.
+    const ShapeBinding& getBinding(ShapeEnd end) const;
+    /// Linear shapes only. A shape never binds both its ends to the same target: the caller makes sure of it.
+    void setBinding(ShapeEnd end, ShapeBinding b);
+
     const ShapeStyle& getStyle() const;
     void setStyle(const ShapeStyle& style);
 
@@ -121,6 +128,8 @@ private:
     /// frame.height before the growth a label forced; always <= frame.height
     double unfittedHeight = 0;
     std::vector<xoj::util::Point<double>> points{};
+    /// Indexed by ShapeEnd; linear shapes only
+    std::array<ShapeBinding, 2> bindings{};
     ShapeStyle style{};
     std::unique_ptr<Text> label;
     bool labelInEditing = false;

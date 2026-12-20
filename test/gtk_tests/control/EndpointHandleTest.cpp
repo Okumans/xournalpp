@@ -18,6 +18,7 @@
 #include "control/actions/ActionDatabase.h"
 #include "control/interaction/ElementInteraction.h"
 #include "control/jobs/XournalScheduler.h"
+#include "control/layer/LayerController.h"
 #include "control/settings/Settings.h"
 #include "control/tools/CursorSelectionType.h"
 #include "control/tools/EditSelection.h"
@@ -29,12 +30,18 @@
 #include "gui/inputdevices/InputEvents.h"
 #include "gui/inputdevices/MouseInputHandler.h"
 #include "gui/widgets/XournalWidget.h"
+#include "model/Document.h"
+#include "model/ElementInsertionPosition.h"
 #include "model/Layer.h"
 #include "model/Shape.h"
 #include "model/XojPage.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/Point.h"
+#include "util/serializing/BinObjectEncoding.h"
+#include "util/serializing/ObjectInputStream.h"
+#include "util/serializing/ObjectOutputStream.h"
 
+#include "config.h"  // for PROJECT_STRING
 #include "filesystem.h"
 
 namespace {
@@ -134,6 +141,55 @@ protected:
         auto sel = SelectionFactory::createFromElementOnActiveLayer(control.get(), page, pageView, e);
         window->getXournal()->setSelection(sel.release());
         ASSERT_NE(selection(), nullptr);
+    }
+
+    /// An arrow bound by its end to a rectangle, both on the active layer
+    std::pair<Shape*, Shape*> addBoundArrow() {
+        Shape* box = addRectangle();
+        Shape* arrow = addLine(ShapeKind::Arrow, {100, 300}, {360, 300});
+        arrow->setBinding(ShapeEnd::End, {box->getId()});
+        return {arrow, box};
+    }
+
+    /// Selects `elements` of the active layer together
+    void selectAll(std::vector<const Element*> elements) {
+        InsertionOrderRef refs;
+        for (const Element* e: elements) {
+            refs.emplace_back(e, page->getSelectedLayer()->indexOf(e));
+        }
+        auto sel = SelectionFactory::createFromElementsOnActiveLayer(control.get(), page, pageView, std::move(refs));
+        window->getXournal()->setSelection(sel.release());
+        ASSERT_NE(selection(), nullptr);
+    }
+
+    static std::vector<Shape*> shapesOf(const Layer* layer) {
+        std::vector<Shape*> out;
+        for (const Element* e: layer->getElementsView()) {
+            if (e->getType() == ELEMENT_SHAPE) {
+                out.push_back(const_cast<Shape*>(static_cast<const Shape*>(e)));
+            }
+        }
+        return out;
+    }
+
+    /// The arrow and the rectangle of a layer that holds both, in the order they were added
+    static std::pair<Shape*, Shape*> arrowAndBox(const Layer* layer, size_t first = 0) {
+        const auto shapes = shapesOf(layer);
+        return {shapes.at(first + 1), shapes.at(first)};
+    }
+
+    /// Serializes `selection()` as the clipboard does, and pastes it
+    void copyAndPaste() {
+        ObjectOutputStream out(new BinObjectEncoding());
+        out.writeString(PROJECT_STRING);
+        selection()->serialize(out);
+        GString* raw = out.stealData();
+        std::string bytes(raw->str, raw->len);
+        g_string_free(raw, TRUE);
+        control->clearSelection();
+        ObjectInputStream in;
+        ASSERT_TRUE(in.read(bytes.data(), bytes.size()));
+        control->clipboardPasteXournal(in);
     }
 
     CursorSelectionType typeAt(double x, double y) {
@@ -586,4 +642,129 @@ TEST_F(EndpointHandle, TheDeleteActionRemovesTheSelection) {
         page->getSelectedLayer()->clearNoFree();
         control->getUndoRedoHandler()->clearContents();
     }
+}
+
+TEST_F(EndpointHandle, DuplicateSelectionBindsTheCopiesToEachOther) {
+    control->selectTool(TOOL_SELECT_OBJECT);
+    const auto [arrow, box] = addBoundArrow();
+    const ShapeId arrowId = arrow->getId(), boxId = box->getId();
+    selectAll({arrow, box});
+    selection()->copySelection();
+    control->clearSelection();
+
+    const Layer* layer = page->getSelectedLayer();
+    ASSERT_EQ(shapesOf(layer).size(), 4U);
+    // The originals are untouched
+    EXPECT_EQ(arrow->getId(), arrowId);
+    EXPECT_EQ(box->getId(), boxId);
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, boxId);
+    // The copies are bound to each other
+    Shape* copyArrow = nullptr;
+    Shape* copyBox = nullptr;
+    for (Shape* s: shapesOf(layer)) {
+        if (s != arrow && s != box) {
+            (s->isClosed() ? copyBox : copyArrow) = s;
+        }
+    }
+    ASSERT_NE(copyArrow, nullptr);
+    ASSERT_NE(copyBox, nullptr);
+    EXPECT_NE(copyBox->getId(), boxId);
+    EXPECT_NE(copyArrow->getId(), arrowId);
+    EXPECT_EQ(copyArrow->getBinding(ShapeEnd::End).target, copyBox->getId());
+}
+
+TEST_F(EndpointHandle, DuplicateOfTheArrowAloneIsUnbound) {
+    control->selectTool(TOOL_SELECT_OBJECT);
+    const auto [arrow, box] = addBoundArrow();
+    selectAll({arrow});
+    selection()->copySelection();
+    control->clearSelection();
+
+    ASSERT_EQ(shapesOf(page->getSelectedLayer()).size(), 3U);
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId()) << "the original stays bound";
+    for (const Shape* s: shapesOf(page->getSelectedLayer())) {
+        if (s != arrow && !s->isClosed()) {
+            EXPECT_EQ(s->getBinding(ShapeEnd::End).target, 0U);
+        }
+    }
+}
+
+TEST_F(EndpointHandle, PasteBindsTheCopiesToEachOtherAndLeavesTheOriginals) {
+    control->selectTool(TOOL_SELECT_OBJECT);
+    const auto [arrow, box] = addBoundArrow();
+    const ShapeId boxId = box->getId();
+    selectAll({arrow, box});
+    copyAndPaste();
+    control->clearSelection();
+
+    const Layer* layer = page->getSelectedLayer();
+    ASSERT_EQ(shapesOf(layer).size(), 4U);
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, boxId);
+    EXPECT_EQ(box->getId(), boxId);
+    Shape* pastedArrow = nullptr;
+    Shape* pastedBox = nullptr;
+    for (Shape* s: shapesOf(layer)) {
+        if (s != arrow && s != box) {
+            (s->isClosed() ? pastedBox : pastedArrow) = s;
+        }
+    }
+    ASSERT_NE(pastedArrow, nullptr);
+    ASSERT_NE(pastedBox, nullptr);
+    EXPECT_NE(pastedBox->getId(), boxId);
+    EXPECT_EQ(pastedArrow->getBinding(ShapeEnd::End).target, pastedBox->getId());
+}
+
+TEST_F(EndpointHandle, PasteOfTheArrowAloneIsUnboundAndPasteOfTheTargetAloneChangesNothing) {
+    control->selectTool(TOOL_SELECT_OBJECT);
+    const auto [arrow, box] = addBoundArrow();
+    selectAll({arrow});
+    copyAndPaste();
+    control->clearSelection();
+    ASSERT_EQ(shapesOf(page->getSelectedLayer()).size(), 3U);
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
+    for (const Shape* s: shapesOf(page->getSelectedLayer())) {
+        if (s != arrow && !s->isClosed()) {
+            EXPECT_EQ(s->getBinding(ShapeEnd::End).target, 0U) << "the pasted arrow has no target";
+        }
+    }
+
+    selectAll({box});
+    copyAndPaste();
+    control->clearSelection();
+    EXPECT_EQ(shapesOf(page->getSelectedLayer()).size(), 4U);
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId()) << "still bound to the original target";
+}
+
+TEST_F(EndpointHandle, DuplicateLayerRebindsTheCopyToItsOwnTarget) {
+    const auto [arrow, box] = addBoundArrow();
+    const ShapeId boxId = box->getId();
+    control->getLayerController()->copyCurrentLayer();
+    ASSERT_EQ(page->getLayerCount(), 2U);
+
+    // The original is the layer that still holds the first target
+    const Layer* original = page->getLayersView()[0];
+    const Layer* copy = page->getLayersView()[1];
+    if (arrowAndBox(copy).second->getId() == boxId) {
+        std::swap(original, copy);
+    }
+    ASSERT_EQ(shapesOf(copy).size(), 2U);
+    ASSERT_EQ(shapesOf(original).size(), 2U);
+    const auto [copyArrow, copyBox] = arrowAndBox(copy);
+    EXPECT_NE(copyBox->getId(), boxId);
+    EXPECT_EQ(copyArrow->getBinding(ShapeEnd::End).target, copyBox->getId());
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, boxId);
+    EXPECT_EQ(box->getId(), boxId);
+}
+
+TEST_F(EndpointHandle, DuplicatePageRebindsTheCopyToItsOwnTarget) {
+    const auto [arrow, box] = addBoundArrow();
+    const ShapeId boxId = box->getId();
+    control->duplicatePage();
+    Document* doc = control->getDocument();
+    ASSERT_EQ(doc->getPageCount(), 2U);
+
+    const auto [copyArrow, copyBox] = arrowAndBox(doc->getPage(1)->getLayersView()[0]);
+    EXPECT_NE(copyBox->getId(), boxId);
+    EXPECT_EQ(copyArrow->getBinding(ShapeEnd::End).target, copyBox->getId());
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, boxId);
 }

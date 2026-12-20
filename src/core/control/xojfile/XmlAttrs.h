@@ -69,6 +69,8 @@ constexpr auto OPACITY_STR = u8"opacity";
 constexpr auto ANGLE_STR = u8"angle";
 constexpr auto W_STR = u8"w";
 constexpr auto H_STR = u8"h";
+constexpr auto START_STR = u8"start";  ///< id of the shape the start of a linear shape is bound to
+constexpr auto END_STR = u8"end";      ///< same for the end
 
 // image
 constexpr auto LEFT_POS_STR = u8"left";      // also in teximage

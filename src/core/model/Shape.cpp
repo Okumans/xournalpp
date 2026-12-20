@@ -35,6 +35,7 @@ Shape::Shape(const Shape& other):
         frame(other.frame),
         unfittedHeight(other.unfittedHeight),
         points(other.points),
+        bindings(other.bindings),
         style(other.style),
         label(other.label ? other.label->cloneText() : nullptr) {}
 
@@ -109,6 +110,7 @@ auto Shape::getGeometry() const -> ShapeGeometry {
         g.unfittedHeight = unfittedHeight;
     } else {
         g.points = points;
+        g.bindings = bindings;
     }
     return g;
 }
@@ -118,6 +120,7 @@ void Shape::setGeometry(const ShapeGeometry& g) {
         restoreFrame(g.frame, g.unfittedHeight);
     } else {
         setPoints(g.points);
+        bindings = g.bindings;
     }
 }
 
@@ -126,6 +129,22 @@ void Shape::setPoints(std::vector<P> pts) {
     xoj_assert(!isClosed());
     points = std::move(pts);
     invalidate();
+}
+
+auto Shape::getBinding(ShapeEnd end) const -> const ShapeBinding& {
+    static const ShapeBinding UNBOUND{};
+    return isClosed() ? UNBOUND : bindings[static_cast<size_t>(end)];
+}
+
+void Shape::setBinding(ShapeEnd end, ShapeBinding b) {
+    xoj_assert(!isClosed());
+    xoj_assert(b.target == 0 || b.target != id);
+    const auto other = static_cast<size_t>(end == ShapeEnd::Start ? ShapeEnd::End : ShapeEnd::Start);
+    xoj_assert(b.target == 0 || b.target != bindings[other].target);
+    if (isClosed()) {
+        return;
+    }
+    bindings[static_cast<size_t>(end)] = b;
 }
 
 auto Shape::getStyle() const -> const ShapeStyle& { return style; }
@@ -328,6 +347,11 @@ void Shape::serialize(ObjectOutputStream& out) const {
     out.writeInt(static_cast<int>(style.endHead));
     out.writeDouble(style.opacity);
 
+    // Ids are only meaningful with the other shapes of the same clipboard batch: see xoj::shape::remapIds
+    for (const ShapeBinding& b: bindings) {
+        out.writeSizeT(static_cast<size_t>(b.target));
+    }
+
     out.writeInt(label ? 1 : 0);
     if (label) {
         label->serialize(out);
@@ -390,6 +414,16 @@ void Shape::readSerialized(ObjectInputStream& in) {
     style.startHead = readHead(defaults.startHead);
     style.endHead = readHead(defaults.endHead);
     style.opacity = clampShapeOpacity(in.readDouble());
+
+    // Only a linear shape binds, never to itself, and its two ends never to the same target
+    bindings = {};
+    for (size_t end = 0; end < bindings.size(); ++end) {
+        const auto target = static_cast<ShapeId>(in.readSizeT());
+        if (isClosed() || target == id || (end == 1 && target == bindings[0].target)) {
+            continue;
+        }
+        bindings[end].target = target;
+    }
 
     label.reset();
     if (in.readInt() != 0) {

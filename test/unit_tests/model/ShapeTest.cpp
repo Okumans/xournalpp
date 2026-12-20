@@ -220,8 +220,9 @@ std::string corruptedShapeBytes(int kind, int corners, int startHead, int endHea
     EXPECT_NE(idPos, std::string::npos);
     const auto put = [&](size_t pos, int value) { std::memcpy(&bytes[pos], &value, sizeof(int)); };
     put(idPos + sizeof(id) + 2, kind);
-    // The label flag ("_i" + 4 bytes) sits between the opacity and the end of the object
-    constexpr size_t labelFlag = 6;
+    // The two bindings (each "_l" + 8 bytes) and the label flag ("_i" + 4 bytes) sit between the opacity and the end of
+    // the object
+    constexpr size_t labelFlag = 20 + 6;
     put(bytes.size() - labelFlag - 28, corners);
     put(bytes.size() - labelFlag - 22, startHead);
     put(bytes.size() - labelFlag - 16, endHead);
@@ -555,4 +556,71 @@ TEST(Shape, RestoreFrameBringsBackFrameAndUnfittedHeight) {
     s->scale(0, 0, 1, 0.1, 0, false);
     s->restoreFrame(f, 100);
     expectSameFrame(*s, f, 100);
+}
+
+TEST(Shape, BindingSurvivesCloneAndSerialize) {
+    auto arrow = Shape::makeLinear(ShapeKind::Arrow, {{0, 0}, {10, 10}}, Color(0xff0000ffU), ShapeStyle{});
+    arrow->setBinding(ShapeEnd::Start, {0x1111});
+    arrow->setBinding(ShapeEnd::End, {0x2222});
+
+    auto copy = arrow->clone();
+    auto* clone = static_cast<Shape*>(copy.get());
+    EXPECT_EQ(clone->getBinding(ShapeEnd::Start).target, 0x1111U);
+    EXPECT_EQ(clone->getBinding(ShapeEnd::End).target, 0x2222U);
+
+    auto r = roundTrip(*arrow);
+    EXPECT_EQ(r->getBinding(ShapeEnd::Start).target, 0x1111U);
+    EXPECT_EQ(r->getBinding(ShapeEnd::End).target, 0x2222U);
+
+    // The geometry snapshot carries them, and puts them back
+    const ShapeGeometry before = arrow->getGeometry();
+    arrow->setBinding(ShapeEnd::Start, {});
+    arrow->setPoints({{5, 5}, {6, 6}});
+    EXPECT_NE(arrow->getGeometry(), before);
+    arrow->setGeometry(before);
+    EXPECT_EQ(arrow->getGeometry(), before);
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::Start).target, 0x1111U);
+
+    // Closed shapes never bind
+    auto closed = Shape::makeClosed(ShapeKind::Rectangle, {{10, 20}, 30, 40, 0}, Color(0xff0000U), ShapeStyle{});
+    EXPECT_EQ(closed->getBinding(ShapeEnd::Start).target, 0U);
+    EXPECT_EQ(roundTrip(*closed)->getBinding(ShapeEnd::End).target, 0U);
+}
+
+TEST(Shape, ReadSerializedDropsBindingsThatCanNotBeRight) {
+    constexpr ShapeId SELF = ~ShapeId(0);  // stands for the id of the shape that is written
+    const auto bytesWith = [](ShapeId start, ShapeId end) {
+        auto s = Shape::makeLinear(ShapeKind::Arrow, {{0, 0}, {10, 10}}, Color(0xff0000ffU), ShapeStyle{});
+        s->setBinding(ShapeEnd::Start, {0x1111});
+        s->setBinding(ShapeEnd::End, {0x2222});
+        ObjectOutputStream out(new BinObjectEncoding);
+        s->serialize(out);
+        GString* gs = out.stealData();
+        std::string bytes(gs->str, gs->len);
+        g_string_free(gs, TRUE);
+        const auto put = [&](ShapeId from, ShapeId to) {
+            const size_t pos = bytes.find(std::string(reinterpret_cast<const char*>(&from), sizeof(from)));
+            EXPECT_NE(pos, std::string::npos);
+            if (to == SELF) {
+                to = s->getId();
+            }
+            std::memcpy(&bytes[pos], &to, sizeof(to));
+        };
+        put(0x1111, start);
+        put(0x2222, end);
+        return bytes;
+    };
+
+    // Both ends on one target: the second is dropped
+    auto r = readBytes(bytesWith(0x3333, 0x3333));
+    EXPECT_EQ(r->getBinding(ShapeEnd::Start).target, 0x3333U);
+    EXPECT_EQ(r->getBinding(ShapeEnd::End).target, 0U);
+
+    // A binding to the shape itself is dropped
+    r = readBytes(bytesWith(SELF, 0x4444));
+    EXPECT_EQ(r->getBinding(ShapeEnd::Start).target, 0U);
+    EXPECT_EQ(r->getBinding(ShapeEnd::End).target, 0x4444U);
+    r = readBytes(bytesWith(0x4444, SELF));
+    EXPECT_EQ(r->getBinding(ShapeEnd::Start).target, 0x4444U);
+    EXPECT_EQ(r->getBinding(ShapeEnd::End).target, 0U);
 }

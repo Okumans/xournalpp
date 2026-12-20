@@ -4,6 +4,7 @@
 #include <cstdint>    // for uint32_t
 #include <cstdio>     // for sprintf, size_t
 #include <string>     // for string
+#include <utility>    // for pair
 #include <vector>     // for vector
 
 #include <cairo.h>                  // for cairo_surface_t
@@ -256,6 +257,16 @@ void SaveHandler::visitShape(XmlNode* layer, const Shape* s) {
     } else {
         node->setAttrib(attrs::HEADS_STR,
                         std::string(toString(style.startHead)) + " " + std::string(toString(style.endHead)));
+        // Only a binding to a shape of this layer is written: one to a target that is gone (dormant) is not
+        for (const auto& [end, name]:
+             {std::pair{ShapeEnd::Start, attrs::START_STR}, std::pair{ShapeEnd::End, attrs::END_STR}}) {
+            const ShapeId target = s->getBinding(end).target;
+            if (target != 0 && this->layerShapeTargets.contains(target)) {
+                char targetStr[17];
+                snprintf(targetStr, sizeof(targetStr), "%016" PRIx64, static_cast<uint64_t>(target));
+                node->setAttrib(name, targetStr);
+            }
+        }
     }
     if (style.opacity < 1.0) {
         char opacityStr[G_ASCII_DTOSTR_BUF_SIZE];
@@ -324,6 +335,13 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
     page->addChild(layer);
     if (l->hasName()) {
         layer->setAttrib(xoj::xml_attrs::NAME_STR, l->getName().c_str());
+    }
+
+    this->layerShapeTargets.clear();
+    for (const auto& e: l->getElementsView()) {
+        if (e->getType() == ELEMENT_SHAPE && dynamic_cast<const Shape*>(e)->isClosed()) {
+            this->layerShapeTargets.insert(dynamic_cast<const Shape*>(e)->getId());
+        }
     }
 
     for (const auto& e: l->getElementsView()) {

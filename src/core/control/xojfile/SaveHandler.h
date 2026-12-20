@@ -13,12 +13,14 @@
 
 #include <memory>  // for unique_ptr
 #include <optional>
-#include <string>  // for string
-#include <vector>  // for vector
+#include <string>         // for string
+#include <unordered_set>  // for unordered_set
+#include <vector>         // for vector
 
 #include "control/xml/XmlNode.h"    // for XmlNode
 #include "model/BackgroundImage.h"  // for BackgroundImage
 #include "model/PageRef.h"          // for PageRef
+#include "model/ShapeTypes.h"       // for ShapeId
 #include "util/Color.h"             // for Color
 
 #include "filesystem.h"  // for path
@@ -87,6 +89,9 @@ protected:
     int attachBgId;
 
     std::string errorMessage;
+
+    /// Ids of the closed shapes of the layer being written: the only targets a binding is written for
+    std::unordered_set<ShapeId> layerShapeTargets;
 
     struct ImageInfo {
         BackgroundImage image;  ///< This is a wrapped shared pointer

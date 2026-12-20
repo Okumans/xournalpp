@@ -15,11 +15,15 @@
 namespace xoj::shape {
 
 /**
- * Gives every Shape in `elements` a new id. Call it on every copy of elements that lives next to its original
- * (clipboard paste, page or layer duplication, copied selection): ids must stay unique in a document. This is the
- * single place ids are regenerated.
+ * Gives every Shape in `batch` a new id, and remaps the bindings among them. Call it once on the whole batch of a copy
+ * of elements that lives next to its original (clipboard paste, Ctrl-drag duplicate, page or layer duplication): ids
+ * must stay unique in a document, and the copies must be bound to each other, not to the originals.
+ *  - A binding to a closed shape of the batch follows that shape's new id.
+ *  - A binding to anything else (a shape outside the batch, a shape that is not closed) is dropped, so a copied arrow
+ *    never ends up bound to the original of its target.
+ * This is the single place ids are regenerated.
  */
-void assignFreshIds(const std::vector<Element*>& elements);
-void assignFreshIds(const std::vector<ElementPtr>& elements);
+void remapIds(const std::vector<Element*>& batch);
+void remapIds(const std::vector<ElementPtr>& batch);
 
 }  // namespace xoj::shape

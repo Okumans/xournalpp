@@ -34,7 +34,9 @@
 #include "model/Layer.h"                          // for Layer
 #include "model/LineStyle.h"                      // for LineStyle
 #include "model/Point.h"                          // for Point
-#include "model/ShapeIds.h"                       // for assignFreshIds
+#include "model/Shape.h"                          // for Shape
+#include "model/ShapeBinding.h"                   // for ElementBindingTargets, dropDormant
+#include "model/ShapeIds.h"                       // for remapIds
 #include "model/XojPage.h"                        // for XojPage
 #include "undo/ArrangeUndoAction.h"               // for ArrangeUndoAction
 #include "undo/InsertUndoAction.h"                // for InsertsUndoAction
@@ -877,10 +879,14 @@ void EditSelection::copySelection() {
     for (const auto& [e, index]: orig) {
         clonedInsertionOrder.emplace_back(e->clone(), index);
     }
-    // The clones stay next to the originals: they must not share their shape ids
+    // The clones stay next to the originals: they must not share their shape ids, and a cloned arrow is bound to the
+    // cloned target, never to the original one
+    std::vector<Element*> clones;
+    clones.reserve(clonedInsertionOrder.size());
     for (auto& [e, index]: clonedInsertionOrder) {
-        xoj::shape::assignFreshIds(std::vector<Element*>{e.get()});
+        clones.push_back(e.get());
     }
+    xoj::shape::remapIds(clones);
 
     // apply transformations and add to layer
     finalizeSelection();
@@ -1551,8 +1557,22 @@ void EditSelection::serialize(ObjectOutputStream& out) const {
     out.endObject();
 
     out.writeInt(static_cast<int>(this->getInsertionOrder().size()));
+    // A copied arrow keeps its bindings to the shapes that are copied with it: the others are dormant for the copy
+    std::vector<const Element*> copied;
     for (const Element* e: this->getElementsView()) {
-        e->serialize(out);
+        copied.push_back(e);
+    }
+    const xoj::shape::ElementBindingTargets targets(copied);
+    for (const Element* e: copied) {
+        if (e->getType() == ELEMENT_SHAPE && !static_cast<const Shape*>(e)->isClosed()) {
+            // The selection itself keeps its bindings: only the copy loses them
+            auto clone = e->clone();
+            auto* shape = static_cast<Shape*>(clone.get());
+            xoj::shape::dropDormant({shape}, targets);
+            shape->serialize(out);
+        } else {
+            e->serialize(out);
+        }
     }
 }
 

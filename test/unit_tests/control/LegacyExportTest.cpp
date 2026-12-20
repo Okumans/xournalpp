@@ -17,6 +17,7 @@
 #include "model/Layer.h"
 #include "model/LineStyle.h"
 #include "model/Shape.h"
+#include "model/ShapeBinding.h"
 #include "model/ShapeFlatten.h"
 #include "model/Stroke.h"
 #include "model/Text.h"
@@ -196,6 +197,54 @@ TEST(LegacyExport, WritesVersion6WithoutShapeTags) {
         }
     }
     EXPECT_EQ(strokes, expected);
+}
+
+TEST(LegacyExport, BoundArrowFlattensAtStoredPoints) {
+    auto target = rectangle(std::nullopt);
+    auto bound = arrow();
+    bound->setBinding(ShapeEnd::Start, {target->getId()});
+    const auto reference = arrow();  // the same arrow, never bound
+    // The stored points are the last derived values, and they are what is flattened
+    std::vector<std::unique_ptr<Shape>> shapes;
+    shapes.push_back(std::move(target));
+    shapes.push_back(std::move(bound));
+    auto doc = makeDoc(std::move(shapes));
+    Layer* layer = doc->getPage(0)->getSelectedLayer();
+    xoj::shape::rerouteBindings(*layer, xoj::shape::LayerBindingTargets(*layer));
+    const auto* stored = static_cast<const Shape*>(layer->getElementsView()[1]);
+    ASSERT_NE(stored->getPoints()[0], reference->getPoints()[0]);
+    const auto flat = xoj::shape::flattenToElements(*stored);
+    ASSERT_FALSE(flat.empty());
+    const auto* body = static_cast<const Stroke*>(flat[0].get());
+    EXPECT_EQ(body->getPoint(0).x, stored->getPoints()[0].x);
+    EXPECT_EQ(body->getPoint(0).y, stored->getPoints()[0].y);
+
+    for (const bool xoj: {false, true}) {
+        auto path = tmpFile(xoj ? "legacy-bound.xoj" : "legacy-bound.xopp");
+        if (xoj) {
+            XojExportHandler h;
+            h.prepareSave(doc.get(), path);
+            h.saveTo(path);
+        } else {
+            LegacyXoppExportHandler h;
+            h.prepareSave(doc.get(), path);
+            h.saveTo(path);
+        }
+        const std::string xml = readGz(path);
+        ASSERT_FALSE(xml.empty());
+        EXPECT_EQ(xml.find("<shape"), std::string::npos);
+        EXPECT_EQ(xml.find("start="), std::string::npos);
+        EXPECT_EQ(xml.find(" end="), std::string::npos);
+
+        LoadHandler loader;
+        auto loaded = loader.loadDocument(path);
+        ASSERT_TRUE(loaded);
+        for (const Layer* l: loaded->getPage(0)->getLayersView()) {
+            for (const Element* e: l->getElementsView()) {
+                EXPECT_EQ(e->getType(), ELEMENT_STROKE);
+            }
+        }
+    }
 }
 
 TEST(LegacyExport, XojExportFlattensShapes) {

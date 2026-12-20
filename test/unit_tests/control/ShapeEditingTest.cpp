@@ -213,7 +213,7 @@ TEST_F(ShapeEditing, PasteTwiceGivesDistinctIds) {
         // The clipboard keeps the id, as a file does
         EXPECT_EQ(s->getId(), originalId);
         std::vector<Element*> pasted{s.get()};
-        xoj::shape::assignFreshIds(pasted);
+        xoj::shape::remapIds(pasted);
         return s;
     };
     auto first = paste();
@@ -253,7 +253,7 @@ TEST_F(ShapeEditing, AssignFreshIdsOnlyTouchesShapes) {
     const ShapeId idA = a->getId();
     const ShapeId idB = b->getId();
     std::vector<Element*> all{a.get(), stroke.get(), b.get()};
-    xoj::shape::assignFreshIds(all);
+    xoj::shape::remapIds(all);
     EXPECT_NE(a->getId(), idA);
     EXPECT_NE(b->getId(), idB);
     EXPECT_NE(a->getId(), b->getId());

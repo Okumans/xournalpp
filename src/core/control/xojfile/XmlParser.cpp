@@ -472,14 +472,18 @@ void XmlParser::parseShapeTag(const XmlParserHelper::AttributeMap& attributeMap)
         return;
     }
 
-    ShapeId id = 0;
-    if (const auto idSV = XmlParserHelper::getAttrib<std::string_view>(attrs::ID_STR, attributeMap)) {
-        uint64_t val = 0;
-        auto [ptr, ec] = std::from_chars(idSV->data(), idSV->data() + idSV->size(), val, 16);
-        if (ec == std::errc{} && ptr == idSV->data() + idSV->size()) {
-            id = val;
+    // 0 for a missing or malformed id
+    const auto readId = [&](std::u8string_view name) -> ShapeId {
+        if (const auto idSV = XmlParserHelper::getAttrib<std::string_view>(name, attributeMap)) {
+            uint64_t val = 0;
+            auto [ptr, ec] = std::from_chars(idSV->data(), idSV->data() + idSV->size(), val, 16);
+            if (ec == std::errc{} && ptr == idSV->data() + idSV->size()) {
+                return val;
+            }
         }
-    }
+        return 0;
+    };
+    ShapeId id = readId(attrs::ID_STR);
     if (id == 0) {
         id = newShapeId();
     }
@@ -522,6 +526,18 @@ void XmlParser::parseShapeTag(const XmlParserHelper::AttributeMap& attributeMap)
         shape = Shape::makeLinear(*kind, {}, color, style);
     }
     shape->setId(id);
+    if (!shape->isClosed()) {
+        // The ids are resolved by the builder once the whole layer is read. Here only what can not be right anywhere
+        // is dropped: a binding to the shape itself, and a second end bound to the same target.
+        const ShapeId start = readId(attrs::START_STR);
+        const ShapeId end = readId(attrs::END_STR);
+        if (start != id) {
+            shape->setBinding(ShapeEnd::Start, {start});
+        }
+        if (end != id && end != shape->getBinding(ShapeEnd::Start).target) {
+            shape->setBinding(ShapeEnd::End, {end});
+        }
+    }
 
     // audio filename and timestamp
     const auto optFilename = XmlParserHelper::getAttrib<fs::path>(attrs::AUDIO_FILENAME_STR, attributeMap);

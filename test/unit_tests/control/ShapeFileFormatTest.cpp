@@ -18,6 +18,7 @@
 #include "model/Layer.h"
 #include "model/PageRef.h"
 #include "model/Shape.h"
+#include "model/ShapeBinding.h"
 #include "model/StrokeStyle.h"
 #include "model/Text.h"
 #include "model/TextAlignment.h"
@@ -151,7 +152,7 @@ TEST(ShapeFileFormat, LoadsFixture) {
     auto doc = load(GET_TESTFILE(u8"shapes-v7.xopp"));
     ASSERT_TRUE(doc);
     auto shapes = shapesOf(*doc);
-    ASSERT_EQ(shapes.size(), 8U);
+    ASSERT_EQ(shapes.size(), 10U);
     EXPECT_EQ(shapes[0]->getKind(), ShapeKind::Rectangle);
     EXPECT_EQ(shapes[0]->getId(), 0xa1U);
     ASSERT_TRUE(shapes[0]->getStyle().fill.has_value());
@@ -629,4 +630,147 @@ TEST(ShapeFileFormat, LabelWithUnusableFontKeepsTheDefault) {
     EXPECT_FALSE(shapes[0]->getLabel()->getFontName().empty());
     EXPECT_LE(shapes[0]->getLabel()->getFontSize(), 1000);
     EXPECT_DOUBLE_EQ(shapes[0]->getFrame().height, 40);
+}
+
+namespace {
+std::string hex16(ShapeId id) {
+    char buf[17];
+    snprintf(buf, sizeof(buf), "%016llx", static_cast<unsigned long long>(id));
+    return buf;
+}
+}  // namespace
+
+TEST(ShapeFileFormat, BindingRoundTrips) {
+    ShapeStyle st;
+    st.corners = ShapeCorners::Sharp;
+    auto a = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 80, 40, 0.5}, Color(0xff0000U), st);
+    auto b = Shape::makeClosed(ShapeKind::Ellipse, {{300, 220}, 60, 60, 0}, Color(0x0000ffU), ShapeStyle{});
+    ShapeStyle das;
+    das.startHead = ArrowHead::Triangle;
+    das.endHead = ArrowHead::Arrow;
+    auto both = Shape::makeLinear(ShapeKind::Arrow, {{0, 0}, {1, 1}}, Color(0x000000U), das);
+    both->setBinding(ShapeEnd::Start, {a->getId()});
+    both->setBinding(ShapeEnd::End, {b->getId()});
+    auto startOnly = Shape::makeLinear(ShapeKind::Line, {{500, 500}, {600, 400}}, Color(0x000000U), ShapeStyle{});
+    startOnly->setBinding(ShapeEnd::Start, {b->getId()});
+    auto endOnly = Shape::makeLinear(ShapeKind::Arrow, {{10, 400}, {20, 410}, {30, 420}}, Color(0x000000U), das);
+    endOnly->setBinding(ShapeEnd::End, {a->getId()});
+    const ShapeId idA = a->getId(), idB = b->getId();
+
+    std::vector<std::unique_ptr<Shape>> shapes;
+    shapes.push_back(std::move(a));
+    shapes.push_back(std::move(b));
+    shapes.push_back(std::move(both));
+    shapes.push_back(std::move(startOnly));
+    shapes.push_back(std::move(endOnly));
+    auto doc = makeDoc(std::move(shapes));
+    // The stored points are the last derived values
+    Layer* layer = doc->getPage(0)->getSelectedLayer();
+    xoj::shape::rerouteBindings(*layer, xoj::shape::LayerBindingTargets(*layer));
+    auto orig = shapesOf(*doc);
+
+    SaveHandler saver;
+    auto path = tmpFile("shapes-binding-roundtrip.xopp");
+    saver.prepareSave(doc.get(), path);
+    saver.saveTo(path);
+    const std::string xml = readGzFile(path);
+    EXPECT_NE(xml.find("start=\"" + hex16(idA) + "\""), std::string::npos) << xml;
+    EXPECT_NE(xml.find("end=\"" + hex16(idB) + "\""), std::string::npos) << xml;
+
+    auto loaded = load(path);
+    ASSERT_TRUE(loaded);
+    auto got = shapesOf(*loaded);
+    ASSERT_EQ(got.size(), orig.size());
+    for (size_t i = 0; i < orig.size(); ++i) {
+        EXPECT_EQ(got[i]->getBinding(ShapeEnd::Start), orig[i]->getBinding(ShapeEnd::Start)) << i;
+        EXPECT_EQ(got[i]->getBinding(ShapeEnd::End), orig[i]->getBinding(ShapeEnd::End)) << i;
+        if (!orig[i]->isClosed()) {
+            ASSERT_EQ(got[i]->getPoints().size(), orig[i]->getPoints().size());
+            for (size_t k = 0; k < orig[i]->getPoints().size(); ++k) {
+                EXPECT_NEAR(got[i]->getPoints()[k].x, orig[i]->getPoints()[k].x, 1e-4) << i << " " << k;
+                EXPECT_NEAR(got[i]->getPoints()[k].y, orig[i]->getPoints()[k].y, 1e-4) << i << " " << k;
+            }
+        }
+    }
+    EXPECT_EQ(got[2]->getBinding(ShapeEnd::Start).target, idA);
+    EXPECT_EQ(got[2]->getBinding(ShapeEnd::End).target, idB);
+    EXPECT_EQ(got[3]->getBinding(ShapeEnd::End).target, 0U);
+    EXPECT_EQ(got[4]->getBinding(ShapeEnd::Start).target, 0U);
+}
+
+TEST(ShapeFileFormat, BindingToMissingOrSelfDropped) {
+    const std::string target =
+            R"(<shape id="a2" kind="rectangle" color="#000000ff" width="2" corners="sharp" x="100" y="100" w="40" h="20" angle="0"/>)";
+    const auto arrow = [](const std::string& id, const std::string& attrs) {
+        return "<shape id=\"" + id + "\" kind=\"arrow\" color=\"#000000ff\" width=\"1\" heads=\"none arrow\" " + attrs +
+               "><points>300 300 400 400</points></shape>";
+    };
+    auto doc = load(writeXml("shapes-binding-dropped.xopp",
+                             target + arrow("b1", R"(start="ffff" end="a2")") +  // a missing id, and a good one
+                                     arrow("b2", R"(start="b1" end="b2")") +  // a shape that is not closed, and itself
+                                     arrow("b3", R"(start="a2" end="a2")") +  // the second end on the same target
+                                     arrow("b4", R"(start="zz" end="")") +    // malformed
+                                     "</layer><layer>" + arrow("b5", R"(start="a2")")  // a target on another layer
+                             ));
+    ASSERT_TRUE(doc);
+    std::vector<const Shape*> shapes;
+    for (const Layer* l: doc->getPage(0)->getLayersView()) {
+        for (const Element* e: l->getElementsView()) {
+            shapes.push_back(dynamic_cast<const Shape*>(e));
+        }
+    }
+    ASSERT_EQ(shapes.size(), 6U);
+    EXPECT_EQ(shapes[1]->getBinding(ShapeEnd::Start).target, 0U);
+    EXPECT_EQ(shapes[1]->getBinding(ShapeEnd::End).target, 0xa2U);
+    // The dropped end keeps its stored point, the bound one is derived from the target
+    EXPECT_EQ(shapes[1]->getPoints()[0], P(300, 300));
+    EXPECT_NE(shapes[1]->getPoints()[1], P(400, 400));
+    EXPECT_LT(shapes[1]->getPoints()[1].x, 200.0);
+    EXPECT_EQ(shapes[2]->getBinding(ShapeEnd::Start).target, 0U);
+    EXPECT_EQ(shapes[2]->getBinding(ShapeEnd::End).target, 0U);
+    EXPECT_EQ(shapes[3]->getBinding(ShapeEnd::Start).target, 0xa2U);
+    EXPECT_EQ(shapes[3]->getBinding(ShapeEnd::End).target, 0U);
+    EXPECT_EQ(shapes[4]->getBinding(ShapeEnd::Start).target, 0U);
+    EXPECT_EQ(shapes[4]->getBinding(ShapeEnd::End).target, 0U);
+    EXPECT_EQ(shapes[4]->getPoints()[0], P(300, 300));
+    EXPECT_EQ(shapes[5]->getBinding(ShapeEnd::Start).target, 0U);
+    EXPECT_EQ(shapes[5]->getPoints()[0], P(300, 300));
+}
+
+TEST(ShapeFileFormat, DormantNotWritten) {
+    auto target = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 40, 20, 0}, Color(0x000000U), ShapeStyle{});
+    auto arrow = Shape::makeLinear(ShapeKind::Arrow, {{300, 300}, {400, 400}}, Color(0x000000U), ShapeStyle{});
+    arrow->setBinding(ShapeEnd::Start, {target->getId()});
+    arrow->setBinding(ShapeEnd::End, {0xdeadbeefU});  // its target is gone
+    const ShapeId targetId = target->getId();
+    std::vector<std::unique_ptr<Shape>> shapes;
+    shapes.push_back(std::move(target));
+    shapes.push_back(std::move(arrow));
+    auto doc = makeDoc(std::move(shapes));
+    SaveHandler saver;
+    auto path = tmpFile("shapes-binding-dormant.xopp");
+    saver.prepareSave(doc.get(), path);
+    saver.saveTo(path);
+    const std::string xml = readGzFile(path);
+    EXPECT_NE(xml.find("start=\"" + hex16(targetId) + "\""), std::string::npos) << xml;
+    EXPECT_EQ(xml.find(" end=\""), std::string::npos) << xml;
+    EXPECT_EQ(xml.find("deadbeef"), std::string::npos) << xml;
+
+    // The binding is still in memory: only the file leaves it out
+    EXPECT_EQ(shapesOf(*doc)[1]->getBinding(ShapeEnd::End).target, 0xdeadbeefU);
+}
+
+TEST(ShapeFileFormat, LoadsBoundFixtureShapes) {
+    auto doc = load(GET_TESTFILE(u8"shapes-v7.xopp"));
+    ASSERT_TRUE(doc);
+    auto shapes = shapesOf(*doc);
+    ASSERT_EQ(shapes.size(), 10U);
+    // 0xa9 is bound to the rectangle 0xa1 and the diamond 0xa2; its stored points are stale and are derived on load
+    EXPECT_EQ(shapes[8]->getBinding(ShapeEnd::Start).target, 0xa1U);
+    EXPECT_EQ(shapes[8]->getBinding(ShapeEnd::End).target, 0xa2U);
+    EXPECT_GT(shapes[8]->getPoints()[0].x, 100.0);
+    // 0xaa: the start target does not exist, the end is bound to the ellipse 0xa3
+    EXPECT_EQ(shapes[9]->getBinding(ShapeEnd::Start).target, 0U);
+    EXPECT_EQ(shapes[9]->getBinding(ShapeEnd::End).target, 0xa3U);
+    EXPECT_EQ(shapes[9]->getPoints()[0], P(400, 400));
 }

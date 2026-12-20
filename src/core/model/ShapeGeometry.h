@@ -50,12 +50,15 @@ bool containsPoint(const OutlinePath& closedPath, P p);
 }  // namespace xoj::shape
 
 /// Everything a gesture can change in the geometry of one shape, to put it back exactly (undo, cancel). A closed shape
-/// has a frame, a linear one points; the other half stays default.
+/// has a frame, a linear one points and bindings; the other half stays default. The bindings are ids: they are
+/// resolved when the geometry is applied and when a bound end is derived, never held as pointers.
 struct ShapeGeometry {
     xoj::shape::Frame frame;
     /// The height the frame has without the growth a label forces (Shape::getUnfittedHeight); closed shapes only
     double unfittedHeight = 0;
     std::vector<xoj::util::Point<double>> points;
+    /// Indexed by ShapeEnd
+    std::array<ShapeBinding, 2> bindings{};
 
     bool operator==(const ShapeGeometry&) const = default;
 };
