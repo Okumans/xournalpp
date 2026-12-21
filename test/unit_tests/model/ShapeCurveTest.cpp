@@ -1,5 +1,7 @@
-#include <cmath>   // for atan2, isfinite, abs, M_PI
-#include <vector>  // for vector
+#include <algorithm>  // for min, max
+#include <cmath>      // for atan2, isfinite, abs, hypot, sqrt
+#include <optional>   // for nullopt
+#include <vector>     // for vector
 
 #include <gtest/gtest.h>
 
@@ -55,16 +57,16 @@ TEST(ShapeCurve, InterpolatesEveryKnotAndIsC1Continuous) {
         EXPECT_NEAR(end.y, pts[i + 1].y, 1e-9);
     }
 
-    // Check G1/C1 tangent direction continuity across every interior knot
+    // Check centripetal knot-parameter C1 derivative continuity across every interior knot
     for (size_t i = 0; i + 1 < segs.size(); ++i) {
-        const P leftDir = segs[i].p3 - segs[i].c2;
-        const P rightDir = segs[i + 1].c1 - segs[i + 1].p0;
-        const double lLen = len(leftDir);
-        const double rLen = len(rightDir);
-        ASSERT_GT(lLen, 1e-9);
-        ASSERT_GT(rLen, 1e-9);
-        EXPECT_NEAR(cross(leftDir, rightDir) / (lLen * rLen), 0.0, 1e-9);
-        EXPECT_GT(dot(leftDir, rightDir), 0.0);
+        const double tLeft = std::sqrt(pts[i].distance(pts[i + 1]));
+        const double tRight = std::sqrt(pts[i + 1].distance(pts[i + 2]));
+        ASSERT_GT(tLeft, 1e-9);
+        ASSERT_GT(tRight, 1e-9);
+        const P leftDeriv = (segs[i].p3 - segs[i].c2) / tLeft;
+        const P rightDeriv = (segs[i + 1].c1 - segs[i + 1].p0) / tRight;
+        EXPECT_NEAR(leftDeriv.x, rightDeriv.x, 1e-9);
+        EXPECT_NEAR(leftDeriv.y, rightDeriv.y, 1e-9);
     }
 }
 
@@ -104,6 +106,15 @@ TEST(ShapeCurve, DegenerateAndDuplicatePointsAreFiniteAndSafe) {
             EXPECT_TRUE(std::isfinite(q.y));
         }
     }
+    // Duplicate leading points trigger tangentAngle's fallback: start arrow still points outward along (-50, -50)
+    auto arrowDir = [](const OutlinePath& head) {
+        const P wingMid = (head.pts[0] + head.pts[2]) * 0.5;
+        return head.pts[1] - wingMid;
+    };
+    const P startFallback = arrowDir(outline[1]);
+    const P expectedStartDir = pts[0] - pts[2];
+    EXPECT_NEAR(cross(startFallback, expectedStartDir) / (len(startFallback) * len(expectedStartDir)), 0.0, 1e-9);
+    EXPECT_GT(dot(startFallback, expectedStartDir), 0.0);
 }
 
 TEST(ShapeCurve, CurvedOutlineArrowTangentsMatchBezierAndEncloseCrest) {
@@ -126,12 +137,26 @@ TEST(ShapeCurve, CurvedOutlineArrowTangentsMatchBezierAndEncloseCrest) {
     EXPECT_NEAR(dot(barDir(curved[1]), startTangent) / (len(barDir(curved[1])) * len(startTangent)), 0.0, 1e-9);
     EXPECT_NEAR(dot(barDir(curved[2]), endTangent) / (len(barDir(curved[2])) * len(endTangent)), 0.0, 1e-9);
 
+    // Arrow head verifies tangent sign (not just perpendicularity)
+    const auto curvedArrows = linearOutline(pts, ArrowHead::Arrow, ArrowHead::Arrow, 2.0, PathMode::Curved);
+    ASSERT_EQ(curvedArrows.size(), 3U);
+    auto arrowDir = [](const OutlinePath& head) {
+        const P wingMid = (head.pts[0] + head.pts[2]) * 0.5;
+        return head.pts[1] - wingMid;
+    };
+    const P startArrowDir = arrowDir(curvedArrows[1]);
+    const P endArrowDir = arrowDir(curvedArrows[2]);
+    EXPECT_NEAR(cross(startArrowDir, startTangent) / (len(startArrowDir) * len(startTangent)), 0.0, 1e-9);
+    EXPECT_GT(dot(startArrowDir, startTangent), 0.0);
+    EXPECT_NEAR(cross(endArrowDir, endTangent) / (len(endArrowDir) * len(endTangent)), 0.0, 1e-9);
+    EXPECT_GT(dot(endArrowDir, endTangent), 0.0);
+
     // Bézier end tangents differ from the overall straight chord between endpoints
     const P overallChord = pts.front() - pts.back();
     EXPECT_GT(std::abs(cross(startTangent, overallChord)) / (len(startTangent) * len(overallChord)), 0.5);
     EXPECT_GT(std::abs(cross(endTangent, overallChord)) / (len(endTangent) * len(overallChord)), 0.5);
 
-    // Bounds of flattened body enclose the Bézier midpoint of both segments
+    // Bounds of flattened body enclose the Bézier midpoint of both segments within the flattening tolerance (0.25)
     double minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
     for (const P& p: curved[0].pts) {
         minX = std::min(minX, p.x);
@@ -141,9 +166,9 @@ TEST(ShapeCurve, CurvedOutlineArrowTangentsMatchBezierAndEncloseCrest) {
     }
     for (const auto& seg: segs) {
         const P mid = cubicBezierMidpoint(seg);
-        EXPECT_GE(mid.x, minX - 0.5);
-        EXPECT_LE(mid.x, maxX + 0.5);
-        EXPECT_GE(mid.y, minY - 0.5);
-        EXPECT_LE(mid.y, maxY + 0.5);
+        EXPECT_GE(mid.x, minX - 0.25);
+        EXPECT_LE(mid.x, maxX + 0.25);
+        EXPECT_GE(mid.y, minY - 0.25);
+        EXPECT_LE(mid.y, maxY + 0.25);
     }
 }

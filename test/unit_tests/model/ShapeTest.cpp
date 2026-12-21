@@ -207,7 +207,8 @@ namespace {
 /// The serialized bytes of a shape with the given raw enum values, written over a valid stream: the integers sit at
 /// known places (each int is "_i" + 4 bytes, the trailing opacity "_d" + 8 bytes; the id precedes the kind and the
 /// object ends with "_}")
-std::string corruptedShapeBytes(int kind, int corners, int startHead, int endHead, double opacity = 1.0) {
+std::string corruptedShapeBytes(int kind, int corners, int startHead, int endHead, double opacity = 1.0,
+                                int pathMode = static_cast<int>(PathMode::Curved)) {
     auto s = Shape::makeLinear(ShapeKind::Arrow, {{0, 0}, {10, 10}}, Color(0xff0000ffU), ShapeStyle{});
     ObjectOutputStream out(new BinObjectEncoding);
     s->serialize(out);
@@ -226,6 +227,7 @@ std::string corruptedShapeBytes(int kind, int corners, int startHead, int endHea
     put(bytes.size() - labelFlag - 34, corners);
     put(bytes.size() - labelFlag - 28, startHead);
     put(bytes.size() - labelFlag - 22, endHead);
+    put(bytes.size() - labelFlag - 16, pathMode);
     std::memcpy(&bytes[bytes.size() - labelFlag - 10], &opacity, sizeof(double));
     return bytes;
 }
@@ -254,11 +256,15 @@ TEST(Shape, ReadSerializedRejectsAnInvalidKind) {
 }
 
 TEST(Shape, ReadSerializedFallsBackToDefaultsForInvalidLookValues) {
-    auto r = readBytes(corruptedShapeBytes(static_cast<int>(ShapeKind::Arrow), 7, -3, 1000));
+    auto r = readBytes(corruptedShapeBytes(static_cast<int>(ShapeKind::Arrow), 7, -3, 1000, 1.0, 42));
     EXPECT_EQ(r->getKind(), ShapeKind::Arrow);
     EXPECT_EQ(r->getStyle().corners, ShapeStyle().corners);
     EXPECT_EQ(r->getStyle().startHead, ArrowHead::None);
     EXPECT_EQ(r->getStyle().endHead, ArrowHead::None);
+    EXPECT_EQ(r->getStyle().pathMode, ShapeStyle().pathMode);
+
+    auto neg = readBytes(corruptedShapeBytes(static_cast<int>(ShapeKind::Arrow), 0, 0, 0, 1.0, -5));
+    EXPECT_EQ(neg->getStyle().pathMode, ShapeStyle().pathMode);
 }
 
 TEST(Shape, SerializedOpacityRoundTrips) {

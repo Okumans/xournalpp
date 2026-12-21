@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstddef>
 #include <fstream>
 #include <memory>
@@ -19,12 +20,14 @@
 #include "model/Shape.h"
 #include "model/ShapeBinding.h"
 #include "model/ShapeFlatten.h"
+#include "model/ShapeLabelLayout.h"
 #include "model/Stroke.h"
 #include "model/Text.h"
 #include "model/TextAlignment.h"
 #include "model/XojPage.h"
 #include "util/Color.h"
 #include "util/PathUtil.h"
+#include "util/Rectangle.h"
 
 #include "filesystem.h"
 
@@ -388,4 +391,164 @@ TEST(LegacyExport, LabelsAreWrittenAsTextByBothLegacyFormats) {
         EXPECT_EQ(count(xml, "<text "), 2U);
         EXPECT_NE(xml.find(">alpha beta</text>"), std::string::npos) << xml;
     }
+}
+
+namespace {
+xoj::util::Rectangle<double> labelHoleOf(const Shape& shape) {
+    const auto& box = shape.getLabel()->getBoundingBox();
+    return {box.x - xoj::shape::LINEAR_LABEL_GAP, box.y - xoj::shape::LINEAR_LABEL_GAP,
+            box.width + 2 * xoj::shape::LINEAR_LABEL_GAP, box.height + 2 * xoj::shape::LINEAR_LABEL_GAP};
+}
+
+/// Returns true if the open segment (a, b) intersects the strict interior of `hole`
+bool segmentCrossesStrictInterior(P a, P b, const xoj::util::Rectangle<double>& hole) {
+    const double dx = b.x - a.x;
+    const double dy = b.y - a.y;
+    const double p[4] = {-dx, dx, -dy, dy};
+    const double q[4] = {a.x - hole.x, hole.x + hole.width - a.x, a.y - hole.y, hole.y + hole.height - a.y};
+    double tEnter = 0.0;
+    double tExit = 1.0;
+    for (int i = 0; i < 4; ++i) {
+        if (p[i] == 0.0) {
+            if (q[i] <= 0.0) {
+                return false;
+            }
+        } else {
+            const double t = q[i] / p[i];
+            if (p[i] < 0.0) {
+                tEnter = std::max(tEnter, t);
+            } else {
+                tExit = std::min(tExit, t);
+            }
+        }
+    }
+    return tExit - tEnter > 1e-6;
+}
+}  // namespace
+
+TEST(LegacyExport, StraightLabelledArrowClipsBodyAroundLabelHole) {
+    ShapeStyle st;
+    st.startHead = ArrowHead::Arrow;
+    st.endHead = ArrowHead::Arrow;
+    st.width = 2.0;
+    LineStyle dashed;
+    dashed.setDashes({6.0, 3.0});
+    st.lineStyle = dashed;
+    auto shape = Shape::makeLinear(ShapeKind::Arrow, {{0, 100}, {300, 100}}, Color(0x00ff00U), st);
+    shape->setTimestamp(4242);
+    shape->setAudioFilename("note.m4a");
+    shape->setLabel(makeLabel("mid"));
+
+    const auto hole = labelHoleOf(*shape);
+    const auto els = xoj::shape::flattenToElements(*shape);
+    // 2 clipped body strokes + 2 unclipped arrow heads + 1 label text
+    ASSERT_EQ(els.size(), 5U);
+    ASSERT_EQ(els[4]->getType(), ELEMENT_TEXT);
+
+    const Stroke* leftBody = asStroke(els[0]);
+    const Stroke* rightBody = asStroke(els[1]);
+    ASSERT_NE(leftBody, nullptr);
+    ASSERT_NE(rightBody, nullptr);
+    EXPECT_TRUE(leftBody->getLineStyle().hasDashes());
+    EXPECT_TRUE(rightBody->getLineStyle().hasDashes());
+    EXPECT_DOUBLE_EQ(leftBody->getWidth(), 2.0);
+    EXPECT_DOUBLE_EQ(rightBody->getWidth(), 2.0);
+    EXPECT_EQ(leftBody->getColor(), Color(0x00ff00U));
+    EXPECT_EQ(rightBody->getColor(), Color(0x00ff00U));
+
+    EXPECT_NEAR(leftBody->getPoint(0).x, 0.0, 0.01);
+    EXPECT_NEAR(leftBody->getPointVector().back().x, hole.x, 0.01);
+    EXPECT_NEAR(rightBody->getPoint(0).x, hole.x + hole.width, 0.01);
+    EXPECT_NEAR(rightBody->getPointVector().back().x, 300.0, 0.01);
+
+    for (const Stroke* body: {leftBody, rightBody}) {
+        const auto& pts = body->getPointVector();
+        for (size_t i = 1; i < pts.size(); ++i) {
+            EXPECT_FALSE(segmentCrossesStrictInterior({pts[i - 1].x, pts[i - 1].y}, {pts[i].x, pts[i].y}, hole));
+        }
+    }
+
+    // Heads remain solid and intact
+    const Stroke* startHead = asStroke(els[2]);
+    const Stroke* endHead = asStroke(els[3]);
+    ASSERT_NE(startHead, nullptr);
+    ASSERT_NE(endHead, nullptr);
+    EXPECT_FALSE(startHead->getLineStyle().hasDashes());
+    EXPECT_FALSE(endHead->getLineStyle().hasDashes());
+    EXPECT_EQ(startHead->getPointVector().size(), 3U);
+    EXPECT_EQ(endHead->getPointVector().size(), 3U);
+
+    // Audio metadata preserved on first emitted stroke
+    EXPECT_EQ(leftBody->getTimestamp(), 4242U);
+    EXPECT_EQ(leftBody->getAudioFilename(), "note.m4a");
+    EXPECT_EQ(rightBody->getTimestamp(), 0U);
+    EXPECT_TRUE(rightBody->getAudioFilename().empty());
+}
+
+TEST(LegacyExport, CurvedLabelledArrowClipsBodyAroundLabelHole) {
+    ShapeStyle st;
+    st.endHead = ArrowHead::Arrow;
+    st.pathMode = PathMode::Curved;
+    st.width = 2.0;
+    auto shape = Shape::makeLinear(ShapeKind::Arrow, {{0, 120}, {150, 20}, {300, 120}}, Color(0x0000ffU), st);
+    shape->setLabel(makeLabel("curve"));
+
+    const auto hole = labelHoleOf(*shape);
+    const auto els = xoj::shape::flattenToElements(*shape);
+    // 2 multi-point curved body strokes + 1 head + 1 label text
+    ASSERT_EQ(els.size(), 4U);
+    ASSERT_EQ(els[3]->getType(), ELEMENT_TEXT);
+
+    const Stroke* firstBody = asStroke(els[0]);
+    const Stroke* secondBody = asStroke(els[1]);
+    ASSERT_NE(firstBody, nullptr);
+    ASSERT_NE(secondBody, nullptr);
+    EXPECT_GT(firstBody->getPointVector().size(), 2U);
+    EXPECT_GT(secondBody->getPointVector().size(), 2U);
+
+    for (const Stroke* body: {firstBody, secondBody}) {
+        const auto& pts = body->getPointVector();
+        for (size_t i = 1; i < pts.size(); ++i) {
+            EXPECT_FALSE(segmentCrossesStrictInterior({pts[i - 1].x, pts[i - 1].y}, {pts[i].x, pts[i].y}, hole));
+        }
+    }
+    EXPECT_EQ(asStroke(els[2])->getPointVector().size(), 3U);
+}
+
+TEST(LegacyExport, UnlabelledLinearAndClosedLabelledShapesUnchanged) {
+    auto unlabelled = arrow();
+    const auto unlabelledEls = xoj::shape::flattenToElements(*unlabelled);
+    ASSERT_EQ(unlabelledEls.size(), 2U);
+    EXPECT_EQ(unlabelledEls[0]->getType(), ELEMENT_STROKE);
+    EXPECT_EQ(unlabelledEls[1]->getType(), ELEMENT_STROKE);
+
+    auto closed = rectangle(Color(0x80, 0xff, 0x00, 0x40));
+    closed->setLabel(makeLabel("box"));
+    const auto closedEls = xoj::shape::flattenToElements(*closed);
+    ASSERT_EQ(closedEls.size(), 3U);
+    EXPECT_EQ(closedEls[0]->getType(), ELEMENT_STROKE);
+    EXPECT_EQ(closedEls[1]->getType(), ELEMENT_STROKE);
+    EXPECT_EQ(closedEls[2]->getType(), ELEMENT_TEXT);
+}
+
+TEST(LegacyExport, ArrowCompletelyCoveredByLabelHoleEmitsHeadsAndLabelOnly) {
+    ShapeStyle st;
+    st.startHead = ArrowHead::Arrow;
+    st.endHead = ArrowHead::Arrow;
+    auto shape = Shape::makeLinear(ShapeKind::Arrow, {{100, 100}, {108, 100}}, Color(0xff0000U), st);
+    shape->setTimestamp(99);
+    shape->setAudioFilename("short.m4a");
+    shape->setLabel(makeLabel("very wide label covering the arrow"));
+
+    const auto els = xoj::shape::flattenToElements(*shape);
+    // 0 body strokes + 2 unclipped heads + 1 label text
+    ASSERT_EQ(els.size(), 3U);
+    ASSERT_EQ(els[0]->getType(), ELEMENT_STROKE);
+    ASSERT_EQ(els[1]->getType(), ELEMENT_STROKE);
+    ASSERT_EQ(els[2]->getType(), ELEMENT_TEXT);
+
+    const Stroke* firstHead = asStroke(els[0]);
+    EXPECT_FALSE(firstHead->getPointVector().empty());
+    EXPECT_EQ(firstHead->getTimestamp(), 99U);
+    EXPECT_EQ(firstHead->getAudioFilename(), "short.m4a");
 }

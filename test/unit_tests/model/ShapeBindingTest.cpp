@@ -251,3 +251,20 @@ TEST(ShapeBinding, SelfBoundThreePointAimsFromNeighbours) {
     // Rerouting again is a no-op
     EXPECT_FALSE(reroute(*loop, targets));
 }
+
+TEST(ShapeBinding, SelfBoundFourPointAimsIndependentlyFromNeighbours) {
+    auto target = closed(ShapeKind::Rectangle, {100, 100}, 60, 40, 0, 2.0);
+    auto loop = arrowBetween({{0, 0}, {40, 220}, {180, 240}, {200, 200}}, target->getId(), target->getId());
+    OneTarget targets(target.get());
+    EXPECT_TRUE(reroute(*loop, targets));
+    EXPECT_EQ(loop->getPoints()[1], P(40, 220));
+    EXPECT_EQ(loop->getPoints()[2], P(180, 240));
+    const double gap = BINDING_GAP + 1.0;
+    EXPECT_NEAR(distanceToOutline(*target->getOutline(), loop->getPoints()[0]), gap, TOL);
+    EXPECT_NEAR(distanceToOutline(*target->getOutline(), loop->getPoints()[3]), gap, TOL);
+    EXPECT_NEAR(lineDistance(loop->getPoints()[0], {40, 220}, target->getFrame().centre), 0.0, TOL);
+    EXPECT_NEAR(lineDistance(loop->getPoints()[3], {180, 240}, target->getFrame().centre), 0.0, TOL);
+    EXPECT_GT(lineDistance(loop->getPoints()[0], {180, 240}, target->getFrame().centre), 1.0);
+    EXPECT_GT(lineDistance(loop->getPoints()[3], {40, 220}, target->getFrame().centre), 1.0);
+    EXPECT_FALSE(reroute(*loop, targets));
+}
