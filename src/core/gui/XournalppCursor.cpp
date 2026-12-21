@@ -16,6 +16,7 @@
 #include "control/zoom/ZoomControl.h"        // for ZoomControl
 #include "gui/EraserCursor.h"
 #include "gui/MainWindow.h"         // for MainWindow
+#include "gui/PenCursor.h"          // for PenCursorImage, createPenCursorImage
 #include "gui/ResizeCursorAxis.h"   // for nearestResizeAxis
 #include "util/Color.h"             // for argb_to_GdkRGBA, rgb_to_...
 #include "util/GtkUtil.h"           // for cairoSurfaceToGdkTexture
@@ -149,7 +150,8 @@ void XournalppCursor::setMouseDown(bool mouseDown) {
 
     // Not always an update is needed
     if (selectionType != CURSOR_SELECTION_NONE || temporaryHand || type == TOOL_HAND || type == TOOL_VERTICAL_SPACE ||
-        type == TOOL_ERASER) {
+        type == TOOL_ERASER || type == TOOL_PEN || type == TOOL_HIGHLIGHTER || type == TOOL_LASER_POINTER_PEN ||
+        type == TOOL_LASER_POINTER_HIGHLIGHTER) {
         updateCursor();
     }
 }
@@ -306,16 +308,11 @@ void XournalppCursor::updateCursor() {
             setCursor(CRSR_DEFAULT);
         } else if (type == TOOL_PEN || type == TOOL_HIGHLIGHTER || type == TOOL_LASER_POINTER_PEN ||
                    type == TOOL_LASER_POINTER_HIGHLIGHTER) {
-            if (this->inputDevice == INPUT_DEVICE_MOUSE && !this->mouseDown) {
-                // mouse and not pressed
-                setCursor(CRSR_ARROW);
-            } else {
-                if (type == TOOL_PEN || type == TOOL_LASER_POINTER_PEN) {
-                    cursor = getPenCursor();
-                } else  // must be:  if (type == TOOL_HIGHLIGHTER || type == TOOL_LASER_POINTER_HIGHLIGHTER)
-                {
-                    cursor = getHighlighterCursor();
-                }
+            if (type == TOOL_PEN || type == TOOL_LASER_POINTER_PEN) {
+                cursor = getPenCursor();
+            } else  // must be:  if (type == TOOL_HIGHLIGHTER || type == TOOL_LASER_POINTER_HIGHLIGHTER)
+            {
+                cursor = getHighlighterCursor();
             }
         } else if (type == TOOL_ERASER) {
             EraserVisibility visibility = control->getSettings()->getEraserVisibility();
@@ -398,7 +395,7 @@ auto XournalppCursor::getEraserCursor() -> GdkCursor* {
             xoj::gui::eraserCursorFootprint(handler->getThickness(), control->getZoomControl()->getZoom(), mode);
     // gdk_cursor_new_from_texture treats the texture pixel dimensions as logical cursor size at scale 1.
     constexpr int scale = 1;
-    const gulong flavour = static_cast<gulong>(64 * footprint) * 16 + static_cast<gulong>(mode) * 4 + scale;
+    const uint64_t flavour = static_cast<uint64_t>(64 * footprint) * 16 + static_cast<uint64_t>(mode) * 4 + scale;
     if (CRSR_ERASER == currentCursor && flavour == currentCursorFlavour) {
         return nullptr;
     }
@@ -416,8 +413,26 @@ auto XournalppCursor::getEraserCursor() -> GdkCursor* {
 }
 
 
+bool XournalppCursor::applyStylusNoneOrArrowCursor() {
+    const auto cursorType = control->getSettings()->getStylusCursorType();
+    if (cursorType == STYLUS_CURSOR_NONE && !control->getSettings()->isHighlightPosition()) {
+        // Mouse users should not lose their pointer when stylus cursor is set to None.
+        setCursor(this->inputDevice == INPUT_DEVICE_MOUSE ? CRSR_ARROW : CRSR_BLANK_CURSOR);
+        return true;
+    }
+    if (cursorType == STYLUS_CURSOR_ARROW) {
+        setCursor(CRSR_ARROW);
+        return true;
+    }
+    return false;
+}
+
+
 auto XournalppCursor::getHighlighterCursor() -> GdkCursor* {
-    if (this->drawDirActive) {
+    if (applyStylusNoneOrArrowCursor()) {
+        return nullptr;
+    }
+    if (control->getSettings()->getStylusCursorType() != STYLUS_CURSOR_NONE && this->drawDirActive) {
         return createCustomDrawDirCursor(48, this->drawDirShift, this->drawDirCtrl);
     }
 
@@ -426,16 +441,10 @@ auto XournalppCursor::getHighlighterCursor() -> GdkCursor* {
 
 
 auto XournalppCursor::getPenCursor() -> GdkCursor* {
-    if ((control->getSettings()->getStylusCursorType() == STYLUS_CURSOR_NONE) &&
-        !control->getSettings()->isHighlightPosition()) {
-        setCursor(CRSR_BLANK_CURSOR);
+    if (applyStylusNoneOrArrowCursor()) {
         return nullptr;
     }
-    if (control->getSettings()->getStylusCursorType() == STYLUS_CURSOR_ARROW) {
-        setCursor(CRSR_ARROW);
-        return nullptr;
-    }
-    if ((control->getSettings()->getStylusCursorType() != STYLUS_CURSOR_NONE) && this->drawDirActive) {
+    if (control->getSettings()->getStylusCursorType() != STYLUS_CURSOR_NONE && this->drawDirActive) {
         return createCustomDrawDirCursor(48, this->drawDirShift, this->drawDirCtrl);
     }
 
@@ -444,21 +453,24 @@ auto XournalppCursor::getPenCursor() -> GdkCursor* {
 
 auto XournalppCursor::createHighlighterOrPenCursor(double alpha) -> GdkCursor* {
     auto irgb = control->getToolHandler()->getColor();
-    if (const auto& params = control->getSettings()->getRecolorParameters(); params.recolorizeMainView) {
+    auto* settings = control->getSettings();
+    if (const auto& params = settings->getRecolorParameters(); params.recolorizeMainView) {
         irgb = params.recolor.convertColor(irgb);
     }
-    auto drgb = Util::rgb_to_GdkRGBA(irgb);
-    auto cursorType = control->getSettings()->getStylusCursorType();
+    auto cursorType = settings->getStylusCursorType();
     auto cursor = (cursorType == STYLUS_CURSOR_NONE) ? CRSR_BLANK_CURSOR : CRSR_PENORHIGHLIGHTER;
-    bool bright = control->getSettings()->isHighlightPosition();
-    double cursorSize = std::min(90., control->getToolHandler()->getThickness() * control->getZoomControl()->getZoom());
-    int height = ceil_cast<int>(cursorSize);
-    int width = height;
+    bool bright = settings->isHighlightPosition();
+    bool isMouse = (this->inputDevice == INPUT_DEVICE_MOUSE);
+    double cursorSize = xoj::gui::penCursorDiameter(control->getToolHandler()->getThickness(),
+                                                    control->getZoomControl()->getZoom());
 
-    // create a hash of variables so we notice if one changes despite being the same cursor type:
-    gulong flavour = (cursorType == STYLUS_CURSOR_DOT ? 1U : 0U) | (cursorType == STYLUS_CURSOR_BIG ? 2U : 0U) |
-                     (bright ? 4U : 0U) | static_cast<gulong>(64 * alpha) << 3U |
-                     static_cast<gulong>(cursorSize) << 10U | static_cast<gulong>(uint32_t(irgb)) << 15U;
+    // Hash of cursor appearance so changes in color, thickness, zoom, alpha, mode, or device invalidate the cache.
+    const uint64_t flavour = (cursorType == STYLUS_CURSOR_DOT ? UINT64_C(1) : UINT64_C(0)) |
+                             (cursorType == STYLUS_CURSOR_BIG ? UINT64_C(2) : UINT64_C(0)) |
+                             (bright ? UINT64_C(4) : UINT64_C(0)) | (isMouse ? UINT64_C(8) : UINT64_C(0)) |
+                             (static_cast<uint64_t>(std::lround(64.0 * alpha)) << 4U) |
+                             (static_cast<uint64_t>(std::lround(cursorSize * 4.0)) << 12U) |
+                             (static_cast<uint64_t>(uint32_t(irgb) & 0xFFFFFFU) << 22U);
 
     if ((cursor == this->currentCursor) && (flavour == this->currentCursorFlavour)) {
         return nullptr;
@@ -466,70 +478,26 @@ auto XournalppCursor::createHighlighterOrPenCursor(double alpha) -> GdkCursor* {
     this->currentCursor = cursor;
     this->currentCursorFlavour = flavour;
 
-    if ((cursorType == STYLUS_CURSOR_BIG) || bright) {
-        height = width = 90;
-    }
+    xoj::gui::PenCursorParams params;
+    params.thickness = control->getToolHandler()->getThickness();
+    params.zoom = control->getZoomControl()->getZoom();
+    params.alpha = alpha;
+    params.colorRgb = uint32_t(irgb);
+    params.cursorType = cursorType;
+    params.highlightPosition = bright;
+    params.highlightColorArgb = uint32_t(settings->getCursorHighlightColor());
+    params.highlightRadius = settings->getCursorHighlightRadius();
+    params.highlightBorderColorArgb = uint32_t(settings->getCursorHighlightBorderColor());
+    params.highlightBorderWidth = settings->getCursorHighlightBorderWidth();
+    params.scale = 1;
 
-    // We change the drawing method, now the center with the colored dot of the pen
-    // is at the center of the cairo surface, and when we load the cursor, we load it
-    // with the relative offset
-    int centerX = width / 2;
-    int centerY = height / 2;
-    cairo_surface_t* crCursor = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
-    cairo_t* cr = cairo_create(crCursor);
-
-    if (cursorType == STYLUS_CURSOR_BIG) {
-        // When using highlighter, paint the icon with the current color
-        if (alpha != 1.0) {
-            gdk_cairo_set_source_rgba(cr, &drgb);
-        } else {
-            cairo_set_source_rgb(cr, 1, 1, 1);
-        }
-        cairo_set_line_width(cr, 1.2);
-
-        // Starting point
-        cairo_move_to(cr, centerX + 2, centerY);
-        // Pencil cursor
-        cairo_line_to(cr, centerX + 2, centerY - 4);
-        cairo_line_to(cr, centerX + 15, centerY - 17.5);
-        cairo_line_to(cr, centerX + 19, centerY - 14);
-        cairo_line_to(cr, centerX + 6, centerY);
-
-        cairo_close_path(cr);
-        cairo_fill_preserve(cr);
-        cairo_set_source_rgb(cr, 0, 0, 0);
-        cairo_stroke(cr);
-
-        cairo_fill_preserve(cr);
-    }
-
-    if (bright) {
-        // Highlight cursor with a circle
-        auto&& color = Util::argb_to_GdkRGBA(control->getSettings()->getCursorHighlightColor());
-        gdk_cairo_set_source_rgba(cr, &color);
-        cairo_arc(cr, centerX, centerY, control->getSettings()->getCursorHighlightRadius(), 0, 2 * M_PI);
-        cairo_fill_preserve(cr);
-        auto&& borderColor = Util::argb_to_GdkRGBA(control->getSettings()->getCursorHighlightBorderColor());
-        gdk_cairo_set_source_rgba(cr, &borderColor);
-        cairo_set_line_width(cr, control->getSettings()->getCursorHighlightBorderWidth());
-        cairo_stroke(cr);
-    }
-
-    if (cursorType != STYLUS_CURSOR_NONE) {
-        auto drgbCopy = drgb;
-        drgbCopy.alpha = alpha;
-        gdk_cairo_set_source_rgba(cr, &drgbCopy);
-        cairo_arc(cr, centerX, centerY, cursorSize / 2., 0, 2. * M_PI);
-        cairo_fill(cr);
-    }
-
-    cairo_destroy(cr);
-    auto texture = xoj::util::gtk::cairoSurfaceToGdkTexture(crCursor);
-    cairo_surface_destroy(crCursor);
+    auto image = xoj::gui::createPenCursorImage(params);
+    auto texture = xoj::util::gtk::cairoSurfaceToGdkTexture(image.surface.get());
     if (!texture) {
         return nullptr;
     }
-    return gdk_cursor_new_from_texture(texture.get(), centerX, centerY, nullptr);
+    const int hotspot = round_cast<int>(image.hotspot);
+    return gdk_cursor_new_from_texture(texture.get(), hotspot, hotspot, nullptr);
 }
 
 
@@ -582,8 +550,8 @@ auto XournalppCursor::createCustomDrawDirCursor(int size, bool shift, bool ctrl)
     bool bright = control->getSettings()->isHighlightPosition();
 
     guint newCursorID = CRSR_DRAWDIRNONE + (shift ? 1 : 0) + (ctrl ? 2 : 0);
-    gulong flavour =
-            (big ? 1 : 0) | (bright ? 2 : 0) | static_cast<gulong>(size) << 2;  // hash of variables for comparison only
+    const uint64_t flavour = (big ? UINT64_C(1) : UINT64_C(0)) | (bright ? UINT64_C(2) : UINT64_C(0)) |
+                             (static_cast<uint64_t>(size) << 2U);  // hash of variables for comparison only
 
     if (newCursorID == this->currentCursor && flavour == this->currentCursorFlavour) {
         return nullptr;
