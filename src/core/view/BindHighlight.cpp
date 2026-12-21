@@ -80,9 +80,8 @@ xoj::shape::OutlinePath expandOutline(const xoj::shape::OutlinePath& src, double
 }
 }  // namespace
 
-BindHighlight BindHighlight::fromCandidate(const Shape& target, P landing) {
+BindHighlight BindHighlight::outlineOnly(const Shape& target) {
     BindHighlight h;
-    h.landing = landing;
     const auto outlinePtr = target.getOutline();
     if (!outlinePtr->empty() && outlinePtr->front().pts.size() >= 3) {
         const double gap = xoj::shape::BINDING_GAP + target.getStyle().width / 2.0;
@@ -91,14 +90,22 @@ BindHighlight BindHighlight::fromCandidate(const Shape& target, P landing) {
     return h;
 }
 
+BindHighlight BindHighlight::fromCandidate(const Shape& target, P landing) {
+    BindHighlight h = outlineOnly(target);
+    h.landing = landing;
+    return h;
+}
+
 Range BindHighlight::bounds(double zoom) const {
     const double z = zoom > 0.0 ? zoom : 1.0;
-    const double pad = std::max(STROKE_WIDTH_PX, DOT_RADIUS_PX * 2.0) / z + 1.0;
+    const double pad = (landing ? std::max(STROKE_WIDTH_PX, DOT_RADIUS_PX * 2.0) : STROKE_WIDTH_PX) / z + 1.0;
     Range rg;
     for (const P& p: outline.pts) {
         rg.addPoint(p.x, p.y);
     }
-    rg.addPoint(landing.x, landing.y);
+    if (landing) {
+        rg.addPoint(landing->x, landing->y);
+    }
     if (rg.isValid()) {
         rg.addPadding(pad);
     }
@@ -124,10 +131,12 @@ void paintBindHighlight(cairo_t* cr, const BindHighlight& h, double zoom, Color 
         cairo_stroke(cr);
     }
 
-    cairo_new_path(cr);
-    cairo_arc(cr, h.landing.x, h.landing.y, DOT_RADIUS_PX / z, 0.0, 2.0 * std::numbers::pi);
-    Util::cairo_set_source_rgbi(cr, color, 1.0);
-    cairo_fill(cr);
+    if (h.landing) {
+        cairo_new_path(cr);
+        cairo_arc(cr, h.landing->x, h.landing->y, DOT_RADIUS_PX / z, 0.0, 2.0 * std::numbers::pi);
+        Util::cairo_set_source_rgbi(cr, color, 1.0);
+        cairo_fill(cr);
+    }
 
     cairo_restore(cr);
 }

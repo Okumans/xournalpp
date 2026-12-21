@@ -23,6 +23,7 @@
 #include <gdk/gdk.h>  // for GdkEventKey, GdkRGBA, GdkRectangle
 #include <gtk/gtk.h>  // for GtkWidget
 
+#include "control/ShapeToolKind.h"
 #include "control/ToolEnums.h"
 #include "gui/inputdevices/DeviceId.h"
 #include "gui/inputdevices/InputEvents.h"
@@ -34,6 +35,7 @@
 #include "util/Util.h"                // for npos
 #include "util/raii/CairoWrappers.h"  // for CairoSurfaceSPtr
 #include "util/raii/GObjectSPtr.h"    // for GObjectSPtr
+#include "view/BindHighlight.h"       // for BindHighlight
 #include "view/Mask.h"                // for Mask
 #include "view/Repaintable.h"         // for Repaintable
 
@@ -217,6 +219,7 @@ public:  // event handler
     void updateHover(const PositionInputData& pos);
     void clearHover(bool releasePdf = false);
     bool isConnectingTap() const;
+    const std::optional<xoj::view::BindHighlight>& getHoverBindHighlight() const { return hoverBindHighlight; }
 
 private:
     /// Double-click with a select tool off the selection: activates the topmost element under (x, y)
@@ -387,12 +390,15 @@ private:
 
     DeviceId currentSequenceDeviceId;
     std::optional<xoj::util::Rectangle<double>> hoverBounds;
+    std::optional<ShapeId> hoverBindTargetId;
+    std::optional<xoj::view::BindHighlight> hoverBindHighlight;
     struct HoverSampleCache {
         double x = 0.0;
         double y = 0.0;
         double zoom = 0.0;
         ToolType toolType = TOOL_NONE;
         EraserType eraserType = ERASER_TYPE_NONE;
+        ShapeToolKind shapeKind = ShapeToolKind::Rectangle;
         bool controlDown = false;
         bool hasTextEditor = false;
         bool hasSelection = false;

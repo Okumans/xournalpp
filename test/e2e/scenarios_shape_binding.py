@@ -149,3 +149,42 @@ def line_binds_too(t: T) -> None:
             f"start={line.attrs.get('start')} expected={box_a.id}")
     t.check(line.attrs.get("end") == box_b.id, "line end bound to box B",
             f"end={line.attrs.get('end')} expected={box_b.id}")
+
+
+@scenario("shape.bind_hover_highlight", "shapes")
+def bind_hover_highlight(t: T) -> None:
+    t.start()
+    shape_tool(t, "rectangle")
+    t.draw([BOX_A[0], BOX_A[1]], step=5)
+    d: Doc = saved_doc(t)
+    closed = [s for s in d.shapes if s.kind == "rectangle"]
+    t.check(len(closed) == 1, "one rectangle drawn", str([fmt(s) for s in d.shapes]))
+    if len(closed) != 1:
+        return
+    box = closed[0]
+
+    shape_tool(t, "arrow")
+    # Park pointer far away first to capture a clean baseline frame
+    t.move(*t.pt(420, 320))
+    t.settle(timeout=2, quiet=0.15)
+    before = t.frame()
+
+    # Hover inside box A WITHOUT pressing
+    t.move(*t.pt(box.x, box.y))
+    t.settle(timeout=2, quiet=0.15)
+    t.snap("bind-hover-highlight")
+    hovered = t.frame()
+
+    top_x, top_y = t.pt(box.x, box.y - box.h / 2)
+    before_strip = region(before, top_x - 20, top_y - 12, top_x + 20, top_y + 2)
+    hovered_strip = region(hovered, top_x - 20, top_y - 12, top_x + 20, top_y + 2)
+    changed_hover = frame_diff(before_strip, hovered_strip)
+    t.check(changed_hover > 10, "hover highlight outline drawn around box", f"changed={changed_hover}")
+
+    # Move pointer away WITHOUT pressing and confirm highlight disappears
+    t.move(*t.pt(420, 320))
+    t.settle(timeout=2, quiet=0.15)
+    after = t.frame()
+    after_strip = region(after, top_x - 20, top_y - 12, top_x + 20, top_y + 2)
+    changed_after = frame_diff(before_strip, after_strip)
+    t.check(changed_after < 5, "hover highlight cleared after moving away", f"changed={changed_after}")

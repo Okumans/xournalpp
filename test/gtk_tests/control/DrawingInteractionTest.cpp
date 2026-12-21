@@ -599,6 +599,79 @@ TEST_F(DrawingInteractionTest, shapeToolSameTargetTwiceBindsOnce) {
     EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
 }
 
+TEST_F(DrawingInteractionTest, linearShapeToolHoverShowsOutlineOnlyBindHighlight) {
+    ShapeStyle style;
+    style.width = 2.0;
+    auto boxOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    page->getSelectedLayer()->addElement(std::move(boxOwned));
+
+    ShapeStyle ghostStyle;
+    ghostStyle.width = 2.0;
+    ghostStyle.opacity = 0.0;
+    auto ghostOwned = Shape::makeClosed(ShapeKind::Rectangle, {{300, 100}, 60, 40, 0}, Color(0xff000000U), ghostStyle);
+    page->getSelectedLayer()->addElement(std::move(ghostOwned));
+
+    auto* tools = control->getToolHandler();
+    auto* pageView = window->getXournal()->getViewFor(0);
+    control->selectTool(TOOL_SHAPE);
+    tools->setShapeKind(ShapeToolKind::Arrow);
+
+    // Hovering inside a bindable closed shape sets outline-only highlight (no landing dot)
+    pageView->updateHover(pos(100, 100));
+    ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
+    EXPECT_FALSE(pageView->getHoverBindHighlight()->landing.has_value());
+    EXPECT_GE(pageView->getHoverBindHighlight()->outline.pts.size(), 3U);
+
+    // Hovering slightly outside within snap distance also highlights it (left edge is at x=70)
+    pageView->updateHover(pos(65, 100));
+    ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
+    EXPECT_FALSE(pageView->getHoverBindHighlight()->landing.has_value());
+
+    // Line tool also highlights on hover
+    tools->setShapeKind(ShapeToolKind::Line);
+    pageView->updateHover(pos(100, 100));
+    ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
+    EXPECT_FALSE(pageView->getHoverBindHighlight()->landing.has_value());
+
+    // Double arrow tool also highlights on hover
+    tools->setShapeKind(ShapeToolKind::DoubleArrow);
+    pageView->updateHover(pos(100, 100));
+    ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
+    EXPECT_FALSE(pageView->getHoverBindHighlight()->landing.has_value());
+
+    // Moving away clears it
+    pageView->updateHover(pos(200, 260));
+    EXPECT_FALSE(pageView->getHoverBindHighlight().has_value());
+
+    // Hovering an opacity-0 shape does not highlight
+    pageView->updateHover(pos(300, 100));
+    EXPECT_FALSE(pageView->getHoverBindHighlight().has_value());
+
+    // Holding Ctrl clears it
+    pageView->updateHover(pos(100, 100));
+    ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
+    pageView->updateHover(pos(100, 100, GDK_CONTROL_MASK));
+    EXPECT_FALSE(pageView->getHoverBindHighlight().has_value());
+
+    // Switching to a closed shape kind (Rectangle) clears it
+    pageView->updateHover(pos(100, 100));
+    ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
+    tools->setShapeKind(ShapeToolKind::Rectangle);
+    pageView->updateHover(pos(100, 100));
+    EXPECT_FALSE(pageView->getHoverBindHighlight().has_value());
+
+    // Starting a press clears hover highlight so drag preview takes over cleanly
+    tools->setShapeKind(ShapeToolKind::Arrow);
+    pageView->updateHover(pos(100, 100));
+    ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
+    auto* display = gtk_widget_get_display(window->getXournal()->getWidget());
+    auto press = pos(100, 100);
+    press.deviceId = DeviceId(gdk_seat_get_pointer(gdk_display_get_default_seat(display)));
+    pageView->onButtonPressEvent(press);
+    EXPECT_FALSE(pageView->getHoverBindHighlight().has_value());
+    pageView->onButtonReleaseEvent(press);
+}
+
 TEST_F(DrawingInteractionTest, shapeToolTinyDragInsideClosedShapeInsertsNothing) {
     ShapeStyle style;
     style.width = 2.0;

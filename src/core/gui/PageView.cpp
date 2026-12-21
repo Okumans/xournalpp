@@ -33,6 +33,7 @@
 #include "control/Tool.h"                             // for Tool
 #include "control/ToolEnums.h"                        // for DRAWING_TYPE_SPLINE
 #include "control/ToolHandler.h"                      // for ToolHandler
+#include "control/interaction/BindCandidate.h"        // for findBindCandidate
 #include "control/interaction/ElementInteraction.h"   // for interactionFor, ActivateContext
 #include "control/interaction/PickAt.h"               // for pickAt, pickLayers
 #include "control/jobs/XournalScheduler.h"            // for XournalScheduler
@@ -1051,6 +1052,16 @@ void XojPageView::clearHover(bool releasePdf) {
         dirty.addPadding(3 / getZoom());
         flagDirtyRegion(dirty);
     }
+    if (hoverBindHighlight) {
+        auto bounds = hoverBindHighlight->bounds(getZoom());
+        hoverBindHighlight.reset();
+        hoverBindTargetId.reset();
+        if (bounds.isValid()) {
+            flagDirtyRegion(bounds);
+        }
+    } else {
+        hoverBindTargetId.reset();
+    }
     hoverPdfText = false;
     xournal->getCursor()->setSmartSelectText(false);
 }
@@ -1063,6 +1074,7 @@ void XojPageView::updateHover(const PositionInputData& pos) {
                                   zoom,
                                   tools->getToolType(),
                                   tools->getEraserType(),
+                                  tools->getShapeKind(),
                                   pos.isControlDown(),
                                   this->textEditor != nullptr,
                                   this->xournal->getSelection() != nullptr,
@@ -1070,6 +1082,7 @@ void XojPageView::updateHover(const PositionInputData& pos) {
                                   this->page->getPdfPageNr()};
     if (this->lastHoverSample && this->lastHoverSample->zoom == sample.zoom &&
         this->lastHoverSample->toolType == sample.toolType && this->lastHoverSample->eraserType == sample.eraserType &&
+        this->lastHoverSample->shapeKind == sample.shapeKind &&
         this->lastHoverSample->controlDown == sample.controlDown &&
         this->lastHoverSample->hasTextEditor == sample.hasTextEditor &&
         this->lastHoverSample->hasSelection == sample.hasSelection &&
@@ -1085,6 +1098,51 @@ void XojPageView::updateHover(const PositionInputData& pos) {
     updatePdfLinkHover(pos);
     const bool smart = tools->getToolType() == TOOL_SMART_SELECT;
     const bool deleting = tools->getToolType() == TOOL_ERASER && tools->getEraserType() == ERASER_TYPE_DELETE_STROKE;
+    const bool linearShapeHover =
+            tools->getToolType() == TOOL_SHAPE && !isClosedKind(getShapeToolKindSpec(tools->getShapeKind()).shape);
+    if (linearShapeHover && !pos.isControlDown() && !textEditor && !currentSequenceDeviceId &&
+        !xournal->getSelection()) {
+        if (hoverBounds) {
+            auto bounds = *hoverBounds;
+            hoverBounds.reset();
+            Range dirty(bounds);
+            dirty.addPadding(3 / zoom);
+            flagDirtyRegion(dirty);
+        }
+        if (hoverPdfText) {
+            hoverPdfText = false;
+            xournal->getCursor()->setSmartSelectText(false);
+        }
+        const double x = pos.x / zoom;
+        const double y = pos.y / zoom;
+        std::optional<ShapeId> nextId;
+        std::optional<xoj::view::BindHighlight> nextHighlight;
+        if (const Layer* layer = page->getSelectedLayer()) {
+            std::shared_lock lock(*xournal->getControl()->getDocument());
+            if (auto cand = xoj::interaction::findBindCandidate(*layer, x, y, zoom, nullptr, 0, {x, y})) {
+                nextId = cand->target->getId();
+                nextHighlight = xoj::view::BindHighlight::outlineOnly(*cand->target);
+            }
+        }
+        if (nextId != hoverBindTargetId || (hoverBindHighlight.has_value() != nextHighlight.has_value()) ||
+            (hoverBindHighlight && nextHighlight && hoverBindHighlight->outline.pts != nextHighlight->outline.pts)) {
+            Range dirty;
+            if (hoverBindHighlight) {
+                dirty = hoverBindHighlight->bounds(zoom);
+            }
+            hoverBindTargetId = nextId;
+            hoverBindHighlight = std::move(nextHighlight);
+            if (hoverBindHighlight) {
+                const Range nextBounds = hoverBindHighlight->bounds(zoom);
+                dirty = dirty.isValid() ? dirty.unite(nextBounds) : nextBounds;
+            }
+            if (dirty.isValid()) {
+                flagDirtyRegion(dirty);
+            }
+        }
+        this->lastHoverSample = sample;
+        return;
+    }
     if ((!smart && !deleting) || textEditor || currentSequenceDeviceId || xournal->getSelection()) {
         clearHover();
         if (smart && textEditor) {
@@ -1092,6 +1150,16 @@ void XojPageView::updateHover(const PositionInputData& pos) {
         }
         this->lastHoverSample = sample;
         return;
+    }
+    if (hoverBindHighlight) {
+        auto bounds = hoverBindHighlight->bounds(zoom);
+        hoverBindHighlight.reset();
+        hoverBindTargetId.reset();
+        if (bounds.isValid()) {
+            flagDirtyRegion(bounds);
+        }
+    } else {
+        hoverBindTargetId.reset();
     }
     const double x = pos.x / zoom;
     const double y = pos.y / zoom;
@@ -1928,6 +1996,10 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
          (tools->getToolType() == TOOL_ERASER && tools->getEraserType() == ERASER_TYPE_DELETE_STROKE))) {
         paintHoverBounds(cr, zoom);
     }
+    if (hoverBindHighlight && !currentSequenceDeviceId && !xournal->getSelection() &&
+        tools->getToolType() == TOOL_SHAPE && !isClosedKind(getShapeToolKindSpec(tools->getShapeKind()).shape)) {
+        xoj::view::paintBindHighlight(cr, *hoverBindHighlight, zoom, settings->getCanvasColor(CanvasRole::BindTarget));
+    }
 
     if (pdfLinkHoverRect && !currentSequenceDeviceId) {
         paintPdfLinkHover(cr, zoom);
@@ -2135,6 +2207,26 @@ void XojPageView::emitHoverNodes(GtkSnapshot* snapshot, double posX, double posY
         paintHoverBounds(cr, zoom);
         cairo_destroy(cr);
         outRasterPixels += static_cast<gint64>(std::llround(rw * surfaceScale)) * std::llround(rh * surfaceScale);
+    }
+
+    if (hoverBindHighlight && !currentSequenceDeviceId && !xournal->getSelection() &&
+        tools->getToolType() == TOOL_SHAPE && !isClosedKind(getShapeToolKindSpec(tools->getShapeKind()).shape)) {
+        const Range b = hoverBindHighlight->bounds(zoom);
+        if (b.isValid()) {
+            const double rx = posX + std::floor(b.minX * zoom) - 1.0;
+            const double ry = posY + std::floor(b.minY * zoom) - 1.0;
+            const double rw = std::ceil(b.maxX * zoom) - std::floor(b.minX * zoom) + 2.0;
+            const double rh = std::ceil(b.maxY * zoom) - std::floor(b.minY * zoom) + 2.0;
+            const auto bounds = GRAPHENE_RECT_INIT(static_cast<float>(rx), static_cast<float>(ry),
+                                                   static_cast<float>(rw), static_cast<float>(rh));
+            auto* cr = gtk_snapshot_append_cairo(snapshot, &bounds);
+            cairo_translate(cr, posX, posY);
+            cairo_scale(cr, zoom, zoom);
+            xoj::view::paintBindHighlight(cr, *hoverBindHighlight, zoom,
+                                          settings->getCanvasColor(CanvasRole::BindTarget));
+            cairo_destroy(cr);
+            outRasterPixels += static_cast<gint64>(std::llround(rw * surfaceScale)) * std::llround(rh * surfaceScale);
+        }
     }
 
     if (pdfLinkHoverRect && !currentSequenceDeviceId) {

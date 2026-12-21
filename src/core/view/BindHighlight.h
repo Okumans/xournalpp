@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <optional>  // for optional
+
 #include <cairo.h>  // for cairo_t
 
 #include "model/ShapeGeometry.h"  // for OutlinePath
@@ -22,17 +24,20 @@ namespace xoj::view {
 /// Immutable snapshot of a binding candidate highlight so it is safe to hold across frames.
 struct BindHighlight {
     xoj::shape::OutlinePath outline;
-    xoj::util::Point<double> landing;
+    std::optional<xoj::util::Point<double>> landing;
 
     /// Builds a highlight around `target`'s outline expanded by BINDING_GAP + strokeWidth / 2, plus a dot at `landing`.
     static BindHighlight fromCandidate(const Shape& target, xoj::util::Point<double> landing);
 
-    /// Page-coordinate bounds covering both the expanded outline stroke and the landing dot at `zoom`.
+    /// Builds a highlight around `target`'s outline expanded by BINDING_GAP + strokeWidth / 2 with no landing dot.
+    static BindHighlight outlineOnly(const Shape& target);
+
+    /// Page-coordinate bounds covering the expanded outline stroke (and the landing dot, if present) at `zoom`.
     Range bounds(double zoom) const;
 };
 
-/// Draws the highlight in page coordinates. Line width (3 px) and dot diameter (6 px) are divided by `zoom` so they
-/// stay constant on screen at every zoom level.
+/// Draws the highlight in page coordinates. Line width (3 px) and optional dot diameter (6 px) are divided by `zoom`
+/// so they stay constant on screen at every zoom level.
 void paintBindHighlight(cairo_t* cr, const BindHighlight& h, double zoom, Color color);
 
 }  // namespace xoj::view
