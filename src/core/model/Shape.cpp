@@ -141,7 +141,6 @@ auto Shape::getGeometry() const -> ShapeGeometry {
 
 void Shape::setGeometry(const ShapeGeometry& g) {
     if (isClosed()) {
-        xoj_assert(isClosed());
         frame = g.frame;
         invalidate();
     } else {

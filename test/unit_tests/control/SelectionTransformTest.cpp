@@ -1,4 +1,5 @@
 #include <cmath>   // for abs, cos, sin
+#include <limits>  // for numeric_limits
 #include <memory>  // for make_unique, unique_ptr
 #include <vector>  // for vector
 
@@ -247,4 +248,108 @@ TEST(SelectionTransform, ClampStopsAtLabel) {
         EXPECT_TRUE(tight->labelFits(tight->scaledFrame(50, 90, 1.0, cBoth, 0.0)));
         EXPECT_FALSE(tight->labelFits(tight->scaledFrame(50, 90, 1.0, cBoth - 1e-3, 0.0)));
     }
+}
+
+TEST(SelectionTransform, IsIdentity) {
+    SelectionTransform t;
+    EXPECT_TRUE(t.isIdentity());
+
+    t.mx = 1.0;
+    EXPECT_FALSE(t.isIdentity());
+    t.mx = 0.0;
+    EXPECT_TRUE(t.isIdentity());
+
+    t.my = -0.5;
+    EXPECT_FALSE(t.isIdentity());
+    t.my = 0.0;
+
+    t.scale = true;
+    EXPECT_FALSE(t.isIdentity());
+    t.scale = false;
+
+    t.rotate = true;
+    EXPECT_FALSE(t.isIdentity());
+}
+
+TEST(SelectionTransform, RestoreLineWidth) {
+    SelectionTransform t;
+    t.scale = true;
+    t.sx0 = 100.0;
+    t.sy0 = 100.0;
+    t.fx = 2.0;
+    t.fy = 0.5;
+    t.restoreLineWidth = true;
+
+    auto referenceApply = [&](Element& e) { e.scale(t.sx0, t.sy0, t.fx, t.fy, 0, true); };
+
+    auto strokeA = std::make_unique<Stroke>();
+    strokeA->setWidth(3.0);
+    strokeA->addPoint(Point(100, 100));
+    strokeA->addPoint(Point(160, 140));
+    auto strokeB = strokeA->clone();
+    t.apply(*strokeA);
+    referenceApply(*strokeB);
+    EXPECT_NEAR(strokeA->getWidth(), static_cast<Stroke*>(strokeB.get())->getWidth(), 1e-9);
+    EXPECT_NEAR(strokeA->getWidth(), 3.0, 1e-9);
+
+    auto rectA = Shape::makeClosed(ShapeKind::Rectangle, {{150, 120}, 80, 50, 0.0}, Color(0xff0000U), {});
+    auto rectB = rectA->clone();
+    t.apply(*rectA);
+    referenceApply(*rectB);
+    expectSameFrame(rectA->getFrame(), static_cast<Shape*>(rectB.get())->getFrame());
+    EXPECT_NEAR(rectA->getStyle().width, static_cast<Shape*>(rectB.get())->getStyle().width, 1e-9);
+
+    auto arrowA = Shape::makeLinear(ShapeKind::Arrow, {{100, 100}, {180, 160}}, Color(0x00ff00U), {});
+    auto arrowB = arrowA->clone();
+    t.apply(*arrowA);
+    referenceApply(*arrowB);
+    expectSamePoints(arrowA->getPoints(), static_cast<Shape*>(arrowB.get())->getPoints());
+    EXPECT_NEAR(arrowA->getStyle().width, static_cast<Shape*>(arrowB.get())->getStyle().width, 1e-9);
+}
+
+TEST(SelectionTransform, ClampEdgeCases) {
+    constexpr const char* THREE_LINE = "line one\nline two\nline three";
+    ShapeStyle style;
+    style.corners = ShapeCorners::Sharp;
+    auto rect = Shape::makeClosed(ShapeKind::Rectangle, {{200, 150}, 100, 60, 0.0}, Color(0xff0000U), style);
+    rect->setLabel(makeLabel(THREE_LINE));
+    ASSERT_TRUE(rect->labelFits(rect->getFrame()));
+    const std::vector<const Shape*> list{rect.get()};
+
+    int calls = 0;
+    const auto transformAt = [&](double f) {
+        ++calls;
+        SelectionTransform t;
+        t.scale = true;
+        t.sx0 = 150;
+        t.sy0 = 120;
+        t.fx = 1.0;
+        t.fy = f;
+        return t;
+    };
+
+    // Early return on f == 1.0 and non-finite inputs (no transformAt evaluation)
+    EXPECT_DOUBLE_EQ(clampScaleForLabels(list, 1.0, transformAt), 1.0);
+    EXPECT_EQ(calls, 0);
+    EXPECT_DOUBLE_EQ(clampScaleForLabels(list, std::numeric_limits<double>::quiet_NaN(), transformAt), 1.0);
+    EXPECT_EQ(calls, 0);
+    EXPECT_DOUBLE_EQ(clampScaleForLabels(list, std::numeric_limits<double>::infinity(), transformAt), 1.0);
+    EXPECT_EQ(calls, 0);
+    EXPECT_DOUBLE_EQ(clampScaleForLabels(list, -std::numeric_limits<double>::infinity(), transformAt), 1.0);
+    EXPECT_EQ(calls, 0);
+
+    // f == 0.0 clamps to smallest positive factor that still fits
+    const double zeroClamped = clampScaleForLabels(list, 0.0, transformAt);
+    EXPECT_GT(zeroClamped, 0.0);
+    EXPECT_LE(zeroClamped, 1.0);
+    EXPECT_TRUE(rect->labelFits(rect->scaledFrame(150, 120, 1.0, zeroClamped, 0.0)));
+    EXPECT_FALSE(rect->labelFits(rect->scaledFrame(150, 120, 1.0, zeroClamped - 1e-3, 0.0)));
+
+    // Already-unfitted state at f = 1: shrinking returns 1.0, growing is allowed
+    auto tiny = rect->getGeometry();
+    tiny.frame.height = 5.0;
+    rect->setGeometry(tiny);
+    ASSERT_FALSE(rect->labelFits(rect->getFrame()));
+    EXPECT_DOUBLE_EQ(clampScaleForLabels(list, 0.5, transformAt), 1.0);
+    EXPECT_DOUBLE_EQ(clampScaleForLabels(list, 1.5, transformAt), 1.5);
 }

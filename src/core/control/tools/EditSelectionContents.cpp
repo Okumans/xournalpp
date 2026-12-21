@@ -1,12 +1,14 @@
 #include "EditSelectionContents.h"
 
-#include <algorithm>  // for min, max, transform
-#include <cmath>      // for abs, isnan
-#include <cstdint>    // for uint8_t
-#include <iterator>   // for back_insert_iterator
-#include <limits>     // for numeric_limits
-#include <memory>     // for make_unique, __shar...
-#include <optional>   // for nullopt
+#include <algorithm>   // for min, max, transform
+#include <cmath>       // for abs, isnan
+#include <cstdint>     // for uint8_t
+#include <functional>  // for function
+#include <iterator>    // for back_insert_iterator
+#include <limits>      // for numeric_limits
+#include <memory>      // for make_unique, __shar...
+#include <optional>    // for nullopt
+#include <unordered_map>
 #include <utility>
 
 #include <glib.h>  // for g_idle_add, g_sourc...
@@ -457,31 +459,33 @@ void EditSelectionContents::deleteViewBuffer() {
 void EditSelectionContents::invalidateRenderBuffer() { this->deleteViewBuffer(); }
 
 auto EditSelectionContents::transformFor(const xoj::util::Rectangle<double>& bounds,
-                                         const xoj::util::Rectangle<double>& snappedBounds) const
+                                         const xoj::util::Rectangle<double>& snappedBounds, double rotation) const
         -> SelectionTransform {
     SelectionTransform t;
     t.mx = bounds.x - this->originalBounds.x;
     t.my = bounds.y - this->originalBounds.y;
-    t.scale = (bounds.width != this->originalBounds.width || bounds.height != this->originalBounds.height);
+    const bool hasNonZeroOrigin = this->originalBounds.width != 0.0 && this->originalBounds.height != 0.0;
+    t.scale = hasNonZeroOrigin &&
+              (bounds.width != this->originalBounds.width || bounds.height != this->originalBounds.height);
     if (t.scale) {
         t.sx0 = bounds.x;
         t.sy0 = bounds.y;
         t.fx = bounds.width / this->originalBounds.width;
         t.fy = bounds.height / this->originalBounds.height;
     }
-    t.rotate = (std::abs(this->rotation) > std::numeric_limits<double>::epsilon());
+    t.rotate = (std::abs(rotation) > std::numeric_limits<double>::epsilon());
     if (t.rotate) {
         t.rx = snappedBounds.x + this->lastSnappedBounds.width / 2;
         t.ry = snappedBounds.y + this->lastSnappedBounds.height / 2;
-        t.angle = this->rotation;
+        t.angle = rotation;
     }
     t.restoreLineWidth = this->restoreLineWidth;
     return t;
 }
 
 void EditSelectionContents::applyTransform(const xoj::util::Rectangle<double>& bounds,
-                                           const xoj::util::Rectangle<double>& snappedBounds) {
-    const SelectionTransform t = this->transformFor(bounds, snappedBounds);
+                                           const xoj::util::Rectangle<double>& snappedBounds, double rotation) {
+    const SelectionTransform t = this->transformFor(bounds, snappedBounds, rotation);
     if (t.isIdentity()) {
         return;
     }
@@ -491,8 +495,9 @@ void EditSelectionContents::applyTransform(const xoj::util::Rectangle<double>& b
 }
 
 InsertionOrder EditSelectionContents::makeMoveEffective(const xoj::util::Rectangle<double>& bounds,
-                                                        const xoj::util::Rectangle<double>& snappedBounds) {
-    this->applyTransform(bounds, snappedBounds);
+                                                        const xoj::util::Rectangle<double>& snappedBounds,
+                                                        double rotation) {
+    this->applyTransform(bounds, snappedBounds, rotation);
     this->selected.clear();
     return std::move(this->insertionOrder);
 }
@@ -600,7 +605,7 @@ void EditSelectionContents::updateContent(Rectangle<double> bounds, Rectangle<do
  * paints the selection
  */
 void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotation, double width, double height,
-                                  double zoom) {
+                                  double zoom, bool isResizing) {
     if (this->originalBounds.width == 0.0 || this->originalBounds.height == 0.0) {
         return;
     }
@@ -619,15 +624,18 @@ void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotati
         this->rotation = rotation;
     }
 
-    // Live label re-layout: during a resize of a selection holding a labelled shape (within PREVIEW_VECTOR_LIMIT),
-    // paint transformed clones so labels re-wrap live instead of stretching the bitmap. Moves, rotations, and larger
-    // selections keep the bitmap.
+    // Live label re-layout: during an active resize drag of a selection holding a labelled shape (within
+    // PREVIEW_VECTOR_LIMIT), paint transformed clones so labels re-wrap live instead of stretching the bitmap. Moves,
+    // rotations, idle repaints, and larger selections keep the bitmap.
     const bool isScaled = (width != this->originalBounds.width || height != this->originalBounds.height);
-    if (isScaled && this->selected.size() <= PREVIEW_VECTOR_LIMIT) {
+    if (isResizing && isScaled && this->selected.size() <= PREVIEW_VECTOR_LIMIT) {
         const bool hasLabelledShape = std::any_of(this->selected.begin(), this->selected.end(), [](const Element* e) {
             return e->getType() == ELEMENT_SHAPE && static_cast<const Shape*>(e)->getLabel() != nullptr;
         });
         if (hasLabelledShape) {
+            // Drop any pre-existing bitmap so no stale crBuffer survives after the resize ends.
+            this->deleteViewBuffer();
+
             SelectionTransform t;
             t.mx = x - this->originalBounds.x;
             t.my = y - this->originalBounds.y;
@@ -648,9 +656,12 @@ void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotati
                 }
             } preview;
             preview.owned.reserve(this->insertionOrder.size());
+            std::unordered_map<const void*, const void*> origToClone;
+            origToClone.reserve(this->insertionOrder.size());
             for (const auto& [e, _]: this->insertionOrder) {
                 auto clone = e->clone();
                 t.apply(*clone);
+                origToClone.emplace(e.get(), clone.get());
                 preview.owned.push_back(std::move(clone));
             }
 
@@ -660,6 +671,11 @@ void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotati
             if (this->xournal) {
                 if (auto* mc = this->xournal->getMediaAnimationController()) {
                     mediaOverrides = mc->snapshotSelectionOverrides(this->selected);
+                    for (auto& ov: mediaOverrides) {
+                        if (auto it = origToClone.find(ov.element); it != origToClone.end()) {
+                            ov.element = it->second;
+                        }
+                    }
                 }
             }
             auto ctx = xoj::view::Context::createDefault(cr);

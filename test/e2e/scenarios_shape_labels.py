@@ -368,4 +368,36 @@ def resize_clamped_by_label(t: T) -> None:
     t.check(s_after is not None and s_after.h >= 25.0 and s_after.h <= h_with_label + 1.0,
             "height clamped where the label still fits (not crushed, did not grow)",
             f"h_before={h_with_label:.1f} h_after={s_after and s_after.h:.1f}")
+    if not s_after:
+        return
+
+    # One Ctrl+Z restores the exact pre-resize height
+    t.combo("ctrl+z")
+    t.settle(timeout=2, quiet=0.25)
+    s_undone = only_shape(t, saved_doc(t))
+    t.check(s_undone is not None and abs(s_undone.h - h_with_label) <= 0.5,
+            "single Ctrl+Z restores exact pre-resize height",
+            f"h_before={h_with_label:.1f} h_undone={s_undone and s_undone.h:.1f}")
+
+    # Redo back to clamped height, then enlarge downward immediately (no dead zone)
+    t.combo("ctrl+y")
+    t.settle(timeout=2, quiet=0.25)
+    s_redone = only_shape(t, saved_doc(t))
+    if not s_redone:
+        return
+    t.click(*t.pt(s_redone.x, s_redone.bbox[1]))
+    t.settle(timeout=2, quiet=0.2)
+    ehx, ehy = t.pt(s_redone.x, s_redone.bbox[3])
+    t.move(ehx, ehy)
+    t.down("left")
+    for i in range(1, 7):
+        t.move(ehx, ehy + 60.0 * i / 6)
+    t.up("left")
+    t.settle(timeout=2, quiet=0.25)
+    t.click(*t.pt(50, 50))
+    t.settle(timeout=2, quiet=0.25)
+    s_enlarged = only_shape(t, saved_doc(t))
+    t.check(s_enlarged is not None and s_enlarged.h > s_after.h + 30.0,
+            "enlarging after clamp has no dead zone",
+            f"h_clamped={s_after.h:.1f} h_enlarged={s_enlarged and s_enlarged.h:.1f}")
 

@@ -50,6 +50,9 @@ bool allLabelsFit(std::span<const Shape* const> labelled, const SelectionTransfo
 
 double clampScaleForLabels(std::span<const Shape* const> labelled, double requested,
                            const std::function<SelectionTransform(double)>& transformAt) {
+    if (!std::isfinite(requested) || requested == 1.0) {
+        return std::isfinite(requested) ? requested : 1.0;
+    }
     if (labelled.empty()) {
         return requested;
     }

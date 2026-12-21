@@ -623,3 +623,164 @@ TEST_F(ShapeLabelEdit, DoubleClickOnScaledUnfinalisedSelection) {
     EXPECT_EQ(editor()->getLabelShape(), shape);
     pageView->endText();
 }
+
+TEST_F(ShapeLabelEdit, DoubleClickOnRotatedUnfinalisedSelection) {
+    control->selectTool(TOOL_SMART_SELECT);
+    // Wide, thin rectangle centred at (200, 150): unrotated x in [100, 300], y in [130, 170]
+    Shape* shape = addRectangle(40);
+    shape->setLabel(label("Hi"));
+
+    auto selected = SelectionFactory::createFromElementOnActiveLayer(control.get(), page, pageView, shape);
+    window->getXournal()->setSelection(selected.release());
+    auto* selection = window->getXournal()->getSelection();
+    ASSERT_NE(selection, nullptr);
+
+    // Rotate 90° clockwise WITHOUT any intervening paint() call
+    const auto rect = selection->getRect();
+    const double cx = rect.x + rect.width / 2.0;
+    const double cy = rect.y + rect.height / 2.0;
+    selection->mouseDown(CURSOR_SELECTION_ROTATE, cx, rect.y - 20.0);
+    selection->mouseMove(cx + 80.0, cy, false, false);
+    selection->mouseUp();
+
+    ASSERT_NEAR(selection->getRotation(), 3.14159265358979323846 / 2.0, 0.05);
+    EXPECT_TRUE(selection->transform().rotate);
+
+    // Double-click at (200, 220): inside the rotated rectangle (y in [50, 250]), outside the unrotated y in [130, 170]
+    doubleClick(200, 220);
+    ASSERT_NE(editor(), nullptr);
+    EXPECT_EQ(editor()->getLabelShape(), shape);
+    pageView->endText();
+}
+
+TEST_F(ShapeLabelEdit, ResizeClampSidesCornerRotatedEnlargeAndUndo) {
+    constexpr const char* THREE_LINE = "line one\nline two\nline three";
+    control->selectTool(TOOL_SMART_SELECT);
+
+    // 1. Bottom drag clamp, immediate enlarge (no dead zone), and single undo restoring exact frame
+    {
+        Shape* shape = addRectangle(80);
+        shape->setLabel(label(THREE_LINE));
+        const auto originalFrame = shape->getFrame();
+
+        auto selected = SelectionFactory::createFromElementOnActiveLayer(control.get(), page, pageView, shape);
+        window->getXournal()->setSelection(selected.release());
+        auto* selection = window->getXournal()->getSelection();
+        ASSERT_NE(selection, nullptr);
+
+        const auto rect = selection->getRect();
+        const double cx = rect.x + rect.width / 2.0;
+        selection->mouseDown(CURSOR_SELECTION_BOTTOM, cx, rect.y + rect.height);
+        selection->mouseMove(cx, rect.y + 4.0, false, false);
+        const double clampedH = selection->getRect().height;
+        EXPECT_GT(clampedH, 20.0);
+        EXPECT_LT(clampedH, rect.height - 5.0);
+
+        // Moving back down immediately increases height (no dead zone)
+        selection->mouseMove(cx, rect.y + clampedH + 30.0, false, false);
+        EXPECT_GT(selection->getRect().height, clampedH + 20.0);
+
+        // Drag back up to clamp and release
+        selection->mouseMove(cx, rect.y + 4.0, false, false);
+        selection->mouseUp();
+        control->clearSelection();
+
+        EXPECT_TRUE(shape->labelFits(shape->getFrame()));
+        EXPECT_LT(shape->getFrame().height, originalFrame.height - 5.0);
+
+        auto* undo = control->getUndoRedoHandler();
+        ASSERT_TRUE(undo->canUndo());
+        undo->undo();
+        EXPECT_NEAR(shape->getFrame().centre.x, originalFrame.centre.x, 1e-6);
+        EXPECT_NEAR(shape->getFrame().centre.y, originalFrame.centre.y, 1e-6);
+        EXPECT_NEAR(shape->getFrame().width, originalFrame.width, 1e-6);
+        EXPECT_NEAR(shape->getFrame().height, originalFrame.height, 1e-6);
+        EXPECT_NEAR(shape->getFrame().angle, originalFrame.angle, 1e-6);
+        EXPECT_FALSE(undo->canUndo());
+
+        page->getSelectedLayer()->clearNoFree();
+    }
+
+    // 2. Width (right) drag clamp when shrinking forces wrapping taller than the box
+    {
+        Shape* shape = addRectangle(48);
+        shape->setLabel(label(LONG_TEXT));
+        ASSERT_TRUE(shape->labelFits(shape->getFrame()));
+
+        auto selected = SelectionFactory::createFromElementOnActiveLayer(control.get(), page, pageView, shape);
+        window->getXournal()->setSelection(selected.release());
+        auto* selection = window->getXournal()->getSelection();
+        const auto rect = selection->getRect();
+        selection->mouseDown(CURSOR_SELECTION_RIGHT, rect.x + rect.width, rect.y + rect.height / 2.0);
+        selection->mouseMove(rect.x + 10.0, rect.y + rect.height / 2.0, false, false);
+        EXPECT_GT(selection->getRect().width, 30.0);
+        selection->mouseUp();
+        control->clearSelection();
+        EXPECT_TRUE(shape->labelFits(shape->getFrame()));
+
+        page->getSelectedLayer()->clearNoFree();
+    }
+
+    // 3. Corner (bottom-right) drag clamp
+    {
+        Shape* shape = addRectangle(80);
+        shape->setLabel(label(THREE_LINE));
+
+        auto selected = SelectionFactory::createFromElementOnActiveLayer(control.get(), page, pageView, shape);
+        window->getXournal()->setSelection(selected.release());
+        auto* selection = window->getXournal()->getSelection();
+        const auto rect = selection->getRect();
+        selection->mouseDown(CURSOR_SELECTION_BOTTOM_RIGHT, rect.x + rect.width, rect.y + rect.height);
+        selection->mouseMove(rect.x + 10.0, rect.y + 10.0, false, false);
+        EXPECT_GT(selection->getRect().height, 20.0);
+        selection->mouseUp();
+        control->clearSelection();
+        EXPECT_TRUE(shape->labelFits(shape->getFrame()));
+
+        page->getSelectedLayer()->clearNoFree();
+    }
+
+    // 4. Rotated 30° bottom drag clamp
+    {
+        const double angle = 3.14159265358979323846 / 6.0;
+        ShapeStyle style;
+        style.corners = ShapeCorners::Sharp;
+        auto owned = Shape::makeClosed(ShapeKind::Rectangle, {{200, 150}, 160, 80, angle}, Color(0xff0000ffU), style);
+        owned->setLabel(label(THREE_LINE));
+        Shape* shape = owned.get();
+        page->getSelectedLayer()->addElement(std::move(owned));
+
+        auto selected = SelectionFactory::createFromElementOnActiveLayer(control.get(), page, pageView, shape);
+        window->getXournal()->setSelection(selected.release());
+        auto* selection = window->getXournal()->getSelection();
+        const auto rect = selection->getRect();
+        const double cx = rect.x + rect.width / 2.0;
+        selection->mouseDown(CURSOR_SELECTION_BOTTOM, cx, rect.y + rect.height);
+        selection->mouseMove(cx, rect.y + 4.0, false, false);
+        EXPECT_GT(selection->getRect().height, 20.0);
+        selection->mouseUp();
+        control->clearSelection();
+        EXPECT_TRUE(shape->labelFits(shape->getFrame()));
+    }
+}
+
+TEST_F(ShapeLabelEdit, ScaleSelectionClampedByLabel) {
+    control->selectTool(TOOL_SMART_SELECT);
+    Shape* shape = addRectangle(80);
+    shape->setLabel(label("line one\nline two\nline three"));
+    const double initialH = shape->getFrame().height;
+
+    auto selected = SelectionFactory::createFromElementOnActiveLayer(control.get(), page, pageView, shape);
+    window->getXournal()->setSelection(selected.release());
+    auto* selection = window->getXournal()->getSelection();
+    ASSERT_NE(selection, nullptr);
+
+    ASSERT_TRUE(selection->scaleSelection(0.05));
+    const double clampedH = selection->getRect().height;
+    EXPECT_GT(clampedH, 20.0);
+    EXPECT_LT(clampedH, initialH);
+
+    // Finalize and confirm the label still fits with exact geometry
+    control->clearSelection();
+    EXPECT_TRUE(shape->labelFits(shape->getFrame()));
+}

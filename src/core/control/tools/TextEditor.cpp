@@ -2252,7 +2252,7 @@ void TextEditor::finalizeLabelEdition() {
         this->layer = targetLayer;
         shape->setLabelInEditing(false);
         range = Range(shape->getBoundingBox());
-        // An unchanged label is not set again: setLabel would commit the grown height as the unfitted one
+        // An unchanged label is not set again: avoid unnecessary undo/growth when the label text and style match
         changed = !xoj::shape::sameLabel(this->labelBefore.get(), newLabel.get());
         if (changed) {
             shape->setLabel(std::move(newLabel));

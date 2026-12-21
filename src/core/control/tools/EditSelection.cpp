@@ -303,7 +303,7 @@ void EditSelection::finalizeSelection() {
 
     this->view = v;
 
-    auto insertOrder = this->contents->makeMoveEffective(this->getRect(), this->snappedBounds);
+    auto insertOrder = this->contents->makeMoveEffective(this->getRect(), this->snappedBounds, this->rotation);
 
 
     // The elements may no longer fit the selection's rectangle after the move: scaling can make them grow (a shape
@@ -348,11 +348,11 @@ void EditSelection::finalizeSelection() {
 }
 
 auto EditSelection::transform() const -> SelectionTransform {
-    return this->contents->transformFor(this->getRect(), this->snappedBounds);
+    return this->contents->transformFor(this->getRect(), this->snappedBounds, this->rotation);
 }
 
 auto EditSelection::makeMoveEffective() -> InsertionOrder {
-    return contents->makeMoveEffective(this->getRect(), this->snappedBounds);
+    return contents->makeMoveEffective(this->getRect(), this->snappedBounds, this->rotation);
 }
 
 
@@ -745,7 +745,7 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift
             const auto labelled = this->labelledClosedShapes();
             const auto transformAt = [&](double cand) {
                 auto [nb, nsb] = this->scaledBounds(xSide ? cand : 1.0, ySide ? cand : 1.0, xSide == -1, ySide == -1);
-                return this->contents->transformFor(nb, nsb);
+                return this->contents->transformFor(nb, nsb, this->rotation);
             };
             f = clampScaleForLabels(labelled, f, transformAt);
 
@@ -1067,7 +1067,7 @@ void EditSelection::bake() {
     if (!this->contents) {
         return;
     }
-    this->contents->applyTransform(this->getRect(), this->snappedBounds);
+    this->contents->applyTransform(this->getRect(), this->snappedBounds, this->rotation);
     this->refreshFrame();
 }
 
@@ -1213,7 +1213,7 @@ bool EditSelection::scaleSelection(double factor) {
             nb.y += dy;
             nsb.x += dx;
             nsb.y += dy;
-            return this->contents->transformFor(nb, nsb);
+            return this->contents->transformFor(nb, nsb, this->rotation);
         });
     }
 
@@ -1500,7 +1500,12 @@ void EditSelection::paint(cairo_t* cr, double zoom) {
 
         cairo_translate(cr, -rx, -ry);
     }
-    this->contents->paint(cr, x, y, this->rotation, this->width, this->height, zoom);
+    const bool isResizing =
+            this->mouseDownType == CURSOR_SELECTION_TOP || this->mouseDownType == CURSOR_SELECTION_BOTTOM ||
+            this->mouseDownType == CURSOR_SELECTION_LEFT || this->mouseDownType == CURSOR_SELECTION_RIGHT ||
+            this->mouseDownType == CURSOR_SELECTION_TOP_LEFT || this->mouseDownType == CURSOR_SELECTION_TOP_RIGHT ||
+            this->mouseDownType == CURSOR_SELECTION_BOTTOM_LEFT || this->mouseDownType == CURSOR_SELECTION_BOTTOM_RIGHT;
+    this->contents->paint(cr, x, y, this->rotation, this->width, this->height, zoom, isResizing);
 
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
 

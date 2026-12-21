@@ -27,7 +27,7 @@
 #include "model/Font.h"
 #include "model/OverlayBase.h"
 #include "model/PageRef.h"        // for PageRef
-#include "model/ShapeGeometry.h"  // for Frame
+#include "model/ShapeGeometry.h"  // for ShapeGeometry
 #include "model/ShapeTypes.h"     // for ShapeId
 #include "model/Text.h"
 #include "util/Color.h"  // for Color

@@ -130,7 +130,8 @@ public:
     /**
      * paints the selection
      */
-    void paint(cairo_t* cr, double x, double y, double rotation, double width, double height, double zoom);
+    void paint(cairo_t* cr, double x, double y, double rotation, double width, double height, double zoom,
+               bool isResizing = false);
     void invalidateRenderBuffer();
     bool hasPendingRescale() const { return static_cast<bool>(this->rescaleId); }
 
@@ -139,16 +140,17 @@ public:
     static constexpr std::size_t PREVIEW_VECTOR_LIMIT = 256;
 
     /// Returns the affine transform that makeMoveEffective() / applyTransform() apply to every element.
-    auto transformFor(const xoj::util::Rectangle<double>& bounds,
-                      const xoj::util::Rectangle<double>& snappedBounds) const -> SelectionTransform;
+    auto transformFor(const xoj::util::Rectangle<double>& bounds, const xoj::util::Rectangle<double>& snappedBounds,
+                      double rotation) const -> SelectionTransform;
 
     /// Applies the transformation to the selected elements, empties the selection and return the modified elements
     InsertionOrder makeMoveEffective(const xoj::util::Rectangle<double>& bounds,
-                                     const xoj::util::Rectangle<double>& snappedBounds);
+                                     const xoj::util::Rectangle<double>& snappedBounds, double rotation);
 
     /// Applies the pending transformation to the elements, which stay in the selection. Follow it with resetFrame():
     /// until then the contents still describe the transformation as pending.
-    void applyTransform(const xoj::util::Rectangle<double>& bounds, const xoj::util::Rectangle<double>& snappedBounds);
+    void applyTransform(const xoj::util::Rectangle<double>& bounds, const xoj::util::Rectangle<double>& snappedBounds,
+                        double rotation);
 
     /// Makes `bounds` and `snappedBounds` the frame the elements are at now: nothing pending any more, no rotation.
     /// Records nothing in the undo history.

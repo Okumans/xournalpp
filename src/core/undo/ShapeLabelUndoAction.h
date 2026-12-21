@@ -13,7 +13,7 @@
 #include <string>  // for string
 
 #include "model/PageRef.h"        // for PageRef
-#include "model/ShapeGeometry.h"  // for Frame
+#include "model/ShapeGeometry.h"  // for ShapeGeometry
 
 #include "UndoAction.h"  // for UndoAction
 
