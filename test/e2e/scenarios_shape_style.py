@@ -22,7 +22,8 @@ SEP_BAND = (68, 80)          # the group separators cross this band
 OFFSETS: dict[str, int] = {
     "stroke": -34, "fill": 80,
     "width_very_fine": 59, "width_fine": 82, "width_medium": 105, "width_thick": 128, "width_very_thick": 151,
-    "solid": 28, "dashed": 57, "dotted": 86, "sharp": 24, "round": 45,
+    "solid": 28, "dashed": 57, "dashdot": 86, "dotted": 115, "sharp": 24, "round": 45,
+    "draw_default": 20, "draw_coord": 49, "draw_spline": 78, "draw_recognizer": 107,
     "path_sharp": 25, "path_curved": 50,
     "start": 85, "end": 143, "tool_head": 85,
     "text_size_dec": 52, "text_size": 100, "text_size_inc": 146,
@@ -34,7 +35,10 @@ CONTROL_GROUP: dict[str, str] = {
     "stroke": "stroke", "fill": "fill",
     "width_very_fine": "width", "width_fine": "width", "width_medium": "width", "width_thick": "width",
     "width_very_thick": "width",
-    "solid": "lineStyle", "dashed": "lineStyle", "dotted": "lineStyle", "sharp": "corners", "round": "corners",
+    "solid": "lineStyle", "dashed": "lineStyle", "dashdot": "lineStyle", "dotted": "lineStyle", "sharp": "corners",
+    "round": "corners",
+    "draw_default": "drawingMode", "draw_coord": "drawingMode", "draw_spline": "drawingMode",
+    "draw_recognizer": "drawingMode",
     "path_sharp": "path", "path_curved": "path",
     "start": "heads", "end": "heads", "tool_head": "heads",
     "text_size_dec": "font", "text_size": "font", "text_size_inc": "font",
@@ -50,8 +54,8 @@ CLOSED_LABELLED = ("stroke", "fill", "width", "lineStyle", "corners", "font", "t
                    "order")
 LINEAR_LABELLED = ("stroke", "width", "lineStyle", "path", "heads", "font", "textColor", "opacity", "order")
 MIXED = ("stroke", "width", "lineStyle", "order")
-PEN_TOOL = ("stroke", "fill", "width", "lineStyle")
-HIGHLIGHTER_TOOL = ("stroke", "fill", "width")
+PEN_TOOL = ("stroke", "fill", "width", "lineStyle", "drawingMode")
+HIGHLIGHTER_TOOL = ("stroke", "fill", "width", "drawingMode")
 ERASER_TOOL = ("eraserMode", "width")
 STROKE_SELECTED = ("stroke", "fill", "width", "lineStyle", "order")
 TOOL_CLOSED = ("stroke", "fill", "width", "lineStyle", "corners", "opacity")
@@ -218,13 +222,13 @@ ARROW_PTS = [(300, 360), (500, 420)]
 def row_visibility(t: T) -> None:
     t.start()
     t.check(row_visible(t), "the pen shows the contextual style bar at start")
-    t.check(len(separators(t.frame())) == len(PEN_TOOL) - 1, "pen shows Stroke/Fill/Width/LineStyle groups",
-            str(separators(t.frame())))
+    t.check(len(separators(t.frame())) == len(PEN_TOOL) - 1,
+            "pen shows Stroke/Fill/Width/LineStyle/DrawingMode groups", str(separators(t.frame())))
     t.draw([(600, 100), (700, 150)], step=5)                 # a pen stroke for later
     t.tool("highlighter")
     t.check(row_visible(t), "the highlighter shows the row")
     t.check(len(separators(t.frame())) == len(HIGHLIGHTER_TOOL) - 1,
-            "highlighter shows Stroke/Fill/Width groups", str(separators(t.frame())))
+            "highlighter shows Stroke/Fill/Width/DrawingMode groups", str(separators(t.frame())))
     t.tool("eraser")
     t.check(row_visible(t), "the eraser shows the row")
     t.check(len(separators(t.frame())) == len(ERASER_TOOL) - 1,

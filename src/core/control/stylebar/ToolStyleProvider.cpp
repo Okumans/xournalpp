@@ -46,6 +46,17 @@ std::optional<ToolSize> resolveToolSize(const StyleEdit& edit, const Tool& tool)
     return std::nullopt;
 }
 
+DrawingType normalizeDrawingMode(DrawingType dt) {
+    switch (dt) {
+        case DRAWING_TYPE_COORDINATE_SYSTEM:
+        case DRAWING_TYPE_SPLINE:
+        case DRAWING_TYPE_SHAPE_RECOGNIZER:
+            return dt;
+        default:
+            return DRAWING_TYPE_DEFAULT;
+    }
+}
+
 }  // namespace
 
 ToolStyleProvider::ToolStyleProvider(Control* control): control(control) {}
@@ -116,6 +127,7 @@ StyleBarState ToolStyleProvider::state() const {
             s.fillMode = FillMode::StrokeToggle;
             s.showWidth = true;
             s.showLineStyle = true;
+            s.showDrawingMode = true;
 
             s.color = tool.getColor();
             s.color->alpha = 0xff;
@@ -125,6 +137,7 @@ StyleBarState ToolStyleProvider::state() const {
             s.toolSize = tool.getSize();
             s.width = tool.getThickness(tool.getSize());
             s.lineStyle = tool.getLineStyle();
+            s.drawingType = normalizeDrawingMode(tool.getDrawingType());
             break;
         }
         case TOOL_HIGHLIGHTER: {
@@ -132,6 +145,7 @@ StyleBarState ToolStyleProvider::state() const {
             s.showStroke = true;
             s.fillMode = FillMode::StrokeToggle;
             s.showWidth = true;
+            s.showDrawingMode = true;
 
             s.color = tool.getColor();
             s.color->alpha = 0xff;
@@ -140,6 +154,7 @@ StyleBarState ToolStyleProvider::state() const {
             s.widthTable = thicknessTableOf(tool);
             s.toolSize = tool.getSize();
             s.width = tool.getThickness(tool.getSize());
+            s.drawingType = normalizeDrawingMode(tool.getDrawingType());
             break;
         }
         case TOOL_ERASER: {
@@ -229,6 +244,9 @@ void ToolStyleProvider::apply(const StyleEdit& edit) {
                 tool.setLineStyle(*edit.lineStyle);
                 control->toolLineStyleChanged();
             }
+            if (edit.drawingType) {
+                control->setToolDrawingType(normalizeDrawingMode(*edit.drawingType));
+            }
             break;
         }
         case TOOL_HIGHLIGHTER: {
@@ -249,6 +267,9 @@ void ToolStyleProvider::apply(const StyleEdit& edit) {
             if (auto size = resolveToolSize(edit, tool)) {
                 tool.setSize(*size);
                 control->toolSizeChanged();
+            }
+            if (edit.drawingType) {
+                control->setToolDrawingType(normalizeDrawingMode(*edit.drawingType));
             }
             break;
         }

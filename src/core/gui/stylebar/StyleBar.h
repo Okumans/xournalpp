@@ -99,6 +99,7 @@ private:
     GtkWidget* buildEraserMode();
     GtkWidget* buildWidth();
     GtkWidget* buildLineStyle();
+    GtkWidget* buildDrawingMode();
     GtkWidget* buildCorners();
     GtkWidget* buildPath();
     GtkWidget* buildHeads();

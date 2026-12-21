@@ -37,8 +37,9 @@ constexpr const char* MIXED = "—";
 constexpr int FONT_FAMILY_MAX_CHARS = 14;
 
 /// In StyleGroup order (the display order). The size is deduced: a group added to the enum fails the assertion.
-constexpr const char* GROUP_NAMES[] = {"stroke", "fill", "eraserMode", "width",     "lineStyle", "corners", "path",
-                                       "heads",  "font", "textStyle",  "textColor", "textAlign", "opacity", "order"};
+constexpr const char* GROUP_NAMES[] = {"stroke",      "fill",      "eraserMode", "width",   "lineStyle",
+                                       "drawingMode", "corners",   "path",       "heads",   "font",
+                                       "textStyle",   "textColor", "textAlign",  "opacity", "order"};
 static_assert(std::size(GROUP_NAMES) == STYLE_GROUP_COUNT, "GROUP_NAMES must name every StyleGroup, in order");
 /// The overflow masks hold one bit per group
 static_assert(STYLE_GROUP_COUNT <= 32, "the overflow and visibility masks are 32 bits");
@@ -58,6 +59,8 @@ const char* groupTitle(StyleGroup g) {
             return _("Width");
         case StyleGroup::LineStyle:
             return _("Line style");
+        case StyleGroup::DrawingMode:
+            return _("Draw");
         case StyleGroup::Corners:
             return _("Corners");
         case StyleGroup::Path:
@@ -632,6 +635,9 @@ GtkWidget* StyleBar::buildGroup(StyleGroup group, Placement placement) {
         case StyleGroup::LineStyle:
             w = buildLineStyle();
             break;
+        case StyleGroup::DrawingMode:
+            w = buildDrawingMode();
+            break;
         case StyleGroup::Corners:
             w = buildCorners();
             break;
@@ -1200,6 +1206,33 @@ GtkWidget* StyleBar::buildLineStyle() {
     specs.push_back(spec("dot", "xopp-line-style-dot", _("Dotted")));
     GtkWidget* group = hbox(4);
     gtk_box_append(GTK_BOX(group), buildToggles(std::move(specs)));
+    return group;
+}
+
+GtkWidget* StyleBar::buildDrawingMode() {
+    auto spec = [](DrawingType dt, const char* icon, const char* tooltip) {
+        return ToggleSpec{gtk_image_new_from_icon_name(icon), tooltip,
+                          [dt](const StyleBarState& st) { return st.drawingType && *st.drawingType == dt; },
+                          [dt](const StyleBarState&) { return StyleEdit{.drawingType = dt}; }};
+    };
+    std::vector<ToggleSpec> specs;
+    specs.push_back(spec(DRAWING_TYPE_DEFAULT, "xopp-tool-pencil", _("Freehand drawing")));
+    specs.push_back(spec(DRAWING_TYPE_COORDINATE_SYSTEM, "xopp-draw-coordinate-system", _("Draw coordinate system")));
+    specs.push_back(spec(DRAWING_TYPE_SPLINE, "xopp-draw-spline", _("Draw spline")));
+    specs.push_back(spec(DRAWING_TYPE_SHAPE_RECOGNIZER, "xopp-shape-recognizer", _("Stroke recognizer")));
+    GtkWidget* toggles = buildToggles(std::move(specs));
+    static constexpr const char* NAMES[] = {"styleBarDrawDefault", "styleBarDrawCoord", "styleBarDrawSpline",
+                                            "styleBarDrawRecognizer"};
+    GtkWidget* child = gtk_widget_get_first_child(toggles);
+    for (const char* name: NAMES) {
+        if (!child) {
+            break;
+        }
+        gtk_widget_set_name(child, name);
+        child = gtk_widget_get_next_sibling(child);
+    }
+    GtkWidget* group = hbox(4);
+    gtk_box_append(GTK_BOX(group), toggles);
     return group;
 }
 

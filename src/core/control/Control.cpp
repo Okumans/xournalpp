@@ -740,9 +740,15 @@ void Control::setToolDrawingType(DrawingType type) {
             }
         }
         this->toolHandler->setDrawingType(type);
+        if (this->actionDB) {
+            this->actionDB->setActionState(Action::TOOL_DRAW_COORDINATE_SYSTEM, type == DRAWING_TYPE_COORDINATE_SYSTEM);
+            this->actionDB->setActionState(Action::TOOL_DRAW_SPLINE, type == DRAWING_TYPE_SPLINE);
+            this->actionDB->setActionState(Action::TOOL_DRAW_SHAPE_RECOGNIZER, type == DRAWING_TYPE_SHAPE_RECOGNIZER);
+        }
         if (statusLine) {
             statusLine->updateTool();
         }
+        notifyStyleBars();
     }
 }
 

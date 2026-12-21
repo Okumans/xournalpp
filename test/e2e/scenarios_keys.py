@@ -5,6 +5,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from e2elib import STATUS, STATUS_TOP, Frame, Stroke, T, frame_diff, scenario
+from scenarios_shape_style import PEN_TOOL, press
 
 
 def tool_status(t: T) -> Frame:
@@ -59,7 +60,7 @@ def tools_colors_sizes(t: T) -> None:
 @scenario("keys.existing_handlers_keep_priority", "keys")
 def existing_handlers(t: T) -> None:
     t.start()
-    t.dropdown("draw", "spline")
+    press(t, PEN_TOOL, "draw_spline")
     t.drag([t.pt(200, 150), t.pt(270, 180)])
     spline = tool_status(t)
     t.key("r")

@@ -169,6 +169,15 @@ def pen_controls(t: T) -> None:
     t.check(fill_a is not None and 100 <= fill_a <= 155, "fill opacity ~50% saved", str(s.attrs.get("fill")))
     t.check(s.width > 2.0, "thick width saved", str(s.width))
     t.check(s.attrs.get("style") == "dash", "dashed line style saved", str(s.attrs.get("style")))
+    # Toggle DrawingMode buttons: Spline, Coordinate system, Stroke recognizer, Freehand
+    press(t, PEN_TOOL, "draw_spline")
+    press(t, PEN_TOOL, "draw_coord")
+    press(t, PEN_TOOL, "draw_recognizer")
+    t.snap("pen-drawing-mode-recognizer")
+    press(t, PEN_TOOL, "draw_default")
+    t.draw([(220, 320), (420, 320)], step=5)
+    d2 = saved(t)
+    t.check(len(d2.strokes) == 2, "returning to Freehand draws a second pen stroke", str(len(d2.strokes)))
 
 
 @scenario("stylebar.highlighter_controls", "stylebar")

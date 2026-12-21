@@ -138,10 +138,11 @@ public:
 }  // namespace
 
 TEST(StyleBarModelTest, GroupCountAndOrder) {
-    EXPECT_EQ(STYLE_GROUP_COUNT, 14U);
+    EXPECT_EQ(STYLE_GROUP_COUNT, 15U);
     EXPECT_LE(STYLE_GROUP_COUNT, 32U);
     EXPECT_EQ(static_cast<size_t>(StyleGroup::Stroke), 0U);
-    EXPECT_EQ(static_cast<size_t>(StyleGroup::Order), 13U);
+    EXPECT_EQ(static_cast<size_t>(StyleGroup::DrawingMode), 5U);
+    EXPECT_EQ(static_cast<size_t>(StyleGroup::Order), 14U);
 }
 
 TEST(StyleBarModelTest, VisibleGroupsHiddenAndFittingCount) {
@@ -287,8 +288,20 @@ TEST_F(StyleBarTest, ToolStyleProviderContextsAndHiddenTools) {
     auto penState = provider.state();
     EXPECT_EQ(penState.kind, ContextKind::Tool);
     EXPECT_EQ(penState.groups, (std::vector<StyleGroup>{StyleGroup::Stroke, StyleGroup::Fill, StyleGroup::Width,
-                                                        StyleGroup::LineStyle}));
+                                                        StyleGroup::LineStyle, StyleGroup::DrawingMode}));
     EXPECT_EQ(penState.fillMode, FillMode::StrokeToggle);
+    EXPECT_EQ(penState.drawingType, DRAWING_TYPE_DEFAULT);
+
+    // Drawing mode edits sync cleanly on Pen and normalize invalid/dont-change values
+    for (DrawingType mode:
+         {DRAWING_TYPE_COORDINATE_SYSTEM, DRAWING_TYPE_SPLINE, DRAWING_TYPE_SHAPE_RECOGNIZER, DRAWING_TYPE_DEFAULT}) {
+        provider.apply(StyleEdit{.drawingType = mode});
+        EXPECT_EQ(tools->getTool(TOOL_PEN).getDrawingType(), mode);
+        EXPECT_EQ(provider.state().drawingType, mode);
+    }
+    provider.apply(StyleEdit{.drawingType = DRAWING_TYPE_DONT_CHANGE});
+    EXPECT_EQ(tools->getTool(TOOL_PEN).getDrawingType(), DRAWING_TYPE_DEFAULT);
+    EXPECT_EQ(provider.state().drawingType, DRAWING_TYPE_DEFAULT);
 
     // Direct fill alpha edit (no dialog)
     StyleEdit fillEdit;
@@ -302,7 +315,13 @@ TEST_F(StyleBarTest, ToolStyleProviderContextsAndHiddenTools) {
     tools->selectTool(TOOL_HIGHLIGHTER);
     ASSERT_TRUE(provider.isActive());
     auto hlState = provider.state();
-    EXPECT_EQ(hlState.groups, (std::vector<StyleGroup>{StyleGroup::Stroke, StyleGroup::Fill, StyleGroup::Width}));
+    EXPECT_EQ(hlState.groups, (std::vector<StyleGroup>{StyleGroup::Stroke, StyleGroup::Fill, StyleGroup::Width,
+                                                       StyleGroup::DrawingMode}));
+    provider.apply(StyleEdit{.drawingType = DRAWING_TYPE_SPLINE});
+    EXPECT_EQ(tools->getTool(TOOL_HIGHLIGHTER).getDrawingType(), DRAWING_TYPE_SPLINE);
+    EXPECT_EQ(provider.state().drawingType, DRAWING_TYPE_SPLINE);
+    provider.apply(StyleEdit{.drawingType = DRAWING_TYPE_DEFAULT});
+    EXPECT_EQ(tools->getTool(TOOL_HIGHLIGHTER).getDrawingType(), DRAWING_TYPE_DEFAULT);
 
     // Eraser
     tools->selectTool(TOOL_ERASER);

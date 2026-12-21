@@ -191,6 +191,9 @@ std::vector<StyleGroup> visibleGroups(const StyleBarState& s) {
     if (s.showLineStyle) {
         groups.push_back(StyleGroup::LineStyle);
     }
+    if (s.showDrawingMode) {
+        groups.push_back(StyleGroup::DrawingMode);
+    }
     if (s.allCornered) {
         groups.push_back(StyleGroup::Corners);
     }

@@ -117,6 +117,7 @@ StyleBarState penTool(size_t key = 10) {
     st.fillMode = FillMode::StrokeToggle;
     st.showWidth = true;
     st.showLineStyle = true;
+    st.showDrawingMode = true;
     st.color = Color(0xff0000ffU);
     st.strokeFilled = false;
     st.strokeFillAlpha = 128;
@@ -124,6 +125,7 @@ StyleBarState penTool(size_t key = 10) {
     st.toolSize = TOOL_SIZE_MEDIUM;
     st.width = 1.41;
     st.lineStyle = LineStyle{};
+    st.drawingType = DRAWING_TYPE_DEFAULT;
     finalizeGroups(st);
     return st;
 }
@@ -338,6 +340,7 @@ TEST_F(StyleBarTest, PenHighlighterEraserContexts) {
     EXPECT_TRUE(groupVisible("fill"));
     EXPECT_TRUE(groupVisible("width"));
     EXPECT_TRUE(groupVisible("lineStyle"));
+    EXPECT_TRUE(groupVisible("drawingMode"));
     EXPECT_FALSE(groupVisible("eraserMode"));
     EXPECT_FALSE(groupVisible("opacity"));
     EXPECT_FALSE(groupVisible("order"));
@@ -347,19 +350,46 @@ TEST_F(StyleBarTest, PenHighlighterEraserContexts) {
     collectToggles(bar->groupWidget(StyleGroup::LineStyle), lsToggles);
     ASSERT_EQ(lsToggles.size(), 4u);
 
-    // Highlighter: no LineStyle
+    // DrawingMode has 4 mutually exclusive toggles
+    GtkWidget* dmGroup = bar->groupWidget(StyleGroup::DrawingMode);
+    EXPECT_NE(findByName(dmGroup, "styleBarDrawDefault"), nullptr);
+    EXPECT_NE(findByName(dmGroup, "styleBarDrawCoord"), nullptr);
+    EXPECT_NE(findByName(dmGroup, "styleBarDrawSpline"), nullptr);
+    EXPECT_NE(findByName(dmGroup, "styleBarDrawRecognizer"), nullptr);
+    EXPECT_NE(findByName(bar->menuGroupWidget(StyleGroup::DrawingMode), "styleBarMenuGroup-drawingMode"), nullptr);
+    std::vector<GtkToggleButton*> dmToggles;
+    collectToggles(dmGroup, dmToggles);
+    ASSERT_EQ(dmToggles.size(), 4u);
+    EXPECT_TRUE(gtk_toggle_button_get_active(dmToggles[0]));
+    EXPECT_FALSE(gtk_toggle_button_get_active(dmToggles[1]));
+    EXPECT_FALSE(gtk_toggle_button_get_active(dmToggles[2]));
+    EXPECT_FALSE(gtk_toggle_button_get_active(dmToggles[3]));
+
+    // Click Spline toggle: emits edit and keeps mutual exclusion
+    gtk_toggle_button_set_active(dmToggles[2], true);
+    pump(30);
+    EXPECT_EQ(source.applyCount, 1);
+    ASSERT_TRUE(source.lastEdit.drawingType.has_value());
+    EXPECT_EQ(*source.lastEdit.drawingType, DRAWING_TYPE_SPLINE);
+    EXPECT_FALSE(gtk_toggle_button_get_active(dmToggles[0]));
+    EXPECT_TRUE(gtk_toggle_button_get_active(dmToggles[2]));
+    source.applyCount = 0;
+
+    // Highlighter: no LineStyle, keeps DrawingMode
     setState(highlighterTool());
     EXPECT_TRUE(groupVisible("stroke"));
     EXPECT_TRUE(groupVisible("fill"));
     EXPECT_TRUE(groupVisible("width"));
     EXPECT_FALSE(groupVisible("lineStyle"));
+    EXPECT_TRUE(groupVisible("drawingMode"));
 
-    // Eraser: EraserMode + Width
+    // Eraser: EraserMode + Width, no DrawingMode
     setState(eraserTool());
     EXPECT_TRUE(groupVisible("eraserMode"));
     EXPECT_TRUE(groupVisible("width"));
     EXPECT_FALSE(groupVisible("stroke"));
     EXPECT_FALSE(groupVisible("fill"));
+    EXPECT_FALSE(groupVisible("drawingMode"));
 
     std::vector<GtkToggleButton*> erToggles;
     collectToggles(bar->groupWidget(StyleGroup::EraserMode), erToggles);
@@ -550,9 +580,17 @@ TEST_F(StyleBarTest, OverflowMovesLowestPriorityGroups) {
         EXPECT_TRUE(gtk_widget_get_visible(bar->menuGroupWidget(g))) << static_cast<int>(g);
     }
 
+    // Pen overflows DrawingMode into the "⋯" menu at narrow widths
+    setState(penTool());
     allocateRow(row, 1100);
-    EXPECT_FALSE(inRow(more));
-    EXPECT_TRUE(inRow(bar->groupWidget(StyleGroup::Order)));
+    EXPECT_TRUE(inRow(bar->groupWidget(StyleGroup::DrawingMode)));
+    EXPECT_FALSE(gtk_widget_get_visible(bar->menuGroupWidget(StyleGroup::DrawingMode)));
+    allocateRow(row, 280);
+    EXPECT_TRUE(inRow(more));
+    EXPECT_FALSE(inRow(bar->groupWidget(StyleGroup::DrawingMode)));
+    EXPECT_TRUE(gtk_widget_get_visible(bar->menuGroupWidget(StyleGroup::DrawingMode)));
+    allocateRow(row, 1100);
+    EXPECT_TRUE(inRow(bar->groupWidget(StyleGroup::DrawingMode)));
     EXPECT_EQ(source.applyCount, 0);
 }
 

@@ -321,7 +321,7 @@ TEST(ShapeStyleModel, TextGroupIsAfterHeadsAndBeforeOpacityInTheEnum) {
     EXPECT_LT(static_cast<int>(G::TextColor), static_cast<int>(G::TextAlign));
     EXPECT_LT(static_cast<int>(G::TextAlign), static_cast<int>(G::Opacity));
     EXPECT_EQ(STYLE_GROUP_COUNT, static_cast<size_t>(G::Order) + 1);
-    EXPECT_EQ(STYLE_GROUP_COUNT, 14U);
+    EXPECT_EQ(STYLE_GROUP_COUNT, 15U);
 }
 
 TEST(ShapeStyleModel, SummarizeLabelValuesUniformAndMixed) {

@@ -70,6 +70,7 @@ enum class StyleGroup {
     EraserMode,
     Width,
     LineStyle,
+    DrawingMode,
     Corners,
     Path,
     Heads,
@@ -118,6 +119,8 @@ struct StyleEdit {
     /// One of the tool sizes: the width follows from the thickness tables of each kind of element/tool
     std::optional<ToolSize> toolSize;
     std::optional<LineStyle> lineStyle;
+    /// Pen and Highlighter tools: drawing mode (default/freehand, coordinate system, spline, shape recognizer)
+    std::optional<DrawingType> drawingType;
     /// Ignored unless the kind is Rectangle or Diamond
     std::optional<ShapeCorners> corners;
     /// Ignored unless the kind is Line or Arrow
@@ -203,6 +206,7 @@ struct StyleBarState {
     bool showEraserMode = false;
     bool showWidth = false;
     bool showLineStyle = false;
+    bool showDrawingMode = false;
     bool showOpacity = false;
     /// The Font group: family and size when showFontFamily, else the size only (label of a shape)
     bool showFont = false;
@@ -236,6 +240,7 @@ struct StyleBarState {
     Mixed<double> width;
     Mixed<ToolSize> toolSize;
     Mixed<LineStyle> lineStyle;
+    Mixed<DrawingType> drawingType;
     Mixed<ShapeCorners> corners;
     Mixed<PathMode> pathMode;
     Mixed<ArrowHead> startHead;
