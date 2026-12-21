@@ -101,6 +101,22 @@ Changes of the Okumans/xournalpp fork:
   select still pick them)
 * Fixed double-clicking to edit a shape label on a scaled or rotated
   selection that has not been finalised yet
+* Lines and arrows support curved Catmull-Rom paths (default `Curved`) with
+  native Bézier rendering and an optional `path="sharp"|"curved"` attribute in
+  file format version 7
+* Selected lines and arrows show midpoint insertion handles (hidden on segments
+  shorter than 28 screen pixels). Dragging a midpoint adds a bend point, and
+  dragging a bend point reshapes the path while re-aiming any bound ends live
+* Remove a bend point on a selected line or arrow by double-clicking it or
+  pressing `Delete` while hovering over it (undoable)
+* Linear shapes with three or more points can bind both ends to the same target
+  shape to form a loop; collapsing a self-bound three-point shape back to two
+  points automatically unbinds `End` (restored together on undo)
+* The style row adds a Path group (`Sharp` / `Curved`) before `Heads` for
+  linear shapes in both Tool and Selection mode. In Tool mode, plain `Line`
+  shows `Path` without `Heads`
+* Legacy `.xopp` export now cuts linear shape strokes around their label (arrow
+  heads remain unclipped)
 
 ## 1.3.8
 

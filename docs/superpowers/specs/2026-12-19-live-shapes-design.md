@@ -397,7 +397,8 @@ in one PR.
 3. **Labels.** Double-click editing with the select tool, wrap, grow-to-fit, search.
 4. **Endpoints + binding.** Endpoint handles, binding while drawing and
    editing, follow-on-move, release rules, clipboard remap.
-5. **Curves.** Bend points, midpoint handles, curved/sharp, point removal.
+5. **Curves.** Bend points, midpoint handles, curved/sharp, point removal
+   (implemented: `b48b5f8e3`, `694ab0c3f`, `62b0b4946`, `dd1b9aae3`).
 6. **(Optional) Elbow arrows.** Right-angle routing between bound shapes.
 
 ## Testing expectations
@@ -473,3 +474,41 @@ Additional phase-4 model decision:
   the resize clamp, scaling is exact on the visible frame and no longer forces
   growth; label edits and label-size edits undo via their own `ShapeGeometry`
   snapshots.
+
+## Phase 5 rulings (adopted defaults)
+
+The 8 phase-5 rulings from `docs/superpowers/plans/2026-12-21-live-shapes-phase5.md`
+were adopted as implemented (`b48b5f8e3`, `694ab0c3f`, `62b0b4946`, `dd1b9aae3`):
+
+1. **Curve interpolation** — centripetal Catmull-Rom ($\alpha = 0.5$) converted
+   to cubic Bézier segments with reflected phantom endpoints
+   `p_{-1} = 2*p_0 - p_1` and `p_n = 2*p_{n-1} - p_{n-2}`. Zero cusps or
+   overshoot loops on unevenly spaced points.
+2. **Default path mode** — `PathMode::Curved`. For 2-point lines/arrows,
+   `Curved` and `Sharp` produce identical straight segments, preserving exact
+   parity for existing v7 files while giving immediate Excalidraw curves when a
+   midpoint is dragged.
+3. **Rendering vs hit-testing** — `ShapeView` paints `Curved` paths (`>= 3`
+   points) with native `cairo_curve_to` for crisp high-zoom and PDF output;
+   `ShapeGeometry::linearOutline()` produces the matching flattened polyline
+   (adaptive de Casteljau, tolerance `0.25`, max depth `8`) for hit-testing,
+   bounds, and label midpoints.
+4. **Midpoint visibility** — hide midpoint handles on segments whose screen
+   length between adjacent control points is `< 28 px` (in both painting and
+   picking via `EditSelection::getFrameHandles()`).
+5. **Bend-point removal** — double-click a bend point (runs `removeHandleAt`
+   before `activate()`, cancelling the 2nd press's `BendPointDrag`) or press
+   `Delete` while hovering a bend point (`removeHoveredHandle()`). Both are
+   undoable (`Remove bend point`).
+6. **Self-binding** — allowed on linear shapes with `>= 3` points across
+   `setBinding()`, `EndpointDrag`, `remapIds()`, serialization, and
+   `LoadHandler`. Collapsing a self-bound 3-point shape back to 2 points
+   automatically clears `ShapeEnd::End` binding (restored together on undo).
+7. **Legacy export** — flattened linear shapes with a non-empty label are
+   clipped against `labelHole` (`label->getBoundingBox()` padded by
+   `LINEAR_LABEL_GAP`, matching `ShapeView::draw()`) using Liang-Barsky
+   segment-vs-AABB clipping; arrow heads remain unclipped.
+8. **Style row `Path` group** — shown for all linear shapes (`Line`, `Arrow`,
+   `DoubleArrow`) in both Tool and Selection mode right before `Heads`. `Heads`
+   remains hidden for plain `Line` in Tool mode (`showHeads` split from
+   `allLinear`).

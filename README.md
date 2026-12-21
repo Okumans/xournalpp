@@ -67,7 +67,10 @@ Compared with the upstream `master` branch, this fork currently includes:
   and shapes can be clicked anywhere near their outline or on their label.
   Dragging an end of a selected line or arrow moves it, hovering with a linear
   shape tool highlights a bindable shape, and dropping an end inside or near a
-  shape binds it so it follows the shape (hold `Ctrl` to avoid binding).
+  shape binds it so it follows the shape (hold `Ctrl` to avoid binding). Drag a
+  midpoint handle on a selected line or arrow to bend it into a smooth curve,
+  switch between Sharp and Curved in the style row's Path group, and remove a
+  bend point by double-clicking it or pressing `Delete` while hovering over it.
 - Rich-text formatting for selected parts of a text object, including
   independent font size, bold, italic, underline, strikethrough, superscript,
   subscript, and color changes with text-edit undo history.
