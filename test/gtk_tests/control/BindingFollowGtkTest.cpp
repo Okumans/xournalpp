@@ -193,6 +193,11 @@ TEST_F(BindingFollowGtk, CrossPageRestore) {
     rawSel->mouseMove(cx * zoom + diff.x, cy * zoom + diff.y, false, false);
     EXPECT_EQ(arrow->getPoints(), pressPts);
 
+    // Move back onto page 1 -> follower re-updates to live transformed position
+    rawSel->mouseMove((cx + 75.0) * zoom - diff.x, (cy - 20.0) * zoom - diff.y, false, false);
+    ASSERT_EQ(rawSel->getView(), pageView);
+    expectEndMatchesTransformedB(rawSel->transform(), "after dragging back onto page 1");
+
     rawSel->mouseUp();
     control->clearSelection();
 }

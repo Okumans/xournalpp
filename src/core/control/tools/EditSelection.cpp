@@ -701,8 +701,8 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift
 
         // The rotate handle sits above the box (at -90 degrees from the center): the unrotated selection is at angle 0
         const double angle = std::remainder(atan2(rdy, rdx) + std::numbers::pi / 2, 2 * std::numbers::pi);
-        this->rotation = angle;
-        this->view->getXournal()->getCursor()->setRotationAngle(180 / std::numbers::pi * angle);
+        this->rotation = snappingHandler.snapAngle(angle, false);
+        this->view->getXournal()->getCursor()->setRotationAngle(180 / std::numbers::pi * this->rotation);
     } else {
         // Translate mouse position into rotated coordinate system:
         double rx = mouseX;
@@ -1207,9 +1207,10 @@ void EditSelection::moveSelection(double dx, double dy, bool addMoveUndo, bool r
 
             translateToView(v);
         }
-        this->contents->updateContent(this->getRect(), this->snappedBounds, this->rotation,
-                                      this->view->getPage()->getSelectedLayer(), this->view->getPage(), this->undo,
-                                      CURSOR_SELECTION_MOVE);
+        this->sourcePage = this->view->getPage();
+        this->sourceLayer = this->sourcePage->getSelectedLayer();
+        this->contents->updateContent(this->getRect(), this->snappedBounds, this->rotation, this->sourceLayer,
+                                      this->sourcePage, this->undo, CURSOR_SELECTION_MOVE);
         if (this->getSelectionLook() == xoj::interaction::SelectionLook::Handles) {
             this->bake();
         }

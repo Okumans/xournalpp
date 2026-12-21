@@ -289,6 +289,8 @@ def bind_follow_resize_rotate(t: T) -> None:
         return
     t.check(abs(b2.angle) > 0.1, "box B rotated", f"angle={b2.angle}")
     t.check(a2.attrs.get("end") == b2.id, "arrow end still bound after rotate", str(a2.attrs))
+    t.check(end_outside_box(b2, a2.pts[1]), "arrow end outside rotated box B",
+            f"end={a2.pts[1]} box=({b2.x},{b2.y},{b2.w},{b2.h},{b2.angle})")
 
 
 @scenario("shape.bind_undo_redo", "shapes")
