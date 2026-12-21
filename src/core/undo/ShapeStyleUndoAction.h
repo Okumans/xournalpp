@@ -15,9 +15,9 @@
 
 #include "control/shapestyle/ShapeStyleModel.h"  // for ShapeLook
 #include "model/PageRef.h"                       // for PageRef
+#include "model/ShapeGeometry.h"                 // for ShapeGeometry
 
-#include "ShapeLabelUndoAction.h"  // for ShapeLabelUndoAction::Geometry
-#include "UndoAction.h"            // for UndoAction
+#include "UndoAction.h"  // for UndoAction
 
 class Shape;
 class Layer;
@@ -42,13 +42,13 @@ public:
     /// the frame. nullptr = no label.
     struct LabelChange {
         std::unique_ptr<Text> before;
-        ShapeLabelUndoAction::Geometry beforeGeometry;
+        ShapeGeometry beforeGeometry;
         std::unique_ptr<Text> after;
-        ShapeLabelUndoAction::Geometry afterGeometry;
+        ShapeGeometry afterGeometry;
     };
 
     /// The shape must already carry (or be about to carry) `after`; this action only swaps looks on undo/redo. With a
-    /// label change, undo and redo put back the label, the frame and the unfitted height too, in the same step.
+    /// label change, undo and redo put back the label and the geometry too, in the same step.
     void add(Shape* shape, xoj::shapestyle::ShapeLook before, xoj::shapestyle::ShapeLook after);
     void add(Shape* shape, xoj::shapestyle::ShapeLook before, xoj::shapestyle::ShapeLook after, LabelChange label);
 

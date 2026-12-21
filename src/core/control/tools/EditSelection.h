@@ -38,6 +38,7 @@
 
 #include "CursorSelectionType.h"     // for CursorSelectionType, CURS...
 #include "SelectionHandles.h"        // for Layout
+#include "SelectionTransform.h"      // for SelectionTransform
 #include "SnapToGridInputHandler.h"  // for SnapToGridInputHandler
 
 class UndoRedoHandler;
@@ -346,6 +347,9 @@ public:
     void readSerialized(ObjectInputStream& in) override;
 
 
+    /// The affine transform that finalising the selection will apply to its elements
+    auto transform() const -> SelectionTransform;
+
     /// Applies the transformation to the selected elements, empties the selection and return the modified elements
     InsertionOrder makeMoveEffective();
 
@@ -425,6 +429,14 @@ private:
      * scales and shifts to update bounding boxes
      */
     void scaleShift(double fx, double fy, bool changeLeft, bool changeTop, bool repaint = true);
+
+    /// Computes the (bounds, snappedBounds) that scaleShift(fx, fy, changeLeft, changeTop) would produce without
+    /// mutating the selection.
+    auto scaledBounds(double fx, double fy, bool changeLeft, bool changeTop) const
+            -> std::pair<xoj::util::Rectangle<double>, xoj::util::Rectangle<double>>;
+
+    /// Collects all closed shapes with a label in this selection (for resize clamping).
+    auto labelledClosedShapes() const -> std::vector<const Shape*>;
 
     /**
      * Set edge panning signal.

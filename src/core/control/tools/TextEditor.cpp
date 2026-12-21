@@ -2196,8 +2196,7 @@ void TextEditor::initializeLabelEdition() {
             this->textElement->setAlignment(TextAlignment::CENTER);
         }
         if (this->labelShape->isClosed()) {
-            this->labelFrameBefore = this->labelShape->getFrame();
-            this->labelUnfittedHeightBefore = this->labelShape->getUnfittedHeight();
+            this->labelGeometryBefore = this->labelShape->getGeometry();
         }
         this->currentWrapWidth = this->labelShape->getLabelBox().wrapWidth;
         this->textElement->setWrap(this->currentWrapWidth);
@@ -2241,7 +2240,7 @@ void TextEditor::finalizeLabelEdition() {
 
     Range range;
     std::unique_ptr<Text> afterLabel;
-    ShapeLabelUndoAction::Geometry afterGeometry{};
+    ShapeGeometry afterGeometry{};
     bool changed = false;
     {
         std::unique_lock lock(*doc);
@@ -2261,14 +2260,14 @@ void TextEditor::finalizeLabelEdition() {
             if (const Text* l = shape->getLabel()) {
                 afterLabel = l->cloneText();
             }
-            afterGeometry = ShapeLabelUndoAction::geometryOf(*shape);
+            afterGeometry = shape->getGeometry();
         }
     }
     this->page->fireRangeChanged(range);
 
     if (changed) {
-        const ShapeLabelUndoAction::Geometry beforeGeometry{this->labelFrameBefore, this->labelUnfittedHeightBefore};
         this->control->getUndoRedoHandler()->addUndoAction(std::make_unique<ShapeLabelUndoAction>(
-                this->page, shape, std::move(this->labelBefore), beforeGeometry, std::move(afterLabel), afterGeometry));
+                this->page, shape, std::move(this->labelBefore), this->labelGeometryBefore, std::move(afterLabel),
+                afterGeometry));
     }
 }

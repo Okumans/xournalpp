@@ -15,6 +15,7 @@
 #include "control/settings/Settings.h"            // for Settings
 #include "control/shapestyle/ShapeStyleModel.h"   // for ShapeStyleEdit, applyEdit
 #include "control/tools/CursorSelectionType.h"    // for CURSOR_SELECTION_TO...
+#include "control/tools/SelectionTransform.h"     // for SelectionTransform
 #include "gui/MediaAnimationController.h"         // for MediaAnimationController
 #include "gui/PageView.h"                         // for XojPageView
 #include "gui/XournalView.h"                      // for XournalView
@@ -361,17 +362,14 @@ auto EditSelectionContents::applyShapeStyleEdit(const xoj::shapestyle::ShapeStyl
         if (newLabel) {
             ShapeStyleUndoAction::LabelChange change;
             change.before = sh->getLabel()->cloneText();
-            change.beforeGeometry = ShapeLabelUndoAction::geometryOf(*sh);
+            change.beforeGeometry = sh->getGeometry();
             sh->setLabel(std::move(newLabel));
             change.after = sh->getLabel()->cloneText();
-            change.afterGeometry = ShapeLabelUndoAction::geometryOf(*sh);
+            change.afterGeometry = sh->getGeometry();
             const auto& f0 = change.beforeGeometry.frame;
             const auto& f1 = change.afterGeometry.frame;
             if (sh->isClosed() && f0.centre == f1.centre && f0.width == f1.width && f0.height == f1.height &&
                 f0.angle == f1.angle) {
-                // The box did not grow (an alignment or colour change, or a smaller size): setLabel took the height
-                // for the unfitted one, but nothing about the frame changed, so keep what the shape had
-                sh->restoreFrame(f0, change.beforeGeometry.unfittedHeight);
                 change.afterGeometry = change.beforeGeometry;
             }
             labelChange = std::move(change);
@@ -458,30 +456,37 @@ void EditSelectionContents::deleteViewBuffer() {
 
 void EditSelectionContents::invalidateRenderBuffer() { this->deleteViewBuffer(); }
 
+auto EditSelectionContents::transformFor(const xoj::util::Rectangle<double>& bounds,
+                                         const xoj::util::Rectangle<double>& snappedBounds) const
+        -> SelectionTransform {
+    SelectionTransform t;
+    t.mx = bounds.x - this->originalBounds.x;
+    t.my = bounds.y - this->originalBounds.y;
+    t.scale = (bounds.width != this->originalBounds.width || bounds.height != this->originalBounds.height);
+    if (t.scale) {
+        t.sx0 = bounds.x;
+        t.sy0 = bounds.y;
+        t.fx = bounds.width / this->originalBounds.width;
+        t.fy = bounds.height / this->originalBounds.height;
+    }
+    t.rotate = (std::abs(this->rotation) > std::numeric_limits<double>::epsilon());
+    if (t.rotate) {
+        t.rx = snappedBounds.x + this->lastSnappedBounds.width / 2;
+        t.ry = snappedBounds.y + this->lastSnappedBounds.height / 2;
+        t.angle = this->rotation;
+    }
+    t.restoreLineWidth = this->restoreLineWidth;
+    return t;
+}
+
 void EditSelectionContents::applyTransform(const xoj::util::Rectangle<double>& bounds,
                                            const xoj::util::Rectangle<double>& snappedBounds) {
-    double fx = bounds.width / this->originalBounds.width;
-    double fy = bounds.height / this->originalBounds.height;
-
-    bool scale = (bounds.width != this->originalBounds.width || bounds.height != this->originalBounds.height);
-    bool rotate = (std::abs(this->rotation) > std::numeric_limits<double>::epsilon());
-
-    double mx = bounds.x - this->originalBounds.x;
-    double my = bounds.y - this->originalBounds.y;
-
-    bool move = mx != 0 || my != 0;
-
+    const SelectionTransform t = this->transformFor(bounds, snappedBounds);
+    if (t.isIdentity()) {
+        return;
+    }
     for (auto&& [e, _]: this->insertionOrder) {
-        if (move) {
-            e->move(mx, my);
-        }
-        if (scale) {
-            e->scale(bounds.x, bounds.y, fx, fy, 0, this->restoreLineWidth);
-        }
-        if (rotate) {
-            e->rotate(snappedBounds.x + this->lastSnappedBounds.width / 2,
-                      snappedBounds.y + this->lastSnappedBounds.height / 2, this->rotation);
-        }
+        t.apply(*e);
     }
 }
 
@@ -612,6 +617,58 @@ void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotati
 
     if (std::abs(rotation) > std::numeric_limits<double>::epsilon()) {
         this->rotation = rotation;
+    }
+
+    // Live label re-layout: during a resize of a selection holding a labelled shape (within PREVIEW_VECTOR_LIMIT),
+    // paint transformed clones so labels re-wrap live instead of stretching the bitmap. Moves, rotations, and larger
+    // selections keep the bitmap.
+    const bool isScaled = (width != this->originalBounds.width || height != this->originalBounds.height);
+    if (isScaled && this->selected.size() <= PREVIEW_VECTOR_LIMIT) {
+        const bool hasLabelledShape = std::any_of(this->selected.begin(), this->selected.end(), [](const Element* e) {
+            return e->getType() == ELEMENT_SHAPE && static_cast<const Shape*>(e)->getLabel() != nullptr;
+        });
+        if (hasLabelledShape) {
+            SelectionTransform t;
+            t.mx = x - this->originalBounds.x;
+            t.my = y - this->originalBounds.y;
+            t.scale = true;
+            t.sx0 = x;
+            t.sy0 = y;
+            t.fx = fx;
+            t.fy = fy;
+            t.rotate = false;  // cr already has the rotation transform applied by EditSelection::paint
+            t.restoreLineWidth = this->restoreLineWidth;
+
+            struct PreviewContainer final: ElementContainer {
+                std::vector<ElementPtr> owned;
+                void forEachElement(std::function<void(const Element*)> f) const override {
+                    for (const auto& el: owned) {
+                        f(el.get());
+                    }
+                }
+            } preview;
+            preview.owned.reserve(this->insertionOrder.size());
+            for (const auto& [e, _]: this->insertionOrder) {
+                auto clone = e->clone();
+                t.apply(*clone);
+                preview.owned.push_back(std::move(clone));
+            }
+
+            cairo_save(cr);
+            cairo_scale(cr, zoom, zoom);
+            std::vector<xoj::view::MediaRenderOverride> mediaOverrides;
+            if (this->xournal) {
+                if (auto* mc = this->xournal->getMediaAnimationController()) {
+                    mediaOverrides = mc->snapshotSelectionOverrides(this->selected);
+                }
+            }
+            auto ctx = xoj::view::Context::createDefault(cr);
+            ctx.mediaOverrides = mediaOverrides.empty() ? nullptr : &mediaOverrides;
+            xoj::view::ElementContainerView view(&preview);
+            view.draw(ctx);
+            cairo_restore(cr);
+            return;
+        }
     }
 
     const int wTarget = std::max(1, static_cast<int>(std::abs(width) * zoom));

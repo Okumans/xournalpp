@@ -472,7 +472,9 @@ void LoadHandler::finalizeShape() {
             const auto saved = this->shape->getFrame();
             this->shape->setLabel(std::move(label));  // An empty label is dropped
             if (this->shape->getFrame().height - saved.height < LABEL_FRAME_TOLERANCE) {
-                this->shape->restoreFrame(saved, saved.height);
+                ShapeGeometry restored;
+                restored.frame = saved;
+                this->shape->setGeometry(restored);
             }
         } else {
             this->shape->setLabel(std::move(label));

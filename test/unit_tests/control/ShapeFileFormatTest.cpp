@@ -444,7 +444,6 @@ TEST(ShapeFileFormat, LabelRoundTrips) {
             // The frame, grown or not, is what was saved: loading the label does not move it
             EXPECT_NEAR(orig[i]->getFrame().height, got[i]->getFrame().height, TOL);
             EXPECT_NEAR(orig[i]->getFrame().width, got[i]->getFrame().width, TOL);
-            EXPECT_DOUBLE_EQ(got[i]->getUnfittedHeight(), got[i]->getFrame().height);
         }
     }
     EXPECT_EQ(got[4]->getLabel(), nullptr);
@@ -585,7 +584,7 @@ two</label></shape>)"));
     // Really too small: grows to fit
     EXPECT_NEAR(frameOf("10").height, fitted, 1e-9);
 
-    // unfittedHeight follows the frame
+    // Frame height is preserved as saved
     auto doc = load(
             writeXml("shapes-label-unfitted.xopp",
                      R"(<shape kind="rectangle" color="#000000ff" width="1" x="100" y="100" w="80" h="90" angle="0">)"
@@ -594,7 +593,6 @@ two</label></shape>)"));
     auto shapes = shapesOf(*doc);
     ASSERT_EQ(shapes.size(), 1U);
     EXPECT_DOUBLE_EQ(shapes[0]->getFrame().height, 90);
-    EXPECT_DOUBLE_EQ(shapes[0]->getUnfittedHeight(), 90);
 }
 
 TEST(ShapeFileFormat, SecondLabelIsIgnoredTheFirstIsKept) {

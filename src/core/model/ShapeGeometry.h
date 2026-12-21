@@ -54,8 +54,6 @@ bool containsPoint(const OutlinePath& closedPath, P p);
 /// resolved when the geometry is applied and when a bound end is derived, never held as pointers.
 struct ShapeGeometry {
     xoj::shape::Frame frame;
-    /// The height the frame has without the growth a label forces (Shape::getUnfittedHeight); closed shapes only
-    double unfittedHeight = 0;
     std::vector<xoj::util::Point<double>> points;
     /// Indexed by ShapeEnd
     std::array<ShapeBinding, 2> bindings{};

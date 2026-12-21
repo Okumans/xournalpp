@@ -30,6 +30,7 @@
 #include "util/serializing/Serializable.h"   // for Serializable
 
 #include "CursorSelectionType.h"  // for CursorSelectionType
+#include "SelectionTransform.h"   // for SelectionTransform
 
 class UndoRedoHandler;
 class Layer;
@@ -132,6 +133,14 @@ public:
     void paint(cairo_t* cr, double x, double y, double rotation, double width, double height, double zoom);
     void invalidateRenderBuffer();
     bool hasPendingRescale() const { return static_cast<bool>(this->rescaleId); }
+
+    /// Maximum number of elements for live vector preview (re-wrapping shape labels) during a resize drag.
+    /// Above this limit the stretched bitmap is painted instead.
+    static constexpr std::size_t PREVIEW_VECTOR_LIMIT = 256;
+
+    /// Returns the affine transform that makeMoveEffective() / applyTransform() apply to every element.
+    auto transformFor(const xoj::util::Rectangle<double>& bounds,
+                      const xoj::util::Rectangle<double>& snappedBounds) const -> SelectionTransform;
 
     /// Applies the transformation to the selected elements, empties the selection and return the modified elements
     InsertionOrder makeMoveEffective(const xoj::util::Rectangle<double>& bounds,

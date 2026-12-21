@@ -493,18 +493,16 @@ TEST(Shape, LabelOnATinyOrNanFrameKeepsAPositiveWrapWidth) {
 }
 
 namespace {
-void expectSameFrame(const Shape& a, const Frame& f, double unfitted) {
+void expectSameFrame(const Shape& a, const Frame& f) {
     EXPECT_NEAR(a.getFrame().centre.x, f.centre.x, 1e-9);
     EXPECT_NEAR(a.getFrame().centre.y, f.centre.y, 1e-9);
     EXPECT_NEAR(a.getFrame().width, f.width, 1e-9);
     EXPECT_NEAR(a.getFrame().height, f.height, 1e-9);
     EXPECT_NEAR(a.getFrame().angle, f.angle, 1e-12);
-    EXPECT_NEAR(a.getUnfittedHeight(), unfitted, 1e-9);
 }
 }  // namespace
 
 TEST(Shape, ScaleThenInverseScaleRestoresALabelledFrame) {
-    // What ScaleUndoAction does: scale by the factors, then by their inverses, then again by the factors
     for (const double angle: {0.0, 0.6}) {
         auto s = Shape::makeClosed(ShapeKind::Rectangle, {{100, 50}, 120, 100, angle}, Color(0xff0000U),
                                    styleOfWidth(2));
@@ -512,50 +510,48 @@ TEST(Shape, ScaleThenInverseScaleRestoresALabelledFrame) {
         ASSERT_DOUBLE_EQ(s->getFrame().height, 100);  // fits: no growth yet
         const Frame before = s->getFrame();
 
-        s->scale(80, 30, 1, 0.2, angle, false);
+        // Scale within label fit: inverse scale is exact on the visible frame
+        s->scale(80, 30, 1, 1.5, angle, false);
         const Frame after = s->getFrame();
-        EXPECT_GT(after.height, 100 * 0.2 + 1) << "the label holds the box open";
-        EXPECT_NEAR(s->getUnfittedHeight(), 20, 1e-9);
+        EXPECT_NEAR(after.height, 150, 1e-9);
 
-        s->scale(80, 30, 1, 1 / 0.2, angle, false);
-        expectSameFrame(*s, before, 100);
+        s->scale(80, 30, 1, 1 / 1.5, angle, false);
+        expectSameFrame(*s, before);
 
-        s->scale(80, 30, 1, 0.2, angle, false);
-        expectSameFrame(*s, after, 20);
+        s->scale(80, 30, 1, 1.5, angle, false);
+        expectSameFrame(*s, after);
     }
 }
 
 TEST(Shape, ChainedScalesUndoOneAtATime) {
-    // makeMoveEffective scales once by the product of the gestures; undo then steps back through the gestures
     auto s = Shape::makeClosed(ShapeKind::Ellipse, {{100, 50}, 160, 120, 0}, Color(0xff0000U), styleOfWidth(2));
     s->setLabel(makeLabel("alpha beta gamma delta epsilon zeta eta theta"));
     const Frame before = s->getFrame();
-    s->scale(0, 0, 0.5, 0.5, 0, false);  // gesture 1 and 2 combined: 0.5 * 0.4
+    s->scale(0, 0, 1.5, 1.5, 0, false);
     s->scale(0, 0, 1, 0.8, 0, false);
     s->scale(0, 0, 1, 1 / 0.8, 0, false);
-    s->scale(0, 0, 2, 2, 0, false);
-    expectSameFrame(*s, before, 120);
+    s->scale(0, 0, 1 / 1.5, 1 / 1.5, 0, false);
+    expectSameFrame(*s, before);
 }
 
 TEST(Shape, MoveAndRotateUndoKeepALabelledFrame) {
     auto s = Shape::makeClosed(ShapeKind::Rectangle, {{100, 50}, 80, 20, 0}, Color(0xff0000U), styleOfWidth(2));
     s->setLabel(makeLabel("one\ntwo\nthree"));  // grown
     const Frame grown = s->getFrame();
-    const double unfitted = s->getUnfittedHeight();
     s->move(13, -7);
     s->move(-13, 7);
     s->rotate(10, 20, 0.7);
     s->rotate(10, 20, -0.7);
-    expectSameFrame(*s, grown, unfitted);
+    expectSameFrame(*s, grown);
 }
 
-TEST(Shape, RestoreFrameBringsBackFrameAndUnfittedHeight) {
+TEST(Shape, SetGeometryBringsBackFrame) {
     auto s = Shape::makeClosed(ShapeKind::Rectangle, {{100, 50}, 80, 100, 0}, Color(0xff0000U), styleOfWidth(2));
     s->setLabel(makeLabel("one two three four five six seven"));
-    const Frame f = s->getFrame();
+    const ShapeGeometry g = s->getGeometry();
     s->scale(0, 0, 1, 0.1, 0, false);
-    s->restoreFrame(f, 100);
-    expectSameFrame(*s, f, 100);
+    s->setGeometry(g);
+    expectSameFrame(*s, g.frame);
 }
 
 TEST(Shape, BindingSurvivesCloneAndSerialize) {

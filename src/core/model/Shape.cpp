@@ -33,7 +33,6 @@ Shape::Shape(const Shape& other):
         id(other.id),
         kind(other.kind),
         frame(other.frame),
-        unfittedHeight(other.unfittedHeight),
         points(other.points),
         bindings(other.bindings),
         style(other.style),
@@ -45,7 +44,6 @@ auto Shape::makeClosed(ShapeKind kind, const Frame& frame, Color color, const Sh
     auto s = std::make_unique<Shape>();
     s->kind = kind;
     s->frame = frame;
-    s->unfittedHeight = frame.height;
     s->style = style;
     s->Element::setColor(color);
     s->id = newShapeId();
@@ -88,26 +86,52 @@ auto Shape::getFrame() const -> const Frame& { return frame; }
 void Shape::setFrame(const Frame& f) {
     xoj_assert(isClosed());
     frame = f;
-    unfittedHeight = f.height;
     growToFitLabel();
     invalidate();
 }
 
-auto Shape::getUnfittedHeight() const -> double { return unfittedHeight; }
-
-void Shape::restoreFrame(const Frame& f, double height) {
+auto Shape::scaledFrame(double x0, double y0, double fx, double fy, double rotation) const -> Frame {
     xoj_assert(isClosed());
-    xoj_assert(height <= f.height + 1e-9);  // the unfitted height never exceeds the frame (see getUnfittedHeight)
-    frame = f;
-    unfittedHeight = height;
-    invalidate();
+    auto matrix = xoj::util::Matrix::TRANSLATION(x0, y0);
+    matrix = matrix.rotate(rotation);
+    matrix = matrix.scale(fx, fy);
+    matrix = matrix.rotate(-rotation);
+    matrix = matrix.translate(-x0, -y0);
+
+    auto corners = xoj::shape::frameCorners(frame);
+    for (auto& c: corners) {
+        c = matrix * c;
+    }
+    if (fx * fy < 0) {
+        // A mirror reverses the winding of the corners. Swap TL<->TR and BR<->BL to restore the
+        // TL, TR, BR, BL order that fitFrame expects.
+        std::swap(corners[0], corners[1]);
+        std::swap(corners[2], corners[3]);
+    }
+    return xoj::shape::fitFrame(corners);
+}
+
+bool Shape::labelFits(const Frame& f) const {
+    if (!label || !isClosed()) {
+        return true;
+    }
+    const double wrap = xoj::shape::closedLabelBox(kind, f).wrapWidth;
+    double textHeight = 0.0;
+    if (label->getWrap() == wrap) {
+        textHeight = label->getNaturalSize().height;
+    } else {
+        auto copy = label->cloneText();
+        copy->setWrap(wrap);
+        textHeight = copy->getNaturalSize().height;
+    }
+    const double needed = xoj::shape::heightToFit(kind, textHeight);
+    return f.height + 1e-9 >= needed;
 }
 
 auto Shape::getGeometry() const -> ShapeGeometry {
     ShapeGeometry g;
     if (isClosed()) {
         g.frame = frame;
-        g.unfittedHeight = unfittedHeight;
     } else {
         g.points = points;
         g.bindings = bindings;
@@ -117,7 +141,9 @@ auto Shape::getGeometry() const -> ShapeGeometry {
 
 void Shape::setGeometry(const ShapeGeometry& g) {
     if (isClosed()) {
-        restoreFrame(g.frame, g.unfittedHeight);
+        xoj_assert(isClosed());
+        frame = g.frame;
+        invalidate();
     } else {
         setPoints(g.points);
         bindings = g.bindings;
@@ -165,8 +191,6 @@ void Shape::setLabel(std::unique_ptr<Text> newLabel) {
         label->setInEditing(false);
         growToFitLabel();
     }
-    // The box keeps whatever height it has now (it never shrinks on its own)
-    unfittedHeight = frame.height;
     invalidate();
 }
 
@@ -264,31 +288,16 @@ void Shape::rotate(double x0, double y0, double th) {
 void Shape::scale(double x0, double y0, double fx, double fy, double rotation, bool restoreLineWidth) {
     const double fz = restoreLineWidth ? 1 : std::sqrt(std::abs(fx * fy));
 
-    auto matrix = xoj::util::Matrix::TRANSLATION(x0, y0);
-    matrix = matrix.rotate(rotation);
-    matrix = matrix.scale(fx, fy);
-    matrix = matrix.rotate(-rotation);
-    matrix = matrix.translate(-x0, -y0);
-
     if (isClosed()) {
-        // Scale the frame as it was before a label made it grow, then grow it again for the new size: scaling is
-        // then exactly undone by the opposite scaling
-        Frame unfitted = frame;
-        unfitted.height = unfittedHeight;
-        auto corners = xoj::shape::frameCorners(unfitted);
-        for (auto& c: corners) {
-            c = matrix * c;
-        }
-        if (fx * fy < 0) {
-            // A mirror reverses the winding of the corners. Swap TL<->TR and BR<->BL to restore the
-            // TL, TR, BR, BL order that fitFrame expects.
-            std::swap(corners[0], corners[1]);
-            std::swap(corners[2], corners[3]);
-        }
-        frame = xoj::shape::fitFrame(corners);
-        unfittedHeight = frame.height;
+        frame = scaledFrame(x0, y0, fx, fy, rotation);
+        // Safety net: resize drags clamp before scaling, so this only fires if a caller bypasses the clamp
         growToFitLabel();
     } else {
+        auto matrix = xoj::util::Matrix::TRANSLATION(x0, y0);
+        matrix = matrix.rotate(rotation);
+        matrix = matrix.scale(fx, fy);
+        matrix = matrix.rotate(-rotation);
+        matrix = matrix.translate(-x0, -y0);
         for (auto& p: points) {
             p = matrix * p;
         }
@@ -382,7 +391,6 @@ void Shape::readSerialized(ObjectInputStream& in) {
         !std::isfinite(frame.height) || !std::isfinite(frame.angle)) {
         throw InputStreamException("A shape frame must be finite", __FILE__, __LINE__);
     }
-    unfittedHeight = frame.height;
 
     in.readData(points);
     if (!isClosed() && points.size() < 2) {

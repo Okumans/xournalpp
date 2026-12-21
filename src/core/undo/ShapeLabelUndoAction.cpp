@@ -16,8 +16,8 @@
 #include "UndoAction.h"  // for UndoAction
 
 ShapeLabelUndoAction::ShapeLabelUndoAction(const PageRef& page, Shape* shape, std::unique_ptr<Text> before,
-                                           const Geometry& beforeGeometry, std::unique_ptr<Text> after,
-                                           const Geometry& afterGeometry):
+                                           const ShapeGeometry& beforeGeometry, std::unique_ptr<Text> after,
+                                           const ShapeGeometry& afterGeometry):
         UndoAction("ShapeLabelUndoAction"),
         shape(shape),
         before(std::move(before)),
@@ -29,23 +29,16 @@ ShapeLabelUndoAction::ShapeLabelUndoAction(const PageRef& page, Shape* shape, st
 
 ShapeLabelUndoAction::~ShapeLabelUndoAction() = default;
 
-auto ShapeLabelUndoAction::geometryOf(const Shape& shape) -> Geometry {
-    if (!shape.isClosed()) {
-        return {};
-    }
-    return {.frame = shape.getFrame(), .unfittedHeight = shape.getUnfittedHeight()};
-}
-
-void ShapeLabelUndoAction::put(Shape& shape, const Text* label, const Geometry& geometry) {
-    // setLabel grows the box and commits the unfitted height: restoreFrame then puts back exactly what was there
-    // (a setFrame would take the grown height as the unfitted one, and a later scale undo would overshoot)
+void ShapeLabelUndoAction::put(Shape& shape, const Text* label, const ShapeGeometry& geometry) {
+    // setLabel may grow the box: setGeometry puts back exactly what was there
     shape.setLabel(label ? label->cloneText() : nullptr);
     if (shape.isClosed()) {
-        shape.restoreFrame(geometry.frame, geometry.unfittedHeight);
+        shape.setGeometry(geometry);
     }
 }
 
-auto ShapeLabelUndoAction::apply(Control* control, const Text* label, const Geometry& geometry, bool undone) -> bool {
+auto ShapeLabelUndoAction::apply(Control* control, const Text* label, const ShapeGeometry& geometry, bool undone)
+        -> bool {
     Range range;
     {
         const std::unique_lock<Document> lock(*control->getDocument());

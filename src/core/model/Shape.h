@@ -50,13 +50,11 @@ public:
     const xoj::shape::Frame& getFrame() const;
     /// Closed shapes only. A label that does not fit grows the frame height, see setLabel.
     void setFrame(const xoj::shape::Frame& frame);
-    /// The height the frame has (or had) without the growth a label forces: what scale() works on, so that
-    /// scaling by f and then by 1/f gives back the same frame even when a label made the box grow in between.
-    /// Equals getFrame().height unless a label is holding the box open.
-    double getUnfittedHeight() const;
-    /// Puts back exactly a frame and unfitted height that were read from getFrame() / getUnfittedHeight(). For
-    /// undo; does not grow.
-    void restoreFrame(const xoj::shape::Frame& frame, double unfittedHeight);
+    /// The frame this closed shape would have after scaling about (x0, y0) in a frame rotated by `rotation`,
+    /// without forcing label growth.
+    auto scaledFrame(double x0, double y0, double fx, double fy, double rotation) const -> xoj::shape::Frame;
+    /// Whether this shape's label (if any) fits inside frame `f`. Always true without a label or for linear shapes.
+    bool labelFits(const xoj::shape::Frame& f) const;
 
     /// The geometry of a closed or a linear shape, as setGeometry() takes it back
     ShapeGeometry getGeometry() const;
@@ -101,6 +99,9 @@ public:
     const xoj::util::Point<double>& getOrigin() const override;
 
     void move(double dx, double dy) override;
+    /// Closed shapes scale the visible frame. Resize drags clamp before scaling so labels still fit; growToFitLabel
+    /// still runs here as a safety net (if a path bypasses the clamp, the invariant holds and only undo is
+    /// approximate).
     void scale(double x0, double y0, double fx, double fy, double rotation, bool restoreLineWidth) override;
     void rotate(double x0, double y0, double th) override;
 
@@ -125,8 +126,6 @@ private:
     ShapeId id = 0;
     ShapeKind kind = ShapeKind::Rectangle;
     xoj::shape::Frame frame{};
-    /// frame.height before the growth a label forced; always <= frame.height
-    double unfittedHeight = 0;
     std::vector<xoj::util::Point<double>> points{};
     /// Indexed by ShapeEnd; linear shapes only
     std::array<ShapeBinding, 2> bindings{};

@@ -246,7 +246,6 @@ TEST_F(ShapeLabelEdit, CommitAddsOneUndoAndUndoRestoresFrame) {
     undo->undo();
     EXPECT_EQ(shape->getLabel(), nullptr);
     EXPECT_DOUBLE_EQ(shape->getFrame().height, 40);
-    EXPECT_DOUBLE_EQ(shape->getUnfittedHeight(), 40);
     EXPECT_FALSE(undo->canUndo()) << "one undo step";
     undo->redo();
     ASSERT_NE(shape->getLabel(), nullptr);
@@ -277,11 +276,10 @@ TEST_F(ShapeLabelEdit, NoChangeNoUndo) {
     control->selectTool(TOOL_SMART_SELECT);
     Shape* shape = addRectangle();
     shape->setLabel(label("short"));
-    // Shrink so the label holds the box open: the unfitted height differs from the frame height
+    // Safety-net growth keeps label inside even if scale() bypasses the resize clamp
     shape->scale(200, 150, 1.0, 0.2, 0, false);
     const auto frame = shape->getFrame();
-    const double unfitted = shape->getUnfittedHeight();
-    ASSERT_GT(frame.height, unfitted + 1);
+    ASSERT_GT(frame.height, 40 * 0.2 + 1);
 
     doubleClick(200, 150);
     ASSERT_NE(editor(), nullptr);
@@ -290,7 +288,6 @@ TEST_F(ShapeLabelEdit, NoChangeNoUndo) {
 
     EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
     EXPECT_DOUBLE_EQ(shape->getFrame().height, frame.height);
-    EXPECT_DOUBLE_EQ(shape->getUnfittedHeight(), unfitted) << "an unchanged label is not set again";
     EXPECT_FALSE(shape->isLabelInEditing());
 }
 
@@ -570,7 +567,7 @@ TEST_F(ShapeLabelEdit, GrowingCentredLabelRepaintsTheWholeEditorFrame) {
     EXPECT_TRUE(covers(repaintable.dirty, threeLines)) << "the new frame is drawn, left part included";
 }
 
-TEST_F(ShapeLabelEdit, RegrownShapeIsRepaintedWhereItReallyIs) {
+TEST_F(ShapeLabelEdit, ResizeDragClampedByLabelAndRepainted) {
     control->selectTool(TOOL_SMART_SELECT);
     Shape* shape = addRectangle();
     shape->setLabel(label("Hello"));
@@ -580,14 +577,14 @@ TEST_F(ShapeLabelEdit, RegrownShapeIsRepaintedWhereItReallyIs) {
     auto* selection = window->getXournal()->getSelection();
     ASSERT_NE(selection, nullptr);
 
-    // Drag the bottom handle up until the selection is much shorter than the label
+    // Drag the bottom handle far up: the resize clamp stops it where the label still fits
     const auto rect = selection->getRect();
     const double cx = rect.x + rect.width / 2;
     selection->mouseDown(CURSOR_SELECTION_BOTTOM, cx, rect.y + rect.height);
     selection->mouseMove(cx, rect.y + 4, false, false);
     selection->mouseUp();
     const auto dragged = selection->getRect();
-    ASSERT_LT(dragged.height, 12.0);
+    EXPECT_GT(dragged.height, 12.0) << "the resize clamp stops the bottom handle before crushing the label";
 
     // Nothing is rendered while the scheduler is stopped: the rectangles stay in the page view's list
     control->getScheduler()->stop();
@@ -596,13 +593,33 @@ TEST_F(ShapeLabelEdit, RegrownShapeIsRepaintedWhereItReallyIs) {
     control->clearSelection();  // finalises the selection: the shape is scaled and put back on the layer
 
     const auto bounds = shape->getBoundingBox();
-    ASSERT_GT(shape->getFrame().height, dragged.height + 10) << "the label made the shape regrow";
-    ASSERT_GT(bounds.height, dragged.height + 10);
+    EXPECT_TRUE(shape->labelFits(shape->getFrame()));
 
     Range repainted;
     for (const auto& r: PageViewTestPeer::pending(pageView)) {
         repainted = repainted.unite(Range(r));
     }
     ASSERT_FALSE(repainted.empty()) << "the page was told to repaint";
-    EXPECT_TRUE(covers(repainted, Range(bounds))) << "the whole regrown shape, top and bottom edges included";
+    EXPECT_TRUE(covers(repainted, Range(bounds))) << "the whole shape, top and bottom edges included";
+}
+
+TEST_F(ShapeLabelEdit, DoubleClickOnScaledUnfinalisedSelection) {
+    control->selectTool(TOOL_SMART_SELECT);
+    Shape* shape = addRectangle();  // centre (200, 150), 120 x 40 => x in [140, 260], y in [130, 170]
+    shape->setLabel(label("Hi"));
+
+    auto selected = SelectionFactory::createFromElementOnActiveLayer(control.get(), page, pageView, shape);
+    window->getXournal()->setSelection(selected.release());
+    auto* selection = window->getXournal()->getSelection();
+    ASSERT_NE(selection, nullptr);
+
+    // Scale x2 without finalising: centred at (200, 150), new extent x in ~[80, 320], y in ~[110, 190]
+    ASSERT_TRUE(selection->scaleSelection(2.0));
+    ASSERT_NE(window->getXournal()->getSelection(), nullptr);
+
+    // Double-click inside the scaled shape (x=295, y=150), well outside its original x <= 260 box
+    doubleClick(295, 150);
+    ASSERT_NE(editor(), nullptr);
+    EXPECT_EQ(editor()->getLabelShape(), shape);
+    pageView->endText();
 }

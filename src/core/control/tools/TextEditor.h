@@ -266,8 +266,7 @@ private:
     Shape* labelShape = nullptr;
     ShapeId labelShapeId = 0;
     std::unique_ptr<Text> labelBefore;
-    xoj::shape::Frame labelFrameBefore{};
-    double labelUnfittedHeightBefore = 0;
+    ShapeGeometry labelGeometryBefore{};
 
     xoj::util::GObjectSPtr<GtkIMContext> imContext;
     bool imFocused = false;

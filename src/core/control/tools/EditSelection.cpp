@@ -21,6 +21,7 @@
 #include "control/interaction/PickAt.h"              // for pickAt, HandleSet, PickLayer
 #include "control/settings/Settings.h"               // for Settings
 #include "control/tools/CursorSelectionType.h"       // for CURSOR_SELECTION_NONE
+#include "control/tools/SelectionTransform.h"        // for clampScaleForLabels
 #include "control/tools/SnapToGridInputHandler.h"    // for SnapToGridInputHan...
 #include "control/zoom/ZoomControl.h"                // for ZoomControl
 #include "gui/Layout.h"                              // for Layout
@@ -344,6 +345,10 @@ void EditSelection::finalizeSelection() {
 
     // This is needed if the selection not was 100% on a page
     this->view->getXournal()->repaintSelection(true);
+}
+
+auto EditSelection::transform() const -> SelectionTransform {
+    return this->contents->transformFor(this->getRect(), this->snappedBounds);
 }
 
 auto EditSelection::makeMoveEffective() -> InsertionOrder {
@@ -737,6 +742,13 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift
             f = std::copysign(std::max(std::abs(f), minSize / std::min(std::abs(this->width), std::abs(this->height))),
                               f);
 
+            const auto labelled = this->labelledClosedShapes();
+            const auto transformAt = [&](double cand) {
+                auto [nb, nsb] = this->scaledBounds(xSide ? cand : 1.0, ySide ? cand : 1.0, xSide == -1, ySide == -1);
+                return this->contents->transformFor(nb, nsb);
+            };
+            f = clampScaleForLabels(labelled, f, transformAt);
+
             scaleShift(xSide ? f : 1, ySide ? f : 1, xSide == -1, ySide == -1, false);
 
             // in each case first scale without snapping consideration then snap
@@ -756,6 +768,7 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift
             f = (((std::abs(dx) < std::abs(dy)) && (fx != 1)) || fy == 1) ? fx : fy;
             f = (std::abs(this->width) * std::abs(f) < minSize || std::abs(this->height) * std::abs(f) < minSize) ? 1 :
                                                                                                                     f;
+            f = clampScaleForLabels(labelled, f, transformAt);
             scaleShift(xSide ? f : 1, ySide ? f : 1, xSide == -1, ySide == -1, false);
 
             this->view->getXournal()->getCursor()->setMirror(this->width * this->height < 0);
@@ -796,6 +809,52 @@ bool EditSelection::onModifierKeyEvent(const KeyEvent& event, bool pressed) {
     // The last pointer position again with the new modifiers, without waiting for a motion
     mouseMove(this->lastMousePos.x * zoom, this->lastMousePos.y * zoom, alt, shift, ctrl);
     return true;
+}
+
+auto EditSelection::scaledBounds(double fx, double fy, bool changeLeft, bool changeTop) const
+        -> std::pair<Rectangle<double>, Rectangle<double>> {
+    const double dx = changeLeft ? this->snappedBounds.width * (1 - fx) : 0;
+    const double dy = changeTop ? this->snappedBounds.height * (1 - fy) : 0;
+    Rectangle<double> b{this->x + dx + (this->x - this->snappedBounds.x) * (fx - 1),
+                        this->y + dy + (this->y - this->snappedBounds.y) * (fy - 1), this->width * fx,
+                        this->height * fy};
+    Rectangle<double> sb{this->snappedBounds.x + dx, this->snappedBounds.y + dy, this->snappedBounds.width * fx,
+                         this->snappedBounds.height * fy};
+
+    // compute new rotation center and compensate for changed rotation centers
+    const double cx = sb.x + sb.width / 2;
+    const double cy = sb.y + sb.height / 2;
+    const double zoom = this->view->getXournal()->getZoom();
+    double cxRot = cx * zoom;
+    double cyRot = cy * zoom;
+    cairo_matrix_t inv = this->cmatrix;
+    cairo_matrix_invert(&inv);
+    cairo_matrix_transform_point(&inv, &cxRot, &cyRot);
+    cxRot /= zoom;
+    cyRot /= zoom;
+    const double compX = cxRot - cx;
+    const double compY = cyRot - cy;
+    b.x += compX;
+    b.y += compY;
+    sb.x += compX;
+    sb.y += compY;
+    return {b, sb};
+}
+
+auto EditSelection::labelledClosedShapes() const -> std::vector<const Shape*> {
+    std::vector<const Shape*> out;
+    if (!this->contents) {
+        return out;
+    }
+    for (const auto& [e, _]: this->contents->getInsertionOrder()) {
+        if (e->getType() == ELEMENT_SHAPE) {
+            const auto* s = static_cast<const Shape*>(e.get());
+            if (s->isClosed() && s->getLabel()) {
+                out.push_back(s);
+            }
+        }
+    }
+    return out;
 }
 
 // scales with scale factors fx and fy fixing the corner of the reduced bounding box defined by changeLeft and
@@ -1143,6 +1202,19 @@ bool EditSelection::scaleSelection(double factor) {
     if (factor < 1.0) {
         const double smallestDimension = std::min(std::abs(this->width), std::abs(this->height));
         factor = std::min(1.0, std::max(factor, minimumSize / smallestDimension));
+        const auto labelled = this->labelledClosedShapes();
+        factor = clampScaleForLabels(labelled, factor, [&](double cand) {
+            const double centerX = this->snappedBounds.x + this->snappedBounds.width / 2.0;
+            const double centerY = this->snappedBounds.y + this->snappedBounds.height / 2.0;
+            auto [nb, nsb] = this->scaledBounds(cand, cand, false, false);
+            const double dx = centerX - (nsb.x + nsb.width / 2.0);
+            const double dy = centerY - (nsb.y + nsb.height / 2.0);
+            nb.x += dx;
+            nb.y += dy;
+            nsb.x += dx;
+            nsb.y += dy;
+            return this->contents->transformFor(nb, nsb);
+        });
     }
 
     if (factor == 1.0) {

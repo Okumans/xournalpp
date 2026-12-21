@@ -327,3 +327,45 @@ def click_arrow_label_text_selects_arrow(t: T) -> None:
     d = click_then_delete(t, mx + 15, my - 15)
     t.check(len(d.shapes) == 0, "a click on the label text selects the arrow (Delete removed it)",
             str([fmt(x) for x in d.shapes]))
+
+
+@scenario("shape.resize_clamped_by_label", "shapes")
+def resize_clamped_by_label(t: T) -> None:
+    """Dragging the bottom handle of a labelled rectangle far up stops where the label still fits; a mid-drag
+    screenshot shows wrapped, unsquashed text."""
+    s = draw_rectangle(t, 280, 180, 440, 290)
+    if not s:
+        return
+    to_smart_select(t)
+    double_click(t, s.x, s.y)
+    type_label(t, LONG)
+    s = only_shape(t, saved_doc(t))
+    if not s:
+        return
+    h_with_label = s.h
+
+    # Select the rectangle by clicking its outline
+    t.click(*t.pt(s.x, s.bbox[1]))
+    t.settle(timeout=2, quiet=0.2)
+
+    # Grab the bottom-middle resize handle and drag far above the top edge
+    hx, hy = t.pt(s.x, s.bbox[3])
+    tx, ty = t.pt(s.x, s.bbox[1] + 5)
+    t.move(hx, hy)
+    t.down("left")
+    n = 12
+    for i in range(1, n + 1):
+        t.move(hx, hy + (ty - hy) * i / n)
+    t.settle(timeout=2, quiet=0.2)
+    t.snap("mid-drag")
+    t.up("left")
+    t.settle(timeout=2, quiet=0.25)
+
+    # Clear selection so the shape is finalized and saved
+    t.click(*t.pt(50, 50))
+    t.settle(timeout=2, quiet=0.25)
+    s_after = only_shape(t, saved_doc(t))
+    t.check(s_after is not None and s_after.h >= 25.0 and s_after.h <= h_with_label + 1.0,
+            "height clamped where the label still fits (not crushed, did not grow)",
+            f"h_before={h_with_label:.1f} h_after={s_after and s_after.h:.1f}")
+

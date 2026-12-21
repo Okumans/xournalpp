@@ -77,7 +77,7 @@ TEST(ShapeGeometryUndoAction, UndoRedoExact) {
     EXPECT_EQ(arrow->getGeometry(), arrowBefore);
 }
 
-TEST(ShapeGeometryUndoAction, ClosedShapeKeepsTheUnfittedHeight) {
+TEST(ShapeGeometryUndoAction, ClosedShapeRoundTripsFrame) {
     auto control = makeHeadlessControl();
     auto page = std::make_shared<XojPage>(500.0, 500.0);
     auto* layer = page->getSelectedLayer();
@@ -86,7 +86,7 @@ TEST(ShapeGeometryUndoAction, ClosedShapeKeepsTheUnfittedHeight) {
     layer->addElement(std::move(owned));
 
     const ShapeGeometry before = rect->getGeometry();
-    EXPECT_DOUBLE_EQ(before.unfittedHeight, 40);
+    EXPECT_DOUBLE_EQ(before.frame.height, 40);
     EXPECT_TRUE(before.points.empty());
     rect->setFrame({{210, 160}, 120, 60, 0.3});
     const ShapeGeometry after = rect->getGeometry();

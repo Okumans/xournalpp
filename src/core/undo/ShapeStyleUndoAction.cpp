@@ -11,6 +11,8 @@
 #include "util/Range.h"     // for Range
 #include "util/i18n.h"      // for _
 
+#include "ShapeLabelUndoAction.h"  // for ShapeLabelUndoAction::put
+
 ShapeStyleUndoAction::ShapeStyleUndoAction(const PageRef& page, Layer* layer):
         UndoAction("ShapeStyleUndoAction"), layer(layer) {
     this->page = page;
@@ -43,7 +45,7 @@ auto ShapeStyleUndoAction::apply(Control* control, bool useAfter) -> bool {
             e.shape->setColor(look.color);
             e.shape->setStyle(look.style);
             if (e.label) {
-                // The label, its frame and the unfitted height travel with the look: one step
+                // The label and its geometry travel with the look: one step
                 const Text* label = useAfter ? e.label->after.get() : e.label->before.get();
                 ShapeLabelUndoAction::put(*e.shape, label, useAfter ? e.label->afterGeometry : e.label->beforeGeometry);
             }

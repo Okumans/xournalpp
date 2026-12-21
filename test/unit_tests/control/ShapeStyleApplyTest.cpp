@@ -255,13 +255,12 @@ std::unique_ptr<Text> labelText(const char* text, double size = 12, Color color 
     return t;
 }
 
-void expectGeometry(const Shape& s, const ShapeLabelUndoAction::Geometry& g) {
+void expectGeometry(const Shape& s, const ShapeGeometry& g) {
     EXPECT_NEAR(s.getFrame().centre.x, g.frame.centre.x, 1e-9);
     EXPECT_NEAR(s.getFrame().centre.y, g.frame.centre.y, 1e-9);
     EXPECT_NEAR(s.getFrame().width, g.frame.width, 1e-9);
     EXPECT_NEAR(s.getFrame().height, g.frame.height, 1e-9);
     EXPECT_NEAR(s.getFrame().angle, g.frame.angle, 1e-12);
-    EXPECT_NEAR(s.getUnfittedHeight(), g.unfittedHeight, 1e-9);
 }
 
 constexpr const char* LABEL_TEXT = "one two three four five six seven";
@@ -275,8 +274,8 @@ TEST_F(ShapeStyleApply, LabelSizeOneUndo) {
         b->setLabel(labelText(LABEL_TEXT, 12, Color(0xff0000ffU)));
         Shape* pa = a.get();
         Shape* pb = b.get();
-        const auto geometryA = ShapeLabelUndoAction::geometryOf(*pa);
-        const auto geometryB = ShapeLabelUndoAction::geometryOf(*pb);
+        const auto geometryA = pa->getGeometry();
+        const auto geometryB = pb->getGeometry();
         const ShapeLook lookA{pa->getColor(), pa->getStyle()};
 
         std::vector<std::unique_ptr<Element>> elements;
@@ -295,15 +294,15 @@ TEST_F(ShapeStyleApply, LabelSizeOneUndo) {
             EXPECT_EQ(sh->getLabel()->getColor(), Color(0xffff0000U));
         }
         // The labels did not fit: both boxes grew
-        const auto grownA = ShapeLabelUndoAction::geometryOf(*pa);
-        const auto grownB = ShapeLabelUndoAction::geometryOf(*pb);
+        const auto grownA = pa->getGeometry();
+        const auto grownB = pb->getGeometry();
         EXPECT_GT(grownA.frame.height, geometryA.frame.height + 1);
         EXPECT_GT(grownB.frame.height, geometryB.frame.height + 1);
         // The stroke is untouched
         EXPECT_EQ(pa->getColor(), Color(0xff112233U));
         EXPECT_EQ(pb->getColor(), Color(0xff445566U));
 
-        // One undo step covers both shapes: frames, unfitted heights, labels
+        // One undo step covers both shapes: frames and labels
         ASSERT_TRUE(undo->undo(control.get()));
         for (Shape* sh: {pa, pb}) {
             EXPECT_DOUBLE_EQ(sh->getLabel()->getFontSize(), 12);
@@ -321,17 +320,15 @@ TEST_F(ShapeStyleApply, LabelSizeOneUndo) {
     }
 }
 
-TEST_F(ShapeStyleApply, LabelSizeUndoKeepsTheUnfittedHeightOfAShrunkenShape) {
+TEST_F(ShapeStyleApply, LabelSizeUndoAfterScaleRestoresTheVisibleFrame) {
     for (const double angle: {0.0, 0.6}) {
         auto a = Shape::makeClosed(ShapeKind::Rectangle, {{200, 150}, 140, 100, angle}, Color(0xff112233U), {});
         a->setLabel(labelText("short"));
         Shape* pa = a.get();
-        const auto original = ShapeLabelUndoAction::geometryOf(*pa);
-        // The label holds the box open after a shrink: unfitted 20, frame taller
-        pa->scale(200, 150, 1.0, 0.2, angle, false);
-        const auto shrunk = ShapeLabelUndoAction::geometryOf(*pa);
-        ASSERT_NEAR(shrunk.unfittedHeight, 20, 1e-9);
-        ASSERT_GT(shrunk.frame.height, shrunk.unfittedHeight + 1);
+        const auto original = pa->getGeometry();
+        pa->scale(200, 150, 1.0, 0.5, angle, false);
+        const auto scaled = pa->getGeometry();
+        ASSERT_NEAR(scaled.frame.height, 50, 1e-9);
 
         std::vector<std::unique_ptr<Element>> elements;
         elements.push_back(std::move(a));
@@ -341,15 +338,15 @@ TEST_F(ShapeStyleApply, LabelSizeUndoKeepsTheUnfittedHeightOfAShrunkenShape) {
         edit.labelSize = 72;
         auto undo = contents->applyShapeStyleEdit(edit);
         ASSERT_TRUE(undo);
-        const auto edited = ShapeLabelUndoAction::geometryOf(*pa);
-        ASSERT_GT(edited.frame.height, shrunk.frame.height + 1);
+        const auto edited = pa->getGeometry();
+        ASSERT_GT(edited.frame.height, scaled.frame.height + 1);
 
         ASSERT_TRUE(undo->undo(control.get()));
-        expectGeometry(*pa, shrunk);  // not the grown height taken as the unfitted one
+        expectGeometry(*pa, scaled);
         // Undoing the scale afterwards lands exactly on the original frame
-        pa->scale(200, 150, 1.0, 1.0 / 0.2, angle, false);
+        pa->scale(200, 150, 1.0, 1.0 / 0.5, angle, false);
         expectGeometry(*pa, original);
-        pa->scale(200, 150, 1.0, 0.2, angle, false);
+        pa->scale(200, 150, 1.0, 0.5, angle, false);
         ASSERT_TRUE(undo->redo(control.get()));
         expectGeometry(*pa, edited);
     }
@@ -359,9 +356,9 @@ TEST_F(ShapeStyleApply, LabelEditThatChangesNothingKeepsTheFrameAndMakesNoUndo) 
     auto a = Shape::makeClosed(ShapeKind::Rectangle, {{200, 150}, 140, 100, 0}, Color(0xff112233U), {});
     a->setLabel(labelText("short", 12, Color(0xff445566U), TextAlignment::CENTER));
     Shape* pa = a.get();
-    pa->scale(200, 150, 1.0, 0.2, 0, false);  // held open: frame 100 * 0.2 grown, unfitted 20
-    const auto held = ShapeLabelUndoAction::geometryOf(*pa);
-    ASSERT_GT(held.frame.height, held.unfittedHeight + 1);
+    pa->scale(200, 150, 1.0, 0.2, 0, false);  // safety-net growth keeps label inside
+    const auto held = pa->getGeometry();
+    ASSERT_GT(held.frame.height, 20 + 1);
 
     std::vector<std::unique_ptr<Element>> elements;
     elements.push_back(std::move(a));
