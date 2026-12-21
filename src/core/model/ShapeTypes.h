@@ -25,6 +25,7 @@ enum class ShapeKind : uint8_t { Rectangle, Diamond, Ellipse, Line, Arrow, COUNT
 /// The number of ShapeKinds: tables indexed by kind have this size
 constexpr std::size_t SHAPE_KIND_COUNT = static_cast<std::size_t>(ShapeKind::COUNT);
 enum class ShapeCorners : uint8_t { Sharp, Round };
+enum class PathMode : uint8_t { Sharp, Curved };
 enum class ArrowHead : uint8_t { None, Arrow, Triangle, Dot, Bar };
 
 /// 0 = unassigned
@@ -50,6 +51,7 @@ struct ShapeStyle {
     ShapeCorners corners = ShapeCorners::Round;
     ArrowHead startHead = ArrowHead::None;
     ArrowHead endHead = ArrowHead::None;
+    PathMode pathMode = PathMode::Curved;
     /// Whole-shape opacity (outline, fill and heads together), in [0, 1]
     double opacity = 1.0;
 
@@ -67,6 +69,8 @@ std::string_view toString(ShapeKind);
 std::optional<ShapeKind> shapeKindFromString(std::string_view);
 std::string_view toString(ShapeCorners);
 std::optional<ShapeCorners> shapeCornersFromString(std::string_view);
+std::string_view toString(PathMode);
+std::optional<PathMode> pathModeFromString(std::string_view);
 std::string_view toString(ArrowHead);
 std::optional<ArrowHead> arrowHeadFromString(std::string_view);
 

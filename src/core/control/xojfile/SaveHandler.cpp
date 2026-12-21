@@ -255,6 +255,7 @@ void SaveHandler::visitShape(XmlNode* layer, const Shape* s) {
         node->setAttrib(attrs::H_STR, f.height);
         node->setAttrib(attrs::ANGLE_STR, f.angle);
     } else {
+        node->setAttrib(attrs::PATH_STR, std::string(toString(style.pathMode)));
         node->setAttrib(attrs::HEADS_STR,
                         std::string(toString(style.startHead)) + " " + std::string(toString(style.endHead)));
         // Only a binding to a shape of this layer is written: one to a target that is gone (dormant) is not

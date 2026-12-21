@@ -34,8 +34,8 @@ void remapIds(const std::vector<Element*>& batch) {
             const auto it = renamed.find(s->getBinding(end).target);
             mapped[static_cast<size_t>(end)].target = it == renamed.end() ? 0 : it->second;
         }
-        if (mapped[1].target == mapped[0].target) {
-            mapped[1] = {};  // Never both ends on one shape
+        if (s->getPoints().size() < 3 && mapped[1].target == mapped[0].target) {
+            mapped[1] = {};  // Never both ends of a 2-point shape on one target
         }
         // Both ends first unbound, so that the new targets can not clash on the way
         s->setBinding(ShapeEnd::Start, {});

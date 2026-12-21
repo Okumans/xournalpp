@@ -802,3 +802,66 @@ TEST(ShapeFileFormat, OpacityZeroTargetNotSavedOrLoaded) {
     EXPECT_EQ(got[1]->getBinding(ShapeEnd::Start).target, 0U);
     EXPECT_EQ(got[1]->getPoints()[0], P(300, 300));
 }
+
+TEST(ShapeFileFormat, PathModeRoundTripsAndDefaultsToCurved) {
+    ShapeStyle curved;
+    curved.pathMode = PathMode::Curved;
+    curved.endHead = ArrowHead::Arrow;
+    ShapeStyle sharp;
+    sharp.pathMode = PathMode::Sharp;
+    std::vector<std::unique_ptr<Shape>> shapes;
+    shapes.push_back(Shape::makeLinear(ShapeKind::Arrow, {{0, 0}, {50, 60}, {100, 0}}, Color(0x000000U), curved));
+    shapes.push_back(
+            Shape::makeLinear(ShapeKind::Line, {{0, 10}, {40, 80}, {90, 20}, {140, 70}}, Color(0x0000ffU), sharp));
+    auto doc = makeDoc(std::move(shapes));
+
+    SaveHandler saver;
+    auto path = tmpFile("shapes-pathmode-roundtrip.xopp");
+    saver.prepareSave(doc.get(), path);
+    saver.saveTo(path);
+    const std::string xml = readGzFile(path);
+    EXPECT_NE(xml.find("path=\"curved\""), std::string::npos) << xml;
+    EXPECT_NE(xml.find("path=\"sharp\""), std::string::npos) << xml;
+
+    auto loaded = load(path);
+    ASSERT_TRUE(loaded);
+    auto got = shapesOf(*loaded);
+    ASSERT_EQ(got.size(), 2U);
+    EXPECT_EQ(got[0]->getStyle().pathMode, PathMode::Curved);
+    EXPECT_EQ(got[1]->getStyle().pathMode, PathMode::Sharp);
+
+    // Missing path attribute defaults to Curved
+    auto legacy = load(writeXml(
+            "shapes-pathmode-default.xopp",
+            R"(<shape kind="arrow" color="#000000ff" width="1" heads="none arrow"><points>0 0 50 50 100 0</points></shape>)"));
+    ASSERT_TRUE(legacy);
+    auto lgot = shapesOf(*legacy);
+    ASSERT_EQ(lgot.size(), 1U);
+    EXPECT_EQ(lgot[0]->getStyle().pathMode, PathMode::Curved);
+}
+
+TEST(ShapeFileFormat, SelfBindingThreePointRoundTripsTwoPointDropsDuplicate) {
+    auto loaded = load(writeXml(
+            "shapes-selfbind.xopp",
+            R"(<shape id="a1" kind="rectangle" color="#000000ff" width="2" x="100" y="100" w="60" h="40" angle="0"/>)"
+            R"(<shape id="b3" kind="arrow" color="#000000ff" width="1" heads="none arrow" path="curved" start="a1" end="a1"><points>100 100 180 20 100 100</points></shape>)"
+            R"(<shape id="b2" kind="arrow" color="#000000ff" width="1" heads="none arrow" path="sharp" start="a1" end="a1"><points>300 300 400 400</points></shape>)"));
+    ASSERT_TRUE(loaded);
+    auto got = shapesOf(*loaded);
+    ASSERT_EQ(got.size(), 3U);
+    EXPECT_EQ(got[1]->getBinding(ShapeEnd::Start).target, 0xa1U);
+    EXPECT_EQ(got[1]->getBinding(ShapeEnd::End).target, 0xa1U);
+    EXPECT_EQ(got[2]->getBinding(ShapeEnd::Start).target, 0xa1U);
+    EXPECT_EQ(got[2]->getBinding(ShapeEnd::End).target, 0U);
+
+    SaveHandler saver;
+    auto path = tmpFile("shapes-selfbind-save.xopp");
+    saver.prepareSave(loaded.get(), path);
+    saver.saveTo(path);
+    auto reloaded = load(path);
+    ASSERT_TRUE(reloaded);
+    auto rgot = shapesOf(*reloaded);
+    ASSERT_EQ(rgot.size(), 3U);
+    EXPECT_EQ(rgot[1]->getBinding(ShapeEnd::Start).target, 0xa1U);
+    EXPECT_EQ(rgot[1]->getBinding(ShapeEnd::End).target, 0xa1U);
+}

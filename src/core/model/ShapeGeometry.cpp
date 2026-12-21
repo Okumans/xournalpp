@@ -1,7 +1,7 @@
 #include "ShapeGeometry.h"
 
-#include <algorithm>  // for min
-#include <cmath>      // for cos, sin, atan2, hypot, M_PI
+#include <algorithm>  // for min, max, clamp
+#include <cmath>      // for cos, sin, atan2, hypot, sqrt, M_PI
 #include <cstddef>    // for size_t
 #include <limits>     // for numeric_limits
 
@@ -138,7 +138,101 @@ double distanceToSegment(P p, P a, P b) {
     }
     return p.distance(a + ab * t);
 }
+
+constexpr int kFlattenMaxDepth = 8;
+
+void flattenRecursive(const CubicBezier& b, double tolerance, int depth, std::vector<P>& out) {
+    if (depth >= kFlattenMaxDepth ||
+        (distanceToSegment(b.c1, b.p0, b.p3) <= tolerance && distanceToSegment(b.c2, b.p0, b.p3) <= tolerance)) {
+        out.push_back(b.p3);
+        return;
+    }
+    const P p01 = (b.p0 + b.c1) * 0.5;
+    const P p12 = (b.c1 + b.c2) * 0.5;
+    const P p23 = (b.c2 + b.p3) * 0.5;
+    const P p012 = (p01 + p12) * 0.5;
+    const P p123 = (p12 + p23) * 0.5;
+    const P p0123 = (p012 + p123) * 0.5;
+    flattenRecursive({b.p0, p01, p012, p0123}, tolerance, depth + 1, out);
+    flattenRecursive({p0123, p123, p23, b.p3}, tolerance, depth + 1, out);
+}
+
+double tangentAngle(P dir, const std::vector<P>& samples, bool fromStart) {
+    if (dir.x * dir.x + dir.y * dir.y > 1e-18) {
+        return std::atan2(dir.y, dir.x);
+    }
+    if (fromStart) {
+        for (size_t i = 1; i < samples.size(); ++i) {
+            const P d = samples[0] - samples[i];
+            if (d.x * d.x + d.y * d.y > 1e-18) {
+                return std::atan2(d.y, d.x);
+            }
+        }
+    } else {
+        for (size_t i = samples.size() - 1; i-- > 0;) {
+            const P d = samples.back() - samples[i];
+            if (d.x * d.x + d.y * d.y > 1e-18) {
+                return std::atan2(d.y, d.x);
+            }
+        }
+    }
+    return 0.0;
+}
 }  // namespace
+
+auto catmullRomSegments(const std::vector<P>& pts) -> std::vector<CubicBezier> {
+    std::vector<CubicBezier> segs;
+    const size_t n = pts.size();
+    if (n < 2) {
+        return segs;
+    }
+    if (n == 2) {
+        const P d = (pts[1] - pts[0]) / 3.0;
+        segs.push_back({pts[0], pts[0] + d, pts[1] - d, pts[1]});
+        return segs;
+    }
+    segs.reserve(n - 1);
+    for (size_t i = 0; i + 1 < n; ++i) {
+        const P p0 = (i == 0) ? (pts[0] * 2.0 - pts[1]) : pts[i - 1];
+        const P p1 = pts[i];
+        const P p2 = pts[i + 1];
+        const P p3 = (i + 2 == n) ? (pts[n - 1] * 2.0 - pts[n - 2]) : pts[i + 2];
+
+        const double d01 = p0.distance(p1);
+        const double d12 = p1.distance(p2);
+        const double d23 = p2.distance(p3);
+        if (d12 < 1e-9) {
+            segs.push_back({p1, p1, p2, p2});
+            continue;
+        }
+        const double t01 = std::sqrt(std::max(d01, 1e-12));
+        const double t12 = std::sqrt(d12);
+        const double t23 = std::sqrt(std::max(d23, 1e-12));
+        const P m1 = (d01 < 1e-9) ? (p2 - p1) : (((p1 - p0) / t01 - (p2 - p0) / (t01 + t12) + (p2 - p1) / t12) * t12);
+        const P m2 = (d23 < 1e-9) ? (p2 - p1) : (((p2 - p1) / t12 - (p3 - p1) / (t12 + t23) + (p3 - p2) / t23) * t12);
+        segs.push_back({p1, p1 + m1 / 3.0, p2 - m2 / 3.0, p2});
+    }
+    return segs;
+}
+
+P evalCubicBezier(const CubicBezier& b, double t) {
+    const double u = 1.0 - t;
+    const double b0 = u * u * u;
+    const double b1 = 3.0 * u * u * t;
+    const double b2 = 3.0 * u * t * t;
+    const double b3 = t * t * t;
+    return {b0 * b.p0.x + b1 * b.c1.x + b2 * b.c2.x + b3 * b.p3.x,
+            b0 * b.p0.y + b1 * b.c1.y + b2 * b.c2.y + b3 * b.p3.y};
+}
+
+P cubicBezierMidpoint(const CubicBezier& b) { return evalCubicBezier(b, 0.5); }
+
+std::vector<P> flattenCubicBezier(const CubicBezier& b, double tolerance) {
+    std::vector<P> out;
+    out.push_back(b.p0);
+    flattenRecursive(b, tolerance, 0, out);
+    return out;
+}
 
 auto closedOutline(ShapeKind kind, const Frame& f, ShapeCorners corners) -> OutlinePath {
     const double hw = f.width / 2, hh = f.height / 2;
@@ -177,9 +271,40 @@ auto closedOutline(ShapeKind kind, const Frame& f, ShapeCorners corners) -> Outl
     return out;
 }
 
-auto linearOutline(const std::vector<P>& pts, ArrowHead start, ArrowHead end, double strokeWidth)
+auto linearOutline(const std::vector<P>& pts, ArrowHead start, ArrowHead end, double strokeWidth, PathMode pathMode)
         -> std::vector<OutlinePath> {
     std::vector<OutlinePath> res;
+    if (pathMode == PathMode::Curved && pts.size() >= 3) {
+        const auto segs = catmullRomSegments(pts);
+        OutlinePath body;
+        for (size_t i = 0; i < segs.size(); ++i) {
+            auto flat = flattenCubicBezier(segs[i]);
+            if (i == 0) {
+                body.pts.insert(body.pts.end(), flat.begin(), flat.end());
+            } else if (flat.size() > 1) {
+                body.pts.insert(body.pts.end(), flat.begin() + 1, flat.end());
+            }
+        }
+        double length = 0;
+        for (size_t i = 1; i < body.pts.size(); ++i) {
+            length += body.pts[i - 1].distance(body.pts[i]);
+        }
+        res.push_back(std::move(body));
+        if (length <= 0 || strokeWidth <= 0) {
+            return res;
+        }
+        const HeadSize size = headSize(length, strokeWidth, start != ArrowHead::None && end != ArrowHead::None);
+        if (start != ArrowHead::None) {
+            const double angle = tangentAngle(segs.front().p0 - segs.front().c1, res.front().pts, true);
+            res.push_back(makeHead(start, pts.front(), angle, size, strokeWidth));
+        }
+        if (end != ArrowHead::None) {
+            const double angle = tangentAngle(segs.back().p3 - segs.back().c2, res.front().pts, false);
+            res.push_back(makeHead(end, pts.back(), angle, size, strokeWidth));
+        }
+        return res;
+    }
+
     res.push_back(OutlinePath{pts, false, false});
     if (pts.size() < 2) {
         return res;

@@ -236,3 +236,18 @@ TEST(ShapeBinding, RerouteBindingsReturnsOldAndNewExtents) {
     EXPECT_LE(changed.minX, std::min(before.minX, after.minX));
     EXPECT_GE(changed.maxX, std::max(before.maxX, after.maxX));
 }
+
+TEST(ShapeBinding, SelfBoundThreePointAimsFromNeighbours) {
+    auto target = closed(ShapeKind::Rectangle, {100, 100}, 60, 40, 0, 2.0);
+    auto loop = arrowBetween({{0, 0}, {100, 240}, {200, 200}}, target->getId(), target->getId());
+    OneTarget targets(target.get());
+    EXPECT_TRUE(reroute(*loop, targets));
+    EXPECT_EQ(loop->getPoints()[1], P(100, 240));
+    const double gap = BINDING_GAP + 1.0;
+    EXPECT_NEAR(distanceToOutline(*target->getOutline(), loop->getPoints()[0]), gap, TOL);
+    EXPECT_NEAR(distanceToOutline(*target->getOutline(), loop->getPoints()[2]), gap, TOL);
+    EXPECT_NEAR(lineDistance(loop->getPoints()[0], {100, 240}, target->getFrame().centre), 0.0, TOL);
+    EXPECT_NEAR(lineDistance(loop->getPoints()[2], {100, 240}, target->getFrame().centre), 0.0, TOL);
+    // Rerouting again is a no-op
+    EXPECT_FALSE(reroute(*loop, targets));
+}

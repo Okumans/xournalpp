@@ -34,6 +34,17 @@ static void pathToCairo(cairo_t* cr, const xoj::shape::OutlinePath& path) {
     }
 }
 
+static void curvedBodyToCairo(cairo_t* cr, const std::vector<xoj::shape::P>& pts) {
+    const auto segs = xoj::shape::catmullRomSegments(pts);
+    if (segs.empty()) {
+        return;
+    }
+    cairo_move_to(cr, segs.front().p0.x, segs.front().p0.y);
+    for (const auto& seg: segs) {
+        cairo_curve_to(cr, seg.c1.x, seg.c1.y, seg.c2.x, seg.c2.y, seg.p3.x, seg.p3.y);
+    }
+}
+
 /// Clips to everything but `hole`, inside `outer`
 static void clipAround(cairo_t* cr, const xoj::util::Rectangle<double>& outer,
                        const xoj::util::Rectangle<double>& hole) {
@@ -102,6 +113,7 @@ void ShapeView::draw(const Context& ctx) const {
         cutBody = true;
     }
 
+    const bool drawCurvedBody = !s->isClosed() && style.pathMode == PathMode::Curved && s->getPoints().size() >= 3;
     setColor(s->getColor(), 1.0);
     for (size_t i = 0; i < outline->size(); ++i) {
         const auto& path = (*outline)[i];
@@ -122,14 +134,21 @@ void ShapeView::draw(const Context& ctx) const {
         } else {
             Util::cairo_set_dash_from_vector(cr, style.lineStyle.getDashes(), 0.0);
         }
+        const auto emitBody = [&]() {
+            if (i == 0 && drawCurvedBody) {
+                curvedBodyToCairo(cr, s->getPoints());
+            } else {
+                pathToCairo(cr, path);
+            }
+        };
         if (cutBody && i == 0) {
             cairo_save(cr);
             clipAround(cr, bodyArea, labelHole);  // consumes the current path: build the body afterwards
-            pathToCairo(cr, path);
+            emitBody();
             cairo_stroke(cr);
             cairo_restore(cr);
         } else {
-            pathToCairo(cr, path);
+            emitBody();
             cairo_stroke(cr);
         }
     }

@@ -164,8 +164,8 @@ auto Shape::getBinding(ShapeEnd end) const -> const ShapeBinding& {
 void Shape::setBinding(ShapeEnd end, ShapeBinding b) {
     xoj_assert(!isClosed());
     xoj_assert(b.target == 0 || b.target != id);
-    const auto other = static_cast<size_t>(end == ShapeEnd::Start ? ShapeEnd::End : ShapeEnd::Start);
-    xoj_assert(b.target == 0 || b.target != bindings[other].target);
+    [[maybe_unused]] const auto other = static_cast<size_t>(end == ShapeEnd::Start ? ShapeEnd::End : ShapeEnd::Start);
+    xoj_assert(b.target == 0 || points.size() >= 3 || b.target != bindings[other].target);
     if (isClosed()) {
         return;
     }
@@ -240,7 +240,7 @@ auto Shape::getOutline() const -> OutlinePtr {
         if (isClosed()) {
             paths.push_back(xoj::shape::closedOutline(kind, frame, style.corners));
         } else {
-            paths = xoj::shape::linearOutline(points, style.startHead, style.endHead, style.width);
+            paths = xoj::shape::linearOutline(points, style.startHead, style.endHead, style.width, style.pathMode);
         }
         outline = std::make_shared<const std::vector<OutlinePath>>(std::move(paths));
     }
@@ -353,6 +353,7 @@ void Shape::serialize(ObjectOutputStream& out) const {
     out.writeInt(static_cast<int>(style.corners));
     out.writeInt(static_cast<int>(style.startHead));
     out.writeInt(static_cast<int>(style.endHead));
+    out.writeInt(static_cast<int>(style.pathMode));
     out.writeDouble(style.opacity);
 
     // Ids are only meaningful with the other shapes of the same clipboard batch: see xoj::shape::remapIds
@@ -420,13 +421,17 @@ void Shape::readSerialized(ObjectInputStream& in) {
     };
     style.startHead = readHead(defaults.startHead);
     style.endHead = readHead(defaults.endHead);
+    const int pathMode = in.readInt();
+    style.pathMode = pathMode >= static_cast<int>(PathMode::Sharp) && pathMode <= static_cast<int>(PathMode::Curved) ?
+                             static_cast<PathMode>(pathMode) :
+                             defaults.pathMode;
     style.opacity = clampShapeOpacity(in.readDouble());
 
-    // Only a linear shape binds, never to itself, and its two ends never to the same target
+    // Only a linear shape binds, never to itself, and a 2-point shape never has both ends on the same target
     bindings = {};
     for (size_t end = 0; end < bindings.size(); ++end) {
         const auto target = static_cast<ShapeId>(in.readSizeT());
-        if (isClosed() || target == id || (end == 1 && target == bindings[0].target)) {
+        if (isClosed() || target == id || (end == 1 && points.size() < 3 && target == bindings[0].target)) {
             continue;
         }
         bindings[end].target = target;

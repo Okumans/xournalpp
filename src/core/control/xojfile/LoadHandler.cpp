@@ -459,6 +459,12 @@ void LoadHandler::finalizeShape() {
         this->shape.reset();
         return;
     }
+    if (!this->shape->isClosed() && this->shape->getPoints().size() < 3) {
+        const ShapeId start = this->shape->getBinding(ShapeEnd::Start).target;
+        if (start != 0 && this->shape->getBinding(ShapeEnd::End).target == start) {
+            this->shape->setBinding(ShapeEnd::End, {});
+        }
+    }
     if (label) {
         if (this->shape->isClosed()) {
             // The saved frame already holds the height the label forced. It is written with 8 significant digits, so

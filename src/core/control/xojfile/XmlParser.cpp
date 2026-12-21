@@ -499,6 +499,9 @@ void XmlParser::parseShapeTag(const XmlParserHelper::AttributeMap& attributeMap)
     if (const auto cornersSV = XmlParserHelper::getAttrib<std::string_view>(attrs::CORNERS_STR, attributeMap)) {
         style.corners = shapeCornersFromString(*cornersSV).value_or(style.corners);
     }
+    if (const auto pathSV = XmlParserHelper::getAttrib<std::string_view>(attrs::PATH_STR, attributeMap)) {
+        style.pathMode = pathModeFromString(*pathSV).value_or(PathMode::Curved);
+    }
     if (const auto opacity = XmlParserHelper::getAttrib<double>(attrs::OPACITY_STR, attributeMap)) {
         style.opacity = clampShapeOpacity(*opacity);
     }
@@ -527,16 +530,15 @@ void XmlParser::parseShapeTag(const XmlParserHelper::AttributeMap& attributeMap)
     }
     shape->setId(id);
     if (!shape->isClosed()) {
-        // The ids are resolved by the builder once the whole layer is read. Here only what can not be right anywhere
-        // is dropped: a binding to the shape itself, and a second end bound to the same target.
+        // The ids are resolved by the builder once the whole layer is read. Here only a binding to the shape itself
+        // is dropped; a duplicate target on a 2-point shape is dropped in LoadHandler::finalizeShape() once <points>
+        // has been parsed (shapes with >= 3 points may self-bind).
         const ShapeId start = readId(attrs::START_STR);
         const ShapeId end = readId(attrs::END_STR);
-        if (start != id) {
-            shape->setBinding(ShapeEnd::Start, {start});
-        }
-        if (end != id && end != shape->getBinding(ShapeEnd::Start).target) {
-            shape->setBinding(ShapeEnd::End, {end});
-        }
+        ShapeGeometry geom = shape->getGeometry();
+        geom.bindings[static_cast<size_t>(ShapeEnd::Start)] = {start != id ? start : 0};
+        geom.bindings[static_cast<size_t>(ShapeEnd::End)] = {end != id ? end : 0};
+        shape->setGeometry(geom);
     }
 
     // audio filename and timestamp

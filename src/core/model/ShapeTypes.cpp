@@ -45,6 +45,8 @@ static_assert(kindNamesAreComplete(), "kKinds needs one named entry per ShapeKin
 
 constexpr std::array<std::pair<ShapeCorners, std::string_view>, 2> kCorners{
         {{ShapeCorners::Sharp, "sharp"}, {ShapeCorners::Round, "round"}}};
+constexpr std::array<std::pair<PathMode, std::string_view>, 2> kPathModes{
+        {{PathMode::Sharp, "sharp"}, {PathMode::Curved, "curved"}}};
 constexpr std::array<std::pair<ArrowHead, std::string_view>, 5> kHeads{{{ArrowHead::None, "none"},
                                                                         {ArrowHead::Arrow, "arrow"},
                                                                         {ArrowHead::Triangle, "triangle"},
@@ -56,6 +58,8 @@ std::string_view toString(ShapeKind k) { return enumToString(kKinds, k); }
 std::optional<ShapeKind> shapeKindFromString(std::string_view s) { return enumFromString(kKinds, s); }
 std::string_view toString(ShapeCorners c) { return enumToString(kCorners, c); }
 std::optional<ShapeCorners> shapeCornersFromString(std::string_view s) { return enumFromString(kCorners, s); }
+std::string_view toString(PathMode m) { return enumToString(kPathModes, m); }
+std::optional<PathMode> pathModeFromString(std::string_view s) { return enumFromString(kPathModes, s); }
 std::string_view toString(ArrowHead h) { return enumToString(kHeads, h); }
 std::optional<ArrowHead> arrowHeadFromString(std::string_view s) { return enumFromString(kHeads, s); }
 

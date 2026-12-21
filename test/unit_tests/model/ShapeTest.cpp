@@ -223,9 +223,9 @@ std::string corruptedShapeBytes(int kind, int corners, int startHead, int endHea
     // The two bindings (each "_l" + 8 bytes) and the label flag ("_i" + 4 bytes) sit between the opacity and the end of
     // the object
     constexpr size_t labelFlag = 20 + 6;
-    put(bytes.size() - labelFlag - 28, corners);
-    put(bytes.size() - labelFlag - 22, startHead);
-    put(bytes.size() - labelFlag - 16, endHead);
+    put(bytes.size() - labelFlag - 34, corners);
+    put(bytes.size() - labelFlag - 28, startHead);
+    put(bytes.size() - labelFlag - 22, endHead);
     std::memcpy(&bytes[bytes.size() - labelFlag - 10], &opacity, sizeof(double));
     return bytes;
 }
@@ -619,4 +619,31 @@ TEST(Shape, ReadSerializedDropsBindingsThatCanNotBeRight) {
     r = readBytes(bytesWith(0x4444, SELF));
     EXPECT_EQ(r->getBinding(ShapeEnd::Start).target, 0x4444U);
     EXPECT_EQ(r->getBinding(ShapeEnd::End).target, 0U);
+}
+
+TEST(Shape, ThreePointSelfBindingSurvivesCloneAndSerialize) {
+    auto arrow = Shape::makeLinear(ShapeKind::Arrow, {{0, 0}, {50, 80}, {10, 10}}, Color(0xff0000ffU), ShapeStyle{});
+    arrow->setBinding(ShapeEnd::Start, {0x5555});
+    arrow->setBinding(ShapeEnd::End, {0x5555});
+
+    auto copy = arrow->clone();
+    auto* clone = static_cast<Shape*>(copy.get());
+    EXPECT_EQ(clone->getBinding(ShapeEnd::Start).target, 0x5555U);
+    EXPECT_EQ(clone->getBinding(ShapeEnd::End).target, 0x5555U);
+
+    auto r = roundTrip(*arrow);
+    EXPECT_EQ(r->getBinding(ShapeEnd::Start).target, 0x5555U);
+    EXPECT_EQ(r->getBinding(ShapeEnd::End).target, 0x5555U);
+}
+
+TEST(Shape, PathModeSerializeRoundTrip) {
+    ShapeStyle sharp;
+    sharp.pathMode = PathMode::Sharp;
+    auto l = Shape::makeLinear(ShapeKind::Line, {{0, 0}, {50, 50}, {100, 0}}, Color(0x000000ffU), sharp);
+    EXPECT_EQ(roundTrip(*l)->getStyle().pathMode, PathMode::Sharp);
+
+    ShapeStyle curved;
+    curved.pathMode = PathMode::Curved;
+    auto c = Shape::makeLinear(ShapeKind::Arrow, {{0, 0}, {50, 50}, {100, 0}}, Color(0x000000ffU), curved);
+    EXPECT_EQ(roundTrip(*c)->getStyle().pathMode, PathMode::Curved);
 }

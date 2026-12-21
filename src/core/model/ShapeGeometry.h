@@ -32,12 +32,23 @@ struct OutlinePath {
     bool fillable = false;
 };
 
+struct CubicBezier {
+    P p0, c1, c2, p3;
+};
+
+/// Centripetal Catmull-Rom (alpha = 0.5) cubic Bézier segments through `pts`, with reflected phantom endpoints.
+auto catmullRomSegments(const std::vector<P>& pts) -> std::vector<CubicBezier>;
+P evalCubicBezier(const CubicBezier& b, double t);
+P cubicBezierMidpoint(const CubicBezier& b);
+/// Adaptive de Casteljau flattening of a cubic Bézier segment (max depth 8)
+std::vector<P> flattenCubicBezier(const CubicBezier& b, double tolerance = 0.25);
+
 /// Outline of a closed shape (closed = true, fillable = true)
 auto closedOutline(ShapeKind kind, const Frame& frame, ShapeCorners corners) -> OutlinePath;
 
 /// [0] = body (open), then one path per arrow head
-auto linearOutline(const std::vector<P>& pts, ArrowHead start, ArrowHead end, double strokeWidth)
-        -> std::vector<OutlinePath>;
+auto linearOutline(const std::vector<P>& pts, ArrowHead start, ArrowHead end, double strokeWidth,
+                   PathMode pathMode = PathMode::Sharp) -> std::vector<OutlinePath>;
 
 /// TL, TR, BR, BL after rotation
 auto frameCorners(const Frame& frame) -> std::array<P, 4>;

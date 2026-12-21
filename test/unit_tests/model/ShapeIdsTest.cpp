@@ -94,3 +94,17 @@ TEST(ShapeIds, RemapDoesNotBindUnboundEndsToUnassignedClosedShape) {
     EXPECT_EQ(arr->getBinding(ShapeEnd::Start).target, 0U);
     EXPECT_EQ(arr->getBinding(ShapeEnd::End).target, 0U);
 }
+
+TEST(ShapeIds, RemapKeepsThreePointSelfBinding) {
+    auto target = box();
+    auto loop = Shape::makeLinear(ShapeKind::Arrow, {{0, 0}, {100, 150}, {20, 20}}, Color(0x000000U), ShapeStyle{});
+    loop->setBinding(ShapeEnd::Start, {target->getId()});
+    loop->setBinding(ShapeEnd::End, {target->getId()});
+    const ShapeId oldTarget = target->getId();
+    std::vector<Element*> batch{target.get(), loop.get()};
+    xoj::shape::remapIds(batch);
+
+    EXPECT_NE(target->getId(), oldTarget);
+    EXPECT_EQ(loop->getBinding(ShapeEnd::Start).target, target->getId());
+    EXPECT_EQ(loop->getBinding(ShapeEnd::End).target, target->getId());
+}

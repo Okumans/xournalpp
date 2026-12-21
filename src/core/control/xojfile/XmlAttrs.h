@@ -85,7 +85,7 @@ constexpr auto TEXT_STR = u8"text";
 constexpr auto URL_STR = u8"url";
 
 // attachment
-constexpr auto PATH_STR = u8"path";
+constexpr auto PATH_STR = u8"path";  // also in shape
 
 
 class Domain {
