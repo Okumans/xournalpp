@@ -1139,6 +1139,9 @@ void XournalView::deleteSelection(EditSelection* sel) {
     }
 
     if (sel) {
+        if (sel->removeHoveredHandle()) {
+            return;
+        }
         sel->cancelHandleDrag();  // the deletion is of the element as it was before the drag
         auto undo = std::make_unique<DeleteUndoAction>(sel->getSourcePage(), false);
         sel->fillUndoItem(undo.get());

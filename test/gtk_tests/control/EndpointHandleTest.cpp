@@ -235,7 +235,8 @@ TEST_F(EndpointHandle, SingleLineShowsTwoDotsNoFrame) {
     EXPECT_EQ(typeAt(100, 100), CURSOR_SELECTION_HANDLE);
     EXPECT_EQ(typeAt(300, 200), CURSOR_SELECTION_HANDLE);
     EXPECT_EQ(typeAt(104, 103), CURSOR_SELECTION_HANDLE) << "the dot has a generous radius";
-    EXPECT_EQ(typeAt(200, 150), CURSOR_SELECTION_MOVE) << "the body moves it";
+    EXPECT_EQ(typeAt(150, 125), CURSOR_SELECTION_MOVE) << "the body moves it";
+    EXPECT_EQ(typeAt(200, 150), CURSOR_SELECTION_HANDLE) << "the midpoint inserts a bend point";
     // Inside the bounding box but away from the line: the press goes to the page
     EXPECT_EQ(typeAt(120, 190), CURSOR_SELECTION_NONE);
     EXPECT_EQ(typeAt(280, 110), CURSOR_SELECTION_NONE);
@@ -320,11 +321,11 @@ TEST_F(EndpointHandle, DragAfterUnfinalisedMove) {
     Shape* line = addLine(ShapeKind::Line, {100, 100}, {300, 200});
     select(line);
 
-    // Move the whole line by (50, 30) with the body, as a press on it and a drag; no finalise
-    ASSERT_EQ(typeAt(200, 150), CURSOR_SELECTION_MOVE);
-    selection()->mouseDown(CURSOR_SELECTION_MOVE, 200, 150);
-    selection()->mouseMove(225, 165, false, false);
-    selection()->mouseMove(250, 180, false, false);
+    // Move the whole line by (50, 30) with the body (away from the midpoint handle), as a press and drag; no finalise
+    ASSERT_EQ(typeAt(150, 125), CURSOR_SELECTION_MOVE);
+    selection()->mouseDown(CURSOR_SELECTION_MOVE, 150, 125);
+    selection()->mouseMove(175, 140, false, false);
+    selection()->mouseMove(200, 155, false, false);
     selection()->mouseUp();
 
     // The dots are on the moved line

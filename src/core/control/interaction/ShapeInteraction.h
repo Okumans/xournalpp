@@ -31,8 +31,8 @@ public:
 };
 
 /// What lines and arrows share. A click hits the body or a head within a screen-pixel tolerance, or the label's text.
-/// A double-click edits the label. A selected line or arrow has the Handles look: a dot on each end, which drags that
-/// end alone (the other end stays; Shift snaps the angle about it, the grid snaps the end). Not used on its own:
+/// A double-click on a bend point removes it; otherwise edits the label. A selected line or arrow has the Handles look:
+/// a dot on each end and bend point, plus midpoint insertion handles on segments. Not used on its own:
 /// LineInteraction and ArrowInteraction are the kinds.
 class LinearShapeInteraction: public ElementInteraction {
 public:
@@ -42,6 +42,7 @@ public:
     std::vector<ElementHandle> handles(const Element& e) const override;
     std::unique_ptr<HandleDrag> beginHandleDrag(Element& e, const ElementHandle& h,
                                                 const HandleDragContext& ctx) const override;
+    HandleDragResult removeHandle(Element& e, const ElementHandle& h, const HandleDragContext& ctx) const override;
 
 protected:
     LinearShapeInteraction() = default;

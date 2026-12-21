@@ -1053,16 +1053,26 @@ void EditSelection::beginHandleDrag(double x, double y, double zoom) {
         return;
     }
 
+    // Resolve the handle against the filtered frame handles first (since tiny-segment midpoints may be hidden)
+    const auto frameHandles = this->getFrameHandles(*e);
+    if (*index >= frameHandles.size()) {
+        return;
+    }
+    const ElementHandle target = frameHandles[*index];
+
     // What was moved or scaled before goes into the element first: the drag works on its own coordinates, and the
     // handles are listed from there
     this->bake();
 
     const ElementInteraction& interaction = interactionFor(*e);
-    const auto handles = interaction.handles(*e);
-    if (*index >= handles.size()) {
+    const auto rawHandles = interaction.handles(*e);
+    const auto it = std::find_if(rawHandles.begin(), rawHandles.end(), [&](const ElementHandle& h) {
+        return h.role == target.role && h.index == target.index;
+    });
+    if (it == rawHandles.end()) {
         return;
     }
-    this->pressedHandle = handles[*index];
+    this->pressedHandle = *it;
 
     // The layer the element came from (the page's selected layer may have changed since)
     Layer* layer = this->getSourceLayer();
@@ -1089,6 +1099,90 @@ void EditSelection::finishHandleDrag(xoj::interaction::DragModifiers mods) {
     }
     this->view->rerenderRange(result.repaint);
     this->view->getXournal()->repaintSelection();
+}
+
+bool EditSelection::removeElementHandle(const xoj::interaction::ElementHandle& handle) {
+    using namespace xoj::interaction;
+    Element* e = this->getSingleElement();
+    Layer* layer = this->getSourceLayer();
+    if (!e || !layer) {
+        return false;
+    }
+    this->bake();
+    const double zoom = this->view->getXournal()->getZoom();
+    const HandleDragContext ctx{*this->view->getXournal()->getControl(), *this->view, this->getSourcePage(), *layer,
+                                zoom};
+    HandleDragResult result = interactionFor(*e).removeHandle(*e, handle, ctx);
+    if (!result.undo) {
+        return false;
+    }
+    this->refreshFrame();
+    this->hoveredHandle = CURSOR_SELECTION_NONE;
+    this->hoveredElementHandle.reset();
+    this->undo->addUndoAction(std::move(result.undo));
+    this->view->rerenderRange(result.repaint);
+    this->view->getXournal()->repaintSelection();
+    return true;
+}
+
+bool EditSelection::removeHandleAt(double x, double y) {
+    using namespace xoj::interaction;
+    if (this->getSelectionLook() != SelectionLook::Handles) {
+        return false;
+    }
+    Element* e = this->getSingleElement();
+    if (!e) {
+        return false;
+    }
+    const double zoom = this->view->getXournal()->getZoom();
+    double fx = x;
+    double fy = y;
+    cairo_matrix_transform_point(&this->cmatrix, &fx, &fy);
+    std::optional<std::size_t> index;
+    if (this->getHandlesLookTypeAt(fx, fy, zoom, index) != CURSOR_SELECTION_HANDLE || !index) {
+        return false;
+    }
+    const auto frameHandles = this->getFrameHandles(*e);
+    if (*index >= frameHandles.size() || frameHandles[*index].role != HandleRole::Point) {
+        return false;
+    }
+    const ElementHandle target = frameHandles[*index];
+    this->cancelHandleDrag();
+    const auto rawHandles = interactionFor(*e).handles(*e);
+    const auto it = std::find_if(rawHandles.begin(), rawHandles.end(), [&](const ElementHandle& h) {
+        return h.role == target.role && h.index == target.index;
+    });
+    if (it == rawHandles.end()) {
+        return false;
+    }
+    return this->removeElementHandle(*it);
+}
+
+bool EditSelection::removeHoveredHandle() {
+    using namespace xoj::interaction;
+    if (this->getSelectionLook() != SelectionLook::Handles || this->hoveredHandle != CURSOR_SELECTION_HANDLE ||
+        !this->hoveredElementHandle) {
+        return false;
+    }
+    Element* e = this->getSingleElement();
+    if (!e) {
+        return false;
+    }
+    const auto frameHandles = this->getFrameHandles(*e);
+    if (*this->hoveredElementHandle >= frameHandles.size() ||
+        frameHandles[*this->hoveredElementHandle].role != HandleRole::Point) {
+        return false;
+    }
+    const ElementHandle target = frameHandles[*this->hoveredElementHandle];
+    this->cancelHandleDrag();
+    const auto rawHandles = interactionFor(*e).handles(*e);
+    const auto it = std::find_if(rawHandles.begin(), rawHandles.end(), [&](const ElementHandle& h) {
+        return h.role == target.role && h.index == target.index;
+    });
+    if (it == rawHandles.end()) {
+        return false;
+    }
+    return this->removeElementHandle(*it);
 }
 
 void EditSelection::bake() {
@@ -1136,10 +1230,31 @@ auto EditSelection::fromFrame(xoj::util::Point<double> p) const -> xoj::util::Po
 }
 
 auto EditSelection::getFrameHandles(const Element& e) const -> std::vector<xoj::interaction::ElementHandle> {
+    constexpr double MIN_MIDPOINT_SEGMENT_PX = 28.0;
     auto handles = xoj::interaction::interactionFor(e).handles(e);
     for (auto& h: handles) {
         h.pos = this->toFrame(h.pos);
     }
+    const double zoom = this->view->getXournal()->getZoom();
+    auto findVertex = [&](std::size_t idx) -> std::optional<xoj::util::Point<double>> {
+        for (const auto& h: handles) {
+            if (h.role != xoj::interaction::HandleRole::Midpoint && h.index == idx) {
+                return h.pos;
+            }
+        }
+        return std::nullopt;
+    };
+    std::erase_if(handles, [&](const xoj::interaction::ElementHandle& h) {
+        if (h.role != xoj::interaction::HandleRole::Midpoint) {
+            return false;
+        }
+        const auto a = findVertex(h.index);
+        const auto b = findVertex(h.index + 1);
+        if (!a || !b) {
+            return false;
+        }
+        return std::hypot(b->x - a->x, b->y - a->y) * zoom < MIN_MIDPOINT_SEGMENT_PX;
+    });
     return handles;
 }
 
@@ -1646,11 +1761,15 @@ void EditSelection::paintHandlesLook(cairo_t* cr, double zoom) const {
         this->handleDrag->paintFeedback(cr, zoom);
     }
     const auto handles = this->getFrameHandles(*e);
+    const std::optional<xoj::interaction::ElementHandle> active =
+            (this->handleDrag && this->pressedHandle) ?
+                    std::optional<xoj::interaction::ElementHandle>(
+                            this->handleDrag->activeHandle().value_or(*this->pressedHandle)) :
+                    std::nullopt;
     for (std::size_t i = 0; i < handles.size(); ++i) {
         using SelectionHandles::DotState;
         DotState state = DotState::Normal;
-        if (this->handleDrag && this->pressedHandle && this->pressedHandle->index == handles[i].index &&
-            this->pressedHandle->role == handles[i].role) {
+        if (active && active->index == handles[i].index && active->role == handles[i].role) {
             state = DotState::Dragged;
         } else if (this->hoveredHandle == CURSOR_SELECTION_HANDLE && this->hoveredElementHandle == i) {
             state = DotState::Hovered;

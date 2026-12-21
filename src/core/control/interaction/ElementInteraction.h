@@ -19,10 +19,11 @@
 
 #pragma once
 
-#include <cstddef>  // for size_t
-#include <cstdint>  // for uint8_t
-#include <memory>   // for unique_ptr
-#include <vector>   // for vector
+#include <cstddef>   // for size_t
+#include <cstdint>   // for uint8_t
+#include <memory>    // for unique_ptr
+#include <optional>  // for optional
+#include <vector>    // for vector
 
 #include <cairo.h>  // for cairo_t
 
@@ -143,6 +144,9 @@ public:
     virtual void paintFeedback(cairo_t* cr, double zoom) const;
     /// Page-coordinate bounds of what paintFeedback() draws. Empty when there is nothing to draw.
     virtual Range feedbackBounds() const;
+    /// The handle currently being dragged (e.g. a newly inserted bend point during a midpoint drag).
+    /// When std::nullopt, callers highlight the originally pressed handle.
+    virtual std::optional<ElementHandle> activeHandle() const;
 };
 
 class ElementInteraction {
@@ -171,6 +175,9 @@ public:
     /// Starts dragging handle `h` of `e` (one of handles(e)). Default: nullptr, the handle cannot be dragged.
     virtual std::unique_ptr<HandleDrag> beginHandleDrag(Element& e, const ElementHandle& h,
                                                         const HandleDragContext& ctx) const;
+
+    /// Removes handle `h` of `e` (e.g. a bend point of a linear shape). Default: does nothing ({nullptr, {}}).
+    virtual HandleDragResult removeHandle(Element& e, const ElementHandle& h, const HandleDragContext& ctx) const;
 };
 
 /// The interaction for this element. Never null; the instances live for the whole program.

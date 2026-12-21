@@ -936,6 +936,11 @@ auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool
     bool hasNoModifiers = !pos.isShiftDown() && !pos.isControlDown();
 
     if (hasNoModifiers && selection != nullptr) {
+        // Double-clicking a bend point removes it before falling through to label editing
+        if (selection->getSelectionLook() == xoj::interaction::SelectionLook::Handles &&
+            selection->removeHandleAt(pos.x, pos.y)) {
+            return true;
+        }
         // The selection does not mutate its elements until it is finalized, so hit-test against transformed clones
         // (handles move, scale and rotation uniformly) and map the hit back to the original element by index.
         const SelectionTransform t = selection->transform();

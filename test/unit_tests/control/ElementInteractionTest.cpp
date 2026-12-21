@@ -219,13 +219,18 @@ TEST(ElementInteraction, LinesAndArrowsHaveEndpointHandles) {
         const ElementInteraction& i = interactionFor(*s);
         EXPECT_EQ(i.selectionLook(*s), SelectionLook::Handles);
         const auto handles = i.handles(*s);
-        ASSERT_EQ(handles.size(), 2U);
+        ASSERT_EQ(handles.size(), 3U);
         EXPECT_EQ(handles[0].role, HandleRole::Endpoint);
         EXPECT_EQ(handles[1].role, HandleRole::Endpoint);
+        EXPECT_EQ(handles[2].role, HandleRole::Midpoint);
         EXPECT_EQ(handles[0].index, 0U);
         EXPECT_EQ(handles[1].index, 1U);
+        EXPECT_EQ(handles[2].index, 0U);
         EXPECT_EQ(handles[0].pos, s->getPoints().front());
         EXPECT_EQ(handles[1].pos, s->getPoints().back());
+        const auto mid = (s->getPoints().front() + s->getPoints().back()) * 0.5;
+        EXPECT_NEAR(handles[2].pos.x, mid.x, 1e-9);
+        EXPECT_NEAR(handles[2].pos.y, mid.y, 1e-9);
     }
 }
 

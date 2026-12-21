@@ -167,6 +167,26 @@ double handleDotDiameter(xoj::interaction::HandleRole role, DotState state) {
 
 void paintHandleDot(cairo_t* cr, double cx, double cy, xoj::interaction::HandleRole role, DotState state,
                     const GdkRGBA& accent) {
+    if (role == xoj::interaction::HandleRole::Midpoint) {
+        // Lighter "insert here" handle: soft translucent white face with a thinner muted ring, muted accent on hover
+        const bool hovered = state != DotState::Normal;
+        const double ring = Metrics::MIDPOINT_RING;
+        const double r = (handleDotDiameter(role, state) - ring) / 2;
+        const GdkRGBA face = hovered ? GdkRGBA{accent.red, accent.green, accent.blue,
+                                               static_cast<float>(Metrics::MIDPOINT_HOVER_ALPHA)} :
+                                       GdkRGBA{1, 1, 1, static_cast<float>(Metrics::MIDPOINT_FACE_ALPHA)};
+        const GdkRGBA stroke = hovered ? accent :
+                                         GdkRGBA{accent.red, accent.green, accent.blue,
+                                                 static_cast<float>(Metrics::MIDPOINT_RING_ALPHA)};
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, cx, cy, r, 0, 2 * std::numbers::pi);
+        gdk_cairo_set_source_rgba(cr, &face);
+        cairo_fill_preserve(cr);
+        cairo_set_line_width(cr, ring);
+        gdk_cairo_set_source_rgba(cr, &stroke);
+        cairo_stroke(cr);
+        return;
+    }
     if (state == DotState::Dragged) {
         // The pointer sits on the dot: a halo wider than it keeps the dot in sight
         const GdkRGBA halo = {accent.red, accent.green, accent.blue, static_cast<float>(Metrics::DRAG_HALO_ALPHA)};

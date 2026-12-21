@@ -40,9 +40,15 @@ std::unique_ptr<HandleDrag> ElementInteraction::beginHandleDrag(Element&, const 
     return nullptr;
 }
 
+HandleDragResult ElementInteraction::removeHandle(Element&, const ElementHandle&, const HandleDragContext&) const {
+    return {nullptr, {}};
+}
+
 void HandleDrag::paintFeedback(cairo_t*, double) const {}
 
 Range HandleDrag::feedbackBounds() const { return {}; }
+
+std::optional<ElementHandle> HandleDrag::activeHandle() const { return std::nullopt; }
 
 namespace {
 // The shape interactions. Constant-initialised (no constructor runs), so the table below may point at them.

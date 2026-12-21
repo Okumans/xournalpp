@@ -338,6 +338,18 @@ public:
      */
     bool cancelHandleDrag();
 
+    /**
+     * Removes the element handle at (x, y) in view pixels if the element's interaction supports removing it (e.g. a
+     * bend point on a double-click). Cancels any running handle drag first. Returns true if a handle was removed.
+     */
+    bool removeHandleAt(double x, double y);
+
+    /**
+     * Removes the currently hovered element handle if the element's interaction supports removing it (e.g. pressing
+     * Delete while hovering a bend point). Cancels any running handle drag first. Returns true if a handle was removed.
+     */
+    bool removeHoveredHandle();
+
     void copySelection();
 
 public:
@@ -378,6 +390,9 @@ private:
 
     /// Ends the running handle drag at the release: its undo step, the frame and the repaint
     void finishHandleDrag(xoj::interaction::DragModifiers mods);
+
+    /// Removes a specific handle of the single element via its interaction, recording undo and repainting
+    bool removeElementHandle(const xoj::interaction::ElementHandle& handle);
 
     /// Maps a point of the elements (page coordinates as they are stored) to the selection frame before rotation, as
     /// the contents are painted: through the pending move and scale. fromFrame is the inverse.
