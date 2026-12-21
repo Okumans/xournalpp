@@ -342,7 +342,9 @@ TEST(ShapeTool, HeadStyleAndOpacityPersist) {
         StubToolListener listener;
         ToolHandler tools(&listener, &settings);
         tools.selectTool(TOOL_SHAPE);
+        EXPECT_EQ(tools.getShapePathMode(), PathMode::Curved);
         tools.setShapeHeadStyle(ArrowHead::Bar);
+        tools.setShapePathMode(PathMode::Sharp);
         tools.setShapeOpacity(0.4);
         tools.saveState();
         settings.save();
@@ -353,8 +355,28 @@ TEST(ShapeTool, HeadStyleAndOpacityPersist) {
     ToolHandler tools(&listener, &loaded);
     tools.loadState();
     EXPECT_EQ(tools.getShapeHeadStyle(), ArrowHead::Bar);
+    EXPECT_EQ(tools.getShapePathMode(), PathMode::Sharp);
+    EXPECT_EQ(tools.getToolbarShapePathMode(), PathMode::Sharp);
+    EXPECT_EQ(tools.currentShapeStyle().pathMode, PathMode::Sharp);
+    EXPECT_EQ(tools.toolbarShapeStyle().pathMode, PathMode::Sharp);
     EXPECT_EQ(tools.getShapeOpacity(), 0.4);
     EXPECT_EQ(listener.shapeSettingsChanges, 0);  // loading fires no event
+    fs::remove_all(folder);
+}
+
+TEST(ShapeTool, InvalidPathModeFallsBackToCurved) {
+    const auto folder = makeTmpDir();
+    const auto path = folder / "settings.xml";
+    writeFile(path, R"(<settings><data name="tools">)"
+                    R"(<attribute name="current" type="string" value="shape"/>)"
+                    R"(<data name="shape"><attribute name="shapePathMode" type="string" value="bogus"/></data>)"
+                    R"(</data></settings>)");
+    Settings settings(path);
+    ASSERT_TRUE(settings.load());
+    StubToolListener listener;
+    ToolHandler tools(&listener, &settings);
+    tools.loadState();
+    EXPECT_EQ(tools.getShapePathMode(), PathMode::Curved);
     fs::remove_all(folder);
 }
 

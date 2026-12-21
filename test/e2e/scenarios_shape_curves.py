@@ -1,7 +1,8 @@
 """Live shapes, phase 5 task 2: bend points, midpoint insertion handles, bend-point removal, and 3-point self-loops."""
 import math
 
-from e2elib import Doc, Pt, ShapeItem, T, scenario
+from e2elib import Doc, Pt, ShapeItem, T, frame_diff, region, scenario
+from scenarios_shape_style import LINEAR, TOOL_PLAIN_LINE, press, row_visible, separators
 from scenarios_shapes import fmt, saved_doc, shape_tool, to_smart_select
 
 START: Pt = (160, 220)
@@ -216,3 +217,82 @@ def curve_bound_self_loop(t: T) -> None:
         t.check(len(arrow6.pts) == 3, "undo restored 3-point self-loop", f"pts={arrow6.pts}")
         t.check(arrow6.attrs.get("start") == box.id and arrow6.attrs.get("end") == box.id,
                 "undo restored self-binding on both ends", str(arrow6.attrs))
+
+
+@scenario("shape.curve_path_mode_toggle", "shapes")
+def curve_path_mode_toggle(t: T) -> None:
+    """Toggle a bent arrow between Curved and Sharp via the style row Path group, check undo, plain Line tool groups
+    (Path without Heads), and narrow-window overflow without page jump."""
+    t.start()
+    # Plain Line tool shows Path without Heads
+    shape_tool(t, "line")
+    t.settle(timeout=2, quiet=0.25)
+    t.check(row_visible(t), "plain Line tool shows the style row")
+    t.check(len(separators(t.frame())) == len(TOOL_PLAIN_LINE) - 1,
+            "plain Line tool shows Path without Heads", str(separators(t.frame())))
+
+    # Draw an arrow and bend it upward into a 3-point curve (default Curved)
+    shape_tool(t, "arrow")
+    t.draw([START, END], step=5)
+    s = only_arrow(t, saved_doc(t))
+    if s is None or len(s.pts) != 2:
+        return
+    to_smart_select(t)
+    (x0, y0), (x1, y1) = s.pts
+    t.click(*t.pt(x0 + (x1 - x0) * 0.25, y0 + (y1 - y0) * 0.25))
+    t.settle(timeout=2, quiet=0.4)
+    mid: Pt = ((x0 + x1) / 2, (y0 + y1) / 2)
+    t.draw([mid, (mid[0], mid[1] - 75)], step=5)
+    t.park_pointer()
+    t.settle(timeout=2, quiet=0.25)
+    s2 = only_arrow(t, saved_doc(t))
+    if s2 is None or len(s2.pts) != 3:
+        t.check(False, "arrow bent into 3 points", str(fmt(s2) if s2 else None))
+        return
+    t.check(s2.attrs.get("path", "curved") == "curved", "bent arrow defaults to curved path", str(s2.attrs))
+
+    # Reselect the bent arrow and capture a band around the upper curve midpoint
+    bend = s2.pts[1]
+    t.click(*t.pt(bend[0], bend[1]))
+    t.settle(timeout=2, quiet=0.35)
+    bx, by = t.pt(bend[0], bend[1])
+    sample_band = (bx - 80, by - 40, bx + 80, by + 60)
+    curved_img = region(t.frame(), *sample_band).copy()
+
+    # Click Sharp in the style row Path group
+    t.check(len(separators(t.frame())) == len(LINEAR) - 1,
+            "selected bent arrow shows Path and Heads groups", str(separators(t.frame())))
+    press(t, LINEAR, "path_sharp")
+    t.park_pointer()
+    t.settle(timeout=2, quiet=0.25)
+    sharp_img = region(t.frame(), *sample_band).copy()
+    t.check(frame_diff(curved_img, sharp_img) > 100,
+            "toggling Sharp visually changes the bent arrow path",
+            f"diff={frame_diff(curved_img, sharp_img):.1f}")
+
+    s3 = only_arrow(t, saved_doc(t))
+    if s3 is not None:
+        t.check(s3.attrs.get("path") == "sharp", "clicking Sharp saves path='sharp'", str(s3.attrs))
+
+    # Undo restores path='curved'
+    t.combo("ctrl+z")
+    t.settle(timeout=2, quiet=0.25)
+    s4 = only_arrow(t, saved_doc(t))
+    if s4 is not None:
+        t.check(s4.attrs.get("path", "curved") == "curved", "Ctrl+Z restores path='curved'", str(s4.attrs))
+
+    # Verify narrow-window overflow still works without page jump
+    t.click(*t.pt(bend[0], bend[1]))
+    t.settle(timeout=2, quiet=0.35)
+    page_before = t.find_page()
+    t.set_output_size(640)
+    t.settle(timeout=2, quiet=0.3)
+    seps_narrow = separators(t.frame())
+    t.check(0 < len(seps_narrow) < len(LINEAR) - 1,
+            "narrow window overflows trailing groups into more menu", str(seps_narrow))
+    page_after = t.find_page()
+    if page_before is not None and page_after is not None:
+        t.check(abs(page_after[1] - page_before[1]) <= 2,
+                "narrow-window overflow keeps page top stable", f"{page_before[1]} -> {page_after[1]}")
+    else:
+        t.check(False, "page visible before and after resize", f"{page_before} -> {page_after}")

@@ -17,7 +17,7 @@
 
 #include "control/ShapeToolKind.h"  // for ShapeToolKind
 #include "control/ToolEnums.h"      // for ToolType, ToolCapabilities, ToolSize
-#include "model/ShapeTypes.h"       // for ShapeCorners
+#include "model/ShapeTypes.h"       // for ArrowHead, PathMode, ShapeCorners
 #include "util/Color.h"             // for Color
 
 #include "ToolBase.h"  // for ToolBase
@@ -84,6 +84,8 @@ private:
     ArrowHead shapeHeadStyle = ArrowHead::Arrow;
     /// Whole-shape opacity, in [0, 1]
     double shapeOpacity = 1.0;
+    /// Path interpolation mode for linear shapes
+    PathMode shapePathMode = PathMode::Curved;
 
     friend class ToolHandler;
 };

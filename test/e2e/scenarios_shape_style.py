@@ -23,6 +23,7 @@ OFFSETS: dict[str, int] = {
     "stroke": -34, "fill": 80,
     "width_very_fine": 59, "width_fine": 82, "width_medium": 105, "width_thick": 128, "width_very_thick": 151,
     "solid": 28, "dashed": 57, "dotted": 86, "sharp": 24, "round": 45,
+    "path_sharp": 25, "path_curved": 50,
     "start": 85, "end": 143, "tool_head": 85,
     "text_size": 70, "align_left": 113, "align_center": 142, "align_right": 171, "text_color": 210,
     "text_color_linear": 120,
@@ -33,6 +34,7 @@ CONTROL_GROUP: dict[str, str] = {
     "width_very_fine": "width", "width_fine": "width", "width_medium": "width", "width_thick": "width",
     "width_very_thick": "width",
     "solid": "lineStyle", "dashed": "lineStyle", "dotted": "lineStyle", "sharp": "corners", "round": "corners",
+    "path_sharp": "path", "path_curved": "path",
     "start": "heads", "end": "heads", "tool_head": "heads",
     "text_size": "text", "align_left": "text", "align_center": "text", "align_right": "text", "text_color": "text",
     "text_color_linear": "text",
@@ -41,12 +43,13 @@ CONTROL_GROUP: dict[str, str] = {
 
 # The visible groups per context
 CLOSED = ("stroke", "fill", "width", "lineStyle", "corners", "opacity", "order")
-LINEAR = ("stroke", "width", "lineStyle", "heads", "opacity", "order")
+LINEAR = ("stroke", "width", "lineStyle", "path", "heads", "opacity", "order")
 CLOSED_LABELLED = ("stroke", "fill", "width", "lineStyle", "corners", "text", "opacity", "order")
-LINEAR_LABELLED = ("stroke", "width", "lineStyle", "heads", "text", "opacity", "order")
+LINEAR_LABELLED = ("stroke", "width", "lineStyle", "path", "heads", "text", "opacity", "order")
 MIXED = ("stroke", "width", "lineStyle", "opacity", "order")
 TOOL_CLOSED = ("stroke", "fill", "width", "lineStyle", "corners", "opacity")
-TOOL_LINEAR = ("stroke", "width", "lineStyle", "heads", "opacity")
+TOOL_LINEAR = ("stroke", "width", "lineStyle", "path", "heads", "opacity")
+TOOL_PLAIN_LINE = ("stroke", "width", "lineStyle", "path", "opacity")
 
 # Popover geometry, relative to the centre of the control that opened it
 SWATCH_DX0, SWATCH_DX, SWATCH_COLS = {"stroke": -68, "fill": -51}, 34, 5

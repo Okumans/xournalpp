@@ -100,6 +100,7 @@ private:
     GtkWidget* buildWidth();
     GtkWidget* buildLineStyle();
     GtkWidget* buildCorners();
+    GtkWidget* buildPath();
     GtkWidget* buildHeads();
     GtkWidget* buildText();
     GtkWidget* buildOpacity();

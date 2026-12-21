@@ -12,7 +12,7 @@
 #include <gio/gio.h>  // for GCancellable
 
 #include "control/ToolEnums.h"                      // for ToolSize
-#include "gui/shapestyle/ShapeStylePreview.h"       // for newCorners, newHead, newNoFill
+#include "gui/shapestyle/ShapeStylePreview.h"       // for newCorners, newPathMode, newHead, newNoFill
 #include "gui/shapestyle/StyleRowBox.h"             // for XojStyleRowBox
 #include "gui/toolbarMenubar/SizeDot.h"             // for newSizeDot, toolSizeName
 #include "gui/toolbarMenubar/SizeOrFontItem.h"      // for FONT_SIZE_STEPS
@@ -35,8 +35,8 @@ constexpr int SWATCH_COLUMNS = 5;
 constexpr const char* MIXED = "—";
 
 /// In StyleGroup order (the display order). The size is deduced: a group added to the enum fails the assertion.
-constexpr const char* GROUP_NAMES[] = {"stroke", "fill", "width",   "lineStyle", "corners",
-                                       "heads",  "text", "opacity", "order"};
+constexpr const char* GROUP_NAMES[] = {"stroke", "fill",  "width", "lineStyle", "corners",
+                                       "path",   "heads", "text",  "opacity",   "order"};
 static_assert(std::size(GROUP_NAMES) == STYLE_GROUP_COUNT, "GROUP_NAMES must name every StyleGroup, in order");
 /// The overflow masks hold one bit per group
 static_assert(STYLE_GROUP_COUNT <= 32, "the overflow and visibility masks are 32 bits");
@@ -56,6 +56,8 @@ const char* groupTitle(StyleGroup g) {
             return _("Line style");
         case StyleGroup::Corners:
             return _("Corners");
+        case StyleGroup::Path:
+            return _("Path");
         case StyleGroup::Heads:
             return _("Heads");
         case StyleGroup::Text:
@@ -535,6 +537,9 @@ GtkWidget* ShapeStyleBar::buildGroup(StyleGroup group, Placement placement) {
         case StyleGroup::Corners:
             w = buildCorners();
             break;
+        case StyleGroup::Path:
+            w = buildPath();
+            break;
         case StyleGroup::Heads:
             w = buildHeads();
             break;
@@ -927,6 +932,20 @@ GtkWidget* ShapeStyleBar::buildCorners() {
     std::vector<ToggleSpec> specs;
     specs.push_back(spec(ShapeCorners::Sharp, _("Sharp corners")));
     specs.push_back(spec(ShapeCorners::Round, _("Round corners")));
+    GtkWidget* group = hbox(4);
+    gtk_box_append(GTK_BOX(group), buildToggles(std::move(specs)));
+    return group;
+}
+
+GtkWidget* ShapeStyleBar::buildPath() {
+    auto spec = [](PathMode m, const char* tooltip) {
+        return ToggleSpec{preview::newPathMode(m), tooltip,
+                          [m](const State& st) { return st.summary.pathMode && *st.summary.pathMode == m; },
+                          [m](const State&) { return ShapeStyleEdit{.pathMode = m}; }};
+    };
+    std::vector<ToggleSpec> specs;
+    specs.push_back(spec(PathMode::Sharp, _("Sharp path")));
+    specs.push_back(spec(PathMode::Curved, _("Curved path")));
     GtkWidget* group = hbox(4);
     gtk_box_append(GTK_BOX(group), buildToggles(std::move(specs)));
     return group;

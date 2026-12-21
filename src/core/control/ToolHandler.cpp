@@ -296,6 +296,16 @@ void ToolHandler::setShapeOpacity(double opacity) {
 
 auto ToolHandler::getShapeOpacity() const -> double { return shapeTool().shapeOpacity; }
 
+void ToolHandler::setShapePathMode(PathMode mode) {
+    Tool& tool = shapeTool();
+    if (tool.shapePathMode != mode) {
+        tool.shapePathMode = mode;
+        stateChangeListener->toolShapeSettingsChanged();
+    }
+}
+
+auto ToolHandler::getShapePathMode() const -> PathMode { return shapeTool().shapePathMode; }
+
 auto ToolHandler::shapeStyleOf(const Tool& tool) -> ShapeStyle {
     const auto& kind = getShapeToolKindSpec(tool.shapeKind);
 
@@ -312,6 +322,7 @@ auto ToolHandler::shapeStyleOf(const Tool& tool) -> ShapeStyle {
     style.corners = tool.shapeCorners;
     style.startHead = kind.start == ArrowHead::None ? ArrowHead::None : tool.shapeHeadStyle;
     style.endHead = kind.end == ArrowHead::None ? ArrowHead::None : tool.shapeHeadStyle;
+    style.pathMode = tool.shapePathMode;
     style.opacity = tool.shapeOpacity;
     return style;
 }
@@ -323,6 +334,8 @@ auto ToolHandler::toolbarShapeStyle() const -> ShapeStyle { return shapeStyleOf(
 auto ToolHandler::getToolbarShapeKind() const -> ShapeToolKind { return getTool(TOOL_SHAPE).shapeKind; }
 
 auto ToolHandler::getToolbarShapeHeadStyle() const -> ArrowHead { return getTool(TOOL_SHAPE).shapeHeadStyle; }
+
+auto ToolHandler::getToolbarShapePathMode() const -> PathMode { return getTool(TOOL_SHAPE).shapePathMode; }
 
 void ToolHandler::applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edit) {
     // The toolbar's Shape tool, not shapeTool(): a button tool mapped to the Shape tool may be active mid-gesture
@@ -382,6 +395,10 @@ void ToolHandler::applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edi
             shapeSettingsChanged = true;
         }
     }
+    if (edit.pathMode && tool.shapePathMode != *edit.pathMode) {
+        tool.shapePathMode = *edit.pathMode;
+        shapeSettingsChanged = true;
+    }
     if (edit.opacity) {
         const double opacity = clampShapeOpacity(*edit.opacity);
         if (tool.shapeOpacity != opacity) {
@@ -402,6 +419,7 @@ void ToolHandler::setButtonShapeSettings(Button button, std::optional<ShapeToolK
     tool->shapeCorners = from.shapeCorners;
     tool->shapeFillColor = from.shapeFillColor;
     tool->shapeHeadStyle = from.shapeHeadStyle;
+    tool->shapePathMode = from.shapePathMode;
     tool->shapeOpacity = from.shapeOpacity;
     tool->setFill(from.getFill());
     tool->setFillAlpha(from.getFillAlpha());
@@ -605,6 +623,7 @@ void ToolHandler::saveState() const {
                 st.setIntHex("shapeFillColor", int(uint32_t(*tool->shapeFillColor)));
             }
             st.setString("shapeHeadStyle", std::string(toString(tool->shapeHeadStyle)));
+            st.setString("shapePathMode", std::string(toString(tool->shapePathMode)));
             st.setDouble("shapeOpacity", tool->shapeOpacity);
         }
     }
@@ -724,6 +743,9 @@ void ToolHandler::loadState() {
                 }
                 if (st.getString("shapeHeadStyle", str)) {
                     tool->shapeHeadStyle = arrowHeadFromString(str).value_or(ArrowHead::Arrow);
+                }
+                if (st.getString("shapePathMode", str)) {
+                    tool->shapePathMode = pathModeFromString(str).value_or(PathMode::Curved);
                 }
                 if (double opacity{}; st.getDouble("shapeOpacity", opacity)) {
                     tool->shapeOpacity = clampShapeOpacity(opacity);

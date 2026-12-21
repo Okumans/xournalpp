@@ -33,6 +33,9 @@ ShapeLook applyEdit(ShapeKind kind, ShapeLook look, const ShapeStyleEdit& edit) 
     if (edit.corners && hasCorners(kind)) {
         look.style.corners = *edit.corners;
     }
+    if (edit.pathMode && !isClosedKind(kind)) {
+        look.style.pathMode = *edit.pathMode;
+    }
     if (hasHeads(kind)) {
         if (edit.startHead) {
             look.style.startHead = *edit.startHead;
@@ -99,12 +102,14 @@ ShapeStyleSummary summarize(const std::vector<const Shape*>& shapes) {
     }
     s.allClosed = std::all_of(shapes.begin(), shapes.end(), [](const Shape* p) { return isClosedKind(p->getKind()); });
     s.allCornered = std::all_of(shapes.begin(), shapes.end(), [](const Shape* p) { return hasCorners(p->getKind()); });
-    s.allLinear = std::all_of(shapes.begin(), shapes.end(), [](const Shape* p) { return hasHeads(p->getKind()); });
+    s.allLinear = std::all_of(shapes.begin(), shapes.end(), [](const Shape* p) { return !isClosedKind(p->getKind()); });
+    s.showHeads = s.allLinear;
     s.color = uniform(shapes, [](const Shape& p) { return p.getColor(); });
     s.fill = uniform(shapes, [](const Shape& p) { return p.getStyle().fill; });
     s.width = uniform(shapes, [](const Shape& p) { return p.getStyle().width; });
     s.lineStyle = uniform(shapes, [](const Shape& p) { return p.getStyle().lineStyle; });
     s.corners = uniform(shapes, [](const Shape& p) { return p.getStyle().corners; });
+    s.pathMode = uniform(shapes, [](const Shape& p) { return p.getStyle().pathMode; });
     s.startHead = uniform(shapes, [](const Shape& p) { return p.getStyle().startHead; });
     s.endHead = uniform(shapes, [](const Shape& p) { return p.getStyle().endHead; });
     s.opacity = uniform(shapes, [](const Shape& p) { return p.getStyle().opacity; });
@@ -137,6 +142,9 @@ std::vector<StyleGroup> visibleGroups(RowMode mode, const ShapeStyleSummary& s) 
         groups.push_back(StyleGroup::Corners);
     }
     if (s.allLinear) {
+        groups.push_back(StyleGroup::Path);
+    }
+    if (s.showHeads) {
         groups.push_back(StyleGroup::Heads);
     }
     if (mode == RowMode::Selection && s.hasLabel) {

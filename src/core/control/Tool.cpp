@@ -20,7 +20,8 @@ Tool::Tool(const Tool& t):
         shapeCorners{t.shapeCorners},
         shapeFillColor{t.shapeFillColor},
         shapeHeadStyle{t.shapeHeadStyle},
-        shapeOpacity{t.shapeOpacity} {
+        shapeOpacity{t.shapeOpacity},
+        shapePathMode{t.shapePathMode} {
     setColor(t.getColor());
 }
 

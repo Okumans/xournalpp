@@ -62,11 +62,19 @@ TEST(ShapeStyleModel, ApplyEditSkipsInapplicableFields) {
     EXPECT_EQ(applyEdit(ShapeKind::Rectangle, look, edit).style.corners, ShapeCorners::Sharp);
     EXPECT_EQ(applyEdit(ShapeKind::Diamond, look, edit).style.corners, ShapeCorners::Sharp);
 
-    ShapeLook arrow = applyEdit(ShapeKind::Arrow, look, edit);
+    auto arrow = applyEdit(ShapeKind::Arrow, look, edit);
     EXPECT_EQ(arrow.style.startHead, ArrowHead::Dot);
     EXPECT_EQ(arrow.style.endHead, ArrowHead::Bar);
     EXPECT_EQ(arrow.style.corners, look.style.corners);
     EXPECT_EQ(applyEdit(ShapeKind::Line, look, edit).style.endHead, ArrowHead::Bar);
+
+    ShapeStyleEdit pathEdit;
+    pathEdit.pathMode = PathMode::Sharp;
+    EXPECT_EQ(applyEdit(ShapeKind::Rectangle, look, pathEdit).style.pathMode, PathMode::Curved);
+    EXPECT_EQ(applyEdit(ShapeKind::Ellipse, look, pathEdit).style.pathMode, PathMode::Curved);
+    EXPECT_EQ(applyEdit(ShapeKind::Diamond, look, pathEdit).style.pathMode, PathMode::Curved);
+    EXPECT_EQ(applyEdit(ShapeKind::Line, look, pathEdit).style.pathMode, PathMode::Sharp);
+    EXPECT_EQ(applyEdit(ShapeKind::Arrow, look, pathEdit).style.pathMode, PathMode::Sharp);
 }
 
 TEST(ShapeStyleModel, ApplyEditForcesOpaqueStrokeAndClampsOpacity) {
@@ -144,6 +152,21 @@ TEST(ShapeStyleModel, SummarizeUniformAndMixed) {
     ShapeStyleSummary ra = summarize(ptrs({a.get(), arrow.get()}));
     EXPECT_FALSE(ra.allClosed);
     EXPECT_FALSE(ra.allLinear);
+    EXPECT_FALSE(ra.showHeads);
+
+    ShapeStyle sharpStyle;
+    sharpStyle.pathMode = PathMode::Sharp;
+    auto lineSharp = linear(ShapeKind::Line, sharpStyle);
+    ShapeStyleSummary uniformCurved = summarize(ptrs({arrow.get()}));
+    EXPECT_TRUE(uniformCurved.allLinear);
+    EXPECT_TRUE(uniformCurved.showHeads);
+    EXPECT_EQ(uniformCurved.pathMode, PathMode::Curved);
+    ShapeStyleSummary uniformSharp = summarize(ptrs({lineSharp.get()}));
+    EXPECT_EQ(uniformSharp.pathMode, PathMode::Sharp);
+    ShapeStyleSummary mixedPath = summarize(ptrs({arrow.get(), lineSharp.get()}));
+    EXPECT_TRUE(mixedPath.allLinear);
+    EXPECT_TRUE(mixedPath.showHeads);
+    EXPECT_FALSE(mixedPath.pathMode.has_value());
 
     ShapeStyleSummary none = summarize({});
     EXPECT_EQ(none.count, 0U);
@@ -177,7 +200,7 @@ TEST(ShapeStyleModel, VisibleGroupsPerContext) {
     auto a1 = linear(ShapeKind::Arrow);
     auto a2 = linear(ShapeKind::Line);
     EXPECT_EQ(visibleGroups(RowMode::Selection, summarize(ptrs({a1.get(), a2.get()}))),
-              (std::vector<G>{G::Stroke, G::Width, G::LineStyle, G::Heads, G::Opacity, G::Order}));
+              (std::vector<G>{G::Stroke, G::Width, G::LineStyle, G::Path, G::Heads, G::Opacity, G::Order}));
 
     EXPECT_EQ(visibleGroups(RowMode::Selection, summarize(ptrs({r1.get(), a1.get()}))),
               (std::vector<G>{G::Stroke, G::Width, G::LineStyle, G::Opacity, G::Order}));
@@ -187,14 +210,15 @@ TEST(ShapeStyleModel, VisibleGroupsPerContext) {
               (std::vector<G>{G::Stroke, G::Fill, G::Width, G::LineStyle, G::Opacity, G::Order}));
 
     EXPECT_EQ(visibleGroups(RowMode::Tool, summarize(ptrs({a1.get()}))),
-              (std::vector<G>{G::Stroke, G::Width, G::LineStyle, G::Heads, G::Opacity}));
+              (std::vector<G>{G::Stroke, G::Width, G::LineStyle, G::Path, G::Heads, G::Opacity}));
     EXPECT_EQ(visibleGroups(RowMode::Tool, summarize(ptrs({r1.get()}))),
               (std::vector<G>{G::Stroke, G::Fill, G::Width, G::LineStyle, G::Corners, G::Opacity}));
 
-    // The controller clears the linear flag for a Line tool: it has no heads
+    // The controller clears showHeads for a Line tool: it shows Path without Heads
     ShapeStyleSummary line = summarize(ptrs({a2.get()}));
-    line.allLinear = false;
-    EXPECT_EQ(visibleGroups(RowMode::Tool, line), (std::vector<G>{G::Stroke, G::Width, G::LineStyle, G::Opacity}));
+    line.showHeads = false;
+    EXPECT_EQ(visibleGroups(RowMode::Tool, line),
+              (std::vector<G>{G::Stroke, G::Width, G::LineStyle, G::Path, G::Opacity}));
 
     EXPECT_TRUE(visibleGroups(RowMode::Hidden, summarize(ptrs({r1.get()}))).empty());
 
@@ -250,7 +274,7 @@ TEST(ShapeStyleModel, TextGroupOnlyWhenAllLabelled) {
     // A linear shape has the group too, and sits after Heads
     arrow->setLabel(labelText());
     EXPECT_EQ(visibleGroups(RowMode::Selection, summarize(ptrs({arrow.get()}))),
-              (std::vector<G>{G::Stroke, G::Width, G::LineStyle, G::Heads, G::Text, G::Opacity, G::Order}));
+              (std::vector<G>{G::Stroke, G::Width, G::LineStyle, G::Path, G::Heads, G::Text, G::Opacity, G::Order}));
     ShapeStyleSummary mixed = summarize(ptrs({a.get(), arrow.get()}));
     EXPECT_TRUE(mixed.hasLabel);
     EXPECT_FALSE(mixed.allClosed);
@@ -267,10 +291,12 @@ TEST(ShapeStyleModel, TextGroupOnlyWhenAllLabelled) {
 }
 
 TEST(ShapeStyleModel, TextGroupIsAfterHeadsAndBeforeOpacityInTheEnum) {
+    EXPECT_LT(static_cast<int>(G::Corners), static_cast<int>(G::Path));
+    EXPECT_LT(static_cast<int>(G::Path), static_cast<int>(G::Heads));
     EXPECT_LT(static_cast<int>(G::Heads), static_cast<int>(G::Text));
     EXPECT_LT(static_cast<int>(G::Text), static_cast<int>(G::Opacity));
     EXPECT_EQ(STYLE_GROUP_COUNT, static_cast<size_t>(G::Order) + 1);
-    EXPECT_EQ(STYLE_GROUP_COUNT, 9U);
+    EXPECT_EQ(STYLE_GROUP_COUNT, 10U);
 }
 
 TEST(ShapeStyleModel, SummarizeLabelValuesUniformAndMixed) {

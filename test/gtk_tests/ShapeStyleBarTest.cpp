@@ -73,8 +73,10 @@ ShapeStyleSource::State arrows(size_t key = 2) {
     s.allClosed = false;
     s.allCornered = false;
     s.allLinear = true;
+    s.showHeads = true;
     s.fill.reset();
     s.corners.reset();
+    s.pathMode = PathMode::Curved;
     s.startHead = ArrowHead::None;
     s.endHead = ArrowHead::Arrow;
     return st;
@@ -241,6 +243,7 @@ TEST_F(ShapeStyleBarTest, GroupsFollowContext) {
     EXPECT_TRUE(groupVisible("stroke"));
     EXPECT_TRUE(groupVisible("fill"));
     EXPECT_TRUE(groupVisible("corners"));
+    EXPECT_FALSE(groupVisible("path"));
     EXPECT_FALSE(groupVisible("heads"));
     EXPECT_TRUE(groupVisible("order"));
     EXPECT_EQ(bar->groupWidget(StyleGroup::Corners), findByName(GTK_WIDGET(slot), "shapeStyleGroup-corners"));
@@ -248,10 +251,18 @@ TEST_F(ShapeStyleBarTest, GroupsFollowContext) {
     setState(arrows());
     EXPECT_FALSE(groupVisible("fill"));
     EXPECT_FALSE(groupVisible("corners"));
+    EXPECT_TRUE(groupVisible("path"));
     EXPECT_TRUE(groupVisible("heads"));
     EXPECT_TRUE(groupVisible("width"));
     EXPECT_TRUE(groupVisible("lineStyle"));
     EXPECT_TRUE(groupVisible("opacity"));
+
+    auto lineTool = arrows();
+    lineTool.mode = RowMode::Tool;
+    lineTool.summary.showHeads = false;
+    setState(lineTool);
+    EXPECT_TRUE(groupVisible("path"));
+    EXPECT_FALSE(groupVisible("heads"));
 }
 
 TEST_F(ShapeStyleBarTest, SyncDoesNotEmitEdits) {
@@ -542,7 +553,8 @@ TEST_F(ShapeStyleBarTest, TextGroupShowsOnlyForLabelledSelections) {
         }
         return -1;
     };
-    EXPECT_GE(position(bar->groupWidget(StyleGroup::Heads)), 0);
+    EXPECT_GE(position(bar->groupWidget(StyleGroup::Path)), 0);
+    EXPECT_LT(position(bar->groupWidget(StyleGroup::Path)), position(bar->groupWidget(StyleGroup::Heads)));
     EXPECT_LT(position(bar->groupWidget(StyleGroup::Heads)), position(text));
     EXPECT_LT(position(text), position(bar->groupWidget(StyleGroup::Opacity)));
 
@@ -762,4 +774,32 @@ TEST_F(ShapeStyleBarTest, TextGroupMovesIntoTheOverflowMenuBeforeOpacityAndOrder
     }
     EXPECT_TRUE(textWithoutOrder);
     EXPECT_EQ(source.applyCount, 0);
+}
+
+TEST_F(ShapeStyleBarTest, PathGroupTogglesAndHandlesMixedState) {
+    setState(arrows());
+    GtkWidget* pathGroup = bar->groupWidget(StyleGroup::Path);
+    ASSERT_NE(pathGroup, nullptr);
+    std::vector<GtkToggleButton*> toggles;
+    collectToggles(pathGroup, toggles);
+    ASSERT_EQ(toggles.size(), 2u);
+    EXPECT_FALSE(gtk_toggle_button_get_active(toggles[0]));  // Sharp
+    EXPECT_TRUE(gtk_toggle_button_get_active(toggles[1]));   // Curved
+    EXPECT_NE(gtk_widget_get_tooltip_text(GTK_WIDGET(toggles[0])), nullptr);
+    EXPECT_NE(gtk_widget_get_tooltip_text(GTK_WIDGET(toggles[1])), nullptr);
+
+    // Click Sharp -> emits pathMode = Sharp
+    gtk_toggle_button_set_active(toggles[0], true);
+    pump(50);
+    ASSERT_EQ(source.applyCount, 1);
+    ASSERT_TRUE(source.lastEdit.pathMode.has_value());
+    EXPECT_EQ(*source.lastEdit.pathMode, PathMode::Sharp);
+
+    // Mixed pathMode lights neither toggle and emits no edit
+    auto mixed = arrows();
+    mixed.summary.pathMode.reset();
+    setState(mixed);
+    EXPECT_FALSE(gtk_toggle_button_get_active(toggles[0]));
+    EXPECT_FALSE(gtk_toggle_button_get_active(toggles[1]));
+    EXPECT_EQ(source.applyCount, 1);
 }

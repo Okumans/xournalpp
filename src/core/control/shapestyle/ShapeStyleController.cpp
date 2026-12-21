@@ -131,14 +131,16 @@ ShapeStyleController::State ShapeStyleController::state() const {
     s.count = 1;
     s.allClosed = isClosedKind(kind.shape);
     s.allCornered = kind.shape == ShapeKind::Rectangle || kind.shape == ShapeKind::Diamond;
-    // Only the arrow kinds have a head to choose: a plain Line hides the Heads group
-    s.allLinear = kind.start != ArrowHead::None || kind.end != ArrowHead::None;
+    s.allLinear = !isClosedKind(kind.shape);
+    // Only the arrow kinds have a head to choose: a plain Line shows Path without Heads
+    s.showHeads = kind.start != ArrowHead::None || kind.end != ArrowHead::None;
     s.color = tool.getColor();
     s.color->alpha = 0xff;
     s.fill = style.fill;
     s.width = style.width;
     s.lineStyle = style.lineStyle;
     s.corners = style.corners;
+    s.pathMode = style.pathMode;
     s.startHead = style.startHead;
     s.endHead = style.endHead;
     s.opacity = style.opacity;

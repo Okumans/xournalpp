@@ -16,7 +16,7 @@
 
 #include "control/Tool.h"         // for Tool
 #include "model/LineStyle.h"      // for LineStyle
-#include "model/ShapeTypes.h"     // for ShapeKind, ShapeStyle, ShapeCorners, ArrowHead
+#include "model/ShapeTypes.h"     // for ShapeKind, ShapeStyle, ShapeCorners, PathMode, ArrowHead
 #include "model/TextAlignment.h"  // for TextAlignment
 #include "util/Color.h"           // for Color
 
@@ -46,6 +46,8 @@ struct ShapeStyleEdit {
     std::optional<LineStyle> lineStyle;
     /// Ignored unless the kind is Rectangle or Diamond
     std::optional<ShapeCorners> corners;
+    /// Ignored unless the kind is Line or Arrow
+    std::optional<PathMode> pathMode;
     /// Ignored unless the kind is Line or Arrow
     std::optional<ArrowHead> startHead;
     /// Ignored unless the kind is Line or Arrow
@@ -86,12 +88,14 @@ struct ShapeStyleSummary {
     /// All Rectangle or Diamond
     bool allCornered = false;
     bool allLinear = false;
+    bool showHeads = false;
     Mixed<Color> color;
     /// Outer nullopt = the fills differ; inner nullopt = none of them has a fill
     Mixed<std::optional<Color>> fill;
     Mixed<double> width;
     Mixed<LineStyle> lineStyle;
     Mixed<ShapeCorners> corners;
+    Mixed<PathMode> pathMode;
     Mixed<ArrowHead> startHead;
     Mixed<ArrowHead> endHead;
     Mixed<double> opacity;
@@ -108,7 +112,7 @@ ShapeStyleSummary summarize(const std::vector<const Shape*>& shapes);
 
 /// Declaration order is the display order, and the priority order: the last groups collapse into the overflow menu
 /// first. Add new groups before STYLE_GROUP_COUNT is updated, and in the position they take in the row.
-enum class StyleGroup { Stroke, Fill, Width, LineStyle, Corners, Heads, Text, Opacity, Order };
+enum class StyleGroup { Stroke, Fill, Width, LineStyle, Corners, Path, Heads, Text, Opacity, Order };
 
 /// The number of groups: size every per-group array from it
 constexpr size_t STYLE_GROUP_COUNT = static_cast<size_t>(StyleGroup::Order) + 1;
@@ -118,7 +122,7 @@ enum class RowMode { Hidden, Selection, Tool };
 /**
  * The groups to show, in display order. None for Hidden, and for a Selection without shapes.
  * In Tool mode the summary comes from one synthetic look: the caller sets the flags from the tool kind, and clears
- * allLinear for a kind without arrow heads.
+ * showHeads for a kind without arrow heads.
  */
 std::vector<StyleGroup> visibleGroups(RowMode mode, const ShapeStyleSummary& summary);
 

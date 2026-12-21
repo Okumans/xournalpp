@@ -20,7 +20,7 @@
 #include "control/ShapeToolKind.h"           // for ShapeToolKind
 #include "control/ToolEnums.h"               // for ToolSize, ToolType, Draw...
 #include "control/settings/SettingsEnums.h"  // for Button
-#include "model/ShapeTypes.h"                // for ShapeStyle, ShapeCorners
+#include "model/ShapeTypes.h"                // for PathMode, ShapeStyle, ShapeCorners
 #include "util/Color.h"                      // for Color
 
 #include "Tool.h"  // for Tool
@@ -251,6 +251,9 @@ public:
     /// Whole-shape opacity, clamped to [0, 1]
     void setShapeOpacity(double opacity);
     double getShapeOpacity() const;
+    /// Path interpolation mode for linear shapes
+    void setShapePathMode(PathMode mode);
+    PathMode getShapePathMode() const;
 
     /**
      * @brief The style of the next shape drawn with the Shape tool: thickness, line style, fill (own fill colour or
@@ -265,6 +268,7 @@ public:
     ShapeStyle toolbarShapeStyle() const;
     ShapeToolKind getToolbarShapeKind() const;
     ArrowHead getToolbarShapeHeadStyle() const;
+    PathMode getToolbarShapePathMode() const;
 
     /**
      * @brief Applies a change of the shape style row to the toolbar's Shape tool, getTool(TOOL_SHAPE): never to the pen

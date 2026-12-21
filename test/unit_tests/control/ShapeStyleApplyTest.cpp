@@ -745,26 +745,33 @@ TEST_F(ShapeStyleApply, ControllerFollowsTheShapeTool) {
     EXPECT_TRUE(st.summary.allCornered);
     EXPECT_FALSE(st.summary.allLinear);
 
-    // A plain line has no head to choose, the arrows do
+    // A plain line shows Path without Heads; the arrows show both
     tools->setShapeKind(ShapeToolKind::Line);
     st = controller->state();
     EXPECT_FALSE(st.summary.allClosed);
-    EXPECT_FALSE(st.summary.allLinear);
+    EXPECT_TRUE(st.summary.allLinear);
+    EXPECT_FALSE(st.summary.showHeads);
+    EXPECT_EQ(st.summary.pathMode, PathMode::Curved);
     tools->setShapeKind(ShapeToolKind::Arrow);
     st = controller->state();
     EXPECT_TRUE(st.summary.allLinear);
+    EXPECT_TRUE(st.summary.showHeads);
     ASSERT_TRUE(st.toolHeadStyle.has_value());
     tools->setShapeKind(ShapeToolKind::DoubleArrow);
     EXPECT_TRUE(controller->state().summary.allLinear);
+    EXPECT_TRUE(controller->state().summary.showHeads);
 
     EXPECT_GT(notifications, 0);
 
     ShapeStyleEdit edit;
     edit.opacity = 0.25;
+    edit.pathMode = PathMode::Sharp;
     controller->apply(edit);
     EXPECT_DOUBLE_EQ(tools->getShapeOpacity(), 0.25);
+    EXPECT_EQ(tools->getShapePathMode(), PathMode::Sharp);
     ASSERT_TRUE(controller->state().summary.opacity.has_value());
     EXPECT_DOUBLE_EQ(*controller->state().summary.opacity, 0.25);
+    EXPECT_EQ(controller->state().summary.pathMode, PathMode::Sharp);
 
     // Hidden: nothing happens
     tools->selectTool(TOOL_PEN);

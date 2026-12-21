@@ -67,6 +67,32 @@ GtkWidget* newCorners(ShapeCorners corners) {
     return newArea(16, 16, draw, GINT_TO_POINTER(static_cast<int>(corners)));
 }
 
+GtkWidget* newPathMode(PathMode mode) {
+    auto draw = +[](GtkDrawingArea* a, cairo_t* cr, int width, int height, gpointer data) {
+        prepare(GTK_WIDGET(a), cr);
+        const auto m = static_cast<PathMode>(GPOINTER_TO_INT(data));
+        const double padX = 2.5;
+        const double yLow = height - 3.5;
+        const double yHigh = 3.5;
+        const double xMid = width / 2.0;
+        if (m == PathMode::Sharp) {
+            cairo_set_line_join(cr, CAIRO_LINE_JOIN_MITER);
+            cairo_move_to(cr, padX, yLow);
+            cairo_line_to(cr, xMid, yHigh);
+            cairo_line_to(cr, width - padX, yLow);
+        } else {
+            const std::vector<xoj::shape::P> pts = {{padX, yLow}, {xMid, yHigh}, {width - padX, yLow}};
+            const auto segs = xoj::shape::catmullRomSegments(pts);
+            cairo_move_to(cr, pts.front().x, pts.front().y);
+            for (const auto& s: segs) {
+                cairo_curve_to(cr, s.c1.x, s.c1.y, s.c2.x, s.c2.y, s.p3.x, s.p3.y);
+            }
+        }
+        cairo_stroke(cr);
+    };
+    return newArea(18, 16, draw, GINT_TO_POINTER(static_cast<int>(mode)));
+}
+
 GtkWidget* newHead(ArrowHead head, bool atStart) {
     auto draw = +[](GtkDrawingArea* a, cairo_t* cr, int width, int height, gpointer data) {
         prepare(GTK_WIDGET(a), cr);
