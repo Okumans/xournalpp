@@ -343,7 +343,7 @@ TEST(CanvasColorsTest, everyRoleFollowsTheAccentOrFallsBack) {
             EXPECT_EQ(ThemePresets::resolveRole(preset, spec.role, std::nullopt), rc.color);
         }
     }
-    // The destructive handles use libadwaita's destructive colors
+    // SelectionAction (no longer drawn; kept for saved settings) uses libadwaita's destructive colors
     EXPECT_EQ(ThemePresets::builtinPresets()[0].role(CanvasRole::SelectionAction).color, Color(0xffe01b24U));
     EXPECT_EQ(ThemePresets::builtinPresets()[1].role(CanvasRole::SelectionAction).color, Color(0xffc01c28U));
 }

@@ -250,7 +250,10 @@ Builds on the redesigned handles from #164 (`SelectionHandles.{h,cpp}`).
   segment. Dragging an end or bend point moves it; dragging a midpoint inserts
   a bend point there. Removing a bend point: *builder's call* (e.g. Delete key
   on a hovered point, or double-click it); must be discoverable and undoable.
-  Delete handle stays available. Dragging the line body moves the whole shape.
+  Dragging the line body moves the whole shape. *Phase 4:* the selection delete
+  button was removed for every selection look and element type (`da2f42fbe`);
+  delete a selection with the `Delete` key, the Edit menu or the command
+  palette (`Ctrl+K`).
 - **Multi-selection** containing linear shapes scales/rotates their points
   with the selection box as today.
 - Handles use the theme-accent canvas colours from the `CanvasColors` role
@@ -265,7 +268,8 @@ Builds on the redesigned handles from #164 (`SelectionHandles.{h,cpp}`).
   within a small screen-space distance of its outline (*builder's call*,
   ~10 px at 100 % zoom, constant in screen pixels).
 - **Feedback:** the candidate's outline is drawn highlighted in the accent
-  colour while hovering.
+  colour while hovering. *Phase 4 (`6e38ce26e`):* linear Shape tools also show
+  a pre-press outline-only highlight when hovering over a bindable shape.
 - **Geometry:** the bound end lies on the target's outline (plus a small gap),
   at the intersection of the target outline with the ray from the adjacent
   point of the linear shape (the neighbouring bend point, or the other end)
@@ -283,11 +287,10 @@ Builds on the redesigned handles from #164 (`SelectionHandles.{h,cpp}`).
 - **Releasing:** an end unbinds when (a) the user drags that end away, (b)
   the user drags the linear shape's body alone (Excalidraw behaviour: both
   ends unbind), (c) the target is deleted, erased, or moved to another layer
-  or page — the end stays where it was. *Phase 4 (default, to confirm with
-  the owner):* the binding stays dormant while the target is gone, so undoing
-  the delete/move restores it; a dormant binding is dropped on save, on copy,
-  and when that end is dragged, and re-attaches if the target returns to the
-  layer.
+  or page — the end stays where it was. *Phase 4 (adopted):* the binding
+  stays dormant while the target is gone, so undoing the delete/move restores
+  it; a dormant binding is dropped on save, on copy, and when that end is
+  dragged, and re-attaches if the target returns to the layer.
 - **Moving both:** if a selection contains both the arrow and its target,
   the arrow moves rigidly with it and stays bound.
 - **Clipboard:** pasting a linear shape together with its target remaps both
@@ -416,3 +419,57 @@ removal gesture, rendering delegation (transient Stroke/Text vs direct Cairo),
 undo-action granularity beyond "one user gesture = one undo step", the
 mechanism that keeps the page from jumping when the style row appears, and
 the icon for the diamond tool.
+
+## Phase 4 rulings (adopted defaults)
+
+The 14 phase-4 rulings from `docs/superpowers/plans/2026-12-20-live-shapes-phase4.md`
+were adopted as implemented:
+
+1. **Binding gap** — 4 pt beyond the outer edge of the target's stroke
+   (`4 + width / 2` from the outline centreline), in page units.
+2. **Snap distance** — inside the shape, or within 10 screen pixels of its
+   outline at any zoom; nearest outline wins, then topmost.
+3. **Lines bind too** — lines bind to closed shapes just like arrows.
+4. **Deleted / erased / cut / moved-away target** — end stays put and the
+   binding stays *dormant* while the target is gone. Undo restores it; save,
+   copy, and dragging that end drop it; returning the target to the layer
+   re-attaches it.
+5. **Highlight look** — candidate outline expanded by the binding gap, stroked
+   3 px wide on screen in `BindTarget` (accent role) at 50% alpha, with a 6 px
+   dot at the landing point. Pre-press hover on linear Shape tools shows the
+   outline-only highlight (`6e38ce26e`).
+6. **Aim** — bound end aims at the target's centre; with both ends bound, the
+   segment joins the two target centres. Off-centre focus/fixed-point binding
+   is deferred to phase 6.
+7. **Same target twice** — not allowed; the second end stays free.
+8. **Moving/scaling/rotating without target** — outside-bound ends of a moved,
+   scaled or rotated linear shape unbind (mouse or keyboard), grouped in undo;
+   moving arrow and target together keeps the binding.
+9. **Selected line or arrow look** — endpoint dots in the accent ring with no
+   box, resize handles or rotate handle. Pressing inside the bounding box off
+   the line falls through. Enlarged endpoint dot/pick dimensions from
+   `8ab69dc5e`: `16 px` normal, `18 px` hovered, `20 px` dragged with `28 px`
+   drag halo, `12 px` pick radius. The delete button was removed from every
+   selection (`da2f42fbe`).
+10. **Endpoint-drag modifiers** — `Shift` snaps the angle about the other end
+    in 15° steps; grid snap applies; `Ctrl` suppresses binding. A bind
+    candidate beats grid snapping.
+11. **Shape recogniser arrows and lines** — never bind; only the Shape tool
+    and endpoint drags bind.
+12. **Opacity-0 shapes** — never clickable and never binding targets (lasso
+    and box select still pick them). Save and load enforce the same
+    `opacity > 0` rule via `LayerBindingTargets` (`2ff1eab6f`).
+13. **Resize clamp** — label height is the only constraint (shrinking width
+    stops when wrapped text no longer fits the height). Labelled shapes cannot
+    flip through zero. In a multi-selection, the most constraining shape stops
+    the whole selection.
+14. **Live re-wrap preview cap** — vector clone preview during resize drags of
+    up to 256 selected elements when a labelled shape is present; larger
+    selections fall back to the stretched bitmap.
+
+Additional phase-4 model decision:
+
+- **`unfittedHeight` removed from the model (Task 5)** — not persisted. With
+  the resize clamp, scaling is exact on the visible frame and no longer forces
+  growth; label edits and label-size edits undo via their own `ShapeGeometry`
+  snapshots.

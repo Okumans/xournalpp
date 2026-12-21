@@ -21,8 +21,8 @@ Changes of the Okumans/xournalpp fork:
   link highlight, page border) come from one role table and follow the system
   accent; the Dark preset darkens it 20% and uses `#333333` pages (#163)
 * Redesigned edit-selection controls: rounded resize handles, a rotate handle
-  on a stem, a delete button pinned to the corner, constant size at any zoom
-  (#164); they use the cursor theme's resize, grab and pointer cursors (#165)
+  on a stem, constant size at any zoom (#164); they use the cursor theme's
+  resize, grab and pointer cursors (#165)
 * Fix faint grid lines between page render tiles (#162), and tile lines plus
   blurry pages on HiDPI and fractional-scale displays (#166)
 * Added a Shape tool that creates live shapes: rectangle, diamond, ellipse,
@@ -83,6 +83,24 @@ Changes of the Okumans/xournalpp fork:
   reset to the default pen mode
 * Removed the red delete (x) button around a selection. Delete a selection
   with the `Delete` key, the Edit menu or the command palette (`Ctrl+K`)
+* Selected lines, arrows and double arrows show endpoint dots instead of the
+  selection box frame. Dragging a dot moves that end with undo (`Shift` snaps
+  the angle in 15° steps), and pressing inside the bounding box off the line
+  falls through to the page
+* Lines and arrows bind to closed shapes on the same layer both while drawing
+  and while dragging an endpoint. Hovering with a linear shape tool highlights
+  the bindable target outline, dropping inside or near a shape binds the end
+  with an accent highlight, and holding `Ctrl` suppresses binding. Bound ends
+  follow their target live during moves, resizes, rotations, label growth and
+  undo/redo. Moving a linear shape alone unbinds its outside ends; deleting a
+  target leaves the end in place and keeps the binding dormant (restored on
+  undo, dropped on save or copy)
+* Resizing a labelled shape stops where the label still fits, and labels
+  re-wrap live during the resize drag (vector preview up to 256 elements)
+* Shapes with opacity 0 are no longer clickable or bindable (lasso and box
+  select still pick them)
+* Fixed double-clicking to edit a shape label on a scaled or rotated
+  selection that has not been finalised yet
 
 ## 1.3.8
 
