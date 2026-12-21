@@ -847,6 +847,7 @@ struct ActionProperties<Action::TEXT_ALIGNMENT> {
         if (auto* te = ctrl->getTextEditor(); te) {
             te->setAlignment(al);
         }
+        ctrl->notifyStyleBars();
     }
 };
 
@@ -861,6 +862,7 @@ struct ActionProperties<Action::TEXT_JUSTIFY> {
         if (auto* te = ctrl->getTextEditor(); te) {
             te->setJustify(justify);
         }
+        ctrl->notifyStyleBars();
     }
 };
 
@@ -870,8 +872,14 @@ struct ActionProperties<Action::TEXT_BOLD> {
     static constexpr state_type initialState(Control*) { return false; }
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
         g_simple_action_set_state(ga, p);
+        const bool bold = g_variant_get_boolean(p);
         if (auto* te = ctrl->getTextEditor(); te) {
-            te->setBold(g_variant_get_boolean(p));
+            te->setBold(bold);
+        } else if (ctrl->getToolHandler()->getToolbarToolType() == TOOL_TEXT) {
+            // Idle Text tool: the formatting the next new text box starts with
+            ctrl->getToolHandler()->setTextDefaultBold(bold);
+            ctrl->syncTextDefaultActions();
+            ctrl->notifyStyleBars();
         }
     }
 };
@@ -882,8 +890,13 @@ struct ActionProperties<Action::TEXT_ITALIC> {
     static constexpr state_type initialState(Control*) { return false; }
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
         g_simple_action_set_state(ga, p);
+        const bool italic = g_variant_get_boolean(p);
         if (auto* te = ctrl->getTextEditor(); te) {
-            te->setItalic(g_variant_get_boolean(p));
+            te->setItalic(italic);
+        } else if (ctrl->getToolHandler()->getToolbarToolType() == TOOL_TEXT) {
+            ctrl->getToolHandler()->setTextDefaultItalic(italic);
+            ctrl->syncTextDefaultActions();
+            ctrl->notifyStyleBars();
         }
     }
 };
@@ -893,9 +906,16 @@ struct TextAttributeActionProperties {
     using state_type = bool;
     static constexpr state_type initialState(Control*) { return false; }
     static void callback(GSimpleAction*, GVariant* p, Control* ctrl) {
+        const bool enabled = g_variant_get_boolean(p);
         if (auto* editor = ctrl->getTextEditor(); editor) {
             // The editor updates all toggle states, including the opposite script.
-            editor->setAttribute(attribute, g_variant_get_boolean(p));
+            editor->setAttribute(attribute, enabled);
+        } else if (ctrl->getToolHandler()->getToolbarToolType() == TOOL_TEXT) {
+            // Idle Text tool: the formatting the next new text box starts with. Superscript and subscript exclude
+            // each other: sync every toggle, including the opposite script.
+            ctrl->getToolHandler()->setTextDefaultAttribute(attribute, enabled);
+            ctrl->syncTextDefaultActions();
+            ctrl->notifyStyleBars();
         }
     }
 };

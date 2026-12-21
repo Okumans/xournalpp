@@ -27,6 +27,8 @@
 #include "model/ElementContainer.h"                  // for ElementContainer
 #include "model/ElementInsertionPosition.h"          // for InsertionOrder
 #include "model/PageRef.h"                           // for PageRef
+#include "model/Text.h"                              // for Text::InlineAttribute
+#include "model/TextAlignment.h"                     // for TextAlignment
 #include "undo/UndoAction.h"                         // for UndoAction (ptr only)
 #include "util/Color.h"                              // for Color
 #include "util/Point.h"
@@ -54,9 +56,11 @@ class ObjectInputStream;
 class ObjectOutputStream;
 class XojFont;
 
-namespace xoj::shapestyle {
-struct ShapeStyleEdit;
-}  // namespace xoj::shapestyle
+
+namespace xoj::stylebar {
+struct StyleEdit;
+struct StyleApplyContext;
+}  // namespace xoj::stylebar
 class Document;
 class EditSelection;
 struct KeyEvent;
@@ -212,7 +216,29 @@ public:
      * UndoRedoController::reselect), as the shapes may have grown (width, heads).
      * @return whether a shape changed
      */
-    [[nodiscard]] bool applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edit);
+
+    /**
+     * Applies a change of the style bar to every element it concerns (see EditSelectionContents::applyStyleEdit), as
+     * one undo step added to the undo history here. The order change of the edit is not handled (use
+     * rearrangeInsertionOrder). The frame is NOT resized: when this returns true, the caller rebuilds the selection
+     * (see UndoRedoController::reselect).
+     * @return whether an element changed
+     */
+    [[nodiscard]] bool applyStyleEdit(const xoj::stylebar::StyleEdit& edit,
+                                      const xoj::stylebar::StyleApplyContext& ctx);
+
+    /**
+     * Whole-box formatting of all the text boxes of the selection, one undo action for all of them (or nullptr if
+     * there is none, or if nothing changes). Same convention as setFont: the caller adds the undo action.
+     * Superscript and subscript exclude each other.
+     */
+    UndoActionPtr setTextAlignment(TextAlignment::Value alignment);
+    UndoActionPtr setTextJustify(bool justify);
+    UndoActionPtr setTextBold(bool bold);
+    UndoActionPtr setTextItalic(bool italic);
+    UndoActionPtr setTextInlineAttribute(Text::InlineAttribute attribute, bool enabled);
+    UndoActionPtr setTextFontFamily(const std::string& family);
+    UndoActionPtr setTextFontSize(double size);
 
 public:
     /**

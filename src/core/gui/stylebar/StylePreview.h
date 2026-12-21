@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * Small cairo previews for the shape style row: corners, path mode, arrow heads and "no fill"
+ * Small cairo previews for the contextual style bar: corners, path mode, arrow heads and "no fill"
  *
  * @license GNU GPLv2 or later
  */
@@ -12,7 +12,7 @@
 
 #include "model/ShapeTypes.h"  // for ShapeCorners, PathMode, ArrowHead
 
-namespace xoj::shapestyle::preview {
+namespace xoj::stylebar::preview {
 
 /// A rectangle outline with the given corners, drawn in the widget's foreground colour
 GtkWidget* newCorners(ShapeCorners corners);
@@ -26,4 +26,7 @@ GtkWidget* newHead(ArrowHead head, bool atStart);
 /// A circle crossed by a diagonal: no fill
 GtkWidget* newNoFill(int size = 16);
 
-}  // namespace xoj::shapestyle::preview
+/// A hollow circle: stroke fill turned off
+GtkWidget* newHollowDot(int size = 16);
+
+}  // namespace xoj::stylebar::preview

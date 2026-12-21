@@ -13,7 +13,7 @@
 #include <string>    // for string
 #include <vector>    // for vector
 
-#include "control/shapestyle/ShapeStyleModel.h"  // for ShapeLook
+#include "control/stylebar/StyleBarModel.h"  // for ShapeLook
 #include "model/PageRef.h"                       // for PageRef
 #include "model/ShapeGeometry.h"                 // for ShapeGeometry
 
@@ -49,8 +49,8 @@ public:
 
     /// The shape must already carry (or be about to carry) `after`; this action only swaps looks on undo/redo. With a
     /// label change, undo and redo put back the label and the geometry too, in the same step.
-    void add(Shape* shape, xoj::shapestyle::ShapeLook before, xoj::shapestyle::ShapeLook after);
-    void add(Shape* shape, xoj::shapestyle::ShapeLook before, xoj::shapestyle::ShapeLook after, LabelChange label);
+    void add(Shape* shape, xoj::stylebar::ShapeLook before, xoj::stylebar::ShapeLook after);
+    void add(Shape* shape, xoj::stylebar::ShapeLook before, xoj::stylebar::ShapeLook after, LabelChange label);
 
     bool empty() const;
 
@@ -59,8 +59,8 @@ private:
 
     struct Entry {
         Shape* shape;
-        xoj::shapestyle::ShapeLook before;
-        xoj::shapestyle::ShapeLook after;
+        xoj::stylebar::ShapeLook before;
+        xoj::stylebar::ShapeLook after;
         std::optional<LabelChange> label;
     };
     std::vector<Entry> data;

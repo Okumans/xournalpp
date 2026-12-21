@@ -317,16 +317,14 @@ image.flying-icon.TR {
   font-feature-settings: "tnum";
 }
 
-/* The shape style row (ShapeStyleBar): a second header row under the header bar, on the same background, with a
-   hairline below it like a search bar. Its buttons are flat like the tool strip's; the checked one carries the accent
-   (the .toolbar rules above). */
-.shape-style-bar > box {
-  box-shadow: inset 0 -1px @headerbar_shade_color;
+/* The contextual style bar (StyleBar): a second header row under the header bar, on the same background, with a
+   hairline below it like a search bar. Uses GTK4 CSS variables and color-mix() for light & dark Adwaita themes. */
+.style-bar > box {
+  box-shadow: inset 0 -1px var(--headerbar-shade-color);
 }
 
 /* AdwToolbarView tightens stacked top bars. The header bar must not shrink when the row appears: the tool strip stays
-   in place. The values copy libadwaita's default header bar metrics: check them after a libadwaita
-   update. */
+   in place. The values copy libadwaita's default header bar metrics: check them after a libadwaita update. */
 #toolbarView > .top-bar .collapse-spacing {
   padding-top: 0;
   padding-bottom: 0;
@@ -345,51 +343,54 @@ image.flying-icon.TR {
   padding-bottom: 6px;
 }
 
-#shapeStyleRow {
+#styleBarRow {
   padding: 5px 6px 6px 6px;
 }
 
-#shapeStyleRow .shape-style-group {
+#styleBarRow .style-bar-group {
   margin: 0 6px;
 }
 
+#styleBarRow .style-bar-text-toggles button {
+  padding: 0 10px;
+}
+
 /* The "⋯" menu: the groups that did not fit, one per entry, the title in a column */
-#shapeStyleRow popover.shape-style-menu > contents {
+#styleBarRow popover.style-bar-menu > contents {
   padding: 8px 10px;
 }
 
-#shapeStyleRow popover.shape-style-menu .shape-style-group {
+#styleBarRow popover.style-bar-menu .style-bar-group {
   margin: 0;
 }
 
-#shapeStyleRow separator.shape-style-separator {
+#styleBarRow separator.style-bar-separator {
   margin: 8px 0;
-  background-color: alpha(currentColor, 0.15);
+  background-color: color-mix(in srgb, currentColor 15%, transparent);
 }
 
-/* Palette swatches in the row's popovers: the current colour is ringed in the accent, like the floating palette. The
-   popovers are CSS children of the row: the ID outranks the .toolbar button rules above. */
-#shapeStyleRow popover button.shape-style-swatch {
+/* Palette swatches in the row's popovers: the current colour is ringed in the accent, like the floating palette. */
+#styleBarRow popover button.style-bar-swatch {
   min-width: 28px;
   min-height: 28px;
   padding: 2px;
   border-radius: 999px;
 }
 
-#shapeStyleRow popover button.shape-style-swatch.selected {
-  box-shadow: inset 0 0 0 2px @accent_color;
+#styleBarRow popover button.style-bar-swatch.selected {
+  box-shadow: inset 0 0 0 2px var(--accent-color);
 }
 
 /* Popover entries read like menu items */
-#shapeStyleRow popover button.shape-style-item label {
+#styleBarRow popover button.style-bar-item label {
   font-weight: normal;
 }
 
-/* The current entry of a list of values (the label sizes): bold as well as tinted, so it does not rely on colour */
-#shapeStyleRow popover button.shape-style-item.selected {
-  background-color: alpha(@accent_color, 0.18);
+/* The current entry of a list of values (font sizes): bold as well as tinted, so it does not rely on colour */
+#styleBarRow popover button.style-bar-item.selected {
+  background-color: color-mix(in srgb, var(--accent-color) 18%, transparent);
 }
 
-#shapeStyleRow popover button.shape-style-item.selected label {
+#styleBarRow popover button.style-bar-item.selected label {
   font-weight: bold;
 }

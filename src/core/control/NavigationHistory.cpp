@@ -1,13 +1,15 @@
 #include "NavigationHistory.h"
 
-#include <cmath>    // for abs
-#include <cstddef>  // for ptrdiff_t
-#include <memory>   // for unique_ptr
+#include <algorithm>  // for max
+#include <cmath>      // for abs
+#include <cstddef>    // for ptrdiff_t
+#include <memory>     // for unique_ptr
 
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
 #include "control/actions/ActionDatabase.h"
 #include "enums/Action.enum.h"
+#include "gui/Layout.h"
 #include "gui/MainWindow.h"
 #include "gui/XournalView.h"
 #include "model/Document.h"
@@ -44,6 +46,14 @@ NavigationHistory::NavState NavigationHistory::captureState() const {
 
     if (auto visibleRect = xournal->getVisibleRect(pageNo)) {
         state.rect = *visibleRect;
+        auto* layout = xournal->getLayout();
+        if (layout) {
+            const auto pagePos = layout->getPixelCoordinatesOfEntry(pageNo);
+            const auto viewRect = layout->getVisibleRect();
+            // Preserve any visible margin above/left of the page (e.g. top shadow padding at scroll 0).
+            state.topMargin = std::max(0.0, double(pagePos.y) - viewRect.y);
+            state.leftMargin = std::max(0.0, double(pagePos.x) - viewRect.x);
+        }
     }
 
     return state;
@@ -161,6 +171,19 @@ bool NavigationHistory::scrollToState(const NavState& state) {
     }
 
     if (state.rect) {
+        MainWindow* win = control->getWindow();
+        if (win && win->getXournal()) {
+            auto* xournal = win->getXournal();
+            if (auto* layout = xournal->getLayout()) {
+                const double zoom = xournal->getZoom();
+                const auto pagePos = layout->getPixelCoordinatesOfEntry(pageNo);
+                const double x = pagePos.x + state.rect->x * zoom - state.leftMargin;
+                const double y = pagePos.y + state.rect->y * zoom - state.topMargin;
+                layout->scrollAbs(std::max(0.0, x), std::max(0.0, y));
+                control->firePageSelected(pageNo);
+                return true;
+            }
+        }
         const auto& r = *state.rect;
         scrollHandler->scrollToPage(pageNo, {r.x, r.y, r.x + r.width, r.y + r.height});
     } else {

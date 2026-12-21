@@ -22,6 +22,7 @@
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
 #include "gui/toolbarMenubar/SizeDot.h"
+#include "gui/toolbarMenubar/model/ToolbarData.h"
 #include "util/GVariantTemplate.h"
 #include "util/raii/GVariantSPtr.h"
 
@@ -82,11 +83,45 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
+        // SIZE_OR_FONT is no longer in the default toolbar layouts; load a custom user layout to verify backwards
+        // compatibility with existing toolbar.ini configurations.
+        GKeyFile* kf = g_key_file_new();
+        g_key_file_set_list_separator(kf, ',');
+        static constexpr const char* kCustomIni = "[CustomSizeOrFont]\n"
+                                                  "name=CustomSizeOrFont\n"
+                                                  "toolbarTop1=PEN,HIGHLIGHTER,ERASER,SEPARATOR,SIZE_OR_FONT\n"
+                                                  "toolbarLeft1=COLOR_SELECT\n";
+        g_key_file_load_from_data(kf, kCustomIni, -1, G_KEY_FILE_NONE, nullptr);
+        customToolbar = std::make_unique<ToolbarData>(false);
+        customToolbar->setId("CustomSizeOrFont");
+        customToolbar->load(kf, "CustomSizeOrFont", control->getPalette());
+        g_key_file_unref(kf);
+        window->toolbarSelected(customToolbar.get());
         control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         control->selectTool(TOOL_PEN);
         window->show(nullptr);
+        GtkWidget* win = GTK_WIDGET(window->getWindow());
+        bool ticked = false;
+        const guint tickId = gtk_widget_add_tick_callback(
+                win,
+                [](GtkWidget*, GdkFrameClock*, gpointer userData) -> gboolean {
+                    *static_cast<bool*>(userData) = true;
+                    return G_SOURCE_REMOVE;
+                },
+                &ticked, nullptr);
+        button = findByName(win, "toolSizeButton");
+        const gint64 mapDeadline = g_get_monotonic_time() + 2 * G_USEC_PER_SEC;
+        while ((!gtk_widget_get_mapped(win) || gtk_native_get_surface(GTK_NATIVE(win)) == nullptr || !ticked ||
+                (button && !gtk_widget_get_mapped(button))) &&
+               g_get_monotonic_time() < mapDeadline) {
+            while (g_main_context_iteration(nullptr, false)) {}
+            g_usleep(5000);
+        }
+        if (!ticked) {
+            gtk_widget_remove_tick_callback(win, tickId);
+        }
         pump(100);
-        button = findByName(GTK_WIDGET(window->getWindow()), "toolSizeButton");
+        button = findByName(win, "toolSizeButton");
     }
 
     void TearDown() override {
@@ -113,6 +148,7 @@ protected:
     GtkApplication* app = nullptr;
     std::unique_ptr<Control> control;
     std::unique_ptr<MainWindow> window;
+    std::unique_ptr<ToolbarData> customToolbar;
     GtkWidget* button = nullptr;
 };
 
@@ -161,15 +197,23 @@ TEST_F(SizeOrFontItemTest, PopoverFocusesTheCurrentSize) {
     pump(50);
     auto* popover = GTK_WIDGET(gtk_menu_button_get_popover(GTK_MENU_BUTTON(button)));
     gtk_menu_button_popup(GTK_MENU_BUTTON(button));
-    pump(100);
+    const gint64 deadline = g_get_monotonic_time() + 2 * G_USEC_PER_SEC;
+    while (!gtk_widget_get_mapped(popover) && g_get_monotonic_time() < deadline) {
+        while (g_main_context_iteration(nullptr, false)) {}
+        g_usleep(5000);
+    }
+    pump(50);
     GtkWidget* fine = findByName(popover, "toolSize-thin");
     ASSERT_NE(fine, nullptr);
     EXPECT_TRUE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(fine)));
-    EXPECT_TRUE(gtk_widget_has_focus(fine));
+    // Wait until the popover's map handler has focused the active size; use gtk_widget_is_focus rather than
+    // gtk_widget_has_focus because the latter also requires compositor activation of the toplevel window.
+    ASSERT_TRUE(gtk_widget_get_mapped(popover));
+    EXPECT_TRUE(gtk_widget_is_focus(fine));
     for (const char* other: {"veryThin", "medium", "thick", "veryThick"}) {
         GtkWidget* toggle = findByName(popover, std::string("toolSize-") + other);
         ASSERT_NE(toggle, nullptr) << other;
-        EXPECT_FALSE(gtk_widget_has_focus(toggle)) << other;
+        EXPECT_FALSE(gtk_widget_is_focus(toggle)) << other;
     }
     gtk_menu_button_popdown(GTK_MENU_BUTTON(button));
     pump(50);

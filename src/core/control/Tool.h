@@ -12,6 +12,7 @@
 #pragma once
 
 #include <array>     // for array
+#include <cstdint>   // for uint32_t
 #include <optional>  // for optional
 #include <string>    // for string
 
@@ -86,6 +87,12 @@ private:
     double shapeOpacity = 1.0;
     /// Path interpolation mode for linear shapes
     PathMode shapePathMode = PathMode::Curved;
+
+    // Session defaults used only by TOOL_TEXT: the formatting a new, empty text box starts with. Not persisted.
+    bool textDefaultBold = false;
+    bool textDefaultItalic = false;
+    /// Bitmask of Text::InlineAttribute (SUPERSCRIPT and SUBSCRIPT are mutually exclusive)
+    uint32_t textDefaultAttributes = 0;
 
     friend class ToolHandler;
 };

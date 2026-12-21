@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * The shape style row: a second header row that edits the selected shapes or the Shape tool
+ * The contextual style bar: a second header row that edits the active text editor, selection, or tool
  *
  * @license GNU GPLv2 or later
  */
@@ -14,35 +14,36 @@
 #include <functional>  // for function
 #include <memory>      // for unique_ptr
 #include <optional>    // for optional
+#include <string>      // for string
 #include <vector>      // for vector
 
 #include <gtk/gtk.h>  // for GtkWidget, GtkRevealer, GtkBox
 
-#include "control/shapestyle/ShapeStyleModel.h"   // for StyleGroup, ShapeStyleEdit
-#include "control/shapestyle/ShapeStyleSource.h"  // for ShapeStyleSource
-#include "util/raii/AliveFlag.h"                  // for AliveFlag
-#include "util/raii/GObjectSPtr.h"                // for GObjectSPtr
+#include "control/stylebar/StyleBarModel.h"   // for StyleGroup, StyleEdit, StyleBarState
+#include "control/stylebar/StyleBarSource.h"  // for StyleBarSource
+#include "util/raii/AliveFlag.h"              // for AliveFlag
+#include "util/raii/GObjectSPtr.h"            // for GObjectSPtr
 
 struct Palette;
 
-namespace xoj::shapestyle {
+namespace xoj::stylebar {
 
-class ShapeStyleBar {
+class StyleBar {
 public:
     /// The palette can be replaced at runtime (Preferences): it is read through the getter whenever a popover opens
     using PaletteGetter = std::function<const Palette&()>;
 
     /// Fills `slot` with the row and subscribes to `source`. The source must outlive the bar.
-    ShapeStyleBar(GtkRevealer* revealer, GtkBox* slot, ShapeStyleSource* source, PaletteGetter palette);
-    ~ShapeStyleBar();
+    StyleBar(GtkRevealer* revealer, GtkBox* slot, StyleBarSource* source, PaletteGetter palette);
+    ~StyleBar();
 
-    ShapeStyleBar(const ShapeStyleBar&) = delete;
-    ShapeStyleBar& operator=(const ShapeStyleBar&) = delete;
+    StyleBar(const StyleBar&) = delete;
+    StyleBar& operator=(const StyleBar&) = delete;
 
     /**
      * Reads the source's state: reveals or hides the row, shows the groups that apply and displays the current values.
      * Never emits an edit. Cheap and idempotent: the source may call it several times per change.
-     * An open popover closes (and drops an uncommitted slider value) when the mode or the selected elements changed.
+     * An open popover closes (and drops an uncommitted slider value) when the context or target changed.
      */
     void refresh();
 
@@ -56,8 +57,8 @@ public:
     void setTopInsetListener(std::function<void(int)> listener);
 
     /**
-     * Called when the row is about to hide while the keyboard focus sits in it (or in one of its popovers): the owner
-     * moves the focus to the canvas, so the tool keys keep working. Without it the focus would end up nowhere.
+     * Called when the row is about to hide while the keyboard focus sits in it (or in one of its popovers), or when a
+     * popover closes while editing text: the owner moves the focus to the canvas so typing and tool keys keep working.
      */
     void setFocusCanvasCallback(std::function<void()> callback);
 
@@ -86,8 +87,6 @@ private:
     GtkWidget* buildMenu();
     void updateMenuRows(uint32_t overflow);
 
-    using State = ShapeStyleSource::State;
-
     /// A GtkRange that commits once per gesture (see Slider in the .cpp)
     struct Slider;
     /// A popover's palette swatches, rebuilt from the current palette each time the popover opens
@@ -97,12 +96,16 @@ private:
 
     GtkWidget* buildStroke();
     GtkWidget* buildFill();
+    GtkWidget* buildEraserMode();
     GtkWidget* buildWidth();
     GtkWidget* buildLineStyle();
     GtkWidget* buildCorners();
     GtkWidget* buildPath();
     GtkWidget* buildHeads();
-    GtkWidget* buildText();
+    GtkWidget* buildFont();
+    GtkWidget* buildTextStyle();
+    GtkWidget* buildTextColor();
+    GtkWidget* buildTextAlign();
     GtkWidget* buildOpacity();
     GtkWidget* buildOrder();
 
@@ -110,31 +113,34 @@ private:
     struct ToggleSpec {
         GtkWidget* content;
         const char* tooltip;
-        std::function<bool(const State&)> isOn;
-        std::function<ShapeStyleEdit(const State&)> edit;
+        std::function<bool(const StyleBarState&)> isOn;
+        std::function<StyleEdit(const StyleBarState&)> edit;
     };
     GtkWidget* buildToggles(std::vector<ToggleSpec> specs);
 
     /// A menu button whose popover is `content`; the popover is tracked so refresh() can close it
     GtkWidget* newMenuButton(GtkWidget* content, const char* tooltip, GtkWidget** popoverOut = nullptr);
     Slider* newSlider(double max, double step, std::function<void(double)> live, std::function<void(double)> commit);
-    SwatchGrid* newSwatchGrid(std::function<std::optional<Color>(const State&)> current,
+    SwatchGrid* newSwatchGrid(std::function<std::optional<Color>(const StyleBarState&)> current,
                               std::function<void(Color)> picked);
 
     void onClicked(GtkWidget* button, std::function<void()> fn);
+    void onToggled(GtkWidget* toggle, std::function<void(bool)> fn);
     void onToggledOn(GtkWidget* toggle, std::function<void()> fn);
-    void apply(const ShapeStyleEdit& edit);
+    void scheduleFocusCanvas();
+    void apply(const StyleEdit& edit);
     /**
-     * A menu button showing a colour (a dot, or "—" where the shapes differ). Its popover holds the palette swatches
-     * and a "Custom…" entry; a pick applies `edit(color)`. Shared by the Stroke and the Text group.
+     * A menu button showing a colour (a dot, or "—" where elements differ). Its popover holds the palette swatches
+     * and a "Custom…" entry; a pick applies `edit(color)`. Shared by the Stroke and TextColor groups.
      */
-    GtkWidget* newColorButton(const char* tooltip, std::function<std::optional<Color>(const State&)> current,
-                              std::function<ShapeStyleEdit(Color)> edit);
-    void chooseCustomColor(GtkWidget* parent, std::optional<Color> initial, std::function<ShapeStyleEdit(Color)> edit);
+    GtkWidget* newColorButton(const char* tooltip, std::function<std::optional<Color>(const StyleBarState&)> current,
+                              std::function<StyleEdit(Color)> edit);
+    void chooseCustomColor(GtkWidget* parent, std::optional<Color> initial, std::function<StyleEdit(Color)> edit);
+    void chooseFontFamily(GtkWidget* parent, std::optional<std::string> initialFamily);
 
     GtkRevealer* revealer;
     GtkBox* slot;
-    ShapeStyleSource* source;
+    StyleBarSource* source;
     PaletteGetter palette;
 
     /// An XojStyleRowBox
@@ -142,6 +148,7 @@ private:
     std::array<GtkWidget*, STYLE_GROUP_COUNT> groups{};
     std::array<GtkWidget*, STYLE_GROUP_COUNT> menuRows{};
     GtkWidget* more = nullptr;
+    GtkPopover* morePopover = nullptr;
     /// The placement of the group being built (buildGroup)
     Placement building = Placement::Row;
 
@@ -151,21 +158,22 @@ private:
     int reportedInset = 0;
 
     /// Updates the controls of every instance to a state
-    std::vector<std::function<void(const State&)>> syncers;
+    std::vector<std::function<void(const StyleBarState&)>> syncers;
     std::vector<GtkPopover*> popovers;
     std::vector<std::unique_ptr<Slider>> sliders;
     std::vector<std::unique_ptr<SwatchGrid>> swatchGrids;
     std::vector<std::unique_ptr<Handler>> handlers;
 
-    State last;
+    StyleBarState last;
     bool syncing = false;
     bool allowed = true;
     bool destroying = false;
-    /// Fill opacity (0-255) for a fill turned on from None; follows the fill-opacity slider
+    /// Fill opacity (0-255) for a shape fill turned on from None; follows the fill-opacity slider
     int fillAlpha = 128;
 
     xoj::util::GObjectSPtr<GCancellable> colorDialogCancellable;
+    xoj::util::GObjectSPtr<GCancellable> fontDialogCancellable;
     xoj::util::AliveFlag alive;
 };
 
-}  // namespace xoj::shapestyle
+}  // namespace xoj::stylebar

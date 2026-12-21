@@ -29,9 +29,9 @@ class LineStyle;
 class Settings;
 class TextAlignment;
 
-namespace xoj::shapestyle {
-struct ShapeStyleEdit;
-}  // namespace xoj::shapestyle
+namespace xoj::stylebar {
+struct StyleEdit;
+}  // namespace xoj::stylebar
 
 
 // enum for ptrs that are dynamically pointing to different tools
@@ -275,7 +275,7 @@ public:
      * nor to a button tool. The colour does not recolour the selection. A width matching none of the thickness
      * presets is ignored.
      */
-    void applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edit);
+    void applyShapeStyleEdit(const xoj::stylebar::StyleEdit& edit);
 
     /**
      * @brief Copy the toolbar Shape tool's shape settings (corners, fill) to a button tool
@@ -287,6 +287,19 @@ public:
     void setTextAlignment(TextAlignment a);
     bool getTextJustify() const;
     void setTextJustify(bool j);
+
+    /**
+     * Formatting a new, empty text box starts with (session only, never written to the settings).
+     * Stored on the Text tool. Callers must tell the style bar (Control::getStyleBarController()->notifyChanged()).
+     */
+    bool getTextDefaultBold() const;
+    void setTextDefaultBold(bool bold);
+    bool getTextDefaultItalic() const;
+    void setTextDefaultItalic(bool italic);
+    /// Bitmask of Text::InlineAttribute
+    uint32_t getTextDefaultAttributes() const;
+    /// @param attribute one Text::InlineAttribute. Enabling SUPERSCRIPT disables SUBSCRIPT and vice versa.
+    void setTextDefaultAttribute(uint32_t attribute, bool enabled);
 
     /**
      * @brief Set the toolbar selected tool to the type

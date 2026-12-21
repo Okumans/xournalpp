@@ -78,9 +78,9 @@ class XojPdfRectangle;
 class ActionDatabase;
 class NavigationHistory;
 
-namespace xoj::shapestyle {
-class ShapeStyleController;
-}  // namespace xoj::shapestyle
+namespace xoj::stylebar {
+class StyleBarController;
+}  // namespace xoj::stylebar
 
 namespace PrintHandler {
 class PrintSession;
@@ -344,7 +344,15 @@ public:
     Document* getDocument() const;
     UndoRedoHandler* getUndoRedoHandler() const;
     MainWindow* getWindow() const;
-    xoj::shapestyle::ShapeStyleController* getShapeStyleController() const;
+    /// The contextual style bar (text editor, selection or tool)
+    xoj::stylebar::StyleBarController* getStyleBarController() const;
+
+    /// Tells every style bar that its state may have changed
+    void notifyStyleBars();
+
+    /// Sets the TEXT_BOLD .. TEXT_SUBSCRIPT toggles to the formatting a new text box starts with (the Text tool's
+    /// session defaults, see ToolHandler::getTextDefaultBold)
+    void syncTextDefaultActions();
     GtkWindow* getGtkWindow() const;
     ScrollHandler* getScrollHandler() const;
     PageRef getCurrentPage();
@@ -520,7 +528,7 @@ private:
     auto getLineStyleToSelect() -> std::optional<std::string> const;
 
     // Created first: the listeners of the tool handler may fire while the other members are built
-    std::unique_ptr<xoj::shapestyle::ShapeStyleController> shapeStyleController;
+    std::unique_ptr<xoj::stylebar::StyleBarController> styleBarController;
 
     UndoRedoHandler* undoRedo = nullptr;
     ZoomControl* zoom = nullptr;

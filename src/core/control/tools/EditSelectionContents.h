@@ -12,6 +12,7 @@
 #pragma once
 
 #include <memory>   // for unique_ptr
+#include <string>   // for string
 #include <utility>  // for pair
 #include <vector>   // for vector
 
@@ -22,6 +23,8 @@
 #include "model/ElementContainer.h"          // for ElementContainer
 #include "model/ElementInsertionPosition.h"  // for InsertionOrder
 #include "model/PageRef.h"                   // for PageRef
+#include "model/Text.h"                      // for Text::InlineAttribute
+#include "model/TextAlignment.h"             // for TextAlignment
 #include "undo/UndoAction.h"                 // for UndoAction (ptr only)
 #include "util/Color.h"                      // for Color
 #include "util/PointerContainerView.h"       // for PointerContainerView
@@ -42,9 +45,11 @@ class ObjectInputStream;
 class ObjectOutputStream;
 class XojFont;
 
-namespace xoj::shapestyle {
-struct ShapeStyleEdit;
-}  // namespace xoj::shapestyle
+
+namespace xoj::stylebar {
+struct StyleEdit;
+struct StyleApplyContext;
+}  // namespace xoj::stylebar
 
 class EditSelectionContents: public ElementContainer, public Serializable {
 public:
@@ -91,10 +96,24 @@ public:
     UndoActionPtr setFill(int alphaPen, int alphaHighligther, int alphaShape);
 
     /**
-     * Applies a change of the shape style row to the shapes of the selection (the other elements are untouched),
-     * returns one undo action for all of them (or nullptr if nothing changed)
+     * Applies a change of the style bar to every element it concerns (shapes, strokes, text boxes: see the fields of
+     * StyleEdit), and returns one undo action for all of them (nullptr if nothing changed). The order change is not
+     * handled here, see EditSelection::rearrangeInsertionOrder. The frame of the selection is NOT resized.
      */
-    UndoActionPtr applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edit);
+    UndoActionPtr applyStyleEdit(const xoj::stylebar::StyleEdit& edit, const xoj::stylebar::StyleApplyContext& ctx);
+
+    /**
+     * Whole-box formatting of the text boxes of the selection (the other elements are untouched): one undo action for
+     * all the boxes, nullptr if there is no text box or nothing changes. Superscript and subscript exclude each other.
+     */
+    UndoActionPtr applyTextStyleEdit(const xoj::stylebar::StyleEdit& edit);
+    UndoActionPtr setTextAlignment(TextAlignment::Value alignment);
+    UndoActionPtr setTextJustify(bool justify);
+    UndoActionPtr setTextBold(bool bold);
+    UndoActionPtr setTextItalic(bool italic);
+    UndoActionPtr setTextInlineAttribute(Text::InlineAttribute attribute, bool enabled);
+    UndoActionPtr setTextFontFamily(const std::string& family);
+    UndoActionPtr setTextFontSize(double size);
 
 public:
     /**

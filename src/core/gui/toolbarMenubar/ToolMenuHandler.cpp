@@ -40,7 +40,6 @@
 #include "ShapeKindComboToolButton.h"  // for ShapeKindComboToolButton
 #include "SizeOrFontItem.h"            // for SizeOrFontItem
 #include "SpacerItem.h"
-#include "StylePopoverFactory.h"     // for ToolButtonWithStylePopover
 #include "ToolButton.h"              // for ToolButton
 #include "ToolPageLayer.h"           // for ToolPageLayer
 #include "ToolPageSpinner.h"         // for ToolPageSpinner
@@ -243,13 +242,6 @@ void ToolMenuHandler::initToolItems() {
         tb.setPopoverFactory(popover);
     };
 
-    auto emplaceCustomItemWithTargetAndMenu = [this](const char* name, Cat c, Action action, auto target,
-                                                     const char* icon, std::string description,
-                                                     const PopoverFactory* popover) {
-        auto&& tb = emplaceItem<ToolButton>(name, c, action, makeGVariant(target), iconName(icon), description);
-        tb.setPopoverFactory(popover);
-    };
-
 
     /*
      * Items ordered by menu, if possible.
@@ -345,22 +337,9 @@ void ToolMenuHandler::initToolItems() {
      * Menu Tool
      * ------------------------------------------------------------------------
      */
-    this->penLineStylePopover = std::make_unique<StylePopoverFactory>(
-            Action::TOOL_PEN_LINE_STYLE,
-            std::vector<StylePopoverFactory::Entry>{{_("standard"), iconName("line-style-plain"), "plain"},
-                                                    {_("dashed"), iconName("line-style-dash"), "dash"},
-                                                    {_("dash-/ dotted"), iconName("line-style-dash-dot"), "dashdot"},
-                                                    {_("dotted"), iconName("line-style-dot"), "dot"}});
-    emplaceCustomItemWithTargetAndMenu("PEN", Cat::TOOLS, Action::SELECT_TOOL, TOOL_PEN, "tool-pencil", _("Pen"),
-                                       this->penLineStylePopover.get());
+    emplaceCustomItemWithTarget("PEN", Cat::TOOLS, Action::SELECT_TOOL, TOOL_PEN, "tool-pencil", _("Pen"));
 
-    this->eraserTypePopover = std::make_unique<StylePopoverFactory>(
-            Action::TOOL_ERASER_TYPE,
-            std::vector<StylePopoverFactory::Entry>{{_("standard"), ERASER_TYPE_DEFAULT},
-                                                    {_("whiteout"), ERASER_TYPE_WHITEOUT},
-                                                    {_("delete stroke"), ERASER_TYPE_DELETE_STROKE}});
-    emplaceCustomItemWithTargetAndMenu("ERASER", Cat::TOOLS, Action::SELECT_TOOL, TOOL_ERASER, "tool-eraser",
-                                       _("Eraser"), this->eraserTypePopover.get());
+    emplaceCustomItemWithTarget("ERASER", Cat::TOOLS, Action::SELECT_TOOL, TOOL_ERASER, "tool-eraser", _("Eraser"));
 
     // Add individual line styles as toolbar items
     emplaceCustomItemWithTarget("PLAIN", Cat::TOOLS, Action::TOOL_PEN_LINE_STYLE, "plain", "line-style-plain-with-pen",

@@ -97,15 +97,50 @@ public:
     bool bufferEmpty() const;
 
     void setFont(XojFont font);
+    /// Changes the family only: weight, style and size are kept. Without selection: the whole text box.
+    void setFontFamily(const std::string& family);
     void setBold(bool bold);
     void setItalic(bool italic);
     void setAttribute(Text::InlineAttribute attribute, bool enabled);
     void setFontSize(double size);
     void adjustFontSize(double delta);
     void updateFormattingActions() const;
+
+    /**
+     * What the style bar shows: the formatting at the cursor (including the pending typing style), or over the
+     * selection. An empty optional means the selection is mixed.
+     */
+    struct FormatState {
+        std::optional<std::string> fontFamily;
+        std::optional<double> fontSize;
+        std::optional<bool> bold;
+        std::optional<bool> italic;
+        std::optional<bool> underline;
+        std::optional<bool> strikethrough;
+        std::optional<bool> superscript;
+        std::optional<bool> subscript;
+        std::optional<Color> color;
+        TextAlignment::Value alignment = TextAlignment::LEFT;
+        bool justify = false;
+    };
+    FormatState getFormatState() const;
+
+    /// Font at the cursor (the pending typing font if any), or at the start of the selection
+    XojFont getCurrentFont() const;
+    /// Colour at the cursor (alpha forced to 255), or at the start of the selection
+    Color getCurrentColor() const;
+    bool isCurrentBold() const;
+    bool isCurrentItalic() const;
+    /// Whether the whole selection (or the cursor's typing style) has the attribute
+    bool isCurrentAttribute(Text::InlineAttribute attribute) const;
+    TextAlignment::Value getCurrentAlignment() const;
+    bool getCurrentJustify() const;
+    /// The editor is on the label of a linear shape: always centred, no alignment, no justify
+    bool isLinearLabel() const;
     void setColor(Color color);
     void setAlignment(TextAlignment al);
     void setJustify(bool justify);
+    void setAlignmentAndJustify(TextAlignment al, bool justify);
 
     PangoLayout* getUpToDateLayout() const;
 
@@ -189,6 +224,7 @@ private:
     void beginTextEditHistoryGroup();
     void endTextEditHistoryGroup();
     void updateTextEditUndoActions() const;
+    void notifyStyleBar() const;
 
     void finalizeEdition();
     void finalizeLabelEdition();

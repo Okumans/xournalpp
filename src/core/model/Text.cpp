@@ -219,6 +219,15 @@ void Text::setItalic(size_t start, size_t end, bool italic) {
     });
 }
 
+void Text::setFontFamily(size_t start, size_t end, const std::string& family) {
+    if (family.empty()) {
+        return;
+    }
+    transformStyleRange(start, end, [&family](XojFont& font, std::optional<Color>&, uint32_t&) {
+        font = Text::withFamily(font, family);
+    });
+}
+
 void Text::setFontSize(size_t start, size_t end, double size) {
     if (!std::isfinite(size) || size <= 0) {
         return;
@@ -266,6 +275,27 @@ auto Text::withItalic(const XojFont& font, bool italic) -> XojFont {
 }
 
 auto Text::withSize(const XojFont& font, double size) -> XojFont { return XojFont(font.getName(), size); }
+
+auto Text::familyOf(const XojFont& font) -> std::string {
+    PangoFontDescription* description = pango_font_description_from_string(font.getName().c_str());
+    const char* family = pango_font_description_get_family(description);
+    std::string result = family ? family : "";
+    pango_font_description_free(description);
+    return result;
+}
+
+auto Text::withFamily(const XojFont& font, const std::string& family) -> XojFont {
+    if (family.empty()) {
+        return font;
+    }
+    PangoFontDescription* description = pango_font_description_from_string(font.getName().c_str());
+    pango_font_description_set_family(description, family.c_str());
+    gchar* descriptionString = pango_font_description_to_string(description);
+    XojFont result(descriptionString ? descriptionString : family, font.getSize());
+    g_free(descriptionString);
+    pango_font_description_free(description);
+    return result;
+}
 
 auto Text::serializeStyleRuns() const -> std::string {
     std::string result;

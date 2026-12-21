@@ -19,7 +19,7 @@
 
 #include "control/Tool.h"
 #include "control/ToolEnums.h"
-#include "control/shapestyle/ShapeStyleModel.h"
+#include "control/stylebar/StyleBarModel.h"
 #include "model/Font.h"
 #include "model/Shape.h"
 #include "model/ShapeLabelLayout.h"
@@ -28,7 +28,7 @@
 #include "model/TextAlignment.h"
 #include "util/Color.h"
 
-using namespace xoj::shapestyle;
+using namespace xoj::stylebar;
 using G = StyleGroup;
 
 namespace {
@@ -48,11 +48,32 @@ std::unique_ptr<Text> labelText(const char* text = "label", double size = 12, Co
     return t;
 }
 std::vector<const Shape*> ptrs(std::initializer_list<const Shape*> l) { return std::vector<const Shape*>(l); }
+static std::vector<G> groupsFor(ContextKind kind, StyleBarState s) {
+    s.kind = kind;
+    if (kind == ContextKind::Selection && s.count == 0) {
+        return {};
+    }
+    s.showStroke = true;
+    if (s.allClosed) {
+        s.fillMode = FillMode::ShapeColor;
+    }
+    s.showWidth = true;
+    s.showLineStyle = true;
+    s.showOpacity = true;
+    s.canOrder = (kind == ContextKind::Selection);
+    if (kind == ContextKind::Selection && s.hasLabel) {
+        s.showFont = true;
+        s.showTextColor = true;
+        s.showTextAlign = s.allClosed;
+    }
+    return visibleGroups(s);
+}
+
 }  // namespace
 
 TEST(ShapeStyleModel, ApplyEditSkipsInapplicableFields) {
     ShapeLook look{Color(0xff000000), ShapeStyle{}};
-    ShapeStyleEdit edit;
+    StyleEdit edit;
     edit.corners = ShapeCorners::Sharp;
     edit.startHead = ArrowHead::Dot;
     edit.endHead = ArrowHead::Bar;
@@ -68,7 +89,7 @@ TEST(ShapeStyleModel, ApplyEditSkipsInapplicableFields) {
     EXPECT_EQ(arrow.style.corners, look.style.corners);
     EXPECT_EQ(applyEdit(ShapeKind::Line, look, edit).style.endHead, ArrowHead::Bar);
 
-    ShapeStyleEdit pathEdit;
+    StyleEdit pathEdit;
     pathEdit.pathMode = PathMode::Sharp;
     EXPECT_EQ(applyEdit(ShapeKind::Rectangle, look, pathEdit).style.pathMode, PathMode::Curved);
     EXPECT_EQ(applyEdit(ShapeKind::Ellipse, look, pathEdit).style.pathMode, PathMode::Curved);
@@ -79,7 +100,7 @@ TEST(ShapeStyleModel, ApplyEditSkipsInapplicableFields) {
 
 TEST(ShapeStyleModel, ApplyEditForcesOpaqueStrokeAndClampsOpacity) {
     ShapeLook look{Color(0xff000000), ShapeStyle{}};
-    ShapeStyleEdit edit;
+    StyleEdit edit;
     edit.color = Color(0x80ff0000);
     edit.opacity = 1.7;
     ShapeLook out = applyEdit(ShapeKind::Rectangle, look, edit);
@@ -95,7 +116,7 @@ TEST(ShapeStyleModel, ApplyEditIgnoresInvalidWidth) {
     ShapeStyle style;
     style.width = 2.0;
     ShapeLook look{Color(0xff000000), style};
-    ShapeStyleEdit edit;
+    StyleEdit edit;
     for (double bad: {0.0, -1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(),
                       -std::numeric_limits<double>::infinity()}) {
         edit.width = bad;
@@ -110,17 +131,17 @@ TEST(ShapeStyleModel, ApplyEditRemovesAndSetsFill) {
     style.fill = Color(0x80112233);
     ShapeLook look{Color(0xff000000), style};
 
-    ShapeStyleEdit remove;
+    StyleEdit remove;
     remove.fill = std::optional<Color>{};
     EXPECT_FALSE(applyEdit(ShapeKind::Rectangle, look, remove).style.fill.has_value());
 
-    ShapeStyleEdit set;
+    StyleEdit set;
     set.fill = Color(0x0000ff80);
     ShapeLook out = applyEdit(ShapeKind::Rectangle, ShapeLook{Color(0xff000000), ShapeStyle{}}, set);
     ASSERT_TRUE(out.style.fill.has_value());
     EXPECT_EQ(*out.style.fill, Color(0x0000ff80));
 
-    ShapeStyleEdit width;
+    StyleEdit width;
     width.width = 5.0;
     ShapeLook w = applyEdit(ShapeKind::Rectangle, look, width);
     EXPECT_EQ(w.style.width, 5.0);
@@ -132,7 +153,7 @@ TEST(ShapeStyleModel, SummarizeUniformAndMixed) {
     thick.width = 6.0;
     auto a = closed(ShapeKind::Rectangle, thin);
     auto b = closed(ShapeKind::Rectangle, thick);
-    ShapeStyleSummary s = summarize(ptrs({a.get(), b.get()}));
+    StyleBarState s = summarize(ptrs({a.get(), b.get()}));
     EXPECT_EQ(s.count, 2U);
     EXPECT_FALSE(s.width.has_value());
     ASSERT_TRUE(s.color.has_value());
@@ -144,12 +165,12 @@ TEST(ShapeStyleModel, SummarizeUniformAndMixed) {
     EXPECT_FALSE(s.allLinear);
 
     auto e = closed(ShapeKind::Ellipse);
-    ShapeStyleSummary re = summarize(ptrs({a.get(), e.get()}));
+    StyleBarState re = summarize(ptrs({a.get(), e.get()}));
     EXPECT_TRUE(re.allClosed);
     EXPECT_FALSE(re.allCornered);
 
     auto arrow = linear(ShapeKind::Arrow);
-    ShapeStyleSummary ra = summarize(ptrs({a.get(), arrow.get()}));
+    StyleBarState ra = summarize(ptrs({a.get(), arrow.get()}));
     EXPECT_FALSE(ra.allClosed);
     EXPECT_FALSE(ra.allLinear);
     EXPECT_FALSE(ra.showHeads);
@@ -157,18 +178,18 @@ TEST(ShapeStyleModel, SummarizeUniformAndMixed) {
     ShapeStyle sharpStyle;
     sharpStyle.pathMode = PathMode::Sharp;
     auto lineSharp = linear(ShapeKind::Line, sharpStyle);
-    ShapeStyleSummary uniformCurved = summarize(ptrs({arrow.get()}));
+    StyleBarState uniformCurved = summarize(ptrs({arrow.get()}));
     EXPECT_TRUE(uniformCurved.allLinear);
     EXPECT_TRUE(uniformCurved.showHeads);
     EXPECT_EQ(uniformCurved.pathMode, PathMode::Curved);
-    ShapeStyleSummary uniformSharp = summarize(ptrs({lineSharp.get()}));
+    StyleBarState uniformSharp = summarize(ptrs({lineSharp.get()}));
     EXPECT_EQ(uniformSharp.pathMode, PathMode::Sharp);
-    ShapeStyleSummary mixedPath = summarize(ptrs({arrow.get(), lineSharp.get()}));
+    StyleBarState mixedPath = summarize(ptrs({arrow.get(), lineSharp.get()}));
     EXPECT_TRUE(mixedPath.allLinear);
     EXPECT_TRUE(mixedPath.showHeads);
     EXPECT_FALSE(mixedPath.pathMode.has_value());
 
-    ShapeStyleSummary none = summarize({});
+    StyleBarState none = summarize({});
     EXPECT_EQ(none.count, 0U);
     EXPECT_FALSE(none.color.has_value());
     EXPECT_FALSE(none.fill.has_value());
@@ -182,49 +203,49 @@ TEST(ShapeStyleModel, SummarizeFillMixedVersusUniformNone) {
     filled.fill = Color(0x80ff0000);
     auto a = closed(ShapeKind::Rectangle);
     auto b = closed(ShapeKind::Ellipse);
-    ShapeStyleSummary uniformNone = summarize(ptrs({a.get(), b.get()}));
+    StyleBarState uniformNone = summarize(ptrs({a.get(), b.get()}));
     ASSERT_TRUE(uniformNone.fill.has_value());
     EXPECT_FALSE(uniformNone.fill->has_value());
 
     auto c = closed(ShapeKind::Ellipse, filled);
-    ShapeStyleSummary mixed = summarize(ptrs({a.get(), c.get()}));
+    StyleBarState mixed = summarize(ptrs({a.get(), c.get()}));
     EXPECT_FALSE(mixed.fill.has_value());
 }
 
 TEST(ShapeStyleModel, VisibleGroupsPerContext) {
     auto r1 = closed(ShapeKind::Rectangle);
     auto r2 = closed(ShapeKind::Diamond);
-    EXPECT_EQ(visibleGroups(RowMode::Selection, summarize(ptrs({r1.get(), r2.get()}))),
+    EXPECT_EQ(groupsFor(ContextKind::Selection, summarize(ptrs({r1.get(), r2.get()}))),
               (std::vector<G>{G::Stroke, G::Fill, G::Width, G::LineStyle, G::Corners, G::Opacity, G::Order}));
 
     auto a1 = linear(ShapeKind::Arrow);
     auto a2 = linear(ShapeKind::Line);
-    EXPECT_EQ(visibleGroups(RowMode::Selection, summarize(ptrs({a1.get(), a2.get()}))),
+    EXPECT_EQ(groupsFor(ContextKind::Selection, summarize(ptrs({a1.get(), a2.get()}))),
               (std::vector<G>{G::Stroke, G::Width, G::LineStyle, G::Path, G::Heads, G::Opacity, G::Order}));
 
-    EXPECT_EQ(visibleGroups(RowMode::Selection, summarize(ptrs({r1.get(), a1.get()}))),
+    EXPECT_EQ(groupsFor(ContextKind::Selection, summarize(ptrs({r1.get(), a1.get()}))),
               (std::vector<G>{G::Stroke, G::Width, G::LineStyle, G::Opacity, G::Order}));
 
     auto e = closed(ShapeKind::Ellipse);
-    EXPECT_EQ(visibleGroups(RowMode::Selection, summarize(ptrs({e.get()}))),
+    EXPECT_EQ(groupsFor(ContextKind::Selection, summarize(ptrs({e.get()}))),
               (std::vector<G>{G::Stroke, G::Fill, G::Width, G::LineStyle, G::Opacity, G::Order}));
 
-    EXPECT_EQ(visibleGroups(RowMode::Tool, summarize(ptrs({a1.get()}))),
+    EXPECT_EQ(groupsFor(ContextKind::Tool, summarize(ptrs({a1.get()}))),
               (std::vector<G>{G::Stroke, G::Width, G::LineStyle, G::Path, G::Heads, G::Opacity}));
-    EXPECT_EQ(visibleGroups(RowMode::Tool, summarize(ptrs({r1.get()}))),
+    EXPECT_EQ(groupsFor(ContextKind::Tool, summarize(ptrs({r1.get()}))),
               (std::vector<G>{G::Stroke, G::Fill, G::Width, G::LineStyle, G::Corners, G::Opacity}));
 
     // The controller clears showHeads for a Line tool: it shows Path without Heads
-    ShapeStyleSummary line = summarize(ptrs({a2.get()}));
+    StyleBarState line = summarize(ptrs({a2.get()}));
     line.showHeads = false;
-    EXPECT_EQ(visibleGroups(RowMode::Tool, line),
+    EXPECT_EQ(groupsFor(ContextKind::Tool, line),
               (std::vector<G>{G::Stroke, G::Width, G::LineStyle, G::Path, G::Opacity}));
 
-    EXPECT_TRUE(visibleGroups(RowMode::Hidden, summarize(ptrs({r1.get()}))).empty());
+    EXPECT_TRUE(groupsFor(ContextKind::Hidden, summarize(ptrs({r1.get()}))).empty());
 
     // A selection without shapes has no row; the Shape tool's synthetic look (count 1) always has one
-    EXPECT_TRUE(visibleGroups(RowMode::Selection, summarize({})).empty());
-    EXPECT_FALSE(visibleGroups(RowMode::Tool, summarize(ptrs({r1.get()}))).empty());
+    EXPECT_TRUE(groupsFor(ContextKind::Selection, summarize({})).empty());
+    EXPECT_FALSE(groupsFor(ContextKind::Tool, summarize(ptrs({r1.get()}))).empty());
 }
 
 TEST(ShapeStyleModel, MatchToolSize) {
@@ -256,33 +277,35 @@ TEST(ShapeStyleModel, TextGroupOnlyWhenAllLabelled) {
 
     // No label: no Text group
     EXPECT_FALSE(summarize(ptrs({a.get()})).hasLabel);
-    EXPECT_EQ(visibleGroups(RowMode::Selection, summarize(ptrs({b.get()}))), bare);
+    EXPECT_EQ(groupsFor(ContextKind::Selection, summarize(ptrs({b.get()}))), bare);
 
     a->setLabel(labelText());
     EXPECT_TRUE(summarize(ptrs({a.get()})).hasLabel);
     // After Heads (none here) and before Opacity
-    EXPECT_EQ(visibleGroups(RowMode::Selection, summarize(ptrs({a.get()}))),
-              (std::vector<G>{G::Stroke, G::Fill, G::Width, G::LineStyle, G::Corners, G::Text, G::Opacity, G::Order}));
+    EXPECT_EQ(groupsFor(ContextKind::Selection, summarize(ptrs({a.get()}))),
+              (std::vector<G>{G::Stroke, G::Fill, G::Width, G::LineStyle, G::Corners, G::Font, G::TextColor,
+                              G::TextAlign, G::Opacity, G::Order}));
 
     // One shape without a label hides it
     EXPECT_FALSE(summarize(ptrs({a.get(), b.get()})).hasLabel);
-    EXPECT_EQ(visibleGroups(RowMode::Selection, summarize(ptrs({a.get(), b.get()}))),
+    EXPECT_EQ(groupsFor(ContextKind::Selection, summarize(ptrs({a.get(), b.get()}))),
               (std::vector<G>{G::Stroke, G::Fill, G::Width, G::LineStyle, G::Opacity, G::Order}));
     b->setLabel(labelText());
     EXPECT_TRUE(summarize(ptrs({a.get(), b.get()})).hasLabel);
 
     // A linear shape has the group too, and sits after Heads
     arrow->setLabel(labelText());
-    EXPECT_EQ(visibleGroups(RowMode::Selection, summarize(ptrs({arrow.get()}))),
-              (std::vector<G>{G::Stroke, G::Width, G::LineStyle, G::Path, G::Heads, G::Text, G::Opacity, G::Order}));
-    ShapeStyleSummary mixed = summarize(ptrs({a.get(), arrow.get()}));
+    EXPECT_EQ(groupsFor(ContextKind::Selection, summarize(ptrs({arrow.get()}))),
+              (std::vector<G>{G::Stroke, G::Width, G::LineStyle, G::Path, G::Heads, G::Font, G::TextColor, G::Opacity,
+                              G::Order}));
+    StyleBarState mixed = summarize(ptrs({a.get(), arrow.get()}));
     EXPECT_TRUE(mixed.hasLabel);
     EXPECT_FALSE(mixed.allClosed);
 
     // Never in Tool mode, and never without a selection
-    EXPECT_EQ(visibleGroups(RowMode::Tool, summarize(ptrs({a.get()}))),
+    EXPECT_EQ(groupsFor(ContextKind::Tool, summarize(ptrs({a.get()}))),
               (std::vector<G>{G::Stroke, G::Fill, G::Width, G::LineStyle, G::Corners, G::Opacity}));
-    EXPECT_TRUE(visibleGroups(RowMode::Selection, summarize({})).empty());
+    EXPECT_TRUE(groupsFor(ContextKind::Selection, summarize({})).empty());
     EXPECT_FALSE(summarize({}).hasLabel);
 
     // An emptied label is no label
@@ -293,10 +316,12 @@ TEST(ShapeStyleModel, TextGroupOnlyWhenAllLabelled) {
 TEST(ShapeStyleModel, TextGroupIsAfterHeadsAndBeforeOpacityInTheEnum) {
     EXPECT_LT(static_cast<int>(G::Corners), static_cast<int>(G::Path));
     EXPECT_LT(static_cast<int>(G::Path), static_cast<int>(G::Heads));
-    EXPECT_LT(static_cast<int>(G::Heads), static_cast<int>(G::Text));
-    EXPECT_LT(static_cast<int>(G::Text), static_cast<int>(G::Opacity));
+    EXPECT_LT(static_cast<int>(G::Heads), static_cast<int>(G::Font));
+    EXPECT_LT(static_cast<int>(G::Font), static_cast<int>(G::TextColor));
+    EXPECT_LT(static_cast<int>(G::TextColor), static_cast<int>(G::TextAlign));
+    EXPECT_LT(static_cast<int>(G::TextAlign), static_cast<int>(G::Opacity));
     EXPECT_EQ(STYLE_GROUP_COUNT, static_cast<size_t>(G::Order) + 1);
-    EXPECT_EQ(STYLE_GROUP_COUNT, 10U);
+    EXPECT_EQ(STYLE_GROUP_COUNT, 14U);
 }
 
 TEST(ShapeStyleModel, SummarizeLabelValuesUniformAndMixed) {
@@ -304,54 +329,54 @@ TEST(ShapeStyleModel, SummarizeLabelValuesUniformAndMixed) {
     auto b = closed(ShapeKind::Rectangle);
     a->setLabel(labelText("a", 12, Color(0xff112233), TextAlignment::LEFT));
     b->setLabel(labelText("b", 12, Color(0xff112233), TextAlignment::LEFT));
-    ShapeStyleSummary same = summarize(ptrs({a.get(), b.get()}));
-    ASSERT_TRUE(same.labelSize.has_value());
-    EXPECT_DOUBLE_EQ(*same.labelSize, 12);
-    ASSERT_TRUE(same.labelAlignment.has_value());
-    EXPECT_EQ(*same.labelAlignment, TextAlignment::LEFT);
-    ASSERT_TRUE(same.labelColor.has_value());
-    EXPECT_EQ(*same.labelColor, Color(0xff112233));
+    StyleBarState same = summarize(ptrs({a.get(), b.get()}));
+    ASSERT_TRUE(same.fontSize.has_value());
+    EXPECT_DOUBLE_EQ(*same.fontSize, 12);
+    ASSERT_TRUE(same.textAlignment.has_value());
+    EXPECT_EQ(*same.textAlignment, TextAlignment::LEFT);
+    ASSERT_TRUE(same.textColor.has_value());
+    EXPECT_EQ(*same.textColor, Color(0xff112233));
 
     b->setLabel(labelText("b", 20, Color(0xff00ff00), TextAlignment::RIGHT));
-    ShapeStyleSummary mixed = summarize(ptrs({a.get(), b.get()}));
+    StyleBarState mixed = summarize(ptrs({a.get(), b.get()}));
     EXPECT_TRUE(mixed.hasLabel);
-    EXPECT_FALSE(mixed.labelSize.has_value());
-    EXPECT_FALSE(mixed.labelAlignment.has_value());
-    EXPECT_FALSE(mixed.labelColor.has_value());
+    EXPECT_FALSE(mixed.fontSize.has_value());
+    EXPECT_FALSE(mixed.textAlignment.has_value());
+    EXPECT_FALSE(mixed.textColor.has_value());
 
     // The label colour is read from the label, not from the stroke
     EXPECT_EQ(*mixed.color, Color(0xff112233));
     a->setColor(Color(0xffaaaaaa));
-    EXPECT_EQ(*summarize(ptrs({a.get()})).labelColor, Color(0xff112233));
+    EXPECT_EQ(*summarize(ptrs({a.get()})).textColor, Color(0xff112233));
 }
 
 TEST(ShapeStyleModel, AnOpenLabelEditorDropsTheLabelFields) {
-    // The guard of ShapeStyleController::apply. The app cannot reach it (opening a label editor clears the selection,
-    // selecting ends the editor), so it is pinned down here.
-    ShapeStyleEdit edit;
+    // The guard of SelectionStyleProvider::apply. The app cannot reach it (opening a label editor clears the
+    // selection, selecting ends the editor), so it is pinned down here.
+    StyleEdit edit;
     edit.width = 3;
     edit.color = Color(0xff00ff00);
-    edit.labelSize = 24;
-    edit.labelAlignment = TextAlignment::RIGHT;
-    edit.labelColor = Color(0xffff0000);
+    edit.fontSize = 24;
+    edit.textAlignment = TextAlignment::RIGHT;
+    edit.textColor = Color(0xffff0000);
 
-    const ShapeStyleEdit open = allowedSelectionEdit(edit, true);
+    const StyleEdit open = allowedSelectionEdit(edit, true);
     EXPECT_FALSE(open.touchesLabel());
     EXPECT_EQ(open.width, 3) << "the rest of the edit still applies";
     EXPECT_EQ(open.color, Color(0xff00ff00));
 
-    const ShapeStyleEdit closed = allowedSelectionEdit(edit, false);
-    EXPECT_EQ(closed.labelSize, 24);
-    EXPECT_EQ(closed.labelAlignment, TextAlignment::RIGHT);
-    EXPECT_EQ(closed.labelColor, Color(0xffff0000));
+    const StyleEdit closed = allowedSelectionEdit(edit, false);
+    EXPECT_EQ(closed.fontSize, 24);
+    EXPECT_EQ(closed.textAlignment, TextAlignment::RIGHT);
+    EXPECT_EQ(closed.textColor, Color(0xffff0000));
 }
 
 TEST(ShapeStyleModel, ApplyLabelEdit) {
     auto text = labelText("hello", 12, Color(0xff112233), TextAlignment::CENTER);
-    ShapeStyleEdit edit;
-    edit.labelSize = 24;
-    edit.labelAlignment = TextAlignment::RIGHT;
-    edit.labelColor = Color(0x80ff0000);
+    StyleEdit edit;
+    edit.fontSize = 24;
+    edit.textAlignment = TextAlignment::RIGHT;
+    edit.textColor = Color(0x80ff0000);
     applyLabelEdit(ShapeKind::Rectangle, *text, edit);
     EXPECT_DOUBLE_EQ(text->getFontSize(), 24);
     EXPECT_EQ(text->getAlign(), TextAlignment::RIGHT);
@@ -366,14 +391,14 @@ TEST(ShapeStyleModel, ApplyLabelEdit) {
 
     // Absurd sizes are ignored or clamped
     auto t = labelText();
-    ShapeStyleEdit bad;
-    bad.labelSize = std::numeric_limits<double>::quiet_NaN();
+    StyleEdit bad;
+    bad.fontSize = std::numeric_limits<double>::quiet_NaN();
     applyLabelEdit(ShapeKind::Rectangle, *t, bad);
     EXPECT_DOUBLE_EQ(t->getFontSize(), 12);
-    bad.labelSize = -3;
+    bad.fontSize = -3;
     applyLabelEdit(ShapeKind::Rectangle, *t, bad);
     EXPECT_DOUBLE_EQ(t->getFontSize(), 12);
-    bad.labelSize = 1e9;
+    bad.fontSize = 1e9;
     applyLabelEdit(ShapeKind::Rectangle, *t, bad);
     EXPECT_DOUBLE_EQ(t->getFontSize(), xoj::shape::MAX_LABEL_FONT_SIZE);
 }
@@ -386,9 +411,9 @@ TEST(ShapeStyleModel, ApplyLabelEditCoversStyleRuns) {
     ASSERT_FALSE(text->getStyleRuns().empty());
     ASSERT_TRUE(Text::isBold(text->getFontAtByteOffset(8)));
 
-    ShapeStyleEdit edit;
-    edit.labelSize = 18;
-    edit.labelColor = Color(0xffff0000);
+    StyleEdit edit;
+    edit.fontSize = 18;
+    edit.textColor = Color(0xffff0000);
     applyLabelEdit(ShapeKind::Ellipse, *text, edit);
     EXPECT_DOUBLE_EQ(text->getFontSize(), 18);
     EXPECT_DOUBLE_EQ(text->getFontAtByteOffset(2).getSize(), 18);
@@ -402,11 +427,11 @@ TEST(ShapeStyleModel, ApplyLabelEditCoversStyleRuns) {
 TEST(ShapeStyleModel, ApplyEditDoesNotTouchTheLabelOrItsColourFromTheStroke) {
     // The stroke colour and the label colour are independent: applyEdit works on the look only
     ShapeLook look{Color(0xff000000), ShapeStyle{}};
-    ShapeStyleEdit edit;
-    edit.labelColor = Color(0xffff0000);
-    edit.labelSize = 30;
+    StyleEdit edit;
+    edit.textColor = Color(0xffff0000);
+    edit.fontSize = 30;
     EXPECT_EQ(applyEdit(ShapeKind::Rectangle, look, edit), look);
-    ShapeStyleEdit stroke;
+    StyleEdit stroke;
     stroke.color = Color(0xff00ff00);
     EXPECT_FALSE(stroke.touchesLabel());
     EXPECT_TRUE(edit.touchesLabel());

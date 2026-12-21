@@ -554,6 +554,18 @@ TEST_F(PhaseC3InputToolsTest, TextEditorJumpALineClearedTypingOverridesPasteAndM
     EXPECT_NEAR(te->getTextElement()->getOrigin().x, origPos.x, 1e-6);
     EXPECT_NEAR(te->getTextElement()->getOrigin().y, origPos.y, 1e-6);
 
+    // Exiting Justify via Center produces a single undo step that restores both justify and previous alignment.
+    te->setAlignment(TextAlignment::RIGHT);
+    te->setJustify(true);
+    const size_t histBeforeExitJustify = TextEditorTestPeer::historySize(te);
+    te->setAlignmentAndJustify(TextAlignment::CENTER, false);
+    EXPECT_EQ(te->getTextElement()->getAlign(), TextAlignment::CENTER);
+    EXPECT_FALSE(te->getTextElement()->getJustify());
+    EXPECT_EQ(TextEditorTestPeer::historySize(te), histBeforeExitJustify + 1);
+    ASSERT_TRUE(te->undoTextEdit());
+    EXPECT_EQ(te->getTextElement()->getAlign(), TextAlignment::RIGHT);
+    EXPECT_TRUE(te->getTextElement()->getJustify());
+
     pv->endText();
 }
 

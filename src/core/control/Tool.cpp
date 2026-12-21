@@ -21,7 +21,10 @@ Tool::Tool(const Tool& t):
         shapeFillColor{t.shapeFillColor},
         shapeHeadStyle{t.shapeHeadStyle},
         shapeOpacity{t.shapeOpacity},
-        shapePathMode{t.shapePathMode} {
+        shapePathMode{t.shapePathMode},
+        textDefaultBold{t.textDefaultBold},
+        textDefaultItalic{t.textDefaultItalic},
+        textDefaultAttributes{t.textDefaultAttributes} {
     setColor(t.getColor());
 }
 

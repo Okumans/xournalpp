@@ -93,7 +93,7 @@ def canvas_defects(img: Frame, scale: float, exclude: Sequence[LogicalRect] = ()
     the canvas background. A pixel is a defect when it is inside a page but not the fill, or outside the pages but not
     the background. Page edges (border, shadow, selection frame), the scrollbars and the `exclude` rectangles (the
     pointer, a stroke, a selection rectangle; logical screen coordinates) are not under test."""
-    y0, y1 = int((CANVAS_Y0 + 4) * scale), int((CANVAS_Y1 - 14) * scale)
+    y0, y1 = int(max(CANVAS_Y0 + 4, 104) * scale), int((CANVAS_Y1 - 14) * scale)
     x0, x1 = int(CANVAS_X0 * scale), int((SCREEN_W - 16) * scale)
     cv = img[y0:y1, x0:x1, :3].astype(np.int16)
     fill = np.abs(cv - np.array(FILL, dtype=np.int16)).max(axis=2) <= TOLERANCE

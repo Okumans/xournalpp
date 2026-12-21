@@ -16,8 +16,11 @@
 
 #include "control/AudioController.h"
 #include "control/Control.h"  // for Control
+#include "control/ToolHandler.h"
 #include "control/actions/ActionDatabase.h"
 #include "control/settings/Settings.h"
+#include "control/stylebar/StyleBarController.h"  // for StyleBarController
+#include "control/stylebar/StyleBarModel.h"       // for uniform
 #include "gui/FlyingClickableIcon.h"
 #include "gui/XournalppCursor.h"     // for XournalppCursor
 #include "model/Document.h"          // for Document
@@ -468,7 +471,7 @@ void TextEditor::prepareTextEditHistory() {
 }
 
 void TextEditor::recordTextEditHistory() {
-    if (this->restoringTextEditHistory || this->textEditHistory.empty()) {
+    if (this->restoringTextEditHistory || this->textEditHistory.empty() || this->textEditHistoryGroupDepth > 0) {
         return;
     }
 
@@ -852,6 +855,113 @@ auto TextEditor::currentFontAttribute(bool bold) const -> bool {
     return hasCharacters && allMatch;
 }
 
+auto TextEditor::getFormatState() const -> FormatState {
+    struct Sample {
+        XojFont font;
+        uint32_t attributes;
+        Color color;
+    };
+    const auto sampleAt = [this](const GtkTextIter& iter) {
+        Color color = this->getColorAtIterator(iter).value_or(this->textElement->getColor());
+        return Sample{this->getFontAtIterator(iter), this->getAttributesAtIterator(iter), color};
+    };
+
+    std::vector<Sample> samples;
+    GtkTextIter start;
+    GtkTextIter end;
+    if (!gtk_text_buffer_get_selection_bounds(this->buffer.get(), &start, &end)) {
+        const GtkTextIter cursor = getIteratorAtCursor(this->buffer.get());
+        Sample sample = sampleAt(cursor);
+        if (this->typingFont) {
+            sample.font = *this->typingFont;
+        }
+        if (this->typingAttributes) {
+            sample.attributes = *this->typingAttributes;
+        }
+        if (this->typingColor) {
+            sample.color = *this->typingColor;
+        }
+        samples.push_back(std::move(sample));
+    } else {
+        GtkTextIter iter = start;
+        while (gtk_text_iter_compare(&iter, &end) < 0) {
+            samples.push_back(sampleAt(iter));
+            if (!gtk_text_iter_forward_to_tag_toggle(&iter, nullptr)) {
+                break;
+            }
+        }
+    }
+
+    FormatState state;
+    state.fontFamily = xoj::stylebar::uniform(samples, [](const Sample& s) { return Text::familyOf(s.font); });
+    state.fontSize = xoj::stylebar::uniform(samples, [](const Sample& s) { return s.font.getSize(); });
+    state.bold = xoj::stylebar::uniform(samples, [](const Sample& s) { return Text::isBold(s.font); });
+    state.italic = xoj::stylebar::uniform(samples, [](const Sample& s) { return Text::isItalic(s.font); });
+    const auto has = [&samples](Text::InlineAttribute attribute) {
+        return xoj::stylebar::uniform(samples,
+                                      [attribute](const Sample& s) { return (s.attributes & attribute) != 0; });
+    };
+    state.underline = has(Text::UNDERLINE);
+    state.strikethrough = has(Text::STRIKETHROUGH);
+    state.superscript = has(Text::SUPERSCRIPT);
+    state.subscript = has(Text::SUBSCRIPT);
+    state.color = xoj::stylebar::uniform(samples, [](const Sample& s) {
+        Color c = s.color;
+        c.alpha = 0xff;
+        return c;
+    });
+    state.alignment = this->getCurrentAlignment();
+    state.justify = this->getCurrentJustify();
+    return state;
+}
+
+auto TextEditor::getCurrentFont() const -> XojFont {
+    GtkTextIter start;
+    GtkTextIter end;
+    if (gtk_text_buffer_get_selection_bounds(this->buffer.get(), &start, &end)) {
+        return this->getFontAtIterator(start);
+    }
+    return this->typingFont.value_or(this->getFontAtIterator(getIteratorAtCursor(this->buffer.get())));
+}
+
+auto TextEditor::getCurrentColor() const -> Color {
+    GtkTextIter start;
+    GtkTextIter end;
+    Color color = this->textElement->getColor();
+    if (gtk_text_buffer_get_selection_bounds(this->buffer.get(), &start, &end)) {
+        color = this->getColorAtIterator(start).value_or(color);
+    } else {
+        color = this->typingColor.value_or(
+                this->getColorAtIterator(getIteratorAtCursor(this->buffer.get())).value_or(color));
+    }
+    color.alpha = 0xff;
+    return color;
+}
+
+auto TextEditor::isCurrentBold() const -> bool { return this->currentFontAttribute(true); }
+
+auto TextEditor::isCurrentItalic() const -> bool { return this->currentFontAttribute(false); }
+
+auto TextEditor::isCurrentAttribute(Text::InlineAttribute attribute) const -> bool {
+    return this->currentAttribute(attribute);
+}
+
+auto TextEditor::getCurrentAlignment() const -> TextAlignment::Value {
+    return static_cast<TextAlignment::Value>(this->textElement->getAlign());
+}
+
+auto TextEditor::getCurrentJustify() const -> bool { return this->textElement->getJustify(); }
+
+auto TextEditor::isLinearLabel() const -> bool { return this->labelShape && !this->labelShape->isClosed(); }
+
+void TextEditor::notifyStyleBar() const {
+    if (this->control) {
+        if (auto* styleBar = this->control->getStyleBarController()) {
+            styleBar->notifyChanged();
+        }
+    }
+}
+
 void TextEditor::updateFormattingActions() const {
     auto* db = this->control->getActionDatabase();
     // Smart Select also opens this editor without switching the active tool.
@@ -865,6 +975,7 @@ void TextEditor::updateFormattingActions() const {
     db->setActionState(Action::TEXT_STRIKETHROUGH, this->currentAttribute(Text::STRIKETHROUGH));
     db->setActionState(Action::TEXT_SUPERSCRIPT, this->currentAttribute(Text::SUPERSCRIPT));
     db->setActionState(Action::TEXT_SUBSCRIPT, this->currentAttribute(Text::SUBSCRIPT));
+    this->notifyStyleBar();
 }
 
 void TextEditor::formatSelection(const std::function<void(size_t, size_t)>& formatter) {
@@ -906,6 +1017,7 @@ void TextEditor::setColor(Color color) {
     this->typingColor.reset();
     repaintEditor(false);
     this->recordTextEditHistory();
+    this->notifyStyleBar();
 }
 
 void TextEditor::setFont(XojFont font) {
@@ -923,6 +1035,32 @@ void TextEditor::setFont(XojFont font) {
     this->textElement->setFont(font);
     this->typingFont = std::move(font);
     this->applyModelStylesToBuffer();
+    this->updateFormattingActions();
+    afterFontChange();
+    this->recordTextEditHistory();
+}
+
+void TextEditor::setFontFamily(const std::string& family) {
+    if (family.empty()) {
+        return;
+    }
+    this->prepareTextEditHistory();
+
+    size_t start = 0;
+    size_t end = 0;
+    if (getSelectionByteRange(start, end)) {
+        formatSelection([&](size_t selectionStart, size_t selectionEnd) {
+            this->textElement->setFontFamily(selectionStart, selectionEnd, family);
+        });
+        return;
+    }
+
+    // No selection: the whole text box, like the font button
+    this->updateTextElementContent();
+    this->textElement->setFont(Text::withFamily(this->textElement->getFont(), family));
+    this->textElement->setFontFamily(0, this->textElement->getText().size(), family);
+    this->applyModelStylesToBuffer();
+    this->typingFont.reset();
     this->updateFormattingActions();
     afterFontChange();
     this->recordTextEditHistory();
@@ -1011,6 +1149,7 @@ void TextEditor::setAlignment(TextAlignment al) {
     this->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
     repaintEditor(true);  // The size may change if the text overflows
     this->recordTextEditHistory();
+    this->notifyStyleBar();
 }
 
 void TextEditor::setJustify(bool justify) {
@@ -1019,6 +1158,17 @@ void TextEditor::setJustify(bool justify) {
     this->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
     repaintEditor(true);
     this->recordTextEditHistory();
+    this->notifyStyleBar();
+}
+
+void TextEditor::setAlignmentAndJustify(TextAlignment al, bool justify) {
+    this->beginTextEditHistoryGroup();
+    this->textElement->setAlignment(al);
+    this->textElement->setJustify(justify);
+    this->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
+    repaintEditor(true);
+    this->endTextEditHistoryGroup();
+    this->notifyStyleBar();
 }
 
 void TextEditor::afterFontChange() {
@@ -2041,6 +2191,11 @@ void TextEditor::finalizeEdition() {
         db->setActionState(action, false);
         db->enableAction(action, th->getToolType() == TOOL_TEXT);
     }
+    if (th->getToolType() == TOOL_TEXT) {
+        // Back to the formatting the next new text box starts with
+        this->control->syncTextDefaultActions();
+    }
+    this->notifyStyleBar();
 
     if (this->labelShape) {
         this->finalizeLabelEdition();
@@ -2171,6 +2326,22 @@ void TextEditor::initializeEditionAt(double x, double y) {
     this->layout = this->textElement->createPangoLayout();
     this->replaceBufferContent(this->textElement->getText());
     this->updateBoxes();
+
+    if (!this->originalTextElement) {
+        // A new, empty text box starts with the formatting chosen on the idle Text tool
+        // (after replaceBufferContent: it resets the typing style)
+        const ToolHandler* h = this->control->getToolHandler();
+        const XojFont& font = this->textElement->getFont();
+        if (h->getTextDefaultBold() != Text::isBold(font) || h->getTextDefaultItalic() != Text::isItalic(font)) {
+            this->typingFont =
+                    Text::withItalic(Text::withBold(font, h->getTextDefaultBold()), h->getTextDefaultItalic());
+        }
+        if (h->getTextDefaultAttributes() != 0) {
+            this->typingAttributes = h->getTextDefaultAttributes();
+        }
+        this->updateFormattingActions();
+    }
+    this->notifyStyleBar();
 }
 
 void TextEditor::initializeLabelEdition() {
@@ -2215,6 +2386,7 @@ void TextEditor::initializeLabelEdition() {
     this->layout = this->textElement->createPangoLayout();
     this->replaceBufferContent(this->textElement->getText());
     this->updateBoxes();
+    this->notifyStyleBar();
 }
 
 void TextEditor::placeLabelText() {

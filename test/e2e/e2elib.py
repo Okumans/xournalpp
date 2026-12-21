@@ -81,28 +81,26 @@ _HEADER_COMMON: dict[str, Point] = {
     "search": (1177, STRIP_Y), "sidebar": (1217, STRIP_Y), "menu": (1257, STRIP_Y),
 }
 
-# "Keyboard" (default): select, pen, highlighter, eraser, laser, text, LaTeX, image, shapes, fill, the stroke width
-# button.
+# "Keyboard" (default): select, pen, highlighter, eraser, laser, text, LaTeX, image, shapes, draw.
+# TOOL_FILL and SIZE_OR_FONT moved to the contextual style bar below the header.
 KEYBOARD = Layout("Keyboard", {
     **_HEADER_COMMON,
-    "select": (277, STRIP_Y), "pen": (320, STRIP_Y), "pen_dd": (350, STRIP_Y),
-    "highlighter": (385, STRIP_Y), "eraser": (422, STRIP_Y), "eraser_dd": (452, STRIP_Y),
-    "laser": (486, STRIP_Y), "laser_dd": (518, STRIP_Y), "text": (554, STRIP_Y), "latex": (590, STRIP_Y),
-    "image": (626, STRIP_Y), "shape": (669, STRIP_Y), "shape_dd": (699, STRIP_Y), "draw": (735, STRIP_Y),
-    "draw_dd": (765, STRIP_Y), "fill": (801, STRIP_Y),
-    "size": (855, STRIP_Y),
+    "select": (425, STRIP_Y), "pen": (468, STRIP_Y),
+    "highlighter": (505, STRIP_Y), "eraser": (540, STRIP_Y),
+    "laser": (575, STRIP_Y), "laser_dd": (606, STRIP_Y), "text": (642, STRIP_Y), "latex": (678, STRIP_Y),
+    "image": (714, STRIP_Y), "shape": (757, STRIP_Y), "shape_dd": (787, STRIP_Y), "draw": (823, STRIP_Y),
+    "draw_dd": (853, STRIP_Y),
 })
 
 # "Keyboard (more tools)": adds region select, vertical space, hand, link and the shape recognizer.
 KEYBOARD_MORE = Layout("Keyboard (more tools)", {
     **_HEADER_COMMON,
-    "select": (172, STRIP_Y), "select_region": (208, STRIP_Y), "select_dd": (238, STRIP_Y),
-    "vspace": (274, STRIP_Y), "hand": (310, STRIP_Y), "pen": (352, STRIP_Y), "pen_dd": (383, STRIP_Y),
-    "highlighter": (418, STRIP_Y), "eraser": (455, STRIP_Y), "eraser_dd": (485, STRIP_Y),
-    "laser": (517, STRIP_Y), "laser_dd": (551, STRIP_Y), "text": (587, STRIP_Y), "link": (623, STRIP_Y),
-    "latex": (659, STRIP_Y), "image": (695, STRIP_Y), "shape": (738, STRIP_Y), "shape_dd": (768, STRIP_Y),
-    "draw": (804, STRIP_Y), "draw_dd": (834, STRIP_Y), "recognizer": (870, STRIP_Y), "fill": (906, STRIP_Y),
-    "size": (960, STRIP_Y),
+    "select": (320, STRIP_Y), "select_region": (356, STRIP_Y), "select_dd": (386, STRIP_Y),
+    "vspace": (422, STRIP_Y), "hand": (458, STRIP_Y), "pen": (500, STRIP_Y),
+    "highlighter": (536, STRIP_Y), "eraser": (573, STRIP_Y),
+    "laser": (605, STRIP_Y), "laser_dd": (639, STRIP_Y), "text": (675, STRIP_Y), "link": (711, STRIP_Y),
+    "latex": (747, STRIP_Y), "image": (783, STRIP_Y), "shape": (826, STRIP_Y), "shape_dd": (856, STRIP_Y),
+    "draw": (892, STRIP_Y), "draw_dd": (922, STRIP_Y), "recognizer": (958, STRIP_Y),
 })
 
 # The floating colour palette: ten swatches in palette order (keys 1..9, 0), then the custom colour button.
@@ -137,10 +135,9 @@ SIZE_POPOVER: Mapping[str, Point] = {
 
 # Popover entries of the tool strip's dropdown arrows (the "Keyboard" layout): (x, y) of each row.
 DROPDOWN: Mapping[str, Mapping[str, Point]] = {
-    "shape": {"rectangle": (667, 83), "diamond": (667, 113), "ellipse": (667, 143), "line": (667, 173),
-              "arrow": (667, 203), "double_arrow": (667, 233)},
-    "draw": {"coords": (733, 83), "spline": (733, 113), "recognizer": (733, 143)},
-    "eraser": {"standard": (485, 76), "whiteout": (485, 104), "delete": (485, 132)},
+    "shape": {"rectangle": (755, 83), "diamond": (755, 113), "ellipse": (755, 143), "line": (755, 173),
+              "arrow": (755, 203), "double_arrow": (755, 233)},
+    "draw": {"coords": (821, 83), "spline": (821, 113), "recognizer": (821, 143)},
 }
 
 # Tool -> bare key (the same keys the shortcut sheet lists).
@@ -1187,6 +1184,8 @@ class T:
         else:
             self.command(SELECT_COMMANDS[kind], settle=False)
         self.settle(timeout=2, quiet=0.12)
+        if self.page_rect is not None:
+            self.find_page()
 
     def color(self, name: str) -> None:
         """Pick a palette colour with its number key (1..9, 0)."""

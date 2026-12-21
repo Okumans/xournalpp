@@ -448,8 +448,15 @@ void Layout::recomputeCenteringPadding(int allocWidth, int allocHeight) {
     auto width = getTotalPixelWidthUnsafe();
     auto height = getTotalPixelHeightUnsafe();
     g.unlock();
-    gtk_adjustment_set_upper(scrollHandling->getHorizontal(), width);
-    gtk_adjustment_set_upper(scrollHandling->getVertical(), height);
+    auto setUpperAndClamp = [](GtkAdjustment* adj, double upper) {
+        gtk_adjustment_set_upper(adj, upper);
+        const double maxValue = std::max(gtk_adjustment_get_lower(adj), upper - gtk_adjustment_get_page_size(adj));
+        if (gtk_adjustment_get_value(adj) > maxValue) {
+            gtk_adjustment_set_value(adj, maxValue);
+        }
+    };
+    setUpperAndClamp(scrollHandling->getHorizontal(), width);
+    setUpperAndClamp(scrollHandling->getVertical(), height);
 }
 
 void Layout::setLeftInset(int px) {

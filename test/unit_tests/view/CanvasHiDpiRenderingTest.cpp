@@ -281,6 +281,8 @@ protected:
 
 TEST_P(CanvasHiDpiRenderingTest, strokesAreRenderedAtDeviceResolutionWhileDrawingAndAfterCommit) {
     const double zoom = GetParam();
+    // Select a styled tool before layout settles so the style bar is already shown when the page position is measured
+    control->selectTool(TOOL_PEN);
     control->getZoomControl()->setZoom(zoom);
     pump(300);
     auto* xv = window->getXournal();
@@ -297,7 +299,9 @@ TEST_P(CanvasHiDpiRenderingTest, strokesAreRenderedAtDeviceResolutionWhileDrawin
     RecordProperty("scale", scale);
 
     auto* scroll = xv->getScrollHandling();
-    // Match the whole-pixel origin of the reference crop after zoom centers the new viewport.
+    // Reset any scroll added by the style bar appearing so the top of the page stays in the canvas crop,
+    // and match the whole-pixel origin of the reference crop after zoom centers the new viewport.
+    gtk_adjustment_set_value(scroll->getVertical(), 0.0);
     for (auto* adjustment: {scroll->getHorizontal(), scroll->getVertical()}) {
         gtk_adjustment_set_value(adjustment, std::round(gtk_adjustment_get_value(adjustment)));
     }

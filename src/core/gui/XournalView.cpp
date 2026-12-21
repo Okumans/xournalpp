@@ -21,7 +21,6 @@
 #include "control/jobs/XournalScheduler.h"              // for XournalScheduler
 #include "control/settings/MetadataManager.h"           // for MetadataManager
 #include "control/settings/Settings.h"                  // for Settings
-#include "control/shapestyle/ShapeStyleController.h"    // for ShapeStyleController
 #include "control/tools/CursorSelectionType.h"          // for CURSOR_SELECTION_NONE
 #include "control/tools/EditSelection.h"                // for EditSelection
 #include "control/zoom/ZoomControl.h"                   // for ZoomControl
@@ -1103,11 +1102,7 @@ auto XournalView::getZoom() const -> double { return control->getZoomControl()->
 auto XournalView::getDpiScaleFactor() const -> int { return gtk_widget_get_scale_factor(widget.get()); }
 
 /// The shape style row follows the selection
-static void notifyShapeStyleChanged(Control* control) {
-    if (auto* shapeStyle = control->getShapeStyleController()) {
-        shapeStyle->notifyChanged();
-    }
-}
+static void notifyShapeStyleChanged(Control* control) { control->notifyStyleBars(); }
 
 void XournalView::clearSelection() {
     if (control->getWindow()) {

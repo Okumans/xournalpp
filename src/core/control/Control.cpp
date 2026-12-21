@@ -44,16 +44,16 @@
 #include "control/settings/Settings.h"
 #include "control/settings/SettingsEnums.h"  // for Button
 #include "control/settings/ThemePreset.h"
-#include "control/settings/ViewModes.h"               // for ViewM..
-#include "control/shapestyle/ShapeStyleController.h"  // for ShapeStyleController
-#include "control/tools/TextEditor.h"                 // for Text...
-#include "control/xojfile/LoadHandler.h"              // for Load...
-#include "control/zoom/ZoomControl.h"                 // for Zoom...
-#include "gui/Layout.h"                               // for Layout
-#include "gui/MainWindow.h"                           // for Main...
-#include "gui/PageView.h"                             // for XojP...
-#include "gui/PdfFloatingToolbox.h"                   // for PdfF...
-#include "gui/SearchBar.h"                            // for Sear...
+#include "control/settings/ViewModes.h"           // for ViewM..
+#include "control/stylebar/StyleBarController.h"  // for StyleBarController
+#include "control/tools/TextEditor.h"             // for Text...
+#include "control/xojfile/LoadHandler.h"          // for Load...
+#include "control/zoom/ZoomControl.h"             // for Zoom...
+#include "gui/Layout.h"                           // for Layout
+#include "gui/MainWindow.h"                       // for Main...
+#include "gui/PageView.h"                         // for XojP...
+#include "gui/PdfFloatingToolbox.h"               // for PdfF...
+#include "gui/SearchBar.h"                        // for Sear...
 #include "gui/StatusLine.h"
 #include "gui/ThemeAccent.h"                            // for Sett...
 #include "gui/XournalView.h"                            // for Xour...
@@ -161,7 +161,7 @@ auto getPeakRssKiBForBenchmark() -> std::optional<long> {
 }  // namespace
 
 Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp(gtkApp) {
-    this->shapeStyleController = std::make_unique<xoj::shapestyle::ShapeStyleController>(this);
+    this->styleBarController = std::make_unique<xoj::stylebar::StyleBarController>(this);
     this->undoRedo = new UndoRedoHandler(this);
     this->undoRedo->addUndoRedoListener(this);
     this->undoRedo->setPostActionHook([this](const std::vector<PageRef>& pages) {
@@ -620,7 +620,7 @@ void Control::selectAlpha(OpacityFeature feature) {
             break;
     }
     auto dlg = xoj::popup::PopupWindowWrapper<xoj::popup::SelectOpacityDialog>(
-            gladeSearchPath, alpha, feature, [&th = *toolHandler](int alpha, OpacityFeature feature) {
+            gladeSearchPath, alpha, feature, [this, &th = *toolHandler](int alpha, OpacityFeature feature) {
                 switch (feature) {
                     case OPACITY_FILL_PEN:
                         th.setPenFill(alpha);
@@ -637,6 +637,8 @@ void Control::selectAlpha(OpacityFeature feature) {
                         Stacktrace::printStacktrace();
                         break;
                 }
+                // The fill opacity changes no tool event
+                notifyStyleBars();
             });
     dlg.show(getGtkWindow());
 }
@@ -1273,9 +1275,7 @@ void Control::undoRedoChanged() {
         this->win->setRedoDescription(undoRedo->redoDescription());
         updateWindowTitle();
     }
-    if (shapeStyleController) {
-        shapeStyleController->notifyChanged();
-    }
+    notifyStyleBars();
 }
 
 void Control::undoRedoPageChanged(PageRef page) {
@@ -1430,6 +1430,9 @@ void Control::toolChanged() {
     if (enableTextFormatting) {
         if (auto* editor = this->getTextEditor(); editor) {
             editor->updateFormattingActions();
+        } else {
+            // Idle Text tool: the toggles are the formatting of the next new text box
+            syncTextDefaultActions();
         }
     }
 
@@ -1460,9 +1463,7 @@ void Control::toolChanged() {
     if (statusLine) {
         statusLine->updateTool();
     }
-    if (shapeStyleController) {
-        shapeStyleController->notifyChanged();
-    }
+    notifyStyleBars();
 }
 
 void Control::eraserSizeChanged() {
@@ -1476,51 +1477,54 @@ void Control::highlighterSizeChanged() {
 }
 
 void Control::toolSizeChanged() {
-    if (toolHandler->getToolType() == TOOL_PEN) {
-        penSizeChanged();
-    } else if (toolHandler->getToolType() == TOOL_ERASER) {
-        eraserSizeChanged();
-    } else if (toolHandler->getToolType() == TOOL_HIGHLIGHTER) {
-        highlighterSizeChanged();
+    if (this->actionDB) {
+        if (toolHandler->getToolType() == TOOL_PEN) {
+            penSizeChanged();
+        } else if (toolHandler->getToolType() == TOOL_ERASER) {
+            eraserSizeChanged();
+        } else if (toolHandler->getToolType() == TOOL_HIGHLIGHTER) {
+            highlighterSizeChanged();
+        }
+
+        this->actionDB->setActionState(Action::TOOL_SIZE, toolHandler->getSize());
     }
 
-    this->actionDB->setActionState(Action::TOOL_SIZE, toolHandler->getSize());
-
-    getCursor()->updateCursor();
+    if (auto* c = getCursor()) {
+        c->updateCursor();
+    }
     if (statusLine) {
         statusLine->updateTool();
     }
-    if (shapeStyleController) {
-        shapeStyleController->notifyChanged();
-    }
+    notifyStyleBars();
 }
 
 void Control::toolFillChanged() {
-    this->actionDB->setActionState(Action::TOOL_FILL, toolHandler->getFill() != -1);
-    this->actionDB->setActionState(Action::TOOL_PEN_FILL, toolHandler->getPenFillEnabled());
-    this->actionDB->setActionState(Action::TOOL_HIGHLIGHTER_FILL, toolHandler->getHighlighterFillEnabled());
-    if (shapeStyleController) {
-        shapeStyleController->notifyChanged();
+    if (this->actionDB) {
+        this->actionDB->setActionState(Action::TOOL_FILL, toolHandler->getFill() != -1);
+        this->actionDB->setActionState(Action::TOOL_PEN_FILL, toolHandler->getPenFillEnabled());
+        this->actionDB->setActionState(Action::TOOL_HIGHLIGHTER_FILL, toolHandler->getHighlighterFillEnabled());
     }
+    notifyStyleBars();
 }
 
 void Control::toolLineStyleChanged() {
-    std::optional<string> style = getLineStyleToSelect();
-    this->actionDB->setActionState(Action::TOOL_PEN_LINE_STYLE, style ? style->c_str() : "none");
-    if (shapeStyleController) {
-        shapeStyleController->notifyChanged();
+    if (this->actionDB) {
+        std::optional<string> style = getLineStyleToSelect();
+        this->actionDB->setActionState(Action::TOOL_PEN_LINE_STYLE, style ? style->c_str() : "none");
     }
+    notifyStyleBars();
 }
 
 void Control::toolShapeSettingsChanged() {
     // May fire at startup, before the window and its style row exist
-    if (shapeStyleController) {
-        shapeStyleController->notifyChanged();
-    }
+    notifyStyleBars();
 }
 
 void Control::eraserTypeChanged() {
-    this->actionDB->setActionState(Action::TOOL_ERASER_TYPE, this->toolHandler->getEraserType());
+    if (this->actionDB) {
+        this->actionDB->setActionState(Action::TOOL_ERASER_TYPE, this->toolHandler->getEraserType());
+    }
+    notifyStyleBars();
 }
 
 auto Control::getLineStyleToSelect() -> std::optional<string> const {
@@ -1574,14 +1578,16 @@ auto Control::getLineStyleToSelect() -> std::optional<string> const {
 }
 
 void Control::toolColorChanged() {
-    this->actionDB->setActionState(Action::TOOL_COLOR, getToolHandler()->getColorMaskAlpha());
-    getCursor()->updateCursor();
+    if (this->actionDB) {
+        this->actionDB->setActionState(Action::TOOL_COLOR, getToolHandler()->getColorMaskAlpha());
+    }
+    if (auto* c = getCursor()) {
+        c->updateCursor();
+    }
     if (statusLine) {
         statusLine->updateTool();
     }
-    if (shapeStyleController) {
-        shapeStyleController->notifyChanged();
-    }
+    notifyStyleBars();
 }
 
 void Control::changeColorOfSelection() {
@@ -3085,6 +3091,7 @@ void Control::fontChanged(const XojFont& font) {
     if (TextEditor* editor = getTextEditor(); editor) {
         editor->setFont(font);
     }
+    notifyStyleBars();
 }
 
 /**
@@ -3105,8 +3112,28 @@ auto Control::getScheduler() const -> XournalScheduler* { return this->scheduler
 
 auto Control::getWindow() const -> MainWindow* { return this->win; }
 
-auto Control::getShapeStyleController() const -> xoj::shapestyle::ShapeStyleController* {
-    return this->shapeStyleController.get();
+auto Control::getStyleBarController() const -> xoj::stylebar::StyleBarController* {
+    return this->styleBarController.get();
+}
+
+void Control::notifyStyleBars() {
+    // May fire at startup, before the controller exists
+    if (styleBarController) {
+        styleBarController->notifyChanged();
+    }
+}
+
+void Control::syncTextDefaultActions() {
+    if (!actionDB || !toolHandler) {
+        return;
+    }
+    const uint32_t attributes = toolHandler->getTextDefaultAttributes();
+    actionDB->setActionState(Action::TEXT_BOLD, toolHandler->getTextDefaultBold());
+    actionDB->setActionState(Action::TEXT_ITALIC, toolHandler->getTextDefaultItalic());
+    actionDB->setActionState(Action::TEXT_UNDERLINE, (attributes & Text::UNDERLINE) != 0);
+    actionDB->setActionState(Action::TEXT_STRIKETHROUGH, (attributes & Text::STRIKETHROUGH) != 0);
+    actionDB->setActionState(Action::TEXT_SUPERSCRIPT, (attributes & Text::SUPERSCRIPT) != 0);
+    actionDB->setActionState(Action::TEXT_SUBSCRIPT, (attributes & Text::SUBSCRIPT) != 0);
 }
 
 auto Control::getGtkWindow() const -> GtkWindow* { return this->win ? GTK_WINDOW(this->win->getWindow()) : nullptr; }

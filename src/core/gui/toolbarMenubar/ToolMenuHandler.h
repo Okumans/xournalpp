@@ -46,7 +46,6 @@ struct ToolbarPlaceholderEntry;
 class PageTypeSelectionPopover;
 class PageType;
 struct Palette;
-class StylePopoverFactory;
 class Recolor;
 
 class ToolMenuHandler {
@@ -132,8 +131,6 @@ private:
     IconNameHelper iconNameHelper;
 
     std::unique_ptr<PageTypeSelectionPopover> pageTypeSelectionPopup;
-    std::unique_ptr<StylePopoverFactory> penLineStylePopover;
-    std::unique_ptr<StylePopoverFactory> eraserTypePopover;
 
     xoj::util::GObjectSPtr<GSimpleAction> gAction;
 };

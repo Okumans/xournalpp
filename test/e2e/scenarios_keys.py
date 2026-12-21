@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from e2elib import HEADER_BOTTOM, STATUS, STATUS_TOP, Frame, Stroke, T, frame_diff, scenario
+from e2elib import STATUS, STATUS_TOP, Frame, Stroke, T, frame_diff, scenario
 
 
 def tool_status(t: T) -> Frame:
@@ -29,9 +29,9 @@ def tools_colors_sizes(t: T) -> None:
         t.check(frame_diff(previous, current) > 15, f"{key.upper()} updates the status to {name}")
         previous = current
 
-    before_fill = t.frame()[0:HEADER_BOTTOM, 0:1280]
+    before_fill = t.frame()[52:96, 0:1280]
     t.key("f")
-    t.check(frame_diff(before_fill, t.settle()[0:HEADER_BOTTOM, 0:1280]) > 20, "F toggles the fill button")
+    t.check(frame_diff(before_fill, t.settle()[52:96, 0:1280]) > 20, "F toggles the fill button")
     t.key("f")
 
     # Clamp in both directions, then compare the data written by real pen strokes.
@@ -279,13 +279,14 @@ def pen_key_leaves_shape(t: T) -> None:
 
 @scenario("keys.text_tool_font_slot", "keys")
 def text_tool_font_slot(t: T) -> None:
-    """With Text active the header's size dots become a font control; [ ] and its +/- step the font size."""
+    """With Text active the contextual style bar shows font controls; [ ] and its +/- step the font size."""
     t.start()
     pen = t.settle()
     t.key("t")
     text = t.settle(timeout=2, quiet=0.3)
     t.snap("font-slot", text)
-    t.check(frame_diff(pen[0:48, 790:1000], text[0:48, 790:1000]) > 300, "the size dots turn into the font control")
+    t.check(frame_diff(pen[52:96, 300:950], text[52:96, 300:950]) > 300,
+            "the style bar switches to font controls for Text")
     sx = t.layout.strip["select"][0]    # the first strip button: it moves when the strip's width changes
     t.check(frame_diff(pen[0:48, sx - 20 : sx + 20], text[0:48, sx - 20 : sx + 20]) < 20,
             "the tool strip does not move")
@@ -296,7 +297,8 @@ def text_tool_font_slot(t: T) -> None:
     t.key("Escape")
     t.key("p")
     back = t.settle(timeout=2, quiet=0.3)
-    t.check(frame_diff(pen[0:48, 790:1000], back[0:48, 790:1000]) < 150, "the size dots return with the pen")
+    t.check(frame_diff(pen[52:96, 300:950], back[52:96, 300:950]) < 150,
+            "the pen style controls return with the pen")
     t.check(t.save(via="shortcut"), "save the text")
     texts = t.doc().texts
     t.check(len(texts) == 1 and abs(texts[0].size - 16) < 0.01, "] twice sets 16 pt text",
@@ -305,7 +307,8 @@ def text_tool_font_slot(t: T) -> None:
 
 @scenario("keys.smart_select_text_edit_font_slot", "keys")
 def smart_select_text_edit_font_slot(t: T) -> None:
-    """Editing a text from Smart Select (double click) shows the font control; it goes back when editing ends."""
+    """Editing a text from Smart Select (double click) shows the style bar's font controls; it hides when editing
+    ends."""
     t.start()
     t.settle()
     t.key("t")
@@ -316,25 +319,28 @@ def smart_select_text_edit_font_slot(t: T) -> None:
     t.key("v")
     t.park_pointer()
     smart = t.settle(timeout=2, quiet=0.3)
+    t.find_page()
     t.click(*t.pt(262, 204))
     t.settle(timeout=2, quiet=0.15)
     time.sleep(0.7)      # outside the GTK multi-click window so the next two clicks form a pure double click
     t.click(*t.pt(262, 204), count=2, gap=0.08)
     editing = t.settle(timeout=2, quiet=0.3)
     t.snap("editing", editing)
-    t.check(frame_diff(smart[0:48, 790:1000], editing[0:48, 790:1000]) > 300,
-            "editing the text from Smart Select turns the size dots into the font control")
+    t.check(frame_diff(smart[52:96, 300:950], editing[52:96, 300:950]) > 300,
+            "editing the text from Smart Select shows the style bar font controls")
     t.key("Escape")
     t.key("Escape")
     t.park_pointer()
     back = t.settle(timeout=2, quiet=0.3)
     t.snap("after", back)
-    t.check(frame_diff(editing[0:48, 790:1000], back[0:48, 790:1000]) > 300, "the size dots return when editing ends")
+    t.check(frame_diff(editing[52:96, 300:950], back[52:96, 300:950]) > 300,
+            "the style bar hides when editing ends")
 
 
 @scenario("keys.escape_after_font_dialog", "keys")
 def escape_after_font_dialog(t: T) -> None:
-    """Picking a font from the header's font control while typing keeps the keyboard on the text: Escape ends it."""
+    """Picking a font from the style bar's font control while typing keeps the keyboard on the text: Escape ends it."""
+    from scenarios_shape_style import separators
     t.start()
     t.settle()
     t.key("t")
@@ -342,7 +348,8 @@ def escape_after_font_dialog(t: T) -> None:
     t.settle(timeout=2, quiet=0.15)
     t.type("alpha")
     t.key("Home", ["shift"])         # select the typed word: the font then applies to the selection
-    t.click(880, 24)                 # the font name in the header
+    seps = separators(t.frame())
+    t.click(seps[0] - 156, 75)       # the font family button in the contextual style bar
     time.sleep(1.5)
     t.settle(timeout=3, quiet=0.4)
     t.snap("dialog")

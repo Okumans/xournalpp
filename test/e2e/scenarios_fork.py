@@ -370,6 +370,7 @@ def tight_bounds(t: T) -> None:
     """Select Object must hit the stroke geometry, not its (large, empty) bounding box."""
     t.start(strokes=[DIAG])
     t.select_tool("object")
+    t.find_page()
     t.click(*t.pt(480, 170))        # inside bbox (300..500 x 150..350) but ~110pt away from the diagonal
     t.settle(timeout=2, quiet=0.15)
     t.snap("miss-click")
@@ -407,6 +408,7 @@ def smart_select(t: T) -> None:
     small: StrokeSpec = {**BOX, "pts": [(550, 330), (650, 330), (650, 400), (550, 400), (550, 330)], "color": "#ff0000ff"}
     t.start(strokes=[big, small])
     t.tool("select")   # main button = Smart Select
+    t.find_page()
     t.click(*t.pt(290, 150))      # click on the black box's top edge (away from the N resize handle)
     t.settle(timeout=2, quiet=0.15)
     t.snap("clicked")
@@ -601,6 +603,7 @@ def smart_text(t: T) -> None:
     t.key("Escape")
     t.settle()
     t.tool("select")
+    t.find_page()
     t.click(*t.pt(256, 208))
     t.settle(timeout=2, quiet=0.15)
     time.sleep(0.7)      # outside the GTK multi-click window so the next two clicks form a pure double click
@@ -686,6 +689,7 @@ def pdf_highlight(t: T) -> None:
     pdf = t.work / "sample.pdf"
     make_pdf(pdf, pages=1, texts=["Highlight me please"])
     t.launch(pdf)
+    t.tool("pdf_text")
     t.park_pointer()
     t.settle(timeout=8)
     time.sleep(1.0)
@@ -693,7 +697,6 @@ def pdf_highlight(t: T) -> None:
     r = t.page(img)
     sc = (r[2] - r[0] + 1) / 612.0
     ty = int(r[1] + 80 * sc)
-    t.tool("pdf_text")
     end_x = int(r[0] + 420 * sc)
     t.drag([(int(r[0] + 74 * sc), ty), (end_x, ty)], step=6)
     t.settle(timeout=3)
@@ -742,6 +745,7 @@ def smart_text_repeated(t: T) -> None:
     t.key("Escape")
     t.settle()
     t.tool("select")
+    t.find_page()
     t.click(*t.pt(256, 208))
     t.settle(timeout=2, quiet=0.15)
     time.sleep(0.7)      # outside the GTK multi-click window so the next two clicks form a pure double click
@@ -749,6 +753,7 @@ def smart_text_repeated(t: T) -> None:
     t.settle(timeout=2, quiet=0.2)
     t.type("Z")
     t.settle(timeout=2, quiet=0.2)
+    t.find_page()
     t.snap("first-word-replaced")
     time.sleep(0.7)
     t.click(*t.pt(284, 208), count=2, gap=0.08)

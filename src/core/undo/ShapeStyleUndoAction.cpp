@@ -18,11 +18,11 @@ ShapeStyleUndoAction::ShapeStyleUndoAction(const PageRef& page, Layer* layer):
     this->page = page;
 }
 
-void ShapeStyleUndoAction::add(Shape* shape, xoj::shapestyle::ShapeLook before, xoj::shapestyle::ShapeLook after) {
+void ShapeStyleUndoAction::add(Shape* shape, xoj::stylebar::ShapeLook before, xoj::stylebar::ShapeLook after) {
     data.push_back({shape, std::move(before), std::move(after), std::nullopt});
 }
 
-void ShapeStyleUndoAction::add(Shape* shape, xoj::shapestyle::ShapeLook before, xoj::shapestyle::ShapeLook after,
+void ShapeStyleUndoAction::add(Shape* shape, xoj::stylebar::ShapeLook before, xoj::stylebar::ShapeLook after,
                                LabelChange label) {
     data.push_back({shape, std::move(before), std::move(after), std::move(label)});
 }
@@ -41,7 +41,7 @@ auto ShapeStyleUndoAction::apply(Control* control, bool useAfter) -> bool {
         for (Entry& e: data) {
             // Width and arrow heads change the bounding box: repaint the old and the new one
             range = range.unite(Range(e.shape->getBoundingBox()));
-            const xoj::shapestyle::ShapeLook& look = useAfter ? e.after : e.before;
+            const xoj::stylebar::ShapeLook& look = useAfter ? e.after : e.before;
             e.shape->setColor(look.color);
             e.shape->setStyle(look.style);
             if (e.label) {

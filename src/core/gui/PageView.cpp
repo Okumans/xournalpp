@@ -273,6 +273,8 @@ void XojPageView::endText() {
         }
         this->xournal->getControl()->setStatusTextEditing(false);
         this->xournal->getCursor()->setSmartSelectText(false);
+        // The editor is gone: the style bar falls back to the selection or the tool
+        this->xournal->getControl()->notifyStyleBars();
     }
 }
 
@@ -294,6 +296,8 @@ void XojPageView::startText(double x, double y) {
         this->textEditor = std::make_unique<TextEditor>(xournal->getControl(), page, xournal->getWidget(), x, y);
         this->overlayViews.emplace_back(std::make_unique<xoj::view::TextEditionView>(this->textEditor.get(), this));
         this->xournal->getControl()->setStatusTextEditing(true);
+        // The editor is now reachable through Control::getTextEditor
+        this->xournal->getControl()->notifyStyleBars();
     }
     this->xournal->getCursor()->setSmartSelectText(true);
 }
@@ -327,6 +331,7 @@ bool XojPageView::startShapeLabel(const Element* shape, ShapeId id, double x, do
     this->textEditor->mouseReleased();
     this->xournal->getControl()->setStatusTextEditing(true);
     this->xournal->getCursor()->setSmartSelectText(true);
+    this->xournal->getControl()->notifyStyleBars();
     return true;
 }
 

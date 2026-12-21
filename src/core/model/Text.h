@@ -92,6 +92,8 @@ public:
     void setAttribute(size_t start, size_t end, InlineAttribute attribute, bool enabled);
     void setBold(size_t start, size_t end, bool bold);
     void setItalic(size_t start, size_t end, bool italic);
+    /// Changes the family of a half-open UTF-8 byte range, keeping weight, style and size of every segment
+    void setFontFamily(size_t start, size_t end, const std::string& family);
     void setFontSize(size_t start, size_t end, double size);
     void adjustFontSize(size_t start, size_t end, double delta);
 
@@ -100,6 +102,10 @@ public:
     static XojFont withBold(const XojFont& font, bool bold);
     static XojFont withItalic(const XojFont& font, bool italic);
     static XojFont withSize(const XojFont& font, double size);
+    /// The family part of the font's Pango description (empty if there is none)
+    static std::string familyOf(const XojFont& font);
+    /// The font with another family, keeping its weight, style and size
+    static XojFont withFamily(const XojFont& font, const std::string& family);
 
     /**
      * Serialize inline styles for the optional .xopp `styles` attribute.

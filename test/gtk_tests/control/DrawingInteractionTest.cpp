@@ -21,8 +21,8 @@
 #include "control/jobs/XournalScheduler.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/Settings.h"
-#include "control/shapestyle/ShapeStyleController.h"
-#include "control/shapestyle/ShapeStyleModel.h"
+#include "control/stylebar/StyleBarController.h"
+#include "control/stylebar/StyleBarModel.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/PdfElemSelection.h"
 #include "control/tools/ShapeToolHandler.h"
@@ -39,7 +39,7 @@
 #include "gui/inputdevices/MouseInputHandler.h"
 #include "gui/inputdevices/PositionInputData.h"
 #include "gui/scroll/ScrollHandling.h"
-#include "gui/shapestyle/ShapeStyleBar.h"
+#include "gui/stylebar/StyleBar.h"
 #include "gui/toolbarMenubar/model/ColorPalette.h"
 #include "gui/widgets/XournalWidget.h"
 #include "model/Document.h"
@@ -1126,11 +1126,11 @@ TEST_F(DrawingInteractionTest, shapeStyleEditResizesTheSelectionFrame) {
     ASSERT_NE(view->getSelection(), nullptr);
 
     int notifications = 0;
-    auto* controller = control->getShapeStyleController();
+    auto* controller = control->getStyleBarController();
     ASSERT_NE(controller, nullptr);
     controller->setStateListener([&] { notifications++; });
 
-    xoj::shapestyle::ShapeStyleEdit edit;
+    xoj::stylebar::StyleEdit edit;
     edit.endHead = ArrowHead::Arrow;
     edit.width = 6.0;
     controller->apply(edit);
@@ -1192,10 +1192,10 @@ TEST_F(DrawingInteractionTest, shapeStyleEditKeepsTheSelectionOnItsOwnPage) {
         EXPECT_TRUE(pageB->getSelectedLayer()->getElements().empty());
     };
 
-    xoj::shapestyle::ShapeStyleEdit edit;
+    xoj::stylebar::StyleEdit edit;
     edit.endHead = ArrowHead::Arrow;
     edit.width = 6.0;
-    control->getShapeStyleController()->apply(edit);
+    control->getStyleBarController()->apply(edit);
     expectSelectionOnPageA("edit");
     EXPECT_EQ(shape->getStyle().endHead, ArrowHead::Arrow);
 
@@ -1244,13 +1244,13 @@ TEST_F(DrawingInteractionTest, shapeStyleRowKeepsTheKeyboardFocusAcrossEdits) {
         } while (g_get_monotonic_time() < end);
     };
     pump(100);
-    auto* bar = window->getShapeStyleBar();
+    auto* bar = window->getStyleBar();
     ASSERT_NE(bar, nullptr);
     GtkWindow* win = GTK_WINDOW(window->getWindow());
 
     // A step of the opacity slider (as an arrow key does) is applied, and the slider keeps the keyboard for the next
     auto* opacity =
-            GTK_MENU_BUTTON(firstOfType(bar->groupWidget(xoj::shapestyle::StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
+            GTK_MENU_BUTTON(firstOfType(bar->groupWidget(xoj::stylebar::StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
     ASSERT_NE(opacity, nullptr);
     gtk_menu_button_popup(opacity);
     pump(100);
@@ -1270,7 +1270,7 @@ TEST_F(DrawingInteractionTest, shapeStyleRowKeepsTheKeyboardFocusAcrossEdits) {
     pump(50);
 
     // A toggle activated from the keyboard keeps it too
-    GtkWidget* thin = firstOfType(bar->groupWidget(xoj::shapestyle::StyleGroup::Width), GTK_TYPE_TOGGLE_BUTTON);
+    GtkWidget* thin = firstOfType(bar->groupWidget(xoj::stylebar::StyleGroup::Width), GTK_TYPE_TOGGLE_BUTTON);
     ASSERT_NE(thin, nullptr);
     gtk_widget_grab_focus(thin);
     ASSERT_EQ(gtk_window_get_focus(win), thin);
@@ -1301,15 +1301,15 @@ TEST_F(DrawingInteractionTest, shapeStyleRowHandsTheFocusToTheCanvasWhenItHides)
                                                                  view->getViewFor(0), std::move(rect));
     view->setSelection(selection.release());
     pumpMain(100);
-    auto* bar = window->getShapeStyleBar();
+    auto* bar = window->getStyleBar();
     ASSERT_NE(bar, nullptr);
     GtkWindow* win = GTK_WINDOW(window->getWindow());
-    GtkWidget* revealer = window->get("shapeStyleRevealer");
+    GtkWidget* revealer = window->get("styleBarRevealer");
     ASSERT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
 
     // The keyboard is on the row's Opacity button (where a popover leaves it), then the selection goes away
     auto* opacity =
-            GTK_MENU_BUTTON(firstOfType(bar->groupWidget(xoj::shapestyle::StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
+            GTK_MENU_BUTTON(firstOfType(bar->groupWidget(xoj::stylebar::StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
     ASSERT_NE(opacity, nullptr);
     gtk_widget_grab_focus(GTK_WIDGET(opacity));
     // The focus is on the toggle inside the menu button
@@ -1333,12 +1333,12 @@ TEST_F(DrawingInteractionTest, shapeStyleRowHandsTheFocusToTheCanvasFromAnOpenPo
                                                                  view->getViewFor(0), std::move(rect));
     view->setSelection(selection.release());
     pumpMain(100);
-    auto* bar = window->getShapeStyleBar();
+    auto* bar = window->getStyleBar();
     ASSERT_NE(bar, nullptr);
     GtkWindow* win = GTK_WINDOW(window->getWindow());
 
     auto* opacity =
-            GTK_MENU_BUTTON(firstOfType(bar->groupWidget(xoj::shapestyle::StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
+            GTK_MENU_BUTTON(firstOfType(bar->groupWidget(xoj::stylebar::StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
     ASSERT_NE(opacity, nullptr);
     gtk_menu_button_popup(opacity);
     pumpMain(100);
@@ -1354,7 +1354,7 @@ TEST_F(DrawingInteractionTest, shapeStyleRowHandsTheFocusToTheCanvasFromAnOpenPo
 TEST_F(DrawingInteractionTest, shapeStyleRowStaysWhileAGestureSwitchesTheActiveTool) {
     control->selectTool(TOOL_SHAPE);
     pumpMain(100);
-    GtkWidget* revealer = window->get("shapeStyleRevealer");
+    GtkWidget* revealer = window->get("styleBarRevealer");
     ASSERT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
     auto* tools = control->getToolHandler();
 
@@ -1375,23 +1375,23 @@ TEST_F(DrawingInteractionTest, shapeStyleRowStaysWhileAGestureSwitchesTheActiveT
 TEST_F(DrawingInteractionTest, shapeStyleRowHandsTheFocusToTheCanvasWhenTheToolChanges) {
     control->selectTool(TOOL_SHAPE);
     pumpMain(100);
-    auto* bar = window->getShapeStyleBar();
+    auto* bar = window->getStyleBar();
     ASSERT_NE(bar, nullptr);
     GtkWindow* win = GTK_WINDOW(window->getWindow());
-    GtkWidget* revealer = window->get("shapeStyleRevealer");
+    GtkWidget* revealer = window->get("styleBarRevealer");
     ASSERT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
 
     auto* opacity =
-            GTK_MENU_BUTTON(firstOfType(bar->groupWidget(xoj::shapestyle::StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
+            GTK_MENU_BUTTON(firstOfType(bar->groupWidget(xoj::stylebar::StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
     ASSERT_NE(opacity, nullptr);
     gtk_widget_grab_focus(GTK_WIDGET(opacity));
     GtkWidget* focused = gtk_window_get_focus(win);
     ASSERT_NE(focused, nullptr);
     ASSERT_TRUE(gtk_widget_is_ancestor(focused, GTK_WIDGET(opacity)));
 
-    // Only the state changes: nothing else moves the keyboard
-    control->getToolHandler()->selectTool(TOOL_PEN);
-    control->getShapeStyleController()->notifyChanged();
+    // Only the state changes: nothing else moves the keyboard (switch to a tool without a style bar)
+    control->getToolHandler()->selectTool(TOOL_LASER_POINTER_PEN);
+    control->getStyleBarController()->notifyChanged();
     // Straight away: GTK would move the keyboard on its own some time later, once the hidden widget lost it
     EXPECT_FALSE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
     EXPECT_EQ(gtk_window_get_focus(win), window->getXournal()->getWidget());
@@ -1428,4 +1428,74 @@ TEST_F(DrawingInteractionTest, clearSelectionGivesTheFocusBackToTheCanvasUnlessT
     ASSERT_NE(gtk_window_get_focus(win), view->getWidget());
     control->clearSelection();
     EXPECT_EQ(gtk_window_get_focus(win), view->getWidget());
+}
+
+TEST_F(DrawingInteractionTest, penAndHighlighterMouseHoverUseScaledDotCursor) {
+    auto* view = window->getXournal();
+    auto* cursor = view->getCursor();
+    auto* settings = control->getSettings();
+    settings->setStylusCursorType(STYLUS_CURSOR_DOT);
+    settings->setHighlightPosition(false);
+
+    cursor->setInputDeviceClass(INPUT_DEVICE_MOUSE);
+    cursor->setMouseDown(false);
+    cursor->setInsidePage(true);
+
+    for (const ToolType tool: {TOOL_PEN, TOOL_HIGHLIGHTER}) {
+        SCOPED_TRACE(int(tool));
+        control->selectTool(tool);
+        control->getToolHandler()->setSize(TOOL_SIZE_MEDIUM);
+        control->getZoomControl()->setZoom(1.0);
+        cursor->updateCursor();
+
+        GdkCursor* c1 = gtk_widget_get_cursor(view->getWidget());
+        ASSERT_NE(c1, nullptr);
+        GdkTexture* t1 = gdk_cursor_get_texture(c1);
+        ASSERT_NE(t1, nullptr);
+        const int w1 = gdk_texture_get_width(t1);
+
+        control->getToolHandler()->setSize(TOOL_SIZE_VERY_THICK);
+        control->getZoomControl()->setZoom(2.0);
+        cursor->updateCursor();
+
+        GdkCursor* c2 = gtk_widget_get_cursor(view->getWidget());
+        ASSERT_NE(c2, nullptr);
+        GdkTexture* t2 = gdk_cursor_get_texture(c2);
+        ASSERT_NE(t2, nullptr);
+        EXPECT_GT(gdk_texture_get_width(t2), w1);
+
+        cursor->setInsidePage(false);
+        GdkCursor* out = gtk_widget_get_cursor(view->getWidget());
+        ASSERT_NE(out, nullptr);
+        EXPECT_EQ(gdk_cursor_get_texture(out), nullptr);
+        EXPECT_STREQ(gdk_cursor_get_name(out), "default");
+        cursor->setInsidePage(true);
+    }
+
+    for (const ToolType tool: {TOOL_PEN, TOOL_HIGHLIGHTER}) {
+        SCOPED_TRACE(int(tool));
+        // STYLUS_CURSOR_ARROW keeps the standard pointer.
+        control->selectTool(tool);
+        settings->setStylusCursorType(STYLUS_CURSOR_ARROW);
+        cursor->setInputDeviceClass(INPUT_DEVICE_MOUSE);
+        cursor->updateCursor();
+        GdkCursor* arrow = gtk_widget_get_cursor(view->getWidget());
+        ASSERT_NE(arrow, nullptr);
+        EXPECT_EQ(gdk_cursor_get_texture(arrow), nullptr);
+        EXPECT_STREQ(gdk_cursor_get_name(arrow), "default");
+
+        // STYLUS_CURSOR_NONE hides the stylus cursor but keeps the pointer visible for mouse users.
+        settings->setStylusCursorType(STYLUS_CURSOR_NONE);
+        cursor->setInputDeviceClass(INPUT_DEVICE_MOUSE);
+        cursor->updateCursor();
+        GdkCursor* mouseNone = gtk_widget_get_cursor(view->getWidget());
+        ASSERT_NE(mouseNone, nullptr);
+        EXPECT_STREQ(gdk_cursor_get_name(mouseNone), "default");
+
+        cursor->setInputDeviceClass(INPUT_DEVICE_PEN);
+        cursor->updateCursor();
+        GdkCursor* stylusNone = gtk_widget_get_cursor(view->getWidget());
+        ASSERT_NE(stylusNone, nullptr);
+        EXPECT_STREQ(gdk_cursor_get_name(stylusNone), "none");
+    }
 }

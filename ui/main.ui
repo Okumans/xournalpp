@@ -28,6 +28,11 @@
             <setter object="splitView" property="collapsed">True</setter>
           </object>
         </child>
+        <child>
+          <object class="AdwBreakpoint" id="compactPaletteBreakpoint">
+            <condition>max-width: 600sp</condition>
+          </object>
+        </child>
         <property name="child">
           <object class="AdwToolbarView" id="toolbarView">
             <property name="name">toolbarView</property>
@@ -103,19 +108,19 @@
               </object>
             </child>
             <child type="top">
-              <!-- The shape style row (ShapeStyleBar): a second header row, shown while shapes are selected or the
-                   Shape tool is active, and never without the header bar (toolbar off, presentation). -->
-              <object class="GtkRevealer" id="shapeStyleRevealer">
-                <property name="name">shapeStyleRevealer</property>
+              <!-- The contextual style bar (StyleBar): a second header row shown for the active text editor,
+                   selection, or styled tool, and never without the header bar (toolbar off, presentation). -->
+              <object class="GtkRevealer" id="styleBarRevealer">
+                <property name="name">styleBarRevealer</property>
                 <property name="transition-type">none</property>
                 <property name="reveal-child">False</property>
                 <property name="visible">False</property>
                 <style>
-                  <class name="shape-style-bar"/>
+                  <class name="style-bar"/>
                 </style>
                 <property name="child">
-                  <object class="GtkBox" id="shapeStyleSlot">
-                    <property name="name">shapeStyleSlot</property>
+                  <object class="GtkBox" id="styleBarSlot">
+                    <property name="name">styleBarSlot</property>
                     <property name="orientation">horizontal</property>
                   </object>
                 </property>
@@ -216,7 +221,7 @@
                                       <!-- toolbarLeft1 floats over the canvas as a compact card -->
                                       <object class="GtkScrolledWindow" id="floatingPalette">
                                         <property name="name">floatingPalette</property>
-                                        <property name="visible" bind-source="tbLeft1" bind-property="visible" bind-flags="sync-create"/>
+                                        <property name="visible">False</property>
                                         <property name="halign">start</property>
                                         <property name="valign">center</property>
                                         <property name="margin-start">10</property>

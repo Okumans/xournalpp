@@ -11,10 +11,11 @@
 
 #include "control/Tool.h"  // for Tool, Tool::toolSizes
 #include "control/settings/ButtonConfig.h"
-#include "control/settings/Settings.h"           // for SElement, Settings
-#include "control/shapestyle/ShapeStyleModel.h"  // for ShapeStyleEdit, matchWidthPreset
-#include "model/ShapeTypes.h"                    // for ArrowHead, clampShapeOpacity
-#include "model/StrokeStyle.h"                   // for StrokeStyle
+#include "control/settings/Settings.h"       // for SElement, Settings
+#include "control/stylebar/StyleBarModel.h"  // for StyleEdit
+#include "model/ShapeTypes.h"                // for ArrowHead, clampShapeOpacity
+#include "model/StrokeStyle.h"               // for StrokeStyle
+#include "model/Text.h"                      // for Text::withAttribute
 #include "model/TextAlignment.h"
 #include "util/Assert.h"
 #include "util/Color.h"
@@ -337,7 +338,7 @@ auto ToolHandler::getToolbarShapeHeadStyle() const -> ArrowHead { return getTool
 
 auto ToolHandler::getToolbarShapePathMode() const -> PathMode { return getTool(TOOL_SHAPE).shapePathMode; }
 
-void ToolHandler::applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edit) {
+void ToolHandler::applyShapeStyleEdit(const xoj::stylebar::StyleEdit& edit) {
     // The toolbar's Shape tool, not shapeTool(): a button tool mapped to the Shape tool may be active mid-gesture
     Tool& tool = getTool(TOOL_SHAPE);
     bool shapeSettingsChanged = false;
@@ -350,7 +351,7 @@ void ToolHandler::applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edi
         stateChangeListener->toolColorChanged();
     }
     if (edit.width && tool.thickness) {
-        if (auto size = xoj::shapestyle::matchToolSize(*edit.width, *tool.thickness)) {
+        if (auto size = xoj::stylebar::matchToolSize(*edit.width, *tool.thickness)) {
             tool.setSize(*size);
             stateChangeListener->toolSizeChanged();
         }
@@ -432,6 +433,22 @@ auto ToolHandler::getTextAlignment() const -> TextAlignment { return this->getTo
 void ToolHandler::setTextJustify(bool j) { this->getTool(TOOL_TEXT).setTextJustify(j); }
 
 auto ToolHandler::getTextJustify() const -> bool { return this->getTool(TOOL_TEXT).getTextJustify(); }
+
+auto ToolHandler::getTextDefaultBold() const -> bool { return getTool(TOOL_TEXT).textDefaultBold; }
+
+void ToolHandler::setTextDefaultBold(bool bold) { getTool(TOOL_TEXT).textDefaultBold = bold; }
+
+auto ToolHandler::getTextDefaultItalic() const -> bool { return getTool(TOOL_TEXT).textDefaultItalic; }
+
+void ToolHandler::setTextDefaultItalic(bool italic) { getTool(TOOL_TEXT).textDefaultItalic = italic; }
+
+auto ToolHandler::getTextDefaultAttributes() const -> uint32_t { return getTool(TOOL_TEXT).textDefaultAttributes; }
+
+void ToolHandler::setTextDefaultAttribute(uint32_t attribute, bool enabled) {
+    Tool& tool = getTool(TOOL_TEXT);
+    tool.textDefaultAttributes =
+            Text::withAttribute(tool.textDefaultAttributes, static_cast<Text::InlineAttribute>(attribute), enabled);
+}
 
 auto ToolHandler::getThickness() const -> double {
     Tool* tool = this->activeTool;

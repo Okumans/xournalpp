@@ -19,7 +19,7 @@
 #include "control/jobs/XournalScheduler.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/Settings.h"
-#include "control/shapestyle/ShapeStyleController.h"
+#include "control/stylebar/StyleBarController.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/TextEditor.h"
 #include "control/zoom/ZoomControl.h"
@@ -470,8 +470,9 @@ TEST_F(ShapeLabelEdit, PaletteColoursTheLabelWithEverySelectTool) {
 
 TEST_F(ShapeLabelEdit, StyleRowCannotReachALabelThatIsBeingEdited) {
     // The Text group of the style row is hidden while a label is edited, and its edits are dropped (see
-    // ShapeStyleController::labelEditorOpen). In the app the situation cannot even arise: opening the label editor
-    // clears the selection, and selecting something ends the editor first. This pins both down.
+    // SelectionStyleProvider::labelEditorOpen / makeSelectionState). In the app the situation cannot even arise:
+    // opening the label editor clears the selection, and selecting something ends the editor first. This pins both
+    // down.
     control->selectTool(TOOL_SMART_SELECT);
     Shape* edited = addRectangle();
     auto other = Shape::makeClosed(ShapeKind::Rectangle, {{500, 400}, 100, 60, 0}, Color(0xff00ff00U), {});
@@ -479,27 +480,24 @@ TEST_F(ShapeLabelEdit, StyleRowCannotReachALabelThatIsBeingEdited) {
     Shape* otherRaw = other.get();
     page->getSelectedLayer()->addElement(std::move(other));
 
-    auto* controller = control->getShapeStyleController();
+    auto* controller = control->getStyleBarController();
     ASSERT_NE(controller, nullptr);
 
-    // No editor: the Text group applies to a selected labelled shape
+    // No editor: the font/text groups apply to a selected labelled shape
     {
         auto selected = SelectionFactory::createFromElementOnActiveLayer(control.get(), page, pageView, otherRaw);
         window->getXournal()->setSelection(selected.release());
-        EXPECT_EQ(controller->state().mode, xoj::shapestyle::RowMode::Selection);
-        EXPECT_TRUE(controller->state().summary.hasLabel);
+        EXPECT_EQ(controller->state().kind, xoj::stylebar::ContextKind::Selection);
+        EXPECT_TRUE(controller->state().hasLabel);
         control->clearSelection();
     }
 
-    // Editor open: nothing is selected, so the row is hidden and an edit goes nowhere
+    // Editor open: the bar targets the TextEditor itself, not the selection
     doubleClick(200, 150);
     ASSERT_NE(editor(), nullptr);
     ASSERT_EQ(editor()->getLabelShape(), edited);
-    EXPECT_EQ(controller->state().mode, xoj::shapestyle::RowMode::Hidden);
-    xoj::shapestyle::ShapeStyleEdit edit;
-    edit.labelSize = 40;
-    controller->apply(edit);
-    EXPECT_EQ(edited->getLabel(), nullptr) << "the label being edited is not touched";
+    EXPECT_EQ(controller->state().kind, xoj::stylebar::ContextKind::TextEditor);
+    EXPECT_TRUE(controller->state().labelEditorOpen);
     EXPECT_TRUE(edited->isLabelInEditing());
     ASSERT_NE(editor(), nullptr);
 

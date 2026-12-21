@@ -1,4 +1,4 @@
-"""The shape style row under the header bar (ShapeStyleBar): it appears for selected shapes and for the Shape tool,
+"""The contextual style row under the header bar (StyleBar): it appears for selected shapes and for the Shape tool,
 edits them with one undo step per change, and leaves the pen and non-shape elements alone.
 
 The row is centred, so where a control is depends on the visible groups. The scenarios find the 1 px separators
@@ -25,8 +25,9 @@ OFFSETS: dict[str, int] = {
     "solid": 28, "dashed": 57, "dotted": 86, "sharp": 24, "round": 45,
     "path_sharp": 25, "path_curved": 50,
     "start": 85, "end": 143, "tool_head": 85,
-    "text_size": 70, "align_left": 113, "align_center": 142, "align_right": 171, "text_color": 210,
-    "text_color_linear": 120,
+    "text_size_dec": 52, "text_size": 100, "text_size_inc": 146,
+    "align_left": 21, "align_center": 50, "align_right": 79,
+    "text_color": 28, "text_color_linear": 28,
     "opacity": 100, "front": 28, "back": 58,
 }
 CONTROL_GROUP: dict[str, str] = {
@@ -36,17 +37,23 @@ CONTROL_GROUP: dict[str, str] = {
     "solid": "lineStyle", "dashed": "lineStyle", "dotted": "lineStyle", "sharp": "corners", "round": "corners",
     "path_sharp": "path", "path_curved": "path",
     "start": "heads", "end": "heads", "tool_head": "heads",
-    "text_size": "text", "align_left": "text", "align_center": "text", "align_right": "text", "text_color": "text",
-    "text_color_linear": "text",
+    "text_size_dec": "font", "text_size": "font", "text_size_inc": "font",
+    "align_left": "textAlign", "align_center": "textAlign", "align_right": "textAlign",
+    "text_color": "textColor", "text_color_linear": "textColor",
     "opacity": "opacity", "front": "order", "back": "order",
 }
 
 # The visible groups per context
 CLOSED = ("stroke", "fill", "width", "lineStyle", "corners", "opacity", "order")
 LINEAR = ("stroke", "width", "lineStyle", "path", "heads", "opacity", "order")
-CLOSED_LABELLED = ("stroke", "fill", "width", "lineStyle", "corners", "text", "opacity", "order")
-LINEAR_LABELLED = ("stroke", "width", "lineStyle", "path", "heads", "text", "opacity", "order")
-MIXED = ("stroke", "width", "lineStyle", "opacity", "order")
+CLOSED_LABELLED = ("stroke", "fill", "width", "lineStyle", "corners", "font", "textColor", "textAlign", "opacity",
+                   "order")
+LINEAR_LABELLED = ("stroke", "width", "lineStyle", "path", "heads", "font", "textColor", "opacity", "order")
+MIXED = ("stroke", "width", "lineStyle", "order")
+PEN_TOOL = ("stroke", "fill", "width", "lineStyle")
+HIGHLIGHTER_TOOL = ("stroke", "fill", "width")
+ERASER_TOOL = ("eraserMode", "width")
+STROKE_SELECTED = ("stroke", "fill", "width", "lineStyle", "order")
 TOOL_CLOSED = ("stroke", "fill", "width", "lineStyle", "corners", "opacity")
 TOOL_LINEAR = ("stroke", "width", "lineStyle", "path", "heads", "opacity")
 TOOL_PLAIN_LINE = ("stroke", "width", "lineStyle", "path", "opacity")
@@ -210,15 +217,25 @@ ARROW_PTS = [(300, 360), (500, 420)]
 @scenario("shapestyle.row_visibility", "shapestyle")
 def row_visibility(t: T) -> None:
     t.start()
-    t.check(not row_visible(t), "no row at start (pen, nothing selected)")
+    t.check(row_visible(t), "the pen shows the contextual style bar at start")
+    t.check(len(separators(t.frame())) == len(PEN_TOOL) - 1, "pen shows Stroke/Fill/Width/LineStyle groups",
+            str(separators(t.frame())))
     t.draw([(600, 100), (700, 150)], step=5)                 # a pen stroke for later
+    t.tool("highlighter")
+    t.check(row_visible(t), "the highlighter shows the row")
+    t.check(len(separators(t.frame())) == len(HIGHLIGHTER_TOOL) - 1,
+            "highlighter shows Stroke/Fill/Width groups", str(separators(t.frame())))
+    t.tool("eraser")
+    t.check(row_visible(t), "the eraser shows the row")
+    t.check(len(separators(t.frame())) == len(ERASER_TOOL) - 1,
+            "eraser shows EraserMode/Width groups", str(separators(t.frame())))
+    t.tool("text")
+    t.check(row_visible(t), "the text tool shows the row")
     draw_shape(t, "r", RECT_PTS)
     t.check(row_visible(t), "the Shape tool shows the row")
     t.snap("shape-tool")
-    t.key("p")
-    t.check(not row_visible(t), "the pen hides it")
-    relocate(t)
-    t.tool("select")                                         # Smart Select
+    t.tool("select")                                         # Smart Select (empty selection)
+    t.check(not row_visible(t), "Smart Select with nothing selected hides the row")
     relocate(t)
     click_ink(t, 400, 200)
     t.check(row_visible(t), "clicking the rectangle with the select tool shows the row")
@@ -231,7 +248,9 @@ def row_visibility(t: T) -> None:
     t.check(not row_visible(t), "clicking empty space hides it")
     relocate(t)
     click_ink(t, 650, 125)                                   # the pen stroke only
-    t.check(not row_visible(t), "a selection without shapes shows no row")
+    t.check(row_visible(t), "selecting a pen stroke shows the row")
+    t.check(len(separators(t.frame())) == len(STROKE_SELECTED) - 1,
+            "with Stroke/Fill/Width/LineStyle/Order groups", str(separators(t.frame())))
     t.key("Delete")                                          # proves the stroke was selected
     d = saved(t)
     t.check(len(d.strokes) == 0 and len(d.shapes) == 1, "the stroke was the selection (Delete removed it)",
@@ -308,16 +327,18 @@ def mixed_selection(t: T) -> None:
     t.check(row_visible(t), "a selection with shapes shows the row")
     t.snap("mixed")
     t.check(len(separators(t.frame())) == len(MIXED) - 1,
-            "only the groups every shape has: no Fill, Corners or Heads", str(separators(t.frame())))
+            "only the common groups: Stroke, Width, LineStyle, Order", str(separators(t.frame())))
     pick_swatch(t, MIXED, "stroke", "red")
     d = saved(t)
     t.check(len(d.shapes) == 2 and all(s.color.lower() == "#ff0000ff" for s in d.shapes), "both shapes turn red",
             str([s.color for s in d.shapes]))
-    t.check(len(d.strokes) == 1 and not d.strokes[0].color.lower().startswith("#ff0000"),
-            "the pen stroke keeps its colour", str([s.color for s in d.strokes]))
+    t.check(len(d.strokes) == 1 and d.strokes[0].color.lower().startswith("#ff0000"),
+            "the pen stroke turns red too", str([s.color for s in d.strokes]))
     d = undo(t)
     t.check(len(d.shapes) == 2 and all(s.color.lower() != "#ff0000ff" for s in d.shapes),
             "one Ctrl+Z restores both shapes", str([s.color for s in d.shapes]))
+    t.check(len(d.strokes) == 1 and not d.strokes[0].color.lower().startswith("#ff0000"),
+            "and restores the pen stroke colour", str([s.color for s in d.strokes]))
 
 
 @scenario("shapestyle.tool_defaults", "shapestyle")
@@ -699,17 +720,28 @@ def no_page_jump(t: T) -> None:
         y = marker_y(t)
         t.check(y is not None and abs(y - y0) <= 1, f"{what}: the marker stays at y {y0:.1f}", str(y))
 
+    t.tool("select")
+    t.check(not row_visible(t), "Smart Select with nothing selected hides the row")
+    same("hidden (Smart Select)")
     t.key("r")
     t.check(row_visible(t), "the Shape tool shows the row")
     t.snap("row-shown")
-    same("row shown")
+    same("shown (Shape)")
     x0 = 300
     t.drag([(x0, int(y0) + 60), (x0 + 200, int(y0) + 160)], step=5)
     t.park_pointer()
     t.key("p")
-    t.check(not row_visible(t), "the pen hides the row")
-    same("row hidden")
+    t.check(row_visible(t), "the pen keeps the row shown")
+    same("shown (Pen)")
+    t.tool("eraser")
+    t.check(row_visible(t), "the eraser keeps the row shown")
+    same("shown (Eraser)")
+    t.tool("text")
+    t.check(row_visible(t), "the text tool keeps the row shown")
+    same("shown (Text)")
     t.select_tool("object")
+    t.check(not row_visible(t), "Select Object with nothing selected hides the row")
+    same("hidden (Select Object)")
     t.click(x0 + 100, int(y0) + 60)
     t.settle(timeout=2, quiet=0.2)
     t.park_pointer()

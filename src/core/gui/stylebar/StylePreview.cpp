@@ -1,4 +1,4 @@
-#include "ShapeStylePreview.h"
+#include "StylePreview.h"
 
 #include <algorithm>  // for min
 #include <cmath>      // for M_PI, M_SQRT1_2
@@ -7,7 +7,7 @@
 
 #include "model/ShapeGeometry.h"  // for closedOutline, linearOutline, OutlinePath, Frame
 
-namespace xoj::shapestyle::preview {
+namespace xoj::stylebar::preview {
 namespace {
 
 constexpr double LINE_WIDTH = 1.5;
@@ -130,4 +130,14 @@ GtkWidget* newNoFill(int size) {
     return newArea(size, size, draw, nullptr);
 }
 
-}  // namespace xoj::shapestyle::preview
+GtkWidget* newHollowDot(int size) {
+    auto draw = +[](GtkDrawingArea* a, cairo_t* cr, int width, int height, gpointer) {
+        prepare(GTK_WIDGET(a), cr);
+        const double r = std::min(width, height) / 2.0 - 1.5;
+        cairo_arc(cr, width / 2.0, height / 2.0, r, 0, 2 * M_PI);
+        cairo_stroke(cr);
+    };
+    return newArea(size, size, draw, nullptr);
+}
+
+}  // namespace xoj::stylebar::preview

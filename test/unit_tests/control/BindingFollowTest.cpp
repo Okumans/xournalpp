@@ -10,7 +10,7 @@
 #include <gtest/gtest.h>
 
 #include "control/Control.h"
-#include "control/shapestyle/ShapeStyleModel.h"
+#include "control/stylebar/StyleBarModel.h"
 #include "control/tools/BindingFollower.h"
 #include "control/tools/EditSelectionContents.h"
 #include "control/tools/SelectionTransform.h"
@@ -146,8 +146,8 @@ struct Fixture {
                 break;
             }
             case Op::WidthB: {
-                xoj::shapestyle::ShapeLook before{boxB->getColor(), boxB->getStyle()};
-                xoj::shapestyle::ShapeLook after = before;
+                xoj::stylebar::ShapeLook before{boxB->getColor(), boxB->getStyle()};
+                xoj::stylebar::ShapeLook after = before;
                 after.style.width = before.style.width + 6.0;
                 boxB->setStyle(after.style);
                 auto act = std::make_unique<ShapeStyleUndoAction>(page, layer);

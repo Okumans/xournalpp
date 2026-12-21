@@ -5,7 +5,7 @@
 #include <utility>    // for move
 #include <vector>     // for vector
 
-#include "control/shapestyle/ShapeStyleModel.h"  // for fittingGroupCount
+#include "control/stylebar/StyleBarModel.h"  // for fittingGroupCount
 
 namespace {
 
@@ -24,7 +24,7 @@ struct RowData {
 
 GtkWidget* newSeparator() {
     GtkWidget* s = gtk_separator_new(GTK_ORIENTATION_VERTICAL);
-    gtk_widget_add_css_class(s, "shape-style-separator");
+    gtk_widget_add_css_class(s, "style-bar-separator");
     return s;
 }
 
@@ -107,7 +107,7 @@ static void xoj_style_row_box_size_allocate(GtkWidget* widget, int width, int he
     const bool hasMore = d->more && gtk_widget_get_visible(d->more);
     const int moreWidth = hasMore ? naturalWidth(d->more) : 0;
     const size_t shown =
-            hasMore ? xoj::shapestyle::fittingGroupCount(widths, sepWidth, moreWidth, width) : visible.size();
+            hasMore ? xoj::stylebar::fittingGroupCount(widths, sepWidth, moreWidth, width) : visible.size();
 
     const bool rtl = gtk_widget_get_direction(widget) == GTK_TEXT_DIR_RTL;
     int x = 0;

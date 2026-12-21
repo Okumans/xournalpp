@@ -20,6 +20,7 @@
 #include "control/interaction/ElementInteraction.h"  // for interactionFor, SelectionLook, ElementHandle
 #include "control/interaction/PickAt.h"              // for pickAt, HandleSet, PickLayer
 #include "control/settings/Settings.h"               // for Settings
+#include "control/stylebar/StyleBarModel.h"          // for StyleEdit, StyleApplyContext
 #include "control/tools/BindingFollower.h"           // for BindingFollower
 #include "control/tools/CursorSelectionType.h"       // for CURSOR_SELECTION_NONE
 #include "control/tools/SelectionTransform.h"        // for clampScaleForLabels
@@ -443,14 +444,34 @@ auto EditSelection::setFill(int alphaPen, int alphaHighligther, int alphaShape) 
  */
 auto EditSelection::setLineStyle(LineStyle style) -> UndoActionPtr { return this->contents->setLineStyle(style); }
 
-bool EditSelection::applyShapeStyleEdit(const xoj::shapestyle::ShapeStyleEdit& edit) {
-    UndoActionPtr action = this->contents->applyShapeStyleEdit(edit);
+bool EditSelection::applyStyleEdit(const xoj::stylebar::StyleEdit& edit, const xoj::stylebar::StyleApplyContext& ctx) {
+    UndoActionPtr action = this->contents->applyStyleEdit(edit, ctx);
     if (!action) {
         return false;
     }
     this->undo->addUndoAction(std::move(action));
     return true;
 }
+
+auto EditSelection::setTextAlignment(TextAlignment::Value alignment) -> UndoActionPtr {
+    return this->contents->setTextAlignment(alignment);
+}
+
+auto EditSelection::setTextJustify(bool justify) -> UndoActionPtr { return this->contents->setTextJustify(justify); }
+
+auto EditSelection::setTextBold(bool bold) -> UndoActionPtr { return this->contents->setTextBold(bold); }
+
+auto EditSelection::setTextItalic(bool italic) -> UndoActionPtr { return this->contents->setTextItalic(italic); }
+
+auto EditSelection::setTextInlineAttribute(Text::InlineAttribute attribute, bool enabled) -> UndoActionPtr {
+    return this->contents->setTextInlineAttribute(attribute, enabled);
+}
+
+auto EditSelection::setTextFontFamily(const std::string& family) -> UndoActionPtr {
+    return this->contents->setTextFontFamily(family);
+}
+
+auto EditSelection::setTextFontSize(double size) -> UndoActionPtr { return this->contents->setTextFontSize(size); }
 
 /**
  * Set the color of all elements, return an undo action

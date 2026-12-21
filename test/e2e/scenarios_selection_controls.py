@@ -20,6 +20,7 @@ def open_selection(t: T, page: str, hover: bool = False) -> None:
     t.page_w = 800
     doc = t.fixture(width=800, height=480, bg=f"solid:{page}ff:plain", strokes=[{**BOX, "color": "#eceff4ff" if page == DARK else "#000000ff"}])
     t.launch(doc)
+    t.select_tool("rect")
     t.park_pointer()
     frame = t.settle()
     if page == LIGHT:
@@ -29,7 +30,6 @@ def open_selection(t: T, page: str, hover: bool = False) -> None:
         cols, rows = mask.sum(axis=0), mask.sum(axis=1)
         xs, ys = (cols >= 0.5 * cols.max()).nonzero()[0], (rows >= 0.5 * rows.max()).nonzero()[0]
         t.page_rect = (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
-    t.select_tool("rect")
     t.drag([t.pt(220, 120), t.pt(520, 340)], step=10)
     t.settle(timeout=2, quiet=0.2)
     if not hover:

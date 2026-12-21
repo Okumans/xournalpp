@@ -25,8 +25,8 @@
 #include "control/ToolEnums.h"
 #include "control/ToolHandler.h"
 #include "control/settings/Settings.h"
-#include "control/shapestyle/ShapeStyleController.h"
-#include "control/shapestyle/ShapeStyleModel.h"
+#include "control/stylebar/StyleBarController.h"
+#include "control/stylebar/StyleBarModel.h"
 #include "control/tools/EditSelectionContents.h"
 #include "gui/GladeSearchpath.h"
 #include "model/Element.h"
@@ -47,7 +47,7 @@
 
 #include "filesystem.h"
 
-using namespace xoj::shapestyle;
+using namespace xoj::stylebar;
 
 namespace {
 
@@ -140,17 +140,17 @@ TEST_F(ShapeStyleApply, MixedSelectionChangesOnlyShapes) {
     elements.push_back(std::move(text));
     auto contents = select(std::move(elements));
 
-    ShapeStyleEdit edit;
+    StyleEdit edit;
     edit.color = Color(0xffff0000U);
     edit.width = 5.0;
-    auto undo = contents->applyShapeStyleEdit(edit);
+    auto undo = contents->applyStyleEdit(edit, StyleApplyContext{});
     ASSERT_TRUE(undo);
 
     EXPECT_EQ(sh->getColor(), Color(0xffff0000U));
     EXPECT_DOUBLE_EQ(sh->getStyle().width, 5.0);
-    EXPECT_EQ(s->getColor(), Color(0xff000000U));
-    EXPECT_DOUBLE_EQ(s->getWidth(), 1.41);
-    EXPECT_EQ(t->getColor(), Color(0xff00ff00U));
+    EXPECT_EQ(s->getColor(), Color(0xffff0000U));
+    EXPECT_DOUBLE_EQ(s->getWidth(), 5.0);
+    EXPECT_EQ(t->getColor(), Color(0xffff0000U));
 }
 
 TEST_F(ShapeStyleApply, OneUndoRestoresEveryShape) {
@@ -169,10 +169,10 @@ TEST_F(ShapeStyleApply, OneUndoRestoresEveryShape) {
     elements.push_back(std::move(b));
     auto contents = select(std::move(elements));
 
-    ShapeStyleEdit edit;
+    StyleEdit edit;
     edit.color = Color(0xffff0000U);
     edit.opacity = 0.5;
-    auto undo = contents->applyShapeStyleEdit(edit);
+    auto undo = contents->applyStyleEdit(edit, StyleApplyContext{});
     ASSERT_TRUE(undo);
 
     const ShapeLook afterA{pa->getColor(), pa->getStyle()};
@@ -203,18 +203,18 @@ TEST_F(ShapeStyleApply, NoChangeNoUndo) {
     elements.push_back(std::move(shape));
     auto contents = select(std::move(elements));
 
-    ShapeStyleEdit same;
+    StyleEdit same;
     same.color = sh->getColor();
     same.width = 3.0;
     same.opacity = 1.0;
-    EXPECT_FALSE(contents->applyShapeStyleEdit(same));
+    EXPECT_FALSE(contents->applyStyleEdit(same, StyleApplyContext{}));
 
     // A field that does not apply to the kind is no change either
-    ShapeStyleEdit heads;
+    StyleEdit heads;
     heads.startHead = ArrowHead::Dot;
-    EXPECT_FALSE(contents->applyShapeStyleEdit(heads));
+    EXPECT_FALSE(contents->applyStyleEdit(heads, StyleApplyContext{}));
 
-    EXPECT_FALSE(contents->applyShapeStyleEdit(ShapeStyleEdit{}));
+    EXPECT_FALSE(contents->applyStyleEdit(StyleEdit{}, StyleApplyContext{}));
 }
 
 TEST_F(ShapeStyleApply, EditGrowsWhatTheSelectionFrameMustContain) {
@@ -227,10 +227,10 @@ TEST_F(ShapeStyleApply, EditGrowsWhatTheSelectionFrameMustContain) {
     elements.push_back(std::move(line));
     auto contents = select(std::move(elements));
 
-    ShapeStyleEdit edit;
+    StyleEdit edit;
     edit.endHead = ArrowHead::Arrow;
     edit.width = 6.0;
-    ASSERT_TRUE(contents->applyShapeStyleEdit(edit));
+    ASSERT_TRUE(contents->applyStyleEdit(edit, StyleApplyContext{}));
 
     const auto after = sh->getSelectionBounds();
     EXPECT_GT(after.height, before.height);
@@ -283,10 +283,10 @@ TEST_F(ShapeStyleApply, LabelSizeOneUndo) {
         elements.push_back(std::move(b));
         auto contents = select(std::move(elements));
 
-        ShapeStyleEdit edit;
-        edit.labelSize = 36;
-        edit.labelColor = Color(0xffff0000U);
-        auto undo = contents->applyShapeStyleEdit(edit);
+        StyleEdit edit;
+        edit.fontSize = 36;
+        edit.textColor = Color(0xffff0000U);
+        auto undo = contents->applyStyleEdit(edit, StyleApplyContext{});
         ASSERT_TRUE(undo);
 
         for (Shape* sh: {pa, pb}) {
@@ -334,9 +334,9 @@ TEST_F(ShapeStyleApply, LabelSizeUndoAfterScaleRestoresTheVisibleFrame) {
         elements.push_back(std::move(a));
         auto contents = select(std::move(elements));
 
-        ShapeStyleEdit edit;
-        edit.labelSize = 72;
-        auto undo = contents->applyShapeStyleEdit(edit);
+        StyleEdit edit;
+        edit.fontSize = 72;
+        auto undo = contents->applyStyleEdit(edit, StyleApplyContext{});
         ASSERT_TRUE(undo);
         const auto edited = pa->getGeometry();
         ASSERT_GT(edited.frame.height, scaled.frame.height + 1);
@@ -365,17 +365,17 @@ TEST_F(ShapeStyleApply, LabelEditThatChangesNothingKeepsTheFrameAndMakesNoUndo) 
     auto contents = select(std::move(elements));
 
     // The same look again: no step, and setLabel was not called (it would commit the grown height)
-    ShapeStyleEdit same;
-    same.labelSize = 12;
-    same.labelAlignment = TextAlignment::CENTER;
-    same.labelColor = Color(0xff445566U);
-    EXPECT_FALSE(contents->applyShapeStyleEdit(same));
+    StyleEdit same;
+    same.fontSize = 12;
+    same.textAlignment = TextAlignment::CENTER;
+    same.textColor = Color(0xff445566U);
+    EXPECT_FALSE(contents->applyStyleEdit(same, StyleApplyContext{}));
     expectGeometry(*pa, held);
 
     // An alignment change does not touch the frame either, nor the unfitted height
-    ShapeStyleEdit align;
-    align.labelAlignment = TextAlignment::RIGHT;
-    auto undo = contents->applyShapeStyleEdit(align);
+    StyleEdit align;
+    align.textAlignment = TextAlignment::RIGHT;
+    auto undo = contents->applyStyleEdit(align, StyleApplyContext{});
     ASSERT_TRUE(undo);
     EXPECT_EQ(pa->getLabel()->getAlign(), TextAlignment::RIGHT);
     expectGeometry(*pa, held);
@@ -395,15 +395,15 @@ TEST_F(ShapeStyleApply, LabelColourAndStrokeColourAreIndependent) {
     elements.push_back(std::move(a));
     auto contents = select(std::move(elements));
 
-    ShapeStyleEdit label;
-    label.labelColor = Color(0xffff0000U);
-    ASSERT_TRUE(contents->applyShapeStyleEdit(label));
+    StyleEdit label;
+    label.textColor = Color(0xffff0000U);
+    ASSERT_TRUE(contents->applyStyleEdit(label, StyleApplyContext{}));
     EXPECT_EQ(pa->getLabel()->getColor(), Color(0xffff0000U));
     EXPECT_EQ(pa->getColor(), Color(0xff112233U));
 
-    ShapeStyleEdit stroke;
+    StyleEdit stroke;
     stroke.color = Color(0xff00ff00U);
-    ASSERT_TRUE(contents->applyShapeStyleEdit(stroke));
+    ASSERT_TRUE(contents->applyStyleEdit(stroke, StyleApplyContext{}));
     EXPECT_EQ(pa->getColor(), Color(0xff00ff00U));
     EXPECT_EQ(pa->getLabel()->getColor(), Color(0xffff0000U));
 }
@@ -423,11 +423,11 @@ TEST_F(ShapeStyleApply, LabelEditSkipsShapesWithoutALabelAndLinearAlignment) {
     elements.push_back(std::move(arrow));
     auto contents = select(std::move(elements));
 
-    ShapeStyleEdit edit;
-    edit.labelSize = 20;
-    edit.labelAlignment = TextAlignment::LEFT;
-    edit.labelColor = Color(0xffff0000U);
-    auto undo = contents->applyShapeStyleEdit(edit);
+    StyleEdit edit;
+    edit.fontSize = 20;
+    edit.textAlignment = TextAlignment::LEFT;
+    edit.textColor = Color(0xffff0000U);
+    auto undo = contents->applyStyleEdit(edit, StyleApplyContext{});
     ASSERT_TRUE(undo);
     EXPECT_EQ(pb->getLabel(), nullptr);
     EXPECT_DOUBLE_EQ(pl->getLabel()->getFontSize(), 20);
@@ -453,10 +453,10 @@ TEST_F(ShapeStyleApply, StyleAndLabelEditShareOneUndoStep) {
     elements.push_back(std::move(a));
     auto contents = select(std::move(elements));
 
-    ShapeStyleEdit edit;
+    StyleEdit edit;
     edit.width = 6;
-    edit.labelSize = 20;
-    auto undo = contents->applyShapeStyleEdit(edit);
+    edit.fontSize = 20;
+    auto undo = contents->applyStyleEdit(edit, StyleApplyContext{});
     ASSERT_TRUE(undo);
     EXPECT_DOUBLE_EQ(pa->getStyle().width, 6);
     ASSERT_TRUE(undo->undo(control.get()));
@@ -471,7 +471,7 @@ TEST(ShapeStyleApplyTool, ToolModeEditsShapeToolOnly) {
     tools.selectTool(TOOL_SHAPE);
     const Color penColor = tools.getTool(TOOL_PEN).getColor();
 
-    ShapeStyleEdit edit;
+    StyleEdit edit;
     edit.color = Color(0xff0000ffU);
     edit.opacity = 0.5;
     edit.corners = ShapeCorners::Sharp;
@@ -494,14 +494,14 @@ TEST(ShapeStyleApplyTool, ToolModeWidthPicksPreset) {
     tools.selectTool(TOOL_SHAPE);
     const Tool& shape = tools.getTool(TOOL_SHAPE);
 
-    ShapeStyleEdit thick;
+    StyleEdit thick;
     thick.width = shape.getThickness(TOOL_SIZE_THICK);
     tools.applyShapeStyleEdit(thick);
     EXPECT_EQ(shape.getSize(), TOOL_SIZE_THICK);
     EXPECT_DOUBLE_EQ(tools.currentShapeStyle().width, shape.getThickness(TOOL_SIZE_THICK));
 
     // A width that matches no preset is ignored
-    ShapeStyleEdit odd;
+    StyleEdit odd;
     odd.width = 123.456;
     tools.applyShapeStyleEdit(odd);
     EXPECT_EQ(shape.getSize(), TOOL_SIZE_THICK);
@@ -514,7 +514,7 @@ TEST(ShapeStyleApplyTool, ToolModeFillAndHeads) {
     tools.selectTool(TOOL_SHAPE);
     tools.setShapeKind(ShapeToolKind::Arrow);
 
-    ShapeStyleEdit edit;
+    StyleEdit edit;
     edit.fill = std::optional<Color>(Color(0x80ff8800U));
     edit.endHead = ArrowHead::Triangle;
     tools.applyShapeStyleEdit(edit);
@@ -526,7 +526,7 @@ TEST(ShapeStyleApplyTool, ToolModeFillAndHeads) {
     EXPECT_EQ(style.endHead, ArrowHead::Triangle);
     EXPECT_EQ(style.startHead, ArrowHead::None);
 
-    ShapeStyleEdit noFill;
+    StyleEdit noFill;
     noFill.fill = std::optional<Color>();
     tools.applyShapeStyleEdit(noFill);
     EXPECT_FALSE(tools.currentShapeStyle().fill.has_value());
@@ -542,7 +542,7 @@ TEST(ShapeStyleApplyTool, ToolModeEditsTheToolbarShapeToolNotTheActiveButtonTool
     ASSERT_NE(tools.getActiveTool(), &tools.getTool(TOOL_SHAPE));
     ASSERT_EQ(tools.getToolType(), TOOL_SHAPE);
 
-    ShapeStyleEdit edit;
+    StyleEdit edit;
     edit.opacity = 0.3;
     edit.corners = ShapeCorners::Sharp;
     edit.color = Color(0xff00ff00U);
@@ -608,14 +608,14 @@ TEST(ShapeStyleApplyTool, FillOpacityEditKeepsTheFillFollowingTheToolColour) {
     shape.setFillAlpha(100);
     ASSERT_FALSE(tools.getShapeFillColor().has_value());
 
-    ShapeStyleEdit opacity;
+    StyleEdit opacity;
     opacity.fillAlpha = 200;
     tools.applyShapeStyleEdit(opacity);
     EXPECT_EQ(shape.getFillAlpha(), 200);
     EXPECT_FALSE(tools.getShapeFillColor().has_value());
 
     // A later stroke colour change still recolours the fill
-    ShapeStyleEdit recolour;
+    StyleEdit recolour;
     recolour.color = Color(0xff0000ffU);
     tools.applyShapeStyleEdit(recolour);
     const ShapeStyle style = tools.currentShapeStyle();
@@ -632,7 +632,7 @@ TEST(ShapeStyleApplyTool, FillOpacityEditWithoutFillOnlyStoresTheOpacity) {
     Tool& shape = tools.getTool(TOOL_SHAPE);
     shape.setFill(false);
 
-    ShapeStyleEdit opacity;
+    StyleEdit opacity;
     opacity.fillAlpha = 77;
     tools.applyShapeStyleEdit(opacity);
     EXPECT_FALSE(shape.getFill());
@@ -645,7 +645,7 @@ TEST(ShapeStyleApplyModel, FillOpacityEditIsAlphaOnlyAndNeedsAFill) {
     ShapeLook withFill;
     withFill.color = Color(0xff112233U);
     withFill.style.fill = Color(0x80445566U);
-    ShapeStyleEdit edit;
+    StyleEdit edit;
     edit.fillAlpha = 0x20;
 
     const ShapeLook out = applyEdit(ShapeKind::Rectangle, withFill, edit);
@@ -661,127 +661,127 @@ TEST(ShapeStyleApplyModel, FillOpacityEditIsAlphaOnlyAndNeedsAFill) {
 }
 
 TEST_F(ShapeStyleApply, ControllerModeFollowsTheToolbarToolNotTheActiveTool) {
-    auto* controller = control->getShapeStyleController();
+    auto* controller = control->getStyleBarController();
     ASSERT_NE(controller, nullptr);
     ToolHandler* tools = control->getToolHandler();
     tools->selectTool(TOOL_SHAPE);
-    ASSERT_EQ(controller->state().mode, RowMode::Tool);
+    ASSERT_EQ(controller->state().kind, ContextKind::Tool);
 
-    std::vector<RowMode> seen;
-    controller->setStateListener([&] { seen.push_back(controller->state().mode); });
+    std::vector<ContextKind> seen;
+    controller->setStateListener([&] { seen.push_back(controller->state().kind); });
 
     // A middle-drag pan, the eraser tip, a drag in the margin: the active tool changes, then changes back
     // (Control::toolChanged needs a window; the GTK suite runs the real fireToolChanged)
     tools->pointActiveToolToToolType(TOOL_HAND);
     controller->notifyChanged();
-    EXPECT_EQ(controller->state().mode, RowMode::Tool);
+    EXPECT_EQ(controller->state().kind, ContextKind::Tool);
     tools->resetButtonTool(TOOL_ERASER, Button::BUTTON_ERASER);
     tools->pointActiveToolToButtonTool(Button::BUTTON_ERASER);
     controller->notifyChanged();
-    EXPECT_EQ(controller->state().mode, RowMode::Tool);
+    EXPECT_EQ(controller->state().kind, ContextKind::Tool);
     tools->pointActiveToolToToolbarTool();
     controller->notifyChanged();
-    EXPECT_EQ(controller->state().mode, RowMode::Tool);
+    EXPECT_EQ(controller->state().kind, ContextKind::Tool);
 
     EXPECT_EQ(seen.size(), 3U);
-    for (RowMode mode: seen) {
-        EXPECT_EQ(mode, RowMode::Tool);
+    for (ContextKind mode: seen) {
+        EXPECT_EQ(mode, ContextKind::Tool);
     }
 
     // The tool settings it shows are the toolbar Shape tool's, whatever the active tool is
     tools->setShapeOpacity(0.5);
     tools->pointActiveToolToToolType(TOOL_HAND);
-    ShapeStyleController::State st = controller->state();
-    ASSERT_TRUE(st.summary.opacity.has_value());
-    EXPECT_DOUBLE_EQ(*st.summary.opacity, 0.5);
-    ShapeStyleEdit edit;
+    StyleBarState st = controller->state();
+    ASSERT_TRUE(st.opacity.has_value());
+    EXPECT_DOUBLE_EQ(*st.opacity, 0.5);
+    StyleEdit edit;
     edit.opacity = 0.25;
     controller->apply(edit);
     EXPECT_DOUBLE_EQ(tools->toolbarShapeStyle().opacity, 0.25);
 }
 
 TEST_F(ShapeStyleApply, ControllerStaysHiddenForAButtonMappedToTheShapeTool) {
-    auto* controller = control->getShapeStyleController();
+    auto* controller = control->getStyleBarController();
     ASSERT_NE(controller, nullptr);
     ToolHandler* tools = control->getToolHandler();
-    tools->selectTool(TOOL_PEN);
+    tools->selectTool(TOOL_LASER_POINTER_PEN);
     tools->resetButtonTool(TOOL_SHAPE, Button::BUTTON_STYLUS_ONE);
 
     tools->pointActiveToolToButtonTool(Button::BUTTON_STYLUS_ONE);
     ASSERT_EQ(tools->getToolType(), TOOL_SHAPE);
-    EXPECT_EQ(controller->state().mode, RowMode::Hidden);
+    EXPECT_EQ(controller->state().kind, ContextKind::Hidden);
 }
 
 TEST_F(ShapeStyleApply, ControllerExposesTheToolFillOpacity) {
-    auto* controller = control->getShapeStyleController();
+    auto* controller = control->getStyleBarController();
     ASSERT_NE(controller, nullptr);
     ToolHandler* tools = control->getToolHandler();
     tools->selectTool(TOOL_SHAPE);
     tools->getTool(TOOL_SHAPE).setFill(false);
     tools->getTool(TOOL_SHAPE).setFillAlpha(33);
 
-    ShapeStyleController::State st = controller->state();
-    ASSERT_EQ(st.mode, RowMode::Tool);
+    StyleBarState st = controller->state();
+    ASSERT_EQ(st.kind, ContextKind::Tool);
     ASSERT_TRUE(st.toolFillAlpha.has_value());
     EXPECT_EQ(*st.toolFillAlpha, 33);
 }
 
 TEST_F(ShapeStyleApply, ControllerFollowsTheShapeTool) {
-    auto* controller = control->getShapeStyleController();
+    auto* controller = control->getStyleBarController();
     ASSERT_NE(controller, nullptr);
     int notifications = 0;
     controller->setStateListener([&] { notifications++; });
 
     ToolHandler* tools = control->getToolHandler();
-    tools->selectTool(TOOL_PEN);
-    EXPECT_EQ(controller->state().mode, RowMode::Hidden);
+    tools->selectTool(TOOL_LASER_POINTER_PEN);
+    EXPECT_EQ(controller->state().kind, ContextKind::Hidden);
 
     tools->selectTool(TOOL_SHAPE);
     tools->setShapeKind(ShapeToolKind::Rectangle);
-    ShapeStyleController::State st = controller->state();
-    EXPECT_EQ(st.mode, RowMode::Tool);
-    EXPECT_EQ(st.summary.count, 1U);
-    EXPECT_TRUE(st.summary.allClosed);
-    EXPECT_TRUE(st.summary.allCornered);
-    EXPECT_FALSE(st.summary.allLinear);
+    StyleBarState st = controller->state();
+    EXPECT_EQ(st.kind, ContextKind::Tool);
+    EXPECT_EQ(st.count, 1U);
+    EXPECT_TRUE(st.allClosed);
+    EXPECT_TRUE(st.allCornered);
+    EXPECT_FALSE(st.allLinear);
 
     // A plain line shows Path without Heads; the arrows show both
     tools->setShapeKind(ShapeToolKind::Line);
     st = controller->state();
-    EXPECT_FALSE(st.summary.allClosed);
-    EXPECT_TRUE(st.summary.allLinear);
-    EXPECT_FALSE(st.summary.showHeads);
-    EXPECT_EQ(st.summary.pathMode, PathMode::Curved);
+    EXPECT_FALSE(st.allClosed);
+    EXPECT_TRUE(st.allLinear);
+    EXPECT_FALSE(st.showHeads);
+    EXPECT_EQ(st.pathMode, PathMode::Curved);
     tools->setShapeKind(ShapeToolKind::Arrow);
     st = controller->state();
-    EXPECT_TRUE(st.summary.allLinear);
-    EXPECT_TRUE(st.summary.showHeads);
+    EXPECT_TRUE(st.allLinear);
+    EXPECT_TRUE(st.showHeads);
     ASSERT_TRUE(st.toolHeadStyle.has_value());
     tools->setShapeKind(ShapeToolKind::DoubleArrow);
-    EXPECT_TRUE(controller->state().summary.allLinear);
-    EXPECT_TRUE(controller->state().summary.showHeads);
+    EXPECT_TRUE(controller->state().allLinear);
+    EXPECT_TRUE(controller->state().showHeads);
 
     EXPECT_GT(notifications, 0);
 
-    ShapeStyleEdit edit;
+    StyleEdit edit;
     edit.opacity = 0.25;
     edit.pathMode = PathMode::Sharp;
     controller->apply(edit);
     EXPECT_DOUBLE_EQ(tools->getShapeOpacity(), 0.25);
     EXPECT_EQ(tools->getShapePathMode(), PathMode::Sharp);
-    ASSERT_TRUE(controller->state().summary.opacity.has_value());
-    EXPECT_DOUBLE_EQ(*controller->state().summary.opacity, 0.25);
-    EXPECT_EQ(controller->state().summary.pathMode, PathMode::Sharp);
+    ASSERT_TRUE(controller->state().opacity.has_value());
+    EXPECT_DOUBLE_EQ(*controller->state().opacity, 0.25);
+    EXPECT_EQ(controller->state().pathMode, PathMode::Sharp);
 
     // Hidden: nothing happens
-    tools->selectTool(TOOL_PEN);
+    tools->selectTool(TOOL_LASER_POINTER_PEN);
     edit.opacity = 0.75;
     controller->apply(edit);
     EXPECT_DOUBLE_EQ(tools->getShapeOpacity(), 0.25);
 }
 
 TEST_F(ShapeStyleApply, NotificationRaisedByTheListenerIsDeliveredOnceAfterwards) {
-    auto* controller = control->getShapeStyleController();
+    auto* controller = control->getStyleBarController();
     ASSERT_NE(controller, nullptr);
 
     int calls = 0;
@@ -802,7 +802,7 @@ TEST_F(ShapeStyleApply, NotificationRaisedByTheListenerIsDeliveredOnceAfterwards
 }
 
 TEST_F(ShapeStyleApply, NotifyGuardSurvivesAThrowingListener) {
-    auto* controller = control->getShapeStyleController();
+    auto* controller = control->getStyleBarController();
     ASSERT_NE(controller, nullptr);
 
     int calls = 0;

@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * The container of the shape style row: lays out the groups that fit, the rest moves into the "⋯" menu
+ * The container of the contextual style bar: lays out the groups that fit, the rest moves into the "⋯" menu
  *
  * @license GNU GPLv2 or later
  */
@@ -26,7 +26,7 @@ G_END_DECLS
  * end.
  *
  * - The groups the context hides (gtk_widget_set_visible) take no space.
- * - Of the others, the first ones that fit the allocated width are shown (xoj::shapestyle::fittingGroupCount); the rest
+ * - Of the others, the first ones that fit the allocated width are shown (xoj::stylebar::fittingGroupCount); the rest
  *   are hidden with gtk_widget_set_child_visible, which does not queue a resize. The "more" button is shown only then.
  * - The minimum width is the "more" button's: the row never forces the window wider. The natural width shows every
  *   group.

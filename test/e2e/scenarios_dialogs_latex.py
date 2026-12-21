@@ -82,6 +82,7 @@ def latex_insert(t: T) -> None:
 @scenario("dialogs.latex_escape_cancels", "dialogs")
 def latex_escape(t: T) -> None:
     t.start()
+    t.key("m")
     t.park_pointer()
     page = t.settle()
     open_dialog(t)
@@ -197,6 +198,7 @@ def latex_external_escape(t: T) -> None:
     script = write_editor_script(t, "slow-editor.sh", 'sleep 30')
     t.start(settings={"latexSettings.useExternalEditor": "true",
                       "latexSettings.externalEditorCmd": str(script)})
+    t.key("m")
     t.park_pointer()
     page = t.settle()
     open_dialog(t)
