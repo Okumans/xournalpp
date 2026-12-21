@@ -123,6 +123,9 @@ void UndoRedoHandler::undo() {
         XojMsgBox::showErrorToUser(control->getGtkWindow(), msg);
     }
 
+    if (this->postActionHook) {
+        this->postActionHook(undoAction.getPages());
+    }
     fireUpdateUndoRedoButtons(undoAction.getPages());
 
     printContents();
@@ -147,6 +150,9 @@ void UndoRedoHandler::redo() {
         XojMsgBox::showErrorToUser(control->getGtkWindow(), msg);
     }
 
+    if (this->postActionHook) {
+        this->postActionHook(redoAction.getPages());
+    }
     fireUpdateUndoRedoButtons(redoAction.getPages());
 
     printContents();
@@ -184,6 +190,9 @@ void UndoRedoHandler::addUndoAction(UndoActionPtr action) {
         stack.head->id = 0;
     }
 
+    if (this->postActionHook) {
+        this->postActionHook(a.getPages());
+    }
     fireUpdateUndoRedoButtons(a.getPages());
 
     printContents();
@@ -226,6 +235,8 @@ void UndoRedoHandler::fireUpdateUndoRedoButtons(const std::vector<PageRef>& page
 }
 
 void UndoRedoHandler::addUndoRedoListener(UndoRedoListener* listener) { this->listener.emplace_back(listener); }
+
+void UndoRedoHandler::setPostActionHook(PostActionHook hook) { this->postActionHook = std::move(hook); }
 
 auto UndoRedoHandler::currentUndoActionId() const -> uint64_t {
     if (stack.head == stack.start) {

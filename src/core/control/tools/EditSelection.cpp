@@ -20,6 +20,7 @@
 #include "control/interaction/ElementInteraction.h"  // for interactionFor, SelectionLook, ElementHandle
 #include "control/interaction/PickAt.h"              // for pickAt, HandleSet, PickLayer
 #include "control/settings/Settings.h"               // for Settings
+#include "control/tools/BindingFollower.h"           // for BindingFollower
 #include "control/tools/CursorSelectionType.h"       // for CURSOR_SELECTION_NONE
 #include "control/tools/SelectionTransform.h"        // for clampScaleForLabels
 #include "control/tools/SnapToGridInputHandler.h"    // for SnapToGridInputHan...
@@ -36,7 +37,7 @@
 #include "model/LineStyle.h"                      // for LineStyle
 #include "model/Point.h"                          // for Point
 #include "model/Shape.h"                          // for Shape
-#include "model/ShapeBinding.h"                   // for ElementBindingTargets, dropDormant
+#include "model/ShapeBinding.h"                   // for rerouteBindings, LayerBindingTargets
 #include "model/ShapeIds.h"                       // for remapIds
 #include "model/XojPage.h"                        // for XojPage
 #include "undo/ArrangeUndoAction.h"               // for ArrangeUndoAction
@@ -273,6 +274,7 @@ EditSelection::EditSelection(Control* ctrl, const PageRef& page, Layer* layer, X
 }
 
 EditSelection::~EditSelection() {
+    this->follower.reset();
     this->cancelHandleDrag();  // before the elements go back to the layer
     this->edgePanHandler.cancel();
     finalizeSelection();
@@ -325,6 +327,8 @@ void EditSelection::finalizeSelection() {
             destinationLayer->insertElement(std::move(e), index);
         }
     }
+    elementsRange = elementsRange.unite(
+            xoj::shape::rerouteBindings(*destinationLayer, xoj::shape::LayerBindingTargets(*destinationLayer)));
     doc->unlock();
 
     if (auto* xv = this->view->getXournal()) {
@@ -564,6 +568,7 @@ void EditSelection::mouseUp(xoj::interaction::DragModifiers mods) {
 
     this->mouseDownType = CURSOR_SELECTION_NONE;
     this->pressedHandle.reset();
+    this->follower.reset();
 
     const bool wasEdgePanning = this->isEdgePanning();
     this->setEdgePan(false);
@@ -594,6 +599,15 @@ void EditSelection::mouseDown(CursorSelectionType type, double x, double y) {
             this->mouseDownType = CURSOR_SELECTION_NONE;
             this->view->getXournal()->getCursor()->setMouseSelectionType(CURSOR_SELECTION_NONE);
             return;
+        }
+    } else if (type != CURSOR_SELECTION_NONE && this->sourceLayer && this->contents) {
+        auto* doc = this->view->getXournal()->getControl()->getDocument();
+        auto selectedView = this->getElementsView();
+        std::vector<const Element*> selectedPtrs(selectedView.begin(), selectedView.end());
+        std::shared_lock lock(*doc);
+        auto bf = std::make_unique<BindingFollower>(*this->sourceLayer, selectedPtrs);
+        if (!bf->empty()) {
+            this->follower = std::move(bf);
         }
     }
     this->moveStart = {this->snappedBounds.x, this->snappedBounds.y};
@@ -789,6 +803,12 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift
             translateToView(v);
         }
     }
+
+    if (this->mouseDownType != CURSOR_SELECTION_HANDLE && this->follower) {
+        if (this->view->getPage() == this->sourcePage) {
+            this->updateBindingFollower();
+        }
+    }
 }
 
 bool EditSelection::onModifierKeyEvent(const KeyEvent& event, bool pressed) {
@@ -925,6 +945,13 @@ void EditSelection::translateToView(XojPageView* v) {
     this->lastMousePos.y += diff.y / zoom;
 
     this->view = v;
+    if (this->follower) {
+        if (this->view->getPage() != this->sourcePage) {
+            this->restoreBindingFollower();
+        } else {
+            this->updateBindingFollower();
+        }
+    }
     if (auto* xv = this->view->getXournal()) {
         xv->syncMediaAnimations();
     }
@@ -988,6 +1015,7 @@ auto EditSelection::getPressedHandle() const -> const std::optional<xoj::interac
 bool EditSelection::hasHandleDrag() const { return this->handleDrag != nullptr; }
 
 bool EditSelection::cancelHandleDrag() {
+    this->follower.reset();
     if (!this->handleDrag) {
         return false;
     }
@@ -1185,6 +1213,9 @@ void EditSelection::moveSelection(double dx, double dy, bool addMoveUndo, bool r
         if (this->getSelectionLook() == xoj::interaction::SelectionLook::Handles) {
             this->bake();
         }
+        if (!this->follower) {
+            this->syncBindingFollowersNow();
+        }
     }
 
     if (repaint) {
@@ -1238,7 +1269,72 @@ bool EditSelection::scaleSelection(double factor) {
     if (this->getSelectionLook() == xoj::interaction::SelectionLook::Handles) {
         this->bake();
     }
+    if (!this->follower) {
+        this->syncBindingFollowersNow();
+    }
     return true;
+}
+
+void EditSelection::updateBindingFollower() {
+    if (!this->follower || this->follower->empty()) {
+        return;
+    }
+    auto* doc = this->view->getXournal()->getControl()->getDocument();
+    Range changed;
+    {
+        std::unique_lock<Document> lock(*doc);
+        changed = this->follower->update(this->transform());
+    }
+    if (changed.isValid()) {
+        if (XojPageView* srcView = this->getSourceView()) {
+            srcView->rerenderRange(changed);
+        } else if (this->sourcePage) {
+            this->sourcePage->fireRangeChanged(changed);
+        }
+    }
+}
+
+void EditSelection::restoreBindingFollower() {
+    if (!this->follower || this->follower->empty()) {
+        return;
+    }
+    auto* doc = this->view->getXournal()->getControl()->getDocument();
+    Range changed;
+    {
+        std::unique_lock<Document> lock(*doc);
+        changed = this->follower->restore();
+    }
+    if (changed.isValid()) {
+        if (XojPageView* srcView = this->getSourceView()) {
+            srcView->rerenderRange(changed);
+        } else if (this->sourcePage) {
+            this->sourcePage->fireRangeChanged(changed);
+        }
+    }
+}
+
+void EditSelection::syncBindingFollowersNow() {
+    if (!this->sourceLayer || !this->contents || !this->view || this->view->getPage() != this->sourcePage) {
+        return;
+    }
+    auto* doc = this->view->getXournal()->getControl()->getDocument();
+    auto selectedView = this->getElementsView();
+    std::vector<const Element*> selectedPtrs(selectedView.begin(), selectedView.end());
+    Range changed;
+    {
+        std::unique_lock<Document> lock(*doc);
+        BindingFollower temp(*this->sourceLayer, selectedPtrs);
+        if (!temp.empty()) {
+            changed = temp.update(this->transform());
+        }
+    }
+    if (changed.isValid()) {
+        if (XojPageView* srcView = this->getSourceView()) {
+            srcView->rerenderRange(changed);
+        } else if (this->sourcePage) {
+            this->sourcePage->fireRangeChanged(changed);
+        }
+    }
 }
 
 void EditSelection::setEdgePan(bool pan) {

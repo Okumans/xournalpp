@@ -41,6 +41,8 @@
 #include "SelectionTransform.h"      // for SelectionTransform
 #include "SnapToGridInputHandler.h"  // for SnapToGridInputHandler
 
+class BindingFollower;
+
 class UndoRedoHandler;
 class Layer;
 class XojPageView;
@@ -438,6 +440,15 @@ private:
     /// Collects all closed shapes with a label in this selection (for resize clamping).
     auto labelledClosedShapes() const -> std::vector<const Shape*>;
 
+    /// Updates followers bound to selected closed shapes against the current transform.
+    void updateBindingFollower();
+
+    /// Restores followers to their press-time points (when the selection leaves the source page).
+    void restoreBindingFollower();
+
+    /// Collects followers for a one-shot keyboard move/scale when no mouse drag follower is active.
+    void syncBindingFollowersNow();
+
     /**
      * Set edge panning signal.
      */
@@ -489,6 +500,8 @@ private:  // DATA
     /// The running drag of that handle. Owned by the selection, and gone with the gesture: finished on the release,
     /// cancelled (element put back) whenever the selection lets go of its element before that.
     std::unique_ptr<xoj::interaction::HandleDrag> handleDrag;
+    /// Bound linear shapes on sourceLayer that follow this selection live during a move/scale/rotate gesture.
+    std::unique_ptr<BindingFollower> follower;
     double relMousePosX{};
     double relMousePosY{};
     double relMousePosRotX{};

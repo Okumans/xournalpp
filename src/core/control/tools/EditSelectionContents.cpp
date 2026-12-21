@@ -1,6 +1,7 @@
 #include "EditSelectionContents.h"
 
 #include <algorithm>   // for min, max, transform
+#include <array>       // for array
 #include <cmath>       // for abs, isnan
 #include <cstdint>     // for uint8_t
 #include <functional>  // for function
@@ -9,6 +10,7 @@
 #include <memory>      // for make_unique, __shar...
 #include <optional>    // for nullopt
 #include <unordered_map>
+#include <unordered_set>  // for unordered_set
 #include <utility>
 
 #include <glib.h>  // for g_idle_add, g_sourc...
@@ -39,6 +41,7 @@
 #include "undo/MoveUndoAction.h"                  // for MoveUndoAction
 #include "undo/RotateUndoAction.h"                // for RotateUndoAction
 #include "undo/ScaleUndoAction.h"                 // for ScaleUndoAction
+#include "undo/ShapeBindingUndoAction.h"          // for ShapeBindingUndoAction
 #include "undo/ShapeLabelUndoAction.h"            // for ShapeLabelUndoAction
 #include "undo/ShapeStyleUndoAction.h"            // for ShapeStyleUndoAction
 #include "undo/SizeUndoAction.h"                  // for SizeUndoAction
@@ -542,11 +545,12 @@ void EditSelectionContents::updateContent(Rectangle<double> bounds, Rectangle<do
     bool scale = (snappedBounds.width != this->lastSnappedBounds.width ||
                   snappedBounds.height != this->lastSnappedBounds.height);
 
+    std::vector<UndoActionPtr> primaryActions;
     if (type == CURSOR_SELECTION_MOVE && move) {
-        undo->addUndoAction(std::make_unique<MoveUndoAction>(this->sourceLayer, this->sourcePage, this->selected, mx,
-                                                             my, layer, targetPage));
+        primaryActions.push_back(std::make_unique<MoveUndoAction>(this->sourceLayer, this->sourcePage, this->selected,
+                                                                  mx, my, layer, targetPage));
     } else if (type == CURSOR_SELECTION_ROTATE && rotate) {
-        undo->addUndoAction(std::make_unique<RotateUndoAction>(
+        primaryActions.push_back(std::make_unique<RotateUndoAction>(
                 this->sourcePage, &this->selected, snappedBounds.x + snappedBounds.width / 2,
                 snappedBounds.y + snappedBounds.height / 2, rotation - this->lastRotation));
         this->rotation = 0;             // reset rotation for next usage
@@ -590,8 +594,59 @@ void EditSelectionContents::updateContent(Rectangle<double> bounds, Rectangle<do
         cairo_matrix_translate(&rotMatrix, -cx, -cy);
         cairo_matrix_transform_point(&rotMatrix, &px, &py);
 
-        undo->addUndoAction(std::make_unique<ScaleUndoAction>(this->sourcePage, &this->selected, px, py, fx, fy,
-                                                              this->lastRotation, restoreLineWidth));
+        primaryActions.push_back(std::make_unique<ScaleUndoAction>(this->sourcePage, &this->selected, px, py, fx, fy,
+                                                                   this->lastRotation, restoreLineWidth));
+    }
+
+    if (!primaryActions.empty()) {
+        // Release rule (b): moving, scaling, or rotating a linear shape unbinds any end attached to a shape outside
+        // the selection. Arrows selected together with their target stay bound and move rigidly.
+        std::unordered_set<ShapeId> selectedTargetIds;
+        for (const Element* e: this->selected) {
+            if (e && e->getType() == ELEMENT_SHAPE) {
+                const auto* s = static_cast<const Shape*>(e);
+                if (s->isClosed() && s->getStyle().opacity > 0.0 && s->getId() != 0) {
+                    selectedTargetIds.insert(s->getId());
+                }
+            }
+        }
+        auto bindingUndo =
+                std::make_unique<ShapeBindingUndoAction>(targetPage ? targetPage : this->sourcePage, std::string());
+        for (Element* e: this->selected) {
+            if (!e || e->getType() != ELEMENT_SHAPE) {
+                continue;
+            }
+            auto* s = static_cast<Shape*>(e);
+            if (s->isClosed()) {
+                continue;
+            }
+            const ShapeBinding beforeStart = s->getBinding(ShapeEnd::Start);
+            const ShapeBinding beforeEnd = s->getBinding(ShapeEnd::End);
+            const bool unbindStart = beforeStart.target != 0 && !selectedTargetIds.contains(beforeStart.target);
+            const bool unbindEnd = beforeEnd.target != 0 && !selectedTargetIds.contains(beforeEnd.target);
+            if (!unbindStart && !unbindEnd) {
+                continue;
+            }
+            const ShapeBinding afterStart = unbindStart ? ShapeBinding{} : beforeStart;
+            const ShapeBinding afterEnd = unbindEnd ? ShapeBinding{} : beforeEnd;
+            s->setBinding(ShapeEnd::Start, afterStart);
+            s->setBinding(ShapeEnd::End, afterEnd);
+            bindingUndo->add(s, {beforeStart, beforeEnd}, {afterStart, afterEnd});
+        }
+
+        if (!bindingUndo->empty()) {
+            auto group = std::make_unique<GroupUndoAction>();
+            // Primary action(s) first so GroupUndoAction::getText() preserves Move/Scale/Rotate.
+            for (auto& act: primaryActions) {
+                group->addAction(std::move(act));
+            }
+            group->addAction(std::move(bindingUndo));
+            undo->addUndoAction(std::move(group));
+        } else {
+            for (auto& act: primaryActions) {
+                undo->addUndoAction(std::move(act));
+            }
+        }
     }
 
     this->lastBounds = bounds;

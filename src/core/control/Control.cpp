@@ -92,6 +92,7 @@
 #include "model/PageType.h"                             // for Page...
 #include "model/Setsquare.h"                            // for Sets...
 #include "model/Shape.h"                                // for Shape
+#include "model/ShapeBinding.h"                         // for rerouteBindings, LayerBindingTargets
 #include "model/ShapeIds.h"                             // for remapIds
 #include "model/Stroke.h"                               // for Stroke
 #include "model/StrokeStyle.h"                          // for Stro...
@@ -163,6 +164,33 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
     this->shapeStyleController = std::make_unique<xoj::shapestyle::ShapeStyleController>(this);
     this->undoRedo = new UndoRedoHandler(this);
     this->undoRedo->addUndoRedoListener(this);
+    this->undoRedo->setPostActionHook([this](const std::vector<PageRef>& pages) {
+        if (!this->doc) {
+            return;
+        }
+        for (const PageRef& page: pages) {
+            if (!page) {
+                continue;
+            }
+            Range changed;
+            {
+                std::unique_lock<Document> lock(*this->doc);
+                if (this->doc->indexOf(page) == npos) {
+                    continue;
+                }
+                for (Layer* layer: page->getLayers()) {
+                    if (!layer) {
+                        continue;
+                    }
+                    const xoj::shape::LayerBindingTargets targets(*layer);
+                    changed = changed.unite(xoj::shape::rerouteBindings(*layer, targets));
+                }
+            }
+            if (changed.isValid()) {
+                page->fireRangeChanged(changed);
+            }
+        }
+    });
     this->isBlocking = false;
 
     this->gladeSearchPath = gladeSearchPath;
