@@ -772,3 +772,33 @@ TEST(ShapeFileFormat, LoadsBoundFixtureShapes) {
     EXPECT_EQ(shapes[9]->getBinding(ShapeEnd::End).target, 0xa3U);
     EXPECT_EQ(shapes[9]->getPoints()[0], P(400, 400));
 }
+
+TEST(ShapeFileFormat, OpacityZeroTargetNotSavedOrLoaded) {
+    // Save: binding to an opacity-0 closed shape is treated as dormant and omitted from the XML
+    ShapeStyle hiddenStyle;
+    hiddenStyle.opacity = 0.0;
+    auto hidden = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 40, 20, 0}, Color(0x000000U), hiddenStyle);
+    auto arrow = Shape::makeLinear(ShapeKind::Arrow, {{300, 300}, {400, 400}}, Color(0x000000U), ShapeStyle{});
+    arrow->setBinding(ShapeEnd::Start, {hidden->getId()});
+    std::vector<std::unique_ptr<Shape>> shapes;
+    shapes.push_back(std::move(hidden));
+    shapes.push_back(std::move(arrow));
+    auto doc = makeDoc(std::move(shapes));
+    SaveHandler saver;
+    auto path = tmpFile("shapes-binding-opacity0.xopp");
+    saver.prepareSave(doc.get(), path);
+    saver.saveTo(path);
+    const std::string xml = readGzFile(path);
+    EXPECT_EQ(xml.find(" start=\""), std::string::npos) << xml;
+
+    // Load: binding referencing an opacity-0 closed shape is dropped and keeps its stored point
+    auto loaded = load(writeXml(
+            "shapes-binding-opacity0-load.xopp",
+            R"(<shape id="a5" kind="rectangle" color="#000000ff" width="2" opacity="0" x="100" y="100" w="40" h="20" angle="0"/>)"
+            R"(<shape id="b6" kind="arrow" color="#000000ff" width="1" heads="none arrow" start="a5"><points>300 300 400 400</points></shape>)"));
+    ASSERT_TRUE(loaded);
+    auto got = shapesOf(*loaded);
+    ASSERT_EQ(got.size(), 2U);
+    EXPECT_EQ(got[1]->getBinding(ShapeEnd::Start).target, 0U);
+    EXPECT_EQ(got[1]->getPoints()[0], P(300, 300));
+}

@@ -14,7 +14,6 @@
 #include <gtest/gtest.h>
 
 #include "control/ToolEnums.h"
-#include "control/interaction/BindCandidate.h"
 #include "control/interaction/ElementInteraction.h"
 #include "control/interaction/PickAt.h"
 #include "model/Element.h"
@@ -278,4 +277,32 @@ TEST(PickAt, BindNearestOutlineNestedShapes) {
     const std::vector<PickLayer> nonBindable{layerOf({line.get(), stroke.get(), text.get()})};
     EXPECT_FALSE(pickAt(nonBindable, 100, 100, bindZoom1));
     EXPECT_FALSE(pickAt(nonBindable, 95, 95, bindZoom1));
+}
+
+TEST(PickAt, BindOpaqueOcclusionAndTopmostTieBreak) {
+    ShapeStyle opaqueStyle;
+    opaqueStyle.width = 0.0;
+    opaqueStyle.fill = Color(0xff00ff00U);
+    opaqueStyle.opacity = 1.0;
+
+    ShapeStyle hollowStyle;
+    hollowStyle.width = 0.0;
+
+    // Small hollow box behind a larger opaque box: opaque front shape occludes the box behind it
+    auto smallBack = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 40, 40, 0}, Color(0xff000000U), hollowStyle);
+    auto bigOpaqueFront =
+            Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 120, 100, 0}, Color(0xff000000U), opaqueStyle);
+    const HitContext bindZoom1{1.0, TOOL_NONE, HitPurpose::Bind};
+    const std::vector<PickLayer> occluded{layerOf({smallBack.get(), bigOpaqueFront.get()})};
+    EXPECT_EQ(pickAt(occluded, 100, 100, bindZoom1).element, bigOpaqueFront.get());
+
+    // Equal-distance tie-break: topmost box wins
+    auto back = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 60, 0}, Color(0xff000000U), hollowStyle);
+    auto front = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 60, 0}, Color(0xff000000U), hollowStyle);
+    const std::vector<PickLayer> tied{layerOf({back.get(), front.get()})};
+    EXPECT_EQ(pickAt(tied, 100, 100, bindZoom1).element, front.get());
+
+    // Strict boundary: exactly at BIND_SNAP_PX (10 pt at zoom 1) misses
+    const std::vector<PickLayer> justBack{layerOf({back.get()})};
+    EXPECT_FALSE(pickAt(justBack, 140, 100, bindZoom1));
 }

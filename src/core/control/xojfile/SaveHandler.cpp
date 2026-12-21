@@ -339,8 +339,11 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
 
     this->layerShapeTargets.clear();
     for (const auto& e: l->getElementsView()) {
-        if (e->getType() == ELEMENT_SHAPE && dynamic_cast<const Shape*>(e)->isClosed()) {
-            this->layerShapeTargets.insert(dynamic_cast<const Shape*>(e)->getId());
+        if (e->getType() == ELEMENT_SHAPE) {
+            const auto* s = dynamic_cast<const Shape*>(e);
+            if (s->isClosed() && s->getStyle().opacity > 0.0 && s->getId() != 0) {
+                this->layerShapeTargets.insert(s->getId());
+            }
         }
     }
 

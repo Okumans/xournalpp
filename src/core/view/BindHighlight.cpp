@@ -1,9 +1,10 @@
 #include "BindHighlight.h"
 
-#include <algorithm>  // for clamp
-#include <cmath>      // for abs, hypot
+#include <algorithm>  // for clamp, max
+#include <cmath>      // for hypot
 #include <cstddef>    // for size_t
 #include <numbers>    // for pi
+#include <vector>     // for vector
 
 #include "model/Shape.h"         // for Shape
 #include "model/ShapeBinding.h"  // for BINDING_GAP
@@ -34,7 +35,17 @@ double signedArea(const std::vector<P>& pts) {
 xoj::shape::OutlinePath expandOutline(const xoj::shape::OutlinePath& src, double gap) {
     xoj::shape::OutlinePath out;
     out.closed = true;
-    const auto& pts = src.pts;
+    // Skip duplicate consecutive vertices (including last->first) so every edge has a valid unit normal
+    std::vector<P> pts;
+    pts.reserve(src.pts.size());
+    for (const P& p: src.pts) {
+        if (pts.empty() || std::hypot(p.x - pts.back().x, p.y - pts.back().y) >= 1e-12) {
+            pts.push_back(p);
+        }
+    }
+    while (pts.size() >= 2 && std::hypot(pts.back().x - pts.front().x, pts.back().y - pts.front().y) < 1e-12) {
+        pts.pop_back();
+    }
     const std::size_t n = pts.size();
     if (n < 3) {
         return out;
@@ -46,9 +57,6 @@ xoj::shape::OutlinePath expandOutline(const xoj::shape::OutlinePath& src, double
     auto edgeNormal = [&](std::size_t i) -> P {
         const P e = pts[(i + 1) % n] - pts[i];
         const double len = std::hypot(e.x, e.y);
-        if (len < 1e-12) {
-            return {0.0, 0.0};
-        }
         return {orient * e.y / len, -orient * e.x / len};
     };
 

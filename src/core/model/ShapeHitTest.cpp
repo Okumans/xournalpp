@@ -50,7 +50,7 @@ xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom, x
         const ShapeStyle& style = s.getStyle();
         const double d = std::max(distanceToOutline(paths, p) - style.width / 2.0, 0.0);
         const bool inside = containsPoint(paths[0], p);
-        if (!inside && d > bindTol) {
+        if (!inside && d >= bindTol) {
             return Hit::none();
         }
         // Distance to outline even when inside, so the inner of two nested shapes wins.

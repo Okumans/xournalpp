@@ -13,8 +13,6 @@
 #include "model/ShapeTypes.h"  // for ShapeId
 #include "util/Point.h"        // for Point
 
-#include "HitResult.h"  // for BIND_SNAP_PX
-
 class Layer;
 class Shape;
 

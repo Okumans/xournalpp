@@ -15,7 +15,6 @@
 #include <string>         // for string
 #include <string_view>    // for string_view
 #include <unordered_map>  // for unordered_map
-#include <unordered_set>  // for unordered_set
 #include <utility>        // for move, forward, exchange
 #include <vector>         // for vector
 
@@ -302,15 +301,11 @@ void LoadHandler::addLayer(const std::optional<std::string_view>& name) {
 }
 
 /// Resolves the bindings of the linear shapes of a layer that has just been read. The file only holds ids: a binding to
-/// an id that is not a closed shape of this layer is dropped and its end keeps the stored point. Then the bound ends
-/// are derived from their targets (the stored points are the last derived values, so this normally changes nothing).
+/// an id that is not a bindable closed shape (opacity > 0) of this layer is dropped and its end keeps the stored point.
+/// Then the bound ends are derived from their targets (the stored points are the last derived values, so this normally
+/// changes nothing).
 static void resolveShapeBindings(Layer& layer) {
-    std::unordered_set<ShapeId> closedIds;
-    for (const ElementPtr& e: layer.getElements()) {
-        if (e->getType() == ELEMENT_SHAPE && static_cast<const Shape*>(e.get())->isClosed()) {
-            closedIds.insert(static_cast<const Shape*>(e.get())->getId());
-        }
-    }
+    const xoj::shape::LayerBindingTargets targets(layer);
     bool any = false;
     for (const ElementPtr& e: layer.getElements()) {
         if (e->getType() != ELEMENT_SHAPE || static_cast<const Shape*>(e.get())->isClosed()) {
@@ -322,7 +317,7 @@ static void resolveShapeBindings(Layer& layer) {
             if (target == 0) {
                 continue;
             }
-            if (closedIds.contains(target)) {
+            if (targets.find(target)) {
                 any = true;
             } else {
                 g_warning("LoadHandler: Ignoring a shape binding to a missing shape");
@@ -331,7 +326,7 @@ static void resolveShapeBindings(Layer& layer) {
         }
     }
     if (any) {
-        xoj::shape::rerouteBindings(layer, xoj::shape::LayerBindingTargets(layer));
+        xoj::shape::rerouteBindings(layer, targets);
     }
 }
 

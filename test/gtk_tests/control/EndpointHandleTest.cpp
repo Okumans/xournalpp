@@ -818,3 +818,107 @@ TEST_F(EndpointHandle, DragAwayUnbinds) {
     EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
     expectPoint(arrow->getPoints()[1], boundEnd, "undo restores binding and point");
 }
+
+TEST_F(EndpointHandle, CtrlSuppressesBindingAndUnbindsDuringDrag) {
+    control->selectTool(TOOL_SMART_SELECT);
+    auto [arrow, box] = addBoundArrow();
+    const P boundEnd = xoj::shape::boundPoint(*box, {100, 300});
+    arrow->setPoints({{100, 300}, boundEnd});
+    ASSERT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
+    select(arrow);
+
+    // Drag inside the box while holding Ctrl: suppresses binding and unbinds on release
+    pressAndDrag(boundEnd, {400, 300});
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
+    selection()->mouseUp({.ctrl = true});
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
+    expectPoint(arrow->getPoints()[1], {400, 300}, "free end placed inside box when Ctrl held");
+
+    // Undo rebinds and restores the old bound point
+    UndoRedoController::undo(control.get());
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
+    expectPoint(arrow->getPoints()[1], boundEnd, "undo restores binding after Ctrl unbind");
+}
+
+TEST_F(EndpointHandle, OppositeEndReAimsWhenDraggingBoundArrow) {
+    control->selectTool(TOOL_SMART_SELECT);
+    auto [arrow, box] = addBoundArrow();
+    const P startPt{100, 300};
+    const P boundEnd = xoj::shape::boundPoint(*box, startPt);
+    arrow->setPoints({startPt, boundEnd});
+    select(arrow);
+
+    // Drag the free start end vertically: the bound end must re-aim towards the new start point
+    const P newStart{400, 100};
+    drag(startPt, newStart);
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
+    const P expectedEnd = xoj::shape::boundPoint(*box, newStart);
+    expectPoint(arrow->getPoints()[0], newStart, "start moved");
+    expectPoint(arrow->getPoints()[1], expectedEnd, "bound end re-aimed towards new start");
+
+    UndoRedoController::undo(control.get());
+    expectPoint(arrow->getPoints()[0], startPt, "undo restores start");
+    expectPoint(arrow->getPoints()[1], boundEnd, "undo restores original bound end");
+}
+
+TEST_F(EndpointHandle, DropBoundEndBackOnSameTargetStaysBound) {
+    control->selectTool(TOOL_SMART_SELECT);
+    auto [arrow, box] = addBoundArrow();
+    const P boundEnd = xoj::shape::boundPoint(*box, {100, 300});
+    arrow->setPoints({{100, 300}, boundEnd});
+    select(arrow);
+
+    // Drag onto the same target box (different interior point)
+    drag(boundEnd, {410, 310});
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
+    expectPoint(arrow->getPoints()[1], boundEnd, "same landing point on same target");
+}
+
+TEST_F(EndpointHandle, LessThanAPixelClickRestoresBindingAndNoUndo) {
+    control->selectTool(TOOL_SMART_SELECT);
+    auto [arrow, box] = addBoundArrow();
+    const P boundEnd = xoj::shape::boundPoint(*box, {100, 300});
+    arrow->setPoints({{100, 300}, boundEnd});
+    select(arrow);
+
+    // Tiny move (< 1 px) even with Ctrl held restores the exact bound state and pushes no undo step
+    pressAndDrag(boundEnd, {boundEnd.x + 0.3, boundEnd.y + 0.2});
+    selection()->mouseUp({.ctrl = true});
+    EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
+    expectPoint(arrow->getPoints()[1], boundEnd, "restored exactly");
+}
+
+TEST_F(EndpointHandle, DragOntoShapeCancelRestoresUnbound) {
+    control->selectTool(TOOL_SMART_SELECT);
+    Shape* box = addRectangle();
+    Shape* arrow = addLine(ShapeKind::Arrow, {100, 300}, {250, 300});
+    ASSERT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
+    select(arrow);
+
+    pressAndDrag({250, 300}, {400, 300});
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
+    ASSERT_TRUE(window->getXournal()->onKeyPressEvent(KeyEvent{GDK_KEY_Escape, GdkModifierType(0), nullptr}));
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
+    expectPoint(arrow->getPoints()[1], {250, 300}, "cancel restores unbound point");
+    EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
+}
+
+TEST_F(EndpointHandle, ShiftSnapWithBoundOppositeEndSnapsAboutTargetCentre) {
+    control->selectTool(TOOL_SMART_SELECT);
+    // Box centred at (400, 300), 80 x 60
+    auto [arrow, box] = addBoundArrow();
+    const P startPt{100, 300};
+    const P boundEnd = xoj::shape::boundPoint(*box, startPt);
+    arrow->setPoints({startPt, boundEnd});
+    select(arrow);
+
+    // Drag the free start end with Shift held to an off-grid angle
+    pressAndDrag(startPt, {200, 120}, /*shift=*/true);
+    selection()->mouseUp({.shift = true});
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
+    const auto& p0 = arrow->getPoints()[0];
+    const auto& p1 = arrow->getPoints()[1];
+    const double step = std::atan2(p0.y - p1.y, p0.x - p1.x) / (std::numbers::pi / 12.0);
+    EXPECT_NEAR(step, std::round(step), 1e-6) << "final arrow angle must be a true 15° multiple";
+}

@@ -108,7 +108,8 @@ private:
     double zoom = 1.0;
     bool repositioning = false;
     bool cancelled = false;
-    /// True when Ctrl was held at press, suppressing binding for the start end of a linear shape
+    /// Latched at press: suppresses binding for the start end even if Ctrl is released before the drag ends.
+    /// Pressing without Ctrl and holding Ctrl later suppresses only the end being placed.
     bool startBindSuppressed = false;
 
     std::unique_ptr<Shape> shape;

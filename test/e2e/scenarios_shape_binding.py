@@ -1,8 +1,6 @@
 """Live shapes, phase 4 task 4: arrows and lines bind to closed shapes while drawing and while dragging an end."""
 import math
 
-import numpy as np
-
 from e2elib import Doc, Pt, ShapeItem, T, frame_diff, region, scenario
 from scenarios_shapes import fmt, saved_doc, shape_tool, to_smart_select
 
@@ -52,12 +50,12 @@ def bind_while_drawing(t: T) -> None:
     mid = t.frame()
     t.check(frame_diff(before, mid) > 100, "preview and binding highlight shown mid-drag")
 
-    # Verify tinted highlight outline appears around box B (just outside its top edge)
+    # Verify a highlight outline appears just outside box B's top edge regardless of accent colour
     b_top_x, b_top_y = t.pt(box_b.x, box_b.y - box_b.h / 2)
-    strip = region(mid, b_top_x - 20, b_top_y - 12, b_top_x + 20, b_top_y + 2).astype(int)
-    tinted = np.asarray((strip[..., 2] - strip[..., 0] > 15) & (strip[..., 0] > 120))
-    t.check(int(tinted.sum()) > 10, "binding highlight tint drawn around target outline",
-            f"tinted={int(tinted.sum())}")
+    before_strip = region(before, b_top_x - 20, b_top_y - 12, b_top_x + 20, b_top_y + 2)
+    mid_strip = region(mid, b_top_x - 20, b_top_y - 12, b_top_x + 20, b_top_y + 2)
+    changed = frame_diff(before_strip, mid_strip)
+    t.check(changed > 10, "binding highlight outline drawn around target", f"changed={changed}")
 
     t.up()
     t.settle(timeout=2, quiet=0.2)
@@ -97,8 +95,16 @@ def bind_endpoint_drag(t: T) -> None:
     arrow2 = find_linear(t, saved_doc(t), "arrow")
     if arrow2 is None or len(arrow2.pts) != 2:
         return
+    t.check(not arrow2.attrs.get("start"), "start stays unbound after endpoint drag", str(arrow2.attrs))
     t.check(arrow2.attrs.get("end") == box_b.id, "end bound after endpoint drag",
             f"end={arrow2.attrs.get('end')} expected={box_b.id}")
+    # Box B has rounded corners (r = min(w, h) * 0.25): check the landing point lies outside the rounded corner
+    ex, ey = arrow2.pts[1]
+    r = min(box_b.w, box_b.h) * 0.25
+    dx = max(abs(ex - box_b.x) - (box_b.w / 2 - r), 0.0)
+    dy = max(abs(ey - box_b.y) - (box_b.h / 2 - r), 0.0)
+    t.check(math.hypot(dx, dy) > r, "bound end lands outside box B",
+            f"pts={arrow2.pts} box_b=({box_b.x},{box_b.y},{box_b.w},{box_b.h}) dist={math.hypot(dx, dy):.2f} r={r:.2f}")
 
     # Undo unbinds and restores old free end
     t.combo("ctrl+z")

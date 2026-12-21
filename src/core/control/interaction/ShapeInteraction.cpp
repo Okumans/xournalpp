@@ -162,11 +162,12 @@ private:
             covered = covered.unite(highlight->bounds(zoom));
         } else {
             highlight.reset();
-            // Grid snapping applies only when unbound; Shift snaps the angle about the anchor
+            // Grid snapping applies only when unbound; Shift snaps the angle about the bound target's centre (when
+            // the opposite end is bound) or the opposite point
             const Point snapped = snapping.snap(Point(last.x, last.y), Point(anchor.x, anchor.y), false);
             xoj::util::Point<double> end{snapped.x, snapped.y};
             if (mods.shift) {
-                end = snapAngleAbout(anchor, end);
+                end = snapAngleAbout(adjacent, end);
             }
             pts[index] = end;
             if (otherShape) {

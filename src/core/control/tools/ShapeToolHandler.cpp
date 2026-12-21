@@ -169,19 +169,19 @@ void ShapeToolHandler::update(Modifiers mods) {
         P startPt;
         P endPt;
         if (startCand && endCand) {
-            const P startCentre = startCand->target->getFrame().centre;
             const P endCentre = endCand->target->getFrame().centre;
             startPt = xoj::shape::boundPoint(*startCand->target, endCentre, {1, 0});
-            endPt = xoj::shape::boundPoint(*endCand->target, startCentre, {-1, 0});
+            endPt = endCand->landing;
         } else if (startCand) {
-            // Grid snapping applies only to the unbound end
+            const P startCentre = startCand->target->getFrame().centre;
+            // Grid snapping applies only to the unbound end; Shift snaps about the bound target's centre so the
+            // resulting arrow angle is a true 15° multiple
             drag.current = toUtil(snappingHandler.snap(this->currPoint, this->startPoint, false));
-            const auto ends = xoj::shape::placeLinear({drag.press, drag.current, drag.shift, false, false});
-            endPt = ends[1];
+            endPt = drag.shift ? xoj::shape::snapAngleAbout(startCentre, drag.current) : drag.current;
             startPt = xoj::shape::boundPoint(*startCand->target, endPt);
         } else if (endCand) {
             startPt = toUtil(this->startPoint);
-            endPt = xoj::shape::boundPoint(*endCand->target, startPt, {-1, 0});
+            endPt = endCand->landing;
         } else {
             drag.current = toUtil(snappingHandler.snap(this->currPoint, this->startPoint, false));
             const auto ends = xoj::shape::placeLinear(drag);
@@ -241,8 +241,7 @@ auto ShapeToolHandler::isLargeEnough() const -> bool {
         const auto& f = this->shape->getFrame();
         return f.width >= MIN_SHAPE_SIZE || f.height >= MIN_SHAPE_SIZE;
     }
-    const auto& pts = this->shape->getPoints();
-    return pts.front().distance(pts.back()) >= MIN_SHAPE_SIZE;
+    return this->rawStartPoint.lineLengthTo(this->currPoint) >= MIN_SHAPE_SIZE;
 }
 
 void ShapeToolHandler::onButtonReleaseEvent(const PositionInputData& pos, double zoom) {

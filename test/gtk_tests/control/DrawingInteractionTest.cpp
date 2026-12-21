@@ -44,6 +44,7 @@
 #include "gui/widgets/XournalWidget.h"
 #include "model/Document.h"
 #include "model/Shape.h"
+#include "model/ShapeBinding.h"
 #include "model/Stroke.h"
 #include "model/Text.h"
 #include "model/XojPage.h"
@@ -499,6 +500,156 @@ TEST_F(DrawingInteractionTest, clickWithTheShapeToolInsertsNothing) {
     shape.onButtonReleaseEvent(pos(100.2, 100.2), 1);
     EXPECT_TRUE(page->getSelectedLayer()->getElementsView().size() == 0);
     EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
+}
+
+TEST_F(DrawingInteractionTest, shapeToolArrowBindsBothEnds) {
+    ShapeStyle style;
+    style.width = 2.0;
+    auto boxAOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    auto boxBOwned = Shape::makeClosed(ShapeKind::Rectangle, {{300, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    const Shape* boxA = boxAOwned.get();
+    const Shape* boxB = boxBOwned.get();
+    page->getSelectedLayer()->addElement(std::move(boxAOwned));
+    page->getSelectedLayer()->addElement(std::move(boxBOwned));
+
+    auto shape = shapeTool(ShapeToolKind::Arrow);
+    shape.onButtonPressEvent(pos(100, 100), 1);
+    shape.onMotionNotifyEvent(pos(200, 100), 1);
+    shape.onMotionNotifyEvent(pos(265, 100), 1);  // 5 px left of box B's left edge
+    ASSERT_NE(shape.getPreview(), nullptr);
+    EXPECT_EQ(shape.getBindHighlights().size(), 2U);
+    shape.onButtonReleaseEvent(pos(265, 100), 1);
+
+    const auto elems = page->getSelectedLayer()->getElementsView();
+    ASSERT_EQ(elems.size(), 3U);
+    const auto* arrow = dynamic_cast<const Shape*>(elems.back());
+    ASSERT_NE(arrow, nullptr);
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::Start).target, boxA->getId());
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, boxB->getId());
+    EXPECT_NEAR(arrow->getPoints()[0].x, 130.0 + xoj::shape::BINDING_GAP + style.width / 2.0, 1e-6);
+    EXPECT_NEAR(arrow->getPoints()[0].y, 100.0, 1e-6);
+    EXPECT_NEAR(arrow->getPoints()[1].x, 270.0 - xoj::shape::BINDING_GAP - style.width / 2.0, 1e-6);
+    EXPECT_NEAR(arrow->getPoints()[1].y, 100.0, 1e-6);
+}
+
+TEST_F(DrawingInteractionTest, shapeToolCtrlSuppressesBinding) {
+    ShapeStyle style;
+    style.width = 2.0;
+    auto boxAOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    auto boxBOwned = Shape::makeClosed(ShapeKind::Rectangle, {{300, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    const Shape* boxA = boxAOwned.get();
+    const Shape* boxB = boxBOwned.get();
+    page->getSelectedLayer()->addElement(std::move(boxAOwned));
+    page->getSelectedLayer()->addElement(std::move(boxBOwned));
+
+    // Ctrl held throughout suppresses both ends
+    {
+        auto shape = shapeTool(ShapeToolKind::Arrow);
+        shape.onButtonPressEvent(pos(100, 100, GDK_CONTROL_MASK), 1);
+        shape.onMotionNotifyEvent(pos(300, 100, GDK_CONTROL_MASK), 1);
+        shape.onButtonReleaseEvent(pos(300, 100, GDK_CONTROL_MASK), 1);
+        const auto* arrow = dynamic_cast<const Shape*>(page->getSelectedLayer()->getElementsView().back());
+        ASSERT_NE(arrow, nullptr);
+        EXPECT_EQ(arrow->getBinding(ShapeEnd::Start).target, 0U);
+        EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
+    }
+
+    // Pressing without Ctrl and holding Ctrl at release suppresses only the end being placed
+    {
+        auto shape = shapeTool(ShapeToolKind::Arrow);
+        shape.onButtonPressEvent(pos(100, 100), 1);
+        shape.onMotionNotifyEvent(pos(300, 100), 1);
+        shape.onButtonReleaseEvent(pos(300, 100, GDK_CONTROL_MASK), 1);
+        const auto* arrow = dynamic_cast<const Shape*>(page->getSelectedLayer()->getElementsView().back());
+        ASSERT_NE(arrow, nullptr);
+        EXPECT_EQ(arrow->getBinding(ShapeEnd::Start).target, boxA->getId());
+        EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
+    }
+
+    // Pressing with Ctrl latches suppression for the start end even if Ctrl is released before the end
+    {
+        auto shape = shapeTool(ShapeToolKind::Arrow);
+        shape.onButtonPressEvent(pos(100, 100, GDK_CONTROL_MASK), 1);
+        shape.onMotionNotifyEvent(pos(300, 100), 1);
+        shape.onButtonReleaseEvent(pos(300, 100), 1);
+        const auto* arrow = dynamic_cast<const Shape*>(page->getSelectedLayer()->getElementsView().back());
+        ASSERT_NE(arrow, nullptr);
+        EXPECT_EQ(arrow->getBinding(ShapeEnd::Start).target, 0U);
+        EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, boxB->getId());
+    }
+}
+
+TEST_F(DrawingInteractionTest, shapeToolSameTargetTwiceBindsOnce) {
+    ShapeStyle style;
+    style.width = 2.0;
+    auto boxOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    const Shape* box = boxOwned.get();
+    page->getSelectedLayer()->addElement(std::move(boxOwned));
+
+    auto shape = shapeTool(ShapeToolKind::Arrow);
+    shape.onButtonPressEvent(pos(85, 95), 1);
+    shape.onMotionNotifyEvent(pos(120, 110), 1);
+    shape.onButtonReleaseEvent(pos(120, 110), 1);
+
+    const auto elems = page->getSelectedLayer()->getElementsView();
+    ASSERT_EQ(elems.size(), 2U);
+    const auto* arrow = dynamic_cast<const Shape*>(elems.back());
+    ASSERT_NE(arrow, nullptr);
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::Start).target, box->getId());
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
+}
+
+TEST_F(DrawingInteractionTest, shapeToolTinyDragInsideClosedShapeInsertsNothing) {
+    ShapeStyle style;
+    style.width = 2.0;
+    page->getSelectedLayer()->addElement(
+            Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style));
+
+    // Tiny drag (< MIN_SHAPE_SIZE) inside a closed shape must not insert a backwards arrow
+    {
+        auto shape = shapeTool(ShapeToolKind::Arrow);
+        shape.onButtonPressEvent(pos(100, 100), 1);
+        shape.onMotionNotifyEvent(pos(100.3, 100.2), 1);
+        shape.onButtonReleaseEvent(pos(100.3, 100.2), 1);
+        EXPECT_EQ(page->getSelectedLayer()->getElementsView().size(), 1U);
+        EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
+    }
+
+    // Stationary click + Shift key tap inside a closed shape must not insert a backwards arrow
+    {
+        auto shape = shapeTool(ShapeToolKind::Arrow);
+        shape.onButtonPressEvent(pos(100, 100), 1);
+        shape.onKeyPressEvent(key(GDK_KEY_Shift_L));
+        shape.onKeyReleaseEvent(key(GDK_KEY_Shift_L, GDK_SHIFT_MASK));
+        shape.onButtonReleaseEvent(pos(100, 100), 1);
+        EXPECT_EQ(page->getSelectedLayer()->getElementsView().size(), 1U);
+        EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
+    }
+}
+
+TEST_F(DrawingInteractionTest, shapeToolShiftSnapWithBoundStartSnapsAboutTargetCentre) {
+    ShapeStyle style;
+    style.width = 2.0;
+    auto boxOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    const Shape* box = boxOwned.get();
+    page->getSelectedLayer()->addElement(std::move(boxOwned));
+
+    // Press off-centre inside box (75, 115), drag with Shift to (250, 140)
+    auto shape = shapeTool(ShapeToolKind::Arrow);
+    shape.onButtonPressEvent(pos(75, 115), 1);
+    shape.onMotionNotifyEvent(pos(250, 140, GDK_SHIFT_MASK), 1);
+    shape.onButtonReleaseEvent(pos(250, 140, GDK_SHIFT_MASK), 1);
+
+    const auto elems = page->getSelectedLayer()->getElementsView();
+    ASSERT_EQ(elems.size(), 2U);
+    const auto* arrow = dynamic_cast<const Shape*>(elems.back());
+    ASSERT_NE(arrow, nullptr);
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::Start).target, box->getId());
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
+    const auto& p0 = arrow->getPoints()[0];
+    const auto& p1 = arrow->getPoints()[1];
+    const double step = std::atan2(p1.y - p0.y, p1.x - p0.x) / (std::numbers::pi / 12.0);
+    EXPECT_NEAR(step, std::round(step), 1e-6) << "final arrow angle must be a true 15° multiple";
 }
 
 TEST_F(DrawingInteractionTest, shiftClickConnectsAtTheSelectedWidthAndSupportsUndo) {

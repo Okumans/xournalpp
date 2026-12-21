@@ -223,19 +223,25 @@ auto fitFrame(const std::array<P, 4>& c) -> Frame {
     return f;
 }
 
+double distanceToOutline(const OutlinePath& path, P p) {
+    double best = std::numeric_limits<double>::infinity();
+    const size_t n = path.pts.size();
+    if (n == 1) {
+        best = std::min(best, p.distance(path.pts[0]));
+    }
+    for (size_t i = 1; i < n; ++i) {
+        best = std::min(best, distanceToSegment(p, path.pts[i - 1], path.pts[i]));
+    }
+    if (path.closed && n > 2) {
+        best = std::min(best, distanceToSegment(p, path.pts[n - 1], path.pts[0]));
+    }
+    return best;
+}
+
 double distanceToOutline(const std::vector<OutlinePath>& paths, P p) {
     double best = std::numeric_limits<double>::infinity();
     for (const OutlinePath& path: paths) {
-        const size_t n = path.pts.size();
-        if (n == 1) {
-            best = std::min(best, p.distance(path.pts[0]));
-        }
-        for (size_t i = 1; i < n; ++i) {
-            best = std::min(best, distanceToSegment(p, path.pts[i - 1], path.pts[i]));
-        }
-        if (path.closed && n > 2) {
-            best = std::min(best, distanceToSegment(p, path.pts[n - 1], path.pts[0]));
-        }
+        best = std::min(best, distanceToOutline(path, p));
     }
     return best;
 }

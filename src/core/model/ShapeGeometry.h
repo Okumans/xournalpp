@@ -44,6 +44,7 @@ auto frameCorners(const Frame& frame) -> std::array<P, 4>;
 /// Inverse of frameCorners. Skew is dropped.
 auto fitFrame(const std::array<P, 4>& corners) -> Frame;
 
+double distanceToOutline(const OutlinePath& path, P p);
 double distanceToOutline(const std::vector<OutlinePath>& paths, P p);
 /// Even-odd rule
 bool containsPoint(const OutlinePath& closedPath, P p);

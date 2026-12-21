@@ -85,8 +85,7 @@ P boundPoint(const Shape& target, P from, P fallbackDir) {
     // along a ray that leaves it, so bisection finds the point; for a ray that meets a straight edge at an angle
     // this is further than `want` along the ray, which keeps the gap the same all round.
     const double want = BINDING_GAP + target.getStyle().width / 2.0;
-    const std::vector<OutlinePath> paths{path};
-    const auto gapAt = [&](double t) { return distanceToOutline(paths, crossing + u * t); };
+    const auto gapAt = [&](double t) { return distanceToOutline(path, crossing + u * t); };
     double lo = 0, hi = want;
     for (int i = 0; i < 64 && gapAt(hi) < want; ++i) {
         lo = hi;
