@@ -28,6 +28,7 @@
 #include "model/Layer.h"             // for Layer
 #include "model/Shape.h"             // for Shape
 #include "model/ShapeLabelLayout.h"  // for sameLabel
+#include "model/ShapeBinding.h"
 #include "model/Text.h"              // for Text
 #include "model/TextAlignment.h"     // for TextAlignment
 #include "model/XojPage.h"           // for XojPage
@@ -2244,9 +2245,13 @@ void TextEditor::finalizeEdition() {
         auto [orig, _] = targetLayer->removeElement(this->originalTextElement);
         auto ptr = this->textElement.get();
         targetLayer->addElement(std::move(this->textElement));
+        Range rerouted = xoj::shape::rerouteBindings(*targetLayer, xoj::shape::LayerBindingTargets(*targetLayer));
         doc->unlock();
 
         this->page->fireElementChanged(ptr);
+        if (rerouted.isValid()) {
+            this->page->fireRangeChanged(rerouted);
+        }
 
         if (orig) [[likely]] {
             xoj_assert(orig.get() == this->originalTextElement);

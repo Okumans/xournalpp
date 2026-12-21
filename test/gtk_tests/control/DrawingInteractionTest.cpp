@@ -513,7 +513,8 @@ TEST_F(DrawingInteractionTest, shapeToolArrowBindsBothEnds) {
     page->getSelectedLayer()->addElement(std::move(boxBOwned));
 
     auto shape = shapeTool(ShapeToolKind::Arrow);
-    shape.onButtonPressEvent(pos(100, 100), 1);
+    // Start in box A's right border band (x = 128, outline at x = 130)
+    shape.onButtonPressEvent(pos(128, 100), 1);
     shape.onMotionNotifyEvent(pos(200, 100), 1);
     shape.onMotionNotifyEvent(pos(265, 100), 1);  // 5 px left of box B's left edge
     ASSERT_NE(shape.getPreview(), nullptr);
@@ -545,9 +546,9 @@ TEST_F(DrawingInteractionTest, shapeToolCtrlSuppressesBinding) {
     // Ctrl held throughout suppresses both ends
     {
         auto shape = shapeTool(ShapeToolKind::Arrow);
-        shape.onButtonPressEvent(pos(100, 100, GDK_CONTROL_MASK), 1);
-        shape.onMotionNotifyEvent(pos(300, 100, GDK_CONTROL_MASK), 1);
-        shape.onButtonReleaseEvent(pos(300, 100, GDK_CONTROL_MASK), 1);
+        shape.onButtonPressEvent(pos(128, 100, GDK_CONTROL_MASK), 1);
+        shape.onMotionNotifyEvent(pos(272, 100, GDK_CONTROL_MASK), 1);
+        shape.onButtonReleaseEvent(pos(272, 100, GDK_CONTROL_MASK), 1);
         const auto* arrow = dynamic_cast<const Shape*>(page->getSelectedLayer()->getElementsView().back());
         ASSERT_NE(arrow, nullptr);
         EXPECT_EQ(arrow->getBinding(ShapeEnd::Start).target, 0U);
@@ -557,9 +558,9 @@ TEST_F(DrawingInteractionTest, shapeToolCtrlSuppressesBinding) {
     // Pressing without Ctrl and holding Ctrl at release suppresses only the end being placed
     {
         auto shape = shapeTool(ShapeToolKind::Arrow);
-        shape.onButtonPressEvent(pos(100, 100), 1);
-        shape.onMotionNotifyEvent(pos(300, 100), 1);
-        shape.onButtonReleaseEvent(pos(300, 100, GDK_CONTROL_MASK), 1);
+        shape.onButtonPressEvent(pos(128, 100), 1);
+        shape.onMotionNotifyEvent(pos(272, 100), 1);
+        shape.onButtonReleaseEvent(pos(272, 100, GDK_CONTROL_MASK), 1);
         const auto* arrow = dynamic_cast<const Shape*>(page->getSelectedLayer()->getElementsView().back());
         ASSERT_NE(arrow, nullptr);
         EXPECT_EQ(arrow->getBinding(ShapeEnd::Start).target, boxA->getId());
@@ -569,9 +570,9 @@ TEST_F(DrawingInteractionTest, shapeToolCtrlSuppressesBinding) {
     // Pressing with Ctrl latches suppression for the start end even if Ctrl is released before the end
     {
         auto shape = shapeTool(ShapeToolKind::Arrow);
-        shape.onButtonPressEvent(pos(100, 100, GDK_CONTROL_MASK), 1);
-        shape.onMotionNotifyEvent(pos(300, 100), 1);
-        shape.onButtonReleaseEvent(pos(300, 100), 1);
+        shape.onButtonPressEvent(pos(128, 100, GDK_CONTROL_MASK), 1);
+        shape.onMotionNotifyEvent(pos(272, 100), 1);
+        shape.onButtonReleaseEvent(pos(272, 100), 1);
         const auto* arrow = dynamic_cast<const Shape*>(page->getSelectedLayer()->getElementsView().back());
         ASSERT_NE(arrow, nullptr);
         EXPECT_EQ(arrow->getBinding(ShapeEnd::Start).target, 0U);
@@ -587,9 +588,10 @@ TEST_F(DrawingInteractionTest, shapeToolSameTargetTwiceBindsOnce) {
     page->getSelectedLayer()->addElement(std::move(boxOwned));
 
     auto shape = shapeTool(ShapeToolKind::Arrow);
-    shape.onButtonPressEvent(pos(85, 95), 1);
-    shape.onMotionNotifyEvent(pos(120, 110), 1);
-    shape.onButtonReleaseEvent(pos(120, 110), 1);
+    // Start in box's left border band (x = 74, outline at x = 70), drag to right border band (x = 126, outline x = 130)
+    shape.onButtonPressEvent(pos(74, 95), 1);
+    shape.onMotionNotifyEvent(pos(126, 110), 1);
+    shape.onButtonReleaseEvent(pos(126, 110), 1);
 
     const auto elems = page->getSelectedLayer()->getElementsView();
     ASSERT_EQ(elems.size(), 2U);
@@ -616,11 +618,16 @@ TEST_F(DrawingInteractionTest, linearShapeToolHoverShowsOutlineOnlyBindHighlight
     control->selectTool(TOOL_SHAPE);
     tools->setShapeKind(ShapeToolKind::Arrow);
 
-    // Hovering inside a bindable closed shape sets outline-only highlight (no landing dot)
-    pageView->updateHover(pos(100, 100));
+    // Hovering inside the border band of a bindable closed shape sets outline-only highlight (no landing dot)
+    // Box is 60x40 centered at (100, 100) -> x in [70, 130], y in [80, 120]
+    pageView->updateHover(pos(128, 100));
     ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
     EXPECT_FALSE(pageView->getHoverBindHighlight()->landing.has_value());
     EXPECT_GE(pageView->getHoverBindHighlight()->outline.pts.size(), 3U);
+
+    // Dead centre of the 60x40 box is > 10 px from every edge: no bind highlight (free interior)
+    pageView->updateHover(pos(100, 100));
+    EXPECT_FALSE(pageView->getHoverBindHighlight().has_value());
 
     // Hovering slightly outside within snap distance also highlights it (left edge is at x=70)
     pageView->updateHover(pos(65, 100));
@@ -629,13 +636,13 @@ TEST_F(DrawingInteractionTest, linearShapeToolHoverShowsOutlineOnlyBindHighlight
 
     // Line tool also highlights on hover
     tools->setShapeKind(ShapeToolKind::Line);
-    pageView->updateHover(pos(100, 100));
+    pageView->updateHover(pos(128, 100));
     ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
     EXPECT_FALSE(pageView->getHoverBindHighlight()->landing.has_value());
 
     // Double arrow tool also highlights on hover
     tools->setShapeKind(ShapeToolKind::DoubleArrow);
-    pageView->updateHover(pos(100, 100));
+    pageView->updateHover(pos(128, 100));
     ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
     EXPECT_FALSE(pageView->getHoverBindHighlight()->landing.has_value());
 
@@ -643,29 +650,29 @@ TEST_F(DrawingInteractionTest, linearShapeToolHoverShowsOutlineOnlyBindHighlight
     pageView->updateHover(pos(200, 260));
     EXPECT_FALSE(pageView->getHoverBindHighlight().has_value());
 
-    // Hovering an opacity-0 shape does not highlight
-    pageView->updateHover(pos(300, 100));
+    // Hovering an opacity-0 shape does not highlight (even on its border)
+    pageView->updateHover(pos(328, 100));
     EXPECT_FALSE(pageView->getHoverBindHighlight().has_value());
 
     // Holding Ctrl clears it
-    pageView->updateHover(pos(100, 100));
+    pageView->updateHover(pos(128, 100));
     ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
-    pageView->updateHover(pos(100, 100, GDK_CONTROL_MASK));
+    pageView->updateHover(pos(128, 100, GDK_CONTROL_MASK));
     EXPECT_FALSE(pageView->getHoverBindHighlight().has_value());
 
     // Switching to a closed shape kind (Rectangle) clears it
-    pageView->updateHover(pos(100, 100));
+    pageView->updateHover(pos(128, 100));
     ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
     tools->setShapeKind(ShapeToolKind::Rectangle);
-    pageView->updateHover(pos(100, 100));
+    pageView->updateHover(pos(128, 100));
     EXPECT_FALSE(pageView->getHoverBindHighlight().has_value());
 
     // Starting a press clears hover highlight so drag preview takes over cleanly
     tools->setShapeKind(ShapeToolKind::Arrow);
-    pageView->updateHover(pos(100, 100));
+    pageView->updateHover(pos(128, 100));
     ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
     auto* display = gtk_widget_get_display(window->getXournal()->getWidget());
-    auto press = pos(100, 100);
+    auto press = pos(128, 100);
     press.deviceId = DeviceId(gdk_seat_get_pointer(gdk_display_get_default_seat(display)));
     pageView->onButtonPressEvent(press);
     EXPECT_FALSE(pageView->getHoverBindHighlight().has_value());

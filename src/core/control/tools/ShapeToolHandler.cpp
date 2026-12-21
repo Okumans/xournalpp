@@ -160,8 +160,8 @@ void ShapeToolHandler::update(Modifiers mods) {
 
         std::optional<xoj::interaction::BindCandidate> endCand;
         if (!mods.ctrl && layer) {
-            const ShapeId otherId = startCand ? startCand->target->getId() : 0;
-            const P adjForEnd = startCand ? startCand->target->getFrame().centre : toUtil(this->startPoint);
+            const ShapeId otherId = startCand ? startCand->targetId : 0;
+            const P adjForEnd = startCand ? startCand->targetCentre : toUtil(this->startPoint);
             endCand = xoj::interaction::findBindCandidate(*layer, this->currPoint.x, this->currPoint.y, this->zoom,
                                                           nullptr, otherId, adjForEnd);
         }
@@ -169,11 +169,11 @@ void ShapeToolHandler::update(Modifiers mods) {
         P startPt;
         P endPt;
         if (startCand && endCand) {
-            const P endCentre = endCand->target->getFrame().centre;
+            const P endCentre = endCand->targetCentre;
             startPt = xoj::shape::boundPoint(*startCand->target, endCentre, {1, 0});
             endPt = endCand->landing;
         } else if (startCand) {
-            const P startCentre = startCand->target->getFrame().centre;
+            const P startCentre = startCand->targetCentre;
             // Grid snapping applies only to the unbound end; Shift snaps about the bound target's centre so the
             // resulting arrow angle is a true 15° multiple
             drag.current = toUtil(snappingHandler.snap(this->currPoint, this->startPoint, false));
@@ -203,8 +203,8 @@ void ShapeToolHandler::update(Modifiers mods) {
             ToolHandler* h = control->getToolHandler();
             this->shape = Shape::makeLinear(kind.shape, std::move(pts), h->getColor(), h->currentShapeStyle());
         }
-        this->shape->setBinding(ShapeEnd::Start, {startCand ? startCand->target->getId() : 0});
-        this->shape->setBinding(ShapeEnd::End, {endCand ? endCand->target->getId() : 0});
+        this->shape->setBinding(ShapeEnd::Start, {startCand ? startCand->targetId : 0});
+        this->shape->setBinding(ShapeEnd::End, {endCand ? endCand->targetId : 0});
     }
 
     const Range rg = previewRange();

@@ -8,6 +8,7 @@
 #include "model/Shape.h"
 #include "model/ShapeIds.h"
 #include "model/Stroke.h"
+#include "model/Text.h"
 #include "util/Color.h"
 
 namespace {
@@ -107,4 +108,28 @@ TEST(ShapeIds, RemapKeepsThreePointSelfBinding) {
     EXPECT_NE(target->getId(), oldTarget);
     EXPECT_EQ(loop->getBinding(ShapeEnd::Start).target, target->getId());
     EXPECT_EQ(loop->getBinding(ShapeEnd::End).target, target->getId());
+}
+
+TEST(ShapeIds, RemapIncludesStandaloneText) {
+    auto t = std::make_unique<Text>();
+    t->setText("Hello");
+    auto b = box();
+    auto arr = arrow(t->getId(), b->getId());
+    const ShapeId oldTextId = t->getId();
+    const ShapeId oldBoxId = b->getId();
+    std::vector<Element*> batch{arr.get(), t.get(), b.get()};
+    xoj::shape::remapIds(batch);
+
+    EXPECT_NE(t->getId(), 0U);
+    EXPECT_NE(t->getId(), oldTextId);
+    EXPECT_NE(b->getId(), oldBoxId);
+    EXPECT_EQ(arr->getBinding(ShapeEnd::Start).target, t->getId());
+    EXPECT_EQ(arr->getBinding(ShapeEnd::End).target, b->getId());
+
+    // Text outside the batch drops the binding
+    auto arrExternal = arrow(t->getId(), b->getId());
+    std::vector<Element*> partial{arrExternal.get(), b.get()};
+    xoj::shape::remapIds(partial);
+    EXPECT_EQ(arrExternal->getBinding(ShapeEnd::Start).target, 0U);
+    EXPECT_EQ(arrExternal->getBinding(ShapeEnd::End).target, b->getId());
 }

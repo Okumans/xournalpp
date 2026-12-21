@@ -616,8 +616,17 @@ void XmlParser::parseTextTag(const XmlParserHelper::AttributeMap& attributeMap) 
         matrix = xoj::util::Matrix::TRANSLATION(x, y);
     }
 
+    ShapeId id = 0;
+    if (const auto idSV = XmlParserHelper::getAttrib<std::string_view>(xoj::xml_attrs::ID_STR, attributeMap)) {
+        uint64_t val = 0;
+        auto [ptr, ec] = std::from_chars(idSV->data(), idSV->data() + idSV->size(), val, 16);
+        if (ec == std::errc{} && ptr == idSV->data() + idSV->size()) {
+            id = val;
+        }
+    }
+
     this->builder.addText(std::string{font}, size, matrix.value(), color, wrap, align, justify,
-                          styles ? std::string{*styles} : std::string{}, std::move(tempFilename), tempTimestamp);
+                          styles ? std::string{*styles} : std::string{}, std::move(tempFilename), tempTimestamp, id);
 
     this->tempTimestamp = 0;
 }

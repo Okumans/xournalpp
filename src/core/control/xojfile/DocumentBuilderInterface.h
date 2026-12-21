@@ -19,6 +19,7 @@
 #include <string_view>
 #include <vector>
 
+#include "model/ShapeTypes.h"
 #include "util/Color.h"
 #include "util/Point.h"
 #include "util/Size.h"
@@ -70,7 +71,7 @@ public:
     virtual void finalizeShape() = 0;
     virtual void addText(std::string font, double size, xoj::util::Matrix matrix, Color color,
                          std::optional<double> wrap, std::optional<TextAlignment> align, bool justify,
-                         std::string styles, fs::path filename, size_t timestamp) = 0;
+                         std::string styles, fs::path filename, size_t timestamp, ShapeId id = 0) = 0;
     virtual void setTextContents(std::string contents) = 0;
     virtual void finalizeText() = 0;
     virtual void addImageLegacy(double left, double top, double right, double bottom,

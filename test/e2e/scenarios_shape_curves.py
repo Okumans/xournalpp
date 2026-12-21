@@ -152,9 +152,9 @@ def curve_bound_self_loop(t: T) -> None:
         return
     box = boxes[0]
 
-    # Draw arrow starting bound to box right edge and ending free outside
+    # Draw arrow starting bound to box right border band and ending free outside
     shape_tool(t, "arrow")
-    t.draw([BOX_CENTRE, (390, 240)], step=5)
+    t.draw([(box.x + box.w / 2 - 4, box.y), (390, 240)], step=5)
     arrow = only_arrow(t, saved_doc(t))
     if arrow is None or len(arrow.pts) != 2:
         return
@@ -175,7 +175,7 @@ def curve_bound_self_loop(t: T) -> None:
     end_pt = arrow2.pts[2]
     t.click(*t.pt(end_pt[0], end_pt[1]))
     t.settle(timeout=2, quiet=0.4)
-    t.draw([end_pt, (BOX_CENTRE[0], BOX_A[0][1] + 20)], step=6)
+    t.draw([end_pt, (BOX_CENTRE[0], BOX_A[0][1] + 4)], step=6)
     arrow3 = only_arrow(t, saved_doc(t))
     if arrow3 is None or len(arrow3.pts) != 3:
         t.check(False, "arrow stayed 3 points after self-bind", str(fmt(arrow3) if arrow3 else None))

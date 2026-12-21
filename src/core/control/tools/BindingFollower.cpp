@@ -4,33 +4,53 @@
 #include <utility>        // for move
 
 #include "control/tools/SelectionTransform.h"  // for SelectionTransform
-#include "model/Element.h"                     // for Element, ELEMENT_SHAPE
+#include "model/Element.h"                     // for Element, ELEMENT_SHAPE, ELEMENT_TEXT
 #include "model/Layer.h"                       // for Layer
 #include "model/Shape.h"                       // for Shape
 #include "model/ShapeTypes.h"                  // for ShapeEnd, ShapeId
+#include "model/Text.h"                        // for Text
+
+namespace {
+ShapeId bindableIdOf(const Element* e) {
+    if (!e) {
+        return 0;
+    }
+    if (e->getType() == ELEMENT_SHAPE) {
+        const auto* s = static_cast<const Shape*>(e);
+        return s->isClosed() ? s->getId() : 0;
+    }
+    if (e->getType() == ELEMENT_TEXT) {
+        const auto* t = static_cast<const Text*>(e);
+        return !t->getText().empty() ? t->getId() : 0;
+    }
+    return 0;
+}
+}  // namespace
 
 SelectionBindingTargets::SelectionBindingTargets(const Layer& layer, std::span<const Element* const> selected,
                                                  const SelectionTransform& t):
         layerTargets(layer) {
     for (const Element* e: selected) {
-        if (!e || e->getType() != ELEMENT_SHAPE) {
+        const ShapeId id = bindableIdOf(e);
+        if (id == 0) {
             continue;
         }
-        const auto* s = static_cast<const Shape*>(e);
-        if (!s->isClosed() || s->getId() == 0) {
-            continue;
-        }
-        this->selectedIds.insert(s->getId());
+        this->selectedIds.insert(id);
         auto cloned = e->clone();
         t.apply(*cloned);
-        std::unique_ptr<Shape> shapeClone(static_cast<Shape*>(cloned.release()));
-        if (shapeClone->getStyle().opacity > 0.0) {
-            this->clones.emplace(shapeClone->getId(), std::move(shapeClone));
+        if (cloned->getType() == ELEMENT_SHAPE) {
+            if (static_cast<const Shape*>(cloned.get())->getStyle().opacity > 0.0) {
+                this->clones.emplace(id, std::move(cloned));
+            }
+        } else if (cloned->getType() == ELEMENT_TEXT) {
+            if (!static_cast<const Text*>(cloned.get())->getText().empty()) {
+                this->clones.emplace(id, std::move(cloned));
+            }
         }
     }
 }
 
-auto SelectionBindingTargets::find(ShapeId id) const -> const Shape* {
+auto SelectionBindingTargets::find(ShapeId id) const -> const Element* {
     if (const auto it = this->clones.find(id); it != this->clones.end()) {
         return it->second.get();
     }
@@ -45,12 +65,8 @@ BindingFollower::BindingFollower(Layer& layer, std::span<const Element* const> s
     std::unordered_set<const Element*> selectedPtrs(selected.begin(), selected.end());
     std::unordered_set<ShapeId> targetIds;
     for (const Element* e: selected) {
-        if (!e || e->getType() != ELEMENT_SHAPE) {
-            continue;
-        }
-        const auto* s = static_cast<const Shape*>(e);
-        if (s->isClosed() && s->getId() != 0) {
-            targetIds.insert(s->getId());
+        if (const ShapeId id = bindableIdOf(e); id != 0) {
+            targetIds.insert(id);
         }
     }
     if (targetIds.empty()) {

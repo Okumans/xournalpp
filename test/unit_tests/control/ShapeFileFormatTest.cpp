@@ -865,3 +865,65 @@ TEST(ShapeFileFormat, SelfBindingThreePointRoundTripsTwoPointDropsDuplicate) {
     EXPECT_EQ(rgot[1]->getBinding(ShapeEnd::Start).target, 0xa1U);
     EXPECT_EQ(rgot[1]->getBinding(ShapeEnd::End).target, 0xa1U);
 }
+
+TEST(ShapeFileFormat, TextBindingRoundTripsAndUnboundTextOmitsId) {
+    auto doc = std::make_unique<Document>(nullptr);
+    auto page = std::make_shared<XojPage>(595.0, 842.0);
+    auto* layer = page->getSelectedLayer();
+
+    auto boundText = std::make_unique<Text>();
+    boundText->setFont(XojFont("Sans", 14));
+    boundText->setText("BoundNode");
+    boundText->move(100, 100);
+    const ShapeId boundTextId = boundText->getId();
+
+    auto unboundText = std::make_unique<Text>();
+    unboundText->setFont(XojFont("Sans", 14));
+    unboundText->setText("FreeNote");
+    unboundText->move(100, 300);
+
+    auto targetBox = Shape::makeClosed(ShapeKind::Rectangle, {{350, 100}, 60, 40, 0}, Color(0x000000U), ShapeStyle{});
+    const ShapeId boxId = targetBox->getId();
+
+    auto arrow = Shape::makeLinear(ShapeKind::Arrow, {{150, 100}, {320, 100}}, Color(0x000000U), ShapeStyle{});
+    arrow->setBinding(ShapeEnd::Start, {boundTextId});
+    arrow->setBinding(ShapeEnd::End, {boxId});
+
+    layer->addElement(std::move(boundText));
+    layer->addElement(std::move(unboundText));
+    layer->addElement(std::move(targetBox));
+    layer->addElement(std::move(arrow));
+    doc->addPage(page);
+
+    SaveHandler saver;
+    auto path = tmpFile("shapes-text-bind-roundtrip.xopp");
+    saver.prepareSave(doc.get(), path);
+    saver.saveTo(path);
+
+    const std::string xml = readGzFile(path);
+    // Bound text emits id=, unbound text does NOT emit id=
+    const auto boundPos = xml.find("BoundNode");
+    const auto unboundPos = xml.find("FreeNote");
+    ASSERT_NE(boundPos, std::string::npos);
+    ASSERT_NE(unboundPos, std::string::npos);
+    const auto boundTagStart = xml.rfind("<text", boundPos);
+    const auto unboundTagStart = xml.rfind("<text", unboundPos);
+    ASSERT_NE(boundTagStart, std::string::npos);
+    ASSERT_NE(unboundTagStart, std::string::npos);
+    EXPECT_NE(xml.substr(boundTagStart, boundPos - boundTagStart).find("id=\""), std::string::npos) << xml;
+    EXPECT_EQ(xml.substr(unboundTagStart, unboundPos - unboundTagStart).find("id=\""), std::string::npos) << xml;
+
+    auto loaded = load(path);
+    ASSERT_TRUE(loaded);
+    const auto elems = loaded->getPage(0)->getSelectedLayer()->getElementsView();
+    ASSERT_EQ(elems.size(), 4U);
+    const auto* loadedText = dynamic_cast<const Text*>(elems[0]);
+    const auto* loadedBox = dynamic_cast<const Shape*>(elems[2]);
+    const auto* loadedArrow = dynamic_cast<const Shape*>(elems[3]);
+    ASSERT_NE(loadedText, nullptr);
+    ASSERT_NE(loadedBox, nullptr);
+    ASSERT_NE(loadedArrow, nullptr);
+    EXPECT_EQ(loadedText->getId(), boundTextId);
+    EXPECT_EQ(loadedArrow->getBinding(ShapeEnd::Start).target, boundTextId);
+    EXPECT_EQ(loadedArrow->getBinding(ShapeEnd::End).target, boxId);
+}

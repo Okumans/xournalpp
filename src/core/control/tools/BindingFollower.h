@@ -24,17 +24,18 @@ class Layer;
 class Shape;
 struct SelectionTransform;
 
-/// BindingTargets that resolves selected closed shapes from transformed clones first, falling back to the layer.
-/// Selected closed shapes with opacity == 0 (or missing from clones) return nullptr instead of stale layer entries.
+/// BindingTargets that resolves selected closed shapes and Texts from transformed clones first, falling back to the
+/// layer. Selected closed shapes with opacity == 0 (or missing from clones) return nullptr instead of stale layer
+/// entries.
 class SelectionBindingTargets final: public xoj::shape::BindingTargets {
 public:
     SelectionBindingTargets(const Layer& layer, std::span<const Element* const> selected, const SelectionTransform& t);
-    const Shape* find(ShapeId id) const override;
+    const Element* find(ShapeId id) const override;
 
 private:
     xoj::shape::LayerBindingTargets layerTargets;
     std::unordered_set<ShapeId> selectedIds;
-    std::unordered_map<ShapeId, std::unique_ptr<Shape>> clones;
+    std::unordered_map<ShapeId, std::unique_ptr<Element>> clones;
 };
 
 /// Bound linear shapes outside an active selection that must follow it live during a gesture.

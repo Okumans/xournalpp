@@ -379,3 +379,44 @@ TEST(ShapeHitTest, OpacityZeroIsNotClickable) {
                 << "on the label text";
     }
 }
+
+TEST(ShapeHitTest, BindBorderBandAndOpaqueInteriorOcclusion) {
+    // Large container rectangle: 200 x 120 centered at (200, 200) -> x in [100, 300], y in [140, 260]
+    ShapeStyle hollowStyle = style(0.0);
+    auto hollowBox = Shape::makeClosed(ShapeKind::Rectangle, {{200, 200}, 200, 120, 0}, Color(0x000000U), hollowStyle);
+    // Deep interior does NOT bind and does NOT occlude
+    const Hit hollowCenter = hitTest(*hollowBox, 200, 200, 1.0, HitPurpose::Bind);
+    EXPECT_EQ(hollowCenter.kind, HitKind::None);
+    EXPECT_FALSE(hollowCenter.occludes);
+    // Border band (within BIND_SNAP_PX = 10 pt of edge) DOES bind
+    const Hit hollowBorder = hitTest(*hollowBox, 105, 200, 1.0, HitPurpose::Bind);
+    EXPECT_EQ(hollowBorder.kind, HitKind::Outline);
+    EXPECT_FALSE(hollowBorder.occludes);
+    // Outside within snap distance DOES bind
+    const Hit hollowOutside = hitTest(*hollowBox, 95, 200, 1.0, HitPurpose::Bind);
+    EXPECT_EQ(hollowOutside.kind, HitKind::Outline);
+    // Strictly at snap distance does NOT bind
+    EXPECT_EQ(hitTest(*hollowBox, 90, 200, 1.0, HitPurpose::Bind).kind, HitKind::None);
+
+    // Opaque container interior does NOT bind itself, but DOES occlude shapes behind it
+    ShapeStyle opaqueStyle = style(0.0);
+    opaqueStyle.fill = Color(0xffffffffU);
+    opaqueStyle.opacity = 1.0;
+    auto opaqueBox = Shape::makeClosed(ShapeKind::Rectangle, {{200, 200}, 200, 120, 0}, Color(0x000000U), opaqueStyle);
+    const Hit opaqueCenter = hitTest(*opaqueBox, 200, 200, 1.0, HitPurpose::Bind);
+    EXPECT_EQ(opaqueCenter.kind, HitKind::None);
+    EXPECT_TRUE(opaqueCenter.occludes);
+    // Border band of opaque box binds
+    const Hit opaqueBorder = hitTest(*opaqueBox, 105, 200, 1.0, HitPurpose::Bind);
+    EXPECT_EQ(opaqueBorder.kind, HitKind::Outline);
+    EXPECT_TRUE(opaqueBorder.occludes);
+
+    // Translucent fill does NOT occlude
+    opaqueStyle.fill = Color(0x80ffffffU);
+    auto transBox = Shape::makeClosed(ShapeKind::Rectangle, {{200, 200}, 200, 120, 0}, Color(0x000000U), opaqueStyle);
+    EXPECT_FALSE(hitTest(*transBox, 200, 200, 1.0, HitPurpose::Bind).occludes);
+
+    // Tiny node (half-size <= BIND_SNAP_PX): binds everywhere inside
+    auto tiny = Shape::makeClosed(ShapeKind::Rectangle, {{200, 200}, 16, 16, 0}, Color(0x000000U), hollowStyle);
+    EXPECT_EQ(hitTest(*tiny, 200, 200, 1.0, HitPurpose::Bind).kind, HitKind::Outline);
+}

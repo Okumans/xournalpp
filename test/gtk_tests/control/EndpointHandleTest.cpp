@@ -779,8 +779,8 @@ TEST_F(EndpointHandle, DragOntoShapeBindsAndUndo) {
     ASSERT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
     select(arrow);
 
-    // Drag free end into the box (before release, it is already bound and highlights the box)
-    pressAndDrag({250, 300}, {400, 300});
+    // Drag free end into the box's left border band (x = 364, outline at x = 360)
+    pressAndDrag({250, 300}, {364, 300});
     EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
     const P expected = xoj::shape::boundPoint(*box, {100, 300});
     expectPoint(arrow->getPoints()[1], expected, "live bound landing point");
@@ -828,12 +828,12 @@ TEST_F(EndpointHandle, CtrlSuppressesBindingAndUnbindsDuringDrag) {
     ASSERT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
     select(arrow);
 
-    // Drag inside the box while holding Ctrl: suppresses binding and unbinds on release
-    pressAndDrag(boundEnd, {400, 300});
+    // Drag into the box's left border band while holding Ctrl: suppresses binding and unbinds on release
+    pressAndDrag(boundEnd, {364, 300});
     EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
     selection()->mouseUp({.ctrl = true});
     EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
-    expectPoint(arrow->getPoints()[1], {400, 300}, "free end placed inside box when Ctrl held");
+    expectPoint(arrow->getPoints()[1], {364, 300}, "free end placed in box border band when Ctrl held");
 
     // Undo rebinds and restores the old bound point
     UndoRedoController::undo(control.get());
@@ -869,8 +869,8 @@ TEST_F(EndpointHandle, DropBoundEndBackOnSameTargetStaysBound) {
     arrow->setPoints({{100, 300}, boundEnd});
     select(arrow);
 
-    // Drag onto the same target box (different interior point)
-    drag(boundEnd, {410, 310});
+    // Drag onto the same target box's right border band (x = 436, outline at x = 440)
+    drag(boundEnd, {436, 310});
     EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
     expectPoint(arrow->getPoints()[1], boundEnd, "same landing point on same target");
 }
@@ -897,7 +897,7 @@ TEST_F(EndpointHandle, DragOntoShapeCancelRestoresUnbound) {
     ASSERT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
     select(arrow);
 
-    pressAndDrag({250, 300}, {400, 300});
+    pressAndDrag({250, 300}, {364, 300});
     EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
     ASSERT_TRUE(window->getXournal()->onKeyPressEvent(KeyEvent{GDK_KEY_Escape, GdkModifierType(0), nullptr}));
     EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);

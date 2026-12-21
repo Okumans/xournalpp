@@ -6,8 +6,7 @@
 #include <numbers>    // for pi
 #include <vector>     // for vector
 
-#include "model/Shape.h"         // for Shape
-#include "model/ShapeBinding.h"  // for BINDING_GAP
+#include "model/ShapeBinding.h"  // for BINDING_GAP, bindTargetGeometry
 #include "util/Color.h"          // for cairo_set_source_rgbi
 
 namespace xoj::view {
@@ -29,9 +28,8 @@ double signedArea(const std::vector<P>& pts) {
     }
     return 0.5 * area;
 }
+}  // namespace
 
-/// Offsets a closed outline polygon outward by `gap` along each vertex's miter bisector (clamped so sharp corners
-/// don't shoot out). Works for rectangles (sharp or rounded), diamonds, ellipses and arbitrary rotations.
 xoj::shape::OutlinePath expandOutline(const xoj::shape::OutlinePath& src, double gap) {
     xoj::shape::OutlinePath out;
     out.closed = true;
@@ -78,19 +76,17 @@ xoj::shape::OutlinePath expandOutline(const xoj::shape::OutlinePath& src, double
     }
     return out;
 }
-}  // namespace
 
-BindHighlight BindHighlight::outlineOnly(const Shape& target) {
+BindHighlight BindHighlight::outlineOnly(const Element& target) {
     BindHighlight h;
-    const auto outlinePtr = target.getOutline();
-    if (!outlinePtr->empty() && outlinePtr->front().pts.size() >= 3) {
-        const double gap = xoj::shape::BINDING_GAP + target.getStyle().width / 2.0;
-        h.outline = expandOutline(outlinePtr->front(), gap);
+    if (const auto geom = xoj::shape::bindTargetGeometry(target); geom && geom->outline.pts.size() >= 3) {
+        const double gap = xoj::shape::BINDING_GAP + geom->strokeWidth / 2.0;
+        h.outline = expandOutline(geom->outline, gap);
     }
     return h;
 }
 
-BindHighlight BindHighlight::fromCandidate(const Shape& target, P landing) {
+BindHighlight BindHighlight::fromCandidate(const Element& target, P landing) {
     BindHighlight h = outlineOnly(target);
     h.landing = landing;
     return h;

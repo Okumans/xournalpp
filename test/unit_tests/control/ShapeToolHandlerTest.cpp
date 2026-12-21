@@ -253,18 +253,18 @@ TEST(ShapeToolHandler, ArrowBindsBothEnds) {
     layer.addElement(std::move(boxAOwned));
     layer.addElement(std::move(boxBOwned));
 
-    // Press inside box A, drag to 5 px left of box B's left outline (x = 265)
-    const auto startCand = xoj::interaction::findBindCandidate(layer, 100, 100, 1.0, nullptr, 0, {265, 100});
+    // Press in box A's right border band (x = 128, outline x = 130), drag to 5 px left of box B (x = 265)
+    const auto startCand = xoj::interaction::findBindCandidate(layer, 128, 100, 1.0, nullptr, 0, {265, 100});
     ASSERT_TRUE(startCand.has_value());
     EXPECT_EQ(startCand->target, boxA);
 
-    const auto endCand = xoj::interaction::findBindCandidate(layer, 265, 100, 1.0, nullptr, startCand->target->getId(),
-                                                             startCand->target->getFrame().centre);
+    const auto endCand = xoj::interaction::findBindCandidate(layer, 265, 100, 1.0, nullptr, startCand->targetId,
+                                                             startCand->targetCentre);
     ASSERT_TRUE(endCand.has_value());
     EXPECT_EQ(endCand->target, boxB);
 
-    const auto startPt = xoj::shape::boundPoint(*startCand->target, endCand->target->getFrame().centre, {1, 0});
-    const auto endPt = xoj::shape::boundPoint(*endCand->target, startCand->target->getFrame().centre, {-1, 0});
+    const auto startPt = xoj::shape::boundPoint(*startCand->target, endCand->targetCentre, {1, 0});
+    const auto endPt = xoj::shape::boundPoint(*endCand->target, startCand->targetCentre, {-1, 0});
     EXPECT_NEAR(startPt.x, 130.0 + xoj::shape::BINDING_GAP + style.width / 2.0, 1e-6);
     EXPECT_NEAR(startPt.y, 100.0, 1e-6);
     EXPECT_NEAR(endPt.x, 270.0 - xoj::shape::BINDING_GAP - style.width / 2.0, 1e-6);
@@ -289,12 +289,13 @@ TEST(ShapeToolHandler, SameTargetTwiceBindsOnce) {
     const Shape* box = boxOwned.get();
     layer.addElement(std::move(boxOwned));
 
-    const auto startCand = xoj::interaction::findBindCandidate(layer, 100, 100, 1.0, nullptr, 0, {120, 110});
+    // Press in box A's right border band (x = 128, outline at x = 130)
+    const auto startCand = xoj::interaction::findBindCandidate(layer, 128, 100, 1.0, nullptr, 0, {120, 110});
     ASSERT_TRUE(startCand.has_value());
     EXPECT_EQ(startCand->target, box);
 
-    // Passing startCand->target->getId() as otherEndTarget prevents both ends binding to the same shape
-    const auto endCand = xoj::interaction::findBindCandidate(layer, 120, 110, 1.0, nullptr, startCand->target->getId(),
-                                                             startCand->target->getFrame().centre);
+    // Passing startCand->targetId as otherEndTarget prevents both ends binding to the same shape
+    const auto endCand = xoj::interaction::findBindCandidate(layer, 120, 110, 1.0, nullptr, startCand->targetId,
+                                                             startCand->targetCentre);
     EXPECT_FALSE(endCand.has_value());
 }

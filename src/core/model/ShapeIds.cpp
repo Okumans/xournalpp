@@ -6,16 +6,27 @@
 
 #include "Shape.h"       // for Shape
 #include "ShapeTypes.h"  // for newShapeId
+#include "Text.h"        // for Text
 
 namespace xoj::shape {
 
 void remapIds(const std::vector<Element*>& batch) {
-    // Old id of every closed shape of the batch, to its new id
+    // Old id of every closed shape or Text of the batch, to its new id
     std::unordered_map<ShapeId, ShapeId> renamed;
     std::vector<Shape*> shapes;
     for (Element* e: batch) {
-        if (e && e->getType() == ELEMENT_SHAPE) {
+        if (!e) {
+            continue;
+        }
+        if (e->getType() == ELEMENT_SHAPE) {
             shapes.push_back(static_cast<Shape*>(e));
+        } else if (e->getType() == ELEMENT_TEXT) {
+            auto* t = static_cast<Text*>(e);
+            const ShapeId fresh = newShapeId();
+            if (t->getId() != 0) {
+                renamed.emplace(t->getId(), fresh);
+            }
+            t->setId(fresh);
         }
     }
     for (Shape* s: shapes) {

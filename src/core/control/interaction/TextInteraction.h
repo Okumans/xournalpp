@@ -18,6 +18,7 @@ namespace xoj::interaction {
 /// A double-click opens the text editor at the pointer and selects the word under it.
 class TextInteraction final: public ElementInteraction {
 public:
+    Hit hitTest(const Element& e, double x, double y, const HitContext& ctx) const override;
     bool activate(const Element& e, const ActivateContext& ctx) const override;
 };
 

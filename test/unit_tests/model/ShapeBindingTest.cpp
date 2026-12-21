@@ -11,6 +11,7 @@
 #include "model/Shape.h"
 #include "model/ShapeBinding.h"
 #include "model/ShapeGeometry.h"
+#include "model/Text.h"
 #include "util/Color.h"
 #include "util/Point.h"
 #include "util/Range.h"
@@ -50,11 +51,14 @@ double lineDistance(P p, P a, P b) {
 
 class OneTarget final: public BindingTargets {
 public:
-    explicit OneTarget(const Shape* s): s(s) {}
-    const Shape* find(ShapeId id) const override { return s && s->getId() == id ? s : nullptr; }
+    explicit OneTarget(const Element* s): s(s) {}
+    const Element* find(ShapeId id) const override {
+        const auto geom = s ? bindTargetGeometry(*s) : std::nullopt;
+        return geom && geom->id == id ? s : nullptr;
+    }
 
 private:
-    const Shape* s;
+    const Element* s;
 };
 }  // namespace
 
@@ -167,7 +171,7 @@ TEST(ShapeBinding, OneEndBoundAimsFromTheAdjacentPoint) {
     class Two final: public BindingTargets {
     public:
         Two(const Shape* a, const Shape* b): a(a), b(b) {}
-        const Shape* find(ShapeId id) const override { return id == a->getId() ? a : id == b->getId() ? b : nullptr; }
+        const Element* find(ShapeId id) const override { return id == a->getId() ? a : id == b->getId() ? b : nullptr; }
 
     private:
         const Shape *a, *b;
@@ -267,4 +271,42 @@ TEST(ShapeBinding, SelfBoundFourPointAimsIndependentlyFromNeighbours) {
     EXPECT_GT(lineDistance(loop->getPoints()[0], {180, 240}, target->getFrame().centre), 1.0);
     EXPECT_GT(lineDistance(loop->getPoints()[3], {40, 220}, target->getFrame().centre), 1.0);
     EXPECT_FALSE(reroute(*loop, targets));
+}
+
+TEST(ShapeBinding, TextElementBindingGeometryAndReroute) {
+    auto t = std::make_unique<Text>();
+    t->setFont(XojFont("Sans", 14));
+    t->setText("Node");
+    t->move(100, 100);
+    const auto geom = bindTargetGeometry(*t);
+    ASSERT_TRUE(geom.has_value());
+    EXPECT_EQ(geom->id, t->getId());
+    EXPECT_DOUBLE_EQ(geom->strokeWidth, 0.0);
+    EXPECT_EQ(geom->outline.pts.size(), 4U);
+
+    // Empty text is not bindable
+    Text empty;
+    EXPECT_FALSE(bindTargetGeometry(empty).has_value());
+
+    // Bound arrow from a Text box to a closed Shape lands on padded text box + BINDING_GAP
+    Layer layer;
+    auto box = closed(ShapeKind::Rectangle, {400, 100}, 60, 40, 0, 2.0);
+    auto arrow = arrowBetween({{0, 0}, {5, 5}}, t->getId(), box->getId());
+    Text* textPtr = t.get();
+    Shape* arrowPtr = arrow.get();
+    layer.addElement(std::move(t));
+    layer.addElement(std::move(box));
+    layer.addElement(std::move(arrow));
+
+    const Range changed = rerouteBindings(layer, LayerBindingTargets(layer));
+    EXPECT_FALSE(changed.empty());
+    EXPECT_NEAR(distanceToOutline(geom->outline, arrowPtr->getPoints().front()), BINDING_GAP, TOL);
+    EXPECT_FALSE(containsPoint(geom->outline, arrowPtr->getPoints().front()));
+
+    // Moving the text box moves the arrow start with it
+    const auto oldStart = arrowPtr->getPoints().front();
+    textPtr->move(0, 60);
+    EXPECT_FALSE(rerouteBindings(layer, LayerBindingTargets(layer)).empty());
+    EXPECT_GT(arrowPtr->getPoints().front().y, oldStart.y + 40.0);
+    EXPECT_FALSE(reroute(*arrowPtr, LayerBindingTargets(layer)));
 }

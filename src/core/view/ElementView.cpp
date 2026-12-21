@@ -7,13 +7,14 @@
 #include "model/Text.h"      // for Text
 #include "util/Assert.h"     // for xoj_assert
 
-#include "ImageView.h"     // for ImageView
-#include "LinkView.h"      // for LinkView
-#include "ShapeView.h"     // for ShapeView
-#include "StrokeView.h"    // for StrokeView
-#include "TexImageView.h"  // for TexImageView
-#include "TextView.h"      // for TextView
-#include "View.h"          // for ElementView, view
+#include "HoverHighlight.h"  // for BoxHoverHighlight, HoverHighlight
+#include "ImageView.h"       // for ImageView
+#include "LinkView.h"        // for LinkView
+#include "ShapeView.h"       // for ShapeView
+#include "StrokeView.h"      // for StrokeView
+#include "TexImageView.h"    // for TexImageView
+#include "TextView.h"        // for TextView
+#include "View.h"            // for ElementView, view
 
 using namespace xoj::view;
 
@@ -44,4 +45,14 @@ void ElementView::drawElement(const Element* e, const Context& ctx) {
             xoj_assert_message(false, "ElementView::drawElement: Unknown element type!");
             break;
     }
+}
+
+std::unique_ptr<HoverHighlight> ElementView::createHoverHighlight(const Element* e) {
+    if (!e) {
+        return nullptr;
+    }
+    if (e->getType() == ELEMENT_SHAPE) {
+        return ShapeView::createHoverHighlight(*static_cast<const Shape*>(e));
+    }
+    return std::make_unique<BoxHoverHighlight>(e->getSelectionBounds());
 }

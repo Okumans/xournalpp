@@ -221,10 +221,12 @@ def pen_unaffected(t: T) -> None:
                 f"shape={d.shapes[0].color} pen={a.color}")
 
 
+from scenarios_shape_style import PEN_TOOL, press
+
 @scenario("shape.recognizer_rectangle", "shapes")
 def recognizer_rectangle(t: T) -> None:
     t.start()
-    t.dropdown("draw", "recognizer")           # pen + shape recogniser
+    press(t, PEN_TOOL, "draw_recognizer")       # pen + shape recogniser
     t.draw([(250, 150), (450, 153), (452, 300), (248, 297), (251, 152)], step=3)
     t.snap("recognized")
     t.save()
@@ -328,7 +330,13 @@ def toolbar_combo(t: T) -> None:
 
 @scenario("shape.draw_combo_trimmed", "shapes")
 def draw_combo_trimmed(t: T) -> None:
-    t.start()
+    """In a custom layout that keeps the legacy DRAW combo, DRAW lists only coordinate system, spline and recogniser
+    (no shape kinds any more)."""
+    cfg = t.xdg / "config" / "xournalpp"
+    cfg.mkdir(parents=True, exist_ok=True)
+    (cfg / "toolbar.ini").write_text("[Mine]\nname=Mine\ntoolbarVersion=2\ntoolbarTop1=PEN,DRAW\n")
+    strip = {"pen": (606, STRIP_Y), "draw": (642, STRIP_Y), "draw_dd": (672, STRIP_Y)}
+    t.start(layout=Layout("Mine", strip))
     t.tb("draw_dd")
     t.settle(timeout=2, quiet=0.15)
     img = t.frame()
@@ -352,7 +360,7 @@ def custom_layout_gets_shape(t: T) -> None:
     cfg = t.xdg / "config" / "xournalpp"
     cfg.mkdir(parents=True, exist_ok=True)
     (cfg / "toolbar.ini").write_text("[Mine]\nname=Mine\ntoolbarTop1=PEN,DRAW\n")
-    strip = {"pen": (559, STRIP_Y), "shape": (625, STRIP_Y)}   # SHAPE was inserted before DRAW
+    strip = {"pen": (573, STRIP_Y), "shape": (609, STRIP_Y)}   # SHAPE was inserted before DRAW
     t.start(layout=Layout("Mine", strip))
     t.snap("custom-layout")
     t.key("o")                                  # the Shape tool picks the ellipse, then P leaves it
@@ -374,7 +382,7 @@ def old_item_id_is_a_shape_item(t: T) -> None:
     cfg = t.xdg / "config" / "xournalpp"
     cfg.mkdir(parents=True, exist_ok=True)
     (cfg / "toolbar.ini").write_text("[Mine]\nname=Mine\ntoolbarTop1=PEN,DRAW,DRAW_RECTANGLE\n")
-    strip = {"pen": (574, STRIP_Y), "draw": (640, STRIP_Y), "old_rect": (706, STRIP_Y)}
+    strip = {"pen": (588, STRIP_Y), "draw": (624, STRIP_Y), "old_rect": (690, STRIP_Y)}
     t.start(layout=Layout("Mine", strip))
     t.tb("old_rect")
     t.settle(timeout=2, quiet=0.12)
@@ -598,3 +606,103 @@ def pdf_text_inside_hollow_rectangle(t: T) -> None:
     d = saved_doc(t)
     t.check(len(d.shapes) == 1 and all(near(a, b, 0.5) for a, b in zip(d.shapes[0].bbox, before_bbox)),
             "the rectangle was not selected or moved", str([fmt(s) for s in d.shapes]))
+
+
+@scenario("shape.free_arrow_inside_container", "shapes")
+def free_arrow_inside_container(t: T) -> None:
+    """Drawing an arrow strictly inside a large container rectangle leaves both ends unbound."""
+    t.start()
+    shape_tool(t, "rectangle")
+    t.draw([(100, 100), (450, 350)], step=5)
+    shape_tool(t, "arrow")
+    t.draw([(200, 200), (350, 250)], step=5)
+    t.settle(timeout=2, quiet=0.2)
+    t.snap("free-arrow-inside-box")
+    d = saved_doc(t)
+    arrows = [s for s in d.shapes if not s.closed]
+    t.check(len(arrows) == 1, "one arrow drawn inside container", str([fmt(s) for s in d.shapes]))
+    if arrows:
+        a = arrows[0]
+        t.check("start" not in a.attrs and "end" not in a.attrs,
+                "arrow drawn inside large rectangle is completely unbound", str(a.attrs))
+
+
+@scenario("shape.smart_select_hover_diagonal_arrow", "shapes")
+def smart_select_hover_diagonal_arrow(t: T) -> None:
+    """Hovering a diagonal arrow with Smart Select shows a path-hugging hover halo, not a giant AABB."""
+    t.start()
+    shape_tool(t, "arrow")
+    t.draw([(150, 150), (420, 360)], step=5)
+    d = saved_doc(t)
+    t.check(len(d.shapes) == 1 and not d.shapes[0].closed, "diagonal arrow created", str([fmt(s) for s in d.shapes]))
+    if not d.shapes:
+        return
+    pts = d.shapes[0].pts
+    mx, my = (pts[0][0] + pts[-1][0]) / 2, (pts[0][1] + pts[-1][1]) / 2
+    to_smart_select(t)
+    t.move(*t.pt(mx, my))
+    t.settle(timeout=2, quiet=0.2)
+    t.snap("hover-diagonal-arrow")
+
+
+@scenario("shape.bind_arrow_to_text_and_move", "shapes")
+def bind_arrow_to_text_and_move(t: T) -> None:
+    """An arrow bound from a closed shape to a standalone Text box highlights the text, follows it on move, and
+    round-trips through .xopp with id= only on the bound <text>."""
+    t.start()
+    shape_tool(t, "rectangle")
+    t.draw([(80, 140), (200, 220)], step=5)
+    # Place a standalone text box to the right
+    t.key("t")
+    t.settle(timeout=2, quiet=0.12)
+    t.click(*t.pt(350, 175))
+    t.settle(timeout=2, quiet=0.12)
+    t.type("Target")
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.2)
+
+    d = saved_doc(t)
+    rects = [s for s in d.shapes if s.closed]
+    t.check(len(rects) == 1 and len(d.texts) == 1, "rectangle and standalone text created",
+            f"shapes={len(d.shapes)} texts={len(d.texts)}")
+    if not rects or not d.texts:
+        return
+    t.check("id" not in d.texts[0].attrs, "unbound <text> does not emit id=", str(d.texts[0].attrs))
+
+    rx1 = rects[0].bbox[2]
+    ry = (rects[0].bbox[1] + rects[0].bbox[3]) / 2
+    tx, ty = d.texts[0].x + 20, d.texts[0].y + 8
+
+    # Drag arrow from rectangle right border band to the text box, capturing mid-drag highlight
+    shape_tool(t, "arrow")
+    t.move(*t.pt(rx1 - 2, ry))
+    t.down()
+    t.settle(timeout=2, quiet=0.12)
+    t.move(*t.pt(tx, ty))
+    t.settle(timeout=2, quiet=0.2)
+    t.snap("arrow-bind-text-hover")
+    t.up()
+    t.settle(timeout=2, quiet=0.2)
+
+    d = saved_doc(t)
+    arrows = [s for s in d.shapes if not s.closed]
+    t.check(len(arrows) == 1 and len(d.texts) == 1, "arrow bound to shape and text",
+            f"arrows={len(arrows)} texts={len(d.texts)}")
+    if not arrows or not d.texts:
+        return
+    a = arrows[0]
+    text_id = d.texts[0].attrs.get("id")
+    t.check(a.attrs.get("start") == rects[0].id, "arrow start bound to rectangle", str(a.attrs))
+    t.check(text_id is not None and a.attrs.get("end") == text_id,
+            "arrow end bound to standalone text with emitted id=", f"arrow={a.attrs} text={d.texts[0].attrs}")
+
+    old_end = a.pts[-1]
+    # Move the text box down by 80 pt using Smart Select
+    to_smart_select(t)
+    t.drag([t.pt(tx, ty), t.pt(tx, ty + 80)], step=6)
+    t.settle(timeout=2, quiet=0.2)
+    d2 = saved_doc(t)
+    arrows2 = [s for s in d2.shapes if not s.closed]
+    t.check(len(arrows2) == 1 and arrows2[0].pts[-1][1] > old_end[1] + 40,
+            "bound arrow followed moved standalone text box",
+            f"old_end={old_end} new_end={arrows2[0].pts[-1] if arrows2 else None}")

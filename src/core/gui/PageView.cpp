@@ -95,6 +95,7 @@
 #include "util/safe_casts.h"                          // for ceil_cast, floor_cast, round_cast
 #include "util/serdesstream.h"                        // for serdes_stream
 #include "view/DebugShowRepaintBounds.h"              // for IF_DEBUG_REPAINT
+#include "view/View.h"                                // for ElementView
 #include "view/background/BackgroundView.h"           // for BackgroundView
 #include "view/overlays/OverlayView.h"                // for OverlayView, Tool...
 #include "view/overlays/PdfElementSelectionView.h"    // for PdfElementSelecti...
@@ -1055,12 +1056,12 @@ void XojPageView::clearHover(bool releasePdf) {
         hitTestPageNumber.reset();
         clearPdfLinkHover();
     }
-    if (hoverBounds) {
-        auto bounds = *hoverBounds;
-        hoverBounds.reset();
-        Range dirty(bounds);
-        dirty.addPadding(3 / getZoom());
-        flagDirtyRegion(dirty);
+    if (hoverHighlight) {
+        const Range dirty = hoverHighlight->bounds(getZoom());
+        hoverHighlight.reset();
+        if (dirty.isValid()) {
+            flagDirtyRegion(dirty);
+        }
     }
     if (hoverBindHighlight) {
         auto bounds = hoverBindHighlight->bounds(getZoom());
@@ -1112,12 +1113,12 @@ void XojPageView::updateHover(const PositionInputData& pos) {
             tools->getToolType() == TOOL_SHAPE && !isClosedKind(getShapeToolKindSpec(tools->getShapeKind()).shape);
     if (linearShapeHover && !pos.isControlDown() && !textEditor && !currentSequenceDeviceId &&
         !xournal->getSelection()) {
-        if (hoverBounds) {
-            auto bounds = *hoverBounds;
-            hoverBounds.reset();
-            Range dirty(bounds);
-            dirty.addPadding(3 / zoom);
-            flagDirtyRegion(dirty);
+        if (hoverHighlight) {
+            const Range dirty = hoverHighlight->bounds(zoom);
+            hoverHighlight.reset();
+            if (dirty.isValid()) {
+                flagDirtyRegion(dirty);
+            }
         }
         if (hoverPdfText) {
             hoverPdfText = false;
@@ -1130,7 +1131,7 @@ void XojPageView::updateHover(const PositionInputData& pos) {
         if (const Layer* layer = page->getSelectedLayer()) {
             std::shared_lock lock(*xournal->getControl()->getDocument());
             if (auto cand = xoj::interaction::findBindCandidate(*layer, x, y, zoom, nullptr, 0, {x, y})) {
-                nextId = cand->target->getId();
+                nextId = cand->targetId;
                 nextHighlight = xoj::view::BindHighlight::outlineOnly(*cand->target);
             }
         }
@@ -1193,16 +1194,20 @@ void XojPageView::updateHover(const PositionInputData& pos) {
             }
         }
     }
-    std::optional<xoj::util::Rectangle<double>> next;
-    if (element) {
-        next = element->getSelectionBounds();
-    }
-    if (hoverBounds != next) {
-        clearHover();
-        hoverBounds = next;
-        if (hoverBounds) {
-            Range dirty(*hoverBounds);
-            dirty.addPadding(3 / zoom);
+    std::unique_ptr<xoj::view::HoverHighlight> next = xoj::view::ElementView::createHoverHighlight(element);
+    const bool hoverChanged = (static_cast<bool>(hoverHighlight) != static_cast<bool>(next)) ||
+                              (hoverHighlight && next && !hoverHighlight->equals(*next));
+    if (hoverChanged) {
+        Range dirty;
+        if (hoverHighlight) {
+            dirty = hoverHighlight->bounds(zoom);
+        }
+        hoverHighlight = std::move(next);
+        if (hoverHighlight) {
+            const Range nextBounds = hoverHighlight->bounds(zoom);
+            dirty = dirty.isValid() ? dirty.unite(nextBounds) : nextBounds;
+        }
+        if (dirty.isValid()) {
             flagDirtyRegion(dirty);
         }
     }
@@ -2001,10 +2006,10 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
         v->draw(cr);
     }
     const auto* tools = xournal->getControl()->getToolHandler();
-    if (hoverBounds && !currentSequenceDeviceId && !xournal->getSelection() &&
+    if (hoverHighlight && !currentSequenceDeviceId && !xournal->getSelection() &&
         (tools->getToolType() == TOOL_SMART_SELECT ||
          (tools->getToolType() == TOOL_ERASER && tools->getEraserType() == ERASER_TYPE_DELETE_STROKE))) {
-        paintHoverBounds(cr, zoom);
+        hoverHighlight->paint(cr, zoom, settings->getCanvasColor(CanvasRole::Selection));
     }
     if (hoverBindHighlight && !currentSequenceDeviceId && !xournal->getSelection() &&
         tools->getToolType() == TOOL_SHAPE && !isClosedKind(getShapeToolKindSpec(tools->getShapeKind()).shape)) {
@@ -2016,18 +2021,6 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
     }
 
     return true;
-}
-
-void XojPageView::paintHoverBounds(cairo_t* cr, double zoom) const {
-    const auto& bounds = *hoverBounds;
-    const auto color = Util::rgb_to_GdkRGBA(settings->getCanvasColor(CanvasRole::Selection));
-    gdk_cairo_set_source_rgba(cr, &color);
-    cairo_set_line_width(cr, 1.0 / zoom);
-    const double dash[] = {3.0 / zoom, 3.0 / zoom};
-    cairo_set_dash(cr, dash, 2, 0);
-    cairo_rectangle(cr, bounds.x - 1.0 / zoom, bounds.y - 1.0 / zoom, bounds.width + 2.0 / zoom,
-                    bounds.height + 2.0 / zoom);
-    cairo_stroke(cr);
 }
 
 void XojPageView::paintPdfLinkHover(cairo_t* cr, double zoom) const {
@@ -2201,22 +2194,24 @@ void XojPageView::emitLoadingPlaceholderNodes(GtkSnapshot* snapshot, double posX
 void XojPageView::emitHoverNodes(GtkSnapshot* snapshot, double posX, double posY, double zoom, double surfaceScale,
                                  gint64& outRasterPixels) const {
     const auto* tools = xournal->getControl()->getToolHandler();
-    if (hoverBounds && !currentSequenceDeviceId && !xournal->getSelection() &&
+    if (hoverHighlight && !currentSequenceDeviceId && !xournal->getSelection() &&
         (tools->getToolType() == TOOL_SMART_SELECT ||
          (tools->getToolType() == TOOL_ERASER && tools->getEraserType() == ERASER_TYPE_DELETE_STROKE))) {
-        const auto& b = *hoverBounds;
-        const double rx = posX + std::floor(b.x * zoom) - 3.0;
-        const double ry = posY + std::floor(b.y * zoom) - 3.0;
-        const double rw = std::ceil((b.x + b.width) * zoom) - std::floor(b.x * zoom) + 6.0;
-        const double rh = std::ceil((b.y + b.height) * zoom) - std::floor(b.y * zoom) + 6.0;
-        const auto bounds = GRAPHENE_RECT_INIT(static_cast<float>(rx), static_cast<float>(ry), static_cast<float>(rw),
-                                               static_cast<float>(rh));
-        auto* cr = gtk_snapshot_append_cairo(snapshot, &bounds);
-        cairo_translate(cr, posX, posY);
-        cairo_scale(cr, zoom, zoom);
-        paintHoverBounds(cr, zoom);
-        cairo_destroy(cr);
-        outRasterPixels += static_cast<gint64>(std::llround(rw * surfaceScale)) * std::llround(rh * surfaceScale);
+        const Range b = hoverHighlight->bounds(zoom);
+        if (b.isValid()) {
+            const double rx = posX + std::floor(b.minX * zoom) - 1.0;
+            const double ry = posY + std::floor(b.minY * zoom) - 1.0;
+            const double rw = std::ceil(b.maxX * zoom) - std::floor(b.minX * zoom) + 2.0;
+            const double rh = std::ceil(b.maxY * zoom) - std::floor(b.minY * zoom) + 2.0;
+            const auto bounds = GRAPHENE_RECT_INIT(static_cast<float>(rx), static_cast<float>(ry),
+                                                   static_cast<float>(rw), static_cast<float>(rh));
+            auto* cr = gtk_snapshot_append_cairo(snapshot, &bounds);
+            cairo_translate(cr, posX, posY);
+            cairo_scale(cr, zoom, zoom);
+            hoverHighlight->paint(cr, zoom, settings->getCanvasColor(CanvasRole::Selection));
+            cairo_destroy(cr);
+            outRasterPixels += static_cast<gint64>(std::llround(rw * surfaceScale)) * std::llround(rh * surfaceScale);
+        }
     }
 
     if (hoverBindHighlight && !currentSequenceDeviceId && !xournal->getSelection() &&

@@ -77,9 +77,14 @@ auto makeStyledFont(const XojFont& font, PangoWeight weight, PangoStyle style) -
 Text::Text(): RectangularElement(ELEMENT_TEXT) {
     this->font.setName("Sans");
     this->font.setSize(12);
+    this->id = newShapeId();
 }
 
 Text::~Text() = default;
+
+auto Text::getId() const -> ShapeId { return this->id; }
+
+void Text::setId(ShapeId newId) { this->id = newId; }
 
 auto Text::cloneText() const -> std::unique_ptr<Text> {
     auto text = std::make_unique<Text>();
@@ -94,6 +99,7 @@ auto Text::cloneText() const -> std::unique_ptr<Text> {
     text->wrapWidth = this->wrapWidth;
     text->align = this->align;
     text->justify = this->justify;
+    text->id = this->id;
 
     return text;
 }
@@ -662,6 +668,12 @@ void Text::serialize(ObjectOutputStream& out) const {
         out.endObject();
     }
 
+    if (this->id != 0) {
+        out.writeObject("TextId");
+        out.writeSizeT(static_cast<size_t>(this->id));
+        out.endObject();
+    }
+
     out.endObject();
 }
 
@@ -687,6 +699,12 @@ void Text::readSerialized(ObjectInputStream& in) {
         if (!this->deserializeStyleRuns(styles)) {
             g_warning("Text: ignoring one or more invalid inline text styles in serialized data");
         }
+        in.endObject();
+    }
+
+    if (in.nextObjectIs("TextId")) {
+        in.readObject("TextId");
+        this->id = static_cast<ShapeId>(in.readSizeT());
         in.endObject();
     }
 

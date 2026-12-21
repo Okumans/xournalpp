@@ -13,7 +13,9 @@
 #include "util/Rectangle.h"          // for Rectangle
 #include "util/Util.h"               // for cairo_set_dash_from_vector
 
-#include "TextView.h"  // for TextView
+#include "BindHighlight.h"   // for expandOutline
+#include "HoverHighlight.h"  // for ClosedShapeHoverHighlight, LinearShapeHoverHighlight
+#include "TextView.h"        // for TextView
 
 using namespace xoj::view;
 
@@ -165,4 +167,24 @@ void ShapeView::draw(const Context& ctx) const {
         cairo_paint_with_alpha(cr, (translucent ? OPACITY_NO_AUDIO : 1.0) * style.opacity);
     }
     cairo_restore(cr);
+}
+
+std::unique_ptr<HoverHighlight> ShapeView::createHoverHighlight(const Shape& s) {
+    const ShapeStyle& style = s.getStyle();
+    if (style.opacity <= 0.0) {
+        return nullptr;
+    }
+    const auto outline = s.getOutline();
+    if (!outline || outline->empty() || outline->front().pts.empty()) {
+        return nullptr;
+    }
+    const auto& body = outline->front();
+    if (s.isClosed()) {
+        if (body.pts.size() < 3) {
+            return nullptr;
+        }
+        const double gap = style.width / 2.0 + 2.0;
+        return std::make_unique<ClosedShapeHoverHighlight>(expandOutline(body, gap));
+    }
+    return std::make_unique<LinearShapeHoverHighlight>(body.pts, body.pts.front(), body.pts.back(), style.width);
 }

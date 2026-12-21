@@ -301,9 +301,9 @@ void LoadHandler::addLayer(const std::optional<std::string_view>& name) {
 }
 
 /// Resolves the bindings of the linear shapes of a layer that has just been read. The file only holds ids: a binding to
-/// an id that is not a bindable closed shape (opacity > 0) of this layer is dropped and its end keeps the stored point.
-/// Then the bound ends are derived from their targets (the stored points are the last derived values, so this normally
-/// changes nothing).
+/// an id that is not a bindable element (closed shape with opacity > 0, or non-empty Text) of this layer is dropped and
+/// its end keeps the stored point. Then the bound ends are derived from their targets (the stored points are the last
+/// derived values, so this normally changes nothing).
 static void resolveShapeBindings(Layer& layer) {
     const xoj::shape::LayerBindingTargets targets(layer);
     bool any = false;
@@ -486,9 +486,12 @@ void LoadHandler::finalizeShape() {
 
 void LoadHandler::addText(std::string font, double size, xoj::util::Matrix matrix, Color color,
                           std::optional<double> wrap, std::optional<TextAlignment> align, bool justify,
-                          std::string styles, fs::path filename, size_t timestamp) {
+                          std::string styles, fs::path filename, size_t timestamp, ShapeId id) {
     xoj_assert(!this->text);
     this->text = std::make_unique<Text>();
+    if (id != 0) {
+        this->text->setId(id);
+    }
 
     XojFont& f = this->text->getFont();
     f.setName(std::move(font));

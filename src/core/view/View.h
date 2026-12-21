@@ -55,6 +55,8 @@ public:
     }
 };
 
+class HoverHighlight;
+
 class ElementView {
 public:
     virtual ~ElementView() = default;
@@ -62,6 +64,9 @@ public:
 
     /// Dispatch directly onto the stack-allocated concrete view for `e` without heap allocation.
     static void drawElement(const Element* e, const Context& ctx);
+
+    /// Build an immutable hover highlight snapshot for `e`, or nullptr if `e` is null or invisible.
+    static std::unique_ptr<HoverHighlight> createHoverHighlight(const Element* e);
 };
 
 class TexImageView;

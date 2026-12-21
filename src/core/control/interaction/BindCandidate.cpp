@@ -6,7 +6,7 @@
 #include "model/Element.h"       // for Element
 #include "model/Layer.h"         // for Layer
 #include "model/Shape.h"         // for Shape
-#include "model/ShapeBinding.h"  // for boundPoint
+#include "model/ShapeBinding.h"  // for bindTargetGeometry, boundPoint
 
 #include "PickAt.h"  // for PickLayer, pickAt
 
@@ -26,19 +26,19 @@ std::optional<BindCandidate> findBindCandidate(const Layer& layer, double x, dou
     }
 
     const Picked picked = pickAt(std::span(&pl, 1), x, y, HitContext{zoom, TOOL_NONE, HitPurpose::Bind});
-    if (!picked || picked.element->getType() != ELEMENT_SHAPE) {
+    if (!picked) {
         return std::nullopt;
     }
 
-    const auto* target = static_cast<const Shape*>(picked.element);
-    if (!target->isClosed()) {
+    const auto geom = xoj::shape::bindTargetGeometry(*picked.element);
+    if (!geom) {
         return std::nullopt;
     }
-    if (otherEndTarget != 0 && target->getId() == otherEndTarget) {
+    if (otherEndTarget != 0 && geom->id == otherEndTarget) {
         return std::nullopt;
     }
 
-    return BindCandidate{target, xoj::shape::boundPoint(*target, adjacent)};
+    return BindCandidate{picked.element, geom->id, geom->centre, xoj::shape::boundPoint(*picked.element, adjacent)};
 }
 
 }  // namespace xoj::interaction

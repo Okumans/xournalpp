@@ -2,6 +2,7 @@
 
 #include <algorithm>  // for max
 #include <cstddef>    // for size_t
+#include <limits>     // for numeric_limits
 
 #include "util/Point.h"      // for Point
 #include "util/Rectangle.h"  // for Rectangle
@@ -50,12 +51,11 @@ xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom, x
         const ShapeStyle& style = s.getStyle();
         const double d = std::max(distanceToOutline(paths, p) - style.width / 2.0, 0.0);
         const bool inside = containsPoint(paths[0], p);
-        if (!inside && d >= bindTol) {
-            return Hit::none();
-        }
-        // Distance to outline even when inside, so the inner of two nested shapes wins.
-        // An opaque fill hides shapes behind it.
+        // An opaque fill hides shapes behind it even when the pointer is inside the non-binding interior.
         const bool opaque = inside && style.fill && style.fill->alpha == 255 && style.opacity >= 1.0;
+        if (d >= bindTol) {
+            return opaque ? Hit{HitKind::None, std::numeric_limits<double>::infinity(), true} : Hit::none();
+        }
         return {HitKind::Outline, d, opaque};
     }
 

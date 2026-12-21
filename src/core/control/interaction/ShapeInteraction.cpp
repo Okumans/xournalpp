@@ -137,9 +137,10 @@ private:
         const ShapeEnd otherEnd = index == 0 ? ShapeEnd::End : ShapeEnd::Start;
         const ShapeId otherTarget = before.bindings[static_cast<std::size_t>(otherEnd)].target;
         const bool twoPoint = pts.size() == 2;
-        const Shape* otherShape =
+        const Element* otherTargetEl =
                 (twoPoint && otherTarget != 0) ? xoj::shape::LayerBindingTargets(layer).find(otherTarget) : nullptr;
-        const xoj::util::Point<double> adjacent = otherShape ? otherShape->getFrame().centre : anchor;
+        const auto otherGeom = otherTargetEl ? xoj::shape::bindTargetGeometry(*otherTargetEl) : std::nullopt;
+        const xoj::util::Point<double> adjacent = otherGeom ? otherGeom->centre : anchor;
 
         std::optional<BindCandidate> cand;
         if (!mods.ctrl) {
@@ -152,13 +153,13 @@ private:
 
         if (cand) {
             pts[index] = cand->landing;
-            if (otherShape) {
+            if (otherGeom) {
                 const xoj::util::Point<double> fallback =
                         index == 0 ? xoj::util::Point<double>{-1, 0} : xoj::util::Point<double>{1, 0};
-                pts[otherIndex] = xoj::shape::boundPoint(*otherShape, cand->target->getFrame().centre, fallback);
+                pts[otherIndex] = xoj::shape::boundPoint(*otherTargetEl, cand->targetCentre, fallback);
             }
             shape.setPoints(std::move(pts));
-            shape.setBinding(thisEnd, {cand->target->getId()});
+            shape.setBinding(thisEnd, {cand->targetId});
             highlight = xoj::view::BindHighlight::fromCandidate(*cand->target, cand->landing);
             covered = covered.unite(highlight->bounds(zoom));
         } else {
@@ -171,10 +172,10 @@ private:
                 end = snapAngleAbout(adjacent, end);
             }
             pts[index] = end;
-            if (otherShape) {
+            if (otherGeom) {
                 const xoj::util::Point<double> fallback =
                         index == 0 ? xoj::util::Point<double>{-1, 0} : xoj::util::Point<double>{1, 0};
-                pts[otherIndex] = xoj::shape::boundPoint(*otherShape, end, fallback);
+                pts[otherIndex] = xoj::shape::boundPoint(*otherTargetEl, end, fallback);
             }
             shape.setPoints(std::move(pts));
             shape.setBinding(thisEnd, {});

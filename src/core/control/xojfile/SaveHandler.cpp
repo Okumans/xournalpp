@@ -301,6 +301,12 @@ void SaveHandler::visitText(XmlNode* layer, const Text* t) {
     auto* text = new XmlTextNode(TAG_NAMES[TagType::TEXT], t->getText());
     layer->addChild(text);
 
+    if (t->getId() != 0 && this->referencedTargets.contains(t->getId())) {
+        char idStr[17];
+        snprintf(idStr, sizeof(idStr), "%016" PRIx64, static_cast<uint64_t>(t->getId()));
+        text->setAttrib(xoj::xml_attrs::ID_STR, idStr);
+    }
+
     const XojFont& f = t->getFont();
 
     text->setAttrib(xoj::xml_attrs::FONT_STR, f.getName().c_str());
@@ -339,11 +345,23 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
     }
 
     this->layerShapeTargets.clear();
+    this->referencedTargets.clear();
     for (const auto& e: l->getElementsView()) {
         if (e->getType() == ELEMENT_SHAPE) {
             const auto* s = dynamic_cast<const Shape*>(e);
             if (s->isClosed() && s->getStyle().opacity > 0.0 && s->getId() != 0) {
                 this->layerShapeTargets.insert(s->getId());
+            } else if (!s->isClosed()) {
+                for (const ShapeEnd end: {ShapeEnd::Start, ShapeEnd::End}) {
+                    if (const ShapeId target = s->getBinding(end).target; target != 0) {
+                        this->referencedTargets.insert(target);
+                    }
+                }
+            }
+        } else if (e->getType() == ELEMENT_TEXT) {
+            const auto* t = dynamic_cast<const Text*>(e);
+            if (!t->getText().empty() && t->getId() != 0) {
+                this->layerShapeTargets.insert(t->getId());
             }
         }
     }

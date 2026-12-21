@@ -12,13 +12,15 @@
 
 #pragma once
 
+#include <optional>       // for optional
 #include <unordered_map>  // for unordered_map
 #include <vector>         // for vector
 
 #include "util/Point.h"  // for Point
 #include "util/Range.h"  // for Range
 
-#include "ShapeTypes.h"  // for ShapeId
+#include "ShapeGeometry.h"  // for OutlinePath
+#include "ShapeTypes.h"     // for ShapeId
 
 class Element;
 class Layer;
@@ -30,43 +32,59 @@ namespace xoj::shape {
 /// edge of the target's stroke: BINDING_GAP + the target's stroke width / 2, measured from the outline's centreline
 constexpr double BINDING_GAP = 4.0;
 
+/// Padding added around a standalone Text element's selection bounds when forming its binding box.
+constexpr double TEXT_BINDING_PAD = 4.0;
+
+/// Unified geometry of any bindable element (closed Shape or non-empty Text).
+struct BindTargetGeometry {
+    ShapeId id = 0;
+    OutlinePath outline;
+    xoj::util::Point<double> centre;
+    double strokeWidth = 0.0;
+};
+
+/// Returns the binding geometry for a closed Shape (opacity > 0) or a non-empty Text with positive bounds.
+std::optional<BindTargetGeometry> bindTargetGeometry(const Element& e);
+
 /**
  * Where an end bound to `target` lies: on the ray from `from` towards the target's centre, where it crosses the
  * target's outline (the flattened outline path, so rotation and round corners come for free), moved away from the
  * target along that ray until it is BINDING_GAP + the target's stroke width / 2 away from the outline.
  * If `from` lies inside the target, the crossing on the far side of the centre from `from` is used (and the end
  * stays outside, on that side); if `from` is the centre, `fallbackDir` gives the direction.
- * A target that is not a closed shape gives `from`.
+ * An element that is not bindable gives `from`.
  */
+xoj::util::Point<double> boundPoint(const Element& target, xoj::util::Point<double> from,
+                                    xoj::util::Point<double> fallbackDir = {1, 0});
 xoj::util::Point<double> boundPoint(const Shape& target, xoj::util::Point<double> from,
                                     xoj::util::Point<double> fallbackDir = {1, 0});
 
-/// Finds binding targets by id. A layer scan by default; Task 6 adds one that also sees transformed selection clones.
+/// Finds binding targets by id. A layer scan by default; SelectionBindingTargets also sees transformed clones.
 class BindingTargets {
 public:
     virtual ~BindingTargets() = default;
     /// nullptr = the target is not there: a binding to it is dormant
-    virtual const Shape* find(ShapeId id) const = 0;
+    virtual const Element* find(ShapeId id) const = 0;
 };
 
-/// The closed shapes of one layer that can be bound to (opacity > 0), as the layer was when this was built
+/// The bindable elements of one layer (closed shapes with opacity > 0, non-empty Text), as the layer was built
 class LayerBindingTargets final: public BindingTargets {
 public:
     explicit LayerBindingTargets(const Layer& layer);
-    const Shape* find(ShapeId id) const override;
+    const Element* find(ShapeId id) const override;
 
 private:
-    std::unordered_map<ShapeId, const Shape*> byId;
+    std::unordered_map<ShapeId, const Element*> byId;
 };
 
-/// The closed shapes (opacity > 0) of a set of elements, e.g. a copied selection, which is not on any layer
+/// The bindable elements of a set of elements, e.g. a copied selection, which is not on any layer
 class ElementBindingTargets final: public BindingTargets {
 public:
     explicit ElementBindingTargets(const std::vector<const Element*>& elements);
-    const Shape* find(ShapeId id) const override;
+    const Element* find(ShapeId id) const override;
 
 private:
-    std::unordered_map<ShapeId, const Shape*> byId;
+    std::unordered_map<ShapeId, const Element*> byId;
 };
 
 /**

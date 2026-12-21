@@ -90,8 +90,10 @@ protected:
 
     std::string errorMessage;
 
-    /// Ids of the closed shapes of the layer being written: the only targets a binding is written for
+    /// Ids of the bindable elements (closed shapes, non-empty Text) of the layer being written
     std::unordered_set<ShapeId> layerShapeTargets;
+    /// Ids referenced by linear shapes' start/end bindings on this layer (only referenced <text> emit id=)
+    std::unordered_set<ShapeId> referencedTargets;
 
     struct ImageInfo {
         BackgroundImage image;  ///< This is a wrapped shared pointer

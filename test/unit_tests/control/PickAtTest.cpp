@@ -249,12 +249,14 @@ TEST(PickAt, BindNearestOutlineNestedShapes) {
     text->setFont(XojFont("Sans", 14));
     text->move(90, 90);
 
-    // Press inside small box: small box wins even when behind big box (nearest outline wins)
+    // Press in small box's border band (x = 115, outline at x = 120): small box wins even when behind big box
     const HitContext bindZoom1{1.0, TOOL_NONE, HitPurpose::Bind};
     const std::vector<PickLayer> nested{layerOf({small.get(), big.get()})};
-    const auto pickedNested = pickAt(nested, 100, 100, bindZoom1);
+    const auto pickedNested = pickAt(nested, 115, 100, bindZoom1);
     ASSERT_TRUE(pickedNested);
     EXPECT_EQ(pickedNested.element, small.get());
+    // Dead centre (100, 100) is > 10 px from both outlines: neither binds (free interior)
+    EXPECT_FALSE(pickAt(nested, 100, 100, bindZoom1));
 
     // 8 px outside big box (x = 168) hits big box; 12 px outside (x = 172) misses (BIND_SNAP_PX = 10)
     const std::vector<PickLayer> justBig{layerOf({big.get()})};
@@ -272,11 +274,16 @@ TEST(PickAt, BindNearestOutlineNestedShapes) {
     auto hidden = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 80, 80, 0}, Color(0xff000000U), hiddenStyle);
     const std::vector<PickLayer> onlyHidden{layerOf({hidden.get()})};
     EXPECT_FALSE(pickAt(onlyHidden, 100, 100, bindZoom1));
+    EXPECT_FALSE(pickAt(onlyHidden, 138, 100, bindZoom1));
 
-    // Linear shape, stroke, and text box never bind
-    const std::vector<PickLayer> nonBindable{layerOf({line.get(), stroke.get(), text.get()})};
+    // Linear shape and stroke never bind
+    const std::vector<PickLayer> nonBindable{layerOf({line.get(), stroke.get()})};
     EXPECT_FALSE(pickAt(nonBindable, 100, 100, bindZoom1));
     EXPECT_FALSE(pickAt(nonBindable, 95, 95, bindZoom1));
+
+    // Standalone Text IS bindable (inside its padded bounding box)
+    const std::vector<PickLayer> justText{layerOf({text.get()})};
+    EXPECT_EQ(pickAt(justText, 95, 95, bindZoom1).element, text.get());
 }
 
 TEST(PickAt, BindOpaqueOcclusionAndTopmostTieBreak) {
@@ -288,19 +295,23 @@ TEST(PickAt, BindOpaqueOcclusionAndTopmostTieBreak) {
     ShapeStyle hollowStyle;
     hollowStyle.width = 0.0;
 
-    // Small hollow box behind a larger opaque box: opaque front shape occludes the box behind it
+    // Small hollow box behind a larger opaque box: opaque front shape does not bind in its deep interior,
+    // AND still occludes the box behind it
     auto smallBack = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 40, 40, 0}, Color(0xff000000U), hollowStyle);
     auto bigOpaqueFront =
             Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 120, 100, 0}, Color(0xff000000U), opaqueStyle);
     const HitContext bindZoom1{1.0, TOOL_NONE, HitPurpose::Bind};
     const std::vector<PickLayer> occluded{layerOf({smallBack.get(), bigOpaqueFront.get()})};
-    EXPECT_EQ(pickAt(occluded, 100, 100, bindZoom1).element, bigOpaqueFront.get());
+    EXPECT_FALSE(pickAt(occluded, 100, 100, bindZoom1));
+    EXPECT_FALSE(pickAt(occluded, 115, 100, bindZoom1));
+    // Border band of the opaque front shape still binds itself
+    EXPECT_EQ(pickAt(occluded, 155, 100, bindZoom1).element, bigOpaqueFront.get());
 
-    // Equal-distance tie-break: topmost box wins
+    // Equal-distance tie-break in border band (x = 125, outline at x = 130): topmost box wins
     auto back = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 60, 0}, Color(0xff000000U), hollowStyle);
     auto front = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 60, 0}, Color(0xff000000U), hollowStyle);
     const std::vector<PickLayer> tied{layerOf({back.get(), front.get()})};
-    EXPECT_EQ(pickAt(tied, 100, 100, bindZoom1).element, front.get());
+    EXPECT_EQ(pickAt(tied, 125, 100, bindZoom1).element, front.get());
 
     // Strict boundary: exactly at BIND_SNAP_PX (10 pt at zoom 1) misses
     const std::vector<PickLayer> justBack{layerOf({back.get()})};

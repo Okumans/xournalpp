@@ -36,6 +36,7 @@
 #include "util/raii/CairoWrappers.h"  // for CairoSurfaceSPtr
 #include "util/raii/GObjectSPtr.h"    // for GObjectSPtr
 #include "view/BindHighlight.h"       // for BindHighlight
+#include "view/HoverHighlight.h"      // for HoverHighlight
 #include "view/Mask.h"                // for Mask
 #include "view/Repaintable.h"         // for Repaintable
 
@@ -276,7 +277,6 @@ private:
     void startLink();
 
     void drawLoadingPage(cairo_t* cr);
-    void paintHoverBounds(cairo_t* cr, double zoom) const;
     void paintPdfLinkHover(cairo_t* cr, double zoom) const;
     void markBufferFullDirtyLocked();
     void markBufferRangeDirtyLocked(const Range& rg);
@@ -389,7 +389,7 @@ private:
 
 
     DeviceId currentSequenceDeviceId;
-    std::optional<xoj::util::Rectangle<double>> hoverBounds;
+    std::unique_ptr<xoj::view::HoverHighlight> hoverHighlight;
     std::optional<ShapeId> hoverBindTargetId;
     std::optional<xoj::view::BindHighlight> hoverBindHighlight;
     struct HoverSampleCache {

@@ -7,8 +7,8 @@ from scenarios_shapes import fmt, saved_doc, shape_tool, to_smart_select
 
 BOX_A: tuple[Pt, Pt] = ((120, 160), (220, 240))
 BOX_B: tuple[Pt, Pt] = ((360, 160), (460, 240))
-BOX_A_CENTRE: Pt = (170, 200)
-BOX_B_CENTRE: Pt = (410, 200)
+BOX_A_BIND: Pt = (216, 200)
+BOX_B_BIND: Pt = (364, 200)
 
 
 def draw_two_boxes(t: T) -> tuple[ShapeItem, ShapeItem] | None:
@@ -40,8 +40,8 @@ def bind_while_drawing(t: T) -> None:
     before = t.frame()
 
     shape_tool(t, "arrow")
-    ax, ay = t.pt(*BOX_A_CENTRE)
-    bx, by = t.pt(*BOX_B_CENTRE)
+    ax, ay = t.pt(*BOX_A_BIND)
+    bx, by = t.pt(*BOX_B_BIND)
     t.move(ax, ay)
     t.down()
     for i in range(1, 9):
@@ -90,8 +90,8 @@ def bind_endpoint_drag(t: T) -> None:
     (x0, y0), (x1, y1) = arrow.pts
     t.click(*t.pt((x0 + x1) / 2, (y0 + y1) / 2))
     t.settle(timeout=2, quiet=0.2)
-    # Drag end dot into box B
-    t.draw([(x1, y1), BOX_B_CENTRE], step=6)
+    # Drag end dot into box B's left border band
+    t.draw([(x1, y1), BOX_B_BIND], step=6)
     t.snap("bind-endpoint-dragged")
     arrow2 = find_linear(t, saved_doc(t), "arrow")
     if arrow2 is None or len(arrow2.pts) != 2:
@@ -124,7 +124,7 @@ def bind_ctrl_suppresses(t: T) -> None:
         return
 
     shape_tool(t, "arrow")
-    t.draw([BOX_A_CENTRE, BOX_B_CENTRE], step=6, mods=("ctrl",))
+    t.draw([BOX_A_BIND, BOX_B_BIND], step=6, mods=("ctrl",))
     t.settle(timeout=2, quiet=0.2)
 
     arrow = find_linear(t, saved_doc(t), "arrow")
@@ -142,7 +142,7 @@ def line_binds_too(t: T) -> None:
     box_a, box_b = boxes
 
     shape_tool(t, "line")
-    t.draw([BOX_A_CENTRE, BOX_B_CENTRE], step=6)
+    t.draw([BOX_A_BIND, BOX_B_BIND], step=6)
     line = find_linear(t, saved_doc(t), "line")
     if line is None:
         return
@@ -170,8 +170,8 @@ def bind_hover_highlight(t: T) -> None:
     t.settle(timeout=2, quiet=0.15)
     before = t.frame()
 
-    # Hover inside box A WITHOUT pressing
-    t.move(*t.pt(box.x, box.y))
+    # Hover in box A's right border band WITHOUT pressing
+    t.move(*t.pt(box.x + box.w / 2 - 4, box.y))
     t.settle(timeout=2, quiet=0.15)
     t.snap("bind-hover-highlight")
     hovered = t.frame()
@@ -197,7 +197,7 @@ def draw_two_boxes_and_arrow(t: T) -> tuple[ShapeItem, ShapeItem, ShapeItem] | N
         return None
     box_a, box_b = boxes
     shape_tool(t, "arrow")
-    t.draw([BOX_A_CENTRE, BOX_B_CENTRE], step=6)
+    t.draw([BOX_A_BIND, BOX_B_BIND], step=6)
     arrow = find_linear(t, saved_doc(t), "arrow")
     if arrow is None or len(arrow.pts) != 2:
         return None
@@ -439,11 +439,26 @@ def bind_ten_arrows_smoke(t: T) -> None:
     box = closed[0]
 
     shape_tool(t, "arrow")
+    hw, hh = box.w / 2.0, box.h / 2.0
+    r = min(box.w, box.h) * 0.25
     for i in range(10):
         ang = 2.0 * math.pi * i / 10.0
         ox = box.x + math.cos(ang) * 140.0
         oy = box.y + math.sin(ang) * 120.0
-        t.draw([(ox, oy), (box.x, box.y)], step=4)
+        # Binary-search the exact rounded-rectangle boundary along the ray from centre
+        dx, dy = math.cos(ang), math.sin(ang)
+        lo, hi = 0.0, math.hypot(hw, hh)
+        for _ in range(20):
+            mid = (lo + hi) * 0.5
+            qx = max(abs(dx * mid) - (hw - r), 0.0)
+            qy = max(abs(dy * mid) - (hh - r), 0.0)
+            sdf = math.hypot(qx, qy) + min(max(abs(dx * mid) - (hw - r), abs(dy * mid) - (hh - r)), 0.0) - r
+            if sdf < 0.0:
+                lo = mid
+            else:
+                hi = mid
+        tx, ty = box.x + dx * lo, box.y + dy * lo
+        t.draw([(ox, oy), (tx, ty)], step=4)
     d1 = saved_doc(t)
     arrows = [s for s in d1.shapes if s.kind == "arrow"]
     t.check(len(arrows) == 10, "ten arrows drawn", f"count={len(arrows)}")

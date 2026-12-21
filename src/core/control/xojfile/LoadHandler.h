@@ -111,7 +111,7 @@ private:
     void finalizeShape() override;
     void addText(std::string font, double size, xoj::util::Matrix matrix, Color color, std::optional<double> wrap,
                  std::optional<TextAlignment> align, bool justify, std::string styles, fs::path filename,
-                 size_t timestamp) override;
+                 size_t timestamp, ShapeId id = 0) override;
     void setTextContents(std::string contents) override;
     void finalizeText() override;
     void addImageLegacy(double left, double top, double right, double bottom,

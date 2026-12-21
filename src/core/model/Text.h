@@ -29,6 +29,7 @@
 #include "AudioContent.h"
 #include "Font.h"  // for XojFont
 #include "RectangularElement.h"
+#include "ShapeTypes.h"  // for ShapeId
 #include "TextAlignment.h"
 
 class ObjectInputStream;
@@ -66,6 +67,8 @@ public:
 
 public:
     void setColor(Color color) override;
+    ShapeId getId() const;
+    void setId(ShapeId newId);
     void setFont(const XojFont& font);
     XojFont& getFont();
     const XojFont& getFont() const;
@@ -188,4 +191,5 @@ private:
     bool justify = false;  ///< Stretch whitespaces to make all complete lines have the same width
 
     bool inEditing = false;
+    ShapeId id = 0;
 };
