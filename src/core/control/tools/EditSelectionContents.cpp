@@ -27,6 +27,7 @@
 #include "model/Layer.h"                          // for Layer
 #include "model/LineStyle.h"                      // for LineStyle
 #include "model/Shape.h"                          // for Shape
+#include "model/ShapeBinding.h"                   // for bindTargetGeometry
 #include "model/ShapeLabelLayout.h"               // for sameLabel
 #include "model/Stroke.h"                         // for Stroke, StrokeTool...
 #include "model/Text.h"                           // for Text
@@ -811,10 +812,9 @@ void EditSelectionContents::updateContent(Rectangle<double> bounds, Rectangle<do
         // the selection. Arrows selected together with their target stay bound and move rigidly.
         std::unordered_set<ShapeId> selectedTargetIds;
         for (const Element* e: this->selected) {
-            if (e && e->getType() == ELEMENT_SHAPE) {
-                const auto* s = static_cast<const Shape*>(e);
-                if (s->isClosed() && s->getStyle().opacity > 0.0 && s->getId() != 0) {
-                    selectedTargetIds.insert(s->getId());
+            if (e) {
+                if (const auto geom = xoj::shape::bindTargetGeometry(*e)) {
+                    selectedTargetIds.insert(geom->id);
                 }
             }
         }

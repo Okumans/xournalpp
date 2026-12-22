@@ -14,7 +14,7 @@
 #include <glib.h>  // for g_warning
 #include <pango/pangocairo.h>
 
-#include "model/AudioContent.h"  // for AudioContent
+#include "model/AudioContent.h"   // for AudioContent
 #include "model/Element.h"        // for ELEMENT_TEXT, Eleme...
 #include "model/Font.h"           // for XojFont
 #include "pdf/base/XojPdfPage.h"  // for XojPdfRectangle
@@ -45,8 +45,7 @@ auto isValidFont(const XojFont& font) -> bool {
 }
 
 auto isUtf8Boundary(std::string_view text, size_t offset) -> bool {
-    return offset == 0 || offset == text.size() ||
-           (static_cast<unsigned char>(text[offset]) & 0xc0U) != 0x80U;
+    return offset == 0 || offset == text.size() || (static_cast<unsigned char>(text[offset]) & 0xc0U) != 0x80U;
 }
 
 auto parseSizeT(std::string_view text, size_t& value) -> bool {
@@ -77,14 +76,9 @@ auto makeStyledFont(const XojFont& font, PangoWeight weight, PangoStyle style) -
 Text::Text(): RectangularElement(ELEMENT_TEXT) {
     this->font.setName("Sans");
     this->font.setSize(12);
-    this->id = newShapeId();
 }
 
 Text::~Text() = default;
-
-auto Text::getId() const -> ShapeId { return this->id; }
-
-void Text::setId(ShapeId newId) { this->id = newId; }
 
 auto Text::cloneText() const -> std::unique_ptr<Text> {
     auto text = std::make_unique<Text>();
@@ -99,7 +93,6 @@ auto Text::cloneText() const -> std::unique_ptr<Text> {
     text->wrapWidth = this->wrapWidth;
     text->align = this->align;
     text->justify = this->justify;
-    text->id = this->id;
 
     return text;
 }
@@ -358,8 +351,8 @@ auto Text::deserializeStyleRuns(std::string_view serialized) -> bool {
     size_t recordStart = 0;
     while (recordStart <= serialized.size()) {
         const size_t recordEnd = serialized.find(';', recordStart);
-        const auto record = serialized.substr(recordStart, recordEnd == std::string_view::npos ?
-                                                                  std::string_view::npos : recordEnd - recordStart);
+        const auto record = serialized.substr(
+                recordStart, recordEnd == std::string_view::npos ? std::string_view::npos : recordEnd - recordStart);
 
         if (record.empty()) {
             valid = false;
@@ -375,15 +368,14 @@ auto Text::deserializeStyleRuns(std::string_view serialized) -> bool {
             size_t start = 0;
             size_t end = 0;
             if (dash == std::string_view::npos || firstColon == std::string_view::npos ||
-                secondColon == std::string_view::npos ||
-                !parseSizeT(record.substr(0, dash), start) ||
+                secondColon == std::string_view::npos || !parseSizeT(record.substr(0, dash), start) ||
                 !parseSizeT(record.substr(dash + 1, firstColon - dash - 1), end)) {
                 valid = false;
             } else {
                 const auto encodedName = record.substr(firstColon + 1, secondColon - firstColon - 1);
-                const auto sizeText = record.substr(secondColon + 1,
-                                                    thirdColon == std::string_view::npos ? std::string_view::npos :
-                                                                                           thirdColon - secondColon - 1);
+                const auto sizeText = record.substr(secondColon + 1, thirdColon == std::string_view::npos ?
+                                                                             std::string_view::npos :
+                                                                             thirdColon - secondColon - 1);
                 std::string encodedNameString(encodedName);
                 gsize decodedLength = 0;
                 guchar* decodedName = g_base64_decode(encodedNameString.c_str(), &decodedLength);
@@ -391,8 +383,8 @@ auto Text::deserializeStyleRuns(std::string_view serialized) -> bool {
                 gchar* sizeEnd = nullptr;
                 const std::string sizeString(sizeText);
                 const double size = g_ascii_strtod(sizeString.c_str(), &sizeEnd);
-                const bool goodSize = sizeEnd == sizeString.c_str() + sizeString.size() && std::isfinite(size) &&
-                                      size > 0;
+                const bool goodSize =
+                        sizeEnd == sizeString.c_str() + sizeString.size() && std::isfinite(size) && size > 0;
                 std::optional<Color> color;
                 bool goodColor = true;
                 if (thirdColon != std::string_view::npos) {
@@ -414,11 +406,11 @@ auto Text::deserializeStyleRuns(std::string_view serialized) -> bool {
                         fourthColon == std::string_view::npos ||
                         (parseSizeT(record.substr(fourthColon + 1), attributes) && attributes <= 15 &&
                          (attributes & (SUPERSCRIPT | SUBSCRIPT)) != (SUPERSCRIPT | SUBSCRIPT));
-                const bool goodRange = start < end && end <= this->text.size() &&
-                                       isUtf8Boundary(this->text, start) && isUtf8Boundary(this->text, end);
-                const bool goodName = decodedName != nullptr && decodedLength > 0 &&
-                                      g_utf8_validate(reinterpret_cast<const char*>(decodedName), decodedLength,
-                                                      nullptr);
+                const bool goodRange = start < end && end <= this->text.size() && isUtf8Boundary(this->text, start) &&
+                                       isUtf8Boundary(this->text, end);
+                const bool goodName =
+                        decodedName != nullptr && decodedLength > 0 &&
+                        g_utf8_validate(reinterpret_cast<const char*>(decodedName), decodedLength, nullptr);
                 if (!goodName || !goodSize || !goodColor || !goodAttributes || !goodRange) {
                     valid = false;
                 } else {
@@ -668,9 +660,9 @@ void Text::serialize(ObjectOutputStream& out) const {
         out.endObject();
     }
 
-    if (this->id != 0) {
+    if (this->getId() != 0) {
         out.writeObject("TextId");
-        out.writeSizeT(static_cast<size_t>(this->id));
+        out.writeSizeT(static_cast<size_t>(this->getId()));
         out.endObject();
     }
 
@@ -704,7 +696,7 @@ void Text::readSerialized(ObjectInputStream& in) {
 
     if (in.nextObjectIs("TextId")) {
         in.readObject("TextId");
-        this->id = static_cast<ShapeId>(in.readSizeT());
+        this->setId(static_cast<ShapeId>(in.readSizeT()));
         in.endObject();
     }
 

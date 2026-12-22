@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include <atomic>  // for atomic
+#include <atomic>   // for atomic
 #include <cstddef>  // for ptrdiff_t
 #include <memory>   // for unique_ptr
 #include <mutex>    // for mutex
@@ -22,6 +22,8 @@
 #include "util/Color.h"                     // for Color
 #include "util/Rectangle.h"                 // for Rectangle
 #include "util/serializing/Serializable.h"  // for Serializable
+
+#include "ShapeTypes.h"  // for ShapeId
 
 class ObjectInputStream;
 class ObjectOutputStream;
@@ -81,6 +83,10 @@ public:
     /// Returns the distance between the element "as drawn" and the point (x,y), in Page coordinates
     virtual double distanceTo(double x, double y) const = 0;
     bool hasBoundingBoxContaining(double x, double y) const;
+
+    /// Unique id used as a target of arrow/line bindings, or 0 if this element is not bindable.
+    virtual ShapeId getBindingId() const { return 0; }
+    virtual void setBindingId(ShapeId) {}
 
     virtual bool isInSelection(ShapeContainer* container) const = 0;
     /**

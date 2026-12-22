@@ -675,7 +675,9 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
 
         Control* control = this->xournal->getControl();
         if (h->getToolType() == TOOL_SHAPE) {
-            this->inputHandler = std::make_unique<ShapeToolHandler>(control, getPage());
+            auto handler = std::make_unique<ShapeToolHandler>(control, getPage());
+            handler->setInitialHoverTarget(this->hoverBindTargetId);
+            this->inputHandler = std::move(handler);
         } else if (h->getDrawingType() == DRAWING_TYPE_COORDINATE_SYSTEM) {
             this->inputHandler = std::make_unique<CoordinateSystemHandler>(control, getPage());
         } else {
@@ -1132,11 +1134,13 @@ void XojPageView::updateHover(const PositionInputData& pos) {
             std::shared_lock lock(*xournal->getControl()->getDocument());
             if (auto cand = xoj::interaction::findBindCandidate(*layer, x, y, zoom, nullptr, 0, {x, y})) {
                 nextId = cand->targetId;
-                nextHighlight = xoj::view::BindHighlight::outlineOnly(*cand->target);
+                nextHighlight = xoj::view::BindHighlight::fromCandidate(*cand->target, cand->landing);
             }
         }
         if (nextId != hoverBindTargetId || (hoverBindHighlight.has_value() != nextHighlight.has_value()) ||
-            (hoverBindHighlight && nextHighlight && hoverBindHighlight->outline.pts != nextHighlight->outline.pts)) {
+            (hoverBindHighlight && nextHighlight &&
+             (hoverBindHighlight->outline.pts != nextHighlight->outline.pts ||
+              hoverBindHighlight->landing != nextHighlight->landing))) {
             Range dirty;
             if (hoverBindHighlight) {
                 dirty = hoverBindHighlight->bounds(zoom);

@@ -29,7 +29,9 @@ enum class HitKind {
 enum class HitPurpose { Pick, Activate, Bind };
 
 /// How close to a closed shape's outline an arrow or line end snaps to bind, in screen pixels (divided by zoom).
-constexpr double BIND_SNAP_PX = 10.0;
+constexpr double BIND_SNAP_PX = 16.0;
+/// Larger release/stickiness radius for an already-locked binding target, in screen pixels (divided by zoom).
+constexpr double BIND_HYSTERESIS_PX = 24.0;
 
 struct Hit {
     HitKind kind = HitKind::None;

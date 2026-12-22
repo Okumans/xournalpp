@@ -523,16 +523,22 @@ void LoadHandler::finalizeText() {
 }
 
 void LoadHandler::addImageLegacy(double left, double top, double right, double bottom,
-                                 std::optional<xoj::util::Size<double>> size) {
+                                 std::optional<xoj::util::Size<double>> size, ShapeId id) {
     xoj_assert(!this->image);
     this->image = std::make_unique<Image>();
+    if (id != 0) {
+        this->image->setId(id);
+    }
     this->currentElementFrameLegacy = {left, top, right - left, bottom - top};
     this->currentElementNaturalSizeLegacy = size;
 }
 
-void LoadHandler::addImage(xoj::util::Matrix matrix, std::optional<xoj::util::Size<double>> size) {
+void LoadHandler::addImage(xoj::util::Matrix matrix, std::optional<xoj::util::Size<double>> size, ShapeId id) {
     xoj_assert(!this->image);
     this->image = std::make_unique<Image>();
+    if (id != 0) {
+        this->image->setId(id);
+    }
     this->image->setTransformation(matrix);
     this->currentElementNaturalSizeLegacy = size;
 }
@@ -595,21 +601,29 @@ void LoadHandler::finalizeImage() {
 }
 
 void LoadHandler::addTexImageLegacy(double left, double top, double right, double bottom, std::string text,
-                                    std::optional<xoj::util::Size<double>> size) {
+                                    std::optional<xoj::util::Size<double>> size, Color color, ShapeId id) {
     xoj_assert(!this->teximage);
     this->teximage = std::make_unique<TexImage>();
+    if (id != 0) {
+        this->teximage->setId(id);
+    }
 
     this->currentElementFrameLegacy = {left, top, right - left, bottom - top};
     this->currentElementNaturalSizeLegacy = size;
 
     this->teximage->setText(std::move(text));
+    this->teximage->setColor(color);
 }
 
-void LoadHandler::addTexImage(xoj::util::Matrix matrix, std::string text) {
+void LoadHandler::addTexImage(xoj::util::Matrix matrix, std::string text, Color color, ShapeId id) {
     xoj_assert(!this->teximage);
     this->teximage = std::make_unique<TexImage>();
+    if (id != 0) {
+        this->teximage->setId(id);
+    }
     this->teximage->setTransformation(matrix);
     this->teximage->setText(std::move(text));
+    this->teximage->setColor(color);
 }
 
 void LoadHandler::setTexImageData(std::string data) {

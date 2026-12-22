@@ -25,6 +25,7 @@ struct BindCandidate {
     ShapeId targetId = 0;
     xoj::util::Point<double> targetCentre;
     xoj::util::Point<double> landing;
+    std::optional<xoj::util::Point<double>> anchor;
 };
 
 /**
@@ -33,9 +34,11 @@ struct BindCandidate {
  * Nearest outline wins, then topmost; an opaque fill hides shapes behind it (pickAt's occlusion rule).
  * `exclude` is skipped entirely (e.g. the linear shape being dragged). If the winning element has id `otherEndTarget`
  * (when nonzero), returns nullopt so a shape never binds both ends to the same target without piercing through it.
+ * If standard hit-testing finds no candidate and `stickyTarget` is nonzero (and not `otherEndTarget`), that target
+ * alone is re-tested at BIND_HYSTERESIS_PX so locked ends don't flicker off on small tremor.
  */
 std::optional<BindCandidate> findBindCandidate(const Layer& layer, double x, double y, double zoom,
                                                const Shape* exclude, ShapeId otherEndTarget,
-                                               xoj::util::Point<double> adjacent);
+                                               xoj::util::Point<double> adjacent, ShapeId stickyTarget = 0);
 
 }  // namespace xoj::interaction

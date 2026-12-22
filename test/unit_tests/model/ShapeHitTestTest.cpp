@@ -388,15 +388,17 @@ TEST(ShapeHitTest, BindBorderBandAndOpaqueInteriorOcclusion) {
     const Hit hollowCenter = hitTest(*hollowBox, 200, 200, 1.0, HitPurpose::Bind);
     EXPECT_EQ(hollowCenter.kind, HitKind::None);
     EXPECT_FALSE(hollowCenter.occludes);
-    // Border band (within BIND_SNAP_PX = 10 pt of edge) DOES bind
+    // Border band (within BIND_SNAP_PX pt of edge) DOES bind
     const Hit hollowBorder = hitTest(*hollowBox, 105, 200, 1.0, HitPurpose::Bind);
     EXPECT_EQ(hollowBorder.kind, HitKind::Outline);
     EXPECT_FALSE(hollowBorder.occludes);
     // Outside within snap distance DOES bind
-    const Hit hollowOutside = hitTest(*hollowBox, 95, 200, 1.0, HitPurpose::Bind);
+    const Hit hollowOutside =
+            hitTest(*hollowBox, 100 - xoj::interaction::BIND_SNAP_PX + 2.0, 200, 1.0, HitPurpose::Bind);
     EXPECT_EQ(hollowOutside.kind, HitKind::Outline);
     // Strictly at snap distance does NOT bind
-    EXPECT_EQ(hitTest(*hollowBox, 90, 200, 1.0, HitPurpose::Bind).kind, HitKind::None);
+    EXPECT_EQ(hitTest(*hollowBox, 100 - xoj::interaction::BIND_SNAP_PX, 200, 1.0, HitPurpose::Bind).kind,
+              HitKind::None);
 
     // Opaque container interior does NOT bind itself, but DOES occlude shapes behind it
     ShapeStyle opaqueStyle = style(0.0);

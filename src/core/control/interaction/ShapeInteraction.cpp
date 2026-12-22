@@ -60,7 +60,9 @@ public:
             snapping(ctx.control.getSettings()),
             before(shape.getGeometry()),
             start(before.points[index]),
-            last(start) {
+            last(start),
+            lockedTarget(
+                    before.bindings[static_cast<std::size_t>(index == 0 ? ShapeEnd::Start : ShapeEnd::End)].target) {
         snapping.setPageRef(ctx.page);
         covered = extent();
     }
@@ -144,38 +146,46 @@ private:
 
         std::optional<BindCandidate> cand;
         if (!mods.ctrl) {
-            cand = findBindCandidate(layer, last.x, last.y, zoom, &shape, twoPoint ? otherTarget : 0, adjacent);
+            cand = findBindCandidate(layer, last.x, last.y, zoom, &shape, twoPoint ? otherTarget : 0, adjacent,
+                                     lockedTarget);
         }
+        lockedTarget = cand ? cand->targetId : 0;
 
         if (highlight) {
             covered = covered.unite(highlight->bounds(zoom));
         }
 
+        const auto& otherAnchor = before.bindings[static_cast<std::size_t>(otherEnd)].anchor;
         if (cand) {
             pts[index] = cand->landing;
             if (otherGeom) {
                 const xoj::util::Point<double> fallback =
                         index == 0 ? xoj::util::Point<double>{-1, 0} : xoj::util::Point<double>{1, 0};
-                pts[otherIndex] = xoj::shape::boundPoint(*otherTargetEl, cand->targetCentre, fallback);
+                pts[otherIndex] = otherAnchor ? xoj::shape::anchoredBoundPoint(*otherTargetEl, *otherAnchor) :
+                                                xoj::shape::boundPoint(*otherTargetEl, cand->targetCentre, fallback);
             }
             shape.setPoints(std::move(pts));
-            shape.setBinding(thisEnd, {cand->targetId});
+            shape.setBinding(thisEnd, {cand->targetId, cand->anchor});
             highlight = xoj::view::BindHighlight::fromCandidate(*cand->target, cand->landing);
             covered = covered.unite(highlight->bounds(zoom));
         } else {
             highlight.reset();
-            // Grid snapping applies only when unbound; Shift snaps the angle about the bound target's centre (when
-            // the opposite end is bound) or the opposite point
+            // Grid snapping applies only when unbound; Shift snaps the angle about the bound anchor (when anchored),
+            // bound target's centre, or the opposite point
             const Point snapped = snapping.snap(Point(last.x, last.y), Point(anchor.x, anchor.y), false);
             xoj::util::Point<double> end{snapped.x, snapped.y};
             if (mods.shift) {
-                end = snapAngleAbout(adjacent, end);
+                const xoj::util::Point<double> snapOrigin =
+                        (otherGeom && otherAnchor) ? xoj::shape::anchoredBoundPoint(*otherTargetEl, *otherAnchor) :
+                                                     adjacent;
+                end = snapAngleAbout(snapOrigin, end);
             }
             pts[index] = end;
             if (otherGeom) {
                 const xoj::util::Point<double> fallback =
                         index == 0 ? xoj::util::Point<double>{-1, 0} : xoj::util::Point<double>{1, 0};
-                pts[otherIndex] = xoj::shape::boundPoint(*otherTargetEl, end, fallback);
+                pts[otherIndex] = otherAnchor ? xoj::shape::anchoredBoundPoint(*otherTargetEl, *otherAnchor) :
+                                                xoj::shape::boundPoint(*otherTargetEl, end, fallback);
             }
             shape.setPoints(std::move(pts));
             shape.setBinding(thisEnd, {});
@@ -198,6 +208,7 @@ private:
     const ShapeGeometry before;
     const xoj::util::Point<double> start;
     xoj::util::Point<double> last;
+    ShapeId lockedTarget = 0;
     bool moved = false;
     std::optional<xoj::view::BindHighlight> highlight;
     /// Everything the shape and highlight covered since press
@@ -379,7 +390,7 @@ private:
 }  // namespace
 
 Hit ClosedShapeInteraction::hitTest(const Element& e, double x, double y, const HitContext& ctx) const {
-    return xoj::shape::hitTest(static_cast<const Shape&>(e), x, y, ctx.zoom, ctx.purpose);
+    return xoj::shape::hitTest(static_cast<const Shape&>(e), x, y, ctx.zoom, ctx.purpose, ctx.bindSnapPx);
 }
 
 bool ClosedShapeInteraction::activate(const Element& e, const ActivateContext& ctx) const {
@@ -388,7 +399,7 @@ bool ClosedShapeInteraction::activate(const Element& e, const ActivateContext& c
 
 Hit LinearShapeInteraction::hitTest(const Element& e, double x, double y, const HitContext& ctx) const {
     // The line is cut around its label: the label's text is an Outline hit of its own (see xoj::shape::hitTest)
-    return xoj::shape::hitTest(static_cast<const Shape&>(e), x, y, ctx.zoom, ctx.purpose);
+    return xoj::shape::hitTest(static_cast<const Shape&>(e), x, y, ctx.zoom, ctx.purpose, ctx.bindSnapPx);
 }
 
 bool LinearShapeInteraction::activate(const Element& e, const ActivateContext& ctx) const {

@@ -35,16 +35,31 @@ constexpr double BINDING_GAP = 4.0;
 /// Padding added around a standalone Text element's selection bounds when forming its binding box.
 constexpr double TEXT_BINDING_PAD = 4.0;
 
-/// Unified geometry of any bindable element (closed Shape or non-empty Text).
+/// Unified geometry of any bindable element (closed Shape, non-empty Text, TexImage, or sized Image).
 struct BindTargetGeometry {
     ShapeId id = 0;
     OutlinePath outline;
     xoj::util::Point<double> centre;
     double strokeWidth = 0.0;
+    double halfWidth = 0.0;
+    double halfHeight = 0.0;
+    double angle = 0.0;
 };
 
-/// Returns the binding geometry for a closed Shape (opacity > 0) or a non-empty Text with positive bounds.
+/// Returns the binding geometry for a closed Shape (opacity > 0), non-empty Text, loaded TexImage, or sized Image.
 std::optional<BindTargetGeometry> bindTargetGeometry(const Element& e);
+
+/**
+ * Projects `cursorPos` onto the closest point on `target`'s outline and returns normalized coordinates (u, v) in
+ * `target`'s unrotated local frame (relative to `centre`, divided by `(halfWidth, halfHeight)`).
+ */
+xoj::util::Point<double> computeAnchor(const Element& target, xoj::util::Point<double> cursorPos);
+
+/**
+ * Where an anchored bound end lies: reconstructs the anchor point in world coordinates, snaps to the closest point on
+ * `target`'s outline, and steps outward along its outward normal until it is BINDING_GAP + strokeWidth / 2 away.
+ */
+xoj::util::Point<double> anchoredBoundPoint(const Element& target, xoj::util::Point<double> anchor);
 
 /**
  * Where an end bound to `target` lies: on the ray from `from` towards the target's centre, where it crosses the

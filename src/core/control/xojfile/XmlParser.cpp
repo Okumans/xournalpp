@@ -91,6 +91,18 @@ static auto parseDouble(const char*& it, const char* end, double& value) -> bool
     }
 }
 
+static auto parseHexId(const XmlParserHelper::AttributeMap& attributeMap,
+                       std::u8string_view name = xoj::xml_attrs::ID_STR) -> ShapeId {
+    if (const auto idSV = XmlParserHelper::getAttrib<std::string_view>(name, attributeMap)) {
+        uint64_t val = 0;
+        auto [ptr, ec] = std::from_chars(idSV->data(), idSV->data() + idSV->size(), val, 16);
+        if (ec == std::errc{} && ptr == idSV->data() + idSV->size()) {
+            return val;
+        }
+    }
+    return 0;
+}
+
 static auto getMatrix(const XmlParserHelper::AttributeMap& attributeMap) -> std::optional<xoj::util::Matrix> {
     const auto sv = XmlParserHelper::getAttrib<std::string_view>(xoj::xml_attrs::MATRIX_STR, attributeMap);
     if (!sv) {
@@ -472,18 +484,7 @@ void XmlParser::parseShapeTag(const XmlParserHelper::AttributeMap& attributeMap)
         return;
     }
 
-    // 0 for a missing or malformed id
-    const auto readId = [&](std::u8string_view name) -> ShapeId {
-        if (const auto idSV = XmlParserHelper::getAttrib<std::string_view>(name, attributeMap)) {
-            uint64_t val = 0;
-            auto [ptr, ec] = std::from_chars(idSV->data(), idSV->data() + idSV->size(), val, 16);
-            if (ec == std::errc{} && ptr == idSV->data() + idSV->size()) {
-                return val;
-            }
-        }
-        return 0;
-    };
-    ShapeId id = readId(attrs::ID_STR);
+    ShapeId id = parseHexId(attributeMap);
     if (id == 0) {
         id = newShapeId();
     }
@@ -533,11 +534,43 @@ void XmlParser::parseShapeTag(const XmlParserHelper::AttributeMap& attributeMap)
         // The ids are resolved by the builder once the whole layer is read. Here only a binding to the shape itself
         // is dropped; a duplicate target on a 2-point shape is dropped in LoadHandler::finalizeShape() once <points>
         // has been parsed (shapes with >= 3 points may self-bind).
-        const ShapeId start = readId(attrs::START_STR);
-        const ShapeId end = readId(attrs::END_STR);
+        auto readAnchor = [&](std::u8string_view name) -> std::optional<xoj::util::Point<double>> {
+            const auto str = XmlParserHelper::getAttrib<std::string>(name, attributeMap);
+            if (!str || str->empty()) {
+                return std::nullopt;
+            }
+            const auto comma = str->find(',');
+            if (comma == std::string::npos || str->find(',', comma + 1) != std::string::npos) {
+                return std::nullopt;
+            }
+            const std::string uStr = str->substr(0, comma);
+            const std::string vStr = str->substr(comma + 1);
+            if (uStr.empty() || vStr.empty()) {
+                return std::nullopt;
+            }
+            char* uEnd = nullptr;
+            char* vEnd = nullptr;
+            const double u = g_ascii_strtod(uStr.c_str(), &uEnd);
+            const double v = g_ascii_strtod(vStr.c_str(), &vEnd);
+            if (uEnd != uStr.c_str() + uStr.size() || vEnd != vStr.c_str() + vStr.size() || !std::isfinite(u) ||
+                !std::isfinite(v)) {
+                return std::nullopt;
+            }
+            return xoj::util::Point<double>{u, v};
+        };
+        const ShapeId start = parseHexId(attributeMap, attrs::START_STR);
+        const ShapeId end = parseHexId(attributeMap, attrs::END_STR);
         ShapeGeometry geom = shape->getGeometry();
-        geom.bindings[static_cast<size_t>(ShapeEnd::Start)] = {start != id ? start : 0};
-        geom.bindings[static_cast<size_t>(ShapeEnd::End)] = {end != id ? end : 0};
+        if (start != 0 && start != id) {
+            geom.bindings[static_cast<size_t>(ShapeEnd::Start)] = {start, readAnchor(attrs::START_ANCHOR_STR)};
+        } else {
+            geom.bindings[static_cast<size_t>(ShapeEnd::Start)] = {};
+        }
+        if (end != 0 && end != id) {
+            geom.bindings[static_cast<size_t>(ShapeEnd::End)] = {end, readAnchor(attrs::END_ANCHOR_STR)};
+        } else {
+            geom.bindings[static_cast<size_t>(ShapeEnd::End)] = {};
+        }
         shape->setGeometry(geom);
     }
 
@@ -616,14 +649,7 @@ void XmlParser::parseTextTag(const XmlParserHelper::AttributeMap& attributeMap) 
         matrix = xoj::util::Matrix::TRANSLATION(x, y);
     }
 
-    ShapeId id = 0;
-    if (const auto idSV = XmlParserHelper::getAttrib<std::string_view>(xoj::xml_attrs::ID_STR, attributeMap)) {
-        uint64_t val = 0;
-        auto [ptr, ec] = std::from_chars(idSV->data(), idSV->data() + idSV->size(), val, 16);
-        if (ec == std::errc{} && ptr == idSV->data() + idSV->size()) {
-            id = val;
-        }
-    }
+    const ShapeId id = parseHexId(attributeMap);
 
     this->builder.addText(std::string{font}, size, matrix.value(), color, wrap, align, justify,
                           styles ? std::string{*styles} : std::string{}, std::move(tempFilename), tempTimestamp, id);
@@ -635,9 +661,10 @@ void XmlParser::parseTextText(std::string_view text) { this->builder.setTextCont
 
 void XmlParser::parseImageTag(const XmlParserHelper::AttributeMap& attributeMap) {
     auto size = getNaturalSize(attributeMap);
+    const ShapeId id = parseHexId(attributeMap);
     if (const auto matrix = getMatrix(attributeMap); matrix) {
         // File format version >= 5. Single attribute with the transformation matrix
-        this->builder.addImage(matrix.value(), size);
+        this->builder.addImage(matrix.value(), size, id);
         return;
     }
 
@@ -647,7 +674,7 @@ void XmlParser::parseImageTag(const XmlParserHelper::AttributeMap& attributeMap)
     const auto right = XmlParserHelper::getAttribMandatory<double>(xoj::xml_attrs::RIGHT_POS_STR, attributeMap);
     const auto bottom = XmlParserHelper::getAttribMandatory<double>(xoj::xml_attrs::BOTTOM_POS_STR, attributeMap);
 
-    this->builder.addImageLegacy(left, top, right, bottom, size);
+    this->builder.addImageLegacy(left, top, right, bottom, size, id);
 }
 
 void XmlParser::parseImageText(std::string_view text) {
@@ -659,10 +686,17 @@ void XmlParser::parseImageText(std::string_view text) {
 
 void XmlParser::parseTexImageTag(const XmlParserHelper::AttributeMap& attributeMap) {
     auto text = XmlParserHelper::getAttribMandatory<std::string_view>(xoj::xml_attrs::TEXT_STR, attributeMap);
+    Color color = Colors::black;
+    if (const auto colorSV = XmlParserHelper::getAttrib<std::string_view>(xoj::xml_attrs::COLOR_STR, attributeMap)) {
+        if (auto parsed = XmlParserHelper::parseColorCode(*colorSV)) {
+            color = *parsed;
+        }
+    }
+    const ShapeId id = parseHexId(attributeMap);
 
     if (const auto matrix = getMatrix(attributeMap); matrix) {
         // File format version >= 5. Single attribute with the transformation matrix
-        this->builder.addTexImage(matrix.value(), std::string(text));
+        this->builder.addTexImage(matrix.value(), std::string(text), color, id);
         return;
     }
 
@@ -673,7 +707,7 @@ void XmlParser::parseTexImageTag(const XmlParserHelper::AttributeMap& attributeM
     const auto bottom = XmlParserHelper::getAttribMandatory<double>(xoj::xml_attrs::BOTTOM_POS_STR, attributeMap);
 
     auto size = getNaturalSize(attributeMap);
-    this->builder.addTexImageLegacy(left, top, right, bottom, std::string{text}, size);
+    this->builder.addTexImageLegacy(left, top, right, bottom, std::string{text}, size, color, id);
 }
 
 void XmlParser::parseTexImageText(std::string_view text) {

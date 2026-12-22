@@ -393,6 +393,9 @@ public:
     /// Applies the transformation to the selected elements, empties the selection and return the modified elements
     InsertionOrder makeMoveEffective();
 
+    /// Collects followers for a one-shot move/scale/replace when no mouse drag follower is active.
+    void syncBindingFollowersNow();
+
 private:
     /// Positions of the selection look's handles for the given zoom (view pixels, selection frame before rotation)
     SelectionHandles::Layout getHandleLayout(double zoom) const;
@@ -486,9 +489,6 @@ private:
 
     /// Restores followers to their press-time points (when the selection leaves the source page).
     void restoreBindingFollower();
-
-    /// Collects followers for a one-shot keyboard move/scale when no mouse drag follower is active.
-    void syncBindingFollowersNow();
 
     /**
      * Set edge panning signal.

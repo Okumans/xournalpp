@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include "control/interaction/BindCandidate.h"
+#include "control/interaction/HitResult.h"
 #include "control/shaperecognizer/ShapeRecognizer.h"
 #include "control/tools/ShapeToolHandler.h"
 #include "model/Layer.h"
@@ -298,4 +299,28 @@ TEST(ShapeToolHandler, SameTargetTwiceBindsOnce) {
     const auto endCand = xoj::interaction::findBindCandidate(layer, 120, 110, 1.0, nullptr, startCand->targetId,
                                                              startCand->targetCentre);
     EXPECT_FALSE(endCand.has_value());
+}
+
+TEST(ShapeToolHandler, StickyTargetAppliesHysteresisRadius) {
+    Layer layer;
+    ShapeStyle style;
+    style.width = 0.0;
+    // Box centred at (100, 100), 60 x 40 -> right edge at x = 130
+    auto boxOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    const Shape* box = boxOwned.get();
+    layer.addElement(std::move(boxOwned));
+
+    // Distance between BIND_SNAP_PX and BIND_HYSTERESIS_PX from right edge (x = 130)
+    const double midDist = 0.5 * (xoj::interaction::BIND_SNAP_PX + xoj::interaction::BIND_HYSTERESIS_PX);
+    EXPECT_FALSE(
+            xoj::interaction::findBindCandidate(layer, 130.0 + midDist, 100.0, 1.0, nullptr, 0, {0, 100}).has_value());
+    const auto sticky =
+            xoj::interaction::findBindCandidate(layer, 130.0 + midDist, 100.0, 1.0, nullptr, 0, {0, 100}, box->getId());
+    ASSERT_TRUE(sticky.has_value());
+    EXPECT_EQ(sticky->targetId, box->getId());
+
+    // Beyond BIND_HYSTERESIS_PX drops even when sticky
+    EXPECT_FALSE(xoj::interaction::findBindCandidate(layer, 130.0 + xoj::interaction::BIND_HYSTERESIS_PX + 2.0, 100.0,
+                                                     1.0, nullptr, 0, {0, 100}, box->getId())
+                         .has_value());
 }

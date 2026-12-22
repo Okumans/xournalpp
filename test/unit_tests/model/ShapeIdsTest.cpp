@@ -5,9 +5,12 @@
 #include <gtest/gtest.h>
 
 #include "model/Element.h"
+#include "model/Image.h"
+#include "model/Link.h"
 #include "model/Shape.h"
 #include "model/ShapeIds.h"
 #include "model/Stroke.h"
+#include "model/TexImage.h"
 #include "model/Text.h"
 #include "util/Color.h"
 
@@ -132,4 +135,28 @@ TEST(ShapeIds, RemapIncludesStandaloneText) {
     xoj::shape::remapIds(partial);
     EXPECT_EQ(arrExternal->getBinding(ShapeEnd::Start).target, 0U);
     EXPECT_EQ(arrExternal->getBinding(ShapeEnd::End).target, b->getId());
+}
+
+TEST(ShapeIds, RemapIncludesTexImageAndImageAndIgnoresLink) {
+    auto tex = std::make_unique<TexImage>();
+    auto img = std::make_unique<Image>();
+    auto link = std::make_unique<Link>();
+    const ShapeId oldTexId = tex->getId();
+    const ShapeId oldImgId = img->getId();
+    const ShapeId oldLinkId = link->getId();
+    ASSERT_NE(oldTexId, 0U);
+    ASSERT_NE(oldImgId, 0U);
+    EXPECT_EQ(link->getBindingId(), 0U);
+
+    auto arr = arrow(oldTexId, oldImgId);
+    auto arrToLink = arrow(oldLinkId, 0);
+    std::vector<Element*> batch{arr.get(), tex.get(), img.get(), link.get(), arrToLink.get()};
+    xoj::shape::remapIds(batch);
+
+    EXPECT_NE(tex->getId(), oldTexId);
+    EXPECT_NE(img->getId(), oldImgId);
+    EXPECT_EQ(link->getId(), oldLinkId);
+    EXPECT_EQ(arr->getBinding(ShapeEnd::Start).target, tex->getId());
+    EXPECT_EQ(arr->getBinding(ShapeEnd::End).target, img->getId());
+    EXPECT_EQ(arrToLink->getBinding(ShapeEnd::Start).target, 0U);
 }

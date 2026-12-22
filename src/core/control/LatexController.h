@@ -16,6 +16,7 @@
 
 #include <memory>  // for unique_ptr
 #include <string>  // for string
+#include <vector>  // for vector
 
 #include <gio/gio.h>      // for GAsyncResult, GCancellable
 #include <glib-object.h>  // for GObject
@@ -24,6 +25,7 @@
 #include "control/latex/LatexGenerator.h"  // for LatexGenerator
 #include "gui/dialog/AbstractLatexDialog.h"
 #include "model/PageRef.h"  // for PageRef
+#include "util/Color.h"     // for Color
 #include "util/raii/AliveFlag.h"
 #include "util/raii/GObjectSPtr.h"
 
@@ -54,6 +56,13 @@ public:
      * An existing text or latex element at the given position is replaced.
      */
     static void insertLatex(PageRef page, Control* ctrl, double x, double y);
+
+    /**
+     * Asynchronously re-render the given TexImage elements in `newColor`, keeping each element's latest
+     * transformation matrix and recording a single combined TexRecolorUndoAction on completion.
+     */
+    static void recolorTexImages(Control* control, PageRef page, Layer* layer, std::vector<TexImage*> targets,
+                                 Color newColor, xoj::util::GObjectSPtr<GCancellable> cancellable);
 
 private:
     /**
@@ -196,5 +205,6 @@ private:
     std::unique_ptr<TexImage> temporaryRender;
 
     LatexGenerator generator;
+    Color renderColor = Colors::black;
     xoj::util::AliveFlag aliveFlag;
 };

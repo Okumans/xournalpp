@@ -46,6 +46,8 @@ public:
 
     ShapeId getId() const;
     void setId(ShapeId id);
+    ShapeId getBindingId() const override { return isClosed() ? id : 0; }
+    void setBindingId(ShapeId newId) override { id = newId; }
 
     const xoj::shape::Frame& getFrame() const;
     /// Closed shapes only. A label that does not fit grows the frame height, see setLabel.

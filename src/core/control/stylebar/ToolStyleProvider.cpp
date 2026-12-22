@@ -23,7 +23,7 @@ namespace {
 
 bool isStyledTool(ToolType type) {
     return type == TOOL_SHAPE || type == TOOL_PEN || type == TOOL_HIGHLIGHTER || type == TOOL_ERASER ||
-           type == TOOL_TEXT;
+           type == TOOL_TEXT || type == TOOL_LATEX;
 }
 
 std::array<double, Tool::toolSizes> thicknessTableOf(const Tool& tool) {
@@ -194,6 +194,14 @@ StyleBarState ToolStyleProvider::state() const {
             s.textJustify = tool.getTextJustify();
             break;
         }
+        case TOOL_LATEX: {
+            const Tool& tool = tools->getTool(TOOL_LATEX);
+            s.showStroke = true;
+            s.colorOnlyLabel = true;
+            s.color = tool.getColor();
+            s.color->alpha = 0xff;
+            break;
+        }
         default:
             return StyleBarState{};
     }
@@ -357,6 +365,16 @@ void ToolStyleProvider::apply(const StyleEdit& edit) {
                 if (auto* db = control->getActionDatabase()) {
                     db->setActionState(Action::TEXT_JUSTIFY, *edit.textJustify);
                 }
+            }
+            break;
+        }
+        case TOOL_LATEX: {
+            if (edit.color) {
+                Tool& tool = tools->getTool(TOOL_LATEX);
+                Color color = *edit.color;
+                color.alpha = 0xff;
+                tool.setColor(color);
+                control->toolColorChanged();
             }
             break;
         }

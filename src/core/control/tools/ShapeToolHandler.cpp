@@ -81,6 +81,8 @@ ShapeToolHandler::ShapeToolHandler(Control* control, const PageRef& page):
 
 ShapeToolHandler::~ShapeToolHandler() = default;
 
+void ShapeToolHandler::setInitialHoverTarget(std::optional<ShapeId> targetId) { this->initialHoverTarget = targetId; }
+
 void ShapeToolHandler::onButtonPressEvent(const PositionInputData& pos, double zoom) {
     xoj_assert(this->viewPool->empty());
     this->zoom = zoom;
@@ -90,9 +92,28 @@ void ShapeToolHandler::onButtonPressEvent(const PositionInputData& pos, double z
     this->rawStartPoint = Point(pos.x / zoom, pos.y / zoom);
     this->startPoint = snappingHandler.snapToGrid(this->rawStartPoint, false);
     this->currPoint = this->rawStartPoint;
+    this->startTargetId = 0;
+    this->startAnchor.reset();
+    this->lockedEndTarget = 0;
     this->shape.reset();
     this->bindHighlights.clear();
     this->lastRange = Range();
+
+    if (!isClosedKind(kind.shape) && !this->startBindSuppressed) {
+        if (const Layer* layer = page->getSelectedLayer()) {
+            const auto startCand = xoj::interaction::findBindCandidate(
+                    *layer, this->rawStartPoint.x, this->rawStartPoint.y, this->zoom, nullptr, 0,
+                    toUtil(this->rawStartPoint), this->initialHoverTarget.value_or(0));
+            if (startCand) {
+                this->startTargetId = startCand->targetId;
+                this->startAnchor = startCand->anchor;
+                this->bindHighlights.push_back(
+                        xoj::view::BindHighlight::fromCandidate(*startCand->target, startCand->landing));
+                this->lastRange = previewRange();
+            }
+        }
+    }
+    this->initialHoverTarget.reset();
 }
 
 void ShapeToolHandler::onButtonDoublePressEvent(const PositionInputData&, double) {
@@ -115,6 +136,20 @@ auto ShapeToolHandler::onMotionNotifyEvent(const PositionInputData& pos, double 
         this->startPoint.y += dy;
         this->rawStartPoint.x += dx;
         this->rawStartPoint.y += dy;
+        if (!isClosedKind(kind.shape) && !this->startBindSuppressed) {
+            if (const Layer* layer = page->getSelectedLayer()) {
+                const auto startCand = xoj::interaction::findBindCandidate(*layer, this->rawStartPoint.x,
+                                                                           this->rawStartPoint.y, this->zoom, nullptr,
+                                                                           0, toUtil(newPoint), this->startTargetId);
+                if (startCand) {
+                    this->startTargetId = startCand->targetId;
+                    this->startAnchor = startCand->anchor;
+                } else {
+                    this->startTargetId = 0;
+                    this->startAnchor.reset();
+                }
+            }
+        }
     }
     this->currPoint = newPoint;
     update({pos.isShiftDown(), pos.isAltDown(), pos.isControlDown()});
@@ -152,33 +187,45 @@ void ShapeToolHandler::update(Modifiers mods) {
         this->bindHighlights.clear();
         Layer* layer = page->getSelectedLayer();
 
-        std::optional<xoj::interaction::BindCandidate> startCand;
-        if (!this->startBindSuppressed && layer) {
-            startCand = xoj::interaction::findBindCandidate(*layer, this->rawStartPoint.x, this->rawStartPoint.y,
-                                                            this->zoom, nullptr, 0, toUtil(this->currPoint));
+        const Element* startTargetEl = nullptr;
+        std::optional<xoj::shape::BindTargetGeometry> startGeom;
+        if (!this->startBindSuppressed && layer && this->startTargetId != 0) {
+            startTargetEl = xoj::shape::LayerBindingTargets(*layer).find(this->startTargetId);
+            if (startTargetEl) {
+                startGeom = xoj::shape::bindTargetGeometry(*startTargetEl);
+                if (!startGeom) {
+                    startTargetEl = nullptr;
+                }
+            }
         }
+        const ShapeId activeStartId = startTargetEl ? this->startTargetId : 0;
 
         std::optional<xoj::interaction::BindCandidate> endCand;
         if (!mods.ctrl && layer) {
-            const ShapeId otherId = startCand ? startCand->targetId : 0;
-            const P adjForEnd = startCand ? startCand->targetCentre : toUtil(this->startPoint);
+            const P adjForEnd = startGeom ? startGeom->centre : toUtil(this->startPoint);
             endCand = xoj::interaction::findBindCandidate(*layer, this->currPoint.x, this->currPoint.y, this->zoom,
-                                                          nullptr, otherId, adjForEnd);
+                                                          nullptr, activeStartId, adjForEnd, this->lockedEndTarget);
         }
+        this->lockedEndTarget = endCand ? endCand->targetId : 0;
 
         P startPt;
         P endPt;
-        if (startCand && endCand) {
-            const P endCentre = endCand->targetCentre;
-            startPt = xoj::shape::boundPoint(*startCand->target, endCentre, {1, 0});
+        if (startTargetEl && endCand) {
+            startPt = this->startAnchor ? xoj::shape::anchoredBoundPoint(*startTargetEl, *this->startAnchor) :
+                                          xoj::shape::boundPoint(*startTargetEl, endCand->targetCentre, {1, 0});
             endPt = endCand->landing;
-        } else if (startCand) {
-            const P startCentre = startCand->targetCentre;
-            // Grid snapping applies only to the unbound end; Shift snaps about the bound target's centre so the
-            // resulting arrow angle is a true 15° multiple
+        } else if (startTargetEl) {
+            // Grid snapping applies only to the unbound end; Shift snaps about the anchored start point (or the
+            // bound target's centre when dynamic) so the resulting arrow angle is a true 15° multiple.
             drag.current = toUtil(snappingHandler.snap(this->currPoint, this->startPoint, false));
-            endPt = drag.shift ? xoj::shape::snapAngleAbout(startCentre, drag.current) : drag.current;
-            startPt = xoj::shape::boundPoint(*startCand->target, endPt);
+            if (this->startAnchor) {
+                startPt = xoj::shape::anchoredBoundPoint(*startTargetEl, *this->startAnchor);
+                endPt = drag.shift ? xoj::shape::snapAngleAbout(startPt, drag.current) : drag.current;
+            } else {
+                const P startCentre = startGeom->centre;
+                endPt = drag.shift ? xoj::shape::snapAngleAbout(startCentre, drag.current) : drag.current;
+                startPt = xoj::shape::boundPoint(*startTargetEl, endPt);
+            }
         } else if (endCand) {
             startPt = toUtil(this->startPoint);
             endPt = endCand->landing;
@@ -189,8 +236,8 @@ void ShapeToolHandler::update(Modifiers mods) {
             endPt = ends[1];
         }
 
-        if (startCand) {
-            this->bindHighlights.push_back(xoj::view::BindHighlight::fromCandidate(*startCand->target, startPt));
+        if (startTargetEl) {
+            this->bindHighlights.push_back(xoj::view::BindHighlight::fromCandidate(*startTargetEl, startPt));
         }
         if (endCand) {
             this->bindHighlights.push_back(xoj::view::BindHighlight::fromCandidate(*endCand->target, endPt));
@@ -203,8 +250,15 @@ void ShapeToolHandler::update(Modifiers mods) {
             ToolHandler* h = control->getToolHandler();
             this->shape = Shape::makeLinear(kind.shape, std::move(pts), h->getColor(), h->currentShapeStyle());
         }
-        this->shape->setBinding(ShapeEnd::Start, {startCand ? startCand->targetId : 0});
-        this->shape->setBinding(ShapeEnd::End, {endCand ? endCand->targetId : 0});
+        // Clear both ends before setting so target swaps on Space never hit setBinding()'s same-target assert.
+        this->shape->setBinding(ShapeEnd::Start, {});
+        this->shape->setBinding(ShapeEnd::End, {});
+        if (startTargetEl) {
+            this->shape->setBinding(ShapeEnd::Start, {activeStartId, this->startAnchor});
+        }
+        if (endCand) {
+            this->shape->setBinding(ShapeEnd::End, {endCand->targetId, endCand->anchor});
+        }
     }
 
     const Range rg = previewRange();
@@ -230,6 +284,10 @@ void ShapeToolHandler::cancel() {
     this->shape.reset();
     this->bindHighlights.clear();
     this->lastRange = Range();
+    this->startTargetId = 0;
+    this->startAnchor.reset();
+    this->lockedEndTarget = 0;
+    this->initialHoverTarget.reset();
     this->viewPool->dispatchAndClear(xoj::view::ShapePreviewView::FINALIZATION_REQUEST, rg);
 }
 
@@ -247,7 +305,14 @@ auto ShapeToolHandler::isLargeEnough() const -> bool {
 void ShapeToolHandler::onButtonReleaseEvent(const PositionInputData& pos, double zoom) {
     control->getCursor()->activateDrawDirCursor(false);  // in case released within the draw direction lock radius
 
-    this->onMotionNotifyEvent(pos, zoom);
+    const Point releasePt(pos.x / zoom, pos.y / zoom);
+    const bool releaseJitter = this->shape && !isClosedKind(kind.shape) && this->lockedEndTarget != 0 &&
+                               releasePt.lineLengthTo(this->currPoint) * zoom < 4.0;
+    if (!releaseJitter) {
+        this->onMotionNotifyEvent(pos, zoom);
+    } else {
+        this->zoom = zoom;
+    }
     if (!this->cancelled && !isClosedKind(kind.shape) && this->shape) {
         // Re-apply release modifiers (e.g. Ctrl pressed/released without pointer motion)
         update({pos.isShiftDown(), pos.isAltDown(), pos.isControlDown()});

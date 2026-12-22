@@ -872,7 +872,9 @@ TEST_F(EndpointHandle, DropBoundEndBackOnSameTargetStaysBound) {
     // Drag onto the same target box's right border band (x = 436, outline at x = 440)
     drag(boundEnd, {436, 310});
     EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
-    expectPoint(arrow->getPoints()[1], boundEnd, "same landing point on same target");
+    ASSERT_TRUE(arrow->getBinding(ShapeEnd::End).anchor.has_value());
+    const P expected = xoj::shape::anchoredBoundPoint(*box, xoj::shape::computeAnchor(*box, {436, 310}));
+    expectPoint(arrow->getPoints()[1], expected, "anchored perimeter landing point on same target");
 }
 
 TEST_F(EndpointHandle, LessThanAPixelClickRestoresBindingAndNoUndo) {

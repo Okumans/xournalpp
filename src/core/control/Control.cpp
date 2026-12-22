@@ -21,6 +21,7 @@
 #include "control/AudioController.h"                // for Audi...
 #include "control/ClipboardHandler.h"               // for Clip...
 #include "control/CompassController.h"              // for Comp...
+#include "control/LatexController.h"                // for Late...
 #include "control/NavigationHistory.h"              // for Navi...
 #include "control/RecentManager.h"                  // for Rece...
 #include "control/ScrollHandler.h"                  // for Scro...
@@ -251,6 +252,10 @@ Control::~Control() {
         g_cancellable_cancel(colorDialogCancellable.get());
         colorDialogCancellable.reset();
     }
+    if (latexRecolorCancellable) {
+        g_cancellable_cancel(latexRecolorCancellable.get());
+        latexRecolorCancellable.reset();
+    }
     cancelPrintSession();
     detachStatusLine();
     g_source_remove(this->changeTimout);
@@ -439,6 +444,10 @@ void Control::detachWindow() {
     if (colorDialogCancellable) {
         g_cancellable_cancel(colorDialogCancellable.get());
         colorDialogCancellable.reset();
+    }
+    if (latexRecolorCancellable) {
+        g_cancellable_cancel(latexRecolorCancellable.get());
+        latexRecolorCancellable.reset();
     }
     cancelPrintSession();
     detachStatusLine();
@@ -1596,11 +1605,41 @@ void Control::toolColorChanged() {
     notifyStyleBars();
 }
 
+void Control::recolorSelectedTexImages(Color color) {
+    if (!this->win) {
+        return;
+    }
+    XournalView* xournal = this->win->getXournal();
+    EditSelection* sel = xournal ? xournal->getSelection() : nullptr;
+    if (!sel) {
+        return;
+    }
+
+    std::vector<TexImage*> targets;
+    for (const Element* e: sel->getElementsView()) {
+        if (e->getType() == ELEMENT_TEXIMAGE) {
+            targets.push_back(const_cast<TexImage*>(static_cast<const TexImage*>(e)));
+        }
+    }
+    if (targets.empty()) {
+        return;
+    }
+
+    if (latexRecolorCancellable) {
+        g_cancellable_cancel(latexRecolorCancellable.get());
+    }
+    latexRecolorCancellable.reset(g_cancellable_new(), xoj::util::adopt);
+    LatexController::recolorTexImages(this, sel->getSourcePage(), sel->getSourceLayer(), std::move(targets), color,
+                                      latexRecolorCancellable);
+}
+
 void Control::changeColorOfSelection() {
     if (this->win && toolHandler->hasCapability(TOOL_CAP_COLOR)) {
         EditSelection* sel = this->win->getXournal()->getSelection();
         if (sel) {
-            undoRedo->addUndoAction(sel->setColor(toolHandler->getColor()));
+            const Color color = toolHandler->getColor();
+            undoRedo->addUndoAction(sel->setColor(color));
+            recolorSelectedTexImages(color);
         }
 
         TextEditor* edit = getTextEditor();

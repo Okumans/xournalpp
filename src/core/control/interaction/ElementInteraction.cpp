@@ -3,9 +3,11 @@
 #include <array>    // for array
 #include <cstddef>  // for size_t
 
-#include "model/Element.h"  // for Element, ElementType
-#include "model/Shape.h"    // for Shape
-#include "util/Assert.h"    // for xoj_assert
+#include "model/Element.h"        // for Element, ElementType
+#include "model/Shape.h"          // for Shape
+#include "model/ShapeBinding.h"   // for bindTargetGeometry
+#include "model/ShapeGeometry.h"  // for containsPoint, distanceToOutline
+#include "util/Assert.h"          // for xoj_assert
 
 #include "ImageInteraction.h"     // for ImageInteraction
 #include "LinkInteraction.h"      // for LinkInteraction
@@ -82,6 +84,20 @@ constexpr bool shapeTableIsComplete() {
 static_assert(shapeTableIsComplete(),
               "SHAPE_TABLE needs one interaction per ShapeKind, at the index of the kind (the order of the enum)");
 }  // namespace
+
+Hit hitTestBindTarget(const Element& e, double x, double y, const HitContext& ctx, bool wholeInterior) {
+    const auto geom = xoj::shape::bindTargetGeometry(e);
+    if (!geom) {
+        return Hit::none();
+    }
+    const xoj::util::Point<double> p(x, y);
+    if (wholeInterior && xoj::shape::containsPoint(geom->outline, p)) {
+        return {HitKind::Outline, 0.0, false};
+    }
+    const double bindTol = (ctx.bindSnapPx > 0.0 ? ctx.bindSnapPx : BIND_SNAP_PX) / (ctx.zoom > 0.0 ? ctx.zoom : 1.0);
+    const double d = xoj::shape::distanceToOutline(geom->outline, p);
+    return d < bindTol ? Hit{HitKind::Outline, d, false} : Hit::none();
+}
 
 const ElementInteraction& interactionFor(ShapeKind kind) {
     const auto k = static_cast<std::size_t>(kind);

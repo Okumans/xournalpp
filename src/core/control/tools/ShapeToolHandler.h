@@ -8,9 +8,10 @@
 
 #pragma once
 
-#include <array>   // for array
-#include <memory>  // for unique_ptr, shared_ptr
-#include <vector>  // for vector
+#include <array>     // for array
+#include <memory>    // for unique_ptr, shared_ptr
+#include <optional>  // for optional
+#include <vector>    // for vector
 
 #include "control/ShapeToolKind.h"  // for ShapeToolKindSpec
 #include "model/PageRef.h"          // for PageRef
@@ -70,6 +71,9 @@ public:
 
     std::unique_ptr<xoj::view::OverlayView> createView(xoj::view::Repaintable* parent) const override;
 
+    /// Seeds the initial hover target id before onButtonPressEvent() so press-time start binding can apply hysteresis.
+    void setInitialHoverTarget(std::optional<ShapeId> targetId);
+
     /// The shape being dragged out; nullptr until the pointer moves, and after cancellation or insertion
     const Shape* getPreview() const;
 
@@ -111,6 +115,10 @@ private:
     /// Latched at press: suppresses binding for the start end even if Ctrl is released before the drag ends.
     /// Pressing without Ctrl and holding Ctrl later suppresses only the end being placed.
     bool startBindSuppressed = false;
+    std::optional<ShapeId> initialHoverTarget;
+    ShapeId startTargetId = 0;
+    std::optional<xoj::util::Point<double>> startAnchor;
+    ShapeId lockedEndTarget = 0;
 
     std::unique_ptr<Shape> shape;
     std::vector<xoj::view::BindHighlight> bindHighlights;

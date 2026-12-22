@@ -366,6 +366,18 @@ void Shape::serialize(ObjectOutputStream& out) const {
         label->serialize(out);
     }
 
+    if (bindings[0].anchor || bindings[1].anchor) {
+        out.writeObject("ShapeAnchors");
+        for (const ShapeBinding& b: bindings) {
+            out.writeInt(b.anchor ? 1 : 0);
+            if (b.anchor) {
+                out.writeDouble(b.anchor->x);
+                out.writeDouble(b.anchor->y);
+            }
+        }
+        out.endObject();
+    }
+
     out.endObject();
 }
 
@@ -452,6 +464,21 @@ void Shape::readSerialized(ObjectInputStream& in) {
         if (!text->getText().empty()) {
             label = std::move(text);
         }
+    }
+
+    if (in.nextObjectIs("ShapeAnchors")) {
+        in.readObject("ShapeAnchors");
+        for (size_t end = 0; end < bindings.size(); ++end) {
+            const bool hasAnchor = in.readInt() != 0;
+            if (hasAnchor) {
+                const double ax = in.readDouble();
+                const double ay = in.readDouble();
+                if (bindings[end].target != 0 && std::isfinite(ax) && std::isfinite(ay)) {
+                    bindings[end].anchor = P{ax, ay};
+                }
+            }
+        }
+        in.endObject();
     }
 
     in.endObject();

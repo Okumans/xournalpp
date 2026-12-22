@@ -5,24 +5,12 @@
 #include "control/tools/TextEditor.h"  // for TextEditor
 #include "gui/PageView.h"              // for XojPageView
 #include "gui/XournalView.h"           // for XournalView
-#include "model/ShapeBinding.h"        // for bindTargetGeometry
-#include "model/ShapeGeometry.h"       // for containsPoint, distanceToOutline
 
 namespace xoj::interaction {
 
 Hit TextInteraction::hitTest(const Element& e, double x, double y, const HitContext& ctx) const {
     if (ctx.purpose == HitPurpose::Bind) {
-        const auto geom = xoj::shape::bindTargetGeometry(e);
-        if (!geom) {
-            return Hit::none();
-        }
-        const xoj::util::Point<double> p(x, y);
-        if (xoj::shape::containsPoint(geom->outline, p)) {
-            return {HitKind::Outline, 0.0, false};
-        }
-        const double bindTol = BIND_SNAP_PX / (ctx.zoom > 0.0 ? ctx.zoom : 1.0);
-        const double d = xoj::shape::distanceToOutline(geom->outline, p);
-        return d < bindTol ? Hit{HitKind::Outline, d, false} : Hit::none();
+        return hitTestBindTarget(e, x, y, ctx, /*wholeInterior=*/true);
     }
     return ElementInteraction::hitTest(e, x, y, ctx);
 }

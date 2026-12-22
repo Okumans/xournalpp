@@ -18,6 +18,7 @@ namespace xoj::interaction {
 /// A double-click re-opens the LaTeX editor once the button is released.
 class TexImageInteraction final: public ElementInteraction {
 public:
+    Hit hitTest(const Element& e, double x, double y, const HitContext& ctx) const override;
     bool activate(const Element& e, const ActivateContext& ctx) const override;
 };
 

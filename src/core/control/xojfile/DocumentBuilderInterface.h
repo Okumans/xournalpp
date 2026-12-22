@@ -75,14 +75,17 @@ public:
     virtual void setTextContents(std::string contents) = 0;
     virtual void finalizeText() = 0;
     virtual void addImageLegacy(double left, double top, double right, double bottom,
-                                std::optional<xoj::util::Size<double>> size) = 0;
-    virtual void addImage(xoj::util::Matrix matrix, std::optional<xoj::util::Size<double>> size = std::nullopt) = 0;
+                                std::optional<xoj::util::Size<double>> size, ShapeId id = 0) = 0;
+    virtual void addImage(xoj::util::Matrix matrix, std::optional<xoj::util::Size<double>> size = std::nullopt,
+                          ShapeId id = 0) = 0;
     virtual void setImageData(std::string data) = 0;
     virtual void setImageAttachment(const fs::path& filename) = 0;
     virtual void finalizeImage() = 0;
     virtual void addTexImageLegacy(double left, double top, double right, double bottom, std::string text,
-                                   std::optional<xoj::util::Size<double>> size) = 0;
-    virtual void addTexImage(xoj::util::Matrix matrix, std::string text) = 0;
+                                   std::optional<xoj::util::Size<double>> size, Color color = Colors::black,
+                                   ShapeId id = 0) = 0;
+    virtual void addTexImage(xoj::util::Matrix matrix, std::string text, Color color = Colors::black,
+                             ShapeId id = 0) = 0;
     virtual void setTexImageData(std::string data) = 0;
     virtual void setTexImageAttachment(const fs::path& filename) = 0;
     virtual void finalizeTexImage() = 0;

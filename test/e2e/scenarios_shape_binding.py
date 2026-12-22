@@ -208,8 +208,13 @@ def draw_two_boxes_and_arrow(t: T) -> tuple[ShapeItem, ShapeItem, ShapeItem] | N
 
 def end_outside_box(box: ShapeItem, pt: Pt) -> bool:
     r = min(box.w, box.h) * 0.25
-    dx = max(abs(pt[0] - box.x) - (box.w / 2 - r), 0.0)
-    dy = max(abs(pt[1] - box.y) - (box.h / 2 - r), 0.0)
+    # Rotate pt into the box's local (unrotated) coordinate frame before checking the rounded rect distance.
+    vx, vy = pt[0] - box.x, pt[1] - box.y
+    ca, sa = math.cos(-box.angle), math.sin(-box.angle)
+    lx = vx * ca - vy * sa
+    ly = vx * sa + vy * ca
+    dx = max(abs(lx) - (box.w / 2 - r), 0.0)
+    dy = max(abs(ly) - (box.h / 2 - r), 0.0)
     return math.hypot(dx, dy) > r
 
 

@@ -187,6 +187,8 @@ public:
      *
      */
     void changeColorOfSelection() override;
+    /// Asynchronously re-render all selected TexImage elements in `color`.
+    void recolorSelectedTexImages(Color color);
     void toolChanged() override;
     /// Set the state of the shape kind actions from the active tool
     void updateShapeKindActions();
@@ -623,5 +625,6 @@ private:
     std::unique_ptr<PrintHandler::PrintSession> printSession;
     xoj::util::GObjectSPtr<GCancellable> fontDialogCancellable;
     xoj::util::GObjectSPtr<GCancellable> colorDialogCancellable;
+    xoj::util::GObjectSPtr<GCancellable> latexRecolorCancellable;
     xoj::util::AliveFlag aliveFlag;
 };

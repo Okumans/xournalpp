@@ -38,6 +38,7 @@ constexpr double HIT_TOLERANCE_PX = 6.0;
  *  - None: anywhere else, and everywhere for a shape with zero opacity (it draws nothing). Lasso and box selection
  *    still pick such a shape.
  */
-xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom, xoj::interaction::HitPurpose purpose);
+xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom, xoj::interaction::HitPurpose purpose,
+                              double bindSnapPx = xoj::interaction::BIND_SNAP_PX);
 
 }  // namespace xoj::shape

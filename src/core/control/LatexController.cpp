@@ -1,16 +1,19 @@
 #include "LatexController.h"
 
-#include <atomic>   // for atomic
-#include <cstdint>  // for uint64_t
-#include <cstdlib>   // for free
-#include <fstream>   // for ifstream, basic_istream
-#include <iterator>  // for istreambuf_iterator, ope...
-#include <limits>    // for numeric_limits
-#include <memory>    // for unique_ptr, allocator
-#include <optional>  // for optional
+#include <algorithm>  // for any_of
+#include <atomic>     // for atomic
+#include <cstdint>    // for uint64_t
+#include <cstdlib>    // for free
+#include <fstream>    // for ifstream, basic_istream
+#include <iterator>   // for istreambuf_iterator, ope...
+#include <limits>     // for numeric_limits
+#include <memory>     // for unique_ptr, allocator
+#include <mutex>      // for unique_lock
+#include <optional>   // for optional
+#include <shared_mutex>
 #include <system_error>
-#include <utility>   // for move
-#include <variant>   // for get_if
+#include <utility>  // for move
+#include <variant>  // for get_if
 
 #include <glib.h>  // for g_error_free, g_error_ma...
 
@@ -36,6 +39,7 @@
 #include "undo/DeleteUndoAction.h"           // for DeleteUndoAction
 #include "undo/GroupUndoAction.h"            // for GroupUndoAction
 #include "undo/InsertUndoAction.h"           // for InsertUndoAction
+#include "undo/TexRecolorUndoAction.h"       // for TexRecolorUndoAction
 #include "undo/UndoRedoHandler.h"            // for UndoRedoHandler
 #include "util/Assert.h"                     // for xoj_assert
 #include "util/Color.h"                      // for Color, get_color_contrast
@@ -68,6 +72,266 @@ struct RenderAsyncState {
     LatexController* self;
     xoj::util::GObjectSPtr<GSubprocess> proc;
 };
+
+std::optional<std::string> loadLatexTemplate(const fs::path& templatePath, std::string& outError) {
+    if (!fs::is_regular_file(templatePath)) {
+        outError = _("Global template file is not a regular file. Please check your settings. ");
+        return std::nullopt;
+    }
+    std::ifstream is(templatePath, std::ios_base::binary);
+    if (!is.is_open()) {
+        g_message("%s", templatePath.string().c_str());
+        outError = _("Global template file does not exist. Please check your settings.");
+        return std::nullopt;
+    }
+    std::string contents(std::istreambuf_iterator<char>(is), {});
+    if (!is.good()) {
+        outError = _("Failed to read global template file. Please check your settings.");
+        return std::nullopt;
+    }
+    return contents;
+}
+
+bool isTexImageStillOwned(Control* control, const PageRef& page, const TexImage* tex) {
+    if (!tex) {
+        return false;
+    }
+    if (MainWindow* win = control ? control->getWindow() : nullptr) {
+        if (XournalView* xournal = win->getXournal()) {
+            if (EditSelection* sel = xournal->getSelection()) {
+                for (const Element* e: sel->getElementsView()) {
+                    if (e == tex) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    if (page) {
+        for (const Layer* l: page->getLayersView()) {
+            for (const Element* e: l->getElementsView()) {
+                if (e == tex) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+struct RecolorJob {
+    struct PendingEntry {
+        TexImage* element = nullptr;
+        std::string newBytes;
+    };
+
+    xoj::util::AliveToken alive;
+    Control* control = nullptr;
+    PageRef page;
+    std::vector<TexImage*> targets;
+    Color newColor = Colors::black;
+    xoj::util::GObjectSPtr<GCancellable> cancellable;
+    std::string latexTemplate;
+    LatexGenerator generator;
+    fs::path tmpDir;
+    size_t index = 0;
+    std::vector<PendingEntry> pendingEntries;
+    xoj::util::GObjectSPtr<GSubprocess> currentProc;
+
+    RecolorJob(const LatexSettings& settings): generator(settings), tmpDir(createSessionTempDir()) {
+        Util::ensureFolderExists(tmpDir);
+    }
+    ~RecolorJob() {
+        std::error_code ec;
+        fs::remove_all(tmpDir, ec);
+    }
+};
+
+void commitRecolorEntries(const std::shared_ptr<RecolorJob>& job) {
+    if (job->pendingEntries.empty() || !job->alive || !job->control ||
+        (job->cancellable && g_cancellable_is_cancelled(job->cancellable.get()))) {
+        return;
+    }
+
+    Document* doc = job->control->getDocument();
+    if (!doc) {
+        return;
+    }
+
+    std::vector<TexRecolorUndoAction::Entry> undoEntries;
+    std::vector<TexImage*> updated;
+    undoEntries.reserve(job->pendingEntries.size());
+    updated.reserve(job->pendingEntries.size());
+
+    {
+        std::unique_lock<Document> lock(*doc);
+        for (auto& pending: job->pendingEntries) {
+            TexImage* tex = pending.element;
+            if (!isTexImageStillOwned(job->control, job->page, tex)) {
+                continue;
+            }
+            std::string oldBytes = tex->getBinaryData();
+            const Color oldColor = tex->getColor();
+            if (!tex->loadData(std::string(pending.newBytes))) {
+                g_warning("LatexController: failed to load validated LaTeX render data for element; skipping");
+                continue;
+            }
+            tex->setColor(job->newColor);
+            (void)tex->getBoundingBox();
+            updated.push_back(tex);
+            undoEntries.push_back(TexRecolorUndoAction::Entry{tex, std::move(oldBytes), oldColor, tex->getBinaryData(),
+                                                              job->newColor});
+        }
+    }
+
+    if (undoEntries.empty()) {
+        return;
+    }
+
+    job->control->getUndoRedoHandler()->addUndoAction(
+            std::make_unique<TexRecolorUndoAction>(job->page, std::move(undoEntries)));
+
+    if (job->page) {
+        for (TexImage* tex: updated) {
+            job->page->fireElementChanged(tex);
+        }
+    }
+
+    if (MainWindow* win = job->control->getWindow()) {
+        if (XournalView* xournal = win->getXournal()) {
+            if (EditSelection* sel = xournal->getSelection()) {
+                const auto selView = sel->getElementsView();
+                const bool touchesSelection =
+                        std::any_of(updated.begin(), updated.end(), [&selView](const TexImage* t) {
+                            for (const Element* e: selView) {
+                                if (e == t) {
+                                    return true;
+                                }
+                            }
+                            return false;
+                        });
+                if (touchesSelection) {
+                    sel->invalidateRenderBuffer();
+                    xournal->repaintSelection();
+                }
+            }
+        }
+    }
+    job->control->notifyStyleBars();
+}
+
+void runNextRecolorTarget(std::shared_ptr<RecolorJob> job);
+
+void onRecolorTargetComplete(GObject* procObj, GAsyncResult* res, gpointer data) {
+    std::unique_ptr<std::shared_ptr<RecolorJob>> holder(static_cast<std::shared_ptr<RecolorJob>*>(data));
+    std::shared_ptr<RecolorJob> job = std::move(*holder);
+    GSubprocess* proc = G_SUBPROCESS(procObj);
+
+    xoj::util::GErrorGuard err{};
+    char* procStdoutPtr = nullptr;
+    const bool procExited =
+            g_subprocess_communicate_utf8_finish(proc, res, &procStdoutPtr, nullptr, xoj::util::out_ptr(err));
+    auto procStdout = xoj::util::OwnedCString::assumeOwnership(procStdoutPtr);
+    job->currentProc.reset();
+
+    if (!job->alive || (job->cancellable && g_cancellable_is_cancelled(job->cancellable.get()))) {
+        return;
+    }
+
+    if (err && g_error_matches(err.get(), G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+        return;
+    }
+
+    if (err) {
+        if (!g_error_matches(err.get(), G_SPAWN_EXIT_ERROR, 1)) {
+            string message =
+                    FS(_F("Latex generation encountered an error: {1} (exit code: {2})") % err->message % err->code);
+            XojMsgBox::showErrorToUser(job->control->getGtkWindow(), message);
+        } else {
+            XojMsgBox::showErrorToUser(job->control->getGtkWindow(), _("Could not recolor LaTeX formula."));
+        }
+        ++job->index;
+        runNextRecolorTarget(std::move(job));
+        return;
+    }
+
+    if (procExited && g_subprocess_get_exit_status(proc) != 0) {
+        XojMsgBox::showErrorToUser(job->control->getGtkWindow(), _("Could not recolor LaTeX formula."));
+        ++job->index;
+        runNextRecolorTarget(std::move(job));
+        return;
+    }
+
+    fs::path pdfPath = job->tmpDir / "tex.pdf";
+    auto contents = Util::readString(pdfPath, true, std::ios::binary);
+    std::error_code ec;
+    fs::remove(pdfPath, ec);
+
+    if (!contents) {
+        XojMsgBox::showErrorToUser(job->control->getGtkWindow(), FS(_F("Could not load LaTeX PDF file")));
+        ++job->index;
+        runNextRecolorTarget(std::move(job));
+        return;
+    }
+
+    TexImage* tex = job->targets[job->index];
+    TexImage probe;
+    GError* loadErr = nullptr;
+    const bool valid = probe.loadData(std::string(*contents), &loadErr);
+    if (loadErr != nullptr) {
+        const string message = FS(_F("Could not load LaTeX PDF file: {1}") % loadErr->message);
+        XojMsgBox::showErrorToUser(job->control->getGtkWindow(), message);
+        g_error_free(loadErr);
+    } else if (!valid || (!probe.getPdf() && !probe.getImage())) {
+        XojMsgBox::showErrorToUser(job->control->getGtkWindow(), FS(_F("Could not load LaTeX PDF file")));
+    } else {
+        job->pendingEntries.push_back(RecolorJob::PendingEntry{tex, std::move(*contents)});
+    }
+
+    ++job->index;
+    runNextRecolorTarget(std::move(job));
+}
+
+void runNextRecolorTarget(std::shared_ptr<RecolorJob> job) {
+    if (!job->alive || (job->cancellable && g_cancellable_is_cancelled(job->cancellable.get()))) {
+        return;
+    }
+
+    Document* doc = job->control->getDocument();
+    while (job->index < job->targets.size()) {
+        TexImage* tex = job->targets[job->index];
+        std::string texText;
+        bool alive = false;
+        if (doc) {
+            std::shared_lock<Document> lock(*doc);
+            if (isTexImageStillOwned(job->control, job->page, tex)) {
+                texText = tex->getText();
+                alive = true;
+            }
+        }
+        if (!alive) {
+            ++job->index;
+            continue;
+        }
+
+        const std::string texContents = LatexGenerator::templateSub(texText, job->latexTemplate, job->newColor);
+        auto result = job->generator.asyncRun(job->tmpDir, texContents);
+        if (auto* err = std::get_if<LatexGenerator::GenError>(&result)) {
+            XojMsgBox::showErrorToUser(job->control->getGtkWindow(), err->message);
+            commitRecolorEntries(job);
+            return;
+        } else if (auto** procPtr = std::get_if<GSubprocess*>(&result)) {
+            job->currentProc.reset(*procPtr, xoj::util::adopt);
+            auto* holder = new std::shared_ptr<RecolorJob>(job);
+            g_subprocess_communicate_utf8_async(job->currentProc.get(), nullptr, job->cancellable.get(),
+                                                reinterpret_cast<GAsyncReadyCallback>(onRecolorTargetComplete), holder);
+            return;
+        }
+        ++job->index;
+    }
+
+    commitRecolorEntries(job);
+}
 }  // namespace
 
 LatexController::LatexController(Control* control):
@@ -95,25 +359,13 @@ LatexController::~LatexController() {
  * Find the tex executable, return false if not found
  */
 auto LatexController::findTexDependencies() -> LatexController::FindDependencyStatus {
-    auto templatePath = this->settings.globalTemplatePath;
-    if (fs::is_regular_file(templatePath)) {
-        std::ifstream is(templatePath, std::ios_base::binary);
-        if (!is.is_open()) {
-            g_message("%s", templatePath.string().c_str());
-            string msg = _("Global template file does not exist. Please check your settings.");
-            return LatexController::FindDependencyStatus(false, msg);
-        }
-        this->latexTemplate = std::string(std::istreambuf_iterator<char>(is), {});
-        if (!is.good()) {
-            string msg = _("Failed to read global template file. Please check your settings.");
-            return LatexController::FindDependencyStatus(false, msg);
-        }
-
-        return LatexController::FindDependencyStatus(true, "");
-    } else {
-        string msg = _("Global template file is not a regular file. Please check your settings. ");
-        return LatexController::FindDependencyStatus(false, msg);
+    std::string errMsg;
+    auto loaded = loadLatexTemplate(this->settings.globalTemplatePath, errMsg);
+    if (!loaded) {
+        return LatexController::FindDependencyStatus(false, errMsg);
     }
+    this->latexTemplate = std::move(*loaded);
+    return LatexController::FindDependencyStatus(true, "");
 }
 
 
@@ -135,7 +387,7 @@ void LatexController::triggerImageUpdate(const string& texString) {
         return;
     }
 
-    Color textColor = control->getToolHandler()->getTool(TOOL_LATEX).getColor();
+    Color textColor = this->renderColor;
 
     // Determine a background color that has enough contrast with the text color:
     if (Util::get_color_contrast(textColor, LIGHT_PREVIEW_BACKGROUND) > 0.5) {
@@ -274,6 +526,7 @@ auto LatexController::loadRendered(string renderedTex) -> std::unique_ptr<TexIma
     }
 
     img->setText(std::move(renderedTex));
+    img->setColor(this->renderColor);
 
     return img;
 }
@@ -306,6 +559,9 @@ void LatexController::insertTexImage() {
         if (elementIndex != Element::InvalidIndex) [[likely]] {
             xoj_assert(orig.get() == this->selectedElem);
             this->temporaryRender->setTransformation(this->selectedElem->getTransformation());
+            if (const ShapeId origId = this->selectedElem->getBindingId(); origId != 0) {
+                this->temporaryRender->setId(origId);
+            }
 
             auto groupUndoAction = std::make_unique<GroupUndoAction>();
             auto deleteUndoAction = std::make_unique<DeleteUndoAction>(page, false);
@@ -330,7 +586,11 @@ void LatexController::insertTexImage() {
     // Select the element
     auto selection =
             SelectionFactory::createFromFloatingElement(control, page, layer, view, std::move(this->temporaryRender));
+    EditSelection* sel = selection.get();
     view->getXournal()->setSelection(selection.release());
+    if (sel) {
+        sel->syncBindingFollowersNow();
+    }
 }
 
 void LatexController::cancelEditing() {
@@ -348,6 +608,8 @@ void LatexController::insertLatex(PageRef page, Control* ctrl, double x, double 
     }
 
     self->page = page;
+    self->renderColor = ctrl->getToolHandler()->getTool(TOOL_LATEX).getColor();
+    self->renderColor.alpha = 0xff;
 
     // Is there already a teximage at the click location? If yes, find the most recent one.
     self->selectedElem = nullptr;
@@ -371,6 +633,8 @@ void LatexController::insertLatex(PageRef page, Control* ctrl, double x, double 
 
         if (auto* img = dynamic_cast<const TexImage*>(self->selectedElem)) {
             self->initialTex = img->getText();
+            self->renderColor = img->getColor();
+            self->renderColor.alpha = 0xff;
             self->temporaryRender = img->cloneTexImage();
             self->isValidTex = true;
         } else if (auto* txt = dynamic_cast<const Text*>(self->selectedElem)) {
@@ -385,4 +649,31 @@ void LatexController::insertLatex(PageRef page, Control* ctrl, double x, double 
     lock.unlock();
 
     showTexEditDialog(std::move(self));
+}
+
+void LatexController::recolorTexImages(Control* control, PageRef page, Layer* /*layer*/, std::vector<TexImage*> targets,
+                                       Color newColor, xoj::util::GObjectSPtr<GCancellable> cancellable) {
+    if (!control || targets.empty()) {
+        return;
+    }
+
+    const LatexSettings& settings = control->getSettings()->latexSettings;
+    std::string errMsg;
+    auto loadedTemplate = loadLatexTemplate(settings.globalTemplatePath, errMsg);
+    if (!loadedTemplate) {
+        XojMsgBox::showErrorToUser(control->getGtkWindow(), errMsg);
+        return;
+    }
+
+    newColor.alpha = 0xff;
+    auto job = std::make_shared<RecolorJob>(settings);
+    job->alive = control->getAliveToken();
+    job->control = control;
+    job->page = std::move(page);
+    job->targets = std::move(targets);
+    job->newColor = newColor;
+    job->cancellable = std::move(cancellable);
+    job->latexTemplate = std::move(*loadedTemplate);
+
+    runNextRecolorTarget(std::move(job));
 }

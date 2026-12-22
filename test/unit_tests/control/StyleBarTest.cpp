@@ -39,6 +39,7 @@
 #include "model/Shape.h"
 #include "model/ShapeTypes.h"
 #include "model/Stroke.h"
+#include "model/TexImage.h"
 #include "model/Text.h"
 #include "model/TextAlignment.h"
 #include "model/XojPage.h"
@@ -376,7 +377,7 @@ TEST_F(StyleBarTest, ToolStyleProviderContextsAndHiddenTools) {
 
     // Hidden tools
     for (ToolType hidden: {TOOL_LASER_POINTER_PEN, TOOL_LASER_POINTER_HIGHLIGHTER, TOOL_SMART_SELECT, TOOL_SELECT_RECT,
-                           TOOL_SELECT_REGION, TOOL_SELECT_OBJECT, TOOL_HAND, TOOL_IMAGE, TOOL_LINK, TOOL_LATEX,
+                           TOOL_SELECT_REGION, TOOL_SELECT_OBJECT, TOOL_HAND, TOOL_IMAGE, TOOL_LINK,
                            TOOL_VERTICAL_SPACE, TOOL_PLAY_OBJECT}) {
         tools->selectTool(hidden);
         EXPECT_FALSE(provider.isActive()) << "ToolType " << static_cast<int>(hidden) << " should be hidden";
@@ -496,4 +497,68 @@ TEST_F(StyleBarTest, SelectionTextFormattingSingleUndoAndMutualExclusion) {
     EXPECT_TRUE(sizeUndo->undo(control.get()));
     EXPECT_DOUBLE_EQ(pa->getFontSize(), 12.0);
     EXPECT_DOUBLE_EQ(pb->getFontSize(), 18.0);
+}
+
+TEST_F(StyleBarTest, ToolStyleProviderLatexShowsColorAndUpdatesToolColor) {
+    auto* tools = control->getToolHandler();
+    tools->selectTool(TOOL_LATEX);
+    tools->getTool(TOOL_LATEX).setColor(Color(0xff112233U));
+
+    ToolStyleProvider provider(control.get());
+    EXPECT_TRUE(provider.isActive());
+
+    const StyleBarState st = provider.state();
+    EXPECT_EQ(st.kind, ContextKind::Tool);
+    EXPECT_TRUE(st.showStroke);
+    EXPECT_TRUE(st.colorOnlyLabel);
+    ASSERT_TRUE(st.color.has_value());
+    EXPECT_EQ(*st.color, Color(0xff112233U));
+    EXPECT_EQ(st.groups, (std::vector<StyleGroup>{StyleGroup::Stroke}));
+
+    provider.apply(StyleEdit{.color = Color(0x80aa5500U)});
+    EXPECT_EQ(tools->getTool(TOOL_LATEX).getColor(), Color(0xffaa5500U));
+}
+
+TEST(StyleBarModelTest, SelectionStateTexImagesSoloAndMixed) {
+    SelectionWidthTables tables;
+
+    auto texA = std::make_unique<TexImage>();
+    texA->setColor(Color(0xffff0000U));
+    auto texB = std::make_unique<TexImage>();
+    texB->setColor(Color(0xffff0000U));
+
+    // Single / uniform TexImage selection
+    auto solo = makeSelectionState({texA.get(), texB.get()}, tables, false, 41);
+    EXPECT_TRUE(solo.showStroke);
+    EXPECT_TRUE(solo.colorOnlyLabel);
+    EXPECT_TRUE(solo.canOrder);
+    ASSERT_TRUE(solo.color.has_value());
+    EXPECT_EQ(*solo.color, Color(0xffff0000U));
+    EXPECT_EQ(solo.groups, (std::vector<StyleGroup>{StyleGroup::Stroke, StyleGroup::Order}));
+
+    // Differing TexImage colors -> mixed
+    texB->setColor(Color(0xff00ff00U));
+    auto mixedTex = makeSelectionState({texA.get(), texB.get()}, tables, false, 42);
+    EXPECT_TRUE(mixedTex.showStroke);
+    EXPECT_TRUE(mixedTex.colorOnlyLabel);
+    EXPECT_FALSE(mixedTex.color.has_value());
+
+    // Mixed TexImage + Shape + Stroke (uniform color)
+    auto rect = Shape::makeClosed(ShapeKind::Rectangle, {{10, 10}, 40, 20, 0}, Color(0xffff0000U), {});
+    auto stroke = std::make_unique<Stroke>();
+    stroke->setToolType(StrokeTool::PEN);
+    stroke->setColor(Color(0xffff0000U));
+    auto mixedAll = makeSelectionState({texA.get(), rect.get(), stroke.get()}, tables, false, 43);
+    EXPECT_TRUE(mixedAll.showStroke);
+    EXPECT_FALSE(mixedAll.colorOnlyLabel);
+    EXPECT_TRUE(mixedAll.canOrder);
+    ASSERT_TRUE(mixedAll.color.has_value());
+    EXPECT_EQ(*mixedAll.color, Color(0xffff0000U));
+
+    // Mixed TexImage + Text (different color) -> showStroke, color empty
+    auto text = std::make_unique<Text>();
+    text->setColor(Color(0xff0000ffU));
+    auto mixedText = makeSelectionState({texA.get(), text.get()}, tables, false, 44);
+    EXPECT_TRUE(mixedText.showStroke);
+    EXPECT_FALSE(mixedText.color.has_value());
 }

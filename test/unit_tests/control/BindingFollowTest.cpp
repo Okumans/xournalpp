@@ -19,10 +19,12 @@
 #include "model/Document.h"
 #include "model/ElementInsertionPosition.h"
 #include "model/Font.h"
+#include "model/Image.h"
 #include "model/Layer.h"
 #include "model/PageRef.h"
 #include "model/Shape.h"
 #include "model/ShapeBinding.h"
+#include "model/TexImage.h"
 #include "model/Text.h"
 #include "model/TextAlignment.h"
 #include "model/XojPage.h"
@@ -38,6 +40,7 @@
 #include "util/OutputStream.h"
 #include "util/Point.h"
 #include "util/Rectangle.h"
+#include "util/raii/CairoWrappers.h"
 
 #include "filesystem.h"
 
@@ -377,4 +380,148 @@ TEST(BindingFollow, SelectionBindingTargetsOpacityZeroAndRestore) {
     f.boxB->setStyle(hidden);
     SelectionBindingTargets targets(*f.layer, selected, move);
     EXPECT_EQ(targets.find(f.boxB->getId()), nullptr);
+}
+
+TEST(BindingFollow, ArrowWithTextStaysBound) {
+    Fixture f;
+    auto textOwned = std::make_unique<Text>();
+    textOwned->setFont(XojFont("Sans", 14));
+    textOwned->setText("TextNode");
+    textOwned->move(100, 260);
+    Text* text = textOwned.get();
+    f.layer->addElement(std::move(textOwned));
+
+    const auto textGeom = xoj::shape::bindTargetGeometry(*text);
+    ASSERT_TRUE(textGeom.has_value());
+    const P anchor = xoj::shape::computeAnchor(*text, {textGeom->centre.x + textGeom->halfWidth, textGeom->centre.y});
+    const P startPt = xoj::shape::anchoredBoundPoint(*text, anchor);
+
+    auto textArrowOwned = Shape::makeLinear(ShapeKind::Arrow, {startPt, {320, 260}}, Color(0x000000U), ShapeStyle{});
+    textArrowOwned->setBinding(ShapeEnd::Start, {text->getId(), anchor});
+    Shape* textArrow = textArrowOwned.get();
+    f.layer->addElement(std::move(textArrowOwned));
+
+    Range combined(text->getBoundingBox());
+    combined = combined.unite(Range(textArrow->getBoundingBox()));
+    const Rectangle<double> origBounds(combined.minX, combined.minY, combined.getWidth(), combined.getHeight());
+
+    EditSelectionContents contents(origBounds, origBounds, f.page, f.layer, nullptr);
+    auto [ownText, posText] = f.layer->removeElement(text);
+    auto [ownArrow, posArrow] = f.layer->removeElement(textArrow);
+    contents.addElement(std::move(ownText), posText);
+    contents.addElement(std::move(ownArrow), posArrow);
+
+    const Rectangle<double> moved{origBounds.x + 50.0, origBounds.y + 30.0, origBounds.width, origBounds.height};
+    contents.updateContent(moved, moved, 0.0, f.layer, f.page, f.control->getUndoRedoHandler(), CURSOR_SELECTION_MOVE);
+    auto finalized = contents.makeMoveEffective(moved, moved, 0.0);
+    for (auto& [e, idx]: finalized) {
+        f.layer->insertElement(std::move(e), idx);
+    }
+
+    EXPECT_EQ(textArrow->getBinding(ShapeEnd::Start).target, text->getId());
+    ASSERT_TRUE(textArrow->getBinding(ShapeEnd::Start).anchor.has_value());
+    EXPECT_NEAR(textArrow->getBinding(ShapeEnd::Start).anchor->x, anchor.x, 1e-6);
+    EXPECT_NEAR(textArrow->getBinding(ShapeEnd::Start).anchor->y, anchor.y, 1e-6);
+}
+
+namespace {
+std::string makeFollowTestPngBytes(int w, int h) {
+    xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h), xoj::util::adopt);
+    std::string out;
+    cairo_surface_write_to_png_stream(
+            surface.get(),
+            [](void* closure, const unsigned char* data, unsigned int length) -> cairo_status_t {
+                static_cast<std::string*>(closure)->append(reinterpret_cast<const char*>(data), length);
+                return CAIRO_STATUS_SUCCESS;
+            },
+            &out);
+    return out;
+}
+}  // namespace
+
+TEST(BindingFollow, TexImageAndImageFollowTransformAndStayBoundInSelection) {
+    Fixture f;
+
+    auto texOwned = std::make_unique<TexImage>();
+    texOwned->setText("a+b");
+    ASSERT_TRUE(texOwned->loadData(makeFollowTestPngBytes(60, 30)));
+    texOwned->move(80, 340);
+    TexImage* tex = texOwned.get();
+    f.layer->addElement(std::move(texOwned));
+
+    auto imgOwned = std::make_unique<Image>();
+    imgOwned->setNaturalSize({80.0, 50.0});
+    imgOwned->move(80, 420);
+    Image* img = imgOwned.get();
+    f.layer->addElement(std::move(imgOwned));
+
+    const auto checkTarget = [&](RectangularElement* target, const char* label) {
+        SCOPED_TRACE(label);
+        const auto geom = xoj::shape::bindTargetGeometry(*target);
+        ASSERT_TRUE(geom.has_value());
+        const P anchor = xoj::shape::computeAnchor(*target, {geom->centre.x + geom->halfWidth, geom->centre.y});
+        const P startPt = xoj::shape::anchoredBoundPoint(*target, anchor);
+
+        auto arrowOwned =
+                Shape::makeLinear(ShapeKind::Arrow, {startPt, {320, geom->centre.y}}, Color(0x000000U), ShapeStyle{});
+        arrowOwned->setBinding(ShapeEnd::Start, {target->getId(), anchor});
+        Shape* arrow = arrowOwned.get();
+        f.layer->addElement(std::move(arrowOwned));
+
+        const auto origPts = arrow->getPoints();
+        std::vector<const Element*> selected{target};
+        BindingFollower follower(*f.layer, selected);
+        ASSERT_FALSE(follower.empty());
+
+        // Move
+        SelectionTransform move;
+        move.mx = 30.0;
+        move.my = -20.0;
+        EXPECT_TRUE(follower.update(move).isValid());
+        EXPECT_NEAR(arrow->getPoints()[0].x, origPts[0].x + 30.0, 1e-4);
+        EXPECT_NEAR(arrow->getPoints()[0].y, origPts[0].y - 20.0, 1e-4);
+
+        // Scale + Rotate
+        SelectionTransform xform;
+        xform.scale = true;
+        xform.sx0 = geom->centre.x;
+        xform.sy0 = geom->centre.y;
+        xform.fx = 1.5;
+        xform.fy = 1.25;
+        xform.rotate = true;
+        xform.rx = geom->centre.x;
+        xform.ry = geom->centre.y;
+        xform.angle = 0.4;
+        EXPECT_TRUE(follower.update(xform).isValid());
+        EXPECT_NE(arrow->getPoints(), origPts);
+
+        EXPECT_TRUE(follower.restore().isValid());
+        EXPECT_EQ(arrow->getPoints(), origPts);
+
+        // Move target + arrow together via EditSelectionContents: binding preserved
+        Range combined(target->getBoundingBox());
+        combined = combined.unite(Range(arrow->getBoundingBox()));
+        const Rectangle<double> origBounds(combined.minX, combined.minY, combined.getWidth(), combined.getHeight());
+        EditSelectionContents contents(origBounds, origBounds, f.page, f.layer, nullptr);
+        auto [ownTarget, posTarget] = f.layer->removeElement(target);
+        auto [ownArrow, posArrow] = f.layer->removeElement(arrow);
+        contents.addElement(std::move(ownTarget), posTarget);
+        contents.addElement(std::move(ownArrow), posArrow);
+
+        const Rectangle<double> moved{origBounds.x + 25.0, origBounds.y + 15.0, origBounds.width, origBounds.height};
+        contents.updateContent(moved, moved, 0.0, f.layer, f.page, f.control->getUndoRedoHandler(),
+                               CURSOR_SELECTION_MOVE);
+        auto finalized = contents.makeMoveEffective(moved, moved, 0.0);
+        for (auto& [e, idx]: finalized) {
+            f.layer->insertElement(std::move(e), idx);
+        }
+
+        EXPECT_EQ(arrow->getBinding(ShapeEnd::Start).target, target->getId());
+        ASSERT_TRUE(arrow->getBinding(ShapeEnd::Start).anchor.has_value());
+        EXPECT_NEAR(arrow->getBinding(ShapeEnd::Start).anchor->x, anchor.x, 1e-6);
+        EXPECT_NEAR(arrow->getBinding(ShapeEnd::Start).anchor->y, anchor.y, 1e-6);
+    };
+
+    checkTarget(tex, "TexImage");
+    checkTarget(img, "Image");
 }

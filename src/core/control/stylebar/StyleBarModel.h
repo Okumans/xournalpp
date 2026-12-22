@@ -202,6 +202,8 @@ struct StyleBarState {
 
     // ---- Which groups apply
     bool showStroke = false;
+    /// When true, the Stroke group caption reads "Color" instead of "Stroke" (e.g. LaTeX tool / TexImage selection)
+    bool colorOnlyLabel = false;
     FillMode fillMode = FillMode::None;
     bool showEraserMode = false;
     bool showWidth = false;

@@ -18,14 +18,18 @@
 #include "control/interaction/PickAt.h"
 #include "model/Element.h"
 #include "model/Font.h"
+#include "model/Image.h"
 #include "model/Layer.h"
 #include "model/Point.h"
 #include "model/Shape.h"
+#include "model/ShapeBinding.h"
 #include "model/ShapeTypes.h"
 #include "model/Stroke.h"
+#include "model/TexImage.h"
 #include "model/Text.h"
 #include "model/XojPage.h"
 #include "util/Color.h"
+#include "util/raii/CairoWrappers.h"
 
 using namespace xoj::interaction;
 
@@ -258,15 +262,15 @@ TEST(PickAt, BindNearestOutlineNestedShapes) {
     // Dead centre (100, 100) is > 10 px from both outlines: neither binds (free interior)
     EXPECT_FALSE(pickAt(nested, 100, 100, bindZoom1));
 
-    // 8 px outside big box (x = 168) hits big box; 12 px outside (x = 172) misses (BIND_SNAP_PX = 10)
+    // Within BIND_SNAP_PX outside big box (x = 160 + BIND_SNAP_PX - 2) hits; beyond misses
     const std::vector<PickLayer> justBig{layerOf({big.get()})};
-    EXPECT_EQ(pickAt(justBig, 168, 100, bindZoom1).element, big.get());
-    EXPECT_FALSE(pickAt(justBig, 172, 100, bindZoom1));
+    EXPECT_EQ(pickAt(justBig, 160 + xoj::interaction::BIND_SNAP_PX - 2.0, 100, bindZoom1).element, big.get());
+    EXPECT_FALSE(pickAt(justBig, 160 + xoj::interaction::BIND_SNAP_PX + 2.0, 100, bindZoom1));
 
-    // At zoom 2, 8 screen px = 4 pt hits, 12 screen px = 6 pt misses
+    // At zoom 2, BIND_SNAP_PX - 2 screen px hits, BIND_SNAP_PX + 2 screen px misses
     const HitContext bindZoom2{2.0, TOOL_NONE, HitPurpose::Bind};
-    EXPECT_EQ(pickAt(justBig, 164, 100, bindZoom2).element, big.get());
-    EXPECT_FALSE(pickAt(justBig, 166, 100, bindZoom2));
+    EXPECT_EQ(pickAt(justBig, 160 + (xoj::interaction::BIND_SNAP_PX - 2.0) / 2.0, 100, bindZoom2).element, big.get());
+    EXPECT_FALSE(pickAt(justBig, 160 + (xoj::interaction::BIND_SNAP_PX + 2.0) / 2.0, 100, bindZoom2));
 
     // Opacity-0 closed shape never binds
     ShapeStyle hiddenStyle;
@@ -313,7 +317,65 @@ TEST(PickAt, BindOpaqueOcclusionAndTopmostTieBreak) {
     const std::vector<PickLayer> tied{layerOf({back.get(), front.get()})};
     EXPECT_EQ(pickAt(tied, 125, 100, bindZoom1).element, front.get());
 
-    // Strict boundary: exactly at BIND_SNAP_PX (10 pt at zoom 1) misses
+    // Strict boundary: exactly at BIND_SNAP_PX misses
     const std::vector<PickLayer> justBack{layerOf({back.get()})};
-    EXPECT_FALSE(pickAt(justBack, 140, 100, bindZoom1));
+    EXPECT_FALSE(pickAt(justBack, 130 + xoj::interaction::BIND_SNAP_PX, 100, bindZoom1));
+}
+
+namespace {
+std::string makePickTestPngBytes(int w, int h) {
+    xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h), xoj::util::adopt);
+    std::string out;
+    cairo_surface_write_to_png_stream(
+            surface.get(),
+            [](void* closure, const unsigned char* data, unsigned int length) -> cairo_status_t {
+                static_cast<std::string*>(closure)->append(reinterpret_cast<const char*>(data), length);
+                return CAIRO_STATUS_SUCCESS;
+            },
+            &out);
+    return out;
+}
+}  // namespace
+
+TEST(PickAt, BindTexImageWholeInteriorAndSnapBand) {
+    auto tex = std::make_unique<TexImage>();
+    tex->setText("E=mc^2");
+    ASSERT_TRUE(tex->loadData(makePickTestPngBytes(120, 80)));
+    tex->move(100, 100);  // raw [100..220] x [100..180], padded [96..224] x [96..184]
+
+    const HitContext bindZoom1{1.0, TOOL_NONE, HitPurpose::Bind};
+    const std::vector<PickLayer> layers{layerOf({tex.get()})};
+    // Deep interior binds
+    EXPECT_EQ(pickAt(layers, 160, 140, bindZoom1).element, tex.get());
+    // Just outside padded edge within BIND_SNAP_PX binds
+    const double pad = xoj::shape::TEXT_BINDING_PAD;
+    EXPECT_EQ(pickAt(layers, 220 + pad + BIND_SNAP_PX - 2.0, 140, bindZoom1).element, tex.get());
+    // Beyond BIND_SNAP_PX misses
+    EXPECT_FALSE(pickAt(layers, 220 + pad + BIND_SNAP_PX + 2.0, 140, bindZoom1));
+}
+
+TEST(PickAt, BindImageBorderBandsOnlyAndSmallImageAllInterior) {
+    auto large = std::make_unique<Image>();
+    large->setNaturalSize({120.0, 80.0});
+    large->move(100, 100);  // [100..220] x [100..180]
+
+    const HitContext bindZoom1{1.0, TOOL_NONE, HitPurpose::Bind};
+    const std::vector<PickLayer> largeLayer{layerOf({large.get()})};
+    // All 4 border bands within BIND_SNAP_PX bind
+    EXPECT_EQ(pickAt(largeLayer, 100 + BIND_SNAP_PX - 2.0, 140, bindZoom1).element, large.get());
+    EXPECT_EQ(pickAt(largeLayer, 220 - BIND_SNAP_PX + 2.0, 140, bindZoom1).element, large.get());
+    EXPECT_EQ(pickAt(largeLayer, 160, 100 + BIND_SNAP_PX - 2.0, bindZoom1).element, large.get());
+    EXPECT_EQ(pickAt(largeLayer, 160, 180 - BIND_SNAP_PX + 2.0, bindZoom1).element, large.get());
+    // Outside within BIND_SNAP_PX binds; beyond misses
+    EXPECT_EQ(pickAt(largeLayer, 220 + BIND_SNAP_PX - 2.0, 140, bindZoom1).element, large.get());
+    EXPECT_FALSE(pickAt(largeLayer, 220 + BIND_SNAP_PX + 2.0, 140, bindZoom1));
+    // Deep interior misses (border-band binding like closed shapes)
+    EXPECT_FALSE(pickAt(largeLayer, 160, 140, bindZoom1));
+
+    // Small image (smaller than 2 * BIND_SNAP_PX) binds everywhere inside
+    auto small = std::make_unique<Image>();
+    small->setNaturalSize({12.0, 12.0});
+    small->move(50, 50);
+    const std::vector<PickLayer> smallLayer{layerOf({small.get()})};
+    EXPECT_EQ(pickAt(smallLayer, 56, 56, bindZoom1).element, small.get());
 }

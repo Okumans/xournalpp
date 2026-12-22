@@ -239,6 +239,12 @@ void Image::serialize(ObjectOutputStream& out) const {
 
     out.writeImage(*this->data);
 
+    if (this->getId() != 0) {
+        out.writeObject("ImageId");
+        out.writeSizeT(static_cast<size_t>(this->getId()));
+        out.endObject();
+    }
+
     out.endObject();
 }
 
@@ -264,6 +270,12 @@ void Image::readSerialized(ObjectInputStream& in) {
         this->probeInfo = probe;
         this->naturalSizeKnown = (this->naturalSize.width > 0.0 && this->naturalSize.height > 0.0);
         this->sizeCalculated.store(false, std::memory_order_release);
+    }
+
+    if (in.nextObjectIs("ImageId")) {
+        in.readObject("ImageId");
+        this->setId(static_cast<ShapeId>(in.readSizeT()));
+        in.endObject();
     }
 
     in.endObject();

@@ -23,7 +23,8 @@ bool onLabelText(const Shape& s, double x, double y) {
 }
 }  // namespace
 
-xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom, xoj::interaction::HitPurpose purpose) {
+xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom, xoj::interaction::HitPurpose purpose,
+                              double bindSnapPx) {
     using xoj::interaction::Hit;
     using xoj::interaction::HitKind;
     using xoj::interaction::HitPurpose;
@@ -38,7 +39,7 @@ xoj::interaction::Hit hitTest(const Shape& s, double x, double y, double zoom, x
         if (!s.isClosed()) {
             return Hit::none();
         }
-        const double bindTol = xoj::interaction::BIND_SNAP_PX / (zoom > 0.0 ? zoom : 1.0);
+        const double bindTol = bindSnapPx / (zoom > 0.0 ? zoom : 1.0);
         if (!s.intersectsArea(x - bindTol, y - bindTol, 2. * bindTol, 2. * bindTol)) {
             return Hit::none();
         }

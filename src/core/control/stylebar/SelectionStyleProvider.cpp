@@ -16,6 +16,7 @@
 #include "model/Element.h"                // for Element, ELEMENT_SHAPE, ELEMENT_STROKE, ELEMENT_TEXT
 #include "model/Shape.h"                  // for Shape
 #include "model/Stroke.h"                 // for Stroke, StrokeTool
+#include "model/TexImage.h"               // for TexImage
 #include "model/Text.h"                   // for Text
 
 namespace xoj::stylebar {
@@ -71,7 +72,7 @@ SelectionWidthTables widthTablesOf(const ToolHandler* tools) {
 
 bool supportsColor(const Element* e) {
     const ElementType type = e->getType();
-    return type == ELEMENT_SHAPE || type == ELEMENT_STROKE || type == ELEMENT_TEXT;
+    return type == ELEMENT_SHAPE || type == ELEMENT_STROKE || type == ELEMENT_TEXT || type == ELEMENT_TEXIMAGE;
 }
 
 /// Uniform value of a text attribute across every segment of every selected text box
@@ -135,6 +136,7 @@ StyleBarState makeSelectionState(const std::vector<const Element*>& elements, co
     std::vector<const Stroke*> highlighterStrokes;
     std::vector<const Stroke*> drawnStrokes;
     std::vector<const Text*> texts;
+    std::vector<const TexImage*> texImages;
     bool hasOther = false;
     bool allColorable = true;
 
@@ -163,6 +165,9 @@ StyleBarState makeSelectionState(const std::vector<const Element*>& elements, co
             case ELEMENT_TEXT:
                 texts.push_back(static_cast<const Text*>(e));
                 break;
+            case ELEMENT_TEXIMAGE:
+                texImages.push_back(static_cast<const TexImage*>(e));
+                break;
             default:
                 hasOther = true;
                 break;
@@ -174,11 +179,14 @@ StyleBarState makeSelectionState(const std::vector<const Element*>& elements, co
     const bool hasPenStrokes = !penStrokes.empty();
     const bool hasHighlighterStrokes = !highlighterStrokes.empty();
     const bool hasText = !texts.empty();
+    const bool hasTexImages = !texImages.empty();
 
-    const bool shapesOnly = hasShapes && !hasStrokes && !hasText && !hasOther;
-    const bool strokesOnly = hasStrokes && !hasShapes && !hasText && !hasOther;
-    const bool textOnly = hasText && !hasShapes && !hasStrokes && !hasOther;
-    const bool shapesAndStrokes = hasShapes && hasStrokes && !hasText && !hasOther && !drawnStrokes.empty();
+    const bool shapesOnly = hasShapes && !hasStrokes && !hasText && !hasTexImages && !hasOther;
+    const bool strokesOnly = hasStrokes && !hasShapes && !hasText && !hasTexImages && !hasOther;
+    const bool textOnly = hasText && !hasShapes && !hasStrokes && !hasTexImages && !hasOther;
+    const bool texImagesOnly = hasTexImages && !hasShapes && !hasStrokes && !hasText && !hasOther;
+    const bool shapesAndStrokes =
+            hasShapes && hasStrokes && !hasText && !hasTexImages && !hasOther && !drawnStrokes.empty();
 
     StyleBarState s;
     if (shapesOnly) {
@@ -267,6 +275,14 @@ StyleBarState makeSelectionState(const std::vector<const Element*>& elements, co
         s.textAlignment =
                 uniform(texts, [](const Text* t) { return static_cast<TextAlignment::Value>(t->getAlign()); });
         s.textJustify = uniform(texts, [](const Text* t) { return t->getJustify(); });
+    } else if (texImagesOnly) {
+        s.showStroke = true;
+        s.colorOnlyLabel = true;
+        s.color = uniform(texImages, [](const TexImage* img) {
+            Color c = img->getColor();
+            c.alpha = 0xff;
+            return c;
+        });
     } else if (shapesAndStrokes) {
         s.showStroke = true;
         s.showWidth = true;
@@ -404,9 +420,18 @@ void SelectionStyleProvider::apply(const StyleEdit& edit) {
         }
     }
 
+    const bool hasTexImage =
+            allowed.color && std::any_of(selection->getElementsView().begin(), selection->getElementsView().end(),
+                                         [](const Element* e) { return e->getType() == ELEMENT_TEXIMAGE; });
+
     if (selection->applyStyleEdit(allowed, ctx)) {
         // Shapes or text boxes may have grown: rebuild the selection so its frame contains them
         UndoRedoController::reselect(control);
+        selection = currentSelection(control);
+    }
+
+    if (hasTexImage && selection && allowed.color) {
+        control->recolorSelectedTexImages(*allowed.color);
     }
 }
 

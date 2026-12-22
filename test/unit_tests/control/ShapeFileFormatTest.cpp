@@ -15,16 +15,22 @@
 #include "control/xojfile/XojExportHandler.h"
 #include "model/Document.h"
 #include "model/Font.h"
+#include "model/Image.h"
 #include "model/Layer.h"
 #include "model/PageRef.h"
 #include "model/Shape.h"
 #include "model/ShapeBinding.h"
 #include "model/StrokeStyle.h"
+#include "model/TexImage.h"
 #include "model/Text.h"
 #include "model/TextAlignment.h"
 #include "model/XojPage.h"
 #include "util/Color.h"
 #include "util/PathUtil.h"
+#include "util/raii/CairoWrappers.h"
+#include "util/serializing/BinObjectEncoding.h"
+#include "util/serializing/ObjectInputStream.h"
+#include "util/serializing/ObjectOutputStream.h"
 
 #include "filesystem.h"
 
@@ -926,4 +932,185 @@ TEST(ShapeFileFormat, TextBindingRoundTripsAndUnboundTextOmitsId) {
     EXPECT_EQ(loadedText->getId(), boundTextId);
     EXPECT_EQ(loadedArrow->getBinding(ShapeEnd::Start).target, boundTextId);
     EXPECT_EQ(loadedArrow->getBinding(ShapeEnd::End).target, boxId);
+}
+
+TEST(ShapeFileFormat, AnchorRoundTripsAndOmitsWhenNullopt) {
+    auto doc = std::make_unique<Document>(nullptr);
+    auto page = std::make_shared<XojPage>(595.0, 842.0);
+    auto* layer = page->getSelectedLayer();
+
+    auto boxA = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 80, 40, 0}, Color(0x000000U), ShapeStyle{});
+    auto boxB = Shape::makeClosed(ShapeKind::Rectangle, {{350, 100}, 80, 40, 0}, Color(0x000000U), ShapeStyle{});
+    const ShapeId idA = boxA->getId();
+    const ShapeId idB = boxB->getId();
+
+    const P anchorA{1.0, -0.5};
+    const P anchorB{-1.0, 0.25};
+    auto arrow = Shape::makeLinear(ShapeKind::Arrow, {{144, 90}, {306, 105}}, Color(0x000000U), ShapeStyle{});
+    arrow->setBinding(ShapeEnd::Start, {idA, anchorA});
+    arrow->setBinding(ShapeEnd::End, {idB, anchorB});
+
+    // Second arrow without anchors must omit start-anchor / end-anchor attributes
+    auto legacyArrow = Shape::makeLinear(ShapeKind::Arrow, {{144, 100}, {306, 100}}, Color(0x000000U), ShapeStyle{});
+    legacyArrow->setBinding(ShapeEnd::Start, {idA});
+    legacyArrow->setBinding(ShapeEnd::End, {idB});
+
+    layer->addElement(std::move(boxA));
+    layer->addElement(std::move(boxB));
+    layer->addElement(std::move(arrow));
+    layer->addElement(std::move(legacyArrow));
+    doc->addPage(page);
+
+    SaveHandler saver;
+    auto path = tmpFile("shapes-anchor-roundtrip.xopp");
+    saver.prepareSave(doc.get(), path);
+    saver.saveTo(path);
+
+    const std::string xml = readGzFile(path);
+    EXPECT_NE(xml.find("start-anchor="), std::string::npos);
+    EXPECT_NE(xml.find("end-anchor="), std::string::npos);
+
+    auto loaded = load(path);
+    ASSERT_TRUE(loaded);
+    const auto shapes = shapesOf(*loaded);
+    ASSERT_EQ(shapes.size(), 4U);
+    ASSERT_TRUE(shapes[2]->getBinding(ShapeEnd::Start).anchor.has_value());
+    ASSERT_TRUE(shapes[2]->getBinding(ShapeEnd::End).anchor.has_value());
+    EXPECT_NEAR(shapes[2]->getBinding(ShapeEnd::Start).anchor->x, anchorA.x, TOL);
+    EXPECT_NEAR(shapes[2]->getBinding(ShapeEnd::Start).anchor->y, anchorA.y, TOL);
+    EXPECT_NEAR(shapes[2]->getBinding(ShapeEnd::End).anchor->x, anchorB.x, TOL);
+    EXPECT_NEAR(shapes[2]->getBinding(ShapeEnd::End).anchor->y, anchorB.y, TOL);
+
+    EXPECT_FALSE(shapes[3]->getBinding(ShapeEnd::Start).anchor.has_value());
+    EXPECT_FALSE(shapes[3]->getBinding(ShapeEnd::End).anchor.has_value());
+}
+
+namespace {
+std::string makeFormatTestPngBytes(int w, int h) {
+    xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h), xoj::util::adopt);
+    std::string out;
+    cairo_surface_write_to_png_stream(
+            surface.get(),
+            [](void* closure, const unsigned char* data, unsigned int length) -> cairo_status_t {
+                static_cast<std::string*>(closure)->append(reinterpret_cast<const char*>(data), length);
+                return CAIRO_STATUS_SUCCESS;
+            },
+            &out);
+    return out;
+}
+}  // namespace
+
+TEST(ShapeFileFormat, TexImageAndImageBindingRoundTripAndOmitIdWhenUnbound) {
+    const std::string png = makeFormatTestPngBytes(40, 24);
+
+    auto doc = std::make_unique<Document>(nullptr);
+    auto page = std::make_shared<XojPage>(595.0, 842.0);
+    auto* layer = page->getSelectedLayer();
+
+    auto boundTex = std::make_unique<TexImage>();
+    boundTex->setText("bound_tex");
+    ASSERT_TRUE(boundTex->loadData(std::string(png)));
+    boundTex->move(50, 50);
+    const ShapeId boundTexId = boundTex->getId();
+
+    auto unboundTex = std::make_unique<TexImage>();
+    unboundTex->setText("free_tex");
+    ASSERT_TRUE(unboundTex->loadData(std::string(png)));
+    unboundTex->move(50, 150);
+
+    auto boundImg = std::make_unique<Image>();
+    boundImg->setImage(std::string(png));
+    boundImg->setNaturalSize({40.0, 24.0});
+    boundImg->move(250, 50);
+    const ShapeId boundImgId = boundImg->getId();
+
+    auto unboundImg = std::make_unique<Image>();
+    unboundImg->setImage(std::string(png));
+    unboundImg->setNaturalSize({40.0, 24.0});
+    unboundImg->move(250, 150);
+
+    auto arrow = Shape::makeLinear(ShapeKind::Arrow, {{94, 62}, {246, 62}}, Color(0x000000U), ShapeStyle{});
+    arrow->setBinding(ShapeEnd::Start, {boundTexId});
+    arrow->setBinding(ShapeEnd::End, {boundImgId});
+
+    layer->addElement(std::move(boundTex));
+    layer->addElement(std::move(unboundTex));
+    layer->addElement(std::move(boundImg));
+    layer->addElement(std::move(unboundImg));
+    layer->addElement(std::move(arrow));
+    doc->addPage(page);
+
+    SaveHandler saver;
+    auto path = tmpFile("shapes-tex-img-bind-roundtrip.xopp");
+    saver.prepareSave(doc.get(), path);
+    saver.saveTo(path);
+
+    const std::string xml = readGzFile(path);
+    EXPECT_NE(xml.find("id=\"" + hex16(boundTexId) + "\""), std::string::npos) << xml;
+    EXPECT_NE(xml.find("id=\"" + hex16(boundImgId) + "\""), std::string::npos) << xml;
+
+    // Unbound teximage and unbound image must not emit id=
+    const auto unboundTexPos = xml.find("free_tex");
+    ASSERT_NE(unboundTexPos, std::string::npos);
+    const auto unboundTexTag = xml.rfind("<teximage", unboundTexPos);
+    ASSERT_NE(unboundTexTag, std::string::npos);
+    EXPECT_EQ(xml.substr(unboundTexTag, xml.find('>', unboundTexTag) - unboundTexTag).find("id=\""), std::string::npos);
+
+    const auto img1Start = xml.find("<image");
+    ASSERT_NE(img1Start, std::string::npos);
+    const auto img2Start = xml.find("<image", img1Start + 6);
+    ASSERT_NE(img2Start, std::string::npos);
+    EXPECT_NE(xml.substr(img1Start, xml.find('>', img1Start) - img1Start).find("id=\""), std::string::npos);
+    EXPECT_EQ(xml.substr(img2Start, xml.find('>', img2Start) - img2Start).find("id=\""), std::string::npos);
+
+    auto loaded = load(path);
+    ASSERT_TRUE(loaded);
+    const auto elems = loaded->getPage(0)->getSelectedLayer()->getElementsView();
+    ASSERT_EQ(elems.size(), 5U);
+    const auto* lTex = dynamic_cast<const TexImage*>(elems[0]);
+    const auto* lImg = dynamic_cast<const Image*>(elems[2]);
+    const auto* lArrow = dynamic_cast<const Shape*>(elems[4]);
+    ASSERT_NE(lTex, nullptr);
+    ASSERT_NE(lImg, nullptr);
+    ASSERT_NE(lArrow, nullptr);
+    EXPECT_EQ(lTex->getId(), boundTexId);
+    EXPECT_EQ(lImg->getId(), boundImgId);
+    EXPECT_EQ(lArrow->getBinding(ShapeEnd::Start).target, boundTexId);
+    EXPECT_EQ(lArrow->getBinding(ShapeEnd::End).target, boundImgId);
+}
+
+TEST(ShapeFileFormat, BinarySerializePreservesTexImageAndImageIds) {
+    const std::string png = makeFormatTestPngBytes(16, 12);
+
+    TexImage tex;
+    tex.setText("y=mx+b");
+    ASSERT_TRUE(tex.loadData(std::string(png)));
+    const ShapeId texId = tex.getId();
+    ASSERT_NE(texId, 0U);
+
+    auto freeGString = [](GString* s) { g_string_free(s, TRUE); };
+
+    ObjectOutputStream texOut(new BinObjectEncoding);
+    tex.serialize(texOut);
+    std::unique_ptr<GString, decltype(freeGString)> texBuf(texOut.stealData(), freeGString);
+    ObjectInputStream texIn;
+    ASSERT_TRUE(texIn.read(texBuf->str, static_cast<int>(texBuf->len)));
+    TexImage texRestored;
+    texRestored.readSerialized(texIn);
+    EXPECT_EQ(texRestored.getId(), texId);
+
+    Image img;
+    img.setImage(std::string(png));
+    img.setNaturalSize({16.0, 12.0});
+    const ShapeId imgId = img.getId();
+    ASSERT_NE(imgId, 0U);
+
+    ObjectOutputStream imgOut(new BinObjectEncoding);
+    img.serialize(imgOut);
+    std::unique_ptr<GString, decltype(freeGString)> imgBuf(imgOut.stealData(), freeGString);
+    ObjectInputStream imgIn;
+    ASSERT_TRUE(imgIn.read(imgBuf->str, static_cast<int>(imgBuf->len)));
+    Image imgRestored;
+    imgRestored.readSerialized(imgIn);
+    EXPECT_EQ(imgRestored.getId(), imgId);
 }

@@ -16,6 +16,7 @@
 #include <string_view>  // for string_view
 
 #include "util/Color.h"  // for Color
+#include "util/Point.h"  // for Point
 
 #include "LineStyle.h"  // for LineStyle
 
@@ -35,10 +36,13 @@ using ShapeId = uint64_t;
 enum class ShapeEnd : uint8_t { Start, End };
 
 /// What one end of a linear shape is bound to. A binding is stored on the arrow or line, by the id of its target (a
-/// closed shape on the same layer): the target holds no reverse list. The id is resolved whenever it is used, so a
-/// target that is gone (deleted, on another layer) leaves the binding dormant, not dangling.
-struct ShapeBinding {    // room for a phase-6 fixed point / focus without a format change
+/// closed shape or Text on the same layer): the target holds no reverse list. The id is resolved whenever it is used,
+/// so a target that is gone (deleted, on another layer) leaves the binding dormant, not dangling.
+struct ShapeBinding {
     ShapeId target = 0;  ///< 0 = unbound
+    /// Normalized local perimeter anchor in the target's unrotated frame (relative to centre, divided by half-extents).
+    /// std::nullopt preserves dynamic center-aimed binding.
+    std::optional<xoj::util::Point<double>> anchor;
 
     bool operator==(const ShapeBinding&) const = default;
 };

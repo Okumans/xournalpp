@@ -32,6 +32,7 @@
 #include "model/PageType.h"                    // for PageType
 #include "model/Point.h"                       // for Point
 #include "model/Shape.h"
+#include "model/ShapeBinding.h"       // for bindTargetGeometry
 #include "model/ShapeFlatten.h"       // for flattenToElements
 #include "model/Stroke.h"             // for Stroke, StrokeCapStyle
 #include "model/StrokeStyle.h"        // for StrokeStyle
@@ -259,13 +260,21 @@ void SaveHandler::visitShape(XmlNode* layer, const Shape* s) {
         node->setAttrib(attrs::HEADS_STR,
                         std::string(toString(style.startHead)) + " " + std::string(toString(style.endHead)));
         // Only a binding to a shape of this layer is written: one to a target that is gone (dormant) is not
-        for (const auto& [end, name]:
-             {std::pair{ShapeEnd::Start, attrs::START_STR}, std::pair{ShapeEnd::End, attrs::END_STR}}) {
-            const ShapeId target = s->getBinding(end).target;
-            if (target != 0 && this->layerShapeTargets.contains(target)) {
+        for (const auto& [end, name, anchorName]:
+             {std::tuple{ShapeEnd::Start, attrs::START_STR, attrs::START_ANCHOR_STR},
+              std::tuple{ShapeEnd::End, attrs::END_STR, attrs::END_ANCHOR_STR}}) {
+            const ShapeBinding& binding = s->getBinding(end);
+            if (binding.target != 0 && this->layerShapeTargets.contains(binding.target)) {
                 char targetStr[17];
-                snprintf(targetStr, sizeof(targetStr), "%016" PRIx64, static_cast<uint64_t>(target));
+                snprintf(targetStr, sizeof(targetStr), "%016" PRIx64, static_cast<uint64_t>(binding.target));
                 node->setAttrib(name, targetStr);
+                if (binding.anchor) {
+                    char uBuf[G_ASCII_DTOSTR_BUF_SIZE];
+                    char vBuf[G_ASCII_DTOSTR_BUF_SIZE];
+                    g_ascii_dtostr(uBuf, sizeof(uBuf), binding.anchor->x);
+                    g_ascii_dtostr(vBuf, sizeof(vBuf), binding.anchor->y);
+                    node->setAttrib(anchorName, std::string(uBuf) + "," + vBuf);
+                }
             }
         }
     }
@@ -348,21 +357,17 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
     this->referencedTargets.clear();
     for (const auto& e: l->getElementsView()) {
         if (e->getType() == ELEMENT_SHAPE) {
-            const auto* s = dynamic_cast<const Shape*>(e);
-            if (s->isClosed() && s->getStyle().opacity > 0.0 && s->getId() != 0) {
-                this->layerShapeTargets.insert(s->getId());
-            } else if (!s->isClosed()) {
+            const auto* s = static_cast<const Shape*>(e);
+            if (!s->isClosed()) {
                 for (const ShapeEnd end: {ShapeEnd::Start, ShapeEnd::End}) {
                     if (const ShapeId target = s->getBinding(end).target; target != 0) {
                         this->referencedTargets.insert(target);
                     }
                 }
             }
-        } else if (e->getType() == ELEMENT_TEXT) {
-            const auto* t = dynamic_cast<const Text*>(e);
-            if (!t->getText().empty() && t->getId() != 0) {
-                this->layerShapeTargets.insert(t->getId());
-            }
+        }
+        if (const auto geom = xoj::shape::bindTargetGeometry(*e)) {
+            this->layerShapeTargets.insert(geom->id);
         }
     }
 
@@ -380,6 +385,12 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
             auto* i = dynamic_cast<const Image*>(e);
             auto* image = new XmlImageNode(TAG_NAMES[TagType::IMAGE]);
             layer->addChild(image);
+
+            if (i->getId() != 0 && this->referencedTargets.contains(i->getId())) {
+                char idStr[17];
+                snprintf(idStr, sizeof(idStr), "%016" PRIx64, static_cast<uint64_t>(i->getId()));
+                image->setAttrib(xoj::xml_attrs::ID_STR, idStr);
+            }
 
             visitImage(image, i);
             if (isMatrixPositiveScaling(*i)) {
@@ -404,7 +415,18 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
             auto* image = new XmlTexNode(TAG_NAMES[TagType::TEXIMAGE], std::string(i->getBinaryData()));
             layer->addChild(image);
 
+            if (i->getId() != 0 && this->referencedTargets.contains(i->getId())) {
+                char idStr[17];
+                snprintf(idStr, sizeof(idStr), "%016" PRIx64, static_cast<uint64_t>(i->getId()));
+                image->setAttrib(xoj::xml_attrs::ID_STR, idStr);
+            }
+
             image->setAttrib(xoj::xml_attrs::TEXT_STR, i->getText().c_str());
+            Color texColor = i->getColor();
+            texColor.alpha = 0xff;
+            if (texColor != Colors::black) {
+                image->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(texColor).c_str());
+            }
             if (isMatrixPositiveScaling(*i)) {
                 // Save as file version 4 for backward compatibility
                 Range r(i->getBoundingBox());

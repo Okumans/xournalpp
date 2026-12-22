@@ -15,7 +15,15 @@
 
 namespace xoj::interaction {
 
-/// Classic hit rule (CLASSIC_PICK_RADIUS, CLASSIC_ACTIVATE_RADIUS); a double-click does nothing.
-class ImageInteraction final: public ElementInteraction {};
+/// Classic hit rule (CLASSIC_PICK_RADIUS, CLASSIC_ACTIVATE_RADIUS); border-band binding; a double-click does nothing.
+class ImageInteraction final: public ElementInteraction {
+public:
+    Hit hitTest(const Element& e, double x, double y, const HitContext& ctx) const override {
+        if (ctx.purpose == HitPurpose::Bind) {
+            return hitTestBindTarget(e, x, y, ctx, /*wholeInterior=*/false);
+        }
+        return ElementInteraction::hitTest(e, x, y, ctx);
+    }
+};
 
 }  // namespace xoj::interaction

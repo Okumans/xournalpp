@@ -54,6 +54,8 @@ struct HitContext {
     /// Reserved for per-tool hit rules; no implementation reads it yet (phase 5 may)
     ToolType tool;
     HitPurpose purpose = HitPurpose::Pick;
+    /// Snap radius for HitPurpose::Bind, in screen pixels (divided by zoom).
+    double bindSnapPx = BIND_SNAP_PX;
 };
 
 /// A double-click with a select tool and no modifiers. Lives on the caller's stack for the duration of one
@@ -179,6 +181,11 @@ public:
     /// Removes handle `h` of `e` (e.g. a bend point of a linear shape). Default: does nothing ({nullptr, {}}).
     virtual HandleDragResult removeHandle(Element& e, const ElementHandle& h, const HandleDragContext& ctx) const;
 };
+
+/// Shared HitPurpose::Bind implementation for rectangular bind targets.
+/// When `wholeInterior` is true (Text, TexImage), any point inside the padded outline binds with distance 0.
+/// When false (Image), only points within bindSnapPx of the outline bind (border-band binding like closed shapes).
+Hit hitTestBindTarget(const Element& e, double x, double y, const HitContext& ctx, bool wholeInterior);
 
 /// The interaction for this element. Never null; the instances live for the whole program.
 /// ELEMENT_SHAPE resolves through interactionFor(ShapeKind).

@@ -67,8 +67,6 @@ public:
 
 public:
     void setColor(Color color) override;
-    ShapeId getId() const;
-    void setId(ShapeId newId);
     void setFont(const XojFont& font);
     XojFont& getFont();
     const XojFont& getFont() const;
@@ -154,6 +152,12 @@ public:
     void serialize(ObjectOutputStream& out) const override;
     void readSerialized(ObjectInputStream& in) override;
 
+    /// Return the un-transformed Pango layout bounds (in Text local coordinates).
+    xoj::util::Rectangle<double> getEffectiveBounds() const {
+        ensureSizeCalculated();
+        return effectiveBounds;
+    }
+
     struct Boxes {
         xoj::util::Size<double> theoreticalSize;
         /// Could be larger or smaller than the theoretical size, and there could be an offset
@@ -191,5 +195,4 @@ private:
     bool justify = false;  ///< Stretch whitespaces to make all complete lines have the same width
 
     bool inEditing = false;
-    ShapeId id = 0;
 };

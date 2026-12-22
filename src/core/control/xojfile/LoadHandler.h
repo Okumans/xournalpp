@@ -115,14 +115,16 @@ private:
     void setTextContents(std::string contents) override;
     void finalizeText() override;
     void addImageLegacy(double left, double top, double right, double bottom,
-                        std::optional<xoj::util::Size<double>> size) override;
-    void addImage(xoj::util::Matrix matrix, std::optional<xoj::util::Size<double>> size = std::nullopt) override;
+                        std::optional<xoj::util::Size<double>> size, ShapeId id = 0) override;
+    void addImage(xoj::util::Matrix matrix, std::optional<xoj::util::Size<double>> size = std::nullopt,
+                  ShapeId id = 0) override;
     void setImageData(std::string data) override;
     void setImageAttachment(const fs::path& filename) override;
     void finalizeImage() override;
     void addTexImageLegacy(double left, double top, double right, double bottom, std::string text,
-                           std::optional<xoj::util::Size<double>> size) override;
-    void addTexImage(xoj::util::Matrix matrix, std::string text) override;
+                           std::optional<xoj::util::Size<double>> size, Color color = Colors::black,
+                           ShapeId id = 0) override;
+    void addTexImage(xoj::util::Matrix matrix, std::string text, Color color = Colors::black, ShapeId id = 0) override;
     void setTexImageData(std::string data) override;
     void setTexImageAttachment(const fs::path& filename) override;
     void finalizeTexImage() override;
