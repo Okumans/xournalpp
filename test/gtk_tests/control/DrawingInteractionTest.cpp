@@ -96,6 +96,7 @@ protected:
         control->selectTool(TOOL_PEN);
         window->show(nullptr);
         while (g_main_context_iteration(nullptr, false)) {}
+        control->getZoomControl()->setZoomFitMode(false);
         control->getZoomControl()->setZoom(1.0);
         control->getScheduler()->start();
     }
@@ -1512,6 +1513,7 @@ TEST_F(DrawingInteractionTest, penAndHighlighterMouseHoverUseScaledDotCursor) {
         SCOPED_TRACE(int(tool));
         control->selectTool(tool);
         control->getToolHandler()->setSize(TOOL_SIZE_MEDIUM);
+        control->getZoomControl()->setZoomFitMode(false);
         control->getZoomControl()->setZoom(1.0);
         cursor->updateCursor();
 

@@ -1,9 +1,10 @@
-#include <cmath>    // for atan2, hypot, round
-#include <memory>   // for unique_ptr, make_unique
-#include <numbers>  // for pi
-#include <string>   // for string, to_string
-#include <utility>  // for move
-#include <vector>   // for vector
+#include <algorithm>  // for sort
+#include <cmath>      // for atan2, hypot, round
+#include <memory>     // for unique_ptr, make_unique
+#include <numbers>    // for pi
+#include <string>     // for string, to_string
+#include <utility>    // for move
+#include <vector>     // for vector
 
 #include <adwaita.h>
 #include <config-test.h>
@@ -95,6 +96,7 @@ protected:
         ASSERT_TRUE(page);
         window->show(nullptr);
         while (g_main_context_iteration(nullptr, false)) {}
+        control->getZoomControl()->setZoomFitMode(false);
         control->getZoomControl()->setZoom(1.0);
         control->getScheduler()->start();
         pageView = window->getXournal()->getViewFor(0);
@@ -158,6 +160,7 @@ protected:
         for (const Element* e: elements) {
             refs.emplace_back(e, page->getSelectedLayer()->indexOf(e));
         }
+        std::sort(refs.begin(), refs.end());
         auto sel = SelectionFactory::createFromElementsOnActiveLayer(control.get(), page, pageView, std::move(refs));
         window->getXournal()->setSelection(sel.release());
         ASSERT_NE(selection(), nullptr);

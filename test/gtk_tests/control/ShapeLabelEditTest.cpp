@@ -119,6 +119,7 @@ protected:
         ASSERT_TRUE(page);
         window->show(nullptr);
         while (g_main_context_iteration(nullptr, false)) {}
+        control->getZoomControl()->setZoomFitMode(false);
         control->getZoomControl()->setZoom(1.0);
         control->getScheduler()->start();
         pageView = window->getXournal()->getViewFor(0);
