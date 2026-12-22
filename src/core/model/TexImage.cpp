@@ -13,7 +13,7 @@
 #include "util/serializing/ObjectInputStream.h"   // for ObjectInputStream
 #include "util/serializing/ObjectOutputStream.h"  // for ObjectOutputStream
 
-TexImage::TexImage(): RectangularElement(ELEMENT_TEXIMAGE) {}
+TexImage::TexImage(): RectangularElement(ELEMENT_TEXIMAGE) { this->setColor(Colors::black); }
 
 TexImage::~TexImage() { freeImageAndPdf(); }
 
@@ -131,6 +131,12 @@ void TexImage::serialize(ObjectOutputStream& out) const {
 
     out.writeString(*this->binaryData);
 
+    if (this->getId() != 0) {
+        out.writeObject("TexImageId");
+        out.writeSizeT(static_cast<size_t>(this->getId()));
+        out.endObject();
+    }
+
     out.endObject();
 }
 
@@ -143,6 +149,12 @@ void TexImage::readSerialized(ObjectInputStream& in) {
 
     std::string data = in.readString();
     this->loadData(std::move(data), nullptr);
+
+    if (in.nextObjectIs("TexImageId")) {
+        in.readObject("TexImageId");
+        this->setId(static_cast<ShapeId>(in.readSizeT()));
+        in.endObject();
+    }
 
     in.endObject();
     this->calcSize();

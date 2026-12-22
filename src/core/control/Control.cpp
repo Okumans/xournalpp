@@ -12,6 +12,7 @@
 #include <sstream>     // for stringstream
 #include <string>      // for string
 #include <utility>     // for move
+#include <vector>      // for vector
 
 #if defined(__unix__) || defined(__APPLE__)
 #include <sys/resource.h>
@@ -20,6 +21,7 @@
 #include "control/AudioController.h"                // for Audi...
 #include "control/ClipboardHandler.h"               // for Clip...
 #include "control/CompassController.h"              // for Comp...
+#include "control/LatexController.h"                // for Late...
 #include "control/NavigationHistory.h"              // for Navi...
 #include "control/RecentManager.h"                  // for Rece...
 #include "control/ScrollHandler.h"                  // for Scro...
@@ -43,15 +45,16 @@
 #include "control/settings/Settings.h"
 #include "control/settings/SettingsEnums.h"  // for Button
 #include "control/settings/ThemePreset.h"
-#include "control/settings/ViewModes.h"   // for ViewM..
-#include "control/tools/TextEditor.h"     // for Text...
-#include "control/xojfile/LoadHandler.h"  // for Load...
-#include "control/zoom/ZoomControl.h"     // for Zoom...
-#include "gui/Layout.h"                   // for Layout
-#include "gui/MainWindow.h"               // for Main...
-#include "gui/PageView.h"                 // for XojP...
-#include "gui/PdfFloatingToolbox.h"       // for PdfF...
-#include "gui/SearchBar.h"                // for Sear...
+#include "control/settings/ViewModes.h"           // for ViewM..
+#include "control/stylebar/StyleBarController.h"  // for StyleBarController
+#include "control/tools/TextEditor.h"             // for Text...
+#include "control/xojfile/LoadHandler.h"          // for Load...
+#include "control/zoom/ZoomControl.h"             // for Zoom...
+#include "gui/Layout.h"                           // for Layout
+#include "gui/MainWindow.h"                       // for Main...
+#include "gui/PageView.h"                         // for XojP...
+#include "gui/PdfFloatingToolbox.h"               // for PdfF...
+#include "gui/SearchBar.h"                        // for Sear...
 #include "gui/StatusLine.h"
 #include "gui/ThemeAccent.h"                            // for Sett...
 #include "gui/XournalView.h"                            // for Xour...
@@ -89,6 +92,9 @@
 #include "model/Link.h"                                 // for Link
 #include "model/PageType.h"                             // for Page...
 #include "model/Setsquare.h"                            // for Sets...
+#include "model/Shape.h"                                // for Shape
+#include "model/ShapeBinding.h"                         // for rerouteBindings, LayerBindingTargets
+#include "model/ShapeIds.h"                             // for remapIds
 #include "model/Stroke.h"                               // for Stroke
 #include "model/StrokeStyle.h"                          // for Stro...
 #include "model/TexImage.h"                             // for TexI...
@@ -156,8 +162,36 @@ auto getPeakRssKiBForBenchmark() -> std::optional<long> {
 }  // namespace
 
 Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp(gtkApp) {
+    this->styleBarController = std::make_unique<xoj::stylebar::StyleBarController>(this);
     this->undoRedo = new UndoRedoHandler(this);
     this->undoRedo->addUndoRedoListener(this);
+    this->undoRedo->setPostActionHook([this](const std::vector<PageRef>& pages) {
+        if (!this->doc) {
+            return;
+        }
+        for (const PageRef& page: pages) {
+            if (!page) {
+                continue;
+            }
+            Range changed;
+            {
+                std::unique_lock<Document> lock(*this->doc);
+                if (this->doc->indexOf(page) == npos) {
+                    continue;
+                }
+                for (Layer* layer: page->getLayers()) {
+                    if (!layer) {
+                        continue;
+                    }
+                    const xoj::shape::LayerBindingTargets targets(*layer);
+                    changed = changed.unite(xoj::shape::rerouteBindings(*layer, targets));
+                }
+            }
+            if (changed.isValid()) {
+                page->fireRangeChanged(changed);
+            }
+        }
+    });
     this->isBlocking = false;
 
     this->gladeSearchPath = gladeSearchPath;
@@ -217,6 +251,10 @@ Control::~Control() {
     if (colorDialogCancellable) {
         g_cancellable_cancel(colorDialogCancellable.get());
         colorDialogCancellable.reset();
+    }
+    if (latexRecolorCancellable) {
+        g_cancellable_cancel(latexRecolorCancellable.get());
+        latexRecolorCancellable.reset();
     }
     cancelPrintSession();
     detachStatusLine();
@@ -407,6 +445,10 @@ void Control::detachWindow() {
         g_cancellable_cancel(colorDialogCancellable.get());
         colorDialogCancellable.reset();
     }
+    if (latexRecolorCancellable) {
+        g_cancellable_cancel(latexRecolorCancellable.get());
+        latexRecolorCancellable.reset();
+    }
     cancelPrintSession();
     detachStatusLine();
     delete this->sidebar;
@@ -587,7 +629,7 @@ void Control::selectAlpha(OpacityFeature feature) {
             break;
     }
     auto dlg = xoj::popup::PopupWindowWrapper<xoj::popup::SelectOpacityDialog>(
-            gladeSearchPath, alpha, feature, [&th = *toolHandler](int alpha, OpacityFeature feature) {
+            gladeSearchPath, alpha, feature, [this, &th = *toolHandler](int alpha, OpacityFeature feature) {
                 switch (feature) {
                     case OPACITY_FILL_PEN:
                         th.setPenFill(alpha);
@@ -604,12 +646,14 @@ void Control::selectAlpha(OpacityFeature feature) {
                         Stacktrace::printStacktrace();
                         break;
                 }
+                // The fill opacity changes no tool event
+                notifyStyleBars();
             });
     dlg.show(getGtkWindow());
 }
 
-void Control::clearSelectionEndText() {
-    clearSelection();
+void Control::clearSelectionEndText(bool keepFocus) {
+    clearSelection(keepFocus);
     if (win) {
         win->getXournal()->endTextAllPages();
     }
@@ -705,9 +749,15 @@ void Control::setToolDrawingType(DrawingType type) {
             }
         }
         this->toolHandler->setDrawingType(type);
+        if (this->actionDB) {
+            this->actionDB->setActionState(Action::TOOL_DRAW_COORDINATE_SYSTEM, type == DRAWING_TYPE_COORDINATE_SYSTEM);
+            this->actionDB->setActionState(Action::TOOL_DRAW_SPLINE, type == DRAWING_TYPE_SPLINE);
+            this->actionDB->setActionState(Action::TOOL_DRAW_SHAPE_RECOGNIZER, type == DRAWING_TYPE_SHAPE_RECOGNIZER);
+        }
         if (statusLine) {
             statusLine->updateTool();
         }
+        notifyStyleBars();
     }
 }
 
@@ -828,6 +878,9 @@ void Control::duplicatePage() {
         return;
     }
     auto pageCopy = std::make_shared<XojPage>(*page);
+    for (Layer* l: pageCopy->getLayers()) {
+        xoj::shape::remapIds(l->getElements());
+    }
 
     insertPage(pageCopy, getCurrentPageNo() + 1);
 }
@@ -1237,6 +1290,7 @@ void Control::undoRedoChanged() {
         this->win->setRedoDescription(undoRedo->redoDescription());
         updateWindowTitle();
     }
+    notifyStyleBars();
 }
 
 void Control::undoRedoPageChanged(PageRef page) {
@@ -1246,10 +1300,19 @@ void Control::undoRedoPageChanged(PageRef page) {
 }
 
 void Control::selectTool(ToolType type) {
+    // Picking any tool commits an open shape label: the label editor belongs to the select tool that opened it, and
+    // its text element is a copy that dies with the editor (it is never a text box of the layer)
+    if (win) {
+        if (auto* editor = this->win->getXournal()->getTextEditor(); editor && editor->getLabelShape()) {
+            this->win->getXournal()->endTextAllPages();
+        }
+    }
+
     // keep text-selection when switching from text to seletion tool
     auto oldTool = getToolHandler()->getActiveTool();
     if (oldTool && win && isSelectToolType(type) && oldTool->getToolType() == ToolType::TOOL_TEXT &&
-        this->win->getXournal()->getTextEditor() && !(this->win->getXournal()->getTextEditor()->bufferEmpty())) {
+        this->win->getXournal()->getTextEditor() && !(this->win->getXournal()->getTextEditor()->bufferEmpty()) &&
+        this->win->getXournal()->getTextEditor()->getLabelShape() == nullptr) {
         auto xournal = this->win->getXournal();
         auto* editor = xournal->getTextEditor();
         Text* textobj = editor->getTextElement();
@@ -1285,6 +1348,30 @@ void Control::selectTool(ToolType type) {
     toolHandler->fireToolChanged();
 }
 
+void Control::selectShapeTool(ShapeToolKind kind) {
+    if (requiresClearedSelection(TOOL_SHAPE)) {
+        clearSelection();
+    }
+    selectTool(TOOL_SHAPE);  // the active tool is now the toolbar's Shape tool
+    if (toolHandler->getShapeKind() != kind) {
+        toolHandler->setShapeKind(kind);
+        updateShapeKindActions();
+        if (statusLine) {
+            statusLine->updateTool();
+        }
+    }
+}
+
+void Control::updateShapeKindActions() {
+    const bool shapeActive = toolHandler->getToolType() == TOOL_SHAPE;
+    const ShapeToolKind current = toolHandler->getShapeKind();
+    for (size_t i = 0; i < SHAPE_TOOL_KIND_COUNT; ++i) {
+        const auto& spec = getShapeToolKindSpec(static_cast<ShapeToolKind>(i));
+        this->actionDB->enableAction(spec.action, true);
+        this->actionDB->setActionState(spec.action, shapeActive && spec.kind == current);
+    }
+}
+
 void Control::selectDefaultTool() {
     ButtonConfig* cfg = settings->getButtonConfig(Button::BUTTON_DEFAULT);
     cfg->applyConfigToToolbarTool(toolHandler);
@@ -1299,24 +1386,19 @@ void Control::toolChanged() {
 
     this->actionDB->setActionState(Action::SELECT_TOOL, type);
 
-    this->actionDB->enableAction(Action::TOOL_DRAW_LINE, toolHandler->hasCapability(TOOL_CAP_RULER));
-    this->actionDB->enableAction(Action::TOOL_DRAW_RECTANGLE, toolHandler->hasCapability(TOOL_CAP_RECTANGLE));
-    this->actionDB->enableAction(Action::TOOL_DRAW_ELLIPSE, toolHandler->hasCapability(TOOL_CAP_ELLIPSE));
-    this->actionDB->enableAction(Action::TOOL_DRAW_ARROW, toolHandler->hasCapability(TOOL_CAP_ARROW));
-    this->actionDB->enableAction(Action::TOOL_DRAW_DOUBLE_ARROW, toolHandler->hasCapability(TOOL_CAP_DOUBLE_ARROW));
-    this->actionDB->enableAction(Action::TOOL_DRAW_COORDINATE_SYSTEM, toolHandler->hasCapability(TOOL_CAP_ARROW));
+    // The pen/highlighter drawing modes
+    this->actionDB->enableAction(Action::TOOL_DRAW_COORDINATE_SYSTEM,
+                                 toolHandler->hasCapability(TOOL_CAP_COORDINATE_SYSTEM));
     this->actionDB->enableAction(Action::TOOL_DRAW_SPLINE, toolHandler->hasCapability(TOOL_CAP_SPLINE));
     this->actionDB->enableAction(Action::TOOL_DRAW_SHAPE_RECOGNIZER, toolHandler->hasCapability(TOOL_CAP_RECOGNIZER));
 
     DrawingType dt = toolHandler->getDrawingType();
-    this->actionDB->setActionState(Action::TOOL_DRAW_LINE, dt == DRAWING_TYPE_LINE);
-    this->actionDB->setActionState(Action::TOOL_DRAW_RECTANGLE, dt == DRAWING_TYPE_RECTANGLE);
-    this->actionDB->setActionState(Action::TOOL_DRAW_ELLIPSE, dt == DRAWING_TYPE_ELLIPSE);
-    this->actionDB->setActionState(Action::TOOL_DRAW_ARROW, dt == DRAWING_TYPE_ARROW);
-    this->actionDB->setActionState(Action::TOOL_DRAW_DOUBLE_ARROW, dt == DRAWING_TYPE_DOUBLE_ARROW);
     this->actionDB->setActionState(Action::TOOL_DRAW_COORDINATE_SYSTEM, dt == DRAWING_TYPE_COORDINATE_SYSTEM);
     this->actionDB->setActionState(Action::TOOL_DRAW_SPLINE, dt == DRAWING_TYPE_SPLINE);
     this->actionDB->setActionState(Action::TOOL_DRAW_SHAPE_RECOGNIZER, dt == DRAWING_TYPE_SHAPE_RECOGNIZER);
+
+    // The shape kinds select the Shape tool: always enabled, checked for the kind of an active Shape tool
+    updateShapeKindActions();
 
     bool enableSize = toolHandler->hasCapability(TOOL_CAP_SIZE);
     this->actionDB->enableAction(Action::TOOL_SIZE, enableSize);
@@ -1363,13 +1445,18 @@ void Control::toolChanged() {
     if (enableTextFormatting) {
         if (auto* editor = this->getTextEditor(); editor) {
             editor->updateFormattingActions();
+        } else {
+            // Idle Text tool: the toggles are the formatting of the next new text box
+            syncTextDefaultActions();
         }
     }
 
     getCursor()->updateCursor();
 
-    if (type != TOOL_TEXT) {
-        if (win) {
+    if (win) {
+        // A shape label editor ends with any tool change, even to the Text tool (see selectTool)
+        auto* editor = win->getXournal()->getTextEditor();
+        if (type != TOOL_TEXT || (editor && editor->getLabelShape())) {
             win->getXournal()->endTextAllPages();
         }
     }
@@ -1391,6 +1478,7 @@ void Control::toolChanged() {
     if (statusLine) {
         statusLine->updateTool();
     }
+    notifyStyleBars();
 }
 
 void Control::eraserSizeChanged() {
@@ -1404,35 +1492,54 @@ void Control::highlighterSizeChanged() {
 }
 
 void Control::toolSizeChanged() {
-    if (toolHandler->getToolType() == TOOL_PEN) {
-        penSizeChanged();
-    } else if (toolHandler->getToolType() == TOOL_ERASER) {
-        eraserSizeChanged();
-    } else if (toolHandler->getToolType() == TOOL_HIGHLIGHTER) {
-        highlighterSizeChanged();
+    if (this->actionDB) {
+        if (toolHandler->getToolType() == TOOL_PEN) {
+            penSizeChanged();
+        } else if (toolHandler->getToolType() == TOOL_ERASER) {
+            eraserSizeChanged();
+        } else if (toolHandler->getToolType() == TOOL_HIGHLIGHTER) {
+            highlighterSizeChanged();
+        }
+
+        this->actionDB->setActionState(Action::TOOL_SIZE, toolHandler->getSize());
     }
 
-    this->actionDB->setActionState(Action::TOOL_SIZE, toolHandler->getSize());
-
-    getCursor()->updateCursor();
+    if (auto* c = getCursor()) {
+        c->updateCursor();
+    }
     if (statusLine) {
         statusLine->updateTool();
     }
+    notifyStyleBars();
 }
 
 void Control::toolFillChanged() {
-    this->actionDB->setActionState(Action::TOOL_FILL, toolHandler->getFill() != -1);
-    this->actionDB->setActionState(Action::TOOL_PEN_FILL, toolHandler->getPenFillEnabled());
-    this->actionDB->setActionState(Action::TOOL_HIGHLIGHTER_FILL, toolHandler->getHighlighterFillEnabled());
+    if (this->actionDB) {
+        this->actionDB->setActionState(Action::TOOL_FILL, toolHandler->getFill() != -1);
+        this->actionDB->setActionState(Action::TOOL_PEN_FILL, toolHandler->getPenFillEnabled());
+        this->actionDB->setActionState(Action::TOOL_HIGHLIGHTER_FILL, toolHandler->getHighlighterFillEnabled());
+    }
+    notifyStyleBars();
 }
 
 void Control::toolLineStyleChanged() {
-    std::optional<string> style = getLineStyleToSelect();
-    this->actionDB->setActionState(Action::TOOL_PEN_LINE_STYLE, style ? style->c_str() : "none");
+    if (this->actionDB) {
+        std::optional<string> style = getLineStyleToSelect();
+        this->actionDB->setActionState(Action::TOOL_PEN_LINE_STYLE, style ? style->c_str() : "none");
+    }
+    notifyStyleBars();
+}
+
+void Control::toolShapeSettingsChanged() {
+    // May fire at startup, before the window and its style row exist
+    notifyStyleBars();
 }
 
 void Control::eraserTypeChanged() {
-    this->actionDB->setActionState(Action::TOOL_ERASER_TYPE, this->toolHandler->getEraserType());
+    if (this->actionDB) {
+        this->actionDB->setActionState(Action::TOOL_ERASER_TYPE, this->toolHandler->getEraserType());
+    }
+    notifyStyleBars();
 }
 
 auto Control::getLineStyleToSelect() -> std::optional<string> const {
@@ -1470,6 +1577,15 @@ auto Control::getLineStyleToSelect() -> std::optional<string> const {
                     }
                 }
             }
+        } else if (e->getType() == ELEMENT_SHAPE) {
+            style = StrokeStyle::formatStyle(static_cast<const Shape*>(e)->getStyle().lineStyle);
+
+            if (isFirstPenStrokeElement) {
+                previous_style = style;
+                isFirstPenStrokeElement = false;
+            } else if (style != previous_style) {
+                return std::nullopt;
+            }
         }
     }
 
@@ -1477,25 +1593,61 @@ auto Control::getLineStyleToSelect() -> std::optional<string> const {
 }
 
 void Control::toolColorChanged() {
-    this->actionDB->setActionState(Action::TOOL_COLOR, getToolHandler()->getColorMaskAlpha());
-    getCursor()->updateCursor();
+    if (this->actionDB) {
+        this->actionDB->setActionState(Action::TOOL_COLOR, getToolHandler()->getColorMaskAlpha());
+    }
+    if (auto* c = getCursor()) {
+        c->updateCursor();
+    }
     if (statusLine) {
         statusLine->updateTool();
     }
+    notifyStyleBars();
+}
+
+void Control::recolorSelectedTexImages(Color color) {
+    if (!this->win) {
+        return;
+    }
+    XournalView* xournal = this->win->getXournal();
+    EditSelection* sel = xournal ? xournal->getSelection() : nullptr;
+    if (!sel) {
+        return;
+    }
+
+    std::vector<TexImage*> targets;
+    for (const Element* e: sel->getElementsView()) {
+        if (e->getType() == ELEMENT_TEXIMAGE) {
+            targets.push_back(const_cast<TexImage*>(static_cast<const TexImage*>(e)));
+        }
+    }
+    if (targets.empty()) {
+        return;
+    }
+
+    if (latexRecolorCancellable) {
+        g_cancellable_cancel(latexRecolorCancellable.get());
+    }
+    latexRecolorCancellable.reset(g_cancellable_new(), xoj::util::adopt);
+    LatexController::recolorTexImages(this, sel->getSourcePage(), sel->getSourceLayer(), std::move(targets), color,
+                                      latexRecolorCancellable);
 }
 
 void Control::changeColorOfSelection() {
     if (this->win && toolHandler->hasCapability(TOOL_CAP_COLOR)) {
         EditSelection* sel = this->win->getXournal()->getSelection();
         if (sel) {
-            undoRedo->addUndoAction(sel->setColor(toolHandler->getColor()));
+            const Color color = toolHandler->getColor();
+            undoRedo->addUndoAction(sel->setColor(color));
+            recolorSelectedTexImages(color);
         }
 
         TextEditor* edit = getTextEditor();
 
-
+        // A label editor is only open with a select tool: the palette colours its text with any of them
         if (edit != nullptr &&
-            (this->toolHandler->getToolType() == TOOL_TEXT || this->toolHandler->getToolType() == TOOL_SMART_SELECT)) {
+            (this->toolHandler->getToolType() == TOOL_TEXT || this->toolHandler->getToolType() == TOOL_SMART_SELECT ||
+             edit->getLabelShape() != nullptr)) {
             // Todo move into selection
             edit->setColor(toolHandler->getColor());
         }
@@ -2422,6 +2574,8 @@ static const xoj::FileType& getFileType(ExportFormat fmt) {
             return xoj::FileTypes::SVG;
         case EXPORT_XOJ:
             return xoj::FileTypes::XOJ;
+        case EXPORT_XOPP_LEGACY:
+            return xoj::FileTypes::XOPP;
         case EXPORT_GRAPHICS_PDF:
         default:
             return xoj::FileTypes::PDF;
@@ -2809,6 +2963,8 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
         auto pasteAddUndoAction = std::make_unique<AddUndoAction>(page, false);
         // this will undo a group of elements that are inserted
 
+        std::vector<Element*> pasted;  // The whole batch, to give its shapes fresh ids in one go
+
         for (int i = 0; i < count; i++) {
             std::string name = in.getNextObjectName();
             element.reset();
@@ -2823,16 +2979,22 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
                 element = std::make_unique<Text>();
             } else if (name == "Link") {
                 element = std::make_unique<Link>();
+            } else if (name == "Shape") {
+                element = std::make_unique<Shape>();
             } else {
                 throw InputStreamException(FS(FORMAT_STR("Get unknown object {1}") % name), __FILE__, __LINE__);
             }
 
             element->readSerialized(in);
+            pasted.push_back(element.get());
 
             pasteAddUndoAction->addElement(layer, element.get(), layer->indexOf(element.get()));
             // Todo: unique_ptr
             selection->addElement(std::move(element), std::numeric_limits<Element::Index>::max());
         }
+        // The clipboard keeps shape ids and bindings: the paste must not share ids with the copied shapes, and its
+        // arrows are bound to the pasted targets, or to nothing. Done once, as the batch is complete.
+        xoj::shape::remapIds(pasted);
         undoRedo->addUndoAction(std::move(pasteAddUndoAction));
 
         double x = 0;
@@ -2886,10 +3048,14 @@ void Control::deleteSelection() {
     }
 }
 
-void Control::clearSelection() {
+void Control::clearSelection(bool keepFocus) {
     if (this->win) {
         this->win->getXournal()->clearSelection();
-        this->win->getPdfToolbox()->userCancelSelection();
+        if (keepFocus) {
+            this->win->getPdfToolbox()->cancelSelection();
+        } else {
+            this->win->getPdfToolbox()->userCancelSelection();
+        }
     }
 }
 
@@ -2916,7 +3082,8 @@ void Control::setFill(bool fill) {
 
     if (sel) {
         undoRedo->addUndoAction(UndoActionPtr(
-                sel->setFill(fill ? toolHandler->getPenFill() : -1, fill ? toolHandler->getHighlighterFill() : -1)));
+                sel->setFill(fill ? toolHandler->getPenFill() : -1, fill ? toolHandler->getHighlighterFill() : -1,
+                             fill ? toolHandler->getTool(TOOL_SHAPE).getFillAlpha() : -1)));
     }
     toolHandler->setFillEnabled(fill);
 }
@@ -2951,7 +3118,8 @@ void Control::setToolSize(ToolSize size) {
     if (sel) {
         undoRedo->addUndoAction(UndoActionPtr(sel->setSize(toolHandler->getToolThickness(TOOL_PEN)[size],
                                                            toolHandler->getToolThickness(TOOL_HIGHLIGHTER)[size],
-                                                           toolHandler->getToolThickness(TOOL_ERASER)[size])));
+                                                           toolHandler->getToolThickness(TOOL_ERASER)[size],
+                                                           toolHandler->getTool(TOOL_SHAPE).getThickness(size))));
     }
     this->toolHandler->setSize(size);
 }
@@ -2968,6 +3136,7 @@ void Control::fontChanged(const XojFont& font) {
     if (TextEditor* editor = getTextEditor(); editor) {
         editor->setFont(font);
     }
+    notifyStyleBars();
 }
 
 /**
@@ -2987,6 +3156,30 @@ auto Control::getToolHandler() const -> ToolHandler* { return this->toolHandler;
 auto Control::getScheduler() const -> XournalScheduler* { return this->scheduler; }
 
 auto Control::getWindow() const -> MainWindow* { return this->win; }
+
+auto Control::getStyleBarController() const -> xoj::stylebar::StyleBarController* {
+    return this->styleBarController.get();
+}
+
+void Control::notifyStyleBars() {
+    // May fire at startup, before the controller exists
+    if (styleBarController) {
+        styleBarController->notifyChanged();
+    }
+}
+
+void Control::syncTextDefaultActions() {
+    if (!actionDB || !toolHandler) {
+        return;
+    }
+    const uint32_t attributes = toolHandler->getTextDefaultAttributes();
+    actionDB->setActionState(Action::TEXT_BOLD, toolHandler->getTextDefaultBold());
+    actionDB->setActionState(Action::TEXT_ITALIC, toolHandler->getTextDefaultItalic());
+    actionDB->setActionState(Action::TEXT_UNDERLINE, (attributes & Text::UNDERLINE) != 0);
+    actionDB->setActionState(Action::TEXT_STRIKETHROUGH, (attributes & Text::STRIKETHROUGH) != 0);
+    actionDB->setActionState(Action::TEXT_SUPERSCRIPT, (attributes & Text::SUPERSCRIPT) != 0);
+    actionDB->setActionState(Action::TEXT_SUBSCRIPT, (attributes & Text::SUBSCRIPT) != 0);
+}
 
 auto Control::getGtkWindow() const -> GtkWindow* { return this->win ? GTK_WINDOW(this->win->getWindow()) : nullptr; }
 

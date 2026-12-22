@@ -34,6 +34,9 @@ enum class Type : size_t {
     TEXIMAGE,
     LINK,
     ATTACHMENT,
+    SHAPE,
+    POINTS,  // child of shape
+    LABEL,   // child of shape
 
     // This must be the last value
     ENUMERATOR_COUNT
@@ -41,7 +44,8 @@ enum class Type : size_t {
 
 // Names corresponding to the xoj::xml_tags::Type enum. They must imperatively correspond to the order of the enum!
 constexpr EnumIndexedArray<std::u8string_view, Type> NAMES = {
-        u8"[unknown]", u8"xournal",   u8"MrWriter", u8"title", u8"preview", u8"page",     u8"audio", u8"background",
-        u8"layer",     u8"timestamp", u8"stroke",   u8"text",  u8"image",   u8"teximage", u8"link",  u8"attachment"};
+        u8"[unknown]",  u8"xournal",    u8"MrWriter",  u8"title",  u8"preview", u8"page",  u8"audio",
+        u8"background", u8"layer",      u8"timestamp", u8"stroke", u8"text",    u8"image", u8"teximage",
+        u8"link",       u8"attachment", u8"shape",     u8"points", u8"label"};
 
 }  // namespace xoj::xml_tags

@@ -4,7 +4,7 @@ import time
 import numpy as np
 import numpy.typing as npt
 
-from e2elib import (CANVAS_Y0, CANVAS_Y1, Frame, StrokeSpec, T, count_color, frame_diff, make_gif, make_pdf, region,
+from e2elib import (CANVAS_Y0, CANVAS_Y1, Frame, StrokeSpec, T, count_color, frame_diff, grid_snap, make_gif, make_pdf, region,
                     scenario)
 
 BOX: StrokeSpec = {"pts": [(250, 150), (350, 150), (350, 230), (250, 230), (250, 150)], "color": "#000000ff", "width": 2.0}
@@ -262,16 +262,18 @@ def bracket_width(t: T) -> None:
 @scenario("fork.alt_shape_symmetric", "fork")
 def alt_symmetric(t: T) -> None:
     t.start()
-    t.dropdown("shape", "rect")
+    t.dropdown("shape", "rectangle")
     t.draw([(400, 240), (500, 300)], mods=("alt",), step=5)
     t.save()
     d = t.doc()
-    t.check(len(d.strokes) == 1, "one rectangle saved", f"{len(d.strokes)}")
-    if d.strokes:
-        x0, y0, x1, y1 = d.strokes[0].bbox
-        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-        t.check(near(cx, 400, 4) and near(cy, 240, 4), "Alt draws the rectangle symmetrically around the start point",
-                f"centre=({cx:.0f},{cy:.0f}) bbox={tuple(round(v) for v in d.strokes[0].bbox)}")
+    t.check(len(d.shapes) == 1, "one rectangle shape saved", f"shapes={len(d.shapes)} strokes={len(d.strokes)}")
+    if d.shapes:
+        s = d.shapes[0]
+        (px, py), (cx, cy) = grid_snap((400, 240)), grid_snap((500, 300))
+        t.check(near(s.x, px, 4) and near(s.y, py, 4) and near(s.w, 2 * abs(cx - px), 6)
+                and near(s.h, 2 * abs(cy - py), 6),
+                "Alt draws the rectangle symmetrically around the (grid-snapped) start point",
+                f"centre=({s.x:.0f},{s.y:.0f}) w={s.w:.0f} h={s.h:.0f}")
 
 
 # --------------------------------------------------------------------------------------------- selection ---
@@ -368,6 +370,7 @@ def tight_bounds(t: T) -> None:
     """Select Object must hit the stroke geometry, not its (large, empty) bounding box."""
     t.start(strokes=[DIAG])
     t.select_tool("object")
+    t.find_page()
     t.click(*t.pt(480, 170))        # inside bbox (300..500 x 150..350) but ~110pt away from the diagonal
     t.settle(timeout=2, quiet=0.15)
     t.snap("miss-click")
@@ -405,6 +408,7 @@ def smart_select(t: T) -> None:
     small: StrokeSpec = {**BOX, "pts": [(550, 330), (650, 330), (650, 400), (550, 400), (550, 330)], "color": "#ff0000ff"}
     t.start(strokes=[big, small])
     t.tool("select")   # main button = Smart Select
+    t.find_page()
     t.click(*t.pt(290, 150))      # click on the black box's top edge (away from the N resize handle)
     t.settle(timeout=2, quiet=0.15)
     t.snap("clicked")
@@ -599,6 +603,7 @@ def smart_text(t: T) -> None:
     t.key("Escape")
     t.settle()
     t.tool("select")
+    t.find_page()
     t.click(*t.pt(256, 208))
     t.settle(timeout=2, quiet=0.15)
     time.sleep(0.7)      # outside the GTK multi-click window so the next two clicks form a pure double click
@@ -684,6 +689,7 @@ def pdf_highlight(t: T) -> None:
     pdf = t.work / "sample.pdf"
     make_pdf(pdf, pages=1, texts=["Highlight me please"])
     t.launch(pdf)
+    t.tool("pdf_text")
     t.park_pointer()
     t.settle(timeout=8)
     time.sleep(1.0)
@@ -691,7 +697,6 @@ def pdf_highlight(t: T) -> None:
     r = t.page(img)
     sc = (r[2] - r[0] + 1) / 612.0
     ty = int(r[1] + 80 * sc)
-    t.tool("pdf_text")
     end_x = int(r[0] + 420 * sc)
     t.drag([(int(r[0] + 74 * sc), ty), (end_x, ty)], step=6)
     t.settle(timeout=3)
@@ -740,6 +745,7 @@ def smart_text_repeated(t: T) -> None:
     t.key("Escape")
     t.settle()
     t.tool("select")
+    t.find_page()
     t.click(*t.pt(256, 208))
     t.settle(timeout=2, quiet=0.15)
     time.sleep(0.7)      # outside the GTK multi-click window so the next two clicks form a pure double click
@@ -747,6 +753,7 @@ def smart_text_repeated(t: T) -> None:
     t.settle(timeout=2, quiet=0.2)
     t.type("Z")
     t.settle(timeout=2, quiet=0.2)
+    t.find_page()
     t.snap("first-word-replaced")
     time.sleep(0.7)
     t.click(*t.pt(284, 208), count=2, gap=0.08)

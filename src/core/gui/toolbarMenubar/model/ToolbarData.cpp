@@ -1,6 +1,6 @@
 #include "ToolbarData.h"
 
-#include <algorithm>  // for none_of
+#include <algorithm>  // for none_of, any_of
 #include <cstring>    // for strcmp, strncmp
 #include <string>     // for string
 #include <utility>    // for move
@@ -14,6 +14,13 @@
 #include "util/i18n.h"                              // for FC, FORMAT_STR, _F
 
 using std::string;
+
+namespace {
+/// Key of a layout group: the version of the layout format the layout was written for.
+constexpr const char* LAYOUT_VERSION_KEY = "toolbarVersion";
+/// First layout version that knows the Shape tool: its layouts are used as they are
+constexpr int SHAPE_TOOL_LAYOUT_VERSION = 2;
+}  // namespace
 
 ToolbarData::ToolbarData(bool predefined): predefined(predefined) {}
 
@@ -41,6 +48,8 @@ void ToolbarData::setId(string id) { this->id = std::move(id); }
 
 auto ToolbarData::isPredefined() const -> bool { return this->predefined; }
 
+auto ToolbarData::getContents() const -> const std::vector<ToolbarEntry>& { return this->contents; }
+
 void ToolbarData::load(GKeyFile* config, const char* group, const Palette& colorPalette) {
 
     size_t unassignedColorIndex = 0U;
@@ -62,7 +71,24 @@ void ToolbarData::load(GKeyFile* config, const char* group, const Palette& color
 
         // recognize previous name, V1.1.0+dev (Jan 2021) and earlier
         if (name == "DRAW_CIRCLE") {
-            return "DRAW_ELLIPSE";
+            return "SHAPE_ELLIPSE";
+        }
+
+        // The shapes are drawn with their own tool now: one item per kind of shape
+        if (name == "DRAW_RECTANGLE") {
+            return "SHAPE_RECTANGLE";
+        }
+        if (name == "DRAW_ELLIPSE") {
+            return "SHAPE_ELLIPSE";
+        }
+        if (name == "DRAW_ARROW") {
+            return "SHAPE_ARROW";
+        }
+        if (name == "DRAW_DOUBLE_ARROW") {
+            return "SHAPE_DOUBLE_ARROW";
+        }
+        if (name == "RULER") {
+            return "SHAPE_LINE";
         }
 
         // recognize previous name, V1.1.0+dev (Nov 2022) and earlier
@@ -99,6 +125,9 @@ void ToolbarData::load(GKeyFile* config, const char* group, const Palette& color
         if (strcmp(keys[i], "name") == 0 || strncmp(keys[i], "name[", 5) == 0) {
             continue;
         }
+        if (strcmp(keys[i], LAYOUT_VERSION_KEY) == 0) {
+            continue;
+        }
 
         // Only the slots of TOOLBAR_DEFINITIONS exist; layouts written for the classic multi-slot chrome may still
         // define others (toolbarTop2, toolbarBottom1, ...). They are ignored.
@@ -126,9 +155,40 @@ void ToolbarData::load(GKeyFile* config, const char* group, const Palette& color
 
     g_strfreev(keys);
 
+    // Layouts written before the Shape tool have no version. The shipped layouts already list the Shape items.
+    if (!predefined && g_key_file_get_integer(config, group, LAYOUT_VERSION_KEY, nullptr) < SHAPE_TOOL_LAYOUT_VERSION) {
+        addShapeItem();
+    }
+
     if (!ignoredKeys.empty()) {
         g_warning("Toolbar layout \"%s\": ignoring unsupported toolbar slot(s) %s (only toolbarTop1 and toolbarLeft1 "
                   "exist)",
                   group, ignoredKeys.c_str());
+    }
+}
+
+void ToolbarData::addShapeItem() {
+    // Layouts from before the Shape tool: DRAW only lists the pen modes now, add the Shape button next to it
+    const auto hasItem = [](const ToolbarEntry& e, const char* name) {
+        const auto& items = e.getItems();
+        return std::any_of(items.begin(), items.end(), [&](const ToolbarItem& i) { return i.getName() == name; });
+    };
+    const auto hasShapeItem = [](const ToolbarEntry& e) {
+        const auto& items = e.getItems();
+        return std::any_of(items.begin(), items.end(), [](const ToolbarItem& i) {
+            const std::string& name = i.getName();
+            // Not SHAPE_RECOGNIZER: that one is a pen mode, older than the Shape tool
+            return name == "SHAPE" || name == "SHAPE_RECTANGLE" || name == "SHAPE_DIAMOND" || name == "SHAPE_ELLIPSE" ||
+                   name == "SHAPE_LINE" || name == "SHAPE_ARROW" || name == "SHAPE_DOUBLE_ARROW";
+        });
+    };
+    if (std::any_of(contents.begin(), contents.end(), hasShapeItem)) {
+        return;
+    }
+    for (ToolbarEntry& e: contents) {
+        if (hasItem(e, "DRAW")) {
+            e.insertItemBefore("DRAW", "SHAPE");
+            return;
+        }
     }
 }

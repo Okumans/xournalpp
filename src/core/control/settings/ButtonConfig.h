@@ -14,10 +14,11 @@
 #include <optional>  // for optional, nullopt
 #include <string>    // for string
 
+#include "control/ShapeToolKind.h"           // for ShapeToolKind
 #include "control/ToolEnums.h"               // for DrawingType, ToolType
 #include "control/settings/SettingsEnums.h"  // for Button
 #include "model/LineStyle.h"
-#include "util/Color.h"                      // for Color
+#include "util/Color.h"  // for Color
 
 class ToolHandler;
 
@@ -64,6 +65,8 @@ public:
     bool getDisableDrawing() const;
     void setDisableDrawing(bool disable);
     DrawingType getDrawingType() const;
+    /// The kind of shape a Shape tool button draws; empty: the toolbar Shape tool's kind
+    std::optional<ShapeToolKind> getShapeKind() const;
 
 private:
     ToolType action;
@@ -72,6 +75,7 @@ private:
     EraserType eraserMode;
     DrawingType drawingType;
     StrokeType strokeType;
+    std::optional<ShapeToolKind> shapeKind = std::nullopt;
 
     bool disableDrawing;
 

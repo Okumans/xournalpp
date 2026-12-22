@@ -110,6 +110,9 @@ public:
 
     void ensureRectIsVisible(int x, int y, int width, int height);
 
+    /// The canvas widget's size_allocate: recomputes the centering padding
+    void allocateCanvas(int width, int height);
+
     void setSelection(EditSelection* selection);
     void syncSelectionEditTools();
     EditSelection* getSelection() const;

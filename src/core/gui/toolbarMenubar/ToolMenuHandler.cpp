@@ -2,12 +2,14 @@
 
 #include <algorithm>  // for max
 #include <sstream>    // for istringstream
+#include <utility>    // for pair
 
 #include <gtk/gtk.h>
 
 #include "control/Control.h"                         // for Control
 #include "control/PageBackgroundChangeController.h"  // for PageBackgroundChangeController
 #include "control/ScrollHandler.h"                   // for ScrollHandler
+#include "control/ShapeToolKind.h"                   // for ShapeToolKind
 #include "control/actions/ActionDatabase.h"          // for ActionDatabase
 #include "control/settings/Settings.h"               // for Settings
 #include "gui/GladeGui.h"                            // for GladeGui
@@ -35,9 +37,9 @@
 #include "PluginPlaceholderLabel.h"  // for PluginPlaceholderLabel
 #include "PluginToolButton.h"        // for PluginToolButton
 #include "SeparatorItem.h"
-#include "SizeOrFontItem.h"  // for SizeOrFontItem
+#include "ShapeKindComboToolButton.h"  // for ShapeKindComboToolButton
+#include "SizeOrFontItem.h"            // for SizeOrFontItem
 #include "SpacerItem.h"
-#include "StylePopoverFactory.h"     // for ToolButtonWithStylePopover
 #include "ToolButton.h"              // for ToolButton
 #include "ToolPageLayer.h"           // for ToolPageLayer
 #include "ToolPageSpinner.h"         // for ToolPageSpinner
@@ -162,7 +164,6 @@ void ToolMenuHandler::load(const ToolbarData* d, GtkWidget* toolbar, const char*
 }
 
 
-
 template <class tool_item, class... Args>
 tool_item& ToolMenuHandler::emplaceItem(Args&&... args) {
     return static_cast<tool_item&>(*toolItems.emplace_back(std::make_unique<tool_item>(std::forward<Args>(args)...)));
@@ -238,13 +239,6 @@ void ToolMenuHandler::initToolItems() {
     auto emplaceCustomItemWithPopover = [this](const char* name, Cat c, Action action, const char* icon,
                                                std::string description, const PopoverFactory* popover) {
         auto&& tb = emplaceItem<ToolButton>(name, c, action, iconName(icon), description, false);
-        tb.setPopoverFactory(popover);
-    };
-
-    auto emplaceCustomItemWithTargetAndMenu = [this](const char* name, Cat c, Action action, auto target,
-                                                     const char* icon, std::string description,
-                                                     const PopoverFactory* popover) {
-        auto&& tb = emplaceItem<ToolButton>(name, c, action, makeGVariant(target), iconName(icon), description);
         tb.setPopoverFactory(popover);
     };
 
@@ -343,22 +337,9 @@ void ToolMenuHandler::initToolItems() {
      * Menu Tool
      * ------------------------------------------------------------------------
      */
-    this->penLineStylePopover = std::make_unique<StylePopoverFactory>(
-            Action::TOOL_PEN_LINE_STYLE,
-            std::vector<StylePopoverFactory::Entry>{{_("standard"), iconName("line-style-plain"), "plain"},
-                                                    {_("dashed"), iconName("line-style-dash"), "dash"},
-                                                    {_("dash-/ dotted"), iconName("line-style-dash-dot"), "dashdot"},
-                                                    {_("dotted"), iconName("line-style-dot"), "dot"}});
-    emplaceCustomItemWithTargetAndMenu("PEN", Cat::TOOLS, Action::SELECT_TOOL, TOOL_PEN, "tool-pencil", _("Pen"),
-                                       this->penLineStylePopover.get());
+    emplaceCustomItemWithTarget("PEN", Cat::TOOLS, Action::SELECT_TOOL, TOOL_PEN, "tool-pencil", _("Pen"));
 
-    this->eraserTypePopover = std::make_unique<StylePopoverFactory>(
-            Action::TOOL_ERASER_TYPE,
-            std::vector<StylePopoverFactory::Entry>{{_("standard"), ERASER_TYPE_DEFAULT},
-                                                    {_("whiteout"), ERASER_TYPE_WHITEOUT},
-                                                    {_("delete stroke"), ERASER_TYPE_DELETE_STROKE}});
-    emplaceCustomItemWithTargetAndMenu("ERASER", Cat::TOOLS, Action::SELECT_TOOL, TOOL_ERASER, "tool-eraser",
-                                       _("Eraser"), this->eraserTypePopover.get());
+    emplaceCustomItemWithTarget("ERASER", Cat::TOOLS, Action::SELECT_TOOL, TOOL_ERASER, "tool-eraser", _("Eraser"));
 
     // Add individual line styles as toolbar items
     emplaceCustomItemWithTarget("PLAIN", Cat::TOOLS, Action::TOOL_PEN_LINE_STYLE, "plain", "line-style-plain-with-pen",
@@ -396,14 +377,18 @@ void ToolMenuHandler::initToolItems() {
 
     emplaceCustomItemTgl("SHAPE_RECOGNIZER", Cat::TOOLS, Action::TOOL_DRAW_SHAPE_RECOGNIZER, "shape-recognizer",
                          _("Shape Recognizer"));
-    emplaceCustomItemTgl("DRAW_RECTANGLE", Cat::TOOLS, Action::TOOL_DRAW_RECTANGLE, "draw-rect", _("Draw Rectangle"));
-    emplaceCustomItemTgl("DRAW_ELLIPSE", Cat::TOOLS, Action::TOOL_DRAW_ELLIPSE, "draw-ellipse", _("Draw Ellipse"));
-    emplaceCustomItemTgl("DRAW_ARROW", Cat::TOOLS, Action::TOOL_DRAW_ARROW, "draw-arrow", _("Draw Arrow"));
-    emplaceCustomItemTgl("DRAW_DOUBLE_ARROW", Cat::TOOLS, Action::TOOL_DRAW_DOUBLE_ARROW, "draw-double-arrow",
-                         _("Draw Double Arrow"));
+    // One toggle item per kind of shape (the ids DRAW_RECTANGLE, DRAW_ELLIPSE, DRAW_ARROW, DRAW_DOUBLE_ARROW and RULER
+    // of older layouts are mapped to these when a toolbar layout is loaded)
+    for (auto [id, kind]:
+         {std::pair{"SHAPE_RECTANGLE", ShapeToolKind::Rectangle}, std::pair{"SHAPE_DIAMOND", ShapeToolKind::Diamond},
+          std::pair{"SHAPE_ELLIPSE", ShapeToolKind::Ellipse}, std::pair{"SHAPE_LINE", ShapeToolKind::Line},
+          std::pair{"SHAPE_ARROW", ShapeToolKind::Arrow},
+          std::pair{"SHAPE_DOUBLE_ARROW", ShapeToolKind::DoubleArrow}}) {
+        const auto& spec = getShapeToolKindSpec(kind);
+        emplaceCustomItemTgl(id, Cat::TOOLS, spec.action, spec.icon, _(spec.label));
+    }
     emplaceCustomItemTgl("DRAW_COORDINATE_SYSTEM", Cat::TOOLS, Action::TOOL_DRAW_COORDINATE_SYSTEM,
                          "draw-coordinate-system", _("Draw Coordinate System"));
-    emplaceCustomItemTgl("RULER", Cat::TOOLS, Action::TOOL_DRAW_LINE, "draw-line", _("Draw Line"));
     emplaceCustomItemTgl("DRAW_SPLINE", Cat::TOOLS, Action::TOOL_DRAW_SPLINE, "draw-spline", _("Draw Spline"));
 
     emplaceCustomItemWithTarget("SELECT_REGION", Cat::SELECTION, Action::SELECT_TOOL, TOOL_SELECT_REGION,
@@ -480,6 +465,8 @@ void ToolMenuHandler::initToolItems() {
 
     bool hideAudio = !this->control->getAudioController();
     emplaceItem<ToolSelectCombocontrol>("SELECT", this->iconNameHelper, *this->control->getActionDatabase(), hideAudio);
+    emplaceItem<ShapeKindComboToolButton>("SHAPE", this->iconNameHelper, *this->control->getActionDatabase(),
+                                          *this->toolHandler);
     emplaceItem<DrawingTypeComboToolButton>("DRAW", this->iconNameHelper, *this->control->getActionDatabase());
     emplaceItem<ToolPdfCombocontrol>("PDF_TOOL", this->iconNameHelper, *this->control->getActionDatabase());
 
@@ -503,20 +490,9 @@ void ToolMenuHandler::initToolItems() {
     emplaceCustomItemWithTarget("VERY_THICK", Cat::TOOLS, Action::TOOL_SIZE, TOOL_SIZE_VERY_THICK, "thickness-thicker",
                                 _("Very Thick"));
 
-    {  // The five sizes, swapped for a font control while the Text tool is active.
-        std::vector<std::unique_ptr<AbstractToolItem>> sizes;
-        auto size = [&](const char* name, ToolSize target, const char* icon, std::string description) {
-            sizes.push_back(std::make_unique<ToolButton>(name, Cat::TOOLS, Action::TOOL_SIZE, makeGVariant(target),
-                                                         iconName(icon), std::move(description)));
-        };
-        size("VERY_FINE", TOOL_SIZE_VERY_FINE, "thickness-finer", _("Very Fine"));
-        size("FINE", TOOL_SIZE_FINE, "thickness-fine", _("Fine"));
-        size("MEDIUM", TOOL_SIZE_MEDIUM, "thickness-medium", _("Medium"));
-        size("THICK", TOOL_SIZE_THICK, "thickness-thick", _("Thick"));
-        size("VERY_THICK", TOOL_SIZE_VERY_THICK, "thickness-thicker", _("Very Thick"));
-        emplaceItem<SizeOrFontItem>("SIZE_OR_FONT", *control->getActionDatabase(), std::move(sizes),
-                                    std::make_unique<FontButton>("SELECT_FONT", *control->getActionDatabase()));
-    }
+    // One size button with a popover of the five sizes, swapped for a font control while the Text tool is active
+    emplaceItem<SizeOrFontItem>("SIZE_OR_FONT", *control->getActionDatabase(),
+                                std::make_unique<FontButton>("SELECT_FONT", *control->getActionDatabase()));
 
     emplaceItem<SeparatorItem>("SEPARATOR");
     emplaceItem<SpacerItem>("SPACER");

@@ -11,8 +11,11 @@
 
 #include "control/Tool.h"  // for Tool, Tool::toolSizes
 #include "control/settings/ButtonConfig.h"
-#include "control/settings/Settings.h"  // for SElement, Settings
-#include "model/StrokeStyle.h"          // for StrokeStyle
+#include "control/settings/Settings.h"       // for SElement, Settings
+#include "control/stylebar/StyleBarModel.h"  // for StyleEdit
+#include "model/ShapeTypes.h"                // for ArrowHead, clampShapeOpacity
+#include "model/StrokeStyle.h"               // for StrokeStyle
+#include "model/Text.h"                      // for Text::withAttribute
 #include "model/TextAlignment.h"
 #include "util/Assert.h"
 #include "util/Color.h"
@@ -39,7 +42,7 @@ public:
         setColor(color);
     }
 
-    ~ToolSelectPDFText() override{};
+    ~ToolSelectPDFText() override {};
 
     void setColor(Color color) override {
         if (color.alpha == 0) {
@@ -112,7 +115,9 @@ void ToolHandler::selectTool(ToolType type) {
 }
 
 void ToolHandler::fireToolChanged() const {
-    for (auto&& listener: this->toolChangeListeners) { listener(this->activeTool->type); }
+    for (auto&& listener: this->toolChangeListeners) {
+        listener(this->activeTool->type);
+    }
 
     stateChangeListener->toolChanged();
 }
@@ -129,12 +134,14 @@ auto ToolHandler::getTool(ToolType type) const -> Tool& {
     return *(this->tools[type - TOOL_PEN]);
 }
 
-auto ToolHandler::getActiveTool() const -> Tool* {return this->activeTool; }
+auto ToolHandler::getActiveTool() const -> Tool* { return this->activeTool; }
 
 auto ToolHandler::getToolType() const -> ToolType {
     Tool* tool = this->activeTool;
     return tool->type;
 }
+
+auto ToolHandler::getToolbarToolType() const -> ToolType { return this->toolbarSelectedTool->type; }
 
 auto ToolHandler::hasCapability(ToolCapabilities cap, SelectedTool selectedTool) const -> bool {
     Tool* tool = getSelectedTool(selectedTool);
@@ -232,6 +239,193 @@ auto ToolHandler::getSelectPDFTextMarkerOpacity() const -> int {
     return this->getTool(TOOL_SELECT_PDF_TEXT_LINEAR).getColor().alpha;
 }
 
+auto ToolHandler::shapeTool() const -> Tool& {
+    if (this->activeTool->type == TOOL_SHAPE) {
+        return *this->activeTool;
+    }
+    return getTool(TOOL_SHAPE);
+}
+
+void ToolHandler::setShapeKind(ShapeToolKind kind) {
+    Tool& tool = shapeTool();
+    if (tool.shapeKind != kind) {
+        tool.shapeKind = kind;
+        stateChangeListener->toolShapeSettingsChanged();
+    }
+}
+
+auto ToolHandler::getShapeKind() const -> ShapeToolKind { return shapeTool().shapeKind; }
+
+void ToolHandler::setShapeCorners(ShapeCorners corners) {
+    Tool& tool = shapeTool();
+    if (tool.shapeCorners != corners) {
+        tool.shapeCorners = corners;
+        stateChangeListener->toolShapeSettingsChanged();
+    }
+}
+
+auto ToolHandler::getShapeCorners() const -> ShapeCorners { return shapeTool().shapeCorners; }
+
+void ToolHandler::setShapeFillColor(std::optional<Color> color) {
+    Tool& tool = shapeTool();
+    if (tool.shapeFillColor != color) {
+        tool.shapeFillColor = color;
+        stateChangeListener->toolShapeSettingsChanged();
+    }
+}
+
+auto ToolHandler::getShapeFillColor() const -> std::optional<Color> { return shapeTool().shapeFillColor; }
+
+void ToolHandler::setShapeHeadStyle(ArrowHead head) {
+    Tool& tool = shapeTool();
+    if (tool.shapeHeadStyle != head) {
+        tool.shapeHeadStyle = head;
+        stateChangeListener->toolShapeSettingsChanged();
+    }
+}
+
+auto ToolHandler::getShapeHeadStyle() const -> ArrowHead { return shapeTool().shapeHeadStyle; }
+
+void ToolHandler::setShapeOpacity(double opacity) {
+    Tool& tool = shapeTool();
+    opacity = clampShapeOpacity(opacity);
+    if (tool.shapeOpacity != opacity) {
+        tool.shapeOpacity = opacity;
+        stateChangeListener->toolShapeSettingsChanged();
+    }
+}
+
+auto ToolHandler::getShapeOpacity() const -> double { return shapeTool().shapeOpacity; }
+
+void ToolHandler::setShapePathMode(PathMode mode) {
+    Tool& tool = shapeTool();
+    if (tool.shapePathMode != mode) {
+        tool.shapePathMode = mode;
+        stateChangeListener->toolShapeSettingsChanged();
+    }
+}
+
+auto ToolHandler::getShapePathMode() const -> PathMode { return shapeTool().shapePathMode; }
+
+auto ToolHandler::shapeStyleOf(const Tool& tool) -> ShapeStyle {
+    const auto& kind = getShapeToolKindSpec(tool.shapeKind);
+
+    ShapeStyle style;
+    if (tool.thickness && tool.getSize() != TOOL_SIZE_NONE) {
+        style.width = tool.thickness.value()[tool.getSize()];
+    }
+    style.lineStyle = tool.getLineStyle();
+    if (tool.getFill()) {
+        Color fill = tool.shapeFillColor.value_or(tool.getColor());
+        fill.alpha = static_cast<uint8_t>(std::clamp(tool.getFillAlpha(), 0, 255));
+        style.fill = fill;
+    }
+    style.corners = tool.shapeCorners;
+    style.startHead = kind.start == ArrowHead::None ? ArrowHead::None : tool.shapeHeadStyle;
+    style.endHead = kind.end == ArrowHead::None ? ArrowHead::None : tool.shapeHeadStyle;
+    style.pathMode = tool.shapePathMode;
+    style.opacity = tool.shapeOpacity;
+    return style;
+}
+
+auto ToolHandler::currentShapeStyle() const -> ShapeStyle { return shapeStyleOf(shapeTool()); }
+
+auto ToolHandler::toolbarShapeStyle() const -> ShapeStyle { return shapeStyleOf(getTool(TOOL_SHAPE)); }
+
+auto ToolHandler::getToolbarShapeKind() const -> ShapeToolKind { return getTool(TOOL_SHAPE).shapeKind; }
+
+auto ToolHandler::getToolbarShapeHeadStyle() const -> ArrowHead { return getTool(TOOL_SHAPE).shapeHeadStyle; }
+
+auto ToolHandler::getToolbarShapePathMode() const -> PathMode { return getTool(TOOL_SHAPE).shapePathMode; }
+
+void ToolHandler::applyShapeStyleEdit(const xoj::stylebar::StyleEdit& edit) {
+    // The toolbar's Shape tool, not shapeTool(): a button tool mapped to the Shape tool may be active mid-gesture
+    Tool& tool = getTool(TOOL_SHAPE);
+    bool shapeSettingsChanged = false;
+
+    if (edit.color) {
+        // Set directly, not through setColor(color, true): that would recolour the selection
+        Color color = *edit.color;
+        color.alpha = tool.getColor().alpha;
+        tool.setColor(color);
+        stateChangeListener->toolColorChanged();
+    }
+    if (edit.width && tool.thickness) {
+        if (auto size = xoj::stylebar::matchToolSize(*edit.width, *tool.thickness)) {
+            tool.setSize(*size);
+            stateChangeListener->toolSizeChanged();
+        }
+    }
+    if (edit.lineStyle) {
+        tool.setLineStyle(*edit.lineStyle);
+        stateChangeListener->toolLineStyleChanged();
+    }
+    if (edit.fill) {
+        if (*edit.fill) {
+            Color fill = **edit.fill;
+            tool.setFill(true);
+            tool.setFillAlpha(fill.alpha);
+            // The alpha of the fill colour is the fill opacity, stored apart
+            fill.alpha = 0xff;
+            if (tool.shapeFillColor != fill) {
+                tool.shapeFillColor = fill;
+                shapeSettingsChanged = true;
+            }
+        } else {
+            tool.setFill(false);
+        }
+        stateChangeListener->toolFillChanged();
+    }
+    if (edit.fillAlpha) {
+        // Only the opacity: a fill in the tool colour keeps following the tool colour. Stored even while there is no
+        // fill, for the next fill to turn on with.
+        tool.setFillAlpha(*edit.fillAlpha);
+        stateChangeListener->toolFillChanged();
+    }
+    if (edit.corners && tool.shapeCorners != *edit.corners) {
+        tool.shapeCorners = *edit.corners;
+        shapeSettingsChanged = true;
+    }
+    if (edit.startHead || edit.endHead) {
+        // The tool has one head style, drawn wherever the kind has a head
+        const ArrowHead head = edit.startHead && *edit.startHead != ArrowHead::None ? *edit.startHead :
+                               edit.endHead                                         ? *edit.endHead :
+                                                                                      ArrowHead::None;
+        if (head != ArrowHead::None && tool.shapeHeadStyle != head) {
+            tool.shapeHeadStyle = head;
+            shapeSettingsChanged = true;
+        }
+    }
+    if (edit.pathMode && tool.shapePathMode != *edit.pathMode) {
+        tool.shapePathMode = *edit.pathMode;
+        shapeSettingsChanged = true;
+    }
+    if (edit.opacity) {
+        const double opacity = clampShapeOpacity(*edit.opacity);
+        if (tool.shapeOpacity != opacity) {
+            tool.shapeOpacity = opacity;
+            shapeSettingsChanged = true;
+        }
+    }
+    if (shapeSettingsChanged) {
+        stateChangeListener->toolShapeSettingsChanged();
+    }
+}
+
+void ToolHandler::setButtonShapeSettings(Button button, std::optional<ShapeToolKind> kind) {
+    Tool* tool = getButtonTool(button);
+    xoj_assert(tool);
+    const Tool& from = getTool(TOOL_SHAPE);
+    tool->shapeKind = kind.value_or(from.shapeKind);
+    tool->shapeCorners = from.shapeCorners;
+    tool->shapeFillColor = from.shapeFillColor;
+    tool->shapeHeadStyle = from.shapeHeadStyle;
+    tool->shapePathMode = from.shapePathMode;
+    tool->shapeOpacity = from.shapeOpacity;
+    tool->setFill(from.getFill());
+    tool->setFillAlpha(from.getFillAlpha());
+}
+
 void ToolHandler::setTextAlignment(TextAlignment a) { this->getTool(TOOL_TEXT).setTextAlignment(a); }
 
 auto ToolHandler::getTextAlignment() const -> TextAlignment { return this->getTool(TOOL_TEXT).getTextAlignment(); }
@@ -239,6 +433,22 @@ auto ToolHandler::getTextAlignment() const -> TextAlignment { return this->getTo
 void ToolHandler::setTextJustify(bool j) { this->getTool(TOOL_TEXT).setTextJustify(j); }
 
 auto ToolHandler::getTextJustify() const -> bool { return this->getTool(TOOL_TEXT).getTextJustify(); }
+
+auto ToolHandler::getTextDefaultBold() const -> bool { return getTool(TOOL_TEXT).textDefaultBold; }
+
+void ToolHandler::setTextDefaultBold(bool bold) { getTool(TOOL_TEXT).textDefaultBold = bold; }
+
+auto ToolHandler::getTextDefaultItalic() const -> bool { return getTool(TOOL_TEXT).textDefaultItalic; }
+
+void ToolHandler::setTextDefaultItalic(bool italic) { getTool(TOOL_TEXT).textDefaultItalic = italic; }
+
+auto ToolHandler::getTextDefaultAttributes() const -> uint32_t { return getTool(TOOL_TEXT).textDefaultAttributes; }
+
+void ToolHandler::setTextDefaultAttribute(uint32_t attribute, bool enabled) {
+    Tool& tool = getTool(TOOL_TEXT);
+    tool.textDefaultAttributes =
+            Text::withAttribute(tool.textDefaultAttributes, static_cast<Text::InlineAttribute>(attribute), enabled);
+}
 
 auto ToolHandler::getThickness() const -> double {
     Tool* tool = this->activeTool;
@@ -364,10 +574,9 @@ void ToolHandler::saveState() const {
             st.setIntHex("color", int(uint32_t(tool->getColor())));
         }
 
-        static constexpr unsigned int SHAPE_CAPS = TOOL_CAP_RULER | TOOL_CAP_RECTANGLE | TOOL_CAP_ELLIPSE |
-                                                   TOOL_CAP_ARROW | TOOL_CAP_DOUBLE_ARROW | TOOL_CAP_RECOGNIZER |
-                                                   TOOL_CAP_SPLINE;
-        if (tool->capabilities & SHAPE_CAPS) {
+        static constexpr unsigned int DRAWING_TYPE_CAPS =
+                TOOL_CAP_RECOGNIZER | TOOL_CAP_SPLINE | TOOL_CAP_COORDINATE_SYSTEM;
+        if (tool->capabilities & DRAWING_TYPE_CAPS) {
             st.setString("drawingType", drawingTypeToString(tool->getDrawingType()).data());
         }
 
@@ -423,6 +632,17 @@ void ToolHandler::saveState() const {
         if (tool->hasCapability(TOOL_CAP_JUSTIFY)) {
             st.setBool("justify", tool->getTextJustify());
         }
+
+        if (tool->type == TOOL_SHAPE) {
+            st.setString("shapeKind", std::string(getShapeToolKindSpec(tool->shapeKind).name));
+            st.setString("shapeCorners", std::string(toString(tool->shapeCorners)));
+            if (tool->shapeFillColor) {
+                st.setIntHex("shapeFillColor", int(uint32_t(*tool->shapeFillColor)));
+            }
+            st.setString("shapeHeadStyle", std::string(toString(tool->shapeHeadStyle)));
+            st.setString("shapePathMode", std::string(toString(tool->shapePathMode)));
+            st.setDouble("shapeOpacity", tool->shapeOpacity);
+        }
     }
 
     settings->customSettingsChanged();
@@ -433,6 +653,9 @@ void ToolHandler::loadState() {
 
     std::string selectedTool;
     if (s.getString("current", selectedTool)) {
+        // Shape kind of the first pen/highlighter found in a former shape drawing mode (settings before TOOL_SHAPE)
+        std::optional<ShapeToolKind> migratedShapeKind;
+
         for (auto&& tool: tools) {
             SElement& st = s.child(tool->getName());
 
@@ -448,7 +671,18 @@ void ToolHandler::loadState() {
 
             std::string drawingType;
             if (st.getString("drawingType", drawingType)) {
-                tool->setDrawingType(drawingTypeFromString(drawingType));
+                DrawingType type = drawingTypeFromString(drawingType);
+                if (auto kind = shapeToolKindForDrawingType(type);
+                    kind && (tool->type == TOOL_PEN || tool->type == TOOL_HIGHLIGHTER)) {
+                    // Shapes are drawn with the Shape tool now
+                    g_message("Settings: the %s drawing type \"%s\" moved to the Shape tool", tool->getName().c_str(),
+                              drawingType.c_str());
+                    type = DRAWING_TYPE_DEFAULT;
+                    if (!migratedShapeKind) {
+                        migratedShapeKind = kind;
+                    }
+                }
+                tool->setDrawingType(type);
             }
 
             int fill = -1;
@@ -507,6 +741,37 @@ void ToolHandler::loadState() {
             if (tool->hasCapability(TOOL_CAP_JUSTIFY) && st.getBool("justify", justify)) {
                 tool->setTextJustify(justify);
             }
+
+            if (tool->type == TOOL_SHAPE) {
+                std::string str;
+                if (st.getString("shapeKind", str)) {
+                    if (auto kind = shapeToolKindFromString(str)) {
+                        tool->shapeKind = *kind;
+                        migratedShapeKind.reset();  // saved by a version with the Shape tool: keep it
+                    }
+                }
+                if (st.getString("shapeCorners", str)) {
+                    if (auto corners = shapeCornersFromString(str)) {
+                        tool->shapeCorners = *corners;
+                    }
+                }
+                if (int iFill{}; st.getInt("shapeFillColor", iFill)) {
+                    tool->shapeFillColor = Color(as_unsigned(iFill));
+                }
+                if (st.getString("shapeHeadStyle", str)) {
+                    tool->shapeHeadStyle = arrowHeadFromString(str).value_or(ArrowHead::Arrow);
+                }
+                if (st.getString("shapePathMode", str)) {
+                    tool->shapePathMode = pathModeFromString(str).value_or(PathMode::Curved);
+                }
+                if (double opacity{}; st.getDouble("shapeOpacity", opacity)) {
+                    tool->shapeOpacity = clampShapeOpacity(opacity);
+                }
+            }
+        }
+
+        if (migratedShapeKind) {
+            getTool(TOOL_SHAPE).shapeKind = *migratedShapeKind;
         }
     }
 }

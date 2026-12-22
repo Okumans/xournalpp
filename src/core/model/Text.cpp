@@ -45,8 +45,7 @@ auto isValidFont(const XojFont& font) -> bool {
 }
 
 auto isUtf8Boundary(std::string_view text, size_t offset) -> bool {
-    return offset == 0 || offset == text.size() ||
-           (static_cast<unsigned char>(text[offset]) & 0xc0U) != 0x80U;
+    return offset == 0 || offset == text.size() || (static_cast<unsigned char>(text[offset]) & 0xc0U) != 0x80U;
 }
 
 auto parseSizeT(std::string_view text, size_t& value) -> bool {
@@ -219,6 +218,15 @@ void Text::setItalic(size_t start, size_t end, bool italic) {
     });
 }
 
+void Text::setFontFamily(size_t start, size_t end, const std::string& family) {
+    if (family.empty()) {
+        return;
+    }
+    transformStyleRange(start, end, [&family](XojFont& font, std::optional<Color>&, uint32_t&) {
+        font = Text::withFamily(font, family);
+    });
+}
+
 void Text::setFontSize(size_t start, size_t end, double size) {
     if (!std::isfinite(size) || size <= 0) {
         return;
@@ -266,6 +274,27 @@ auto Text::withItalic(const XojFont& font, bool italic) -> XojFont {
 }
 
 auto Text::withSize(const XojFont& font, double size) -> XojFont { return XojFont(font.getName(), size); }
+
+auto Text::familyOf(const XojFont& font) -> std::string {
+    PangoFontDescription* description = pango_font_description_from_string(font.getName().c_str());
+    const char* family = pango_font_description_get_family(description);
+    std::string result = family ? family : "";
+    pango_font_description_free(description);
+    return result;
+}
+
+auto Text::withFamily(const XojFont& font, const std::string& family) -> XojFont {
+    if (family.empty()) {
+        return font;
+    }
+    PangoFontDescription* description = pango_font_description_from_string(font.getName().c_str());
+    pango_font_description_set_family(description, family.c_str());
+    gchar* descriptionString = pango_font_description_to_string(description);
+    XojFont result(descriptionString ? descriptionString : family, font.getSize());
+    g_free(descriptionString);
+    pango_font_description_free(description);
+    return result;
+}
 
 auto Text::serializeStyleRuns() const -> std::string {
     std::string result;
@@ -322,8 +351,8 @@ auto Text::deserializeStyleRuns(std::string_view serialized) -> bool {
     size_t recordStart = 0;
     while (recordStart <= serialized.size()) {
         const size_t recordEnd = serialized.find(';', recordStart);
-        const auto record = serialized.substr(recordStart, recordEnd == std::string_view::npos ?
-                                                                  std::string_view::npos : recordEnd - recordStart);
+        const auto record = serialized.substr(
+                recordStart, recordEnd == std::string_view::npos ? std::string_view::npos : recordEnd - recordStart);
 
         if (record.empty()) {
             valid = false;
@@ -339,15 +368,14 @@ auto Text::deserializeStyleRuns(std::string_view serialized) -> bool {
             size_t start = 0;
             size_t end = 0;
             if (dash == std::string_view::npos || firstColon == std::string_view::npos ||
-                secondColon == std::string_view::npos ||
-                !parseSizeT(record.substr(0, dash), start) ||
+                secondColon == std::string_view::npos || !parseSizeT(record.substr(0, dash), start) ||
                 !parseSizeT(record.substr(dash + 1, firstColon - dash - 1), end)) {
                 valid = false;
             } else {
                 const auto encodedName = record.substr(firstColon + 1, secondColon - firstColon - 1);
-                const auto sizeText = record.substr(secondColon + 1,
-                                                    thirdColon == std::string_view::npos ? std::string_view::npos :
-                                                                                           thirdColon - secondColon - 1);
+                const auto sizeText = record.substr(secondColon + 1, thirdColon == std::string_view::npos ?
+                                                                             std::string_view::npos :
+                                                                             thirdColon - secondColon - 1);
                 std::string encodedNameString(encodedName);
                 gsize decodedLength = 0;
                 guchar* decodedName = g_base64_decode(encodedNameString.c_str(), &decodedLength);
@@ -355,8 +383,8 @@ auto Text::deserializeStyleRuns(std::string_view serialized) -> bool {
                 gchar* sizeEnd = nullptr;
                 const std::string sizeString(sizeText);
                 const double size = g_ascii_strtod(sizeString.c_str(), &sizeEnd);
-                const bool goodSize = sizeEnd == sizeString.c_str() + sizeString.size() && std::isfinite(size) &&
-                                      size > 0;
+                const bool goodSize =
+                        sizeEnd == sizeString.c_str() + sizeString.size() && std::isfinite(size) && size > 0;
                 std::optional<Color> color;
                 bool goodColor = true;
                 if (thirdColon != std::string_view::npos) {
@@ -378,11 +406,11 @@ auto Text::deserializeStyleRuns(std::string_view serialized) -> bool {
                         fourthColon == std::string_view::npos ||
                         (parseSizeT(record.substr(fourthColon + 1), attributes) && attributes <= 15 &&
                          (attributes & (SUPERSCRIPT | SUBSCRIPT)) != (SUPERSCRIPT | SUBSCRIPT));
-                const bool goodRange = start < end && end <= this->text.size() &&
-                                       isUtf8Boundary(this->text, start) && isUtf8Boundary(this->text, end);
-                const bool goodName = decodedName != nullptr && decodedLength > 0 &&
-                                      g_utf8_validate(reinterpret_cast<const char*>(decodedName), decodedLength,
-                                                      nullptr);
+                const bool goodRange = start < end && end <= this->text.size() && isUtf8Boundary(this->text, start) &&
+                                       isUtf8Boundary(this->text, end);
+                const bool goodName =
+                        decodedName != nullptr && decodedLength > 0 &&
+                        g_utf8_validate(reinterpret_cast<const char*>(decodedName), decodedLength, nullptr);
                 if (!goodName || !goodSize || !goodColor || !goodAttributes || !goodRange) {
                     valid = false;
                 } else {
@@ -632,6 +660,12 @@ void Text::serialize(ObjectOutputStream& out) const {
         out.endObject();
     }
 
+    if (this->getId() != 0) {
+        out.writeObject("TextId");
+        out.writeSizeT(static_cast<size_t>(this->getId()));
+        out.endObject();
+    }
+
     out.endObject();
 }
 
@@ -657,6 +691,12 @@ void Text::readSerialized(ObjectInputStream& in) {
         if (!this->deserializeStyleRuns(styles)) {
             g_warning("Text: ignoring one or more invalid inline text styles in serialized data");
         }
+        in.endObject();
+    }
+
+    if (in.nextObjectIs("TextId")) {
+        in.readObject("TextId");
+        this->setId(static_cast<ShapeId>(in.readSizeT()));
         in.endObject();
     }
 

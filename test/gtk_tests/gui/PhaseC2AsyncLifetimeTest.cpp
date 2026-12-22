@@ -421,6 +421,9 @@ TEST_F(PhaseC2AsyncLifetimeTest, MainWindowAsyncDropAndCssLoadProduceZeroParseEr
         std::ifstream in(cssPath);
         std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         EXPECT_EQ(text.find("@media"), std::string::npos) << name;
+        // GTK 4.14 (Ubuntu 24.04) does not understand CSS var() or color-mix(); use @color and alpha() instead.
+        EXPECT_EQ(text.find("var("), std::string::npos) << name;
+        EXPECT_EQ(text.find("color-mix("), std::string::npos) << name;
     }
 
     // 2. Verify MainWindow async drop dispatches non-blocking GIO read and tears down safely while pending.

@@ -8,7 +8,7 @@
 
 static constexpr auto SERIALIZATION_NAME = "RectangularElement";
 
-RectangularElement::RectangularElement(ElementType type): Element(type) {}
+RectangularElement::RectangularElement(ElementType type): Element(type), id(newShapeId()) {}
 
 void RectangularElement::setTransformation(const xoj::util::Matrix& m) {
     this->transformationMatrix = m;

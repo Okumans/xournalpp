@@ -1,6 +1,7 @@
 #include "XournalView.h"
 
 #include <algorithm>  // for max, min
+#include <cstdlib>    // for abs
 #include <iterator>   // for begin
 #include <memory>     // for unique_ptr, make_unique
 #include <optional>   // for optional
@@ -398,7 +399,8 @@ bool XournalView::canArmAltColorPick(const KeyEvent& event) const {
         return false;
     }
     const ToolType tt = toolHandler->getToolType();
-    if (tt == TOOL_ERASER || tt == TOOL_SMART_SELECT) {
+    if (tt == TOOL_ERASER || tt == TOOL_SMART_SELECT || tt == TOOL_SHAPE) {
+        // Shape tool: Alt draws from the centre
         return false;
     }
     if (tt == TOOL_PEN || tt == TOOL_HIGHLIGHTER) {
@@ -442,6 +444,9 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             return true;
         }
         if (auto* selection = getSelection(); selection) {
+            if (selection->cancelHandleDrag()) {
+                return true;  // Escape ends the drag of an end; the selection stays
+            }
             clearSelection();
             return true;
         }
@@ -838,6 +843,9 @@ void XournalView::endSplineAllPages() const {
 }
 
 void XournalView::cancelActiveToolInput() const {
+    if (auto* selection = getSelection()) {
+        selection->cancelHandleDrag();  // a tool change ends the gesture of a handle too
+    }
     if (this->widget && GTK_XOURNAL(this->widget.get())->input) {
         GTK_XOURNAL(this->widget.get())->input->cancelActiveToolInput();
     }
@@ -913,6 +921,8 @@ void XournalView::ensureRectIsVisible(int x, int y, int width, int height) {
     Layout* layout = this->getLayout();
     layout->ensureRectIsVisible(x, y, width, height);
 }
+
+void XournalView::allocateCanvas(int width, int height) { getLayout()->recomputeCenteringPadding(width, height); }
 
 void XournalView::zoomChanged() {
     ZoomControl* zoom = control->getZoomControl();
@@ -1024,6 +1034,9 @@ auto XournalView::getZoom() const -> double { return control->getZoomControl()->
 
 auto XournalView::getDpiScaleFactor() const -> int { return gtk_widget_get_scale_factor(widget.get()); }
 
+/// The shape style row follows the selection
+static void notifyShapeStyleChanged(Control* control) { control->notifyStyleBars(); }
+
 void XournalView::clearSelection() {
     if (control->getWindow()) {
         auto* toolbox = control->getWindow()->getPdfToolbox();
@@ -1044,6 +1057,7 @@ void XournalView::clearSelection() {
 
     getCursor()->setMouseSelectionType(CURSOR_SELECTION_NONE);
     control->getToolHandler()->setSelectionEditTools(false, false, false, false);
+    notifyShapeStyleChanged(control);
     this->syncMediaAnimations();
 }
 
@@ -1053,6 +1067,10 @@ void XournalView::deleteSelection(EditSelection* sel) {
     }
 
     if (sel) {
+        if (sel->removeHoveredHandle()) {
+            return;
+        }
+        sel->cancelHandleDrag();  // the deletion is of the element as it was before the drag
         auto undo = std::make_unique<DeleteUndoAction>(sel->getSourcePage(), false);
         sel->fillUndoItem(undo.get());
         control->getUndoRedoHandler()->addUndoAction(std::move(undo));
@@ -1080,6 +1098,7 @@ void XournalView::syncSelectionEditTools() {
     EditSelection* selection = getSelection();
     if (!selection) {
         control->getToolHandler()->setSelectionEditTools(false, false, false, false);
+        notifyShapeStyleChanged(control);
         return;
     }
 
@@ -1091,8 +1110,16 @@ void XournalView::syncSelectionEditTools() {
     for (const Element* e: selection->getElementsView()) {
         switch (e->getType()) {
             case ELEMENT_TEXT:
+            case ELEMENT_TEXIMAGE:
                 canChangeColor = true;
                 continue;
+            case ELEMENT_SHAPE:
+                // A shape has a colour, a width, a fill and a line style
+                canChangeColor = true;
+                canChangeSize = true;
+                canChangeFill = true;
+                canChangeLineStyle = true;
+                break;
             case ELEMENT_STROKE: {
                 canChangeSize = true;
 
@@ -1119,6 +1146,7 @@ void XournalView::syncSelectionEditTools() {
     }
 
     control->getToolHandler()->setSelectionEditTools(canChangeColor, canChangeSize, canChangeFill, canChangeLineStyle);
+    notifyShapeStyleChanged(control);
 }
 
 void XournalView::repaintSelection(bool evenWithoutSelection) {

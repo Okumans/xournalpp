@@ -11,12 +11,13 @@
 
 #pragma once
 
-#include <array>  // for array
-#include <memory>
+#include <array>   // for array
+#include <memory>  // for unique_ptr
 
 #include "RecoSegment.h"
 #include "ShapeRecognizerConfig.h"  // for MAX_POLYGON_SIDES
 
+class Shape;
 class Stroke;
 class Point;
 class Inertia;
@@ -27,8 +28,13 @@ public:
     ShapeRecognizer();
     virtual ~ShapeRecognizer();
 
+    /// What the last recognizePatterns() call recognised
+    enum class RecognizedKind { None, Line, Triangle, Rectangle, Circle, Other };
+
     auto recognizePatterns(Stroke* stroke, double strokeMinSize) -> std::unique_ptr<Stroke>;
     void resetRecognizer();
+
+    RecognizedKind lastKind() const;
 
 private:
     auto tryTriangle() -> std::unique_ptr<Stroke>;
@@ -47,4 +53,16 @@ private:
     int queueLength;
 
     Stroke* stroke;
+
+    RecognizedKind kind = RecognizedKind::None;
 };
+
+namespace xoj::shape {
+/**
+ * @brief The live shape replacing a stroke the recogniser produced: a rectangle (sharp corners), a circle (an ellipse
+ * shape) or a line, in the stroke's colour, width and line style, filled if the stroke is.
+ * @param recognized The recogniser's result (closed polygon for a rectangle, sampled circle, two points for a line)
+ * @return nullptr for the kinds that stay strokes (triangle, ...)
+ */
+auto fromRecognizedStroke(ShapeRecognizer::RecognizedKind kind, const Stroke& recognized) -> std::unique_ptr<Shape>;
+}  // namespace xoj::shape

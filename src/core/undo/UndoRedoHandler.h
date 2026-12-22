@@ -11,9 +11,10 @@
 
 #pragma once
 
-#include <cstdint>  // for uint64_t
-#include <string>   // for string
-#include <vector>   // for vector
+#include <cstdint>     // for uint64_t
+#include <functional>  // for function
+#include <string>      // for string
+#include <vector>      // for vector
 
 #include "model/PageRef.h"  // for PageRef
 
@@ -49,6 +50,10 @@ public:
 
     void fireUpdateUndoRedoButtons(const std::vector<PageRef>& pages);
     void addUndoRedoListener(UndoRedoListener* listener);
+
+    using PostActionHook = std::function<void(const std::vector<PageRef>&)>;
+    /// Hook run synchronously after addUndoAction(), undo(), and redo() for derived state updates (e.g. bound arrows).
+    void setPostActionHook(PostActionHook hook);
 
     bool isChanged();
     bool isChangedAutosave();
@@ -92,6 +97,7 @@ private:
     uint64_t autosavedUndoId = 0;
 
     std::vector<UndoRedoListener*> listener;
+    PostActionHook postActionHook;
 
     Control* control = nullptr;
 };

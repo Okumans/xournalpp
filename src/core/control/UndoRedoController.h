@@ -13,6 +13,8 @@
 
 #include <vector>  // for vector
 
+#include "model/PageRef.h"  // for PageRef
+
 class Control;
 class Layer;
 class Element;
@@ -23,10 +25,19 @@ private:
     virtual ~UndoRedoController();
 
 private:
-    void before();
+    /// keepFocus: the keyboard stays where it is instead of going back to the canvas
+    void before(bool keepFocus = false);
     void after();
 
 public:
+    /**
+     * Rebuilds the selection (if any) around its elements: the frame is recomputed from their current bounds. For
+     * changes of the elements made in place, e.g. a width or a head, that grow what has to be painted. The keyboard
+     * focus stays where it is (the style row calls it while the user works in it); undo() and redo() give it back to
+     * the canvas.
+     */
+    static void reselect(Control* control);
+
     static void undo(Control* control);
     static void redo(Control* control);
 
@@ -40,6 +51,11 @@ private:
      * Layer of the selection before change
      */
     Layer* layer = nullptr;
+
+    /**
+     * Page of the selection before change
+     */
+    PageRef page;
 
     /**
      * Selected elements

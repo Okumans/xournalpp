@@ -1,10 +1,11 @@
-"""Drawing / editing tool scenarios: pen, highlighter, eraser, shapes, text, selection, clipboard, undo/redo."""
+"""Drawing / editing tool scenarios: pen, highlighter, eraser, text, selection, clipboard, undo/redo (shapes: scenarios_shapes)."""
 import time
-from collections.abc import Sequence
 
 import numpy as np
 
-from e2elib import (Doc, StrokeSpec, T, count_color, region, scenario)
+from e2elib import (StrokeSpec, T, count_color, region, scenario)
+from scenarios_shape_style import ERASER_TOOL, PEN_TOOL, press, row_visible
+from scenarios_style_bar import ERASER_DELETE_X, ERASER_WHITEOUT_X, _click_group_x
 
 PEN_LINE = [(300, 200), (420, 230), (540, 200), (660, 260)]   # page pt coordinates (page is 800x480 at 1:1)
 
@@ -66,10 +67,10 @@ def pen_color_width(t: T) -> None:
     t.start()
     t.tool("pen")
     t.swatch("red")
-    t.tb("size_thick")
+    press(t, PEN_TOOL, "width_thick")
     t.draw([(250, 150), (450, 150)])
     t.swatch("black")
-    t.tb("size_fine")
+    press(t, PEN_TOOL, "width_fine")
     t.draw([(250, 250), (450, 250)])
     t.save()
     d = t.doc()
@@ -80,6 +81,29 @@ def pen_color_width(t: T) -> None:
         t.check(hexrgb(b.color) == (0, 0, 0), "second stroke is black", b.color)
         t.check(a.width > b.width * 2, "thick stroke at least 2x wider than fine", f"{a.width} vs {b.width}")
     t.snap("two-strokes")
+
+
+@scenario("toolbar.size_popover", "tools")
+def toolbar_size_popover(t: T) -> None:
+    """The contextual style bar shows the five stroke width circles for the pen; picking one draws at that width."""
+    t.start()
+    t.tool("pen")
+    t.check(row_visible(t), "the style bar is visible for the pen")
+    press(t, PEN_TOOL, "width_very_thick")
+    t.snap("after-pick")
+    t.draw([(250, 150), (450, 150)])
+    press(t, PEN_TOOL, "width_very_fine")
+    t.draw([(250, 250), (450, 250)])
+    press(t, PEN_TOOL, "width_medium")
+    t.draw([(250, 350), (450, 350)])
+    t.save()
+    d = t.doc()
+    t.check(len(d.strokes) == 3, "three strokes saved", f"{len(d.strokes)}")
+    if len(d.strokes) == 3:
+        thick, fine, medium = (s.width for s in d.strokes)
+        t.check(thick > medium > fine, "the pen draws at the width picked in the style bar",
+                f"very thick={thick} very fine={fine} medium={medium}")
+        t.check(thick > fine * 4, "very thick is much wider than very fine", f"{thick} vs {fine}")
 
 
 @scenario("highlighter.stroke", "tools")
@@ -118,8 +142,8 @@ def eraser_delete(t: T) -> None:
     s1: StrokeSpec = {"pts": [(200 + i * 4, 200) for i in range(0, 51)], "color": "#000000ff", "width": 2.0}
     s2: StrokeSpec = {"pts": [(200 + i * 4, 320) for i in range(0, 51)], "color": "#000000ff", "width": 2.0}
     t.start(strokes=[s1, s2])
-    t.dropdown("eraser", "delete")
     t.tool("eraser")
+    _click_group_x(t, ERASER_TOOL, "eraserMode", ERASER_DELETE_X)
     t.drag([t.pt(300, 180), t.pt(300, 215)], step=3)
     t.save()
     d = t.doc()
@@ -133,8 +157,8 @@ def eraser_delete(t: T) -> None:
 def eraser_whiteout(t: T) -> None:
     line: StrokeSpec = {"pts": [(200 + i * 4, 240) for i in range(0, 101)], "color": "#000000ff", "width": 2.0}
     t.start(strokes=[line])
-    t.dropdown("eraser", "whiteout")
     t.tool("eraser")
+    _click_group_x(t, ERASER_TOOL, "eraserMode", ERASER_WHITEOUT_X)
     t.drag([t.pt(395, 220), t.pt(395, 260)], step=3)
     t.save()
     d = t.doc()
@@ -145,112 +169,6 @@ def eraser_whiteout(t: T) -> None:
     patch = region(img, mx - 1, my - 1, mx + 2, my + 2)
     t.check(int(patch.min()) > 230, "area under the whiteout is white on screen", str(int(patch.min())))
     t.snap("whiteout")
-
-
-# --------------------------------------------------------------------------------------------------------------
-def shape_case(t: T, kind: str, drag: Sequence[tuple[float, float]], mods: Sequence[str] = ()) -> Doc:
-    t.start()
-    t.dropdown("shape", kind)
-    t.draw(drag, mods=mods, step=5)
-    t.save()
-    return t.doc()
-
-
-@scenario("shape.rectangle", "tools")
-def shape_rect(t: T) -> None:
-    d = shape_case(t, "rect", [(250, 150), (450, 300)])
-    t.check(len(d.strokes) == 1, "rectangle saved as a single stroke", f"{len(d.strokes)}")
-    if d.strokes:
-        s = d.strokes[0]
-        x0, y0, x1, y1 = s.bbox
-        t.check(near(x0, 250, 4) and near(y0, 150, 4) and near(x1, 450, 4) and near(y1, 300, 4),
-                "rectangle bbox equals the drag corners", f"{tuple(round(v) for v in s.bbox)}")
-        t.check(len(s.pts) <= 6, "rectangle has <= 6 vertices (not freehand)", f"{len(s.pts)}")
-    t.snap("rect")
-
-
-@scenario("shape.rectangle_shift_square", "tools")
-def shape_rect_shift(t: T) -> None:
-    d = shape_case(t, "rect", [(250, 150), (500, 250)], mods=("shift",))
-    t.check(len(d.strokes) == 1, "one stroke saved", f"{len(d.strokes)}")
-    if d.strokes:
-        x0, y0, x1, y1 = d.strokes[0].bbox
-        t.check(near(x1 - x0, y1 - y0, 3), "Shift constrains the rectangle to a square",
-                f"w={x1 - x0:.0f} h={y1 - y0:.0f}")
-    t.snap("square")
-
-
-@scenario("shape.ellipse", "tools")
-def shape_ellipse(t: T) -> None:
-    d = shape_case(t, "ellipse", [(250, 150), (500, 300)])
-    t.check(len(d.strokes) == 1, "one ellipse stroke saved", f"{len(d.strokes)}")
-    if d.strokes:
-        s = d.strokes[0]
-        x0, y0, x1, y1 = s.bbox
-        t.check(near(x1 - x0, 250, 6) and near(y1 - y0, 150, 6), "ellipse bbox matches the drag",
-                f"w={x1 - x0:.0f} h={y1 - y0:.0f}")
-        t.check(len(s.pts) >= 12, "ellipse is a polyline with many points", f"{len(s.pts)}")
-    t.snap("ellipse")
-
-
-@scenario("shape.line", "tools")
-def shape_line(t: T) -> None:
-    d = shape_case(t, "line", [(250, 150), (500, 300)])
-    t.check(len(d.strokes) == 1, "one line stroke saved", f"{len(d.strokes)}")
-    if d.strokes:
-        s = d.strokes[0]
-        t.check(len(s.pts) == 2, "line has exactly two points", f"{len(s.pts)}")
-        if len(s.pts) == 2:
-            # rotation snapping (on by default) may nudge the release point onto a 15-degree step
-            t.check(near(s.pts[0][0], 250, 3) and near(s.pts[0][1], 150, 3) and near(s.pts[1][0], 500, 8)
-                    and near(s.pts[1][1], 300, 8), "line starts at the press point and ends near the release point",
-                    str(s.pts))
-    t.snap("line")
-
-
-@scenario("shape.line_shift_45deg", "tools")
-def shape_line_shift(t: T) -> None:
-    d = shape_case(t, "line", [(250, 150), (500, 230)], mods=("shift",))
-    t.check(len(d.strokes) == 1, "one line stroke saved", f"{len(d.strokes)}")
-    if d.strokes and len(d.strokes[0].pts) >= 2:
-        (xa, ya), (xb, yb) = d.strokes[0].pts[0], d.strokes[0].pts[-1]
-        dx, dy = abs(xb - xa), abs(yb - ya)
-        ok = near(dy, 0, 3) or near(dx, dy, 3) or near(dx, 0, 3)
-        t.check(ok, "Shift snaps the line to a multiple of 45 degrees", f"dx={dx:.0f} dy={dy:.0f}")
-    t.snap("line-shift")
-
-
-@scenario("shape.arrow", "tools")
-def shape_arrow(t: T) -> None:
-    d = shape_case(t, "arrow", [(250, 150), (500, 300)])
-    t.check(len(d.strokes) >= 1, "arrow saved", f"{len(d.strokes)}")
-    if d.strokes:
-        x0, _, x1, y1 = d.strokes[0].bbox
-        t.check(x1 >= 495 and y1 >= 295 and x0 <= 255, "arrow spans the dragged line (tip at release point)",
-                f"bbox={tuple(round(v) for v in d.strokes[0].bbox)}")
-        t.check(len(d.strokes[0].pts) >= 4, "arrow has head vertices", f"{len(d.strokes[0].pts)}")
-    t.snap("arrow")
-
-
-@scenario("shape.escape_cancels", "tools")
-def shape_escape_cancel(t: T) -> None:
-    """Fork: Esc during a shape drag cancels without creating an object."""
-    t.start()
-    t.dropdown("shape", "rect")
-    x, y = t.pt(250, 150)
-    t.move(x, y)
-    t.down()
-    for i in range(1, 15):
-        t.move(x + i * 12, y + i * 8)
-        time.sleep(0.01)
-    t.settle(timeout=1, quiet=0.1)
-    t.snap("preview")
-    t.key("Escape")
-    t.up()
-    t.settle()
-    t.save()
-    d = t.doc()
-    t.check(len(d.strokes) == 0, "Esc during a shape drag creates no stroke", f"{len(d.strokes)}")
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -366,6 +284,7 @@ def select_lasso(t: T) -> None:
 def select_object(t: T) -> None:
     t.start(strokes=two_boxes())
     t.select_tool("object")
+    t.find_page()
     t.click(*t.pt(300, 150))   # click on the top edge of the black box
     t.settle(timeout=2, quiet=0.15)
     t.snap("object-selected")
@@ -393,6 +312,7 @@ def select_arrange_shortcuts(t: T) -> None:
                         "color": "#0000ffff", "width": 2.0}
     t.start(strokes=[black, red, blue])
     t.select_tool("object")
+    t.find_page()
 
     def pick_black() -> None:
         t.click(*t.pt(260, 150))   # the black box's top edge: no other box covers it, whatever the stacking
@@ -525,6 +445,7 @@ def tools_pick_color_alt(t: T) -> None:
 def select_resize(t: T) -> None:
     t.start(strokes=[two_boxes()[0]])
     t.select_tool("rect")
+    t.find_page()
     t.drag([t.pt(230, 130), t.pt(380, 250)], step=5)
     t.snap("selected")
     # bottom-right handle of the selection sits at the bbox corner (350,230)

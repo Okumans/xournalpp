@@ -10,10 +10,10 @@
 #include "gui/XournalView.h"              // for XournalView
 #include "model/Document.h"               // for Document
 #include "model/ElementInsertionPosition.h"
-#include "model/Layer.h"                  // for Layer
-#include "model/PageRef.h"                // for PageRef
-#include "model/XojPage.h"                // for XojPage
-#include "undo/UndoRedoHandler.h"         // for UndoRedoHandler
+#include "model/Layer.h"           // for Layer
+#include "model/PageRef.h"         // for PageRef
+#include "model/XojPage.h"         // for XojPage
+#include "undo/UndoRedoHandler.h"  // for UndoRedoHandler
 
 #include "Control.h"  // for Control
 
@@ -23,14 +23,15 @@ UndoRedoController::UndoRedoController(Control* control): control(control) {}
 
 UndoRedoController::~UndoRedoController() = default;
 
-void UndoRedoController::before() {
+void UndoRedoController::before(bool keepFocus) {
     EditSelection* selection = control->getWindow()->getXournal()->getSelection();
     if (selection != nullptr) {
         layer = selection->getSourceLayer();
+        page = selection->getSourcePage();
         elements = selection->getElementsView().clone();
     }
 
-    control->clearSelectionEndText();
+    control->clearSelectionEndText(keepFocus);
 }
 
 void UndoRedoController::after() {
@@ -43,12 +44,15 @@ void UndoRedoController::after() {
 
     Document* doc = control->getDocument();
 
-    PageRef page = control->getCurrentPage();
+    // The page of the selection, not the current one: the current page follows the scrolling
     std::unique_lock lock(*doc);
+    if (!page) {
+        return;
+    }
     size_t pageNo = doc->indexOf(page);
     XojPageView* view = control->getWindow()->getXournal()->getViewFor(pageNo);
 
-    if (!view || !page) {
+    if (!view) {
         // The page may have been undone
         return;
     }
@@ -68,6 +72,12 @@ void UndoRedoController::after() {
         control->getWindow()->getXournal()->setSelection(sel.release());
         page->fireRangeChanged(bounds);
     }
+}
+
+void UndoRedoController::reselect(Control* control) {
+    UndoRedoController handler(control);
+    handler.before(true);
+    handler.after();
 }
 
 void UndoRedoController::undo(Control* control) {

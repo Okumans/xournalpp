@@ -176,7 +176,8 @@ std::vector<ShortcutGroup> collectShortcutGroups(GtkApplication* app, GMenuModel
         if (keys.empty()) {
             continue;
         }
-        std::string top = cmd.path.substr(0, cmd.path.find(" › "));
+        std::string top = xoj::keys::isShapeAction(cmd.action) ? xoj::keys::shapeGroupTitle() :
+                                                                 cmd.path.substr(0, cmd.path.find(" › "));
         if (top.empty()) {
             top = _("Other");
         }

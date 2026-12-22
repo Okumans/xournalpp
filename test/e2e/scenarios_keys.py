@@ -4,7 +4,8 @@ import time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from e2elib import HEADER_BOTTOM, STATUS, STATUS_TOP, Frame, Stroke, T, frame_diff, scenario
+from e2elib import STATUS, STATUS_TOP, Frame, Stroke, T, frame_diff, scenario
+from scenarios_shape_style import PEN_TOOL, press
 
 
 def tool_status(t: T) -> Frame:
@@ -29,9 +30,9 @@ def tools_colors_sizes(t: T) -> None:
         t.check(frame_diff(previous, current) > 15, f"{key.upper()} updates the status to {name}")
         previous = current
 
-    before_fill = t.frame()[0:HEADER_BOTTOM, 0:1280]
+    before_fill = t.frame()[52:96, 0:1280]
     t.key("f")
-    t.check(frame_diff(before_fill, t.settle()[0:HEADER_BOTTOM, 0:1280]) > 20, "F toggles the fill button")
+    t.check(frame_diff(before_fill, t.settle()[52:96, 0:1280]) > 20, "F toggles the fill button")
     t.key("f")
 
     # Clamp in both directions, then compare the data written by real pen strokes.
@@ -59,7 +60,7 @@ def tools_colors_sizes(t: T) -> None:
 @scenario("keys.existing_handlers_keep_priority", "keys")
 def existing_handlers(t: T) -> None:
     t.start()
-    t.dropdown("shape", "spline")
+    press(t, PEN_TOOL, "draw_spline")
     t.drag([t.pt(200, 150), t.pt(270, 180)])
     spline = tool_status(t)
     t.key("r")
@@ -205,18 +206,18 @@ def pen_key_after_shape_chosen_by_mouse(t: T) -> None:
     t.drag([t.pt(200, 300), t.pt(600, 360)])
     t.key("p")
     t.drag([t.pt(200, 130), t.pt(240, 170), t.pt(280, 130), t.pt(600, 170)])
-    t.check(t.save(via="shortcut"), "save the strokes")
-    strokes = t.doc().strokes
+    t.check(t.save(via="shortcut"), "save the document")
+    d = t.doc()
+    strokes = d.strokes
 
     def freehand(s: Stroke) -> bool:
         return len(s.pts) >= 20 and max(a[0] - b[0] for a, b in zip(s.pts, s.pts[1:])) < 1.0
 
-    t.check(len(strokes) == 4, "four strokes saved", str(len(strokes)))
-    if len(strokes) == 4:
-        t.check(not freehand(strokes[0]) and not freehand(strokes[2]), "the mouse chose shape modes",
-                str([len(s.pts) for s in strokes]))
-        t.check(freehand(strokes[1]), "P after the shape dropdown draws freehand", str(len(strokes[1].pts)))
-        t.check(freehand(strokes[3]), "P after the shape button draws freehand", str(len(strokes[3].pts)))
+    kinds = [s.kind for s in d.shapes]
+    t.check(kinds == ["ellipse", "ellipse"], "the dropdown and the shape button choose the Shape tool (two ellipses)",
+            str(kinds))
+    t.check(len(strokes) == 2 and all(freehand(s) for s in strokes),
+            "P after the shape dropdown and after the shape button draws freehand", str([len(s.pts) for s in strokes]))
     t.snap("pen-after-mouse-shapes")
 
 
@@ -267,24 +268,29 @@ def pen_key_leaves_shape(t: T) -> None:
     t.drag([t.pt(200, 200), t.pt(600, 260)])
     t.key("p")
     t.drag([t.pt(200, 60), t.pt(240, 100), t.pt(280, 60), t.pt(600, 100)])
-    t.check(t.save(via="shortcut"), "save the strokes")
-    strokes = t.doc().strokes
-    t.check(len(strokes) == 2 and len(strokes[0].pts) == 5, "R draws a rectangle", str([len(s.pts) for s in strokes]))
-    t.check(len(strokes) == 2 and len(strokes[1].pts) >= 20 and
-            max(a[0] - b[0] for a, b in zip(strokes[1].pts, strokes[1].pts[1:])) < 1.0,
+    t.check(t.save(via="shortcut"), "save the document")
+    d = t.doc()
+    strokes = d.strokes
+    t.check(len(d.shapes) == 1 and d.shapes[0].kind == "rectangle", "R draws a rectangle shape",
+            str([s.kind for s in d.shapes]))
+    t.check(len(strokes) == 1 and len(strokes[0].pts) >= 20 and
+            max(a[0] - b[0] for a, b in zip(strokes[0].pts, strokes[0].pts[1:])) < 1.0,
             "P draws freehand", str([len(s.pts) for s in strokes]))
 
 
 @scenario("keys.text_tool_font_slot", "keys")
 def text_tool_font_slot(t: T) -> None:
-    """With Text active the header's size dots become a font control; [ ] and its +/- step the font size."""
+    """With Text active the contextual style bar shows font controls; [ ] and its +/- step the font size."""
     t.start()
     pen = t.settle()
     t.key("t")
     text = t.settle(timeout=2, quiet=0.3)
     t.snap("font-slot", text)
-    t.check(frame_diff(pen[0:48, 790:1000], text[0:48, 790:1000]) > 300, "the size dots turn into the font control")
-    t.check(frame_diff(pen[0:48, 290:330], text[0:48, 290:330]) < 20, "the tool strip does not move")
+    t.check(frame_diff(pen[52:96, 300:950], text[52:96, 300:950]) > 300,
+            "the style bar switches to font controls for Text")
+    sx = t.layout.strip["select"][0]    # the first strip button: it moves when the strip's width changes
+    t.check(frame_diff(pen[0:48, sx - 20 : sx + 20], text[0:48, sx - 20 : sx + 20]) < 20,
+            "the tool strip does not move")
     t.key("bracketright")
     t.key("bracketright")          # 12 -> 14 -> 16
     t.click(*t.pt(300, 150))
@@ -292,7 +298,8 @@ def text_tool_font_slot(t: T) -> None:
     t.key("Escape")
     t.key("p")
     back = t.settle(timeout=2, quiet=0.3)
-    t.check(frame_diff(pen[0:48, 790:1000], back[0:48, 790:1000]) < 150, "the size dots return with the pen")
+    t.check(frame_diff(pen[52:96, 300:950], back[52:96, 300:950]) < 150,
+            "the pen style controls return with the pen")
     t.check(t.save(via="shortcut"), "save the text")
     texts = t.doc().texts
     t.check(len(texts) == 1 and abs(texts[0].size - 16) < 0.01, "] twice sets 16 pt text",
@@ -301,7 +308,8 @@ def text_tool_font_slot(t: T) -> None:
 
 @scenario("keys.smart_select_text_edit_font_slot", "keys")
 def smart_select_text_edit_font_slot(t: T) -> None:
-    """Editing a text from Smart Select (double click) shows the font control; it goes back when editing ends."""
+    """Editing a text from Smart Select (double click) shows the style bar's font controls; it hides when editing
+    ends."""
     t.start()
     t.settle()
     t.key("t")
@@ -312,25 +320,28 @@ def smart_select_text_edit_font_slot(t: T) -> None:
     t.key("v")
     t.park_pointer()
     smart = t.settle(timeout=2, quiet=0.3)
+    t.find_page()
     t.click(*t.pt(262, 204))
     t.settle(timeout=2, quiet=0.15)
     time.sleep(0.7)      # outside the GTK multi-click window so the next two clicks form a pure double click
     t.click(*t.pt(262, 204), count=2, gap=0.08)
     editing = t.settle(timeout=2, quiet=0.3)
     t.snap("editing", editing)
-    t.check(frame_diff(smart[0:48, 790:1000], editing[0:48, 790:1000]) > 300,
-            "editing the text from Smart Select turns the size dots into the font control")
+    t.check(frame_diff(smart[52:96, 300:950], editing[52:96, 300:950]) > 300,
+            "editing the text from Smart Select shows the style bar font controls")
     t.key("Escape")
     t.key("Escape")
     t.park_pointer()
     back = t.settle(timeout=2, quiet=0.3)
     t.snap("after", back)
-    t.check(frame_diff(editing[0:48, 790:1000], back[0:48, 790:1000]) > 300, "the size dots return when editing ends")
+    t.check(frame_diff(editing[52:96, 300:950], back[52:96, 300:950]) > 300,
+            "the style bar hides when editing ends")
 
 
 @scenario("keys.escape_after_font_dialog", "keys")
 def escape_after_font_dialog(t: T) -> None:
-    """Picking a font from the header's font control while typing keeps the keyboard on the text: Escape ends it."""
+    """Picking a font from the style bar's font control while typing keeps the keyboard on the text: Escape ends it."""
+    from scenarios_shape_style import separators
     t.start()
     t.settle()
     t.key("t")
@@ -338,7 +349,8 @@ def escape_after_font_dialog(t: T) -> None:
     t.settle(timeout=2, quiet=0.15)
     t.type("alpha")
     t.key("Home", ["shift"])         # select the typed word: the font then applies to the selection
-    t.click(880, 24)                 # the font name in the header
+    seps = separators(t.frame())
+    t.click(seps[0] - 156, 75)       # the font family button in the contextual style bar
     time.sleep(1.5)
     t.settle(timeout=3, quiet=0.4)
     t.snap("dialog")

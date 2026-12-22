@@ -59,6 +59,8 @@ private:
     struct NavState {
         PageRef page;
         std::optional<xoj::util::Rectangle<double>> rect;
+        double topMargin = 0.0;
+        double leftMargin = 0.0;
     };
 
     NavState captureState() const;

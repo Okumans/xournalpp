@@ -26,9 +26,11 @@
 
 #include "model/Font.h"
 #include "model/OverlayBase.h"
-#include "model/PageRef.h"  // for PageRef
+#include "model/PageRef.h"        // for PageRef
+#include "model/ShapeGeometry.h"  // for ShapeGeometry
+#include "model/ShapeTypes.h"     // for ShapeId
 #include "model/Text.h"
-#include "util/Color.h"     // for Color
+#include "util/Color.h"  // for Color
 #include "util/Point.h"
 #include "util/Range.h"
 #include "util/raii/CStringWrapper.h"
@@ -38,6 +40,7 @@
 
 class Control;
 class Layer;
+class Shape;
 class TextEditorCallbacks;
 struct KeyEvent;
 class FlyingClickableIcon;
@@ -48,7 +51,7 @@ template <class T>
 class DispatchPool;
 template <class T>
 struct Point;
-};
+};  // namespace xoj::util
 
 namespace xoj::view {
 class TextEditionView;
@@ -57,7 +60,18 @@ class TextEditionView;
 class TextEditor: public OverlayBase {
 public:
     TextEditor(Control* control, const PageRef& page, GtkWidget* xournalWidget, double x, double y);
+    /**
+     * @brief Label mode: edits the label of `labelTarget` (a shape of `page`) instead of a text box of the layer.
+     * The edited text is a copy of the label, or a new centred text in the default font and the shape's colour.
+     * It wraps and sits where the shape lays its label out. The shape hides its own label while the editor is open.
+     * On finalisation the label is written back to the shape with one undo action (none if nothing changed); the
+     * layer is never touched.
+     */
+    TextEditor(Control* control, const PageRef& page, GtkWidget* xournalWidget, Shape* labelTarget, double x, double y);
     virtual ~TextEditor();
+
+    /// The shape whose label is edited, or nullptr for a text box
+    Shape* getLabelShape() const { return this->labelShape; }
 
     /** Represents the different kinds of text selection */
     enum class SelectType { WORD, PARAGRAPH, ALL };
@@ -83,15 +97,50 @@ public:
     bool bufferEmpty() const;
 
     void setFont(XojFont font);
+    /// Changes the family only: weight, style and size are kept. Without selection: the whole text box.
+    void setFontFamily(const std::string& family);
     void setBold(bool bold);
     void setItalic(bool italic);
     void setAttribute(Text::InlineAttribute attribute, bool enabled);
     void setFontSize(double size);
     void adjustFontSize(double delta);
     void updateFormattingActions() const;
+
+    /**
+     * What the style bar shows: the formatting at the cursor (including the pending typing style), or over the
+     * selection. An empty optional means the selection is mixed.
+     */
+    struct FormatState {
+        std::optional<std::string> fontFamily;
+        std::optional<double> fontSize;
+        std::optional<bool> bold;
+        std::optional<bool> italic;
+        std::optional<bool> underline;
+        std::optional<bool> strikethrough;
+        std::optional<bool> superscript;
+        std::optional<bool> subscript;
+        std::optional<Color> color;
+        TextAlignment::Value alignment = TextAlignment::LEFT;
+        bool justify = false;
+    };
+    FormatState getFormatState() const;
+
+    /// Font at the cursor (the pending typing font if any), or at the start of the selection
+    XojFont getCurrentFont() const;
+    /// Colour at the cursor (alpha forced to 255), or at the start of the selection
+    Color getCurrentColor() const;
+    bool isCurrentBold() const;
+    bool isCurrentItalic() const;
+    /// Whether the whole selection (or the cursor's typing style) has the attribute
+    bool isCurrentAttribute(Text::InlineAttribute attribute) const;
+    TextAlignment::Value getCurrentAlignment() const;
+    bool getCurrentJustify() const;
+    /// The editor is on the label of a linear shape: always centred, no alignment, no justify
+    bool isLinearLabel() const;
     void setColor(Color color);
     void setAlignment(TextAlignment al);
     void setJustify(bool justify);
+    void setAlignmentAndJustify(TextAlignment al, bool justify);
 
     PangoLayout* getUpToDateLayout() const;
 
@@ -175,9 +224,14 @@ private:
     void beginTextEditHistoryGroup();
     void endTextEditHistoryGroup();
     void updateTextEditUndoActions() const;
+    void notifyStyleBar() const;
 
     void finalizeEdition();
+    void finalizeLabelEdition();
     void initializeEditionAt(double x, double y);
+    void initializeLabelEdition();
+    /// Label mode: centres the text block on the shape's label box for the current text height
+    void placeLabelText();
 
 private:
     /**
@@ -242,7 +296,13 @@ private:
      * @brief Text element under edition, clone of the original Text element (if any)
      */
     std::unique_ptr<Text> textElement;
-    Text* originalTextElement;
+    Text* originalTextElement = nullptr;
+
+    /// Label mode: the shape whose label is edited (nullptr for a text box), and what it had when editing started
+    Shape* labelShape = nullptr;
+    ShapeId labelShapeId = 0;
+    std::unique_ptr<Text> labelBefore;
+    ShapeGeometry labelGeometryBefore{};
 
     xoj::util::GObjectSPtr<GtkIMContext> imContext;
     bool imFocused = false;

@@ -33,10 +33,13 @@ public:
     const std::string& getId() const;
     void setId(std::string id);
     bool isPredefined() const;
+    const std::vector<ToolbarEntry>& getContents() const;
 
     void load(GKeyFile* config, const char* group, const Palette& colorPalette);
 
 private:
+    void addShapeItem();
+
     std::string id;
     std::string name;
     std::vector<ToolbarEntry> contents;

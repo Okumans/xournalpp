@@ -23,16 +23,20 @@
 #include <gdk/gdk.h>  // for GdkEventKey, GdkRGBA, GdkRectangle
 #include <gtk/gtk.h>  // for GtkWidget
 
+#include "control/ShapeToolKind.h"
 #include "control/ToolEnums.h"
 #include "gui/inputdevices/DeviceId.h"
 #include "gui/inputdevices/InputEvents.h"
 #include "model/PageListener.h"       // for PageListener
 #include "model/PageRef.h"            // for PageRef
+#include "model/ShapeTypes.h"         // for ShapeId
 #include "util/Range.h"               // for Range
 #include "util/Rectangle.h"           // for Rectangle
 #include "util/Util.h"                // for npos
 #include "util/raii/CairoWrappers.h"  // for CairoSurfaceSPtr
 #include "util/raii/GObjectSPtr.h"    // for GObjectSPtr
+#include "view/BindHighlight.h"       // for BindHighlight
+#include "view/HoverHighlight.h"      // for HoverHighlight
 #include "view/Mask.h"                // for Mask
 #include "view/Repaintable.h"         // for Repaintable
 
@@ -216,6 +220,27 @@ public:  // event handler
     void updateHover(const PositionInputData& pos);
     void clearHover(bool releasePdf = false);
     bool isConnectingTap() const;
+    const std::optional<xoj::view::BindHighlight>& getHoverBindHighlight() const { return hoverBindHighlight; }
+
+private:
+    /// Double-click with a select tool off the selection: activates the topmost element under (x, y)
+    void activateTopmostAt(const PositionInputData& pos, double x, double y, ToolType toolType);
+
+public:  // verbs for xoj::interaction::ElementInteraction::activate
+    /// Opens (or moves the cursor of) the text editor at (x, y) in page coordinates
+    void startText(double x, double y);
+    /// Ends a Smart Select gesture in progress without applying it
+    void cancelSmartSelect();
+    /// Opens the LaTeX editor for the selected TeX image when the button of this press is released
+    void editLatexOnRelease(const PositionInputData& pos);
+    /// Opens the link editor when the button of this press is released
+    void editLinkOnRelease();
+    /**
+     * Opens the label editor of a shape of this page, with the cursor at (x, y) in page coordinates. The shape is
+     * looked up on the page by address and id (`shape` is never dereferenced unless it is found there, so it may be
+     * a dangling pointer after the selection ended). Returns false if it is not on the page.
+     */
+    bool startShapeLabel(const Element* shape, ShapeId id, double x, double y);
 
     /**
      * This event fires after onButtonPressEvent and also
@@ -244,18 +269,14 @@ public:  // listener
 private:
     enum class SmartSelectState { Undecided, ObjectMove, Rectangle, PdfText };
 
-    void startText(double x, double y);
-
     void startSmartSelectDelegate(double x, double y);
     void finalizeSmartSelect(const PositionInputData& pos);
-    void cancelSmartSelect();
     bool smartSelectTextAtPress();
     std::shared_ptr<XojPdfPage> getHitTestPage();
 
     void startLink();
 
     void drawLoadingPage(cairo_t* cr);
-    void paintHoverBounds(cairo_t* cr, double zoom) const;
     void paintPdfLinkHover(cairo_t* cr, double zoom) const;
     void markBufferFullDirtyLocked();
     void markBufferRangeDirtyLocked(const Range& rg);
@@ -368,13 +389,16 @@ private:
 
 
     DeviceId currentSequenceDeviceId;
-    std::optional<xoj::util::Rectangle<double>> hoverBounds;
+    std::unique_ptr<xoj::view::HoverHighlight> hoverHighlight;
+    std::optional<ShapeId> hoverBindTargetId;
+    std::optional<xoj::view::BindHighlight> hoverBindHighlight;
     struct HoverSampleCache {
         double x = 0.0;
         double y = 0.0;
         double zoom = 0.0;
         ToolType toolType = TOOL_NONE;
         EraserType eraserType = ERASER_TYPE_NONE;
+        ShapeToolKind shapeKind = ShapeToolKind::Rectangle;
         bool controlDown = false;
         bool hasTextEditor = false;
         bool hasSelection = false;
@@ -417,6 +441,7 @@ private:
     friend class SelectObject;
     friend class PlayObject;
     friend class PdfFloatingToolbox;
+    friend struct PageViewTestPeer;  // Reads the pending rerender rectangles
 
     /**
      * The Link Editor

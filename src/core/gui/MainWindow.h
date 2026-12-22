@@ -11,13 +11,13 @@
 
 #pragma once
 
-#include <array>    // for array
-#include <atomic>   // for atomic_bool
-#include <cstddef>  // for size_t
+#include <array>       // for array
+#include <atomic>      // for atomic_bool
+#include <cstddef>     // for size_t
 #include <functional>  // for function
-#include <memory>   // for unique_ptr
-#include <string>   // for string
-#include <vector>   // for vector
+#include <memory>      // for unique_ptr
+#include <string>      // for string
+#include <vector>      // for vector
 
 #include <adwaita.h>      // for AdwOverlaySplitView, AdwToastOverlay, AdwToolbarView
 #include <gdk/gdk.h>      // for GdkDrop, GdkMonitor, GdkSurface
@@ -46,6 +46,9 @@ class GladeSearchpath;
 class Menubar;
 class CommandPalette;
 class ShortcutSheet;
+namespace xoj::stylebar {
+class StyleBar;
+}
 
 typedef std::array<xoj::util::WidgetSPtr, TOOLBAR_DEFINITIONS_LEN> ToolbarWidgetArray;
 
@@ -103,6 +106,9 @@ public:
 
     PdfFloatingToolbox* getPdfToolbox() const;
 
+    /// The shape style row under the header bar
+    xoj::stylebar::StyleBar* getStyleBar() const;
+
     void updateScrollbarSidebarPosition();
 
     void setUndoDescription(const std::string& description);
@@ -146,8 +152,10 @@ private:
     void initHeaderBar();
     /// Keep pages and zoom-to-fit clear of the floating color card.
     void updateCanvasInset();
+    /// Show the floating color card only when the window is wide enough and tbLeft1 has items.
+    void updateFloatingPaletteVisibility();
     void focusCanvas();
-    /// True when keyboard focus sits on a toolbar, header or color card widget (never a text field).
+    /// True when keyboard focus sits on a toolbar, header or color card widget (never a text field), or nowhere.
     bool focusIsOnToolChrome();
 
     void createToolbar();
@@ -188,6 +196,8 @@ private:
 
     std::unique_ptr<PdfFloatingToolbox> pdfFloatingToolBox;
 
+    std::unique_ptr<xoj::stylebar::StyleBar> styleBar;
+
     // Toolbars
     std::unique_ptr<ToolMenuHandler> toolbar;
     ToolbarData* selectedToolbar = nullptr;
@@ -200,6 +210,7 @@ private:
     ToolbarWidgetArray toolbarWidgets;
 
     bool sidebarVisible = true;
+    bool compactPalette = false;
 
     /// The last monitor the window has been moved to -- used for setting dpi
     GdkMonitor* lastMonitor = nullptr;

@@ -39,8 +39,8 @@ Compared with the upstream `master` branch, this fork currently includes:
   one table of color roles, so they change with the system accent and the
   active preset.
 - Redesigned selection controls: small rounded resize handles, a rotate handle
-  on a stem above the selection and a delete button next to its corner. They
-  stay the same size at any zoom, and their cursors come from the cursor theme.
+  on a stem above the selection. They stay the same size at any zoom, and their
+  cursors come from the cursor theme.
 - Crisp page rendering on HiDPI and fractional scales, without lines where the
   page's render tiles meet.
 - Keyboard-first tool, page-navigation, undo/redo, and search shortcuts that
@@ -50,6 +50,32 @@ Compared with the upstream `master` branch, this fork currently includes:
   requiring `Shift`.
 - A Smart Select tool that can select or move objects, select regions, and
   select text from a PDF background depending on the gesture.
+- A Shape tool that draws live shapes: rectangle, diamond, ellipse, line,
+  arrow and double arrow. A shape stays an editable object after it is drawn,
+  so it can be selected, moved, resized, restyled, copied and undone like any
+  other element, and the eraser removes a whole shape at once. Shapes are saved
+  as `<shape>` elements in `.xopp` file format version 7. Older
+  Xournal++ versions can open such a file after an "Open anyways?" prompt, but
+  they drop every shape, and saving the file there deletes the shapes for good.
+  File → Export as… with the "Xournal++ legacy (shapes as strokes)" format
+  writes a version 6 file with every shape flattened to a stroke, for sharing
+  with older versions. A unified contextual style bar under the header bar
+  edits active tools and selections (Pen, Highlighter including drawing modes,
+  Eraser, Text, LaTeX, Shapes, and selected strokes/text/LaTeX): stroke/fill
+  color, width, line style, corners, path mode, arrow heads, text styling,
+  opacity, and stacking order. The pen and highlighter no longer have rectangle,
+  ellipse, arrow or ruler drawing modes, and hover with a contrast-ring dot
+  cursor. Double-clicking a shape with a select tool types a text label into
+  it, and shapes can be clicked anywhere near their outline or on their label.
+  Dragging an end of a selected line or arrow moves it; hovering with a linear
+  shape tool highlights a bindable target, and dropping an end near a border or
+  inside a supported target binds it with perimeter anchors to closed shapes,
+  text boxes, LaTeX objects, or images so it follows them (hold `Ctrl` to avoid
+  binding). Drag a midpoint handle on a selected line or arrow to bend it into
+  a smooth curve, switch between Sharp and Curved in the style bar's Path group,
+  and remove a bend point by double-clicking it or pressing `Delete` while
+  hovering over it. LaTeX objects can also be recolored live from the style bar
+  or floating color palette.
 - Rich-text formatting for selected parts of a text object, including
   independent font size, bold, italic, underline, strikethrough, superscript,
   subscript, and color changes with text-edit undo history.
@@ -135,9 +161,13 @@ Single keys, active whenever no text box is being edited:
 | Hand | `G` | | Image | `Shift+I` |
 | Pen | `P` | | Eyedropper | `C` |
 | Highlighter | `H` | | Laser pointer | `L` |
-| Eraser | `E` | | Rectangle | `R` |
-| Text | `I` (or `T`) | | Ellipse / circle | `O` |
-| | | | Arrow | `A` |
+| Eraser | `E` | | Shape: rectangle | `R` |
+| Text | `I` (or `T`) | | Shape: ellipse / circle | `O` |
+| | | | Shape: arrow | `A` |
+
+`R`, `O` and `A` select the Shape tool with that kind. Diamond, line and double
+arrow have no default key; pick them from the Shape button in the toolbar or
+the command palette.
 
 Smart Select is the default tool of a fresh configuration (the *Default tool*
 button profile in Preferences; saved settings are left alone). Navigation and
@@ -159,7 +189,7 @@ clears the selection; with nothing left to dismiss it selects the default tool.
 `1`–`0` pick the ten palette colors, `[` and `]` change the tool size (the
 font size with the Text tool), `Alt` temporarily activates the eyedropper while
 holding a drawing tool, and `F` toggles shape fill. `P` also leaves
-rectangle, ellipse and arrow mode. While editing text, `Ctrl+.` and `Ctrl+,` stay
+the Shape tool and returns to the freehand pen. While editing text, `Ctrl+.` and `Ctrl+,` stay
 superscript and subscript.
 
 The default "Keyboard" toolbar layout, color icons, a white A4-landscape dotted
@@ -223,8 +253,8 @@ the normal text-edit history.
   color when libadwaita 1.6 or newer reports one, and update when you change it.
   A preset decides how far each color is lightened or darkened from the accent;
   in a preset file that is `<role>AccentShade=-100..100` (negative darkens).
-  The active search hit and the delete button keep fixed colors so they stay
-  distinct from the accent.
+  The active search hit keeps a fixed color so it stays distinct from the
+  accent.
 - The page color applies to new pages and new documents; existing pages keep
   their background. Tool colors are not part of a preset, so after switching
   to Dark pick a light ink for text and pens (key `1` selects the first color
@@ -256,7 +286,7 @@ Xournal++ features:
 - Follow links from the background PDF
 - Export to a variety of formats including SVG, PNG and PDF, both from the GUI and command line
 - Different drawing tools (e.g. pen, highlighter) and stroke styles (e.g. solid, dotted)
-- Shape drawing (line, arrow, circle, rectangle, spline)
+- Shape tool for editable shapes (rectangle, diamond, ellipse, line, arrow, double arrow), and spline drawing with the pen
 - Use the set-square and compass tools for measurements or as a guide for drawing straight lines, circular arcs and radii
 - Fill shape functionality
 - Shape resizing and rotation
@@ -590,7 +620,7 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md). If your pull request does not need Xou
 
 ### Drawing and PDF interaction improvements
 
-The existing tool shortcuts and shape-tool selection behavior are unchanged.
+The existing tool shortcuts are unchanged; `R`, `O` and `A` now select the Shape tool.
 Tool colors remain independent: choosing a PDF annotation color does not change
 the Pen color or switch away from Smart Select.
 
@@ -600,7 +630,7 @@ the Pen color or switch away from Smart Select.
 | Select an existing highlight with Smart Select | Use its contextual color swatch to recolor it directly; undo restores the previous color |
 | PDF text-color swatch | Choose the remembered Text-tool color for underlines and strikethroughs |
 | Shift while drawing a rectangle / ellipse | Constrain to a square / circle |
-| Shift while drawing a line / arrow | Constrain to 45-degree increments |
+| Shift while drawing a line / arrow, or while dragging one of its ends | Constrain to 15-degree increments |
 | Alt while drawing a shape | Draw symmetrically from the initial point; Shift + Alt combines both constraints |
 | Ctrl while drawing a shape | Legacy alias for drawing from the center |
 | Hold Space during a shape drag | Reposition the unfinished shape without changing its dimensions |

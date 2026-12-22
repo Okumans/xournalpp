@@ -61,7 +61,9 @@ public:
     /// Returns true iff a PDF element is selected;
     bool hasSelection() const;
 
-    /// Cancel the selection, rerender the page, and hide the toolbox.
+    /// Cancel the selection, rerender the page, and hide the toolbox. Keyboard focus stays where it is.
+    void cancelSelection();
+    /// cancelSelection(), then the canvas takes the keyboard (after the toolbox's own buttons and canvas gestures)
     void userCancelSelection();
 
     /// Track selection style used for unfinalized selections

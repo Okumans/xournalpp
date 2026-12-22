@@ -28,6 +28,11 @@
             <setter object="splitView" property="collapsed">True</setter>
           </object>
         </child>
+        <child>
+          <object class="AdwBreakpoint" id="compactPaletteBreakpoint">
+            <condition>max-width: 600sp</condition>
+          </object>
+        </child>
         <property name="child">
           <object class="AdwToolbarView" id="toolbarView">
             <property name="name">toolbarView</property>
@@ -194,10 +199,42 @@
                                       </object>
                                     </property>
                                     <child type="overlay">
+                                      <!-- The contextual style bar (StyleBar): a compact attached drop-down tab
+                                           centered under the header bar, shown for the active text editor, selection,
+                                           or styled tool, and never without the header bar (toolbar off, presentation). -->
+                                      <object class="GtkRevealer" id="styleBarRevealer">
+                                        <property name="name">styleBarRevealer</property>
+                                        <property name="halign">center</property>
+                                        <property name="valign">start</property>
+                                        <property name="margin-start">0</property>
+                                        <property name="margin-end">0</property>
+                                        <property name="margin-top">0</property>
+                                        <property name="margin-bottom">0</property>
+                                        <property name="transition-type">slide-down</property>
+                                        <property name="transition-duration">180</property>
+                                        <property name="reveal-child">False</property>
+                                        <property name="visible">False</property>
+                                        <style>
+                                          <class name="style-bar"/>
+                                        </style>
+                                        <property name="child">
+                                          <object class="GtkBox" id="styleBarSlot">
+                                            <property name="name">styleBarSlot</property>
+                                            <property name="orientation">horizontal</property>
+                                            <property name="halign">center</property>
+                                            <property name="margin-start">12</property>
+                                            <property name="margin-end">12</property>
+                                            <property name="margin-top">0</property>
+                                            <property name="margin-bottom">10</property>
+                                          </object>
+                                        </property>
+                                      </object>
+                                    </child>
+                                    <child type="overlay">
                                       <!-- toolbarLeft1 floats over the canvas as a compact card -->
                                       <object class="GtkScrolledWindow" id="floatingPalette">
                                         <property name="name">floatingPalette</property>
-                                        <property name="visible" bind-source="tbLeft1" bind-property="visible" bind-flags="sync-create"/>
+                                        <property name="visible">False</property>
                                         <property name="halign">start</property>
                                         <property name="valign">center</property>
                                         <property name="margin-start">10</property>

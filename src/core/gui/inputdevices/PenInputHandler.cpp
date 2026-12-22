@@ -97,6 +97,9 @@ void PenInputHandler::cancelActiveInput() {
             page->onSequenceCancelEvent(deviceId);
         }
         if (auto* view = this->inputContext ? this->inputContext->getView() : nullptr) {
+            if (auto* selection = view->getSelection()) {
+                selection->cancelHandleDrag();
+            }
             view->getCursor()->setMouseDown(false);
             view->getCursor()->setTemporaryHand(view->isSpacePanHeld());
         }
@@ -347,10 +350,7 @@ bool PenInputHandler::isCurrentTapSelection(InputEvent const& event) const {
     const bool fastEnoughTap = event.timestamp - this->lastActionStartTimeStamp < as_unsigned(tapMaxDuration);
     const bool notAnAftershock = event.timestamp - this->lastActionEndTimeStamp > as_unsigned(filterRepetitionTime);
 
-    auto* selection = inputContext->getView()->getSelection();
-    const bool notInSelectionDeleteButton = !selection || !selection->isDeleting();
-
-    return noMovement && fastEnoughTap && notAnAftershock && notInSelectionDeleteButton;
+    return noMovement && fastEnoughTap && notAnAftershock;
 }
 
 auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
@@ -462,7 +462,7 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
         PositionInputData pos = this->getInputDataRelativeToCurrentPage(view, event);
 
         if (xournal->selection->isMoving()) {
-            selection->mouseMove(pos.x, pos.y, pos.isAltDown(), pos.isShiftDown());
+            selection->mouseMove(pos.x, pos.y, pos.isAltDown(), pos.isShiftDown(), pos.isControlDown());
         } else if (!isShiftDown) {
             CursorSelectionType selType = selection->getSelectionTypeForPos(pos.x, pos.y, xournal->view->getZoom());
             xournal->view->getCursor()->setMouseSelectionType(selType);
@@ -583,13 +583,15 @@ auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
     // Holding shift (with selections) also does not imply drawing
     if (toolHandler->supportsTapFilter()) {
         if (inputContext->getSettings()->getStrokeFilterEnabled()) {
-            // Tapping/Clicking in the selection delete button should still delete the selection
-            cancelAction |= (event.state & GDK_SHIFT_MASK) && xournal->selection != nullptr && !selection->isDeleting();
+            cancelAction |= (event.state & GDK_SHIFT_MASK) && xournal->selection != nullptr;
         }
     }
 
     if (cancelAction) {
         // Cancel the sequence and trigger the necessary action
+        if (selection) {
+            selection->cancelHandleDrag();  // a cancelled sequence is not a release: the end goes back
+        }
         XojPageView* pageUnderTap = this->sequenceStartPage ? this->sequenceStartPage : getPageAtCurrentPosition(event);
         if (pageUnderTap) {
             PositionInputData pos = getInputDataRelativeToCurrentPage(pageUnderTap, event);
@@ -604,7 +606,8 @@ auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
     this->lastActionEndTimeStamp = event.timestamp;
 
     if (selection) {
-        selection->mouseUp();
+        selection->mouseUp({(event.state & GDK_SHIFT_MASK) != 0, (event.state & GDK_ALT_MASK) != 0,
+                            (event.state & GDK_CONTROL_MASK) != 0});
     }
 
     // Selections and single-page elements will always work on one page so we need to handle them differently

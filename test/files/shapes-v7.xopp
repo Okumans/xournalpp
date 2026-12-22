@@ -1,0 +1,19 @@
+<?xml version="1.0" standalone="no"?>
+<xournal creator="Xournal++ test" fileversion="7">
+<title>Xournal++ document - shapes fixture</title>
+<page width="595.28" height="841.89">
+<background type="solid" color="#ffffffff" style="plain"/>
+<layer>
+<shape id="00000000000000a1" kind="rectangle" color="#ff0000ff" width="1.41" fill="#00ff0080" corners="round" x="100" y="120" w="80" h="40" angle="0.5"/>
+<shape id="00000000000000a2" kind="diamond" color="#0000ffff" width="2" corners="sharp" x="200" y="220" w="60" h="60" angle="0"/>
+<shape id="00000000000000a3" kind="ellipse" color="#000000ff" width="1.41" corners="round" x="300" y="320" w="70" h="30" angle="0"/>
+<shape id="00000000000000a4" kind="line" color="#000000ff" width="1.41" style="dash" heads="none none"><points>10 10 110 60</points></shape>
+<shape id="00000000000000a5" kind="arrow" color="#000000ff" width="1.41" heads="none arrow"><points>10 10 110 60 150 90</points></shape>
+<shape id="00000000000000a6" kind="arrow" color="#000000ff" width="1.41" heads="arrow arrow"><points>20 20 120 70</points></shape>
+<shape id="00000000000000a7" kind="rectangle" color="#000000ff" width="1.41" corners="round" x="100" y="300" w="120" h="60" angle="0.3"><label font="Sans" size="14" color="#0000ffff" styles="0-5:U2FucyBCb2xk:14">alpha beta</label></shape>
+<shape id="00000000000000a8" kind="arrow" color="#000000ff" width="1.41" heads="none arrow"><label font="Sans" size="12" color="#000000ff" align="left">to the right</label><points>20 400 220 400</points></shape>
+<shape id="00000000000000a9" kind="arrow" color="#000000ff" width="1.41" heads="none arrow" start="00000000000000a1" end="00000000000000a2"><points>0 0 1 1</points></shape>
+<shape id="00000000000000aa" kind="line" color="#000000ff" width="1.41" heads="none none" start="00000000000000ff" end="00000000000000a3"><points>400 400 500 500</points></shape>
+</layer>
+</page>
+</xournal>

@@ -116,6 +116,10 @@ void setToggleButtonUnreleasable(GtkToggleButton* btn) {
     }
 }
 
+void setAccessibleLabel(GtkWidget* widget, const char* label) {
+    gtk_accessible_update_property(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
+}
+
 void setWidgetFollowActionEnabled(GtkWidget* w, GAction* a) {
     g_signal_connect_object(a, "notify::enabled", G_CALLBACK(+[](GObject* a, GParamSpec*, gpointer w) {
                                 bool b = g_action_get_enabled(G_ACTION(a));

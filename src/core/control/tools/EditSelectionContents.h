@@ -12,6 +12,7 @@
 #pragma once
 
 #include <memory>   // for unique_ptr
+#include <string>   // for string
 #include <utility>  // for pair
 #include <vector>   // for vector
 
@@ -22,6 +23,8 @@
 #include "model/ElementContainer.h"          // for ElementContainer
 #include "model/ElementInsertionPosition.h"  // for InsertionOrder
 #include "model/PageRef.h"                   // for PageRef
+#include "model/Text.h"                      // for Text::InlineAttribute
+#include "model/TextAlignment.h"             // for TextAlignment
 #include "undo/UndoAction.h"                 // for UndoAction (ptr only)
 #include "util/Color.h"                      // for Color
 #include "util/PointerContainerView.h"       // for PointerContainerView
@@ -30,6 +33,7 @@
 #include "util/serializing/Serializable.h"   // for Serializable
 
 #include "CursorSelectionType.h"  // for CursorSelectionType
+#include "SelectionTransform.h"   // for SelectionTransform
 
 class UndoRedoHandler;
 class Layer;
@@ -41,6 +45,12 @@ class ObjectInputStream;
 class ObjectOutputStream;
 class XojFont;
 
+
+namespace xoj::stylebar {
+struct StyleEdit;
+struct StyleApplyContext;
+}  // namespace xoj::stylebar
+
 class EditSelectionContents: public ElementContainer, public Serializable {
 public:
     EditSelectionContents(xoj::util::Rectangle<double> bounds, xoj::util::Rectangle<double> snappedBounds,
@@ -49,7 +59,7 @@ public:
 
 public:
     /**
-     * Sets the line style for all strokes, returns an undo action
+     * Sets the line style for all strokes and shapes, returns an undo action (a single one for strokes and shapes)
      * (or nullptr if nothing is done)
      */
     UndoActionPtr setLineStyle(LineStyle style);
@@ -58,7 +68,8 @@ public:
      * Sets the tool size for pen or eraser, returns an undo action
      * (or nullptr if nothing is done)
      */
-    UndoActionPtr setSize(double thicknessPen, double thicknessHighlighter, double thicknessEraser);
+    UndoActionPtr setSize(double thicknessPen, double thicknessHighlighter, double thicknessEraser,
+                          double thicknessShape);
 
     /**
      * Set the color of all elements, return an undo action
@@ -82,7 +93,27 @@ public:
      * Fills the stroke, return an undo action
      * (Or nullptr if nothing done, e.g. because there is only an image)
      */
-    UndoActionPtr setFill(int alphaPen, int alphaHighligther);
+    UndoActionPtr setFill(int alphaPen, int alphaHighligther, int alphaShape);
+
+    /**
+     * Applies a change of the style bar to every element it concerns (shapes, strokes, text boxes: see the fields of
+     * StyleEdit), and returns one undo action for all of them (nullptr if nothing changed). The order change is not
+     * handled here, see EditSelection::rearrangeInsertionOrder. The frame of the selection is NOT resized.
+     */
+    UndoActionPtr applyStyleEdit(const xoj::stylebar::StyleEdit& edit, const xoj::stylebar::StyleApplyContext& ctx);
+
+    /**
+     * Whole-box formatting of the text boxes of the selection (the other elements are untouched): one undo action for
+     * all the boxes, nullptr if there is no text box or nothing changes. Superscript and subscript exclude each other.
+     */
+    UndoActionPtr applyTextStyleEdit(const xoj::stylebar::StyleEdit& edit);
+    UndoActionPtr setTextAlignment(TextAlignment::Value alignment);
+    UndoActionPtr setTextJustify(bool justify);
+    UndoActionPtr setTextBold(bool bold);
+    UndoActionPtr setTextItalic(bool italic);
+    UndoActionPtr setTextInlineAttribute(Text::InlineAttribute attribute, bool enabled);
+    UndoActionPtr setTextFontFamily(const std::string& family);
+    UndoActionPtr setTextFontSize(double size);
 
 public:
     /**
@@ -118,13 +149,31 @@ public:
     /**
      * paints the selection
      */
-    void paint(cairo_t* cr, double x, double y, double rotation, double width, double height, double zoom);
+    void paint(cairo_t* cr, double x, double y, double rotation, double width, double height, double zoom,
+               bool isResizing = false);
     void invalidateRenderBuffer();
     bool hasPendingRescale() const { return static_cast<bool>(this->rescaleId); }
 
+    /// Maximum number of elements for live vector preview (re-wrapping shape labels) during a resize drag.
+    /// Above this limit the stretched bitmap is painted instead.
+    static constexpr std::size_t PREVIEW_VECTOR_LIMIT = 256;
+
+    /// Returns the affine transform that makeMoveEffective() / applyTransform() apply to every element.
+    auto transformFor(const xoj::util::Rectangle<double>& bounds, const xoj::util::Rectangle<double>& snappedBounds,
+                      double rotation) const -> SelectionTransform;
+
     /// Applies the transformation to the selected elements, empties the selection and return the modified elements
     InsertionOrder makeMoveEffective(const xoj::util::Rectangle<double>& bounds,
-                                     const xoj::util::Rectangle<double>& snappedBounds);
+                                     const xoj::util::Rectangle<double>& snappedBounds, double rotation);
+
+    /// Applies the pending transformation to the elements, which stay in the selection. Follow it with resetFrame():
+    /// until then the contents still describe the transformation as pending.
+    void applyTransform(const xoj::util::Rectangle<double>& bounds, const xoj::util::Rectangle<double>& snappedBounds,
+                        double rotation);
+
+    /// Makes `bounds` and `snappedBounds` the frame the elements are at now: nothing pending any more, no rotation.
+    /// Records nothing in the undo history.
+    void resetFrame(const xoj::util::Rectangle<double>& bounds, const xoj::util::Rectangle<double>& snappedBounds);
 
     void updateContent(xoj::util::Rectangle<double> bounds, xoj::util::Rectangle<double> snappedBounds, double rotation,
                        Layer* layer, const PageRef& targetPage, UndoRedoHandler* undo, CursorSelectionType type);
@@ -135,6 +184,12 @@ private:
      * it will be recreated when the selection is painted next time
      */
     void deleteViewBuffer();
+
+    /// Paints clones transformed to the current selection frame (unrotated; caller applies rotation).
+    void paintTransformedClones(cairo_t* cr, double x, double y, double fx, double fy, double zoom) const;
+
+    /// Drops the view buffer and repaints the selection (when there is a view)
+    void repaintAfterChange();
 
     /**
      * Callback to redrawing the buffer asynchrony
@@ -183,11 +238,14 @@ private:
     double rotation = 0;
     double lastRotation = 0;  // for undoing multiple rotations during one selection edit.
 
+    /// relativeX / relativeY before the first paint
+    static constexpr double UNSET_RELATIVE = -9999999999;
+
     /**
      * The offset to the original selection
      */
-    double relativeX = -9999999999;
-    double relativeY = -9999999999;
+    double relativeX = UNSET_RELATIVE;
+    double relativeY = UNSET_RELATIVE;
 
     /**
      * The setting for whether line width is restored after resizing operation (checked at creation time)

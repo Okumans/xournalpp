@@ -13,18 +13,22 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "model/ShapeTypes.h"
 #include "util/Color.h"
+#include "util/Point.h"
 #include "util/Size.h"
 
 #include "filesystem.h"
 
 class LineStyle;
 class PageType;
+class Shape;
 class Point;
 class StrokeCapStyle;
 class StrokeTool;
@@ -56,20 +60,32 @@ public:
                            const LineStyle& lineStyle, fs::path filename, size_t timestamp) = 0;
     virtual void setStrokePoints(std::vector<Point> pointVector, bool hasPressure) = 0;
     virtual void finalizeStroke() = 0;
+    /// The shape is fully built except for the points of a linear shape (see setShapePoints())
+    virtual void addShape(std::unique_ptr<Shape> shape, fs::path filename, size_t timestamp) = 0;
+    virtual void setShapePoints(std::vector<xoj::util::Point<double>> pts) = 0;
+    /// The label of the current shape (if any), in any order relative to the points. It is attached to the shape in
+    /// finalizeShape(), once the geometry is complete. The alignment defaults to centred.
+    virtual void addShapeLabel(std::string font, double size, Color color, std::optional<TextAlignment> align,
+                               std::string styles) = 0;
+    virtual void setShapeLabelContents(std::string contents) = 0;
+    virtual void finalizeShape() = 0;
     virtual void addText(std::string font, double size, xoj::util::Matrix matrix, Color color,
                          std::optional<double> wrap, std::optional<TextAlignment> align, bool justify,
-                         std::string styles, fs::path filename, size_t timestamp) = 0;
+                         std::string styles, fs::path filename, size_t timestamp, ShapeId id = 0) = 0;
     virtual void setTextContents(std::string contents) = 0;
     virtual void finalizeText() = 0;
     virtual void addImageLegacy(double left, double top, double right, double bottom,
-                                std::optional<xoj::util::Size<double>> size) = 0;
-    virtual void addImage(xoj::util::Matrix matrix, std::optional<xoj::util::Size<double>> size = std::nullopt) = 0;
+                                std::optional<xoj::util::Size<double>> size, ShapeId id = 0) = 0;
+    virtual void addImage(xoj::util::Matrix matrix, std::optional<xoj::util::Size<double>> size = std::nullopt,
+                          ShapeId id = 0) = 0;
     virtual void setImageData(std::string data) = 0;
     virtual void setImageAttachment(const fs::path& filename) = 0;
     virtual void finalizeImage() = 0;
     virtual void addTexImageLegacy(double left, double top, double right, double bottom, std::string text,
-                                   std::optional<xoj::util::Size<double>> size) = 0;
-    virtual void addTexImage(xoj::util::Matrix matrix, std::string text) = 0;
+                                   std::optional<xoj::util::Size<double>> size, Color color = Colors::black,
+                                   ShapeId id = 0) = 0;
+    virtual void addTexImage(xoj::util::Matrix matrix, std::string text, Color color = Colors::black,
+                             ShapeId id = 0) = 0;
     virtual void setTexImageData(std::string data) = 0;
     virtual void setTexImageAttachment(const fs::path& filename) = 0;
     virtual void finalizeTexImage() = 0;

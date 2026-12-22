@@ -13,12 +13,14 @@
 
 #include <memory>  // for unique_ptr
 #include <optional>
-#include <string>  // for string
-#include <vector>  // for vector
+#include <string>         // for string
+#include <unordered_set>  // for unordered_set
+#include <vector>         // for vector
 
 #include "control/xml/XmlNode.h"    // for XmlNode
 #include "model/BackgroundImage.h"  // for BackgroundImage
 #include "model/PageRef.h"          // for PageRef
+#include "model/ShapeTypes.h"       // for ShapeId
 #include "util/Color.h"             // for Color
 
 #include "filesystem.h"  // for path
@@ -31,7 +33,9 @@ class Document;
 class Image;
 class Layer;
 class OutputStream;
+class Shape;
 class Stroke;
+class Text;
 
 class SaveHandler {
 public:
@@ -55,12 +59,19 @@ public:
     const std::string& getErrorMessage();
 
 protected:
+    /// The value of the fileversion attribute written by writeHeader()
+    virtual int fileFormatVersion() const;
+
     static std::string getColorStr(Color c, unsigned char alpha = 0xff);
 
     virtual void visitPage(XmlNode* root, ConstPageRef p, const Document* doc, int id, const fs::path& target);
     virtual void visitLayer(XmlNode* page, const Layer* l);
     virtual void visitImage(XmlImageNode* image, const Image* i);
+    virtual void visitShape(XmlNode* layer, const Shape* s);
+    /// For formats without shape support: writes the shape as plain strokes (via visitStroke)
+    void visitShapeAsStrokes(XmlNode* layer, const Shape* s);
     virtual void visitStroke(XmlPointNode* stroke, const Stroke* s);
+    void visitText(XmlNode* layer, const Text* t);
 
     /**
      * Export the fill attributes
@@ -78,6 +89,11 @@ protected:
     int attachBgId;
 
     std::string errorMessage;
+
+    /// Ids of the bindable elements (closed shapes, non-empty Text) of the layer being written
+    std::unordered_set<ShapeId> layerShapeTargets;
+    /// Ids referenced by linear shapes' start/end bindings on this layer (only referenced <text> emit id=)
+    std::unordered_set<ShapeId> referencedTargets;
 
     struct ImageInfo {
         BackgroundImage image;  ///< This is a wrapped shared pointer

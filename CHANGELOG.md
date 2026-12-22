@@ -21,10 +21,122 @@ Changes of the Okumans/xournalpp fork:
   link highlight, page border) come from one role table and follow the system
   accent; the Dark preset darkens it 20% and uses `#333333` pages (#163)
 * Redesigned edit-selection controls: rounded resize handles, a rotate handle
-  on a stem, a delete button pinned to the corner, constant size at any zoom
-  (#164); they use the cursor theme's resize, grab and pointer cursors (#165)
+  on a stem, constant size at any zoom (#164); they use the cursor theme's
+  resize, grab and pointer cursors (#165)
 * Fix faint grid lines between page render tiles (#162), and tile lines plus
   blurry pages on HiDPI and fractional-scale displays (#166)
+* Added a Shape tool that creates live shapes: rectangle, diamond, ellipse,
+  line, arrow and double arrow. A shape stays an editable object after it is
+  drawn and works with selection, styling, clipboard, undo and the eraser
+* Added a Shape button to the toolbar with a dropdown to choose the shape kind.
+  The toolbar items `SHAPE`, `SHAPE_RECTANGLE`, `SHAPE_DIAMOND`,
+  `SHAPE_ELLIPSE`, `SHAPE_LINE`, `SHAPE_ARROW` and `SHAPE_DOUBLE_ARROW` are new
+* Breaking: shapes are saved as `<shape>` elements and the file format version
+  is now 7. Older Xournal++ versions can open such a file after an "Open
+  anyways?" prompt, but they drop every shape, and saving the file there deletes
+  the shapes for good. To share a file with older versions, use File > Export
+  as... > "Xournal++ legacy (shapes as strokes)"
+* Added "Xournal++ legacy (shapes as strokes)" to Export as..., which writes a
+  format version 6 `.xopp` file with every shape flattened to a stroke
+* Added a style row under the header bar for selected shapes and the Shape
+  tool: stroke, fill, width, line style, corners, arrow heads, opacity and
+  order. In a narrow window the groups that do not fit move into a "⋯" menu.
+  The page keeps its place on screen when the row appears or disappears
+* The legacy export keeps a shape's opacity only for its fill: the fill's alpha
+  takes it, and the outline is drawn opaque
+* Shapes can carry a text label. With a select tool, double-click a shape (on
+  its outline, or in the empty inside of a hollow one) and type; a click on the
+  label's text selects the shape. `Esc`, a click outside or a tool change ends
+  the edit, and an empty text removes the label. The label is centred by
+  default, a box that is too small grows to fit it, and one undo step restores
+  both the text and the box. The line of an arrow or line is cut around its
+  label. A label is saved in the `<shape>` element (a `<label>` child), and
+  search finds words in labels. The legacy export and `.xoj` export write a
+  label as a plain text box at its position: upright for a rotated shape
+  (format version 6 has no text rotation), and without the cut in the line of
+  an arrow or line
+* The style row has a Text group for labelled shapes: the label size (a menu of
+  the common font sizes) and the colour for every shape, and the alignment for
+  closed shapes. The label colour is independent of the stroke colour, and one
+  undo step covers all selected shapes. While a label is being typed the group
+  is hidden
+* The stroke width buttons of the header are now one button that opens the five
+  sizes in a popover, and the Width group of the style row shows the same five
+  circles. The fill menu has "None" as its first swatch
+* Shapes are easier to click: their outline takes clicks within 6 screen pixels
+  of the stroke, at any zoom. The empty inside of a hollow shape stays
+  click-through, so it still selects what is behind it
+* The eraser deletes a whole shape instead of cutting it into strokes
+* Fixed: typing in a centred text box could leave stale edges of its frame on
+  the page (the repainted area missed the box's full width)
+* Breaking: the pen and highlighter no longer have the rectangle, ellipse,
+  arrow, double arrow and ruler drawing modes. Use the Shape tool instead.
+  Coordinate system, spline and the shape recognizer stay on the pen
+* The shortcuts for rectangle, ellipse and arrow (`R`, `O`, `A`) and the actions
+  `TOOL_DRAW_RECTANGLE`, `TOOL_DRAW_ELLIPSE`, `TOOL_DRAW_ARROW`,
+  `TOOL_DRAW_DOUBLE_ARROW` and `TOOL_DRAW_LINE` now select the Shape tool with
+  that kind. The older toolbar items `DRAW_RECTANGLE`, `DRAW_ELLIPSE`,
+  `DRAW_ARROW`, `DRAW_DOUBLE_ARROW` and `RULER` are mapped to the matching Shape
+  items. A custom `toolbar.ini` layout from before the Shape tool gets a `SHAPE`
+  item in front of `DRAW`; add `toolbarVersion=2` to a layout to keep it as it
+  is. Settings that had the pen or highlighter in one of the removed modes are
+  reset to the default pen mode
+* Removed the red delete (x) button around a selection. Delete a selection
+  with the `Delete` key, the Edit menu or the command palette (`Ctrl+K`)
+* Selected lines, arrows and double arrows show endpoint dots instead of the
+  selection box frame. Dragging a dot moves that end with undo (`Shift` snaps
+  the angle in 15° steps), and pressing inside the bounding box off the line
+  falls through to the page
+* Lines and arrows bind to closed shapes on the same layer both while drawing
+  and while dragging an endpoint. Hovering with a linear shape tool highlights
+  the bindable target outline, dropping inside or near a shape binds the end
+  with an accent highlight, and holding `Ctrl` suppresses binding. Bound ends
+  follow their target live during moves, resizes, rotations, label growth and
+  undo/redo. Moving a linear shape alone unbinds its outside ends; deleting a
+  target leaves the end in place and keeps the binding dormant (restored on
+  undo, dropped on save or copy)
+* Resizing a labelled shape stops where the label still fits, and labels
+  re-wrap live during the resize drag (vector preview up to 256 elements)
+* Shapes with opacity 0 are no longer clickable or bindable (lasso and box
+  select still pick them)
+* Fixed double-clicking to edit a shape label on a scaled or rotated
+  selection that has not been finalised yet
+* Lines and arrows support curved Catmull-Rom paths (default `Curved`) with
+  native Bézier rendering and an optional `path="sharp"|"curved"` attribute in
+  file format version 7
+* Selected lines and arrows show midpoint insertion handles (hidden on segments
+  shorter than 28 screen pixels). Dragging a midpoint adds a bend point, and
+  dragging a bend point reshapes the path while re-aiming any bound ends live
+* Remove a bend point on a selected line or arrow by double-clicking it or
+  pressing `Delete` while hovering over it (undoable)
+* Linear shapes with three or more points can bind both ends to the same target
+  shape to form a loop; collapsing a self-bound three-point shape back to two
+  points automatically unbinds `End` (restored together on undo)
+* The style row adds a Path group (`Sharp` / `Curved`) before `Heads` for
+  linear shapes in both Tool and Selection mode. In Tool mode, plain `Line`
+  shows `Path` without `Heads`
+* Legacy `.xopp` export now cuts linear shape strokes around their label (arrow
+  heads remain unclipped)
+* Generalized the contextual style bar into a borderless, animated overlay tab
+  under the header bar covering Pen, Highlighter (including drawing modes),
+  Eraser, Text, LaTeX, Shapes, and selected strokes/text/LaTeX. Multi-button
+  groups use recessed segmented pill trays with wider inter-group spacing,
+  redesigned color/fill/opacity popovers (symmetrical swatch grids, balanced
+  `No Fill` / `Custom…` actions, a native `Fill stroke` switch row, and stacked
+  circular-thumb opacity sliders), and redundant pen/eraser dropdown arrows were
+  removed from the top bar
+* Added polymorphic hover highlights (`HoverHighlight`), perimeter anchors with
+  border-band snapping (`16 px` snap / `24 px` hysteresis), and extended arrow
+  and line binding to Text boxes, LaTeX objects (`TexImage`), and Images (with
+  optional XML `id`, `start-anchor` and `end-anchor` attributes)
+* Added live LaTeX (`TexImage`) recoloring via the contextual style bar and
+  floating color palette, with single-step undo and persisted
+  `<teximage color="...">`
+* Added a contrast-ring dot cursor on mouse hover for the Pen and Highlighter
+  tools
+* Fixed resized selected shapes stretching a stale raster preview after mouse
+  release (now baked from transformed vector clones) and clamped horizontal
+  label-box shrinking before unbreakable words overflow the border
 
 ## 1.3.8
 

@@ -118,7 +118,9 @@ static const std::map<std::string_view, std::pair<Action, ToolSize>> TOOL_SIZE_M
 static const std::map<std::string_view, Action> BOOLEAN_ACTION_MAP = {
         {"ACTION_SETSQUARE"sv, Action::SETSQUARE},
         {"ACTION_COMPASS"sv, Action::COMPASS},
+        // The shape actions select the Shape tool with that kind (enabled=false does nothing)
         {"ACTION_TOOL_DRAW_RECT"sv, Action::TOOL_DRAW_RECTANGLE},
+        {"ACTION_TOOL_DRAW_DIAMOND"sv, Action::TOOL_DRAW_DIAMOND},
         {"ACTION_TOOL_DRAW_ELLIPSE"sv, Action::TOOL_DRAW_ELLIPSE},
         {"ACTION_TOOL_DRAW_ARROW"sv, Action::TOOL_DRAW_ARROW},
         {"ACTION_TOOL_DRAW_DOUBLE_ARROW"sv, Action::TOOL_DRAW_DOUBLE_ARROW},

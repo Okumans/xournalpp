@@ -1,17 +1,20 @@
 #include "model/Element.h"   // for Element, ELEMENT_IMAGE, ELEMENT_STROKE
 #include "model/Image.h"     // for Image
 #include "model/Link.h"      // for Link
+#include "model/Shape.h"     // for Shape
 #include "model/Stroke.h"    // for Stroke
 #include "model/TexImage.h"  // for TexImage
 #include "model/Text.h"      // for Text
 #include "util/Assert.h"     // for xoj_assert
 
-#include "ImageView.h"     // for ImageView
-#include "LinkView.h"      // for LinkView
-#include "StrokeView.h"    // for StrokeView
-#include "TexImageView.h"  // for TexImageView
-#include "TextView.h"      // for TextView
-#include "View.h"          // for ElementView, view
+#include "HoverHighlight.h"  // for BoxHoverHighlight, HoverHighlight
+#include "ImageView.h"       // for ImageView
+#include "LinkView.h"        // for LinkView
+#include "ShapeView.h"       // for ShapeView
+#include "StrokeView.h"      // for StrokeView
+#include "TexImageView.h"    // for TexImageView
+#include "TextView.h"        // for TextView
+#include "View.h"            // for ElementView, view
 
 using namespace xoj::view;
 
@@ -35,8 +38,21 @@ void ElementView::drawElement(const Element* e, const Context& ctx) {
         case ELEMENT_LINK:
             LinkView(static_cast<const Link*>(e)).draw(ctx);
             break;
+        case ELEMENT_SHAPE:
+            ShapeView(static_cast<const Shape*>(e)).draw(ctx);
+            break;
         default:
             xoj_assert_message(false, "ElementView::drawElement: Unknown element type!");
             break;
     }
+}
+
+std::unique_ptr<HoverHighlight> ElementView::createHoverHighlight(const Element* e) {
+    if (!e) {
+        return nullptr;
+    }
+    if (e->getType() == ELEMENT_SHAPE) {
+        return ShapeView::createHoverHighlight(*static_cast<const Shape*>(e));
+    }
+    return std::make_unique<BoxHoverHighlight>(e->getSelectionBounds());
 }

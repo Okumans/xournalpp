@@ -23,6 +23,7 @@
 #include "model/Element.h"
 #include "model/Layer.h"                                    // for Layer
 #include "model/LineStyle.h"                                // for LineStyle
+#include "model/Shape.h"                                    // for Shape
 #include "model/Stroke.h"                                   // for Stroke, STROKE_...
 #include "model/XojPage.h"                                  // for XojPage
 #include "undo/InsertUndoAction.h"                          // for InsertUndoAction
@@ -319,6 +320,14 @@ void StrokeHandler::strokeRecognizerDetected(std::unique_ptr<Stroke> recognized,
         recognized->scale(topLeftSnapped.x, topLeftSnapped.y, fx, fy, 0, false);
     }
 
+    // The pen's rectangles, circles and lines become live shapes; the highlighter keeps strokes
+    if (control->getToolHandler()->getToolType() == TOOL_PEN) {
+        if (auto shape = xoj::shape::fromRecognizedStroke(shapeRecognizer->lastKind(), *recognized)) {
+            insertRecognizedShape(std::move(shape), layer);
+            return;
+        }
+    }
+
     auto recognizedPtr = recognized.get();
     straightLineConstraint->endpoint = recognizedPtr->getPointVector().back();
     straightLineConstraint->endpointLayer = layer;
@@ -342,6 +351,27 @@ void StrokeHandler::strokeRecognizerDetected(std::unique_ptr<Stroke> recognized,
     // gets displayed instead of the old one).
     this->viewPool->dispatchAndClear(xoj::view::StrokeToolView::FINALIZATION_REQUEST, range);
     page->fireElementChanged(recognizedPtr);
+}
+
+void StrokeHandler::insertRecognizedShape(std::unique_ptr<Shape> shape, Layer* layer) {
+    // Shift+click connects to strokes only
+    straightLineConstraint->endpoint.reset();
+    straightLineConstraint->endpointStroke = nullptr;
+
+    auto* shapePtr = shape.get();
+    const Range range = Range(shapePtr->getBoundingBox()).unite(Range(stroke->getBoundingBox()));
+    this->stroke.reset();
+
+    Document* doc = control->getDocument();
+    doc->lock();
+    layer->addElement(std::move(shape));
+    doc->unlock();
+
+    control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, shapePtr));
+
+    // Drop the hand-drawn stroke from the overlay without blitting it; the shape is rendered with the page
+    this->viewPool->dispatchAndClear(xoj::view::StrokeToolView::CANCELLATION_REQUEST, range);
+    page->fireElementChanged(shapePtr);
 }
 
 void StrokeHandler::onButtonPressEvent(const PositionInputData& pos, double zoom) {

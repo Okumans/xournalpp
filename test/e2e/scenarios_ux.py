@@ -105,6 +105,7 @@ def palette_escape(t: T) -> None:
 @scenario("ux.shortcut_sheet", "ux")
 def shortcut_sheet(t: T) -> None:
     t.start()
+    t.tool("select")
     before = t.settle()
     t.combo("ctrl+question")
     ok = t.wait_for(lambda: popover_open(t, before, 40000), 4, what="shortcut sheet")
@@ -298,6 +299,7 @@ def shortcut_sheet_fits(t: T) -> None:
 
     cage always maximizes to 1280x720, so this cannot shrink the window; the size cap is in ShortcutSheet::open()."""
     t.launch(t.fixture())
+    t.tool("select")
     before = t.settle(timeout=6)
     t.combo("ctrl+question")
     ok = t.wait_for(lambda: changed(before, t.frame(), (0, 120, 1280, 720)) > 40000, 4, what="sheet")

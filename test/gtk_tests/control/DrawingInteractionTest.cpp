@@ -1,6 +1,8 @@
 #include <cmath>
 #include <iostream>
 #include <memory>
+#include <mutex>
+#include <numbers>
 #include <utility>
 #include <vector>
 
@@ -14,16 +16,16 @@
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
+#include "control/UndoRedoController.h"
 #include "control/actions/ActionDatabase.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/Settings.h"
-#include "control/tools/ArrowHandler.h"
+#include "control/stylebar/StyleBarController.h"
+#include "control/stylebar/StyleBarModel.h"
 #include "control/tools/EditSelection.h"
-#include "control/tools/EllipseHandler.h"
 #include "control/tools/PdfElemSelection.h"
-#include "control/tools/RectangleHandler.h"
-#include "control/tools/RulerHandler.h"
+#include "control/tools/ShapeToolHandler.h"
 #include "control/tools/StrokeHandler.h"
 #include "control/tools/TextEditor.h"
 #include "control/zoom/ZoomControl.h"
@@ -37,9 +39,12 @@
 #include "gui/inputdevices/MouseInputHandler.h"
 #include "gui/inputdevices/PositionInputData.h"
 #include "gui/scroll/ScrollHandling.h"
+#include "gui/stylebar/StyleBar.h"
 #include "gui/toolbarMenubar/model/ColorPalette.h"
 #include "gui/widgets/XournalWidget.h"
 #include "model/Document.h"
+#include "model/Shape.h"
+#include "model/ShapeBinding.h"
 #include "model/Stroke.h"
 #include "model/Text.h"
 #include "model/XojPage.h"
@@ -91,6 +96,7 @@ protected:
         control->selectTool(TOOL_PEN);
         window->show(nullptr);
         while (g_main_context_iteration(nullptr, false)) {}
+        control->getZoomControl()->setZoomFitMode(false);
         control->getZoomControl()->setZoom(1.0);
         control->getScheduler()->start();
     }
@@ -122,6 +128,14 @@ protected:
     }
 
     KeyEvent key(guint keyval, GdkModifierType state = GdkModifierType(0)) { return {keyval, state, nullptr}; }
+
+    ShapeToolHandler shapeTool(ShapeToolKind kind) {
+        control->selectTool(TOOL_SHAPE);
+        control->getToolHandler()->setShapeKind(kind);
+        return ShapeToolHandler(control.get(), page);
+    }
+
+    static const xoj::shape::Frame& frame(const ShapeToolHandler& h) { return h.getPreview()->getFrame(); }
 
     GladeSearchpath paths;
     GtkApplication* app = nullptr;
@@ -391,87 +405,339 @@ TEST_F(DrawingInteractionTest, smartSelectShiftRectangleStillAddsToTheExistingSe
 }
 
 TEST_F(DrawingInteractionTest, rectangleModifiersChangeTheLivePreview) {
-    RectangleHandler shape(control.get(), page);
+    auto shape = shapeTool(ShapeToolKind::Rectangle);
     shape.onButtonPressEvent(pos(100, 100), 1);
     shape.onMotionNotifyEvent(pos(140, 120), 1);
-    EXPECT_DOUBLE_EQ(shape.getShape()[2].x, 140);
-    EXPECT_DOUBLE_EQ(shape.getShape()[2].y, 120);
+    ASSERT_NE(shape.getPreview(), nullptr);
+    EXPECT_DOUBLE_EQ(frame(shape).centre.x, 120);
+    EXPECT_DOUBLE_EQ(frame(shape).height, 20);
     shape.onKeyPressEvent(key(GDK_KEY_Shift_L));
-    EXPECT_DOUBLE_EQ(shape.getShape()[2].y, 140);
+    EXPECT_DOUBLE_EQ(frame(shape).height, 40);
     shape.onKeyPressEvent(key(GDK_KEY_Alt_L, GDK_SHIFT_MASK));
-    EXPECT_DOUBLE_EQ(shape.getShape().front().x, 60);
-    EXPECT_DOUBLE_EQ(shape.getShape().front().y, 60);
+    EXPECT_DOUBLE_EQ(frame(shape).centre.x, 100);
+    EXPECT_DOUBLE_EQ(frame(shape).centre.y, 100);
+    EXPECT_DOUBLE_EQ(frame(shape).width, 80);
     shape.onKeyReleaseEvent(key(GDK_KEY_Shift_L, GdkModifierType(GDK_SHIFT_MASK | GDK_ALT_MASK)));
-    EXPECT_DOUBLE_EQ(shape.getShape().front().y, 80);
+    EXPECT_DOUBLE_EQ(frame(shape).height, 40);
+    EXPECT_DOUBLE_EQ(frame(shape).width, 80);
     shape.onSequenceCancelEvent();
 }
 
 TEST_F(DrawingInteractionTest, centeredCircleFitsItsDragBox) {
-    EllipseHandler shape(control.get(), page);
+    auto shape = shapeTool(ShapeToolKind::Ellipse);
     shape.onButtonPressEvent(pos(100, 100), 1);
     shape.onMotionNotifyEvent(pos(140, 120, GdkModifierType(GDK_SHIFT_MASK | GDK_ALT_MASK)), 1);
-    const auto& points = shape.getShape();
-    EXPECT_DOUBLE_EQ(points.front().x, 140);
-    EXPECT_DOUBLE_EQ(points.front().y, 100);
-    auto ymin = points.front().y, ymax = ymin;
-    for (const auto& p: points) {
-        ymin = std::min(ymin, p.y);
-        ymax = std::max(ymax, p.y);
-    }
-    EXPECT_DOUBLE_EQ(ymin, 60);
-    EXPECT_DOUBLE_EQ(ymax, 140);
+    ASSERT_NE(shape.getPreview(), nullptr);
+    EXPECT_EQ(shape.getPreview()->getKind(), ShapeKind::Ellipse);
+    EXPECT_DOUBLE_EQ(frame(shape).centre.x, 100);
+    EXPECT_DOUBLE_EQ(frame(shape).centre.y, 100);
+    EXPECT_DOUBLE_EQ(frame(shape).width, 80);
+    EXPECT_DOUBLE_EQ(frame(shape).height, 80);
     shape.onSequenceCancelEvent();
 }
 
-TEST_F(DrawingInteractionTest, linesSnapToDiagonalAndSupportCenteredDrawing) {
-    RulerHandler shape(control.get(), page);
+TEST_F(DrawingInteractionTest, linesSnapTo15DegreesAndSupportCenteredDrawing) {
+    auto shape = shapeTool(ShapeToolKind::Line);
     shape.onButtonPressEvent(pos(100, 100), 1);
     shape.onMotionNotifyEvent(pos(140, 130, GdkModifierType(GDK_SHIFT_MASK | GDK_ALT_MASK)), 1);
-    const auto& points = shape.getShape();
-    EXPECT_NEAR(points[1].x - 100, points[1].y - 100, 1e-8);
+    ASSERT_NE(shape.getPreview(), nullptr);
+    const auto& points = shape.getPreview()->getPoints();
+    ASSERT_EQ(points.size(), 2U);
+    // 36.9 degrees from the press: the nearest multiple of 15 is 30, at the pointer's distance
+    EXPECT_NEAR(std::atan2(points[1].y - 100, points[1].x - 100), std::numbers::pi / 6, 1e-8);
+    EXPECT_NEAR(std::hypot(points[1].x - 100, points[1].y - 100), 50, 1e-8);
     EXPECT_NEAR((points[0].x + points[1].x) / 2, 100, 1e-8);
     EXPECT_NEAR((points[0].y + points[1].y) / 2, 100, 1e-8);
     shape.onSequenceCancelEvent();
 }
 
 TEST_F(DrawingInteractionTest, spaceMovesTheUnfinishedRectangleWithoutResizing) {
-    RectangleHandler shape(control.get(), page);
+    auto shape = shapeTool(ShapeToolKind::Rectangle);
     shape.onButtonPressEvent(pos(100, 100), 1);
     shape.onMotionNotifyEvent(pos(140, 120), 1);
     ASSERT_TRUE(shape.onKeyPressEvent(key(GDK_KEY_space)));
     shape.onMotionNotifyEvent(pos(150, 135), 1);
-    EXPECT_DOUBLE_EQ(shape.getShape().front().x, 110);
-    EXPECT_DOUBLE_EQ(shape.getShape().front().y, 115);
-    EXPECT_DOUBLE_EQ(shape.getShape()[2].x, 150);
-    EXPECT_DOUBLE_EQ(shape.getShape()[2].y, 135);
+    EXPECT_DOUBLE_EQ(frame(shape).centre.x, 130);
+    EXPECT_DOUBLE_EQ(frame(shape).centre.y, 125);
+    EXPECT_DOUBLE_EQ(frame(shape).width, 40);
+    EXPECT_DOUBLE_EQ(frame(shape).height, 20);
     shape.onKeyReleaseEvent(key(GDK_KEY_space));
     shape.onMotionNotifyEvent(pos(160, 145), 1);
-    EXPECT_DOUBLE_EQ(shape.getShape().front().x, 110);
-    EXPECT_DOUBLE_EQ(shape.getShape()[2].x, 160);
+    EXPECT_DOUBLE_EQ(frame(shape).width, 50);
+    EXPECT_DOUBLE_EQ(frame(shape).height, 30);
     shape.onSequenceCancelEvent();
 }
 
 TEST_F(DrawingInteractionTest, escapeCancelsWithoutAnUndoEntryEvenAfterPointerRelease) {
-    RectangleHandler shape(control.get(), page);
+    auto shape = shapeTool(ShapeToolKind::Rectangle);
     shape.onButtonPressEvent(pos(100, 100), 1);
     shape.onMotionNotifyEvent(pos(140, 120), 1);
     ASSERT_TRUE(shape.onKeyPressEvent(key(GDK_KEY_Escape)));
     shape.onMotionNotifyEvent(pos(180, 180), 1);
     shape.onButtonReleaseEvent(pos(180, 180), 1);
-    EXPECT_TRUE(shape.getShape().empty());
+    EXPECT_EQ(shape.getPreview(), nullptr);
     EXPECT_TRUE(page->getSelectedLayer()->getElementsView().size() == 0);
     EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
 }
 
 TEST_F(DrawingInteractionTest, completedShapeIsOneUndoStep) {
-    RectangleHandler shape(control.get(), page);
+    auto shape = shapeTool(ShapeToolKind::Rectangle);
     shape.onButtonPressEvent(pos(100, 100), 1);
     shape.onMotionNotifyEvent(pos(140, 120), 1);
     shape.onButtonReleaseEvent(pos(150, 130), 1);
     ASSERT_EQ(page->getSelectedLayer()->getElementsView().size(), 1);
+    const auto* inserted = dynamic_cast<const Shape*>(page->getSelectedLayer()->getElementsView().front());
+    ASSERT_NE(inserted, nullptr);
+    EXPECT_EQ(inserted->getKind(), ShapeKind::Rectangle);
+    EXPECT_DOUBLE_EQ(inserted->getFrame().width, 50);
     control->getUndoRedoHandler()->undo();
     EXPECT_TRUE(page->getSelectedLayer()->getElementsView().size() == 0);
     EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
+}
+
+TEST_F(DrawingInteractionTest, clickWithTheShapeToolInsertsNothing) {
+    auto shape = shapeTool(ShapeToolKind::Arrow);
+    shape.onButtonPressEvent(pos(100, 100), 1);
+    shape.onButtonReleaseEvent(pos(100.2, 100.2), 1);
+    EXPECT_TRUE(page->getSelectedLayer()->getElementsView().size() == 0);
+    EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
+}
+
+TEST_F(DrawingInteractionTest, shapeToolArrowBindsBothEnds) {
+    ShapeStyle style;
+    style.width = 2.0;
+    auto boxAOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    auto boxBOwned = Shape::makeClosed(ShapeKind::Rectangle, {{300, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    const Shape* boxA = boxAOwned.get();
+    const Shape* boxB = boxBOwned.get();
+    page->getSelectedLayer()->addElement(std::move(boxAOwned));
+    page->getSelectedLayer()->addElement(std::move(boxBOwned));
+
+    auto shape = shapeTool(ShapeToolKind::Arrow);
+    // Start in box A's right border band (x = 128, outline at x = 130)
+    shape.onButtonPressEvent(pos(128, 100), 1);
+    shape.onMotionNotifyEvent(pos(200, 100), 1);
+    shape.onMotionNotifyEvent(pos(265, 100), 1);  // 5 px left of box B's left edge
+    ASSERT_NE(shape.getPreview(), nullptr);
+    EXPECT_EQ(shape.getBindHighlights().size(), 2U);
+    shape.onButtonReleaseEvent(pos(265, 100), 1);
+
+    const auto elems = page->getSelectedLayer()->getElementsView();
+    ASSERT_EQ(elems.size(), 3U);
+    const auto* arrow = dynamic_cast<const Shape*>(elems.back());
+    ASSERT_NE(arrow, nullptr);
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::Start).target, boxA->getId());
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, boxB->getId());
+    EXPECT_NEAR(arrow->getPoints()[0].x, 130.0 + xoj::shape::BINDING_GAP + style.width / 2.0, 1e-6);
+    EXPECT_NEAR(arrow->getPoints()[0].y, 100.0, 1e-6);
+    EXPECT_NEAR(arrow->getPoints()[1].x, 270.0 - xoj::shape::BINDING_GAP - style.width / 2.0, 1e-6);
+    EXPECT_NEAR(arrow->getPoints()[1].y, 100.0, 1e-6);
+}
+
+TEST_F(DrawingInteractionTest, shapeToolCtrlSuppressesBinding) {
+    ShapeStyle style;
+    style.width = 2.0;
+    auto boxAOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    auto boxBOwned = Shape::makeClosed(ShapeKind::Rectangle, {{300, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    const Shape* boxA = boxAOwned.get();
+    const Shape* boxB = boxBOwned.get();
+    page->getSelectedLayer()->addElement(std::move(boxAOwned));
+    page->getSelectedLayer()->addElement(std::move(boxBOwned));
+
+    // Ctrl held throughout suppresses both ends
+    {
+        auto shape = shapeTool(ShapeToolKind::Arrow);
+        shape.onButtonPressEvent(pos(128, 100, GDK_CONTROL_MASK), 1);
+        shape.onMotionNotifyEvent(pos(272, 100, GDK_CONTROL_MASK), 1);
+        shape.onButtonReleaseEvent(pos(272, 100, GDK_CONTROL_MASK), 1);
+        const auto* arrow = dynamic_cast<const Shape*>(page->getSelectedLayer()->getElementsView().back());
+        ASSERT_NE(arrow, nullptr);
+        EXPECT_EQ(arrow->getBinding(ShapeEnd::Start).target, 0U);
+        EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
+    }
+
+    // Pressing without Ctrl and holding Ctrl at release suppresses only the end being placed
+    {
+        auto shape = shapeTool(ShapeToolKind::Arrow);
+        shape.onButtonPressEvent(pos(128, 100), 1);
+        shape.onMotionNotifyEvent(pos(272, 100), 1);
+        shape.onButtonReleaseEvent(pos(272, 100, GDK_CONTROL_MASK), 1);
+        const auto* arrow = dynamic_cast<const Shape*>(page->getSelectedLayer()->getElementsView().back());
+        ASSERT_NE(arrow, nullptr);
+        EXPECT_EQ(arrow->getBinding(ShapeEnd::Start).target, boxA->getId());
+        EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
+    }
+
+    // Pressing with Ctrl latches suppression for the start end even if Ctrl is released before the end
+    {
+        auto shape = shapeTool(ShapeToolKind::Arrow);
+        shape.onButtonPressEvent(pos(128, 100, GDK_CONTROL_MASK), 1);
+        shape.onMotionNotifyEvent(pos(272, 100), 1);
+        shape.onButtonReleaseEvent(pos(272, 100), 1);
+        const auto* arrow = dynamic_cast<const Shape*>(page->getSelectedLayer()->getElementsView().back());
+        ASSERT_NE(arrow, nullptr);
+        EXPECT_EQ(arrow->getBinding(ShapeEnd::Start).target, 0U);
+        EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, boxB->getId());
+    }
+}
+
+TEST_F(DrawingInteractionTest, shapeToolSameTargetTwiceBindsOnce) {
+    ShapeStyle style;
+    style.width = 2.0;
+    auto boxOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    const Shape* box = boxOwned.get();
+    page->getSelectedLayer()->addElement(std::move(boxOwned));
+
+    auto shape = shapeTool(ShapeToolKind::Arrow);
+    // Start in box's left border band (x = 74, outline at x = 70), drag to right border band (x = 126, outline x = 130)
+    shape.onButtonPressEvent(pos(74, 95), 1);
+    shape.onMotionNotifyEvent(pos(126, 110), 1);
+    shape.onButtonReleaseEvent(pos(126, 110), 1);
+
+    const auto elems = page->getSelectedLayer()->getElementsView();
+    ASSERT_EQ(elems.size(), 2U);
+    const auto* arrow = dynamic_cast<const Shape*>(elems.back());
+    ASSERT_NE(arrow, nullptr);
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::Start).target, box->getId());
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
+}
+
+TEST_F(DrawingInteractionTest, linearShapeToolHoverShowsPerimeterBindHighlight) {
+    ShapeStyle style;
+    style.width = 2.0;
+    auto boxOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    const Shape* box = boxOwned.get();
+    page->getSelectedLayer()->addElement(std::move(boxOwned));
+
+    ShapeStyle ghostStyle;
+    ghostStyle.width = 2.0;
+    ghostStyle.opacity = 0.0;
+    auto ghostOwned = Shape::makeClosed(ShapeKind::Rectangle, {{300, 100}, 60, 40, 0}, Color(0xff000000U), ghostStyle);
+    page->getSelectedLayer()->addElement(std::move(ghostOwned));
+
+    auto* tools = control->getToolHandler();
+    auto* pageView = window->getXournal()->getViewFor(0);
+    control->selectTool(TOOL_SHAPE);
+    tools->setShapeKind(ShapeToolKind::Arrow);
+
+    // Hovering inside the border band of a bindable closed shape sets outline + perimeter landing dot
+    // Box is 60x40 centered at (100, 100) -> x in [70, 130], y in [80, 120]
+    pageView->updateHover(pos(128, 100));
+    ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
+    ASSERT_TRUE(pageView->getHoverBindHighlight()->landing.has_value());
+    const auto expectedRight = xoj::shape::anchoredBoundPoint(*box, xoj::shape::computeAnchor(*box, {128, 100}));
+    EXPECT_NEAR(pageView->getHoverBindHighlight()->landing->x, expectedRight.x, 1e-6);
+    EXPECT_NEAR(pageView->getHoverBindHighlight()->landing->y, expectedRight.y, 1e-6);
+    EXPECT_GE(pageView->getHoverBindHighlight()->outline.pts.size(), 3U);
+
+    // Dead centre of the 60x40 box is > BIND_SNAP_PX from every edge: no bind highlight (free interior)
+    pageView->updateHover(pos(100, 100));
+    EXPECT_FALSE(pageView->getHoverBindHighlight().has_value());
+
+    // Hovering slightly outside within snap distance also highlights it (left edge is at x=70)
+    pageView->updateHover(pos(65, 100));
+    ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
+    ASSERT_TRUE(pageView->getHoverBindHighlight()->landing.has_value());
+    const auto expectedLeft = xoj::shape::anchoredBoundPoint(*box, xoj::shape::computeAnchor(*box, {65, 100}));
+    EXPECT_NEAR(pageView->getHoverBindHighlight()->landing->x, expectedLeft.x, 1e-6);
+    EXPECT_NEAR(pageView->getHoverBindHighlight()->landing->y, expectedLeft.y, 1e-6);
+
+    // Line tool also highlights on hover with perimeter landing dot
+    tools->setShapeKind(ShapeToolKind::Line);
+    pageView->updateHover(pos(128, 100));
+    ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
+    EXPECT_TRUE(pageView->getHoverBindHighlight()->landing.has_value());
+
+    // Double arrow tool also highlights on hover with perimeter landing dot
+    tools->setShapeKind(ShapeToolKind::DoubleArrow);
+    pageView->updateHover(pos(128, 100));
+    ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
+    EXPECT_TRUE(pageView->getHoverBindHighlight()->landing.has_value());
+
+    // Moving away clears it
+    pageView->updateHover(pos(200, 260));
+    EXPECT_FALSE(pageView->getHoverBindHighlight().has_value());
+
+    // Hovering an opacity-0 shape does not highlight (even on its border)
+    pageView->updateHover(pos(328, 100));
+    EXPECT_FALSE(pageView->getHoverBindHighlight().has_value());
+
+    // Holding Ctrl clears it
+    pageView->updateHover(pos(128, 100));
+    ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
+    pageView->updateHover(pos(128, 100, GDK_CONTROL_MASK));
+    EXPECT_FALSE(pageView->getHoverBindHighlight().has_value());
+
+    // Switching to a closed shape kind (Rectangle) clears it
+    pageView->updateHover(pos(128, 100));
+    ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
+    tools->setShapeKind(ShapeToolKind::Rectangle);
+    pageView->updateHover(pos(128, 100));
+    EXPECT_FALSE(pageView->getHoverBindHighlight().has_value());
+
+    // Starting a press clears hover highlight so drag preview takes over cleanly
+    tools->setShapeKind(ShapeToolKind::Arrow);
+    pageView->updateHover(pos(128, 100));
+    ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
+    auto* display = gtk_widget_get_display(window->getXournal()->getWidget());
+    auto press = pos(128, 100);
+    press.deviceId = DeviceId(gdk_seat_get_pointer(gdk_display_get_default_seat(display)));
+    pageView->onButtonPressEvent(press);
+    EXPECT_FALSE(pageView->getHoverBindHighlight().has_value());
+    pageView->onButtonReleaseEvent(press);
+}
+
+TEST_F(DrawingInteractionTest, shapeToolTinyDragInsideClosedShapeInsertsNothing) {
+    ShapeStyle style;
+    style.width = 2.0;
+    page->getSelectedLayer()->addElement(
+            Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style));
+
+    // Tiny drag (< MIN_SHAPE_SIZE) inside a closed shape must not insert a backwards arrow
+    {
+        auto shape = shapeTool(ShapeToolKind::Arrow);
+        shape.onButtonPressEvent(pos(100, 100), 1);
+        shape.onMotionNotifyEvent(pos(100.3, 100.2), 1);
+        shape.onButtonReleaseEvent(pos(100.3, 100.2), 1);
+        EXPECT_EQ(page->getSelectedLayer()->getElementsView().size(), 1U);
+        EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
+    }
+
+    // Stationary click + Shift key tap inside a closed shape must not insert a backwards arrow
+    {
+        auto shape = shapeTool(ShapeToolKind::Arrow);
+        shape.onButtonPressEvent(pos(100, 100), 1);
+        shape.onKeyPressEvent(key(GDK_KEY_Shift_L));
+        shape.onKeyReleaseEvent(key(GDK_KEY_Shift_L, GDK_SHIFT_MASK));
+        shape.onButtonReleaseEvent(pos(100, 100), 1);
+        EXPECT_EQ(page->getSelectedLayer()->getElementsView().size(), 1U);
+        EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
+    }
+}
+
+TEST_F(DrawingInteractionTest, shapeToolShiftSnapWithBoundStartSnapsAboutTargetCentre) {
+    ShapeStyle style;
+    style.width = 2.0;
+    auto boxOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    const Shape* box = boxOwned.get();
+    page->getSelectedLayer()->addElement(std::move(boxOwned));
+
+    // Press off-centre inside box (75, 115), drag with Shift to (250, 140)
+    auto shape = shapeTool(ShapeToolKind::Arrow);
+    shape.onButtonPressEvent(pos(75, 115), 1);
+    shape.onMotionNotifyEvent(pos(250, 140, GDK_SHIFT_MASK), 1);
+    shape.onButtonReleaseEvent(pos(250, 140, GDK_SHIFT_MASK), 1);
+
+    const auto elems = page->getSelectedLayer()->getElementsView();
+    ASSERT_EQ(elems.size(), 2U);
+    const auto* arrow = dynamic_cast<const Shape*>(elems.back());
+    ASSERT_NE(arrow, nullptr);
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::Start).target, box->getId());
+    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
+    const auto& p0 = arrow->getPoints()[0];
+    const auto& p1 = arrow->getPoints()[1];
+    const double step = std::atan2(p1.y - p0.y, p1.x - p0.x) / (std::numbers::pi / 12.0);
+    EXPECT_NEAR(step, std::round(step), 1e-6) << "final arrow angle must be a true 15° multiple";
 }
 
 TEST_F(DrawingInteractionTest, shiftClickConnectsAtTheSelectedWidthAndSupportsUndo) {
@@ -537,13 +803,17 @@ TEST_F(DrawingInteractionTest, bareKeysSelectToolsAndChangeDrawingState) {
     EXPECT_FALSE(press(GDK_KEY_H, GDK_SHIFT_MASK));
     EXPECT_EQ(tools->getToolType(), TOOL_PEN);
 
+    // Shape keys select the Shape tool with that kind; P goes back to the freehand pen
     EXPECT_TRUE(press(GDK_KEY_r));
-    EXPECT_EQ(tools->getDrawingType(), DRAWING_TYPE_RECTANGLE);
+    EXPECT_EQ(tools->getToolType(), TOOL_SHAPE);
+    EXPECT_EQ(tools->getShapeKind(), ShapeToolKind::Rectangle);
     EXPECT_TRUE(press(GDK_KEY_o));
-    EXPECT_EQ(tools->getDrawingType(), DRAWING_TYPE_ELLIPSE);
+    EXPECT_EQ(tools->getToolType(), TOOL_SHAPE);
+    EXPECT_EQ(tools->getShapeKind(), ShapeToolKind::Ellipse);
     EXPECT_TRUE(press(GDK_KEY_a));
-    EXPECT_EQ(tools->getDrawingType(), DRAWING_TYPE_ARROW);
+    EXPECT_EQ(tools->getShapeKind(), ShapeToolKind::Arrow);
     EXPECT_TRUE(press(GDK_KEY_p));
+    EXPECT_EQ(tools->getToolType(), TOOL_PEN);
     EXPECT_EQ(tools->getDrawingType(), DRAWING_TYPE_DEFAULT);
 
     const auto& palette = control->getPalette();
@@ -858,3 +1128,443 @@ TEST_F(DrawingInteractionTest, presetColorHighlightsPdfTextInOneClickAndSupports
 }
 
 }  // namespace
+
+TEST_F(DrawingInteractionTest, shapeStyleEditResizesTheSelectionFrame) {
+    control->selectTool(TOOL_SELECT_RECT);
+    auto* view = window->getXournal();
+    auto* pageView = view->getViewFor(0);
+    auto line = Shape::makeLinear(ShapeKind::Line, {{100, 100}, {200, 100}}, Color(0xff000000U), ShapeStyle{});
+    Shape* shape = line.get();
+    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
+                                                                 pageView, std::move(line));
+    view->setSelection(selection.release());
+    ASSERT_NE(view->getSelection(), nullptr);
+
+    int notifications = 0;
+    auto* controller = control->getStyleBarController();
+    ASSERT_NE(controller, nullptr);
+    controller->setStateListener([&] { notifications++; });
+    struct ListenerReset {
+        xoj::stylebar::StyleBarController* ctrl;
+        ~ListenerReset() {
+            if (ctrl) {
+                ctrl->setStateListener({});
+            }
+        }
+    } resetListener{controller};
+
+    xoj::stylebar::StyleEdit edit;
+    edit.endHead = ArrowHead::Arrow;
+    edit.width = 6.0;
+    controller->apply(edit);
+
+    // The selection was rebuilt around the shape, whose new bounds fit in the frame
+    EditSelection* sel = view->getSelection();
+    ASSERT_NE(sel, nullptr);
+    const auto frame = sel->getRect();
+    const auto box = shape->getBoundingBox();
+    EXPECT_LE(frame.x, box.x);
+    EXPECT_LE(frame.y, box.y);
+    EXPECT_GE(frame.x + frame.width, box.x + box.width);
+    EXPECT_GE(frame.y + frame.height, box.y + box.height);
+    EXPECT_EQ(notifications, 1);
+
+    // One undo step for the edit, which brings the frame back around the old shape
+    EXPECT_TRUE(control->getUndoRedoHandler()->canUndo());
+    control->getUndoRedoHandler()->undo();
+    EXPECT_EQ(shape->getStyle().endHead, ArrowHead::None);
+    control->clearSelection();
+}
+
+TEST_F(DrawingInteractionTest, shapeStyleEditKeepsTheSelectionOnItsOwnPage) {
+    control->selectTool(TOOL_SELECT_RECT);
+    control->getActionDatabase()->fireActivateAction(Action::NEW_PAGE_AFTER);
+    auto* view = window->getXournal();
+    auto doc = control->getDocument();
+    PageRef pageA = doc->getPage(0);
+    PageRef pageB = doc->getPage(1);
+    ASSERT_TRUE(pageA);
+    ASSERT_TRUE(pageB);
+    auto* viewA = view->getViewFor(0);
+    ASSERT_NE(viewA, nullptr);
+
+    auto line = Shape::makeLinear(ShapeKind::Line, {{100, 100}, {200, 100}}, Color(0xff000000U), ShapeStyle{});
+    Shape* shape = line.get();
+    auto selection = SelectionFactory::createFromFloatingElement(control.get(), pageA, pageA->getSelectedLayer(), viewA,
+                                                                 std::move(line));
+    view->setSelection(selection.release());
+
+    // The current page follows the scrolling: page B is current while page A holds the selection
+    control->firePageSelected(1);
+    ASSERT_EQ(control->getCurrentPageNo(), 1u);
+
+    auto expectSelectionOnPageA = [&](const char* step) {
+        SCOPED_TRACE(step);
+        EditSelection* sel = view->getSelection();
+        ASSERT_NE(sel, nullptr);
+        EXPECT_EQ(sel->getSourcePage(), pageA);
+        EXPECT_EQ(sel->getView()->getPage(), pageA);
+        EXPECT_EQ(sel->getSourceLayer(), pageA->getSelectedLayer());
+    };
+    auto expectShapeOnPageA = [&](const char* step) {
+        SCOPED_TRACE(step);
+        control->clearSelection();
+        std::lock_guard lock(*doc);
+        ASSERT_EQ(pageA->getSelectedLayer()->getElements().size(), 1u);
+        EXPECT_EQ(pageA->getSelectedLayer()->getElements()[0].get(), shape);
+        EXPECT_TRUE(pageB->getSelectedLayer()->getElements().empty());
+    };
+
+    xoj::stylebar::StyleEdit edit;
+    edit.endHead = ArrowHead::Arrow;
+    edit.width = 6.0;
+    control->getStyleBarController()->apply(edit);
+    expectSelectionOnPageA("edit");
+    EXPECT_EQ(shape->getStyle().endHead, ArrowHead::Arrow);
+
+    UndoRedoController::undo(control.get());
+    expectSelectionOnPageA("undo");
+    EXPECT_EQ(shape->getStyle().endHead, ArrowHead::None);
+
+    UndoRedoController::redo(control.get());
+    expectSelectionOnPageA("redo");
+    EXPECT_EQ(shape->getStyle().endHead, ArrowHead::Arrow);
+
+    expectShapeOnPageA("finalised");
+}
+
+namespace {
+GtkWidget* firstOfType(GtkWidget* root, GType type) {
+    if (!root) {
+        return nullptr;
+    }
+    if (G_TYPE_CHECK_INSTANCE_TYPE(root, type)) {
+        return root;
+    }
+    for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
+        if (GtkWidget* found = firstOfType(c, type)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+}  // namespace
+
+TEST_F(DrawingInteractionTest, shapeStyleRowKeepsTheKeyboardFocusAcrossEdits) {
+    control->selectTool(TOOL_SELECT_RECT);
+    auto* view = window->getXournal();
+    auto rect = Shape::makeClosed(ShapeKind::Rectangle, xoj::shape::Frame{{150, 130}, 100, 60, 0}, Color(0xff000000U),
+                                  ShapeStyle{});
+    Shape* shape = rect.get();
+    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
+                                                                 view->getViewFor(0), std::move(rect));
+    view->setSelection(selection.release());
+    auto pump = [](int ms) {
+        const gint64 end = g_get_monotonic_time() + ms * 1000;
+        do {
+            while (g_main_context_iteration(nullptr, false)) {}
+            g_usleep(5000);
+        } while (g_get_monotonic_time() < end);
+    };
+    pump(100);
+    auto* bar = window->getStyleBar();
+    ASSERT_NE(bar, nullptr);
+    GtkWindow* win = GTK_WINDOW(window->getWindow());
+
+    // A step of the opacity slider (as an arrow key does) is applied, and the slider keeps the keyboard for the next
+    auto* opacity =
+            GTK_MENU_BUTTON(firstOfType(bar->groupWidget(xoj::stylebar::StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
+    ASSERT_NE(opacity, nullptr);
+    gtk_menu_button_popup(opacity);
+    pump(100);
+    GtkWidget* slider = firstOfType(GTK_WIDGET(gtk_menu_button_get_popover(opacity)), GTK_TYPE_RANGE);
+    ASSERT_NE(slider, nullptr);
+    gtk_widget_grab_focus(slider);
+    ASSERT_EQ(gtk_window_get_focus(win), slider);
+    gtk_range_set_value(GTK_RANGE(slider), 90);
+    pump(50);
+    EXPECT_DOUBLE_EQ(shape->getStyle().opacity, 0.9);
+    EXPECT_EQ(gtk_window_get_focus(win), slider);
+    gtk_range_set_value(GTK_RANGE(slider), 80);
+    pump(50);
+    EXPECT_DOUBLE_EQ(shape->getStyle().opacity, 0.8);
+    EXPECT_EQ(gtk_window_get_focus(win), slider);
+    gtk_popover_popdown(gtk_menu_button_get_popover(opacity));
+    pump(50);
+
+    // A toggle activated from the keyboard keeps it too
+    GtkWidget* thin = firstOfType(bar->groupWidget(xoj::stylebar::StyleGroup::Width), GTK_TYPE_TOGGLE_BUTTON);
+    ASSERT_NE(thin, nullptr);
+    gtk_widget_grab_focus(thin);
+    ASSERT_EQ(gtk_window_get_focus(win), thin);
+    const double before = shape->getStyle().width;
+    gtk_widget_activate(thin);
+    pump(400);  // a button's keyboard activation clicks after its press animation
+    EXPECT_NE(shape->getStyle().width, before);
+    EXPECT_EQ(gtk_window_get_focus(win), thin);
+    control->clearSelection();
+}
+
+namespace {
+void pumpMain(int ms) {
+    const gint64 end = g_get_monotonic_time() + ms * 1000;
+    do {
+        while (g_main_context_iteration(nullptr, false)) {}
+        g_usleep(5000);
+    } while (g_get_monotonic_time() < end);
+}
+}  // namespace
+
+TEST_F(DrawingInteractionTest, shapeStyleRowHandsTheFocusToTheCanvasWhenItHides) {
+    control->selectTool(TOOL_SELECT_RECT);
+    auto* view = window->getXournal();
+    auto rect = Shape::makeClosed(ShapeKind::Rectangle, xoj::shape::Frame{{150, 130}, 100, 60, 0}, Color(0xff000000U),
+                                  ShapeStyle{});
+    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
+                                                                 view->getViewFor(0), std::move(rect));
+    view->setSelection(selection.release());
+    pumpMain(100);
+    auto* bar = window->getStyleBar();
+    ASSERT_NE(bar, nullptr);
+    GtkWindow* win = GTK_WINDOW(window->getWindow());
+    GtkWidget* revealer = window->get("styleBarRevealer");
+    ASSERT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+
+    // The keyboard is on the row's Opacity button (where a popover leaves it), then the selection goes away
+    auto* opacity =
+            GTK_MENU_BUTTON(firstOfType(bar->groupWidget(xoj::stylebar::StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
+    ASSERT_NE(opacity, nullptr);
+    gtk_widget_grab_focus(GTK_WIDGET(opacity));
+    // The focus is on the toggle inside the menu button
+    GtkWidget* focused = gtk_window_get_focus(win);
+    ASSERT_NE(focused, nullptr);
+    ASSERT_TRUE(gtk_widget_is_ancestor(focused, GTK_WIDGET(opacity)));
+
+    // Delete: the selection (and the row's reason to show) goes away without anything moving the focus
+    control->deleteSelection();
+    // Straight away: GTK would move the keyboard on its own some time later, once the hidden widget lost it
+    EXPECT_FALSE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+    EXPECT_EQ(gtk_window_get_focus(win), view->getWidget());
+}
+
+TEST_F(DrawingInteractionTest, shapeStyleRowHandsTheFocusToTheCanvasFromAnOpenPopover) {
+    control->selectTool(TOOL_SELECT_RECT);
+    auto* view = window->getXournal();
+    auto rect = Shape::makeClosed(ShapeKind::Rectangle, xoj::shape::Frame{{150, 130}, 100, 60, 0}, Color(0xff000000U),
+                                  ShapeStyle{});
+    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
+                                                                 view->getViewFor(0), std::move(rect));
+    view->setSelection(selection.release());
+    pumpMain(100);
+    auto* bar = window->getStyleBar();
+    ASSERT_NE(bar, nullptr);
+    GtkWindow* win = GTK_WINDOW(window->getWindow());
+
+    auto* opacity =
+            GTK_MENU_BUTTON(firstOfType(bar->groupWidget(xoj::stylebar::StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
+    ASSERT_NE(opacity, nullptr);
+    gtk_menu_button_popup(opacity);
+    pumpMain(100);
+    GtkWidget* slider = firstOfType(GTK_WIDGET(gtk_menu_button_get_popover(opacity)), GTK_TYPE_RANGE);
+    ASSERT_NE(slider, nullptr);
+    gtk_widget_grab_focus(slider);
+    ASSERT_EQ(gtk_window_get_focus(win), slider);
+
+    control->deleteSelection();
+    EXPECT_EQ(gtk_window_get_focus(win), view->getWidget());
+}
+
+TEST_F(DrawingInteractionTest, shapeStyleRowStaysWhileAGestureSwitchesTheActiveTool) {
+    control->selectTool(TOOL_SHAPE);
+    pumpMain(100);
+    GtkWidget* revealer = window->get("styleBarRevealer");
+    ASSERT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+    auto* tools = control->getToolHandler();
+
+    // A middle-drag pan, then the eraser tip, then the release
+    tools->pointActiveToolToToolType(TOOL_HAND);
+    tools->fireToolChanged();
+    EXPECT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+    EXPECT_TRUE(gtk_widget_get_visible(revealer));
+    tools->pointActiveToolToToolType(TOOL_ERASER);
+    tools->fireToolChanged();
+    EXPECT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+    tools->pointActiveToolToToolbarTool();
+    tools->fireToolChanged();
+    EXPECT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+    EXPECT_TRUE(gtk_widget_get_visible(revealer));
+}
+
+TEST_F(DrawingInteractionTest, shapeStyleRowHandsTheFocusToTheCanvasWhenTheToolChanges) {
+    control->selectTool(TOOL_SHAPE);
+    pumpMain(100);
+    auto* bar = window->getStyleBar();
+    ASSERT_NE(bar, nullptr);
+    GtkWindow* win = GTK_WINDOW(window->getWindow());
+    GtkWidget* revealer = window->get("styleBarRevealer");
+    ASSERT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+
+    auto* opacity =
+            GTK_MENU_BUTTON(firstOfType(bar->groupWidget(xoj::stylebar::StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
+    ASSERT_NE(opacity, nullptr);
+    gtk_widget_grab_focus(GTK_WIDGET(opacity));
+    GtkWidget* focused = gtk_window_get_focus(win);
+    ASSERT_NE(focused, nullptr);
+    ASSERT_TRUE(gtk_widget_is_ancestor(focused, GTK_WIDGET(opacity)));
+
+    // Only the state changes: nothing else moves the keyboard (switch to a tool without a style bar)
+    control->getToolHandler()->selectTool(TOOL_LASER_POINTER_PEN);
+    control->getStyleBarController()->notifyChanged();
+    // Straight away: GTK would move the keyboard on its own some time later, once the hidden widget lost it
+    EXPECT_FALSE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+    EXPECT_EQ(gtk_window_get_focus(win), window->getXournal()->getWidget());
+}
+
+TEST_F(DrawingInteractionTest, styleBarIsCompactCenteredOverlayWithoutShiftingFloatingPalette) {
+    GtkWidget* revealer = window->get("styleBarRevealer");
+    GtkWidget* slot = window->get("styleBarSlot");
+    GtkWidget* canvasOverlay = window->get("canvasOverlay");
+    GtkWidget* floatingPalette = window->get("floatingPalette");
+    ASSERT_NE(revealer, nullptr);
+    ASSERT_NE(slot, nullptr);
+    ASSERT_NE(canvasOverlay, nullptr);
+    ASSERT_NE(floatingPalette, nullptr);
+
+    EXPECT_EQ(gtk_widget_get_parent(revealer), canvasOverlay);
+    EXPECT_EQ(gtk_widget_get_halign(revealer), GTK_ALIGN_CENTER);
+    EXPECT_EQ(gtk_widget_get_valign(revealer), GTK_ALIGN_START);
+
+    const int marginBottomHidden = gtk_widget_get_margin_bottom(floatingPalette);
+    const int winWidth = gtk_widget_get_width(window->getWindow());
+
+    control->selectTool(TOOL_SHAPE);
+    pumpMain(260);
+    EXPECT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+    EXPECT_TRUE(gtk_widget_get_can_target(revealer));
+    EXPECT_EQ(gtk_widget_get_margin_bottom(floatingPalette), marginBottomHidden);
+
+    int natWidth = 0;
+    gtk_widget_measure(slot, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &natWidth, nullptr, nullptr);
+    EXPECT_GT(natWidth, 0);
+
+    control->selectTool(TOOL_LATEX);
+    pumpMain(260);
+    int latexNatWidth = 0;
+    gtk_widget_measure(slot, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &latexNatWidth, nullptr, nullptr);
+    EXPECT_GT(latexNatWidth, 0);
+    if (winWidth > 0) {
+        EXPECT_LT(latexNatWidth, winWidth);
+    }
+
+    control->getToolHandler()->selectTool(TOOL_LASER_POINTER_PEN);
+    control->getStyleBarController()->notifyChanged();
+    EXPECT_FALSE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+    EXPECT_FALSE(gtk_widget_get_can_target(revealer));
+    EXPECT_EQ(gtk_widget_get_margin_bottom(floatingPalette), marginBottomHidden);
+    pumpMain(260);
+    EXPECT_FALSE(gtk_widget_get_visible(revealer));
+}
+
+TEST_F(DrawingInteractionTest, clearSelectionGivesTheFocusBackToTheCanvasUnlessToldOtherwise) {
+    control->selectTool(TOOL_SELECT_RECT);
+    auto* view = window->getXournal();
+    GtkWindow* win = GTK_WINDOW(window->getWindow());
+    GtkWidget* menuButton = window->get("primaryMenuButton");
+    ASSERT_NE(menuButton, nullptr);
+
+    auto select = [&]() {
+        auto rect = Shape::makeClosed(ShapeKind::Rectangle, xoj::shape::Frame{{150, 130}, 100, 60, 0},
+                                      Color(0xff000000U), ShapeStyle{});
+        auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
+                                                                     view->getViewFor(0), std::move(rect));
+        view->setSelection(selection.release());
+        pumpMain(50);
+    };
+
+    // Code rebuilding the selection while the user works elsewhere leaves the keyboard alone
+    select();
+    gtk_widget_grab_focus(menuButton);
+    GtkWidget* focused = gtk_window_get_focus(win);
+    ASSERT_NE(focused, nullptr);
+    ASSERT_NE(focused, view->getWidget());
+    control->clearSelection(true);
+    EXPECT_EQ(gtk_window_get_focus(win), focused);
+
+    // The default is what every other caller always had: the canvas gets the keyboard
+    select();
+    gtk_widget_grab_focus(menuButton);
+    ASSERT_NE(gtk_window_get_focus(win), view->getWidget());
+    control->clearSelection();
+    EXPECT_EQ(gtk_window_get_focus(win), view->getWidget());
+}
+
+TEST_F(DrawingInteractionTest, penAndHighlighterMouseHoverUseScaledDotCursor) {
+    auto* view = window->getXournal();
+    auto* cursor = view->getCursor();
+    auto* settings = control->getSettings();
+    settings->setStylusCursorType(STYLUS_CURSOR_DOT);
+    settings->setHighlightPosition(false);
+
+    cursor->setInputDeviceClass(INPUT_DEVICE_MOUSE);
+    cursor->setMouseDown(false);
+    cursor->setInsidePage(true);
+
+    for (const ToolType tool: {TOOL_PEN, TOOL_HIGHLIGHTER}) {
+        SCOPED_TRACE(int(tool));
+        control->selectTool(tool);
+        control->getToolHandler()->setSize(TOOL_SIZE_MEDIUM);
+        control->getZoomControl()->setZoomFitMode(false);
+        control->getZoomControl()->setZoom(1.0);
+        cursor->updateCursor();
+
+        GdkCursor* c1 = gtk_widget_get_cursor(view->getWidget());
+        ASSERT_NE(c1, nullptr);
+        GdkTexture* t1 = gdk_cursor_get_texture(c1);
+        ASSERT_NE(t1, nullptr);
+        const int w1 = gdk_texture_get_width(t1);
+
+        control->getToolHandler()->setSize(TOOL_SIZE_VERY_THICK);
+        control->getZoomControl()->setZoom(2.0);
+        cursor->updateCursor();
+
+        GdkCursor* c2 = gtk_widget_get_cursor(view->getWidget());
+        ASSERT_NE(c2, nullptr);
+        GdkTexture* t2 = gdk_cursor_get_texture(c2);
+        ASSERT_NE(t2, nullptr);
+        EXPECT_GT(gdk_texture_get_width(t2), w1);
+
+        cursor->setInsidePage(false);
+        GdkCursor* out = gtk_widget_get_cursor(view->getWidget());
+        ASSERT_NE(out, nullptr);
+        EXPECT_EQ(gdk_cursor_get_texture(out), nullptr);
+        EXPECT_STREQ(gdk_cursor_get_name(out), "default");
+        cursor->setInsidePage(true);
+    }
+
+    for (const ToolType tool: {TOOL_PEN, TOOL_HIGHLIGHTER}) {
+        SCOPED_TRACE(int(tool));
+        // STYLUS_CURSOR_ARROW keeps the standard pointer.
+        control->selectTool(tool);
+        settings->setStylusCursorType(STYLUS_CURSOR_ARROW);
+        cursor->setInputDeviceClass(INPUT_DEVICE_MOUSE);
+        cursor->updateCursor();
+        GdkCursor* arrow = gtk_widget_get_cursor(view->getWidget());
+        ASSERT_NE(arrow, nullptr);
+        EXPECT_EQ(gdk_cursor_get_texture(arrow), nullptr);
+        EXPECT_STREQ(gdk_cursor_get_name(arrow), "default");
+
+        // STYLUS_CURSOR_NONE hides the stylus cursor but keeps the pointer visible for mouse users.
+        settings->setStylusCursorType(STYLUS_CURSOR_NONE);
+        cursor->setInputDeviceClass(INPUT_DEVICE_MOUSE);
+        cursor->updateCursor();
+        GdkCursor* mouseNone = gtk_widget_get_cursor(view->getWidget());
+        ASSERT_NE(mouseNone, nullptr);
+        EXPECT_STREQ(gdk_cursor_get_name(mouseNone), "default");
+
+        cursor->setInputDeviceClass(INPUT_DEVICE_PEN);
+        cursor->updateCursor();
+        GdkCursor* stylusNone = gtk_widget_get_cursor(view->getWidget());
+        ASSERT_NE(stylusNone, nullptr);
+        EXPECT_STREQ(gdk_cursor_get_name(stylusNone), "none");
+    }
+}

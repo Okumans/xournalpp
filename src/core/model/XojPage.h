@@ -24,6 +24,10 @@
 #include "Layer.h"            // for Layer, Layer::Index
 #include "PageHandler.h"      // for PageHandler
 #include "PageType.h"         // for PageType
+#include "ShapeTypes.h"       // for ShapeId
+
+class Element;
+class Shape;
 
 class XojPage: public PageHandler {
 public:
@@ -71,6 +75,15 @@ public:
     bool isLayerVisible(Layer::Index layerId) const;
 
     Layer* getSelectedLayer();
+
+    struct FoundShape {
+        Layer* layer = nullptr;
+        Shape* shape = nullptr;
+    };
+    /// The shape at this address with this id, and its layer; both null when it is not on the page anymore. `shape`
+    /// is compared, never dereferenced: it may have been freed (the id guards against a new shape at the same
+    /// address). The caller holds the document lock.
+    FoundShape findShape(const Element* shape, ShapeId id) const;
 
     BackgroundImage& getBackgroundImage();
     const BackgroundImage& getBackgroundImage() const;

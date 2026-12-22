@@ -14,25 +14,23 @@
 #include "model/Document.h"               // for Document
 #include "model/Element.h"                // for Element, ELEMENT_STROKE
 #include "model/Layer.h"                  // for Layer
+#include "model/Shape.h"                  // for Shape
 #include "model/Stroke.h"                 // for Stroke
 #include "model/XojPage.h"                // for XojPage
 #include "model/eraser/ErasableStroke.h"  // for ErasableStroke
 #include "model/eraser/PaddedBox.h"       // for PaddedBox
 #include "undo/DeleteUndoAction.h"        // for DeleteUndoAction
 #include "undo/EraseUndoAction.h"         // for EraseUndoAction
+#include "undo/MixedEraseUndoAction.h"    // for MixedEraseUndoAction
 #include "undo/UndoAction.h"              // for UndoAction
 #include "undo/UndoRedoHandler.h"         // for UndoRedoHandler
+#include "util/Assert.h"                  // for xoj_assert
 #include "util/Range.h"                   // for Range
 #include "util/SmallVector.h"             // for SmallVector
 
 EraseHandler::EraseHandler(UndoRedoHandler* undo, Document* doc, const PageRef& page, ToolHandler* handler,
                            LegacyRedrawable* view):
-        page(page),
-        handler(handler),
-        view(view),
-        doc(doc),
-        undo(undo),
-        halfEraserSize(0) {}
+        page(page), handler(handler), view(view), doc(doc), undo(undo), halfEraserSize(0) {}
 
 EraseHandler::~EraseHandler() {
     std::unique_ptr<UndoAction> pending;
@@ -59,14 +57,32 @@ void EraseHandler::erase(double x, double y) {
 
     Layer* l = page->getSelectedLayer();
 
+    if (!this->eraseUndoAction && !this->eraseDeleteUndoAction) {
+        // Nothing erased yet in this gesture: remember the z-order, in case the gesture ends up mixed
+        this->gestureLayer = l;
+        this->orderBefore.clear();
+        for (const auto& e: l->getElements()) {
+            this->orderBefore.push_back(e.get());
+        }
+    }
+
     SmallVector<Stroke*, 8> candidates;
+    SmallVector<Shape*, 4> shapeCandidates;
     for (const auto& e: l->getElements()) {
-        if (e->getType() == ELEMENT_STROKE && e->getBoundingBox().intersects(eraserRect)) {
+        if (!e->getBoundingBox().intersects(eraserRect)) {
+            continue;
+        }
+        if (e->getType() == ELEMENT_STROKE) {
             candidates.push_back(static_cast<Stroke*>(e.get()));
+        } else if (e->getType() == ELEMENT_SHAPE) {
+            shapeCandidates.push_back(static_cast<Shape*>(e.get()));
         }
     }
     for (Stroke* s: candidates) {
         eraseStroke(l, s, x, y, rerenderRange);
+    }
+    for (Shape* s: shapeCandidates) {
+        eraseShape(l, s, x, y, rerenderRange);
     }
 
     if (!rerenderRange.empty()) {
@@ -141,9 +157,44 @@ void EraseHandler::eraseStroke(Layer* l, Stroke* s, double x, double y, Range& r
     }
 }
 
+void EraseHandler::eraseShape(Layer* l, Shape* s, double x, double y, Range& range) {
+    // Whatever the eraser type, a shape is never cut: it is deleted whole, like ERASER_TYPE_DELETE_STROKE does
+    if (s->distanceTo(x, y) > halfEraserSize) {
+        return;
+    }
+
+    this->doc->lock();
+    auto [shape, pos] = l->removeElement(s);
+    this->doc->unlock();
+
+    if (pos == -1) {
+        return;
+    }
+    range = range.unite(Range(s->getBoundingBox()));
+
+    if (!this->eraseDeleteUndoAction) {
+        this->eraseDeleteUndoAction = std::make_unique<DeleteUndoAction>(this->page, true);
+    }
+    this->eraseDeleteUndoAction->addElement(l, std::move(shape), pos);
+}
+
 std::unique_ptr<UndoAction> EraseHandler::finalize() {
     if (this->eraseUndoAction) {
         this->eraseUndoAction->finalize();
+        if (this->eraseDeleteUndoAction) {
+            // The default eraser cut strokes and deleted whole shapes in the same gesture: one undo for both, which
+            // restores the exact z-order (the two actions record positions against different layer states)
+            xoj_assert(this->gestureLayer);
+            std::vector<const Element*> after;
+            for (const auto& e: this->gestureLayer->getElements()) {
+                after.push_back(e.get());
+            }
+            auto mixed = std::make_unique<MixedEraseUndoAction>(
+                    this->page, this->gestureLayer, std::move(this->orderBefore), std::move(after),
+                    std::move(this->eraseUndoAction), std::move(this->eraseDeleteUndoAction));
+            this->gestureLayer = nullptr;
+            return mixed;
+        }
         return std::move(this->eraseUndoAction);
     }
     if (this->eraseDeleteUndoAction) {

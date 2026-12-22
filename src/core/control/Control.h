@@ -22,6 +22,7 @@
 #include <glib.h>                   // for guint
 #include <gtk/gtk.h>                // for GtkLabel
 
+#include "control/ShapeToolKind.h"                  // for ShapeToolKind
 #include "control/ToolEnums.h"                      // for ToolSize, ToolType
 #include "control/jobs/ProgressListener.h"          // for ProgressListener
 #include "control/settings/ViewModes.h"             // for ViewModeId
@@ -76,6 +77,10 @@ class XojFont;
 class XojPdfRectangle;
 class ActionDatabase;
 class NavigationHistory;
+
+namespace xoj::stylebar {
+class StyleBarController;
+}  // namespace xoj::stylebar
 
 namespace PrintHandler {
 class PrintSession;
@@ -182,13 +187,20 @@ public:
      *
      */
     void changeColorOfSelection() override;
+    /// Asynchronously re-render all selected TexImage elements in `color`.
+    void recolorSelectedTexImages(Color color);
     void toolChanged() override;
+    /// Set the state of the shape kind actions from the active tool
+    void updateShapeKindActions();
     void toolSizeChanged() override;
     void toolFillChanged() override;
     void toolLineStyleChanged() override;
+    void toolShapeSettingsChanged() override;
     void eraserTypeChanged() override;
 
     void selectTool(ToolType type);
+    /// Select the Shape tool drawing `kind` (the shape actions, shortcuts and toolbar items)
+    void selectShapeTool(ShapeToolKind kind);
     /// Eyedropper: the next click on a page sets the tool color to the color rendered under the pointer
     void beginColorPick();
     void selectDefaultTool();
@@ -275,7 +287,12 @@ public:
     NavigationHistory* getNavigationHistory() const;
 
     // selection handling
-    void clearSelection();
+    /**
+     * Clears the selection (and the PDF text selection). The keyboard goes back to the canvas, as when the user
+     * cancels the selection, unless keepFocus: for a change made by code while the user works in a toolbar widget,
+     * e.g. the style row rebuilding the selection after an edit.
+     */
+    void clearSelection(bool keepFocus = false);
 
     void moveSelectionToLayer(size_t layerNo);
 
@@ -283,7 +300,8 @@ public:
 
     void enableAutosave(bool enable);
 
-    void clearSelectionEndText();
+    /// Like clearSelection(keepFocus), and ends the text editing
+    void clearSelectionEndText(bool keepFocus = false);
 
     void selectAllOnPage();
 
@@ -328,6 +346,15 @@ public:
     Document* getDocument() const;
     UndoRedoHandler* getUndoRedoHandler() const;
     MainWindow* getWindow() const;
+    /// The contextual style bar (text editor, selection or tool)
+    xoj::stylebar::StyleBarController* getStyleBarController() const;
+
+    /// Tells every style bar that its state may have changed
+    void notifyStyleBars();
+
+    /// Sets the TEXT_BOLD .. TEXT_SUBSCRIPT toggles to the formatting a new text box starts with (the Text tool's
+    /// session defaults, see ToolHandler::getTextDefaultBold)
+    void syncTextDefaultActions();
     GtkWindow* getGtkWindow() const;
     ScrollHandler* getScrollHandler() const;
     PageRef getCurrentPage();
@@ -502,6 +529,9 @@ private:
      */
     auto getLineStyleToSelect() -> std::optional<std::string> const;
 
+    // Created first: the listeners of the tool handler may fire while the other members are built
+    std::unique_ptr<xoj::stylebar::StyleBarController> styleBarController;
+
     UndoRedoHandler* undoRedo = nullptr;
     ZoomControl* zoom = nullptr;
 
@@ -595,5 +625,6 @@ private:
     std::unique_ptr<PrintHandler::PrintSession> printSession;
     xoj::util::GObjectSPtr<GCancellable> fontDialogCancellable;
     xoj::util::GObjectSPtr<GCancellable> colorDialogCancellable;
+    xoj::util::GObjectSPtr<GCancellable> latexRecolorCancellable;
     xoj::util::AliveFlag aliveFlag;
 };

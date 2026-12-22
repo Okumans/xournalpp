@@ -13,6 +13,7 @@
 #include "control/Control.h"            // for Control
 #include "control/settings/Settings.h"  // for Settings
 #include "control/zoom/ZoomControl.h"   // for ZoomControl
+#include "gui/LayoutCentering.h"        // for verticalCentering
 #include "gui/LayoutMapper.h"           // for LayoutMapper, GridPosition
 #include "gui/PageView.h"               // for XojPageView
 #include "gui/scroll/ScrollHandling.h"  // for ScrollHandling
@@ -430,12 +431,10 @@ void Layout::recomputeCenteringPaddingUnsafe(int allocWidth, int allocHeight) {
         pc.horizontalCenteringPadding = 0;
     }
 
-    if (int h = getMinimalPixelHeightUnsafe(); h < allocHeight) {
-        // We have more space than needed: add padding to center the content
-        pc.verticalCenteringPadding = (allocHeight - h) / 2;
-    } else {
-        pc.verticalCenteringPadding = 0;
-    }
+    // Centered in the canvas plus the top inset (a bar above the canvas): see verticalCentering()
+    const auto vertical = xoj::layout::verticalCentering(allocHeight, getMinimalPixelHeightUnsafe(), topInset);
+    pc.verticalCenteringPadding = vertical.top;
+    pc.verticalCenteringPaddingBottom = vertical.bottom;
 }
 
 void Layout::recomputeCenteringPadding(int allocWidth, int allocHeight) {
@@ -449,8 +448,15 @@ void Layout::recomputeCenteringPadding(int allocWidth, int allocHeight) {
     auto width = getTotalPixelWidthUnsafe();
     auto height = getTotalPixelHeightUnsafe();
     g.unlock();
-    gtk_adjustment_set_upper(scrollHandling->getHorizontal(), width);
-    gtk_adjustment_set_upper(scrollHandling->getVertical(), height);
+    auto setUpperAndClamp = [](GtkAdjustment* adj, double upper) {
+        gtk_adjustment_set_upper(adj, upper);
+        const double maxValue = std::max(gtk_adjustment_get_lower(adj), upper - gtk_adjustment_get_page_size(adj));
+        if (gtk_adjustment_get_value(adj) > maxValue) {
+            gtk_adjustment_set_value(adj, maxValue);
+        }
+    };
+    setUpperAndClamp(scrollHandling->getHorizontal(), width);
+    setUpperAndClamp(scrollHandling->getVertical(), height);
 }
 
 void Layout::setLeftInset(int px) {
@@ -592,7 +598,7 @@ auto Layout::getTotalPixelHeight() const -> int {
 }
 
 auto Layout::getTotalPixelHeightUnsafe() const -> int {
-    return getMinimalPixelHeightUnsafe() + 2 * pc.verticalCenteringPadding;
+    return getMinimalPixelHeightUnsafe() + pc.verticalCenteringPadding + pc.verticalCenteringPaddingBottom;
 }
 
 auto Layout::getMinimalPixelHeight() const -> int {

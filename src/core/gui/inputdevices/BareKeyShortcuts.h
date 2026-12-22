@@ -45,6 +45,12 @@ std::vector<SheetEntry> sheetEntries();
 /// Is this action listed by sheetEntries() with a description of its own? The sheet then skips its menu item.
 bool isSheetAction(const std::string& action);
 
+/// The title of the sheet group of the Shape tool (the kinds of shape: keys R, O, A and the menu accelerators)
+std::string shapeGroupTitle();
+
+/// Does this prefixed action ("win.tool-draw-ellipse") select the Shape tool with a kind of shape?
+bool isShapeAction(const std::string& action);
+
 /// The key caps of a key label: "Shift+I" -> {"Shift", "I"}; a single key ("+", "[ ]", "1–0") stays one cap.
 std::vector<std::string> keyCaps(std::string_view label);
 

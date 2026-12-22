@@ -54,11 +54,25 @@ constexpr auto CAPSTYLE_STR = u8"capStyle";
 constexpr auto FONT_STR = u8"font";  // also in link
 constexpr auto SIZE_STR = u8"size";  // also in link
 constexpr auto WRAP_STR = u8"wrap";
-constexpr auto X_COORD_STR = u8"x";  // also in link
-constexpr auto Y_COORD_STR = u8"y";  // also in link
+constexpr auto X_COORD_STR = u8"x";    // also in link
+constexpr auto Y_COORD_STR = u8"y";    // also in link
 constexpr auto ALIGN_STR = u8"align";  // also in link
 constexpr auto JUSTIFY_STR = u8"justify";
 constexpr auto STYLES_STR = u8"styles";  ///< optional inline text styles
+
+// shape
+constexpr auto ID_STR = u8"id";
+constexpr auto KIND_STR = u8"kind";
+constexpr auto CORNERS_STR = u8"corners";
+constexpr auto HEADS_STR = u8"heads";
+constexpr auto OPACITY_STR = u8"opacity";
+constexpr auto ANGLE_STR = u8"angle";
+constexpr auto W_STR = u8"w";
+constexpr auto H_STR = u8"h";
+constexpr auto START_STR = u8"start";                ///< id of the shape the start of a linear shape is bound to
+constexpr auto END_STR = u8"end";                    ///< same for the end
+constexpr auto START_ANCHOR_STR = u8"start-anchor";  ///< optional normalized perimeter anchor "u,v" for start
+constexpr auto END_ANCHOR_STR = u8"end-anchor";      ///< same for the end
 
 // image
 constexpr auto LEFT_POS_STR = u8"left";      // also in teximage
@@ -73,7 +87,7 @@ constexpr auto TEXT_STR = u8"text";
 constexpr auto URL_STR = u8"url";
 
 // attachment
-constexpr auto PATH_STR = u8"path";
+constexpr auto PATH_STR = u8"path";  // also in shape
 
 
 class Domain {

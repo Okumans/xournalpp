@@ -12,11 +12,14 @@
 #pragma once
 
 #include <array>     // for array
+#include <cstdint>   // for uint32_t
 #include <optional>  // for optional
 #include <string>    // for string
 
-#include "control/ToolEnums.h"  // for ToolType, ToolCapabilities, ToolSize
-#include "util/Color.h"         // for Color
+#include "control/ShapeToolKind.h"  // for ShapeToolKind
+#include "control/ToolEnums.h"      // for ToolType, ToolCapabilities, ToolSize
+#include "model/ShapeTypes.h"       // for ArrowHead, PathMode, ShapeCorners
+#include "util/Color.h"             // for Color
 
 #include "ToolBase.h"  // for ToolBase
 
@@ -72,6 +75,24 @@ private:
     std::optional<std::array<double, toolSizes>> thickness;
 
     ToolCapabilities capabilities;
+
+    // Settings used only by TOOL_SHAPE
+    ShapeToolKind shapeKind = ShapeToolKind::Rectangle;
+    ShapeCorners shapeCorners = ShapeCorners::Round;
+    /// nullopt = fill in the tool colour; the alpha channel is ignored (the fill opacity is fillAlpha)
+    std::optional<Color> shapeFillColor;
+    /// The head drawn wherever the current kind has a head
+    ArrowHead shapeHeadStyle = ArrowHead::Arrow;
+    /// Whole-shape opacity, in [0, 1]
+    double shapeOpacity = 1.0;
+    /// Path interpolation mode for linear shapes
+    PathMode shapePathMode = PathMode::Curved;
+
+    // Session defaults used only by TOOL_TEXT: the formatting a new, empty text box starts with. Not persisted.
+    bool textDefaultBold = false;
+    bool textDefaultItalic = false;
+    /// Bitmask of Text::InlineAttribute (SUPERSCRIPT and SUBSCRIPT are mutually exclusive)
+    uint32_t textDefaultAttributes = 0;
 
     friend class ToolHandler;
 };

@@ -14,10 +14,13 @@
 #include <array>       // for array
 #include <functional>  // for function
 #include <memory>      // for unique_ptr
+#include <optional>    // for optional
 #include <vector>      // for vector
 
+#include "control/ShapeToolKind.h"           // for ShapeToolKind
 #include "control/ToolEnums.h"               // for ToolSize, ToolType, Draw...
 #include "control/settings/SettingsEnums.h"  // for Button
+#include "model/ShapeTypes.h"                // for PathMode, ShapeStyle, ShapeCorners
 #include "util/Color.h"                      // for Color
 
 #include "Tool.h"  // for Tool
@@ -25,6 +28,10 @@
 class LineStyle;
 class Settings;
 class TextAlignment;
+
+namespace xoj::stylebar {
+struct StyleEdit;
+}  // namespace xoj::stylebar
 
 
 // enum for ptrs that are dynamically pointing to different tools
@@ -56,6 +63,8 @@ public:
     virtual void toolLineStyleChanged() = 0;
     virtual void eraserTypeChanged() = 0;
     virtual void toolChanged() = 0;
+    /// A setting of the Shape tool changed (kind, corners, fill colour, head style or opacity)
+    virtual void toolShapeSettingsChanged() = 0;
 
     virtual ~ToolListener();
 };
@@ -221,10 +230,76 @@ public:
     void setSelectPDFTextMarkerOpacity(int alpha);
     int getSelectPDFTextMarkerOpacity() const;
 
+    /// The Shape tool in use: the active tool if it is a Shape tool, else the toolbar's Shape tool
+    Tool& shapeTool() const;
+
+    /**
+     * Settings of the Shape tool (TOOL_SHAPE). They apply to the Shape tool in use: the active tool if it is a Shape
+     * tool (e.g. a button tool), else the toolbar's Shape tool. Setting them never changes the selected tool.
+     */
+    void setShapeKind(ShapeToolKind kind);
+    ShapeToolKind getShapeKind() const;
+    void setShapeCorners(ShapeCorners corners);
+    ShapeCorners getShapeCorners() const;
+    /// nullopt: fill in the Shape tool's colour. The alpha channel is ignored (the fill opacity is the tool's
+    /// fillAlpha)
+    void setShapeFillColor(std::optional<Color> color);
+    std::optional<Color> getShapeFillColor() const;
+    /// The head drawn wherever the current kind has a head
+    void setShapeHeadStyle(ArrowHead head);
+    ArrowHead getShapeHeadStyle() const;
+    /// Whole-shape opacity, clamped to [0, 1]
+    void setShapeOpacity(double opacity);
+    double getShapeOpacity() const;
+    /// Path interpolation mode for linear shapes
+    void setShapePathMode(PathMode mode);
+    PathMode getShapePathMode() const;
+
+    /**
+     * @brief The style of the next shape drawn with the Shape tool: thickness, line style, fill (own fill colour or
+     * the tool colour, at the fill opacity, when fill is enabled), corners and the heads of the current kind.
+     */
+    ShapeStyle currentShapeStyle() const;
+
+    /**
+     * @brief What the style row shows in Tool mode: the settings of the toolbar's Shape tool (TOOL_SHAPE), whichever
+     * tool is active. toolbarShapeStyle() is the style of the next shape it draws.
+     */
+    ShapeStyle toolbarShapeStyle() const;
+    ShapeToolKind getToolbarShapeKind() const;
+    ArrowHead getToolbarShapeHeadStyle() const;
+    PathMode getToolbarShapePathMode() const;
+
+    /**
+     * @brief Applies a change of the shape style row to the toolbar's Shape tool, getTool(TOOL_SHAPE): never to the pen
+     * nor to a button tool. The colour does not recolour the selection. A width matching none of the thickness
+     * presets is ignored.
+     */
+    void applyShapeStyleEdit(const xoj::stylebar::StyleEdit& edit);
+
+    /**
+     * @brief Copy the toolbar Shape tool's shape settings (corners, fill) to a button tool
+     * @param kind The kind the button draws; if empty, the toolbar Shape tool's kind
+     */
+    void setButtonShapeSettings(Button button, std::optional<ShapeToolKind> kind = std::nullopt);
+
     TextAlignment getTextAlignment() const;
     void setTextAlignment(TextAlignment a);
     bool getTextJustify() const;
     void setTextJustify(bool j);
+
+    /**
+     * Formatting a new, empty text box starts with (session only, never written to the settings).
+     * Stored on the Text tool. Callers must tell the style bar (Control::getStyleBarController()->notifyChanged()).
+     */
+    bool getTextDefaultBold() const;
+    void setTextDefaultBold(bool bold);
+    bool getTextDefaultItalic() const;
+    void setTextDefaultItalic(bool italic);
+    /// Bitmask of Text::InlineAttribute
+    uint32_t getTextDefaultAttributes() const;
+    /// @param attribute one Text::InlineAttribute. Enabling SUPERSCRIPT disables SUBSCRIPT and vice versa.
+    void setTextDefaultAttribute(uint32_t attribute, bool enabled);
 
     /**
      * @brief Set the toolbar selected tool to the type
@@ -241,6 +316,13 @@ public:
      * @return ToolType
      */
     ToolType getToolType() const;
+
+    /**
+     * @brief Get the Tool Type of the tool selected in the toolbar
+     * Unlike getToolType(), it does not follow the temporary switches of a gesture (button tools, middle-drag pan,
+     * the stylus eraser tip, a drag in the margin).
+     */
+    ToolType getToolbarToolType() const;
 
     /**
      * @brief Update the Toolbar and the cursor based on the active Tool
@@ -386,6 +468,8 @@ protected:
     void initTools();
 
 private:
+    static ShapeStyle shapeStyleOf(const Tool& shapeTool);
+
     std::array<std::unique_ptr<Tool>, TOOL_COUNT> tools;
     std::unique_ptr<Tool> noneTool;
 

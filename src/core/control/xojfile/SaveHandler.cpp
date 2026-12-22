@@ -1,8 +1,11 @@
 #include "SaveHandler.h"
 
-#include <cinttypes>   // for PRIx32
-#include <cstdint>     // for uint32_t
-#include <cstdio>      // for sprintf, size_t
+#include <cinttypes>  // for PRIx32
+#include <cstdint>    // for uint32_t
+#include <cstdio>     // for sprintf, size_t
+#include <string>     // for string
+#include <utility>    // for pair
+#include <vector>     // for vector
 
 #include <cairo.h>                  // for cairo_surface_t
 #include <gdk-pixbuf/gdk-pixbuf.h>  // for gdk_pixbuf_save
@@ -28,16 +31,20 @@
 #include "model/Link.h"                        // for Link
 #include "model/PageType.h"                    // for PageType
 #include "model/Point.h"                       // for Point
-#include "model/Stroke.h"                      // for Stroke, StrokeCapStyle
-#include "model/StrokeStyle.h"                 // for StrokeStyle
-#include "model/TexImage.h"                    // for TexImage
-#include "model/Text.h"                        // for Text
-#include "model/XojPage.h"                     // for XojPage
-#include "pdf/base/XojPdfDocument.h"           // for XojPdfDocument
-#include "util/OutputStream.h"                 // for GzOutputStream, Output...
-#include "util/PathUtil.h"                     // for clearExtensions, normalizeAssetPath
-#include "util/PlaceholderString.h"            // for PlaceholderString
-#include "util/i18n.h"                         // for FS, _F
+#include "model/Shape.h"
+#include "model/ShapeBinding.h"       // for bindTargetGeometry
+#include "model/ShapeFlatten.h"       // for flattenToElements
+#include "model/Stroke.h"             // for Stroke, StrokeCapStyle
+#include "model/StrokeStyle.h"        // for StrokeStyle
+#include "model/TexImage.h"           // for TexImage
+#include "model/Text.h"               // for Text
+#include "model/XojPage.h"            // for XojPage
+#include "pdf/base/XojPdfDocument.h"  // for XojPdfDocument
+#include "util/Assert.h"              // for xoj_assert
+#include "util/OutputStream.h"        // for GzOutputStream, Output...
+#include "util/PathUtil.h"            // for clearExtensions, normalizeAssetPath
+#include "util/PlaceholderString.h"   // for PlaceholderString
+#include "util/i18n.h"                // for FS, _F
 
 #include "config.h"  // for FILE_FORMAT_VERSION
 #include "filesystem.h"
@@ -82,9 +89,11 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
     }
 }
 
+int SaveHandler::fileFormatVersion() const { return FILE_FORMAT_VERSION; }
+
 void SaveHandler::writeHeader() {
     this->root->setAttrib(xoj::xml_attrs::CREATOR_STR, PROJECT_STRING);
-    this->root->setAttrib(xoj::xml_attrs::FILEVERSION_STR, FILE_FORMAT_VERSION);
+    this->root->setAttrib(xoj::xml_attrs::FILEVERSION_STR, fileFormatVersion());
     this->root->addChild(new XmlTextNode(TAG_NAMES[TagType::TITLE],
                                          std::string{"Xournal++ document - see "} + PROJECT_HOMEPAGE_URL));
 }
@@ -192,6 +201,151 @@ void SaveHandler::visitImage(XmlImageNode* image, const Image* i) {
     }
 }
 
+void SaveHandler::visitShape(XmlNode* layer, const Shape* s) {
+    namespace attrs = xoj::xml_attrs;
+    const auto& style = s->getStyle();
+
+    auto* node = new XmlNode(TAG_NAMES[TagType::SHAPE]);
+    layer->addChild(node);
+    if (!s->isClosed()) {
+        auto* pointNode = new XmlPointNode(TAG_NAMES[TagType::POINTS]);
+        std::vector<Point> pts;
+        pts.reserve(s->getPoints().size());
+        for (const auto& p: s->getPoints()) {
+            pts.emplace_back(p.x, p.y);
+        }
+        pointNode->setPoints(std::move(pts));
+        node->addChild(pointNode);
+    }
+    // The label always comes after the points. Its position is not stored: it follows from the geometry
+    if (const Text* label = s->getLabel(); label && !label->getText().empty()) {
+        auto* labelNode = new XmlTextNode(TAG_NAMES[TagType::LABEL], label->getText());
+        node->addChild(labelNode);
+        const XojFont& f = label->getFont();
+        labelNode->setAttrib(attrs::FONT_STR, f.getName().c_str());
+        labelNode->setAttrib(attrs::SIZE_STR, f.getSize());
+        labelNode->setAttrib(attrs::COLOR_STR, getColorStr(label->getColor()).c_str());
+        if (auto styles = label->serializeStyleRuns(); !styles.empty()) {
+            labelNode->setAttrib(attrs::STYLES_STR, styles);
+        }
+        // Centred is the default of a label
+        if (auto al = label->getAlign(); al != TextAlignment::CENTER) {
+            labelNode->setAttrib(attrs::ALIGN_STR, TextAlignment::NAMES[al]);
+        }
+    }
+
+    char idStr[17];
+    snprintf(idStr, sizeof(idStr), "%016" PRIx64, static_cast<uint64_t>(s->getId()));
+    node->setAttrib(attrs::ID_STR, idStr);
+    node->setAttrib(attrs::KIND_STR, std::string(toString(s->getKind())));
+    node->setAttrib(attrs::COLOR_STR, getColorStr(s->getColor(), s->getColor().alpha));
+    node->setAttrib(attrs::WIDTH_STR, style.width);
+    if (style.lineStyle.hasDashes()) {
+        node->setAttrib(attrs::STYLE_STR, StrokeStyle::formatStyle(style.lineStyle));
+    }
+
+    if (s->isClosed()) {
+        if (style.fill) {
+            node->setAttrib(attrs::FILL_STR, getColorStr(*style.fill, style.fill->alpha));
+        }
+        node->setAttrib(attrs::CORNERS_STR, std::string(toString(style.corners)));
+        const auto& f = s->getFrame();
+        node->setAttrib(attrs::X_COORD_STR, f.centre.x);
+        node->setAttrib(attrs::Y_COORD_STR, f.centre.y);
+        node->setAttrib(attrs::W_STR, f.width);
+        node->setAttrib(attrs::H_STR, f.height);
+        node->setAttrib(attrs::ANGLE_STR, f.angle);
+    } else {
+        node->setAttrib(attrs::PATH_STR, std::string(toString(style.pathMode)));
+        node->setAttrib(attrs::HEADS_STR,
+                        std::string(toString(style.startHead)) + " " + std::string(toString(style.endHead)));
+        // Only a binding to a shape of this layer is written: one to a target that is gone (dormant) is not
+        for (const auto& [end, name, anchorName]:
+             {std::tuple{ShapeEnd::Start, attrs::START_STR, attrs::START_ANCHOR_STR},
+              std::tuple{ShapeEnd::End, attrs::END_STR, attrs::END_ANCHOR_STR}}) {
+            const ShapeBinding& binding = s->getBinding(end);
+            if (binding.target != 0 && this->layerShapeTargets.contains(binding.target)) {
+                char targetStr[17];
+                snprintf(targetStr, sizeof(targetStr), "%016" PRIx64, static_cast<uint64_t>(binding.target));
+                node->setAttrib(name, targetStr);
+                if (binding.anchor) {
+                    char uBuf[G_ASCII_DTOSTR_BUF_SIZE];
+                    char vBuf[G_ASCII_DTOSTR_BUF_SIZE];
+                    g_ascii_dtostr(uBuf, sizeof(uBuf), binding.anchor->x);
+                    g_ascii_dtostr(vBuf, sizeof(vBuf), binding.anchor->y);
+                    node->setAttrib(anchorName, std::string(uBuf) + "," + vBuf);
+                }
+            }
+        }
+    }
+    if (style.opacity < 1.0) {
+        char opacityStr[G_ASCII_DTOSTR_BUF_SIZE];
+        g_ascii_formatd(opacityStr, sizeof(opacityStr), "%.3g", style.opacity);
+        node->setAttrib(attrs::OPACITY_STR, opacityStr);
+    }
+    writeAudio(node, *s);
+}
+
+void SaveHandler::visitShapeAsStrokes(XmlNode* layer, const Shape* s) {
+    for (const auto& e: xoj::shape::flattenToElements(*s)) {
+        if (e->getType() == ELEMENT_TEXT) {
+            // The label of the shape
+            visitText(layer, dynamic_cast<const Text*>(e.get()));
+            continue;
+        }
+        const auto* flat = dynamic_cast<const Stroke*>(e.get());
+        // Only strokes and texts can be written here: any other kind of flattened element needs its own tag
+        xoj_assert(flat);
+        auto* stroke = new XmlPointNode(TAG_NAMES[TagType::STROKE]);
+        layer->addChild(stroke);
+        visitStroke(stroke, flat);
+    }
+}
+
+void SaveHandler::visitText(XmlNode* layer, const Text* t) {
+    if (t->getText().empty()) {
+        g_warning("Trying to save an empty Text element. Discarding it!");
+        return;
+    }
+    auto* text = new XmlTextNode(TAG_NAMES[TagType::TEXT], t->getText());
+    layer->addChild(text);
+
+    if (t->getId() != 0 && this->referencedTargets.contains(t->getId())) {
+        char idStr[17];
+        snprintf(idStr, sizeof(idStr), "%016" PRIx64, static_cast<uint64_t>(t->getId()));
+        text->setAttrib(xoj::xml_attrs::ID_STR, idStr);
+    }
+
+    const XojFont& f = t->getFont();
+
+    text->setAttrib(xoj::xml_attrs::FONT_STR, f.getName().c_str());
+    if (isMatrixHomogeneousScaling(*t)) {
+        // Save as file version 4 for backward compatibility
+        text->setAttrib(xoj::xml_attrs::SIZE_STR, t->getTransformation().xx * f.getSize());
+        const auto& origin = t->getTransformation().shift;
+        text->setAttrib(xoj::xml_attrs::X_COORD_STR, origin.x);
+        text->setAttrib(xoj::xml_attrs::Y_COORD_STR, origin.y);
+    } else {
+        text->setAttrib(xoj::xml_attrs::SIZE_STR, f.getSize());
+        text->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*t));
+    }
+    text->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(t->getColor()).c_str());
+    if (auto styles = t->serializeStyleRuns(); !styles.empty()) {
+        text->setAttrib(xoj::xml_attrs::STYLES_STR, styles);
+    }
+    if (auto w = t->getWrap(); w != Text::NO_WRAP) {
+        text->setAttrib(xoj::xml_attrs::WRAP_STR, w);
+    }
+    if (auto al = t->getAlign(); al != TextAlignment::LEFT) {
+        text->setAttrib(xoj::xml_attrs::ALIGN_STR, TextAlignment::NAMES[al]);
+    }
+    if (t->getJustify()) {
+        text->setAttrib(xoj::xml_attrs::JUSTIFY_STR, xoj::xml_values::TRUE_STR);
+    }
+
+    writeAudio(text, *t);
+}
+
 void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
     auto* layer = new XmlNode(TAG_NAMES[TagType::LAYER]);
     page->addChild(layer);
@@ -199,53 +353,44 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
         layer->setAttrib(xoj::xml_attrs::NAME_STR, l->getName().c_str());
     }
 
+    this->layerShapeTargets.clear();
+    this->referencedTargets.clear();
     for (const auto& e: l->getElementsView()) {
-        if (e->getType() == ELEMENT_STROKE) {
+        if (e->getType() == ELEMENT_SHAPE) {
+            const auto* s = static_cast<const Shape*>(e);
+            if (!s->isClosed()) {
+                for (const ShapeEnd end: {ShapeEnd::Start, ShapeEnd::End}) {
+                    if (const ShapeId target = s->getBinding(end).target; target != 0) {
+                        this->referencedTargets.insert(target);
+                    }
+                }
+            }
+        }
+        if (const auto geom = xoj::shape::bindTargetGeometry(*e)) {
+            this->layerShapeTargets.insert(geom->id);
+        }
+    }
+
+    for (const auto& e: l->getElementsView()) {
+        if (e->getType() == ELEMENT_SHAPE) {
+            visitShape(layer, dynamic_cast<const Shape*>(e));
+        } else if (e->getType() == ELEMENT_STROKE) {
             auto* s = dynamic_cast<const Stroke*>(e);
             auto* stroke = new XmlPointNode(TAG_NAMES[TagType::STROKE]);
             layer->addChild(stroke);
             visitStroke(stroke, s);
         } else if (e->getType() == ELEMENT_TEXT) {
-            const Text* t = dynamic_cast<const Text*>(e);
-            if (t->getText().empty()) {
-                g_warning("Trying to save an empty Text element. Discarding it!");
-                continue;
-            }
-            auto* text = new XmlTextNode(TAG_NAMES[TagType::TEXT], t->getText());
-            layer->addChild(text);
-
-            const XojFont& f = t->getFont();
-
-            text->setAttrib(xoj::xml_attrs::FONT_STR, f.getName().c_str());
-            if (isMatrixHomogeneousScaling(*t)) {
-                // Save as file version 4 for backward compatibility
-                text->setAttrib(xoj::xml_attrs::SIZE_STR, t->getTransformation().xx * f.getSize());
-                const auto& origin = t->getTransformation().shift;
-                text->setAttrib(xoj::xml_attrs::X_COORD_STR, origin.x);
-                text->setAttrib(xoj::xml_attrs::Y_COORD_STR, origin.y);
-            } else {
-                text->setAttrib(xoj::xml_attrs::SIZE_STR, f.getSize());
-                text->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*t));
-            }
-            text->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(t->getColor()).c_str());
-            if (auto styles = t->serializeStyleRuns(); !styles.empty()) {
-                text->setAttrib(xoj::xml_attrs::STYLES_STR, styles);
-            }
-            if (auto w = t->getWrap(); w != Text::NO_WRAP) {
-                text->setAttrib(xoj::xml_attrs::WRAP_STR, w);
-            }
-            if (auto al = t->getAlign(); al != TextAlignment::LEFT) {
-                text->setAttrib(xoj::xml_attrs::ALIGN_STR, TextAlignment::NAMES[al]);
-            }
-            if (t->getJustify()) {
-                text->setAttrib(xoj::xml_attrs::JUSTIFY_STR, xoj::xml_values::TRUE_STR);
-            }
-
-            writeAudio(text, *t);
+            visitText(layer, dynamic_cast<const Text*>(e));
         } else if (e->getType() == ELEMENT_IMAGE) {
             auto* i = dynamic_cast<const Image*>(e);
             auto* image = new XmlImageNode(TAG_NAMES[TagType::IMAGE]);
             layer->addChild(image);
+
+            if (i->getId() != 0 && this->referencedTargets.contains(i->getId())) {
+                char idStr[17];
+                snprintf(idStr, sizeof(idStr), "%016" PRIx64, static_cast<uint64_t>(i->getId()));
+                image->setAttrib(xoj::xml_attrs::ID_STR, idStr);
+            }
 
             visitImage(image, i);
             if (isMatrixPositiveScaling(*i)) {
@@ -270,7 +415,18 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
             auto* image = new XmlTexNode(TAG_NAMES[TagType::TEXIMAGE], std::string(i->getBinaryData()));
             layer->addChild(image);
 
+            if (i->getId() != 0 && this->referencedTargets.contains(i->getId())) {
+                char idStr[17];
+                snprintf(idStr, sizeof(idStr), "%016" PRIx64, static_cast<uint64_t>(i->getId()));
+                image->setAttrib(xoj::xml_attrs::ID_STR, idStr);
+            }
+
             image->setAttrib(xoj::xml_attrs::TEXT_STR, i->getText().c_str());
+            Color texColor = i->getColor();
+            texColor.alpha = 0xff;
+            if (texColor != Colors::black) {
+                image->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(texColor).c_str());
+            }
             if (isMatrixPositiveScaling(*i)) {
                 // Save as file version 4 for backward compatibility
                 Range r(i->getBoundingBox());

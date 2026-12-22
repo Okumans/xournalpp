@@ -11,8 +11,10 @@
 
 #pragma once
 
+#include <cstdint>  // for uint64_t
+
 #include <gdk/gdk.h>  // for GdkCursor
-#include <glib.h>     // for guint, gulong
+#include <glib.h>     // for guint
 
 #include "control/tools/CursorSelectionType.h"  // for CursorSelectionType
 #include "gui/inputdevices/InputEvents.h"       // for InputDeviceClass, INP...
@@ -45,6 +47,7 @@ public:
 private:
     void setCursor(guint id);
 
+    bool applyStylusNoneOrArrowCursor();
     GdkCursor* getPenCursor();
 
     GdkCursor* getEraserCursor();
@@ -76,9 +79,9 @@ private:
     bool drawDirCtrl = false;
 
     // avoid re-assigning same cursor
-    guint currentCursor = 0;        // enum AVAILABLECURSORS
-    gulong currentCursorFlavour{};  // for different flavours of a cursor (i.e. drawdir, pen and highlighter custom
-                                    // cursors)
+    guint currentCursor = 0;          // enum AVAILABLECURSORS
+    uint64_t currentCursorFlavour{};  // for different flavours of a cursor (i.e. drawdir, pen and highlighter custom
+                                      // cursors)
 
     // for resizing rotated/mirrored selections
     double angle = 0;

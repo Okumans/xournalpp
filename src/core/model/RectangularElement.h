@@ -46,11 +46,18 @@ public:
 
     const xoj::util::Size<double>& getNaturalSize() const;
 
+    ShapeId getId() const { return id; }
+    void setId(ShapeId newId) { id = newId; }
+    ShapeId getBindingId() const override { return id; }
+    void setBindingId(ShapeId newId) override { id = newId; }
+
 protected:
-    /// Copies Element state and transformationMatrix without touching naturalSize (thread-safe subclass locking).
+    /// Copies Element state, binding id, and transformationMatrix without touching naturalSize (thread-safe subclass
+    /// locking).
     void copyTransformAndBoundsFrom(const RectangularElement& other) {
         this->Element::operator=(other);
         this->transformationMatrix = other.transformationMatrix;
+        this->id = other.id;
     }
 
     /**
@@ -65,4 +72,7 @@ protected:
      * WARNING: In some cases, the element could go beyond or be smaller than its "natural size" (e.g. text overflowing)
      */
     mutable xoj::util::Size<double> naturalSize;
+
+private:
+    ShapeId id = 0;
 };

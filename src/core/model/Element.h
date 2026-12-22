@@ -23,6 +23,8 @@
 #include "util/Rectangle.h"                 // for Rectangle
 #include "util/serializing/Serializable.h"  // for Serializable
 
+#include "ShapeTypes.h"  // for ShapeId
+
 class ObjectInputStream;
 class ObjectOutputStream;
 
@@ -31,7 +33,7 @@ template <class T>
 struct Point;
 };
 
-enum ElementType { ELEMENT_STROKE = 1, ELEMENT_IMAGE, ELEMENT_TEXIMAGE, ELEMENT_TEXT, ELEMENT_LINK };
+enum ElementType { ELEMENT_STROKE = 1, ELEMENT_IMAGE, ELEMENT_TEXIMAGE, ELEMENT_TEXT, ELEMENT_LINK, ELEMENT_SHAPE };
 
 class ShapeContainer {
 public:
@@ -81,6 +83,10 @@ public:
     /// Returns the distance between the element "as drawn" and the point (x,y), in Page coordinates
     virtual double distanceTo(double x, double y) const = 0;
     bool hasBoundingBoxContaining(double x, double y) const;
+
+    /// Unique id used as a target of arrow/line bindings, or 0 if this element is not bindable.
+    virtual ShapeId getBindingId() const { return 0; }
+    virtual void setBindingId(ShapeId) {}
 
     virtual bool isInSelection(ShapeContainer* container) const = 0;
     /**

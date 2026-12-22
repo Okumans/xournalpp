@@ -21,6 +21,8 @@ void ButtonConfig::setDisableDrawing(bool disable) { this->disableDrawing = disa
 
 auto ButtonConfig::getDrawingType() const -> DrawingType { return this->drawingType; }
 
+auto ButtonConfig::getShapeKind() const -> std::optional<ShapeToolKind> { return this->shapeKind; }
+
 auto ButtonConfig::getAction() const -> ToolType { return this->action; }
 
 void ButtonConfig::initButton(ToolHandler* toolHandler, Button button) const {
@@ -58,6 +60,10 @@ void ButtonConfig::applyConfigToToolbarTool(ToolHandler* toolHandler) const {
     }
     toolHandler->selectTool(this->action);
     const Tool* t = toolHandler->getActiveTool();
+
+    if (this->action == TOOL_SHAPE && this->shapeKind) {
+        toolHandler->setShapeKind(*this->shapeKind);
+    }
 
     if (t->hasCapability(TOOL_CAP_SIZE) && this->size != TOOL_SIZE_NONE) {
         toolHandler->setSize(this->size);
@@ -102,6 +108,10 @@ auto ButtonConfig::applyNoChangeSettings(ToolHandler* toolHandler, Button button
     }
     if (this->action == TOOL_ERASER && this->eraserMode == ERASER_TYPE_NONE) {
         toolHandler->setButtonEraserType(t.getEraserType(), button);
+    }
+    if (this->action == TOOL_SHAPE) {
+        // Corners and fill come from the toolbar's Shape tool; so does the kind, unless the button sets its own
+        toolHandler->setButtonShapeSettings(button, this->shapeKind);
     }
 
     return true;

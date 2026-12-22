@@ -4,6 +4,7 @@
 #include <array>      // for array
 #include <cmath>      // for lround
 #include <iterator>   // for prev
+#include <string>     // for string
 #include <utility>    // for move
 #include <vector>     // for vector, erase
 
@@ -11,9 +12,11 @@
 
 #include "control/ToolEnums.h"               // for TOOL_TEXT
 #include "control/actions/ActionDatabase.h"  // for ActionDatabase
-#include "gui/toolbarMenubar/ToolbarIcon.h"  // for newToolbarIcon
+#include "enums/Action.enum.h"               // for Action, Action_toString
+#include "gui/toolbarMenubar/SizeDot.h"      // for newSizeDot, newSizeDotFollowing, toolSizeName
+#include "gui/toolbarMenubar/ToolbarIcon.h"  // for TOOLBAR_ICON_SIZE
 #include "util/GVariantTemplate.h"           // for getGVariantValue
-#include "util/GtkUtil.h"                    // for setWidgetFollowActionEnabled
+#include "util/GtkUtil.h"                    // for setAccessibleLabel, setWidgetFollowActionEnabled, ...
 #include "util/i18n.h"                       // for _
 #include "util/raii/GVariantSPtr.h"
 
@@ -35,7 +38,7 @@ void setTextEditing(bool editing) {
 }
 
 void stepSize(GAction* fontAction, int direction) {
-    static constexpr std::array<int, 16> steps{6, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72};
+    const auto& steps = FONT_SIZE_STEPS;
     xoj::util::GVariantSPtr state(g_action_get_state(fontAction), xoj::util::adopt);
     const char* str = state ? g_variant_get_string(state.get(), nullptr) : nullptr;
     if (!str || !*str) {
@@ -71,6 +74,61 @@ void showPageForTool(GtkStack* stack, GAction* selectTool) {
     gtk_stack_set_visible_child_name(stack, text ? FONT_PAGE : SIZES_PAGE);
 }
 
+/// The popover with the five sizes, linked toggles on the win.tool-size action. Picking one closes the popover.
+GtkWidget* newSizePopover() {
+    GtkWidget* popover = gtk_popover_new();
+    gtk_widget_set_name(popover, "toolSizePopover");
+    GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_add_css_class(box, "linked");
+    for (int i = TOOL_SIZE_VERY_FINE; i <= TOOL_SIZE_VERY_THICK; ++i) {
+        const auto size = static_cast<ToolSize>(i);
+        GtkWidget* btn = gtk_toggle_button_new();
+        gtk_widget_set_name(btn, (std::string("toolSize-") + toolSizeToString(size).data()).c_str());
+        gtk_widget_set_focus_on_click(btn, false);
+        gtk_button_set_child(GTK_BUTTON(btn), xoj::toolbar::newSizeDot(size, xoj::toolbar::TOOLBAR_ICON_SIZE));
+        gtk_widget_set_tooltip_text(btn, xoj::toolbar::toolSizeName(size));
+        xoj::util::gtk::setAccessibleLabel(btn, xoj::toolbar::toolSizeName(size));
+        gtk_actionable_set_action_name(GTK_ACTIONABLE(btn),
+                                       (std::string("win.") + Action_toString(Action::TOOL_SIZE)).c_str());
+        gtk_actionable_set_action_target_value(GTK_ACTIONABLE(btn), makeGVariant(size));
+        xoj::util::gtk::setToggleButtonUnreleasable(GTK_TOGGLE_BUTTON(btn));
+        g_signal_connect_swapped(btn, "clicked", G_CALLBACK(gtk_popover_popdown), popover);
+        gtk_box_append(GTK_BOX(box), btn);
+    }
+    gtk_popover_set_child(GTK_POPOVER(popover), box);
+    // The popover focuses its first or last toggle on its own, which then looks pressed: focus the current size
+    g_signal_connect_after(popover, "map", G_CALLBACK(+[](GtkWidget*, gpointer b) {
+                               for (GtkWidget* c = gtk_widget_get_first_child(GTK_WIDGET(b)); c;
+                                    c = gtk_widget_get_next_sibling(c)) {
+                                   if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(c))) {
+                                       gtk_widget_grab_focus(c);
+                                       return;
+                                   }
+                               }
+                           }),
+                           box);
+    return popover;
+}
+
+/// One flat menu button: the dot of the current size, the five sizes in its popover
+GtkWidget* newSizeButton(GAction* sizeAction, bool horizontal) {
+    GtkWidget* btn = gtk_menu_button_new();
+    gtk_widget_set_name(btn, "toolSizeButton");
+    gtk_widget_add_css_class(btn, "flat");
+    gtk_widget_set_focus_on_click(btn, false);
+    gtk_widget_set_halign(btn, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(btn, GTK_ALIGN_CENTER);
+    gtk_menu_button_set_child(GTK_MENU_BUTTON(btn),
+                              xoj::toolbar::newSizeDotFollowing(sizeAction, xoj::toolbar::TOOLBAR_ICON_SIZE));
+    gtk_menu_button_set_always_show_arrow(GTK_MENU_BUTTON(btn), true);
+    gtk_menu_button_set_direction(GTK_MENU_BUTTON(btn), horizontal ? GTK_ARROW_DOWN : GTK_ARROW_RIGHT);
+    gtk_menu_button_set_popover(GTK_MENU_BUTTON(btn), newSizePopover());
+    gtk_widget_set_tooltip_text(btn, _("Stroke width"));
+    xoj::util::gtk::setAccessibleLabel(btn, _("Stroke width"));
+    xoj::util::gtk::setWidgetFollowActionEnabled(btn, sizeAction);
+    return btn;
+}
+
 GtkWidget* stepButton(const char* icon, const char* tooltip, GAction* fontAction, int direction) {
     GtkWidget* btn = gtk_button_new_from_icon_name(icon);
     gtk_widget_set_tooltip_text(btn, tooltip);
@@ -87,32 +145,27 @@ GtkWidget* stepButton(const char* icon, const char* tooltip, GAction* fontAction
 }
 }  // namespace
 
-SizeOrFontItem::SizeOrFontItem(std::string id, ActionDatabase& db, std::vector<std::unique_ptr<AbstractToolItem>> sizes,
-                               std::unique_ptr<AbstractToolItem> font):
+SizeOrFontItem::SizeOrFontItem(std::string id, ActionDatabase& db, std::unique_ptr<AbstractToolItem> font):
         AbstractToolItem(std::move(id), Category::TOOLS),
-        sizes(std::move(sizes)),
         font(std::move(font)),
         selectTool(db.getAction(Action::SELECT_TOOL)),
-        fontAction(db.getAction(Action::FONT)) {}
+        fontAction(db.getAction(Action::FONT)),
+        sizeAction(db.getAction(Action::TOOL_SIZE)) {}
 
 SizeOrFontItem::~SizeOrFontItem() = default;
 
 auto SizeOrFontItem::getToolDisplayName() const -> std::string { return _("Tool size / text font"); }
 
 auto SizeOrFontItem::getNewToolIcon() const -> GtkWidget* {
-    return xoj::toolbar::newToolbarIcon("xopp-thickness-medium");
+    // The same painted dot as the header button, not the colour icon themes' thickness icon
+    return xoj::toolbar::newSizeDot(TOOL_SIZE_MEDIUM, xoj::toolbar::TOOLBAR_ICON_SIZE);
 }
 
 auto SizeOrFontItem::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
-    const auto orientation = horizontal ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL;
-    GtkWidget* sizesBox = gtk_box_new(orientation, 0);
-    for (auto& s: sizes) {
-        auto w = s->createItem(horizontal);
-        gtk_box_append(GTK_BOX(sizesBox), w.get());
-    }
+    GtkWidget* sizesButton = newSizeButton(G_ACTION(sizeAction.get()), horizontal);
     if (!horizontal) {
         // A vertical toolbar has no room for a font name; the sizes stay, the font is on Ctrl+T.
-        return xoj::util::WidgetSPtr(sizesBox, xoj::util::adopt);
+        return xoj::util::WidgetSPtr(sizesButton, xoj::util::adopt);
     }
 
     GtkWidget* fontBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
@@ -134,7 +187,10 @@ auto SizeOrFontItem::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
     gtk_stack_set_hhomogeneous(GTK_STACK(stack), true);  // same width either way: the centered strip stays put
     gtk_stack_set_transition_type(GTK_STACK(stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
     gtk_stack_set_transition_duration(GTK_STACK(stack), 120);
-    gtk_stack_add_named(GTK_STACK(stack), sizesBox, SIZES_PAGE);
+    // The slot is as wide as the font controls; the narrower size button sits at its start, right after the
+    // preceding item, so the spare room trails off into the empty header instead of opening a gap on both sides.
+    gtk_widget_set_halign(sizesButton, GTK_ALIGN_START);
+    gtk_stack_add_named(GTK_STACK(stack), sizesButton, SIZES_PAGE);
     gtk_stack_add_named(GTK_STACK(stack), fontBox, FONT_PAGE);
     showPageForTool(GTK_STACK(stack), G_ACTION(selectTool.get()));
     g_object_set_data_full(G_OBJECT(stack), "xopp-select-tool", g_object_ref(selectTool.get()), g_object_unref);

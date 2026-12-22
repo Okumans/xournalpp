@@ -13,7 +13,7 @@ INTERNAL = (172, 232)      # centre of the red block of page 1 (page coordinates
 URI_SPOT = (200, 77)       # on the title of page 1
 URI = "xoppe2e://hit/one"
 TEXTS = ["FIRST", "second page", "THE LAST PAGE OF IT ALL"]
-CANVAS = (slice(90, 600), slice(60, 1260))   # rows, cols: canvas without header and the toast area
+CANVAS = (slice(90, 600), slice(60, 1240))   # rows, cols: canvas without header, right parked cursor, and toast area
 
 
 def link_doc(t: T) -> Path:
@@ -77,8 +77,10 @@ def hand_click_follows_and_back(t: T) -> None:
     """With the Hand tool a click on an internal link jumps there; Alt+Left (or the toast's Back) returns."""
     home = start(t)
     t.key("g")                                   # Hand
+    time.sleep(0.4)
     t.park_pointer()
-    home = t.settle(timeout=2, quiet=0.3)
+    home = t.settle(timeout=3, quiet=0.5)
+    locate_page(t, home)
     t.move(*t.pt(*INTERNAL))
     time.sleep(0.2)
     t.move(*t.pt(INTERNAL[0] + 3, INTERNAL[1]))  # a second motion event updates the tooltip
@@ -179,6 +181,10 @@ def uri_opens_in_default_app(t: T) -> None:
     """A link with an unknown scheme asks first; confirming ("Open") hands the URI to the desktop's handler."""
     out = register_uri_handler(t)
     start(t)
+    t.key("g")
+    t.park_pointer()
+    t.settle(timeout=2, quiet=0.3)
+    t.find_page()
     before, shown = click_uri_link(t)
     t.snap("confirm")
     t.check(shown, "a click on a non-web link asks for confirmation")
@@ -200,6 +206,10 @@ def uri_cancel_does_not_open(t: T) -> None:
     """Escape (and the Cancel button) dismiss the confirmation without launching anything."""
     out = register_uri_handler(t)
     start(t)
+    t.key("g")
+    t.park_pointer()
+    t.settle(timeout=2, quiet=0.3)
+    t.find_page()
     before, shown = click_uri_link(t)
     t.check(shown, "a click on a non-web link asks for confirmation")
     t.key("Escape")

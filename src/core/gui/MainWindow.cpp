@@ -20,6 +20,7 @@
 #include "control/settings/Settings.h"       // for Settings
 #include "control/settings/SettingsEnums.h"  // for SCROLLBAR_HIDE_HORIZONTAL
 #include "control/settings/ThemePreset.h"
+#include "control/stylebar/StyleBarController.h"        // for StyleBarController
 #include "control/zoom/ZoomControl.h"                   // for ZoomControl
 #include "gui/CommandPalette.h"                         // for CommandPalette
 #include "gui/GladeGui.h"                               // for GladeGui
@@ -33,7 +34,9 @@
 #include "gui/menus/menubar/ToolbarSelectionSubmenu.h"  // for ToolbarSelectionSubmenu
 #include "gui/scroll/ScrollHandling.h"                  // for ScrollHandling
 #include "gui/sidebar/Sidebar.h"                        // for Sidebar
+#include "gui/stylebar/StyleBar.h"                      // for StyleBar
 #include "gui/toolbarMenubar/ToolMenuHandler.h"         // for ToolMenuHandler
+#include "gui/toolbarMenubar/model/ColorPalette.h"      // for Palette
 #include "gui/toolbarMenubar/model/ToolbarData.h"       // for ToolbarData
 #include "gui/toolbarMenubar/model/ToolbarModel.h"      // for ToolbarModel
 #include "gui/widgets/SpinPageAdapter.h"                // for SpinPageAdapter
@@ -257,6 +260,12 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
 
     initXournalWidget();
     initHeaderBar();
+    styleBar = std::make_unique<xoj::stylebar::StyleBar>(
+            GTK_REVEALER(get("styleBarRevealer")), GTK_BOX(get("styleBarSlot")), control->getStyleBarController(),
+            [control]() -> const Palette& { return control->getPalette(); });
+
+    // The row about to hide while it holds the keyboard: the canvas takes it, or the tool keys would stop working
+    styleBar->setFocusCanvasCallback([this]() { this->focusCanvas(); });
 
     // Keys that reach the window unhandled while a toolbar button has focus: Esc hands the keyboard back to the
     // canvas, and the bare tool keys (P, R, 1-0, [ ] ...) work as if the canvas had focus.
@@ -296,6 +305,25 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
                          win->execInUiThreadSafe([win]() { win->updateCanvasInset(); });
                      }),
                      this);
+    g_signal_connect(get("tbLeft1"), "notify::visible", G_CALLBACK(+[](GObject*, GParamSpec*, gpointer self) {
+                         static_cast<MainWindow*>(self)->updateFloatingPaletteVisibility();
+                     }),
+                     this);
+    if (auto* bp = ADW_BREAKPOINT(gtk_builder_get_object(getBuilder(), "compactPaletteBreakpoint"))) {
+        g_signal_connect(bp, "apply", G_CALLBACK(+[](AdwBreakpoint*, gpointer self) {
+                             auto* win = static_cast<MainWindow*>(self);
+                             win->compactPalette = true;
+                             win->updateFloatingPaletteVisibility();
+                         }),
+                         this);
+        g_signal_connect(bp, "unapply", G_CALLBACK(+[](AdwBreakpoint*, gpointer self) {
+                             auto* win = static_cast<MainWindow*>(self);
+                             win->compactPalette = false;
+                             win->updateFloatingPaletteVisibility();
+                         }),
+                         this);
+    }
+    updateFloatingPaletteVisibility();
 
     setSidebarVisible(control->getSettings()->isSidebarVisible());
 
@@ -395,6 +423,8 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
     setToolbarVisible(control->getSettings()->isToolbarVisible());
 }
 
+auto MainWindow::getStyleBar() const -> xoj::stylebar::StyleBar* { return styleBar.get(); }
+
 GMenuModel* MainWindow::getMenuModel() const { return menubar->getModel(); }
 
 void MainWindow::execInUiThreadSafe(std::function<void()> callback) {
@@ -439,6 +469,12 @@ MainWindow::~MainWindow() {
         }
         if (GtkWidget* palette = GTK_WIDGET(gtk_builder_get_object(getBuilder(), "floatingPalette"))) {
             g_signal_handlers_disconnect_by_data(palette, this);
+        }
+        if (GtkWidget* tbLeft1 = GTK_WIDGET(gtk_builder_get_object(getBuilder(), "tbLeft1"))) {
+            g_signal_handlers_disconnect_by_data(tbLeft1, this);
+        }
+        if (GObject* bp = gtk_builder_get_object(getBuilder(), "compactPaletteBreakpoint")) {
+            g_signal_handlers_disconnect_by_data(bp, this);
         }
     }
     if (this->revealCanvasTimeoutId != 0) {
@@ -761,6 +797,9 @@ void MainWindow::setToolbarVisible(bool visible) {
     if (headerBar) {
         gtk_widget_set_visible(GTK_WIDGET(headerBar), visible);
     }
+    if (styleBar) {
+        styleBar->setAllowed(visible);
+    }
     for (auto& w: this->toolbarWidgets) {
         if (!visible || (gtk_widget_get_first_child(w.get()) != nullptr)) {
             gtk_widget_set_visible(w.get(), visible);
@@ -814,12 +853,16 @@ void MainWindow::focusCanvasAfterLoad() {
 
 bool MainWindow::focusIsOnToolChrome() {
     GtkWidget* focus = gtk_window_get_focus(GTK_WINDOW(this->window));
-    if (!focus || (this->xournal && focus == this->xournal->getWidget()) || GTK_IS_EDITABLE(focus) ||
-        GTK_IS_TEXT_VIEW(focus)) {
+    if (!focus) {
+        // Nothing has the keyboard (e.g. the widget that had it was hidden): the keys are meant for the canvas, and
+        // no widget took them
+        return true;
+    }
+    if ((this->xournal && focus == this->xournal->getWidget()) || GTK_IS_EDITABLE(focus) || GTK_IS_TEXT_VIEW(focus)) {
         return false;
     }
     auto inside = [focus](GtkWidget* area) { return area && (focus == area || gtk_widget_is_ancestor(focus, area)); };
-    return inside(GTK_WIDGET(headerBar)) || inside(get("floatingPalette"));
+    return inside(GTK_WIDGET(headerBar)) || inside(get("floatingPalette")) || inside(get("styleBarRevealer"));
 }
 
 void MainWindow::focusCanvas() {
@@ -860,6 +903,15 @@ void MainWindow::setDocumentTitle(const std::string& title, const std::string& s
         gtk_label_set_text(statusFile, title.c_str());
         gtk_widget_set_tooltip_text(GTK_WIDGET(statusFile), subtitle.empty() ? nullptr : subtitle.c_str());
     }
+}
+
+void MainWindow::updateFloatingPaletteVisibility() {
+    GtkWidget* palette = get("floatingPalette");
+    GtkWidget* tbLeft1 = get("tbLeft1");
+    if (!palette || !tbLeft1) {
+        return;
+    }
+    gtk_widget_set_visible(palette, !compactPalette && gtk_widget_get_visible(tbLeft1));
 }
 
 void MainWindow::updateCanvasInset() {
@@ -938,6 +990,7 @@ void MainWindow::loadToolbar(ToolbarData* d) {
     if (this->menubar->getModel()) {
         updateToolbarMenu();
     }
+    updateFloatingPaletteVisibility();
     execInUiThreadSafe([this]() { updateCanvasInset(); });
 }
 

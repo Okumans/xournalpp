@@ -25,6 +25,7 @@
 #include "model/Document.h"                            // for Document
 #include "model/DocumentHandler.h"                     // for DocumentHandler
 #include "model/PageRef.h"                             // for PageRef
+#include "model/Shape.h"                               // for Shape
 #include "model/Stroke.h"                              // for Stroke, StrokeTool,...
 #include "util/Color.h"                                // for Color
 #include "util/Rectangle.h"                            // for Rectangle
@@ -102,20 +103,28 @@ private:
                    const LineStyle& lineStyle, fs::path filename, size_t timestamp) override;
     void setStrokePoints(std::vector<Point> pointVector, bool hasPressure) override;
     void finalizeStroke() override;
+    void addShape(std::unique_ptr<Shape> shape, fs::path filename, size_t timestamp) override;
+    void setShapePoints(std::vector<xoj::util::Point<double>> pts) override;
+    void addShapeLabel(std::string font, double size, Color color, std::optional<TextAlignment> align,
+                       std::string styles) override;
+    void setShapeLabelContents(std::string contents) override;
+    void finalizeShape() override;
     void addText(std::string font, double size, xoj::util::Matrix matrix, Color color, std::optional<double> wrap,
                  std::optional<TextAlignment> align, bool justify, std::string styles, fs::path filename,
-                 size_t timestamp) override;
+                 size_t timestamp, ShapeId id = 0) override;
     void setTextContents(std::string contents) override;
     void finalizeText() override;
     void addImageLegacy(double left, double top, double right, double bottom,
-                        std::optional<xoj::util::Size<double>> size) override;
-    void addImage(xoj::util::Matrix matrix, std::optional<xoj::util::Size<double>> size = std::nullopt) override;
+                        std::optional<xoj::util::Size<double>> size, ShapeId id = 0) override;
+    void addImage(xoj::util::Matrix matrix, std::optional<xoj::util::Size<double>> size = std::nullopt,
+                  ShapeId id = 0) override;
     void setImageData(std::string data) override;
     void setImageAttachment(const fs::path& filename) override;
     void finalizeImage() override;
     void addTexImageLegacy(double left, double top, double right, double bottom, std::string text,
-                           std::optional<xoj::util::Size<double>> size) override;
-    void addTexImage(xoj::util::Matrix matrix, std::string text) override;
+                           std::optional<xoj::util::Size<double>> size, Color color = Colors::black,
+                           ShapeId id = 0) override;
+    void addTexImage(xoj::util::Matrix matrix, std::string text, Color color = Colors::black, ShapeId id = 0) override;
     void setTexImageData(std::string data) override;
     void setTexImageAttachment(const fs::path& filename) override;
     void finalizeTexImage() override;
@@ -206,6 +215,12 @@ private:
     PageRef page;
     std::unique_ptr<Layer> layer;
     std::unique_ptr<Stroke> stroke;
+    std::unique_ptr<Shape> shape;
+    /// Label of `shape`, kept aside until the shape is complete (it may come before the points)
+    std::unique_ptr<Text> shapeLabel;
+    std::string shapeLabelStyles;
+    /// A second <label> of the same shape is being read: its contents are dropped (the first label is kept)
+    bool skippingShapeLabel = false;
     std::unique_ptr<Text> text;
     std::string textStyles;
     std::unique_ptr<Image> image;

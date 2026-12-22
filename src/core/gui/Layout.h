@@ -112,6 +112,13 @@ public:
     /// it.
     void setLeftInset(int px);
     [[nodiscard]] int getLeftInset() const { return leftInset; }
+    /**
+     * Height (px) of a bar shown above the canvas that the page position ignores: pages that fit are centered as if
+     * the canvas still reached up to the bar's top edge (scrollable where that is above the canvas), so they can stay
+     * put when it appears. Takes effect at the next recomputeCenteringPadding().
+     */
+    void setTopInset(int px) { topInset = px; }
+    [[nodiscard]] int getTopInset() const { return topInset; }
     [[nodiscard]] size_t getDelayDepth() const { return delayDepth; }
 
     /**
@@ -211,8 +218,9 @@ public:
         int paddingTop;                                              ///< in pixels
         int paddingBottom;                                           ///< in pixels
 
-        int horizontalCenteringPadding;  ///< Added before and after if the allocation is too big
-        int verticalCenteringPadding;    ///< Added before and after if the allocation is too big
+        int horizontalCenteringPadding;      ///< Added before and after if the allocation is too big
+        int verticalCenteringPadding;        ///< Added before (above) the pages if the allocation is too big
+        int verticalCenteringPaddingBottom;  ///< Added after (below) the pages if the allocation is too big
     };
 
 private:
@@ -225,6 +233,7 @@ private:
 
     PreCalculated pc{};
     int leftInset = 0;
+    int topInset = 0;
 
     /// Used to coalesce nested adjustment/layout updates
     size_t delayDepth = 0;

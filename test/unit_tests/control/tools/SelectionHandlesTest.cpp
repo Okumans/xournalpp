@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include "control/interaction/ElementInteraction.h"  // for HandleRole
 #include "control/tools/SelectionHandles.h"
 
 using namespace SelectionHandles;
@@ -17,11 +18,10 @@ bool inside(const Box& outer, const Box& inner) {
 }
 Box centerOf(const Box& b) { return {b.x + b.w / 2, b.y + b.h / 2, 0, 0}; }
 
-constexpr CursorSelectionType ALL[] = {CURSOR_SELECTION_TOP_LEFT,    CURSOR_SELECTION_TOP_RIGHT,
-                                       CURSOR_SELECTION_BOTTOM_LEFT, CURSOR_SELECTION_BOTTOM_RIGHT,
-                                       CURSOR_SELECTION_LEFT,        CURSOR_SELECTION_RIGHT,
-                                       CURSOR_SELECTION_TOP,         CURSOR_SELECTION_BOTTOM,
-                                       CURSOR_SELECTION_ROTATE,      CURSOR_SELECTION_DELETE};
+constexpr CursorSelectionType ALL[] = {
+        CURSOR_SELECTION_TOP_LEFT,     CURSOR_SELECTION_TOP_RIGHT, CURSOR_SELECTION_BOTTOM_LEFT,
+        CURSOR_SELECTION_BOTTOM_RIGHT, CURSOR_SELECTION_LEFT,      CURSOR_SELECTION_RIGHT,
+        CURSOR_SELECTION_TOP,          CURSOR_SELECTION_BOTTOM,    CURSOR_SELECTION_ROTATE};
 }  // namespace
 
 TEST(SelectionHandlesTest, EveryKindExistsOnceAndRoundTripsThroughHitTest) {
@@ -49,29 +49,19 @@ TEST(SelectionHandlesTest, CornersSitOnTheBoxCornersAndSidesOnTheEdgeMiddles) {
     EXPECT_NEAR(cx(CURSOR_SELECTION_TOP).y, 200, 1);
     EXPECT_NEAR(cx(CURSOR_SELECTION_RIGHT).x, 400, 1);
     EXPECT_NEAR(cx(CURSOR_SELECTION_RIGHT).y, 350, 1);
-    // rotate: above the top edge, centered; delete: outside the top right corner
+    // rotate: above the top edge, centered
     EXPECT_LT(cx(CURSOR_SELECTION_ROTATE).y, 200 - Metrics::ROTATE_STEM);
     EXPECT_NEAR(cx(CURSOR_SELECTION_ROTATE).x, 250, 1);
-    EXPECT_GT(cx(CURSOR_SELECTION_DELETE).x, 400);
-    EXPECT_LT(cx(CURSOR_SELECTION_DELETE).y, 200);
 }
 
-TEST(SelectionHandlesTest, DeleteStaysAtTheCornerWhateverTheButtonSize) {
-    for (double hit: {10., 20., 40.}) {
-        const Layout l = computeLayout(100, 200, 400, 500, hit);
-        const auto c = centerOf(l.find(CURSOR_SELECTION_DELETE)->visual);
-        EXPECT_NEAR(c.x, 400 + Metrics::DELETE_OFFSET, 1) << hit;
-        EXPECT_NEAR(c.y, 200 - Metrics::DELETE_OFFSET, 1) << hit;
+TEST(SelectionHandlesTest, ThereIsNoDeleteButton) {
+    // Outside the top right corner, where the delete button used to be: nothing to press
+    const Layout l = computeLayout(100, 200, 400, 500, 16);
+    for (const Handle& h: l.handles) {
+        EXPECT_TRUE(h.role == Role::Resize || h.role == Role::Rotate);
     }
-}
-
-TEST(SelectionHandlesTest, DeleteMovesToTheLeftWhenTheViewIsTooNarrow) {
-    const Layout roomy = computeLayout(100, 200, 400, 500, 12, 1000);
-    const Layout tight = computeLayout(100, 200, 400, 500, 12, 405);
-    EXPECT_GT(centerOf(roomy.find(CURSOR_SELECTION_DELETE)->visual).x, 400);
-    EXPECT_LT(centerOf(tight.find(CURSOR_SELECTION_DELETE)->visual).x, 100);
-    EXPECT_EQ(tight.hitTest(centerOf(tight.find(CURSOR_SELECTION_DELETE)->visual).x, 200 - 20),
-              CURSOR_SELECTION_DELETE);
+    EXPECT_EQ(l.hitTest(400 + 16, 200 - 16), CURSOR_SELECTION_NONE);
+    EXPECT_EQ(l.hitTest(100 - 16, 200 - 16), CURSOR_SELECTION_NONE);
 }
 
 TEST(SelectionHandlesTest, SideHandlesHideOnShortEdgesButStayGrabbable) {
@@ -94,7 +84,7 @@ TEST(SelectionHandlesTest, SideHandlesHideOnShortEdgesButStayGrabbable) {
     }
 }
 
-TEST(SelectionHandlesTest, ActionHandlesNeverTouchResizeHitAreasEvenOnSmallBoxes) {
+TEST(SelectionHandlesTest, RotateHandleNeverTouchesResizeHitAreasEvenOnSmallBoxes) {
     for (double hit: {10., 12., 16., 20., 24.}) {
         // the smallest box EditSelection creates is 2 * hit wide and high
         const Layout l = computeLayout(50, 50, 50 + 2 * hit, 50 + 2 * hit, hit);
@@ -105,16 +95,12 @@ TEST(SelectionHandlesTest, ActionHandlesNeverTouchResizeHitAreasEvenOnSmallBoxes
                 EXPECT_FALSE(overlap(rotate->hit, r.hit)) << "hit " << hit << " vs " << r.type;
             }
         }
-        // Delete stays next to its corner and never covers a drawn handle: every corner is grabbable at its center
-        const Handle* del = l.find(CURSOR_SELECTION_DELETE);
-        EXPECT_GE(del->hit.w, Metrics::DELETE_DIAMETER);
+        // Every drawn resize handle is grabbable at its center
         for (auto& r: l.handles) {
             if (r.role == Role::Resize && r.visible) {
-                EXPECT_FALSE(overlap(del->hit, r.visual)) << "hit " << hit << " vs " << r.type;
                 EXPECT_EQ(l.hitTest(centerOf(r.visual).x, centerOf(r.visual).y), r.type) << "hit " << hit;
             }
         }
-        EXPECT_FALSE(overlap(l.find(CURSOR_SELECTION_ROTATE)->hit, l.find(CURSOR_SELECTION_DELETE)->hit));
     }
 }
 
@@ -128,13 +114,35 @@ TEST(SelectionHandlesTest, MirroredBoxKeepsCornerTypesOnTheirStoredCorner) {
 }
 
 TEST(SelectionHandlesTest, ExtentCoversEverythingDrawnAndGrabbable) {
-    for (double viewWidth: {100., 1000.}) {
-        const Layout l = computeLayout(100, 200, 400, 500, 16, viewWidth);
-        EXPECT_TRUE(inside(l.extent, l.box));
-        for (auto& h: l.handles) {
-            EXPECT_TRUE(inside(l.extent, h.visual));
-            EXPECT_TRUE(inside(l.extent, h.hit));
-        }
-        EXPECT_LE(l.extent.y, l.stemToY);
+    const Layout l = computeLayout(100, 200, 400, 500, 16);
+    EXPECT_TRUE(inside(l.extent, l.box));
+    for (auto& h: l.handles) {
+        EXPECT_TRUE(inside(l.extent, h.visual));
+        EXPECT_TRUE(inside(l.extent, h.hit));
     }
+    EXPECT_LE(l.extent.y, l.stemToY);
+}
+
+TEST(SelectionHandlesTest, HandlesLookHasNoHandleOfItsOwn) {
+    // The Handles look: no resize or rotate handle (the element's dots are its own), so nothing to hit in the layout
+    const Layout l = computeHandlesLayout(100, 200, 400, 500);
+    EXPECT_TRUE(l.handles.empty());
+    EXPECT_EQ(l.hitTest(100, 200), CURSOR_SELECTION_NONE) << "no corner handle";
+    EXPECT_EQ(l.hitTest(400 + 16, 200 - 16), CURSOR_SELECTION_NONE) << "no delete button";
+    EXPECT_EQ(l.find(CURSOR_SELECTION_ROTATE), nullptr);
+
+    // The extent covers an element handle dot on the box's edge, with the halo of a dragged one
+    EXPECT_TRUE(inside(l.extent, l.box));
+    const double r = Metrics::DRAG_HALO_DIAMETER / 2 + Metrics::DOT_RING;
+    EXPECT_TRUE(inside(l.extent, Box{100 - r, 500 - r, 2 * r, 2 * r}));
+}
+
+TEST(SelectionHandlesTest, DotSizesAndStates) {
+    using xoj::interaction::HandleRole;
+    EXPECT_DOUBLE_EQ(handleDotDiameter(HandleRole::Endpoint), 16);
+    EXPECT_DOUBLE_EQ(handleDotDiameter(HandleRole::Endpoint, DotState::Hovered), 18);
+    EXPECT_DOUBLE_EQ(handleDotDiameter(HandleRole::Endpoint, DotState::Dragged), 20);
+    EXPECT_GE(handleDotDiameter(HandleRole::Midpoint), 10);
+    EXPECT_LE(handleDotDiameter(HandleRole::Midpoint, DotState::Hovered), 12);
+    EXPECT_GT(Metrics::DRAG_HALO_DIAMETER, handleDotDiameter(HandleRole::Endpoint, DotState::Dragged));
 }

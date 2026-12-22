@@ -36,7 +36,8 @@ enum class CanvasRole : size_t {
     SearchHitActive,  ///< The search result in focus
     LinkHighlight,    ///< Hovered or edited link
     TextSelection,    ///< Selected text of the text tool
-    SelectionAction,  ///< Delete and rotate handles of the selection box (destructive, never the accent)
+    SelectionAction,  ///< Destructive actions on the selection (none is drawn today; kept for saved settings)
+    BindTarget,       ///< Highlight on a closed shape while an arrow or line end snaps to it
 };
 
 struct CanvasRoleSpec {
@@ -53,7 +54,7 @@ struct CanvasRoleSpec {
     const char* widgetId;
 };
 
-constexpr size_t CANVAS_ROLE_COUNT = 7;
+constexpr size_t CANVAS_ROLE_COUNT = 8;
 
 constexpr std::array<CanvasRoleSpec, CANVAS_ROLE_COUNT> CANVAS_ROLES = {{
         {CanvasRole::PageBorder, "pageBorder", "selectionBorderColor", Colors::red, 1.0, "colorBorder"},
@@ -65,6 +66,7 @@ constexpr std::array<CanvasRoleSpec, CANVAS_ROLE_COUNT> CANVAS_ROLES = {{
         {CanvasRole::LinkHighlight, "linkHighlight", "linkHighlightColor", Colors::xopp_cornflowerblue, 0.14, nullptr},
         {CanvasRole::TextSelection, "textSelection", "textSelectionColor", Colors::xopp_cornflowerblue, 1.0, nullptr},
         {CanvasRole::SelectionAction, "selectionAction", "selectionActionColor", Color(0xffc01c28U), 1.0, nullptr},
+        {CanvasRole::BindTarget, "bindTarget", "bindTargetColor", Colors::xopp_cornflowerblue, 0.5, nullptr},
 }};
 
 constexpr auto indexOf(CanvasRole role) -> size_t { return static_cast<size_t>(role); }

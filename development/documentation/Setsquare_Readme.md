@@ -22,7 +22,7 @@
   - Pen/Highlighter:
     - Start a stroke inside the setsquare, not further than 0.5 cm from its longest side, to draw a line aligned to the longest side of the setsquare. It doesn't matter what drawing type you use.
     - Start a stroke inside the setsquare, not further than 0.5 cm from one of the shorter sides, but outside the above mentioned region, to get a line from the chosen point to the midpoint of the longest side of the setsquare.
-    - Start a stroke outside the two regions described above to get normal drawing. This can be used for annotation, but also to draw lines from one of the angular marks to the center of the longest side (which is often used for geometric constructions) using the "Draw Line" drawing type.
+    - Start a stroke outside the two regions described above to get normal drawing. This can be used for annotation, but also to draw lines from one of the angular marks to the center of the longest side (which is often used for geometric constructions) by drawing a straight pen stroke. The Shape tool does not interact with the setsquare.
   - Hand tool:
     - Use it in the inside of the setsquare to move the setsquare only.
     - Use it on the outside of the setsquare to move the whole page including setsquare

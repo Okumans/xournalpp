@@ -117,7 +117,7 @@ def opacity(t: T) -> None:
     t.key("Return")
     t.settle(timeout=3, quiet=0.5)
     t.check(bool(dialog_closed(t, before)), "Enter applies and closes")
-    t.tb("fill")                       # pen fill on
+    t.key("f")                         # pen fill on (style bar)
     t.draw([(300, 150), (500, 150), (500, 250), (300, 250), (300, 150)])
     t.check(t.save(), "the main window saves")
     fills = [s.attrs.get("fill") for s in t.doc().strokes]

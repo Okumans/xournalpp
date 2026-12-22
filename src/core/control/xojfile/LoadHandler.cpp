@@ -2,7 +2,7 @@
 
 #include <algorithm>      // for copy
 #include <array>          // for array
-#include <cmath>          // for isnan
+#include <cmath>          // for isnan, isfinite
 #include <cstddef>        // for byte
 #include <cstdlib>        // for atoi, size_t
 #include <cstring>        // for strcmp, strlen
@@ -33,22 +33,25 @@
 #include "model/Link.h"                 // for Link
 #include "model/PageType.h"             // for PageType, PageTypeFormat
 #include "model/Point.h"                // for Point
-#include "model/Stroke.h"               // for Stroke, StrokeCapStyle
-#include "model/TexImage.h"             // for TexImage
-#include "model/Text.h"                 // for Text
-#include "model/XojPage.h"              // for XojPage
-#include "util/Assert.h"                // for xoj_assert
-#include "util/Color.h"                 // for Color
-#include "util/GzInputStream.h"         // for GzInputStream
-#include "util/LoopUtil.h"              // for for_first_then_each
-#include "util/Matrix.h"                // for Matrix
-#include "util/PathUtil.h"              // for PathStorageMode
-#include "util/StringUtils.h"           // for char_cast
-#include "util/ZipInputStream.h"        // for ZipInputStream
-#include "util/i18n.h"                  // for _F, FS, _
-#include "util/raii/CLibrariesSPtr.h"   // for adopt
-#include "util/raii/GLibGuards.h"       // for GErrorGuard
-#include "util/raii/GObjectSPtr.h"      // for GObjectSPtr
+#include "model/Shape.h"
+#include "model/ShapeBinding.h"        // for rerouteBindings, LayerBindingTargets
+#include "model/ShapeLabelLayout.h"    // for MAX_LABEL_FONT_SIZE
+#include "model/Stroke.h"              // for Stroke, StrokeCapStyle
+#include "model/TexImage.h"            // for TexImage
+#include "model/Text.h"                // for Text
+#include "model/XojPage.h"             // for XojPage
+#include "util/Assert.h"               // for xoj_assert
+#include "util/Color.h"                // for Color
+#include "util/GzInputStream.h"        // for GzInputStream
+#include "util/LoopUtil.h"             // for for_first_then_each
+#include "util/Matrix.h"               // for Matrix
+#include "util/PathUtil.h"             // for PathStorageMode
+#include "util/StringUtils.h"          // for char_cast
+#include "util/ZipInputStream.h"       // for ZipInputStream
+#include "util/i18n.h"                 // for _F, FS, _
+#include "util/raii/CLibrariesSPtr.h"  // for adopt
+#include "util/raii/GLibGuards.h"      // for GErrorGuard
+#include "util/raii/GObjectSPtr.h"     // for GObjectSPtr
 
 #include "filesystem.h"  // for path, is_regular_file
 
@@ -297,8 +300,39 @@ void LoadHandler::addLayer(const std::optional<std::string_view>& name) {
     }
 }
 
+/// Resolves the bindings of the linear shapes of a layer that has just been read. The file only holds ids: a binding to
+/// an id that is not a bindable element (closed shape with opacity > 0, or non-empty Text) of this layer is dropped and
+/// its end keeps the stored point. Then the bound ends are derived from their targets (the stored points are the last
+/// derived values, so this normally changes nothing).
+static void resolveShapeBindings(Layer& layer) {
+    const xoj::shape::LayerBindingTargets targets(layer);
+    bool any = false;
+    for (const ElementPtr& e: layer.getElements()) {
+        if (e->getType() != ELEMENT_SHAPE || static_cast<const Shape*>(e.get())->isClosed()) {
+            continue;
+        }
+        auto* s = static_cast<Shape*>(e.get());
+        for (const ShapeEnd end: {ShapeEnd::Start, ShapeEnd::End}) {
+            const ShapeId target = s->getBinding(end).target;
+            if (target == 0) {
+                continue;
+            }
+            if (targets.find(target)) {
+                any = true;
+            } else {
+                g_warning("LoadHandler: Ignoring a shape binding to a missing shape");
+                s->setBinding(end, {});
+            }
+        }
+    }
+    if (any) {
+        xoj::shape::rerouteBindings(layer, targets);
+    }
+}
+
 void LoadHandler::finalizeLayer() {
     xoj_assert(this->layer);
+    resolveShapeBindings(*this->layer);
     this->page->addLayer(this->layer.release());
 }
 
@@ -351,11 +385,113 @@ void LoadHandler::finalizeStroke() {
     }
 }
 
+void LoadHandler::addShape(std::unique_ptr<Shape> newShape, fs::path filename, size_t timestamp) {
+    xoj_assert(!this->shape);
+    this->shape = std::move(newShape);
+    this->shapeLabel.reset();
+    this->shapeLabelStyles.clear();
+    this->skippingShapeLabel = false;
+    setAudioAttributes(*this->shape, std::move(filename), timestamp);
+}
+
+void LoadHandler::setShapePoints(std::vector<xoj::util::Point<double>> pts) {
+    // Unknown kinds are skipped by the parser: there is then no current shape. Closed shapes have no points.
+    if (!this->shape || this->shape->isClosed() || !this->shape->getPoints().empty()) {
+        return;
+    }
+    this->shape->setPoints(std::move(pts));
+}
+
+/// Growth (pt) of a shape's frame by its label that is taken as rounding of the saved number rather than as a change
+constexpr double LABEL_FRAME_TOLERANCE = 0.01;
+
+void LoadHandler::addShapeLabel(std::string font, double size, Color color, std::optional<TextAlignment> align,
+                                std::string styles) {
+    // Unknown kinds are skipped by the parser: there is then no current shape
+    if (!this->shape) {
+        return;
+    }
+    if (this->shapeLabel) {
+        g_warning("LoadHandler: Ignoring a second label in a shape (the first one is kept)");
+        this->skippingShapeLabel = true;
+        return;
+    }
+    this->shapeLabel = std::make_unique<Text>();
+    XojFont& f = this->shapeLabel->getFont();
+    // The label is only a look: keep the default font name or size for values that can not be used
+    if (!font.empty()) {
+        f.setName(std::move(font));
+    }
+    if (std::isfinite(size) && size > 0 && size <= xoj::shape::MAX_LABEL_FONT_SIZE) {
+        f.setSize(size);
+    }
+    this->shapeLabel->setColor(color);
+    this->shapeLabel->setAlignment(align.value_or(TextAlignment::CENTER));
+    this->shapeLabelStyles = std::move(styles);
+}
+
+void LoadHandler::setShapeLabelContents(std::string contents) {
+    if (this->skippingShapeLabel) {
+        this->skippingShapeLabel = false;
+        return;
+    }
+    if (!this->shapeLabel) {
+        return;
+    }
+    this->shapeLabel->setText(std::move(contents));
+    if (!this->shapeLabelStyles.empty() && !this->shapeLabel->deserializeStyleRuns(this->shapeLabelStyles)) {
+        g_warning("LoadHandler: ignoring one or more invalid inline text styles in a shape label");
+    }
+    this->shapeLabelStyles.clear();
+}
+
+void LoadHandler::finalizeShape() {
+    // The label is attached once the frame and the points are known: setLabel() lays it out and may grow the frame.
+    // The file already holds the grown frame, so this keeps it as it was saved.
+    auto label = std::move(this->shapeLabel);
+    this->shapeLabelStyles.clear();
+    this->skippingShapeLabel = false;
+    if (!this->shape) {
+        return;
+    }
+    if (!this->shape->isClosed() && this->shape->getPoints().size() < 2) {
+        g_warning("LoadHandler: Ignoring linear shape with less than two points");
+        this->shape.reset();
+        return;
+    }
+    if (!this->shape->isClosed() && this->shape->getPoints().size() < 3) {
+        const ShapeId start = this->shape->getBinding(ShapeEnd::Start).target;
+        if (start != 0 && this->shape->getBinding(ShapeEnd::End).target == start) {
+            this->shape->setBinding(ShapeEnd::End, {});
+        }
+    }
+    if (label) {
+        if (this->shape->isClosed()) {
+            // The saved frame already holds the height the label forced. It is written with 8 significant digits, so
+            // setLabel() may find it a hair too small and grow it again: keep the frame exactly as it was saved. A
+            // real difference (a font that is laid out larger on this system) still makes the box grow.
+            const auto saved = this->shape->getFrame();
+            this->shape->setLabel(std::move(label));  // An empty label is dropped
+            if (this->shape->getFrame().height - saved.height < LABEL_FRAME_TOLERANCE) {
+                ShapeGeometry restored;
+                restored.frame = saved;
+                this->shape->setGeometry(restored);
+            }
+        } else {
+            this->shape->setLabel(std::move(label));
+        }
+    }
+    this->layer->addElement(std::move(this->shape));
+}
+
 void LoadHandler::addText(std::string font, double size, xoj::util::Matrix matrix, Color color,
                           std::optional<double> wrap, std::optional<TextAlignment> align, bool justify,
-                          std::string styles, fs::path filename, size_t timestamp) {
+                          std::string styles, fs::path filename, size_t timestamp, ShapeId id) {
     xoj_assert(!this->text);
     this->text = std::make_unique<Text>();
+    if (id != 0) {
+        this->text->setId(id);
+    }
 
     XojFont& f = this->text->getFont();
     f.setName(std::move(font));
@@ -387,16 +523,22 @@ void LoadHandler::finalizeText() {
 }
 
 void LoadHandler::addImageLegacy(double left, double top, double right, double bottom,
-                                 std::optional<xoj::util::Size<double>> size) {
+                                 std::optional<xoj::util::Size<double>> size, ShapeId id) {
     xoj_assert(!this->image);
     this->image = std::make_unique<Image>();
+    if (id != 0) {
+        this->image->setId(id);
+    }
     this->currentElementFrameLegacy = {left, top, right - left, bottom - top};
     this->currentElementNaturalSizeLegacy = size;
 }
 
-void LoadHandler::addImage(xoj::util::Matrix matrix, std::optional<xoj::util::Size<double>> size) {
+void LoadHandler::addImage(xoj::util::Matrix matrix, std::optional<xoj::util::Size<double>> size, ShapeId id) {
     xoj_assert(!this->image);
     this->image = std::make_unique<Image>();
+    if (id != 0) {
+        this->image->setId(id);
+    }
     this->image->setTransformation(matrix);
     this->currentElementNaturalSizeLegacy = size;
 }
@@ -459,21 +601,29 @@ void LoadHandler::finalizeImage() {
 }
 
 void LoadHandler::addTexImageLegacy(double left, double top, double right, double bottom, std::string text,
-                                    std::optional<xoj::util::Size<double>> size) {
+                                    std::optional<xoj::util::Size<double>> size, Color color, ShapeId id) {
     xoj_assert(!this->teximage);
     this->teximage = std::make_unique<TexImage>();
+    if (id != 0) {
+        this->teximage->setId(id);
+    }
 
     this->currentElementFrameLegacy = {left, top, right - left, bottom - top};
     this->currentElementNaturalSizeLegacy = size;
 
     this->teximage->setText(std::move(text));
+    this->teximage->setColor(color);
 }
 
-void LoadHandler::addTexImage(xoj::util::Matrix matrix, std::string text) {
+void LoadHandler::addTexImage(xoj::util::Matrix matrix, std::string text, Color color, ShapeId id) {
     xoj_assert(!this->teximage);
     this->teximage = std::make_unique<TexImage>();
+    if (id != 0) {
+        this->teximage->setId(id);
+    }
     this->teximage->setTransformation(matrix);
     this->teximage->setText(std::move(text));
+    this->teximage->setColor(color);
 }
 
 void LoadHandler::setTexImageData(std::string data) {

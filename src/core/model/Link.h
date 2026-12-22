@@ -47,6 +47,7 @@ public:
 
 public:
     ElementPtr clone() const override;
+    ShapeId getBindingId() const override { return 0; }
 
     void serialize(ObjectOutputStream& out) const override;
     void readSerialized(ObjectInputStream& in) override;

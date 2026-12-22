@@ -1,9 +1,11 @@
 /*
  * Xournal++
  *
- * Geometry of the controls drawn around an edit selection (resize handles, rotate handle, delete button).
- * One layout function is the single source for painting, hit testing and the repaint bounds, so they cannot drift
- * apart. Adding a handle kind = one entry in SelectionHandles::computeLayout (+ its painting style).
+ * Geometry of the controls drawn around an edit selection (resize handles, rotate handle).
+ * One layout function per selection look is the single source for painting, hit testing and the repaint bounds, so
+ * they cannot drift apart: computeLayout for the Frame look, computeHandlesLayout for the Handles look (whose element
+ * handles come from the element's interaction and are painted by role with paintHandleDot).
+ * Adding a handle kind = one entry in SelectionHandles::computeLayout (+ its painting style).
  *
  * All values are in view pixels of the unrotated selection frame: visual sizes are constant at any zoom.
  *
@@ -12,10 +14,18 @@
 
 #pragma once
 
-#include <limits>
+#include <cstdint>  // for uint8_t
 #include <vector>
 
+#include <cairo.h>  // for cairo_t
+
 #include "control/tools/CursorSelectionType.h"
+
+typedef struct _GdkRGBA GdkRGBA;
+
+namespace xoj::interaction {
+enum class HandleRole : std::uint8_t;
+}  // namespace xoj::interaction
 
 namespace SelectionHandles {
 
@@ -33,11 +43,11 @@ struct Box {
 enum class Shape {
     Square,  ///< rounded square (corner resize handles)
     Pill,    ///< rounded bar aligned with its edge (side resize handles)
-    Circle,  ///< rotate and delete
+    Circle,  ///< rotate
 };
 
 /// What a handle does, painting picks its look from it
-enum class Role { Resize, Rotate, Delete };
+enum class Role { Resize, Rotate };
 
 /// The visual constants, in view pixels
 namespace Metrics {
@@ -47,13 +57,21 @@ constexpr double PILL_LENGTH = 12;    ///< side handle: length along its edge
 constexpr double PILL_THICKNESS = 5;  ///< side handle: thickness
 constexpr double PILL_GAP = 4;        ///< side handles are hidden if they would be closer than this to a corner handle
 constexpr double ROTATE_DIAMETER = 10;
-constexpr double ROTATE_STEM = 18;  ///< length of the stem between the top edge and the rotate handle
-constexpr double DELETE_DIAMETER = 16;
-/// Center of the delete button, diagonally off the top corner (each axis): close enough to read as part of the
-/// selection, far enough that its hit area leaves the corner handle itself grabbable
-constexpr double DELETE_OFFSET = 16;
-constexpr double MIN_HIT_SIZE = 20;  ///< rotate and delete hit areas are at least this big
+constexpr double ROTATE_STEM = 18;   ///< length of the stem between the top edge and the rotate handle
+constexpr double MIN_HIT_SIZE = 20;  ///< the rotate hit area is at least this big
 constexpr double HANDLE_STROKE = 1.5;
+constexpr double ENDPOINT_DIAMETER = 16;        ///< element handle dot of an end or a point
+constexpr double ENDPOINT_HOVER_DIAMETER = 18;  ///< ... under the pointer
+constexpr double ENDPOINT_DRAG_DIAMETER = 20;   ///< ... while it is dragged
+constexpr double DRAG_HALO_DIAMETER = 28;       ///< translucent disc around the dot being dragged, wider than a pointer
+constexpr double MIDPOINT_DIAMETER = 10;        ///< element handle dot in the middle of a segment
+constexpr double MIDPOINT_HOVER_DIAMETER = 12;  ///< ... under the pointer
+constexpr double MIDPOINT_RING = 1.5;           ///< thinner ring for the lighter "insert here" midpoint handle
+constexpr double MIDPOINT_FACE_ALPHA = 0.85;    ///< translucent white face on midpoint handles
+constexpr double MIDPOINT_RING_ALPHA = 0.7;     ///< muted accent ring on normal midpoint handles
+constexpr double MIDPOINT_HOVER_ALPHA = 0.85;   ///< muted accent fill on hovered midpoint handles
+constexpr double DOT_RING = 2;                  ///< ring of an element handle dot
+constexpr double DRAG_HALO_ALPHA = 0.25;
 constexpr double BOX_STROKE = 1;
 /// Breathing space around everything that is drawn, for repainting
 constexpr double PAINT_MARGIN = 4;
@@ -93,9 +111,25 @@ struct Layout {
  * @param x1, y1, x2, y2 Corners as the selection stores them (x1 may be right of x2 after a mirror): the corner
  *                       handle types follow these, not the screen position
  * @param hitSize        Size of the resize hit areas (the user's button size setting)
- * @param viewWidth      Right limit: the delete button moves to the top left corner if it would not fit on the right
  */
-Layout computeLayout(double x1, double y1, double x2, double y2, double hitSize,
-                     double viewWidth = std::numeric_limits<double>::infinity());
+Layout computeLayout(double x1, double y1, double x2, double y2, double hitSize);
+
+/**
+ * The layout of the Handles look: no resize or rotate handle, so no handle at all. The box is not painted; the
+ * extent covers the element handle dots (and the halo of a dragged one) that lie inside the box. Same parameters as
+ * computeLayout (without the button size, which nothing here uses).
+ */
+Layout computeHandlesLayout(double x1, double y1, double x2, double y2);
+
+/// How a handle dot is drawn
+enum class DotState : std::uint8_t { Normal, Hovered, Dragged };
+
+/// Diameter of the dot of an element handle with this role in this state, in view pixels
+double handleDotDiameter(xoj::interaction::HandleRole role, DotState state = DotState::Normal);
+
+/// Paints the dot of an element handle centred on (cx, cy) in view pixels: a white face with a `accent` ring; the
+/// hovered one is filled with the accent, the dragged one is bigger still and has a translucent accent halo around it
+void paintHandleDot(cairo_t* cr, double cx, double cy, xoj::interaction::HandleRole role, DotState state,
+                    const GdkRGBA& accent);
 
 }  // namespace SelectionHandles

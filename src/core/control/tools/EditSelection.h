@@ -13,19 +13,24 @@
 #pragma once
 
 #include <array>
-#include <memory>  // for unique_ptr
+#include <cstddef>   // for size_t
+#include <memory>    // for unique_ptr
+#include <optional>  // for optional
 #include <string>
 #include <utility>  // for pair
 #include <vector>   // for vector
 
 #include <cairo.h>  // for cairo_t, cairo_matrix_t
 
-#include "model/Element.h"                   // for Element, Element::Index
-#include "model/ElementContainer.h"          // for ElementContainer
-#include "model/ElementInsertionPosition.h"  // for InsertionOrder
-#include "model/PageRef.h"                   // for PageRef
-#include "undo/UndoAction.h"                 // for UndoAction (ptr only)
-#include "util/Color.h"                      // for Color
+#include "control/interaction/ElementInteraction.h"  // for SelectionLook, ElementHandle
+#include "model/Element.h"                           // for Element, Element::Index
+#include "model/ElementContainer.h"                  // for ElementContainer
+#include "model/ElementInsertionPosition.h"          // for InsertionOrder
+#include "model/PageRef.h"                           // for PageRef
+#include "model/Text.h"                              // for Text::InlineAttribute
+#include "model/TextAlignment.h"                     // for TextAlignment
+#include "undo/UndoAction.h"                         // for UndoAction (ptr only)
+#include "util/Color.h"                              // for Color
 #include "util/Point.h"
 #include "util/PointerContainerView.h"  // for PointerContainerView
 #include "util/Range.h"
@@ -35,7 +40,10 @@
 
 #include "CursorSelectionType.h"     // for CursorSelectionType, CURS...
 #include "SelectionHandles.h"        // for Layout
+#include "SelectionTransform.h"      // for SelectionTransform
 #include "SnapToGridInputHandler.h"  // for SnapToGridInputHandler
+
+class BindingFollower;
 
 class UndoRedoHandler;
 class Layer;
@@ -47,6 +55,12 @@ class LineStyle;
 class ObjectInputStream;
 class ObjectOutputStream;
 class XojFont;
+
+
+namespace xoj::stylebar {
+struct StyleEdit;
+struct StyleApplyContext;
+}  // namespace xoj::stylebar
 class Document;
 class EditSelection;
 struct KeyEvent;
@@ -162,7 +176,8 @@ public:
      * Sets the tool size for pen or eraser, returns an undo action
      * (or nullptr if nothing is done)
      */
-    UndoActionPtr setSize(double thicknessPen, double thicknessHighlighter, double thicknessEraser);
+    UndoActionPtr setSize(double thicknessPen, double thicknessHighlighter, double thicknessEraser,
+                          double thicknessShape);
 
     /**
      * Set the line style of all strokes, return an undo action
@@ -192,7 +207,38 @@ public:
      * Fills the stroke, return an undo action
      * (Or nullptr if nothing done, e.g. because there is only an image)
      */
-    UndoActionPtr setFill(int alphaPen, int alphaHighligther);
+    UndoActionPtr setFill(int alphaPen, int alphaHighligther, int alphaShape);
+
+    /**
+     * Applies a change of the shape style row to the shapes of the selection: one undo step for all of them, which is
+     * added to the undo history here. The other elements are untouched.
+     * The frame of the selection is NOT resized: when this returns true, the caller rebuilds the selection (see
+     * UndoRedoController::reselect), as the shapes may have grown (width, heads).
+     * @return whether a shape changed
+     */
+
+    /**
+     * Applies a change of the style bar to every element it concerns (see EditSelectionContents::applyStyleEdit), as
+     * one undo step added to the undo history here. The order change of the edit is not handled (use
+     * rearrangeInsertionOrder). The frame is NOT resized: when this returns true, the caller rebuilds the selection
+     * (see UndoRedoController::reselect).
+     * @return whether an element changed
+     */
+    [[nodiscard]] bool applyStyleEdit(const xoj::stylebar::StyleEdit& edit,
+                                      const xoj::stylebar::StyleApplyContext& ctx);
+
+    /**
+     * Whole-box formatting of all the text boxes of the selection, one undo action for all of them (or nullptr if
+     * there is none, or if nothing changes). Same convention as setFont: the caller adds the undo action.
+     * Superscript and subscript exclude each other.
+     */
+    UndoActionPtr setTextAlignment(TextAlignment::Value alignment);
+    UndoActionPtr setTextJustify(bool justify);
+    UndoActionPtr setTextBold(bool bold);
+    UndoActionPtr setTextItalic(bool italic);
+    UndoActionPtr setTextInlineAttribute(Text::InlineAttribute attribute, bool enabled);
+    UndoActionPtr setTextFontFamily(const std::string& family);
+    UndoActionPtr setTextFontSize(double size);
 
 public:
     /**
@@ -238,8 +284,9 @@ public:
     /**
      * Finish the current movement
      * (should be called in the mouse-button-released event handler)
+     * @param mods the modifiers held at the release; only a handle drag reads them (see HandleDrag::finish)
      */
-    void mouseUp();
+    void mouseUp(xoj::interaction::DragModifiers mods = {});
 
     /**
      * Move the selection
@@ -289,7 +336,7 @@ public:
     /**
      * Handles mouse input for moving and resizing, in pixel-coordinates relative to "view"
      */
-    void mouseMove(double x, double y, bool alt, bool shift);
+    void mouseMove(double x, double y, bool alt, bool shift, bool ctrl = false);
 
     bool onModifierKeyEvent(const KeyEvent& event, bool pressed);
 
@@ -298,10 +345,36 @@ public:
      */
     bool isMoving() const;
 
+    /// How the selection is drawn and grabbed: the look of its single element's interaction, Frame for several
+    xoj::interaction::SelectionLook getSelectionLook() const;
+
+    /// The element handle pressed by the current CURSOR_SELECTION_HANDLE gesture (in the element's own coordinates,
+    /// as its interaction's handles() lists it); nullopt outside such a gesture
+    const std::optional<xoj::interaction::ElementHandle>& getPressedHandle() const;
+
+    /// Whether a handle drag of the single element is running (between its press and release)
+    bool hasHandleDrag() const;
+
     /**
-     * If the user started pressing the delete button
+     * Puts the element back as it was when its handle was pressed, and ends the drag, as the gesture is over without a
+     * release: Escape, a cancelled sequence, a tool change. Also the first thing every way of letting go of the
+     * selection does (clearing it, deleting it, undo and redo, closing the page, destroying it), so a drag never
+     * outlives its gesture and an element is never left half-dragged. Does nothing without a drag.
+     * @return whether there was a drag
      */
-    bool isDeleting() const;
+    bool cancelHandleDrag();
+
+    /**
+     * Removes the element handle at (x, y) in view pixels if the element's interaction supports removing it (e.g. a
+     * bend point on a double-click). Cancels any running handle drag first. Returns true if a handle was removed.
+     */
+    bool removeHandleAt(double x, double y);
+
+    /**
+     * Removes the currently hovered element handle if the element's interaction supports removing it (e.g. pressing
+     * Delete while hovering a bend point). Cancels any running handle drag first. Returns true if a handle was removed.
+     */
+    bool removeHoveredHandle();
 
     void copySelection();
 
@@ -314,18 +387,66 @@ public:
     void readSerialized(ObjectInputStream& in) override;
 
 
+    /// The affine transform that finalising the selection will apply to its elements
+    auto transform() const -> SelectionTransform;
+
     /// Applies the transformation to the selected elements, empties the selection and return the modified elements
     InsertionOrder makeMoveEffective();
 
+    /// Collects followers for a one-shot move/scale/replace when no mouse drag follower is active.
+    void syncBindingFollowersNow();
+
 private:
-    /// Positions of all handles for the given zoom (view pixels, selection frame before rotation)
+    /// Positions of the selection look's handles for the given zoom (view pixels, selection frame before rotation)
     SelectionHandles::Layout getHandleLayout(double zoom) const;
 
-    /// Draws the resize, rotate and delete handles
+    /// The element of a selection of one element; nullptr otherwise
+    Element* getSingleElement() const;
+
+    /**
+     * Applies the pending move, scale and rotation to the elements, which stay in the selection, and makes the frame
+     * the elements' own. After it the elements' coordinates are the page's, so what is drawn at a handle is exactly at
+     * the point. Records nothing: the undo actions of the gestures that made the transformation were added when they
+     * ended. Done before a handle drag and after every gesture of a selection with the Handles look.
+     */
+    void bake();
+
+    /// Takes the frame (position, size, bounds for snapping) from the elements as they are, with nothing pending
+    void refreshFrame();
+
+    /// Starts the handle drag of the press at (x, y), in view pixels; leaves handleDrag empty if there is none
+    void beginHandleDrag(double x, double y, double zoom);
+
+    /// Ends the running handle drag at the release: its undo step, the frame and the repaint
+    void finishHandleDrag(xoj::interaction::DragModifiers mods);
+
+    /// Removes a specific handle of the single element via its interaction, recording undo and repainting
+    bool removeElementHandle(const xoj::interaction::ElementHandle& handle);
+
+    /// Maps a point of the elements (page coordinates as they are stored) to the selection frame before rotation, as
+    /// the contents are painted: through the pending move and scale. fromFrame is the inverse.
+    xoj::util::Point<double> toFrame(xoj::util::Point<double> p) const;
+    xoj::util::Point<double> fromFrame(xoj::util::Point<double> p) const;
+
+    /// The single element's handles, mapped with toFrame (Handles look)
+    std::vector<xoj::interaction::ElementHandle> getFrameHandles(const Element& e) const;
+
+    /**
+     * What a pointer at (x, y), view pixels in the selection frame before rotation, is on with the Handles look: an
+     * element handle (its index in getFrameHandles in `handle`), the element itself (MOVE) or
+     * nothing (NONE: the press goes to the page)
+     */
+    CursorSelectionType getHandlesLookTypeAt(double x, double y, double zoom, std::optional<std::size_t>& handle) const;
+
+    /// Paints the Handles look: the element's handle dots, no box
+    void paintHandlesLook(cairo_t* cr, double zoom) const;
+
+    /// Draws the resize and rotate handles
     void paintHandles(cairo_t* cr, const SelectionHandles::Layout& layout) const;
 
-    /// Remembers which handle the pointer is on (highlighted when painted), repaints on change
-    void setHoveredHandle(CursorSelectionType type);
+    /// Remembers which handle the pointer is on (highlighted when painted), repaints on change. `elementHandle` is the
+    /// index of the element handle for CURSOR_SELECTION_HANDLE.
+    void setHoveredHandle(CursorSelectionType type, std::optional<std::size_t> elementHandle = std::nullopt);
 
 
     /**
@@ -354,6 +475,20 @@ private:
      * scales and shifts to update bounding boxes
      */
     void scaleShift(double fx, double fy, bool changeLeft, bool changeTop, bool repaint = true);
+
+    /// Computes the (bounds, snappedBounds) that scaleShift(fx, fy, changeLeft, changeTop) would produce without
+    /// mutating the selection.
+    auto scaledBounds(double fx, double fy, bool changeLeft, bool changeTop) const
+            -> std::pair<xoj::util::Rectangle<double>, xoj::util::Rectangle<double>>;
+
+    /// Collects all closed shapes with a label in this selection (for resize clamping).
+    auto labelledClosedShapes() const -> std::vector<const Shape*>;
+
+    /// Updates followers bound to selected closed shapes against the current transform.
+    void updateBindingFollower();
+
+    /// Restores followers to their press-time points (when the selection leaves the source page).
+    void restoreBindingFollower();
 
     /**
      * Set edge panning signal.
@@ -399,6 +534,15 @@ private:  // DATA
 
     /// The handle under the pointer, painted highlighted
     CursorSelectionType hoveredHandle = CURSOR_SELECTION_NONE;
+    /// The element handle under the pointer (Handles look), painted highlighted
+    std::optional<std::size_t> hoveredElementHandle;
+    /// The element handle pressed by the current CURSOR_SELECTION_HANDLE gesture
+    std::optional<xoj::interaction::ElementHandle> pressedHandle;
+    /// The running drag of that handle. Owned by the selection, and gone with the gesture: finished on the release,
+    /// cancelled (element put back) whenever the selection lets go of its element before that.
+    std::unique_ptr<xoj::interaction::HandleDrag> handleDrag;
+    /// Bound linear shapes on sourceLayer that follow this selection live during a move/scale/rotate gesture.
+    std::unique_ptr<BindingFollower> follower;
     double relMousePosX{};
     double relMousePosY{};
     double relMousePosRotX{};

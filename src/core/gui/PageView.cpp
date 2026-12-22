@@ -1,17 +1,21 @@
 #include "PageView.h"
 
-#include <algorithm>  // for max, find_if
-#include <cinttypes>  // for int64_t
-#include <cmath>      // for abs
-#include <cstdint>    // for int64_t
-#include <cstdlib>    // for size_t
-#include <cstring>    // for memcpy
-#include <iomanip>    // for operator<<, quoted
-#include <memory>     // for unique_ptr, make_...
-#include <optional>   // for optional
-#include <sstream>    // for operator<<, basic...
-#include <tuple>      // for tuple, tie
-#include <utility>    // for move
+#include <algorithm>     // for max, find_if
+#include <cinttypes>     // for int64_t
+#include <cmath>         // for abs
+#include <cstdint>       // for int64_t
+#include <cstdlib>       // for size_t
+#include <cstring>       // for memcpy
+#include <iomanip>       // for operator<<, quoted
+#include <memory>        // for unique_ptr, make_...
+#include <mutex>         // for unique_lock
+#include <optional>      // for optional
+#include <shared_mutex>  // for shared_lock
+#include <span>          // for span
+#include <sstream>       // for operator<<, basic...
+#include <tuple>         // for tuple, tie
+#include <utility>       // for move
+#include <vector>        // for vector
 
 #include <adwaita.h>         // for AdwToast
 #include <gdk/gdk.h>         // for GdkRectangle, Gdk...
@@ -29,14 +33,15 @@
 #include "control/Tool.h"                             // for Tool
 #include "control/ToolEnums.h"                        // for DRAWING_TYPE_SPLINE
 #include "control/ToolHandler.h"                      // for ToolHandler
+#include "control/interaction/BindCandidate.h"        // for findBindCandidate
+#include "control/interaction/ElementInteraction.h"   // for interactionFor, ActivateContext
+#include "control/interaction/PickAt.h"               // for pickAt, pickLayers
 #include "control/jobs/XournalScheduler.h"            // for XournalScheduler
 #include "control/layer/LayerController.h"            // for LayerControl
 #include "control/settings/Settings.h"                // for Settings
 #include "control/shaperecognizer/ShapeRecognizer.h"  // for ShapeRecognizer
-#include "control/tools/ArrowHandler.h"               // for ArrowHandler
 #include "control/tools/CoordinateSystemHandler.h"    // for CoordinateSystemH...
 #include "control/tools/EditSelection.h"              // for EditSelection
-#include "control/tools/EllipseHandler.h"             // for EllipseHandler
 #include "control/tools/EraseHandler.h"               // for EraseHandler
 #include "control/tools/ImageHandler.h"               // for ImageHandler
 #include "control/tools/ImageSizeSelection.h"         // for ImageSizeSelection
@@ -44,9 +49,8 @@
 #include "control/tools/LaserPointerHandler.h"        // for LaserPointerHandler
 #include "control/tools/LinkHandler.h"                // for LinkHandler
 #include "control/tools/PdfElemSelection.h"           // for PdfElemSelection
-#include "control/tools/RectangleHandler.h"           // for RectangleHandler
-#include "control/tools/RulerHandler.h"               // for RulerHandler
 #include "control/tools/Selector.h"                   // for RectangularSelector
+#include "control/tools/ShapeToolHandler.h"           // for ShapeToolHandler
 #include "control/tools/SplineHandler.h"              // for SplineHandler
 #include "control/tools/StrokeHandler.h"              // for StrokeHandler
 #include "control/tools/TextEditor.h"                 // for TextEditor, TextE...
@@ -66,6 +70,7 @@
 #include "model/LinkDestination.h"                    // for LinkDestination
 #include "model/PageRef.h"                            // for PageRef
 #include "model/PageType.h"                           // for PageType
+#include "model/Shape.h"                              // for Shape
 #include "model/Stroke.h"                             // for Stroke
 #include "model/TexImage.h"                           // for TexImage
 #include "model/Text.h"                               // for Text
@@ -90,6 +95,7 @@
 #include "util/safe_casts.h"                          // for ceil_cast, floor_cast, round_cast
 #include "util/serdesstream.h"                        // for serdes_stream
 #include "view/DebugShowRepaintBounds.h"              // for IF_DEBUG_REPAINT
+#include "view/View.h"                                // for ElementView
 #include "view/background/BackgroundView.h"           // for BackgroundView
 #include "view/overlays/OverlayView.h"                // for OverlayView, Tool...
 #include "view/overlays/PdfElementSelectionView.h"    // for PdfElementSelecti...
@@ -259,10 +265,17 @@ auto XojPageView::searchTextOnPage(const std::string& text, size_t index, size_t
 
 void XojPageView::endText() {
     if (this->textEditor) {
+        // A label editor lent the select tools the colour capability (see editLabel): hand it back with the editor
+        const bool wasLabel = this->textEditor->getLabelShape() != nullptr;
         this->lastHoverSample.reset();
         this->textEditor.reset();
+        if (wasLabel) {
+            this->xournal->syncSelectionEditTools();
+        }
         this->xournal->getControl()->setStatusTextEditing(false);
         this->xournal->getCursor()->setSmartSelectText(false);
+        // The editor is gone: the style bar falls back to the selection or the tool
+        this->xournal->getControl()->notifyStyleBars();
     }
 }
 
@@ -284,8 +297,43 @@ void XojPageView::startText(double x, double y) {
         this->textEditor = std::make_unique<TextEditor>(xournal->getControl(), page, xournal->getWidget(), x, y);
         this->overlayViews.emplace_back(std::make_unique<xoj::view::TextEditionView>(this->textEditor.get(), this));
         this->xournal->getControl()->setStatusTextEditing(true);
+        // The editor is now reachable through Control::getTextEditor
+        this->xournal->getControl()->notifyStyleBars();
     }
     this->xournal->getCursor()->setSmartSelectText(true);
+}
+
+bool XojPageView::startShapeLabel(const Element* shape, ShapeId id, double x, double y) {
+    Shape* target = nullptr;
+    {
+        std::shared_lock lock(*this->xournal->getControl()->getDocument());
+        target = this->page->findShape(shape, id).shape;  // `shape` may be dangling
+    }
+    if (!target) {
+        return false;
+    }
+
+    if (this->selector) {
+        // The second press of the double-click started a rectangle or lasso: its release must not select anything
+        this->selector->getViewPool()->dispatchAndClear(xoj::view::SelectorView::DELETE_VIEWS_REQUEST,
+                                                        Range(0, 0, this->getWidth(), this->getHeight()));
+        this->selector.reset();
+    }
+    this->xournal->endTextAllPages(this);
+    this->xournal->getControl()->getSearchBar()->showSearchBar(false);
+    endText();
+    // The palette colours the label with any select tool (Control::changeColorOfSelection). Only Smart Select has the
+    // colour capability without a selection: give it to all of them, as a selection of coloured elements would. The
+    // next selection change sets it again. Before the editor exists: this fires a tool change, which ends text editors.
+    this->xournal->getControl()->getToolHandler()->setSelectionEditTools(true, false, false, false);
+    this->textEditor = std::make_unique<TextEditor>(xournal->getControl(), page, xournal->getWidget(), target, x, y);
+    this->overlayViews.emplace_back(std::make_unique<xoj::view::TextEditionView>(this->textEditor.get(), this));
+    // The editor placed the cursor with a synthetic press; this double-click is not a drag in the text
+    this->textEditor->mouseReleased();
+    this->xournal->getControl()->setStatusTextEditing(true);
+    this->xournal->getCursor()->setSmartSelectText(true);
+    this->xournal->getControl()->notifyStyleBars();
+    return true;
 }
 
 std::shared_ptr<XojPdfPage> XojPageView::getHitTestPage() {
@@ -610,7 +658,8 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
 
     if (((h->getToolType() == TOOL_PEN || h->getToolType() == TOOL_HIGHLIGHTER) &&
          h->getDrawingType() != DRAWING_TYPE_SPLINE) ||
-        (h->getToolType() == TOOL_ERASER && h->getEraserType() == ERASER_TYPE_WHITEOUT)) {
+        (h->getToolType() == TOOL_ERASER && h->getEraserType() == ERASER_TYPE_WHITEOUT) ||
+        h->getToolType() == TOOL_SHAPE) {
 
         if (this->inputHandler) {
             /**
@@ -625,32 +674,19 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
         }
 
         Control* control = this->xournal->getControl();
-        switch (h->getDrawingType()) {
-            case DRAWING_TYPE_LINE:
-                this->inputHandler = std::make_unique<RulerHandler>(control, getPage());
-                break;
-            case DRAWING_TYPE_RECTANGLE:
-                this->inputHandler = std::make_unique<RectangleHandler>(control, getPage());
-                break;
-            case DRAWING_TYPE_ELLIPSE:
-                this->inputHandler = std::make_unique<EllipseHandler>(control, getPage());
-                break;
-            case DRAWING_TYPE_ARROW:
-                this->inputHandler = std::make_unique<ArrowHandler>(control, getPage(), false);
-                break;
-            case DRAWING_TYPE_DOUBLE_ARROW:
-                this->inputHandler = std::make_unique<ArrowHandler>(control, getPage(), true);
-                break;
-            case DRAWING_TYPE_COORDINATE_SYSTEM:
-                this->inputHandler = std::make_unique<CoordinateSystemHandler>(control, getPage());
-                break;
-            default:
-                if (this->shapeRecognizerLayer != this->page->getSelectedLayer()) {
-                    this->shapeRecognizer->resetRecognizer();
-                    this->shapeRecognizerLayer = this->page->getSelectedLayer();
-                }
-                this->inputHandler = std::make_unique<StrokeHandler>(control, getPage(), *this->straightLineConstraint,
-                                                                     *this->shapeRecognizer);
+        if (h->getToolType() == TOOL_SHAPE) {
+            auto handler = std::make_unique<ShapeToolHandler>(control, getPage());
+            handler->setInitialHoverTarget(this->hoverBindTargetId);
+            this->inputHandler = std::move(handler);
+        } else if (h->getDrawingType() == DRAWING_TYPE_COORDINATE_SYSTEM) {
+            this->inputHandler = std::make_unique<CoordinateSystemHandler>(control, getPage());
+        } else {
+            if (this->shapeRecognizerLayer != this->page->getSelectedLayer()) {
+                this->shapeRecognizer->resetRecognizer();
+                this->shapeRecognizerLayer = this->page->getSelectedLayer();
+            }
+            this->inputHandler = std::make_unique<StrokeHandler>(control, getPage(), *this->straightLineConstraint,
+                                                                 *this->shapeRecognizer);
         }
         this->inputHandler->onButtonPressEvent(pos, zoom);
         this->overlayViews.emplace_back(this->inputHandler->createView(this));
@@ -689,6 +725,16 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
                h->getToolType() == TOOL_PLAY_OBJECT || h->getToolType() == TOOL_SELECT_OBJECT ||
                h->getToolType() == TOOL_SELECT_PDF_TEXT_LINEAR || h->getToolType() == TOOL_SELECT_PDF_TEXT_RECT ||
                h->getToolType() == TOOL_SMART_SELECT) {
+        if (this->textEditor && this->textEditor->getLabelShape() && h->getToolType() != TOOL_SMART_SELECT &&
+            isSelectToolType(h->getToolType())) {
+            // A shape label opened with a select tool: a press in it places the cursor, a press elsewhere commits
+            if (this->textEditor->isEventInEditor(x, y)) {
+                this->textEditor->mousePressed(x, y);
+                this->onButtonClickEvent(pos);
+                return true;
+            }
+            this->endText();
+        }
         if (h->getToolType() == TOOL_SMART_SELECT) {
             if (this->textEditor) {
                 if (this->textEditor->isEventInEditor(x, y)) {
@@ -831,6 +877,43 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
 
 auto XojPageView::onButtonClickEvent(const PositionInputData& pos) -> bool { return pos.x >= 0 && pos.y >= 0; }
 
+void XojPageView::editLatexOnRelease(const PositionInputData& pos) {
+    // Open latex dialog... but only after the buttonReleaseEvent
+    this->inLatexDoubleClick = true;
+    // Make sure the buttonReleaseEvent corresponding to this device gets processed
+    this->currentSequenceDeviceId = pos.deviceId;
+}
+
+void XojPageView::editLinkOnRelease() { this->startEditingOnButtonRelease = true; }
+
+void XojPageView::activateTopmostAt(const PositionInputData& pos, double x, double y, ToolType toolType) {
+    // The element a click would pick (xoj::interaction::pickAt: nearest Outline hit, an opaque fill hides what lies
+    // behind it, so a text box above a shape wins); failing that, the topmost element whose inside holds the point (a
+    // hollow shape). The multi-layer select tools look through every visible layer, top layer first, like their
+    // clicks.
+    const Element* found = nullptr;
+    Layer::Index foundLayer = 0;  ///< 1-based, as LayerController::switchToLay takes it; 0 = the selected layer
+    {
+        std::shared_lock lock(*this->xournal->getControl()->getDocument());
+        const auto layers = xoj::interaction::pickLayers(*this->page, !isSelectToolTypeSingleLayer(toolType));
+        const xoj::interaction::HitContext ctx{this->xournal->getZoom(), toolType, xoj::interaction::HitPurpose::Pick};
+        if (const auto picked = xoj::interaction::pickAt(layers, x, y, ctx, {.interior = true})) {
+            found = picked.element;
+            foundLayer = layers[picked.layer].layerId;
+        }
+    }
+    if (!found) {
+        return;
+    }
+    if (foundLayer != 0 && this->page->getSelectedLayerId() != foundLayer) {
+        // Edit where the element lives (a text box is looked up on the active layer). Switching ends the selection,
+        // which only puts elements back into their layers: `found`, taken from a layer, stays valid.
+        this->xournal->getControl()->getLayerController()->switchToLay(foundLayer);
+    }
+    xoj::interaction::interactionFor(*found).activate(*found,
+                                                      xoj::interaction::ActivateContext{*this, pos, x, y, toolType});
+}
+
 auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool {
     // This method assumes that it is called after onButtonPressEvent but before
     // onButtonReleaseEvent
@@ -850,63 +933,68 @@ auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool
         this->textEditor->selectAtCursor(TextEditor::SelectType::WORD);
         return true;
     }
+    if (isSelectToolType(toolType) && this->textEditor && this->textEditor->getLabelShape() &&
+        this->textEditor->isEventInEditor(x, y)) {
+        // A shape label opened with another select tool: the press already placed the cursor, select the word
+        this->textEditor->selectAtCursor(TextEditor::SelectType::WORD);
+        return true;
+    }
 
     EditSelection* selection = xournal->getSelection();
     bool hasNoModifiers = !pos.isShiftDown() && !pos.isControlDown();
 
     if (hasNoModifiers && selection != nullptr) {
-        // Find a selected object under the cursor, if possible. The selection doesn't change the
-        // element coordinates until it is finalized, so we need to use position relative to the
-        // original coordinates of the selection.
-        double origx = x - (selection->getXOnView() - selection->getOriginalXOnView());
-        double origy = y - (selection->getYOnView() - selection->getOriginalYOnView());
-        auto elems = selection->getElementsView();
-        auto it = std::find_if(elems.begin(), elems.end(), [&](const Element* elem) {
-            return elem->intersectsArea(origx - 5, origy - 5, 5, 5) && elem->distanceTo(x, y) < 5;
-        });
-        if (it != elems.end()) {
-            // Enter editing mode on the selected object
-            const Element* object = *it;
-            ElementType elemType = object->getType();
-            if (elemType == ELEMENT_TEXT) {
-                const bool keepSmartSelect = toolType == TOOL_SMART_SELECT;
-                if (keepSmartSelect) {
-                    // The second press started a Smart Select gesture and may
-                    // have put the object selection into move mode.  End that
-                    // gesture before entering the text editor, but keep Smart
-                    // Select as the active toolbar tool.
-                    this->cancelSmartSelect();
-                }
-                this->xournal->clearSelection();
-                if (keepSmartSelect) {
-                    this->startText(x, y);
-                    // startText constructs an editor for an existing text
-                    // object, whose initialization simulates a press.  This
-                    // Smart Select double-click is not a text drag, so clear
-                    // that synthetic press before hover motion is delivered.
-                    if (this->textEditor) {
-                        this->textEditor->mouseReleased();
-                        this->textEditor->selectAtCursor(TextEditor::SelectType::WORD);
-                    }
-                } else {
-                    toolHandler->selectTool(TOOL_TEXT);
-                    toolHandler->fireToolChanged();
-                    // Simulate a button press; there's too many things that we
-                    // could forget to do if we manually call startText
-                    this->onButtonPressEvent(pos);
-                    if (this->textEditor) {
-                        this->textEditor->selectAtCursor(TextEditor::SelectType::WORD);
-                    }
-                }
-            } else if (elemType == ELEMENT_TEXIMAGE) {
-                // Open latex dialog... but only after the buttonReleaseEvent
-                this->inLatexDoubleClick = true;
-                // Make sure the buttonReleaseEvent corresponding to this device gets processed
-                currentSequenceDeviceId = pos.deviceId;
-            } else if (elemType == ELEMENT_LINK) {
-                this->startEditingOnButtonRelease = true;
+        // Double-clicking a bend point removes it before falling through to label editing
+        if (selection->getSelectionLook() == xoj::interaction::SelectionLook::Handles &&
+            selection->removeHandleAt(pos.x, pos.y)) {
+            return true;
+        }
+        // The selection does not mutate its elements until it is finalized, so hit-test against transformed clones
+        // (handles move, scale and rotation uniformly) and map the hit back to the original element by index.
+        const SelectionTransform t = selection->transform();
+        const auto& order = selection->getInsertionOrder();
+        // HitPurpose::Activate: the element is already selected, so the press can be generous (the classic rule uses
+        // CLASSIC_ACTIVATE_RADIUS, a shape its screen-pixel tolerance) and the hollow inside of a shape counts too
+        // (a double-click there edits its label). The insertion order is back to front, as pickAt wants it.
+        const xoj::interaction::HitContext hitCtx{zoom, toolType, xoj::interaction::HitPurpose::Activate};
+        xoj::interaction::PickLayer selected;
+        selected.elements.reserve(order.size());
+        std::vector<ElementPtr> clones;
+        if (!t.isIdentity()) {
+            clones.reserve(order.size());
+            for (const auto& cand: order) {
+                auto clone = cand.e->clone();
+                t.apply(*clone);
+                selected.elements.push_back(clone.get());
+                clones.push_back(std::move(clone));
+            }
+        } else {
+            for (const auto& cand: order) {
+                selected.elements.push_back(cand.e.get());
             }
         }
+        const Element* foundClone =
+                xoj::interaction::pickAt(std::span(&selected, 1), x, y, hitCtx, {.interior = true}).element;
+        const Element* found = nullptr;
+        if (foundClone) {
+            for (std::size_t i = 0; i < selected.elements.size(); ++i) {
+                if (selected.elements[i] == foundClone) {
+                    found = order[i].e.get();
+                    break;
+                }
+            }
+        }
+        if (found) {
+            // Enter editing mode on the selected object; what that means is up to the element's kind
+            xoj::interaction::interactionFor(*found).activate(
+                    *found, xoj::interaction::ActivateContext{*this, pos, x, y, toolType});
+        } else if (isSelectToolType(toolType)) {
+            activateTopmostAt(pos, x, y, toolType);
+        }
+    } else if (hasNoModifiers && isSelectToolType(toolType)) {
+        // Nothing selected: the first click of a double-click on a hollow shape's inside selects nothing (owner
+        // decision), but the double-click still edits its label
+        activateTopmostAt(pos, x, y, toolType);
     } else if (toolType == TOOL_TEXT) {
         this->startText(x, y);
         this->textEditor->selectAtCursor(TextEditor::SelectType::WORD);
@@ -942,8 +1030,10 @@ auto XojPageView::onButtonTriplePressEvent(const PositionInputData& pos) -> bool
     ToolHandler* toolHandler = this->xournal->getControl()->getToolHandler();
     ToolType toolType = toolHandler->getToolType();
 
-    if (toolType == TOOL_TEXT ||
-        (toolType == TOOL_SMART_SELECT && this->textEditor && this->textEditor->isEventInEditor(x, y))) {
+    const bool inEditor =
+            this->textEditor && this->textEditor->isEventInEditor(x, y) &&
+            (toolType == TOOL_SMART_SELECT || (isSelectToolType(toolType) && this->textEditor->getLabelShape()));
+    if (toolType == TOOL_TEXT || inEditor) {
         this->startText(x, y);
         this->textEditor->selectAtCursor(TextEditor::SelectType::PARAGRAPH);
     } else if (toolType == TOOL_SELECT_PDF_TEXT_LINEAR || toolType == TOOL_SELECT_PDF_TEXT_RECT) {
@@ -968,12 +1058,22 @@ void XojPageView::clearHover(bool releasePdf) {
         hitTestPageNumber.reset();
         clearPdfLinkHover();
     }
-    if (hoverBounds) {
-        auto bounds = *hoverBounds;
-        hoverBounds.reset();
-        Range dirty(bounds);
-        dirty.addPadding(3 / getZoom());
-        flagDirtyRegion(dirty);
+    if (hoverHighlight) {
+        const Range dirty = hoverHighlight->bounds(getZoom());
+        hoverHighlight.reset();
+        if (dirty.isValid()) {
+            flagDirtyRegion(dirty);
+        }
+    }
+    if (hoverBindHighlight) {
+        auto bounds = hoverBindHighlight->bounds(getZoom());
+        hoverBindHighlight.reset();
+        hoverBindTargetId.reset();
+        if (bounds.isValid()) {
+            flagDirtyRegion(bounds);
+        }
+    } else {
+        hoverBindTargetId.reset();
     }
     hoverPdfText = false;
     xournal->getCursor()->setSmartSelectText(false);
@@ -987,6 +1087,7 @@ void XojPageView::updateHover(const PositionInputData& pos) {
                                   zoom,
                                   tools->getToolType(),
                                   tools->getEraserType(),
+                                  tools->getShapeKind(),
                                   pos.isControlDown(),
                                   this->textEditor != nullptr,
                                   this->xournal->getSelection() != nullptr,
@@ -994,6 +1095,7 @@ void XojPageView::updateHover(const PositionInputData& pos) {
                                   this->page->getPdfPageNr()};
     if (this->lastHoverSample && this->lastHoverSample->zoom == sample.zoom &&
         this->lastHoverSample->toolType == sample.toolType && this->lastHoverSample->eraserType == sample.eraserType &&
+        this->lastHoverSample->shapeKind == sample.shapeKind &&
         this->lastHoverSample->controlDown == sample.controlDown &&
         this->lastHoverSample->hasTextEditor == sample.hasTextEditor &&
         this->lastHoverSample->hasSelection == sample.hasSelection &&
@@ -1009,6 +1111,53 @@ void XojPageView::updateHover(const PositionInputData& pos) {
     updatePdfLinkHover(pos);
     const bool smart = tools->getToolType() == TOOL_SMART_SELECT;
     const bool deleting = tools->getToolType() == TOOL_ERASER && tools->getEraserType() == ERASER_TYPE_DELETE_STROKE;
+    const bool linearShapeHover =
+            tools->getToolType() == TOOL_SHAPE && !isClosedKind(getShapeToolKindSpec(tools->getShapeKind()).shape);
+    if (linearShapeHover && !pos.isControlDown() && !textEditor && !currentSequenceDeviceId &&
+        !xournal->getSelection()) {
+        if (hoverHighlight) {
+            const Range dirty = hoverHighlight->bounds(zoom);
+            hoverHighlight.reset();
+            if (dirty.isValid()) {
+                flagDirtyRegion(dirty);
+            }
+        }
+        if (hoverPdfText) {
+            hoverPdfText = false;
+            xournal->getCursor()->setSmartSelectText(false);
+        }
+        const double x = pos.x / zoom;
+        const double y = pos.y / zoom;
+        std::optional<ShapeId> nextId;
+        std::optional<xoj::view::BindHighlight> nextHighlight;
+        if (const Layer* layer = page->getSelectedLayer()) {
+            std::shared_lock lock(*xournal->getControl()->getDocument());
+            if (auto cand = xoj::interaction::findBindCandidate(*layer, x, y, zoom, nullptr, 0, {x, y})) {
+                nextId = cand->targetId;
+                nextHighlight = xoj::view::BindHighlight::fromCandidate(*cand->target, cand->landing);
+            }
+        }
+        if (nextId != hoverBindTargetId || (hoverBindHighlight.has_value() != nextHighlight.has_value()) ||
+            (hoverBindHighlight && nextHighlight &&
+             (hoverBindHighlight->outline.pts != nextHighlight->outline.pts ||
+              hoverBindHighlight->landing != nextHighlight->landing))) {
+            Range dirty;
+            if (hoverBindHighlight) {
+                dirty = hoverBindHighlight->bounds(zoom);
+            }
+            hoverBindTargetId = nextId;
+            hoverBindHighlight = std::move(nextHighlight);
+            if (hoverBindHighlight) {
+                const Range nextBounds = hoverBindHighlight->bounds(zoom);
+                dirty = dirty.isValid() ? dirty.unite(nextBounds) : nextBounds;
+            }
+            if (dirty.isValid()) {
+                flagDirtyRegion(dirty);
+            }
+        }
+        this->lastHoverSample = sample;
+        return;
+    }
     if ((!smart && !deleting) || textEditor || currentSequenceDeviceId || xournal->getSelection()) {
         clearHover();
         if (smart && textEditor) {
@@ -1016,6 +1165,16 @@ void XojPageView::updateHover(const PositionInputData& pos) {
         }
         this->lastHoverSample = sample;
         return;
+    }
+    if (hoverBindHighlight) {
+        auto bounds = hoverBindHighlight->bounds(zoom);
+        hoverBindHighlight.reset();
+        hoverBindTargetId.reset();
+        if (bounds.isValid()) {
+            flagDirtyRegion(bounds);
+        }
+    } else {
+        hoverBindTargetId.reset();
     }
     const double x = pos.x / zoom;
     const double y = pos.y / zoom;
@@ -1032,18 +1191,27 @@ void XojPageView::updateHover(const PositionInputData& pos) {
                 element = stroke;
                 break;
             }
+            // The eraser deletes shapes whole
+            if ((*it)->getType() == ELEMENT_SHAPE && (*it)->distanceTo(x, y) <= tools->getThickness()) {
+                element = *it;
+                break;
+            }
         }
     }
-    std::optional<xoj::util::Rectangle<double>> next;
-    if (element) {
-        next = element->getSelectionBounds();
-    }
-    if (hoverBounds != next) {
-        clearHover();
-        hoverBounds = next;
-        if (hoverBounds) {
-            Range dirty(*hoverBounds);
-            dirty.addPadding(3 / zoom);
+    std::unique_ptr<xoj::view::HoverHighlight> next = xoj::view::ElementView::createHoverHighlight(element);
+    const bool hoverChanged = (static_cast<bool>(hoverHighlight) != static_cast<bool>(next)) ||
+                              (hoverHighlight && next && !hoverHighlight->equals(*next));
+    if (hoverChanged) {
+        Range dirty;
+        if (hoverHighlight) {
+            dirty = hoverHighlight->bounds(zoom);
+        }
+        hoverHighlight = std::move(next);
+        if (hoverHighlight) {
+            const Range nextBounds = hoverHighlight->bounds(zoom);
+            dirty = dirty.isValid() ? dirty.unite(nextBounds) : nextBounds;
+        }
+        if (dirty.isValid()) {
             flagDirtyRegion(dirty);
         }
     }
@@ -1107,7 +1275,8 @@ auto XojPageView::onMotionNotifyEvent(const PositionInputData& pos) -> bool {
         XournalppCursor* cursor = getXournal()->getCursor();
         cursor->setInvisible(false);
 
-        cursor->setSmartSelectText(static_cast<bool>(currentSequenceDeviceId) || this->textEditor->isEventInEditor(x, y));
+        cursor->setSmartSelectText(static_cast<bool>(currentSequenceDeviceId) ||
+                                   this->textEditor->isEventInEditor(x, y));
         this->textEditor->mouseMoved(x, y);
     } else if (this->laserPointer && this->laserPointer->onMotionNotifyEvent(pos, zoom)) {
         // used this event
@@ -1841,10 +2010,14 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
         v->draw(cr);
     }
     const auto* tools = xournal->getControl()->getToolHandler();
-    if (hoverBounds && !currentSequenceDeviceId && !xournal->getSelection() &&
+    if (hoverHighlight && !currentSequenceDeviceId && !xournal->getSelection() &&
         (tools->getToolType() == TOOL_SMART_SELECT ||
          (tools->getToolType() == TOOL_ERASER && tools->getEraserType() == ERASER_TYPE_DELETE_STROKE))) {
-        paintHoverBounds(cr, zoom);
+        hoverHighlight->paint(cr, zoom, settings->getCanvasColor(CanvasRole::Selection));
+    }
+    if (hoverBindHighlight && !currentSequenceDeviceId && !xournal->getSelection() &&
+        tools->getToolType() == TOOL_SHAPE && !isClosedKind(getShapeToolKindSpec(tools->getShapeKind()).shape)) {
+        xoj::view::paintBindHighlight(cr, *hoverBindHighlight, zoom, settings->getCanvasColor(CanvasRole::BindTarget));
     }
 
     if (pdfLinkHoverRect && !currentSequenceDeviceId) {
@@ -1852,18 +2025,6 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
     }
 
     return true;
-}
-
-void XojPageView::paintHoverBounds(cairo_t* cr, double zoom) const {
-    const auto& bounds = *hoverBounds;
-    const auto color = Util::rgb_to_GdkRGBA(settings->getCanvasColor(CanvasRole::Selection));
-    gdk_cairo_set_source_rgba(cr, &color);
-    cairo_set_line_width(cr, 1.0 / zoom);
-    const double dash[] = {3.0 / zoom, 3.0 / zoom};
-    cairo_set_dash(cr, dash, 2, 0);
-    cairo_rectangle(cr, bounds.x - 1.0 / zoom, bounds.y - 1.0 / zoom, bounds.width + 2.0 / zoom,
-                    bounds.height + 2.0 / zoom);
-    cairo_stroke(cr);
 }
 
 void XojPageView::paintPdfLinkHover(cairo_t* cr, double zoom) const {
@@ -2037,22 +2198,44 @@ void XojPageView::emitLoadingPlaceholderNodes(GtkSnapshot* snapshot, double posX
 void XojPageView::emitHoverNodes(GtkSnapshot* snapshot, double posX, double posY, double zoom, double surfaceScale,
                                  gint64& outRasterPixels) const {
     const auto* tools = xournal->getControl()->getToolHandler();
-    if (hoverBounds && !currentSequenceDeviceId && !xournal->getSelection() &&
+    if (hoverHighlight && !currentSequenceDeviceId && !xournal->getSelection() &&
         (tools->getToolType() == TOOL_SMART_SELECT ||
          (tools->getToolType() == TOOL_ERASER && tools->getEraserType() == ERASER_TYPE_DELETE_STROKE))) {
-        const auto& b = *hoverBounds;
-        const double rx = posX + std::floor(b.x * zoom) - 3.0;
-        const double ry = posY + std::floor(b.y * zoom) - 3.0;
-        const double rw = std::ceil((b.x + b.width) * zoom) - std::floor(b.x * zoom) + 6.0;
-        const double rh = std::ceil((b.y + b.height) * zoom) - std::floor(b.y * zoom) + 6.0;
-        const auto bounds = GRAPHENE_RECT_INIT(static_cast<float>(rx), static_cast<float>(ry), static_cast<float>(rw),
-                                               static_cast<float>(rh));
-        auto* cr = gtk_snapshot_append_cairo(snapshot, &bounds);
-        cairo_translate(cr, posX, posY);
-        cairo_scale(cr, zoom, zoom);
-        paintHoverBounds(cr, zoom);
-        cairo_destroy(cr);
-        outRasterPixels += static_cast<gint64>(std::llround(rw * surfaceScale)) * std::llround(rh * surfaceScale);
+        const Range b = hoverHighlight->bounds(zoom);
+        if (b.isValid()) {
+            const double rx = posX + std::floor(b.minX * zoom) - 1.0;
+            const double ry = posY + std::floor(b.minY * zoom) - 1.0;
+            const double rw = std::ceil(b.maxX * zoom) - std::floor(b.minX * zoom) + 2.0;
+            const double rh = std::ceil(b.maxY * zoom) - std::floor(b.minY * zoom) + 2.0;
+            const auto bounds = GRAPHENE_RECT_INIT(static_cast<float>(rx), static_cast<float>(ry),
+                                                   static_cast<float>(rw), static_cast<float>(rh));
+            auto* cr = gtk_snapshot_append_cairo(snapshot, &bounds);
+            cairo_translate(cr, posX, posY);
+            cairo_scale(cr, zoom, zoom);
+            hoverHighlight->paint(cr, zoom, settings->getCanvasColor(CanvasRole::Selection));
+            cairo_destroy(cr);
+            outRasterPixels += static_cast<gint64>(std::llround(rw * surfaceScale)) * std::llround(rh * surfaceScale);
+        }
+    }
+
+    if (hoverBindHighlight && !currentSequenceDeviceId && !xournal->getSelection() &&
+        tools->getToolType() == TOOL_SHAPE && !isClosedKind(getShapeToolKindSpec(tools->getShapeKind()).shape)) {
+        const Range b = hoverBindHighlight->bounds(zoom);
+        if (b.isValid()) {
+            const double rx = posX + std::floor(b.minX * zoom) - 1.0;
+            const double ry = posY + std::floor(b.minY * zoom) - 1.0;
+            const double rw = std::ceil(b.maxX * zoom) - std::floor(b.minX * zoom) + 2.0;
+            const double rh = std::ceil(b.maxY * zoom) - std::floor(b.minY * zoom) + 2.0;
+            const auto bounds = GRAPHENE_RECT_INIT(static_cast<float>(rx), static_cast<float>(ry),
+                                                   static_cast<float>(rw), static_cast<float>(rh));
+            auto* cr = gtk_snapshot_append_cairo(snapshot, &bounds);
+            cairo_translate(cr, posX, posY);
+            cairo_scale(cr, zoom, zoom);
+            xoj::view::paintBindHighlight(cr, *hoverBindHighlight, zoom,
+                                          settings->getCanvasColor(CanvasRole::BindTarget));
+            cairo_destroy(cr);
+            outRasterPixels += static_cast<gint64>(std::llround(rw * surfaceScale)) * std::llround(rh * surfaceScale);
+        }
     }
 
     if (pdfLinkHoverRect && !currentSequenceDeviceId) {

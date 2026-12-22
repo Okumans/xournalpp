@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import base64
 import gzip
+import math
 import os
 import re
 import shutil
@@ -80,31 +81,39 @@ _HEADER_COMMON: dict[str, Point] = {
     "search": (1177, STRIP_Y), "sidebar": (1217, STRIP_Y), "menu": (1257, STRIP_Y),
 }
 
-# "Keyboard" (default): select, pen, highlighter, eraser, laser, text, LaTeX, image, shapes, fill, five sizes.
+# "Keyboard" (default): select, pen, highlighter, eraser, laser, text, LaTeX, image, shapes.
+# TOOL_FILL, SIZE_OR_FONT and drawing modes moved to the contextual style bar below the header.
 KEYBOARD = Layout("Keyboard", {
     **_HEADER_COMMON,
-    "select": (310, STRIP_Y), "pen": (353, STRIP_Y), "pen_dd": (383, STRIP_Y),
-    "highlighter": (418, STRIP_Y), "eraser": (455, STRIP_Y), "eraser_dd": (485, STRIP_Y),
-    "laser": (519, STRIP_Y), "laser_dd": (551, STRIP_Y), "text": (587, STRIP_Y), "latex": (623, STRIP_Y),
-    "image": (659, STRIP_Y), "shape": (702, STRIP_Y), "shape_dd": (732, STRIP_Y), "fill": (768, STRIP_Y),
-    "size_very_fine": (811, STRIP_Y), "size_fine": (841, STRIP_Y), "size_medium": (871, STRIP_Y),
-    "size_thick": (901, STRIP_Y), "size_very_thick": (931, STRIP_Y),
+    "select": (458, STRIP_Y), "pen": (501, STRIP_Y),
+    "highlighter": (537, STRIP_Y), "eraser": (573, STRIP_Y),
+    "laser": (608, STRIP_Y), "laser_dd": (639, STRIP_Y), "text": (675, STRIP_Y), "latex": (711, STRIP_Y),
+    "image": (747, STRIP_Y), "shape": (790, STRIP_Y), "shape_dd": (820, STRIP_Y),
 })
 
-# "Keyboard (more tools)": adds region select, vertical space, hand, link and the shape recognizer.
+# "Keyboard (more tools)": adds region select, vertical space, hand and link.
 KEYBOARD_MORE = Layout("Keyboard (more tools)", {
     **_HEADER_COMMON,
-    "select": (205, STRIP_Y), "select_region": (241, STRIP_Y), "select_dd": (271, STRIP_Y),
-    "vspace": (307, STRIP_Y), "hand": (343, STRIP_Y), "pen": (385, STRIP_Y), "pen_dd": (416, STRIP_Y),
-    "highlighter": (451, STRIP_Y), "eraser": (488, STRIP_Y), "eraser_dd": (518, STRIP_Y),
-    "laser": (550, STRIP_Y), "laser_dd": (584, STRIP_Y), "text": (620, STRIP_Y), "link": (656, STRIP_Y),
-    "latex": (692, STRIP_Y), "image": (728, STRIP_Y), "shape": (771, STRIP_Y), "shape_dd": (801, STRIP_Y),
-    "recognizer": (837, STRIP_Y), "fill": (873, STRIP_Y),
-    "size_very_fine": (916, STRIP_Y), "size_fine": (946, STRIP_Y), "size_medium": (976, STRIP_Y),
-    "size_thick": (1006, STRIP_Y), "size_very_thick": (1036, STRIP_Y),
+    "select": (371, STRIP_Y), "select_region": (407, STRIP_Y), "select_dd": (437, STRIP_Y),
+    "vspace": (473, STRIP_Y), "hand": (509, STRIP_Y), "pen": (551, STRIP_Y),
+    "highlighter": (587, STRIP_Y), "eraser": (624, STRIP_Y),
+    "laser": (656, STRIP_Y), "laser_dd": (690, STRIP_Y), "text": (726, STRIP_Y), "link": (762, STRIP_Y),
+    "latex": (798, STRIP_Y), "image": (834, STRIP_Y), "shape": (877, STRIP_Y), "shape_dd": (907, STRIP_Y),
 })
 
 # The floating colour palette: ten swatches in palette order (keys 1..9, 0), then the custom colour button.
+# Grid snapping is on by default: shape tools snap their corners to this grid (Settings DEFAULT_GRID_SIZE, 5 mm)
+GRID_PT = 14.17
+GRID_TOLERANCE = 0.5
+
+
+def grid_snap(p: tuple[float, float]) -> tuple[float, float]:
+    """Where default grid snapping moves a page point: to the nearest grid vertex if it is close enough."""
+    v = (round(p[0] / GRID_PT) * GRID_PT, round(p[1] / GRID_PT) * GRID_PT)
+    close = math.dist(p, v) < 0.5 * math.hypot(GRID_PT, GRID_PT) * GRID_TOLERANCE
+    return v if close else p
+
+
 COLORS = ("black", "green", "cyan", "lime", "blue", "gray", "red", "magenta", "orange", "yellow")
 SWATCH_X = 30
 SWATCH_Y0, SWATCH_DY = 166, 40
@@ -117,11 +126,15 @@ def swatch_point(name: str) -> Point:
 # Clickable parts of the status line.
 STATUS: Mapping[str, Point] = {"page": (1115, 706), "layer": (1191, 706), "zoom": (1253, 706)}
 
+# The five stroke widths in the popover of the "size" button: the offset of each toggle's centre from the button's.
+SIZE_POPOVER: Mapping[str, Point] = {
+    "very_fine": (-60, 46), "fine": (-30, 46), "medium": (0, 46), "thick": (30, 46), "very_thick": (60, 46),
+}
+
 # Popover entries of the tool strip's dropdown arrows (the "Keyboard" layout): (x, y) of each row.
 DROPDOWN: Mapping[str, Mapping[str, Point]] = {
-    "shape": {"rect": (700, 83), "ellipse": (700, 113), "arrow": (700, 143), "double_arrow": (700, 173),
-              "line": (700, 203), "coords": (700, 233), "spline": (700, 263), "recognizer": (700, 293)},
-    "eraser": {"standard": (485, 76), "whiteout": (485, 104), "delete": (485, 132)},
+    "shape": {"rectangle": (788, 83), "diamond": (788, 113), "ellipse": (788, 143), "line": (788, 173),
+              "arrow": (788, 203), "double_arrow": (788, 233)},
 }
 
 # Tool -> bare key (the same keys the shortcut sheet lists).
@@ -219,6 +232,42 @@ class Stroke:
 
 
 @dataclass
+class ShapeItem:
+    """A live shape (<shape>, file format 7). Closed kinds have a frame, linear kinds (line, arrow) points."""
+
+    id: str
+    kind: str
+    color: str
+    width: float
+    fill: str | None
+    attrs: dict[str, str]
+    x: float = 0.0           # frame centre (closed kinds)
+    y: float = 0.0
+    w: float = 0.0
+    h: float = 0.0
+    angle: float = 0.0
+    pts: list[Pt] = field(default_factory=lambda: list[Pt]())   # linear kinds
+    heads: tuple[str, str] = ("none", "none")                    # start, end (linear kinds)
+    layer: int = 0
+    page: int = 0
+    label: str | None = None                                     # <label> text, None without a label
+    label_attrs: dict[str, str] = field(default_factory=lambda: dict[str, str]())
+
+    @property
+    def closed(self) -> bool:
+        return self.kind in ("rectangle", "diamond", "ellipse")
+
+    @property
+    def bbox(self) -> tuple[float, float, float, float]:
+        """Axis-aligned box of the frame (unrotated) or of the points."""
+        if self.closed:
+            return self.x - self.w / 2, self.y - self.h / 2, self.x + self.w / 2, self.y + self.h / 2
+        xs = [p[0] for p in self.pts]
+        ys = [p[1] for p in self.pts]
+        return min(xs), min(ys), max(xs), max(ys)
+
+
+@dataclass
 class TextItem:
     font: str
     size: float
@@ -252,6 +301,7 @@ class ImageItem:
 
 class LayerData(TypedDict):
     strokes: list[Stroke]
+    shapes: list[ShapeItem]
     texts: list[TextItem]
     images: list[ImageItem]
     name: str | None
@@ -274,12 +324,30 @@ class Doc:
         return [s for p in self.pages for layer in p["layers"] for s in layer["strokes"]]
 
     @property
+    def shapes(self) -> list[ShapeItem]:
+        return [s for p in self.pages for layer in p["layers"] for s in layer["shapes"]]
+
+    @property
     def texts(self) -> list[TextItem]:
         return [s for p in self.pages for layer in p["layers"] for s in layer["texts"]]
 
     @property
     def images(self) -> list[ImageItem]:
         return [s for p in self.pages for layer in p["layers"] for s in layer["images"]]
+
+
+def read_shape(node: ET.Element, layer: int, page: int) -> ShapeItem:
+    def num(name: str) -> float:
+        return float(node.get(name) or 0)
+
+    nums = [float(v) for v in (node.findtext("points") or "").split()]
+    heads = (node.get("heads") or "none none").split()
+    lab = node.find("label")
+    return ShapeItem(node.get("id", ""), node.get("kind", ""), node.get("color", ""), num("width"), node.get("fill"),
+                     dict(node.attrib), num("x"), num("y"), num("w"), num("h"), num("angle"),
+                     [(nums[i], nums[i + 1]) for i in range(0, len(nums) - 1, 2)],
+                     (heads[0], heads[-1]), layer, page,
+                     None if lab is None else (lab.text or ""), {} if lab is None else dict(lab.attrib))
 
 
 def read_xopp(path: str | Path) -> Doc:
@@ -299,13 +367,15 @@ def read_xopp(path: str | Path) -> Doc:
             "layers": [],
         }
         for li, lnode in enumerate(pnode.findall("layer")):
-            layer: LayerData = {"strokes": [], "texts": [], "images": [], "name": lnode.get("name")}
+            layer: LayerData = {"strokes": [], "shapes": [], "texts": [], "images": [], "name": lnode.get("name")}
             for s in lnode.findall("stroke"):
                 widths = (s.get("width") or "0").split()
                 nums = [float(v) for v in (s.text or "").split()]
                 pts = [(nums[i], nums[i + 1]) for i in range(0, len(nums) - 1, 2)]
                 layer["strokes"].append(Stroke(s.get("tool", "pen"), s.get("color", ""), float(widths[0]), pts,
                                                dict(s.attrib), li, pi))
+            for sh in lnode.findall("shape"):
+                layer["shapes"].append(read_shape(sh, li, pi))
             for t in lnode.findall("text"):
                 layer["texts"].append(TextItem(t.get("font", ""), float(t.get("size", 0)), t.get("color", ""),
                                                float(t.get("x", 0)), float(t.get("y", 0)), t.text or "",
@@ -524,6 +594,8 @@ class Session:
         self.t_start = time.monotonic()
         self.markers: list[tuple[float, str]] = []
         self.output_scale = 1.0
+        # logical output size (set_output_size); frames and pointer coordinates use it
+        self.output_w, self.output_h = SCREEN_W, SCREEN_H
         # XOPP_E2E_NESTED_NIRI=1: run the app in a niri nested in cage, for real fractional scales (see set_output_scale)
         self.nested_niri = os.environ.get("XOPP_E2E_NESTED_NIRI") == "1"
         self.host_inj: Injector | None = None
@@ -606,6 +678,17 @@ class Session:
             self.inject("sync")
             time.sleep(0.3)
         self.output_scale = scale
+        self.output_w, self.output_h = SCREEN_W, SCREEN_H
+
+    def set_output_size(self, w: int, h: int = SCREEN_H) -> None:
+        """Give the headless output a w x h mode at scale 1: the app window (fullscreen under cage) gets that size.
+
+        Frames are then w x h; pointer coordinates stay in output pixels (T.move maps them to the injector's extent).
+        A scenario that changes the size gets it reset when it ends."""
+        assert self.host_inj is None, "set_output_size is not supported with XOPP_E2E_NESTED_NIRI"
+        self.inject(f"output {w} {h} 1")
+        self.inject("sync")
+        self.output_w, self.output_h = w, h
 
     def _start_capture(self) -> None:
         if self.video:
@@ -876,6 +959,10 @@ class T:
         """HiDPI: see Session.set_output_scale. Call before start()/launch() so the app maps at that scale."""
         self.sess.set_output_scale(scale)
 
+    def set_output_size(self, w: int, h: int = SCREEN_H) -> None:
+        """A narrower or shorter window: see Session.set_output_size."""
+        self.sess.set_output_size(w, h)
+
     def settle(self, timeout: float = 4.0, quiet: float = 0.25, max_diff: int = 30) -> Frame:
         """Wait until the screen stops changing for `quiet` seconds (caret blink tolerated via max_diff px)."""
         t0 = time.monotonic()
@@ -909,14 +996,34 @@ class T:
         img = self.frame() if img is None else img
         cv = img[CANVAS_Y0:CANVAS_Y1, CANVAS_X0:]       # skips the header bar, the status line and the colour palette
         white = (cv[..., 0] > 250) & (cv[..., 1] > 250) & (cv[..., 2] > 250)
-        cols, rows = white.sum(axis=0), white.sum(axis=1)
-        if cols.max() < 40:
+        rows = white.sum(axis=1)
+        if rows.max() < 40:
+            return None
+        mask = rows >= 40
+        # Pick the largest contiguous vertical run so a light-mode floating StyleBar tab (~40 px) never beats the page,
+        # even when the page is narrower than the StyleBar tab (e.g. 300 px in gallery_narrow).
+        best_start, best_end = 0, 0
+        i = 0
+        n = len(mask)
+        while i < n:
+            if mask[i]:
+                j = i
+                while j < n and mask[j]:
+                    j += 1
+                if (j - i) > (best_end - best_start):
+                    best_start, best_end = i, j
+                i = j
+            else:
+                i += 1
+        if best_end <= best_start:
+            return None
+        cols = white[best_start:best_end].sum(axis=0)
+        if cols.max() < 1:
             return None
         xs = (cols >= 0.5 * cols.max()).nonzero()[0]
-        ys = (rows >= 0.5 * rows.max()).nonzero()[0]
         # a page taller than the viewport is clipped at the canvas edge
-        self.page_rect = (int(xs.min()) + CANVAS_X0, int(ys.min()) + CANVAS_Y0,
-                          int(xs.max()) + CANVAS_X0, int(ys.max()) + CANVAS_Y0)
+        self.page_rect = (int(xs.min()) + CANVAS_X0, best_start + CANVAS_Y0,
+                          int(xs.max()) + CANVAS_X0, best_end - 1 + CANVAS_Y0)
         return self.page_rect
 
     def page(self, img: Frame | None = None) -> Rect:
@@ -951,11 +1058,16 @@ class T:
         return p
 
     def park_pointer(self) -> None:
-        self.move(*PARK)
+        # the same distance from the right edge in a narrower window (set_output_size)
+        self.move(PARK[0] - (SCREEN_W - self.sess.output_w), PARK[1])
         time.sleep(0.05)
 
     # -- input ----------------------------------------------------------------------------------------------------
     def move(self, x: float, y: float) -> None:
+        w, h = self.sess.output_w, self.sess.output_h
+        if (w, h) != (SCREEN_W, SCREEN_H):
+            # the injector maps its SCREEN_W x SCREEN_H extent onto the output
+            x, y = x * SCREEN_W / w, y * SCREEN_H / h
         self.sess.inject(f"m {int(x)} {int(y)}")
 
     def down(self, btn: str = "left") -> None:
@@ -1089,6 +1201,8 @@ class T:
         else:
             self.command(SELECT_COMMANDS[kind], settle=False)
         self.settle(timeout=2, quiet=0.12)
+        if self.page_rect is not None:
+            self.find_page()
 
     def color(self, name: str) -> None:
         """Pick a palette colour with its number key (1..9, 0)."""
@@ -1106,6 +1220,16 @@ class T:
         x, y = self.layout.strip[name]
         self.click(x, y, btn, count)
         time.sleep(0.08)
+
+    def size(self, name: str) -> None:
+        """Pick a stroke width ("very_fine" ... "very_thick") from the header's size popover."""
+        bx, by = self.layout.strip["size"]
+        self.click(bx, by)
+        self.settle(timeout=2, quiet=0.15)
+        dx, dy = SIZE_POPOVER[name]
+        self.click(bx + dx, by + dy)
+        self.settle(timeout=2, quiet=0.15)
+        self.park_pointer()
 
     def dropdown(self, group: str, item: str, arrow: str | None = None) -> None:
         """Open a tool strip dropdown arrow ("shape", "eraser") and click one of its popover entries."""
@@ -1195,7 +1319,7 @@ def run_scenario(sess: Session, name: str, group: str, fn: ScenarioFn, art: Path
         except Exception:
             pass
         t.kill_app()
-        if sess.output_scale != 1.0:
+        if sess.output_scale != 1.0 or (sess.output_w, sess.output_h) != (SCREEN_W, SCREEN_H):
             try:
                 sess.set_output_scale(1.0)
             except Exception as e:

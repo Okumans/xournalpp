@@ -330,7 +330,7 @@ def _side_toolbar_scenario(t: T, sidebar_right: bool) -> None:
     t.check(white(col) > 3000, "the card has its own light background over the grey canvas", f"white={white(col)}")
     if sidebar_right:
         t.check(white(region(img, 160, 170, 320, 620)) > 3000, "canvas (page) is right of the card, not the sidebar")
-        tabs = region(img, 1100, HEADER_BOTTOM, 1280, HEADER_BOTTOM + 35)
+        tabs = region(img, 1100, HEADER_BOTTOM + 42, 1280, HEADER_BOTTOM + 42 + 35)
         t.check(int((tabs.sum(axis=2) < 500).sum()) > 60, "sidebar tab row is on the right edge")
         bottom = region(img, 1100, 670, 1280, 716)
     else:
@@ -456,7 +456,11 @@ def zoom(t: T) -> None:
 def scroll_pan(t: T) -> None:
     # tall page: 800 x 1400 pt => needs vertical scrolling at 100%
     t.page_w = 800
-    p = t.fixture("tall.xopp", width=800, height=1400, strokes=[BOX])
+    lower_box: StrokeSpec = {"pts": [(250, 520), (450, 520), (450, 620), (250, 620), (250, 520)], "color": "#000000ff",
+                             "width": 2.0}
+    bottom_box: StrokeSpec = {"pts": [(250, 860), (450, 860), (450, 960), (250, 960), (250, 860)], "color": "#000000ff",
+                              "width": 2.0}
+    p = t.fixture("tall.xopp", width=800, height=1400, strokes=[BOX, lower_box, bottom_box])
     t.launch(p)
     t.park_pointer()
     t.settle()
@@ -475,7 +479,7 @@ def scroll_pan(t: T) -> None:
     t.snap("hand-panned")
     t.check(frame_diff(before, after) > 5000, "Hand tool drag pans the page")
     t.save()
-    t.check(len(t.doc().strokes) == 1, "panning with the hand tool draws nothing", f"{len(t.doc().strokes)}")
+    t.check(len(t.doc().strokes) == 3, "panning with the hand tool draws nothing", f"{len(t.doc().strokes)}")
 
 
 # --------------------------------------------------------------------------------------------------------------
