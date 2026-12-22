@@ -21,9 +21,7 @@ constexpr auto SELECTION_ACTION_NAME = "select-page-type-template";
 PageTypeSelectionPopoverGridOnly::PageTypeSelectionPopoverGridOnly(PageTypeHandler* typesHandler,
                                                                    const Settings* settings,
                                                                    xoj::popup::PageTemplateDialog* parent):
-        PageTypeSelectionMenuBase(typesHandler, settings, SELECTION_ACTION_NAME),
-        parent(parent),
-        popover(createPopover()) {
+        PageTypeChoiceMenu(typesHandler, settings, SELECTION_ACTION_NAME), parent(parent), popover(createPopover()) {
 
     xoj::util::GObjectSPtr<GSimpleActionGroup> group(g_simple_action_group_new(), xoj::util::adopt);
     g_action_map_add_action(G_ACTION_MAP(group.get()), G_ACTION(typeSelectionAction.get()));

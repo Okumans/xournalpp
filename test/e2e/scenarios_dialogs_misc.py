@@ -10,6 +10,7 @@ import re
 import signal
 import subprocess
 import time
+import zipfile
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -263,7 +264,16 @@ def pdf_pick(t: T) -> None:
     t.check(frame_diff(img2, after) > 30000, "Enter picks the page and closes the picker")
     t.check(t.save(via="shortcut"), "document saved")
     bg = backgrounds(t)[0]
-    t.check(bg.get("type") == "pdf" and bg.get("pageno") == "6", "the first page now shows PDF page 6", str(bg))
+    t.check(bg.get("type") == "pdf", "the first page still has a PDF background", str(bg))
+    # Saving embeds only the pages in use (2, 3 and 6 now) and numbers them anew
+    embedded = t.work / "embedded.pdf"
+    with zipfile.ZipFile(t.doc_path) as z:
+        embedded.write_bytes(z.read("attachments/bg.pdf"))
+    texts = subprocess.run(["pdftotext", str(embedded), "-"], capture_output=True, text=True, check=True).stdout
+    shown_texts = [page.strip() for page in texts.split("\f") if page.strip()]
+    nr = int(bg.get("pageno", "0"))
+    t.check(len(shown_texts) == 3 and 0 < nr <= 3 and shown_texts[nr - 1] == "E2E PDF page 6",
+            "the first page now shows PDF page 6", f"{bg} {shown_texts}")
 
 
 @scenario("dialogs.pdf_picker_unused_filter_and_escape", "dialogs")
@@ -296,7 +306,7 @@ def to_plain_last_page(t: T) -> Frame:
     t.settle()
     t.combo("ctrl+End")
     time.sleep(0.5)
-    # The image entry of the palette is a radio item: it only fires when the page type changes
+    # The last page has an image background: start from a page without one
     palette(t, "ruled with vertical line on the right")
     return t.settle()
 
@@ -314,6 +324,10 @@ def image_pick(t: T) -> None:
     t.settle(timeout=2)
     t.snap("second")
     t.key("Return")
+    # the dialog closes well before the page is rendered with its image: the screen is still in between
+    # half of the 400 x 260 second image is blue, much more than its thumbnail in the dialog
+    t.wait_for(lambda: count_color(region(t.frame(), 240, 200, 1040, 690), (60, 120, 230), tol=10) > 40000, 6,
+               what="the image on the page")
     after = t.settle(timeout=3)
     t.check(frame_diff(before, after) > 20000, "Enter picks the image: the page background changed")
     t.check(t.save(via="shortcut"), "document saved")

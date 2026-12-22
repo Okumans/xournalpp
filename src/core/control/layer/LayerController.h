@@ -78,6 +78,8 @@ public:
     void deleteCurrentLayer();
     void copyCurrentLayer();
     void moveCurrentLayer(bool up);
+    /// Moves layer oldLayerId (1-based, >= 1) so it sits at 1-based layer position newLayerId (1..layerCount).
+    void moveLayerTo(Layer::Index oldLayerId, Layer::Index newLayerId);
     void mergeCurrentLayerDown();
     void switchToLay(Layer::Index layerId, bool hideShow = false, bool clearSelection = true);
     void setLayerVisible(Layer::Index layerId, bool visible);
@@ -109,6 +111,10 @@ public:
      * Sets current layer name
      */
     void setCurrentLayerName(const std::string& newName);
+    /**
+     * Sets the name of the specified layer ID (0 = Background, 1..N = drawing layer) without changing active layer.
+     */
+    void setLayerNameById(Layer::Index id, const std::string& newName);
 
 private:
     Control* control;

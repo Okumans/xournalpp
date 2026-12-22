@@ -76,6 +76,30 @@ public:
     /** Represents the different kinds of text selection */
     enum class SelectType { WORD, PARAGRAPH, ALL };
 
+    /// The keyboard commands of the editor that a user looks up; the bindings are in TextEditorKeyBindings.h
+    enum class Command {
+        BOLD,
+        ITALIC,
+        UNDERLINE,
+        STRIKETHROUGH,
+        SUPERSCRIPT,
+        SUBSCRIPT,
+        LARGER_FONT,
+        SMALLER_FONT,
+        SELECT_ALL,
+        DELETE_WORD_BEFORE,
+        DELETE_WORD_AFTER,
+        DELETE_TO_PARAGRAPH_START,
+        DELETE_TO_PARAGRAPH_END,
+    };
+    struct Shortcut {
+        const char* keys;         ///< Key cap text, e.g. "Ctrl+B"
+        const char* description;  ///< Translated
+    };
+    static Shortcut shortcut(Command command);
+    /// Every Command, in display order
+    static std::vector<Shortcut> shortcuts();
+
     bool onKeyPressEvent(const KeyEvent& event);
     bool onKeyReleaseEvent(const KeyEvent& event);
     void setIMFocus(bool focused);

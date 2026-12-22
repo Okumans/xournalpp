@@ -144,6 +144,12 @@ TEST_F(Phase1IdleLoopRegressionTest, RotatedSelectionDoesNotSpinIdleLoop) {
     EXPECT_FALSE(selection->hasPendingRescale());
     EXPECT_EQ(cairo_status(cr.get()), CAIRO_STATUS_SUCCESS);
 
+    // In the shown window the idle loop settles as well: its frames paint at the zoom of the view.
+    EXPECT_TRUE(waitForMainLoopCondition([&]() { return !selection->hasPendingRescale(); }));
+    // From here on this test is the only one who paints the selection. A frame of the window in between would leave a
+    // buffer for the zoom of the view behind, which the next paint has to replace.
+    gtk_widget_set_visible(GTK_WIDGET(control->getGtkWindow()), false);
+
     // Sub-pixel zoomed paint must clamp surface dimensions >= 1 and avoid 0-division / NaN.
     selection->paint(cr.get(), 1e-4);
     EXPECT_EQ(cairo_status(cr.get()), CAIRO_STATUS_SUCCESS);

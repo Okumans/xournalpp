@@ -38,8 +38,8 @@ struct SheetEntry {
     bool bareKey;             ///< Row of bareKeyBindings()
 };
 
-/// Every sheet row not coming from the menu model, in display order: bare keys, window-level accelerators and keys
-/// that trigger no action (Esc).
+/// Every sheet row not coming from the menu model, in display order: bare keys, window-level accelerators, keys
+/// that trigger no action (Esc) and the commands of the text editor.
 std::vector<SheetEntry> sheetEntries();
 
 /// Is this action listed by sheetEntries() with a description of its own? The sheet then skips its menu item.

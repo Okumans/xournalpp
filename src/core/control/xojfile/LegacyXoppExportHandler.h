@@ -21,5 +21,6 @@ public:
 
 protected:
     int fileFormatVersion() const override;
+    bool allowZipContainer() const override;
     void visitShape(XmlNode* layer, const Shape* s) override;
 };

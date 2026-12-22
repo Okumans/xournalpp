@@ -11,6 +11,7 @@
 #include "control/ScrollHandler.h"  // for ScrollHandler
 #include "model/Document.h"         // for Document
 #include "model/LinkDestination.h"  // for TocEntry, LinkDestination
+#include "util/GtkUtil.h"           // for setTooltipWhenEllipsized
 #include "util/i18n.h"              // for _
 #include "util/raii/PangoSPtr.h"    // for PangoAttrListSPtr
 
@@ -87,6 +88,7 @@ void setupListItemCb(GtkSignalListItemFactory* /*factory*/, GtkListItem* listIte
     gtk_label_set_ellipsize(GTK_LABEL(titleLabel), PANGO_ELLIPSIZE_END);
     gtk_label_set_xalign(GTK_LABEL(titleLabel), 0.0f);
     gtk_widget_set_hexpand(titleLabel, true);
+    xoj::util::gtk::setTooltipWhenEllipsized(GTK_LABEL(titleLabel));
 
     GtkWidget* pageLabel = gtk_label_new(nullptr);
     gtk_widget_add_css_class(pageLabel, "dim-label");
@@ -140,6 +142,7 @@ SidebarIndexPage::SidebarIndexPage(Control* control):
     gtk_widget_add_css_class(this->listViewBookmarks.get(), "navigation-sidebar");
 
     this->scrollBookmarks.reset(gtk_scrolled_window_new(), xoj::util::adopt);
+    gtk_widget_add_css_class(this->scrollBookmarks.get(), "sidebar-scroller");
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(this->scrollBookmarks.get()), GTK_POLICY_AUTOMATIC,
                                    GTK_POLICY_AUTOMATIC);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(this->scrollBookmarks.get()), this->listViewBookmarks.get());
@@ -231,7 +234,8 @@ void SidebarIndexPage::selectPageNr(size_t /*page*/, size_t pdfPage) {
 void SidebarIndexPage::documentChanged(DocumentChangeType type) {
     if (type == DOCUMENT_CHANGE_CLEARED) {
         clearModel();
-    } else if (type == DOCUMENT_CHANGE_PDF_BOOKMARKS || type == DOCUMENT_CHANGE_COMPLETE) {
+    } else if (type == DOCUMENT_CHANGE_PDF_BOOKMARKS || type == DOCUMENT_CHANGE_PDF_UPDATED ||
+               type == DOCUMENT_CHANGE_COMPLETE) {
         clearModel();
 
         Document* doc = this->control->getDocument();

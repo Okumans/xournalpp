@@ -24,6 +24,9 @@ struct BackgroundImage::Content {
     Content(GInputStream* stream, fs::path path, GError** error):
             path(std::move(path)), pixbuf(gdk_pixbuf_new_from_stream(stream, nullptr, error)) {}
 
+    Content(GdkPixbuf* ownedPixbuf, fs::path path, bool attach):
+            path(std::move(path)), pixbuf(ownedPixbuf), attach(attach) {}
+
     ~Content() {
         if (this->pixbuf) {
             g_object_unref(this->pixbuf);
@@ -85,3 +88,31 @@ auto BackgroundImage::getPixbuf() -> GdkPixbuf* { return this->img ? this->img->
 auto BackgroundImage::getPixbuf() const -> const GdkPixbuf* { return this->img ? this->img->pixbuf : nullptr; }
 
 auto BackgroundImage::isEmpty() const -> bool { return !this->img; }
+
+auto BackgroundImage::rotated(int deltaDegreesCW) const -> BackgroundImage {
+    if (!this->img || !this->img->pixbuf) {
+        return *this;
+    }
+    int delta = deltaDegreesCW % 360;
+    if (delta < 0) {
+        delta += 360;
+    }
+    GdkPixbufRotation rot = GDK_PIXBUF_ROTATE_NONE;
+    if (delta == 90) {
+        rot = GDK_PIXBUF_ROTATE_CLOCKWISE;
+    } else if (delta == 180) {
+        rot = GDK_PIXBUF_ROTATE_UPSIDEDOWN;
+    } else if (delta == 270) {
+        rot = GDK_PIXBUF_ROTATE_COUNTERCLOCKWISE;
+    } else {
+        return *this;
+    }
+
+    GdkPixbuf* rotatedBuf = gdk_pixbuf_rotate_simple(this->img->pixbuf, rot);
+    if (!rotatedBuf) {
+        return *this;
+    }
+    BackgroundImage out;
+    out.img = std::make_shared<Content>(rotatedBuf, this->img->path, true);
+    return out;
+}

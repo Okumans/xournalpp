@@ -10,7 +10,7 @@
 #include <functional>  // for function
 #include <memory>      // for unique_ptr, make_unique
 #include <string>      // for string
-#include <utility>     // for move
+#include <utility>     // for move, pair
 #include <vector>      // for vector
 
 #include <adwaita.h>
@@ -524,6 +524,12 @@ TEST_F(StyleBarTest, TextEditorControlsAndFocusRestoreOnPopoverClose) {
         GtkWidget* btn = findByName(styleGroup, name);
         ASSERT_NE(btn, nullptr) << name;
         EXPECT_NE(gtk_widget_get_tooltip_text(btn), nullptr) << name;
+    }
+    for (const auto& [name, tooltip]:
+         {std::pair{"styleBarBold", "Bold (Ctrl+B)"}, std::pair{"styleBarItalic", "Italic (Ctrl+I)"},
+          std::pair{"styleBarUnderline", "Underline (Ctrl+U)"},
+          std::pair{"styleBarStrikethrough", "Strikethrough (Ctrl+Shift+K)"}}) {
+        EXPECT_STREQ(gtk_widget_get_tooltip_text(findByName(styleGroup, name)), tooltip) << name;
     }
 
     // Justify toggle visible in TextEditor

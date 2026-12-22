@@ -985,6 +985,11 @@ void XournalView::pageDeleted(size_t page) {
             this->mediaAnimationController->onPageViewRemoved(viewPages[page].get());
         }
         viewPages.erase(begin(viewPages) + static_cast<long>(page));
+        if (this->lastSelectedPage == page) {
+            this->lastSelectedPage = npos;
+        } else if (this->lastSelectedPage != npos && this->lastSelectedPage > page) {
+            --this->lastSelectedPage;
+        }
         layoutPages();
 
         scheduler->unlock();
@@ -997,6 +1002,34 @@ void XournalView::pageDeleted(size_t page) {
     } else {
         control->getScrollHandler()->scrollToPage(currentPageNo);
     }
+    this->syncMediaAnimations();
+}
+
+void XournalView::pageMoved(size_t oldPos, size_t newPos) {
+    if (oldPos == newPos || oldPos >= viewPages.size() || newPos >= viewPages.size()) {
+        return;
+    }
+
+    XournalScheduler* scheduler = this->control->getScheduler();
+    scheduler->lock();
+
+    auto moved = std::move(viewPages[oldPos]);
+    if (oldPos < newPos) {
+        for (size_t i = oldPos; i < newPos; ++i) {
+            viewPages[i] = std::move(viewPages[i + 1]);
+        }
+    } else {
+        for (size_t i = oldPos; i > newPos; --i) {
+            viewPages[i] = std::move(viewPages[i - 1]);
+        }
+    }
+    viewPages[newPos] = std::move(moved);
+    if (this->lastSelectedPage != npos) {
+        this->lastSelectedPage = pageNumberAfterMove(this->lastSelectedPage, oldPos, newPos);
+    }
+    layoutPages();
+
+    scheduler->unlock();
     this->syncMediaAnimations();
 }
 
@@ -1021,6 +1054,9 @@ void XournalView::pageInserted(size_t page) {
     XournalScheduler* scheduler = this->control->getScheduler();
     scheduler->lock();
     viewPages.insert(begin(viewPages) + as_signed(page), std::move(pageView));
+    if (this->lastSelectedPage != npos && this->lastSelectedPage >= page) {
+        ++this->lastSelectedPage;
+    }
 
     layoutPages();
     // check which pages are visible and select the most visible page
@@ -1200,6 +1236,19 @@ auto XournalView::isPageVisible(size_t page, int* visibleHeight) const -> bool {
 }
 
 void XournalView::documentChanged(DocumentChangeType type) {
+    if (type == DOCUMENT_CHANGE_PDF_UPDATED) {
+        // Pages whose background looks different are announced on their own. A render job may be using the cache: keep
+        // it.
+        Document* doc = control->getDocument();
+        std::shared_lock lock(*doc);
+        if (this->cache) {
+            this->cache->setDocument(doc->getPdfDocument());
+        } else {
+            this->cache = std::make_unique<PdfCache>(doc->getPdfDocument(), control->getSettings());
+        }
+        return;
+    }
+
     if (type != DOCUMENT_CHANGE_CLEARED && type != DOCUMENT_CHANGE_COMPLETE) {
         return;
     }

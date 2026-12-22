@@ -218,8 +218,25 @@ void xoj::OpenDlg::showAnnotatePdfDialog(GtkWindow* parent, Settings* settings,
     attachFilters(dialog.get(), filters.get());
     setInitialFolderToLastOpenPath(dialog.get(), settings);
 
+    auto wrapped = [cb = addSetLastOpenPathToCallback(std::move(callback), settings)](fs::path path, bool) {
+        cb(std::move(path), true);
+    };
+    // Pure-embed policy: never ask "attach vs link"; always embed PDFs into the .xopp container.
+    auto* cbData = new OpenCallbackData{std::move(wrapped), parent, false};
+    gtk_file_dialog_open(dialog.get(), realizedParentOrNull(parent), nullptr, onOpenFileFinish, cbData);
+}
+
+void xoj::OpenDlg::showImportPdfDialog(GtkWindow* parent, Settings* settings, std::function<void(fs::path)> callback) {
+    auto dialog = makeFileDialog(_("Insert PDF Pages"), _("_Select"));
+    xoj::util::GObjectSPtr<GListStore> filters(g_list_store_new(GTK_TYPE_FILE_FILTER), xoj::util::adopt);
+    xoj::addFilterPdf(filters.get());
+    xoj::addFilterAllFiles(filters.get());
+    attachFilters(dialog.get(), filters.get());
+    setInitialFolderToLastOpenPath(dialog.get(), settings);
+
     auto wrapped = addSetLastOpenPathToCallback(std::move(callback), settings);
-    auto* cbData = new OpenCallbackData{std::move(wrapped), parent, true};
+    auto* cbData =
+            new OpenCallbackData{[cb = std::move(wrapped)](fs::path p, bool) { cb(std::move(p)); }, parent, false};
     gtk_file_dialog_open(dialog.get(), realizedParentOrNull(parent), nullptr, onOpenFileFinish, cbData);
 }
 

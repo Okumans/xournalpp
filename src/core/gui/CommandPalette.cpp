@@ -27,6 +27,12 @@ auto aliasesFor(const xoj::menu::MenuCommand& c) -> std::string {
     if (a == "win.export-as-pdf") {
         return "save pdf";
     }
+    if (a == "win.rotate-page-cw" || a == "win.rotate-page-ccw" || a == "win.rotate-page-180") {
+        return "rotate turn clockwise ccw";
+    }
+    if (a == "win.insert-pdf-pages") {
+        return "import merge append pdf";
+    }
     if (a == "win.open-file-at") {
         return "reopen recent open";  // the files themselves, not "Clear list" or "Dismiss"
     }

@@ -42,6 +42,10 @@ struct BackgroundImage {
 
     bool isEmpty() const;
 
+    /// Returns a copy-on-write rotated copy (deltaDegreesCW must be a multiple of 90).
+    /// Resets cloneId and marks the rotated image as attached so it never aliases the original page on save.
+    BackgroundImage rotated(int deltaDegreesCW) const;
+
 private:
     struct Content;
 

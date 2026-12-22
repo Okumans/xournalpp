@@ -39,6 +39,7 @@ class ScrollHandling;
 class ToolMenuHandler;
 class ToolbarData;
 class ToolbarModel;
+class SidebarResizer;
 class XournalView;
 class PdfFloatingToolbox;
 class GladeSearchpath;
@@ -244,4 +245,5 @@ private:
     AdwOverlaySplitView* splitView = nullptr;
     xoj::util::WidgetSPtr mainContentWidget;
     xoj::util::WidgetSPtr sidebarWidget;
+    std::unique_ptr<SidebarResizer> sidebarResizer;
 };

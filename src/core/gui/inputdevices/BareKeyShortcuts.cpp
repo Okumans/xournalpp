@@ -12,6 +12,7 @@
 #include "control/ShapeToolKind.h"
 #include "control/ToolHandler.h"
 #include "control/actions/ActionDatabase.h"
+#include "control/tools/TextEditor.h"
 #include "gui/MainWindow.h"
 #include "gui/XournalView.h"
 #include "gui/toolbarMenubar/SizeOrFontItem.h"
@@ -26,6 +27,7 @@ constexpr const char* GROUP_SHAPE = N_("Shape");
 constexpr const char* GROUP_COLOR_SIZE = N_("Color & size");
 constexpr const char* GROUP_WINDOW = N_("Window");
 constexpr const char* GROUP_NAVIGATION = N_("Navigation & editing");
+constexpr const char* GROUP_TEXT_EDITING = N_("Text editing");
 
 constexpr const char* ACTION_PREFIX = "win.";
 constexpr gint64 NO_TARGET = -1;
@@ -309,6 +311,9 @@ std::vector<SheetEntry> sheetEntries() {
     std::vector<SheetEntry> rows;
     for (const auto& entry: registry) {
         rows.push_back({entry.keyLabel, _(entry.description), _(entry.group), entry.action, entry.kind == Kind::BARE});
+    }
+    for (const auto& s: TextEditor::shortcuts()) {
+        rows.push_back({s.keys, s.description, _(GROUP_TEXT_EDITING), nullptr, false});
     }
     return rows;
 }

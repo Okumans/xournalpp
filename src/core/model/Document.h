@@ -15,7 +15,9 @@
 
 #include <atomic>         // for atomic
 #include <cstddef>        // for size_t
-#include <memory>         // for unique_ptr
+#include <cstdint>        // for uint64_t
+#include <memory>         // for unique_ptr, shared_ptr
+#include <mutex>          // for mutex
 #include <shared_mutex>   // for shared_mutex
 #include <string>         // for string
 #include <thread>         // for thread
@@ -48,7 +50,20 @@ public:
     void setPdfAttributes(const fs::path& filename, bool attachToDocument);
     bool readPdf(const fs::path& filename, bool initPages, bool attachToDocument,
                  std::unique_ptr<std::string> data = {});
+    /// @param filepath the PDF file the bytes stand for. Empty for a PDF which only exists within the document
+    bool replacePdfBytes(std::shared_ptr<const std::string> bytes, const fs::path& filepath, bool attachToDocument);
+    /// Ensures pdfBytes is populated (reading from pdfFilepath if legacy linked and bytes are empty).
+    bool ensurePdfBytesLoaded();
     void resetPdf();
+    /// To call after changing the PDF page of a page: updates which page shows which PDF page, and the bookmarks
+    void updateIndexPageNumbers();
+
+    std::shared_ptr<const std::string> getPdfBytes() const;
+    uint64_t getPdfRevision() const;
+    std::string getPassword() const;
+    std::shared_ptr<const std::string> getCachedPrunedPdf(uint64_t revision, const std::vector<size_t>& pages) const;
+    void storeCachedPrunedPdf(uint64_t revision, std::vector<size_t> pages,
+                              std::shared_ptr<const std::string> bytes) const;
 
     size_t getPageCount() const;
     size_t getPdfPageCount() const;
@@ -56,6 +71,7 @@ public:
     const XojPdfDocument& getPdfDocument() const;
 
     void insertPage(const PageRef& p, size_t position);
+    void movePage(size_t oldPos, size_t newPos);
     void addPage(const PageRef& p);
     template <class InputIter>
     void addPages(InputIter first, InputIter last);
@@ -79,7 +95,10 @@ public:
 
     void setFilepath(fs::path filepath);
     fs::path getFilepath() const;
+    /// Empty without a PDF, and for one read from within the document file: use hasPdf() to ask about the PDF itself
     fs::path getPdfFilepath() const;
+    /// A PDF is loaded, or is expected at getPdfFilepath()
+    bool hasPdf() const;
     fs::path createSaveFoldername(const fs::path& lastSavePath) const;
     fs::path createSaveFilename(DocumentType type, std::u8string_view defaultSaveName,
                                 std::u8string_view defaultPfdName = u8"") const;
@@ -112,13 +131,22 @@ private:
     void buildContentsModel();
     void freeTreeContentModel();
     void buildTreeContentsModel(std::vector<TocEntry>& entries, XojPdfBookmarkIterator* iter);
-    void updateIndexPageNumbers();
     void fillPageLabels(std::vector<TocEntry>& entries);
 
 private:
     DocumentHandler* handler = nullptr;
 
     XojPdfDocument pdfDocument;
+    std::shared_ptr<const std::string> pdfBytes;
+    uint64_t pdfRevision = 0;
+
+    struct PrunedPdfCache {
+        uint64_t revision = 0;
+        std::vector<size_t> pages;
+        std::shared_ptr<const std::string> bytes;
+    };
+    mutable std::mutex prunedPdfCacheMutex;
+    mutable PrunedPdfCache prunedPdfCache;
 
     fs::path filepath;
     fs::path pdfFilepath;

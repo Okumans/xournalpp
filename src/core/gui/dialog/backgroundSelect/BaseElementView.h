@@ -16,7 +16,8 @@
 #include <cairo.h>    // for cairo_t, cairo_surface_t
 #include <gtk/gtk.h>  // for GtkWidget
 
-#include "util/Util.h"  // for npos
+#include "util/Util.h"              // for npos
+#include "util/raii/GObjectSPtr.h"  // for WidgetSPtr
 
 class BackgroundSelectDialogBase;
 
@@ -70,7 +71,8 @@ private:
     size_t id = npos;
 
     GtkWidget* widget = nullptr;  ///< GtkFlowBoxChild, owned by the flow box
-    GtkWidget* drawingArea = nullptr;
+    /// Held: the window may be destroyed before the entries are
+    xoj::util::WidgetSPtr drawingArea;
     GtkWidget* titleLabel = nullptr;
     GtkWidget* subtitleLabel = nullptr;
 

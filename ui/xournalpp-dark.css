@@ -19,3 +19,18 @@
 	box-shadow: 0 1px alpha(black, 0.16),
 	            0 2px 4px alpha(black, 0.22);
 }
+
+.page-thumb-frame,
+.layer-thumb-frame {
+	border-color: alpha(@window_fg_color, 0.22);
+	background-color: alpha(currentColor, 0.06);
+}
+
+.page-preview-card:hover .page-thumb-frame,
+.pdf-page-card:hover .page-thumb-frame {
+	border-color: alpha(@window_fg_color, 0.36);
+}
+
+.layer-background-row {
+	background-color: alpha(currentColor, 0.04);
+}

@@ -42,7 +42,10 @@ static void migrateMetadataDirectory() {
 
     for (auto const& e: fs::directory_iterator(legacyDir)) {
         auto newPath = newDir / e.path().filename();
-        Util::safeRenameFile(e, newPath);
+        if (!Util::safeRenameFile(e, newPath)) {
+            // The file stays where it is, and so does its directory
+            g_warning("Could not migrate metadata file %s", char_cast(e.path().u8string().c_str()));
+        }
     }
 
     // remove legacy directory

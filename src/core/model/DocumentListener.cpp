@@ -29,4 +29,6 @@ void DocumentListener::pageInserted(size_t page) {}
 
 void DocumentListener::pageDeleted(size_t page) {}
 
+void DocumentListener::pageMoved(size_t oldPos, size_t newPos) {}
+
 void DocumentListener::pageSelected(size_t page) {}

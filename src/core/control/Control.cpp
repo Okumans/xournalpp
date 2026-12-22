@@ -9,6 +9,7 @@
 #include <memory>      // for make...
 #include <optional>    // for opti...
 #include <regex>       // for regex
+#include <shared_mutex>  // for shared_lock
 #include <sstream>     // for stringstream
 #include <string>      // for string
 #include <utility>     // for move
@@ -63,6 +64,7 @@
 #include "gui/dialog/ExportDialog.h"                    // for ExportDialog
 #include "gui/dialog/FormatDialog.h"                    // for Form...
 #include "gui/dialog/GotoDialog.h"                      // for Goto...
+#include "gui/dialog/ImportPdfPagesDialog.h"            // for ImportPdfPagesDialog
 #include "gui/dialog/PageTemplateDialog.h"              // for Page...
 #include "gui/dialog/SelectBackgroundColorDialog.h"     // for Sele...
 #include "gui/dialog/SelectOpacityDialog.h"             // for Opac...
@@ -100,16 +102,19 @@
 #include "model/TexImage.h"                             // for TexI...
 #include "model/Text.h"                                 // for Text
 #include "model/XojPage.h"                              // for XojPage
+#include "pdf/base/PdfDocumentEditor.h"                 // for PdfDocumentEditor
 #include "pdf/base/XojPdfPage.h"                        // for XojP...
 #include "plugin/PluginController.h"                    // for Plug...
 #include "settings/RecolorParameters.h"                 // for RecolorParameters
 #include "undo/AddUndoAction.h"                         // for AddU...
 #include "undo/EmergencySaveRestore.h"                  // for Emer...
+#include "undo/GroupUndoAction.h"                       // for GroupUndoAction
 #include "undo/InsertDeletePageUndoAction.h"            // for Inse...
 #include "undo/InsertUndoAction.h"                      // for Inse...
+#include "undo/MovePagesUndoAction.h"                   // for MovePagesUndoAction
 #include "undo/MoveSelectionToLayerUndoAction.h"        // for Move...
 #include "undo/PageSizeChangeUndoAction.h"              // for PageSizeChangeUndoAction
-#include "undo/SwapUndoAction.h"                        // for SwapUndoAction
+#include "undo/RotatePagesUndoAction.h"                 // for RotatePagesUndoAction
 #include "undo/UndoAction.h"                            // for Undo...
 #include "util/Assert.h"                                // for xoj_assert
 #include "util/Color.h"                                 // for oper...
@@ -371,10 +376,6 @@ void Control::saveSettings() {
             this->settings->setMainWndSize(width, height);
         }
         this->settings->setMainWndMaximized(this->win->isMaximized());
-    }
-
-    if (this->sidebar) {
-        this->sidebar->saveSize();
     }
 
     if (this->settings) {
@@ -729,6 +730,13 @@ auto Control::firePageSelected(const PageRef& page) -> size_t {
 }
 
 void Control::firePageSelected(size_t page) {
+    // After pages were renumbered, the current number can name a page that is not marked as current
+    if (page != this->getCurrentPageNo() || (this->win && !this->win->getXournal()->isCurrentPageMarked())) {
+        DocumentHandler::firePageSelected(page);
+    }
+}
+
+void Control::pageScrolledTo(size_t page) {
     if (page != this->getCurrentPageNo()) {
         DocumentHandler::firePageSelected(page);
     }
@@ -811,12 +819,36 @@ void Control::addDefaultPage(const std::optional<PageTemplateSettings>& pageTemp
     }
 }
 
+std::vector<size_t> Control::getSelectedPageIndices() const {
+    std::vector<size_t> selected;
+    if (this->sidebar) {
+        selected = this->sidebar->getSelectedPages();
+    }
+    const size_t pageCount = this->doc ? this->doc->getPageCount() : 0;
+    selected.erase(std::remove_if(selected.begin(), selected.end(),
+                                  [pageCount](size_t idx) { return idx == npos || idx >= pageCount; }),
+                   selected.end());
+    std::sort(selected.begin(), selected.end());
+    selected.erase(std::unique(selected.begin(), selected.end()), selected.end());
+    if (selected.empty()) {
+        const size_t cur = getCurrentPageNo();
+        if (cur != npos && cur < pageCount) {
+            selected.push_back(cur);
+        }
+    }
+    return selected;
+}
+
 void Control::updatePageActions() {
+    if (!this->actionDB) {
+        return;  // Without a window, there are no actions
+    }
     auto currentPage = getCurrentPageNo();
     auto pageCount = this->doc->getPageCount();
-    this->actionDB->enableAction(Action::DELETE_PAGE, pageCount > 1);
-    this->actionDB->enableAction(Action::MOVE_PAGE_TOWARDS_BEGINNING, currentPage != 0);
-    this->actionDB->enableAction(Action::MOVE_PAGE_TOWARDS_END, currentPage < pageCount - 1);
+    auto selected = getSelectedPageIndices();
+    this->actionDB->enableAction(Action::DELETE_PAGE, pageCount > 1 && selected.size() < pageCount);
+    this->actionDB->enableAction(Action::MOVE_PAGE_TOWARDS_BEGINNING, !selected.empty() && selected.front() > 0);
+    this->actionDB->enableAction(Action::MOVE_PAGE_TOWARDS_END, !selected.empty() && selected.back() + 1 < pageCount);
 
     this->actionDB->enableAction(Action::GOTO_FIRST, currentPage != 0);
     this->actionDB->enableAction(Action::GOTO_PREVIOUS, currentPage != 0);
@@ -830,128 +862,276 @@ void Control::updatePageActions() {
 void Control::deletePage() {
     clearSelectionEndText();
 
-    // if the current page contains the geometry tool, reset it
-    size_t pNr = getCurrentPageNo();
+    const size_t totalPages = this->doc->getPageCount();
+    // don't allow delete pages if we have less than 2 pages,
+    // so we can be (more or less) sure there is at least one page.
+    if (totalPages < 2) {
+        return;
+    }
+
+    auto selected = getSelectedPageIndices();
+    if (selected.empty() || selected.size() >= totalPages) {
+        return;
+    }
+
+    // if any deleted page contains the geometry tool, reset it
     if (geometryToolController) {
         doc->lock_shared();
-        auto page = doc->indexOf(geometryToolController->getPage());
+        auto geomPage = doc->indexOf(geometryToolController->getPage());
         doc->unlock_shared();
-        if (page == pNr) {
+        if (std::find(selected.begin(), selected.end(), geomPage) != selected.end()) {
             resetGeometryTool();
         }
     }
-    // don't allow delete pages if we have less than 2 pages,
-    // so we can be (more or less) sure there is at least one page.
-    if (this->doc->getPageCount() < 2) {
-        return;
+
+    const bool multi = selected.size() > 1;
+    std::unique_ptr<GroupUndoAction> group = multi ? std::make_unique<GroupUndoAction>() : nullptr;
+    size_t focusIdx = selected.front();
+
+    // Delete from highest to lowest index so earlier indices stay valid and undo restores lowest-to-highest.
+    for (auto it = selected.rbegin(); it != selected.rend(); ++it) {
+        const size_t pNr = *it;
+        this->doc->lock_shared();
+        PageRef page = doc->getPage(pNr);
+        this->doc->unlock_shared();
+        if (!page) {
+            continue;
+        }
+
+        // first send event, then delete page...
+        firePageDeleted(pNr);
+
+        this->doc->lock();
+        doc->deletePage(pNr);
+        this->doc->unlock();
+
+        auto undo = std::make_unique<InsertDeletePageUndoAction>(page, pNr, false);
+        if (group) {
+            group->addAction(std::move(undo));
+        } else {
+            this->undoRedo->addUndoAction(std::move(undo));
+        }
     }
 
-    if (pNr == npos || pNr > this->doc->getPageCount()) {
-        // something went wrong...
-        return;
+    if (group) {
+        this->undoRedo->addUndoAction(std::move(group));
     }
 
-    this->doc->lock_shared();
-    PageRef page = doc->getPage(pNr);
-    this->doc->unlock_shared();
-
-    // first send event, then delete page...
-    firePageDeleted(pNr);
-
-    this->doc->lock();
-    doc->deletePage(pNr);
-    this->doc->unlock();
-
-    this->undoRedo->addUndoAction(std::make_unique<InsertDeletePageUndoAction>(page, pNr, false));
-
-    if (pNr >= this->doc->getPageCount()) {
-        pNr = this->doc->getPageCount() - 1;
+    if (focusIdx >= this->doc->getPageCount()) {
+        focusIdx = this->doc->getPageCount() - 1;
     }
 
-    scrollHandler->scrollToPage(pNr);
-    this->win->getXournal()->forceUpdatePagenumbers();
+    scrollHandler->scrollToPage(focusIdx);
+    firePageSelected(std::min(getCurrentPageNo(), this->doc->getPageCount() - 1));
+    if (this->win) {
+        this->win->getXournal()->forceUpdatePagenumbers();
+    }
+    updatePageActions();
 }
 
 void Control::duplicatePage() {
-    auto page = getCurrentPage();
-    if (!page) {
+    auto selected = getSelectedPageIndices();
+    if (selected.empty()) {
         return;
     }
-    auto pageCopy = std::make_shared<XojPage>(*page);
-    for (Layer* l: pageCopy->getLayers()) {
-        xoj::shape::remapIds(l->getElements());
+    if (selected.size() == 1) {
+        auto page = this->doc->getPage(selected.front());
+        if (!page) {
+            return;
+        }
+        auto pageCopy = std::make_shared<XojPage>(*page);
+        for (Layer* l: pageCopy->getLayers()) {
+            xoj::shape::remapIds(l->getElements());
+        }
+        insertPage(pageCopy, selected.front() + 1);
+        return;
     }
 
-    insertPage(pageCopy, getCurrentPageNo() + 1);
+    const size_t insertPos = selected.back() + 1;
+    auto group = std::make_unique<GroupUndoAction>();
+    std::vector<PageRef> copies;
+    copies.reserve(selected.size());
+    this->doc->lock_shared();
+    for (size_t idx: selected) {
+        if (auto page = this->doc->getPage(idx)) {
+            auto pageCopy = std::make_shared<XojPage>(*page);
+            for (Layer* l: pageCopy->getLayers()) {
+                xoj::shape::remapIds(l->getElements());
+            }
+            copies.push_back(std::move(pageCopy));
+        }
+    }
+    this->doc->unlock_shared();
+
+    if (copies.empty()) {
+        return;
+    }
+
+    this->doc->lock();
+    for (size_t i = 0; i < copies.size(); ++i) {
+        this->doc->insertPage(copies[i], insertPos + i);
+        group->addAction(std::make_unique<InsertDeletePageUndoAction>(copies[i], insertPos + i, true));
+    }
+    this->doc->unlock();
+
+    this->undoRedo->addUndoAction(std::move(group));
+    for (size_t i = 0; i < copies.size(); ++i) {
+        firePageInserted(insertPos + i);
+    }
+    getCursor()->updateCursor();
+    scrollHandler->scrollToPage(insertPos);
+    firePageSelected(insertPos);
+    updatePageActions();
+}
+
+void Control::movePages(std::vector<size_t> sortedOldIndices, size_t insertBeforeIndex) {
+    const size_t totalPages = this->doc->getPageCount();
+    sortedOldIndices.erase(std::remove_if(sortedOldIndices.begin(), sortedOldIndices.end(),
+                                          [totalPages](size_t idx) { return idx >= totalPages; }),
+                           sortedOldIndices.end());
+    std::sort(sortedOldIndices.begin(), sortedOldIndices.end());
+    sortedOldIndices.erase(std::unique(sortedOldIndices.begin(), sortedOldIndices.end()), sortedOldIndices.end());
+
+    auto moves = MovePagesUndoAction::computeMoves(sortedOldIndices, insertBeforeIndex, totalPages);
+    if (moves.empty()) {
+        return;
+    }
+
+    clearSelectionEndText();
+    const PageRef activePage = getCurrentPage();
+
+    {
+        auto lock = std::unique_lock(*this->doc);
+        for (const auto& [from, to]: moves) {
+            this->doc->movePage(from, to);
+        }
+    }
+
+    for (const auto& [from, to]: moves) {
+        this->firePageMoved(from, to);
+    }
+
+    this->undoRedo->addUndoAction(std::make_unique<MovePagesUndoAction>(std::move(moves), sortedOldIndices.size()));
+
+    if (activePage) {
+        const size_t newActiveIdx = this->doc->indexOf(activePage);
+        if (newActiveIdx != npos) {
+            this->firePageSelected(newActiveIdx);
+            this->getScrollHandler()->scrollToPage(newActiveIdx);
+        }
+    }
+    updatePageActions();
 }
 
 void Control::movePageTowardsBeginning() {
-    auto currentPageNo = this->getCurrentPageNo();
-    if (currentPageNo < 1) {
-        g_warning("Control::movePageTowardsBeginning() called on the first page");
+    auto selected = getSelectedPageIndices();
+    if (selected.empty() || selected.front() == 0) {
         return;
     }
-    if (currentPageNo == npos) {
-        g_warning("Control::movePageTowardsBeginning() called with current page selected");
-        return;
-    }
-
-    auto lock = std::unique_lock(*this->doc);
-    PageRef page = this->doc->getPage(currentPageNo);
-    PageRef otherPage = doc->getPage(currentPageNo - 1);
-    if (!page || !otherPage) {
-        g_warning("Control::movePageTowardsBeginning() called but no page %zu or %zu", currentPageNo,
-                  currentPageNo - 1);
-        return;
-    }
-
-    doc->deletePage(currentPageNo);
-    doc->insertPage(page, currentPageNo - 1);
-    lock.unlock();
-
-    UndoRedoHandler* undo = this->getUndoRedoHandler();
-    undo->addUndoAction(std::make_unique<SwapUndoAction>(currentPageNo - 1, true, page, otherPage));
-
-    this->firePageDeleted(currentPageNo);
-    this->firePageInserted(currentPageNo - 1);
-    this->firePageSelected(currentPageNo - 1);
-
-    this->getScrollHandler()->scrollToPage(currentPageNo - 1);
+    movePages(selected, selected.front() - 1);
 }
 
-
 void Control::movePageTowardsEnd() {
-    auto currentPageNo = this->getCurrentPageNo();
-    if (currentPageNo == npos) {
-        g_warning("Control::movePageTowardsEnd() called with current page selected");
+    auto selected = getSelectedPageIndices();
+    const size_t pageCount = this->doc->getPageCount();
+    if (selected.empty() || selected.back() + 1 >= pageCount) {
+        return;
+    }
+    movePages(selected, selected.back() + 2);
+}
+
+void Control::rotatePages(const std::vector<size_t>& pageNumbers, int degreesCW) {
+    std::vector<PageRef> pages;
+    {
+        auto lock = std::unique_lock(*this->doc);
+        this->doc->ensurePdfBytesLoaded();
+        for (size_t nr: pageNumbers) {
+            if (auto page = this->doc->getPage(nr)) {
+                pages.push_back(std::move(page));
+            }
+        }
+    }
+    if (pages.empty()) {
         return;
     }
 
-    auto lock = std::unique_lock(*this->doc);
-    auto nbPage = this->doc->getPageCount();
-    if (currentPageNo >= nbPage - 1) {
-        g_warning("Control::movePageTowardsEnd() called on last page");
+    auto action = std::make_unique<RotatePagesUndoAction>(std::move(pages), degreesCW);
+    if (!action->redo(this)) {
+        XojMsgBox::showErrorToUser(this->getGtkWindow(), action->getErrorMessage());
         return;
     }
+    this->undoRedo->addUndoAction(std::move(action));
+}
 
-    PageRef page = this->doc->getPage(currentPageNo);
-    PageRef otherPage = doc->getPage(currentPageNo + 1);
-    if (!page || !otherPage) {
-        g_warning("Control::movePageTowardsEnd() called but no page %zu or %zu", currentPageNo, currentPageNo + 1);
-        return;
+void Control::insertPdfPages() {
+    clearSelectionEndText();
+
+    xoj::OpenDlg::showImportPdfDialog(getGtkWindow(), this->settings, [this](fs::path file) {
+        auto popup = xoj::popup::PopupWindowWrapper<xoj::popup::ImportPdfPagesDialog>(
+                this->getGladeSearchPath(), std::move(file),
+                [this](const xoj::popup::ImportPdfPagesSelection& selection) {
+                    using Position = xoj::popup::PdfInsertPosition;
+                    const size_t current = this->getCurrentPageNo();
+                    size_t position = this->doc->getPageCount();
+                    if (current != npos && selection.position != Position::AT_END) {
+                        position = selection.position == Position::BEFORE_CURRENT ? current : current + 1;
+                    }
+                    if (const auto error = this->insertPdfPages(selection.pdfPath, selection.pages, position);
+                        !error.empty()) {
+                        XojMsgBox::showErrorToUser(this->getGtkWindow(), error);
+                    }
+                });
+        popup.show(getGtkWindow());
+    });
+}
+
+auto Control::insertPdfPages(const fs::path& file, const std::vector<size_t>& pdfPages, size_t position)
+        -> std::string {
+    auto group = std::make_unique<GroupUndoAction>();
+    {
+        auto lock = std::unique_lock(*this->doc);
+        const bool hasPdf = this->doc->ensurePdfBytesLoaded();
+        if (!hasPdf) {
+            // Pages that wait for a missing PDF would show the inserted one instead
+            for (size_t i = 0; i < this->doc->getPageCount(); ++i) {
+                if (this->doc->getPage(i)->getBackgroundType().isPdfPage()) {
+                    return _("The background PDF of this document is missing. Locate it before inserting other PDF "
+                             "pages.");
+                }
+            }
+        }
+
+        const auto edited = xoj::pdf::PdfDocumentEditor::appendPagesFromFile(this->doc->getPdfBytes(), file, pdfPages,
+                                                                             this->doc->getPassword());
+        if (!edited) {
+            return edited.errorMessage;
+        }
+        // The inserted file is not the document's PDF file: without one before, there is none now
+        if (!this->doc->replacePdfBytes(edited.bytes, hasPdf ? this->doc->getPdfFilepath() : fs::path{}, true)) {
+            return this->doc->getLastErrorMsg();
+        }
+
+        position = std::min(position, this->doc->getPageCount());
+        for (size_t i = 0; i < edited.pages.size(); ++i) {
+            const auto pdfPage = this->doc->getPdfPage(edited.pages[i]);
+            auto page = std::make_shared<XojPage>(pdfPage->getWidth(), pdfPage->getHeight());
+            page->setBackgroundPdfPageNr(edited.pages[i]);
+            this->doc->insertPage(page, position + i);
+            group->addAction(std::make_unique<InsertDeletePageUndoAction>(page, position + i, true));
+        }
     }
 
-    doc->deletePage(currentPageNo);
-    doc->insertPage(page, currentPageNo + 1);
-    lock.unlock();
-
-    this->undoRedo->addUndoAction(std::make_unique<SwapUndoAction>(currentPageNo, false, page, otherPage));
-
-    this->firePageDeleted(currentPageNo);
-    this->firePageInserted(currentPageNo + 1);
-    this->firePageSelected(currentPageNo + 1);
-
-    this->getScrollHandler()->scrollToPage(currentPageNo + 1);
+    this->undoRedo->addUndoAction(std::move(group));
+    // The caches need the new PDF before the new pages come up
+    fireDocumentChanged(DOCUMENT_CHANGE_PDF_UPDATED);
+    for (size_t i = 0; i < pdfPages.size(); ++i) {
+        firePageInserted(position + i);
+    }
+    getCursor()->updateCursor();
+    getScrollHandler()->scrollToPage(position);
+    firePageSelected(position);
+    updatePageActions();
+    return {};
 }
 
 /// Remove mnemonic indicators in menu labels
@@ -999,34 +1179,36 @@ void Control::insertNewPage(size_t position, bool automatedInsertion) {
 }
 
 void Control::appendNewPdfPages() {
-    auto pageCount = this->doc->getPageCount();
-    // find last page with pdf background and get its pdf page number
-    auto currentPdfPageCount = [&]() {
-        for (size_t i = pageCount; i != 0; --i) {
-            if (auto page = doc->getPage(i - 1); page && page->getBackgroundType().isPdfPage()) {
-                return page->getPdfPageNr() + 1;
+    size_t pageCount = 0;
+    std::vector<std::pair<size_t, XojPdfPageSPtr>> newPdfPages;
+    {
+        auto lock = std::shared_lock(*this->doc);
+        pageCount = this->doc->getPageCount();
+        const size_t pdfPageCount = this->doc->getPdfPageCount();
+
+        // Pages may have been moved or inserted in any order: the new ones come after the highest one shown anywhere
+        size_t next = 0;
+        for (size_t i = 0; i < pageCount; ++i) {
+            const auto page = this->doc->getPage(i);
+            if (page->getBackgroundType().isPdfPage() && page->getPdfPageNr() < pdfPageCount) {
+                next = std::max(next, page->getPdfPageNr() + 1);
             }
         }
-        return size_t{0U};
-    }();
+        for (; next < pdfPageCount; ++next) {
+            newPdfPages.emplace_back(next, this->doc->getPdfPage(next));
+        }
+    }
 
-    auto pdfPageCount = this->doc->getPdfPageCount();
-    if (currentPdfPageCount >= pdfPageCount) {
+    if (newPdfPages.empty()) {
         string msg = FS(_F("No pdf pages available to append. You may need to reopen the document first."));
         XojMsgBox::showErrorToUser(getGtkWindow(), msg);
         return;
     }
-    auto insertCount = pdfPageCount - currentPdfPageCount;
-    for (size_t i = 0; i != insertCount; ++i) {
-
-        doc->lock_shared();
-        XojPdfPageSPtr pdf = doc->getPdfPage(currentPdfPageCount + i);
-        doc->unlock_shared();
-
+    for (const auto& [pdfPageNr, pdf]: newPdfPages) {
         if (pdf) {
             auto newPage = std::make_shared<XojPage>(pdf->getWidth(), pdf->getHeight());
-            newPage->setBackgroundPdfPageNr(currentPdfPageCount + i);
-            insertPage(newPage, pageCount + i);
+            newPage->setBackgroundPdfPageNr(pdfPageNr);
+            insertPage(newPage, pageCount++);
         } else {
             string msg = FS(_F("Unable to retrieve pdf page."));  // should not happen
             XojMsgBox::showErrorToUser(getGtkWindow(), msg);
@@ -1766,7 +1948,6 @@ void Control::showSettings() {
                     ctrl->getWindow()->reloadToolbars();
                 }
 
-                ctrl->getSidebar()->saveSize();
                 ctrl->win->updateScrollbarSidebarPosition();
                 ctrl->updateWindowTitle();
 
@@ -1988,9 +2169,11 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
 }
 
 bool Control::openPdfFile(fs::path filepath, bool attachToDocument, int scrollToPage) {
+    (void)attachToDocument;
     this->getCursor()->setCursorBusy(true);
     auto doc = std::make_unique<Document>(this);
-    bool success = doc->readPdf(filepath, /*initPages=*/true, attachToDocument);
+    // Pure-embed policy: PDFs opened into Xournal++ are always embedded in the .xopp container.
+    bool success = doc->readPdf(filepath, /*initPages=*/true, true);
     if (success) {
         this->replaceDocument(std::move(doc), scrollToPage);
     } else {
@@ -2256,7 +2439,7 @@ void Control::missingPdfDialogResponseHandler(fs::path proposedPdfFilepath, int 
     switch (static_cast<MissingPdfDialogOptions>(responseId)) {
         case MissingPdfDialogOptions::USE_PROPOSED:
             if (!proposedPdfFilepath.empty()) {
-                this->pageBackgroundChangeController->changePdfPagesBackground(proposedPdfFilepath, false);
+                this->pageBackgroundChangeController->changePdfPagesBackground(proposedPdfFilepath, true);
             }
             break;
         case MissingPdfDialogOptions::SELECT_OTHER:
@@ -2582,17 +2765,22 @@ static const xoj::FileType& getFileType(ExportFormat fmt) {
     }
 }
 
-void Control::exportAs() {
+void Control::exportAs() { showExportDialog(std::nullopt); }
+
+void Control::exportSelectedPages() { showExportDialog(getSelectedPageIndices()); }
+
+void Control::showExportDialog(std::optional<std::vector<size_t>> preselectedPages) {
     this->clearSelectionEndText();
 
     // First open the ExportDialog selecting the format and various parameters
     xoj::popup::PopupWindowWrapper<xoj::popup::ExportDialog> popup(
             this->getGladeSearchPath(), this->getCurrentPageNo() + 1, this->getDocument()->getPageCount(),
-            !this->getDocument()->getPdfFilepath().empty(), [ctrl = this](std::unique_ptr<ExportParameters> params) {
+            this->getDocument()->hasPdf(),
+            [ctrl = this](std::unique_ptr<ExportParameters> params) {
                 auto suggestedPath = createExportFilePath(ctrl->doc, ctrl->settings);
                 const auto& filetype = getFileType(params->format);
 
-                // Then open a file chooser dialog to pick where to export
+                // Now ask the user for a file path
                 xoj::SaveExportDialog::showExportFileDialog(
                         ctrl->getGtkWindow(), ctrl->settings, std::move(suggestedPath), filetype,
                         [ctrl, params = std::move(params)](std::optional<fs::path> p) mutable {
@@ -2602,7 +2790,8 @@ void Control::exportAs() {
                                 job->unref();
                             }
                         });
-            });
+            },
+            this->getDocument(), this->getSettings(), std::move(preselectedPages));
     popup.show(this->getGtkWindow());
 }
 

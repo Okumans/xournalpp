@@ -3,6 +3,7 @@
 #include <codecvt>  // for codecvt_utf8_utf16
 #include <cstddef>
 #include <ctime>  // for size_t, localtime, strf...
+#include <fstream>
 #include <iomanip>
 #include <locale>
 #include <memory>
@@ -89,6 +90,11 @@ void Document::clearDocument(bool destroy) {
 
     this->filepath = fs::path{};
     this->pdfFilepath = fs::path{};
+    this->pdfBytes.reset();
+    {
+        std::lock_guard guard(this->prunedPdfCacheMutex);
+        this->prunedPdfCache = {};
+    }
 }
 
 /**
@@ -103,6 +109,8 @@ void Document::setFilepath(fs::path filepath) { this->filepath = std::move(filep
 auto Document::getFilepath() const -> fs::path { return filepath; }
 
 auto Document::getPdfFilepath() const -> fs::path { return pdfFilepath; }
+
+auto Document::hasPdf() const -> bool { return (pdfBytes && !pdfBytes->empty()) || !pdfFilepath.empty(); }
 
 auto Document::createSaveFoldername(const fs::path& lastSavePath) const -> fs::path {
     if (!filepath.empty()) {
@@ -158,7 +166,8 @@ auto Document::createSaveFilename(DocumentType type, std::u8string_view defaultS
             Util::clearExtensions(p, ".pdf");
             return p;
         }
-    } else if (!pdfFilepath.empty()) {
+    } else if (!pdfFilepath.empty() && !(attachPdf && !filepath.empty())) {
+        // A PDF which is part of a saved document does not name it: the document does
         wildcardString = SaveNameUtils::parseFilenameFromWildcardString(defaultPdfName, this->pdfFilepath.filename(),
                                                                         this->filepath.filename());
     } else if (!filepath.empty()) {
@@ -295,33 +304,71 @@ void Document::setPdfAttributes(const fs::path& filename, bool attachToDocument)
     this->attachPdf = attachToDocument;
 }
 
+/// Unique across documents: a job that still works for the previous document must not hit the cache of the current one
+static uint64_t nextPdfRevision() {
+    static std::atomic<uint64_t> last{0};
+    return ++last;
+}
+
+static std::shared_ptr<const std::string> readPdfFileBytes(const fs::path& filename) {
+    std::error_code ec;
+    if (filename.empty() || !fs::is_regular_file(filename, ec)) {
+        return nullptr;
+    }
+    std::ifstream in(filename, std::ios::binary | std::ios::ate);
+    if (!in) {
+        return nullptr;
+    }
+    const auto endPos = in.tellg();
+    if (endPos <= 0) {
+        return nullptr;
+    }
+    auto bytes = std::make_shared<std::string>(static_cast<size_t>(endPos), '\0');
+    in.seekg(0, std::ios::beg);
+    if (!in.read(bytes->data(), static_cast<std::streamsize>(bytes->size()))) {
+        return nullptr;
+    }
+    return bytes;
+}
+
 auto Document::readPdf(const fs::path& filename, bool initPages, bool attachToDocument,
                        std::unique_ptr<std::string> data) -> bool {
     GError* popplerError = nullptr;
 
     lock();
 
+    std::shared_ptr<const std::string> newBytes;
     if (data != nullptr) {
-        if (!pdfDocument.load(std::move(data), password, &popplerError)) {
-            lastError = FS(_F("Document not loaded! ({1}), {2}") % filename.u8string() % popplerError->message);
-            g_error_free(popplerError);
-            unlock();
-
-            return false;
-        }
+        newBytes = std::make_shared<std::string>(std::move(*data));
+        data.reset();
     } else {
-        if (!pdfDocument.load(filename, password, &popplerError)) {
-            if (popplerError) {
-                lastError = FS(_F("Document not loaded! ({1}), {2}") % filename.u8string() % popplerError->message);
-                g_error_free(popplerError);
-            } else {
-                lastError = FS(_F("Document not loaded! ({1}), {2}") % filename.u8string() % "");
-            }
-            unlock();
-            return false;
-        }
+        newBytes = readPdfFileBytes(filename);
     }
 
+    bool loaded = false;
+    if (newBytes) {
+        loaded = pdfDocument.load(newBytes, password, &popplerError);
+    } else {
+        loaded = pdfDocument.load(filename, password, &popplerError);
+    }
+
+    if (!loaded) {
+        if (popplerError) {
+            lastError = FS(_F("Document not loaded! ({1}), {2}") % filename.u8string() % popplerError->message);
+            g_error_free(popplerError);
+        } else {
+            lastError = FS(_F("Document not loaded! ({1}), {2}") % filename.u8string() % "");
+        }
+        unlock();
+        return false;
+    }
+
+    this->pdfBytes = std::move(newBytes);
+    this->pdfRevision = nextPdfRevision();
+    {
+        std::lock_guard guard(this->prunedPdfCacheMutex);
+        this->prunedPdfCache = {};
+    }
     this->pdfFilepath = filename;
     this->attachPdf = attachToDocument;
     lastError = "";
@@ -350,7 +397,74 @@ auto Document::readPdf(const fs::path& filename, bool initPages, bool attachToDo
     return true;
 }
 
-void Document::resetPdf() { pdfDocument.reset(); }
+auto Document::replacePdfBytes(std::shared_ptr<const std::string> bytes, const fs::path& filepath,
+                               bool attachToDocument) -> bool {
+    if (!bytes || bytes->empty()) {
+        return false;
+    }
+    GError* popplerError = nullptr;
+    if (!pdfDocument.load(bytes, password, &popplerError)) {
+        if (popplerError) {
+            lastError = FS(_F("Document not loaded! ({1}), {2}") % filepath.u8string() % popplerError->message);
+            g_error_free(popplerError);
+        }
+        return false;
+    }
+    this->pdfBytes = std::move(bytes);
+    this->pdfRevision = nextPdfRevision();
+    {
+        std::lock_guard guard(this->prunedPdfCacheMutex);
+        this->prunedPdfCache = {};
+    }
+    this->pdfFilepath = filepath;
+    this->attachPdf = attachToDocument;
+    lastError = "";
+
+    indexPdfPages();
+    buildContentsModel();
+    updateIndexPageNumbers();
+    return true;
+}
+
+auto Document::ensurePdfBytesLoaded() -> bool {
+    if (this->pdfBytes && !this->pdfBytes->empty()) {
+        return true;
+    }
+    if (auto bytes = readPdfFileBytes(this->pdfFilepath)) {
+        this->pdfBytes = std::move(bytes);
+        this->pdfRevision = nextPdfRevision();
+        return true;
+    }
+    return false;
+}
+
+auto Document::getPdfBytes() const -> std::shared_ptr<const std::string> { return this->pdfBytes; }
+
+auto Document::getPdfRevision() const -> uint64_t { return this->pdfRevision; }
+
+auto Document::getPassword() const -> std::string { return this->password; }
+
+auto Document::getCachedPrunedPdf(uint64_t revision, const std::vector<size_t>& pages) const
+        -> std::shared_ptr<const std::string> {
+    std::lock_guard guard(this->prunedPdfCacheMutex);
+    if (this->prunedPdfCache.revision == revision && this->prunedPdfCache.pages == pages) {
+        return this->prunedPdfCache.bytes;
+    }
+    return nullptr;
+}
+
+void Document::storeCachedPrunedPdf(uint64_t revision, std::vector<size_t> pages,
+                                    std::shared_ptr<const std::string> bytes) const {
+    std::lock_guard guard(this->prunedPdfCacheMutex);
+    this->prunedPdfCache = PrunedPdfCache{revision, std::move(pages), std::move(bytes)};
+}
+
+void Document::resetPdf() {
+    pdfDocument.reset();
+    pdfBytes.reset();
+    std::lock_guard guard(this->prunedPdfCacheMutex);
+    this->prunedPdfCache = {};
+}
 
 void Document::setPageSize(PageRef p, double width, double height) { p->setSize(width, height); }
 
@@ -376,6 +490,26 @@ void Document::insertPage(const PageRef& p, size_t position) {
     this->pages.insert(this->pages.begin() + as_signed(position), p);
 
     // Reset the page index
+    this->pageIndex.reset();
+    updateIndexPageNumbers();
+}
+
+void Document::movePage(size_t oldPos, size_t newPos) {
+    if (oldPos == newPos || oldPos >= this->pages.size() || newPos >= this->pages.size()) {
+        return;
+    }
+    PageRef page = std::move(this->pages[oldPos]);
+    if (oldPos < newPos) {
+        for (size_t i = oldPos; i < newPos; ++i) {
+            this->pages[i] = std::move(this->pages[i + 1]);
+        }
+    } else {
+        for (size_t i = oldPos; i > newPos; --i) {
+            this->pages[i] = std::move(this->pages[i - 1]);
+        }
+    }
+    this->pages[newPos] = std::move(page);
+
     this->pageIndex.reset();
     updateIndexPageNumbers();
 }
@@ -430,6 +564,12 @@ auto Document::operator=(const Document& doc) -> Document& {
 
         // Copy PDF Document
         this->pdfDocument = doc.pdfDocument;
+        this->pdfBytes = doc.pdfBytes;
+        this->pdfRevision = doc.pdfRevision;
+        {
+            std::lock_guard guard(this->prunedPdfCacheMutex);
+            this->prunedPdfCache = {};
+        }
 
         this->password = doc.password;
         this->createBackupOnSave = doc.createBackupOnSave;

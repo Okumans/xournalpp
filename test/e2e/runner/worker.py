@@ -25,7 +25,7 @@ SCENARIO_MODULES = ["scenarios_core", "scenarios_tools", "scenarios_shapes", "sc
                     "scenarios_dialogs_prefs", "scenarios_dialogs_misc", "scenarios_papercolor", "scenarios_theme_presets",
                     "scenarios_canvas_accent", "scenarios_print", "scenarios_pdflinks", "scenarios_renderseams",
                     "scenarios_selection_controls", "scenarios_shape_endpoints", "scenarios_shape_binding",
-                    "scenarios_shape_curves"]
+                    "scenarios_shape_curves", "scenarios_pdfops"]
 
 ScenarioFn = Callable[[Any], None]
 Scenario = tuple[str, str, ScenarioFn]

@@ -22,6 +22,10 @@ class PageTypeHandler;
 class Settings;
 class PageBackgroundChangeController;
 
+/**
+ * The state of this menu is the background type of the current page (see setSelectedPT()): choosing an entry only asks
+ * for a change of the page.
+ */
 class PageTypeSubmenu final: public Submenu, public PageTypeSelectionMenuBase {
 public:
     PageTypeSubmenu(PageTypeHandler* typesHandler, PageBackgroundChangeController* controller, const Settings* settings,
@@ -32,7 +36,7 @@ public:
     void addToMenubar(Menubar& menubar) override;
 
 private:
-    void entrySelected(const PageTypeInfo*) override;
+    void entryChosen(GVariant* target, const PageTypeInfo* info) override;
 
     PageBackgroundChangeController* controller;
 

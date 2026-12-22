@@ -236,6 +236,8 @@ public:
     bool isToolbarVisible() const;
     void setToolbarVisible(bool visible);
 
+    static constexpr int DEFAULT_SIDEBAR_WIDTH = 180;
+    /// The width the user asked for, in application pixels. A small window may show less.
     int getSidebarWidth() const;
     void setSidebarWidth(int width);
 

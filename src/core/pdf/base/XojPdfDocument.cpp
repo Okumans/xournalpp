@@ -83,6 +83,10 @@ auto XojPdfDocument::load(std::unique_ptr<std::string> data, std::string passwor
     return doc ? doc->load(std::move(data), std::move(password), error) : false;
 }
 
+auto XojPdfDocument::load(std::shared_ptr<const std::string> data, std::string password, GError** error) -> bool {
+    return doc ? doc->load(std::move(data), std::move(password), error) : false;
+}
+
 auto XojPdfDocument::isLoaded() const -> bool { return doc ? doc->isLoaded() : false; }
 
 void XojPdfDocument::reset() {

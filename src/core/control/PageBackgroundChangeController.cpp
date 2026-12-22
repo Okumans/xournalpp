@@ -67,7 +67,6 @@ void PageBackgroundChangeController::applyBackgroundToAllPages(const PageType& p
             (control->*fire)(n);
         }
         control->updateBackgroundSizeButton();
-        control->getWindow()->getMenubar()->getPageTypeSubmenu().setSelectedPT(std::move(pt));
     };
 
     if (pt.isImagePage()) {
@@ -146,7 +145,6 @@ void PageBackgroundChangeController::changeCurrentPageBackground(const PageType&
             control->firePageChanged(pageNr);
         }
         control->updateBackgroundSizeButton();
-        control->getWindow()->getMenubar()->getPageTypeSubmenu().setSelectedPT(std::move(pt));
     };
 
     if (pt.isImagePage()) {
@@ -368,19 +366,31 @@ void PageBackgroundChangeController::insertNewPage(size_t position, bool automat
 
 void PageBackgroundChangeController::documentChanged(DocumentChangeType type) {}
 
-void PageBackgroundChangeController::pageSizeChanged(size_t page) {}
+void PageBackgroundChangeController::pageSizeChanged(size_t page) { pageChanged(page); }
 
-void PageBackgroundChangeController::pageChanged(size_t page) {}
+void PageBackgroundChangeController::pageChanged(size_t page) {
+    if (page == control->getCurrentPageNo()) {
+        showBackgroundOfPage(page);
+    }
+}
 
 void PageBackgroundChangeController::pageInserted(size_t page) {}
 
 void PageBackgroundChangeController::pageDeleted(size_t page) {}
 
-void PageBackgroundChangeController::pageSelected(size_t page) {
-    auto const& current = control->getCurrentPage();
-    if (!current) {
+void PageBackgroundChangeController::pageSelected(size_t page) { showBackgroundOfPage(page); }
+
+void PageBackgroundChangeController::showBackgroundOfPage(size_t pageNr) {
+    if (!control->getWindow()) {
         return;
     }
 
-    control->getWindow()->getMenubar()->getPageTypeSubmenu().setSelectedPT(current->getBackgroundType());
+    Document* doc = control->getDocument();
+    doc->lock_shared();
+    PageRef page = pageNr < doc->getPageCount() ? doc->getPage(pageNr) : PageRef();
+    doc->unlock_shared();
+
+    if (page) {
+        control->getWindow()->getMenubar()->getPageTypeSubmenu().setSelectedPT(page->getBackgroundType());
+    }
 }

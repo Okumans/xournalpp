@@ -24,7 +24,6 @@
 #include "util/raii/GSourceURef.h"
 
 class PdfCache;
-class SidebarLayout;
 class SidebarPreviewBaseEntry;
 class Control;
 
@@ -93,10 +92,8 @@ public:
 private:
     static void onMapped(GtkWidget*, SidebarPreviewBase* self);
 
-    /**
-     * The Zoom of the previews
-     */
-    double zoom = 0.15;
+    /// Zoom factor for previews (default 0.17 for page cards)
+    double zoom = 0.17;
 
     /// last recorded width of the sidebar
     double lastWidth = -1;
@@ -116,11 +113,11 @@ protected:
     /// The scrollable area with the miniatures
     xoj::util::WidgetSPtr scrollableBox;
 
-    /// Main box, containing the scrollable area and the toolbar.
+    /// Main box, containing the scrollable area, optional footer, and the toolbar.
     xoj::util::WidgetSPtr mainBox;
 
-    /// The widget within the scrollable area with the page miniatures
-    xoj::util::GObjectSPtr<GtkFixed> miniaturesContainer;
+    /// The bottom toolbar widget (kept so subclasses can insert footers/selection bars right above it).
+    GtkWidget* toolbarWidget = nullptr;
 
     /**
      * The context menu to display when a miniature is right-clicked.
@@ -143,6 +140,4 @@ protected:
      * The sidebar is enabled
      */
     bool enabled = false;
-
-    friend class SidebarLayout;
 };

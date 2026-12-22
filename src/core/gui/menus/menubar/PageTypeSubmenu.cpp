@@ -60,8 +60,6 @@ PageTypeSubmenu::PageTypeSubmenu(PageTypeHandler* typesHandler, PageBackgroundCh
         applyToAllPagesSection(createApplyToAllPagesSection()),
         applyToAllPagesAction(g_simple_action_new(APPLY_ALL_ACTION_NAME, nullptr), xoj::util::adopt) {
 
-    this->changeCurrentPageUponCallback = true;
-
     static_assert(is_action_namespace_match<decltype(win)>(G_ACTION_NAMESPACE));
 
     g_action_map_add_action(G_ACTION_MAP(win), G_ACTION(typeSelectionAction.get()));
@@ -86,8 +84,12 @@ void PageTypeSubmenu::addToMenubar(Menubar& menubar) {
     g_menu_append_section(submenu, nullptr, G_MENU_MODEL(applyToAllPagesSection.get()));
 }
 
-void PageTypeSubmenu::entrySelected(const PageTypeInfo*) {
-    if (this->selectedPT && this->controller) {
-        this->controller->changeCurrentPageBackground(this->selectedPT.value());
+void PageTypeSubmenu::entryChosen(GVariant*, const PageTypeInfo* info) {
+    if (!info) {
+        return;
+    }
+    // A special type asks which page or image to use, so it can be chosen again for a page that already has it
+    if (info->page.isSpecial() || this->selectedPT != info->page) {
+        this->controller->changeCurrentPageBackground(info->page);
     }
 }

@@ -32,7 +32,7 @@ PreviewJob::PreviewJob(SidebarPreviewBaseEntry* sidebar): sidebarPreview(sidebar
                 std::max(1, sidebar->imageWidth),
                 std::max(1, sidebar->imageHeight),
                 std::max(1, sidebar->DPIscaling),
-                sidebar->sidebar->getZoom(),
+                sidebar->getPreviewZoom(),
                 recolorParams.recolorizeSidebarMiniatures ? std::make_optional(recolorParams.recolor) : std::nullopt,
         };
     }
@@ -54,7 +54,6 @@ void PreviewJob::initGraphics() {
     cairo_surface_set_device_scale(buffer.get(), DPIscaling, DPIscaling);
     cr.reset(cairo_create(buffer.get()), xoj::util::adopt);
     const double zoom = this->params.zoom;
-    cairo_translate(cr.get(), Shadow::getShadowTopLeftSize() + 2, Shadow::getShadowTopLeftSize() + 2);
     cairo_scale(cr.get(), zoom, zoom);
 }
 

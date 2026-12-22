@@ -7,8 +7,10 @@ import shutil
 import subprocess
 from glob import glob
 
-from e2elib import (HEADER_BOTTOM, STATUS, STATUS_TOP, Frame, StrokeSpec, T, count_color, frame_diff, make_pdf, parse_ppm,
-                    region, scenario, write_solid_png)
+import numpy as np
+
+from e2elib import (HEADER_BOTTOM, STATUS, STATUS_TOP, AppSettings, Frame, StrokeSpec, T, count_color, frame_diff,
+                    make_pdf, parse_ppm, region, scenario, write_solid_png)
 
 BOX: StrokeSpec = {"pts": [(250, 150), (350, 150), (350, 230), (250, 230), (250, 150)], "color": "#000000ff",
                    "width": 2.0}
@@ -351,6 +353,84 @@ def side_toolbar_sidebar_right(t: T) -> None:
     _side_toolbar_scenario(t, True)
 
 
+def _sidebar_width(img: Frame, right: bool) -> int:
+    """Width of the sidebar on screen: how far its background goes, below the page cards."""
+    row = img[640].astype(int)
+    if right:
+        row = row[::-1]
+    other = np.abs(row - row[2]).sum(axis=1) > 6
+    return int(np.argmax(other[2:])) + 2
+
+
+def _sidebar_resize_scenario(t: T, right: bool) -> None:
+    settings: AppSettings = {"showSidebar": "true", "sidebarOnRight": "true" if right else "false"}
+    t.start(settings=settings, pages=2)
+
+    def x(width: float) -> float:
+        """The middle of the resize handle of a sidebar that is `width` wide"""
+        return 1280 - width + 4 if right else width - 4
+
+    def drag(start: float, end: float) -> None:
+        t.move(x(start), 500)
+        t.settle(timeout=2, quiet=0.2)
+        t.down()
+        for i in range(1, 21):
+            t.move(x(start + (end - start) * i / 20), 500 + i)
+            time.sleep(0.02)
+        t.snap("dragging")
+        t.up()
+        t.move(640, 40)
+        t.settle(timeout=3, quiet=0.4)
+
+    def width() -> int:
+        return _sidebar_width(t.frame(), right)
+
+    t.move(700, 400)
+    for _ in range(4):
+        t.scroll(1)
+    t.move(640, 40)
+    before = t.settle()
+    t.snap("scrolled")
+    t.check(abs(width() - 180) <= 1, "the sidebar starts with the default width", str(width()))
+
+    drag(180, 330)
+    t.snap("dragged")
+    t.check(abs(width() - 330) <= 1, "the edge follows the pointer", str(width()))
+    # The gap between the two pages, seen in a column that both show
+    column = (slice(120, 650), 700)
+    t.check(int(np.abs(before[column].astype(int) - t.frame()[column].astype(int)).sum(axis=1).astype(bool).sum()) < 5,
+            "the canvas is still scrolled to the same place")
+
+    drag(330, 1100)
+    t.check(abs(width() - 640) <= 1, "half of the window is left for the canvas", str(width()))
+    drag(640, 40)
+    t.check(abs(width() - 180) <= 1, "the sidebar keeps its minimum width", str(width()))
+
+    drag(180, 270)
+    t.combo("ctrl+q")
+    t.check(t.wait_exit(), "the app closes")
+    t.launch(t.doc_path, keep_settings=True)
+    t.move(640, 40)
+    t.settle()
+    t.snap("restarted")
+    t.check(abs(width() - 270) <= 1, "the width is kept across a restart", str(width()))
+
+    t.click(x(270), 500, count=2)
+    t.move(640, 40)
+    t.settle(timeout=3, quiet=0.4)
+    t.check(abs(width() - 180) <= 1, "a double click restores the default width", str(width()))
+
+
+@scenario("ui.sidebar_resize_left", "ui")
+def sidebar_resize_left(t: T) -> None:
+    _sidebar_resize_scenario(t, False)
+
+
+@scenario("ui.sidebar_resize_right", "ui")
+def sidebar_resize_right(t: T) -> None:
+    _sidebar_resize_scenario(t, True)
+
+
 # --------------------------------------------------------------------------------------------------------------
 @scenario("pages.add_delete_navigate", "pages")
 def pages(t: T) -> None:
@@ -435,6 +515,8 @@ def zoom(t: T) -> None:
     t.mod_down("ctrl")
     t.scroll(dy=-3)
     t.mod_up("ctrl")
+    # the zoomed page is rendered a moment later: the screen is still until then
+    t.wait_for(lambda: (g := page_geom(t)) is not None and g[0] > 800, 4, what="zoomed in")
     t.settle()
     big = page_geom(t)
     t.snap("ctrl-wheel-in")
@@ -442,6 +524,7 @@ def zoom(t: T) -> None:
     t.mod_down("ctrl")
     t.scroll(dy=6)
     t.mod_up("ctrl")
+    t.wait_for(lambda: big is not None and (g := page_geom(t)) is not None and g[0] < big[0], 4, what="zoomed out")
     t.settle()
     small = page_geom(t)
     t.check(small and big and small[0] < big[0], "Ctrl+wheel down zooms out", f"{big} -> {small}")

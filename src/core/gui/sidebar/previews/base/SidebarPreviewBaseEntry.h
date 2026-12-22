@@ -52,6 +52,7 @@ public:
     virtual GtkWidget* getWidget() const;
     virtual int getWidth() const;
     virtual int getHeight() const;
+    virtual double getPreviewZoom() const;
 
     virtual void setSelected(bool selected);
 
@@ -59,6 +60,10 @@ public:
     void repaintIfDirty();
     bool isDirty() const { return this->needsRepaint; }
     virtual void updateSize();
+    GtkDrawingArea* getDrawingArea() const { return GTK_DRAWING_AREA(this->button.get()); }
+    PageRef getPage() const { return this->page; }
+    /// A widget that shows the miniature as it is now. It outlives this entry.
+    GtkWidget* createThumbnailCopy(double scale);
 
     /**
      * @return What should be rendered
@@ -69,8 +74,6 @@ private:
     static void drawCallback(GtkDrawingArea* area, cairo_t* cr, int width, int height, gpointer userData);
 
 protected:
-    virtual void mouseButtonPressCallback() = 0;
-
     virtual void drawLoadingPage();
     virtual void paint(cairo_t* cr);
 

@@ -43,6 +43,10 @@
      <attribute name="action">win.export-as</attribute>
      <attribute name="accel">&lt;Ctrl&gt;e</attribute>
     </item>
+    <item>
+     <attribute name="label" translatable="yes">Export Selected Pages…</attribute>
+     <attribute name="action">win.export-selected-pages</attribute>
+    </item>
    </section>
    <section>
     <item>
@@ -466,6 +470,25 @@
      <attribute name="action">win.append-new-pdf-pages</attribute>
     </item>
     <item>
+     <attribute name="label" translatable="yes">Insert PDF Pages…</attribute>
+     <attribute name="action">win.insert-pdf-pages</attribute>
+    </item>
+    <submenu>
+     <attribute name="label" translatable="yes">Rotate Page</attribute>
+     <item>
+      <attribute name="label" translatable="yes">Rotate 90° Clockwise</attribute>
+      <attribute name="action">win.rotate-page-cw</attribute>
+     </item>
+     <item>
+      <attribute name="label" translatable="yes">Rotate 90° Counter-Clockwise</attribute>
+      <attribute name="action">win.rotate-page-ccw</attribute>
+     </item>
+     <item>
+      <attribute name="label" translatable="yes">Rotate 180°</attribute>
+      <attribute name="action">win.rotate-page-180</attribute>
+     </item>
+    </submenu>
+    <item>
      <attribute name="label" translatable="yes">Configure Page Template</attribute>
      <attribute name="action">win.configure-page-template</attribute>
     </item>
@@ -498,7 +521,27 @@
     <item>
      <attribute name="label" translatable="yes">Rename Layer</attribute>
      <attribute name="action">win.layer-rename</attribute>
-     <attribute name="accel">&lt;Ctrl&gt;r</attribute>
+     <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;n</attribute>
+    </item>
+    <item>
+     <attribute name="label" translatable="yes">Duplicate Layer</attribute>
+     <attribute name="action">win.layer-copy</attribute>
+    </item>
+    <item>
+     <attribute name="label" translatable="yes">Move Layer Up</attribute>
+     <attribute name="action">win.layer-move-up</attribute>
+    </item>
+    <item>
+     <attribute name="label" translatable="yes">Move Layer Down</attribute>
+     <attribute name="action">win.layer-move-down</attribute>
+    </item>
+    <item>
+     <attribute name="label" translatable="yes">Show All Layers</attribute>
+     <attribute name="action">win.layer-show-all</attribute>
+    </item>
+    <item>
+     <attribute name="label" translatable="yes">Hide All Layers</attribute>
+     <attribute name="action">win.layer-hide-all</attribute>
     </item>
    </section>
    <section>

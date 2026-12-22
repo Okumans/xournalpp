@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * Previews of the layers in the current page
+ * Previews of the layers in the current page (compact rows, drag-to-reorder, pinned background footer)
  *
  * @author Xournal++ Team
  * https://github.com/xournalpp/xournalpp
@@ -11,25 +11,27 @@
 
 #pragma once
 
-#include <cstddef>  // for size_t
-#include <memory>   // for shared_ptr
-#include <string>   // for string
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <utility>
 
-#include "control/layer/LayerCtrlListener.h"               // for LayerCtrlL...
-#include "gui/IconNameHelper.h"                            // for IconNameHe...
-#include "gui/sidebar/previews/base/SidebarPreviewBase.h"  // for SidebarPre...
-#include "model/Layer.h"                                   // for Layer, Lay...
+#include <gtk/gtk.h>
+
+#include "control/layer/LayerCtrlListener.h"
+#include "gui/IconNameHelper.h"
+#include "gui/sidebar/previews/base/SidebarPreviewBase.h"
+#include "gui/sidebar/previews/base/SidebarReorderDnd.h"
+#include "model/Layer.h"
+#include "util/raii/GObjectSPtr.h"
 
 class Control;
-class GladeGui;
 class LayerController;
-class SidebarLayersContextMenu;
+class SidebarPreviewLayerEntry;
 
-
-class SidebarPreviewLayers: public SidebarPreviewBase, public LayerCtrlListener {
+class SidebarPreviewLayers: public SidebarPreviewBase, public LayerCtrlListener, private SidebarReorderDnd::Client {
 public:
     SidebarPreviewLayers(Control* control, bool stacked);
-
     ~SidebarPreviewLayers() override;
 
 public:
@@ -39,48 +41,54 @@ public:
 
 public:
     void enableSidebar() override;
-
-    /**
-     * @overwrite
-     */
     std::string getName() override;
-
-    /**
-     * @overwrite
-     */
     std::string getIconName() override;
-
-    /**
-     * Update the preview images
-     * @overwrite
-     */
     void updatePreviews() override;
 
-    /**
-     * Select a layer
-     */
     void layerSelected(Layer::Index layerIndex);
+    void layerVisibilityChanged(Layer::Index layerIndex, bool enabled);
+    void openRenameDialog(Layer::Index targetLayerId);
+    void openBackgroundContextMenu(GtkWidget* sourceWidget, double x, double y);
 
     /**
-     * A layer was hidden / showed
+     * Moves a layer to a gap between the rows: 0 is above the top row, the number of rows is below the bottom one
      */
-    void layerVisibilityChanged(Layer::Index layerIndex, bool enabled);
+    bool moveLayerToGap(Layer::Index draggedLayerId, size_t visualGap);
 
 public:
-    // DocumentListener interface (only the part which is not handled by SidebarPreviewBase)
+    // DocumentListener interface
     void pageSizeChanged(size_t page) override;
     void pageChanged(size_t page) override;
 
 private:
-    /**
-     * Layer Controller
-     */
-    LayerController* lc;
+    void attachLayerRowControllers(SidebarPreviewLayerEntry* entry);
+    void attachBackgroundControllers(SidebarPreviewLayerEntry* entry);
+    /// The gap a drop at height y goes into, and the line that shows it
+    std::pair<size_t, double> findGap(double y) const;
+    /// Whether the layer of this gap is where it is already
+    bool isNoOpMove(Layer::Index layerId, size_t visualGap) const;
+    /// The layer of a row of the list box: the top row holds the top layer
+    Layer::Index layerOfRow(GtkWidget* row) const;
 
-    /**
-     * render as stacked
-     */
-    bool stacked;
+    GdkContentProvider* prepareDrag(GtkWidget* item) override;
+    void dragStarted(GtkWidget* item) override;
+    GtkWidget* createDragIcon(GtkWidget* item) const override;
+    void dragEnded() override;
+    std::optional<SidebarReorderDnd::Line> getDropLine(const GValue* payload, double x, double y) const override;
+    bool drop(const GValue* payload, double x, double y) override;
 
+    LayerController* lc = nullptr;
+    bool stacked = false;
     IconNameHelper iconNameHelper;
+
+    GtkListBox* listBox = nullptr;
+    GtkWidget* bgFooterContainer = nullptr;
+    std::unique_ptr<SidebarPreviewLayerEntry> bgEntry;
+
+    xoj::util::GObjectSPtr<GtkPopoverMenu> backgroundContextMenu;
+    xoj::util::GObjectSPtr<GSimpleActionGroup> bgActionGroup;
+
+    Layer::Index activeDraggedLayerId = 0;
+
+    std::unique_ptr<SidebarReorderDnd> reorder;
 };

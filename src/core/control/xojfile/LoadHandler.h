@@ -178,9 +178,6 @@ private:
     /** Set audio attributes for `audio`, for any file type and file version. */
     void setAudioAttributes(AudioContent& audio, fs::path filename, size_t timestamp);
 
-    /** @return The path of a temporary file extracted from the zip archive. */
-    fs::path getTempFileForPath(fs::path const& filename);
-
     /**
      * Get the absolute file path for external files such as background images
      * and PDFs. This function should not be called on the filename of an

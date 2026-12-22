@@ -1295,6 +1295,21 @@ auto TextEditor::imDeleteSurroundingCallback(GtkIMContext* context, gint offset,
     return true;
 }
 
+auto TextEditor::shortcuts() -> std::vector<Shortcut> {
+    std::vector<Shortcut> list;
+    for (const auto& command: KeyBindings::commands()) {
+        list.push_back({command.label, _(command.description)});
+    }
+    return list;
+}
+
+auto TextEditor::shortcut(Command command) -> Shortcut {
+    const auto& commands = KeyBindings::commands();
+    const auto it = std::find_if(commands.begin(), commands.end(), [&](const auto& c) { return c.id == command; });
+    xoj_assert(it != commands.end());
+    return {it->label, _(it->description)};
+}
+
 auto TextEditor::onKeyPressEvent(const KeyEvent& event) -> bool {
 
     // IME needs to handle the input first so the candidate window works correctly

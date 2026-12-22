@@ -31,6 +31,7 @@ public:
     ~XojExportHandler() override;
 
 protected:
+    bool allowZipContainer() const override;
     void visitImage(XmlImageNode* image, const Image* i) override;
     /// Shapes are not known to Xournal: export them as strokes
     void visitShape(XmlNode* layer, const Shape* s) override;

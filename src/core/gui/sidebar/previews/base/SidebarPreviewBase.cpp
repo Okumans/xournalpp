@@ -1,6 +1,7 @@
 #include "SidebarPreviewBase.h"
 
-#include <cstdlib>  // for abs, size_t
+#include <cstdlib>       // for abs, size_t
+#include <shared_mutex>  // for shared_lock
 
 #include <glib-object.h>  // for g_object_ref, G_CALLBACK, g_sig...
 #include <glib.h>         // for g_idle_add
@@ -13,7 +14,6 @@
 #include "util/Util.h"         // for npos
 #include "util/glib_casts.h"   // for wrap_for_once_v
 
-#include "SidebarLayout.h"            // for SidebarLayout
 #include "SidebarPreviewBaseEntry.h"  // for SidebarPreviewBaseEntry
 
 constexpr auto XML_FILE = "sidebar.ui";
@@ -21,13 +21,11 @@ constexpr auto XML_FILE = "sidebar.ui";
 SidebarPreviewBase::SidebarPreviewBase(Control* control, const char* menuId, const char* toolbarId):
         AbstractSidebarPage(control),
         scrollableBox(gtk_scrolled_window_new(), xoj::util::adopt),
-        mainBox(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), xoj::util::adopt),
-        miniaturesContainer(GTK_FIXED(gtk_fixed_new()), xoj::util::adopt) {
+        mainBox(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), xoj::util::adopt) {
     gtk_box_append(GTK_BOX(mainBox.get()), scrollableBox.get());
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scrollableBox.get()), GTK_POLICY_AUTOMATIC,
-                                   GTK_POLICY_AUTOMATIC);
-    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scrollableBox.get()), GTK_WIDGET(miniaturesContainer.get()));
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scrollableBox.get()), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_widget_set_vexpand(scrollableBox.get(), true);
+    gtk_widget_add_css_class(scrollableBox.get(), "sidebar-scroller");
 
     Document* doc = this->control->getDocument();
     doc->lock_shared();
@@ -36,7 +34,6 @@ SidebarPreviewBase::SidebarPreviewBase(Control* control, const char* menuId, con
         this->cache->setMinimumRenderZoom(0.05);
     }
     doc->unlock_shared();
-
 
     registerListener(this->control);
     this->control->addChangedDocumentListener(this);
@@ -55,7 +52,9 @@ SidebarPreviewBase::SidebarPreviewBase(Control* control, const char* menuId, con
     gtk_popover_set_has_arrow(GTK_POPOVER(contextMenu.get()), FALSE);
     gtk_widget_set_parent(GTK_WIDGET(contextMenu.get()), mainBox.get());
 
-    gtk_box_append(GTK_BOX(mainBox.get()), builder.get(toolbarId));
+    gtk_box_append(GTK_BOX(mainBox.get()), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+    this->toolbarWidget = builder.get(toolbarId);
+    gtk_box_append(GTK_BOX(mainBox.get()), this->toolbarWidget);
 }
 
 SidebarPreviewBase::~SidebarPreviewBase() {
@@ -106,7 +105,6 @@ auto SidebarPreviewBase::isDisplayed() const -> bool {
 
 void SidebarPreviewBase::layout() {
     if (enabled) {
-        SidebarLayout::layout(this);
         if (this->pendingScrollToSelected && this->isDisplayed() && !this->scrollIdle) {
             this->scrollRetryUsed = false;
             this->scrollIdle = g_idle_add(xoj::util::wrap_for_once_v<scrollToPreviewCallback>, this);
@@ -119,6 +117,17 @@ auto SidebarPreviewBase::hasData() -> bool { return true; }
 auto SidebarPreviewBase::getWidget() -> GtkWidget* { return this->mainBox.get(); }
 
 void SidebarPreviewBase::documentChanged(DocumentChangeType type) {
+    if (type == DOCUMENT_CHANGE_PDF_UPDATED) {
+        Document* doc = control->getDocument();
+        std::shared_lock lock(*doc);
+        if (this->cache) {
+            this->cache->setDocument(doc->getPdfDocument());
+        } else {
+            this->cache = std::make_unique<PdfCache>(doc->getPdfDocument(), control->getSettings());
+            this->cache->setMinimumRenderZoom(0.05);
+        }
+        return;
+    }
     if (type == DOCUMENT_CHANGE_COMPLETE || type == DOCUMENT_CHANGE_CLEARED) {
         this->pendingScrollToSelected = false;
         this->scrollRetryUsed = false;
@@ -187,8 +196,9 @@ auto SidebarPreviewBase::tryScrollToPreview() -> bool {
             return false;
         }
 
+        GtkWidget* scrollChild = gtk_scrolled_window_get_child(GTK_SCROLLED_WINDOW(this->scrollableBox.get()));
         graphene_rect_t bounds;
-        if (!gtk_widget_compute_bounds(widget, GTK_WIDGET(this->miniaturesContainer.get()), &bounds)) {
+        if (!scrollChild || !gtk_widget_compute_bounds(widget, scrollChild, &bounds)) {
             this->pendingScrollToSelected = true;
             if (!this->scrollRetryUsed) {
                 this->scrollRetryUsed = true;

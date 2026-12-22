@@ -34,6 +34,7 @@
 #include "gui/menus/menubar/ToolbarSelectionSubmenu.h"  // for ToolbarSelectionSubmenu
 #include "gui/scroll/ScrollHandling.h"                  // for ScrollHandling
 #include "gui/sidebar/Sidebar.h"                        // for Sidebar
+#include "gui/sidebar/SidebarResizer.h"                 // for SidebarResizer
 #include "gui/stylebar/StyleBar.h"                      // for StyleBar
 #include "gui/toolbarMenubar/ToolMenuHandler.h"         // for ToolMenuHandler
 #include "gui/toolbarMenubar/model/ColorPalette.h"      // for Palette
@@ -248,6 +249,7 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
     splitView = ADW_OVERLAY_SPLIT_VIEW(get("splitView"));
     mainContentWidget.reset(get("boxContents"), xoj::util::ref);
     sidebarWidget.reset(get("sidebar"), xoj::util::ref);
+    sidebarResizer = std::make_unique<SidebarResizer>(splitView, get("sidebarResizeHandle"), control->getSettings());
 
     loadMainCSS(gladeSearchPath, "xournalpp.css");
 
@@ -761,17 +763,8 @@ void MainWindow::updateScrollbarSidebarPosition() {
                                                   !control->getSettings()->isScrollbarFadeoutDisabled());
     }
 
-    // Part 2: update sidebar position & width in AdwOverlaySplitView
-    if (this->splitView != nullptr) {
-        const bool sidebarRight = control->getSettings()->isSidebarOnRight();
-        adw_overlay_split_view_set_sidebar_position(this->splitView, sidebarRight ? GTK_PACK_END : GTK_PACK_START);
-
-        const int savedWidth = control->getSettings()->getSidebarWidth();
-        if (savedWidth > 0) {
-            adw_overlay_split_view_set_max_sidebar_width(this->splitView, std::max(savedWidth, 180));
-            adw_overlay_split_view_set_min_sidebar_width(this->splitView, std::min(savedWidth, 180));
-        }
-    }
+    // Part 2: update sidebar position & width
+    this->sidebarResizer->applySettings();
 }
 
 auto MainWindow::closeRequestCallback(GtkWindow* /*window*/, Control* control) -> gboolean {
@@ -780,10 +773,6 @@ auto MainWindow::closeRequestCallback(GtkWindow* /*window*/, Control* control) -
 }
 
 void MainWindow::setSidebarVisible(bool visible) {
-    if (!visible && (this->control->getSidebar() != nullptr)) {
-        this->control->getSidebar()->saveSize();
-    }
-
     this->sidebarVisible = visible;
     if (this->splitView != nullptr) {
         adw_overlay_split_view_set_show_sidebar(this->splitView, visible);

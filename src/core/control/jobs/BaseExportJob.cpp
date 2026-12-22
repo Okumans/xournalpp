@@ -13,7 +13,12 @@ BaseExportJob::BaseExportJob(Control* control, const std::string& name): Blockin
 BaseExportJob::~BaseExportJob() = default;
 
 auto BaseExportJob::checkOverwriteBackgroundPDF(fs::path const& file) const -> bool {
-    auto backgroundPDF = control->getDocument()->getPdfFilepath();
+    Document* doc = control->getDocument();
+    // Embedded PDFs have no external file on disk that could be overwritten.
+    if (doc->isAttachPdf() && doc->getPdfBytes() && !doc->getPdfBytes()->empty()) {
+        return true;
+    }
+    auto backgroundPDF = doc->getPdfFilepath();
     try {
         if (backgroundPDF.empty() || !fs::exists(backgroundPDF)) {
             // If there is no background, we can return
@@ -22,14 +27,14 @@ auto BaseExportJob::checkOverwriteBackgroundPDF(fs::path const& file) const -> b
 
         if (fs::weakly_canonical(file) == fs::weakly_canonical(backgroundPDF)) {
             // If the new file name (with the selected extension) is the previously selected pdf, warn the user
-            std::string msg = _("Do not overwrite the background PDF! This will cause errors!");
-            XojMsgBox::showErrorToUser(control->getGtkWindow(), msg);
+            const std::string msg = _("Do not overwrite the background PDF! This will cause errors!");
+            const_cast<BaseExportJob*>(this)->errorMsg = msg;
             return false;
         }
     } catch (const fs::filesystem_error& fe) {
         g_warning("%s", fe.what());
-        auto msg = std::string(_("The check for overwriting the background failed with:\n")) + fe.what();
-        XojMsgBox::showErrorToUser(control->getGtkWindow(), msg);
+        const_cast<BaseExportJob*>(this)->errorMsg =
+                std::string(_("The check for overwriting the background failed with:\n")) + fe.what();
         return false;
     }
     return true;
@@ -41,8 +46,8 @@ auto BaseExportJob::testFilepath(const fs::path& file) const -> bool {
             return true;
         }
     } catch (const fs::filesystem_error& e) {
-        std::string msg = FS(_F("Failed to resolve path with the following error:\n{1}") % e.what());
-        XojMsgBox::showErrorToUser(control->getGtkWindow(), msg);
+        const_cast<BaseExportJob*>(this)->errorMsg =
+                FS(_F("Failed to resolve path with the following error:\n{1}") % e.what());
     }
     return false;
 }

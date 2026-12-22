@@ -152,3 +152,43 @@ TEST_F(KeyRegistryGtkTest, defaultToolOfAFreshConfigurationIsSmartSelect) {
     control->selectDefaultTool();
     EXPECT_EQ(control->getToolHandler()->getToolType(), TOOL_SMART_SELECT);
 }
+
+// Menu XML and ActionProperties register on the same application: GTK runs the first enabled action of a key, so a
+// second binding would act whenever the first action is disabled.
+TEST_F(KeyRegistryGtkTest, noAcceleratorIsBoundToTwoActions) {
+    gchar** actions = gtk_application_list_action_descriptions(app);
+    std::set<std::string> doubles;
+    size_t checked = 0;
+    for (gchar** action = actions; *action; ++action) {
+        gchar** accels = gtk_application_get_accels_for_action(app, *action);
+        for (gchar** accel = accels; *accel; ++accel) {
+            gchar** bound = gtk_application_get_actions_for_accel(app, *accel);
+            std::string names;
+            for (gchar** name = bound; *name; ++name) {
+                names += std::string(" ") + *name;
+            }
+            if (g_strv_length(bound) > 1) {
+                doubles.insert(std::string(*accel) + ":" + names);
+            }
+            ++checked;
+            g_strfreev(bound);
+        }
+        g_strfreev(accels);
+    }
+    g_strfreev(actions);
+    EXPECT_GT(checked, 50U);
+    for (const auto& d: doubles) {
+        ADD_FAILURE() << d;
+    }
+}
+
+TEST_F(KeyRegistryGtkTest, renameLayerIsCtrlShiftNAndCtrlRIsOnlyRedo) {
+    const auto actionsOf = [this](const char* accel) {
+        gchar** bound = gtk_application_get_actions_for_accel(app, accel);
+        std::vector<std::string> names(bound, bound + g_strv_length(bound));
+        g_strfreev(bound);
+        return names;
+    };
+    EXPECT_EQ(actionsOf("<Ctrl>r"), std::vector<std::string>{"win.redo"});
+    EXPECT_EQ(actionsOf("<Ctrl><Shift>n"), std::vector<std::string>{"win.layer-rename"});
+}

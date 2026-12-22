@@ -13,6 +13,8 @@
 
 #include <string>  // for string
 
+#include "model/PageRef.h"  // for PageRef
+
 #include "UndoAction.h"  // for UndoAction
 
 class Layer;
@@ -23,6 +25,9 @@ class LayerRenameUndoAction: public UndoAction {
 public:
     LayerRenameUndoAction(LayerController* layerController, Layer* layer, const std::string& newName,
                           const std::string& oldName);
+    /// Constructor for renaming a page's background (layer == nullptr).
+    LayerRenameUndoAction(LayerController* layerController, PageRef page, const std::string& newName,
+                          const std::string& oldName);
     ~LayerRenameUndoAction() override;
 
 public:
@@ -31,7 +36,7 @@ public:
     bool redo(Control* control) override;
 
 private:
-    Layer* layer;
+    Layer* layer = nullptr;
     LayerController* layerController;
     std::string newName;
     std::string oldName;

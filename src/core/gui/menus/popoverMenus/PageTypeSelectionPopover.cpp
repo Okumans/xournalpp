@@ -144,7 +144,7 @@ GtkWidget* PageTypeSelectionPopover::createPreviewGrid(const std::vector<std::un
 }
 
 PageTypeSelectionPopover::PageTypeSelectionPopover(Control* control, Settings* settings, GtkApplicationWindow* win):
-        PageTypeSelectionMenuBase(control->getPageTypes(), settings, PAGETYPE_SELECTION_ACTION_NAME),
+        PageTypeChoiceMenu(control->getPageTypes(), settings, PAGETYPE_SELECTION_ACTION_NAME),
         control(control),
         controller(control->getPageBackgroundChangeController()),
         settings(settings),

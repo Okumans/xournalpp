@@ -37,7 +37,8 @@ auto buildGroup(const ShortcutGroup& g) -> GtkWidget* {
         GtkWidget* desc = gtk_label_new(row.description.c_str());
         gtk_label_set_xalign(GTK_LABEL(desc), 0);
         gtk_label_set_wrap(GTK_LABEL(desc), true);
-        gtk_label_set_max_width_chars(GTK_LABEL(desc), 28);
+        // Narrow enough that a group with a three-key combination still fits half the sheet
+        gtk_label_set_max_width_chars(GTK_LABEL(desc), 24);
         gtk_grid_attach(GTK_GRID(grid), caps, 0, r, 1, 1);
         gtk_grid_attach(GTK_GRID(grid), desc, 1, r, 1, 1);
 

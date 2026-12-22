@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from e2elib import (AppSettings, Frame, T, count_color, frame_diff, region, scenario)
+from e2elib import (AppSettings, Frame, T, count_color, region, scenario)
 
 
 def write_mixed_doc(t: T, name: str = "mixed.xopp") -> Path:
@@ -66,6 +66,15 @@ COPIES_PLUS = (915, 539)
 ACCENT = (53, 132, 228)
 
 
+PRINT_BTN_DISABLED = (151, 191, 239)
+
+
+def dialog_open(t: T) -> bool:
+    """The dialog's Print button is on screen, enabled or not."""
+    header = region(t.frame(), 925, 140, 1000, 172)
+    return count_color(header, ACCENT, tol=60) + count_color(header, PRINT_BTN_DISABLED, tol=30) > 900
+
+
 def dialog_up(t: T) -> bool:
     """The dialog's blue Print button is on screen."""
     return count_color(region(t.frame(), 925, 140, 1000, 172), ACCENT, tol=60) > 900
@@ -104,11 +113,8 @@ def start_printing(t: T, settings: AppSettings | None = None, plugins: Sequence[
 @scenario("print.dialog_to_file", "print")
 def dialog_to_file(t: T) -> None:
     img = start_printing(t)
-    assert t.last_before is not None
-    before = t.last_before
     t.snap("print-dialog", img)
-    t.check(frame_diff(before, img) > 100000 and not dialog_up(t),
-            "the GTK4 print dialog opens from the command palette (Print stays disabled until a printer is chosen)")
+    t.check(bool(t.wait_for(lambda: dialog_open(t), 4)), "the GTK4 print dialog opens from the command palette")
     choose_print_to_file(t)
     t.snap("print-to-file-selected")
     t.check(dialog_up(t), "Print to File can be selected and enables the Print button")
@@ -117,7 +123,7 @@ def dialog_to_file(t: T) -> None:
     t.settle(timeout=3, quiet=0.4)
     t.snap("after-print")
     t.check(bool(ok), "Print writes output.pdf")
-    t.check(not dialog_up(t), "the dialog closes after printing")
+    t.check(not dialog_open(t), "the dialog closes after printing")
     if not ok:
         return
     boxes = page_boxes(out_pdf(t))
@@ -180,7 +186,7 @@ def cancel(t: T) -> None:
     t.click(*CANCEL_BTN)
     t.settle(timeout=3, quiet=0.4)
     t.snap("after-cancel")
-    t.check(not dialog_up(t), "Cancel closes the print dialog")
+    t.check(not dialog_open(t), "Cancel closes the print dialog")
     time.sleep(1.0)
     t.check(not out_pdf(t).exists(), "Cancel prints nothing (no output.pdf)")
     cfg = t.xdg / "config" / "xournalpp" / "print-config.ini"

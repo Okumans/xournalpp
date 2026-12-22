@@ -577,6 +577,32 @@ bool Util::safeRenameFile(fs::path const& from, fs::path const& to) {
     return true;
 }
 
+auto Util::replaceFile(fs::path const& replacement, fs::path const& target, fs::path const& backup,
+                       const std::function<bool(fs::path const&, fs::path const&)>& rename) -> std::string {
+    std::error_code ec;
+    const bool setAside = !backup.empty() && fs::exists(target, ec);
+    if (setAside && !rename(target, backup)) {
+        fs::remove(replacement, ec);
+        return FS(_F("Could not back up \"{1}\" as \"{2}\". The file is unchanged.") % target.u8string() %
+                  backup.u8string());
+    }
+
+    if (!rename(replacement, target)) {
+        if (setAside && !rename(backup, target)) {
+            return FS(_F("Could not write \"{1}\", nor put the previous file back. The previous version is in "
+                         "\"{2}\", the new one in \"{3}\".") %
+                      target.u8string() % backup.u8string() % replacement.u8string());
+        }
+        fs::remove(replacement, ec);
+        return FS(_F("Could not write \"{1}\".") % target.u8string());
+    }
+
+    if (setAside && !fs::remove(backup, ec)) {
+        g_warning("Could not delete backup %s: %s", char_cast(backup.u8string().c_str()), ec.message().c_str());
+    }
+    return {};
+}
+
 void Util::safeReplaceExtension(fs::path& p, const char* newExtension) {
     try {
         p.replace_extension(newExtension);

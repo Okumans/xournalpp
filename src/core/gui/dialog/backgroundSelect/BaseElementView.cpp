@@ -15,7 +15,7 @@ BaseElementView::BaseElementView(size_t id, BackgroundSelectDialogBase* dlg): dl
 
 BaseElementView::~BaseElementView() {
     if (this->drawingArea) {
-        gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(this->drawingArea), nullptr, nullptr, nullptr);
+        gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(this->drawingArea.get()), nullptr, nullptr, nullptr);
     }
     if (this->crBuffer) {
         cairo_surface_destroy(this->crBuffer);
@@ -51,16 +51,16 @@ void BaseElementView::build() {
     gtk_widget_set_valign(card, GTK_ALIGN_END);
     gtk_center_box_set_center_widget(GTK_CENTER_BOX(cell), card);
 
-    this->drawingArea = gtk_drawing_area_new();
-    gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(drawingArea), w);
-    gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(drawingArea), h);
+    this->drawingArea.reset(gtk_drawing_area_new(), xoj::util::refsink);
+    gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(drawingArea.get()), w);
+    gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(drawingArea.get()), h);
     gtk_drawing_area_set_draw_func(
-            GTK_DRAWING_AREA(drawingArea),
+            GTK_DRAWING_AREA(drawingArea.get()),
             GtkDrawingAreaDrawFunc(+[](GtkDrawingArea*, cairo_t* cr, int width, int height, gpointer element) {
                 static_cast<BaseElementView*>(element)->paint(cr, width, height);
             }),
             this, nullptr);
-    gtk_box_append(GTK_BOX(card), drawingArea);
+    gtk_box_append(GTK_BOX(card), drawingArea.get());
 
     this->titleLabel = gtk_label_new(nullptr);
     gtk_label_set_ellipsize(GTK_LABEL(titleLabel), PANGO_ELLIPSIZE_MIDDLE);
@@ -98,14 +98,14 @@ void BaseElementView::repaint() {
         this->crBuffer = nullptr;
     }
     if (drawingArea) {
-        gtk_widget_queue_draw(drawingArea);
+        gtk_widget_queue_draw(drawingArea.get());
     }
 }
 
 void BaseElementView::paint(cairo_t* cr, int width, int height) {
     if (this->crBuffer == nullptr) {
         // The content is rendered once (PDF pages are expensive) at the screen's resolution
-        int scale = gtk_widget_get_scale_factor(this->drawingArea);
+        int scale = gtk_widget_get_scale_factor(this->drawingArea.get());
         this->crBuffer = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width * scale, height * scale);
         cairo_surface_set_device_scale(this->crBuffer, scale, scale);
 

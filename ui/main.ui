@@ -31,6 +31,8 @@
         <child>
           <object class="AdwBreakpoint" id="compactPaletteBreakpoint">
             <condition>max-width: 600sp</condition>
+            <!-- Only one breakpoint applies at a time, so this one repeats what the wider one sets -->
+            <setter object="splitView" property="collapsed">True</setter>
           </object>
         </child>
         <property name="child">
@@ -52,7 +54,7 @@
                     <property name="name">headerRedoButton</property>
                     <property name="icon-name">edit-redo-symbolic</property>
                     <property name="action-name">win.redo</property>
-                    <property name="tooltip-text" translatable="yes">Redo (Ctrl+Y)</property>
+                    <property name="tooltip-text" translatable="yes">Redo (Ctrl+R)</property>
                   </object>
                 </child>
                 <property name="title-widget">
@@ -136,51 +138,71 @@
                                 <property name="pin-sidebar">True</property>
                                 <property name="hexpand">True</property>
                                 <property name="vexpand">True</property>
+                                <!-- In px: the user drags the edge to a place on the screen. Beside the canvas the sidebar takes at
+                                     most this fraction of the window, whatever width is saved (see SidebarResizer). -->
+                                <property name="sidebar-width-unit">px</property>
+                                <property name="sidebar-width-fraction">0.5</property>
                                 <property name="sidebar">
-                                  <object class="GtkBox" id="sidebar">
-                                    <property name="name">sidebar</property>
-                                    <property name="orientation">vertical</property>
-                                    <child>
-                                      <object class="GtkBox">
-                                        <style>
-                                          <class name="inline-toolbar"/>
-                                        </style>
+                                  <object class="GtkOverlay">
+                                    <property name="child">
+                                      <object class="GtkBox" id="sidebar">
+                                        <property name="name">sidebar</property>
+                                        <property name="orientation">vertical</property>
                                         <child>
-                                          <object class="GtkBox" id="bxSidebarTopActions">
+                                          <object class="GtkBox">
                                             <style>
-                                              <class name="linked"/>
+                                              <class name="sidebar-action-bar"/>
                                             </style>
-                                          </object>
-                                        </child>
-                                        <child>
-                                          <object class="GtkSeparator">
-                                            <property name="hexpand">True</property>
-                                            <property name="orientation">vertical</property>
-                                            <style>
-                                              <class name="spacer"/>
-                                            </style>
-                                          </object>
-                                        </child>
-                                        <child>
-                                          <object class="GtkButton" id="buttonCloseSidebar">
-                                            <property name="name">buttonCloseSidebar</property>
-                                            <property name="focusable">True</property>
-                                            <property name="action-name">win.show-sidebar</property>
-                                            <property name="has-frame">False</property>
                                             <child>
-                                              <object class="GtkImage" id="image8">
+                                              <object class="GtkBox" id="bxSidebarTopActions">
+                                                <property name="name">bxSidebarTopActions</property>
+                                                <property name="spacing">2</property>
+                                                <property name="hexpand">True</property>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkButton" id="buttonCloseSidebar">
+                                                <property name="name">buttonCloseSidebar</property>
+                                                <property name="action-name">win.show-sidebar</property>
                                                 <property name="icon-name">window-close-symbolic</property>
+                                                <property name="tooltip-text" translatable="yes">Hide Sidebar (Ctrl+\)</property>
+                                                <style>
+                                                  <class name="flat"/>
+                                                </style>
                                               </object>
                                             </child>
                                           </object>
                                         </child>
+                                        <child>
+                                          <object class="GtkBox" id="sidebarContents">
+                                            <property name="name">sidebarContents</property>
+                                            <property name="orientation">vertical</property>
+                                            <property name="vexpand">True</property>
+                                          </object>
+                                        </child>
                                       </object>
-                                    </child>
-                                    <child>
-                                      <object class="GtkBox" id="sidebarContents">
-                                        <property name="name">sidebarContents</property>
-                                        <property name="orientation">vertical</property>
-                                        <property name="vexpand">True</property>
+                                    </property>
+                                    <child type="overlay">
+                                      <!-- Lies in the free space next to the contents, not on them nor on the canvas -->
+                                      <object class="GtkBox" id="sidebarResizeHandle">
+                                        <property name="name">sidebarResizeHandle</property>
+                                        <property name="accessible-role">separator</property>
+                                        <property name="focusable">True</property>
+                                        <property name="halign">end</property>
+                                        <property name="tooltip-text" translatable="yes">Drag to resize, double-click for the default width</property>
+                                        <style>
+                                          <class name="sidebar-resize-handle"/>
+                                        </style>
+                                        <child>
+                                          <object class="GtkBox">
+                                            <property name="hexpand">True</property>
+                                            <property name="halign">center</property>
+                                            <property name="valign">center</property>
+                                            <style>
+                                              <class name="grip"/>
+                                            </style>
+                                          </object>
+                                        </child>
                                       </object>
                                     </child>
                                   </object>

@@ -11,9 +11,10 @@
 
 #pragma once
 
-#include <cstddef>  // for size_t
-#include <string>   // for string
-#include <vector>   // for vector
+#include <cstddef>   // for size_t
+#include <optional>  // for optional
+#include <string>    // for string
+#include <vector>    // for vector
 
 struct ElementRangeEntry {
     ElementRangeEntry() = default;                                             // pre c++20 requirement
@@ -26,6 +27,13 @@ using ElementRangeVector = std::vector<ElementRangeEntry>;
 
 namespace ElementRange {
 ElementRangeVector parse(const std::string& str, size_t maxCount);
+/**
+ * The selection bitset of the pages a range text names, out of `count`. A blank text selects nothing; nullopt if the
+ * text cannot be read.
+ */
+std::optional<std::vector<bool>> parseSelection(const std::string& str, size_t count);
+/// Format a 0-based selection bitset into canonical compressed 1-based range notation (e.g. "1-3, 5, 8-10").
+std::string format(const std::vector<bool>& selected);
 };  // namespace ElementRange
 
 /**

@@ -118,6 +118,10 @@ struct ActionProperties<Action::EXPORT_AS> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->exportAs(); }
 };
 template <>
+struct ActionProperties<Action::EXPORT_SELECTED_PAGES> {
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->exportSelectedPages(); }
+};
+template <>
 struct ActionProperties<Action::PRINT> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->print(); }
 };
@@ -154,7 +158,7 @@ struct ActionProperties<Action::REDO> {
 #ifdef __APPLE__
     static constexpr const char* accelerators[] = {"<Meta><Shift>Z", "<Meta>Y", nullptr};
 #else
-    static constexpr const char* accelerators[] = {"<Ctrl><Shift>Z", "<Ctrl>Y", "<Ctrl>R", nullptr};
+    static constexpr const char* accelerators[] = {"<Ctrl>R", "<Ctrl><Shift>Z", "<Ctrl>Y", nullptr};
 #endif
     static bool initiallyEnabled(Control* ctrl) { return ctrl->undoRedo->canRedo(); }
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
@@ -569,6 +573,28 @@ struct ActionProperties<Action::MOVE_PAGE_TOWARDS_END> {
 template <>
 struct ActionProperties<Action::APPEND_NEW_PDF_PAGES> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->appendNewPdfPages(); }
+};
+template <>
+struct ActionProperties<Action::INSERT_PDF_PAGES> {
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->insertPdfPages(); }
+};
+template <>
+struct ActionProperties<Action::ROTATE_PAGE_CW> {
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
+        ctrl->rotatePages(ctrl->getSelectedPageIndices(), 90);
+    }
+};
+template <>
+struct ActionProperties<Action::ROTATE_PAGE_CCW> {
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
+        ctrl->rotatePages(ctrl->getSelectedPageIndices(), 270);
+    }
+};
+template <>
+struct ActionProperties<Action::ROTATE_PAGE_180> {
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
+        ctrl->rotatePages(ctrl->getSelectedPageIndices(), 180);
+    }
 };
 template <>
 struct ActionProperties<Action::CONFIGURE_PAGE_TEMPLATE> {
