@@ -332,20 +332,123 @@ image.flying-icon.TR {
 }
 
 #styleBarRow {
-  padding: 4px 8px 5px 8px;
+  padding: 4px 10px 5px 10px;
 }
 
 #styleBarRow .style-bar-group {
-  margin: 0 4px;
+  margin: 0 1px;
 }
 
-#styleBarRow .style-bar-text-toggles button {
+#styleBarRow .style-bar-group > button,
+#styleBarRow .style-bar-group > menubutton > button,
+#styleBarRow .style-bar-group > box:not(.style-bar-segmented) > menubutton > button,
+#styleBarMore > button {
+  min-height: 30px;
+  padding: 0 4px;
+  border-radius: 8px;
+  border: none;
+  box-shadow: none;
+  background-color: transparent;
+  background-image: none;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+
+#styleBarRow .style-bar-group > button:hover,
+#styleBarRow .style-bar-group > menubutton > button:hover,
+#styleBarRow .style-bar-group > box:not(.style-bar-segmented) > menubutton > button:hover,
+#styleBarMore > button:hover {
+  background-color: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+#styleBarRow .style-bar-group > button:active,
+#styleBarRow .style-bar-group > menubutton > button:active,
+#styleBarRow .style-bar-group > box:not(.style-bar-segmented) > menubutton > button:active,
+#styleBarMore > button:active {
+  background-color: color-mix(in srgb, currentColor 13%, transparent);
+}
+
+#styleBarRow .style-bar-group > button:checked,
+#styleBarRow .style-bar-group > menubutton > button:checked,
+#styleBarRow .style-bar-group > box:not(.style-bar-segmented) > menubutton > button:checked,
+#styleBarMore > button:checked {
+  background-color: color-mix(in srgb, var(--accent-color) 20%, transparent);
+  color: var(--accent-color);
+}
+
+#styleBarMore > button {
+  min-width: 30px;
+  padding: 0;
+}
+
+#styleBarRow .style-bar-group > button#styleBarFontFamily {
+  padding: 0 8px;
+}
+
+#styleBarRow .style-bar-dropdown-arrow {
+  opacity: 0.72;
+}
+
+/* Segmented instrument clusters: recessed capsule surface with concentric inner chips */
+#styleBarRow .style-bar-segmented {
+  background-color: color-mix(in srgb, currentColor 6%, transparent);
+  border-radius: 9px;
+  padding: 2px;
+}
+
+#styleBarRow .style-bar-segmented > button,
+#styleBarRow .style-bar-segmented > menubutton > button {
+  min-height: 26px;
+  min-width: 25px;
+  padding: 0;
+  border-radius: 7px;
+  border: none;
+  box-shadow: none;
+  background-color: transparent;
+  background-image: none;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+
+#styleBarRow .style-bar-segmented > menubutton > button {
+  padding: 0 5px;
+}
+
+#styleBarRow .style-bar-segmented > button:hover,
+#styleBarRow .style-bar-segmented > menubutton > button:hover {
+  background-color: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+#styleBarRow .style-bar-segmented > button:active,
+#styleBarRow .style-bar-segmented > menubutton > button:active {
+  background-color: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+#styleBarRow .style-bar-segmented > button:checked,
+#styleBarRow .style-bar-segmented > menubutton > button:checked {
+  background-color: color-mix(in srgb, var(--accent-color) 20%, transparent);
+  color: var(--accent-color);
+}
+
+#styleBarRow .style-bar-segmented > button:checked:hover,
+#styleBarRow .style-bar-segmented > menubutton > button:checked:hover {
+  background-color: color-mix(in srgb, var(--accent-color) 26%, transparent);
+}
+
+#styleBarRow .style-bar-width-toggles > button {
+  min-width: 21px;
+  padding: 0;
+}
+
+#styleBarRow .style-bar-text-toggles > button {
   padding: 0 10px;
 }
 
-/* The "⋯" menu: the groups that did not fit, one per entry, the title in a column */
+/* Popover surfaces and overflow menu */
+#styleBarRow popover.style-bar-popover > contents {
+  padding: 12px 14px;
+}
+
 #styleBarRow popover.style-bar-menu > contents {
-  padding: 8px 10px;
+  padding: 10px 12px;
 }
 
 #styleBarRow popover.style-bar-menu .style-bar-group {
@@ -353,23 +456,151 @@ image.flying-icon.TR {
 }
 
 #styleBarRow separator.style-bar-separator {
-  margin: 8px 0;
-  background-color: color-mix(in srgb, currentColor 15%, transparent);
+  margin: 8px 4px;
+  background-color: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+#styleBarRow popover separator.style-bar-popover-sep {
+  margin: 2px 0;
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
 }
 
 /* Palette swatches in the row's popovers: the current colour is ringed in the accent, like the floating palette. */
 #styleBarRow popover button.style-bar-swatch {
-  min-width: 28px;
-  min-height: 28px;
-  padding: 2px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 3px;
   border-radius: 999px;
+  transition: background-color 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+#styleBarRow popover button.style-bar-swatch:hover {
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
 }
 
 #styleBarRow popover button.style-bar-swatch.selected {
   box-shadow: inset 0 0 0 2px var(--accent-color);
 }
 
+/* Tonal secondary actions inside popovers (Custom Color…, No Fill, Custom…) */
+#styleBarRow popover button.style-bar-action-btn {
+  min-height: 30px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: none;
+  box-shadow: none;
+  background-image: none;
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  transition: background-color 140ms ease-out, box-shadow 140ms ease-out, color 140ms ease-out;
+}
+
+#styleBarRow popover button.style-bar-action-btn:hover {
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+#styleBarRow popover button.style-bar-action-btn:active {
+  background-color: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+#styleBarRow popover button.style-bar-action-btn.selected {
+  background-color: color-mix(in srgb, var(--accent-color) 18%, transparent);
+  color: var(--accent-color);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent-color) 55%, transparent);
+}
+
+#styleBarRow popover button.style-bar-action-btn.selected:hover {
+  background-color: color-mix(in srgb, var(--accent-color) 24%, transparent);
+}
+
+#styleBarRow popover button.style-bar-action-btn label {
+  font-weight: 500;
+}
+
+/* Stroke fill switch row */
+#styleBarRow popover .style-bar-switch-label {
+  font-weight: 500;
+}
+
+/* Unified stacked opacity control */
+#styleBarRow popover .style-bar-opacity-section {
+  min-width: 196px;
+}
+
+#styleBarRow popover .style-bar-opacity-value {
+  font-size: 0.92em;
+  font-weight: 600;
+  color: color-mix(in srgb, currentColor 88%, transparent);
+}
+
+#styleBarRow popover scale.style-bar-scale {
+  padding: 6px 0 4px 0;
+}
+
+#styleBarRow popover scale.style-bar-scale trough {
+  min-height: 4px;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+#styleBarRow popover scale.style-bar-scale highlight {
+  min-height: 4px;
+  border-radius: 999px;
+  background-color: var(--accent-color);
+}
+
+#styleBarRow popover scale.style-bar-scale slider {
+  min-width: 16px;
+  min-height: 16px;
+  margin: -6px 0;
+  border-radius: 999px;
+  background-color: #ffffff;
+  border: 2px solid var(--accent-color);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: box-shadow 120ms ease-out, background-color 120ms ease-out;
+}
+
+#styleBarRow popover scale.style-bar-scale slider:hover {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.34),
+              0 0 0 4px color-mix(in srgb, var(--accent-color) 16%, transparent);
+}
+
+#styleBarRow popover scale.style-bar-scale slider:active {
+  background-color: var(--accent-color);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.34),
+              0 0 0 5px color-mix(in srgb, var(--accent-color) 24%, transparent);
+}
+
+#styleBarRow popover scale.style-bar-scale:disabled highlight {
+  background-color: color-mix(in srgb, currentColor 24%, transparent);
+}
+
+#styleBarRow popover scale.style-bar-scale:disabled slider {
+  background-color: color-mix(in srgb, var(--window-bg-color) 65%, currentColor 35%);
+  border-color: color-mix(in srgb, currentColor 30%, transparent);
+  box-shadow: none;
+}
+
 /* Popover entries read like menu items */
+#styleBarRow popover button.style-bar-item {
+  border-radius: 6px;
+  padding: 4px 8px;
+  transition: background-color 120ms ease-out;
+}
+
+#styleBarRow popover button.style-bar-item:hover {
+  background-color: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+#styleBarRow popover button.style-bar-item:active {
+  background-color: color-mix(in srgb, currentColor 13%, transparent);
+}
+
+#styleBarRow popover .style-bar-size-grid button.style-bar-item {
+  min-width: 34px;
+  min-height: 28px;
+  padding: 2px 6px;
+}
+
 #styleBarRow popover button.style-bar-item label {
   font-weight: normal;
 }
@@ -377,6 +608,7 @@ image.flying-icon.TR {
 /* The current entry of a list of values (font sizes): bold as well as tinted, so it does not rely on colour */
 #styleBarRow popover button.style-bar-item.selected {
   background-color: color-mix(in srgb, var(--accent-color) 18%, transparent);
+  color: var(--accent-color);
 }
 
 #styleBarRow popover button.style-bar-item.selected label {

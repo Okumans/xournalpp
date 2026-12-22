@@ -20,16 +20,16 @@ SEP_BAND = (66, 78)          # the group separators cross this band
 
 # x offset of each control from the separator left of its group (the first group: from the separator right of it)
 OFFSETS: dict[str, int] = {
-    "stroke": -34, "fill": 80,
-    "width_very_fine": 59, "width_fine": 82, "width_medium": 105, "width_thick": 128, "width_very_thick": 151,
-    "solid": 28, "dashed": 57, "dashdot": 86, "dotted": 115, "sharp": 24, "round": 45,
-    "draw_default": 20, "draw_coord": 49, "draw_spline": 78, "draw_recognizer": 107,
-    "path_sharp": 25, "path_curved": 50,
-    "start": 85, "end": 143, "tool_head": 85,
-    "text_size_dec": 52, "text_size": 100, "text_size_inc": 146,
-    "align_left": 21, "align_center": 50, "align_right": 79,
+    "stroke": -28, "fill": 70,
+    "width_very_fine": 58, "width_fine": 81, "width_medium": 104, "width_thick": 127, "width_very_thick": 150,
+    "solid": 20, "dashed": 47, "dashdot": 74, "dotted": 101, "sharp": 20, "round": 47,
+    "draw_default": 20, "draw_coord": 47, "draw_spline": 74, "draw_recognizer": 101,
+    "path_sharp": 20, "path_curved": 47,
+    "start": 76, "end": 139, "tool_head": 76,
+    "text_size_dec": 52, "text_size": 100, "text_size_inc": 150,
+    "align_left": 20, "align_center": 47, "align_right": 74,
     "text_color": 28, "text_color_linear": 28,
-    "opacity": 100, "front": 28, "back": 58,
+    "opacity": 93, "front": 20, "back": 101,
 }
 CONTROL_GROUP: dict[str, str] = {
     "stroke": "stroke", "fill": "fill",
@@ -63,11 +63,10 @@ TOOL_LINEAR = ("stroke", "width", "lineStyle", "path", "heads", "opacity")
 TOOL_PLAIN_LINE = ("stroke", "width", "lineStyle", "path", "opacity")
 
 # Popover geometry, relative to the centre of the control that opened it
-SWATCH_DX0, SWATCH_DX, SWATCH_COLS = {"stroke": -68, "fill": -51}, 34, 5
-SWATCH_Y0, SWATCH_DY = {"stroke": 125, "fill": 125}, 34
-FILL_NONE_Y = 124
-SLIDER = {"opacity": (124, -74, 78), "fill": (265, -76, 77)}    # y, x of 0 %, x of 100 %
-HEAD_Y0, HEAD_DY = 124, 30
+SWATCH_DX0, SWATCH_DX, SWATCH_COLS = {"stroke": -84, "fill": -84}, 42, 5
+SWATCH_Y0, SWATCH_DY = {"stroke": 130, "fill": 130}, 42
+SLIDER = {"opacity": (141, -89, 90), "fill": (338, -108, 108)}    # y, x of 0 %, x of 100 %
+HEAD_Y0, HEAD_DY = 127, 34
 HEADS = ("none", "arrow", "triangle", "dot", "bar")
 
 # Shape tool thickness at the very fine, fine, medium, thick and very thick sizes
@@ -448,8 +447,8 @@ def opacity_drag_one_undo(t: T) -> None:
 # The Text group (labelled shapes)
 # ----------------------------------------------------------------------------------------------------------------
 # Popovers of the Text group, relative to the centre of the control that opened them
-SIZE_DX0, SIZE_DX, SIZE_COLS = -46, 27, 4
-SIZE_Y0, SIZE_DY = 125, 32
+SIZE_DX0, SIZE_DX, SIZE_COLS = -75, 50, 4
+SIZE_Y0, SIZE_DY = 128, 36
 FONT_STEPS = (6, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72)
 RED = "#ff0000ff"
 

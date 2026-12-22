@@ -10,51 +10,53 @@ from typing import cast
 import numpy as np
 
 from e2elib import COLORS, AppSettings, Frame, Point, StrokeSpec, T, frame_diff, region, scenario
-from scenarios_shape_style import (ERASER_TOOL, HIGHLIGHTER_TOOL, PEN_TOOL, ROW_Y, SWATCH_COLS, SWATCH_DX,
-                                   SWATCH_DX0, SWATCH_DY, SWATCH_Y0, click_ink, open_popover, pick_swatch, press,
-                                   relocate, row_visible, saved, separators, undo)
+from scenarios_shape_style import (CLOSED, ERASER_TOOL, HIGHLIGHTER_TOOL, PEN_TOOL, RECT_PTS, ROW_Y, SWATCH_COLS,
+                                   SWATCH_DX, SWATCH_DX0, SWATCH_DY, SWATCH_Y0, click_ink, draw_shape, more_dots_x,
+                                   open_popover, pick_swatch, press, relocate, row_visible, saved, select_object,
+                                   separators, undo)
 
 TEXT_GROUPS = ("font", "textStyle", "textColor", "textAlign")
 TEXT_SELECTED = ("font", "textStyle", "textColor", "textAlign", "order")
 STROKE_SELECTED = ("stroke", "fill", "width", "lineStyle", "order")
 
 # Popover geometry for the StrokeToggle Fill panel (Pen / Highlighter / Stroke selection), relative to button centre.
-STROKE_FILL_TOGGLE_Y = 124
-STROKE_FILL_SLIDER_Y = 166
-STROKE_FILL_SLIDER_X0 = -74
-STROKE_FILL_SLIDER_X1 = 78
+STROKE_FILL_SWITCH_DX = 74
+STROKE_FILL_TOGGLE_Y = 131
+STROKE_FILL_SLIDER_Y = 197
+STROKE_FILL_SLIDER_X0 = -89
+STROKE_FILL_SLIDER_X1 = 90
 
 # Font group offsets (g0) relative to the separator left of textStyle.
-FONT_FAMILY_X = -156
-FONT_SIZE_DEC_X = -116
-FONT_SIZE_X = -68
-FONT_SIZE_INC_X = -22
+FONT_FAMILY_X = -170
+FONT_SIZE_DEC_X = -120
+FONT_SIZE_X = -70
+FONT_SIZE_INC_X = -20
 
 # EraserMode group offsets (g0) relative to the separator left of width.
-ERASER_STANDARD_X = -259
-ERASER_WHITEOUT_X = -169
-ERASER_DELETE_X = -64
+ERASER_STANDARD_X = -255
+ERASER_WHITEOUT_X = -167
+ERASER_DELETE_X = -62
 
-# TextStyle linked toggle buttons (B | I | U | S | x² | x₂) relative to separator left of textStyle.
-TEXT_BOLD_X = 21
-TEXT_ITALIC_X = 50
-TEXT_UNDERLINE_X = 79
-TEXT_STRIKE_X = 108
-TEXT_SUPER_X = 138
-TEXT_SUB_X = 167
+# TextStyle segmented toggle buttons (B | I | U | S | x² | x₂) relative to separator left of textStyle.
+TEXT_BOLD_X = 20
+TEXT_ITALIC_X = 47
+TEXT_UNDERLINE_X = 74
+TEXT_STRIKE_X = 101
+TEXT_SUPER_X = 128
+TEXT_SUB_X = 155
 
-# TextAlign linked toggle buttons (Left | Center | Right | Justify) relative to separator left of textAlign.
-ALIGN_LEFT_X = 21
-ALIGN_CENTER_X = 50
-ALIGN_RIGHT_X = 79
-ALIGN_JUSTIFY_X = 108
+# TextAlign segmented toggle buttons (Left | Center | Right | Justify) relative to separator left of textAlign.
+ALIGN_LEFT_X = 20
+ALIGN_CENTER_X = 47
+ALIGN_RIGHT_X = 74
+ALIGN_JUSTIFY_X = 101
 
 # TextColor button relative to separator left of textColor.
 TEXT_COLOR_X = 28
 
 FONT_STEPS = (6, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72)
-SIZE_DX0, SIZE_DX, SIZE_COLS = -46, 27, 4
-SIZE_Y0, SIZE_DY = 125, 32
+SIZE_DX0, SIZE_DX, SIZE_COLS = -75, 50, 4
+SIZE_Y0, SIZE_DY = 128, 36
 
 
 def _sep(t: T, expected_groups: Sequence[str]) -> list[int]:
@@ -94,7 +96,7 @@ def _open_group_popover(t: T, groups: Sequence[str], group_name: str, dx: int) -
 
 def _enable_stroke_fill(t: T, groups: Sequence[str], opacity_pct: int = 50) -> None:
     bx, _ = open_popover(t, groups, "fill")
-    t.click(bx, STROKE_FILL_TOGGLE_Y)
+    t.click(bx + STROKE_FILL_SWITCH_DX, STROKE_FILL_TOGGLE_Y)
     t.settle(timeout=2, quiet=0.2)
     sx = int(round(bx + STROKE_FILL_SLIDER_X0 + (STROKE_FILL_SLIDER_X1 - STROKE_FILL_SLIDER_X0) * opacity_pct / 100))
     t.click(sx, STROKE_FILL_SLIDER_Y)
@@ -123,14 +125,6 @@ def _pick_font_size(t: T, groups: Sequence[str], size: int) -> None:
 
 def _dark_settings() -> AppSettings:
     return cast(AppSettings, {"themePresetName": "dark", "themeVariant": "forceDark"})
-
-
-def _more_dots_x(img: Frame) -> int:
-    band = img[ROW_Y - 2 : ROW_Y + 3].astype(int)
-    bg = img[55, img.shape[1] // 2].astype(int)
-    grey = (band.max(axis=2) - band.min(axis=2) < 20) & (np.abs(band - bg).sum(axis=2) > 200)
-    xs = grey.any(axis=0).nonzero()[0]
-    return int(xs.max()) - 7 if len(xs) else 0
 
 
 def _fill_alpha(s_fill: str | None) -> int | None:
@@ -302,6 +296,7 @@ def text_pre_toggle_and_live_editor(t: T) -> None:
     _click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_SUPER_X)
     t.type("2")
     _click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_SUB_X)
+    t.park_pointer()
     t.type("3")
     # Font size +/- and preset
     _click_group_x(t, TEXT_GROUPS, "font", FONT_SIZE_INC_X)
@@ -440,7 +435,7 @@ def gallery_light_dark_narrow(t: T) -> None:
     for dark in (False, True):
         mode = "dark" if dark else "light"
         t.start(settings=_dark_settings() if dark else None)
-        # Pen
+        # Pen & Pen Fill popover (off + on)
         t.tool("pen")
         t.check(row_visible(t), f"{mode}: pen shows style bar")
         t.park_pointer()
@@ -448,6 +443,17 @@ def gallery_light_dark_narrow(t: T) -> None:
         t.snap(f"{mode}-pen", wide_frame)
         wide_chroma = _side_palette_chroma_pixels(wide_frame)
         t.check(wide_chroma > 50, f"{mode}: side color palette visible at wide width", str(wide_chroma))
+        bx, _ = open_popover(t, PEN_TOOL, "fill")
+        t.park_pointer()
+        t.snap(f"{mode}-pen-fill-popover-off")
+        t.click(bx + STROKE_FILL_SWITCH_DX, STROKE_FILL_TOGGLE_Y)
+        t.settle(timeout=2, quiet=0.25)
+        t.park_pointer()
+        t.snap(f"{mode}-pen-fill-popover-on")
+        t.click(bx + STROKE_FILL_SWITCH_DX, STROKE_FILL_TOGGLE_Y)
+        t.settle(timeout=2, quiet=0.2)
+        t.key("Escape")
+        t.settle(timeout=2, quiet=0.2)
         # Highlighter
         t.tool("highlighter")
         t.check(row_visible(t), f"{mode}: highlighter shows style bar")
@@ -470,12 +476,32 @@ def gallery_light_dark_narrow(t: T) -> None:
         t.snap(f"{mode}-text-editor")
         t.key("Escape")
         t.settle(timeout=2, quiet=0.2)
-        # Shape
+        # Shape tool + selected closed rectangle with Stroke, Fill, and Opacity popovers
         t.key("r")
         relocate(t)
         t.check(row_visible(t), f"{mode}: shape tool shows style bar")
         t.park_pointer()
         t.snap(f"{mode}-shape")
+        draw_shape(t, "r", RECT_PTS)
+        select_object(t, 400, 200)
+        t.check(row_visible(t), f"{mode}: selected rectangle shows style bar")
+        t.park_pointer()
+        t.snap(f"{mode}-shape-selected")
+        open_popover(t, CLOSED, "stroke")
+        t.park_pointer()
+        t.snap(f"{mode}-shape-stroke-popover")
+        t.key("Escape")
+        t.settle(timeout=2, quiet=0.2)
+        open_popover(t, CLOSED, "fill")
+        t.park_pointer()
+        t.snap(f"{mode}-shape-fill-popover")
+        t.key("Escape")
+        t.settle(timeout=2, quiet=0.2)
+        open_popover(t, CLOSED, "opacity")
+        t.park_pointer()
+        t.snap(f"{mode}-shape-opacity-popover")
+        t.key("Escape")
+        t.settle(timeout=2, quiet=0.2)
 
         # Narrow overflow snapshots (480px shows ⋯ menu for Pen, TextEditor, and Shape)
         t.set_output_size(480)
@@ -486,8 +512,12 @@ def gallery_light_dark_narrow(t: T) -> None:
         t.snap(f"{mode}-pen-narrow", narrow_frame)
         narrow_chroma = _side_palette_chroma_pixels(narrow_frame)
         t.check(narrow_chroma == 0, f"{mode}: side color palette hidden at 480px", str(narrow_chroma))
-        more = _more_dots_x(t.frame())
+        more = more_dots_x(t)
+        band = (max(0, more - 30), 104, min(t.frame().shape[1], more + 30), 116)
+        before = region(t.frame(), *band).copy()
         t.click(more, ROW_Y)
+        opened = t.wait_for(lambda: frame_diff(before, region(t.frame(), *band)) > 300, 5, what="more menu")
+        t.check(opened, f"{mode}: pen narrow '⋯' menu opens", f"more={more}")
         t.settle(timeout=2, quiet=0.3)
         t.park_pointer()
         t.snap(f"{mode}-pen-narrow-menu")
@@ -510,8 +540,12 @@ def gallery_light_dark_narrow(t: T) -> None:
         t.settle(timeout=2, quiet=0.2)
         t.park_pointer()
         t.snap(f"{mode}-text-editor-narrow")
-        more = _more_dots_x(t.frame())
+        more = more_dots_x(t)
+        band = (max(0, more - 30), 104, min(t.frame().shape[1], more + 30), 116)
+        before = region(t.frame(), *band).copy()
         t.click(more, ROW_Y)
+        opened = t.wait_for(lambda: frame_diff(before, region(t.frame(), *band)) > 300, 5, what="more menu")
+        t.check(opened, f"{mode}: text editor narrow '⋯' menu opens", f"more={more}")
         t.settle(timeout=2, quiet=0.3)
         t.park_pointer()
         t.snap(f"{mode}-text-editor-narrow-menu")

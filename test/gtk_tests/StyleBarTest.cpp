@@ -431,7 +431,14 @@ TEST_F(StyleBarTest, AdaptiveFillSwitchesBetweenShapeColorAndStrokeToggleWithout
     auto* stack = GTK_STACK(findFirst(popover, GTK_TYPE_STACK));
     ASSERT_NE(stack, nullptr);
     EXPECT_STREQ(gtk_stack_get_visible_child_name(stack), "shape");
-    EXPECT_NE(findByName(popover, "styleBarNoFill"), nullptr);
+    GtkWidget* noFillBtn = findByName(popover, "styleBarNoFill");
+    ASSERT_NE(noFillBtn, nullptr);
+    EXPECT_TRUE(gtk_widget_has_css_class(noFillBtn, "selected"));
+    EXPECT_NE(findByName(popover, "styleBarFillCustom"), nullptr);
+    auto filledRect = rectangles(2);
+    filledRect.fill = Color(0xff0000ffU);
+    setState(filledRect);
+    EXPECT_FALSE(gtk_widget_has_css_class(noFillBtn, "selected"));
     gtk_popover_popdown(GTK_POPOVER(popover));
     pump(30);
 
@@ -440,10 +447,11 @@ TEST_F(StyleBarTest, AdaptiveFillSwitchesBetweenShapeColorAndStrokeToggleWithout
     gtk_menu_button_popup(fillBtn);
     pump(60);
     EXPECT_STREQ(gtk_stack_get_visible_child_name(stack), "stroke");
-    GtkWidget* filledToggle = findByName(popover, "styleBarStrokeFilled");
-    ASSERT_NE(filledToggle, nullptr);
+    GtkWidget* filledSwitch = findByName(popover, "styleBarStrokeFilled");
+    ASSERT_NE(filledSwitch, nullptr);
+    ASSERT_TRUE(GTK_IS_SWITCH(filledSwitch));
     EXPECT_NE(findByName(popover, "styleBarStrokeFillOpacity"), nullptr);
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(filledToggle), true);
+    gtk_switch_set_active(GTK_SWITCH(filledSwitch), true);
     pump(30);
     ASSERT_EQ(source.applyCount, 1);
     ASSERT_TRUE(source.lastEdit.strokeFill.has_value());
@@ -653,9 +661,16 @@ TEST_F(StyleBarTest, SyncShowsExactSliderValue) {
     setState(st);
     auto* button = GTK_MENU_BUTTON(findFirst(bar->groupWidget(StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
     ASSERT_NE(button, nullptr);
-    GtkWidget* range = findFirst(GTK_WIDGET(gtk_menu_button_get_popover(button)), GTK_TYPE_RANGE);
+    GtkWidget* popover = GTK_WIDGET(gtk_menu_button_get_popover(button));
+    GtkWidget* range = findFirst(popover, GTK_TYPE_RANGE);
     ASSERT_NE(range, nullptr);
     EXPECT_DOUBLE_EQ(gtk_range_get_value(GTK_RANGE(range)), 37.0);
+    EXPECT_FALSE(gtk_widget_has_css_class(range, "marks-before"));
+    EXPECT_FALSE(gtk_widget_has_css_class(range, "marks-after"));
+    std::vector<GtkWidget*> valueLabels;
+    collectWithClass(popover, "style-bar-opacity-value", valueLabels);
+    ASSERT_EQ(valueLabels.size(), 1u);
+    EXPECT_STREQ(gtk_label_get_text(GTK_LABEL(valueLabels[0])), "37 %");
     EXPECT_EQ(source.applyCount, 0);
 }
 

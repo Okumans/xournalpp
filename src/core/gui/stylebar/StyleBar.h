@@ -83,10 +83,16 @@ private:
 
     /// A GtkRange that commits once per gesture (see Slider in the .cpp)
     struct Slider;
-    /// A popover's palette swatches, rebuilt from the current palette each time the popover opens
+    /// A popover's palette swatches, built eagerly and rebuilt when the palette changes
     struct SwatchGrid;
     /// Data of a signal handler: the handlers only run while the bar exists
     struct Handler;
+    /// Stacked opacity control: header row ("Opacity" + tabular percentage) over a clean full-width slider
+    struct OpacitySection {
+        GtkWidget* root = nullptr;
+        GtkWidget* valueLabel = nullptr;
+        Slider* slider = nullptr;
+    };
 
     GtkWidget* buildStroke();
     GtkWidget* buildFill();
@@ -104,7 +110,7 @@ private:
     GtkWidget* buildOpacity();
     GtkWidget* buildOrder();
 
-    /// A linked group of toggle buttons; `isOn` tells which one shows the current value (none: the values differ)
+    /// A segmented group of toggle buttons; `isOn` tells which one shows the current value (none: the values differ)
     struct ToggleSpec {
         GtkWidget* content;
         const char* tooltip;
@@ -116,6 +122,8 @@ private:
     /// A menu button whose popover is `content`; the popover is tracked so refresh() can close it
     GtkWidget* newMenuButton(GtkWidget* content, const char* tooltip, GtkWidget** popoverOut = nullptr);
     Slider* newSlider(double max, double step, std::function<void(double)> live, std::function<void(double)> commit);
+    OpacitySection buildOpacitySection(const char* tooltip, std::function<void(double)> live,
+                                       std::function<void(double)> commit);
     SwatchGrid* newSwatchGrid(std::function<std::optional<Color>(const StyleBarState&)> current,
                               std::function<void(Color)> picked);
 
@@ -126,7 +134,7 @@ private:
     void apply(const StyleEdit& edit);
     /**
      * A menu button showing a colour (a dot, or "—" where elements differ). Its popover holds the palette swatches
-     * and a "Custom…" entry; a pick applies `edit(color)`. Shared by the Stroke and TextColor groups.
+     * and a "Custom Color…" entry; a pick applies `edit(color)`. Shared by the Stroke and TextColor groups.
      */
     GtkWidget* newColorButton(const char* tooltip, std::function<std::optional<Color>(const StyleBarState&)> current,
                               std::function<StyleEdit(Color)> edit);
