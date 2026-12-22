@@ -541,6 +541,8 @@ def pdf_text_page(t: T) -> None:
     t.start(width=PDF_W, height=PDF_H, pdf=pdf)
     time.sleep(1.0)                             # the PDF page renders and its text becomes searchable
     t.settle(timeout=8)
+    # Hide the floating StyleBar overlay so find_page() sees the real top edge of the tall PDF page.
+    t.tool("select")
     t.find_page()
 
 
@@ -588,7 +590,7 @@ def pdf_text_inside_hollow_rectangle(t: T) -> None:
     hit on a press (Interior is not a click hit), so PDF text keeps priority there."""
     pdf_text_page(t)
     shape_tool(t, "rectangle")
-    t.draw([(50, 40), (500, 130)], step=5)
+    t.draw([(50, 130), (500, 55)], step=5)
     d = saved_doc(t)
     t.check(len(d.shapes) == 1, "one rectangle over the text", str([fmt(s) for s in d.shapes]))
     if not d.shapes:

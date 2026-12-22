@@ -782,3 +782,91 @@ TEST_F(ShapeLabelEdit, ScaleSelectionClampedByLabel) {
     control->clearSelection();
     EXPECT_TRUE(shape->labelFits(shape->getFrame()));
 }
+
+TEST_F(ShapeLabelEdit, ResizedShapeStillSelectedRendersUnstretchedStroke) {
+    control->selectTool(TOOL_SMART_SELECT);
+    ShapeStyle style;
+    style.corners = ShapeCorners::Round;
+    style.width = 4.0;
+    auto owned = Shape::makeClosed(ShapeKind::Rectangle, {{220, 200}, 260, 80, 0.0}, Colors::red, style);
+    owned->setLabel(label("this is something"));
+    Shape* shape = owned.get();
+    page->getSelectedLayer()->addElement(std::move(owned));
+
+    auto selected = SelectionFactory::createFromElementOnActiveLayer(control.get(), page, pageView, shape);
+    window->getXournal()->setSelection(selected.release());
+    auto* selection = window->getXournal()->getSelection();
+    ASSERT_NE(selection, nullptr);
+
+    // Shrink horizontally and stretch vertically without finalizing the selection.
+    auto rect = selection->getRect();
+    selection->mouseDown(CURSOR_SELECTION_RIGHT, rect.x + rect.width, rect.y + rect.height / 2.0);
+    selection->mouseMove(rect.x + 150.0, rect.y + rect.height / 2.0, false, false);
+    selection->mouseUp();
+
+    rect = selection->getRect();
+    selection->mouseDown(CURSOR_SELECTION_BOTTOM, rect.x + rect.width / 2.0, rect.y + rect.height);
+    selection->mouseMove(rect.x + rect.width / 2.0, rect.y + 220.0, false, false);
+    selection->mouseUp();
+
+    rect = selection->getRect();
+    ASSERT_LT(rect.width, 200.0);
+    ASSERT_GT(rect.height, 180.0);
+
+    auto measureStrokeEdges = [&](int& topThick, int& leftThick) {
+        constexpr int W = 600;
+        constexpr int H = 600;
+        cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, W, H);
+        cairo_t* cr = cairo_create(surf);
+        selection->paint(cr, 1.0);
+        cairo_destroy(cr);
+        cairo_surface_flush(surf);
+
+        const auto* data = cairo_image_surface_get_data(surf);
+        const int stride = cairo_image_surface_get_stride(surf);
+        auto isRed = [&](int px, int py) {
+            if (px < 0 || py < 0 || px >= W || py >= H) {
+                return false;
+            }
+            const auto pixel = *reinterpret_cast<const uint32_t*>(data + py * stride + px * 4);
+            const int r = static_cast<int>((pixel >> 16) & 0xffU);
+            const int g = static_cast<int>((pixel >> 8) & 0xffU);
+            const int b = static_cast<int>(pixel & 0xffU);
+            return r > g + 80 && r > b + 80;
+        };
+
+        topThick = 0;
+        // Sample at 1/4 along each edge to stay clear of the midpoint resize handle pills.
+        const int cx = static_cast<int>(rect.x + rect.width * 0.25);
+        const int yStart = std::max(0, static_cast<int>(rect.y) - 5);
+        const int yEnd = std::min(H, static_cast<int>(rect.y) + 35);
+        for (int py = yStart; py < yEnd; ++py) {
+            if (isRed(cx, py)) {
+                ++topThick;
+            }
+        }
+
+        leftThick = 0;
+        const int cy = static_cast<int>(rect.y + rect.height * 0.25);
+        const int xStart = std::max(0, static_cast<int>(rect.x) - 5);
+        const int xEnd = std::min(W, static_cast<int>(rect.x) + 35);
+        for (int px = xStart; px < xEnd; ++px) {
+            if (isRed(px, cy)) {
+                ++leftThick;
+            }
+        }
+        cairo_surface_destroy(surf);
+    };
+
+    // Paint twice: first bakes transformed clones into crBuffer, second reuses cached crBuffer.
+    for (int pass = 0; pass < 2; ++pass) {
+        int topThick = 0;
+        int leftThick = 0;
+        measureStrokeEdges(topThick, leftThick);
+        ASSERT_GE(topThick, 2) << "pass " << pass;
+        ASSERT_GE(leftThick, 2) << "pass " << pass;
+        const double ratio =
+                static_cast<double>(std::max(topThick, leftThick)) / static_cast<double>(std::min(topThick, leftThick));
+        EXPECT_LT(ratio, 1.6) << "pass " << pass << " top=" << topThick << " left=" << leftThick;
+    }
+}

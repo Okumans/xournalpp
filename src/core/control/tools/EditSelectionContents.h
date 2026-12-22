@@ -185,6 +185,9 @@ private:
      */
     void deleteViewBuffer();
 
+    /// Paints clones transformed to the current selection frame (unrotated; caller applies rotation).
+    void paintTransformedClones(cairo_t* cr, double x, double y, double fx, double fy, double zoom) const;
+
     /// Drops the view buffer and repaints the selection (when there is a view)
     void repaintAfterChange();
 

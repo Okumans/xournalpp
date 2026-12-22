@@ -805,6 +805,9 @@ void EditSelectionContents::updateContent(Rectangle<double> bounds, Rectangle<do
 
         primaryActions.push_back(std::make_unique<ScaleUndoAction>(this->sourcePage, &this->selected, px, py, fx, fy,
                                                                    this->lastRotation, restoreLineWidth));
+        // Drop any pre-resize bitmap so post-release paints never stretch a stale raster buffer.
+        this->rescaleId.cancel();
+        this->deleteViewBuffer();
     }
 
     if (!primaryActions.empty()) {
@@ -864,6 +867,57 @@ void EditSelectionContents::updateContent(Rectangle<double> bounds, Rectangle<do
     this->sourcePage = targetPage;
 }
 
+void EditSelectionContents::paintTransformedClones(cairo_t* cr, double x, double y, double fx, double fy,
+                                                   double zoom) const {
+    SelectionTransform t;
+    t.mx = x - this->originalBounds.x;
+    t.my = y - this->originalBounds.y;
+    t.scale = true;
+    t.sx0 = x;
+    t.sy0 = y;
+    t.fx = fx;
+    t.fy = fy;
+    t.rotate = false;  // cr already has the rotation transform applied by EditSelection::paint
+    t.restoreLineWidth = this->restoreLineWidth;
+
+    struct PreviewContainer final: ElementContainer {
+        std::vector<ElementPtr> owned;
+        void forEachElement(std::function<void(const Element*)> f) const override {
+            for (const auto& el: owned) {
+                f(el.get());
+            }
+        }
+    } preview;
+    preview.owned.reserve(this->insertionOrder.size());
+    std::unordered_map<const void*, const void*> origToClone;
+    origToClone.reserve(this->insertionOrder.size());
+    for (const auto& [e, _]: this->insertionOrder) {
+        auto clone = e->clone();
+        t.apply(*clone);
+        origToClone.emplace(e.get(), clone.get());
+        preview.owned.push_back(std::move(clone));
+    }
+
+    cairo_save(cr);
+    cairo_scale(cr, zoom, zoom);
+    std::vector<xoj::view::MediaRenderOverride> mediaOverrides;
+    if (this->xournal) {
+        if (auto* mc = this->xournal->getMediaAnimationController()) {
+            mediaOverrides = mc->snapshotSelectionOverrides(this->selected);
+            for (auto& ov: mediaOverrides) {
+                if (auto it = origToClone.find(ov.element); it != origToClone.end()) {
+                    ov.element = it->second;
+                }
+            }
+        }
+    }
+    auto ctx = xoj::view::Context::createDefault(cr);
+    ctx.mediaOverrides = mediaOverrides.empty() ? nullptr : &mediaOverrides;
+    xoj::view::ElementContainerView view(&preview);
+    view.draw(ctx);
+    cairo_restore(cr);
+}
+
 /**
  * paints the selection
  */
@@ -887,67 +941,18 @@ void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotati
         this->rotation = rotation;
     }
 
-    // Live label re-layout: during an active resize drag of a selection holding a labelled shape (within
-    // PREVIEW_VECTOR_LIMIT), paint transformed clones so labels re-wrap live instead of stretching the bitmap. Moves,
-    // rotations, idle repaints, and larger selections keep the bitmap.
+    // For scaled selections containing shapes (within PREVIEW_VECTOR_LIMIT), draw transformed clones during active
+    // resize drags and bake them into crBuffer after release so strokes, corners, arrowheads, and re-wrapped labels
+    // never stretch.
     const bool isScaled = (width != this->originalBounds.width || height != this->originalBounds.height);
-    if (isResizing && isScaled && this->selected.size() <= PREVIEW_VECTOR_LIMIT) {
-        const bool hasLabelledShape = std::any_of(this->selected.begin(), this->selected.end(), [](const Element* e) {
-            return e->getType() == ELEMENT_SHAPE && static_cast<const Shape*>(e)->getLabel() != nullptr;
-        });
-        if (hasLabelledShape) {
-            // Drop any pre-existing bitmap so no stale crBuffer survives after the resize ends.
-            this->deleteViewBuffer();
-
-            SelectionTransform t;
-            t.mx = x - this->originalBounds.x;
-            t.my = y - this->originalBounds.y;
-            t.scale = true;
-            t.sx0 = x;
-            t.sy0 = y;
-            t.fx = fx;
-            t.fy = fy;
-            t.rotate = false;  // cr already has the rotation transform applied by EditSelection::paint
-            t.restoreLineWidth = this->restoreLineWidth;
-
-            struct PreviewContainer final: ElementContainer {
-                std::vector<ElementPtr> owned;
-                void forEachElement(std::function<void(const Element*)> f) const override {
-                    for (const auto& el: owned) {
-                        f(el.get());
-                    }
-                }
-            } preview;
-            preview.owned.reserve(this->insertionOrder.size());
-            std::unordered_map<const void*, const void*> origToClone;
-            origToClone.reserve(this->insertionOrder.size());
-            for (const auto& [e, _]: this->insertionOrder) {
-                auto clone = e->clone();
-                t.apply(*clone);
-                origToClone.emplace(e.get(), clone.get());
-                preview.owned.push_back(std::move(clone));
-            }
-
-            cairo_save(cr);
-            cairo_scale(cr, zoom, zoom);
-            std::vector<xoj::view::MediaRenderOverride> mediaOverrides;
-            if (this->xournal) {
-                if (auto* mc = this->xournal->getMediaAnimationController()) {
-                    mediaOverrides = mc->snapshotSelectionOverrides(this->selected);
-                    for (auto& ov: mediaOverrides) {
-                        if (auto it = origToClone.find(ov.element); it != origToClone.end()) {
-                            ov.element = it->second;
-                        }
-                    }
-                }
-            }
-            auto ctx = xoj::view::Context::createDefault(cr);
-            ctx.mediaOverrides = mediaOverrides.empty() ? nullptr : &mediaOverrides;
-            xoj::view::ElementContainerView view(&preview);
-            view.draw(ctx);
-            cairo_restore(cr);
-            return;
-        }
+    const bool hasShape = std::any_of(this->selected.begin(), this->selected.end(),
+                                      [](const Element* e) { return e->getType() == ELEMENT_SHAPE; });
+    const bool useVectorShapes = isScaled && hasShape && this->selected.size() <= PREVIEW_VECTOR_LIMIT;
+    if (isResizing && useVectorShapes) {
+        this->rescaleId.cancel();
+        this->deleteViewBuffer();
+        this->paintTransformedClones(cr, x, y, fx, fy, zoom);
+        return;
     }
 
     const int wTarget = std::max(1, static_cast<int>(std::abs(width) * zoom));
@@ -961,24 +966,31 @@ void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotati
         this->bufferMirroredY = mirrorY;
         cairo_t* cr2 = cairo_create(this->crBuffer);
 
-        int dx = static_cast<int>(this->relativeX * zoom);
-        int dy = static_cast<int>(this->relativeY * zoom);
+        if (useVectorShapes) {
+            const int originX = static_cast<int>(std::min(x, x + width) * zoom);
+            const int originY = static_cast<int>(std::min(y, y + height) * zoom);
+            cairo_translate(cr2, -originX, -originY);
+            this->paintTransformedClones(cr2, x, y, fx, fy, zoom);
+        } else {
+            int dx = static_cast<int>(this->relativeX * zoom);
+            int dy = static_cast<int>(this->relativeY * zoom);
 
-        cairo_translate(cr2, mirrorX ? -width * zoom : 0, mirrorY ? -height * zoom : 0);
-        cairo_scale(cr2, fx, fy);
-        cairo_translate(cr2, -dx, -dy);
-        cairo_scale(cr2, zoom, zoom);
+            cairo_translate(cr2, mirrorX ? -width * zoom : 0, mirrorY ? -height * zoom : 0);
+            cairo_scale(cr2, fx, fy);
+            cairo_translate(cr2, -dx, -dy);
+            cairo_scale(cr2, zoom, zoom);
 
-        std::vector<xoj::view::MediaRenderOverride> mediaOverrides;
-        if (this->xournal) {
-            if (auto* mc = this->xournal->getMediaAnimationController()) {
-                mediaOverrides = mc->snapshotSelectionOverrides(this->selected);
+            std::vector<xoj::view::MediaRenderOverride> mediaOverrides;
+            if (this->xournal) {
+                if (auto* mc = this->xournal->getMediaAnimationController()) {
+                    mediaOverrides = mc->snapshotSelectionOverrides(this->selected);
+                }
             }
+            auto ctx = xoj::view::Context::createDefault(cr2);
+            ctx.mediaOverrides = mediaOverrides.empty() ? nullptr : &mediaOverrides;
+            xoj::view::ElementContainerView view(this);
+            view.draw(ctx);
         }
-        auto ctx = xoj::view::Context::createDefault(cr2);
-        ctx.mediaOverrides = mediaOverrides.empty() ? nullptr : &mediaOverrides;
-        xoj::view::ElementContainerView view(this);
-        view.draw(ctx);
 
         cairo_destroy(cr2);
     }

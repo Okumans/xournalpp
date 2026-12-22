@@ -116,16 +116,19 @@ bool Shape::labelFits(const Frame& f) const {
         return true;
     }
     const double wrap = xoj::shape::closedLabelBox(kind, f).wrapWidth;
+    double textWidth = 0.0;
     double textHeight = 0.0;
     if (label->getWrap() == wrap) {
+        textWidth = label->getEffectiveBounds().width;
         textHeight = label->getNaturalSize().height;
     } else {
         auto copy = label->cloneText();
         copy->setWrap(wrap);
+        textWidth = copy->getEffectiveBounds().width;
         textHeight = copy->getNaturalSize().height;
     }
     const double needed = xoj::shape::heightToFit(kind, textHeight);
-    return f.height + 1e-9 >= needed;
+    return f.height + 1e-9 >= needed && textWidth <= wrap + 0.5;
 }
 
 auto Shape::getGeometry() const -> ShapeGeometry {

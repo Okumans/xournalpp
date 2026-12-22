@@ -353,3 +353,33 @@ TEST(SelectionTransform, ClampEdgeCases) {
     EXPECT_DOUBLE_EQ(clampScaleForLabels(list, 0.5, transformAt), 1.0);
     EXPECT_DOUBLE_EQ(clampScaleForLabels(list, 1.5, transformAt), 1.5);
 }
+
+TEST(SelectionTransform, ClampStopsHorizontalOverflowOnLongWord) {
+    ShapeStyle style;
+    style.corners = ShapeCorners::Round;
+    auto rect = Shape::makeClosed(ShapeKind::Rectangle, {{200, 150}, 240, 80, 0.0}, Color(0xff0000U), style);
+    rect->setLabel(makeLabel("this is something", 20.0));
+    ASSERT_TRUE(rect->labelFits(rect->getFrame()));
+    const std::vector<const Shape*> list{rect.get()};
+    const auto transformAt = [](double f) {
+        SelectionTransform t;
+        t.scale = true;
+        t.sx0 = 80;
+        t.sy0 = 110;
+        t.fx = f;
+        t.fy = 1.0;
+        return t;
+    };
+    const double clamped = clampScaleForLabels(list, 0.2, transformAt);
+    EXPECT_GT(clamped, 0.2);
+    EXPECT_LE(clamped, 1.0);
+
+    const xoj::shape::Frame atClamped = rect->scaledFrame(80, 110, clamped, 1.0, 0.0);
+    EXPECT_TRUE(rect->labelFits(atClamped));
+    EXPECT_FALSE(rect->labelFits(rect->scaledFrame(80, 110, clamped - 1e-3, 1.0, 0.0)));
+
+    auto copy = rect->getLabel()->cloneText();
+    const double wrap = xoj::shape::closedLabelBox(ShapeKind::Rectangle, atClamped).wrapWidth;
+    copy->setWrap(wrap);
+    EXPECT_LE(copy->getEffectiveBounds().width, wrap + 0.5);
+}
