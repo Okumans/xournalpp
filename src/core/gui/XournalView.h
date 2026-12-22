@@ -110,15 +110,7 @@ public:
 
     void ensureRectIsVisible(int x, int y, int width, int height);
 
-    /**
-     * A bar above the canvas appeared (`delta` > 0: its height) or disappeared (`delta` < 0). At the next canvas
-     * allocation that changes the height, the vertical scroll and the centering absorb it, so the pages keep their
-     * screen position (Layout::setTopInset keeps the room to scroll). The scroll is clamped to its range: when the bar
-     * disappears with the view at the top, the pages move up. Expires if no such allocation follows soon.
-     */
-    void compensateTopInset(int delta);
-
-    /// The canvas widget's size_allocate: recomputes the centering and applies a pending top-inset compensation
+    /// The canvas widget's size_allocate: recomputes the centering padding
     void allocateCanvas(int width, int height);
 
     void setSelection(EditSelection* selection);
@@ -282,16 +274,6 @@ private:
      */
     int preloadDirection = 1;
     std::optional<Range> lastSelectionPaintBounds;
-
-    /// See compensateTopInset(): the change not yet applied by an allocation
-    std::optional<int> pendingTopInset;
-    xoj::util::GSourceURef topInsetExpiry;
-    static auto expireTopInset(XournalView* self) -> gboolean;
-    /// The height of the bars above the canvas, as reported
-    int barInset = 0;
-    /// The inset passed to the Layout: what the allocations compensated so far (0 once the bars are gone)
-    int topInset = 0;
-    int lastCanvasHeight = -1;
 
     friend class Layout;
 };

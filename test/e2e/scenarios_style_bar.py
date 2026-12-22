@@ -127,7 +127,7 @@ def _dark_settings() -> AppSettings:
 
 def _more_dots_x(img: Frame) -> int:
     band = img[ROW_Y - 2 : ROW_Y + 3].astype(int)
-    bg = img[60, 3].astype(int)
+    bg = img[55, img.shape[1] // 2].astype(int)
     grey = (band.max(axis=2) - band.min(axis=2) < 20) & (np.abs(band - bg).sum(axis=2) > 200)
     xs = grey.any(axis=0).nonzero()[0]
     return int(xs.max()) - 7 if len(xs) else 0

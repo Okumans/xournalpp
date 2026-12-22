@@ -51,12 +51,6 @@ public:
     void setAllowed(bool allowed);
 
     /**
-     * Called with the row's height when the row appears, and with its negation when it disappears (the canvas below
-     * keeps the page in place: XournalView::compensateTopInset).
-     */
-    void setTopInsetListener(std::function<void(int)> listener);
-
-    /**
      * Called when the row is about to hide while the keyboard focus sits in it (or in one of its popovers), or when a
      * popover closes while editing text: the owner moves the focus to the canvas so typing and tool keys keep working.
      */
@@ -154,9 +148,7 @@ private:
     Placement building = Placement::Row;
 
     std::function<void()> focusCanvas;
-    std::function<void(int)> topInsetListener;
-    /// The height reported to topInsetListener when the row appeared; 0 while it is hidden
-    int reportedInset = 0;
+    gulong childRevealedHandlerId = 0;
 
     /// Updates the controls of every instance to a state
     std::vector<std::function<void(const StyleBarState&)>> syncers;

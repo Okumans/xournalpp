@@ -263,16 +263,6 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
     styleBar = std::make_unique<xoj::stylebar::StyleBar>(
             GTK_REVEALER(get("styleBarRevealer")), GTK_BOX(get("styleBarSlot")), control->getStyleBarController(),
             [control]() -> const Palette& { return control->getPalette(); });
-    // The page and floating palette keep their screen position while the row comes and goes
-    styleBar->setTopInsetListener([this](int delta) {
-        if (this->xournal) {
-            this->xournal->compensateTopInset(delta);
-        }
-        this->styleBarInset = std::max(0, this->styleBarInset + delta);
-        if (GtkWidget* card = get("floatingPalette")) {
-            gtk_widget_set_margin_bottom(card, 10 + this->styleBarInset);
-        }
-    });
 
     // The row about to hide while it holds the keyboard: the canvas takes it, or the tool keys would stop working
     styleBar->setFocusCanvasCallback([this]() { this->focusCanvas(); });

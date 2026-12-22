@@ -601,10 +601,11 @@ TEST_F(DrawingInteractionTest, shapeToolSameTargetTwiceBindsOnce) {
     EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
 }
 
-TEST_F(DrawingInteractionTest, linearShapeToolHoverShowsOutlineOnlyBindHighlight) {
+TEST_F(DrawingInteractionTest, linearShapeToolHoverShowsPerimeterBindHighlight) {
     ShapeStyle style;
     style.width = 2.0;
     auto boxOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    const Shape* box = boxOwned.get();
     page->getSelectedLayer()->addElement(std::move(boxOwned));
 
     ShapeStyle ghostStyle;
@@ -618,33 +619,39 @@ TEST_F(DrawingInteractionTest, linearShapeToolHoverShowsOutlineOnlyBindHighlight
     control->selectTool(TOOL_SHAPE);
     tools->setShapeKind(ShapeToolKind::Arrow);
 
-    // Hovering inside the border band of a bindable closed shape sets outline-only highlight (no landing dot)
+    // Hovering inside the border band of a bindable closed shape sets outline + perimeter landing dot
     // Box is 60x40 centered at (100, 100) -> x in [70, 130], y in [80, 120]
     pageView->updateHover(pos(128, 100));
     ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
-    EXPECT_FALSE(pageView->getHoverBindHighlight()->landing.has_value());
+    ASSERT_TRUE(pageView->getHoverBindHighlight()->landing.has_value());
+    const auto expectedRight = xoj::shape::anchoredBoundPoint(*box, xoj::shape::computeAnchor(*box, {128, 100}));
+    EXPECT_NEAR(pageView->getHoverBindHighlight()->landing->x, expectedRight.x, 1e-6);
+    EXPECT_NEAR(pageView->getHoverBindHighlight()->landing->y, expectedRight.y, 1e-6);
     EXPECT_GE(pageView->getHoverBindHighlight()->outline.pts.size(), 3U);
 
-    // Dead centre of the 60x40 box is > 10 px from every edge: no bind highlight (free interior)
+    // Dead centre of the 60x40 box is > BIND_SNAP_PX from every edge: no bind highlight (free interior)
     pageView->updateHover(pos(100, 100));
     EXPECT_FALSE(pageView->getHoverBindHighlight().has_value());
 
     // Hovering slightly outside within snap distance also highlights it (left edge is at x=70)
     pageView->updateHover(pos(65, 100));
     ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
-    EXPECT_FALSE(pageView->getHoverBindHighlight()->landing.has_value());
+    ASSERT_TRUE(pageView->getHoverBindHighlight()->landing.has_value());
+    const auto expectedLeft = xoj::shape::anchoredBoundPoint(*box, xoj::shape::computeAnchor(*box, {65, 100}));
+    EXPECT_NEAR(pageView->getHoverBindHighlight()->landing->x, expectedLeft.x, 1e-6);
+    EXPECT_NEAR(pageView->getHoverBindHighlight()->landing->y, expectedLeft.y, 1e-6);
 
-    // Line tool also highlights on hover
+    // Line tool also highlights on hover with perimeter landing dot
     tools->setShapeKind(ShapeToolKind::Line);
     pageView->updateHover(pos(128, 100));
     ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
-    EXPECT_FALSE(pageView->getHoverBindHighlight()->landing.has_value());
+    EXPECT_TRUE(pageView->getHoverBindHighlight()->landing.has_value());
 
-    // Double arrow tool also highlights on hover
+    // Double arrow tool also highlights on hover with perimeter landing dot
     tools->setShapeKind(ShapeToolKind::DoubleArrow);
     pageView->updateHover(pos(128, 100));
     ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
-    EXPECT_FALSE(pageView->getHoverBindHighlight()->landing.has_value());
+    EXPECT_TRUE(pageView->getHoverBindHighlight()->landing.has_value());
 
     // Moving away clears it
     pageView->updateHover(pos(200, 260));
@@ -1402,6 +1409,51 @@ TEST_F(DrawingInteractionTest, shapeStyleRowHandsTheFocusToTheCanvasWhenTheToolC
     // Straight away: GTK would move the keyboard on its own some time later, once the hidden widget lost it
     EXPECT_FALSE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
     EXPECT_EQ(gtk_window_get_focus(win), window->getXournal()->getWidget());
+}
+
+TEST_F(DrawingInteractionTest, styleBarIsCompactCenteredOverlayWithoutShiftingFloatingPalette) {
+    GtkWidget* revealer = window->get("styleBarRevealer");
+    GtkWidget* slot = window->get("styleBarSlot");
+    GtkWidget* canvasOverlay = window->get("canvasOverlay");
+    GtkWidget* floatingPalette = window->get("floatingPalette");
+    ASSERT_NE(revealer, nullptr);
+    ASSERT_NE(slot, nullptr);
+    ASSERT_NE(canvasOverlay, nullptr);
+    ASSERT_NE(floatingPalette, nullptr);
+
+    EXPECT_EQ(gtk_widget_get_parent(revealer), canvasOverlay);
+    EXPECT_EQ(gtk_widget_get_halign(revealer), GTK_ALIGN_CENTER);
+    EXPECT_EQ(gtk_widget_get_valign(revealer), GTK_ALIGN_START);
+
+    const int marginBottomHidden = gtk_widget_get_margin_bottom(floatingPalette);
+    const int winWidth = gtk_widget_get_width(window->getWindow());
+
+    control->selectTool(TOOL_SHAPE);
+    pumpMain(260);
+    EXPECT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+    EXPECT_TRUE(gtk_widget_get_can_target(revealer));
+    EXPECT_EQ(gtk_widget_get_margin_bottom(floatingPalette), marginBottomHidden);
+
+    int natWidth = 0;
+    gtk_widget_measure(slot, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &natWidth, nullptr, nullptr);
+    EXPECT_GT(natWidth, 0);
+
+    control->selectTool(TOOL_LATEX);
+    pumpMain(260);
+    int latexNatWidth = 0;
+    gtk_widget_measure(slot, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &latexNatWidth, nullptr, nullptr);
+    EXPECT_GT(latexNatWidth, 0);
+    if (winWidth > 0) {
+        EXPECT_LT(latexNatWidth, winWidth);
+    }
+
+    control->getToolHandler()->selectTool(TOOL_LASER_POINTER_PEN);
+    control->getStyleBarController()->notifyChanged();
+    EXPECT_FALSE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
+    EXPECT_FALSE(gtk_widget_get_can_target(revealer));
+    EXPECT_EQ(gtk_widget_get_margin_bottom(floatingPalette), marginBottomHidden);
+    pumpMain(260);
+    EXPECT_FALSE(gtk_widget_get_visible(revealer));
 }
 
 TEST_F(DrawingInteractionTest, clearSelectionGivesTheFocusBackToTheCanvasUnlessToldOtherwise) {

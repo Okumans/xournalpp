@@ -1,9 +1,12 @@
 #include "StyleRowBox.h"
 
 #include <algorithm>  // for max
+#include <cmath>      // for abs, lround
 #include <cstddef>    // for size_t
 #include <utility>    // for move
 #include <vector>     // for vector
+
+#include <adwaita.h>  // for AdwAnimation, adw_timed_animation_new, adw_get_enable_animations
 
 #include "control/stylebar/StyleBarModel.h"  // for fittingGroupCount
 
@@ -20,6 +23,10 @@ struct RowData {
     GtkWidget* more = nullptr;
     std::function<void(uint32_t)> overflowChanged;
     uint32_t overflow = 0;
+    double animatedWidth = -1.0;
+    double targetAnimWidth = -1.0;
+    AdwAnimation* widthAnim = nullptr;
+    gulong animDoneId = 0;
 };
 
 GtkWidget* newSeparator() {
@@ -32,6 +39,40 @@ int naturalWidth(GtkWidget* w) {
     int nat = 0;
     gtk_widget_measure(w, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &nat, nullptr, nullptr);
     return nat;
+}
+
+int contentNaturalWidth(const RowData* d) {
+    int moreNat = 0;
+    if (d->more && gtk_widget_get_visible(d->more)) {
+        gtk_widget_measure(d->more, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &moreNat, nullptr, nullptr);
+    }
+    int total = 0;
+    bool first = true;
+    for (const Slot& s: d->slots) {
+        if (!gtk_widget_get_visible(s.group)) {
+            continue;
+        }
+        if (!first && s.separator) {
+            total += naturalWidth(s.separator);
+        }
+        total += naturalWidth(s.group);
+        first = false;
+    }
+    return std::max(total, moreNat);
+}
+
+void clearWidthAnimation(RowData* d) {
+    if (!d) {
+        return;
+    }
+    if (d->widthAnim && d->animDoneId != 0) {
+        g_signal_handler_disconnect(d->widthAnim, d->animDoneId);
+        d->animDoneId = 0;
+    }
+    if (d->widthAnim) {
+        adw_animation_pause(d->widthAnim);
+        g_clear_object(&d->widthAnim);
+    }
 }
 
 }  // namespace
@@ -55,20 +96,9 @@ static void xoj_style_row_box_measure(GtkWidget* widget, GtkOrientation orientat
     }
     if (orientation == GTK_ORIENTATION_HORIZONTAL) {
         // Narrower than everything: only the "more" button is required
-        int total = 0;
-        bool first = true;
-        for (const Slot& s: d->slots) {
-            if (!gtk_widget_get_visible(s.group)) {
-                continue;
-            }
-            if (!first && s.separator) {
-                total += naturalWidth(s.separator);
-            }
-            total += naturalWidth(s.group);
-            first = false;
-        }
         *minimum = moreMin;
-        *natural = std::max(total, moreNat);
+        *natural = d->animatedWidth >= 0.0 ? std::max(moreMin, static_cast<int>(std::lround(d->animatedWidth))) :
+                                             contentNaturalWidth(d);
         return;
     }
     int min = moreMin;
@@ -106,11 +136,28 @@ static void xoj_style_row_box_size_allocate(GtkWidget* widget, int width, int he
     }
     const bool hasMore = d->more && gtk_widget_get_visible(d->more);
     const int moreWidth = hasMore ? naturalWidth(d->more) : 0;
+    const bool animating = d->animatedWidth >= 0.0;
+    const int layoutWidth = (animating && width >= static_cast<int>(std::lround(d->animatedWidth)) - 2) ?
+                                    std::max(width, static_cast<int>(std::lround(d->targetAnimWidth))) :
+                                    width;
     const size_t shown =
-            hasMore ? xoj::stylebar::fittingGroupCount(widths, sepWidth, moreWidth, width) : visible.size();
+            hasMore ? xoj::stylebar::fittingGroupCount(widths, sepWidth, moreWidth, layoutWidth) : visible.size();
 
     const bool rtl = gtk_widget_get_direction(widget) == GTK_TEXT_DIR_RTL;
-    int x = 0;
+    int usedWidth = 0;
+    for (size_t k = 0; k < shown; ++k) {
+        if (k > 0) {
+            usedWidth += sepWidth;
+        }
+        usedWidth += widths[k];
+    }
+    if (d->more && shown < visible.size()) {
+        if (shown > 0) {
+            usedWidth += sepWidth;
+        }
+        usedWidth += moreWidth;
+    }
+    int x = (animating && layoutWidth > width) ? (width - usedWidth) / 2 : std::max(0, (width - usedWidth) / 2);
     auto place = [&](GtkWidget* child, int w) {
         gtk_widget_set_child_visible(child, true);
         GtkAllocation a{rtl ? width - x - w : x, 0, w, height};
@@ -166,20 +213,28 @@ static void xoj_style_row_box_size_allocate(GtkWidget* widget, int width, int he
 }
 
 static void xoj_style_row_box_dispose(GObject* object) {
+    RowData* d = XOJ_STYLE_ROW_BOX(object)->d;
+    clearWidthAnimation(d);
+    if (d) {
+        d->animatedWidth = -1.0;
+        d->targetAnimWidth = -1.0;
+    }
     GtkWidget* child = nullptr;
     while ((child = gtk_widget_get_first_child(GTK_WIDGET(object)))) {
         gtk_widget_unparent(child);
     }
-    RowData* d = XOJ_STYLE_ROW_BOX(object)->d;
-    d->slots.clear();
-    d->more = nullptr;
-    d->moreSeparator = nullptr;
-    d->overflowChanged = nullptr;
+    if (d) {
+        d->slots.clear();
+        d->more = nullptr;
+        d->moreSeparator = nullptr;
+        d->overflowChanged = nullptr;
+    }
     G_OBJECT_CLASS(xoj_style_row_box_parent_class)->dispose(object);
 }
 
 static void xoj_style_row_box_finalize(GObject* object) {
     delete XOJ_STYLE_ROW_BOX(object)->d;
+    XOJ_STYLE_ROW_BOX(object)->d = nullptr;
     G_OBJECT_CLASS(xoj_style_row_box_parent_class)->finalize(object);
 }
 
@@ -194,7 +249,10 @@ static void xoj_style_row_box_class_init(XojStyleRowBoxClass* klass) {
     gtk_widget_class_set_css_name(widgetClass, "box");
 }
 
-static void xoj_style_row_box_init(XojStyleRowBox* self) { self->d = new RowData(); }
+static void xoj_style_row_box_init(XojStyleRowBox* self) {
+    self->d = new RowData();
+    gtk_widget_set_overflow(GTK_WIDGET(self), GTK_OVERFLOW_HIDDEN);
+}
 
 GtkWidget* xoj_style_row_box_new() { return GTK_WIDGET(g_object_new(XOJ_TYPE_STYLE_ROW_BOX, nullptr)); }
 
@@ -231,4 +289,69 @@ void xoj_style_row_box_set_overflow_callback(XojStyleRowBox* self, std::function
 uint32_t xoj_style_row_box_get_overflow(XojStyleRowBox* self) {
     g_return_val_if_fail(XOJ_IS_STYLE_ROW_BOX(self), 0);
     return self->d->overflow;
+}
+
+int xoj_style_row_box_content_natural_width(XojStyleRowBox* self) {
+    g_return_val_if_fail(XOJ_IS_STYLE_ROW_BOX(self), 0);
+    return contentNaturalWidth(self->d);
+}
+
+void xoj_style_row_box_stop_width_animation(XojStyleRowBox* self) {
+    g_return_if_fail(XOJ_IS_STYLE_ROW_BOX(self));
+    RowData* d = self->d;
+    if (!d) {
+        return;
+    }
+    const bool wasActive = d->widthAnim != nullptr || d->animatedWidth >= 0.0;
+    clearWidthAnimation(d);
+    d->animatedWidth = -1.0;
+    d->targetAnimWidth = -1.0;
+    if (wasActive) {
+        gtk_widget_queue_resize(GTK_WIDGET(self));
+    }
+}
+
+void xoj_style_row_box_animate_width(XojStyleRowBox* self, int fromWidth, int toWidth) {
+    g_return_if_fail(XOJ_IS_STYLE_ROW_BOX(self));
+    RowData* d = self->d;
+    if (!d) {
+        return;
+    }
+    clearWidthAnimation(d);
+    GtkWidget* widget = GTK_WIDGET(self);
+    if (fromWidth <= 0 || toWidth <= 0 || std::abs(toWidth - fromWidth) <= 1 || !gtk_widget_get_mapped(widget) ||
+        !adw_get_enable_animations(widget)) {
+        d->animatedWidth = -1.0;
+        d->targetAnimWidth = -1.0;
+        gtk_widget_queue_resize(widget);
+        return;
+    }
+    d->animatedWidth = static_cast<double>(fromWidth);
+    d->targetAnimWidth = static_cast<double>(toWidth);
+    AdwAnimationTarget* target = adw_callback_animation_target_new(
+            +[](double value, gpointer data) {
+                auto* box = XOJ_STYLE_ROW_BOX(data);
+                if (!box->d) {
+                    return;
+                }
+                box->d->animatedWidth = value;
+                gtk_widget_queue_resize(GTK_WIDGET(box));
+            },
+            self, nullptr);
+    d->widthAnim = adw_timed_animation_new(widget, fromWidth, toWidth, 180, target);
+    adw_timed_animation_set_easing(ADW_TIMED_ANIMATION(d->widthAnim), ADW_EASE_OUT_CUBIC);
+    d->animDoneId = g_signal_connect(d->widthAnim, "done", G_CALLBACK(+[](AdwAnimation*, gpointer data) {
+                                         auto* box = XOJ_STYLE_ROW_BOX(data);
+                                         if (!box->d) {
+                                             return;
+                                         }
+                                         box->d->animDoneId = 0;
+                                         box->d->animatedWidth = -1.0;
+                                         box->d->targetAnimWidth = -1.0;
+                                         g_clear_object(&box->d->widthAnim);
+                                         gtk_widget_queue_resize(GTK_WIDGET(box));
+                                     }),
+                                     self);
+    gtk_widget_queue_resize(widget);
+    adw_animation_play(d->widthAnim);
 }

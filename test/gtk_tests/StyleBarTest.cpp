@@ -14,6 +14,7 @@
 #include <vector>      // for vector
 
 #include <adwaita.h>
+#include <config-test.h>
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
@@ -21,6 +22,7 @@
 #include "control/stylebar/StyleBarModel.h"
 #include "control/stylebar/StyleBarSource.h"
 #include "gui/stylebar/StyleBar.h"
+#include "gui/stylebar/StyleRowBox.h"
 #include "gui/toolbarMenubar/SizeDot.h"
 #include "gui/toolbarMenubar/SizeOrFontItem.h"
 #include "gui/toolbarMenubar/model/ColorPalette.h"
@@ -300,6 +302,21 @@ protected:
                 g_usleep(5000);
             }
         } while (g_get_monotonic_time() < end);
+    }
+
+    template <typename Pred>
+    static bool waitFor(int maxMs, Pred&& pred) {
+        const gint64 end = g_get_monotonic_time() + static_cast<gint64>(maxMs) * 1000;
+        while (true) {
+            while (g_main_context_iteration(nullptr, false)) {}
+            if (pred()) {
+                return true;
+            }
+            if (g_get_monotonic_time() >= end) {
+                return false;
+            }
+            g_usleep(5000);
+        }
     }
 
     void setState(const StyleBarState& st) {
@@ -594,22 +611,21 @@ TEST_F(StyleBarTest, OverflowMovesLowestPriorityGroups) {
     EXPECT_EQ(source.applyCount, 0);
 }
 
-TEST_F(StyleBarTest, TopInsetFollowsRowVisibility) {
-    std::vector<int> deltas;
-    bar->setTopInsetListener([&deltas](int d) { deltas.push_back(d); });
-    setState(rectangles(1));
-    ASSERT_EQ(deltas.size(), 1u);
-    EXPECT_GT(deltas[0], 20);
-    EXPECT_LT(deltas[0], 80);
-    setState(rectangles(2));
-    setState(arrows());
-    EXPECT_EQ(deltas.size(), 1u);
+TEST_F(StyleBarTest, CanTargetFollowsRevealStateImmediately) {
     setState(StyleBarState{});
-    ASSERT_EQ(deltas.size(), 2u);
-    EXPECT_EQ(deltas[1], -deltas[0]);
-    bar->setAllowed(false);
-    setState(rectangles());
-    EXPECT_EQ(deltas.size(), 2u);
+    EXPECT_FALSE(gtk_revealer_get_reveal_child(revealer));
+    EXPECT_FALSE(gtk_widget_get_can_target(GTK_WIDGET(revealer)));
+    EXPECT_FALSE(gtk_widget_get_visible(GTK_WIDGET(revealer)));
+
+    setState(rectangles(1));
+    EXPECT_TRUE(gtk_revealer_get_reveal_child(revealer));
+    EXPECT_TRUE(gtk_widget_get_can_target(GTK_WIDGET(revealer)));
+    EXPECT_TRUE(gtk_widget_get_visible(GTK_WIDGET(revealer)));
+
+    setState(StyleBarState{});
+    EXPECT_FALSE(gtk_revealer_get_reveal_child(revealer));
+    EXPECT_FALSE(gtk_widget_get_can_target(GTK_WIDGET(revealer)));
+    EXPECT_FALSE(gtk_widget_get_visible(GTK_WIDGET(revealer)));
 }
 
 TEST_F(StyleBarTest, SwatchPopoverDoesNotGrowHandlers) {
@@ -753,32 +769,31 @@ TEST_F(StyleBarTest, TextAlignAndJustifyAreMutuallyExclusive) {
     EXPECT_FALSE(source.lastEdit.textJustify.has_value());
 }
 
-TEST_F(StyleBarTest, TopInsetReportedWhenListenerAttachedAfterInitialShow) {
+TEST_F(StyleBarTest, SlideDownTransitionDisablesTargetingImmediatelyAndHidesAfterCompletion) {
     bar.reset();
+    gtk_revealer_set_transition_type(revealer, GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN);
+    gtk_revealer_set_transition_duration(revealer, 180);
     FakeSource activeSource;
-    activeSource.st = rectangles(1);
     auto activeBar =
             std::make_unique<StyleBar>(revealer, slot, &activeSource, [this]() -> const Palette& { return *palette; });
-    pump(30);
+    EXPECT_FALSE(gtk_widget_get_visible(GTK_WIDGET(revealer)));
+    EXPECT_FALSE(gtk_widget_get_can_target(GTK_WIDGET(revealer)));
 
-    std::vector<int> firstDeltas;
-    activeBar->setTopInsetListener([&firstDeltas](int d) { firstDeltas.push_back(d); });
-    ASSERT_EQ(firstDeltas.size(), 1u);
-    EXPECT_GT(firstDeltas[0], 0);
-
-    // Replacing the listener unwinds the old one and notifies the new one once (no double-report).
-    std::vector<int> secondDeltas;
-    activeBar->setTopInsetListener([&secondDeltas](int d) { secondDeltas.push_back(d); });
-    ASSERT_EQ(firstDeltas.size(), 2u);
-    EXPECT_EQ(firstDeltas[1], -firstDeltas[0]);
-    ASSERT_EQ(secondDeltas.size(), 1u);
-    EXPECT_EQ(secondDeltas[0], firstDeltas[0]);
+    activeSource.st = rectangles(1);
+    activeBar->refresh();
+    EXPECT_TRUE(gtk_widget_get_visible(GTK_WIDGET(revealer)));
+    EXPECT_TRUE(gtk_widget_get_can_target(GTK_WIDGET(revealer)));
+    EXPECT_TRUE(gtk_revealer_get_reveal_child(revealer));
+    EXPECT_TRUE(waitFor(2000, [this] { return gtk_revealer_get_child_revealed(revealer); }));
 
     activeSource.st = StyleBarState{};
     activeBar->refresh();
-    pump(30);
-    ASSERT_EQ(secondDeltas.size(), 2u);
-    EXPECT_EQ(secondDeltas[1], -secondDeltas[0]);
+    // Targeting is disabled immediately so clicks pass straight through during slide-out
+    EXPECT_FALSE(gtk_revealer_get_reveal_child(revealer));
+    EXPECT_FALSE(gtk_widget_get_can_target(GTK_WIDGET(revealer)));
+    EXPECT_TRUE(waitFor(2000, [this] {
+        return !gtk_revealer_get_child_revealed(revealer) && !gtk_widget_get_visible(GTK_WIDGET(revealer));
+    }));
 }
 
 TEST_F(StyleBarTest, ClickingActiveRadioToggleKeepsItActive) {
@@ -799,4 +814,97 @@ TEST_F(StyleBarTest, ClickingActiveRadioToggleKeepsItActive) {
     pump(50);
     EXPECT_TRUE(gtk_toggle_button_get_active(toggles[1]));
     EXPECT_EQ(source.applyCount, 0);
+}
+
+TEST_F(StyleBarTest, ColorCaptionSwitchesForLatexColorOnlyLabel) {
+    auto findFirstLabel = [](GtkWidget* root, auto&& self) -> GtkLabel* {
+        if (GTK_IS_LABEL(root)) {
+            return GTK_LABEL(root);
+        }
+        for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
+            if (GtkLabel* lbl = self(c, self)) {
+                return lbl;
+            }
+        }
+        return nullptr;
+    };
+
+    StyleBarState latexTool;
+    latexTool.kind = ContextKind::Tool;
+    latexTool.targetKey = 25;
+    latexTool.count = 1;
+    latexTool.showStroke = true;
+    latexTool.colorOnlyLabel = true;
+    latexTool.color = Color(0xff000000U);
+    finalizeGroups(latexTool);
+    setState(latexTool);
+
+    GtkWidget* strokeGroup = bar->groupWidget(StyleGroup::Stroke);
+    ASSERT_NE(strokeGroup, nullptr);
+    GtkLabel* cap = findFirstLabel(strokeGroup, findFirstLabel);
+    ASSERT_NE(cap, nullptr);
+    EXPECT_STREQ(gtk_label_get_text(cap), "Color");
+
+    setState(penTool());
+    cap = findFirstLabel(strokeGroup, findFirstLabel);
+    ASSERT_NE(cap, nullptr);
+    EXPECT_STREQ(gtk_label_get_text(cap), "Stroke");
+}
+
+TEST_F(StyleBarTest, MainUiShadowMarginsLiveInsideRevealer) {
+    const fs::path mainUiPath = fs::path(PROJECT_SOURCE_DIR) / "ui" / "main.ui";
+    GtkBuilder* builder = gtk_builder_new_from_file(mainUiPath.c_str());
+    ASSERT_NE(builder, nullptr);
+    auto* uiRevealer = GTK_WIDGET(gtk_builder_get_object(builder, "styleBarRevealer"));
+    auto* uiSlot = GTK_WIDGET(gtk_builder_get_object(builder, "styleBarSlot"));
+    ASSERT_NE(uiRevealer, nullptr);
+    ASSERT_NE(uiSlot, nullptr);
+
+    EXPECT_EQ(gtk_widget_get_margin_start(uiRevealer), 0);
+    EXPECT_EQ(gtk_widget_get_margin_end(uiRevealer), 0);
+    EXPECT_EQ(gtk_widget_get_margin_top(uiRevealer), 0);
+    EXPECT_EQ(gtk_widget_get_margin_bottom(uiRevealer), 0);
+
+    EXPECT_GE(gtk_widget_get_margin_start(uiSlot), 12);
+    EXPECT_GE(gtk_widget_get_margin_end(uiSlot), 12);
+    EXPECT_EQ(gtk_widget_get_margin_top(uiSlot), 0);
+    EXPECT_GE(gtk_widget_get_margin_bottom(uiSlot), 10);
+
+    g_object_unref(builder);
+}
+
+TEST_F(StyleBarTest, WidthTransitionSettlesAndDestroyingMidAnimationIsSafe) {
+    setState(rectangles());
+    GtkWidget* row = findByName(GTK_WIDGET(slot), "styleBarRow");
+    ASSERT_NE(row, nullptr);
+    auto* rowBox = XOJ_STYLE_ROW_BOX(row);
+    EXPECT_EQ(gtk_widget_get_overflow(row), GTK_OVERFLOW_HIDDEN);
+
+    const int rectWidth = xoj_style_row_box_content_natural_width(rowBox);
+    ASSERT_GT(rectWidth, 0);
+
+    // Switch to a much narrower context (Eraser) while visible and verify it settles to exact natural width
+    setState(eraserTool());
+    const int eraserWidth = xoj_style_row_box_content_natural_width(rowBox);
+    EXPECT_LT(eraserWidth, rectWidth);
+    const gint64 deadline = g_get_monotonic_time() + 1000 * 1000;
+    int natAfter = 0;
+    do {
+        pump(20);
+        gtk_widget_measure(row, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &natAfter, nullptr, nullptr);
+    } while (natAfter != eraserWidth && g_get_monotonic_time() < deadline &&
+             natAfter > eraserWidth + 12);  // stop early once within CSS padding
+    pump(60);
+    gtk_widget_measure(row, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &natAfter, nullptr, nullptr);
+    xoj_style_row_box_stop_width_animation(rowBox);
+    int natIdle = 0;
+    gtk_widget_measure(row, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &natIdle, nullptr, nullptr);
+    EXPECT_EQ(natAfter, natIdle);
+    EXPECT_GE(natIdle, eraserWidth);
+
+    // Explicitly start a width animation and destroy StyleBar immediately while in flight
+    xoj_style_row_box_animate_width(rowBox, eraserWidth, rectWidth);
+    pump(20);
+    bar.reset();
+    pump(220);
 }

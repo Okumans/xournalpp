@@ -103,12 +103,6 @@ constexpr int SIZE_DOT_PIXELS = 18;
 
 GtkWidget* hbox(int spacing) { return gtk_box_new(GTK_ORIENTATION_HORIZONTAL, spacing); }
 
-int measuredHeight(GtkWidget* w) {
-    int nat = 0;
-    gtk_widget_measure(w, GTK_ORIENTATION_VERTICAL, -1, nullptr, &nat, nullptr, nullptr);
-    return nat;
-}
-
 /// The colour a swatch shows. The palette's alpha is not part of the ink.
 Color opaque(Color c) {
     c.alpha = 0xff;
@@ -467,8 +461,8 @@ StyleBar::StyleBar(GtkRevealer* revealer, GtkBox* slot, StyleBarSource* source, 
     gtk_widget_set_name(r, "styleBarRow");
     gtk_widget_add_css_class(r, "style-bar-row");
     gtk_widget_add_css_class(r, "toolbar");
-    gtk_widget_set_hexpand(r, true);
-    gtk_widget_set_halign(r, GTK_ALIGN_CENTER);
+    gtk_widget_set_hexpand(r, false);
+    gtk_widget_set_halign(r, GTK_ALIGN_FILL);
 
     for (size_t i = 0; i < groups.size(); ++i) {
         groups[i] = buildGroup(static_cast<StyleGroup>(i), Placement::Row);
@@ -504,6 +498,18 @@ StyleBar::StyleBar(GtkRevealer* revealer, GtkBox* slot, StyleBarSource* source, 
                      }),
                      closeH.get());
 
+    childRevealedHandlerId =
+            g_signal_connect(revealer, "notify::child-revealed", G_CALLBACK(+[](GObject* obj, GParamSpec*, gpointer d) {
+                                 auto* bar = static_cast<StyleBar*>(d);
+                                 if (bar->destroying) {
+                                     return;
+                                 }
+                                 auto* rev = GTK_REVEALER(obj);
+                                 if (!gtk_revealer_get_reveal_child(rev) && !gtk_revealer_get_child_revealed(rev)) {
+                                     gtk_widget_set_visible(GTK_WIDGET(rev), false);
+                                 }
+                             }),
+                             this);
     colorDialogCancellable.reset(g_cancellable_new(), xoj::util::adopt);
     fontDialogCancellable.reset(g_cancellable_new(), xoj::util::adopt);
     source->setStateListener([this]() { refresh(); });
@@ -514,6 +520,10 @@ StyleBar::~StyleBar() {
     source->setStateListener({});
     destroying = true;
     alive.invalidate();
+    if (childRevealedHandlerId != 0 && revealer) {
+        g_signal_handler_disconnect(revealer, childRevealedHandlerId);
+        childRevealedHandlerId = 0;
+    }
     g_cancellable_cancel(colorDialogCancellable.get());
     g_cancellable_cancel(fontDialogCancellable.get());
     for (GtkPopover* p: popovers) {
@@ -521,6 +531,9 @@ StyleBar::~StyleBar() {
     }
     // The widgets may outlive the bar (the window is destroyed later): take them out now, while the handlers' data is
     // still valid, and leave no handler that could reach it afterwards
+    if (row) {
+        xoj_style_row_box_stop_width_animation(XOJ_STYLE_ROW_BOX(row.get()));
+    }
     if (gtk_widget_get_parent(row.get()) == GTK_WIDGET(slot)) {
         gtk_box_remove(slot, row.get());
     }
@@ -532,6 +545,7 @@ StyleBar::~StyleBar() {
     morePopover = nullptr;
     popovers.clear();
     gtk_revealer_set_reveal_child(revealer, false);
+    gtk_widget_set_can_target(GTK_WIDGET(revealer), false);
     gtk_widget_set_visible(GTK_WIDGET(revealer), false);
 }
 
@@ -549,19 +563,6 @@ bool StyleBar::focusIsInRow() const {
     GtkWidget* focus = root ? gtk_root_get_focus(root) : nullptr;
     // The popovers are children of their buttons, so they count as well
     return focus && (focus == GTK_WIDGET(revealer) || gtk_widget_is_ancestor(focus, GTK_WIDGET(revealer)));
-}
-
-void StyleBar::setTopInsetListener(std::function<void(int)> listener) {
-    if (topInsetListener && reportedInset > 0) {
-        topInsetListener(-reportedInset);
-        reportedInset = 0;
-    }
-    topInsetListener = std::move(listener);
-    const bool shown = last.kind != ContextKind::Hidden && allowed;
-    if (topInsetListener && shown) {
-        reportedInset = std::max(1, measuredHeight(GTK_WIDGET(revealer)));
-        topInsetListener(reportedInset);
-    }
 }
 
 GtkWidget* StyleBar::groupWidget(StyleGroup group) const { return groups[index(group)]; }
@@ -596,6 +597,10 @@ GtkWidget* StyleBar::buildMenu() {
             // The Shape tool has one head style
             syncers.emplace_back([title](const StyleBarState& st) {
                 gtk_label_set_text(GTK_LABEL(title), st.kind == ContextKind::Tool ? _("Head") : _("Heads"));
+            });
+        } else if (group == StyleGroup::Stroke) {
+            syncers.emplace_back([title](const StyleBarState& st) {
+                gtk_label_set_text(GTK_LABEL(title), st.colorOnlyLabel ? _("Color") : _("Stroke"));
             });
         }
         // Shown by updateMenuRows() while the group applies but does not fit in the row
@@ -718,13 +723,31 @@ void StyleBar::refresh() {
         }
     }
 
-    if (gtk_revealer_get_reveal_child(revealer) != shown) {
-        gtk_revealer_set_reveal_child(revealer, shown);
+    const bool wasShown = gtk_revealer_get_reveal_child(revealer);
+    const int prevWidth = wasShown ? gtk_widget_get_width(row.get()) : 0;
+
+    if (shown) {
+        gtk_widget_set_visible(GTK_WIDGET(revealer), true);
+        gtk_widget_set_can_target(GTK_WIDGET(revealer), true);
+        if (!gtk_revealer_get_reveal_child(revealer)) {
+            gtk_revealer_set_reveal_child(revealer, true);
+        }
+    } else {
+        // Stop accepting pointer events immediately so clicks pass straight through to the canvas during slide-out
+        gtk_widget_set_can_target(GTK_WIDGET(revealer), false);
+        if (gtk_revealer_get_reveal_child(revealer)) {
+            gtk_revealer_set_reveal_child(revealer, false);
+        }
+        // Hide synchronously if there is no transition or if the revealer is not currently revealed; otherwise
+        // notify::child-revealed hides it once the slide-up animation completes.
+        const bool hasTransition = gtk_revealer_get_transition_type(revealer) != GTK_REVEALER_TRANSITION_TYPE_NONE &&
+                                   gtk_revealer_get_transition_duration(revealer) > 0;
+        if (!hasTransition || !gtk_revealer_get_child_revealed(revealer)) {
+            gtk_widget_set_visible(GTK_WIDGET(revealer), false);
+        }
     }
-    // Without a transition a hidden revealer keeps its size, and AdwToolbarView tightens the bars while it is visible:
-    // hide it altogether
-    if (gtk_widget_get_visible(GTK_WIDGET(revealer)) != shown) {
-        gtk_widget_set_visible(GTK_WIDGET(revealer), shown);
+    if (!wasShown || !shown) {
+        xoj_style_row_box_stop_width_animation(XOJ_STYLE_ROW_BOX(row.get()));
     }
     if (focusInRow && focusCanvas) {
         focusCanvas();
@@ -732,11 +755,13 @@ void StyleBar::refresh() {
     if (shown) {
         // The row lays out the visible groups that fit, and tells which go to the "⋯" menu (updateMenuRows)
         uint32_t visibleMask = 0;
+        bool groupsChanged = false;
         for (size_t i = 0; i < groups.size(); ++i) {
             const bool on =
                     std::find(st.groups.begin(), st.groups.end(), static_cast<StyleGroup>(i)) != st.groups.end();
             if (gtk_widget_get_visible(groups[i]) != on) {
                 gtk_widget_set_visible(groups[i], on);
+                groupsChanged = true;
             }
             visibleMask |= on ? 1u << i : 0u;
         }
@@ -745,16 +770,14 @@ void StyleBar::refresh() {
         for (auto& sync: syncers) {
             sync(st);
         }
+        if (wasShown && (groupsChanged || targetChanged)) {
+            const int nextWidth = xoj_style_row_box_content_natural_width(XOJ_STYLE_ROW_BOX(row.get()));
+            if (prevWidth > 0 && std::abs(nextWidth - prevWidth) > 1) {
+                xoj_style_row_box_animate_width(XOJ_STYLE_ROW_BOX(row.get()), prevWidth, nextWidth);
+            }
+        }
     }
     syncing = false;
-
-    // The canvas keeps the page in place while the row takes or gives back its height
-    const int inset = shown ? std::max(1, measuredHeight(GTK_WIDGET(revealer))) : 0;
-    if (topInsetListener && (inset > 0) != (reportedInset > 0)) {
-        const int delta = shown ? inset : -reportedInset;
-        reportedInset = shown ? inset : 0;
-        topInsetListener(delta);
-    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -813,7 +836,11 @@ GtkWidget* StyleBar::newColorButton(const char* tooltip,
 
 GtkWidget* StyleBar::buildStroke() {
     GtkWidget* group = hbox(4);
-    addCaption(group, _("Stroke"));
+    GtkWidget* cap = caption(_("Stroke"));
+    gtk_box_append(GTK_BOX(group), cap);
+    syncers.emplace_back([cap](const StyleBarState& st) {
+        gtk_label_set_text(GTK_LABEL(cap), st.colorOnlyLabel ? _("Color") : _("Stroke"));
+    });
     gtk_box_append(GTK_BOX(group), newColorButton(
                                            _("Stroke colour"), [](const StyleBarState& st) { return st.color; },
                                            [](Color c) { return StyleEdit{.color = c}; }));

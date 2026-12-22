@@ -317,38 +317,26 @@ image.flying-icon.TR {
   font-feature-settings: "tnum";
 }
 
-/* The contextual style bar (StyleBar): a second header row under the header bar, on the same background, with a
-   hairline below it like a search bar. Uses GTK4 CSS variables and color-mix() for light & dark Adwaita themes. */
+/* The contextual style bar (StyleBar): a compact, horizontally centered attached drop-down tab overlaid under the
+   header bar. Uses GTK4 CSS variables and color-mix() for light & dark Adwaita themes. */
+.style-bar {
+  background-color: transparent;
+}
+
 .style-bar > box {
-  box-shadow: inset 0 -1px var(--headerbar-shade-color);
-}
-
-/* AdwToolbarView tightens stacked top bars. The header bar must not shrink when the row appears: the tool strip stays
-   in place. The values copy libadwaita's default header bar metrics: check them after a libadwaita update. */
-#toolbarView > .top-bar .collapse-spacing {
-  padding-top: 0;
-  padding-bottom: 0;
-}
-
-#toolbarView > .top-bar .collapse-spacing headerbar {
-  min-height: 47px;
-}
-
-#toolbarView > .top-bar .collapse-spacing headerbar > windowhandle > box {
-  padding: 6px 7px 7px 7px;
-}
-
-#toolbarView > .top-bar .collapse-spacing headerbar .toolbar {
-  padding-top: 6px;
-  padding-bottom: 6px;
+  background-color: var(--window-bg-color);
+  color: var(--window-fg-color);
+  border-radius: 0 0 14px 14px;
+  box-shadow: 0 1px color-mix(in srgb, var(--headerbar-shade-color) 40%, transparent),
+              0 2px 4px color-mix(in srgb, var(--headerbar-shade-color) 45%, transparent);
 }
 
 #styleBarRow {
-  padding: 5px 6px 6px 6px;
+  padding: 4px 8px 5px 8px;
 }
 
 #styleBarRow .style-bar-group {
-  margin: 0 6px;
+  margin: 0 4px;
 }
 
 #styleBarRow .style-bar-text-toggles button {

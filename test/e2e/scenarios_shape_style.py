@@ -16,7 +16,7 @@ from e2elib import (COLORS, AppSettings, Doc, Frame, Point, ShapeItem, StrokeSpe
                     scenario)
 
 ROW_Y = 75                   # centre line of the row's controls (the row spans y 54..95, under the header bar)
-SEP_BAND = (68, 80)          # the group separators cross this band
+SEP_BAND = (66, 78)          # the group separators cross this band
 
 # x offset of each control from the separator left of its group (the first group: from the separator right of it)
 OFFSETS: dict[str, int] = {
@@ -79,7 +79,7 @@ SHAPE_VF, SHAPE_S, SHAPE_M, SHAPE_L, SHAPE_VT = 0.42, 0.85, 1.41, 2.26, 5.67
 # ----------------------------------------------------------------------------------------------------------------
 def separators(img: Frame) -> list[int]:
     """x of the 1 px separators between the row's groups (none while the row is hidden)."""
-    bg = img[60, 5].astype(int)
+    bg = img[55, img.shape[1] // 2].astype(int)
     d = np.abs(img[SEP_BAND[0] : SEP_BAND[1]].astype(int) - bg).sum(axis=2)
     return [x for x in range(1, img.shape[1] - 1)
             if d[:, x].min() > 15 and d[:, x].max() - d[:, x].min() < 12 and d[:, x - 1].max() < 6
@@ -87,10 +87,15 @@ def separators(img: Frame) -> list[int]:
 
 
 def row_visible(t: T) -> bool:
-    """The row is shown: the band under the header bar has the header's background instead of the canvas."""
+    """The floating centered StyleBar tab is shown under the header bar with its bottom border/shadow."""
     img = t.settle(timeout=2, quiet=0.2)
-    header, below = img[20, 3].astype(int), img[70, 3].astype(int)
-    return bool(np.abs(header - below).sum() < 6)
+    cx = img.shape[1] // 2
+    header = img[20, 3].astype(int)
+    tab_top = img[55, cx].astype(int)
+    below_top = img[92, cx].astype(int)
+    below_shadow = img[93, cx].astype(int)
+    # --window-bg-color matches the flat Libadwaita top bar (#fafafb / #222226); the 1px shadow hairline sits at y=93.
+    return bool(np.abs(header - tab_top).sum() < 60 and np.abs(below_top - below_shadow).sum() > 20)
 
 
 def control(t: T, groups: Sequence[str], name: str) -> Point:
@@ -637,15 +642,15 @@ def overflow_narrow(t: T) -> None:
     """In a narrow window the row keeps its first groups and moves the rest into "⋯", whose controls still edit the
     shape. (At 760 px every group of a rectangle fits: the row is about 720 px wide.)"""
     t.start(width=500, height=360)
-    t.set_output_size(760)
+    t.set_output_size(880)
     relocate(t)
     draw_shape(t, "r", [(120, 100), (320, 220)])
     start = only_shape(t, saved(t))                          # where the rectangle is (saving ends a selection)
     select_object(t, 220, 100)
     t.check(row_visible(t), "the rectangle is selected and the row is shown")
     seps = separators(t.frame())
-    t.snap("row-760")
-    t.check(len(seps) == len(CLOSED) - 1, "at 760 px every group of a rectangle fits", str(seps))
+    t.snap("row-880")
+    t.check(len(seps) == len(CLOSED) - 1, "at 880 px every group of a rectangle fits", str(seps))
     t.set_output_size(640)
     relocate(t)
     seps = separators(t.frame())
@@ -759,14 +764,25 @@ def no_page_jump(t: T) -> None:
 
 
 def more_dots_x(t: T) -> int:
-    """x of the "⋯" button, the last control of the row: its rightmost grey dot (a focus ring may hide the separator
-    left of it)."""
+    """x of the "⋯" button, the last control of the row: its rightmost grey dot inside the centered StyleBar tab
+    (a focus ring may hide the separator left of it)."""
     img = t.frame()
-    band = img[ROW_Y - 2 : ROW_Y + 3].astype(int)
-    bg = img[60, 3].astype(int)
+    cx = img.shape[1] // 2
+    top = img[55].astype(int)
+    bg = top[cx]
+    # Expand from cx to stay strictly within the contiguous StyleBar tab and away from its side borders/shadows.
+    left = cx
+    while left > 0 and np.abs(top[left - 1] - bg).sum() < 30:
+        left -= 1
+    right = cx
+    while right + 1 < img.shape[1] and np.abs(top[right + 1] - bg).sum() < 30:
+        right += 1
+    x0 = min(cx, left + 8)
+    x1 = max(cx, right - 8)
+    band = img[ROW_Y - 2 : ROW_Y + 3, x0:x1].astype(int)
     grey = (band.max(axis=2) - band.min(axis=2) < 20) & (np.abs(band - bg).sum(axis=2) > 200)
     xs = grey.any(axis=0).nonzero()[0]
-    return int(xs.max()) - 7 if len(xs) else 0
+    return int(xs.max()) + x0 - 7 if len(xs) else 0
 
 
 # The narrowest output of gallery_narrow. The window cannot get much narrower than the header bar's own minimum;
@@ -781,8 +797,11 @@ def gallery_narrow(t: T) -> None:
         settings = cast(AppSettings, {"themePresetName": "dark", "themeVariant": "forceDark"}) if dark else None
         name = "dark" if dark else "light"
         t.start(width=300, height=300, settings=settings)
+        t.set_output_size(760)
+        relocate(t)
         draw_shape(t, "a", [(60, 120), (240, 180)])
         select_object(t, 150, 150)
+        t.check(row_visible(t), f"{name}: the arrow is selected and the row is shown")
         for width in (760, 640, 480, NARROWEST):
             t.set_output_size(width)
             relocate(t)

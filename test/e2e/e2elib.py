@@ -996,14 +996,34 @@ class T:
         img = self.frame() if img is None else img
         cv = img[CANVAS_Y0:CANVAS_Y1, CANVAS_X0:]       # skips the header bar, the status line and the colour palette
         white = (cv[..., 0] > 250) & (cv[..., 1] > 250) & (cv[..., 2] > 250)
-        cols, rows = white.sum(axis=0), white.sum(axis=1)
-        if cols.max() < 40:
+        rows = white.sum(axis=1)
+        if rows.max() < 40:
+            return None
+        mask = rows >= 40
+        # Pick the largest contiguous vertical run so a light-mode floating StyleBar tab (~40 px) never beats the page,
+        # even when the page is narrower than the StyleBar tab (e.g. 300 px in gallery_narrow).
+        best_start, best_end = 0, 0
+        i = 0
+        n = len(mask)
+        while i < n:
+            if mask[i]:
+                j = i
+                while j < n and mask[j]:
+                    j += 1
+                if (j - i) > (best_end - best_start):
+                    best_start, best_end = i, j
+                i = j
+            else:
+                i += 1
+        if best_end <= best_start:
+            return None
+        cols = white[best_start:best_end].sum(axis=0)
+        if cols.max() < 1:
             return None
         xs = (cols >= 0.5 * cols.max()).nonzero()[0]
-        ys = (rows >= 0.5 * rows.max()).nonzero()[0]
         # a page taller than the viewport is clipped at the canvas edge
-        self.page_rect = (int(xs.min()) + CANVAS_X0, int(ys.min()) + CANVAS_Y0,
-                          int(xs.max()) + CANVAS_X0, int(ys.max()) + CANVAS_Y0)
+        self.page_rect = (int(xs.min()) + CANVAS_X0, best_start + CANVAS_Y0,
+                          int(xs.max()) + CANVAS_X0, best_end - 1 + CANVAS_Y0)
         return self.page_rect
 
     def page(self, img: Frame | None = None) -> Rect:

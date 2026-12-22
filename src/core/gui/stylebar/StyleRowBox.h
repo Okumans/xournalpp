@@ -48,3 +48,12 @@ void xoj_style_row_box_set_overflow_callback(XojStyleRowBox* self, std::function
 
 /// Bit i is set for the i-th group when it is visible but does not fit, as of the last allocation
 uint32_t xoj_style_row_box_get_overflow(XojStyleRowBox* self);
+
+/// True horizontal natural width of the visible groups and separators, ignoring any in-flight width animation
+int xoj_style_row_box_content_natural_width(XojStyleRowBox* self);
+
+/// Smoothly animates the row's reported natural width from `fromWidth` to `toWidth` (snaps if animations are disabled)
+void xoj_style_row_box_animate_width(XojStyleRowBox* self, int fromWidth, int toWidth);
+
+/// Stops any in-flight width animation and returns the row to its exact natural width
+void xoj_style_row_box_stop_width_animation(XojStyleRowBox* self);

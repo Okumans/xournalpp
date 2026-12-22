@@ -922,74 +922,7 @@ void XournalView::ensureRectIsVisible(int x, int y, int width, int height) {
     layout->ensureRectIsVisible(x, y, width, height);
 }
 
-void XournalView::compensateTopInset(int delta) {
-    if (delta == 0) {
-        return;
-    }
-    barInset = std::max(0, barInset + delta);
-    // A bar shown and hidden again before any layout cancels out
-    const int sum = pendingTopInset ? *pendingTopInset + delta : delta;
-    if (sum == 0) {
-        pendingTopInset.reset();
-    } else {
-        pendingTopInset = sum;
-    }
-    // The allocation follows in the next frame; a later one would come from something else (e.g. a window resize)
-    topInsetExpiry = g_timeout_add(1000, xoj::util::wrap_v<expireTopInset>, this);
-}
-
-auto XournalView::expireTopInset(XournalView* self) -> gboolean {
-    self->topInsetExpiry.consume();
-    self->pendingTopInset.reset();
-    // No allocation took the bar away: pages that fit are centered in the canvas alone again
-    if (self->barInset == 0 && self->topInset != 0) {
-        self->topInset = 0;
-        self->getLayout()->setTopInset(0);
-        self->getLayout()->recomputeCenteringPadding();
-        gtk_widget_queue_draw(self->widget.get());
-    }
-    return G_SOURCE_REMOVE;
-}
-
-void XournalView::allocateCanvas(int width, int height) {
-    Layout* layout = getLayout();
-    int shift = 0;
-    if (pendingTopInset && lastCanvasHeight >= 0 && height != lastCanvasHeight) {
-        // The canvas lost (or got back) the bar's height. Prefer the measured change, unless more than the bar changed
-        // at once (e.g. the header bar was hidden too): then only the bar is compensated.
-        const int expected = *pendingTopInset;
-        const int measured = lastCanvasHeight - height;
-        constexpr int TOLERANCE = 4;
-        shift = (measured > 0) == (expected > 0) && std::abs(measured - expected) <= TOLERANCE ? measured : expected;
-        pendingTopInset.reset();
-        topInsetExpiry.cancel();
-    }
-    lastCanvasHeight = height;
-
-    if (layout->isPresentationMode()) {
-        // The presented page is centered on every allocation
-        topInset = 0;
-        shift = 0;
-    } else if (barInset == 0 && !pendingTopInset) {
-        // The bar is gone: whatever was compensated, no inset is left
-        topInset = 0;
-    } else {
-        topInset = std::max(0, topInset + shift);
-    }
-    const int paddingBefore = layout->getCenteringPadding().y;
-    layout->setTopInset(topInset);
-    layout->recomputeCenteringPadding(width, height);
-    if (shift != 0) {
-        // The pages moved by `shift` on screen with the canvas edge, and by the change of the centering padding inside
-        // the canvas: scroll both back (GtkAdjustment clamps to the scroll range)
-        const int paddingAfter = layout->getCenteringPadding().y;
-        GtkAdjustment* v = scrollHandling->getVertical();
-        // Only when there is something to scroll: setting the value would also clamp one left beyond the range
-        if (const int scroll = shift + (paddingAfter - paddingBefore); scroll != 0) {
-            gtk_adjustment_set_value(v, gtk_adjustment_get_value(v) + scroll);
-        }
-    }
-}
+void XournalView::allocateCanvas(int width, int height) { getLayout()->recomputeCenteringPadding(width, height); }
 
 void XournalView::zoomChanged() {
     ZoomControl* zoom = control->getZoomControl();
@@ -1177,6 +1110,7 @@ void XournalView::syncSelectionEditTools() {
     for (const Element* e: selection->getElementsView()) {
         switch (e->getType()) {
             case ELEMENT_TEXT:
+            case ELEMENT_TEXIMAGE:
                 canChangeColor = true;
                 continue;
             case ELEMENT_SHAPE:

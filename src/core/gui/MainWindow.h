@@ -211,7 +211,6 @@ private:
 
     bool sidebarVisible = true;
     bool compactPalette = false;
-    int styleBarInset = 0;
 
     /// The last monitor the window has been moved to -- used for setting dpi
     GdkMonitor* lastMonitor = nullptr;
