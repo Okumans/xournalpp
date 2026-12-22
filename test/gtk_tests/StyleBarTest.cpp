@@ -894,6 +894,7 @@ TEST_F(StyleBarTest, WidthTransitionSettlesAndDestroyingMidAnimationIsSafe) {
     ASSERT_NE(row, nullptr);
     auto* rowBox = XOJ_STYLE_ROW_BOX(row);
     EXPECT_EQ(gtk_widget_get_overflow(row), GTK_OVERFLOW_HIDDEN);
+    ASSERT_TRUE(waitFor(500, [&]() { return gtk_widget_get_width(row) > 0; }));
 
     const int rectWidth = xoj_style_row_box_content_natural_width(rowBox);
     ASSERT_GT(rectWidth, 0);
@@ -902,14 +903,9 @@ TEST_F(StyleBarTest, WidthTransitionSettlesAndDestroyingMidAnimationIsSafe) {
     setState(eraserTool());
     const int eraserWidth = xoj_style_row_box_content_natural_width(rowBox);
     EXPECT_LT(eraserWidth, rectWidth);
-    const gint64 deadline = g_get_monotonic_time() + 1000 * 1000;
+    EXPECT_TRUE(waitFor(1500, [&]() { return !xoj_style_row_box_is_animating_width(rowBox); }));
+    pump(20);
     int natAfter = 0;
-    do {
-        pump(20);
-        gtk_widget_measure(row, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &natAfter, nullptr, nullptr);
-    } while (natAfter != eraserWidth && g_get_monotonic_time() < deadline &&
-             natAfter > eraserWidth + 12);  // stop early once within CSS padding
-    pump(60);
     gtk_widget_measure(row, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &natAfter, nullptr, nullptr);
     xoj_style_row_box_stop_width_animation(rowBox);
     int natIdle = 0;

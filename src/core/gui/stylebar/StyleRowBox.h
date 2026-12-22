@@ -57,3 +57,6 @@ void xoj_style_row_box_animate_width(XojStyleRowBox* self, int fromWidth, int to
 
 /// Stops any in-flight width animation and returns the row to its exact natural width
 void xoj_style_row_box_stop_width_animation(XojStyleRowBox* self);
+
+/// Returns true while a width animation is currently in flight
+bool xoj_style_row_box_is_animating_width(XojStyleRowBox* self);

@@ -1143,6 +1143,14 @@ TEST_F(DrawingInteractionTest, shapeStyleEditResizesTheSelectionFrame) {
     auto* controller = control->getStyleBarController();
     ASSERT_NE(controller, nullptr);
     controller->setStateListener([&] { notifications++; });
+    struct ListenerReset {
+        xoj::stylebar::StyleBarController* ctrl;
+        ~ListenerReset() {
+            if (ctrl) {
+                ctrl->setStateListener({});
+            }
+        }
+    } resetListener{controller};
 
     xoj::stylebar::StyleEdit edit;
     edit.endHead = ArrowHead::Arrow;
