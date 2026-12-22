@@ -117,6 +117,26 @@ Changes of the Okumans/xournalpp fork:
   shows `Path` without `Heads`
 * Legacy `.xopp` export now cuts linear shape strokes around their label (arrow
   heads remain unclipped)
+* Generalized the contextual style bar into a borderless, animated overlay tab
+  under the header bar covering Pen, Highlighter (including drawing modes),
+  Eraser, Text, LaTeX, Shapes, and selected strokes/text/LaTeX. Multi-button
+  groups use recessed segmented pill trays with wider inter-group spacing,
+  redesigned color/fill/opacity popovers (symmetrical swatch grids, balanced
+  `No Fill` / `Custom…` actions, a native `Fill stroke` switch row, and stacked
+  circular-thumb opacity sliders), and redundant pen/eraser dropdown arrows were
+  removed from the top bar
+* Added polymorphic hover highlights (`HoverHighlight`), perimeter anchors with
+  border-band snapping (`16 px` snap / `24 px` hysteresis), and extended arrow
+  and line binding to Text boxes, LaTeX objects (`TexImage`), and Images (with
+  optional XML `id`, `start-anchor` and `end-anchor` attributes)
+* Added live LaTeX (`TexImage`) recoloring via the contextual style bar and
+  floating color palette, with single-step undo and persisted
+  `<teximage color="...">`
+* Added a contrast-ring dot cursor on mouse hover for the Pen and Highlighter
+  tools
+* Fixed resized selected shapes stretching a stale raster preview after mouse
+  release (now baked from transformed vector clones) and clamped horizontal
+  label-box shrinking before unbreakable words overflow the border
 
 ## 1.3.8
 

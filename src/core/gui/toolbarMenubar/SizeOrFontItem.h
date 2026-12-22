@@ -9,7 +9,7 @@
 
 #pragma once
 
-#include <array>   // for array
+#include <array>  // for array
 #include <memory>  // for unique_ptr
 #include <string>  // for string
 

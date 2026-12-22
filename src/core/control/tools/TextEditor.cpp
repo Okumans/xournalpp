@@ -22,13 +22,13 @@
 #include "control/stylebar/StyleBarController.h"  // for StyleBarController
 #include "control/stylebar/StyleBarModel.h"       // for uniform
 #include "gui/FlyingClickableIcon.h"
-#include "gui/XournalppCursor.h"     // for XournalppCursor
-#include "model/Document.h"          // for Document
-#include "model/Font.h"              // for XojFont
-#include "model/Layer.h"             // for Layer
-#include "model/Shape.h"             // for Shape
-#include "model/ShapeLabelLayout.h"  // for sameLabel
+#include "gui/XournalppCursor.h"  // for XournalppCursor
+#include "model/Document.h"       // for Document
+#include "model/Font.h"           // for XojFont
+#include "model/Layer.h"          // for Layer
+#include "model/Shape.h"          // for Shape
 #include "model/ShapeBinding.h"
+#include "model/ShapeLabelLayout.h"  // for sameLabel
 #include "model/Text.h"              // for Text
 #include "model/TextAlignment.h"     // for TextAlignment
 #include "model/XojPage.h"           // for XojPage

@@ -59,18 +59,23 @@ Compared with the upstream `master` branch, this fork currently includes:
   they drop every shape, and saving the file there deletes the shapes for good.
   File → Export as… with the "Xournal++ legacy (shapes as strokes)" format
   writes a version 6 file with every shape flattened to a stroke, for sharing
-  with older versions. A style row under the header bar edits the selected
-  shapes or the Shape tool's next shape: stroke and fill colour, width, line
-  style, corners, arrow heads, label text, opacity and stacking order. The pen
-  and highlighter no longer have rectangle, ellipse, arrow or ruler drawing
-  modes. Double-clicking a shape with a select tool types a text label into it,
-  and shapes can be clicked anywhere near their outline or on their label.
-  Dragging an end of a selected line or arrow moves it, hovering with a linear
-  shape tool highlights a bindable shape, and dropping an end inside or near a
-  shape binds it so it follows the shape (hold `Ctrl` to avoid binding). Drag a
-  midpoint handle on a selected line or arrow to bend it into a smooth curve,
-  switch between Sharp and Curved in the style row's Path group, and remove a
-  bend point by double-clicking it or pressing `Delete` while hovering over it.
+  with older versions. A unified contextual style bar under the header bar
+  edits active tools and selections (Pen, Highlighter including drawing modes,
+  Eraser, Text, LaTeX, Shapes, and selected strokes/text/LaTeX): stroke/fill
+  color, width, line style, corners, path mode, arrow heads, text styling,
+  opacity, and stacking order. The pen and highlighter no longer have rectangle,
+  ellipse, arrow or ruler drawing modes, and hover with a contrast-ring dot
+  cursor. Double-clicking a shape with a select tool types a text label into
+  it, and shapes can be clicked anywhere near their outline or on their label.
+  Dragging an end of a selected line or arrow moves it; hovering with a linear
+  shape tool highlights a bindable target, and dropping an end near a border or
+  inside a supported target binds it with perimeter anchors to closed shapes,
+  text boxes, LaTeX objects, or images so it follows them (hold `Ctrl` to avoid
+  binding). Drag a midpoint handle on a selected line or arrow to bend it into
+  a smooth curve, switch between Sharp and Curved in the style bar's Path group,
+  and remove a bend point by double-clicking it or pressing `Delete` while
+  hovering over it. LaTeX objects can also be recolored live from the style bar
+  or floating color palette.
 - Rich-text formatting for selected parts of a text object, including
   independent font size, bold, italic, underline, strikethrough, superscript,
   subscript, and color changes with text-edit undo history.

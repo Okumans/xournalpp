@@ -14,8 +14,8 @@
 #include <vector>    // for vector
 
 #include "control/stylebar/StyleBarModel.h"  // for ShapeLook
-#include "model/PageRef.h"                       // for PageRef
-#include "model/ShapeGeometry.h"                 // for ShapeGeometry
+#include "model/PageRef.h"                   // for PageRef
+#include "model/ShapeGeometry.h"             // for ShapeGeometry
 
 #include "UndoAction.h"  // for UndoAction
 
