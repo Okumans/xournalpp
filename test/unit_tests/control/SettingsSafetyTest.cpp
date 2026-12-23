@@ -38,7 +38,93 @@ void writeFile(const fs::path& path, const std::string& content) {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     out << content;
 }
+
+/// The files kept next to settings.xml because it could not be read
+std::vector<fs::path> brokenCopies(const fs::path& dir) {
+    std::vector<fs::path> res;
+    for (const auto& entry: fs::directory_iterator(dir)) {
+        if (entry.path().filename().string().starts_with("settings.xml.broken-")) {
+            res.push_back(entry.path());
+        }
+    }
+    return res;
+}
+
+const std::vector<std::string> UNREADABLE = {"", "<?xml version=\"1.0\"?>\n<settings><property name=\"displayDpi\" va",
+                                             "<?xml version=\"1.0\"?><other/>", "not XML at all"};
 }  // namespace
+
+TEST(SettingsSafety, anUnreadableFileIsKeptAside) {
+    for (const std::string& content: UNREADABLE) {
+        SCOPED_TRACE(content);
+        TempDir dir("xopp_settings_broken");
+        const fs::path file = dir.path / "settings.xml";
+        writeFile(file, content);
+
+        Settings settings(file);
+        EXPECT_FALSE(settings.load());
+        settings.save();  // as the program does while starting
+
+        const auto copies = brokenCopies(dir.path);
+        ASSERT_EQ(copies.size(), 1U);
+        EXPECT_EQ(readFile(copies[0]), content);
+    }
+}
+
+TEST(SettingsSafety, earlierCopiesAreNeverOverwrittenAndTheirNumberIsBounded) {
+    TempDir dir("xopp_settings_broken_again");
+    const fs::path file = dir.path / "settings.xml";
+
+    auto loadUnreadable = [&](const std::string& content) {
+        writeFile(file, content);
+        Settings settings(file);
+        EXPECT_FALSE(settings.load());
+    };
+    loadUnreadable("first");
+    loadUnreadable("first");  // the same file again, e.g. because it could not be replaced
+    ASSERT_EQ(brokenCopies(dir.path).size(), 1U);
+    const fs::path first = brokenCopies(dir.path)[0];
+
+    loadUnreadable("second");
+    ASSERT_EQ(brokenCopies(dir.path).size(), 2U);
+    EXPECT_EQ(readFile(first), "first");
+
+    for (int i = 0; i < 20; ++i) {
+        loadUnreadable("number " + std::to_string(i));
+    }
+    const auto copies = brokenCopies(dir.path);
+    EXPECT_EQ(copies.size(), 10U);
+    EXPECT_TRUE(
+            std::any_of(copies.begin(), copies.end(), [](const fs::path& p) { return readFile(p) == "number 19"; }));
+}
+
+TEST(SettingsSafety, aReadableFileIsNotCopied) {
+    TempDir dir("xopp_settings_fine");
+    const fs::path file = dir.path / "settings.xml";
+    Settings(file).save();
+    Settings settings(file);
+    EXPECT_TRUE(settings.load());
+    EXPECT_TRUE(brokenCopies(dir.path).empty());
+}
+
+#ifndef _WIN32
+TEST(SettingsSafety, aFileThatCannotBeCopiedIsNotOverwritten) {
+    if (geteuid() == 0) {
+        GTEST_SKIP() << "root can read every file";
+    }
+    TempDir dir("xopp_settings_unreadable");
+    const fs::path file = dir.path / "settings.xml";
+    writeFile(file, "secret");
+    fs::permissions(file, fs::perms::none);
+
+    Settings settings(file);
+    EXPECT_FALSE(settings.load());
+    settings.save();
+
+    fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write);
+    EXPECT_EQ(readFile(file), "secret");
+}
+#endif
 
 namespace {
 struct StringProperty {

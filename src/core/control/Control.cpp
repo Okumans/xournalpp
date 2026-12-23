@@ -2861,6 +2861,26 @@ void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
     }
 }
 
+void Control::reportUnreadableSettings() {
+    const auto& unreadable = this->settings->getUnreadableFile();
+    if (!unreadable) {
+        return;
+    }
+    const auto display = [](const fs::path& p) {
+        return std::string(
+                xoj::util::OwnedCString::assumeOwnership(g_filename_display_name(Util::toGFilename(p).c_str())).get());
+    };
+    const std::string msg =
+            unreadable->copy.empty() ?
+                    FS(_F("The settings file could not be read, so default settings are used. No copy of it could be "
+                          "made, so changes to the settings are not saved: {1}") %
+                       display(unreadable->file)) :
+                    FS(_F("The settings file could not be read, so default settings are used. A copy of the file has "
+                          "been kept: {1}") %
+                       display(unreadable->copy));
+    XojMsgBox::showMessageToUser(getGtkWindow(), msg, GTK_MESSAGE_WARNING);
+}
+
 auto Control::shouldReportAutosaveFailure(UndoRedoHandler::StateId state) -> bool {
     if (this->reportedAutosaveFailure == state) {
         return false;

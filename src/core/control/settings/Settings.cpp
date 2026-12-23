@@ -977,6 +977,78 @@ void Settings::loadButtonConfig() {
     }
 }
 
+/// The content of the file, if it can be read
+static auto readWholeFile(const fs::path& path) -> std::optional<std::string> {
+    gchar* content = nullptr;
+    gsize length = 0;
+    if (!g_file_get_contents(Util::toGFilename(path).c_str(), &content, &length, nullptr)) {
+        return std::nullopt;
+    }
+    std::string result(content, length);
+    g_free(content);
+    return result;
+}
+
+/**
+ * Copies `file` to "<name>.broken-<date>", without overwriting an earlier copy. At most MAX_BROKEN_COPIES are kept: the
+ * oldest goes first.
+ * @return The copy, which may be an earlier one with the same content; empty upon failure
+ */
+static auto copyUnreadableFile(const fs::path& file, const fs::path& name) -> fs::path {
+    constexpr size_t MAX_BROKEN_COPIES = 10;
+
+    const auto content = readWholeFile(file);
+    if (!content) {
+        return {};
+    }
+
+    std::error_code ec;
+    const fs::path folder = name.has_parent_path() ? name.parent_path() : fs::path(".");
+    fs::create_directories(folder, ec);
+
+    const std::u8string prefix = name.filename().u8string() + u8".broken-";
+    std::vector<std::pair<fs::file_time_type, fs::path>> earlier;
+    for (const auto& entry: fs::directory_iterator(folder, ec)) {
+        if (entry.path().filename().u8string().starts_with(prefix)) {
+            if (readWholeFile(entry.path()) == content) {
+                return entry.path();
+            }
+            std::error_code timeError;
+            earlier.emplace_back(fs::last_write_time(entry.path(), timeError), entry.path());
+        }
+    }
+
+    GDateTime* now = g_date_time_new_now_local();
+    auto date = xoj::util::OwnedCString::assumeOwnership(g_date_time_format(now, "%Y-%m-%d"));
+    g_date_time_unref(now);
+    const fs::path stem = folder / (prefix + reinterpret_cast<const char8_t*>(date.get()));
+    fs::path copy = stem;
+    for (int i = 2; fs::exists(copy, ec); ++i) {
+        (copy = stem) += "-" + std::to_string(i);
+    }
+    if (!fs::copy_file(file, copy, ec) || !Util::syncToDisk(copy)) {
+        g_warning("Could not keep a copy of the unreadable settings file: %s", ec.message().c_str());
+        return {};
+    }
+
+    std::sort(earlier.begin(), earlier.end());
+    for (size_t i = 0; i + MAX_BROKEN_COPIES <= earlier.size(); ++i) {
+        fs::remove(earlier[i].second, ec);
+    }
+    return copy;
+}
+
+void Settings::keepUnreadableFile() {
+    if (std::error_code ec; !fs::exists(loadPath, ec)) {
+        return;  // There is nothing to lose
+    }
+    fs::path copy = copyUnreadableFile(loadPath, savePath);
+    this->savingWouldLoseTheFile = copy.empty() && loadPath == savePath;
+    this->unreadableFile = UnreadableFile{loadPath, std::move(copy)};
+}
+
+auto Settings::getUnreadableFile() const -> const std::optional<UnreadableFile>& { return this->unreadableFile; }
+
 auto Settings::load() -> bool {
     xmlKeepBlanksDefault(0);
 
@@ -989,6 +1061,7 @@ auto Settings::load() -> bool {
 
     if (doc == nullptr) {
         g_warning("Settings::load:: doc == null, could not load Settings!\n");
+        keepUnreadableFile();
         return false;
     }
 
@@ -997,6 +1070,7 @@ auto Settings::load() -> bool {
         g_message("The settings file \"%s\" is empty", loadPath.string().c_str());
         xmlFreeDoc(doc);
 
+        keepUnreadableFile();
         return false;
     }
 
@@ -1004,6 +1078,7 @@ auto Settings::load() -> bool {
         g_message("File \"%s\" is of the wrong type", loadPath.string().c_str());
         xmlFreeDoc(doc);
 
+        keepUnreadableFile();
         return false;
     }
 
@@ -1158,7 +1233,7 @@ void Settings::transactionEnd() {
 }
 
 void Settings::save() {
-    if (inTransaction || savePath.empty()) {
+    if (inTransaction || savePath.empty() || savingWouldLoseTheFile) {
         return;
     }
 
