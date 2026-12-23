@@ -16,14 +16,9 @@
 #include "pdf/base/PdfExportBackend.h"
 #include "util/ElementRange.h"  // for PageRangeVector, LayerRangeVector
 
-enum ExportFormat {
-    EXPORT_GRAPHICS_UNDEFINED,
-    EXPORT_GRAPHICS_PDF,
-    EXPORT_GRAPHICS_PNG,
-    EXPORT_GRAPHICS_SVG,
-    EXPORT_XOJ,
-    EXPORT_XOPP_LEGACY
-};
+namespace xoj::exporting {
+class ExportFormat;
+}
 
 /**
  * @brief List of available criterion for determining a PNG export quality.
@@ -74,5 +69,5 @@ struct ExportParameters {
     PdfExportBackend pdfExportBackend;
     RasterImageQualityParameter qualityParameter;
     PageRangeVector pageRanges;
-    ExportFormat format;
+    const xoj::exporting::ExportFormat* format = nullptr;
 };

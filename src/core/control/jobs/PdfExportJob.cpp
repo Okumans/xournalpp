@@ -25,7 +25,7 @@ void PdfExportJob::run() {
     std::unique_ptr<XojPdfExport> pdfe = XojPdfExportFactory::createExport(doc, control);
     doc->unlock_shared();
 
-    if (testFilepath(this->filepath) && !pdfe->createPdf(this->filepath, false)) {
+    if (testExportTarget(doc, this->filepath, this->errorMsg) && !pdfe->createPdf(this->filepath, false)) {
         // The path is valid but the export failed...
         this->errorMsg = pdfe->getLastError();
     }

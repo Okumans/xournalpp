@@ -30,12 +30,18 @@ class GladeSearchpath;
 class Settings;
 struct ExportParameters;
 
+namespace xoj::exporting {
+class ExportFormat;
+class ExportFormatRegistry;
+}  // namespace xoj::exporting
+
 namespace xoj::popup {
 class ExportDialog {
 public:
     ExportDialog(GladeSearchpath* gladeSearchPath, size_t currentPage, size_t pageCount, bool hasPdfBackground,
                  std::function<void(std::unique_ptr<ExportParameters>)> callbackFun, Document* doc = nullptr,
-                 Settings* settings = nullptr, std::optional<std::vector<size_t>> initialSelectedPages = std::nullopt);
+                 Settings* settings = nullptr, std::optional<std::vector<size_t>> initialSelectedPages = std::nullopt,
+                 const xoj::exporting::ExportFormatRegistry* formats = nullptr);
 
 public:
     inline GtkWindow* getWindow() const { return window.get(); }
@@ -45,6 +51,7 @@ private:
     static void onSuccessCallback(ExportDialog* self);
 
     void createGrid();
+    const xoj::exporting::ExportFormat& selectedFormat();
     /// The formats that always export the whole document
     bool ignoresRanges();
     /// Makes the grid, the labels and the sensitivities follow the radio rows, the range entry and the format
@@ -64,6 +71,8 @@ private:
 
     Document* doc = nullptr;
     Settings* settings = nullptr;
+    /// The formats offered, in the order of the format list
+    const xoj::exporting::ExportFormatRegistry& formats;
 
     Builder builder;
     xoj::util::GtkWindowUPtr window;

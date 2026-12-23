@@ -9,6 +9,7 @@
 #include <glib-object.h>  // for G_CALLBACK, g_signal_connect
 
 #include "control/PdfCache.h"
+#include "control/exportformat/ExportFormatRegistry.h"
 #include "control/jobs/ExportParameters.h"
 #include "gui/Builder.h"
 #include "model/Document.h"
@@ -56,33 +57,16 @@ xoj::popup::PageThumbnailGrid::Renderer makeRenderer(Document* doc, Settings* se
 
 using namespace xoj::popup;
 
-static ExportFormat readFormat(AdwComboRow* dd) {
-    // Matches the item order in exportSettings.ui (cbtExportFormat): PDF, PNG, SVG, XOJ, legacy XOPP
-    switch (adw_combo_row_get_selected(dd)) {
-        case 0:
-            return EXPORT_GRAPHICS_PDF;
-        case 1:
-            return EXPORT_GRAPHICS_PNG;
-        case 2:
-            return EXPORT_GRAPHICS_SVG;
-        case 3:
-            return EXPORT_XOJ;
-        case 4:
-            return EXPORT_XOPP_LEGACY;
-        default:
-            g_warning("Unable to convert selected index %u to export format", adw_combo_row_get_selected(dd));
-            return EXPORT_GRAPHICS_UNDEFINED;
-    }
-}
-
 ExportDialog::ExportDialog(GladeSearchpath* gladeSearchPath, size_t currentPage, size_t pageCount,
                            bool hasPdfBackground, std::function<void(std::unique_ptr<ExportParameters>)> callbackFun,
-                           Document* doc, Settings* settings, std::optional<std::vector<size_t>> initialSelectedPages):
+                           Document* doc, Settings* settings, std::optional<std::vector<size_t>> initialSelectedPages,
+                           const xoj::exporting::ExportFormatRegistry* formats):
         currentPage(currentPage),
         pageCount(pageCount),
         hasPdfBackground(hasPdfBackground),
         doc(doc),
         settings(settings),
+        formats(formats ? *formats : xoj::exporting::ExportFormatRegistry::builtin()),
         builder(gladeSearchPath, UI_FILE),
         callbackFun(std::move(callbackFun)) {
     window.reset(GTK_WINDOW(builder.get(UI_DIALOG_NAME)));
@@ -109,15 +93,20 @@ ExportDialog::ExportDialog(GladeSearchpath* gladeSearchPath, size_t currentPage,
 
     createGrid();
 
-    auto visibilityCb = +[](GObject* dd, GParamSpec*, ExportDialog* self) {
-        auto fmt = readFormat(ADW_COMBO_ROW(dd));
-        bool isPNG = fmt == EXPORT_GRAPHICS_PNG;
-        bool isPDF = fmt == EXPORT_GRAPHICS_PDF;
-        gtk_widget_set_visible(self->builder.get("cbQuality"), isPNG);
-        gtk_widget_set_visible(self->builder.get("sbQualityValue"), isPNG);
-        gtk_widget_set_visible(self->builder.get("cbProgressiveMode"), isPDF);
+    // The list of formats
+    xoj::util::GObjectSPtr<GtkStringList> formatModel(gtk_string_list_new(nullptr), xoj::util::adopt);
+    for (const auto& format: this->formats.getFormats()) {
+        gtk_string_list_append(formatModel.get(), format->getName());
+    }
+    adw_combo_row_set_model(ADW_COMBO_ROW(builder.get("cbtExportFormat")), G_LIST_MODEL(formatModel.get()));
+
+    auto visibilityCb = +[](GObject*, GParamSpec*, ExportDialog* self) {
+        const auto options = self->selectedFormat().getCapabilities();
+        gtk_widget_set_visible(self->builder.get("cbQuality"), options.imageQuality);
+        gtk_widget_set_visible(self->builder.get("sbQualityValue"), options.imageQuality);
+        gtk_widget_set_visible(self->builder.get("cbProgressiveMode"), options.progressiveLayers);
         // No need for backend selection if no pdf background is present.
-        gtk_widget_set_visible(self->builder.get("cbtPdfExportBackend"), isPDF && self->hasPdfBackground);
+        gtk_widget_set_visible(self->builder.get("cbtPdfExportBackend"), options.pdfBackend && self->hasPdfBackground);
         self->updateRange();
     };
     g_signal_connect(builder.get("cbtExportFormat"), "notify::selected", G_CALLBACK(visibilityCb), this);
@@ -243,10 +232,13 @@ void ExportDialog::createGrid() {
     }
 }
 
-bool ExportDialog::ignoresRanges() {
-    const ExportFormat format = readFormat(ADW_COMBO_ROW(builder.get("cbtExportFormat")));
-    return format == EXPORT_XOJ || format == EXPORT_XOPP_LEGACY;
+const xoj::exporting::ExportFormat& ExportDialog::selectedFormat() {
+    const guint row = adw_combo_row_get_selected(ADW_COMBO_ROW(builder.get("cbtExportFormat")));
+    // Nothing selected can only happen with an empty list
+    return *this->formats.getFormats().at(row);
 }
+
+bool ExportDialog::ignoresRanges() { return !selectedFormat().getCapabilities().pageRanges; }
 
 void ExportDialog::showSelectionAsRange() {
     this->syncing = true;
@@ -335,7 +327,7 @@ void ExportDialog::onSuccessCallback(ExportDialog* self) {
             adw_switch_row_get_active(ADW_SWITCH_ROW(self->builder.get("cbProgressiveMode")));
     self->parameters->backgroundType = static_cast<ExportBackgroundType>(
             adw_combo_row_get_selected(ADW_COMBO_ROW(self->builder.get("cbBackgroundType"))));
-    self->parameters->format = readFormat(ADW_COMBO_ROW(self->builder.get("cbtExportFormat")));
+    self->parameters->format = &self->selectedFormat();
     self->parameters->pageRanges = [self]() {
         if (self->ignoresRanges()) {
             PageRangeVector range;
