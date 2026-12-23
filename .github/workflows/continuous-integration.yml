@@ -12,6 +12,7 @@ on:
     branches:
       - "master"
       - "dev"
+      - "architecture-fixes"
       - "release-*"
     paths-ignore:
       - 'po/xournalpp.pot'
