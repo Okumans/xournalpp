@@ -2753,8 +2753,6 @@ static const xoj::FileType& getFileType(ExportFormat fmt) {
         return format->getFileType();
     }
     switch (fmt) {
-        case EXPORT_XOJ:
-            return xoj::FileTypes::XOJ;
         case EXPORT_XOPP_LEGACY:
             return xoj::FileTypes::XOPP;
         default:

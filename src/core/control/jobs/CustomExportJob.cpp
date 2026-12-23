@@ -8,7 +8,6 @@
 #include "control/jobs/BaseExportJob.h"                 // for BaseExportJob::ExportType
 #include "control/jobs/ExportParameters.h"            // for ExportParameters
 #include "control/xojfile/LegacyXoppExportHandler.h"  // for LegacyXoppExportHandler
-#include "control/xojfile/XojExportHandler.h"         // for XojExportHandler
 #include "model/Document.h"                           // for Document
 #include "util/XojMsgBox.h"                           // for XojMsgBox
 #include "util/i18n.h"                                // for _, FS, _F
@@ -47,8 +46,6 @@ void CustomExportJob::run() {
         if (!this->errorMsg.empty()) {
             callAfterRun();
         }
-    } else if (parameters->format == EXPORT_XOJ) {
-        runXmlExport<XojExportHandler>();
     } else if (parameters->format == EXPORT_XOPP_LEGACY) {
         runXmlExport<LegacyXoppExportHandler>();
     }
