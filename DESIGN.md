@@ -77,6 +77,7 @@ Rules:
 - The Ink Is Content Rule. The ten swatches in the tool strip are the user's palette (document ink, loaded from the palette file), never chrome tokens.
 - The Tabular Status Rule. Every number in the status line (page, zoom) uses tabular figures so the line never jitters as values change.
 - The Borrowed Depth Rule. Do not add shadows to main-window chrome.
+- The theme preset Color rule. Presets are shown as pictures of the app (`ThemePreview`) whose colors all come from the preset; around them only the chosen card carries the accent (ring and check mark). No separate swatch strips.
 Don't:
 - Don't use the accent for anything but the checked state (no accent text, links, badges or headers in the main chrome).
 - Don't add text labels to the tool strip; names belong in tooltips, the palette and the sheet.

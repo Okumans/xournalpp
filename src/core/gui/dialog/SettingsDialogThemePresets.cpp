@@ -80,23 +80,25 @@ struct PromptData {
 
 SettingsDialogThemePresets::SettingsDialogThemePresets(Builder& builder, Settings* settings,
                                                        SettingsDialogPaletteTab& paletteTab, GtkWindow* window):
-        builder(builder), settings(settings), paletteTab(paletteTab), window(window) {
-    g_signal_connect_swapped(builder.get("cbThemePreset"), "notify::selected",
-                             G_CALLBACK(+[](SettingsDialogThemePresets* self) { self->onSelectionChanged(); }), this);
-
+        builder(builder),
+        settings(settings),
+        paletteTab(paletteTab),
+        window(window),
+        gallery(GTK_FLOW_BOX(builder.get("themePresetGallery")), [this]() { onSelectionChanged(); }) {
     // Editing any of the values makes the selection "Custom"
     auto custom = G_CALLBACK(+[](SettingsDialogThemePresets* self) {
-        if (!self->updating) {
+        if (self->listensToUser()) {
             self->selectCustom();
+            self->refreshPreviews();
         }
     });
     for (const ThemePresets::ColorField& f: ThemePresets::COLOR_FIELDS) {
         if (f.widgetId) {
-            g_signal_connect_swapped(builder.get(f.widgetId), "notify::rgba", custom, this);
+            connect(builder.get(f.widgetId), "notify::rgba", custom);
         }
     }
-    g_signal_connect_swapped(builder.get("cbThemeVariant"), "notify::selected", custom, this);
-    g_signal_connect_swapped(paletteTab.getListBox(), "selected-rows-changed", custom, this);
+    connect(builder.get("cbThemeVariant"), "notify::selected", custom);
+    connect(paletteTab.getListBox(), "selected-rows-changed", custom);
 
     // Following the system: the style rows are meaningful, the theme variant stays "Use system default"
     GObject* follow = G_OBJECT(builder.get("cbThemePresetFollowSystem"));
@@ -105,44 +107,59 @@ SettingsDialogThemePresets::SettingsDialogThemePresets(Builder& builder, Setting
     }
     g_object_bind_property(follow, "active", builder.get("cbThemeVariant"), "sensitive",
                            GBindingFlags(G_BINDING_SYNC_CREATE | G_BINDING_INVERT_BOOLEAN));
-    g_signal_connect_swapped(
-            follow, "notify::active", G_CALLBACK(+[](SettingsDialogThemePresets* self) {
+    connect(follow, "notify::active", G_CALLBACK(+[](SettingsDialogThemePresets* self) {
                 if (adw_switch_row_get_active(ADW_SWITCH_ROW(self->builder.get("cbThemePresetFollowSystem")))) {
                     self->updating = true;
                     adw_combo_row_set_selected(ADW_COMBO_ROW(self->builder.get("cbThemeVariant")),
                                                variantToIndex(THEME_VARIANT_USE_SYSTEM));
                     self->updating = false;
                 }
-            }),
-            this);
-    g_signal_connect_swapped(builder.get("cbThemePresetForLight"), "notify::selected",
-                             G_CALLBACK(+[](SettingsDialogThemePresets* self) { self->rememberStyleChoices(); }), this);
-    g_signal_connect_swapped(builder.get("cbThemePresetForDark"), "notify::selected",
-                             G_CALLBACK(+[](SettingsDialogThemePresets* self) { self->rememberStyleChoices(); }), this);
+                if (self->listensToUser()) {
+                    self->refreshPreviews();
+                }
+            }));
+    connect(builder.get("cbShowPageShadow"), "notify::active", G_CALLBACK(+[](SettingsDialogThemePresets* self) {
+                self->refreshPreviews();
+                self->showStylePreviews();
+            }));
+    connect(builder.get("cbThemePresetForLight"), "notify::selected",
+            G_CALLBACK(+[](SettingsDialogThemePresets* self) { self->rememberStyleChoices(); }));
+    connect(builder.get("cbThemePresetForDark"), "notify::selected",
+            G_CALLBACK(+[](SettingsDialogThemePresets* self) { self->rememberStyleChoices(); }));
 
-    g_signal_connect_swapped(builder.get("btThemePresetSave"), "clicked",
-                             G_CALLBACK(+[](SettingsDialogThemePresets* self) {
-                                 self->promptName(_("Save Current as Preset"), "", self->fromWidgets(""));
-                             }),
-                             this);
-    g_signal_connect_swapped(
-            builder.get("btThemePresetDuplicate"), "clicked", G_CALLBACK(+[](SettingsDialogThemePresets* self) {
+    connect(builder.get("btThemePresetSave"), "clicked", G_CALLBACK(+[](SettingsDialogThemePresets* self) {
+                self->promptName(_("Save Current as Preset"), "", self->fromWidgets(""));
+            }));
+    connect(builder.get("btThemePresetDuplicate"), "clicked", G_CALLBACK(+[](SettingsDialogThemePresets* self) {
                 if (const ThemePreset* p = self->selectedPreset()) {
                     ThemePreset copy = *p;
                     bakeAccent(copy, self->accent);
                     self->promptName(_("Duplicate Preset"), displayName(*p) + " " + _("copy"), std::move(copy));
                 }
-            }),
-            this);
-    g_signal_connect_swapped(builder.get("btThemePresetDelete"), "clicked",
-                             G_CALLBACK(+[](SettingsDialogThemePresets* self) {
-                                 const ThemePreset* p = self->selectedPreset();
-                                 if (p && !p->builtin) {
-                                     ThemePresets::deleteUserPreset(ThemePresets::userPresetDir(), p->name);
-                                     self->rebuildList("");
-                                 }
-                             }),
-                             this);
+            }));
+    connect(builder.get("btThemePresetDelete"), "clicked", G_CALLBACK(+[](SettingsDialogThemePresets* self) {
+                const ThemePreset* p = self->selectedPreset();
+                if (p && !p->builtin) {
+                    ThemePresets::deleteUserPreset(ThemePresets::userPresetDir(), p->name);
+                    self->rebuildList("", self->fromWidgets(""));
+                }
+            }));
+}
+
+SettingsDialogThemePresets::~SettingsDialogThemePresets() {
+    for (const auto& object: connected) {
+        g_signal_handlers_disconnect_by_data(object.get(), this);
+    }
+}
+
+void SettingsDialogThemePresets::connect(gpointer object, const char* signal, GCallback callback) {
+    g_signal_connect_swapped(object, signal, callback, this);
+    connected.emplace_back(G_OBJECT(object), xoj::util::ref);
+}
+
+auto SettingsDialogThemePresets::listensToUser() const -> bool {
+    // A window that gets closed is hidden first, and taking its lists apart changes what is selected in them
+    return !updating && gtk_widget_get_visible(GTK_WIDGET(window));
 }
 
 auto SettingsDialogThemePresets::displayName(const ThemePreset& preset) -> std::string {
@@ -153,11 +170,8 @@ auto SettingsDialogThemePresets::displayName(const ThemePreset& preset) -> std::
 }
 
 auto SettingsDialogThemePresets::selectedPreset() const -> const ThemePreset* {
-    guint idx = adw_combo_row_get_selected(ADW_COMBO_ROW(builder.get("cbThemePreset")));
-    if (idx == 0 || idx == GTK_INVALID_LIST_POSITION || idx > presets.size()) {
-        return nullptr;
-    }
-    return &presets[idx - 1];
+    const size_t idx = gallery.getSelected();
+    return idx == 0 || idx > presets.size() ? nullptr : &presets[idx - 1];
 }
 
 void SettingsDialogThemePresets::load() {
@@ -174,33 +188,39 @@ void SettingsDialogThemePresets::load() {
 
     // Prefer the preset applied last, then any preset showing the current look
     const std::string last = settings->getThemePresetName();
-    rebuildList(last);
+    rebuildList(last, ThemePresets::fromSettings(*settings, ""));
+    showStylePreviews();
 }
 
-void SettingsDialogThemePresets::rebuildList(const std::string& selectName) {
+bool SettingsDialogThemePresets::givesLook(const ThemePreset& preset, const ThemePreset& look) const {
+    return std::all_of(ThemePresets::COLOR_FIELDS.begin(), ThemePresets::COLOR_FIELDS.end(),
+                       [&](const ThemePresets::ColorField& f) {
+                           return ThemePresets::resolveColor(f, look, accent) ==
+                                  ThemePresets::resolveColor(f, preset, accent);
+                       }) &&
+           (preset.palette.empty() || look.palette == ThemePresets::resolvePalettePath(preset)) &&
+           // While following the system the variant is not the preset's to choose
+           (!preset.variant || followSystem() || look.variant == preset.variant);
+}
+
+void SettingsDialogThemePresets::rebuildList(const std::string& selectName, const ThemePreset& look) {
     updating = true;
     presets = ThemePresets::allPresets();
 
-    GtkStringList* model = GTK_STRING_LIST(adw_combo_row_get_model(ADW_COMBO_ROW(builder.get("cbThemePreset"))));
-    guint n = g_list_model_get_n_items(G_LIST_MODEL(model));
-    gtk_string_list_splice(model, 0, n, nullptr);
-    gtk_string_list_append(model, _("Custom"));
+    size_t pick = 0;
+    for (const bool byName: {true, false}) {
+        for (size_t i = 0; i < presets.size() && !pick; i++) {
+            if ((!byName || presets[i].name == selectName) && givesLook(presets[i], look)) {
+                pick = i + 1;
+            }
+        }
+    }
+    std::vector<std::string> names = {_("Custom")};
     for (const auto& p: presets) {
-        gtk_string_list_append(model, displayName(p).c_str());
+        names.push_back(displayName(p));
     }
-
-    guint pick = 0;
-    for (size_t i = 0; i < presets.size() && !pick; i++) {
-        if (presets[i].name == selectName && ThemePresets::matches(*settings, presets[i], accent)) {
-            pick = static_cast<guint>(i + 1);
-        }
-    }
-    for (size_t i = 0; i < presets.size() && !pick; i++) {
-        if (ThemePresets::matches(*settings, presets[i], accent)) {
-            pick = static_cast<guint>(i + 1);
-        }
-    }
-    adw_combo_row_set_selected(ADW_COMBO_ROW(builder.get("cbThemePreset")), pick);
+    gallery.setCards(names, pick);
+    refreshPreviews();
 
     // Presets to follow the system style with: any preset, no "Custom" entry
     const std::pair<const char*, const std::string*> styleRows[] = {{"cbThemePresetForLight", &lightStylePreset},
@@ -222,7 +242,7 @@ void SettingsDialogThemePresets::rebuildList(const std::string& selectName) {
 }
 
 void SettingsDialogThemePresets::rememberStyleChoices() {
-    if (updating) {
+    if (!listensToUser()) {
         return;
     }
     auto nameAt = [&](const char* id, const std::string& fallback) {
@@ -240,17 +260,12 @@ void SettingsDialogThemePresets::updateButtons() {
 }
 
 void SettingsDialogThemePresets::selectCustom() {
-    if (adw_combo_row_get_selected(ADW_COMBO_ROW(builder.get("cbThemePreset"))) == 0) {
-        return;
-    }
-    updating = true;
-    adw_combo_row_set_selected(ADW_COMBO_ROW(builder.get("cbThemePreset")), 0);
-    updating = false;
+    gallery.select(0);
     updateButtons();
 }
 
 void SettingsDialogThemePresets::onSelectionChanged() {
-    if (updating) {
+    if (!listensToUser()) {
         return;
     }
     if (const ThemePreset* p = selectedPreset()) {
@@ -275,6 +290,7 @@ void SettingsDialogThemePresets::applyToWidgets(const ThemePreset& preset) {
     }
     pending = preset;  // carries the values that have no widget
     updating = false;
+    refreshPreviews();
 }
 
 auto SettingsDialogThemePresets::fromWidgets(const std::string& name) const -> ThemePreset {
@@ -291,13 +307,64 @@ auto SettingsDialogThemePresets::fromWidgets(const std::string& name) const -> T
             *rule = AccentRule{};
         }
     }
-    p.palette = paletteTab.getSelectedPalette().value_or(settings->getColorPaletteSetting());
+    p.palette = chosenPalette();
     if (followSystem()) {
         p.variant = std::nullopt;
     } else {
-        p.variant = variantFromIndex(adw_combo_row_get_selected(ADW_COMBO_ROW(builder.get("cbThemeVariant"))));
+        p.variant = chosenVariant();
     }
     return p;
+}
+
+auto SettingsDialogThemePresets::chosenVariant() const -> ThemeVariant {
+    return variantFromIndex(adw_combo_row_get_selected(ADW_COMBO_ROW(builder.get("cbThemeVariant"))));
+}
+
+auto SettingsDialogThemePresets::chosenPalette() const -> fs::path {
+    return paletteTab.getSelectedPalette().value_or(settings->getColorPaletteSetting());
+}
+
+auto SettingsDialogThemePresets::previewOf(ThemePreset preset) const -> xoj::theme::ThemePreview {
+    // What a preset leaves alone stays as chosen in the dialog
+    if (preset.palette.empty()) {
+        preset.palette = chosenPalette();
+    }
+    if (!preset.variant || followSystem()) {
+        preset.variant = chosenVariant();
+    }
+    return {std::move(preset), accent, isPageShadowShown()};
+}
+
+void SettingsDialogThemePresets::refreshPreviews() {
+    if (gallery.size() != presets.size() + 1) {
+        return;  // still loading
+    }
+    const auto current = previewOf(fromWidgets(""));
+    current.showIn(GTK_DRAWING_AREA(builder.get("themeColorsPreview")));
+    gallery.setPreview(0, current);
+    for (size_t i = 0; i < presets.size(); i++) {
+        gallery.setPreview(i + 1, previewOf(presets[i]));
+    }
+}
+
+void SettingsDialogThemePresets::showStylePreviews() {
+    const std::pair<const char*, ThemeVariant> rows[] = {{"cbThemePresetForLight", THEME_VARIANT_FORCE_LIGHT},
+                                                         {"cbThemePresetForDark", THEME_VARIANT_FORCE_DARK}};
+    for (const auto& [id, variant]: rows) {
+        showThemePreviews(ADW_COMBO_ROW(builder.get(id)), [this, variant = variant](guint position) {
+            // The preset gets shown in this style, whatever its own variant
+            auto preset = presets.at(position);
+            preset.variant = variant;
+            if (preset.palette.empty()) {
+                preset.palette = chosenPalette();
+            }
+            return xoj::theme::ThemePreview(std::move(preset), accent, isPageShadowShown());
+        });
+    }
+}
+
+auto SettingsDialogThemePresets::isPageShadowShown() const -> bool {
+    return adw_switch_row_get_active(ADW_SWITCH_ROW(builder.get("cbShowPageShadow")));
 }
 
 auto SettingsDialogThemePresets::followSystem() const -> bool {
@@ -345,13 +412,11 @@ void SettingsDialogThemePresets::storeUserPreset(ThemePreset preset) {
         return;
     }
     const std::string name = preset.name;
-    rebuildList(name);
+    rebuildList(name, fromWidgets(""));
     // The new preset equals the current widgets only when saved from them; select it either way
     for (size_t i = 0; i < presets.size(); i++) {
         if (presets[i].name == name) {
-            updating = true;
-            adw_combo_row_set_selected(ADW_COMBO_ROW(builder.get("cbThemePreset")), static_cast<guint>(i + 1));
-            updating = false;
+            gallery.select(i + 1);
             updateButtons();
         }
     }

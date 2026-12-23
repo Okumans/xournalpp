@@ -26,6 +26,15 @@ list.layers-list > row.layer-row.is-active {
 	box-shadow: inset 0 0 0 2px @accent_color;
 }
 
+.theme-preview {
+	box-shadow: 0 0 0 1px @window_fg_color;
+}
+
+flowbox.theme-gallery > flowboxchild:selected .theme-preview {
+	box-shadow: 0 0 0 3px @accent_color;
+}
+
+flowbox.theme-gallery > flowboxchild:focus-visible,
 flowbox.pages-flowbox > flowboxchild:focus-visible,
 flowbox.pdf-picker-grid > flowboxchild:focus-visible,
 list.layers-list > row.layer-row:focus-visible,
