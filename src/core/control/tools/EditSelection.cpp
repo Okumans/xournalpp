@@ -17,6 +17,7 @@
 #include <gdk/gdkkeysyms.h>
 
 #include "control/Control.h"                         // for Control
+#include "control/canvastool/CanvasTool.h"
 #include "control/interaction/ElementInteraction.h"  // for interactionFor, SelectionLook, ElementHandle
 #include "control/interaction/PickAt.h"              // for pickAt, HandleSet, PickLayer
 #include "control/settings/Settings.h"               // for Settings
@@ -1766,7 +1767,7 @@ void EditSelection::paint(cairo_t* cr, double zoom) {
     cairo_stroke(cr);
 
     ToolHandler* toolHandler = view->getXournal()->getControl()->getToolHandler();
-    if (toolHandler->getToolType() != TOOL_HAND) {
+    if (!toolHandler->activeCanvasTool().pansView()) {
         this->paintHandles(cr, layout);
     }
 }

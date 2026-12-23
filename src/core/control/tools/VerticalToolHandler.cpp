@@ -11,26 +11,31 @@
 #include "control/tools/SnapToGridInputHandler.h"  // for SnapToGridInputHan...
 #include "gui/LegacyRedrawable.h"                  // for Redrawable
 #include "gui/inputdevices/InputEvents.h"          // for KeyEvent
+#include "gui/inputdevices/PositionInputData.h"    // for PositionInputData
 #include "model/Document.h"                        // for Document
 #include "model/Element.h"                         // for Element
 #include "model/Layer.h"                           // for Layer
 #include "model/XojPage.h"                         // for XojPage
 #include "undo/MoveUndoAction.h"                   // for MoveUndoAction
+#include "undo/UndoRedoHandler.h"                  // for UndoRedoHandler
 #include "util/DispatchPool.h"
 #include "view/overlays/VerticalToolView.h"
 
-VerticalToolHandler::VerticalToolHandler(const PageRef& page, Control* control, double y, bool initiallyReverse):
-        page(page),
-        layer(this->page->getSelectedLayer()),
-        control(control),
-        spacingSide(initiallyReverse ? Side::Above : Side::Below),
+VerticalToolHandler::VerticalToolHandler(Control* control, const PageRef& page):
+        InputHandler(control, page),
         snappingHandler(control->getSettings()),
         viewPool(std::make_shared<xoj::util::DispatchPool<xoj::view::VerticalToolView>>()) {
     snappingHandler.setPageRef(page);
-    double ySnapped = snappingHandler.snapVertically(y, false);
+}
+
+void VerticalToolHandler::onButtonPressEvent(const PositionInputData& pos, double zoom) {
+    this->layer = this->page->getSelectedLayer();
+    this->spacingSide = pos.isControlDown() ? Side::Above : Side::Below;
+    double ySnapped = snappingHandler.snapVertically(pos.y / zoom, false);
     this->startY = ySnapped;
     this->endY = ySnapped;
 
+    this->orderBefore.clear();
     {
         std::shared_lock<Document> lock(*control->getDocument());
         for (const Element* e: this->layer->getElementsView()) {
@@ -72,14 +77,20 @@ void VerticalToolHandler::adoptElements(const Side side) {
     }
 }
 
-void VerticalToolHandler::currentPos(double x, double y) {
-    double ySnapped = snappingHandler.snapVertically(y, false);
-    if (this->endY == ySnapped) {
-        return;
+bool VerticalToolHandler::onMotionNotifyEvent(const PositionInputData& pos, double zoom) {
+    double ySnapped = snappingHandler.snapVertically(pos.y / zoom, false);
+    if (this->endY != ySnapped) {
+        this->endY = ySnapped;
+        this->viewPool->dispatch(xoj::view::VerticalToolView::SET_VERTICAL_SHIFT_REQUEST, ySnapped);
     }
-    this->endY = ySnapped;
-    this->viewPool->dispatch(xoj::view::VerticalToolView::SET_VERTICAL_SHIFT_REQUEST, ySnapped);
+    return true;
 }
+
+void VerticalToolHandler::onButtonReleaseEvent(const PositionInputData&, double) { commit(); }
+
+void VerticalToolHandler::onSequenceCancelEvent() { commit(); }
+
+void VerticalToolHandler::commit() { control->getUndoRedoHandler()->addUndoAction(finalize()); }
 
 bool VerticalToolHandler::onKeyPressEvent(const KeyEvent& event) {
     if ((event.keyval == GDK_KEY_Control_L || event.keyval == GDK_KEY_Control_R) && this->spacingSide == Side::Below) {
@@ -144,7 +155,7 @@ auto VerticalToolHandler::finalize() -> std::unique_ptr<MoveUndoAction> {
     return undo;
 }
 
-void VerticalToolHandler::cancel() {
+bool VerticalToolHandler::abandon() {
     this->viewPool->dispatchAndClear(xoj::view::VerticalToolView::FINALIZATION_REQUEST);
     {
         std::unique_lock<Document> lock(*this->control->getDocument());
@@ -158,11 +169,12 @@ void VerticalToolHandler::cancel() {
         }
     }
     this->page->fireRangeChanged(this->ownedElementsOriginalBoundingBox);
+    return true;
 }
 
 double VerticalToolHandler::getPageWidth() const { return page->getWidth(); }
 
-auto VerticalToolHandler::createView(xoj::view::Repaintable* parent, ZoomControl* zoomControl,
-                                     const Settings* settings) const -> std::unique_ptr<xoj::view::OverlayView> {
-    return std::make_unique<xoj::view::VerticalToolView>(this, parent, zoomControl, settings);
+auto VerticalToolHandler::createView(xoj::view::Repaintable* parent) const -> std::unique_ptr<xoj::view::OverlayView> {
+    return std::make_unique<xoj::view::VerticalToolView>(this, parent, control->getZoomControl(),
+                                                         control->getSettings());
 }

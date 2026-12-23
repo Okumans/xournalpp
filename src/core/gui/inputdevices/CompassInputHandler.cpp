@@ -6,6 +6,7 @@
 #include "control/Control.h"
 #include "control/ToolEnums.h"    // for TOOL_HAND, TOOL_HIGHLIGHTER
 #include "control/ToolHandler.h"  // for ToolHandler
+#include "control/canvastool/CanvasTool.h"
 #include "gui/XournalView.h"      // for XournalView
 #include "gui/inputdevices/InputEvents.h"
 #include "model/Compass.h"
@@ -70,39 +71,38 @@ auto CompassInputHandler::handlePointer(InputEvent const& event) -> bool {
     }
 
     const auto toolHandler = xournal->getControl()->getToolHandler();
-    switch (toolHandler->getToolType()) {
-        case TOOL_HIGHLIGHTER:
-        case TOOL_PEN:
-            if (event.type == BUTTON_PRESS_EVENT) {
-                if (controller->isInsideGeometryTool(coords.x, coords.y, 0) &&
-                    !controller->isInsideGeometryTool(coords.x, coords.y, -0.5)) {
-                    // initialize range
-                    lastProj = std::atan2(-p.y, p.x);
-                    compassController->createOutlineStroke(lastProj);
-                    return true;
-                } else if (double h = controller->getGeometryTool()->getHeight();
-                           controller->isInsideGeometryTool(coords.x, coords.y, 0.) &&
-                           std::abs(compassController->posRelToSide(coords.x, coords.y).y) <= 0.5 &&
-                           std::abs(compassController->posRelToSide(coords.x, coords.y).x - 0.5 * h) <= 0.5 * h) {
-                    compassController->createRadialStroke(std::hypot(p.x, p.y));
-                    return true;
-                }
-                return false;
-            }
-            return false;
-        case TOOL_HAND:
-            if (event.type == BUTTON_PRESS_EVENT) {
-                if (!controller->isInsideGeometryTool(coords.x, coords.y, 0)) {
-                    return false;
-                }
-                sequenceStart(event);
-                this->handScrolling = true;
+    const auto& canvasTool = toolHandler->activeCanvasTool();
+    if (canvasTool.snapsToGeometryTool()) {
+        if (event.type == BUTTON_PRESS_EVENT) {
+            if (controller->isInsideGeometryTool(coords.x, coords.y, 0) &&
+                !controller->isInsideGeometryTool(coords.x, coords.y, -0.5)) {
+                // initialize range
+                lastProj = std::atan2(-p.y, p.x);
+                compassController->createOutlineStroke(lastProj);
+                return true;
+            } else if (double h = controller->getGeometryTool()->getHeight();
+                       controller->isInsideGeometryTool(coords.x, coords.y, 0.) &&
+                       std::abs(compassController->posRelToSide(coords.x, coords.y).y) <= 0.5 &&
+                       std::abs(compassController->posRelToSide(coords.x, coords.y).x - 0.5 * h) <= 0.5 * h) {
+                compassController->createRadialStroke(std::hypot(p.x, p.y));
                 return true;
             }
             return false;
-        default:
-            return false;
+        }
+        return false;
     }
+    if (canvasTool.pansView()) {
+        if (event.type == BUTTON_PRESS_EVENT) {
+            if (!controller->isInsideGeometryTool(coords.x, coords.y, 0)) {
+                return false;
+            }
+            sequenceStart(event);
+            this->handScrolling = true;
+            return true;
+        }
+        return false;
+    }
+    return false;
 }
 
 auto CompassInputHandler::getMinHeight() const -> double { return MIN_HEIGHT; }

@@ -31,8 +31,8 @@
 #include "control/ScrollHandler.h"                    // for ScrollHandler
 #include "control/SearchControl.h"                    // for SearchControl
 #include "control/Tool.h"                             // for Tool
-#include "control/ToolEnums.h"                        // for DRAWING_TYPE_SPLINE
 #include "control/ToolHandler.h"                      // for ToolHandler
+#include "control/canvastool/CanvasTool.h"
 #include "control/interaction/BindCandidate.h"        // for findBindCandidate
 #include "control/interaction/ElementInteraction.h"   // for interactionFor, ActivateContext
 #include "control/interaction/PickAt.h"               // for pickAt, pickLayers
@@ -40,21 +40,14 @@
 #include "control/layer/LayerController.h"            // for LayerControl
 #include "control/settings/Settings.h"                // for Settings
 #include "control/shaperecognizer/ShapeRecognizer.h"  // for ShapeRecognizer
-#include "control/tools/CoordinateSystemHandler.h"    // for CoordinateSystemH...
 #include "control/tools/EditSelection.h"              // for EditSelection
-#include "control/tools/EraseHandler.h"               // for EraseHandler
-#include "control/tools/ImageHandler.h"               // for ImageHandler
-#include "control/tools/ImageSizeSelection.h"         // for ImageSizeSelection
 #include "control/tools/InputHandler.h"               // for InputHandler
-#include "control/tools/LaserPointerHandler.h"        // for LaserPointerHandler
 #include "control/tools/LinkHandler.h"                // for LinkHandler
 #include "control/tools/PdfElemSelection.h"           // for PdfElemSelection
 #include "control/tools/Selector.h"                   // for RectangularSelector
-#include "control/tools/ShapeToolHandler.h"           // for ShapeToolHandler
 #include "control/tools/SplineHandler.h"              // for SplineHandler
 #include "control/tools/StrokeHandler.h"              // for StrokeHandler
 #include "control/tools/TextEditor.h"                 // for TextEditor, TextE...
-#include "control/tools/VerticalToolHandler.h"        // for VerticalToolHandler
 #include "enums/Action.enum.h"                        // for Action::NAVIGATE_BACK
 #include "gui/MainWindow.h"                           // for MainWindow
 #include "gui/MediaAnimationController.h"             // for MediaAnimationController
@@ -115,7 +108,6 @@ using std::string;
 using xoj::util::Rectangle;
 
 namespace {
-bool followsPdfLinksOnClick(ToolType t);
 void followPdfLink(Control* control, const LinkDestination& dest);
 }  // namespace
 
@@ -123,9 +115,6 @@ XojPageView::XojPageView(XournalView* xournal, const PageRef& page):
         page(page),
         xournal(xournal),
         settings(xournal->getControl()->getSettings()),
-        eraser(std::make_unique<EraseHandler>(xournal->getControl()->getUndoRedoHandler(),
-                                              xournal->getControl()->getDocument(), this->page,
-                                              xournal->getControl()->getToolHandler(), this)),
         straightLineConstraint(std::make_unique<StraightLineConstraintState>()),
         shapeRecognizer(std::make_unique<ShapeRecognizer>()),
         oldtext(nullptr) {
@@ -533,6 +522,17 @@ void XojPageView::endSpline() {
     }
 }
 
+StraightLineConstraintState& XojPageView::getStraightLineConstraint() { return *this->straightLineConstraint; }
+
+ShapeRecognizer& XojPageView::getShapeRecognizer() {
+    // What was drawn on another layer is not combined with the next stroke
+    if (this->shapeRecognizerLayer != this->page->getSelectedLayer()) {
+        this->shapeRecognizer->resetRecognizer();
+        this->shapeRecognizerLayer = this->page->getSelectedLayer();
+    }
+    return *this->shapeRecognizer;
+}
+
 void XojPageView::resetShapeRecognizer() {
     if (this->shapeRecognizer) {
         this->shapeRecognizer->resetRecognizer();
@@ -543,36 +543,21 @@ void XojPageView::resetShapeRecognizer() {
 void XojPageView::cancelActiveToolInput() {
     this->currentSequenceDeviceId.reset();
     this->pdfLinkPress.reset();
-    this->inLatex = false;
     this->inLatexDoubleClick = false;
     this->startEditingOnButtonRelease = false;
     this->cancelSmartSelect();
 
+    for (auto& [family, gesture]: this->lingeringGestures) {
+        gesture->onSequenceCancelEvent();
+    }
     if (this->inputHandler) {
-        if (auto* h = dynamic_cast<SplineHandler*>(this->inputHandler.get()); h) {
-            h->finalizeSpline();
+        this->inputHandler->interrupt();
+        if (this->inputHandler->persistence() != InputHandler::Persistence::LINGERING) {
+            eraseViewsOf(this->overlayViews, this->inputHandler.get());
+            this->inputHandler.reset();
         } else {
-            this->inputHandler->onSequenceCancelEvent();
+            settleGesture();
         }
-        eraseViewsOf(this->overlayViews, this->inputHandler.get());
-        this->inputHandler.reset();
-    }
-
-    if (this->laserPointer) {
-        this->laserPointer->onSequenceCancelEvent();
-    }
-
-    finalizeEraser();
-
-    if (this->verticalSpace) {
-        auto* control = this->xournal->getControl();
-        control->getUndoRedoHandler()->addUndoAction(this->verticalSpace->finalize());
-        this->verticalSpace.reset();
-    }
-
-    if (this->imageSizeSelection) {
-        eraseViewsOf(this->overlayViews, this->imageSizeSelection.get());
-        this->imageSizeSelection.reset();
     }
 }
 
@@ -585,32 +570,80 @@ void XojPageView::abandonGesture() {
         }
         this->currentSequenceDeviceId.reset();
     }
-    if (std::exchange(this->inEraser, false)) {
-        this->eraser->revert(control);
-    }
-    if (this->verticalSpace) {
-        this->verticalSpace->cancel();
-        this->verticalSpace.reset();
+    if (this->inputHandler && this->inputHandler->abandon()) {
+        eraseViewsOf(this->overlayViews, this->inputHandler.get());
+        this->inputHandler.reset();
     }
 }
 
-void XojPageView::deleteLaserPointerHandler() {
-    xoj_assert(hasNoViewOf(overlayViews, laserPointer.get()));
-    laserPointer.reset();
+void XojPageView::dropGesture(const InputHandler* gesture) {
+    xoj_assert(hasNoViewOf(overlayViews, gesture));
+    if (this->inputHandler.get() == gesture) {
+        this->inputHandler.reset();
+    }
+    std::erase_if(this->lingeringGestures, [gesture](const auto& entry) { return entry.second.get() == gesture; });
 }
 
-void XojPageView::finalizeEraser() {
-    if (!this->inEraser) {
-        return;
+bool XojPageView::startToolGesture(const xoj::canvastool::CanvasTool& tool, const PositionInputData& pos) {
+    const void* family = tool.gestureFamily();
+    if (this->inputHandler && this->gestureFamily == family &&
+        this->inputHandler->persistence() == InputHandler::Persistence::EDITING) {
+        this->inputHandler->onButtonPressEvent(pos, this->xournal->getZoom());  // the next point of a spline
+        return true;
     }
-    this->inEraser = false;
-    auto* control = this->xournal->getControl();
-    Document* doc = control->getDocument();
-    doc->lock();
-    auto undoAction = this->eraser->finalize();
-    doc->unlock();
-    if (undoAction) {
-        control->getUndoRedoHandler()->addUndoAction(std::move(undoAction));
+    std::unique_ptr<InputHandler> gesture;
+    auto lingering = std::find_if(this->lingeringGestures.begin(), this->lingeringGestures.end(),
+                                  [family](const auto& entry) { return entry.first == family; });
+    if (lingering != this->lingeringGestures.end()) {
+        gesture = std::move(lingering->second);
+        this->lingeringGestures.erase(lingering);
+    }
+    const bool isNew = !gesture;
+    if (isNew) {
+        gesture = tool.createGesture({*this, *this->xournal->getControl(), this->page});
+        if (!gesture) {
+            return false;
+        }
+    }
+
+    if (this->inputHandler) {
+        /*
+         * Due to https://github.com/xournalpp/xournalpp/issues/4377 some devices under some configurations can start
+         * an action while another one has already started. Besides that, another tool may still be editing (spline).
+         */
+        if (this->inputHandler->persistence() == InputHandler::Persistence::NONE) {
+            g_warning("InputHandler already exists upon XojPageView::onButtonPressEvent. Ending it");
+        }
+        this->inputHandler->interrupt();
+        if (this->inputHandler->persistence() == InputHandler::Persistence::LINGERING) {
+            settleGesture();
+        } else {
+            eraseViewsOf(this->overlayViews, this->inputHandler.get());
+            this->inputHandler.reset();
+        }
+    }
+    this->inputHandler = std::move(gesture);
+    this->gestureFamily = family;
+    this->inputHandler->onButtonPressEvent(pos, this->xournal->getZoom());
+    if (isNew) {  // a lingering gesture still has its view
+        if (auto view = this->inputHandler->createView(this)) {
+            this->overlayViews.emplace_back(std::move(view));
+        }
+    }
+    return true;
+}
+
+void XojPageView::settleGesture() {
+    switch (this->inputHandler->persistence()) {
+        case InputHandler::Persistence::EDITING:
+            break;
+        case InputHandler::Persistence::LINGERING:
+            this->lingeringGestures.emplace_back(this->gestureFamily, std::move(this->inputHandler));
+            break;
+        case InputHandler::Persistence::NONE:
+            xoj_assert(hasNoViewOf(overlayViews, inputHandler.get()));
+            this->inputHandler.reset();
+            break;
     }
 }
 
@@ -620,6 +653,7 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
         return false;
     }
     currentSequenceDeviceId = pos.deviceId;
+    this->bindTargetAtPress = this->hoverBindTargetId;  // clearHover() forgets it
     clearHover();
     this->xournal->getControl()->getWindow()->getPdfToolbox()->hide();
 
@@ -649,7 +683,7 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
     this->pdfLinkPress.reset();
     if (const ToolType tt = h->getToolType(); tt != TOOL_LINK && !this->textEditor) {
         const bool ctrl = pos.isControlDown();
-        const bool onClick = followsPdfLinksOnClick(tt);
+        const bool onClick = h->activeCanvasTool().followsLinksOnClick();
         if (ctrl || onClick) {
             if (auto link = pdfLinkAt(x, y)) {
                 bool objectHere = false;
@@ -674,75 +708,12 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
         }
     }
 
-    if (((h->getToolType() == TOOL_PEN || h->getToolType() == TOOL_HIGHLIGHTER) &&
-         h->getDrawingType() != DRAWING_TYPE_SPLINE) ||
-        (h->getToolType() == TOOL_ERASER && h->getEraserType() == ERASER_TYPE_WHITEOUT) ||
-        h->getToolType() == TOOL_SHAPE) {
-
-        if (this->inputHandler) {
-            /**
-             * Due to https://github.com/xournalpp/xournalpp/issues/4377
-             * some devices under some configurations can start an action while another one has already started
-             * This is a workaround to avoid mem leaks and segfaults
-             * This `if` statement can probably be replaced by an `assert` once #4377 is fixed
-             */
-            g_warning("InputHandler already exists upon XojPageView::onButtonPressEvent. Deleting it (and its views)");
-            eraseViewsOf(this->overlayViews, this->inputHandler.get());
-            this->inputHandler.reset();
-        }
-
-        Control* control = this->xournal->getControl();
-        if (h->getToolType() == TOOL_SHAPE) {
-            auto handler = std::make_unique<ShapeToolHandler>(control, getPage());
-            handler->setInitialHoverTarget(this->hoverBindTargetId);
-            this->inputHandler = std::move(handler);
-        } else if (h->getDrawingType() == DRAWING_TYPE_COORDINATE_SYSTEM) {
-            this->inputHandler = std::make_unique<CoordinateSystemHandler>(control, getPage());
-        } else {
-            if (this->shapeRecognizerLayer != this->page->getSelectedLayer()) {
-                this->shapeRecognizer->resetRecognizer();
-                this->shapeRecognizerLayer = this->page->getSelectedLayer();
-            }
-            this->inputHandler = std::make_unique<StrokeHandler>(control, getPage(), *this->straightLineConstraint,
-                                                                 *this->shapeRecognizer);
-        }
-        this->inputHandler->onButtonPressEvent(pos, zoom);
-        this->overlayViews.emplace_back(this->inputHandler->createView(this));
-
-    } else if ((h->getToolType() == TOOL_PEN || h->getToolType() == TOOL_HIGHLIGHTER) &&
-               h->getDrawingType() == DRAWING_TYPE_SPLINE) {
-        if (!this->inputHandler) {
-            this->inputHandler = std::make_unique<SplineHandler>(this->xournal->getControl(), getPage());
-            this->inputHandler->onButtonPressEvent(pos, zoom);
-            this->overlayViews.emplace_back(this->inputHandler->createView(this));
-        } else {
-            this->inputHandler->onButtonPressEvent(pos, zoom);
-        }
-    } else if (h->getToolType() == TOOL_ERASER) {
-        this->eraser->erase(x, y);
-        this->inEraser = true;
-    } else if (h->getToolType() == TOOL_LASER_POINTER_PEN || h->getToolType() == TOOL_LASER_POINTER_HIGHLIGHTER) {
-        if (!this->laserPointer) {
-            this->laserPointer = std::make_unique<LaserPointerHandler>(this, control, getPage());
-            this->laserPointer->onButtonPressEvent(pos, zoom);
-            this->overlayViews.emplace_back(this->laserPointer->createView(this));
-        } else {
-            this->laserPointer->onButtonPressEvent(pos, zoom);
-        }
-    } else if (h->getToolType() == TOOL_VERTICAL_SPACE) {
-        if (this->verticalSpace) {
-            control->getUndoRedoHandler()->addUndoAction(this->verticalSpace->finalize());
-            this->verticalSpace.reset();
-        }
-        auto* zoomControl = this->getXournal()->getControl()->getZoomControl();
-        this->verticalSpace = std::make_unique<VerticalToolHandler>(this->page, this->getXournal()->getControl(), y,
-                                                                    pos.isControlDown());
-        this->overlayViews.emplace_back(this->verticalSpace->createView(this, zoomControl, this->settings));
+    if (startToolGesture(h->activeCanvasTool(), pos)) {
+        // The tool's own gesture
     } else if (h->getToolType() == TOOL_SELECT_RECT || h->getToolType() == TOOL_SELECT_REGION ||
                h->getToolType() == TOOL_SELECT_MULTILAYER_RECT || h->getToolType() == TOOL_SELECT_MULTILAYER_REGION ||
-               h->getToolType() == TOOL_PLAY_OBJECT || h->getToolType() == TOOL_SELECT_OBJECT ||
-               h->getToolType() == TOOL_SELECT_PDF_TEXT_LINEAR || h->getToolType() == TOOL_SELECT_PDF_TEXT_RECT ||
-               h->getToolType() == TOOL_SMART_SELECT) {
+               h->getToolType() == TOOL_SELECT_OBJECT || h->getToolType() == TOOL_SELECT_PDF_TEXT_LINEAR ||
+               h->getToolType() == TOOL_SELECT_PDF_TEXT_RECT || h->getToolType() == TOOL_SMART_SELECT) {
         if (this->textEditor && this->textEditor->getLabelShape() && h->getToolType() != TOOL_SMART_SELECT &&
             isSelectToolType(h->getToolType())) {
             // A shape label opened with a select tool: a press in it places the cursor, a press elsewhere commits
@@ -865,27 +836,9 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
             } else {
                 select.at(x, y);
             }
-        } else if (h->getToolType() == TOOL_PLAY_OBJECT) {
-            PlayObject play(this);
-            play.at(x, y);
-            if (play.playbackStatus) {
-                auto& status = *play.playbackStatus;
-                if (!status.success) {
-                    string message = FS(_F("Unable to play audio recording {1}") % status.filename.u8string());
-                    XojMsgBox::showErrorToUser(this->xournal->getControl()->getGtkWindow(), message);
-                }
-            }
         }
     } else if (h->getToolType() == TOOL_TEXT) {
         startText(x, y);
-    } else if (h->getToolType() == TOOL_LATEX) {
-        /* The latex dialog will be opened only at the onButtonReleaseEvent. */
-        this->inLatex = true;
-    } else if (h->getToolType() == TOOL_IMAGE) {
-        // start selecting the size for the image
-        this->imageSizeSelection = std::make_unique<ImageSizeSelection>(x, y);
-        this->overlayViews.emplace_back(std::make_unique<xoj::view::ImageSizeSelectionView>(
-                this->imageSizeSelection.get(), this, settings->getCanvasColor(CanvasRole::Selection)));
     }
 
     this->onButtonClickEvent(pos);
@@ -944,7 +897,6 @@ auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool
 
     ToolHandler* toolHandler = this->xournal->getControl()->getToolHandler();
     ToolType toolType = toolHandler->getToolType();
-    DrawingType drawingType = toolHandler->getDrawingType();
 
     if (toolType == TOOL_SMART_SELECT && this->textEditor && this->textEditor->isEventInEditor(x, y)) {
         this->startText(x, y);
@@ -1022,12 +974,9 @@ auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool
             pdfToolbox->selectionStyle = XojPdfPageSelectionStyle::Word;
             selection->currentPos(x, y, pdfToolbox->selectionStyle);
         }
-    } else if (drawingType == DRAWING_TYPE_SPLINE) {
-        if (this->inputHandler) {
-            this->inputHandler->onButtonDoublePressEvent(pos, zoom);
-            xoj_assert(hasNoViewOf(overlayViews, inputHandler.get()));
-            this->inputHandler.reset();
-        }
+    } else if (this->inputHandler && this->inputHandler->persistence() == InputHandler::Persistence::EDITING) {
+        this->inputHandler->onButtonDoublePressEvent(pos, zoom);  // the spline is finished by hand
+        settleGesture();
     } else if (toolType == TOOL_LINK) {
         this->startEditingOnButtonRelease = true;
     }
@@ -1128,9 +1077,9 @@ void XojPageView::updateHover(const PositionInputData& pos) {
 
     updatePdfLinkHover(pos);
     const bool smart = tools->getToolType() == TOOL_SMART_SELECT;
-    const bool deleting = tools->getToolType() == TOOL_ERASER && tools->getEraserType() == ERASER_TYPE_DELETE_STROKE;
-    const bool linearShapeHover =
-            tools->getToolType() == TOOL_SHAPE && !isClosedKind(getShapeToolKindSpec(tools->getShapeKind()).shape);
+    const auto feedback = tools->activeCanvasTool().hoverFeedback(*tools);
+    const bool deleting = feedback == xoj::canvastool::HoverFeedback::ERASE_TARGET;
+    const bool linearShapeHover = feedback == xoj::canvastool::HoverFeedback::BIND_TARGET;
     if (linearShapeHover && !pos.isControlDown() && !textEditor && !currentSequenceDeviceId &&
         !xournal->getSelection()) {
         if (hoverHighlight) {
@@ -1281,14 +1230,10 @@ auto XojPageView::onMotionNotifyEvent(const PositionInputData& pos) -> bool {
                 selection->mouseMove(pos.x, pos.y, pos.isAltDown(), pos.isShiftDown());
             }
         }
-    } else if (this->imageSizeSelection) {
-        this->imageSizeSelection->updatePosition(x, y);
     } else if (this->selector) {
         this->selector->currentPos(x, y);
     } else if (auto* selection = pdfToolbox->getSelection(); selection && !selection->isFinalized()) {
         selection->currentPos(x, y, pdfToolbox->selectionStyle);
-    } else if (this->verticalSpace) {
-        this->verticalSpace->currentPos(x, y);
     } else if (this->textEditor) {
         XournalppCursor* cursor = getXournal()->getCursor();
         cursor->setInvisible(false);
@@ -1296,10 +1241,6 @@ auto XojPageView::onMotionNotifyEvent(const PositionInputData& pos) -> bool {
         cursor->setSmartSelectText(static_cast<bool>(currentSequenceDeviceId) ||
                                    this->textEditor->isEventInEditor(x, y));
         this->textEditor->mouseMoved(x, y);
-    } else if (this->laserPointer && this->laserPointer->onMotionNotifyEvent(pos, zoom)) {
-        // used this event
-    } else if (h->getToolType() == TOOL_ERASER && h->getEraserType() != ERASER_TYPE_WHITEOUT && this->inEraser) {
-        this->eraser->erase(x, y);
     } else if (h->getActiveTool()->getToolType() == TOOL_LINK) {
         startLink();
         this->linkHandler->highlight(this->getPage(), round_cast<int>(x), round_cast<int>(y), this);
@@ -1319,30 +1260,11 @@ void XojPageView::onSequenceCancelEvent(DeviceId deviceId) {
 
     if (this->inputHandler) {
         this->inputHandler->onSequenceCancelEvent();
-
-        if (auto* h = dynamic_cast<SplineHandler*>(this->inputHandler.get()); h) {
-            // SplineHandler can survive a sequence cancellation
-            if (!h->getStroke()) {
-                xoj_assert(hasNoViewOf(overlayViews, inputHandler.get()));
-                this->inputHandler.reset();
-            }
-        } else {
-            xoj_assert(hasNoViewOf(overlayViews, inputHandler.get()));
-            this->inputHandler.reset();
+        settleGesture();
+    } else {
+        for (auto& [family, gesture]: this->lingeringGestures) {
+            gesture->onSequenceCancelEvent();
         }
-    } else if (this->laserPointer) {
-        this->laserPointer->onSequenceCancelEvent();
-    }
-
-    finalizeEraser();
-    if (this->verticalSpace) {
-        auto* control = this->xournal->getControl();
-        control->getUndoRedoHandler()->addUndoAction(this->verticalSpace->finalize());
-        this->verticalSpace.reset();
-    }
-    if (this->imageSizeSelection) {
-        eraseViewsOf(this->overlayViews, this->imageSizeSelection.get());
-        this->imageSizeSelection.reset();
     }
 }
 
@@ -1447,25 +1369,16 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
         double zoom = xournal->getZoom();
         this->inputHandler->onButtonReleaseEvent(pos, zoom);
 
-        ToolHandler* h = control->getToolHandler();
-        bool isDrawingTypeSpline = h->getDrawingType() == DRAWING_TYPE_SPLINE;
-        if (!isDrawingTypeSpline || !this->inputHandler->getStroke()) {  // The Spline Tool finalizes drawing manually
-            xoj_assert(hasNoViewOf(overlayViews, inputHandler.get()));
-            this->inputHandler.reset();
+        if (this->inputHandler) {  // a release can end its own gesture (a tool change from inside)
+            settleGesture();       // the spline tool finalizes its drawing by hand
         }
-    } else if (this->laserPointer) {
-        this->laserPointer->onButtonReleaseEvent(pos, xournal->getZoom());
+    } else if (!this->lingeringGestures.empty()) {
+        // As before: while a laser stroke fades, a release does not reach the link tool below
     } else if (control->getToolHandler()->getToolType() == TOOL_LINK) {
         startLink();
         this->linkHandler->select(this->getPage(), x, y, pos.isControlDown(), this);
     }
 
-    finalizeEraser();
-    if (this->inLatex) {
-        this->inLatex = false;
-        const double zoom = xournal->getZoom();
-        LatexController::insertLatex(this->page, control, pos.x / zoom, pos.y / zoom);
-    }
     if (this->inLatexDoubleClick) {
         this->inLatexDoubleClick = false;
         this->xournal->clearSelection();
@@ -1474,11 +1387,6 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
         toolHandler->selectTool(TOOL_LATEX);
         toolHandler->fireToolChanged();
         LatexController::insertLatex(this->page, this->xournal->getControl(), pos.x / zoom, pos.y / zoom);
-    }
-
-    if (this->verticalSpace) {
-        control->getUndoRedoHandler()->addUndoAction(this->verticalSpace->finalize());
-        this->verticalSpace.reset();
     }
 
     if (this->smartSelectActive) {
@@ -1525,16 +1433,6 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
         this->textEditor->mouseReleased();
     }
 
-    if (this->imageSizeSelection) {
-        // size for image has been selected, now the image can be added
-        auto spaceForImage = this->imageSizeSelection->getSelectedSpace();
-        ImageHandler imgHandler(control);
-        imgHandler.insertImageWithSize(this->page, spaceForImage);
-
-        imageSizeSelection->finalize();
-        this->imageSizeSelection.reset();
-    }
-
     return false;
 }
 
@@ -1545,10 +1443,6 @@ auto XojPageView::onKeyPressEvent(const KeyEvent& event) -> bool {
         }
     } else if (this->inputHandler) {
         if (this->inputHandler->onKeyPressEvent(event)) {
-            return true;
-        }
-    } else if (this->verticalSpace) {
-        if (this->verticalSpace->onKeyPressEvent(event)) {
             return true;
         }
     }
@@ -1581,20 +1475,14 @@ auto XojPageView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
         return true;
     }
 
-    if (this->inputHandler && this->inputHandler->onKeyReleaseEvent(event)) {
-        DrawingType drawingType = this->xournal->getControl()->getToolHandler()->getDrawingType();
-        if (drawingType == DRAWING_TYPE_SPLINE) {  // Spline drawing has been finalized
-            if (this->inputHandler) {
-                xoj_assert(hasNoViewOf(overlayViews, inputHandler.get()));
-                this->inputHandler.reset();
+    if (this->inputHandler) {
+        const bool editing = this->inputHandler->persistence() == InputHandler::Persistence::EDITING;
+        if (this->inputHandler->onKeyReleaseEvent(event)) {
+            if (editing && this->inputHandler) {
+                settleGesture();  // the key may have finished the spline
             }
+            return true;
         }
-
-        return true;
-    }
-
-    if (this->verticalSpace && this->verticalSpace->onKeyReleaseEvent(event)) {
-        return true;
     }
 
     return false;
@@ -1672,8 +1560,7 @@ void XojPageView::repaintArea(double x1, double y1, double x2, double y2) const 
 void XojPageView::flagDirtyRegion(const Range& rg) const { repaintArea(rg.minX, rg.minY, rg.maxX, rg.maxY); }
 
 void XojPageView::drawAndDeleteToolView(xoj::view::ToolView* v, const Range& rg) {
-    if (v->isViewOf(this->inputHandler.get()) || v->isViewOf(this->verticalSpace.get()) ||
-        v->isViewOf(this->textEditor.get())) {
+    if (v->isViewOf(this->inputHandler.get()) || v->isViewOf(this->textEditor.get())) {
         // Draw the inputHandler's view onto the page buffer only if buffer matches current zoom and HiDPI scale.
         uint64_t updatedBufferGen = 0;
         bool drewOnBuffer = false;
@@ -1856,11 +1743,6 @@ void XojPageView::drawLoadingPage(cairo_t* cr) {
 }
 
 namespace {
-/// Tools with which a plain click on a PDF link follows it (they do not draw). Other tools need Ctrl+click.
-bool followsPdfLinksOnClick(ToolType t) {
-    return t == TOOL_HAND || t == TOOL_SMART_SELECT || xoj::tool::isPdfSelectionTool(t);
-}
-
 void followPdfLink(Control* control, const LinkDestination& dest) {
     MainWindow* win = control->getWindow();
     if (auto uri = dest.getURI()) {
@@ -1967,7 +1849,9 @@ void XojPageView::clearPdfLinkHover() {
 void XojPageView::updatePdfLinkHover(const PositionInputData& pos) {
     const ToolType tt = this->xournal->getControl()->getToolHandler()->getToolType();
     std::optional<PdfLinkHit> hit;
-    if (tt != TOOL_LINK && !this->textEditor && (followsPdfLinksOnClick(tt) || pos.isControlDown())) {
+    if (tt != TOOL_LINK && !this->textEditor &&
+        (this->xournal->getControl()->getToolHandler()->activeCanvasTool().followsLinksOnClick() ||
+         pos.isControlDown())) {
         const double zoom = this->xournal->getZoom();
         hit = pdfLinkAt(pos.x / zoom, pos.y / zoom);
     }
@@ -1979,7 +1863,7 @@ void XojPageView::updatePdfLinkHover(const PositionInputData& pos) {
     this->xournal->getCursor()->setIsLinkHighlighted(true);
     setPdfLinkHoverRect(xoj::util::Rectangle<double>(hit->x1, hit->y1, hit->x2 - hit->x1, hit->y2 - hit->y1));
     std::string tip = pdfLinkTooltip(*hit->dest, this->xournal->getControl()->getDocument());
-    if (!followsPdfLinksOnClick(tt)) {
+    if (!this->xournal->getControl()->getToolHandler()->activeCanvasTool().followsLinksOnClick()) {
         // Only Ctrl is down here: a plain click draws, so say how to follow the link
         tip += "\n";
         tip += _("Ctrl+click to follow");
@@ -2022,7 +1906,7 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
      * To anyone adding another painter here: please keep this assumption true
      */
     if (auto* mc = this->xournal->getMediaAnimationController()) {
-        const bool fadeOut = this->xournal->getControl()->getToolHandler()->getToolType() == TOOL_PLAY_OBJECT;
+        const bool fadeOut = this->xournal->getControl()->getToolHandler()->activeCanvasTool().fadesSilentElements();
         mc->paintPageOverlays(this, cr, fadeOut);
     }
     for (const auto& v: this->overlayViews) {
@@ -2031,11 +1915,11 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
     const auto* tools = xournal->getControl()->getToolHandler();
     if (hoverHighlight && !currentSequenceDeviceId && !xournal->getSelection() &&
         (tools->getToolType() == TOOL_SMART_SELECT ||
-         (tools->getToolType() == TOOL_ERASER && tools->getEraserType() == ERASER_TYPE_DELETE_STROKE))) {
+         tools->activeCanvasTool().hoverFeedback(*tools) == xoj::canvastool::HoverFeedback::ERASE_TARGET)) {
         hoverHighlight->paint(cr, zoom, settings->getCanvasColor(CanvasRole::Selection));
     }
     if (hoverBindHighlight && !currentSequenceDeviceId && !xournal->getSelection() &&
-        tools->getToolType() == TOOL_SHAPE && !isClosedKind(getShapeToolKindSpec(tools->getShapeKind()).shape)) {
+        tools->activeCanvasTool().hoverFeedback(*tools) == xoj::canvastool::HoverFeedback::BIND_TARGET) {
         xoj::view::paintBindHighlight(cr, *hoverBindHighlight, zoom, settings->getCanvasColor(CanvasRole::BindTarget));
     }
 
@@ -2219,7 +2103,7 @@ void XojPageView::emitHoverNodes(GtkSnapshot* snapshot, double posX, double posY
     const auto* tools = xournal->getControl()->getToolHandler();
     if (hoverHighlight && !currentSequenceDeviceId && !xournal->getSelection() &&
         (tools->getToolType() == TOOL_SMART_SELECT ||
-         (tools->getToolType() == TOOL_ERASER && tools->getEraserType() == ERASER_TYPE_DELETE_STROKE))) {
+         tools->activeCanvasTool().hoverFeedback(*tools) == xoj::canvastool::HoverFeedback::ERASE_TARGET)) {
         const Range b = hoverHighlight->bounds(zoom);
         if (b.isValid()) {
             const double rx = posX + std::floor(b.minX * zoom) - 1.0;
@@ -2238,7 +2122,7 @@ void XojPageView::emitHoverNodes(GtkSnapshot* snapshot, double posX, double posY
     }
 
     if (hoverBindHighlight && !currentSequenceDeviceId && !xournal->getSelection() &&
-        tools->getToolType() == TOOL_SHAPE && !isClosedKind(getShapeToolKindSpec(tools->getShapeKind()).shape)) {
+        tools->activeCanvasTool().hoverFeedback(*tools) == xoj::canvastool::HoverFeedback::BIND_TARGET) {
         const Range b = hoverBindHighlight->bounds(zoom);
         if (b.isValid()) {
             const double rx = posX + std::floor(b.minX * zoom) - 1.0;

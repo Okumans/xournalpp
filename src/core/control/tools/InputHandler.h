@@ -56,8 +56,8 @@ public:
      * It is used to update internal data structures and queue
      * repaints of the XojPageView if necessary.
      */
-    virtual bool onKeyPressEvent(const KeyEvent& event) = 0;
-    virtual bool onKeyReleaseEvent(const KeyEvent& event) = 0;
+    virtual bool onKeyPressEvent(const KeyEvent&) { return false; }
+    virtual bool onKeyReleaseEvent(const KeyEvent&) { return false; }
 
     /**
      * The current input device for stroken, do not react on other devices (linke mices)
@@ -76,7 +76,7 @@ public:
      * This method is called from the XojPageView as soon
      * as the pointer is pressed a second time.
      */
-    virtual void onButtonDoublePressEvent(const PositionInputData& pos, double zoom) = 0;
+    virtual void onButtonDoublePressEvent(const PositionInputData&, double) {}
 
     /**
      * This method is called when an action taken by the pointer is canceled.
@@ -85,7 +85,25 @@ public:
      */
     virtual void onSequenceCancelEvent() = 0;
 
-    virtual std::unique_ptr<xoj::view::OverlayView> createView(xoj::view::Repaintable* parent) const = 0;
+    /// The preview of the gesture, or nullptr if it draws none
+    virtual std::unique_ptr<xoj::view::OverlayView> createView(xoj::view::Repaintable* parent) const;
+
+    /// What becomes of a gesture once its input sequence is over (released or cancelled)
+    enum class Persistence {
+        NONE,      ///< it is dropped
+        EDITING,   ///< it goes on and takes the next input (spline)
+        LINGERING  ///< it is finished but still visible: the next press of its tool uses it again (laser pointer)
+    };
+    virtual Persistence persistence() const { return Persistence::NONE; }
+
+    /// The tool changes while the gesture is running: end it, keeping what a user would expect to keep
+    virtual void interrupt() { onSequenceCancelEvent(); }
+
+    /**
+     * The page view goes away while the gesture is running
+     * @return true if the gesture took back its changes and is to be dropped now
+     */
+    virtual bool abandon() { return false; }
 
     Stroke* getStroke() const;
 

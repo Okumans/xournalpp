@@ -11,14 +11,16 @@
 
 #pragma once
 
-#include <array>       // for array
-#include <functional>  // for function
-#include <memory>      // for unique_ptr
-#include <optional>    // for optional
-#include <vector>      // for vector
+#include <array>        // for array
+#include <functional>   // for function
+#include <memory>       // for unique_ptr
+#include <optional>     // for optional
+#include <string_view>  // for string_view
+#include <vector>       // for vector
 
-#include "control/ShapeToolKind.h"           // for ShapeToolKind
-#include "control/ToolEnums.h"               // for ToolSize, ToolType, Draw...
+#include "control/ShapeToolKind.h"  // for ShapeToolKind
+#include "control/ToolEnums.h"      // for ToolSize, ToolType, Draw...
+#include "control/canvastool/CanvasToolRegistry.h"
 #include "control/settings/SettingsEnums.h"  // for Button
 #include "model/ShapeTypes.h"                // for PathMode, ShapeStyle, ShapeCorners
 #include "util/Color.h"                      // for Color
@@ -310,6 +312,15 @@ public:
      */
     void selectTool(ToolType type);
 
+    /// The tools which can be selected. A tool added here is selected by its id
+    xoj::canvastool::CanvasToolRegistry& getToolRegistry() { return canvasTools; }
+
+    /**
+     * @brief Set the toolbar and the active tool to the registered tool with this id
+     * @return false if there is no such tool
+     */
+    bool selectTool(std::string_view id);
+
     /**
      * @brief Get the Tool Type of active tool
      *
@@ -317,12 +328,17 @@ public:
      */
     ToolType getToolType() const;
 
+    /// How the active tool behaves
+    const xoj::canvastool::CanvasTool& activeCanvasTool() const;
+
     /**
      * @brief Get the Tool Type of the tool selected in the toolbar
      * Unlike getToolType(), it does not follow the temporary switches of a gesture (button tools, middle-drag pan,
      * the stylus eraser tip, a drag in the margin).
      */
     ToolType getToolbarToolType() const;
+    /// The tool selected in the toolbar
+    Tool& toolbarTool() const;
 
     /**
      * @brief Update the Toolbar and the cursor based on the active Tool
@@ -470,8 +486,13 @@ protected:
 private:
     static ShapeStyle shapeStyleOf(const Tool& shapeTool);
 
+    /// Before the tools, which point into it
+    xoj::canvastool::CanvasToolRegistry canvasTools = xoj::canvastool::CanvasToolRegistry::makeBuiltin();
     std::array<std::unique_ptr<Tool>, TOOL_COUNT> tools;
     std::unique_ptr<Tool> noneTool;
+
+    /// State of the selected tools which are not the application's own (type TOOL_NONE), made on first use
+    std::vector<std::unique_ptr<Tool>> addedTools;
 
     /**
      * @brief Get the Button Tool pointer based on enum

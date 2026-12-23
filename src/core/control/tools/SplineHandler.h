@@ -72,6 +72,8 @@ public:
     std::unique_ptr<xoj::view::OverlayView> createView(xoj::view::Repaintable* parent) const override;
 
     void onSequenceCancelEvent() override;
+    Persistence persistence() const override { return getStroke() ? Persistence::EDITING : Persistence::NONE; }
+    void interrupt() override { finalizeSpline(); }
     bool onMotionNotifyEvent(const PositionInputData& pos, double zoom) override;
     void onButtonReleaseEvent(const PositionInputData& pos, double zoom) override;
     void onButtonPressEvent(const PositionInputData& pos, double zoom) override;

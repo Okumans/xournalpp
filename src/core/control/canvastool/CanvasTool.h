@@ -1,0 +1,124 @@
+/*
+ * Xournal++
+ *
+ * A tool of the canvas: what it is and how it behaves. What it is set to (colour, width, ...) is the state in
+ * control/Tool.h; one CanvasTool is shared by the toolbar's Tool and the copies of the buttons.
+ *
+ * @author Xournal++ Team
+ * https://github.com/xournalpp/xournalpp
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#pragma once
+
+#include <memory>    // for unique_ptr
+#include <optional>  // for optional
+#include <string>    // for string
+
+#include "control/ToolEnums.h"  // for ToolSpec, DrawingType
+#include "gui/CursorIds.h"      // for AVAILABLECURSORS
+#include "model/PageRef.h"      // for PageRef
+#include "model/Stroke.h"       // for StrokeTool
+
+class Control;
+class InputHandler;
+class ToolHandler;
+class XojPageView;
+
+namespace xoj::stylebar {
+class ToolStyle;
+}
+
+namespace xoj::canvastool {
+
+/// The pointer over a page: one of the theme, or one drawn from the tool's settings
+struct ToolCursor {
+    enum class Drawn { NONE, PEN, HIGHLIGHTER, ERASER };
+    Drawn drawn = Drawn::NONE;
+    AVAILABLECURSORS themed = CRSR_TCROSS;  ///< if drawn is NONE
+
+    ToolCursor() = default;
+    ToolCursor(AVAILABLECURSORS themed): themed(themed) {}
+    ToolCursor(Drawn drawn): drawn(drawn) {}
+};
+
+/// What the pointer depends on besides the tool
+struct CursorState {
+    bool overSmartSelectText = false;
+    bool overLink = false;
+    bool hidden = false;  ///< while typing
+};
+
+/// What is marked under the pointer while it hovers, beyond what the page view does for every tool
+enum class HoverFeedback {
+    NONE,
+    ERASE_TARGET,  ///< the element a press would delete
+    BIND_TARGET    ///< the shape a new line would bind to
+};
+
+/// Where a gesture runs
+struct GestureContext {
+    XojPageView& view;
+    Control& control;
+    PageRef page;
+};
+
+class CanvasTool {
+public:
+    /**
+     * @param id unique among the tools: "xournalpp.pen", "plugin.name.tool"
+     * @param spec name, defaults, style capabilities and fixed answers. A tool which is not one of the application's
+     *             has type TOOL_NONE; its name is its id.
+     */
+    CanvasTool(std::string id, const xoj::tool::ToolSpec& spec);
+    virtual ~CanvasTool();
+    CanvasTool(const CanvasTool&) = delete;
+    CanvasTool& operator=(const CanvasTool&) = delete;
+
+    const std::string& id() const { return identifier; }
+    const xoj::tool::ToolSpec& spec() const { return toolSpec; }
+
+    virtual ToolCursor cursor(const CursorState&) const { return CRSR_TCROSS; }
+    /// What the style row offers for it; nullptr: it has no style row
+    virtual const xoj::stylebar::ToolStyle* style() const { return nullptr; }
+    /// What it draws stays on the page it started on
+    virtual bool staysOnPage(DrawingType) const { return toolSpec.singlePage; }
+    /// Its gesture gets the positions outside that page unclamped
+    virtual bool takesEventsOffPage(DrawingType) const { return toolSpec.acceptsOutOfPage; }
+    /// An ongoing gesture draws freehand: the canvas keeps every motion event and does not resize
+    virtual bool isFreehand(DrawingType) const { return false; }
+    /// Dragging scrolls the view and leaves the selection alone
+    virtual bool pansView() const { return false; }
+    /// A plain click on a PDF link follows it; other tools need Ctrl
+    virtual bool followsLinksOnClick() const { return toolSpec.isPdfSelection; }
+    /// The pointer changes while the button is down
+    virtual bool pointerFollowsButton() const { return false; }
+    /// Strokes snap to the set square and the compass
+    virtual bool snapsToGeometryTool() const { return false; }
+    /// Holding Alt picks a colour from the canvas (if the tool has a colour at all)
+    virtual bool altPicksColor(DrawingType) const { return true; }
+    /// The kind of the strokes it draws, if it draws strokes of one kind
+    virtual std::optional<StrokeTool> strokeTool() const { return std::nullopt; }
+    /// Its strokes are tied to a running audio recording
+    virtual bool recordsAudio() const { return false; }
+
+    /**
+     * The handler of one gesture, started by a press on a page; the page view gives it the events of the input
+     * sequence. nullptr: the page view handles the tool's presses itself.
+     */
+    virtual std::unique_ptr<InputHandler> createGesture(const GestureContext&) const;
+    /// False if a press does not hold the input device down: its release can be taken by the dialog it opens
+    virtual bool tracksPressedInput() const { return true; }
+    /// Elements without a recording are painted faded while the tool is active
+    virtual bool fadesSilentElements() const { return false; }
+    virtual HoverFeedback hoverFeedback(const ToolHandler&) const { return HoverFeedback::NONE; }
+    /// Tools of one family take over each other's lingering gesture
+    virtual const void* gestureFamily() const { return this; }
+
+private:
+    const std::string identifier;
+    xoj::tool::ToolSpec toolSpec;
+};
+
+}  // namespace xoj::canvastool

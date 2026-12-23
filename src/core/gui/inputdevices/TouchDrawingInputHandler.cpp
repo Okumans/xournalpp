@@ -10,6 +10,7 @@
 #include "control/DeviceListHelper.h"          // for getSourceMapping
 #include "control/ToolEnums.h"                 // for TOOL_HAND, ToolType
 #include "control/ToolHandler.h"               // for ToolHandler
+#include "control/canvastool/CanvasTool.h"
 #include "control/settings/ButtonConfig.h"     // for ButtonConfig
 #include "control/settings/Settings.h"         // for Settings
 #include "control/settings/SettingsEnums.h"    // for BUTTON_TOUCH, Button
@@ -138,7 +139,7 @@ auto TouchDrawingInputHandler::handleImpl(InputEvent const& event) -> bool {
     // unless a hand tool, in which case, we return false to
     // let an alternate handler (e.g. TouchInputHandler) decide
     // what to do...
-    if (this->deviceClassPressed && event.type == MOTION_EVENT && toolHandler->getToolType() != TOOL_HAND) {
+    if (this->deviceClassPressed && event.type == MOTION_EVENT && !toolHandler->activeCanvasTool().pansView()) {
         GtkXournal* xournal = inputContext->getXournal();
 
         this->actionMotion(event);
@@ -194,6 +195,6 @@ void TouchDrawingInputHandler::updateKineticScrollingEnabled() {
 
     // Kinetic scrolling is nice; however, we need to disable it so we can draw (it steals single-finger input).
     if (mainWindow != nullptr && control->getSettings()->getTouchDrawingEnabled()) {
-        mainWindow->setGtkTouchscreenScrollingEnabled(toolHandler->getToolType() == TOOL_HAND);
+        mainWindow->setGtkTouchscreenScrollingEnabled(toolHandler->activeCanvasTool().pansView());
     }
 }

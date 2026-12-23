@@ -35,11 +35,11 @@ ToolHandler::ToolHandler(ToolListener* stateChangeListener, Settings* settings):
 
 class ToolSelectPDFText: public Tool {
 public:
-    ToolSelectPDFText(std::string name, ToolType type, Color color): Tool(name, type, color, std::nullopt) {
+    explicit ToolSelectPDFText(const xoj::canvastool::CanvasTool& canvasTool): Tool(canvasTool) {
         // The base constructor cannot dispatch the virtual setter. Apply it
         // once more so a marker color without an alpha component gets the
         // default marker opacity.
-        setColor(color);
+        setColor(canvasTool.spec().defaultColor);
     }
 
     ~ToolSelectPDFText() override {};
@@ -56,19 +56,14 @@ private:
 };
 
 void ToolHandler::initTools() {
-    const auto& specs = xoj::tool::allToolSpecs();
-    const auto& noneSpec = specs[TOOL_NONE];
-    this->noneTool = std::make_unique<Tool>(std::string(noneSpec.name), noneSpec.type, noneSpec.defaultColor,
-                                            noneSpec.defaultThickness);
+    this->noneTool = std::make_unique<Tool>(this->canvasTools.of(TOOL_NONE));
 
     for (size_t i = TOOL_PEN; i < TOOL_END_ENTRY; ++i) {
-        const auto& spec = specs[i];
-        if (spec.isPdfMarker) {
-            tools[i - TOOL_PEN] =
-                    std::make_unique<ToolSelectPDFText>(std::string(spec.name), spec.type, spec.defaultColor);
+        const auto& canvasTool = this->canvasTools.of(static_cast<ToolType>(i));
+        if (canvasTool.spec().isPdfMarker) {
+            tools[i - TOOL_PEN] = std::make_unique<ToolSelectPDFText>(canvasTool);
         } else {
-            tools[i - TOOL_PEN] =
-                    std::make_unique<Tool>(std::string(spec.name), spec.type, spec.defaultColor, spec.defaultThickness);
+            tools[i - TOOL_PEN] = std::make_unique<Tool>(canvasTool);
         }
     }
 
@@ -114,6 +109,25 @@ void ToolHandler::selectTool(ToolType type) {
     this->activeTool = this->toolbarSelectedTool;
 }
 
+bool ToolHandler::selectTool(std::string_view id) {
+    const auto* canvasTool = this->canvasTools.find(id);
+    if (!canvasTool) {
+        return false;
+    }
+    if (const ToolType type = canvasTool->spec().type; type != TOOL_NONE) {
+        selectTool(type);
+        return true;
+    }
+    auto it = std::find_if(this->addedTools.begin(), this->addedTools.end(),
+                           [canvasTool](const auto& t) { return &t->getCanvasTool() == canvasTool; });
+    if (it == this->addedTools.end()) {
+        it = this->addedTools.insert(it, std::make_unique<Tool>(*canvasTool));
+    }
+    this->toolbarSelectedTool = it->get();
+    this->activeTool = this->toolbarSelectedTool;
+    return true;
+}
+
 void ToolHandler::fireToolChanged() const {
     for (auto&& listener: this->toolChangeListeners) {
         listener(this->activeTool->type);
@@ -142,6 +156,8 @@ auto ToolHandler::getToolType() const -> ToolType {
 }
 
 auto ToolHandler::getToolbarToolType() const -> ToolType { return this->toolbarSelectedTool->type; }
+
+auto ToolHandler::toolbarTool() const -> Tool& { return *this->toolbarSelectedTool; }
 
 auto ToolHandler::hasCapability(ToolCapabilities cap, SelectedTool selectedTool) const -> bool {
     Tool* tool = getSelectedTool(selectedTool);
@@ -857,31 +873,17 @@ void ToolHandler::setSelectionEditTools(bool setColor, bool setSize, bool setFil
     }
 }
 
-auto ToolHandler::isSinglePageTool() const -> bool {
-    ToolType toolType = this->getToolType();
-    if (xoj::tool::getToolSpec(toolType).singlePage) {
-        return true;
-    }
-    if (toolType == TOOL_PEN || toolType == TOOL_HIGHLIGHTER) {
-        return xoj::tool::getDrawingTypeSpec(this->getDrawingType()).singlePage;
-    }
-    return false;
+auto ToolHandler::activeCanvasTool() const -> const xoj::canvastool::CanvasTool& {
+    return this->activeTool->getCanvasTool();
 }
+
+auto ToolHandler::isSinglePageTool() const -> bool { return activeCanvasTool().staysOnPage(getDrawingType()); }
 
 auto ToolHandler::acceptsOutOfPageEvents() const -> bool {
-    ToolType toolType = this->getToolType();
-    if (xoj::tool::getToolSpec(toolType).acceptsOutOfPage) {
-        return true;
-    }
-    if (toolType == TOOL_PEN || toolType == TOOL_HIGHLIGHTER) {
-        return xoj::tool::getDrawingTypeSpec(this->getDrawingType()).acceptsOutOfPage;
-    }
-    return false;
+    return activeCanvasTool().takesEventsOffPage(getDrawingType());
 }
 
-auto ToolHandler::supportsTapFilter() const -> bool {
-    return xoj::tool::getToolSpec(this->getToolType()).supportsTapFilter;
-}
+auto ToolHandler::supportsTapFilter() const -> bool { return activeCanvasTool().spec().supportsTapFilter; }
 
 auto ToolHandler::getSelectedTool(SelectedTool selectedTool) const -> Tool* {
     switch (selectedTool) {
