@@ -559,7 +559,6 @@ void XojPageView::cancelActiveToolInput() {
             settleGesture();
         }
     }
-
 }
 
 void XojPageView::abandonGesture() {
@@ -1267,7 +1266,6 @@ void XojPageView::onSequenceCancelEvent(DeviceId deviceId) {
             gesture->onSequenceCancelEvent();
         }
     }
-
 }
 
 void XojPageView::onTapEvent(const PositionInputData& pos) {

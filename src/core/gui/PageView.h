@@ -339,10 +339,6 @@ private:
     std::unique_ptr<TextEditor> textEditor;
 
     /**
-     * For image insertion with size (selects the size)
-     */
-
-    /**
      * For keeping old text changes to undo!
      */
     Text* oldtext;
