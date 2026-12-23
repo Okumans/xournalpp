@@ -41,6 +41,8 @@ public:
      */
     void layout() override;
 
+    void sidebarShownChanged() override;
+
     /**
      * Update the preview images
      */
@@ -66,7 +68,7 @@ public:
      */
     PdfCache* getCache();
 
-    /// True only when this sidebar page is enabled and mapped on screen (false when hidden in AdwOverlaySplitView).
+    /// True only when this sidebar page is enabled, mapped, and the sidebar is shown
     bool isDisplayed() const;
 
 public:
@@ -91,6 +93,9 @@ public:
 
 private:
     static void onMapped(GtkWidget*, SidebarPreviewBase* self);
+
+    /// Does what was put off while the list was not on screen
+    void catchUp();
 
     /// Zoom factor for previews (default 0.17 for page cards)
     double zoom = 0.17;

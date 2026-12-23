@@ -100,7 +100,9 @@ auto SidebarPreviewBase::getZoom() const -> double { return this->zoom; }
 auto SidebarPreviewBase::getCache() -> PdfCache* { return this->cache.get(); }
 
 auto SidebarPreviewBase::isDisplayed() const -> bool {
-    return this->enabled && this->scrollableBox && gtk_widget_get_mapped(this->scrollableBox.get());
+    const MainWindow* win = this->control->getWindow();
+    return this->enabled && win && win->isSidebarShown() && this->scrollableBox &&
+           gtk_widget_get_mapped(this->scrollableBox.get());
 }
 
 void SidebarPreviewBase::layout() {
@@ -145,12 +147,21 @@ void SidebarPreviewBase::documentChanged(DocumentChangeType type) {
     }
 }
 
-void SidebarPreviewBase::onMapped(GtkWidget*, SidebarPreviewBase* self) {
-    if (self->pendingScrollToSelected && !self->scrollIdle) {
-        self->scrollRetryUsed = false;
-        self->scrollIdle = g_idle_add(xoj::util::wrap_for_once_v<scrollToPreviewCallback>, self);
+void SidebarPreviewBase::onMapped(GtkWidget*, SidebarPreviewBase* self) { self->catchUp(); }
+
+// Showing the sidebar again maps nothing before libadwaita 1.6
+void SidebarPreviewBase::sidebarShownChanged() {
+    if (this->isDisplayed()) {
+        this->catchUp();
     }
-    for (auto& preview: self->previews) {
+}
+
+void SidebarPreviewBase::catchUp() {
+    if (this->pendingScrollToSelected && !this->scrollIdle) {
+        this->scrollRetryUsed = false;
+        this->scrollIdle = g_idle_add(xoj::util::wrap_for_once_v<scrollToPreviewCallback>, this);
+    }
+    for (auto& preview: this->previews) {
         preview->repaintIfDirty();
     }
 }

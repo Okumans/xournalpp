@@ -329,11 +329,11 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
 
     setSidebarVisible(control->getSettings()->isSidebarVisible());
 
-    g_signal_connect(this->splitView, "notify::show-sidebar", G_CALLBACK(+[](GObject* obj, GParamSpec*, gpointer self) {
-                         auto* win = static_cast<MainWindow*>(self);
-                         win->sidebarVisible = adw_overlay_split_view_get_show_sidebar(ADW_OVERLAY_SPLIT_VIEW(obj));
+    g_signal_connect(this->splitView, "notify::show-sidebar", G_CALLBACK(+[](GObject*, GParamSpec*, gpointer self) {
+                         static_cast<MainWindow*>(self)->onSidebarShownChanged();
                      }),
                      this);
+    onSidebarShownChanged();
 
     // Window handler
     g_signal_connect(this->window, "close-request", G_CALLBACK(closeRequestCallback), this->control);
@@ -773,10 +773,31 @@ auto MainWindow::closeRequestCallback(GtkWindow* /*window*/, Control* control) -
 }
 
 void MainWindow::setSidebarVisible(bool visible) {
-    this->sidebarVisible = visible;
     if (this->splitView != nullptr) {
         adw_overlay_split_view_set_show_sidebar(this->splitView, visible);
     }
+}
+
+auto MainWindow::isSidebarShown() const -> bool {
+    return this->splitView != nullptr && adw_overlay_split_view_get_show_sidebar(this->splitView);
+}
+
+void MainWindow::onSidebarShownChanged() {
+    if (this->splitView == nullptr) {
+        return;
+    }
+    const bool shown = isSidebarShown();
+    GtkWidget* sidebarWidget = adw_overlay_split_view_get_sidebar(this->splitView);
+    // Before libadwaita 1.6 a hidden sidebar can otherwise keep and get the keyboard
+    GtkWidget* focus = gtk_root_get_focus(GTK_ROOT(this->window));
+    if (!shown && focus && gtk_widget_is_ancestor(focus, sidebarWidget)) {
+        focusCanvas();
+    }
+    gtk_widget_set_can_focus(sidebarWidget, shown);
+    if (Sidebar* sidebar = this->control->getSidebar()) {
+        sidebar->shownChanged();
+    }
+    this->control->updatePageActions();
 }
 
 void MainWindow::setToolbarVisible(bool visible) {

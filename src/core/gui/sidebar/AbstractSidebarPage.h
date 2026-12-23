@@ -31,6 +31,9 @@ public:
 
     virtual void layout() = 0;
 
+    /// The whole sidebar was hidden or shown
+    virtual void sidebarShownChanged() {}
+
     /**
      * The name of this sidebar page
      */

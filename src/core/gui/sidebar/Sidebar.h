@@ -41,6 +41,9 @@ public:
      */
     void layout();
 
+    /// The whole sidebar was hidden or shown
+    void shownChanged();
+
     /**
      * A page was selected, so also select this page in the sidebar
      */

@@ -508,6 +508,79 @@ TEST_F(SidebarReorderGtkTest, hiddenSelectionDoesNotCount) {
     EXPECT_TRUE(deleteEnabled());
 }
 
+TEST_F(SidebarReorderGtkTest, deletePageWithAHiddenSelectionTakesOnlyTheCurrentPage) {
+    makePages(4);
+    const auto before = pages();
+    ctrlSpace(1);
+    ctrlSpace(2);
+    control->setShowSidebar(false);
+    runMainLoop(700);  // The sidebar slides out
+    control->deletePage();
+    EXPECT_EQ(pages(), (std::vector<PageRef>{before[1], before[2], before[3]}));
+}
+
+/// Escape, a swipe or the split view itself hide the sidebar without going through the action
+TEST_F(SidebarReorderGtkTest, pageActionsFollowTheSidebarHoweverItIsHidden) {
+    makePages(3);
+    ctrlSpace(1);
+    ctrlSpace(2);
+    ASSERT_FALSE(deleteEnabled());
+    GtkWidget* split =
+            findWidget(GTK_WIDGET(control->getGtkWindow()), [](GtkWidget* w) { return ADW_IS_OVERLAY_SPLIT_VIEW(w); });
+    ASSERT_NE(split, nullptr);
+
+    adw_overlay_split_view_set_show_sidebar(ADW_OVERLAY_SPLIT_VIEW(split), false);
+    EXPECT_TRUE(selected().empty());
+    EXPECT_TRUE(deleteEnabled());
+
+    adw_overlay_split_view_set_show_sidebar(ADW_OVERLAY_SPLIT_VIEW(split), true);
+    runMainLoop(700);
+    EXPECT_EQ(selected().size(), 3U);
+    EXPECT_FALSE(deleteEnabled());
+}
+
+TEST_F(SidebarReorderGtkTest, theCurrentPageChangedWhileHiddenIsInViewOnceShown) {
+    makePages(20);
+    control->setShowSidebar(false);
+    runMainLoop(700);
+    control->getScrollHandler()->jumpToPage(19);
+    control->firePageSelected(size_t{19});
+    runMainLoop();
+    control->setShowSidebar(true);
+    runMainLoop(700);
+
+    GtkWidget* scroller = scrollerOf(flowBox());
+    const graphene_rect_t bounds = boundsIn(card(19), scroller);
+    EXPECT_GE(bounds.origin.y, -1);
+    EXPECT_LE(bounds.origin.y + bounds.size.height, gtk_widget_get_height(scroller) + 1);
+}
+
+TEST_F(SidebarReorderGtkTest, theKeyboardStaysOutOfAHiddenSidebar) {
+    makePages(3);
+    GtkWidget* window = GTK_WIDGET(control->getGtkWindow());
+    GtkWidget* side =
+            findWidget(window, [](GtkWidget* w) { return g_strcmp0(gtk_widget_get_name(w), "sidebar") == 0; });
+    ASSERT_NE(side, nullptr);
+    const auto focusInSidebar = [&]() {
+        GtkWidget* focus = gtk_root_get_focus(GTK_ROOT(window));
+        return focus && gtk_widget_is_ancestor(focus, side);
+    };
+    gtk_widget_grab_focus(card(1));
+    ASSERT_TRUE(focusInSidebar());
+
+    control->setShowSidebar(false);
+    runMainLoop(700);
+    EXPECT_FALSE(focusInSidebar()) << "left behind";
+    for (int i = 0; i < 100; ++i) {
+        gtk_widget_child_focus(window, GTK_DIR_TAB_FORWARD);
+        ASSERT_FALSE(focusInSidebar()) << "Tab number " << i;
+    }
+
+    control->setShowSidebar(true);
+    runMainLoop(700);
+    EXPECT_TRUE(gtk_widget_grab_focus(card(1)));
+}
+
 TEST_F(SidebarReorderGtkTest, deletingSeveralPagesIsOneUndoStep) {
     makePages(4);
     const auto before = pages();

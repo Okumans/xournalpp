@@ -176,6 +176,12 @@ void Sidebar::documentChanged(DocumentChangeType type) {
 SidebarTabButton::SidebarTabButton(Sidebar* sidebar, size_t index, AbstractSidebarPage* page):
         sidebar(sidebar), index(index), page(page) {}
 
+void Sidebar::shownChanged() {
+    for (auto&& tab: this->tabs) {
+        tab->sidebarShownChanged();
+    }
+}
+
 void Sidebar::layout() {
     for (auto&& tab: this->tabs) {
         tab->layout();
