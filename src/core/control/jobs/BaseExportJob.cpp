@@ -2,7 +2,8 @@
 
 #include <glib.h>  // for g_warning
 
-#include "control/Control.h"            // for Control
+#include "control/Control.h"                     // for Control
+#include "control/exportformat/BackgroundPdf.h"  // for isBackgroundPdfFile
 #include "control/jobs/BlockingJob.h"   // for BlockingJob
 #include "model/Document.h"             // for Document
 #include "util/XojMsgBox.h"             // for XojMsgBox
@@ -13,18 +14,8 @@ BaseExportJob::BaseExportJob(Control* control, const std::string& name): Blockin
 BaseExportJob::~BaseExportJob() = default;
 
 static auto checkOverwriteBackgroundPDF(Document* doc, fs::path const& file, std::string& errorMsg) -> bool {
-    // Embedded PDFs have no external file on disk that could be overwritten.
-    if (doc->isAttachPdf() && doc->getPdfBytes() && !doc->getPdfBytes()->empty()) {
-        return true;
-    }
-    auto backgroundPDF = doc->getPdfFilepath();
     try {
-        if (backgroundPDF.empty() || !fs::exists(backgroundPDF)) {
-            // If there is no background, we can return
-            return true;
-        }
-
-        if (fs::weakly_canonical(file) == fs::weakly_canonical(backgroundPDF)) {
+        if (xoj::exporting::isBackgroundPdfFile(*doc, file)) {
             // If the new file name (with the selected extension) is the previously selected pdf, warn the user
             errorMsg = _("Do not overwrite the background PDF! This will cause errors!");
             return false;

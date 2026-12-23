@@ -8,6 +8,7 @@
 #include <gio/gio.h>  // for g_file_new_for_commandlin...
 #include <glib.h>     // for g_message, g_error
 
+#include "control/exportformat/BackgroundPdf.h"    // for isBackgroundPdfFile
 #include "control/exportformat/PngExportFormat.h"  // for PngExportFormat
 #include "control/exportformat/SvgExportFormat.h"  // for SvgExportFormat
 #include "control/jobs/ExportParameters.h"         // for EXPORT_FORMAT
@@ -72,12 +73,9 @@ void exportPdf(Document* doc, const fs::path& output, const char* range, const c
     pdfe->setExportBackground(exportBackground);
 
     // Check if we're trying to overwrite the background PDF file
-    auto backgroundPDF = doc->getPdfFilepath();
     try {
-        if (!backgroundPDF.empty() && fs::exists(backgroundPDF)) {
-            if (fs::weakly_canonical(output) == fs::weakly_canonical(backgroundPDF)) {
-                throw std::invalid_argument{_("Do not overwrite the background PDF! This will cause errors!")};
-            }
+        if (xoj::exporting::isBackgroundPdfFile(*doc, output)) {
+            throw std::invalid_argument{_("Do not overwrite the background PDF! This will cause errors!")};
         }
     } catch (const fs::filesystem_error& fe) {
         throw std::runtime_error{FS(_F("The check for overwriting the background failed with: {1}") % fe.what())};

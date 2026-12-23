@@ -27,6 +27,7 @@
 #include "control/jobs/PdfExportJob.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
+#include "control/xojfile/SaveHandler.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
 #include "gui/dialog/ExportDialog.h"
@@ -371,19 +372,34 @@ TEST_F(ExportFormatsGtkTest, JobShowsTheErrorOfTheFormat) {
     EXPECT_EQ(files(), Names{});
 }
 
-/// A13. The export jobs let an attached PDF be overwritten even if it is a file, unlike the command line
-TEST_F(ExportFormatsGtkTest, PdfExportAndTheBackgroundPdf) {
+TEST_F(ExportFormatsGtkTest, PdfExportDoesNotOverwriteTheBackgroundPdf) {
     const std::string refusal = "Do not overwrite the background PDF! This will cause errors!";
 
-    useBackgroundPdf(dir / "linked.pdf", false);
-    EXPECT_EQ(exportTo(dir / "linked.pdf", parametersFor(PDF)), refusal);
-    EXPECT_EQ(runJob(new PdfExportJob(control.get(), dir / "linked.pdf")), refusal);
+    // Linked, and attached in the form of a .xoj (a file next to the document), and embedded by a save, which keeps
+    // the path of the PDF it was linked to
+    for (const auto [name, attach]: {std::pair{"linked.pdf", false}, std::pair{"doc.xoj.bg.pdf", true}}) {
+        SCOPED_TRACE(name);
+        useBackgroundPdf(dir / name, attach);
+        const auto before = fs::file_size(dir / name);
+        EXPECT_EQ(exportTo(dir / name, parametersFor(PDF)), refusal);
+        EXPECT_EQ(runJob(new PdfExportJob(control.get(), dir / name)), refusal);
+        EXPECT_EQ(fs::file_size(dir / name), before);
+    }
 
-    // The form of the attached PDF of a .xoj: a file next to the document
-    useBackgroundPdf(dir / "doc.xoj.bg.pdf", true);
-    const auto before = fs::file_size(dir / "doc.xoj.bg.pdf");
-    EXPECT_EQ(exportTo(dir / "doc.xoj.bg.pdf", parametersFor(PDF)), "");
-    EXPECT_NE(fs::file_size(dir / "doc.xoj.bg.pdf"), before) << "overwritten";
+    // Saving embeds a linked PDF in the document, which keeps the path of the file it was linked to
+    useBackgroundPdf(dir / "source.pdf", false);
+    Document* doc = control->getDocument();
+    SaveHandler save;
+    save.prepareSave(doc, dir / "doc.xopp");
+    save.saveTo(dir / "doc.xopp");
+    ASSERT_EQ(save.getErrorMessage(), "");
+    save.updateDocumentInfo(doc);
+    ASSERT_TRUE(doc->isAttachPdf());
+    EXPECT_EQ(exportTo(dir / "source.pdf", parametersFor(PDF)), refusal);
+
+    // Any other name is fine
+    EXPECT_EQ(exportTo(dir / "copy.pdf", parametersFor(PDF)), "");
+    EXPECT_TRUE(fs::exists(dir / "copy.pdf"));
 }
 
 /// Through Control: the dialog, then the file chooser with the name, extension and filter of the format

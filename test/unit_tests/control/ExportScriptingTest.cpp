@@ -278,6 +278,12 @@ TEST(ExportScripting, PdfRefusesToOverwriteTheLinkedBackground) {
     EXPECT_EQ(messageOf([&] { pdf(&d.doc, tmp / "bg.pdf"); }),
               "Do not overwrite the background PDF! This will cause errors!");
     EXPECT_EQ(readFile(tmp / "bg.pdf"), before);
+
+    // The same for the file of an attached PDF, as next to a .xoj
+    ASSERT_TRUE(d.doc.readPdf(tmp / "bg.pdf", true, true));
+    EXPECT_EQ(messageOf([&] { pdf(&d.doc, tmp / "bg.pdf"); }),
+              "Do not overwrite the background PDF! This will cause errors!");
+    EXPECT_EQ(readFile(tmp / "bg.pdf"), before);
 }
 
 #ifdef ENABLE_PLUGINS
