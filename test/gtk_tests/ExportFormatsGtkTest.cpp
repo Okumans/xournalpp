@@ -22,6 +22,7 @@
 #include <zlib.h>
 
 #include "control/Control.h"
+#include "control/exportformat/ExportFormatRegistry.h"
 #include "control/jobs/CustomExportJob.h"
 #include "control/jobs/ExportParameters.h"
 #include "control/jobs/PdfExportJob.h"
@@ -31,6 +32,7 @@
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
 #include "gui/dialog/ExportDialog.h"
+#include "gui/dialog/FileChooserFiltersHelper.h"
 #include "model/Document.h"
 #include "model/DocumentHandler.h"
 #include "model/XojPage.h"
@@ -400,6 +402,59 @@ TEST_F(ExportFormatsGtkTest, PdfExportDoesNotOverwriteTheBackgroundPdf) {
     // Any other name is fine
     EXPECT_EQ(exportTo(dir / "copy.pdf", parametersFor(PDF)), "");
     EXPECT_TRUE(fs::exists(dir / "copy.pdf"));
+}
+
+/// What a new format takes: a class and its registration. The dialog and the job need no change.
+class PageCountFormat: public xoj::exporting::ExportFormat {
+public:
+    const char* getId() const override { return "page-count"; }
+    const char* getName() const override { return "Page count"; }
+    const xoj::FileType& getFileType() const override {
+        static constexpr xoj::FileType type = {"txt", "text/plain", "Text files"};
+        return type;
+    }
+    xoj::exporting::ExportCapabilities getCapabilities() const override {
+        return {.pageRanges = true, .imageQuality = true};
+    }
+    std::string run(Control* control, const fs::path& target, const ExportParameters& parameters) const override {
+        size_t pages = 0;
+        for (const auto& range: parameters.pageRanges) {
+            pages += range.last - range.first + 1;
+        }
+        std::ofstream(target) << pages << " at " << parameters.qualityParameter.getValue();
+        return {};
+    }
+};
+
+TEST_F(ExportFormatsGtkTest, ARegisteredFormatIsOfferedAndRun) {
+    auto formats = xoj::exporting::ExportFormatRegistry::makeBuiltin();
+    formats.add(std::make_unique<PageCountFormat>());
+    ASSERT_NE(formats.find("page-count"), nullptr);
+    EXPECT_EQ(formats.find("no-such-format"), nullptr);
+    EXPECT_EQ(xoj::exporting::ExportFormatRegistry::builtin().find("page-count"), nullptr);
+
+    std::unique_ptr<ExportParameters> parameters;
+    {
+        xoj::popup::ExportDialog dialog(
+                &paths, 2, 3, true, [&](std::unique_ptr<ExportParameters> p) { parameters = std::move(p); }, nullptr,
+                nullptr, std::nullopt, &formats);
+        GtkWindow* win = dialog.getWindow();
+        ASSERT_EQ(formatNames(win).size(), 6U);
+        adw_combo_row_set_selected(ADW_COMBO_ROW(byId(win, "cbtExportFormat")), 5);
+        EXPECT_TRUE(gtk_widget_get_visible(byId(win, "cbQuality")));
+        EXPECT_FALSE(gtk_widget_get_visible(byId(win, "cbProgressiveMode")));
+        EXPECT_FALSE(gtk_widget_get_visible(byId(win, "cbtPdfExportBackend")));
+        EXPECT_TRUE(gtk_widget_get_sensitive(byId(win, "groupPages")));
+        gtk_editable_set_text(GTK_EDITABLE(byId(win, "txtPages")), "2-3");
+        gtk_window_present(win);
+        runMainLoop(20);
+        g_signal_emit_by_name(byId(win, "btOk"), "clicked");
+        runMainLoop(20);
+    }
+    ASSERT_TRUE(parameters);
+    EXPECT_STREQ(parameters->format->getFileType().extension, "txt");
+    EXPECT_EQ(exportTo(dir / "count.txt", std::move(parameters)), "");
+    EXPECT_EQ(head(dir / "count.txt", 20), "2 at 300");
 }
 
 /// Through Control: the dialog, then the file chooser with the name, extension and filter of the format
