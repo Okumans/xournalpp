@@ -47,6 +47,8 @@ protected:
 
     PdfFloatingToolbox* bar() const { return window->getPdfToolbox(); }
     GtkWidget* get(const char* id) const { return window->get(id); }
+    GtkWidget* canvas() const { return window->getXournal()->getWidget(); }
+    GtkWidget* focus() const { return gtk_window_get_focus(control->getGtkWindow()); }
     auto elements() const { return control->getCurrentPage()->getSelectedLayer()->getElementsView(); }
 
     void selectText() {
@@ -77,6 +79,21 @@ protected:
                         .release());
         bar()->showForObjectSelection(200, 200);
         ASSERT_TRUE(waitFor([this]() { return gtk_widget_get_width(get("pdfTbPalette")) > 0; }));
+    }
+
+    /// A key no widget took: it bubbles up to the key controllers of the window
+    bool pressUnhandledKey(guint key) {
+        gboolean handled = false;
+        GListModel* controllers = gtk_widget_observe_controllers(GTK_WIDGET(control->getGtkWindow()));
+        for (guint i = 0; !handled && i < g_list_model_get_n_items(controllers); ++i) {
+            auto* c = GTK_EVENT_CONTROLLER(g_list_model_get_item(controllers, i));
+            if (GTK_IS_EVENT_CONTROLLER_KEY(c) && gtk_event_controller_get_propagation_phase(c) == GTK_PHASE_BUBBLE) {
+                g_signal_emit_by_name(c, "key-pressed", key, 0U, GdkModifierType(0), &handled);
+            }
+            g_object_unref(c);
+        }
+        g_object_unref(controllers);
+        return handled;
     }
 
     std::vector<std::string> checkedPresets() const {
@@ -241,6 +258,31 @@ TEST_F(PdfTextBarGtkTest, closingTheWindowWithTheColorDialogOpenIsSafe) {
     g_signal_emit_by_name(get("pdfTbTextColor"), "clicked");
     ASSERT_NE(colorDialog(), nullptr);
     // TearDown destroys the window; the dialog's answer comes after that
+}
+
+TEST_F(PdfTextBarGtkTest, escapeOnAButtonOfTheBarCancelsTheSelection) {
+    selectText();
+    ASSERT_TRUE(gtk_widget_grab_focus(get("pdfTbUnderline")));
+    ASSERT_EQ(focus(), get("pdfTbUnderline"));
+    EXPECT_TRUE(pressUnhandledKey(GDK_KEY_Escape));
+    EXPECT_FALSE(bar()->hasSelection());
+    EXPECT_TRUE(bar()->isHidden());
+    EXPECT_EQ(focus(), canvas());
+
+    selectHighlight(Color(140, 233, 154));
+    ASSERT_TRUE(gtk_widget_grab_focus(get("pdfTbPresetPink")));
+    EXPECT_TRUE(pressUnhandledKey(GDK_KEY_Escape));
+    EXPECT_EQ(window->getXournal()->getSelection(), nullptr);
+    EXPECT_TRUE(bar()->isHidden());
+    EXPECT_EQ(focus(), canvas());
+}
+
+TEST_F(PdfTextBarGtkTest, toolKeysWorkWhileTheBarHasTheKeyboard) {
+    selectText();
+    ASSERT_TRUE(gtk_widget_grab_focus(get("pdfTbUnderline")));
+    EXPECT_TRUE(pressUnhandledKey(GDK_KEY_p));
+    EXPECT_EQ(control->getToolHandler()->getToolType(), TOOL_PEN);
+    EXPECT_EQ(focus(), canvas());
 }
 
 }  // namespace
