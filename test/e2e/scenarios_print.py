@@ -55,12 +55,12 @@ def open_print_dialog(t: T) -> Frame:
 
 # Geometry of the in-process GtkPrintUnixDialog at 1280x720 (calibrated from screenshots)
 PRINT_TO_FILE_ROW = (420, 276)
-PRINT_BTN = (965, 156)
-CANCEL_BTN = (383, 156)
-PAGES_RADIO = (369, 607)
-PAGES_ENTRY = (530, 607)
-REVERSE_CHECK = (739, 610)
-COPIES_PLUS = (915, 539)
+PRINT_BTN = (982, 156)
+CANCEL_BTN = (346, 156)
+PAGES_RADIO = (332, 607)
+PAGES_ENTRY = (492, 607)
+REVERSE_CHECK = (726, 610)
+COPIES_PLUS = (901, 539)
 ACCENT = (53, 132, 228)
 
 
