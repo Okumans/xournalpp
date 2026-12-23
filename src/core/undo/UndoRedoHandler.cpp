@@ -87,6 +87,7 @@ void UndoRedoHandler::clearContents() {
 
     this->savedUndoId = 0;
     this->autosavedUndoId = 0;
+    this->bottomUndoId = 0;
 
     printContents();
 }
@@ -186,6 +187,7 @@ void UndoRedoHandler::addUndoAction(UndoActionPtr action) {
         g_message("addUndoAction()::Delete UndoAction: %p / %s", stack.head->action.get(),
                   stack.head->action->getClassName().c_str());
 #endif  // DEBUG_UNDO_TRACE
+        this->bottomUndoId = stack.head->id;
         stack.head->action.reset();
         stack.head->id = 0;
     }
@@ -240,7 +242,7 @@ void UndoRedoHandler::setPostActionHook(PostActionHook hook) { this->postActionH
 
 auto UndoRedoHandler::currentUndoActionId() const -> uint64_t {
     if (stack.head == stack.start) {
-        return 0;
+        return this->bottomUndoId;
     }
     return stack.prev(std::vector<UndoStack::Entry>::const_iterator(stack.head))->id;
 }

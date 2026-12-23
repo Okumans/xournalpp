@@ -95,6 +95,8 @@ private:
     uint64_t nextActionId = 1;
     uint64_t savedUndoId = 0;
     uint64_t autosavedUndoId = 0;
+    /// The state with nothing to undo: the document as it was cleared, or after the last action that was dropped
+    uint64_t bottomUndoId = 0;
 
     std::vector<UndoRedoListener*> listener;
     PostActionHook postActionHook;
