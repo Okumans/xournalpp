@@ -265,20 +265,101 @@ TEST_F(PhaseC4PaletteControllerTest, CommandPaletteFiltersByActionIdsRegardlessO
     EXPECT_EQ(emptyVisible[0], "Speichern");
 
     // 3. Searching "reopen" finds win.open-file-at (relabeled to "notes.xopp") via locale-independent alias!
-    // GtkSearchEntry debounces "search-changed" (~150 ms), so pump past its timer.
     gtk_editable_set_text(GTK_EDITABLE(entry), "reopen");
-    std::vector<std::string> reopenVisible;
-    for (int i = 0; i < 20; ++i) {
-        pump(30);
-        reopenVisible = collectVisibleLabels(false);
-        if (reopenVisible.size() == 1U && reopenVisible[0] == "notes.xopp") {
-            break;
-        }
-    }
+    const auto reopenVisible = collectVisibleLabels(false);
     ASSERT_EQ(reopenVisible.size(), 1U);
     EXPECT_EQ(reopenVisible[0], "notes.xopp");
 
     g_object_unref(root);
+}
+
+/// A palette over three actions of its own, driven without ever letting GtkSearchEntry's "search-changed" delay
+/// (150 ms) pass: Enter and the arrow keys follow the last character at once when someone types fast.
+class CommandPaletteTypingTest: public PhaseC4PaletteControllerTest {
+protected:
+    void SetUp() override {
+        PhaseC4PaletteControllerTest::SetUp();
+        if (IsSkipped()) {
+            return;
+        }
+        root = g_menu_new();
+        for (const auto& [name, label]: {std::pair{"test-alpha", "Alpha"}, std::pair{"test-beta-one", "Beta one"},
+                                         std::pair{"test-beta-two", "Beta two"}}) {
+            GSimpleAction* action = g_simple_action_new(name, nullptr);
+            g_signal_connect(
+                    action, "activate", G_CALLBACK(+[](GSimpleAction* a, GVariant*, gpointer self) {
+                        static_cast<CommandPaletteTypingTest*>(self)->ran.emplace_back(g_action_get_name(G_ACTION(a)));
+                    }),
+                    this);
+            g_action_map_add_action(G_ACTION_MAP(window->getWindow()), G_ACTION(action));
+            g_object_unref(action);
+            g_menu_append(root, label, (std::string("win.") + name).c_str());
+        }
+
+        GtkWidget* anchor = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_window_set_child(GTK_WINDOW(window->getWindow()), anchor);
+        palette = std::make_unique<CommandPalette>(
+                GTK_WINDOW(window->getWindow()), anchor, [this]() { return G_MENU_MODEL(root); }, []() {});
+        palette->open();
+
+        popover = gtk_widget_get_first_child(anchor);
+        ASSERT_TRUE(GTK_IS_POPOVER(popover));
+        entry = gtk_widget_get_first_child(gtk_popover_get_child(GTK_POPOVER(popover)));
+        ASSERT_TRUE(GTK_IS_SEARCH_ENTRY(entry));
+    }
+
+    void TearDown() override {
+        palette.reset();
+        g_clear_object(&root);
+        PhaseC4PaletteControllerTest::TearDown();
+    }
+
+    void type(const char* text) { gtk_editable_set_text(GTK_EDITABLE(entry), text); }
+
+    void pressEnter() {
+        g_signal_emit_by_name(entry, "activate");
+        pump(0);  // the command runs from an idle callback after the popover closed; waits for no timer
+    }
+
+    /// Hands a key to the palette's own (capture phase) key controller, as GTK would.
+    void press(guint keyval) {
+        GListModel* controllers = gtk_widget_observe_controllers(popover);
+        for (guint i = 0; i < g_list_model_get_n_items(controllers); ++i) {
+            auto* c = GTK_EVENT_CONTROLLER(g_list_model_get_item(controllers, i));
+            if (GTK_IS_EVENT_CONTROLLER_KEY(c) && gtk_event_controller_get_propagation_phase(c) == GTK_PHASE_CAPTURE) {
+                gboolean handled = false;
+                g_signal_emit_by_name(c, "key-pressed", keyval, 0U, static_cast<GdkModifierType>(0), &handled);
+            }
+            g_object_unref(c);
+        }
+        g_object_unref(controllers);
+    }
+
+    GMenu* root = nullptr;
+    std::unique_ptr<CommandPalette> palette;
+    GtkWidget* popover = nullptr;
+    GtkWidget* entry = nullptr;
+    std::vector<std::string> ran;
+};
+
+TEST_F(CommandPaletteTypingTest, EnterRightAfterTypingRunsTheMatch) {
+    type("beta two");
+    pressEnter();
+    EXPECT_EQ(ran, std::vector<std::string>{"test-beta-two"});
+}
+
+TEST_F(CommandPaletteTypingTest, EnterRightAfterTextWithoutMatchRunsNothing) {
+    type("zzzz");
+    pressEnter();
+    EXPECT_TRUE(ran.empty()) << "ran " << ran.front();
+    EXPECT_TRUE(palette->isOpen());
+}
+
+TEST_F(CommandPaletteTypingTest, ArrowRightAfterTypingMovesInTheNewList) {
+    type("beta");
+    press(GDK_KEY_Down);
+    pressEnter();
+    EXPECT_EQ(ran, std::vector<std::string>{"test-beta-two"});
 }
 
 }  // namespace

@@ -1185,8 +1185,8 @@ class T:
         self.settle(timeout=2, quiet=0.15)
 
     def search_palette(self, query: str) -> None:
-        """Ctrl+K, type `query` and wait until the rows are filtered. The app filters them a moment after the last key,
-        and a Return that arrives before that runs the old first row ("New")."""
+        """Ctrl+K, type `query` and wait until the filtered rows are on screen, so the caller can look at or act on
+        them. (Return needs no wait: keys.palette_enter_without_waiting covers that.)"""
         self.open_palette()
         rows = region(self.frame(), *PALETTE_ROWS)
         self.type(query)

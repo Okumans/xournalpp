@@ -423,3 +423,18 @@ def double_click_selects_whole_word(t: T) -> None:
     texts = t.doc().texts
     t.check(len(texts) == 1 and texts[0].text == "Z is nice", "the whole word under the double click is replaced",
             repr([x.text for x in texts]))
+
+
+@scenario("keys.palette_enter_without_waiting", "keys")
+def palette_enter_without_waiting(t: T) -> None:
+    """Enter right behind the last typed character runs the command for that text, not the row that was selected
+    before the list was filtered (the first one, "New")."""
+    t.start()
+    t.open_palette()
+    t.sess.inject("type duplicate page")    # not T.type: that pauses after the text
+    t.key("Return")
+    t.settle(timeout=4, quiet=0.5)
+    t.check(t.save(), "the document is still the one that was open, and saves")
+    pages = len(t.doc().pages)
+    t.check(pages == 2, "Duplicate Page ran", f"pages={pages}")
+
