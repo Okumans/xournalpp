@@ -115,6 +115,7 @@ protected:
         dir = fs::temp_directory_path() / "xopp_gtk_saved_status";
         fs::remove_all(dir);
         fs::create_directories(dir);
+        removeEmergencyFiles();
         paths.addSearchDirectory(fs::path(PROJECT_BINARY_DIR) / "ui");
         paths.addSearchDirectory(fs::path(PROJECT_SOURCE_DIR) / "ui");
 
@@ -152,6 +153,16 @@ protected:
         }
         std::error_code ec;
         fs::remove_all(dir, ec);
+        removeEmergencyFiles();
+    }
+
+    static void removeEmergencyFiles() {
+        std::error_code ec;
+        for (const auto& entry: fs::directory_iterator(Util::getConfigFile("x").parent_path(), ec)) {
+            if (entry.path().filename().string().starts_with("emergencysave")) {
+                fs::remove(entry.path(), ec);
+            }
+        }
     }
 
     UndoRedoHandler& undoRedo() { return *control->getUndoRedoHandler(); }
@@ -273,6 +284,113 @@ TEST_F(SavedStatusGtkTest, aFailedAutosaveIsTriedAgain) {
     fs::create_directories(dir / "missing");
     autosaveAndWait();
     EXPECT_FALSE(undoRedo().isChangedAutosave());
+}
+
+class RestoredEmergencySaveGtkTest: public SavedStatusGtkTest {
+protected:
+    /// Writes an emergency save with one stroke, as the crash handler leaves it, and restores it
+    void restore(const std::string& background = R"(<background type="solid" color="#ffffffff" style="plain"/>)") {
+        emergency = Util::getConfigFile("emergencysave.xopp");
+        const std::string xml = R"(<?xml version="1.0"?><xournal creator="t" fileversion="4">)"
+                                R"(<page width="200" height="200">)" +
+                                background +
+                                R"(<layer><stroke tool="pen" color="#000000ff" width="1">1 1 20 20</stroke></layer>)"
+                                R"(</page></xournal>)";
+        gzFile f = gzopen(emergency.string().c_str(), "wb");
+        ASSERT_NE(f, nullptr);
+        gzwrite(f, xml.data(), static_cast<unsigned>(xml.size()));
+        gzclose(f);
+
+        control->openFileWithoutSavingTheCurrentDocument(
+                emergency, false, -1, [this](bool loaded) { control->finishEmergencySaveRestore(emergency, loaded); });
+        runMainLoop();
+    }
+
+    std::vector<fs::path> keptCopies() {
+        std::vector<fs::path> copies;
+        for (const auto& entry: fs::directory_iterator(emergency.parent_path())) {
+            const auto name = entry.path().filename().string();
+            if (name.starts_with("emergencysave") && name != "emergencysave.xopp") {
+                copies.push_back(entry.path());
+            }
+        }
+        return copies;
+    }
+
+    fs::path emergency;
+};
+
+TEST_F(RestoredEmergencySaveGtkTest, theFileStaysUntilTheDocumentIsSaved) {
+    restore();
+    EXPECT_TRUE(undoRedo().isChanged());
+    EXPECT_TRUE(fs::exists(emergency)) << "the restored document is nowhere on disk";
+
+    saveAndMeanwhile([] {});
+    EXPECT_FALSE(fs::exists(emergency)) << "it would be offered again";
+    EXPECT_EQ(strokesIn(target), 1U);
+}
+
+TEST_F(RestoredEmergencySaveGtkTest, aFailedSaveKeepsTheFile) {
+    restore();
+    setTarget(dir / "missing" / "note.xopp");
+    control->getScheduler()->start();
+    bool called = false;
+    control->save([&called](bool) { called = true; });
+    runMainLoop(500);
+    ASSERT_TRUE(called);
+    EXPECT_TRUE(fs::exists(emergency));
+}
+
+TEST_F(RestoredEmergencySaveGtkTest, closingWithoutSavingDiscardsTheFile) {
+    restore();
+    control->close([](bool) {}, true);
+    answer(CANCEL);
+    EXPECT_TRUE(fs::exists(emergency));
+    control->close([](bool) {}, true);
+    answer(DISCARD);
+    EXPECT_FALSE(fs::exists(emergency));
+}
+
+TEST_F(RestoredEmergencySaveGtkTest, discardingBeforeAnotherDocumentIsOpenedDiscardsTheFile) {
+    restore();
+    // As "Open" does: the document is replaced only after the question
+    control->close([this](bool closed) {
+        if (closed) {
+            control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        }
+    });
+    answer(DISCARD);
+    EXPECT_FALSE(fs::exists(emergency));
+}
+
+TEST_F(RestoredEmergencySaveGtkTest, anotherDocumentLeavesTheFileAlone) {
+    restore();
+    // Nothing was asked, so nothing was discarded
+    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    draw();
+    saveAndMeanwhile([] {});
+    EXPECT_TRUE(fs::exists(emergency));
+}
+
+TEST_F(RestoredEmergencySaveGtkTest, savingOverTheEmergencyFileKeepsIt) {
+    restore();
+    target = emergency;
+    fs::remove(emergency);
+    saveAndMeanwhile([] {});
+    EXPECT_TRUE(fs::exists(emergency));
+}
+
+TEST_F(RestoredEmergencySaveGtkTest, aCopyIsKeptIfLoadingHadErrors) {
+    restore(R"(<background type="pixmap" domain="absolute" filename="/nonexistent/image.png"/>)");
+    const auto copies = keptCopies();
+    ASSERT_EQ(copies.size(), 1U);
+    EXPECT_NE(textOfMessage().find(copies[0].filename().string()), std::string::npos) << textOfMessage();
+    EXPECT_TRUE(fs::exists(emergency));
+    gtk_window_destroy(findMessage());
+
+    saveAndMeanwhile([] {});
+    EXPECT_FALSE(fs::exists(emergency));
+    EXPECT_TRUE(fs::exists(copies[0]));
 }
 
 }  // namespace
