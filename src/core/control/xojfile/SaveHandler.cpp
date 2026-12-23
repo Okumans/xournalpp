@@ -5,7 +5,8 @@
 #include <cinttypes>  // for PRIx32
 #include <cstdint>    // for uint32_t
 #include <cstdio>     // for sprintf, size_t
-#include <fstream>    // for ofstream
+#include <fstream>    // for ifstream, ofstream
+#include <iterator>   // for istreambuf_iterator
 #include <numeric>    // for iota
 #include <string>     // for string
 #include <system_error>  // for error_code
@@ -72,10 +73,11 @@ SaveHandler::SaveHandler() {
 }
 
 void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
-    if (this->root) {
-        // cleanup old data
-        backgroundImages.clear();
-    }
+    backgroundImages.clear();
+    this->sidecars.clear();
+    this->createdSidecars.clear();
+    this->linkedImages.clear();
+    this->pdfBackgroundNode = nullptr;
 
     this->target = target;
     this->firstPdfPageVisited = false;
@@ -557,6 +559,7 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
                 background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ATTACH]);
                 background->setAttrib(xoj::xml_attrs::FILENAME_STR,
                                       this->pdfStorage == PdfStorage::ZIP_ENTRY ? PDF_ZIP_ENTRY : PDF_SIDECAR_SUFFIX);
+                this->pdfBackgroundNode = background;
             } else {
                 // "absolute" just means path. For backward compatibility, it is hard to change the word
                 background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ABSOLUTE]);
@@ -592,7 +595,7 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
             background->setAttrib(xoj::xml_attrs::FILENAME_STR, filename);
 
             // Store the changed info to update the document in updateDocumentInfo()
-            backgroundImages.emplace_back(ImageInfo{p->getBackgroundImage(), fs::path(filename), id});
+            backgroundImages.emplace_back(ImageInfo{p->getBackgroundImage(), fs::path(filename), id, background});
             g_free(filename);
         } else {
             // "absolute" just means path. For backward compatibility, it is hard to change the word
@@ -600,6 +603,7 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
             auto normalizedPath = Util::normalizeAssetPath(p->getBackgroundImage().getFilepath(), target.parent_path(),
                                                            doc->getPathStorageMode());
             background->setAttrib(xoj::xml_attrs::FILENAME_STR, normalizedPath.c_str());
+            this->linkedImages.emplace_back(p->getBackgroundImage().getFilepath());
 
             // Store the changed info to update the document in updateDocumentInfo()
             backgroundImages.emplace_back(ImageInfo{p->getBackgroundImage(), std::nullopt, id});
@@ -656,6 +660,18 @@ void SaveHandler::appendError(const std::string& msg) {
     this->errorMessage += msg;
 }
 
+namespace {
+/// Whether the file has exactly this content
+bool holds(const fs::path& file, const std::string& data) {
+    std::error_code ec;
+    if (fs::file_size(file, ec) != data.size() || ec) {
+        return false;
+    }
+    std::ifstream in(file, std::ios::binary);
+    return std::equal(data.begin(), data.end(), std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+}  // namespace
+
 auto SaveHandler::getPrunedPdf() -> std::shared_ptr<const std::string> {
     if (this->cachedPrunedPdf) {
         return this->cachedPrunedPdf;
@@ -691,6 +707,28 @@ void SaveHandler::saveTo(const fs::path& filepath, ProgressListener* listener) {
     if (this->errorMessage.empty()) {
         this->errorMessage = out.getLastError();
     }
+
+    if (!this->errorMessage.empty()) {
+        discardSidecars();
+    } else if (filepath == this->target) {
+        removeSupersededSidecars();
+    }
+}
+
+auto SaveHandler::saveAndReplace(const fs::path& temp, const fs::path& backup, ProgressListener* listener,
+                                 const std::function<bool(const fs::path&, const fs::path&)>& rename) -> std::string {
+    saveTo(temp, listener);
+    if (!this->errorMessage.empty()) {
+        std::error_code ec;
+        fs::remove(temp, ec);
+        return this->errorMessage;
+    }
+    if (auto error = Util::replaceFile(temp, this->target, backup, rename); !error.empty()) {
+        discardSidecars();
+        return error;
+    }
+    removeSupersededSidecars();
+    return {};
 }
 
 void SaveHandler::saveToZip(const fs::path& filepath, ProgressListener* listener) {
@@ -713,15 +751,9 @@ void SaveHandler::saveToZip(const fs::path& filepath, ProgressListener* listener
         if (!info.newPath) {
             continue;
         }
-        gchar* png = nullptr;
-        gsize size = 0;
-        if (!gdk_pixbuf_save_to_buffer(const_cast<GdkPixbuf*>(info.image.getPixbuf()), &png, &size, "png", nullptr,
-                                       nullptr)) {
-            appendError(FS(_F("Could not encode the background image \"{1}\".") % info.newPath->u8string()));
-            continue;
+        if (std::string png = encodeImage(info); !png.empty()) {
+            images.emplace_back(info.newPath->generic_string(), std::move(png));
         }
-        images.emplace_back(info.newPath->generic_string(), std::string(png, size));
-        g_free(png);
     }
 
     int openError = 0;
@@ -761,9 +793,9 @@ void SaveHandler::saveToZip(const fs::path& filepath, ProgressListener* listener
 }
 
 void SaveHandler::saveTo(OutputStream* out, ProgressListener* listener) {
+    writeSidecars();  // First: the XML names them
     out->write("<?xml version=\"1.0\" standalone=\"no\"?>\n");
     root->writeOut(out, listener);
-    writeSidecars();
 }
 
 void SaveHandler::writeSidecars() {
@@ -775,29 +807,138 @@ void SaveHandler::writeSidecars() {
         }
         return;
     }
-    auto sidecarPath = [this](const fs::path& suffix) { return (fs::path(this->target) += ".") += suffix; };
-
     if (this->pdfStorage == PdfStorage::SIDECAR) {
         if (const auto pdf = getPrunedPdf()) {
-            const fs::path path = sidecarPath(PDF_SIDECAR_SUFFIX);
-            std::ofstream file(path, std::ios::binary);
-            file.write(pdf->data(), static_cast<std::streamsize>(pdf->size()));
-            file.close();
-            if (!file) {
-                appendError(FS(_F("Could not write background \"{1}\", {2}") % path.u8string() % g_strerror(errno)));
+            const std::string name = writeSidecar("bg", ".pdf", *pdf);
+            if (!name.empty() && this->pdfBackgroundNode) {
+                this->pdfBackgroundNode->setAttrib(xoj::xml_attrs::FILENAME_STR, name);
             }
         }
     }
 
-    for (const auto& info: backgroundImages) {
-        if (info.newPath) {
-            const auto path = sidecarPath(info.newPath.value());
-            // Are we certain that does not modify the GdkPixbuf?
-            if (!gdk_pixbuf_save(const_cast<GdkPixbuf*>(info.image.getPixbuf()), Util::toGFilename(path).c_str(), "png",
-                                 nullptr, nullptr)) {
-                appendError(FS(_F("Could not write background \"{1}\". Continuing anyway.") % path.u8string()));
+    for (auto& info: backgroundImages) {
+        if (!info.newPath) {
+            continue;
+        }
+        const std::string png = encodeImage(info);
+        if (png.empty()) {
+            continue;
+        }
+        const std::string name = writeSidecar(fs::path(info.newPath.value()).stem().string(), ".png", png);
+        if (!name.empty()) {
+            info.newPath = fs::path(name);
+            info.node->setAttrib(xoj::xml_attrs::FILENAME_STR, name);
+        }
+    }
+}
+
+auto SaveHandler::encodeImage(const ImageInfo& info) -> std::string {
+    gchar* png = nullptr;
+    gsize size = 0;
+    // Are we certain that does not modify the GdkPixbuf?
+    if (!gdk_pixbuf_save_to_buffer(const_cast<GdkPixbuf*>(info.image.getPixbuf()), &png, &size, "png", nullptr,
+                                   nullptr)) {
+        appendError(FS(_F("Could not encode the background image \"{1}\".") % info.newPath->u8string()));
+        return {};
+    }
+    std::string res(png, size);
+    g_free(png);
+    return res;
+}
+
+auto SaveHandler::writeSidecar(const std::string& stem, const std::string& extension, const std::string& data)
+        -> std::string {
+    auto nameOf = [&](int version) {
+        return stem + (version > 1 ? "_" + std::to_string(version) : std::string()) + extension;
+    };
+    auto pathOf = [&](int version) { return (fs::path(this->target) += ".") += nameOf(version); };
+
+    // An unchanged attachment keeps its file. A changed one takes the first free name: the files there belong to the
+    // notebook on disk. Replacing an attachment alternates between two names, so both are always looked at.
+    std::error_code ec;
+    int free = 0;
+    for (int version = 1;; ++version) {
+        const fs::path path = pathOf(version);
+        if (fs::exists(fs::symlink_status(path, ec))) {
+            if (holds(path, data)) {
+                this->sidecars.push_back({stem, extension, nameOf(version)});
+                return nameOf(version);
+            }
+        } else {
+            free = free ? free : version;
+            if (version >= 2) {
+                break;
             }
         }
+    }
+
+    const fs::path path = pathOf(free);
+    std::ofstream file(path, std::ios::binary);
+    file.write(data.data(), static_cast<std::streamsize>(data.size()));
+    file.close();
+    if (!file || !Util::syncToDisk(path)) {
+        appendError(FS(_F("Could not write background \"{1}\", {2}") % path.u8string() % g_strerror(errno)));
+        fs::remove(path, ec);
+        return {};
+    }
+    this->createdSidecars.emplace_back(path);
+    this->sidecars.push_back({stem, extension, nameOf(free)});
+    return nameOf(free);
+}
+
+void SaveHandler::discardSidecars() {
+    std::error_code ec;
+    for (const auto& path: this->createdSidecars) {
+        fs::remove(path, ec);
+    }
+    this->createdSidecars.clear();
+    this->sidecars.clear();
+}
+
+void SaveHandler::removeSupersededSidecars() {
+    this->createdSidecars.clear();
+    if (this->sidecars.empty()) {
+        return;
+    }
+    const fs::path folder = this->target.has_parent_path() ? this->target.parent_path() : fs::path(".");
+    const std::u8string prefix = this->target.filename().u8string() + u8".";
+
+    // Is `name` the file "<stem><extension>" or "<stem>_<number><extension>"?
+    auto isVersionOf = [](std::u8string_view name, const Sidecar& sidecar) {
+        const std::u8string stem(sidecar.stem.begin(), sidecar.stem.end());
+        const std::u8string extension(sidecar.extension.begin(), sidecar.extension.end());
+        if (!name.starts_with(stem) || !name.ends_with(extension) || name.size() < stem.size() + extension.size()) {
+            return false;
+        }
+        const auto number = name.substr(stem.size(), name.size() - stem.size() - extension.size());
+        return number.empty() ||
+               (number.size() > 1 && number.front() == u8'_' &&
+                std::all_of(number.begin() + 1, number.end(), [](char8_t c) { return c >= u8'0' && c <= u8'9'; }));
+    };
+
+    std::vector<fs::path> superseded;
+    std::error_code ec;
+    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::u8string filename = it->path().filename().u8string();
+        if (!filename.starts_with(prefix)) {
+            continue;
+        }
+        const std::u8string_view name = std::u8string_view(filename).substr(prefix.size());
+        const bool inUse = std::any_of(this->sidecars.begin(), this->sidecars.end(), [&](const Sidecar& s) {
+            return name == std::u8string(s.name.begin(), s.name.end());
+        });
+        const bool old = std::any_of(this->sidecars.begin(), this->sidecars.end(),
+                                     [&](const Sidecar& s) { return isVersionOf(name, s); });
+        const bool linked = std::any_of(this->linkedImages.begin(), this->linkedImages.end(), [&](const fs::path& p) {
+            std::error_code compareError;
+            return fs::equivalent(p, it->path(), compareError);
+        });
+        if (old && !inUse && !linked) {
+            superseded.emplace_back(it->path());
+        }
+    }
+    for (const auto& path: superseded) {
+        fs::remove(path, ec);
     }
 }
 

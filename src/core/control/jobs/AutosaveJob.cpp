@@ -47,15 +47,11 @@ void AutosaveJob::run() {
 
     fs::path tempfile = filepath;
     tempfile += u8"~";
-    handler.saveTo(tempfile);
+    this->error = handler.saveAndReplace(tempfile, fs::path(filepath) += u8".swap");
 
     // Cache any newly pruned PDF bytes on Document without mutating live BackgroundImage state.
     handler.updatePrunedPdfCache(doc);
 
-    this->error = handler.getErrorMessage();
-    if (this->error.empty()) {
-        this->error = Util::replaceFile(tempfile, filepath, fs::path(filepath) += u8".swap");
-    }
     if (this->error.empty()) {
         control->setLastAutosaveFile(filepath);
     } else {

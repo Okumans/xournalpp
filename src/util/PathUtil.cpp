@@ -12,8 +12,7 @@
 #include <utility>      // for move
 #include <variant>
 
-#include <fcntl.h>  // for O_RDONLY
-
+#include <fcntl.h>        // for O_RDONLY
 #include <glib.h>         // for gchar, g_free, g_filename_to_uri
 #include <glib/gstdio.h>  // for g_close
 

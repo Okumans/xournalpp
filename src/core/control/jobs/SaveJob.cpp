@@ -13,12 +13,11 @@
 #include "model/PageType.h"               // for PageType
 #include "model/XojPage.h"                // for XojPage
 #include "pdf/base/XojPdfPage.h"          // for XojPdfPageSPtr, XojPdfPage
-#include "util/PathUtil.h"                // for replaceFile
 #include "util/XojMsgBox.h"               // for XojMsgBox
 #include "util/i18n.h"                    // for FS, _, _F
 #include "view/DocumentView.h"            // for DocumentView
 
-#include "filesystem.h"  // for path, remove
+#include "filesystem.h"  // for path
 
 
 SaveJob::SaveJob(Control* control, std::function<void(bool)> callback):
@@ -114,20 +113,8 @@ auto SaveJob::save() -> bool {
     fs::path tempTarget = target;
     tempTarget += ".tmp";
 
-    h.saveTo(tempTarget, this->control);
-
-    if (!h.getErrorMessage().empty()) {
-        std::error_code ec;
-        fs::remove(tempTarget, ec);
-        this->lastError = FS(_F("Save file error: {1}") % h.getErrorMessage());
-        if (!control->getWindow()) {
-            g_error("%s", this->lastError.c_str());
-        }
-        return false;
-    }
-
     const fs::path backupPath = createBackup ? fs::path(target) += "~" : fs::path{};
-    if (const auto error = Util::replaceFile(tempTarget, target, backupPath); !error.empty()) {
+    if (const auto error = h.saveAndReplace(tempTarget, backupPath, this->control); !error.empty()) {
         this->lastError = FS(_F("Save file error: {1}") % error);
         if (!control->getWindow()) {
             g_error("%s", this->lastError.c_str());
