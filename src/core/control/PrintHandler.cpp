@@ -174,7 +174,7 @@ std::vector<size_t> collectPages(GtkPrintJob* job, size_t pageCount, size_t curr
             break;
         case GTK_PRINT_PAGES_RANGES: {
             int nRanges = 0;
-            GtkPageRange* ranges = gtk_print_job_get_page_ranges(job, &nRanges);
+            const GtkPageRange* ranges = gtk_print_job_get_page_ranges(job, &nRanges);  // owned by the job
             for (int i = 0; i < nRanges; i++) {
                 int start = std::max(ranges[i].start, 0);
                 int end = std::min(ranges[i].end, strict_cast<int>(pageCount) - 1);
@@ -182,7 +182,6 @@ std::vector<size_t> collectPages(GtkPrintJob* job, size_t pageCount, size_t curr
                     pages.push_back(static_cast<size_t>(p));
                 }
             }
-            g_free(ranges);
             break;
         }
         case GTK_PRINT_PAGES_ALL:
