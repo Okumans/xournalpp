@@ -77,6 +77,18 @@ std::string textOfMessage() {
     return std::string(heading ? heading : "") + "\n" + (body ? body : "");
 }
 
+/// The response ids of the question "This document is not saved yet"
+constexpr const char* SAVE = "1";
+constexpr const char* DISCARD = "2";
+constexpr const char* CANCEL = "3";
+
+void answer(const char* response) {
+    GtkWindow* dialog = findMessage();
+    ASSERT_NE(dialog, nullptr);
+    adw_message_dialog_response(ADW_MESSAGE_DIALOG(dialog), response);
+    runMainLoop(100);
+}
+
 size_t strokesIn(const fs::path& path) {
     std::string content;
     if (gzFile f = gzopen(path.string().c_str(), "rb")) {
@@ -216,6 +228,32 @@ TEST_F(SavedStatusGtkTest, undoWhileSavingLeavesTheSavedStateAhead) {
     EXPECT_TRUE(undoRedo().isChanged()) << "the file has a stroke the document no longer has";
     undoRedo().redo();
     EXPECT_FALSE(undoRedo().isChanged());
+}
+
+TEST_F(SavedStatusGtkTest, closingAsksAgainIfTheDocumentChangedWhileSaving) {
+    draw();
+    setTarget(target);
+    std::ofstream(target) << "an older version";  // else the question offers "Save As"
+    int closed = 0;
+    control->close([&closed](bool ok) { closed = ok ? 1 : -1; }, true);
+    answer(SAVE);  // queues the save: the scheduler does not run yet
+    control->getScheduler()->start();
+    for (int i = 0; i < 1000 && strokesIn(target) == 0; ++i) {
+        g_usleep(10000);  // without running the main loop, as in waitForFile()
+    }
+    ASSERT_EQ(strokesIn(target), 1U);
+    g_usleep(100000);
+    draw();
+    runMainLoop(400);
+
+    EXPECT_EQ(closed, 0) << "closed although a stroke is not in the file";
+    ASSERT_NE(findMessage(), nullptr) << "the user is asked again";
+    EXPECT_EQ(control->getDocument()->getPage(0)->getSelectedLayer()->getElements().size(), 2U);
+
+    answer(SAVE);
+    runMainLoop(500);
+    EXPECT_EQ(closed, 1);
+    EXPECT_EQ(strokesIn(target), 2U);
 }
 
 TEST_F(SavedStatusGtkTest, aFailedAutosaveIsTriedAgain) {

@@ -2883,15 +2883,25 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
         }
         XojMsgBox::askQuestion(
                 getGtkWindow(), message, std::string(), std::move(buttons),
-                [ctrl = this, saveAs, allowDestroy, callback = std::move(callback)](int response) {
-                    auto execAfter = [allowDestroy, ctrl, cb = std::move(callback)](bool saved) {
+                [ctrl = this, saveAs, allowDestroy, allowCancel, callback = std::move(callback)](int response) {
+                    auto execAfter = [allowDestroy, ctrl, cb = callback](bool saved) {
                         if (saved && allowDestroy) {
                             ctrl->closeDocument();
                         }
                         cb(saved);
                     };
                     if (response == SAVE) {
-                        ctrl->saveImpl(saveAs, std::move(execAfter));
+                        ctrl->saveImpl(saveAs, [ctrl, allowDestroy, allowCancel, cb = callback,
+                                                execAfter = std::move(execAfter)](bool saved) {
+                            // The canvas is not blocked while the file is written: finish what was started meanwhile
+                            ctrl->clearSelectionEndText();
+                            if (saved && ctrl->undoRedo->isChanged()) {
+                                // Closing now would lose what was drawn or undone meanwhile, so ask again
+                                ctrl->close(cb, allowDestroy, allowCancel);
+                                return;
+                            }
+                            execAfter(saved);
+                        });
                         return;
                     }
                     bool safeToClose = response == DISCARD;
