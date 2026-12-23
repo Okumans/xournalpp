@@ -117,6 +117,7 @@ void UndoRedoHandler::undo() {
     xoj_assert(stack.head->action);
     auto& undoAction = *stack.head->action;
 
+    publishTransition();
     bool undoResult = undoAction.undo(this->control);
 
     if (!undoResult) {
@@ -145,6 +146,7 @@ void UndoRedoHandler::redo() {
     auto& redoAction = *stack.head->action;
     stack.head = stack.next(stack.head);
 
+    publishTransition();
     bool redoResult = redoAction.redo(this->control);
 
     if (!redoResult) {
@@ -257,6 +259,8 @@ auto UndoRedoHandler::isChanged() -> bool { return this->savedUndoId != currentU
 auto UndoRedoHandler::isChangedAutosave() -> bool { return this->autosavedUndoId != currentUndoActionId(); }
 
 void UndoRedoHandler::publishState() { this->publishedState = currentUndoActionId(); }
+
+void UndoRedoHandler::publishTransition() { this->publishedState = this->nextActionId++; }
 
 auto UndoRedoHandler::captureState() const -> StateId { return this->publishedState; }
 

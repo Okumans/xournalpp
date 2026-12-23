@@ -154,9 +154,6 @@ public:
      */
     void saveAs(std::function<void(bool)> callback = [](bool) {});
 
-    /**
-     * Marks the current document as saved if it is currently marked as unsaved.
-     */
     /// The document was written to its file, as it was in `savedState`
     void resetSavedStatus(UndoRedoHandler::StateId savedState);
     /// Whether to tell the user that autosaving `state` failed: once per state, as autosave keeps trying

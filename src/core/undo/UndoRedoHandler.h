@@ -76,6 +76,9 @@ private:
     uint64_t currentUndoActionId() const;
     /// Makes the current state the one captureState() returns
     void publishState();
+    /// While an action is undone or redone, the document may be in neither state: captureState() then returns an id
+    /// that no other state has, so that what is written in between never counts as saved
+    void publishTransition();
 
 private:
     /// A circular buffer, with an extra head indicating undone operations

@@ -7,11 +7,56 @@
  */
 
 #include <memory>
+#include <string>
 
 #include <gtest/gtest.h>
 
 #include "undo/EmergencySaveRestore.h"
+#include "undo/UndoAction.h"
 #include "undo/UndoRedoHandler.h"
+
+namespace {
+/// Captures the state halfway through undo() and redo(), as a thread that saves may do
+class CapturingAction: public UndoAction {
+public:
+    CapturingAction(UndoRedoHandler& handler, UndoRedoHandler::StateId& captured):
+            UndoAction("CapturingAction"), handler(handler), captured(captured) {}
+
+    bool undo(Control*) override {
+        captured = handler.captureState();
+        return true;
+    }
+    bool redo(Control*) override {
+        captured = handler.captureState();
+        return true;
+    }
+    std::string getText() override { return "Capture"; }
+
+private:
+    UndoRedoHandler& handler;
+    UndoRedoHandler::StateId& captured;
+};
+}  // namespace
+
+TEST(SavedState, whatIsWrittenDuringUndoOrRedoIsNotASavedState) {
+    UndoRedoHandler undoRedo(nullptr);
+    UndoRedoHandler::StateId captured = 0;
+    undoRedo.addUndoAction(std::make_unique<CapturingAction>(undoRedo, captured));
+
+    undoRedo.undo();
+    undoRedo.documentSaved(captured);
+    EXPECT_TRUE(undoRedo.isChanged());
+    undoRedo.redo();
+    EXPECT_TRUE(undoRedo.isChanged()) << "the file may lack what was undone";
+
+    undoRedo.documentSaved(captured);
+    EXPECT_TRUE(undoRedo.isChanged());
+    undoRedo.undo();
+    EXPECT_TRUE(undoRedo.isChanged()) << "the file may have what was redone";
+
+    undoRedo.documentSaved(undoRedo.captureState());
+    EXPECT_FALSE(undoRedo.isChanged());
+}
 
 TEST(SavedState, undoingEverythingAfterTheOldestEntriesWereDroppedIsNotTheSavedState) {
     UndoRedoHandler undoRedo(nullptr);
