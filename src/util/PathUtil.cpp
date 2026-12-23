@@ -8,6 +8,7 @@
 #include <sstream>      // for stringstream
 #include <stdexcept>    // for runtime_error
 #include <string_view>  // for basic_string_view, operator""sv
+#include <tuple>        // for ignore
 #include <type_traits>  // for remove_reference<>::type
 #include <utility>      // for move
 #include <variant>
@@ -672,7 +673,8 @@ auto Util::replaceFile(fs::path const& replacement, fs::path const& target, fs::
         removeBackup();
         return FS(_F("Could not write \"{1}\".") % target.u8string());
     }
-    syncToDisk(file.has_parent_path() ? file.parent_path() : fs::path("."));
+    // The new content is in place already: failing to flush the folder is no error
+    std::ignore = syncToDisk(file.has_parent_path() ? file.parent_path() : fs::path("."));
 
     removeBackup();
     return {};
