@@ -2490,12 +2490,17 @@ void Control::askToAnnotatePdf() {
     });
 }
 
-void Control::print() {
+void Control::print() { showPrintDialog({}); }
+
+void Control::printSelectedPages() { showPrintDialog(getSelectedPageIndices()); }
+
+void Control::showPrintDialog(const std::vector<size_t>& preselectedPages) {
     cancelPrintSession();
     this->doc->lock_shared();
     const size_t currentPage = getCurrentPageNo();
     this->doc->unlock_shared();
-    this->printSession = PrintHandler::print(this->doc, currentPage, this->getGtkWindow());
+    this->printSession = PrintHandler::print(this->doc, this->getGladeSearchPath(), this->settings, currentPage,
+                                             preselectedPages, this->getGtkWindow());
 }
 
 void Control::block(const string& name) {

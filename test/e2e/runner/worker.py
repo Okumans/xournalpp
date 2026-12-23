@@ -23,8 +23,9 @@ SCENARIO_MODULES = ["scenarios_core", "scenarios_tools", "scenarios_shapes", "sc
                     "scenarios_style_bar", "scenarios_input", "scenarios_fork", "scenarios_ux",
                     "scenarios_keys", "scenarios_dialogs_latex", "scenarios_dialogs_small",
                     "scenarios_dialogs_prefs", "scenarios_dialogs_misc", "scenarios_papercolor", "scenarios_theme_presets",
-                    "scenarios_canvas_accent", "scenarios_print", "scenarios_pdflinks", "scenarios_renderseams",
-                    "scenarios_selection_controls", "scenarios_shape_endpoints", "scenarios_shape_binding",
+                    "scenarios_canvas_accent", "scenarios_print", "scenarios_print_pages",
+                    "scenarios_pdflinks", "scenarios_renderseams", "scenarios_selection_controls",
+                    "scenarios_shape_endpoints", "scenarios_shape_binding",
                     "scenarios_shape_curves", "scenarios_pdfops", "scenarios_export"]
 
 ScenarioFn = Callable[[Any], None]

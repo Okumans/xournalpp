@@ -41,6 +41,7 @@ enum class Action : size_t {
     EXPORT_AS,
     EXPORT_SELECTED_PAGES,
     PRINT,
+    PRINT_SELECTED_PAGES,
     QUIT,
 
     // Menu edit
