@@ -64,6 +64,15 @@ static inline void afterMove(Layout* layout, GtkWidget* w) {
     gtk_widget_queue_draw(w);
 }
 
+/// GtkAdjustment does not clamp the value by itself when the upper bound shrinks
+static void setUpperAndClamp(GtkAdjustment* adj, double upper) {
+    gtk_adjustment_set_upper(adj, upper);
+    const double maxValue = std::max(gtk_adjustment_get_lower(adj), upper - gtk_adjustment_get_page_size(adj));
+    if (gtk_adjustment_get_value(adj) > maxValue) {
+        gtk_adjustment_set_value(adj, maxValue);
+    }
+}
+
 Layout::DelayUpdateGuard::DelayUpdateGuard(Layout& layout, bool fullRepaint): layout(layout) {
     ++this->layout.delayDepth;
     if (fullRepaint) {
@@ -448,13 +457,6 @@ void Layout::recomputeCenteringPadding(int allocWidth, int allocHeight) {
     auto width = getTotalPixelWidthUnsafe();
     auto height = getTotalPixelHeightUnsafe();
     g.unlock();
-    auto setUpperAndClamp = [](GtkAdjustment* adj, double upper) {
-        gtk_adjustment_set_upper(adj, upper);
-        const double maxValue = std::max(gtk_adjustment_get_lower(adj), upper - gtk_adjustment_get_page_size(adj));
-        if (gtk_adjustment_get_value(adj) > maxValue) {
-            gtk_adjustment_set_value(adj, maxValue);
-        }
-    };
     setUpperAndClamp(scrollHandling->getHorizontal(), width);
     setUpperAndClamp(scrollHandling->getVertical(), height);
 }
@@ -473,8 +475,8 @@ void Layout::recalculate() {
     DelayUpdateGuard guard(*this, /*fullRepaint=*/true);
     computePrecalculated();
     this->deferredUpdate = true;
-    gtk_adjustment_set_upper(scrollHandling->getHorizontal(), getTotalPixelWidth());
-    gtk_adjustment_set_upper(scrollHandling->getVertical(), getTotalPixelHeight());
+    setUpperAndClamp(scrollHandling->getHorizontal(), getTotalPixelWidth());
+    setUpperAndClamp(scrollHandling->getVertical(), getTotalPixelHeight());
 }
 
 bool Layout::isPresentationMode() const {
@@ -497,8 +499,8 @@ void Layout::setPresentedPage(size_t page) {
     DelayUpdateGuard guard(*this, /*fullRepaint=*/true);
     computePrecalculated(page);
     this->deferredUpdate = true;
-    gtk_adjustment_set_upper(scrollHandling->getHorizontal(), getTotalPixelWidth());
-    gtk_adjustment_set_upper(scrollHandling->getVertical(), getTotalPixelHeight());
+    setUpperAndClamp(scrollHandling->getHorizontal(), getTotalPixelWidth());
+    setUpperAndClamp(scrollHandling->getVertical(), getTotalPixelHeight());
 }
 
 auto Layout::getFixedPaddingBeforePoint(const xoj::util::Point<double>& ref) const -> xoj::util::Point<int> {
