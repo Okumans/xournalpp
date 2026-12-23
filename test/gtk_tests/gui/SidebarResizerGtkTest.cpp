@@ -80,6 +80,33 @@ TEST_F(SidebarResizerGtkTest, tooWideOrTooNarrowIsLimitedOnScreenOnly) {
     EXPECT_EQ(shownWidth(), SidebarResizer::MIN_WIDTH);
 }
 
+/// A session without GNOME's desktop schemas and without a portal leaves GTK's DPI unset
+class SidebarWithoutDpiGtkTest: public SidebarResizerGtkTest {
+protected:
+    void SetUp() override {
+        if (gtk_init_check() && gdk_display_get_default() != nullptr) {
+            g_object_get(gtk_settings_get_default(), "gtk-xft-dpi", &dpi, nullptr);
+            g_object_set(gtk_settings_get_default(), "gtk-xft-dpi", -1, nullptr);
+        }
+        SidebarResizerGtkTest::SetUp();
+    }
+    void TearDown() override {
+        SidebarResizerGtkTest::TearDown();
+        if (dpi > 0) {
+            g_object_set(gtk_settings_get_default(), "gtk-xft-dpi", dpi, nullptr);
+        }
+    }
+    int dpi = 0;
+};
+
+TEST_F(SidebarWithoutDpiGtkTest, aNarrowWindowStillGetsTheNarrowLayout) {
+    int current = 0;
+    g_object_get(gtk_settings_get_default(), "gtk-xft-dpi", &current, nullptr);
+    EXPECT_GT(current, 0);
+    makeWindow(500);
+    EXPECT_TRUE(adw_overlay_split_view_get_collapsed(splitView()));
+}
+
 TEST_F(SidebarResizerGtkTest, widthFollowsTheSizeOfTheWindow) {
     const int full = windowWidth();
     const int wide = full / 2 - 20;
@@ -90,8 +117,17 @@ TEST_F(SidebarResizerGtkTest, widthFollowsTheSizeOfTheWindow) {
     EXPECT_FALSE(adw_overlay_split_view_get_collapsed(splitView()));
     EXPECT_EQ(shownWidth(), 450);
 
+    // How narrow the content gets depends on the fonts
+    int contentMin = 0;
+    int binMin = 0;
+    gtk_widget_measure(window->get("toolbarView"), GTK_ORIENTATION_HORIZONTAL, -1, &contentMin, nullptr, nullptr,
+                       nullptr);
+    gtk_widget_measure(window->get("mainBreakpointBin"), GTK_ORIENTATION_HORIZONTAL, -1, &binMin, nullptr, nullptr,
+                       nullptr);
+    const int narrowest = std::max(contentMin, binMin - gtk_widget_get_margin_end(window->get("mainBreakpointBin")));
+
     // The sidebar lies over the canvas and leaves a part of it free
-    for (const int narrow: {680, 500, 400}) {
+    for (const int narrow: {680, 500, narrowest}) {
         makeWindow(narrow);
         EXPECT_TRUE(adw_overlay_split_view_get_collapsed(splitView())) << narrow;
         EXPECT_EQ(shownWidth(), SidebarResizer::MAX_OVERLAY_WIDTH) << narrow;

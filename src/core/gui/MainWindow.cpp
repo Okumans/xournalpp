@@ -234,6 +234,18 @@ auto textureToPixbuf(GdkTexture* texture) -> xoj::util::GObjectSPtr<GdkPixbuf> {
     return xoj::util::GObjectSPtr<GdkPixbuf>(pixbuf, xoj::util::adopt);
 }
 
+/**
+ * GTK has no DPI in a session without a settings portal and without GNOME's desktop schemas. It draws text at 96 then,
+ * but libadwaita before 1.7 takes it for 0, so that no breakpoint given in sp ever applies.
+ */
+void ensureDpi() {
+    GtkSettings* settings = gtk_settings_get_default();
+    int dpi = 0;
+    g_object_get(settings, "gtk-xft-dpi", &dpi, nullptr);
+    if (dpi <= 0) {
+        g_object_set(settings, "gtk-xft-dpi", 96 * PANGO_SCALE, nullptr);
+    }
+}
 }  // namespace
 
 MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkApplication* parent):
@@ -242,6 +254,7 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
         toolbar(std::make_unique<ToolMenuHandler>(control, this)),
         menubar(std::make_unique<Menubar>()) {
     gtk_window_set_application(GTK_WINDOW(getWindow()), parent);
+    ensureDpi();
 
     toolbarView = ADW_TOOLBAR_VIEW(get("toolbarView"));
     popoverAnchor = get("popoverAnchor");
