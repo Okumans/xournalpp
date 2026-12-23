@@ -145,7 +145,6 @@ xoj::util::GObjectSPtr<GdkTexture> textureFromCairoSurface(cairo_surface_t* surf
     return texture;
 }
 
-/// The same pixels for both ways of drawing
 /// A part of the shadow: the same pixels for both ways of drawing
 struct Image {
     /// Image pixels per canvas pixel
