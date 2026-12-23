@@ -77,6 +77,8 @@ itself. Without uv, install `numpy rich psutil` for `python3`; a missing module 
   registered with the typed `@scenario(name, group)` decorator.
 * Output: `<build>/e2e-artifacts/{index.html,results.json,summary.txt,e2e-timings.json,e2e.mp4,e2e.gif,shots/,work/,sessions/}`
   (`sessions/` holds per-session `cage.log` and worker logs).
+  A retried scenario starts clean; the work folder and screenshots of the earlier attempt are kept in
+  `attempt-<n>/{work,shots}/`.
 * Status: PASS / FAIL (an application behaviour check failed) / ERROR (harness or infrastructure problem) / FLAKY.
 * Code: `scripts/e2e/e2e.py` (entry, also the session worker via `--worker`), `test/e2e/runner/` (`cli`, `sched`,
   `policy`, `ui`, `report`, `worker`), `test/e2e/e2elib.py` + `scenarios_*.py`.

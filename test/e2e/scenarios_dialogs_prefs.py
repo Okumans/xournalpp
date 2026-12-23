@@ -33,14 +33,7 @@ def prop(t: T, name: str) -> str | None:
 
 def open_prefs(t: T) -> tuple[Frame, bool, Frame]:
     """Open the window through the command palette (Ctrl+K) and wait until it is up."""
-    before = t.settle()
-    t.open_palette()
-    t.type("preferences")
-    t.settle(timeout=2, quiet=0.25)
-    t.key("Return")
-    shown = t.wait_for(lambda: frame_diff(before, t.frame()) > 30000, 6, 0.15)
-    time.sleep(0.8)
-    return before, bool(shown), t.settle(timeout=3)
+    return t.open_window("preferences")
 
 
 def close_prefs(t: T, before: Frame) -> Frame:

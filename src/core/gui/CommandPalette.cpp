@@ -130,9 +130,11 @@ CommandPalette::CommandPalette(GtkWindow* window, GtkWidget* anchor, std::functi
 
     gtk_popover_set_child(GTK_POPOVER(popover), box);
 
-    g_signal_connect(
-            entry, "search-changed",
-            G_CALLBACK(+[](GtkSearchEntry*, gpointer self) { static_cast<CommandPalette*>(self)->refilter(); }), this);
+    // "changed", not "search-changed": that one waits ~150 ms after the last key, while Enter and the arrow keys act
+    // at once, so they would act on the list of the previous text. The list is short enough to filter on every key.
+    g_signal_connect(entry, "changed",
+                     G_CALLBACK(+[](GtkEditable*, gpointer self) { static_cast<CommandPalette*>(self)->refilter(); }),
+                     this);
     g_signal_connect(entry, "activate", G_CALLBACK(+[](GtkSearchEntry*, gpointer self) {
                          auto* p = static_cast<CommandPalette*>(self);
                          // Enter runs the selected row only; with no confident match nothing is preselected.
@@ -239,8 +241,12 @@ void CommandPalette::open() {
     }
     pending = nullptr;
     rebuild();
-    gtk_editable_set_text(GTK_EDITABLE(entry), "");
-    refilter();
+    // Filter the rebuilt list once: clearing a non-empty entry does it through "changed".
+    if (*gtk_editable_get_text(GTK_EDITABLE(entry))) {
+        gtk_editable_set_text(GTK_EDITABLE(entry), "");
+    } else {
+        refilter();
+    }
     gtk_popover_popup(GTK_POPOVER(popover));
     gtk_widget_grab_focus(entry);
 }

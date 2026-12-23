@@ -24,9 +24,7 @@ SUGGESTED_BLUE = (53, 132, 228)  # Adwaita suggested-action button
 # -------------------------------------------------------------------------------------------------------------
 def palette(t: T, query: str) -> Frame:
     """Run a command from the Ctrl+K palette (real keyboard input) and wait for the screen to settle."""
-    t.open_palette()
-    t.type(query)
-    t.settle(timeout=2, quiet=0.25)
+    t.search_palette(query)
     t.key("Return")
     time.sleep(0.8)
     return t.settle(timeout=3)
@@ -373,13 +371,18 @@ def device_class(t: T, name: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def device_list_shown(img: Frame) -> bool:
+    """The list's Apply button is where it ends up: the list has finished coming in and has not started to leave."""
+    return blue_buttons(img, (300, 90, 980, 170)) > 800
+
+
 def open_device_list(t: T) -> tuple[Frame, Frame, Frame]:
     """Preferences > Input > 'Show all known devices'."""
-    before = t.settle()
-    palette(t, "preferences")
-    t.settle(timeout=3)
+    before, _, _ = t.open_window("preferences")
+    files_tab = t.frame()[662:700, 233:294].copy()   # highlighted as long as its page is shown
     t.click(329, 682)  # Input page
-    time.sleep(1.0)
+    t.wait_for(lambda: frame_diff(files_tab, t.frame()[662:700, 233:294]) > 1000, 10, what="Input page")
+    t.settle(timeout=3)
     t.move(664, 400)
     for _ in range(6):
         t.scroll(dy=6)
@@ -387,7 +390,7 @@ def open_device_list(t: T) -> tuple[Frame, Frame, Frame]:
     time.sleep(0.5)
     page = t.settle(timeout=3)
     t.click(664, 542)  # "Show all known devices"
-    time.sleep(1.0)
+    t.wait_for(lambda: device_list_shown(t.frame()), 10, what="device list")
     return before, page, t.settle(timeout=3)
 
 
@@ -413,6 +416,7 @@ def device_list(t: T) -> None:
     t.snap("changed")
     t.check(frame_diff(img, img2) > 200, "the row shows the new class")
     t.combo("ctrl+Return")
+    t.wait_for(lambda: not device_list_shown(t.frame()), 10, what="device list closed")
     after = t.settle(timeout=3)
     t.snap("applied")
     t.check(frame_diff(img2, after) > 15000, "Ctrl+Enter applies and closes the list")
@@ -438,6 +442,7 @@ def device_list_escape(t: T) -> None:
     t.key("Return")
     t.settle(timeout=2)
     t.key("Escape")
+    t.wait_for(lambda: not device_list_shown(t.frame()), 10, what="device list closed")
     after = t.settle(timeout=3)
     t.check(frame_diff(img, after) > 15000, "Escape closes the list (the preferences stay)")
     t.check(device_class(t, "ELAN Touchscreen") == 4, "the class was not changed", str(device_class(t, "ELAN Touchscreen")))
