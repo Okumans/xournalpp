@@ -108,7 +108,8 @@ protected:
     void TearDown() override {
         if (control) {
             if (pageView) {
-                pageView->endText();
+                // Not through pageView: a test may have deleted its page, and the view with it
+                window->getXournal()->endTextAllPages();
             }
             control->clearSelection();
             control->getScheduler()->stop();
