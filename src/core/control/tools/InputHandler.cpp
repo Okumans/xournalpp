@@ -8,7 +8,8 @@
 #include "control/AudioController.h"  // for AudioController
 #include "control/Control.h"          // for Control
 #include "control/ToolEnums.h"        // for TOOL_ERASER, TOOL_HIGHLIGHTER
-#include "control/ToolHandler.h"      // for ToolHandler
+#include "control/ToolHandler.h"
+#include "control/canvastool/CanvasTool.h"  // for ToolHandler
 #include "model/Point.h"              // for Point, Point::NO_PRESSURE
 #include "model/Stroke.h"             // for Stroke, StrokeTool::ERASER, STR...
 #include "util/Color.h"               // for Color
@@ -31,10 +32,16 @@ auto InputHandler::createStroke(Control* control) -> std::unique_ptr<Stroke> {
     s->setFill(h->getFill());
     s->setLineStyle(h->getLineStyle());
 
-    if (h->getToolType() == TOOL_PEN) {
-        s->setToolType(StrokeTool::PEN);
+    const auto& canvasTool = h->activeCanvasTool();
+    if (const auto kind = canvasTool.strokeTool()) {
+        s->setToolType(*kind);
+        if (*kind == StrokeTool::ERASER) {
+            s->setColor(Colors::white);
+        }
+    }
 
 #ifdef ENABLE_AUDIO
+    if (canvasTool.recordsAudio()) {
         if (auto* audioController = control->getAudioController(); audioController && audioController->isRecording()) {
             fs::path audioFilename = audioController->getAudioFilename();
             size_t sttime = audioController->getStartTime();
@@ -42,17 +49,8 @@ auto InputHandler::createStroke(Control* control) -> std::unique_ptr<Stroke> {
             s->setTimestamp(milliseconds);
             s->setAudioFilename(audioFilename);
         }
-#endif
-    } else if (h->getToolType() == TOOL_HIGHLIGHTER) {
-        s->setToolType(StrokeTool::HIGHLIGHTER);
-    } else if (h->getToolType() == TOOL_ERASER) {
-        s->setToolType(StrokeTool::ERASER);
-        s->setColor(Colors::white);
-    } else if (h->getToolType() == TOOL_LASER_POINTER_PEN) {
-        s->setToolType(StrokeTool::PEN);
-    } else if (h->getToolType() == TOOL_LASER_POINTER_HIGHLIGHTER) {
-        s->setToolType(StrokeTool::HIGHLIGHTER);
     }
+#endif
 
     return s;
 }
