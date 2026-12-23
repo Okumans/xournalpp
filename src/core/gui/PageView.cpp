@@ -33,6 +33,7 @@
 #include "control/Tool.h"                             // for Tool
 #include "control/ToolEnums.h"                        // for DRAWING_TYPE_SPLINE
 #include "control/ToolHandler.h"                      // for ToolHandler
+#include "control/canvastool/CanvasTool.h"
 #include "control/interaction/BindCandidate.h"        // for findBindCandidate
 #include "control/interaction/ElementInteraction.h"   // for interactionFor, ActivateContext
 #include "control/interaction/PickAt.h"               // for pickAt, pickLayers
@@ -115,7 +116,6 @@ using std::string;
 using xoj::util::Rectangle;
 
 namespace {
-bool followsPdfLinksOnClick(ToolType t);
 void followPdfLink(Control* control, const LinkDestination& dest);
 }  // namespace
 
@@ -649,7 +649,7 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
     this->pdfLinkPress.reset();
     if (const ToolType tt = h->getToolType(); tt != TOOL_LINK && !this->textEditor) {
         const bool ctrl = pos.isControlDown();
-        const bool onClick = followsPdfLinksOnClick(tt);
+        const bool onClick = h->activeCanvasTool().followsLinksOnClick();
         if (ctrl || onClick) {
             if (auto link = pdfLinkAt(x, y)) {
                 bool objectHere = false;
@@ -1856,11 +1856,6 @@ void XojPageView::drawLoadingPage(cairo_t* cr) {
 }
 
 namespace {
-/// Tools with which a plain click on a PDF link follows it (they do not draw). Other tools need Ctrl+click.
-bool followsPdfLinksOnClick(ToolType t) {
-    return t == TOOL_HAND || t == TOOL_SMART_SELECT || xoj::tool::isPdfSelectionTool(t);
-}
-
 void followPdfLink(Control* control, const LinkDestination& dest) {
     MainWindow* win = control->getWindow();
     if (auto uri = dest.getURI()) {
@@ -1967,7 +1962,9 @@ void XojPageView::clearPdfLinkHover() {
 void XojPageView::updatePdfLinkHover(const PositionInputData& pos) {
     const ToolType tt = this->xournal->getControl()->getToolHandler()->getToolType();
     std::optional<PdfLinkHit> hit;
-    if (tt != TOOL_LINK && !this->textEditor && (followsPdfLinksOnClick(tt) || pos.isControlDown())) {
+    if (tt != TOOL_LINK && !this->textEditor &&
+        (this->xournal->getControl()->getToolHandler()->activeCanvasTool().followsLinksOnClick() ||
+         pos.isControlDown())) {
         const double zoom = this->xournal->getZoom();
         hit = pdfLinkAt(pos.x / zoom, pos.y / zoom);
     }
@@ -1979,7 +1976,7 @@ void XojPageView::updatePdfLinkHover(const PositionInputData& pos) {
     this->xournal->getCursor()->setIsLinkHighlighted(true);
     setPdfLinkHoverRect(xoj::util::Rectangle<double>(hit->x1, hit->y1, hit->x2 - hit->x1, hit->y2 - hit->y1));
     std::string tip = pdfLinkTooltip(*hit->dest, this->xournal->getControl()->getDocument());
-    if (!followsPdfLinksOnClick(tt)) {
+    if (!this->xournal->getControl()->getToolHandler()->activeCanvasTool().followsLinksOnClick()) {
         // Only Ctrl is down here: a plain click draws, so say how to follow the link
         tip += "\n";
         tip += _("Ctrl+click to follow");

@@ -24,6 +24,10 @@
 #include "ToolBase.h"  // for ToolBase
 
 
+namespace xoj::canvastool {
+class CanvasTool;
+}
+
 class Tool: public ToolBase {
 public:
     /**
@@ -32,7 +36,8 @@ public:
      */
     static constexpr int toolSizes = 5;
 
-    Tool(std::string name, ToolType type, Color color, std::optional<std::array<double, Tool::toolSizes>> thickness);
+    /// @param canvasTool how the tool behaves; it must outlive this object
+    explicit Tool(const xoj::canvastool::CanvasTool& canvasTool);
     /**
      * @brief Construct a new Tool object based on another tool.
      * @param t tool to use as basis for new copy.
@@ -44,6 +49,8 @@ public:
     std::string getName() const;
 
     ToolType getToolType() const;
+
+    const xoj::canvastool::CanvasTool& getCanvasTool() const { return *canvasTool; }
 
     bool hasCapability(ToolCapabilities cap) const;
 
@@ -69,6 +76,7 @@ private:
     void operator=(const Tool& t);
 
 private:
+    const xoj::canvastool::CanvasTool* canvasTool;
     std::string name;
     ToolType type;
 

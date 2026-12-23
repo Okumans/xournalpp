@@ -17,8 +17,9 @@
 #include <optional>    // for optional
 #include <vector>      // for vector
 
-#include "control/ShapeToolKind.h"           // for ShapeToolKind
-#include "control/ToolEnums.h"               // for ToolSize, ToolType, Draw...
+#include "control/ShapeToolKind.h"  // for ShapeToolKind
+#include "control/ToolEnums.h"      // for ToolSize, ToolType, Draw...
+#include "control/canvastool/CanvasToolRegistry.h"
 #include "control/settings/SettingsEnums.h"  // for Button
 #include "model/ShapeTypes.h"                // for PathMode, ShapeStyle, ShapeCorners
 #include "util/Color.h"                      // for Color
@@ -317,6 +318,9 @@ public:
      */
     ToolType getToolType() const;
 
+    /// How the active tool behaves
+    const xoj::canvastool::CanvasTool& activeCanvasTool() const;
+
     /**
      * @brief Get the Tool Type of the tool selected in the toolbar
      * Unlike getToolType(), it does not follow the temporary switches of a gesture (button tools, middle-drag pan,
@@ -470,6 +474,8 @@ protected:
 private:
     static ShapeStyle shapeStyleOf(const Tool& shapeTool);
 
+    /// Before the tools, which point into it
+    xoj::canvastool::CanvasToolRegistry canvasTools = xoj::canvastool::CanvasToolRegistry::makeBuiltin();
     std::array<std::unique_ptr<Tool>, TOOL_COUNT> tools;
     std::unique_ptr<Tool> noneTool;
 

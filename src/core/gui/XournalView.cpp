@@ -17,8 +17,9 @@
 #include "control/Control.h"   // for Control
 #include "control/PdfCache.h"  // for PdfCache
 #include "control/ScrollHandler.h"
-#include "control/ToolHandler.h"                        // for ToolHandler
-#include "control/actions/ActionDatabase.h"             // for ScrollHandler
+#include "control/ToolHandler.h"             // for ToolHandler
+#include "control/actions/ActionDatabase.h"  // for ScrollHandler
+#include "control/canvastool/CanvasTool.h"
 #include "control/jobs/XournalScheduler.h"              // for XournalScheduler
 #include "control/settings/MetadataManager.h"           // for MetadataManager
 #include "control/settings/Settings.h"                  // for Settings
@@ -400,18 +401,7 @@ bool XournalView::canArmAltColorPick(const KeyEvent& event) const {
     if (!toolHandler->hasCapability(TOOL_CAP_COLOR)) {
         return false;
     }
-    const ToolType tt = toolHandler->getToolType();
-    if (tt == TOOL_ERASER || tt == TOOL_SMART_SELECT || tt == TOOL_SHAPE) {
-        // Shape tool: Alt draws from the centre
-        return false;
-    }
-    if (tt == TOOL_PEN || tt == TOOL_HIGHLIGHTER) {
-        const DrawingType dt = toolHandler->getDrawingType();
-        if (dt != DRAWING_TYPE_DEFAULT && dt != DRAWING_TYPE_SHAPE_RECOGNIZER) {
-            return false;
-        }
-    }
-    return true;
+    return toolHandler->activeCanvasTool().altPicksColor(toolHandler->getDrawingType());
 }
 
 auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {

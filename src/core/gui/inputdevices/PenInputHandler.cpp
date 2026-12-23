@@ -14,6 +14,7 @@
 #include "control/Control.h"                    // for Control
 #include "control/ToolEnums.h"                  // for TOOL_HAND, TOOL_IMAGE
 #include "control/ToolHandler.h"                // for ToolHandler
+#include "control/canvastool/CanvasTool.h"
 #include "control/settings/Settings.h"          // for Settings
 #include "control/tools/CursorSelectionType.h"  // for CursorSelectionType
 #include "control/tools/EditSelection.h"        // for EditSelection
@@ -75,12 +76,7 @@ bool PenInputHandler::isActiveFreehandStroke() const {
     if (!toolHandler) {
         return false;
     }
-    const ToolType tt = toolHandler->getToolType();
-    if (tt == TOOL_PEN || tt == TOOL_HIGHLIGHTER) {
-        const DrawingType dt = toolHandler->getDrawingType();
-        return dt == DRAWING_TYPE_DEFAULT || dt == DRAWING_TYPE_SHAPE_RECOGNIZER;
-    }
-    return tt == TOOL_ERASER || tt == TOOL_LASER_POINTER_PEN || tt == TOOL_LASER_POINTER_HIGHLIGHTER;
+    return toolHandler->activeCanvasTool().isFreehand(toolHandler->getDrawingType());
 }
 
 void PenInputHandler::cancelActiveInput() {
@@ -207,7 +203,7 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
     GtkXournal* xournal = this->inputContext->getXournal();
 
     // hand tool don't change the selection, so you can scroll e.g. with your touchscreen without remove the selection
-    bool changeSelection = xournal->selection && toolType != TOOL_HAND;
+    bool changeSelection = xournal->selection && !toolHandler->activeCanvasTool().pansView();
     if ((event.state & GDK_SHIFT_MASK)) {
         // When tap single selection is enabled
         if (toolHandler->supportsTapFilter() && inputContext->getSettings()->getStrokeFilterEnabled()) {
@@ -259,7 +255,7 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
     toolType = toolHandler->getToolType();
 
     // Save the starting offset when hand-tool is selected to get a reference for the scroll-offset
-    if (toolType == TOOL_HAND) {
+    if (toolHandler->activeCanvasTool().pansView()) {
         this->scrollStartPosition = event.absolute;
     }
 
@@ -410,7 +406,7 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
         this->changeTool(event);
     }
 
-    if (toolHandler->getToolType() == TOOL_HAND) {
+    if (toolHandler->activeCanvasTool().pansView()) {
         if (!this->deviceClassPressed && !event.isBacklog) {
             // Hover feedback (PDF links) for the Hand tool too
             auto* previous = getPageAtCurrentPosition(this->lastEvent);
