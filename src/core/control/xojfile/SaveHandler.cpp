@@ -5,7 +5,8 @@
 #include <cinttypes>  // for PRIx32
 #include <cstdint>    // for uint32_t
 #include <cstdio>     // for sprintf, size_t
-#include <fstream>    // for ofstream
+#include <fstream>    // for ifstream, ofstream
+#include <iterator>   // for istreambuf_iterator
 #include <numeric>    // for iota
 #include <string>     // for string
 #include <system_error>  // for error_code
@@ -26,6 +27,7 @@
 #include "control/xojfile/XmlAttrs.h"          // for xml_attrs
 #include "control/xojfile/XmlTags.h"           // for xml_tags
 #include "control/xojfile/XmlValues.h"         // for xml_values
+#include "model/AudioAttachment.h"             // for AudioAttachment
 #include "model/AudioContent.h"                // for AudioContent
 #include "model/BackgroundImage.h"             // for BackgroundImage
 #include "model/Document.h"                    // for Document
@@ -72,16 +74,20 @@ SaveHandler::SaveHandler() {
 }
 
 void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
-    if (this->root) {
-        // cleanup old data
-        backgroundImages.clear();
-    }
+    backgroundImages.clear();
+    this->sidecars.clear();
+    this->createdSidecars.clear();
+    this->linkedImages.clear();
+    this->pdfBackgroundNode = nullptr;
 
     this->target = target;
     this->firstPdfPageVisited = false;
     this->attachBgId = 1;
     this->errorMessage.clear();
     this->pdfStorage = PdfStorage::NONE;
+    this->zipContainer = false;
+    this->audioEntries.clear();
+    this->audioEntryNames.clear();
     this->previewPngBytes.clear();
     this->pdfBytes.reset();
     this->cachedPrunedPdf.reset();
@@ -125,13 +131,20 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
         }
     }
 
+    this->zipContainer = this->pdfStorage == PdfStorage::ZIP_ENTRY;
+
     root.reset(new XmlNode(TAG_NAMES[TagType::XOURNAL]));
 
     writeHeader();
 
+    // Before the pages: the elements refer to the entries by name, and the container decides how all else is stored
+    if (allowZipContainer()) {
+        packAudioAttachments(doc);
+    }
+
     auto preview = doc->getPreview();
     if (preview) {
-        if (this->pdfStorage == PdfStorage::ZIP_ENTRY) {
+        if (this->zipContainer) {
             cairo_surface_write_to_png_stream(
                     preview.get(),
                     [](void* closure, const unsigned char* data, unsigned int length) -> cairo_status_t {
@@ -180,8 +193,71 @@ void SaveHandler::writeAudio(XmlNode* node, const AudioContent& audio) {
         /** set stroke timestamp value to the XmlPointNode */
         node->setAttrib(xoj::xml_attrs::TIMESTAMP_STR, audio.getTimestamp());
         auto audioFilename = audio.getAudioFilename().generic_u8string();
+        if (const auto& attachment = audio.getAudioAttachment()) {
+            if (const auto it = this->audioEntryNames.find(attachment.get()); it != this->audioEntryNames.end()) {
+                audioFilename = it->second;
+            } else {
+                // A format without a container can only name a file: the temporary copy
+                audioFilename = attachment->getFile().generic_u8string();
+            }
+        }
         node->setAttrib(xoj::xml_attrs::AUDIO_FILENAME_STR, audioFilename);
     }
+}
+
+void SaveHandler::packAudioAttachments(const Document* doc) {
+    auto entryNamed = [this](const std::u8string& name) {
+        return std::find_if(this->audioEntries.begin(), this->audioEntries.end(),
+                            [&](const AudioEntry& e) { return e.name == name; });
+    };
+    auto pack = [&](const std::shared_ptr<const AudioAttachment>& recording) {
+        if (this->audioEntryNames.contains(recording.get())) {
+            return;
+        }
+        // Always in "attachments/": a recording in the audio folder is never named like that, so loading cannot
+        // mistake one for the other. "bg..." is left to the backgrounds.
+        const fs::path file = recording->getName().filename();
+        std::u8string stem = file.stem().u8string();
+        if (stem.starts_with(u8"bg")) {
+            stem = u8"audio_" + stem;
+        }
+        for (int version = 1;; ++version) {
+            std::u8string name = u8"attachments/" + stem;
+            if (version > 1) {
+                const std::string number = "_" + std::to_string(version);
+                name.append(number.begin(), number.end());
+            }
+            name += file.extension().u8string();
+
+            const auto taken = entryNamed(name);
+            if (taken == this->audioEntries.end()) {
+                this->audioEntries.push_back({name, recording});
+            } else if (taken->recording->getData() != recording->getData()) {
+                continue;  // Another recording of the same name
+            }
+            this->audioEntryNames.emplace(recording.get(), std::move(name));
+            return;
+        }
+    };
+
+    for (size_t i = 0; i < doc->getPageCount(); i++) {
+        ConstPageRef p = doc->getPage(i);
+        for (const Layer* l: p->getLayersView()) {
+            for (const auto& e: l->getElementsView()) {
+                const auto* audio = dynamic_cast<const AudioContent*>(e);
+                if (audio && audio->getAudioAttachment()) {
+                    pack(audio->getAudioAttachment());
+                }
+            }
+        }
+    }
+
+    for (const auto& entry: this->audioEntries) {
+        auto* node = new XmlNode(TAG_NAMES[TagType::AUDIO]);
+        node->setAttrib(xoj::xml_attrs::AUDIO_FILENAME_STR, entry.name);
+        this->root->addChild(node);
+    }
+    this->zipContainer = this->zipContainer || !this->audioEntries.empty();
 }
 
 void SaveHandler::visitStroke(XmlPointNode* stroke, const Stroke* s) {
@@ -196,10 +272,12 @@ void SaveHandler::visitStroke(XmlPointNode* stroke, const Stroke* s) {
 
     stroke->setAttrib(xoj::xml_attrs::TOOL_STR, StrokeTool::NAMES[t]);
 
-    if (t == StrokeTool::PEN) {
-        writeAudio(stroke, *s);
-    } else if (t == StrokeTool::HIGHLIGHTER) {
+    if (t == StrokeTool::HIGHLIGHTER) {
         alpha = 0x7f;
+    }
+    // Recording is only linked to the pen, but a file may give one to any stroke: an attachment is not dropped
+    if (t == StrokeTool::PEN || s->getAudioAttachment()) {
+        writeAudio(stroke, *s);
     }
 
     stroke->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(s->getColor(), alpha).c_str());
@@ -557,6 +635,7 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
                 background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ATTACH]);
                 background->setAttrib(xoj::xml_attrs::FILENAME_STR,
                                       this->pdfStorage == PdfStorage::ZIP_ENTRY ? PDF_ZIP_ENTRY : PDF_SIDECAR_SUFFIX);
+                this->pdfBackgroundNode = background;
             } else {
                 // "absolute" just means path. For backward compatibility, it is hard to change the word
                 background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ABSOLUTE]);
@@ -585,14 +664,13 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
             background->setAttrib(xoj::xml_attrs::FILENAME_STR, filename);
             g_free(filename);
         } else if (p->getBackgroundImage().isAttached() && p->getBackgroundImage().getPixbuf()) {
-            char* filename = this->pdfStorage == PdfStorage::ZIP_ENTRY ?
-                                     g_strdup_printf("attachments/bg_%d.png", this->attachBgId++) :
-                                     g_strdup_printf("bg_%d.png", this->attachBgId++);
+            char* filename = this->zipContainer ? g_strdup_printf("attachments/bg_%d.png", this->attachBgId++) :
+                                                  g_strdup_printf("bg_%d.png", this->attachBgId++);
             background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ATTACH]);
             background->setAttrib(xoj::xml_attrs::FILENAME_STR, filename);
 
             // Store the changed info to update the document in updateDocumentInfo()
-            backgroundImages.emplace_back(ImageInfo{p->getBackgroundImage(), fs::path(filename), id});
+            backgroundImages.emplace_back(ImageInfo{p->getBackgroundImage(), fs::path(filename), id, background});
             g_free(filename);
         } else {
             // "absolute" just means path. For backward compatibility, it is hard to change the word
@@ -600,6 +678,7 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
             auto normalizedPath = Util::normalizeAssetPath(p->getBackgroundImage().getFilepath(), target.parent_path(),
                                                            doc->getPathStorageMode());
             background->setAttrib(xoj::xml_attrs::FILENAME_STR, normalizedPath.c_str());
+            this->linkedImages.emplace_back(p->getBackgroundImage().getFilepath());
 
             // Store the changed info to update the document in updateDocumentInfo()
             backgroundImages.emplace_back(ImageInfo{p->getBackgroundImage(), std::nullopt, id});
@@ -656,6 +735,18 @@ void SaveHandler::appendError(const std::string& msg) {
     this->errorMessage += msg;
 }
 
+namespace {
+/// Whether the file has exactly this content
+bool holds(const fs::path& file, const std::string& data) {
+    std::error_code ec;
+    if (fs::file_size(file, ec) != data.size() || ec) {
+        return false;
+    }
+    std::ifstream in(file, std::ios::binary);
+    return std::equal(data.begin(), data.end(), std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+}  // namespace
+
 auto SaveHandler::getPrunedPdf() -> std::shared_ptr<const std::string> {
     if (this->cachedPrunedPdf) {
         return this->cachedPrunedPdf;
@@ -672,7 +763,7 @@ auto SaveHandler::getPrunedPdf() -> std::shared_ptr<const std::string> {
 }
 
 void SaveHandler::saveTo(const fs::path& filepath, ProgressListener* listener) {
-    if (this->pdfStorage == PdfStorage::ZIP_ENTRY) {
+    if (this->zipContainer) {
         saveToZip(filepath, listener);
         return;
     }
@@ -691,12 +782,37 @@ void SaveHandler::saveTo(const fs::path& filepath, ProgressListener* listener) {
     if (this->errorMessage.empty()) {
         this->errorMessage = out.getLastError();
     }
+
+    if (!this->errorMessage.empty()) {
+        discardSidecars();
+    } else if (filepath == this->target) {
+        removeSupersededSidecars();
+    }
+}
+
+auto SaveHandler::saveAndReplace(const fs::path& temp, const fs::path& backup, ProgressListener* listener,
+                                 const std::function<bool(const fs::path&, const fs::path&)>& rename) -> std::string {
+    saveTo(temp, listener);
+    if (!this->errorMessage.empty()) {
+        std::error_code ec;
+        fs::remove(temp, ec);
+        return this->errorMessage;
+    }
+    if (auto error = Util::replaceFile(temp, this->target, backup, rename); !error.empty()) {
+        discardSidecars();
+        return error;
+    }
+    removeSupersededSidecars();
+    return {};
 }
 
 void SaveHandler::saveToZip(const fs::path& filepath, ProgressListener* listener) {
-    const auto pdfToWrite = getPrunedPdf();
-    if (!pdfToWrite) {
-        return;
+    std::shared_ptr<const std::string> pdfToWrite;
+    if (this->pdfStorage == PdfStorage::ZIP_ENTRY) {
+        pdfToWrite = getPrunedPdf();
+        if (!pdfToWrite) {
+            return;
+        }
     }
 
     StringOutputStream xmlOut;
@@ -713,15 +829,9 @@ void SaveHandler::saveToZip(const fs::path& filepath, ProgressListener* listener
         if (!info.newPath) {
             continue;
         }
-        gchar* png = nullptr;
-        gsize size = 0;
-        if (!gdk_pixbuf_save_to_buffer(const_cast<GdkPixbuf*>(info.image.getPixbuf()), &png, &size, "png", nullptr,
-                                       nullptr)) {
-            appendError(FS(_F("Could not encode the background image \"{1}\".") % info.newPath->u8string()));
-            continue;
+        if (std::string png = encodeImage(info); !png.empty()) {
+            images.emplace_back(info.newPath->generic_string(), std::move(png));
         }
-        images.emplace_back(info.newPath->generic_string(), std::string(png, size));
-        g_free(png);
     }
 
     int openError = 0;
@@ -743,14 +853,19 @@ void SaveHandler::saveToZip(const fs::path& filepath, ProgressListener* listener
         return index >= 0 && zip_set_file_compression(zip, static_cast<zip_uint64_t>(index), compression, 0) == 0;
     };
 
-    // The mimetype comes first and uncompressed, so that file type detection finds it at a fixed offset. PDF and PNG
-    // are compressed already.
+    // The mimetype comes first and uncompressed, so that file type detection finds it at a fixed offset. PDF, PNG and
+    // recordings are compressed already.
     bool ok = addEntry("mimetype", mimetype, ZIP_CM_STORE) &&
               addEntry("META-INF/version", versionInfo, ZIP_CM_DEFLATE) &&
               addEntry("content.xml", xmlOut.data, ZIP_CM_DEFLATE) &&
               (this->previewPngBytes.empty() ||
                addEntry("thumbnails/thumbnail.png", this->previewPngBytes, ZIP_CM_STORE)) &&
-              addEntry(PDF_ZIP_ENTRY, *pdfToWrite, ZIP_CM_STORE) &&
+              (!pdfToWrite || addEntry(PDF_ZIP_ENTRY, *pdfToWrite, ZIP_CM_STORE)) &&
+              std::all_of(this->audioEntries.begin(), this->audioEntries.end(),
+                          [&](const AudioEntry& e) {
+                              return addEntry(std::string(e.name.begin(), e.name.end()), e.recording->getData(),
+                                              ZIP_CM_STORE);
+                          }) &&
               std::all_of(images.begin(), images.end(),
                           [&](const auto& image) { return addEntry(image.first, image.second, ZIP_CM_STORE); });
 
@@ -761,9 +876,9 @@ void SaveHandler::saveToZip(const fs::path& filepath, ProgressListener* listener
 }
 
 void SaveHandler::saveTo(OutputStream* out, ProgressListener* listener) {
+    writeSidecars();  // First: the XML names them
     out->write("<?xml version=\"1.0\" standalone=\"no\"?>\n");
     root->writeOut(out, listener);
-    writeSidecars();
 }
 
 void SaveHandler::writeSidecars() {
@@ -775,29 +890,138 @@ void SaveHandler::writeSidecars() {
         }
         return;
     }
-    auto sidecarPath = [this](const fs::path& suffix) { return (fs::path(this->target) += ".") += suffix; };
-
     if (this->pdfStorage == PdfStorage::SIDECAR) {
         if (const auto pdf = getPrunedPdf()) {
-            const fs::path path = sidecarPath(PDF_SIDECAR_SUFFIX);
-            std::ofstream file(path, std::ios::binary);
-            file.write(pdf->data(), static_cast<std::streamsize>(pdf->size()));
-            file.close();
-            if (!file) {
-                appendError(FS(_F("Could not write background \"{1}\", {2}") % path.u8string() % g_strerror(errno)));
+            const std::string name = writeSidecar("bg", ".pdf", *pdf);
+            if (!name.empty() && this->pdfBackgroundNode) {
+                this->pdfBackgroundNode->setAttrib(xoj::xml_attrs::FILENAME_STR, name);
             }
         }
     }
 
-    for (const auto& info: backgroundImages) {
-        if (info.newPath) {
-            const auto path = sidecarPath(info.newPath.value());
-            // Are we certain that does not modify the GdkPixbuf?
-            if (!gdk_pixbuf_save(const_cast<GdkPixbuf*>(info.image.getPixbuf()), Util::toGFilename(path).c_str(), "png",
-                                 nullptr, nullptr)) {
-                appendError(FS(_F("Could not write background \"{1}\". Continuing anyway.") % path.u8string()));
+    for (auto& info: backgroundImages) {
+        if (!info.newPath) {
+            continue;
+        }
+        const std::string png = encodeImage(info);
+        if (png.empty()) {
+            continue;
+        }
+        const std::string name = writeSidecar(fs::path(info.newPath.value()).stem().string(), ".png", png);
+        if (!name.empty()) {
+            info.newPath = fs::path(name);
+            info.node->setAttrib(xoj::xml_attrs::FILENAME_STR, name);
+        }
+    }
+}
+
+auto SaveHandler::encodeImage(const ImageInfo& info) -> std::string {
+    gchar* png = nullptr;
+    gsize size = 0;
+    // Are we certain that does not modify the GdkPixbuf?
+    if (!gdk_pixbuf_save_to_buffer(const_cast<GdkPixbuf*>(info.image.getPixbuf()), &png, &size, "png", nullptr,
+                                   nullptr)) {
+        appendError(FS(_F("Could not encode the background image \"{1}\".") % info.newPath->u8string()));
+        return {};
+    }
+    std::string res(png, size);
+    g_free(png);
+    return res;
+}
+
+auto SaveHandler::writeSidecar(const std::string& stem, const std::string& extension, const std::string& data)
+        -> std::string {
+    auto nameOf = [&](int version) {
+        return stem + (version > 1 ? "_" + std::to_string(version) : std::string()) + extension;
+    };
+    auto pathOf = [&](int version) { return (fs::path(this->target) += ".") += nameOf(version); };
+
+    // An unchanged attachment keeps its file. A changed one takes the first free name: the files there belong to the
+    // notebook on disk. Replacing an attachment alternates between two names, so both are always looked at.
+    std::error_code ec;
+    int unused = 0;  // The first version without a file
+    for (int version = 1;; ++version) {
+        const fs::path path = pathOf(version);
+        if (fs::exists(fs::symlink_status(path, ec))) {
+            if (holds(path, data)) {
+                this->sidecars.push_back({stem, extension, nameOf(version)});
+                return nameOf(version);
+            }
+        } else {
+            unused = unused ? unused : version;
+            if (version >= 2) {
+                break;
             }
         }
+    }
+
+    const fs::path path = pathOf(unused);
+    std::ofstream file(path, std::ios::binary);
+    file.write(data.data(), static_cast<std::streamsize>(data.size()));
+    file.close();
+    if (!file || !Util::syncToDisk(path)) {
+        appendError(FS(_F("Could not write background \"{1}\", {2}") % path.u8string() % g_strerror(errno)));
+        fs::remove(path, ec);
+        return {};
+    }
+    this->createdSidecars.emplace_back(path);
+    this->sidecars.push_back({stem, extension, nameOf(unused)});
+    return nameOf(unused);
+}
+
+void SaveHandler::discardSidecars() {
+    std::error_code ec;
+    for (const auto& path: this->createdSidecars) {
+        fs::remove(path, ec);
+    }
+    this->createdSidecars.clear();
+    this->sidecars.clear();
+}
+
+void SaveHandler::removeSupersededSidecars() {
+    this->createdSidecars.clear();
+    if (this->sidecars.empty()) {
+        return;
+    }
+    const fs::path folder = this->target.has_parent_path() ? this->target.parent_path() : fs::path(".");
+    const std::u8string prefix = this->target.filename().u8string() + u8".";
+
+    // Is `name` the file "<stem><extension>" or "<stem>_<number><extension>"?
+    auto isVersionOf = [](std::u8string_view name, const Sidecar& sidecar) {
+        const std::u8string stem(sidecar.stem.begin(), sidecar.stem.end());
+        const std::u8string extension(sidecar.extension.begin(), sidecar.extension.end());
+        if (!name.starts_with(stem) || !name.ends_with(extension) || name.size() < stem.size() + extension.size()) {
+            return false;
+        }
+        const auto number = name.substr(stem.size(), name.size() - stem.size() - extension.size());
+        return number.empty() ||
+               (number.size() > 1 && number.front() == u8'_' &&
+                std::all_of(number.begin() + 1, number.end(), [](char8_t c) { return c >= u8'0' && c <= u8'9'; }));
+    };
+
+    std::vector<fs::path> superseded;
+    std::error_code ec;
+    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::u8string filename = it->path().filename().u8string();
+        if (!filename.starts_with(prefix)) {
+            continue;
+        }
+        const std::u8string_view name = std::u8string_view(filename).substr(prefix.size());
+        const bool inUse = std::any_of(this->sidecars.begin(), this->sidecars.end(), [&](const Sidecar& s) {
+            return name == std::u8string(s.name.begin(), s.name.end());
+        });
+        const bool old = std::any_of(this->sidecars.begin(), this->sidecars.end(),
+                                     [&](const Sidecar& s) { return isVersionOf(name, s); });
+        const bool linked = std::any_of(this->linkedImages.begin(), this->linkedImages.end(), [&](const fs::path& p) {
+            std::error_code compareError;
+            return fs::equivalent(p, it->path(), compareError);
+        });
+        if (old && !inUse && !linked) {
+            superseded.emplace_back(it->path());
+        }
+    }
+    for (const auto& path: superseded) {
+        fs::remove(path, ec);
     }
 }
 

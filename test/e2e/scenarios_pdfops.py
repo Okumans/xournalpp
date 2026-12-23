@@ -687,12 +687,14 @@ def attached_image(t: T) -> None:
     t.park_pointer()
     check_rendered(t, [MAGENTA], "the fixture")
     sidecar = Path(str(path) + ".bg_1.png")
-    sidecar_before = sidecar.stat().st_mtime_ns
     dirty(t)
     t.check(t.save(), "saved")
-    t.check(sidecar.exists() and sidecar.stat().st_mtime_ns != sidecar_before, "the attached image is written again")
     bg = t.doc().pages[0]["bg"]
     t.check(bg.get("type") == "pixmap" and bg.get("domain") == "attach", "saved as attached", str(bg))
+    # The fixture's PNG comes from another encoder: the new bytes get a name of their own, then the old file goes
+    written = Path(f"{path}.{bg.get('filename')}")
+    t.check(written != sidecar and written.exists() and not sidecar.exists(),
+            "the attached image is written again, without overwriting", str(sorted(p.name for p in t.work.iterdir())))
     reopen(t, path)
     check_rendered(t, [MAGENTA], "reopened")
 
@@ -787,7 +789,7 @@ def packaged(t: T) -> None:
         else:
             dirty(t)
             t.check(t.save(), f"{name}: saved")
-            image = Path(str(path) + ".bg_1.png")
+            image = Path(f"{path}.{t.doc().pages[0]['bg'].get('filename')}")
             t.check(image.exists(), f"{name}: the image is saved next to the document",
                     str(sorted(p.name for p in folder.iterdir())))
         if kind == "pdfBackground" and extra:

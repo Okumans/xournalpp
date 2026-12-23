@@ -186,8 +186,7 @@ auto flattenToElements(const Shape& shape) -> std::vector<ElementPtr> {
 
     if (!result.empty()) {
         auto* first = dynamic_cast<Stroke*>(result.front().get());
-        first->setTimestamp(shape.getTimestamp());
-        first->setAudioFilename(shape.getAudioFilename());
+        static_cast<AudioContent&>(*first) = shape;  // The recording and the position in it
     }
 
     if (hasLabel) {

@@ -181,12 +181,7 @@ protected:
 #ifdef ENABLE_AUDIO
         size_t ts = s->getTimestamp();
 
-        if (auto fn = s->getAudioFilename(); !fn.empty()) {
-            if (!fn.has_parent_path() || fs::weakly_canonical(fn.parent_path()) == "/") {
-                auto const& path = view->settings->getAudioFolder();
-                // Assume path exists
-                fn = path / fn;
-            }
+        if (auto fn = s->getPlaybackFile(view->settings->getAudioFolder()); !fn.empty()) {
             auto* audioController = view->getXournal()->getControl()->getAudioController();
             if (!audioController) {
                 g_warning("Audio has been disabled");

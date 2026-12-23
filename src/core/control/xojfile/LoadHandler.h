@@ -33,6 +33,7 @@
 
 #include "filesystem.h"  // for path
 
+class AudioAttachment;
 class AudioElement;
 class Image;
 class Layer;
@@ -207,7 +208,7 @@ private:
     bool isGzFile;
 
     std::vector<PageRef> pages;
-    std::unordered_map<fs::path, fs::path> audioFiles;
+    std::unordered_map<fs::path, std::shared_ptr<const AudioAttachment>> audioFiles;
 
     PageRef page;
     std::unique_ptr<Layer> layer;

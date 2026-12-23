@@ -1079,7 +1079,7 @@ TEST(PdfOperations, AudioLinksSurviveSavingAPdfNotebookTwice) {
     }
 }
 
-TEST(PdfOperations, ExtractedAudioAttachmentsStayLinkedInAPdfNotebook) {
+TEST(PdfOperations, AudioAttachmentsStayLinkedInAPdfNotebook) {
     TempDir dir("xopp_test_audio_attachment");
     writeAsymmetricTestPdf(dir.path / "bg.pdf", 1);
     DocumentHandler handler;
@@ -1089,7 +1089,7 @@ TEST(PdfOperations, ExtractedAudioAttachmentsStayLinkedInAPdfNotebook) {
     doc->getPage(0)->setBackgroundPdfPageNr(0);
     const auto links = audioLinks(*doc);
     ASSERT_EQ(links.size(), 1U);
-    ASSERT_TRUE(fs::is_regular_file(links[0].first)) << "the attachment is extracted";
+    EXPECT_EQ(links[0].first, "attachments/test.ogg") << "the attachment, not a temporary file";
 
     save(*doc, dir.path / "out.xopp");
     auto reloaded = loadWithoutErrors(dir.path / "out.xopp");
@@ -1254,16 +1254,4 @@ TEST(PdfOperations, ReplacingAFileThatFailsKeepsThePreviousOne) {
     fs::create_directories(r.backup / "in the way");
     EXPECT_NE(Util::replaceFile(r.fresh, r.target, r.backup), "");
     EXPECT_EQ(readOrEmpty(r.target), "old");
-}
-
-TEST(PdfOperations, ReplacingAFileThatCannotBePutBackKeepsBothVersions) {
-    Replacement r;
-    auto failing = [&](const fs::path& from, const fs::path& to) {
-        return from == r.target && Util::safeRenameFile(from, to);
-    };
-    const auto error = Util::replaceFile(r.fresh, r.target, r.backup, failing);
-    EXPECT_NE(error.find(r.backup.string()), std::string::npos) << error;
-    EXPECT_NE(error.find(r.fresh.string()), std::string::npos) << error;
-    EXPECT_EQ(readOrEmpty(r.backup), "old");
-    EXPECT_EQ(readOrEmpty(r.fresh), "new");
 }

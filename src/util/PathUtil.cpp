@@ -1,16 +1,19 @@
 #include "util/PathUtil.h"
 
 #include <algorithm>
+#include <cerrno>       // for errno
 #include <cstdlib>      // for system
 #include <fstream>      // for ifstream, char_traits, basic_ist...
 #include <iterator>     // for begin
 #include <sstream>      // for stringstream
 #include <stdexcept>    // for runtime_error
 #include <string_view>  // for basic_string_view, operator""sv
+#include <tuple>        // for ignore
 #include <type_traits>  // for remove_reference<>::type
 #include <utility>      // for move
 #include <variant>
 
+#include <fcntl.h>        // for O_RDONLY
 #include <glib.h>         // for gchar, g_free, g_filename_to_uri
 #include <glib/gstdio.h>  // for g_close
 
@@ -555,6 +558,9 @@ bool Util::safeRenameFile(fs::path const& from, fs::path const& to) {
 
     const fs::path stagingPath = GFilename(stagingBuf.c_str()).toPath().value_or(fs::path(stagingBuf));
     fs::copy_file(from, stagingPath, fs::copy_options::overwrite_existing, ec);
+    if (!ec && !Util::syncToDisk(stagingPath)) {
+        ec = std::make_error_code(std::errc::io_error);
+    }
     if (ec) {
         g_warning("Failed to copy %s to staging file %s: %s", char_cast(from.u8string().c_str()),
                   char_cast(stagingPath.u8string().c_str()), ec.message().c_str());
@@ -577,29 +583,100 @@ bool Util::safeRenameFile(fs::path const& from, fs::path const& to) {
     return true;
 }
 
+bool Util::syncToDisk(fs::path const& path) {
+#ifdef _WIN32
+    constexpr int flags = O_RDWR | O_BINARY;  // _commit() needs write access
+#else
+    constexpr int flags = O_RDONLY;
+#endif
+    const int fd = g_open(GFilename(path).c_str(), flags, 0);
+    if (fd == -1) {
+        return true;  // Nothing to flush through: e.g. a folder on Windows
+    }
+    // Only a failure to store the data counts: some file systems cannot sync at all
+    bool stored = true;
+    if (g_fsync(fd) != 0) {
+        stored = errno != EIO && errno != ENOSPC;
+#ifdef EDQUOT
+        stored = stored && errno != EDQUOT;
+#endif
+    }
+    g_close(fd, nullptr);
+    return stored;
+}
+
+namespace {
+/// The file a chain of symbolic links leads to (which need not exist), or `path` itself
+fs::path followLinks(fs::path path) {
+    std::error_code ec;
+    for (int depth = 0; depth < 40 && fs::is_symlink(path, ec); ++depth) {
+        const fs::path link = fs::read_symlink(path, ec);
+        if (ec) {
+            break;
+        }
+        path = link.is_absolute() ? link : path.parent_path() / link;
+    }
+    return path;
+}
+
+/// A second name for the content of `file`, or a copy where the file system has no hard links
+bool makeBackup(fs::path const& file, fs::path const& backup) {
+    std::error_code ec;
+    if (fs::is_directory(backup, ec)) {
+        return false;
+    }
+    fs::remove(backup, ec);
+    fs::create_hard_link(file, backup, ec);
+    if (!ec) {
+        return true;
+    }
+    if (fs::copy_file(file, backup, fs::copy_options::overwrite_existing, ec) && Util::syncToDisk(backup)) {
+        return true;
+    }
+    fs::remove(backup, ec);
+    return false;
+}
+}  // namespace
+
 auto Util::replaceFile(fs::path const& replacement, fs::path const& target, fs::path const& backup,
                        const std::function<bool(fs::path const&, fs::path const&)>& rename) -> std::string {
     std::error_code ec;
-    const bool setAside = !backup.empty() && fs::exists(target, ec);
-    if (setAside && !rename(target, backup)) {
+    // A symbolic link stays one: the file it leads to is replaced
+    const fs::path file = followLinks(target);
+    const bool exists = fs::exists(file, ec);
+    const bool keepBackup = exists && !backup.empty();
+    if (keepBackup && !makeBackup(file, backup)) {
         fs::remove(replacement, ec);
         return FS(_F("Could not back up \"{1}\" as \"{2}\". The file is unchanged.") % target.u8string() %
                   backup.u8string());
     }
 
-    if (!rename(replacement, target)) {
-        if (setAside && !rename(backup, target)) {
-            return FS(_F("Could not write \"{1}\", nor put the previous file back. The previous version is in "
-                         "\"{2}\", the new one in \"{3}\".") %
-                      target.u8string() % backup.u8string() % replacement.u8string());
+    const auto removeBackup = [&]() {
+        std::error_code removeError;
+        if (keepBackup && !fs::remove(backup, removeError)) {
+            g_warning("Could not delete backup %s: %s", char_cast(backup.u8string().c_str()),
+                      removeError.message().c_str());
         }
+    };
+
+    // The content must be on disk before the name leads to it
+    const bool stored = syncToDisk(replacement);
+#ifndef _WIN32
+    // On Windows, the only permission is "read only", which would make the rename below fail
+    if (exists) {
+        fs::permissions(replacement, fs::status(file, ec).permissions(), ec);
+    }
+#endif
+    // Renaming over the file is atomic: the name leads to the old content or to the new one, never to nothing
+    if (!stored || !rename(replacement, file)) {
         fs::remove(replacement, ec);
+        removeBackup();
         return FS(_F("Could not write \"{1}\".") % target.u8string());
     }
+    // The new content is in place already: failing to flush the folder is no error
+    std::ignore = syncToDisk(file.has_parent_path() ? file.parent_path() : fs::path("."));
 
-    if (setAside && !fs::remove(backup, ec)) {
-        g_warning("Could not delete backup %s: %s", char_cast(backup.u8string().c_str()), ec.message().c_str());
-    }
+    removeBackup();
     return {};
 }
 

@@ -11,10 +11,12 @@
 
 #pragma once
 
-#include <cstdint>  // for uint64_t
-#include <memory>   // for unique_ptr, shared_ptr
+#include <cstdint>     // for uint64_t
+#include <functional>  // for function
+#include <memory>      // for unique_ptr, shared_ptr
 #include <optional>
 #include <string>         // for string
+#include <unordered_map>  // for unordered_map
 #include <unordered_set>  // for unordered_set
 #include <vector>         // for vector
 
@@ -23,12 +25,14 @@
 #include "model/PageRef.h"          // for PageRef
 #include "model/ShapeTypes.h"       // for ShapeId
 #include "util/Color.h"             // for Color
+#include "util/PathUtil.h"          // for safeRenameFile
 
 #include "filesystem.h"  // for path
 
 class XmlPointNode;
 class XmlImageNode;
 class ProgressListener;
+class AudioAttachment;
 class AudioContent;
 class Document;
 class Image;
@@ -48,10 +52,19 @@ public:
     void prepareSave(const Document* doc, const fs::path& target);
     /**
      * Writes the file to the given path. Does not access the Document instance
-     * The attachments stored next to the file are named after the target given to prepareSave(): the caller may write
-     * elsewhere and move the file there afterwards.
+     * The attachments stored next to the file are named after the target given to prepareSave(). No existing file next
+     * to it is overwritten: a changed attachment gets another name. To replace a saved notebook, use saveAndReplace().
      */
     void saveTo(const fs::path& filepath, ProgressListener* listener = nullptr);
+    /**
+     * Saves to `temp` and renames that over the target given to prepareSave(), so that the notebook and its attachments
+     * change together: after a failure at any step, both are as before.
+     * See Util::replaceFile() for `backup` and `rename`.
+     * @return An empty string on success, else the error message.
+     */
+    std::string saveAndReplace(
+            const fs::path& temp, const fs::path& backup, ProgressListener* listener = nullptr,
+            const std::function<bool(const fs::path&, const fs::path&)>& rename = Util::safeRenameFile);
     /**
      * Writes the XML to the given stream. Does not access the Document instance with the following exception:
      * attached background images (and PDF) are written to disk. This is safe as long as we do not modify the background
@@ -78,6 +91,12 @@ protected:
         SIDECAR     ///< Next to the file, for the formats that have no container
     };
 
+    struct ImageInfo {
+        BackgroundImage image;  ///< This is a wrapped shared pointer
+        std::optional<fs::path> newPath;
+        int newId;
+        XmlNode* node = nullptr;  ///< The <background> naming the attachment
+    };
     static std::string getColorStr(Color c, unsigned char alpha = 0xff);
 
     virtual void visitPage(XmlNode* root, ConstPageRef p, const Document* doc, int id, const fs::path& target);
@@ -111,20 +130,49 @@ protected:
     /// Ids referenced by linear shapes' start/end bindings on this layer (only referenced <text> emit id=)
     std::unordered_set<ShapeId> referencedTargets;
 
-    struct ImageInfo {
-        BackgroundImage image;  ///< This is a wrapped shared pointer
-        std::optional<fs::path> newPath;
-        int newId;
-    };
     std::vector<ImageInfo> backgroundImages{};
 
     PdfStorage pdfStorage = PdfStorage::NONE;
+    /// The file is a ZIP holding its attachments (a PDF, recordings), not gzipped XML with files next to it
+    bool zipContainer = false;
     /// The PDF bytes to write: only the referenced pages. Empty (with errorMessage set) upon failure.
     auto getPrunedPdf() -> std::shared_ptr<const std::string>;
-    /// Writes the attached images, and the PDF for PdfStorage::SIDECAR, next to the target
+    /// Writes the attached images, and the PDF for PdfStorage::SIDECAR, next to the target, and names them in the XML
     void writeSidecars();
+    /**
+     * Makes a file next to the target hold `data`, without touching one that holds something else: "<target>.bg_1.png",
+     * or "<target>.bg_1_2.png" and so on.
+     * @return The name after "<target>.", as written in the XML; empty upon failure
+     */
+    std::string writeSidecar(const std::string& stem, const std::string& extension, const std::string& data);
+    /// Removes the files writeSidecars() made: the notebook naming them was not written
+    void discardSidecars();
+    /// Removes the earlier versions of the attachments: only once the notebook naming the new ones is in place
+    void removeSupersededSidecars();
+    /// Names the recordings stored in the document as entries of the .xopp, and lists them in the XML
+    void packAudioAttachments(const Document* doc);
     void saveToZip(const fs::path& filepath, ProgressListener* listener);
+    /// The image as PNG; empty upon failure
+    std::string encodeImage(const ImageInfo& info);
     void appendError(const std::string& msg);
+
+    struct Sidecar {
+        std::string stem;
+        std::string extension;
+        std::string name;  ///< The one in use
+    };
+    std::vector<Sidecar> sidecars;
+    std::vector<fs::path> createdSidecars;
+    /// Images the document links: never removed, even if named like an attachment
+    std::vector<fs::path> linkedImages;
+    XmlNode* pdfBackgroundNode = nullptr;
+
+    struct AudioEntry {
+        std::u8string name;
+        std::shared_ptr<const AudioAttachment> recording;
+    };
+    std::vector<AudioEntry> audioEntries;
+    std::unordered_map<const AudioAttachment*, std::u8string> audioEntryNames;
 
     fs::path target;
     std::string previewPngBytes;
