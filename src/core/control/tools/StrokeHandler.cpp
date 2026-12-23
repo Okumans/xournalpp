@@ -322,7 +322,8 @@ void StrokeHandler::strokeRecognizerDetected(std::unique_ptr<Stroke> recognized,
     }
 
     // The pen's rectangles, circles and lines become live shapes; the highlighter keeps strokes
-    if (const auto kind = control->getToolHandler()->activeCanvasTool().strokeTool(); kind && *kind == StrokeTool::PEN) {
+    if (const auto kind = control->getToolHandler()->activeCanvasTool().strokeTool();
+        kind && *kind == StrokeTool::PEN) {
         if (auto shape = xoj::shape::fromRecognizedStroke(shapeRecognizer->lastKind(), *recognized)) {
             insertRecognizedShape(std::move(shape), layer);
             return;
@@ -389,8 +390,8 @@ void StrokeHandler::onButtonPressEvent(const PositionInputData& pos, double zoom
     this->shiftClickCandidate =
             pos.isShiftDown() && straightLineConstraint->endpoint &&
             straightLineConstraint->endpointLayer == page->getSelectedLayer() &&
-            straightLineConstraint->endpointTool == handler->getToolType() &&
-            inkKind && *inkKind != StrokeTool::ERASER &&
+            straightLineConstraint->endpointTool == handler->getToolType() && inkKind &&
+            *inkKind != StrokeTool::ERASER &&
             std::find(elements.begin(), elements.end(), straightLineConstraint->endpointStroke) != elements.end();
     if (shiftClickCandidate) {
         connectFrom = *straightLineConstraint->endpoint;

@@ -1,9 +1,9 @@
 #include "PlayObjectGesture.h"
 
-#include "control/Control.h"  // for Control
-#include "model/Document.h"  // for Document
+#include "control/Control.h"               // for Control
 #include "gui/PageViewFindObjectHelper.h"  // for PlayObject
 #include "gui/inputdevices/PositionInputData.h"
+#include "model/Document.h"  // for Document
 #include "util/XojMsgBox.h"  // for XojMsgBox
 #include "util/i18n.h"       // for _F, FS
 

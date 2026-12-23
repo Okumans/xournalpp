@@ -4,16 +4,14 @@
 #include "control/settings/CanvasColors.h"       // for CanvasRole
 #include "control/settings/Settings.h"           // for Settings
 #include "gui/inputdevices/PositionInputData.h"  // for PositionInputData
+#include "util/Rectangle.h"                      // for Rectangle
 
 #include "ImageHandler.h"  // for ImageHandler
-
-#include "util/Rectangle.h"  // for Rectangle
 
 using namespace xoj::view;
 
 ImageSizeSelection::ImageSizeSelection(Control* control, const PageRef& page):
-        InputHandler(control, page),
-        viewPool(std::make_shared<xoj::util::DispatchPool<ImageSizeSelectionView>>()) {}
+        InputHandler(control, page), viewPool(std::make_shared<xoj::util::DispatchPool<ImageSizeSelectionView>>()) {}
 
 void ImageSizeSelection::onButtonPressEvent(const PositionInputData& pos, double zoom) {
     this->startX = this->endX = pos.x / zoom;
@@ -33,8 +31,8 @@ void ImageSizeSelection::onButtonReleaseEvent(const PositionInputData&, double) 
 }
 
 std::unique_ptr<xoj::view::OverlayView> ImageSizeSelection::createView(xoj::view::Repaintable* parent) const {
-    return std::make_unique<ImageSizeSelectionView>(
-            this, parent, control->getSettings()->getCanvasColor(CanvasRole::Selection));
+    return std::make_unique<ImageSizeSelectionView>(this, parent,
+                                                    control->getSettings()->getCanvasColor(CanvasRole::Selection));
 }
 
 void ImageSizeSelection::updatePosition(double x, double y) {

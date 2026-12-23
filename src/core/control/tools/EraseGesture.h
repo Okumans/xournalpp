@@ -23,7 +23,8 @@ class CanvasTool;
 class EraseGesture: public InputHandler {
 public:
     /// @param tool the eraser: nothing more is erased once another tool is active
-    EraseGesture(Control* control, const PageRef& page, LegacyRedrawable* view, const xoj::canvastool::CanvasTool& tool);
+    EraseGesture(Control* control, const PageRef& page, LegacyRedrawable* view,
+                 const xoj::canvastool::CanvasTool& tool);
 
     void onButtonPressEvent(const PositionInputData& pos, double zoom) override;
     bool onMotionNotifyEvent(const PositionInputData& pos, double zoom) override;

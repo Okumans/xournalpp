@@ -4,12 +4,12 @@
 #include <mutex>    // for unique_lock
 #include <utility>  // for move
 
-#include "control/Control.h"                 // for Control
-#include "control/ToolHandler.h"             // for ToolHandler
-#include "control/canvastool/CanvasTool.h"   // for CanvasTool
+#include "control/Control.h"                // for Control
+#include "control/ToolHandler.h"            // for ToolHandler
+#include "control/canvastool/CanvasTool.h"  // for CanvasTool
 #include "gui/inputdevices/PositionInputData.h"
-#include "model/Document.h"       // for Document
-#include "undo/UndoAction.h"      // for UndoAction
+#include "model/Document.h"        // for Document
+#include "undo/UndoAction.h"       // for UndoAction
 #include "undo/UndoRedoHandler.h"  // for UndoRedoHandler
 
 EraseGesture::EraseGesture(Control* control, const PageRef& page, LegacyRedrawable* view,

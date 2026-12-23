@@ -171,34 +171,106 @@ constexpr EraserType NO_ERASER = ERASER_TYPE_DEFAULT;
 constexpr ShapeToolKind RECT = ShapeToolKind::Rectangle;
 
 const std::vector<Case> CASES{
-        {"pen", TOOL_PEN, PLAIN, NO_ERASER, RECT,
-         {"stroke | pp g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g= w=0 u=0", "stroke | pp g= w=0 u=1", "stroke | pp g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g=stroke w=0 u=0"}},
-        {"highlighter", TOOL_HIGHLIGHTER, PLAIN, NO_ERASER, RECT,
-         {"stroke | ph g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g= w=0 u=0", "stroke | ph g= w=0 u=1", "stroke | ph g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g=stroke w=0 u=0"}},
-        {"penRecognizer", TOOL_PEN, DRAWING_TYPE_SHAPE_RECOGNIZER, NO_ERASER, RECT,
-         {"stroke | pS g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g= w=0 u=0", "stroke | pS g= w=0 u=1", "stroke | pS g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g=stroke w=0 u=0"}},
-        {"highlighterRecognizer", TOOL_HIGHLIGHTER, DRAWING_TYPE_SHAPE_RECOGNIZER, NO_ERASER, RECT,
-         {"stroke | ph g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g= w=0 u=0", "stroke | ph g= w=0 u=1", "stroke | ph g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g=stroke w=0 u=0"}},
-        {"penCoordinates", TOOL_PEN, DRAWING_TYPE_COORDINATE_SYSTEM, NO_ERASER, RECT,
-         {"coordinates | pp g= w=0 u=1", "coordinates | p g= w=0 u=0", "coordinates | p g= w=0 u=0", "coordinates | pp g= w=0 u=1", "coordinates | p g= w=0 u=0", "coordinates | p g= w=0 u=0", "coordinates | p g=coordinates w=0 u=0"}},
-        {"penSpline", TOOL_PEN, DRAWING_TYPE_SPLINE, NO_ERASER, RECT,
-         {"spline | p g=spline w=0 u=0", "spline | p g= w=0 u=0", "spline | p g= w=0 u=0", "spline | p g=spline w=0 u=0", "spline | p g= w=0 u=0", "spline | p g=spline w=0 u=0", "spline | p g=spline w=0 u=0"}},
-        {"eraser", TOOL_ERASER, PLAIN, ERASER_TYPE_DEFAULT, RECT,
-         {"eraser | ppp g= w=0 u=1", "eraser | ppp g= w=0 u=1", "eraser | ppp g= w=0 u=1", "eraser | ppp g= w=0 u=1", "eraser | ppp g= w=0 u=1", "eraser | p g= w=0 u=0", "eraser | p g= w=0 u=0"}},
-        {"eraserDeletes", TOOL_ERASER, PLAIN, ERASER_TYPE_DELETE_STROKE, RECT,
-         {"eraser |  g= w=0 u=1", "eraser |  g= w=0 u=1", "eraser |  g= w=0 u=1", "eraser |  g= w=0 u=1", "eraser |  g= w=0 u=1", "eraser | p g= w=0 u=0", "eraser | p g= w=0 u=0"}},
-        {"eraserWhiteout", TOOL_ERASER, PLAIN, ERASER_TYPE_WHITEOUT, RECT,
-         {"stroke | pw g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g= w=0 u=0", "stroke | pw g= w=0 u=1", "stroke | pw g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g=stroke w=0 u=0"}},
-        {"shape", TOOL_SHAPE, PLAIN, NO_ERASER, RECT,
-         {"shape | pS g= w=0 u=1", "shape | p g= w=0 u=0", "shape | p g= w=0 u=0", "shape | pS g= w=0 u=1", "shape | p g= w=0 u=0", "shape | p g= w=0 u=0", "shape | p g=shape w=0 u=0"}},
-        {"image", TOOL_IMAGE, PLAIN, NO_ERASER, RECT,
-         {"image | p g= w=1 u=0", "image | p g= w=0 u=0", "image | p g= w=0 u=0", "image | p g= w=1 u=0", "image | p g= w=1 u=0", "image | p g= w=1 u=0", "image | p g=image w=0 u=0"}},
-        {"latex", TOOL_LATEX, PLAIN, NO_ERASER, RECT,
-         {"latex | p g= w=1 u=0", "latex | p g= w=0 u=0", "latex | p g= w=0 u=0", "latex | p g= w=1 u=0", "latex | p g= w=1 u=0", "latex | p g= w=1 u=0", "latex | p g=latex w=0 u=0"}},
-        {"playObject", TOOL_PLAY_OBJECT, PLAIN, NO_ERASER, RECT,
-         {" | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0"}},
-        {"hand", TOOL_HAND, PLAIN, NO_ERASER, RECT,
-         {" | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0"}},
+        {"pen",
+         TOOL_PEN,
+         PLAIN,
+         NO_ERASER,
+         RECT,
+         {"stroke | pp g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g= w=0 u=0", "stroke | pp g= w=0 u=1",
+          "stroke | pp g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g=stroke w=0 u=0"}},
+        {"highlighter",
+         TOOL_HIGHLIGHTER,
+         PLAIN,
+         NO_ERASER,
+         RECT,
+         {"stroke | ph g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g= w=0 u=0", "stroke | ph g= w=0 u=1",
+          "stroke | ph g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g=stroke w=0 u=0"}},
+        {"penRecognizer",
+         TOOL_PEN,
+         DRAWING_TYPE_SHAPE_RECOGNIZER,
+         NO_ERASER,
+         RECT,
+         {"stroke | pS g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g= w=0 u=0", "stroke | pS g= w=0 u=1",
+          "stroke | pS g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g=stroke w=0 u=0"}},
+        {"highlighterRecognizer",
+         TOOL_HIGHLIGHTER,
+         DRAWING_TYPE_SHAPE_RECOGNIZER,
+         NO_ERASER,
+         RECT,
+         {"stroke | ph g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g= w=0 u=0", "stroke | ph g= w=0 u=1",
+          "stroke | ph g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g=stroke w=0 u=0"}},
+        {"penCoordinates",
+         TOOL_PEN,
+         DRAWING_TYPE_COORDINATE_SYSTEM,
+         NO_ERASER,
+         RECT,
+         {"coordinates | pp g= w=0 u=1", "coordinates | p g= w=0 u=0", "coordinates | p g= w=0 u=0",
+          "coordinates | pp g= w=0 u=1", "coordinates | p g= w=0 u=0", "coordinates | p g= w=0 u=0",
+          "coordinates | p g=coordinates w=0 u=0"}},
+        {"penSpline",
+         TOOL_PEN,
+         DRAWING_TYPE_SPLINE,
+         NO_ERASER,
+         RECT,
+         {"spline | p g=spline w=0 u=0", "spline | p g= w=0 u=0", "spline | p g= w=0 u=0",
+          "spline | p g=spline w=0 u=0", "spline | p g= w=0 u=0", "spline | p g=spline w=0 u=0",
+          "spline | p g=spline w=0 u=0"}},
+        {"eraser",
+         TOOL_ERASER,
+         PLAIN,
+         ERASER_TYPE_DEFAULT,
+         RECT,
+         {"eraser | ppp g= w=0 u=1", "eraser | ppp g= w=0 u=1", "eraser | ppp g= w=0 u=1", "eraser | ppp g= w=0 u=1",
+          "eraser | ppp g= w=0 u=1", "eraser | p g= w=0 u=0", "eraser | p g= w=0 u=0"}},
+        {"eraserDeletes",
+         TOOL_ERASER,
+         PLAIN,
+         ERASER_TYPE_DELETE_STROKE,
+         RECT,
+         {"eraser |  g= w=0 u=1", "eraser |  g= w=0 u=1", "eraser |  g= w=0 u=1", "eraser |  g= w=0 u=1",
+          "eraser |  g= w=0 u=1", "eraser | p g= w=0 u=0", "eraser | p g= w=0 u=0"}},
+        {"eraserWhiteout",
+         TOOL_ERASER,
+         PLAIN,
+         ERASER_TYPE_WHITEOUT,
+         RECT,
+         {"stroke | pw g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g= w=0 u=0", "stroke | pw g= w=0 u=1",
+          "stroke | pw g= w=0 u=1", "stroke | p g= w=0 u=0", "stroke | p g=stroke w=0 u=0"}},
+        {"shape",
+         TOOL_SHAPE,
+         PLAIN,
+         NO_ERASER,
+         RECT,
+         {"shape | pS g= w=0 u=1", "shape | p g= w=0 u=0", "shape | p g= w=0 u=0", "shape | pS g= w=0 u=1",
+          "shape | p g= w=0 u=0", "shape | p g= w=0 u=0", "shape | p g=shape w=0 u=0"}},
+        {"image",
+         TOOL_IMAGE,
+         PLAIN,
+         NO_ERASER,
+         RECT,
+         {"image | p g= w=1 u=0", "image | p g= w=0 u=0", "image | p g= w=0 u=0", "image | p g= w=1 u=0",
+          "image | p g= w=1 u=0", "image | p g= w=1 u=0", "image | p g=image w=0 u=0"}},
+        {"latex",
+         TOOL_LATEX,
+         PLAIN,
+         NO_ERASER,
+         RECT,
+         {"latex | p g= w=1 u=0", "latex | p g= w=0 u=0", "latex | p g= w=0 u=0", "latex | p g= w=1 u=0",
+          "latex | p g= w=1 u=0", "latex | p g= w=1 u=0", "latex | p g=latex w=0 u=0"}},
+        {"playObject",
+         TOOL_PLAY_OBJECT,
+         PLAIN,
+         NO_ERASER,
+         RECT,
+         {" | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0",
+          " | p g= w=0 u=0", " | p g= w=0 u=0"}},
+        {"hand",
+         TOOL_HAND,
+         PLAIN,
+         NO_ERASER,
+         RECT,
+         {" | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0",
+          " | p g= w=0 u=0", " | p g= w=0 u=0"}},
 };
 
 TEST_F(ToolGestureCharacterizationGtk, ofEveryTool) {
@@ -248,9 +320,9 @@ TEST_F(ToolGestureCharacterizationGtk, hoverFeedback) {
     tools->setShapeKind(ShapeToolKind::Arrow);
     actual += " arrow=" + both();
     EXPECT_EQ(actual, "pen=, smart=element,element "
-              "eraser=, deleting=element,element "
-              "whiteout=, rectangle=, "
-              "line=,bind arrow=,bind");
+                      "eraser=, deleting=element,element "
+                      "whiteout=, rectangle=, "
+                      "line=,bind arrow=,bind");
     tearDown();
 }
 
@@ -315,16 +387,16 @@ TEST_F(ToolGestureCharacterizationGtk, splineOverSeveralPresses) {
                   click(400, 450);
               });
     EXPECT_EQ(actual, "open= g=spline u=0; "
-              "doublePress=p g= u=1; "
-              "escape=p g= u=1; "
-              "closed=p g= u=1; "
-              "backspace= g= u=0; "
-              "tap= g=spline u=0; "
-              "cancelledPoint= g=spline u=0; "
-              "toolChange=p g= u=1; "
-              "abandoned= g=spline u=0; "
-              "highlighterGoesOn= g=spline u=0; "
-              "buttonEraser=p g= u=1");
+                      "doublePress=p g= u=1; "
+                      "escape=p g= u=1; "
+                      "closed=p g= u=1; "
+                      "backspace= g= u=0; "
+                      "tap= g=spline u=0; "
+                      "cancelledPoint= g=spline u=0; "
+                      "toolChange=p g= u=1; "
+                      "abandoned= g=spline u=0; "
+                      "highlighterGoesOn= g=spline u=0; "
+                      "buttonEraser=p g= u=1");
 }
 
 /// Shift draws a straight line, Shift+click connects to the last one, and the recognizer makes shapes of pen strokes

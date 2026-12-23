@@ -712,9 +712,8 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
         // The tool's own gesture
     } else if (h->getToolType() == TOOL_SELECT_RECT || h->getToolType() == TOOL_SELECT_REGION ||
                h->getToolType() == TOOL_SELECT_MULTILAYER_RECT || h->getToolType() == TOOL_SELECT_MULTILAYER_REGION ||
-               h->getToolType() == TOOL_SELECT_OBJECT ||
-               h->getToolType() == TOOL_SELECT_PDF_TEXT_LINEAR || h->getToolType() == TOOL_SELECT_PDF_TEXT_RECT ||
-               h->getToolType() == TOOL_SMART_SELECT) {
+               h->getToolType() == TOOL_SELECT_OBJECT || h->getToolType() == TOOL_SELECT_PDF_TEXT_LINEAR ||
+               h->getToolType() == TOOL_SELECT_PDF_TEXT_RECT || h->getToolType() == TOOL_SMART_SELECT) {
         if (this->textEditor && this->textEditor->getLabelShape() && h->getToolType() != TOOL_SMART_SELECT &&
             isSelectToolType(h->getToolType())) {
             // A shape label opened with a select tool: a press in it places the cursor, a press elsewhere commits
@@ -1372,7 +1371,7 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
         this->inputHandler->onButtonReleaseEvent(pos, zoom);
 
         if (this->inputHandler) {  // a release can end its own gesture (a tool change from inside)
-            settleGesture();  // the spline tool finalizes its drawing by hand
+            settleGesture();       // the spline tool finalizes its drawing by hand
         }
     } else if (!this->lingeringGestures.empty()) {
         // As before: while a laser stroke fades, a release does not reach the link tool below

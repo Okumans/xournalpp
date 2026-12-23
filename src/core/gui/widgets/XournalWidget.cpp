@@ -17,9 +17,9 @@
 #include <gdk/gdk.h>   // for GdkRectangle, gdk_rectangle_intersect
 #include <graphene.h>  // for graphene_rect_t, GRAPHENE_RECT_INIT
 
-#include "control/canvastool/CanvasTool.h"  // for CanvasTool
 #include "control/Control.h"                // for Control
 #include "control/ToolHandler.h"            // for ToolHandler
+#include "control/canvastool/CanvasTool.h"  // for CanvasTool
 #include "control/settings/Settings.h"      // for Settings
 #include "control/tools/EditSelection.h"    // for EditSelection
 #include "gui/Layout.h"                     // for Layout
