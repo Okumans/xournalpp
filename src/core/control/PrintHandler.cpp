@@ -26,7 +26,7 @@
 #include "pdf/base/XojPdfDocument.h"  // for XojPdfDocument
 #include "pdf/base/XojPdfPage.h"      // for XojPdfPageSPtr, XojPdfPage
 #include "util/Assert.h"              // for xoj_assert
-#include "util/PathUtil.h"            // for getConfigFile, ensureFolderExists, safeRenameFile
+#include "util/PathUtil.h"            // for getConfigFile, ensureFolderExists, replaceFile
 #include "util/StringUtils.h"         // for char_cast
 #include "util/Util.h"                // for execInUiThread, getPid
 #include "util/XojMsgBox.h"           // for XojMsgBox
@@ -124,16 +124,9 @@ bool PrintHandler::savePrintSettingsAtomically(GtkPrintSettings* settings, const
         return false;
     }
 
-    try {
-        if (!Util::safeRenameFile(tmpPath, targetPath)) {
-            std::error_code ec;
-            fs::remove(tmpPath, ec);
-            return false;
-        }
-    } catch (const fs::filesystem_error& e) {
-        g_warning("Renaming temporary print settings file failed: %s", e.what());
-        std::error_code ec;
-        fs::remove(tmpPath, ec);
+    // Keeps a symbolic link and syncs; removes tmpPath upon failure
+    if (const auto failure = Util::replaceFile(tmpPath, targetPath, {}); !failure.empty()) {
+        g_warning("Saving print settings failed: %s", failure.c_str());
         return false;
     }
 

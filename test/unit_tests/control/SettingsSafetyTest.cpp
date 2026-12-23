@@ -17,10 +17,12 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "control/PrintHandler.h"
 #include "control/settings/ButtonConfig.h"
 #include "control/settings/Settings.h"
 #include "model/Font.h"
 #include "util/StringUtils.h"
+#include "util/raii/GObjectSPtr.h"
 
 #include "SaveTestUtils.h"
 #include "filesystem.h"
@@ -273,3 +275,34 @@ TEST(SettingsSafety, aDeviceNameThatIsNotUtf8LeavesAReadableFile) {
     EXPECT_EQ(loaded.getDisplayDpi(), 123);
 }
 
+TEST(SettingsSafety, aSymbolicLinkStaysOne) {
+    TempDir dir("xopp_settings_link");
+    const fs::path real = dir.path / "dotfiles" / "settings.xml";
+    const fs::path link = dir.path / "settings.xml";
+    fs::create_directories(real.parent_path());
+    Settings(real).save();
+    fs::create_symlink(fs::path("dotfiles") / "settings.xml", link);
+
+    Settings settings(link);
+    ASSERT_TRUE(settings.load());
+    settings.setDisplayDpi(123);
+    settings.save();
+
+    EXPECT_TRUE(fs::is_symlink(link));
+    EXPECT_NE(readFile(real).find("name=\"displayDpi\" value=\"123\""), std::string::npos);
+}
+
+TEST(SettingsSafety, aSymbolicLinkToThePrintSettingsStaysOne) {
+    TempDir dir("xopp_print_settings_link");
+    const fs::path real = dir.path / "real.ini";
+    const fs::path link = dir.path / "print-config.ini";
+    writeFile(real, "");
+    fs::create_symlink(real, link);
+
+    xoj::util::GObjectSPtr<GtkPrintSettings> settings(gtk_print_settings_new(), xoj::util::adopt);
+    gtk_print_settings_set(settings.get(), "xopp-test-key", "value");
+    ASSERT_TRUE(PrintHandler::savePrintSettingsAtomically(settings.get(), link));
+
+    EXPECT_TRUE(fs::is_symlink(link));
+    EXPECT_NE(readFile(real).find("xopp-test-key"), std::string::npos);
+}

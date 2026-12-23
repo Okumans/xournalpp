@@ -1519,16 +1519,9 @@ void Settings::save() {
         return;
     }
 
-    try {
-        if (!Util::safeRenameFile(tmpPath, savePath)) {
-            std::error_code ec;
-            fs::remove(tmpPath, ec);
-            return;
-        }
-    } catch (const fs::filesystem_error& e) {
-        g_warning("Settings::save: Renaming temporary settings file failed: %s", e.what());
-        std::error_code ec;
-        fs::remove(tmpPath, ec);
+    // Keeps a symbolic link and syncs; removes tmpPath upon failure
+    if (const auto error = Util::replaceFile(tmpPath, savePath, {}); !error.empty()) {
+        g_warning("Settings::save: %s", error.c_str());
         return;
     }
 
