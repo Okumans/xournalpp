@@ -109,6 +109,25 @@ void ToolHandler::selectTool(ToolType type) {
     this->activeTool = this->toolbarSelectedTool;
 }
 
+bool ToolHandler::selectTool(std::string_view id) {
+    const auto* canvasTool = this->canvasTools.find(id);
+    if (!canvasTool) {
+        return false;
+    }
+    if (const ToolType type = canvasTool->spec().type; type != TOOL_NONE) {
+        selectTool(type);
+        return true;
+    }
+    auto it = std::find_if(this->addedTools.begin(), this->addedTools.end(),
+                           [canvasTool](const auto& t) { return &t->getCanvasTool() == canvasTool; });
+    if (it == this->addedTools.end()) {
+        it = this->addedTools.insert(it, std::make_unique<Tool>(*canvasTool));
+    }
+    this->toolbarSelectedTool = it->get();
+    this->activeTool = this->toolbarSelectedTool;
+    return true;
+}
+
 void ToolHandler::fireToolChanged() const {
     for (auto&& listener: this->toolChangeListeners) {
         listener(this->activeTool->type);

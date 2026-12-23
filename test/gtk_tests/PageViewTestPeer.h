@@ -92,5 +92,8 @@ struct PageViewTestPeer {
         return out;
     }
     /// Whether the last press may follow a PDF link on release
+    /// The overlays are painted only over a rendered page
+    static bool isRendered(XojPageView* v) { return v->buffer.isInitialized(); }
+
     static bool linkPressed(XojPageView* v) { return v->pdfLinkPress.has_value(); }
 };

@@ -30,6 +30,8 @@
 #include "control/Tool.h"                           // for Tool
 #include "control/ToolHandler.h"                    // for Tool...
 #include "control/actions/ActionDatabase.h"         // for Acti...
+#include "control/canvastool/CanvasTool.h"          // for CanvasTool
+#include "control/canvastool/CanvasToolRegistry.h"  // for CanvasToolRegistry
 #include "control/exportformat/ExportFormat.h"      // for ExportFormat
 #include "control/jobs/AutosaveJob.h"               // for Auto...
 #include "control/jobs/BaseExportJob.h"             // for Base...
@@ -1481,6 +1483,30 @@ void Control::undoRedoPageChanged(PageRef page) {
 }
 
 void Control::selectTool(ToolType type) {
+    prepareToolChange(isSelectToolType(type));
+    toolHandler->selectTool(type);
+    toolHandler->fireToolChanged();
+}
+
+bool Control::selectTool(std::string_view id) {
+    const auto* tool = toolHandler->getToolRegistry().find(id);
+    if (!tool) {
+        return false;
+    }
+    if (const ToolType type = tool->spec().type; type != TOOL_NONE) {
+        selectTool(type);
+        return true;
+    }
+    if (tool->spec().requiresClearedSelection) {
+        clearSelection();
+    }
+    prepareToolChange(tool->spec().isSelect);
+    toolHandler->selectTool(id);
+    toolHandler->fireToolChanged();
+    return true;
+}
+
+void Control::prepareToolChange(bool toSelectTool) {
     // Picking any tool commits an open shape label: the label editor belongs to the select tool that opened it, and
     // its text element is a copy that dies with the editor (it is never a text box of the layer)
     if (win) {
@@ -1491,7 +1517,7 @@ void Control::selectTool(ToolType type) {
 
     // keep text-selection when switching from text to seletion tool
     auto oldTool = getToolHandler()->getActiveTool();
-    if (oldTool && win && isSelectToolType(type) && oldTool->getToolType() == ToolType::TOOL_TEXT &&
+    if (oldTool && win && toSelectTool && oldTool->getToolType() == ToolType::TOOL_TEXT &&
         this->win->getXournal()->getTextEditor() && !(this->win->getXournal()->getTextEditor()->bufferEmpty()) &&
         this->win->getXournal()->getTextEditor()->getLabelShape() == nullptr) {
         auto xournal = this->win->getXournal();
@@ -1524,9 +1550,6 @@ void Control::selectTool(ToolType type) {
     if (win && win->getXournal()) {
         win->getXournal()->cancelActiveToolInput();
     }
-
-    toolHandler->selectTool(type);
-    toolHandler->fireToolChanged();
 }
 
 void Control::selectShapeTool(ShapeToolKind kind) {
