@@ -191,6 +191,7 @@ protected:
         if (control) {
             control->getScheduler()->stop();
             runMainLoop(30);
+            closeOtherWindows();
         }
         window.reset();
         runMainLoop(30);
@@ -200,6 +201,23 @@ protected:
         }
         std::error_code ec;
         fs::remove_all(dir, ec);
+    }
+
+    /// Closes what a test left open, so that it does not show up in the tests that follow. GTK's file chooser opens a
+    /// message of its own when it is cancelled while it still lists the folder.
+    void closeOtherWindows() {
+        std::vector<GtkWindow*> others;
+        GList* list = gtk_window_list_toplevels();
+        for (GList* l = list; l; l = l->next) {
+            if (l->data != control->getGtkWindow() && gtk_widget_get_mapped(GTK_WIDGET(l->data))) {
+                others.push_back(GTK_WINDOW(l->data));
+            }
+        }
+        g_list_free(list);
+        for (GtkWindow* other: others) {
+            gtk_window_destroy(other);
+        }
+        runMainLoop(30);
     }
 
     /// What the dialog hands over for a row of the format list; `setup` changes the settings first
