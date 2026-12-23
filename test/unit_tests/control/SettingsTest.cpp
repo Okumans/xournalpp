@@ -12,11 +12,14 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
 #include "control/settings/ButtonConfig.h"
 #include "control/settings/Settings.h"
+#include "util/Color.h"
 
 TEST(SettingsTest, testLoadDoesNotThrowForNonExistingFilePath) {
     Settings settings{"non-existing-file-path"};
@@ -186,4 +189,123 @@ TEST(SettingsTest, removedFloatingToolboxButtonActionLoadsAsNoAction) {
     EXPECT_EQ(content.find("showFloatingToolbox"), std::string::npos);
     EXPECT_EQ(content.find("doActionOnStrokeFiltered"), std::string::npos);
     fs::remove_all(folder);
+}
+
+namespace {
+const Color CANVAS_DEFAULT(0xffebebedU);
+const Color OLD_CANVAS(0xffdcdad5U);
+/// The old default as the settings file holds it, and as versions before the alpha channel wrote it
+constexpr const char* OLD_SAVED = "4292664021";
+constexpr const char* OLD_SAVED_NO_ALPHA = "14473941";
+
+using Properties = std::vector<std::pair<std::string, std::string>>;
+
+/// A settings file with just these properties, in this order. Removed at the end of the test.
+struct SettingsFile {
+    explicit SettingsFile(const Properties& properties):
+            path(fs::temp_directory_path() /
+                 (std::string("xopp-settings-") + ::testing::UnitTest::GetInstance()->current_test_info()->name() +
+                  ".xml")) {
+        std::ofstream out(path);
+        out << "<?xml version=\"1.0\"?>\n<settings>\n";
+        for (const auto& [name, value]: properties) {
+            out << "  <property name=\"" << name << "\" value=\"" << value << "\"/>\n";
+        }
+        out << "</settings>\n";
+    }
+    ~SettingsFile() { fs::remove(path); }
+
+    std::string text() const {
+        std::ifstream in(path);
+        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    }
+
+    fs::path path;
+};
+
+Color loadedBackground(const Properties& properties) {
+    SettingsFile file(properties);
+    Settings settings(file.path);
+    EXPECT_TRUE(settings.load());
+    return settings.getBackgroundColor();
+}
+
+void saveNow(Settings& settings) {
+    settings.transactionStart();
+    settings.transactionEnd();
+}
+}  // namespace
+
+TEST(SettingsTest, newInstallHasTheNewCanvasColorAndBlueFrame) {
+    SettingsFile file({});
+    fs::remove(file.path);
+    Settings settings(file.path);
+    settings.load();
+    EXPECT_EQ(settings.getBackgroundColor(), CANVAS_DEFAULT);
+    EXPECT_EQ(settings.getCanvasColor(CanvasRole::PageBorder), Color(0xff3584e4U));
+    EXPECT_NE(file.text().find("name=\"settingsRevision\" value=\"1\""), std::string::npos);
+}
+
+TEST(SettingsTest, savedOldCanvasDefaultIsReplaced) {
+    for (const char* saved: {OLD_SAVED, OLD_SAVED_NO_ALPHA}) {
+        EXPECT_EQ(loadedBackground({{"backgroundColor", saved}}), CANVAS_DEFAULT) << saved;
+        EXPECT_EQ(loadedBackground({{"themePresetName", ""}, {"backgroundColor", saved}}), CANVAS_DEFAULT) << saved;
+        EXPECT_EQ(loadedBackground({{"themePresetName", "light"}, {"backgroundColor", saved}}), CANVAS_DEFAULT);
+        EXPECT_EQ(loadedBackground({{"backgroundColor", saved}, {"themePresetName", "light"}}), CANVAS_DEFAULT);
+    }
+}
+
+TEST(SettingsTest, oldCanvasColorOfAnotherPresetIsKeptWhateverTheOrder) {
+    for (const char* preset: {"dark", "My grey"}) {
+        EXPECT_EQ(loadedBackground({{"themePresetName", preset}, {"backgroundColor", OLD_SAVED}}), OLD_CANVAS);
+        EXPECT_EQ(loadedBackground({{"backgroundColor", OLD_SAVED}, {"themePresetName", preset}}), OLD_CANVAS);
+    }
+}
+
+TEST(SettingsTest, anotherSavedCanvasColorIsKept) {
+    EXPECT_EQ(loadedBackground({{"backgroundColor", "4292664022"}}), Color(0xffdcdad6U));
+}
+
+TEST(SettingsTest, currentRevisionIsNotUpgradedAgain) {
+    EXPECT_EQ(loadedBackground({{"backgroundColor", OLD_SAVED}, {"settingsRevision", "1"}}), OLD_CANVAS);
+    EXPECT_EQ(loadedBackground({{"settingsRevision", "1"}, {"backgroundColor", OLD_SAVED}}), OLD_CANVAS);
+}
+
+TEST(SettingsTest, fileWithoutCanvasColorGetsTheNewDefault) {
+    EXPECT_EQ(loadedBackground({{"themePresetName", "light"}}), CANVAS_DEFAULT);
+}
+
+TEST(SettingsTest, savedRedFrameIsKept) {
+    SettingsFile file({{"selectionBorderColor", "4294901760"}});
+    Settings settings(file.path);
+    settings.load();
+    EXPECT_EQ(settings.getCanvasColor(CanvasRole::PageBorder), Colors::red);
+}
+
+TEST(SettingsTest, upgradeThatWasNotSavedRunsAgain) {
+    SettingsFile file({{"backgroundColor", OLD_SAVED}});
+    for (int run = 0; run < 2; ++run) {
+        Settings settings(file.path);
+        settings.load();
+        EXPECT_EQ(settings.getBackgroundColor(), CANVAS_DEFAULT) << run;
+    }
+}
+
+TEST(SettingsTest, oldGreyChosenAfterTheUpgradeStays) {
+    SettingsFile file({{"backgroundColor", OLD_SAVED}});
+    {
+        Settings settings(file.path);
+        settings.load();
+        saveNow(settings);
+    }
+    {
+        Settings settings(file.path);
+        settings.load();
+        EXPECT_EQ(settings.getBackgroundColor(), CANVAS_DEFAULT);
+        settings.setBackgroundColor(OLD_CANVAS);
+        saveNow(settings);
+    }
+    Settings settings(file.path);
+    settings.load();
+    EXPECT_EQ(settings.getBackgroundColor(), OLD_CANVAS);
 }

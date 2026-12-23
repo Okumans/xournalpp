@@ -125,6 +125,12 @@ private:
     void loadDefault();
     void parseItem(xmlDocPtr doc, xmlNodePtr cur);
 
+    /// How many one-time changes to saved values this version knows (see upgradeSavedValues())
+    static constexpr unsigned int SETTINGS_REVISION = 1;
+    /// Runs, after the whole file is read, the changes its revision has not seen yet
+    void upgradeSavedValues();
+    void replaceOldDefaultCanvasColor();
+
     static xmlNodePtr savePropertyDouble(const gchar* key, double value, xmlNodePtr parent);
     static xmlNodePtr saveProperty(const gchar* key, int value, xmlNodePtr parent);
     static xmlNodePtr savePropertyUnsigned(const gchar* key, unsigned int value, xmlNodePtr parent);
@@ -1024,6 +1030,9 @@ private:
      * The color for Xournal page background
      */
     Color backgroundColor{};
+
+    /// Revision of the saved values; a file from before there were revisions is 0
+    unsigned int settingsRevision = SETTINGS_REVISION;
 
     /**
      * The parameters for the recoloring logic

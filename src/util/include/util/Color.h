@@ -277,7 +277,6 @@ constexpr Color xopp_deeppink{0xffff0080U};
 constexpr Color xopp_deepskyblue{0xff00c0ffU};
 constexpr Color xopp_dodgerblue{0xff40a0ffU};
 constexpr Color xopp_gainsboro{0xffdadcdaU};
-constexpr Color xopp_gainsboro02{0xffdcdad5U};
 constexpr Color xopp_gainsboro03{0xffe6d8e4U};
 constexpr Color xopp_khaki{0xffffff80U};
 constexpr Color xopp_lavender{0xffd4e2f0U};

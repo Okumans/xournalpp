@@ -1,6 +1,7 @@
 #include "Settings.h"
 
 #include <algorithm>    // for max
+#include <array>        // for array
 #include <atomic>       // for atomic
 #include <charconv>     // for from_chars
 #include <cstdint>      // for uint32_t, int32_t
@@ -32,6 +33,7 @@
 #include "util/utf8_view.h"   // for utf8_view
 
 #include "ButtonConfig.h"  // for ButtonConfig
+#include "ThemePreset.h"   // for ThemePresets::LIGHT_ID
 #include "config-dev.h"    // for PALETTE_FILE
 #include "config-dev.h"
 #include "filesystem.h"  // for path, exists
@@ -260,7 +262,8 @@ void Settings::loadDefault() {
 
     this->recolorParameters = {false, false, Recolor(ColorU8{198, 208, 245}, ColorU8{48, 52, 70})};
 
-    this->backgroundColor = Colors::xopp_gainsboro02;
+    this->backgroundColor = CanvasColors::BACKGROUND;
+    this->settingsRevision = SETTINGS_REVISION;
 
     // clang-format off
 	// A4 landscape, isometric dots on a white page.
@@ -632,6 +635,9 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
                 Recolor(this->recolorParameters.recolor.getLight(),
                         ColorU8(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10)));
 
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("settingsRevision")) == 0) {
+        this->settingsRevision =
+                static_cast<unsigned int>(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("backgroundColor")) == 0) {
         this->backgroundColor = Color(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("addHorizontalSpace")) == 0) {
@@ -946,6 +952,9 @@ auto Settings::load() -> bool {
     cur = xmlDocGetRootElement(doc);
     cur = cur->xmlChildrenNode;
 
+    // A file that does not say was written before there were revisions
+    this->settingsRevision = 0;
+
     while (cur != nullptr) {
         parseItem(doc, cur);
 
@@ -953,6 +962,8 @@ auto Settings::load() -> bool {
     }
 
     xmlFreeDoc(doc);
+
+    upgradeSavedValues();
 
     loadButtonConfig();
     loadDeviceClasses();
@@ -965,6 +976,25 @@ auto Settings::load() -> bool {
 #endif
 
     return true;
+}
+
+void Settings::upgradeSavedValues() {
+    // Entry i takes the values from revision i to revision i + 1
+    static constexpr std::array STEPS = {&Settings::replaceOldDefaultCanvasColor};
+    static_assert(STEPS.size() == SETTINGS_REVISION);
+    for (; this->settingsRevision < SETTINGS_REVISION; ++this->settingsRevision) {
+        (this->*STEPS[this->settingsRevision])();
+    }
+}
+
+/// The canvas color is always saved, so the old default is in the file of everyone who never chose one
+void Settings::replaceOldDefaultCanvasColor() {
+    constexpr uint32_t OLD_DEFAULT_RGB = 0xdcdad5U;
+    // Compared without alpha: earlier versions saved the color with an alpha of 0
+    const bool oldDefault = (static_cast<uint32_t>(this->backgroundColor) & 0xffffffU) == OLD_DEFAULT_RGB;
+    if (oldDefault && (this->themePresetName.empty() || this->themePresetName == ThemePresets::LIGHT_ID)) {
+        this->backgroundColor = CanvasColors::BACKGROUND;
+    }
 }
 
 auto Settings::savePropertyDouble(const gchar* key, double value, xmlNodePtr parent) -> xmlNodePtr {
@@ -1240,6 +1270,7 @@ void Settings::save() {
                                        uint32_t(canvasColors[indexOf(spec.role)]), root);
     }
     xmlNode = savePropertyUnsigned("backgroundColor", uint32_t(backgroundColor), root);
+    SAVE_UINT_PROP(settingsRevision);
 
     SAVE_DOUBLE_PROP(touchZoomStartThreshold);
     SAVE_DOUBLE_PROP(pageRerenderThreshold);
