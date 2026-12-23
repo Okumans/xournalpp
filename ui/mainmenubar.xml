@@ -55,6 +55,10 @@
      <attribute name="accel">&lt;Ctrl&gt;p</attribute>
     </item>
     <item>
+     <attribute name="label" translatable="yes">Print Selected Pages…</attribute>
+     <attribute name="action">win.print-selected-pages</attribute>
+    </item>
+    <item>
      <attribute name="label" translatable="yes">Quit</attribute>
      <attribute name="action">app.quit</attribute>
      <attribute name="hidden-when">macos-menubar</attribute>

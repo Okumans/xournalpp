@@ -3,6 +3,7 @@
 #include <memory>
 
 #include "control/Control.h"
+#include "control/canvastool/CanvasTool.h"
 #include "control/layer/LayerController.h"
 #include "gui/XournalView.h"
 #include "gui/XournalppCursor.h"
@@ -105,19 +106,10 @@ void GeometryToolController::initializeStroke() {
     stroke->setColor(h->getColor());
     stroke->setFill(h->getFill());
     stroke->setLineStyle(h->getLineStyle());
-    switch (h->getToolType()) {
-        case TOOL_PEN:
-            stroke->setToolType(StrokeTool::PEN);
-            break;
-        case TOOL_HIGHLIGHTER:
-            stroke->setToolType(StrokeTool::HIGHLIGHTER);
-            break;
-        case TOOL_ERASER:
-            stroke->setToolType(StrokeTool::ERASER);
-            break;
-        default:
-            g_warning("Unhandled tool when initializing stroke in geometry tool controller");
-            break;
+    if (const auto kind = h->activeCanvasTool().strokeTool()) {
+        stroke->setToolType(*kind);
+    } else {
+        g_warning("Unhandled tool when initializing stroke in geometry tool controller");
     }
 }
 

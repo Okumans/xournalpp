@@ -18,8 +18,8 @@
 #include <graphene.h>  // for graphene_rect_t, GRAPHENE_RECT_INIT
 
 #include "control/Control.h"                // for Control
-#include "control/ToolEnums.h"              // for TOOL_PLAY_OBJECT
 #include "control/ToolHandler.h"            // for ToolHandler
+#include "control/canvastool/CanvasTool.h"  // for CanvasTool
 #include "control/settings/Settings.h"      // for Settings
 #include "control/tools/EditSelection.h"    // for EditSelection
 #include "gui/Layout.h"                     // for Layout
@@ -696,7 +696,7 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
                                                              static_cast<float>(pw), static_cast<float>(ph));
                     gtk_snapshot_push_clip(snapshot, &pageClip);
                     const bool fadeOut =
-                            xournal->view->getControl()->getToolHandler()->getToolType() == TOOL_PLAY_OBJECT;
+                            xournal->view->getControl()->getToolHandler()->activeCanvasTool().fadesSilentElements();
                     if (fadeOut) {
                         gtk_snapshot_push_opacity(snapshot, xoj::view::OPACITY_NO_AUDIO);
                     }

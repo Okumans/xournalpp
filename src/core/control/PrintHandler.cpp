@@ -1,9 +1,10 @@
 #include "PrintHandler.h"
 
-#include <algorithm>     // for reverse, min, max
+#include <algorithm>     // for min
 #include <atomic>        // for atomic
 #include <cmath>         // for M_PI_2
 #include <cstdint>       // for uint64_t
+#include <iterator>      // for next
 #include <memory>        // for unique_ptr, make_unique
 #include <shared_mutex>  // for shared_lock
 #include <string>        // for string
@@ -19,6 +20,9 @@
 #include <glib-object.h>  // for g_object_unref, G_CALLBACK, g_signa...
 #include <glib.h>         // for GError, g_error_free, g_warning
 
+#include "control/GtkUnixPrint.h"      // for GtkPrintUnixDialog, GtkPrintJob, XOJ_HAS_GTK_UNIX_PRINT
+#include "control/PrintPages.h"        // for collectPages, writeSelection
+#include "gui/dialog/PrintPagesTab.h"  // for PrintPagesTab
 #include "model/Document.h"           // for Document
 #include "model/PageRef.h"            // for PageRef
 #include "model/PageType.h"           // for PageType
@@ -41,17 +45,6 @@
 
 #include "filesystem.h"  // for exists, remove, path
 
-// GTK's own print dialog (GtkPrintUnixDialog) and the print job it feeds (GtkPrintJob). They are used instead of
-// gtk_print_operation_run() because the latter hands the whole dialog to the org.freedesktop.portal.Print portal when
-// one is running (xdg-desktop-portal-gtk is a GTK3 dialog on most desktops). With the in-process dialog the look is
-// the GTK4/Libadwaita one everywhere. Platforms without GtkPrintUnixDialog keep the GtkPrintOperation code path.
-#if defined(__has_include)
-#if __has_include(<gtk/gtkunixprint.h>)
-#define XOJ_HAS_GTK_UNIX_PRINT 1
-#include <gtk/gtkunixprint.h>
-#endif
-#endif
-
 namespace {
 
 inline void handlePrintError(GError*& error, const char* message) {
@@ -62,6 +55,7 @@ inline void handlePrintError(GError*& error, const char* message) {
     }
 }
 
+/// The settings of the last print, without its pages: they say nothing about the document printed next
 xoj::util::GObjectSPtr<GtkPrintSettings> loadPrintSettings(const fs::path& filepath) {
     GtkPrintSettings* settings = nullptr;
     if (fs::exists(filepath)) {
@@ -72,7 +66,29 @@ xoj::util::GObjectSPtr<GtkPrintSettings> loadPrintSettings(const fs::path& filep
     if (settings == nullptr) {
         settings = gtk_print_settings_new();
     }
+    gtk_print_settings_unset(settings, GTK_PRINT_SETTINGS_PRINT_PAGES);
+    gtk_print_settings_unset(settings, GTK_PRINT_SETTINGS_PAGE_RANGES);
     return xoj::util::GObjectSPtr<GtkPrintSettings>(settings, xoj::util::adopt);
+}
+
+/// Overrides the pages in the settings, if pages of the document have been selected
+void applySelectedPages(GtkPrintSettings* settings, const std::vector<size_t>& selectedPages, size_t pageCount) {
+    std::vector<bool> selection(pageCount, false);
+    bool any = false;
+    for (size_t p: selectedPages) {
+        if (p < pageCount) {
+            selection[p] = true;
+            any = true;
+        }
+    }
+    if (any) {
+        xoj::printing::writeSelection(settings, selection);
+    }
+}
+
+size_t getPageCount(Document& doc) {
+    std::shared_lock<Document> lock(doc);
+    return doc.getPageCount();
 }
 
 void showError(const std::string& msg, GtkWindow* parent) { XojMsgBox::showErrorToUser(parent, msg); }
@@ -153,69 +169,18 @@ void setSurfacePageSize(cairo_surface_t* surface, double width, double height) {
     }
 }
 
-/// 0-based indices of the pages to print, in printing order, copies included (what the job says we have to do by
-/// hand; everything the printer handles itself is already reflected in the job's getters).
-std::vector<size_t> collectPages(GtkPrintJob* job, size_t pageCount, size_t currentPage) {
-    std::vector<size_t> pages;
-    pages.reserve(pageCount);
+/// The pages to print, in printing order (what the job says we have to do by hand; everything the printer handles
+/// itself is already reflected in the job's getters).
+std::vector<size_t> collectPagesOfJob(GtkPrintJob* job, size_t pageCount, size_t currentPage) {
+    xoj::printing::PrintRange range{gtk_print_job_get_pages(job)};
+    int nRanges = 0;
+    const GtkPageRange* ranges = gtk_print_job_get_page_ranges(job, &nRanges);  // owned by the job
+    range.ranges.assign(ranges, std::next(ranges, nRanges));
 
-    switch (gtk_print_job_get_pages(job)) {
-        case GTK_PRINT_PAGES_CURRENT:
-            if (currentPage < pageCount) {
-                pages.push_back(currentPage);
-            }
-            break;
-        case GTK_PRINT_PAGES_RANGES: {
-            int nRanges = 0;
-            GtkPageRange* ranges = gtk_print_job_get_page_ranges(job, &nRanges);
-            for (int i = 0; i < nRanges; i++) {
-                int start = std::max(ranges[i].start, 0);
-                int end = std::min(ranges[i].end, strict_cast<int>(pageCount) - 1);
-                for (int p = start; p <= end; p++) {
-                    pages.push_back(static_cast<size_t>(p));
-                }
-            }
-            g_free(ranges);
-            break;
-        }
-        case GTK_PRINT_PAGES_ALL:
-        case GTK_PRINT_PAGES_SELECTION:
-        default:
-            for (size_t p = 0; p < pageCount; p++) {
-                pages.push_back(p);
-            }
-            break;
-    }
-
-    GtkPageSet pageSet = gtk_print_job_get_page_set(job);
-    if (pageSet != GTK_PAGE_SET_ALL) {
-        // Odd/even refer to the page numbers (starting at 1), i.e. index 0 is odd
-        const bool keepEven = pageSet == GTK_PAGE_SET_EVEN;
-        pages.erase(
-                std::remove_if(pages.begin(), pages.end(), [&](size_t p) { return ((p + 1) % 2 == 0) != keepEven; }),
-                pages.end());
-    }
-
-    if (gtk_print_job_get_reverse(job)) {
-        std::reverse(pages.begin(), pages.end());
-    }
-
-    const int copies = std::max(gtk_print_job_get_num_copies(job), 1);
-    if (copies > 1) {
-        std::vector<size_t> all;
-        all.reserve(pages.size() * static_cast<size_t>(copies));
-        if (gtk_print_job_get_collate(job)) {
-            for (int c = 0; c < copies; c++) {
-                all.insert(all.end(), pages.begin(), pages.end());
-            }
-        } else {
-            for (size_t p: pages) {
-                all.insert(all.end(), static_cast<size_t>(copies), p);
-            }
-        }
-        pages = std::move(all);
-    }
-    return pages;
+    const xoj::printing::PageHandling handling{
+            gtk_print_job_get_page_set(job), static_cast<bool>(gtk_print_job_get_reverse(job)),
+            gtk_print_job_get_num_copies(job), static_cast<bool>(gtk_print_job_get_collate(job))};
+    return xoj::printing::collectPages(range, handling, pageCount, currentPage);
 }
 
 /// The parent window may be destroyed before the (asynchronous) job is sent: only keep a weak reference to it.
@@ -244,7 +209,8 @@ constexpr guint PROGRESS_WINDOW_DELAY_MS = 150;
 
 class UnixPrintSession final: public PrintHandler::PrintSession {
 public:
-    UnixPrintSession(Document* doc, size_t currentPage, GtkWindow* parent, fs::path settingsFile,
+    UnixPrintSession(Document* doc, GladeSearchpath* gladeSearchPath, Settings* settings, size_t currentPage,
+                     const std::vector<size_t>& selectedPages, GtkWindow* parent, fs::path settingsFile,
                      std::function<void()> onFinished):
             doc(doc),
             currentPage(currentPage),
@@ -258,6 +224,8 @@ public:
         }
 
         auto initialSettings = loadPrintSettings(this->settingsFile);
+        const size_t pageCount = getPageCount(*doc);
+        applySelectedPages(initialSettings.get(), selectedPages, pageCount);
 
         GtkWidget* dialog = gtk_print_unix_dialog_new(_("Print"), parent);
         auto* printDialog = GTK_PRINT_UNIX_DIALOG(dialog);
@@ -273,6 +241,10 @@ public:
         gtk_print_unix_dialog_set_has_selection(printDialog, false);
         gtk_print_unix_dialog_set_current_page(printDialog, strict_cast<int>(currentPage));
         gtk_print_unix_dialog_set_settings(printDialog, initialSettings.get());
+        if (pageCount > 1) {
+            pagesTab = std::make_unique<xoj::popup::PrintPagesTab>(printDialog, initialSettings.get(), gladeSearchPath,
+                                                                   doc, settings, pageCount, currentPage);
+        }
 
         gtk_window_set_modal(GTK_WINDOW(dialog), true);
         if (parent) {
@@ -289,6 +261,7 @@ public:
                                                       auto* self = static_cast<UnixPrintSession*>(data);
                                                       self->dialogResponseHandlerId = 0;
                                                       self->dialogDestroyHandlerId = 0;
+                                                      self->pagesTab.reset();
                                                       if (!self->cancelling && !self->workerThread.joinable()) {
                                                           self->active = false;
                                                       }
@@ -315,8 +288,7 @@ public:
         aliveFlag.invalidate();
 
         progressShowDelayId.cancel();
-        disconnectDialogSignals();
-        dialogWindow.reset();
+        closeDialog();
 
         disconnectProgressSignals();
         progressWindow.reset();
@@ -340,6 +312,12 @@ public:
 private:
     xoj::util::GObjectSPtr<GtkWindow> getParent() {
         return xoj::util::GObjectSPtr<GtkWindow>(static_cast<GtkWindow*>(g_weak_ref_get(&parentRef)), xoj::util::adopt);
+    }
+
+    void closeDialog() {
+        disconnectDialogSignals();
+        pagesTab.reset();  // Stops rendering the thumbnails
+        dialogWindow.reset();
     }
 
     void disconnectDialogSignals() {
@@ -391,8 +369,7 @@ private:
         auto parent = getParent();
 
         if (response != GTK_RESPONSE_OK || !printDialog) {
-            disconnectDialogSignals();
-            dialogWindow.reset();
+            closeDialog();
             active = false;
             notifyFinished();
             return;
@@ -403,8 +380,7 @@ private:
                                                           xoj::util::adopt);
         GtkPageSetup* pageSetup = gtk_print_unix_dialog_get_page_setup(printDialog);  // borrowed
 
-        disconnectDialogSignals();
-        dialogWindow.reset();
+        closeDialog();
 
         if (!printer) {
             showError(_("No printer selected."), parent.get());
@@ -429,7 +405,7 @@ private:
             std::shared_lock<Document> lock(*doc);
             pdfDoc = doc->getPdfDocument();
             pages.clear();
-            for (size_t pageNr: collectPages(job.get(), doc->getPageCount(), currentPage)) {
+            for (size_t pageNr: collectPagesOfJob(job.get(), doc->getPageCount(), currentPage)) {
                 if (PageRef page = doc->getPage(pageNr)) {
                     pages.push_back(std::move(page));
                 }
@@ -631,6 +607,7 @@ private:
     xoj::util::GtkWindowUPtr dialogWindow;
     gulong dialogResponseHandlerId = 0;
     gulong dialogDestroyHandlerId = 0;
+    std::unique_ptr<xoj::popup::PrintPagesTab> pagesTab;  ///< In dialogWindow, null for a single page
 
     xoj::util::GtkWindowUPtr progressWindow;
     GtkWidget* progressBar = nullptr;
@@ -658,13 +635,15 @@ private:
 
 }  // namespace
 
-std::unique_ptr<PrintHandler::PrintSession> PrintHandler::print(Document* doc, size_t currentPage, GtkWindow* parent,
-                                                                std::function<void()> onFinished) {
+std::unique_ptr<PrintHandler::PrintSession> PrintHandler::print(Document* doc, GladeSearchpath* gladeSearchPath,
+                                                                Settings* settings, size_t currentPage,
+                                                                const std::vector<size_t>& selectedPages,
+                                                                GtkWindow* parent, std::function<void()> onFinished) {
     if (!doc) {
         return std::make_unique<InactivePrintSession>();
     }
-    return std::make_unique<UnixPrintSession>(doc, currentPage, parent, Util::getConfigFile(PRINT_CONFIG_FILE),
-                                              std::move(onFinished));
+    return std::make_unique<UnixPrintSession>(doc, gladeSearchPath, settings, currentPage, selectedPages, parent,
+                                              Util::getConfigFile(PRINT_CONFIG_FILE), std::move(onFinished));
 }
 
 #else  // !XOJ_HAS_GTK_UNIX_PRINT
@@ -722,14 +701,16 @@ void requestPageSetup(GtkPrintOperation* /*op*/, GtkPrintContext* /*ctx*/, int p
 
 }  // namespace
 
-std::unique_ptr<PrintHandler::PrintSession> PrintHandler::print(Document* doc, size_t currentPage, GtkWindow* parent,
-                                                                std::function<void()> onFinished) {
+std::unique_ptr<PrintHandler::PrintSession> PrintHandler::print(Document* doc, GladeSearchpath* /*gladeSearchPath*/,
+                                                                Settings* /*settings*/, size_t currentPage,
+                                                                const std::vector<size_t>& selectedPages,
+                                                                GtkWindow* parent, std::function<void()> onFinished) {
     if (!doc) {
         return std::make_unique<InactivePrintSession>();
     }
 
     auto filepath = Util::getConfigFile(PRINT_CONFIG_FILE);
-    auto settings = loadPrintSettings(filepath);
+    auto printSettings = loadPrintSettings(filepath);
 
     size_t pageCount = 0;
     XojPdfDocument pdfDoc;
@@ -739,10 +720,14 @@ std::unique_ptr<PrintHandler::PrintSession> PrintHandler::print(Document* doc, s
         pdfDoc = doc->getPdfDocument();
     }
 
+    // The dialog shows them as a page range. It has no tab with thumbnails: GTK 4 cannot embed a custom widget in the
+    // print dialog of Windows (see pageDlgProc() in gtkprintoperation-win32.c).
+    applySelectedPages(printSettings.get(), selectedPages, pageCount);
+
     FallbackPrintContext ctx{doc, std::move(pdfDoc), {}};
 
     xoj::util::GObjectSPtr<GtkPrintOperation> op(gtk_print_operation_new(), xoj::util::adopt);
-    gtk_print_operation_set_print_settings(op.get(), settings.get());
+    gtk_print_operation_set_print_settings(op.get(), printSettings.get());
     gtk_print_operation_set_n_pages(op.get(), strict_cast<int>(pageCount));
     gtk_print_operation_set_current_page(op.get(), strict_cast<int>(currentPage));
     gtk_print_operation_set_job_name(op.get(), "Xournal++");

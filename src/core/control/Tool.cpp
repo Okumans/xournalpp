@@ -3,15 +3,19 @@
 #include <optional>
 #include <utility>
 
-Tool::Tool(std::string name, ToolType type, Color color, std::optional<std::array<double, toolSizes>> thickness):
-        name{std::move(name)},
-        type{type},
-        thickness{std::move(thickness)},
-        capabilities{xoj::tool::typeToCapabilities(type)} {
-    setColor(color);
+#include "control/canvastool/CanvasTool.h"
+
+Tool::Tool(const xoj::canvastool::CanvasTool& canvasTool):
+        canvasTool{&canvasTool},
+        name{canvasTool.spec().name},
+        type{canvasTool.spec().type},
+        thickness{canvasTool.spec().defaultThickness},
+        capabilities{static_cast<ToolCapabilities>(canvasTool.spec().capabilities)} {
+    setColor(canvasTool.spec().defaultColor);
 }
 
 Tool::Tool(const Tool& t):
+        canvasTool{t.canvasTool},
         name{t.name},
         type{t.type},
         thickness{t.thickness},
@@ -46,4 +50,4 @@ auto Tool::hasCapability(ToolCapabilities cap) const -> bool { return (this->cap
 
 auto Tool::getThickness(ToolSize size) const -> double { return this->thickness.value()[size - TOOL_SIZE_VERY_FINE]; }
 
-auto Tool::isDrawingTool() const -> bool { return xoj::tool::getToolSpec(this->type).isDrawing; }
+auto Tool::isDrawingTool() const -> bool { return this->canvasTool->spec().isDrawing; }

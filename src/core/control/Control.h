@@ -11,12 +11,13 @@
 
 #pragma once
 
-#include <cstddef>     // for size_t
-#include <functional>  // for function
-#include <memory>    // for unique_ptr
-#include <optional>  // for optional
-#include <string>    // for string, allocator
-#include <vector>    // for vector
+#include <cstddef>      // for size_t
+#include <functional>   // for function
+#include <memory>       // for unique_ptr
+#include <optional>     // for optional
+#include <string>       // for string, allocator
+#include <string_view>  // for string_view
+#include <vector>       // for vector
 
 #include <gdk-pixbuf/gdk-pixbuf.h>  // for GdkPixbuf
 #include <gio/gio.h>                // for GApplication
@@ -140,6 +141,9 @@ public:
     void reportFirstPageRendered();
 
     void print();
+    void printSelectedPages();
+    /// The print dialog, as last used or with some of the pages selected
+    void showPrintDialog(const std::vector<size_t>& preselectedPages);
     void exportAsPdf();
     void exportAs();
     void quit(bool allowCancel = true);
@@ -202,6 +206,8 @@ public:
     void eraserTypeChanged() override;
 
     void selectTool(ToolType type);
+    /// Selects a tool of the tool registry by its id. @return false if there is no such tool
+    bool selectTool(std::string_view id);
     /// Select the Shape tool drawing `kind` (the shape actions, shortcuts and toolbar items)
     void selectShapeTool(ShapeToolKind kind);
     /// Eyedropper: the next click on a page sets the tool color to the color rendered under the pointer
@@ -454,6 +460,9 @@ protected:
     void saveImpl(bool saveAs, std::function<void(bool)> callback);
 
 private:
+    /// Ends what the present tool has going on before another one is selected
+    void prepareToolChange(bool toSelectTool);
+
     void pasteImage(std::unique_ptr<Image> image);
 
     struct GuiLoadBenchmark {

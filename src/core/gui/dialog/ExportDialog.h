@@ -22,7 +22,7 @@
 #include <gtk/gtk.h>  // for GtkWindow
 
 #include "gui/Builder.h"
-#include "gui/widgets/PageThumbnailGrid.h"  // for PageThumbnailGrid
+#include "gui/widgets/PagePicker.h"  // for PagePicker, PageChoice
 #include "util/raii/GtkWindowUPtr.h"
 
 class Document;
@@ -50,14 +50,15 @@ private:
     static void selectQualityCriterion(GObject* dropDown, GParamSpec*, ExportDialog* self);
     static void onSuccessCallback(ExportDialog* self);
 
-    void createGrid();
     const xoj::exporting::ExportFormat& selectedFormat();
     /// The formats that always export the whole document
     bool ignoresRanges();
-    /// Makes the grid, the labels and the sensitivities follow the radio rows, the range entry and the format
+    /// What the radio rows and the range entry say
+    PageChoice readChoice();
+    /// Makes the radio rows and the range entry say what has been chosen in the page picker
+    void showChoice();
+    /// Makes the page picker, the labels and the sensitivities follow the radio rows, the range entry and the format
     void updateRange();
-    /// The range rows show what has been selected in the grid
-    void showSelectionAsRange();
 
 private:
     size_t currentPage = 0;  ///< 1-based current page number
@@ -69,8 +70,6 @@ private:
     std::unique_ptr<ExportParameters> parameters;
     std::vector<std::string> pdfBackendIds;
 
-    Document* doc = nullptr;
-    Settings* settings = nullptr;
     /// The formats offered, in the order of the format list
     const xoj::exporting::ExportFormatRegistry& formats;
 
@@ -79,7 +78,7 @@ private:
 
     std::function<void(std::unique_ptr<ExportParameters>)> callbackFun;
 
-    /// Refers to widgets of the window
-    std::unique_ptr<PageThumbnailGrid> grid;
+    /// Its pane is in the window
+    std::unique_ptr<PagePicker> picker;
 };
 };  // namespace xoj::popup

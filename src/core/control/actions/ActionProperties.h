@@ -126,6 +126,10 @@ struct ActionProperties<Action::PRINT> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->print(); }
 };
 template <>
+struct ActionProperties<Action::PRINT_SELECTED_PAGES> {
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->printSelectedPages(); }
+};
+template <>
 struct ActionProperties<Action::QUIT> {
     using app_namespace = std::true_type;
 #ifdef __APPLE__

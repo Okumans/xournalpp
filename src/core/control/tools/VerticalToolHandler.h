@@ -21,13 +21,13 @@
 #include "model/PageRef.h"  // for PageRef
 #include "util/Range.h"
 
+#include "InputHandler.h"            // for InputHandler
 #include "SnapToGridInputHandler.h"  // for SnapToGridInputHandler
 
 class Element;
 class Layer;
 class MoveUndoAction;
 class Control;
-class ZoomControl;
 struct KeyEvent;
 
 using ElementPtr = std::unique_ptr<Element>;
@@ -46,34 +46,34 @@ class DispatchPool;
 /**
  * Handler class for the Vertical Spacing tool.
  */
-class VerticalToolHandler: public ElementContainer, public OverlayBase {
+class VerticalToolHandler: public ElementContainer, public InputHandler {
 public:
-    /**
-     * @param initiallyReverse Set this to true if the user has the reverse mode
-     * button (e.g., Ctrl) held down when a vertical selection is started.
-     */
-    VerticalToolHandler(const PageRef& page, Control* control, double y, bool initiallyReverse);
+    VerticalToolHandler(Control* control, const PageRef& page);
     ~VerticalToolHandler() override;
     VerticalToolHandler(VerticalToolHandler&) = delete;
     VerticalToolHandler& operator=(VerticalToolHandler&) = delete;
     VerticalToolHandler(VerticalToolHandler&&) = delete;
     VerticalToolHandler&& operator=(VerticalToolHandler&&) = delete;
 
-    /** Update the tool state with the new spacing position */
-    void currentPos(double x, double y);
-
-    bool onKeyPressEvent(const KeyEvent& event);
-    bool onKeyReleaseEvent(const KeyEvent& event);
-
-    std::unique_ptr<MoveUndoAction> finalize();
-
+    /**
+     * Starts the spacing at the pressed height. With Control held down, what lies above it is moved instead of what
+     * lies below.
+     */
+    void onButtonPressEvent(const PositionInputData& pos, double zoom) override;
+    bool onMotionNotifyEvent(const PositionInputData& pos, double zoom) override;
+    /// Moves the elements, as one undo step
+    void onButtonReleaseEvent(const PositionInputData& pos, double zoom) override;
+    /// A cancelled sequence keeps the move made so far
+    void onSequenceCancelEvent() override;
+    void onButtonDoublePressEvent(const PositionInputData&, double) override {}
+    bool onKeyPressEvent(const KeyEvent& event) override;
+    bool onKeyReleaseEvent(const KeyEvent& event) override;
     /// Gives the adopted elements back to their places in the layer, unmoved
-    void cancel();
+    bool abandon() override;
+
+    std::unique_ptr<xoj::view::OverlayView> createView(xoj::view::Repaintable* parent) const override;
 
     void forEachElement(std::function<void(const Element*)> f) const override;
-
-    auto createView(xoj::view::Repaintable* parent, ZoomControl* zoomControl, const Settings* settings) const
-            -> std::unique_ptr<xoj::view::OverlayView>;
 
     enum class Side {
         /** elements above the reference line */
@@ -92,6 +92,11 @@ public:
     }
 
 private:
+    /// Moves the adopted elements to where the pointer is and returns that as an undo step (nullptr: nothing moved)
+    std::unique_ptr<MoveUndoAction> finalize();
+    /// finalize() into the undo stack
+    void commit();
+
     /**
      * Returns a vector of pointers to the elements we have adopted
      * This function copies the element ptrs into a new vector
@@ -111,24 +116,22 @@ private:
     Range computeElementsBoundingBox() const;
 
 
-    PageRef page;
-    Layer* layer;
+    Layer* layer = nullptr;
     std::vector<ElementPtr> elements;
     std::vector<const Element*> orderBefore;  ///< of the layer, to restore it on cancel
-    Control* control;
     /**
      * @brief Stores the smallest box containing all the adopted elements.
      *     Used to only refresh the part of the screen that needs refreshing.
      */
     Range ownedElementsOriginalBoundingBox;
 
-    double startY;
-    double endY;
+    double startY = 0;
+    double endY = 0;
 
     /**
      * Indicates whether to move elements above or below the anchor line.
      */
-    Side spacingSide;
+    Side spacingSide = Side::Below;
 
     /**
      * The handler for snapping points

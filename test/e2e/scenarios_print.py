@@ -55,12 +55,12 @@ def open_print_dialog(t: T) -> Frame:
 
 # Geometry of the in-process GtkPrintUnixDialog at 1280x720 (calibrated from screenshots)
 PRINT_TO_FILE_ROW = (420, 276)
-PRINT_BTN = (965, 156)
-CANCEL_BTN = (383, 156)
-PAGES_RADIO = (369, 607)
-PAGES_ENTRY = (530, 607)
-REVERSE_CHECK = (739, 610)
-COPIES_PLUS = (915, 539)
+PRINT_BTN = (982, 156)
+CANCEL_BTN = (346, 156)
+PAGES_RADIO = (332, 607)
+PAGES_ENTRY = (492, 607)
+REVERSE_CHECK = (726, 610)
+COPIES_PLUS = (901, 539)
 ACCENT = (53, 132, 228)
 
 
@@ -241,12 +241,12 @@ def ink_extent(pdf: Path, page: int, dpi: int = 36) -> tuple[float, float]:
 @scenario("print.saved_settings", "print")
 def saved_settings(t: T) -> None:
     """Settings stored in print-config.ini (the file the old code used) are loaded into the dialog: printer, even
-    pages only and 50% scale. Nothing is clicked except Print."""
+    pages only and 50% scale. The page range of the last document is not. Nothing is clicked except Print."""
     cfg = t.xdg / "config" / "xournalpp"
     cfg.mkdir(parents=True, exist_ok=True)
     (cfg / "print-config.ini").write_text(
         "[Print Settings]\nprinter=Print to File\npage-set=even\nscale=50\noutput-file-format=pdf\n"
-        f"output-uri=file://{t.work}/output.pdf\n")
+        f"print-pages=ranges\npage-ranges=0\noutput-uri=file://{t.work}/output.pdf\n")
     start_printing(t)
     t.snap("preloaded")
     t.check(dialog_up(t), "the printer from print-config.ini is preselected")

@@ -7,6 +7,7 @@
 #include "control/ShapeToolKind.h"
 #include "control/ToolHandler.h"
 #include "control/actions/ActionDatabase.h"
+#include "control/canvastool/CanvasTool.h"
 #include "control/zoom/ZoomControl.h"
 #include "gui/MainWindow.h"
 #include "gui/toolbarMenubar/ToolPageLayer.h"
@@ -24,7 +25,7 @@ const char* toolName(const ToolHandler& tools) {
         return _(xoj::tool::getDrawingTypeSpec(drawing).displayName);
     }
 
-    return _(xoj::tool::getToolSpec(tools.getToolType()).displayName);
+    return _(tools.activeCanvasTool().spec().displayName);
 }
 
 }  // namespace

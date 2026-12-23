@@ -14,6 +14,7 @@ constexpr const char* ACTION_NAMES[] = {// Action to string conversion map
                                         "export-as",
                                         "export-selected-pages",
                                         "print",
+                                        "print-selected-pages",
                                         "quit",
                                         "arrange-selection-order",
                                         "undo",

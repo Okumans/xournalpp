@@ -160,6 +160,11 @@ Changes of the Okumans/xournalpp fork:
   (`ENABLE_QPDF`, on by default). Without it, saving keeps every page of the PDF
 * Export as... has a thumbnail page picker, kept in step with the range entry.
   The Pages sidebar and the File menu add "Export Selected Pages..."
+* The print dialog has a tab "Pages" with the same thumbnails to pick what to
+  print, kept in step with the dialog's own page range. The Pages sidebar and
+  the File menu add "Print Selected Pages..."
+* Printing a page range no longer frees memory twice, and an open range such as
+  "3-" prints up to the last page instead of nothing
 * The Pages sidebar selects several pages (`Ctrl`/`Shift`+click, `Ctrl+A`),
   drags them to reorder with a drop line and auto-scroll, moves them with
   `Alt+Up`/`Alt+Down`, and duplicates, rotates, exports or deletes them together
