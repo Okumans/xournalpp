@@ -14,8 +14,8 @@
 #include <string>
 #include <vector>
 
-#include <config-test.h>
 #include <config-features.h>
+#include <config-test.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <gtest/gtest.h>
 
@@ -94,10 +94,6 @@ struct Png {
         const guchar* p = gdk_pixbuf_read_pixels(pix.get()) + y * gdk_pixbuf_get_rowstride(pix.get()) +
                           x * gdk_pixbuf_get_n_channels(pix.get());
         return gdk_pixbuf_get_has_alpha(pix.get()) ? p[3] : 255;
-    }
-    int redAt(int x, int y) const {
-        return gdk_pixbuf_read_pixels(pix.get())[y * gdk_pixbuf_get_rowstride(pix.get()) +
-                                                 x * gdk_pixbuf_get_n_channels(pix.get())];
     }
     std::shared_ptr<GdkPixbuf> pix;
 
@@ -296,8 +292,7 @@ std::string luaExport(Control* control, const TempDir& tmp, const std::string& o
                                             "[default]\nenabled=true\n[plugin]\nmainfile=main.lua\n";
     std::ofstream(plugin / "main.lua") << "function run()\n"
                                           "  local ok, err = pcall(app.export, "
-                                       << options
-                                       << ")\n  local f = assert(io.open([["
+                                       << options << ")\n  local f = assert(io.open([["
                                        << (plugin / "error.txt").string()
                                        << "]], 'w'))\n  f:write(ok and '' or err)\n  f:close()\nend\n";
     Plugin p(control, "ExportTest", plugin);

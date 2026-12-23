@@ -336,8 +336,8 @@ TEST_F(ExportFormatsGtkTest, JobWritesPagesAsImages) {
 }
 
 TEST_F(ExportFormatsGtkTest, JobWritesPdf) {
-    auto pages = parametersFor(
-            PDF, [](GtkWindow* w) { gtk_editable_set_text(GTK_EDITABLE(byId(w, "txtPages")), "2-"); });
+    auto pages =
+            parametersFor(PDF, [](GtkWindow* w) { gtk_editable_set_text(GTK_EDITABLE(byId(w, "txtPages")), "2-"); });
     EXPECT_EQ(exportTo(dir / "a.pdf", std::move(pages)), "");
     DocumentHandler handler;
     Document result(&handler);
