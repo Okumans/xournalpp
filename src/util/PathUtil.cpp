@@ -557,6 +557,9 @@ bool Util::safeRenameFile(fs::path const& from, fs::path const& to) {
 
     const fs::path stagingPath = GFilename(stagingBuf.c_str()).toPath().value_or(fs::path(stagingBuf));
     fs::copy_file(from, stagingPath, fs::copy_options::overwrite_existing, ec);
+    if (!ec && !Util::syncToDisk(stagingPath)) {
+        ec = std::make_error_code(std::errc::io_error);
+    }
     if (ec) {
         g_warning("Failed to copy %s to staging file %s: %s", char_cast(from.u8string().c_str()),
                   char_cast(stagingPath.u8string().c_str()), ec.message().c_str());
