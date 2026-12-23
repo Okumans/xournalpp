@@ -131,6 +131,8 @@ Spacing steps actually used: 3, 4, 6, 8, 12, 18px.
 
 Flat. The header bar, tool strip and status line form one flat surface with no added shadows; the only depth in the main chrome is Adwaita's own popover elevation. The single custom depth cue is the key cap's 1px inset bottom edge, which makes it read as a physical key.
 
+The pages on the canvas lie on a soft neutral shadow, the same in every preset: `rgb(0 0 6)` in three square-cornered layers (offset / blur / spread / opacity: 0/0/1/6%, 1/3/0/10%, 2/10/0/10%). It belongs to the document, not to the chrome.
+
 **The Borrowed Depth Rule.** Do not add shadows to main-window chrome. Popovers get their elevation from Adwaita.
 
 ## Shapes
@@ -174,7 +176,7 @@ Adwaita's corner language throughout: rounded popovers (12px), Adwaita's rounded
 ### Theme Presets (Preferences > View)
 - **Structure:** the first group of the View page, stock Adwaita: an `AdwComboRow` "Preset" (Custom, Dark, Light, then the user's own presets, alphabetical), one `AdwActionRow` with three plain buttons ("Save current...", "Duplicate...", "Delete"), an opt-in `AdwSwitchRow` "Follow the system style" that is off by default, and two `AdwComboRow`s "Preset for the light style" / "Preset for the dark style" (any preset), sensitive only while the switch is on. Following keeps the theme variant on "Use system default".
 - **Behavior:** choosing a preset copies its values into the ordinary settings widgets below (page border, between-page background, selection, theme variant, palette); every one of them stays editable and editing any of them flips the row back to "Custom". The page color is applied to the template of new pages and never recolors an existing document. Settings are applied when the window closes, like the rest of Preferences.
-- **Presets:** Dark (between pages `#1b1b1e`, libadwaita's dark window `#222226` taken down a step so the pages lift off the canvas; page `#333333`; border = system accent 20% darker, else `#99c1f1`; ten light-on-dark inks) and Light (stock colors, white page, border = the plain system accent, else `#3584e4`). The tone is a per-preset rule (`pageBorderAccentShade=-100..100` in the preset file: negative darkens, positive lightens). Built-ins cannot be deleted, only duplicated. User presets live as `themes/*.ini` in the config folder; colors are written as `#rrggbb`.
+- **Presets:** Dark (between pages `#1b1b1e`, libadwaita's dark window `#222226` taken down a step so the pages lift off the canvas; page `#333333`; border = system accent 20% darker, else `#99c1f1`; ten light-on-dark inks) and Light (between pages `#ebebed`, libadwaita's light sidebar shade; white page; border = the plain system accent, else `#3584e4`). The defaults without a preset are Light's canvas and border; a saved copy of the old canvas default `#dcdad5` under no preset or Light is moved to `#ebebed` once (`settingsRevision` in settings.xml). The tone is a per-preset rule (`pageBorderAccentShade=-100..100` in the preset file: negative darkens, positive lightens). Built-ins cannot be deleted, only duplicated. User presets live as `themes/*.ini` in the config folder; colors are written as `#rrggbb`.
 - **Color rule:** no preview cards, swatch strips or accent fill in the group. The row has no color of its own; the accent shows only through the system accent that a preset may adopt for the page border, so the One Signal Rule holds for the chrome.
 - **Name prompt:** an `AdwMessageDialog` with a single entry; Save is disabled for an empty name or one that collides with a built-in.
 

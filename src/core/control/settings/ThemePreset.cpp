@@ -131,9 +131,9 @@ auto builtinPresets() -> std::vector<ThemePreset> {
     ThemePreset light;
     light.name = LIGHT_ID;
     light.builtin = true;
-    light.betweenPagesColor = Colors::xopp_gainsboro02;
+    light.betweenPagesColor = CanvasColors::BACKGROUND;
     light.pageColor = Colors::white;
-    light.role(CanvasRole::PageBorder) = {Color(0xff3584e4U), {true, 0}};
+    light.role(CanvasRole::PageBorder) = {CanvasColors::PAGE_BORDER, {true, 0}};
     light.role(CanvasRole::Selection) = {Colors::xopp_cornflowerblue, {true, 0}};
     light.role(CanvasRole::SearchHit) = {Colors::xopp_cornflowerblue, {true, 0}};
     light.role(CanvasRole::SearchHitActive) = {Colors::lawngreen, {}};

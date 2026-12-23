@@ -40,6 +40,14 @@ enum class CanvasRole : size_t {
     BindTarget,       ///< Highlight on a closed shape while an arrow or line end snaps to it
 };
 
+/// Defaults shared by the Settings and the built-in Light preset
+namespace CanvasColors {
+/// Between the pages: libadwaita's light sidebar shade
+inline constexpr Color BACKGROUND{0xffebebedU};
+/// Frame of the current page: libadwaita's blue
+inline constexpr Color PAGE_BORDER{0xff3584e4U};
+}  // namespace CanvasColors
+
 struct CanvasRoleSpec {
     CanvasRole role;
     /// Key in the preset file (the accent keys are <key>Accent and <key>AccentShade)
@@ -57,7 +65,7 @@ struct CanvasRoleSpec {
 constexpr size_t CANVAS_ROLE_COUNT = 8;
 
 constexpr std::array<CanvasRoleSpec, CANVAS_ROLE_COUNT> CANVAS_ROLES = {{
-        {CanvasRole::PageBorder, "pageBorder", "selectionBorderColor", Colors::red, 1.0, "colorBorder"},
+        {CanvasRole::PageBorder, "pageBorder", "selectionBorderColor", CanvasColors::PAGE_BORDER, 1.0, "colorBorder"},
         {CanvasRole::Selection, "selectionMarker", "selectionMarkerColor", Colors::xopp_cornflowerblue, 0.3,
          "colorSelection"},
         {CanvasRole::SearchHit, "searchHit", "searchHitColor", Colors::xopp_cornflowerblue, 0.3, nullptr},

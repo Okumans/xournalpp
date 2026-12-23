@@ -1,253 +1,290 @@
 #include "Shadow.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <numbers>
+#include <utility>
+#include <vector>
 
 #include <graphene.h>
 
-#include "util/Assert.h"
-
-#include "ShadowCode.c"
+#include "util/raii/CairoWrappers.h"
+#include "util/raii/GObjectSPtr.h"
 
 namespace {
-using u8ptr = const unsigned char*;
+/// An outset box shadow with square corners, as in CSS (the blur is two standard deviations of the gaussian)
+struct ShadowLayer {
+    int offsetY;
+    int blur;
+    int spread;
+    double opacity;
+};
 
-constexpr int PATTERN_LENGTH = 200;  ///< Why not?
+constexpr std::array<ShadowLayer, 3> LAYERS = {{{0, 0, 1, 0.06}, {1, 3, 0, 0.10}, {2, 10, 0, 0.10}}};
+/// The colour of the shadow is rgb(0 0 6)
+constexpr double SHADOW_BLUE = 6.0 / 255.0;
 
-constexpr uint32_t premulArgb32(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
-    const auto premul = [a](uint8_t c) -> uint32_t { return (static_cast<uint32_t>(c) * a + 127U) / 255U; };
-    return (static_cast<uint32_t>(a) << 24) | (premul(r) << 16) | (premul(g) << 8) | premul(b);
+/// How far the layers reach beyond the page on one side, `towards` being their offset in that direction (-1, 0 or 1)
+constexpr int reach(int towards) {
+    int size = 0;
+    for (const auto& l: LAYERS) {
+        size = std::max(size, l.spread + l.blur + towards * l.offsetY);
+    }
+    return size;
+}
+/// The offsets are downwards: the shadow reaches least at the top and most at the bottom
+constexpr int TOP = reach(-1);
+constexpr int LEFT = reach(0);
+constexpr int RIGHT = reach(0);
+constexpr int BOTTOM = reach(1);
+/// How far into the page's edge, from a corner, the other edge still shapes the shadow
+constexpr int CORNER = BOTTOM;
+/// Side of the smallest page whose edges each have a stretch unaffected by the corners
+constexpr int SMALLEST_SIDE = 2 * CORNER + 1;
+/// Length of the edge images cairo repeats: it takes far longer to stretch a single row of pixels than to copy a strip.
+/// The textures are a single row, stretched: GTK's renderers are fastest with that.
+constexpr int EDGE_LENGTH = 256;
+/// Image pixels per canvas pixel the shadow is computed at
+constexpr int SAMPLES = 2;
+
+/// How much of the gaussian-blurred interval [from, to] is at position p
+double coverage(double p, double from, double to, int blur) {
+    if (blur == 0) {
+        return p > from && p < to ? 1.0 : 0.0;
+    }
+    const double k = std::numbers::sqrt2 / blur;  // 1 / (sigma * sqrt(2))
+    return 0.5 * (std::erf((p - from) * k) - std::erf((p - to) * k));
 }
 
-xoj::util::CairoSurfaceSPtr createShadowEdgeSurface(int halfWidth, int halfHeight, const unsigned char* edge,
-                                                    uint8_t r = 0, uint8_t g = 0, uint8_t b = 0) {
-    const int w = halfWidth * 2;
-    const int h = halfHeight * 2;
-    xoj::util::CairoSurfaceSPtr surf(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h), xoj::util::adopt);
-    cairo_surface_flush(surf.get());
-    uint8_t* data = cairo_image_surface_get_data(surf.get());
-    const int stride = cairo_image_surface_get_stride(surf.get());
-    xoj_assert(data != nullptr && stride >= w * 4);
+/// A part of the canvas, relative to the page's top left corner
+struct Area {
+    int x;
+    int y;
+    int width;
+    int height;
+};
 
-    for (int y = 0; y < h; ++y) {
-        auto* row = reinterpret_cast<uint32_t*>(data + static_cast<std::ptrdiff_t>(y) * stride);
-        const unsigned char* srcRow = edge + static_cast<std::ptrdiff_t>(y) * w;
-        for (int x = 0; x < w; ++x) {
-            row[x] = premulArgb32(r, g, b, srcRow[x]);
+/// The mean of the pixels, for screens at scale 1
+xoj::util::CairoSurfaceSPtr halve(cairo_surface_t* source) {
+    xoj::util::CairoSurfaceSPtr result(
+            cairo_image_surface_create(CAIRO_FORMAT_ARGB32, cairo_image_surface_get_width(source) / SAMPLES,
+                                       cairo_image_surface_get_height(source) / SAMPLES),
+            xoj::util::adopt);
+    xoj::util::CairoSPtr cr(cairo_create(result.get()), xoj::util::adopt);
+    cairo_scale(cr.get(), 1.0 / SAMPLES, 1.0 / SAMPLES);
+    cairo_set_source_surface(cr.get(), source, 0, 0);
+    cairo_pattern_set_filter(cairo_get_source(cr.get()), CAIRO_FILTER_BILINEAR);
+    cairo_pattern_set_extend(cairo_get_source(cr.get()), CAIRO_EXTEND_PAD);
+    cairo_set_operator(cr.get(), CAIRO_OPERATOR_SOURCE);
+    cairo_paint(cr.get());
+    return result;
+}
+
+/// The shadow of a page of the given size, over `area`; the page itself stays clear
+xoj::util::CairoSurfaceSPtr renderShadow(int pageWidth, int pageHeight, const Area& area) {
+    const int w = area.width * SAMPLES;
+    const int h = area.height * SAMPLES;
+    xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h), xoj::util::adopt);
+    cairo_surface_flush(surface.get());
+    uint8_t* data = cairo_image_surface_get_data(surface.get());
+    if (!data) {
+        return surface;
+    }
+    const int stride = cairo_image_surface_get_stride(surface.get());
+
+    // A shadow of a rectangle is the product of what each axis covers
+    std::vector<std::array<double, LAYERS.size()>> columns(static_cast<size_t>(w));
+    for (int i = 0; i < w; ++i) {
+        const double x = area.x + (i + 0.5) / SAMPLES;
+        for (size_t n = 0; n < LAYERS.size(); ++n) {
+            const auto& l = LAYERS[n];
+            columns[static_cast<size_t>(i)][n] = coverage(x, -l.spread, pageWidth + l.spread, l.blur);
         }
     }
-    cairo_surface_mark_dirty(surf.get());
-    return surf;
+
+    for (int j = 0; j < h; ++j) {
+        const double y = area.y + (j + 0.5) / SAMPLES;
+        std::array<double, LAYERS.size()> row{};
+        for (size_t n = 0; n < LAYERS.size(); ++n) {
+            const auto& l = LAYERS[n];
+            row[n] = l.opacity * coverage(y, l.offsetY - l.spread, pageHeight + l.offsetY + l.spread, l.blur);
+        }
+        auto* out = reinterpret_cast<uint32_t*>(data + static_cast<std::ptrdiff_t>(j) * stride);
+        for (int i = 0; i < w; ++i) {
+            const double x = area.x + (i + 0.5) / SAMPLES;
+            if (x > 0 && x < pageWidth && y > 0 && y < pageHeight) {
+                out[i] = 0;
+                continue;
+            }
+            double clear = 1.0;
+            for (size_t n = 0; n < LAYERS.size(); ++n) {
+                clear *= 1.0 - row[n] * columns[static_cast<size_t>(i)][n];
+            }
+            const double alpha = 1.0 - clear;
+            const auto a = static_cast<uint32_t>(std::lround(alpha * 255.0));
+            const auto b = static_cast<uint32_t>(std::lround(alpha * SHADOW_BLUE * 255.0));
+            out[i] = (a << 24) | b;  // premultiplied
+        }
+    }
+    cairo_surface_mark_dirty(surface.get());
+    return surface;
 }
 
-xoj::util::CairoSurfaceSPtr createShadowStripSurface(int width, int height, const unsigned char* alphas, int count,
-                                                     bool horizontal, uint8_t r = 0, uint8_t g = 0, uint8_t b = 0) {
-    xoj_assert(horizontal ? (height == count) : (width == count));
-    xoj::util::CairoSurfaceSPtr surf(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height), xoj::util::adopt);
-    cairo_surface_flush(surf.get());
-    uint8_t* data = cairo_image_surface_get_data(surf.get());
-    const int stride = cairo_image_surface_get_stride(surf.get());
-    xoj_assert(data != nullptr && stride >= width * 4);
+xoj::util::GObjectSPtr<GdkTexture> textureFromCairoSurface(cairo_surface_t* surface) {
+    cairo_surface_flush(surface);
+    const int w = cairo_image_surface_get_width(surface);
+    const int h = cairo_image_surface_get_height(surface);
+    const auto stride = static_cast<size_t>(cairo_image_surface_get_stride(surface));
+    GBytes* bytes = g_bytes_new(cairo_image_surface_get_data(surface), stride * static_cast<size_t>(h));
+    xoj::util::GObjectSPtr<GdkTexture> texture(gdk_memory_texture_new(w, h, GDK_MEMORY_DEFAULT, bytes, stride),
+                                               xoj::util::adopt);
+    g_bytes_unref(bytes);
+    return texture;
+}
 
-    if (horizontal) {
-        for (int y = 0; y < count; ++y) {
-            auto* row = reinterpret_cast<uint32_t*>(data + static_cast<std::ptrdiff_t>(y) * stride);
-            std::fill_n(row, width, premulArgb32(r, g, b, alphas[y]));
-        }
-    } else {
-        for (int y = 0; y < height; ++y) {
-            auto* row = reinterpret_cast<uint32_t*>(data + static_cast<std::ptrdiff_t>(y) * stride);
-            for (int x = 0; x < count; ++x) {
-                row[x] = premulArgb32(r, g, b, alphas[x]);
+/// A part of the shadow: the same pixels for both ways of drawing
+struct Image {
+    /// Image pixels per canvas pixel
+    int density = 1;
+    /// For cairo
+    xoj::util::CairoSurfaceSPtr surface;
+    /// For render nodes
+    xoj::util::GObjectSPtr<GdkTexture> texture;
+};
+
+xoj::util::CairoSurfaceSPtr renderImage(int pageWidth, int pageHeight, const Area& area, int density) {
+    auto surface = renderShadow(pageWidth, pageHeight, area);
+    return density == SAMPLES ? std::move(surface) : halve(surface.get());
+}
+
+/// The surface shows `area`, the texture `textureArea`
+Image makeImage(int pageWidth, int pageHeight, const Area& area, const Area& textureArea, int density) {
+    Image image;
+    image.density = density;
+    image.surface = renderImage(pageWidth, pageHeight, area, density);
+    image.texture = textureFromCairoSurface(renderImage(pageWidth, pageHeight, textureArea, density).get());
+    return image;
+}
+
+/// Where the shadow of a page is split along an axis of this length: before the page, the end of the corner, the edge,
+/// the corner at the far end and what reaches beyond
+constexpr std::array<int, 4> cuts(int length, int before, int after) {
+    return {-before, CORNER, length - CORNER, length + after};
+}
+
+/// The area of the corner or edge in row and column (0..2) around a page. Edges stop at the page: nothing is under it.
+constexpr Area pieceArea(size_t row, size_t column, int width, int height) {
+    const auto xs = cuts(width, LEFT, RIGHT);
+    const auto ys = cuts(height, TOP, BOTTOM);
+    Area area{xs[column], ys[row], xs[column + 1] - xs[column], ys[row + 1] - ys[row]};
+    if (column == 1) {  // top and bottom edge
+        area.y = row == 0 ? -TOP : height;
+        area.height = row == 0 ? TOP : BOTTOM;
+    }
+    if (row == 1) {  // left and right edge
+        area.x = column == 0 ? -LEFT : width;
+        area.width = column == 0 ? LEFT : RIGHT;
+    }
+    return area;
+}
+
+/// Calls piece(row, column) for the four corners and the four edges
+template <class Piece>
+void forEachPiece(Piece&& piece) {
+    for (size_t row = 0; row < 3; ++row) {
+        for (size_t column = 0; column < 3; ++column) {
+            if (row != 1 || column != 1) {
+                piece(row, column);
             }
         }
     }
-    cairo_surface_mark_dirty(surf.get());
-    return surf;
 }
 
-void setPattern(cairo_t* cr, cairo_surface_t* patt, double offsetX, double offsetY) {
-    cairo_pattern_t* p = cairo_pattern_create_for_surface(patt);
-    cairo_pattern_set_extend(p, CAIRO_EXTEND_REPEAT);
-    cairo_matrix_t m;
-    cairo_matrix_init_translate(&m, -offsetX, -offsetY);
-    cairo_pattern_set_matrix(p, &m);
-    cairo_set_source(cr, p);
-    cairo_pattern_destroy(p);
+using Images = std::array<Image, 8>;
+
+/// The corners and edges of a template page's shadow, in the order of forEachPiece()
+Images makeEdgesAndCorners(int density) {
+    constexpr int side = 2 * CORNER + EDGE_LENGTH;
+    Images images;
+    size_t n = 0;
+    forEachPiece([&](size_t row, size_t column) {
+        const Area area = pieceArea(row, column, side, side);
+        Area slice = area;
+        if (column == 1) {
+            slice.width = 1;
+        }
+        if (row == 1) {
+            slice.height = 1;
+        }
+        images[n++] = makeImage(side, side, area, slice, density);
+    });
+    return images;
 }
 
-xoj::util::GObjectSPtr<GdkTexture> textureFromCairoSurface(cairo_surface_t* surf) {
-    cairo_surface_flush(surf);
-    const int w = cairo_image_surface_get_width(surf);
-    const int h = cairo_image_surface_get_height(surf);
-    const auto stride = static_cast<gsize>(cairo_image_surface_get_stride(surf));
-    const gsize totalBytes = stride * static_cast<gsize>(h);
-    auto* copy = static_cast<uint8_t*>(g_malloc(totalBytes));
-    std::memcpy(copy, cairo_image_surface_get_data(surf), totalBytes);
-    auto* bytes = g_bytes_new_take(copy, totalBytes);
-    xoj::util::GObjectSPtr<GdkTexture> tex(gdk_memory_texture_new(w, h, GDK_MEMORY_DEFAULT, bytes, stride),
-                                           xoj::util::adopt);
-    g_bytes_unref(bytes);
-    return tex;
+const Images& edgesAndCorners(int density) {
+    if (density == 1) {
+        static const Images images = makeEdgesAndCorners(1);
+        return images;
+    }
+    static const Images images = makeEdgesAndCorners(SAMPLES);
+    return images;
 }
 
-xoj::util::GObjectSPtr<GdkTexture> makeShadowStripTexture(const unsigned char* alphas, int count, bool horizontal) {
-    const int w = horizontal ? 1 : count;
-    const int h = horizontal ? count : 1;
-    auto surf = createShadowStripSurface(w, h, alphas, count, horizontal);
-    return textureFromCairoSurface(surf.get());
+/// Calls place(image, area) for the images making up the shadow of a page of this size
+template <class Place>
+void forEachImage(int width, int height, double scale, Place&& place) {
+    if (width <= 0 || height <= 0) {
+        return;
+    }
+    const int density = scale > 1 ? SAMPLES : 1;
+    if (width < SMALLEST_SIDE || height < SMALLEST_SIDE) {
+        // The corners run into each other: one image of the whole shadow. Only tiny pages, so it stays cheap.
+        const Area whole{-LEFT, -TOP, width + LEFT + RIGHT, height + TOP + BOTTOM};
+        place(makeImage(width, height, whole, whole, density), whole);
+        return;
+    }
+
+    const auto& images = edgesAndCorners(density);
+    size_t n = 0;
+    forEachPiece([&](size_t row, size_t column) { place(images[n++], pieceArea(row, column, width, height)); });
 }
 }  // namespace
 
-Shadow& Shadow::getInstance() {
-    static Shadow instance;
-    return instance;
+auto Shadow::getShadowBottomRightSize() -> int { return std::max(RIGHT, BOTTOM); }
+
+auto Shadow::getShadowTopLeftSize() -> int { return std::max(TOP, LEFT); }
+
+void Shadow::drawShadow(cairo_t* cr, int x, int y, int width, int height, double scale) {
+    forEachImage(width, height, scale, [&](const Image& image, const Area& area) {
+        cairo_surface_t* surface = image.surface.get();
+        const int tileWidth = cairo_image_surface_get_width(surface) / image.density;
+        const int tileHeight = cairo_image_surface_get_height(surface) / image.density;
+        // An edge is longer or shorter than its image: repeat it, copied rather than stretched
+        for (int top = 0; top < area.height; top += tileHeight) {
+            for (int left = 0; left < area.width; left += tileWidth) {
+                cairo_save(cr);
+                cairo_translate(cr, x + area.x + left, y + area.y + top);
+                cairo_scale(cr, 1.0 / image.density, 1.0 / image.density);
+                cairo_set_source_surface(cr, surface, 0, 0);
+                cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
+                cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
+                cairo_rectangle(cr, 0, 0, std::min(tileWidth, area.width - left) * image.density,
+                                std::min(tileHeight, area.height - top) * image.density);
+                cairo_fill(cr);
+                cairo_restore(cr);
+            }
+        }
+    });
 }
 
-Shadow::Shadow() {
-    const int sBrSize = shadowBottomRightSize;
-    const int sTlSize = shadowTopLeftSize;
-
-    this->edgeTopLeft = createShadowEdgeSurface(sTlSize, sTlSize, reinterpret_cast<u8ptr>(shadowEdge1));
-    this->edgeTopRight = createShadowEdgeSurface(sBrSize, sTlSize, reinterpret_cast<u8ptr>(shadowEdge2));
-    this->edgeBottomRight = createShadowEdgeSurface(sBrSize, sBrSize, reinterpret_cast<u8ptr>(shadowEdge3));
-    this->edgeBottomLeft = createShadowEdgeSurface(sTlSize, sBrSize, reinterpret_cast<u8ptr>(shadowEdge4));
-}
-
-auto Shadow::getShadowBottomRightSize() -> int { return shadowBottomRightSize; }
-
-auto Shadow::getShadowTopLeftSize() -> int { return shadowTopLeftSize; }
-
-void Shadow::paintEdge(cairo_t* cr, cairo_surface_t* image, int x, int y, int width, int height) {
-    cairo_set_source_surface(cr, image, x - width, y - height);
-    cairo_rectangle(cr, x - width, y - height, width * 2, height * 2);
-    cairo_fill(cr);
-}
-
-void Shadow::drawShadowTop(cairo_t* cr, int x, int y, int width) {
-    if (!this->top) {
-        this->top = createShadowStripSurface(PATTERN_LENGTH, shadowTopLeftSize, shadowTopLeft, shadowTopLeftSize, true);
-    }
-
-    setPattern(cr, this->top.get(), x + shadowTopLeftSize, y - shadowTopLeftSize);
-    cairo_rectangle(cr, x + shadowTopLeftSize, y - shadowTopLeftSize, width - 2 * shadowTopLeftSize, shadowTopLeftSize);
-    cairo_fill(cr);
-}
-
-void Shadow::drawShadowLeft(cairo_t* cr, int x, int y, int height) {
-    if (!this->left) {
-        this->left =
-                createShadowStripSurface(shadowTopLeftSize, PATTERN_LENGTH, shadowTopLeft, shadowTopLeftSize, false);
-    }
-
-    setPattern(cr, this->left.get(), x - shadowTopLeftSize, y + shadowTopLeftSize);
-    cairo_rectangle(cr, x - shadowTopLeftSize, y + shadowTopLeftSize, shadowTopLeftSize,
-                    height - 2 * shadowTopLeftSize);
-    cairo_fill(cr);
-}
-
-void Shadow::drawShadowRight(cairo_t* cr, int x, int y, int height) {
-    if (!this->right) {
-        this->right = createShadowStripSurface(shadowBottomRightSize, PATTERN_LENGTH, shadowBottomRight,
-                                               shadowBottomRightSize, false);
-    }
-
-    setPattern(cr, this->right.get(), x, y + shadowBottomRightSize);
-    cairo_rectangle(cr, x, y + shadowBottomRightSize, shadowBottomRightSize, height - 2 * shadowBottomRightSize);
-    cairo_fill(cr);
-}
-
-void Shadow::drawShadowBottom(cairo_t* cr, int x, int y, int width) {
-    if (!this->bottom) {
-        this->bottom = createShadowStripSurface(PATTERN_LENGTH, shadowBottomRightSize, shadowBottomRight,
-                                                shadowBottomRightSize, true);
-    }
-
-    setPattern(cr, this->bottom.get(), x + shadowBottomRightSize, y);
-    cairo_rectangle(cr, x + shadowBottomRightSize, y, width - 2 * shadowBottomRightSize, shadowBottomRightSize);
-    cairo_fill(cr);
-}
-
-void Shadow::drawShadowImpl(cairo_t* cr, int x, int y, int width, int height) {
-    const int sBrSize = shadowBottomRightSize;
-    const int sTlSize = shadowTopLeftSize;
-
-    drawShadowTop(cr, x, y, width - 3);
-    drawShadowLeft(cr, x, y, height - 3);
-    drawShadowRight(cr, x + width, y - 4, height + 5);
-    drawShadowBottom(cr, x - 4, y + height, width + 5);
-
-    paintEdge(cr, this->edgeTopLeft.get(), x, y, sTlSize, sTlSize);
-    paintEdge(cr, this->edgeTopRight.get(), x + width + 1, y, sBrSize, sTlSize);
-    paintEdge(cr, this->edgeBottomLeft.get(), x, y + height + 1, sTlSize, sBrSize);
-    paintEdge(cr, this->edgeBottomRight.get(), x + width + 1, y + height + 1, sBrSize, sBrSize);
-}
-
-void Shadow::drawShadow(cairo_t* cr, int x, int y, int width, int height) {
-    getInstance().drawShadowImpl(cr, x, y, width, height);
-}
-
-void Shadow::ensureTextures() {
-    if (this->texEdgeTopLeft) {
-        return;
-    }
-    this->texEdgeTopLeft = textureFromCairoSurface(this->edgeTopLeft.get());
-    this->texEdgeTopRight = textureFromCairoSurface(this->edgeTopRight.get());
-    this->texEdgeBottomLeft = textureFromCairoSurface(this->edgeBottomLeft.get());
-    this->texEdgeBottomRight = textureFromCairoSurface(this->edgeBottomRight.get());
-    this->texTop = makeShadowStripTexture(shadowTopLeft, shadowTopLeftSize, true);
-    this->texLeft = makeShadowStripTexture(shadowTopLeft, shadowTopLeftSize, false);
-    this->texRight = makeShadowStripTexture(shadowBottomRight, shadowBottomRightSize, false);
-    this->texBottom = makeShadowStripTexture(shadowBottomRight, shadowBottomRightSize, true);
-}
-
-void Shadow::drawShadowNodesImpl(GtkSnapshot* snapshot, double x, double y, int width, int height) {
-    const int sBrSize = shadowBottomRightSize;
-    const int sTlSize = shadowTopLeftSize;
-
-    const int topW = width - 3 - 2 * sTlSize;
-    const int leftH = height - 3 - 2 * sTlSize;
-    const int rightH = height + 5 - 2 * sBrSize;
-    const int bottomW = width + 5 - 2 * sBrSize;
-
-    if (topW <= 0 || leftH <= 0 || rightH <= 0 || bottomW <= 0) {
-        const auto bounds = GRAPHENE_RECT_INIT(static_cast<float>(x - sTlSize), static_cast<float>(y - sTlSize),
-                                               static_cast<float>(width + sTlSize + sBrSize + 2),
-                                               static_cast<float>(height + sTlSize + sBrSize + 2));
-        auto* cr = gtk_snapshot_append_cairo(snapshot, &bounds);
-        cairo_translate(cr, x, y);
-        drawShadowImpl(cr, 0, 0, width, height);
-        cairo_destroy(cr);
-        return;
-    }
-
-    ensureTextures();
-
-    const auto appendStrip = [&](GdkTexture* tex, double rx, double ry, int rw, int rh) {
-        const auto rect = GRAPHENE_RECT_INIT(static_cast<float>(rx), static_cast<float>(ry), static_cast<float>(rw),
-                                             static_cast<float>(rh));
+void Shadow::drawShadowNodes(GtkSnapshot* snapshot, double x, double y, int width, int height, double scale) {
+    forEachImage(width, height, scale, [&](const Image& image, const Area& area) {
+        const auto rect = GRAPHENE_RECT_INIT(static_cast<float>(x + area.x), static_cast<float>(y + area.y),
+                                             static_cast<float>(area.width), static_cast<float>(area.height));
         // A texture node, not a texture scale node: on HiDPI the GPU renderer draws the latter at 1x and upscales it
-        gtk_snapshot_append_texture(snapshot, tex, &rect);
-    };
-    const auto appendCorner = [&](GdkTexture* tex, double cx, double cy, int cw, int ch) {
-        const auto rect = GRAPHENE_RECT_INIT(static_cast<float>(cx - cw), static_cast<float>(cy - ch),
-                                             static_cast<float>(cw * 2), static_cast<float>(ch * 2));
-        gtk_snapshot_append_texture(snapshot, tex, &rect);
-    };
-
-    appendStrip(this->texTop.get(), x + sTlSize, y - sTlSize, topW, sTlSize);
-    appendStrip(this->texLeft.get(), x - sTlSize, y + sTlSize, sTlSize, leftH);
-    appendStrip(this->texRight.get(), x + width, y - 4 + sBrSize, sBrSize, rightH);
-    appendStrip(this->texBottom.get(), x - 4 + sBrSize, y + height, bottomW, sBrSize);
-
-    appendCorner(this->texEdgeTopLeft.get(), x, y, sTlSize, sTlSize);
-    appendCorner(this->texEdgeTopRight.get(), x + width + 1, y, sBrSize, sTlSize);
-    appendCorner(this->texEdgeBottomLeft.get(), x, y + height + 1, sTlSize, sBrSize);
-    appendCorner(this->texEdgeBottomRight.get(), x + width + 1, y + height + 1, sBrSize, sBrSize);
-}
-
-void Shadow::drawShadowNodes(GtkSnapshot* snapshot, double x, double y, int width, int height) {
-    getInstance().drawShadowNodesImpl(snapshot, x, y, width, height);
+        gtk_snapshot_append_texture(snapshot, image.texture.get(), &rect);
+    });
 }

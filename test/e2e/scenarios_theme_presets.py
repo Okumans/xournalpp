@@ -15,7 +15,7 @@ FOLLOW_SWITCH = (915, 369)
 FOLLOW_DARK_COMBO = (880, 486)
 
 DARK_BETWEEN = 0xFF1B1B1E
-LIGHT_BETWEEN = 0xFFDCDAD5
+LIGHT_BETWEEN = 0xFFEBEBED
 CANVAS_BG_PROBE = (1150, 400)      # right of the page, inside the canvas
 PRESET_LIST = (820, 270, 940, 385)         # where the items of the open Preset list are
 FOLLOW_DARK_LIST = (840, 495, 950, 560)    # and those of the list of FOLLOW_DARK_COMBO
@@ -99,6 +99,8 @@ def presets_apply(t: T) -> None:
             str(prop(t, "colorPalette")))
     between = pixel(t.frame(), *CANVAS_BG_PROBE)
     t.check(between[0] > 180, "the canvas background is light again", str(between))
+    t.check(prop(t, "backgroundColor") == str(LIGHT_BETWEEN), "Light brings back its between-page color",
+            str(prop(t, "backgroundColor")))
 
 
 @scenario("dialogs.theme_presets_user_presets", "dialogs")

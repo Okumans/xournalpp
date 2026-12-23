@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * Settings Dialog
+ * The soft shadow under the pages of the canvas
  *
  * @author Xournal++ Team
  * https://github.com/xournalpp/xournalpp
@@ -11,57 +11,21 @@
 
 #pragma once
 
-#include <cairo.h>    // for cairo_surface_t, cairo_t
-#include <gtk/gtk.h>  // for GtkSnapshot, GdkTexture
+#include <cairo.h>    // for cairo_t
+#include <gtk/gtk.h>  // for GtkSnapshot
 
-#include "util/raii/CairoWrappers.h"
-#include "util/raii/GObjectSPtr.h"
-
+/**
+ * Draws the shadow around a page (never under it). The shadow is computed once into a few small images which both
+ * ways of drawing place around the page, so that a page looks the same from render nodes and from cairo.
+ *
+ * `scale` is the device pixels per canvas pixel of the screen. It picks images of 1 or 2 pixels per canvas pixel, so
+ * that drawing them is a plain copy. A cairo context does not tell: it may belong to a recording surface.
+ */
 class Shadow {
-private:
-    Shadow();
-    ~Shadow() = default;
-
-    static Shadow& getInstance();
-
-    void drawShadowImpl(cairo_t* cr, int x, int y, int width, int height);
-
-    static void paintEdge(cairo_t* cr, cairo_surface_t* image, int x, int y, int width, int height);
-
-    void drawShadowTop(cairo_t* cr, int x, int y, int width);
-    void drawShadowLeft(cairo_t* cr, int x, int y, int height);
-    void drawShadowRight(cairo_t* cr, int x, int y, int height);
-    void drawShadowBottom(cairo_t* cr, int x, int y, int width);
-
 public:
-    /**
-     * This is the public interface of this class
-     */
-    static void drawShadow(cairo_t* cr, int x, int y, int width, int height);
-    static void drawShadowNodes(GtkSnapshot* snapshot, double x, double y, int width, int height);
+    static void drawShadow(cairo_t* cr, int x, int y, int width, int height, double scale);
+    static void drawShadowNodes(GtkSnapshot* snapshot, double x, double y, int width, int height, double scale);
+    /// How far the shadow reaches beyond the page, to repaint all of it
     static int getShadowBottomRightSize();
     static int getShadowTopLeftSize();
-
-private:
-    void ensureTextures();
-    void drawShadowNodesImpl(GtkSnapshot* snapshot, double x, double y, int width, int height);
-
-    xoj::util::CairoSurfaceSPtr edgeTopLeft;
-    xoj::util::CairoSurfaceSPtr edgeTopRight;
-    xoj::util::CairoSurfaceSPtr edgeBottomLeft;
-    xoj::util::CairoSurfaceSPtr edgeBottomRight;
-
-    xoj::util::CairoSurfaceSPtr top;
-    xoj::util::CairoSurfaceSPtr right;
-    xoj::util::CairoSurfaceSPtr bottom;
-    xoj::util::CairoSurfaceSPtr left;
-
-    xoj::util::GObjectSPtr<GdkTexture> texEdgeTopLeft;
-    xoj::util::GObjectSPtr<GdkTexture> texEdgeTopRight;
-    xoj::util::GObjectSPtr<GdkTexture> texEdgeBottomLeft;
-    xoj::util::GObjectSPtr<GdkTexture> texEdgeBottomRight;
-    xoj::util::GObjectSPtr<GdkTexture> texTop;
-    xoj::util::GObjectSPtr<GdkTexture> texRight;
-    xoj::util::GObjectSPtr<GdkTexture> texBottom;
-    xoj::util::GObjectSPtr<GdkTexture> texLeft;
 };

@@ -819,6 +819,7 @@ class Result:
 
 # Settings the harness (or a scenario) writes into settings.xml. Values are the strings the file stores.
 AppSettings = TypedDict("AppSettings", {
+    "selectionBorderColor": str,
     "autosaveEnabled": str, "autosaveTimeout": str, "autoloadMostRecent": str, "autoloadPdfXoj": str, "disableAudio": str,
     "defaultSaveName": str, "showSidebar": str, "sidebarOnRight": str, "sidebarWidth": str, "maximized": str,
     "mainWndWidth": str, "mainWndHeight": str, "selectedToolbar": str, "defaultViewModeAttributes": str, "themeVariant": str,
@@ -872,6 +873,8 @@ class T:
     # -- app lifecycle ------------------------------------------------------------------------------------------
     def settings_xml(self, extra: AppSettings | None = None) -> str:
         props: dict[str, str] = {
+            # The frame of the current page. The default is the blue of the dialogs' main button; scenarios look for both.
+            "selectionBorderColor": str(0xFFFF0000),
             "autosaveEnabled": "false",
             "autoloadMostRecent": "false",
             "autoloadPdfXoj": "false",

@@ -351,9 +351,10 @@ static void gtk_xournal_draw_shadow(GtkXournal* xournal, cairo_t* cr, int left, 
                                     bool selected) {
     Settings* settings = xournal->view->getControl()->getSettings();
     bool showShadow = settings->isShowPageShadow();
+    const double scale = xournal->tileCache->surfaceScale;
     if (selected) {
         if (showShadow) {
-            Shadow::drawShadow(cr, left - 2, top - 2, width + 4, height + 4);
+            Shadow::drawShadow(cr, left - 2, top - 2, width + 4, height + 4, scale);
         }
 
         // Draw border
@@ -365,16 +366,16 @@ static void gtk_xournal_draw_shadow(GtkXournal* xournal, cairo_t* cr, int left, 
         cairo_rectangle(cr, left - 1, top - 1, width + 2, height + 2);
         cairo_stroke(cr);
     } else if (showShadow) {
-        Shadow::drawShadow(cr, left, top, width, height);
+        Shadow::drawShadow(cr, left, top, width, height, scale);
     }
 }
 
 static void gtk_xournal_draw_page_chrome_nodes(GtkSnapshot* snapshot, const Settings* settings, double left, double top,
-                                               int width, int height, bool selected) {
+                                               int width, int height, bool selected, double scale) {
     const bool showShadow = settings->isShowPageShadow();
     if (selected) {
         if (showShadow) {
-            Shadow::drawShadowNodes(snapshot, left - 2.0, top - 2.0, width + 4, height + 4);
+            Shadow::drawShadowNodes(snapshot, left - 2.0, top - 2.0, width + 4, height + 4, scale);
         }
         GskRoundedRect outline;
         const auto borderRect = GRAPHENE_RECT_INIT(static_cast<float>(left - 2.0), static_cast<float>(top - 2.0),
@@ -385,7 +386,7 @@ static void gtk_xournal_draw_page_chrome_nodes(GtkSnapshot* snapshot, const Sett
         const GdkRGBA colors[4] = {rgba, rgba, rgba, rgba};
         gtk_snapshot_append_border(snapshot, &outline, widths, colors);
     } else if (showShadow) {
-        Shadow::drawShadowNodes(snapshot, left, top, width, height);
+        Shadow::drawShadowNodes(snapshot, left, top, width, height, scale);
     }
 }
 
@@ -655,7 +656,7 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
         const double wx = pos.x - scrollX;
         const double wy = pos.y - scrollY;
 
-        gtk_xournal_draw_page_chrome_nodes(snapshot, settings, wx, wy, pw, ph, pv->isSelected());
+        gtk_xournal_draw_page_chrome_nodes(snapshot, settings, wx, wy, pw, ph, pv->isSelected(), surfaceScale);
 
         XojPageView::TextureSyncInfo syncInfo;
         if (pv->syncAndCollectTextureTiles(zoom, dpiScale, cache.pageTilesScratch, syncInfo)) {
