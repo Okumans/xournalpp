@@ -17,6 +17,7 @@
 
 #include "control/Control.h"
 #include "control/tools/CoordinateSystemHandler.h"
+#include "control/tools/EraseGesture.h"
 #include "control/tools/ImageSizeSelection.h"
 #include "control/tools/LaserPointerHandler.h"
 #include "control/tools/LatexGesture.h"
@@ -62,6 +63,7 @@ struct PageViewTestPeer {
                    dynamic_cast<VerticalToolHandler*>(h)     ? "vspace" :
                    dynamic_cast<ImageSizeSelection*>(h)      ? "image" :
                    dynamic_cast<LatexGesture*>(h)            ? "latex" :
+                   dynamic_cast<EraseGesture*>(h)            ? "eraser" :
                    dynamic_cast<PlayObjectGesture*>(h)       ? "" :
                                                                typeid(*h).name();
         };
@@ -84,9 +86,6 @@ struct PageViewTestPeer {
         }
         if (v->textEditor) {
             add("text");
-        }
-        if (v->inEraser) {
-            add("eraser");
         }
         return out;
     }

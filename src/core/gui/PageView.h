@@ -43,7 +43,6 @@
 #include "Layout.h"            // for Layout
 #include "LegacyRedrawable.h"  // for LegacyRedrawable
 
-class EraseHandler;
 class InputHandler;
 class Layer;
 class SearchControl;
@@ -134,7 +133,9 @@ public:
     /// inside the view dies with it.
     void abandonGesture();
     void resetShapeRecognizer();
-    void finalizeEraser();
+    /// What the stroke gestures of this page share: the line constraint (Shift) and the shape recognizer
+    StraightLineConstraintState& getStraightLineConstraint();
+    ShapeRecognizer& getShapeRecognizer();
 
     bool searchTextOnPage(const std::string& text, size_t index, size_t* occurrences, XojPdfRectangle* matchRect);
 
@@ -312,7 +313,6 @@ private:
     PageRef page;
     XournalView* xournal = nullptr;
     Settings* settings = nullptr;
-    std::unique_ptr<EraseHandler> eraser;
     std::unique_ptr<StraightLineConstraintState> straightLineConstraint;
     std::unique_ptr<ShapeRecognizer> shapeRecognizer;
     Layer* shapeRecognizerLayer = nullptr;
@@ -374,7 +374,6 @@ private:
         }
     } textureCache;
 
-    bool inEraser = false;
     bool startEditingOnButtonRelease = false;
     bool inLatexDoubleClick = false;
 

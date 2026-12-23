@@ -2,14 +2,18 @@
 
 #include <string>  // for string
 
+#include "control/Control.h"
 #include "control/ToolHandler.h"
 #include "control/stylebar/ToolStyle.h"
+#include "control/tools/EraseGesture.h"
 #include "control/tools/ImageSizeSelection.h"
 #include "control/tools/LaserPointerHandler.h"
 #include "control/tools/LatexGesture.h"
 #include "control/tools/PlayObjectGesture.h"
 #include "control/tools/ShapeToolHandler.h"
+#include "control/tools/StrokeHandler.h"
 #include "control/tools/VerticalToolHandler.h"
+#include "gui/PageView.h"
 
 namespace xoj::canvastool {
 
@@ -31,6 +35,11 @@ private:
 
 ToolCursor drawnCursorOf(StrokeTool::Value kind) {
     return kind == StrokeTool::HIGHLIGHTER ? ToolCursor::Drawn::HIGHLIGHTER : ToolCursor::Drawn::PEN;
+}
+
+std::unique_ptr<InputHandler> makeStrokeGesture(const GestureContext& c) {
+    return std::make_unique<StrokeHandler>(&c.control, c.page, c.view.getStraightLineConstraint(),
+                                           c.view.getShapeRecognizer());
 }
 
 /// Pen and highlighter: what they do depends on the drawing mode
@@ -68,6 +77,16 @@ public:
     std::optional<StrokeTool> strokeTool() const override { return StrokeTool(StrokeTool::ERASER); }
     ToolCursor cursor(const CursorState&) const override { return ToolCursor::Drawn::ERASER; }
     const xoj::stylebar::ToolStyle* style() const override { return &xoj::stylebar::eraserStyle(); }
+    /// Whiteout paints over, the other modes take away
+    std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
+        if (c.control.getToolHandler()->getEraserType() == ERASER_TYPE_WHITEOUT) {
+            return makeStrokeGesture(c);
+        }
+        return std::make_unique<EraseGesture>(&c.control, c.page, &c.view, *this);
+    }
+    HoverFeedback hoverFeedback(const ToolHandler& tools) const override {
+        return tools.getEraserType() == ERASER_TYPE_DELETE_STROKE ? HoverFeedback::ERASE_TARGET : HoverFeedback::NONE;
+    }
 };
 
 class LaserPointerTool: public BuiltinTool {
