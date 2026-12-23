@@ -8,7 +8,8 @@
 #include <gio/gio.h>  // for g_file_new_for_commandlin...
 #include <glib.h>     // for g_message, g_error
 
-#include "control/jobs/ExportParameters.h"  // for EXPORT_FORMAT
+#include "control/exportformat/PngExportFormat.h"  // for PngExportFormat
+#include "control/jobs/ExportParameters.h"         // for EXPORT_FORMAT
 #include "control/jobs/ImageExport.h"       // for ImageExport, EXPORT_GRAPH...
 #include "control/jobs/ProgressListener.h"  // for DummyProgressListener
 #include "model/Document.h"                 // for Document
@@ -40,7 +41,10 @@ void exportImg(Document* doc, fs::path outfile, const char* range, const char* l
 
     DummyProgressListener progress;
 
-    ImageExport imgExport(doc, std::move(outfile), format, exportBackground, exportRange);
+    const xoj::exporting::PngExportFormat png;
+    ImageExport imgExport = format == EXPORT_GRAPHICS_PNG ?
+                                    ImageExport(doc, std::move(outfile), png, exportBackground, exportRange) :
+                                    ImageExport(doc, std::move(outfile), format, exportBackground, exportRange);
 
     if (format == EXPORT_GRAPHICS_PNG) {
         if (pngDpi > 0) {

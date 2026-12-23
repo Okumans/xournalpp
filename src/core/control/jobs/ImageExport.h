@@ -26,6 +26,10 @@ class Document;
 class ProgressListener;
 class DocumentView;
 
+namespace xoj::exporting {
+class PageImageExportFormat;
+}
+
 /**
  * @brief A class handling export as images
  */
@@ -33,6 +37,8 @@ class ImageExport {
 public:
     ImageExport(Document* doc, fs::path file, ExportFormat format, ExportBackgroundType exportBackground,
                 const PageRangeVector& exportRange);
+    ImageExport(Document* doc, fs::path file, const xoj::exporting::PageImageExportFormat& format,
+                ExportBackgroundType exportBackground, const PageRangeVector& exportRange);
     virtual ~ImageExport();
 
 public:
@@ -73,13 +79,8 @@ private:
      * @param width the width of the page being exported
      * @param height the height of the page being exported
      * @param id the id of the page being exported
-     * @param zoomRatio the zoom ratio for PNG exports with fixed DPI
-     *
-     * @return the zoom ratio of the current page if the export type is PNG, 0.0 otherwise
-     *          The return value may differ from that of the parameter zoomRatio
-     *          if the export has fixed page width or height (in pixels)
      */
-    double createSurface(double width, double height, size_t id, double zoomRatio);
+    void createSurface(double width, double height, size_t id);
 
     /**
      * Free / store the surface
@@ -99,11 +100,9 @@ private:
      * @brief Export a single PNG/SVG page
      * @param pageId The index of the page being exported
      * @param id The number of the page being exported
-     * @param zoomRatio The zoom ratio for PNG exports with fixed DPI
-     * @param format The format of the exported image
      * @param view A DocumentView for drawing the page
      */
-    void exportImagePage(size_t pageId, size_t id, double zoomRatio, ExportFormat format, DocumentView& view);
+    void exportImagePage(size_t pageId, size_t id, DocumentView& view);
 
     static constexpr size_t SINGLE_PAGE = size_t(-1);
 
@@ -122,6 +121,9 @@ public:
      * Export graphics format
      */
     ExportFormat format = EXPORT_GRAPHICS_UNDEFINED;
+
+    /// The format object, unless the format has none yet
+    const xoj::exporting::PageImageExportFormat* imageFormat = nullptr;
 
     /**
      * Do not export the Background

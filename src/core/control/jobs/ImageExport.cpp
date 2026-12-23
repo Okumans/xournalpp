@@ -1,6 +1,5 @@
 #include "ImageExport.h"
 
-#include <cmath>    // for round
 #include <cstddef>  // for size_t
 #include <memory>   // for __shared_ptr_access, allocat...
 #include <utility>  // for move
@@ -8,14 +7,14 @@
 
 #include <cairo-svg.h>  // for cairo_svg_surface_create
 
-#include "control/jobs/BaseExportJob.h"  // for EXPORT_BACKGROUND_NONE, EXPO...
+#include "control/exportformat/PageImageExportFormat.h"  // for PageImageExportFormat
+#include "control/jobs/BaseExportJob.h"                  // for EXPORT_BACKGROUND_NONE, EXPO...
 #include "model/Document.h"              // for Document
 #include "model/PageRef.h"               // for PageRef
 #include "model/PageType.h"              // for PageType
 #include "model/XojPage.h"               // for XojPage
 #include "pdf/base/XojPdfPage.h"         // for XojPdfPageSPtr, XojPdfPage
 #include "util/StringUtils.h"            // for char_cast
-#include "util/Util.h"                   // for DPI_NORMALIZATION_FACTOR
 #include "util/i18n.h"                   // for _
 #include "view/DocumentView.h"           // for DocumentView
 #include "view/LayerView.h"
@@ -30,6 +29,14 @@ using std::string;
 ImageExport::ImageExport(Document* doc, fs::path file, ExportFormat format, ExportBackgroundType exportBackground,
                          const PageRangeVector& exportRange):
         doc(doc), file(std::move(file)), format(format), exportBackground(exportBackground), exportRange(exportRange) {}
+
+ImageExport::ImageExport(Document* doc, fs::path file, const xoj::exporting::PageImageExportFormat& format,
+                         ExportBackgroundType exportBackground, const PageRangeVector& exportRange):
+        doc(doc),
+        file(std::move(file)),
+        exportBackground(exportBackground),
+        exportRange(exportRange),
+        imageFormat(&format) {}
 
 ImageExport::~ImageExport() = default;
 
@@ -71,35 +78,16 @@ auto ImageExport::getLastErrorMsg() const -> string { return lastError; }
  * @param width the width of the page being exported
  * @param height the height of the page being exported
  * @param id the id of the page being exported
- * @param zoomRatio the zoom ratio for PNG exports with fixed DPI
- *
- * @return the zoom ratio of the current page if the export type is PNG, 0.0 otherwise
- *          The return value may differ from that of the parameter zoomRatio if the export has fixed page width or
- * height (in pixels). In this case, the zoomRatio (and the DPI) is page-dependent as soon as the document has pages of
- * different sizes.
  */
-auto ImageExport::createSurface(double width, double height, size_t id, double zoomRatio) -> double {
+void ImageExport::createSurface(double width, double height, size_t id) {
+    if (imageFormat) {
+        const auto page = imageFormat->createSurface(width, height, getFilenameWithNumber(id), qualityParameter);
+        this->surface = page.surface;
+        this->cr = cairo_create(this->surface);
+        cairo_scale(this->cr, page.scale, page.scale);
+        return;
+    }
     switch (this->format) {
-        case EXPORT_GRAPHICS_PNG:
-            switch (this->qualityParameter.getQualityCriterion()) {
-                case EXPORT_QUALITY_WIDTH:
-                    zoomRatio = ((double)this->qualityParameter.getValue()) / width;
-                    this->surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, this->qualityParameter.getValue(),
-                                                               (int)std::round(height * zoomRatio));
-                    break;
-                case EXPORT_QUALITY_HEIGHT:
-                    zoomRatio = ((double)this->qualityParameter.getValue()) / height;
-                    this->surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, (int)std::round(width * zoomRatio),
-                                                               this->qualityParameter.getValue());
-                    break;
-                case EXPORT_QUALITY_DPI:  // Use the zoomRatio given as argument
-                    this->surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, (int)std::round(width * zoomRatio),
-                                                               (int)std::round(height * zoomRatio));
-                    break;
-            }
-            this->cr = cairo_create(this->surface);
-            cairo_scale(this->cr, zoomRatio, zoomRatio);
-            return zoomRatio;
         case EXPORT_GRAPHICS_SVG:
             this->surface =
                     cairo_svg_surface_create(char_cast(getFilenameWithNumber(id).u8string().c_str()), width, height);
@@ -109,7 +97,6 @@ auto ImageExport::createSurface(double width, double height, size_t id, double z
         default:
             this->lastError = _("Unsupported graphics format: ") + std::to_string(this->format);
     }
-    return 0.0;
 }
 
 /**
@@ -119,9 +106,8 @@ auto ImageExport::freeSurface(size_t id) -> bool {
     cairo_destroy(this->cr);
 
     cairo_status_t status = CAIRO_STATUS_SUCCESS;
-    if (format == EXPORT_GRAPHICS_PNG) {
-        auto filepath = getFilenameWithNumber(id);
-        status = cairo_surface_write_to_png(surface, char_cast(filepath.u8string().c_str()));
+    if (imageFormat) {
+        status = imageFormat->writeSurface(surface, getFilenameWithNumber(id));
     }
     cairo_surface_destroy(surface);
 
@@ -153,15 +139,13 @@ auto ImageExport::getFilenameWithNumber(size_t no) const -> fs::path {
  * @brief Export a single PNG/SVG page
  * @param pageId The index of the page being exported
  * @param id The number of the page being exported
- * @param zoomRatio The zoom ratio for PNG exports with fixed DPI
- * @param format The format of the exported image
  * @param view A DocumentView for drawing the page
  */
-void ImageExport::exportImagePage(size_t pageId, size_t id, double zoomRatio, ExportFormat format, DocumentView& view) {
+void ImageExport::exportImagePage(size_t pageId, size_t id, DocumentView& view) {
     std::shared_lock<Document> lock(*doc);
     ConstPageRef page = doc->getPage(pageId);
 
-    zoomRatio = createSurface(page->getWidth(), page->getHeight(), id, zoomRatio);
+    createSurface(page->getWidth(), page->getHeight(), id);
 
     cairo_status_t state = cairo_surface_status(this->surface);
     if (state != CAIRO_STATUS_SUCCESS) {
@@ -176,8 +160,8 @@ void ImageExport::exportImagePage(size_t pageId, size_t id, double zoomRatio, Ex
         if (!popplerPage) {
             this->lastError = _("Error while exporting the pdf background: I cannot find the pdf page number ");
             this->lastError += std::to_string(pgNo);
-        } else if (format == EXPORT_GRAPHICS_PNG) {
-            popplerPage->render(cr);
+        } else if (imageFormat) {
+            imageFormat->renderPdfPage(*popplerPage, cr);
         } else {
             popplerPage->renderForPrinting(cr);
         }
@@ -225,14 +209,6 @@ void ImageExport::exportGraphics(ProgressListener* stateListener) {
 
     stateListener->setMaximumState(selectedCount);
 
-    /*
-     * Compute the zoomRatio only once if using DPI as a PNG quality criterion
-     */
-    double zoomRatio = 1.0;
-    if ((this->format == EXPORT_GRAPHICS_PNG) && (this->qualityParameter.getQualityCriterion() == EXPORT_QUALITY_DPI)) {
-        zoomRatio = ((double)this->qualityParameter.getValue()) / Util::DPI_NORMALIZATION_FACTOR;
-    }
-
     DocumentView view;
     size_t current = 0;
 
@@ -243,7 +219,7 @@ void ImageExport::exportGraphics(ProgressListener* stateListener) {
         }
 
         if (selectedPages[i]) {
-            exportImagePage(i, id, zoomRatio, format, view);
+            exportImagePage(i, id, view);
             stateListener->setCurrentState(++current);
         }
     }

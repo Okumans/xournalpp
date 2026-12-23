@@ -2753,8 +2753,6 @@ static const xoj::FileType& getFileType(ExportFormat fmt) {
         return format->getFileType();
     }
     switch (fmt) {
-        case EXPORT_GRAPHICS_PNG:
-            return xoj::FileTypes::PNG;
         case EXPORT_GRAPHICS_SVG:
             return xoj::FileTypes::SVG;
         case EXPORT_XOJ:

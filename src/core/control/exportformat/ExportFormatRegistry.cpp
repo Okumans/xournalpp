@@ -3,6 +3,7 @@
 #include <utility>  // for move
 
 #include "PdfExportFormat.h"
+#include "PngExportFormat.h"
 
 namespace xoj::exporting {
 
@@ -20,6 +21,7 @@ const ExportFormat* ExportFormatRegistry::find(std::string_view id) const {
 ExportFormatRegistry ExportFormatRegistry::makeBuiltin() {
     ExportFormatRegistry registry;
     registry.add(std::make_unique<PdfExportFormat>());
+    registry.add(std::make_unique<PngExportFormat>());
     return registry;
 }
 
@@ -32,6 +34,8 @@ const ExportFormat* portedFormat(::ExportFormat format) {
     switch (format) {
         case EXPORT_GRAPHICS_PDF:
             return ExportFormatRegistry::builtin().find("pdf");
+        case EXPORT_GRAPHICS_PNG:
+            return ExportFormatRegistry::builtin().find("png");
         default:
             return nullptr;
     }

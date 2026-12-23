@@ -30,9 +30,6 @@ CustomExportJob::~CustomExportJob() = default;
 void CustomExportJob::exportGraphics() {
     ImageExport imgExport(control->getDocument(), filepath, parameters->format, parameters->backgroundType,
                           parameters->pageRanges);
-    if (parameters->format == EXPORT_GRAPHICS_PNG) {
-        imgExport.setQualityParameter(parameters->qualityParameter);
-    }
     imgExport.exportGraphics(control);
     errorMsg = imgExport.getLastErrorMsg();
 }
