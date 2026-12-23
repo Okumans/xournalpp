@@ -4,13 +4,12 @@
 #include <utility>  // for move
 
 #include "control/Control.h"                          // for Control
-#include "control/jobs/BaseExportJob.h"               // for BaseExportJob::ExportType
+#include "control/exportformat/ExportFormatRegistry.h"  // for portedFormat
+#include "control/jobs/BaseExportJob.h"                 // for BaseExportJob::ExportType
 #include "control/jobs/ExportParameters.h"            // for ExportParameters
 #include "control/xojfile/LegacyXoppExportHandler.h"  // for LegacyXoppExportHandler
 #include "control/xojfile/XojExportHandler.h"         // for XojExportHandler
 #include "model/Document.h"                           // for Document
-#include "pdf/base/XojPdfExport.h"                    // for XojPdfExport
-#include "pdf/base/XojPdfExportFactory.h"             // for XojPdfExportFactory
 #include "util/XojMsgBox.h"                           // for XojMsgBox
 #include "util/i18n.h"                                // for _, FS, _F
 
@@ -57,28 +56,15 @@ void CustomExportJob::runXmlExport() {
 }
 
 void CustomExportJob::run() {
-    if (parameters->format == EXPORT_XOJ) {
+    if (const auto* format = xoj::exporting::portedFormat(parameters->format)) {
+        this->errorMsg = format->run(control, this->filepath, *parameters);
+        if (!this->errorMsg.empty()) {
+            callAfterRun();
+        }
+    } else if (parameters->format == EXPORT_XOJ) {
         runXmlExport<XojExportHandler>();
     } else if (parameters->format == EXPORT_XOPP_LEGACY) {
         runXmlExport<LegacyXoppExportHandler>();
-    } else if (parameters->format == EXPORT_GRAPHICS_PDF) {
-        if (!testFilepath(this->filepath)) {
-            callAfterRun();
-            return;
-        }
-        // don't lock the page here for the whole flow, else we get a dead lock...
-        // the ui is blocked, so there should be no changes...
-        Document* doc = control->getDocument();
-
-        std::unique_ptr<XojPdfExport> pdfe =
-                XojPdfExportFactory::createExport(doc, control, parameters->pdfExportBackend);
-
-        pdfe->setExportBackground(parameters->backgroundType);
-
-        if (!pdfe->createPdf(this->filepath, parameters->pageRanges, parameters->progressiveMode)) {
-            this->errorMsg = pdfe->getLastError();
-            callAfterRun();
-        }
     } else {
         exportGraphics();
         if (!this->errorMsg.empty()) {

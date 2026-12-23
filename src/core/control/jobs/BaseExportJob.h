@@ -17,6 +17,14 @@
 #include "filesystem.h"   // for path
 
 class Control;
+class Document;
+
+/**
+ * Test if the document may be exported to the given path
+ *
+ * Returns true if the path is validated. Else errorMsg says why, if there is something to tell.
+ */
+bool testExportTarget(Document* doc, const fs::path& file, std::string& errorMsg);
 
 class BaseExportJob: public BlockingJob {
 public:
@@ -27,16 +35,6 @@ protected:
 
 public:
     void afterRun() override;
-
-protected:
-    bool checkOverwriteBackgroundPDF(fs::path const& file) const;
-
-    /**
-     * Test if the given path is valid
-     *
-     * Returns true if the path is validated.
-     */
-    bool testFilepath(const fs::path& file) const;
 
 protected:
     fs::path filepath;
