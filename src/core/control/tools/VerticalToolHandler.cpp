@@ -2,6 +2,8 @@
 
 #include <algorithm>  // for max, min, minmax
 #include <memory>     // for __shared_ptr_access
+#include <mutex>
+#include <shared_mutex>
 
 #include <gdk/gdk.h>  // for GDK_KEY_Control_L
 
@@ -28,6 +30,13 @@ VerticalToolHandler::VerticalToolHandler(const PageRef& page, Control* control, 
     double ySnapped = snappingHandler.snapVertically(y, false);
     this->startY = ySnapped;
     this->endY = ySnapped;
+
+    {
+        std::shared_lock<Document> lock(*control->getDocument());
+        for (const Element* e: this->layer->getElementsView()) {
+            this->orderBefore.push_back(e);
+        }
+    }
 
     this->adoptElements(this->spacingSide);
 }
@@ -133,6 +142,22 @@ auto VerticalToolHandler::finalize() -> std::unique_ptr<MoveUndoAction> {
     page->fireRangeChanged(this->ownedElementsOriginalBoundingBox);
 
     return undo;
+}
+
+void VerticalToolHandler::cancel() {
+    this->viewPool->dispatchAndClear(xoj::view::VerticalToolView::FINALIZATION_REQUEST);
+    {
+        std::unique_lock<Document> lock(*this->control->getDocument());
+        for (size_t pos = 0; pos < this->orderBefore.size(); ++pos) {
+            auto it = std::find_if(this->elements.begin(), this->elements.end(),
+                                   [&](const ElementPtr& e) { return e.get() == this->orderBefore[pos]; });
+            if (it != this->elements.end()) {
+                this->layer->insertElement(std::move(*it), static_cast<Element::Index>(pos));
+                this->elements.erase(it);
+            }
+        }
+    }
+    this->page->fireRangeChanged(this->ownedElementsOriginalBoundingBox);
 }
 
 double VerticalToolHandler::getPageWidth() const { return page->getWidth(); }

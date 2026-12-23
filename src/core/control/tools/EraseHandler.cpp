@@ -45,6 +45,17 @@ EraseHandler::~EraseHandler() {
     }
 }
 
+void EraseHandler::revert(Control* control) {
+    std::unique_ptr<UndoAction> pending;
+    {
+        std::unique_lock<Document> lock(*this->doc);
+        pending = this->finalize();
+    }
+    if (pending) {
+        pending->undo(control);
+    }
+}
+
 /**
  * Handle eraser event: "Delete Stroke" and "Standard", Whiteout is not handled here
  */

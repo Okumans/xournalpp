@@ -22,6 +22,8 @@ class TouchDrawingInputHandler: public PenInputHandler {
 private:
     GdkEventSequence* primarySequence = nullptr;
     GdkEventSequence* secondarySequence = nullptr;
+    /// Still down, but its stroke is gone: it must not pan the view either
+    GdkEventSequence* abandonedSequence = nullptr;
 
 public:
     explicit TouchDrawingInputHandler(InputContext* inputContext);
@@ -32,6 +34,8 @@ public:
     void cancelActiveStroke(InputEvent const& event);
 
 protected:
+    void onSequenceAbandoned() override;
+
     /**
      * @brief Change the tool according to Touch Settings
      *

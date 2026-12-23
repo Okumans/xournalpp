@@ -16,6 +16,7 @@
 
 #include "model/PageRef.h"  // for PageRef
 
+class Control;
 class DeleteUndoAction;
 class Element;
 class Document;
@@ -43,6 +44,9 @@ public:
      * registration with UndoRedoHandler AFTER releasing Document::lock().
      */
     std::unique_ptr<UndoAction> finalize();
+
+    /// Takes back what the running gesture erased, leaving the undo stack alone
+    void revert(Control* control);
 
 private:
     void eraseStroke(Layer* l, Stroke* s, double x, double y, Range& range);

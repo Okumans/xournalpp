@@ -227,6 +227,10 @@ private:
     void scrollChanged();
 
 private:
+    /// Every holder of a pointer to this view gives it up: it is about to be destroyed
+    void retirePageView(XojPageView& view);
+
+private:
     /**
      * Scrollbars
      */

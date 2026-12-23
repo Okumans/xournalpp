@@ -48,6 +48,7 @@ class GeometryToolController;
 class AudioController;
 class FullscreenHandler;
 class Sidebar;
+class XojPageView;
 class GladeSearchpath;
 class MetadataManager;
 class XournalppCursor;
@@ -276,6 +277,8 @@ public:
     std::string insertPdfPages(const fs::path& file, const std::vector<size_t>& pdfPages, size_t position);
     void insertPage(const PageRef& page, size_t position, bool shouldScrollToPage = true);
     void deletePage();
+    /// Removes the set square or compass if it lies on this view, which is about to be destroyed
+    void onPageViewRemoved(const XojPageView* view);
     void movePageTowardsBeginning();
     void movePageTowardsEnd();
     /// Moves sortedOldIndices as a contiguous block to before insertBeforeIndex with a single undo action.

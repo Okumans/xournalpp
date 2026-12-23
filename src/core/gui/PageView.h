@@ -130,6 +130,9 @@ public:
     void endSpline();
 
     void cancelActiveToolInput();
+    /// The view is about to be destroyed: takes back what a running gesture did outside of it. What the gesture holds
+    /// inside the view dies with it.
+    void abandonGesture();
     void resetShapeRecognizer();
     void finalizeEraser();
 

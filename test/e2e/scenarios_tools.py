@@ -499,3 +499,64 @@ def undo_redo(t: T) -> None:
     t.settle()
     t.save()
     t.check(len(t.doc().strokes) == 1, "header bar Redo click restores one", f"{len(t.doc().strokes)}")
+
+
+# --------------------------------------------------------------------------------------------------------------
+def _undo_under_the_button(t: T, tool: str) -> None:
+    """Ctrl+D, drag on the new page and press Ctrl+Z with the button still down: the gesture's page view goes away."""
+    t.start(strokes=[{"pts": [(150, 200), (650, 200)], "width": 4.0}])
+    t.combo("ctrl+d")
+    t.settle()
+    t.page_rect = None
+    t.find_page()
+    if tool == "rect":
+        t.select_tool(tool)
+    else:
+        t.tool(tool)
+    start = t.pt(250, 120)
+    t.move(*start)
+    t.down()
+    for i in range(1, 11):
+        t.move(*t.pt(250 + 20 * i, 120 + 16 * i))
+        time.sleep(0.01)
+    t.combo("ctrl+z")
+    t.settle()
+    for i in range(1, 11):
+        t.move(*t.pt(450 - 15 * i, 280 + 5 * i))
+        time.sleep(0.01)
+    t.up()
+    t.settle()
+    if not t.check(t.alive(), f"{tool}: the app survives Ctrl+Z with the button down"):
+        return
+    t.snap("after-undo")
+    t.save()
+    d = t.doc()
+    t.check(len(d.pages) == 1, f"{tool}: the new page is undone", f"pages={len(d.pages)}")
+    t.check(len(d.strokes) == 1, f"{tool}: page 1 is untouched", f"strokes={len(d.strokes)}")
+    t.combo("ctrl+y")
+    t.settle()
+    t.save()
+    d = t.doc()
+    t.check([len([s for s in d.strokes if s.page == p]) for p in range(len(d.pages))] == [1, 0],
+            f"{tool}: redo brings the page back without half a gesture", f"strokes={[s.page for s in d.strokes]}")
+    t.page_rect = None
+    t.find_page()
+    t.tool("pen")
+    t.draw([(300, 350), (500, 350)])
+    t.save()
+    t.check(len(t.doc().strokes) == 2, f"{tool}: the next press draws as usual", f"strokes={len(t.doc().strokes)}")
+
+
+@scenario("undo.under_the_pen", "tools")
+def undo_under_the_pen(t: T) -> None:
+    _undo_under_the_button(t, "pen")
+
+
+@scenario("undo.under_the_eraser", "tools")
+def undo_under_the_eraser(t: T) -> None:
+    _undo_under_the_button(t, "eraser")
+
+
+@scenario("undo.under_the_rectangle_select", "tools")
+def undo_under_the_rectangle_select(t: T) -> None:
+    _undo_under_the_button(t, "rect")

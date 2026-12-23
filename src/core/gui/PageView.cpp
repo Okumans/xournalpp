@@ -576,6 +576,24 @@ void XojPageView::cancelActiveToolInput() {
     }
 }
 
+void XojPageView::abandonGesture() {
+    auto* control = this->xournal->getControl();
+    if (this->currentSequenceDeviceId) {
+        auto* pdfToolbox = control->getWindow()->getPdfToolbox();
+        if (pdfToolbox->hasSelection() && !pdfToolbox->getSelection()->isFinalized()) {
+            pdfToolbox->cancelSelection();
+        }
+        this->currentSequenceDeviceId.reset();
+    }
+    if (std::exchange(this->inEraser, false)) {
+        this->eraser->revert(control);
+    }
+    if (this->verticalSpace) {
+        this->verticalSpace->cancel();
+        this->verticalSpace.reset();
+    }
+}
+
 void XojPageView::deleteLaserPointerHandler() {
     xoj_assert(hasNoViewOf(overlayViews, laserPointer.get()));
     laserPointer.reset();

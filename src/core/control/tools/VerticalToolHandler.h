@@ -67,6 +67,9 @@ public:
 
     std::unique_ptr<MoveUndoAction> finalize();
 
+    /// Gives the adopted elements back to their places in the layer, unmoved
+    void cancel();
+
     void forEachElement(std::function<void(const Element*)> f) const override;
 
     auto createView(xoj::view::Repaintable* parent, ZoomControl* zoomControl, const Settings* settings) const
@@ -111,6 +114,7 @@ private:
     PageRef page;
     Layer* layer;
     std::vector<ElementPtr> elements;
+    std::vector<const Element*> orderBefore;  ///< of the layer, to restore it on cancel
     Control* control;
     /**
      * @brief Stores the smallest box containing all the adopted elements.

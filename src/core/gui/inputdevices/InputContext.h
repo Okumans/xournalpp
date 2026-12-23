@@ -40,6 +40,7 @@ class StylusInputHandler;
 class ToolHandler;
 class TouchDrawingInputHandler;
 class TouchInputHandler;
+class XojPageView;
 class XournalView;
 class DeviceTestingArea;
 class HandRecognition;
@@ -216,6 +217,8 @@ public:
     TouchDrawingInputHandler* getTouchDrawingHandlerForTest() const { return touchDrawingHandler.get(); }
     bool hasActiveInput() const;
     void cancelActiveToolInput();
+    /// Ends the sequences that hold this page view
+    void onPageViewRemoved(const XojPageView* view);
     void blockDevice(DeviceType deviceType);
     void unblockDevice(DeviceType deviceType);
     bool isBlocked(DeviceType deviceType);

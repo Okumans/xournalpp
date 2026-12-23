@@ -968,22 +968,31 @@ void XournalView::pageChanged(size_t page) {
     }
 }
 
+void XournalView::retirePageView(XojPageView& view) {
+    view.abandonGesture();
+    if (auto* input = GTK_XOURNAL(this->widget.get())->input) {
+        input->onPageViewRemoved(&view);
+    }
+    if (EditSelection* sel = getSelection(); sel && (sel->getView() == &view || sel->getSourceView() == &view)) {
+        clearSelection();
+    }
+    if (this->mediaAnimationController) {
+        this->mediaAnimationController->onPageViewRemoved(&view);
+    }
+    this->control->onPageViewRemoved(&view);
+}
+
 void XournalView::pageDeleted(size_t page) {
     const size_t currentPageNo = control->getCurrentPageNo();
 
     if (page < viewPages.size()) {
+        retirePageView(*viewPages[page]);
+
         // Hold off the scheduler render/bg lanes while viewPages shifts and Layout::recalculate() rebuilds pc.mapper
         // so background RenderJobs never read a partially shifted or null slot in viewPages.
         XournalScheduler* scheduler = this->control->getScheduler();
         scheduler->lock();
 
-        if (EditSelection* sel = getSelection();
-            sel && (sel->getView() == viewPages[page].get() || sel->getSourceView() == viewPages[page].get())) {
-            clearSelection();
-        }
-        if (this->mediaAnimationController) {
-            this->mediaAnimationController->onPageViewRemoved(viewPages[page].get());
-        }
         viewPages.erase(begin(viewPages) + static_cast<long>(page));
         if (this->lastSelectedPage == page) {
             this->lastSelectedPage = npos;
@@ -1251,6 +1260,14 @@ void XournalView::documentChanged(DocumentChangeType type) {
 
     if (type != DOCUMENT_CHANGE_CLEARED && type != DOCUMENT_CHANGE_COMPLETE) {
         return;
+    }
+
+    for (auto& view: this->viewPages) {
+        retirePageView(*view);
+    }
+    // Sequences that hold no view (pressed beside the pages) must not carry on into the new ones either
+    if (auto* input = GTK_XOURNAL(this->widget.get())->input) {
+        input->cancelActiveToolInput();
     }
 
     XournalScheduler* scheduler = this->control->getScheduler();
