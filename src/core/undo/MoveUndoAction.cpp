@@ -11,7 +11,6 @@
 #include "model/PageRef.h"    // for PageRef
 #include "model/XojPage.h"    // for XojPage
 #include "undo/UndoAction.h"  // for UndoAction
-#include "util/Assert.h"      // for xoj_assert
 #include "util/i18n.h"        // for _
 
 MoveUndoAction::MoveUndoAction(Layer* sourceLayer, const PageRef& sourcePage, std::vector<Element*> selected, double mx,
@@ -31,7 +30,11 @@ MoveUndoAction::MoveUndoAction(Layer* sourceLayer, const PageRef& sourcePage, st
     } else if (this->sourceLayer != targetLayer) {
         this->targetLayer = targetLayer;
     }
-    xoj_assert(!this->targetLayer || this->targetLayer == sourceLayer || this->places.size() == this->elements.size());
+    if (this->places.empty()) {
+        for (const Element* e: this->elements) {
+            this->places.emplace_back(e);  // no known position: on top
+        }
+    }
 }
 
 MoveUndoAction::~MoveUndoAction() = default;

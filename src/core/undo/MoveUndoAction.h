@@ -26,8 +26,8 @@ class Element;
 class MoveUndoAction: public UndoAction {
 public:
     /**
-     * `places`: needed if the target layer is not the source layer. The moved elements and their positions on the
-     * source layer
+     * `places`: the positions the moved elements had on the source layer, for a move to another layer. Without them
+     * undo puts the elements on top
      */
     MoveUndoAction(Layer* sourceLayer, const PageRef& sourcePage, std::vector<Element*> selected, double mx, double my,
                    Layer* targetLayer, PageRef targetPage, InsertionOrderRef places = {});
