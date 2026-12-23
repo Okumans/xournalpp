@@ -2257,9 +2257,8 @@ void TextEditor::finalizeEdition() {
 
         doc->lock();
         Layer* targetLayer = resolveOriginatingLayer();
-        auto [orig, _] = targetLayer->removeElement(this->originalTextElement);
         auto ptr = this->textElement.get();
-        targetLayer->addElement(std::move(this->textElement));
+        ElementPtr orig = targetLayer->replaceElement(this->originalTextElement, std::move(this->textElement));
         Range rerouted = xoj::shape::rerouteBindings(*targetLayer, xoj::shape::LayerBindingTargets(*targetLayer));
         doc->unlock();
 

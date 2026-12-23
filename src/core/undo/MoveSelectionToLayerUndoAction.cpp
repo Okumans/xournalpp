@@ -11,7 +11,6 @@
 #include "model/Layer.h"             // for Layer
 #include "model/PageRef.h"           // for PageRef
 #include "model/XojPage.h"           // for XojPage
-#include "undo/PageLayerPosEntry.h"  // for PageLayerPosEntry, operator<
 #include "undo/UndoAction.h"         // for UndoAction
 #include "util/i18n.h"               // for _
 
@@ -27,16 +26,14 @@ MoveSelectionToLayerUndoAction::MoveSelectionToLayerUndoAction(const PageRef& pa
 auto MoveSelectionToLayerUndoAction::getText() -> std::string { return _("Move selection to layer"); }
 
 auto MoveSelectionToLayerUndoAction::undo(Control* control) -> bool {
-    if (elements.empty()) {
+    if (places.empty()) {
         return false;
     }
 
     Document* doc = control->getDocument();
     {
         std::unique_lock<Document> lock(*doc);
-        for (const auto& elem: elements) {
-            this->oldLayer->addElement(elem.layer->removeElement(elem.element).e);
-        }
+        this->places = this->newLayer->moveElementsTo(*this->oldLayer, this->places);
     }
 
     if (this->layerController) {
@@ -47,16 +44,14 @@ auto MoveSelectionToLayerUndoAction::undo(Control* control) -> bool {
 }
 
 auto MoveSelectionToLayerUndoAction::redo(Control* control) -> bool {
-    if (elements.empty()) {
+    if (places.empty()) {
         return false;
     }
 
     Document* doc = control->getDocument();
     {
         std::unique_lock<Document> lock(*doc);
-        for (const auto& elem: elements) {
-            elem.layer->insertElement(this->oldLayer->removeElement(elem.element).e, elem.pos);
-        }
+        this->places = this->oldLayer->moveElementsTo(*this->newLayer, this->places);
     }
 
     if (this->layerController) {
@@ -66,6 +61,7 @@ auto MoveSelectionToLayerUndoAction::redo(Control* control) -> bool {
     return true;
 }
 
-void MoveSelectionToLayerUndoAction::addElement(Layer* layer, const Element* e, Element::Index pos) {
-    elements.emplace(layer, e, pos);
+void MoveSelectionToLayerUndoAction::addElement(Layer* newLayer, const Element* e, Element::Index oldPos) {
+    this->newLayer = newLayer;
+    this->places.emplace_back(e, oldPos);
 }

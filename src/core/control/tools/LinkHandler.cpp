@@ -121,8 +121,9 @@ void LinkHandler::startEditing(const PageRef& page, const int x, const int y) {
                     Document* doc = control->getDocument();
                     doc->lock();
                     const auto layer = page->getSelectedLayer();
-                    layer->addElement(std::move(linkOwn));
-                    auto [orig, elementIndex] = layer->removeElement(linkElement);
+                    // The new link takes the depth of the old one
+                    const Element::Index elementIndex = layer->indexOf(linkElement);
+                    ElementPtr orig = layer->replaceElement(linkElement, std::move(linkOwn));
                     doc->unlock();
                     Range oldRange(linkElement->getSnappedBounds());
                     Range newRange(link->getSnappedBounds());

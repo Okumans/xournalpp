@@ -3251,7 +3251,7 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
         // document lock not needed anymore, because we don't change the document, we only change the selection
 
         int count = in.readInt();
-        auto pasteAddUndoAction = std::make_unique<AddUndoAction>(page, false);
+        auto pasteAddUndoAction = std::make_unique<AddUndoAction>(page, layer, false);
         // this will undo a group of elements that are inserted
 
         std::vector<Element*> pasted;  // The whole batch, to give its shapes fresh ids in one go
@@ -3279,7 +3279,7 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
             element->readSerialized(in);
             pasted.push_back(element.get());
 
-            pasteAddUndoAction->addElement(layer, element.get(), layer->indexOf(element.get()));
+            pasteAddUndoAction->addElement(element.get());
             // Todo: unique_ptr
             selection->addElement(std::move(element), std::numeric_limits<Element::Index>::max());
         }
@@ -3325,8 +3325,10 @@ void Control::moveSelectionToLayer(size_t layerNo) {
     auto* newLayer = currentP->getLayers().at(layerNo);
     auto moveSelUndo = std::make_unique<MoveSelectionToLayerUndoAction>(currentP, getLayerController(), oldLayer,
                                                                         currentP->getSelectedLayerId() - 1, layerNo);
-    for (const auto* e: selection->getElementsView()) {
-        moveSelUndo->addElement(newLayer, e, newLayer->indexOf(e));
+    // The selection holds the elements: what can be noted now is where they were. They go to the new layer when the
+    // selection is dropped, and undo notes where they are then
+    for (const auto& [e, pos]: selection->getInsertionOrder()) {
+        moveSelUndo->addElement(newLayer, e.get(), pos);
     }
     undoRedo->addUndoAction(std::move(moveSelUndo));
 

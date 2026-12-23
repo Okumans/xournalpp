@@ -11,31 +11,33 @@
 
 #pragma once
 
-#include <set>     // for multiset
 #include <string>  // for string
 
 #include "model/Element.h"  // for Element
+#include "model/ElementInsertionPosition.h"
 #include "model/PageRef.h"  // for PageRef
 
-#include "PageLayerPosEntry.h"  // for PageLayerPosEntry
-#include "UndoAction.h"         // for UndoAction
+#include "UndoAction.h"  // for UndoAction
 
 class Control;
 class Layer;
 
 class AddUndoAction: public UndoAction {
 public:
-    AddUndoAction(const PageRef& page, bool eraser);
+    AddUndoAction(const PageRef& page, Layer* layer, bool eraser);
 
 public:
     bool undo(Control* control) override;
     bool redo(Control* control) override;
 
-    void addElement(Layer* layer, Element* e, Element::Index pos);
+    /// An element which is, or is about to be, on the layer. Undo notes where it is, for redo
+    void addElement(Element* e);
 
     std::string getText() override;
 
 private:
-    std::multiset<PageLayerPosEntry<Element>> elements{};
+    Layer* layer;
+    InsertionOrderRef elements{};  ///< with their positions once undone
+    InsertionOrder removed{};      ///< owns the elements while undone
     bool eraser = false;
 };

@@ -550,6 +550,8 @@ void LatexController::insertTexImage() {
     lock.unlock();
 
     this->control->clearSelectionEndText();
+    // A changed formula takes the depth of the old one, a new one goes on top
+    Element::Index depth = std::numeric_limits<Element::Index>::max();
     if (this->selectedElem) {
         const auto undo = control->getUndoRedoHandler();
         doc->lock();
@@ -558,6 +560,7 @@ void LatexController::insertTexImage() {
 
         if (elementIndex != Element::InvalidIndex) [[likely]] {
             xoj_assert(orig.get() == this->selectedElem);
+            depth = elementIndex;
             this->temporaryRender->setTransformation(this->selectedElem->getTransformation());
             if (const ShapeId origId = this->selectedElem->getBindingId(); origId != 0) {
                 this->temporaryRender->setId(origId);
@@ -584,8 +587,8 @@ void LatexController::insertTexImage() {
     }
 
     // Select the element
-    auto selection =
-            SelectionFactory::createFromFloatingElement(control, page, layer, view, std::move(this->temporaryRender));
+    auto selection = SelectionFactory::createFromFloatingElement(control, page, layer, view,
+                                                                 std::move(this->temporaryRender), depth);
     EditSelection* sel = selection.get();
     view->getXournal()->setSelection(selection.release());
     if (sel) {

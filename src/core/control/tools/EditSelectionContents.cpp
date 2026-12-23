@@ -757,7 +757,8 @@ void EditSelectionContents::updateContent(Rectangle<double> bounds, Rectangle<do
     std::vector<UndoActionPtr> primaryActions;
     if (type == CURSOR_SELECTION_MOVE && move) {
         primaryActions.push_back(std::make_unique<MoveUndoAction>(this->sourceLayer, this->sourcePage, this->selected,
-                                                                  mx, my, layer, targetPage));
+                                                                  mx, my, layer, targetPage,
+                                                                  refInsertionOrder(this->insertionOrder)));
     } else if (type == CURSOR_SELECTION_ROTATE && rotate) {
         primaryActions.push_back(std::make_unique<RotateUndoAction>(
                 this->sourcePage, &this->selected, snappedBounds.x + snappedBounds.width / 2,

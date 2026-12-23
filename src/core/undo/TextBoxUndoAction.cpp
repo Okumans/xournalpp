@@ -35,8 +35,8 @@ auto TextBoxUndoAction::undo(Control* control) -> bool {
         rect.unite(oldelement->getBoundingBox());
 
         // swap them to be memory safe
-        auto elementPtr = this->layer->removeElement(std::exchange(this->element, this->oldelement.get())).e;
-        this->layer->addElement(std::exchange(this->oldelement, std::move(elementPtr)));
+        Element* current = std::exchange(this->element, this->oldelement.get());
+        this->oldelement = this->layer->replaceElement(current, std::move(this->oldelement));
     }
     this->page->fireRectChanged(rect);
 
