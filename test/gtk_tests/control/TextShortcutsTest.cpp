@@ -237,34 +237,46 @@ TEST_F(TextShortcutsGtkTest, theSearchOfTheSheetFindsBold) {
               nullptr);
 }
 
-// Every column of the sheet is as wide as its widest group: a long key combination must not leave a single column
+// Every column of the sheet is as wide as its widest group: neither a long key combination nor large text must leave a
+// single column in a window that has room for two
 TEST_F(TextShortcutsGtkTest, theSheetOfAWideWindowKeepsTwoColumns) {
-    // With room to spare: text somewhat larger than the default (other fonts, longer translations)
     GtkSettings* settings = gtk_settings_get_default();
     int dpi = 0;
     g_object_get(settings, "gtk-xft-dpi", &dpi, nullptr);
-    g_object_set(settings, "gtk-xft-dpi", 104 * 1024, nullptr);
     gtk_window_set_default_size(GTK_WINDOW(window->getWindow()), 1280, 860);
     for (int i = 0; i < 100 && gtk_widget_get_width(GTK_WIDGET(window->getWindow())) < 1000; ++i) {
         g_usleep(10000);
         pump();
     }
     ASSERT_GE(gtk_widget_get_width(GTK_WIDGET(window->getWindow())), 1000);
-    g_action_group_activate_action(G_ACTION_GROUP(window->getWindow()), "show-shortcuts", nullptr);
-    GtkWidget* flow = findDescendant(GTK_WIDGET(window->getWindow()), [](GtkWidget* w) {
-        return GTK_IS_FLOW_BOX(w) && gtk_widget_get_ancestor(w, GTK_TYPE_POPOVER);
-    });
-    ASSERT_NE(flow, nullptr);
-    for (int i = 0; i < 100 && gtk_widget_get_width(flow) == 0; ++i) {
-        g_usleep(10000);
+
+    // Text somewhat larger than the default (other fonts, longer translations), and much larger
+    for (const int textDpi: {104, 128}) {
+        SCOPED_TRACE(textDpi);
+        g_object_set(settings, "gtk-xft-dpi", textDpi * 1024, nullptr);
+        g_action_group_activate_action(G_ACTION_GROUP(window->getWindow()), "show-shortcuts", nullptr);
+        GtkWidget* flow = findDescendant(GTK_WIDGET(window->getWindow()), [](GtkWidget* w) {
+            return GTK_IS_FLOW_BOX(w) && gtk_widget_get_ancestor(w, GTK_TYPE_POPOVER);
+        });
+        ASSERT_NE(flow, nullptr);
+        // The popover is laid out over the next frames, and until then keeps the layout of its last opening
+        const auto columnCount = [flow]() {
+            std::set<int> columns;
+            for (GtkWidget* c = gtk_widget_get_first_child(flow); c; c = gtk_widget_get_next_sibling(c)) {
+                graphene_rect_t bounds;
+                if (gtk_widget_get_width(c) > 0 && gtk_widget_compute_bounds(c, flow, &bounds)) {
+                    columns.insert(static_cast<int>(bounds.origin.x));
+                }
+            }
+            return columns.size();
+        };
+        for (int i = 0; i < 200 && columnCount() < 2; ++i) {
+            g_usleep(10000);
+            pump();
+        }
+        EXPECT_GE(columnCount(), 2U);
+        gtk_popover_popdown(GTK_POPOVER(gtk_widget_get_ancestor(flow, GTK_TYPE_POPOVER)));
         pump();
     }
-    std::set<int> columns;
-    for (GtkWidget* c = gtk_widget_get_first_child(flow); c; c = gtk_widget_get_next_sibling(c)) {
-        graphene_rect_t bounds;
-        ASSERT_TRUE(gtk_widget_compute_bounds(c, flow, &bounds));
-        columns.insert(static_cast<int>(bounds.origin.x));
-    }
-    EXPECT_GE(columns.size(), 2U);
     g_object_set(settings, "gtk-xft-dpi", dpi, nullptr);
 }

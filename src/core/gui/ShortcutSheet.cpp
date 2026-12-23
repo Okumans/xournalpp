@@ -13,6 +13,15 @@
 namespace {
 constexpr const char* SEARCH_KEY = "xopp-shortcut-search";
 
+/// The width the sheet keeps to, unless two columns need more
+constexpr int USUAL_WIDTH = 860;
+
+auto naturalWidth(GtkWidget* widget) -> int {
+    int natural = 0;
+    gtk_widget_measure(widget, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &natural, nullptr, nullptr);
+    return natural;
+}
+
 auto buildGroup(const ShortcutGroup& g) -> GtkWidget* {
     GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_widget_set_margin_start(box, 12);
@@ -37,7 +46,7 @@ auto buildGroup(const ShortcutGroup& g) -> GtkWidget* {
         GtkWidget* desc = gtk_label_new(row.description.c_str());
         gtk_label_set_xalign(GTK_LABEL(desc), 0);
         gtk_label_set_wrap(GTK_LABEL(desc), true);
-        // Narrow enough that a group with a three-key combination still fits half the sheet
+        // Long descriptions wrap rather than widen the columns
         gtk_label_set_max_width_chars(GTK_LABEL(desc), 24);
         gtk_grid_attach(GTK_GRID(grid), caps, 0, r, 1, 1);
         gtk_grid_attach(GTK_GRID(grid), desc, 1, r, 1, 1);
@@ -134,7 +143,7 @@ void ShortcutSheet::open() {
     // Fit the window: a popover larger than the window cannot be shown on some backends (e.g. an 800px display).
     const int winW = gtk_widget_get_width(GTK_WIDGET(window));
     const int winH = gtk_widget_get_height(GTK_WIDGET(window));
-    const int width = std::clamp(winW - 48, 280, 860);
+    const int width = std::clamp(winW - 48, 280, std::max(USUAL_WIDTH, twoColumnWidth()));
     const int height = std::clamp(winH - 180, 160, 540);
     gtk_widget_set_size_request(scroller, width, -1);
     gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroller), height);
@@ -187,6 +196,15 @@ std::vector<ShortcutGroup> collectShortcutGroups(GtkApplication* app, GMenuModel
 
     std::erase_if(groups, [](const ShortcutGroup& g) { return g.rows.empty(); });
     return groups;
+}
+
+// How wide a group is depends on the fonts, the text size and the translation
+auto ShortcutSheet::twoColumnWidth() const -> int {
+    int widest = 0;
+    for (GtkWidget* child = gtk_widget_get_first_child(flow); child; child = gtk_widget_get_next_sibling(child)) {
+        widest = std::max(widest, naturalWidth(child));
+    }
+    return 2 * widest + naturalWidth(gtk_scrolled_window_get_vscrollbar(GTK_SCROLLED_WINDOW(scroller)));
 }
 
 void ShortcutSheet::rebuild() {
