@@ -50,7 +50,6 @@
 #include "control/tools/LinkHandler.h"                // for LinkHandler
 #include "control/tools/PdfElemSelection.h"           // for PdfElemSelection
 #include "control/tools/Selector.h"                   // for RectangularSelector
-#include "control/tools/ShapeToolHandler.h"           // for ShapeToolHandler
 #include "control/tools/SplineHandler.h"              // for SplineHandler
 #include "control/tools/StrokeHandler.h"              // for StrokeHandler
 #include "control/tools/TextEditor.h"                 // for TextEditor, TextE...
@@ -722,8 +721,7 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
         // The tool's own gesture
     } else if (((h->getToolType() == TOOL_PEN || h->getToolType() == TOOL_HIGHLIGHTER) &&
                 h->getDrawingType() != DRAWING_TYPE_SPLINE) ||
-               (h->getToolType() == TOOL_ERASER && h->getEraserType() == ERASER_TYPE_WHITEOUT) ||
-               h->getToolType() == TOOL_SHAPE) {
+               (h->getToolType() == TOOL_ERASER && h->getEraserType() == ERASER_TYPE_WHITEOUT)) {
 
         if (this->inputHandler) {
             /**
@@ -738,11 +736,7 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
         }
 
         Control* control = this->xournal->getControl();
-        if (h->getToolType() == TOOL_SHAPE) {
-            auto handler = std::make_unique<ShapeToolHandler>(control, getPage());
-            handler->setInitialHoverTarget(this->hoverBindTargetId);
-            this->inputHandler = std::move(handler);
-        } else if (h->getDrawingType() == DRAWING_TYPE_COORDINATE_SYSTEM) {
+        if (h->getDrawingType() == DRAWING_TYPE_COORDINATE_SYSTEM) {
             this->inputHandler = std::make_unique<CoordinateSystemHandler>(control, getPage());
         } else {
             if (this->shapeRecognizerLayer != this->page->getSelectedLayer()) {
@@ -1159,7 +1153,7 @@ void XojPageView::updateHover(const PositionInputData& pos) {
     const bool smart = tools->getToolType() == TOOL_SMART_SELECT;
     const bool deleting = tools->getToolType() == TOOL_ERASER && tools->getEraserType() == ERASER_TYPE_DELETE_STROKE;
     const bool linearShapeHover =
-            tools->getToolType() == TOOL_SHAPE && !isClosedKind(getShapeToolKindSpec(tools->getShapeKind()).shape);
+            tools->activeCanvasTool().hoverFeedback(*tools) == xoj::canvastool::HoverFeedback::BIND_TARGET;
     if (linearShapeHover && !pos.isControlDown() && !textEditor && !currentSequenceDeviceId &&
         !xournal->getSelection()) {
         if (hoverHighlight) {
@@ -2025,7 +2019,7 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
         hoverHighlight->paint(cr, zoom, settings->getCanvasColor(CanvasRole::Selection));
     }
     if (hoverBindHighlight && !currentSequenceDeviceId && !xournal->getSelection() &&
-        tools->getToolType() == TOOL_SHAPE && !isClosedKind(getShapeToolKindSpec(tools->getShapeKind()).shape)) {
+        tools->activeCanvasTool().hoverFeedback(*tools) == xoj::canvastool::HoverFeedback::BIND_TARGET) {
         xoj::view::paintBindHighlight(cr, *hoverBindHighlight, zoom, settings->getCanvasColor(CanvasRole::BindTarget));
     }
 
@@ -2228,7 +2222,7 @@ void XojPageView::emitHoverNodes(GtkSnapshot* snapshot, double posX, double posY
     }
 
     if (hoverBindHighlight && !currentSequenceDeviceId && !xournal->getSelection() &&
-        tools->getToolType() == TOOL_SHAPE && !isClosedKind(getShapeToolKindSpec(tools->getShapeKind()).shape)) {
+        tools->activeCanvasTool().hoverFeedback(*tools) == xoj::canvastool::HoverFeedback::BIND_TARGET) {
         const Range b = hoverBindHighlight->bounds(zoom);
         if (b.isValid()) {
             const double rx = posX + std::floor(b.minX * zoom) - 1.0;

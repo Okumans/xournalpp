@@ -23,6 +23,7 @@
 
 class Control;
 class InputHandler;
+class ToolHandler;
 class XojPageView;
 
 namespace xoj::stylebar {
@@ -47,6 +48,13 @@ struct CursorState {
     bool overSmartSelectText = false;
     bool overLink = false;
     bool hidden = false;  ///< while typing
+};
+
+/// What is marked under the pointer while it hovers, beyond what the page view does for every tool
+enum class HoverFeedback {
+    NONE,
+    ERASE_TARGET,  ///< the element a press would delete
+    BIND_TARGET    ///< the shape a new line would bind to
 };
 
 /// Where a gesture runs
@@ -100,6 +108,7 @@ public:
      * sequence. nullptr: the page view handles the tool's presses itself.
      */
     virtual std::unique_ptr<InputHandler> createGesture(const GestureContext&) const;
+    virtual HoverFeedback hoverFeedback(const ToolHandler&) const { return HoverFeedback::NONE; }
     /// Tools of one family take over each other's lingering gesture
     virtual const void* gestureFamily() const { return this; }
 

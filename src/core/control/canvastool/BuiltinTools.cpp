@@ -2,8 +2,10 @@
 
 #include <string>  // for string
 
+#include "control/ToolHandler.h"
 #include "control/stylebar/ToolStyle.h"
 #include "control/tools/LaserPointerHandler.h"
+#include "control/tools/ShapeToolHandler.h"
 #include "control/tools/VerticalToolHandler.h"
 
 namespace xoj::canvastool {
@@ -137,6 +139,13 @@ public:
     const xoj::stylebar::ToolStyle* style() const override { return &xoj::stylebar::shapeStyle(); }
     /// Alt draws from the centre
     bool altPicksColor(DrawingType) const override { return false; }
+    std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
+        return std::make_unique<ShapeToolHandler>(&c.control, c.page);
+    }
+    HoverFeedback hoverFeedback(const ToolHandler& tools) const override {
+        const bool linear = !isClosedKind(getShapeToolKindSpec(tools.getShapeKind()).shape);
+        return linear ? HoverFeedback::BIND_TARGET : HoverFeedback::NONE;
+    }
 };
 
 }  // namespace
