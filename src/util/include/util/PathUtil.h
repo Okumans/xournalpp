@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstring>   // for strlen, size_t
+#include <functional>  // for function
 #include <optional>  // for optional
 #include <string>    // for string, allocator, basic_string
 #include <variant>   // for variant
@@ -114,7 +115,21 @@ private:
 
 [[maybe_unused]] [[nodiscard]] bool isChildOrEquivalent(fs::path const& path, fs::path const& base);
 
-[[maybe_unused]] bool safeRenameFile(fs::path const& from, fs::path const& to);
+/// Moves the regular file `from` over `to`. On failure, returns false with both left as they were.
+[[nodiscard]] bool safeRenameFile(fs::path const& from, fs::path const& to);
+
+/**
+ * Puts the freshly written file `replacement` in place of `target`. A previous `target` is first set aside as `backup`
+ * (none if empty), which is deleted only once the replacement is in place.
+ *
+ * @return An empty string on success, else an error message for the user. After a failure the previous file is at
+ *         `target` and `replacement` is deleted; should putting it back fail too, both `backup` and `replacement` are
+ *         kept, and the message names them.
+ * @param rename How to move a file. Only tests pass another one.
+ */
+[[nodiscard]] std::string replaceFile(
+        fs::path const& replacement, fs::path const& target, fs::path const& backup,
+        const std::function<bool(fs::path const&, fs::path const&)>& rename = safeRenameFile);
 [[maybe_unused]] void safeReplaceExtension(fs::path& p, const char* nexExtension);
 
 [[maybe_unused]] fs::path ensureFolderExists(const fs::path& p);

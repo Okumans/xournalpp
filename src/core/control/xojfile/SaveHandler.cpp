@@ -1,15 +1,21 @@
 #include "SaveHandler.h"
 
+#include <algorithm>  // for sort, unique, lower_bound
+#include <cerrno>     // for errno
 #include <cinttypes>  // for PRIx32
 #include <cstdint>    // for uint32_t
 #include <cstdio>     // for sprintf, size_t
+#include <fstream>    // for ofstream
+#include <numeric>    // for iota
 #include <string>     // for string
+#include <system_error>  // for error_code
 #include <utility>    // for pair
 #include <vector>     // for vector
 
 #include <cairo.h>                  // for cairo_surface_t
 #include <gdk-pixbuf/gdk-pixbuf.h>  // for gdk_pixbuf_save
 #include <glib.h>                   // for g_free, g_strdup_printf
+#include <zip.h>                    // for zip_open, zip_file_add, ...
 
 #include "control/pagetype/PageTypeHandler.h"  // for PageTypeHandler
 #include "control/xml/XmlImageNode.h"          // for XmlImageNode
@@ -39,16 +45,23 @@
 #include "model/TexImage.h"           // for TexImage
 #include "model/Text.h"               // for Text
 #include "model/XojPage.h"            // for XojPage
-#include "pdf/base/XojPdfDocument.h"  // for XojPdfDocument
+#include "pdf/base/PdfDocumentEditor.h"  // for PdfDocumentEditor
+#include "pdf/base/XojPdfDocument.h"     // for XojPdfDocument
 #include "util/Assert.h"              // for xoj_assert
 #include "util/OutputStream.h"        // for GzOutputStream, Output...
 #include "util/PathUtil.h"            // for clearExtensions, normalizeAssetPath
 #include "util/PlaceholderString.h"   // for PlaceholderString
 #include "util/i18n.h"                // for FS, _F
+#include "util/safe_casts.h"          // for as_unsigned
 
 #include "config.h"  // for FILE_FORMAT_VERSION
 #include "filesystem.h"
 
+
+/// Name of the PDF inside a .xopp
+static constexpr auto PDF_ZIP_ENTRY = "attachments/bg.pdf";
+/// What the name of a PDF next to a file adds to the name of the file
+static constexpr auto PDF_SIDECAR_SUFFIX = "bg.pdf";
 
 static constexpr auto& TAG_NAMES = xoj::xml_tags::NAMES;
 using TagType = xoj::xml_tags::Type;
@@ -64,8 +77,53 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
         backgroundImages.clear();
     }
 
+    this->target = target;
     this->firstPdfPageVisited = false;
     this->attachBgId = 1;
+    this->errorMessage.clear();
+    this->pdfStorage = PdfStorage::NONE;
+    this->previewPngBytes.clear();
+    this->pdfBytes.reset();
+    this->cachedPrunedPdf.reset();
+    this->newlyPrunedPdf.reset();
+    this->pdfRevision = 0;
+    this->pdfPassword.clear();
+    this->referencedPdfPages.clear();
+
+    // Collect the PDF pages in use. The live page numbers stay as they are: undo may bring back a deleted page.
+    const size_t pdfPageCount = doc->getPdfPageCount();
+    bool hasPdfBackgrounds = false;
+    for (size_t i = 0; i < doc->getPageCount(); i++) {
+        ConstPageRef p = doc->getPage(i);
+        if (p->getBackgroundType().isPdfPage()) {
+            hasPdfBackgrounds = true;
+            if (p->getPdfPageNr() < pdfPageCount) {
+                this->referencedPdfPages.push_back(p->getPdfPageNr());
+            }
+        }
+    }
+    std::sort(this->referencedPdfPages.begin(), this->referencedPdfPages.end());
+    this->referencedPdfPages.erase(std::unique(this->referencedPdfPages.begin(), this->referencedPdfPages.end()),
+                                   this->referencedPdfPages.end());
+
+    if (hasPdfBackgrounds) {
+        this->pdfStorage = PdfStorage::LINK;
+        std::error_code ec;
+        const bool linkIsEnough =
+                !allowZipContainer() && !doc->isAttachPdf() && fs::is_regular_file(doc->getPdfFilepath(), ec);
+        if (auto bytes = doc->getPdfBytes(); bytes && !bytes->empty() && !linkIsEnough) {
+            this->pdfStorage = allowZipContainer() ? PdfStorage::ZIP_ENTRY : PdfStorage::SIDECAR;
+            this->pdfBytes = std::move(bytes);
+            this->pdfRevision = doc->getPdfRevision();
+            this->pdfPassword = doc->getPassword();
+            // With no page number in range there is nothing to prune to: the PDF is kept whole rather than lost
+            if (this->referencedPdfPages.empty() || !xoj::pdf::PdfDocumentEditor::canPrune()) {
+                this->referencedPdfPages.resize(pdfPageCount);
+                std::iota(this->referencedPdfPages.begin(), this->referencedPdfPages.end(), size_t{0});
+            }
+            this->cachedPrunedPdf = doc->getCachedPrunedPdf(this->pdfRevision, this->referencedPdfPages);
+        }
+    }
 
     root.reset(new XmlNode(TAG_NAMES[TagType::XOURNAL]));
 
@@ -73,9 +131,19 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
 
     auto preview = doc->getPreview();
     if (preview) {
-        auto* image = new XmlImageNode(TAG_NAMES[TagType::PREVIEW]);
-        image->setImage(preview.get());
-        this->root->addChild(image);
+        if (this->pdfStorage == PdfStorage::ZIP_ENTRY) {
+            cairo_surface_write_to_png_stream(
+                    preview.get(),
+                    [](void* closure, const unsigned char* data, unsigned int length) -> cairo_status_t {
+                        static_cast<std::string*>(closure)->append(reinterpret_cast<const char*>(data), length);
+                        return CAIRO_STATUS_SUCCESS;
+                    },
+                    &this->previewPngBytes);
+        } else {
+            auto* image = new XmlImageNode(TAG_NAMES[TagType::PREVIEW]);
+            image->setImage(preview.get());
+            this->root->addChild(image);
+        }
     }
 
     for (size_t i = 0; i < doc->getPageCount(); i++) {
@@ -90,6 +158,8 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
 }
 
 int SaveHandler::fileFormatVersion() const { return FILE_FORMAT_VERSION; }
+
+bool SaveHandler::allowZipContainer() const { return true; }
 
 void SaveHandler::writeHeader() {
     this->root->setAttrib(xoj::xml_attrs::CREATOR_STR, PROJECT_STRING);
@@ -481,27 +551,12 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
         if (!firstPdfPageVisited) {
             firstPdfPageVisited = true;
 
-            if (doc->isAttachPdf()) {
+            // A PDF without a path can only be one which was part of the document. If it is missing, it stays an
+            // attached one, so that the next load reports it again.
+            if (this->pdfStorage != PdfStorage::LINK || doc->getPdfFilepath().empty()) {
                 background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ATTACH]);
-                auto filepath = doc->getFilepath();
-                Util::clearExtensions(filepath);
-                filepath += ".xopp.bg.pdf";
-                background->setAttrib(xoj::xml_attrs::FILENAME_STR, "bg.pdf");
-
-                GError* error = nullptr;
-                if (!exists(filepath)) {
-                    doc->getPdfDocument().save(filepath, &error);
-                }
-
-                if (error) {
-                    if (!this->errorMessage.empty()) {
-                        this->errorMessage += "\n";
-                    }
-                    this->errorMessage +=
-                            FS(_F("Could not write background \"{1}\", {2}") % filepath.u8string() % error->message);
-
-                    g_error_free(error);
-                }
+                background->setAttrib(xoj::xml_attrs::FILENAME_STR,
+                                      this->pdfStorage == PdfStorage::ZIP_ENTRY ? PDF_ZIP_ENTRY : PDF_SIDECAR_SUFFIX);
             } else {
                 // "absolute" just means path. For backward compatibility, it is hard to change the word
                 background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ABSOLUTE]);
@@ -510,7 +565,16 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
                 background->setAttrib(xoj::xml_attrs::FILENAME_STR, normalizedPath.c_str());
             }
         }
-        background->setAttrib(xoj::xml_attrs::PAGE_NUMBER_STR, p->getPdfPageNr() + 1);
+        size_t writtenPageNr = p->getPdfPageNr();
+        if (this->pdfStorage != PdfStorage::LINK) {
+            // A page number that was out of range stays out of range
+            const auto it =
+                    std::lower_bound(this->referencedPdfPages.begin(), this->referencedPdfPages.end(), writtenPageNr);
+            const bool found = it != this->referencedPdfPages.end() && *it == writtenPageNr;
+            writtenPageNr = found ? as_unsigned(std::distance(this->referencedPdfPages.begin(), it)) :
+                                    std::max(writtenPageNr, this->referencedPdfPages.size());
+        }
+        background->setAttrib(xoj::xml_attrs::PAGE_NUMBER_STR, writtenPageNr + 1);
     } else if (p->getBackgroundType().isImagePage()) {
         background->setAttrib(xoj::xml_attrs::TYPE_STR, BackgroundType::NAMES[BackgroundType::PIXMAP]);
 
@@ -521,7 +585,9 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
             background->setAttrib(xoj::xml_attrs::FILENAME_STR, filename);
             g_free(filename);
         } else if (p->getBackgroundImage().isAttached() && p->getBackgroundImage().getPixbuf()) {
-            char* filename = g_strdup_printf("bg_%d.png", this->attachBgId++);
+            char* filename = this->pdfStorage == PdfStorage::ZIP_ENTRY ?
+                                     g_strdup_printf("attachments/bg_%d.png", this->attachBgId++) :
+                                     g_strdup_printf("bg_%d.png", this->attachBgId++);
             background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ATTACH]);
             background->setAttrib(xoj::xml_attrs::FILENAME_STR, filename);
 
@@ -573,7 +639,44 @@ void SaveHandler::writeBackgroundName(XmlNode* background, ConstPageRef p) {
     }
 }
 
+namespace {
+class StringOutputStream final: public OutputStream {
+public:
+    using OutputStream::write;
+    std::string data;
+    void write(const char* buf, size_t len) override { this->data.append(buf, len); }
+    void close() override {}
+};
+}  // namespace
+
+void SaveHandler::appendError(const std::string& msg) {
+    if (!this->errorMessage.empty()) {
+        this->errorMessage += "\n";
+    }
+    this->errorMessage += msg;
+}
+
+auto SaveHandler::getPrunedPdf() -> std::shared_ptr<const std::string> {
+    if (this->cachedPrunedPdf) {
+        return this->cachedPrunedPdf;
+    }
+    std::string pruneError;
+    auto pruned = xoj::pdf::PdfDocumentEditor::pruneToPages(this->pdfBytes, this->referencedPdfPages, this->pdfPassword,
+                                                            &pruneError);
+    if (!pruned || pruned->empty()) {
+        appendError(pruneError.empty() ? _("Could not prepare the embedded PDF for saving.") : pruneError);
+        return nullptr;
+    }
+    this->newlyPrunedPdf = pruned;
+    return pruned;
+}
+
 void SaveHandler::saveTo(const fs::path& filepath, ProgressListener* listener) {
+    if (this->pdfStorage == PdfStorage::ZIP_ENTRY) {
+        saveToZip(filepath, listener);
+        return;
+    }
+
     GzOutputStream out(filepath);
 
     if (!out.getLastError().empty()) {
@@ -581,7 +684,7 @@ void SaveHandler::saveTo(const fs::path& filepath, ProgressListener* listener) {
         return;
     }
 
-    saveTo(&out, filepath, listener);
+    saveTo(&out, listener);
 
     out.close();
 
@@ -590,28 +693,126 @@ void SaveHandler::saveTo(const fs::path& filepath, ProgressListener* listener) {
     }
 }
 
-void SaveHandler::saveTo(OutputStream* out, const fs::path& filepath, ProgressListener* listener) {
+void SaveHandler::saveToZip(const fs::path& filepath, ProgressListener* listener) {
+    const auto pdfToWrite = getPrunedPdf();
+    if (!pdfToWrite) {
+        return;
+    }
+
+    StringOutputStream xmlOut;
+    xmlOut.write("<?xml version=\"1.0\" standalone=\"no\"?>\n");
+    root->writeOut(&xmlOut, listener);
+
+    const std::string mimetype = "application/xournal++";
+    const std::string version = std::to_string(fileFormatVersion());
+    const std::string versionInfo = "current=" + version + "\nmin=" + version + "\n";
+
+    // libzip reads the buffers in zip_close(): they must outlive it
+    std::vector<std::pair<std::string, std::string>> images;
+    for (const auto& info: backgroundImages) {
+        if (!info.newPath) {
+            continue;
+        }
+        gchar* png = nullptr;
+        gsize size = 0;
+        if (!gdk_pixbuf_save_to_buffer(const_cast<GdkPixbuf*>(info.image.getPixbuf()), &png, &size, "png", nullptr,
+                                       nullptr)) {
+            appendError(FS(_F("Could not encode the background image \"{1}\".") % info.newPath->u8string()));
+            continue;
+        }
+        images.emplace_back(info.newPath->generic_string(), std::string(png, size));
+        g_free(png);
+    }
+
+    int openError = 0;
+    zip_t* zip = zip_open(char_cast(filepath.u8string().c_str()), ZIP_CREATE | ZIP_TRUNCATE, &openError);
+    if (!zip) {
+        zip_error_t err;
+        zip_error_init_with_code(&err, openError);
+        appendError(FS(_F("Could not create the file \"{1}\": {2}") % filepath.u8string() % zip_error_strerror(&err)));
+        zip_error_fini(&err);
+        return;
+    }
+
+    auto addEntry = [&](const std::string& name, const std::string& data, zip_int32_t compression) {
+        zip_source_t* source = zip_source_buffer(zip, data.data(), data.size(), 0);
+        const zip_int64_t index = source ? zip_file_add(zip, name.c_str(), source, ZIP_FL_ENC_UTF_8) : -1;
+        if (source && index < 0) {
+            zip_source_free(source);
+        }
+        return index >= 0 && zip_set_file_compression(zip, static_cast<zip_uint64_t>(index), compression, 0) == 0;
+    };
+
+    // The mimetype comes first and uncompressed, so that file type detection finds it at a fixed offset. PDF and PNG
+    // are compressed already.
+    bool ok = addEntry("mimetype", mimetype, ZIP_CM_STORE) &&
+              addEntry("META-INF/version", versionInfo, ZIP_CM_DEFLATE) &&
+              addEntry("content.xml", xmlOut.data, ZIP_CM_DEFLATE) &&
+              (this->previewPngBytes.empty() ||
+               addEntry("thumbnails/thumbnail.png", this->previewPngBytes, ZIP_CM_STORE)) &&
+              addEntry(PDF_ZIP_ENTRY, *pdfToWrite, ZIP_CM_STORE) &&
+              std::all_of(images.begin(), images.end(),
+                          [&](const auto& image) { return addEntry(image.first, image.second, ZIP_CM_STORE); });
+
+    if (!ok || zip_close(zip) != 0) {
+        appendError(FS(_F("Could not write the file \"{1}\": {2}") % filepath.u8string() % zip_strerror(zip)));
+        zip_discard(zip);
+    }
+}
+
+void SaveHandler::saveTo(OutputStream* out, ProgressListener* listener) {
     out->write("<?xml version=\"1.0\" standalone=\"no\"?>\n");
     root->writeOut(out, listener);
+    writeSidecars();
+}
+
+void SaveHandler::writeSidecars() {
+    const bool hasImages = std::any_of(backgroundImages.begin(), backgroundImages.end(),
+                                       [](const ImageInfo& info) { return info.newPath.has_value(); });
+    if (this->target.empty()) {
+        if (hasImages || this->pdfStorage == PdfStorage::SIDECAR) {
+            appendError(_("Could not write the attachments: the document has no file name."));
+        }
+        return;
+    }
+    auto sidecarPath = [this](const fs::path& suffix) { return (fs::path(this->target) += ".") += suffix; };
+
+    if (this->pdfStorage == PdfStorage::SIDECAR) {
+        if (const auto pdf = getPrunedPdf()) {
+            const fs::path path = sidecarPath(PDF_SIDECAR_SUFFIX);
+            std::ofstream file(path, std::ios::binary);
+            file.write(pdf->data(), static_cast<std::streamsize>(pdf->size()));
+            file.close();
+            if (!file) {
+                appendError(FS(_F("Could not write background \"{1}\", {2}") % path.u8string() % g_strerror(errno)));
+            }
+        }
+    }
 
     for (const auto& info: backgroundImages) {
         if (info.newPath) {
-            auto tmpfn = (fs::path(filepath) += ".") += info.newPath.value();
+            const auto path = sidecarPath(info.newPath.value());
             // Are we certain that does not modify the GdkPixbuf?
-            if (!gdk_pixbuf_save(const_cast<GdkPixbuf*>(info.image.getPixbuf()), Util::toGFilename(tmpfn).c_str(),
-                                 "png", nullptr, nullptr)) {
-                if (!this->errorMessage.empty()) {
-                    this->errorMessage += "\n";
-                }
-
-                this->errorMessage +=
-                        FS(_F("Could not write background \"{1}\". Continuing anyway.") % tmpfn.u8string());
+            if (!gdk_pixbuf_save(const_cast<GdkPixbuf*>(info.image.getPixbuf()), Util::toGFilename(path).c_str(), "png",
+                                 nullptr, nullptr)) {
+                appendError(FS(_F("Could not write background \"{1}\". Continuing anyway.") % path.u8string()));
             }
         }
     }
 }
 
+void SaveHandler::updatePrunedPdfCache(Document* doc) const {
+    if (this->newlyPrunedPdf) {
+        doc->storeCachedPrunedPdf(this->pdfRevision, this->referencedPdfPages, this->newlyPrunedPdf);
+    }
+}
+
 void SaveHandler::updateDocumentInfo(Document* doc) {
+    updatePrunedPdfCache(doc);
+    if (this->pdfStorage == PdfStorage::ZIP_ENTRY) {
+        // A linked PDF is embedded from now on
+        doc->setPdfAttributes(doc->getPdfFilepath(), true);
+    }
     for (auto& info: backgroundImages) {
         if (info.newPath) {
             info.image.setFilepath(std::move(info.newPath.value()));
@@ -620,6 +821,5 @@ void SaveHandler::updateDocumentInfo(Document* doc) {
     }
     backgroundImages.clear();
 }
-
 
 auto SaveHandler::getErrorMessage() -> const std::string& { return this->errorMessage; }

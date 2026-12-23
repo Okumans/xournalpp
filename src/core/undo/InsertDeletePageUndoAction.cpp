@@ -1,5 +1,6 @@
 #include "InsertDeletePageUndoAction.h"
 
+#include <algorithm>     // for min
 #include <mutex>         // for unique_lock
 #include <shared_mutex>  // for shared_lock
 
@@ -46,14 +47,17 @@ auto InsertDeletePageUndoAction::insertPage(Control* control) -> bool {
     // we'll clear the selection in redo as well
     control->clearSelectionEndText();
 
+    size_t insertPos = this->pagePos;
     {
         std::unique_lock<Document> lock(*doc);
-        doc->insertPage(this->page, this->pagePos);
+        insertPos = std::min(this->pagePos, doc->getPageCount());
+        doc->insertPage(this->page, insertPos);
     }
 
-    control->firePageInserted(this->pagePos);
+    control->firePageInserted(insertPos);
     control->getCursor()->updateCursor();
-    control->getScrollHandler()->scrollToPage(this->pagePos);
+    control->getScrollHandler()->scrollToPage(insertPos);
+    control->firePageSelected(insertPos);
 
     return true;
 }
@@ -78,10 +82,13 @@ auto InsertDeletePageUndoAction::deletePage(Control* control) -> bool {
 
     // first send event, then delete page...
     control->firePageDeleted(pNr);
+    size_t pageCount = 0;
     {
         std::unique_lock<Document> lock(*doc);
         doc->deletePage(pNr);
+        pageCount = doc->getPageCount();
     }
+    control->firePageSelected(std::min(control->getCurrentPageNo(), pageCount - 1));
     return true;
 }
 

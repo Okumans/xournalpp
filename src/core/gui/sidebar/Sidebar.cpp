@@ -10,27 +10,27 @@
 #include <gtk/gtk.h>      // for gtk_toggle_tool_button_new...
 
 #include "control/Control.h"                         // for Control
-#include "control/settings/Settings.h"               // for Settings
 #include "gui/GladeGui.h"                            // for GladeGui
 #include "gui/sidebar/AbstractSidebarPage.h"         // for AbstractSidebar...
 #include "gui/sidebar/indextree/SidebarIndexPage.h"  // for SidebarIndexPage
-#include "gui/toolbarMenubar/ToolbarIcon.h"          // for setToolbarButtonIcon
 #include "model/Document.h"                          // for Document
 #include "model/XojPage.h"                           // for XojPage
 #include "pdf/base/XojPdfPage.h"                     // for XojPdfPageSPtr
 #include "previews/layer/SidebarPreviewLayers.h"     // for SidebarPreviewL...
 #include "previews/page/SidebarPreviewPages.h"       // for SidebarPreviewP...
+#include "util/GtkUtil.h"                            // for setAccessibleLabel
 #include "util/Util.h"                               // for npos
 #include "util/glib_casts.h"                         // for closure_notify_cb
 #include "util/i18n.h"                               // for _, FC, _F
+
+/// The icon theme draws its icons in colour, with more detail than the 16 px symbols of the other buttons
+static constexpr int TAB_ICON_SIZE = 20;
 
 Sidebar::Sidebar(GladeGui* gui, Control* control): control(control) {
     this->tbSelectTab = GTK_BOX(gui->get("bxSidebarTopActions"));
     this->buttonCloseSidebar = gui->get("buttonCloseSidebar");
 
-    this->sidebarContents = gui->get("sidebarContents");
-
-    this->initTabs(sidebarContents);
+    this->initTabs(gui->get("sidebarContents"));
 
     registerListener(control);
 }
@@ -48,10 +48,13 @@ void Sidebar::initTabs(GtkWidget* sidebarContents) {
         GtkWidget* btn = gtk_toggle_button_new();
         p->tabButton = btn;
 
-        xoj::toolbar::setToolbarButtonIcon(GTK_BUTTON(btn), p->getIconName().c_str());
+        GtkWidget* icon = gtk_image_new_from_icon_name(p->getIconName().c_str());
+        gtk_image_set_pixel_size(GTK_IMAGE(icon), TAB_ICON_SIZE);
+        gtk_button_set_child(GTK_BUTTON(btn), icon);
         g_signal_connect_data(btn, "clicked", G_CALLBACK(&buttonClicked), new SidebarTabButton(this, i, p.get()),
                               xoj::util::closure_notify_cb<SidebarTabButton>, GConnectFlags(0));
         gtk_widget_set_tooltip_text(btn, p->getName().c_str());
+        xoj::util::gtk::setAccessibleLabel(btn, p->getName().c_str());
         gtk_box_append(tbSelectTab, btn);
 
         // Add widget to sidebar
@@ -61,7 +64,7 @@ void Sidebar::initTabs(GtkWidget* sidebarContents) {
         i++;
     }
 
-    updateVisibleTabs();
+    updateVisibleTabs(false);
 }
 
 void Sidebar::buttonClicked(GtkButton* button, SidebarTabButton* buttonData) {
@@ -82,6 +85,15 @@ void Sidebar::selectPageNr(size_t page, size_t pdfPage) {
     for (auto&& p: this->tabs) {
         p->selectPageNr(page, pdfPage);
     }
+}
+
+auto Sidebar::getSelectedPages() const -> std::vector<size_t> {
+    for (auto&& p: this->tabs) {
+        if (auto* pages = dynamic_cast<SidebarPreviewPages*>(p.get())) {
+            return pages->getSelectedPages();
+        }
+    }
+    return {};
 }
 
 void Sidebar::setSelectedTab(size_t tab) {
@@ -117,7 +129,7 @@ void Sidebar::setSelectedTab(size_t tab) {
     }
 }
 
-void Sidebar::updateVisibleTabs() {
+void Sidebar::updateVisibleTabs(bool keepSelection) {
     size_t i = 0;
     size_t selected = npos;
 
@@ -129,6 +141,10 @@ void Sidebar::updateVisibleTabs() {
         }
 
         i++;
+    }
+
+    if (keepSelection && this->currentTabIdx < this->tabs.size() && this->tabs[this->currentTabIdx]->hasData()) {
+        selected = this->currentTabIdx;
     }
 
     setSelectedTab(selected);
@@ -143,13 +159,6 @@ void Sidebar::setTmpDisabled(bool disabled) {
     }
 }
 
-void Sidebar::saveSize() {
-    const int width = gtk_widget_get_width(this->sidebarContents);
-    if (width > 0) {
-        this->control->getSettings()->setSidebarWidth(width);
-    }
-}
-
 size_t Sidebar::getNumberOfTabs() const { return this->tabs.size(); }
 
 size_t Sidebar::getSelectedTab() const { return this->currentTabIdx; }
@@ -157,13 +166,21 @@ size_t Sidebar::getSelectedTab() const { return this->currentTabIdx; }
 auto Sidebar::getControl() -> Control* { return this->control; }
 
 void Sidebar::documentChanged(DocumentChangeType type) {
-    if (type == DOCUMENT_CHANGE_CLEARED || type == DOCUMENT_CHANGE_COMPLETE || type == DOCUMENT_CHANGE_PDF_BOOKMARKS) {
-        updateVisibleTabs();
+    if (type == DOCUMENT_CHANGE_CLEARED || type == DOCUMENT_CHANGE_COMPLETE || type == DOCUMENT_CHANGE_PDF_BOOKMARKS ||
+        type == DOCUMENT_CHANGE_PDF_UPDATED) {
+        // CLEARED and COMPLETE bring another document; the other changes are edits of the one at hand
+        updateVisibleTabs(type != DOCUMENT_CHANGE_CLEARED && type != DOCUMENT_CHANGE_COMPLETE);
     }
 }
 
 SidebarTabButton::SidebarTabButton(Sidebar* sidebar, size_t index, AbstractSidebarPage* page):
         sidebar(sidebar), index(index), page(page) {}
+
+void Sidebar::shownChanged() {
+    for (auto&& tab: this->tabs) {
+        tab->sidebarShownChanged();
+    }
+}
 
 void Sidebar::layout() {
     for (auto&& tab: this->tabs) {

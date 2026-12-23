@@ -1,10 +1,14 @@
+#include <atomic>
 #include <chrono>
+#include <deque>
 #include <future>
+#include <random>
 
 #include <gtest/gtest.h>
 
 #include "control/jobs/Job.h"
 #include "control/jobs/Scheduler.h"
+#include "control/jobs/XournalScheduler.h"
 
 namespace {
 using namespace std::chrono_literals;
@@ -27,7 +31,82 @@ void enqueue(Scheduler& scheduler, JobType type, std::promise<void>& completed) 
     scheduler.addJob(job, JOB_PRIORITY_URGENT);
     job->unref();
 }
+
+/// Stands for a sidebar entry or a page view: jobs must leave it alone once the scheduler has been told to remove it
+struct Source {
+    std::atomic<bool> running{false};
+    std::atomic<bool> removed{false};
+};
+
+class SourceJob: public Job {
+public:
+    SourceJob(JobType type, Source& source, std::atomic<int>& lateRuns):
+            type(type), source(source), lateRuns(lateRuns) {}
+    JobType getType() override { return type; }
+    void* getSource() override { return &source; }
+
+protected:
+    void run() override {
+        source.running = true;
+        if (source.removed) {
+            ++lateRuns;
+        }
+        source.running = false;
+    }
+
+private:
+    JobType type;
+    Source& source;
+    std::atomic<int>& lateRuns;
+};
+
+/// Removes sources while the worker takes their jobs, and counts the jobs that are running or start afterwards
+template <typename Remove>
+int jobsOutlivingTheirSource(JobType type, JobPriority priority, Remove remove) {
+    constexpr int ROUNDS = 500000;
+    std::atomic<int> lateRuns{0};
+    std::deque<Source> sources;  // Alive until the worker has stopped
+    XournalScheduler scheduler;
+    scheduler.start();
+    std::minstd_rand random(1);
+    // Short enough that the removal often meets the worker just taking the job
+    std::uniform_int_distribution<int> delay(0, 3000);
+
+    for (int i = 0; i < ROUNDS; ++i) {
+        Source& source = sources.emplace_back();
+        auto* job = new SourceJob(type, source, lateRuns);
+        scheduler.addJob(job, priority);
+        job->unref();
+        const auto until = std::chrono::steady_clock::now() + std::chrono::nanoseconds(delay(random));
+        while (std::chrono::steady_clock::now() < until) {}
+
+        remove(scheduler, &source);
+        if (source.running) {
+            ++lateRuns;
+        }
+        source.removed = true;
+    }
+    scheduler.stop();
+    return lateRuns;
+}
 }  // namespace
+
+TEST(Scheduler, NoPreviewJobOfARemovedSidebarEntryRunsAfterwards) {
+    EXPECT_EQ(jobsOutlivingTheirSource(JOB_TYPE_PREVIEW, JOB_PRIORITY_HIGH,
+                                       [](XournalScheduler& scheduler, Source* source) {
+                                           // Only compared, never dereferenced
+                                           scheduler.removeSidebar(reinterpret_cast<SidebarPreviewBaseEntry*>(source));
+                                       }),
+              0);
+}
+
+TEST(Scheduler, NoRenderJobOfARemovedPageRunsAfterwards) {
+    EXPECT_EQ(jobsOutlivingTheirSource(JOB_TYPE_RENDER, JOB_PRIORITY_URGENT,
+                                       [](XournalScheduler& scheduler, Source* source) {
+                                           scheduler.removePage(reinterpret_cast<XojPageView*>(source));
+                                       }),
+              0);
+}
 
 TEST(Scheduler, PinchHoldsRenderingAcrossPausesWhileOtherJobsContinue) {
     std::promise<void> rendered;

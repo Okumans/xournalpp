@@ -1,0 +1,225 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<interface>
+  <requires lib="gtk" version="4.10"/>
+  <requires lib="libadwaita" version="1.4"/>
+  <object class="AdwWindow" id="importPdfPagesDialog">
+    <property name="title" translatable="1">Insert PDF Pages</property>
+    <property name="modal">1</property>
+    <property name="destroy-with-parent">1</property>
+    <property name="default-width">820</property>
+    <property name="default-height">600</property>
+    <property name="default-widget">btInsert</property>
+    <child>
+      <object class="GtkShortcutController">
+        <child>
+          <object class="GtkShortcut">
+            <property name="trigger">Escape</property>
+            <property name="action">action(window.close)</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <property name="content">
+      <object class="AdwToolbarView">
+        <child type="top">
+          <object class="AdwHeaderBar">
+            <property name="show-start-title-buttons">0</property>
+            <property name="show-end-title-buttons">0</property>
+            <property name="title-widget">
+              <object class="AdwWindowTitle" id="windowTitle">
+                <property name="title" translatable="1">Insert PDF Pages</property>
+              </object>
+            </property>
+            <child type="start">
+              <object class="GtkButton" id="btCancel">
+                <property name="label" translatable="1">Cancel</property>
+                <property name="action-name">window.close</property>
+                <property name="tooltip-text" translatable="1">Cancel (Esc)</property>
+              </object>
+            </child>
+            <child type="end">
+              <object class="GtkButton" id="btInsert">
+                <property name="label" translatable="1">Insert Pages</property>
+                <property name="tooltip-text" translatable="1">Insert selected pages (Ctrl+Enter)</property>
+                <style>
+                  <class name="suggested-action"/>
+                </style>
+                <child>
+                  <object class="GtkShortcutController">
+                    <property name="scope">managed</property>
+                    <child>
+                      <object class="GtkShortcut">
+                        <property name="trigger">&lt;Control&gt;Return|&lt;Control&gt;KP_Enter</property>
+                        <property name="action">signal(activate)</property>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+        <property name="content">
+          <object class="GtkStack" id="stack">
+            <child>
+              <object class="GtkStackPage">
+                <property name="name">pages</property>
+                <property name="child">
+                  <object class="GtkBox">
+                    <property name="orientation">vertical</property>
+                    <property name="spacing">0</property>
+                    <child>
+                      <object class="GtkBox">
+                        <property name="orientation">vertical</property>
+                        <property name="spacing">6</property>
+                        <style>
+                          <class name="pdf-picker-controls"/>
+                        </style>
+                        <child>
+                          <object class="GtkBox">
+                            <property name="orientation">horizontal</property>
+                            <property name="spacing">12</property>
+                            <child>
+                              <object class="GtkBox">
+                                <property name="orientation">horizontal</property>
+                                <property name="spacing">8</property>
+                                <property name="hexpand">1</property>
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="1">_Pages</property>
+                                    <property name="use-underline">1</property>
+                                    <property name="mnemonic-widget">entryRange</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkEntry" id="entryRange">
+                                    <property name="hexpand">1</property>
+                                    <property name="activates-default">1</property>
+                                    <property name="width-chars">14</property>
+                                    <property name="placeholder-text" translatable="1">e.g. 1-3, 5, 8</property>
+                                    <property name="tooltip-text" translatable="1">Page numbers or ranges to insert</property>
+                                    <style>
+                                      <class name="numeric"/>
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkBox">
+                                <property name="orientation">horizontal</property>
+                                <style>
+                                  <class name="linked"/>
+                                </style>
+                                <child>
+                                  <object class="GtkButton" id="btSelectAll">
+                                    <property name="label" translatable="1">All</property>
+                                    <property name="tooltip-text" translatable="1">Select all pages (Ctrl+A)</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkButton" id="btSelectNone">
+                                    <property name="label" translatable="1">None</property>
+                                    <property name="tooltip-text" translatable="1">Deselect all pages</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkButton" id="btSelectInvert">
+                                    <property name="label" translatable="1">Invert</property>
+                                    <property name="tooltip-text" translatable="1">Invert page selection</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkBox">
+                                <property name="orientation">horizontal</property>
+                                <property name="spacing">6</property>
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="1">_Insert</property>
+                                    <property name="use-underline">1</property>
+                                    <property name="mnemonic-widget">ddInsertPosition</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkDropDown" id="ddInsertPosition">
+                                    <property name="selected">0</property>
+                                    <property name="model">
+                                      <object class="GtkStringList">
+                                        <items>
+                                          <item translatable="yes">After current page</item>
+                                          <item translatable="yes">Before current page</item>
+                                          <item translatable="yes">At end</item>
+                                        </items>
+                                      </object>
+                                    </property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="lblSelectionStatus">
+                            <property name="xalign">0</property>
+                            <style>
+                              <class name="caption"/>
+                              <class name="dim-label"/>
+                              <class name="numeric"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkSeparator">
+                        <property name="orientation">horizontal</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkScrolledWindow">
+                        <property name="vexpand">1</property>
+                        <property name="hscrollbar-policy">never</property>
+                        <property name="vscrollbar-policy">automatic</property>
+                        <child>
+                          <object class="GtkFlowBox" id="flowBox">
+                            <property name="selection-mode">none</property>
+                            <property name="homogeneous">1</property>
+                            <property name="valign">start</property>
+                            <property name="min-children-per-line">3</property>
+                            <property name="max-children-per-line">6</property>
+                            <property name="row-spacing">8</property>
+                            <property name="column-spacing">8</property>
+                            <property name="margin-top">12</property>
+                            <property name="margin-bottom">18</property>
+                            <property name="margin-start">18</property>
+                            <property name="margin-end">18</property>
+                            <style>
+                              <class name="pdf-picker-grid"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkStackPage">
+                <property name="name">error</property>
+                <property name="child">
+                  <object class="AdwStatusPage" id="loadErrorPage">
+                    <property name="icon-name">dialog-warning-symbolic</property>
+                    <property name="title" translatable="1">Could Not Open the PDF File</property>
+                  </object>
+                </property>
+              </object>
+            </child>
+          </object>
+        </property>
+      </object>
+    </property>
+  </object>
+</interface>

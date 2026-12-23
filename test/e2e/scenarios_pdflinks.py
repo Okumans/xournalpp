@@ -6,10 +6,14 @@ title. URIs use a test-only scheme whose handler (registered in the isolated XDG
 import time
 from pathlib import Path
 
-from e2elib import CANVAS_X0, HEADER_BOTTOM, Frame, T, frame_diff, make_pdf, scenario
+import numpy as np
+
+from e2elib import CANVAS_X0, HEADER_BOTTOM, Frame, T, bbox_of_mask, frame_diff, make_pdf, scenario
 
 PAGE_W, PAGE_H = 612, 792
 INTERNAL = (172, 232)      # centre of the red block of page 1 (page coordinates, top-left origin)
+BLOCK_AT = (72, 172)       # its top left corner
+BLOCK_RGB = (230, 51, 51)
 URI_SPOT = (200, 77)       # on the title of page 1
 URI = "xoppe2e://hit/one"
 TEXTS = ["FIRST", "second page", "THE LAST PAGE OF IT ALL"]
@@ -48,14 +52,13 @@ def start(t: T) -> Frame:
 
 
 def locate_page(t: T, img: Frame) -> None:
-    """The page is taller than the window, so find it by its red selection border (100% zoom: 1 px == 1 pt)."""
-    def red(px: Frame) -> bool:
-        return px[0] > 180 and px[1] < 80 and px[2] < 80
-    row = img[400]
-    x0 = next(x for x in range(CANVAS_X0, img.shape[1]) if red(row[x]))     # right of the red palette swatch
-    col = img[:, x0 + 40]
-    y0 = next(y for y in range(HEADER_BOTTOM, img.shape[0]) if red(col[y]))
-    t.page_rect = (x0 + 1, y0 + 1, x0 + PAGE_W, y0 + PAGE_H)
+    """The page is taller than the window and its top edge is under the style bar, so find it by the red block of page 1
+    (100% zoom: 1 px == 1 pt)."""
+    px = img[HEADER_BOTTOM:, CANVAS_X0:].astype(int)    # no red palette swatch, no red tool icons
+    box = bbox_of_mask(np.abs(px - np.array(BLOCK_RGB)).sum(axis=2) < 20)
+    assert box is not None, "the red block of page 1 is not on screen"
+    x0, y0 = box[0] + CANVAS_X0 - BLOCK_AT[0], box[1] + HEADER_BOTTOM - BLOCK_AT[1]
+    t.page_rect = (x0, y0, x0 + PAGE_W - 1, y0 + PAGE_H - 1)
     t.note(f"page at {t.page_rect[:2]}, link at {t.pt(*INTERNAL)}")
 
 

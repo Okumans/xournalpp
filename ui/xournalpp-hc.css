@@ -12,3 +12,44 @@
 label.setting-button-indicator {
 	border: 2px solid @window_fg_color;
 }
+
+.page-thumb-frame,
+.layer-thumb-frame {
+	border: 2px solid @window_fg_color;
+}
+
+.page-preview-card.is-current .page-thumb-frame,
+.page-preview-card.is-selected .page-thumb-frame,
+.pdf-page-card.is-selected .page-thumb-frame {
+	border-color: @accent_color;
+	box-shadow: 0 0 0 2px @accent_color;
+}
+
+.sidebar-action-bar button:checked,
+list.layers-list > row.layer-row.is-active {
+	box-shadow: inset 0 0 0 2px @accent_color;
+}
+
+flowbox.pages-flowbox > flowboxchild:focus-visible,
+flowbox.pdf-picker-grid > flowboxchild:focus-visible,
+list.layers-list > row.layer-row:focus-visible,
+.layer-background-row:focus-visible,
+.sidebar-action-bar button:focus-visible,
+.sidebar-resize-handle:focus-visible {
+	outline: 2px solid @window_fg_color;
+}
+
+.sidebar-resize-handle > .grip {
+	background-color: @window_fg_color;
+}
+
+.layer-drag-handle,
+.page-number-label,
+.layer-row.is-hidden:not(.is-active) .layer-name {
+	opacity: 1;
+}
+
+.page-drag-icon,
+.layer-drag-icon {
+	box-shadow: 0 0 0 2px @window_fg_color;
+}

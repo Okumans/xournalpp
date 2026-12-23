@@ -12,7 +12,8 @@
 #include <gio/gio.h>  // for GCancellable
 #include <pango/pango.h>
 
-#include "control/ToolEnums.h"                      // for ToolSize, EraserType
+#include "control/ToolEnums.h"  // for ToolSize, EraserType
+#include "control/tools/TextEditor.h"
 #include "gui/stylebar/StylePreview.h"              // for newCorners, newPathMode, newHead, newNoFill, newHollowDot
 #include "gui/stylebar/StyleRowBox.h"               // for XojStyleRowBox
 #include "gui/toolbarMenubar/SizeDot.h"             // for newSizeDot, toolSizeName
@@ -1583,20 +1584,24 @@ GtkWidget* StyleBar::buildTextStyle() {
     struct AttrSpec {
         const char* name;
         const char* icon;
-        const char* tooltip;
+        std::string tooltip;
         std::function<std::optional<bool>(const StyleBarState&)> get;
         std::function<StyleEdit(bool)> edit;
     };
+    const auto withKeys = [](TextEditor::Command command) {
+        const auto shortcut = TextEditor::shortcut(command);
+        return std::string(shortcut.description) + " (" + shortcut.keys + ")";
+    };
     std::vector<AttrSpec> attrs = {
-            {"styleBarBold", "format-text-bold-symbolic", _("Bold (Ctrl+B)"),
+            {"styleBarBold", "format-text-bold-symbolic", withKeys(TextEditor::Command::BOLD),
              [](const StyleBarState& st) { return st.textBold; }, [](bool v) { return StyleEdit{.bold = v}; }},
-            {"styleBarItalic", "format-text-italic-symbolic", _("Italic (Ctrl+I)"),
+            {"styleBarItalic", "format-text-italic-symbolic", withKeys(TextEditor::Command::ITALIC),
              [](const StyleBarState& st) { return st.textItalic; }, [](bool v) { return StyleEdit{.italic = v}; }},
-            {"styleBarUnderline", "format-text-underline-symbolic", _("Underline (Ctrl+U)"),
+            {"styleBarUnderline", "format-text-underline-symbolic", withKeys(TextEditor::Command::UNDERLINE),
              [](const StyleBarState& st) { return st.textUnderline; },
              [](bool v) { return StyleEdit{.underline = v}; }},
-            {"styleBarStrikethrough", "format-text-strikethrough-symbolic", _("Strikethrough"),
-             [](const StyleBarState& st) { return st.textStrikethrough; },
+            {"styleBarStrikethrough", "format-text-strikethrough-symbolic",
+             withKeys(TextEditor::Command::STRIKETHROUGH), [](const StyleBarState& st) { return st.textStrikethrough; },
              [](bool v) { return StyleEdit{.strikethrough = v}; }},
             {"styleBarSuperscript", "xopp-format-text-superscript", _("Superscript"),
              [](const StyleBarState& st) { return st.textSuperscript; },
@@ -1612,8 +1617,8 @@ GtkWidget* StyleBar::buildTextStyle() {
         GtkWidget* b = gtk_toggle_button_new();
         gtk_widget_set_name(b, a.name);
         gtk_button_set_child(GTK_BUTTON(b), gtk_image_new_from_icon_name(a.icon));
-        gtk_widget_set_tooltip_text(b, a.tooltip);
-        xoj::util::gtk::setAccessibleLabel(b, a.tooltip);
+        gtk_widget_set_tooltip_text(b, a.tooltip.c_str());
+        xoj::util::gtk::setAccessibleLabel(b, a.tooltip.c_str());
         gtk_widget_set_focus_on_click(b, false);
         gtk_box_append(GTK_BOX(tray), b);
         onToggled(b, [this, edit = a.edit](bool active) { apply(edit(active)); });

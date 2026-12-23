@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * A Sidebar preview widget
+ * A Sidebar page preview card widget
  *
  * @author Xournal++ Team
  * https://github.com/xournalpp/xournalpp
@@ -11,8 +11,12 @@
 
 #pragma once
 
-#include "gui/sidebar/previews/base/SidebarPreviewBaseEntry.h"  // for Previ...
-#include "model/PageRef.h"                                      // for PageRef
+#include <cstddef>
+
+#include <gtk/gtk.h>
+
+#include "gui/sidebar/previews/base/SidebarPreviewBaseEntry.h"
+#include "model/PageRef.h"
 
 class SidebarPreviewPages;
 
@@ -22,25 +26,42 @@ public:
     ~SidebarPreviewPageEntry() override;
 
 public:
-    int getHeight() const override;
+    double getPreviewZoom() const override;
     void updateSize() override;
+    GtkWidget* getWidget() const override;
+    GtkWidget* getCardBox() const { return this->cardBox; }
+    GtkWidget* getFlowChild() const { return this->flowChild; }
 
     PreviewRenderType getRenderType() const override;
 
     void setIndex(size_t index);
     size_t getIndex() const;
 
+    void setCurrent(bool current);
+    void setMultiSelected(bool multiSelected);
+    void setDragging(bool dragging);
+    void updateNumberingStyle();
+
     bool isSelected() const;
     double getZoom() const;
 
 protected:
     SidebarPreviewPages* sidebar;
-    void mouseButtonPressCallback() override;
-    void paint(cairo_t* cr) override;
 
 private:
-    size_t index;
-    friend class PreviewJob;
+    void updateA11y();
 
-    void drawEntryNumber(cairo_t* cr);
+    size_t index = 0;
+    bool current = false;
+    bool multiSelected = false;
+
+    GtkWidget* flowChild = nullptr;  ///< Owned by GtkFlowBox (or floating until inserted)
+    GtkWidget* cardBox = nullptr;
+    GtkWidget* thumbFrame = nullptr;
+    GtkWidget* selectBadge = nullptr;
+    GtkWidget* numberOverlay = nullptr;
+    GtkWidget* numberLabel = nullptr;
+
+    friend class PreviewJob;
+    friend class SidebarPreviewPages;
 };

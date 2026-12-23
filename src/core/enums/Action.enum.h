@@ -39,6 +39,7 @@ enum class Action : size_t {
     SAVE_AS,
     EXPORT_AS_PDF,
     EXPORT_AS,
+    EXPORT_SELECTED_PAGES,
     PRINT,
     QUIT,
 
@@ -94,6 +95,10 @@ enum class Action : size_t {
     MOVE_PAGE_TOWARDS_BEGINNING,
     MOVE_PAGE_TOWARDS_END,
     APPEND_NEW_PDF_PAGES,
+    INSERT_PDF_PAGES,
+    ROTATE_PAGE_CW,
+    ROTATE_PAGE_CCW,
+    ROTATE_PAGE_180,
     CONFIGURE_PAGE_TEMPLATE,
     DELETE_PAGE,
     PAPER_FORMAT,

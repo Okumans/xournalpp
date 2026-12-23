@@ -15,19 +15,22 @@
 
 #include <cairo.h>  // for cairo_surface_t, cairo_t
 
+#include "gui/sidebar/previews/base/SidebarPreviewBaseEntry.h"  // for PreviewRenderType
+#include "model/Layer.h"                                        // for Layer
 #include "util/Recolor.h"
 #include "util/raii/CairoWrappers.h"
 
 #include "Job.h"  // for Job, JobType
 
-class SidebarPreviewBaseEntry;
-
+/// What a PreviewJob takes from its entry on the UI thread: the entry's subclass may be gone while the job runs
 struct PreviewRenderParams {
     int imageWidth = 1;
     int imageHeight = 1;
     int dpiScale = 1;
     double zoom = 0.15;
     std::optional<Recolor> recolor;
+    PreviewRenderType type = RENDER_TYPE_PAGE_PREVIEW;
+    Layer::Index layer = 0;
 };
 
 /**
@@ -52,7 +55,8 @@ private:
     void initGraphics();
     void clipToPage();
     void finishPaint();
-    void drawPage();
+    /// Returns false if what was to be drawn is not there any more
+    bool drawPage();
 
 private:
     /**

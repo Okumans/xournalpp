@@ -62,6 +62,10 @@ void CustomExportJob::run() {
     } else if (parameters->format == EXPORT_XOPP_LEGACY) {
         runXmlExport<LegacyXoppExportHandler>();
     } else if (parameters->format == EXPORT_GRAPHICS_PDF) {
+        if (!testFilepath(this->filepath)) {
+            callAfterRun();
+            return;
+        }
         // don't lock the page here for the whole flow, else we get a dead lock...
         // the ui is blocked, so there should be no changes...
         Document* doc = control->getDocument();
@@ -73,15 +77,19 @@ void CustomExportJob::run() {
 
         if (!pdfe->createPdf(this->filepath, parameters->pageRanges, parameters->progressiveMode)) {
             this->errorMsg = pdfe->getLastError();
+            callAfterRun();
         }
-
     } else {
         exportGraphics();
+        if (!this->errorMsg.empty()) {
+            callAfterRun();
+        }
     }
 }
 
 void CustomExportJob::afterRun() {
-    if (!this->lastError.empty()) {
-        XojMsgBox::showErrorToUser(control->getGtkWindow(), this->lastError);
+    const std::string& msg = !this->lastError.empty() ? this->lastError : this->errorMsg;
+    if (!msg.empty()) {
+        XojMsgBox::showErrorToUser(control->getGtkWindow(), msg);
     }
 }

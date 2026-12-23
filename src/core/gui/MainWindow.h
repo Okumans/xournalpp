@@ -39,6 +39,7 @@ class ScrollHandling;
 class ToolMenuHandler;
 class ToolbarData;
 class ToolbarModel;
+class SidebarResizer;
 class XournalView;
 class PdfFloatingToolbox;
 class GladeSearchpath;
@@ -100,6 +101,12 @@ public:
     void openShortcutSheet();
     void openMainMenu();
     void setSidebarVisible(bool visible);
+
+    /**
+     * Whether the split view shows its sidebar. Do not ask whether the sidebar is mapped: before libadwaita 1.6 it
+     * stays mapped while hidden.
+     */
+    bool isSidebarShown() const;
     void setToolbarVisible(bool visible);
 
     Control* getControl() const;
@@ -160,6 +167,9 @@ private:
 
     void createToolbar();
 
+    /// Brings what depends on the sidebar being on screen up to date
+    void onSidebarShownChanged();
+
     void onMonitorChanged(GdkMonitor* monitor);
     void disconnectSurfaceMonitor();
 
@@ -209,7 +219,6 @@ private:
 
     ToolbarWidgetArray toolbarWidgets;
 
-    bool sidebarVisible = true;
     bool compactPalette = false;
 
     /// The last monitor the window has been moved to -- used for setting dpi
@@ -244,4 +253,5 @@ private:
     AdwOverlaySplitView* splitView = nullptr;
     xoj::util::WidgetSPtr mainContentWidget;
     xoj::util::WidgetSPtr sidebarWidget;
+    std::unique_ptr<SidebarResizer> sidebarResizer;
 };

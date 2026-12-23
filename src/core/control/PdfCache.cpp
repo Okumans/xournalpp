@@ -88,6 +88,14 @@ void PdfCache::updateSettings(Settings* settings) {
     }
 }
 
+void PdfCache::setDocument(const XojPdfDocument& doc) {
+    std::lock_guard lock(this->cacheMutex);
+    this->data.clear();
+    this->pageIndex.clear();
+    this->currentBytes = 0;
+    this->pdfDocument = doc;
+}
+
 void PdfCache::evictAllExcept(const std::unordered_set<size_t>& retainedPdfPages) {
     std::lock_guard lock(this->cacheMutex);
     for (auto it = this->data.begin(); it != this->data.end();) {

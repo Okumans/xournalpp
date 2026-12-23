@@ -12,13 +12,17 @@
 #pragma once
 
 #include <cstdint>
+#include <initializer_list>
 #include <unordered_map>
+#include <vector>
 
 #include <gdk/gdk.h>
 #include <gdk/gdkevents.h>
 #include <gdk/gdkkeysyms.h>
 
 #include "gui/inputdevices/InputEvents.h"
+#include "util/Assert.h"
+#include "util/i18n.h"
 
 #include "TextEditor.h"
 
@@ -42,7 +46,25 @@ struct TextEditor::KeyBindings {
     using value_type = std::pair<const hash_type, mapped_type>;
     static_assert(sizeof(PressedModifier) + sizeof(keyval_type) == sizeof(hash_type));
 
-    KeyBindings(std::initializer_list<value_type> list): table(list) {}
+    /// A command listed in the shortcut sheet: what it is called there and every key that runs it
+    struct Command {
+        TextEditor::Command id;
+        const char* label;        ///< Key cap text of the key shown; the other keys are unlisted aliases
+        const char* description;  ///< N_()
+        std::vector<hash_type> keys;
+        mapped_type run;
+    };
+    static const std::vector<Command>& commands();
+
+    /// `unlisted` are the keys of no listed command (cursor movement, clipboard, ...)
+    KeyBindings(std::initializer_list<value_type> unlisted): table(unlisted) {
+        for (const Command& command: commands()) {
+            for (hash_type key: command.keys) {
+                [[maybe_unused]] const bool added = table.emplace(key, command.run).second;
+                xoj_assert(added);
+            }
+        }
+    }
 
     static constexpr hash_type hash(PressedModifier mod, keyval_type keyval) {
         return (static_cast<hash_type>(keyval) | (static_cast<hash_type>(mod.mod) << 32));
@@ -76,6 +98,78 @@ bool wrap(TextEditor* te) {
         KeyBindings::hash(mod& SHIFT, GDK_KEY_KP_##key), wrap<&TextEditor::moveCursor, mvt, dir, true>      \
     }
 
+inline const std::vector<TextEditor::KeyBindings::Command>& TextEditor::KeyBindings::commands() {
+    using Id = TextEditor::Command;
+    static const std::vector<Command> list = {
+            {Id::BOLD,
+             "Ctrl+B",
+             N_("Bold"),
+             {hash(CTRL, GDK_KEY_b), hash(CTRL, GDK_KEY_B)},
+             wrap<&TextEditor::toggleBoldFace>},
+            {Id::ITALIC,
+             "Ctrl+I",
+             N_("Italic"),
+             {hash(CTRL, GDK_KEY_i), hash(CTRL, GDK_KEY_I)},
+             wrap<&TextEditor::toggleItalicFace>},
+            {Id::UNDERLINE,
+             "Ctrl+U",
+             N_("Underline"),
+             {hash(CTRL, GDK_KEY_u), hash(CTRL, GDK_KEY_U)},
+             wrap<&TextEditor::toggleAttribute<Text::UNDERLINE>>},
+            {Id::STRIKETHROUGH,
+             "Ctrl+Shift+K",
+             N_("Strikethrough"),
+             {hash(CTRL & SHIFT, GDK_KEY_k), hash(CTRL & SHIFT, GDK_KEY_K), hash(CTRL, GDK_KEY_K)},
+             wrap<&TextEditor::toggleAttribute<Text::STRIKETHROUGH>>},
+            {Id::SUPERSCRIPT,
+             "Ctrl+.",
+             N_("Superscript"),
+             {hash(CTRL, GDK_KEY_period)},
+             wrap<&TextEditor::toggleAttribute<Text::SUPERSCRIPT>>},
+            {Id::SUBSCRIPT,
+             "Ctrl+,",
+             N_("Subscript"),
+             {hash(CTRL, GDK_KEY_comma)},
+             wrap<&TextEditor::toggleAttribute<Text::SUBSCRIPT>>},
+            {Id::LARGER_FONT,
+             "Ctrl++",
+             N_("Larger font"),
+             {hash(CTRL, GDK_KEY_plus), hash(CTRL, GDK_KEY_equal), hash(CTRL, GDK_KEY_KP_Add)},
+             wrap<&TextEditor::increaseFontSize>},
+            {Id::SMALLER_FONT,
+             "Ctrl+-",
+             N_("Smaller font"),
+             {hash(CTRL, GDK_KEY_minus), hash(CTRL, GDK_KEY_KP_Subtract)},
+             wrap<&TextEditor::decreaseFontSize>},
+            {Id::SELECT_ALL,
+             "Ctrl+A",
+             N_("Select all"),
+             {hash(CTRL, GDK_KEY_a), hash(CTRL, GDK_KEY_slash)},
+             wrap<&TextEditor::selectAtCursor, TextEditor::SelectType::ALL>},
+            {Id::DELETE_WORD_BEFORE,
+             "Ctrl+Backspace",
+             N_("Delete the word before the cursor"),
+             {hash(CTRL, GDK_KEY_BackSpace)},
+             wrap<&TextEditor::deleteFromCursor, GTK_DELETE_WORD_ENDS, -1>},
+            {Id::DELETE_WORD_AFTER,
+             "Ctrl+Delete",
+             N_("Delete the word after the cursor"),
+             {hash(CTRL, GDK_KEY_Delete), hash(CTRL, GDK_KEY_KP_Delete)},
+             wrap<&TextEditor::deleteFromCursor, GTK_DELETE_WORD_ENDS, 1>},
+            {Id::DELETE_TO_PARAGRAPH_START,
+             "Ctrl+Shift+Backspace",
+             N_("Delete to the start of the paragraph"),
+             {hash(CTRL & SHIFT, GDK_KEY_BackSpace)},
+             wrap<&TextEditor::deleteFromCursor, GTK_DELETE_PARAGRAPH_ENDS, -1>},
+            {Id::DELETE_TO_PARAGRAPH_END,
+             "Ctrl+Shift+Delete",
+             N_("Delete to the end of the paragraph"),
+             {hash(CTRL & SHIFT, GDK_KEY_Delete), hash(CTRL & SHIFT, GDK_KEY_KP_Delete)},
+             wrap<&TextEditor::deleteFromCursor, GTK_DELETE_PARAGRAPH_ENDS, 1>},
+    };
+    return list;
+}
+
 const TextEditor::KeyBindings TextEditor::keyBindings(
         {move_binding(NONE, Right, GTK_MOVEMENT_VISUAL_POSITIONS, 1),
          move_binding(NONE, Left, GTK_MOVEMENT_VISUAL_POSITIONS, -1),
@@ -95,26 +189,12 @@ const TextEditor::KeyBindings TextEditor::keyBindings(
          move_binding(CTRL, Page_Down, GTK_MOVEMENT_HORIZONTAL_PAGES, 1),
 
 
-         {KeyBindings::hash(CTRL, GDK_KEY_a), wrap<&TextEditor::selectAtCursor, TextEditor::SelectType::ALL>},
-         {KeyBindings::hash(CTRL, GDK_KEY_slash), wrap<&TextEditor::selectAtCursor, TextEditor::SelectType::ALL>},
-
          {KeyBindings::hash(NONE, GDK_KEY_Delete), wrap<&TextEditor::deleteFromCursor, GTK_DELETE_CHARS, 1>},
          {KeyBindings::hash(NONE, GDK_KEY_KP_Delete), wrap<&TextEditor::deleteFromCursor, GTK_DELETE_CHARS, 1>},
 
          {KeyBindings::hash(NONE, GDK_KEY_BackSpace), wrap<&TextEditor::backspace>},
          {KeyBindings::hash(SHIFT, GDK_KEY_BackSpace), wrap<&TextEditor::backspace>},
 
-
-         {KeyBindings::hash(CTRL, GDK_KEY_Delete), wrap<&TextEditor::deleteFromCursor, GTK_DELETE_WORD_ENDS, 1>},
-         {KeyBindings::hash(CTRL, GDK_KEY_KP_Delete), wrap<&TextEditor::deleteFromCursor, GTK_DELETE_WORD_ENDS, 1>},
-         {KeyBindings::hash(CTRL, GDK_KEY_BackSpace), wrap<&TextEditor::deleteFromCursor, GTK_DELETE_WORD_ENDS, -1>},
-
-         {KeyBindings::hash(CTRL & SHIFT, GDK_KEY_Delete),
-          wrap<&TextEditor::deleteFromCursor, GTK_DELETE_PARAGRAPH_ENDS, 1>},
-         {KeyBindings::hash(CTRL & SHIFT, GDK_KEY_KP_Delete),
-          wrap<&TextEditor::deleteFromCursor, GTK_DELETE_PARAGRAPH_ENDS, 1>},
-         {KeyBindings::hash(CTRL & SHIFT, GDK_KEY_BackSpace),
-          wrap<&TextEditor::deleteFromCursor, GTK_DELETE_PARAGRAPH_ENDS, -1>},
 
          {KeyBindings::hash(CTRL, GDK_KEY_z), KeyBindings::undo},
          // Shift may be consumed by GTK when it produces the uppercase keyval.
@@ -138,26 +218,6 @@ const TextEditor::KeyBindings TextEditor::keyBindings(
 
          {KeyBindings::hash(NONE, GDK_KEY_Insert), wrap<&TextEditor::toggleOverwrite>},
          {KeyBindings::hash(NONE, GDK_KEY_KP_Insert), wrap<&TextEditor::toggleOverwrite>},
-
-         {KeyBindings::hash(CTRL, GDK_KEY_b), wrap<&TextEditor::toggleBoldFace>},
-         {KeyBindings::hash(CTRL, GDK_KEY_B), wrap<&TextEditor::toggleBoldFace>},
-         {KeyBindings::hash(CTRL, GDK_KEY_i), wrap<&TextEditor::toggleItalicFace>},
-         {KeyBindings::hash(CTRL, GDK_KEY_I), wrap<&TextEditor::toggleItalicFace>},
-
-         {KeyBindings::hash(CTRL, GDK_KEY_u), wrap<&TextEditor::toggleAttribute<Text::UNDERLINE>>},
-         {KeyBindings::hash(CTRL, GDK_KEY_U), wrap<&TextEditor::toggleAttribute<Text::UNDERLINE>>},
-         {KeyBindings::hash(CTRL & SHIFT, GDK_KEY_k), wrap<&TextEditor::toggleAttribute<Text::STRIKETHROUGH>>},
-         {KeyBindings::hash(CTRL & SHIFT, GDK_KEY_K), wrap<&TextEditor::toggleAttribute<Text::STRIKETHROUGH>>},
-         {KeyBindings::hash(CTRL, GDK_KEY_K), wrap<&TextEditor::toggleAttribute<Text::STRIKETHROUGH>>},
-         {KeyBindings::hash(CTRL, GDK_KEY_period), wrap<&TextEditor::toggleAttribute<Text::SUPERSCRIPT>>},
-         {KeyBindings::hash(CTRL, GDK_KEY_comma), wrap<&TextEditor::toggleAttribute<Text::SUBSCRIPT>>},
-
-         {KeyBindings::hash(CTRL, GDK_KEY_plus), wrap<&TextEditor::increaseFontSize>},
-         {KeyBindings::hash(CTRL, GDK_KEY_equal), wrap<&TextEditor::increaseFontSize>},
-         {KeyBindings::hash(CTRL, GDK_KEY_KP_Add), wrap<&TextEditor::increaseFontSize>},
-
-         {KeyBindings::hash(CTRL, GDK_KEY_minus), wrap<&TextEditor::decreaseFontSize>},
-         {KeyBindings::hash(CTRL, GDK_KEY_KP_Subtract), wrap<&TextEditor::decreaseFontSize>},
 
          {KeyBindings::hash(NONE, GDK_KEY_Return), wrap<&TextEditor::linebreak>},
          {KeyBindings::hash(NONE, GDK_KEY_ISO_Enter), wrap<&TextEditor::linebreak>},

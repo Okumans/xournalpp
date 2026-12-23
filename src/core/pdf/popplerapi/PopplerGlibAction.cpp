@@ -71,6 +71,10 @@ void PopplerGlibAction::linkFromDest(LinkDestination& link, PopplerDest* pDest) 
             g_warning("PDF Contains unknown link destination");
             break;
         case POPPLER_DEST_XYZ: {
+            // A destination without a page, such as a bookmark of a removed page
+            if (pDest->page_num < 1 || pDest->page_num > poppler_document_get_n_pages(document)) {
+                return;
+            }
             PopplerPage* page = poppler_document_get_page(document, pDest->page_num - 1);
             if (page == nullptr) {
                 return;

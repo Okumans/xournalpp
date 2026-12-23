@@ -63,3 +63,33 @@ TEST(UtilElementRange, testPageCountIsZero) {
         FAIL() << "Unexpected exception caught.";
     }
 }
+
+TEST(UtilElementRange, testFormatRoundTrip) {
+    EXPECT_EQ(ElementRange::format({}), "");
+    EXPECT_EQ(ElementRange::format({false, false, false}), "");
+    EXPECT_EQ(ElementRange::format({true}), "1");
+    EXPECT_EQ(ElementRange::format({true, true, true, false, true, false, false, true, true}), "1-3, 5, 8-9");
+
+    const std::vector<bool> bits = {false, true, true, true, false, true, true, false, true, false};
+    const std::string formatted = ElementRange::format(bits);
+    EXPECT_EQ(formatted, "2-4, 6-7, 9");
+
+    std::vector<bool> reparsed(bits.size(), false);
+    for (const auto& entry: ElementRange::parse(formatted, bits.size())) {
+        for (size_t i = entry.first; i <= entry.last; ++i) {
+            reparsed[i] = true;
+        }
+    }
+    EXPECT_EQ(reparsed, bits);
+}
+
+TEST(UtilElementRange, testParseSelection) {
+    EXPECT_EQ(ElementRange::parseSelection("2-3, 5", 5), (std::vector<bool>{false, true, true, false, true}));
+    EXPECT_EQ(ElementRange::parseSelection("", 2), (std::vector<bool>{false, false}));
+    EXPECT_EQ(ElementRange::parseSelection(" \t\n", 2), (std::vector<bool>{false, false}));
+    EXPECT_EQ(ElementRange::parseSelection("", 0), std::vector<bool>{});
+    EXPECT_EQ(ElementRange::parseSelection("1", 0), std::nullopt);
+    EXPECT_EQ(ElementRange::parseSelection("3", 2), std::nullopt);
+    EXPECT_EQ(ElementRange::parseSelection("1-", 0), std::nullopt);
+    EXPECT_EQ(ElementRange::parseSelection("a", 2), std::nullopt);
+}

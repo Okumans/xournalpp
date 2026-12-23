@@ -84,6 +84,16 @@ bool BackgroundView::drawRuled(cairo_t* cr, double width, double height, Color b
     }
 }
 
+void BackgroundView::drawPaper(cairo_t* cr, ConstPageRef page, VisibilityTreatment visibility) {
+    BackgroundFlags flags = BACKGROUND_FORCE_PAINT_BACKGROUND_COLOR_ONLY;
+    flags.forceVisible = visibility;
+    drawForPage(cr, page, flags);
+    // PDF pages are rendered on white, whatever the page's colour is
+    if (page->getBackgroundType().isPdfPage() && (visibility || page->isLayerVisible(0))) {
+        PlainBackgroundView(page->getWidth(), page->getHeight(), Colors::white).draw(cr);
+    }
+}
+
 void BackgroundView::drawForPage(cairo_t* cr, ConstPageRef page, BackgroundFlags bgFlags, PdfCache* pdfCache) {
     const double width = page->getWidth();
     const double height = page->getHeight();

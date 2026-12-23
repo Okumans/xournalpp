@@ -79,6 +79,17 @@ auto PopplerGlibDocument::save(fs::path const& file, GError** error) const -> bo
     return poppler_document_save(document, uri->c_str(), error);
 }
 
+auto PopplerGlibDocument::replaceBy(PopplerDocument* loaded) -> bool {
+    if (!loaded) {
+        return false;  // keep what we have
+    }
+    if (document) {
+        g_object_unref(document);
+    }
+    document = loaded;
+    return true;
+}
+
 auto PopplerGlibDocument::load(fs::path const& file, string password, GError** error) -> bool {
     auto uri = Util::toUri(file);
     if (!uri) {
@@ -86,28 +97,27 @@ auto PopplerGlibDocument::load(fs::path const& file, string password, GError** e
     }
 
     std::lock_guard guard(*mutex);
-    if (document) {
-        g_object_unref(document);
-    }
-
-    this->document = poppler_document_new_from_file(uri->c_str(), password.c_str(), error);
-
-    return this->document != nullptr;
+    return replaceBy(poppler_document_new_from_file(uri->c_str(), password.c_str(), error));
 }
 
 auto PopplerGlibDocument::load(std::unique_ptr<std::string> data, string password, GError** error) -> bool {
-    std::lock_guard guard(*mutex);
-    if (document) {
-        g_object_unref(document);
+    return load(std::shared_ptr<const std::string>(std::move(data)), std::move(password), error);
+}
+
+auto PopplerGlibDocument::load(std::shared_ptr<const std::string> data, string password, GError** error) -> bool {
+    if (!data) {
+        return false;
     }
 
+    std::lock_guard guard(*mutex);
+    // The bytes object, and through it the poppler document, shares the ownership of the data
+    auto* owner = new std::shared_ptr<const std::string>(std::move(data));
     GBytes* bytes = g_bytes_new_with_free_func(
-            data->data(), data->size(), [](gpointer d) { delete reinterpret_cast<std::string*>(d); }, data.get());
-    data.release();  // the string will be deleted with the bytes object
-    this->document = poppler_document_new_from_bytes(bytes, password.c_str(), error);
+            (*owner)->data(), (*owner)->size(),
+            [](gpointer d) { delete static_cast<std::shared_ptr<const std::string>*>(d); }, owner);
+    const bool loaded = replaceBy(poppler_document_new_from_bytes(bytes, password.c_str(), error));
     g_bytes_unref(bytes);  // a reference is now held by the document
-
-    return this->document != nullptr;
+    return loaded;
 }
 
 auto PopplerGlibDocument::isLoaded() const -> bool {

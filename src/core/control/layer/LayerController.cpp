@@ -2,6 +2,7 @@
 
 #include <memory>   // for __shared_ptr_access, make...
 #include <mutex>    // for unique_lock
+#include <shared_mutex>  // for shared_lock
 #include <utility>  // for move
 #include <vector>   // for vector
 
@@ -76,7 +77,9 @@ void LayerController::moveLayer(PageRef page, Layer* layer, Layer::Index newPos)
     control->getDocument()->unlock();
     fireRebuildLayerMenu();
     // Rerender the page
-    control->getWindow()->getXournal()->layerChanged(id);
+    if (MainWindow* win = control->getWindow()) {
+        win->getXournal()->layerChanged(id);
+    }
 }
 
 void LayerController::mergeLayers(PageRef page, Layer* bottomLayer, Layer* topLayer) {
@@ -121,6 +124,9 @@ void LayerController::updateActions() {
     auto maxLayer = getLayerCount();
 
     auto* actionDB = control->getActionDatabase();
+    if (!actionDB) {
+        return;  // Without a window, there are no actions
+    }
 
     actionDB->enableAction(Action::LAYER_DELETE, layer > 0);
     actionDB->enableAction(Action::LAYER_MERGE_DOWN, layer > 1);
@@ -281,6 +287,43 @@ void LayerController::moveCurrentLayer(bool up) {
 
     control->getUndoRedoHandler()->addUndoAction(
             std::make_unique<MoveLayerUndoAction>(this, p, currentLayer, lId - 1, newIndex));
+
+    fireRebuildLayerMenu();
+}
+
+void LayerController::moveLayerTo(Layer::Index oldLayerId, Layer::Index newLayerId) {
+    control->clearSelectionEndText();
+
+    auto lock = std::unique_lock(*control->getDocument());
+    PageRef p = getCurrentPage();
+    auto pId = selectedPage;
+    if (!p) {
+        return;
+    }
+
+    const Layer::Index layerCount = p->getLayerCount();
+    if (layerCount < 2 || oldLayerId == 0 || newLayerId == 0 || oldLayerId == newLayerId || oldLayerId > layerCount ||
+        newLayerId > layerCount) {
+        return;
+    }
+
+    const Layer::Index oldPos = oldLayerId - 1;
+    const Layer::Index newPos = newLayerId - 1;
+    Layer* targetLayer = p->getLayers()[oldPos];
+    if (!targetLayer) {
+        return;
+    }
+
+    p->removeLayer(targetLayer);
+    p->insertLayer(targetLayer, newPos);
+    lock.unlock();
+
+    if (MainWindow* win = control->getWindow()) {
+        win->getXournal()->layerChanged(pId);
+    }
+
+    control->getUndoRedoHandler()->addUndoAction(
+            std::make_unique<MoveLayerUndoAction>(this, p, targetLayer, oldPos, newPos));
 
     fireRebuildLayerMenu();
 }
@@ -459,17 +502,21 @@ auto LayerController::getLayerNameById(Layer::Index id) const -> std::string {
 }
 
 void LayerController::setCurrentLayerName(const std::string& newName) {
+    setLayerNameById(getCurrentLayerId(), newName);
+}
+
+void LayerController::setLayerNameById(Layer::Index id, const std::string& newName) {
     auto lock = std::unique_lock(*control->getDocument());
     PageRef page = getCurrentPage();
 
-    if (page == nullptr) {
+    if (page == nullptr || id > page->getLayerCount()) {
         return;
     }
 
-    if (getCurrentLayerId() == 0) {  // Background
+    if (id == 0) {  // Background
         page->setBackgroundName(newName);
     } else {  // Any other layer
-        page->getSelectedLayer()->setName(newName);
+        page->getLayers()[id - 1]->setName(newName);
     }
     lock.unlock();
 

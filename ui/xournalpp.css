@@ -614,3 +614,394 @@ image.flying-icon.TR {
 #styleBarRow popover button.style-bar-item.selected label {
   font-weight: bold;
 }
+
+/* =========================================================================
+ * Sidebar Pages & Layers + Visual Page Pickers (Import PDF / Export Dialog)
+ * GTK 4.10–4.14+ compliant (@color + alpha() only; dark/HC overrides separate)
+ * ========================================================================= */
+
+.pages-sidebar .numeric,
+.layers-sidebar .numeric,
+.pdf-picker-controls .numeric,
+.pdf-picker-grid .numeric,
+.export-picker-pane .numeric {
+  font-feature-settings: "tnum" 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The two button rows of the sidebar, tabs at the top and actions at the bottom. Rows and contents have 8px free on
+ * both sides; on the inner side the resize handle lies there. */
+.sidebar-action-bar {
+  padding: 4px 8px;
+  background-color: transparent;
+}
+
+.sidebar-scroller {
+  margin: 0 8px;
+}
+
+.sidebar-action-bar button {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 2px;
+  border-radius: 6px;
+  border: none;
+  box-shadow: none;
+  background-color: transparent;
+  background-image: none;
+  transition: background-color 120ms ease-out;
+}
+
+.sidebar-action-bar button:hover {
+  background-color: alpha(currentColor, 0.08);
+}
+
+.sidebar-action-bar button:active {
+  background-color: alpha(currentColor, 0.14);
+}
+
+.sidebar-action-bar button:focus-visible {
+  outline: 2px solid alpha(@accent_color, 0.65);
+  outline-offset: -2px;
+}
+
+/* The tab on show is marked like the tool in use. The line tells it without colour, as the icons have their own. */
+.sidebar-action-bar button:checked {
+  background-color: alpha(@accent_bg_color, 0.22);
+  box-shadow: inset 0 -2px @accent_color;
+}
+
+.sidebar-action-bar button:checked:hover {
+  background-color: alpha(@accent_bg_color, 0.30);
+}
+
+/* The edge between sidebar and canvas */
+.sidebar-resize-handle {
+  min-width: 8px;
+}
+
+.sidebar-resize-handle > .grip {
+  min-width: 4px;
+  min-height: 48px;
+  border-radius: 999px;
+  background-color: alpha(currentColor, 0.45);
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.sidebar-resize-handle:hover > .grip,
+.sidebar-resize-handle:active > .grip,
+.sidebar-resize-handle:focus-visible > .grip {
+  opacity: 1;
+}
+
+.sidebar-resize-handle:focus-visible {
+  outline: 2px solid alpha(@accent_color, 0.65);
+  outline-offset: -2px;
+}
+
+/* Pages multi-selection summary bar */
+.sidebar-selection-bar {
+  padding: 3px 12px;
+  min-height: 28px;
+  background-color: alpha(@accent_bg_color, 0.10);
+}
+
+.sidebar-selection-bar > button {
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
+}
+
+/* Pages Sidebar & Dialog Picker Cards */
+flowbox.pages-flowbox > flowboxchild,
+flowbox.pdf-picker-grid > flowboxchild {
+  padding: 0;
+  border-radius: 8px;
+  background: none;
+}
+
+flowbox.pages-flowbox > flowboxchild:focus-visible,
+flowbox.pdf-picker-grid > flowboxchild:focus-visible {
+  outline: 2px solid alpha(@accent_color, 0.65);
+  outline-offset: -2px;
+}
+
+.page-preview-card,
+.pdf-page-card {
+  padding: 6px 6px 5px 6px;
+  border-radius: 8px;
+  background-color: transparent;
+  transition: background-color 120ms ease-out, opacity 120ms ease-out;
+}
+
+.page-preview-card:hover,
+.pdf-page-card:hover {
+  background-color: alpha(currentColor, 0.05);
+}
+
+.page-preview-card.is-current {
+  background-color: alpha(@accent_bg_color, 0.14);
+}
+
+.page-preview-card.is-selected,
+.pdf-page-card.is-selected {
+  background-color: alpha(@accent_bg_color, 0.18);
+}
+
+.page-preview-card.dnd-dragging,
+.layer-row.dnd-dragging {
+  opacity: 0.35;
+}
+
+/* Crisp hairline thumbnail frame (replaces legacy Cairo Shadow::drawShadow) */
+.page-thumb-frame,
+.layer-thumb-frame {
+  border-radius: 4px;
+  border: 1px solid alpha(@window_fg_color, 0.16);
+  background-color: alpha(currentColor, 0.04);
+  transition: box-shadow 120ms ease-out, border-color 120ms ease-out;
+}
+
+.page-preview-card:hover .page-thumb-frame,
+.pdf-page-card:hover .page-thumb-frame {
+  border-color: alpha(@window_fg_color, 0.28);
+}
+
+.page-preview-card.is-current .page-thumb-frame,
+.page-preview-card.is-selected .page-thumb-frame,
+.pdf-page-card.is-selected .page-thumb-frame {
+  border-color: transparent;
+  box-shadow: 0 0 0 2px @accent_color;
+}
+
+.page-number-label {
+  padding: 0 8px;
+  border-radius: 999px;
+  opacity: 0.72;
+}
+
+.page-preview-card.is-selected .page-number-label,
+.pdf-page-card.is-selected .page-number-label {
+  opacity: 1.0;
+  font-weight: 700;
+}
+
+/* The current page has its number filled in, a selected one has a check mark: both can hold for a page */
+.page-preview-card.is-current .page-number-label {
+  opacity: 1.0;
+  font-weight: 700;
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
+}
+
+/* Optional corner page number badge for Circular/Square SidebarNumberingStyle */
+.page-number-overlay {
+  min-width: 18px;
+  min-height: 18px;
+  padding: 1px 5px;
+  font-size: 0.78em;
+  font-weight: 600;
+  background-color: alpha(black, 0.68);
+  color: white;
+}
+
+.page-number-overlay.circular-style {
+  border-radius: 999px;
+}
+
+.page-number-overlay.square-style {
+  border-radius: 4px;
+}
+
+.page-preview-card.is-current .page-number-overlay {
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
+  box-shadow: 0 0 0 2px white;
+}
+
+/* Circular selection check badge. It lies on the page, which is paper white in both themes. */
+.page-select-badge {
+  min-width: 18px;
+  min-height: 18px;
+  padding: 3px;
+  border-radius: 999px;
+  background-color: alpha(white, 0.85);
+  border: 1.5px solid alpha(black, 0.5);
+  color: transparent;
+  opacity: 0;
+  transition: opacity 120ms ease-out, background-color 120ms ease-out;
+}
+
+.pdf-page-card:hover .page-select-badge,
+.pdf-page-item:focus-visible .page-select-badge {
+  opacity: 0.9;
+}
+
+.page-preview-card.is-selected .page-select-badge,
+.pdf-page-card.is-selected .page-select-badge {
+  opacity: 1.0;
+  border-color: @accent_bg_color;
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
+}
+
+/* Contents Sidebar List */
+.sidebar-scroller > listview.navigation-sidebar {
+  padding: 4px 0;
+}
+
+.sidebar-scroller > listview.navigation-sidebar > row {
+  margin: 0 0 2px 0;
+}
+
+/* Layers Sidebar List */
+list.layers-list {
+  background: none;
+  padding: 4px 0;
+}
+
+list.layers-list > row.layer-row {
+  margin: 2px 0;
+  padding: 4px;
+  border-radius: 6px;
+  background-color: transparent;
+  transition: background-color 120ms ease-out, box-shadow 120ms ease-out, opacity 120ms ease-out;
+}
+
+list.layers-list > row.layer-row:hover {
+  background-color: alpha(currentColor, 0.05);
+}
+
+list.layers-list > row.layer-row:focus-visible {
+  outline: 2px solid alpha(@accent_color, 0.65);
+  outline-offset: -2px;
+}
+
+list.layers-list > row.layer-row.is-active {
+  background-color: alpha(@accent_bg_color, 0.16);
+}
+
+list.layers-list > row.layer-row.is-active .layer-name {
+  font-weight: 600;
+  color: @accent_color;
+}
+
+.layer-drag-handle {
+  opacity: 0.5;
+  transition: opacity 120ms ease-out;
+}
+
+row.layer-row:hover .layer-drag-handle {
+  opacity: 0.75;
+}
+
+.layer-row.is-hidden .layer-thumb-frame {
+  opacity: 0.45;
+}
+
+.layer-row.is-hidden:not(.is-active) .layer-name {
+  opacity: 0.7;
+}
+
+.layer-vis-btn {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  opacity: 0.78;
+}
+
+/* The icon tells whether the layer is shown: no filled button on every visible layer */
+.layer-vis-btn:checked:not(:hover):not(:active) {
+  background-color: transparent;
+}
+
+.layer-vis-btn:hover {
+  opacity: 1.0;
+}
+
+/* Pinned Background footer row */
+/* In line with the rows above */
+.layer-background-row {
+  padding: 6px 12px;
+  background-color: alpha(currentColor, 0.03);
+}
+
+.layer-background-row:focus-visible {
+  outline: 2px solid alpha(@accent_color, 0.65);
+  outline-offset: -2px;
+}
+
+.layer-background-row:hover {
+  background-color: alpha(currentColor, 0.06);
+}
+
+/* Dialog Picker Control Strips */
+.pdf-picker-controls {
+  padding: 10px 18px 8px 18px;
+}
+
+.pdf-picker-controls .error-label {
+  color: @error_color;
+  opacity: 1.0;
+}
+
+.export-picker-header {
+  padding: 10px 14px;
+}
+
+.export-picker-pane {
+  background-color: alpha(currentColor, 0.02);
+}
+
+preferencesgroup.invalid-range .labels > .body {
+  color: @error_color;
+  opacity: 1.0;
+}
+
+.dnd-overlay-canvas {
+  color: @accent_color;
+}
+
+/* The drop line shows the target, a frame around the whole list says nothing more */
+.sidebar-dnd-overlay:drop(active) {
+  box-shadow: none;
+}
+
+/* What follows the pointer during a drag */
+.sidebar-drag-icon {
+  margin: 2px 10px 10px 2px;
+  color: @window_fg_color;
+}
+
+.page-drag-icon {
+  border-radius: 4px;
+  background-color: @card_bg_color;
+  box-shadow: 0 0 0 1px alpha(@window_fg_color, 0.35);
+}
+
+.page-drag-icon.is-stack {
+  box-shadow: 0 0 0 1px alpha(@window_fg_color, 0.35),
+              5px 5px 0 0 mix(@window_bg_color, @window_fg_color, 0.35);
+}
+
+.drag-count-badge {
+  min-width: 14px;
+  min-height: 20px;
+  margin: 3px;
+  padding: 0 3px;
+  border-radius: 999px;
+  font-size: 0.82em;
+  font-weight: 700;
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
+}
+
+.layer-drag-icon {
+  padding: 4px 10px 4px 4px;
+  border-radius: 6px;
+  background-color: @popover_bg_color;
+  color: @popover_fg_color;
+  box-shadow: 0 0 0 1px alpha(@window_fg_color, 0.14),
+              0 2px 5px alpha(black, 0.25);
+}

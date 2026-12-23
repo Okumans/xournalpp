@@ -26,7 +26,7 @@ class PageTypeHandler;
 class PageTypeInfo;
 class Settings;
 
-class PageTypeSelectionPopoverGridOnly final: public PageTypeSelectionMenuBase {
+class PageTypeSelectionPopoverGridOnly final: public PageTypeChoiceMenu {
 public:
     PageTypeSelectionPopoverGridOnly(PageTypeHandler* typesHandler, const Settings* settings,
                                      xoj::popup::PageTemplateDialog* parent);

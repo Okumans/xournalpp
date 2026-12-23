@@ -41,10 +41,16 @@ public:
      */
     void layout();
 
+    /// The whole sidebar was hidden or shown
+    void shownChanged();
+
     /**
      * A page was selected, so also select this page in the sidebar
      */
     void selectPageNr(size_t page, size_t pdfPage);
+
+    /// Returns sorted 0-based page indices currently selected in the Pages sidebar (empty if none).
+    std::vector<size_t> getSelectedPages() const;
 
     Control* getControl();
 
@@ -52,11 +58,6 @@ public:
      * Temporary disable Sidebar (e.g. while saving)
      */
     void setTmpDisabled(bool disabled);
-
-    /**
-     * Saves the current size to the settings
-     */
-    void saveSize();
 
     /**
      * Get how many pages are contained in this sidebar
@@ -90,9 +91,10 @@ private:
     static void buttonClicked(GtkButton* button, SidebarTabButton* buttonData);
 
     /**
-     * Show/hide tabs based on whether they have content. Select first active tab (page).
+     * Show/hide tabs based on whether they have content, and select one which has some: the current one if
+     * keepSelection is set and it still has, the first one otherwise.
      */
-    void updateVisibleTabs();
+    void updateVisibleTabs(bool keepSelection);
 
 
 private:
@@ -122,11 +124,6 @@ private:
      * Current active page
      */
     size_t currentTabIdx{0};
-
-    /**
-     * The sidebarContents widget
-     */
-    GtkWidget* sidebarContents = nullptr;
 
     xoj::util::GSourceURef layoutIdle;
 };

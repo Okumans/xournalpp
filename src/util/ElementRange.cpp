@@ -135,3 +135,49 @@ ElementRangeVector ElementRange::parse(const std::string& s, size_t maxCount) {
 
     return entries;
 }
+
+std::optional<std::vector<bool>> ElementRange::parseSelection(const std::string& str, size_t count) {
+    std::vector<bool> selection(count, false);
+    if (trimAscii(str).empty()) {
+        return selection;
+    }
+    if (count == 0) {
+        return std::nullopt;
+    }
+    try {
+        for (const auto& range: parse(str, count)) {
+            for (size_t i = range.first; i <= range.last; ++i) {
+                selection[i] = true;
+            }
+        }
+    } catch (const std::invalid_argument&) {
+        return std::nullopt;
+    }
+    return selection;
+}
+
+std::string ElementRange::format(const std::vector<bool>& selected) {
+    std::string out;
+    size_t i = 0;
+    const size_t n = selected.size();
+    while (i < n) {
+        if (!selected[i]) {
+            ++i;
+            continue;
+        }
+        const size_t start = i;
+        while (i + 1 < n && selected[i + 1]) {
+            ++i;
+        }
+        if (!out.empty()) {
+            out += ", ";
+        }
+        out += std::to_string(start + 1);
+        if (i > start) {
+            out += '-';
+            out += std::to_string(i + 1);
+        }
+        ++i;
+    }
+    return out;
+}

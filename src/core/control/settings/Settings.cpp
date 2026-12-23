@@ -146,7 +146,7 @@ void Settings::loadDefault() {
     this->fullscreenActive = false;
 
     this->showSidebar = false;
-    this->sidebarWidth = 180;
+    this->sidebarWidth = DEFAULT_SIDEBAR_WIDTH;
     this->sizeUnit = "cm";
     this->sidebarNumberingStyle = SidebarNumberingStyle::DEFAULT;
 

@@ -4,8 +4,8 @@ import time
 import numpy as np
 import numpy.typing as npt
 
-from e2elib import (CANVAS_Y0, CANVAS_Y1, Frame, StrokeSpec, T, count_color, frame_diff, grid_snap, make_gif, make_pdf, region,
-                    scenario)
+from e2elib import (CANVAS_Y0, CANVAS_Y1, Frame, Rect, StrokeSpec, T, bbox_of_mask, count_color, frame_diff, grid_snap,
+                    make_gif, make_pdf, region, scenario)
 
 BOX: StrokeSpec = {"pts": [(250, 150), (350, 150), (350, 230), (250, 230), (250, 150)], "color": "#000000ff", "width": 2.0}
 DIAG: StrokeSpec = {"pts": [(300 + i * 4, 150 + i * 4) for i in range(0, 51)], "color": "#000000ff", "width": 2.0}
@@ -110,6 +110,50 @@ def toolshortcuts_nav(t: T) -> None:
     t.check(pages.count(0) == 2, "Shift+K goes back to page 1", f"stroke pages={pages}")
 
 
+@scenario("fork.rename_layer_key", "fork")
+def rename_layer_key(t: T) -> None:
+    """Ctrl+R is only Redo; Ctrl+Shift+N renames the layer, also while a text is being edited."""
+    def layers() -> list[str | None]:
+        return [layer.get("name") for layer in t.doc().pages[0]["layers"]]
+
+    def dialog_after(key: str, mods: list[str]) -> bool:
+        before = t.settle()
+        t.key(key, mods)
+        return frame_diff(before, t.settle(timeout=3, quiet=0.4)) > 8000
+
+    canvas_start(t)
+    t.check(not dialog_after("r", ["ctrl"]), "Ctrl+R with nothing to redo opens no dialog")
+    t.key("Escape")      # close a possible dialog
+    t.settle(timeout=2)
+    t.check(dialog_after("n", ["ctrl", "shift"]), "Ctrl+Shift+N opens Rename layer")
+    t.type("Sketch")
+    t.key("Return")
+    t.settle(timeout=3, quiet=0.5)
+
+    t.tool("text")
+    t.click(*t.pt(250, 200))
+    t.settle(timeout=2, quiet=0.15)
+    t.type("abc")
+    t.settle(timeout=2, quiet=0.2)
+    t.check(dialog_after("n", ["ctrl", "shift"]), "Ctrl+Shift+N opens Rename layer while editing text")
+    t.type("Notes")
+    t.key("Return")
+    t.settle(timeout=3, quiet=0.5)
+    t.type("def")        # the editor is still open and has the keyboard again
+    t.settle(timeout=2, quiet=0.2)
+    t.check(dialog_after("n", ["ctrl", "shift"]), "the dialog opens a second time over the same text")
+    t.key("Escape")
+    t.settle(timeout=3, quiet=0.5)
+    t.type("ghi")
+    t.settle(timeout=2, quiet=0.2)
+    t.key("Escape")
+    t.settle()
+    t.save()
+    texts = [x.text for x in t.doc().texts]
+    t.check(texts == ["abcdefghi"], "the edited text survives both dialogs, renamed or cancelled", str(texts))
+    t.check(layers() == ["Notes"], "the layer got the name typed while editing text", str(layers()))
+
+
 @scenario("fork.goto_page_colon_shortcut", "fork")
 def goto_page(t: T) -> None:
     canvas_start(t, pages=3)
@@ -208,29 +252,40 @@ def shift_click(t: T) -> None:
             f"strokes={[(round(s.pts[0][0]), round(s.pts[0][1]), round(s.pts[-1][0]), round(s.pts[-1][1])) for s in d.strokes]}")
 
 
+def ink_box(img: Frame) -> Rect | None:
+    """Box of the black ink on the canvas, clear of the style bar, the colour card and the pointer."""
+    part = region(img, 260, 100, 660, 690)
+    box = bbox_of_mask(part.astype(int).sum(axis=2) < 60)
+    return None if box is None else (box[0] + 260, box[1] + 100, box[2] + 260, box[3] + 100)
+
+
 @scenario("fork.space_pans_canvas", "fork")
 def space_pan(t: T) -> None:
     t.page_w = 800
-    p = t.fixture("tall.xopp", width=800, height=1400)
+    # something to see move: a blank page under the style bar looks the same after a pan
+    mark: StrokeSpec = {"pts": [(60, 400), (260, 400), (260, 500), (60, 500), (60, 400)], "color": "#000000ff",
+                        "width": 3.0}
+    p = t.fixture("tall.xopp", width=800, height=1400, strokes=[mark])
     t.launch(p)
     t.park_pointer()
-    t.settle()
-    first = t.frame()
+    first = t.settle()
+    before = ink_box(first)
     t.move(700, 400)
     t.sess.inject("kd space")
     time.sleep(0.1)
     t.drag([(700, 500), (700, 330)], step=5)
     t.sess.inject("ku space")
-    t.settle()
-    after = t.frame()
+    after = ink_box(t.settle())
     t.snap("space-panned")
-    t.check(frame_diff(first, after) > 5000, "holding Space and dragging pans the canvas")
+    moved = None if before is None or after is None else [a - b for a, b in zip(after, before)]
+    t.check(moved is not None and all(abs(d - w) <= 3 for d, w in zip(moved, (0, -170, 0, -170))),
+            "holding Space and dragging pans the canvas by the drag distance", f"{before} -> {after}")
     t.save()
-    t.check(len(t.doc().strokes) == 0, "no stroke was drawn while panning with Space", f"{len(t.doc().strokes)}")
+    t.check(len(t.doc().strokes) == 1, "no stroke was drawn while panning with Space", f"{len(t.doc().strokes)}")
     t.find_page()
     t.drag([(500, 300), (600, 300)])
     t.save()
-    t.check(len(t.doc().strokes) == 1, "pen works again after releasing Space", f"{len(t.doc().strokes)}")
+    t.check(len(t.doc().strokes) == 2, "pen works again after releasing Space", f"{len(t.doc().strokes)}")
 
 
 @scenario("fork.bracket_keys_change_width", "fork")

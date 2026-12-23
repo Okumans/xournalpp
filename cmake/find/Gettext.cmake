@@ -181,9 +181,9 @@ set(XGETTEXT_VALA_OPTIONS_DEFAULT
   "--keyword=C_:1c,2"
   "--keyword=NC_:1c,2"
 )
+# Do not add --omit-header: the header names the charset, without it non-ASCII characters are dropped from the strings
 set(XGETTEXT_GLADE_OPTIONS_DEFAULT
   "--language=Glade"
-  "--omit-header"
 )
 set(XGETTEXT_DESKTOP_OPTIONS
   "--language=Desktop"

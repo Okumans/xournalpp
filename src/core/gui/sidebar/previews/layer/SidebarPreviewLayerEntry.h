@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * A Sidebar preview widget
+ * A compact horizontal layer preview row widget
  *
  * @author Xournal++ Team
  * https://github.com/xournalpp/xournalpp
@@ -11,15 +11,13 @@
 
 #pragma once
 
-#include <cstddef>  // for size_t
-#include <string>   // for string
+#include <string>
 
-#include <gtk/gtk.h>  // for GtkWi...
+#include <gtk/gtk.h>
 
-#include "gui/sidebar/previews/base/SidebarPreviewBaseEntry.h"  // for Previ...
-#include "model/Layer.h"                                        // for Layer
-#include "model/PageRef.h"                                      // for PageRef
-#include "util/raii/GObjectSPtr.h"
+#include "gui/sidebar/previews/base/SidebarPreviewBaseEntry.h"
+#include "model/Layer.h"
+#include "model/PageRef.h"
 
 class SidebarPreviewLayers;
 
@@ -30,50 +28,42 @@ public:
     ~SidebarPreviewLayerEntry() override;
 
 public:
-    int getHeight() const override;
-
-    /**
-     * @return What should be rendered
-     * @override
-     */
+    double getPreviewZoom() const override;
     PreviewRenderType getRenderType() const override;
-
-    /**
-     * @return The layer to be rendered
-     */
-    Layer::Index getLayer() const;
-
+    Layer::Index getLayer() const override;
+    /// The layer shown when the row was made, nullptr for the background. Only to be compared, never dereferenced.
+    const Layer* getLayerIdentity() const { return this->layerIdentity; }
     GtkWidget* getWidget() const override;
+    GtkWidget* getRowWidget() const { return this->rowWidget; }
+    GtkWidget* getVisButton() const { return this->visButton; }
 
-    /**
-     * Set the value of the visible checkbox
-     */
-    void setVisibleCheckbox(bool enabled);
+    void setVisibleState(bool visible);
+    void setActiveState(bool active);
+    void setDragging(bool dragging);
+    /// What follows the pointer when the layer is dragged. It outlives this entry.
+    GtkWidget* createDragIcon();
+    void setLayerName(const std::string& name);
 
 protected:
-    void mouseButtonPressCallback() override;
-    void checkboxToggled();
 
     SidebarPreviewLayers* sidebar;
 
 private:
-    /// Layer to render
-    Layer::Index layerId;
+    void updateA11y();
 
-    /**
-     * Toolbar with controls
-     */
-    int toolbarHeight = 0;
-
-    /// Container box for the preview and the button
-    xoj::util::WidgetSPtr box;
-
-    /// Visibility checkbox
-    GtkWidget* cbVisible = nullptr;
-    gulong callbackId = 0;
-
-    /// render as stacked
+    Layer::Index layerId = 0;
+    const Layer* layerIdentity = nullptr;
+    std::string layerName;
     bool stacked = false;
+    bool visibleState = true;
+    bool activeState = false;
+
+    GtkWidget* rowWidget = nullptr;  ///< GtkListBoxRow (layers 1..N) or GtkBox (pinned background row 0)
+    GtkWidget* thumbFrame = nullptr;
+    GtkWidget* nameLabel = nullptr;
+    GtkWidget* visButton = nullptr;
+    gulong visToggleId = 0;
 
     friend class PreviewJob;
+    friend class SidebarPreviewLayers;
 };

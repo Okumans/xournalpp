@@ -24,6 +24,10 @@ Compared with the upstream `master` branch, this fork currently includes:
 - A port to GTK 4.10+ and Libadwaita 1.4+, with a native GTK 4 input pipeline,
   a tile-cached canvas for low stroke latency, and an interactive end-to-end
   test suite (`scripts/e2e/run-e2e.sh`).
+- Page and layer management: insert pages from other PDFs, rotate pages,
+  reorder pages and layers by dragging, and export the pages you select (see
+  [Pages, layers and PDFs](#pages-layers-and-pdfs)). Saving embeds the PDF
+  background in the `.xopp` file (see [File format](#file-format)).
 - A keyboard-first interface: the tools live in the header bar, every command is
   one `Ctrl+K` away, and no shortcut needs a function key (see
   [Keyboard-first interface](#keyboard-first-interface)).
@@ -150,6 +154,7 @@ Compared with the upstream `master` branch, this fork currently includes:
 | Fullscreen | `Ctrl+Shift+F` |
 | Presentation mode | `Ctrl+Shift+Enter` |
 | Text font | `Ctrl+T` |
+| Rename layer (`F2` on a focused row of the Layers sidebar renames that row) | `Ctrl+Shift+N` |
 | Go to page | `Ctrl+G` |
 | Previous / next page | `Ctrl+Page Up` / `Ctrl+Page Down` |
 
@@ -220,11 +225,34 @@ or below the baseline and are mutually exclusive. With no text selected, these
 style toggles affect newly typed text. Formatting is preserved when saving `.xopp`
 files and copying text between Xournal++ text boxes.
 
-While editing text, use `Ctrl+U` for underline, `Ctrl+Shift+K` for strikethrough,
-`Ctrl+.` for superscript, and `Ctrl+,` for subscript. The existing
-`Ctrl+=` and `Ctrl+-` shortcuts continue to adjust font size. The commands are
-also available from the Tools menu and the command palette. These edits are undoable through
-the normal text-edit history.
+While editing text, use `Ctrl+B` for bold, `Ctrl+I` for italic, `Ctrl+U` for
+underline, `Ctrl+Shift+K` for strikethrough, `Ctrl+.` for superscript, `Ctrl+,`
+for subscript, `Ctrl++` / `Ctrl+-` for a larger or smaller font and `Ctrl+A` to
+select everything. `Ctrl+Backspace` / `Ctrl+Delete` delete a word, and with
+`Shift` added they delete to the start or end of the paragraph. The shortcut
+sheet lists these under *Text editing*. The formatting commands are also
+available from the Tools menu and the command palette. These edits are undoable
+through the normal text-edit history.
+
+### Pages, layers and PDFs
+
+- **Pages sidebar.** `Ctrl`/`Shift`+click or `Ctrl+A` selects several pages.
+  Drag them to reorder, or use `Alt+Up`/`Alt+Down`. The context menu and the
+  buttons below the list duplicate, rotate, export or delete the selection.
+- **Sidebar width.** Drag the inner edge of the sidebar, or focus it and use
+  `←`/`→`. A double click restores the default width.
+- **Insert PDF Pages.** Pick pages of another PDF from thumbnails or a range
+  such as `1-3, 5`, then insert them after or before the current page, or at the
+  end.
+- **Rotate.** 90° either way or 180°. The background and the annotations turn
+  together, and undo works.
+- **Layers sidebar.** Drag to reorder, duplicate, rename, and show or hide
+  layers. The background stays at the bottom.
+- **Export.** "Export as PDF" is one click. "Export as…" adds a thumbnail page
+  picker kept in step with the range entry, and "Export Selected Pages…" starts
+  it with the pages selected in the sidebar.
+
+Inserting PDF pages and rotating PDF pages need a build with QPDF (the default).
 
 ### Theme presets
 
@@ -594,13 +622,13 @@ We support building on three operating systems:
 
 ## File format
 
-The file extension `.xopp` is a gzipped XML file. PDFs are not embedded into the file, so if the PDF is deleted, the background is lost. `.xopp` is basically the same file format as `.xoj`, which is used by Xournal. Therefore, Xournal++ is able to read `.xoj` files, and can also export to `.xoj`. As soon as notes are exported to a `.xoj` file, all Xournal++ specific extensions like additional background types, are lost.
+A `.xopp` file without a PDF background is a gzipped XML file. With a PDF background it is a ZIP container that holds the XML (`content.xml`), the PDF (`attachments/bg.pdf`), attached images and a thumbnail, so the notebook does not depend on the original PDF. Saving leaves PDF pages that no page uses out of the file (builds without QPDF keep them all). Files from earlier versions that link to a PDF, or keep it next to the notebook, still open, and the next save embeds it. `.xopp` is basically the same file format as `.xoj`, which is used by Xournal. Therefore, Xournal++ is able to read `.xoj` files, and can also export to `.xoj`. As soon as notes are exported to a `.xoj` file, all Xournal++ specific extensions like additional background types, are lost.
 
 `.xopp` files can theoretically be read by Xournal, as long as you do not use any new features. Xournal does not open files that contain new attributes or unknown values, so Xournal++ will add the extension `.xopp` to all saved files to indicate the potential presence of Xournal++-only features.
 
 All new files will be saved as `.xopp`. If an `.xoj` file that was created by Xournal is opened, the Save-As dialog will be displayed on save. If the `.xoj` file was created by Xournal++, the file will be overwritten on save and the file extension will not change.
 
-**We are currently introducing a new file format that can efficiently store attached PDF files and other attachments internally. We will still allow for attachments that are linked to external files. Please refer to [#937](https://github.com/xournalpp/xournalpp/issues/937) for further details.**
+Older Xournal++ versions may refuse or fail to open the ZIP form. To share a notebook with them, use File → Export as… → "Xournal++ legacy (shapes as strokes)", which writes a gzipped `.xopp` with the PDF in a separate file next to it (`name.xopp.bg.pdf`); keep the two together.
 
 ## Mobile & web app
 

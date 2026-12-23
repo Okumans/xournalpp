@@ -67,6 +67,10 @@ public:
     void pageSelected(size_t page) override;
 
 private:
+    /// Shows the background type of the page in the menu. Takes the number: in pageSelected(), the view may not
+    /// consider that page the current one yet.
+    void showBackgroundOfPage(size_t pageNr);
+
     /**
      * Copy the background from source to target
      */

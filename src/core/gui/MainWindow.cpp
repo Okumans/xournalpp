@@ -34,6 +34,7 @@
 #include "gui/menus/menubar/ToolbarSelectionSubmenu.h"  // for ToolbarSelectionSubmenu
 #include "gui/scroll/ScrollHandling.h"                  // for ScrollHandling
 #include "gui/sidebar/Sidebar.h"                        // for Sidebar
+#include "gui/sidebar/SidebarResizer.h"                 // for SidebarResizer
 #include "gui/stylebar/StyleBar.h"                      // for StyleBar
 #include "gui/toolbarMenubar/ToolMenuHandler.h"         // for ToolMenuHandler
 #include "gui/toolbarMenubar/model/ColorPalette.h"      // for Palette
@@ -233,6 +234,18 @@ auto textureToPixbuf(GdkTexture* texture) -> xoj::util::GObjectSPtr<GdkPixbuf> {
     return xoj::util::GObjectSPtr<GdkPixbuf>(pixbuf, xoj::util::adopt);
 }
 
+/**
+ * GTK has no DPI in a session without a settings portal and without GNOME's desktop schemas. It draws text at 96 then,
+ * but libadwaita before 1.7 takes it for 0, so that no breakpoint given in sp ever applies.
+ */
+void ensureDpi() {
+    GtkSettings* settings = gtk_settings_get_default();
+    int dpi = 0;
+    g_object_get(settings, "gtk-xft-dpi", &dpi, nullptr);
+    if (dpi <= 0) {
+        g_object_set(settings, "gtk-xft-dpi", 96 * PANGO_SCALE, nullptr);
+    }
+}
 }  // namespace
 
 MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkApplication* parent):
@@ -241,6 +254,7 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
         toolbar(std::make_unique<ToolMenuHandler>(control, this)),
         menubar(std::make_unique<Menubar>()) {
     gtk_window_set_application(GTK_WINDOW(getWindow()), parent);
+    ensureDpi();
 
     toolbarView = ADW_TOOLBAR_VIEW(get("toolbarView"));
     popoverAnchor = get("popoverAnchor");
@@ -248,6 +262,7 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
     splitView = ADW_OVERLAY_SPLIT_VIEW(get("splitView"));
     mainContentWidget.reset(get("boxContents"), xoj::util::ref);
     sidebarWidget.reset(get("sidebar"), xoj::util::ref);
+    sidebarResizer = std::make_unique<SidebarResizer>(splitView, get("sidebarResizeHandle"), control->getSettings());
 
     loadMainCSS(gladeSearchPath, "xournalpp.css");
 
@@ -327,11 +342,11 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
 
     setSidebarVisible(control->getSettings()->isSidebarVisible());
 
-    g_signal_connect(this->splitView, "notify::show-sidebar", G_CALLBACK(+[](GObject* obj, GParamSpec*, gpointer self) {
-                         auto* win = static_cast<MainWindow*>(self);
-                         win->sidebarVisible = adw_overlay_split_view_get_show_sidebar(ADW_OVERLAY_SPLIT_VIEW(obj));
+    g_signal_connect(this->splitView, "notify::show-sidebar", G_CALLBACK(+[](GObject*, GParamSpec*, gpointer self) {
+                         static_cast<MainWindow*>(self)->onSidebarShownChanged();
                      }),
                      this);
+    onSidebarShownChanged();
 
     // Window handler
     g_signal_connect(this->window, "close-request", G_CALLBACK(closeRequestCallback), this->control);
@@ -761,17 +776,8 @@ void MainWindow::updateScrollbarSidebarPosition() {
                                                   !control->getSettings()->isScrollbarFadeoutDisabled());
     }
 
-    // Part 2: update sidebar position & width in AdwOverlaySplitView
-    if (this->splitView != nullptr) {
-        const bool sidebarRight = control->getSettings()->isSidebarOnRight();
-        adw_overlay_split_view_set_sidebar_position(this->splitView, sidebarRight ? GTK_PACK_END : GTK_PACK_START);
-
-        const int savedWidth = control->getSettings()->getSidebarWidth();
-        if (savedWidth > 0) {
-            adw_overlay_split_view_set_max_sidebar_width(this->splitView, std::max(savedWidth, 180));
-            adw_overlay_split_view_set_min_sidebar_width(this->splitView, std::min(savedWidth, 180));
-        }
-    }
+    // Part 2: update sidebar position & width
+    this->sidebarResizer->applySettings();
 }
 
 auto MainWindow::closeRequestCallback(GtkWindow* /*window*/, Control* control) -> gboolean {
@@ -780,14 +786,31 @@ auto MainWindow::closeRequestCallback(GtkWindow* /*window*/, Control* control) -
 }
 
 void MainWindow::setSidebarVisible(bool visible) {
-    if (!visible && (this->control->getSidebar() != nullptr)) {
-        this->control->getSidebar()->saveSize();
-    }
-
-    this->sidebarVisible = visible;
     if (this->splitView != nullptr) {
         adw_overlay_split_view_set_show_sidebar(this->splitView, visible);
     }
+}
+
+auto MainWindow::isSidebarShown() const -> bool {
+    return this->splitView != nullptr && adw_overlay_split_view_get_show_sidebar(this->splitView);
+}
+
+void MainWindow::onSidebarShownChanged() {
+    if (this->splitView == nullptr) {
+        return;
+    }
+    const bool shown = isSidebarShown();
+    GtkWidget* sidebarWidget = adw_overlay_split_view_get_sidebar(this->splitView);
+    // Before libadwaita 1.6 a hidden sidebar can otherwise keep and get the keyboard
+    GtkWidget* focus = gtk_root_get_focus(GTK_ROOT(this->window));
+    if (!shown && focus && gtk_widget_is_ancestor(focus, sidebarWidget)) {
+        focusCanvas();
+    }
+    gtk_widget_set_can_focus(sidebarWidget, shown);
+    if (Sidebar* sidebar = this->control->getSidebar()) {
+        sidebar->shownChanged();
+    }
+    this->control->updatePageActions();
 }
 
 void MainWindow::setToolbarVisible(bool visible) {

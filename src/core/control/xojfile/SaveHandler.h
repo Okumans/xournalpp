@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include <memory>  // for unique_ptr
+#include <cstdint>  // for uint64_t
+#include <memory>   // for unique_ptr, shared_ptr
 #include <optional>
 #include <string>         // for string
 #include <unordered_set>  // for unordered_set
@@ -45,22 +46,37 @@ public:
 public:
     /// Prepare an XML tree corresponding to the document - Needs read-only access to the Document
     void prepareSave(const Document* doc, const fs::path& target);
-    /// Writes the XML to the given path. Does not access the Document instance
+    /**
+     * Writes the file to the given path. Does not access the Document instance
+     * The attachments stored next to the file are named after the target given to prepareSave(): the caller may write
+     * elsewhere and move the file there afterwards.
+     */
     void saveTo(const fs::path& filepath, ProgressListener* listener = nullptr);
     /**
      * Writes the XML to the given stream. Does not access the Document instance with the following exception:
-     * attached background images are written to disk. This is safe as long as we do not modify the background images
-     * anywhere
+     * attached background images (and PDF) are written to disk. This is safe as long as we do not modify the background
+     * images anywhere
      */
-    void saveTo(OutputStream* out, const fs::path& filepath, ProgressListener* listener = nullptr);
+    void saveTo(OutputStream* out, ProgressListener* listener = nullptr);
     /// Update document information. Requires write access to the Document.
     void updateDocumentInfo(Document* doc);
+    /// Store any newly pruned PDF bytes in the document cache without mutating image state (safe for autosave).
+    void updatePrunedPdfCache(Document* doc) const;
 
     const std::string& getErrorMessage();
 
 protected:
     /// The value of the fileversion attribute written by writeHeader()
     virtual int fileFormatVersion() const;
+    /// Whether this handler may emit a ZIP-packaged .xopp container when embedded PDFs are present.
+    virtual bool allowZipContainer() const;
+    /// Where the background PDF goes
+    enum class PdfStorage {
+        NONE,       ///< No page shows a PDF page
+        LINK,       ///< Only the path is written: a PDF that is linked, or that is missing
+        ZIP_ENTRY,  ///< Inside the .xopp
+        SIDECAR     ///< Next to the file, for the formats that have no container
+    };
 
     static std::string getColorStr(Color c, unsigned char alpha = 0xff);
 
@@ -101,4 +117,22 @@ protected:
         int newId;
     };
     std::vector<ImageInfo> backgroundImages{};
+
+    PdfStorage pdfStorage = PdfStorage::NONE;
+    /// The PDF bytes to write: only the referenced pages. Empty (with errorMessage set) upon failure.
+    auto getPrunedPdf() -> std::shared_ptr<const std::string>;
+    /// Writes the attached images, and the PDF for PdfStorage::SIDECAR, next to the target
+    void writeSidecars();
+    void saveToZip(const fs::path& filepath, ProgressListener* listener);
+    void appendError(const std::string& msg);
+
+    fs::path target;
+    std::string previewPngBytes;
+    std::shared_ptr<const std::string> pdfBytes;
+    std::shared_ptr<const std::string> cachedPrunedPdf;
+    std::shared_ptr<const std::string> newlyPrunedPdf;
+    uint64_t pdfRevision = 0;
+    std::string pdfPassword;
+    /// The PDF pages in use, ascending: the page at position i becomes page i of the written PDF
+    std::vector<size_t> referencedPdfPages;
 };

@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include <cstddef>   // for size_t
+#include <cstddef>     // for size_t
+#include <functional>  // for function
 #include <memory>    // for unique_ptr
 #include <optional>  // for optional
 #include <string>    // for string, allocator
@@ -260,15 +261,33 @@ public:
      */
     size_t firePageSelected(const PageRef& page);
     void firePageSelected(size_t page);
+    /// Scrolling made this the page seen most. Unlike firePageSelected(), leaves alone a number that is current
+    /// already.
+    void pageScrolledTo(size_t page);
 
     void addDefaultPage(const std::optional<PageTemplateSettings>& pageTemplate, Document* doc = nullptr);
     void duplicatePage();
     void insertNewPage(size_t position, bool automatedInsertion = false);
     void appendNewPdfPages();
+    /// Asks for a PDF file and its pages, and where to insert them
+    void insertPdfPages();
+    /// Inserts the given pages (0-based) of a PDF file at the given position. Returns an error message, empty upon
+    /// success.
+    std::string insertPdfPages(const fs::path& file, const std::vector<size_t>& pdfPages, size_t position);
     void insertPage(const PageRef& page, size_t position, bool shouldScrollToPage = true);
     void deletePage();
     void movePageTowardsBeginning();
     void movePageTowardsEnd();
+    /// Moves sortedOldIndices as a contiguous block to before insertBeforeIndex with a single undo action.
+    void movePages(std::vector<size_t> sortedOldIndices, size_t insertBeforeIndex);
+    /// Rotates whole pages: background, annotations and page format
+    /// @param degreesCW 90, 180 or 270
+    void rotatePages(const std::vector<size_t>& pageNumbers, int degreesCW);
+    /// Returns sidebar multi-selection if non-empty, otherwise {getCurrentPageNo()} if valid.
+    std::vector<size_t> getSelectedPageIndices() const;
+    void exportSelectedPages();
+    /// The export dialog, for all pages or with some of them selected
+    void showExportDialog(std::optional<std::vector<size_t>> preselectedPages);
 
     /**
      * Ask the user whether a page with the given id

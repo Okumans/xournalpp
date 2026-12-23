@@ -278,13 +278,14 @@ void LoadHandler::loadBgPdf(bool attach, const fs::path& filename) {
         // filename should point to an attachment inside the zip archive
         auto pdfBytes = readZipAttachment(filename);
         if (pdfBytes) {
-            this->doc->readPdf(filename, false, attach, std::move(pdfBytes));
+            // Without a path: the entry name is not a file of its own
+            this->doc->readPdf({}, false, attach, std::move(pdfBytes));
 
             if (!this->doc->getLastErrorMsg().empty()) {
                 logError(FS(_F("Error reading PDF: {1}") % this->doc->getLastErrorMsg()));
             }
         } else {
-            this->doc->setPdfAttributes(filename, true);
+            this->doc->setPdfAttributes({}, true);
             this->attachedPdfMissing = true;
         }
     }
@@ -719,10 +720,22 @@ auto LoadHandler::openFile(fs::path const& filepath) -> std::unique_ptr<xoj::uti
         }
         std::array<char, MAX_MIMETYPE_LENGTH + 1> mimetype = {};
         // read the mimetype and a few more bytes to make sure we do not only read a subset
-        zip_fread(mimetypeFp.get(), mimetype.data(), MAX_MIMETYPE_LENGTH);
-        if (!strcmp(mimetype.data(), "application/xournal++")) {
+        const auto mimeLen = std::max(zip_fread(mimetypeFp.get(), mimetype.data(), MAX_MIMETYPE_LENGTH),
+                                      static_cast<zip_int64_t>(0));
+        std::string_view mimeView(mimetype.data(), static_cast<size_t>(mimeLen));
+        // Trim ASCII whitespace so both clean "application/xournal++" and legacy " application/xournal++\n" fixtures
+        // are accepted.
+        while (!mimeView.empty() && (mimeView.front() == ' ' || mimeView.front() == '\t' || mimeView.front() == '\r' ||
+                                     mimeView.front() == '\n')) {
+            mimeView.remove_prefix(1);
+        }
+        while (!mimeView.empty() && (mimeView.back() == ' ' || mimeView.back() == '\t' || mimeView.back() == '\r' ||
+                                     mimeView.back() == '\n')) {
+            mimeView.remove_suffix(1);
+        }
+        if (mimeView != "application/xournal++") {
             throw std::runtime_error{FS(_F("The file \"{1}\" is no valid .xopp file (Mimetype wrong): \"{2}\"") %
-                                        filepath.u8string() % mimetype.data())};
+                                        filepath.u8string() % std::string(mimeView))};
         }
 
         // Get the file version
@@ -932,30 +945,17 @@ auto LoadHandler::readZipAttachment(fs::path const& filename) -> std::unique_ptr
 
 void LoadHandler::setAudioAttributes(AudioContent& audio, fs::path filename, size_t timestamp) {
     if (!filename.empty()) {
-        if (this->isGzFile) {
-            audio.setAudioFilename(std::move(filename));
-        } else {
-            auto tempFile = getTempFileForPath(filename);
-            if (!tempFile.empty()) {
-                audio.setAudioFilename(std::move(tempFile));
-            }
+        // A name announced by an <audio> attachment stands for its extracted copy. Any other is a recording in the
+        // audio folder, whatever the container of the document.
+        if (const auto it = this->audioFiles.find(filename); it != this->audioFiles.end()) {
+            filename = it->second;
         }
+        audio.setAudioFilename(std::move(filename));
 
         if (this->fileVersion < 4) {
             timestamp *= 1000;
         }
         audio.setTimestamp(timestamp);
-    }
-}
-
-auto LoadHandler::getTempFileForPath(fs::path const& filename) -> fs::path {
-    auto it = this->audioFiles.find(filename);
-
-    if (it == this->audioFiles.end()) {
-        logError(FS(_F("Requested temporary file was not found for attachment {1}") % filename.u8string()));
-        return {};
-    } else {
-        return it->second;
     }
 }
 

@@ -42,6 +42,8 @@ public:
 
 private:
     void rebuild();
+    /// The width of the scrolled area from which the groups form two columns
+    [[nodiscard]] int twoColumnWidth() const;
     void refilter();
 
     GtkWindow* window;

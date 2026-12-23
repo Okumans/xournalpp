@@ -333,11 +333,11 @@ void Layout::updateVisibility() {
     }
     this->previouslyVisiblePages = std::move(visiblePages);
     if (mostPageNr) {
-        this->view->getControl()->firePageSelected(*mostPageNr);
+        this->view->getControl()->pageScrolledTo(*mostPageNr);
     }
 
     // Keep preload work behind the current scroll burst, including movement within one page where
-    // firePageSelected() is intentionally suppressed.
+    // pageScrolledTo() is intentionally suppressed.
     this->view->scrollChanged();
 }
 

@@ -40,6 +40,11 @@ void insertActionGroup(GtkWidget* widget, const char* prefix, GActionGroup* grou
 void setAccessibleLabel(GtkWidget* widget, const char* label);
 
 /**
+ * @brief Show the full text of the label in a tooltip while the label has to cut it
+ */
+void setTooltipWhenEllipsized(GtkLabel* label);
+
+/**
  * @brief Make so a widget is automatically enabled/disabled whenever the given action is
  */
 void setWidgetFollowActionEnabled(GtkWidget* w, GAction* a);

@@ -1,81 +1,29 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <interface>
   <requires lib="gtk" version="4.10"/>
-  <object class="GtkBox" id="PreviewPagesToolbar">
-    <style>
-      <class name="toolbar"/>
-      <class name="linked"/>
-    </style>
-    <child>
-      <object class="GtkButton">
-        <style>
-          <class name="raised"/>
-        </style>
-        <property name="action-name">win.move-page-towards-beginning</property>
-        <property name="tooltip-text" translatable="yes">Swap the current page with the one above</property>
-        <child>
-          <object class="GtkImage">
-            <property name="icon-name">go-up-symbolic</property>
-          </object>
-        </child>
-      </object>
-    </child>
-    <child>
-      <object class="GtkButton">
-        <style>
-          <class name="raised"/>
-        </style>
-        <property name="action-name">win.move-page-towards-end</property>
-        <property name="tooltip-text" translatable="yes">Swap the current page with the one below</property>
-        <child>
-          <object class="GtkImage">
-            <property name="icon-name">go-down-symbolic</property>
-          </object>
-        </child>
-      </object>
-    </child>
-    <child>
-      <object class="GtkButton">
-        <style>
-          <class name="raised"/>
-        </style>
-        <property name="action-name">win.duplicate-page</property>
-        <property name="tooltip-text" translatable="yes">Insert a copy of the current page below</property>
-        <child>
-          <object class="GtkImage">
-            <property name="icon-name">edit-copy-symbolic</property>
-          </object>
-        </child>
-      </object>
-    </child>
-    <child>
-      <object class="GtkButton">
-        <style>
-          <class name="raised"/>
-        </style>
-        <property name="action-name">win.delete-page</property>
-        <property name="tooltip-text" translatable="yes">Delete this page</property>
-        <child>
-          <object class="GtkImage">
-            <property name="icon-name">edit-delete-symbolic</property>
-          </object>
-        </child>
-      </object>
-    </child>
-  </object>
-  <menu id="PreviewPagesContextMenu">
+  <menu id="PreviewPagesMoreMenu">
     <section>
       <item>
         <attribute name="label" translatable="yes">Insert Page Before</attribute>
         <attribute name="action">win.new-page-before</attribute>
       </item>
       <item>
-        <attribute name="label" translatable="yes">Insert Page After</attribute>
-        <attribute name="action">win.new-page-after</attribute>
+        <attribute name="label" translatable="yes">Insert PDF Pages…</attribute>
+        <attribute name="action">win.insert-pdf-pages</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">Rotate 90° Clockwise</attribute>
+        <attribute name="action">win.rotate-page-cw</attribute>
       </item>
       <item>
-        <attribute name="label" translatable="yes">Duplicate</attribute>
-        <attribute name="action">win.duplicate-page</attribute>
+        <attribute name="label" translatable="yes">Rotate 90° Counter-Clockwise</attribute>
+        <attribute name="action">win.rotate-page-ccw</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Rotate 180°</attribute>
+        <attribute name="action">win.rotate-page-180</attribute>
       </item>
     </section>
     <section>
@@ -90,25 +38,27 @@
     </section>
     <section>
       <item>
-        <attribute name="label" translatable="yes">Delete</attribute>
-        <attribute name="action">win.delete-page</attribute>
+        <attribute name="label" translatable="yes">Export Selected Pages…</attribute>
+        <attribute name="action">win.export-selected-pages</attribute>
       </item>
     </section>
   </menu>
-  <object class="GtkBox" id="PreviewLayersToolbar">
+  <object class="GtkBox" id="PreviewPagesToolbar">
+    <property name="orientation">horizontal</property>
+    <property name="spacing">2</property>
     <style>
-      <class name="toolbar"/>
+      <class name="sidebar-action-bar"/>
     </style>
     <child>
       <object class="GtkButton">
         <style>
-          <class name="raised"/>
+          <class name="flat"/>
         </style>
-        <property name="action-name">win.layer-move-up</property>
-        <property name="tooltip-text" translatable="yes">Swap the current layer with the one above</property>
+        <property name="action-name">win.new-page-after</property>
+        <property name="tooltip-text" translatable="yes">Insert Page After (Ctrl+D)</property>
         <child>
           <object class="GtkImage">
-            <property name="icon-name">go-up-symbolic</property>
+            <property name="icon-name">list-add-symbolic</property>
           </object>
         </child>
       </object>
@@ -116,24 +66,10 @@
     <child>
       <object class="GtkButton">
         <style>
-          <class name="raised"/>
+          <class name="flat"/>
         </style>
-        <property name="action-name">win.layer-move-down</property>
-        <property name="tooltip-text" translatable="yes">Swap the current layer with the one below</property>
-        <child>
-          <object class="GtkImage">
-            <property name="icon-name">go-down-symbolic</property>
-          </object>
-        </child>
-      </object>
-    </child>
-    <child>
-      <object class="GtkButton">
-        <style>
-          <class name="raised"/>
-        </style>
-        <property name="action-name">win.layer-copy</property>
-        <property name="tooltip-text" translatable="yes">Insert a copy of the current layer below</property>
+        <property name="action-name">win.duplicate-page</property>
+        <property name="tooltip-text" translatable="yes">Duplicate Selected Pages</property>
         <child>
           <object class="GtkImage">
             <property name="icon-name">edit-copy-symbolic</property>
@@ -144,19 +80,235 @@
     <child>
       <object class="GtkButton">
         <style>
-          <class name="raised"/>
+          <class name="flat"/>
         </style>
-        <property name="action-name">win.layer-delete</property>
-        <property name="tooltip-text" translatable="yes">Delete this layer</property>
+        <property name="action-name">win.rotate-page-cw</property>
+        <property name="tooltip-text" translatable="yes">Rotate 90° Clockwise</property>
         <child>
           <object class="GtkImage">
-            <property name="icon-name">edit-delete-symbolic</property>
+            <property name="icon-name">object-rotate-right-symbolic</property>
           </object>
         </child>
       </object>
     </child>
+    <child>
+      <object class="GtkButton">
+        <style>
+          <class name="flat"/>
+        </style>
+        <property name="action-name">win.delete-page</property>
+        <property name="tooltip-text" translatable="yes">Delete Selected Pages (Ctrl+Shift+Delete)</property>
+        <child>
+          <object class="GtkImage">
+            <property name="icon-name">user-trash-symbolic</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkMenuButton" id="btPagesMore">
+        <!-- At the end of the row, below the close button of the sidebar -->
+        <property name="hexpand">True</property>
+        <property name="halign">end</property>
+        <style>
+          <class name="flat"/>
+        </style>
+        <property name="direction">up</property>
+        <property name="icon-name">view-more-symbolic</property>
+        <property name="menu-model">PreviewPagesMoreMenu</property>
+        <property name="tooltip-text" translatable="yes">More Page Actions</property>
+      </object>
+    </child>
+  </object>
+  <menu id="PreviewPagesContextMenu">
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">Insert Page Before</attribute>
+        <attribute name="action">win.new-page-before</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Insert Page After</attribute>
+        <attribute name="action">win.new-page-after</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Insert PDF Pages…</attribute>
+        <attribute name="action">win.insert-pdf-pages</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Duplicate</attribute>
+        <attribute name="action">win.duplicate-page</attribute>
+      </item>
+    </section>
+    <section>
+      <submenu>
+        <attribute name="label" translatable="yes">Rotate</attribute>
+        <item>
+          <attribute name="label" translatable="yes">Rotate 90° Clockwise</attribute>
+          <attribute name="action">win.rotate-page-cw</attribute>
+        </item>
+        <item>
+          <attribute name="label" translatable="yes">Rotate 90° Counter-Clockwise</attribute>
+          <attribute name="action">win.rotate-page-ccw</attribute>
+        </item>
+        <item>
+          <attribute name="label" translatable="yes">Rotate 180°</attribute>
+          <attribute name="action">win.rotate-page-180</attribute>
+        </item>
+      </submenu>
+    </section>
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">Move Up</attribute>
+        <attribute name="action">win.move-page-towards-beginning</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Move Down</attribute>
+        <attribute name="action">win.move-page-towards-end</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">Export Selected Pages…</attribute>
+        <attribute name="action">win.export-selected-pages</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">Delete</attribute>
+        <attribute name="action">win.delete-page</attribute>
+      </item>
+    </section>
+  </menu>
+  <menu id="PreviewLayersMoreMenu">
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">New Layer Below</attribute>
+        <attribute name="action">win.layer-new-below-current</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Rename Layer…</attribute>
+        <attribute name="action">win.layer-rename</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">Move Layer Up</attribute>
+        <attribute name="action">win.layer-move-up</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Move Layer Down</attribute>
+        <attribute name="action">win.layer-move-down</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">Show All Layers</attribute>
+        <attribute name="action">win.layer-show-all</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Hide All Layers</attribute>
+        <attribute name="action">win.layer-hide-all</attribute>
+      </item>
+    </section>
+  </menu>
+  <object class="GtkBox" id="PreviewLayersToolbar">
+    <property name="orientation">horizontal</property>
+    <property name="spacing">2</property>
+    <style>
+      <class name="sidebar-action-bar"/>
+    </style>
+    <child>
+      <object class="GtkButton">
+        <style>
+          <class name="flat"/>
+        </style>
+        <property name="action-name">win.layer-new-above-current</property>
+        <property name="tooltip-text" translatable="yes">New Layer Above (Ctrl+L)</property>
+        <child>
+          <object class="GtkImage">
+            <property name="icon-name">list-add-symbolic</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkButton">
+        <style>
+          <class name="flat"/>
+        </style>
+        <property name="action-name">win.layer-copy</property>
+        <property name="tooltip-text" translatable="yes">Duplicate Layer</property>
+        <child>
+          <object class="GtkImage">
+            <property name="icon-name">edit-copy-symbolic</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkButton">
+        <style>
+          <class name="flat"/>
+        </style>
+        <property name="action-name">win.layer-merge-down</property>
+        <property name="tooltip-text" translatable="yes">Merge Layer Down (Ctrl+M)</property>
+        <child>
+          <object class="GtkImage">
+            <property name="icon-name">go-bottom-symbolic</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkButton">
+        <style>
+          <class name="flat"/>
+        </style>
+        <property name="action-name">win.layer-delete</property>
+        <property name="tooltip-text" translatable="yes">Delete Layer (Ctrl+Shift+L)</property>
+        <child>
+          <object class="GtkImage">
+            <property name="icon-name">user-trash-symbolic</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkMenuButton" id="btLayersMore">
+        <!-- At the end of the row, below the close button of the sidebar -->
+        <property name="hexpand">True</property>
+        <property name="halign">end</property>
+        <style>
+          <class name="flat"/>
+        </style>
+        <property name="direction">up</property>
+        <property name="icon-name">view-more-symbolic</property>
+        <property name="menu-model">PreviewLayersMoreMenu</property>
+        <property name="tooltip-text" translatable="yes">More Layer Actions</property>
+      </object>
+    </child>
   </object>
   <menu id="PreviewLayersContextMenu">
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">New Layer Above</attribute>
+        <attribute name="action">win.layer-new-above-current</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">New Layer Below</attribute>
+        <attribute name="action">win.layer-new-below-current</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Duplicate</attribute>
+        <attribute name="action">win.layer-copy</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">Rename…</attribute>
+        <attribute name="action">win.layer-rename</attribute>
+      </item>
+    </section>
     <section>
       <item>
         <attribute name="label" translatable="yes">Move Up</attribute>
@@ -169,10 +321,6 @@
       <item>
         <attribute name="label" translatable="yes">Merge Down</attribute>
         <attribute name="action">win.layer-merge-down</attribute>
-      </item>
-      <item>
-        <attribute name="label" translatable="yes">Duplicate</attribute>
-        <attribute name="action">win.layer-copy</attribute>
       </item>
     </section>
     <section>

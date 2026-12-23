@@ -345,7 +345,7 @@ TEST(BindingFollow, DeleteTargetDormant) {
     SaveHandler saver;
     saver.prepareSave(f.control->getDocument(), {});
     StringOutputStream out;
-    saver.saveTo(&out, {});
+    saver.saveTo(&out);
     EXPECT_NE(out.data.find("start="), std::string::npos);
     EXPECT_EQ(out.data.find("end="), std::string::npos);
 

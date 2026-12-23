@@ -29,7 +29,7 @@ class PageTypeHandler;
 class PageTypeInfo;
 class Settings;
 
-class PageTypeSelectionPopover final: public PageTypeSelectionMenuBase, public PopoverFactory {
+class PageTypeSelectionPopover final: public PageTypeChoiceMenu, public PopoverFactory {
 public:
     PageTypeSelectionPopover(Control* control, Settings* settings, GtkApplicationWindow* win);
     ~PageTypeSelectionPopover() override = default;

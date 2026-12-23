@@ -33,6 +33,7 @@ import threading
 import time
 import traceback
 import xml.etree.ElementTree as ET
+import zipfile
 import zlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -350,13 +351,20 @@ def read_shape(node: ET.Element, layer: int, page: int) -> ShapeItem:
                      None if lab is None else (lab.text or ""), {} if lab is None else dict(lab.attrib))
 
 
-def read_xopp(path: str | Path) -> Doc:
+def xopp_xml(path: str | Path) -> bytes:
+    """The XML of a document: a ZIP (PDF embedded), gzip or plain .xopp / .xoj."""
+    if zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as z:
+            return z.read("content.xml")
     raw = Path(path).read_bytes()
     try:
-        raw = gzip.decompress(raw)
-    except OSError:
-        pass
-    root = ET.fromstring(raw)
+        return gzip.decompress(raw)
+    except gzip.BadGzipFile:
+        return raw
+
+
+def read_xopp(path: str | Path) -> Doc:
+    root = ET.fromstring(xopp_xml(path))
     doc = Doc(path=str(path))
     for pi, pnode in enumerate(root.findall("page")):
         bg = pnode.find("background")
@@ -806,9 +814,9 @@ class Result:
 
 # Settings the harness (or a scenario) writes into settings.xml. Values are the strings the file stores.
 AppSettings = TypedDict("AppSettings", {
-    "autosaveEnabled": str, "autoloadMostRecent": str, "autoloadPdfXoj": str, "disableAudio": str,
-    "defaultSaveName": str, "showSidebar": str, "sidebarOnRight": str, "maximized": str, "mainWndWidth": str,
-    "mainWndHeight": str, "selectedToolbar": str, "defaultViewModeAttributes": str, "themeVariant": str,
+    "autosaveEnabled": str, "autosaveTimeout": str, "autoloadMostRecent": str, "autoloadPdfXoj": str, "disableAudio": str,
+    "defaultSaveName": str, "showSidebar": str, "sidebarOnRight": str, "sidebarWidth": str, "maximized": str,
+    "mainWndWidth": str, "mainWndHeight": str, "selectedToolbar": str, "defaultViewModeAttributes": str, "themeVariant": str,
     "pluginEnabled": str, "tools.current": str, "latexSettings.globalTemplatePath": str,
     "latexSettings.sourceViewThemeId": str, "latexSettings.useExternalEditor": str,
     "latexSettings.externalEditorCmd": str, "pageTemplate": str,
@@ -1299,6 +1307,8 @@ def scenario(name: str, group: str = "core") -> Callable[[ScenarioFn], ScenarioF
 
 def run_scenario(sess: Session, name: str, group: str, fn: ScenarioFn, art: Path) -> Result:
     safe = name.replace("/", "_")
+    # a retry must not find the documents and settings of the failed attempt
+    shutil.rmtree(art / "work" / safe, ignore_errors=True)
     t = T(sess, name, group, art / "shots" / safe, art / "work" / safe)
     t.res.t_start = time.monotonic() - sess.t_start
     t0 = time.monotonic()

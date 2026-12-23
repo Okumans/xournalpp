@@ -24,7 +24,6 @@
 #include "util/raii/GSourceURef.h"
 
 class PdfCache;
-class SidebarLayout;
 class SidebarPreviewBaseEntry;
 class Control;
 
@@ -41,6 +40,8 @@ public:
      * Layout the pages to the current size of the sidebar
      */
     void layout() override;
+
+    void sidebarShownChanged() override;
 
     /**
      * Update the preview images
@@ -67,7 +68,7 @@ public:
      */
     PdfCache* getCache();
 
-    /// True only when this sidebar page is enabled and mapped on screen (false when hidden in AdwOverlaySplitView).
+    /// True only when this sidebar page is enabled, mapped, and the sidebar is shown
     bool isDisplayed() const;
 
 public:
@@ -93,10 +94,11 @@ public:
 private:
     static void onMapped(GtkWidget*, SidebarPreviewBase* self);
 
-    /**
-     * The Zoom of the previews
-     */
-    double zoom = 0.15;
+    /// Does what was put off while the list was not on screen
+    void catchUp();
+
+    /// Zoom factor for previews (default 0.17 for page cards)
+    double zoom = 0.17;
 
     /// last recorded width of the sidebar
     double lastWidth = -1;
@@ -116,11 +118,11 @@ protected:
     /// The scrollable area with the miniatures
     xoj::util::WidgetSPtr scrollableBox;
 
-    /// Main box, containing the scrollable area and the toolbar.
+    /// Main box, containing the scrollable area, optional footer, and the toolbar.
     xoj::util::WidgetSPtr mainBox;
 
-    /// The widget within the scrollable area with the page miniatures
-    xoj::util::GObjectSPtr<GtkFixed> miniaturesContainer;
+    /// The bottom toolbar widget (kept so subclasses can insert footers/selection bars right above it).
+    GtkWidget* toolbarWidget = nullptr;
 
     /**
      * The context menu to display when a miniature is right-clicked.
@@ -143,6 +145,4 @@ protected:
      * The sidebar is enabled
      */
     bool enabled = false;
-
-    friend class SidebarLayout;
 };

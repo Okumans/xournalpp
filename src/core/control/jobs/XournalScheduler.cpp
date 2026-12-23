@@ -61,8 +61,9 @@ void XournalScheduler::removeAllJobs() {
 }
 
 void XournalScheduler::finishTask() {
-    std::lock_guard renderLock{this->renderLane.jobRunningMutex};
-    std::lock_guard bgLock{this->backgroundLane.jobRunningMutex};
+    // One after the other: the render worker waits for its mutex with the queue locked, which a background job may need
+    { std::lock_guard renderLock{this->renderLane.jobRunningMutex}; }
+    { std::lock_guard bgLock{this->backgroundLane.jobRunningMutex}; }
 }
 
 void XournalScheduler::removeSource(void* source, JobType type, JobPriority priority, bool awaitFinishTask) {

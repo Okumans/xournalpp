@@ -72,6 +72,8 @@ public:
     void pageRelativeXY(int offCol, int offRow);
 
     size_t getCurrentPage() const;
+    /// False once pages were inserted, deleted or moved such that the marked page is not the current number any more
+    bool isCurrentPageMarked() const { return this->currentPage == this->lastSelectedPage; }
 
     void clearSelection();
 
@@ -177,6 +179,7 @@ public:
     void pageChanged(size_t page) override;
     void pageInserted(size_t page) override;
     void pageDeleted(size_t page) override;
+    void pageMoved(size_t oldPos, size_t newPos) override;
     void documentChanged(DocumentChangeType type) override;
 
 public:

@@ -96,6 +96,10 @@ public:
         loaded = true;
         return true;
     }
+    bool load(std::shared_ptr<const std::string>, std::string, GError**) override {
+        loaded = true;
+        return true;
+    }
     bool isLoaded() const override { return loaded; }
     void reset() override {
         loaded = false;

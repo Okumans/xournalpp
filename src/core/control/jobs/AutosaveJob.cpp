@@ -49,30 +49,17 @@ void AutosaveJob::run() {
     tempfile += u8"~";
     handler.saveTo(tempfile);
 
-    doc->lock();
-    handler.updateDocumentInfo(doc);
-    doc->unlock();
+    // Cache any newly pruned PDF bytes on Document without mutating live BackgroundImage state.
+    handler.updatePrunedPdfCache(doc);
 
     this->error = handler.getErrorMessage();
-    if (!this->error.empty()) {
-        callAfterRun();
+    if (this->error.empty()) {
+        this->error = Util::replaceFile(tempfile, filepath, fs::path(filepath) += u8".swap");
+    }
+    if (this->error.empty()) {
+        control->setLastAutosaveFile(filepath);
     } else {
-        try {
-            if (fs::exists(filepath)) {
-                fs::path swaptmpfile = filepath;
-                swaptmpfile += u8".swap";
-                Util::safeRenameFile(filepath, swaptmpfile);
-                Util::safeRenameFile(tempfile, filepath);
-                // All went well, we can delete the old autosave file
-                fs::remove(swaptmpfile);
-            } else {
-                Util::safeRenameFile(tempfile, filepath);
-            }
-            control->setLastAutosaveFile(filepath);
-        } catch (const fs::filesystem_error& e) {
-            auto fmtstr = _F("Could not rename autosave file from \"{1}\" to \"{2}\": {3}");
-            this->error = FS(fmtstr % tempfile.u8string() % filepath.u8string() % e.what());
-        }
+        callAfterRun();
     }
 }
 

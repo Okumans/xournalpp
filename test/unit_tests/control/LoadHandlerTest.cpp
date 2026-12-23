@@ -23,6 +23,7 @@
 #include <config-test.h>
 #include <gtest/gtest.h>
 
+#include "control/xojfile/LegacyXoppExportHandler.h"
 #include "control/xojfile/LoadHandler.h"
 #include "control/xojfile/SaveHandler.h"
 #include "control/xojfile/XojExportHandler.h"
@@ -1148,7 +1149,8 @@ TEST(ControlLoadHandler, testRelativePath) {
         const fs::path outPath = dir / "xournalpp-test-units_ControlLoaderHandler_testRelativePath.xopp";
         ASSERT_TRUE(!fs::exists(outPath));
 
-        SaveHandler saver;
+        // A .xopp embeds the PDF: only the exports to the old formats still link it, by path
+        LegacyXoppExportHandler saver;
         saver.prepareSave(doc.get(), outPath);
         saver.saveTo(outPath);
         EXPECT_TRUE(saver.getErrorMessage().empty());

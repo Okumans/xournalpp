@@ -39,9 +39,11 @@ public:
 
 private:
     /**
-     * @brief callback subfunction
+     * @brief The user chose an entry. The state of the menu has not been touched.
+     * @param target The action target of the entry
+     * @param info The page type of the entry, nullptr for "Copy current page"
      */
-    virtual void entrySelected(const PageTypeInfo* info) = 0;
+    virtual void entryChosen(GVariant* target, const PageTypeInfo* info) = 0;
 
     static void changeSelectionCallback(GSimpleAction* ga, GVariant* parameter,
                                         PageTypeSelectionMenuBase* pageTypeMenu);
@@ -53,8 +55,23 @@ protected:
 
     PageTypeHandler* types;
 
-    bool changeCurrentPageUponCallback = false;
-
 public:
     static constexpr size_t COPY_CURRENT_PLACEHOLDER = std::numeric_limits<size_t>::max();
+};
+
+/**
+ * @brief A menu whose state is the user's choice. Choosing the selected entry again does nothing.
+ */
+class PageTypeChoiceMenu: public PageTypeSelectionMenuBase {
+protected:
+    using PageTypeSelectionMenuBase::PageTypeSelectionMenuBase;
+    ~PageTypeChoiceMenu() = default;
+
+private:
+    void entryChosen(GVariant* target, const PageTypeInfo* info) final;
+
+    /**
+     * @brief The choice changed to this entry. selectedPT is up to date.
+     */
+    virtual void entrySelected(const PageTypeInfo* info) = 0;
 };

@@ -15,6 +15,10 @@ Changes of the Okumans/xournalpp fork:
   `Shift+J`/`Shift+K` pages, `:` go to page, `U` undo, `/` search, `Ctrl+R`
   redo); `Esc` with nothing to dismiss returns to the default tool, and Smart
   Select is the default tool of a fresh configuration (#160)
+* "Rename Layer" moved from `Ctrl+R` to `Ctrl+Shift+N`, so `Ctrl+R` is only
+  redo and no longer opens the dialog when there is nothing to redo
+* The shortcut sheet lists the text editor's keys (bold, italic, underline,
+  font size, word deletion, ...) in a "Text editing" group
 * Theme presets in Preferences: built-in Dark and Light, user presets, and an
   optional switch that follows the system style (#158)
 * Canvas interaction colors (selection, lasso, text selection, search hits,
@@ -137,6 +141,37 @@ Changes of the Okumans/xournalpp fork:
 * Fixed resized selected shapes stretching a stale raster preview after mouse
   release (now baked from transformed vector clones) and clamped horizontal
   label-box shrinking before unbreakable words overflow the border
+* Breaking: saving a notebook with a PDF background now embeds the PDF. The
+  `.xopp` file is a ZIP container (`content.xml`, `attachments/bg.pdf`, attached
+  images and a thumbnail), and there is no "attach or link" question when a PDF
+  is opened. Notebooks without a PDF are still gzipped XML. Older Xournal++
+  versions may refuse or fail to open the ZIP form; to share a file with them,
+  use File > Export as... > "Xournal++ legacy (shapes as strokes)", which writes
+  a gzipped format version 6 `.xopp` with the PDF next to it. Old linked,
+  attached and gzipped files still open, and the next save embeds their PDF
+* Saving leaves PDF pages that no page of the notebook shows out of the written
+  file. The open document keeps them, so undoing a page deletion still works
+* Added Insert PDF Pages: pick pages of another PDF from thumbnails (click,
+  `Shift` for a range, All, None, Invert) or a range such as `1-3, 5`, and
+  insert them after or before the current page, or at the end
+* Added page rotation by 90° either way or 180° for PDF, image and plain pages.
+  The whole page turns, background and annotations together, and it is undoable
+* Inserting PDF pages and rotating PDF pages need a build with QPDF
+  (`ENABLE_QPDF`, on by default). Without it, saving keeps every page of the PDF
+* Export as... has a thumbnail page picker, kept in step with the range entry.
+  The Pages sidebar and the File menu add "Export Selected Pages..."
+* The Pages sidebar selects several pages (`Ctrl`/`Shift`+click, `Ctrl+A`),
+  drags them to reorder with a drop line and auto-scroll, moves them with
+  `Alt+Up`/`Alt+Down`, and duplicates, rotates, exports or deletes them together
+* The Layers sidebar drags layers to reorder them and can duplicate a layer and
+  show or hide all layers. The background stays at the bottom, and its context
+  menu acts on the background instead of the active layer
+* The sidebar can be resized again: drag its inner edge, or focus the edge and
+  use the arrow keys, `Home` and `End`; a double click restores the default
+  width. The width is kept across restarts, also when a small window has to show
+  less of it. Chapter names that are cut in the Contents tab have a tooltip
+* The sidebar tabs look like the buttons below the list, and page previews and
+  layers lie in the middle of the sidebar
 
 ## 1.3.8
 

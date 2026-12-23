@@ -44,7 +44,7 @@ TEST(KeyRegistry, bareKeyLabelsAreUnique) {
 }
 
 TEST(KeyRegistry, sheetRowsAreTheRegistryEntries) {
-    // No application and no menu: the sheet is the bare keys and the keys without an action, and nothing else.
+    // No application and no menu: the sheet is the bare keys, the keys without an action and the text editor's.
     const auto bindings = xoj::keys::bareKeyBindings();
     std::vector<std::string> expected;
     for (const auto& b: bindings) {
@@ -55,6 +55,14 @@ TEST(KeyRegistry, sheetRowsAreTheRegistryEntries) {
         expected.push_back(caps + "|" + b.description + "|" + b.group);
     }
     expected.push_back("Esc|Close popover, finish editing, clear selection, else default tool|Window");
+    for (const char* row:
+         {"Ctrl B|Bold", "Ctrl I|Italic", "Ctrl U|Underline", "Ctrl Shift K|Strikethrough", "Ctrl .|Superscript",
+          "Ctrl ,|Subscript", "Ctrl +|Larger font", "Ctrl -|Smaller font", "Ctrl A|Select all",
+          "Ctrl Backspace|Delete the word before the cursor", "Ctrl Delete|Delete the word after the cursor",
+          "Ctrl Shift Backspace|Delete to the start of the paragraph",
+          "Ctrl Shift Delete|Delete to the end of the paragraph"}) {
+        expected.push_back(std::string(row) + "|Text editing");
+    }
 
     std::vector<std::string> shown;
     for (const auto& group: collectShortcutGroups(nullptr, nullptr)) {

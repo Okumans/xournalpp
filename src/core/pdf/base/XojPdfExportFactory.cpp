@@ -13,7 +13,7 @@ XojPdfExportFactory::~XojPdfExportFactory() = default;
 
 auto XojPdfExportFactory::createExport(const Document* doc, ProgressListener* listener, PdfExportBackend backend)
         -> std::unique_ptr<XojPdfExport> {
-    if (!doc->getPdfFilepath().empty()) {
+    if (doc->hasPdf()) {
         switch (backend) {
             case PdfExportBackend::DEFAULT:  // fallback to qpdf/podofo/mupdf/cairo in that order
 #ifdef ENABLE_QPDF

@@ -47,13 +47,8 @@ PageTypeSelectionMenuBase::PageTypeSelectionMenuBase(PageTypeHandler* typesHandl
     // The GAction is not yet added to any GActionMap/GActionGroup - do it in derived classes
 }
 
-void PageTypeSelectionMenuBase::changeSelectionCallback(GSimpleAction* ga, GVariant* parameter,
+void PageTypeSelectionMenuBase::changeSelectionCallback(GSimpleAction*, GVariant* parameter,
                                                         PageTypeSelectionMenuBase* self) {
-    if (g_variant_equal(parameter, xoj::util::GVariantSPtr(g_action_get_state(G_ACTION(ga)), xoj::util::adopt).get())) {
-        return;
-    }
-
-    g_simple_action_set_state(ga, parameter);
     auto id = g_variant_get_uint64(parameter);
     const auto& types = self->types;
     const auto& genTypes = types->getPageTypes();
@@ -66,8 +61,19 @@ void PageTypeSelectionMenuBase::changeSelectionCallback(GSimpleAction* ga, GVari
         info = specialTypes[id - genTypes.size()].get();
     }  // The "Copy current page" type has id == npos
 
-    self->selectedPT = info ? std::make_optional(info->page) : std::nullopt;
-    self->entrySelected(info);
+    self->entryChosen(parameter, info);
+}
+
+void PageTypeChoiceMenu::entryChosen(GVariant* target, const PageTypeInfo* info) {
+    GSimpleAction* action = typeSelectionAction.get();
+    if (g_variant_equal(target,
+                        xoj::util::GVariantSPtr(g_action_get_state(G_ACTION(action)), xoj::util::adopt).get())) {
+        return;
+    }
+
+    g_simple_action_set_state(action, target);
+    selectedPT = info ? std::make_optional(info->page) : std::nullopt;
+    entrySelected(info);
 }
 
 void PageTypeSelectionMenuBase::setSelectedPT(const std::optional<PageType>& selected) {

@@ -41,6 +41,7 @@ public:
     bool save(fs::path const& filepath, GError** error) const override;
     bool load(fs::path const& filepath, std::string password, GError** error) override;
     bool load(std::unique_ptr<std::string> data, std::string password, GError** error) override;
+    bool load(std::shared_ptr<const std::string> data, std::string password, GError** error) override;
     bool isLoaded() const override;
     void reset() override;
 
@@ -49,6 +50,9 @@ public:
     XojPdfBookmarkIterator* getContentsIter() const override;
 
 private:
+    /// Takes over a freshly loaded document. A null one leaves the current document in place: returns false.
+    bool replaceBy(PopplerDocument* loaded);
+
     PopplerDocument* document = nullptr;
     std::shared_ptr<std::mutex> mutex;
 };
