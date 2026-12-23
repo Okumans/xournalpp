@@ -15,7 +15,8 @@
 #include <cstddef>   // for size_t
 #include <cstdint>   // for uint64_t
 #include <limits>    // for numeric_limits
-#include <memory>    // for unique_ptr
+#include <memory>    // for shared_ptr, unique_ptr
+#include <mutex>     // for mutex
 #include <optional>  // for optional
 #include <string>    // for string
 #include <utility>   // for pair
@@ -128,7 +129,7 @@ public:
     double getZoom() const;
     int getDpiScaleFactor() const;
     Document* getDocument() const;
-    PdfCache* getCache() const;
+    std::shared_ptr<PdfCache> getCache() const;
     RepaintHandler* getRepaintHandler() const;
     GtkWidget* getWidget() const;
     XournalppCursor* getCursor() const;
@@ -251,7 +252,10 @@ private:
     size_t currentPage = 0;
     size_t lastSelectedPage = npos;
 
-    std::unique_ptr<PdfCache> cache;
+    /// Render jobs take a share: it is replaced while they draw from it
+    std::shared_ptr<PdfCache> cache;
+    mutable std::mutex cacheMutex;  ///< of the pointer, which only the UI thread changes
+    void setCache(std::shared_ptr<PdfCache> fresh);
 
     /**
      * Handler for rerendering pages / repainting pages

@@ -35,6 +35,7 @@ PreviewJob::PreviewJob(SidebarPreviewBaseEntry* sidebar): sidebarPreview(sidebar
                 sidebar->targetRecolor(),
                 sidebar->getRenderType(),
                 sidebar->getLayer(),
+                sidebar->sidebar->getCache(),
         };
     }
 }
@@ -76,7 +77,7 @@ bool PreviewJob::drawPage() {
     ConstPageRef page = this->sidebarPreview->page;
     Document* doc = this->sidebarPreview->sidebar->getControl()->getDocument();
     DocumentView view;
-    view.setPdfCache(this->sidebarPreview->sidebar->getCache());
+    view.setPdfCache(this->params.pdfCache.get());
     const Layer::Index layer = this->params.layer;
 
     doc->lock_shared();

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <memory>
 #include <optional>
 
 #include <cairo.h>  // for cairo_surface_t, cairo_t
@@ -22,6 +23,8 @@
 
 #include "Job.h"  // for Job, JobType
 
+class PdfCache;
+
 /// What a PreviewJob takes from its entry on the UI thread: the entry's subclass may be gone while the job runs
 struct PreviewRenderParams {
     int imageWidth = 1;
@@ -31,6 +34,8 @@ struct PreviewRenderParams {
     std::optional<Recolor> recolor;
     PreviewRenderType type = RENDER_TYPE_PAGE_PREVIEW;
     Layer::Index layer = 0;
+    /// Shared: the sidebar replaces its cache while jobs still draw from the old one
+    std::shared_ptr<PdfCache> pdfCache;
 };
 
 /**
