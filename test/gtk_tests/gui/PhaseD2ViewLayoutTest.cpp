@@ -11,9 +11,13 @@
  */
 
 #include <algorithm>
+#include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <adwaita.h>
 #include <config-test.h>
@@ -208,22 +212,58 @@ TEST_F(PhaseD2ViewLayoutTest, PresentationModeUnifiesLayoutMapperVisibilityAndSn
     EXPECT_TRUE(xv->getVisibleRect(1).has_value());
 }
 
-TEST_F(PhaseD2ViewLayoutTest, ShadowDrawShadowNodesRendersCleanly) {
-    GtkSnapshot* snapshot = gtk_snapshot_new();
-    Shadow::drawShadowNodes(snapshot, 20.0, 20.0, 120, 160);
-    GskRenderNode* node = gtk_snapshot_free_to_node(snapshot);
-    ASSERT_NE(node, nullptr);
+/// The overlay tiles draw the shadow with cairo, static pages with render nodes: a page must look the same
+TEST_F(PhaseD2ViewLayoutTest, ShadowLooksTheSameFromRenderNodesAndFromCairo) {
+    GskRenderer* cairoRenderer = gsk_cairo_renderer_new();
+    ASSERT_TRUE(gsk_renderer_realize_for_display(cairoRenderer, gtk_widget_get_display(canvas()), nullptr));
+    // Also the renderer the window really uses (the GPU one where the machine has it)
+    GskRenderer* windowRenderer = gtk_native_get_renderer(gtk_widget_get_native(canvas()));
+    ASSERT_NE(windowRenderer, nullptr);
 
-    GskRenderer* renderer = gsk_cairo_renderer_new();
-    ASSERT_TRUE(gsk_renderer_realize_for_display(renderer, gtk_widget_get_display(canvas()), nullptr));
-    graphene_rect_t viewport = GRAPHENE_RECT_INIT(0.f, 0.f, 180.f, 220.f);
-    GdkTexture* texture = gsk_renderer_render_texture(renderer, node, &viewport);
-    ASSERT_NE(texture, nullptr);
+    for (const int scale: {1, 2}) {
+        for (const auto& [pw, ph]: {std::pair{300, 160}, std::pair{7, 40}}) {
+            const int w = (pw + 60) * scale;
+            const int h = (ph + 60) * scale;
+            xoj::util::CairoSurfaceSPtr direct(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h), xoj::util::adopt);
+            cairo_surface_set_device_scale(direct.get(), scale, scale);
+            {
+                xoj::util::CairoSPtr cr(cairo_create(direct.get()), xoj::util::adopt);
+                Shadow::drawShadow(cr.get(), 30, 30, pw, ph, scale);
+            }
+            cairo_surface_flush(direct.get());
 
-    g_object_unref(texture);
-    gsk_renderer_unrealize(renderer);
-    g_object_unref(renderer);
-    gsk_render_node_unref(node);
+            for (GskRenderer* renderer: {cairoRenderer, windowRenderer}) {
+                GtkSnapshot* snapshot = gtk_snapshot_new();
+                gtk_snapshot_scale(snapshot, static_cast<float>(scale), static_cast<float>(scale));
+                Shadow::drawShadowNodes(snapshot, 30.0, 30.0, pw, ph, scale);
+                GskRenderNode* node = gtk_snapshot_free_to_node(snapshot);
+                ASSERT_NE(node, nullptr);
+                const graphene_rect_t viewport =
+                        GRAPHENE_RECT_INIT(0.f, 0.f, static_cast<float>(w), static_cast<float>(h));
+                GdkTexture* texture = gsk_renderer_render_texture(renderer, node, &viewport);
+                ASSERT_NE(texture, nullptr);
+                std::vector<uint8_t> nodes(static_cast<size_t>(w) * static_cast<size_t>(h) * 4U);
+                gdk_texture_download(texture, nodes.data(), static_cast<size_t>(w) * 4U);
+                g_object_unref(texture);
+                gsk_render_node_unref(node);
+
+                const uint8_t* data = cairo_image_surface_get_data(direct.get());
+                const int stride = cairo_image_surface_get_stride(direct.get());
+                int worst = 0;
+                for (int y = 0; y < h; ++y) {
+                    for (int x = 0; x < w * 4; ++x) {
+                        const int a = data[y * stride + x];
+                        const int b =
+                                nodes[static_cast<size_t>(y) * static_cast<size_t>(w) * 4U + static_cast<size_t>(x)];
+                        worst = std::max(worst, std::abs(a - b));
+                    }
+                }
+                EXPECT_LE(worst, 1) << pw << "x" << ph << " @" << scale << " " << G_OBJECT_TYPE_NAME(renderer);
+            }
+        }
+    }
+    gsk_renderer_unrealize(cairoRenderer);
+    g_object_unref(cairoRenderer);
 }
 
 }  // namespace

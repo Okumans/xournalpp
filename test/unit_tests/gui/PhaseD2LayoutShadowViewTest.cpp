@@ -11,10 +11,12 @@
  */
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include <cairo.h>
 #include <gtest/gtest.h>
@@ -38,8 +40,6 @@
 #include "filesystem.h"
 
 namespace {
-
-#include "gui/ShadowCode.c"
 
 std::string makeSolidPngBytes(int w, int h, double r, double g, double b) {
     xoj::util::CairoSurfaceSPtr surf(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h), xoj::util::adopt);
@@ -162,74 +162,77 @@ TEST(PhaseD2LayoutShadowViewTest, LayoutMapperPresentationVsGridPolicies) {
     EXPECT_EQ(mapper.at(GridPosition{0, 0}), std::nullopt);
 }
 
-TEST(PhaseD2LayoutShadowViewTest, ShadowDirectPixelBufferMatchesAlphaCurveWithoutRgbCorruption) {
-    const int sTl = Shadow::getShadowTopLeftSize();
-    const int sBr = Shadow::getShadowBottomRightSize();
-    EXPECT_EQ(sTl, shadowTopLeftSize);
-    EXPECT_EQ(sBr, shadowBottomRightSize);
-
-    constexpr int surfW = 140;
-    constexpr int surfH = 140;
-    constexpr int px = 30;
-    constexpr int py = 30;
-    constexpr int pw = 60;
-    constexpr int ph = 60;
-
-    xoj::util::CairoSurfaceSPtr surf(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, surfW, surfH), xoj::util::adopt);
-    {
-        xoj::util::CairoSPtr cr(cairo_create(surf.get()), xoj::util::adopt);
-        Shadow::drawShadow(cr.get(), px, py, pw, ph);
+/// Alpha (0..255) the shadow layers give at (dx, dy) from the top left corner of a w x h page, at a pixel centre.
+/// Each layer: offset y, blur, spread, opacity, as a CSS box-shadow with square corners (blur = two sigmas).
+double expectedShadowAlpha(double dx, double dy, double w, double h) {
+    if (dx > 0 && dx < w && dy > 0 && dy < h) {
+        return 0.0;  // Outset: nothing under the page
     }
-
-    // Top strip (outside top-left/top-right corner widths): x = px + sTl .. px + pw - 3 - sTl
-    const int topSampleX = px + pw / 2;
-    for (int dy = 0; dy < sTl; ++dy) {
-        const uint32_t expected = static_cast<uint32_t>(shadowTopLeft[dy]) << 24;
-        EXPECT_EQ(readPixel(surf.get(), topSampleX, py - sTl + dy), expected) << "top dy=" << dy;
+    struct Layer {
+        double offsetY, blur, spread, opacity;
+    };
+    const auto covered = [](double p, double from, double to, double blur) {
+        if (blur == 0) {
+            return p > from && p < to ? 1.0 : 0.0;
+        }
+        const double k = std::sqrt(2.0) / blur;  // 1 / (sigma * sqrt(2))
+        return 0.5 * (std::erf((p - from) * k) - std::erf((p - to) * k));
+    };
+    double rest = 1.0;
+    for (const Layer& l: {Layer{0, 0, 1, 0.06}, Layer{1, 3, 0, 0.10}, Layer{2, 10, 0, 0.10}}) {
+        const double a = l.opacity * covered(dx, -l.spread, w + l.spread, l.blur) *
+                         covered(dy, l.offsetY - l.spread, h + l.offsetY + l.spread, l.blur);
+        rest *= 1.0 - a;
     }
+    return 255.0 * (1.0 - rest);
+}
 
-    // Bottom strip
-    const int bottomSampleX = px - 4 + pw / 2;
-    for (int dy = 0; dy < sBr; ++dy) {
-        const uint32_t expected = static_cast<uint32_t>(shadowBottomRight[dy]) << 24;
-        EXPECT_EQ(readPixel(surf.get(), bottomSampleX, py + ph + dy), expected) << "bottom dy=" << dy;
-    }
+constexpr int SHADOW_PAGE_X = 30;
+constexpr int SHADOW_PAGE_Y = 30;
 
-    // Left strip
-    const int leftSampleY = py + ph / 2;
-    for (int dx = 0; dx < sTl; ++dx) {
-        const uint32_t expected = static_cast<uint32_t>(shadowTopLeft[dx]) << 24;
-        EXPECT_EQ(readPixel(surf.get(), px - sTl + dx, leftSampleY), expected) << "left dx=" << dx;
-    }
+xoj::util::CairoSurfaceSPtr paintShadow(int pw, int ph, int scale) {
+    xoj::util::CairoSurfaceSPtr surf(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, (pw + 2 * SHADOW_PAGE_X) * scale,
+                                                                (ph + 2 * SHADOW_PAGE_Y) * scale),
+                                     xoj::util::adopt);
+    cairo_surface_set_device_scale(surf.get(), scale, scale);
+    xoj::util::CairoSPtr cr(cairo_create(surf.get()), xoj::util::adopt);
+    Shadow::drawShadow(cr.get(), SHADOW_PAGE_X, SHADOW_PAGE_Y, pw, ph, scale);
+    cairo_surface_flush(surf.get());
+    return surf;
+}
 
-    // Right strip
-    const int rightSampleY = py - 4 + ph / 2;
-    for (int dx = 0; dx < sBr; ++dx) {
-        const uint32_t expected = static_cast<uint32_t>(shadowBottomRight[dx]) << 24;
-        EXPECT_EQ(readPixel(surf.get(), px + pw + dx, rightSampleY), expected) << "right dx=" << dx;
-    }
+TEST(PhaseD2LayoutShadowViewTest, ShadowMarginsCoverTheLayers) {
+    EXPECT_EQ(Shadow::getShadowTopLeftSize(), 10);      // left: blur 10 (the top needs only 8)
+    EXPECT_EQ(Shadow::getShadowBottomRightSize(), 12);  // bottom: blur 10 + offset 2 (the right needs only 10)
+}
 
-    // Top-left corner (2*sTl x 2*sTl centered at (px, py))
-    for (int u = 0; u < sTl * 2; ++u) {
-        for (int i = 0; i < sTl * 2; ++i) {
-            const uint32_t expected = static_cast<uint32_t>(shadowEdge1[u][i]) << 24;
-            EXPECT_EQ(readPixel(surf.get(), px - sTl + i, py - sTl + u), expected)
-                    << "top-left corner (" << i << "," << u << ")";
+/// Sizes below 30 are smaller than the corner pieces and take the other way of drawing
+TEST(PhaseD2LayoutShadowViewTest, ShadowPixelsMatchTheLayers) {
+    for (const int scale: {1, 2}) {
+        for (const auto& [pw, ph]: {std::pair{300, 80}, std::pair{26, 26}, std::pair{7, 40}, std::pair{40, 3}}) {
+            auto surf = paintShadow(pw, ph, scale);
+            const int tl = Shadow::getShadowTopLeftSize();
+            const int br = Shadow::getShadowBottomRightSize();
+            double worst = 0;
+            for (int y = 0; y < (ph + 2 * SHADOW_PAGE_Y) * scale; ++y) {
+                for (int x = 0; x < (pw + 2 * SHADOW_PAGE_X) * scale; ++x) {
+                    const uint32_t pixel = readPixel(surf.get(), x, y);
+                    const double dx = (x + 0.5) / scale - SHADOW_PAGE_X;
+                    const double dy = (y + 0.5) / scale - SHADOW_PAGE_Y;
+                    if ((dx > 0 && dx < pw && dy > 0 && dy < ph) || dx < -tl || dy < -tl || dx > pw + br ||
+                        dy > ph + br) {
+                        ASSERT_EQ(pixel, 0U) << pw << "x" << ph << " @" << scale << ": " << x << "," << y;
+                        continue;
+                    }
+                    // The shadow colour is rgb(0 0 6): nearly all of a pixel is its alpha
+                    EXPECT_LE(pixel & 0x00ffff00U, 0U);
+                    worst = std::max(worst, std::abs((pixel >> 24) - expectedShadowAlpha(dx, dy, pw, ph)));
+                }
+            }
+            // Images hold 2 samples per pixel: at 1x a pixel is their mean, and what is below 1 level is cut off
+            EXPECT_LE(worst, 1.5) << pw << "x" << ph << " @" << scale;
         }
     }
-
-    // Bottom-right corner (2*sBr x 2*sBr centered at (px + pw + 1, py + ph + 1))
-    for (int u = 0; u < sBr * 2; ++u) {
-        for (int i = 0; i < sBr * 2; ++i) {
-            const uint32_t expected = static_cast<uint32_t>(shadowEdge3[u][i]) << 24;
-            EXPECT_EQ(readPixel(surf.get(), px + pw + 1 - sBr + i, py + ph + 1 - sBr + u), expected)
-                    << "bottom-right corner (" << i << "," << u << ")";
-        }
-    }
-
-    // Pixels far outside shadow bounds remain untouched transparent zero
-    EXPECT_EQ(readPixel(surf.get(), 0, 0), 0U);
-    EXPECT_EQ(readPixel(surf.get(), surfW - 1, surfH - 1), 0U);
 }
 
 TEST(PhaseD2LayoutShadowViewTest, ElementViewZeroAllocDispatchRendersAllElementTypes) {
