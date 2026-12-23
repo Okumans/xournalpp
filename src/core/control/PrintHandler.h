@@ -14,12 +14,15 @@
 #include <cstddef>     // for size_t
 #include <functional>  // for function
 #include <memory>      // for unique_ptr
+#include <vector>      // for vector
 
 #include <gtk/gtk.h>  // for GtkWindow, GtkPrintSettings
 
 #include "filesystem.h"  // for path
 
 class Document;
+class GladeSearchpath;
+class Settings;
 
 namespace PrintHandler {
 class PrintSession {
@@ -29,7 +32,14 @@ public:
     [[nodiscard]] virtual bool isActive() const = 0;
 };
 
-std::unique_ptr<PrintSession> print(Document* doc, size_t currentPage, GtkWindow* parent,
+/**
+ * Shows the print dialog, and prints once the user confirms
+ * @param currentPage 0-based
+ * @param selectedPages The pages chosen when the dialog opens (0-based), in place of those of the saved print settings.
+ *                      May be empty.
+ */
+std::unique_ptr<PrintSession> print(Document* doc, GladeSearchpath* gladeSearchPath, Settings* settings,
+                                    size_t currentPage, const std::vector<size_t>& selectedPages, GtkWindow* parent,
                                     std::function<void()> onFinished = {});
 
 bool savePrintSettingsAtomically(GtkPrintSettings* settings, const fs::path& targetPath);

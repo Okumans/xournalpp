@@ -140,6 +140,9 @@ public:
     void reportFirstPageRendered();
 
     void print();
+    void printSelectedPages();
+    /// The print dialog, as last used or with some of the pages selected
+    void showPrintDialog(const std::vector<size_t>& preselectedPages);
     void exportAsPdf();
     void exportAs();
     void quit(bool allowCancel = true);
