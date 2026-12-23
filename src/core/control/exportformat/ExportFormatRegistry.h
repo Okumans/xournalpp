@@ -15,8 +15,6 @@
 #include <string_view>  // for string_view
 #include <vector>       // for vector
 
-#include "control/jobs/ExportParameters.h"  // for the enum ExportFormat
-
 #include "ExportFormat.h"
 
 namespace xoj::exporting {
@@ -36,8 +34,5 @@ public:
 private:
     std::vector<std::unique_ptr<ExportFormat>> formats;
 };
-
-/// The object of a format that has one already, else nullptr
-const ExportFormat* portedFormat(::ExportFormat format);
 
 }  // namespace xoj::exporting

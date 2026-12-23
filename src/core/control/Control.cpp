@@ -30,7 +30,7 @@
 #include "control/Tool.h"                               // for Tool
 #include "control/ToolHandler.h"                        // for Tool...
 #include "control/actions/ActionDatabase.h"             // for Acti...
-#include "control/exportformat/ExportFormatRegistry.h"  // for portedFormat
+#include "control/exportformat/ExportFormat.h"          // for ExportFormat
 #include "control/jobs/AutosaveJob.h"                   // for Auto...
 #include "control/jobs/BaseExportJob.h"                 // for Base...
 #include "control/jobs/CustomExportJob.h"               // for Cust...
@@ -2748,13 +2748,6 @@ void Control::exportAsPdf() {
                                                 xoj::FileTypes::PDF, std::move(callback));
 }
 
-static const xoj::FileType& getFileType(ExportFormat fmt) {
-    if (const auto* format = xoj::exporting::portedFormat(fmt)) {
-        return format->getFileType();
-    }
-    return xoj::FileTypes::PDF;
-}
-
 void Control::exportAs() { showExportDialog(std::nullopt); }
 
 void Control::exportSelectedPages() { showExportDialog(getSelectedPageIndices()); }
@@ -2768,7 +2761,7 @@ void Control::showExportDialog(std::optional<std::vector<size_t>> preselectedPag
             this->getDocument()->hasPdf(),
             [ctrl = this](std::unique_ptr<ExportParameters> params) {
                 auto suggestedPath = createExportFilePath(ctrl->doc, ctrl->settings);
-                const auto& filetype = getFileType(params->format);
+                const auto& filetype = params->format->getFileType();
 
                 // Now ask the user for a file path
                 xoj::SaveExportDialog::showExportFileDialog(

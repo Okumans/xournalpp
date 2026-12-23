@@ -36,21 +36,4 @@ const ExportFormatRegistry& ExportFormatRegistry::builtin() {
     return registry;
 }
 
-const ExportFormat* portedFormat(::ExportFormat format) {
-    switch (format) {
-        case EXPORT_GRAPHICS_PDF:
-            return ExportFormatRegistry::builtin().find("pdf");
-        case EXPORT_GRAPHICS_PNG:
-            return ExportFormatRegistry::builtin().find("png");
-        case EXPORT_GRAPHICS_SVG:
-            return ExportFormatRegistry::builtin().find("svg");
-        case EXPORT_XOJ:
-            return ExportFormatRegistry::builtin().find("xoj");
-        case EXPORT_XOPP_LEGACY:
-            return ExportFormatRegistry::builtin().find("xopp-legacy");
-        default:
-            return nullptr;
-    }
-}
-
 }  // namespace xoj::exporting
