@@ -35,6 +35,7 @@ protected:
         GtkWidget* content = window->get("mainBreakpointBin");
         gtk_widget_set_margin_end(content, gtk_widget_get_width(GTK_WIDGET(control->getGtkWindow())) - width);
         runMainLoop(500);
+        waitFor([this, width]() { return windowWidth() == width; });
         ASSERT_EQ(windowWidth(), width);
     }
 

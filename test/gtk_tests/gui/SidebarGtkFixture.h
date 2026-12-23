@@ -48,6 +48,15 @@ inline void runMainLoop(int milliseconds = 150) {
     g_source_remove(wakeUp);
 }
 
+/// Runs the main loop until the condition holds, for a few seconds at most. Returns whether it does.
+inline bool waitFor(const std::function<bool()>& condition) {
+    const gint64 limit = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    while (!condition() && g_get_monotonic_time() < limit) {
+        runMainLoop(20);
+    }
+    return condition();
+}
+
 inline GtkWidget* findWidget(GtkWidget* root, const std::function<bool(GtkWidget*)>& matches) {
     if (matches(root)) {
         return root;
@@ -137,6 +146,8 @@ protected:
         control->setShowSidebar(true);
         control->getScheduler()->start();
         runMainLoop();
+        // On a busy machine the window can take longer to get its size
+        ASSERT_TRUE(waitFor([this]() { return gtk_widget_get_width(window->get("splitView")) > 0; }));
     }
 
     void TearDown() override {
