@@ -13,6 +13,8 @@
 
 #include <string>  // for string
 
+#include "undo/UndoRedoHandler.h"  // for UndoRedoHandler
+
 #include "Job.h"  // for Job, JobType
 
 class Control;
@@ -33,4 +35,6 @@ public:
 private:
     Control* control = nullptr;
     std::string error;
+    /// The state of the document that run() wrote, or tried to
+    UndoRedoHandler::StateId writtenState = 0;
 };

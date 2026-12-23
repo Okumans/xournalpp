@@ -1,6 +1,7 @@
 #include "Control.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>     // for size_t
 #include <cstring>     // for max
 #include <exception>   // for exce...
@@ -471,6 +472,18 @@ void Control::finishEmergencySaveRestore(const fs::path& file, bool loaded) {
 
     // Todo Make sure the document is changed + ask for saving
     this->undoRedo->addUndoAction(std::make_unique<EmergencySaveRestore>());
+
+    // The file stays until the document is saved or discarded: before that, a power cut would lose it
+    this->restoredEmergencyFile = file;
+    this->restoredEmergencyDiscarded = false;
+}
+
+void Control::removeRestoredEmergencyFile() {
+    if (!this->restoredEmergencyFile) {
+        return;
+    }
+    const fs::path file = std::move(*this->restoredEmergencyFile);
+    this->restoredEmergencyFile.reset();
 
     std::error_code error;
     if (!fs::remove(file, error) && error) {
@@ -2101,6 +2114,42 @@ static auto formatErrorMessages(const std::vector<std::string>& errorMessages) -
     return result;
 }
 
+/**
+ * Copies an emergency save which did not load cleanly, with the images stored next to it, under a name of its own.
+ * The name comes from the time the file was written, so that offering it again does not copy it again.
+ * @return A sentence (Pango markup) for the error message, saying where the copy is
+ */
+static auto keepEmergencySaveCopy(const fs::path& file) -> std::string {
+    std::error_code ec;
+    const auto written = fs::last_write_time(file, ec);
+    const auto age = std::chrono::duration_cast<std::chrono::seconds>(fs::file_time_type::clock::now() - written);
+    GDateTime* now = g_date_time_new_now_local();
+    GDateTime* then = g_date_time_add_seconds(now, ec ? 0.0 : -static_cast<double>(age.count()));
+    auto stamp = xoj::util::OwnedCString::assumeOwnership(g_date_time_format(then, "%Y-%m-%d_%H-%M-%S"));
+    g_date_time_unref(then);
+    g_date_time_unref(now);
+
+    const fs::path copy = file.parent_path() / (std::string("emergencysave-") + stamp.get() + ".xopp");
+    ec.clear();
+    if (!fs::exists(copy, ec)) {
+        const std::u8string prefix = file.filename().u8string() + u8".";
+        for (const auto& entry: fs::directory_iterator(file.parent_path(), ec)) {
+            if (const auto name = entry.path().filename().u8string(); name.starts_with(prefix)) {
+                std::error_code copyError;
+                fs::copy_file(entry.path(), (fs::path(copy) += u8".") += name.substr(prefix.size()), copyError);
+            }
+        }
+        fs::copy_file(file, copy, ec);
+    }
+    if (ec) {
+        g_warning("Could not copy the recovery file: %s", ec.message().c_str());
+        return FS(_F("Could not keep a copy of the recovery file. Copy it yourself before saving: {1}") %
+                  StringUtils::markup_escape(std::string(char_cast(file.u8string()))));
+    }
+    return FS(_F("A copy of the recovery file has been kept: {1}") %
+              StringUtils::markup_escape(std::string(char_cast(copy.u8string()))));
+}
+
 void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<void(bool)> callback) {
     std::unique_ptr<Document> doc{};
     std::optional<MissingPdfData> missingPdf{};
@@ -2121,6 +2170,9 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
         std::string msg = FS(_F("Error opening file \"{1}\".\n\n"
                                 "<tt>{2}</tt>\n<b>{3}</b>") %
                              filepath.u8string() % formatErrorMessages(errorMessages) % e.what());
+        if (filepath == Util::getConfigFile("emergencysave.xopp")) {
+            msg += "\n\n" + keepEmergencySaveCopy(filepath);
+        }
         XojMsgBox::showMarkupMessageToUser(this->getGtkWindow(), msg, "", GTK_MESSAGE_ERROR);
         callback(false);
         return;
@@ -2137,6 +2189,9 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
                           "correctly.\n\n"
                           "Error messages:\n<tt>{1}</tt>") %
                        formatErrorMessages(errorMessages));
+            if (filepath == Util::getConfigFile("emergencysave.xopp")) {
+                msg += "\n\n" + keepEmergencySaveCopy(filepath);
+            }
             XojMsgBox::showMarkupMessageToUser(ctrl->getGtkWindow(), msg, "", GTK_MESSAGE_WARNING);
         }
 
@@ -2806,12 +2861,24 @@ void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
     }
 }
 
-void Control::resetSavedStatus() {
+auto Control::shouldReportAutosaveFailure(UndoRedoHandler::StateId state) -> bool {
+    if (this->reportedAutosaveFailure == state) {
+        return false;
+    }
+    this->reportedAutosaveFailure = state;
+    return true;
+}
+
+void Control::resetSavedStatus(UndoRedoHandler::StateId savedState) {
     this->doc->lock_shared();
     auto filepath = this->doc->getFilepath();
     this->doc->unlock_shared();
 
-    this->undoRedo->documentSaved();
+    this->undoRedo->documentSaved(savedState);
+    if (std::error_code ec; this->restoredEmergencyFile && fs::equivalent(filepath, *this->restoredEmergencyFile, ec)) {
+        this->restoredEmergencyFile.reset();  // Saved over the emergency save: that is the user's file now
+    }
+    removeRestoredEmergencyFile();
     RecentManager::addRecentFileFilename(filepath);
     this->updateWindowTitle();
 }
@@ -2860,6 +2927,8 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
 
     resetGeometryTool();
 
+    this->restoredEmergencyDiscarded = false;
+
     bool safeToClose = forceClose || !undoRedo->isChanged();
     if (!safeToClose) {
         fs::path path = doc->getFilepath();
@@ -2875,18 +2944,29 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
         }
         XojMsgBox::askQuestion(
                 getGtkWindow(), message, std::string(), std::move(buttons),
-                [ctrl = this, saveAs, allowDestroy, callback = std::move(callback)](int response) {
-                    auto execAfter = [allowDestroy, ctrl, cb = std::move(callback)](bool saved) {
+                [ctrl = this, saveAs, allowDestroy, allowCancel, callback = std::move(callback)](int response) {
+                    auto execAfter = [allowDestroy, ctrl, cb = callback](bool saved) {
                         if (saved && allowDestroy) {
                             ctrl->closeDocument();
                         }
                         cb(saved);
                     };
                     if (response == SAVE) {
-                        ctrl->saveImpl(saveAs, std::move(execAfter));
+                        ctrl->saveImpl(saveAs, [ctrl, allowDestroy, allowCancel, cb = callback,
+                                                execAfter = std::move(execAfter)](bool saved) {
+                            // The canvas is not blocked while the file is written: finish what was started meanwhile
+                            ctrl->clearSelectionEndText();
+                            if (saved && ctrl->undoRedo->isChanged()) {
+                                // Closing now would lose what was drawn or undone meanwhile, so ask again
+                                ctrl->close(cb, allowDestroy, allowCancel);
+                                return;
+                            }
+                            execAfter(saved);
+                        });
                         return;
                     }
                     bool safeToClose = response == DISCARD;
+                    ctrl->restoredEmergencyDiscarded = safeToClose;
                     execAfter(safeToClose);
                 },
                 SAVE);
@@ -2900,6 +2980,12 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
 
 void Control::closeDocument() {
     cancelPrintSession();
+
+    if (this->restoredEmergencyDiscarded) {
+        removeRestoredEmergencyFile();
+    }
+    this->restoredEmergencyFile.reset();
+    this->restoredEmergencyDiscarded = false;
 
     this->undoRedo->clearContents();
 

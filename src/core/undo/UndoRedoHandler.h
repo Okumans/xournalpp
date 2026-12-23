@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <atomic>      // for atomic
 #include <cstdint>     // for uint64_t
 #include <functional>  // for function
 #include <string>      // for string
@@ -55,15 +56,29 @@ public:
     /// Hook run synchronously after addUndoAction(), undo(), and redo() for derived state updates (e.g. bound arrows).
     void setPostActionHook(PostActionHook hook);
 
+    /// Names a state of the document, as far as the undo history can tell them apart. No two states share one.
+    using StateId = uint64_t;
+    /**
+     * The state the document is in now. May be called from any thread; a thread writing the document calls it while it
+     * holds the document lock, and passes it to documentSaved() or documentAutosaved() once the file is written.
+     */
+    StateId captureState() const;
+
     bool isChanged();
     bool isChangedAutosave();
-    void documentAutosaved();
-    void documentSaved();
+    /// `state` is the one that was written, which need not be the current one any more
+    void documentAutosaved(StateId state);
+    void documentSaved(StateId state);
 
 private:
     void clearRedo();
     void printContents();
     uint64_t currentUndoActionId() const;
+    /// Makes the current state the one captureState() returns
+    void publishState();
+    /// While an action is undone or redone, the document may be in neither state: captureState() then returns an id
+    /// that no other state has, so that what is written in between never counts as saved
+    void publishTransition();
 
 private:
     /// A circular buffer, with an extra head indicating undone operations
@@ -95,6 +110,9 @@ private:
     uint64_t nextActionId = 1;
     uint64_t savedUndoId = 0;
     uint64_t autosavedUndoId = 0;
+    /// The state with nothing to undo: the document as it was cleared, or after the last action that was dropped
+    uint64_t bottomUndoId = 0;
+    std::atomic<StateId> publishedState = 0;
 
     std::vector<UndoRedoListener*> listener;
     PostActionHook postActionHook;

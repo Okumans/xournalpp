@@ -154,10 +154,10 @@ public:
      */
     void saveAs(std::function<void(bool)> callback = [](bool) {});
 
-    /**
-     * Marks the current document as saved if it is currently marked as unsaved.
-     */
-    void resetSavedStatus();
+    /// The document was written to its file, as it was in `savedState`
+    void resetSavedStatus(UndoRedoHandler::StateId savedState);
+    /// Whether to tell the user that autosaving `state` failed: once per state, as autosave keeps trying
+    bool shouldReportAutosaveFailure(UndoRedoHandler::StateId state);
 
     /**
      * Close the current document, prompting to save unsaved changes.
@@ -496,6 +496,8 @@ private:
      * "Closes" the document, preparing the editor for a new document.
      */
     void closeDocument();
+    /// The document restored from the emergency save is on disk elsewhere, or was discarded
+    void removeRestoredEmergencyFile();
 
     /**
      * Forcibly replaces the opened document.
@@ -599,6 +601,12 @@ private:
      */
     guint autosaveTimeout = 0;
     fs::path lastAutosaveFilename;
+    std::optional<UndoRedoHandler::StateId> reportedAutosaveFailure;
+
+    /// The emergency save the current document was restored from, as long as it is not saved: the only copy on disk
+    std::optional<fs::path> restoredEmergencyFile;
+    /// The user chose to close the document without saving it
+    bool restoredEmergencyDiscarded = false;
 
     XournalScheduler* scheduler;
 
