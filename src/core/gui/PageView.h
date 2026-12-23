@@ -46,7 +46,6 @@
 class EraseHandler;
 class ImageSizeSelection;
 class InputHandler;
-class LaserPointerHandler;
 class Layer;
 class SearchControl;
 class Selector;
@@ -54,8 +53,10 @@ class Settings;
 class Text;
 class TextEditor;
 class LinkHandler;
-class VerticalToolHandler;
 class XournalView;
+namespace xoj::canvastool {
+class CanvasTool;
+}
 class Element;
 class PositionInputData;
 class Range;
@@ -257,7 +258,8 @@ public:  // verbs for xoj::interaction::ElementInteraction::activate
      */
     bool paintPage(cairo_t* cr, GdkRectangle* rect);
 
-    void deleteLaserPointerHandler();
+    /// Drops a gesture which is done with what it showed (a laser pointer whose strokes have faded)
+    void dropGesture(const InputHandler* gesture);
 
     void setGridCoordinates(xoj::util::Point<int> pos);
     xoj::util::Point<int> getGridCoordinates() const;
@@ -300,6 +302,11 @@ private:
      */
     void showPdfToolbox(const PositionInputData& pos);
 
+    /// Starts a gesture of the tool's factory. @return false if the tool has none
+    bool startToolGesture(const xoj::canvastool::CanvasTool& tool, const PositionInputData& pos);
+    /// The input sequence of the current gesture is over: drop it, keep it or set it aside, as it says
+    void settleGesture();
+
     void deleteView(xoj::view::OverlayView* v);
 
 private:
@@ -310,7 +317,12 @@ private:
     std::unique_ptr<StraightLineConstraintState> straightLineConstraint;
     std::unique_ptr<ShapeRecognizer> shapeRecognizer;
     Layer* shapeRecognizerLayer = nullptr;
+    /// The gesture which takes the input
     std::unique_ptr<InputHandler> inputHandler;
+    /// CanvasTool::gestureFamily() of the tool which started it, if a tool's factory did
+    const void* gestureFamily = nullptr;
+    /// Finished gestures which are still visible, by their family. Before overlayViews: their views are destroyed first
+    std::vector<std::pair<const void*, std::unique_ptr<InputHandler>>> lingeringGestures;
 
     std::vector<std::unique_ptr<xoj::view::OverlayView>> overlayViews;
 
@@ -328,8 +340,6 @@ private:
      * For image insertion with size (selects the size)
      */
     std::unique_ptr<ImageSizeSelection> imageSizeSelection;
-
-    std::unique_ptr<LaserPointerHandler> laserPointer;
 
     /**
      * For keeping old text changes to undo!
@@ -370,11 +380,6 @@ private:
     bool startEditingOnButtonRelease = false;
     bool inLatex = false;
     bool inLatexDoubleClick = false;
-
-    /**
-     * Vertical Space
-     */
-    std::unique_ptr<VerticalToolHandler> verticalSpace;
 
     /**
      * Search handling

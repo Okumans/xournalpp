@@ -3,6 +3,8 @@
 #include <string>  // for string
 
 #include "control/stylebar/ToolStyle.h"
+#include "control/tools/LaserPointerHandler.h"
+#include "control/tools/VerticalToolHandler.h"
 
 namespace xoj::canvastool {
 
@@ -70,6 +72,14 @@ public:
     bool isFreehand(DrawingType) const override { return true; }
     bool pointerFollowsButton() const override { return true; }
     std::optional<StrokeTool> strokeTool() const override { return kind; }
+    std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
+        return std::make_unique<LaserPointerHandler>(&c.view, &c.control, c.page);
+    }
+    /// One trail per page: either laser continues the other's
+    const void* gestureFamily() const override {
+        static constexpr char LASER_FAMILY = 0;
+        return &LASER_FAMILY;
+    }
 
 private:
     StrokeTool::Value kind;
@@ -87,6 +97,9 @@ class VerticalSpaceTool: public BuiltinTool {
 public:
     VerticalSpaceTool(): BuiltinTool(TOOL_VERTICAL_SPACE, CRSR_SB_V_DOUBLE_ARROW) {}
     bool pointerFollowsButton() const override { return true; }
+    std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
+        return std::make_unique<VerticalToolHandler>(&c.control, c.page);
+    }
 };
 
 class SmartSelectTool: public BuiltinTool {

@@ -25,9 +25,8 @@ public:
 };
 
 LaserPointerHandler::LaserPointerHandler(XojPageView* pageView, Control* control, const PageRef& page):
+        InputHandler(control, page),
         viewPool(std::make_shared<xoj::util::DispatchPool<xoj::view::LaserPointerView>>()),
-        ctrl(control),
-        page(page),
         pageView(pageView),
         fadeoutStartDelay(control->getSettings()->getLaserPointerFadeOutTime()),
         hasFinishedStrokes(false) {}
@@ -43,7 +42,7 @@ std::unique_ptr<xoj::view::OverlayView> LaserPointerHandler::createView(xoj::vie
 }
 
 void LaserPointerHandler::onButtonPressEvent(const PositionInputData& pos, double zoom) {
-    this->strokehandler = std::make_unique<TemporaryStrokeHandler>(ctrl, page);
+    this->strokehandler = std::make_unique<TemporaryStrokeHandler>(control, page);
     this->strokehandler->onButtonPressEvent(pos, zoom);
     this->viewPool->dispatch(xoj::view::LaserPointerView::START_NEW_STROKE_REQUEST, strokehandler.get());
 
@@ -79,7 +78,6 @@ void LaserPointerHandler::onSequenceCancelEvent() {
                 g_timeout_add(this->fadeoutStartDelay, xoj::util::wrap_for_once_v<triggerFadeoutCallback>, this);
     } else {
         this->viewPool->dispatchAndClear(xoj::view::LaserPointerView::FINALIZATION_REQUEST);
-        this->pageView->deleteLaserPointerHandler();  // WARNING: deletes *this
     }
 }
 
@@ -93,7 +91,7 @@ gboolean LaserPointerHandler::fadeoutCallback(LaserPointerHandler* self) {
         self->fadeoutAlpha = 0;
         self->viewPool->dispatchAndClear(xoj::view::LaserPointerView::FINALIZATION_REQUEST);
         self->fadeoutTimer.consume();
-        self->pageView->deleteLaserPointerHandler();  // WARNING: deletes *self
+        self->pageView->dropGesture(self);  // WARNING: deletes *self
         return G_SOURCE_REMOVE;
     }
     self->fadeoutAlpha -= FADEOUT_ALPHA_STEP;

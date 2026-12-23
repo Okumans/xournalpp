@@ -51,18 +51,20 @@ struct PageViewTestPeer {
     static std::string gesture(XojPageView* v, Control* control) {
         std::string out;
         auto add = [&out](const std::string& name) { out += (out.empty() ? "" : "+") + name; };
-        if (auto* h = v->inputHandler.get()) {
-            add(dynamic_cast<ShapeToolHandler*>(h)        ? "shape" :
-                dynamic_cast<SplineHandler*>(h)           ? "spline" :
-                dynamic_cast<CoordinateSystemHandler*>(h) ? "coordinates" :
-                dynamic_cast<StrokeHandler*>(h)           ? "stroke" :
-                                                            typeid(*h).name());
+        auto handler = [](InputHandler* h) -> std::string {
+            return dynamic_cast<ShapeToolHandler*>(h)        ? "shape" :
+                   dynamic_cast<SplineHandler*>(h)           ? "spline" :
+                   dynamic_cast<CoordinateSystemHandler*>(h) ? "coordinates" :
+                   dynamic_cast<StrokeHandler*>(h)           ? "stroke" :
+                   dynamic_cast<LaserPointerHandler*>(h)     ? "laser" :
+                   dynamic_cast<VerticalToolHandler*>(h)     ? "vspace" :
+                                                               typeid(*h).name();
+        };
+        if (v->inputHandler) {
+            add(handler(v->inputHandler.get()));
         }
-        if (v->laserPointer) {
-            add("laser");
-        }
-        if (v->verticalSpace) {
-            add("vspace");
+        for (const auto& [family, gesture]: v->lingeringGestures) {
+            add(handler(gesture.get()));
         }
         if (v->selector) {
             add(std::string(dynamic_cast<LassoSelector*>(v->selector.get()) ? "lasso" : "rect") +

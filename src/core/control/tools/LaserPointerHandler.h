@@ -14,9 +14,10 @@
 #include <cstdint>
 #include <memory>  // for unique_ptr
 
-#include "model/OverlayBase.h"
 #include "model/PageRef.h"  // for PageRef
 #include "util/raii/GSourceURef.h"
+
+#include "InputHandler.h"  // for InputHandler
 
 class Control;
 class PositionInputData;
@@ -35,17 +36,23 @@ class Repaintable;
 class LaserPointerView;
 };  // namespace xoj::view
 
-class LaserPointerHandler: public OverlayBase {
+class LaserPointerHandler: public InputHandler {
 public:
     LaserPointerHandler(XojPageView* pageView, Control* control, const PageRef& page);
     ~LaserPointerHandler() override;
 
-    void onSequenceCancelEvent();
-    bool onMotionNotifyEvent(const PositionInputData& pos, double zoom);
-    void onButtonReleaseEvent(const PositionInputData& pos, double zoom);
-    void onButtonPressEvent(const PositionInputData& pos, double zoom);
+    void onSequenceCancelEvent() override;
+    bool onMotionNotifyEvent(const PositionInputData& pos, double zoom) override;
+    void onButtonReleaseEvent(const PositionInputData& pos, double zoom) override;
+    void onButtonPressEvent(const PositionInputData& pos, double zoom) override;
+    void onButtonDoublePressEvent(const PositionInputData&, double) override {}
+    bool onKeyPressEvent(const KeyEvent&) override { return false; }
+    bool onKeyReleaseEvent(const KeyEvent&) override { return false; }
 
-    auto createView(xoj::view::Repaintable* parent) const -> std::unique_ptr<xoj::view::OverlayView>;
+    std::unique_ptr<xoj::view::OverlayView> createView(xoj::view::Repaintable* parent) const override;
+
+    /// Once a stroke is finished, it stays until it has faded
+    Persistence persistence() const override { return hasFinishedStrokes ? Persistence::LINGERING : Persistence::NONE; }
 
     inline auto getViewPool() const -> std::shared_ptr<xoj::util::DispatchPool<xoj::view::LaserPointerView>> {
         return viewPool;
@@ -59,9 +66,6 @@ private:
     std::unique_ptr<TemporaryStrokeHandler> strokehandler;
     std::shared_ptr<xoj::util::DispatchPool<xoj::view::LaserPointerView>> viewPool;
 
-    // Used only to pass on to (Temporary)StrokeHandler
-    Control* ctrl;
-    PageRef page;
     XojPageView* pageView;
 
     xoj::util::GSourceURef fadeoutTimer;

@@ -87,6 +87,23 @@ public:
 
     virtual std::unique_ptr<xoj::view::OverlayView> createView(xoj::view::Repaintable* parent) const = 0;
 
+    /// What becomes of a gesture once its input sequence is over (released or cancelled)
+    enum class Persistence {
+        NONE,      ///< it is dropped
+        EDITING,   ///< it goes on and takes the next input (spline)
+        LINGERING  ///< it is finished but still visible: the next press of its tool uses it again (laser pointer)
+    };
+    virtual Persistence persistence() const { return Persistence::NONE; }
+
+    /// The tool changes while the gesture is running: end it, keeping what a user would expect to keep
+    virtual void interrupt() { onSequenceCancelEvent(); }
+
+    /**
+     * The page view goes away while the gesture is running
+     * @return true if the gesture took back its changes and is to be dropped now
+     */
+    virtual bool abandon() { return false; }
+
     Stroke* getStroke() const;
 
 protected:

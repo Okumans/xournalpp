@@ -12,12 +12,18 @@
 
 #pragma once
 
+#include <memory>    // for unique_ptr
 #include <optional>  // for optional
 #include <string>    // for string
 
 #include "control/ToolEnums.h"  // for ToolSpec, DrawingType
 #include "gui/CursorIds.h"      // for AVAILABLECURSORS
+#include "model/PageRef.h"      // for PageRef
 #include "model/Stroke.h"       // for StrokeTool
+
+class Control;
+class InputHandler;
+class XojPageView;
 
 namespace xoj::stylebar {
 class ToolStyle;
@@ -41,6 +47,13 @@ struct CursorState {
     bool overSmartSelectText = false;
     bool overLink = false;
     bool hidden = false;  ///< while typing
+};
+
+/// Where a gesture runs
+struct GestureContext {
+    XojPageView& view;
+    Control& control;
+    PageRef page;
 };
 
 class CanvasTool {
@@ -81,6 +94,14 @@ public:
     virtual std::optional<StrokeTool> strokeTool() const { return std::nullopt; }
     /// Its strokes are tied to a running audio recording
     virtual bool recordsAudio() const { return false; }
+
+    /**
+     * The handler of one gesture, started by a press on a page; the page view gives it the events of the input
+     * sequence. nullptr: the page view handles the tool's presses itself.
+     */
+    virtual std::unique_ptr<InputHandler> createGesture(const GestureContext&) const;
+    /// Tools of one family take over each other's lingering gesture
+    virtual const void* gestureFamily() const { return this; }
 
 private:
     const std::string identifier;
