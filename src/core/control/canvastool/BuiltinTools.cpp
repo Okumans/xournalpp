@@ -200,7 +200,9 @@ public:
     /// Alt draws from the centre
     bool altPicksColor(DrawingType) const override { return false; }
     std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
-        return std::make_unique<ShapeToolHandler>(&c.control, c.page);
+        auto gesture = std::make_unique<ShapeToolHandler>(&c.control, c.page);
+        gesture->setInitialHoverTarget(c.view.getBindTargetAtPress());
+        return gesture;
     }
     HoverFeedback hoverFeedback(const ToolHandler& tools) const override {
         const bool linear = !isClosedKind(getShapeToolKindSpec(tools.getShapeKind()).shape);

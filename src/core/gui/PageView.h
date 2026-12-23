@@ -136,6 +136,8 @@ public:
     /// What the stroke gestures of this page share: the line constraint (Shift) and the shape recognizer
     StraightLineConstraintState& getStraightLineConstraint();
     ShapeRecognizer& getShapeRecognizer();
+    /// The shape which was marked for binding when the running press came
+    std::optional<ShapeId> getBindTargetAtPress() const { return bindTargetAtPress; }
 
     bool searchTextOnPage(const std::string& text, size_t index, size_t* occurrences, XojPdfRectangle* matchRect);
 
@@ -315,6 +317,7 @@ private:
     Settings* settings = nullptr;
     std::unique_ptr<StraightLineConstraintState> straightLineConstraint;
     std::unique_ptr<ShapeRecognizer> shapeRecognizer;
+    std::optional<ShapeId> bindTargetAtPress;
     Layer* shapeRecognizerLayer = nullptr;
     /// The gesture which takes the input
     std::unique_ptr<InputHandler> inputHandler;

@@ -602,6 +602,34 @@ TEST_F(DrawingInteractionTest, shapeToolSameTargetTwiceBindsOnce) {
     EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
 }
 
+TEST_F(DrawingInteractionTest, aPressJustBeyondAMarkedShapeStillBindsToIt) {
+    ShapeStyle style;
+    style.width = 2.0;
+    auto boxOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
+    const Shape* box = boxOwned.get();
+    page->getSelectedLayer()->addElement(std::move(boxOwned));
+
+    auto* pageView = window->getXournal()->getViewFor(0);
+    control->selectTool(TOOL_SHAPE);
+    control->getToolHandler()->setShapeKind(ShapeToolKind::Arrow);
+
+    // The right edge is at x=130: x=150 is beyond BIND_SNAP_PX of it, but within BIND_HYSTERESIS_PX
+    auto startTargetOfAnArrowFrom150 = [&] {
+        pageView->onButtonPressEvent(pos(150, 100));
+        pageView->onMotionNotifyEvent(pos(250, 100));
+        pageView->onButtonReleaseEvent(pos(250, 100));
+        const Element* last = *page->getSelectedLayer()->getElementsView().rbegin();
+        const auto* arrow = dynamic_cast<const Shape*>(last);
+        return arrow && arrow != box ? arrow->getBinding(ShapeEnd::Start).target : ShapeId(-1);
+    };
+
+    EXPECT_EQ(startTargetOfAnArrowFrom150(), 0U) << "no shape was marked";
+
+    pageView->updateHover(pos(128, 100));
+    ASSERT_TRUE(pageView->getHoverBindHighlight().has_value());
+    EXPECT_EQ(startTargetOfAnArrowFrom150(), box->getId()) << "the marked shape";
+}
+
 TEST_F(DrawingInteractionTest, linearShapeToolHoverShowsPerimeterBindHighlight) {
     ShapeStyle style;
     style.width = 2.0;

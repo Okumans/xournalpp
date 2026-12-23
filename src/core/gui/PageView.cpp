@@ -654,6 +654,7 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
         return false;
     }
     currentSequenceDeviceId = pos.deviceId;
+    this->bindTargetAtPress = this->hoverBindTargetId;  // clearHover() forgets it
     clearHover();
     this->xournal->getControl()->getWindow()->getPdfToolbox()->hide();
 
