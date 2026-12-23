@@ -118,13 +118,16 @@ private:
 /// Moves the regular file `from` over `to`. On failure, returns false with both left as they were.
 [[nodiscard]] bool safeRenameFile(fs::path const& from, fs::path const& to);
 
+/// Makes sure that the content of a file (or the entries of a folder) is on the disk. False if it cannot be stored.
+[[nodiscard]] bool syncToDisk(fs::path const& path);
+
 /**
- * Puts the freshly written file `replacement` in place of `target`. A previous `target` is first set aside as `backup`
- * (none if empty), which is deleted only once the replacement is in place.
+ * Puts the freshly written file `replacement` in place of `target`, in one rename: at every moment `target` holds its
+ * previous or its new content. A symbolic link stays one, and the permissions of the previous file stay.
+ * Meanwhile the previous content is also kept as `backup` (none if empty), which is deleted in the end.
  *
- * @return An empty string on success, else an error message for the user. After a failure the previous file is at
- *         `target` and `replacement` is deleted; should putting it back fail too, both `backup` and `replacement` are
- *         kept, and the message names them.
+ * @return An empty string on success, else an error message for the user. After a failure `target` is unchanged and
+ *         `replacement` is deleted.
  * @param rename How to move a file. Only tests pass another one.
  */
 [[nodiscard]] std::string replaceFile(

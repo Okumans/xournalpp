@@ -1255,15 +1255,3 @@ TEST(PdfOperations, ReplacingAFileThatFailsKeepsThePreviousOne) {
     EXPECT_NE(Util::replaceFile(r.fresh, r.target, r.backup), "");
     EXPECT_EQ(readOrEmpty(r.target), "old");
 }
-
-TEST(PdfOperations, ReplacingAFileThatCannotBePutBackKeepsBothVersions) {
-    Replacement r;
-    auto failing = [&](const fs::path& from, const fs::path& to) {
-        return from == r.target && Util::safeRenameFile(from, to);
-    };
-    const auto error = Util::replaceFile(r.fresh, r.target, r.backup, failing);
-    EXPECT_NE(error.find(r.backup.string()), std::string::npos) << error;
-    EXPECT_NE(error.find(r.fresh.string()), std::string::npos) << error;
-    EXPECT_EQ(readOrEmpty(r.backup), "old");
-    EXPECT_EQ(readOrEmpty(r.fresh), "new");
-}
