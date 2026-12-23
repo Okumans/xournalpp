@@ -1305,10 +1305,25 @@ def scenario(name: str, group: str = "core") -> Callable[[ScenarioFn], ScenarioF
     return deco
 
 
+def keep_attempt(art: Path, safe: str) -> None:
+    """Move the work folder and screenshots of an earlier attempt of this run to attempt-<n>/, so that a retry starts
+    clean and the evidence of the failure stays."""
+    old = [kind for kind in ("work", "shots") if (art / kind / safe).exists()]
+    if not old:
+        return
+    n = 1
+    while any((art / f"attempt-{n}" / kind / safe).exists() for kind in ("work", "shots")):
+        n += 1
+    for kind in old:
+        dest = art / f"attempt-{n}" / kind
+        dest.mkdir(parents=True, exist_ok=True)
+        (art / kind / safe).rename(dest / safe)
+
+
 def run_scenario(sess: Session, name: str, group: str, fn: ScenarioFn, art: Path) -> Result:
     safe = name.replace("/", "_")
     # a retry must not find the documents and settings of the failed attempt
-    shutil.rmtree(art / "work" / safe, ignore_errors=True)
+    keep_attempt(art, safe)
     t = T(sess, name, group, art / "shots" / safe, art / "work" / safe)
     t.res.t_start = time.monotonic() - sess.t_start
     t0 = time.monotonic()
