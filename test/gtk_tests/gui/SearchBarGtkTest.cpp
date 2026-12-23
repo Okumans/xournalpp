@@ -145,4 +145,18 @@ TEST_F(SearchBarGtkTest, EnterRightAfterTypingSearchesTheNewText) {
     EXPECT_EQ(state(), "Text found once on page 2");
 }
 
+TEST_F(SearchBarGtkTest, ClearingTheTextAfterReopeningClearsTheOldResult) {
+    type("apple");
+    letSearchCatchUp();
+    ASSERT_EQ(state(), "Text not found");
+    ASSERT_TRUE(gtk_widget_has_css_class(entry, "error"));
+    control->getSearchBar()->showSearchBar(false);
+    control->getSearchBar()->showSearchBar(true);
+
+    type("");
+    letSearchCatchUp();
+    EXPECT_EQ(state(), "");
+    EXPECT_FALSE(gtk_widget_has_css_class(entry, "error"));
+}
+
 }  // namespace

@@ -195,7 +195,7 @@ void SearchBar::showSearchBar(bool show) {
         this->indexInPage = 0;
     } else {
         searchActive = false;
-        searchedText.clear();  // the highlights go: the next Enter searches the text again
+        searchedText.reset();  // the highlights go: the next Enter searches the text again
         gtk_widget_set_visible(searchBar, false);
         win->getXournal()->requestFocus();
         const size_t pageCount = control->getDocument()->getPageCount();

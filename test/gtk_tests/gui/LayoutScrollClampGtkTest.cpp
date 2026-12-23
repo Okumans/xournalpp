@@ -27,6 +27,7 @@
 #include "gui/MainWindow.h"
 #include "gui/XournalView.h"
 #include "gui/scroll/ScrollHandling.h"
+#include "model/Document.h"
 
 #include "filesystem.h"
 
@@ -108,6 +109,48 @@ TEST_F(LayoutScrollClampGtkTest, scrollPositionIsClampedWhenTheInsetGoes) {
     layout->setLeftInset(0);
     EXPECT_LE(gtk_adjustment_get_value(hadj),
               std::max(0.0, gtk_adjustment_get_upper(hadj) - gtk_adjustment_get_page_size(hadj)));
+}
+
+/// "Add a page when scrolling to the end" is about the user scrolling. A layout that shrinks under a view at its end
+/// moves the scroll position too, but must not add a page.
+TEST_F(LayoutScrollClampGtkTest, aShrinkingLayoutAddsNoPage) {
+    Settings* settings = control->getSettings();
+    XournalView* xournal = window->getXournal();
+    GtkAdjustment* vadj = xournal->getScrollHandling()->getVertical();
+    const int height = gtk_widget_get_height(xournal->getWidget());
+    ASSERT_GT(height, 0);
+    settings->setAddVerticalSpace(true);
+    settings->setAddVerticalSpaceAmountAbove(height);
+    settings->setAddVerticalSpaceAmountBelow(height);
+    xournal->layoutPages();
+    const double maximum = gtk_adjustment_get_upper(vadj) - gtk_adjustment_get_page_size(vadj);
+    xournal->getLayout()->scrollAbs(0, maximum);
+    ASSERT_DOUBLE_EQ(gtk_adjustment_get_value(vadj), maximum);
+    ASSERT_EQ(control->getDocument()->getPageCount(), 1U);
+    settings->setEmptyLastPageAppend(EmptyLastPageAppendType::OnScrollToEndOfLastPage);
+
+    settings->setAddVerticalSpace(false);
+    xournal->layoutPages();
+    EXPECT_LT(gtk_adjustment_get_value(vadj), maximum);
+    EXPECT_EQ(control->getDocument()->getPageCount(), 1U);
+}
+
+/// The same while a page is being deleted, where adding one would also happen in the middle of the deletion.
+TEST_F(LayoutScrollClampGtkTest, deletingTheLastPageAddsNoPage) {
+    XournalView* xournal = window->getXournal();
+    GtkAdjustment* vadj = xournal->getScrollHandling()->getVertical();
+    control->insertNewPage(1, true);
+    control->insertNewPage(2, true);
+    pump();
+    ASSERT_EQ(control->getDocument()->getPageCount(), 3U);
+    xournal->getLayout()->scrollAbs(0, gtk_adjustment_get_upper(vadj));
+    pump();
+    ASSERT_EQ(control->getCurrentPageNo(), 2U);
+    control->getSettings()->setEmptyLastPageAppend(EmptyLastPageAppendType::OnScrollToEndOfLastPage);
+
+    control->deletePage();
+    pump();
+    EXPECT_EQ(control->getDocument()->getPageCount(), 2U);
 }
 
 }  // namespace

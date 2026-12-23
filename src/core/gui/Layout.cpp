@@ -64,15 +64,6 @@ static inline void afterMove(Layout* layout, GtkWidget* w) {
     gtk_widget_queue_draw(w);
 }
 
-/// GtkAdjustment does not clamp the value by itself when the upper bound shrinks
-static void setUpperAndClamp(GtkAdjustment* adj, double upper) {
-    gtk_adjustment_set_upper(adj, upper);
-    const double maxValue = std::max(gtk_adjustment_get_lower(adj), upper - gtk_adjustment_get_page_size(adj));
-    if (gtk_adjustment_get_value(adj) > maxValue) {
-        gtk_adjustment_set_value(adj, maxValue);
-    }
-}
-
 Layout::DelayUpdateGuard::DelayUpdateGuard(Layout& layout, bool fullRepaint): layout(layout) {
     ++this->layout.delayDepth;
     if (fullRepaint) {
@@ -115,11 +106,24 @@ void Layout::boundsChanged(GtkAdjustment*, Layout* layout) {
 }
 
 void Layout::verticalScrollChanged(GtkAdjustment*, Layout* layout) {
-    layout->maybeAddLastPage(layout);
+    // Not the user scrolling, and possibly in the middle of a page deletion or insertion: see boundsChanged()
+    if (!layout->clampingScroll) {
+        layout->maybeAddLastPage(layout);
+    }
     if (layout->delayDepth == 0) {
         afterMove(layout, layout->view->getWidget());
     } else {
         layout->deferredUpdate = true;
+    }
+}
+
+void Layout::setUpperAndClamp(GtkAdjustment* adj, double upper) {
+    gtk_adjustment_set_upper(adj, upper);
+    const double maxValue = std::max(gtk_adjustment_get_lower(adj), upper - gtk_adjustment_get_page_size(adj));
+    if (gtk_adjustment_get_value(adj) > maxValue) {
+        const bool outer = std::exchange(this->clampingScroll, true);
+        gtk_adjustment_set_value(adj, maxValue);
+        this->clampingScroll = outer;
     }
 }
 
