@@ -19,7 +19,9 @@
 #include "control/tools/CoordinateSystemHandler.h"
 #include "control/tools/ImageSizeSelection.h"
 #include "control/tools/LaserPointerHandler.h"
+#include "control/tools/LatexGesture.h"
 #include "control/tools/PdfElemSelection.h"
+#include "control/tools/PlayObjectGesture.h"
 #include "control/tools/Selector.h"
 #include "control/tools/ShapeToolHandler.h"
 #include "control/tools/SplineHandler.h"
@@ -58,6 +60,9 @@ struct PageViewTestPeer {
                    dynamic_cast<StrokeHandler*>(h)           ? "stroke" :
                    dynamic_cast<LaserPointerHandler*>(h)     ? "laser" :
                    dynamic_cast<VerticalToolHandler*>(h)     ? "vspace" :
+                   dynamic_cast<ImageSizeSelection*>(h)      ? "image" :
+                   dynamic_cast<LatexGesture*>(h)            ? "latex" :
+                   dynamic_cast<PlayObjectGesture*>(h)       ? "" :
                                                                typeid(*h).name();
         };
         if (v->inputHandler) {
@@ -79,12 +84,6 @@ struct PageViewTestPeer {
         }
         if (v->textEditor) {
             add("text");
-        }
-        if (v->inLatex) {
-            add("latex");
-        }
-        if (v->imageSizeSelection) {
-            add("image");
         }
         if (v->inEraser) {
             add("eraser");

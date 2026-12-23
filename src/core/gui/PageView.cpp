@@ -44,8 +44,6 @@
 #include "control/tools/CoordinateSystemHandler.h"    // for CoordinateSystemH...
 #include "control/tools/EditSelection.h"              // for EditSelection
 #include "control/tools/EraseHandler.h"               // for EraseHandler
-#include "control/tools/ImageHandler.h"               // for ImageHandler
-#include "control/tools/ImageSizeSelection.h"         // for ImageSizeSelection
 #include "control/tools/InputHandler.h"               // for InputHandler
 #include "control/tools/LinkHandler.h"                // for LinkHandler
 #include "control/tools/PdfElemSelection.h"           // for PdfElemSelection
@@ -540,7 +538,6 @@ void XojPageView::resetShapeRecognizer() {
 void XojPageView::cancelActiveToolInput() {
     this->currentSequenceDeviceId.reset();
     this->pdfLinkPress.reset();
-    this->inLatex = false;
     this->inLatexDoubleClick = false;
     this->startEditingOnButtonRelease = false;
     this->cancelSmartSelect();
@@ -559,11 +556,6 @@ void XojPageView::cancelActiveToolInput() {
     }
 
     finalizeEraser();
-
-    if (this->imageSizeSelection) {
-        eraseViewsOf(this->overlayViews, this->imageSizeSelection.get());
-        this->imageSizeSelection.reset();
-    }
 }
 
 void XojPageView::abandonGesture() {
@@ -623,7 +615,9 @@ bool XojPageView::startToolGesture(const xoj::canvastool::CanvasTool& tool, cons
     this->gestureFamily = family;
     this->inputHandler->onButtonPressEvent(pos, this->xournal->getZoom());
     if (isNew) {  // a lingering gesture still has its view
-        this->overlayViews.emplace_back(this->inputHandler->createView(this));
+        if (auto view = this->inputHandler->createView(this)) {
+            this->overlayViews.emplace_back(std::move(view));
+        }
     }
     return true;
 }
@@ -763,7 +757,7 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
         this->inEraser = true;
     } else if (h->getToolType() == TOOL_SELECT_RECT || h->getToolType() == TOOL_SELECT_REGION ||
                h->getToolType() == TOOL_SELECT_MULTILAYER_RECT || h->getToolType() == TOOL_SELECT_MULTILAYER_REGION ||
-               h->getToolType() == TOOL_PLAY_OBJECT || h->getToolType() == TOOL_SELECT_OBJECT ||
+               h->getToolType() == TOOL_SELECT_OBJECT ||
                h->getToolType() == TOOL_SELECT_PDF_TEXT_LINEAR || h->getToolType() == TOOL_SELECT_PDF_TEXT_RECT ||
                h->getToolType() == TOOL_SMART_SELECT) {
         if (this->textEditor && this->textEditor->getLabelShape() && h->getToolType() != TOOL_SMART_SELECT &&
@@ -888,27 +882,9 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
             } else {
                 select.at(x, y);
             }
-        } else if (h->getToolType() == TOOL_PLAY_OBJECT) {
-            PlayObject play(this);
-            play.at(x, y);
-            if (play.playbackStatus) {
-                auto& status = *play.playbackStatus;
-                if (!status.success) {
-                    string message = FS(_F("Unable to play audio recording {1}") % status.filename.u8string());
-                    XojMsgBox::showErrorToUser(this->xournal->getControl()->getGtkWindow(), message);
-                }
-            }
         }
     } else if (h->getToolType() == TOOL_TEXT) {
         startText(x, y);
-    } else if (h->getToolType() == TOOL_LATEX) {
-        /* The latex dialog will be opened only at the onButtonReleaseEvent. */
-        this->inLatex = true;
-    } else if (h->getToolType() == TOOL_IMAGE) {
-        // start selecting the size for the image
-        this->imageSizeSelection = std::make_unique<ImageSizeSelection>(x, y);
-        this->overlayViews.emplace_back(std::make_unique<xoj::view::ImageSizeSelectionView>(
-                this->imageSizeSelection.get(), this, settings->getCanvasColor(CanvasRole::Selection)));
     }
 
     this->onButtonClickEvent(pos);
@@ -1304,8 +1280,6 @@ auto XojPageView::onMotionNotifyEvent(const PositionInputData& pos) -> bool {
                 selection->mouseMove(pos.x, pos.y, pos.isAltDown(), pos.isShiftDown());
             }
         }
-    } else if (this->imageSizeSelection) {
-        this->imageSizeSelection->updatePosition(x, y);
     } else if (this->selector) {
         this->selector->currentPos(x, y);
     } else if (auto* selection = pdfToolbox->getSelection(); selection && !selection->isFinalized()) {
@@ -1346,10 +1320,6 @@ void XojPageView::onSequenceCancelEvent(DeviceId deviceId) {
     }
 
     finalizeEraser();
-    if (this->imageSizeSelection) {
-        eraseViewsOf(this->overlayViews, this->imageSizeSelection.get());
-        this->imageSizeSelection.reset();
-    }
 }
 
 void XojPageView::onTapEvent(const PositionInputData& pos) {
@@ -1453,7 +1423,9 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
         double zoom = xournal->getZoom();
         this->inputHandler->onButtonReleaseEvent(pos, zoom);
 
-        settleGesture();  // the spline tool finalizes its drawing by hand
+        if (this->inputHandler) {  // a release can end its own gesture (a tool change from inside)
+            settleGesture();  // the spline tool finalizes its drawing by hand
+        }
     } else if (!this->lingeringGestures.empty()) {
         // As before: while a laser stroke fades, a release does not reach the link tool below
     } else if (control->getToolHandler()->getToolType() == TOOL_LINK) {
@@ -1462,11 +1434,6 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
     }
 
     finalizeEraser();
-    if (this->inLatex) {
-        this->inLatex = false;
-        const double zoom = xournal->getZoom();
-        LatexController::insertLatex(this->page, control, pos.x / zoom, pos.y / zoom);
-    }
     if (this->inLatexDoubleClick) {
         this->inLatexDoubleClick = false;
         this->xournal->clearSelection();
@@ -1519,16 +1486,6 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
         this->selector.reset();
     } else if (this->textEditor) {
         this->textEditor->mouseReleased();
-    }
-
-    if (this->imageSizeSelection) {
-        // size for image has been selected, now the image can be added
-        auto spaceForImage = this->imageSizeSelection->getSelectedSpace();
-        ImageHandler imgHandler(control);
-        imgHandler.insertImageWithSize(this->page, spaceForImage);
-
-        imageSizeSelection->finalize();
-        this->imageSizeSelection.reset();
     }
 
     return false;
@@ -2006,7 +1963,7 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
      * To anyone adding another painter here: please keep this assumption true
      */
     if (auto* mc = this->xournal->getMediaAnimationController()) {
-        const bool fadeOut = this->xournal->getControl()->getToolHandler()->getToolType() == TOOL_PLAY_OBJECT;
+        const bool fadeOut = this->xournal->getControl()->getToolHandler()->activeCanvasTool().fadesSilentElements();
         mc->paintPageOverlays(this, cr, fadeOut);
     }
     for (const auto& v: this->overlayViews) {

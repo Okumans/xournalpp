@@ -4,7 +4,10 @@
 
 #include "control/ToolHandler.h"
 #include "control/stylebar/ToolStyle.h"
+#include "control/tools/ImageSizeSelection.h"
 #include "control/tools/LaserPointerHandler.h"
+#include "control/tools/LatexGesture.h"
+#include "control/tools/PlayObjectGesture.h"
 #include "control/tools/ShapeToolHandler.h"
 #include "control/tools/VerticalToolHandler.h"
 
@@ -127,9 +130,30 @@ public:
     ToolCursor cursor(const CursorState& state) const override { return state.overLink ? CRSR_ALIAS : CRSR_HAND2; }
 };
 
+class ImageTool: public BuiltinTool {
+public:
+    ImageTool(): BuiltinTool(TOOL_IMAGE, CRSR_TCROSS) {}
+    bool tracksPressedInput() const override { return false; }
+    std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
+        return std::make_unique<ImageSizeSelection>(&c.control, c.page);
+    }
+};
+
+class PlayObjectTool: public BuiltinTool {
+public:
+    PlayObjectTool(): BuiltinTool(TOOL_PLAY_OBJECT, CRSR_HAND2) {}
+    bool fadesSilentElements() const override { return true; }
+    std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
+        return std::make_unique<PlayObjectGesture>(&c.control, c.page, c.view);
+    }
+};
+
 class LatexTool: public BuiltinTool {
 public:
     LatexTool(): BuiltinTool(TOOL_LATEX, CRSR_XTERM) {}
+    std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
+        return std::make_unique<LatexGesture>(&c.control, c.page);
+    }
     const xoj::stylebar::ToolStyle* style() const override { return &xoj::stylebar::latexStyle(); }
 };
 
@@ -175,7 +199,7 @@ std::unique_ptr<CanvasTool> makeBuiltinTool(ToolType type) {
         case TOOL_LINK:
             return std::make_unique<LinkTool>();
         case TOOL_IMAGE:
-            return std::make_unique<BuiltinTool>(type, CRSR_TCROSS);
+            return std::make_unique<ImageTool>();
         case TOOL_LATEX:
             return std::make_unique<LatexTool>();
         case TOOL_SELECT_PDF_TEXT_LINEAR:
@@ -183,7 +207,7 @@ std::unique_ptr<CanvasTool> makeBuiltinTool(ToolType type) {
         case TOOL_SELECT_OBJECT:
             return std::make_unique<BuiltinTool>(type, CRSR_DEFAULT);
         case TOOL_PLAY_OBJECT:
-            return std::make_unique<BuiltinTool>(type, CRSR_HAND2);
+            return std::make_unique<PlayObjectTool>();
         default:
             return std::make_unique<BuiltinTool>(type);
     }

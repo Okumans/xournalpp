@@ -194,7 +194,7 @@ const std::vector<Case> CASES{
         {"image", TOOL_IMAGE, PLAIN, NO_ERASER, RECT,
          {"image | p g= w=1 u=0", "image | p g= w=0 u=0", "image | p g= w=0 u=0", "image | p g= w=1 u=0", "image | p g= w=1 u=0", "image | p g= w=1 u=0", "image | p g=image w=0 u=0"}},
         {"latex", TOOL_LATEX, PLAIN, NO_ERASER, RECT,
-         {"latex | p g= w=1 u=0", "latex | p g=latex w=0 u=0", "latex | p g= w=0 u=0", "latex | p g= w=1 u=0", "latex | p g= w=1 u=0", "latex | p g= w=1 u=0", "latex | p g=latex w=0 u=0"}},
+         {"latex | p g= w=1 u=0", "latex | p g= w=0 u=0", "latex | p g= w=0 u=0", "latex | p g= w=1 u=0", "latex | p g= w=1 u=0", "latex | p g= w=1 u=0", "latex | p g=latex w=0 u=0"}},
         {"playObject", TOOL_PLAY_OBJECT, PLAIN, NO_ERASER, RECT,
          {" | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0", " | p g= w=0 u=0"}},
         {"hand", TOOL_HAND, PLAIN, NO_ERASER, RECT,

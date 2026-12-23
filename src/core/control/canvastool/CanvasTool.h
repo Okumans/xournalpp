@@ -108,6 +108,10 @@ public:
      * sequence. nullptr: the page view handles the tool's presses itself.
      */
     virtual std::unique_ptr<InputHandler> createGesture(const GestureContext&) const;
+    /// False if a press does not hold the input device down: its release can be taken by the dialog it opens
+    virtual bool tracksPressedInput() const { return true; }
+    /// Elements without a recording are painted faded while the tool is active
+    virtual bool fadesSilentElements() const { return false; }
     virtual HoverFeedback hoverFeedback(const ToolHandler&) const { return HoverFeedback::NONE; }
     /// Tools of one family take over each other's lingering gesture
     virtual const void* gestureFamily() const { return this; }

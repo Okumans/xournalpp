@@ -12,6 +12,7 @@
 #include "control/canvastool/CanvasTool.h"  // for ToolHandler
 #include "model/Point.h"              // for Point, Point::NO_PRESSURE
 #include "model/Stroke.h"             // for Stroke, StrokeTool::ERASER, STR...
+#include "view/overlays/OverlayView.h"  // for OverlayView
 #include "util/Color.h"               // for Color
 #include "util/safe_casts.h"          // for as_unsigned
 
@@ -20,6 +21,10 @@
 InputHandler::InputHandler(Control* control, const PageRef& page): control(control), page(page) {}
 
 InputHandler::~InputHandler() = default;
+
+auto InputHandler::createView(xoj::view::Repaintable*) const -> std::unique_ptr<xoj::view::OverlayView> {
+    return nullptr;
+}
 
 auto InputHandler::getStroke() const -> Stroke* { return stroke.get(); }
 

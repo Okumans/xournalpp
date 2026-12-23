@@ -11,20 +11,24 @@
 
 #pragma once
 
-#include "model/OverlayBase.h"                     // for OverlayBase
 #include "util/DispatchPool.h"                     // for Listener
 #include "util/Rectangle.h"                        // for Rectangle
 #include "view/overlays/ImageSizeSelectionView.h"  // for ImageSizeSelectionView
 
+#include "InputHandler.h"  // for InputHandler
+
 using namespace xoj::view;
 
-class ImageSizeSelection: public OverlayBase {
+/// A drag of the Image tool: the space the chosen image is put into
+class ImageSizeSelection: public InputHandler {
 public:
-    ImageSizeSelection(double x, double y);
+    ImageSizeSelection(Control* control, const PageRef& page);
 
-    void updatePosition(double x, double y);
-
-    void finalize();
+    void onButtonPressEvent(const PositionInputData& pos, double zoom) override;
+    bool onMotionNotifyEvent(const PositionInputData& pos, double zoom) override;
+    void onButtonReleaseEvent(const PositionInputData& pos, double zoom) override;
+    void onSequenceCancelEvent() override { finalize(); }
+    std::unique_ptr<xoj::view::OverlayView> createView(xoj::view::Repaintable* parent) const override;
 
     auto getSelectedSpace() const -> xoj::util::Rectangle<double>;
 
@@ -33,10 +37,13 @@ public:
     }
 
 private:
-    double startX;
-    double startY;
-    double endX;
-    double endY;
+    void updatePosition(double x, double y);
+    void finalize();
+
+    double startX = 0;
+    double startY = 0;
+    double endX = 0;
+    double endY = 0;
 
     std::shared_ptr<xoj::util::DispatchPool<ImageSizeSelectionView>> viewPool;
 };

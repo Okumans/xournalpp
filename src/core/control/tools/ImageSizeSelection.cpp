@@ -1,15 +1,41 @@
 #include "ImageSizeSelection.h"
 
+#include "control/Control.h"                     // for Control
+#include "control/settings/CanvasColors.h"       // for CanvasRole
+#include "control/settings/Settings.h"           // for Settings
+#include "gui/inputdevices/PositionInputData.h"  // for PositionInputData
+
+#include "ImageHandler.h"  // for ImageHandler
+
 #include "util/Rectangle.h"  // for Rectangle
 
 using namespace xoj::view;
 
-ImageSizeSelection::ImageSizeSelection(double x, double y):
-        startX(x),
-        startY(y),
-        endX(x),
-        endY(y),
+ImageSizeSelection::ImageSizeSelection(Control* control, const PageRef& page):
+        InputHandler(control, page),
         viewPool(std::make_shared<xoj::util::DispatchPool<ImageSizeSelectionView>>()) {}
+
+void ImageSizeSelection::onButtonPressEvent(const PositionInputData& pos, double zoom) {
+    this->startX = this->endX = pos.x / zoom;
+    this->startY = this->endY = pos.y / zoom;
+}
+
+bool ImageSizeSelection::onMotionNotifyEvent(const PositionInputData& pos, double zoom) {
+    updatePosition(pos.x / zoom, pos.y / zoom);
+    return true;
+}
+
+void ImageSizeSelection::onButtonReleaseEvent(const PositionInputData&, double) {
+    // size for image has been selected, now the image can be added
+    ImageHandler imgHandler(control);
+    imgHandler.insertImageWithSize(this->page, getSelectedSpace());
+    finalize();
+}
+
+std::unique_ptr<xoj::view::OverlayView> ImageSizeSelection::createView(xoj::view::Repaintable* parent) const {
+    return std::make_unique<ImageSizeSelectionView>(
+            this, parent, control->getSettings()->getCanvasColor(CanvasRole::Selection));
+}
 
 void ImageSizeSelection::updatePosition(double x, double y) {
     Range old(startX, startY);

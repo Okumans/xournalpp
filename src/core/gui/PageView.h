@@ -44,7 +44,6 @@
 #include "LegacyRedrawable.h"  // for LegacyRedrawable
 
 class EraseHandler;
-class ImageSizeSelection;
 class InputHandler;
 class Layer;
 class SearchControl;
@@ -339,7 +338,6 @@ private:
     /**
      * For image insertion with size (selects the size)
      */
-    std::unique_ptr<ImageSizeSelection> imageSizeSelection;
 
     /**
      * For keeping old text changes to undo!
@@ -378,7 +376,6 @@ private:
 
     bool inEraser = false;
     bool startEditingOnButtonRelease = false;
-    bool inLatex = false;
     bool inLatexDoubleClick = false;
 
     /**

@@ -314,7 +314,7 @@ xoj::util::CairoSurfaceSPtr XournalView::renderPixels(const xoj::util::Point<dou
         cairo_save(cr.get());
         cairo_translate(cr.get(), -relX, -relY);
         cairo_scale(cr.get(), zoom, zoom);
-        const bool fadeOut = getControl()->getToolHandler()->getToolType() == TOOL_PLAY_OBJECT;
+        const bool fadeOut = getControl()->getToolHandler()->activeCanvasTool().fadesSilentElements();
         this->mediaAnimationController->paintPageOverlays(page, cr.get(), fadeOut);
         cairo_restore(cr.get());
     }

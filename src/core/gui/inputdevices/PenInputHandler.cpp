@@ -12,7 +12,7 @@
 #include <gtk/gtk.h>  // for gtk_adjustment_get_value
 
 #include "control/Control.h"                    // for Control
-#include "control/ToolEnums.h"                  // for TOOL_HAND, TOOL_IMAGE
+#include "control/ToolEnums.h"                  // for TOOL_HAND
 #include "control/ToolHandler.h"                // for ToolHandler
 #include "control/canvastool/CanvasTool.h"
 #include "control/settings/Settings.h"          // for Settings
@@ -188,9 +188,7 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
 
     ToolHandler* toolHandler = this->inputContext->getToolHandler();
 
-    ToolType toolType = toolHandler->getToolType();
-
-    if (toolType != TOOL_IMAGE) {
+    if (toolHandler->activeCanvasTool().tracksPressedInput()) {
         // Flag running input
         this->inputRunning = true;
     } else {
@@ -210,7 +208,8 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
             changeSelection = false;
         }
         // Selection tools does not change selection with Shift pressed
-        if (isSelectToolTypeSingleLayer(toolType) && !isSmartSelectToolType(toolType)) {
+        const ToolType type = toolHandler->getToolType();
+        if (isSelectToolTypeSingleLayer(type) && !isSmartSelectToolType(type)) {
             changeSelection = false;
         }
     }
@@ -252,7 +251,7 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
     }
 
     // By this point the tool may have changed due either `changeTool` or `pointActiveToolToToolType` above.
-    toolType = toolHandler->getToolType();
+    ToolType toolType = toolHandler->getToolType();
 
     // Save the starting offset when hand-tool is selected to get a reference for the scroll-offset
     if (toolHandler->activeCanvasTool().pansView()) {
