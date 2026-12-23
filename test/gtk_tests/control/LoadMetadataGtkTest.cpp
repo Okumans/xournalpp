@@ -14,10 +14,9 @@
 #include <config-test.h>
 #include <gtest/gtest.h>
 
+#include "../gui/SidebarGtkFixture.h"
 #include "control/settings/MetadataManager.h"
 #include "control/zoom/ZoomControl.h"
-
-#include "../gui/SidebarGtkFixture.h"
 
 using namespace xoj::sidebar_test;
 
