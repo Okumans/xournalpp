@@ -939,7 +939,7 @@ auto SaveHandler::writeSidecar(const std::string& stem, const std::string& exten
     // An unchanged attachment keeps its file. A changed one takes the first free name: the files there belong to the
     // notebook on disk. Replacing an attachment alternates between two names, so both are always looked at.
     std::error_code ec;
-    int free = 0;
+    int unused = 0;  // The first version without a file
     for (int version = 1;; ++version) {
         const fs::path path = pathOf(version);
         if (fs::exists(fs::symlink_status(path, ec))) {
@@ -948,14 +948,14 @@ auto SaveHandler::writeSidecar(const std::string& stem, const std::string& exten
                 return nameOf(version);
             }
         } else {
-            free = free ? free : version;
+            unused = unused ? unused : version;
             if (version >= 2) {
                 break;
             }
         }
     }
 
-    const fs::path path = pathOf(free);
+    const fs::path path = pathOf(unused);
     std::ofstream file(path, std::ios::binary);
     file.write(data.data(), static_cast<std::streamsize>(data.size()));
     file.close();
@@ -965,8 +965,8 @@ auto SaveHandler::writeSidecar(const std::string& stem, const std::string& exten
         return {};
     }
     this->createdSidecars.emplace_back(path);
-    this->sidecars.push_back({stem, extension, nameOf(free)});
-    return nameOf(free);
+    this->sidecars.push_back({stem, extension, nameOf(unused)});
+    return nameOf(unused);
 }
 
 void SaveHandler::discardSidecars() {
