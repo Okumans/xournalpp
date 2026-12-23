@@ -1,0 +1,189 @@
+/*
+ * Xournal++
+ *
+ * settings.xml must survive: a file that cannot be read, strings that are not UTF-8, symbolic links
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include <cstdlib>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <string>
+#include <system_error>
+#include <vector>
+
+#include <gtest/gtest.h>
+#include <gtk/gtk.h>
+
+#include "control/settings/ButtonConfig.h"
+#include "control/settings/Settings.h"
+#include "model/Font.h"
+#include "util/StringUtils.h"
+
+#include "SaveTestUtils.h"
+#include "filesystem.h"
+
+using xoj::test::TempDir;
+
+namespace {
+
+std::string readFile(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+void writeFile(const fs::path& path, const std::string& content) {
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out << content;
+}
+}  // namespace
+
+namespace {
+struct StringProperty {
+    const char* name;
+    bool isPath;
+    std::function<void(Settings&, const std::string&)> set;
+    std::function<std::string(Settings&)> get;
+};
+
+std::string bytes(const fs::path& p) { return std::string(char_cast(p.u8string())); }
+fs::path pathOf(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
+std::u8string u8(const std::string& s) { return std::u8string(s.begin(), s.end()); }
+
+#define PATH_PROPERTY(label, setter, getter)                                      \
+    {label, true, [](Settings& s, const std::string& v) { s.setter(pathOf(v)); }, \
+     [](Settings& s) { return bytes(s.getter()); }}
+#define STRING_PROPERTY(label, setter, getter)                             \
+    {label, false, [](Settings& s, const std::string& v) { s.setter(v); }, \
+     [](Settings& s) { return std::string(s.getter()); }}
+#define MEMBER_PROPERTY(label, member)       \
+    {label, false,                           \
+     [](Settings& s, const std::string& v) { \
+         s.member = v;                       \
+         s.save();                           \
+     },                                      \
+     [](Settings& s) { return std::string(s.member); }}
+
+/// Every string and path that Settings stores
+const std::vector<StringProperty> PROPERTIES = {
+        PATH_PROPERTY("lastSavePath", setLastSavePath, getLastSavePath),
+        PATH_PROPERTY("lastOpenPath", setLastOpenPath, getLastOpenPath),
+        PATH_PROPERTY("lastImagePath", setLastImagePath, getLastImagePath),
+        PATH_PROPERTY("colorPalette", setColorPaletteSetting, getColorPaletteSetting),
+#ifdef ENABLE_AUDIO
+        PATH_PROPERTY("audioFolder", setAudioFolder, getAudioFolder),
+#endif
+        {"latexSettings.globalTemplatePath", true,
+         [](Settings& s, const std::string& v) {
+             s.latexSettings.globalTemplatePath = pathOf(v);
+             s.save();
+         },
+         [](Settings& s) { return bytes(s.latexSettings.globalTemplatePath); }},
+        STRING_PROPERTY("selectedToolbar", setSelectedToolbar, getSelectedToolbar),
+        STRING_PROPERTY("themePresetName", setThemePresetName, getThemePresetName),
+        STRING_PROPERTY("themePresetForLightStyle", setThemePresetForLightStyle, getThemePresetForLightStyle),
+        STRING_PROPERTY("themePresetForDarkStyle", setThemePresetForDarkStyle, getThemePresetForDarkStyle),
+        STRING_PROPERTY("pluginEnabled", setPluginEnabled, getPluginEnabled),
+        STRING_PROPERTY("pluginDisabled", setPluginDisabled, getPluginDisabled),
+        STRING_PROPERTY("sizeUnit", setSizeUnit, getSizeUnit),
+        STRING_PROPERTY("preferredLocale", setPreferredLocale, getPreferredLocale),
+        {"defaultSaveName", false, [](Settings& s, const std::string& v) { s.setDefaultSaveName(u8(v)); },
+         [](Settings& s) { return std::string(char_cast(s.getDefaultSaveName())); }},
+        {"defaultPdfExportName", false, [](Settings& s, const std::string& v) { s.setDefaultPdfExportName(u8(v)); },
+         [](Settings& s) { return std::string(char_cast(s.getDefaultPdfExportName())); }},
+        MEMBER_PROPERTY("latexSettings.defaultText", latexSettings.defaultText),
+        MEMBER_PROPERTY("latexSettings.genCmd", latexSettings.genCmd),
+        MEMBER_PROPERTY("latexSettings.sourceViewThemeId", latexSettings.sourceViewThemeId),
+        MEMBER_PROPERTY("latexSettings.externalEditorCmd", latexSettings.externalEditorCmd),
+        MEMBER_PROPERTY("latexSettings.temporaryFileExt", latexSettings.temporaryFileExt),
+        {"font", false,
+         [](Settings& s, const std::string& v) {
+             XojFont f;
+             f.setName(v);
+             f.setSize(12);
+             s.setFont(f);
+         },
+         [](Settings& s) { return s.getFont().getName(); }},
+        {"latexSettings.editorFont", false,
+         [](Settings& s, const std::string& v) {
+             s.latexSettings.editorFont.setName(v);
+             s.save();
+         },
+         [](Settings& s) { return s.latexSettings.editorFont.getName(); }},
+        {"value in a data element", false,
+         [](Settings& s, const std::string& v) {
+             s.getCustomElement("test").setString("key", v);
+             s.save();
+         },
+         [](Settings& s) {
+             std::string v;
+             s.getCustomElement("test").getString("key", v);
+             return v;
+         }},
+        {"name of a data attribute", false,
+         [](Settings& s, const std::string& v) {
+             s.getCustomElement("test").setString(v, "x");
+             s.save();
+         },
+         [](Settings& s) {
+             auto& attributes = s.getCustomElement("test").attributes();
+             return attributes.empty() ? std::string() : attributes.begin()->first;
+         }},
+        {"name of a data element", false,
+         [](Settings& s, const std::string& v) {
+             s.getCustomElement("test").child(v).setString("key", "x");
+             s.save();
+         },
+         [](Settings& s) {
+             auto& children = s.getCustomElement("test").children();
+             return children.empty() ? std::string() : children.begin()->first;
+         }},
+};
+}  // namespace
+
+TEST(SettingsSafety, everyStringAndPathLeavesAReadableFile) {
+    const std::vector<std::string> values = {"/tmp/plain name", "/tmp/\xc3\xa9t\xc3\xa9 \xe2\x82\xac & <\"'>",
+                                             "/tmp/latin-1 \xe9t\xe9/100%", "/tmp/control \x01 char",
+                                             "xoj-escaped-path:%2Fliteral"};
+    const std::string language = g_getenv("LANGUAGE") ? g_getenv("LANGUAGE") : "";
+
+    for (const StringProperty& property: PROPERTIES) {
+        for (const std::string& value: values) {
+            SCOPED_TRACE(std::string(property.name) + " = " + value);
+            TempDir dir("xopp_settings_strings");
+            const fs::path file = dir.path / "settings.xml";
+
+            Settings settings(file);
+            const std::string fallback = property.get(settings);
+            settings.setDisplayDpi(123);
+            property.set(settings, value);
+            settings.save();
+
+            Settings loaded(file);
+            ASSERT_TRUE(loaded.load()) << "all settings are lost";
+            EXPECT_EQ(loaded.getDisplayDpi(), 123);
+
+            const bool storable = g_utf8_validate(value.data(), static_cast<gssize>(value.size()), nullptr) &&
+                                  value.find('\x01') == std::string::npos;
+            EXPECT_EQ(property.get(loaded), storable || property.isPath ? value : fallback);
+        }
+    }
+    g_setenv("LANGUAGE", language.c_str(), true);
+}
+
+TEST(SettingsSafety, aDeviceNameThatIsNotUtf8LeavesAReadableFile) {
+    TempDir dir("xopp_settings_device");
+    const fs::path file = dir.path / "settings.xml";
+    Settings settings(file);
+    settings.setDisplayDpi(123);
+    settings.setDeviceClassForDevice("Tablet \xe9", GDK_SOURCE_PEN, InputDeviceTypeOption::Pen);
+    settings.getButtonConfig(BUTTON_TOUCH)->device = "Touch \xe9";
+    settings.save();
+
+    Settings loaded(file);
+    ASSERT_TRUE(loaded.load());
+    EXPECT_EQ(loaded.getDisplayDpi(), 123);
+}
+
