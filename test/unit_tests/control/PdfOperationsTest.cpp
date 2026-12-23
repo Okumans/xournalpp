@@ -1079,7 +1079,7 @@ TEST(PdfOperations, AudioLinksSurviveSavingAPdfNotebookTwice) {
     }
 }
 
-TEST(PdfOperations, ExtractedAudioAttachmentsStayLinkedInAPdfNotebook) {
+TEST(PdfOperations, AudioAttachmentsStayLinkedInAPdfNotebook) {
     TempDir dir("xopp_test_audio_attachment");
     writeAsymmetricTestPdf(dir.path / "bg.pdf", 1);
     DocumentHandler handler;
@@ -1089,7 +1089,7 @@ TEST(PdfOperations, ExtractedAudioAttachmentsStayLinkedInAPdfNotebook) {
     doc->getPage(0)->setBackgroundPdfPageNr(0);
     const auto links = audioLinks(*doc);
     ASSERT_EQ(links.size(), 1U);
-    ASSERT_TRUE(fs::is_regular_file(links[0].first)) << "the attachment is extracted";
+    EXPECT_EQ(links[0].first, "attachments/test.ogg") << "the attachment, not a temporary file";
 
     save(*doc, dir.path / "out.xopp");
     auto reloaded = loadWithoutErrors(dir.path / "out.xopp");

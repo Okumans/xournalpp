@@ -25,6 +25,7 @@
 #include <zipconf.h>     // for zip_int64_t, zip_uint64_t
 
 #include "control/xojfile/XmlParser.h"  // for XmlParser
+#include "model/AudioAttachment.h"
 #include "model/BackgroundImage.h"      // for BackgroundImage
 #include "model/Document.h"             // for Document
 #include "model/Font.h"                 // for XojFont
@@ -120,67 +121,14 @@ void LoadHandler::finalizePage() {
 }
 
 void LoadHandler::addAudioAttachment(const fs::path& filename) {
-    // Verify if attachment exists and is valid
-    zip_stat_t attachmentFileStat;
-    const int statStatus = zip_stat(this->zipFp.get(), char_cast(filename.u8string().c_str()), 0, &attachmentFileStat);
-    if (statStatus != 0) {
+    if (!this->zipFp) {
         logError(FS(_F("Could not open attachment: {1}. Error message: {2}") % filename.u8string() %
-                    zip_error_strerror(zip_get_error(this->zipFp.get()))));
+                    _("The file is not a ZIP archive")));
         return;
     }
-
-    zip_int64_t length = 0;
-    if (attachmentFileStat.valid & ZIP_STAT_SIZE) {
-        length = static_cast<zip_int64_t>(attachmentFileStat.size);
-    } else {
-        logError(FS(_F("Could not open attachment: {1}. Error message: No valid file size provided") %
-                    filename.u8string()));
-        return;
+    if (auto data = readZipAttachment(filename)) {
+        this->audioFiles[filename] = AudioAttachment::create(filename, std::move(*data));
     }
-
-    auto attachmentFile = zip_file_wrapper{zip_fopen(this->zipFp.get(), char_cast(filename.u8string().c_str()), 0)};
-
-    if (!attachmentFile) {
-        logError(FS(_F("Could not open attachment: {1}. Error message: {2}") % filename.u8string() %
-                    zip_error_strerror(zip_get_error(this->zipFp.get()))));
-        return;
-    }
-
-    // Extract audio to temporary file
-    GFileIOStream* fileStream = nullptr;
-    const xoj::util::GObjectSPtr<GFile> tmpFile(g_file_new_tmp("xournal_audio_XXXXXX.tmp", &fileStream, nullptr),
-                                                xoj::util::adopt);
-    if (!tmpFile) {
-        logError(_("Unable to create temporary file for audio attachment"));
-        return;
-    }
-
-    GOutputStream* outputStream = g_io_stream_get_output_stream(G_IO_STREAM(fileStream));
-
-    auto data = std::make_unique<std::array<std::byte, 1024>>();
-    zip_int64_t readBytes = 0;
-    while (readBytes < length) {
-        const zip_int64_t read = zip_fread(attachmentFile.get(), data->data(), data->size());
-        if (read == -1) {
-            logError(
-                    FS(_F("Could not open attachment: {1}. Error message: Could not read file") % filename.u8string()));
-            return;
-        }
-
-        const gboolean writeSuccessful = g_output_stream_write_all(outputStream, data->data(), static_cast<gsize>(read),
-                                                                   nullptr, nullptr, nullptr);
-        if (!writeSuccessful) {
-            logError(FS(_F("Could not open attachment: {1}. Error message: Could not write temporary file") %
-                        filename.u8string()));
-            return;
-        }
-
-        readBytes += read;
-    }
-
-    // Map the filename to the extracted temporary file path
-    const char* tmpPath = g_file_peek_path(tmpFile.get());
-    this->audioFiles[filename] = tmpPath;
 }
 
 void LoadHandler::setBgName(const std::string& name) {
@@ -945,12 +893,13 @@ auto LoadHandler::readZipAttachment(fs::path const& filename) -> std::unique_ptr
 
 void LoadHandler::setAudioAttributes(AudioContent& audio, fs::path filename, size_t timestamp) {
     if (!filename.empty()) {
-        // A name announced by an <audio> attachment stands for its extracted copy. Any other is a recording in the
-        // audio folder, whatever the container of the document.
+        // A name announced by an <audio> attachment stands for that recording. Any other is a recording in the audio
+        // folder, whatever the container of the document.
         if (const auto it = this->audioFiles.find(filename); it != this->audioFiles.end()) {
-            filename = it->second;
+            audio.setAudioAttachment(it->second);
+        } else {
+            audio.setAudioFilename(std::move(filename));
         }
-        audio.setAudioFilename(std::move(filename));
 
         if (this->fileVersion < 4) {
             timestamp *= 1000;

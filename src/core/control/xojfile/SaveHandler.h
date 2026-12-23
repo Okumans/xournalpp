@@ -16,6 +16,7 @@
 #include <memory>      // for unique_ptr, shared_ptr
 #include <optional>
 #include <string>         // for string
+#include <unordered_map>  // for unordered_map
 #include <unordered_set>  // for unordered_set
 #include <vector>         // for vector
 
@@ -31,6 +32,7 @@
 class XmlPointNode;
 class XmlImageNode;
 class ProgressListener;
+class AudioAttachment;
 class AudioContent;
 class Document;
 class Image;
@@ -131,6 +133,8 @@ protected:
     std::vector<ImageInfo> backgroundImages{};
 
     PdfStorage pdfStorage = PdfStorage::NONE;
+    /// The file is a ZIP holding its attachments (a PDF, recordings), not gzipped XML with files next to it
+    bool zipContainer = false;
     /// The PDF bytes to write: only the referenced pages. Empty (with errorMessage set) upon failure.
     auto getPrunedPdf() -> std::shared_ptr<const std::string>;
     /// Writes the attached images, and the PDF for PdfStorage::SIDECAR, next to the target, and names them in the XML
@@ -145,6 +149,8 @@ protected:
     void discardSidecars();
     /// Removes the earlier versions of the attachments: only once the notebook naming the new ones is in place
     void removeSupersededSidecars();
+    /// Names the recordings stored in the document as entries of the .xopp, and lists them in the XML
+    void packAudioAttachments(const Document* doc);
     void saveToZip(const fs::path& filepath, ProgressListener* listener);
     /// The image as PNG; empty upon failure
     std::string encodeImage(const ImageInfo& info);
@@ -160,6 +166,13 @@ protected:
     /// Images the document links: never removed, even if named like an attachment
     std::vector<fs::path> linkedImages;
     XmlNode* pdfBackgroundNode = nullptr;
+
+    struct AudioEntry {
+        std::u8string name;
+        std::shared_ptr<const AudioAttachment> recording;
+    };
+    std::vector<AudioEntry> audioEntries;
+    std::unordered_map<const AudioAttachment*, std::u8string> audioEntryNames;
 
     fs::path target;
     std::string previewPngBytes;
