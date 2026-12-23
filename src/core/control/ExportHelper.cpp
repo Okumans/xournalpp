@@ -9,6 +9,7 @@
 #include <glib.h>     // for g_message, g_error
 
 #include "control/exportformat/PngExportFormat.h"  // for PngExportFormat
+#include "control/exportformat/SvgExportFormat.h"  // for SvgExportFormat
 #include "control/jobs/ExportParameters.h"         // for EXPORT_FORMAT
 #include "control/jobs/ImageExport.h"       // for ImageExport, EXPORT_GRAPH...
 #include "control/jobs/ProgressListener.h"  // for DummyProgressListener
@@ -26,11 +27,11 @@ namespace ExportHelper {
 void exportImg(Document* doc, fs::path outfile, const char* range, const char* layerRange, int pngDpi, int pngWidth,
                int pngHeight, ExportBackgroundType exportBackground) {
 
-    ExportFormat format = EXPORT_GRAPHICS_PNG;
-
-    if (outfile.extension() == ".svg") {
-        format = EXPORT_GRAPHICS_SVG;
-    }
+    // Only this exact extension gives SVG, anything else is written as PNG
+    const xoj::exporting::PngExportFormat png;
+    const xoj::exporting::SvgExportFormat svg;
+    const xoj::exporting::PageImageExportFormat& format =
+            outfile.extension() == ".svg" ? static_cast<const xoj::exporting::PageImageExportFormat&>(svg) : png;
 
     PageRangeVector exportRange;
     if (range) {
@@ -41,12 +42,9 @@ void exportImg(Document* doc, fs::path outfile, const char* range, const char* l
 
     DummyProgressListener progress;
 
-    const xoj::exporting::PngExportFormat png;
-    ImageExport imgExport = format == EXPORT_GRAPHICS_PNG ?
-                                    ImageExport(doc, std::move(outfile), png, exportBackground, exportRange) :
-                                    ImageExport(doc, std::move(outfile), format, exportBackground, exportRange);
+    ImageExport imgExport(doc, std::move(outfile), format, exportBackground, exportRange);
 
-    if (format == EXPORT_GRAPHICS_PNG) {
+    if (format.getCapabilities().imageQuality) {
         if (pngDpi > 0) {
             imgExport.setQualityParameter(EXPORT_QUALITY_DPI, pngDpi);
         } else if (pngWidth > 0) {

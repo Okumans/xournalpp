@@ -13,7 +13,6 @@
 #include "util/XojMsgBox.h"                           // for XojMsgBox
 #include "util/i18n.h"                                // for _, FS, _F
 
-#include "ImageExport.h"  // for ImageExport, EXPORT_GR...
 #include "SaveJob.h"      // for SaveJob
 
 
@@ -23,16 +22,6 @@ CustomExportJob::CustomExportJob(Control* control, fs::path output, std::unique_
 }
 
 CustomExportJob::~CustomExportJob() = default;
-
-/**
- * Create one Graphics file per page
- */
-void CustomExportJob::exportGraphics() {
-    ImageExport imgExport(control->getDocument(), filepath, parameters->format, parameters->backgroundType,
-                          parameters->pageRanges);
-    imgExport.exportGraphics(control);
-    errorMsg = imgExport.getLastErrorMsg();
-}
 
 template <class Handler>
 void CustomExportJob::runXmlExport() {
@@ -62,11 +51,6 @@ void CustomExportJob::run() {
         runXmlExport<XojExportHandler>();
     } else if (parameters->format == EXPORT_XOPP_LEGACY) {
         runXmlExport<LegacyXoppExportHandler>();
-    } else {
-        exportGraphics();
-        if (!this->errorMsg.empty()) {
-            callAfterRun();
-        }
     }
 }
 

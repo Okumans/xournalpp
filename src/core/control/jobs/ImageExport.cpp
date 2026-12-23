@@ -5,8 +5,6 @@
 #include <utility>  // for move
 #include <vector>   // for vector
 
-#include <cairo-svg.h>  // for cairo_svg_surface_create
-
 #include "control/exportformat/PageImageExportFormat.h"  // for PageImageExportFormat
 #include "control/jobs/BaseExportJob.h"                  // for EXPORT_BACKGROUND_NONE, EXPO...
 #include "model/Document.h"              // for Document
@@ -14,7 +12,6 @@
 #include "model/PageType.h"              // for PageType
 #include "model/XojPage.h"               // for XojPage
 #include "pdf/base/XojPdfPage.h"         // for XojPdfPageSPtr, XojPdfPage
-#include "util/StringUtils.h"            // for char_cast
 #include "util/i18n.h"                   // for _
 #include "view/DocumentView.h"           // for DocumentView
 #include "view/LayerView.h"
@@ -26,17 +23,13 @@
 using std::string;
 
 
-ImageExport::ImageExport(Document* doc, fs::path file, ExportFormat format, ExportBackgroundType exportBackground,
-                         const PageRangeVector& exportRange):
-        doc(doc), file(std::move(file)), format(format), exportBackground(exportBackground), exportRange(exportRange) {}
-
 ImageExport::ImageExport(Document* doc, fs::path file, const xoj::exporting::PageImageExportFormat& format,
                          ExportBackgroundType exportBackground, const PageRangeVector& exportRange):
         doc(doc),
         file(std::move(file)),
+        imageFormat(format),
         exportBackground(exportBackground),
-        exportRange(exportRange),
-        imageFormat(&format) {}
+        exportRange(exportRange) {}
 
 ImageExport::~ImageExport() = default;
 
@@ -80,23 +73,10 @@ auto ImageExport::getLastErrorMsg() const -> string { return lastError; }
  * @param id the id of the page being exported
  */
 void ImageExport::createSurface(double width, double height, size_t id) {
-    if (imageFormat) {
-        const auto page = imageFormat->createSurface(width, height, getFilenameWithNumber(id), qualityParameter);
-        this->surface = page.surface;
-        this->cr = cairo_create(this->surface);
-        cairo_scale(this->cr, page.scale, page.scale);
-        return;
-    }
-    switch (this->format) {
-        case EXPORT_GRAPHICS_SVG:
-            this->surface =
-                    cairo_svg_surface_create(char_cast(getFilenameWithNumber(id).u8string().c_str()), width, height);
-            cairo_svg_surface_restrict_to_version(this->surface, CAIRO_SVG_VERSION_1_2);
-            this->cr = cairo_create(this->surface);
-            break;
-        default:
-            this->lastError = _("Unsupported graphics format: ") + std::to_string(this->format);
-    }
+    const auto page = imageFormat.createSurface(width, height, getFilenameWithNumber(id), qualityParameter);
+    this->surface = page.surface;
+    this->cr = cairo_create(this->surface);
+    cairo_scale(this->cr, page.scale, page.scale);
 }
 
 /**
@@ -105,10 +85,7 @@ void ImageExport::createSurface(double width, double height, size_t id) {
 auto ImageExport::freeSurface(size_t id) -> bool {
     cairo_destroy(this->cr);
 
-    cairo_status_t status = CAIRO_STATUS_SUCCESS;
-    if (imageFormat) {
-        status = imageFormat->writeSurface(surface, getFilenameWithNumber(id));
-    }
+    const cairo_status_t status = imageFormat.writeSurface(surface, getFilenameWithNumber(id));
     cairo_surface_destroy(surface);
 
     // we ignore this problem
@@ -160,10 +137,8 @@ void ImageExport::exportImagePage(size_t pageId, size_t id, DocumentView& view) 
         if (!popplerPage) {
             this->lastError = _("Error while exporting the pdf background: I cannot find the pdf page number ");
             this->lastError += std::to_string(pgNo);
-        } else if (imageFormat) {
-            imageFormat->renderPdfPage(*popplerPage, cr);
         } else {
-            popplerPage->renderForPrinting(cr);
+            imageFormat.renderPdfPage(*popplerPage, cr);
         }
     }
 

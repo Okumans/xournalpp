@@ -33,11 +33,6 @@ public:
 protected:
     void afterRun() override;
 
-    /**
-     * Create one Graphics file per page
-     */
-    void exportGraphics();
-
     /// Writes the document as XML with the given SaveHandler subclass
     template <class Handler>
     void runXmlExport();

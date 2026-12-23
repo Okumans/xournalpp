@@ -35,8 +35,6 @@ class PageImageExportFormat;
  */
 class ImageExport {
 public:
-    ImageExport(Document* doc, fs::path file, ExportFormat format, ExportBackgroundType exportBackground,
-                const PageRangeVector& exportRange);
     ImageExport(Document* doc, fs::path file, const xoj::exporting::PageImageExportFormat& format,
                 ExportBackgroundType exportBackground, const PageRangeVector& exportRange);
     virtual ~ImageExport();
@@ -118,12 +116,9 @@ public:
     fs::path file;
 
     /**
-     * Export graphics format
+     * What is written for each page
      */
-    ExportFormat format = EXPORT_GRAPHICS_UNDEFINED;
-
-    /// The format object, unless the format has none yet
-    const xoj::exporting::PageImageExportFormat* imageFormat = nullptr;
+    const xoj::exporting::PageImageExportFormat& imageFormat;
 
     /**
      * Do not export the Background
@@ -141,7 +136,7 @@ public:
     std::unique_ptr<LayerRangeVector> layerRange;
 
     /**
-     * @brief The export quality parameters, used if format==EXPORT_GRAPHICS_PNG
+     * @brief The export quality parameters, used by raster formats
      */
     RasterImageQualityParameter qualityParameter = RasterImageQualityParameter();
 

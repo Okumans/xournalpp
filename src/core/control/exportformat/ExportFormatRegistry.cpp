@@ -4,6 +4,7 @@
 
 #include "PdfExportFormat.h"
 #include "PngExportFormat.h"
+#include "SvgExportFormat.h"
 
 namespace xoj::exporting {
 
@@ -22,6 +23,7 @@ ExportFormatRegistry ExportFormatRegistry::makeBuiltin() {
     ExportFormatRegistry registry;
     registry.add(std::make_unique<PdfExportFormat>());
     registry.add(std::make_unique<PngExportFormat>());
+    registry.add(std::make_unique<SvgExportFormat>());
     return registry;
 }
 
@@ -36,6 +38,8 @@ const ExportFormat* portedFormat(::ExportFormat format) {
             return ExportFormatRegistry::builtin().find("pdf");
         case EXPORT_GRAPHICS_PNG:
             return ExportFormatRegistry::builtin().find("png");
+        case EXPORT_GRAPHICS_SVG:
+            return ExportFormatRegistry::builtin().find("svg");
         default:
             return nullptr;
     }
