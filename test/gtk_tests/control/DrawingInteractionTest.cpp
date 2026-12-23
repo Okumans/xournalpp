@@ -900,9 +900,7 @@ TEST_F(DrawingInteractionTest, statusLineReportsToolPageLayerAndZoom) {
 TEST_F(DrawingInteractionTest, pdfColorControlsDoNotChangeTheSelectedTool) {
     control->selectTool(TOOL_SMART_SELECT);
     const auto penColor = control->getToolHandler()->getTool(TOOL_PEN).getColor();
-    const GdkRGBA blue{0.1f, 0.3f, 0.9f, 1.0f};
-    auto* swatch = window->get("pdfTbHighlightColor");
-    gtk_color_dialog_button_set_rgba(GTK_COLOR_DIALOG_BUTTON(swatch), &blue);
+    window->getPdfToolbox()->pickHighlightColor(Color(26, 77, 230));
     EXPECT_EQ(control->getToolHandler()->getToolType(), TOOL_SMART_SELECT);
     EXPECT_EQ(control->getToolHandler()->getTool(TOOL_HIGHLIGHTER).getColor().blue, 230);
     EXPECT_EQ(control->getToolHandler()->getTool(TOOL_PEN).getColor(), penColor);
@@ -928,9 +926,7 @@ TEST_F(DrawingInteractionTest, existingHighlightCanBeRecoloredWithoutReselecting
     window->getPdfToolbox()->showForObjectSelection(100, 100);
     EXPECT_FALSE(window->getPdfToolbox()->isHidden());
     EXPECT_FALSE(gtk_widget_get_visible(window->get("pdfTbTextActions")));
-    auto* swatch = window->get("pdfTbHighlightColor");
-    const GdkRGBA green{0, 1, 0, 1};
-    gtk_color_dialog_button_set_rgba(GTK_COLOR_DIALOG_BUTTON(swatch), &green);
+    window->getPdfToolbox()->pickHighlightColor(Color(0, 255, 0));
     EXPECT_EQ(raw->getColor(), Color(0, 255, 0));
     EXPECT_EQ(raw->getFill(), 80);
     EXPECT_EQ(control->getToolHandler()->getToolType(), TOOL_SMART_SELECT);
@@ -1087,9 +1083,7 @@ TEST_F(DrawingInteractionTest, pdfTextCanBeHighlightedInAChosenColorWithoutLeavi
     selected->currentPos(250, 80, XojPdfPageSelectionStyle::Linear);
     ASSERT_TRUE(selected->finalizeSelectionAndRepaint(XojPdfPageSelectionStyle::Linear));
     toolbox->show(200, 200);
-    auto* swatch = window->get("pdfTbHighlightColor");
-    const GdkRGBA pink{1, 0, 1, 1};
-    gtk_color_dialog_button_set_rgba(GTK_COLOR_DIALOG_BUTTON(swatch), &pink);
+    toolbox->pickHighlightColor(Color(255, 0, 255));
     EXPECT_FALSE(toolbox->hasSelection());
     const auto elements = control->getCurrentPage()->getSelectedLayer()->getElementsView();
     ASSERT_GT(elements.size(), 0);

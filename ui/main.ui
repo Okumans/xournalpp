@@ -495,212 +495,140 @@
     <property name="child">
       <object class="GtkBox" id="pdfFloatingToolPanel">
         <property name="name">pdfFloatingToolGrid</property>
-        <property name="spacing">4</property>
         <property name="orientation">vertical</property>
+        <property name="spacing">4</property>
+        <style>
+          <class name="floating-palette"/>
+        </style>
         <child>
-          <object class="GtkBox" id="pdfTbTextActions">
-            <property name="spacing">2</property>
-            <child>
+          <object class="GtkCenterBox" id="pdfTbTextActions">
+            <style>
+              <class name="style-bar-group"/>
+            </style>
+            <child type="start">
               <object class="GtkButton" id="pdfTbCopyText">
-                <property name="focusable">True</property>
+                <property name="focus-on-click">False</property>
                 <property name="tooltip-text" translatable="yes">Copy selected text</property>
+                <property name="icon-name">edit-copy-symbolic</property>
+              </object>
+            </child>
+            <child type="center">
+              <!-- The marks drawn as a line, with their colour -->
+              <object class="GtkBox">
+                <property name="spacing">2</property>
+                <style>
+                  <class name="style-bar-segmented"/>
+                </style>
                 <child>
-                  <object class="GtkBox">
-                    <property name="spacing">6</property>
-                    <child>
-                      <object class="GtkImage">
-                        <property name="icon-name">edit-copy-symbolic</property>
-                        <property name="pixel-size">20</property>
-                      </object>
-                    </child>
+                  <object class="GtkButton" id="pdfTbUnderline">
+                    <property name="focus-on-click">False</property>
+                    <property name="tooltip-text" translatable="yes">Underline selected text</property>
+                    <property name="icon-name">format-text-underline-symbolic</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="pdfTbStrikethrough">
+                    <property name="focus-on-click">False</property>
+                    <property name="tooltip-text" translatable="yes">Strikethrough selected text</property>
+                    <property name="icon-name">format-text-strikethrough-symbolic</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="pdfTbTextColor">
+                    <property name="focus-on-click">False</property>
+                    <property name="tooltip-text" translatable="yes">Choose underline and strikethrough color</property>
                   </object>
                 </child>
               </object>
             </child>
-            <child>
-              <object class="GtkSeparator">
-                <property name="orientation">vertical</property>
-                <property name="margin-start">4</property>
-                <property name="margin-end">4</property>
-                <property name="margin-top">7</property>
-                <property name="margin-bottom">7</property>
-              </object>
-            </child>
-            <child>
-              <object class="GtkButton" id="pdfTbHighlight">
-                <property name="focusable">True</property>
-                <property name="tooltip-text" translatable="yes">Highlight selected text with the current color</property>
-                <child>
-                  <object class="GtkBox">
-                    <property name="spacing">6</property>
-                    <child>
-                      <object class="GtkImage">
-                        <property name="icon-name">xopp-tool-highlighter</property>
-                        <property name="pixel-size">20</property>
-                      </object>
-                    </child>
-                  </object>
-                </child>
-              </object>
-            </child>
-            <child>
-              <object class="GtkSeparator">
-                <property name="orientation">vertical</property>
-                <property name="margin-start">4</property>
-                <property name="margin-end">4</property>
-                <property name="margin-top">7</property>
-                <property name="margin-bottom">7</property>
-              </object>
-            </child>
-            <child>
-              <object class="GtkButton" id="pdfTbUnderline">
-                <property name="focusable">True</property>
-                <property name="tooltip-text" translatable="yes">Underline selected text</property>
-                <child>
-                  <object class="GtkBox">
-                    <property name="spacing">6</property>
-                    <child>
-                      <object class="GtkImage">
-                        <property name="icon-name">format-text-underline-symbolic</property>
-                        <property name="pixel-size">20</property>
-                      </object>
-                    </child>
-                  </object>
-                </child>
-              </object>
-            </child>
-            <child>
-              <object class="GtkButton" id="pdfTbStrikethrough">
-                <property name="focusable">True</property>
-                <property name="tooltip-text" translatable="yes">Strikethrough selected text</property>
-                <child>
-                  <object class="GtkBox">
-                    <property name="spacing">6</property>
-                    <child>
-                      <object class="GtkImage">
-                        <property name="icon-name">format-text-strikethrough-symbolic</property>
-                        <property name="pixel-size">20</property>
-                      </object>
-                    </child>
-                  </object>
-                </child>
-              </object>
-            </child>
-            <child>
-              <object class="GtkColorDialogButton" id="pdfTbTextColor">
-                <property name="focusable">True</property>
-                <property name="tooltip-text" translatable="yes">Choose underline and strikethrough color</property>
-                <property name="dialog">
-                  <object class="GtkColorDialog">
-                    <property name="title" translatable="yes">Annotation text color</property>
-                    <property name="with-alpha">False</property>
-                  </object>
-                </property>
-              </object>
-            </child>
-            <child>
-              <object class="GtkSeparator">
-                <property name="orientation">vertical</property>
-                <property name="margin-start">4</property>
-                <property name="margin-end">4</property>
-                <property name="margin-top">7</property>
-                <property name="margin-bottom">7</property>
-              </object>
-            </child>
-            <child>
+            <child type="end">
               <object class="GtkButton" id="pdfTbChangeType">
-                <property name="focusable">True</property>
+                <property name="focus-on-click">False</property>
                 <property name="tooltip-text" translatable="yes">Toggle standard / region text selection</property>
-                <child>
-                  <object class="GtkBox">
-                    <property name="spacing">6</property>
-                    <child>
-                      <object class="GtkImage">
-                        <property name="icon-name">view-list-symbolic</property>
-                        <property name="pixel-size">20</property>
-                      </object>
-                    </child>
-                  </object>
-                </child>
+                <property name="icon-name">view-list-symbolic</property>
               </object>
             </child>
           </object>
         </child>
         <child>
-          <object class="GtkBox" id="pdfTbPalette">
-            <property name="halign">center</property>
-            <property name="tooltip-text" translatable="yes">Highlight colors</property>
-            <property name="spacing">4</property>
+          <object class="GtkBox">
+            <property name="spacing">2</property>
+            <style>
+              <class name="style-bar-group"/>
+            </style>
             <child>
-              <object class="GtkButton" id="pdfTbPresetYellow">
-                <property name="focusable">True</property>
-                <property name="tooltip-text" translatable="yes">Yellow highlight</property>
-                <style>
-                  <class name="pdf-highlight-swatch"/>
-                  <class name="pdf-highlight-yellow"/>
-                </style>
-              </object>
-            </child>
-            <child>
-              <object class="GtkButton" id="pdfTbPresetGreen">
-                <property name="focusable">True</property>
-                <property name="tooltip-text" translatable="yes">Green highlight</property>
-                <style>
-                  <class name="pdf-highlight-swatch"/>
-                  <class name="pdf-highlight-green"/>
-                </style>
-              </object>
-            </child>
-            <child>
-              <object class="GtkButton" id="pdfTbPresetBlue">
-                <property name="focusable">True</property>
-                <property name="tooltip-text" translatable="yes">Blue highlight</property>
-                <style>
-                  <class name="pdf-highlight-swatch"/>
-                  <class name="pdf-highlight-blue"/>
-                </style>
-              </object>
-            </child>
-            <child>
-              <object class="GtkButton" id="pdfTbPresetPink">
-                <property name="focusable">True</property>
-                <property name="tooltip-text" translatable="yes">Pink highlight</property>
-                <style>
-                  <class name="pdf-highlight-swatch"/>
-                  <class name="pdf-highlight-pink"/>
-                </style>
-              </object>
-            </child>
-            <child>
-              <object class="GtkButton" id="pdfTbPresetOrange">
-                <property name="focusable">True</property>
-                <property name="tooltip-text" translatable="yes">Orange highlight</property>
-                <style>
-                  <class name="pdf-highlight-swatch"/>
-                  <class name="pdf-highlight-orange"/>
-                </style>
-              </object>
-            </child>
-            <child>
-              <object class="GtkButton" id="pdfTbPresetPurple">
-                <property name="focusable">True</property>
-                <property name="tooltip-text" translatable="yes">Purple highlight</property>
-                <style>
-                  <class name="pdf-highlight-swatch"/>
-                  <class name="pdf-highlight-purple"/>
-                </style>
-              </object>
-            </child>
-            <child>
-              <object class="GtkColorDialogButton" id="pdfTbHighlightColor">
-                <property name="focusable">True</property>
-                <property name="tooltip-text" translatable="yes">More highlight colors: apply to selected text or recolor a highlight</property>
-                <property name="dialog">
-                  <object class="GtkColorDialog">
-                    <property name="title" translatable="yes">Highlight color</property>
-                    <property name="with-alpha">False</property>
+              <object class="GtkButton" id="pdfTbHighlight">
+                <property name="focus-on-click">False</property>
+                <property name="tooltip-text" translatable="yes">Highlight selected text with the current color</property>
+                <property name="child">
+                  <object class="GtkImage">
+                    <property name="icon-name">xopp-tool-highlighter</property>
+                    <property name="pixel-size">20</property>
                   </object>
                 </property>
+              </object>
+            </child>
+            <child>
+              <!-- The colours, names and tooltips of the presets come from HIGHLIGHT_PRESETS (PdfFloatingToolbox.cpp) -->
+              <object class="GtkBox" id="pdfTbPalette">
+                <property name="tooltip-text" translatable="yes">Highlight colors</property>
+                <style>
+                  <class name="toolbar"/>
+                </style>
+                <child>
+                  <object class="GtkToggleButton" id="pdfTbPresetYellow">
+                    <property name="focus-on-click">False</property>
+                    <style>
+                      <class name="color-swatch"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkToggleButton" id="pdfTbPresetGreen">
+                    <property name="focus-on-click">False</property>
+                    <style>
+                      <class name="color-swatch"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkToggleButton" id="pdfTbPresetBlue">
+                    <property name="focus-on-click">False</property>
+                    <style>
+                      <class name="color-swatch"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkToggleButton" id="pdfTbPresetPink">
+                    <property name="focus-on-click">False</property>
+                    <style>
+                      <class name="color-swatch"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkToggleButton" id="pdfTbPresetOrange">
+                    <property name="focus-on-click">False</property>
+                    <style>
+                      <class name="color-swatch"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkToggleButton" id="pdfTbPresetPurple">
+                    <property name="focus-on-click">False</property>
+                    <style>
+                      <class name="color-swatch"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="pdfTbHighlightColor">
+                    <property name="focus-on-click">False</property>
+                    <property name="tooltip-text" translatable="yes">More highlight colors: apply to selected text or recolor a highlight</property>
+                  </object>
+                </child>
               </object>
             </child>
           </object>

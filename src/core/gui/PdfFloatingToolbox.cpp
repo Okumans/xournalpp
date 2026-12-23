@@ -20,6 +20,7 @@
 #include "control/tools/PdfElemSelection.h"
 #include "gui/PageView.h"           // for XojPageView
 #include "gui/XournalView.h"        // for XournalView
+#include "gui/toolbarMenubar/icon/ColorIcon.h"  // for newGtkImage
 #include "model/Document.h"         // for Document
 #include "model/Layer.h"            // for Layer
 #include "model/PageRef.h"          // for PageRef
@@ -32,7 +33,9 @@
 #include "undo/UndoAction.h"        // for UndoAction
 #include "undo/UndoRedoHandler.h"   // for UndoRedoHandler
 #include "util/Assert.h"            // for xoj_assert
+#include "util/GtkUtil.h"           // for setAccessibleLabel
 #include "util/i18n.h"
+#include "util/raii/GLibGuards.h"  // for GErrorGuard
 #include "util/safe_casts.h"  // for round_cast
 
 #include "MainWindow.h"  // for MainWindow
@@ -41,20 +44,33 @@ namespace {
 
 constexpr double PDF_HIGHLIGHT_MATCH_TOLERANCE = 1.0;
 
+/// The one source of the preset colors: the buttons in main.ui are filled from here
 struct HighlightPreset {
     const char* widget;
     const char* label;
-    GdkRGBA rgba;
+    Color color;
 };
 
 constexpr std::array<HighlightPreset, 6> HIGHLIGHT_PRESETS{{
-        {"pdfTbPresetYellow", N_("Yellow highlight"), {1.0, 224.0 / 255, 102.0 / 255, 1.0}},
-        {"pdfTbPresetGreen", N_("Green highlight"), {140.0 / 255, 233.0 / 255, 154.0 / 255, 1.0}},
-        {"pdfTbPresetBlue", N_("Blue highlight"), {116.0 / 255, 192.0 / 255, 252.0 / 255, 1.0}},
-        {"pdfTbPresetPink", N_("Pink highlight"), {250.0 / 255, 162.0 / 255, 193.0 / 255, 1.0}},
-        {"pdfTbPresetOrange", N_("Orange highlight"), {1.0, 192.0 / 255, 120.0 / 255, 1.0}},
-        {"pdfTbPresetPurple", N_("Purple highlight"), {208.0 / 255, 191.0 / 255, 1.0, 1.0}},
+        {"pdfTbPresetYellow", N_("Yellow highlight"), Color(255, 224, 102)},
+        {"pdfTbPresetGreen", N_("Green highlight"), Color(140, 233, 154)},
+        {"pdfTbPresetBlue", N_("Blue highlight"), Color(116, 192, 252)},
+        {"pdfTbPresetPink", N_("Pink highlight"), Color(250, 162, 193)},
+        {"pdfTbPresetOrange", N_("Orange highlight"), Color(255, 192, 120)},
+        {"pdfTbPresetPurple", N_("Purple highlight"), Color(208, 191, 255)},
 }};
+
+/// Icon sizes of the palette strip (ColorToolItem, ColorSelectorToolItem)
+constexpr int SWATCH_SIZE = 18;
+constexpr int PICKER_SIZE = 22;
+/// Between the small icons of underline and strikethrough
+constexpr int LINE_PICKER_SIZE = 20;
+
+/// The ink a color shows: the alpha of a tool's color is not part of it
+Color opaque(Color c) {
+    c.alpha = 0xff;
+    return c;
+}
 
 bool approximatelyEqual(double lhs, double rhs) { return std::abs(lhs - rhs) <= PDF_HIGHLIGHT_MATCH_TOLERANCE; }
 
@@ -101,20 +117,23 @@ PdfFloatingToolbox::PdfFloatingToolbox(MainWindow* theMainWindow, GtkOverlay* ov
     connectSignal(theMainWindow->get("pdfTbStrikethrough"), "clicked", G_CALLBACK(this->strikethroughCb));
     connectSignal(theMainWindow->get("pdfTbChangeType"), "clicked", G_CALLBACK(this->switchSelectTypeCb));
 
-    connectSignal(theMainWindow->get("pdfTbHighlightColor"), "notify::rgba", G_CALLBACK(highlightColorCb));
-    connectSignal(theMainWindow->get("pdfTbTextColor"), "notify::rgba", G_CALLBACK(textColorCb));
+    connectSignal(theMainWindow->get("pdfTbHighlightColor"), "clicked", G_CALLBACK(highlightColorCb));
+    connectSignal(theMainWindow->get("pdfTbTextColor"), "clicked", G_CALLBACK(textColorCb));
+
+    gtk_widget_set_tooltip_text(theMainWindow->get("pdfTbCopyText"),
+                                (std::string(_("Copy selected text")) + " (Ctrl+C)").c_str());
     for (const auto* name: {"pdfTbCopyText", "pdfTbHighlight", "pdfTbUnderline", "pdfTbStrikethrough", "pdfTbTextColor",
                             "pdfTbChangeType", "pdfTbHighlightColor"}) {
         auto* widget = theMainWindow->get(name);
-        if (const char* description = gtk_widget_get_tooltip_text(widget)) {
-            gtk_accessible_update_property(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_LABEL, description, -1);
-        }
+        xoj::util::gtk::setAccessibleLabel(widget, gtk_widget_get_tooltip_text(widget));
     }
     for (size_t i = 0; i < HIGHLIGHT_PRESETS.size(); ++i) {
-        auto* button = theMainWindow->get(HIGHLIGHT_PRESETS[i].widget);
+        const auto& preset = HIGHLIGHT_PRESETS[i];
+        auto* button = theMainWindow->get(preset.widget);
+        gtk_button_set_child(GTK_BUTTON(button), ColorIcon::newGtkImage(preset.color, SWATCH_SIZE));
+        gtk_widget_set_tooltip_text(button, _(preset.label));
+        xoj::util::gtk::setAccessibleLabel(button, _(preset.label));
         g_object_set_data(G_OBJECT(button), "pdf-highlight-preset", GINT_TO_POINTER(int(i)));
-        gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL,
-                                       _(HIGHLIGHT_PRESETS[i].label), -1);
         connectSignal(button, "clicked", G_CALLBACK(highlightPresetCb));
     }
     this->clearSelection();
@@ -130,6 +149,8 @@ void PdfFloatingToolbox::connectSignal(gpointer instance, const char* detailedSi
 }
 
 PdfFloatingToolbox::~PdfFloatingToolbox() {
+    alive.invalidate();
+    g_cancellable_cancel(colorDialogCancellable.get());
     for (const auto& [obj, id]: signalConnections) {
         if (obj && id != 0 && g_signal_handler_is_connected(obj.get(), id)) {
             g_signal_handler_disconnect(obj.get(), id);
@@ -165,31 +186,22 @@ void PdfFloatingToolbox::show(int x, int y) {
 }
 
 void PdfFloatingToolbox::updateColorButtons() {
-    const auto highlight = Util::rgb_to_GdkRGBA(this->color);
-    const auto text = Util::rgb_to_GdkRGBA(this->textColor);
-    this->updatingColorButtons = true;
-    gtk_color_dialog_button_set_rgba(GTK_COLOR_DIALOG_BUTTON(theMainWindow->get("pdfTbHighlightColor")), &highlight);
-    gtk_color_dialog_button_set_rgba(GTK_COLOR_DIALOG_BUTTON(theMainWindow->get("pdfTbTextColor")), &text);
-    this->updatingColorButtons = false;
+    const auto showInPicker = [this](const char* name, Color c, int size) {
+        gtk_button_set_child(GTK_BUTTON(theMainWindow->get(name)),
+                             ColorIcon::newGtkImage(opaque(c), size, ColorIcon::Style::PICKER));
+    };
+    showInPicker("pdfTbHighlightColor", this->color, PICKER_SIZE);
+    showInPicker("pdfTbTextColor", this->textColor, LINE_PICKER_SIZE);
     for (const auto& preset: HIGHLIGHT_PRESETS) {
-        GtkWidget* presetWidget = theMainWindow->get(preset.widget);
-        const auto presetColor = Util::GdkRGBA_to_rgb(preset.rgba);
-        if (color.red == presetColor.red && color.green == presetColor.green && color.blue == presetColor.blue) {
-            gtk_widget_add_css_class(presetWidget, "selected");
-        } else {
-            gtk_widget_remove_css_class(presetWidget, "selected");
-        }
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(theMainWindow->get(preset.widget)),
+                                     opaque(this->color) == preset.color);
     }
 }
 
 void PdfFloatingToolbox::highlightPresetCb(GtkButton* button, PdfFloatingToolbox* pft) {
     const auto index = size_t(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "pdf-highlight-preset")));
     xoj_assert(index < HIGHLIGHT_PRESETS.size());
-    auto* colorButton = GTK_COLOR_DIALOG_BUTTON(pft->theMainWindow->get("pdfTbHighlightColor"));
-    pft->updatingColorButtons = true;
-    gtk_color_dialog_button_set_rgba(colorButton, &HIGHLIGHT_PRESETS[index].rgba);
-    pft->updatingColorButtons = false;
-    highlightColorCb(colorButton, nullptr, pft);
+    pft->pickHighlightColor(HIGHLIGHT_PRESETS[index].color);
 }
 
 void PdfFloatingToolbox::showForObjectSelection(int x, int y) {
@@ -215,42 +227,71 @@ void PdfFloatingToolbox::showForObjectSelection(int x, int y) {
     this->show();
 }
 
-void PdfFloatingToolbox::highlightColorCb(GtkColorDialogButton* button, GParamSpec* /*pspec*/,
-                                          PdfFloatingToolbox* pft) {
-    if (pft->updatingColorButtons) {
-        return;
-    }
-    const GdkRGBA* rgba = gtk_color_dialog_button_get_rgba(button);
-    if (!rgba) {
-        return;
-    }
-    pft->color = Util::GdkRGBA_to_rgb(*rgba);
-    auto* control = pft->theMainWindow->getControl();
+void PdfFloatingToolbox::chooseColor(const char* title, Color initial, void (PdfFloatingToolbox::*picked)(Color)) {
+    xoj::util::GObjectSPtr<GtkColorDialog> dialog(gtk_color_dialog_new(), xoj::util::adopt);
+    gtk_color_dialog_set_title(dialog.get(), title);
+    gtk_color_dialog_set_with_alpha(dialog.get(), false);
+
+    struct DialogState {
+        xoj::util::AliveToken alive;
+        PdfFloatingToolbox* self;
+        void (PdfFloatingToolbox::*picked)(Color);
+    };
+
+    g_cancellable_cancel(colorDialogCancellable.get());
+    colorDialogCancellable.reset(g_cancellable_new(), xoj::util::adopt);
+
+    const GdkRGBA rgba = Util::rgb_to_GdkRGBA(opaque(initial));
+    gtk_color_dialog_choose_rgba(
+            dialog.get(), GTK_WINDOW(theMainWindow->getWindow()), &rgba, colorDialogCancellable.get(),
+            +[](GObject* source, GAsyncResult* res, gpointer data) {
+                std::unique_ptr<DialogState> state(static_cast<DialogState*>(data));
+                xoj::util::GErrorGuard err{};
+                GdkRGBA* chosen =
+                        gtk_color_dialog_choose_rgba_finish(GTK_COLOR_DIALOG(source), res, xoj::util::out_ptr(err));
+                if (!chosen) {
+                    return;
+                }
+                const Color c = Util::GdkRGBA_to_rgb(*chosen);
+                gdk_rgba_free(chosen);
+                if (state->alive) {
+                    (state->self->*state->picked)(c);
+                }
+            },
+            new DialogState{alive.token(), this, picked});
+}
+
+void PdfFloatingToolbox::highlightColorCb(GtkButton*, PdfFloatingToolbox* pft) {
+    pft->chooseColor(_("Highlight color"), pft->color, &PdfFloatingToolbox::pickHighlightColor);
+}
+
+void PdfFloatingToolbox::textColorCb(GtkButton*, PdfFloatingToolbox* pft) {
+    pft->chooseColor(_("Annotation text color"), pft->textColor, &PdfFloatingToolbox::pickTextColor);
+}
+
+void PdfFloatingToolbox::pickHighlightColor(Color picked) {
+    this->color = opaque(picked);
+    updateColorButtons();
+    auto* control = theMainWindow->getControl();
     auto& tool = control->getToolHandler()->getTool(TOOL_HIGHLIGHTER);
     const auto alpha = tool.getColor().alpha;
-    tool.setColor(Color(pft->color.red, pft->color.green, pft->color.blue, alpha));
-    if (pft->objectSelection) {
-        if (auto* selection = pft->theMainWindow->getXournal()->getSelection()) {
-            control->getUndoRedoHandler()->addUndoAction(selection->setColor(pft->color));
+    tool.setColor(Color(color.red, color.green, color.blue, alpha));
+    if (this->objectSelection) {
+        if (auto* selection = theMainWindow->getXournal()->getSelection()) {
+            control->getUndoRedoHandler()->addUndoAction(selection->setColor(this->color));
         }
-        pft->hide();
-        pft->theMainWindow->getXournal()->requestFocus();
-    } else if (pft->hasSelection()) {
-        highlightCb(nullptr, pft);
+        hide();
+        theMainWindow->getXournal()->requestFocus();
+    } else if (hasSelection()) {
+        highlightCb(nullptr, this);
     }
 }
 
-void PdfFloatingToolbox::textColorCb(GtkColorDialogButton* button, GParamSpec* /*pspec*/, PdfFloatingToolbox* pft) {
-    if (pft->updatingColorButtons) {
-        return;
-    }
-    const GdkRGBA* rgba = gtk_color_dialog_button_get_rgba(button);
-    if (!rgba) {
-        return;
-    }
-    pft->textColor = Util::GdkRGBA_to_rgb(*rgba);
-    pft->theMainWindow->getControl()->getToolHandler()->getTool(TOOL_TEXT).setColor(pft->textColor);
-    pft->theMainWindow->getXournal()->requestFocus();
+void PdfFloatingToolbox::pickTextColor(Color picked) {
+    this->textColor = opaque(picked);
+    updateColorButtons();
+    theMainWindow->getControl()->getToolHandler()->getTool(TOOL_TEXT).setColor(this->textColor);
+    theMainWindow->getXournal()->requestFocus();
 }
 
 void PdfFloatingToolbox::hide() {
@@ -342,11 +383,13 @@ void PdfFloatingToolbox::show() {
     } else if (this->overlay) {
         gtk_widget_queue_allocate(GTK_WIDGET(this->overlay.get()));
     }
+    // A selected highlight can only be recolored: what acts on text goes away
     gtk_widget_set_visible(theMainWindow->get("pdfTbTextActions"), !this->objectSelection);
+    gtk_widget_set_visible(theMainWindow->get("pdfTbHighlight"), !this->objectSelection);
     auto* palette = theMainWindow->get("pdfTbPalette");
     const auto* description = objectSelection ? _("Recolor selected highlight") : _("Highlight colors");
     gtk_widget_set_tooltip_text(palette, description);
-    gtk_accessible_update_property(GTK_ACCESSIBLE(palette), GTK_ACCESSIBLE_PROPERTY_LABEL, description, -1);
+    xoj::util::gtk::setAccessibleLabel(palette, description);
 }
 
 void PdfFloatingToolbox::copyTextToClipboard() {

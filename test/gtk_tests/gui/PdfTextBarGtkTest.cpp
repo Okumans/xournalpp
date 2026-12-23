@@ -1,0 +1,288 @@
+/*
+ * Xournal++
+ *
+ * The floating bar over selected PDF text, and over a selected highlight
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <gdk/gdk.h>
+
+#include "control/ToolHandler.h"
+#include "control/tools/EditSelection.h"
+#include "control/tools/PdfElemSelection.h"
+#include "gui/PdfFloatingToolbox.h"
+#include "gui/XournalView.h"
+#include "model/Stroke.h"
+#include "undo/UndoRedoHandler.h"
+
+#include "SidebarGtkFixture.h"
+
+using namespace xoj::sidebar_test;
+
+namespace {
+
+constexpr const char* PRESETS[] = {"pdfTbPresetYellow", "pdfTbPresetGreen",  "pdfTbPresetBlue",
+                                   "pdfTbPresetPink",   "pdfTbPresetOrange", "pdfTbPresetPurple"};
+
+class PdfTextBarGtkTest: public SidebarGtkFixture {
+protected:
+    void SetUp() override {
+        SidebarGtkFixture::SetUp();
+        if (!window) {
+            return;
+        }
+        bool loaded = false;
+        control->openFileWithoutSavingTheCurrentDocument(
+                fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp.bg.pdf")), false, 0,
+                [&](bool ok) { loaded = ok; });
+        ASSERT_TRUE(loaded);
+        control->selectTool(TOOL_SMART_SELECT);
+        window->getXournal()->requestFocus();
+    }
+
+    PdfFloatingToolbox* bar() const { return window->getPdfToolbox(); }
+    GtkWidget* get(const char* id) const { return window->get(id); }
+    GtkWidget* canvas() const { return window->getXournal()->getWidget(); }
+    GtkWidget* focus() const { return gtk_window_get_focus(control->getGtkWindow()); }
+    auto elements() const { return control->getCurrentPage()->getSelectedLayer()->getElementsView(); }
+
+    void selectText() {
+        bar()->newSelection(55, 60);
+        auto* selected = bar()->getSelection();
+        selected->setToolType(TOOL_SELECT_PDF_TEXT_LINEAR);
+        selected->currentPos(250, 80, XojPdfPageSelectionStyle::Linear);
+        ASSERT_TRUE(selected->finalizeSelectionAndRepaint(XojPdfPageSelectionStyle::Linear));
+        bar()->show(200, 200);
+        ASSERT_TRUE(waitFor([this]() { return gtk_widget_get_width(get("pdfTbTextActions")) > 0; }));
+    }
+
+    void selectHighlight(Color color) {
+        auto stroke = std::make_unique<Stroke>();
+        stroke->setToolType(StrokeTool::HIGHLIGHTER);
+        stroke->setColor(color);
+        stroke->setWidth(12);
+        stroke->addPoint(Point(80, 80));
+        stroke->addPoint(Point(180, 80));
+        const auto* raw = stroke.get();
+        auto page = control->getCurrentPage();
+        control->getDocument()->lock();
+        page->getSelectedLayer()->addElement(std::move(stroke));
+        control->getDocument()->unlock();
+        auto* view = window->getXournal();
+        view->setSelection(
+                SelectionFactory::createFromElementOnActiveLayer(control.get(), page, view->getViewFor(0), raw)
+                        .release());
+        bar()->showForObjectSelection(200, 200);
+        ASSERT_TRUE(waitFor([this]() { return gtk_widget_get_width(get("pdfTbPalette")) > 0; }));
+    }
+
+    /// A key no widget took: it bubbles up to the key controllers of the window
+    bool pressUnhandledKey(guint key) {
+        gboolean handled = false;
+        GListModel* controllers = gtk_widget_observe_controllers(GTK_WIDGET(control->getGtkWindow()));
+        for (guint i = 0; !handled && i < g_list_model_get_n_items(controllers); ++i) {
+            auto* c = GTK_EVENT_CONTROLLER(g_list_model_get_item(controllers, i));
+            if (GTK_IS_EVENT_CONTROLLER_KEY(c) && gtk_event_controller_get_propagation_phase(c) == GTK_PHASE_BUBBLE) {
+                g_signal_emit_by_name(c, "key-pressed", key, 0U, GdkModifierType(0), &handled);
+            }
+            g_object_unref(c);
+        }
+        g_object_unref(controllers);
+        return handled;
+    }
+
+    std::vector<std::string> checkedPresets() const {
+        std::vector<std::string> res;
+        for (const char* id: PRESETS) {
+            if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(get(id)))) {
+                res.emplace_back(id);
+            }
+        }
+        return res;
+    }
+
+    /// The window of the color dialog, once it is on screen
+    GtkWindow* colorDialog() const {
+        GtkWindow* res = nullptr;
+        waitFor([&]() {
+            GListModel* windows = gtk_window_get_toplevels();
+            for (guint i = 0; i < g_list_model_get_n_items(windows); ++i) {
+                auto* w = GTK_WINDOW(g_list_model_get_item(windows, i));
+                if (w != control->getGtkWindow() && gtk_widget_get_mapped(GTK_WIDGET(w)) &&
+                    gtk_window_get_transient_for(w) == control->getGtkWindow()) {
+                    res = w;
+                }
+                g_object_unref(w);
+            }
+            return res != nullptr;
+        });
+        return res;
+    }
+
+    /// Answers GTK's color dialog, a (deprecated) GtkDialog, as its buttons do, and waits until it is gone
+    void answer(GtkWindow* dialog, int response) {
+        ASSERT_NE(g_signal_lookup("response", G_OBJECT_TYPE(dialog)), 0U);
+        g_object_add_weak_pointer(G_OBJECT(dialog), reinterpret_cast<gpointer*>(&dialog));
+        g_signal_emit_by_name(dialog, "response", response);
+        ASSERT_TRUE(waitFor([&]() { return dialog == nullptr; }));
+    }
+};
+
+TEST_F(PdfTextBarGtkTest, bothRowsStartAndEndAtTheSameEdges) {
+    selectText();
+    GtkWidget* panel = get("pdfFloatingToolPanel");
+    const auto box = [&](const char* id) { return boundsIn(get(id), panel); };
+    const auto copy = box("pdfTbCopyText");
+    const auto highlight = box("pdfTbHighlight");
+    const auto type = box("pdfTbChangeType");
+    const auto custom = box("pdfTbHighlightColor");
+    EXPECT_FLOAT_EQ(copy.origin.x, highlight.origin.x);
+    EXPECT_FLOAT_EQ(copy.size.width, highlight.size.width);
+    EXPECT_FLOAT_EQ(type.origin.x + type.size.width, custom.origin.x + custom.size.width);
+    EXPECT_FLOAT_EQ(type.size.width, custom.size.width);
+    // Swatches are circles
+    const auto swatch = box("pdfTbPresetBlue");
+    EXPECT_FLOAT_EQ(swatch.size.width, swatch.size.height);
+}
+
+TEST_F(PdfTextBarGtkTest, eachColorSitsBesideTheActionsItIsFor) {
+    selectText();
+    GtkWidget* lines = gtk_widget_get_parent(get("pdfTbTextColor"));
+    EXPECT_EQ(gtk_widget_get_parent(get("pdfTbUnderline")), lines);
+    EXPECT_EQ(gtk_widget_get_parent(get("pdfTbStrikethrough")), lines);
+    EXPECT_FALSE(gtk_widget_is_ancestor(get("pdfTbHighlight"), lines));
+
+    EXPECT_EQ(gtk_widget_get_next_sibling(get("pdfTbHighlight")), get("pdfTbPalette"));
+    EXPECT_TRUE(gtk_widget_is_ancestor(get("pdfTbHighlightColor"), get("pdfTbPalette")));
+}
+
+TEST_F(PdfTextBarGtkTest, thePresetInUseIsTheOnlyOneRinged) {
+    auto& highlighter = control->getToolHandler()->getTool(TOOL_HIGHLIGHTER);
+    highlighter.setColor(Color(116, 192, 252, 0x80));  // the alpha is no part of the ink
+    selectText();
+    EXPECT_EQ(checkedPresets(), std::vector<std::string>{"pdfTbPresetBlue"});
+
+    // Clicking the ringed one highlights like any other, and it stays ringed
+    g_signal_emit_by_name(get("pdfTbPresetBlue"), "clicked");
+    EXPECT_FALSE(bar()->hasSelection());
+    EXPECT_TRUE(bar()->isHidden());
+    ASSERT_GT(elements().size(), 0U);
+    EXPECT_EQ(elements().front()->getColor(), Color(116, 192, 252));
+    EXPECT_EQ(checkedPresets(), std::vector<std::string>{"pdfTbPresetBlue"});
+
+    highlighter.setColor(Color(1, 2, 3));
+    selectText();
+    EXPECT_TRUE(checkedPresets().empty());
+}
+
+TEST_F(PdfTextBarGtkTest, aSelectedHighlightOffersColorsOnly) {
+    selectText();
+    EXPECT_TRUE(gtk_widget_get_mapped(get("pdfTbHighlight")));
+    bar()->userCancelSelection();
+
+    selectHighlight(Color(140, 233, 154));
+    EXPECT_FALSE(bar()->isHidden());
+    for (const char* id: {"pdfTbCopyText", "pdfTbHighlight", "pdfTbUnderline", "pdfTbStrikethrough", "pdfTbTextColor",
+                          "pdfTbChangeType"}) {
+        EXPECT_FALSE(gtk_widget_get_mapped(get(id))) << id;
+    }
+    EXPECT_TRUE(gtk_widget_get_mapped(get("pdfTbHighlightColor")));
+    EXPECT_EQ(checkedPresets(), std::vector<std::string>{"pdfTbPresetGreen"});
+
+    g_signal_emit_by_name(get("pdfTbPresetPink"), "clicked");
+    EXPECT_TRUE(bar()->isHidden());
+    control->clearSelection();
+    ASSERT_EQ(elements().size(), 1U);
+    EXPECT_EQ(elements().front()->getColor(), Color(250, 162, 193));
+
+    // The text actions are back for the next text selection
+    selectText();
+    EXPECT_TRUE(gtk_widget_get_mapped(get("pdfTbHighlight")));
+    EXPECT_TRUE(gtk_widget_get_mapped(get("pdfTbUnderline")));
+}
+
+TEST_F(PdfTextBarGtkTest, theTextColorMarksNothingUntilALineIsDrawn) {
+    selectText();
+    bar()->pickTextColor(Color(200, 0, 0));
+    EXPECT_TRUE(bar()->hasSelection());
+    EXPECT_FALSE(bar()->isHidden());
+    EXPECT_EQ(elements().size(), 0U);
+
+    g_signal_emit_by_name(get("pdfTbUnderline"), "clicked");
+    ASSERT_GT(elements().size(), 0U);
+    EXPECT_EQ(elements().front()->getColor(), Color(200, 0, 0));
+}
+
+TEST_F(PdfTextBarGtkTest, everyButtonHasATooltipAndLeavesTheKeyboardOnTheCanvas) {
+    selectText();
+    std::vector<const char*> ids{"pdfTbCopyText",  "pdfTbHighlight",  "pdfTbUnderline",     "pdfTbStrikethrough",
+                                 "pdfTbTextColor", "pdfTbChangeType", "pdfTbHighlightColor"};
+    ids.insert(ids.end(), std::begin(PRESETS), std::end(PRESETS));
+    for (const char* id: ids) {
+        const char* tooltip = gtk_widget_get_tooltip_text(get(id));
+        EXPECT_TRUE(tooltip && *tooltip) << id;
+        EXPECT_FALSE(gtk_widget_get_focus_on_click(get(id))) << id;
+        EXPECT_TRUE(gtk_widget_get_focusable(get(id))) << id;
+    }
+}
+
+TEST_F(PdfTextBarGtkTest, theCustomColorIsAppliedByTheDialogAndCancellingKeepsTheSelection) {
+    selectText();
+    g_signal_emit_by_name(get("pdfTbHighlightColor"), "clicked");
+    GtkWindow* dialog = colorDialog();
+    ASSERT_NE(dialog, nullptr);
+    answer(dialog, GTK_RESPONSE_CANCEL);
+    EXPECT_TRUE(bar()->hasSelection());
+    EXPECT_FALSE(bar()->isHidden());
+    EXPECT_EQ(elements().size(), 0U);
+
+    // Taking the color the dialog starts with counts as a pick
+    control->getToolHandler()->getTool(TOOL_HIGHLIGHTER).setColor(Color(116, 192, 252));
+    bar()->show(200, 200);
+    g_signal_emit_by_name(get("pdfTbHighlightColor"), "clicked");
+    dialog = colorDialog();
+    ASSERT_NE(dialog, nullptr);
+    answer(dialog, GTK_RESPONSE_OK);
+    ASSERT_TRUE(waitFor([this]() { return elements().size() > 0; }));
+    EXPECT_EQ(elements().front()->getColor(), Color(116, 192, 252));
+    EXPECT_FALSE(bar()->hasSelection());
+}
+
+TEST_F(PdfTextBarGtkTest, closingTheWindowWithTheColorDialogOpenIsSafe) {
+    selectText();
+    g_signal_emit_by_name(get("pdfTbTextColor"), "clicked");
+    ASSERT_NE(colorDialog(), nullptr);
+    // TearDown destroys the window; the dialog's answer comes after that
+}
+
+TEST_F(PdfTextBarGtkTest, escapeOnAButtonOfTheBarCancelsTheSelection) {
+    selectText();
+    ASSERT_TRUE(gtk_widget_grab_focus(get("pdfTbUnderline")));
+    ASSERT_EQ(focus(), get("pdfTbUnderline"));
+    EXPECT_TRUE(pressUnhandledKey(GDK_KEY_Escape));
+    EXPECT_FALSE(bar()->hasSelection());
+    EXPECT_TRUE(bar()->isHidden());
+    EXPECT_EQ(focus(), canvas());
+
+    selectHighlight(Color(140, 233, 154));
+    ASSERT_TRUE(gtk_widget_grab_focus(get("pdfTbPresetPink")));
+    EXPECT_TRUE(pressUnhandledKey(GDK_KEY_Escape));
+    EXPECT_EQ(window->getXournal()->getSelection(), nullptr);
+    EXPECT_TRUE(bar()->isHidden());
+    EXPECT_EQ(focus(), canvas());
+}
+
+TEST_F(PdfTextBarGtkTest, toolKeysWorkWhileTheBarHasTheKeyboard) {
+    selectText();
+    ASSERT_TRUE(gtk_widget_grab_focus(get("pdfTbUnderline")));
+    EXPECT_TRUE(pressUnhandledKey(GDK_KEY_p));
+    EXPECT_EQ(control->getToolHandler()->getToolType(), TOOL_PEN);
+    EXPECT_EQ(focus(), canvas());
+}
+
+}  // namespace

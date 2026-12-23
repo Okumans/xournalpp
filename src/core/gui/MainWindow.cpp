@@ -300,6 +300,8 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
                                  // the keyboard is on the font button but Esc is meant for the text box).
                                  if (win->control->getTextEditor()) {
                                      win->xournal->endTextAllPages();
+                                 } else if (win->pdfFloatingToolBox->hasSelection()) {
+                                     win->pdfFloatingToolBox->userCancelSelection();
                                  } else if (win->xournal->getSelection()) {
                                      win->xournal->clearSelection();
                                  }
@@ -885,7 +887,8 @@ bool MainWindow::focusIsOnToolChrome() {
         return false;
     }
     auto inside = [focus](GtkWidget* area) { return area && (focus == area || gtk_widget_is_ancestor(focus, area)); };
-    return inside(GTK_WIDGET(headerBar)) || inside(get("floatingPalette")) || inside(get("styleBarRevealer"));
+    return inside(GTK_WIDGET(headerBar)) || inside(get("floatingPalette")) || inside(get("styleBarRevealer")) ||
+           inside(get("pdfFloatingToolbox"));
 }
 
 void MainWindow::focusCanvas() {

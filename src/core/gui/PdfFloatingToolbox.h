@@ -11,6 +11,7 @@
 
 #include "pdf/base/XojPdfPage.h"    // for XojPdfPageSelectionStyle
 #include "util/Color.h"             // for Color
+#include "util/raii/AliveFlag.h"    // for AliveFlag
 #include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
 
 class MainWindow;
@@ -72,12 +73,20 @@ public:
     /// Copy Selection to the Clipboard.
     void copyTextToClipboard();
 
+    /// A highlight color was picked (a preset or the color dialog): it becomes the color of the Highlighter, and the
+    /// selected text is highlighted or the selected highlight recolored with it.
+    void pickHighlightColor(Color picked);
+    /// A color for underline and strikethrough was picked: it becomes the color of the Text tool. Marks nothing yet.
+    void pickTextColor(Color picked);
+
 private:
     void show();
-    static void highlightColorCb(GtkColorDialogButton* button, GParamSpec* pspec, PdfFloatingToolbox* pft);
-    static void textColorCb(GtkColorDialogButton* button, GParamSpec* pspec, PdfFloatingToolbox* pft);
+    static void highlightColorCb(GtkButton* button, PdfFloatingToolbox* pft);
+    static void textColorCb(GtkButton* button, PdfFloatingToolbox* pft);
     static void highlightPresetCb(GtkButton* button, PdfFloatingToolbox* pft);
     void updateColorButtons();
+    /// Opens the color dialog; `picked` runs unless it is cancelled
+    void chooseColor(const char* title, Color initial, void (PdfFloatingToolbox::*picked)(Color));
 
     static gboolean getOverlayPosition(GtkOverlay* overlay, GtkWidget* widget, GdkRectangle* allocation,
                                        PdfFloatingToolbox* self);
@@ -93,7 +102,6 @@ private:
 
 private:
     bool objectSelection = false;
-    bool updatingColorButtons = false;
     GtkWidget* floatingToolbox;
     MainWindow* theMainWindow;
     Color color;      ///< Remembered Highlighter color
@@ -104,6 +112,9 @@ private:
 
     std::unique_ptr<PdfElemSelection> pdfElemSelection;
     std::vector<std::pair<xoj::util::GObjectSPtr<GObject>, gulong>> signalConnections;
+
+    xoj::util::GObjectSPtr<GCancellable> colorDialogCancellable;
+    xoj::util::AliveFlag alive;
 
     struct {
         int x;
