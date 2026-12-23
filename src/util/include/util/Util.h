@@ -74,6 +74,16 @@ void execInUiThread(Fun&& callback, gint priority = G_PRIORITY_DEFAULT_IDLE) {
     }
 }
 
+/**
+ * Destroys `object` in the UI thread, for what the UI thread may still be reading: cairo does not lock the link between
+ * a surface and a recording or render node painted from it. Runs ahead of the next redraw, so that released buffers do
+ * not pile up behind it.
+ */
+template <class T>
+void releaseInUiThread(T object) {
+    execInUiThread([object = std::move(object)]() {}, G_PRIORITY_HIGH_IDLE);
+}
+
 inline void cairo_set_dash_from_vector(cairo_t* cr, const std::vector<double>& dashes, double offset) {
     cairo_set_dash(cr, dashes.data(), static_cast<int>(dashes.size()), offset);
 }

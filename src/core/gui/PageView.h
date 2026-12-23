@@ -342,6 +342,8 @@ private:
     xoj::view::Mask buffer;
     mutable std::mutex drawingMutex;
     uint64_t bufferGeneration = 0;
+    /// The canvas has painted the buffer into a recording surface, which stays linked to it
+    bool bufferLinked = false;
     bool bufferFullDirty = true;
     Range bufferDirtyRange;
     struct PageTextureCache {

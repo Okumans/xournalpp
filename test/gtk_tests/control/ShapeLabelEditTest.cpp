@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../PageViewTestPeer.h"
 #include "../TextEditorTestPeer.h"
 #include "control/Control.h"
 #include "control/ToolHandler.h"
@@ -45,19 +46,6 @@
 #include "filesystem.h"
 
 /// Reads the page view's pending rerender rectangles (a friend of XojPageView)
-struct PageViewTestPeer {
-    /// Forget everything pending, so the next rerenderRect() is recorded rather than folded into a full rerender
-    static void resetPending(XojPageView* v) {
-        std::lock_guard lock(v->repaintRectMutex);
-        v->rerenderRects.clear();
-        v->rerenderComplete = false;
-    }
-    static std::vector<xoj::util::Rectangle<double>> pending(XojPageView* v) {
-        std::lock_guard lock(v->repaintRectMutex);
-        return v->rerenderRects;
-    }
-};
-
 namespace {
 
 /// Records the regions a TextEditionView asks to repaint

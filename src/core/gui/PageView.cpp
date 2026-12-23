@@ -2011,6 +2011,7 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
             rerenderPageForTarget(zoom, dpiScale);
         }
         this->buffer.paintTo(cr, scaledPreview ? CAIRO_FILTER_FAST : CAIRO_FILTER_GOOD);
+        this->bufferLinked = true;
     }  // Restore the state of cr and then release the mutex
        // restoring the state of cr ensures this->buffer.surface is not longer referenced as the source in cr.
 
