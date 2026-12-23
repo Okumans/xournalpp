@@ -91,6 +91,10 @@ struct PageViewTestPeer {
         }
         return out;
     }
+    /// What is marked under the hovering pointer
+    static std::string hover(XojPageView* v) {
+        return std::string(v->hoverHighlight ? "element" : "") + (v->hoverBindHighlight ? "bind" : "");
+    }
     /// Whether the last press may follow a PDF link on release
     /// The overlays are painted only over a rendered page
     static bool isRendered(XojPageView* v) { return v->buffer.isInitialized(); }
