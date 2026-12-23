@@ -55,6 +55,7 @@ inline void handlePrintError(GError*& error, const char* message) {
     }
 }
 
+/// The settings of the last print, without its pages: they say nothing about the document printed next
 xoj::util::GObjectSPtr<GtkPrintSettings> loadPrintSettings(const fs::path& filepath) {
     GtkPrintSettings* settings = nullptr;
     if (fs::exists(filepath)) {
@@ -65,6 +66,8 @@ xoj::util::GObjectSPtr<GtkPrintSettings> loadPrintSettings(const fs::path& filep
     if (settings == nullptr) {
         settings = gtk_print_settings_new();
     }
+    gtk_print_settings_unset(settings, GTK_PRINT_SETTINGS_PRINT_PAGES);
+    gtk_print_settings_unset(settings, GTK_PRINT_SETTINGS_PAGE_RANGES);
     return xoj::util::GObjectSPtr<GtkPrintSettings>(settings, xoj::util::adopt);
 }
 

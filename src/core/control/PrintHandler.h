@@ -35,8 +35,7 @@ public:
 /**
  * Shows the print dialog, and prints once the user confirms
  * @param currentPage 0-based
- * @param selectedPages The pages chosen when the dialog opens (0-based), in place of those of the saved print settings.
- *                      May be empty.
+ * @param selectedPages The pages chosen when the dialog opens (0-based). All pages if empty.
  */
 std::unique_ptr<PrintSession> print(Document* doc, GladeSearchpath* gladeSearchPath, Settings* settings,
                                     size_t currentPage, const std::vector<size_t>& selectedPages, GtkWindow* parent,
