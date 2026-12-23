@@ -1,0 +1,432 @@
+/*
+ * Xournal++
+ *
+ * Characterization of export as the user reaches it: the export dialog, the file chooser and the export job.
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include <algorithm>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <adwaita.h>
+#include <cairo-pdf.h>
+#include <config-test.h>
+#include <gdk-pixbuf/gdk-pixbuf.h>
+#include <gtest/gtest.h>
+#include <gtk/gtk.h>
+#include <zlib.h>
+
+#include "control/Control.h"
+#include "control/jobs/CustomExportJob.h"
+#include "control/jobs/ExportParameters.h"
+#include "control/jobs/PdfExportJob.h"
+#include "control/jobs/XournalScheduler.h"
+#include "control/settings/Settings.h"
+#include "gui/GladeSearchpath.h"
+#include "gui/MainWindow.h"
+#include "gui/dialog/ExportDialog.h"
+#include "model/Document.h"
+#include "model/DocumentHandler.h"
+#include "model/XojPage.h"
+
+#include "filesystem.h"
+
+namespace {
+
+void runMainLoop(int milliseconds = 150) {
+    const gint64 end = g_get_monotonic_time() + milliseconds * 1000;
+    const guint wakeUp = g_timeout_add(10, +[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr);
+    while (g_get_monotonic_time() < end) {
+        g_main_context_iteration(nullptr, true);
+    }
+    g_source_remove(wakeUp);
+}
+
+/// Runs the main loop until the condition holds, for at most ten seconds
+template <class Condition>
+bool waitFor(const Condition& condition) {
+    const gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+    while (!condition()) {
+        if (g_get_monotonic_time() > end) {
+            return false;
+        }
+        runMainLoop(20);
+    }
+    return true;
+}
+
+template <class Predicate>
+GtkWidget* findWidget(GtkWidget* root, const Predicate& matches) {
+    if (matches(root)) {
+        return root;
+    }
+    for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
+        if (GtkWidget* found = findWidget(c, matches)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+GtkWidget* byId(GtkWindow* window, const char* id) {
+    GtkWidget* widget = findWidget(GTK_WIDGET(window), [id](GtkWidget* w) {
+        return GTK_IS_BUILDABLE(w) && g_strcmp0(gtk_buildable_get_buildable_id(GTK_BUILDABLE(w)), id) == 0;
+    });
+    EXPECT_NE(widget, nullptr) << id;
+    return widget;
+}
+
+template <class Predicate>
+GtkWindow* findToplevel(const Predicate& matches) {
+    GtkWindow* found = nullptr;
+    GList* list = gtk_window_list_toplevels();
+    for (GList* l = list; l && !found; l = l->next) {
+        if (matches(GTK_WIDGET(l->data)) && gtk_widget_get_visible(GTK_WIDGET(l->data))) {
+            found = GTK_WINDOW(l->data);
+        }
+    }
+    g_list_free(list);
+    return found;
+}
+
+/// The text of the message dialog that is open, or "" if there is none. Closes it.
+std::string takeMessage() {
+    GtkWindow* dialog = findToplevel([](GtkWidget* w) { return ADW_IS_MESSAGE_DIALOG(w); });
+    if (!dialog) {
+        return "";
+    }
+    auto* message = ADW_MESSAGE_DIALOG(dialog);
+    const char* heading = adw_message_dialog_get_heading(message);
+    std::string text = heading ? heading : "";
+    if (const char* body = adw_message_dialog_get_body(message); body && *body) {
+        text += std::string(text.empty() ? "" : "\n") + body;
+    }
+    gtk_window_destroy(dialog);
+    runMainLoop(20);
+    return text;
+}
+
+std::string readGz(const fs::path& path) {
+    std::string content;
+    if (gzFile f = gzopen(path.string().c_str(), "rb")) {
+        char buf[4096];
+        for (int n; (n = gzread(f, buf, sizeof(buf))) > 0;) {
+            content.append(buf, static_cast<size_t>(n));
+        }
+        gzclose(f);
+    }
+    return content;
+}
+
+std::string head(const fs::path& path, size_t length) {
+    std::ifstream in(path, std::ios::binary);
+    std::string content(length, '\0');
+    in.read(content.data(), static_cast<std::streamsize>(length));
+    content.resize(static_cast<size_t>(in.gcount()));
+    return content;
+}
+
+std::vector<std::string> formatNames(GtkWindow* dialog) {
+    std::vector<std::string> names;
+    GListModel* model = adw_combo_row_get_model(ADW_COMBO_ROW(byId(dialog, "cbtExportFormat")));
+    for (guint i = 0; model && i < g_list_model_get_n_items(model); ++i) {
+        auto* item = GTK_STRING_OBJECT(g_list_model_get_item(model, i));
+        names.emplace_back(gtk_string_object_get_string(item));
+        g_object_unref(item);
+    }
+    return names;
+}
+
+// The rows of the format list
+enum Row : guint { PDF, PNG, SVG, XOJ, LEGACY };
+
+class ExportFormatsGtkTest: public ::testing::Test {
+protected:
+    void SetUp() override {
+        if (!gtk_init_check() || gdk_display_get_default() == nullptr) {
+            GTEST_SKIP() << "Requires a GTK display";
+        }
+        adw_init();
+        dir = fs::temp_directory_path() / "xopp_gtk_export_formats";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        paths.addSearchDirectory(fs::path(PROJECT_BINARY_DIR) / "ui");
+        paths.addSearchDirectory(fs::path(PROJECT_SOURCE_DIR) / "ui");
+
+        static int appCounter = 0;
+        const std::string appId = "com.github.xournalpp.ExportFormatsGtkTest.t" + std::to_string(++appCounter);
+        app = gtk_application_new(appId.c_str(), G_APPLICATION_NON_UNIQUE);
+        ASSERT_TRUE(g_application_register(G_APPLICATION(app), nullptr, nullptr));
+
+        control = std::make_unique<Control>(G_APPLICATION(app), &paths);
+        control->getSettings()->setAutosaveEnabled(false);
+        control->getSettings()->setLastSavePath(dir);
+        window = std::make_unique<MainWindow>(&paths, control.get(), app);
+        control->initWindow(window.get(), true);
+        window->populate(&paths);
+        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        window->show(nullptr);
+        control->getScheduler()->start();
+        runMainLoop();
+        Document* doc = control->getDocument();
+        doc->lock();
+        while (doc->getPageCount() > 0) {
+            doc->deletePage(0);
+        }
+        while (doc->getPageCount() < 3) {
+            doc->addPage(std::make_shared<XojPage>(200, 260));
+        }
+        doc->unlock();
+    }
+
+    void TearDown() override {
+        if (control) {
+            control->getScheduler()->stop();
+            runMainLoop(30);
+        }
+        window.reset();
+        runMainLoop(30);
+        control.reset();
+        if (app) {
+            g_object_unref(app);
+        }
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+    }
+
+    /// What the dialog hands over for a row of the format list; `setup` changes the settings first
+    template <class Setup>
+    std::unique_ptr<ExportParameters> parametersFor(Row row, Setup setup, bool hasPdfBackground = false) {
+        std::unique_ptr<ExportParameters> result;
+        xoj::popup::ExportDialog dialog(&paths, 2, 3, hasPdfBackground,
+                                        [&](std::unique_ptr<ExportParameters> p) { result = std::move(p); });
+        adw_combo_row_set_selected(ADW_COMBO_ROW(byId(dialog.getWindow(), "cbtExportFormat")), row);
+        setup(dialog.getWindow());
+        gtk_window_present(dialog.getWindow());
+        runMainLoop(20);
+        g_signal_emit_by_name(byId(dialog.getWindow(), "btOk"), "clicked");
+        runMainLoop(20);
+        return result;
+    }
+    std::unique_ptr<ExportParameters> parametersFor(Row row) {
+        return parametersFor(row, [](GtkWindow*) {});
+    }
+
+    /// Runs the job as the scheduler would and returns the message shown to the user
+    std::string runJob(Job* job) {
+        control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
+        job->unref();
+        EXPECT_TRUE(waitFor([&] { return !gtk_widget_get_visible(window->get("statusbar")); }));
+        runMainLoop(50);
+        return takeMessage();
+    }
+
+    std::string exportTo(const fs::path& path, std::unique_ptr<ExportParameters> parameters) {
+        return runJob(new CustomExportJob(control.get(), path, std::move(parameters)));
+    }
+
+    /// Makes `path` a two page PDF and makes it the background of the document
+    void useBackgroundPdf(const fs::path& path, bool attach) {
+        cairo_surface_t* s = cairo_pdf_surface_create(path.string().c_str(), 200, 260);
+        cairo_t* cr = cairo_create(s);
+        cairo_show_page(cr);
+        cairo_show_page(cr);
+        cairo_destroy(cr);
+        cairo_surface_destroy(s);
+        ASSERT_TRUE(control->getDocument()->readPdf(path, true, attach));
+    }
+
+    std::vector<std::string> files() const {
+        std::vector<std::string> names;
+        for (const auto& e: fs::directory_iterator(dir)) {
+            names.push_back(e.path().filename().string());
+        }
+        std::sort(names.begin(), names.end());
+        return names;
+    }
+
+    fs::path dir;
+    GladeSearchpath paths;
+    GtkApplication* app = nullptr;
+    std::unique_ptr<Control> control;
+    std::unique_ptr<MainWindow> window;
+};
+
+using Names = std::vector<std::string>;
+
+TEST_F(ExportFormatsGtkTest, DialogOffersTheFiveFormatsAndStartsWithPdf) {
+    xoj::popup::ExportDialog dialog(&paths, 1, 3, true, [](std::unique_ptr<ExportParameters>) {});
+    GtkWindow* win = dialog.getWindow();
+    EXPECT_EQ(formatNames(win), (Names{"PDF", "PNG", "SVG", "XOJ", "Xournal++ legacy (shapes as strokes)"}));
+    EXPECT_EQ(adw_combo_row_get_selected(ADW_COMBO_ROW(byId(win, "cbtExportFormat"))), 0U);
+    EXPECT_EQ(adw_combo_row_get_selected(ADW_COMBO_ROW(byId(win, "cbBackgroundType"))), 2U);
+}
+
+TEST_F(ExportFormatsGtkTest, DialogShowsTheOptionsOfTheFormat) {
+    struct Expected {
+        Row row;
+        bool quality, progressive, backend, ranges;
+    };
+    for (const bool hasPdf: {false, true}) {
+        xoj::popup::ExportDialog dialog(&paths, 1, 3, hasPdf, [](std::unique_ptr<ExportParameters>) {});
+        GtkWindow* win = dialog.getWindow();
+        // PDF last: selecting the row that is already selected notifies nothing
+        for (const auto& e: {Expected{PNG, true, false, false, true}, Expected{SVG, false, false, false, true},
+                             Expected{XOJ, false, false, false, false}, Expected{LEGACY, false, false, false, false},
+                             Expected{PDF, false, true, hasPdf, true}}) {
+            SCOPED_TRACE(testing::Message() << "row " << e.row << ", pdf background " << hasPdf);
+            adw_combo_row_set_selected(ADW_COMBO_ROW(byId(win, "cbtExportFormat")), e.row);
+            EXPECT_EQ(gtk_widget_get_visible(byId(win, "cbQuality")), e.quality);
+            EXPECT_EQ(gtk_widget_get_visible(byId(win, "sbQualityValue")), e.quality);
+            EXPECT_EQ(gtk_widget_get_visible(byId(win, "cbProgressiveMode")), e.progressive);
+            EXPECT_EQ(gtk_widget_get_visible(byId(win, "cbtPdfExportBackend")), e.backend);
+            EXPECT_TRUE(gtk_widget_get_visible(byId(win, "cbBackgroundType")));
+            EXPECT_EQ(gtk_widget_get_sensitive(byId(win, "groupPages")), e.ranges);
+            EXPECT_EQ(gtk_widget_get_sensitive(byId(win, "exportPagePickerPane")), e.ranges);
+        }
+    }
+}
+
+TEST_F(ExportFormatsGtkTest, DialogDefaultsAndCancel) {
+    auto parameters = parametersFor(PNG);
+    ASSERT_TRUE(parameters);
+    EXPECT_EQ(parameters->backgroundType, EXPORT_BACKGROUND_ALL);
+    EXPECT_FALSE(parameters->progressiveMode);
+    EXPECT_EQ(parameters->qualityParameter.getQualityCriterion(), EXPORT_QUALITY_DPI);
+    EXPECT_EQ(parameters->qualityParameter.getValue(), 300);
+    ASSERT_EQ(parameters->pageRanges.size(), 1U);
+    EXPECT_EQ(parameters->pageRanges[0].last, 2U);
+
+    bool called = false;
+    xoj::popup::ExportDialog dialog(&paths, 1, 3, false, [&](std::unique_ptr<ExportParameters>) { called = true; });
+    gtk_window_present(dialog.getWindow());
+    gtk_window_close(dialog.getWindow());
+    runMainLoop(50);
+    EXPECT_FALSE(called);
+}
+
+TEST_F(ExportFormatsGtkTest, JobWritesPagesAsImages) {
+    auto width = parametersFor(PNG, [](GtkWindow* w) {
+        adw_combo_row_set_selected(ADW_COMBO_ROW(byId(w, "cbQuality")), EXPORT_QUALITY_WIDTH);
+        adw_spin_row_set_value(ADW_SPIN_ROW(byId(w, "sbQualityValue")), 100);
+        adw_combo_row_set_selected(ADW_COMBO_ROW(byId(w, "cbBackgroundType")), EXPORT_BACKGROUND_NONE);
+    });
+    EXPECT_EQ(exportTo(dir / "a.png", std::move(width)), "");
+    EXPECT_EQ(files(), (Names{"a-1.png", "a-2.png", "a-3.png"}));
+    GdkPixbuf* pix = gdk_pixbuf_new_from_file((dir / "a-1.png").string().c_str(), nullptr);
+    ASSERT_NE(pix, nullptr);
+    EXPECT_EQ(gdk_pixbuf_get_width(pix), 100);
+    EXPECT_EQ(gdk_pixbuf_get_height(pix), 130);
+    EXPECT_TRUE(gdk_pixbuf_get_has_alpha(pix));
+    EXPECT_EQ(gdk_pixbuf_read_pixels(pix)[3], 0) << "transparent without a background";
+    g_object_unref(pix);
+
+    auto current = parametersFor(
+            SVG, [](GtkWindow* w) { gtk_check_button_set_active(GTK_CHECK_BUTTON(byId(w, "rdRangeCurrent")), true); });
+    EXPECT_EQ(exportTo(dir / "b.svg", std::move(current)), "");
+    EXPECT_EQ(head(dir / "b.svg", 5), "<?xml");
+}
+
+TEST_F(ExportFormatsGtkTest, JobWritesPdf) {
+    auto pages = parametersFor(
+            PDF, [](GtkWindow* w) { gtk_editable_set_text(GTK_EDITABLE(byId(w, "txtPages")), "2-"); });
+    EXPECT_EQ(exportTo(dir / "a.pdf", std::move(pages)), "");
+    DocumentHandler handler;
+    Document result(&handler);
+    ASSERT_TRUE(result.readPdf(dir / "a.pdf", true, false));
+    EXPECT_EQ(result.getPageCount(), 2U);
+}
+
+/// The whole document whatever the range, in one gzip file
+TEST_F(ExportFormatsGtkTest, JobWritesTheOldFormats) {
+    const auto currentPage = [](GtkWindow* w) {
+        gtk_check_button_set_active(GTK_CHECK_BUTTON(byId(w, "rdRangeCurrent")), true);
+    };
+    for (const auto [row, name]: {std::pair{XOJ, "a.xoj"}, std::pair{LEGACY, "b.xopp"}}) {
+        EXPECT_EQ(exportTo(dir / name, parametersFor(row, currentPage)), "") << name;
+        const std::string xml = readGz(dir / name);
+        size_t pages = 0;
+        for (size_t at = xml.find("<page "); at != std::string::npos; at = xml.find("<page ", at + 1)) {
+            ++pages;
+        }
+        EXPECT_EQ(pages, 3U) << name;
+        EXPECT_EQ(xml.find("Xournal document (Compatibility)") != std::string::npos, row == XOJ) << name;
+    }
+}
+
+TEST_F(ExportFormatsGtkTest, JobShowsTheErrorOfTheFormat) {
+    const fs::path missing = dir / "no" / "such";
+    EXPECT_EQ(exportTo(missing / "a.png", parametersFor(PNG)), "Error save image #2");
+    EXPECT_EQ(exportTo(missing / "a.svg", parametersFor(SVG)), "Error save image #1");
+    EXPECT_EQ(exportTo(missing / "a.pdf", parametersFor(PDF)), "") << "a missing folder is not reported for PDF";
+    for (const auto [row, name]: {std::pair{XOJ, "a.xoj"}, std::pair{LEGACY, "a.xopp"}}) {
+        const std::string message = exportTo(missing / name, parametersFor(row));
+        EXPECT_EQ(message.rfind("Save file error: ", 0), 0U) << message;
+    }
+    EXPECT_EQ(files(), Names{});
+}
+
+/// A13. The export jobs let an attached PDF be overwritten even if it is a file, unlike the command line
+TEST_F(ExportFormatsGtkTest, PdfExportAndTheBackgroundPdf) {
+    const std::string refusal = "Do not overwrite the background PDF! This will cause errors!";
+
+    useBackgroundPdf(dir / "linked.pdf", false);
+    EXPECT_EQ(exportTo(dir / "linked.pdf", parametersFor(PDF)), refusal);
+    EXPECT_EQ(runJob(new PdfExportJob(control.get(), dir / "linked.pdf")), refusal);
+
+    // The form of the attached PDF of a .xoj: a file next to the document
+    useBackgroundPdf(dir / "doc.xoj.bg.pdf", true);
+    const auto before = fs::file_size(dir / "doc.xoj.bg.pdf");
+    EXPECT_EQ(exportTo(dir / "doc.xoj.bg.pdf", parametersFor(PDF)), "");
+    EXPECT_NE(fs::file_size(dir / "doc.xoj.bg.pdf"), before) << "overwritten";
+}
+
+/// Through Control: the dialog, then the file chooser with the name, extension and filter of the format
+TEST_F(ExportFormatsGtkTest, FileChooserSuggestsNameAndFilterOfTheFormat) {
+    struct Expected {
+        Row row;
+        const char* extension;
+        const char* filter;
+    };
+    for (const auto& e: {Expected{PDF, ".pdf", "PDF files"}, Expected{PNG, ".png", "PNG graphics"},
+                         Expected{SVG, ".svg", "SVG graphics"}, Expected{XOJ, ".xoj", "Xournal files"},
+                         Expected{LEGACY, ".xopp", "Xournal++ files"}}) {
+        SCOPED_TRACE(e.extension);
+        control->exportAs();
+        runMainLoop();
+        GtkWindow* dialog = findToplevel([](GtkWidget* w) {
+            return ADW_IS_WINDOW(w) && g_strcmp0(gtk_window_get_title(GTK_WINDOW(w)), "Export") == 0;
+        });
+        ASSERT_NE(dialog, nullptr);
+        adw_combo_row_set_selected(ADW_COMBO_ROW(byId(dialog, "cbtExportFormat")), e.row);
+        g_signal_emit_by_name(byId(dialog, "btOk"), "clicked");
+
+        GtkWindow* chooser = nullptr;
+        ASSERT_TRUE(waitFor([&] {
+            chooser = findToplevel([](GtkWidget* w) { return GTK_IS_FILE_CHOOSER(w); });
+            return chooser != nullptr;
+        }));
+        G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+        char* name = gtk_file_chooser_get_current_name(GTK_FILE_CHOOSER(chooser));
+        ASSERT_NE(name, nullptr);
+        EXPECT_EQ(fs::path(name).extension().string(), e.extension) << name;
+        g_free(name);
+        GtkFileFilter* filter = gtk_file_chooser_get_filter(GTK_FILE_CHOOSER(chooser));
+        ASSERT_NE(filter, nullptr);
+        EXPECT_STREQ(gtk_file_filter_get_name(filter), e.filter);
+
+        // Cancelling exports nothing
+        gtk_dialog_response(GTK_DIALOG(chooser), GTK_RESPONSE_CANCEL);
+        G_GNUC_END_IGNORE_DEPRECATIONS
+        runMainLoop();
+        EXPECT_FALSE(gtk_widget_get_visible(window->get("statusbar")));
+    }
+    EXPECT_EQ(files(), Names{});
+}
+
+}  // namespace

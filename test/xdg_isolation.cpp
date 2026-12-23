@@ -8,6 +8,7 @@
  * touch the developer's own ~/.config, ~/.local/share or ~/.cache. This complements the environment that ctest sets.
  * TMPDIR gets a private directory too, so tests that write fixed file names to the temp directory (e.g. the save/reload
  * round trips in LoadHandlerTest) cannot race against each other when ctest runs them in parallel.
+ * Desktop portals are turned off as well: with them, a file dialog of a test opens on the developer's own desktop.
  *
  * @license GNU GPLv2 or later
  */
@@ -35,6 +36,7 @@ void removeIsolatedRoot() {
 // Priority 101: run before the constructors of other translation units and libraries that might query the user
 // directories (GLib caches them on first use).
 __attribute__((constructor(101))) void isolateXdgDirectories() {
+    g_setenv("GDK_DEBUG", "no-portals", FALSE);
     gchar* root = g_dir_make_tmp("xournalpp-test-xdg-XXXXXX", nullptr);
     if (root == nullptr) {
         return;  // Keep the environment (e.g. set by ctest) rather than failing before main()
