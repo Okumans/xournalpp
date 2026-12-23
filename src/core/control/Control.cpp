@@ -2752,12 +2752,7 @@ static const xoj::FileType& getFileType(ExportFormat fmt) {
     if (const auto* format = xoj::exporting::portedFormat(fmt)) {
         return format->getFileType();
     }
-    switch (fmt) {
-        case EXPORT_XOPP_LEGACY:
-            return xoj::FileTypes::XOPP;
-        default:
-            return xoj::FileTypes::PDF;
-    }
+    return xoj::FileTypes::PDF;
 }
 
 void Control::exportAs() { showExportDialog(std::nullopt); }

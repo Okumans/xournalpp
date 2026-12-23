@@ -7,12 +7,7 @@
 #include "control/exportformat/ExportFormatRegistry.h"  // for portedFormat
 #include "control/jobs/BaseExportJob.h"                 // for BaseExportJob::ExportType
 #include "control/jobs/ExportParameters.h"            // for ExportParameters
-#include "control/xojfile/LegacyXoppExportHandler.h"  // for LegacyXoppExportHandler
-#include "model/Document.h"                           // for Document
-#include "util/XojMsgBox.h"                           // for XojMsgBox
 #include "util/i18n.h"                                // for _, FS, _F
-
-#include "SaveJob.h"      // for SaveJob
 
 
 CustomExportJob::CustomExportJob(Control* control, fs::path output, std::unique_ptr<ExportParameters> params):
@@ -22,38 +17,11 @@ CustomExportJob::CustomExportJob(Control* control, fs::path output, std::unique_
 
 CustomExportJob::~CustomExportJob() = default;
 
-template <class Handler>
-void CustomExportJob::runXmlExport() {
-    SaveJob::updatePreview(control);
-    Document* doc = this->control->getDocument();
-
-    Handler h;
-    doc->lock_shared();
-    h.prepareSave(doc, filepath);
-    h.saveTo(filepath, this->control);
-    doc->unlock_shared();
-
-    if (!h.getErrorMessage().empty()) {
-        this->lastError = FS(_F("Save file error: {1}") % h.getErrorMessage());
-
-        callAfterRun();
-    }
-}
-
 void CustomExportJob::run() {
     if (const auto* format = xoj::exporting::portedFormat(parameters->format)) {
         this->errorMsg = format->run(control, this->filepath, *parameters);
         if (!this->errorMsg.empty()) {
             callAfterRun();
         }
-    } else if (parameters->format == EXPORT_XOPP_LEGACY) {
-        runXmlExport<LegacyXoppExportHandler>();
-    }
-}
-
-void CustomExportJob::afterRun() {
-    const std::string& msg = !this->lastError.empty() ? this->lastError : this->errorMsg;
-    if (!msg.empty()) {
-        XojMsgBox::showErrorToUser(control->getGtkWindow(), msg);
     }
 }

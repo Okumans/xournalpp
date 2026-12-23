@@ -2,6 +2,7 @@
 
 #include <utility>  // for move
 
+#include "LegacyXoppExportFormat.h"
 #include "PdfExportFormat.h"
 #include "PngExportFormat.h"
 #include "SvgExportFormat.h"
@@ -26,6 +27,7 @@ ExportFormatRegistry ExportFormatRegistry::makeBuiltin() {
     registry.add(std::make_unique<PngExportFormat>());
     registry.add(std::make_unique<SvgExportFormat>());
     registry.add(std::make_unique<XojExportFormat>());
+    registry.add(std::make_unique<LegacyXoppExportFormat>());
     return registry;
 }
 
@@ -44,6 +46,8 @@ const ExportFormat* portedFormat(::ExportFormat format) {
             return ExportFormatRegistry::builtin().find("svg");
         case EXPORT_XOJ:
             return ExportFormatRegistry::builtin().find("xoj");
+        case EXPORT_XOPP_LEGACY:
+            return ExportFormatRegistry::builtin().find("xopp-legacy");
         default:
             return nullptr;
     }

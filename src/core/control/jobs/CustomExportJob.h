@@ -12,7 +12,6 @@
 #pragma once
 
 #include <memory>  // for unique_ptr
-#include <string>  // for string
 
 #include "BaseExportJob.h"  // for BaseExportJob
 #include "filesystem.h"     // for path
@@ -30,16 +29,6 @@ protected:
 public:
     void run() override;
 
-protected:
-    void afterRun() override;
-
-    /// Writes the document as XML with the given SaveHandler subclass
-    template <class Handler>
-    void runXmlExport();
-
-
 private:
     std::unique_ptr<ExportParameters> parameters;
-
-    std::string lastError;
 };
