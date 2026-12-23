@@ -275,11 +275,17 @@ TEST(ExportScripting, PdfRefusesToOverwriteTheLinkedBackground) {
               "Do not overwrite the background PDF! This will cause errors!");
     EXPECT_EQ(readFile(tmp / "bg.pdf"), before);
 
-    // The same for the file of an attached PDF, as next to a .xoj
-    ASSERT_TRUE(d.doc.readPdf(tmp / "bg.pdf", true, true));
-    EXPECT_EQ(messageOf([&] { pdf(&d.doc, tmp / "bg.pdf"); }),
+    // The same for the file of an attached PDF next to a .xoj
+    fs::copy_file(tmp / "bg.pdf", tmp / "doc.xoj.bg.pdf");
+    ASSERT_TRUE(d.doc.readPdf(tmp / "doc.xoj.bg.pdf", true, true));
+    EXPECT_EQ(messageOf([&] { pdf(&d.doc, tmp / "doc.xoj.bg.pdf"); }),
               "Do not overwrite the background PDF! This will cause errors!");
-    EXPECT_EQ(readFile(tmp / "bg.pdf"), before);
+    EXPECT_EQ(readFile(tmp / "doc.xoj.bg.pdf"), before);
+
+    // But not for the original of an embedded one
+    ASSERT_TRUE(d.doc.readPdf(tmp / "bg.pdf", true, true));
+    EXPECT_NO_THROW(pdf(&d.doc, tmp / "bg.pdf"));
+    EXPECT_NE(readFile(tmp / "bg.pdf"), before);
 }
 
 #ifdef ENABLE_PLUGINS

@@ -3,7 +3,7 @@
 #include <glib.h>  // for g_warning
 
 #include "control/Control.h"                     // for Control
-#include "control/exportformat/BackgroundPdf.h"  // for isBackgroundPdfFile
+#include "control/exportformat/BackgroundPdf.h"  // for isNeededBackgroundPdf
 #include "control/jobs/BlockingJob.h"   // for BlockingJob
 #include "model/Document.h"             // for Document
 #include "util/XojMsgBox.h"             // for XojMsgBox
@@ -15,7 +15,7 @@ BaseExportJob::~BaseExportJob() = default;
 
 static auto checkOverwriteBackgroundPDF(Document* doc, fs::path const& file, std::string& errorMsg) -> bool {
     try {
-        if (xoj::exporting::isBackgroundPdfFile(*doc, file)) {
+        if (xoj::exporting::isNeededBackgroundPdf(*doc, file)) {
             // If the new file name (with the selected extension) is the previously selected pdf, warn the user
             errorMsg = _("Do not overwrite the background PDF! This will cause errors!");
             return false;

@@ -395,9 +395,9 @@ TEST_F(ExportFormatsGtkTest, JobShowsTheErrorOfTheFormat) {
 TEST_F(ExportFormatsGtkTest, PdfExportDoesNotOverwriteTheBackgroundPdf) {
     const std::string refusal = "Do not overwrite the background PDF! This will cause errors!";
 
-    // Linked, and attached in the form of a .xoj (a file next to the document), and embedded by a save, which keeps
-    // the path of the PDF it was linked to
-    for (const auto [name, attach]: {std::pair{"linked.pdf", false}, std::pair{"doc.xoj.bg.pdf", true}}) {
+    // Linked, and attached in the form of a .xoj or an old .xopp (a file next to the document)
+    for (const auto [name, attach]:
+         {std::pair{"linked.pdf", false}, std::pair{"doc.xoj.bg.pdf", true}, std::pair{"doc.xopp.bg_2.pdf", true}}) {
         SCOPED_TRACE(name);
         useBackgroundPdf(dir / name, attach);
         const auto before = fs::file_size(dir / name);
@@ -406,6 +406,12 @@ TEST_F(ExportFormatsGtkTest, PdfExportDoesNotOverwriteTheBackgroundPdf) {
         EXPECT_EQ(fs::file_size(dir / name), before);
     }
 
+    // Any other name is fine
+    EXPECT_EQ(exportTo(dir / "copy.pdf", parametersFor(PDF)), "");
+    EXPECT_TRUE(fs::exists(dir / "copy.pdf"));
+}
+
+TEST_F(ExportFormatsGtkTest, PdfExportReplacesTheOriginalOfAnEmbeddedPdf) {
     // Saving embeds a linked PDF in the document, which keeps the path of the file it was linked to
     useBackgroundPdf(dir / "source.pdf", false);
     Document* doc = control->getDocument();
@@ -415,11 +421,23 @@ TEST_F(ExportFormatsGtkTest, PdfExportDoesNotOverwriteTheBackgroundPdf) {
     ASSERT_EQ(save.getErrorMessage(), "");
     save.updateDocumentInfo(doc);
     ASSERT_TRUE(doc->isAttachPdf());
-    EXPECT_EQ(exportTo(dir / "source.pdf", parametersFor(PDF)), refusal);
+    const auto embedded = *doc->getPdfBytes();
 
-    // Any other name is fine
-    EXPECT_EQ(exportTo(dir / "copy.pdf", parametersFor(PDF)), "");
-    EXPECT_TRUE(fs::exists(dir / "copy.pdf"));
+    // By "Export as PDF" and by "Export as..."
+    std::ofstream(dir / "source.pdf") << "the original";
+    EXPECT_EQ(runJob(new PdfExportJob(control.get(), dir / "source.pdf")), "");
+    EXPECT_EQ(head(dir / "source.pdf", 5), "%PDF-");
+    std::ofstream(dir / "source.pdf") << "the original";
+    EXPECT_EQ(exportTo(dir / "source.pdf", parametersFor(PDF)), "");
+    EXPECT_EQ(head(dir / "source.pdf", 5), "%PDF-");
+
+    // The notebook goes on with its own copy of the original
+    EXPECT_TRUE(*doc->getPdfBytes() == embedded);
+    EXPECT_EQ(doc->getPdfPageCount(), 2U);
+    SaveHandler again;
+    again.prepareSave(doc, dir / "again.xopp");
+    again.saveTo(dir / "again.xopp");
+    EXPECT_EQ(again.getErrorMessage(), "");
 }
 
 /// What a new format takes: a class and its registration. The dialog and the job need no change.
