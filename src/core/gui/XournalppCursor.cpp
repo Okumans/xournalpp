@@ -8,9 +8,10 @@
 #include <glib-object.h>  // for g_object_unref
 #include <gtk/gtk.h>      // for gtk_widget_set_cursor
 
-#include "control/Control.h"                 // for Control
-#include "control/ToolEnums.h"               // for TOOL_HAND, TOOL_PEN, TOO...
-#include "control/ToolHandler.h"             // for ToolHandler
+#include "control/Control.h"      // for Control
+#include "control/ToolEnums.h"    // for TOOL_LINK
+#include "control/ToolHandler.h"  // for ToolHandler
+#include "control/canvastool/CanvasTool.h"
 #include "control/settings/Settings.h"       // for Settings
 #include "control/settings/SettingsEnums.h"  // for STYLUS_CURSOR_BIG, STYLU...
 #include "control/zoom/ZoomControl.h"        // for ZoomControl
@@ -23,6 +24,7 @@
 #include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
 #include "util/safe_casts.h"        // for ceil_cast, round_cast
 
+#include "CursorIds.h"
 #include "XournalView.h"  // for XournalView
 
 
@@ -30,40 +32,6 @@
 // cursors.
 // Custom cursors can also compare then set this->currentCursorFlavour to notice changes in colour or size etc. The
 // flavour calculation is specific to each cursor type and is calculated differently within each type.
-
-
-//  All the cursors we want to use. WARNING Make sure to set their css names in cssCursors[] below WARNING
-enum AVAILABLECURSORS {
-    CRSR_nullptr = 0,  // <--- Do Not Modify
-    CRSR_BUSY,
-    CRSR_MOVE,
-    CRSR_MOVING,
-    CRSR_GRAB,
-    CRSR_GRABBING,
-    CRSR_TOP_LEFT_CORNER,
-    CRSR_TOP_RIGHT_CORNER,
-    CRSR_BOTTOM_LEFT_CORNER,
-    CRSR_BOTTOM_RIGHT_CORNER,
-    CRSR_SB_H_DOUBLE_ARROW,
-    CRSR_RESIZE_NWSE,
-    CRSR_RESIZE_NESW,
-    CRSR_SB_V_DOUBLE_ARROW,
-    CRSR_ARROW,
-    CRSR_BLANK_CURSOR,
-    CRSR_XTERM,
-    CRSR_DEFAULT,
-    CRSR_HAND2,
-    CRSR_TCROSS,
-    CRSR_PENORHIGHLIGHTER,
-    CRSR_ERASER,
-    CRSR_DRAWDIRNONE,       // drawdir* keep these consecutive and in order: none,shift,ctrl,shiftctrl
-    CRSR_DRAWDIRSHIFT,      // "
-    CRSR_DRAWDIRCTRL,       // "
-    CRSR_DRAWDIRSHIFTCTRL,  // "
-    CRSR_ALIAS,
-
-    CRSR_END_OF_CURSORS
-};
 
 
 struct cursorStruct {
@@ -145,13 +113,9 @@ void XournalppCursor::setMouseDown(bool mouseDown) {
     }
 
     this->mouseDown = mouseDown;
-    ToolHandler* handler = control->getToolHandler();
-    ToolType type = handler->getToolType();
-
     // Not always an update is needed
-    if (selectionType != CURSOR_SELECTION_NONE || temporaryHand || type == TOOL_HAND || type == TOOL_VERTICAL_SPACE ||
-        type == TOOL_ERASER || type == TOOL_PEN || type == TOOL_HIGHLIGHTER || type == TOOL_LASER_POINTER_PEN ||
-        type == TOOL_LASER_POINTER_HIGHLIGHTER) {
+    if (selectionType != CURSOR_SELECTION_NONE || temporaryHand ||
+        control->getToolHandler()->activeCanvasTool().pointerFollowsButton()) {
         updateCursor();
     }
 }
@@ -254,12 +218,12 @@ void XournalppCursor::updateCursor() {
         setCursor(CRSR_TCROSS);
     } else {
         ToolHandler* handler = control->getToolHandler();
-        ToolType type = handler->getToolType();
+        const auto& tool = handler->activeCanvasTool();
 
 
-        if (this->linkHighlighted && type != TOOL_LINK && !this->mouseDown) {
+        if (this->linkHighlighted && handler->getToolType() != TOOL_LINK && !this->mouseDown) {
             setCursor(CRSR_HAND2);  // over a PDF link that a click (or Ctrl+click) follows
-        } else if (temporaryHand || type == TOOL_HAND) {
+        } else if (temporaryHand || tool.pansView()) {
             if (this->mouseDown) {
                 setCursor(CRSR_GRABBING);
             } else {
@@ -306,50 +270,32 @@ void XournalppCursor::updateCursor() {
             }
         } else if (!this->insidePage) {
             setCursor(CRSR_DEFAULT);
-        } else if (type == TOOL_PEN || type == TOOL_HIGHLIGHTER || type == TOOL_LASER_POINTER_PEN ||
-                   type == TOOL_LASER_POINTER_HIGHLIGHTER) {
-            if (type == TOOL_PEN || type == TOOL_LASER_POINTER_PEN) {
-                cursor = getPenCursor();
-            } else  // must be:  if (type == TOOL_HIGHLIGHTER || type == TOOL_LASER_POINTER_HIGHLIGHTER)
-            {
-                cursor = getHighlighterCursor();
+        } else {
+            const xoj::canvastool::ToolCursor toolCursor =
+                    tool.cursor({this->smartSelectText, this->linkHighlighted, this->invisible});
+            switch (toolCursor.drawn) {
+                case xoj::canvastool::ToolCursor::Drawn::PEN:
+                    cursor = getPenCursor();
+                    break;
+                case xoj::canvastool::ToolCursor::Drawn::HIGHLIGHTER:
+                    cursor = getHighlighterCursor();
+                    break;
+                case xoj::canvastool::ToolCursor::Drawn::ERASER: {
+                    const EraserVisibility visibility = control->getSettings()->getEraserVisibility();
+                    if ((this->inputDevice == INPUT_DEVICE_PEN || this->inputDevice == INPUT_DEVICE_ERASER) &&
+                        (visibility == ERASER_VISIBILITY_NEVER ||
+                         (visibility == ERASER_VISIBILITY_HOVER && this->mouseDown) ||
+                         (visibility == ERASER_VISIBILITY_TOUCH && !this->mouseDown))) {
+                        setCursor(CRSR_BLANK_CURSOR);
+                    } else {
+                        cursor = getEraserCursor();
+                    }
+                    break;
+                }
+                case xoj::canvastool::ToolCursor::Drawn::NONE:
+                    setCursor(toolCursor.themed);
+                    break;
             }
-        } else if (type == TOOL_ERASER) {
-            EraserVisibility visibility = control->getSettings()->getEraserVisibility();
-            if ((this->inputDevice == INPUT_DEVICE_PEN || this->inputDevice == INPUT_DEVICE_ERASER) &&
-                (visibility == ERASER_VISIBILITY_NEVER || (visibility == ERASER_VISIBILITY_HOVER && this->mouseDown) ||
-                 (visibility == ERASER_VISIBILITY_TOUCH && !this->mouseDown))) {
-                setCursor(CRSR_BLANK_CURSOR);
-            } else {
-                cursor = getEraserCursor();
-            }
-        } else if (type == TOOL_TEXT) {
-            if (this->invisible) {
-                setCursor(CRSR_BLANK_CURSOR);
-            } else {
-                setCursor(CRSR_XTERM);
-            }
-        } else if (type == TOOL_LINK) {
-            if (this->linkHighlighted) {
-                setCursor(CRSR_ALIAS);
-            } else {
-                setCursor(CRSR_HAND2);
-            }
-        } else if (type == TOOL_LATEX) {
-            setCursor(CRSR_XTERM);
-        } else if (type == TOOL_IMAGE) {
-            setCursor(CRSR_TCROSS);
-        } else if (type == TOOL_VERTICAL_SPACE) {
-            setCursor(CRSR_SB_V_DOUBLE_ARROW);
-        } else if (type == TOOL_SELECT_OBJECT || type == TOOL_SMART_SELECT) {
-            setCursor(type == TOOL_SMART_SELECT && smartSelectText ? CRSR_XTERM : CRSR_DEFAULT);
-        } else if (type == TOOL_PLAY_OBJECT) {
-            setCursor(CRSR_HAND2);
-        } else if (type == TOOL_SELECT_PDF_TEXT_LINEAR) {
-            setCursor(CRSR_XTERM);
-        } else  // other selections are handled before anyway, because you can move a selection with every tool
-        {
-            setCursor(CRSR_TCROSS);
         }
     }
 

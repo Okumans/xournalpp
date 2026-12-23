@@ -11,8 +11,18 @@ std::string builtinId(ToolType type) { return "xournalpp." + std::string(xoj::to
 /// A tool of the application, which takes its fixed answers from the ToolSpec of its type
 class BuiltinTool: public CanvasTool {
 public:
-    explicit BuiltinTool(ToolType type): CanvasTool(builtinId(type), xoj::tool::getToolSpec(type)) {}
+    explicit BuiltinTool(ToolType type, AVAILABLECURSORS pointer = CRSR_TCROSS):
+            CanvasTool(builtinId(type), xoj::tool::getToolSpec(type)), pointer(pointer) {}
+
+    ToolCursor cursor(const CursorState&) const override { return pointer; }
+
+private:
+    AVAILABLECURSORS pointer;
 };
+
+ToolCursor drawnCursorOf(StrokeTool::Value kind) {
+    return kind == StrokeTool::HIGHLIGHTER ? ToolCursor::Drawn::HIGHLIGHTER : ToolCursor::Drawn::PEN;
+}
 
 /// Pen and highlighter: what they do depends on the drawing mode
 class FreehandTool: public BuiltinTool {
@@ -31,6 +41,7 @@ public:
     bool altPicksColor(DrawingType mode) const override { return isFreehand(mode); }
     std::optional<StrokeTool> strokeTool() const override { return kind; }
     bool recordsAudio() const override { return kind == StrokeTool::PEN; }
+    ToolCursor cursor(const CursorState&) const override { return drawnCursorOf(kind); }
 
 private:
     StrokeTool::Value kind;
@@ -43,11 +54,13 @@ public:
     bool pointerFollowsButton() const override { return true; }
     bool altPicksColor(DrawingType) const override { return false; }
     std::optional<StrokeTool> strokeTool() const override { return StrokeTool(StrokeTool::ERASER); }
+    ToolCursor cursor(const CursorState&) const override { return ToolCursor::Drawn::ERASER; }
 };
 
 class LaserPointerTool: public BuiltinTool {
 public:
     LaserPointerTool(ToolType type, StrokeTool::Value kind): BuiltinTool(type), kind(kind) {}
+    ToolCursor cursor(const CursorState&) const override { return drawnCursorOf(kind); }
     bool isFreehand(DrawingType) const override { return true; }
     bool pointerFollowsButton() const override { return true; }
     std::optional<StrokeTool> strokeTool() const override { return kind; }
@@ -58,7 +71,7 @@ private:
 
 class HandTool: public BuiltinTool {
 public:
-    HandTool(): BuiltinTool(TOOL_HAND) {}
+    HandTool(): BuiltinTool(TOOL_HAND, CRSR_GRAB) {}
     bool pansView() const override { return true; }
     bool followsLinksOnClick() const override { return true; }
     bool pointerFollowsButton() const override { return true; }
@@ -66,7 +79,7 @@ public:
 
 class VerticalSpaceTool: public BuiltinTool {
 public:
-    VerticalSpaceTool(): BuiltinTool(TOOL_VERTICAL_SPACE) {}
+    VerticalSpaceTool(): BuiltinTool(TOOL_VERTICAL_SPACE, CRSR_SB_V_DOUBLE_ARROW) {}
     bool pointerFollowsButton() const override { return true; }
 };
 
@@ -75,6 +88,21 @@ public:
     SmartSelectTool(): BuiltinTool(TOOL_SMART_SELECT) {}
     bool followsLinksOnClick() const override { return true; }
     bool altPicksColor(DrawingType) const override { return false; }
+    ToolCursor cursor(const CursorState& state) const override {
+        return state.overSmartSelectText ? CRSR_XTERM : CRSR_DEFAULT;
+    }
+};
+
+class TextTool: public BuiltinTool {
+public:
+    TextTool(): BuiltinTool(TOOL_TEXT) {}
+    ToolCursor cursor(const CursorState& state) const override { return state.hidden ? CRSR_BLANK_CURSOR : CRSR_XTERM; }
+};
+
+class LinkTool: public BuiltinTool {
+public:
+    LinkTool(): BuiltinTool(TOOL_LINK) {}
+    ToolCursor cursor(const CursorState& state) const override { return state.overLink ? CRSR_ALIAS : CRSR_HAND2; }
 };
 
 class ShapeTool: public BuiltinTool {
@@ -106,6 +134,19 @@ std::unique_ptr<CanvasTool> makeBuiltinTool(ToolType type) {
             return std::make_unique<SmartSelectTool>();
         case TOOL_SHAPE:
             return std::make_unique<ShapeTool>();
+        case TOOL_TEXT:
+            return std::make_unique<TextTool>();
+        case TOOL_LINK:
+            return std::make_unique<LinkTool>();
+        case TOOL_IMAGE:
+            return std::make_unique<BuiltinTool>(type, CRSR_TCROSS);
+        case TOOL_LATEX:
+        case TOOL_SELECT_PDF_TEXT_LINEAR:
+            return std::make_unique<BuiltinTool>(type, CRSR_XTERM);
+        case TOOL_SELECT_OBJECT:
+            return std::make_unique<BuiltinTool>(type, CRSR_DEFAULT);
+        case TOOL_PLAY_OBJECT:
+            return std::make_unique<BuiltinTool>(type, CRSR_HAND2);
         default:
             return std::make_unique<BuiltinTool>(type);
     }

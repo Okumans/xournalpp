@@ -16,9 +16,28 @@
 #include <string>    // for string
 
 #include "control/ToolEnums.h"  // for ToolSpec, DrawingType
+#include "gui/CursorIds.h"      // for AVAILABLECURSORS
 #include "model/Stroke.h"       // for StrokeTool
 
 namespace xoj::canvastool {
+
+/// The pointer over a page: one of the theme, or one drawn from the tool's settings
+struct ToolCursor {
+    enum class Drawn { NONE, PEN, HIGHLIGHTER, ERASER };
+    Drawn drawn = Drawn::NONE;
+    AVAILABLECURSORS themed = CRSR_TCROSS;  ///< if drawn is NONE
+
+    ToolCursor() = default;
+    ToolCursor(AVAILABLECURSORS themed): themed(themed) {}
+    ToolCursor(Drawn drawn): drawn(drawn) {}
+};
+
+/// What the pointer depends on besides the tool
+struct CursorState {
+    bool overSmartSelectText = false;
+    bool overLink = false;
+    bool hidden = false;  ///< while typing
+};
 
 class CanvasTool {
 public:
@@ -35,6 +54,7 @@ public:
     const std::string& id() const { return identifier; }
     const xoj::tool::ToolSpec& spec() const { return toolSpec; }
 
+    virtual ToolCursor cursor(const CursorState&) const { return CRSR_TCROSS; }
     /// What it draws stays on the page it started on
     virtual bool staysOnPage(DrawingType) const { return toolSpec.singlePage; }
     /// Its gesture gets the positions outside that page unclamped
