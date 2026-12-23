@@ -57,6 +57,12 @@ void UndoRedoController::after() {
         return;
     }
 
+    // A dropped selection goes into the selected layer. If the layer of the selection is not that one any more (it may
+    // not even be on the page), restoring it would move the elements there, with nothing to undo that
+    if (layer != page->getSelectedLayer()) {
+        return;
+    }
+
     InsertionOrderRef remainingElements;
     for (const Element* e: elements) {
         // Test, if the element has been removed since
