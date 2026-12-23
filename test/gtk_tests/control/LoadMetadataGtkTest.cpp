@@ -44,9 +44,12 @@ protected:
 
 TEST_F(LoadMetadataGtkTest, theZoomIsBack) {
     auto* zoom = control->getZoomControl();
-    ASSERT_GT(std::abs(zoom->getZoom() - 1.7 * zoom->getZoom100Value()), 0.01);
+    auto isBack = [zoom]() { return std::abs(zoom->getZoom() - 1.7 * zoom->getZoom100Value()) < 1e-6; };
+    ASSERT_FALSE(isBack());
+    EXPECT_TRUE(waitFor(isBack)) << zoom->getZoom();
+    // Nothing that is still on its way after opening the file changes it again
     runMainLoop();
-    EXPECT_NEAR(zoom->getZoom(), 1.7 * zoom->getZoom100Value(), 1e-6);
+    EXPECT_TRUE(isBack()) << zoom->getZoom();
 }
 
 TEST_F(LoadMetadataGtkTest, closingTheWindowRightAfterOpeningAFileIsSafe) {
