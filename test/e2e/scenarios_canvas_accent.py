@@ -57,6 +57,7 @@ def system_accent(t: T, rgb: tuple[int, int, int] | None) -> Generator[Path]:
         yield state
         return
     log = t.work / "portal.log"
+    log.unlink(missing_ok=True)     # an earlier portal's "ready" must not count for this one
     portal = subprocess.Popen(["python3", "-I", str(Path(__file__).with_name("accent_portal.py")), str(log), str(state)],
                               env=t.sess.base_env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     try:

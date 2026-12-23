@@ -19,6 +19,10 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#ifdef __GLIBC__
+#include <malloc.h>  // for mallopt
+#endif
+
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
 #include "control/jobs/XournalScheduler.h"
@@ -118,6 +122,14 @@ inline void pressKey(GtkWidget* widget, guint key, GdkModifierType modifiers = G
     g_signal_emit_by_name(keys.controller, "key-pressed", key, 0U, modifiers, &handled);
 }
 
+/// Fills freed memory with garbage while it lives, so that a use after free does not go unnoticed
+struct PoisonFreedMemory {
+#ifdef __GLIBC__
+    PoisonFreedMemory() { mallopt(M_PERTURB, 0xa5); }
+    ~PoisonFreedMemory() { mallopt(M_PERTURB, 0); }
+#endif
+};
+
 class SidebarGtkFixture: public ::testing::Test {
 protected:
     void SetUp() override {
@@ -135,9 +147,6 @@ protected:
 
         control = std::make_unique<Control>(G_APPLICATION(app), &paths);
         control->getSettings()->setAutosaveEnabled(false);
-        // The tests of a run share their settings file
-        control->getSettings()->setSidebarOnRight(false);
-        control->getSettings()->setSidebarWidth(Settings::DEFAULT_SIDEBAR_WIDTH);
         control->getSettings()->setRecolorParameters(RecolorParameters{});
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);

@@ -2458,38 +2458,23 @@ void Control::missingPdfDialogResponseHandler(fs::path proposedPdfFilepath, int 
     }
 }
 
-class MetadataCallbackData {
-public:
-    Control* ctrl{};
-    MetadataEntry md;
-};
-
-/**
- * Load the data after processing the document...
- */
-auto Control::loadMetadataCallback(MetadataCallbackData* data) -> bool {
-    ZoomControl* zoom = data->ctrl->zoom;
-    if (zoom->isZoomPresentationMode()) {
-        data->ctrl->setViewPresentationMode(true);
-    } else if (zoom->isZoomFitMode()) {
-        zoom->updateZoomFitValue();
-        zoom->setZoomFitMode(true);
-    } else {
-        zoom->setZoomFitMode(false);
-        zoom->setZoom(data->md.zoom * zoom->getZoom100Value());
-    }
-    data->ctrl->scrollHandler->scrollToPage(as_unsigned(data->md.page));
-    // Do not call again!
-    return false;
-}
-
 void Control::loadMetadata(MetadataEntry md) {
-    auto* data = new MetadataCallbackData();
-    data->md = std::move(md);
-    data->ctrl = this;
-
-    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, xoj::util::wrap_v<loadMetadataCallback>, data,
-                    &xoj::util::destroy_cb<MetadataCallbackData>);
+    // Later, when the document is processed. The application or its window may be closed by then.
+    Util::execInUiThread([this, alive = aliveFlag.token(), md = std::move(md)]() {
+        if (!alive || !this->win) {
+            return;
+        }
+        if (zoom->isZoomPresentationMode()) {
+            setViewPresentationMode(true);
+        } else if (zoom->isZoomFitMode()) {
+            zoom->updateZoomFitValue();
+            zoom->setZoomFitMode(true);
+        } else {
+            zoom->setZoomFitMode(false);
+            zoom->setZoom(md.zoom * zoom->getZoom100Value());
+        }
+        scrollHandler->scrollToPage(as_unsigned(md.page));
+    });
 }
 
 void Control::askToAnnotatePdf() {

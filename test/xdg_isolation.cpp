@@ -5,10 +5,12 @@
  *
  * Redirects the XDG base directories of the test process into a throw-away directory before anything else runs.
  * Tests create real Controls, which load and save settings.xml; running a test binary directly (as CI does) must never
- * touch the developer's own ~/.config, ~/.local/share or ~/.cache. This complements the environment that ctest sets.
- * TMPDIR gets a private directory too, so tests that write fixed file names to the temp directory (e.g. the save/reload
- * round trips in LoadHandlerTest) cannot race against each other when ctest runs them in parallel.
- * Desktop portals are turned off as well: with them, a file dialog of a test opens on the developer's own desktop.
+ * touch the developer's own ~/.config, ~/.local/share, ~/.local/state or ~/.cache. This complements the environment
+ * that ctest sets. TMPDIR gets a private directory too, so tests that write fixed file names to the temp directory
+ * (e.g. the save/reload round trips in LoadHandlerTest) cannot race against each other when ctest runs them in
+ * parallel. Desktop portals are turned off as well: with them, a file dialog of a test opens on the developer's own
+ * desktop. Every test starts with empty directories: a Control saves its settings, and the page and zoom of its
+ * document, which the next test would load.
  *
  * @license GNU GPLv2 or later
  */
@@ -18,6 +20,7 @@
 #include <system_error>
 
 #include <glib.h>
+#include <gtest/gtest.h>
 
 namespace {
 
@@ -46,8 +49,11 @@ __attribute__((constructor(101))) void isolateXdgDirectories() {
     const struct {
         const char* var;
         const char* sub;
-    } dirs[] = {
-            {"XDG_CONFIG_HOME", "config"}, {"XDG_DATA_HOME", "data"}, {"XDG_CACHE_HOME", "cache"}, {"TMPDIR", "tmp"}};
+    } dirs[] = {{"XDG_CONFIG_HOME", "config"},
+                {"XDG_DATA_HOME", "data"},
+                {"XDG_STATE_HOME", "state"},
+                {"XDG_CACHE_HOME", "cache"},
+                {"TMPDIR", "tmp"}};
     for (const auto& d: dirs) {
         gchar* path = g_build_filename(root, d.sub, nullptr);
         g_mkdir_with_parents(path, 0700);
@@ -58,5 +64,22 @@ __attribute__((constructor(101))) void isolateXdgDirectories() {
 
     std::atexit(removeIsolatedRoot);
 }
+
+class ForgetLastTest final: public testing::EmptyTestEventListener {
+    void OnTestStart(const testing::TestInfo&) override {
+        std::error_code ec;
+        if (isolatedRoot().empty()) {
+            return;
+        }
+        for (const char* sub: {"config", "data", "state", "cache"}) {
+            std::filesystem::remove_all(isolatedRoot() / sub / "xournalpp", ec);
+        }
+    }
+};
+
+[[maybe_unused]] const bool forgetsLastTest = [] {
+    testing::UnitTest::GetInstance()->listeners().Append(new ForgetLastTest());  // which takes ownership
+    return true;
+}();
 
 }  // namespace

@@ -1209,6 +1209,15 @@ class T:
                               what="window")
         return before, shown, self.settle(timeout=4, quiet=0.5)
 
+    def click_changes(self, at: Point, box: Rect, min_px: int = 300) -> bool:
+        """Click and wait until `box` shows something else (a popover or dialog coming or going), then settle. A click
+        meant for a popover that is not mapped yet lands on the window below it."""
+        before = region(self.frame(), *box).copy()
+        self.click(*at)
+        changed = self.wait_for(lambda: frame_diff(before, region(self.frame(), *box)) > min_px, 10, what="change")
+        self.settle(timeout=3, quiet=0.3)
+        return changed
+
     def file_chooser_open(self) -> bool:
         side = region(self.frame(), *CHOOSER_SIDEBAR)
         return count_color(side, CHOOSER_SIDEBAR_RGB, tol=1) > 25000

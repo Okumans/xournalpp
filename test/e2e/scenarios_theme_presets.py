@@ -17,6 +17,9 @@ FOLLOW_DARK_COMBO = (880, 486)
 DARK_BETWEEN = 0xFF1B1B1E
 LIGHT_BETWEEN = 0xFFDCDAD5
 CANVAS_BG_PROBE = (1150, 400)      # right of the page, inside the canvas
+PRESET_LIST = (820, 270, 940, 385)         # where the items of the open Preset list are
+FOLLOW_DARK_LIST = (840, 495, 950, 560)    # and those of the list of FOLLOW_DARK_COMBO
+NAME_DIALOG_BUTTONS = (600, 430, 790, 470)
 
 
 # New pages come from the template (not copied from the current page), so the default page color is visible
@@ -50,11 +53,8 @@ def open_view(t: T) -> Frame:
 
 
 def choose(t: T, item: tuple[int, int]) -> None:
-    t.click(*PRESET_COMBO)
-    time.sleep(0.5)
-    t.click(*item)
-    time.sleep(0.6)
-    t.settle(timeout=2)
+    t.click_changes(PRESET_COMBO, PRESET_LIST)
+    t.click_changes(item, PRESET_LIST)
 
 
 @scenario("dialogs.theme_presets_apply", "dialogs")
@@ -108,11 +108,11 @@ def presets_user(t: T) -> None:
     install_palettes(t)
     before = open_view(t)
     choose(t, ITEM_DARK)
-    t.click(*SAVE_BUTTON)
-    time.sleep(0.6)
+    t.click_changes(SAVE_BUTTON, NAME_DIALOG_BUTTONS, 1000)
     t.type("Night shift")
     t.snap("name-dialog")
     t.key("Return")
+    t.wait_for(lambda: any(themes_dir(t).glob("*.ini")), 10, what="preset file")
     t.settle(timeout=2)
     t.snap("saved")
     files = sorted(themes_dir(t).glob("*.ini")) if themes_dir(t).exists() else []
@@ -123,8 +123,7 @@ def presets_user(t: T) -> None:
     close_prefs(t, before)
 
     before = open_view(t)
-    t.click(*PRESET_COMBO)
-    time.sleep(0.5)
+    t.click_changes(PRESET_COMBO, PRESET_LIST)
     t.snap("list-with-user-preset")
     t.key("Escape")
     time.sleep(0.4)
@@ -144,14 +143,11 @@ def presets_follow(t: T) -> None:
     t.start()
     install_palettes(t)
     before = open_view(t)
-    t.click(*FOLLOW_SWITCH)
-    time.sleep(0.4)
+    t.click_changes(FOLLOW_SWITCH, (890, 355, 945, 385))
     t.snap("follow-on")
-    t.click(*FOLLOW_DARK_COMBO)
-    time.sleep(0.5)
+    t.click_changes(FOLLOW_DARK_COMBO, FOLLOW_DARK_LIST, 100)
     t.snap("dark-style-list")
-    t.click(880, 541)  # "Light"
-    time.sleep(0.5)
+    t.click_changes((880, 541), FOLLOW_DARK_LIST, 100)  # "Light"
     t.snap("dark-style-chosen")
     close_prefs(t, before)
     t.check(prop(t, "themePresetFollowSystem") == "true", "follow-system is saved when switched on",

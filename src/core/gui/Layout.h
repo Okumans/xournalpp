@@ -200,6 +200,9 @@ protected:
 private:
     void computePrecalculated(std::optional<size_t> activePageOverride = std::nullopt);
 
+    /// Sets the size of the content and keeps the scroll position inside it, which GtkAdjustment does not do by itself
+    void setUpperAndClamp(GtkAdjustment* adj, double upper);
+
     void maybeAddLastPage(Layout* layout);
 
 public:
@@ -239,4 +242,5 @@ private:
     size_t delayDepth = 0;
     bool deferredUpdate = false;
     bool deferredFullRepaint = false;
+    bool clampingScroll = false;  ///< setUpperAndClamp() is moving the scroll position, not the user
 };

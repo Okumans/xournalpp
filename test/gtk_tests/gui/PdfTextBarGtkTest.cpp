@@ -15,6 +15,7 @@
 #include "control/ToolHandler.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/PdfElemSelection.h"
+#include "control/zoom/ZoomControl.h"
 #include "gui/PdfFloatingToolbox.h"
 #include "gui/XournalView.h"
 #include "model/Stroke.h"
@@ -41,6 +42,9 @@ protected:
                 fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp.bg.pdf")), false, 0,
                 [&](bool ok) { loaded = ok; });
         ASSERT_TRUE(loaded);
+        // A change of the zoom hides the bar: the window, which is still settling, must not cause one
+        control->getZoomControl()->setZoomFitMode(false);
+        runMainLoop();
         control->selectTool(TOOL_SMART_SELECT);
         window->getXournal()->requestFocus();
     }

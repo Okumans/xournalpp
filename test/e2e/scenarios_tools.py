@@ -3,7 +3,7 @@ import time
 
 import numpy as np
 
-from e2elib import (StrokeSpec, T, count_color, region, scenario)
+from e2elib import (Frame, StrokeSpec, T, count_color, region, scenario)
 from scenarios_shape_style import ERASER_TOOL, PEN_TOOL, press, row_visible
 from scenarios_style_bar import ERASER_DELETE_X, ERASER_WHITEOUT_X, _click_group_x
 
@@ -382,17 +382,25 @@ def view_presentation(t: T) -> None:
     blue: StrokeSpec = {"pts": [(100, 20), (500, 20), (500, 100)], "color": "#0000ffff", "width": 40.0, "page": 1}
     t.start(pages=2, strokes=[red, blue])
     t.command("presentation mode")
+
+    def chrome(img: Frame) -> tuple[bool, bool, bool]:
+        """(no header or style bar, no status line, no palette)"""
+        def white_share(x0: int, y0: int, x1: int, y1: int) -> float:
+            r = region(img, x0, y0, x1, y1).astype(int)
+            return float(((r > 250).all(axis=2)).mean())
+
+        left = region(img, 8, 60, 48, 680).reshape(-1, 3)
+        return (white_share(900, 20, 1150, 45) > 0.95, white_share(900, 692, 1150, 702) > 0.95,
+                int(left.std(axis=0).max()) < 6)
+
+    # The bars leave one by one (the style bar slides out), and the screen can stand still in between
+    t.wait_for(lambda: all(chrome(t.frame())), 10, what="presentation mode")
     t.settle(timeout=3, quiet=0.3)
     t.snap("presentation")
-    img = t.frame()
-    def white_share(x0: int, y0: int, x1: int, y1: int) -> float:
-        r = region(img, x0, y0, x1, y1).astype(int)
-        return float(((r > 250).all(axis=2)).mean())
-
-    t.check(white_share(900, 20, 1150, 45) > 0.95, "the page reaches the top: no header bar", "")
-    t.check(white_share(900, 692, 1150, 702) > 0.95, "the page reaches the bottom: no status line", "")
-    left = region(img, 8, 60, 48, 680).reshape(-1, 3)
-    t.check(int(left.std(axis=0).max()) < 6, "no floating palette on the left", "")
+    header_gone, status_gone, palette_gone = chrome(t.frame())
+    t.check(header_gone, "the page reaches the top: no header bar", "")
+    t.check(status_gone, "the page reaches the bottom: no status line", "")
+    t.check(palette_gone, "no floating palette on the left", "")
 
     def dominant() -> str:
         f = t.frame()
