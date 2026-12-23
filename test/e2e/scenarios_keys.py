@@ -437,4 +437,3 @@ def palette_enter_without_waiting(t: T) -> None:
     t.check(t.save(), "the document is still the one that was open, and saves")
     pages = len(t.doc().pages)
     t.check(pages == 2, "Duplicate Page ran", f"pages={pages}")
-
