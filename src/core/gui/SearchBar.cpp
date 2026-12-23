@@ -35,12 +35,15 @@ SearchBar::SearchBar(Control* control): control(control) {
     g_signal_connect(searchTextField, "stop-search",
                      G_CALLBACK(+[](GtkSearchEntry*, gpointer d) { static_cast<SearchBar*>(d)->showSearchBar(false); }),
                      this);
-    g_signal_connect(searchTextField, "next-match", G_CALLBACK(+[](GtkSearchEntry* e, gpointer d) {
-                         static_cast<SearchBar*>(d)->searchNext();
-                         // Grab focus again since searching will take away focus
-                         gtk_widget_grab_focus(GTK_WIDGET(e));
-                     }),
-                     this);
+    // The GtkText inside the entry takes Enter for itself and turns it into "activate": a shortcut on the entry never
+    // sees the key. Shift+Enter is not taken, so that one is a shortcut below.
+    const auto onNext = G_CALLBACK(+[](GtkSearchEntry* e, gpointer d) {
+        static_cast<SearchBar*>(d)->searchNext();
+        // Grab focus again since searching will take away focus
+        gtk_widget_grab_focus(GTK_WIDGET(e));
+    });
+    g_signal_connect(searchTextField, "activate", onNext, this);
+    g_signal_connect(searchTextField, "next-match", onNext, this);
     g_signal_connect(searchTextField, "previous-match", G_CALLBACK(+[](GtkSearchEntry* e, gpointer d) {
                          static_cast<SearchBar*>(d)->searchPrevious();
                          // Grab focus again since searching will take away focus
@@ -48,9 +51,6 @@ SearchBar::SearchBar(Control* control): control(control) {
                      }),
                      this);
     GtkEventController* ctrl = gtk_shortcut_controller_new();
-    gtk_shortcut_controller_add_shortcut(GTK_SHORTCUT_CONTROLLER(ctrl),
-                                         gtk_shortcut_new(gtk_keyval_trigger_new(GDK_KEY_Return, GdkModifierType(0)),
-                                                          gtk_signal_action_new("next-match")));
     gtk_shortcut_controller_add_shortcut(GTK_SHORTCUT_CONTROLLER(ctrl),
                                          gtk_shortcut_new(gtk_keyval_trigger_new(GDK_KEY_Return, GDK_SHIFT_MASK),
                                                           gtk_signal_action_new("previous-match")));
@@ -68,6 +68,8 @@ auto SearchBar::searchTextOnCurrentPage(const char* text, size_t index, size_t* 
 }
 
 void SearchBar::search(const char* text) {
+    this->searchedText = text;
+    this->searchActive = false;
     MainWindow* win = control->getWindow();
     GtkWidget* lbSearchState = win->get("lbSearchState");
 
@@ -101,9 +103,11 @@ void SearchBar::search(const char* text) {
 }
 
 void SearchBar::searchTextChangedCallback(GtkSearchEntry* entry, SearchBar* searchBar) {
-    searchBar->searchActive = false;
     const char* text = gtk_editable_get_text(GTK_EDITABLE(entry));
-    searchBar->search(text);
+    // Enter may have searched this text already, before this delayed signal: do not start over
+    if (searchBar->searchedText != text) {
+        searchBar->search(text);
+    }
 }
 
 void SearchBar::buttonCloseSearchClicked(GtkButton* button, SearchBar* searchBar) { searchBar->showSearchBar(false); }
@@ -117,6 +121,9 @@ void SearchBar::search(Fun next) {
     GtkWidget* lbSearchState = win->get("lbSearchState");
     if (*text == 0) {
         return;
+    }
+    if (searchedText != text) {
+        search(text);  // typed just before: "search-changed" is still to come
     }
     const size_t originalPage = page;
 
@@ -188,6 +195,7 @@ void SearchBar::showSearchBar(bool show) {
         this->indexInPage = 0;
     } else {
         searchActive = false;
+        searchedText.clear();  // the highlights go: the next Enter searches the text again
         gtk_widget_set_visible(searchBar, false);
         win->getXournal()->requestFocus();
         const size_t pageCount = control->getDocument()->getPageCount();

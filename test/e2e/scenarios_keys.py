@@ -1,10 +1,12 @@
 """Keyboard layout and status line driven by real Wayland input."""
+import gzip
 import re
 import time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from e2elib import STATUS, STATUS_TOP, Frame, Stroke, T, frame_diff, scenario
+from e2elib import (CANVAS_Y0, CANVAS_Y1, STATUS, STATUS_TOP, Frame, Stroke, T, bbox_of_mask, count_color, frame_diff,
+                    scenario)
 from scenarios_shape_style import PEN_TOOL, press
 
 
@@ -437,3 +439,53 @@ def palette_enter_without_waiting(t: T) -> None:
     t.check(t.save(), "the document is still the one that was open, and saves")
     pages = len(t.doc().pages)
     t.check(pages == 2, "Duplicate Page ran", f"pages={pages}")
+
+
+SEARCH_PAGES = ((200, 180, 240), (180, 230, 180), (240, 210, 160))  # page backgrounds of the search fixture
+CURRENT_PAGE_FRAME = (255, 0, 0)
+
+
+def current_page_color(t: T) -> int | None:
+    """Which of the SEARCH_PAGES the red frame of the current page is around."""
+    canvas = t.frame()[CANVAS_Y0:CANVAS_Y1, 56:1268]
+    box = bbox_of_mask((canvas[..., 0] > 240) & (canvas[..., 1] < 20) & (canvas[..., 2] < 20))
+    if box is None:
+        return None
+    inside = canvas[box[1]:box[3] + 1, box[0]:box[2] + 1]
+    counts = [count_color(inside, rgb, tol=6) for rgb in SEARCH_PAGES]
+    return counts.index(max(counts)) if max(counts) > 1000 else None
+
+
+@scenario("keys.search_bar_enter", "keys")
+def search_bar_enter(t: T) -> None:
+    """In the search bar, Enter goes to the next match and Shift+Enter to the previous one, also right behind the
+    typed text, and the keyboard stays in the entry."""
+    xml = ["<?xml version='1.0' standalone='no'?>", '<xournal creator="xopp-e2e" fileversion="4">']
+    for r, g, b in SEARCH_PAGES:
+        xml.append(f'<page width="800" height="480"><background type="solid" color="#{r:02x}{g:02x}{b:02x}ff" '
+                   'style="plain"/><layer><text font="Sans" size="20" x="100" y="100" color="#000000ff">needle</text>'
+                   "</layer></page>")
+    xml.append("</xournal>")
+    path = t.work / "search.xopp"
+    with gzip.open(path, "wb") as f:
+        f.write("\n".join(xml).encode())
+    t.launch(path)
+    t.park_pointer()
+
+    def goes_to(key: str, page: int, what: str) -> None:
+        t.combo(key)
+        t.wait_for(lambda: current_page_color(t) == page, 8, what=what)
+        t.settle(timeout=3, quiet=0.3)
+        got = current_page_color(t)
+        t.check(got == page, what, f"page {None if got is None else got + 1}")
+
+    before = t.settle()
+    t.combo("ctrl+f")
+    t.wait_for(lambda: frame_diff(before, t.frame()) > 3000, 8, what="search bar")
+    t.settle(timeout=3, quiet=0.3)
+    t.sess.inject("type needle")            # not T.type: that pauses after the text
+    goes_to("Return", 0, "Enter right after typing finds the match on the current page")
+    goes_to("Return", 1, "Enter goes to the next match")
+    goes_to("Return", 2, "and to the one after it")
+    goes_to("shift+Return", 1, "Shift+Enter goes to the previous match")
+

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <string>  // for string
+
 #include <gtk/gtk.h>  // for GtkButton, GtkSearchEntry
 
 class Control;
@@ -61,4 +63,5 @@ private:
     size_t indexInPage = 0;
     size_t occurrences = 0;
     bool searchActive = false;
+    std::string searchedText;  ///< what `page`, `indexInPage` and `occurrences` belong to
 };
