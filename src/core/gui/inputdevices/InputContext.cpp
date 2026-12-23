@@ -9,6 +9,7 @@
 #include <bit>
 #include <cmath>
 #include <cstddef>
+#include <initializer_list>
 #include <iostream>
 #include <string>
 #include <utility>
@@ -1619,6 +1620,15 @@ void InputContext::cancelActiveToolInput() {
     }
     if (this->touchDrawingHandler) {
         this->touchDrawingHandler->onBlock();
+    }
+}
+
+void InputContext::onPageViewRemoved(const XojPageView* view) {
+    for (PenInputHandler* handler: std::initializer_list<PenInputHandler*>{
+                 this->mouseHandler.get(), this->stylusHandler.get(), this->touchDrawingHandler.get()}) {
+        if (handler) {
+            handler->onPageViewRemoved(view);
+        }
     }
 }
 

@@ -1,0 +1,58 @@
+/*
+ * Xournal++
+ *
+ * The canvas may still hold a recording painted from a page buffer that a render job replaces
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include <atomic>
+#include <memory>
+#include <thread>
+
+#include <gtest/gtest.h>
+#include <gtk/gtk.h>
+
+#include "../PageViewTestPeer.h"
+#include "gui/XournalView.h"
+#include "util/raii/CairoWrappers.h"
+
+#include "SidebarGtkFixture.h"
+
+namespace {
+using namespace xoj::sidebar_test;
+
+class PageBufferReleaseGtkTest: public SidebarGtkFixture {
+protected:
+    XojPageView* pageView() { return window->getXournal()->getViewFor(0); }
+};
+
+// A recording painted from a buffer stays linked to it until the canvas is done with the frame, and cairo does not
+// lock that link against the destruction of the buffer on another thread
+TEST_F(PageBufferReleaseGtkTest, aReplacedBufferThatWasPaintedIsReleasedByTheUiThread) {
+    ASSERT_TRUE(waitFor([this]() { return PageViewTestPeer::buffer(pageView()) != nullptr; }));
+
+    static const cairo_user_data_key_t KEY{};
+    struct Release {
+        std::atomic<bool> done{false};
+        std::thread::id by;
+    } release;
+    cairo_surface_t* painted = PageViewTestPeer::buffer(pageView());
+    cairo_surface_set_user_data(painted, &KEY, &release, [](void* data) {
+        auto* r = static_cast<Release*>(data);
+        r->by = std::this_thread::get_id();
+        r->done = true;
+    });
+    xoj::util::CairoSurfaceSPtr recording{cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, nullptr),
+                                          xoj::util::adopt};
+    {
+        xoj::util::CairoSPtr cr{cairo_create(recording.get()), xoj::util::adopt};
+        pageView()->paintPage(cr.get(), nullptr);
+    }
+
+    pageView()->rerenderPage();
+    ASSERT_TRUE(waitFor([&release]() { return release.done.load(); }));
+    EXPECT_EQ(release.by, std::this_thread::get_id());
+}
+
+}  // namespace

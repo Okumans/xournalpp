@@ -3,7 +3,8 @@
 #include <algorithm>  // for max, min
 #include <cstdlib>    // for abs
 #include <iterator>   // for begin
-#include <memory>     // for unique_ptr, make_unique
+#include <memory>     // for shared_ptr, make_shared, unique_ptr
+#include <mutex>      // for lock_guard
 #include <optional>   // for optional
 #include <shared_mutex>
 #include <unordered_set>
@@ -79,7 +80,7 @@ XournalView::XournalView(GtkScrolledWindow* parent, Control* control, ScrollHand
     Document* doc = control->getDocument();
     doc->lock_shared();
     if (doc->getPdfPageCount() != 0) {
-        this->cache = std::make_unique<PdfCache>(doc->getPdfDocument(), control->getSettings());
+        this->cache = std::make_shared<PdfCache>(doc->getPdfDocument(), control->getSettings());
     }
     doc->unlock_shared();
 
@@ -304,7 +305,8 @@ xoj::util::CairoSurfaceSPtr XournalView::renderPixels(const xoj::util::Point<dou
         cairo_translate(cr.get(), -relX, -relY);
         cairo_scale(cr.get(), zoom, zoom);
         DocumentView view;
-        view.setPdfCache(getCache());
+        const auto pdfCache = getCache();
+        view.setPdfCache(pdfCache.get());
         std::shared_lock<Document> lock(*getDocument());
         view.drawPage(page->getPage(), cr.get(), false);
     } else if (this->mediaAnimationController) {
@@ -893,14 +895,21 @@ auto XournalView::getVisibleRect(const XojPageView* redrawable) const -> std::op
 }
 
 void XournalView::recreatePdfCache() {
-    this->cache.reset();
+    std::shared_ptr<PdfCache> fresh;
 
     Document* doc = control->getDocument();
     doc->lock_shared();
     if (doc->getPdfPageCount() != 0) {
-        this->cache = std::make_unique<PdfCache>(doc->getPdfDocument(), control->getSettings());
+        fresh = std::make_shared<PdfCache>(doc->getPdfDocument(), control->getSettings());
     }
     doc->unlock_shared();
+
+    setCache(std::move(fresh));
+}
+
+void XournalView::setCache(std::shared_ptr<PdfCache> fresh) {
+    std::lock_guard lock(this->cacheMutex);
+    this->cache.swap(fresh);
 }
 
 /**
@@ -968,22 +977,31 @@ void XournalView::pageChanged(size_t page) {
     }
 }
 
+void XournalView::retirePageView(XojPageView& view) {
+    view.abandonGesture();
+    if (auto* input = GTK_XOURNAL(this->widget.get())->input) {
+        input->onPageViewRemoved(&view);
+    }
+    if (EditSelection* sel = getSelection(); sel && (sel->getView() == &view || sel->getSourceView() == &view)) {
+        clearSelection();
+    }
+    if (this->mediaAnimationController) {
+        this->mediaAnimationController->onPageViewRemoved(&view);
+    }
+    this->control->onPageViewRemoved(&view);
+}
+
 void XournalView::pageDeleted(size_t page) {
     const size_t currentPageNo = control->getCurrentPageNo();
 
     if (page < viewPages.size()) {
+        retirePageView(*viewPages[page]);
+
         // Hold off the scheduler render/bg lanes while viewPages shifts and Layout::recalculate() rebuilds pc.mapper
         // so background RenderJobs never read a partially shifted or null slot in viewPages.
         XournalScheduler* scheduler = this->control->getScheduler();
         scheduler->lock();
 
-        if (EditSelection* sel = getSelection();
-            sel && (sel->getView() == viewPages[page].get() || sel->getSourceView() == viewPages[page].get())) {
-            clearSelection();
-        }
-        if (this->mediaAnimationController) {
-            this->mediaAnimationController->onPageViewRemoved(viewPages[page].get());
-        }
         viewPages.erase(begin(viewPages) + static_cast<long>(page));
         if (this->lastSelectedPage == page) {
             this->lastSelectedPage = npos;
@@ -1043,7 +1061,10 @@ auto XournalView::getTextEditor() const -> TextEditor* {
     return nullptr;
 }
 
-auto XournalView::getCache() const -> PdfCache* { return this->cache.get(); }
+auto XournalView::getCache() const -> std::shared_ptr<PdfCache> {
+    std::lock_guard lock(this->cacheMutex);
+    return this->cache;
+}
 
 void XournalView::pageInserted(size_t page) {
     Document* doc = control->getDocument();
@@ -1244,13 +1265,21 @@ void XournalView::documentChanged(DocumentChangeType type) {
         if (this->cache) {
             this->cache->setDocument(doc->getPdfDocument());
         } else {
-            this->cache = std::make_unique<PdfCache>(doc->getPdfDocument(), control->getSettings());
+            setCache(std::make_shared<PdfCache>(doc->getPdfDocument(), control->getSettings()));
         }
         return;
     }
 
     if (type != DOCUMENT_CHANGE_CLEARED && type != DOCUMENT_CHANGE_COMPLETE) {
         return;
+    }
+
+    for (auto& view: this->viewPages) {
+        retirePageView(*view);
+    }
+    // Sequences that hold no view (pressed beside the pages) must not carry on into the new ones either
+    if (auto* input = GTK_XOURNAL(this->widget.get())->input) {
+        input->cancelActiveToolInput();
     }
 
     XournalScheduler* scheduler = this->control->getScheduler();

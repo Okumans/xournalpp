@@ -116,6 +116,19 @@ void PenInputHandler::cancelActiveInput() {
     this->modifier5 = false;
 }
 
+void PenInputHandler::onPageViewRemoved(const XojPageView* view) {
+    if (this->sequenceStartPage != view) {
+        return;
+    }
+    this->cancelActiveInput();
+    this->onSequenceAbandoned();
+    // The release that would give back the tool of a button does nothing anymore
+    ToolHandler* toolHandler = this->inputContext->getToolHandler();
+    if (toolHandler->pointActiveToolToToolbarTool()) {
+        toolHandler->fireToolChanged();
+    }
+}
+
 void PenInputHandler::handleScrollEvent(InputEvent const& event) {
     // use root coordinates as reference point because
     // scrolling changes window relative coordinates

@@ -130,6 +130,9 @@ public:
     void endSpline();
 
     void cancelActiveToolInput();
+    /// The view is about to be destroyed: takes back what a running gesture did outside of it. What the gesture holds
+    /// inside the view dies with it.
+    void abandonGesture();
     void resetShapeRecognizer();
     void finalizeEraser();
 
@@ -339,6 +342,8 @@ private:
     xoj::view::Mask buffer;
     mutable std::mutex drawingMutex;
     uint64_t bufferGeneration = 0;
+    /// The canvas has painted the buffer into a recording surface, which stays linked to it
+    bool bufferLinked = false;
     bool bufferFullDirty = true;
     Range bufferDirtyRange;
     struct PageTextureCache {

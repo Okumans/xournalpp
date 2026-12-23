@@ -101,9 +101,14 @@ public:
 
     bool isActiveFreehandStroke() const;
     void cancelActiveInput();
+    /// If the running sequence holds this view, ends it: nothing happens anymore until the next press
+    void onPageViewRemoved(const XojPageView* view);
     bool hasLeaveScrollTimerForTest() const { return static_cast<bool>(leaveScrollTimer); }
 
 protected:
+    /// The running sequence has just been ended by the removal of its page view
+    virtual void onSequenceAbandoned() {}
+
     /**
      * Action for the start of an input
      * @param event The event triggering the action

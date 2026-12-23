@@ -35,6 +35,7 @@ PreviewJob::PreviewJob(SidebarPreviewBaseEntry* sidebar): sidebarPreview(sidebar
                 sidebar->targetRecolor(),
                 sidebar->getRenderType(),
                 sidebar->getLayer(),
+                sidebar->sidebar->getCache(),
         };
     }
 }
@@ -67,18 +68,16 @@ void PreviewJob::finishPaint() {
         previous = std::exchange(this->sidebarPreview->miniature,
                                  {std::move(this->buffer), this->params.recolor, this->params.dpiScale});
     }
-    // GTK may still hold a render node that was painted from the old picture, and cairo ties the two surfaces together.
-    // Destroying it here, while the UI thread renders, crashes inside cairo.
-    Util::execInUiThread([btn = this->sidebarPreview->button, old = std::move(previous.surface)]() {
-        gtk_widget_queue_draw(btn.get());
-    });
+    // GTK may still hold a render node that was painted from the old picture
+    Util::releaseInUiThread(std::move(previous.surface));
+    Util::execInUiThread([btn = this->sidebarPreview->button]() { gtk_widget_queue_draw(btn.get()); });
 }
 
 bool PreviewJob::drawPage() {
     ConstPageRef page = this->sidebarPreview->page;
     Document* doc = this->sidebarPreview->sidebar->getControl()->getDocument();
     DocumentView view;
-    view.setPdfCache(this->sidebarPreview->sidebar->getCache());
+    view.setPdfCache(this->params.pdfCache.get());
     const Layer::Index layer = this->params.layer;
 
     doc->lock_shared();

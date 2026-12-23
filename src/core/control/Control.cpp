@@ -590,6 +590,14 @@ void Control::resetGeometryTool() {
     xournal->input->resetGeometryToolInputHandler();
 }
 
+void Control::onPageViewRemoved(const XojPageView* view) {
+    if (this->geometryToolController && this->geometryToolController->getView() == view) {
+        resetGeometryTool();
+        this->actionDB->setActionState(Action::SETSQUARE, false);
+        this->actionDB->setActionState(Action::COMPASS, false);
+    }
+}
+
 auto Control::copy() -> bool {
     if (this->win && this->win->getXournal()->copy()) {
         return true;
@@ -872,16 +880,6 @@ void Control::deletePage() {
     auto selected = getSelectedPageIndices();
     if (selected.empty() || selected.size() >= totalPages) {
         return;
-    }
-
-    // if any deleted page contains the geometry tool, reset it
-    if (geometryToolController) {
-        doc->lock_shared();
-        auto geomPage = doc->indexOf(geometryToolController->getPage());
-        doc->unlock_shared();
-        if (std::find(selected.begin(), selected.end(), geomPage) != selected.end()) {
-            resetGeometryTool();
-        }
     }
 
     const bool multi = selected.size() > 1;

@@ -143,11 +143,17 @@ void RenderJob::run() {
         xoj::gui::MediaAnimationController::RenderOverrideSnapshot usedSnapshot;
         renderToBuffer(newMask.get(), &usedSnapshot);
         uint64_t newBufferGen = 0;
+        bool linked = false;
         {
             std::lock_guard lock(this->view->drawingMutex);
             std::swap(this->view->buffer, newMask);
+            linked = std::exchange(this->view->bufferLinked, false);
             this->view->markBufferFullDirtyLocked();
             newBufferGen = this->view->bufferGeneration;
+        }
+        // Buffers the canvas never painted die here: while the UI thread is busy, at most one per view waits for it
+        if (linked) {
+            Util::releaseInUiThread(std::move(newMask));
         }
         if (auto* mc = this->view->xournal->getMediaAnimationController()) {
             mc->recordPageRenderCompleted(this->view, newBufferGen, /*fullPage=*/true, {}, usedSnapshot);
@@ -212,7 +218,9 @@ void RenderJob::renderToBuffer(cairo_t* cr,
     DocumentView localView;
     localView.setMarkAudioStroke(this->view->getXournal()->getControl()->getToolHandler()->getToolType() ==
                                  TOOL_PLAY_OBJECT);
-    localView.setPdfCache(this->view->xournal->getCache());
+    // Taken now and not with the job: a queued job stands for later requests too, also those for another PDF
+    const std::shared_ptr<PdfCache> pdfCache = this->view->xournal->getCache();
+    localView.setPdfCache(pdfCache.get());
     localView.setMediaOverrides(snap.overrides.empty() ? nullptr : &snap.overrides);
 
     std::shared_lock<Document> lock(*this->view->xournal->getDocument());

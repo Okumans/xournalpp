@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <shared_mutex>
 #include <string>
 #include <vector>
@@ -179,6 +180,10 @@ std::string makeTransparentTwoFrameGif(uint16_t delayCs = 10) {
     return gif;
 }
 
+/// A frame delay far longer than any test run: the animation only moves when the test advances its time
+constexpr uint16_t HELD_DELAY_CS = 60'000;
+constexpr gint64 HELD_FRAME_US = HELD_DELAY_CS * G_GINT64_CONSTANT(10'000);
+
 struct RenderedImage {
     xoj::util::CairoSurfaceSPtr surf;
     int width = 0;
@@ -263,6 +268,24 @@ protected:
     GtkWidget* canvas() const { return window->getXournal()->getWidget(); }
     XournalView* xv() const { return window->getXournal(); }
     xoj::gui::MediaAnimationController* mc() const { return xv()->getMediaAnimationController(); }
+
+    /// Runs `change` while the scheduler is held, so that the rerender it requests is still pending when it returns,
+    /// then waits until that rerender is in the buffer of `pv`
+    template <typename Change>
+    ::testing::AssertionResult rerenderAfter(XojPageView* pv, Change&& change) {
+        auto* scheduler = control->getScheduler();
+        uint64_t genBefore = 0;
+        {
+            std::lock_guard held(*scheduler);
+            genBefore = pv->getBufferGeneration();
+            change();
+        }
+        if (!waitForMainLoopCondition([&]() { return pv->getBufferGeneration() > genBefore; })) {
+            return ::testing::AssertionFailure() << "the page buffer was not rerendered";
+        }
+        scheduler->finishTask();
+        return ::testing::AssertionSuccess();
+    }
 
     RenderedImage renderCanvas(int scale = 1) const {
         GtkWidget* w = canvas();
@@ -537,18 +560,10 @@ TEST_F(PhaseB2MediaAnimationTest, ZeroRenderJobGpuOverlayTransparencyAndOcclusio
     // Left half [40..80, 40..80]: Frame 0 = RED, Frame 1 = TRANSPARENT
     // Right half [80..120, 40..80]: Frame 0 = TRANSPARENT, Frame 1 = BLUE
     const std::string gifBytes = makeTransparentTwoFrameGif(8);  // 80ms per frame
-    const Image* imgPtr = addAnimatedGifToPage(0, gifBytes, xoj::util::Matrix::SCALING(10.0, 10.0).translate(4.0, 4.0));
-
-    // Wait for initial tile cleanup RenderJob (if any) to settle
-    ASSERT_TRUE(waitForMainLoopCondition([&]() {
-        drainMainContext();
-        return pv->hasBuffer();
-    }));
-    g_usleep(50'000);
-    drainMainContext();
-
-    // Verify frame 0 pixels: left half RED, right half WHITE (background)
-    {
+    // Verify frame 0 pixels: left half RED, right half WHITE (background).
+    // Looked at before the main loop runs again, hence before the animation timer can leave frame 0.
+    const Image* imgPtr = nullptr;
+    auto checkFrame0 = [&]() {
         const RenderedImage frame0Img = renderCanvas(1);
         const auto stats = gtk_xournal_get_last_snapshot_stats(canvas());
         EXPECT_EQ(stats.animatedMediaOverlayNodes, 1U);
@@ -566,7 +581,12 @@ TEST_F(PhaseB2MediaAnimationTest, ZeroRenderJobGpuOverlayTransparencyAndOcclusio
                                      << int(rightPx.blue);
         EXPECT_GT(rightPx.green, 230U);
         EXPECT_GT(rightPx.blue, 230U);
-    }
+    };
+    // The initial tile cleanup RenderJob has settled when this returns
+    ASSERT_TRUE(rerenderAfter(pv, [&]() {
+        imgPtr = addAnimatedGifToPage(0, gifBytes, xoj::util::Matrix::SCALING(10.0, 10.0).translate(4.0, 4.0));
+        checkFrame0();
+    }));
 
     // Record baseline RenderJobs count, then let the REAL GSource timer advance frames on the main loop!
     const uint64_t jobsBeforePlayback = scheduler->getRenderJobsEnqueuedCount();
@@ -606,18 +626,17 @@ TEST_F(PhaseB2MediaAnimationTest, ZeroRenderJobGpuOverlayTransparencyAndOcclusio
     stroke->addPoint(Point(75.0, 60.0));
     stroke->addPoint(Point(105.0, 60.0));
     const Stroke* strokePtr = stroke.get();
-    control->getDocument()->lock();
-    page0->getSelectedLayer()->addElement(std::move(stroke));
-    control->getDocument()->unlock();
-    page0->fireElementChanged(strokePtr);
-    drainMainContext();
-
-    EXPECT_EQ(mc()->getOccludedSessionCount(), 1U);
-    EXPECT_EQ(mc()->getUnobstructedOverlayCount(), 0U);
-
     // Wait for RenderJob to composite GIF + overlapping green stroke
-    g_usleep(60'000);
-    drainMainContext();
+    ASSERT_TRUE(rerenderAfter(pv, [&]() {
+        control->getDocument()->lock();
+        page0->getSelectedLayer()->addElement(std::move(stroke));
+        control->getDocument()->unlock();
+        page0->fireElementChanged(strokePtr);
+        drainMainContext();
+
+        EXPECT_EQ(mc()->getOccludedSessionCount(), 1U);
+        EXPECT_EQ(mc()->getUnobstructedOverlayCount(), 0U);
+    }));
     {
         const RenderedImage occImg = renderCanvas(1);
         const auto stats = gtk_xournal_get_last_snapshot_stats(canvas());
@@ -629,20 +648,23 @@ TEST_F(PhaseB2MediaAnimationTest, ZeroRenderJobGpuOverlayTransparencyAndOcclusio
 
     // Remove the overlapping stroke -> must transition cleanly back to unobstructed GPU overlay (0 RenderJobs on
     // ticks!)
-    control->getDocument()->lock();
-    page0->getSelectedLayer()->removeElement(strokePtr);
-    control->getDocument()->unlock();
-    page0->firePageChanged();
+    ASSERT_TRUE(rerenderAfter(pv, [&]() {
+        control->getDocument()->lock();
+        page0->getSelectedLayer()->removeElement(strokePtr);
+        control->getDocument()->unlock();
+        page0->firePageChanged();
+        drainMainContext();
+
+        EXPECT_EQ(mc()->getUnobstructedOverlayCount(), 1U);
+        EXPECT_EQ(mc()->getOccludedSessionCount(), 0U);
+    }));
     drainMainContext();
 
-    EXPECT_EQ(mc()->getUnobstructedOverlayCount(), 1U);
-    EXPECT_EQ(mc()->getOccludedSessionCount(), 0U);
-    g_usleep(60'000);
-    drainMainContext();
-
+    // Ahead of the clock, so that both ticks are due however long the steps above took
+    const gint64 tTick = std::max(tStart, g_get_monotonic_time());
     const uint64_t jobsAfterRestore = scheduler->getRenderJobsEnqueuedCount();
-    ASSERT_TRUE(mc()->advanceForTesting(tStart + 400'000));
-    ASSERT_TRUE(mc()->advanceForTesting(tStart + 500'000));
+    ASSERT_TRUE(mc()->advanceForTesting(tTick + 400'000));
+    ASSERT_TRUE(mc()->advanceForTesting(tTick + 500'000));
     EXPECT_EQ(scheduler->getRenderJobsEnqueuedCount(), jobsAfterRestore);
     (void)imgPtr;
 }
@@ -650,9 +672,7 @@ TEST_F(PhaseB2MediaAnimationTest, ZeroRenderJobGpuOverlayTransparencyAndOcclusio
 TEST_F(PhaseB2MediaAnimationTest, TransformedOverlayAndRecolorizeMainView) {
     ASSERT_TRUE(waitForMainLoopCondition([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
 
-    // Use a 500ms frame delay so wall-clock time spent rendering Frame 0 never advances or wraps Frame 1
-    // before advanceForTesting() is called.
-    const std::string gifBytes = makeTransparentTwoFrameGif(50);
+    const std::string gifBytes = makeTransparentTwoFrameGif(HELD_DELAY_CS);
     // 1. Non-uniform scale + rotation + translation (maps 8x4 -> rotated rect near (120, 120))
     const xoj::util::Matrix tfRot = xoj::util::Matrix::TRANSLATION(120.0, 120.0).rotate(0.4).scale(12.0, 8.0);
     addAnimatedGifToPage(0, gifBytes, tfRot);
@@ -662,8 +682,6 @@ TEST_F(PhaseB2MediaAnimationTest, TransformedOverlayAndRecolorizeMainView) {
     const xoj::util::Matrix tfFlip = xoj::util::Matrix::TRANSLATION(200.0, 240.0).scale(-10.0, 10.0);
     addAnimatedGifToPage(0, gifBytes, tfFlip);
 
-    drainMainContext();
-    g_usleep(50'000);
     drainMainContext();
 
     const auto orig = pageOriginInWidget(0);
@@ -698,7 +716,7 @@ TEST_F(PhaseB2MediaAnimationTest, TransformedOverlayAndRecolorizeMainView) {
 
     // Advance to frame 1: rotated right half turns BLUE, flipped left half turns BLUE
     const gint64 t0 = g_get_monotonic_time();
-    ASSERT_TRUE(mc()->advanceForTesting(t0 + 550'000));
+    ASSERT_TRUE(mc()->advanceForTesting(t0 + HELD_FRAME_US * 3 / 2));
     drainMainContext();
 
     const RenderedImage frame1Normal = renderCanvas(1);
@@ -750,7 +768,7 @@ TEST_F(PhaseB2MediaAnimationTest, EditSelectionAnimatesAndResumesGpuOverlayOnDes
     ASSERT_TRUE(waitForMainLoopCondition([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
     auto* scheduler = control->getScheduler();
 
-    const std::string gifBytes = makeTransparentTwoFrameGif(50);
+    const std::string gifBytes = makeTransparentTwoFrameGif(HELD_DELAY_CS);
     const Image* imgPtr = addAnimatedGifToPage(0, gifBytes, xoj::util::Matrix::SCALING(10.0, 10.0).translate(4.0, 4.0));
     ASSERT_EQ(mc()->getActiveSessionCount(), 1U);
     ASSERT_EQ(mc()->getUnobstructedOverlayCount(), 1U);
@@ -777,7 +795,7 @@ TEST_F(PhaseB2MediaAnimationTest, EditSelectionAnimatesAndResumesGpuOverlayOnDes
     // Advance to frame 1 while selected -> right half becomes blue, with 0 RenderJobs enqueued
     const uint64_t jobsDuringSelection = scheduler->getRenderJobsEnqueuedCount();
     const gint64 t0 = g_get_monotonic_time();
-    ASSERT_TRUE(mc()->advanceForTesting(t0 + 550'000));
+    ASSERT_TRUE(mc()->advanceForTesting(t0 + HELD_FRAME_US * 3 / 2));
     drainMainContext();
     {
         const RenderedImage img1 = renderCanvas(1);
@@ -791,7 +809,7 @@ TEST_F(PhaseB2MediaAnimationTest, EditSelectionAnimatesAndResumesGpuOverlayOnDes
     xv()->getSelection()->copySelection();
     drainMainContext();
     EXPECT_GE(mc()->getActiveSessionCount(), 1U);
-    ASSERT_TRUE(mc()->advanceForTesting(t0 + 1'100'000));
+    ASSERT_TRUE(mc()->advanceForTesting(t0 + HELD_FRAME_US * 3));
     drainMainContext();
 
     // Deselect -> resumes unobstructed GPU overlay cleanly (original + copied Image on page 0)
@@ -827,7 +845,7 @@ TEST_F(PhaseB2MediaAnimationTest, HigherLayerOcclusionMinimizeDuringPendingReren
     auto* pv = xv()->getViewFor(0);
     PageRef page0 = control->getDocument()->getPage(0);
 
-    const std::string gifBytes = makeTransparentTwoFrameGif(10);
+    const std::string gifBytes = makeTransparentTwoFrameGif(HELD_DELAY_CS);
     addAnimatedGifToPage(0, gifBytes, xoj::util::Matrix::SCALING(10.0, 10.0).translate(4.0, 4.0));
     ASSERT_EQ(mc()->getUnobstructedOverlayCount(), 1U);
 
@@ -886,34 +904,34 @@ TEST_F(PhaseB2MediaAnimationTest, HigherLayerOcclusionMinimizeDuringPendingReren
     occStroke->addPoint(Point(50.0, 60.0));
     occStroke->addPoint(Point(110.0, 60.0));
     const Stroke* occPtr = occStroke.get();
-    control->getDocument()->lock();
-    page0->getSelectedLayer()->addElement(std::move(occStroke));
-    control->getDocument()->unlock();
-    page0->fireElementChanged(occPtr);
-    drainMainContext();
-    g_usleep(60'000);
-    drainMainContext();
+    ASSERT_TRUE(rerenderAfter(pv, [&]() {
+        control->getDocument()->lock();
+        page0->getSelectedLayer()->addElement(std::move(occStroke));
+        control->getDocument()->unlock();
+        page0->fireElementChanged(occPtr);
+        drainMainContext();
+    }));
     ASSERT_EQ(mc()->getOccludedSessionCount(), 1U);
 
-    // Remove occluder and immediately minimize BEFORE RenderJob finishes
-    const uint64_t genBeforeMinimize = pv->getBufferGeneration();
-    control->getDocument()->lock();
-    page0->getSelectedLayer()->removeElement(occPtr);
-    control->getDocument()->unlock();
-    page0->firePageChanged();
-    mc()->setForcedToplevelStateForTesting(GDK_TOPLEVEL_STATE_MINIMIZED);
-    // Wait for the RenderJob (queued while minimized, so skipInStaticTile=false!) to finish baking Frame 0
-    ASSERT_TRUE(waitForMainLoopCondition([&]() { return pv->getBufferGeneration() > genBeforeMinimize; }));
+    // Remove occluder and minimize BEFORE the RenderJob runs: it is held until both are done, so it renders while
+    // minimized (skipInStaticTile=false!) and bakes Frame 0
+    ASSERT_TRUE(rerenderAfter(pv, [&]() {
+        control->getDocument()->lock();
+        page0->getSelectedLayer()->removeElement(occPtr);
+        control->getDocument()->unlock();
+        page0->firePageChanged();
+        mc()->setForcedToplevelStateForTesting(GDK_TOPLEVEL_STATE_MINIMIZED);
+    }));
 
     // Restore from minimize -> must trigger cleanup RenderJob, then Frame 1 left half MUST be clean WHITE!
-    const uint64_t genBeforeRestore = pv->getBufferGeneration();
-    mc()->setForcedToplevelStateForTesting(GDK_TOPLEVEL_STATE_FOCUSED);
-    mc()->setForcedToplevelStateForTesting(std::nullopt);
-    ASSERT_TRUE(waitForMainLoopCondition([&]() { return pv->getBufferGeneration() > genBeforeRestore; }));
+    ASSERT_TRUE(rerenderAfter(pv, [&]() {
+        mc()->setForcedToplevelStateForTesting(GDK_TOPLEVEL_STATE_FOCUSED);
+        mc()->setForcedToplevelStateForTesting(std::nullopt);
+    }));
     drainMainContext();
 
     const gint64 t0 = g_get_monotonic_time();
-    ASSERT_TRUE(mc()->advanceForTesting(t0 + 150'000));
+    ASSERT_TRUE(mc()->advanceForTesting(t0 + HELD_FRAME_US * 3 / 2));
     drainMainContext();
     {
         const RenderedImage restored = renderCanvas(1);

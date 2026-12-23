@@ -56,6 +56,8 @@ void TouchDrawingInputHandler::cancelActiveStroke(InputEvent const& event) {
     }
 }
 
+void TouchDrawingInputHandler::onSequenceAbandoned() { this->abandonedSequence = this->primarySequence; }
+
 void TouchDrawingInputHandler::onBlock() {
     if (this->deviceClassPressed || this->primarySequence) {
         cancelActiveStroke(this->lastEvent);
@@ -81,6 +83,18 @@ auto TouchDrawingInputHandler::handleImpl(InputEvent const& event) -> bool {
     if (event.type == LEAVE_EVENT) {
         this->actionLeaveWindow(event);
         return false;
+    }
+
+    if (this->abandonedSequence && event.sequence == this->abandonedSequence) {
+        if (event.type == BUTTON_PRESS_EVENT) {
+            this->abandonedSequence = nullptr;  // a new touch may reuse the address of the old one
+        } else {
+            if (mustEnd) {
+                this->abandonedSequence = nullptr;
+                this->primarySequence = nullptr;
+            }
+            return true;
+        }
     }
 
     // Multitouch

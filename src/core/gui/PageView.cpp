@@ -576,6 +576,24 @@ void XojPageView::cancelActiveToolInput() {
     }
 }
 
+void XojPageView::abandonGesture() {
+    auto* control = this->xournal->getControl();
+    if (this->currentSequenceDeviceId) {
+        auto* pdfToolbox = control->getWindow()->getPdfToolbox();
+        if (pdfToolbox->hasSelection() && !pdfToolbox->getSelection()->isFinalized()) {
+            pdfToolbox->cancelSelection();
+        }
+        this->currentSequenceDeviceId.reset();
+    }
+    if (std::exchange(this->inEraser, false)) {
+        this->eraser->revert(control);
+    }
+    if (this->verticalSpace) {
+        this->verticalSpace->cancel();
+        this->verticalSpace.reset();
+    }
+}
+
 void XojPageView::deleteLaserPointerHandler() {
     xoj_assert(hasNoViewOf(overlayViews, laserPointer.get()));
     laserPointer.reset();
@@ -1993,6 +2011,7 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
             rerenderPageForTarget(zoom, dpiScale);
         }
         this->buffer.paintTo(cr, scaledPreview ? CAIRO_FILTER_FAST : CAIRO_FILTER_GOOD);
+        this->bufferLinked = true;
     }  // Restore the state of cr and then release the mutex
        // restoring the state of cr ensures this->buffer.surface is not longer referenced as the source in cr.
 

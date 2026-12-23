@@ -12,7 +12,7 @@
 #pragma once
 
 #include <cstddef>  // for size_t
-#include <memory>   // for unique_ptr
+#include <memory>   // for shared_ptr, unique_ptr
 #include <vector>   // for vector
 
 #include <gtk/gtk.h>  // for GtkWidget, GtkAllocation
@@ -64,9 +64,9 @@ public:
     double getZoom() const;
 
     /**
-     * Gets the PDF cache for preview rendering
+     * Gets the PDF cache for preview rendering. UI thread only: a job takes its share when it is made.
      */
-    PdfCache* getCache();
+    std::shared_ptr<PdfCache> getCache();
 
     /// True only when this sidebar page is enabled, mapped, and the sidebar is shown
     bool isDisplayed() const;
@@ -106,7 +106,7 @@ private:
     /**
      * For preview rendering
      */
-    std::unique_ptr<PdfCache> cache;
+    std::shared_ptr<PdfCache> cache;
 
     xoj::util::GSourceURef scrollIdle;
     bool pendingScrollToSelected = false;
