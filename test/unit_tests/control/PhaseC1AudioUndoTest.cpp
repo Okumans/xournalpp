@@ -328,7 +328,7 @@ TEST(PhaseC1AudioUndo, moveSelectionToLayerUndoneFlagAndUndoRedoAbaSafety) {
     EXPECT_FALSE(undoRedo.isChanged());
 
     undoRedo.addUndoAction(std::make_unique<DummyUndoAction>());
-    undoRedo.documentSaved();
+    undoRedo.documentSaved(undoRedo.captureState());
     EXPECT_FALSE(undoRedo.isChanged());
 
     undoRedo.undo();
@@ -338,7 +338,7 @@ TEST(PhaseC1AudioUndo, moveSelectionToLayerUndoneFlagAndUndoRedoAbaSafety) {
     EXPECT_TRUE(undoRedo.isChanged());
 
     // Overflow past 128 actions so saved state is evicted
-    undoRedo.documentSaved();
+    undoRedo.documentSaved(undoRedo.captureState());
     EXPECT_FALSE(undoRedo.isChanged());
     for (int i = 0; i < 140; ++i) {
         undoRedo.addUndoAction(std::make_unique<DummyUndoAction>());

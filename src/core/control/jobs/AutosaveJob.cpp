@@ -18,14 +18,21 @@ AutosaveJob::AutosaveJob(Control* control): control(control) {}
 AutosaveJob::~AutosaveJob() = default;
 
 void AutosaveJob::afterRun() {
+    if (this->error.empty()) {
+        // Only now: after a failure the same state is written again at the next autosave
+        control->getUndoRedoHandler()->documentAutosaved(this->writtenState);
+        return;
+    }
+    if (!control->shouldReportAutosaveFailure(this->writtenState)) {
+        g_warning("Error while autosaving: %s", this->error.c_str());
+        return;
+    }
     std::string msg = FS(_F("Error while autosaving: {1}") % this->error);
     XojMsgBox::showErrorToUser(control->getGtkWindow(), msg);
 }
 
 void AutosaveJob::run() {
     SaveHandler handler;
-
-    control->getUndoRedoHandler()->documentAutosaved();
 
     Document* doc = control->getDocument();
 
@@ -41,6 +48,7 @@ void AutosaveJob::run() {
     filepath += ".autosave.xopp";
 
     handler.prepareSave(doc, filepath);
+    this->writtenState = control->getUndoRedoHandler()->captureState();
     doc->unlock_shared();
 
     g_message("%s", FS(_F("Autosaving to {1}") % filepath.string()).c_str());
@@ -54,9 +62,8 @@ void AutosaveJob::run() {
 
     if (this->error.empty()) {
         control->setLastAutosaveFile(filepath);
-    } else {
-        callAfterRun();
     }
+    callAfterRun();
 }
 
 auto AutosaveJob::getType() -> JobType { return JOB_TYPE_AUTOSAVE; }

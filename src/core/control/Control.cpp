@@ -2806,12 +2806,20 @@ void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
     }
 }
 
-void Control::resetSavedStatus() {
+auto Control::shouldReportAutosaveFailure(UndoRedoHandler::StateId state) -> bool {
+    if (this->reportedAutosaveFailure == state) {
+        return false;
+    }
+    this->reportedAutosaveFailure = state;
+    return true;
+}
+
+void Control::resetSavedStatus(UndoRedoHandler::StateId savedState) {
     this->doc->lock_shared();
     auto filepath = this->doc->getFilepath();
     this->doc->unlock_shared();
 
-    this->undoRedo->documentSaved();
+    this->undoRedo->documentSaved(savedState);
     RecentManager::addRecentFileFilename(filepath);
     this->updateWindowTitle();
 }

@@ -85,9 +85,11 @@ void UndoRedoHandler::clearContents() {
 
     stack = UndoStack();
 
-    this->savedUndoId = 0;
-    this->autosavedUndoId = 0;
-    this->bottomUndoId = 0;
+    // A new id, so that a state captured before this is never taken for the one of the new contents
+    this->bottomUndoId = this->nextActionId++;
+    this->savedUndoId = this->bottomUndoId;
+    this->autosavedUndoId = this->bottomUndoId;
+    publishState();
 
     printContents();
 }
@@ -127,6 +129,7 @@ void UndoRedoHandler::undo() {
     if (this->postActionHook) {
         this->postActionHook(undoAction.getPages());
     }
+    publishState();
     fireUpdateUndoRedoButtons(undoAction.getPages());
 
     printContents();
@@ -154,6 +157,7 @@ void UndoRedoHandler::redo() {
     if (this->postActionHook) {
         this->postActionHook(redoAction.getPages());
     }
+    publishState();
     fireUpdateUndoRedoButtons(redoAction.getPages());
 
     printContents();
@@ -195,6 +199,7 @@ void UndoRedoHandler::addUndoAction(UndoActionPtr action) {
     if (this->postActionHook) {
         this->postActionHook(a.getPages());
     }
+    publishState();
     fireUpdateUndoRedoButtons(a.getPages());
 
     printContents();
@@ -251,6 +256,10 @@ auto UndoRedoHandler::isChanged() -> bool { return this->savedUndoId != currentU
 
 auto UndoRedoHandler::isChangedAutosave() -> bool { return this->autosavedUndoId != currentUndoActionId(); }
 
-void UndoRedoHandler::documentAutosaved() { this->autosavedUndoId = currentUndoActionId(); }
+void UndoRedoHandler::publishState() { this->publishedState = currentUndoActionId(); }
 
-void UndoRedoHandler::documentSaved() { this->savedUndoId = currentUndoActionId(); }
+auto UndoRedoHandler::captureState() const -> StateId { return this->publishedState; }
+
+void UndoRedoHandler::documentAutosaved(StateId state) { this->autosavedUndoId = state; }
+
+void UndoRedoHandler::documentSaved(StateId state) { this->savedUndoId = state; }

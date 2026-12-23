@@ -38,7 +38,7 @@ void SaveJob::afterRun() {
         XojMsgBox::showErrorToUser(control->getGtkWindow(), this->lastError);
         callback(false);
     } else {
-        this->control->resetSavedStatus();
+        this->control->resetSavedStatus(this->savedState);
         callback(true);
     }
 }
@@ -107,6 +107,8 @@ auto SaveJob::save() -> bool {
     fs::path target = doc->getFilepath();
 
     h.prepareSave(doc, target);
+    // Taken with the document locked: what is drawn from here on is not in the file
+    this->savedState = this->control->getUndoRedoHandler()->captureState();
     doc->unlock_shared();
 
     auto const createBackup = doc->shouldCreateBackupOnSave();

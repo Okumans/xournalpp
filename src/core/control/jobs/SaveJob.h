@@ -14,6 +14,8 @@
 #include <functional>
 #include <string>  // for string
 
+#include "undo/UndoRedoHandler.h"  // for UndoRedoHandler
+
 #include "BlockingJob.h"  // for BlockingJob
 
 class Control;
@@ -38,6 +40,8 @@ protected:
 
 private:
     std::string lastError;
+    /// The state of the document that save() wrote
+    UndoRedoHandler::StateId savedState = 0;
     /// Called after saving, with boolean parameter true on success, false on failure (error)
     std::function<void(bool)> callback;
 };

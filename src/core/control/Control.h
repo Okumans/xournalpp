@@ -157,7 +157,10 @@ public:
     /**
      * Marks the current document as saved if it is currently marked as unsaved.
      */
-    void resetSavedStatus();
+    /// The document was written to its file, as it was in `savedState`
+    void resetSavedStatus(UndoRedoHandler::StateId savedState);
+    /// Whether to tell the user that autosaving `state` failed: once per state, as autosave keeps trying
+    bool shouldReportAutosaveFailure(UndoRedoHandler::StateId state);
 
     /**
      * Close the current document, prompting to save unsaved changes.
@@ -599,6 +602,7 @@ private:
      */
     guint autosaveTimeout = 0;
     fs::path lastAutosaveFilename;
+    std::optional<UndoRedoHandler::StateId> reportedAutosaveFailure;
 
     XournalScheduler* scheduler;
 
