@@ -231,7 +231,7 @@ void LayerController::deleteCurrentLayer() {
     }
     Layer* l = p->getSelectedLayer();
 
-    p->removeLayer(l);
+    Layer* replacement = p->removeLayer(l);
     lock.unlock();
 
     MainWindow* win = control->getWindow();
@@ -239,7 +239,8 @@ void LayerController::deleteCurrentLayer() {
         win->getXournal()->layerChanged(pId);
     }
 
-    control->getUndoRedoHandler()->addUndoAction(std::make_unique<RemoveLayerUndoAction>(this, p, l, lId - 1));
+    control->getUndoRedoHandler()->addUndoAction(
+            std::make_unique<RemoveLayerUndoAction>(this, p, l, lId - 1, replacement));
 
     fireRebuildLayerMenu();
 }
