@@ -128,7 +128,13 @@ fs::path decodePath(const xmlChar* value) {
                 g_uri_unescape_string(stored.data() + ESCAPED_PATH_PREFIX.size(), nullptr));
         if (bytes) {
             const std::string_view sv = bytes.get();
-            return fs::path(std::u8string(sv.begin(), sv.end()));
+            try {
+                return fs::path(std::u8string(sv.begin(), sv.end()));
+            } catch (const std::exception& e) {
+                // A file from another system: Windows has no path for bytes that are not valid text
+                g_warning("Settings: a stored path cannot be used on this system: %s", e.what());
+                return {};
+            }
         }
     }
     return fs::path(xoj::util::utf8(value));

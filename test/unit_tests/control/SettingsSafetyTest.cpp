@@ -235,10 +235,20 @@ TEST(SettingsSafety, everyStringAndPathLeavesAReadableFile) {
     const std::vector<std::string> values = {"/tmp/plain name", "/tmp/\xc3\xa9t\xc3\xa9 \xe2\x82\xac & <\"'>",
                                              "/tmp/latin-1 \xe9t\xe9/100%", "/tmp/control \x01 char",
                                              "xoj-escaped-path:%2Fliteral"};
+#ifdef _WIN32
+    const auto isPossiblePath = [](const std::string& v) {
+        return static_cast<bool>(g_utf8_validate(v.data(), static_cast<gssize>(v.size()), nullptr));
+    };
+#else
+    const auto isPossiblePath = [](const std::string&) { return true; };
+#endif
     const std::string language = g_getenv("LANGUAGE") ? g_getenv("LANGUAGE") : "";
 
     for (const StringProperty& property: PROPERTIES) {
         for (const std::string& value: values) {
+            if (property.isPath && !isPossiblePath(value)) {
+                continue;
+            }
             SCOPED_TRACE(std::string(property.name) + " = " + value);
             TempDir dir("xopp_settings_strings");
             const fs::path file = dir.path / "settings.xml";
@@ -261,6 +271,23 @@ TEST(SettingsSafety, everyStringAndPathLeavesAReadableFile) {
     g_setenv("LANGUAGE", language.c_str(), true);
 }
 
+/// The settings may come from another system
+TEST(SettingsSafety, aStoredPathThatIsNotUtf8CanBeReadEverywhere) {
+    TempDir dir("xopp_settings_foreign_path");
+    const fs::path file = dir.path / "settings.xml";
+    writeFile(file, "<?xml version=\"1.0\"?>\n<settings>"
+                    "<property name=\"lastSavePath\" value=\"xoj-escaped-path:/tmp/latin-1%E9\"/>"
+                    "<property name=\"displayDpi\" value=\"123\"/></settings>");
+    Settings settings(file);
+    ASSERT_TRUE(settings.load());
+    EXPECT_EQ(settings.getDisplayDpi(), 123);
+#ifdef _WIN32
+    EXPECT_TRUE(settings.getLastSavePath().empty());
+#else
+    EXPECT_EQ(bytes(settings.getLastSavePath()), "/tmp/latin-1\xe9");
+#endif
+}
+
 TEST(SettingsSafety, aDeviceNameThatIsNotUtf8LeavesAReadableFile) {
     TempDir dir("xopp_settings_device");
     const fs::path file = dir.path / "settings.xml";
@@ -275,6 +302,7 @@ TEST(SettingsSafety, aDeviceNameThatIsNotUtf8LeavesAReadableFile) {
     EXPECT_EQ(loaded.getDisplayDpi(), 123);
 }
 
+#ifndef _WIN32  // MinGW's file system library cannot make symbolic links
 TEST(SettingsSafety, aSymbolicLinkStaysOne) {
     TempDir dir("xopp_settings_link");
     const fs::path real = dir.path / "dotfiles" / "settings.xml";
@@ -306,3 +334,4 @@ TEST(SettingsSafety, aSymbolicLinkToThePrintSettingsStaysOne) {
     EXPECT_TRUE(fs::is_symlink(link));
     EXPECT_NE(readFile(real).find("xopp-test-key"), std::string::npos);
 }
+#endif
