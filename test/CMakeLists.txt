@@ -90,10 +90,11 @@ include(GoogleTest)
 # Tests create a real Control, which loads and saves settings.xml: never let them touch the user's own config.
 # xdg_isolation.cpp does the same for binaries that are run directly (without ctest); ctest's own variables stay as a fallback.
 set(TEST_XDG_ROOT "${CMAKE_CURRENT_BINARY_DIR}/test-xdg")
-file(MAKE_DIRECTORY "${TEST_XDG_ROOT}/config" "${TEST_XDG_ROOT}/data" "${TEST_XDG_ROOT}/cache")
+file(MAKE_DIRECTORY "${TEST_XDG_ROOT}/config" "${TEST_XDG_ROOT}/data" "${TEST_XDG_ROOT}/state" "${TEST_XDG_ROOT}/cache")
 list(APPEND TEST_ENV_VARS
         "XDG_CONFIG_HOME=${TEST_XDG_ROOT}/config"
         "XDG_DATA_HOME=${TEST_XDG_ROOT}/data"
+        "XDG_STATE_HOME=${TEST_XDG_ROOT}/state"
         "XDG_CACHE_HOME=${TEST_XDG_ROOT}/cache")
 # gtest_discover_tests forwards PROPERTIES through a generated script: keep the list separators escaped.
 string(REPLACE ";" "\\;" TEST_ENV_VARS "${TEST_ENV_VARS}")
