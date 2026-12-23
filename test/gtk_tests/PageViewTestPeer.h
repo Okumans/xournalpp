@@ -9,11 +9,26 @@
 #pragma once
 
 #include <mutex>
+#include <string>
+#include <typeinfo>
 #include <vector>
 
 #include <cairo.h>
 
+#include "control/Control.h"
+#include "control/tools/CoordinateSystemHandler.h"
+#include "control/tools/ImageSizeSelection.h"
+#include "control/tools/LaserPointerHandler.h"
+#include "control/tools/PdfElemSelection.h"
+#include "control/tools/Selector.h"
+#include "control/tools/ShapeToolHandler.h"
+#include "control/tools/SplineHandler.h"
+#include "control/tools/StrokeHandler.h"
+#include "control/tools/TextEditor.h"
+#include "control/tools/VerticalToolHandler.h"
+#include "gui/MainWindow.h"
 #include "gui/PageView.h"
+#include "gui/PdfFloatingToolbox.h"
 #include "util/Rectangle.h"
 
 struct PageViewTestPeer {
@@ -32,4 +47,48 @@ struct PageViewTestPeer {
         std::lock_guard lock(v->drawingMutex);
         return v->buffer.isInitialized() ? cairo_get_target(v->buffer.get()) : nullptr;
     }
+    /// The gesture in progress on the page view: "" for none
+    static std::string gesture(XojPageView* v, Control* control) {
+        std::string out;
+        auto add = [&out](const std::string& name) { out += (out.empty() ? "" : "+") + name; };
+        if (auto* h = v->inputHandler.get()) {
+            add(dynamic_cast<ShapeToolHandler*>(h)        ? "shape" :
+                dynamic_cast<SplineHandler*>(h)           ? "spline" :
+                dynamic_cast<CoordinateSystemHandler*>(h) ? "coordinates" :
+                dynamic_cast<StrokeHandler*>(h)           ? "stroke" :
+                                                            typeid(*h).name());
+        }
+        if (v->laserPointer) {
+            add("laser");
+        }
+        if (v->verticalSpace) {
+            add("vspace");
+        }
+        if (v->selector) {
+            add(std::string(dynamic_cast<LassoSelector*>(v->selector.get()) ? "lasso" : "rect") +
+                (v->selector->isMultiLayerSelection() ? "+layers" : ""));
+        }
+        if (v->smartSelectActive) {
+            add("smart");
+        }
+        if (auto* toolbox = control->getWindow()->getPdfToolbox();
+            toolbox->getSelection() && !toolbox->getSelection()->isFinalized()) {
+            add("pdftext");
+        }
+        if (v->textEditor) {
+            add("text");
+        }
+        if (v->inLatex) {
+            add("latex");
+        }
+        if (v->imageSizeSelection) {
+            add("image");
+        }
+        if (v->inEraser) {
+            add("eraser");
+        }
+        return out;
+    }
+    /// Whether the last press may follow a PDF link on release
+    static bool linkPressed(XojPageView* v) { return v->pdfLinkPress.has_value(); }
 };
