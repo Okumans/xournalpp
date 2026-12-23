@@ -117,6 +117,7 @@
 #include "undo/InsertUndoAction.h"                      // for Inse...
 #include "undo/MovePagesUndoAction.h"                   // for MovePagesUndoAction
 #include "undo/MoveSelectionToLayerUndoAction.h"        // for Move...
+#include "undo/PageBackgroundColorUndoAction.h"         // for PageBackgroundColorUndoAction
 #include "undo/PageSizeChangeUndoAction.h"              // for PageSizeChangeUndoAction
 #include "undo/RotatePagesUndoAction.h"                 // for RotatePagesUndoAction
 #include "undo/UndoAction.h"                            // for Undo...
@@ -1327,9 +1328,12 @@ void Control::changePageBackgroundColor() {
         return;
     }
 
-    xoj::popup::PopupWindowWrapper<SelectBackgroundColorDialog> dlg(this, [p, pNr, ctrl = this](Color color) {
-        p->setBackgroundColor(color);
-        ctrl->firePageChanged(pNr);
+    xoj::popup::PopupWindowWrapper<SelectBackgroundColorDialog> dlg(this, [p, ctrl = this](Color color) {
+        const Color before = p->getBackgroundColor();
+        // The page may have moved, or be gone, since the dialog was opened
+        if (color != before && PageBackgroundColorUndoAction::apply(ctrl, p, color)) {
+            ctrl->undoRedo->addUndoAction(std::make_unique<PageBackgroundColorUndoAction>(p, before, color));
+        }
     });
     dlg.show(GTK_WINDOW(this->win->getWindow()));
 }
