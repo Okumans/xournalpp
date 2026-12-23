@@ -194,17 +194,6 @@ def reopen(t: T, path: Path, settings: AppSettings = VIEW) -> None:
     t.park_pointer()
 
 
-def choose_file(t: T, path: Path, before: Frame) -> None:
-    """Fill in the file chooser that comes up."""
-    t.wait_for(lambda: int((np.abs(t.frame().astype(int) - before.astype(int)).sum(axis=2) > 24).sum()) > 60000, 10,
-               what="file chooser")
-    t.settle(timeout=4, quiet=0.5)
-    t.type_path(path)
-    t.settle(timeout=2, quiet=0.3)
-    t.key("Return")
-    t.settle(timeout=4, quiet=0.5)
-
-
 def click_with(t: T, at: Point, mod: str) -> None:
     t.mod_down(mod)
     t.click(*at)
@@ -235,9 +224,8 @@ def drag_to(t: T, start: Point, end: Point, hold: float = 0.3) -> None:
 
 
 def open_insert_dialog(t: T, pdf: Path) -> None:
-    before = t.settle()
     t.command("insert pdf pages", settle=False)
-    choose_file(t, pdf, before)
+    t.choose_file(pdf, save=False)
 
 
 # ----------------------------------------------------------------------------------------------------------- insert ---
@@ -542,17 +530,13 @@ def export(t: T, out: Path, format_downs: int = 0) -> None:
         t.key("Return")
         t.settle(timeout=2, quiet=0.3)
         t.snap("format")
-    before = t.settle()
+    t.settle()
     t.click(*EXPORT_OK)
-    choose_file(t, out, before)
+    t.choose_file(out)
 
 
 def open_export_dialog(t: T, command: str) -> None:
-    before = t.settle()
-    t.command(command, settle=False)
-    t.wait_for(lambda: int((np.abs(t.frame().astype(int) - before.astype(int)).sum(axis=2) > 24).sum()) > 60000, 10,
-               what="export dialog")
-    t.settle(timeout=4, quiet=0.5)
+    t.open_window(command)
 
 
 @scenario("pdfops.export_picked_pages", "pdf")

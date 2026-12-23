@@ -155,9 +155,7 @@ def custom_toolbar_layout(t: T) -> None:
             str(ignored))
 
     # Layouts are listed in the command palette (and View > Toolbars).
-    t.open_palette()
-    t.type("toolbars notes")
-    t.settle(timeout=2, quiet=0.2)
+    t.search_palette("toolbars notes")
     t.snap("keyboard-and-custom-layouts")
     t.key("Return")
     t.check(t.wait_for(lambda: selected_toolbar(cfg) == "Keyboard (Custom)"),

@@ -66,6 +66,11 @@ PARK: Point = (1245, 380)     # harmless pointer spot: canvas margin, clear of p
 STRIP_Y = 27                  # centre line of the header bar buttons
 PILL_RGB = (207, 224, 246)    # tint of a checked tool strip button
 PALETTE_ENTRY_RGB = (235, 235, 235)   # background of the command palette's search entry
+PALETTE_ROWS: Rect = (382, 100, 898, 520)     # the command rows below it
+CHOOSER_SIDEBAR: Rect = (232, 250, 371, 520)  # the file chooser's places list
+CHOOSER_SIDEBAR_RGB = (235, 235, 237)
+CHOOSER_NAME: Rect = (434, 210, 954, 234)     # the name entry of a "save" file chooser
+SELECTION_RGB = (181, 205, 233)               # selected text in an entry
 
 
 @dataclass(frozen=True)
@@ -1179,14 +1184,50 @@ class T:
         self.wait_for(self.palette_open, 5, what="command palette")
         self.settle(timeout=2, quiet=0.15)
 
+    def search_palette(self, query: str) -> None:
+        """Ctrl+K, type `query` and wait until the rows are filtered. The app filters them a moment after the last key,
+        and a Return that arrives before that runs the old first row ("New")."""
+        self.open_palette()
+        rows = region(self.frame(), *PALETTE_ROWS)
+        self.type(query)
+        self.wait_for(lambda: frame_diff(rows, region(self.frame(), *PALETTE_ROWS)) > 300, 10, what="filtered commands")
+        self.settle(timeout=2, quiet=0.2)
+
     def command(self, query: str, settle: bool = True) -> None:
         """Run a menu command by name: Ctrl+K, type the query, Enter on the preselected best match."""
-        self.open_palette()
-        self.type(query)
-        self.settle(timeout=2, quiet=0.2)
+        self.search_palette(query)
         self.key("Return")
         if settle:
             self.settle(timeout=3, quiet=0.2)
+
+    def open_window(self, query: str) -> tuple[Frame, bool, Frame]:
+        """Run a command that opens a window or dialog and wait until that is on screen (the screen can stand still for
+        a while before it comes up). Returns (the frame before, whether it appeared, the settled frame)."""
+        before = self.settle()
+        self.command(query, settle=False)
+        shown = self.wait_for(lambda: not self.palette_open() and frame_diff(before, self.frame()) > 20000, 15,
+                              what="window")
+        return before, shown, self.settle(timeout=4, quiet=0.5)
+
+    def file_chooser_open(self) -> bool:
+        side = region(self.frame(), *CHOOSER_SIDEBAR)
+        return count_color(side, CHOOSER_SIDEBAR_RGB, tol=1) > 25000
+
+    def choose_file(self, path: str | Path, save: bool = True) -> None:
+        """Wait for the file chooser, replace its text with `path`, press Return and wait until it is gone. A "save"
+        chooser is ready once it has selected the suggested name: text typed before that gets partly overwritten."""
+        def ready() -> bool:
+            name = region(self.frame(), *CHOOSER_NAME)
+            return self.file_chooser_open() and (not save or count_color(name, SELECTION_RGB, tol=6) > 300)
+
+        if not self.wait_for(ready, 20, what="file chooser"):
+            raise CheckFailed("the file chooser did not come up")
+        self.settle(timeout=4, quiet=0.3)
+        self.type_path(path)
+        self.settle(timeout=2, quiet=0.3)
+        self.key("Return")
+        self.wait_for(lambda: not self.file_chooser_open(), 15, what="file chooser closed")
+        self.settle(timeout=4, quiet=0.5)
 
     def palette_open(self) -> bool:
         """The Ctrl+K palette's search entry (a light grey bar below the header bar) is on screen."""

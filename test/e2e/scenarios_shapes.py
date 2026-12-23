@@ -254,8 +254,7 @@ def legacy_export(t: T) -> None:
     t.check(len(d.shapes) == 2 and d.shapes[0].fill is not None, "a filled rectangle and an arrow are drawn",
             str([(fmt(s), s.fill) for s in d.shapes]))
 
-    t.command("export as...", settle=False)
-    t.settle(timeout=3, quiet=0.4)
+    t.open_window("export as...")
     t.key("space")                              # Format row: open the list, pick the legacy format (5th)
     t.settle(timeout=2, quiet=0.3)
     for _ in range(4):
@@ -264,11 +263,8 @@ def legacy_export(t: T) -> None:
     t.settle(timeout=2, quiet=0.3)
     t.snap("export-legacy")
     t.key("Return")                             # Enter applies; the file chooser follows
-    t.settle(timeout=3, quiet=0.5)
     out = t.work / "legacy.xopp"
-    t.type_path(out)
-    t.key("Return")
-    t.settle(timeout=3)
+    t.choose_file(out)
     files = lambda: sorted(t.work.glob("legacy*.xopp"))
     t.check(bool(t.wait_for(lambda: bool(files()) and files()[0].stat().st_size > 100, 15)),
             "the legacy export writes a file")

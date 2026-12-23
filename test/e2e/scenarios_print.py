@@ -48,9 +48,7 @@ def write_big_doc(t: T, pages: int = 150, name: str = "big.xopp") -> Path:
 
 
 def open_print_dialog(t: T) -> Frame:
-    t.open_palette()
-    t.type("Print")
-    t.settle(timeout=2, quiet=0.2)
+    t.search_palette("Print")
     t.key("Return")
     return t.settle(timeout=4, quiet=0.5)
 
