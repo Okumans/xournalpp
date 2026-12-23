@@ -38,4 +38,4 @@ auto PageBackgroundColorUndoAction::redo(Control* control) -> bool {
     return apply(control, this->page, this->newColor);
 }
 
-auto PageBackgroundColorUndoAction::getText() -> std::string { return _("Change paper color"); }
+auto PageBackgroundColorUndoAction::getText() -> std::string { return _("Page color changed"); }
