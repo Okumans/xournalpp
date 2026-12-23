@@ -31,7 +31,6 @@
 #include "control/ScrollHandler.h"                    // for ScrollHandler
 #include "control/SearchControl.h"                    // for SearchControl
 #include "control/Tool.h"                             // for Tool
-#include "control/ToolEnums.h"                        // for DRAWING_TYPE_SPLINE
 #include "control/ToolHandler.h"                      // for ToolHandler
 #include "control/canvastool/CanvasTool.h"
 #include "control/interaction/BindCandidate.h"        // for findBindCandidate
@@ -41,7 +40,6 @@
 #include "control/layer/LayerController.h"            // for LayerControl
 #include "control/settings/Settings.h"                // for Settings
 #include "control/shaperecognizer/ShapeRecognizer.h"  // for ShapeRecognizer
-#include "control/tools/CoordinateSystemHandler.h"    // for CoordinateSystemH...
 #include "control/tools/EditSelection.h"              // for EditSelection
 #include "control/tools/InputHandler.h"               // for InputHandler
 #include "control/tools/LinkHandler.h"                // for LinkHandler
@@ -589,6 +587,11 @@ void XojPageView::dropGesture(const InputHandler* gesture) {
 
 bool XojPageView::startToolGesture(const xoj::canvastool::CanvasTool& tool, const PositionInputData& pos) {
     const void* family = tool.gestureFamily();
+    if (this->inputHandler && this->gestureFamily == family &&
+        this->inputHandler->persistence() == InputHandler::Persistence::EDITING) {
+        this->inputHandler->onButtonPressEvent(pos, this->xournal->getZoom());  // the next point of a spline
+        return true;
+    }
     std::unique_ptr<InputHandler> gesture;
     auto lingering = std::find_if(this->lingeringGestures.begin(), this->lingeringGestures.end(),
                                   [family](const auto& entry) { return entry.first == family; });
@@ -605,7 +608,13 @@ bool XojPageView::startToolGesture(const xoj::canvastool::CanvasTool& tool, cons
     }
 
     if (this->inputHandler) {
-        // A second press without a release (see the check for #4377 below)
+        /*
+         * Due to https://github.com/xournalpp/xournalpp/issues/4377 some devices under some configurations can start
+         * an action while another one has already started. Besides that, another tool may still be editing (spline).
+         */
+        if (this->inputHandler->persistence() == InputHandler::Persistence::NONE) {
+            g_warning("InputHandler already exists upon XojPageView::onButtonPressEvent. Ending it");
+        }
         this->inputHandler->interrupt();
         if (this->inputHandler->persistence() == InputHandler::Persistence::LINGERING) {
             settleGesture();
@@ -701,40 +710,6 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
 
     if (startToolGesture(h->activeCanvasTool(), pos)) {
         // The tool's own gesture
-    } else if ((h->getToolType() == TOOL_PEN || h->getToolType() == TOOL_HIGHLIGHTER) &&
-               h->getDrawingType() != DRAWING_TYPE_SPLINE) {
-
-        if (this->inputHandler) {
-            /**
-             * Due to https://github.com/xournalpp/xournalpp/issues/4377
-             * some devices under some configurations can start an action while another one has already started
-             * This is a workaround to avoid mem leaks and segfaults
-             * This `if` statement can probably be replaced by an `assert` once #4377 is fixed
-             */
-            g_warning("InputHandler already exists upon XojPageView::onButtonPressEvent. Deleting it (and its views)");
-            eraseViewsOf(this->overlayViews, this->inputHandler.get());
-            this->inputHandler.reset();
-        }
-
-        Control* control = this->xournal->getControl();
-        if (h->getDrawingType() == DRAWING_TYPE_COORDINATE_SYSTEM) {
-            this->inputHandler = std::make_unique<CoordinateSystemHandler>(control, getPage());
-        } else {
-            this->inputHandler = std::make_unique<StrokeHandler>(control, getPage(), getStraightLineConstraint(),
-                                                                 getShapeRecognizer());
-        }
-        this->inputHandler->onButtonPressEvent(pos, zoom);
-        this->overlayViews.emplace_back(this->inputHandler->createView(this));
-
-    } else if ((h->getToolType() == TOOL_PEN || h->getToolType() == TOOL_HIGHLIGHTER) &&
-               h->getDrawingType() == DRAWING_TYPE_SPLINE) {
-        if (!this->inputHandler) {
-            this->inputHandler = std::make_unique<SplineHandler>(this->xournal->getControl(), getPage());
-            this->inputHandler->onButtonPressEvent(pos, zoom);
-            this->overlayViews.emplace_back(this->inputHandler->createView(this));
-        } else {
-            this->inputHandler->onButtonPressEvent(pos, zoom);
-        }
     } else if (h->getToolType() == TOOL_SELECT_RECT || h->getToolType() == TOOL_SELECT_REGION ||
                h->getToolType() == TOOL_SELECT_MULTILAYER_RECT || h->getToolType() == TOOL_SELECT_MULTILAYER_REGION ||
                h->getToolType() == TOOL_SELECT_OBJECT ||
@@ -923,7 +898,6 @@ auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool
 
     ToolHandler* toolHandler = this->xournal->getControl()->getToolHandler();
     ToolType toolType = toolHandler->getToolType();
-    DrawingType drawingType = toolHandler->getDrawingType();
 
     if (toolType == TOOL_SMART_SELECT && this->textEditor && this->textEditor->isEventInEditor(x, y)) {
         this->startText(x, y);
@@ -1001,12 +975,9 @@ auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool
             pdfToolbox->selectionStyle = XojPdfPageSelectionStyle::Word;
             selection->currentPos(x, y, pdfToolbox->selectionStyle);
         }
-    } else if (drawingType == DRAWING_TYPE_SPLINE) {
-        if (this->inputHandler) {
-            this->inputHandler->onButtonDoublePressEvent(pos, zoom);
-            xoj_assert(hasNoViewOf(overlayViews, inputHandler.get()));
-            this->inputHandler.reset();
-        }
+    } else if (this->inputHandler && this->inputHandler->persistence() == InputHandler::Persistence::EDITING) {
+        this->inputHandler->onButtonDoublePressEvent(pos, zoom);  // the spline is finished by hand
+        settleGesture();
     } else if (toolType == TOOL_LINK) {
         this->startEditingOnButtonRelease = true;
     }
@@ -1506,16 +1477,14 @@ auto XojPageView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
         return true;
     }
 
-    if (this->inputHandler && this->inputHandler->onKeyReleaseEvent(event)) {
-        DrawingType drawingType = this->xournal->getControl()->getToolHandler()->getDrawingType();
-        if (drawingType == DRAWING_TYPE_SPLINE) {  // Spline drawing has been finalized
-            if (this->inputHandler) {
-                xoj_assert(hasNoViewOf(overlayViews, inputHandler.get()));
-                this->inputHandler.reset();
+    if (this->inputHandler) {
+        const bool editing = this->inputHandler->persistence() == InputHandler::Persistence::EDITING;
+        if (this->inputHandler->onKeyReleaseEvent(event)) {
+            if (editing && this->inputHandler) {
+                settleGesture();  // the key may have finished the spline
             }
+            return true;
         }
-
-        return true;
     }
 
     return false;

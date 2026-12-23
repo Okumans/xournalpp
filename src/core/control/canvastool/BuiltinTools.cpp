@@ -5,12 +5,14 @@
 #include "control/Control.h"
 #include "control/ToolHandler.h"
 #include "control/stylebar/ToolStyle.h"
+#include "control/tools/CoordinateSystemHandler.h"
 #include "control/tools/EraseGesture.h"
 #include "control/tools/ImageSizeSelection.h"
 #include "control/tools/LaserPointerHandler.h"
 #include "control/tools/LatexGesture.h"
 #include "control/tools/PlayObjectGesture.h"
 #include "control/tools/ShapeToolHandler.h"
+#include "control/tools/SplineHandler.h"
 #include "control/tools/StrokeHandler.h"
 #include "control/tools/VerticalToolHandler.h"
 #include "gui/PageView.h"
@@ -63,6 +65,21 @@ public:
         return kind == StrokeTool::PEN ? &xoj::stylebar::penStyle() : &xoj::stylebar::highlighterStyle();
     }
     ToolCursor cursor(const CursorState&) const override { return drawnCursorOf(kind); }
+    std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
+        switch (c.control.getToolHandler()->getDrawingType()) {
+            case DRAWING_TYPE_SPLINE:
+                return std::make_unique<SplineHandler>(&c.control, c.page);
+            case DRAWING_TYPE_COORDINATE_SYSTEM:
+                return std::make_unique<CoordinateSystemHandler>(&c.control, c.page);
+            default:
+                return makeStrokeGesture(c);
+        }
+    }
+    /// One spline: the pen's takes the highlighter's points, and the other way around
+    const void* gestureFamily() const override {
+        static constexpr char FREEHAND_FAMILY = 0;
+        return &FREEHAND_FAMILY;
+    }
 
 private:
     StrokeTool::Value kind;

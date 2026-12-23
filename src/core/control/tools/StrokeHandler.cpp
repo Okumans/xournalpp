@@ -12,6 +12,7 @@
 #include "control/Control.h"                          // for Control
 #include "control/ToolEnums.h"                        // for DRAWING_TYPE_ST...
 #include "control/ToolHandler.h"                      // for ToolHandler
+#include "control/canvastool/CanvasTool.h"            // for CanvasTool
 #include "control/layer/LayerController.h"            // for LayerController
 #include "control/settings/Settings.h"                // for Settings
 #include "control/settings/SettingsEnums.h"           // for EmptyLastPageAppendType
@@ -321,7 +322,7 @@ void StrokeHandler::strokeRecognizerDetected(std::unique_ptr<Stroke> recognized,
     }
 
     // The pen's rectangles, circles and lines become live shapes; the highlighter keeps strokes
-    if (control->getToolHandler()->getToolType() == TOOL_PEN) {
+    if (const auto kind = control->getToolHandler()->activeCanvasTool().strokeTool(); kind && *kind == StrokeTool::PEN) {
         if (auto shape = xoj::shape::fromRecognizedStroke(shapeRecognizer->lastKind(), *recognized)) {
             insertRecognizedShape(std::move(shape), layer);
             return;
@@ -383,11 +384,13 @@ void StrokeHandler::onButtonPressEvent(const PositionInputData& pos, double zoom
     const Point pointerPosition(pos.x / zoom, pos.y / zoom);
     auto* handler = control->getToolHandler();
     const auto& elements = page->getSelectedLayer()->getElementsView();
+    // Lines are connected between ink strokes, not between those of the whiteout eraser
+    const auto inkKind = handler->activeCanvasTool().strokeTool();
     this->shiftClickCandidate =
             pos.isShiftDown() && straightLineConstraint->endpoint &&
             straightLineConstraint->endpointLayer == page->getSelectedLayer() &&
             straightLineConstraint->endpointTool == handler->getToolType() &&
-            (handler->getToolType() == TOOL_PEN || handler->getToolType() == TOOL_HIGHLIGHTER) &&
+            inkKind && *inkKind != StrokeTool::ERASER &&
             std::find(elements.begin(), elements.end(), straightLineConstraint->endpointStroke) != elements.end();
     if (shiftClickCandidate) {
         connectFrom = *straightLineConstraint->endpoint;

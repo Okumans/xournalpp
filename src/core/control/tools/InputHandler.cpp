@@ -7,7 +7,6 @@
 
 #include "control/AudioController.h"  // for AudioController
 #include "control/Control.h"          // for Control
-#include "control/ToolEnums.h"        // for TOOL_ERASER, TOOL_HIGHLIGHTER
 #include "control/ToolHandler.h"
 #include "control/canvastool/CanvasTool.h"  // for ToolHandler
 #include "model/Point.h"              // for Point, Point::NO_PRESSURE
