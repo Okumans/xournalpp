@@ -27,9 +27,6 @@
 
 #include "SidebarGtkFixture.h"
 
-#ifdef __GLIBC__
-#include <malloc.h>  // for mallopt
-#endif
 
 namespace {
 using namespace xoj::sidebar_test;
@@ -110,14 +107,6 @@ void rightClick(GtkWidget* widget) {
     ASSERT_EQ(click.widget, widget);
     g_signal_emit_by_name(click.controller, "pressed", 1, 5.0, 5.0);
 }
-
-/// Fills freed memory with garbage while it lives, so that a use after free does not go unnoticed
-struct PoisonFreedMemory {
-#ifdef __GLIBC__
-    PoisonFreedMemory() { mallopt(M_PERTURB, 0xa5); }
-    ~PoisonFreedMemory() { mallopt(M_PERTURB, 0); }
-#endif
-};
 
 /// Records where the drop line was last asked for
 struct RecordingClient: SidebarReorderDnd::Client {

@@ -53,7 +53,6 @@ class GladeSearchpath;
 class MetadataManager;
 class XournalppCursor;
 class MetadataEntry;
-class MetadataCallbackData;
 class PageBackgroundChangeController;
 class PageTemplateSettings;
 class PageTypeHandler;
@@ -447,12 +446,8 @@ protected:
     static bool checkChangedDocument(Control* control);
     static bool autosaveCallback(Control* control);
 
-    /**
-     * Load metadata later, md will be deleted
-     */
+    /// Goes to the page and the zoom of the last time, once the document is processed
     void loadMetadata(MetadataEntry md);
-
-    static bool loadMetadataCallback(MetadataCallbackData* data);
 
     void saveImpl(bool saveAs, std::function<void(bool)> callback);
 
