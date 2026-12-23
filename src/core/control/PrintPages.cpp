@@ -60,7 +60,8 @@ std::vector<size_t> collectRange(const PrintRange& range, size_t pageCount, size
             break;
         case GTK_PRINT_PAGES_RANGES:
             for (const auto& [first, last]: range.ranges) {
-                const int end = std::min(last, strict_cast<int>(pageCount) - 1);
+                const int lastPage = strict_cast<int>(pageCount) - 1;
+                const int end = last == -1 ? lastPage : std::min(last, lastPage);  // -1: up to the last page
                 for (int p = std::max(first, 0); p <= end; p++) {
                     pages.push_back(static_cast<size_t>(p));
                 }

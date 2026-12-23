@@ -45,6 +45,17 @@ TEST(PrintPages, testRangesAsTyped) {
     EXPECT_EQ(collect({GTK_PRINT_PAGES_RANGES}), Pages{});
 }
 
+/// GTK's range entry reads "3-" as everything from page 3 on, and says so with an end of -1
+TEST(PrintPages, testRangeWithoutAnEnd) {
+    EXPECT_EQ(collect({GTK_PRINT_PAGES_RANGES, {{0, 0}, {2, -1}}}), (Pages{0, 2, 3, 4, 5}));
+
+    xoj::util::GObjectSPtr<GtkPrintSettings> settings(gtk_print_settings_new(), xoj::util::adopt);
+    gtk_print_settings_set_print_pages(settings.get(), GTK_PRINT_PAGES_RANGES);
+    GtkPageRange open{4, -1};
+    gtk_print_settings_set_page_ranges(settings.get(), &open, 1);
+    EXPECT_EQ(collect(readPrintRange(settings.get())), (Pages{4, 5}));
+}
+
 TEST(PrintPages, testPageSetReverseAndCopiesOfASelection) {
     struct Case {
         PageHandling handling;
