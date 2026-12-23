@@ -540,6 +540,8 @@ void on_startup(GApplication* application, XMPtr app_data) {
                 ctrl->getScheduler()->start();
 
                 checkForEmergencySave(ctrl);
+                // After the window is up, so that the message is on top of it
+                ctrl->reportUnreadableSettings();
 
                 // There is a timing issue with the layout
                 // This fixes it, see #405

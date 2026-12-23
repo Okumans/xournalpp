@@ -10,8 +10,11 @@
 #include <cstring>      // for strcmp, strlen
 #include <exception>    // for exception
 #include <memory>       // for unique_ptr
+#include <optional>     // for optional
+#include <string_view>  // for string_view
 #include <type_traits>  // for add_const<>::type
 #include <utility>      // for pair, move, make_...
+#include <vector>       // for vector
 
 #include <libxml/globals.h>    // for xmlFree, xmlInden...
 #include <libxml/parser.h>     // for xmlKeepBlanksDefault
@@ -26,9 +29,10 @@
 #include "gui/toolbarMenubar/model/ColorPalette.h"  // for Palette
 #include "model/FormatDefinitions.h"                // for FormatUnits, XOJ_...
 #include "util/Color.h"
-#include "util/PathUtil.h"    // for getConfigFile
+#include "util/PathUtil.h"    // for getConfigFile, replaceFile
 #include "util/Util.h"        // for PRECISION_FORMAT_...
 #include "util/i18n.h"        // for _
+#include "util/raii/CStringWrapper.h"  // for OwnedCString
 #include "util/safe_casts.h"  // for as_unsigned
 #include "util/utf8_view.h"   // for utf8_view
 
@@ -73,6 +77,67 @@ using XmlDocUPtr = std::unique_ptr<xmlDoc, XmlDocDeleter>;
 
 XmlPropPtr getXmlProp(xmlNodePtr node, const char* propName) {
     return XmlPropPtr(xmlGetProp(node, reinterpret_cast<const xmlChar*>(propName)));
+}
+
+/// Whether libxml2 can read the string again after writing it: valid UTF-8 without the characters XML 1.0 forbids
+bool isXmlSafe(std::string_view s) {
+    if (!g_utf8_validate(s.data(), static_cast<gssize>(s.size()), nullptr)) {
+        return false;
+    }
+    for (const char* p = s.data(); p != s.data() + s.size(); p = g_utf8_next_char(p)) {
+        const gunichar c = g_utf8_get_char(p);
+        if ((c < 0x20 && c != '\t' && c != '\n' && c != '\r') || c == 0xfffe || c == 0xffff) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Sets a string attribute. Every string written to the settings file goes through here: one which libxml2 cannot read
+ * again would make the whole file unreadable, so it is left out (and the default is used on the next start).
+ */
+void setXmlProp(xmlNodePtr node, const char* propName, const char* value) {
+    if (!isXmlSafe(value)) {
+        g_warning("Settings: a value of \"%s\" is not valid text and is not saved", propName);
+        return;
+    }
+    xmlSetProp(node, reinterpret_cast<const xmlChar*>(propName), reinterpret_cast<const xmlChar*>(value));
+}
+
+/**
+ * Marks a path which is not valid text, e.g. a folder with a Latin-1 name, stored with its bytes escaped. A version
+ * which does not know this takes it for a relative path that does not exist.
+ */
+constexpr std::string_view ESCAPED_PATH_PREFIX = "xoj-escaped-path:";
+
+std::string encodePath(const fs::path& path) {
+    const std::u8string u8 = path.u8string();
+    const std::string bytes(u8.begin(), u8.end());
+    if (isXmlSafe(bytes) && !bytes.starts_with(ESCAPED_PATH_PREFIX)) {
+        return bytes;
+    }
+    auto escaped = xoj::util::OwnedCString::assumeOwnership(g_uri_escape_string(bytes.c_str(), "/", false));
+    return std::string(ESCAPED_PATH_PREFIX) + escaped.get();
+}
+
+fs::path decodePath(const xmlChar* value) {
+    const std::string_view stored = reinterpret_cast<const char*>(value);
+    if (stored.starts_with(ESCAPED_PATH_PREFIX)) {
+        auto bytes = xoj::util::OwnedCString::assumeOwnership(
+                g_uri_unescape_string(stored.data() + ESCAPED_PATH_PREFIX.size(), nullptr));
+        if (bytes) {
+            const std::string_view sv = bytes.get();
+            try {
+                return fs::path(std::u8string(sv.begin(), sv.end()));
+            } catch (const std::exception& e) {
+                // A file from another system: Windows has no path for bytes that are not valid text
+                g_warning("Settings: a stored path cannot be used on this system: %s", e.what());
+                return {};
+            }
+        }
+    }
+    return fs::path(xoj::util::utf8(value));
 }
 }  // namespace
 
@@ -476,11 +541,11 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("selectedToolbar")) == 0) {
         this->selectedToolbar = reinterpret_cast<const char*>(value);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("lastSavePath")) == 0) {
-        this->lastSavePath = fs::path(xoj::util::utf8(value));
+        this->lastSavePath = decodePath(value);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("lastOpenPath")) == 0) {
-        this->lastOpenPath = fs::path(xoj::util::utf8(value));
+        this->lastOpenPath = decodePath(value);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("lastImagePath")) == 0) {
-        this->lastImagePath = fs::path(xoj::util::utf8(value));
+        this->lastImagePath = decodePath(value);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("edgePanSpeed")) == 0) {
         this->edgePanSpeed = tempg_ascii_strtod(reinterpret_cast<const char*>(value), nullptr);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("edgePanMaxMult")) == 0) {
@@ -595,7 +660,7 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("sizeUnit")) == 0) {
         this->sizeUnit = reinterpret_cast<const char*>(value);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("audioFolder")) == 0) {
-        this->audioFolder = fs::path(xoj::util::utf8(value));
+        this->audioFolder = decodePath(value);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("autosaveEnabled")) == 0) {
         this->autosaveEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("autosaveTimeout")) == 0) {
@@ -740,7 +805,7 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.defaultText")) == 0) {
         this->latexSettings.defaultText = valueProp.c_str();
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.globalTemplatePath")) == 0) {
-        this->latexSettings.globalTemplatePath = fs::path(xoj::util::utf8(value));
+        this->latexSettings.globalTemplatePath = decodePath(value);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.genCmd")) == 0) {
         this->latexSettings.genCmd = valueProp.c_str();
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.sourceViewThemeId")) == 0) {
@@ -803,8 +868,7 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("stabilizerFinalizeStroke")) == 0) {
         this->stabilizerFinalizeStroke = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("colorPalette")) == 0) {
-        std::string_view paletteConfig = std::string_view{valueProp.c_str()};
-        this->colorPaletteSetting = paletteConfig.empty() ? fs::path{} : fs::path(xoj::util::utf8(paletteConfig));
+        this->colorPaletteSetting = decodePath(value);
     }
     /**/
 }
@@ -919,6 +983,78 @@ void Settings::loadButtonConfig() {
     }
 }
 
+/// The content of the file, if it can be read
+static auto readWholeFile(const fs::path& path) -> std::optional<std::string> {
+    gchar* content = nullptr;
+    gsize length = 0;
+    if (!g_file_get_contents(Util::toGFilename(path).c_str(), &content, &length, nullptr)) {
+        return std::nullopt;
+    }
+    std::string result(content, length);
+    g_free(content);
+    return result;
+}
+
+/**
+ * Copies `file` to "<name>.broken-<date>", without overwriting an earlier copy. At most MAX_BROKEN_COPIES are kept: the
+ * oldest goes first.
+ * @return The copy, which may be an earlier one with the same content; empty upon failure
+ */
+static auto copyUnreadableFile(const fs::path& file, const fs::path& name) -> fs::path {
+    constexpr size_t MAX_BROKEN_COPIES = 10;
+
+    const auto content = readWholeFile(file);
+    if (!content) {
+        return {};
+    }
+
+    std::error_code ec;
+    const fs::path folder = name.has_parent_path() ? name.parent_path() : fs::path(".");
+    fs::create_directories(folder, ec);
+
+    const std::u8string prefix = name.filename().u8string() + u8".broken-";
+    std::vector<std::pair<fs::file_time_type, fs::path>> earlier;
+    for (const auto& entry: fs::directory_iterator(folder, ec)) {
+        if (entry.path().filename().u8string().starts_with(prefix)) {
+            if (readWholeFile(entry.path()) == content) {
+                return entry.path();
+            }
+            std::error_code timeError;
+            earlier.emplace_back(fs::last_write_time(entry.path(), timeError), entry.path());
+        }
+    }
+
+    GDateTime* now = g_date_time_new_now_local();
+    auto date = xoj::util::OwnedCString::assumeOwnership(g_date_time_format(now, "%Y-%m-%d"));
+    g_date_time_unref(now);
+    const fs::path stem = folder / (prefix + reinterpret_cast<const char8_t*>(date.get()));
+    fs::path copy = stem;
+    for (int i = 2; fs::exists(copy, ec); ++i) {
+        (copy = stem) += "-" + std::to_string(i);
+    }
+    if (!fs::copy_file(file, copy, ec) || !Util::syncToDisk(copy)) {
+        g_warning("Could not keep a copy of the unreadable settings file: %s", ec.message().c_str());
+        return {};
+    }
+
+    std::sort(earlier.begin(), earlier.end());
+    for (size_t i = 0; i + MAX_BROKEN_COPIES <= earlier.size(); ++i) {
+        fs::remove(earlier[i].second, ec);
+    }
+    return copy;
+}
+
+void Settings::keepUnreadableFile() {
+    if (std::error_code ec; !fs::exists(loadPath, ec)) {
+        return;  // There is nothing to lose
+    }
+    fs::path copy = copyUnreadableFile(loadPath, savePath);
+    this->savingWouldLoseTheFile = copy.empty() && loadPath == savePath;
+    this->unreadableFile = UnreadableFile{loadPath, std::move(copy)};
+}
+
+auto Settings::getUnreadableFile() const -> const std::optional<UnreadableFile>& { return this->unreadableFile; }
+
 auto Settings::load() -> bool {
     xmlKeepBlanksDefault(0);
 
@@ -931,6 +1067,7 @@ auto Settings::load() -> bool {
 
     if (doc == nullptr) {
         g_warning("Settings::load:: doc == null, could not load Settings!\n");
+        keepUnreadableFile();
         return false;
     }
 
@@ -939,6 +1076,7 @@ auto Settings::load() -> bool {
         g_message("The settings file \"%s\" is empty", loadPath.string().c_str());
         xmlFreeDoc(doc);
 
+        keepUnreadableFile();
         return false;
     }
 
@@ -946,6 +1084,7 @@ auto Settings::load() -> bool {
         g_message("File \"%s\" is of the wrong type", loadPath.string().c_str());
         xmlFreeDoc(doc);
 
+        keepUnreadableFile();
         return false;
     }
 
@@ -1022,9 +1161,8 @@ auto Settings::savePropertyUnsigned(const gchar* key, unsigned int value, xmlNod
 auto Settings::saveProperty(const gchar* key, const gchar* value, xmlNodePtr parent) -> xmlNodePtr {
     xmlNodePtr xmlNode = xmlNewChild(parent, nullptr, reinterpret_cast<const xmlChar*>("property"), nullptr);
 
-    xmlSetProp(xmlNode, reinterpret_cast<const xmlChar*>("name"), reinterpret_cast<const xmlChar*>(key));
-
-    xmlSetProp(xmlNode, reinterpret_cast<const xmlChar*>("value"), reinterpret_cast<const xmlChar*>(value));
+    setXmlProp(xmlNode, "name", key);
+    setXmlProp(xmlNode, "value", value);
 
     return xmlNode;
 }
@@ -1101,7 +1239,7 @@ void Settings::transactionEnd() {
 }
 
 void Settings::save() {
-    if (inTransaction || savePath.empty()) {
+    if (inTransaction || savePath.empty() || savingWouldLoseTheFile) {
         return;
     }
 
@@ -1134,9 +1272,9 @@ void Settings::save() {
 
     SAVE_STRING_PROP(selectedToolbar);
 
-    saveProperty("lastSavePath", char_cast(this->lastSavePath.u8string().c_str()), root);
-    saveProperty("lastOpenPath", char_cast(this->lastOpenPath.u8string().c_str()), root);
-    saveProperty("lastImagePath", char_cast(this->lastImagePath.u8string().c_str()), root);
+    saveProperty("lastSavePath", encodePath(this->lastSavePath).c_str(), root);
+    saveProperty("lastOpenPath", encodePath(this->lastOpenPath).c_str(), root);
+    saveProperty("lastImagePath", encodePath(this->lastImagePath).c_str(), root);
 
     SAVE_DOUBLE_PROP(edgePanSpeed);
     SAVE_DOUBLE_PROP(edgePanMaxMult);
@@ -1288,7 +1426,7 @@ void Settings::save() {
     SAVE_STRING_PROP(sizeUnit);
 
 #ifdef ENABLE_AUDIO
-    saveProperty("audioFolder", char_cast(this->audioFolder.u8string().c_str()), root);
+    saveProperty("audioFolder", encodePath(this->audioFolder).c_str(), root);
     SAVE_INT_PROP(audioInputDevice);
     SAVE_INT_PROP(audioOutputDevice);
     SAVE_DOUBLE_PROP(audioSampleRate);
@@ -1333,17 +1471,14 @@ void Settings::save() {
     SAVE_BOOL_PROP(stabilizerCuspDetection);
     SAVE_BOOL_PROP(stabilizerFinalizeStroke);
 
-    saveProperty("colorPalette", char_cast(this->colorPaletteSetting.u8string().c_str()), root);
+    saveProperty("colorPalette", encodePath(this->colorPaletteSetting).c_str(), root);
 
     /**/
 
     SAVE_BOOL_PROP(latexSettings.autoCheckDependencies);
     SAVE_STRING_PROP(latexSettings.defaultText);
-    // Inline SAVE_STRING_PROP(latexSettings.globalTemplatePath) since it
-    // breaks on Windows due to the native character representation being
-    // wchar_t instead of char
-    fs::path& p = latexSettings.globalTemplatePath;
-    xmlNode = saveProperty("latexSettings.globalTemplatePath", p.empty() ? "" : char_cast(p.u8string().c_str()), root);
+    xmlNode = saveProperty("latexSettings.globalTemplatePath", encodePath(latexSettings.globalTemplatePath).c_str(),
+                           root);
     SAVE_STRING_PROP(latexSettings.genCmd);
     SAVE_STRING_PROP(latexSettings.sourceViewThemeId);
     SAVE_FONT_PROP(latexSettings.editorFont);
@@ -1359,15 +1494,14 @@ void Settings::save() {
 
     xmlNodePtr xmlFont = nullptr;
     xmlFont = xmlNewChild(root, nullptr, reinterpret_cast<const xmlChar*>("property"), nullptr);
-    xmlSetProp(xmlFont, reinterpret_cast<const xmlChar*>("name"), reinterpret_cast<const xmlChar*>("font"));
-    xmlSetProp(xmlFont, reinterpret_cast<const xmlChar*>("font"),
-               reinterpret_cast<const xmlChar*>(this->font.getName().c_str()));
+    setXmlProp(xmlFont, "name", "font");
+    setXmlProp(xmlFont, "font", this->font.getName().c_str());
 
     char sSize[G_ASCII_DTOSTR_BUF_SIZE];
 
     g_ascii_formatd(sSize, G_ASCII_DTOSTR_BUF_SIZE, Util::PRECISION_FORMAT_STRING,
                     this->font.getSize());  // no locale
-    xmlSetProp(xmlFont, reinterpret_cast<const xmlChar*>("size"), reinterpret_cast<const xmlChar*>(sSize));
+    setXmlProp(xmlFont, "size", sSize);
 
 
     for (std::map<string, SElement>::value_type p: data) {
@@ -1391,16 +1525,9 @@ void Settings::save() {
         return;
     }
 
-    try {
-        if (!Util::safeRenameFile(tmpPath, savePath)) {
-            std::error_code ec;
-            fs::remove(tmpPath, ec);
-            return;
-        }
-    } catch (const fs::filesystem_error& e) {
-        g_warning("Settings::save: Renaming temporary settings file failed: %s", e.what());
-        std::error_code ec;
-        fs::remove(tmpPath, ec);
+    // Keeps a symbolic link and syncs; removes tmpPath upon failure
+    if (const auto error = Util::replaceFile(tmpPath, savePath, {}); !error.empty()) {
+        g_warning("Settings::save: %s", error.c_str());
         return;
     }
 
@@ -1435,9 +1562,13 @@ void Settings::scheduleSave() {
 }
 
 void Settings::saveData(xmlNodePtr root, const string& name, SElement& elem) {
+    if (!isXmlSafe(name)) {  // e.g. the name of an input device
+        g_warning("Settings: a data entry with a name that is not valid text is not saved");
+        return;
+    }
     xmlNodePtr xmlNode = xmlNewChild(root, nullptr, reinterpret_cast<const xmlChar*>("data"), nullptr);
 
-    xmlSetProp(xmlNode, reinterpret_cast<const xmlChar*>("name"), reinterpret_cast<const xmlChar*>(name.c_str()));
+    setXmlProp(xmlNode, "name", name.c_str());
 
     for (auto const& [aname, attrib]: elem.attributes()) {
         string type;
@@ -1477,14 +1608,19 @@ void Settings::saveData(xmlNodePtr root, const string& name, SElement& elem) {
             continue;
         }
 
+        if (!isXmlSafe(aname) || !isXmlSafe(value)) {
+            g_warning("Settings: an attribute of \"%s\" is not valid text and is not saved", name.c_str());
+            continue;
+        }
+
         xmlNodePtr at = nullptr;
         at = xmlNewChild(xmlNode, nullptr, reinterpret_cast<const xmlChar*>("attribute"), nullptr);
 
-        xmlSetProp(at, reinterpret_cast<const xmlChar*>("name"), reinterpret_cast<const xmlChar*>(aname.c_str()));
-        xmlSetProp(at, reinterpret_cast<const xmlChar*>("type"), reinterpret_cast<const xmlChar*>(type.c_str()));
-        xmlSetProp(at, reinterpret_cast<const xmlChar*>("value"), reinterpret_cast<const xmlChar*>(value.c_str()));
+        setXmlProp(at, "name", aname.c_str());
+        setXmlProp(at, "type", type.c_str());
+        setXmlProp(at, "value", value.c_str());
 
-        if (!attrib.comment.empty()) {
+        if (!attrib.comment.empty() && isXmlSafe(attrib.comment)) {
             xmlNodePtr com = xmlNewComment(reinterpret_cast<const xmlChar*>(attrib.comment.c_str()));
             xmlAddPrevSibling(xmlNode, com);
         }

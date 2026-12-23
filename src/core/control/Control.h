@@ -158,6 +158,8 @@ public:
     void resetSavedStatus(UndoRedoHandler::StateId savedState);
     /// Whether to tell the user that autosaving `state` failed: once per state, as autosave keeps trying
     bool shouldReportAutosaveFailure(UndoRedoHandler::StateId state);
+    /// Tells the user if the settings file could not be read, and where the copy of it is. Call once, after start.
+    void reportUnreadableSettings();
 
     /**
      * Close the current document, prompting to save unsaved changes.

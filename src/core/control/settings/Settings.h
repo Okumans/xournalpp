@@ -113,7 +113,18 @@ public:
     virtual ~Settings();
 
 public:
+    /**
+     * Loads the file. If it exists but cannot be read as a settings file, a copy of it is kept (see
+     * getUnreadableFile()) before anything can overwrite it.
+     */
     bool load();
+
+    /// What happened to a settings file which load() could not read
+    struct UnreadableFile {
+        fs::path file;
+        fs::path copy;  ///< Empty if no copy could be made: then save() leaves the file alone
+    };
+    const std::optional<UnreadableFile>& getUnreadableFile() const;
     void parseData(xmlNodePtr cur, SElement& elem);
 
     void save();
@@ -1166,6 +1177,11 @@ private:
      */
     bool inTransaction{};
     bool dirty{};
+    std::optional<UnreadableFile> unreadableFile;
+    /// The settings file could neither be read nor copied, so save() must not replace it
+    bool savingWouldLoseTheFile = false;
+
+    void keepUnreadableFile();
     xoj::util::GSourceURef saveTimer;
 
     /** The preferred locale as its language code
