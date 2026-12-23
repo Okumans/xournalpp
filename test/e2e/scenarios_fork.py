@@ -4,7 +4,7 @@ import time
 import numpy as np
 import numpy.typing as npt
 
-from e2elib import (CANVAS_Y0, CANVAS_Y1, Frame, Rect, StrokeSpec, T, bbox_of_mask, count_color, frame_diff, grid_snap,
+from e2elib import (CANVAS_Y0, CANVAS_Y1, Frame, Rect, StrokeSpec, T, bbox_of_mask, frame_diff, grid_snap,
                     make_gif, make_pdf, region, scenario)
 
 BOX: StrokeSpec = {"pts": [(250, 150), (350, 150), (350, 230), (250, 230), (250, 150)], "color": "#000000ff", "width": 2.0}
@@ -759,11 +759,15 @@ def pdf_highlight(t: T) -> None:
     t.settle()
     toolbar = t.frame()
     t.snap("floating-toolbar")
-    # The popover is anchored at the end of the drag. The page's screen position depends on the window width.
-    swatch_x, swatch_y = end_x + 160, ty + 86
-    swatch = region(toolbar, swatch_x - 8, swatch_y - 8, swatch_x + 8, swatch_y + 8)
-    t.check(count_color(swatch, (244, 149, 185), tol=30) > 100,
-            "floating annotation toolbar popover is shown next to the selection", "")
+    # The toolbar floats near the end of the drag: find its pink swatch by the colour (the page has none of it)
+    ys, xs = np.nonzero((np.abs(toolbar[..., :3].astype(int) - (250, 162, 193)) <= 12).all(axis=-1))
+    t.check(len(xs) > 100 and np.ptp(xs) < 30 and np.ptp(ys) < 30,
+            "floating annotation toolbar with a pink swatch is shown", f"pink px={len(xs)}")
+    if len(xs) == 0:
+        return
+    swatch_x, swatch_y = int(np.median(xs)), int(np.median(ys))
+    t.check(abs(swatch_x - end_x) < 330 and abs(swatch_y - ty) < 130, "the toolbar is next to the selection",
+            f"swatch=({swatch_x}, {swatch_y}) end of selection=({end_x}, {ty})")
     t.click(swatch_x, swatch_y)
     t.settle(timeout=3)
     time.sleep(0.4)

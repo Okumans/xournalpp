@@ -197,70 +197,20 @@ image.flying-icon.TR {
 	border-radius: 50% 50% 50% 0;
 }
 
-/* PDF annotation controls: clear action groups and direct, keyboard-accessible colors */
+/* The bar over selected PDF text: the card of .floating-palette with the buttons of the style bar (rules shared below)
+   above and beside a row of palette swatches (.toolbar). Only the measures are its own. */
 #pdfFloatingToolGrid {
-	background-color: @popover_bg_color;
-	color: @window_fg_color;
-	border: 1px solid alpha(@window_fg_color, 0.14);
-	border-radius: 12px;
 	padding: 6px;
 	margin: 8px;
-	box-shadow: 0 3px 10px alpha(black, 0.18);
 }
 
-#pdfFloatingToolGrid button {
-	min-width: 24px;
-	min-height: 28px;
-	padding: 4px 7px;
-	border: 1px solid transparent;
-	border-radius: 7px;
-	background: transparent;
-	color: @window_fg_color;
-	box-shadow: none;
+#pdfFloatingToolGrid .style-bar-group > button {
+	min-width: 24px; /* as wide as a swatch: the two rows end at the same edges */
 }
 
-#pdfFloatingToolGrid button:hover {
-	background: alpha(@window_fg_color, 0.07);
-	border-color: alpha(@window_fg_color, 0.12);
-	box-shadow: none;
-}
-
-#pdfFloatingToolGrid button:focus {
-	outline: 2px solid @accent_bg_color;
-	outline-offset: -2px;
-}
-
-#pdfFloatingToolGrid colorswatch {
-	min-width: 18px;
-	min-height: 18px;
-	border-radius: 6px;
-}
-
-#pdfFloatingToolGrid colorswatch overlay {
-	border: 1px solid alpha(@window_fg_color, 0.30);
-	border-radius: 6px;
-}
-
-#pdfFloatingToolGrid button.pdf-highlight-swatch {
-	min-width: 24px;
-	min-height: 24px;
+#pdfFloatingToolGrid .toolbar {
 	padding: 0;
-	margin: 5px 2px;
-	border: 2px solid transparent;
-	border-radius: 50%;
-	box-shadow: inset 0 0 0 1px alpha(black, 0.12);
-}
-
-#pdfFloatingToolGrid button.pdf-highlight-yellow { background: #ffe066; }
-#pdfFloatingToolGrid button.pdf-highlight-green  { background: #8ce99a; }
-#pdfFloatingToolGrid button.pdf-highlight-blue   { background: #74c0fc; }
-#pdfFloatingToolGrid button.pdf-highlight-pink   { background: #faa2c1; }
-#pdfFloatingToolGrid button.pdf-highlight-orange { background: #ffc078; }
-#pdfFloatingToolGrid button.pdf-highlight-purple { background: #d0bfff; }
-
-#pdfFloatingToolGrid button.pdf-highlight-swatch:hover,
-#pdfFloatingToolGrid button.pdf-highlight-swatch.selected {
-	border-color: @window_fg_color;
+	border-spacing: 2px;
 }
 
 /* Dark and high-contrast adjustments live in xournalpp-dark.css and xournalpp-hc.css.
@@ -339,6 +289,7 @@ image.flying-icon.TR {
   margin: 0 1px;
 }
 
+#pdfFloatingToolGrid .style-bar-group > button,
 #styleBarRow .style-bar-group > button,
 #styleBarRow .style-bar-group > menubutton > button,
 #styleBarRow .style-bar-group > box:not(.style-bar-segmented) > menubutton > button,
@@ -353,6 +304,7 @@ image.flying-icon.TR {
   transition: background-color 140ms ease-out, color 140ms ease-out;
 }
 
+#pdfFloatingToolGrid .style-bar-group > button:hover,
 #styleBarRow .style-bar-group > button:hover,
 #styleBarRow .style-bar-group > menubutton > button:hover,
 #styleBarRow .style-bar-group > box:not(.style-bar-segmented) > menubutton > button:hover,
@@ -360,6 +312,7 @@ image.flying-icon.TR {
   background-color: alpha(currentColor, 0.08);
 }
 
+#pdfFloatingToolGrid .style-bar-group > button:active,
 #styleBarRow .style-bar-group > button:active,
 #styleBarRow .style-bar-group > menubutton > button:active,
 #styleBarRow .style-bar-group > box:not(.style-bar-segmented) > menubutton > button:active,
@@ -389,12 +342,14 @@ image.flying-icon.TR {
 }
 
 /* Segmented instrument clusters: recessed capsule surface with concentric inner chips */
+#pdfFloatingToolGrid .style-bar-segmented,
 #styleBarRow .style-bar-segmented {
   background-color: alpha(currentColor, 0.06);
   border-radius: 9px;
   padding: 2px;
 }
 
+#pdfFloatingToolGrid .style-bar-segmented > button,
 #styleBarRow .style-bar-segmented > button,
 #styleBarRow .style-bar-segmented > menubutton > button {
   min-height: 26px;
@@ -412,11 +367,13 @@ image.flying-icon.TR {
   padding: 0 5px;
 }
 
+#pdfFloatingToolGrid .style-bar-segmented > button:hover,
 #styleBarRow .style-bar-segmented > button:hover,
 #styleBarRow .style-bar-segmented > menubutton > button:hover {
   background-color: alpha(currentColor, 0.09);
 }
 
+#pdfFloatingToolGrid .style-bar-segmented > button:active,
 #styleBarRow .style-bar-segmented > button:active,
 #styleBarRow .style-bar-segmented > menubutton > button:active {
   background-color: alpha(currentColor, 0.14);
