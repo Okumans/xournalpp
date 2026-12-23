@@ -1,9 +1,10 @@
 #include "PrintHandler.h"
 
-#include <algorithm>     // for reverse, min, max
+#include <algorithm>     // for min
 #include <atomic>        // for atomic
 #include <cmath>         // for M_PI_2
 #include <cstdint>       // for uint64_t
+#include <iterator>      // for next
 #include <memory>        // for unique_ptr, make_unique
 #include <shared_mutex>  // for shared_lock
 #include <string>        // for string
@@ -19,6 +20,7 @@
 #include <glib-object.h>  // for g_object_unref, G_CALLBACK, g_signa...
 #include <glib.h>         // for GError, g_error_free, g_warning
 
+#include "control/PrintPages.h"       // for collectPages
 #include "model/Document.h"           // for Document
 #include "model/PageRef.h"            // for PageRef
 #include "model/PageType.h"           // for PageType
@@ -160,68 +162,18 @@ void setSurfacePageSize(cairo_surface_t* surface, double width, double height) {
     }
 }
 
-/// 0-based indices of the pages to print, in printing order, copies included (what the job says we have to do by
-/// hand; everything the printer handles itself is already reflected in the job's getters).
-std::vector<size_t> collectPages(GtkPrintJob* job, size_t pageCount, size_t currentPage) {
-    std::vector<size_t> pages;
-    pages.reserve(pageCount);
+/// The pages to print, in printing order (what the job says we have to do by hand; everything the printer handles itself
+/// is already reflected in the job's getters).
+std::vector<size_t> collectPagesOfJob(GtkPrintJob* job, size_t pageCount, size_t currentPage) {
+    xoj::printing::PrintRange range{gtk_print_job_get_pages(job)};
+    int nRanges = 0;
+    const GtkPageRange* ranges = gtk_print_job_get_page_ranges(job, &nRanges);  // owned by the job
+    range.ranges.assign(ranges, std::next(ranges, nRanges));
 
-    switch (gtk_print_job_get_pages(job)) {
-        case GTK_PRINT_PAGES_CURRENT:
-            if (currentPage < pageCount) {
-                pages.push_back(currentPage);
-            }
-            break;
-        case GTK_PRINT_PAGES_RANGES: {
-            int nRanges = 0;
-            const GtkPageRange* ranges = gtk_print_job_get_page_ranges(job, &nRanges);  // owned by the job
-            for (int i = 0; i < nRanges; i++) {
-                int start = std::max(ranges[i].start, 0);
-                int end = std::min(ranges[i].end, strict_cast<int>(pageCount) - 1);
-                for (int p = start; p <= end; p++) {
-                    pages.push_back(static_cast<size_t>(p));
-                }
-            }
-            break;
-        }
-        case GTK_PRINT_PAGES_ALL:
-        case GTK_PRINT_PAGES_SELECTION:
-        default:
-            for (size_t p = 0; p < pageCount; p++) {
-                pages.push_back(p);
-            }
-            break;
-    }
-
-    GtkPageSet pageSet = gtk_print_job_get_page_set(job);
-    if (pageSet != GTK_PAGE_SET_ALL) {
-        // Odd/even refer to the page numbers (starting at 1), i.e. index 0 is odd
-        const bool keepEven = pageSet == GTK_PAGE_SET_EVEN;
-        pages.erase(
-                std::remove_if(pages.begin(), pages.end(), [&](size_t p) { return ((p + 1) % 2 == 0) != keepEven; }),
-                pages.end());
-    }
-
-    if (gtk_print_job_get_reverse(job)) {
-        std::reverse(pages.begin(), pages.end());
-    }
-
-    const int copies = std::max(gtk_print_job_get_num_copies(job), 1);
-    if (copies > 1) {
-        std::vector<size_t> all;
-        all.reserve(pages.size() * static_cast<size_t>(copies));
-        if (gtk_print_job_get_collate(job)) {
-            for (int c = 0; c < copies; c++) {
-                all.insert(all.end(), pages.begin(), pages.end());
-            }
-        } else {
-            for (size_t p: pages) {
-                all.insert(all.end(), static_cast<size_t>(copies), p);
-            }
-        }
-        pages = std::move(all);
-    }
-    return pages;
+    const xoj::printing::PageHandling handling{
+            gtk_print_job_get_page_set(job), static_cast<bool>(gtk_print_job_get_reverse(job)),
+            gtk_print_job_get_num_copies(job), static_cast<bool>(gtk_print_job_get_collate(job))};
+    return xoj::printing::collectPages(range, handling, pageCount, currentPage);
 }
 
 /// The parent window may be destroyed before the (asynchronous) job is sent: only keep a weak reference to it.
@@ -435,7 +387,7 @@ private:
             std::shared_lock<Document> lock(*doc);
             pdfDoc = doc->getPdfDocument();
             pages.clear();
-            for (size_t pageNr: collectPages(job.get(), doc->getPageCount(), currentPage)) {
+            for (size_t pageNr: collectPagesOfJob(job.get(), doc->getPageCount(), currentPage)) {
                 if (PageRef page = doc->getPage(pageNr)) {
                     pages.push_back(std::move(page));
                 }
