@@ -27,13 +27,9 @@
 
 PreviewJob::PreviewJob(SidebarPreviewBaseEntry* sidebar): sidebarPreview(sidebar) {
     if (sidebar) {
-        const auto& recolorParams = sidebar->sidebar->getControl()->getSettings()->getRecolorParameters();
         this->params = {
-                std::max(1, sidebar->imageWidth),
-                std::max(1, sidebar->imageHeight),
-                std::max(1, sidebar->DPIscaling),
-                sidebar->getPreviewZoom(),
-                recolorParams.recolorizeSidebarMiniatures ? std::make_optional(recolorParams.recolor) : std::nullopt,
+                std::max(1, sidebar->imageWidth), std::max(1, sidebar->imageHeight), std::max(1, sidebar->DPIscaling),
+                sidebar->getPreviewZoom(),        sidebar->targetRecolor(),
         };
     }
 }
@@ -60,9 +56,7 @@ void PreviewJob::initGraphics() {
 void PreviewJob::finishPaint() {
     {
         auto lock = std::lock_guard(this->sidebarPreview->drawingMutex);
-        this->sidebarPreview->buffer = std::move(this->buffer);
-        this->sidebarPreview->bufferRecolor = this->params.recolor;
-        this->sidebarPreview->bufferDpiScale = this->params.dpiScale;
+        this->sidebarPreview->miniature = {std::move(this->buffer), this->params.recolor, this->params.dpiScale};
     }
     Util::execInUiThread([btn = this->sidebarPreview->button]() { gtk_widget_queue_draw(btn.get()); });
 }

@@ -99,7 +99,7 @@ void SidebarPreviewPageEntry::updateSize() {
     SidebarPreviewBaseEntry::updateSize();
     {
         std::lock_guard lock(this->drawingMutex);
-        this->buffer.reset();
+        this->miniature = {};
     }
 }
 

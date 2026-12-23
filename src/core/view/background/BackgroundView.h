@@ -43,6 +43,11 @@ public:
     static void drawForPage(cairo_t* cr, ConstPageRef page, xoj::view::BackgroundFlags bgFlags,
                             PdfCache* pdfCache = nullptr);
 
+    /**
+     * @brief Draws the page as it looks while its background's content is not there yet
+     */
+    static void drawPaper(cairo_t* cr, ConstPageRef page, xoj::view::VisibilityTreatment visibility);
+
 protected:
     double pageWidth;
     double pageHeight;

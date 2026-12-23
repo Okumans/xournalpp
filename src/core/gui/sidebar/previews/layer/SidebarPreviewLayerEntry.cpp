@@ -24,6 +24,7 @@ SidebarPreviewLayerEntry::SidebarPreviewLayerEntry(SidebarPreviewLayers* sidebar
         layerId(layerId),
         layerName(layerName),
         stacked(stacked) {
+    this->layerIdentity = layerId == 0 ? nullptr : page->getLayersView()[layerId - 1];
     // The role lets screen readers read the label of the background row, which is no list row
     auto* rowBox = GTK_WIDGET(g_object_new(GTK_TYPE_BOX, "orientation", GTK_ORIENTATION_HORIZONTAL, "spacing",
                                            ROW_SPACING, "accessible-role", GTK_ACCESSIBLE_ROLE_GROUP, nullptr));

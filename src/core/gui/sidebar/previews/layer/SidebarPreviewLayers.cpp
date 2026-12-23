@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <unordered_map>
 
 #include "control/Control.h"
 #include "control/layer/LayerController.h"
@@ -262,11 +263,29 @@ void SidebarPreviewLayers::updatePreviews() {
         return;
     }
 
+    PageRef page = lc->getCurrentPage();
+
+    // New rows start with the picture of the row of the same layer, not with an empty one
+    std::unordered_map<const Layer*, SidebarPreviewBaseEntry::Miniature> shown;
+    const auto remember = [&](SidebarPreviewBaseEntry* entry) {
+        if (entry && entry->getPage() == page) {
+            shown.emplace(static_cast<SidebarPreviewLayerEntry*>(entry)->getLayerIdentity(), entry->getMiniature());
+        }
+    };
+    for (const auto& entry: this->previews) {
+        remember(entry.get());
+    }
+    remember(this->bgEntry.get());
+    const auto restore = [&shown](SidebarPreviewLayerEntry& entry) {
+        if (auto it = shown.find(entry.getLayerIdentity()); it != shown.end()) {
+            entry.restoreMiniature(it->second);
+        }
+    };
+
     this->previews.clear();
     this->bgEntry.reset();
     this->selectedEntry = npos;
 
-    PageRef page = lc->getCurrentPage();
     if (!page) {
         return;
     }
@@ -276,6 +295,7 @@ void SidebarPreviewLayers::updatePreviews() {
     for (Layer::Index id = layerCount; id >= 1; --id) {
         const std::string name = lc->getLayerNameById(id);
         auto p = std::make_unique<SidebarPreviewLayerEntry>(this, page, id, name, this->stacked);
+        restore(*p);
         attachLayerRowControllers(p.get());
         gtk_list_box_append(this->listBox, p->getRowWidget());
         this->previews.emplace_back(std::move(p));
@@ -283,6 +303,7 @@ void SidebarPreviewLayers::updatePreviews() {
 
     // Pinned Background row (layerId == 0) outside layersListBox
     this->bgEntry = std::make_unique<SidebarPreviewLayerEntry>(this, page, 0, lc->getLayerNameById(0), this->stacked);
+    restore(*this->bgEntry);
     attachBackgroundControllers(this->bgEntry.get());
     gtk_box_append(GTK_BOX(this->bgFooterContainer), this->bgEntry->getRowWidget());
 

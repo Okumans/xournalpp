@@ -31,6 +31,8 @@ public:
     double getPreviewZoom() const override;
     PreviewRenderType getRenderType() const override;
     Layer::Index getLayer() const;
+    /// The layer shown when the row was made, nullptr for the background. Only to be compared, never dereferenced.
+    const Layer* getLayerIdentity() const { return this->layerIdentity; }
     GtkWidget* getWidget() const override;
     GtkWidget* getRowWidget() const { return this->rowWidget; }
     GtkWidget* getVisButton() const { return this->visButton; }
@@ -50,6 +52,7 @@ private:
     void updateA11y();
 
     Layer::Index layerId = 0;
+    const Layer* layerIdentity = nullptr;
     std::string layerName;
     bool stacked = false;
     bool visibleState = true;
