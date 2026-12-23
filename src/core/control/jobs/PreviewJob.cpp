@@ -3,6 +3,7 @@
 #include <algorithm>  // for max
 #include <memory>     // for __s...
 #include <mutex>      // for mutex
+#include <utility>    // for exchange
 #include <vector>     // for vector
 
 #include <glib-object.h>  // for g_o...
@@ -14,7 +15,6 @@
 #include "gui/Shadow.h"                                           // for Shadow
 #include "gui/sidebar/previews/base/SidebarPreviewBase.h"         // for Sid...
 #include "gui/sidebar/previews/base/SidebarPreviewBaseEntry.h"    // for Sid...
-#include "gui/sidebar/previews/layer/SidebarPreviewLayerEntry.h"  // for Sid...
 #include "model/Document.h"                                       // for Doc...
 #include "model/Layer.h"                                          // for Layer
 #include "model/PageRef.h"                                        // for Pag...
@@ -28,8 +28,13 @@
 PreviewJob::PreviewJob(SidebarPreviewBaseEntry* sidebar): sidebarPreview(sidebar) {
     if (sidebar) {
         this->params = {
-                std::max(1, sidebar->imageWidth), std::max(1, sidebar->imageHeight), std::max(1, sidebar->DPIscaling),
-                sidebar->getPreviewZoom(),        sidebar->targetRecolor(),
+                std::max(1, sidebar->imageWidth),
+                std::max(1, sidebar->imageHeight),
+                std::max(1, sidebar->DPIscaling),
+                sidebar->getPreviewZoom(),
+                sidebar->targetRecolor(),
+                sidebar->getRenderType(),
+                sidebar->getLayer(),
         };
     }
 }
@@ -54,31 +59,39 @@ void PreviewJob::initGraphics() {
 }
 
 void PreviewJob::finishPaint() {
+    // The context holds a reference: the surface is to be released by the UI thread only
+    this->cr.reset();
+    SidebarPreviewBaseEntry::Miniature previous;
     {
         auto lock = std::lock_guard(this->sidebarPreview->drawingMutex);
-        this->sidebarPreview->miniature = {std::move(this->buffer), this->params.recolor, this->params.dpiScale};
+        previous = std::exchange(this->sidebarPreview->miniature,
+                                 {std::move(this->buffer), this->params.recolor, this->params.dpiScale});
     }
-    Util::execInUiThread([btn = this->sidebarPreview->button]() { gtk_widget_queue_draw(btn.get()); });
+    // GTK may still hold a render node that was painted from the old picture, and cairo ties the two surfaces together.
+    // Destroying it here, while the UI thread renders, crashes inside cairo.
+    Util::execInUiThread([btn = this->sidebarPreview->button, old = std::move(previous.surface)]() {
+        gtk_widget_queue_draw(btn.get());
+    });
 }
 
-void PreviewJob::drawPage() {
+bool PreviewJob::drawPage() {
     ConstPageRef page = this->sidebarPreview->page;
     Document* doc = this->sidebarPreview->sidebar->getControl()->getDocument();
     DocumentView view;
     view.setPdfCache(this->sidebarPreview->sidebar->getCache());
-    PreviewRenderType type = this->sidebarPreview->getRenderType();
-    Layer::Index layer = 0;
+    const Layer::Index layer = this->params.layer;
 
     doc->lock_shared();
 
-    // getLayer is not defined for page preview
-    if (type != RENDER_TYPE_PAGE_PREVIEW) {
-        layer = (dynamic_cast<SidebarPreviewLayerEntry*>(this->sidebarPreview))->getLayer();
+    // The layer can have been deleted since the job was made. Its row is then about to be rebuilt.
+    if (layer > page->getLayerCount()) {
+        doc->unlock_shared();
+        return false;
     }
 
     auto context = xoj::view::Context::createDefault(cr.get());
 
-    switch (type) {
+    switch (this->params.type) {
         case RENDER_TYPE_PAGE_PREVIEW:
             // render all layers
             view.drawPage(page, cr.get(), true);
@@ -126,6 +139,7 @@ void PreviewJob::drawPage() {
         xoj::util::CairoSaveGuard const saveGuard(cr.get());
         this->params.recolor->recolorCurrentCairoRegion(cr.get());
     }
+    return true;
 }
 
 void PreviewJob::clipToPage() {
@@ -142,6 +156,7 @@ void PreviewJob::run() {
 
     initGraphics();
     clipToPage();
-    drawPage();
-    finishPaint();
+    if (drawPage()) {
+        finishPaint();
+    }
 }

@@ -76,7 +76,6 @@ protected:
         if (IsSkipped() || HasFatalFailure()) {
             return;
         }
-        control->getSettings()->setRecolorParameters(RecolorParameters{});
         // No ruling under the pixel looked at
         page()->setBackgroundType(PageType(PageTypeFormat::Plain));
         showTab(PAGES_TAB);

@@ -18,6 +18,7 @@
 #include <glib.h>     // for gboolean
 #include <gtk/gtk.h>  // for GtkWidget
 
+#include "model/Layer.h"    // for Layer
 #include "model/PageRef.h"  // for PageRef
 #include "util/Recolor.h"
 #include "util/raii/CairoWrappers.h"
@@ -79,6 +80,8 @@ public:
      * @return What should be rendered
      */
     virtual PreviewRenderType getRenderType() const = 0;
+    /// The layer to be rendered, for the render types that have one
+    virtual Layer::Index getLayer() const { return 0; }
 
 private:
     static void drawCallback(GtkDrawingArea* area, cairo_t* cr, int width, int height, gpointer userData);

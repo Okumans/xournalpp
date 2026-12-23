@@ -257,6 +257,7 @@ auto Scheduler::renderThreadCallback(Scheduler* scheduler) -> gpointer {
         std::unique_lock schedulerLock{scheduler->renderLane.schedulerMutex};
         SDEBUG("Render Thread: Blocked render lane.");
 
+        std::unique_lock runningLock{scheduler->renderLane.jobRunningMutex, std::defer_lock};
         Job* job = nullptr;
         {
             std::unique_lock jobLock{scheduler->jobQueueMutex};
@@ -301,14 +302,13 @@ auto Scheduler::renderThreadCallback(Scheduler* scheduler) -> gpointer {
                 scheduler->renderLane.queueCond.wait(jobLock);
                 continue;
             }
+            // Before the queue is released: a job is at any time either queued or behind this mutex
+            runningLock.lock();
         }
 
-        {
-            std::lock_guard lock{scheduler->renderLane.jobRunningMutex};
-            SDEBUG("do render job: %" PRId64, (uint64_t)job);
-            job->execute();
-            job->unref();
-        }
+        SDEBUG("do render job: %" PRId64, (uint64_t)job);
+        job->execute();
+        job->unref();
     }
 
     SDEBUG("render thread finished");
@@ -320,6 +320,7 @@ auto Scheduler::backgroundThreadCallback(Scheduler* scheduler) -> gpointer {
         std::unique_lock schedulerLock{scheduler->backgroundLane.schedulerMutex};
         SDEBUG("Background Thread: Blocked background lane.");
 
+        std::unique_lock runningLock{scheduler->backgroundLane.jobRunningMutex, std::defer_lock};
         Job* job = nullptr;
         {
             std::unique_lock jobLock{scheduler->jobQueueMutex};
@@ -338,14 +339,12 @@ auto Scheduler::backgroundThreadCallback(Scheduler* scheduler) -> gpointer {
                 scheduler->backgroundLane.queueCond.wait(jobLock);
                 continue;
             }
+            runningLock.lock();
         }
 
-        {
-            std::lock_guard lock{scheduler->backgroundLane.jobRunningMutex};
-            SDEBUG("do background job: %" PRId64, (uint64_t)job);
-            job->execute();
-            job->unref();
-        }
+        SDEBUG("do background job: %" PRId64, (uint64_t)job);
+        job->execute();
+        job->unref();
     }
 
     SDEBUG("background thread finished");

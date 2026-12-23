@@ -126,6 +126,10 @@ private:
     static auto jobRenderThreadTimer(Scheduler* scheduler) -> bool;
 
 protected:
+    /**
+     * Lock order: schedulerMutex, jobQueueMutex, jobRunningMutex. Nobody holds a jobRunningMutex while waiting for
+     * another of these, except a running job that adds a job (jobQueueMutex).
+     */
     struct Lane {
         GThread* thread = nullptr;
         std::mutex schedulerMutex{};

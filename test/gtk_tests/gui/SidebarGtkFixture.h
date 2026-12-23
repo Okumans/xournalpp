@@ -23,6 +23,7 @@
 #include "control/ScrollHandler.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/layer/LayerController.h"
+#include "control/settings/RecolorParameters.h"
 #include "control/settings/Settings.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
@@ -137,6 +138,7 @@ protected:
         // The tests of a run share their settings file
         control->getSettings()->setSidebarOnRight(false);
         control->getSettings()->setSidebarWidth(Settings::DEFAULT_SIDEBAR_WIDTH);
+        control->getSettings()->setRecolorParameters(RecolorParameters{});
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);

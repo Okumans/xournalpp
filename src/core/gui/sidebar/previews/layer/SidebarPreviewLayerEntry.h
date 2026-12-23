@@ -30,7 +30,7 @@ public:
 public:
     double getPreviewZoom() const override;
     PreviewRenderType getRenderType() const override;
-    Layer::Index getLayer() const;
+    Layer::Index getLayer() const override;
     /// The layer shown when the row was made, nullptr for the background. Only to be compared, never dereferenced.
     const Layer* getLayerIdentity() const { return this->layerIdentity; }
     GtkWidget* getWidget() const override;
