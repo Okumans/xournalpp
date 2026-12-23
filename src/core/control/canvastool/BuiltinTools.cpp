@@ -2,6 +2,8 @@
 
 #include <string>  // for string
 
+#include "control/stylebar/ToolStyle.h"
+
 namespace xoj::canvastool {
 
 namespace {
@@ -41,6 +43,9 @@ public:
     bool altPicksColor(DrawingType mode) const override { return isFreehand(mode); }
     std::optional<StrokeTool> strokeTool() const override { return kind; }
     bool recordsAudio() const override { return kind == StrokeTool::PEN; }
+    const xoj::stylebar::ToolStyle* style() const override {
+        return kind == StrokeTool::PEN ? &xoj::stylebar::penStyle() : &xoj::stylebar::highlighterStyle();
+    }
     ToolCursor cursor(const CursorState&) const override { return drawnCursorOf(kind); }
 
 private:
@@ -55,6 +60,7 @@ public:
     bool altPicksColor(DrawingType) const override { return false; }
     std::optional<StrokeTool> strokeTool() const override { return StrokeTool(StrokeTool::ERASER); }
     ToolCursor cursor(const CursorState&) const override { return ToolCursor::Drawn::ERASER; }
+    const xoj::stylebar::ToolStyle* style() const override { return &xoj::stylebar::eraserStyle(); }
 };
 
 class LaserPointerTool: public BuiltinTool {
@@ -96,6 +102,7 @@ public:
 class TextTool: public BuiltinTool {
 public:
     TextTool(): BuiltinTool(TOOL_TEXT) {}
+    const xoj::stylebar::ToolStyle* style() const override { return &xoj::stylebar::textStyle(); }
     ToolCursor cursor(const CursorState& state) const override { return state.hidden ? CRSR_BLANK_CURSOR : CRSR_XTERM; }
 };
 
@@ -105,9 +112,16 @@ public:
     ToolCursor cursor(const CursorState& state) const override { return state.overLink ? CRSR_ALIAS : CRSR_HAND2; }
 };
 
+class LatexTool: public BuiltinTool {
+public:
+    LatexTool(): BuiltinTool(TOOL_LATEX, CRSR_XTERM) {}
+    const xoj::stylebar::ToolStyle* style() const override { return &xoj::stylebar::latexStyle(); }
+};
+
 class ShapeTool: public BuiltinTool {
 public:
     ShapeTool(): BuiltinTool(TOOL_SHAPE) {}
+    const xoj::stylebar::ToolStyle* style() const override { return &xoj::stylebar::shapeStyle(); }
     /// Alt draws from the centre
     bool altPicksColor(DrawingType) const override { return false; }
 };
@@ -141,6 +155,7 @@ std::unique_ptr<CanvasTool> makeBuiltinTool(ToolType type) {
         case TOOL_IMAGE:
             return std::make_unique<BuiltinTool>(type, CRSR_TCROSS);
         case TOOL_LATEX:
+            return std::make_unique<LatexTool>();
         case TOOL_SELECT_PDF_TEXT_LINEAR:
             return std::make_unique<BuiltinTool>(type, CRSR_XTERM);
         case TOOL_SELECT_OBJECT:

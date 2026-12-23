@@ -327,6 +327,8 @@ public:
      * the stylus eraser tip, a drag in the margin).
      */
     ToolType getToolbarToolType() const;
+    /// The tool selected in the toolbar
+    Tool& toolbarTool() const;
 
     /**
      * @brief Update the Toolbar and the cursor based on the active Tool

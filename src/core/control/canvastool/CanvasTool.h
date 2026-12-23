@@ -19,6 +19,10 @@
 #include "gui/CursorIds.h"      // for AVAILABLECURSORS
 #include "model/Stroke.h"       // for StrokeTool
 
+namespace xoj::stylebar {
+class ToolStyle;
+}
+
 namespace xoj::canvastool {
 
 /// The pointer over a page: one of the theme, or one drawn from the tool's settings
@@ -55,6 +59,8 @@ public:
     const xoj::tool::ToolSpec& spec() const { return toolSpec; }
 
     virtual ToolCursor cursor(const CursorState&) const { return CRSR_TCROSS; }
+    /// What the style row offers for it; nullptr: it has no style row
+    virtual const xoj::stylebar::ToolStyle* style() const { return nullptr; }
     /// What it draws stays on the page it started on
     virtual bool staysOnPage(DrawingType) const { return toolSpec.singlePage; }
     /// Its gesture gets the positions outside that page unclamped

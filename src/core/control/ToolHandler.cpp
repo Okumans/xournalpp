@@ -138,6 +138,8 @@ auto ToolHandler::getToolType() const -> ToolType {
 
 auto ToolHandler::getToolbarToolType() const -> ToolType { return this->toolbarSelectedTool->type; }
 
+auto ToolHandler::toolbarTool() const -> Tool& { return *this->toolbarSelectedTool; }
+
 auto ToolHandler::hasCapability(ToolCapabilities cap, SelectedTool selectedTool) const -> bool {
     Tool* tool = getSelectedTool(selectedTool);
     return (tool->capabilities & cap) != 0;
