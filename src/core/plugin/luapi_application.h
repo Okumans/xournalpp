@@ -800,6 +800,9 @@ static void commitElements(lua_State* L, ElementBatch& batch, UndoGrouping group
             if (ptr->getType() == ELEMENT_IMAGE) {
                 std::unique_ptr<Image> image(static_cast<Image*>(entry.element.release()));
                 success = ImageHandler::addImageToDocument(std::move(image), page, control, false);
+            } else if (!layer) {
+                success = false;
+                entry.failure = "Error: there is no page to add the element to.";
             } else {
                 std::lock_guard lock(*control->getDocument());
                 layer->addElement(std::move(entry.element));
@@ -986,7 +989,9 @@ static void readSpline(lua_State* L, ElementBatch& batch) {
         luaL_error(L, "Point table incomplete!");
     }
 
-    auto stroke = std::make_unique<Stroke>();
+    // Owned by the batch from the start: a Lua error skips the destructors of this function
+    batch.elements.push_back({std::make_unique<Stroke>(), {}, {}});
+    auto* stroke = static_cast<Stroke*>(batch.elements.back().element.get());
     // Now take that gigantic list of splines and create SplineSegments out of them.
     for (size_t i = 0; i < numCoords; i += 8) {
         double coords[8];
@@ -1010,11 +1015,10 @@ static void readSpline(lua_State* L, ElementBatch& batch) {
 
     if (stroke->getPointCount() < 2) {
         g_warning("Stroke shorter than two points. Discarding. (Has %zu)", stroke->getPointCount());
+        batch.elements.pop_back();
         return;
     }
-    Stroke* ptr = stroke.get();
-    batch.elements.push_back({std::move(stroke), {}, {}});
-    applyStrokeSettings(L, batch.control, ptr);
+    applyStrokeSettings(L, batch.control, stroke);
 }
 
 /**
@@ -1099,7 +1103,8 @@ static void readStroke(lua_State* L, ElementBatch& batch) {
         return;
     }
 
-    auto stroke = std::make_unique<Stroke>();
+    batch.elements.push_back({std::make_unique<Stroke>(), {}, {}});  // as in readSpline()
+    auto* stroke = static_cast<Stroke*>(batch.elements.back().element.get());
     // Add points to the stroke. Include pressure, if it exists.
     for (size_t i = 1; i <= points; i++) {
         lua_geti(L, -3, as_signed(i));
@@ -1119,9 +1124,7 @@ static void readStroke(lua_State* L, ElementBatch& batch) {
     }
     lua_pop(L, 3);  // cleanup the arrays
 
-    Stroke* ptr = stroke.get();
-    batch.elements.push_back({std::move(stroke), {}, {}});
-    applyStrokeSettings(L, batch.control, ptr);
+    applyStrokeSettings(L, batch.control, stroke);
 }
 
 /**
