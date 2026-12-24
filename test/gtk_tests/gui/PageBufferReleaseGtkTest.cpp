@@ -66,10 +66,16 @@ TEST_F(PageBufferReleaseGtkTest, pagesOverTheBudgetAreReleasedAndNotPreloaded) {
     control->getScrollHandler()->jumpToPage(1);
     runMainLoop(600);  // past the delay of the preload
     EXPECT_TRUE(loaded(1));
-    for (size_t i = 0; i < 8; i++) {
-        const auto* view = xournal->getViewFor(i);
-        EXPECT_EQ(loaded(i), view->isVisible() || i == xournal->getCurrentPage()) << "page " << i;
-    }
+    // A page which is being drawn keeps its buffer until the next regular cleanup, 5 s apart
+    auto onlyWhatIsNeeded = [&] {
+        for (size_t i = 0; i < 8; i++) {
+            if (loaded(i) != (xournal->getViewFor(i)->isVisible() || i == xournal->getCurrentPage())) {
+                return false;
+            }
+        }
+        return true;
+    };
+    EXPECT_TRUE(waitFor(onlyWhatIsNeeded, 12));
 
     xournal->setPageBufferBudget(xoj::gui::PAGE_BUFFER_BUDGET);
     control->getScrollHandler()->jumpToPage(2);
