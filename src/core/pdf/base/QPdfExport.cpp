@@ -12,6 +12,8 @@
 #define POINTERHOLDER_TRANSITION 4  // Only used for QPDF 11
 #endif
 #include <qpdf/QPDF.hh>
+#include <qpdf/QPDFMatrix.hh>
+#include <qpdf/QPDFObjectHandle.hh>
 #include <qpdf/QPDFPageDocumentHelper.hh>
 #include <qpdf/QPDFPageObjectHelper.hh>
 #include <qpdf/QPDFWriter.hh>
@@ -83,6 +85,45 @@ static void reorderBackgrounds(QPDF& background, const std::vector<HybridPdfExpo
                              [](auto&& a) { return a.pdfBackgroundPageNumber != npos; }));
 }
 
+/**
+ * Adds the links to a page of the output.
+ * @param toPage from the coordinates of a PDF page as high as the page of the notebook to those of the page
+ */
+static void addLinks(QPDF& pdf, QPDFObjectHandle page, const std::vector<QPDFObjectHandle>& pages,
+                     const HybridPdfExport::OutputPageInfo& info, const QPDFMatrix& toPage) {
+    if (info.links.empty()) {
+        return;
+    }
+    // A new array: copies of a page share theirs
+    auto annotations = QPDFObjectHandle::newArray();
+    if (auto old = page.getKey("/Annots"); old.isArray()) {
+        for (int i = 0; i < old.getArrayNItems(); i++) {
+            annotations.appendItem(old.getArrayItem(i));
+        }
+    }
+    for (const auto& link: info.links) {
+        const auto& a = link.area;
+        const auto rect = toPage.transformRectangle(
+                QPDFObjectHandle::Rectangle(a.x, info.height - a.y - a.height, a.x + a.width, info.height - a.y));
+        auto annotation = "<< /Type /Annot /Subtype /Link /Border [0 0 0] /F 4 >>"_qpdf;
+        annotation.replaceKey("/Rect", QPDFObjectHandle::newArray(rect));
+        if (link.page) {
+            auto destination = QPDFObjectHandle::newArray();
+            destination.appendItem(pages.at(*link.page));
+            for (const char* entry: {"/XYZ", "", "", ""}) {
+                destination.appendItem(*entry ? QPDFObjectHandle::newName(entry) : QPDFObjectHandle::newNull());
+            }
+            annotation.replaceKey("/Dest", destination);
+        } else {
+            auto action = "<< /Type /Action /S /URI >>"_qpdf;
+            action.replaceKey("/URI", QPDFObjectHandle::newString(link.uri));
+            annotation.replaceKey("/A", action);
+        }
+        annotations.appendItem(pdf.makeIndirectObject(annotation));
+    }
+    page.replaceKey("/Annots", annotations);
+}
+
 bool QPdfExport::overlayAndSave(const fs::path& saveDestination, std::stringstream& overlaystream,
                                 const std::vector<OutputPageInfo>& outputPageInfos) {
     try {
@@ -111,9 +152,10 @@ bool QPdfExport::overlayAndSave(const fs::path& saveDestination, std::stringstre
             xobj.getDict().getKey("/Group").removeKey("/I");
         }
 
-        auto outputPages = QPDFPageDocumentHelper(background).getAllPages();
+        std::vector<QPDFMatrix> overlayToPage(outputPageInfos.size());
         for (size_t n = 0, overlayPagesConsumed = 0; n < outputPageInfos.size(); n++) {
-            auto [hasOverlay, bgIndex] = outputPageInfos[n];
+            const bool hasOverlay = outputPageInfos[n].hasOverlay;
+            const size_t bgIndex = outputPageInfos[n].pdfBackgroundPageNumber;
             if (hasOverlay) {
                 if (bgIndex != npos) {
                     auto page = QPDFPageObjectHelper(background.getAllPages()[n]);
@@ -127,7 +169,7 @@ bool QPdfExport::overlayAndSave(const fs::path& saveDestination, std::stringstre
                     auto localXObj = background.copyForeignObject(overlaysAsXObjects[overlayPagesConsumed]);
 
                     // Generate content to place the form XObject centered within destination page's trim box.
-                    QPDFMatrix m;
+                    QPDFMatrix& m = overlayToPage[n];
                     std::string content =
                             page.placeFormXObject(localXObj, name, page.getCropBox().getArrayAsRectangle(), m);
                     if (!content.empty()) {
@@ -154,6 +196,12 @@ bool QPdfExport::overlayAndSave(const fs::path& saveDestination, std::stringstre
                 }
                 overlayPagesConsumed++;
             }
+        }
+
+        // Links lead to pages: they all have to be in place
+        const auto outputPages = background.getAllPages();
+        for (size_t n = 0; n < outputPageInfos.size(); n++) {
+            addLinks(background, outputPages.at(n), outputPages, outputPageInfos[n], overlayToPage[n]);
         }
 
         auto info = [&]() {

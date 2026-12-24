@@ -1,0 +1,171 @@
+#include "PdfLinks.h"
+
+#include <algorithm>    // for find_if, min, max
+#include <array>        // for array
+#include <iterator>     // for distance
+#include <sstream>      // for ostringstream
+#include <string_view>  // for string_view
+#include <utility>      // for move, pair
+
+#include "model/Element.h"      // for Element
+#include "model/Layer.h"        // for Layer
+#include "model/XojPage.h"      // for XojPage
+#include "util/Util.h"          // for npos
+#include "util/serdesstream.h"  // for serdes_stream
+
+namespace xoj::pdf {
+
+namespace {
+class PdfLinkWriter final: public LinkWriter {
+public:
+    explicit PdfLinkWriter(PdfLink& link): link(link) {}
+    void writeUrl(const std::string& url) override { link.uri = toUri(url); }
+    void writePage(size_t number) override { link.page = number; }
+
+private:
+    PdfLink& link;
+};
+
+void appendPercentEncoded(std::string& out, char c) {
+    constexpr std::string_view HEX = "0123456789ABCDEF";
+    const auto byte = static_cast<unsigned char>(c);
+    out += '%';
+    out += HEX[byte >> 4U];
+    out += HEX[byte & 0xfU];
+}
+
+/// Some versions of cairo copy the address into a string of the PDF as it is, where a parenthesis without its partner
+/// ends the string too early or never.
+std::string withBalancedParentheses(const std::string& uri) {
+    int open = 0;
+    bool balanced = true;
+    for (char c: uri) {
+        open += c == '(' ? 1 : (c == ')' ? -1 : 0);
+        balanced = balanced && open >= 0;
+    }
+    if (balanced && open == 0) {
+        return uri;
+    }
+    std::string res;
+    for (char c: uri) {
+        if (c == '(' || c == ')') {
+            appendPercentEncoded(res, c);
+        } else {
+            res += c;
+        }
+    }
+    return res;
+}
+
+/// A text as the value of an attribute of a cairo tag
+std::string quoted(const std::string& text) {
+    std::string res = "'";
+    for (char c: text) {
+        if (c == '\'' || c == '\\') {
+            res += '\\';
+        }
+        res += c;
+    }
+    return res + "'";
+}
+}  // namespace
+
+void ExportedPages::add(const XojPage& page, size_t count) {
+    this->entries.insert(this->entries.end(), count, Entry{page.getId(), page.getPdfPageNr()});
+}
+
+auto ExportedPages::numberOf(PageId page) const -> std::optional<size_t> {
+    const auto it =
+            std::find_if(this->entries.begin(), this->entries.end(), [&](const Entry& e) { return e.page == page; });
+    return it == this->entries.end() ? std::nullopt : std::optional<size_t>(std::distance(this->entries.begin(), it));
+}
+
+auto ExportedPages::pageAt(size_t number) const -> std::optional<PageId> {
+    return number < this->entries.size() ? std::optional<PageId>(this->entries[number].page) : std::nullopt;
+}
+
+auto ExportedPages::numberOfPdfPage(size_t pdfPage) const -> std::optional<size_t> {
+    if (pdfPage == npos) {
+        return std::nullopt;
+    }
+    const auto it = std::find_if(this->entries.begin(), this->entries.end(),
+                                 [&](const Entry& e) { return e.pdfPage == pdfPage; });
+    return it == this->entries.end() ? std::nullopt : std::optional<size_t>(std::distance(this->entries.begin(), it));
+}
+
+std::vector<const Layer*> visibleLayersOf(const XojPage& page) {
+    std::vector<const Layer*> layers;
+    for (const Layer* layer: page.getLayersView()) {
+        if (layer->isVisible()) {
+            layers.push_back(layer);
+        }
+    }
+    return layers;
+}
+
+std::vector<PdfLink> collectLinks(const std::vector<const Layer*>& layers, const PageNumbers& pages) {
+    std::vector<PdfLink> links;
+    for (const Layer* layer: layers) {
+        for (const Element* e: layer->getElementsView()) {
+            if (const auto& target = e->getLink()) {
+                PdfLink link{e->getBoundingBox(), {}, std::nullopt};
+                PdfLinkWriter writer(link);
+                target->write(writer, pages);
+                if (link.page || !link.uri.empty()) {
+                    links.push_back(std::move(link));
+                }
+            }
+        }
+    }
+    return links;
+}
+
+void writeLinks(cairo_t* cr, const std::vector<PdfLink>& links) {
+    if (cairo_surface_get_type(cairo_get_target(cr)) != CAIRO_SURFACE_TYPE_PDF) {
+        return;
+    }
+    for (const auto& link: links) {
+        // Cairo does not apply the transformation to the area of a tag
+        const auto& a = link.area;
+        std::array<std::pair<double, double>, 4> corners = {
+                {{a.x, a.y}, {a.x + a.width, a.y}, {a.x, a.y + a.height}, {a.x + a.width, a.y + a.height}}};
+        for (auto& [x, y]: corners) {
+            cairo_user_to_device(cr, &x, &y);
+        }
+        auto [minX, minY] = corners[0];
+        auto [maxX, maxY] = corners[0];
+        for (const auto& [x, y]: corners) {
+            minX = std::min(minX, x);
+            minY = std::min(minY, y);
+            maxX = std::max(maxX, x);
+            maxY = std::max(maxY, y);
+        }
+
+        auto attributes = serdes_stream<std::ostringstream>();
+        attributes << std::fixed << "rect=[" << minX << " " << minY << " " << maxX - minX << " " << maxY - minY << "] ";
+        if (link.page) {
+            attributes << "page=" << *link.page + 1;
+        } else {
+            attributes << "uri=" << quoted(withBalancedParentheses(link.uri));
+        }
+        cairo_tag_begin(cr, CAIRO_TAG_LINK, attributes.str().c_str());
+        cairo_tag_end(cr, CAIRO_TAG_LINK);
+    }
+}
+
+std::string toUri(const std::string& address) {
+    // The characters no URI has. A percent sign stays: the address may be encoded already.
+    constexpr std::string_view FORBIDDEN = " <>\"\\^`{|}";
+    std::string uri;
+    for (char c: address) {
+        const auto byte = static_cast<unsigned char>(c);
+        if (byte < 0x20 || byte >= 0x7f || FORBIDDEN.find(c) != std::string_view::npos) {
+            appendPercentEncoded(uri, c);
+        } else {
+            uri += c;
+        }
+    }
+    return uri;
+}
+
+}  // namespace xoj::pdf
