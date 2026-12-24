@@ -10,9 +10,9 @@
 #include "gui/Builder.h"                // for Builder
 #include "gui/GladeSearchpath.h"        // for GladeSearchPath
 #include "util/glib_casts.h"            // for wrap_for_g_callback_v
-#include "util/safe_casts.h"  // for round_cast
 #include "util/i18n.h"                  // for _
 #include "util/raii/CStringWrapper.h"   // for OwnedCString
+#include "util/safe_casts.h"            // for round_cast
 
 constexpr auto UI_FILE = "linkDialog.ui";
 constexpr auto UI_DIALOG_NAME = "linkDialog";
