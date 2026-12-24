@@ -1,5 +1,6 @@
 #include "ThemePresetGallery.h"
 
+#include <memory>  // for shared_ptr
 #include <utility>  // for move
 
 #include "util/raii/GObjectSPtr.h"
@@ -15,6 +16,7 @@ constexpr int LIST_WIDTH = 108;
 constexpr int LIST_HEIGHT = 72;
 constexpr int ROW_WIDTH = 72;
 constexpr int ROW_HEIGHT = 48;
+constexpr int CHECK_SIZE = 16;
 
 /// The drawing area is the only child of the returned frame
 GtkWidget* newPreviewFrame(int width, int height) {
@@ -35,6 +37,7 @@ GtkWidget* newPreviewFrame(int width, int height) {
 GtkWidget* newCheckMark() {
     GtkWidget* mark = GTK_WIDGET(g_object_new(GTK_TYPE_IMAGE, "icon-name", "object-select-symbolic", "accessible-role",
                                               GTK_ACCESSIBLE_ROLE_PRESENTATION, nullptr));
+    gtk_image_set_pixel_size(GTK_IMAGE(mark), CHECK_SIZE);
     gtk_widget_add_css_class(mark, "theme-preview-check");
     return mark;
 }
@@ -108,6 +111,10 @@ GtkWidget* ThemePresetGallery::createCard(const std::string& name) {
     gtk_widget_set_halign(caption, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(caption), newCheckMark());
     gtk_box_append(GTK_BOX(caption), label);
+    // As wide as the mark on the other side: the name is in the middle of the card, with and without the mark
+    GtkWidget* balance = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_size_request(balance, CHECK_SIZE, -1);
+    gtk_box_append(GTK_BOX(caption), balance);
 
     GtkWidget* card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_box_append(GTK_BOX(card), frame);
@@ -159,7 +166,7 @@ size_t ThemePresetGallery::getSelected() const {
 namespace {
 struct ComboPreviews {
     AdwComboRow* row;  ///< Owns the factory, which owns this
-    std::function<xoj::theme::ThemePreview(guint)> previewAt;
+    std::shared_ptr<const std::vector<xoj::theme::ThemePreview>> previews;
     int width;
     int height;
     bool markSelected;
@@ -218,8 +225,9 @@ void setupItem(GtkListItemFactory*, GtkListItem* item, ComboPreviews* previews) 
 void bindItem(GtkListItemFactory*, GtkListItem* item, ComboPreviews* previews) {
     gtk_label_set_text(part<GtkLabel>(item, NAME_KEY),
                        gtk_string_object_get_string(GTK_STRING_OBJECT(gtk_list_item_get_item(item))));
-    if (const guint position = positionInModel(item, previews->row); position != GTK_INVALID_LIST_POSITION) {
-        previews->previewAt(position).showIn(part<GtkDrawingArea>(item, AREA_KEY));
+    // The model may be changing: then the new previews are yet to come
+    if (const guint position = positionInModel(item, previews->row); position < previews->previews->size()) {
+        previews->previews->at(position).showIn(part<GtkDrawingArea>(item, AREA_KEY));
     }
     if (previews->markSelected) {
         updateCheckMark(item, previews->row);
@@ -244,7 +252,8 @@ xoj::util::GObjectSPtr<GtkListItemFactory> newPreviewFactory(ComboPreviews data)
 }
 }  // namespace
 
-void showThemePreviews(AdwComboRow* row, const std::function<xoj::theme::ThemePreview(guint)>& previewAt) {
-    adw_combo_row_set_factory(row, newPreviewFactory({row, previewAt, ROW_WIDTH, ROW_HEIGHT, false}).get());
-    adw_combo_row_set_list_factory(row, newPreviewFactory({row, previewAt, LIST_WIDTH, LIST_HEIGHT, true}).get());
+void showThemePreviews(AdwComboRow* row, std::vector<xoj::theme::ThemePreview> previews) {
+    auto shared = std::make_shared<const std::vector<xoj::theme::ThemePreview>>(std::move(previews));
+    adw_combo_row_set_factory(row, newPreviewFactory({row, shared, ROW_WIDTH, ROW_HEIGHT, false}).get());
+    adw_combo_row_set_list_factory(row, newPreviewFactory({row, shared, LIST_WIDTH, LIST_HEIGHT, true}).get());
 }

@@ -259,6 +259,19 @@ TEST_F(ThemePresetGalleryGtkTest, showsEveryPresetAndMarksTheOneInUse) {
     }
 }
 
+TEST_F(ThemePresetGalleryGtkTest, namesAreInTheMiddleOfTheirCards) {
+    open();
+    for (int i = 0; i < cardCount(); ++i) {
+        GtkWidget* label = findWidget(card(i), [](GtkWidget* w) { return GTK_IS_LABEL(w); });
+        ASSERT_NE(label, nullptr);
+        ASSERT_TRUE(waitFor([&] { return gtk_widget_get_width(label) > 0; }));
+        graphene_rect_t bounds;
+        ASSERT_TRUE(gtk_widget_compute_bounds(label, card(i), &bounds));
+        // The padding of the card is the same on both sides
+        EXPECT_NEAR(bounds.origin.x + bounds.size.width / 2, gtk_widget_get_width(card(i)) / 2.0, 1) << i;
+    }
+}
+
 TEST_F(ThemePresetGalleryGtkTest, choosingFillsInTheWidgetsAndIsAppliedOnClose) {
     open();
     choose(DARK);

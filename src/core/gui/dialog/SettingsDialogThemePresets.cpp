@@ -120,7 +120,6 @@ SettingsDialogThemePresets::SettingsDialogThemePresets(Builder& builder, Setting
             }));
     connect(builder.get("cbShowPageShadow"), "notify::active", G_CALLBACK(+[](SettingsDialogThemePresets* self) {
                 self->refreshPreviews();
-                self->showStylePreviews();
             }));
     connect(builder.get("cbThemePresetForLight"), "notify::selected",
             G_CALLBACK(+[](SettingsDialogThemePresets* self) { self->rememberStyleChoices(); }));
@@ -189,18 +188,13 @@ void SettingsDialogThemePresets::load() {
     // Prefer the preset applied last, then any preset showing the current look
     const std::string last = settings->getThemePresetName();
     rebuildList(last, ThemePresets::fromSettings(*settings, ""));
-    showStylePreviews();
 }
 
-bool SettingsDialogThemePresets::givesLook(const ThemePreset& preset, const ThemePreset& look) const {
-    return std::all_of(ThemePresets::COLOR_FIELDS.begin(), ThemePresets::COLOR_FIELDS.end(),
-                       [&](const ThemePresets::ColorField& f) {
-                           return ThemePresets::resolveColor(f, look, accent) ==
-                                  ThemePresets::resolveColor(f, preset, accent);
-                       }) &&
-           (preset.palette.empty() || look.palette == ThemePresets::resolvePalettePath(preset)) &&
-           // While following the system the variant is not the preset's to choose
-           (!preset.variant || followSystem() || look.variant == preset.variant);
+bool SettingsDialogThemePresets::givesLook(ThemePreset preset, const ThemePreset& look) const {
+    if (followSystem()) {
+        preset.variant = std::nullopt;  // not the preset's to choose then
+    }
+    return ThemePresets::matches(look, preset, accent);
 }
 
 void SettingsDialogThemePresets::rebuildList(const std::string& selectName, const ThemePreset& look) {
@@ -220,7 +214,6 @@ void SettingsDialogThemePresets::rebuildList(const std::string& selectName, cons
         names.push_back(displayName(p));
     }
     gallery.setCards(names, pick);
-    refreshPreviews();
 
     // Presets to follow the system style with: any preset, no "Custom" entry
     const std::pair<const char*, const std::string*> styleRows[] = {{"cbThemePresetForLight", &lightStylePreset},
@@ -237,6 +230,7 @@ void SettingsDialogThemePresets::rebuildList(const std::string& selectName, cons
         }
         adw_combo_row_set_selected(ADW_COMBO_ROW(builder.get(id)), selected);
     }
+    refreshPreviews();
     updating = false;
     updateButtons();
 }
@@ -345,21 +339,24 @@ void SettingsDialogThemePresets::refreshPreviews() {
     for (size_t i = 0; i < presets.size(); i++) {
         gallery.setPreview(i + 1, previewOf(presets[i]));
     }
+    showStylePreviews();
 }
 
 void SettingsDialogThemePresets::showStylePreviews() {
     const std::pair<const char*, ThemeVariant> rows[] = {{"cbThemePresetForLight", THEME_VARIANT_FORCE_LIGHT},
                                                          {"cbThemePresetForDark", THEME_VARIANT_FORCE_DARK}};
     for (const auto& [id, variant]: rows) {
-        showThemePreviews(ADW_COMBO_ROW(builder.get(id)), [this, variant = variant](guint position) {
+        std::vector<xoj::theme::ThemePreview> previews;
+        previews.reserve(presets.size());
+        for (ThemePreset preset: presets) {
             // The preset gets shown in this style, whatever its own variant
-            auto preset = presets.at(position);
             preset.variant = variant;
             if (preset.palette.empty()) {
                 preset.palette = chosenPalette();
             }
-            return xoj::theme::ThemePreview(std::move(preset), accent, isPageShadowShown());
-        });
+            previews.emplace_back(std::move(preset), accent, isPageShadowShown());
+        }
+        showThemePreviews(ADW_COMBO_ROW(builder.get(id)), std::move(previews));
     }
 }
 

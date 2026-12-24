@@ -135,8 +135,9 @@ TEST(ThemePresetTest, applyCopiesValuesIntoSettings) {
     EXPECT_EQ(settings.getColorPaletteSetting().filename(), "xournalpp-dark.gpl");
     EXPECT_EQ(settings.getThemeVariant(), THEME_VARIANT_FORCE_DARK);
     EXPECT_EQ(settings.getThemePresetName(), "dark");
-    EXPECT_TRUE(ThemePresets::matches(settings, dark, accent));
-    EXPECT_FALSE(ThemePresets::matches(settings, ThemePresets::builtinPresets()[1], accent));
+    EXPECT_TRUE(ThemePresets::matches(ThemePresets::fromSettings(settings, ""), dark, accent));
+    EXPECT_FALSE(
+            ThemePresets::matches(ThemePresets::fromSettings(settings, ""), ThemePresets::builtinPresets()[1], accent));
 
     // Without accent: the fallback color; the variant can be left alone
     ThemePresets::apply(settings, ThemePresets::builtinPresets()[1], std::nullopt, false);
@@ -386,6 +387,6 @@ TEST(CanvasColorsTest, applyAndAccentChangeUpdateEveryAccentRole) {
         const RoleColor& rc = dark.role(spec.role);
         EXPECT_EQ(settings.getCanvasColor(spec.role), CanvasColors::resolve(rc, accent)) << spec.key;
     }
-    EXPECT_TRUE(ThemePresets::matches(settings, dark, accent));
+    EXPECT_TRUE(ThemePresets::matches(ThemePresets::fromSettings(settings, ""), dark, accent));
     fs::remove_all(dir);
 }

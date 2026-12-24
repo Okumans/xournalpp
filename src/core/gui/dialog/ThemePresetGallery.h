@@ -49,6 +49,6 @@ private:
 
 /**
  * Shows the entries of the row, and of its list, with a preview.
- * @param previewAt The preview of the item at that position in the model (of strings)
+ * @param previews One per item of the model (of strings). Call this again when the model has changed.
  */
-void showThemePreviews(AdwComboRow* row, const std::function<xoj::theme::ThemePreview(guint)>& previewAt);
+void showThemePreviews(AdwComboRow* row, std::vector<xoj::theme::ThemePreview> previews);

@@ -47,7 +47,7 @@ private:
     /// Fills the lists and selects the preset that gives this look, preferably the one of that name
     void rebuildList(const std::string& selectName, const ThemePreset& look);
     /// Whether the preset, if chosen now, gives this look
-    bool givesLook(const ThemePreset& preset, const ThemePreset& look) const;
+    bool givesLook(ThemePreset preset, const ThemePreset& look) const;
     void onSelectionChanged();
     void applyToWidgets(const ThemePreset& preset);
     ThemePreset fromWidgets(const std::string& name) const;
