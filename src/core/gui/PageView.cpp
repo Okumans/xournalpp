@@ -2190,6 +2190,21 @@ auto XojPageView::hasBuffer() const -> bool {
     return this->buffer.isInitialized();
 }
 
+auto XojPageView::getBufferMemory() const -> BufferMemory {
+    std::lock_guard lock(this->drawingMutex);
+    if (this->buffer.isInitialized()) {
+        const size_t textures =
+                this->textureCache.tiles.empty() ?
+                        0 :
+                        static_cast<size_t>(this->textureCache.imgW) * static_cast<size_t>(this->textureCache.imgH) * 4;
+        return {this->buffer.getEstimatedMemoryBytes(), textures};
+    }
+    const auto scale = static_cast<size_t>(this->getDpiScaleFactor());
+    const auto width = static_cast<size_t>(std::ceil(this->page->getWidth() * this->getZoom()));
+    const auto height = static_cast<size_t>(std::ceil(this->page->getHeight() * this->getZoom()));
+    return {width * height * scale * scale * 4, 0};
+}
+
 bool XojPageView::sampleBufferPixels(cairo_t* cr, double layoutRelX, double layoutRelY, double viewZoom) const {
     std::lock_guard lock(this->drawingMutex);
     if (!this->buffer.isInitialized()) {
