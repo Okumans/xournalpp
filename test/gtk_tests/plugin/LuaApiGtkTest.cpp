@@ -22,6 +22,21 @@ using Lines = std::vector<std::string>;
 
 constexpr const char* STROKE = "{ x = {10, 50}, y = {10, 10} }";
 
+TEST_F(LuaApiTest, aTooShortStrokeIsSkippedAndTheRestAddedInOneUndoStep) {
+    auto out = run(std::string("local r = app.addStrokes{ strokes = { ") + STROKE + ", { x = {1}, y = {1} }, " +
+                   STROKE + " } }\n report(type(r), type(r) == 'table' and #r)");
+    EXPECT_EQ(out, Lines{"table 2"});
+    EXPECT_EQ(elementCount(), 2u);
+    EXPECT_TRUE(changed());
+    undo();
+    EXPECT_EQ(elementCount(), 0u);
+}
+
+TEST_F(LuaApiTest, addStrokesWithNothingToAddChangesNothing) {
+    run("app.addStrokes{ strokes = {} }\n app.addStrokes{ strokes = { { x = {1}, y = {1} } } }");
+    EXPECT_FALSE(changed());
+}
+
 /// One call of each function which adds elements: a good one first, then one which is wrong
 struct Batch {
     const char* name;
@@ -56,6 +71,42 @@ std::string writeImage(const fs::path& dir) {
     cairo_surface_write_to_png(surface, file.string().c_str());
     cairo_surface_destroy(surface);
     return "local imagePath = [==[" + file.string() + "]==]\n";
+}
+
+TEST_F(LuaApiTest, anErrorInABatchAddsNothing) {
+    TestPlugin& images = load("");
+    const std::string image = writeImage(images.dir);
+    for (const Batch& batch: badBatches()) {
+        SCOPED_TRACE(batch.name);
+        auto out = run(image + "report(pcall(function() " + batch.call + " end))");
+        ASSERT_EQ(out.size(), 1u);
+        EXPECT_EQ(out[0].rfind("false ", 0), 0u) << out[0];
+        EXPECT_EQ(elementCount(), 0u);
+        EXPECT_FALSE(changed());
+        EXPECT_FALSE(control->getWindow()->getXournal()->getSelection());
+    }
+}
+
+TEST_F(LuaApiTest, validBatchesKeepTheirResults) {
+    TestPlugin& images = load("");
+    auto out = run(writeImage(images.dir) + R"(
+        local s = app.addSplines{ splines = { { coordinates = {10, 10, 20, 20, 30, 20, 40, 10} } },
+                                  allowUndoRedoAction = 'individual' }
+        local t = app.addTexts{ texts = { { text = 'a', x = 10, y = 30 }, { text = 'b', x = 10, y = 60 } } }
+        local l = app.addLinks{ links = { { text = 'c', url = 'https://example.invalid', x = 10, y = 90 } } }
+        local i = app.addImages{ images = { { path = imagePath, x = 100, y = 100 },
+                                            { path = '/does/not/exist.png' } } }
+        report(#s, #t, #l, #i, type(s[1]), type(t[2]), type(l[1]), type(i[1]), type(i[2]))
+    )");
+    EXPECT_EQ(out, Lines{"1 2 1 2 userdata userdata userdata userdata string"});
+    control->clearSelectionEndText();
+    EXPECT_EQ(elementCount(), 5u);
+    for (int step = 0; step < 4; step++) {
+        ASSERT_TRUE(canUndo());
+        undo();
+    }
+    EXPECT_EQ(elementCount(), 0u);
+    EXPECT_FALSE(changed());
 }
 
 TEST_F(LuaApiTest, anErrorValueWhichIsNotAStringDoesNotEndTheApplication) {
@@ -164,6 +215,15 @@ TEST(LuaApiLoadTest, noCallAtLoadTimeOrInInitUiEndsTheApplication) {
         ToolFixture::pump();
     }
     g_object_unref(app);
+}
+
+/// What getStrokes returns can be added again, with the pressure of the last point, which has none
+TEST_F(LuaApiTest, strokesWithPressureCanBeAddedAgain) {
+    auto out = run("app.addStrokes{ strokes = { { x = {-5, 10, 20}, y = {1, 2, 3}, pressure = {1, 2, -1},"
+                   " fill = -1, width = 2 } } }\n"
+                   "local s = app.getStrokes('layer')\n app.addStrokes{ strokes = s }\n report(#s)");
+    EXPECT_EQ(out, Lines{"1"});
+    EXPECT_EQ(elementCount(), 2u);
 }
 
 /// A PDF of two pages of different sizes
