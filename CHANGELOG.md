@@ -21,6 +21,8 @@ Changes of the Okumans/xournalpp fork:
   font size, word deletion, ...) in a "Text editing" group
 * Theme presets in Preferences: built-in Dark and Light, user presets, and an
   optional switch that follows the system style (#158)
+* The presets are shown as pictures of the app in their colors, and a preview
+  follows every color edited by hand in Preferences > View
 * Canvas interaction colors (selection, lasso, text selection, search hits,
   link highlight, page border) come from one role table and follow the system
   accent; the Dark preset darkens it 20% and uses `#333333` pages (#163)

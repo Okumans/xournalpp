@@ -125,8 +125,8 @@ bool usesAccent(const ThemePreset& preset);
 /// Snapshot of the current settings as a (user) preset
 ThemePreset fromSettings(Settings& settings, const std::string& name);
 
-/// Whether the settings currently show the preset's look
-bool matches(Settings& settings, const ThemePreset& preset, std::optional<Color> accent);
+/// Whether applying the preset gives this look
+bool matches(const ThemePreset& look, const ThemePreset& preset, std::optional<Color> accent);
 
 /// Palette path <-> text ("builtin:file.gpl" or an absolute path)
 std::string paletteToString(const fs::path& path);

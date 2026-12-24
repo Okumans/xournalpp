@@ -408,11 +408,13 @@ auto fromSettings(Settings& settings, const std::string& name) -> ThemePreset {
     return p;
 }
 
-auto matches(Settings& settings, const ThemePreset& preset, std::optional<Color> accent) -> bool {
+auto matches(const ThemePreset& look, const ThemePreset& preset, std::optional<Color> accent) -> bool {
     return std::all_of(COLOR_FIELDS.begin(), COLOR_FIELDS.end(),
-                       [&](const ColorField& f) { return f.get(settings) == resolveColor(f, preset, accent); }) &&
-           (preset.palette.empty() || settings.getColorPaletteSetting() == resolvePalettePath(preset)) &&
-           (!preset.variant || settings.getThemeVariant() == *preset.variant);
+                       [&](const ColorField& f) {
+                           return resolveColor(f, look, accent) == resolveColor(f, preset, accent);
+                       }) &&
+           (preset.palette.empty() || look.palette == resolvePalettePath(preset)) &&
+           (!preset.variant || look.variant == preset.variant);
 }
 
 }  // namespace ThemePresets
