@@ -55,6 +55,7 @@
 #include "util/raii/GVariantSPtr.h"
 
 #include "GladeSearchpath.h"     // for GladeSearchpath
+#include "TextFieldKeys.h"       // for giveTextFieldsTheirKeys
 #include "ToolbarDefinitions.h"  // for TOOLBAR_DEFINITIONS
 #include "XournalView.h"         // for XournalView
 #include "config-dev.h"          // for TOOLBAR_CONFIG
@@ -275,6 +276,7 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
 
     initXournalWidget();
     initHeaderBar();
+    xoj::keys::giveTextFieldsTheirKeys(GTK_WINDOW(this->window));
     styleBar = std::make_unique<xoj::stylebar::StyleBar>(
             GTK_REVEALER(get("styleBarRevealer")), GTK_BOX(get("styleBarSlot")), control->getStyleBarController(),
             [control]() -> const Palette& { return control->getPalette(); });
