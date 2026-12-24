@@ -1,6 +1,12 @@
+#include <algorithm>
+#include <string>
+
+#include <config-test.h>
 #include <gtest/gtest.h>
 
 #include "gui/menus/MenuIndex.h"
+
+#include "filesystem.h"
 
 using xoj::menu::acceleratorToKeys;
 using xoj::menu::collectMenuCommands;
@@ -56,4 +62,51 @@ TEST(MenuIndex, collectsNestedCommandsWithPaths) {
     g_object_unref(section);
     g_object_unref(file);
     g_object_unref(root);
+}
+
+TEST(MenuIndex, commandInSeveralMenusIsListedOnceWithItsSearchWords) {
+    GMenu* root = g_menu_new();
+    g_menu_append(root, "Turn…", "win.turn");
+    g_menu_append(root, "Other", "win.other");
+    GMenuItem* item = g_menu_item_new("_Turn…", "win.turn");
+    g_menu_item_set_attribute(item, "search-words", "s", "rotate");
+    g_menu_append_item(root, item);
+    g_menu_append(root, "Turn…", "win.turn");
+    g_menu_append(root, "Under another name", "win.turn");
+
+    const auto cmds = collectMenuCommands(G_MENU_MODEL(root));
+    ASSERT_EQ(cmds.size(), 3u);
+    EXPECT_EQ(cmds[0].label, "Turn…");
+    EXPECT_EQ(cmds[0].searchWords, "rotate");
+    EXPECT_EQ(cmds[1].label, "Other");
+    EXPECT_EQ(cmds[1].order, 1u);
+    EXPECT_EQ(cmds[2].label, "Under another name");
+    g_object_unref(item);
+    g_object_unref(root);
+}
+
+TEST(MenuIndex, resizeAndRotateIsFoundByWhatPeopleCallIt) {
+    GtkBuilder* builder = gtk_builder_new();
+    const std::string file = (fs::path(PROJECT_SOURCE_DIR) / "ui" / "mainmenubar.xml").string();
+    ASSERT_TRUE(gtk_builder_add_from_file(builder, file.c_str(), nullptr));
+    std::vector<xoj::menu::MenuCommand> cmds;
+    GSList* objects = gtk_builder_get_objects(builder);
+    for (GSList* o = objects; o; o = o->next) {
+        if (G_IS_MENU_MODEL(o->data)) {
+            for (auto& c: collectMenuCommands(G_MENU_MODEL(o->data))) {
+                if (c.action == "win.paper-format" && !c.searchWords.empty()) {
+                    cmds.push_back(std::move(c));
+                }
+            }
+        }
+    }
+    g_slist_free(objects);
+    g_object_unref(builder);
+    ASSERT_FALSE(cmds.empty());
+    EXPECT_EQ(cmds[0].label, "Resize and Rotate Page…");
+    for (const char* query: {"size", "format", "paper format", "resize", "rotate", "aspect ratio", "transform"}) {
+        const std::string q = query;
+        const int words = 1 + static_cast<int>(std::count(q.begin(), q.end(), ' '));
+        EXPECT_GE(fuzzyScore(q, cmds[0].label + " " + cmds[0].searchWords), 100 * words) << query;
+    }
 }

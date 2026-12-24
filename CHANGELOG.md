@@ -158,7 +158,12 @@ Changes of the Okumans/xournalpp fork:
   insert them after or before the current page, or at the end
 * Added page rotation by 90° either way or 180° for PDF, image and plain pages.
   The whole page turns, background and annotations together, and it is undoable
-* Inserting PDF pages and rotating PDF pages need a build with QPDF
+* Added "Resize and Rotate Page..." in place of "Paper Format": it also works for
+  PDF and image pages, for one page, the selected pages, all pages or a range.
+  Choose a paper size, width and height, an aspect ratio or a scale; the content
+  is scaled to fit or keeps its size, and the annotations go along or stay where
+  they are. A preview shows the result, and it is undone in one step
+* Inserting, rotating and resizing PDF pages need a build with QPDF
   (`ENABLE_QPDF`, on by default). Without it, saving keeps every page of the PDF
 * Export as... has a thumbnail page picker, kept in step with the range entry.
   The Pages sidebar and the File menu add "Export Selected Pages..."

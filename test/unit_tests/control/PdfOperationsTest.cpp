@@ -44,7 +44,7 @@
 #include "pdf/base/XojPdfExport.h"
 #include "pdf/base/XojPdfExportFactory.h"
 #include "undo/MovePagesUndoAction.h"
-#include "undo/RotatePagesUndoAction.h"
+#include "undo/TransformPagesUndoAction.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/PathUtil.h"
 #include "util/XojPreviewExtractor.h"
@@ -262,6 +262,7 @@ std::vector<std::pair<long, long>> sizesOf(const xoj::pdf::PdfBytes& bytes) {
 }  // namespace
 
 TEST(PdfOperations, PdfDocumentEditorAppendRotatePrune) {
+    constexpr auto turning = xoj::PageTransform::turning;
     using xoj::pdf::PdfDocumentEditor;
     using Sizes = std::vector<std::pair<long, long>>;
     TempFileGuard srcPdf(fs::temp_directory_path() / "xopp_test_editor_src.pdf");
@@ -277,7 +278,8 @@ TEST(PdfOperations, PdfDocumentEditorAppendRotatePrune) {
     EXPECT_EQ(again.pages, (std::vector<size_t>{3}));
 
     // Page 1 turns as a copy, page 0 in place
-    const auto rotated = PdfDocumentEditor::rotatePages(appended.bytes, {{1, 90, true}, {0, -90, false}});
+    const auto rotated = PdfDocumentEditor::transformPages(
+            appended.bytes, {{1, turning({200, 300}, 90), true}, {0, turning({180, 260}, -90), false}});
     ASSERT_TRUE(rotated) << rotated.errorMessage;
     EXPECT_EQ(rotated.pages, (std::vector<size_t>{3, 0}));
     EXPECT_EQ(sizesOf(rotated.bytes), (Sizes{{260, 180}, {200, 300}, {200, 300}, {300, 200}}));
@@ -304,6 +306,7 @@ TEST(PdfOperations, PdfDocumentEditorAppendRotatePrune) {
 }
 
 TEST(PdfOperations, PdfDocumentEditorReportsErrors) {
+    constexpr auto turning = xoj::PageTransform::turning;
     using xoj::pdf::PdfDocumentEditor;
     TempFileGuard srcPdf(fs::temp_directory_path() / "xopp_test_editor_errors.pdf");
     writeAsymmetricTestPdf(srcPdf.path, 2);
@@ -317,9 +320,9 @@ TEST(PdfOperations, PdfDocumentEditorReportsErrors) {
     EXPECT_TRUE(failed(PdfDocumentEditor::appendPagesFromFile(base, srcPdf.path, {2})));
     EXPECT_TRUE(failed(PdfDocumentEditor::appendPagesFromFile(base, garbageFile.path, {0})));
     EXPECT_TRUE(failed(PdfDocumentEditor::appendPagesFromFile(garbage, srcPdf.path, {0})));
-    EXPECT_TRUE(failed(PdfDocumentEditor::rotatePages(base, {{2, 90, false}})));
-    EXPECT_TRUE(failed(PdfDocumentEditor::rotatePages(garbage, {{0, 90, false}})));
-    EXPECT_TRUE(failed(PdfDocumentEditor::rotatePages(nullptr, {{0, 90, false}})));
+    EXPECT_TRUE(failed(PdfDocumentEditor::transformPages(base, {{2, turning({200, 300}, 90), false}})));
+    EXPECT_TRUE(failed(PdfDocumentEditor::transformPages(garbage, {{0, turning({200, 300}, 90), false}})));
+    EXPECT_TRUE(failed(PdfDocumentEditor::transformPages(nullptr, {{0, turning({200, 300}, 90), false}})));
 
     std::string error;
     EXPECT_FALSE(PdfDocumentEditor::pruneToPages(base, {0, 2}, "", &error));
@@ -962,7 +965,9 @@ TEST(PdfOperations, WithoutQPdfRotatingAPdfPageSaysWhyAndChangesNothing) {
     const auto bytes = f.doc()->getPdfBytes();
 
     // A selection with a PDF page in it is refused as a whole
-    RotatePagesUndoAction action({f.doc()->getPage(0), f.doc()->getPage(1)}, 90);
+    xoj::PageChange quarterTurn;
+    quarterTurn.degreesCW = 90;
+    TransformPagesUndoAction action({f.doc()->getPage(0), f.doc()->getPage(1)}, quarterTurn);
     EXPECT_FALSE(action.redo(f.control.get()));
     EXPECT_NE(action.getErrorMessage().find("QPDF"), std::string::npos);
     EXPECT_EQ(f.doc()->getPdfBytes(), bytes);

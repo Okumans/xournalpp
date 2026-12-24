@@ -1,0 +1,309 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!-- Resizes and rotates pages, see gui/dialog/PageTransformDialog.h. The rows of paperSizePane.ui come first in
+     settingsColumn. -->
+<interface>
+  <requires lib="gtk" version="4.10" />
+  <requires lib="libadwaita" version="1.4" />
+  <object class="AdwSpinRow" id="spinScale">
+    <property name="title" translatable="1">Scale in percent</property>
+    <property name="digits">1</property>
+    <property name="adjustment">
+      <object class="GtkAdjustment">
+        <property name="upper">100000</property>
+      </object>
+    </property>
+  </object>
+  <object class="AdwWindow" id="pageTransformDialog">
+    <property name="default-widget">btOk</property>
+    <property name="title" translatable="1">Resize and Rotate Page</property>
+    <property name="modal">1</property>
+    <property name="destroy-with-parent">1</property>
+    <property name="default-width">860</property>
+    <property name="default-height">640</property>
+    <property name="width-request">360</property>
+    <property name="height-request">420</property>
+    <child>
+      <object class="GtkShortcutController">
+        <child>
+          <object class="GtkShortcut">
+            <property name="trigger">Escape</property>
+            <property name="action">action(window.close)</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="AdwBreakpoint">
+        <condition>max-width: 700sp</condition>
+        <setter object="columns" property="orientation">vertical</setter>
+        <setter object="previewColumn" property="width-request">-1</setter>
+        <setter object="previewColumn" property="vexpand">0</setter>
+        <setter object="previewColumn" property="spacing">6</setter>
+        <setter object="preview" property="content-height">110</setter>
+        <setter object="preview" property="vexpand">0</setter>
+      </object>
+    </child>
+    <property name="content">
+      <object class="AdwNavigationView" id="navigation">
+        <child>
+          <object class="AdwNavigationPage">
+            <property name="title" translatable="1">Resize and Rotate Page</property>
+            <property name="tag">main</property>
+            <property name="child">
+              <object class="AdwToolbarView">
+                <child type="top">
+                  <object class="AdwHeaderBar">
+                    <property name="show-start-title-buttons">0</property>
+                    <property name="show-end-title-buttons">0</property>
+                    <child type="start">
+                      <object class="GtkButton" id="btCancel">
+                        <property name="label" translatable="1">Cancel</property>
+                        <property name="action-name">window.close</property>
+                      </object>
+                    </child>
+                    <child type="end">
+                      <object class="GtkButton" id="btOk">
+                        <property name="label" translatable="1">Apply</property>
+                        <style>
+                          <class name="suggested-action" />
+                        </style>
+                        <child>
+                          <object class="GtkShortcutController">
+                            <property name="scope">managed</property>
+                            <child>
+                              <object class="GtkShortcut">
+                                <property name="trigger">&lt;Control&gt;Return|&lt;Control&gt;KP_Enter</property>
+                                <property name="action">signal(activate)</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child type="top">
+                  <object class="AdwBanner" id="bannerNoPdf">
+                    <property name="title" translatable="1">This build of Xournal++ cannot change PDF pages</property>
+                  </object>
+                </child>
+                <property name="content">
+                  <object class="GtkBox" id="columns">
+                    <child>
+                      <object class="GtkBox" id="previewColumn">
+                        <property name="orientation">vertical</property>
+                        <property name="spacing">12</property>
+                        <property name="width-request">360</property>
+                        <property name="hexpand">0</property>
+                        <property name="margin-top">12</property>
+                        <property name="margin-bottom">12</property>
+                        <property name="margin-start">12</property>
+                        <property name="margin-end">12</property>
+                        <child>
+                          <object class="GtkDrawingArea" id="preview">
+                            <property name="content-height">220</property>
+                            <property name="vexpand">1</property>
+                            <property name="accessible-role">img</property>
+                            <accessibility>
+                              <property name="label" translatable="1">Preview of the page</property>
+                            </accessibility>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox">
+                            <property name="orientation">vertical</property>
+                            <child>
+                              <object class="GtkLabel" id="lbSize">
+                                <property name="ellipsize">end</property>
+                                <style>
+                                  <class name="heading" />
+                                  <class name="numeric" />
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel" id="lbBefore">
+                                <property name="ellipsize">end</property>
+                                <style>
+                                  <class name="dim-label" />
+                                  <class name="caption" />
+                                  <class name="numeric" />
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <child>
+                              <object class="AdwActionRow" id="rowTurn">
+                                <property name="title" translatable="1">Turn the page</property>
+                                <child type="suffix">
+                                  <object class="GtkBox">
+                                    <property name="valign">center</property>
+                                    <style>
+                                      <class name="linked" />
+                                    </style>
+                                    <child>
+                                      <object class="GtkButton" id="btTurnLeft">
+                                        <property name="icon-name">object-rotate-left-symbolic</property>
+                                        <property name="tooltip-text" translatable="1">Rotate 90° Counter-Clockwise</property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkButton" id="btTurnOver">
+                                        <property name="label">180°</property>
+                                        <property name="tooltip-text" translatable="1">Rotate 180°</property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkButton" id="btTurnRight">
+                                        <property name="icon-name">object-rotate-right-symbolic</property>
+                                        <property name="tooltip-text" translatable="1">Rotate 90° Clockwise</property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="swAnnotations">
+                                <property name="title" translatable="1">Turn and resize the annotations too</property>
+                                <property name="active">1</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox" id="notes">
+                            <property name="visible">0</property>
+                            <property name="spacing">8</property>
+                            <child>
+                              <object class="GtkImage">
+                                <property name="icon-name">dialog-warning-symbolic</property>
+                                <property name="valign">start</property>
+                                <style>
+                                  <class name="warning" />
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel" id="lbNotes">
+                                <property name="wrap">1</property>
+                                <property name="xalign">0</property>
+                                <property name="hexpand">1</property>
+                                <style>
+                                  <class name="caption" />
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkSeparator" />
+                    </child>
+                    <child>
+                      <object class="GtkScrolledWindow">
+                        <property name="hexpand">1</property>
+                        <property name="vexpand">1</property>
+                        <property name="hscrollbar-policy">never</property>
+                        <property name="child">
+                          <object class="GtkBox" id="settingsColumn">
+                            <property name="orientation">vertical</property>
+                            <property name="spacing">18</property>
+                            <property name="margin-top">12</property>
+                            <property name="margin-bottom">18</property>
+                            <property name="margin-start">12</property>
+                            <property name="margin-end">12</property>
+                            <child>
+                              <object class="AdwPreferencesGroup" id="contentGroup">
+                                <property name="title" translatable="1">Content</property>
+                                <child>
+                                  <object class="AdwComboRow" id="cbFit">
+                                    <property name="title" translatable="1">When the size changes</property>
+                                    <property name="model">
+                                      <object class="GtkStringList">
+                                        <items>
+                                          <item translatable="yes">Scale to fit</item>
+                                          <item translatable="yes">Keep its size</item>
+                                        </items>
+                                      </object>
+                                    </property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="AdwActionRow" id="rowAnchor">
+                                    <property name="title" translatable="1">Position</property>
+                                    <property name="subtitle" translatable="1">The other sides get a margin or are cut off</property>
+                                    <child type="suffix">
+                                      <object class="GtkGrid" id="anchorGrid">
+                                        <property name="valign">center</property>
+                                        <property name="margin-top">6</property>
+                                        <property name="margin-bottom">6</property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwPreferencesGroup" id="pagesGroup">
+                                <property name="title" translatable="1">Pages</property>
+                                <child>
+                                  <object class="AdwComboRow" id="cbPages">
+                                    <property name="title" translatable="1">Apply to</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="AdwSwitchRow" id="swSameSize">
+                                    <property name="title" translatable="1">Give all of them this size</property>
+                                    <property name="subtitle" translatable="1">Otherwise, each page is scaled from its own size</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="AdwEntryRow" id="txtPages">
+                                    <property name="title" translatable="1">Custom range, such as 1-3 or 1,3,5-7</property>
+                                    <property name="activates-default">1</property>
+                                    <child type="suffix">
+                                      <object class="GtkButton" id="btPickPages">
+                                        <property name="label" translatable="1">Choose…</property>
+                                        <property name="valign">center</property>
+                                        <property name="tooltip-text" translatable="1">Choose the pages from their thumbnails</property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+              </object>
+            </property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwNavigationPage">
+            <property name="title" translatable="1">Choose Pages</property>
+            <property name="tag">picker</property>
+            <property name="child">
+              <object class="AdwToolbarView" id="pickerView">
+                <child type="top">
+                  <object class="AdwHeaderBar">
+                    <property name="show-start-title-buttons">0</property>
+                    <property name="show-end-title-buttons">0</property>
+                  </object>
+                </child>
+              </object>
+            </property>
+          </object>
+        </child>
+      </object>
+    </property>
+  </object>
+</interface>
