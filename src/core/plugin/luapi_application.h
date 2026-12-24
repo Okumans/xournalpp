@@ -64,7 +64,6 @@
 #include "plugin/Plugin.h"
 #include "plugin/PluginShortcut.h"
 #include "undo/InsertUndoAction.h"
-#include "undo/LayerRenameUndoAction.h"
 #include "undo/PageBackgroundChangedUndoAction.h"
 #include "util/GVariantTemplate.h"    // for makeGVariant
 #include "util/PathUtil.h"            // for clea...
@@ -1249,7 +1248,7 @@ static void readText(lua_State* L, ElementBatch& batch) {
         if (color > 0xffffff) {
             std::stringstream msg;
             msg << "Color 0x" << std::hex << color << " is no valid RGB color.";
-            luaL_error(L, msg.str().c_str());  // luaL_error does not support %x for hex numbers
+            luaL_error(L, "%s", msg.str().c_str());  // Lua's formats have no %x for hex numbers
         }
         text->setColor(Color(color | 0xff000000U));
     } else if (lua_isnil(L, -4)) {
@@ -1526,7 +1525,7 @@ static void readLink(lua_State* L, ElementBatch& batch) {
         if (color > 0xffffff) {
             std::stringstream msg;
             msg << "Color 0x" << std::hex << color << " is no valid RGB color.";
-            luaL_error(L, msg.str().c_str());  // luaL_error does not support %x for hex numbers
+            luaL_error(L, "%s", msg.str().c_str());  // Lua's formats have no %x for hex numbers
         }
         link->setColor(Color(color | 0xff000000U));
     } else if (lua_isnil(L, -3)) {
@@ -2042,7 +2041,7 @@ static int applib_changeToolColor(lua_State* L) {
         if (color > 0xffffff) {
             std::stringstream msg;
             msg << "Color 0x" << std::hex << color << " is too large. Use 0xRRGGBB format.";
-            return luaL_error(L, msg.str().c_str());  // luaL_error does not support %x for hex numbers
+            return luaL_error(L, "%s", msg.str().c_str());  // Lua's formats have no %x for hex numbers
         }
     } else if (!lua_isnil(L, -1)) {
         return luaL_error(L, " "
@@ -2779,6 +2778,51 @@ static int applib_setCurrentPage(lua_State* L) {
 }
 
 /**
+ * Deletes the pages with these numbers, whatever is selected in the sidebar, as one undo step. The action
+ * "delete-page" deletes the selected pages instead. The current page stays current if it is not deleted.
+ *
+ * @param pageNrs integer[] the numbers of the pages, the first page being number 1
+ *
+ * Example: app.deletePages({2, 3})
+ **/
+static int applib_deletePages(lua_State* L) {
+    Control* control = controlWithWindow(L);
+    luaL_checktype(L, 1, LUA_TTABLE);
+
+    const size_t pageCount = control->getDocument()->getPageCount();
+    const size_t entries = lua_rawlen(L, 1);
+    // Check all first: a Lua error must not skip the destructor of the list of pages
+    for (size_t i = 1; i <= entries; i++) {
+        lua_rawgeti(L, 1, as_signed(i));
+        int isInteger = 0;
+        const lua_Integer number = lua_tointegerx(L, -1, &isInteger);
+        lua_pop(L, 1);
+        if (!isInteger) {
+            return luaL_error(L, "Entry %d is not a page number", static_cast<int>(i));
+        }
+        if (number < 1 || as_unsigned(number) > pageCount) {
+            return luaL_error(L, "page nr %I is out of range", number);
+        }
+    }
+
+    bool deleted = false;
+    {
+        std::vector<size_t> pages;
+        pages.reserve(entries);
+        for (size_t i = 1; i <= entries; i++) {
+            lua_rawgeti(L, 1, as_signed(i));
+            pages.push_back(static_cast<size_t>(lua_tointeger(L, -1)) - 1);
+            lua_pop(L, 1);
+        }
+        deleted = control->deletePages(std::move(pages));
+    }
+    if (!deleted) {
+        return luaL_error(L, "A document keeps at least one page: not all of them can be deleted");
+    }
+    return 0;
+}
+
+/**
  * Sets the width and height of the current page in pt = 1/72 inch either relatively or absolutely (by default)
  *
  * @param width number
@@ -2855,10 +2899,10 @@ static int applib_setCurrentLayer(lua_State* L) {
     }
 
     size_t layerCount = page->getLayerCount();
-    size_t layerId = as_unsigned(luaL_checkinteger(L, 1));
+    const lua_Integer layerId = luaL_checkinteger(L, 1);
 
-    if (layerId > layerCount) {
-        return luaL_error(L, "No layer with layer ID %d", layerId);
+    if (layerId < 0 || as_unsigned(layerId) > layerCount) {
+        return luaL_error(L, "No layer with layer ID %I", layerId);
     }
 
     bool update = false;
@@ -2866,7 +2910,7 @@ static int applib_setCurrentLayer(lua_State* L) {
         update = lua_toboolean(L, 2);
     }
 
-    control->getLayerController()->switchToLay(layerId, update);
+    control->getLayerController()->switchToLay(as_unsigned(layerId), update);
 
     return 0;
 }
@@ -2906,7 +2950,8 @@ static int applib_setCurrentLayerName(lua_State* L) {
 
     if (lua_isstring(L, 1)) {
         auto name = lua_tostring(L, 1);
-        control->getLayerController()->setCurrentLayerName(name);
+        LayerController* layers = control->getLayerController();
+        layers->renameLayer(layers->getCurrentLayerId(), name);
     }
 
     return 0;
@@ -2929,18 +2974,7 @@ static int applib_setBackgroundName(lua_State* L) {
     }
 
     if (lua_isstring(L, 1)) {
-        const std::string name = lua_tostring(L, 1);
-        const std::string oldName = page->getBackgroundName();
-        if (name != oldName) {
-            {
-                std::lock_guard lock(*control->getDocument());
-                page->setBackgroundName(name);
-            }
-            LayerController* layers = control->getLayerController();
-            control->getUndoRedoHandler()->addUndoAction(
-                    std::make_unique<LayerRenameUndoAction>(layers, page, name, oldName));
-            layers->fireRebuildLayerMenu();
-        }
+        control->getLayerController()->renameLayer(0, lua_tostring(L, 1));
     }
 
     return 0;
@@ -3503,8 +3537,10 @@ static int applib_addToSelection(lua_State* L) {
     luaL_checktype(L, 1, LUA_TTABLE);
 
     PageRef page = control->getCurrentPage();
+    if (!page) {
+        return luaL_error(L, "No page!");
+    }
     XournalView* xournal = control->getWindow()->getXournal();
-    EditSelection* sel = xournal->getSelection();
     XojPageView* view = xournal->getViewFor(control->getCurrentPageNo());
 
     std::unordered_set<void*> refs;
@@ -3523,11 +3559,23 @@ static int applib_addToSelection(lua_State* L) {
 
     InsertionOrderRef insertionOrder;
     insertionOrder.reserve(refs.size());
-    Element::Index n = 0;
-    for (auto&& e: page->getSelectedLayer()->getElementsView()) {
+    Layer* layer = page->getSelectedLayer();
+    Element::Index pos = 0;
+    for (auto&& e: layer->getElementsView()) {
         if (refs.count(const_cast<void*>(static_cast<const void*>(e)))) {
-            insertionOrder.emplace_back(e, n++);
+            insertionOrder.emplace_back(e, pos);
         }
+        ++pos;
+    }
+    if (insertionOrder.empty()) {
+        return 0;  // an existing selection stays as it is
+    }
+
+    // A selection holds elements of one layer: one of another page or layer is finished first
+    EditSelection* sel = xournal->getSelection();
+    if (sel && (sel->getSourcePage() != page || sel->getSourceLayer() != layer)) {
+        xournal->clearSelection();
+        sel = nullptr;
     }
 
     auto newSel = sel ? SelectionFactory::addElementsFromActiveLayer(control, sel, insertionOrder) :
@@ -3886,6 +3934,7 @@ static const luaL_Reg applib[] = {{"openDialog", applib_openDialog},
                                   {"scrollToPos", applib_scrollToPos},
                                   {"getScrollPos", applib_getScrollPos},
                                   {"setCurrentPage", applib_setCurrentPage},
+                                  {"deletePages", applib_deletePages},
                                   {"setPageSize", applib_setPageSize},
                                   {"setCurrentLayer", applib_setCurrentLayer},
                                   {"setLayerVisibility", applib_setLayerVisibility},

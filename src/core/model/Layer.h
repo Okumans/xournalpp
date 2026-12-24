@@ -134,6 +134,8 @@ public:
      * Sets custom name for the layer
      */
     void setName(const std::string& newName);
+    /// Back to having no name of its own
+    void resetName();
 
 private:
     std::vector<ElementPtr> elements;

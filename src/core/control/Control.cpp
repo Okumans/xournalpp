@@ -914,12 +914,37 @@ void Control::deletePage() {
         return;
     }
 
-    const bool multi = selected.size() > 1;
-    std::unique_ptr<GroupUndoAction> group = multi ? std::make_unique<GroupUndoAction>() : nullptr;
-    size_t focusIdx = selected.front();
+    removePages(selected);
+    showPageAfterDelete(selected.front());
+}
+
+bool Control::deletePages(std::vector<size_t> pages) {
+    std::sort(pages.begin(), pages.end());
+    pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
+    if (pages.empty()) {
+        return true;
+    }
+    const size_t totalPages = this->doc->getPageCount();
+    if (pages.back() >= totalPages || pages.size() >= totalPages) {
+        return false;
+    }
+
+    clearSelectionEndText();
+    const PageRef current = getCurrentPage();
+    removePages(pages);
+
+    this->doc->lock_shared();
+    const size_t kept = this->doc->indexOf(current);
+    this->doc->unlock_shared();
+    showPageAfterDelete(kept != npos ? kept : pages.front());
+    return true;
+}
+
+void Control::removePages(const std::vector<size_t>& pages) {
+    std::unique_ptr<GroupUndoAction> group = pages.size() > 1 ? std::make_unique<GroupUndoAction>() : nullptr;
 
     // Delete from highest to lowest index so earlier indices stay valid and undo restores lowest-to-highest.
-    for (auto it = selected.rbegin(); it != selected.rend(); ++it) {
+    for (auto it = pages.rbegin(); it != pages.rend(); ++it) {
         const size_t pNr = *it;
         this->doc->lock_shared();
         PageRef page = doc->getPage(pNr);
@@ -946,12 +971,12 @@ void Control::deletePage() {
     if (group) {
         this->undoRedo->addUndoAction(std::move(group));
     }
+}
 
-    if (focusIdx >= this->doc->getPageCount()) {
-        focusIdx = this->doc->getPageCount() - 1;
-    }
+void Control::showPageAfterDelete(size_t page) {
+    page = std::min(page, this->doc->getPageCount() - 1);
 
-    scrollHandler->scrollToPage(focusIdx);
+    scrollHandler->scrollToPage(page);
     firePageSelected(std::min(getCurrentPageNo(), this->doc->getPageCount() - 1));
     if (this->win) {
         this->win->getXournal()->forceUpdatePagenumbers();
