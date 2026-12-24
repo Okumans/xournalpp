@@ -25,6 +25,8 @@ void DocumentView::setMediaOverrides(const std::vector<xoj::view::MediaRenderOve
     this->mediaOverrides = overrides;
 }
 
+void DocumentView::setLinkMarks(const xoj::view::LinkMarks* marks) { this->linkMarks = marks; }
+
 /**
  * Drawing first step
  * @param page The page to draw
@@ -81,7 +83,8 @@ void DocumentView::drawPage(ConstPageRef page, cairo_t* cr, bool dontRenderEditi
                                xoj::view::NORMAL_COLOR,
                                page->getHighlighterOperator(),
                                1,
-                               this->mediaOverrides};
+                               this->mediaOverrides,
+                               this->linkMarks};
     for (const Layer* layer: page->getLayersView()) {
         if (layer->isVisible()) {
             xoj::view::LayerView layerView(layer);
@@ -118,7 +121,8 @@ void DocumentView::drawLayersOfPage(const LayerRangeVector& layerRange, ConstPag
                                xoj::view::NORMAL_COLOR,
                                page->getHighlighterOperator(),
                                1,
-                               this->mediaOverrides};
+                               this->mediaOverrides,
+                               this->linkMarks};
     for (auto&& [_, l]: visibleLayers) {
         xoj::view::LayerView layerView(l);
         layerView.draw(context);

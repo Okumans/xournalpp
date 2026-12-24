@@ -1,10 +1,14 @@
 #include "TextInteraction.h"
 
+#include <string>  // for string
+
 #include "control/Control.h"           // for Control
 #include "control/ToolHandler.h"       // for ToolHandler
 #include "control/tools/TextEditor.h"  // for TextEditor
 #include "gui/PageView.h"              // for XojPageView
 #include "gui/XournalView.h"           // for XournalView
+#include "model/Text.h"                // for Text
+#include "view/LinkLook.h"             // for UnderlineLook
 
 namespace xoj::interaction {
 
@@ -13,6 +17,17 @@ Hit TextInteraction::hitTest(const Element& e, double x, double y, const HitCont
         return hitTestBindTarget(e, x, y, ctx, /*wholeInterior=*/true);
     }
     return ElementInteraction::hitTest(e, x, y, ctx);
+}
+
+std::unique_ptr<xoj::view::LinkLook> TextInteraction::linkLook(const Element& e) const {
+    const auto& text = static_cast<const Text&>(e);
+    const std::string content = text.getText();
+    // Laid out as TextView draws it
+    const auto layout = text.createPangoLayout();
+    pango_layout_set_text(layout.get(), content.c_str(), static_cast<int>(content.length()));
+    pango_layout_set_attributes(layout.get(), text.createPangoAttrList().get());
+    return std::make_unique<xoj::view::UnderlineLook>(
+            xoj::view::UnderlineLook::linesOf(text.getTransformation(), layout.get()));
 }
 
 bool TextInteraction::activate(const Element&, const ActivateContext& ctx) const {

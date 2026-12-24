@@ -42,6 +42,10 @@ class Layer;
 class XojPageView;
 struct PositionInputData;
 
+namespace xoj::view {
+class LinkLook;
+}
+
 namespace xoj::interaction {
 
 /// Hit radius of the classic rule (strokes, text, images), in page coordinates, for a click or a drag.
@@ -167,6 +171,10 @@ public:
     /// The returned bool (true = handled) is advisory: the caller has nothing else to try and ignores it.
     /// Ending the selection (e.g. to open an editor) may free `e`: do not touch it after that.
     virtual bool activate(const Element& e, const ActivateContext& ctx) const;
+
+    /// How `e` looks when it is a link: at rest and under the pointer. Also called by the threads that render, under
+    /// the document lock. May be null, for an element that is not visible. Default: a halo around its selection bounds.
+    virtual std::unique_ptr<xoj::view::LinkLook> linkLook(const Element& e) const;
 
     /// How a selection made of `e` alone looks. Default: Frame.
     virtual SelectionLook selectionLook(const Element& e) const;
