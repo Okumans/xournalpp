@@ -17,6 +17,8 @@
 #include "util/serdesstream.h"  // for serdes_stream
 #include "view/LinkedWords.h"   // for LinkedWords
 
+#include "PdfWords.h"  // for wordsAbove
+
 namespace xoj::pdf {
 
 namespace {
@@ -131,7 +133,8 @@ std::vector<const Layer*> visibleLayersOf(const XojPage& page) {
     return layers;
 }
 
-std::vector<PdfLink> collectLinks(const std::vector<const Layer*>& layers, const PageNumbers& pages) {
+std::vector<PdfLink> collectLinks(const std::vector<const Layer*>& layers, const PageNumbers& pages,
+                                  XojPdfPage* background) {
     std::vector<PdfLink> links;
     for (const Layer* layer: layers) {
         for (const Element* e: layer->getElementsView()) {
@@ -146,7 +149,11 @@ std::vector<PdfLink> collectLinks(const std::vector<const Layer*>& layers, const
                 }
             };
             if (const auto& target = e->getLink()) {
-                add(*target, {e->getBoundingBox()});
+                auto area = e->getBoundingBox();
+                if (const auto words = background ? wordsAbove(*e, *background) : std::nullopt) {
+                    area.unite(*words);
+                }
+                add(*target, {area});
             }
             // On top of the link of the whole element
             for (const auto& words: xoj::interaction::interactionFor(*e).linkedWords(*e)) {

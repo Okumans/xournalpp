@@ -107,6 +107,7 @@ PdfFloatingToolbox::PdfFloatingToolbox(MainWindow* theMainWindow, GtkOverlay* ov
     connectSignal(theMainWindow->get("pdfTbCopyText"), "clicked", G_CALLBACK(this->copyTextCb));
     connectSignal(theMainWindow->get("pdfTbUnderline"), "clicked", G_CALLBACK(this->underlineCb));
     connectSignal(theMainWindow->get("pdfTbStrikethrough"), "clicked", G_CALLBACK(this->strikethroughCb));
+    connectSignal(theMainWindow->get("pdfTbLink"), "clicked", G_CALLBACK(this->linkCb));
     connectSignal(theMainWindow->get("pdfTbChangeType"), "clicked", G_CALLBACK(this->switchSelectTypeCb));
 
     connectSignal(theMainWindow->get("pdfTbHighlightColor"), "clicked", G_CALLBACK(highlightColorCb));
@@ -114,8 +115,8 @@ PdfFloatingToolbox::PdfFloatingToolbox(MainWindow* theMainWindow, GtkOverlay* ov
 
     gtk_widget_set_tooltip_text(theMainWindow->get("pdfTbCopyText"),
                                 (std::string(_("Copy selected text")) + " (Ctrl+C)").c_str());
-    for (const auto* name: {"pdfTbCopyText", "pdfTbHighlight", "pdfTbUnderline", "pdfTbStrikethrough", "pdfTbTextColor",
-                            "pdfTbChangeType", "pdfTbHighlightColor"}) {
+    for (const auto* name: {"pdfTbCopyText", "pdfTbHighlight", "pdfTbUnderline", "pdfTbStrikethrough", "pdfTbLink",
+                            "pdfTbTextColor", "pdfTbChangeType", "pdfTbHighlightColor"}) {
         auto* widget = theMainWindow->get(name);
         xoj::util::gtk::setAccessibleLabel(widget, gtk_widget_get_tooltip_text(widget));
     }
@@ -369,6 +370,28 @@ void PdfFloatingToolbox::strikethroughCb(GtkButton* button, PdfFloatingToolbox* 
     pft->userCancelSelection();
 }
 
+/// An underline that carries the link. The bar stays until there is one: closing the popover changes nothing.
+void PdfFloatingToolbox::linkCb(GtkButton*, PdfFloatingToolbox* pft) {
+    auto* xournal = pft->theMainWindow->getXournal();
+    const auto* view = xournal->getViewFor(xournal->getCurrentPage());
+    if (!view || !pft->pdfElemSelection || pft->pdfElemSelection->getSelectedTextRects().empty()) {
+        return;
+    }
+    Range area;
+    for (const auto& rect: pft->pdfElemSelection->getSelectedTextRects()) {
+        area.addPoint(rect.x1, rect.y1);
+        area.addPoint(rect.x2, rect.y2);
+    }
+    xournal->editLink(*view, {area.minX, area.minY, area.getWidth(), area.getHeight()},
+                      {.current = LinkTargetPtr{}, .apply = [pft, alive = pft->alive.token()](LinkTargetPtr target) {
+                           if (alive && pft->hasSelection()) {
+                               pft->createStrokes(PdfMarkerStyle::POS_TEXT_BOTTOM, PdfMarkerStyle::WIDTH_TEXT_LINE, 230,
+                                                  target);
+                               pft->userCancelSelection();
+                           }
+                       }});
+}
+
 void PdfFloatingToolbox::show() {
     if (!gtk_widget_get_visible(this->floatingToolbox)) {
         gtk_widget_set_visible(this->floatingToolbox, true);
@@ -394,7 +417,8 @@ void PdfFloatingToolbox::copyTextToClipboard() {
     }
 }
 
-void PdfFloatingToolbox::createStrokes(PdfMarkerStyle position, PdfMarkerStyle width, int markerOpacity) {
+void PdfFloatingToolbox::createStrokes(PdfMarkerStyle position, PdfMarkerStyle width, int markerOpacity,
+                                       const LinkTargetPtr& link) {
     if (!this->pdfElemSelection) {
         return;
     }
@@ -480,6 +504,7 @@ void PdfFloatingToolbox::createStrokes(PdfMarkerStyle position, PdfMarkerStyle w
         stroke->addPoint(Point(rect.x1, h, -1));
         stroke->addPoint(Point(rect.x2, h, -1));
         stroke->setStrokeCapStyle(StrokeCapStyle::BUTT);
+        stroke->setLink(link);
 
         dirtyRange.addPoint(rect.x1, h - 0.5 * w);
         dirtyRange.addPoint(rect.x2, h + 0.5 * w);

@@ -30,6 +30,7 @@
 #include "model/Text.h"
 #include "model/XojPage.h"
 #include "pdf/base/PdfLinks.h"
+#include "pdf/base/PdfWords.h"
 #include "pdf/base/XojPdfAction.h"
 #include "pdf/base/XojPdfPage.h"
 #include "util/raii/CairoWrappers.h"
@@ -356,5 +357,51 @@ TEST(PdfLinks, overAPdf) {
 
     exportTo(n.doc, out, nullptr, nullptr, false, PdfExportBackend::CAIRO);
     EXPECT_EQ(targetsIn(out, 0), (Targets{"https://example.org", "page 4"}));
+}
+TEST(PdfLinks, aLineUnderWordsOfThePdfLinksTheWords) {
+    TempDir tmp;
+    const auto background = tmp.dir / "background.pdf";
+    {
+        xoj::util::CairoSurfaceSPtr surface(cairo_pdf_surface_create(background.string().c_str(), WIDTH, HEIGHT),
+                                            xoj::util::adopt);
+        xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
+        cairo_select_font_face(cr.get(), "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+        cairo_set_font_size(cr.get(), 20);
+        cairo_move_to(cr.get(), 20, 50);
+        cairo_show_text(cr.get(), "a line further up");
+        cairo_move_to(cr.get(), 20, 100);
+        cairo_show_text(cr.get(), "some words here");
+        cairo_show_page(cr.get());
+    }
+    Notebook n;
+    ASSERT_TRUE(n.doc.readPdf(background, true, false));
+    const auto lines = n.doc.getPdfPage(0)->selectTextLines({20, 95, 100, 98}, XojPdfPageSelectionStyle::Area).rects;
+    ASSERT_FALSE(lines.empty());
+    const auto full = n.doc.getPdfPage(0)->selectTextLines({0, 60, 200, 130}, XojPdfPageSelectionStyle::Area).rects;
+    ASSERT_FALSE(full.empty());
+    const double bottom = std::max(full[0].y1, full[0].y2);
+
+    const auto underline = [&](double y) {
+        auto stroke = std::make_unique<Stroke>();
+        stroke->setToolType(StrokeTool::HIGHLIGHTER);
+        stroke->setWidth(1);
+        stroke->addPoint(Point(20, y));
+        stroke->addPoint(Point(100, y));
+        stroke->setLink(url("https://example.org"));
+        return stroke;
+    };
+    const auto pdfPage = n.doc.getPdfPage(0);
+    EXPECT_FALSE(xoj::pdf::wordsAbove(*underline(bottom + 30), *pdfPage)) << "moved away";
+    EXPECT_FALSE(xoj::pdf::wordsAbove(*underline(bottom - 6), *pdfPage)) << "strikes the words through";
+    const auto words = xoj::pdf::wordsAbove(*underline(bottom), *pdfPage);
+    ASSERT_TRUE(words);
+    EXPECT_GT(words->height, 10);
+    EXPECT_LT(words->height, 35) << "one line only";
+
+    n.doc.getPage(0)->getSelectedLayer()->addElement(underline(bottom));
+    const auto out = tmp.dir / "out.pdf";
+    exportTo(n.doc, out);
+    EXPECT_EQ(targetAt(linksIn(out, 0), {60, bottom - 8}), "https://example.org");
+    EXPECT_EQ(targetAt(linksIn(out, 0), {60, 45}), "-");
 }
 #endif

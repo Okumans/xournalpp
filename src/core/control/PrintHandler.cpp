@@ -109,8 +109,9 @@ void drawPage(cairo_t* cr, const XojPdfDocument& pdfDoc, DocumentView& view, con
     }
 
     // For better quality printing, we use a dedicated pdf-renderer in this case
+    XojPdfPageSPtr popplerPage;
     if (page->getBackgroundType().isPdfPage()) {
-        XojPdfPageSPtr popplerPage = pdfDoc.getPage(page->getPdfPageNr());
+        popplerPage = pdfDoc.getPage(page->getPdfPageNr());
         if (popplerPage) {
             popplerPage->renderForPrinting(cr);
         }
@@ -122,7 +123,7 @@ void drawPage(cairo_t* cr, const XojPdfDocument& pdfDoc, DocumentView& view, con
     view.drawPage(page, cr, true /* dont render eraseable */, flags);
 
     // For a print to a PDF file
-    xoj::pdf::writeLinks(cr, xoj::pdf::collectLinks(xoj::pdf::visibleLayersOf(*page), printedPages));
+    xoj::pdf::writeLinks(cr, xoj::pdf::collectLinks(xoj::pdf::visibleLayersOf(*page), printedPages, popplerPage.get()));
 }
 
 class InactivePrintSession final: public PrintHandler::PrintSession {

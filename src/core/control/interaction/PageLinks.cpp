@@ -12,6 +12,7 @@
 #include "model/Element.h"          // for Element
 #include "model/Layer.h"            // for Layer
 #include "model/XojPage.h"          // for XojPage
+#include "pdf/base/PdfWords.h"      // for wordsAbove
 #include "pdf/base/XojPdfAction.h"  // for XojPdfAction
 #include "pdf/base/XojPdfPage.h"    // for XojPdfPage, XojPdfPageSPtr
 #include "util/Rectangle.h"         // for Rectangle
@@ -69,6 +70,45 @@ private:
     LinkedWordsCache words;
 };
 
+/// The words of the PDF that a linked line is drawn under. The line alone would be hard to hit.
+class UnderlinedPdfWords final: public LinkSource {
+public:
+    std::optional<FoundLink> at(const Document& doc, XojPage& page, double x, double y, double) override {
+        if (!areas) {
+            areas.emplace();
+            const size_t pdfPageNr = page.getPdfPageNr();
+            const XojPdfPageSPtr pdfPage = pdfPageNr == npos ? nullptr : doc.getPdfPage(pdfPageNr);
+            for (const Layer* layer: page.getLayersView()) {
+                if (!pdfPage || !layer->isVisible()) {
+                    continue;
+                }
+                for (const Element* e: layer->getElementsView()) {
+                    if (const auto words = e->getLink() ? xoj::pdf::wordsAbove(*e, *pdfPage) : std::nullopt) {
+                        areas->push_back({xoj::view::UnderlineLook::line(*words), e->getLink()});
+                    }
+                }
+            }
+        }
+        // The one drawn last is on top
+        for (const auto& [line, target]: *areas | std::views::reverse) {
+            if (line.contains({x, y})) {
+                return FoundLink{target, std::make_shared<xoj::view::UnderlineLook>(std::vector{line})};
+            }
+        }
+        return std::nullopt;
+    }
+
+    void elementsChanged() override { areas.reset(); }
+    void pageChanged() override { areas.reset(); }
+
+private:
+    struct Area {
+        xoj::view::UnderlineLook::Line line;
+        LinkTargetPtr target;
+    };
+    std::optional<std::vector<Area>> areas;
+};
+
 /// The links of the PDF page in the background
 class PdfLinks final: public LinkSource {
 public:
@@ -114,6 +154,7 @@ private:
 PageLinks::PageLinks() {
     // What is drawn on the page comes before the PDF below it, except for links that are only near the pointer
     this->sources.push_back(std::make_unique<ElementLinks>(HitPurpose::Pick));
+    this->sources.push_back(std::make_unique<UnderlinedPdfWords>());
     this->sources.push_back(std::make_unique<PdfLinks>());
     this->sources.push_back(std::make_unique<ElementLinks>(HitPurpose::Activate));
 }

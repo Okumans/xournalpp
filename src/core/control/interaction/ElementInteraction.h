@@ -156,6 +156,13 @@ public:
     virtual std::optional<ElementHandle> activeHandle() const;
 };
 
+/// A level line, from left to right
+struct Underline {
+    double left;
+    double right;
+    double y;
+};
+
 class ElementInteraction {
 public:
     ElementInteraction() = default;
@@ -180,6 +187,10 @@ public:
     /// The words of `e` that are links of their own, with or without a link on `e` itself. Called as linkLook() is.
     /// Default: none.
     virtual std::vector<xoj::view::LinkedWords> linkedWords(const Element& e) const;
+
+    /// The line that `e` draws under words of the PDF in the background, if it is one (as the bar for selected PDF text
+    /// makes them). A link on it is one on these words: see xoj::pdf::wordsAbove(). Default: none.
+    virtual std::optional<Underline> underline(const Element& e) const;
 
     /// How a selection made of `e` alone looks. Default: Frame.
     virtual SelectionLook selectionLook(const Element& e) const;
