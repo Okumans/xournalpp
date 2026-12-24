@@ -85,7 +85,6 @@ void Document::clearDocument(bool destroy) {
 
     this->preview.reset();
     this->pages.clear();
-    this->pageIndex.reset();
     freeTreeContentModel();
 
     static std::atomic<uint64_t> lastContentId{0};
@@ -226,14 +225,13 @@ auto Document::getEvMetadataFilename() const -> fs::path {
 auto Document::isAttachPdf() const -> bool { return this->attachPdf; }
 
 auto Document::findPdfPage(size_t pdfPage) const -> size_t {
-    // Create a page index if not already indexed.
-    xoj_assert(this->pageIndex);
-    auto pos = this->pageIndex->find(pdfPage);
-    if (pos == this->pageIndex->end()) {
-        return npos;
-    } else {
-        return pos->second;
+    for (size_t i = 0; i < this->pages.size(); ++i) {
+        const auto& p = this->pages[i];
+        if (p->getBackgroundType().isPdfPage() && p->getPdfPageNr() == pdfPage) {
+            return i;
+        }
     }
+    return npos;
 }
 
 void Document::buildTreeContentsModel(std::vector<TocEntry>& entries, XojPdfBookmarkIterator* iter) {
@@ -261,18 +259,6 @@ void Document::buildTreeContentsModel(std::vector<TocEntry>& entries, XojPdfBook
     } while (iter->next());
 }
 
-void Document::indexPdfPages() {
-    auto index = std::make_unique<PageIndex>();
-    for (size_t i = 0; i < this->pages.size(); ++i) {
-        const auto& p = this->pages[i];
-        if (p->getBackgroundType().isPdfPage()) {
-            index->emplace(p->getPdfPageNr(), i);
-        }
-    }
-    this->pageIndex.swap(index);
-}
-
-
 void Document::buildContentsModel() {
     freeTreeContentModel();
 
@@ -288,25 +274,31 @@ void Document::buildContentsModel() {
 
 auto Document::getContents() const -> const std::vector<TocEntry>& { return this->contents; }
 
-void Document::fillPageLabels(std::vector<TocEntry>& entries) {
+void Document::fillPageLabels(std::vector<TocEntry>& entries, const PageIndex& index) {
     for (auto& entry: entries) {
-        const auto page = findPdfPage(entry.dest.getPdfPage());
-        if (page != npos) {
-            entry.pageNumber = std::to_string(page + 1);
+        const auto page = index.find(entry.dest.getPdfPage());
+        if (page != index.end()) {
+            entry.pageNumber = std::to_string(page->second + 1);
         } else {
             entry.pageNumber.clear();
         }
-        if (!entry.children.empty()) {
-            fillPageLabels(entry.children);
-        }
+        fillPageLabels(entry.children, index);
     }
 }
 
 void Document::updateIndexPageNumbers() {
-    indexPdfPages();
-    if (!this->contents.empty()) {
-        fillPageLabels(this->contents);
+    if (this->contents.empty()) {
+        return;
     }
+    // One pass over the pages instead of a findPdfPage() for each entry
+    PageIndex index;
+    for (size_t i = 0; i < this->pages.size(); ++i) {
+        const auto& p = this->pages[i];
+        if (p->getBackgroundType().isPdfPage()) {
+            index.emplace(p->getPdfPageNr(), i);  // The first page which shows it
+        }
+    }
+    fillPageLabels(this->contents, index);
 }
 
 void Document::setPdfAttributes(const fs::path& filename, bool attachToDocument) {
@@ -396,7 +388,6 @@ auto Document::readPdf(const fs::path& filename, bool initPages, bool attachToDo
         }
     }
 
-    indexPdfPages();
     buildContentsModel();
     updateIndexPageNumbers();
 
@@ -430,7 +421,6 @@ auto Document::replacePdfBytes(std::shared_ptr<const std::string> bytes, const f
     this->attachPdf = attachToDocument;
     lastError = "";
 
-    indexPdfPages();
     buildContentsModel();
     updateIndexPageNumbers();
     return true;
@@ -491,16 +481,12 @@ void Document::deletePage(size_t pNr) {
     auto it = this->pages.begin() + as_signed(pNr);
     this->pages.erase(it);
 
-    // Reset the page index
-    this->pageIndex.reset();
     updateIndexPageNumbers();
 }
 
 void Document::insertPage(const PageRef& p, size_t position) {
     this->pages.insert(this->pages.begin() + as_signed(position), p);
 
-    // Reset the page index
-    this->pageIndex.reset();
     updateIndexPageNumbers();
 }
 
@@ -520,15 +506,12 @@ void Document::movePage(size_t oldPos, size_t newPos) {
     }
     this->pages[newPos] = std::move(page);
 
-    this->pageIndex.reset();
     updateIndexPageNumbers();
 }
 
 void Document::addPage(const PageRef& p) {
     this->pages.push_back(p);
 
-    // Reset the page index
-    this->pageIndex.reset();
     updateIndexPageNumbers();
 }
 
@@ -590,7 +573,6 @@ auto Document::operator=(const Document& doc) -> Document& {
         this->attachPdf = doc.attachPdf;
         this->pathStorageMode = doc.pathStorageMode;
 
-        indexPdfPages();
         buildContentsModel();
         updateIndexPageNumbers();
     }

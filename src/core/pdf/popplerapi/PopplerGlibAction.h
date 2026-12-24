@@ -36,6 +36,7 @@ public:
 private:
     virtual std::shared_ptr<const LinkDestination> getDestination(PopplerAction* action);
     void linkFromDest(LinkDestination& link, PopplerDest* pDest);
+    void setPosition(LinkDestination& link, const PopplerDest& dest, PopplerPage* page);
 
 private:
     PopplerDocument* document = nullptr;

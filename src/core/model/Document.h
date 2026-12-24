@@ -55,7 +55,7 @@ public:
     /// Ensures pdfBytes is populated (reading from pdfFilepath if legacy linked and bytes are empty).
     bool ensurePdfBytesLoaded();
     void resetPdf();
-    /// To call after changing the PDF page of a page: updates which page shows which PDF page, and the bookmarks
+    /// Updates the page numbers which the bookmarks show
     void updateIndexPageNumbers();
 
     std::shared_ptr<const std::string> getPdfBytes() const;
@@ -89,6 +89,8 @@ public:
      */
     std::string getLastErrorMsg() const;
 
+    /// The first page which shows this PDF page, or npos. The pages are asked each time: their backgrounds change
+    /// without the document being told
     size_t findPdfPage(size_t pdfPage) const;
 
     Document& operator=(const Document& doc);
@@ -142,7 +144,9 @@ private:
     void buildContentsModel();
     void freeTreeContentModel();
     void buildTreeContentsModel(std::vector<TocEntry>& entries, XojPdfBookmarkIterator* iter);
-    void fillPageLabels(std::vector<TocEntry>& entries);
+    /// Index from pdf page number to document page number
+    using PageIndex = std::unordered_map<size_t, size_t>;
+    static void fillPageLabels(std::vector<TocEntry>& entries, const PageIndex& index);
 
 private:
     DocumentHandler* handler = nullptr;
@@ -181,23 +185,6 @@ private:
     std::vector<PageRef> pages;
 
     /**
-     * Index from pdf page number to document page number
-     */
-    using PageIndex = std::unordered_map<size_t, size_t>;
-
-    /**
-     * The cached page index
-     */
-    std::unique_ptr<PageIndex> pageIndex;
-
-    /**
-     * Creates an index from pdf page number to document page number
-     *
-     * Clears the index first in case it is already exists.
-     */
-    void indexPdfPages();
-
-    /**
      * The bookmark contents model (table of contents tree)
      */
     std::vector<TocEntry> contents;
@@ -222,6 +209,5 @@ private:
 template <class InputIter>
 void Document::addPages(InputIter first, InputIter last) {
     this->pages.insert(this->pages.end(), first, last);
-    this->pageIndex.reset();
     updateIndexPageNumbers();
 }
