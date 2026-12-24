@@ -27,10 +27,6 @@ struct BackgroundImage {
     void loadFile(fs::path const& filepath, GError** error);
     void loadFile(GInputStream* stream, fs::path const& filepath, GError** error);
 
-    int getCloneId() const;
-    void setCloneId(int id);
-    void clearSaveState();
-
     fs::path getFilepath() const;
     void setFilepath(fs::path filepath);
 
@@ -43,7 +39,7 @@ struct BackgroundImage {
     bool isEmpty() const;
 
     /// Returns a copy-on-write rotated copy (deltaDegreesCW must be a multiple of 90).
-    /// Resets cloneId and marks the rotated image as attached so it never aliases the original page on save.
+    /// Marks the rotated image as attached so it never aliases the original page on save.
     BackgroundImage rotated(int deltaDegreesCW) const;
 
 private:

@@ -91,11 +91,11 @@ protected:
         SIDECAR     ///< Next to the file, for the formats that have no container
     };
 
+    /// An attached background image, written once however many pages show it
     struct ImageInfo {
         BackgroundImage image;  ///< This is a wrapped shared pointer
-        std::optional<fs::path> newPath;
-        int newId;
-        XmlNode* node = nullptr;  ///< The <background> naming the attachment
+        fs::path name;          ///< Of the attachment
+        std::vector<XmlNode*> nodes;  ///< The <background> elements naming it
     };
     static std::string getColorStr(Color c, unsigned char alpha = 0xff);
 
@@ -152,6 +152,8 @@ protected:
     /// Names the recordings stored in the document as entries of the .xopp, and lists them in the XML
     void packAudioAttachments(const Document* doc);
     void saveToZip(const fs::path& filepath, ProgressListener* listener);
+    /// Writes the <background> of an image page, attaching the image or naming the file it is linked to
+    void visitImageBackground(XmlNode* background, ConstPageRef p, const Document* doc, const fs::path& target);
     /// The image as PNG; empty upon failure
     std::string encodeImage(const ImageInfo& info);
     void appendError(const std::string& msg);

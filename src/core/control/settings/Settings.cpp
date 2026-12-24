@@ -30,6 +30,7 @@
 #include "model/FormatDefinitions.h"                // for FormatUnits, XOJ_...
 #include "util/Color.h"
 #include "util/PathUtil.h"    // for getConfigFile, replaceFile
+#include "util/StringUtils.h"  // for StringUtils
 #include "util/Util.h"        // for PRECISION_FORMAT_...
 #include "util/i18n.h"        // for _
 #include "util/raii/CStringWrapper.h"  // for OwnedCString
@@ -79,26 +80,12 @@ XmlPropPtr getXmlProp(xmlNodePtr node, const char* propName) {
     return XmlPropPtr(xmlGetProp(node, reinterpret_cast<const xmlChar*>(propName)));
 }
 
-/// Whether libxml2 can read the string again after writing it: valid UTF-8 without the characters XML 1.0 forbids
-bool isXmlSafe(std::string_view s) {
-    if (!g_utf8_validate(s.data(), static_cast<gssize>(s.size()), nullptr)) {
-        return false;
-    }
-    for (const char* p = s.data(); p != s.data() + s.size(); p = g_utf8_next_char(p)) {
-        const gunichar c = g_utf8_get_char(p);
-        if ((c < 0x20 && c != '\t' && c != '\n' && c != '\r') || c == 0xfffe || c == 0xffff) {
-            return false;
-        }
-    }
-    return true;
-}
-
 /**
  * Sets a string attribute. Every string written to the settings file goes through here: one which libxml2 cannot read
  * again would make the whole file unreadable, so it is left out (and the default is used on the next start).
  */
 void setXmlProp(xmlNodePtr node, const char* propName, const char* value) {
-    if (!isXmlSafe(value)) {
+    if (!StringUtils::isXmlSafe(value)) {
         g_warning("Settings: a value of \"%s\" is not valid text and is not saved", propName);
         return;
     }
@@ -114,7 +101,7 @@ constexpr std::string_view ESCAPED_PATH_PREFIX = "xoj-escaped-path:";
 std::string encodePath(const fs::path& path) {
     const std::u8string u8 = path.u8string();
     const std::string bytes(u8.begin(), u8.end());
-    if (isXmlSafe(bytes) && !bytes.starts_with(ESCAPED_PATH_PREFIX)) {
+    if (StringUtils::isXmlSafe(bytes) && !bytes.starts_with(ESCAPED_PATH_PREFIX)) {
         return bytes;
     }
     auto escaped = xoj::util::OwnedCString::assumeOwnership(g_uri_escape_string(bytes.c_str(), "/", false));
@@ -1562,7 +1549,7 @@ void Settings::scheduleSave() {
 }
 
 void Settings::saveData(xmlNodePtr root, const string& name, SElement& elem) {
-    if (!isXmlSafe(name)) {  // e.g. the name of an input device
+    if (!StringUtils::isXmlSafe(name)) {  // e.g. the name of an input device
         g_warning("Settings: a data entry with a name that is not valid text is not saved");
         return;
     }
@@ -1608,7 +1595,7 @@ void Settings::saveData(xmlNodePtr root, const string& name, SElement& elem) {
             continue;
         }
 
-        if (!isXmlSafe(aname) || !isXmlSafe(value)) {
+        if (!StringUtils::isXmlSafe(aname) || !StringUtils::isXmlSafe(value)) {
             g_warning("Settings: an attribute of \"%s\" is not valid text and is not saved", name.c_str());
             continue;
         }
@@ -1620,7 +1607,7 @@ void Settings::saveData(xmlNodePtr root, const string& name, SElement& elem) {
         setXmlProp(at, "type", type.c_str());
         setXmlProp(at, "value", value.c_str());
 
-        if (!attrib.comment.empty() && isXmlSafe(attrib.comment)) {
+        if (!attrib.comment.empty() && StringUtils::isXmlSafe(attrib.comment)) {
             xmlNodePtr com = xmlNewComment(reinterpret_cast<const xmlChar*>(attrib.comment.c_str()));
             xmlAddPrevSibling(xmlNode, com);
         }

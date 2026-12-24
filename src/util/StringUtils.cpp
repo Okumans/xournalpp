@@ -137,3 +137,36 @@ auto StringUtils::markup_escape(std::string_view sv) -> std::string {
     g_free(escaped);
     return str;
 }
+
+namespace {
+bool isXmlChar(gunichar c) { return (c >= 0x20 || c == '\t' || c == '\n' || c == '\r') && c != 0xfffe && c != 0xffff; }
+}  // namespace
+
+bool StringUtils::isXmlSafe(std::string_view s) {
+    if (!g_utf8_validate(s.data(), as_signed(s.size()), nullptr)) {
+        return false;
+    }
+    for (const char* p = s.data(); p != s.data() + s.size(); p = g_utf8_next_char(p)) {
+        if (!isXmlChar(g_utf8_get_char(p))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string StringUtils::toXmlSafe(std::string_view s) {
+    gchar* valid = g_utf8_make_valid(s.data(), as_signed(s.size()));
+    std::string res;
+    for (const char* p = valid; *p;) {
+        // With an older GLib this macro gives a char* for a const char*
+        const char* next = g_utf8_next_char(p);
+        if (isXmlChar(g_utf8_get_char(p))) {
+            res.append(p, next);
+        } else {
+            res += '?';
+        }
+        p = next;
+    }
+    g_free(valid);
+    return res;
+}

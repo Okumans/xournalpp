@@ -142,6 +142,13 @@ void LoadHandler::setBgSolid(const PageType& bg, Color color) {
 }
 
 void LoadHandler::setBgPixmap(bool attach, const fs::path& filename) {
+    const auto key = std::make_pair(attach, filename);
+    if (const auto it = this->backgroundImages.find(key); it != this->backgroundImages.end()) {
+        this->page->setBackgroundImage(it->second);
+        this->page->setBackgroundType(PageType{PageTypeFormat::Image});
+        return;
+    }
+
     BackgroundImage img;
 
     if (this->isGzFile || !attach) {
@@ -180,21 +187,20 @@ void LoadHandler::setBgPixmap(bool attach, const fs::path& filename) {
         }
     }
     img.setAttach(attach);
+    this->backgroundImages.emplace(key, img);
     this->page->setBackgroundImage(img);
     this->page->setBackgroundType(PageType{PageTypeFormat::Image});
 }
 
 void LoadHandler::setBgPixmapCloned(size_t pageNr) {
-    if (pageNr >= this->doc->getPageCount()) {
+    // The pages are not yet part of the document while the file is read. The last one is the one being read
+    if (pageNr >= this->pages.size()) {
         logError(FS(_F("Cloned pixmap page background on page {1} references inexistent page {2}") %
-                    this->doc->getPageCount() % pageNr));
+                    (this->pages.size() - 1) % pageNr));
         return;
     }
 
-    auto p = this->doc->getPage(pageNr);
-    if (p) {
-        this->page->setBackgroundImage(p->getBackgroundImage());
-    }
+    this->page->setBackgroundImage(this->pages[pageNr]->getBackgroundImage());
     this->page->setBackgroundType(PageType{PageTypeFormat::Image});
 }
 
