@@ -307,8 +307,17 @@ static int applib_fileDialogOpen(lua_State* L) {
     // discard any extra arguments passed in
     lua_settop(L, 2);
     const char* callback = luaL_checkstring(L, 1);
+    luaL_checktype(L, 2, LUA_TTABLE);
 
     // Get vector of supported formats from Lua stack
+    lua_pushnil(L);
+    while (lua_next(L, 2)) {
+        // Checked before anything is allocated: a Lua error would skip the destructors
+        if (lua_type(L, -1) != LUA_TSTRING) {
+            return luaL_error(L, "The file types must be strings");
+        }
+        lua_pop(L, 1);
+    }
     std::vector<std::string> formats;
     // stack now contains: -1 => table
     lua_pushnil(L);
@@ -497,7 +506,8 @@ GVariant* lua_to_gvariant(lua_State* L, int idx, const GVariantType* typeHint) {
         case 'b':  // Expecting boolean
             return g_variant_new_boolean(lua_toboolean(L, idx));
         case 'i':  // Expecting int32
-            if (!lua_isinteger(L, idx)) {
+            if (!lua_isinteger(L, idx) || lua_tointeger(L, idx) < std::numeric_limits<int32_t>::min() ||
+                lua_tointeger(L, idx) > std::numeric_limits<int32_t>::max()) {
                 luaL_error(L, "Expected: int32, provided: %s", luaTypeName);
             }
             return g_variant_new_int32(lua_tointeger(L, idx));
@@ -603,6 +613,10 @@ static int applib_changeActionState(lua_State* L) {
         return luaL_error(L, "Action \"%s\" is stateless!", actionStr);
     }
     GVariant* state = lua_to_gvariant(L, 2, type);
+    if (state && !ActionDatabase::acceptsValue(action, state)) {
+        g_variant_unref(g_variant_ref_sink(state));
+        return luaL_error(L, "Value out of range for the action \"%s\"", actionStr);
+    }
 
     actionDB->fireChangeActionState(action, state);
     return 0;
@@ -675,6 +689,10 @@ static int applib_activateAction(lua_State* L) {
 
     auto* type = g_action_get_parameter_type(gAction);
     GVariant* state = lua_to_gvariant(L, 2, type);
+    if (state && !ActionDatabase::acceptsValue(action, state)) {
+        g_variant_unref(g_variant_ref_sink(state));
+        return luaL_error(L, "Value out of range for the action \"%s\"", actionStr);
+    }
     if (state) {
         actionDB->fireActivateAction(action, state);
     } else {
@@ -3391,6 +3409,9 @@ static int applib_clearSelection(lua_State* L) {
  */
 static int applib_addToSelection(lua_State* L) {
     Control* control = controlWithWindow(L);
+    lua_settop(L, 1);
+    luaL_checktype(L, 1, LUA_TTABLE);
+
     PageRef page = control->getCurrentPage();
     XournalView* xournal = control->getWindow()->getXournal();
     EditSelection* sel = xournal->getSelection();

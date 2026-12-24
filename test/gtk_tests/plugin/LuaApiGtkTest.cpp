@@ -217,6 +217,61 @@ TEST(LuaApiLoadTest, noCallAtLoadTimeOrInInitUiEndsTheApplication) {
     g_object_unref(app);
 }
 
+TEST_F(LuaApiTest, wrongArgumentsAreErrors) {
+    const std::vector<std::string> calls = {
+            "app.addToSelection()",
+            "app.addToSelection(1)",
+            "app.fileDialogOpen('cb', {true})",
+            "app.fileDialogOpen('cb', {{}})",
+            "app.fileDialogOpen('cb')",
+            "app.changeActionState('tool-pen-size', 999)",
+            "app.changeActionState('tool-pen-size', app.C.ToolSize_none)",
+            "app.changeActionState('tool-eraser-type', 999)",
+            "app.changeActionState('tool-eraser-size', -1)",
+            "app.changeActionState('tool-highlighter-size', 999)",
+            "app.changeActionState('tool-size', 999)",
+            "app.changeActionState('select-tool', 999)",
+            "app.changeActionState('select-tool', app.C.Tool_none)",
+            "app.changeActionState('tool-text-alignment', 99)",
+            "app.activateAction('arrange-selection-order', 999)",
+            "app.changeActionState('zoom', 0/0)",
+            "app.changeActionState('zoom', 1/0)",
+            "app.changeActionState('set-columns-or-rows', 0)",
+            "app.changeActionState('paired-pages-offset', -1)",
+            "app.changeActionState('paired-pages-offset', 1 << 40)",
+    };
+    for (const auto& call: calls) {
+        SCOPED_TRACE(call);
+        auto out = run("report(pcall(function() " + call +
+                       " end))\n app.getToolInfo('pen')\n"
+                       " app.getToolInfo('eraser')\n app.getToolInfo('highlighter')\n app.getToolInfo('active')");
+        ASSERT_EQ(out.size(), 1u);
+        EXPECT_EQ(out[0].rfind("false ", 0), 0u) << out[0];
+    }
+    EXPECT_EQ(elementCount(), 0u);
+}
+
+/// The same states can be set by anyone on the session bus
+TEST_F(LuaApiTest, anActionStateOutOfRangeFromOutsideIsIgnored) {
+    auto* group = G_ACTION_GROUP(control->getGtkWindow());
+    auto* toolHandler = control->getToolHandler();
+    const ToolSize size = toolHandler->getPenSize();
+    const ToolType tool = toolHandler->getToolType();
+    g_action_group_change_action_state(group, "tool-pen-size", g_variant_new_uint64(999));
+    g_action_group_activate_action(group, "tool-eraser-size", g_variant_new_uint64(999));
+    g_action_group_change_action_state(group, "select-tool", g_variant_new_uint64(999));
+    g_action_group_change_action_state(group, "select-tool", g_variant_new_uint64(G_MAXUINT64));
+    g_action_group_change_action_state(group, "zoom", g_variant_new_double(NAN));
+    pump();
+    EXPECT_EQ(toolHandler->getPenSize(), size);
+    EXPECT_LT(toolHandler->getEraserSize(), TOOL_SIZE_NONE);
+    EXPECT_EQ(toolHandler->getToolType(), tool);
+    EXPECT_TRUE(std::isfinite(control->getZoomControl()->getZoom()));
+
+    g_action_group_change_action_state(group, "tool-pen-size", g_variant_new_uint64(TOOL_SIZE_THICK));
+    EXPECT_EQ(toolHandler->getPenSize(), TOOL_SIZE_THICK);
+}
+
 /// What getStrokes returns can be added again, with the pressure of the last point, which has none
 TEST_F(LuaApiTest, strokesWithPressureCanBeAddedAgain) {
     auto out = run("app.addStrokes{ strokes = { { x = {-5, 10, 20}, y = {1, 2, 3}, pressure = {1, 2, -1},"

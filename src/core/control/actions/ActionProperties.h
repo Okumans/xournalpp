@@ -4,6 +4,8 @@
  */
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <type_traits>
 
 #include <control/tools/TextEditor.h>
@@ -305,6 +307,9 @@ template <>
 struct ActionProperties<Action::PAIRED_PAGES_OFFSET> {
     using state_type = int;
     static state_type initialState(Control* ctrl) { return ctrl->getSettings()->getPairsOffset(); }
+    static bool accepts(GVariant* v) {
+        return g_variant_is_of_type(v, G_VARIANT_TYPE_INT32) && g_variant_get_int32(v) >= 0;
+    }
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
         g_simple_action_set_state(ga, p);
         int offset = g_variant_get_int32(p);
@@ -391,6 +396,10 @@ struct ActionProperties<Action::SET_COLUMNS_OR_ROWS> {
     static state_type initialState(Control* ctrl) {
         auto* settings = ctrl->getSettings();
         return settings->isViewFixedRows() ? -settings->getViewRows() : settings->getViewColumns();
+    }
+    static bool accepts(GVariant* v) {
+        return g_variant_is_of_type(v, G_VARIANT_TYPE_INT32) && g_variant_get_int32(v) != 0 &&
+               g_variant_get_int32(v) != G_MININT32;  // negative: rows
     }
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
         g_simple_action_set_state(ga, p);
@@ -480,10 +489,13 @@ template <>
 struct ActionProperties<Action::ZOOM> {
     using state_type = double;
     static state_type initialState(Control* ctrl) { return ctrl->getZoomControl()->getZoom(); }
+    static bool accepts(GVariant* v) {
+        return g_variant_is_of_type(v, G_VARIANT_TYPE_DOUBLE) && std::isfinite(g_variant_get_double(v)) &&
+               g_variant_get_double(v) > 0;
+    }
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
-        g_simple_action_set_state(ga, p);
-        double scale = g_variant_get_double(p);
-        xoj_assert(scale >= DEFAULT_ZOOM_MIN && scale <= DEFAULT_ZOOM_MAX);
+        const double scale = std::clamp<double>(g_variant_get_double(p), DEFAULT_ZOOM_MIN, DEFAULT_ZOOM_MAX);
+        g_simple_action_set_state(ga, makeGVariant(scale));
         auto* zoomctrl = ctrl->getZoomControl();
         Util::execInUiThread([scale, zoomctrl, alive = zoomctrl->getAliveToken()]() {
             if (!alive) {

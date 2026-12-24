@@ -67,6 +67,12 @@ public:
     ActionDatabase(Control* control);
     ~ActionDatabase();
 
+    /**
+     * Whether the action can be given this state or parameter: not every number of the right type is one of an
+     * enumeration, and states can come from plugins and over D-Bus. Other values are ignored.
+     */
+    static bool acceptsValue(Action a, GVariant* value);
+
     /// Whether the action of this (prefixed, detailed) name has ActionProperties::editsText
     static bool isTextEditingAction(std::string_view detailedName);
 
