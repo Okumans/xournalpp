@@ -1002,7 +1002,8 @@ void SaveHandler::removeSupersededSidecars() {
     const fs::path folder = this->target.has_parent_path() ? this->target.parent_path() : fs::path(".");
     const std::u8string prefix = this->target.filename().u8string() + u8".";
 
-    // Is `name` the file "<stem><extension>" or "<stem>_<number><extension>"?
+    // Is `name` the file "<stem><extension>" or "<stem>_<number><extension>"? Only as writeSidecar() names them: the
+    // number starts at 2 and has no leading zero. Other files are someone else's.
     auto isVersionOf = [](std::u8string_view name, const Sidecar& sidecar) {
         const std::u8string stem(sidecar.stem.begin(), sidecar.stem.end());
         const std::u8string extension(sidecar.extension.begin(), sidecar.extension.end());
@@ -1011,7 +1012,7 @@ void SaveHandler::removeSupersededSidecars() {
         }
         const auto number = name.substr(stem.size(), name.size() - stem.size() - extension.size());
         return number.empty() ||
-               (number.size() > 1 && number.front() == u8'_' &&
+               (number.size() > 1 && number.front() == u8'_' && number[1] != u8'0' && number != u8"_1" &&
                 std::all_of(number.begin() + 1, number.end(), [](char8_t c) { return c >= u8'0' && c <= u8'9'; }));
     };
 
