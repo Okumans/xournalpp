@@ -76,11 +76,11 @@ static auto computeBoxes(const InsertionOrder& elts) -> std::pair<Range, Range> 
             [](auto&& e) { return std::make_pair(Range(e.e->getSelectionBounds()), Range(e.e->getSnappedBounds())); });
 }
 
-auto createFromFloatingElement(Control* ctrl, const PageRef& page, Layer* layer, XojPageView* view, ElementPtr eOwn)
-        -> std::unique_ptr<EditSelection> {
+auto createFromFloatingElement(Control* ctrl, const PageRef& page, Layer* layer, XojPageView* view, ElementPtr eOwn,
+                               Element::Index pos) -> std::unique_ptr<EditSelection> {
     auto* e = eOwn.get();  // Order of parameter evaluation is unspecified, eOwn.get() must be evaluated before moving
     InsertionOrder i{1};
-    i[0] = InsertionPosition{std::move(eOwn)};
+    i[0] = InsertionPosition{std::move(eOwn), pos};
     return std::make_unique<EditSelection>(ctrl, std::move(i), page, layer, view, Range(e->getSelectionBounds()),
                                            Range(e->getSnappedBounds()));
 }

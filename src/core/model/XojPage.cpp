@@ -59,15 +59,18 @@ void XojPage::insertLayer(Layer* layer, Layer::Index index) {
     this->currentLayer = index + 1;
 }
 
-void XojPage::removeLayer(Layer* l) {
+Layer* XojPage::removeLayer(Layer* l) {
     if (auto it = std::find(layer.begin(), layer.end(), l); it != layer.end()) {
         this->layer.erase(it);
     }
     this->currentLayer = npos;
     // ensure at least one valid layer exists
     if (layer.empty()) {
-        addLayer(new Layer());
+        auto* replacement = new Layer();
+        addLayer(replacement);
+        return replacement;
     }
+    return nullptr;
 }
 
 void XojPage::setSelectedLayerId(Layer::Index id) { this->currentLayer = id; }

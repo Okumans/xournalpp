@@ -66,7 +66,8 @@ class EditSelection;
 struct KeyEvent;
 
 namespace SelectionFactory {
-auto createFromFloatingElement(Control* ctrl, const PageRef& page, Layer* layer, XojPageView* view, ElementPtr e)
+auto createFromFloatingElement(Control* ctrl, const PageRef& page, Layer* layer, XojPageView* view, ElementPtr e,
+                               Element::Index pos = std::numeric_limits<Element::Index>::max())
         -> std::unique_ptr<EditSelection>;
 auto createFromFloatingElements(Control* ctrl, const PageRef& page, Layer* layer, XojPageView* view,
                                 InsertionOrder elts)  //

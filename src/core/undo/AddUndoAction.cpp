@@ -13,12 +13,13 @@
 #include "undo/UndoAction.h"  // for UndoAction
 #include "util/i18n.h"        // for _
 
-AddUndoAction::AddUndoAction(const PageRef& page, bool eraser): UndoAction("AddUndoAction") {
+AddUndoAction::AddUndoAction(const PageRef& page, Layer* layer, bool eraser):
+        UndoAction("AddUndoAction"), layer(layer) {
     this->page = page;
     this->eraser = eraser;
 }
 
-void AddUndoAction::addElement(Layer* layer, Element* e, Element::Index pos) { elements.emplace(layer, e, pos); }
+void AddUndoAction::addElement(Element* e) { elements.emplace_back(e); }
 
 auto AddUndoAction::redo(Control* control) -> bool {
     if (elements.empty()) {
@@ -31,12 +32,10 @@ auto AddUndoAction::redo(Control* control) -> bool {
     Document* doc = control->getDocument();
     {
         std::unique_lock<Document> lock(*doc);
-        for (const auto& elem: elements) {
-            elem.layer->insertElement(std::move(elem.elementOwn), elem.pos);
-        }
+        this->layer->insertElements(std::move(this->removed));
     }
     for (const auto& elem: elements) {
-        this->page->fireElementChanged(elem.element);
+        this->page->fireElementChanged(elem.e);
     }
 
     this->undone = true;
@@ -54,12 +53,11 @@ auto AddUndoAction::undo(Control* control) -> bool {
     Document* doc = control->getDocument();
     {
         std::unique_lock<Document> lock(*doc);
-        for (const auto& elem: elements) {
-            elem.elementOwn = elem.layer->removeElement(elem.element).e;
-        }
+        this->removed = this->layer->removeElementsAt(this->elements);
+        this->elements = refInsertionOrder(this->removed);
     }
     for (const auto& elem: elements) {
-        this->page->fireElementChanged(elem.element);
+        this->page->fireElementChanged(elem.e);
     }
     this->undone = false;
 
@@ -75,10 +73,10 @@ auto AddUndoAction::getText() -> std::string {
         text = _("Paste");
 
         if (!elements.empty()) {
-            ElementType type = elements.begin()->element->getType();
+            ElementType type = elements.front().e->getType();
 
             for (auto elemIter = ++elements.begin(); elemIter != elements.end(); ++elemIter) {
-                if (type != elemIter->element->getType()) {
+                if (type != elemIter->e->getType()) {
                     text += " ";
                     text += _("elements");
                     return text;

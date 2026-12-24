@@ -109,6 +109,9 @@ private:
      */
     void adoptElements(Side side);
 
+    /// Puts the adopted elements back on the layer, each at the depth it had. The document must be locked
+    void returnElements();
+
     /**
      * @brief Get the bounding range of the collection of elements we have adopted
      * @return The returned range may be empty if no elements have been adopted

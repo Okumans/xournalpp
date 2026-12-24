@@ -14,9 +14,10 @@
 #include "util/i18n.h"        // for _
 
 MoveUndoAction::MoveUndoAction(Layer* sourceLayer, const PageRef& sourcePage, std::vector<Element*> selected, double mx,
-                               double my, Layer* targetLayer, PageRef targetPage):
+                               double my, Layer* targetLayer, PageRef targetPage, InsertionOrderRef places):
         UndoAction("MoveUndoAction"),
         elements(std::move(selected)),
+        places(std::move(places)),
         sourceLayer(sourceLayer),
         text(_("Move")),
         dx(mx),
@@ -28,6 +29,11 @@ MoveUndoAction::MoveUndoAction(Layer* sourceLayer, const PageRef& sourcePage, st
         this->targetLayer = targetLayer;
     } else if (this->sourceLayer != targetLayer) {
         this->targetLayer = targetLayer;
+    }
+    if (this->places.empty()) {
+        for (const Element* e: this->elements) {
+            this->places.emplace_back(e);  // no known position: on top
+        }
     }
 }
 
@@ -46,7 +52,7 @@ auto MoveUndoAction::undo(Control* control) -> bool {
     {
         std::unique_lock<Document> lock(*doc);
         if (this->sourceLayer != this->targetLayer && this->targetLayer != nullptr) {
-            switchLayer(&this->elements, this->targetLayer, this->sourceLayer);
+            this->places = this->targetLayer->moveElementsTo(*this->sourceLayer, this->places);
         }
 
         move();
@@ -62,7 +68,7 @@ auto MoveUndoAction::redo(Control* control) -> bool {
     {
         std::unique_lock<Document> lock(*doc);
         if (this->sourceLayer != this->targetLayer && this->targetLayer != nullptr) {
-            switchLayer(&this->elements, this->sourceLayer, this->targetLayer);
+            this->places = this->sourceLayer->moveElementsTo(*this->targetLayer, this->places);
         }
 
         move();
@@ -71,12 +77,6 @@ auto MoveUndoAction::redo(Control* control) -> bool {
     this->undone = false;
 
     return true;
-}
-
-void MoveUndoAction::switchLayer(std::vector<Element*>* entries, Layer* oldLayer, Layer* newLayer) {
-    for (Element* e: this->elements) {
-        newLayer->addElement(oldLayer->removeElement(e).e);
-    }
 }
 
 void MoveUndoAction::repaint() {

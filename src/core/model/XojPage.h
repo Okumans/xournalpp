@@ -41,7 +41,8 @@ public:
 protected:
     void addLayer(Layer* layer);
     void insertLayer(Layer* layer, Layer::Index index);
-    void removeLayer(Layer* layer);
+    /// Returns the empty layer which took its place if it was the only one, else nullptr
+    Layer* removeLayer(Layer* layer);
     void setLayerVisible(Layer::Index layerId, bool visible);
 
 public:

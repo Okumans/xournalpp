@@ -1,7 +1,9 @@
 #include "Layer.h"
 
+#include <algorithm>  // for stable_sort, remove
 #include <cstddef>
 #include <memory>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -103,7 +105,7 @@ auto Layer::removeElementsAt(InsertionOrderRef const& elts) -> InsertionOrder {
     for (auto&& [e, p]: elts) {
         xoj_assert(e);
         auto pos = p;
-        if (pos < 0 || pos > endIndex || elements[static_cast<size_t>(pos)].get() != e) {
+        if (pos < 0 || pos >= endIndex || elements[static_cast<size_t>(pos)].get() != e) {
             pos = indexOf(e);
             if (pos == Element::InvalidIndex) {
                 g_warning("Could not remove element from layer, it's not on the layer!");
@@ -115,6 +117,41 @@ auto Layer::removeElementsAt(InsertionOrderRef const& elts) -> InsertionOrder {
     }
     this->elements.erase(std::remove(this->elements.begin(), this->elements.end(), nullptr), this->elements.end());
     return res;
+}
+
+void Layer::insertElements(InsertionOrder elts) {
+    std::stable_sort(elts.begin(), elts.end());
+    for (auto&& [e, pos]: elts) {
+        insertElement(std::move(e), pos);
+    }
+}
+
+auto Layer::replaceElement(const Element* old, ElementPtr replacement) -> ElementPtr {
+    auto [removed, pos] = removeElement(old);
+    if (removed) {
+        insertElement(std::move(replacement), pos);
+    } else {
+        addElement(std::move(replacement));
+    }
+    return std::move(removed);
+}
+
+auto Layer::moveElementsTo(Layer& target, const InsertionOrderRef& places) -> InsertionOrderRef {
+    std::unordered_map<const Element*, Element::Index> destinations;
+    InsertionOrderRef wanted;
+    wanted.reserve(places.size());
+    for (const auto& [e, pos]: places) {
+        destinations.emplace(e, pos);
+        wanted.emplace_back(e);  // Where it is on this layer is looked up
+    }
+
+    InsertionOrder moved = removeElementsAt(wanted);
+    InsertionOrderRef origins = refInsertionOrder(moved);
+    for (auto& [e, pos]: moved) {
+        pos = destinations.at(e.get());
+    }
+    target.insertElements(std::move(moved));
+    return origins;
 }
 
 auto Layer::clearNoFree() -> std::vector<ElementPtr> { return std::move(this->elements); }

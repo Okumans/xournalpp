@@ -138,6 +138,7 @@ private:
     friend class AbstractLatexDialog;
     friend class ExtEdLatexDialog;
     friend class IntEdLatexDialog;
+    friend struct LatexControllerTestPeer;
 
     /**
      * Tex binary full path
