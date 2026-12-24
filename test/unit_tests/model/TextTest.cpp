@@ -1,5 +1,6 @@
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -342,4 +343,107 @@ TEST(Text, decorationsProducePangoAttributesForRenderingAndExport) {
     ASSERT_NE(rise, nullptr);
     EXPECT_EQ(reinterpret_cast<PangoAttrInt*>(rise)->value, static_cast<int>(-24 * 0.2 * PANGO_SCALE));
     pango_attr_iterator_destroy(iter);
+}
+
+namespace {
+constexpr Color YELLOW{0x80ffe066U};
+constexpr Color GREEN{0x808ce99aU};
+}  // namespace
+
+TEST(Text, highlightFollowsTheRulesOfTheOtherStyles) {
+    Text text;
+    text.setText("abcdefgh");
+    EXPECT_FALSE(text.getHighlightAtByteOffset(0));
+
+    // Touching ranges of one color are one run, another color cuts into it
+    text.setHighlightRange(0, 3, YELLOW);
+    text.setHighlightRange(3, 8, YELLOW);
+    ASSERT_EQ(text.getStyleRuns().size(), 1U);
+    EXPECT_EQ(text.getStyleRuns()[0].end, 8U);
+    text.setHighlightRange(2, 4, GREEN);
+    ASSERT_EQ(text.getStyleRuns().size(), 3U);
+    EXPECT_EQ(text.getHighlightAtByteOffset(1), YELLOW);
+    EXPECT_EQ(text.getHighlightAtByteOffset(2), GREEN);
+    EXPECT_EQ(text.getHighlightAtByteOffset(4), YELLOW);
+    EXPECT_EQ(text.getHighlightAtByteOffset(8), YELLOW);  // At the end: of the last character, like the color
+
+    // It is independent of the other styles and survives a change of the base style
+    text.setBold(0, 4, true);
+    text.setColorRange(1, 2, Color{0xffff0000U});
+    text.setColor(Color{0xff123456U});
+    text.setFont(XojFont("Serif", 20));
+    EXPECT_EQ(text.getHighlightAtByteOffset(1), YELLOW);
+    EXPECT_EQ(text.getHighlightAtByteOffset(3), GREEN);
+    EXPECT_TRUE(Text::isBold(text.getFontAtByteOffset(3)));
+
+    // Removing it leaves the rest
+    text.setHighlightRange(0, 8, std::nullopt);
+    for (size_t i = 0; i < 8; ++i) {
+        EXPECT_FALSE(text.getHighlightAtByteOffset(i)) << i;
+    }
+    EXPECT_TRUE(Text::isBold(text.getFontAtByteOffset(3)));
+    EXPECT_EQ(text.getColorAtByteOffset(1), Color{0xffff0000U});
+}
+
+TEST(Text, aFullyTransparentHighlightIsNone) {
+    Text text;
+    text.setText("ab");
+    text.setHighlightRange(0, 2, YELLOW);
+    text.setHighlightRange(0, 2, Color{0x00ffe066U});
+    EXPECT_TRUE(text.getStyleRuns().empty());
+}
+
+TEST(Text, highlightSurvivesCloneStreamAndStyles) {
+    Text original;
+    original.setText("a\u00e9b\u4f60cdef");
+    original.setBold(0, 4, true);
+    original.setAttribute(1, 7, Text::UNDERLINE, true);
+    original.setColorRange(3, 8, Color{0xff123456U});
+    original.setHighlightRange(1, 7, YELLOW);
+    original.setHighlightRange(8, 10, GREEN);
+
+    Text restored;
+    restored.setText(original.getText());
+    ASSERT_TRUE(restored.deserializeStyleRuns(original.serializeStyleRuns()));
+    EXPECT_EQ(original.getStyleRuns(), restored.getStyleRuns());
+    EXPECT_EQ(original.getStyleRuns(), deserializeText(serializeText(original))->getStyleRuns());
+    EXPECT_EQ(original.getStyleRuns(), original.cloneText()->getStyleRuns());
+}
+
+// The literal format: files without a highlight must not change, and what older versions read must stay as it is
+TEST(Text, highlightIsWrittenInRecordsOfItsOwn) {
+    Text text;
+    text.setText("abcdefgh");
+    text.setFont(XojFont("Sans", 12));
+    text.setAttribute(0, 4, Text::UNDERLINE, true);
+    text.setColorRange(4, 6, Color{0xffff0000U});
+    const std::string before = "0-4:U2Fucw==:12:-:1;4-6:U2Fucw==:12:4294901760";
+    EXPECT_EQ(text.serializeStyleRuns(), before);
+
+    // Over runs of different styles: still one record
+    text.setHighlightRange(0, 8, YELLOW);
+    EXPECT_EQ(text.serializeStyleRuns(), before + ";h0-8:2164252774");
+    text.setHighlightRange(0, 8, std::nullopt);
+    EXPECT_EQ(text.serializeStyleRuns(), before);
+
+    Text only;
+    only.setText("abcdefgh");
+    only.setHighlightRange(2, 3, YELLOW);
+    EXPECT_EQ(only.serializeStyleRuns(), "h2-3:2164252774");
+}
+
+TEST(Text, damagedHighlightRecordsAreSkippedAlone) {
+    for (const char* bad:
+         {"h", "h0", "h0-2", "h0-2:", "h0-2:x", "h0-2:-", "h2-0:2164252774", "h2-2:2164252774", "h0-9:2164252774",
+          "h0-2:4294967296", "h0-2:2164252774:1", "h-2:2164252774", "h0-:2164252774", "h0:2-2164252774",
+          "h0-2:16769126", "h1-3:2164252774", "x0-2:2164252774", "h0-99999999999999999999999:1"}) {
+        SCOPED_TRACE(bad);
+        Text text;
+        text.setText("ab\u00e9d");
+        EXPECT_FALSE(text.deserializeStyleRuns(std::string("0-2:U2Fucw==:12:-:1;") + bad + ";h4-5:2164252774"));
+        ASSERT_EQ(text.getStyleRuns().size(), 2U);
+        EXPECT_EQ(text.getAttributesAtByteOffset(0), Text::UNDERLINE);
+        EXPECT_FALSE(text.getHighlightAtByteOffset(0));
+        EXPECT_EQ(text.getHighlightAtByteOffset(4), YELLOW);
+    }
 }

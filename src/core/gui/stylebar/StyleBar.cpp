@@ -1,6 +1,6 @@
 #include "StyleBar.h"
 
-#include <algorithm>  // for find, max, clamp
+#include <algorithm>  // for equal, find, max, clamp
 #include <cmath>      // for abs, lround, round
 #include <cstdint>    // for uint8_t, uint32_t
 #include <iterator>   // for size
@@ -20,6 +20,7 @@
 #include "gui/toolbarMenubar/SizeOrFontItem.h"      // for FONT_SIZE_STEPS
 #include "gui/toolbarMenubar/icon/ColorIcon.h"      // for newGtkImage
 #include "gui/toolbarMenubar/model/ColorPalette.h"  // for Palette
+#include "model/HighlightPresets.h"                 // for presets, TEXT_ALPHA
 #include "model/LineStyle.h"                        // for LineStyle
 #include "model/StrokeStyle.h"                      // for parseStyle
 #include "util/Color.h"                             // for Color, Colors, Util::rgb_to_GdkRGBA, Util::GdkRGBA_to_rgb
@@ -204,16 +205,16 @@ struct StyleBar::Slider {
 };
 
 struct StyleBar::SwatchGrid {
-    struct Entry {
+    struct Entry: Swatch {
         GtkWidget* button;
-        Color color;
-        std::string name;
     };
 
     StyleBar* bar = nullptr;
     GtkGrid* grid = nullptr;
     std::function<std::optional<Color>(const StyleBarState&)> current;
     std::function<void(Color)> picked;
+    std::function<std::vector<Swatch>()> colors;
+    int columns = SWATCH_COLUMNS;
     std::vector<Entry> swatches;
 
     void mark(const StyleBarState& st) {
@@ -225,13 +226,10 @@ struct StyleBar::SwatchGrid {
 
     /// The swatch buttons carry their colour; their one handler points at the grid, which lives as long as the bar
     void rebuild() {
-        const Palette& p = bar->palette();
-        bool unchanged = swatches.size() == p.size();
-        for (size_t i = 0; unchanged && i < p.size(); ++i) {
-            const Color color = opaque(p.getColorAt(i).getColor());
-            const std::string& name = p.getColorAt(i).getName();
-            unchanged = swatches[i].color == color && swatches[i].name == name;
-        }
+        const std::vector<Swatch> wanted = colors();
+        const bool unchanged =
+                std::equal(swatches.begin(), swatches.end(), wanted.begin(), wanted.end(),
+                           [](const Swatch& a, const Swatch& b) { return a.color == b.color && a.name == b.name; });
         if (unchanged) {
             mark(bar->last);
             return;
@@ -240,9 +238,8 @@ struct StyleBar::SwatchGrid {
             gtk_grid_remove(grid, sw.button);
         }
         swatches.clear();
-        for (size_t i = 0; i < p.size(); ++i) {
-            const Color color = opaque(p.getColorAt(i).getColor());
-            const std::string& name = p.getColorAt(i).getName();
+        int position = 0;
+        for (const auto& [color, name]: wanted) {
             GtkWidget* b = gtk_button_new();
             gtk_widget_add_css_class(b, "flat");
             gtk_widget_add_css_class(b, "style-bar-swatch");
@@ -250,9 +247,8 @@ struct StyleBar::SwatchGrid {
             gtk_button_set_child(GTK_BUTTON(b), ColorIcon::newGtkImage(color, SWATCH_SIZE));
             gtk_widget_set_tooltip_text(b, name.c_str());
             xoj::util::gtk::setAccessibleLabel(b, name.c_str());
-            const int col = static_cast<int>(i % SWATCH_COLUMNS);
-            const int row = static_cast<int>(i / SWATCH_COLUMNS);
-            gtk_grid_attach(grid, b, col, row, 1, 1);
+            gtk_grid_attach(grid, b, position % columns, position / columns, 1, 1);
+            ++position;
             g_object_set_data(G_OBJECT(b), "xoj-swatch-color", GUINT_TO_POINTER(static_cast<uint32_t>(color)));
             g_signal_connect(b, "clicked", G_CALLBACK(+[](GtkWidget* button, gpointer d) {
                                  auto* g = static_cast<SwatchGrid*>(d);
@@ -262,7 +258,7 @@ struct StyleBar::SwatchGrid {
                                  }
                              }),
                              this);
-            swatches.push_back({b, color, name});
+            swatches.push_back({{color, name}, b});
         }
         mark(bar->last);
     }
@@ -477,18 +473,51 @@ auto StyleBar::buildOpacitySection(const char* tooltip, std::function<void(doubl
 }
 
 auto StyleBar::newSwatchGrid(std::function<std::optional<Color>(const StyleBarState&)> current,
-                             std::function<void(Color)> picked) -> SwatchGrid* {
+                             std::function<void(Color)> picked, std::function<std::vector<Swatch>()> colors,
+                             int columns) -> SwatchGrid* {
     auto& g = swatchGrids.emplace_back(std::make_unique<SwatchGrid>());
     g->bar = this;
     g->grid = GTK_GRID(gtk_grid_new());
     gtk_grid_set_row_spacing(g->grid, 6);
     gtk_grid_set_column_spacing(g->grid, 6);
-    // Keep the symmetrical 5-column palette grid centred inside the popover
+    // Keep the symmetrical grid centred inside the popover
     gtk_widget_set_halign(GTK_WIDGET(g->grid), GTK_ALIGN_CENTER);
     g->current = std::move(current);
     g->picked = std::move(picked);
+    g->colors = std::move(colors);
+    g->columns = columns;
     syncers.emplace_back([grid = g.get()](const StyleBarState& st) { grid->mark(st); });
     return g.get();
+}
+
+auto StyleBar::newPaletteGrid(std::function<std::optional<Color>(const StyleBarState&)> current,
+                              std::function<void(Color)> picked) -> SwatchGrid* {
+    return newSwatchGrid(
+            std::move(current), std::move(picked),
+            [this]() {
+                const Palette& p = palette();
+                std::vector<Swatch> colors;
+                for (size_t i = 0; i < p.size(); ++i) {
+                    colors.push_back({opaque(p.getColorAt(i).getColor()), p.getColorAt(i).getName()});
+                }
+                return colors;
+            },
+            SWATCH_COLUMNS);
+}
+
+GtkWidget* StyleBar::newActionButton(const char* name, GtkWidget* icon, const char* text, const char* tooltip) {
+    GtkWidget* button = gtk_button_new();
+    gtk_widget_set_name(button, name);
+    gtk_widget_add_css_class(button, "style-bar-action-btn");
+    gtk_widget_set_focus_on_click(button, false);
+    GtkWidget* content = hbox(6);
+    gtk_widget_set_halign(content, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(content), icon);
+    gtk_box_append(GTK_BOX(content), gtk_label_new(text));
+    gtk_button_set_child(GTK_BUTTON(button), content);
+    gtk_widget_set_tooltip_text(button, tooltip);
+    xoj::util::gtk::setAccessibleLabel(button, tooltip);
+    return button;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -642,6 +671,11 @@ GtkWidget* StyleBar::buildMenu() {
         } else if (group == StyleGroup::Stroke) {
             syncers.emplace_back([title](const StyleBarState& st) {
                 gtk_label_set_text(GTK_LABEL(title), st.colorOnlyLabel ? _("Color") : _("Stroke"));
+            });
+        } else if (group == StyleGroup::TextColor) {
+            // With the highlight next to it, it is not the text color alone
+            syncers.emplace_back([title](const StyleBarState& st) {
+                gtk_label_set_text(GTK_LABEL(title), st.showTextHighlight ? _("Color") : _("Text color"));
             });
         }
         // Shown by updateMenuRows() while the group applies but does not fit in the row
@@ -829,7 +863,7 @@ GtkWidget* StyleBar::newColorButton(const char* tooltip,
                                     std::function<std::optional<Color>(const StyleBarState&)> current,
                                     std::function<StyleEdit(Color)> edit) {
     GtkWidget* content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
-    SwatchGrid* grid = newSwatchGrid(current, nullptr);
+    SwatchGrid* grid = newPaletteGrid(current, nullptr);
     gtk_box_append(GTK_BOX(content), GTK_WIDGET(grid->grid));
 
     GtkWidget* sep = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
@@ -941,7 +975,7 @@ GtkWidget* StyleBar::buildFill() {
 
     // ---- ShapeColor panel
     GtkWidget* shapePanel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
-    SwatchGrid* grid = newSwatchGrid(
+    SwatchGrid* grid = newPaletteGrid(
             [](const StyleBarState& st) -> std::optional<Color> {
                 return st.fill && *st.fill ? std::optional<Color>(**st.fill) : std::nullopt;
             },
@@ -951,30 +985,11 @@ GtkWidget* StyleBar::buildFill() {
     GtkWidget* actionRow = hbox(6);
     gtk_box_set_homogeneous(GTK_BOX(actionRow), true);
 
-    GtkWidget* none = gtk_button_new();
-    gtk_widget_set_name(none, "styleBarNoFill");
-    gtk_widget_add_css_class(none, "style-bar-action-btn");
-    gtk_widget_set_focus_on_click(none, false);
-    GtkWidget* noneContent = hbox(6);
-    gtk_widget_set_halign(noneContent, GTK_ALIGN_CENTER);
-    gtk_box_append(GTK_BOX(noneContent), preview::newNoFill(16));
-    gtk_box_append(GTK_BOX(noneContent), gtk_label_new(_("No Fill")));
-    gtk_button_set_child(GTK_BUTTON(none), noneContent);
-    gtk_widget_set_tooltip_text(none, _("No fill"));
-    xoj::util::gtk::setAccessibleLabel(none, _("No fill"));
+    GtkWidget* none = newActionButton("styleBarNoFill", preview::newNoFill(16), _("No Fill"), _("No fill"));
     gtk_box_append(GTK_BOX(actionRow), none);
 
-    GtkWidget* fillCustom = gtk_button_new();
-    gtk_widget_set_name(fillCustom, "styleBarFillCustom");
-    gtk_widget_add_css_class(fillCustom, "style-bar-action-btn");
-    gtk_widget_set_focus_on_click(fillCustom, false);
-    GtkWidget* fillCustomContent = hbox(6);
-    gtk_widget_set_halign(fillCustomContent, GTK_ALIGN_CENTER);
-    gtk_box_append(GTK_BOX(fillCustomContent), gtk_image_new_from_icon_name("color-select-symbolic"));
-    gtk_box_append(GTK_BOX(fillCustomContent), gtk_label_new(_("Custom…")));
-    gtk_button_set_child(GTK_BUTTON(fillCustom), fillCustomContent);
-    gtk_widget_set_tooltip_text(fillCustom, _("Pick any fill colour"));
-    xoj::util::gtk::setAccessibleLabel(fillCustom, _("Pick any fill colour"));
+    GtkWidget* fillCustom = newActionButton("styleBarFillCustom", gtk_image_new_from_icon_name("color-select-symbolic"),
+                                            _("Custom…"), _("Pick any fill colour"));
     gtk_box_append(GTK_BOX(actionRow), fillCustom);
     gtk_box_append(GTK_BOX(shapePanel), actionRow);
 
@@ -1645,7 +1660,100 @@ GtkWidget* StyleBar::buildTextColor() {
             [](Color c) { return StyleEdit{.textColor = c}; });
     gtk_widget_set_name(colorButton, "styleBarTextColor");
     gtk_box_append(GTK_BOX(group), colorButton);
+
+    GtkWidget* highlight = newHighlightControl();
+    gtk_box_append(GTK_BOX(group), highlight);
+    syncers.emplace_back(
+            [highlight](const StyleBarState& st) { gtk_widget_set_visible(highlight, st.showTextHighlight); });
     return group;
+}
+
+GtkWidget* StyleBar::newHighlightControl() {
+    const auto edit = [](std::optional<Color> c) {
+        // Fully transparent is no highlight, and never the colour used last
+        return StyleEdit{.textHighlight = c && c->alpha != 0 ? c : std::nullopt};
+    };
+    const auto currentColor = [](const StyleBarState& st) { return st.textHighlight.value_or(std::nullopt); };
+
+    GtkWidget* tray = hbox(2);
+    gtk_widget_add_css_class(tray, "style-bar-segmented");
+
+    // ---- On/off, in the colour of the text or, without a highlight, the one used last
+    GtkWidget* toggle = gtk_toggle_button_new();
+    gtk_widget_set_name(toggle, "styleBarHighlight");
+    const auto shortcut = TextEditor::shortcut(TextEditor::Command::HIGHLIGHT);
+    const std::string tooltip = std::string(shortcut.description) + " (" + shortcut.keys + ")";
+    gtk_widget_set_tooltip_text(toggle, tooltip.c_str());
+    xoj::util::gtk::setAccessibleLabel(toggle, tooltip.c_str());
+    gtk_widget_set_focus_on_click(toggle, false);
+    GtkStack* value = newValueStack();
+    gtk_button_set_child(GTK_BUTTON(toggle), GTK_WIDGET(value));
+    gtk_box_append(GTK_BOX(tray), toggle);
+    onToggled(toggle, [this, edit](bool active) {
+        apply(edit(active ? std::optional(last.lastTextHighlight) : std::nullopt));
+    });
+
+    // ---- The colours
+    GtkWidget* content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    const auto presetColors = []() {
+        std::vector<Swatch> colors;
+        for (const auto& preset: xoj::highlight::presets()) {
+            colors.push_back({preset.color, _(preset.label)});
+        }
+        return colors;
+    };
+    SwatchGrid* grid = newSwatchGrid(currentColor, nullptr, presetColors,
+                                     static_cast<int>(xoj::highlight::presets().size()));  // one row
+    gtk_box_append(GTK_BOX(content), GTK_WIDGET(grid->grid));
+    GtkWidget* actionRow = hbox(6);
+    gtk_box_set_homogeneous(GTK_BOX(actionRow), true);
+    GtkWidget* none =
+            newActionButton("styleBarNoHighlight", preview::newNoFill(16), C_("highlight", "None"), _("No highlight"));
+    gtk_box_append(GTK_BOX(actionRow), none);
+    GtkWidget* custom =
+            newActionButton("styleBarHighlightCustom", gtk_image_new_from_icon_name("color-select-symbolic"),
+                            _("Custom…"), _("Pick any highlight color"));
+    gtk_box_append(GTK_BOX(actionRow), custom);
+    gtk_box_append(GTK_BOX(content), actionRow);
+
+    GtkWidget* popover = nullptr;
+    GtkWidget* arrow = newMenuButton(content, _("Highlight colors"), &popover);
+    gtk_widget_set_name(arrow, "styleBarHighlightColors");
+    gtk_box_append(GTK_BOX(tray), arrow);
+
+    grid->picked = [this, popover, edit](Color c) {
+        gtk_popover_popdown(GTK_POPOVER(popover));
+        c.alpha = xoj::highlight::TEXT_ALPHA;
+        apply(edit(c));
+    };
+    grid->rebuild();
+    onClicked(none, [this, popover, edit]() {
+        gtk_popover_popdown(GTK_POPOVER(popover));
+        apply(edit(std::nullopt));
+    });
+    onClicked(custom, [this, popover, arrow, edit, currentColor]() {
+        gtk_popover_popdown(GTK_POPOVER(popover));
+        chooseCustomColor(arrow, currentColor(last).value_or(last.lastTextHighlight), edit, true);
+    });
+
+    auto shownColor = std::make_shared<std::optional<Color>>();
+    syncers.emplace_back([toggle, value, none, shownColor, currentColor](const StyleBarState& st) {
+        const std::optional<Color> current = currentColor(st);
+        const Color c = opaque(current.value_or(st.lastTextHighlight));
+        if (*shownColor != c) {
+            *shownColor = c;
+            if (GtkWidget* old = gtk_stack_get_child_by_name(value, "chip")) {
+                gtk_stack_remove(value, old);
+            }
+            gtk_stack_add_named(value, preview::newHighlight(c), "chip");
+        }
+        gtk_stack_set_visible_child_name(value, st.textHighlight ? "chip" : "mixed");
+        setSelectedClass(none, st.textHighlight && !current);
+        if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(toggle)) != current.has_value()) {
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(toggle), current.has_value());
+        }
+    });
+    return tray;
 }
 
 GtkWidget* StyleBar::buildTextAlign() {
@@ -1762,11 +1870,11 @@ GtkWidget* StyleBar::buildOrder() {
 // ---------------------------------------------------------------------------------------------------------------------
 
 void StyleBar::chooseCustomColor(GtkWidget* parent, std::optional<Color> initialColor,
-                                 std::function<StyleEdit(Color)> edit) {
+                                 std::function<StyleEdit(Color)> edit, bool withAlpha) {
     xoj::util::GObjectSPtr<GtkColorDialog> dlg(gtk_color_dialog_new(), xoj::util::adopt);
     gtk_color_dialog_set_title(dlg.get(), _("Select color"));
     gtk_color_dialog_set_modal(dlg.get(), true);
-    gtk_color_dialog_set_with_alpha(dlg.get(), false);
+    gtk_color_dialog_set_with_alpha(dlg.get(), withAlpha);
 
     struct DialogState {
         xoj::util::AliveToken alive;
@@ -1774,12 +1882,14 @@ void StyleBar::chooseCustomColor(GtkWidget* parent, std::optional<Color> initial
         ContextKind kind;
         size_t targetKey;
         std::function<StyleEdit(Color)> edit;
+        bool withAlpha;
     };
 
     g_cancellable_cancel(colorDialogCancellable.get());
     colorDialogCancellable.reset(g_cancellable_new(), xoj::util::adopt);
 
-    GdkRGBA initial = Util::rgb_to_GdkRGBA(initialColor.value_or(Colors::black));
+    const Color start = initialColor.value_or(Colors::black);
+    GdkRGBA initial = withAlpha ? Util::argb_to_GdkRGBA(start) : Util::rgb_to_GdkRGBA(start);
     GtkRoot* root = gtk_widget_get_root(parent);
     gtk_color_dialog_choose_rgba(
             dlg.get(), GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : nullptr, &initial, colorDialogCancellable.get(),
@@ -1791,7 +1901,7 @@ void StyleBar::chooseCustomColor(GtkWidget* parent, std::optional<Color> initial
                 if (!chosen) {
                     return;
                 }
-                const Color c = Util::GdkRGBA_to_rgb(*chosen);
+                const Color c = st->withAlpha ? Util::GdkRGBA_to_argb(*chosen) : Util::GdkRGBA_to_rgb(*chosen);
                 gdk_rgba_free(chosen);
                 if (!st->alive) {
                     return;
@@ -1802,7 +1912,7 @@ void StyleBar::chooseCustomColor(GtkWidget* parent, std::optional<Color> initial
                     self->apply(st->edit(c));
                 }
             },
-            new DialogState{alive.token(), this, last.kind, last.targetKey, std::move(edit)});
+            new DialogState{alive.token(), this, last.kind, last.targetKey, std::move(edit), withAlpha});
 }
 
 void StyleBar::chooseFontFamily(GtkWidget* parent, std::optional<std::string> initialFamily) {

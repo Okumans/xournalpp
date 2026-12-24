@@ -6,6 +6,8 @@
 #include <cstddef>  // for size_t
 #include <memory>
 #include <string>   // for string
+#include <tuple>    // for tuple_size
+#include <type_traits>  // for decay_t
 #include <utility>  // for move
 #include <vector>   // for vector
 
@@ -22,6 +24,7 @@
 #include "gui/XournalView.h"        // for XournalView
 #include "gui/toolbarMenubar/icon/ColorIcon.h"  // for newGtkImage
 #include "model/Document.h"         // for Document
+#include "model/HighlightPresets.h"  // for presets
 #include "model/Layer.h"            // for Layer
 #include "model/PageRef.h"          // for PageRef
 #include "model/Point.h"            // for Point
@@ -44,21 +47,10 @@ namespace {
 
 constexpr double PDF_HIGHLIGHT_MATCH_TOLERANCE = 1.0;
 
-/// The one source of the preset colors: the buttons in main.ui are filled from here
-struct HighlightPreset {
-    const char* widget;
-    const char* label;
-    Color color;
-};
-
-constexpr std::array<HighlightPreset, 6> HIGHLIGHT_PRESETS{{
-        {"pdfTbPresetYellow", N_("Yellow highlight"), Color(255, 224, 102)},
-        {"pdfTbPresetGreen", N_("Green highlight"), Color(140, 233, 154)},
-        {"pdfTbPresetBlue", N_("Blue highlight"), Color(116, 192, 252)},
-        {"pdfTbPresetPink", N_("Pink highlight"), Color(250, 162, 193)},
-        {"pdfTbPresetOrange", N_("Orange highlight"), Color(255, 192, 120)},
-        {"pdfTbPresetPurple", N_("Purple highlight"), Color(208, 191, 255)},
-}};
+/// The buttons in main.ui, in the order of xoj::highlight::presets()
+constexpr std::array PRESET_BUTTONS{"pdfTbPresetYellow", "pdfTbPresetGreen",  "pdfTbPresetBlue",
+                                    "pdfTbPresetPink",   "pdfTbPresetOrange", "pdfTbPresetPurple"};
+static_assert(PRESET_BUTTONS.size() == std::tuple_size_v<std::decay_t<decltype(xoj::highlight::presets())>>);
 
 /// Icon sizes of the palette strip (ColorToolItem, ColorSelectorToolItem)
 constexpr int SWATCH_SIZE = 18;
@@ -127,9 +119,9 @@ PdfFloatingToolbox::PdfFloatingToolbox(MainWindow* theMainWindow, GtkOverlay* ov
         auto* widget = theMainWindow->get(name);
         xoj::util::gtk::setAccessibleLabel(widget, gtk_widget_get_tooltip_text(widget));
     }
-    for (size_t i = 0; i < HIGHLIGHT_PRESETS.size(); ++i) {
-        const auto& preset = HIGHLIGHT_PRESETS[i];
-        auto* button = theMainWindow->get(preset.widget);
+    for (size_t i = 0; i < PRESET_BUTTONS.size(); ++i) {
+        const auto& preset = xoj::highlight::presets()[i];
+        auto* button = theMainWindow->get(PRESET_BUTTONS[i]);
         gtk_button_set_child(GTK_BUTTON(button), ColorIcon::newGtkImage(preset.color, SWATCH_SIZE));
         gtk_widget_set_tooltip_text(button, _(preset.label));
         xoj::util::gtk::setAccessibleLabel(button, _(preset.label));
@@ -192,16 +184,16 @@ void PdfFloatingToolbox::updateColorButtons() {
     };
     showInPicker("pdfTbHighlightColor", this->color, PICKER_SIZE);
     showInPicker("pdfTbTextColor", this->textColor, LINE_PICKER_SIZE);
-    for (const auto& preset: HIGHLIGHT_PRESETS) {
-        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(theMainWindow->get(preset.widget)),
-                                     opaque(this->color) == preset.color);
+    for (size_t i = 0; i < PRESET_BUTTONS.size(); ++i) {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(theMainWindow->get(PRESET_BUTTONS[i])),
+                                     opaque(this->color) == xoj::highlight::presets()[i].color);
     }
 }
 
 void PdfFloatingToolbox::highlightPresetCb(GtkButton* button, PdfFloatingToolbox* pft) {
     const auto index = size_t(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "pdf-highlight-preset")));
-    xoj_assert(index < HIGHLIGHT_PRESETS.size());
-    pft->pickHighlightColor(HIGHLIGHT_PRESETS[index].color);
+    xoj_assert(index < PRESET_BUTTONS.size());
+    pft->pickHighlightColor(xoj::highlight::presets()[index].color);
 }
 
 void PdfFloatingToolbox::showForObjectSelection(int x, int y) {

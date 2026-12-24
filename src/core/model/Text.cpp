@@ -7,6 +7,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <string_view>
 #include <utility>  // for move
@@ -17,6 +18,7 @@
 #include "model/AudioContent.h"  // for AudioContent
 #include "model/Element.h"        // for ELEMENT_TEXT, Eleme...
 #include "model/Font.h"           // for XojFont
+#include "model/TextHighlightAttribute.h"  // for newHighlightAttribute
 #include "pdf/base/XojPdfPage.h"  // for XojPdfRectangle
 #include "util/Range.h"           // for Range
 #include "util/Rectangle.h"       // for Rectangle
@@ -32,14 +34,6 @@
 using xoj::util::Rectangle;
 
 namespace {
-
-auto fontsEqual(const XojFont& lhs, const XojFont& rhs) -> bool {
-    return lhs.getName() == rhs.getName() && lhs.getSize() == rhs.getSize();
-}
-
-auto inlineColorsEqual(const std::optional<Color>& lhs, const std::optional<Color>& rhs) -> bool {
-    return lhs.has_value() == rhs.has_value() && (!lhs || *lhs == *rhs);
-}
 
 auto isValidFont(const XojFont& font) -> bool {
     return !font.getName().empty() && std::isfinite(font.getSize()) && font.getSize() > 0;
@@ -58,6 +52,33 @@ auto parseSizeT(std::string_view text, size_t& value) -> bool {
     const char* last = first + text.size();
     auto [end, error] = std::from_chars(first, last, value);
     return error == std::errc{} && end == last;
+}
+
+/// The first character of the record of a highlight
+constexpr char HIGHLIGHT_RECORD = 'h';
+
+struct HighlightRecord {
+    size_t start = 0;
+    size_t end = 0;
+    Color color;
+};
+
+/// Parses <start>-<end>:<argb>
+auto parseHighlightRecord(std::string_view record) -> std::optional<HighlightRecord> {
+    const size_t dash = record.find('-');
+    const size_t colon = record.find(':');
+    if (dash == std::string_view::npos || colon == std::string_view::npos || dash > colon) {
+        return std::nullopt;
+    }
+    HighlightRecord result;
+    size_t color = 0;
+    if (!parseSizeT(record.substr(0, dash), result.start) ||
+        !parseSizeT(record.substr(dash + 1, colon - dash - 1), result.end) ||
+        !parseSizeT(record.substr(colon + 1), color) || color > std::numeric_limits<uint32_t>::max()) {
+        return std::nullopt;
+    }
+    result.color = Color(static_cast<uint32_t>(color));
+    return result;
 }
 
 auto makeStyledFont(const XojFont& font, PangoWeight weight, PangoStyle style) -> XojFont {
@@ -134,42 +155,44 @@ void Text::setStyleRuns(std::vector<StyleRun> runs) {
     sizeCalculated = false;
 }
 
-auto Text::getFontAtByteOffset(size_t offset) const -> XojFont {
-    offset = std::min(offset, this->text.size());
-
-    for (const auto& run: this->styleRuns) {
-        if (offset >= run.start && (offset < run.end || (offset == this->text.size() && run.end == offset))) {
-            return run.font;
-        }
-    }
-
-    return this->font;
+bool Text::StyleRun::sameStyle(const StyleRun& other) const {
+    StyleRun moved = other;
+    moved.start = this->start;
+    moved.end = this->end;
+    return *this == moved;
 }
 
-auto Text::getInlineColorAtByteOffset(size_t offset) const -> std::optional<Color> {
+auto Text::findRunAt(size_t offset) const -> const StyleRun* {
     offset = std::min(offset, this->text.size());
+    const auto it = std::ranges::find_if(this->styleRuns, [&](const StyleRun& run) {
+        return offset >= run.start && (offset < run.end || (offset == this->text.size() && run.end == offset));
+    });
+    return it == this->styleRuns.end() ? nullptr : &*it;
+}
 
-    for (const auto& run: this->styleRuns) {
-        if (offset >= run.start && (offset < run.end || (offset == this->text.size() && run.end == offset))) {
-            return run.color;
-        }
-    }
+auto Text::isBaseStyle(const StyleRun& run) const -> bool {
+    return run.font == this->font && (!run.color || *run.color == this->getColor()) && !run.attributes &&
+           !run.highlight;
+}
 
-    return std::nullopt;
+auto Text::getFontAtByteOffset(size_t offset) const -> XojFont {
+    const auto* run = findRunAt(offset);
+    return run ? run->font : this->font;
 }
 
 auto Text::getColorAtByteOffset(size_t offset) const -> Color {
-    return this->getInlineColorAtByteOffset(offset).value_or(this->getColor());
+    const auto* run = findRunAt(offset);
+    return run && run->color ? *run->color : this->getColor();
 }
 
 auto Text::getAttributesAtByteOffset(size_t offset) const -> uint32_t {
-    offset = std::min(offset, this->text.size());
-    for (const auto& run: this->styleRuns) {
-        if (offset >= run.start && (offset < run.end || (offset == this->text.size() && run.end == offset))) {
-            return run.attributes;
-        }
-    }
-    return 0;
+    const auto* run = findRunAt(offset);
+    return run ? run->attributes : 0;
+}
+
+auto Text::getHighlightAtByteOffset(size_t offset) const -> std::optional<Color> {
+    const auto* run = findRunAt(offset);
+    return run ? run->highlight : std::nullopt;
 }
 
 auto Text::withAttribute(uint32_t attributes, InlineAttribute attribute, bool enabled) -> uint32_t {
@@ -193,55 +216,51 @@ auto Text::scriptRise(uint32_t attributes, double fontSize) -> double {
 }
 
 void Text::setAttribute(size_t start, size_t end, InlineAttribute attribute, bool enabled) {
-    transformStyleRange(start, end, [attribute, enabled](XojFont&, std::optional<Color>&, uint32_t& attributes) {
-        attributes = withAttribute(attributes, attribute, enabled);
+    transformStyleRange(start, end, [attribute, enabled](StyleRun& run) {
+        run.attributes = withAttribute(run.attributes, attribute, enabled);
     });
 }
 
 void Text::setFontRange(size_t start, size_t end, const XojFont& font) {
-    transformStyleRange(start, end,
-                        [&font](XojFont& segmentFont, std::optional<Color>&, uint32_t&) { segmentFont = font; });
+    transformStyleRange(start, end, [&font](StyleRun& run) { run.font = font; });
 }
 
 void Text::setColorRange(size_t start, size_t end, Color color) {
-    transformStyleRange(start, end,
-                        [color](XojFont&, std::optional<Color>& segmentColor, uint32_t&) { segmentColor = color; });
+    transformStyleRange(start, end, [color](StyleRun& run) { run.color = color; });
+}
+
+void Text::setHighlightRange(size_t start, size_t end, std::optional<Color> highlight) {
+    transformStyleRange(start, end, [highlight](StyleRun& run) { run.highlight = highlight; });
 }
 
 void Text::setBold(size_t start, size_t end, bool bold) {
-    transformStyleRange(start, end,
-                        [bold](XojFont& font, std::optional<Color>&, uint32_t&) { font = Text::withBold(font, bold); });
+    transformStyleRange(start, end, [bold](StyleRun& run) { run.font = Text::withBold(run.font, bold); });
 }
 
 void Text::setItalic(size_t start, size_t end, bool italic) {
-    transformStyleRange(start, end, [italic](XojFont& font, std::optional<Color>&, uint32_t&) {
-        font = Text::withItalic(font, italic);
-    });
+    transformStyleRange(start, end, [italic](StyleRun& run) { run.font = Text::withItalic(run.font, italic); });
 }
 
 void Text::setFontFamily(size_t start, size_t end, const std::string& family) {
     if (family.empty()) {
         return;
     }
-    transformStyleRange(start, end, [&family](XojFont& font, std::optional<Color>&, uint32_t&) {
-        font = Text::withFamily(font, family);
-    });
+    transformStyleRange(start, end, [&family](StyleRun& run) { run.font = Text::withFamily(run.font, family); });
 }
 
 void Text::setFontSize(size_t start, size_t end, double size) {
     if (!std::isfinite(size) || size <= 0) {
         return;
     }
-    transformStyleRange(start, end,
-                        [size](XojFont& font, std::optional<Color>&, uint32_t&) { font = Text::withSize(font, size); });
+    transformStyleRange(start, end, [size](StyleRun& run) { run.font = Text::withSize(run.font, size); });
 }
 
 void Text::adjustFontSize(size_t start, size_t end, double delta) {
     if (!std::isfinite(delta)) {
         return;
     }
-    transformStyleRange(start, end, [delta](XojFont& font, std::optional<Color>&, uint32_t&) {
-        font = Text::withSize(font, std::max(1.0, font.getSize() + delta));
+    transformStyleRange(start, end, [delta](StyleRun& run) {
+        run.font = Text::withSize(run.font, std::max(1.0, run.font.getSize() + delta));
     });
 }
 
@@ -304,6 +323,11 @@ auto Text::serializeStyleRuns() const -> std::string {
         if (run.start >= run.end || run.end > this->text.size() || !isValidFont(run.font)) {
             continue;
         }
+        StyleRun withoutHighlight = run;
+        withoutHighlight.highlight.reset();
+        if (isBaseStyle(withoutHighlight)) {
+            continue;  // Only highlighted: its record below says it all
+        }
 
         const auto& name = run.font.getName();
         gchar* encodedName = g_base64_encode(reinterpret_cast<const guchar*>(name.data()), name.size());
@@ -337,6 +361,28 @@ auto Text::serializeStyleRuns() const -> std::string {
         g_free(encodedName);
     }
 
+    // One record for touching runs of one color, whatever their other styles
+    std::optional<HighlightRecord> pending;
+    const auto flush = [&]() {
+        if (pending) {
+            result += result.empty() ? "" : ";";
+            result += HIGHLIGHT_RECORD + std::to_string(pending->start) + '-' + std::to_string(pending->end) + ':' +
+                      std::to_string(static_cast<uint32_t>(pending->color));
+            pending.reset();
+        }
+    };
+    for (const auto& run: this->styleRuns) {
+        if (pending && run.highlight == pending->color && run.start == pending->end) {
+            pending->end = run.end;
+            continue;
+        }
+        flush();
+        if (run.highlight) {
+            pending = HighlightRecord{run.start, run.end, *run.highlight};
+        }
+    }
+    flush();
+
     return result;
 }
 
@@ -347,6 +393,7 @@ auto Text::deserializeStyleRuns(std::string_view serialized) -> bool {
     }
 
     std::vector<StyleRun> runs;
+    std::vector<HighlightRecord> highlights;
     bool valid = true;
 
     size_t recordStart = 0;
@@ -357,6 +404,15 @@ auto Text::deserializeStyleRuns(std::string_view serialized) -> bool {
 
         if (record.empty()) {
             valid = false;
+        } else if (record.front() == HIGHLIGHT_RECORD) {
+            const auto highlight = parseHighlightRecord(record.substr(1));
+            if (highlight && highlight->color.alpha != 0 && highlight->start < highlight->end &&
+                highlight->end <= this->text.size() && isUtf8Boundary(this->text, highlight->start) &&
+                isUtf8Boundary(this->text, highlight->end)) {
+                highlights.push_back(*highlight);
+            } else {
+                valid = false;
+            }
         } else {
             const size_t dash = record.find('-');
             const size_t firstColon = record.find(':', dash == std::string_view::npos ? 0 : dash + 1);
@@ -417,7 +473,7 @@ auto Text::deserializeStyleRuns(std::string_view serialized) -> bool {
                 } else {
                     std::string name(reinterpret_cast<const char*>(decodedName), decodedLength);
                     runs.push_back(
-                            {start, end, XojFont(std::move(name), size), color, static_cast<uint32_t>(attributes)});
+                            {start, end, XojFont(std::move(name), size), color, static_cast<uint32_t>(attributes), {}});
                 }
                 g_free(decodedName);
             }
@@ -430,6 +486,9 @@ auto Text::deserializeStyleRuns(std::string_view serialized) -> bool {
     }
 
     setStyleRuns(std::move(runs));
+    for (const auto& highlight: highlights) {
+        setHighlightRange(highlight.start, highlight.end, highlight.color);
+    }
     return valid;
 }
 
@@ -468,6 +527,10 @@ auto Text::createPangoAttrList() const -> xoj::util::PangoAttrListSPtr {
                     static_cast<int>(scriptRise(run.attributes, run.font.getSize()) * PANGO_SCALE)));
         }
 
+        if (run.highlight) {
+            addAttribute(xoj::text::newHighlightAttribute(*run.highlight));
+        }
+
         if (run.color) {
             const auto color = Util::argb_to_ColorU16(*run.color);
             auto* colorAttribute = pango_attr_foreground_new(color.red, color.green, color.blue);
@@ -492,10 +555,12 @@ void Text::normalizeStyleRuns() {
         if (run.color && *run.color == this->getColor()) {
             run.color.reset();
         }
+        if (run.highlight && run.highlight->alpha == 0) {
+            run.highlight.reset();
+        }
 
         if (run.start >= run.end || run.end > this->text.size() || !isUtf8Boundary(this->text, run.start) ||
-            !isUtf8Boundary(this->text, run.end) || !isValidFont(run.font) ||
-            (fontsEqual(run.font, this->font) && !run.color && !run.attributes)) {
+            !isUtf8Boundary(this->text, run.end) || !isValidFont(run.font) || isBaseStyle(run)) {
             continue;
         }
 
@@ -506,8 +571,7 @@ void Text::normalizeStyleRuns() {
             run.start = normalized.back().end;
         }
 
-        if (!normalized.empty() && normalized.back().end == run.start && fontsEqual(normalized.back().font, run.font) &&
-            inlineColorsEqual(normalized.back().color, run.color) && normalized.back().attributes == run.attributes) {
+        if (!normalized.empty() && normalized.back().end == run.start && normalized.back().sameStyle(run)) {
             normalized.back().end = run.end;
         } else {
             normalized.push_back(std::move(run));
@@ -517,8 +581,7 @@ void Text::normalizeStyleRuns() {
     this->styleRuns = std::move(normalized);
 }
 
-void Text::transformStyleRange(size_t start, size_t end,
-                               const std::function<void(XojFont&, std::optional<Color>&, uint32_t&)>& transform) {
+void Text::transformStyleRange(size_t start, size_t end, const std::function<void(StyleRun&)>& transform) {
     start = std::min(start, this->text.size());
     end = std::min(end, this->text.size());
     if (start >= end || !isUtf8Boundary(this->text, start) || !isUtf8Boundary(this->text, end)) {
@@ -535,6 +598,7 @@ void Text::transformStyleRange(size_t start, size_t end,
 
     std::vector<StyleRun> replacement;
     replacement.reserve(boundaries.size());
+    auto run = this->styleRuns.cbegin();  // The runs are in order: go along with the segments
     for (size_t i = 0; i + 1 < boundaries.size(); i++) {
         const size_t segmentStart = boundaries[i];
         const size_t segmentEnd = boundaries[i + 1];
@@ -542,14 +606,18 @@ void Text::transformStyleRange(size_t start, size_t end,
             continue;
         }
 
-        XojFont segmentFont = getFontAtByteOffset(segmentStart);
-        std::optional<Color> segmentColor = getInlineColorAtByteOffset(segmentStart);
-        uint32_t attributes = getAttributesAtByteOffset(segmentStart);
-        if (segmentStart >= start && segmentEnd <= end) {
-            transform(segmentFont, segmentColor, attributes);
+        while (run != this->styleRuns.cend() && run->end <= segmentStart) {
+            ++run;
         }
-        if (!fontsEqual(segmentFont, this->font) || (segmentColor && *segmentColor != this->getColor()) || attributes) {
-            replacement.push_back({segmentStart, segmentEnd, std::move(segmentFont), segmentColor, attributes});
+        const bool inRun = run != this->styleRuns.cend() && run->start <= segmentStart;
+        StyleRun segment = inRun ? *run : StyleRun{.font = this->font};
+        segment.start = segmentStart;
+        segment.end = segmentEnd;
+        if (segmentStart >= start && segmentEnd <= end) {
+            transform(segment);
+        }
+        if (!isBaseStyle(segment)) {
+            replacement.push_back(std::move(segment));
         }
     }
 
