@@ -545,6 +545,19 @@ auto ToolHandler::getFill() const -> int {
     return tool->getFillAlpha();
 }
 
+auto ToolHandler::getFillOpacityFeature() const -> OpacityFeature {
+    const Tool* tool = this->activeTool;
+    return tool->hasCapability(TOOL_CAP_FILL) ? tool->getCanvasTool().fillOpacity() : OPACITY_NONE;
+}
+
+void ToolHandler::setShapeFillAlpha(int alpha) {
+    xoj::stylebar::StyleEdit edit;
+    edit.fillAlpha = static_cast<uint8_t>(std::clamp(alpha, 0, 255));
+    applyShapeStyleEdit(edit);
+}
+
+auto ToolHandler::getShapeFillAlpha() const -> int { return getTool(TOOL_SHAPE).getFillAlpha(); }
+
 auto ToolHandler::getLineStyle() const -> const LineStyle& {
     Tool* tool = this->activeTool;
     return tool->getLineStyle();

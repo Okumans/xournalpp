@@ -41,6 +41,10 @@ static inline void buildLabel(Builder& builder, OpacityFeature opacityFeature) {
             toolOptionsDesc = _("PDF Text Options");
             opacityFeatureDesc = _("PDF Text Marker");
             break;
+        case OPACITY_FILL_SHAPE:
+            toolOptionsDesc = _("Shape Options");
+            opacityFeatureDesc = _("Fill color");
+            break;
         default:
             g_warning("No opacityFeature description set for '%s'", opacityFeatureToString(opacityFeature).data());
             Stacktrace::printStacktrace();
@@ -113,7 +117,7 @@ void xoj::popup::SelectOpacityDialog::setPreviewImage(int alpha) {
                     PREVIEW_HEIGTH - PREVIEW_BORDER * 2);
     cairo_fill(cr);
 
-    if (opacityFeature == OPACITY_FILL_PEN) {
+    if (opacityFeature == OPACITY_FILL_PEN || opacityFeature == OPACITY_FILL_SHAPE) {
         cairo_set_line_width(cr, 6);
         cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
         cairo_set_source_rgb(cr, 0, 0x80 / 255.0, 0);

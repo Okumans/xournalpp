@@ -119,9 +119,10 @@ enum OpacityFeature {
     OPACITY_FILL_PEN,
     OPACITY_FILL_HIGHLIGHTER,
     OPACITY_SELECT_PDF_TEXT_MARKER,
+    OPACITY_FILL_SHAPE,
 };
-static constexpr std::array<std::string_view, 4> opacityFeatureNames{"none", "opacityFillPen", "opacityFillHighlighter",
-                                                                     "opacitySelectPdfTextMarker"};
+static constexpr std::array<std::string_view, 5> opacityFeatureNames{"none", "opacityFillPen", "opacityFillHighlighter",
+                                                                     "opacitySelectPdfTextMarker", "opacityFillShape"};
 
 static constexpr std::string_view opacityFeatureToString(OpacityFeature feature) {
     return opacityFeatureNames.at(static_cast<size_t>(feature));

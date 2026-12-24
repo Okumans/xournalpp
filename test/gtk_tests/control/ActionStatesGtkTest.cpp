@@ -163,4 +163,21 @@ TEST_F(ActionStatesGtkTest, LayerCommandsOnTheBackground) {
     EXPECT_TRUE(enabled(Action::LAYER_COPY));
 }
 
+TEST_F(ActionStatesGtkTest, FillOpacityWorksForTheShapeTool) {
+    for (ToolType type: {TOOL_PEN, TOOL_HIGHLIGHTER, TOOL_SHAPE}) {
+        choose(type);
+        ASSERT_TRUE(enabled(Action::TOOL_FILL_OPACITY)) << type;
+        db()->fireActivateAction(Action::TOOL_FILL_OPACITY);
+        runFor(200);
+        auto [dialog, scale] = findInDialogs("scaleAlpha");
+        ASSERT_NE(scale, nullptr) << "no dialog for tool " << type;
+        gtk_range_set_value(GTK_RANGE(scale), 20);
+        g_signal_emit_by_name(findById(dialog, "btOk"), "clicked");
+        runFor(200);
+        EXPECT_EQ(control->getToolHandler()->getTool(type).getFillAlpha(), 51) << type;
+    }
+    choose(TOOL_ERASER);
+    EXPECT_FALSE(enabled(Action::TOOL_FILL_OPACITY));
+}
+
 }  // namespace

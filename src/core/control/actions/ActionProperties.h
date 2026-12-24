@@ -1135,14 +1135,12 @@ struct ActionProperties<Action::TOOL_FILL> {
 
 template <>
 struct ActionProperties<Action::TOOL_FILL_OPACITY> {
-    static bool initiallyEnabled(Control* ctrl) { return ctrl->getToolHandler()->hasCapability(TOOL_CAP_FILL); }
+    static bool initiallyEnabled(Control* ctrl) {
+        return ctrl->getToolHandler()->getFillOpacityFeature() != OPACITY_NONE;
+    }
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
-        if (auto tt = ctrl->getToolHandler()->getToolType(); tt == TOOL_PEN) {
-            ctrl->selectAlpha(OPACITY_FILL_PEN);
-        } else if (tt == TOOL_HIGHLIGHTER) {
-            ctrl->selectAlpha(OPACITY_FILL_HIGHLIGHTER);
-        } else if (tt == TOOL_SELECT_PDF_TEXT_LINEAR || tt == TOOL_SELECT_PDF_TEXT_RECT || tt == TOOL_SMART_SELECT) {
-            ctrl->selectAlpha(OPACITY_SELECT_PDF_TEXT_MARKER);
+        if (auto feature = ctrl->getToolHandler()->getFillOpacityFeature(); feature != OPACITY_NONE) {
+            ctrl->selectAlpha(feature);
         }
     }
 };

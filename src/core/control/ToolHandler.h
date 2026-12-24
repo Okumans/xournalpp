@@ -137,6 +137,13 @@ public:
      */
     int getFill() const;
 
+    /// The opacity setting which the "fill opacity" command changes for the active tool; OPACITY_NONE: there is none
+    OpacityFeature getFillOpacityFeature() const;
+
+    /// The fill opacity of the toolbar's Shape tool
+    void setShapeFillAlpha(int alpha);
+    int getShapeFillAlpha() const;
+
     /**
      * @brief Get the Drawing Type one of selected tools
      *

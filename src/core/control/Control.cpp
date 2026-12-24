@@ -649,6 +649,9 @@ void Control::selectAlpha(OpacityFeature feature) {
         case OPACITY_SELECT_PDF_TEXT_MARKER:
             alpha = this->toolHandler->getSelectPDFTextMarkerOpacity();
             break;
+        case OPACITY_FILL_SHAPE:
+            alpha = this->toolHandler->getShapeFillAlpha();
+            break;
         default:
             g_warning("Unhandled OpacityFeature for selectAlpha event: %s", opacityFeatureToString(feature).data());
             Stacktrace::printStacktrace();
@@ -665,6 +668,9 @@ void Control::selectAlpha(OpacityFeature feature) {
                         break;
                     case OPACITY_SELECT_PDF_TEXT_MARKER:
                         th.setSelectPDFTextMarkerOpacity(alpha);
+                        break;
+                    case OPACITY_FILL_SHAPE:
+                        th.setShapeFillAlpha(alpha);
                         break;
                     default:
                         g_warning("Unhandled OpacityFeature for callback of SelectOpacityDialog: %s",
@@ -1632,7 +1638,7 @@ void Control::toolChanged() {
 
     bool enableFill = toolHandler->hasCapability(TOOL_CAP_FILL);
     this->actionDB->enableAction(Action::TOOL_FILL, enableFill);
-    this->actionDB->enableAction(Action::TOOL_FILL_OPACITY, enableFill);
+    this->actionDB->enableAction(Action::TOOL_FILL_OPACITY, toolHandler->getFillOpacityFeature() != OPACITY_NONE);
     if (enableFill) {
         toolFillChanged();
     }
