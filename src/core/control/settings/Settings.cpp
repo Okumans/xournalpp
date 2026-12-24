@@ -29,13 +29,14 @@
 #include "gui/toolbarMenubar/model/ColorPalette.h"  // for Palette
 #include "model/FormatDefinitions.h"                // for FormatUnits, XOJ_...
 #include "util/Color.h"
-#include "util/PathUtil.h"    // for getConfigFile, replaceFile
-#include "util/StringUtils.h"  // for StringUtils
-#include "util/Util.h"        // for PRECISION_FORMAT_...
-#include "util/i18n.h"        // for _
+#include "util/LanguageOverride.h"     // for overrideLanguage
+#include "util/PathUtil.h"             // for getConfigFile, replaceFile
+#include "util/StringUtils.h"          // for StringUtils
+#include "util/Util.h"                 // for PRECISION_FORMAT_...
+#include "util/i18n.h"                 // for _
 #include "util/raii/CStringWrapper.h"  // for OwnedCString
-#include "util/safe_casts.h"  // for as_unsigned
-#include "util/utf8_view.h"   // for utf8_view
+#include "util/safe_casts.h"           // for as_unsigned
+#include "util/utf8_view.h"            // for utf8_view
 
 #include "ButtonConfig.h"  // for ButtonConfig
 #include "ThemePreset.h"   // for ThemePresets::LIGHT_ID
@@ -1099,11 +1100,7 @@ auto Settings::load() -> bool {
     listeners.discard();
 
     // This must be done before the color palette to ensure the color names are translated properly
-#ifdef _WIN32
-    _putenv_s("LANGUAGE", this->preferredLocale.c_str());
-#else
-    setenv("LANGUAGE", this->preferredLocale.c_str(), 1);
-#endif
+    xoj::util::overrideLanguage(this->preferredLocale);
 
     return true;
 }
