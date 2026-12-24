@@ -381,19 +381,7 @@ bool applyEditToShape(Shape* sh, const xoj::stylebar::StyleEdit& edit, ShapeStyl
 }
 
 bool sameLook(const TextStyleUndoAction::Look& a, const TextStyleUndoAction::Look& b) {
-    if (!(a.font == b.font) || a.color != b.color || a.align != b.align || a.justify != b.justify ||
-        a.runs.size() != b.runs.size()) {
-        return false;
-    }
-    for (size_t i = 0; i < a.runs.size(); ++i) {
-        const auto& x = a.runs[i];
-        const auto& y = b.runs[i];
-        if (x.start != y.start || x.end != y.end || !(x.font == y.font) || x.color != y.color ||
-            x.attributes != y.attributes) {
-            return false;
-        }
-    }
-    return true;
+    return a.font == b.font && a.color == b.color && a.align == b.align && a.justify == b.justify && a.runs == b.runs;
 }
 
 bool applyEditToText(Text* t, const xoj::stylebar::StyleEdit& edit, TextStyleUndoAction& undo) {

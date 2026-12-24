@@ -9,6 +9,7 @@
 #include "util/StringUtils.h"     // for StringUtils
 #include "util/raii/CairoWrappers.h"
 #include "util/raii/GObjectSPtr.h"
+#include "view/TextHighlight.h"  // for drawTextHighlights
 #include "view/View.h"            // for Context, OPACITY_NO_AUDIO, view
 
 #include "filesystem.h"  // for path
@@ -36,7 +37,8 @@ void TextView::draw(const Context& ctx) const {
     xoj::util::CairoSaveGuard saveGuard(ctx.cr);
 
     // make elements without audio translucent when highlighting elements with audio
-    if (ctx.fadeOutNonAudio && text->getAudioFilename().empty()) {
+    const bool faded = ctx.fadeOutNonAudio && text->getAudioFilename().empty();
+    if (faded) {
         cairo_set_operator(ctx.cr, CAIRO_OPERATOR_OVER);
         Util::cairo_set_source_rgbi(ctx.cr, text->getColor(), OPACITY_NO_AUDIO);
     } else {
@@ -52,5 +54,6 @@ void TextView::draw(const Context& ctx) const {
     auto attributes = text->createPangoAttrList();
     pango_layout_set_attributes(layout.get(), attributes.get());
 
+    drawTextHighlights(ctx.cr, layout.get(), faded ? OPACITY_NO_AUDIO : 1.0);
     pango_cairo_show_layout(ctx.cr, layout.get());
 }

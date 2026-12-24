@@ -714,6 +714,7 @@ TEST(ControlLoadHandler, testTextInlineStylesRoundTrip) {
     original->setAttribute(0, 1, Text::SUPERSCRIPT, true);
     original->setAttribute(1, 3, Text::STRIKETHROUGH, true);
     original->setAttribute(1, 3, Text::SUBSCRIPT, true);
+    original->setHighlightRange(1, 3, Color{0x80ffe066U});
 
     SaveHandler saver;
     const auto outputPath = Util::getTmpDirSubfolder() / "rich-text-round-trip.xopp";
@@ -739,6 +740,8 @@ TEST(ControlLoadHandler, testTextInlineStylesRoundTrip) {
     EXPECT_TRUE(Text::isItalic(restored->getStyleRuns()[1].font));
     EXPECT_FALSE(restored->getStyleRuns()[1].color.has_value());
 
+    EXPECT_FALSE(restored->getHighlightAtByteOffset(0));
+    EXPECT_EQ(restored->getHighlightAtByteOffset(1), Color{0x80ffe066U});
     EXPECT_EQ(restored->getAttributesAtByteOffset(0), Text::UNDERLINE | Text::SUPERSCRIPT);
     EXPECT_EQ(restored->getAttributesAtByteOffset(1), Text::STRIKETHROUGH | Text::SUBSCRIPT);
     EXPECT_EQ(restored->getAttributesAtByteOffset(3), Text::STRIKETHROUGH | Text::SUBSCRIPT);
