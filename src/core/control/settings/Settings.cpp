@@ -26,11 +26,12 @@
 #include "gui/toolbarMenubar/model/ColorPalette.h"  // for Palette
 #include "model/FormatDefinitions.h"                // for FormatUnits, XOJ_...
 #include "util/Color.h"
-#include "util/PathUtil.h"    // for getConfigFile
-#include "util/Util.h"        // for PRECISION_FORMAT_...
-#include "util/i18n.h"        // for _
-#include "util/safe_casts.h"  // for as_unsigned
-#include "util/utf8_view.h"   // for utf8_view
+#include "util/PathUtil.h"      // for getConfigFile
+#include "util/ShippedFonts.h"  // for DEFAULT_FAMILY
+#include "util/Util.h"          // for PRECISION_FORMAT_...
+#include "util/i18n.h"          // for _
+#include "util/safe_casts.h"    // for as_unsigned
+#include "util/utf8_view.h"     // for utf8_view
 
 #include "ButtonConfig.h"  // for ButtonConfig
 #include "ThemePreset.h"   // for ThemePresets::LIGHT_ID
@@ -76,7 +77,7 @@ XmlPropPtr getXmlProp(xmlNodePtr node, const char* propName) {
 }
 }  // namespace
 
-constexpr auto const* DEFAULT_FONT = "Sans";
+constexpr auto const* DEFAULT_FONT = xoj::fonts::DEFAULT_FAMILY;
 constexpr auto DEFAULT_FONT_SIZE = 12;
 constexpr auto DEFAULT_TOOLBAR = "Keyboard";
 

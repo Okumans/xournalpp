@@ -13,7 +13,7 @@ Version:        %{version_string}
 Release:        1%{dist}
 Summary:        Handwriting note-taking software with PDF annotation support
 
-License:        GPLv2+
+License:        GPLv2+ and OFL-1.1
 URL:            https://xournalpp.github.io
 VCS:            {{{ git_cwd_vcs }}}
 Source:         {{{ git_cwd_pack }}}
@@ -109,6 +109,8 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/com.github.%{n
 %{_datadir}/thumbnailers/com.github.%{name}.%{name}.thumbnailer
 %dir %{_datadir}/%{name}
 %{_datadir}/%{name}/palettes/{xournal,xournalpp}.gpl
+%{_datadir}/%{name}/fonts/Excalifont-Regular.ttf
+%license %{_datadir}/%{name}/fonts/OFL.txt
 %{_datadir}/%{name}/resources/{default,legacy}_template.tex
 %{_mandir}/man1/%{name}*.gz
 %{_metainfodir}/com.github.%{name}.%{name}.appdata.xml

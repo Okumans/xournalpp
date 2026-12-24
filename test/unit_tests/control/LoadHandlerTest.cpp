@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -1213,4 +1214,22 @@ TEST(ControlLoadHandler, testUrlLink_v5) {
                     {0.73051218, 0.32708413, -0.25284672, 0.94499522, {347.95598, 144.02478}});
 
     checkSaveAndReload(doc);
+}
+
+TEST(ControlLoadHandler, textWithoutFontAttributeStaysSans) {
+    const fs::path file = fs::temp_directory_path() / "xournalpp-test-units_LoadHandler_noFontAttribute.xopp";
+    std::ofstream(file) << "<?xml version=\"1.0\" standalone=\"no\"?>\n"
+                           "<xournal creator=\"test\" fileversion=\"4\"><page width=\"200\" height=\"200\">"
+                           "<background type=\"solid\" color=\"#ffffffff\" style=\"plain\"/><layer>"
+                           "<text size=\"12\" x=\"10\" y=\"10\" color=\"#000000ff\">old</text>"
+                           "</layer></page></xournal>\n";
+    auto doc = LoadHandler().loadDocument(file);
+    fs::remove(file);
+    ASSERT_TRUE(doc);
+    ConstPageRef page = doc->getPage(0);
+    const auto elements = page->getLayersView()[0]->getElementsView();
+    ASSERT_EQ(elements.size(), 1U);
+    const auto* text = dynamic_cast<const Text*>(elements[0]);
+    ASSERT_NE(text, nullptr);
+    EXPECT_EQ(text->getFont().getName(), "Sans");
 }

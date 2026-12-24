@@ -186,6 +186,10 @@ Changes of the Okumans/xournalpp fork:
   less of it. Chapter names that are cut in the Contents tab have a tooltip
 * The sidebar tabs look like the buttons below the list, and page previews and
   layers lie in the middle of the sidebar
+* Excalidraw's handwriting font Excalifont (SIL OFL 1.1) is shipped with the
+  program and is the default font of new text, shape labels and links; a saved
+  font setting and existing documents are unchanged. It has Latin, Greek and
+  Cyrillic letters: other scripts fall back to an installed font
 
 ## 1.3.8
 
