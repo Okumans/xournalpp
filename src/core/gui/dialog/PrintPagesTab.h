@@ -64,7 +64,8 @@ private:
     bool nothingToPrint = false;
     bool printBlocked = false;
     PagePicker picker;
-    gulong printerHandlerId = 0;
+    xoj::util::GObjectSPtr<GtkWidget> printButton;
+    gulong buttonHandlerId = 0;
 };
 
 }  // namespace xoj::popup

@@ -336,6 +336,13 @@ TEST_F(PrintPagesTabTest, CannotPrintNothingOnceThePrinterIsFound) {
     ASSERT_TRUE(waitFor([&] { return gtk_print_unix_dialog_get_selected_printer(ui.dialog) != nullptr; }));
     drainMainContext();
     EXPECT_FALSE(ui.canPrint());
+
+    // What the dialog does when it hears of the status of the printer. It tells nobody.
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    gtk_dialog_set_response_sensitive(GTK_DIALOG(ui.dialog), GTK_RESPONSE_OK, true);
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    EXPECT_FALSE(ui.canPrint());
+
     ui.toggle(2);
     EXPECT_TRUE(ui.canPrint());
 }
