@@ -52,6 +52,20 @@ inline void appendXdgIconDirs(std::vector<fs::path>& outDirs, const char* datadi
     }
 }
 
+/**
+ * The folders in which the icon of the application is looked for, the user's own before the system's.
+ *
+ * @param home the home folder
+ * @param userDataDir XDG_DATA_HOME, or its default
+ * @param datadirs XDG_DATA_DIRS, may be nullptr
+ */
+inline std::vector<fs::path> appIconBaseDirs(const fs::path& home, const fs::path& userDataDir, const char* datadirs) {
+    std::vector<fs::path> dirs{home / ".icons", userDataDir / "icons"};
+    appendXdgIconDirs(dirs, datadirs);
+    dirs.emplace_back("/usr/share/pixmaps");
+    return dirs;
+}
+
 struct ReadClosure {
     unsigned int pos = 0;
     const unsigned char* data = nullptr;

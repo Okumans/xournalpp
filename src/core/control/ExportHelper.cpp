@@ -18,12 +18,19 @@
 #include "pdf/base/XojPdfExport.h"          // for XojPdfExport
 #include "pdf/base/XojPdfExportFactory.h"   // for XojPdfExportFactory
 #include "util/ElementRange.h"              // for parse, PageRangeVector
+#include "util/StringUtils.h"               // for char_cast, toLowerCase
 #include "util/i18n.h"                      // for _
 #include "util/raii/GObjectSPtr.h"          // for GObjectSPtr
 
 #include "filesystem.h"  // for operator==, path
 
 namespace ExportHelper {
+
+auto isImageFileName(const fs::path& file) -> bool {
+    const std::string extension = std::string(char_cast(file.extension().u8string()));
+    // Only this exact extension gives SVG, see exportImg(): under ".SVG" there would be PNG data
+    return extension == ".svg" || StringUtils::toLowerCase(extension) == ".png";
+}
 
 void exportImg(Document* doc, fs::path outfile, const char* range, const char* layerRange, int pngDpi, int pngWidth,
                int pngHeight, ExportBackgroundType exportBackground) {
