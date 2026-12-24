@@ -952,16 +952,19 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
         selRg.addPadding(4.0);
         const Range viewportRg(scrollX, scrollY, scrollX + width, scrollY + height);
         if (const Range visSel = selRg.intersect(viewportRg); !visSel.empty()) {
-            const double sx = std::floor(visSel.minX - scrollX);
-            const double sy = std::floor(visSel.minY - scrollY);
-            const double sw = std::ceil(visSel.maxX - scrollX) - sx;
-            const double sh = std::ceil(visSel.maxY - scrollY) - sy;
-            const auto selBounds = GRAPHENE_RECT_INIT(static_cast<float>(sx), static_cast<float>(sy),
+            // On the device pixel grid, or the node itself is resampled at a fractional scale
+            const double x0 = std::floor(visSel.minX - scrollX);
+            const double y0 = std::floor(visSel.minY - scrollY);
+            const auto snapped = xoj::view::snapTileRect(x0, y0, std::ceil(visSel.maxX - scrollX) - x0,
+                                                         std::ceil(visSel.maxY - scrollY) - y0, grid);
+            const double sw = snapped.width;
+            const double sh = snapped.height;
+            const auto selBounds = GRAPHENE_RECT_INIT(static_cast<float>(snapped.x), static_cast<float>(snapped.y),
                                                       static_cast<float>(sw), static_cast<float>(sh));
             auto* cr = gtk_snapshot_append_cairo(snapshot, &selBounds);
             const auto selPos = xournal->selection->getView()->getPixelPosition();
             cairo_translate(cr, selPos.x - scrollX, selPos.y - scrollY);
-            xournal->selection->paint(cr, zoom);
+            xournal->selection->paint(cr, zoom, grid);
             cairo_destroy(cr);
             nonTileRasterPixels +=
                     static_cast<gint64>(std::llround(sw * surfaceScale)) * std::llround(sh * surfaceScale);

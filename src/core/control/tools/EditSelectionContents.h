@@ -19,6 +19,7 @@
 #include <cairo.h>  // for cairo_surface_t, cairo_t
 
 #include "control/ToolEnums.h"               // for ToolSize
+#include "gui/widgets/TileSnap.h"            // for DeviceGrid
 #include "model/Element.h"                   // for Element::Index, Element
 #include "model/ElementContainer.h"          // for ElementContainer
 #include "model/ElementInsertionPosition.h"  // for InsertionOrder
@@ -148,9 +149,12 @@ public:
 public:
     /**
      * paints the selection
+     *
+     * @param grid The device pixels of the surface cr is eventually drawn on, so the buffered elements are as sharp as
+     *             the page below them
      */
     void paint(cairo_t* cr, double x, double y, double rotation, double width, double height, double zoom,
-               bool isResizing = false);
+               bool isResizing, const xoj::view::DeviceGrid& grid);
     void invalidateRenderBuffer();
     bool hasPendingRescale() const { return static_cast<bool>(this->rescaleId); }
 
@@ -240,6 +244,8 @@ private:
 
     /// relativeX / relativeY before the first paint
     static constexpr double UNSET_RELATIVE = -9999999999;
+    /// Pixels of crBuffer above which its resolution is reduced: 128 MiB, as much as the PDF cache may use
+    static constexpr double MAX_BUFFER_PIXELS = 32.0 * 1024 * 1024;
 
     /**
      * The offset to the original selection
@@ -269,6 +275,10 @@ private:
      * The rendered elements
      */
     cairo_surface_t* crBuffer = nullptr;
+    /// Logical size of crBuffer and the surface scale it was made for. Its pixels may be fewer, see paint()
+    int bufferWidth = 0;
+    int bufferHeight = 0;
+    double bufferScale = 1.0;
     bool bufferMirroredX = false;
     bool bufferMirroredY = false;
 
