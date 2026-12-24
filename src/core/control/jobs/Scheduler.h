@@ -94,6 +94,10 @@ public:
      */
     void unlock();
 
+    /// Waits for the running render job, and holds the next one back. The background jobs carry on.
+    void lockRenderLane();
+    void unlockRenderLane();
+
     /**
      * Don't render the next X ms so the scrolling performance is better
      */
@@ -135,6 +139,8 @@ protected:
         std::mutex schedulerMutex{};
         std::mutex jobRunningMutex{};
         std::condition_variable queueCond{};
+        /// getSource() of the job taken last. Protected by jobQueueMutex
+        void* runningSource = nullptr;
     };
 
     Lane renderLane{};

@@ -1123,10 +1123,10 @@ void XournalView::pageDeleted(size_t page) {
     if (page < viewPages.size()) {
         retirePageView(*viewPages[page]);
 
-        // Hold off the scheduler render/bg lanes while viewPages shifts and Layout::recalculate() rebuilds pc.mapper
+        // Hold off the render lane while viewPages shifts and Layout::recalculate() rebuilds pc.mapper
         // so background RenderJobs never read a partially shifted or null slot in viewPages.
         XournalScheduler* scheduler = this->control->getScheduler();
-        scheduler->lock();
+        scheduler->lockRenderLane();
 
         viewPages.erase(begin(viewPages) + static_cast<long>(page));
         if (this->lastSelectedPage == page) {
@@ -1136,7 +1136,7 @@ void XournalView::pageDeleted(size_t page) {
         }
         layoutPages();
 
-        scheduler->unlock();
+        scheduler->unlockRenderLane();
     } else {
         layoutPages();
     }
@@ -1155,7 +1155,7 @@ void XournalView::pageMoved(size_t oldPos, size_t newPos) {
     }
 
     XournalScheduler* scheduler = this->control->getScheduler();
-    scheduler->lock();
+    scheduler->lockRenderLane();
 
     auto moved = std::move(viewPages[oldPos]);
     if (oldPos < newPos) {
@@ -1173,7 +1173,7 @@ void XournalView::pageMoved(size_t oldPos, size_t newPos) {
     }
     layoutPages();
 
-    scheduler->unlock();
+    scheduler->unlockRenderLane();
     this->syncMediaAnimations();
 }
 
@@ -1199,7 +1199,7 @@ void XournalView::pageInserted(size_t page) {
     doc->unlock_shared();
 
     XournalScheduler* scheduler = this->control->getScheduler();
-    scheduler->lock();
+    scheduler->lockRenderLane();
     viewPages.insert(begin(viewPages) + as_signed(page), std::move(pageView));
     if (this->lastSelectedPage != npos && this->lastSelectedPage >= page) {
         ++this->lastSelectedPage;
@@ -1210,7 +1210,7 @@ void XournalView::pageInserted(size_t page) {
     Layout* layout = this->getLayout();
     layout->updateVisibility();
     this->syncMediaAnimations();
-    scheduler->unlock();
+    scheduler->unlockRenderLane();
 }
 
 auto XournalView::getZoom() const -> double { return control->getZoomControl()->getZoom(); }
@@ -1413,7 +1413,7 @@ void XournalView::documentChanged(DocumentChangeType type) {
     }
 
     XournalScheduler* scheduler = this->control->getScheduler();
-    scheduler->lock();
+    scheduler->lockRenderLane();
     scheduler->removeAllJobs();
 
     if (this->mediaAnimationController) {
@@ -1440,7 +1440,7 @@ void XournalView::documentChanged(DocumentChangeType type) {
     scrollTo(0);
     this->syncMediaAnimations();
 
-    scheduler->unlock();
+    scheduler->unlockRenderLane();
 }
 
 auto XournalView::cut() -> bool {

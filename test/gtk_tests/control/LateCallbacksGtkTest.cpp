@@ -1,0 +1,206 @@
+/*
+ * Xournal++
+ *
+ * What comes back late: answers to dialogs whose owner is gone, the end of a blocking job while another runs, and
+ * changes of the pages while a background job runs
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include <chrono>
+#include <functional>
+#include <future>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+#include <gtk/gtk.h>
+
+#include "control/jobs/AutosaveJob.h"
+#include "control/jobs/BlockingJob.h"
+#include "control/settings/ThemePreset.h"
+#include "control/tools/LinkHandler.h"
+#include "gui/dialog/SettingsDialog.h"
+#include "model/Link.h"
+
+#include "ToolFixture.h"
+
+using namespace std::chrono_literals;
+
+namespace {
+
+GtkWidget* find(GtkWidget* root, const std::function<bool(GtkWidget*)>& matches) {
+    if (matches(root)) {
+        return root;
+    }
+    for (GtkWidget* child = gtk_widget_get_first_child(root); child; child = gtk_widget_get_next_sibling(child)) {
+        if (GtkWidget* found = find(child, matches)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+/// A widget of any window
+GtkWidget* findInWindows(const std::function<bool(GtkWidget*)>& matches) {
+    GListModel* windows = gtk_window_get_toplevels();
+    for (guint i = 0; i < g_list_model_get_n_items(windows); ++i) {
+        auto* window = static_cast<GtkWidget*>(g_list_model_get_item(windows, i));
+        g_object_unref(window);
+        if (GtkWidget* found = find(window, matches)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+class NothingJob final: public BlockingJob {
+public:
+    explicit NothingJob(Control* control): BlockingJob(control, "Test") {}
+
+protected:
+    ~NothingJob() override = default;
+    void run() override {}
+};
+
+/// A background job which stays in run() until released, and tells whether it gave up waiting instead
+struct HeldState {
+    std::promise<void> reached;
+    std::promise<void> release;
+    std::atomic<bool> gaveUp{false};
+};
+
+class HeldJob final: public Job {
+public:
+    explicit HeldJob(HeldState& state): state(state) {}
+    JobType getType() override { return JOB_TYPE_AUTOSAVE; }
+
+protected:
+    ~HeldJob() override = default;
+    void run() override {
+        state.reached.set_value();
+        state.gaveUp = state.release.get_future().wait_for(10s) == std::future_status::timeout;
+    }
+
+private:
+    HeldState& state;
+};
+
+class LateCallbacksGtk: public ::testing::Test, public ToolFixture {
+protected:
+    void SetUp() override {
+        if (!gtk_init_check() || gdk_display_get_default() == nullptr) {
+            GTEST_SKIP() << "Requires a GTK display";
+        }
+        setUp();
+    }
+    void TearDown() override {
+        if (control) {
+            tearDown();
+        }
+    }
+
+    bool progressShown() { return gtk_widget_get_visible(window->get("statusbar")); }
+};
+
+TEST_F(LateCallbacksGtk, theWindowStaysBlockedUntilTheLastBlockingJobIsDone) {
+    auto* first = new NothingJob(control.get());
+    auto* second = new NothingJob(control.get());
+    int closed = 0;
+
+    first->execute();
+    first->unref();
+    pump();
+    EXPECT_TRUE(progressShown()) << "the second job has not run yet";
+    control->close([&](bool) { ++closed; });
+    pump();
+    EXPECT_EQ(closed, 0) << "closing waits for every job";
+
+    second->execute();
+    second->unref();
+    pump();
+    EXPECT_FALSE(progressShown());
+    EXPECT_EQ(closed, 1);
+}
+
+TEST_F(LateCallbacksGtk, pagesChangeWhileABackgroundJobRuns) {
+    HeldState state;
+    auto* job = new HeldJob(state);
+    control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
+    job->unref();
+    state.reached.get_future().wait();
+
+    Document* doc = control->getDocument();
+    doc->lock();
+    doc->insertPage(std::make_shared<XojPage>(595, 842), 1);
+    doc->unlock();
+    control->firePageInserted(1);
+    doc->lock();
+    doc->movePage(1, 0);
+    doc->unlock();
+    control->firePageMoved(1, 0);
+    doc->lock();
+    doc->deletePage(0);
+    doc->unlock();
+    control->firePageDeleted(0);
+    control->fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE);
+
+    state.release.set_value();
+    control->getScheduler()->stop();
+    EXPECT_FALSE(state.gaveUp) << "the pages were only changed once the job had ended";
+    control->getScheduler()->start();
+    pump();
+}
+
+/// The job notes its file from the worker while the main thread removes the last one. A race here shows only to
+/// ThreadSanitizer
+TEST_F(LateCallbacksGtk, theLastAutosaveIsDeletedWhileTheNextIsWritten) {
+    for (int i = 0; i < 20; ++i) {
+        auto* autosave = new AutosaveJob(control.get());
+        control->getScheduler()->addJob(autosave, JOB_PRIORITY_NONE);
+        autosave->unref();
+    }
+    HeldState state;
+    auto* last = new HeldJob(state);
+    control->getScheduler()->addJob(last, JOB_PRIORITY_NONE);
+    last->unref();
+
+    auto reached = state.reached.get_future();
+    while (reached.wait_for(1ms) != std::future_status::ready) {
+        control->deleteLastAutosaveFile();
+    }
+    state.release.set_value();
+    control->getScheduler()->stop();
+    control->getScheduler()->start();
+    control->deleteLastAutosaveFile();
+    pump();
+}
+
+TEST_F(LateCallbacksGtk, aLinkEditedAfterItsPageViewIsGoneIsLeftAlone) {
+    auto link = std::make_unique<Link>();
+    link->setText("old");
+    link->setUrl("https://example.invalid/old");
+    link->move(100, 100);
+    const Link* added = link.get();
+    page->getSelectedLayer()->addElement(std::move(link));
+    const auto box = added->getBoundingBox();
+
+    auto handler = std::make_unique<LinkHandler>(xournal);
+    handler->startEditing(page, static_cast<int>(box.x + box.width / 2), static_cast<int>(box.y + box.height / 2));
+    pump();
+    GtkWidget* ok = findInWindows([](GtkWidget* w) {
+        const char* id = GTK_IS_BUILDABLE(w) ? gtk_buildable_get_buildable_id(GTK_BUILDABLE(w)) : nullptr;
+        return id && std::string(id) == "btOk";
+    });
+    ASSERT_NE(ok, nullptr);
+
+    handler.reset();
+    g_signal_emit_by_name(ok, "clicked");
+    pump();
+    ASSERT_EQ(page->getSelectedLayer()->getElementsView().size(), 1U);
+    EXPECT_EQ(*page->getSelectedLayer()->getElementsView().begin(), added);
+}
+
+}  // namespace

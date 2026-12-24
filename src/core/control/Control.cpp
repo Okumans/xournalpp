@@ -208,7 +208,6 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
             }
         }
     });
-    this->isBlocking = false;
 
     this->gladeSearchPath = gladeSearchPath;
 
@@ -322,23 +321,25 @@ struct Control::MissingPdfData {
 };
 
 void Control::setLastAutosaveFile(fs::path newAutosaveFile) {
+    std::lock_guard lock(this->autosaveFileMutex);
     try {
         if (!this->lastAutosaveFilename.empty() && !fs::equivalent(newAutosaveFile, this->lastAutosaveFilename) &&
             fs::exists(newAutosaveFile)) {
-            deleteLastAutosaveFile();
+            deleteLastAutosaveFileLocked();
         }
     } catch (const fs::filesystem_error& e) {
         auto fmtstr = FS(_F("Filesystem error: {1}") % e.what());
-        Util::execInUiThread([fmtstr, this, alive = aliveFlag.token()]() {
-            if (alive) {
-                XojMsgBox::showErrorToUser(getGtkWindow(), fmtstr);
-            }
-        });
+        aliveFlag.post([fmtstr, this]() { XojMsgBox::showErrorToUser(getGtkWindow(), fmtstr); });
     }
     this->lastAutosaveFilename = std::move(newAutosaveFile);
 }
 
 void Control::deleteLastAutosaveFile() {
+    std::lock_guard lock(this->autosaveFileMutex);
+    deleteLastAutosaveFileLocked();
+}
+
+void Control::deleteLastAutosaveFileLocked() {
     try {
         if (fs::exists(this->lastAutosaveFilename)) {
             fs::remove(this->lastAutosaveFilename);
@@ -346,11 +347,7 @@ void Control::deleteLastAutosaveFile() {
     } catch (const fs::filesystem_error& e) {
         auto fmtstr = FS(_F("Could not remove old autosave file \"{1}\": {2}") %
                          Util::toDisplayName(this->lastAutosaveFilename) % e.what());
-        Util::execInUiThread([fmtstr, this, alive = aliveFlag.token()]() {
-            if (alive) {
-                XojMsgBox::showErrorToUser(getGtkWindow(), fmtstr);
-            }
-        });
+        aliveFlag.post([fmtstr, this]() { XojMsgBox::showErrorToUser(getGtkWindow(), fmtstr); });
     }
     this->lastAutosaveFilename.clear();
 }
@@ -669,7 +666,8 @@ void Control::selectAlpha(OpacityFeature feature) {
             break;
     }
     auto dlg = xoj::popup::PopupWindowWrapper<xoj::popup::SelectOpacityDialog>(
-            gladeSearchPath, alpha, feature, [this, &th = *toolHandler](int alpha, OpacityFeature feature) {
+            gladeSearchPath, alpha, feature,
+            aliveFlag.bind([this, &th = *toolHandler](int alpha, OpacityFeature feature) {
                 switch (feature) {
                     case OPACITY_FILL_PEN:
                         th.setPenFill(alpha);
@@ -691,7 +689,7 @@ void Control::selectAlpha(OpacityFeature feature) {
                 }
                 // The fill opacity changes no tool event
                 notifyStyleBars();
-            });
+            }));
     dlg.show(getGtkWindow());
 }
 
@@ -1159,10 +1157,10 @@ void Control::transformPages(const std::vector<size_t>& pageNumbers, const xoj::
 void Control::insertPdfPages() {
     clearSelectionEndText();
 
-    xoj::OpenDlg::showImportPdfDialog(getGtkWindow(), this->settings, [this](fs::path file) {
+    xoj::OpenDlg::showImportPdfDialog(getGtkWindow(), this->settings, aliveFlag.bind([this](fs::path file) {
         auto popup = xoj::popup::PopupWindowWrapper<xoj::popup::ImportPdfPagesDialog>(
                 this->getGladeSearchPath(), std::move(file),
-                [this](const xoj::popup::ImportPdfPagesSelection& selection) {
+                aliveFlag.bind([this](const xoj::popup::ImportPdfPagesSelection& selection) {
                     using Position = xoj::popup::PdfInsertPosition;
                     const size_t current = this->getCurrentPageNo();
                     size_t position = this->doc->getPageCount();
@@ -1173,9 +1171,9 @@ void Control::insertPdfPages() {
                         !error.empty()) {
                         XojMsgBox::showErrorToUser(this->getGtkWindow(), error);
                     }
-                });
+                }));
         popup.show(getGtkWindow());
-    });
+    }));
 }
 
 auto Control::insertPdfPages(const fs::path& file, const std::vector<size_t>& pdfPages, size_t position)
@@ -1250,7 +1248,7 @@ void Control::askInsertPdfPage(size_t pdfPage) {
                                  "Would you like to insert this page?\n\n"
                                  "Tip: You can select {2} to insert a PDF page.") %
                               static_cast<int64_t>(pdfPage + 1) % pathToMenuEntry),
-                           "", buttons, [ctrl = this, pdfPage](int response) {
+                           "", buttons, aliveFlag.bind([ctrl = this, pdfPage](int response) {
                                if (response == Responses::AFTER || response == Responses::END) {
                                    Document* doc = ctrl->getDocument();
 
@@ -1266,7 +1264,7 @@ void Control::askInsertPdfPage(size_t pdfPage) {
                                        ctrl->insertPage(page, position);
                                    }
                                }
-                           });
+                           }));
 }
 
 void Control::insertNewPage(size_t position, bool automatedInsertion) {
@@ -1336,10 +1334,10 @@ void Control::insertPage(const PageRef& page, size_t position, bool shouldScroll
 void Control::gotoPage() {
     auto popup = xoj::popup::PopupWindowWrapper<xoj::popup::GotoDialog>(
             this->gladeSearchPath, this->getCurrentPageNo(), this->doc->getPageCount(),
-            [scroll = this->scrollHandler](size_t pageNumber) {
+            this->aliveFlag.bind([scroll = this->scrollHandler](size_t pageNumber) {
                 xoj_assert(pageNumber != 0);
                 scroll->jumpToPage(pageNumber - 1);
-            });
+            }));
     popup.show(GTK_WINDOW(this->win->getWindow()));
 }
 
@@ -1373,7 +1371,9 @@ void Control::paperFormat() {
 
     auto popup = xoj::popup::PopupWindowWrapper<xoj::popup::PageTransformDialog>(
             this->gladeSearchPath, this->settings, this->doc, current, getSelectedPageIndices(),
-            [this](const std::vector<size_t>& pages, const xoj::PageChange& change) { transformPages(pages, change); });
+            aliveFlag.bind([this](const std::vector<size_t>& pages, const xoj::PageChange& change) {
+                transformPages(pages, change);
+            }));
     popup.show(GTK_WINDOW(this->win->getWindow()));
 }
 
@@ -1394,13 +1394,13 @@ void Control::changePageBackgroundColor() {
         return;
     }
 
-    xoj::popup::PopupWindowWrapper<SelectBackgroundColorDialog> dlg(this, [p, ctrl = this](Color color) {
+    xoj::popup::PopupWindowWrapper<SelectBackgroundColorDialog> dlg(this, aliveFlag.bind([p, ctrl = this](Color color) {
         const Color before = p->getBackgroundColor();
         // The page may have moved, or be gone, since the dialog was opened
         if (color != before && PageBackgroundColorUndoAction::apply(ctrl, p, color)) {
             ctrl->undoRedo->addUndoAction(std::make_unique<PageBackgroundColorUndoAction>(p, before, color));
         }
-    });
+    }));
     dlg.show(GTK_WINDOW(this->win->getWindow()));
 }
 
@@ -2018,10 +2018,11 @@ void Control::askToOpenFile() {
      */
     this->close([ctrl = this](bool closed) {
         if (closed) {
-            xoj::OpenDlg::showOpenFileDialog(ctrl->getGtkWindow(), ctrl->settings, [ctrl](fs::path path) {
-                g_message("%s", (_F("file: {1}") % path.string()).c_str());
-                ctrl->openFileWithoutSavingTheCurrentDocument(std::move(path), false, -1, [](bool) {});
-            });
+            xoj::OpenDlg::showOpenFileDialog(
+                    ctrl->getGtkWindow(), ctrl->settings, ctrl->aliveFlag.bind([ctrl](fs::path path) {
+                        g_message("%s", (_F("file: {1}") % path.string()).c_str());
+                        ctrl->openFileWithoutSavingTheCurrentDocument(std::move(path), false, -1, [](bool) {});
+                    }));
         }
     });
 }
@@ -2201,14 +2202,16 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
                 this->getGtkWindow(), _("File version mismatch"),
                 _("The file being loaded has a file format version newer than the one currently supported by this "
                   "version of Xournal++, so it may not load properly. Open anyways?"),
-                buttons, [afterOpen = std::move(afterOpen), callback = std::move(callback)](int response) mutable {
-                    if (response == YES) {
-                        afterOpen();
-                        callback(true);
-                    } else {
-                        callback(false);
-                    }
-                });
+                buttons,
+                aliveFlag.bind(
+                        [afterOpen = std::move(afterOpen), callback = std::move(callback)](int response) mutable {
+                            if (response == YES) {
+                                afterOpen();
+                                callback(true);
+                            } else {
+                                callback(false);
+                            }
+                        }));
     } else {
         afterOpen();
         callback(true);
@@ -2491,9 +2494,9 @@ void Control::promptMissingPdf(Control::MissingPdfData& missingPdf, const fs::pa
         buttons.insert(buttons.begin(),
                        {_("Use proposed PDF"), static_cast<int>(MissingPdfDialogOptions::USE_PROPOSED)});
     }
-    XojMsgBox::askQuestion(
-            this->getGtkWindow(), _("Missing PDF background file"), msg, buttons,
-            std::bind(&Control::missingPdfDialogResponseHandler, this, proposedPdfFilepath, std::placeholders::_1));
+    XojMsgBox::askQuestion(this->getGtkWindow(), _("Missing PDF background file"), msg, buttons,
+                           aliveFlag.bind(std::bind(&Control::missingPdfDialogResponseHandler, this,
+                                                    proposedPdfFilepath, std::placeholders::_1)));
 }
 
 void Control::missingPdfDialogResponseHandler(fs::path proposedPdfFilepath, int responseId) {
@@ -2504,12 +2507,13 @@ void Control::missingPdfDialogResponseHandler(fs::path proposedPdfFilepath, int 
             }
             break;
         case MissingPdfDialogOptions::SELECT_OTHER:
-            Util::execInUiThread([this]() {
-                xoj::OpenDlg::showAnnotatePdfDialog(getGtkWindow(), settings, [this](fs::path path, bool attachPdf) {
-                    if (!path.empty()) {
-                        this->pageBackgroundChangeController->changePdfPagesBackground(path, attachPdf);
-                    }
-                });
+            aliveFlag.post([this]() {
+                xoj::OpenDlg::showAnnotatePdfDialog(
+                        getGtkWindow(), settings, aliveFlag.bind([this](fs::path path, bool attachPdf) {
+                            if (!path.empty()) {
+                                this->pageBackgroundChangeController->changePdfPagesBackground(path, attachPdf);
+                            }
+                        }));
             });
             break;
         case MissingPdfDialogOptions::REMOVE:
@@ -2522,8 +2526,8 @@ void Control::missingPdfDialogResponseHandler(fs::path proposedPdfFilepath, int 
 
 void Control::loadMetadata(MetadataEntry md) {
     // Later, when the document is processed. The application or its window may be closed by then.
-    Util::execInUiThread([this, alive = aliveFlag.token(), md = std::move(md)]() {
-        if (!alive || !this->win) {
+    aliveFlag.post([this, md = std::move(md)]() {
+        if (!this->win) {
             return;
         }
         if (zoom->isZoomPresentationMode()) {
@@ -2543,11 +2547,11 @@ void Control::askToAnnotatePdf() {
     this->close([ctrl = this](bool closed) {
         if (closed) {
             xoj::OpenDlg::showAnnotatePdfDialog(ctrl->getGtkWindow(), ctrl->settings,
-                                                [ctrl](fs::path path, bool attachPdf) {
+                                                ctrl->aliveFlag.bind([ctrl](fs::path path, bool attachPdf) {
                                                     if (!path.empty()) {
                                                         ctrl->openPdfFile(std::move(path), attachPdf, -1);
                                                     }
-                                                });
+                                                }));
         }
     });
 }
@@ -2566,7 +2570,7 @@ void Control::showPrintDialog(const std::vector<size_t>& preselectedPages) {
 }
 
 void Control::block(const string& name) {
-    if (this->isBlocking) {
+    if (this->blockCount++ > 0 || !this->win) {
         return;
     }
 
@@ -2584,30 +2588,27 @@ void Control::block(const string& name) {
     gtk_widget_set_visible(this->statusbar, true);
 
     this->maxState = 100;
-    this->isBlocking = true;
 }
 
 void Control::unblock() {
-    if (!this->isBlocking) {
+    if (this->blockCount == 0 || --this->blockCount > 0) {
         return;
     }
 
-    this->win->setDynamicallyGeneratedSubmenuDisabled(false);
-    actionDB->setBlocked(false);
-    getCursor()->setCursorBusy(false);
-    disableSidebarTmp(false);
+    if (this->win) {
+        this->win->setDynamicallyGeneratedSubmenuDisabled(false);
+        actionDB->setBlocked(false);
+        getCursor()->setCursorBusy(false);
+        disableSidebarTmp(false);
 
-    gtk_widget_set_visible(this->statusbar, false);
-
-    this->isBlocking = false;
+        gtk_widget_set_visible(this->statusbar, false);
+    }
 
     if (!this->waitingCloses.empty()) {
         // Later, so that the job that just ended is done with the window first
-        Util::execInUiThread([waiting = std::exchange(this->waitingCloses, {}), alive = aliveFlag.token(), this]() {
-            if (alive) {
-                for (const auto& w: waiting) {
-                    this->close(w.callback, w.allowDestroy, w.allowCancel, w.forceClose);
-                }
+        aliveFlag.post([waiting = std::exchange(this->waitingCloses, {}), this]() {
+            for (const auto& w: waiting) {
+                this->close(w.callback, w.allowDestroy, w.allowCancel, w.forceClose);
             }
         });
     }
@@ -2626,8 +2627,8 @@ void Control::cancelWaitingCloses() {
 void Control::setMaximumState(size_t max) { this->maxState = max; }
 
 void Control::setCurrentState(size_t state) {
-    Util::execInUiThread([state, this, alive = aliveFlag.token()]() {
-        if (!alive || !this->pgState || this->maxState == 0) {
+    aliveFlag.post([state, this]() {
+        if (!this->pgState || this->maxState == 0) {
             return;
         }
         gtk_progress_bar_set_fraction(this->pgState,
@@ -2810,13 +2811,13 @@ void Control::exportAsPdf() {
 
     auto suggestedPath = createExportFilePath(this->doc, this->settings);
 
-    auto callback = [ctrl = this](std::optional<fs::path> out) {
+    auto callback = aliveFlag.bind([ctrl = this](std::optional<fs::path> out) {
         if (out) {
             auto* job = new PdfExportJob(ctrl, std::move(*out));
             ctrl->scheduler->addJob(job, JOB_PRIORITY_NONE);
             job->unref();
         }
-    };
+    });
 
     xoj::SaveExportDialog::showExportFileDialog(this->getGtkWindow(), this->settings, std::move(suggestedPath),
                                                 xoj::FileTypes::PDF, std::move(callback));
@@ -2832,22 +2833,21 @@ void Control::showExportDialog(std::optional<std::vector<size_t>> preselectedPag
     // First open the ExportDialog selecting the format and various parameters
     xoj::popup::PopupWindowWrapper<xoj::popup::ExportDialog> popup(
             this->getGladeSearchPath(), this->getCurrentPageNo() + 1, this->getDocument()->getPageCount(),
-            this->getDocument()->hasPdf(),
-            [ctrl = this](std::unique_ptr<ExportParameters> params) {
+            this->getDocument()->hasPdf(), aliveFlag.bind([ctrl = this](std::unique_ptr<ExportParameters> params) {
                 auto suggestedPath = createExportFilePath(ctrl->doc, ctrl->settings);
                 const auto& filetype = params->format->getFileType();
 
                 // Now ask the user for a file path
                 xoj::SaveExportDialog::showExportFileDialog(
                         ctrl->getGtkWindow(), ctrl->settings, std::move(suggestedPath), filetype,
-                        [ctrl, params = std::move(params)](std::optional<fs::path> p) mutable {
+                        ctrl->aliveFlag.bind([ctrl, params = std::move(params)](std::optional<fs::path> p) mutable {
                             if (p) {
                                 auto* job = new CustomExportJob(ctrl, std::move(p.value()), std::move(params));
                                 ctrl->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
                                 job->unref();
                             }
-                        });
-            },
+                        }));
+            }),
             this->getDocument(), this->getSettings(), std::move(preselectedPages));
     popup.show(this->getGtkWindow());
 }
@@ -2880,16 +2880,16 @@ void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
         auto suggestedPath = this->doc->createSaveFoldername(this->settings->getLastSavePath());
         suggestedPath /= this->doc->createSaveFilename(Document::XOPP, this->settings->getDefaultSaveName());
         this->doc->unlock_shared();
-        xoj::SaveExportDialog::showSaveFileDialog(
-                getGtkWindow(), settings, std::move(suggestedPath),
-                [doSave = std::move(doSave), ctrl = this, cb = std::move(callback)](std::optional<fs::path> p) {
-                    if (p && !p->empty()) {
-                        ctrl->settings->setLastSavePath(p->parent_path());
-                        doSave(std::move(p));
-                    } else {
-                        cb(false);
-                    }
-                });
+        xoj::SaveExportDialog::showSaveFileDialog(getGtkWindow(), settings, std::move(suggestedPath),
+                                                  aliveFlag.bind([doSave = std::move(doSave), ctrl = this,
+                                                                  cb = std::move(callback)](std::optional<fs::path> p) {
+                                                      if (p && !p->empty()) {
+                                                          ctrl->settings->setLastSavePath(p->parent_path());
+                                                          doSave(std::move(p));
+                                                      } else {
+                                                          cb(false);
+                                                      }
+                                                  }));
     } else {
         doSave(std::nullopt);
     }
@@ -2972,7 +2972,7 @@ void Control::quit(bool allowCancel) {
 
 void Control::close(std::function<void(bool)> callback, const bool allowDestroy, const bool allowCancel,
                     const bool forceClose) {
-    if (this->isBlocking) {
+    if (this->blockCount > 0) {
         // A job is reading the document: closing it now would truncate the job's file, or crash
         this->waitingCloses.push_back({std::move(callback), allowDestroy, allowCancel, forceClose});
         return;
@@ -3005,7 +3005,8 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
         }
         XojMsgBox::askQuestion(
                 getGtkWindow(), message, std::string(), std::move(buttons),
-                [ctrl = this, saveAs, allowDestroy, allowCancel, callback = std::move(callback)](int response) {
+                aliveFlag.bind([ctrl = this, saveAs, allowDestroy, allowCancel,
+                                callback = std::move(callback)](int response) {
                     auto execAfter = [allowDestroy, ctrl, cb = callback](bool saved) {
                         if (saved && allowDestroy) {
                             ctrl->closeDocument();
@@ -3029,7 +3030,7 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
                     bool safeToClose = response == DISCARD;
                     ctrl->restoredEmergencyDiscarded = safeToClose;
                     execAfter(safeToClose);
-                },
+                }),
                 SAVE);
     } else {
         if (allowDestroy) {

@@ -394,11 +394,11 @@ static int applib_openDialog(lua_State* L) {
     const std::string& pluginName = plugin->getName();
     auto header = (error ? std::string("<b>Error in </b>") : "") + std::string("Xournal++ Plugin «") + pluginName + "»";
 
-    XojMsgBox::askQuestionWithMarkup(nullptr, header, msg, buttons, [cb, plugin](int response) {
+    XojMsgBox::askQuestionWithMarkup(nullptr, header, msg, buttons, plugin->bind([cb, plugin](int response) {
         if (cb != "" && response >= 1) {
             plugin->callFunction(cb, static_cast<ptrdiff_t>(response));
         }
-    });
+    }));
 
     return 0;
 }

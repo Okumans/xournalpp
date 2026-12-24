@@ -22,8 +22,8 @@ class DocumentListener;
 class DocumentHandler {
 public:
     DocumentHandler() = default;
-
-    ~DocumentHandler() = default;
+    /// Listeners may outlive the handler: they forget it
+    ~DocumentHandler();
 
 public:
     void fireDocumentChanged(DocumentChangeType type);

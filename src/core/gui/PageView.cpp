@@ -1357,7 +1357,7 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
         if (click) {
             // Follow once the tool has finished with this release (Smart Select may still select something)
             const bool smart = control->getToolHandler()->getToolType() == TOOL_SMART_SELECT;
-            Util::execInUiThread([control, target = press->target, smart]() {
+            control->getAliveToken().post([control, target = press->target, smart]() {
                 if (smart && control->getWindow() && control->getWindow()->getXournal()->getSelection()) {
                     return;
                 }

@@ -26,7 +26,8 @@ class Control;
 class LayerController: public DocumentListener {
 public:
     LayerController(Control* control);
-    ~LayerController() override = default;
+    /// Listeners may outlive the controller: they forget it
+    ~LayerController() override;
 
 public:
     void documentChanged(DocumentChangeType type) override;
