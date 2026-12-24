@@ -348,15 +348,20 @@ TEST_F(PdfOpsGtkTest, ExportDialogScrollsToTheFirstSelectedPage) {
             std::vector<size_t>{47, 45});
     const DialogWidgets ui{dlg.getWindow()};
     gtk_window_present(dlg.getWindow());
-    const gint64 end = g_get_monotonic_time() + 500000;
+    GtkWidget* scroller = ui.get("exportPickerScroll");
+    graphene_rect_t bounds{};
+    const auto inView = [&] {
+        return gtk_widget_compute_bounds(ui.card("exportFlowBox", 45), scroller, &bounds) && bounds.origin.y >= -1.0F &&
+               bounds.origin.y + bounds.size.height <= static_cast<float>(gtk_widget_get_height(scroller)) + 1.0F;
+    };
+    const gint64 start = g_get_monotonic_time();
     const guint wakeUp = g_timeout_add(10, +[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr);
-    while (g_get_monotonic_time() < end) {
+    // Half a second in any case, so that a later layout cannot scroll away again; longer on a loaded computer
+    while (g_get_monotonic_time() < start + 500000 || (!inView() && g_get_monotonic_time() < start + 10000000)) {
         g_main_context_iteration(nullptr, true);
     }
     g_source_remove(wakeUp);
 
-    GtkWidget* scroller = ui.get("exportPickerScroll");
-    graphene_rect_t bounds{};
     ASSERT_TRUE(gtk_widget_compute_bounds(ui.card("exportFlowBox", 45), scroller, &bounds));
     EXPECT_GE(bounds.origin.y, -1.0F);
     EXPECT_LE(bounds.origin.y + bounds.size.height, static_cast<float>(gtk_widget_get_height(scroller)) + 1.0F);

@@ -98,7 +98,7 @@ public:
      * @brief Simply deletes an overlay and any trace of it on the display (provided the overlay is contained in the
      * given range)
      */
-    void deleteOverlayView(xoj::view::OverlayView* v, const Range& rg) override;
+    void deleteOverlayView(xoj::view::OverlayView* v, Range rg) override;
 
     double getZoom() const override;
     int getDpiScaleFactor() const override;
