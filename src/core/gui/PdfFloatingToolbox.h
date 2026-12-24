@@ -9,6 +9,7 @@
 #include <glib.h>     // for gboolean
 #include <gtk/gtk.h>  // for GtkButton, GtkOverlay
 
+#include "model/LinkTarget.h"       // for LinkTargetPtr
 #include "pdf/base/XojPdfPage.h"    // for XojPdfPageSelectionStyle
 #include "util/Color.h"             // for Color
 #include "util/raii/AliveFlag.h"    // for AliveFlag
@@ -94,10 +95,13 @@ private:
     static void switchSelectTypeCb(GtkButton* button, PdfFloatingToolbox* pft);
     static void strikethroughCb(GtkButton* button, PdfFloatingToolbox* pft);
     static void underlineCb(GtkButton* button, PdfFloatingToolbox* pft);
+    static void linkCb(GtkButton* button, PdfFloatingToolbox* pft);
     static void copyTextCb(GtkButton* button, PdfFloatingToolbox* pft);
     static void highlightCb(GtkButton* button, PdfFloatingToolbox* pft);
 
-    void createStrokes(PdfMarkerStyle position, PdfMarkerStyle width, int markerOpacity);
+    /// Marks the selected text, as one undo step
+    void createStrokes(PdfMarkerStyle position, PdfMarkerStyle width, int markerOpacity,
+                       const LinkTargetPtr& link = nullptr);
     void connectSignal(gpointer instance, const char* detailedSignal, GCallback handler);
 
 private:

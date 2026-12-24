@@ -681,28 +681,25 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
 
     // Links: a click with a non-drawing tool follows them, Ctrl+click with any tool (see onButtonReleaseEvent)
     this->linkPress.reset();
-    if (this->canFollowLinks() && (pos.isControlDown() || h->activeCanvasTool().followsLinksOnClick())) {
-        if (auto link = this->links.at(*xournal->getDocument(), this->page, x, y, zoom)) {
-            const bool ctrl = pos.isControlDown();
-            const bool plainClickFollows = this->plainClickFollows(*link);
-            bool objectHere = false;
-            if (h->getToolType() == TOOL_SMART_SELECT &&
-                !ctrl) {  // a click on an object selects it, not the link below
-                SelectObject hit(this);
-                hit.findAt(x, y, false, false);
-                objectHere = hit.getMatch() != nullptr;
-            }
-            if (ctrl || (plainClickFollows && !objectHere)) {
-                ScrollHandling* scroll = xournal->getScrollHandling();
-                this->linkPress = LinkPress{std::move(link->target),
-                                            pos.x,
-                                            pos.y,
-                                            gtk_adjustment_get_value(scroll->getHorizontal()),
-                                            gtk_adjustment_get_value(scroll->getVertical()),
-                                            ctrl && !plainClickFollows};
-                if (this->linkPress->consumed) {
-                    return true;  // no stroke, no eraser: the release follows the link
-                }
+    if (auto link = this->linkAt(pos)) {
+        const bool ctrl = pos.isControlDown();
+        const bool plainClickFollows = this->plainClickFollows(*link);
+        bool objectHere = false;
+        if (h->getToolType() == TOOL_SMART_SELECT && !ctrl) {  // a click on an object selects it, not the link below
+            SelectObject hit(this);
+            hit.findAt(x, y, false, false);
+            objectHere = hit.getMatch() != nullptr;
+        }
+        if (ctrl || (plainClickFollows && !objectHere)) {
+            ScrollHandling* scroll = xournal->getScrollHandling();
+            this->linkPress = LinkPress{std::move(link->target),
+                                        pos.x,
+                                        pos.y,
+                                        gtk_adjustment_get_value(scroll->getHorizontal()),
+                                        gtk_adjustment_get_value(scroll->getVertical()),
+                                        ctrl && !plainClickFollows};
+            if (this->linkPress->consumed) {
+                return true;  // no stroke, no eraser: the release follows the link
             }
         }
     }
@@ -1755,15 +1752,26 @@ void XojPageView::drawLoadingPage(cairo_t* cr) {
     rerenderPageForTarget(getZoom(), getDpiScaleFactor());
 }
 
-bool XojPageView::canFollowLinks() const {
-    // The link tool and the text editor have their own ways with links
-    return !this->textEditor && this->xournal->getControl()->getToolHandler()->getToolType() != TOOL_LINK;
+std::optional<xoj::interaction::FoundLink> XojPageView::linkAt(const PositionInputData& pos) {
+    const auto* tools = this->xournal->getControl()->getToolHandler();
+    const double zoom = this->xournal->getZoom();
+    const double x = pos.x / zoom;
+    const double y = pos.y / zoom;
+    if (this->textEditor) {
+        // The text that is edited, which is not on the page yet. A plain click places the cursor.
+        return pos.isControlDown() ? this->textEditor->getLinkAt(x, y) : std::nullopt;
+    }
+    if (tools->getToolType() == TOOL_LINK ||  // it has its own ways with links
+        !(pos.isControlDown() || tools->activeCanvasTool().followsLinksOnClick())) {
+        return std::nullopt;
+    }
+    return this->links.at(*this->xournal->getDocument(), this->page, x, y, zoom);
 }
 
 bool XojPageView::plainClickFollows(const xoj::interaction::FoundLink& link) const {
     const auto* tools = this->xournal->getControl()->getToolHandler();
     // Smart Select takes hold of an object that is clicked, linked or not
-    return tools->activeCanvasTool().followsLinksOnClick() &&
+    return !this->textEditor && tools->activeCanvasTool().followsLinksOnClick() &&
            !(link.isObject && tools->getToolType() == TOOL_SMART_SELECT);
 }
 
@@ -1791,12 +1799,7 @@ void XojPageView::clearLinkHover() {
 
 void XojPageView::updateLinkHover(const PositionInputData& pos) {
     Control* control = this->xournal->getControl();
-    std::optional<xoj::interaction::FoundLink> link;
-    if (canFollowLinks() &&
-        (control->getToolHandler()->activeCanvasTool().followsLinksOnClick() || pos.isControlDown())) {
-        const double zoom = this->xournal->getZoom();
-        link = this->links.at(*control->getDocument(), this->page, pos.x / zoom, pos.y / zoom, zoom);
-    }
+    auto link = this->linkAt(pos);
     if (!link) {
         clearLinkHover();
         return;

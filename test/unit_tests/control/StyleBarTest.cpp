@@ -170,7 +170,7 @@ TEST(StyleBarModelTest, TextEditorStateSuppressesAlignForLinearLabel) {
     auto st = makeEditorState(standalone);
     EXPECT_EQ(st.kind, ContextKind::TextEditor);
     EXPECT_EQ(st.groups, (std::vector<StyleGroup>{StyleGroup::Font, StyleGroup::TextStyle, StyleGroup::TextColor,
-                                                  StyleGroup::TextAlign}));
+                                                  StyleGroup::TextAlign, StyleGroup::Link}));
     EXPECT_EQ(st.fontSize, 14.0);
     EXPECT_EQ(st.textBold, true);
     EXPECT_EQ(st.textAlignment, TextAlignment::CENTER);
@@ -181,7 +181,8 @@ TEST(StyleBarModelTest, TextEditorStateSuppressesAlignForLinearLabel) {
     linearLabel.isLinearLabel = true;
     auto lst = makeEditorState(linearLabel);
     EXPECT_EQ(lst.kind, ContextKind::TextEditor);
-    EXPECT_EQ(lst.groups, (std::vector<StyleGroup>{StyleGroup::Font, StyleGroup::TextStyle, StyleGroup::TextColor}));
+    EXPECT_EQ(lst.groups, (std::vector<StyleGroup>{StyleGroup::Font, StyleGroup::TextStyle, StyleGroup::TextColor,
+                                                   StyleGroup::Link}));
     EXPECT_FALSE(lst.showTextAlign);
     EXPECT_FALSE(lst.showTextJustify);
     EXPECT_FALSE(lst.textAlignment.has_value());

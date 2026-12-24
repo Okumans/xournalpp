@@ -74,11 +74,15 @@ struct TextEditor::KeyBindings {
     std::unordered_map<hash_type, mapped_type> table;
 
     bool processEvent(TextEditor* te, const KeyEvent& e) const {
-        auto it = table.find(hash(e));
-        if (it == table.end()) {
-            return false;
+        // GTK takes the Shift key as used up by an uppercase letter, but that could come from Caps Lock as well
+        if (gdk_keyval_is_upper(e.keyval) && !gdk_keyval_is_lower(e.keyval) && e.sourceEvent &&
+            (gdk_event_get_modifier_state(e.sourceEvent) & GDK_SHIFT_MASK)) {
+            if (const auto it = table.find(hash(PressedModifier(e.state) & SHIFT, e.keyval)); it != table.end()) {
+                return it->second(te);
+            }
         }
-        return it->second(te);
+        const auto it = table.find(hash(e));
+        return it != table.end() && it->second(te);
     }
 
     static bool undo(TextEditor* te) { return te->undoTextEdit(); }
@@ -117,9 +121,10 @@ inline const std::vector<TextEditor::KeyBindings::Command>& TextEditor::KeyBindi
              {hash(CTRL, GDK_KEY_u), hash(CTRL, GDK_KEY_U)},
              wrap<&TextEditor::toggleAttribute<Text::UNDERLINE>>},
             {Id::STRIKETHROUGH,
-             "Ctrl+Shift+K",
+             "Ctrl+Shift+X",
              N_("Strikethrough"),
-             {hash(CTRL & SHIFT, GDK_KEY_k), hash(CTRL & SHIFT, GDK_KEY_K), hash(CTRL, GDK_KEY_K)},
+             // Not Ctrl and an uppercase X, which is Cut with Caps Lock on
+             {hash(CTRL & SHIFT, GDK_KEY_x), hash(CTRL & SHIFT, GDK_KEY_X)},
              wrap<&TextEditor::toggleAttribute<Text::STRIKETHROUGH>>},
             {Id::SUPERSCRIPT,
              "Ctrl+.",
@@ -137,6 +142,11 @@ inline const std::vector<TextEditor::KeyBindings::Command>& TextEditor::KeyBindi
              // Without Shift: GTK may consume it when it produces the uppercase keyval
              {hash(CTRL & SHIFT, GDK_KEY_h), hash(CTRL & SHIFT, GDK_KEY_H), hash(CTRL, GDK_KEY_H)},
              wrap<&TextEditor::toggleHighlight>},
+            {Id::LINK,
+             "Ctrl+Shift+K",
+             N_("Add or change a link"),
+             {hash(CTRL & SHIFT, GDK_KEY_k), hash(CTRL & SHIFT, GDK_KEY_K), hash(CTRL, GDK_KEY_K)},
+             wrap<&TextEditor::editLink>},
             {Id::LARGER_FONT,
              "Ctrl++",
              N_("Larger font"),

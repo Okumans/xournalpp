@@ -299,8 +299,8 @@ private:
     void markBufferFullDirtyLocked();
     void markBufferRangeDirtyLocked(const Range& rg);
 
-    /// Whether links react to the pointer now
-    bool canFollowLinks() const;
+    /// The link that reacts to the pointer there, with the keys that are held
+    std::optional<xoj::interaction::FoundLink> linkAt(const PositionInputData& pos);
     /// Whether a click without Ctrl follows this link, for a tool that follows links on a click
     bool plainClickFollows(const xoj::interaction::FoundLink& link) const;
     /// Hover feedback for links: their look under the pointer, the link cursor and a tooltip naming the target

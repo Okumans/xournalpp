@@ -72,8 +72,8 @@ protected:
     void exportPageLayers(size_t page);
     /// The links of the elements in the given layers, or in the visible ones if there is no choice of layers. The
     /// caller holds the document lock.
-    static std::vector<xoj::pdf::PdfLink> linksOf(const XojPage& page, const LayerRangeVector* layers,
-                                                  const PageNumbers& pages);
+    std::vector<xoj::pdf::PdfLink> linksOf(const XojPage& page, const LayerRangeVector* layers,
+                                           const PageNumbers& pages) const;
     /// Tells the links which page of the PDF shows which page of the notebook. Returns the number of pages in the
     /// range.
     size_t collectExportedPages(const PageRangeVector& range, size_t pageCount, bool progressiveMode);

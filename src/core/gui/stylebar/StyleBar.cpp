@@ -1865,9 +1865,11 @@ GtkWidget* StyleBar::buildLink() {
         } else {
             gtk_widget_unset_state_flags(button, GTK_STATE_FLAG_CHECKED);
         }
-        const char* tooltip = !st.link ? _("The objects have different links (Ctrl+Shift+K)") :
-                              *st.link ? _("Change Link (Ctrl+Shift+K)") :
-                                         _("Add Link (Ctrl+Shift+K)");
+        const char* tooltip =
+                !st.link ? (st.kind == ContextKind::TextEditor ? _("The words have different links (Ctrl+Shift+K)") :
+                                                                 _("The objects have different links (Ctrl+Shift+K)")) :
+                *st.link ? _("Change Link (Ctrl+Shift+K)") :
+                           _("Add Link (Ctrl+Shift+K)");
         gtk_widget_set_tooltip_text(button, tooltip);
         xoj::util::gtk::setAccessibleLabel(button, tooltip);
     });

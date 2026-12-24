@@ -232,12 +232,13 @@ struct ActionProperties<Action::DELETE> {
     }
 };
 
-/** Only enabled when there is a selection: see Control::setClipboardHandlerSelection() */
+/** Only enabled when there is a selection (see Control::setClipboardHandlerSelection()), or while a text is edited (see
+ *  TextEditor::updateFormattingActions()) */
 template <>
 struct ActionProperties<Action::EDIT_LINK> {
     static bool initiallyEnabled(Control*) { return false; }
     static constexpr const char* accelerators[] = {"<Ctrl><Shift>k", nullptr};
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->editSelectionLink(); }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->editLink(); }
 };
 
 template <>

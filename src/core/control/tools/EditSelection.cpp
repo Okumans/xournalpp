@@ -495,13 +495,14 @@ auto EditSelection::getLinkAt(double x, double y) const -> LinkTargetPtr {
     using namespace xoj::interaction;
     PickLayer linked;
     for (const Element* e: this->getElementsView()) {
-        if (e->getLink()) {
+        if (e->hasLinks()) {
             linked.elements.push_back(e);
         }
     }
-    const HitContext ctx{this->view->getXournal()->getZoom(), TOOL_NONE, HitPurpose::Activate};
-    if (const auto picked = pickAt(std::span(&linked, 1), x, y, ctx, {.interior = true})) {
-        return picked.element->getLink();
+    LinkedWordsCache words;
+    if (const auto link = linkAmong(std::span(&linked, 1), x, y, this->view->getXournal()->getZoom(),
+                                    HitPurpose::Activate, words)) {
+        return link->target;
     }
     return getLink().value_or(LinkTargetPtr{});
 }

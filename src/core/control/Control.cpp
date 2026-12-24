@@ -760,25 +760,53 @@ void Control::reorderSelection(EditSelection::OrderChange change) {
     this->undoRedo->addUndoAction(std::move(undoAction));
 }
 
-void Control::editSelectionLink() {
-    EditSelection* sel = win ? win->getXournal()->getSelection() : nullptr;
-    if (!sel) {
+void Control::editLink() {
+    if (!win) {
+        return;
+    }
+    if (const TextEditor* editor = getTextEditor()) {
+        editLinkOfWords(*editor);
+    } else if (EditSelection* sel = win->getXournal()->getSelection()) {
+        win->getXournal()->editLink(*sel->getView(), sel->getRect(),
+                                    {.current = sel->getLink(),
+                                     .mixedNote = _("The selected objects have different links"),
+                                     .apply = [this](LinkTargetPtr target) {
+                                         EditSelection* selection = win->getXournal()->getSelection();
+                                         if (selection && selection->setLink(target)) {
+                                             notifyStyleBars();
+                                         }
+                                     }});
+    }
+}
+
+void Control::editLinkOfWords(const TextEditor& editor) {
+    const auto words = editor.getWordsToLink();
+    if (!words) {
+        AdwToast* toast = adw_toast_new(_("Select the words to link first"));
+        adw_toast_set_timeout(toast, 3);
+        adw_toast_overlay_add_toast(win->getToastOverlay(), toast);
         return;
     }
     this->doc->lock_shared();
-    const size_t pageNo = this->doc->indexOf(sel->getSourcePage());
+    const size_t pageNo = this->doc->indexOf(editor.getPage());
     this->doc->unlock_shared();
-    win->getXournal()->editLink(sel->getView()->toWidgetCoordinates(sel->getRect()),
-                                {sel->getLink(), pageNo == npos ? 0 : pageNo,
-                                 [this](LinkTargetPtr target) {
-                                     EditSelection* selection = win->getXournal()->getSelection();
-                                     if (selection && selection->setLink(target)) {
-                                         notifyStyleBars();
+    const XojPageView* view = pageNo == npos ? nullptr : win->getXournal()->getViewFor(pageNo);
+    if (!view) {
+        return;
+    }
+    const Range area = editor.getBoundsOf(*words);
+    win->getXournal()->editLink(*view, {area.minX, area.minY, area.getWidth(), area.getHeight()},
+                                {.current = words->current,
+                                 .mixedNote = _("The selected words have different links"),
+                                 .apply = [this, &editor](LinkTargetPtr target) {
+                                     TextEditor* open = getTextEditor();
+                                     if (open != &editor) {
+                                         return;  // it was closed in the meantime
                                      }
-                                 },
-                                 [this](const LinkTarget& target) {
-                                     LinkFollower follower(this);
-                                     target.follow(follower);
+                                     // An input method may have added its text when the popover took the keyboard
+                                     if (const auto now = open->getWordsToLink()) {
+                                         open->setLink(now->start, now->end, target);
+                                     }
                                  }});
 }
 
@@ -3311,9 +3339,7 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
             // An address leads to the same place from anywhere, a page only from its own notebook
             std::shared_lock lock(*this->doc);
             for (Element* e: pasted) {
-                if (e->getLink() && !e->getLink()->isWithin(*this->doc)) {
-                    e->setLink(nullptr);
-                }
+                e->keepLinks([this](const LinkTarget& target) { return target.isWithin(*this->doc); });
             }
         }
         undoRedo->addUndoAction(std::move(pasteAddUndoAction));

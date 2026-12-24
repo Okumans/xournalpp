@@ -5,6 +5,7 @@
 #include "util/Color.h"
 #include "util/Matrix.h"
 #include "util/raii/CairoWrappers.h"
+#include "view/LinkedWords.h"
 #include "view/Repaintable.h"
 #include "view/TextHighlight.h"
 
@@ -111,17 +112,12 @@ void TextEditionView::draw(cairo_t* cr) const {
     }
 }
 
-void TextEditionView::drawWithoutDrawingAids(cairo_t* cr) const {
+static void drawText(cairo_t* cr, const Text& text, PangoLayout* layout) {
     xoj::util::CairoSaveGuard saveGuard(cr);
-
-    const Text* textElement = this->textEditor->getTextElement();
-    Util::cairo_set_source_rgbi(cr, textElement->getColor());
+    Util::cairo_set_source_rgbi(cr, text.getColor());
 
     // From now on, coordinates are in textElement coordinates
-    textElement->getTransformation().transformCairo(cr);
-
-    // The data is owned by textEditor
-    PangoLayout* layout = this->textEditor->getUpToDateLayout();
+    text.getTransformation().transformCairo(cr);
 
     // The cairo context might have changed. Update the pango layout
     pango_cairo_update_layout(cr, layout);
@@ -131,6 +127,18 @@ void TextEditionView::drawWithoutDrawingAids(cairo_t* cr) const {
     // Below the text selection, which is a background of the layout
     drawTextHighlights(cr, layout);
     pango_cairo_show_layout(cr, layout);
+}
+
+void TextEditionView::drawWithoutDrawingAids(cairo_t* cr) const {
+    const Text* textElement = this->textEditor->getTextElement();
+    // The data is owned by textEditor
+    PangoLayout* layout = this->textEditor->getUpToDateLayout();
+    drawText(cr, *textElement, layout);
+    // As on the page
+    const double zoom = parent->getZoom();
+    for (auto& words: linkedWordsOf(textElement->getTransformation(), layout)) {
+        UnderlineLook(std::move(words.lines)).paint(cr, zoom, this->textEditor->getLinkColor(), LinkState::Rest);
+    }
 }
 
 bool TextEditionView::isViewOf(const OverlayBase* overlay) const { return overlay == this->textEditor; }

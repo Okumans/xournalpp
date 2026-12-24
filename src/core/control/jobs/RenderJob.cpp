@@ -12,7 +12,7 @@
 #include "control/Control.h"            // for Control
 #include "control/ToolEnums.h"          // for TOOL_PLAY_OBJECT
 #include "control/ToolHandler.h"        // for ToolHandler
-#include "control/interaction/PageLinks.h"  // for linkLookOf
+#include "control/interaction/PageLinks.h"  // for linkLooksOf
 #include "control/jobs/Job.h"           // for JOB_TYPE_RENDER, JobType
 #include "control/settings/CanvasColors.h"  // for CanvasRole
 #include "control/settings/Settings.h"      // for Settings
@@ -227,7 +227,7 @@ void RenderJob::renderToBuffer(cairo_t* cr, double zoom,
     const std::shared_ptr<PdfCache> pdfCache = this->view->xournal->getCache();
     localView.setPdfCache(pdfCache.get());
     const xoj::view::LinkMarks linkMarks{
-            &xoj::interaction::linkLookOf,
+            &xoj::interaction::linkLooksOf,
             this->view->xournal->getControl()->getSettings()->getCanvasColor(CanvasRole::LinkHighlight), zoom};
     localView.setLinkMarks(&linkMarks);
     localView.setMediaOverrides(snap.overrides.empty() ? nullptr : &snap.overrides);

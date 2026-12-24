@@ -178,10 +178,12 @@ void XojCairoPdfExport::drawPdfPage(ConstPageRef p, const LayerRangeVector* laye
     cairo_restore(this->cr);
 }
 
-auto XojCairoPdfExport::linksOf(const XojPage& page, const LayerRangeVector* range, const PageNumbers& pages)
+auto XojCairoPdfExport::linksOf(const XojPage& page, const LayerRangeVector* range, const PageNumbers& pages) const
         -> std::vector<xoj::pdf::PdfLink> {
+    const size_t pdfPageNr = page.getPdfPageNr();
+    const XojPdfPageSPtr background = pdfPageNr == npos ? nullptr : doc->getPdfPage(pdfPageNr);
     if (!range) {
-        return xoj::pdf::collectLinks(xoj::pdf::visibleLayersOf(page), pages);
+        return xoj::pdf::collectLinks(xoj::pdf::visibleLayersOf(page), pages, background.get());
     }
     const auto all = page.getLayersView();
     std::vector<const Layer*> layers;
@@ -190,7 +192,7 @@ auto XojCairoPdfExport::linksOf(const XojPage& page, const LayerRangeVector* ran
             layers.push_back(all[i]);
         }
     }
-    return xoj::pdf::collectLinks(layers, pages);
+    return xoj::pdf::collectLinks(layers, pages, background.get());
 }
 
 // export layers one by one to produce as many PDF pages as there are layers.

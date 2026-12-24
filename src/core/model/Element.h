@@ -87,6 +87,11 @@ public:
     const LinkTargetPtr& getLink() const;
     void setLink(LinkTargetPtr target);
 
+    /// Whether the element, or a part of it (words of its text), is a link
+    virtual bool hasLinks() const;
+    /// Removes the links `keep` returns false for, those of parts too
+    virtual void keepLinks(const std::function<bool(const LinkTarget&)>& keep);
+
     const xoj::util::Rectangle<double>& getSnappedBounds() const;
 
     const xoj::util::Rectangle<double>& getBoundingBox() const;

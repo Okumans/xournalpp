@@ -222,8 +222,9 @@ public:
     void onSettingsChanged();
 
     /// Opens the editor for a link
-    /// @param pointingTo what is linked, in widget coordinates
-    void editLink(const xoj::util::Rectangle<double>& pointingTo, xoj::LinkEditor::Request request);
+    /// @param area what is linked, in the coordinates of the page of the view
+    /// @param request without the page and what "Open" does, which are the same for every link
+    void editLink(const XojPageView& view, const xoj::util::Rectangle<double>& area, xoj::LinkEditor::Request request);
 
     /// Redraw the overlays and the page frames (the canvas colors changed, see CanvasColors.h)
     void repaintCanvasOverlays();

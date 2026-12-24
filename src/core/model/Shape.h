@@ -115,6 +115,9 @@ public:
 
     auto clone() const -> ElementPtr override;
 
+    bool hasLinks() const override;
+    void keepLinks(const std::function<bool(const LinkTarget&)>& keep) override;
+
     void serialize(ObjectOutputStream& out) const override;
     void readSerialized(ObjectInputStream& in) override;
 

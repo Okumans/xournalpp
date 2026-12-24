@@ -13,11 +13,13 @@
 #include <gdk/gdk.h>
 
 #include "control/ToolHandler.h"
+#include "control/interaction/PageLinks.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/PdfElemSelection.h"
 #include "control/zoom/ZoomControl.h"
 #include "gui/PdfFloatingToolbox.h"
 #include "gui/XournalView.h"
+#include "model/LinkTarget.h"
 #include "model/Stroke.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -159,6 +161,7 @@ TEST_F(PdfTextBarGtkTest, eachColorSitsBesideTheActionsItIsFor) {
     GtkWidget* lines = gtk_widget_get_parent(get("pdfTbTextColor"));
     EXPECT_EQ(gtk_widget_get_parent(get("pdfTbUnderline")), lines);
     EXPECT_EQ(gtk_widget_get_parent(get("pdfTbStrikethrough")), lines);
+    EXPECT_EQ(gtk_widget_get_parent(get("pdfTbLink")), lines);
     EXPECT_FALSE(gtk_widget_is_ancestor(get("pdfTbHighlight"), lines));
 
     EXPECT_EQ(gtk_widget_get_next_sibling(get("pdfTbHighlight")), get("pdfTbPalette"));
@@ -191,8 +194,8 @@ TEST_F(PdfTextBarGtkTest, aSelectedHighlightOffersColorsOnly) {
 
     selectHighlight(Color(140, 233, 154));
     EXPECT_FALSE(bar()->isHidden());
-    for (const char* id: {"pdfTbCopyText", "pdfTbHighlight", "pdfTbUnderline", "pdfTbStrikethrough", "pdfTbTextColor",
-                          "pdfTbChangeType"}) {
+    for (const char* id: {"pdfTbCopyText", "pdfTbHighlight", "pdfTbUnderline", "pdfTbStrikethrough", "pdfTbLink",
+                          "pdfTbTextColor", "pdfTbChangeType"}) {
         EXPECT_FALSE(gtk_widget_get_mapped(get(id))) << id;
     }
     EXPECT_TRUE(gtk_widget_get_mapped(get("pdfTbHighlightColor")));
@@ -224,8 +227,8 @@ TEST_F(PdfTextBarGtkTest, theTextColorMarksNothingUntilALineIsDrawn) {
 
 TEST_F(PdfTextBarGtkTest, everyButtonHasATooltipAndLeavesTheKeyboardOnTheCanvas) {
     selectText();
-    std::vector<const char*> ids{"pdfTbCopyText",  "pdfTbHighlight",  "pdfTbUnderline",     "pdfTbStrikethrough",
-                                 "pdfTbTextColor", "pdfTbChangeType", "pdfTbHighlightColor"};
+    std::vector<const char*> ids{"pdfTbCopyText", "pdfTbHighlight", "pdfTbUnderline",  "pdfTbStrikethrough",
+                                 "pdfTbLink",     "pdfTbTextColor", "pdfTbChangeType", "pdfTbHighlightColor"};
     ids.insert(ids.end(), std::begin(PRESETS), std::end(PRESETS));
     for (const char* id: ids) {
         const char* tooltip = gtk_widget_get_tooltip_text(get(id));
@@ -290,3 +293,63 @@ TEST_F(PdfTextBarGtkTest, toolKeysWorkWhileTheBarHasTheKeyboard) {
 }
 
 }  // namespace
+
+namespace {
+GtkWidget* findNamed(GtkWidget* root, const std::string& name) {
+    if (name == gtk_widget_get_name(root)) {
+        return root;
+    }
+    for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
+        if (GtkWidget* found = findNamed(c, name)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+}  // namespace
+
+TEST_F(PdfTextBarGtkTest, theLinkIsAnUnderlineMadeInOneStep) {
+    const auto popover = [&](const char* name) { return findNamed(window->getXournal()->getWidget(), name); };
+    selectText();
+    g_signal_emit_by_name(get("pdfTbLink"), "clicked");
+    ASSERT_TRUE(waitFor([&]() { return popover("linkEditor") && gtk_widget_get_mapped(popover("linkEditor")); }));
+    EXPECT_FALSE(gtk_widget_get_visible(popover("linkEditorRemove")));
+
+    // Closing it changes nothing
+    gtk_popover_popdown(GTK_POPOVER(popover("linkEditor")));
+    ASSERT_TRUE(waitFor([&]() { return !gtk_widget_get_mapped(popover("linkEditor")); }));
+    EXPECT_TRUE(bar()->hasSelection());
+    EXPECT_FALSE(bar()->isHidden());
+    EXPECT_EQ(elements().size(), 0U);
+
+    g_signal_emit_by_name(get("pdfTbLink"), "clicked");
+    ASSERT_TRUE(waitFor([&]() { return gtk_widget_get_mapped(popover("linkEditor")); }));
+    gtk_editable_set_text(GTK_EDITABLE(popover("linkEditorAddress")), "example.org");
+    g_signal_emit_by_name(popover("linkEditorAddress"), "activate");
+    EXPECT_FALSE(bar()->hasSelection());
+    EXPECT_TRUE(bar()->isHidden());
+    ASSERT_GT(elements().size(), 0U);
+    for (const auto* e: elements()) {
+        ASSERT_NE(e->getLink(), nullptr);
+        EXPECT_EQ(e->getLink()->toClipboardText(), "url:https://example.org");
+        EXPECT_EQ(static_cast<const Stroke*>(e)->getWidth(), 1);
+    }
+
+    // The words are what is clicked, not only the thin line below them
+    const auto* line = static_cast<const Stroke*>(elements().front());
+    const auto start = line->getPointVector().front();
+    xoj::interaction::PageLinks links;
+    const auto page = control->getCurrentPage();
+    const auto at = [&](double dx, double dy) {
+        return links.at(*control->getDocument(), page, start.x + dx, start.y + dy, 1.0).has_value();
+    };
+    EXPECT_TRUE(at(5, 0));
+    EXPECT_TRUE(at(5, -10));
+    EXPECT_FALSE(at(5, -40));
+    EXPECT_FALSE(at(-20, -10));
+
+    control->getUndoRedoHandler()->undo();
+    EXPECT_EQ(elements().size(), 0U);
+    links.elementsChanged();
+    EXPECT_FALSE(at(5, -10));
+}

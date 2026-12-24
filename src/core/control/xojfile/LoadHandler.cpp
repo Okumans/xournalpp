@@ -314,6 +314,11 @@ void LoadHandler::setElementLink(std::string address) {
     this->elementLink = linkFromAddress(address, this->pagesInFile);
 }
 
+bool LoadHandler::readStyles(Text& text, const std::string& styles) {
+    return text.deserializeStyleRuns(
+            styles, [this](std::string_view address) { return linkFromAddress(address, this->pagesInFile); });
+}
+
 void LoadHandler::addToLayer(ElementPtr element) {
     element->setLink(this->elementLink);
     this->layer->addElement(std::move(element));
@@ -422,7 +427,7 @@ void LoadHandler::setShapeLabelContents(std::string contents) {
         return;
     }
     this->shapeLabel->setText(std::move(contents));
-    if (!this->shapeLabelStyles.empty() && !this->shapeLabel->deserializeStyleRuns(this->shapeLabelStyles)) {
+    if (!this->shapeLabelStyles.empty() && !readStyles(*this->shapeLabel, this->shapeLabelStyles)) {
         g_warning("LoadHandler: ignoring one or more invalid inline text styles in a shape label");
     }
     this->shapeLabelStyles.clear();
@@ -493,7 +498,7 @@ void LoadHandler::setTextContents(std::string contents) {
     xoj_assert(this->text);
 
     this->text->setText(std::move(contents));
-    if (!this->textStyles.empty() && !this->text->deserializeStyleRuns(this->textStyles)) {
+    if (!this->textStyles.empty() && !readStyles(*this->text, this->textStyles)) {
         g_warning("LoadHandler: ignoring one or more invalid inline text styles");
     }
     this->textStyles.clear();

@@ -24,7 +24,9 @@
 #include <gtk/gtk.h>      // for GtkIMContext, GtkTextIter, GtkWidget
 #include <pango/pango.h>  // for PangoAttrList, PangoLayout
 
+#include "control/interaction/PageLinks.h"  // for FoundLink
 #include "model/Font.h"
+#include "model/LinkTarget.h"
 #include "model/OverlayBase.h"
 #include "model/PageRef.h"        // for PageRef
 #include "model/ShapeGeometry.h"  // for ShapeGeometry
@@ -85,6 +87,7 @@ public:
         SUPERSCRIPT,
         SUBSCRIPT,
         HIGHLIGHT,
+        LINK,
         LARGER_FONT,
         SMALLER_FONT,
         SELECT_ALL,
@@ -109,6 +112,8 @@ public:
     void mouseReleased();
 
     bool isEventInEditor(double x, double y) const;  ///< Coordinates are in Page coordinates
+    /// The linked words at (x, y), in page coordinates
+    std::optional<xoj::interaction::FoundLink> getLinkAt(double x, double y) const;
 
     /**
      * @brief Returns a pointer to the edited Text element.
@@ -131,6 +136,20 @@ public:
     void setHighlight(std::optional<Color> highlight);
     /// Turns the highlight on, in the color used last (ToolHandler::getTextHighlightColor), or off
     void setHighlighted(bool highlighted);
+    /// Makes the bytes [start, end) of the text a link; nullptr removes the links there
+    void setLink(size_t start, size_t end, const LinkTargetPtr& link);
+
+    /// What a link command is about: the selection, else the whole link at the cursor, else the word there
+    struct WordsToLink {
+        size_t start;  ///< in bytes
+        size_t end;
+        /// The link they have (nullptr: none), or nothing if there are several or only a part is a link
+        std::optional<LinkTargetPtr> current;
+    };
+    /// Nothing if nothing is selected and the cursor is at no word
+    std::optional<WordsToLink> getWordsToLink() const;
+    /// Around these words, in page coordinates
+    Range getBoundsOf(const WordsToLink& words) const;
     void setFontSize(double size);
     void adjustFontSize(double delta);
     void updateFormattingActions() const;
@@ -151,6 +170,8 @@ public:
         std::optional<Color> color;
         /// Inner nullopt: no highlight
         std::optional<std::optional<Color>> highlight;
+        /// The link of the selection, or the one at the cursor; nullptr: none
+        std::optional<LinkTargetPtr> link;
         TextAlignment::Value alignment = TextAlignment::LEFT;
         bool justify = false;
     };
@@ -180,6 +201,7 @@ public:
     const std::shared_ptr<xoj::util::DispatchPool<xoj::view::TextEditionView>>& getViewPool() const;
 
     Color getSelectionColor() const;
+    Color getLinkColor() const;
 
     const Range& getCursorBox() const;
     inline const Range& getContentBoundingBox() const { return previousBoundingBox; }
@@ -210,6 +232,7 @@ private:
         setAttribute(attribute, !currentAttribute(attribute));
     }
     void toggleHighlight();
+    void editLink();
     void increaseFontSize();
     void decreaseFontSize();
     void moveCursor(GtkMovementStep step, int count, bool extendSelection);
@@ -223,31 +246,52 @@ private:
     GtkTextTag* getFontTag(const XojFont& font);
     GtkTextTag* getColorTag(Color color);
     GtkTextTag* getHighlightTag(Color highlight);
+    GtkTextTag* getLinkTag(const LinkTargetPtr& link);
     GtkTextTag* getAttributeTag(uint32_t attributes, const XojFont& font);
     uint32_t getAttributesAtIterator(const GtkTextIter& iter) const;
     bool currentAttribute(Text::InlineAttribute attribute) const;
     XojFont getFontAtIterator(const GtkTextIter& iter) const;
     std::optional<Color> getColorAtIterator(const GtkTextIter& iter) const;
     std::optional<Color> getHighlightAtIterator(const GtkTextIter& iter) const;
+    LinkTargetPtr getLinkAtIterator(const GtkTextIter& iter) const;
     void clearFontTags();
     void applyModelStylesToBuffer();
-    void applyTypingFont(size_t start, size_t end);
+    void applyTypingStyle(size_t start, size_t end);
+    /// The style of the character at the iterator (at the end of the buffer: of the last one), without a range
+    Text::StyleRun getStyleAtIterator(const GtkTextIter& iter) const;
+    /// The style of the text typed next
+    Text::StyleRun getTypingStyle() const;
     bool getSelectionByteRange(size_t& start, size_t& end) const;
+    /// The bounds of the word at the cursor. False if there is none.
+    bool getWordAtCursor(GtkTextIter& start, GtkTextIter& end) const;
     bool currentFontAttribute(bool bold) const;
     void formatSelection(const std::function<void(size_t, size_t)>& formatter);
+    /// One undo step; the selection stays
+    void formatRange(size_t start, size_t end, const std::function<void(size_t, size_t)>& formatter);
+
+    /// The style chosen for the text typed next, where it differs from the text around the cursor. It is forgotten when
+    /// the cursor moves. A new style that can be chosen before typing needs a member here and a line in applyTo() and
+    /// in applyTypingStyle().
+    struct TypingStyle {
+        std::optional<XojFont> font;
+        std::optional<Color> color;
+        std::optional<uint32_t> attributes;
+        /// Inner nullopt: the text typed next has no highlight, whatever is around it
+        std::optional<std::optional<Color>> highlight;
+
+        bool operator==(const TypingStyle&) const = default;
+        void applyTo(Text::StyleRun& run) const;
+    };
 
     struct TextEditState {
         std::string text;
-        std::string styleRuns;
+        std::vector<Text::StyleRun> styleRuns;
         XojFont font;
         Color color;
         double wrapWidth = -1;
         int alignment = 0;
         bool justify = false;
-        std::optional<XojFont> typingFont;
-        std::optional<Color> typingColor;
-        std::optional<uint32_t> typingAttributes;
-        std::optional<std::optional<Color>> typingHighlight;
+        TypingStyle typing;
         size_t cursorOffset = 0;
         size_t selectionBoundOffset = 0;
         xoj::util::Point<double> origin{0., 0.};
@@ -295,7 +339,8 @@ private:
     void repaintCursorAfterChange();
     void resetImContext();
 
-    /// Insert the text read from the clipboard (replacing the selection) as a single undoable edit
+    /// Insert the text read from the clipboard (replacing the selection) as a single undoable edit.
+    /// A web address makes the selected words a link instead, unless they are an address themselves.
     void insertPastedText(const char* text);
 
     static void iMCommitCallback(GtkIMContext* context, const gchar* str, TextEditor* te);
@@ -351,12 +396,9 @@ private:
     std::unordered_map<std::string, GtkTextTag*> fontTags;
     std::unordered_map<uint32_t, GtkTextTag*> colorTags;
     std::unordered_map<uint32_t, GtkTextTag*> highlightTags;
+    std::unordered_map<std::string, GtkTextTag*> linkTags;
     std::unordered_map<std::string, GtkTextTag*> attributeTags;
-    std::optional<XojFont> typingFont;
-    std::optional<Color> typingColor;
-    std::optional<uint32_t> typingAttributes;
-    /// Inner nullopt: the text typed next has no highlight, whatever is around it
-    std::optional<std::optional<Color>> typingHighlight;
+    TypingStyle typing;
 
     std::vector<TextEditState> textEditHistory;
     size_t textEditHistoryIndex = 0;

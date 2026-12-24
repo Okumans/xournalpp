@@ -28,6 +28,7 @@
 
 #include "AudioContent.h"
 #include "Font.h"  // for XojFont
+#include "LinkTarget.h"  // for LinkTargetPtr, LinkTarget
 #include "RectangularElement.h"
 #include "ShapeTypes.h"  // for ShapeId
 #include "TextAlignment.h"
@@ -42,6 +43,11 @@ public:
 
     static uint32_t withAttribute(uint32_t attributes, InlineAttribute attribute, bool enabled);
     static double scriptRise(uint32_t attributes, double fontSize);
+
+    /// How the targets of links are written, and read: as in the clipboard, or as in a file (see toLinkAddress)
+    using LinkToText = std::function<std::string(const LinkTarget&)>;
+    using LinkFromText = std::function<LinkTargetPtr(std::string_view)>;
+    static std::string linkToClipboardText(const LinkTarget& target) { return target.toClipboardText(); }
 
     /**
      * Inline attributes applied to a half-open UTF-8 byte range of the text.
@@ -60,8 +66,10 @@ public:
         uint32_t attributes = 0;
         // The background, alpha included. An empty value means none: the text element has no base highlight.
         std::optional<Color> highlight;
+        // Where a click on these words leads; nullptr if they are not a link
+        LinkTargetPtr link;
 
-        bool operator==(const StyleRun&) const = default;
+        bool operator==(const StyleRun& other) const;
         /// Everything but the range is the same
         bool sameStyle(const StyleRun& other) const;
     };
@@ -100,6 +108,12 @@ public:
     std::optional<Color> getHighlightAtByteOffset(size_t offset) const;
     /** Highlight a half-open UTF-8 byte range. No color, or a fully transparent one, removes the highlight. */
     void setHighlightRange(size_t start, size_t end, std::optional<Color> highlight);
+    /** Where a click on the text at a UTF-8 byte offset leads, or nullptr. */
+    LinkTargetPtr getLinkAtByteOffset(size_t offset) const;
+    /// The link all of the bytes [start, end) have (nullptr: none has one), or nothing if they differ
+    std::optional<LinkTargetPtr> getCommonLink(size_t start, size_t end) const;
+    /** Make a half-open UTF-8 byte range a link. nullptr removes the links in it. */
+    void setLinkRange(size_t start, size_t end, const LinkTargetPtr& target);
     void setAttribute(size_t start, size_t end, InlineAttribute attribute, bool enabled);
     void setBold(size_t start, size_t end, bool bold);
     void setItalic(size_t start, size_t end, bool italic);
@@ -129,14 +143,19 @@ public:
      * records above: a version that does not know it skips this record only
      * (its range is not a number there) and keeps every other style. New
      * optional styles should get their own record letter for the same reason.
+     *
+     * Linked words are such a record too, l<start>-<end>:<base64 of the text
+     * `write` gives for the target>. An empty text means that the target leads
+     * nowhere: there is no record then.
      */
-    std::string serializeStyleRuns() const;
+    std::string serializeStyleRuns(const LinkToText& write = linkToClipboardText) const;
 
     /**
      * Decode the optional .xopp `styles` attribute. Invalid runs are ignored
      * and the return value reports whether the complete value was valid.
+     * `read` is the opposite of `write` above.
      */
-    bool deserializeStyleRuns(std::string_view serialized);
+    bool deserializeStyleRuns(std::string_view serialized, const LinkFromText& read = linkFromClipboardText);
 
     /** Build the Pango attributes representing the inline style runs. */
     xoj::util::PangoAttrListSPtr createPangoAttrList() const;
@@ -145,6 +164,8 @@ public:
     bool isInEditing() const;
 
     xoj::util::GObjectSPtr<PangoLayout> createPangoLayout() const;
+    /// With the text and its styles
+    xoj::util::GObjectSPtr<PangoLayout> createFilledPangoLayout() const;
     void updatePangoFont(PangoLayout* layout) const;
 
     /// Set the text's wrapping width. Use Text::NO_WRAP to disable wrapping
@@ -161,6 +182,13 @@ public:
 
     auto cloneText() const -> std::unique_ptr<Text>;
     auto clone() const -> ElementPtr override;
+
+    bool hasLinks() const override;
+    bool hasLinkedWords() const;
+    /// The first and the last byte (exclusive) of the link that touches the offset, over all its styles. Between two
+    /// links it is the one behind.
+    std::optional<std::pair<size_t, size_t>> getLinkRangeAt(size_t offset) const;
+    void keepLinks(const std::function<bool(const LinkTarget&)>& keep) override;
 
 public:
     // Serialize interface
@@ -195,6 +223,13 @@ private:
     bool isBaseStyle(const StyleRun& run) const;
     /// `transform` changes the style of each segment of the range, not its start and end
     void transformStyleRange(size_t start, size_t end, const std::function<void(StyleRun&)>& transform);
+    struct StyleChange {
+        size_t start;
+        size_t end;
+        std::function<void(StyleRun&)> transform;
+    };
+    /// Many changes in one pass. Where ranges overlap, the one that starts first wins.
+    void transformStyleRanges(std::vector<StyleChange> changes);
 
     XojFont font;
 

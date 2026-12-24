@@ -353,7 +353,7 @@ void SaveHandler::visitImage(XmlImageNode* image, const Image* i) {
     }
 }
 
-void SaveHandler::visitShape(XmlNode* layer, const Shape* s) {
+void SaveHandler::visitShape(XmlNode* layer, const Shape* s, const PageNumbers& pages) {
     namespace attrs = xoj::xml_attrs;
     const auto& style = s->getStyle();
 
@@ -377,7 +377,7 @@ void SaveHandler::visitShape(XmlNode* layer, const Shape* s) {
         labelNode->setAttrib(attrs::FONT_STR, f.getName().c_str());
         labelNode->setAttrib(attrs::SIZE_STR, f.getSize());
         labelNode->setAttrib(attrs::COLOR_STR, getColorStr(label->getColor()).c_str());
-        if (auto styles = label->serializeStyleRuns(); !styles.empty()) {
+        if (auto styles = stylesOf(*label, pages); !styles.empty()) {
             labelNode->setAttrib(attrs::STYLES_STR, styles);
         }
         // Centred is the default of a label
@@ -438,11 +438,11 @@ void SaveHandler::visitShape(XmlNode* layer, const Shape* s) {
     writeAudio(node, *s);
 }
 
-void SaveHandler::visitShapeAsStrokes(XmlNode* layer, const Shape* s) {
+void SaveHandler::visitShapeAsStrokes(XmlNode* layer, const Shape* s, const PageNumbers& pages) {
     for (const auto& e: xoj::shape::flattenToElements(*s)) {
         if (e->getType() == ELEMENT_TEXT) {
             // The label of the shape
-            visitText(layer, dynamic_cast<const Text*>(e.get()));
+            visitText(layer, dynamic_cast<const Text*>(e.get()), pages);
             continue;
         }
         const auto* flat = dynamic_cast<const Stroke*>(e.get());
@@ -454,7 +454,13 @@ void SaveHandler::visitShapeAsStrokes(XmlNode* layer, const Shape* s) {
     }
 }
 
-void SaveHandler::visitText(XmlNode* layer, const Text* t) {
+std::string SaveHandler::stylesOf(const Text& t, const PageNumbers& pages) const {
+    return t.serializeStyleRuns([&](const LinkTarget& target) {
+        return allowElementLinks() ? toLinkAddress(target, pages) : std::string();
+    });
+}
+
+void SaveHandler::visitText(XmlNode* layer, const Text* t, const PageNumbers& pages) {
     if (t->getText().empty()) {
         g_warning("Trying to save an empty Text element. Discarding it!");
         return;
@@ -482,7 +488,7 @@ void SaveHandler::visitText(XmlNode* layer, const Text* t) {
         text->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*t));
     }
     text->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(t->getColor()).c_str());
-    if (auto styles = t->serializeStyleRuns(); !styles.empty()) {
+    if (auto styles = stylesOf(*t, pages); !styles.empty()) {
         text->setAttrib(xoj::xml_attrs::STYLES_STR, styles);
     }
     if (auto w = t->getWrap(); w != Text::NO_WRAP) {
@@ -528,7 +534,7 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const Document* doc)
 
     for (const Element* e: elements) {
         const size_t first = layer->getChildren().size();
-        visitElement(layer, e);
+        visitElement(layer, e, pages);
 
         const bool isLinkTag = e->getType() == ELEMENT_LINK;  // It has always had an address, be it empty
         const auto address =
@@ -544,16 +550,16 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const Document* doc)
 
 bool SaveHandler::allowElementLinks() const { return true; }
 
-void SaveHandler::visitElement(XmlNode* layer, const Element* e) {
+void SaveHandler::visitElement(XmlNode* layer, const Element* e, const PageNumbers& pages) {
     if (e->getType() == ELEMENT_SHAPE) {
-        visitShape(layer, dynamic_cast<const Shape*>(e));
+        visitShape(layer, dynamic_cast<const Shape*>(e), pages);
     } else if (e->getType() == ELEMENT_STROKE) {
         auto* s = dynamic_cast<const Stroke*>(e);
         auto* stroke = new XmlPointNode(TAG_NAMES[TagType::STROKE]);
         layer->addChild(stroke);
         visitStroke(stroke, s);
     } else if (e->getType() == ELEMENT_TEXT) {
-        visitText(layer, dynamic_cast<const Text*>(e));
+        visitText(layer, dynamic_cast<const Text*>(e), pages);
     } else if (e->getType() == ELEMENT_IMAGE) {
         auto* i = dynamic_cast<const Image*>(e);
         auto* image = new XmlImageNode(TAG_NAMES[TagType::IMAGE]);

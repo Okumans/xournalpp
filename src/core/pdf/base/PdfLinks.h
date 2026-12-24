@@ -23,6 +23,7 @@
 
 class Layer;
 class XojPage;
+class XojPdfPage;
 
 namespace xoj::pdf {
 
@@ -54,8 +55,11 @@ struct PdfLink {
 
 std::vector<const Layer*> visibleLayersOf(const XojPage& page);
 
-/// The links of the elements, from the lowest to the topmost one. The caller holds the document lock.
-std::vector<PdfLink> collectLinks(const std::vector<const Layer*>& layers, const PageNumbers& pages);
+/// The links of the elements and of the words in them, from the lowest to the topmost one. The caller holds the
+/// document lock.
+/// @param background the page of the PDF they are drawn on, or nullptr
+std::vector<PdfLink> collectLinks(const std::vector<const Layer*>& layers, const PageNumbers& pages,
+                                  XojPdfPage* background);
 
 /// Writes the links to the current page of a PDF surface. Any other surface ignores them. The context has the
 /// transformation the page was drawn with.

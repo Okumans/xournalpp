@@ -19,6 +19,7 @@ namespace xoj::interaction {
 class StrokeInteraction final: public ElementInteraction {
 public:
     std::unique_ptr<xoj::view::LinkLook> linkLook(const Element& e) const override;
+    std::optional<Underline> underline(const Element& e) const override;
 };
 
 }  // namespace xoj::interaction

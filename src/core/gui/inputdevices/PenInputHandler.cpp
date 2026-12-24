@@ -625,7 +625,8 @@ auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
             const double zoom = xournal->view->getZoom();
             const PositionInputData pos = getInputDataRelativeToCurrentPage(selection->getView(), event);
             if (const auto target = selection->getLinkAt(pos.x / zoom, pos.y / zoom)) {
-                Util::execInUiThread([control = xournal->view->getControl(), target]() {
+                Control* control = xournal->view->getControl();
+                control->getAliveToken().post([control, target]() {
                     LinkFollower follower(control);
                     target->follow(follower);
                 });
