@@ -174,7 +174,10 @@ auto getPeakRssKiBForBenchmark() -> std::optional<long> {
 
 }  // namespace
 
-Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp(gtkApp) {
+Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath):
+        gtkApp(gtkApp),
+        postponedAutosave([this] { return this->win && this->win->getXournal()->hasActiveInput(); },
+                          [this] { startAutosave(); }) {
     // Before any widget is made, so that every font list offers the shipped fonts from the start
     xoj::fonts::fontMap();
 
@@ -523,22 +526,30 @@ void Control::setStatusTextEditing(bool editing) {
 }
 
 auto Control::autosaveCallback(Control* control) -> bool {
-    if (!control->undoRedo->isChangedAutosave()) {
+    control->autosaveDue();
+    return true;
+}
+
+void Control::autosaveDue() { this->postponedAutosave.request(); }
+
+void Control::startAutosave() {
+    if (!this->undoRedo->isChangedAutosave()) {
         // do nothing, nothing changed
-        return true;
+        return;
     }
 
-    auto* job = new AutosaveJob(control);
-    control->scheduler->addJob(job, JOB_PRIORITY_NONE);
+    auto* job = new AutosaveJob(this);
+    this->scheduler->addJob(job, JOB_PRIORITY_NONE);
     job->unref();
-
-    return true;
 }
 
 void Control::enableAutosave(bool enable) {
     if (this->autosaveTimeout) {
         g_source_remove(this->autosaveTimeout);
         this->autosaveTimeout = 0;
+    }
+    if (!enable) {
+        this->postponedAutosave.cancel();
     }
 
     if (enable) {

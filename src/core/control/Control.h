@@ -25,6 +25,7 @@
 #include <glib.h>                   // for guint
 #include <gtk/gtk.h>                // for GtkLabel
 
+#include "control/PostponedWhileBusy.h"             // for PostponedWhileBusy
 #include "control/ShapeToolKind.h"                  // for ShapeToolKind
 #include "control/ToolEnums.h"                      // for ToolSize, ToolType
 #include "control/jobs/ProgressListener.h"          // for ProgressListener
@@ -343,6 +344,8 @@ public:
     void setCopyCutEnabled(bool enabled);
 
     void enableAutosave(bool enable);
+    /// The autosave timer has fired: saves now, or once the gesture running on the canvas is over
+    void autosaveDue();
 
     /// Like clearSelection(keepFocus), and ends the text editing
     void clearSelectionEndText(bool keepFocus = false);
@@ -476,6 +479,7 @@ protected:
 
     static bool checkChangedDocument(Control* control);
     static bool autosaveCallback(Control* control);
+    void startAutosave();
 
     /// Goes to the page and the zoom of the last time, once the document is processed
     void loadMetadata(MetadataEntry md);
@@ -642,6 +646,8 @@ private:
      * The autosave handler ID
      */
     guint autosaveTimeout = 0;
+    /// An autosave does not stall a running gesture
+    PostponedWhileBusy postponedAutosave;
     fs::path lastAutosaveFilename;
     std::mutex autosaveFileMutex;  ///< Protects lastAutosaveFilename
 
