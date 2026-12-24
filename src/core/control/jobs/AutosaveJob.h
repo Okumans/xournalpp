@@ -15,6 +15,7 @@
 
 #include "control/xojfile/SaveHandler.h"  // for SaveHandler
 #include "undo/UndoRedoHandler.h"         // for UndoRedoHandler
+#include "util/raii/AliveFlag.h"          // for AliveToken
 
 #include "Job.h"         // for Job, JobType
 #include "filesystem.h"  // for path
@@ -35,8 +36,13 @@ public:
 
     JobType getType() override;
 
+protected:
+    bool isAfterRunWanted() const override;
+
 private:
     Control* control = nullptr;
+    /// Of the control: its afterRun() may be due after it
+    xoj::util::AliveToken alive;
     SaveHandler handler;
     fs::path filepath;
     std::string error;

@@ -92,6 +92,20 @@ private:
     HeldState& state;
 };
 
+/// Ends like a job which asks for its afterRun(), and tells whether it got it
+class AnsweringJob final: public BlockingJob {
+public:
+    AnsweringJob(Control* control, int& answers): BlockingJob(control, "Test"), answers(answers) {}
+
+protected:
+    ~AnsweringJob() override = default;
+    void run() override { callAfterRun(); }
+    void afterRun() override { ++answers; }
+
+private:
+    int& answers;
+};
+
 class NotingAutosaveJob final: public AutosaveJob {
 public:
     NotingAutosaveJob(Control* control, int& answers): AutosaveJob(control), answers(answers) {}
@@ -151,6 +165,32 @@ TEST_F(LateCallbacksGtk, theWindowStaysBlockedUntilTheLastBlockingJobIsDone) {
     pump();
     EXPECT_FALSE(progressShown());
     EXPECT_EQ(closed, 1);
+}
+
+TEST_F(LateCallbacksGtk, aJobAnswersWhileItsControlLives) {
+    int answers = 0;
+    auto* job = new AnsweringJob(control.get(), answers);
+    job->execute();
+    job->unref();
+    pump();
+    EXPECT_EQ(answers, 1);
+}
+
+TEST_F(LateCallbacksGtk, aJobWhoseControlIsGoneIsNotAskedToFinish) {
+    int answers = 0;
+    auto* blocking = new AnsweringJob(control.get(), answers);
+    blocking->execute();
+    blocking->unref();
+    auto* autosave = new NotingAutosaveJob(control.get(), answers);
+    autosave->execute();
+    autosave->unref();
+
+    // The window goes first, then the control: what the jobs have posted is still waiting
+    window.reset();
+    control->getScheduler()->stop();
+    control.reset();
+    pump();
+    EXPECT_EQ(answers, 0);
 }
 
 /// The control is destroyed while an autosave runs: it must not write the file again after it was deleted

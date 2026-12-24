@@ -25,4 +25,6 @@ void BlockingJob::execute() {
     });
 }
 
+bool BlockingJob::isAfterRunWanted() const { return this->alive.isAlive(); }
+
 auto BlockingJob::getType() -> JobType { return JOB_TYPE_BLOCKING; }

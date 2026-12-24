@@ -32,6 +32,8 @@ public:
     JobType getType() override;
 
 protected:
+    bool isAfterRunWanted() const override;
+
     Control* control;
 
 private:
