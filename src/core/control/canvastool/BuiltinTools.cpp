@@ -49,6 +49,10 @@ class FreehandTool: public BuiltinTool {
 public:
     FreehandTool(ToolType type, StrokeTool::Value kind): BuiltinTool(type), kind(kind) {}
 
+    OpacityFeature fillOpacity() const override {
+        return kind == StrokeTool::HIGHLIGHTER ? OPACITY_FILL_HIGHLIGHTER : OPACITY_FILL_PEN;
+    }
+
     bool staysOnPage(DrawingType mode) const override { return xoj::tool::getDrawingTypeSpec(mode).singlePage; }
     bool takesEventsOffPage(DrawingType mode) const override {
         return xoj::tool::getDrawingTypeSpec(mode).acceptsOutOfPage;
@@ -146,6 +150,7 @@ public:
 class SmartSelectTool: public BuiltinTool {
 public:
     SmartSelectTool(): BuiltinTool(TOOL_SMART_SELECT) {}
+    OpacityFeature fillOpacity() const override { return OPACITY_SELECT_PDF_TEXT_MARKER; }
     bool followsLinksOnClick() const override { return true; }
     bool altPicksColor(DrawingType) const override { return false; }
     ToolCursor cursor(const CursorState& state) const override {
@@ -196,6 +201,7 @@ public:
 class ShapeTool: public BuiltinTool {
 public:
     ShapeTool(): BuiltinTool(TOOL_SHAPE) {}
+    OpacityFeature fillOpacity() const override { return OPACITY_FILL_SHAPE; }
     const xoj::stylebar::ToolStyle* style() const override { return &xoj::stylebar::shapeStyle(); }
     /// Alt draws from the centre
     bool altPicksColor(DrawingType) const override { return false; }

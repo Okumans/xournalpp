@@ -18,8 +18,13 @@
 
 namespace xoj::menu {
 
+/// Menu item attribute: what a search matches instead of the label, for a label which names something else (the command
+/// which undo would undo)
+constexpr auto MATCH_LABEL_ATTRIBUTE = "x-match-label";
+
 struct MenuCommand {
     std::string label;               ///< Mnemonic-free label, e.g. "Export as PDF"
+    std::string matchLabel;          ///< What a search matches: the label, unless the item says otherwise
     std::string path;                ///< Parent submenus, e.g. "File" or "View › Layout"
     std::string action;              ///< Prefixed action name, e.g. "win.export-as-pdf"
     xoj::util::GVariantSPtr target;  ///< Optional action target

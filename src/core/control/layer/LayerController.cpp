@@ -128,6 +128,9 @@ void LayerController::updateActions() {
         return;  // Without a window, there are no actions
     }
 
+    // Nothing goes below the background, and it cannot be copied
+    actionDB->enableAction(Action::LAYER_NEW_BELOW_CURRENT, layer > 0);
+    actionDB->enableAction(Action::LAYER_COPY, layer > 0);
     actionDB->enableAction(Action::LAYER_DELETE, layer > 0);
     actionDB->enableAction(Action::LAYER_MERGE_DOWN, layer > 1);
     actionDB->enableAction(Action::LAYER_MOVE_UP, layer < maxLayer);
@@ -203,8 +206,11 @@ void LayerController::addNewLayer(bool belowCurrentLayer) {
         return;
     }
 
+    if (belowCurrentLayer && p->getSelectedLayerId() == 0) {
+        return;  // There is no layer below the background
+    }
+
     auto* l = new Layer();
-    xoj_assert(p->getSelectedLayerId() > 0);
     auto layerPos = belowCurrentLayer ? p->getSelectedLayerId() - 1 : p->getSelectedLayerId();
     p->insertLayer(l, layerPos);
     lock.unlock();

@@ -649,6 +649,9 @@ void Control::selectAlpha(OpacityFeature feature) {
         case OPACITY_SELECT_PDF_TEXT_MARKER:
             alpha = this->toolHandler->getSelectPDFTextMarkerOpacity();
             break;
+        case OPACITY_FILL_SHAPE:
+            alpha = this->toolHandler->getShapeFillAlpha();
+            break;
         default:
             g_warning("Unhandled OpacityFeature for selectAlpha event: %s", opacityFeatureToString(feature).data());
             Stacktrace::printStacktrace();
@@ -665,6 +668,9 @@ void Control::selectAlpha(OpacityFeature feature) {
                         break;
                     case OPACITY_SELECT_PDF_TEXT_MARKER:
                         th.setSelectPDFTextMarkerOpacity(alpha);
+                        break;
+                    case OPACITY_FILL_SHAPE:
+                        th.setShapeFillAlpha(alpha);
                         break;
                     default:
                         g_warning("Unhandled OpacityFeature for callback of SelectOpacityDialog: %s",
@@ -1640,7 +1646,7 @@ void Control::toolChanged() {
 
     bool enableFill = toolHandler->hasCapability(TOOL_CAP_FILL);
     this->actionDB->enableAction(Action::TOOL_FILL, enableFill);
-    this->actionDB->enableAction(Action::TOOL_FILL_OPACITY, enableFill);
+    this->actionDB->enableAction(Action::TOOL_FILL_OPACITY, toolHandler->getFillOpacityFeature() != OPACITY_NONE);
     if (enableFill) {
         toolFillChanged();
     }
@@ -1899,6 +1905,7 @@ void Control::showSettings() {
         SidebarNumberingStyle sidebarStyle;
         std::optional<std::filesystem::path> colorPaletteSetting;
         RecolorParameters recolorParameters;
+        int pairsOffset;
     } settingsBeforeDialog = {
             settings->getCanvasColor(CanvasRole::PageBorder),
             settings->getAddVerticalSpace(),
@@ -1913,6 +1920,7 @@ void Control::showSettings() {
             settings->getSidebarNumberingStyle(),
             settings->getColorPaletteSetting(),
             settings->getRecolorParameters(),
+            settings->getPairsOffset(),
     };
 
     auto dlg = xoj::popup::PopupWindowWrapper<SettingsDialog>(
@@ -1967,6 +1975,12 @@ void Control::showSettings() {
 
                     xournal->layoutPages();
                     win->getLayout()->scrollRelative(xChange, yChange);
+                }
+
+                if (settingsBeforeDialog.pairsOffset != settings->getPairsOffset()) {
+                    // The dialog has saved the setting: this lays the pages out anew
+                    ctrl->setPairsOffset(settings->getPairsOffset());
+                    ctrl->getActionDatabase()->setActionState(Action::PAIRED_PAGES_OFFSET, settings->getPairsOffset());
                 }
 
                 if (settingsBeforeDialog.stylusCursorType != settings->getStylusCursorType() ||
@@ -2600,7 +2614,7 @@ void Control::block(const string& name) {
 
     // Disable all gui Control, to get full control over the application
     win->setDynamicallyGeneratedSubmenuDisabled(true);
-    actionDB->disableAll();
+    actionDB->setBlocked(true);
     getCursor()->setCursorBusy(true);
     disableSidebarTmp(true);
 
@@ -2621,7 +2635,7 @@ void Control::unblock() {
     }
 
     this->win->setDynamicallyGeneratedSubmenuDisabled(false);
-    actionDB->resetEnableStatus();
+    actionDB->setBlocked(false);
     getCursor()->setCursorBusy(false);
     disableSidebarTmp(false);
 

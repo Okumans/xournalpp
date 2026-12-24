@@ -100,6 +100,10 @@ public:
     virtual bool altPicksColor(DrawingType) const { return true; }
     /// The kind of the strokes it draws, if it draws strokes of one kind
     virtual std::optional<StrokeTool> strokeTool() const { return std::nullopt; }
+    /// The opacity setting which the "fill opacity" command changes for it; OPACITY_NONE: it has none
+    virtual OpacityFeature fillOpacity() const {
+        return toolSpec.isPdfSelection ? OPACITY_SELECT_PDF_TEXT_MARKER : OPACITY_NONE;
+    }
     /// Its strokes are tied to a running audio recording
     virtual bool recordsAudio() const { return false; }
 

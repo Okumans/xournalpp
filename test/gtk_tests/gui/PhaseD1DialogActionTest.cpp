@@ -210,13 +210,13 @@ TEST_F(PhaseD1DialogActionTest, actionDatabaseDisablesAndRestoresChromeOverlayAc
     EXPECT_TRUE(control->loadViewMode(PresetViewModeIds::VIEW_MODE_DEFAULT));
     EXPECT_FALSE(control->loadViewMode(static_cast<ViewModeId>(9999)));
 
-    db->disableAll();
+    db->setBlocked(true);
     for (Action a: {Action::COMMAND_PALETTE, Action::SHOW_SHORTCUTS, Action::MAIN_MENU}) {
         EXPECT_FALSE(db->isActionEnabled(a));
         EXPECT_FALSE(g_action_group_get_action_enabled(actionGroup, Action_toString(a)));
     }
 
-    db->resetEnableStatus();
+    db->setBlocked(false);
     for (Action a: {Action::COMMAND_PALETTE, Action::SHOW_SHORTCUTS, Action::MAIN_MENU}) {
         EXPECT_TRUE(db->isActionEnabled(a));
         EXPECT_TRUE(g_action_group_get_action_enabled(actionGroup, Action_toString(a)));
