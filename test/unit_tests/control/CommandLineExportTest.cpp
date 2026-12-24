@@ -24,6 +24,9 @@
 
 #include "filesystem.h"
 
+// On Windows, g_application_run() takes the command line of the process instead of the arguments it is given
+#ifndef _WIN32
+
 namespace {
 
 class CommandLineExportTest: public ::testing::Test {
@@ -117,3 +120,5 @@ TEST_F(CommandLineExportTest, furtherInputFilesAreNamed) {
 }
 
 }  // namespace
+
+#endif
