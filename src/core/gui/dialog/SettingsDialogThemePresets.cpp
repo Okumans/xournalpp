@@ -118,9 +118,8 @@ SettingsDialogThemePresets::SettingsDialogThemePresets(Builder& builder, Setting
                     self->refreshPreviews();
                 }
             }));
-    connect(builder.get("cbShowPageShadow"), "notify::active", G_CALLBACK(+[](SettingsDialogThemePresets* self) {
-                self->refreshPreviews();
-            }));
+    connect(builder.get("cbShowPageShadow"), "notify::active",
+            G_CALLBACK(+[](SettingsDialogThemePresets* self) { self->refreshPreviews(); }));
     connect(builder.get("cbThemePresetForLight"), "notify::selected",
             G_CALLBACK(+[](SettingsDialogThemePresets* self) { self->rememberStyleChoices(); }));
     connect(builder.get("cbThemePresetForDark"), "notify::selected",

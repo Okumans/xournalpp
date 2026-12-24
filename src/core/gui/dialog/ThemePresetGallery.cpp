@@ -1,6 +1,6 @@
 #include "ThemePresetGallery.h"
 
-#include <memory>  // for shared_ptr
+#include <memory>   // for shared_ptr
 #include <utility>  // for move
 
 #include "util/raii/GObjectSPtr.h"
