@@ -34,7 +34,10 @@ static double getPercentZoomChange(double oldZoom, double newZoom) {
     return std::abs(oldZoom - newZoom) * 100.0 / averagedZoom;
 }
 
-PdfCache::PdfCache(const XojPdfDocument& doc, Settings* settings): pdfDocument(doc) { updateSettings(settings); }
+PdfCache::PdfCache(const XojPdfDocument& doc, Settings* settings):
+        pdfDocument(std::make_shared<const XojPdfDocument>(doc)) {
+    updateSettings(settings);
+}
 
 PdfCache::~PdfCache() = default;
 
@@ -89,11 +92,13 @@ void PdfCache::updateSettings(Settings* settings) {
 }
 
 void PdfCache::setDocument(const XojPdfDocument& doc) {
+    // Copied, and the old one released, without the mutex: both wait for the PDF library
+    auto document = std::make_shared<const XojPdfDocument>(doc);
     std::lock_guard lock(this->cacheMutex);
     this->data.clear();
     this->pageIndex.clear();
     this->currentBytes = 0;
-    this->pdfDocument = doc;
+    this->pdfDocument.swap(document);
 }
 
 void PdfCache::evictAllExcept(const std::unordered_set<size_t>& retainedPdfPages) {
@@ -166,9 +171,11 @@ void PdfCache::render(cairo_t* cr, size_t pdfPageNo, double zoom, double pageWid
     std::shared_ptr<const PdfCacheEntry> cacheResult;
     double desiredRenderZoom = zoom;
     XojPdfPageSPtr popplerPage;
+    std::shared_ptr<const XojPdfDocument> document;
 
     {
         std::lock_guard lock(this->cacheMutex);
+        document = this->pdfDocument;
         desiredRenderZoom = std::max(zoom, this->minimumRenderZoom);
         cacheResult = lookupLocked(pdfPageNo);
 
@@ -198,7 +205,7 @@ void PdfCache::render(cairo_t* cr, size_t pdfPageNo, double zoom, double pageWid
 
     // Perform Poppler page fetch and rasterization completely outside cacheMutex
     if (!popplerPage) {
-        popplerPage = pdfDocument.getPage(pdfPageNo);
+        popplerPage = document->getPage(pdfPageNo);
     }
     if (!popplerPage) {
         g_warning("PdfCache::render Could not get the pdf page %zu from the document", pdfPageNo);
@@ -215,7 +222,8 @@ void PdfCache::render(cairo_t* cr, size_t pdfPageNo, double zoom, double pageWid
     std::shared_ptr<const PdfCacheEntry> entryToPaint;
     {
         std::lock_guard lock(this->cacheMutex);
-        if (this->maxSize > 0) {
+        // Not kept if the document was replaced meanwhile: it would be shown as the page of the new one
+        if (this->maxSize > 0 && document == this->pdfDocument) {
             entryToPaint = cacheLocked(pdfPageNo, std::move(popplerPage), std::move(buffer));
         }
     }

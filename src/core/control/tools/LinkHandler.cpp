@@ -78,8 +78,7 @@ void LinkHandler::startEditing(const PageRef& page, const int x, const int y) {
     if (linkElement == nullptr) {
         lock.unlock();
         auto dialog = xoj::popup::PopupWindowWrapper<LinkDialog>(
-                this->control,
-                [x, y, page = page, control = control](LinkDialog* dlg) {
+                this->control, control->getAliveToken().bind([x, y, page = page, control = control](LinkDialog* dlg) {
                     auto linkOwn = std::make_unique<Link>();
                     Link* link = linkOwn.get();
                     link->setText(dlg->getText());
@@ -95,7 +94,7 @@ void LinkHandler::startEditing(const PageRef& page, const int x, const int y) {
                     page->fireElementChanged(link);
                     const auto undo = control->getUndoRedoHandler();
                     undo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, link));
-                },
+                }),
                 []() {});
         dialog.show(control->getGtkWindow());
     } else {
@@ -104,8 +103,7 @@ void LinkHandler::startEditing(const PageRef& page, const int x, const int y) {
 
         this->highlightPopover->linkTo(linkElement);
         auto dialog = xoj::popup::PopupWindowWrapper<LinkDialog>(
-                this->control,
-                [this, linkElement, page = page, pos](LinkDialog* dlg) {
+                this->control, aliveFlag.bind([this, linkElement, page = page, pos](LinkDialog* dlg) {
                     auto linkOwn = std::make_unique<Link>();
                     Link* link = linkOwn.get();
                     link->setText(dlg->getText());
@@ -142,8 +140,8 @@ void LinkHandler::startEditing(const PageRef& page, const int x, const int y) {
                     auto insertUndoAction = std::make_unique<InsertUndoAction>(page, layer, link);
                     groupUndoAction->addAction(std::move(insertUndoAction));
                     undo->addUndoAction(std::move(groupUndoAction));
-                },
-                [this]() { this->highlightPopover->linkTo(nullptr); });
+                }),
+                aliveFlag.bind([this]() { this->highlightPopover->linkTo(nullptr); }));
         dialog.getPopup()->preset(linkElement->getFont(), linkElement->getText(), linkElement->getUrl(),
                                   linkElement->getAlignment());
         dialog.show(control->getGtkWindow());

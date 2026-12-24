@@ -16,6 +16,7 @@ void DocumentListener::registerListener(DocumentHandler* handler) {
 void DocumentListener::unregisterListener() {
     if (this->handler) {
         this->handler->removeListener(this);
+        this->handler = nullptr;
     }
 }
 

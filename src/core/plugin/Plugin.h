@@ -26,6 +26,7 @@
 
 #include <gtk/gtk.h>  // for GtkWidget, GtkWindow
 
+#include "util/raii/AliveFlag.h"  // for AliveFlag
 #include "util/raii/GObjectSPtr.h"
 
 #include "filesystem.h"  // for path
@@ -111,6 +112,13 @@ class Plugin final {
 public:
     Plugin(Control* control, std::string name, fs::path path);
     ~Plugin();
+
+    /// See AliveToken::bind(): for callbacks which may come back after the plugin is gone
+    template <class Fn>
+    [[nodiscard]] auto bind(Fn fn) const {
+        return this->aliveFlag.bind(std::move(fn));
+    }
+
     // Register a placeholder label for the toolbar
     void registerPlaceholder(const std::string& toolbarId, const std::string& description);
     // Update the value of a placeholder label
@@ -210,6 +218,7 @@ public:
     auto callFunction(const std::string& fnc, const char* s) -> bool;
 
 private:
+    xoj::util::AliveFlag aliveFlag;
     Control* control;                                      ///< The main controller
     std::unique_ptr<lua_State, LuaDeleter> lua{};          ///< Lua engine
     std::vector<MenuEntry> menuEntries;                    ///< All registered menu entries

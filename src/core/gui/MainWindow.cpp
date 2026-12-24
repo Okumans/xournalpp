@@ -446,13 +446,7 @@ auto MainWindow::getStyleBar() const -> xoj::stylebar::StyleBar* { return styleB
 
 GMenuModel* MainWindow::getMenuModel() const { return menubar->getModel(); }
 
-void MainWindow::execInUiThreadSafe(std::function<void()> callback) {
-    Util::execInUiThread([alive = aliveFlag.token(), callback = std::move(callback)]() {
-        if (alive) {
-            callback();
-        }
-    });
-}
+void MainWindow::execInUiThreadSafe(std::function<void()> callback) { aliveFlag.post(std::move(callback)); }
 
 MainWindow::~MainWindow() {
     // Expire pending UI-thread callbacks and detach handlers that carry `this`: the GtkWindow itself is only

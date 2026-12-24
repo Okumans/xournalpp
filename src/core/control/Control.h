@@ -14,6 +14,7 @@
 #include <cstddef>      // for size_t
 #include <functional>   // for function
 #include <memory>       // for unique_ptr
+#include <mutex>        // for mutex
 #include <optional>     // for optional
 #include <string>       // for string, allocator
 #include <string_view>  // for string_view
@@ -372,6 +373,7 @@ public:
     /// The blocking job failed: closing the document, if asked for meanwhile, would hide that. Unless it is forced.
     void cancelWaitingCloses();
 
+    /// May be called from the autosave job's thread
     void setLastAutosaveFile(fs::path newAutosaveFile);
     void deleteLastAutosaveFile();
     void setClipboardHandlerSelection(EditSelection* selection);
@@ -622,6 +624,9 @@ private:
      */
     guint autosaveTimeout = 0;
     fs::path lastAutosaveFilename;
+    std::mutex autosaveFileMutex;  ///< Protects lastAutosaveFilename
+
+    void deleteLastAutosaveFileLocked();
     std::optional<UndoRedoHandler::StateId> reportedAutosaveFailure;
 
     /// The emergency save the current document was restored from, as long as it is not saved: the only copy on disk
@@ -638,7 +643,8 @@ private:
     GtkLabel* lbState = nullptr;
     GtkProgressBar* pgState = nullptr;
     size_t maxState = 0;
-    bool isBlocking;
+    /// Blocking jobs queued or running: the window stays blocked until the last one is done
+    int blockCount = 0;
     /// The arguments of a close() that came while a blocking job was running
     struct WaitingClose {
         std::function<void(bool)> callback;

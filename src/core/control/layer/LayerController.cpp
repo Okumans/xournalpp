@@ -115,6 +115,12 @@ void LayerController::moveElementsFromLayerToFreeLayer(PageRef page, Layer* laye
 }
 
 
+LayerController::~LayerController() {
+    for (LayerCtrlListener* l: this->listener) {
+        l->handler = nullptr;
+    }
+}
+
 void LayerController::addListener(LayerCtrlListener* listener) { this->listener.push_back(listener); }
 
 void LayerController::removeListener(LayerCtrlListener* listener) { this->listener.remove(listener); }

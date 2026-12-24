@@ -6,6 +6,12 @@
 
 #include "DocumentListener.h"  // for DocumentListener
 
+DocumentHandler::~DocumentHandler() {
+    for (DocumentListener* dl: this->listener) {
+        dl->handler = nullptr;
+    }
+}
+
 void DocumentHandler::addListener(DocumentListener* l) { this->listener.push_back(l); }
 
 void DocumentHandler::removeListener(DocumentListener* l) { this->listener.remove(l); }
