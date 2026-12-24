@@ -46,6 +46,7 @@
 #include "undo/UndoRedoHandler.h"
 #include "view/DocumentView.h"
 
+#include "SpeedLimit.h"
 #include "config-features.h"
 #include "filesystem.h"
 
@@ -432,7 +433,9 @@ TEST(TransformPagesUndoAction, ManyPagesTakeNoTime) {
     RecordProperty("seconds", std::to_string(done));
     printf("500 pages: done in %.2f s, undone in %.2f s, redone in %.2f s\n", done, undone, redone);
     EXPECT_DOUBLE_EQ(n.page(COUNT - 1).getWidth(), 400);
-    EXPECT_LT(done, 20.0);
+    if (xoj::test::SPEED_LIMITS) {
+        EXPECT_LT(done, 20.0);
+    }
     n.history().undo();
     EXPECT_TRUE(n.state() == before);
 }

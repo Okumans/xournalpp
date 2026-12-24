@@ -231,7 +231,7 @@ TEST_F(PhaseD1DialogActionTest, latexSettingsPanelCheckDepsIsAsyncAndTeardownSaf
     LatexSettings latex;
     latex.globalTemplatePath = tmpl.path;
     latex.defaultText = "x^2";
-    latex.genCmd = "sh -c \"sleep 2\"";
+    latex.genCmd = "sh -c \"sleep 10\"";
 
     auto panel = std::make_unique<LatexSettingsPanel>(&paths);
     panel->load(latex);
@@ -241,7 +241,8 @@ TEST_F(PhaseD1DialogActionTest, latexSettingsPanelCheckDepsIsAsyncAndTeardownSaf
     const auto elapsedMs =
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 
-    EXPECT_LT(elapsedMs, 500);
+    // It must not wait for the command, which takes 10 s. Half of that holds on every machine
+    EXPECT_LT(elapsedMs, 5000);
     EXPECT_TRUE(panel->isDepCheckRunning());
 
     // Re-triggering cancels the previous in-flight check cleanly.
