@@ -231,10 +231,28 @@ private:
     std::optional<Color> getHighlightAtIterator(const GtkTextIter& iter) const;
     void clearFontTags();
     void applyModelStylesToBuffer();
-    void applyTypingFont(size_t start, size_t end);
+    void applyTypingStyle(size_t start, size_t end);
+    /// The style of the character at the iterator (at the end of the buffer: of the last one), without a range
+    Text::StyleRun getStyleAtIterator(const GtkTextIter& iter) const;
+    /// The style of the text typed next
+    Text::StyleRun getTypingStyle() const;
     bool getSelectionByteRange(size_t& start, size_t& end) const;
     bool currentFontAttribute(bool bold) const;
     void formatSelection(const std::function<void(size_t, size_t)>& formatter);
+
+    /// The style chosen for the text typed next, where it differs from the text around the cursor. It is forgotten when
+    /// the cursor moves. A new style that can be chosen before typing needs a member here and a line in applyTo() and
+    /// in applyTypingStyle().
+    struct TypingStyle {
+        std::optional<XojFont> font;
+        std::optional<Color> color;
+        std::optional<uint32_t> attributes;
+        /// Inner nullopt: the text typed next has no highlight, whatever is around it
+        std::optional<std::optional<Color>> highlight;
+
+        bool operator==(const TypingStyle&) const = default;
+        void applyTo(Text::StyleRun& run) const;
+    };
 
     struct TextEditState {
         std::string text;
@@ -244,10 +262,7 @@ private:
         double wrapWidth = -1;
         int alignment = 0;
         bool justify = false;
-        std::optional<XojFont> typingFont;
-        std::optional<Color> typingColor;
-        std::optional<uint32_t> typingAttributes;
-        std::optional<std::optional<Color>> typingHighlight;
+        TypingStyle typing;
         size_t cursorOffset = 0;
         size_t selectionBoundOffset = 0;
         xoj::util::Point<double> origin{0., 0.};
@@ -352,11 +367,7 @@ private:
     std::unordered_map<uint32_t, GtkTextTag*> colorTags;
     std::unordered_map<uint32_t, GtkTextTag*> highlightTags;
     std::unordered_map<std::string, GtkTextTag*> attributeTags;
-    std::optional<XojFont> typingFont;
-    std::optional<Color> typingColor;
-    std::optional<uint32_t> typingAttributes;
-    /// Inner nullopt: the text typed next has no highlight, whatever is around it
-    std::optional<std::optional<Color>> typingHighlight;
+    TypingStyle typing;
 
     std::vector<TextEditState> textEditHistory;
     size_t textEditHistoryIndex = 0;
