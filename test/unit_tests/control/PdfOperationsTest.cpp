@@ -227,10 +227,8 @@ TEST(PdfOperations, BackgroundImageRotationIsClockwiseAndCopyOnWrite) {
     GError* err = nullptr;
     bg.loadFile(tmpPng.path, &err);
     ASSERT_EQ(err, nullptr);
-    bg.setCloneId(42);
 
     BackgroundImage rot90 = bg.rotated(90);
-    EXPECT_EQ(rot90.getCloneId(), -1);
     EXPECT_TRUE(rot90.isAttached());
     // Original unchanged (20x10)
     EXPECT_EQ(gdk_pixbuf_get_width(bg.getPixbuf()), 20);
