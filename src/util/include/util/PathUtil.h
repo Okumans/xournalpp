@@ -177,6 +177,11 @@ auto system_single_byte_filename(const fs::path& path) -> std::string;
 [[maybe_unused]] [[nodiscard]] fs::path getDataPath();
 [[maybe_unused]] [[nodiscard]] fs::path getLocalePath();
 [[maybe_unused]] [[nodiscard]] fs::path getExePath();  ///< folder containing the executable
+/**
+ * The folder which holds searchFile (e.g. "ui/main.ui"), looked for next to the executable, as in an installation
+ * or a build tree. Empty if it is not found.
+ */
+[[nodiscard]] fs::path findResourcePath(const fs::path& searchFile);
 fs::path getBuiltInPaletteDirectoryPath();
 fs::path getCustomPaletteDirectoryPath();
 

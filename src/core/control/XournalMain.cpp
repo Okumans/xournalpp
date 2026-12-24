@@ -326,42 +326,9 @@ void ensure_input_model_compatibility() {
     }
 }
 
-/**
- * Find a file in a resource folder, and return the resource folder path
- * Return an empty string, if the folder was not found
- */
-auto findResourcePath(const fs::path& searchFile) -> fs::path {
-    auto search_for = [&searchFile](fs::path start) -> std::optional<fs::path> {
-        constexpr auto* postfix = "share/xournalpp";
-        /// 1. relative install
-        /// 2. windows install
-        /// 3. build dir
-        for (int i = 0; i < 3; ++i, start = start.parent_path()) {
-            if (auto target = start / searchFile; fs::exists(target)) {
-                return target.parent_path();
-            }
-
-            if (auto folder = start / postfix / searchFile; fs::exists(folder)) {
-                return folder.parent_path();
-            }
-        }
-        return std::nullopt;
-    };
-    /*    /// relative execution path
-        if (auto path = search_for(fs::path{}); path) {
-            return *path;
-        }*/
-    /// real execution path
-    if (auto path = search_for(Util::getExePath()); path) {
-        return *path;
-    }
-    // Not found
-    return {};
-}
-
 auto resolveDefaultLatexTemplatePath() -> fs::path {
     constexpr auto kRelativeTemplate = "resources/default_template.tex";
-    if (auto dir = findResourcePath(kRelativeTemplate); !dir.empty()) {
+    if (auto dir = Util::findResourcePath(kRelativeTemplate); !dir.empty()) {
         return dir / "default_template.tex";
     }
     if (auto dataCandidate = Util::getDataPath() / kRelativeTemplate; fs::is_regular_file(dataCandidate)) {
@@ -371,7 +338,7 @@ auto resolveDefaultLatexTemplatePath() -> fs::path {
 }
 
 void initResourcePath(GladeSearchpath* gladePath, const gchar* relativePathAndFile, bool failIfNotFound) {
-    auto uiPath = findResourcePath(relativePathAndFile);  // i.e.  relativePathAndFile = "ui/main.ui"
+    auto uiPath = Util::findResourcePath(relativePathAndFile);  // i.e.  relativePathAndFile = "ui/main.ui"
 
     if (!uiPath.empty()) {
         gladePath->addSearchDirectory(uiPath);

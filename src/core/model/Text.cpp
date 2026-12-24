@@ -14,12 +14,13 @@
 #include <glib.h>  // for g_warning
 #include <pango/pangocairo.h>
 
-#include "model/AudioContent.h"  // for AudioContent
+#include "model/AudioContent.h"   // for AudioContent
 #include "model/Element.h"        // for ELEMENT_TEXT, Eleme...
 #include "model/Font.h"           // for XojFont
 #include "pdf/base/XojPdfPage.h"  // for XojPdfRectangle
 #include "util/Range.h"           // for Range
 #include "util/Rectangle.h"       // for Rectangle
+#include "util/ShippedFonts.h"    // for fontMap
 #include "util/Stacktrace.h"      // for Stacktrace
 #include "util/StringUtils.h"
 #include "util/matrix/RectangleMultiply.h"
@@ -610,8 +611,7 @@ void Text::calcSize() const {
 void Text::setInEditing(bool inEditing) { this->inEditing = inEditing; }
 
 auto Text::createPangoLayout() const -> xoj::util::GObjectSPtr<PangoLayout> {
-    xoj::util::GObjectSPtr<PangoContext> c(pango_font_map_create_context(pango_cairo_font_map_get_default()),
-                                           xoj::util::adopt);
+    xoj::util::GObjectSPtr<PangoContext> c(pango_font_map_create_context(xoj::fonts::fontMap()), xoj::util::adopt);
     pango_context_set_round_glyph_positions(c.get(), false);  // Avoid weird glyph positioning on small fonts
     xoj::util::GObjectSPtr<PangoLayout> layout(pango_layout_new(c.get()), xoj::util::adopt);
 

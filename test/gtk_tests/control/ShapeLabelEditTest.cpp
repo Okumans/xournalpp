@@ -28,6 +28,7 @@
 #include "gui/MainWindow.h"
 #include "gui/PageView.h"
 #include "gui/XournalView.h"
+#include "gui/dialog/LinkDialog.h"
 #include "gui/inputdevices/InputEvents.h"
 #include "gui/inputdevices/PositionInputData.h"
 #include "model/Font.h"
@@ -210,6 +211,45 @@ TEST_F(ShapeLabelEdit, DoubleClickOpensEditorOnUnselectedShape) {
         EXPECT_FALSE(control->getUndoRedoHandler()->canUndo()) << "opening and closing adds no undo step";
         page->getSelectedLayer()->clearNoFree();  // frees the shape
     }
+}
+
+TEST_F(ShapeLabelEdit, NewLabelTextAndLinkStartWithTheSettingsFont) {
+    ASSERT_EQ(control->getSettings()->getFont().getName(), "Excalifont") << "a fresh configuration";
+
+    control->selectTool(TOOL_SMART_SELECT);
+    Shape* shape = addRectangle();
+    doubleClick(200, 150);
+    ASSERT_NE(editor(), nullptr);
+    TextEditorTestPeer::commitString(editor(), "label");
+    pageView->endText();
+    ASSERT_NE(shape->getLabel(), nullptr);
+    EXPECT_EQ(shape->getLabel()->getFontName(), "Excalifont");
+
+    control->selectTool(TOOL_TEXT);
+    pageView->startText(400, 400);
+    ASSERT_NE(editor(), nullptr);
+    TextEditorTestPeer::commitString(editor(), "text");
+    pageView->endText();
+    const Element* last = page->getSelectedLayer()->getElementsView().back();
+    ASSERT_EQ(last->getType(), ELEMENT_TEXT);
+    EXPECT_EQ(static_cast<const Text*>(last)->getFontName(), "Excalifont");
+
+    LinkDialog dialog(control.get(), [](LinkDialog*) {}, []() {});
+    EXPECT_EQ(dialog.getFont().getName(), "Excalifont");
+    EXPECT_DOUBLE_EQ(dialog.getFont().getSize(), 12);
+}
+
+/// What the font button, the font dialog and the style bar's font list show comes from the widget's font map
+TEST_F(ShapeLabelEdit, WidgetsOfferTheShippedFont) {
+    PangoContext* context = gtk_widget_get_pango_context(window->getWindow());
+    PangoFontFamily** families = nullptr;
+    int count = 0;
+    pango_context_list_families(context, &families, &count);
+    const auto found = std::count_if(families, families + count, [](PangoFontFamily* family) {
+        return std::string(pango_font_family_get_name(family)) == "Excalifont";
+    });
+    g_free(families);
+    EXPECT_EQ(found, 1);
 }
 
 TEST_F(ShapeLabelEdit, CommitAddsOneUndoAndUndoRestoresFrame) {
