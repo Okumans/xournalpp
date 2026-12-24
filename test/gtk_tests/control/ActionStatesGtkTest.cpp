@@ -180,4 +180,15 @@ TEST_F(ActionStatesGtkTest, FillOpacityWorksForTheShapeTool) {
     EXPECT_FALSE(enabled(Action::TOOL_FILL_OPACITY));
 }
 
+TEST_F(ActionStatesGtkTest, SidebarStateFollowsTheSidebar) {
+    control->setShowSidebar(true);
+    runFor(100);
+    // As Escape or a swipe hides an overlaid sidebar
+    window->setSidebarVisible(false);
+    runFor(100);
+    GVariant* state = g_action_get_state(G_ACTION(db()->getAction(Action::SHOW_SIDEBAR).get()));
+    EXPECT_FALSE(g_variant_get_boolean(state));
+    g_variant_unref(state);
+}
+
 }  // namespace

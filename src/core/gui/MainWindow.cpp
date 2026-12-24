@@ -814,6 +814,10 @@ void MainWindow::onSidebarShownChanged() {
     if (Sidebar* sidebar = this->control->getSidebar()) {
         sidebar->shownChanged();
     }
+    // Escape or a swipe hides an overlaid sidebar without the command
+    if (auto* actions = this->control->getActionDatabase()) {
+        actions->setActionState(Action::SHOW_SIDEBAR, shown);
+    }
     this->control->updatePageActions();
 }
 
