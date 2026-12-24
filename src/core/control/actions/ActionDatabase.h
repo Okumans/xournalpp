@@ -10,6 +10,8 @@
  */
 #pragma once
 
+#include <string_view>
+
 #include <gio/gio.h>
 #include <gtk/gtk.h>
 
@@ -64,6 +66,9 @@ class ActionDatabase {
 public:
     ActionDatabase(Control* control);
     ~ActionDatabase();
+
+    /// Whether the action of this (prefixed, detailed) name has ActionProperties::editsText
+    static bool isTextEditingAction(std::string_view detailedName);
 
     void enableAction(Action a, bool enable);
     ActionRef getAction(Action a) const;

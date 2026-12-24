@@ -1,5 +1,6 @@
 #include "ActionDatabase.h"
 
+#include <array>
 #include <type_traits>
 #include <utility>
 
@@ -26,6 +27,27 @@ struct InitiallyEnabled<a, std::void_t<decltype(&ActionProperties<a>::initiallyE
         db->enableAction(a, ActionProperties<a>::initiallyEnabled(ctrl));
     }
 };
+
+
+template <Action a, class U = void>
+struct EditsText: std::false_type {};
+template <Action a>
+struct EditsText<a, std::void_t<decltype(&ActionProperties<a>::editsText)>>:
+        std::bool_constant<ActionProperties<a>::editsText> {};
+
+template <size_t... As>
+static constexpr auto editsTextTable(std::index_sequence<As...>) {
+    return std::array<bool, sizeof...(As)>{EditsText<static_cast<Action>(As)>::value...};
+}
+
+bool ActionDatabase::isTextEditingAction(std::string_view detailedName) {
+    static constexpr auto table =
+            editsTextTable(std::make_index_sequence<xoj::to_underlying(Action::ENUMERATOR_COUNT)>());
+    detailedName = detailedName.substr(0, detailedName.find_first_of("(:"));  // without a target
+    detailedName.remove_prefix(detailedName.find('.') + 1);                   // without "win." or "app."
+    const auto action = Action_fromString(detailedName);
+    return action && table[static_cast<size_t>(*action)];
+}
 
 
 class ActionDatabase::Populator {

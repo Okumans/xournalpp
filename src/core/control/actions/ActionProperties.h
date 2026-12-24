@@ -49,6 +49,8 @@
  *      * (optional) a static member function
  *              static bool initiallyEnabled(Control*);
  *          Defaults to [](Control*){return true;}
+ *      * (optional) a member static constexpr bool editsText = true, if the action edits content. While a text field
+ * has the keyboard, the accelerators of such actions belong to the field (see gui/TextFieldKeys.h)
  *      * (optional) a member type app_namespace = std::true_type if the action should be added to the app. namespace
  *          Otherwise, it is added to the win. namespace
  *
@@ -144,6 +146,7 @@ struct ActionProperties<Action::QUIT> {
 /** Edit Menu **/
 template <>
 struct ActionProperties<Action::UNDO> {
+    static constexpr bool editsText = true;
 #ifdef __APPLE__
     static constexpr const char* accelerators[] = {"<Meta>Z", nullptr};
 #else
@@ -159,6 +162,7 @@ struct ActionProperties<Action::UNDO> {
 };
 template <>
 struct ActionProperties<Action::REDO> {
+    static constexpr bool editsText = true;
 #ifdef __APPLE__
     static constexpr const char* accelerators[] = {"<Meta><Shift>Z", "<Meta>Y", nullptr};
 #else
@@ -175,6 +179,7 @@ struct ActionProperties<Action::REDO> {
 };
 template <>
 struct ActionProperties<Action::CUT> {
+    static constexpr bool editsText = true;
 #ifdef __APPLE__
     static constexpr const char* accelerators[] = {"<Meta>X", "Cut", nullptr};
 #else
@@ -184,6 +189,7 @@ struct ActionProperties<Action::CUT> {
 };
 template <>
 struct ActionProperties<Action::COPY> {
+    static constexpr bool editsText = true;
 #ifdef __APPLE__
     static constexpr const char* accelerators[] = {"<Meta>C", "Copy", nullptr};
 #else
@@ -193,6 +199,7 @@ struct ActionProperties<Action::COPY> {
 };
 template <>
 struct ActionProperties<Action::PASTE> {
+    static constexpr bool editsText = true;
 #ifdef __APPLE__
     static constexpr const char* accelerators[] = {"<Meta>V", "Paste", nullptr};
 #else
@@ -210,10 +217,12 @@ struct ActionProperties<Action::SEARCH> {
 
 template <>
 struct ActionProperties<Action::SELECT_ALL> {
+    static constexpr bool editsText = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->selectAllOnPage(); }
 };
 template <>
 struct ActionProperties<Action::DELETE> {
+    static constexpr bool editsText = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         if (!ctrl->getWindow()->getXournal()->actionDelete()) {
             ctrl->deleteSelection();
