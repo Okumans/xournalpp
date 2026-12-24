@@ -2107,7 +2107,8 @@ void Control::replaceDocument(std::unique_ptr<Document> doc, int scrollToPage) {
     // Set folder as last save path, so the next save will be at the current document location
     // This is important because of the new .xopp format, where Xournal .xoj handled as import,
     // not as file to load
-    if (!filepath.empty()) {
+    // The emergency save lies in the configuration folder, which is no place of the user's
+    if (!filepath.empty() && filepath != Util::getConfigFile("emergencysave.xopp")) {
         settings->setLastSavePath(filepath.parent_path());
     }
 
@@ -2905,21 +2906,21 @@ void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
 
     this->doc->lock_shared();
     fs::path filepath = this->doc->getFilepath();
+    // The request is for this document, also if a dialog is answered after it has been replaced
+    const uint64_t contentId = this->doc->getContentId();
     this->doc->unlock_shared();
 
-    auto doSave = [ctrl = this, cb = callback]() {
+    auto doSave = [ctrl = this, cb = callback, contentId](std::optional<fs::path> target) {
         // clear selection before saving
         ctrl->clearSelectionEndText();
 
-        auto* job = new SaveJob(ctrl, std::move(cb));
+        auto* job = new SaveJob(ctrl, std::move(cb), std::move(target), contentId);
         ctrl->scheduler->addJob(job, JOB_PRIORITY_URGENT);
         job->unref();
     };
 
     if (saveAs || filepath.empty()) {
-        // No need to backup the old saved file, as there is none
         this->doc->lock_shared();
-        this->doc->setCreateBackupOnSave(false);
         auto suggestedPath = this->doc->createSaveFoldername(this->settings->getLastSavePath());
         suggestedPath /= this->doc->createSaveFilename(Document::XOPP, this->settings->getDefaultSaveName());
         this->doc->unlock_shared();
@@ -2928,16 +2929,13 @@ void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
                 [doSave = std::move(doSave), ctrl = this, cb = std::move(callback)](std::optional<fs::path> p) {
                     if (p && !p->empty()) {
                         ctrl->settings->setLastSavePath(p->parent_path());
-                        ctrl->doc->lock();
-                        ctrl->doc->setFilepath(std::move(p.value()));
-                        ctrl->doc->unlock();
-                        doSave();
+                        doSave(std::move(p));
                     } else {
                         cb(false);
                     }
                 });
     } else {
-        doSave();
+        doSave(std::nullopt);
     }
 }
 
@@ -2946,10 +2944,6 @@ void Control::reportUnreadableSettings() {
     if (!unreadable) {
         return;
     }
-    const auto display = [](const fs::path& p) {
-        return std::string(
-                xoj::util::OwnedCString::assumeOwnership(g_filename_display_name(Util::toGFilename(p).c_str())).get());
-    };
     const std::string msg =
             unreadable->copy.empty() ?
                     FS(_F("The settings file could not be read, so default settings are used. No copy of it could be "

@@ -187,6 +187,9 @@ void LoadHandler::setBgPixmap(bool attach, const fs::path& filename) {
         }
     }
     img.setAttach(attach);
+    if (attach && this->isGzFile && img.getPixbuf()) {
+        this->imageSidecars.emplace_back(getAbsoluteFilepath(filename, attach));
+    }
     this->backgroundImages.emplace(key, img);
     this->page->setBackgroundImage(img);
     this->page->setBackgroundType(PageType{PageTypeFormat::Image});
@@ -791,6 +794,10 @@ auto LoadHandler::loadDocument(fs::path const& filepath) -> std::unique_ptr<Docu
 
     xoj_assert(this->doc);
     this->doc->setCreateBackupOnSave(true);
+    // After a load with errors, the notebook may name files which are not known here: all of them stay
+    if (!this->errorMessages || this->errorMessages->empty()) {
+        this->doc->setImageSidecars(std::move(this->imageSidecars));
+    }
 
     if (this->fileVersion == 1 || (this->errorMessages && !this->errorMessages->empty())) {
         // Either, this file was created by Xournal, not Xournal++, or loading

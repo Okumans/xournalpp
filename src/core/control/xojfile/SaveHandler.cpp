@@ -99,6 +99,7 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
     this->pdfRevision = 0;
     this->pdfPassword.clear();
     this->referencedPdfPages.clear();
+    this->previousImageSidecars = doc->getImageSidecars();
 
     // Collect the PDF pages in use. The live page numbers stay as they are: undo may bring back a deleted page.
     const size_t pdfPageCount = doc->getPdfPageCount();
@@ -995,7 +996,7 @@ void SaveHandler::discardSidecars() {
 
 void SaveHandler::removeSupersededSidecars() {
     this->createdSidecars.clear();
-    if (this->sidecars.empty()) {
+    if (this->sidecars.empty() && this->previousImageSidecars.empty()) {
         return;
     }
     const fs::path folder = this->target.has_parent_path() ? this->target.parent_path() : fs::path(".");
@@ -1031,7 +1032,13 @@ void SaveHandler::removeSupersededSidecars() {
             std::error_code compareError;
             return fs::equivalent(p, it->path(), compareError);
         });
-        if (old && !inUse && !linked) {
+        // One which the notebook named, and does not name any more
+        const bool dropped = std::any_of(this->previousImageSidecars.begin(), this->previousImageSidecars.end(),
+                                         [&](const fs::path& p) {
+                                             std::error_code compareError;
+                                             return fs::equivalent(p, it->path(), compareError);
+                                         });
+        if ((old || dropped) && !inUse && !linked) {
             superseded.emplace_back(it->path());
         }
     }
@@ -1052,6 +1059,13 @@ void SaveHandler::updateDocumentInfo(Document* doc) {
         // A linked PDF is embedded from now on
         doc->setPdfAttributes(doc->getPdfFilepath(), true);
     }
+    std::vector<fs::path> written;
+    for (const Sidecar& s: this->sidecars) {
+        if (s.extension == ".png") {
+            written.emplace_back((fs::path(this->target) += ".") += s.name);
+        }
+    }
+    doc->setImageSidecars(std::move(written));
     for (auto& info: backgroundImages) {
         info.image.setFilepath(std::move(info.name));
         info.image.setAttach(true);  // Also one which was linked, but could not stay so

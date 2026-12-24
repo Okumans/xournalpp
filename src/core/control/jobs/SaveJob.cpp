@@ -20,8 +20,14 @@
 #include "filesystem.h"  // for path
 
 
-SaveJob::SaveJob(Control* control, std::function<void(bool)> callback):
-        BlockingJob(control, _("Save")), callback(std::move(callback)) {}
+SaveJob::SaveJob(Control* control, std::function<void(bool)> callback, std::optional<fs::path> saveAs,
+                 std::optional<uint64_t> contentId):
+        BlockingJob(control, _("Save")), saveAs(std::move(saveAs)), callback(std::move(callback)) {
+    Document* doc = control->getDocument();
+    doc->lock_shared();
+    this->contentId = contentId.value_or(doc->getContentId());
+    doc->unlock_shared();
+}
 
 SaveJob::~SaveJob() = default;
 
@@ -37,6 +43,8 @@ void SaveJob::afterRun() {
     if (!this->lastError.empty()) {
         XojMsgBox::showErrorToUser(control->getGtkWindow(), this->lastError);
         callback(false);
+    } else if (this->documentReplaced) {
+        callback(false);
     } else {
         this->control->resetSavedStatus(this->savedState);
         callback(true);
@@ -50,6 +58,7 @@ void SaveJob::updatePreview(Control* control) {
     xoj::util::CairoSurfaceSPtr crBuffer;
 
     doc->lock_shared();
+    const uint64_t drawnContent = doc->getContentId();
     if (doc->getPageCount() > 0) {
         PageRef page = doc->getPage(0);
 
@@ -94,7 +103,9 @@ void SaveJob::updatePreview(Control* control) {
     doc->unlock_shared();
 
     doc->lock();
-    doc->setPreview(std::move(crBuffer));
+    if (doc->getContentId() == drawnContent) {
+        doc->setPreview(std::move(crBuffer));
+    }
     doc->unlock();
 }
 
@@ -104,14 +115,21 @@ auto SaveJob::save() -> bool {
     SaveHandler h;
 
     doc->lock_shared();
-    fs::path target = doc->getFilepath();
+    if (doc->getContentId() != this->contentId) {
+        doc->unlock_shared();
+        this->documentReplaced = true;
+        this->lastError = _("Not saved: another document has been opened meanwhile.");
+        return false;
+    }
+    const fs::path target = this->saveAs.value_or(doc->getFilepath());
+    // No need to back up what was at a newly chosen name
+    const bool createBackup = !this->saveAs && doc->shouldCreateBackupOnSave();
 
     h.prepareSave(doc, target);
     // Taken with the document locked: what is drawn from here on is not in the file
     this->savedState = this->control->getUndoRedoHandler()->captureState();
     doc->unlock_shared();
 
-    auto const createBackup = doc->shouldCreateBackupOnSave();
     fs::path tempTarget = target;
     tempTarget += ".tmp";
 
@@ -125,13 +143,16 @@ auto SaveJob::save() -> bool {
     }
 
     doc->lock();
-    h.updateDocumentInfo(doc);
-    doc->setFilepath(target);
-    doc->unlock();
-
-    if (!createBackup) {
-        doc->setCreateBackupOnSave(true);
+    // The file holds what was asked for. Another document may be open by now: that one is left alone
+    this->documentReplaced = doc->getContentId() != this->contentId;
+    if (!this->documentReplaced) {
+        h.updateDocumentInfo(doc);
+        doc->setFilepath(target);
+        if (!createBackup) {
+            doc->setCreateBackupOnSave(true);
+        }
     }
+    doc->unlock();
 
     return true;
 }

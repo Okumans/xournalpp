@@ -133,6 +133,8 @@ protected:
     std::unordered_set<ShapeId> referencedTargets;
 
     std::vector<ImageInfo> backgroundImages{};
+    /// The image files which the notebook on disk named, see Document::getImageSidecars()
+    std::vector<fs::path> previousImageSidecars;
 
     PdfStorage pdfStorage = PdfStorage::NONE;
     /// The file is a ZIP holding its attachments (a PDF, recordings), not gzipped XML with files next to it

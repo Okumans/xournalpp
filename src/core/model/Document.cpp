@@ -88,6 +88,10 @@ void Document::clearDocument(bool destroy) {
     this->pageIndex.reset();
     freeTreeContentModel();
 
+    static std::atomic<uint64_t> lastContentId{0};
+    this->contentId = ++lastContentId;
+    this->imageSidecars.clear();
+
     this->filepath = fs::path{};
     this->pdfFilepath = fs::path{};
     this->pdfBytes.reset();
@@ -103,6 +107,12 @@ void Document::clearDocument(bool destroy) {
 auto Document::getPageCount() const -> size_t { return this->pages.size(); }
 
 auto Document::getPdfPageCount() const -> size_t { return pdfDocument.getPageCount(); }
+
+auto Document::getContentId() const -> uint64_t { return this->contentId; }
+
+auto Document::getImageSidecars() const -> const std::vector<fs::path>& { return this->imageSidecars; }
+
+void Document::setImageSidecars(std::vector<fs::path> files) { this->imageSidecars = std::move(files); }
 
 void Document::setFilepath(fs::path filepath) { this->filepath = std::move(filepath); }
 
@@ -576,6 +586,7 @@ auto Document::operator=(const Document& doc) -> Document& {
         this->pdfFilepath = doc.pdfFilepath;
         this->filepath = doc.filepath;
         this->pages = doc.pages;
+        this->imageSidecars = doc.imageSidecars;
         this->attachPdf = doc.attachPdf;
         this->pathStorageMode = doc.pathStorageMode;
 
