@@ -50,6 +50,19 @@ struct PageViewTestPeer {
         std::lock_guard lock(v->drawingMutex);
         return v->buffer.isInitialized() ? cairo_get_target(v->buffer.get()) : nullptr;
     }
+    static double bufferZoom(XojPageView* v) {
+        std::lock_guard lock(v->drawingMutex);
+        return v->buffer.isInitialized() ? v->buffer.getZoom() : 0.0;
+    }
+    /// What the next texture sync copies: the whole buffer, or this area of the page
+    static bool isBufferFullDirty(XojPageView* v) {
+        std::lock_guard lock(v->drawingMutex);
+        return v->bufferFullDirty;
+    }
+    static Range bufferDirtyRange(XojPageView* v) {
+        std::lock_guard lock(v->drawingMutex);
+        return v->bufferDirtyRange;
+    }
     /// The gesture in progress on the page view: "" for none
     static std::string gesture(XojPageView* v, Control* control) {
         std::string out;

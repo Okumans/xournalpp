@@ -32,7 +32,8 @@ public:
     virtual bool isViewOf(const OverlayBase* overlay) const = 0;
 
     /**
-     * @brief Optional page-coordinate bounds if the overlay can extend beyond the page rectangle.
+     * @brief Everything draw() may paint, in page coordinates, line widths and antialiasing included. The canvas
+     * composites its overlay tiles only there. An invalid Range means "not known": the whole page.
      */
     [[nodiscard]] virtual Range getOverlayBounds() const { return {}; }
 
@@ -48,5 +49,11 @@ public:
      * @brief Draws without putative drawing aids (e.g. spline knots and tangents, text frame)
      */
     virtual void drawWithoutDrawingAids(cairo_t* cr) const { this->draw(cr); }
+
+    /**
+     * @brief The part of the page drawWithoutDrawingAids() has painted, in page coordinates, asked right after it.
+     * It includes line widths, caps and antialiasing. An invalid Range means "not known": any part of the page.
+     */
+    [[nodiscard]] virtual Range getDrawnRange() const { return {}; }
 };
 };  // namespace xoj::view

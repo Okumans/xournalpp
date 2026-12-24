@@ -420,8 +420,11 @@ static bool gtk_xournal_paint_overlay_region(GtkXournal* xournal, cairo_t* cr,
         const auto& pv = views[index];
         const int pw = pv->getDisplayWidth();
         const int ph = pv->getDisplayHeight();
-        const Range pageExt = pv->hasOverlayViews() ? pv->getOverlayBoundsInLayout(pos, zoom) :
-                                                      Range(pos.x, pos.y, pos.x + pw, pos.y + ph);
+        // A tile holds everything under it, not only what the views of a page draw
+        Range pageExt(pos.x, pos.y, pos.x + pw, pos.y + ph);
+        if (pv->hasOverlayViews()) {
+            pageExt = pageExt.unite(pv->getOverlayBoundsInLayout(pos, zoom));
+        }
         if (pageExt.intersect(pageClip).empty()) {
             continue;
         }
@@ -580,19 +583,15 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
     xournal->layout->forEachEntriesIntersectingRange(
             clip, [&](size_t index, const Range&, xoj::util::Point<int> pos) { pages.emplace_back(index, pos); });
 
-    std::vector<std::pair<size_t, xoj::util::Point<int>>> staticPages;
     std::vector<std::pair<size_t, xoj::util::Point<int>>> overlayPages;
-    staticPages.reserve(pages.size());
     for (const auto& entry: pages) {
         if (views[entry.first]->hasOverlayViews()) {
             overlayPages.push_back(entry);
-        } else {
-            staticPages.push_back(entry);
         }
     }
 
     CanvasSnapshotStats stats;
-    stats.pages = staticPages.size() + overlayPages.size();
+    stats.pages = pages.size();
     gint64 tileRasterPixels = 0;
     gint64 nonTileRasterPixels = 0;
 
@@ -612,8 +611,8 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
 
     bool renderedPage = false;
 
-    // 1. Static pages without active overlays: pure GPU scene graph with per-page texture tile cache
-    for (const auto& [index, pos]: staticPages) {
+    // 1. Every page: pure GPU scene graph with per-page texture tile cache
+    for (const auto& [index, pos]: pages) {
         const auto& pv = views[index];
         const int pw = pv->getDisplayWidth();
         const int ph = pv->getDisplayHeight();
@@ -701,7 +700,8 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
         pv->emitHoverNodes(snapshot, wx, wy, zoom, surfaceScale, nonTileRasterPixels);
     }
 
-    // 2. Visible pages with active overlays: layout-space tile cache supporting fractional scales
+    // 2. On top, where the views of active overlays draw: layout-space tile cache supporting fractional scales. A
+    // tile holds the composited page and overlays, so a highlighter still multiplies with what is under it
     if (overlayPages.empty()) {
         cache.invalidateOverlayTiles();
     } else {
@@ -716,10 +716,14 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
             auto prevIt = std::find_if(cache.activeOverlayPages.begin(), cache.activeOverlayPages.end(),
                                        [pv](const auto& entry) { return entry.view == pv; });
             if (prevIt == cache.activeOverlayPages.end() || prevIt->pos != pos || prevIt->bufferGeneration != gen) {
+                // Whole tiles: each tile shown must be new everywhere, also beside what the views draw
+                constexpr int size = GtkXournalTileCache::tileSize;
                 const Range ovRg = pv->getOverlayBoundsInLayout(pos, zoom);
-                const cairo_rectangle_int_t ovRect{floor_cast<int>(ovRg.minX), floor_cast<int>(ovRg.minY),
-                                                   std::max(1, ceil_cast<int>(ovRg.maxX) - floor_cast<int>(ovRg.minX)),
-                                                   std::max(1, ceil_cast<int>(ovRg.maxY) - floor_cast<int>(ovRg.minY))};
+                const int x0 = floorDiv(floor_cast<int>(ovRg.minX), size) * size;
+                const int y0 = floorDiv(floor_cast<int>(ovRg.minY), size) * size;
+                const int x1 = (floorDiv(ceil_cast<int>(ovRg.maxX), size) + 1) * size;
+                const int y1 = (floorDiv(ceil_cast<int>(ovRg.maxY), size) + 1) * size;
+                const cairo_rectangle_int_t ovRect{x0, y0, x1 - x0, y1 - y0};
                 cairo_region_union_rectangle(damage.get(), &ovRect);
             }
         }

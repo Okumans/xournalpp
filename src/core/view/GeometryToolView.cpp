@@ -39,7 +39,10 @@ void GeometryToolView::draw(cairo_t* cr) const {
 
 bool GeometryToolView::isViewOf(const OverlayBase* overlay) const { return overlay == this->geometryTool; }
 
-Range GeometryToolView::getOverlayBounds() const { return geometryTool->getToolRange(true); }
+Range GeometryToolView::getOverlayBounds() const {
+    // The tool can reach over the edge of the page; what is drawn along it can be anywhere on the page
+    return geometryTool->getToolRange(true).unite(Range(0, 0, parent->getWidth(), parent->getHeight()));
+}
 
 void GeometryToolView::drawTemporaryStroke(cairo_t* cr) const {
     if (geometryTool->getStroke()) {
