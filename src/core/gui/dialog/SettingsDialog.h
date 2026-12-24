@@ -89,6 +89,8 @@ private:
     void loadSlider(const char* name, double value);
     double getSlider(const char* name);
 
+    /// Keep every page within the narrowest width the window can be resized to
+    void initNarrowLayout();
     void initMouseButtonEvents(GladeSearchpath* gladeSearchPath);
 
     void showStabilizerAvMethodOptions(StrokeStabilizer::AveragingMethod method);

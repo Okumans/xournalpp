@@ -104,6 +104,8 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
     GtkBox* container = GTK_BOX(builder.get("boxInputDeviceTest"));
     deviceTestingArea = std::make_unique<DeviceTestingArea>(gladeSearchPath, container, this->settings);
 
+    initNarrowLayout();
+
     g_signal_connect(GTK_RANGE(builder.get("zoomCallibSlider")), "value-changed",
                      G_CALLBACK(+[](GtkRange* range, gpointer self) {
                          static_cast<SettingsDialog*>(self)->setDpi(round_cast<int>(gtk_range_get_value(range)));
@@ -289,6 +291,23 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
                                  self);
                      }),
                      this);
+}
+
+void SettingsDialog::initNarrowLayout() {
+    // The window may be 360px wide: below this width, what is side by side gets stacked
+    auto* narrow = adw_breakpoint_new(adw_breakpoint_condition_parse("max-width: 500px"));
+    auto stack = [narrow](GtkWidget* box) {
+        GValue vertical = G_VALUE_INIT;
+        g_value_init(&vertical, GTK_TYPE_ORIENTATION);
+        g_value_set_enum(&vertical, GTK_ORIENTATION_VERTICAL);
+        adw_breakpoint_add_setter(narrow, G_OBJECT(box), "orientation", &vertical);
+        g_value_unset(&vertical);
+    };
+    stack(builder.get("boxThemePresetActions"));
+    for (auto const& row: deviceTestingArea->getStackableRows()) {
+        stack(row.get());
+    }
+    adw_window_add_breakpoint(ADW_WINDOW(window.get()), narrow);
 }
 
 SettingsDialog::~SettingsDialog() {
