@@ -157,13 +157,15 @@ bool StringUtils::isXmlSafe(std::string_view s) {
 std::string StringUtils::toXmlSafe(std::string_view s) {
     gchar* valid = g_utf8_make_valid(s.data(), as_signed(s.size()));
     std::string res;
-    for (const char* p = valid; *p; p = g_utf8_next_char(p)) {
-        const gunichar c = g_utf8_get_char(p);
-        if (isXmlChar(c)) {
-            res.append(p, g_utf8_next_char(p));
+    for (const char* p = valid; *p;) {
+        // With an older GLib this macro gives a char* for a const char*
+        const char* next = g_utf8_next_char(p);
+        if (isXmlChar(g_utf8_get_char(p))) {
+            res.append(p, next);
         } else {
             res += '?';
         }
+        p = next;
     }
     g_free(valid);
     return res;
