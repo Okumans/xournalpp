@@ -1738,7 +1738,7 @@ void EditSelection::setHoveredHandle(CursorSelectionType type, std::optional<std
  * Paints the selection to cr, with the given zoom factor. The coordinates of cr
  * should be relative to the provided view by getView() (use translateEvent())
  */
-void EditSelection::paint(cairo_t* cr, double zoom) {
+void EditSelection::paint(cairo_t* cr, double zoom, const xoj::view::DeviceGrid& grid) {
     double x = this->x;
     double y = this->y;
 
@@ -1765,7 +1765,7 @@ void EditSelection::paint(cairo_t* cr, double zoom) {
             this->mouseDownType == CURSOR_SELECTION_LEFT || this->mouseDownType == CURSOR_SELECTION_RIGHT ||
             this->mouseDownType == CURSOR_SELECTION_TOP_LEFT || this->mouseDownType == CURSOR_SELECTION_TOP_RIGHT ||
             this->mouseDownType == CURSOR_SELECTION_BOTTOM_LEFT || this->mouseDownType == CURSOR_SELECTION_BOTTOM_RIGHT;
-    this->contents->paint(cr, x, y, this->rotation, this->width, this->height, zoom, isResizing);
+    this->contents->paint(cr, x, y, this->rotation, this->width, this->height, zoom, isResizing, grid);
 
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
 

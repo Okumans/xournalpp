@@ -23,6 +23,7 @@
 #include <cairo.h>  // for cairo_t, cairo_matrix_t
 
 #include "control/interaction/ElementInteraction.h"  // for SelectionLook, ElementHandle
+#include "gui/widgets/TileSnap.h"                    // for DeviceGrid
 #include "model/Element.h"                           // for Element, Element::Index
 #include "model/ElementContainer.h"                  // for ElementContainer
 #include "model/ElementInsertionPosition.h"          // for InsertionOrder
@@ -310,7 +311,7 @@ public:
      * Paints the selection to cr, with the given zoom factor. The coordinates of cr
      * should be relative to the provided view by getView() (use translateEvent())
      */
-    void paint(cairo_t* cr, double zoom);
+    void paint(cairo_t* cr, double zoom, const xoj::view::DeviceGrid& grid = {});
     void invalidateRenderBuffer();
     bool hasPendingRescale() const;
 
