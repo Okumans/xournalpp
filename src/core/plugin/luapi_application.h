@@ -187,6 +187,20 @@ static int luaLErrorAfterUnlock(lua_State* L, std::shared_lock<Document>& lock, 
 }
 
 
+/**
+ * The Control, for the functions which need the window, its actions or a document. There is none while the plugin is
+ * loaded and while initUi() runs: calling such a function then is a Lua error.
+ */
+static Control* controlWithWindow(lua_State* L) {
+    Control* control = Plugin::getPluginFromLua(L)->getControl();
+    if (!control->getWindow()) {
+        luaL_error(L, "this function needs the application window: it cannot be called while the plugin is loaded or "
+                      "from initUi()");
+    }
+    return control;
+}
+
+
 /*
  * Code conventions:
  *     Error handling:
@@ -259,7 +273,7 @@ static int applib_fileDialogSave(lua_State* L) {
     }
 
     Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* ctrl = plugin->getControl();
+    Control* ctrl = controlWithWindow(L);
 
     auto callback = [plugin, luaCallback = std::string(luaCallback)](std::optional<fs::path> p) {
         if (p && !p->empty()) {
@@ -576,8 +590,7 @@ static int applib_changeActionState(lua_State* L) {
     }
     Action action = optAction.value();
 
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* control = plugin->getControl();
+    Control* control = controlWithWindow(L);
     auto* actionDB = control->getActionDatabase();
     auto gActionSPtr = actionDB->getAction(action);
     GAction* gAction = G_ACTION(gActionSPtr.get());
@@ -621,8 +634,7 @@ static int applib_getActionState(lua_State* L) {
         return luaL_error(L, "Invalid action name: \"%s\"", actionStr);
     }
     Action action = optAction.value();
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* control = plugin->getControl();
+    Control* control = controlWithWindow(L);
     auto* actionDB = control->getActionDatabase();
     auto gActionSPtr = actionDB->getAction(action);
     GAction* gAction = G_ACTION(gActionSPtr.get());
@@ -657,8 +669,7 @@ static int applib_activateAction(lua_State* L) {
         return luaL_error(L, "Invalid action name: \"%s\"", actionStr);
     }
     Action action = optAction.value();
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* control = plugin->getControl();
+    Control* control = controlWithWindow(L);
     auto* actionDB = control->getActionDatabase();
     GAction* gAction = G_ACTION(actionDB->getAction(action).get());
 
@@ -883,8 +894,7 @@ static void addStrokeHelper(lua_State* L, std::unique_ptr<Stroke> stroke) {
  *        })
  */
 static int applib_addSplines(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* ctrl = plugin->getControl();
+    Control* ctrl = controlWithWindow(L);
     std::vector<const Element*> strokes;
     const char* allowUndoRedoAction;
 
@@ -1033,8 +1043,7 @@ static int applib_addSplines(lua_State* L) {
  * })
  */
 static int applib_addStrokes(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* ctrl = plugin->getControl();
+    Control* ctrl = controlWithWindow(L);
     std::vector<const Element*> strokes;
     const char* allowUndoRedoAction;
 
@@ -1209,8 +1218,7 @@ static int applib_addStrokes(lua_State* L) {
  * }
  */
 static int applib_addTexts(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* control = plugin->getControl();
+    Control* control = controlWithWindow(L);
     PageRef const& page = control->getCurrentPage();
     Layer* layer = page->getSelectedLayer();
     Settings* settings = control->getSettings();
@@ -1391,9 +1399,8 @@ static int applib_addTexts(lua_State* L) {
  *
  */
 static int applib_getTexts(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
     std::string type = luaL_checkstring(L, 1);
-    Control* control = plugin->getControl();
+    Control* control = controlWithWindow(L);
 
     // Discard any extra arguments passed in
     lua_settop(L, 1);
@@ -1519,8 +1526,7 @@ static int applib_getTexts(lua_State* L) {
  * }
  */
 static int applib_addLinks(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* control = plugin->getControl();
+    Control* control = controlWithWindow(L);
     PageRef const& page = control->getCurrentPage();
     Settings* settings = control->getSettings();
 
@@ -1711,9 +1717,8 @@ static int applib_addLinks(lua_State* L) {
  *
  */
 static int applib_getLinks(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
     std::string type = luaL_checkstring(L, 1);
-    Control* control = plugin->getControl();
+    Control* control = controlWithWindow(L);
 
     // Discard any extra arguments passed in
     lua_settop(L, 1);
@@ -1855,9 +1860,8 @@ static int applib_getLinks(lua_State* L) {
  * }
  */
 static int applib_getStrokes(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
     std::string type = luaL_checkstring(L, 1);
-    Control* control = plugin->getControl();
+    Control* control = controlWithWindow(L);
 
     // Discard any extra arguments passed in
     lua_settop(L, 1);
@@ -2491,7 +2495,7 @@ static int applib_getToolInfo(lua_State* L) {
         lua_setfield(L, -2, "color");                                // insert
         // results in {font={name="fontname", size=0}, color=0x0}
     } else if (strcmp(mode, "selection") == 0) {
-        auto sel = control->getWindow()->getXournal()->getSelection();
+        auto sel = controlWithWindow(L)->getWindow()->getXournal()->getSelection();
         if (!sel) {
             return luaL_error(L, "There is no selection! ");
         }
@@ -2700,8 +2704,7 @@ static int applib_scrollToPage(lua_State* L) {
  * scrolls to absolute pixel coordinates (200, 50) from top left corner of the layout (absolute mode)
  **/
 static int applib_scrollToPos(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* control = plugin->getControl();
+    Control* control = controlWithWindow(L);
     Layout* layout = control->getWindow()->getLayout();
 
     double dx = luaL_checknumber(L, 1);
@@ -2737,8 +2740,7 @@ static int applib_scrollToPos(lua_State* L) {
  * }
  **/
 static int applib_getScrollPos(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* control = plugin->getControl();
+    Control* control = controlWithWindow(L);
     auto rect = control->getWindow()->getLayout()->getVisibleRect();
 
     // create table for current image
@@ -2921,8 +2923,7 @@ static int applib_setCurrentLayer(lua_State* L) {
  * makes the current layer visible
  */
 static int applib_setLayerVisibility(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* control = plugin->getControl();
+    Control* control = controlWithWindow(L);
 
     bool enabled = true;
     if (lua_isboolean(L, 1)) {
@@ -3024,8 +3025,7 @@ static int applib_getZoom(lua_State* L) {
  * Changes zoom level to 2.5
  **/
 static int applib_setZoom(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* control = plugin->getControl();
+    Control* control = controlWithWindow(L);
     ZoomControl* zoomControl = control->getZoomControl();
 
     double newZoom = luaL_checknumber(L, 1) * zoomControl->getZoom100Value();
@@ -3152,8 +3152,7 @@ static int applib_export(lua_State* L) {
  *            opens the file, scrolls to the 3rd page and does not ask to save the old document
  */
 static int applib_openFile(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* control = plugin->getControl();
+    Control* control = controlWithWindow(L);
 
     const char* filename = luaL_checkstring(L, 1);
 
@@ -3442,9 +3441,8 @@ static int applib_addImages(lua_State* L) {
  * }
  */
 static int applib_getImages(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
     std::string type = luaL_checkstring(L, 1);
-    Control* control = plugin->getControl();
+    Control* control = controlWithWindow(L);
 
     // Discard any extra arguments passed in
     lua_settop(L, 1);
@@ -3569,8 +3567,7 @@ static int applib_getFolder(lua_State* L) {
  *
  */
 static int applib_clearSelection(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* control = plugin->getControl();
+    Control* control = controlWithWindow(L);
     XournalView* xournal = control->getWindow()->getXournal();
     xournal->clearSelection();
     return 0;
@@ -3589,8 +3586,7 @@ static int applib_clearSelection(lua_State* L) {
  *
  */
 static int applib_addToSelection(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* control = plugin->getControl();
+    Control* control = controlWithWindow(L);
     PageRef page = control->getCurrentPage();
     XournalView* xournal = control->getWindow()->getXournal();
     EditSelection* sel = xournal->getSelection();
@@ -3859,8 +3855,7 @@ static int applib_getFont(lua_State* L) {
  *   app.setFont({size = 14})       -- Only change font size
  */
 static int applib_setFont(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* control = plugin->getControl();
+    Control* control = controlWithWindow(L);
     Settings* settings = control->getSettings();
 
     // Ensure an argument was provided
@@ -3957,57 +3952,56 @@ static int applib_setFont(lua_State* L) {
     return 0;
 }
 
-static const luaL_Reg applib[] = {
-        {"openDialog", applib_openDialog},
-        {"getActionState", applib_getActionState},
-        {"changeActionState", applib_changeActionState},
-        {"activateAction", applib_activateAction},
-        {"getPageLabel", applib_getPageLabel},
-        {"glib_rename", applib_glib_rename},
-        {"fileDialogSave", applib_fileDialogSave},
-        {"registerUi", applib_registerUi},
-        {"changeToolColor", applib_changeToolColor},
-        {"getColorPalette", applib_getColorPalette},
-        {"changeCurrentPageBackground", applib_changeCurrentPageBackground},
-        {"changeBackgroundPdfPageNr", applib_changeBackgroundPdfPageNr},
-        {"getToolInfo", applib_getToolInfo},
-        {"getFolder", applib_getFolder},
-        {"getDocumentStructure", applib_getDocumentStructure},
-        {"scrollToPage", applib_scrollToPage},
-        {"scrollToPos", applib_scrollToPos},
-        {"getScrollPos", applib_getScrollPos},
-        {"setCurrentPage", applib_setCurrentPage},
-        {"setPageSize", applib_setPageSize},
-        {"setCurrentLayer", applib_setCurrentLayer},
-        {"setLayerVisibility", applib_setLayerVisibility},
-        {"setCurrentLayerName", applib_setCurrentLayerName},
-        {"setBackgroundName", applib_setBackgroundName},
-        {"getDisplayDpi", applib_getDisplayDpi},
-        {"getZoom", applib_getZoom},
-        {"setZoom", applib_setZoom},
-        {"export", applib_export},
-        {"addStrokes", applib_addStrokes},
-        {"addSplines", applib_addSplines},
-        {"addImages", applib_addImages},
-        {"addTexts", applib_addTexts},
-        {"addLinks", applib_addLinks},
-        {"addToSelection", applib_addToSelection},
-        {"clearSelection", applib_clearSelection},
-        {"fileDialogOpen", applib_fileDialogOpen},
-        {"refreshPage", applib_refreshPage},
-        {"getStrokes", applib_getStrokes},
-        {"getImages", applib_getImages},
-        {"getTexts", applib_getTexts},
-        {"getLinks", applib_getLinks},
-        {"openFile", applib_openFile},
-        {"registerPlaceholder", applib_registerPlaceholder},
-        {"setPlaceholderValue", applib_setPlaceholderValue},
-        {"getFonts", applib_getFonts},
-        {"getFont", applib_getFont},
-        {"setFont", applib_setFont},
-        // Placeholder
-        // {"MSG_BT_OK", nullptr},
-        {nullptr, nullptr}};
+static const luaL_Reg applib[] = {{"openDialog", applib_openDialog},
+                                  {"getActionState", applib_getActionState},
+                                  {"changeActionState", applib_changeActionState},
+                                  {"activateAction", applib_activateAction},
+                                  {"getPageLabel", applib_getPageLabel},
+                                  {"glib_rename", applib_glib_rename},
+                                  {"fileDialogSave", applib_fileDialogSave},
+                                  {"registerUi", applib_registerUi},
+                                  {"changeToolColor", applib_changeToolColor},
+                                  {"getColorPalette", applib_getColorPalette},
+                                  {"changeCurrentPageBackground", applib_changeCurrentPageBackground},
+                                  {"changeBackgroundPdfPageNr", applib_changeBackgroundPdfPageNr},
+                                  {"getToolInfo", applib_getToolInfo},
+                                  {"getFolder", applib_getFolder},
+                                  {"getDocumentStructure", applib_getDocumentStructure},
+                                  {"scrollToPage", applib_scrollToPage},
+                                  {"scrollToPos", applib_scrollToPos},
+                                  {"getScrollPos", applib_getScrollPos},
+                                  {"setCurrentPage", applib_setCurrentPage},
+                                  {"setPageSize", applib_setPageSize},
+                                  {"setCurrentLayer", applib_setCurrentLayer},
+                                  {"setLayerVisibility", applib_setLayerVisibility},
+                                  {"setCurrentLayerName", applib_setCurrentLayerName},
+                                  {"setBackgroundName", applib_setBackgroundName},
+                                  {"getDisplayDpi", applib_getDisplayDpi},
+                                  {"getZoom", applib_getZoom},
+                                  {"setZoom", applib_setZoom},
+                                  {"export", applib_export},
+                                  {"addStrokes", applib_addStrokes},
+                                  {"addSplines", applib_addSplines},
+                                  {"addImages", applib_addImages},
+                                  {"addTexts", applib_addTexts},
+                                  {"addLinks", applib_addLinks},
+                                  {"addToSelection", applib_addToSelection},
+                                  {"clearSelection", applib_clearSelection},
+                                  {"fileDialogOpen", applib_fileDialogOpen},
+                                  {"refreshPage", applib_refreshPage},
+                                  {"getStrokes", applib_getStrokes},
+                                  {"getImages", applib_getImages},
+                                  {"getTexts", applib_getTexts},
+                                  {"getLinks", applib_getLinks},
+                                  {"openFile", applib_openFile},
+                                  {"registerPlaceholder", applib_registerPlaceholder},
+                                  {"setPlaceholderValue", applib_setPlaceholderValue},
+                                  {"getFonts", applib_getFonts},
+                                  {"getFont", applib_getFont},
+                                  {"setFont", applib_setFont},
+                                  // Placeholder
+                                  // {"MSG_BT_OK", nullptr},
+                                  {nullptr, nullptr}};
 
 /**
  * Open application Library

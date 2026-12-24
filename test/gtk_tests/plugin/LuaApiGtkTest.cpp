@@ -141,6 +141,31 @@ every('load')
 function initUi() every('initUi') end
 )LUA";
 
+TEST(LuaApiLoadTest, noCallAtLoadTimeOrInInitUiEndsTheApplication) {
+    adw_init();
+    GladeSearchpath paths;
+    paths.addSearchDirectory(fs::path(PROJECT_BINARY_DIR) / "ui");
+    paths.addSearchDirectory(fs::path(PROJECT_SOURCE_DIR) / "ui");
+    GtkApplication* app = gtk_application_new("com.github.xournalpp.LuaApiLoad", G_APPLICATION_NON_UNIQUE);
+    ASSERT_TRUE(g_application_register(G_APPLICATION(app), nullptr, nullptr));
+    {
+        auto control = std::make_unique<Control>(G_APPLICATION(app), &paths);
+        TestPlugin plugin(control.get(), EVERY_CALL);
+        plugin.initUi();
+        auto out = plugin.output();
+        EXPECT_TRUE(plugin.valid());
+        EXPECT_EQ(out.size(), 2u * 48u);
+        for (const std::string& line: out) {
+            if (line.find(" getStrokes ") != std::string::npos || line.find(" addStrokes ") != std::string::npos) {
+                EXPECT_NE(line.find("false"), std::string::npos) << line;
+                EXPECT_NE(line.find("window"), std::string::npos) << line;
+            }
+        }
+        ToolFixture::pump();
+    }
+    g_object_unref(app);
+}
+
 /// A PDF of two pages of different sizes
 fs::path writePdf(const fs::path& dir) {
     const fs::path file = dir / "two.pdf";
