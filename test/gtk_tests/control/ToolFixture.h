@@ -92,7 +92,10 @@ public:
 
     void tearDown() {
         if (control) {
-            view->cancelActiveToolInput();
+            // Not the one from setUp(): a test which opens another document has deleted it
+            if (view = xournal->getViewFor(0); view) {
+                view->cancelActiveToolInput();
+            }
             xournal->endTextAllPages();
             control->clearSelection();
             control->getScheduler()->stop();
