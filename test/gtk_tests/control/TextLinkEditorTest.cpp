@@ -171,3 +171,16 @@ TEST_F(TextLinkEditorTest, UndoKeepsTheVeryTarget) {
     ASSERT_TRUE(link);
     EXPECT_TRUE(sameTarget(link, page));
 }
+
+// A double-click on the first half of the first letter puts the cursor there. It once took the word before as well.
+TEST_F(TextLinkEditorTest, TheWordAtItsVeryStart) {
+    type("one two three");
+    for (const int at: {4, 5, 7}) {
+        TextEditorTestPeer::placeCursor(te.get(), at);
+        te->selectAtCursor(TextEditor::SelectType::WORD);
+        GtkTextIter a, b;
+        ASSERT_TRUE(gtk_text_buffer_get_selection_bounds(TextEditorTestPeer::buffer(te.get()), &a, &b));
+        EXPECT_EQ(gtk_text_iter_get_offset(&a), 4) << at;
+        EXPECT_EQ(gtk_text_iter_get_offset(&b), 7) << at;
+    }
+}

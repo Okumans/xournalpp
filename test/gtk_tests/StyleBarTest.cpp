@@ -533,7 +533,7 @@ TEST_F(StyleBarTest, TextEditorControlsAndFocusRestoreOnPopoverClose) {
     for (const auto& [name, tooltip]:
          {std::pair{"styleBarBold", "Bold (Ctrl+B)"}, std::pair{"styleBarItalic", "Italic (Ctrl+I)"},
           std::pair{"styleBarUnderline", "Underline (Ctrl+U)"},
-          std::pair{"styleBarStrikethrough", "Strikethrough (Ctrl+Shift+K)"}}) {
+          std::pair{"styleBarStrikethrough", "Strikethrough (Ctrl+Shift+X)"}}) {
         EXPECT_STREQ(gtk_widget_get_tooltip_text(findByName(styleGroup, name)), tooltip) << name;
     }
 

@@ -87,6 +87,7 @@ public:
         SUPERSCRIPT,
         SUBSCRIPT,
         HIGHLIGHT,
+        LINK,
         LARGER_FONT,
         SMALLER_FONT,
         SELECT_ALL,
@@ -137,6 +138,18 @@ public:
     void setHighlighted(bool highlighted);
     /// Makes the bytes [start, end) of the text a link; nullptr removes the links there
     void setLink(size_t start, size_t end, const LinkTargetPtr& link);
+
+    /// What a link command is about: the selection, else the whole link at the cursor, else the word there
+    struct WordsToLink {
+        size_t start;  ///< in bytes
+        size_t end;
+        /// The link they have (nullptr: none), or nothing if there are several or only a part is a link
+        std::optional<LinkTargetPtr> current;
+    };
+    /// Nothing if nothing is selected and the cursor is at no word
+    std::optional<WordsToLink> getWordsToLink() const;
+    /// Around these words, in page coordinates
+    Range getBoundsOf(const WordsToLink& words) const;
     void setFontSize(double size);
     void adjustFontSize(double delta);
     void updateFormattingActions() const;
@@ -157,6 +170,8 @@ public:
         std::optional<Color> color;
         /// Inner nullopt: no highlight
         std::optional<std::optional<Color>> highlight;
+        /// The link of the selection, or the one at the cursor; nullptr: none
+        std::optional<LinkTargetPtr> link;
         TextAlignment::Value alignment = TextAlignment::LEFT;
         bool justify = false;
     };
@@ -217,6 +232,7 @@ private:
         setAttribute(attribute, !currentAttribute(attribute));
     }
     void toggleHighlight();
+    void editLink();
     void increaseFontSize();
     void decreaseFontSize();
     void moveCursor(GtkMovementStep step, int count, bool extendSelection);
@@ -246,6 +262,8 @@ private:
     /// The style of the text typed next
     Text::StyleRun getTypingStyle() const;
     bool getSelectionByteRange(size_t& start, size_t& end) const;
+    /// The bounds of the word at the cursor. False if there is none.
+    bool getWordAtCursor(GtkTextIter& start, GtkTextIter& end) const;
     bool currentFontAttribute(bool bold) const;
     void formatSelection(const std::function<void(size_t, size_t)>& formatter);
     /// One undo step; the selection stays
@@ -321,7 +339,8 @@ private:
     void repaintCursorAfterChange();
     void resetImContext();
 
-    /// Insert the text read from the clipboard (replacing the selection) as a single undoable edit
+    /// Insert the text read from the clipboard (replacing the selection) as a single undoable edit.
+    /// A web address makes the selected words a link instead, unless they are an address themselves.
     void insertPastedText(const char* text);
 
     static void iMCommitCallback(GtkIMContext* context, const gchar* str, TextEditor* te);

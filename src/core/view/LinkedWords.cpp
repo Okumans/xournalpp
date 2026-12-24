@@ -114,12 +114,10 @@ bool LinkedWords::contains(const xoj::util::Point<double>& p) const {
     return std::any_of(lines.begin(), lines.end(), [&](const auto& line) { return line.contains(p); });
 }
 
-std::vector<LinkedWords> linkedWordsOf(const xoj::util::Matrix& matrix, PangoLayout* layout) {
-    std::vector<LinkedWords> words;
-    const auto ranges = linkedRangesOf(layout);
-    if (ranges.empty()) {
-        return words;
-    }
+namespace {
+/// The lines of each range
+std::vector<std::vector<UnderlineLook::Line>> linesOfRanges(const xoj::util::Matrix& matrix, PangoLayout* layout,
+                                                            const std::vector<LinkedRange>& ranges) {
     BoxCollector collector(ranges);
     const char* text = pango_layout_get_text(layout);
     PangoLayoutIter* iter = pango_layout_get_iter(layout);
@@ -133,19 +131,39 @@ std::vector<LinkedWords> linkedWordsOf(const xoj::util::Matrix& matrix, PangoLay
     } while (pango_layout_iter_next_run(iter));
     pango_layout_iter_free(iter);
 
-    words.reserve(ranges.size());
+    std::vector<std::vector<UnderlineLook::Line>> lines(ranges.size());
     for (size_t i = 0; i < ranges.size(); ++i) {
-        std::vector<UnderlineLook::Line> lines;
         for (const auto& box: collector.boxesOf(i)) {
             constexpr double SCALE = PANGO_SCALE;
-            lines.push_back(
+            lines[i].push_back(
                     UnderlineLook::line(matrix, {box.x / SCALE, box.y / SCALE, box.width / SCALE, box.height / SCALE}));
         }
-        if (!lines.empty()) {
-            words.push_back({ranges[i].target, std::move(lines)});
+    }
+    return lines;
+}
+}  // namespace
+
+std::vector<LinkedWords> linkedWordsOf(const xoj::util::Matrix& matrix, PangoLayout* layout) {
+    std::vector<LinkedWords> words;
+    const auto ranges = linkedRangesOf(layout);
+    if (ranges.empty()) {
+        return words;
+    }
+    auto lines = linesOfRanges(matrix, layout, ranges);
+    words.reserve(ranges.size());
+    for (size_t i = 0; i < ranges.size(); ++i) {
+        if (!lines[i].empty()) {
+            words.push_back({ranges[i].target, std::move(lines[i])});
         }
     }
     return words;
+}
+
+std::vector<UnderlineLook::Line> linesOfWords(const xoj::util::Matrix& matrix, PangoLayout* layout, size_t start,
+                                              size_t end) {
+    constexpr size_t MAX = G_MAXINT;
+    const LinkedRange range{nullptr, static_cast<guint>(std::min(start, MAX)), static_cast<guint>(std::min(end, MAX))};
+    return std::move(linesOfRanges(matrix, layout, {range}).front());
 }
 
 std::vector<LinkedWords> linkedWordsOf(const Text& text) {

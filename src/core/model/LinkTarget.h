@@ -152,5 +152,9 @@ LinkTargetPtr linkFromAddress(std::string_view address, const PageNumbers& pages
 /// The opposite of LinkTarget::toClipboardText; nullptr for a text it does not know
 LinkTargetPtr linkFromClipboardText(std::string_view text);
 
+/// For a text that is one web address and nothing else (blanks around it do not count), as copied from a browser.
+/// nullptr for any other text.
+LinkTargetPtr linkFromWebAddress(std::string_view text);
+
 /// Completes what the user typed: "example.org" becomes "https://example.org", "me@example.org" gets "mailto:"
 std::string completeAddress(std::string_view typed);

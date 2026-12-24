@@ -110,6 +110,8 @@ public:
     void setHighlightRange(size_t start, size_t end, std::optional<Color> highlight);
     /** Where a click on the text at a UTF-8 byte offset leads, or nullptr. */
     LinkTargetPtr getLinkAtByteOffset(size_t offset) const;
+    /// The link all of the bytes [start, end) have (nullptr: none has one), or nothing if they differ
+    std::optional<LinkTargetPtr> getCommonLink(size_t start, size_t end) const;
     /** Make a half-open UTF-8 byte range a link. nullptr removes the links in it. */
     void setLinkRange(size_t start, size_t end, const LinkTargetPtr& target);
     void setAttribute(size_t start, size_t end, InlineAttribute attribute, bool enabled);
@@ -183,6 +185,9 @@ public:
 
     bool hasLinks() const override;
     bool hasLinkedWords() const;
+    /// The first and the last byte (exclusive) of the link that touches the offset, over all its styles. Between two
+    /// links it is the one behind.
+    std::optional<std::pair<size_t, size_t>> getLinkRangeAt(size_t offset) const;
     void keepLinks(const std::function<bool(const LinkTarget&)>& keep) override;
 
 public:

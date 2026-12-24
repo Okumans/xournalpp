@@ -162,7 +162,7 @@ LinkEditor::LinkEditor(GtkWidget* parent, Document* doc, std::function<void()> f
     }
     gtk_box_append(GTK_BOX(content), GTK_WIDGET(stack));
 
-    mixedNote = gtk_label_new(_("The selected objects have different links"));
+    mixedNote = gtk_label_new(nullptr);
     gtk_widget_add_css_class(mixedNote, "dim-label");
     gtk_widget_add_css_class(mixedNote, "caption");
     gtk_label_set_xalign(GTK_LABEL(mixedNote), 0);
@@ -234,6 +234,7 @@ void LinkEditor::edit(const GdkRectangle& pointingTo, Request newRequest) {
         }
         this->loading = false;
     }
+    gtk_label_set_text(GTK_LABEL(mixedNote), this->request.mixedNote);
     gtk_widget_set_visible(mixedNote, mixed);
     gtk_widget_set_visible(removeButton, mixed || target);
     gtk_toggle_button_set_active(formButtons[shown], true);

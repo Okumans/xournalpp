@@ -19,7 +19,8 @@ from scenarios_shape_style import (CLOSED, ERASER_TOOL, HIGHLIGHTER_TOOL, PEN_TO
                                    open_popover, pick_swatch, press, relocate, row_visible, saved, select_object,
                                    separators, undo)
 
-TEXT_GROUPS = ("font", "textStyle", "textColor", "textAlign")
+TEXT_GROUPS = ("font", "textStyle", "textColor", "textAlign")            # the tool, before there is a text
+EDITOR_GROUPS = (*TEXT_GROUPS, "link")
 TEXT_SELECTED = ("font", "textStyle", "textColor", "textAlign", "link", "order")
 STROKE_SELECTED = ("stroke", "fill", "width", "lineStyle", "link", "order")
 
@@ -295,34 +296,34 @@ def text_pre_toggle_and_live_editor(t: T) -> None:
     t.settle(timeout=2, quiet=0.2)
     t.type("A")
     # Toggle Bold, Italic, Underline, Strikethrough, Superscript -> Subscript (mutual exclusion)
-    _click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_BOLD_X)
+    _click_group_x(t, EDITOR_GROUPS, "textStyle", TEXT_BOLD_X)
     t.type("B")
-    _click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_ITALIC_X)
+    _click_group_x(t, EDITOR_GROUPS, "textStyle", TEXT_ITALIC_X)
     t.type("I")
-    _click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_UNDERLINE_X)
+    _click_group_x(t, EDITOR_GROUPS, "textStyle", TEXT_UNDERLINE_X)
     t.type("U")
-    _click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_STRIKE_X)
+    _click_group_x(t, EDITOR_GROUPS, "textStyle", TEXT_STRIKE_X)
     t.type("S")
-    _click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_SUPER_X)
+    _click_group_x(t, EDITOR_GROUPS, "textStyle", TEXT_SUPER_X)
     t.type("2")
-    _click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_SUB_X)
+    _click_group_x(t, EDITOR_GROUPS, "textStyle", TEXT_SUB_X)
     t.park_pointer()
     t.type("3")
     # Font size +/- and preset
-    _click_group_x(t, TEXT_GROUPS, "font", FONT_SIZE_INC_X)
-    _click_group_x(t, TEXT_GROUPS, "font", FONT_SIZE_DEC_X)
-    _pick_font_size(t, TEXT_GROUPS, 16)
+    _click_group_x(t, EDITOR_GROUPS, "font", FONT_SIZE_INC_X)
+    _click_group_x(t, EDITOR_GROUPS, "font", FONT_SIZE_DEC_X)
+    _pick_font_size(t, EDITOR_GROUPS, 16)
     # Text colour
-    _pick_text_color(t, TEXT_GROUPS, "red")
+    _pick_text_color(t, EDITOR_GROUPS, "red")
     # Alignment & Justify are mutually exclusive: Justify lights only Justify, Center clears Justify
-    _click_group_x(t, TEXT_GROUPS, "textAlign", ALIGN_CENTER_X)
-    _click_group_x(t, TEXT_GROUPS, "textAlign", ALIGN_RIGHT_X)
-    _click_group_x(t, TEXT_GROUPS, "textAlign", ALIGN_LEFT_X)
-    _click_group_x(t, TEXT_GROUPS, "textAlign", ALIGN_JUSTIFY_X)
+    _click_group_x(t, EDITOR_GROUPS, "textAlign", ALIGN_CENTER_X)
+    _click_group_x(t, EDITOR_GROUPS, "textAlign", ALIGN_RIGHT_X)
+    _click_group_x(t, EDITOR_GROUPS, "textAlign", ALIGN_LEFT_X)
+    _click_group_x(t, EDITOR_GROUPS, "textAlign", ALIGN_JUSTIFY_X)
     t.type("Z")
     t.snap("active-editor-formatted")
-    seps = _sep(t, TEXT_GROUPS)
-    base = seps[-1]
+    seps = _sep(t, EDITOR_GROUPS)
+    base = seps[EDITOR_GROUPS.index("textAlign") - 1]
     # Verify only Justify (not Left) appears highlighted in the 4-button align group
     def _btn_luma(dx: int) -> float:
         return float(region(t.frame(), base + dx - 10, ROW_Y - 10, base + dx + 10, ROW_Y + 10).mean())
@@ -330,12 +331,12 @@ def text_pre_toggle_and_live_editor(t: T) -> None:
             "only Justify is active (Left is inactive) when justified",
             f"left={_btn_luma(ALIGN_LEFT_X):.1f} justify={_btn_luma(ALIGN_JUSTIFY_X):.1f}")
     # Clicking Center exits Justify
-    _click_group_x(t, TEXT_GROUPS, "textAlign", ALIGN_CENTER_X)
+    _click_group_x(t, EDITOR_GROUPS, "textAlign", ALIGN_CENTER_X)
     t.check(_btn_luma(ALIGN_CENTER_X) < _btn_luma(ALIGN_JUSTIFY_X) - 5.0,
             "clicking Center activates Center and clears Justify",
             f"center={_btn_luma(ALIGN_CENTER_X):.1f} justify={_btn_luma(ALIGN_JUSTIFY_X):.1f}")
     # Re-enable Justify for the saved-file check below
-    _click_group_x(t, TEXT_GROUPS, "textAlign", ALIGN_JUSTIFY_X)
+    _click_group_x(t, EDITOR_GROUPS, "textAlign", ALIGN_JUSTIFY_X)
     t.key("Escape")
     t.settle(timeout=2, quiet=0.2)
     d2 = saved(t)
@@ -361,11 +362,11 @@ def shape_label_live_editing(t: T) -> None:
     t.click(*t.pt(360, 230), count=2)
     t.settle(timeout=2, quiet=0.25)
     t.check(row_visible(t), "label editor shows the style bar")
-    t.check(len(separators(t.frame())) == len(TEXT_GROUPS) - 1,
-            "label editor switches to Font/TextStyle/TextColor/TextAlign groups", str(separators(t.frame())))
+    t.check(len(separators(t.frame())) == len(EDITOR_GROUPS) - 1,
+            "label editor switches to Font/TextStyle/TextColor/TextAlign/Link groups", str(separators(t.frame())))
     t.type("Box")
-    _click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_BOLD_X)
-    _pick_text_color(t, TEXT_GROUPS, "red")
+    _click_group_x(t, EDITOR_GROUPS, "textStyle", TEXT_BOLD_X)
+    _pick_text_color(t, EDITOR_GROUPS, "red")
     t.type("!")
     t.snap("shape-label-live")
     t.key("Escape")
@@ -464,9 +465,9 @@ def text_highlight(t: T) -> None:
     t.check(_marked(t, YELLOW_ON_WHITE) > 200, "Ctrl+Shift+H marks the selected word yellow",
             str(_marked(t, YELLOW_ON_WHITE)))
     t.snap("word")
-    _click_group_x(t, TEXT_GROUPS, "textColor", HIGHLIGHT_X)  # off: the next words are plain
+    _click_group_x(t, EDITOR_GROUPS, "textColor", HIGHLIGHT_X)  # off: the next words are plain
     t.type(" then ")
-    arrow = _open_group_popover(t, TEXT_GROUPS, "textColor", HIGHLIGHT_ARROW_X)
+    arrow = _open_group_popover(t, EDITOR_GROUPS, "textColor", HIGHLIGHT_ARROW_X)
     t.park_pointer()
     t.snap("colors")
     t.click(arrow + HIGHLIGHT_PRESET_X0 + HIGHLIGHT_PRESET_DX, HIGHLIGHT_PRESET_Y)

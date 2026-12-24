@@ -236,6 +236,46 @@ auto Text::getLinkAtByteOffset(size_t offset) const -> LinkTargetPtr {
     return run ? run->link : nullptr;
 }
 
+auto Text::getCommonLink(size_t start, size_t end) const -> std::optional<LinkTargetPtr> {
+    std::vector<LinkTargetPtr> targets;
+    size_t covered = start;
+    for (const auto& run: this->styleRuns) {
+        if (run.end <= start || run.start >= end) {
+            continue;
+        }
+        if (run.start > covered) {
+            targets.push_back(nullptr);  // unstyled text in between
+        }
+        targets.push_back(run.link);
+        covered = run.end;
+    }
+    if (covered < end) {
+        targets.push_back(nullptr);
+    }
+    return commonTarget(targets);
+}
+
+auto Text::getLinkRangeAt(size_t offset) const -> std::optional<std::pair<size_t, size_t>> {
+    std::optional<std::pair<size_t, size_t>> found;
+    LinkTargetPtr target;
+    for (const auto& run: this->styleRuns) {
+        if (found && found->second == run.start && run.link && sameTarget(target, run.link)) {
+            found->second = run.end;
+            continue;
+        }
+        if (found && offset < found->second) {
+            break;
+        }
+        if (run.start > offset) {
+            break;
+        }
+        // What ends before the offset is only the beginning of a link, or none
+        found = run.link ? std::optional(std::pair(run.start, run.end)) : std::nullopt;
+        target = run.link;
+    }
+    return found && offset <= found->second ? found : std::nullopt;
+}
+
 bool Text::hasLinkedWords() const {
     return std::ranges::any_of(this->styleRuns, [](const StyleRun& run) { return run.link != nullptr; });
 }

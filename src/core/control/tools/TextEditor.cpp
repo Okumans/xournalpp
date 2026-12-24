@@ -7,6 +7,7 @@
 #include <mutex>         // for unique_lock
 #include <shared_mutex>  // for shared_lock
 #include <string>        // for std::string()
+#include <tuple>         // for tie
 #include <utility>       // for move
 #include <vector>
 
@@ -21,7 +22,10 @@
 #include "control/settings/Settings.h"
 #include "control/stylebar/StyleBarController.h"  // for StyleBarController
 #include "control/stylebar/StyleBarModel.h"       // for uniform
+#include "control/zoom/ZoomControl.h"             // for ZoomControl
 #include "gui/FlyingClickableIcon.h"
+#include "gui/MainWindow.h"       // for MainWindow
+#include "gui/XournalView.h"      // for XournalView
 #include "gui/XournalppCursor.h"  // for XournalppCursor
 #include "model/Document.h"       // for Document
 #include "model/Font.h"           // for XojFont
@@ -767,6 +771,31 @@ void TextEditor::setLink(size_t start, size_t end, const LinkTargetPtr& link) {
     }
 }
 
+void TextEditor::editLink() { this->control->editLink(); }
+
+auto TextEditor::getWordsToLink() const -> std::optional<WordsToLink> {
+    size_t start = 0;
+    size_t end = 0;
+    if (!getSelectionByteRange(start, end)) {
+        const auto cursor = static_cast<size_t>(getByteOffsetOfCursor(this->buffer.get()));
+        if (const auto link = this->textElement->getLinkRangeAt(cursor)) {
+            std::tie(start, end) = *link;
+        } else if (GtkTextIter from, to; getWordAtCursor(from, to)) {
+            start = static_cast<size_t>(getByteOffsetOfIterator(from));
+            end = static_cast<size_t>(getByteOffsetOfIterator(to));
+        } else {
+            return std::nullopt;
+        }
+    }
+    return WordsToLink{start, end, this->textElement->getCommonLink(start, end)};
+}
+
+auto TextEditor::getBoundsOf(const WordsToLink& words) const -> Range {
+    return xoj::view::UnderlineLook(xoj::view::linesOfWords(this->textElement->getTransformation(),
+                                                            this->getUpToDateLayout(), words.start, words.end))
+            .bounds(this->control->getZoomControl()->getZoom());
+}
+
 void TextEditor::toggleHighlight() { setHighlighted(!isCurrentHighlighted()); }
 
 auto TextEditor::getFontAtIterator(const GtkTextIter& iter) const -> XojFont {
@@ -989,6 +1018,8 @@ auto TextEditor::getFormatState() const -> FormatState {
         return c;
     });
     state.highlight = xoj::stylebar::uniform(samples, [](const Sample& s) { return s.highlight; });
+    const auto words = this->getWordsToLink();
+    state.link = words ? words->current : LinkTargetPtr{};
     state.alignment = this->getCurrentAlignment();
     state.justify = this->getCurrentJustify();
     return state;
@@ -1060,7 +1091,7 @@ void TextEditor::updateFormattingActions() const {
     auto* db = this->control->getActionDatabase();
     // Smart Select also opens this editor without switching the active tool.
     for (auto action: {Action::TEXT_BOLD, Action::TEXT_ITALIC, Action::TEXT_UNDERLINE, Action::TEXT_STRIKETHROUGH,
-                       Action::TEXT_SUPERSCRIPT, Action::TEXT_SUBSCRIPT, Action::TEXT_HIGHLIGHT}) {
+                       Action::TEXT_SUPERSCRIPT, Action::TEXT_SUBSCRIPT, Action::TEXT_HIGHLIGHT, Action::EDIT_LINK}) {
         db->enableAction(action, true);
     }
     db->setActionState(Action::TEXT_BOLD, this->currentFontAttribute(true));
@@ -1463,6 +1494,28 @@ void TextEditor::toggleBoldFace() { setBold(!currentFontAttribute(true)); }
 
 void TextEditor::toggleItalicFace() { setItalic(!currentFontAttribute(false)); }
 
+auto TextEditor::getWordAtCursor(GtkTextIter& start, GtkTextIter& end) const -> bool {
+    auto currentPos = getIteratorAtCursor(this->buffer.get());
+    if (!gtk_text_iter_inside_word(&currentPos)) {
+        // A cursor at the buffer end is not considered "inside" the
+        // preceding word by GTK, although it is a valid double-click
+        // position for the word immediately before it.
+        auto previousPos = currentPos;
+        if (!gtk_text_iter_backward_char(&previousPos) || !gtk_text_iter_inside_word(&previousPos)) {
+            return false;
+        }
+        currentPos = previousPos;
+    }
+
+    start = currentPos;
+    end = currentPos;
+    if (!gtk_text_iter_starts_word(&start)) {
+        gtk_text_iter_backward_word_start(&start);
+    }
+    gtk_text_iter_forward_word_end(&end);
+    return true;
+}
+
 void TextEditor::selectAtCursor(TextEditor::SelectType ty) {
     const auto searchFlag = GTK_TEXT_SEARCH_TEXT_ONLY;  // To be used to find double newlines
 
@@ -1475,24 +1528,10 @@ void TextEditor::selectAtCursor(TextEditor::SelectType ty) {
 
     switch (ty) {
         case TextEditor::SelectType::WORD: {
-            auto currentPos = getIteratorAtCursor(this->buffer.get());
-            if (!gtk_text_iter_inside_word(&currentPos)) {
-                // A cursor at the buffer end is not considered "inside" the
-                // preceding word by GTK, although it is a valid double-click
-                // position for the word immediately before it.
-                auto previousPos = currentPos;
-                if (gtk_text_iter_backward_char(&previousPos) && gtk_text_iter_inside_word(&previousPos)) {
-                    currentPos = previousPos;
-                } else {
-                    // Do nothing if the cursor is over whitespace.
-                    return;
-                }
+            if (!getWordAtCursor(startPos, endPos)) {
+                // Do nothing if the cursor is over whitespace.
+                return;
             }
-
-            startPos = currentPos;
-            endPos = currentPos;
-            gtk_text_iter_backward_word_start(&startPos);
-            gtk_text_iter_forward_word_end(&endPos);
             break;
         }
         case TextEditor::SelectType::PARAGRAPH:
@@ -2119,6 +2158,15 @@ void TextEditor::pasteFromClipboard() {
 }
 
 void TextEditor::insertPastedText(const char* text) {
+    if (size_t start = 0, end = 0; getSelectionByteRange(start, end)) {
+        const auto link = linkFromWebAddress(text);
+        const auto selected = this->textElement->getText().substr(start, end - start);
+        if (link && !linkFromWebAddress(selected)) {
+            this->setLink(start, end, link);
+            return;
+        }
+    }
+
     // The history group is opened and closed within this call: it can never be left open by a failed or empty paste
     this->beginTextEditHistoryGroup();
     gtk_text_buffer_begin_user_action(this->buffer.get());
@@ -2322,6 +2370,9 @@ void TextEditor::finalizeEdition() {
     // Unlike the others no formatting a new text box can start with
     db->setActionState(Action::TEXT_HIGHLIGHT, false);
     db->enableAction(Action::TEXT_HIGHLIGHT, false);
+    // As Control::setClipboardHandlerSelection() does
+    auto* window = this->control->getWindow();
+    db->enableAction(Action::EDIT_LINK, window && window->getXournal()->getSelection());
     if (th->getToolType() == TOOL_TEXT) {
         // Back to the formatting the next new text box starts with
         this->control->syncTextDefaultActions();

@@ -8,6 +8,8 @@
 #include <system_error>  // for errc
 #include <utility>       // for move
 
+#include <glib.h>  // for g_ascii_strncasecmp
+
 #include "util/PlaceholderString.h"  // for PlaceholderString
 #include "util/Util.h"               // for npos
 #include "util/i18n.h"               // for _F, FS, _
@@ -18,12 +20,23 @@ namespace {
 constexpr std::string_view PAGE_ADDRESS = "#page=";
 constexpr std::string_view CLIPBOARD_URL = "url:";
 constexpr std::string_view CLIPBOARD_PAGE = "page:";
+constexpr std::array<std::string_view, 2> WEB_PREFIXES = {"http://", "https://"};
 
 bool startsWith(std::string_view text, std::string_view prefix) { return text.substr(0, prefix.size()) == prefix; }
 
 bool isDigit(char c) { return c >= '0' && c <= '9'; }
 bool isAsciiLetter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
 bool isBlank(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
+
+std::string_view trimmed(std::string_view text) {
+    while (!text.empty() && isBlank(text.front())) {
+        text.remove_prefix(1);
+    }
+    while (!text.empty() && isBlank(text.back())) {
+        text.remove_suffix(1);
+    }
+    return text;
+}
 
 template <typename T>
 std::optional<T> parseNumber(std::string_view text) {
@@ -37,8 +50,10 @@ std::optional<T> parseNumber(std::string_view text) {
 
 /// No address has control characters. In a file or from a plugin they could hide a part of one behind line breaks, or
 /// make a notebook that cannot be read again.
+bool isControl(char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7f; }
+
 std::string withoutControlCharacters(std::string text) {
-    std::erase_if(text, [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7f; });
+    std::erase_if(text, isControl);
     return text;
 }
 
@@ -201,13 +216,18 @@ LinkTargetPtr linkFromClipboardText(std::string_view text) {
     return nullptr;
 }
 
+LinkTargetPtr linkFromWebAddress(std::string_view text) {
+    text = trimmed(text);
+    const bool web = std::any_of(WEB_PREFIXES.begin(), WEB_PREFIXES.end(), [&](std::string_view prefix) {
+        return text.size() > prefix.size() && g_ascii_strncasecmp(text.data(), prefix.data(), prefix.size()) == 0;
+    });
+    // Nothing in between either: that would be a sentence with an address in it
+    const bool single = std::none_of(text.begin(), text.end(), [](char c) { return isBlank(c) || isControl(c); });
+    return web && single ? std::make_shared<UrlTarget>(std::string(text)) : nullptr;
+}
+
 std::string completeAddress(std::string_view typed) {
-    while (!typed.empty() && isBlank(typed.front())) {
-        typed.remove_prefix(1);
-    }
-    while (!typed.empty() && isBlank(typed.back())) {
-        typed.remove_suffix(1);
-    }
+    typed = trimmed(typed);
     const std::string address(typed);
     if (address.empty() || startsWith(typed, PAGE_ADDRESS) || !schemeOf(typed).empty()) {
         return address;

@@ -41,6 +41,8 @@ StyleBarState makeEditorState(const EditorContext& editor) {
     s.textSubscript = f.subscript;
     s.textColor = f.color;
     s.textHighlight = f.highlight;
+    s.canLink = true;
+    s.link = f.link;
     s.lastTextHighlight = editor.lastHighlight;
     if (!editor.isLinearLabel) {
         s.textAlignment = f.alignment;

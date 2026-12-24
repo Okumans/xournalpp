@@ -15,6 +15,7 @@
 #include <gtk/gtk.h>
 
 #include "control/Control.h"   // for Control
+#include "control/LinkFollower.h"  // for LinkFollower
 #include "control/PdfCache.h"  // for PdfCache
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"             // for ToolHandler
@@ -666,11 +667,21 @@ void XournalView::onSettingsChanged() {
     this->syncMediaAnimations();
 }
 
-void XournalView::editLink(const Rectangle<double>& pointingTo, xoj::LinkEditor::Request request) {
+void XournalView::editLink(const XojPageView& view, const Rectangle<double>& area, xoj::LinkEditor::Request request) {
     if (!this->linkEditor) {
         this->linkEditor = std::make_unique<xoj::LinkEditor>(this->widget.get(), this->control->getDocument(),
                                                              [this]() { requestFocus(); });
     }
+    {
+        std::shared_lock lock(*this->control->getDocument());
+        const size_t pageNo = this->control->getDocument()->indexOf(view.getPage());
+        request.currentPage = pageNo == npos ? 0 : pageNo;
+    }
+    request.open = [control = this->control](const LinkTarget& target) {
+        LinkFollower follower(control);
+        target.follow(follower);
+    };
+    const auto pointingTo = view.toWidgetCoordinates(area);
     // Next to the visible part: the rest may be far outside of the window
     const double width = gtk_widget_get_width(this->widget.get());
     const double height = gtk_widget_get_height(this->widget.get());

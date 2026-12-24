@@ -228,7 +228,7 @@ style toggles affect newly typed text. Formatting is preserved when saving `.xop
 files and copying text between Xournal++ text boxes.
 
 While editing text, use `Ctrl+B` for bold, `Ctrl+I` for italic, `Ctrl+U` for
-underline, `Ctrl+Shift+K` for strikethrough, `Ctrl+.` for superscript, `Ctrl+,`
+underline, `Ctrl+Shift+X` for strikethrough, `Ctrl+.` for superscript, `Ctrl+,`
 for subscript, `Ctrl++` / `Ctrl+-` for a larger or smaller font and `Ctrl+A` to
 select everything. `Ctrl+Backspace` / `Ctrl+Delete` delete a word, and with
 `Shift` added they delete to the start or end of the paragraph. The shortcut
