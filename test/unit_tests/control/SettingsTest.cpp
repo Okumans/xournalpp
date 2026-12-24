@@ -21,13 +21,17 @@
 #include "control/settings/Settings.h"
 #include "util/Color.h"
 
+#include "TempDir.h"
+
 TEST(SettingsTest, testLoadDoesNotThrowForNonExistingFilePath) {
-    Settings settings{"non-existing-file-path"};
+    xoj::test::TempDir dir;
+    Settings settings{dir / "settings.xml"};
     EXPECT_NO_THROW(settings.load());
 }
 
 TEST(SettingsTest, defaultToolOfAFreshConfigurationIsSmartSelect) {
-    Settings settings{"non-existing-file-path"};
+    xoj::test::TempDir dir;
+    Settings settings{dir / "settings.xml"};
     settings.load();
     EXPECT_EQ(settings.getButtonConfig(BUTTON_DEFAULT)->getAction(), TOOL_SMART_SELECT);
 }
@@ -36,11 +40,7 @@ TEST(SettingsTest, defaultToolOfAFreshConfigurationIsSmartSelect) {
 TEST(SettingsTest, testReadWrite) {
     auto saveReloadTest = [&](const fs::path& dir) {
         std::cout << "Test saving in " << dir << std::endl;
-        const fs::path outPath = dir / "xournalpp-test-units_Settings_testReadWrite.xml";
-        if (fs::exists(outPath)) {
-            std::cout << "Removing file (already exist): " << dir << std::endl;
-            fs::remove(outPath);
-        };
+        const fs::path outPath = dir / "settings.xml";
 
         Settings settings(outPath);
         settings.transactionStart();
@@ -89,26 +89,15 @@ TEST(SettingsTest, testReadWrite) {
         EXPECT_EQ(settings.latexSettings.editorFont.getSize(), loaded.latexSettings.editorFont.getSize());  // Font
         EXPECT_EQ(settings.getPreloadPagesAfter(), loaded.getPreloadPagesAfter());    // unsigned int
         EXPECT_EQ(settings.getPreloadPagesBefore(), loaded.getPreloadPagesBefore());  // unsigned int
-
-        fs::remove(outPath);
     };
-    saveReloadTest(fs::temp_directory_path());
+    xoj::test::TempDir dir;
+    saveReloadTest(dir.path());
 }
-
-namespace {
-auto makeTmpDir() -> fs::path {
-    auto* dir = g_dir_make_tmp("xournalpp-chrome-settings-XXXXXX", nullptr);
-    EXPECT_NE(dir, nullptr);
-    fs::path folder(dir);
-    g_free(dir);
-    return folder;
-}
-}  // namespace
 
 TEST(SettingsTest, selectedToolbarIsKeptAsSaved) {
     // Falling back to the default layout when the saved one does not exist is the window's job (not Settings')
-    const auto folder = makeTmpDir();
-    const auto path = folder / "settings.xml";
+    xoj::test::TempDir dir;
+    const auto path = dir / "settings.xml";
     {
         std::ofstream legacy(path);
         legacy << R"(<settings><property name="selectedToolbar" value="Portrait"/></settings>)";
@@ -117,12 +106,11 @@ TEST(SettingsTest, selectedToolbarIsKeptAsSaved) {
     Settings loaded(path);
     EXPECT_TRUE(loaded.load());
     EXPECT_EQ(loaded.getSelectedToolbar(), "Portrait");
-    fs::remove_all(folder);
 }
 
 TEST(SettingsTest, legacyChromeSettingsAreIgnoredSilently) {
-    const auto folder = makeTmpDir();
-    const auto path = folder / "settings.xml";
+    xoj::test::TempDir dir;
+    const auto path = dir / "settings.xml";
     {
         std::ofstream legacy(path);
         legacy << R"(<settings><property name="menubarVisible" value="true"/>)"
@@ -153,7 +141,6 @@ TEST(SettingsTest, legacyChromeSettingsAreIgnoredSilently) {
     EXPECT_EQ(content.find("headerBarMigrated"), std::string::npos);
     EXPECT_EQ(content.find("keyboardLayoutMigrated"), std::string::npos);
     EXPECT_EQ(content.find("showMenubar"), std::string::npos);
-    fs::remove_all(folder);
 }
 
 TEST(ViewModesTest, showMenubarAttributeIsIgnored) {
@@ -166,8 +153,8 @@ TEST(ViewModesTest, showMenubarAttributeIsIgnored) {
 }
 
 TEST(SettingsTest, removedFloatingToolboxButtonActionLoadsAsNoAction) {
-    const auto folder = makeTmpDir();
-    const auto path = folder / "settings.xml";
+    xoj::test::TempDir dir;
+    const auto path = dir / "settings.xml";
     {
         std::ofstream legacy(path);
         legacy << R"(<settings><property name="doActionOnStrokeFiltered" value="true"/>)"
@@ -188,7 +175,6 @@ TEST(SettingsTest, removedFloatingToolboxButtonActionLoadsAsNoAction) {
     }
     EXPECT_EQ(content.find("showFloatingToolbox"), std::string::npos);
     EXPECT_EQ(content.find("doActionOnStrokeFiltered"), std::string::npos);
-    fs::remove_all(folder);
 }
 
 namespace {
@@ -202,10 +188,7 @@ using Properties = std::vector<std::pair<std::string, std::string>>;
 
 /// A settings file with just these properties, in this order. Removed at the end of the test.
 struct SettingsFile {
-    explicit SettingsFile(const Properties& properties):
-            path(fs::temp_directory_path() /
-                 (std::string("xopp-settings-") + ::testing::UnitTest::GetInstance()->current_test_info()->name() +
-                  ".xml")) {
+    explicit SettingsFile(const Properties& properties): path(dir / "settings.xml") {
         std::ofstream out(path);
         out << "<?xml version=\"1.0\"?>\n<settings>\n";
         for (const auto& [name, value]: properties) {
@@ -213,13 +196,12 @@ struct SettingsFile {
         }
         out << "</settings>\n";
     }
-    ~SettingsFile() { fs::remove(path); }
-
     std::string text() const {
         std::ifstream in(path);
         return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     }
 
+    xoj::test::TempDir dir;
     fs::path path;
 };
 

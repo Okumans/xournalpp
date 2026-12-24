@@ -17,6 +17,7 @@
 #include "util/PathUtil.h"
 #include "util/raii/CStringWrapper.h"
 
+#include "TempDir.h"
 #include "filesystem.h"
 
 
@@ -190,14 +191,13 @@ TEST(UtilPath, normalizeAssetPath) {
     EXPECT_TRUE(!p.empty());
 
     // symlinks are not resolved
-    if (!fs::exists("xournalpp-test-symlink")) {
+    {
+        xoj::test::TempDir dir;
+        xoj::test::CurrentPath inDir(dir.path());
         fs::create_directory_symlink("../dir", "xournalpp-test-symlink");
         p = Util::normalizeAssetPath("xournalpp-test-symlink/file.txt", "base",
                                      Util::PathStorageMode::AS_RELATIVE_PATH);
         EXPECT_EQ(std::u8string_view(u8"../xournalpp-test-symlink/file.txt"), p.u8string());
-        fs::remove("xournalpp-test-symlink");
-    } else {
-        FAIL() << "File named \"xournalpp-test-symlink\" already exists";
     }
 
 #endif

@@ -42,6 +42,7 @@
 #include "util/PathUtil.h"
 #include "util/StringUtils.h"
 
+#include "TempDir.h"
 #include "filesystem.h"
 
 static constexpr double DOUBLE_COMPARE_ERROR = 1e-8;
@@ -1131,7 +1132,15 @@ TEST(ControlLoadHandler, testLoadStoreCJK) {
 }
 
 TEST(ControlLoadHandler, testRelativePath) {
-    auto doc = loadTestDocument(GET_TESTFILE(u8"load/relativePaths.xopp"));
+    // A copy of the document and of the PDF it links ("../cjk/") in a folder of this test: the saves next to them and
+    // below them have to write paths that lead down or up to the PDF
+    xoj::test::TempDir dir;
+    for (const fs::path name: {fs::path(u8"load/relativePaths.xopp"), fs::path(u8"cjk/测试.pdf")}) {
+        fs::create_directories((dir / name).parent_path());
+        fs::copy_file(fs::path(GET_TESTFILE(name.u8string())), dir / name);
+    }
+    fs::create_directories(dir / "load" / "below");
+    auto doc = loadTestDocument(dir / "load" / "relativePaths.xopp");
     ASSERT_TRUE(doc) << "Unable to load test file \"load/relativePaths.xopp\"";
     const auto& pdffile = doc->getPdfFilepath();
 
@@ -1144,9 +1153,9 @@ TEST(ControlLoadHandler, testRelativePath) {
         EXPECT_EQ(doc->getPathStorageMode(), mode);
     };
 
-    auto saveReloadTest = [&](const fs::path& dir) {
-        std::cout << "Test saving in " << dir.string() << std::endl;
-        const fs::path outPath = dir / "xournalpp-test-units_ControlLoaderHandler_testRelativePath.xopp";
+    auto saveReloadTest = [&](const fs::path& target) {
+        std::cout << "Test saving in " << target.string() << std::endl;
+        const fs::path outPath = target / "xournalpp-test-units_ControlLoaderHandler_testRelativePath.xopp";
         ASSERT_TRUE(!fs::exists(outPath));
 
         // A .xopp embeds the PDF: only the exports to the old formats still link it, by path
@@ -1163,14 +1172,14 @@ TEST(ControlLoadHandler, testRelativePath) {
     doc->setPathStorageMode(Util::PathStorageMode::AS_ABSOLUTE_PATH);
     std::cout << "Mode PathStorageMode::AS_ABSOLUTE_PATH" << std::endl;
 
-    saveReloadTest(fs::temp_directory_path());
-    saveReloadTest(fs::current_path());
+    saveReloadTest(dir.path());
+    saveReloadTest(dir / "load" / "below");
 
     doc->setPathStorageMode(Util::PathStorageMode::AS_RELATIVE_PATH);
     std::cout << "Mode PathStorageMode::AS_RELATIVE_PATH" << std::endl;
 
-    saveReloadTest(fs::temp_directory_path());
-    saveReloadTest(fs::current_path());
+    saveReloadTest(dir.path());
+    saveReloadTest(dir / "load" / "below");
 }
 
 TEST(ControlLoadHandler, testUrlLink_v5) {
