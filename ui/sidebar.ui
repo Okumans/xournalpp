@@ -149,7 +149,7 @@
     </section>
     <section>
       <submenu>
-        <attribute name="label" translatable="yes">Rotate</attribute>
+        <attribute name="label" translatable="yes">Resize and Rotate</attribute>
         <item>
           <attribute name="label" translatable="yes">Rotate 90° Clockwise</attribute>
           <attribute name="action">win.rotate-page-cw</attribute>
