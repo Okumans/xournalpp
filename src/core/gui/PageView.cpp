@@ -1634,6 +1634,7 @@ auto XojPageView::toWidgetCoordinates(const xoj::util::Rectangle<double>& r) con
 }
 
 void XojPageView::rerenderRect(double x, double y, double width, double height) {
+    this->links.elementsChanged();
     this->lastHoverSample.reset();
     auto rect = Rectangle<double>{x, y, width, height};
 

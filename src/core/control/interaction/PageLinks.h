@@ -27,13 +27,15 @@ struct FoundLink {
     bool isObject = false;
 };
 
-/// Something on a page that can be a link. A source only keeps what is still true until pageChanged().
+/// Something on a page that can be a link. A source only keeps what is still true until it is told of a change.
 class LinkSource {
 public:
     virtual ~LinkSource() = default;
     /// The link at (x, y), in page coordinates. The caller holds the document lock.
     virtual std::optional<FoundLink> at(const Document& doc, XojPage& page, double x, double y, double zoom) = 0;
-    /// Something on the page has changed
+    /// Elements were added, removed or changed
+    virtual void elementsChanged() = 0;
+    /// Anything on the page may have changed, its background too
     virtual void pageChanged() = 0;
 };
 
@@ -45,6 +47,7 @@ public:
 
     /// Takes the document lock
     std::optional<FoundLink> at(Document& doc, const PageRef& page, double x, double y, double zoom);
+    void elementsChanged();
     void pageChanged();
 
 private:

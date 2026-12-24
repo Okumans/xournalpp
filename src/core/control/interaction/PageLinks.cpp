@@ -60,6 +60,7 @@ public:
         return FoundLink{picked.element->getLink(), linkLookOf(*picked.element), true};
     }
 
+    void elementsChanged() override { hasLinks.reset(); }
     void pageChanged() override { hasLinks.reset(); }
 
 private:
@@ -96,6 +97,7 @@ public:
         return std::nullopt;
     }
 
+    void elementsChanged() override {}
     void pageChanged() override { areas.reset(); }
 
 private:
@@ -125,6 +127,12 @@ std::optional<FoundLink> PageLinks::at(Document& doc, const PageRef& page, doubl
         }
     }
     return std::nullopt;
+}
+
+void PageLinks::elementsChanged() {
+    for (const auto& source: this->sources) {
+        source->elementsChanged();
+    }
 }
 
 void PageLinks::pageChanged() {

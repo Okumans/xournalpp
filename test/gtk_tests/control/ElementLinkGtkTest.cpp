@@ -130,6 +130,21 @@ TEST_F(ElementLinkGtk, elementOverALinkOfThePdfWins) {
     EXPECT_EQ(control->getCurrentPageNo(), 2u);
 }
 
+TEST_F(ElementLinkGtk, firstLinkOfAPageIsFollowedAtOnce) {
+    Stroke* s = addStroke(300);
+    choose(TOOL_HAND);
+    click(120, 300);  // the page has been asked for links, and has none
+    ASSERT_EQ(control->getCurrentPageNo(), 0u);
+
+    // As the user does it: without a redraw of the whole page
+    select({s});
+    ASSERT_TRUE(xournal->getSelection()->setLink(toPage(2)));
+    control->clearSelection();
+    pump();
+    click(120, 300);
+    EXPECT_EQ(control->getCurrentPageNo(), 2u);
+}
+
 TEST_F(ElementLinkGtk, linkToADeletedPageDoesNothingUntilItIsBack) {
     link(addStroke(300), toPage(2));
     const PageRef target = control->getDocument()->getPage(2);
