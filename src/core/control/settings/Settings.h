@@ -35,6 +35,7 @@
 #include "PageTemplateSettings.h"  // for PageTemplateSettings
 #include "RecolorParameters.h"     // for RecolorParameters
 #include "SettingsEnums.h"         // for InputDeviceTypeOption
+#include "SettingsListeners.h"     // for SettingsGroup, SettingsListeners
 #include "ViewModes.h"             // for ViewModes
 #include "config-features.h"       // for ENABLE_AUDIO
 #include "filesystem.h"            // for path
@@ -131,7 +132,17 @@ public:
     void flush();
     bool isDirty() const;
 
+    /**
+     * Calls back when a value of one of `groups` has changed: once for all the changes of a transaction, at its end;
+     * for changes outside of one, once when the main loop is next idle. Only for the UI thread.
+     */
+    [[nodiscard]] SettingsSubscription onChange(SettingsGroup groups, SettingsListeners::Callback callback);
+    /// Tells the subscribers now, unless a transaction is open
+    void deliverChanges();
+
 private:
+    /// What every setter of a saved value ends with: schedules the save, and notes what the value affects
+    void changed(SettingsGroup groups);
     void scheduleSave();
     void loadDefault();
     void parseItem(xmlDocPtr doc, xmlNodePtr cur);
@@ -630,7 +641,7 @@ public:
     /**
      * Call this after you have done all custom settings changes
      */
-    void customSettingsChanged();
+    void customSettingsChanged(SettingsGroup groups);
 
     /**
      * Do not save settings until transactionEnd() is called
@@ -1183,6 +1194,9 @@ private:
 
     void keepUnreadableFile();
     xoj::util::GSourceURef saveTimer;
+
+    SettingsListeners listeners;
+    xoj::util::GSourceURef deliveryIdle;
 
     /** The preferred locale as its language code
      * e.g. "en_US"

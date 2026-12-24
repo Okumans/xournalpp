@@ -483,5 +483,5 @@ void SelectBackgroundColorDialog::storeLastUsedValuesInSettings(const GdkRGBA& c
         g_free(settingName);
     }
 
-    settings->customSettingsChanged();
+    settings->customSettingsChanged(SettingsGroup::None);
 }

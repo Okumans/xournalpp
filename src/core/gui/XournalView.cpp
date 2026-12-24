@@ -105,6 +105,66 @@ XournalView::XournalView(GtkScrolledWindow* parent, Control* control, ScrollHand
     gtk_widget_grab_focus(this->widget.get());
 
     this->cleanupTimeout = g_timeout_add_seconds(5, xoj::util::wrap_v<clearMemoryTimer>, this);
+
+    this->appliedScrollSpace = currentScrollSpace();
+    this->settingsSubscription = control->getSettings()->onChange(
+            SettingsGroup::PageLook | SettingsGroup::ScrollSpace | SettingsGroup::PdfCache | SettingsGroup::Input,
+            [this](SettingsGroup changed) { onSettingsChanged(changed); });
+}
+
+auto XournalView::currentScrollSpace() const -> ScrollSpace {
+    const Settings* settings = control->getSettings();
+    return {settings->getAddVerticalSpace(),
+            settings->getAddHorizontalSpace(),
+            settings->getUnlimitedScrolling(),
+            settings->getAddVerticalSpaceAmountAbove(),
+            settings->getAddHorizontalSpaceAmountLeft(),
+            settings->getAddVerticalSpaceAmountBelow(),
+            settings->getAddHorizontalSpaceAmountRight()};
+}
+
+void XournalView::onSettingsChanged(SettingsGroup changed) {
+    // The canvas may be gone while this object is still there
+    if (!GTK_XOURNAL(this->widget.get())->layout) {
+        return;
+    }
+    if (intersects(changed, SettingsGroup::PdfCache | SettingsGroup::Input)) {
+        onSettingsChanged();
+    }
+    if (intersects(changed, SettingsGroup::Input)) {
+        getHandRecognition()->reload();
+    }
+    if (intersects(changed, SettingsGroup::ScrollSpace)) {
+        updateScrollSpace();
+    }
+    if (intersects(changed, SettingsGroup::PageLook)) {
+        repaintCanvasOverlays();
+    }
+}
+
+void XournalView::updateScrollSpace() {
+    const ScrollSpace before = std::exchange(this->appliedScrollSpace, currentScrollSpace());
+    const ScrollSpace& now = this->appliedScrollSpace;
+    if (before == now) {
+        return;
+    }
+
+    if (!now.unlimited &&
+        (before.vertical != now.vertical || before.horizontal != now.horizontal || before.above != now.above ||
+         before.left != now.left || before.below != now.below || before.right != now.right)) {
+        layoutPages();
+        const int xChange = (now.horizontal ? now.left : 0) - (before.horizontal ? before.left : 0);
+        const int yChange = (now.vertical ? now.above : 0) - (before.vertical ? before.above : 0);
+        getLayout()->scrollRelative(xChange, yChange);
+    }
+
+    if (before.unlimited != now.unlimited) {
+        const auto visible = getLayout()->getVisibleRect();
+        const int x = static_cast<int>(visible.width) - (before.horizontal ? before.left : 0);
+        const int y = static_cast<int>(visible.height) - (before.vertical ? before.above : 0);
+        layoutPages();
+        getLayout()->scrollRelative(before.unlimited ? -x : x, before.unlimited ? -y : y);
+    }
 }
 
 XournalView::~XournalView() {

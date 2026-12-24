@@ -406,6 +406,10 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
 #endif
 
     this->actionDB = std::make_unique<ActionDatabase>(this);
+    this->settingsSubscription =
+            this->settings->onChange(SettingsGroup::Autosave | SettingsGroup::WindowTitle | SettingsGroup::Cursor |
+                                             SettingsGroup::Input | SettingsGroup::PagePairs,
+                                     [this](SettingsGroup changed) { onSettingsChanged(changed); });
     this->navHistory = std::make_unique<NavigationHistory>(this);
 
     selectTool(toolHandler->getToolType());
@@ -458,6 +462,7 @@ void Control::detachWindow() {
     }
     cancelPrintSession();
     detachStatusLine();
+    settingsSubscription.reset();
     delete this->sidebar;
     this->sidebar = nullptr;
     delete this->searchBar;
@@ -1457,8 +1462,7 @@ void Control::setViewPresentationMode(bool enabled) {
 
 void Control::setPairsOffset(int numOffset) {
     settings->setPairsOffset(numOffset);
-    win->getXournal()->layoutPages();
-    scrollHandler->scrollToPage(getCurrentPageNo());
+    settings->deliverChanges();  // The pages are laid out anew
 }
 
 void Control::setViewColumns(int numColumns) {
@@ -1910,143 +1914,32 @@ void Control::changeColorOfSelection() {
 }
 
 void Control::showSettings() {
-    // take note of some settings before to compare with after
-    struct {
-        Color selectionColor;
-        bool verticalSpace;
-        int verticalSpaceAmountAbove;
-        int verticalSpaceAmountBelow;
-        bool horizontalSpace;
-        int horizontalSpaceAmountRight;
-        int horizontalSpaceAmountLeft;
-        bool unlimitedScrolling;
-        StylusCursorType stylusCursorType;
-        bool highlightPosition;
-        SidebarNumberingStyle sidebarStyle;
-        std::optional<std::filesystem::path> colorPaletteSetting;
-        RecolorParameters recolorParameters;
-        int pairsOffset;
-    } settingsBeforeDialog = {
-            settings->getCanvasColor(CanvasRole::PageBorder),
-            settings->getAddVerticalSpace(),
-            settings->getAddVerticalSpaceAmountAbove(),
-            settings->getAddVerticalSpaceAmountBelow(),
-            settings->getAddHorizontalSpace(),
-            settings->getAddHorizontalSpaceAmountRight(),
-            settings->getAddHorizontalSpaceAmountLeft(),
-            settings->getUnlimitedScrolling(),
-            settings->getStylusCursorType(),
-            settings->isHighlightPosition(),
-            settings->getSidebarNumberingStyle(),
-            settings->getColorPaletteSetting(),
-            settings->getRecolorParameters(),
-            settings->getPairsOffset(),
-    };
-
+    // What the dialog changes reaches the parts of the application through Settings::onChange()
     auto dlg = xoj::popup::PopupWindowWrapper<SettingsDialog>(
             this->gladeSearchPath, settings, this,
-            std::vector<fs::path>{Util::getBuiltInPaletteDirectoryPath(), Util::getCustomPaletteDirectoryPath()},
-            [ctrl = this, settingsBeforeDialog]() {
-                Settings* settings = ctrl->getSettings();
-                MainWindow* win = ctrl->win;
-                XournalView* xournal = win->getXournal();
-                // note which settings have changed and act accordingly
-                if (settingsBeforeDialog.selectionColor != settings->getCanvasColor(CanvasRole::PageBorder)) {
-                    xournal->forceUpdatePagenumbers();
-                }
-
-                if (!settings->getUnlimitedScrolling() &&
-                    (settingsBeforeDialog.verticalSpace != settings->getAddVerticalSpace() ||
-                     settingsBeforeDialog.horizontalSpace != settings->getAddHorizontalSpace() ||
-                     settingsBeforeDialog.verticalSpaceAmountAbove != settings->getAddVerticalSpaceAmountAbove() ||
-                     settingsBeforeDialog.horizontalSpaceAmountRight != settings->getAddHorizontalSpaceAmountRight() ||
-                     settingsBeforeDialog.verticalSpaceAmountBelow != settings->getAddVerticalSpaceAmountBelow() ||
-                     settingsBeforeDialog.horizontalSpaceAmountLeft != settings->getAddHorizontalSpaceAmountLeft())) {
-                    xournal->layoutPages();
-                    double const xChange =
-                            (settings->getAddHorizontalSpace() ? settings->getAddHorizontalSpaceAmountLeft() : 0) -
-                            (settingsBeforeDialog.horizontalSpace ? settingsBeforeDialog.horizontalSpaceAmountLeft : 0);
-                    const double yChange =
-                            (settings->getAddVerticalSpace() ? settings->getAddVerticalSpaceAmountAbove() : 0) -
-                            (settingsBeforeDialog.verticalSpace ? settingsBeforeDialog.verticalSpaceAmountAbove : 0);
-
-                    win->getLayout()->scrollRelative(xChange, yChange);
-                }
-
-                if (settingsBeforeDialog.unlimitedScrolling != settings->getUnlimitedScrolling()) {
-                    const int xUnlimited = static_cast<int>(win->getLayout()->getVisibleRect().width);
-                    const int yUnlimited = static_cast<int>(win->getLayout()->getVisibleRect().height);
-                    const double xChange =
-                            settingsBeforeDialog.unlimitedScrolling ?
-                                    -xUnlimited + (settingsBeforeDialog.horizontalSpace ?
-                                                           settingsBeforeDialog.horizontalSpaceAmountLeft :
-                                                           0) :
-                                    xUnlimited - (settingsBeforeDialog.horizontalSpace ?
-                                                          settingsBeforeDialog.horizontalSpaceAmountLeft :
-                                                          0);
-                    const double yChange =
-                            settingsBeforeDialog.unlimitedScrolling ?
-                                    -yUnlimited + (settingsBeforeDialog.verticalSpace ?
-                                                           settingsBeforeDialog.verticalSpaceAmountAbove :
-                                                           0) :
-                                    yUnlimited - (settingsBeforeDialog.verticalSpace ?
-                                                          settingsBeforeDialog.verticalSpaceAmountAbove :
-                                                          0);
-
-                    xournal->layoutPages();
-                    win->getLayout()->scrollRelative(xChange, yChange);
-                }
-
-                if (settingsBeforeDialog.pairsOffset != settings->getPairsOffset()) {
-                    // The dialog has saved the setting: this lays the pages out anew
-                    ctrl->setPairsOffset(settings->getPairsOffset());
-                    ctrl->getActionDatabase()->setActionState(Action::PAIRED_PAGES_OFFSET, settings->getPairsOffset());
-                }
-
-                if (settingsBeforeDialog.stylusCursorType != settings->getStylusCursorType() ||
-                    settingsBeforeDialog.highlightPosition != settings->isHighlightPosition()) {
-                    ctrl->getCursor()->updateCursor();
-                }
-
-
-                bool reloadToolbars = false;
-                if (settingsBeforeDialog.colorPaletteSetting.has_value() &&
-                    settingsBeforeDialog.colorPaletteSetting.value() != settings->getColorPaletteSetting()) {
-                    ctrl->loadPaletteFromSettings();
-                    ctrl->getWindow()->getToolMenuHandler()->updateColorToolItems(ctrl->getPalette());
-                    reloadToolbars = true;
-                }
-
-                if (settingsBeforeDialog.recolorParameters != settings->getRecolorParameters()) {
-                    ctrl->getWindow()->getToolMenuHandler()->updateColorToolItemsRecoloring(
-                            settings->getRecolorParameters().recolorizeMainView ?
-                                    std::make_optional(settings->getRecolorParameters().recolor) :
-                                    std::nullopt);
-                    reloadToolbars = true;
-                }
-
-                if (reloadToolbars) {
-                    ctrl->getWindow()->reloadToolbars();
-                }
-
-                ctrl->win->updateScrollbarSidebarPosition();
-                ctrl->updateWindowTitle();
-
-                ctrl->enableAutosave(settings->isAutosaveEnabled());
-
-                ctrl->win->setDPI();
-
-                if (settingsBeforeDialog.sidebarStyle != settings->getSidebarNumberingStyle()) {
-                    ctrl->getSidebar()->layout();
-                }
-
-                xournal->getHandRecognition()->reload();
-                ctrl->win->updateColorscheme();
-
-                ctrl->getActionDatabase()->setActionState(Action::TOGGLE_TOUCH_DRAWING,
-                                                          settings->getTouchDrawingEnabled());
-            });
+            std::vector<fs::path>{Util::getBuiltInPaletteDirectoryPath(), Util::getCustomPaletteDirectoryPath()});
     dlg.show(GTK_WINDOW(this->win->getWindow()));
+}
+
+void Control::onSettingsChanged(SettingsGroup changed) {
+    if (intersects(changed, SettingsGroup::Autosave)) {
+        enableAutosave(settings->isAutosaveEnabled());
+    }
+    if (intersects(changed, SettingsGroup::WindowTitle)) {
+        updateWindowTitle();
+    }
+    if (intersects(changed, SettingsGroup::Cursor)) {
+        getCursor()->updateCursor();
+    }
+    if (intersects(changed, SettingsGroup::Input)) {
+        toolHandler->loadButtonSettings();
+        actionDB->setActionState(Action::TOGGLE_TOUCH_DRAWING, settings->getTouchDrawingEnabled());
+    }
+    if (intersects(changed, SettingsGroup::PagePairs)) {
+        win->getXournal()->layoutPages();
+        scrollHandler->scrollToPage(getCurrentPageNo());
+        actionDB->setActionState(Action::PAIRED_PAGES_OFFSET, settings->getPairsOffset());
+    }
 }
 
 static std::unique_ptr<Document> createNewDocument(Control* ctrl, fs::path filepath,
@@ -3612,25 +3505,13 @@ auto Control::getPluginController() const -> PluginController* { return this->pl
 auto Control::getPalette() const -> const Palette& { return *(this->palette); }
 
 void Control::applyThemePreset(const ThemePreset& preset, bool applyVariant) {
-    const auto paletteBefore = this->settings->getColorPaletteSetting();
     ThemePresets::apply(*this->settings, preset, xoj::theme::systemAccentColor(), applyVariant);
+    this->settings->deliverChanges();
 
-    if (this->win) {
-        if (paletteBefore != this->settings->getColorPaletteSetting()) {
-            loadPaletteFromSettings();
-            this->win->getToolMenuHandler()->updateColorToolItems(getPalette());
-            this->win->reloadToolbars();
-        }
-        this->win->getXournal()->forceUpdatePagenumbers();
-        this->win->getXournal()->onSettingsChanged();
-        this->win->getXournal()->repaintCanvasOverlays();
-        if (applyVariant) {
-            this->win->updateColorscheme();
-            // The accent depends on the (possibly just changed) light/dark style
-            ThemePresets::applyAccent(*this->settings, preset, xoj::theme::systemAccentColor());
-            this->win->getXournal()->onSettingsChanged();
-            this->win->getXournal()->repaintCanvasOverlays();
-        }
+    if (this->win && applyVariant) {
+        // The accent depends on the (possibly just changed) light/dark style
+        ThemePresets::applyAccent(*this->settings, preset, xoj::theme::systemAccentColor());
+        this->settings->deliverChanges();
     }
 }
 
@@ -3640,10 +3521,7 @@ void Control::refreshCanvasColors() {
         return;
     }
     ThemePresets::applyAccent(*this->settings, *preset, xoj::theme::systemAccentColor());
-    if (this->win) {
-        this->win->getXournal()->onSettingsChanged();
-        this->win->getXournal()->repaintCanvasOverlays();
-    }
+    this->settings->deliverChanges();
 }
 
 auto Control::loadPaletteFromSettings() -> void {

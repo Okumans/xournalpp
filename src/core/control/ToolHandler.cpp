@@ -674,7 +674,7 @@ void ToolHandler::saveState() const {
         }
     }
 
-    settings->customSettingsChanged();
+    settings->customSettingsChanged(SettingsGroup::None);
 }
 
 void ToolHandler::loadState() {

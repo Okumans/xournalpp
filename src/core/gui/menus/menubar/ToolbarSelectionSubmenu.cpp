@@ -23,14 +23,13 @@ constexpr auto SUBMENU_ID = "menuViewToolbar";
 
 auto createToolbarSelectionMenuItem(const ToolbarData* toolbarData) {
 
-    std::string action = G_ACTION_NAMESPACE;
-    action += G_ACTION_NAME;
-    action += "('";
-    action += toolbarData->getId();
-    action += "')";
+    const std::string action = std::string(G_ACTION_NAMESPACE) + G_ACTION_NAME;
 
     const std::string label = xoj::menu::escapeMnemonic(toolbarData->getName());
-    return xoj::util::GObjectSPtr<GMenuItem>(g_menu_item_new(label.c_str(), action.c_str()), xoj::util::adopt);
+    xoj::util::GObjectSPtr<GMenuItem> item(g_menu_item_new(label.c_str(), nullptr), xoj::util::adopt);
+    // The id is the user's (a section of toolbar.ini): it must not be read as part of a detailed action name
+    g_menu_item_set_action_and_target(item.get(), action.c_str(), "s", toolbarData->getId().c_str());
+    return item;
 }
 
 void toolbarSelectionMenuChangeStateCallback(GSimpleAction* ga, GVariant* parameter, MainWindow* window) {

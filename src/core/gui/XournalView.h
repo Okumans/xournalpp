@@ -26,20 +26,21 @@
 #include <glib.h>     // for gboolean
 #include <gtk/gtk.h>  // for GtkWidget, GtkAllocation
 
-#include "control/zoom/ZoomListener.h"     // for ZoomListener
-#include "gui/PageBufferBudget.h"          // for PageBufferFate
-#include "gui/inputdevices/InputEvents.h"  // for KeyEvent
-#include "gui/widgets/ColorPickLoupe.h"    // for ColorPickLoupe
-#include "model/DocumentChangeType.h"      // for DocumentChangeType
-#include "model/DocumentListener.h"        // for DocumentListener
-#include "model/PageRef.h"                 // for PageRef
-#include "pdf/base/XojPdfPage.h"           // for XojPdfRectangle
-#include "util/Color.h"                    // for Color
-#include "util/Point.h"                    // for Point
-#include "util/Range.h"                    // for Range
-#include "util/Rectangle.h"                // for Rectangle
-#include "util/Util.h"                     // for npos
-#include "util/raii/CairoWrappers.h"       // for CairoSurfaceSPtr
+#include "control/settings/SettingsListeners.h"  // for SettingsGroup, SettingsSubscription
+#include "control/zoom/ZoomListener.h"           // for ZoomListener
+#include "gui/PageBufferBudget.h"                // for PageBufferFate
+#include "gui/inputdevices/InputEvents.h"        // for KeyEvent
+#include "gui/widgets/ColorPickLoupe.h"          // for ColorPickLoupe
+#include "model/DocumentChangeType.h"            // for DocumentChangeType
+#include "model/DocumentListener.h"              // for DocumentListener
+#include "model/PageRef.h"                       // for PageRef
+#include "pdf/base/XojPdfPage.h"                 // for XojPdfRectangle
+#include "util/Color.h"                          // for Color
+#include "util/Point.h"                          // for Point
+#include "util/Range.h"                          // for Range
+#include "util/Rectangle.h"                      // for Rectangle
+#include "util/Util.h"                           // for npos
+#include "util/raii/CairoWrappers.h"             // for CairoSurfaceSPtr
 #include "util/raii/GObjectSPtr.h"
 #include "util/raii/GSourceURef.h"
 
@@ -230,6 +231,17 @@ public:
 private:
     void fireZoomChanged();
 
+    /// The settings for the empty space around the pages
+    struct ScrollSpace {
+        bool vertical, horizontal, unlimited;
+        int above, left, below, right;
+        bool operator==(const ScrollSpace&) const = default;
+    };
+    ScrollSpace currentScrollSpace() const;
+    void onSettingsChanged(SettingsGroup changed);
+    /// Lays the pages out with the space the settings ask for now, and keeps what is on screen in place
+    void updateScrollSpace();
+
     std::pair<size_t, size_t> preloadPageBounds(size_t page, size_t maxPage);
 
     static auto clearMemoryTimer(XournalView* widget) -> gboolean;
@@ -262,6 +274,8 @@ private:
     bool pickingColor = false;
     bool pickingWithAlt = false;  ///< the eyedropper is armed by holding Alt (Photoshop style) and ends with it
     std::unique_ptr<ColorPickLoupe> pickLoupe;
+    ScrollSpace appliedScrollSpace{};  ///< What the pages are laid out with
+    SettingsSubscription settingsSubscription;
 
     std::vector<std::unique_ptr<XojPageView>> viewPages;
 

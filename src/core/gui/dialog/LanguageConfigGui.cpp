@@ -1,13 +1,13 @@
 #include "LanguageConfigGui.h"
 
 #include <algorithm>  // for find, lower_bound, sort
-#include <cstdlib>    // for setenv
 #include <memory>     // for allocator, __alloc_traits<>::...
 
 #include <adwaita.h>
 #include <glib.h>  // for g_warning, guint
 
 #include "control/settings/Settings.h"  // for Settings
+#include "util/LanguageOverride.h"      // for overrideLanguage
 #include "util/PathUtil.h"              // for getGettextFilepath, getLocale...
 #include "util/StringUtils.h"           // for StringUtils
 #include "util/XojMsgBox.h"             // for XojMsgBox
@@ -72,10 +72,6 @@ void LanguageConfigGui::saveSettings() {
                         availableLocales[pos];
 
     settings->setPreferredLocale(pref);
-    settings->customSettingsChanged();
-#ifdef _WIN32
-    _putenv_s("LANGUAGE", this->settings->getPreferredLocale().c_str());
-#else
-    setenv("LANGUAGE", this->settings->getPreferredLocale().c_str(), 1);
-#endif
+    settings->customSettingsChanged(SettingsGroup::None);
+    xoj::util::overrideLanguage(this->settings->getPreferredLocale());
 }

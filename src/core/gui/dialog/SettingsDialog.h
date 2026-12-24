@@ -41,7 +41,7 @@ struct Palette;
 class SettingsDialog {
 public:
     SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* settings, Control* control,
-                   const std::vector<fs::path>& paletteDirectories, std::function<void()> callback);
+                   const std::vector<fs::path>& paletteDirectories, std::function<void()> callback = {});
     ~SettingsDialog();
 
     inline GtkWindow* getWindow() const { return window.get(); }
@@ -89,6 +89,8 @@ private:
     void loadSlider(const char* name, double value);
     double getSlider(const char* name);
 
+    /// Keep every page within the narrowest width the window can be resized to
+    void initNarrowLayout();
     void initMouseButtonEvents(GladeSearchpath* gladeSearchPath);
 
     void showStabilizerAvMethodOptions(StrokeStabilizer::AveragingMethod method);

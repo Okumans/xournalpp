@@ -36,6 +36,9 @@ public:
 
     void saveSettings() const;
 
+    /// The boxes whose content does not fit side by side in a narrow window
+    [[nodiscard]] auto const& getStackableRows() const noexcept { return stackableRows; }
+
     [[nodiscard]] size_t getTouchSequenceCount() const noexcept;
     [[nodiscard]] bool isTouchContactPressed() const noexcept;
 
@@ -47,6 +50,7 @@ private:
 
     std::unique_ptr<InputContext> inputContext;
     xoj::util::WidgetSPtr drawingArea;
+    std::array<xoj::util::WidgetSPtr, 5> stackableRows;
 
     /// Indicators for button status
     std::array<xoj::util::WidgetSPtr, 6> mouseIndicators;   ///< 0=in-use, 1=left, 2=middle, 3=right, 4=4th, 5=5th

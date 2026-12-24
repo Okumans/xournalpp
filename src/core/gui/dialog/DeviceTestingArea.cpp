@@ -227,6 +227,12 @@ DeviceTestingArea::DeviceTestingArea(GladeSearchpath* gladeSearchPath, GtkBox* p
             gladeSearchPath, GTK_BOX(builder.get("boxLastDevice")), settings, true);
     drawingArea.reset(builder.get("testArea"), xoj::util::ref);
 
+    constexpr std::array<const char*, 5> STACKABLE_ROWS = {"rowTestMouse", "rowTestStylus", "rowTestEraser",
+                                                           "rowTestTouch", "boxDebugButtons"};
+    for (size_t i = 0; i < STACKABLE_ROWS.size(); i++) {
+        stackableRows[i].reset(builder.get(STACKABLE_ROWS[i]), xoj::util::ref);
+    }
+
     mouseIndicators[0].reset(builder.get("mouse-in-use"), xoj::util::ref);
     mouseIndicators[GDK_BUTTON_PRIMARY].reset(builder.get("mouse-left"), xoj::util::ref);
     mouseIndicators[GDK_BUTTON_MIDDLE].reset(builder.get("mouse-middle"), xoj::util::ref);

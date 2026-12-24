@@ -29,13 +29,14 @@
 #include "gui/toolbarMenubar/model/ColorPalette.h"  // for Palette
 #include "model/FormatDefinitions.h"                // for FormatUnits, XOJ_...
 #include "util/Color.h"
-#include "util/PathUtil.h"    // for getConfigFile, replaceFile
-#include "util/StringUtils.h"  // for StringUtils
-#include "util/Util.h"        // for PRECISION_FORMAT_...
-#include "util/i18n.h"        // for _
+#include "util/LanguageOverride.h"     // for overrideLanguage
+#include "util/PathUtil.h"             // for getConfigFile, replaceFile
+#include "util/StringUtils.h"          // for StringUtils
+#include "util/Util.h"                 // for PRECISION_FORMAT_...
+#include "util/i18n.h"                 // for _
 #include "util/raii/CStringWrapper.h"  // for OwnedCString
-#include "util/safe_casts.h"  // for as_unsigned
-#include "util/utf8_view.h"   // for utf8_view
+#include "util/safe_casts.h"           // for as_unsigned
+#include "util/utf8_view.h"            // for utf8_view
 
 #include "ButtonConfig.h"  // for ButtonConfig
 #include "ThemePreset.h"   // for ThemePresets::LIGHT_ID
@@ -155,6 +156,7 @@ Settings::Settings(fs::path savePath, fs::path loadPath): savePath(std::move(sav
 }
 
 Settings::~Settings() {
+    this->deliveryIdle.cancel();
     this->saveTimer.cancel();
     flush();
 }
@@ -1093,13 +1095,12 @@ auto Settings::load() -> bool {
 
     loadButtonConfig();
     loadDeviceClasses();
+    // Reading the file is no change
+    this->deliveryIdle.cancel();
+    listeners.discard();
 
     // This must be done before the color palette to ensure the color names are translated properly
-#ifdef _WIN32
-    _putenv_s("LANGUAGE", this->preferredLocale.c_str());
-#else
-    setenv("LANGUAGE", this->preferredLocale.c_str(), 1);
-#endif
+    xoj::util::overrideLanguage(this->preferredLocale);
 
     return true;
 }
@@ -1223,6 +1224,7 @@ void Settings::transactionStart() { inTransaction = true; }
 void Settings::transactionEnd() {
     inTransaction = false;
     save();
+    deliverChanges();
 }
 
 void Settings::save() {
@@ -1529,6 +1531,38 @@ void Settings::flush() {
 
 bool Settings::isDirty() const { return this->dirty; }
 
+SettingsSubscription Settings::onChange(SettingsGroup groups, SettingsListeners::Callback callback) {
+    return listeners.subscribe(groups, std::move(callback));
+}
+
+void Settings::deliverChanges() {
+    if (this->inTransaction) {
+        return;
+    }
+    this->deliveryIdle.cancel();
+    listeners.deliver();
+}
+
+void Settings::changed(SettingsGroup groups) {
+    scheduleSave();
+    if (groups == SettingsGroup::None) {
+        return;
+    }
+    listeners.add(groups);
+    if (!this->inTransaction && !this->deliveryIdle) {
+        // Once for everything which is changed in one go, and before the next frame is drawn
+        this->deliveryIdle = g_idle_add_full(
+                G_PRIORITY_HIGH_IDLE,
+                +[](gpointer data) -> gboolean {
+                    auto* self = static_cast<Settings*>(data);
+                    self->deliveryIdle.consume();
+                    self->deliverChanges();
+                    return G_SOURCE_REMOVE;
+                },
+                this, nullptr);
+    }
+}
+
 void Settings::scheduleSave() {
     this->dirty = true;
     if (this->inTransaction) {
@@ -1628,7 +1662,7 @@ void Settings::setZoomGesturesEnabled(bool enable) {
         return;
     }
     this->zoomGesturesEnabled = enable;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::isSidebarOnRight() const -> bool { return this->sidebarOnRight; }
@@ -1640,7 +1674,7 @@ void Settings::setSidebarOnRight(bool right) {
 
     this->sidebarOnRight = right;
 
-    scheduleSave();
+    changed(SettingsGroup::ScrollWindow);
 }
 
 auto Settings::isScrollbarOnLeft() const -> bool { return this->scrollbarOnLeft; }
@@ -1652,7 +1686,7 @@ void Settings::setScrollbarOnLeft(bool right) {
 
     this->scrollbarOnLeft = right;
 
-    scheduleSave();
+    changed(SettingsGroup::ScrollWindow);
 }
 
 const bool Settings::isFilepathInTitlebarShown() const { return this->filepathShownInTitlebar; }
@@ -1664,7 +1698,7 @@ void Settings::setFilepathInTitlebarShown(const bool shown) {
 
     this->filepathShownInTitlebar = shown;
 
-    scheduleSave();
+    changed(SettingsGroup::WindowTitle);
 }
 
 const bool Settings::isPageNumberInTitlebarShown() const { return this->pageNumberShownInTitlebar; }
@@ -1676,7 +1710,7 @@ void Settings::setPageNumberInTitlebarShown(const bool shown) {
 
     this->pageNumberShownInTitlebar = shown;
 
-    scheduleSave();
+    changed(SettingsGroup::WindowTitle);
 }
 
 auto Settings::getAutosaveTimeout() const -> int { return this->autosaveTimeout; }
@@ -1688,7 +1722,7 @@ void Settings::setAutosaveTimeout(int autosave) {
 
     this->autosaveTimeout = autosave;
 
-    scheduleSave();
+    changed(SettingsGroup::Autosave);
 }
 
 auto Settings::isAutosaveEnabled() const -> bool { return this->autosaveEnabled; }
@@ -1700,12 +1734,18 @@ void Settings::setAutosaveEnabled(bool autosave) {
 
     this->autosaveEnabled = autosave;
 
-    scheduleSave();
+    changed(SettingsGroup::Autosave);
 }
 
 auto Settings::getAddVerticalSpace() const -> bool { return this->addVerticalSpace; }
 
-void Settings::setAddVerticalSpace(bool space) { this->addVerticalSpace = space; }
+void Settings::setAddVerticalSpace(bool space) {
+    if (this->addVerticalSpace == space) {
+        return;
+    }
+    this->addVerticalSpace = space;
+    changed(SettingsGroup::ScrollSpace);
+}
 
 auto Settings::getAddVerticalSpaceAmountAbove() const -> int { return this->addVerticalSpaceAmountAbove; }
 
@@ -1715,6 +1755,7 @@ void Settings::setAddVerticalSpaceAmountAbove(int pixels) {
     }
 
     this->addVerticalSpaceAmountAbove = pixels;
+    changed(SettingsGroup::ScrollSpace);
 }
 
 auto Settings::getAddVerticalSpaceAmountBelow() const -> int { return this->addVerticalSpaceAmountBelow; }
@@ -1725,12 +1766,19 @@ void Settings::setAddVerticalSpaceAmountBelow(int pixels) {
     }
 
     this->addVerticalSpaceAmountBelow = pixels;
+    changed(SettingsGroup::ScrollSpace);
 }
 
 
 auto Settings::getAddHorizontalSpace() const -> bool { return this->addHorizontalSpace; }
 
-void Settings::setAddHorizontalSpace(bool space) { this->addHorizontalSpace = space; }
+void Settings::setAddHorizontalSpace(bool space) {
+    if (this->addHorizontalSpace == space) {
+        return;
+    }
+    this->addHorizontalSpace = space;
+    changed(SettingsGroup::ScrollSpace);
+}
 
 auto Settings::getAddHorizontalSpaceAmountRight() const -> int { return this->addHorizontalSpaceAmountRight; }
 
@@ -1740,6 +1788,7 @@ void Settings::setAddHorizontalSpaceAmountRight(int pixels) {
     }
 
     this->addHorizontalSpaceAmountRight = pixels;
+    changed(SettingsGroup::ScrollSpace);
 }
 
 auto Settings::getAddHorizontalSpaceAmountLeft() const -> int { return this->addHorizontalSpaceAmountLeft; }
@@ -1750,6 +1799,7 @@ void Settings::setAddHorizontalSpaceAmountLeft(int pixels) {
     }
 
     this->addHorizontalSpaceAmountLeft = pixels;
+    changed(SettingsGroup::ScrollSpace);
 }
 
 auto Settings::getUnlimitedScrolling() const -> bool { return this->unlimitedScrolling; }
@@ -1760,6 +1810,7 @@ void Settings::setUnlimitedScrolling(bool enable) {
     }
 
     this->unlimitedScrolling = enable;
+    changed(SettingsGroup::ScrollSpace);
 }
 
 auto Settings::getDrawDirModsEnabled() const -> bool { return this->drawDirModsEnabled; }
@@ -1774,7 +1825,7 @@ void Settings::setDrawDirModsRadius(int pixels) {
     }
 
     this->drawDirModsRadius = pixels;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getStylusCursorType() const -> StylusCursorType { return this->stylusCursorType; }
@@ -1786,7 +1837,7 @@ void Settings::setStylusCursorType(StylusCursorType type) {
 
     this->stylusCursorType = type;
 
-    scheduleSave();
+    changed(SettingsGroup::Cursor);
 }
 
 auto Settings::getEraserVisibility() const -> EraserVisibility { return this->eraserVisibility; }
@@ -1798,7 +1849,7 @@ void Settings::setEraserVisibility(EraserVisibility eraserVisibility) {
 
     this->eraserVisibility = eraserVisibility;
 
-    scheduleSave();
+    changed(SettingsGroup::Cursor);
 }
 
 auto Settings::getIconTheme() const -> IconTheme { return this->iconTheme; }
@@ -1810,7 +1861,7 @@ void Settings::setIconTheme(IconTheme iconTheme) {
 
     this->iconTheme = iconTheme;
 
-    scheduleSave();
+    changed(SettingsGroup::Theme);
 }
 
 auto Settings::getThemeVariant() const -> ThemeVariant { return this->themeVariant; }
@@ -1820,7 +1871,7 @@ void Settings::setThemeVariant(ThemeVariant theme) {
         return;
     }
     this->themeVariant = theme;
-    scheduleSave();
+    changed(SettingsGroup::Theme);
 }
 
 auto Settings::getThemePresetName() const -> std::string { return this->themePresetName; }
@@ -1830,7 +1881,7 @@ void Settings::setThemePresetName(const std::string& name) {
         return;
     }
     this->themePresetName = name;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::isThemePresetFollowSystem() const -> bool { return this->themePresetFollowSystem; }
@@ -1840,7 +1891,7 @@ void Settings::setThemePresetFollowSystem(bool follow) {
         return;
     }
     this->themePresetFollowSystem = follow;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getThemePresetForLightStyle() const -> std::string { return this->themePresetForLightStyle; }
@@ -1850,7 +1901,7 @@ void Settings::setThemePresetForLightStyle(const std::string& name) {
         return;
     }
     this->themePresetForLightStyle = name;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getThemePresetForDarkStyle() const -> std::string { return this->themePresetForDarkStyle; }
@@ -1860,7 +1911,7 @@ void Settings::setThemePresetForDarkStyle(const std::string& name) {
         return;
     }
     this->themePresetForDarkStyle = name;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getSidebarNumberingStyle() const -> SidebarNumberingStyle { return this->sidebarNumberingStyle; };
@@ -1872,7 +1923,7 @@ void Settings::setSidebarNumberingStyle(SidebarNumberingStyle numberingStyle) {
 
     this->sidebarNumberingStyle = numberingStyle;
 
-    scheduleSave();
+    changed(SettingsGroup::SidebarLook);
 }
 
 auto Settings::isHighlightPosition() const -> bool { return this->highlightPosition; }
@@ -1883,7 +1934,7 @@ void Settings::setHighlightPosition(bool highlight) {
     }
 
     this->highlightPosition = highlight;
-    scheduleSave();
+    changed(SettingsGroup::Cursor);
 }
 
 auto Settings::getCursorHighlightColor() const -> Color { return this->cursorHighlightColor; }
@@ -1891,7 +1942,7 @@ auto Settings::getCursorHighlightColor() const -> Color { return this->cursorHig
 void Settings::setCursorHighlightColor(Color color) {
     if (this->cursorHighlightColor != color) {
         this->cursorHighlightColor = color;
-        scheduleSave();
+        changed(SettingsGroup::Cursor);
     }
 }
 
@@ -1900,7 +1951,7 @@ auto Settings::getCursorHighlightRadius() const -> double { return this->cursorH
 void Settings::setCursorHighlightRadius(double radius) {
     if (this->cursorHighlightRadius != radius) {
         this->cursorHighlightRadius = radius;
-        scheduleSave();
+        changed(SettingsGroup::Cursor);
     }
 }
 
@@ -1909,7 +1960,7 @@ auto Settings::getCursorHighlightBorderColor() const -> Color { return this->cur
 void Settings::setCursorHighlightBorderColor(Color color) {
     if (this->cursorHighlightBorderColor != color) {
         this->cursorHighlightBorderColor = color;
-        scheduleSave();
+        changed(SettingsGroup::Cursor);
     }
 }
 
@@ -1918,7 +1969,7 @@ auto Settings::getCursorHighlightBorderWidth() const -> double { return this->cu
 void Settings::setCursorHighlightBorderWidth(double radius) {
     if (this->cursorHighlightBorderWidth != radius) {
         this->cursorHighlightBorderWidth = radius;
-        scheduleSave();
+        changed(SettingsGroup::Cursor);
     }
 }
 
@@ -1930,14 +1981,14 @@ void Settings::setSnapRotation(bool b) {
     }
 
     this->snapRotation = b;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getSnapRotationTolerance() const -> double { return this->snapRotationTolerance; }
 
 void Settings::setSnapRotationTolerance(double tolerance) {
     this->snapRotationTolerance = tolerance;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::isSnapGrid() const -> bool { return this->snapGrid; }
@@ -1948,12 +1999,12 @@ void Settings::setSnapGrid(bool b) {
     }
 
     this->snapGrid = b;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 void Settings::setSnapGridTolerance(double tolerance) {
     this->snapGridTolerance = tolerance;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getSnapGridTolerance() const -> double { return this->snapGridTolerance; }
@@ -1963,7 +2014,7 @@ void Settings::setSnapGridSize(double gridSize) {
         return;
     }
     this->snapGridSize = gridSize;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getStrokeRecognizerMinSize() const -> double { return this->strokeRecognizerMinSize; };
@@ -1973,7 +2024,7 @@ void Settings::setStrokeRecognizerMinSize(double value) {
     }
 
     this->strokeRecognizerMinSize = value;
-    scheduleSave();
+    changed(SettingsGroup::None);
 };
 
 auto Settings::getTouchDrawingEnabled() const -> bool { return this->touchDrawing; }
@@ -1984,7 +2035,7 @@ void Settings::setTouchDrawingEnabled(bool b) {
     }
 
     this->touchDrawing = b;
-    scheduleSave();
+    changed(SettingsGroup::Input);
 }
 
 auto Settings::getGtkTouchInertialScrollingEnabled() const -> bool { return this->gtkTouchInertialScrolling; };
@@ -1995,7 +2046,7 @@ void Settings::setGtkTouchInertialScrollingEnabled(bool b) {
     }
 
     this->gtkTouchInertialScrolling = b;
-    scheduleSave();
+    changed(SettingsGroup::Input);
 }
 
 auto Settings::isPressureGuessingEnabled() const -> bool { return this->pressureGuessing; }
@@ -2005,7 +2056,7 @@ void Settings::setPressureGuessingEnabled(bool b) {
     }
 
     this->pressureGuessing = b;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 double Settings::getMinimumPressure() const { return this->minimumPressure; }
@@ -2015,7 +2066,7 @@ void Settings::setMinimumPressure(double minimumPressure) {
     }
 
     this->minimumPressure = minimumPressure;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 double Settings::getPressureMultiplier() const { return this->pressureMultiplier; }
@@ -2025,7 +2076,7 @@ void Settings::setPressureMultiplier(double multiplier) {
     }
 
     this->pressureMultiplier = multiplier;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getScrollbarHideType() const -> ScrollbarHideType { return this->scrollbarHideType; }
@@ -2037,7 +2088,7 @@ void Settings::setScrollbarHideType(ScrollbarHideType type) {
 
     this->scrollbarHideType = type;
 
-    scheduleSave();
+    changed(SettingsGroup::ScrollWindow);
 }
 
 auto Settings::isAutoloadMostRecent() const -> bool { return this->autoloadMostRecent; }
@@ -2047,7 +2098,7 @@ void Settings::setAutoloadMostRecent(bool load) {
         return;
     }
     this->autoloadMostRecent = load;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::isAutoloadPdfXoj() const -> bool { return this->autoloadPdfXoj; }
@@ -2057,7 +2108,7 @@ void Settings::setAutoloadPdfXoj(bool load) {
         return;
     }
     this->autoloadPdfXoj = load;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getDefaultSaveName() const -> std::u8string const& { return this->defaultSaveName; }
@@ -2069,7 +2120,7 @@ void Settings::setDefaultSaveName(const std::u8string& name) {
 
     this->defaultSaveName = name;
 
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getDefaultPdfExportName() const -> std::u8string const& { return this->defaultPdfExportName; }
@@ -2081,7 +2132,7 @@ void Settings::setDefaultPdfExportName(const std::u8string& name) {
 
     this->defaultPdfExportName = name;
 
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getPageTemplateSettings() const -> PageTemplateSettings const& { return this->pageTemplateSettings; }
@@ -2093,7 +2144,7 @@ void Settings::setPageTemplateSettings(const PageTemplateSettings& newSettings) 
 
     this->pageTemplateSettings = newSettings;
 
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getSizeUnit() const -> string const& { return sizeUnit; }
@@ -2105,7 +2156,7 @@ void Settings::setSizeUnit(const string& sizeUnit) {
 
     this->sizeUnit = sizeUnit;
 
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 /**
@@ -2140,7 +2191,7 @@ void Settings::setShowPairedPages(bool showPairedPages) {
     }
 
     this->showPairedPages = showPairedPages;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::isShowPairedPages() const -> bool { return this->showPairedPages; }
@@ -2151,7 +2202,7 @@ void Settings::setShowPageShadow(bool showPageShadow) {
     }
 
     this->showPageShadow = showPageShadow;
-    scheduleSave();
+    changed(SettingsGroup::PageLook);
 }
 
 auto Settings::isShowPageShadow() const -> bool { return this->showPageShadow; }
@@ -2164,7 +2215,7 @@ void Settings::setPresentationMode(bool presentationMode) {
         this->activeViewMode = PresetViewModeIds::VIEW_MODE_PRESENTATION;
     }
     this->presentationMode = presentationMode;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::isPresentationMode() const -> bool {
@@ -2177,7 +2228,7 @@ void Settings::setPressureSensitivity(gboolean presureSensitivity) {
     }
     this->pressureSensitivity = presureSensitivity;
 
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 void Settings::setPairsOffset(int numOffset) {
@@ -2186,7 +2237,7 @@ void Settings::setPairsOffset(int numOffset) {
     }
 
     this->numPairsOffset = numOffset;
-    scheduleSave();
+    changed(SettingsGroup::PagePairs);
 }
 
 auto Settings::getPairsOffset() const -> int { return this->numPairsOffset; }
@@ -2197,7 +2248,7 @@ void Settings::setEmptyLastPageAppend(EmptyLastPageAppendType emptyLastPageAppen
     }
 
     this->emptyLastPageAppend = emptyLastPageAppend;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getEmptyLastPageAppend() const -> EmptyLastPageAppendType { return this->emptyLastPageAppend; }
@@ -2208,7 +2259,7 @@ void Settings::setViewColumns(int numColumns) {
     }
 
     this->numColumns = numColumns;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getViewColumns() const -> int { return this->numColumns; }
@@ -2220,7 +2271,7 @@ void Settings::setViewRows(int numRows) {
     }
 
     this->numRows = numRows;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getViewRows() const -> int { return this->numRows; }
@@ -2231,7 +2282,7 @@ void Settings::setViewFixedRows(bool viewFixedRows) {
     }
 
     this->viewFixedRows = viewFixedRows;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::isViewFixedRows() const -> bool { return this->viewFixedRows; }
@@ -2242,7 +2293,7 @@ void Settings::setViewLayoutVert(bool vert) {
     }
 
     this->layoutVertical = vert;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getViewLayoutVert() const -> bool { return this->layoutVertical; }
@@ -2253,7 +2304,7 @@ void Settings::setViewLayoutR2L(bool r2l) {
     }
 
     this->layoutRightToLeft = r2l;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getViewLayoutR2L() const -> bool { return this->layoutRightToLeft; }
@@ -2264,21 +2315,21 @@ void Settings::setViewLayoutB2T(bool b2t) {
     }
 
     this->layoutBottomToTop = b2t;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getViewLayoutB2T() const -> bool { return this->layoutBottomToTop; }
 
 void Settings::setLastSavePath(fs::path p) {
     this->lastSavePath = std::move(p);
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getLastSavePath() const -> fs::path const& { return this->lastSavePath; }
 
 void Settings::setLastOpenPath(fs::path p) {
     this->lastOpenPath = std::move(p);
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getLastOpenPath() const -> fs::path const& { return this->lastOpenPath; }
@@ -2288,7 +2339,7 @@ void Settings::setLastImagePath(const fs::path& path) {
         return;
     }
     this->lastImagePath = path;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getLastImagePath() const -> fs::path const& { return this->lastImagePath; }
@@ -2298,7 +2349,7 @@ void Settings::setZoomStep(double zoomStep) {
         return;
     }
     this->zoomStep = zoomStep;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getZoomStep() const -> double { return this->zoomStep; }
@@ -2308,7 +2359,7 @@ void Settings::setZoomStepScroll(double zoomStepScroll) {
         return;
     }
     this->zoomStepScroll = zoomStepScroll;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getZoomStepScroll() const -> double { return this->zoomStepScroll; }
@@ -2320,7 +2371,7 @@ void Settings::setForceZoomToFitOnLoad(bool force) {
 
     this->forceZoomToFitOnLoad = force;
 
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getForceZoomToFitOnLoad() const -> bool { return this->forceZoomToFitOnLoad; }
@@ -2330,7 +2381,7 @@ void Settings::setEdgePanSpeed(double speed) {
         return;
     }
     this->edgePanSpeed = speed;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getEdgePanSpeed() const -> double { return this->edgePanSpeed; }
@@ -2340,7 +2391,7 @@ void Settings::setEdgePanMaxMult(double maxMult) {
         return;
     }
     this->edgePanMaxMult = maxMult;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getEdgePanMaxMult() const -> double { return this->edgePanMaxMult; }
@@ -2350,7 +2401,7 @@ void Settings::setDisplayDpi(int dpi) {
         return;
     }
     this->displayDpi = dpi;
-    scheduleSave();
+    changed(SettingsGroup::Dpi);
 }
 
 auto Settings::getDisplayDpi() const -> int { return this->displayDpi; }
@@ -2360,7 +2411,7 @@ void Settings::setAreStockIconsUsed(bool use) {
         return;
     }
     this->useStockIcons = use;
-    scheduleSave();
+    changed(SettingsGroup::Toolbar);
 }
 
 auto Settings::areStockIconsUsed() const -> bool { return this->useStockIcons; }
@@ -2374,7 +2425,7 @@ void Settings::setSidebarVisible(bool visible) {
         return;
     }
     this->showSidebar = visible;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::isToolbarVisible() const -> bool { return this->showToolbar; }
@@ -2384,7 +2435,7 @@ void Settings::setToolbarVisible(bool visible) {
         return;
     }
     this->showToolbar = visible;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getSidebarWidth() const -> int { return this->sidebarWidth; }
@@ -2396,14 +2447,14 @@ void Settings::setSidebarWidth(int width) {
         return;
     }
     this->sidebarWidth = width;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 void Settings::setMainWndSize(int width, int height) {
     this->mainWndWidth = width;
     this->mainWndHeight = height;
 
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getMainWndWidth() const -> int { return this->mainWndWidth; }
@@ -2417,7 +2468,7 @@ void Settings::setMainWndMaximized(bool max) {
         return;
     }
     this->maximized = max;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 void Settings::setSelectedToolbar(const string& name) {
@@ -2425,14 +2476,14 @@ void Settings::setSelectedToolbar(const string& name) {
         return;
     }
     this->selectedToolbar = name;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getSelectedToolbar() const -> string const& { return this->selectedToolbar; }
 
 auto Settings::getCustomElement(const string& name) -> SElement& { return this->data[name]; }
 
-void Settings::customSettingsChanged() { scheduleSave(); }
+void Settings::customSettingsChanged(SettingsGroup groups) { changed(groups); }
 
 auto Settings::getButtonConfig(unsigned int id) -> ButtonConfig* {
     if (id >= this->buttonConfig.size()) {
@@ -2447,7 +2498,7 @@ void Settings::setViewMode(ViewModeId mode, ViewMode viewMode) {
         return;
     }
     this->viewModes.at(mode) = viewMode;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getTouchZoomStartThreshold() const -> double { return this->touchZoomStartThreshold; }
@@ -2457,7 +2508,7 @@ void Settings::setTouchZoomStartThreshold(double threshold) {
     }
 
     this->touchZoomStartThreshold = threshold;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 
@@ -2468,7 +2519,7 @@ void Settings::setPDFPageRerenderThreshold(double threshold) {
     }
 
     this->pageRerenderThreshold = threshold;
-    scheduleSave();
+    changed(SettingsGroup::PdfCache);
 }
 
 auto Settings::getPdfPageCacheSize() const -> int { return this->pdfPageCacheSize; }
@@ -2478,7 +2529,7 @@ void Settings::setPdfPageCacheSize(int size) {
         return;
     }
     this->pdfPageCacheSize = size;
-    scheduleSave();
+    changed(SettingsGroup::PdfCache);
 }
 
 auto Settings::getPreloadPagesBefore() const -> unsigned int { return this->preloadPagesBefore; }
@@ -2488,7 +2539,7 @@ void Settings::setPreloadPagesBefore(unsigned int n) {
         return;
     }
     this->preloadPagesBefore = n;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getPreloadPagesAfter() const -> unsigned int { return this->preloadPagesAfter; }
@@ -2498,7 +2549,7 @@ void Settings::setPreloadPagesAfter(unsigned int n) {
         return;
     }
     this->preloadPagesAfter = n;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::isEagerPageCleanup() const -> bool { return this->eagerPageCleanup; }
@@ -2508,7 +2559,7 @@ void Settings::setEagerPageCleanup(bool b) {
         return;
     }
     this->eagerPageCleanup = b;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getCanvasColor(CanvasRole role) const -> Color { return this->canvasColors[indexOf(role)]; }
@@ -2518,7 +2569,7 @@ void Settings::setCanvasColor(CanvasRole role, Color color) {
         return;
     }
     this->canvasColors[indexOf(role)] = color;
-    scheduleSave();
+    changed(SettingsGroup::PageLook | SettingsGroup::SidebarLook);
 }
 
 auto Settings::getRecolorParameters() const -> const RecolorParameters& { return this->recolorParameters; }
@@ -2528,7 +2579,7 @@ void Settings::setRecolorParameters(RecolorParameters&& recolor) {
         return;
     }
     this->recolorParameters = recolor;
-    scheduleSave();
+    changed(SettingsGroup::PageLook | SettingsGroup::SidebarLook | SettingsGroup::Cursor | SettingsGroup::Toolbar);
 }
 
 auto Settings::getBackgroundColor() const -> Color { return this->backgroundColor; }
@@ -2538,14 +2589,14 @@ void Settings::setBackgroundColor(Color color) {
         return;
     }
     this->backgroundColor = color;
-    scheduleSave();
+    changed(SettingsGroup::PageLook);
 }
 
 auto Settings::getFont() -> XojFont& { return this->font; }
 
 void Settings::setFont(const XojFont& font) {
     this->font = font;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 #ifdef ENABLE_AUDIO
@@ -2558,7 +2609,7 @@ void Settings::setAudioFolder(fs::path audioFolder) {
 
     this->audioFolder = std::move(audioFolder);
 
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getAudioInputDevice() const -> PaDeviceIndex { return this->audioInputDevice; }
@@ -2568,7 +2619,7 @@ void Settings::setAudioInputDevice(PaDeviceIndex deviceIndex) {
         return;
     }
     this->audioInputDevice = deviceIndex;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getAudioOutputDevice() const -> PaDeviceIndex { return this->audioOutputDevice; }
@@ -2578,7 +2629,7 @@ void Settings::setAudioOutputDevice(PaDeviceIndex deviceIndex) {
         return;
     }
     this->audioOutputDevice = deviceIndex;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getAudioSampleRate() const -> double { return this->audioSampleRate; }
@@ -2588,7 +2639,7 @@ void Settings::setAudioSampleRate(double sampleRate) {
         return;
     }
     this->audioSampleRate = sampleRate;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getAudioGain() const -> double { return this->audioGain; }
@@ -2598,7 +2649,7 @@ void Settings::setAudioGain(double gain) {
         return;
     }
     this->audioGain = gain;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getDefaultSeekTime() const -> unsigned int { return this->defaultSeekTime; }
@@ -2608,7 +2659,7 @@ void Settings::setDefaultSeekTime(unsigned int t) {
         return;
     }
     this->defaultSeekTime = t;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 #endif
 
@@ -2619,7 +2670,7 @@ void Settings::setPluginEnabled(const string& pluginEnabled) {
         return;
     }
     this->pluginEnabled = pluginEnabled;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getPluginDisabled() const -> string const& { return this->pluginDisabled; }
@@ -2629,7 +2680,7 @@ void Settings::setPluginDisabled(const string& pluginDisabled) {
         return;
     }
     this->pluginDisabled = pluginDisabled;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 
@@ -2671,7 +2722,7 @@ void Settings::setIgnoredStylusEvents(int numEvents) {
         return;
     }
     this->numIgnoredStylusEvents = std::max<int>(numEvents, 0);
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getIgnoredStylusEvents() const -> int { return this->numIgnoredStylusEvents; }
@@ -2681,7 +2732,7 @@ void Settings::setInputSystemTPCButtonEnabled(bool tpcButtonEnabled) {
         return;
     }
     this->inputSystemTPCButton = tpcButtonEnabled;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getInputSystemTPCButtonEnabled() const -> bool { return this->inputSystemTPCButton; }
@@ -2691,7 +2742,7 @@ void Settings::setInputSystemDrawOutsideWindowEnabled(bool drawOutsideWindowEnab
         return;
     }
     this->inputSystemDrawOutsideWindow = drawOutsideWindowEnabled;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 auto Settings::getInputSystemDrawOutsideWindowEnabled() const -> bool { return this->inputSystemDrawOutsideWindow; }
@@ -2715,10 +2766,12 @@ void Settings::setDeviceClassForDevice(const string& deviceName, GdkInputSource 
             it->second.first = deviceClass;
             it->second.second = deviceSource;
             ++this->deviceClassRevision;
+            changed(SettingsGroup::Input);
         }
     } else {
         inputDeviceClasses.emplace(deviceName, std::make_pair(deviceClass, deviceSource));
         ++this->deviceClassRevision;
+        changed(SettingsGroup::Input);
     }
 }
 
@@ -2778,7 +2831,7 @@ void Settings::setScrollbarFadeoutDisabled(bool disable) {
         return;
     }
     disableScrollbarFadeout = disable;
-    scheduleSave();
+    changed(SettingsGroup::ScrollWindow);
 }
 
 auto Settings::isAudioDisabled() const -> bool { return disableAudio; }
@@ -2788,7 +2841,7 @@ void Settings::setAudioDisabled(bool disable) {
         return;
     }
     disableAudio = disable;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 //////////////////////////////////////////////////
@@ -2938,49 +2991,49 @@ void Settings::setStabilizerCuspDetection(bool cuspDetection) {
         return;
     }
     stabilizerCuspDetection = cuspDetection;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 void Settings::setStabilizerFinalizeStroke(bool finalizeStroke) {
     if (stabilizerFinalizeStroke == finalizeStroke) {
         return;
     }
     stabilizerFinalizeStroke = finalizeStroke;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 void Settings::setStabilizerBuffersize(size_t buffersize) {
     if (stabilizerBuffersize == buffersize) {
         return;
     }
     stabilizerBuffersize = buffersize;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 void Settings::setStabilizerDeadzoneRadius(double deadzoneRadius) {
     if (stabilizerDeadzoneRadius == deadzoneRadius) {
         return;
     }
     stabilizerDeadzoneRadius = deadzoneRadius;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 void Settings::setStabilizerDrag(double drag) {
     if (stabilizerDrag == drag) {
         return;
     }
     stabilizerDrag = drag;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 void Settings::setStabilizerMass(double mass) {
     if (stabilizerMass == mass) {
         return;
     }
     stabilizerMass = mass;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 void Settings::setStabilizerSigma(double sigma) {
     if (stabilizerSigma == sigma) {
         return;
     }
     stabilizerSigma = sigma;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 void Settings::setStabilizerAveragingMethod(StrokeStabilizer::AveragingMethod averagingMethod) {
     const StrokeStabilizer::AveragingMethod method =
@@ -2990,7 +3043,7 @@ void Settings::setStabilizerAveragingMethod(StrokeStabilizer::AveragingMethod av
         return;
     }
     stabilizerAveragingMethod = method;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 void Settings::setStabilizerPreprocessor(StrokeStabilizer::Preprocessor preprocessor) {
     const StrokeStabilizer::Preprocessor p =
@@ -3000,7 +3053,7 @@ void Settings::setStabilizerPreprocessor(StrokeStabilizer::Preprocessor preproce
         return;
     }
     stabilizerPreprocessor = p;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 
@@ -3011,7 +3064,7 @@ void Settings::setColorPaletteSetting(fs::path palettePath) {
         return;
     }
     this->colorPaletteSetting = std::move(palettePath);
-    scheduleSave();
+    changed(SettingsGroup::Toolbar);
 }
 
 
@@ -3030,7 +3083,7 @@ void Settings::setNumberOfSpacesForTab(unsigned int numberOfSpaces) {
         numberOfSpaces = 4;
     }
     this->numberOfSpacesForTab = numberOfSpaces;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 unsigned int Settings::getNumberOfSpacesForTab() const { return this->numberOfSpacesForTab; }
@@ -3040,7 +3093,7 @@ void Settings::setLaserPointerFadeOutTime(unsigned int timeInMs) {
         return;
     }
     this->laserPointerFadeOutTime = timeInMs;
-    scheduleSave();
+    changed(SettingsGroup::None);
 }
 
 unsigned int Settings::getLaserPointerFadeOutTime() const { return this->laserPointerFadeOutTime; }
