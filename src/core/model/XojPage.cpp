@@ -196,6 +196,8 @@ auto XojPage::backgroundHasName() const -> bool { return backgroundName.has_valu
 
 void XojPage::setBackgroundName(const std::string& newName) { backgroundName = newName; }
 
+void XojPage::resetBackgroundName() { backgroundName.reset(); }
+
 auto XojPage::getHighlighterOperator() const -> cairo_operator_t {
     const auto& bgType = this->getBackgroundType();
 

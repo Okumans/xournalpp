@@ -778,6 +778,14 @@ function app.getPageLabel(page) end
 --- makes the first page the new current page
 function app.setCurrentPage(pageNr) end
 
+--- Deletes the pages with these numbers, whatever is selected in the sidebar, as one undo step. The action
+--- "delete-page" deletes the selected pages instead. The current page stays current if it is not deleted.
+--- 
+--- @param pageNrs integer[] the numbers of the pages, the first page being number 1
+--- 
+--- Example: app.deletePages({2, 3})
+function app.deletePages(pageNrs) end
+
 --- Sets the width and height of the current page in pt = 1/72 inch either relatively or absolutely (by default)
 --- 
 --- @param width number

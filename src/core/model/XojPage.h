@@ -93,6 +93,7 @@ public:
     std::string getBackgroundName() const;
     bool backgroundHasName() const;
     void setBackgroundName(const std::string& newName);
+    void resetBackgroundName();
 
     auto getHighlighterOperator() const -> cairo_operator_t;
 
