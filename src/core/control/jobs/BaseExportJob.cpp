@@ -41,6 +41,8 @@ auto testExportTarget(Document* doc, const fs::path& file, std::string& errorMsg
 
 void BaseExportJob::afterRun() {
     if (!this->errorMsg.empty()) {
+        // The window stays for the user to read this, and to try again
+        control->cancelWaitingCloses();
         XojMsgBox::showErrorToUser(control->getGtkWindow(), this->errorMsg);
     }
 }

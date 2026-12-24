@@ -236,12 +236,22 @@ TEST_F(CloseWhileBlockedGtkTest, AnExportSkipsNoPageWhenQuittingDuringIt) {
     fs::remove(out);
 }
 
-TEST_F(CloseWhileBlockedGtkTest, AFailedExportStillCloses) {
+TEST_F(CloseWhileBlockedGtkTest, AFailedExportKeepsTheWindowForItsMessage) {
     auto* job = new PdfExportJob(control.get(), fs::temp_directory_path() / "xopp-no-such-folder" / "out.pdf");
     control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
     job->unref();
     control->quit();
 
+    ASSERT_TRUE(waitFor([] { return !questions().empty(); })) << "no message";
+    for (int i = 0; i < 20; ++i) {
+        pump();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    EXPECT_EQ(pageCount(), PAGES) << "closed behind the message";
+    gtk_window_destroy(GTK_WINDOW(questions().front()));
+    pump();
+
+    control->quit();
     expectClosedOnce();
 }
 

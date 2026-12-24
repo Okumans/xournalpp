@@ -2617,15 +2617,25 @@ void Control::unblock() {
 
     this->isBlocking = false;
 
-    if (!this->afterBlocking.empty()) {
+    if (!this->waitingCloses.empty()) {
         // Later, so that the job that just ended is done with the window first
-        Util::execInUiThread([work = std::exchange(this->afterBlocking, {}), alive = aliveFlag.token()]() {
+        Util::execInUiThread([waiting = std::exchange(this->waitingCloses, {}), alive = aliveFlag.token(), this]() {
             if (alive) {
-                for (const auto& f: work) {
-                    f();
+                for (const auto& w: waiting) {
+                    this->close(w.callback, w.allowDestroy, w.allowCancel, w.forceClose);
                 }
             }
         });
+    }
+}
+
+void Control::cancelWaitingCloses() {
+    for (auto& w: std::exchange(this->waitingCloses, {})) {
+        if (w.allowCancel) {
+            w.callback(false);
+        } else {
+            this->waitingCloses.emplace_back(std::move(w));
+        }
     }
 }
 
@@ -2986,10 +2996,7 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
                     const bool forceClose) {
     if (this->isBlocking) {
         // A job is reading the document: closing it now would truncate the job's file, or crash
-        this->afterBlocking.emplace_back(
-                [this, callback = std::move(callback), allowDestroy, allowCancel, forceClose]() {
-                    this->close(callback, allowDestroy, allowCancel, forceClose);
-                });
+        this->waitingCloses.push_back({std::move(callback), allowDestroy, allowCancel, forceClose});
         return;
     }
 
