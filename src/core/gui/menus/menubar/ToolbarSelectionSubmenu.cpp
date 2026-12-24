@@ -7,6 +7,7 @@
 
 #include "control/settings/Settings.h"  // for Settings
 #include "gui/MainWindow.h"             // for MainWindow
+#include "gui/menus/MenuIndex.h"        // for escapeMnemonic
 #include "gui/menus/StaticAssertActionNamespace.h"
 #include "gui/toolbarMenubar/ToolMenuHandler.h"     // for ToolMenuHandler
 #include "gui/toolbarMenubar/model/ToolbarData.h"   // for ToolbarData
@@ -28,8 +29,8 @@ auto createToolbarSelectionMenuItem(const ToolbarData* toolbarData) {
     action += toolbarData->getId();
     action += "')";
 
-    return xoj::util::GObjectSPtr<GMenuItem>(g_menu_item_new(toolbarData->getName().c_str(), action.c_str()),
-                                             xoj::util::adopt);
+    const std::string label = xoj::menu::escapeMnemonic(toolbarData->getName());
+    return xoj::util::GObjectSPtr<GMenuItem>(g_menu_item_new(label.c_str(), action.c_str()), xoj::util::adopt);
 }
 
 void toolbarSelectionMenuChangeStateCallback(GSimpleAction* ga, GVariant* parameter, MainWindow* window) {

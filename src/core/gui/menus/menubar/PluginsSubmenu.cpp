@@ -1,5 +1,6 @@
 #include "PluginsSubmenu.h"
 
+#include "gui/menus/MenuIndex.h"
 #include "plugin/PluginController.h"
 #include "util/Assert.h"
 #include "util/i18n.h"
@@ -17,7 +18,8 @@ PluginsSubmenu::PluginsSubmenu(PluginController* pluginController, GtkApplicatio
     g_menu_append_section(submenu.get(), nullptr, G_MENU_MODEL(firstSection.get()));
 
     for (auto& [pluginName, section]: pluginController->createMenuSections(win)) {
-        xoj::util::GObjectSPtr<GMenuItem> pluginSubmenuItem(g_menu_item_new_submenu(pluginName.c_str(), section),
+        const std::string label = xoj::menu::escapeMnemonic(pluginName);
+        xoj::util::GObjectSPtr<GMenuItem> pluginSubmenuItem(g_menu_item_new_submenu(label.c_str(), section),
                                                             xoj::util::adopt);
         g_menu_append_item(submenu.get(), pluginSubmenuItem.get());
     }

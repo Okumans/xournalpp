@@ -3211,11 +3211,18 @@ void Control::clipboardPasteText(string text) {
 }
 
 void Control::clipboardPasteImage(GdkPixbuf* img) {
-    auto image = std::make_unique<Image>();
     xoj::util::GObjectSPtr<GdkPixbuf> pixbuf(gdk_pixbuf_apply_embedded_orientation(img), xoj::util::adopt);
 
-    image->setImage(pixbuf.get());
-    this->pasteImage(std::move(image));
+    gchar* png = nullptr;
+    gsize size = 0;
+    xoj::util::GErrorGuard error{};
+    if (!gdk_pixbuf_save_to_buffer(pixbuf.get(), &png, &size, "png", xoj::util::out_ptr(error), nullptr)) {
+        XojMsgBox::showErrorToUser(this->getGtkWindow(), error->message);
+        return;
+    }
+    std::string data(png, size);
+    g_free(png);
+    clipboardPasteImageData(std::move(data));
 }
 
 void Control::clipboardPasteImageData(std::string data) {

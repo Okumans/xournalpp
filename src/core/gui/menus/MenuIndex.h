@@ -33,6 +33,9 @@ struct MenuCommand {
     size_t order = 0;                ///< Position in menu order
 };
 
+/// A user's text as part of a menu label: menus read "_" as the mark of a mnemonic
+std::string escapeMnemonic(std::string text);
+
 /// Walk the menu model (sections and submenus) and return every item that names an action. A command that is in several
 /// menus under the same label is returned once, at the place that has its search words.
 std::vector<MenuCommand> collectMenuCommands(GMenuModel* model);

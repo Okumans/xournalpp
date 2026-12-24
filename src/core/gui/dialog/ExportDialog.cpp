@@ -222,12 +222,12 @@ void ExportDialog::selectQualityCriterion(GObject* dropDown, GParamSpec*, Export
     }
     switch (activeCriterion) {
         case EXPORT_QUALITY_DPI:
-            adw_action_row_set_subtitle(ADW_ACTION_ROW(quality), "dpi");
+            adw_action_row_set_subtitle(ADW_ACTION_ROW(quality), _("dpi"));
             adw_spin_row_set_adjustment(quality, GTK_ADJUSTMENT(self->builder.getObject("adjustmentDpi")));
             break;
         case EXPORT_QUALITY_WIDTH:
         case EXPORT_QUALITY_HEIGHT:
-            adw_action_row_set_subtitle(ADW_ACTION_ROW(quality), "px");
+            adw_action_row_set_subtitle(ADW_ACTION_ROW(quality), _("px"));
             adw_spin_row_set_adjustment(quality, GTK_ADJUSTMENT(self->builder.getObject("adjustmentHeightWidth")));
             break;
         default:

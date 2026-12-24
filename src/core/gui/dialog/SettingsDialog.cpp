@@ -671,11 +671,15 @@ void SettingsDialog::load() {
 
     if (auto dpi = settings->getDisplayDpi(); dpi == -1) {
         loadCheckbox("zoomCallibAutomaticCb", true);
-        g_signal_connect(zoomCallibSlider, "realize", G_CALLBACK(+[](GtkWidget* slider, gpointer) {
+        g_signal_connect(zoomCallibSlider, "realize", G_CALLBACK(+[](GtkWidget* slider, gpointer d) {
+                             // Showing the display's resolution is not an edit: it is not what gets saved
+                             auto* self = static_cast<SettingsDialog*>(d);
+                             const bool changed = self->changed;
                              auto dpi = xoj::util::gtk::getWidgetDPI(slider);
                              gtk_range_set_value(GTK_RANGE(slider), dpi.value_or(Util::DPI_NORMALIZATION_FACTOR));
+                             self->changed = changed;
                          }),
-                         nullptr);
+                         this);
         this->setDpi(72);
     } else {
         loadCheckbox("zoomCallibAutomaticCb", false);
@@ -844,7 +848,7 @@ void SettingsDialog::load() {
         {
             auto* ddInput = ADW_COMBO_ROW(builder.get("cbAudioInputDevice"));
             xoj::util::GObjectSPtr<GtkStringList> inputModel(gtk_string_list_new(nullptr), xoj::util::adopt);
-            gtk_string_list_append(inputModel.get(), "System default");
+            gtk_string_list_append(inputModel.get(), _("System default"));
             guint selectedInput = 0;
             for (size_t i = 0; i < this->audioInputDevices.size(); i++) {
                 gtk_string_list_append(inputModel.get(), this->audioInputDevices[i].getDeviceName().c_str());
@@ -860,7 +864,7 @@ void SettingsDialog::load() {
         {
             auto* ddOutput = ADW_COMBO_ROW(builder.get("cbAudioOutputDevice"));
             xoj::util::GObjectSPtr<GtkStringList> outputModel(gtk_string_list_new(nullptr), xoj::util::adopt);
-            gtk_string_list_append(outputModel.get(), "System default");
+            gtk_string_list_append(outputModel.get(), _("System default"));
             guint selectedOutput = 0;
             for (size_t i = 0; i < this->audioOutputDevices.size(); i++) {
                 gtk_string_list_append(outputModel.get(), this->audioOutputDevices[i].getDeviceName().c_str());
