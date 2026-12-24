@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include <string>   // for string, basic_string
+#include <string>       // for string, basic_string
+#include <string_view>  // for string_view
 #include <utility>  // for pair
 #include <vector>   // for vector
 
@@ -20,6 +21,10 @@ typedef std::pair<char, std::string> replace_pair;
 namespace StringUtils {
 
 std::string toLowerCase(const std::string& input);
+/// Whether XML can hold the string: valid UTF-8 without the characters XML 1.0 forbids
+bool isXmlSafe(std::string_view s);
+/// The string with what XML cannot hold replaced, for text which is better written inexactly than not at all
+std::string toXmlSafe(std::string_view s);
 void replaceAllChars(std::string& input, const std::vector<replace_pair>& replaces);
 std::vector<std::string> split(const std::string& input, char delimiter);
 bool startsWith(std::string_view str, std::string_view start);
