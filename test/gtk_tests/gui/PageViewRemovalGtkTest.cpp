@@ -318,6 +318,11 @@ protected:
         switch (GetParam().removal) {
             case Removal::UndoInsert:
                 UndoRedoController::undo(control.get());  // Ctrl+Z
+                if (GetParam().gesture == Gesture::VerticalSpace) {
+                    // The space made so far was a step of its own, which that took back
+                    ASSERT_EQ(control->getDocument()->getPageCount(), 2U);
+                    UndoRedoController::undo(control.get());
+                }
                 ASSERT_EQ(control->getDocument()->getPageCount(), 1U);
                 break;
             case Removal::DeletePage:

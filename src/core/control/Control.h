@@ -331,6 +331,8 @@ public:
 
     /// Like clearSelection(keepFocus), and ends the text editing
     void clearSelectionEndText(bool keepFocus = false);
+    /// XournalView::endGesturesHoldingElements()
+    void endGesturesHoldingElements();
 
     void selectAllOnPage();
 

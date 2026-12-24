@@ -277,7 +277,7 @@ EditSelection::EditSelection(Control* ctrl, const PageRef& page, Layer* layer, X
 
 EditSelection::~EditSelection() {
     this->follower.reset();
-    this->cancelHandleDrag();  // before the elements go back to the layer
+    this->cancelDrag();  // before the elements go back to the layer
     this->edgePanHandler.cancel();
     finalizeSelection();
 }
@@ -588,6 +588,7 @@ void EditSelection::mouseUp(xoj::interaction::DragModifiers mods) {
     this->contents->updateContent(this->getRect(), this->snappedBounds, this->rotation, layer, page, this->undo,
                                   this->mouseDownType);
 
+    this->dragStart.reset();
     this->mouseDownType = CURSOR_SELECTION_NONE;
     this->pressedHandle.reset();
     this->follower.reset();
@@ -607,10 +608,14 @@ void EditSelection::mouseDown(CursorSelectionType type, double x, double y) {
     double zoom = this->view->getXournal()->getZoom();
 
     // None can be live (a release or a cancel ends the previous gesture), but never drop one unreverted
-    this->cancelHandleDrag();
+    this->cancelDrag();
 
     this->mouseDownType = type;
     this->view->getXournal()->getCursor()->setMouseSelectionType(type);
+    if (type != CURSOR_SELECTION_NONE && type != CURSOR_SELECTION_HANDLE) {
+        this->dragStart =
+                DragStart{this->view, this->x, this->y, this->width, this->height, this->rotation, this->snappedBounds};
+    }
 
     // A press on an element handle starts its drag
     this->pressedHandle.reset();
@@ -1036,19 +1041,40 @@ auto EditSelection::getPressedHandle() const -> const std::optional<xoj::interac
 
 bool EditSelection::hasHandleDrag() const { return this->handleDrag != nullptr; }
 
-bool EditSelection::cancelHandleDrag() {
-    this->follower.reset();
-    if (!this->handleDrag) {
+bool EditSelection::cancelDrag() {
+    if (!this->handleDrag && !this->dragStart) {
+        this->follower.reset();
         return false;
     }
-    const auto drag = std::move(this->handleDrag);
-    const Range repaint = drag->cancel();
+    Range repaint;
+    if (this->handleDrag) {
+        const auto drag = std::move(this->handleDrag);
+        repaint = drag->cancel();
+    } else {
+        // A move, resize or rotation: the frame goes back to where it was pressed, on the page it was pressed on
+        this->restoreBindingFollower();
+        this->setEdgePan(false);
+        this->view = this->dragStart->view;
+        this->x = this->dragStart->x;
+        this->y = this->dragStart->y;
+        this->width = this->dragStart->width;
+        this->height = this->dragStart->height;
+        this->rotation = this->dragStart->rotation;
+        this->snappedBounds = this->dragStart->snappedBounds;
+        this->view->getXournal()->syncMediaAnimations();
+    }
+    this->follower.reset();
+    this->dragStart.reset();
     this->mouseDownType = CURSOR_SELECTION_NONE;
     this->pressedHandle.reset();
-    this->refreshFrame();
+    if (repaint.isValid()) {
+        this->refreshFrame();
+    }
     this->updateMatrix();
     this->view->getXournal()->getCursor()->setMouseSelectionType(CURSOR_SELECTION_NONE);
-    this->view->rerenderRange(repaint);
+    if (repaint.isValid()) {
+        this->view->rerenderRange(repaint);
+    }
     this->view->getXournal()->repaintSelection();
     return true;
 }
@@ -1169,7 +1195,7 @@ bool EditSelection::removeHandleAt(double x, double y) {
         return false;
     }
     const ElementHandle target = frameHandles[*index];
-    this->cancelHandleDrag();
+    this->cancelDrag();
     const auto rawHandles = interactionFor(*e).handles(*e);
     const auto it = std::find_if(rawHandles.begin(), rawHandles.end(), [&](const ElementHandle& h) {
         return h.role == target.role && h.index == target.index;
@@ -1196,7 +1222,7 @@ bool EditSelection::removeHoveredHandle() {
         return false;
     }
     const ElementHandle target = frameHandles[*this->hoveredElementHandle];
-    this->cancelHandleDrag();
+    this->cancelDrag();
     const auto rawHandles = interactionFor(*e).handles(*e);
     const auto it = std::find_if(rawHandles.begin(), rawHandles.end(), [&](const ElementHandle& h) {
         return h.role == target.role && h.index == target.index;

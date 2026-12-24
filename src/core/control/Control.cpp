@@ -678,7 +678,15 @@ void Control::selectAlpha(OpacityFeature feature) {
     dlg.show(getGtkWindow());
 }
 
+void Control::endGesturesHoldingElements() {
+    if (win) {
+        win->getXournal()->endGesturesHoldingElements();
+    }
+}
+
 void Control::clearSelectionEndText(bool keepFocus) {
+    // The commands which edit the document call this first
+    endGesturesHoldingElements();
     clearSelection(keepFocus);
     if (win) {
         win->getXournal()->endTextAllPages();

@@ -124,6 +124,9 @@ auto StrokeHandler::onMotionNotifyEvent(const PositionInputData& pos, double zoo
     }
 
     this->straightLineConstraint->lastPointerPosition = pointerPosition;
+    // The stabilizer works in the pixels of the press (it keeps earlier events): the zoom may have changed since
+    strokePosition.x *= this->pressZoom / zoom;
+    strokePosition.y *= this->pressZoom / zoom;
     stabilizer->processEvent(strokePosition);
     return true;
 }
@@ -416,6 +419,7 @@ void StrokeHandler::onButtonPressEvent(const PositionInputData& pos, double zoom
     const double width = this->hasPressure ? pos.pressure * stroke->getWidth() : Point::NO_PRESSURE;
     stroke->addPoint(Point(strokePosition.x / zoom, strokePosition.y / zoom, width));
 
+    this->pressZoom = zoom;
     stabilizer->initialize(this, zoom, strokePosition);
 }
 

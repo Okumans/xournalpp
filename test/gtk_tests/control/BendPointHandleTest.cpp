@@ -200,7 +200,7 @@ TEST_F(BendPointHandle, MidpointClickAndCancelRestore) {
     sel->mouseDown(CURSOR_SELECTION_HANDLE, mid.x * zoom, mid.y * zoom);
     sel->mouseMove(200.0 * zoom, 120.0 * zoom, false, false);
     EXPECT_EQ(arrow->getPoints().size(), 3U);
-    EXPECT_TRUE(sel->cancelHandleDrag());
+    EXPECT_TRUE(sel->cancelDrag());
     EXPECT_EQ(arrow->getPoints().size(), 2U);
     EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
 }

@@ -129,6 +129,8 @@ public:
     void endSpline();
 
     void cancelActiveToolInput();
+    /// Whether the running gesture holds elements of the document (InputHandler::holdsElements)
+    bool gestureHoldsElements() const;
     /// The view is about to be destroyed: takes back what a running gesture did outside of it. What the gesture holds
     /// inside the view dies with it.
     void abandonGesture();
@@ -310,6 +312,8 @@ private:
     void settleGesture();
 
     void deleteView(xoj::view::OverlayView* v);
+    /// Forgets a rectangle or lasso which is being drawn
+    void dropSelector();
 
 private:
     PageRef page;

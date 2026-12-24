@@ -436,8 +436,8 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             return true;
         }
         if (auto* selection = getSelection(); selection) {
-            if (selection->cancelHandleDrag()) {
-                return true;  // Escape ends the drag of an end; the selection stays
+            if (selection->cancelDrag()) {
+                return true;  // Escape ends the drag; the selection stays
             }
             clearSelection();
             return true;
@@ -836,13 +836,20 @@ void XournalView::endSplineAllPages() const {
 
 void XournalView::cancelActiveToolInput() const {
     if (auto* selection = getSelection()) {
-        selection->cancelHandleDrag();  // a tool change ends the gesture of a handle too
+        selection->cancelDrag();  // a tool change ends a drag of the selection too
     }
     if (this->widget && GTK_XOURNAL(this->widget.get())->input) {
         GTK_XOURNAL(this->widget.get())->input->cancelActiveToolInput();
     }
     for (auto& v: this->viewPages) {
         v->cancelActiveToolInput();
+    }
+}
+
+void XournalView::endGesturesHoldingElements() const {
+    if (std::any_of(this->viewPages.begin(), this->viewPages.end(),
+                    [](const auto& v) { return v->gestureHoldsElements(); })) {
+        cancelActiveToolInput();
     }
 }
 
@@ -1117,7 +1124,7 @@ void XournalView::deleteSelection(EditSelection* sel) {
         if (sel->removeHoveredHandle()) {
             return;
         }
-        sel->cancelHandleDrag();  // the deletion is of the element as it was before the drag
+        sel->cancelDrag();  // the deletion is of the element as it was before the drag
         auto undo = std::make_unique<DeleteUndoAction>(sel->getSourcePage(), false);
         sel->fillUndoItem(undo.get());
         control->getUndoRedoHandler()->addUndoAction(std::move(undo));

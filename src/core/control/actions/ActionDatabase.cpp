@@ -97,8 +97,12 @@ class ActionDatabase::Populator {
 
     template <Action a>
     static inline void finishSetup(ActionDatabase* db, const char* signal) {
-        db->signalIds[a] = g_signal_connect(G_OBJECT(db->gActions[a].get()), signal,
-                                            G_CALLBACK(ActionProperties<a>::callback), db->control);
+        // Connected first, so it runs before the action's callback: no command edits the document while the eraser or
+        // the vertical space tool hold elements of it
+        auto endGestures = +[](GSimpleAction*, GVariant*, Control* ctrl) { ctrl->endGesturesHoldingElements(); };
+        g_signal_connect(G_OBJECT(db->gActions[a].get()), signal, G_CALLBACK(endGestures), db->control);
+        g_signal_connect(G_OBJECT(db->gActions[a].get()), signal, G_CALLBACK(ActionProperties<a>::callback),
+                         db->control);
         ActionNamespace<a>::addToActionMap(db);
         // g_action_map_add_action(G_ACTION_MAP(db->win), G_ACTION(db->gActions[a].get()));
         Accelerators<a>::setup(db->control);
@@ -191,13 +195,12 @@ ActionDatabase::ActionDatabase(Control* control):
 }
 
 ActionDatabase::~ActionDatabase() {
-    auto sig = signalIds.begin();
     for (auto& a: gActions) {
         /**
          * The GAction's might still be referenced elsewhere (e.g. by the GtkApplicationWindow), so we need to
          * disconnect the signals in case a callback is called and the Control instance has been destroyed
          */
-        g_signal_handler_disconnect(a.get(), *sig++);
+        g_signal_handlers_disconnect_by_data(a.get(), control);
     }
 }
 
