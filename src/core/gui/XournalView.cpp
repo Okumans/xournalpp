@@ -108,6 +108,9 @@ XournalView::XournalView(GtkScrolledWindow* parent, Control* control, ScrollHand
 }
 
 XournalView::~XournalView() {
+    // While the page views are alive: what a gesture or the selection has taken out of the document goes back
+    endGesturesHoldingElements();
+    releaseSelection();
     if (this->mediaAnimationController) {
         this->mediaAnimationController->shutdown();
     }
@@ -1098,6 +1101,15 @@ void XournalView::clearSelection() {
             toolbox->hide();
         }
     }
+    releaseSelection();
+
+    getCursor()->setMouseSelectionType(CURSOR_SELECTION_NONE);
+    control->getToolHandler()->setSelectionEditTools(false, false, false, false);
+    notifyShapeStyleChanged(control);
+    this->syncMediaAnimations();
+}
+
+void XournalView::releaseSelection() {
     EditSelection* sel = GTK_XOURNAL(widget.get())->selection;
     if (sel) {
         const Range oldBounds = sel->getPaintBoundsInView();
@@ -1107,12 +1119,7 @@ void XournalView::clearSelection() {
     GTK_XOURNAL(widget.get())->selection = nullptr;
     delete sel;
 
-    control->setClipboardHandlerSelection(getSelection());
-
-    getCursor()->setMouseSelectionType(CURSOR_SELECTION_NONE);
-    control->getToolHandler()->setSelectionEditTools(false, false, false, false);
-    notifyShapeStyleChanged(control);
-    this->syncMediaAnimations();
+    control->setClipboardHandlerSelection(nullptr);
 }
 
 void XournalView::deleteSelection(EditSelection* sel) {

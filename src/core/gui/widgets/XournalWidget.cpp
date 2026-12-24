@@ -1025,6 +1025,11 @@ static void gtk_xournal_dispose(GObject* object) {
     g_return_if_fail(GTK_IS_XOURNAL(object));
     GtkXournal* xournal = GTK_XOURNAL(object);
 
+    // The selection belongs to the view, and ends with it (~XournalView). Here the canvas goes first.
+    if (xournal->view) {
+        xournal->view->releaseSelection();
+    }
+
     while (GtkWidget* child = gtk_widget_get_first_child(GTK_WIDGET(xournal))) {
         gtk_widget_unparent(child);
     }
@@ -1037,9 +1042,6 @@ static void gtk_xournal_dispose(GObject* object) {
         g_object_unref(xournal->hadjustment);
         xournal->hadjustment = nullptr;
     }
-
-    delete xournal->selection;
-    xournal->selection = nullptr;
 
     delete xournal->layout;
     xournal->layout = nullptr;

@@ -78,6 +78,14 @@ public:
 
     void clearSelection();
 
+    /**
+     * Ends the selection, if any: its elements go back into their layer. Unlike clearSelection() it updates no tools,
+     * bars or cursor, so it also works while the window is being taken down.
+     * The selection points to page views, so it must end before any of them is destroyed (see retirePageView) and
+     * before this view is.
+     */
+    void releaseSelection();
+
     void layerChanged(size_t page);
 
     void requestFocus();
