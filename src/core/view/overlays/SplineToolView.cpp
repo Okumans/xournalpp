@@ -99,6 +99,23 @@ void SplineToolView::drawWithoutDrawingAids(cairo_t* cr) const {
     this->drawSpline(cr, data.value());
 }
 
+Range SplineToolView::getDrawnRange() const {
+    Range rg;
+    if (auto data = this->splineHandler->getData()) {
+        // A Bezier curve stays in the hull of its end and control points
+        for (size_t i = 0; i < data->knots.size(); i++) {
+            const Point& knot = data->knots[i];
+            const Point& tangent = data->tangents[i];
+            rg.addPoint(knot.x - tangent.x, knot.y - tangent.y);
+            rg.addPoint(knot.x + tangent.x, knot.y + tangent.y);
+        }
+    }
+    if (rg.isValid()) {
+        rg.addPadding(0.5 * this->strokeWidth + 2.0 / std::max(0.1, this->parent->getZoom()));
+    }
+    return rg;
+}
+
 void SplineToolView::drawSpline(cairo_t* cr, const SplineHandlerData& data) const {
     if (data.knots.size() > 1) {
         cairo_t* effCr = this->prepareContext(cr);

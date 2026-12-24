@@ -1569,7 +1569,8 @@ void XojPageView::drawAndDeleteToolView(xoj::view::ToolView* v, const Range& rg)
             if (auto cr = buffer.get(); cr && this->buffer.getZoom() == xournal->getZoom() &&
                                         this->buffer.getDpiScale() == static_cast<double>(this->getDpiScaleFactor())) {
                 v->drawWithoutDrawingAids(cr);
-                this->markBufferFullDirtyLocked();
+                // Only the tiles under what the view painted are copied into textures again
+                this->markBufferRangeDirtyLocked(v->getDrawnRange());
                 updatedBufferGen = this->bufferGeneration;
                 drewOnBuffer = true;
             } else {

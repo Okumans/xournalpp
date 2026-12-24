@@ -36,6 +36,17 @@ void ShapePreviewView::drawWithoutDrawingAids(cairo_t* cr) const {
     }
 }
 
+Range ShapePreviewView::getDrawnRange() const {
+    const Shape* shape = this->toolHandler->getPreview();
+    if (shape == nullptr) {
+        return {};
+    }
+    // The bounding box of a shape includes its line width, arrow heads and label
+    Range rg(shape->getBoundingBox());
+    rg.addPadding(2.0 / std::max(0.1, this->parent->getZoom()));
+    return rg;
+}
+
 bool ShapePreviewView::isViewOf(const OverlayBase* overlay) const { return overlay == this->toolHandler; }
 
 void ShapePreviewView::on(FlagDirtyRegionRequest, const Range& rg) { this->parent->flagDirtyRegion(rg); }

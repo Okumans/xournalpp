@@ -58,6 +58,16 @@ void VerticalToolView::drawWithoutDrawingAids(cairo_t* cr) const {
     mask.paintTo(cr);
 }
 
+Range VerticalToolView::getDrawnRange() const {
+    if (!mask.isInitialized()) {
+        return {};
+    }
+    Range rg = mask.getExtent();
+    rg.translate(0, toolHandler->getEndY() - toolHandler->getStartY());
+    rg.addPadding(2.0 / std::max(0.1, this->parent->getZoom()));
+    return rg;
+}
+
 bool VerticalToolView::isViewOf(const OverlayBase* overlay) const { return overlay == this->toolHandler; }
 
 void VerticalToolView::on(VerticalToolView::SetVerticalShiftRequest, double shift) {

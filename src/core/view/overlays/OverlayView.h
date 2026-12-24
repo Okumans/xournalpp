@@ -48,5 +48,11 @@ public:
      * @brief Draws without putative drawing aids (e.g. spline knots and tangents, text frame)
      */
     virtual void drawWithoutDrawingAids(cairo_t* cr) const { this->draw(cr); }
+
+    /**
+     * @brief The part of the page drawWithoutDrawingAids() has painted, in page coordinates, asked right after it.
+     * It includes line widths, caps and antialiasing. An invalid Range means "not known": any part of the page.
+     */
+    [[nodiscard]] virtual Range getDrawnRange() const { return {}; }
 };
 };  // namespace xoj::view

@@ -32,6 +32,15 @@ StrokeToolView::~StrokeToolView() noexcept { this->unregisterFromPool(); }
 
 bool StrokeToolView::isViewOf(const OverlayBase* overlay) const { return overlay == this->strokeHandler; }
 
+Range StrokeToolView::getDrawnRange() const {
+    // Everything draw() paints goes through blitMaskClipped(), which clips to this (and so does the filling)
+    Range rg = this->strokeBounds;
+    if (rg.isValid()) {
+        rg.addPadding(2.0 / std::max(0.1, this->parent->getZoom()));
+    }
+    return rg;
+}
+
 void StrokeToolView::draw(cairo_t* cr) const {
     std::vector<Point> pts = this->flushBuffer();
     if (pts.empty()) {
