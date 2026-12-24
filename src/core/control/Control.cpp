@@ -66,10 +66,10 @@
 #include "gui/XournalppCursor.h"                        // for Xour...
 #include "gui/dialog/AboutDialog.h"                     // for Abou...
 #include "gui/dialog/ExportDialog.h"                    // for ExportDialog
-#include "gui/dialog/FormatDialog.h"                    // for Form...
 #include "gui/dialog/GotoDialog.h"                      // for Goto...
 #include "gui/dialog/ImportPdfPagesDialog.h"            // for ImportPdfPagesDialog
 #include "gui/dialog/PageTemplateDialog.h"              // for Page...
+#include "gui/dialog/PageTransformDialog.h"             // for PageTransformDialog
 #include "gui/dialog/SelectBackgroundColorDialog.h"     // for Sele...
 #include "gui/dialog/SelectOpacityDialog.h"             // for Opac...
 #include "gui/dialog/SettingsDialog.h"                  // for Sett...
@@ -96,6 +96,7 @@
 #include "model/Layer.h"                                // for Layer
 #include "model/LineStyle.h"                            // for Line...
 #include "model/Link.h"                                 // for Link
+#include "model/PageTransform.h"                        // for PageChange
 #include "model/PageType.h"                             // for Page...
 #include "model/Setsquare.h"                            // for Sets...
 #include "model/Shape.h"                                // for Shape
@@ -118,8 +119,8 @@
 #include "undo/MovePagesUndoAction.h"                   // for MovePagesUndoAction
 #include "undo/MoveSelectionToLayerUndoAction.h"        // for Move...
 #include "undo/PageBackgroundColorUndoAction.h"         // for PageBackgroundColorUndoAction
-#include "undo/PageSizeChangeUndoAction.h"              // for PageSizeChangeUndoAction
-#include "undo/RotatePagesUndoAction.h"                 // for RotatePagesUndoAction
+#include "undo/PdfEditUndoAction.h"                     // for PdfEditUndoAction
+#include "undo/TransformPagesUndoAction.h"              // for TransformPagesUndoAction
 #include "undo/UndoAction.h"                            // for Undo...
 #include "util/Assert.h"                                // for xoj_assert
 #include "util/Color.h"                                 // for oper...
@@ -1070,6 +1071,12 @@ void Control::movePageTowardsEnd() {
 }
 
 void Control::rotatePages(const std::vector<size_t>& pageNumbers, int degreesCW) {
+    xoj::PageChange change;
+    change.degreesCW = degreesCW;
+    transformPages(pageNumbers, change);
+}
+
+void Control::transformPages(const std::vector<size_t>& pageNumbers, const xoj::PageChange& change) {
     std::vector<PageRef> pages;
     {
         auto lock = std::unique_lock(*this->doc);
@@ -1080,11 +1087,11 @@ void Control::rotatePages(const std::vector<size_t>& pageNumbers, int degreesCW)
             }
         }
     }
-    if (pages.empty()) {
+
+    auto action = std::make_unique<TransformPagesUndoAction>(pages, change);
+    if (action->empty()) {
         return;
     }
-
-    auto action = std::make_unique<RotatePagesUndoAction>(std::move(pages), degreesCW);
     if (!action->redo(this)) {
         XojMsgBox::showErrorToUser(this->getGtkWindow(), action->getErrorMessage());
         return;
@@ -1135,10 +1142,12 @@ auto Control::insertPdfPages(const fs::path& file, const std::vector<size_t>& pd
         if (!edited) {
             return edited.errorMessage;
         }
-        // The inserted file is not the document's PDF file: without one before, there is none now
-        if (!this->doc->replacePdfBytes(edited.bytes, hasPdf ? this->doc->getPdfFilepath() : fs::path{}, true)) {
-            return this->doc->getLastErrorMsg();
+        std::string error;
+        auto record = PdfEditRecord::perform(*this->doc, edited.bytes, error);
+        if (!record) {
+            return error;
         }
+        group->addAction(std::make_unique<PdfEditUndoAction>(std::move(*record), _("Page inserted")));
 
         position = std::min(position, this->doc->getPageCount());
         for (size_t i = 0; i < edited.pages.size(); ++i) {
@@ -1290,8 +1299,6 @@ void Control::updateBackgroundSizeButton() {
 
     PageType bg = p->getBackgroundType();
     this->actionDB->enableAction(Action::PAPER_BACKGROUND_COLOR, !bg.isSpecial());
-    // PDF page size is defined, you cannot change it
-    this->actionDB->enableAction(Action::PAPER_FORMAT, !bg.isPdfPage());
 }
 
 void Control::paperTemplate() {
@@ -1301,27 +1308,15 @@ void Control::paperTemplate() {
 }
 
 void Control::paperFormat() {
-    auto const& page = getCurrentPage();
-    if (!page || page->getBackgroundType().isPdfPage()) {
+    const size_t current = getCurrentPageNo();
+    if (current == npos || current >= this->doc->getPageCount()) {
         return;
     }
     clearSelectionEndText();
 
-    auto popup = xoj::popup::PopupWindowWrapper<xoj::popup::FormatDialog>(
-            this->gladeSearchPath, settings, page->getWidth(), page->getHeight(),
-            [ctrl = this, page](double width, double height) {
-                ctrl->doc->lock();
-                double oldW = page->getWidth();
-                double oldH = page->getHeight();
-                Document::setPageSize(page, width, height);
-                size_t pageNo = ctrl->doc->indexOf(page);
-                size_t pageCount = ctrl->doc->getPageCount();
-                ctrl->doc->unlock();
-                ctrl->undoRedo->addUndoAction(std::make_unique<PageSizeChangeUndoAction>(page, oldW, oldH));
-                if (pageNo != npos && pageNo < pageCount) {
-                    ctrl->firePageSizeChanged(pageNo);
-                }
-            });
+    auto popup = xoj::popup::PopupWindowWrapper<xoj::popup::PageTransformDialog>(
+            this->gladeSearchPath, this->settings, this->doc, current, getSelectedPageIndices(),
+            [this](const std::vector<size_t>& pages, const xoj::PageChange& change) { transformPages(pages, change); });
     popup.show(GTK_WINDOW(this->win->getWindow()));
 }
 

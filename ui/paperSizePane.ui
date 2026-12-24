@@ -1,0 +1,98 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!-- The rows about the size of the paper, see gui/widgets/PaperSizePane.h -->
+<interface>
+  <requires lib="gtk" version="4.10" />
+  <requires lib="libadwaita" version="1.4" />
+  <object class="AdwPreferencesGroup" id="paperGroup">
+    <child>
+      <object class="AdwComboRow" id="cbTemplate">
+        <property name="title" translatable="1">Paper size</property>
+        <property name="use-subtitle">0</property>
+      </object>
+    </child>
+    <child>
+      <object class="AdwActionRow" id="rowOrientation">
+        <property name="title" translatable="1">Orientation</property>
+        <child type="suffix">
+          <object class="GtkBox">
+            <property name="valign">center</property>
+            <style>
+              <class name="linked" />
+            </style>
+            <child>
+              <object class="GtkToggleButton" id="btPortrait">
+                <property name="icon-name">xopp-orientation-portrait</property>
+                <property name="tooltip-text" translatable="1">Portrait</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkToggleButton" id="btLandscape">
+                <property name="icon-name">xopp-orientation-landscape</property>
+                <property name="tooltip-text" translatable="1">Landscape</property>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+  </object>
+  <object class="AdwPreferencesGroup" id="sizeGroup">
+    <property name="title" translatable="1">Size</property>
+    <property name="header-suffix">
+      <object class="GtkButton" id="btReset">
+        <property name="label" translatable="1">Reset</property>
+        <property name="valign">center</property>
+        <property name="tooltip-text" translatable="1">Restore the size this dialog opened with</property>
+        <style>
+          <class name="flat" />
+        </style>
+      </object>
+    </property>
+    <child>
+      <object class="AdwSpinRow" id="spinWidth">
+        <property name="title" translatable="1">Width</property>
+        <property name="digits">2</property>
+        <property name="adjustment">
+          <object class="GtkAdjustment">
+            <property name="upper">10000</property>
+            <property name="step-increment">1</property>
+            <property name="page-increment">10</property>
+          </object>
+        </property>
+      </object>
+    </child>
+    <child>
+      <object class="AdwSpinRow" id="spinHeight">
+        <property name="title" translatable="1">Height</property>
+        <property name="digits">2</property>
+        <property name="adjustment">
+          <object class="GtkAdjustment">
+            <property name="upper">10000</property>
+            <property name="step-increment">1</property>
+            <property name="page-increment">10</property>
+          </object>
+        </property>
+      </object>
+    </child>
+    <child>
+      <object class="AdwComboRow" id="cbRatio">
+        <property name="title" translatable="1">Aspect ratio</property>
+        <child type="suffix">
+          <object class="GtkToggleButton" id="btLockRatio">
+            <property name="icon-name">changes-prevent-symbolic</property>
+            <property name="valign">center</property>
+            <property name="tooltip-text" translatable="1">Keep the ratio of width and height</property>
+            <style>
+              <class name="flat" />
+            </style>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="AdwComboRow" id="cbUnit">
+        <property name="title" translatable="1">Unit</property>
+      </object>
+    </child>
+  </object>
+</interface>

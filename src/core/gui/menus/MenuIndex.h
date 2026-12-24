@@ -29,10 +29,12 @@ struct MenuCommand {
     std::string action;              ///< Prefixed action name, e.g. "win.export-as-pdf"
     xoj::util::GVariantSPtr target;  ///< Optional action target
     std::string detailedAction;      ///< g_action_print_detailed_name(action, target)
+    std::string searchWords;         ///< Words people look for that the label does not have (attribute "search-words")
     size_t order = 0;                ///< Position in menu order
 };
 
-/// Walk the menu model (sections and submenus) and return every item that names an action.
+/// Walk the menu model (sections and submenus) and return every item that names an action. A command that is in several
+/// menus under the same label is returned once, at the place that has its search words.
 std::vector<MenuCommand> collectMenuCommands(GMenuModel* model);
 
 /// Accelerator keys of a detailed action as separate key caps, e.g. {"Ctrl", "Shift", "P"}. Empty when unbound.

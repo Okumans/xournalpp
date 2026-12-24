@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <unordered_map>
+#include <utility>
 
 #include <glib.h>
 
@@ -63,7 +65,11 @@ void walk(GMenuModel* model, const std::string& path, std::vector<MenuCommand>& 
         gchar* detailed = g_action_print_detailed_name(cmd.action.c_str(), cmd.target.get());
         cmd.detailedAction = detailed;
         g_free(detailed);
-        cmd.order = out.size();
+        gchar* words = nullptr;
+        if (g_menu_model_get_item_attribute(model, i, "search-words", "s", &words)) {
+            cmd.searchWords = words;
+            g_free(words);
+        }
         if (!cmd.label.empty()) {
             out.emplace_back(std::move(cmd));
         }
@@ -100,6 +106,20 @@ std::vector<MenuCommand> collectMenuCommands(GMenuModel* model) {
     std::vector<MenuCommand> out;
     if (model) {
         walk(model, "", out);
+    }
+    std::vector<MenuCommand> unique;
+    std::unordered_map<std::string, size_t> known;  // Where a command is in the result
+    for (auto& cmd: out) {
+        const auto [it, isNew] = known.try_emplace(cmd.detailedAction + '\n' + cmd.label, unique.size());
+        if (isNew) {
+            unique.push_back(std::move(cmd));
+        } else if (unique[it->second].searchWords.empty() && !cmd.searchWords.empty()) {
+            unique[it->second] = std::move(cmd);
+        }
+    }
+    out = std::move(unique);
+    for (size_t i = 0; i < out.size(); ++i) {
+        out[i].order = i;
     }
     return out;
 }

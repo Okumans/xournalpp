@@ -5,7 +5,8 @@
 #include <cmath>      // for abs, sqrt, isfinite
 #include <cstdint>    // for uint32_t
 #include <limits>
-#include <memory>   // for numeric_limits
+#include <memory>    // for numeric_limits
+#include <optional>  // for optional
 #include <string>   // for string, to_string
 #include <utility>  // for move, swap
 
@@ -306,6 +307,48 @@ void Shape::scale(double x0, double y0, double fx, double fy, double rotation, b
     }
     style.width *= fz;
     invalidate();
+}
+
+void Shape::scaleWithPage(double factor) {
+    for (auto* p: {&frame.centre.x, &frame.centre.y, &frame.width, &frame.height, &style.width}) {
+        *p *= factor;
+    }
+    for (auto& p: points) {
+        p.x *= factor;
+        p.y *= factor;
+    }
+    style.lineStyle = style.lineStyle.scaled(factor);
+    if (label) {
+        auto runs = label->getStyleRuns();
+        for (auto& run: runs) {
+            run.font = Text::withSize(run.font, run.font.getSize() * factor);
+        }
+        label->setFont(Text::withSize(label->getFont(), label->getFontSize() * factor));
+        label->setStyleRuns(std::move(runs));
+        growToFitLabel();
+    }
+    invalidate();
+}
+
+auto Shape::rememberGeometry() -> GeometryRestorer {
+    struct LabelFonts {
+        XojFont font;
+        std::vector<Text::StyleRun> runs;
+    };
+    std::optional<LabelFonts> fonts;
+    if (label) {
+        fonts = LabelFonts{std::as_const(*label).getFont(), label->getStyleRuns()};
+    }
+    return [this, geometry = getGeometry(), width = style.width, lineStyle = style.lineStyle,
+            fonts = std::move(fonts)] {
+        style.width = width;
+        style.lineStyle = lineStyle;
+        if (label && fonts) {
+            label->setFont(fonts->font);
+            label->setStyleRuns(fonts->runs);
+        }
+        setGeometry(geometry);
+    };
 }
 
 double Shape::distanceTo(double x, double y) const {

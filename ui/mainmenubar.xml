@@ -491,6 +491,10 @@
       <attribute name="label" translatable="yes">Rotate 180°</attribute>
       <attribute name="action">win.rotate-page-180</attribute>
      </item>
+     <item>
+      <attribute name="label" translatable="yes">Resize and Rotate _Page…</attribute>
+      <attribute name="action">win.paper-format</attribute>
+     </item>
     </submenu>
     <item>
      <attribute name="label" translatable="yes">Configure Page Template</attribute>
@@ -550,8 +554,9 @@
    </section>
    <section>
     <item>
-     <attribute name="label" translatable="yes">Paper _Format</attribute>
+     <attribute name="label" translatable="yes">Resize and Rotate _Page…</attribute>
      <attribute name="action">win.paper-format</attribute>
+     <attribute name="search-words" translatable="yes">paper size format dimensions width height aspect ratio scale transform turn landscape portrait a4 letter</attribute>
     </item>
     <item>
      <attribute name="label" translatable="yes">Paper _Color</attribute>

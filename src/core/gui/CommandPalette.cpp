@@ -36,7 +36,7 @@ auto aliasesFor(const xoj::menu::MenuCommand& c) -> std::string {
     if (a == "win.open-file-at") {
         return "reopen recent open";  // the files themselves, not "Clear list" or "Dismiss"
     }
-    return {};
+    return c.searchWords;
 }
 
 auto tokenCount(const std::string& q) -> int {

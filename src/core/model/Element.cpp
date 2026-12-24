@@ -81,6 +81,8 @@ auto Element::getSnappedBounds() const -> const Rectangle<double>& {
     return this->snappedBounds;
 }
 
+void Element::scaleWithPage(double factor) { scale(0.0, 0.0, factor, factor, 0.0, false); }
+
 void Element::setColor(Color color) { this->color = color; }
 
 auto Element::getColor() const -> Color { return this->color; }

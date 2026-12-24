@@ -195,6 +195,8 @@ public:
     void move(double dx, double dy) override;
     void scale(double x0, double y0, double fx, double fy, double rotation, bool restoreLineWidth) override;
     void rotate(double x0, double y0, double th) override;
+    void scaleWithPage(double factor) override;
+    auto rememberGeometry() -> GeometryRestorer override;
 
     bool isInSelection(ShapeContainer* container) const override;
 

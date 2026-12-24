@@ -168,7 +168,7 @@ def paper_format(t: T) -> None:
     t.start()
     before, img = open_via_palette(t, "paper format")
     t.snap("format", img)
-    t.check(bool(dialog_shown(t, before)), "the Paper format dialog opens from the command palette")
+    t.check(bool(dialog_shown(t, before)), "the dialog Resize and Rotate Page opens from the command palette")
     t.key("space")                      # the paper size row has the focus: open its list
     t.settle(timeout=2, quiet=0.3)
     t.snap("format-list")
