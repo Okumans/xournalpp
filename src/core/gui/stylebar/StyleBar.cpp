@@ -39,9 +39,9 @@ constexpr const char* MIXED = "—";
 constexpr int FONT_FAMILY_MAX_CHARS = 14;
 
 /// In StyleGroup order (the display order). The size is deduced: a group added to the enum fails the assertion.
-constexpr const char* GROUP_NAMES[] = {"stroke",      "fill",      "eraserMode", "width",   "lineStyle",
-                                       "drawingMode", "corners",   "path",       "heads",   "font",
-                                       "textStyle",   "textColor", "textAlign",  "opacity", "order"};
+constexpr const char* GROUP_NAMES[] = {"stroke",    "fill",    "eraserMode", "width", "lineStyle", "drawingMode",
+                                       "corners",   "path",    "heads",      "font",  "textStyle", "textColor",
+                                       "textAlign", "opacity", "link",       "order"};
 static_assert(std::size(GROUP_NAMES) == STYLE_GROUP_COUNT, "GROUP_NAMES must name every StyleGroup, in order");
 /// The overflow masks hold one bit per group
 static_assert(STYLE_GROUP_COUNT <= 32, "the overflow and visibility masks are 32 bits");
@@ -79,6 +79,8 @@ const char* groupTitle(StyleGroup g) {
             return _("Align");
         case StyleGroup::Opacity:
             return _("Opacity");
+        case StyleGroup::Link:
+            return _("Link");
         case StyleGroup::Order:
             return _("Order");
     }
@@ -741,6 +743,9 @@ GtkWidget* StyleBar::buildGroup(StyleGroup group, Placement placement) {
             break;
         case StyleGroup::Opacity:
             w = buildOpacity();
+            break;
+        case StyleGroup::Link:
+            w = buildLink();
             break;
         case StyleGroup::Order:
             w = buildOrder();
@@ -1842,6 +1847,31 @@ GtkWidget* StyleBar::buildOpacity() {
         gtk_label_set_text(GTK_LABEL(opacity.valueLabel), text.c_str());
         slider->show(pct);
     });
+    return group;
+}
+
+GtkWidget* StyleBar::buildLink() {
+    GtkWidget* group = hbox(6);
+    // Not a toggle button: a click opens the editor of the link, and whether there is a link is up to that
+    GtkWidget* button = gtk_button_new_from_icon_name("xopp-tool-link");
+    gtk_widget_add_css_class(button, "style-bar-link");
+    gtk_widget_set_focus_on_click(button, false);
+    gtk_actionable_set_action_name(GTK_ACTIONABLE(button), "win.edit-link");
+    onClicked(button, [this]() { gtk_popover_popdown(morePopover); });
+    syncers.push_back([button](const StyleBarState& st) {
+        const bool linked = !st.link || *st.link;  // all of them, or some
+        if (linked) {
+            gtk_widget_set_state_flags(button, GTK_STATE_FLAG_CHECKED, false);
+        } else {
+            gtk_widget_unset_state_flags(button, GTK_STATE_FLAG_CHECKED);
+        }
+        const char* tooltip = !st.link ? _("The objects have different links (Ctrl+Shift+K)") :
+                              *st.link ? _("Change Link (Ctrl+Shift+K)") :
+                                         _("Add Link (Ctrl+Shift+K)");
+        gtk_widget_set_tooltip_text(button, tooltip);
+        xoj::util::gtk::setAccessibleLabel(button, tooltip);
+    });
+    gtk_box_append(GTK_BOX(group), button);
     return group;
 }
 

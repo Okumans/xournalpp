@@ -7,6 +7,7 @@
 #include "model/Layer.h"    // for Layer
 
 #include "DebugShowRepaintBounds.h"  // for IF_DEBUG_REPAINT
+#include "LinkLook.h"                // for LinkLook, LinkMarks
 #include "View.h"                    // for Context, ElementView
 
 using namespace xoj::view;
@@ -14,6 +15,20 @@ using namespace xoj::view;
 LayerView::LayerView(const Layer* layer): layer(layer) {}
 
 const Layer* LayerView::getLayer() const { return layer; }
+
+namespace {
+void drawLink(const Element& e, const Context& ctx) {
+    const auto& marks = *ctx.linkMarks;
+    const auto look = marks.lookOf(e);
+    if (look && look->restsBehind()) {
+        look->paint(ctx.cr, marks.zoom, marks.color, LinkState::Rest);
+    }
+    ElementView::drawElement(&e, ctx);
+    if (look && !look->restsBehind()) {
+        look->paint(ctx.cr, marks.zoom, marks.color, LinkState::Rest);
+    }
+}
+}  // namespace
 
 void LayerView::draw(const Context& ctx) const {
     IF_DEBUG_REPAINT(int drawn = 0; int notDrawn = 0;);
@@ -36,7 +51,14 @@ void LayerView::draw(const Context& ctx) const {
             cairo_stroke(cr);
         });
 
-        if (e->intersectsArea(minX, minY, maxX - minX, maxY - minY)) {
+        if (ctx.linkMarks && e->getLink()) {
+            // The mark reaches out of the element
+            const double extent = LinkLook::MAX_EXTENT_PX / ctx.linkMarks->zoom;
+            if (e->intersectsArea(minX - extent, minY - extent, maxX - minX + 2 * extent, maxY - minY + 2 * extent)) {
+                drawLink(*e, ctx);
+                IF_DEBUG_REPAINT(drawn++;);
+            }
+        } else if (e->intersectsArea(minX, minY, maxX - minX, maxY - minY)) {
             ElementView::drawElement(e, ctx);
             IF_DEBUG_REPAINT(drawn++;);
         }

@@ -1599,7 +1599,10 @@ static int applib_addLinks(lua_State* L) {
         if (!lua_isstring(L, -8)) {
             return luaL_error(L, "Missing url!/'url' must be a string");
         }
-        link->setUrl(lua_tostring(L, -8));
+        {
+            auto lock = std::shared_lock(*control->getDocument());
+            link->setLink(linkFromAddress(lua_tostring(L, -8), *control->getDocument()));
+        }
 
         link->setAlignment(static_cast<TextAlignment::Value>(luaL_optinteger(L, -7, TextAlignment::LEFT)));
 
@@ -1747,7 +1750,7 @@ static int applib_getLinks(lua_State* L) {
         lua_pushstring(L, l->getText().c_str());
         lua_setfield(L, -2, "text");  // add text to link element
 
-        lua_pushstring(L, l->getUrl().c_str());
+        lua_pushstring(L, toLinkAddress(l->getLink(), *control->getDocument()).c_str());
         lua_setfield(L, -2, "url");  // add url to link element
 
         lua_pushinteger(L, l->getAlignment());

@@ -63,6 +63,8 @@ public:
 public:
     void setPdfCache(PdfCache* cache);
     void setMediaOverrides(const std::vector<xoj::view::MediaRenderOverride>* overrides);
+    /// Marks the links of the page. By default they are not marked.
+    void setLinkMarks(const xoj::view::LinkMarks* marks);
 
     /**
      * Drawing first step
@@ -92,6 +94,7 @@ private:
     ConstPageRef page = nullptr;
     PdfCache* pdfCache = nullptr;
     const std::vector<xoj::view::MediaRenderOverride>* mediaOverrides = nullptr;
+    const xoj::view::LinkMarks* linkMarks = nullptr;
     bool dontRenderEditingStroke = false;
     bool markAudioStroke = false;
 

@@ -12,7 +12,10 @@
 #include "control/Control.h"            // for Control
 #include "control/ToolEnums.h"          // for TOOL_PLAY_OBJECT
 #include "control/ToolHandler.h"        // for ToolHandler
+#include "control/interaction/PageLinks.h"  // for linkLookOf
 #include "control/jobs/Job.h"           // for JOB_TYPE_RENDER, JobType
+#include "control/settings/CanvasColors.h"  // for CanvasRole
+#include "control/settings/Settings.h"      // for Settings
 #include "gui/MediaAnimationController.h"
 #include "gui/PageView.h"               // for XojPageView
 #include "gui/XournalView.h"            // for XournalView
@@ -26,6 +29,7 @@
 #include "util/raii/GObjectSPtr.h"      // for GObjectSPtr
 #include "util/safe_casts.h"            // for strict_cast, as_signed, as_si...
 #include "view/DocumentView.h"          // for DocumentView
+#include "view/LinkLook.h"              // for LinkLook, LinkMarks
 #include "view/Mask.h"                  // for Mask
 
 #if defined(__has_cpp_attribute) && __has_cpp_attribute(likely)
@@ -36,8 +40,8 @@
 
 using xoj::util::Rectangle;
 
-// Redrawing the fringe prevents artefacts when a stroke is removed.
-static constexpr int RENDER_PADDING = 1;
+// Redrawing the fringe prevents artefacts when a stroke is removed, or an element whose link was marked around it.
+static double renderPadding(double zoom) { return 1.0 + xoj::view::LinkLook::MAX_EXTENT_PX / zoom; }
 
 RenderJob::RenderJob(XojPageView* view): view(view) {}
 
@@ -79,11 +83,11 @@ static void scheduleFullRerenderOnUiThread(XojPageView* pageView, GtkWidget* raw
 
 bool RenderJob::rerenderRectangle(Rectangle<double> const& rect, double jobZoom, int jobDpiScale) {
     Range maskRange(rect);
-    maskRange.addPadding(RENDER_PADDING);
+    maskRange.addPadding(renderPadding(jobZoom));
     xoj::view::Mask newMask(jobDpiScale, maskRange, jobZoom, CAIRO_CONTENT_COLOR_ALPHA);
 
     xoj::gui::MediaAnimationController::RenderOverrideSnapshot usedSnapshot;
-    renderToBuffer(newMask.get(), &usedSnapshot);
+    renderToBuffer(newMask.get(), jobZoom, &usedSnapshot);
 
     bool stale = false;
     uint64_t newBufferGen = 0;
@@ -141,7 +145,7 @@ void RenderJob::run() {
                                 CAIRO_CONTENT_COLOR_ALPHA);
 
         xoj::gui::MediaAnimationController::RenderOverrideSnapshot usedSnapshot;
-        renderToBuffer(newMask.get(), &usedSnapshot);
+        renderToBuffer(newMask.get(), jobZoom, &usedSnapshot);
         uint64_t newBufferGen = 0;
         bool linked = false;
         {
@@ -181,8 +185,9 @@ void RenderJob::run() {
             if (!rerenderRectangle(rect, jobZoom, jobDpiScale)) {
                 break;
             }
-            repaintPageArea(rect.x - RENDER_PADDING, rect.y - RENDER_PADDING, rect.x + rect.width + RENDER_PADDING,
-                            rect.y + rect.height + RENDER_PADDING, jobZoom);
+            const double padding = renderPadding(jobZoom);
+            repaintPageArea(rect.x - padding, rect.y - padding, rect.x + rect.width + padding,
+                            rect.y + rect.height + padding, jobZoom);
         }
     }
 }
@@ -208,7 +213,7 @@ void RenderJob::repaintPageArea(double x1, double y1, double x2, double y2, doub
                       p.y + ceil_cast<int>(jobZoom * y2));
 }
 
-void RenderJob::renderToBuffer(cairo_t* cr,
+void RenderJob::renderToBuffer(cairo_t* cr, double zoom,
                                xoj::gui::MediaAnimationController::RenderOverrideSnapshot* outSnapshot) const {
     xoj::gui::MediaAnimationController::RenderOverrideSnapshot snap;
     if (auto* mc = this->view->xournal->getMediaAnimationController()) {
@@ -221,6 +226,10 @@ void RenderJob::renderToBuffer(cairo_t* cr,
     // Taken now and not with the job: a queued job stands for later requests too, also those for another PDF
     const std::shared_ptr<PdfCache> pdfCache = this->view->xournal->getCache();
     localView.setPdfCache(pdfCache.get());
+    const xoj::view::LinkMarks linkMarks{
+            &xoj::interaction::linkLookOf,
+            this->view->xournal->getControl()->getSettings()->getCanvasColor(CanvasRole::LinkHighlight), zoom};
+    localView.setLinkMarks(&linkMarks);
     localView.setMediaOverrides(snap.overrides.empty() ? nullptr : &snap.overrides);
 
     std::shared_lock<Document> lock(*this->view->xournal->getDocument());

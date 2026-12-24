@@ -29,10 +29,6 @@ void Link::setText(std::string text) {
 
 std::string Link::getText() const { return this->text; }
 
-void Link::setUrl(std::string url) { this->url = std::move(url); }
-
-std::string Link::getUrl() const { return this->url; }
-
 void Link::setFont(const XojFont& font) {
     this->font = font;
     this->sizeCalculated = false;
@@ -49,8 +45,6 @@ void Link::serialize(ObjectOutputStream& out) const {
 
     out.writeString(this->text);
 
-    out.writeString(this->url);
-
     out.writeInt(this->alignment);
 
     font.serialize(out);
@@ -64,8 +58,6 @@ void Link::readSerialized(ObjectInputStream& in) {
     RectangularElement::readSerialized(in);
 
     this->text = in.readString();
-
-    this->url = in.readString();
 
     this->alignment = static_cast<TextAlignment::Value>(in.readInt());
     this->alignment.validate();
@@ -81,7 +73,6 @@ ElementPtr Link::clone() const {
 
     link->font = this->font;
     link->text = this->text;
-    link->url = this->url;
     link->alignment = this->alignment;
     return link;
 };

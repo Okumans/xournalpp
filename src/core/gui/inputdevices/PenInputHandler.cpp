@@ -12,6 +12,7 @@
 #include <gtk/gtk.h>  // for gtk_adjustment_get_value
 
 #include "control/Control.h"                    // for Control
+#include "control/LinkFollower.h"               // for LinkFollower
 #include "control/ToolEnums.h"                  // for TOOL_HAND
 #include "control/ToolHandler.h"                // for ToolHandler
 #include "control/canvastool/CanvasTool.h"
@@ -229,6 +230,10 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
             }
 
             xournal->view->getCursor()->setMouseDown(true);
+            this->selectionCtrlPress.reset();
+            if (selType == CURSOR_SELECTION_MOVE && selectionPos.isControlDown()) {
+                this->selectionCtrlPress = event.absolute;
+            }
             xournal->selection->mouseDown(selType, selectionPos.x, selectionPos.y);
             return true;
         }
@@ -616,6 +621,18 @@ auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
     if (selection) {
         selection->mouseUp({(event.state & GDK_SHIFT_MASK) != 0, (event.state & GDK_ALT_MASK) != 0,
                             (event.state & GDK_CONTROL_MASK) != 0});
+        // Ctrl+click follows a link, also the one of an object that is selected
+        if (const auto press = std::exchange(this->selectionCtrlPress, std::nullopt);
+            press && press->distance(event.absolute) < 5.0) {
+            const double zoom = xournal->view->getZoom();
+            const PositionInputData pos = getInputDataRelativeToCurrentPage(selection->getView(), event);
+            if (const auto target = selection->getLinkAt(pos.x / zoom, pos.y / zoom)) {
+                Util::execInUiThread([control = xournal->view->getControl(), target]() {
+                    LinkFollower follower(control);
+                    target->follow(follower);
+                });
+            }
+        }
     }
 
     // Selections and single-page elements will always work on one page so we need to handle them differently

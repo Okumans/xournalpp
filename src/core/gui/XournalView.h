@@ -27,6 +27,7 @@
 #include <gtk/gtk.h>  // for GtkWidget, GtkAllocation
 
 #include "control/zoom/ZoomListener.h"     // for ZoomListener
+#include "gui/LinkEditor.h"                // for LinkEditor
 #include "gui/inputdevices/InputEvents.h"  // for KeyEvent
 #include "gui/widgets/ColorPickLoupe.h"    // for ColorPickLoupe
 #include "model/DocumentChangeType.h"      // for DocumentChangeType
@@ -205,6 +206,10 @@ public:
 
     void onSettingsChanged();
 
+    /// Opens the editor for a link
+    /// @param pointingTo what is linked, in widget coordinates
+    void editLink(const xoj::util::Rectangle<double>& pointingTo, xoj::LinkEditor::Request request);
+
     /// Redraw the overlays and the page frames (the canvas colors changed, see CanvasColors.h)
     void repaintCanvasOverlays();
     bool isSpacePanHeld() const { return spacePanHeld; }
@@ -242,6 +247,7 @@ private:
     bool pickingColor = false;
     bool pickingWithAlt = false;  ///< the eyedropper is armed by holding Alt (Photoshop style) and ends with it
     std::unique_ptr<ColorPickLoupe> pickLoupe;
+    std::unique_ptr<xoj::LinkEditor> linkEditor;
 
     std::vector<std::unique_ptr<XojPageView>> viewPages;
 

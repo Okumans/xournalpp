@@ -27,6 +27,7 @@
 #include "gui/toolbarMenubar/SizeOrFontItem.h"
 #include "gui/toolbarMenubar/model/ColorPalette.h"
 #include "model/LineStyle.h"
+#include "model/LinkTarget.h"
 #include "model/ShapeTypes.h"
 #include "model/TextAlignment.h"
 #include "util/Color.h"
@@ -67,6 +68,7 @@ StyleBarState rectangles(size_t key = 1) {
     st.showWidth = true;
     st.showLineStyle = true;
     st.showOpacity = true;
+    st.canLink = true;
     st.canOrder = true;
     st.color = Color(0xff0000ffU);
     st.fill = std::optional<Color>{};
@@ -650,6 +652,26 @@ TEST_F(StyleBarTest, OrderGroupHasFourButtons) {
     EXPECT_EQ(*source.lastEdit.order, OrderChange::BringToFront);
 }
 
+TEST_F(StyleBarTest, LinkButtonShowsWhetherThereIsALink) {
+    StyleBarState st = rectangles();
+    st.link = LinkTargetPtr{};
+    setState(st);
+    std::vector<GtkWidget*> buttons;
+    collectButtons(bar->groupWidget(StyleGroup::Link), buttons);
+    ASSERT_EQ(buttons.size(), 1u);
+    EXPECT_STREQ(gtk_actionable_get_action_name(GTK_ACTIONABLE(buttons[0])), "win.edit-link");
+    const auto marked = [&]() { return (gtk_widget_get_state_flags(buttons[0]) & GTK_STATE_FLAG_CHECKED) != 0; };
+    EXPECT_FALSE(marked());
+    st.link = std::make_shared<UrlTarget>("https://example.org");
+    setState(st);
+    EXPECT_TRUE(marked());
+    st.link.reset();  // some have one, or they differ
+    setState(st);
+    EXPECT_TRUE(marked());
+    setState(penTool());
+    EXPECT_FALSE(groupVisible("link"));
+}
+
 TEST_F(StyleBarTest, OverflowMovesLowestPriorityGroups) {
     setState(rectangles());
     GtkWidget* row = findByName(GTK_WIDGET(slot), "styleBarRow");
@@ -665,7 +687,7 @@ TEST_F(StyleBarTest, OverflowMovesLowestPriorityGroups) {
     allocateRow(row, 1100);
     EXPECT_FALSE(inRow(more));
     for (StyleGroup g: {StyleGroup::Stroke, StyleGroup::Fill, StyleGroup::Width, StyleGroup::LineStyle,
-                        StyleGroup::Corners, StyleGroup::Opacity, StyleGroup::Order}) {
+                        StyleGroup::Corners, StyleGroup::Opacity, StyleGroup::Link, StyleGroup::Order}) {
         EXPECT_TRUE(inRow(bar->groupWidget(g))) << static_cast<int>(g);
         EXPECT_FALSE(gtk_widget_get_visible(bar->menuGroupWidget(g))) << static_cast<int>(g);
     }

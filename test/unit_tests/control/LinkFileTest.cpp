@@ -1,0 +1,188 @@
+/*
+ * Xournal++
+ *
+ * Links of elements in the file: the `url` attribute
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include <fstream>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <config-test.h>
+#include <gtest/gtest.h>
+
+#include "control/xojfile/LoadHandler.h"
+#include "control/xojfile/SaveHandler.h"
+#include "control/xojfile/XojExportHandler.h"
+#include "model/Document.h"
+#include "model/DocumentHandler.h"
+#include "model/Element.h"
+#include "model/Image.h"
+#include "model/Layer.h"
+#include "model/Link.h"
+#include "model/LinkTarget.h"
+#include "model/Point.h"
+#include "model/Shape.h"
+#include "model/Stroke.h"
+#include "model/TexImage.h"
+#include "model/Text.h"
+#include "model/XojPage.h"
+#include "util/OutputStream.h"
+
+#include "filesystem.h"
+
+namespace {
+class StringOutputStream: public OutputStream {
+public:
+    using OutputStream::write;
+    void write(const char* data, size_t len) override { text.append(data, len); }
+    void close() override {}
+    std::string text;
+};
+
+struct Notebook {
+    DocumentHandler handler;
+    Document doc{&handler};
+    explicit Notebook(size_t pages) {
+        for (size_t i = 0; i < pages; ++i) {
+            auto page = std::make_shared<XojPage>(200, 200);
+            page->getSelectedLayer();  // makes the first layer
+            doc.addPage(std::move(page));
+        }
+    }
+    void add(std::unique_ptr<Element> e, const char* address, size_t page = 0) {
+        e->setLink(linkFromAddress(address, doc));
+        doc.getPage(page)->getLayers()[0]->addElement(std::move(e));
+    }
+};
+
+std::unique_ptr<Stroke> newStroke() {
+    auto s = std::make_unique<Stroke>();
+    s->setWidth(2);
+    s->addPoint(Point(10, 10));
+    s->addPoint(Point(50, 10));
+    return s;
+}
+
+std::unique_ptr<Text> newText(const char* content) {
+    auto t = std::make_unique<Text>();
+    t->setText(content);
+    t->setFont(XojFont("Sans", 12));
+    return t;
+}
+
+template <class Handler = SaveHandler>
+std::string xmlOf(const Document& doc) {
+    Handler h;
+    h.prepareSave(&doc, {});
+    StringOutputStream out;
+    h.saveTo(&out);
+    return out.text;
+}
+
+/// An uncompressed file: the reader takes those too
+std::unique_ptr<Document> load(const std::string& xml) {
+    gchar* raw = g_dir_make_tmp("xpp-link-XXXXXX", nullptr);
+    const fs::path dir(raw);
+    g_free(raw);
+    const fs::path file = dir / "test.xopp";
+    std::ofstream(file, std::ios::binary) << xml;
+    std::unique_ptr<Document> doc;
+    EXPECT_NO_THROW(doc = LoadHandler{}.loadDocument(file)) << xml;
+    fs::remove_all(dir);
+    return doc;
+}
+
+std::vector<std::string> addressesOf(const Document& doc, size_t page = 0) {
+    std::vector<std::string> res;
+    for (const Layer* l: std::as_const(*doc.getPage(page)).getLayersView()) {
+        for (const Element* e: l->getElementsView()) {
+            res.push_back(toLinkAddress(e->getLink(), doc));
+        }
+    }
+    return res;
+}
+
+std::string withElement(const std::string& element) {
+    return "<?xml version=\"1.0\" standalone=\"no\"?>\n<xournal creator=\"test\" fileversion=\"5\">\n"
+           "<page width=\"200\" height=\"200\"><background type=\"solid\" color=\"#ffffffff\" style=\"plain\"/>"
+           "<layer>" +
+           element + "</layer></page></xournal>";
+}
+constexpr const char* STROKE_ATTRIBUTES = R"(tool="pen" color="#000000ff" width="2" capStyle="round")";
+}  // namespace
+
+TEST(LinkFile, everyKindOfElementRoundTrips) {
+    Notebook n(3);
+    n.add(newStroke(), "https://example.org/stroke");
+    n.add(Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 50, 30, 0}, Color(0xffff0000U), {}), "#page=2");
+    n.add(newText("linked"), "#page=3");
+    n.add(newStroke(), "");
+    auto link = std::make_unique<Link>();
+    link->setText("site");
+    n.add(std::move(link), "https://example.org/?a='b'&c=\"d\"<e>");
+
+    const auto xml = xmlOf(n.doc);
+    const auto again = load(xml);
+    ASSERT_NE(again, nullptr);
+    EXPECT_EQ(addressesOf(*again), addressesOf(n.doc));
+    EXPECT_EQ(addressesOf(*again), (std::vector<std::string>{"https://example.org/stroke", "#page=2", "#page=3", "",
+                                                             "https://example.org/?a='b'&c=\"d\"<e>"}));
+    EXPECT_EQ(xmlOf(*again), xml);
+}
+
+TEST(LinkFile, imageAndFormula) {
+    const std::string png =
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const auto doc = load(
+            withElement(R"(<image left="1" top="2" right="30" bottom="40" url="https://a.org">)" + png + "</image>"));
+    ASSERT_NE(doc, nullptr);
+    EXPECT_EQ(addressesOf(*doc), std::vector<std::string>{"https://a.org"});
+    EXPECT_EQ(addressesOf(*load(xmlOf(*doc))), std::vector<std::string>{"https://a.org"});
+}
+
+TEST(LinkFile, numberOfThePageIsThatOfTheTimeOfSaving) {
+    Notebook n(3);
+    n.add(newStroke(), "#page=3");
+    n.doc.deletePage(1);
+    EXPECT_EQ(addressesOf(*load(xmlOf(n.doc))), std::vector<std::string>{"#page=2"});
+    n.doc.deletePage(1);
+    EXPECT_EQ(xmlOf(n.doc).find("url="), std::string::npos) << "a link that leads nowhere is not written";
+}
+
+TEST(LinkFile, withoutLinksNothingIsWritten) {
+    Notebook n(1);
+    n.add(newStroke(), "");
+    n.add(newText("text"), "");
+    EXPECT_EQ(xmlOf(n.doc).find("url"), std::string::npos);
+}
+
+TEST(LinkFile, damagedValues) {
+    const std::string points = ">1 1 9 9</stroke>";
+    const auto one = [&](const std::string& attribute) {
+        const auto doc = load(withElement(std::string("<stroke ") + STROKE_ATTRIBUTES + " " + attribute + points));
+        return doc ? addressesOf(*doc) : std::vector<std::string>{"not loaded"};
+    };
+    EXPECT_EQ(one("url=\"\""), std::vector<std::string>{""});
+    EXPECT_EQ(one("url=\"#page=0\""), std::vector<std::string>{"#page=0"});
+    EXPECT_EQ(one("url=\"#page=7\""), std::vector<std::string>{""}) << "no such page";
+    EXPECT_EQ(one("url=\"#page=1\""), std::vector<std::string>{"#page=1"});
+    EXPECT_EQ(one("url=\"&lt;b&gt;&amp;'&#10;x\""), std::vector<std::string>{"<b>&'x"});
+}
+
+TEST(LinkFile, linkBelongsToItsElementOnly) {
+    const std::string a = std::string("<stroke ") + STROKE_ATTRIBUTES;
+    const auto doc = load(withElement(a + " url=\"https://a.org\">1 1 9 9</stroke>" + a + ">2 2 9 9</stroke>"));
+    ASSERT_NE(doc, nullptr);
+    EXPECT_EQ(addressesOf(*doc), (std::vector<std::string>{"https://a.org", ""}));
+}
+
+TEST(LinkFile, xournalFormatHasNoLinksOnOrdinaryElements) {
+    Notebook n(1);
+    n.add(newStroke(), "https://example.org");
+    EXPECT_EQ(xmlOf<XojExportHandler>(n.doc).find("url="), std::string::npos);
+}

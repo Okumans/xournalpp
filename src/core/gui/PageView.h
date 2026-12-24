@@ -25,8 +25,10 @@
 
 #include "control/ShapeToolKind.h"
 #include "control/ToolEnums.h"
+#include "control/interaction/PageLinks.h"  // for PageLinks, FoundLink
 #include "gui/inputdevices/DeviceId.h"
 #include "gui/inputdevices/InputEvents.h"
+#include "model/LinkTarget.h"         // for LinkTargetPtr
 #include "model/PageListener.h"       // for PageListener
 #include "model/PageRef.h"            // for PageRef
 #include "model/ShapeTypes.h"         // for ShapeId
@@ -37,6 +39,7 @@
 #include "util/raii/GObjectSPtr.h"    // for GObjectSPtr
 #include "view/BindHighlight.h"       // for BindHighlight
 #include "view/HoverHighlight.h"      // for HoverHighlight
+#include "view/LinkLook.h"            // for LinkLook
 #include "view/Mask.h"                // for Mask
 #include "view/Repaintable.h"         // for Repaintable
 
@@ -60,7 +63,6 @@ class PositionInputData;
 class Range;
 class TexImage;
 class XojPdfRectangle;
-class LinkDestination;
 class XojPdfPage;
 class ShapeRecognizer;
 struct StraightLineConstraintState;
@@ -83,6 +85,9 @@ public:
     void rerenderRect(double x, double y, double width, double height) override;
     void clearCancelledPreload(std::uint64_t expectedGeneration);
     void clearCancelledRender();
+
+    /// The color of links has changed: renders the page again if it has some
+    void refreshLinkMarks();
 
     void repaintPage() const override;
     void repaintArea(double x1, double y1, double x2, double y2) const override;
@@ -284,20 +289,17 @@ private:
     void startLink();
 
     void drawLoadingPage(cairo_t* cr);
-    void paintPdfLinkHover(cairo_t* cr, double zoom) const;
     void markBufferFullDirtyLocked();
     void markBufferRangeDirtyLocked(const Range& rg);
 
-    /// A link of the page's PDF background, in page coordinates.
-    struct PdfLinkHit {
-        double x1, y1, x2, y2;
-        std::shared_ptr<const LinkDestination> dest;
-    };
-    /// The PDF link under (x, y) (page coordinates), if any. The page's links are read once and cached.
-    std::optional<PdfLinkHit> pdfLinkAt(double x, double y);
-    /// Hover feedback for PDF links: link cursor and a tooltip naming the target.
-    void updatePdfLinkHover(const PositionInputData& pos);
-    void clearPdfLinkHover();
+    /// Whether links react to the pointer now
+    bool canFollowLinks() const;
+    /// Whether a click without Ctrl follows this link, for a tool that follows links on a click
+    bool plainClickFollows(const xoj::interaction::FoundLink& link) const;
+    /// Hover feedback for links: their look under the pointer, the link cursor and a tooltip naming the target
+    void updateLinkHover(const PositionInputData& pos);
+    void clearLinkHover();
+    void setLinkHoverLook(std::shared_ptr<const xoj::view::LinkLook> look);
 
     /**
      * Shows the PDF toolbox at the location of an input event
@@ -412,22 +414,18 @@ private:
     };
     std::optional<HoverSampleCache> lastHoverSample;
 
-    std::vector<PdfLinkHit> pdfLinkCache;
-    size_t pdfLinkCachePage = static_cast<size_t>(-1);
-    bool pdfLinkCacheValid = false;
-    bool pdfLinkHovered = false;
-    /// The hovered PDF link's area (page coordinates), highlighted on the page
-    std::optional<xoj::util::Rectangle<double>> pdfLinkHoverRect;
-    void setPdfLinkHoverRect(std::optional<xoj::util::Rectangle<double>> rect);
-    /// A press that may follow a PDF link on release: a click (no drag, no scroll) with a link-friendly tool, or a
+    xoj::interaction::PageLinks links;
+    bool linkHovered = false;
+    std::shared_ptr<const xoj::view::LinkLook> linkHoverLook;
+    /// A press that may follow a link on release: a click (no drag, no scroll) with a link-friendly tool, or a
     /// Ctrl+click with any tool (then the press is consumed and no stroke is started).
-    struct PdfLinkPress {
-        PdfLinkHit link;
+    struct LinkPress {
+        LinkTargetPtr target;
         double x, y;              ///< press position (widget-relative to this page)
         double scrollX, scrollY;  ///< scroll position at the press: the Hand tool pans without moving the pointer
         bool consumed;
     };
-    std::optional<PdfLinkPress> pdfLinkPress;
+    std::optional<LinkPress> linkPress;
     bool hoverPdfText = false;
     std::shared_ptr<XojPdfPage> hitTestPage;
     std::optional<size_t> hitTestPageNumber;

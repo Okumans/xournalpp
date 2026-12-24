@@ -54,6 +54,7 @@ enum class Action : size_t {
     SEARCH,
     SELECT_ALL,
     DELETE,
+    EDIT_LINK,
     MOVE_SELECTION_LAYER_UP,
     MOVE_SELECTION_LAYER_DOWN,
     ROTATION_SNAPPING,

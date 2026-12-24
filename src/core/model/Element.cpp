@@ -1,8 +1,10 @@
 #include "Element.h"
 
-#include <algorithm>  // for max, min
+#include <algorithm>  // for all_of, transform
 #include <cmath>      // for ceil, floor, NAN
 #include <cstdint>    // for uint32_t
+#include <string>     // for string
+#include <utility>    // for move
 
 #include <glib.h>  // for gint
 
@@ -22,6 +24,7 @@ Element::Element(const Element& other) {
     this->snappedBounds = other.snappedBounds;
     this->type = other.type;
     this->color = other.color;
+    this->link = other.link;
 }
 
 Element& Element::operator=(const Element& other) {
@@ -34,6 +37,7 @@ Element& Element::operator=(const Element& other) {
     this->snappedBounds = other.snappedBounds;
     this->type = other.type;
     this->color = other.color;
+    this->link = other.link;
     return *this;
 }
 
@@ -44,6 +48,7 @@ Element::Element(Element&& other) noexcept {
     this->snappedBounds = other.snappedBounds;
     this->type = other.type;
     this->color = other.color;
+    this->link = other.link;
 }
 
 Element& Element::operator=(Element&& other) noexcept {
@@ -56,6 +61,7 @@ Element& Element::operator=(Element&& other) noexcept {
     this->snappedBounds = other.snappedBounds;
     this->type = other.type;
     this->color = other.color;
+    this->link = other.link;
     return *this;
 }
 
@@ -87,6 +93,10 @@ void Element::setColor(Color color) { this->color = color; }
 
 auto Element::getColor() const -> Color { return this->color; }
 
+auto Element::getLink() const -> const LinkTargetPtr& { return this->link; }
+
+void Element::setLink(LinkTargetPtr target) { this->link = std::move(target); }
+
 auto Element::intersectsArea(double x, double y, double width, double height) const -> bool {
     return this->getBoundingBox().intersects(xoj::util::Rectangle<double>(x, y, width, height)).has_value();
 }
@@ -99,6 +109,7 @@ void Element::serialize(ObjectOutputStream& out) const {
     out.writeObject("Element");
 
     out.writeUInt(uint32_t(this->color));
+    out.writeString(this->link ? this->link->toClipboardText() : std::string());
 
     out.endObject();
 }
@@ -107,11 +118,22 @@ void Element::readSerialized(ObjectInputStream& in) {
     in.readObject("Element");
 
     this->color = Color(in.readUInt());
+    this->link = linkFromClipboardText(in.readString());
 
     in.endObject();
 }
 
 namespace xoj {
+
+auto commonLink(const std::vector<const Element*>& elements) -> std::optional<LinkTargetPtr> {
+    if (elements.empty()) {
+        return LinkTargetPtr{};
+    }
+    const auto& first = elements.front()->getLink();
+    const bool same = std::all_of(elements.begin(), elements.end(),
+                                  [&first](const Element* e) { return sameTarget(e->getLink(), first); });
+    return same ? std::optional(first) : std::nullopt;
+}
 
 auto refElementContainer(const std::vector<ElementPtr>& elements) -> std::vector<Element*> {
     std::vector<Element*> result(elements.size());

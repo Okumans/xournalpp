@@ -1,6 +1,6 @@
 #include "XojCairoPdfExport.h"
 
-#include <algorithm>  // for copy, min
+#include <algorithm>  // for any_of, copy, min
 #include <map>        // for map
 #include <memory>     // for __shared_ptr_access
 #include <sstream>    // for ostringstream, operator<<
@@ -154,9 +154,28 @@ void XojCairoPdfExport::exportPage(size_t page, bool exportPdfBackground) {
         this->documentView.drawPage(p, this->cr, true /* dont render eraseable */, flags);
     }
 
+    if (exportedPages) {
+        xoj::pdf::writeLinks(this->cr, linksOf(*p, *exportedPages));
+    }
+
     // next page
     cairo_show_page(this->cr);
     cairo_restore(this->cr);
+}
+
+auto XojCairoPdfExport::linksOf(const XojPage& page, const PageNumbers& pages) const -> std::vector<xoj::pdf::PdfLink> {
+    if (!layerRange) {
+        return xoj::pdf::collectLinks(xoj::pdf::visibleLayersOf(page), pages);
+    }
+    const auto all = page.getLayersView();
+    std::vector<const Layer*> layers;
+    for (size_t i = 0; i < all.size(); i++) {
+        if (std::any_of(layerRange->begin(), layerRange->end(),
+                        [i](const auto& e) { return e.first <= i && i <= e.last; })) {
+            layers.push_back(all[i]);
+        }
+    }
+    return xoj::pdf::collectLinks(layers, pages);
 }
 
 // export layers one by one to produce as many PDF pages as there are layers.
@@ -204,10 +223,13 @@ auto XojCairoPdfExport::createPdf(fs::path const& file, const PageRangeVector& r
     }
 
     size_t count = 0;
+    exportedPages.emplace();
     for (const auto& e: range) {
         xoj_assert(e.last >= e.first);  // Ok, when the PageRangeVector was the result of parsing
-        if (e.first < pageCount) {
-            count += std::min(e.last, pageCount - 1) - e.first + 1;
+        for (size_t i = e.first; i <= std::min(e.last, pageCount - 1); i++) {
+            const PageRef page = doc->getPage(i);
+            exportedPages->add(*page, progressiveMode ? page->getLayerCount() : 1);
+            count++;
         }
     }
 
@@ -253,6 +275,12 @@ auto XojCairoPdfExport::createPdf(fs::path const& file, bool progressiveMode) ->
     auto count = doc->getPageCount();
     if (this->progressListener) {
         this->progressListener->setMaximumState(count);
+    }
+
+    exportedPages.emplace();
+    for (size_t i = 0; i < count; i++) {
+        const PageRef page = doc->getPage(i);
+        exportedPages->add(*page, progressiveMode ? page->getLayerCount() : 1);
     }
 
     for (decltype(count) i = 0; i < count; i++) {

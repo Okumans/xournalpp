@@ -195,6 +195,13 @@ Changes of the Okumans/xournalpp fork:
   One click puts on or removes the color used last; its arrow has six presets,
   "None" and a custom color. It also works on selected texts. Older versions of
   this fork open such files without the highlight and drop it when they save
+* Any selected strokes, shapes, images, formulas and text boxes can be a link to
+  a web address or to a page of the notebook: "Link…" in the style bar and the
+  Edit menu (`Ctrl+Shift+K`). Such a link is followed like a link of a PDF: a
+  click with the Hand tool, `Ctrl`+click with any other. A link to a page
+  follows the page when pages are moved, and "Link" elements can lead to pages
+  too. Exported PDFs keep all these links, also over a PDF background
+* An apostrophe in the address of a link no longer breaks the export to PDF
 
 ## 1.3.8
 

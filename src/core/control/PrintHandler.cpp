@@ -28,6 +28,7 @@
 #include "model/PageRef.h"            // for PageRef
 #include "model/PageType.h"           // for PageType
 #include "model/XojPage.h"            // for XojPage
+#include "pdf/base/PdfLinks.h"        // for ExportedPages, collectLinks, writeLinks
 #include "pdf/base/XojPdfDocument.h"  // for XojPdfDocument
 #include "pdf/base/XojPdfPage.h"      // for XojPdfPageSPtr, XojPdfPage
 #include "util/Assert.h"              // for xoj_assert
@@ -101,7 +102,8 @@ std::vector<bool> getLandscapePages(Document& doc) {
 void showError(const std::string& msg, GtkWindow* parent) { XojMsgBox::showErrorToUser(parent, msg); }
 
 /// Draws one Xournal++ page to the (already sized) cairo context of the print surface
-void drawPage(cairo_t* cr, const XojPdfDocument& pdfDoc, DocumentView& view, const PageRef& page, double scale) {
+void drawPage(cairo_t* cr, const XojPdfDocument& pdfDoc, DocumentView& view, const PageRef& page, double scale,
+              const xoj::pdf::ExportedPages& printedPages) {
     if (scale != 1.0) {
         cairo_scale(cr, scale, scale);
     }
@@ -118,6 +120,9 @@ void drawPage(cairo_t* cr, const XojPdfDocument& pdfDoc, DocumentView& view, con
     flags.showPDF = xoj::view::HIDE_PDF_BACKGROUND;  // Already printed (if any)
 
     view.drawPage(page, cr, true /* dont render eraseable */, flags);
+
+    // For a print to a PDF file
+    xoj::pdf::writeLinks(cr, xoj::pdf::collectLinks(xoj::pdf::visibleLayersOf(*page), printedPages));
 }
 
 class InactivePrintSession final: public PrintHandler::PrintSession {
@@ -461,6 +466,10 @@ private:
 
     void renderWorker(xoj::util::AliveToken alive) {
         DocumentView docView;
+        xoj::pdf::ExportedPages printedPages;
+        for (const auto& page: pages) {
+            printedPages.add(*page);
+        }
 
         for (size_t i = 0; i < pages.size(); ++i) {
             if (cancelRequested.load(std::memory_order_acquire) || !alive) {
@@ -475,7 +484,7 @@ private:
                 }
                 setSurfacePageSize(surface, page->getWidth(), page->getHeight());
                 cairo_t* cr = cairo_create(surface);
-                drawPage(cr, pdfDoc, docView, page, scale > 0.0 ? scale : 1.0);
+                drawPage(cr, pdfDoc, docView, page, scale > 0.0 ? scale : 1.0, printedPages);
                 cairo_show_page(cr);
                 cairo_destroy(cr);
             }
@@ -693,7 +702,7 @@ void drawPageFallback(GtkPrintOperation* /*operation*/, GtkPrintContext* context
         cairo_translate(cr, 0, -height);
     }
 
-    drawPage(cr, ctx->pdfDoc, ctx->view, page, 1.0);
+    drawPage(cr, ctx->pdfDoc, ctx->view, page, 1.0, {});
 }
 
 void requestPageSetup(GtkPrintOperation* /*op*/, GtkPrintContext* /*ctx*/, int pageNr, GtkPageSetup* setup,

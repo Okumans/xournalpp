@@ -48,16 +48,16 @@ CONTROL_GROUP: dict[str, str] = {
 }
 
 # The visible groups per context
-CLOSED = ("stroke", "fill", "width", "lineStyle", "corners", "opacity", "order")
-LINEAR = ("stroke", "width", "lineStyle", "path", "heads", "opacity", "order")
+CLOSED = ("stroke", "fill", "width", "lineStyle", "corners", "opacity", "link", "order")
+LINEAR = ("stroke", "width", "lineStyle", "path", "heads", "opacity", "link", "order")
 CLOSED_LABELLED = ("stroke", "fill", "width", "lineStyle", "corners", "font", "textColor", "textAlign", "opacity",
-                   "order")
-LINEAR_LABELLED = ("stroke", "width", "lineStyle", "path", "heads", "font", "textColor", "opacity", "order")
-MIXED = ("stroke", "width", "lineStyle", "order")
+                   "link", "order")
+LINEAR_LABELLED = ("stroke", "width", "lineStyle", "path", "heads", "font", "textColor", "opacity", "link", "order")
+MIXED = ("stroke", "width", "lineStyle", "link", "order")
 PEN_TOOL = ("stroke", "fill", "width", "lineStyle", "drawingMode")
 HIGHLIGHTER_TOOL = ("stroke", "fill", "width", "drawingMode")
 ERASER_TOOL = ("eraserMode", "width")
-STROKE_SELECTED = ("stroke", "fill", "width", "lineStyle", "order")
+STROKE_SELECTED = ("stroke", "fill", "width", "lineStyle", "link", "order")
 TOOL_CLOSED = ("stroke", "fill", "width", "lineStyle", "corners", "opacity")
 TOOL_LINEAR = ("stroke", "width", "lineStyle", "path", "heads", "opacity")
 TOOL_PLAIN_LINE = ("stroke", "width", "lineStyle", "path", "opacity")

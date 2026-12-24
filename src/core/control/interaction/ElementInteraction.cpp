@@ -8,6 +8,8 @@
 #include "model/ShapeBinding.h"   // for bindTargetGeometry
 #include "model/ShapeGeometry.h"  // for containsPoint, distanceToOutline
 #include "util/Assert.h"          // for xoj_assert
+#include "util/Matrix.h"          // for Matrix
+#include "view/LinkLook.h"        // for LinkLook, OutlineLook
 
 #include "ImageInteraction.h"     // for ImageInteraction
 #include "LinkInteraction.h"      // for LinkInteraction
@@ -32,6 +34,11 @@ Hit ElementInteraction::hitTest(const Element& e, double x, double y, const HitC
 }
 
 bool ElementInteraction::activate(const Element&, const ActivateContext&) const { return false; }
+
+std::unique_ptr<xoj::view::LinkLook> ElementInteraction::linkLook(const Element& e) const {
+    using xoj::view::OutlineLook;
+    return std::make_unique<OutlineLook>(std::vector{OutlineLook::border({}, e.getSelectionBounds())}, 0.0);
+}
 
 SelectionLook ElementInteraction::selectionLook(const Element&) const { return SelectionLook::Frame; }
 

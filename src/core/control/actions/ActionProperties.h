@@ -221,6 +221,14 @@ struct ActionProperties<Action::DELETE> {
     }
 };
 
+/** Only enabled when there is a selection: see Control::setClipboardHandlerSelection() */
+template <>
+struct ActionProperties<Action::EDIT_LINK> {
+    static bool initiallyEnabled(Control*) { return false; }
+    static constexpr const char* accelerators[] = {"<Ctrl><Shift>k", nullptr};
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->editSelectionLink(); }
+};
+
 template <>
 struct ActionProperties<Action::ARRANGE_SELECTION_ORDER> {
     using parameter_type = EditSelection::OrderChange;

@@ -27,6 +27,7 @@ using xoj::shape::snapAngleAbout;
 class ClosedShapeInteraction final: public ElementInteraction {
 public:
     Hit hitTest(const Element& e, double x, double y, const HitContext& ctx) const override;
+    std::unique_ptr<xoj::view::LinkLook> linkLook(const Element& e) const override;
     bool activate(const Element& e, const ActivateContext& ctx) const override;
 };
 
@@ -37,6 +38,7 @@ public:
 class LinearShapeInteraction: public ElementInteraction {
 public:
     Hit hitTest(const Element& e, double x, double y, const HitContext& ctx) const override;
+    std::unique_ptr<xoj::view::LinkLook> linkLook(const Element& e) const override;
     bool activate(const Element& e, const ActivateContext& ctx) const override;
     SelectionLook selectionLook(const Element& e) const override;
     std::vector<ElementHandle> handles(const Element& e) const override;

@@ -52,7 +52,7 @@ private:
 
     bool rerenderRectangle(xoj::util::Rectangle<double> const& rect, double jobZoom, int jobDpiScale);
 
-    void renderToBuffer(cairo_t* cr,
+    void renderToBuffer(cairo_t* cr, double zoom,
                         xoj::gui::MediaAnimationController::RenderOverrideSnapshot* outSnapshot = nullptr) const;
 
 private:

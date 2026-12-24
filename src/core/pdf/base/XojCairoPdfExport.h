@@ -12,7 +12,9 @@
 #pragma once
 
 #include <cstddef>  // for size_t
+#include <optional>  // for optional
 #include <string>   // for string
+#include <vector>   // for vector
 
 #include <cairo.h>  // for CAIRO_VERSION, CAIRO_VERSION_ENCODE
 
@@ -20,11 +22,13 @@
 #include "util/ElementRange.h"           // for PageRangeVector
 #include "view/DocumentView.h"           // for DocumentView
 
+#include "PdfLinks.h"      // for ExportedPages, PdfLink
 #include "XojPdfExport.h"  // for XojPdfExport
 #include "filesystem.h"    // for path
 
 class Document;
 class ProgressListener;
+class XojPage;
 
 class XojCairoPdfExport: public XojPdfExport {
 public:
@@ -61,6 +65,8 @@ protected:
      * Export as a PDF document where each additional layer creates a
      * new page */
     void exportPageLayers(size_t page);
+    /// The links of the elements that are drawn by exportPage
+    std::vector<xoj::pdf::PdfLink> linksOf(const XojPage& page, const PageNumbers& pages) const;
 
     /**
      * @brief Select layers to export by parsing str
@@ -76,6 +82,9 @@ protected:
     cairo_t* cr = nullptr;
 
     ExportBackgroundType exportBackground = EXPORT_BACKGROUND_ALL;
+
+    /// The pages of the PDF, if exportPage is to write the links
+    std::optional<xoj::pdf::ExportedPages> exportedPages;
 
     std::string lastError;
 
