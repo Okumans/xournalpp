@@ -340,8 +340,8 @@ public:
 
     void reorderSelection(EditSelection::OrderChange change);
 
-    /// Opens the editor for the link of the selected elements
-    void editSelectionLink();
+    /// Opens the editor for the link of the words of the text that is edited, or of the selected elements
+    void editLink();
 
     void setToolSize(ToolSize size);
 
@@ -469,6 +469,8 @@ protected:
 private:
     /// Ends what the present tool has going on before another one is selected
     void prepareToolChange(bool toSelectTool);
+
+    void editLinkOfWords(const TextEditor& editor);
 
     void pasteImage(std::unique_ptr<Image> image);
 

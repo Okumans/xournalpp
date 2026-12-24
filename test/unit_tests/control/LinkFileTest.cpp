@@ -186,3 +186,60 @@ TEST(LinkFile, xournalFormatHasNoLinksOnOrdinaryElements) {
     n.add(newStroke(), "https://example.org");
     EXPECT_EQ(xmlOf<XojExportHandler>(n.doc).find("url="), std::string::npos);
 }
+
+namespace {
+const Text& textOf(const Document& doc) {
+    const Element* e = std::as_const(*doc.getPage(0)).getLayersView()[0]->getElementsView()[0];
+    return e->getType() == ELEMENT_SHAPE ? *static_cast<const Shape*>(e)->getLabel() : static_cast<const Text&>(*e);
+}
+std::string wordAddress(const Document& doc, size_t offset) {
+    return toLinkAddress(textOf(doc).getLinkAtByteOffset(offset), doc);
+}
+}  // namespace
+
+TEST(LinkFile, wordsOfATextAndOfALabel) {
+    for (const bool label: {false, true}) {
+        SCOPED_TRACE(label ? "label" : "text");
+        Notebook n(3);
+        auto text = newText("see here or there");
+        text->setLinkRange(4, 8, linkFromAddress("https://example.org/?a='b';h0-2:1&c=\"d\"<\u00fc>", n.doc));
+        text->setLinkRange(12, 17, linkFromAddress("#page=3", n.doc));
+        if (label) {
+            auto shape = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 150, 30, 0}, Color(0xffff0000U), {});
+            shape->setLabel(std::move(text));
+            n.add(std::move(shape), "");
+        } else {
+            n.add(std::move(text), "");
+        }
+        const auto xml = xmlOf(n.doc);
+        const auto again = load(xml);
+        ASSERT_NE(again, nullptr);
+        EXPECT_EQ(wordAddress(*again, 0), "");
+        EXPECT_EQ(wordAddress(*again, 5), "https://example.org/?a='b';h0-2:1&c=\"d\"<\u00fc>");
+        EXPECT_EQ(wordAddress(*again, 13), "#page=3");
+        EXPECT_EQ(xmlOf(*again), xml);
+
+        // The number is that of the time of saving, and there is none for a page that is gone
+        n.doc.deletePage(1);
+        EXPECT_EQ(wordAddress(*load(xmlOf(n.doc)), 13), "#page=2");
+        n.doc.deletePage(1);
+        EXPECT_EQ(wordAddress(*load(xmlOf(n.doc)), 13), "");
+        EXPECT_NE(wordAddress(*load(xmlOf(n.doc)), 5), "");
+
+        EXPECT_NE(xml.find("l4-8:"), std::string::npos);
+        EXPECT_EQ(xmlOf<XojExportHandler>(n.doc).find("l4-8:"), std::string::npos) << "Xournal has no such thing";
+    }
+}
+
+// A page target is 8 characters of base64 or more, whatever number it names: the page must not be made for it
+TEST(LinkFile, wordsLinkedToPagesThatDoNotExist) {
+    gchar* encoded = g_base64_encode(reinterpret_cast<const guchar*>("#page=99999999999"), 17);
+    const auto doc =
+            load(withElement(std::string(R"(<text font="Sans" size="12" x="1" y="1" color="black" styles="l0-2:)") +
+                             encoded + R"(">some words</text>)"));
+    g_free(encoded);
+    ASSERT_NE(doc, nullptr);
+    EXPECT_EQ(doc->getPageCount(), 1U);
+    ASSERT_NE(textOf(*doc).getLinkAtByteOffset(0), nullptr);
+    EXPECT_EQ(wordAddress(*doc, 0), "");
+}

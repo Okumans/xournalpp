@@ -10,11 +10,17 @@
 
 #include <memory>    // for unique_ptr, shared_ptr
 #include <optional>  // for optional
-#include <vector>    // for vector
+#include <span>      // for span
+#include <unordered_map>
+#include <vector>  // for vector
 
 #include "model/LinkTarget.h"  // for LinkTargetPtr
 #include "model/PageRef.h"     // for PageRef
 #include "view/LinkLook.h"     // for LinkLook
+#include "view/LinkedWords.h"  // for LinkedWords
+
+#include "HitResult.h"  // for HitPurpose
+#include "PickAt.h"     // for PickLayer
 
 class Document;
 
@@ -57,7 +63,22 @@ private:
 /// The caller holds the document lock
 bool hasLinkedElements(const XojPage& page);
 
-/// The look of a linked element, for xoj::view::LinkMarks
-std::unique_ptr<xoj::view::LinkLook> linkLookOf(const Element& e);
+/// The looks of an element with links, for xoj::view::LinkMarks
+std::vector<std::unique_ptr<xoj::view::LinkLook>> linkLooksOf(const Element& e);
+
+/// The linked words of elements. Laying a text out takes time, and the pointer asks again and again.
+class LinkedWordsCache {
+public:
+    const std::vector<xoj::view::LinkedWords>& of(const Element& e);
+    void clear() { words.clear(); }
+
+private:
+    std::unordered_map<const Element*, std::vector<xoj::view::LinkedWords>> words;
+};
+
+/// The link at (x, y) among elements with links (Element::hasLinks), in layers as pickAt() takes them. Linked words
+/// under the pointer win over the element they are in, and over what lies below it. The caller holds the document lock.
+std::optional<FoundLink> linkAmong(std::span<const PickLayer> layers, double x, double y, double zoom,
+                                   HitPurpose purpose, LinkedWordsCache& cache);
 
 }  // namespace xoj::interaction

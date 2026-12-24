@@ -402,6 +402,11 @@ std::unique_ptr<xoj::view::LinkLook> outlineLook(const Shape& s) {
     }
     return std::make_unique<xoj::view::OutlineLook>(std::move(paths), s.getStyle().width);
 }
+
+std::vector<xoj::view::LinkedWords> linkedWordsOfLabel(const Shape& s) {
+    const Text* label = s.getLabel();
+    return label && !s.isLabelInEditing() ? xoj::view::linkedWordsOf(*label) : std::vector<xoj::view::LinkedWords>();
+}
 }  // namespace
 
 Hit ClosedShapeInteraction::hitTest(const Element& e, double x, double y, const HitContext& ctx) const {
@@ -414,6 +419,14 @@ std::unique_ptr<xoj::view::LinkLook> ClosedShapeInteraction::linkLook(const Elem
 
 std::unique_ptr<xoj::view::LinkLook> LinearShapeInteraction::linkLook(const Element& e) const {
     return outlineLook(static_cast<const Shape&>(e));
+}
+
+std::vector<xoj::view::LinkedWords> ClosedShapeInteraction::linkedWords(const Element& e) const {
+    return linkedWordsOfLabel(static_cast<const Shape&>(e));
+}
+
+std::vector<xoj::view::LinkedWords> LinearShapeInteraction::linkedWords(const Element& e) const {
+    return linkedWordsOfLabel(static_cast<const Shape&>(e));
 }
 
 bool ClosedShapeInteraction::activate(const Element& e, const ActivateContext& ctx) const {

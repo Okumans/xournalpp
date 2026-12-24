@@ -36,7 +36,7 @@ protected:
     bool allowElementLinks() const override;
     void visitImage(XmlImageNode* image, const Image* i) override;
     /// Shapes are not known to Xournal: export them as strokes
-    void visitShape(XmlNode* layer, const Shape* s) override;
+    void visitShape(XmlNode* layer, const Shape* s, const PageNumbers& pages) override;
 
     /**
      * Export the fill attributes

@@ -186,6 +186,15 @@ void Shape::setColor(Color color) { Element::setColor(color); }
 
 auto Shape::getLabel() const -> const Text* { return label.get(); }
 
+bool Shape::hasLinks() const { return Element::hasLinks() || (label && label->hasLinks()); }
+
+void Shape::keepLinks(const std::function<bool(const LinkTarget&)>& keep) {
+    Element::keepLinks(keep);
+    if (label) {
+        label->keepLinks(keep);
+    }
+}
+
 void Shape::setLabel(std::unique_ptr<Text> newLabel) {
     if (!newLabel || newLabel->getText().empty()) {
         label.reset();

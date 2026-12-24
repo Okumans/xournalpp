@@ -201,6 +201,14 @@ Changes of the Okumans/xournalpp fork:
   click with the Hand tool, `Ctrl`+click with any other. A link to a page
   follows the page when pages are moved, and "Link" elements can lead to pages
   too. Exported PDFs keep all these links, also over a PDF background
+  * Words of a text or of the label of a shape can be a link of their own: press
+    `Ctrl+Shift+K` while editing, with the words selected or the cursor in one,
+    or paste a web address over selected words. While editing, `Ctrl`+click
+    follows it. Older versions open such files without these links and drop them
+    when they save
+  * Selected text of a PDF has a "Link" button in its floating bar. It underlines
+    the text, and the underlined words are the link
+  * Strikethrough in the text editor moved from `Ctrl+Shift+K` to `Ctrl+Shift+X`
 * An apostrophe in the address of a link no longer breaks the export to PDF
 
 ## 1.3.8

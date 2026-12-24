@@ -39,8 +39,8 @@ struct TextEditorTestPeer {
     }
     static void jumpLines(TextEditor* te, GtkTextIter* iter, int count) { te->jumpALine(iter, count); }
     static GtkTextBuffer* buffer(const TextEditor* te) { return te->buffer.get(); }
-    static const std::optional<XojFont>& typingFont(const TextEditor* te) { return te->typingFont; }
-    static const std::optional<Color>& typingColor(const TextEditor* te) { return te->typingColor; }
+    static const std::optional<XojFont>& typingFont(const TextEditor* te) { return te->typing.font; }
+    static const std::optional<Color>& typingColor(const TextEditor* te) { return te->typing.color; }
     static size_t historySize(const TextEditor* te) { return te->textEditHistory.size(); }
     static void prepareHistory(TextEditor* te) { te->prepareTextEditHistory(); }
     static void recordHistory(TextEditor* te) { te->recordTextEditHistory(); }

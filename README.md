@@ -228,13 +228,19 @@ style toggles affect newly typed text. Formatting is preserved when saving `.xop
 files and copying text between Xournal++ text boxes.
 
 While editing text, use `Ctrl+B` for bold, `Ctrl+I` for italic, `Ctrl+U` for
-underline, `Ctrl+Shift+K` for strikethrough, `Ctrl+.` for superscript, `Ctrl+,`
+underline, `Ctrl+Shift+X` for strikethrough, `Ctrl+.` for superscript, `Ctrl+,`
 for subscript, `Ctrl++` / `Ctrl+-` for a larger or smaller font and `Ctrl+A` to
 select everything. `Ctrl+Backspace` / `Ctrl+Delete` delete a word, and with
 `Shift` added they delete to the start or end of the paragraph. The shortcut
 sheet lists these under *Text editing*. The formatting commands are also
 available from the Tools menu and the command palette. These edits are undoable
 through the normal text-edit history.
+
+`Ctrl+Shift+K` links the selected words, or the word at the cursor, to a web
+address or a page of the notebook. With the cursor inside a linked word it edits
+that link. Pasting a web address over selected words links them as well.
+`Ctrl`+click follows a link while editing; otherwise linked words work like
+other links.
 
 ### Pages, layers and PDFs
 
@@ -659,7 +665,8 @@ the Pen color or switch away from Smart Select.
 | --- | --- |
 | PDF floating toolbar color swatch | Choose a color and apply the selected text highlight without switching tools |
 | Select an existing highlight with Smart Select | Use its contextual color swatch to recolor it directly; undo restores the previous color |
-| PDF text-color swatch | Choose the remembered Text-tool color for underlines and strikethroughs |
+| PDF text-color swatch | Choose the remembered Text-tool color for underlines, strikethroughs and links |
+| "Link" in the PDF floating toolbar | Underline the selected text and make it a link to a web address or a page |
 | Shift while drawing a rectangle / ellipse | Constrain to a square / circle |
 | Shift while drawing a line / arrow, or while dragging one of its ends | Constrain to 15-degree increments |
 | Alt while drawing a shape | Draw symmetrically from the initial point; Shift + Alt combines both constraints |

@@ -27,8 +27,10 @@
 #include "model/LinkTarget.h"
 #include "model/Point.h"
 #include "model/Stroke.h"
+#include "model/Text.h"
 #include "model/XojPage.h"
 #include "pdf/base/PdfLinks.h"
+#include "pdf/base/PdfWords.h"
 #include "pdf/base/XojPdfAction.h"
 #include "pdf/base/XojPdfPage.h"
 #include "util/raii/CairoWrappers.h"
@@ -78,6 +80,23 @@ struct Notebook {
         stroke->addPoint(Point(120, 60));
         stroke->setLink(target);
         p->getLayers()[layer]->addElement(std::move(stroke));
+    }
+    /// "see here or there" at (20, 100), of which "here" is linked
+    void linkWords(size_t page, const LinkTargetPtr& target, double angle = 0) {
+        auto text = std::make_unique<Text>();
+        text->setText("see here or there");
+        text->setLinkRange(4, 8, target);
+        text->move(20, 100);
+        text->rotate(20, 100, angle);
+        doc.getPage(page)->getSelectedLayer()->addElement(std::move(text));
+    }
+    /// The middle of a character of the text above
+    xoj::util::Point<double> middleOf(size_t page, int index) const {
+        const auto& text = static_cast<const Text&>(*doc.getPage(page)->getSelectedLayer()->getElementsView().back());
+        PangoRectangle r;
+        pango_layout_index_to_pos(text.createFilledPangoLayout().get(), index, &r);
+        return text.getTransformation() *
+               xoj::util::Point<double>((r.x + 0.5 * r.width) / PANGO_SCALE, (r.y + 0.5 * r.height) / PANGO_SCALE);
     }
     LinkTargetPtr toPage(size_t n) const { return std::make_shared<PageTarget>(doc.getPage(n)->getId()); }
 };
@@ -139,6 +158,17 @@ void makePdf(const fs::path& path) {
         cairo_fill(cr.get());
         cairo_show_page(cr.get());
     }
+}
+
+/// What a click there follows: poppler lists the topmost link first
+std::string targetAt(const std::vector<Found>& links, const xoj::util::Point<double>& p) {
+    for (const auto& [target, r]: links) {
+        if (std::min(r.x1, r.x2) <= p.x && p.x <= std::max(r.x1, r.x2) && std::min(r.y1, r.y2) <= p.y &&
+            p.y <= std::max(r.y1, r.y2)) {
+            return target;
+        }
+    }
+    return "-";
 }
 
 using Targets = std::vector<std::string>;
@@ -234,7 +264,64 @@ TEST(PdfLinks, onlyTheLayersExported) {
     EXPECT_EQ(targetsIn(out, 0), Targets{"https://example.org/1"});
 }
 
+TEST(PdfLinks, linkedWords) {
+    TempDir tmp;
+    Notebook n;
+    n.addPages(2);
+    n.linkWords(0, url("https://example.org/'(<>&"));
+    n.linkWords(1, n.toPage(0));
+    const auto out = tmp.dir / "out.pdf";
+    exportTo(n.doc, out);
+    auto links = linksIn(out, 0);
+    ASSERT_EQ(links.size(), 1u);
+    EXPECT_EQ(targetAt(links, n.middleOf(0, 5)), links[0].target);
+    EXPECT_EQ(targetAt(links, n.middleOf(0, 1)), "-");
+    EXPECT_EQ(targetAt(links, n.middleOf(0, 13)), "-");
+    EXPECT_EQ(targetAt(linksIn(out, 1), n.middleOf(1, 5)), "page 1");
+
+    exportTo(n.doc, out, "2");
+    EXPECT_EQ(targetsIn(out, 0), Targets{}) << "page 1 is not exported";
+
+    n.doc.getPage(0)->getSelectedLayer()->getElements()[0]->setLink(url("https://box.org"));
+    exportTo(n.doc, out);
+    links = linksIn(out, 0);
+    EXPECT_EQ(targetAt(links, n.middleOf(0, 5)).substr(0, 19), "https://example.org");
+    EXPECT_EQ(targetAt(links, n.middleOf(0, 1)), "https://box.org");
+}
+
+TEST(PdfLinks, slantedLinkedWordsDoNotCoverTheirNeighbours) {
+    TempDir tmp;
+    Notebook n;
+    n.addPages(1);
+    n.linkWords(0, url("https://example.org"), 0.7);
+    const auto out = tmp.dir / "out.pdf";
+    exportTo(n.doc, out);
+    const auto links = linksIn(out, 0);
+    for (const int index: {4, 5, 6, 7}) {
+        EXPECT_EQ(targetAt(links, n.middleOf(0, index)), "https://example.org") << index;
+    }
+    EXPECT_EQ(targetAt(links, n.middleOf(0, 1)), "-");
+    EXPECT_EQ(targetAt(links, n.middleOf(0, 12)), "-");
+}
+
 #ifdef ENABLE_QPDF
+TEST(PdfLinks, linkedWordsOverAPdf) {
+    TempDir tmp;
+    const auto background = tmp.dir / "background.pdf";
+    makePdf(background);
+    Notebook n;
+    ASSERT_TRUE(n.doc.readPdf(background, true, false));
+    n.linkWords(0, url("https://example.org"));
+    n.linkWords(1, n.toPage(0));
+    const auto out = tmp.dir / "out.pdf";
+    exportTo(n.doc, out);
+    EXPECT_EQ(targetsIn(out, 0), (Targets{"https://background.org", "https://example.org"}));
+    EXPECT_EQ(targetAt(linksIn(out, 0), n.middleOf(0, 5)), "https://example.org");
+    EXPECT_EQ(targetAt(linksIn(out, 1), n.middleOf(1, 5)), "page 1");
+    exportTo(n.doc, out, "2");
+    EXPECT_EQ(targetsIn(out, 0), Targets{"https://background.org"});
+}
+
 TEST(PdfLinks, overAPdf) {
     TempDir tmp;
     const auto background = tmp.dir / "background.pdf";
@@ -270,5 +357,51 @@ TEST(PdfLinks, overAPdf) {
 
     exportTo(n.doc, out, nullptr, nullptr, false, PdfExportBackend::CAIRO);
     EXPECT_EQ(targetsIn(out, 0), (Targets{"https://example.org", "page 4"}));
+}
+TEST(PdfLinks, aLineUnderWordsOfThePdfLinksTheWords) {
+    TempDir tmp;
+    const auto background = tmp.dir / "background.pdf";
+    {
+        xoj::util::CairoSurfaceSPtr surface(cairo_pdf_surface_create(background.string().c_str(), WIDTH, HEIGHT),
+                                            xoj::util::adopt);
+        xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
+        cairo_select_font_face(cr.get(), "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+        cairo_set_font_size(cr.get(), 20);
+        cairo_move_to(cr.get(), 20, 50);
+        cairo_show_text(cr.get(), "a line further up");
+        cairo_move_to(cr.get(), 20, 100);
+        cairo_show_text(cr.get(), "some words here");
+        cairo_show_page(cr.get());
+    }
+    Notebook n;
+    ASSERT_TRUE(n.doc.readPdf(background, true, false));
+    const auto lines = n.doc.getPdfPage(0)->selectTextLines({20, 95, 100, 98}, XojPdfPageSelectionStyle::Area).rects;
+    ASSERT_FALSE(lines.empty());
+    const auto full = n.doc.getPdfPage(0)->selectTextLines({0, 60, 200, 130}, XojPdfPageSelectionStyle::Area).rects;
+    ASSERT_FALSE(full.empty());
+    const double bottom = std::max(full[0].y1, full[0].y2);
+
+    const auto underline = [&](double y) {
+        auto stroke = std::make_unique<Stroke>();
+        stroke->setToolType(StrokeTool::HIGHLIGHTER);
+        stroke->setWidth(1);
+        stroke->addPoint(Point(20, y));
+        stroke->addPoint(Point(100, y));
+        stroke->setLink(url("https://example.org"));
+        return stroke;
+    };
+    const auto pdfPage = n.doc.getPdfPage(0);
+    EXPECT_FALSE(xoj::pdf::wordsAbove(*underline(bottom + 30), *pdfPage)) << "moved away";
+    EXPECT_FALSE(xoj::pdf::wordsAbove(*underline(bottom - 6), *pdfPage)) << "strikes the words through";
+    const auto words = xoj::pdf::wordsAbove(*underline(bottom), *pdfPage);
+    ASSERT_TRUE(words);
+    EXPECT_GT(words->height, 10);
+    EXPECT_LT(words->height, 35) << "one line only";
+
+    n.doc.getPage(0)->getSelectedLayer()->addElement(underline(bottom));
+    const auto out = tmp.dir / "out.pdf";
+    exportTo(n.doc, out);
+    EXPECT_EQ(targetAt(linksIn(out, 0), {60, bottom - 8}), "https://example.org");
+    EXPECT_EQ(targetAt(linksIn(out, 0), {60, 45}), "-");
 }
 #endif

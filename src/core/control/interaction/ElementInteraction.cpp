@@ -35,6 +35,10 @@ Hit ElementInteraction::hitTest(const Element& e, double x, double y, const HitC
 
 bool ElementInteraction::activate(const Element&, const ActivateContext&) const { return false; }
 
+std::vector<xoj::view::LinkedWords> ElementInteraction::linkedWords(const Element&) const { return {}; }
+
+std::optional<Underline> ElementInteraction::underline(const Element&) const { return std::nullopt; }
+
 std::unique_ptr<xoj::view::LinkLook> ElementInteraction::linkLook(const Element& e) const {
     using xoj::view::OutlineLook;
     return std::make_unique<OutlineLook>(std::vector{OutlineLook::border({}, e.getSelectionBounds())}, 0.0);

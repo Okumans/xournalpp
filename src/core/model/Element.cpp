@@ -97,6 +97,14 @@ auto Element::getLink() const -> const LinkTargetPtr& { return this->link; }
 
 void Element::setLink(LinkTargetPtr target) { this->link = std::move(target); }
 
+bool Element::hasLinks() const { return this->link != nullptr; }
+
+void Element::keepLinks(const std::function<bool(const LinkTarget&)>& keep) {
+    if (this->link && !keep(*this->link)) {
+        this->link = nullptr;
+    }
+}
+
 auto Element::intersectsArea(double x, double y, double width, double height) const -> bool {
     return this->getBoundingBox().intersects(xoj::util::Rectangle<double>(x, y, width, height)).has_value();
 }
@@ -126,13 +134,12 @@ void Element::readSerialized(ObjectInputStream& in) {
 namespace xoj {
 
 auto commonLink(const std::vector<const Element*>& elements) -> std::optional<LinkTargetPtr> {
-    if (elements.empty()) {
-        return LinkTargetPtr{};
+    std::vector<LinkTargetPtr> links;
+    links.reserve(elements.size());
+    for (const Element* e: elements) {
+        links.push_back(e->getLink());
     }
-    const auto& first = elements.front()->getLink();
-    const bool same = std::all_of(elements.begin(), elements.end(),
-                                  [&first](const Element* e) { return sameTarget(e->getLink(), first); });
-    return same ? std::optional(first) : std::nullopt;
+    return commonTarget(links);
 }
 
 auto refElementContainer(const std::vector<ElementPtr>& elements) -> std::vector<Element*> {

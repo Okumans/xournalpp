@@ -57,6 +57,8 @@ public:
     struct Request {
         /// Empty if the things to link have different links; nullptr if none of them has one
         std::optional<LinkTargetPtr> current;
+        /// Says that they differ, for the case that `current` is empty. Translated.
+        const char* mixedNote = "";
         size_t currentPage = 0;
         /// Sets the link, or removes it (nullptr)
         std::function<void(LinkTargetPtr)> apply;

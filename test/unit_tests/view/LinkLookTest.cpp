@@ -15,6 +15,7 @@
 #include <cairo.h>
 #include <gtest/gtest.h>
 
+#include "control/interaction/ElementInteraction.h"
 #include "control/interaction/PageLinks.h"
 #include "model/Element.h"
 #include "model/Image.h"
@@ -106,9 +107,10 @@ std::vector<std::unique_ptr<Element>> oneOfEachKind() {
 
 TEST(LinkLook, everyKindOfElementHasOneAndStaysInItsBounds) {
     for (const auto& e: oneOfEachKind()) {
-        const auto look = xoj::interaction::linkLookOf(*e);
+        const auto& interaction = xoj::interaction::interactionFor(*e);
+        const auto look = interaction.linkLook(*e);
         ASSERT_NE(look, nullptr) << e->getType();
-        EXPECT_TRUE(look->equals(*xoj::interaction::linkLookOf(*e))) << e->getType();
+        EXPECT_TRUE(look->equals(*interaction.linkLook(*e))) << e->getType();
         for (double zoom: {0.5, 1.0}) {
             const Range b = look->bounds(zoom);
             for (LinkState state: {LinkState::Rest, LinkState::Hovered}) {
@@ -154,7 +156,7 @@ TEST(LinkLook, underline) {
 }
 
 TEST(LinkLook, marksAreForTheCanvasOnly) {
-    const LinkMarks marks{&xoj::interaction::linkLookOf, Color(0x0066ffU), 1};
+    const LinkMarks marks{&xoj::interaction::linkLooksOf, Color(0x0066ffU), 1};
     const auto plain = std::make_shared<XojPage>(SIZE, SIZE);
     const auto linked = std::make_shared<XojPage>(SIZE, SIZE);
     for (auto& e: oneOfEachKind()) {
