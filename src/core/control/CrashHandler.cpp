@@ -131,10 +131,11 @@ void emergencySave() {
 
     SaveHandler handler;
     handler.prepareSave(doc, filepath);
-    handler.saveTo(filepath);
+    // The file of an earlier crash may be the only copy of a document: it is replaced only by a complete one
+    const std::string error = handler.saveAndReplace(fs::path(filepath) += ".tmp", {});
 
-    if (!handler.getErrorMessage().empty()) {
-        std::cerr << "Error: " << handler.getErrorMessage() << std::endl;
+    if (!error.empty()) {
+        std::cerr << "Error: " << error << std::endl;
     } else {
         std::cerr << "Successfully saved document to \"" << char_cast(filepath.u8string()) << "\"" << std::endl;
     }

@@ -18,6 +18,7 @@
 #include <glib.h>                   // for g_free, g_strdup_printf
 #include <zip.h>                    // for zip_open, zip_file_add, ...
 
+#include "control/exportformat/BackgroundPdf.h"  // for refusalToWrite
 #include "control/pagetype/PageTypeHandler.h"  // for PageTypeHandler
 #include "control/xml/XmlImageNode.h"          // for XmlImageNode
 #include "control/xml/XmlNode.h"               // for XmlNode
@@ -85,6 +86,8 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
     this->firstPdfPageVisited = false;
     this->attachBgId = 1;
     this->errorMessage.clear();
+    this->refusal = xoj::exporting::refusalToWrite(*doc, target);
+    this->errorMessage = this->refusal;
     this->pdfStorage = PdfStorage::NONE;
     this->zipContainer = false;
     this->audioEntries.clear();
@@ -778,6 +781,9 @@ auto SaveHandler::getPrunedPdf() -> std::shared_ptr<const std::string> {
 }
 
 void SaveHandler::saveTo(const fs::path& filepath, ProgressListener* listener) {
+    if (!this->refusal.empty()) {
+        return;  // Nothing is opened: opening alone would truncate the file
+    }
     if (this->zipContainer) {
         saveToZip(filepath, listener);
         return;

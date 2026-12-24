@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <string>  // for string
+
 #include "filesystem.h"  // for path
 
 class Document;
@@ -25,5 +27,11 @@ namespace xoj::exporting {
  * @throws fs::filesystem_error if the paths cannot be compared
  */
 bool isNeededBackgroundPdf(const Document& doc, const fs::path& target);
+
+/**
+ * To call before a file of the document is written: by every writer, for every file.
+ * @return Why `target` must not be written (a message for the user), empty if it may be
+ */
+std::string refusalToWrite(const Document& doc, const fs::path& target);
 
 }  // namespace xoj::exporting

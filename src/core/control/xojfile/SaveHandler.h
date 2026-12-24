@@ -124,6 +124,8 @@ protected:
     int attachBgId;
 
     std::string errorMessage;
+    /// Why the target of prepareSave() must not be written, empty if it may be
+    std::string refusal;
 
     /// Ids of the bindable elements (closed shapes, non-empty Text) of the layer being written
     std::unordered_set<ShapeId> layerShapeTargets;

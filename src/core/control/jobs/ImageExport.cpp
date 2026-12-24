@@ -5,6 +5,7 @@
 #include <utility>  // for move
 #include <vector>   // for vector
 
+#include "control/exportformat/BackgroundPdf.h"          // for refusalToWrite
 #include "control/exportformat/PageImageExportFormat.h"  // for PageImageExportFormat
 #include "control/jobs/BaseExportJob.h"                  // for EXPORT_BACKGROUND_NONE, EXPO...
 #include "model/Document.h"              // for Document
@@ -187,6 +188,21 @@ void ImageExport::exportGraphics(ProgressListener* stateListener) {
         for (size_t x = e.first; x <= e.last && x < count; x++) {
             selectedPages[x] = true;
             selectedCount++;
+        }
+    }
+
+    // All names before the first file, so that a refused export writes nothing
+    {
+        std::shared_lock lock(*doc);
+        for (size_t i = 0; i < count; i++) {
+            if (!selectedPages[i]) {
+                continue;
+            }
+            this->lastError =
+                    xoj::exporting::refusalToWrite(*doc, getFilenameWithNumber(onePage ? SINGLE_PAGE : i + 1));
+            if (!this->lastError.empty()) {
+                return;
+            }
         }
     }
 

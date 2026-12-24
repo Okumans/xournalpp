@@ -1,6 +1,9 @@
 #include "BackgroundPdf.h"
 
+#include <glib.h>  // for g_warning
+
 #include "model/Document.h"  // for Document
+#include "util/i18n.h"       // for _
 
 namespace xoj::exporting {
 
@@ -17,6 +20,18 @@ bool isNeededBackgroundPdf(const Document& doc, const fs::path& target) {
         return false;  // The notebook has its own copy
     }
     return !pdf.empty() && fs::exists(pdf) && fs::weakly_canonical(target) == fs::weakly_canonical(pdf);
+}
+
+std::string refusalToWrite(const Document& doc, const fs::path& target) {
+    try {
+        if (isNeededBackgroundPdf(doc, target)) {
+            return _("Do not overwrite the background PDF! This will cause errors!");
+        }
+    } catch (const fs::filesystem_error& fe) {
+        g_warning("%s", fe.what());
+        return std::string(_("The check for overwriting the background failed with:\n")) + fe.what();
+    }
+    return {};
 }
 
 }  // namespace xoj::exporting
