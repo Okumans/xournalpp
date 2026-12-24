@@ -27,6 +27,7 @@
 #include <gtk/gtk.h>  // for GtkWidget, GtkAllocation
 
 #include "control/zoom/ZoomListener.h"     // for ZoomListener
+#include "gui/PageBufferBudget.h"          // for PageBufferFate
 #include "gui/inputdevices/InputEvents.h"  // for KeyEvent
 #include "gui/widgets/ColorPickLoupe.h"    // for ColorPickLoupe
 #include "model/DocumentChangeType.h"      // for DocumentChangeType
@@ -143,6 +144,8 @@ public:
         return this->preloadGeneration.load(std::memory_order_acquire);
     }
     [[nodiscard]] unsigned int getPreloadTimerId() const { return this->preloadTimeout.getId(); }
+    /// For tests: the bytes the page buffers may take
+    void setPageBufferBudget(std::size_t bytes) { this->pageBufferBudget = bytes; }
     [[nodiscard]] gint64 getPreloadDeadlineUs() const { return this->preloadDeadlineUs; }
 
 
@@ -225,6 +228,12 @@ private:
     static auto preloadPagesTimer(XournalView* widget) -> gboolean;
 
     void cleanupBufferCache();
+    /**
+     * Release the buffers and textures which do not fit into the budget, the farthest from the current page first
+     *
+     * @return the fate of every page: pages which are not rendered yet must not be loaded if it says DROP
+     */
+    auto enforceBufferBudget() -> std::vector<xoj::gui::PageBufferFate>;
     void preloadVisiblePages(std::uint64_t generation);
     void preloadSurroundingPages(std::uint64_t generation);
     void schedulePreloadPages();
@@ -287,6 +296,8 @@ private:
      * Direction of the latest page transition: 1 for forward/downward, -1 for backward/upward.
      */
     int preloadDirection = 1;
+
+    std::size_t pageBufferBudget = xoj::gui::PAGE_BUFFER_BUDGET;
     std::optional<Range> lastSelectionPaintBounds;
 
     friend class Layout;

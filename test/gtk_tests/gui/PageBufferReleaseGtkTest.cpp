@@ -55,4 +55,25 @@ TEST_F(PageBufferReleaseGtkTest, aReplacedBufferThatWasPaintedIsReleasedByTheUiT
     EXPECT_EQ(release.by, std::this_thread::get_id());
 }
 
+TEST_F(PageBufferReleaseGtkTest, pagesOverTheBudgetAreReleasedAndNotPreloaded) {
+    makePages(8);
+    auto* xournal = window->getXournal();
+    auto loaded = [xournal](size_t page) { return xournal->getViewFor(page)->hasBuffer(); };
+    ASSERT_TRUE(waitFor([&]() { return loaded(0) && loaded(3); }));  // within the budget, neighbours are preloaded
+    ASSERT_FALSE(xournal->getViewFor(3)->isVisible());
+
+    xournal->setPageBufferBudget(0);
+    control->getScrollHandler()->jumpToPage(1);
+    runMainLoop(600);  // past the delay of the preload
+    EXPECT_TRUE(loaded(1));
+    for (size_t i = 0; i < 8; i++) {
+        const auto* view = xournal->getViewFor(i);
+        EXPECT_EQ(loaded(i), view->isVisible() || i == xournal->getCurrentPage()) << "page " << i;
+    }
+
+    xournal->setPageBufferBudget(xoj::gui::PAGE_BUFFER_BUDGET);
+    control->getScrollHandler()->jumpToPage(2);
+    EXPECT_TRUE(waitFor([&]() { return loaded(0) && loaded(5); }));
+}
+
 }  // namespace
