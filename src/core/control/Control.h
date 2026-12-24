@@ -629,6 +629,10 @@ private:
     GtkProgressBar* pgState = nullptr;
     size_t maxState = 0;
     bool isBlocking;
+    /// Requests to close the document that came while a blocking job was running, run once it is done
+    std::vector<std::function<void()>> afterBlocking;
+    /// A quit is waiting for a job or for the user's answer: further requests change nothing
+    bool quitPending = false;
 
     GladeSearchpath* gladeSearchPath;
 
