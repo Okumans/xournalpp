@@ -34,6 +34,10 @@ void RectangularElement::rotate(double x0, double y0, double th) {
     this->sizeCalculated = false;
 }
 
+auto RectangularElement::rememberGeometry() -> GeometryRestorer {
+    return [this, matrix = this->transformationMatrix] { setTransformation(matrix); };
+}
+
 auto RectangularElement::distanceTo(double x, double y) const -> double {
     auto p = this->transformationMatrix.inverse() * xoj::util::Point<double>(x, y);
     // Coordinates of the point in the rectangle that is the closest to p, in local Element coordinates

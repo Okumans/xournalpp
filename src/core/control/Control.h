@@ -80,6 +80,10 @@ class XojPdfRectangle;
 class ActionDatabase;
 class NavigationHistory;
 
+namespace xoj {
+struct PageChange;
+}  // namespace xoj
+
 namespace xoj::stylebar {
 class StyleBarController;
 }  // namespace xoj::stylebar
@@ -291,6 +295,8 @@ public:
     /// Rotates whole pages: background, annotations and page format
     /// @param degreesCW 90, 180 or 270
     void rotatePages(const std::vector<size_t>& pageNumbers, int degreesCW);
+    /// Turns and resizes pages, as one undo step. Tells the user if it does not work.
+    void transformPages(const std::vector<size_t>& pageNumbers, const xoj::PageChange& change);
     /// Returns sidebar multi-selection if non-empty, otherwise {getCurrentPageNo()} if valid.
     std::vector<size_t> getSelectedPageIndices() const;
     void exportSelectedPages();

@@ -16,6 +16,8 @@
 #include <string>   // for string
 #include <vector>   // for vector
 
+#include "model/PageTransform.h"  // for PageTransform
+
 #include "filesystem.h"  // for path
 
 namespace xoj::pdf {
@@ -30,10 +32,11 @@ struct PdfEditResult {
     explicit operator bool() const { return bytes != nullptr; }
 };
 
-struct PdfPageRotation {
+struct PdfPageTransform {
     size_t page = 0;
-    int degreesCW = 0;  ///< A multiple of 90
-    /// Leaves the page as it is, and appends a rotated copy: for a page that something else shows as well
+    /// In the coordinates of the page as it is displayed
+    PageTransform transform{};
+    /// Leaves the page as it is, and appends a transformed copy: for a page that something else shows as well
     bool copy = false;
 };
 
@@ -43,16 +46,20 @@ struct PdfPageRotation {
  */
 class PdfDocumentEditor {
 public:
-    /// The equivalent of an angle (a multiple of 90) in {0, 90, 180, 270}
-    static int normalizeDegrees(int degreesCW);
+    /// Whether the functions below work at all
+    static bool isSupported();
 
     /// Appends the given pages of a file. An empty base stands for a PDF without pages.
     static PdfEditResult appendPagesFromFile(const PdfBytes& base, const fs::path& source,
                                              const std::vector<size_t>& pages, const std::string& password = "");
 
-    /// Applies the rotations one after the other
-    static PdfEditResult rotatePages(const PdfBytes& base, const std::vector<PdfPageRotation>& rotations,
-                                     const std::string& password = "");
+    /**
+     * Turns and resizes pages, one after the other. Text, links, bookmarks, annotations and form fields stay with the
+     * content. The new page shows nothing that was hidden before, but what it cuts off stays in the PDF: a later
+     * transformation can bring it back. Copies share the content of the page.
+     */
+    static PdfEditResult transformPages(const PdfBytes& base, const std::vector<PdfPageTransform>& transforms,
+                                        const std::string& password = "");
 
     /// Whether pruneToPages() can remove pages
     static bool canPrune();

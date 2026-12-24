@@ -13,7 +13,8 @@ from typing import NamedTuple
 
 import numpy as np
 
-from e2elib import (CANVAS_Y0, CANVAS_Y1, AppSettings, Frame, Point, Rect, T, bbox_of_mask, parse_ppm, scenario,
+from e2elib import (CANVAS_Y0, CANVAS_Y1, AppSettings, Frame, Point, Rect, T, bbox_of_mask, frame_diff, make_pdf,
+                    parse_ppm, scenario,
 )
 
 
@@ -518,6 +519,83 @@ def drag_layers(t: T) -> None:
     t.snap("background-hidden", eye)
     hidden = int((np.abs(eye[615:645, 144:174].astype(int) - before[615:645, 144:174].astype(int)).sum(axis=2) > 40).sum())
     t.check(hidden > 20, "the eye of the background row shows it hidden", str(hidden))
+
+
+# ------------------------------------------------------------------------------------------------------------ resize ---
+LETTER = (612, 792)
+A3 = (842, 1191)
+
+
+def choose_a3(t: T) -> None:
+    """In the dialog Resize and Rotate Page: its paper size row has the focus, and A3 is the first entry."""
+    t.key("space")
+    t.settle(timeout=2, quiet=0.3)
+    t.key("Home")
+    t.key("Return")
+    t.settle(timeout=3, quiet=0.4)
+
+
+@scenario("pdfops.resize_page", "pdf")
+def resize_page(t: T) -> None:
+    """A PDF page gets a larger paper, with margins above and below: its text can still be selected, undo brings back
+    the old page, and saving, loading and exporting keep the new one."""
+    pdf = t.work / "text.pdf"
+    make_pdf(pdf, pages=1, texts=["Highlight me please"])
+    t.start(width=LETTER[0], height=LETTER[1], pdf=pdf)
+    t.settle(timeout=8)
+
+    _, shown, img = t.open_window("resize")
+    t.check(shown, "the dialog opens from the command palette")
+    t.snap("dialog", img)
+    choose_a3(t)
+    t.snap("a3")
+    t.key("Return")
+    t.settle(timeout=6, quiet=0.6)
+    t.check(t.save(), "the notebook is saved")
+    t.check(saved_sizes(t) == [A3], "the page is A3, as upright as it was", str(saved_sizes(t)))
+    got = embedded_pdf(t, t.doc_path)
+    t.check([(p.width, p.height) for p in got] == [A3], "and so is the PDF page in the notebook", str(got))
+
+    t.combo("ctrl+z")
+    t.settle(timeout=5, quiet=0.5)
+    t.check(t.save(), "the notebook is saved again")
+    t.check(saved_sizes(t) == [LETTER], "one undo brings back the page", str(saved_sizes(t)))
+    t.combo("ctrl+shift+z")
+    t.settle(timeout=5, quiet=0.5)
+    t.check(t.save(), "and saved once more")
+    t.check(saved_sizes(t) == [A3], "redo makes it large again", str(saved_sizes(t)))
+
+    t.combo("ctrl+q")
+    t.wait_exit(8)
+    t.launch(t.doc_path, settings={"tools.current": "selectPdfTextLinear"})
+    t.settle(timeout=8, quiet=0.6)
+    t.snap("loaded")
+    t.page_w = A3[0]
+    t.find_page()
+    before = t.frame()
+    line = text_line(t, before)
+    t.drag([(line[0] + 4, centre(line)[1]), (line[2] - 4, centre(line)[1])], step=6)
+    after = t.settle(timeout=3, quiet=0.5)
+    t.snap("text-selected", after)
+    t.check(frame_diff(before[line[1]:line[3], line[0]:line[2]], after[line[1]:line[3], line[0]:line[2]]) > 300, "a drag selects the text of the page")
+
+    out = t.work / "resized.pdf"
+    open_export_dialog(t, "export as pdf")
+    t.choose_file(out)
+    t.check(t.wait_for(lambda: out.exists() and out.stat().st_size > 100, 15), "the PDF is written")
+    t.check([(p.width, p.height) for p in pdf_pages(out)] == [A3], "the exported page has the new size")
+    text = subprocess.run(["pdftotext", str(out), "-"], check=True, timeout=30, capture_output=True, text=True).stdout
+    t.check("Highlight me please" in text, "its text is still text", repr(text))
+
+
+def text_line(t: T, img: Frame) -> Rect:
+    """The bounding box of what is dark on the page"""
+    assert t.page_rect is not None
+    x0, y0, x1, y1 = t.page_rect
+    dark = img[y0 + 60:y1 - 60, x0 + 5:x1 - 5].max(axis=2) < 110
+    box = bbox_of_mask(dark)
+    assert box is not None, "no text on the page"
+    return box[0] + x0 + 5, box[1] + y0 + 60, box[2] + x0 + 5, box[3] + y0 + 60
 
 
 # ------------------------------------------------------------------------------------------------------------ export ---

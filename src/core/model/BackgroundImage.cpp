@@ -1,12 +1,16 @@
 #include "BackgroundImage.h"
 
-#include <string>   // for string
-#include <utility>  // for move
+#include <algorithm>  // for min, max
+#include <cmath>      // for abs, lround, sqrt
+#include <string>     // for string
+#include <utility>    // for move, as_const
 
 #include <glib-object.h>  // for g_object_unref
 
 #include "util/Stacktrace.h"  // for Stacktrace
 #include "util/StringUtils.h"
+
+#include "PageTransform.h"  // for PageTransform, PageSize, nearlyEqual
 
 /*
  * The contents of a background image
@@ -114,5 +118,55 @@ auto BackgroundImage::rotated(int deltaDegreesCW) const -> BackgroundImage {
     }
     BackgroundImage out;
     out.img = std::make_shared<Content>(rotatedBuf, this->img->path, true);
+    return out;
+}
+
+auto BackgroundImage::transformed(const xoj::PageTransform& transform, xoj::PageSize page) const -> BackgroundImage {
+    BackgroundImage image = rotated(transform.degreesCW);
+    const auto* pixbuf = std::as_const(image).getPixbuf();
+    // The image on the new page
+    const auto place = transform.apply(xoj::util::Rectangle<double>(0, 0, page.width, page.height));
+    const bool coversPage = std::abs(place.x) < 0.01 && std::abs(place.y) < 0.01 &&
+                            xoj::nearlyEqual({place.width, place.height}, transform.size);
+    if (!pixbuf || coversPage || place.width <= 0 || place.height <= 0) {
+        return image;
+    }
+
+    // As many pixels per point as the image has, unless the result would get too large to handle
+    constexpr double MAX_LENGTH = 16384;
+    constexpr double MAX_AREA = 64e6;
+    double sx = gdk_pixbuf_get_width(pixbuf) / place.width;
+    double sy = gdk_pixbuf_get_height(pixbuf) / place.height;
+    const double wanted = transform.size.width * sx * transform.size.height * sy;
+    const double reduction = std::min({1.0, MAX_LENGTH / (transform.size.width * sx),
+                                       MAX_LENGTH / (transform.size.height * sy), std::sqrt(MAX_AREA / wanted)});
+    sx *= reduction;
+    sy *= reduction;
+
+    const int width = std::max(1, static_cast<int>(std::lround(transform.size.width * sx)));
+    const int height = std::max(1, static_cast<int>(std::lround(transform.size.height * sy)));
+    GdkPixbuf* canvas = gdk_pixbuf_new(GDK_COLORSPACE_RGB, gdk_pixbuf_get_has_alpha(pixbuf), 8, width, height);
+    if (!canvas) {
+        return image;
+    }
+    gdk_pixbuf_fill(canvas, 0xffffffff);
+
+    const int left = static_cast<int>(std::lround(place.x * sx));
+    const int top = static_cast<int>(std::lround(place.y * sy));
+    const int x0 = std::max(left, 0);
+    const int y0 = std::max(top, 0);
+    const int x1 = std::min(left + static_cast<int>(std::lround(place.width * sx)), width);
+    const int y1 = std::min(top + static_cast<int>(std::lround(place.height * sy)), height);
+    if (x0 < x1 && y0 < y1) {
+        if (reduction == 1.0) {
+            gdk_pixbuf_copy_area(pixbuf, x0 - left, y0 - top, x1 - x0, y1 - y0, canvas, x0, y0);
+        } else {
+            gdk_pixbuf_scale(pixbuf, canvas, x0, y0, x1 - x0, y1 - y0, left, top, reduction, reduction,
+                             GDK_INTERP_BILINEAR);
+        }
+    }
+
+    BackgroundImage out;
+    out.img = std::make_shared<Content>(canvas, this->img->path, true);
     return out;
 }

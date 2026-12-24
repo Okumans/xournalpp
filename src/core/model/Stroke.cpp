@@ -370,6 +370,20 @@ void Stroke::scale(double x0, double y0, double fx, double fy, double rotation, 
     this->sizeCalculated = false;
 }
 
+void Stroke::scaleWithPage(double factor) {
+    Element::scaleWithPage(factor);
+    this->lineStyle = this->lineStyle.scaled(factor);
+}
+
+auto Stroke::rememberGeometry() -> GeometryRestorer {
+    return [this, points = this->points, width = this->width, lineStyle = this->lineStyle] {
+        this->points = points;
+        this->width = width;
+        this->lineStyle = lineStyle;
+        this->sizeCalculated = false;
+    };
+}
+
 auto Stroke::hasPressure() const -> bool {
     if (!this->points.empty()) {
         return this->points[0].z != Point::NO_PRESSURE;

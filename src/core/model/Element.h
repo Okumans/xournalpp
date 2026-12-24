@@ -13,7 +13,8 @@
 
 #include <atomic>  // for atomic
 #include <cstddef>  // for ptrdiff_t
-#include <memory>   // for unique_ptr
+#include <functional>  // for function
+#include <memory>      // for unique_ptr
 #include <mutex>    // for mutex
 #include <vector>   // for vector
 
@@ -67,6 +68,15 @@ public:
     virtual void move(double dx, double dy) = 0;
     virtual void scale(double x0, double y0, double fx, double fy, double rotation, bool restoreLineWidth) = 0;
     virtual void rotate(double x0, double y0, double th) = 0;
+
+    /// Scales everything about the origin of the page, line widths, dashes and text included, as if the page itself
+    /// became larger or smaller
+    virtual void scaleWithPage(double factor);
+
+    using GeometryRestorer = std::function<void()>;
+    /// What puts back exactly (rather than by calculating backwards) all that the functions above change. It refers to
+    /// this element, and can be called any number of times.
+    [[nodiscard]] virtual auto rememberGeometry() -> GeometryRestorer = 0;
 
     virtual void setColor(Color color);
     Color getColor() const;

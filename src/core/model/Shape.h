@@ -106,6 +106,9 @@ public:
     /// approximate).
     void scale(double x0, double y0, double fx, double fy, double rotation, bool restoreLineWidth) override;
     void rotate(double x0, double y0, double th) override;
+    /// Unlike scale(), the text of the label becomes larger or smaller as well
+    void scaleWithPage(double factor) override;
+    auto rememberGeometry() -> GeometryRestorer override;
 
     double distanceTo(double x, double y) const override;
     bool isInSelection(ShapeContainer* container) const override;

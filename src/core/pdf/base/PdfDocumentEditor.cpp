@@ -21,11 +21,11 @@
 #include <qpdf/QPDFWriter.hh>
 
 #include "util/StringUtils.h"  // for char_cast
+
+#include "PdfPageTransformer.h"  // for PdfPageTransformer
 #endif
 
 namespace xoj::pdf {
-
-int PdfDocumentEditor::normalizeDegrees(int degreesCW) { return ((degreesCW % 360) + 360) % 360; }
 
 #ifdef ENABLE_QPDF
 
@@ -48,11 +48,6 @@ QPDFPageObjectHelper pageAt(const std::vector<QPDFPageObjectHelper>& pages, size
         throw std::runtime_error(FS(_F("There is no page {1} in a PDF of {2} pages.") % (n + 1) % pages.size()));
     }
     return pages[n];
-}
-
-QPDFPageObjectHelper copyOf(QPDFPageObjectHelper page, QPDF& owner) {
-    page.getObjectHandle().makeResourcesIndirect(owner);
-    return page.shallowCopyPage();
 }
 
 PdfEditResult failure(const std::exception& e) {
@@ -91,36 +86,29 @@ auto PdfDocumentEditor::appendPagesFromFile(const PdfBytes& base, const fs::path
     }
 }
 
-auto PdfDocumentEditor::rotatePages(const PdfBytes& base, const std::vector<PdfPageRotation>& rotations,
-                                    const std::string& password) -> PdfEditResult {
+auto PdfDocumentEditor::transformPages(const PdfBytes& base, const std::vector<PdfPageTransform>& transforms,
+                                       const std::string& password) -> PdfEditResult {
     try {
         if (!base) {
             throw std::runtime_error(_("The PDF is missing."));
         }
         QPDF pdf;
         open(pdf, base, password);
-        QPDFPageDocumentHelper helper(pdf);
-        auto pages = helper.getAllPages();
+        PdfPageTransformer transformer(pdf);
 
         PdfEditResult res;
-        for (const auto& rotation: rotations) {
-            auto page = pageAt(pages, rotation.page);
-            size_t index = rotation.page;
-            if (rotation.copy) {
-                page = copyOf(page, pdf);
-                helper.addPage(page, false);
-                index = pages.size();
-                pages.push_back(page);
-            }
-            page.rotatePage(normalizeDegrees(rotation.degreesCW), true);
-            res.pages.push_back(index);
+        for (const auto& t: transforms) {
+            res.pages.push_back(transformer.transform(t));
         }
+        transformer.finish();
         res.bytes = write(pdf);
         return res;
     } catch (const std::exception& e) {
         return failure(e);
     }
 }
+
+bool PdfDocumentEditor::isSupported() { return true; }
 
 bool PdfDocumentEditor::canPrune() { return true; }
 
@@ -169,10 +157,12 @@ auto PdfDocumentEditor::appendPagesFromFile(const PdfBytes&, const fs::path&, co
     return notSupported();
 }
 
-auto PdfDocumentEditor::rotatePages(const PdfBytes&, const std::vector<PdfPageRotation>&, const std::string&)
+auto PdfDocumentEditor::transformPages(const PdfBytes&, const std::vector<PdfPageTransform>&, const std::string&)
         -> PdfEditResult {
     return notSupported();
 }
+
+bool PdfDocumentEditor::isSupported() { return false; }
 
 bool PdfDocumentEditor::canPrune() { return false; }
 

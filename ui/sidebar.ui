@@ -25,6 +25,10 @@
         <attribute name="label" translatable="yes">Rotate 180°</attribute>
         <attribute name="action">win.rotate-page-180</attribute>
       </item>
+      <item>
+        <attribute name="label" translatable="yes">Resize and Rotate _Page…</attribute>
+        <attribute name="action">win.paper-format</attribute>
+      </item>
     </section>
     <section>
       <item>
@@ -157,6 +161,10 @@
         <item>
           <attribute name="label" translatable="yes">Rotate 180°</attribute>
           <attribute name="action">win.rotate-page-180</attribute>
+        </item>
+        <item>
+          <attribute name="label" translatable="yes">Resize and Rotate _Page…</attribute>
+          <attribute name="action">win.paper-format</attribute>
         </item>
       </submenu>
     </section>

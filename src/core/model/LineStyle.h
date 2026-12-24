@@ -50,6 +50,9 @@ public:
      */
     void setDashes(std::vector<double>&& dashes);
 
+    /// The same style with longer or shorter dashes
+    LineStyle scaled(double factor) const;
+
 private:
     std::vector<double> dashes;
 };
