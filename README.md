@@ -244,15 +244,16 @@ through the normal text-edit history.
 - **Insert PDF Pages.** Pick pages of another PDF from thumbnails or a range
   such as `1-3, 5`, then insert them after or before the current page, or at the
   end.
-- **Rotate.** 90° either way or 180°. The background and the annotations turn
-  together, and undo works.
+- **Resize and rotate.** Turn pages by 90° either way or 180° in one click, or
+  open "Resize and Rotate Page…" to choose the paper size, aspect ratio or scale
+  as well, for one page or several. A preview shows the result, and undo works.
 - **Layers sidebar.** Drag to reorder, duplicate, rename, and show or hide
   layers. The background stays at the bottom.
 - **Export.** "Export as PDF" is one click. "Export as…" adds a thumbnail page
   picker kept in step with the range entry, and "Export Selected Pages…" starts
   it with the pages selected in the sidebar.
 
-Inserting PDF pages and rotating PDF pages need a build with QPDF (the default).
+Inserting, resizing and rotating PDF pages need a build with QPDF (the default).
 
 ### Theme presets
 
