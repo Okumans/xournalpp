@@ -844,7 +844,7 @@ void SettingsDialog::load() {
         {
             auto* ddInput = ADW_COMBO_ROW(builder.get("cbAudioInputDevice"));
             xoj::util::GObjectSPtr<GtkStringList> inputModel(gtk_string_list_new(nullptr), xoj::util::adopt);
-            gtk_string_list_append(inputModel.get(), "System default");
+            gtk_string_list_append(inputModel.get(), _("System default"));
             guint selectedInput = 0;
             for (size_t i = 0; i < this->audioInputDevices.size(); i++) {
                 gtk_string_list_append(inputModel.get(), this->audioInputDevices[i].getDeviceName().c_str());
@@ -860,7 +860,7 @@ void SettingsDialog::load() {
         {
             auto* ddOutput = ADW_COMBO_ROW(builder.get("cbAudioOutputDevice"));
             xoj::util::GObjectSPtr<GtkStringList> outputModel(gtk_string_list_new(nullptr), xoj::util::adopt);
-            gtk_string_list_append(outputModel.get(), "System default");
+            gtk_string_list_append(outputModel.get(), _("System default"));
             guint selectedOutput = 0;
             for (size_t i = 0; i < this->audioOutputDevices.size(); i++) {
                 gtk_string_list_append(outputModel.get(), this->audioOutputDevices[i].getDeviceName().c_str());
