@@ -246,6 +246,8 @@ private:
     static constexpr double UNSET_RELATIVE = -9999999999;
     /// Pixels of crBuffer above which its resolution is reduced: 128 MiB, as much as the PDF cache may use
     static constexpr double MAX_BUFFER_PIXELS = 32.0 * 1024 * 1024;
+    /// Longest side of crBuffer in pixels: cairo makes no image above 32767, and the size is rounded up
+    static constexpr double MAX_BUFFER_SIDE = 32766.0;
 
     /**
      * The offset to the original selection

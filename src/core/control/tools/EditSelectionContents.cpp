@@ -968,7 +968,9 @@ void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotati
     if (this->crBuffer == nullptr) {
         // A buffer of a large selection at a high zoom gets coarser rather than larger
         const double area = static_cast<double>(wTarget) * hTarget;
-        const double pixelScale = std::clamp(std::sqrt(MAX_BUFFER_PIXELS / area), 1.0, std::max(1.0, grid.scale));
+        const double finest =
+                std::min(std::sqrt(MAX_BUFFER_PIXELS / area), MAX_BUFFER_SIDE / std::max(wTarget, hTarget));
+        const double pixelScale = std::clamp(finest, 1.0, std::max(1.0, grid.scale));
         this->crBuffer = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, ceil_cast<int>(wTarget * pixelScale),
                                                     ceil_cast<int>(hTarget * pixelScale));
         cairo_surface_set_device_scale(this->crBuffer, pixelScale, pixelScale);

@@ -209,6 +209,33 @@ TEST_F(Phase1IdleLoopRegressionTest, SelectionBufferFollowsTheSurfaceScale) {
     EXPECT_EQ(solidPixels(1.0), coarse);
 }
 
+TEST_F(Phase1IdleLoopRegressionTest, WideSelectionIsPaintedOnAScaledSurface) {
+    auto* view = window->getXournal();
+    auto* pageView = view->getViewFor(0);
+    ASSERT_NE(pageView, nullptr);
+
+    auto stroke = std::make_unique<Stroke>();
+    stroke->setWidth(10);
+    stroke->setColor(Colors::black);
+    stroke->addPoint(Point(100, 100));
+    stroke->addPoint(Point(20100, 100));
+    auto selectionOwner = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
+                                                                      pageView, std::move(stroke));
+    auto* selection = selectionOwner.get();
+    view->setSelection(selectionOwner.release());
+
+    // At two pixels per unit it is wider than a cairo image can be
+    xoj::util::CairoSurfaceSPtr surf(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 400, 200), xoj::util::adopt);
+    xoj::util::CairoSPtr cr(cairo_create(surf.get()), xoj::util::adopt);
+    cairo_set_source_rgb(cr.get(), 1, 1, 1);
+    cairo_paint(cr.get());
+    selection->paint(cr.get(), 1.0, xoj::view::DeviceGrid{2.0, 0.0, 0.0});
+    cairo_surface_flush(surf.get());
+    const auto* row = reinterpret_cast<const uint32_t*>(cairo_image_surface_get_data(surf.get()) +
+                                                        100 * cairo_image_surface_get_stride(surf.get()));
+    EXPECT_LT((row[300] >> 8) & 0xff, 80U) << "the stroke is not painted";
+}
+
 TEST_F(Phase1IdleLoopRegressionTest, HiddenSidebarScrollToPreviewDoesNotSpinIdleLoop) {
     auto* gtkSettings = gtk_settings_get_default();
     gboolean prevAnimations = TRUE;
