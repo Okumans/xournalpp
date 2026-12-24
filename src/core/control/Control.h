@@ -361,6 +361,8 @@ public:
 
     void block(const std::string& name);
     void unblock();
+    /// The blocking job failed: closing the document, if asked for meanwhile, would hide that. Unless it is forced.
+    void cancelWaitingCloses();
 
     void setLastAutosaveFile(fs::path newAutosaveFile);
     void deleteLastAutosaveFile();
@@ -629,6 +631,17 @@ private:
     GtkProgressBar* pgState = nullptr;
     size_t maxState = 0;
     bool isBlocking;
+    /// The arguments of a close() that came while a blocking job was running
+    struct WaitingClose {
+        std::function<void(bool)> callback;
+        bool allowDestroy;
+        bool allowCancel;
+        bool forceClose;
+    };
+    /// Run once the job is done
+    std::vector<WaitingClose> waitingCloses;
+    /// A quit is waiting for a job or for the user's answer: further requests change nothing
+    bool quitPending = false;
 
     GladeSearchpath* gladeSearchPath;
 

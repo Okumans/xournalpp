@@ -17,6 +17,7 @@
 #include <cairo.h>  // for CAIRO_VERSION, CAIRO_VERSION_ENCODE
 
 #include "control/jobs/BaseExportJob.h"  // for ExportBackgroundType, EXPORT...
+#include "model/PageRef.h"               // for ConstPageRef
 #include "util/ElementRange.h"           // for PageRangeVector
 #include "view/DocumentView.h"           // for DocumentView
 
@@ -42,6 +43,9 @@ public:
     void setExportBackground(ExportBackgroundType exportBackground) override;
 
 private:
+    /// Draws one PDF page of p: the given layers (hidden or not), or the visible ones. The caller holds the lock.
+    void drawPdfPage(ConstPageRef p, const LayerRangeVector* layers, bool exportPdfBackground);
+
     bool startPdf(const fs::path& file, bool exportOutline);
 #if CAIRO_VERSION >= CAIRO_VERSION_ENCODE(1, 16, 0)
     /**
@@ -56,6 +60,7 @@ private:
 protected:
     void configureCairoFontOptions();
     bool endPdf();
+    size_t getPageCount() const;
     void exportPage(size_t page, bool exportPdfBackground = true);
     /**
      * Export as a PDF document where each additional layer creates a

@@ -2616,6 +2616,27 @@ void Control::unblock() {
     gtk_widget_set_visible(this->statusbar, false);
 
     this->isBlocking = false;
+
+    if (!this->waitingCloses.empty()) {
+        // Later, so that the job that just ended is done with the window first
+        Util::execInUiThread([waiting = std::exchange(this->waitingCloses, {}), alive = aliveFlag.token(), this]() {
+            if (alive) {
+                for (const auto& w: waiting) {
+                    this->close(w.callback, w.allowDestroy, w.allowCancel, w.forceClose);
+                }
+            }
+        });
+    }
+}
+
+void Control::cancelWaitingCloses() {
+    for (auto& w: std::exchange(this->waitingCloses, {})) {
+        if (w.allowCancel) {
+            w.callback(false);
+        } else {
+            this->waitingCloses.emplace_back(std::move(w));
+        }
+    }
 }
 
 void Control::setMaximumState(size_t max) { this->maxState = max; }
@@ -2858,7 +2879,7 @@ void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
     fs::path filepath = this->doc->getFilepath();
     this->doc->unlock_shared();
 
-    auto doSave = [ctrl = this, cb = std::move(callback)]() {
+    auto doSave = [ctrl = this, cb = callback]() {
         // clear selection before saving
         ctrl->clearSelectionEndText();
 
@@ -2874,16 +2895,19 @@ void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
         auto suggestedPath = this->doc->createSaveFoldername(this->settings->getLastSavePath());
         suggestedPath /= this->doc->createSaveFilename(Document::XOPP, this->settings->getDefaultSaveName());
         this->doc->unlock_shared();
-        xoj::SaveExportDialog::showSaveFileDialog(getGtkWindow(), settings, std::move(suggestedPath),
-                                                  [doSave = std::move(doSave), ctrl = this](std::optional<fs::path> p) {
-                                                      if (p && !p->empty()) {
-                                                          ctrl->settings->setLastSavePath(p->parent_path());
-                                                          ctrl->doc->lock();
-                                                          ctrl->doc->setFilepath(std::move(p.value()));
-                                                          ctrl->doc->unlock();
-                                                          doSave();
-                                                      }
-                                                  });
+        xoj::SaveExportDialog::showSaveFileDialog(
+                getGtkWindow(), settings, std::move(suggestedPath),
+                [doSave = std::move(doSave), ctrl = this, cb = std::move(callback)](std::optional<fs::path> p) {
+                    if (p && !p->empty()) {
+                        ctrl->settings->setLastSavePath(p->parent_path());
+                        ctrl->doc->lock();
+                        ctrl->doc->setFilepath(std::move(p.value()));
+                        ctrl->doc->unlock();
+                        doSave();
+                    } else {
+                        cb(false);
+                    }
+                });
     } else {
         doSave();
     }
@@ -2932,9 +2956,14 @@ void Control::resetSavedStatus(UndoRedoHandler::StateId savedState) {
 }
 
 void Control::quit(bool allowCancel) {
+    if (this->quitPending) {
+        return;
+    }
+    this->quitPending = true;
     g_message("Quitting");
     auto afterClosed = [this, allowCancel](bool closed) {
         if (!closed) {
+            this->quitPending = false;
             g_message("Closing document failed or cancelled");
             if (!allowCancel) {
                 // Cancel is not allowed, and the user close or did not save
@@ -2965,6 +2994,12 @@ void Control::quit(bool allowCancel) {
 
 void Control::close(std::function<void(bool)> callback, const bool allowDestroy, const bool allowCancel,
                     const bool forceClose) {
+    if (this->isBlocking) {
+        // A job is reading the document: closing it now would truncate the job's file, or crash
+        this->waitingCloses.push_back({std::move(callback), allowDestroy, allowCancel, forceClose});
+        return;
+    }
+
     clearSelectionEndText();
 
     doc->lock_shared();

@@ -30,9 +30,14 @@ static auto checkOverwriteBackgroundPDF(Document* doc, fs::path const& file, std
 
 auto testExportTarget(Document* doc, const fs::path& file, std::string& errorMsg) -> bool {
     try {
-        if (!file.empty() && fs::is_directory(file.parent_path()) && checkOverwriteBackgroundPDF(doc, file, errorMsg)) {
-            return true;
+        if (file.empty()) {
+            return false;
         }
+        if (!fs::is_directory(file.parent_path())) {
+            errorMsg = FS(_F("The folder \"{1}\" does not exist.") % file.parent_path().u8string());
+            return false;
+        }
+        return checkOverwriteBackgroundPDF(doc, file, errorMsg);
     } catch (const fs::filesystem_error& e) {
         errorMsg = FS(_F("Failed to resolve path with the following error:\n{1}") % e.what());
     }
@@ -41,6 +46,8 @@ auto testExportTarget(Document* doc, const fs::path& file, std::string& errorMsg
 
 void BaseExportJob::afterRun() {
     if (!this->errorMsg.empty()) {
+        // The window stays for the user to read this, and to try again
+        control->cancelWaitingCloses();
         XojMsgBox::showErrorToUser(control->getGtkWindow(), this->errorMsg);
     }
 }
