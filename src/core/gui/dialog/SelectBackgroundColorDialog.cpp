@@ -239,11 +239,6 @@ SelectBackgroundColorDialog::~SelectBackgroundColorDialog() {
     if (cancellable) {
         g_cancellable_cancel(cancellable.get());  // the chooser's answer would find nobody home
     }
-    // The draw functions point into this object
-    for (Swatch& s: swatches) {
-        gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(s.area), nullptr, nullptr, nullptr);
-    }
-    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(preview), nullptr, nullptr, nullptr);
 }
 
 void SelectBackgroundColorDialog::addSwatch(GtkFlowBox* box, const GdkRGBA& color, const char* name) {
