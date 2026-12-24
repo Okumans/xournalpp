@@ -208,6 +208,39 @@ def quit_save(t: T) -> None:
     t.check(t.doc_path.stat().st_mtime_ns != mt and len(t.doc().strokes) == 1, "stroke was saved before exit")
 
 
+def select_and_move(t: T) -> None:
+    """Draw a stroke, select it and drag it 100 points down: the selection stays."""
+    t.start()
+    t.tool("pen")
+    t.drag([t.pt(300, 200), t.pt(500, 200)])
+    t.combo("ctrl+a")
+    t.settle()
+    t.drag([t.pt(400, 200), t.pt(400, 300)])
+
+
+@scenario("file.quit_save_with_selection", "file")
+def quit_save_with_selection(t: T) -> None:
+    select_and_move(t)
+    before = t.frame()
+    t.combo("ctrl+q")
+    wait_dialog(t, before, min_px=8000)
+    t.click(661, 472)  # "Save"
+    t.check(t.wait_exit(8) and t.app is not None and t.app.returncode == 0, "Save quits cleanly with a selection")
+    strokes = t.doc().strokes
+    t.check(len(strokes) == 1 and abs(strokes[0].bbox[1] - 300) < 15, "the moved stroke is saved",
+            str([s.bbox for s in strokes]))
+
+
+@scenario("file.quit_discard_with_selection", "file")
+def quit_discard_with_selection(t: T) -> None:
+    select_and_move(t)
+    before = t.frame()
+    t.combo("ctrl+q")
+    wait_dialog(t, before, min_px=8000)
+    t.click(661, 416)  # "Discard"
+    t.check(t.wait_exit(8) and t.app is not None and t.app.returncode == 0, "Discard quits cleanly with a selection")
+
+
 # --------------------------------------------------------------------------------------------------------------
 @scenario("dialog.settings_opens", "dialogs")
 def settings_dialog(t: T) -> None:
