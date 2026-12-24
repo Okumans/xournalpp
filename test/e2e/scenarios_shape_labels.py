@@ -350,7 +350,7 @@ def resize_clamped_by_label(t: T) -> None:
 
     # Grab the bottom-middle resize handle and drag far above the top edge
     hx, hy = t.pt(s.x, s.bbox[3])
-    tx, ty = t.pt(s.x, s.bbox[1] + 5)
+    _, ty = t.pt(s.x, s.bbox[1] + 5)
     t.move(hx, hy)
     t.down("left")
     n = 12

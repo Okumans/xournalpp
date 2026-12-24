@@ -68,7 +68,7 @@ def _sep(t: T, expected_groups: Sequence[str]) -> list[int]:
     return seps
 
 
-def _click_group_x(t: T, groups: Sequence[str], group_name: str, dx: int) -> Point:
+def click_group_x(t: T, groups: Sequence[str], group_name: str, dx: int) -> Point:
     seps = _sep(t, groups)
     i = list(groups).index(group_name)
     base = seps[0] if i == 0 else seps[i - 1]
@@ -205,19 +205,19 @@ def eraser_controls(t: T) -> None:
     t.tool("eraser")
     t.check(row_visible(t), "eraser shows the style bar")
     # Standard: splits s1 into two pieces
-    _click_group_x(t, ERASER_TOOL, "eraserMode", ERASER_STANDARD_X)
+    click_group_x(t, ERASER_TOOL, "eraserMode", ERASER_STANDARD_X)
     press(t, ERASER_TOOL, "width_medium")
     t.drag([t.pt(360, 180), t.pt(360, 220)], step=3)
     d = saved(t)
     t.check(len(d.strokes) == 4, "Standard eraser splits s1 into two strokes", f"strokes={len(d.strokes)}")
     # Whiteout: adds an eraser stroke over s2
-    _click_group_x(t, ERASER_TOOL, "eraserMode", ERASER_WHITEOUT_X)
+    click_group_x(t, ERASER_TOOL, "eraserMode", ERASER_WHITEOUT_X)
     t.drag([t.pt(360, 260), t.pt(360, 300)], step=3)
     d = saved(t)
     t.check(any(s.tool == "eraser" for s in d.strokes), "Whiteout eraser adds an eraser stroke",
             str([s.tool for s in d.strokes]))
     # Delete stroke: removes all of s3 in one touch
-    _click_group_x(t, ERASER_TOOL, "eraserMode", ERASER_DELETE_X)
+    click_group_x(t, ERASER_TOOL, "eraserMode", ERASER_DELETE_X)
     t.snap("eraser-delete-mode")
     t.drag([t.pt(360, 340), t.pt(360, 380)], step=3)
     d = saved(t)
@@ -248,8 +248,8 @@ def text_pre_toggle_and_live_editor(t: T) -> None:
     t.tool("text")
     t.check(row_visible(t), "idle Text tool shows the style bar")
     # Pre-toggle Bold and Underline BEFORE clicking the page
-    _click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_BOLD_X)
-    _click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_UNDERLINE_X)
+    click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_BOLD_X)
+    click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_UNDERLINE_X)
     relocate(t)
     t.click(*t.pt(220, 160))
     t.settle(timeout=2, quiet=0.2)
@@ -285,30 +285,30 @@ def text_pre_toggle_and_live_editor(t: T) -> None:
     t.settle(timeout=2, quiet=0.2)
     t.type("A")
     # Toggle Bold, Italic, Underline, Strikethrough, Superscript -> Subscript (mutual exclusion)
-    _click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_BOLD_X)
+    click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_BOLD_X)
     t.type("B")
-    _click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_ITALIC_X)
+    click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_ITALIC_X)
     t.type("I")
-    _click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_UNDERLINE_X)
+    click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_UNDERLINE_X)
     t.type("U")
-    _click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_STRIKE_X)
+    click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_STRIKE_X)
     t.type("S")
-    _click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_SUPER_X)
+    click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_SUPER_X)
     t.type("2")
-    _click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_SUB_X)
+    click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_SUB_X)
     t.park_pointer()
     t.type("3")
     # Font size +/- and preset
-    _click_group_x(t, TEXT_GROUPS, "font", FONT_SIZE_INC_X)
-    _click_group_x(t, TEXT_GROUPS, "font", FONT_SIZE_DEC_X)
+    click_group_x(t, TEXT_GROUPS, "font", FONT_SIZE_INC_X)
+    click_group_x(t, TEXT_GROUPS, "font", FONT_SIZE_DEC_X)
     _pick_font_size(t, TEXT_GROUPS, 16)
     # Text colour
     _pick_text_color(t, TEXT_GROUPS, "red")
     # Alignment & Justify are mutually exclusive: Justify lights only Justify, Center clears Justify
-    _click_group_x(t, TEXT_GROUPS, "textAlign", ALIGN_CENTER_X)
-    _click_group_x(t, TEXT_GROUPS, "textAlign", ALIGN_RIGHT_X)
-    _click_group_x(t, TEXT_GROUPS, "textAlign", ALIGN_LEFT_X)
-    _click_group_x(t, TEXT_GROUPS, "textAlign", ALIGN_JUSTIFY_X)
+    click_group_x(t, TEXT_GROUPS, "textAlign", ALIGN_CENTER_X)
+    click_group_x(t, TEXT_GROUPS, "textAlign", ALIGN_RIGHT_X)
+    click_group_x(t, TEXT_GROUPS, "textAlign", ALIGN_LEFT_X)
+    click_group_x(t, TEXT_GROUPS, "textAlign", ALIGN_JUSTIFY_X)
     t.type("Z")
     t.snap("active-editor-formatted")
     seps = _sep(t, TEXT_GROUPS)
@@ -320,12 +320,12 @@ def text_pre_toggle_and_live_editor(t: T) -> None:
             "only Justify is active (Left is inactive) when justified",
             f"left={_btn_luma(ALIGN_LEFT_X):.1f} justify={_btn_luma(ALIGN_JUSTIFY_X):.1f}")
     # Clicking Center exits Justify
-    _click_group_x(t, TEXT_GROUPS, "textAlign", ALIGN_CENTER_X)
+    click_group_x(t, TEXT_GROUPS, "textAlign", ALIGN_CENTER_X)
     t.check(_btn_luma(ALIGN_CENTER_X) < _btn_luma(ALIGN_JUSTIFY_X) - 5.0,
             "clicking Center activates Center and clears Justify",
             f"center={_btn_luma(ALIGN_CENTER_X):.1f} justify={_btn_luma(ALIGN_JUSTIFY_X):.1f}")
     # Re-enable Justify for the saved-file check below
-    _click_group_x(t, TEXT_GROUPS, "textAlign", ALIGN_JUSTIFY_X)
+    click_group_x(t, TEXT_GROUPS, "textAlign", ALIGN_JUSTIFY_X)
     t.key("Escape")
     t.settle(timeout=2, quiet=0.2)
     d2 = saved(t)
@@ -354,7 +354,7 @@ def shape_label_live_editing(t: T) -> None:
     t.check(len(separators(t.frame())) == len(TEXT_GROUPS) - 1,
             "label editor switches to Font/TextStyle/TextColor/TextAlign groups", str(separators(t.frame())))
     t.type("Box")
-    _click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_BOLD_X)
+    click_group_x(t, TEXT_GROUPS, "textStyle", TEXT_BOLD_X)
     _pick_text_color(t, TEXT_GROUPS, "red")
     t.type("!")
     t.snap("shape-label-live")
