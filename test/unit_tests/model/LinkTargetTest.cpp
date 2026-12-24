@@ -221,9 +221,10 @@ TEST(LinkTarget, everyKindOfElementKeepsItsLinkInCopiesAndOnTheClipboard) {
         ObjectOutputStream out(new BinObjectEncoding());
         e->serialize(out);
         GString* str = out.stealData();
-        ObjectInputStream in;
-        ASSERT_TRUE(in.read(str->str, str->len));
+        const std::string bytes(str->str, str->len);
         g_string_free(str, true);
+        ObjectInputStream in;  // Reads from the bytes themselves: they must outlive it
+        ASSERT_TRUE(in.read(bytes.data(), bytes.size()));
         auto copies = oneOfEachKind();
         for (auto& copy: copies) {
             if (copy->getType() == e->getType()) {
