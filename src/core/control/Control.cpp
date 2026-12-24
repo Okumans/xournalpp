@@ -338,8 +338,8 @@ void Control::deleteLastAutosaveFile() {
             fs::remove(this->lastAutosaveFilename);
         }
     } catch (const fs::filesystem_error& e) {
-        auto fmtstr = FS(_F("Could not remove old autosave file \"{1}\": {2}") % this->lastAutosaveFilename.u8string() %
-                         e.what());
+        auto fmtstr = FS(_F("Could not remove old autosave file \"{1}\": {2}") %
+                         Util::toDisplayName(this->lastAutosaveFilename) % e.what());
         Util::execInUiThread([fmtstr, this, alive = aliveFlag.token()]() {
             if (alive) {
                 XojMsgBox::showErrorToUser(getGtkWindow(), fmtstr);
@@ -491,7 +491,7 @@ void Control::removeRestoredEmergencyFile() {
     std::error_code error;
     if (!fs::remove(file, error) && error) {
         std::stringstream msg;
-        msg << FS(_F("Failed to delete file: {1}") % file.u8string()) << std::endl;
+        msg << FS(_F("Failed to delete file: {1}") % Util::toDisplayName(file)) << std::endl;
         msg << error << std::endl << error.message() << std::endl;
         msg << FS(_F("Please delete the file manually"));
         XojMsgBox::showErrorToUser(getGtkWindow(), msg.str());
@@ -2107,7 +2107,8 @@ void Control::replaceDocument(std::unique_ptr<Document> doc, int scrollToPage) {
     // Set folder as last save path, so the next save will be at the current document location
     // This is important because of the new .xopp format, where Xournal .xoj handled as import,
     // not as file to load
-    if (!filepath.empty()) {
+    // The emergency save lies in the configuration folder, which is no place of the user's
+    if (!filepath.empty() && filepath != Util::getConfigFile("emergencysave.xopp")) {
         settings->setLastSavePath(filepath.parent_path());
     }
 
@@ -2218,7 +2219,7 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
 
         std::string msg = FS(_F("Error opening file \"{1}\".\n\n"
                                 "<tt>{2}</tt>\n<b>{3}</b>") %
-                             filepath.u8string() % formatErrorMessages(errorMessages) % e.what());
+                             Util::toDisplayName(filepath) % formatErrorMessages(errorMessages) % e.what());
         if (filepath == Util::getConfigFile("emergencysave.xopp")) {
             msg += "\n\n" + keepEmergencySaveCopy(filepath);
         }
@@ -2280,7 +2281,8 @@ bool Control::openPdfFile(fs::path filepath, bool attachToDocument, int scrollTo
     if (success) {
         this->replaceDocument(std::move(doc), scrollToPage);
     } else {
-        std::string msg = FS(_F("Error reading PDF file \"{1}\"\n{2}") % filepath.u8string() % doc->getLastErrorMsg());
+        std::string msg =
+                FS(_F("Error reading PDF file \"{1}\"\n{2}") % Util::toDisplayName(filepath) % doc->getLastErrorMsg());
         XojMsgBox::showErrorToUser(this->getGtkWindow(), msg);
     }
     this->getCursor()->setCursorBusy(false);
@@ -2301,7 +2303,7 @@ bool Control::openPngFile(fs::path filepath, bool attachToDocument, int scrollTo
     img.loadFile(imagePath, &error);
 
     if (error) {
-        std::string msg = FS(_F("Error reading PNG file \"{1}\"") % imagePath.u8string());
+        std::string msg = FS(_F("Error reading PNG file \"{1}\"") % Util::toDisplayName(imagePath));
         XojMsgBox::showErrorToUser(this->getGtkWindow(), msg);
         g_error_free(error);
         this->doc->unlock();
@@ -2336,7 +2338,7 @@ bool Control::openXoptFile(fs::path filepath) {
 
     PageTemplateSettings model;
     if (!model.parse(*pageTemplate)) {
-        const auto msg = FS(_F("Error reading template file \"{1}\"") % filepath.u8string());
+        const auto msg = FS(_F("Error reading template file \"{1}\"") % Util::toDisplayName(filepath));
         XojMsgBox::showErrorToUser(this->getGtkWindow(), msg);
         return false;
     }
@@ -2361,9 +2363,9 @@ void Control::openFileWithoutSavingTheCurrentDocument(fs::path filepath, bool at
     }
 
     if (std::error_code err; !fs::exists(filepath, err)) {
-        std::string message =
-                err ? FS(_F("Failed to determine if path exists \"{1}\": {2}") % filepath.u8string() % err.message()) :
-                      FS(_F("That file does not exist:\n\"{1}\"") % filepath.u8string());
+        std::string message = err ? FS(_F("Failed to determine if path exists \"{1}\": {2}") %
+                                       Util::toDisplayName(filepath) % err.message()) :
+                                    FS(_F("That file does not exist:\n\"{1}\"") % Util::toDisplayName(filepath));
         XojMsgBox::showErrorToUser(getGtkWindow(), message);
         // We create an empty document to avoid ever being in a "no document" state.
         this->replaceDocument(createNewDocument(this, fs::path(), std::nullopt), -1);
@@ -2521,7 +2523,7 @@ void Control::promptMissingPdf(Control::MissingPdfData& missingPdf, const fs::pa
     bool proposePdfFile = !missingPdf.wasPdfAttached && !filename.empty() && fs::exists(proposedPdfFilepath) &&
                           !fs::is_directory(proposedPdfFilepath);
     if (proposePdfFile) {
-        msg += FS(_F("\nProposed replacement file: \"{1}\"") % proposedPdfFilepath.u8string());
+        msg += FS(_F("\nProposed replacement file: \"{1}\"") % Util::toDisplayName(proposedPdfFilepath));
     }
 
     // show the dialog
@@ -2807,13 +2809,14 @@ void Control::updateWindowTitle() {
             title += "*";
         }
 
+        const std::string filename = Util::toDisplayName(refPath.filename());
+        std::string folder = Util::toDisplayName(refPath.parent_path());
         if (settings->isFilepathInTitlebarShown()) {
-            title += std::string("[") + char_cast(refPath.parent_path().u8string().c_str()) + "] - ";
+            title += "[" + folder + "] - ";
         }
-        title += char_cast(refPath.filename().u8string());
+        title += filename;
 
-        headerTitle = std::string{char_cast(refPath.filename().u8string())};
-        std::string folder{char_cast(refPath.parent_path().u8string())};
+        headerTitle = filename;
         if (const char* home = g_get_home_dir(); home && folder.rfind(home, 0) == 0) {
             folder = "~" + folder.substr(strlen(home));
         }
@@ -2903,21 +2906,21 @@ void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
 
     this->doc->lock_shared();
     fs::path filepath = this->doc->getFilepath();
+    // The request is for this document, also if a dialog is answered after it has been replaced
+    const uint64_t contentId = this->doc->getContentId();
     this->doc->unlock_shared();
 
-    auto doSave = [ctrl = this, cb = callback]() {
+    auto doSave = [ctrl = this, cb = callback, contentId](std::optional<fs::path> target) {
         // clear selection before saving
         ctrl->clearSelectionEndText();
 
-        auto* job = new SaveJob(ctrl, std::move(cb));
+        auto* job = new SaveJob(ctrl, std::move(cb), std::move(target), contentId);
         ctrl->scheduler->addJob(job, JOB_PRIORITY_URGENT);
         job->unref();
     };
 
     if (saveAs || filepath.empty()) {
-        // No need to backup the old saved file, as there is none
         this->doc->lock_shared();
-        this->doc->setCreateBackupOnSave(false);
         auto suggestedPath = this->doc->createSaveFoldername(this->settings->getLastSavePath());
         suggestedPath /= this->doc->createSaveFilename(Document::XOPP, this->settings->getDefaultSaveName());
         this->doc->unlock_shared();
@@ -2926,16 +2929,13 @@ void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
                 [doSave = std::move(doSave), ctrl = this, cb = std::move(callback)](std::optional<fs::path> p) {
                     if (p && !p->empty()) {
                         ctrl->settings->setLastSavePath(p->parent_path());
-                        ctrl->doc->lock();
-                        ctrl->doc->setFilepath(std::move(p.value()));
-                        ctrl->doc->unlock();
-                        doSave();
+                        doSave(std::move(p));
                     } else {
                         cb(false);
                     }
                 });
     } else {
-        doSave();
+        doSave(std::nullopt);
     }
 }
 
@@ -2944,18 +2944,14 @@ void Control::reportUnreadableSettings() {
     if (!unreadable) {
         return;
     }
-    const auto display = [](const fs::path& p) {
-        return std::string(
-                xoj::util::OwnedCString::assumeOwnership(g_filename_display_name(Util::toGFilename(p).c_str())).get());
-    };
     const std::string msg =
             unreadable->copy.empty() ?
                     FS(_F("The settings file could not be read, so default settings are used. No copy of it could be "
                           "made, so changes to the settings are not saved: {1}") %
-                       display(unreadable->file)) :
+                       Util::toDisplayName(unreadable->file)) :
                     FS(_F("The settings file could not be read, so default settings are used. A copy of the file has "
                           "been kept: {1}") %
-                       display(unreadable->copy));
+                       Util::toDisplayName(unreadable->copy));
     XojMsgBox::showMessageToUser(getGtkWindow(), msg, GTK_MESSAGE_WARNING);
 }
 

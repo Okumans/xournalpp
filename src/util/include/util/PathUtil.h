@@ -113,6 +113,9 @@ private:
 [[maybe_unused]] [[nodiscard]] fs::path fromGFilename(const char* path);
 [[maybe_unused]] [[nodiscard]] GFilename toGFilename(fs::path const& path);
 
+/// The path as a text to show: valid UTF-8 whatever bytes the name consists of. Not for finding the file again.
+[[nodiscard]] std::string toDisplayName(fs::path const& path);
+
 [[maybe_unused]] [[nodiscard]] bool isChildOrEquivalent(fs::path const& path, fs::path const& base);
 
 /// Moves the regular file `from` over `to`. On failure, returns false with both left as they were.

@@ -177,6 +177,8 @@ private:
      * nullptr if there is no such file.
      */
     std::unique_ptr<std::string> readZipAttachment(fs::path const& filename);
+    /// The image files next to the notebook which have been read, see Document::getImageSidecars()
+    std::vector<fs::path> imageSidecars;
 
     /** Set audio attributes for `audio`, for any file type and file version. */
     void setAudioAttributes(AudioContent& audio, fs::path filename, size_t timestamp);

@@ -187,6 +187,9 @@ void LoadHandler::setBgPixmap(bool attach, const fs::path& filename) {
         }
     }
     img.setAttach(attach);
+    if (attach && this->isGzFile && img.getPixbuf()) {
+        this->imageSidecars.emplace_back(getAbsoluteFilepath(filename, attach));
+    }
     this->backgroundImages.emplace(key, img);
     this->page->setBackgroundImage(img);
     this->page->setBackgroundType(PageType{PageTypeFormat::Image});
@@ -791,6 +794,10 @@ auto LoadHandler::loadDocument(fs::path const& filepath) -> std::unique_ptr<Docu
 
     xoj_assert(this->doc);
     this->doc->setCreateBackupOnSave(true);
+    // After a load with errors, the notebook may name files which are not known here: all of them stay
+    if (!this->errorMessages || this->errorMessages->empty()) {
+        this->doc->setImageSidecars(std::move(this->imageSidecars));
+    }
 
     if (this->fileVersion == 1 || (this->errorMessages && !this->errorMessages->empty())) {
         // Either, this file was created by Xournal, not Xournal++, or loading
@@ -885,9 +892,9 @@ auto LoadHandler::readZipAttachment(fs::path const& filename) -> std::unique_ptr
     zip_uint64_t readBytes = 0;
     while (readBytes < length) {
         const zip_int64_t read = zip_fread(attachmentFile.get(), data->data() + readBytes, length - readBytes);
-        if (read == -1) {
-            logError(FS(_F("Could not open attachment: {1}. Error message: No valid file size provided") %
-                        filename.u8string()));
+        // 0 is the end of the entry: a damaged archive may hold less than it announces
+        if (read <= 0) {
+            logError(FS(_F("Could not read the attachment {1}: the file is damaged.") % filename.u8string()));
             return {};
         }
 

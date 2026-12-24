@@ -40,8 +40,7 @@ void clearRecentFilesCallback(GSimpleAction*, GVariant*, gpointer) { RecentManag
 auto getRecentDisplayLabel(const GtkRecentInfo* info) -> std::string {
     std::string label;
     if (auto path = Util::fromUri(gtk_recent_info_get_uri(const_cast<GtkRecentInfo*>(info)))) {
-        auto u8path = path->u8string();
-        label = StringUtils::ellipsizeLeft(char_cast(u8path), MAX_PATH_DISPLAY_LENGTH);
+        label = StringUtils::ellipsizeLeft(Util::toDisplayName(*path), MAX_PATH_DISPLAY_LENGTH);
     } else {
         label = gtk_recent_info_get_display_name(const_cast<GtkRecentInfo*>(info));
     }

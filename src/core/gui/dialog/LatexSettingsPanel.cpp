@@ -272,7 +272,7 @@ void LatexSettingsPanel::updateWidgetSensitivity() {
 }
 
 void LatexSettingsPanel::setTemplateFile(fs::path p) {
-    gtk_label_set_text(GTK_LABEL(builder.get("lbTemplateFile")), char_cast(p.u8string()).data());
-    gtk_widget_set_tooltip_text(GTK_WIDGET(builder.get("lbTemplateFile")), char_cast(p.u8string()).data());
+    gtk_label_set_text(GTK_LABEL(builder.get("lbTemplateFile")), Util::toDisplayName(p).c_str());
+    gtk_widget_set_tooltip_text(GTK_WIDGET(builder.get("lbTemplateFile")), Util::toDisplayName(p).c_str());
     latexTemplateFile = std::move(p);
 }

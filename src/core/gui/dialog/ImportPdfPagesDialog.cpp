@@ -7,6 +7,7 @@
 #include "pdf/base/XojPdfDocument.h"   // for XojPdfDocument
 #include "pdf/base/XojPdfPage.h"       // for XojPdfPage
 #include "util/ElementRange.h"         // for ElementRange
+#include "util/PathUtil.h"             // for toDisplayName
 #include "util/PlaceholderString.h"    // for PlaceholderString
 #include "util/i18n.h"                 // for _, _F, FS, FC
 #include "util/raii/CStringWrapper.h"  // for OwnedCString
@@ -36,7 +37,8 @@ ImportPdfPagesDialog::ImportPdfPagesDialog(GladeSearchpath* gladeSearchPath, fs:
             const auto page = pdf.getPage(i);
             sizes.push_back({page->getWidth(), page->getHeight()});
         }
-        const std::string subtitle = FS(_F("{1} · {2} pages") % this->pdfPath.filename().u8string() % sizes.size());
+        const std::string subtitle =
+                FS(_F("{1} · {2} pages") % Util::toDisplayName(this->pdfPath.filename()) % sizes.size());
         adw_window_title_set_subtitle(ADW_WINDOW_TITLE(builder.get("windowTitle")), subtitle.c_str());
     } else {
         const auto reason =

@@ -122,7 +122,7 @@ static void deleteFile(const fs::path& file, GtkWindow* win) {
     std::error_code error;
     if (!fs::remove(file, error) && error) {
         std::stringstream msg;
-        msg << FS(_F("Failed to delete file: {1}") % file.u8string()) << std::endl;
+        msg << FS(_F("Failed to delete file: {1}") % Util::toDisplayName(file)) << std::endl;
         msg << error << std::endl << error.message() << std::endl;
         msg << FS(_F("Please delete the file manually"));
         XojMsgBox::showErrorToUser(win, msg.str());
@@ -236,10 +236,9 @@ auto saveDoc(fs::path infile, fs::path outfile) -> int {
     }
     const fs::path out = fs::absolute(outfile);
     saver.prepareSave(newDoc.get(), out);
-    saver.saveTo(out);
 
-    if (!saver.getErrorMessage().empty()) {
-        std::cerr << FS(_F("Error saving document: {1}") % saver.getErrorMessage()) << std::endl;
+    if (const auto error = saver.saveAndReplace(fs::path(out) += ".tmp", {}); !error.empty()) {
+        std::cerr << FS(_F("Error saving document: {1}") % error) << std::endl;
         std::exit(-3);
     }
     return 0;
@@ -430,7 +429,7 @@ void on_open_files(GApplication* application, gpointer f, gint numFiles, gchar* 
         if (fs::exists(p)) {
             app_data->control->openFile(fs::absolute(p));
         } else {
-            const std::string msg = FS(_F("File {1} does not exist.") % p.u8string());
+            const std::string msg = FS(_F("File {1} does not exist.") % Util::toDisplayName(p));
             XojMsgBox::showErrorToUser(GTK_WINDOW(app_data->win->getWindow()), msg);
         }
     } catch (const fs::filesystem_error& e) {

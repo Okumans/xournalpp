@@ -300,6 +300,10 @@ auto Util::fromGFilename(const char* path) -> fs::path { return GFilename(path).
 
 auto Util::toGFilename(fs::path const& path) -> GFilename { return GFilename(path); }
 
+auto Util::toDisplayName(fs::path const& path) -> std::string {
+    return xoj::util::OwnedCString::assumeOwnership(g_filename_display_name(toGFilename(path).c_str())).get();
+}
+
 auto Util::getGettextFilepath(fs::path const& localeDir) -> fs::path {
     /// documentation of g_getenv is wrong, its UTF-8, see #5640
     const char* gettextEnv = g_getenv("TEXTDOMAINDIR");

@@ -1258,7 +1258,7 @@ void SettingsDialog::setAudioRecordingFolder(fs::path folder) {
                       char_cast(folder.u8string().c_str()));
             return;
         }
-        adw_action_row_set_subtitle(row, char_cast(folder.u8string().c_str()));
+        adw_action_row_set_subtitle(row, Util::toDisplayName(folder).c_str());
         audioRecordingsFolder = std::move(folder);
     }
 }

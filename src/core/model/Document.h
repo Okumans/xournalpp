@@ -93,6 +93,16 @@ public:
 
     Document& operator=(const Document& doc);
 
+    /**
+     * Changes when the content is replaced: another file opened, a new document, the document closed. No two contents
+     * share one. Whoever writes the document with the lock released compares it before touching the document again.
+     */
+    uint64_t getContentId() const;
+
+    /// The image files next to the notebook at getFilepath() which it names, as this document wrote or read them
+    const std::vector<fs::path>& getImageSidecars() const;
+    void setImageSidecars(std::vector<fs::path> files);
+
     void setFilepath(fs::path filepath);
     fs::path getFilepath() const;
     /// Empty without a PDF, and for one read from within the document file: use hasPdf() to ask about the PDF itself
@@ -148,6 +158,9 @@ private:
     };
     mutable std::mutex prunedPdfCacheMutex;
     mutable PrunedPdfCache prunedPdfCache;
+
+    uint64_t contentId = 0;
+    std::vector<fs::path> imageSidecars;
 
     fs::path filepath;
     fs::path pdfFilepath;
