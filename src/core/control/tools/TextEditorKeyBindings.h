@@ -131,6 +131,12 @@ inline const std::vector<TextEditor::KeyBindings::Command>& TextEditor::KeyBindi
              N_("Subscript"),
              {hash(CTRL, GDK_KEY_comma)},
              wrap<&TextEditor::toggleAttribute<Text::SUBSCRIPT>>},
+            {Id::HIGHLIGHT,
+             "Ctrl+Shift+H",
+             N_("Highlight"),
+             // Without Shift: GTK may consume it when it produces the uppercase keyval
+             {hash(CTRL & SHIFT, GDK_KEY_h), hash(CTRL & SHIFT, GDK_KEY_H), hash(CTRL, GDK_KEY_H)},
+             wrap<&TextEditor::toggleHighlight>},
             {Id::LARGER_FONT,
              "Ctrl++",
              N_("Larger font"),

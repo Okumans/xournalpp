@@ -84,6 +84,7 @@ public:
         STRIKETHROUGH,
         SUPERSCRIPT,
         SUBSCRIPT,
+        HIGHLIGHT,
         LARGER_FONT,
         SMALLER_FONT,
         SELECT_ALL,
@@ -126,6 +127,10 @@ public:
     void setBold(bool bold);
     void setItalic(bool italic);
     void setAttribute(Text::InlineAttribute attribute, bool enabled);
+    /// Highlights the selection, or the text typed next; no color removes the highlight
+    void setHighlight(std::optional<Color> highlight);
+    /// Turns the highlight on, in the color used last (ToolHandler::getTextHighlightColor), or off
+    void setHighlighted(bool highlighted);
     void setFontSize(double size);
     void adjustFontSize(double delta);
     void updateFormattingActions() const;
@@ -144,6 +149,8 @@ public:
         std::optional<bool> superscript;
         std::optional<bool> subscript;
         std::optional<Color> color;
+        /// Inner nullopt: no highlight
+        std::optional<std::optional<Color>> highlight;
         TextAlignment::Value alignment = TextAlignment::LEFT;
         bool justify = false;
     };
@@ -157,6 +164,8 @@ public:
     bool isCurrentItalic() const;
     /// Whether the whole selection (or the cursor's typing style) has the attribute
     bool isCurrentAttribute(Text::InlineAttribute attribute) const;
+    /// Whether the whole selection (or the cursor's typing style) has one highlight color
+    bool isCurrentHighlighted() const;
     TextAlignment::Value getCurrentAlignment() const;
     bool getCurrentJustify() const;
     /// The editor is on the label of a linear shape: always centred, no alignment, no justify
@@ -200,6 +209,7 @@ private:
     void toggleAttribute() {
         setAttribute(attribute, !currentAttribute(attribute));
     }
+    void toggleHighlight();
     void increaseFontSize();
     void decreaseFontSize();
     void moveCursor(GtkMovementStep step, int count, bool extendSelection);
@@ -212,11 +222,13 @@ private:
 
     GtkTextTag* getFontTag(const XojFont& font);
     GtkTextTag* getColorTag(Color color);
+    GtkTextTag* getHighlightTag(Color highlight);
     GtkTextTag* getAttributeTag(uint32_t attributes, const XojFont& font);
     uint32_t getAttributesAtIterator(const GtkTextIter& iter) const;
     bool currentAttribute(Text::InlineAttribute attribute) const;
     XojFont getFontAtIterator(const GtkTextIter& iter) const;
     std::optional<Color> getColorAtIterator(const GtkTextIter& iter) const;
+    std::optional<Color> getHighlightAtIterator(const GtkTextIter& iter) const;
     void clearFontTags();
     void applyModelStylesToBuffer();
     void applyTypingFont(size_t start, size_t end);
@@ -235,6 +247,7 @@ private:
         std::optional<XojFont> typingFont;
         std::optional<Color> typingColor;
         std::optional<uint32_t> typingAttributes;
+        std::optional<std::optional<Color>> typingHighlight;
         size_t cursorOffset = 0;
         size_t selectionBoundOffset = 0;
         xoj::util::Point<double> origin{0., 0.};
@@ -337,10 +350,13 @@ private:
 
     std::unordered_map<std::string, GtkTextTag*> fontTags;
     std::unordered_map<uint32_t, GtkTextTag*> colorTags;
+    std::unordered_map<uint32_t, GtkTextTag*> highlightTags;
     std::unordered_map<std::string, GtkTextTag*> attributeTags;
     std::optional<XojFont> typingFont;
     std::optional<Color> typingColor;
     std::optional<uint32_t> typingAttributes;
+    /// Inner nullopt: the text typed next has no highlight, whatever is around it
+    std::optional<std::optional<Color>> typingHighlight;
 
     std::vector<TextEditState> textEditHistory;
     size_t textEditHistoryIndex = 0;

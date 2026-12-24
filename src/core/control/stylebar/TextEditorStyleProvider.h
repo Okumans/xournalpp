@@ -19,6 +19,8 @@ namespace xoj::stylebar {
 /// What the provider reads from the editor
 struct EditorContext {
     TextEditor::FormatState format;
+    /// The highlight used last
+    Color lastHighlight = xoj::highlight::defaultTextColor();
     /// The editor is on the label of a shape
     bool isLabel = false;
     /// The label of a linear shape (always centred)

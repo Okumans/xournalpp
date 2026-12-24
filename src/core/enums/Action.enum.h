@@ -152,6 +152,7 @@ enum class Action : size_t {
     TEXT_STRIKETHROUGH,
     TEXT_SUPERSCRIPT,
     TEXT_SUBSCRIPT,
+    TEXT_HIGHLIGHT,
 
     // Plugin Menu
     PLUGIN_MANAGER,

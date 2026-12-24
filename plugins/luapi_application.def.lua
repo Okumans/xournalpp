@@ -1149,6 +1149,7 @@ function app.setFont(font) end
 ---| "text-strikethrough"
 ---| "text-superscript"
 ---| "text-subscript"
+---| "text-highlight"
 ---| "plugin-manager"
 ---| "help"
 ---| "demo"

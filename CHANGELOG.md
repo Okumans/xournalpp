@@ -186,6 +186,11 @@ Changes of the Okumans/xournalpp fork:
   less of it. Chapter names that are cut in the Contents tab have a tooltip
 * The sidebar tabs look like the buttons below the list, and page previews and
   layers lie in the middle of the sidebar
+* Text can be highlighted: mark words in the text editor or in the label of a
+  shape and press `Ctrl+Shift+H`, or use the new button next to the text color.
+  One click puts on or removes the color used last; its arrow has six presets,
+  "None" and a custom color. It also works on selected texts. Older versions of
+  this fork open such files without the highlight and drop it when they save
 
 ## 1.3.8
 

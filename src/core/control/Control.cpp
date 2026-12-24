@@ -1641,6 +1641,9 @@ void Control::toolChanged() {
             this->actionDB->setActionState(action, false);
         }
     }
+    if (!this->getTextEditor()) {
+        this->actionDB->enableAction(Action::TEXT_HIGHLIGHT, false);
+    }
     if (enableTextFormatting) {
         if (auto* editor = this->getTextEditor(); editor) {
             editor->updateFormattingActions();
