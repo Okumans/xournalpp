@@ -33,6 +33,7 @@
 #include "undo/UndoAction.h"    // for UndoActionPtr
 #include "util/Point.h"         // for Point
 #include "util/Range.h"         // for Range
+#include "view/LinkedWords.h"   // for LinkedWords
 
 #include "HitResult.h"  // for Hit, HitKind, HitPurpose
 
@@ -175,6 +176,10 @@ public:
     /// How `e` looks when it is a link: at rest and under the pointer. Also called by the threads that render, under
     /// the document lock. May be null, for an element that is not visible. Default: a halo around its selection bounds.
     virtual std::unique_ptr<xoj::view::LinkLook> linkLook(const Element& e) const;
+
+    /// The words of `e` that are links of their own, with or without a link on `e` itself. Called as linkLook() is.
+    /// Default: none.
+    virtual std::vector<xoj::view::LinkedWords> linkedWords(const Element& e) const;
 
     /// How a selection made of `e` alone looks. Default: Frame.
     virtual SelectionLook selectionLook(const Element& e) const;

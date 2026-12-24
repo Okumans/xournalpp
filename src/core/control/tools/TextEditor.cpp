@@ -45,6 +45,7 @@
 #include "util/raii/CStringWrapper.h"
 #include "util/raii/GLibGuards.h"  // for GErrorGuard, out_ptr
 #include "util/safe_casts.h"       // for round_cast, as_unsigned
+#include "view/LinkedWords.h"      // for linkedWordsOf
 #include "view/overlays/TextEditionView.h"
 
 #include "TextEditorKeyBindings.h"
@@ -1794,6 +1795,16 @@ bool TextEditor::isEventInEditor(double x, double y) const {
     return this->boxes.effectiveBounds.contains(p);
 }
 
+auto TextEditor::getLinkAt(double x, double y) const -> std::optional<xoj::interaction::FoundLink> {
+    for (auto& words: xoj::view::linkedWordsOf(this->textElement->getTransformation(), this->getUpToDateLayout())) {
+        if (words.contains({x, y})) {
+            return xoj::interaction::FoundLink{
+                    words.target, std::make_shared<xoj::view::UnderlineLook>(std::move(words.lines)), true};
+        }
+    }
+    return std::nullopt;
+}
+
 void TextEditor::jumpALine(GtkTextIter* textIter, int count) {
     count += this->virtualCursorPosition.pangoLineNumber;
     if (count < 0) {
@@ -2177,6 +2188,10 @@ void TextEditor::setTextToPangoLayout(PangoLayout* pl) const {
 
 Color TextEditor::getSelectionColor() const {
     return this->control->getSettings()->getCanvasColor(CanvasRole::TextSelection);
+}
+
+Color TextEditor::getLinkColor() const {
+    return this->control->getSettings()->getCanvasColor(CanvasRole::LinkHighlight);
 }
 
 void TextEditor::setSelectionAttributesToPangoLayout(PangoLayout* pl) const {

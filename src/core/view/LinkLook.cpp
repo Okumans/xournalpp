@@ -43,6 +43,19 @@ void roundedRectangle(cairo_t* cr, double x, double y, double w, double h, doubl
 }
 }  // namespace
 
+bool UnderlineLook::Line::contains(const xoj::util::Point<double>& p) const {
+    const double dx = p.x - origin.x;
+    const double dy = p.y - origin.y;
+    // A text box can be sheared: the axes are not always perpendicular
+    const double det = along.x * down.y - along.y * down.x;
+    if (det == 0.0) {
+        return false;
+    }
+    const double x = (dx * down.y - dy * down.x) / det;
+    const double y = (along.x * dy - along.y * dx) / det;
+    return 0.0 <= x && x <= width && 0.0 <= y && y <= height;
+}
+
 UnderlineLook::UnderlineLook(std::vector<Line> lines, bool rests): lines(std::move(lines)), rests(rests) {}
 
 auto UnderlineLook::line(const xoj::util::Matrix& matrix, const xoj::util::Rectangle<double>& rect) -> Line {

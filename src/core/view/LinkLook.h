@@ -59,6 +59,7 @@ public:
         double width;
         double height;
         bool operator==(const Line&) const = default;
+        bool contains(const xoj::util::Point<double>& p) const;
     };
 
     /// @param rests whether the line is there at rest. Not for a text which is underlined anyway.
@@ -111,8 +112,8 @@ private:
 
 /// For drawing a page with its links marked, which is done on the canvas only: not in print, export or thumbnails
 struct LinkMarks {
-    /// The look of an element that is a link; may be null
-    std::unique_ptr<LinkLook> (*lookOf)(const Element& e);
+    /// The looks of an element with links: its own, and that of its linked words. Possibly none.
+    std::vector<std::unique_ptr<LinkLook>> (*looksOf)(const Element& e);
     Color color;
     double zoom;
 };

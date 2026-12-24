@@ -24,6 +24,7 @@
 #include <gtk/gtk.h>      // for GtkIMContext, GtkTextIter, GtkWidget
 #include <pango/pango.h>  // for PangoAttrList, PangoLayout
 
+#include "control/interaction/PageLinks.h"  // for FoundLink
 #include "model/Font.h"
 #include "model/LinkTarget.h"
 #include "model/OverlayBase.h"
@@ -110,6 +111,8 @@ public:
     void mouseReleased();
 
     bool isEventInEditor(double x, double y) const;  ///< Coordinates are in Page coordinates
+    /// The linked words at (x, y), in page coordinates
+    std::optional<xoj::interaction::FoundLink> getLinkAt(double x, double y) const;
 
     /**
      * @brief Returns a pointer to the edited Text element.
@@ -183,6 +186,7 @@ public:
     const std::shared_ptr<xoj::util::DispatchPool<xoj::view::TextEditionView>>& getViewPool() const;
 
     Color getSelectionColor() const;
+    Color getLinkColor() const;
 
     const Range& getCursorBox() const;
     inline const Range& getContentBoundingBox() const { return previousBoundingBox; }

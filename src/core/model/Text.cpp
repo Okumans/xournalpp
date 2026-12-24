@@ -799,6 +799,13 @@ auto Text::createPangoLayout() const -> xoj::util::GObjectSPtr<PangoLayout> {
     return layout;
 }
 
+auto Text::createFilledPangoLayout() const -> xoj::util::GObjectSPtr<PangoLayout> {
+    auto layout = createPangoLayout();
+    pango_layout_set_text(layout.get(), this->text.c_str(), static_cast<int>(this->text.length()));
+    pango_layout_set_attributes(layout.get(), createPangoAttrList().get());
+    return layout;
+}
+
 void Text::updatePangoFont(PangoLayout* layout) const {
     PangoFontDescription* desc = pango_font_description_from_string(this->getFontName().c_str());
     pango_font_description_set_absolute_size(desc, this->getFontSize() * PANGO_SCALE);

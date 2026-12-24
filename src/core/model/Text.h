@@ -162,6 +162,8 @@ public:
     bool isInEditing() const;
 
     xoj::util::GObjectSPtr<PangoLayout> createPangoLayout() const;
+    /// With the text and its styles
+    xoj::util::GObjectSPtr<PangoLayout> createFilledPangoLayout() const;
     void updatePangoFont(PangoLayout* layout) const;
 
     /// Set the text's wrapping width. Use Text::NO_WRAP to disable wrapping

@@ -1,7 +1,9 @@
 #include "PageLinks.h"
 
-#include <algorithm>     // for any_of
+#include <algorithm>     // for any_of, copy_if
 #include <cstddef>       // for size_t
+#include <iterator>      // for back_inserter
+#include <ranges>        // for reverse
 #include <shared_mutex>  // for shared_lock
 #include <utility>       // for move
 
@@ -46,26 +48,25 @@ public:
             PickLayer pick;
             pick.layerId = id;
             for (const Element* e: layers[id - 1]->getElementsView()) {
-                if (e->getLink()) {
+                if (e->hasLinks()) {
                     pick.elements.push_back(e);
                 }
             }
             linked.push_back(std::move(pick));
         }
-        const auto picked = pickAt(linked, x, y, HitContext{zoom, TOOL_NONE, purpose},
-                                   {.interior = purpose == HitPurpose::Activate});
-        if (!picked) {
-            return std::nullopt;
-        }
-        return FoundLink{picked.element->getLink(), linkLookOf(*picked.element), true};
+        return linkAmong(linked, x, y, zoom, purpose, words);
     }
 
-    void elementsChanged() override { hasLinks.reset(); }
-    void pageChanged() override { hasLinks.reset(); }
+    void elementsChanged() override {
+        hasLinks.reset();
+        words.clear();
+    }
+    void pageChanged() override { elementsChanged(); }
 
 private:
     HitPurpose purpose;
     std::optional<bool> hasLinks;
+    LinkedWordsCache words;
 };
 
 /// The links of the PDF page in the background
@@ -145,10 +146,70 @@ bool hasLinkedElements(const XojPage& page) {
     const auto layers = page.getLayersView();
     return std::any_of(layers.begin(), layers.end(), [](const Layer* l) {
         const auto elements = l->getElementsView();
-        return std::any_of(elements.begin(), elements.end(), [](const Element* e) { return e->getLink() != nullptr; });
+        return std::any_of(elements.begin(), elements.end(), [](const Element* e) { return e->hasLinks(); });
     });
 }
 
-std::unique_ptr<xoj::view::LinkLook> linkLookOf(const Element& e) { return interactionFor(e).linkLook(e); }
+std::vector<std::unique_ptr<xoj::view::LinkLook>> linkLooksOf(const Element& e) {
+    const auto& interaction = interactionFor(e);
+    std::vector<std::unique_ptr<xoj::view::LinkLook>> looks;
+    if (e.getLink()) {
+        if (auto look = interaction.linkLook(e)) {
+            looks.push_back(std::move(look));
+        }
+    }
+    std::vector<xoj::view::UnderlineLook::Line> lines;
+    for (const auto& words: interaction.linkedWords(e)) {
+        lines.insert(lines.end(), words.lines.begin(), words.lines.end());
+    }
+    if (!lines.empty()) {
+        looks.push_back(std::make_unique<xoj::view::UnderlineLook>(std::move(lines)));
+    }
+    return looks;
+}
+
+const std::vector<xoj::view::LinkedWords>& LinkedWordsCache::of(const Element& e) {
+    const auto [it, isNew] = words.try_emplace(&e);
+    if (isNew) {
+        it->second = interactionFor(e).linkedWords(e);
+    }
+    return it->second;
+}
+
+std::optional<FoundLink> linkAmong(std::span<const PickLayer> layers, double x, double y, double zoom,
+                                   HitPurpose purpose, LinkedWordsCache& cache) {
+    std::vector<PickLayer> whole;
+    whole.reserve(layers.size());
+    for (const auto& layer: layers) {
+        auto& linked = whole.emplace_back();
+        std::copy_if(layer.elements.begin(), layer.elements.end(), std::back_inserter(linked.elements),
+                     [](const Element* e) { return e->getLink() != nullptr; });
+    }
+    const auto picked =
+            pickAt(whole, x, y, HitContext{zoom, TOOL_NONE, purpose}, {.interior = purpose == HitPurpose::Activate});
+
+    const auto pickedLink = [&]() {
+        const Element& e = *picked.element;
+        return FoundLink{e.getLink(), interactionFor(e).linkLook(e), true};
+    };
+
+    // Front to back, down to an element that is right under the pointer
+    const bool hides = picked && picked.hit.distance == 0.0;
+    for (const auto& layer: layers) {
+        for (const Element* e: layer.elements | std::views::reverse) {
+            if (e->hasBoundingBoxContaining(x, y)) {
+                for (const auto& words: cache.of(*e)) {
+                    if (words.contains({x, y})) {
+                        return FoundLink{words.target, std::make_shared<xoj::view::UnderlineLook>(words.lines), true};
+                    }
+                }
+            }
+            if (hides && e == picked.element) {
+                return pickedLink();
+            }
+        }
+    }
+    return picked ? std::optional(pickedLink()) : std::nullopt;
+}
 
 }  // namespace xoj::interaction

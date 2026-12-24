@@ -1,7 +1,5 @@
 #include "TextInteraction.h"
 
-#include <string>  // for string
-
 #include "control/Control.h"           // for Control
 #include "control/ToolHandler.h"       // for ToolHandler
 #include "control/tools/TextEditor.h"  // for TextEditor
@@ -9,6 +7,7 @@
 #include "gui/XournalView.h"           // for XournalView
 #include "model/Text.h"                // for Text
 #include "view/LinkLook.h"             // for UnderlineLook
+#include "view/LinkedWords.h"          // for linkedWordsOf
 
 namespace xoj::interaction {
 
@@ -21,13 +20,15 @@ Hit TextInteraction::hitTest(const Element& e, double x, double y, const HitCont
 
 std::unique_ptr<xoj::view::LinkLook> TextInteraction::linkLook(const Element& e) const {
     const auto& text = static_cast<const Text&>(e);
-    const std::string content = text.getText();
-    // Laid out as TextView draws it
-    const auto layout = text.createPangoLayout();
-    pango_layout_set_text(layout.get(), content.c_str(), static_cast<int>(content.length()));
-    pango_layout_set_attributes(layout.get(), text.createPangoAttrList().get());
+    if (text.isInEditing()) {
+        return nullptr;  // the editor draws the text, which is another one by now
+    }
     return std::make_unique<xoj::view::UnderlineLook>(
-            xoj::view::UnderlineLook::linesOf(text.getTransformation(), layout.get()));
+            xoj::view::UnderlineLook::linesOf(text.getTransformation(), text.createFilledPangoLayout().get()));
+}
+
+std::vector<xoj::view::LinkedWords> TextInteraction::linkedWords(const Element& e) const {
+    return xoj::view::linkedWordsOf(static_cast<const Text&>(e));
 }
 
 bool TextInteraction::activate(const Element&, const ActivateContext& ctx) const {
