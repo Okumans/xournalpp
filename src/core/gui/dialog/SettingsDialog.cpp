@@ -317,6 +317,8 @@ void SettingsDialog::trackChanges(GtkWidget* widget) {
         g_signal_connect_swapped(widget, "value-changed", markChanged, this);
     } else if (GTK_IS_LIST_BOX(widget)) {
         g_signal_connect_swapped(widget, "selected-rows-changed", markChanged, this);
+    } else if (GTK_IS_FLOW_BOX(widget)) {
+        g_signal_connect_swapped(widget, "selected-children-changed", markChanged, this);
     } else if (GTK_IS_CHECK_BUTTON(widget)) {
         g_signal_connect_swapped(widget, "toggled", markChanged, this);
     } else if (const char* id =

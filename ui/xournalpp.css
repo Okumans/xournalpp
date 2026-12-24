@@ -732,6 +732,36 @@ flowbox.pdf-picker-grid > flowboxchild:focus-visible {
   box-shadow: 0 0 0 2px @accent_color;
 }
 
+/* Theme presets in the preferences: cards with a picture of the canvas. The chosen one has a ring and a check mark. */
+.theme-preview {
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px alpha(currentColor, 0.16);
+}
+
+flowbox.theme-gallery > flowboxchild {
+  padding: 6px;
+  border-radius: 9px;
+  background: none;
+  transition: background-color 120ms ease-out;
+}
+
+flowbox.theme-gallery > flowboxchild:hover {
+  background-color: alpha(currentColor, 0.05);
+}
+
+flowbox.theme-gallery > flowboxchild:focus-visible {
+  outline: 2px solid alpha(@accent_color, 0.65);
+  outline-offset: -2px;
+}
+
+flowbox.theme-gallery > flowboxchild:selected .theme-preview {
+  box-shadow: 0 0 0 2px @accent_color;
+}
+
+flowbox.theme-gallery > flowboxchild:not(:selected) .theme-preview-check {
+  opacity: 0;
+}
+
 .page-number-label {
   padding: 0 8px;
   border-radius: 999px;

@@ -25,8 +25,8 @@
 #include "gui/Layout.h"                     // for Layout
 #include "gui/LegacyRedrawable.h"           // for Redrawable
 #include "gui/MediaAnimationController.h"   // for MediaAnimationController
+#include "gui/PageFrame.h"                  // for PageFrame
 #include "gui/PageView.h"                   // for XojPageView
-#include "gui/Shadow.h"                     // for Shadow
 #include "gui/XournalView.h"                // for XournalView
 #include "gui/inputdevices/InputContext.h"  // for InputContext
 #include "gui/scroll/ScrollHandling.h"      // for ScrollHandling
@@ -347,47 +347,10 @@ static void gtk_xournal_size_allocate(GtkWidget* widget, int width, int height, 
     }
 }
 
-static void gtk_xournal_draw_shadow(GtkXournal* xournal, cairo_t* cr, int left, int top, int width, int height,
-                                    bool selected) {
-    Settings* settings = xournal->view->getControl()->getSettings();
-    bool showShadow = settings->isShowPageShadow();
-    const double scale = xournal->tileCache->surfaceScale;
-    if (selected) {
-        if (showShadow) {
-            Shadow::drawShadow(cr, left - 2, top - 2, width + 4, height + 4, scale);
-        }
-
-        // Draw border
-        Util::cairo_set_source_rgbi(cr, settings->getCanvasColor(CanvasRole::PageBorder));
-        cairo_set_line_width(cr, 2.0);
-        cairo_set_line_cap(cr, CAIRO_LINE_CAP_SQUARE);
-        cairo_set_line_join(cr, CAIRO_LINE_JOIN_MITER);
-
-        cairo_rectangle(cr, left - 1, top - 1, width + 2, height + 2);
-        cairo_stroke(cr);
-    } else if (showShadow) {
-        Shadow::drawShadow(cr, left, top, width, height, scale);
-    }
-}
-
-static void gtk_xournal_draw_page_chrome_nodes(GtkSnapshot* snapshot, const Settings* settings, double left, double top,
-                                               int width, int height, bool selected, double scale) {
-    const bool showShadow = settings->isShowPageShadow();
-    if (selected) {
-        if (showShadow) {
-            Shadow::drawShadowNodes(snapshot, left - 2.0, top - 2.0, width + 4, height + 4, scale);
-        }
-        GskRoundedRect outline;
-        const auto borderRect = GRAPHENE_RECT_INIT(static_cast<float>(left - 2.0), static_cast<float>(top - 2.0),
-                                                   static_cast<float>(width + 4), static_cast<float>(height + 4));
-        gsk_rounded_rect_init_from_rect(&outline, &borderRect, 0.f);
-        const float widths[4] = {2.f, 2.f, 2.f, 2.f};
-        const GdkRGBA rgba = Util::rgb_to_GdkRGBA(settings->getCanvasColor(CanvasRole::PageBorder));
-        const GdkRGBA colors[4] = {rgba, rgba, rgba, rgba};
-        gtk_snapshot_append_border(snapshot, &outline, widths, colors);
-    } else if (showShadow) {
-        Shadow::drawShadowNodes(snapshot, left, top, width, height, scale);
-    }
+/// What is drawn around the page
+static PageFrame gtk_xournal_page_frame(const Settings* settings, bool selected, double scale) {
+    return {selected ? std::optional(settings->getCanvasColor(CanvasRole::PageBorder)) : std::nullopt,
+            settings->isShowPageShadow(), scale};
 }
 
 void gtk_xournal_repaint(GtkWidget* widget) {
@@ -463,7 +426,8 @@ static bool gtk_xournal_paint_overlay_region(GtkXournal* xournal, cairo_t* cr,
             continue;
         }
 
-        gtk_xournal_draw_shadow(xournal, cr, pos.x, pos.y, pw, ph, pv->isSelected());
+        gtk_xournal_page_frame(settings, pv->isSelected(), xournal->tileCache->surfaceScale)
+                .draw(cr, pos.x, pos.y, pw, ph);
 
         cairo_save(cr);
         cairo_translate(cr, pos.x, pos.y);
@@ -656,7 +620,7 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
         const double wx = pos.x - scrollX;
         const double wy = pos.y - scrollY;
 
-        gtk_xournal_draw_page_chrome_nodes(snapshot, settings, wx, wy, pw, ph, pv->isSelected(), surfaceScale);
+        gtk_xournal_page_frame(settings, pv->isSelected(), surfaceScale).drawNodes(snapshot, wx, wy, pw, ph);
 
         XojPageView::TextureSyncInfo syncInfo;
         if (pv->syncAndCollectTextureTiles(zoom, dpiScale, cache.pageTilesScratch, syncInfo)) {
