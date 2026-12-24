@@ -251,8 +251,6 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
     }
 
     // By this point the tool may have changed due either `changeTool` or `pointActiveToolToToolType` above.
-    ToolType toolType = toolHandler->getToolType();
-
     // Save the starting offset when hand-tool is selected to get a reference for the scroll-offset
     if (toolHandler->activeCanvasTool().pansView()) {
         this->scrollStartPosition = event.absolute;

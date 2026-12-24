@@ -683,7 +683,9 @@ void ToolHandler::loadState() {
     std::string selectedTool;
     if (s.getString("current", selectedTool)) {
         // Shape kind of the first pen/highlighter found in a former shape drawing mode (settings before TOOL_SHAPE)
-        std::optional<ShapeToolKind> migratedShapeKind;
+        // Not a std::optional: GCC reports its value as maybe uninitialized here
+        ShapeToolKind migratedShapeKind{};
+        bool migrateShapeKind = false;
 
         for (auto&& tool: tools) {
             SElement& st = s.child(tool->getName());
@@ -707,8 +709,9 @@ void ToolHandler::loadState() {
                     g_message("Settings: the %s drawing type \"%s\" moved to the Shape tool", tool->getName().c_str(),
                               drawingType.c_str());
                     type = DRAWING_TYPE_DEFAULT;
-                    if (!migratedShapeKind) {
-                        migratedShapeKind = kind;
+                    if (!migrateShapeKind) {
+                        migratedShapeKind = *kind;
+                        migrateShapeKind = true;
                     }
                 }
                 tool->setDrawingType(type);
@@ -776,7 +779,7 @@ void ToolHandler::loadState() {
                 if (st.getString("shapeKind", str)) {
                     if (auto kind = shapeToolKindFromString(str)) {
                         tool->shapeKind = *kind;
-                        migratedShapeKind.reset();  // saved by a version with the Shape tool: keep it
+                        migrateShapeKind = false;  // saved by a version with the Shape tool: keep it
                     }
                 }
                 if (st.getString("shapeCorners", str)) {
@@ -799,8 +802,8 @@ void ToolHandler::loadState() {
             }
         }
 
-        if (migratedShapeKind) {
-            getTool(TOOL_SHAPE).shapeKind = *migratedShapeKind;
+        if (migrateShapeKind) {
+            getTool(TOOL_SHAPE).shapeKind = migratedShapeKind;
         }
     }
 }

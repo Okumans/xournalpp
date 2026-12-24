@@ -153,6 +153,21 @@ TEST_F(ChromeLeftoversGtkTest, iconOnlyButtonsHaveAName) {
     g_object_unref(popover);
 }
 
+TEST_F(ChromeLeftoversGtkTest, pastedPixbufBecomesAnImageOfItsSize) {
+    xoj::util::GObjectSPtr<GdkPixbuf> pixbuf(gdk_pixbuf_new(GDK_COLORSPACE_RGB, true, 8, 40, 20), xoj::util::adopt);
+    gdk_pixbuf_fill(pixbuf.get(), 0xff0000ff);
+    control->clipboardPasteImage(pixbuf.get());
+    pump();
+
+    const auto& elements = control->getCurrentPage()->getSelectedLayer()->getElements();
+    auto* selection = control->getWindow()->getXournal()->getSelection();
+    ASSERT_TRUE(selection || !elements.empty());
+    const Element* element = selection ? selection->getElementsView()[0] : elements.front().get();
+    ASSERT_EQ(element->getType(), ELEMENT_IMAGE);
+    EXPECT_EQ(static_cast<const Image*>(element)->getNaturalSize(), (xoj::util::Size<double>(40, 20)));
+    control->clearSelection();  // The window must not be torn down under a selection
+}
+
 // Only meaningful where the display is not 72 DPI, e.g. under "Xwayland -dpi 96": the headless compositor reports no
 // physical size, so the resolution falls back to 72
 TEST_F(ChromeLeftoversGtkTest, visitingEveryPreferencesPageIsNoEdit) {

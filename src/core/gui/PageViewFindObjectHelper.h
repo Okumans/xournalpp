@@ -52,8 +52,7 @@ public:
         std::shared_lock lock(*ctrl->getDocument());
         if (multiLayer) {
             const auto& layers = this->view->getPage()->getLayers();
-            size_t layerNo = layers.size();
-            for (auto l = layers.rbegin(); l != layers.rend(); l++, layerNo--) {
+            for (auto l = layers.rbegin(); l != layers.rend(); l++) {
                 if (checkLayer(*l)) {
                     ctrl->getLayerController()->switchToLay(as_unsigned(std::distance(l, layers.rend())));
                     return true;
