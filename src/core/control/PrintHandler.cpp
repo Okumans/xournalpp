@@ -21,7 +21,8 @@
 #include <glib.h>         // for GError, g_error_free, g_warning
 
 #include "control/GtkUnixPrint.h"      // for GtkPrintUnixDialog, GtkPrintJob, XOJ_HAS_GTK_UNIX_PRINT
-#include "control/PrintPages.h"        // for collectPages, writeSelection
+#include "control/PrintPages.h"        // for collectPages, orientationOf, writeSelection
+#include "gui/dialog/PrintOrientation.h"  // for PrintOrientation
 #include "gui/dialog/PrintPagesTab.h"  // for PrintPagesTab
 #include "model/Document.h"           // for Document
 #include "model/PageRef.h"            // for PageRef
@@ -86,9 +87,15 @@ void applySelectedPages(GtkPrintSettings* settings, const std::vector<size_t>& s
     }
 }
 
-size_t getPageCount(Document& doc) {
+/// For every page
+std::vector<bool> getLandscapePages(Document& doc) {
     std::shared_lock<Document> lock(doc);
-    return doc.getPageCount();
+    std::vector<bool> res(doc.getPageCount());
+    for (size_t p = 0; p < res.size(); ++p) {
+        const PageRef page = doc.getPage(p);
+        res[p] = page->getWidth() > page->getHeight();
+    }
+    return res;
 }
 
 void showError(const std::string& msg, GtkWindow* parent) { XojMsgBox::showErrorToUser(parent, msg); }
@@ -224,7 +231,8 @@ public:
         }
 
         auto initialSettings = loadPrintSettings(this->settingsFile);
-        const size_t pageCount = getPageCount(*doc);
+        auto landscapePages = getLandscapePages(*doc);
+        const size_t pageCount = landscapePages.size();
         applySelectedPages(initialSettings.get(), selectedPages, pageCount);
 
         GtkWidget* dialog = gtk_print_unix_dialog_new(_("Print"), parent);
@@ -240,6 +248,8 @@ public:
         gtk_print_unix_dialog_set_support_selection(printDialog, false);
         gtk_print_unix_dialog_set_has_selection(printDialog, false);
         gtk_print_unix_dialog_set_current_page(printDialog, strict_cast<int>(currentPage));
+        orientation = std::make_unique<xoj::popup::PrintOrientation>(printDialog, initialSettings.get(),
+                                                                     std::move(landscapePages), currentPage);
         gtk_print_unix_dialog_set_settings(printDialog, initialSettings.get());
         if (pageCount > 1) {
             pagesTab = std::make_unique<xoj::popup::PrintPagesTab>(printDialog, initialSettings.get(), gladeSearchPath,
@@ -262,6 +272,7 @@ public:
                                                       self->dialogResponseHandlerId = 0;
                                                       self->dialogDestroyHandlerId = 0;
                                                       self->pagesTab.reset();
+                                                      self->orientation.reset();
                                                       if (!self->cancelling && !self->workerThread.joinable()) {
                                                           self->active = false;
                                                       }
@@ -375,6 +386,7 @@ private:
             return;
         }
 
+        orientation->update();
         GtkPrinter* printer = gtk_print_unix_dialog_get_selected_printer(printDialog);
         xoj::util::GObjectSPtr<GtkPrintSettings> settings(gtk_print_unix_dialog_get_settings(printDialog),
                                                           xoj::util::adopt);
@@ -607,6 +619,7 @@ private:
     xoj::util::GtkWindowUPtr dialogWindow;
     gulong dialogResponseHandlerId = 0;
     gulong dialogDestroyHandlerId = 0;
+    std::unique_ptr<xoj::popup::PrintOrientation> orientation;  ///< In dialogWindow
     std::unique_ptr<xoj::popup::PrintPagesTab> pagesTab;  ///< In dialogWindow, null for a single page
 
     xoj::util::GtkWindowUPtr progressWindow;
@@ -723,6 +736,13 @@ std::unique_ptr<PrintHandler::PrintSession> PrintHandler::print(Document* doc, G
     // The dialog shows them as a page range. It has no tab with thumbnails: GTK 4 cannot embed a custom widget in the
     // print dialog of Windows (see pageDlgProc() in gtkprintoperation-win32.c).
     applySelectedPages(printSettings.get(), selectedPages, pageCount);
+
+    // What the dialog shows instead of the orientation of the last print. The job asks for that of every page.
+    gtk_print_settings_set_orientation(
+            printSettings.get(),
+            xoj::printing::orientationOf(xoj::printing::collectRange(xoj::printing::readPrintRange(printSettings.get()),
+                                                                     pageCount, currentPage),
+                                         getLandscapePages(*doc)));
 
     FallbackPrintContext ctx{doc, std::move(pdfDoc), {}};
 

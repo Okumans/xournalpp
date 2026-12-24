@@ -14,7 +14,7 @@
 #include <cstddef>  // for size_t
 #include <vector>   // for vector
 
-#include <gtk/gtk.h>  // for GtkPageRange, GtkPageSet, GtkPrintPages, GtkPrintSettings
+#include <gtk/gtk.h>  // for GtkPageOrientation, GtkPageRange, GtkPageSet, GtkPrintPages, GtkPrintSettings
 
 namespace xoj::printing {
 
@@ -45,5 +45,12 @@ std::vector<size_t> collectRange(const PrintRange& range, size_t pageCount, size
 /// The 0-based pages in printing order, copies included
 std::vector<size_t> collectPages(const PrintRange& range, const PageHandling& handling, size_t pageCount,
                                  size_t currentPage);
+
+/**
+ * The orientation of the paper that suits the pages chosen: landscape if all of them are wider than high, portrait
+ * otherwise, also for a mixture.
+ * @param pageIsLandscape For every page of the document
+ */
+GtkPageOrientation orientationOf(const std::vector<size_t>& pages, const std::vector<bool>& pageIsLandscape);
 
 }  // namespace xoj::printing
