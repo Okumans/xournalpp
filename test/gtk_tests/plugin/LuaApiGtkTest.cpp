@@ -364,6 +364,17 @@ TEST_F(LuaApiTest, theBackgroundNameAndPdfPageCanBeUndone) {
     EXPECT_FALSE(changed());
 }
 
+TEST_F(LuaApiTest, openFileSaysWhenItFails) {
+    auto out = run("report(app.openFile(app.getFolder('data') .. '/missing.xopp', 1, true))\n"
+                   "report(app.openFile('', 1, true))");
+    EXPECT_EQ(out, (Lines{"false", "false"}));
+}
+
+TEST_F(LuaApiTest, glibRenameRefusesNil) {
+    auto out = run("report((pcall(app.glib_rename, nil, nil)))\n report((pcall(app.glib_rename, 'a', nil)))");
+    EXPECT_EQ(out, (Lines{"false", "false"}));
+}
+
 }  // namespace
 
 #endif

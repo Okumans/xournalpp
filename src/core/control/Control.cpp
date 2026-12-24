@@ -2,19 +2,19 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cstdlib>     // for size_t
-#include <cstring>     // for max
-#include <exception>   // for exce...
-#include <functional>  // for bind
-#include <iterator>    // for end
-#include <memory>      // for make...
-#include <optional>    // for opti...
-#include <regex>       // for regex
+#include <cstdlib>       // for size_t
+#include <cstring>       // for max
+#include <exception>     // for exce...
+#include <functional>    // for bind
+#include <iterator>      // for end
+#include <memory>        // for make...
+#include <optional>      // for opti...
+#include <regex>         // for regex
 #include <shared_mutex>  // for shared_lock
-#include <sstream>     // for stringstream
-#include <string>      // for string
-#include <utility>     // for move
-#include <vector>      // for vector
+#include <sstream>       // for stringstream
+#include <string>        // for string
+#include <utility>       // for move
+#include <vector>        // for vector
 
 #if defined(__unix__) || defined(__APPLE__)
 #include <sys/resource.h>
@@ -2438,6 +2438,7 @@ void Control::reportFirstPageRendered() {
 
 void Control::openFile(fs::path filepath, std::function<void(bool)> callback, int scrollToPage, bool forceOpen) {
     if (filepath.empty() || (!forceOpen && !shouldFileOpen(filepath, getGtkWindow()))) {
+        callback(false);
         return;
     }
 
@@ -2446,6 +2447,8 @@ void Control::openFile(fs::path filepath, std::function<void(bool)> callback, in
                 if (closed) {
                     ctrl->openFileWithoutSavingTheCurrentDocument(std::move(filepath), false, scrollToPage,
                                                                   std::move(cb));
+                } else {
+                    cb(false);
                 }
             },
             false, true, forceOpen);

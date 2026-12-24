@@ -233,9 +233,12 @@ static Control* controlWithWindow(lua_State* L) {
  * Returns 1 on success, and (nil, message) on failure.
  */
 static int applib_glib_rename(lua_State* L) {
+    const char* fromPath = luaL_checkstring(L, 1);
+    const char* toPath = luaL_checkstring(L, 2);
+
     GError* err = nullptr;
-    xoj::util::GObjectSPtr<GFile> to(g_file_new_for_path(lua_tostring(L, -1)), xoj::util::adopt);
-    xoj::util::GObjectSPtr<GFile> from(g_file_new_for_path(lua_tostring(L, -2)), xoj::util::adopt);
+    xoj::util::GObjectSPtr<GFile> to(g_file_new_for_path(toPath), xoj::util::adopt);
+    xoj::util::GObjectSPtr<GFile> from(g_file_new_for_path(fromPath), xoj::util::adopt);
 
     g_file_move(from.get(), to.get(), G_FILE_COPY_OVERWRITE, nullptr, nullptr, nullptr, &err);
     if (err) {
@@ -2162,7 +2165,10 @@ static void pushRectangleHelper(lua_State* L, xoj::util::Rectangle<double> rect)
  *
  * for pen:
  * {
- *   "size" = string
+ *   "size" = {
+ *     name = string.
+ *     value = number
+ *   }
  *   "color" = integer
  *   "filled" = bool
  *   "fillOpacity" = integer (0 to 255)
@@ -2170,7 +2176,7 @@ static void pushRectangleHelper(lua_State* L, xoj::util::Rectangle<double> rect)
  *   "lineStyle" = string
  * }
  *
- * See /src/control/ToolEnums.cpp for possible values of "size".
+ * See /src/control/ToolEnums.cpp for possible values of "size.name".
  *
  * for text:
  * {
@@ -2192,29 +2198,34 @@ static void pushRectangleHelper(lua_State* L, xoj::util::Rectangle<double> rect)
  *   "fillOpacity" = integer (0 to 255)
  *   "drawingType" = string
  *   "lineStyle" = string
- *   "thickness" = number
  * }
  *
- * See /src/control/ToolEnums.cpp for possible values of "type", "size", "drawingType" and "lineStyle".
+ * See /src/control/ToolEnums.cpp for possible values of "type", "size.name", "drawingType" and "lineStyle".
  *
  * for eraser:
  * {
  *   "type" = string
- *   "size" = string
+ *   "size" = {
+ *     name = string.
+ *     value = number
+ *   }
  * }
  *
- * See /src/control/ToolEnums.cpp for possible values of "type" and "size".
+ * See /src/control/ToolEnums.cpp for possible values of "type" and "size.name".
  *
  * for highlighter:
  * {
- *   "size" = string
+ *   "size" = {
+ *     name = string.
+ *     value = number
+ *   }
  *   "color" = integer
  *   "filled" = bool
  *   "fillOpacity" = integer (0 to 255)
  *   "drawingType" = string
  * }
  *
- * See /src/control/ToolEnums.cpp for possible values of "size".
+ * See /src/control/ToolEnums.cpp for possible values of "size.name".
  *
  * for selection:
  * {
@@ -2244,7 +2255,7 @@ static void pushRectangleHelper(lua_State* L, xoj::util::Rectangle<double> rect)
  * }
  *
  * Example 1: local penInfo = app.getToolInfo("pen")
- *            local size = penInfo["size"]
+ *            local sizeName = penInfo["size"]["name"]
  *            local opacity = penInfo["fillOpacity"]
  * *
  * Example 2: local font = app.getToolInfo("text")["font"]
@@ -2257,7 +2268,7 @@ static void pushRectangleHelper(lua_State* L, xoj::util::Rectangle<double> rect)
  *            local blue = color & 0xff
  *
  * Example 4: local activeToolInfo = app.getToolInfo("active")
- *            local thickness = activeToolInfo["thickness"]
+ *            local thickness = activeToolInfo["size"]["value"]
  *            local drawingType = activeToolInfo["drawingType"]
  *
  * Example 5: local eraserInfo = app.getToolInfo("eraser")
@@ -3087,7 +3098,8 @@ static int applib_export(lua_State* L) {
 
 /**
  * Opens a file and by default asks the user what to do with the old document.
- * Returns true when successful, false otherwise.
+ * Returns false if the file could not be opened. While the user still has to answer a question, the outcome is not
+ * known yet and true is returned.
  *
  * @param path string
  * @param pageNr integer scroll to this page (defaults to 1)
@@ -3115,8 +3127,9 @@ static int applib_openFile(lua_State* L) {
         forceOpen = lua_toboolean(L, 3);
     }
 
-    control->openFile(fs::path(filename), [](bool) {}, scrollToPage - 1, forceOpen);
-    lua_pushboolean(L, true);  // Todo replace with callback
+    auto outcome = std::make_shared<std::optional<bool>>();
+    control->openFile(fs::path(filename), [outcome](bool success) { *outcome = success; }, scrollToPage - 1, forceOpen);
+    lua_pushboolean(L, outcome->value_or(true));  // Todo replace with callback
     return 1;
 }
 
