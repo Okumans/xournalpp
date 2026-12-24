@@ -50,6 +50,11 @@ void walk(GMenuModel* model, const std::string& path, std::vector<MenuCommand>& 
         }
         MenuCommand cmd;
         cmd.label = label;
+        gchar* match = nullptr;
+        cmd.matchLabel = g_menu_model_get_item_attribute(model, i, MATCH_LABEL_ATTRIBUTE, "s", &match) && match ?
+                                 stripMnemonic(match) :
+                                 label;
+        g_free(match);
         cmd.path = path;
         cmd.action = action;
         g_free(action);

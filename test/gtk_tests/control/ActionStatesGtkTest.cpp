@@ -191,4 +191,35 @@ TEST_F(ActionStatesGtkTest, SidebarStateFollowsTheSidebar) {
     g_variant_unref(state);
 }
 
+TEST_F(ActionStatesGtkTest, ThePaletteDoesNotFindTheUndoOfACommandByItsName) {
+    auto* layers = control->getLayerController();
+    layers->addNewLayer(false);
+    layers->addNewLayer(false);
+    layers->deleteCurrentLayer();
+    pump();
+
+    gtk_widget_activate_action(GTK_WIDGET(window->getWindow()), "win.command-palette", nullptr);
+    runFor(300);
+    GtkWidget* popover = findWidget(GTK_WIDGET(window->getWindow()),
+                                    [](GtkWidget* w) { return gtk_widget_has_css_class(w, "command-palette"); });
+    ASSERT_NE(popover, nullptr);
+    GtkWidget* entry = findWidget(popover, [](GtkWidget* w) { return GTK_IS_SEARCH_ENTRY(w); });
+    GtkWidget* list = findWidget(popover, [](GtkWidget* w) { return GTK_IS_LIST_BOX(w); });
+    ASSERT_NE(entry, nullptr);
+    ASSERT_NE(list, nullptr);
+
+    auto selectedLabel = [&](const char* query) -> std::string {
+        gtk_editable_set_text(GTK_EDITABLE(entry), query);
+        pump();
+        GtkListBoxRow* row = gtk_list_box_get_selected_row(GTK_LIST_BOX(list));
+        if (!row) {
+            return "";
+        }
+        GtkWidget* label = findWidget(GTK_WIDGET(row), [](GtkWidget* w) { return GTK_IS_LABEL(w); });
+        return gtk_label_get_text(GTK_LABEL(label));
+    };
+    EXPECT_EQ(selectedLabel("delete layer"), "Delete Layer");
+    EXPECT_EQ(selectedLabel("undo"), "Undo: Delete layer") << "the label still says what would be undone";
+}
+
 }  // namespace
