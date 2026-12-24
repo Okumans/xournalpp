@@ -781,9 +781,7 @@ def pdf_highlight(t: T) -> None:
     before = t.frame()
     t.command("save as", settle=False)
     t.wait_for(lambda: frame_diff(before, t.frame()) > 20000, 10, 0.15)
-    t.settle(timeout=3, quiet=0.4)
-    t.type_path(target)
-    t.key("Return")
+    t.choose_file(target)
     ok = t.wait_for(lambda: target.exists() and target.stat().st_size > 50, 10)
     if ok:
         t.doc_path = target

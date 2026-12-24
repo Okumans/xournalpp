@@ -69,6 +69,7 @@ PALETTE_ENTRY_RGB = (235, 235, 235)   # background of the command palette's sear
 PALETTE_ROWS: Rect = (382, 100, 898, 520)     # the command rows below it
 CHOOSER_SIDEBAR: Rect = (232, 250, 371, 520)  # the file chooser's places list
 CHOOSER_SIDEBAR_RGB = (235, 235, 237)
+CHOOSER_FOOTER: Rect = (240, 530, 900, 565)    # white, across the dialog below the places and the file list
 CHOOSER_NAME: Rect = (434, 210, 954, 234)     # the name entry of a "save" file chooser
 SELECTION_RGB = (181, 205, 233)               # selected text in an entry
 
@@ -781,6 +782,16 @@ class Session:
                 p.kill()
         shutil.rmtree(self.rt, ignore_errors=True)
 
+    # -- clipboard helpers -------------------------------------------------------------------------------------
+    def set_clipboard(self, text: str) -> None:
+        # wl-copy stays behind to serve the selection (its output must not be captured) until something else is copied
+        subprocess.run(["wl-copy", "--", text], env=self.base_env, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=5, check=True)
+
+    def clipboard(self) -> str:
+        r = subprocess.run(["wl-paste", "--no-newline"], env=self.base_env, capture_output=True, text=True, timeout=5)
+        return r.stdout
+
     # -- dbus helpers ------------------------------------------------------------------------------------------
     def gdbus(self, args: Sequence[str], timeout: float = 5) -> tuple[int, str, str]:
         r = subprocess.run(["gdbus", *args], env=self.base_env, capture_output=True, text=True, timeout=timeout)
@@ -1222,23 +1233,37 @@ class T:
         return changed
 
     def file_chooser_open(self) -> bool:
-        side = region(self.frame(), *CHOOSER_SIDEBAR)
-        return count_color(side, CHOOSER_SIDEBAR_RGB, tol=1) > 25000
+        # The places list has the grey of the empty canvas of the light theme: the white footer tells the two apart
+        img = self.frame()
+        return (count_color(region(img, *CHOOSER_SIDEBAR), CHOOSER_SIDEBAR_RGB, tol=1) > 25000
+                and count_color(region(img, *CHOOSER_FOOTER), (255, 255, 255), tol=1) > 22000)
 
     def choose_file(self, path: str | Path, save: bool = True) -> None:
-        """Wait for the file chooser, replace its text with `path`, press Return and wait until it is gone. A "save"
-        chooser is ready once it has selected the suggested name: text typed before that gets partly overwritten."""
+        """Wait for the file chooser, replace the text of its location entry with `path`, press Return and wait until
+        it is gone. The chooser can be on screen before it listens to the keyboard: what arrived in the entry is copied
+        back and compared, and typed again until it is the path. A "save" chooser has its name entry focused, an "open"
+        chooser shows its location entry on Ctrl+L."""
         def ready() -> bool:
             name = region(self.frame(), *CHOOSER_NAME)
             return self.file_chooser_open() and (not save or count_color(name, SELECTION_RGB, tol=6) > 300)
 
         if not self.wait_for(ready, 20, what="file chooser"):
             raise CheckFailed("the file chooser did not come up")
-        self.settle(timeout=4, quiet=0.3)
-        self.type_path(path)
-        self.settle(timeout=2, quiet=0.3)
+
+        def typed() -> bool:
+            self.sess.set_clipboard("nothing was copied")
+            if not save:
+                self.combo("ctrl+l")
+            self.type_path(path)
+            self.combo("ctrl+a")
+            self.combo("ctrl+c")
+            return self.wait_for(lambda: self.sess.clipboard() == str(path), 1.5, what="the path in the entry")
+
+        if not self.wait_for(typed, 20, what="the typed path"):
+            raise CheckFailed(f"the file chooser did not take the path, its entry holds {self.sess.clipboard()!r}")
         self.key("Return")
-        self.wait_for(lambda: not self.file_chooser_open(), 15, what="file chooser closed")
+        if not self.wait_for(lambda: not self.file_chooser_open(), 15, what="file chooser closed"):
+            raise CheckFailed("the file chooser did not close")
         self.settle(timeout=4, quiet=0.5)
 
     def palette_open(self) -> bool:
