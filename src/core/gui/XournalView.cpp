@@ -184,8 +184,9 @@ auto XournalView::preloadSurroundingPages(std::uint64_t generation) -> void {
     const auto& [pagesLower, pagesUpper] = preloadPageBounds(this->currentPage, this->viewPages.size());
     xoj_assert(pagesLower <= pagesUpper);
 
-    auto queuePage = [this, generation](size_t page) {
-        if (!this->viewPages[page]->hasBuffer()) {
+    const auto fates = this->enforceBufferBudget();
+    auto queuePage = [this, generation, &fates](size_t page) {
+        if (fates[page] != xoj::gui::PageBufferFate::DROP && !this->viewPages[page]->hasBuffer()) {
             this->viewPages[page]->rerenderPageForPreload(generation);
         }
     };
@@ -230,8 +231,53 @@ auto XournalView::scrollChanged() -> void {
     const auto generation = this->preloadGeneration.fetch_add(1, std::memory_order_release) + 1;
     this->control->getScheduler()->cancelStalePreloadPages(generation);
     this->syncMediaAnimations();
+    // Every page scrolled past got a buffer: do not let them add up until the timers run
+    this->enforceBufferBudget();
     this->preloadVisiblePages(generation);
     this->schedulePreloadPages();
+}
+
+auto XournalView::enforceBufferBudget() -> std::vector<xoj::gui::PageBufferFate> {
+    std::vector<xoj::gui::PageBufferFate> fates(this->viewPages.size(), xoj::gui::PageBufferFate::KEEP);
+    if (this->currentPage == npos || this->currentPage >= this->viewPages.size()) {
+        return fates;
+    }
+    const auto [pagesLower, pagesUpper] = this->preloadPageBounds(this->currentPage, this->viewPages.size());
+
+    // Only the pages which have a buffer or may get one
+    std::vector<size_t> indices;
+    std::vector<xoj::gui::PageBufferCost> costs;
+    for (size_t i = 0; i < this->viewPages.size(); i++) {
+        const auto& page = this->viewPages[i];
+        const bool isPreload = pagesLower <= i && i < pagesUpper;
+        const bool exempt = i == this->currentPage || page->isVisible();
+        const bool loaded = page->hasBuffer();
+        if (!isPreload && !exempt && !loaded) {
+            continue;
+        }
+        const bool ahead = (i > this->currentPage) == (this->preloadDirection > 0);
+        const size_t offset = i > this->currentPage ? i - this->currentPage : this->currentPage - i;
+        // Alternating, the direction of the scrolling first; pages out of the preload range after all those in it
+        size_t distance = 2 * offset - (ahead && offset > 0 ? 1 : 0);
+        if (!isPreload) {
+            distance += 2 * this->viewPages.size();
+        }
+        const auto memory = page->getBufferMemory();
+        indices.push_back(i);
+        costs.push_back({memory.buffer, memory.textures, distance, exempt});
+    }
+
+    const auto planned = xoj::gui::planPageBuffers(costs, this->pageBufferBudget);
+    for (size_t n = 0; n < indices.size(); n++) {
+        fates[indices[n]] = planned[n];
+        auto& page = this->viewPages[indices[n]];
+        if (planned[n] == xoj::gui::PageBufferFate::DROP && page->hasBuffer()) {
+            page->tryDeleteViewBuffer();
+        } else if (planned[n] == xoj::gui::PageBufferFate::KEEP_WITHOUT_TEXTURES && costs[n].textureBytes > 0) {
+            page->clearTextureCache();
+        }
+    }
+    return fates;
 }
 
 auto XournalView::cleanupBufferCache() -> void {
@@ -241,6 +287,8 @@ auto XournalView::cleanupBufferCache() -> void {
 
     const auto& [pagesLower, pagesUpper] = this->preloadPageBounds(this->currentPage, this->viewPages.size());
     xoj_assert(pagesLower <= pagesUpper);
+
+    this->enforceBufferBudget();
 
     std::unordered_set<size_t> retainedPdfPages;
 

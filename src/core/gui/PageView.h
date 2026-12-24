@@ -163,6 +163,11 @@ public:
 
     GdkRGBA getCanvasColor(CanvasRole role) override;
     bool hasBuffer() const;
+    struct BufferMemory {
+        std::size_t buffer = 0;  ///< what the buffer takes, or would take at the current zoom if there is none yet
+        std::size_t textures = 0;
+    };
+    BufferMemory getBufferMemory() const;
     bool sampleBufferPixels(cairo_t* cr, double layoutRelX, double layoutRelY, double viewZoom) const;
     bool hasOverlayViews() const { return !this->overlayViews.empty(); }
 
