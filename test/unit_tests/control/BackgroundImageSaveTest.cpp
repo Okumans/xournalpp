@@ -249,9 +249,18 @@ TEST_F(BackgroundImageSave, anAutosaveDoesNotDisturbTheNextSave) {
     EXPECT_EQ(pixbufs(*loadWithoutErrors(target)).size(), 1U);
 }
 
-/// Folder and file names XML cannot hold: not valid UTF-8, or with a forbidden control character
+/// Names XML cannot hold: with a forbidden control character, or not valid UTF-8 (on Windows every name is Unicode)
+std::vector<std::string> namesXmlCannotHold(const std::string& extension) {
+    std::vector<std::string> names{"page\x01" + extension};
+#ifndef _WIN32
+    names.push_back("caf\xe9" + extension);
+#endif
+    return names;
+}
+
+#ifndef _WIN32  // where no file can have such a name
 TEST_F(BackgroundImageSave, aLinkedImageWithANameXmlCannotHoldIsAttached) {
-    for (const std::string& name: {std::string("caf\xe9.png"), std::string("page\x01.png")}) {
+    for (const std::string& name: namesXmlCannotHold(".png")) {
         SCOPED_TRACE(name);
         const fs::path source = dir.path / fs::path(name);
         fs::copy_file(dir.path / "a.png", source, fs::copy_options::overwrite_existing);
@@ -280,37 +289,47 @@ TEST_F(BackgroundImageSave, aLinkedImageWithATabInItsNameStaysLinked) {
     ASSERT_EQ(loaded->getPageCount(), 1U);
     EXPECT_EQ(pixbufs(*loaded).size(), 1U);
 }
+#endif
 
 /// There is nothing to attach, but the notebook must still open
 TEST_F(BackgroundImageSave, aMissingImageWithANameXmlCannotHoldLeavesTheFileReadable) {
-    addPage(doc, loadImage(dir.path / "gone\xe9.png", false));
-    const fs::path target = dir.path / "note.xopp";
-    save(doc, target);
-    std::vector<std::string> errors;
-    LoadHandler loader(&errors);
-    std::unique_ptr<Document> loaded;
-    ASSERT_NO_THROW(loaded = loader.loadDocument(target));
-    ASSERT_NE(loaded, nullptr);
-    EXPECT_EQ(loaded->getPageCount(), 1U);
-    EXPECT_EQ(errors.size(), 1U) << "the missing image is reported";
+    for (const std::string& name: namesXmlCannotHold(".png")) {
+        SCOPED_TRACE(name);
+        Document notebook(&handler);
+        addPage(notebook, loadImage(dir.path / name, false));
+        const fs::path target = dir.path / "note.xopp";
+        save(notebook, target);
+        std::vector<std::string> errors;
+        LoadHandler loader(&errors);
+        std::unique_ptr<Document> loaded;
+        ASSERT_NO_THROW(loaded = loader.loadDocument(target));
+        ASSERT_NE(loaded, nullptr);
+        EXPECT_EQ(loaded->getPageCount(), 1U);
+        EXPECT_EQ(errors.size(), 1U) << "the missing image is reported";
+    }
 }
 
 TEST_F(BackgroundImageSave, aMissingPdfWithANameXmlCannotHoldLeavesTheFileReadable) {
-    doc.setPdfAttributes(dir.path / "gone\xe9.pdf", false);
-    auto page = std::make_shared<XojPage>(300, 400);
-    page->setBackgroundPdfPageNr(0);
-    page->setBackgroundType(PageType(PageTypeFormat::Pdf));
-    doc.addPage(std::move(page));
-    const fs::path target = dir.path / "note.xopp";
-    save(doc, target);
-    std::vector<std::string> errors;
-    LoadHandler loader(&errors);
-    std::unique_ptr<Document> loaded;
-    ASSERT_NO_THROW(loaded = loader.loadDocument(target));
-    ASSERT_NE(loaded, nullptr);
-    EXPECT_EQ(loaded->getPageCount(), 1U);
+    for (const std::string& name: namesXmlCannotHold(".pdf")) {
+        SCOPED_TRACE(name);
+        Document notebook(&handler);
+        notebook.setPdfAttributes(dir.path / name, false);
+        auto page = std::make_shared<XojPage>(300, 400);
+        page->setBackgroundPdfPageNr(0);
+        page->setBackgroundType(PageType(PageTypeFormat::Pdf));
+        notebook.addPage(std::move(page));
+        const fs::path target = dir.path / "note.xopp";
+        save(notebook, target);
+        std::vector<std::string> errors;
+        LoadHandler loader(&errors);
+        std::unique_ptr<Document> loaded;
+        ASSERT_NO_THROW(loaded = loader.loadDocument(target));
+        ASSERT_NE(loaded, nullptr);
+        EXPECT_EQ(loaded->getPageCount(), 1U);
+    }
 }
 
+#ifndef _WIN32
 /// The export for older versions names a linked PDF, unless XML cannot hold the name
 TEST_F(BackgroundImageSave, anExportDoesNotLinkAPdfByANameXmlCannotHold) {
     const fs::path pdf = dir.path / "caf\xe9.pdf";
@@ -330,6 +349,7 @@ TEST_F(BackgroundImageSave, anExportDoesNotLinkAPdfByANameXmlCannotHold) {
     EXPECT_EQ(errors, std::vector<std::string>{});
     EXPECT_EQ(loaded->getPdfPageCount(), 1U);
 }
+#endif
 
 TEST_F(BackgroundImageSave, twentyPagesWithOnePhoto) {
     writeImage(dir.path / "photo.png", 1600, 1200, 2);
