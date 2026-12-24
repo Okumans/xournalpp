@@ -136,3 +136,44 @@ TEST(PopplerGlibPageTest, linksAreMemoizedAndConcurrentOperationsAreThreadSafe) 
         th.join();
     }
 }
+
+/// Poppler lists line breaks as rectangles without a width. Highlighting or striking out the text made a stroke of
+/// them.
+TEST(PopplerGlibPageTest, selectedTextHasNoRectanglesWithoutArea) {
+    std::string pdfBytes;
+    auto writeFunc = [](void* closure, const unsigned char* data, unsigned int length) -> cairo_status_t {
+        static_cast<std::string*>(closure)->append(reinterpret_cast<const char*>(data), length);
+        return CAIRO_STATUS_SUCCESS;
+    };
+    {
+        xoj::util::CairoSurfaceSPtr surf(cairo_pdf_surface_create_for_stream(writeFunc, &pdfBytes, 300, 300),
+                                         xoj::util::adopt);
+        xoj::util::CairoSPtr cr(cairo_create(surf.get()), xoj::util::adopt);
+        cairo_select_font_face(cr.get(), "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+        for (int line = 0; line < 4; ++line) {
+            // Two sizes in a line: its line break is not as high as the last word, so the two are not merged
+            cairo_move_to(cr.get(), 40.0, 80.0 + 30.0 * line);
+            cairo_set_font_size(cr.get(), 18.0);
+            cairo_show_text(cr.get(), "Large ");
+            cairo_set_font_size(cr.get(), 11.0);
+            cairo_show_text(cr.get(), "and small words");
+        }
+        cairo_show_page(cr.get());
+        cairo_surface_finish(surf.get());
+    }
+    PopplerGlibDocument doc;
+    GError* error = nullptr;
+    ASSERT_TRUE(doc.load(std::make_unique<std::string>(std::move(pdfBytes)), "", &error))
+            << (error ? error->message : "load failed");
+    auto page = doc.getPage(0);
+    ASSERT_NE(page, nullptr);
+    for (auto style: {XojPdfPageSelectionStyle::Linear, XojPdfPageSelectionStyle::Word, XojPdfPageSelectionStyle::Line,
+                      XojPdfPageSelectionStyle::Area}) {
+        const auto rects = page->selectTextLines({20.0, 40.0, 290.0, 200.0}, style).rects;
+        EXPECT_FALSE(rects.empty()) << static_cast<int>(style);
+        for (const auto& r: rects) {
+            EXPECT_GT(r.x2 - r.x1, 0.01) << static_cast<int>(style) << " at " << r.x1 << ", " << r.y1;
+            EXPECT_GT(r.y2 - r.y1, 0.01) << static_cast<int>(style) << " at " << r.x1 << ", " << r.y1;
+        }
+    }
+}

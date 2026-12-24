@@ -27,6 +27,40 @@ TEST(StrokeSelection, FlatHighlighterEndsExcludeBlankSpace) {
     EXPECT_LT(stroke.getBoundingBox().x, bounds.x);
 }
 
+/// Cairo paints nothing for them and gives the origin as extents, which stretched a selection to the corner of the page
+TEST(StrokeSelection, StrokesThatPaintNothingKeepTheirPlace) {
+    for (auto cap: {StrokeCapStyle::ROUND, StrokeCapStyle::BUTT, StrokeCapStyle::SQUARE}) {
+        for (double width: {1., 0.}) {
+            for (double end: {300., 320.}) {
+                Stroke stroke;
+                stroke.setWidth(width);
+                stroke.setStrokeCapStyle(cap);
+                stroke.addPoint(Point(300., 480.));
+                stroke.addPoint(Point(end, 480.));
+
+                const auto bounds = stroke.getSelectionBounds();
+                EXPECT_NEAR(bounds.x, 300., 1.) << cap << " width " << width << " to " << end;
+                EXPECT_NEAR(bounds.y, 480., 1.) << cap << " width " << width << " to " << end;
+                EXPECT_NEAR(bounds.x + bounds.width, end, 1.) << cap << " width " << width << " to " << end;
+                EXPECT_NEAR(bounds.y + bounds.height, 480., 1.) << cap << " width " << width << " to " << end;
+            }
+        }
+    }
+}
+
+TEST(StrokeSelection, BoundsOfStrokesLeftOfAndAboveThePage) {
+    Stroke stroke;
+    stroke.setWidth(2.);
+    stroke.addPoint(Point(-50., -40.));
+    stroke.addPoint(Point(-20., -30.));
+    const auto& box = stroke.getBoundingBox();
+    EXPECT_DOUBLE_EQ(box.x + box.width, -19.);
+    EXPECT_DOUBLE_EQ(box.y + box.height, -29.);
+    const auto& snapped = stroke.getSnappedBounds();
+    EXPECT_DOUBLE_EQ(snapped.x + snapped.width, -20.);
+    EXPECT_DOUBLE_EQ(snapped.y + snapped.height, -30.);
+}
+
 TEST(StrokeSelection, RepeatedEndpointsKeepFlatCaps) {
     Stroke stroke;
     stroke.setWidth(40.);
