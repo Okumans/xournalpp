@@ -34,6 +34,8 @@
 #include "gui/MainWindow.h"
 #include "gui/PageView.h"
 #include "gui/XournalView.h"
+#include "gui/inputdevices/InputEvents.h"
+#include "gui/inputdevices/PositionInputData.h"
 #include "model/Document.h"
 #include "model/Layer.h"
 #include "model/Link.h"
@@ -65,6 +67,13 @@ struct LatexControllerTestPeer {
 };
 
 namespace {
+
+/// The pointer at a height of the page, at 100 %
+PositionInputData pointerAt(double y) {
+    PositionInputData pos{};
+    pos.y = y;
+    return pos;
+}
 
 void runMainLoop(int milliseconds = 100) {
     const gint64 end = g_get_monotonic_time() + milliseconds * 1000;
@@ -413,9 +422,10 @@ TEST_F(UndoExactGtkTest, verticalSpaceKeepsTheStackingOrder) {
     addStroke(320);
     addStroke(120);
     expectExactUndoRedo([&] {
-        VerticalToolHandler handler(page, control.get(), 200, false);
-        handler.currentPos(0, 250);
-        control->getUndoRedoHandler()->addUndoAction(handler.finalize());
+        VerticalToolHandler handler(control.get(), page);
+        handler.onButtonPressEvent(pointerAt(200), 1.0);
+        handler.onMotionNotifyEvent(pointerAt(250), 1.0);
+        handler.onButtonReleaseEvent(pointerAt(250), 1.0);
     });
     EXPECT_LT(layer()->getElements()[1]->getBoundingBox().y, 200);
 }
@@ -426,12 +436,13 @@ TEST_F(UndoExactGtkTest, verticalSpaceAfterSwitchingSides) {
     addStroke(320);
     addStroke(120);
     const std::string before = snapshot(page);
-    VerticalToolHandler handler(page, control.get(), 200, false);
+    VerticalToolHandler handler(control.get(), page);
+    handler.onButtonPressEvent(pointerAt(200), 1.0);
     KeyEvent ctrl{};
     ctrl.keyval = GDK_KEY_Control_L;
     handler.onKeyPressEvent(ctrl);
     handler.onKeyReleaseEvent(ctrl);
-    handler.cancel();
+    handler.abandon();
     EXPECT_EQ(snapshot(page), before);
 }
 
