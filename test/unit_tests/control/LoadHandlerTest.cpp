@@ -353,7 +353,7 @@ static void checkSaveAndReload(const std::unique_ptr<Document>& doc) {
                     auto& l1 = dynamic_cast<const Link&>(e1);
                     auto& l2 = dynamic_cast<const Link&>(e2);
                     EXPECT_EQ(l1.getText(), l2.getText());
-                    EXPECT_EQ(l1.getUrl(), l2.getUrl());
+                    EXPECT_TRUE(sameTarget(l1.getLink(), l2.getLink()));
                     EXPECT_EQ(l1.getAlignment(), l2.getAlignment());
                     EXPECT_EQ(l1.getFont(), l2.getFont());
                 });
@@ -1192,7 +1192,7 @@ TEST(ControlLoadHandler, testUrlLink_v5) {
         auto* link = dynamic_cast<const Link*>(elements[i]);
         ASSERT_NE(link, nullptr);
         EXPECT_STREQ(link->getText().c_str(), char_cast(text));
-        EXPECT_STREQ(link->getUrl().c_str(), char_cast(url));
+        EXPECT_STREQ(toLinkAddress(link->getLink(), *doc).c_str(), char_cast(url));
         EXPECT_EQ(link->getAlignment(), align);
         EXPECT_EQ(link->getFont().getName(), std::string_view(font));
         EXPECT_DOUBLE_EQ(link->getFont().getSize(), fontSize);

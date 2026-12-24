@@ -33,8 +33,6 @@ public:
 public:
     void setText(std::string text);
     std::string getText() const;
-    void setUrl(std::string url);
-    std::string getUrl() const;
 
     void setFont(const XojFont& font);
     XojFont& getFont();
@@ -60,6 +58,5 @@ protected:
 private:
     XojFont font;
     std::string text;
-    std::string url;
     TextAlignment alignment = TextAlignment::LEFT;
 };

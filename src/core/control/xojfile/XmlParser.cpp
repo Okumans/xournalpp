@@ -158,6 +158,11 @@ void XmlParser::parserStartElement(GMarkupParseContext* context, const gchar* el
     // Call parsing function
     if (parsingTable[tagType].start) {
         const auto attributes = XmlParserHelper::AttributeMap{attributeNames, attributeValues};
+        if (self->lastValidTag == TagType::LAYER) {
+            // Any kind of element can be a link
+            self->builder.setElementLink(std::string(
+                    XmlParserHelper::getAttrib<std::string_view>(xoj::xml_attrs::URL_STR, attributes).value_or("")));
+        }
         (self->*parsingTable[tagType].start)(attributes);
     }
 
@@ -725,7 +730,8 @@ void XmlParser::parseLinkTag(const XmlParserHelper::AttributeMap& attributeMap) 
     const auto size = XmlParserHelper::getAttribMandatory<double>(xoj::xml_attrs::SIZE_STR, attributeMap, 12);
     const auto color = XmlParserHelper::getAttribColorMandatory(attributeMap, Colors::black);
 
-    auto url = XmlParserHelper::getAttribMandatory<std::string_view>(xoj::xml_attrs::URL_STR, attributeMap);
+    // The builder has got the address already, as for any element: this only reports a missing one
+    XmlParserHelper::getAttribMandatory<std::string_view>(xoj::xml_attrs::URL_STR, attributeMap);
 
     auto matrix = getMatrix(attributeMap);
 
@@ -736,7 +742,7 @@ void XmlParser::parseLinkTag(const XmlParserHelper::AttributeMap& attributeMap) 
         matrix = xoj::util::Matrix::TRANSLATION(x, y);
     }
 
-    this->builder.addLink(align, std::string{font}, size, matrix.value(), color, std::string{url});
+    this->builder.addLink(align, std::string{font}, size, matrix.value(), color);
 }
 
 void XmlParser::parseLinkText(std::string_view text) { this->builder.setLinkContent(std::string{text}); }
