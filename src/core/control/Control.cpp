@@ -2592,7 +2592,7 @@ void Control::block(const string& name) {
 
     // Disable all gui Control, to get full control over the application
     win->setDynamicallyGeneratedSubmenuDisabled(true);
-    actionDB->disableAll();
+    actionDB->setBlocked(true);
     getCursor()->setCursorBusy(true);
     disableSidebarTmp(true);
 
@@ -2613,7 +2613,7 @@ void Control::unblock() {
     }
 
     this->win->setDynamicallyGeneratedSubmenuDisabled(false);
-    actionDB->resetEnableStatus();
+    actionDB->setBlocked(false);
     getCursor()->setCursorBusy(false);
     disableSidebarTmp(false);
 

@@ -1,0 +1,122 @@
+/*
+ * Xournal++
+ *
+ * GTK tests: a command is enabled exactly when it works, and its state says what is on screen
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include <functional>
+#include <map>
+#include <string>
+
+#include "control/actions/ActionDatabase.h"
+#include "control/layer/LayerController.h"
+#include "util/safe_casts.h"
+
+#include "ToolFixture.h"
+
+namespace {
+
+class ActionStatesGtkTest: public ::testing::Test, public ToolFixture {
+protected:
+    void SetUp() override {
+        if (!gtk_init_check() || gdk_display_get_default() == nullptr) {
+            GTEST_SKIP() << "Requires a GTK display";
+        }
+        setUp();
+    }
+    void TearDown() override {
+        if (!IsSkipped()) {
+            tearDown();
+        }
+    }
+
+    ActionDatabase* db() const { return control->getActionDatabase(); }
+    bool enabled(Action a) const { return db()->isActionEnabled(a); }
+
+    std::map<std::string, bool> allEnabled() const {
+        std::map<std::string, bool> result;
+        for (size_t i = 0; i < xoj::to_underlying(Action::ENUMERATOR_COUNT); ++i) {
+            const auto a = static_cast<Action>(i);
+            result[Action_toString(a)] = enabled(a);
+        }
+        return result;
+    }
+
+    static void runFor(int milliseconds) {
+        const gint64 end = g_get_monotonic_time() + milliseconds * 1000;
+        while (g_get_monotonic_time() < end) {
+            g_main_context_iteration(nullptr, false);
+        }
+    }
+
+    static GtkWidget* findWidget(GtkWidget* root, const std::function<bool(GtkWidget*)>& match) {
+        if (match(root)) {
+            return root;
+        }
+        for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
+            if (GtkWidget* found = findWidget(c, match)) {
+                return found;
+            }
+        }
+        return nullptr;
+    }
+
+    static GtkWidget* findById(GtkWidget* root, const std::string& id) {
+        return findWidget(root, [&id](GtkWidget* w) {
+            const char* own = GTK_IS_BUILDABLE(w) ? gtk_buildable_get_buildable_id(GTK_BUILDABLE(w)) : nullptr;
+            return own && id == own;
+        });
+    }
+
+    /// The other toplevel window which contains a widget with this id
+    static std::pair<GtkWidget*, GtkWidget*> findInDialogs(const std::string& id) {
+        GListModel* windows = gtk_window_get_toplevels();
+        for (guint i = 0; i < g_list_model_get_n_items(windows); ++i) {
+            auto* window = GTK_WIDGET(g_list_model_get_item(windows, i));
+            g_object_unref(window);
+            if (GtkWidget* found = findById(window, id); found && gtk_widget_get_visible(window)) {
+                return {window, found};
+            }
+        }
+        return {nullptr, nullptr};
+    }
+};
+
+TEST_F(ActionStatesGtkTest, BlockingGivesBackWhatWasEnabledBefore) {
+    choose(TOOL_HAND);
+    control->setViewPresentationMode(true);
+    db()->enableAction(Action::NAVIGATE_BACK, true);
+    db()->enableAction(Action::AUDIO_STOP_PLAYBACK, true);
+    pump();
+    const auto before = allEnabled();
+    ASSERT_FALSE(enabled(Action::ZOOM_IN));
+
+    control->block("Save");
+    for (const auto& [name, on]: allEnabled()) {
+        EXPECT_FALSE(on) << name << " while blocked";
+    }
+    control->unblock();
+
+    for (const auto& [name, on]: allEnabled()) {
+        EXPECT_EQ(on, before.at(name)) << name;
+    }
+    control->setViewPresentationMode(false);
+}
+
+TEST_F(ActionStatesGtkTest, ChangesWhileBlockedApplyOnUnblock) {
+    ASSERT_TRUE(enabled(Action::SELECT_FONT));
+    db()->enableAction(Action::NAVIGATE_BACK, false);
+    control->block("Save");
+
+    db()->enableAction(Action::NAVIGATE_BACK, true);
+    db()->enableAction(Action::SELECT_FONT, false);
+    EXPECT_FALSE(enabled(Action::NAVIGATE_BACK));
+
+    control->unblock();
+    EXPECT_TRUE(enabled(Action::NAVIGATE_BACK));
+    EXPECT_FALSE(enabled(Action::SELECT_FONT));
+}
+
+}  // namespace

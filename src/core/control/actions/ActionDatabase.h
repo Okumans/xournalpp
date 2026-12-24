@@ -70,14 +70,13 @@ public:
     /// Whether the action of this (prefixed, detailed) name has ActionProperties::editsText
     static bool isTextEditingAction(std::string_view detailedName);
 
+    /// Whether the action can be used. While the database is blocked, this takes effect once it is unblocked.
     void enableAction(Action a, bool enable);
     ActionRef getAction(Action a) const;
     bool isActionEnabled(Action a) const;
 
-    /// Disables every action
-    void disableAll();
-    /// Set the actions enabled flag depending on ActionProperties::initiallyEnabled()
-    void resetEnableStatus();
+    /// Disables every action until unblocked. Unblocking gives back what enableAction() asked for.
+    void setBlocked(bool blocked);
 
     /**
      * @brief Set the action's state, without triggering callbacks
@@ -119,6 +118,8 @@ private:
     EnumIndexedArray<gulong, Action> signalIds;
     Control* control;
     GtkApplicationWindow* win;
+    EnumIndexedArray<bool, Action> wantedEnabled{};
+    bool blocked = false;
 
     class Populator;
     friend class Populator;
