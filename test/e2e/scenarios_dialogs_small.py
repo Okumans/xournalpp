@@ -282,9 +282,7 @@ def export_png(t: T) -> None:
     t.settle(timeout=3, quiet=0.5)
     out = t.work / "out.png"
     t.snap("export-file-chooser", t.frame())
-    t.type_path(out)
-    t.key("Return")
-    t.settle(timeout=3)
+    t.choose_file(out)
     files = lambda: sorted(t.work.glob("out*.png"))
     t.check(bool(t.wait_for(lambda: files() and files()[0].stat().st_size > 100, 15)), "a PNG file is written")
     fs = files()

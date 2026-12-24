@@ -18,7 +18,7 @@ from .sched import Job, SchedConfig, Scheduler
 from .ui import make_ui
 from .worker import Scenario, load_scenarios
 
-TOOLS = ["cage", "grim", "ffmpeg", "gdbus", "dbus-daemon", "wayland-scanner", "cc", "pkg-config"]
+TOOLS = ["cage", "grim", "wl-copy", "wl-paste", "ffmpeg", "gdbus", "dbus-daemon", "wayland-scanner", "cc", "pkg-config"]
 
 
 @dataclass
