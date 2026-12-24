@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,15 @@ void runMainLoop(int milliseconds = 150) {
         g_main_context_iteration(nullptr, true);
     }
     g_source_remove(wakeUp);
+}
+
+/// Runs the main loop until the condition holds, or for ten seconds: a loaded computer is slow, not wrong
+template <class Condition>
+bool runMainLoopUntil(Condition condition) {
+    for (int i = 0; i < 1000 && !condition(); ++i) {
+        runMainLoop(10);
+    }
+    return condition();
 }
 
 /// Waits for the worker thread alone: the main loop does not run, so nothing is told yet that the job is over
@@ -195,12 +205,12 @@ protected:
     void saveAndMeanwhile(Meanwhile meanwhile) {
         setTarget(target);
         control->getScheduler()->start();
-        bool saved = false;
-        control->save([&saved](bool ok) { saved = ok; });
+        const auto saved = std::make_shared<std::optional<bool>>();  // the callback may come after a failed test
+        control->save([saved](bool ok) { *saved = ok; });
         ASSERT_TRUE(waitForFile(target));
         meanwhile();
-        runMainLoop(300);
-        ASSERT_TRUE(saved);
+        ASSERT_TRUE(runMainLoopUntil([&] { return saved->has_value(); }));
+        ASSERT_TRUE(**saved);
     }
 
     void autosaveAndWait() {
@@ -255,14 +265,14 @@ TEST_F(SavedStatusGtkTest, closingAsksAgainIfTheDocumentChangedWhileSaving) {
     ASSERT_EQ(strokesIn(target), 1U);
     g_usleep(100000);
     draw();
-    runMainLoop(400);
+    ASSERT_TRUE(runMainLoopUntil([&] { return closed != 0 || findMessage(); }));
 
     EXPECT_EQ(closed, 0) << "closed although a stroke is not in the file";
     ASSERT_NE(findMessage(), nullptr) << "the user is asked again";
     EXPECT_EQ(control->getDocument()->getPage(0)->getSelectedLayer()->getElements().size(), 2U);
 
     answer(SAVE);
-    runMainLoop(500);
+    ASSERT_TRUE(runMainLoopUntil([&] { return closed != 0; }));
     EXPECT_EQ(closed, 1);
     EXPECT_EQ(strokesIn(target), 2U);
 }
@@ -334,10 +344,9 @@ TEST_F(RestoredEmergencySaveGtkTest, aFailedSaveKeepsTheFile) {
     restore();
     setTarget(dir / "missing" / "note.xopp");
     control->getScheduler()->start();
-    bool called = false;
-    control->save([&called](bool) { called = true; });
-    runMainLoop(500);
-    ASSERT_TRUE(called);
+    const auto called = std::make_shared<bool>(false);
+    control->save([called](bool) { *called = true; });
+    ASSERT_TRUE(runMainLoopUntil([&] { return *called; }));
     EXPECT_TRUE(fs::exists(emergency));
 }
 
@@ -348,7 +357,7 @@ TEST_F(RestoredEmergencySaveGtkTest, closingWithoutSavingDiscardsTheFile) {
     EXPECT_TRUE(fs::exists(emergency));
     control->close([](bool) {}, true);
     answer(DISCARD);
-    EXPECT_FALSE(fs::exists(emergency));
+    EXPECT_TRUE(runMainLoopUntil([&] { return !fs::exists(emergency); }));
 }
 
 TEST_F(RestoredEmergencySaveGtkTest, discardingBeforeAnotherDocumentIsOpenedDiscardsTheFile) {
@@ -360,7 +369,7 @@ TEST_F(RestoredEmergencySaveGtkTest, discardingBeforeAnotherDocumentIsOpenedDisc
         }
     });
     answer(DISCARD);
-    EXPECT_FALSE(fs::exists(emergency));
+    EXPECT_TRUE(runMainLoopUntil([&] { return !fs::exists(emergency); }));
 }
 
 TEST_F(RestoredEmergencySaveGtkTest, anotherDocumentLeavesTheFileAlone) {
