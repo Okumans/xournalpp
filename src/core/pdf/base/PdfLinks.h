@@ -54,7 +54,8 @@ struct PdfLink {
 
 std::vector<const Layer*> visibleLayersOf(const XojPage& page);
 
-/// The links of the elements, from the lowest to the topmost one. The caller holds the document lock.
+/// The links of the elements and of the words in them, from the lowest to the topmost one. The caller holds the
+/// document lock.
 std::vector<PdfLink> collectLinks(const std::vector<const Layer*>& layers, const PageNumbers& pages);
 
 /// Writes the links to the current page of a PDF surface. Any other surface ignores them. The context has the

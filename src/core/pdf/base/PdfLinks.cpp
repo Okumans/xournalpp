@@ -1,17 +1,21 @@
 #include "PdfLinks.h"
 
-#include <algorithm>    // for find_if, min, max
+#include <algorithm>    // for find_if, min, max, clamp
 #include <array>        // for array
+#include <cmath>        // for abs, ceil
 #include <iterator>     // for distance
 #include <sstream>      // for ostringstream
 #include <string_view>  // for string_view
 #include <utility>      // for move, pair
 
+#include "control/interaction/ElementInteraction.h"  // for interactionFor
 #include "model/Element.h"      // for Element
 #include "model/Layer.h"        // for Layer
 #include "model/XojPage.h"      // for XojPage
+#include "util/Range.h"         // for Range
 #include "util/Util.h"          // for npos
 #include "util/serdesstream.h"  // for serdes_stream
+#include "view/LinkedWords.h"   // for LinkedWords
 
 namespace xoj::pdf {
 
@@ -68,6 +72,30 @@ std::string quoted(const std::string& text) {
     }
     return res + "'";
 }
+
+/// The area of a link in a PDF is an upright rectangle. That around a slanted line would cover its neighbours, so such
+/// a line is cut into pieces about as wide as high.
+std::vector<xoj::util::Rectangle<double>> areasOf(const xoj::view::LinkedWords& words) {
+    constexpr double UPRIGHT = 1e-3;
+    constexpr double MAX_PIECES = 200;
+    std::vector<xoj::util::Rectangle<double>> areas;
+    for (const auto& line: words.lines) {
+        const bool upright = std::abs(line.along.x) < UPRIGHT || std::abs(line.along.y) < UPRIGHT;
+        const double pieces =
+                upright || line.height <= 0 ? 1 : std::clamp(std::ceil(line.width / line.height), 1.0, MAX_PIECES);
+        for (int i = 0; i < pieces; ++i) {
+            Range range;
+            for (const double w: {i * line.width / pieces, (i + 1) * line.width / pieces}) {
+                for (const double h: {0.0, line.height}) {
+                    range.addPoint(line.origin.x + w * line.along.x + h * line.down.x,
+                                   line.origin.y + w * line.along.y + h * line.down.y);
+                }
+            }
+            areas.emplace_back(range.minX, range.minY, range.getWidth(), range.getHeight());
+        }
+    }
+    return areas;
+}
 }  // namespace
 
 void ExportedPages::add(const XojPage& page, size_t count) {
@@ -107,13 +135,22 @@ std::vector<PdfLink> collectLinks(const std::vector<const Layer*>& layers, const
     std::vector<PdfLink> links;
     for (const Layer* layer: layers) {
         for (const Element* e: layer->getElementsView()) {
-            if (const auto& target = e->getLink()) {
-                PdfLink link{e->getBoundingBox(), {}, std::nullopt};
+            const auto add = [&](const LinkTarget& target, const std::vector<xoj::util::Rectangle<double>>& areas) {
+                PdfLink link{{}, {}, std::nullopt};
                 PdfLinkWriter writer(link);
-                target->write(writer, pages);
+                target.write(writer, pages);
                 if (link.page || !link.uri.empty()) {
-                    links.push_back(std::move(link));
+                    for (const auto& area: areas) {
+                        links.push_back({area, link.uri, link.page});
+                    }
                 }
+            };
+            if (const auto& target = e->getLink()) {
+                add(*target, {e->getBoundingBox()});
+            }
+            // On top of the link of the whole element
+            for (const auto& words: xoj::interaction::interactionFor(*e).linkedWords(*e)) {
+                add(*words.target, areasOf(words));
             }
         }
     }
