@@ -105,6 +105,23 @@ protected:
     std::unique_ptr<MainWindow> window;
 };
 
+TEST_F(ChromeLeftoversGtkTest, underscoresOfUndoDescriptionsStay) {
+    window->setUndoDescription("Undo: a_b");
+    window->setRedoDescription("Redo: c__d");
+    EXPECT_EQ(paletteLabel("win.undo"), "Undo: a_b");
+    EXPECT_EQ(paletteLabel("win.redo"), "Redo: c__d");
+}
+
+TEST_F(ChromeLeftoversGtkTest, underscoresOfToolbarLayoutNamesStay) {
+    const fs::path file = fs::path(g_get_tmp_dir()) / "chrome-leftovers-toolbar.ini";
+    ASSERT_TRUE(g_file_set_contents(Util::toGFilename(file).c_str(), "[layout]\nname=My_own_layout\ntop1=SAVE\n", -1,
+                                    nullptr));
+    ASSERT_TRUE(window->getToolbarModel()->parse(file, false, control->getPalette()));
+    window->updateToolbarMenu();
+    EXPECT_EQ(paletteLabel("win.select-toolbar::layout"), "My_own_layout");
+    fs::remove(file);
+}
+
 TEST_F(ChromeLeftoversGtkTest, iconOnlyButtonsHaveAName) {
     EXPECT_NE(gtk_widget_get_tooltip_text(window->get("buttonCloseSearch")), nullptr);
 

@@ -102,6 +102,13 @@ std::string lower(std::string s) {
 
 }  // namespace
 
+std::string escapeMnemonic(std::string text) {
+    for (size_t pos = text.find('_'); pos != std::string::npos; pos = text.find('_', pos + 2)) {
+        text.insert(pos, 1, '_');
+    }
+    return text;
+}
+
 std::vector<MenuCommand> collectMenuCommands(GMenuModel* model) {
     std::vector<MenuCommand> out;
     if (model) {

@@ -90,7 +90,8 @@ void Menubar::populate(const GladeSearchpath* gladeSearchPath, MainWindow* win) 
 namespace {
 /// The label says what would be undone or redone; a search finds the item by the plain command only
 auto makeItem(const std::string& label, const char* command, const char* action) {
-    xoj::util::GObjectSPtr<GMenuItem> item(g_menu_item_new(label.c_str(), action), xoj::util::adopt);
+    xoj::util::GObjectSPtr<GMenuItem> item(g_menu_item_new(xoj::menu::escapeMnemonic(label).c_str(), action),
+                                           xoj::util::adopt);
     g_menu_item_set_attribute(item.get(), xoj::menu::MATCH_LABEL_ATTRIBUTE, "s", command);
     return item;
 }

@@ -139,3 +139,14 @@ TEST(MenuIndex, colorFillOpacityAndLaserPointerAreInTheMenu) {
         }
     }
 }
+
+TEST(MenuIndex, escapedUserTextKeepsItsUnderscores) {
+    for (const std::string name: {"a_b", "_a", "a__b", "a_", "plain"}) {
+        GMenu* menu = g_menu_new();
+        g_menu_append(menu, xoj::menu::escapeMnemonic(name).c_str(), "win.x");
+        const auto cmds = collectMenuCommands(G_MENU_MODEL(menu));
+        ASSERT_EQ(cmds.size(), 1u);
+        EXPECT_EQ(cmds[0].label, name);
+        g_object_unref(menu);
+    }
+}
