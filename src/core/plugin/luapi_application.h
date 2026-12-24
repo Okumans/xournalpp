@@ -10,6 +10,7 @@
  */
 #pragma once
 
+#include <cmath>
 #include <cstring>
 #include <exception>  // for exception
 #include <limits>     // for numeric_limits
@@ -703,6 +704,27 @@ static int applib_activateAction(lua_State* L) {
 
 
 /**
+ * The number at idx, as a coordinate or a size. Not a number, infinity and values far beyond any page are Lua errors:
+ * they would be saved into the file, and dividing a spline with them does not end.
+ */
+static double checkFinite(lua_State* L, int idx, const char* what) {
+    constexpr double LIMIT = 1e9;
+    const double value = lua_tonumber(L, idx);
+    if (!lua_isnumber(L, idx) || !std::isfinite(value) || std::abs(value) > LIMIT) {
+        luaL_error(L, "%s must be a finite number", what);
+    }
+    return value;
+}
+
+static double checkPositive(lua_State* L, int idx, const char* what) {
+    const double value = checkFinite(L, idx, what);
+    if (value <= 0) {
+        luaL_error(L, "%s must be positive", what);
+    }
+    return value;
+}
+
+/**
  * The functions which add elements (addStrokes, addSplines, addTexts, addLinks, addImages) first read the whole table
  * into elements and add them only if all of it was read: an error leaves the document as it was.
  */
@@ -906,13 +928,20 @@ static void applyStrokeSettings(lua_State* L, Control* ctrl, Stroke* stroke) {
 
     // Set width
     if (lua_isnumber(L, -4)) {  // Check if the width was provided
-        stroke->setWidth(lua_tonumber(L, -4));
+        const double width = checkFinite(L, -4, "'width'");
+        if (width < 0) {
+            luaL_error(L, "'width' must not be negative");
+        }
+        stroke->setWidth(width);
     } else {
         stroke->setWidth(thickness);
     }
 
     // Set color
     if (lua_isinteger(L, -3)) {  // Check if the color was provided
+        if (lua_tointeger(L, -3) < 0 || lua_tointeger(L, -3) > 0xffffffff) {
+            luaL_error(L, "'color' must be a color as 0xRRGGBB");
+        }
         stroke->setColor(static_cast<Color>(static_cast<uint32_t>(as_unsigned(lua_tointeger(L, -3)))));
     } else {
         stroke->setColor(color);
@@ -920,6 +949,9 @@ static void applyStrokeSettings(lua_State* L, Control* ctrl, Stroke* stroke) {
 
     // Set fill
     if (lua_isinteger(L, -2)) {  // Check if fill settings were provided
+        if (lua_tointeger(L, -2) < -1 || lua_tointeger(L, -2) > 255) {
+            luaL_error(L, "'fill' must be an opacity from 0 to 255, or -1 for no fill");
+        }
         stroke->setFill(static_cast<int>(lua_tointeger(L, -2)));
     } else if (filled) {
         stroke->setFill(fillOpacity);
@@ -955,7 +987,7 @@ static void readSpline(lua_State* L, ElementBatch& batch) {
         double coords[8];
         for (size_t k = 0; k < 8; k++) {
             lua_geti(L, -1, as_signed(i + k + 1));
-            coords[k] = lua_tonumber(L, -1);
+            coords[k] = checkFinite(L, -1, "Each coordinate");
             lua_pop(L, 1);
         }
         // start, ctrl1, ctrl2, end
@@ -1067,11 +1099,15 @@ static void readStroke(lua_State* L, ElementBatch& batch) {
     for (size_t i = 1; i <= points; i++) {
         lua_geti(L, -3, as_signed(i));
         lua_geti(L, -3, as_signed(i));
-        Point point(lua_tonumber(L, -2), lua_tonumber(L, -1), Point::NO_PRESSURE);
+        Point point(checkFinite(L, -2, "Each X-Coordinate"), checkFinite(L, -1, "Each Y-Coordinate"),
+                    Point::NO_PRESSURE);
         lua_pop(L, 2);
         if (pressurePoints > 0) {
             lua_geti(L, -1, as_signed(i));
-            point.z = lua_tonumber(L, -1);
+            point.z = checkFinite(L, -1, "Each pressure value");
+            if (point.z < 0 && point.z != Point::NO_PRESSURE) {
+                luaL_error(L, "Each pressure value must be positive, or -1 for none");
+            }
             lua_pop(L, 1);
         }
         stroke->addPoint(point);
@@ -1194,9 +1230,10 @@ static void readText(lua_State* L, ElementBatch& batch) {
     }
     text->setText(lua_tostring(L, -8));
 
+    const double size = lua_isnil(L, -5) ? default_font.getSize() : checkPositive(L, -5, "The font size");
     XojFont font{};
     font.setName(luaL_optstring(L, -6, default_font.getName().c_str()));
-    font.setSize(luaL_optnumber(L, -5, default_font.getSize()));
+    font.setSize(size);
     text->setFont(font);
 
     if (lua_isinteger(L, -4)) {  // Check if the color was provided
@@ -1219,9 +1256,16 @@ static void readText(lua_State* L, ElementBatch& batch) {
     if (!lua_isnumber(L, -2)) {  // Check if y was provided
         luaL_error(L, "Missing Y-Coordinate!/must be a number");
     }
-    text->move(lua_tonumber(L, -3), lua_tonumber(L, -2));
+    text->move(checkFinite(L, -3, "The X-Coordinate"), checkFinite(L, -2, "The Y-Coordinate"));
 
-    text->setWrap(luaL_optnumber(L, -1, Text::NO_WRAP));
+    double wrap = Text::NO_WRAP;
+    if (!lua_isnil(L, -1)) {
+        wrap = checkFinite(L, -1, "'wrap'");
+        if (wrap <= 0 && wrap != Text::NO_WRAP) {
+            luaL_error(L, "'wrap' must be positive");
+        }
+    }
+    text->setWrap(wrap);
 }
 
 /**
@@ -1457,11 +1501,16 @@ static void readLink(lua_State* L, ElementBatch& batch) {
     }
     link->setUrl(lua_tostring(L, -8));
 
-    link->setAlignment(static_cast<TextAlignment::Value>(luaL_optinteger(L, -7, TextAlignment::LEFT)));
+    const lua_Integer alignment = luaL_optinteger(L, -7, TextAlignment::LEFT);
+    if (alignment < TextAlignment::LEFT || alignment > TextAlignment::RIGHT) {
+        luaL_error(L, "'alignment' must be one of app.C.Alignment_*");
+    }
+    link->setAlignment(static_cast<TextAlignment::Value>(alignment));
 
+    const double size = lua_isnil(L, -4) ? default_font.getSize() : checkPositive(L, -4, "The font size");
     XojFont font{};
     font.setName(luaL_optstring(L, -5, default_font.getName().c_str()));
-    font.setSize(luaL_optnumber(L, -4, default_font.getSize()));
+    font.setSize(size);
     link->setFont(font);
 
     if (lua_isinteger(L, -3)) {  // Check if the color was provided
@@ -1484,7 +1533,8 @@ static void readLink(lua_State* L, ElementBatch& batch) {
     if (!lua_isnumber(L, -1)) {  // Check if y was provided
         luaL_error(L, "Missing Y-Coordinate!/must be a number");
     }
-    link->setTransformation(xoj::util::Matrix::TRANSLATION(lua_tonumber(L, -2), lua_tonumber(L, -1)));
+    link->setTransformation(xoj::util::Matrix::TRANSLATION(checkFinite(L, -2, "The X-Coordinate"),
+                                                           checkFinite(L, -1, "The Y-Coordinate")));
 }
 
 /**
@@ -2581,8 +2631,8 @@ static int applib_scrollToPos(lua_State* L) {
     Control* control = controlWithWindow(L);
     Layout* layout = control->getWindow()->getLayout();
 
-    double dx = luaL_checknumber(L, 1);
-    double dy = luaL_checknumber(L, 2);
+    double dx = checkFinite(L, 1, "x");
+    double dy = checkFinite(L, 2, "y");
     bool relative = true;
     if (lua_isboolean(L, 3)) {
         relative = lua_toboolean(L, 3);
@@ -2718,8 +2768,8 @@ static int applib_setPageSize(lua_State* L) {
         return luaL_error(L, "No page!");
     }
 
-    double width = luaL_checknumber(L, 1);
-    double height = luaL_checknumber(L, 2);
+    double width = checkFinite(L, 1, "The width");
+    double height = checkFinite(L, 2, "The height");
 
     bool relative = false;
     if (lua_isboolean(L, 3)) {
@@ -2902,7 +2952,7 @@ static int applib_setZoom(lua_State* L) {
     Control* control = controlWithWindow(L);
     ZoomControl* zoomControl = control->getZoomControl();
 
-    double newZoom = luaL_checknumber(L, 1) * zoomControl->getZoom100Value();
+    double newZoom = checkPositive(L, 1, "The zoom") * zoomControl->getZoom100Value();
     zoomControl->setZoomFitMode(false);
     zoomControl->startZoomSequence();
     zoomControl->zoomSequenceChange(newZoom, false);
@@ -3067,8 +3117,8 @@ static void readImage(lua_State* L, ElementBatch& batch) {
     //   -1 = aspectRatio
 
     // fetch the parameters and check for validity. If parameter is invalid -> hard error
-    double x = luaL_optnumber(L, -6, 0);
-    double y = luaL_optnumber(L, -5, 0);
+    double x = lua_isnil(L, -6) ? 0 : checkFinite(L, -6, "'x'");
+    double y = lua_isnil(L, -5) ? 0 : checkFinite(L, -5, "'y'");
 
     int maxHeightParam = static_cast<int>(luaL_optinteger(L, -3, -1));
     if (maxHeightParam <= 0 && maxHeightParam != -1) {
@@ -3080,10 +3130,7 @@ static void readImage(lua_State* L, ElementBatch& batch) {
         luaL_error(L, "Invalid width given, must be positive integer or -1 to deactivate manual setting.");
     }
 
-    double scale = luaL_optnumber(L, -2, 1);
-    if (scale <= 0) {
-        luaL_error(L, "Invalid scale given, must be a positive number.");
-    }
+    double scale = lua_isnil(L, -2) ? 1 : checkPositive(L, -2, "'scale'");
 
     bool aspectRatio{true};
     if (!lua_isnil(L, -1)) {

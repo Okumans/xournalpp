@@ -272,6 +272,49 @@ TEST_F(LuaApiTest, anActionStateOutOfRangeFromOutsideIsIgnored) {
     EXPECT_EQ(toolHandler->getPenSize(), TOOL_SIZE_THICK);
 }
 
+TEST_F(LuaApiTest, numbersWhichCannotBeAreRefused) {
+    const std::vector<std::string> calls = {
+            "app.addStrokes{ strokes = { { x = {0/0, 1}, y = {1, 2} } } }",
+            "app.addStrokes{ strokes = { { x = {1, 2}, y = {1, 1/0} } } }",
+            "app.addStrokes{ strokes = { { x = {1, 2}, y = {1, 'a'} } } }",
+            "app.addStrokes{ strokes = { { x = {1, 2}, y = {1, 2}, pressure = {1, -3} } } }",
+            "app.addStrokes{ strokes = { { x = {1, 2}, y = {1, 2}, pressure = {1, 0/0} } } }",
+            "app.addStrokes{ strokes = { { x = {1, 2}, y = {1, 2}, width = -1 } } }",
+            "app.addStrokes{ strokes = { { x = {1, 2}, y = {1, 2}, width = 0/0 } } }",
+            "app.addStrokes{ strokes = { { x = {1, 2}, y = {1, 2}, color = -1 } } }",
+            "app.addStrokes{ strokes = { { x = {1, 2}, y = {1, 2}, fill = 256 } } }",
+            "app.addStrokes{ strokes = { { x = {1, 2}, y = {1, 2}, fill = -2 } } }",
+            "app.addSplines{ splines = { { coordinates = {1, 1, 2, 2, 3, 2, 4, 1}, width = -1 } } }",
+            "app.addTexts{ texts = { { text = 'a', x = 0/0, y = 1 } } }",
+            "app.addTexts{ texts = { { text = 'a', x = 1, y = 1, font = { size = -5 } } } }",
+            "app.addTexts{ texts = { { text = 'a', x = 1, y = 1, wrap = -5 } } }",
+            "app.addLinks{ links = { { text = 'a', url = 'b', x = 1/0, y = 1 } } }",
+            "app.addLinks{ links = { { text = 'a', url = 'b', x = 1, y = 1, alignment = 99 } } }",
+            "app.addLinks{ links = { { text = 'a', url = 'b', x = 1, y = 1, font = { size = 0 } } } }",
+            "app.addImages{ images = { { data = 'x', x = 0/0 } } }",
+            "app.addImages{ images = { { data = 'x', scale = 1/0 } } }",
+            "app.setPageSize(1/0, 100)",
+            "app.setPageSize(100, 0/0)",
+            "app.setZoom(-1)",
+            "app.setZoom(0/0)",
+            "app.scrollToPos(0/0, 1)",
+            "app.addSplines{ splines = { { coordinates = {1/0, 1, 2, 2, 3, 2, 4, 1} } } }",
+            "app.addSplines{ splines = { { coordinates = {1e308, 1, -1e308, 2, 3, 2, 4, 1} } } }",
+    };
+    const double width = page->getWidth();
+    const double zoom = control->getZoomControl()->getZoom();
+    for (const auto& call: calls) {
+        SCOPED_TRACE(call);
+        auto out = run("report(pcall(function() " + call + " end))");
+        ASSERT_EQ(out.size(), 1u);
+        EXPECT_EQ(out[0].rfind("false ", 0), 0u) << out[0];
+    }
+    EXPECT_EQ(elementCount(), 0u);
+    EXPECT_FALSE(changed());
+    EXPECT_EQ(page->getWidth(), width);
+    EXPECT_EQ(control->getZoomControl()->getZoom(), zoom);
+}
+
 /// What getStrokes returns can be added again, with the pressure of the last point, which has none
 TEST_F(LuaApiTest, strokesWithPressureCanBeAddedAgain) {
     auto out = run("app.addStrokes{ strokes = { { x = {-5, 10, 20}, y = {1, 2, 3}, pressure = {1, 2, -1},"
