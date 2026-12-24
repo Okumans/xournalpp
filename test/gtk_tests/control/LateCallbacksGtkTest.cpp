@@ -62,7 +62,7 @@ GtkWidget* findInWindows(const std::function<bool(GtkWidget*)>& matches) {
 
 class NothingJob final: public BlockingJob {
 public:
-    explicit NothingJob(Control* control): BlockingJob(control, "Test") {}
+    explicit NothingJob(Control* control, const std::string& name = "Test"): BlockingJob(control, name) {}
 
 protected:
     ~NothingJob() override = default;
@@ -165,6 +165,38 @@ TEST_F(LateCallbacksGtk, theWindowStaysBlockedUntilTheLastBlockingJobIsDone) {
     pump();
     EXPECT_FALSE(progressShown());
     EXPECT_EQ(closed, 1);
+}
+
+TEST_F(LateCallbacksGtk, theStatusBarNamesAJobWhichStillRuns) {
+    auto* first = new NothingJob(control.get(), "First");
+    auto* second = new NothingJob(control.get(), "Second");
+    auto shown = [this] { return std::string(gtk_label_get_text(GTK_LABEL(window->get("lbState")))); };
+    EXPECT_EQ(shown(), "First");
+
+    first->execute();
+    first->unref();
+    pump();
+    EXPECT_EQ(shown(), "Second");
+
+    second->execute();
+    second->unref();
+    pump();
+    EXPECT_FALSE(progressShown());
+}
+
+TEST_F(LateCallbacksGtk, theStatusBarKeepsTheNameOfTheJobWhichIsLeft) {
+    auto* first = new NothingJob(control.get(), "First");
+    auto* second = new NothingJob(control.get(), "Second");
+
+    // The priorities of the scheduler: the later job may run first
+    second->execute();
+    second->unref();
+    pump();
+    EXPECT_EQ(std::string(gtk_label_get_text(GTK_LABEL(window->get("lbState")))), "First");
+
+    first->execute();
+    first->unref();
+    pump();
 }
 
 TEST_F(LateCallbacksGtk, aJobAnswersWhileItsControlLives) {

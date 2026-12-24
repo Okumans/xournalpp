@@ -383,7 +383,7 @@ public:
     XournalScheduler* getScheduler() const;
 
     void block(const std::string& name);
-    void unblock();
+    void unblock(const std::string& name);
     /// The blocking job failed: closing the document, if asked for meanwhile, would hide that. Unless it is forced.
     void cancelWaitingCloses();
 
@@ -668,8 +668,8 @@ private:
     GtkLabel* lbState = nullptr;
     GtkProgressBar* pgState = nullptr;
     size_t maxState = 0;
-    /// Blocking jobs queued or running: the window stays blocked until the last one is done
-    int blockCount = 0;
+    /// The names of the blocking jobs queued or running: the window stays blocked until the last one is done
+    std::vector<std::string> blockers;
     /// The arguments of a close() that came while a blocking job was running
     struct WaitingClose {
         std::function<void(bool)> callback;

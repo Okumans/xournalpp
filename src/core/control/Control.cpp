@@ -2610,7 +2610,8 @@ void Control::showPrintDialog(const std::vector<size_t>& preselectedPages) {
 }
 
 void Control::block(const string& name) {
-    if (this->blockCount++ > 0 || !this->win) {
+    this->blockers.push_back(name);
+    if (this->blockers.size() > 1 || !this->win) {
         return;
     }
 
@@ -2630,8 +2631,17 @@ void Control::block(const string& name) {
     this->maxState = 100;
 }
 
-void Control::unblock() {
-    if (this->blockCount == 0 || --this->blockCount > 0) {
+void Control::unblock(const std::string& name) {
+    const auto ended = std::find(this->blockers.begin(), this->blockers.end(), name);
+    if (ended == this->blockers.end()) {
+        return;
+    }
+    this->blockers.erase(ended);
+    if (!this->blockers.empty()) {
+        // The status bar names a job which is not done yet
+        if (this->lbState) {
+            gtk_label_set_text(this->lbState, this->blockers.front().c_str());
+        }
         return;
     }
 
@@ -3012,7 +3022,7 @@ void Control::quit(bool allowCancel) {
 
 void Control::close(std::function<void(bool)> callback, const bool allowDestroy, const bool allowCancel,
                     const bool forceClose) {
-    if (this->blockCount > 0) {
+    if (!this->blockers.empty()) {
         // A job is reading the document: closing it now would truncate the job's file, or crash
         this->waitingCloses.push_back({std::move(callback), allowDestroy, allowCancel, forceClose});
         return;
