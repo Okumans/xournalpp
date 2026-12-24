@@ -288,6 +288,25 @@ TEST_F(ThemePresetGalleryGtkTest, droppingTheDialogLeavesEverythingAsItWas) {
     EXPECT_EQ(settings->getThemePresetName(), "light");
 }
 
+TEST_F(ThemePresetGalleryGtkTest, lookingAroundIsNoChange) {
+    // Closing the dialog would forget this name, if there was anything to save
+    settings->setThemePresetName("not there any more");
+    open();
+    int selections = 0;
+    g_signal_connect_swapped(gallery(), "selected-children-changed", G_CALLBACK(+[](int* n) { ++*n; }), &selections);
+    auto* prefs = ADW_PREFERENCES_WINDOW(dialog->getWindow());
+    for (const char* page: {"pageTouch", "pageView"}) {
+        adw_preferences_window_set_visible_page(prefs, ADW_PREFERENCES_PAGE(get(page)));
+        drainMainContext();
+    }
+    gtk_widget_grab_focus(get("cbThemeVariant"));
+    gtk_widget_child_focus(GTK_WIDGET(gallery()), GTK_DIR_TAB_FORWARD);
+    drainMainContext();
+    EXPECT_EQ(selections, 0);
+    close();
+    EXPECT_EQ(settings->getThemePresetName(), "not there any more");
+}
+
 TEST_F(ThemePresetGalleryGtkTest, editingAColorShowsInThePreviewsAtOnce) {
     open();
     edit("colorBorder", PURPLE);

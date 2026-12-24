@@ -43,6 +43,7 @@ private:
     xoj::util::GObjectSPtr<GtkFlowBox> flowBox;
     std::function<void()> chosen;
     std::vector<GtkDrawingArea*> previews;
+    size_t lastSelected = 0;
     bool updating = false;
 };
 

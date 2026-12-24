@@ -214,6 +214,8 @@ def presets_previews(t: T) -> None:
     t.type("Mine")
     t.key("Return")
     t.wait_for(lambda: any(themes_dir(t).glob("*.ini")), 10, what="preset file")
+    # The window may stand still for a moment between the file and the new card
+    t.wait_for(lambda: shows_between(t.frame(), CARD_USER, DARK_BETWEEN), 10, what="card of the preset")
     img = t.settle(timeout=2)
     t.snap("saved")
     t.check(shows_between(img, CARD_USER, DARK_BETWEEN), "the saved preset gets a card")

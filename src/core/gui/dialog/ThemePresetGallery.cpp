@@ -48,7 +48,15 @@ GtkWidget* newNameLabel() {
 
 ThemePresetGallery::ThemePresetGallery(GtkFlowBox* flowBox, std::function<void()> chosen):
         flowBox(flowBox, xoj::util::ref), chosen(std::move(chosen)) {
+    // GTK also emits this when the cards get the focus and the same card stays selected. That is no change, and nobody
+    // else may take it for one: this handler comes first, as it connects before the gallery is handed out.
     g_signal_connect_swapped(flowBox, "selected-children-changed", G_CALLBACK(+[](ThemePresetGallery* self) {
+                                 const size_t now = self->getSelected();
+                                 if (now == self->lastSelected) {
+                                     g_signal_stop_emission_by_name(self->flowBox.get(), "selected-children-changed");
+                                     return;
+                                 }
+                                 self->lastSelected = now;
                                  if (!self->updating) {
                                      self->chosen();
                                  }
