@@ -53,6 +53,7 @@
 #include "util/OutputStream.h"        // for GzOutputStream, Output...
 #include "util/PathUtil.h"            // for clearExtensions, normalizeAssetPath
 #include "util/PlaceholderString.h"   // for PlaceholderString
+#include "util/StringUtils.h"         // for StringUtils
 #include "util/i18n.h"                // for FS, _F
 #include "util/safe_casts.h"          // for as_unsigned
 
@@ -115,8 +116,11 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
     if (hasPdfBackgrounds) {
         this->pdfStorage = PdfStorage::LINK;
         std::error_code ec;
-        const bool linkIsEnough =
-                !allowZipContainer() && !doc->isAttachPdf() && fs::is_regular_file(doc->getPdfFilepath(), ec);
+        const auto linkName =
+                Util::normalizeAssetPath(doc->getPdfFilepath(), target.parent_path(), doc->getPathStorageMode());
+        const bool linkIsEnough = !allowZipContainer() && !doc->isAttachPdf() &&
+                                  fs::is_regular_file(doc->getPdfFilepath(), ec) &&
+                                  StringUtils::isXmlSafe(std::string(linkName.begin(), linkName.end()));
         if (auto bytes = doc->getPdfBytes(); bytes && !bytes->empty() && !linkIsEnough) {
             this->pdfStorage = allowZipContainer() ? PdfStorage::ZIP_ENTRY : PdfStorage::SIDECAR;
             this->pdfBytes = std::move(bytes);
@@ -157,11 +161,6 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
             image->setImage(preview.get());
             this->root->addChild(image);
         }
-    }
-
-    for (size_t i = 0; i < doc->getPageCount(); i++) {
-        PageRef p = doc->getPage(i);
-        p->getBackgroundImage().clearSaveState();
     }
 
     for (size_t i = 0; i < doc->getPageCount(); i++) {
@@ -641,7 +640,10 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
                 background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ABSOLUTE]);
                 auto normalizedPath = Util::normalizeAssetPath(doc->getPdfFilepath(), target.parent_path(),
                                                                doc->getPathStorageMode());
-                background->setAttrib(xoj::xml_attrs::FILENAME_STR, normalizedPath.c_str());
+                // Only a missing PDF can still have a name XML cannot hold: any other is embedded then
+                background->setAttrib(
+                        xoj::xml_attrs::FILENAME_STR,
+                        StringUtils::toXmlSafe(std::string(normalizedPath.begin(), normalizedPath.end())));
             }
         }
         size_t writtenPageNr = p->getPdfPageNr();
@@ -655,34 +657,7 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
         }
         background->setAttrib(xoj::xml_attrs::PAGE_NUMBER_STR, writtenPageNr + 1);
     } else if (p->getBackgroundType().isImagePage()) {
-        background->setAttrib(xoj::xml_attrs::TYPE_STR, BackgroundType::NAMES[BackgroundType::PIXMAP]);
-
-        int cloneId = p->getBackgroundImage().getCloneId();
-        if (cloneId != -1) {
-            background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::CLONE]);
-            char* filename = g_strdup_printf("%i", cloneId);
-            background->setAttrib(xoj::xml_attrs::FILENAME_STR, filename);
-            g_free(filename);
-        } else if (p->getBackgroundImage().isAttached() && p->getBackgroundImage().getPixbuf()) {
-            char* filename = this->zipContainer ? g_strdup_printf("attachments/bg_%d.png", this->attachBgId++) :
-                                                  g_strdup_printf("bg_%d.png", this->attachBgId++);
-            background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ATTACH]);
-            background->setAttrib(xoj::xml_attrs::FILENAME_STR, filename);
-
-            // Store the changed info to update the document in updateDocumentInfo()
-            backgroundImages.emplace_back(ImageInfo{p->getBackgroundImage(), fs::path(filename), id, background});
-            g_free(filename);
-        } else {
-            // "absolute" just means path. For backward compatibility, it is hard to change the word
-            background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ABSOLUTE]);
-            auto normalizedPath = Util::normalizeAssetPath(p->getBackgroundImage().getFilepath(), target.parent_path(),
-                                                           doc->getPathStorageMode());
-            background->setAttrib(xoj::xml_attrs::FILENAME_STR, normalizedPath.c_str());
-            this->linkedImages.emplace_back(p->getBackgroundImage().getFilepath());
-
-            // Store the changed info to update the document in updateDocumentInfo()
-            backgroundImages.emplace_back(ImageInfo{p->getBackgroundImage(), std::nullopt, id});
-        }
+        visitImageBackground(background, p, doc, target);
     } else {
         writeSolidBackground(background, p);
     }
@@ -716,6 +691,46 @@ void SaveHandler::writeBackgroundName(XmlNode* background, ConstPageRef p) {
     if (p->backgroundHasName()) {
         background->setAttrib(xoj::xml_attrs::NAME_STR, p->getBackgroundName());
     }
+}
+
+void SaveHandler::visitImageBackground(XmlNode* background, ConstPageRef p, const Document* doc,
+                                       const fs::path& target) {
+    using xoj::xml_attrs::BackgroundType;
+    using xoj::xml_attrs::Domain;
+
+    background->setAttrib(xoj::xml_attrs::TYPE_STR, BackgroundType::NAMES[BackgroundType::PIXMAP]);
+
+    const BackgroundImage& image = p->getBackgroundImage();
+    bool attach = image.isAttached() && image.getPixbuf();
+    std::string linkName;
+    if (!attach) {
+        const auto path =
+                Util::normalizeAssetPath(image.getFilepath(), target.parent_path(), doc->getPathStorageMode());
+        linkName.assign(path.begin(), path.end());
+        this->linkedImages.emplace_back(image.getFilepath());
+        // A file naming it could not be read: the image goes into the file instead
+        attach = image.getPixbuf() && !StringUtils::isXmlSafe(linkName);
+    }
+
+    if (!attach) {
+        // "absolute" just means path. For backward compatibility, it is hard to change the word
+        background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ABSOLUTE]);
+        // Without an image to attach, an inexact name is all that can be kept
+        background->setAttrib(xoj::xml_attrs::FILENAME_STR, StringUtils::toXmlSafe(linkName));
+        return;
+    }
+
+    // Pages which share an image name the same attachment
+    auto info = std::find_if(this->backgroundImages.begin(), this->backgroundImages.end(),
+                             [&](const ImageInfo& i) { return i.image == image; });
+    if (info == this->backgroundImages.end()) {
+        const std::string name =
+                (this->zipContainer ? "attachments/bg_" : "bg_") + std::to_string(this->attachBgId++) + ".png";
+        info = this->backgroundImages.insert(info, ImageInfo{image, fs::path(name), {}});
+    }
+    info->nodes.push_back(background);
+    background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ATTACH]);
+    background->setAttrib(xoj::xml_attrs::FILENAME_STR, info->name.generic_string());
 }
 
 namespace {
@@ -826,11 +841,8 @@ void SaveHandler::saveToZip(const fs::path& filepath, ProgressListener* listener
     // libzip reads the buffers in zip_close(): they must outlive it
     std::vector<std::pair<std::string, std::string>> images;
     for (const auto& info: backgroundImages) {
-        if (!info.newPath) {
-            continue;
-        }
         if (std::string png = encodeImage(info); !png.empty()) {
-            images.emplace_back(info.newPath->generic_string(), std::move(png));
+            images.emplace_back(info.name.generic_string(), std::move(png));
         }
     }
 
@@ -882,10 +894,8 @@ void SaveHandler::saveTo(OutputStream* out, ProgressListener* listener) {
 }
 
 void SaveHandler::writeSidecars() {
-    const bool hasImages = std::any_of(backgroundImages.begin(), backgroundImages.end(),
-                                       [](const ImageInfo& info) { return info.newPath.has_value(); });
     if (this->target.empty()) {
-        if (hasImages || this->pdfStorage == PdfStorage::SIDECAR) {
+        if (!backgroundImages.empty() || this->pdfStorage == PdfStorage::SIDECAR) {
             appendError(_("Could not write the attachments: the document has no file name."));
         }
         return;
@@ -900,17 +910,16 @@ void SaveHandler::writeSidecars() {
     }
 
     for (auto& info: backgroundImages) {
-        if (!info.newPath) {
-            continue;
-        }
         const std::string png = encodeImage(info);
         if (png.empty()) {
             continue;
         }
-        const std::string name = writeSidecar(fs::path(info.newPath.value()).stem().string(), ".png", png);
+        const std::string name = writeSidecar(info.name.stem().string(), ".png", png);
         if (!name.empty()) {
-            info.newPath = fs::path(name);
-            info.node->setAttrib(xoj::xml_attrs::FILENAME_STR, name);
+            info.name = fs::path(name);
+            for (XmlNode* node: info.nodes) {
+                node->setAttrib(xoj::xml_attrs::FILENAME_STR, name);
+            }
         }
     }
 }
@@ -921,7 +930,7 @@ auto SaveHandler::encodeImage(const ImageInfo& info) -> std::string {
     // Are we certain that does not modify the GdkPixbuf?
     if (!gdk_pixbuf_save_to_buffer(const_cast<GdkPixbuf*>(info.image.getPixbuf()), &png, &size, "png", nullptr,
                                    nullptr)) {
-        appendError(FS(_F("Could not encode the background image \"{1}\".") % info.newPath->u8string()));
+        appendError(FS(_F("Could not encode the background image \"{1}\".") % info.name.u8string()));
         return {};
     }
     std::string res(png, size);
@@ -1038,10 +1047,8 @@ void SaveHandler::updateDocumentInfo(Document* doc) {
         doc->setPdfAttributes(doc->getPdfFilepath(), true);
     }
     for (auto& info: backgroundImages) {
-        if (info.newPath) {
-            info.image.setFilepath(std::move(info.newPath.value()));
-        }
-        info.image.setCloneId(info.newId);
+        info.image.setFilepath(std::move(info.name));
+        info.image.setAttach(true);  // Also one which was linked, but could not stay so
     }
     backgroundImages.clear();
 }

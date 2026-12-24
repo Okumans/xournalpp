@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstddef>        // for size_t
+#include <map>            // for map
 #include <memory>         // for unique_ptr
 #include <optional>       // for optional
 #include <string>         // for string
@@ -22,6 +23,7 @@
 #include <zip.h>  // for zip_t
 
 #include "control/xojfile/DocumentBuilderInterface.h"  // for DocumentBuilderInterface
+#include "model/BackgroundImage.h"                     // for BackgroundImage
 #include "model/Document.h"                            // for Document
 #include "model/DocumentHandler.h"                     // for DocumentHandler
 #include "model/PageRef.h"                             // for PageRef
@@ -209,6 +211,8 @@ private:
 
     std::vector<PageRef> pages;
     std::unordered_map<fs::path, std::shared_ptr<const AudioAttachment>> audioFiles;
+    /// The background images read so far, by (attached, name in the file): pages naming the same one share it
+    std::map<std::pair<bool, fs::path>, BackgroundImage> backgroundImages;
 
     PageRef page;
     std::unique_ptr<Layer> layer;

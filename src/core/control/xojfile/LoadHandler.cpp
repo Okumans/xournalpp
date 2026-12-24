@@ -142,6 +142,13 @@ void LoadHandler::setBgSolid(const PageType& bg, Color color) {
 }
 
 void LoadHandler::setBgPixmap(bool attach, const fs::path& filename) {
+    const auto key = std::make_pair(attach, filename);
+    if (const auto it = this->backgroundImages.find(key); it != this->backgroundImages.end()) {
+        this->page->setBackgroundImage(it->second);
+        this->page->setBackgroundType(PageType{PageTypeFormat::Image});
+        return;
+    }
+
     BackgroundImage img;
 
     if (this->isGzFile || !attach) {
@@ -180,6 +187,7 @@ void LoadHandler::setBgPixmap(bool attach, const fs::path& filename) {
         }
     }
     img.setAttach(attach);
+    this->backgroundImages.emplace(key, img);
     this->page->setBackgroundImage(img);
     this->page->setBackgroundType(PageType{PageTypeFormat::Image});
 }
