@@ -60,9 +60,9 @@ auto Document::try_lock() -> bool {
     }
     return false;
 }
-void Document::lock_shared() { this->documentLock.lock_shared(); }
-void Document::unlock_shared() { this->documentLock.unlock_shared(); }
-auto Document::try_lock_shared() -> bool { return this->documentLock.try_lock_shared(); }
+void Document::lock_shared() const { this->documentLock.lock_shared(); }
+void Document::unlock_shared() const { this->documentLock.unlock_shared(); }
+auto Document::try_lock_shared() const -> bool { return this->documentLock.try_lock_shared(); }
 
 void Document::clearDocument(bool destroy) {
     const bool callerLocked = this->exclusiveOwner.load(std::memory_order_relaxed) == std::this_thread::get_id();

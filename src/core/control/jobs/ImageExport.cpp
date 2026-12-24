@@ -121,6 +121,11 @@ auto ImageExport::getFilenameWithNumber(size_t no) const -> fs::path {
 void ImageExport::exportImagePage(size_t pageId, size_t id, DocumentView& view) {
     std::shared_lock<Document> lock(*doc);
     ConstPageRef page = doc->getPage(pageId);
+    if (!page) {
+        g_warning("ImageExport::exportImagePage(): missing page %zu", pageId);
+        this->lastError = _("Error save image #1");
+        return;
+    }
 
     createSurface(page->getWidth(), page->getHeight(), id);
 
@@ -167,16 +172,19 @@ void ImageExport::exportImagePage(size_t pageId, size_t id, DocumentView& view) 
  * @param stateListener A listener to track the export progress
  */
 void ImageExport::exportGraphics(ProgressListener* stateListener) {
-    // don't lock the page here for the whole flow, else we get a dead lock...
-    // the ui is blocked, so there should be no changes...
-    auto count = doc->getPageCount();
+    // Each page is locked on its own (exportImagePage): the canvas takes input meanwhile
+    size_t count = 0;
+    {
+        std::shared_lock lock(*doc);
+        count = doc->getPageCount();
+    }
 
     bool onePage = ((this->exportRange.size() == 1) && (this->exportRange[0].first == this->exportRange[0].last));
 
     std::vector<char> selectedPages(count, 0);
     size_t selectedCount = 0;
     for (PageRangeEntry const& e: this->exportRange) {
-        for (size_t x = e.first; x <= e.last; x++) {
+        for (size_t x = e.first; x <= e.last && x < count; x++) {
             selectedPages[x] = true;
             selectedCount++;
         }

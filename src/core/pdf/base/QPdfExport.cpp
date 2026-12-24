@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <shared_mutex>
 #include <sstream>  // for ostringstream
 #include <vector>   // for vector
 
@@ -91,13 +92,16 @@ bool QPdfExport::overlayAndSave(const fs::path& saveDestination, std::stringstre
         overlay.processMemoryFile("overlay", overlaydata.data(), overlaydata.length());
 
         QPDF background;
-        auto pdfBytes = doc->getPdfBytes();
+        std::shared_lock lock(*doc);
+        const auto pdfBytes = doc->getPdfBytes();  // shared: stays alive without the lock
         const std::string password = doc->getPassword();
+        const fs::path pdfFile = doc->getPdfFilepath();
+        lock.unlock();
         const char* pw = password.empty() ? nullptr : password.c_str();
         if (pdfBytes && !pdfBytes->empty()) {
             background.processMemoryFile("background", pdfBytes->data(), pdfBytes->size(), pw);
         } else {
-            background.processFile(char_cast(doc->getPdfFilepath().u8string().c_str()), pw);  // TODO: UTF8 is ok?
+            background.processFile(char_cast(pdfFile.u8string().c_str()), pw);  // TODO: UTF8 is ok?
         }
 
         reorderBackgrounds(background, outputPageInfos);
