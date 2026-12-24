@@ -521,6 +521,60 @@ TEST_F(StyleBarTest, SelectionTextFormattingSingleUndoAndMutualExclusion) {
     EXPECT_DOUBLE_EQ(pb->getFontSize(), 18.0);
 }
 
+TEST_F(StyleBarTest, HighlightOfSelectedTexts) {
+    const Color yellow(0x80ffe066U);
+    auto a = makeText("alpha");
+    auto b = makeText("beta", XojFont("Serif", 18));
+    b->setBold(1, 3, true);
+    b->setHighlightRange(0, 2, yellow);
+    Text* pa = a.get();
+    Text* pb = b.get();
+
+    // No highlight, mixed inside one text, mixed between two, and all the same
+    const auto none = makeSelectionState({pa}, {}, false, 1).textHighlight;
+    ASSERT_TRUE(none);
+    EXPECT_FALSE(*none);
+    EXPECT_FALSE(makeSelectionState({pb}, {}, false, 1).textHighlight);
+    EXPECT_FALSE(makeSelectionState({pa, pb}, {}, false, 1).textHighlight);
+    EXPECT_TRUE(makeSelectionState({pa, pb}, {}, false, 1).showTextHighlight);
+
+    std::vector<std::unique_ptr<Element>> elements;
+    elements.push_back(std::move(a));
+    elements.push_back(std::move(b));
+    auto contents = select(std::move(elements));
+    StyleEdit edit;
+    edit.textHighlight = std::optional(yellow);
+    auto undo = contents->applyStyleEdit(edit, {});
+    ASSERT_TRUE(undo);
+    const auto all = makeSelectionState({pa, pb}, {}, false, 1).textHighlight;
+    ASSERT_TRUE(all);
+    EXPECT_EQ(*all, yellow);
+    EXPECT_TRUE(Text::isBold(pb->getFontAtByteOffset(1)));
+    EXPECT_FALSE(contents->applyStyleEdit(edit, {})) << "nothing to change";
+
+    ASSERT_TRUE(undo->undo(control.get()));
+    EXPECT_FALSE(pa->getHighlightAtByteOffset(0));
+    EXPECT_EQ(pb->getHighlightAtByteOffset(1), yellow);
+    EXPECT_FALSE(pb->getHighlightAtByteOffset(2));
+    ASSERT_TRUE(undo->redo(control.get()));
+    EXPECT_EQ(pb->getHighlightAtByteOffset(3), yellow);
+
+    edit.textHighlight = std::optional<Color>();
+    ASSERT_TRUE(contents->applyStyleEdit(edit, {}));
+    EXPECT_FALSE(pa->getHighlightAtByteOffset(0));
+    EXPECT_TRUE(Text::isBold(pb->getFontAtByteOffset(1)));
+}
+
+TEST_F(StyleBarTest, HighlightColorUsedLastIsRemembered) {
+    ToolHandler* tools = control->getToolHandler();
+    EXPECT_EQ(tools->getTextHighlightColor(), Color(255, 224, 102, 0x80));
+    tools->setTextHighlightColor(Color(0x40123456U));
+    tools->saveState();
+    ToolHandler other(control.get(), control->getSettings());
+    other.loadState();
+    EXPECT_EQ(other.getTextHighlightColor(), Color(0x40123456U));
+}
+
 TEST_F(StyleBarTest, ToolStyleProviderLatexShowsColorAndUpdatesToolColor) {
     auto* tools = control->getToolHandler();
     tools->selectTool(TOOL_LATEX);

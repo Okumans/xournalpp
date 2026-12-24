@@ -970,6 +970,19 @@ struct ActionProperties<Action::TEXT_SUPERSCRIPT>: TextAttributeActionProperties
 template <>
 struct ActionProperties<Action::TEXT_SUBSCRIPT>: TextAttributeActionProperties<Text::SUBSCRIPT> {};
 
+/// Only while a text is edited: enabled and disabled by the editor
+template <>
+struct ActionProperties<Action::TEXT_HIGHLIGHT> {
+    using state_type = bool;
+    static constexpr state_type initialState(Control*) { return false; }
+    static constexpr bool initiallyEnabled(Control*) { return false; }
+    static void callback(GSimpleAction*, GVariant* p, Control* ctrl) {
+        if (auto* editor = ctrl->getTextEditor(); editor) {
+            editor->setHighlighted(g_variant_get_boolean(p));
+        }
+    }
+};
+
 template <>
 struct ActionProperties<Action::AUDIO_RECORD> {
     using state_type = bool;

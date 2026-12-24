@@ -109,6 +109,7 @@ constexpr const char* ACTION_NAMES[] = {// Action to string conversion map
                                         "text-strikethrough",
                                         "text-superscript",
                                         "text-subscript",
+                                        "text-highlight",
                                         "plugin-manager",
                                         "help",
                                         "demo",

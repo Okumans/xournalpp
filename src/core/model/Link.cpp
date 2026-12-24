@@ -6,6 +6,7 @@
 #include "util/Color.h"                           // for Colors
 #include "util/Point.h"                           // for Point
 #include "util/Rectangle.h"                       // for Rectangle
+#include "util/ShippedFonts.h"                    // for fontMap
 #include "util/Stacktrace.h"                      // for Stacktrace
 #include "util/matrix/RectangleMultiply.h"        // for operator*
 #include "util/raii/PangoSPtr.h"                  // for PangoAttrListSPtr
@@ -91,7 +92,7 @@ void Link::calcSize() const {
 
 auto Link::createPangoLayout() const -> xoj::util::GObjectSPtr<PangoLayout> {
     xoj::util::GObjectSPtr<PangoContext> context(pango_context_new(), xoj::util::adopt);
-    pango_context_set_font_map(context.get(), pango_cairo_font_map_get_default());
+    pango_context_set_font_map(context.get(), xoj::fonts::fontMap());
     xoj::util::GObjectSPtr<PangoLayout> layout(pango_layout_new(context.get()), xoj::util::adopt);
     xoj::util::PangoAttrListSPtr attrList(pango_attr_list_new(), xoj::util::adopt);
     pango_attr_list_insert(attrList.get(), pango_attr_underline_new(PANGO_UNDERLINE_SINGLE));

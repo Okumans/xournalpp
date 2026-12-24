@@ -82,7 +82,9 @@ Compared with the upstream `master` branch, this fork currently includes:
   or floating color palette.
 - Rich-text formatting for selected parts of a text object, including
   independent font size, bold, italic, underline, strikethrough, superscript,
-  subscript, and color changes with text-edit undo history.
+  subscript, and color changes with text-edit undo history. New text and shape
+  labels are written in Excalidraw's handwriting font, Excalifont, which ships
+  with the program.
 - Double-clicking a selected text object with Smart Select enters text editing
   and selects the word under the pointer; toolbar color changes apply to that
   selected text without requiring a tool switch.

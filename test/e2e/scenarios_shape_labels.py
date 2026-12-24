@@ -66,6 +66,35 @@ def check_centred(t: T, s: ShapeItem) -> None:
 
 
 # --------------------------------------------------------------------------------------------------------------
+@scenario("shape.default_font_of_label_and_text", "shapes")
+def default_font_of_label_and_text(t: T) -> None:
+    """A configuration without a saved font writes shape labels and new text in the shipped Excalifont."""
+    t.start(settings={"font": ""})
+    shape_tool(t, "rectangle")
+    t.draw([(300, 150), (520, 250)], step=5)
+    to_smart_select(t)
+    d = saved_doc(t)
+    if not t.check(len(d.shapes) == 1, "one rectangle drawn", str([fmt(s) for s in d.shapes])):
+        return
+    double_click(t, d.shapes[0].x, d.shapes[0].y)
+    type_label(t, "A labelled shape")
+    t.tool("text")
+    t.settle(timeout=2, quiet=0.25)
+    t.find_page()
+    t.click(*t.pt(300, 320))
+    t.settle(timeout=2, quiet=0.25)
+    type_label(t, "Handwritten by default: 123 ABC abc")
+    t.tool("select")
+    t.park_pointer()
+    t.settle(timeout=2, quiet=0.3)
+    t.snap("default-font")
+    d = saved_doc(t)
+    t.check([(x.font, x.size) for x in d.texts] == [("Excalifont", 12.0)], "the new text is saved in Excalifont 12",
+            str([(x.font, x.size) for x in d.texts]))
+    fonts = [s.label_attrs.get("font") for s in d.shapes]
+    t.check(fonts == ["Excalifont"], "the new label is saved in Excalifont", str(fonts))
+
+
 @scenario("shape.double_click_rect_edits_label", "shapes")
 def double_click_rect_edits_label(t: T) -> None:
     """Smart Select, double-click the rectangle's outline, type: the saved shape carries the label."""

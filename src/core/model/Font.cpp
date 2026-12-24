@@ -1,9 +1,10 @@
 #include "Font.h"
 
-#include <cstdlib>  // for atof
 #include <regex>    // for match_results, rege...
 #include <sstream>  // for basic_ostream, oper...
 #include <utility>  // for move
+
+#include <glib.h>  // for g_ascii_strtod
 
 #include "util/serdesstream.h"
 #include "util/serializing/ObjectInputStream.h"   // for ObjectInputStream
@@ -37,7 +38,8 @@ XojFont::XojFont(const char* description) {
     }
 
     if (results.size() > 2) {
-        this->size = atof(results[2].str().c_str());
+        // Pango writes a decimal point, whatever the locale says
+        this->size = g_ascii_strtod(results[2].str().c_str(), nullptr);
     } else {
         this->size = 0;
     }

@@ -6,6 +6,7 @@
 #include "util/Matrix.h"
 #include "util/raii/CairoWrappers.h"
 #include "view/Repaintable.h"
+#include "view/TextHighlight.h"
 
 using namespace xoj::view;
 
@@ -127,6 +128,8 @@ void TextEditionView::drawWithoutDrawingAids(cairo_t* cr) const {
 
     pango_context_set_matrix(pango_layout_get_context(layout), nullptr);
 
+    // Below the text selection, which is a background of the layout
+    drawTextHighlights(cr, layout);
     pango_cairo_show_layout(cr, layout);
 }
 

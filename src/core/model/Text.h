@@ -58,6 +58,12 @@ public:
         // optional preserves the compact legacy font-only style encoding.
         std::optional<Color> color;
         uint32_t attributes = 0;
+        // The background, alpha included. An empty value means none: the text element has no base highlight.
+        std::optional<Color> highlight;
+
+        bool operator==(const StyleRun&) const = default;
+        /// Everything but the range is the same
+        bool sameStyle(const StyleRun& other) const;
     };
 
     Text();
@@ -90,6 +96,10 @@ public:
     /** Apply an explicit foreground color to a half-open UTF-8 byte range. */
     void setColorRange(size_t start, size_t end, Color color);
     uint32_t getAttributesAtByteOffset(size_t offset) const;
+    /** The highlight (background color) at a UTF-8 byte offset, if any. */
+    std::optional<Color> getHighlightAtByteOffset(size_t offset) const;
+    /** Highlight a half-open UTF-8 byte range. No color, or a fully transparent one, removes the highlight. */
+    void setHighlightRange(size_t start, size_t end, std::optional<Color> highlight);
     void setAttribute(size_t start, size_t end, InlineAttribute attribute, bool enabled);
     void setBold(size_t start, size_t end, bool bold);
     void setItalic(size_t start, size_t end, bool italic);
@@ -114,6 +124,11 @@ public:
      * Records contain range:base64-font:size[:color[:attribute-flags]], with
      * "-" for an inherited color when attribute flags are present. Legacy
      * font-only and font/color records remain valid.
+     *
+     * A highlight is a record of its own, h<start>-<end>:<argb>, after the
+     * records above: a version that does not know it skips this record only
+     * (its range is not a number there) and keeps every other style. New
+     * optional styles should get their own record letter for the same reason.
      */
     std::string serializeStyleRuns() const;
 
@@ -174,9 +189,12 @@ public:
 
 private:
     void normalizeStyleRuns();
-    std::optional<Color> getInlineColorAtByteOffset(size_t offset) const;
-    void transformStyleRange(size_t start, size_t end,
-                             const std::function<void(XojFont&, std::optional<Color>&, uint32_t&)>& transform);
+    /// The run at the offset (at the end of the text: the run that ends there), or nullptr for the base style
+    const StyleRun* findRunAt(size_t offset) const;
+    /// Whether the run looks like text without a run
+    bool isBaseStyle(const StyleRun& run) const;
+    /// `transform` changes the style of each segment of the range, not its start and end
+    void transformStyleRange(size_t start, size_t end, const std::function<void(StyleRun&)>& transform);
 
     XojFont font;
 

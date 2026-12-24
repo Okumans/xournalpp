@@ -28,6 +28,15 @@ struct TextEditorTestPeer {
         gtk_text_buffer_get_end_iter(te->buffer.get(), &endIter);
         te->moveCursorIterator(&endIter, false);
     }
+    static void placeCursor(TextEditor* te, int offset) {
+        GtkTextIter iter;
+        gtk_text_buffer_get_iter_at_offset(te->buffer.get(), &iter, offset);
+        te->moveCursorIterator(&iter, false);
+    }
+    static void backspace(TextEditor* te) { te->backspace(); }
+    static void invalidateLayout(TextEditor* te) {
+        te->layoutStatus = TextEditor::LayoutStatus::NEEDS_ATTRIBUTES_UPDATE;
+    }
     static void jumpLines(TextEditor* te, GtkTextIter* iter, int count) { te->jumpALine(iter, count); }
     static GtkTextBuffer* buffer(const TextEditor* te) { return te->buffer.get(); }
     static const std::optional<XojFont>& typingFont(const TextEditor* te) { return te->typingFont; }

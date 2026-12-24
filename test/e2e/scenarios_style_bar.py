@@ -5,11 +5,15 @@ without focus loss, Shape Label live editing, stroke/text selection edits with s
 light/dark/narrow overflow gallery snapshots for Pen, Highlighter, Eraser, Text (active editor), and Shape.
 """
 from collections.abc import Sequence
+from pathlib import Path
+import re
+import subprocess
 from typing import cast
 
 import numpy as np
 
-from e2elib import COLORS, AppSettings, Frame, Point, StrokeSpec, T, frame_diff, region, scenario
+from e2elib import COLORS, AppSettings, Frame, Point, StrokeSpec, T, count_color, frame_diff, region, scenario
+from scenarios_export import run
 from scenarios_shape_style import (CLOSED, ERASER_TOOL, HIGHLIGHTER_TOOL, PEN_TOOL, RECT_PTS, ROW_Y, SWATCH_COLS,
                                    SWATCH_DX, SWATCH_DX0, SWATCH_DY, SWATCH_Y0, click_ink, draw_shape, more_dots_x,
                                    open_popover, pick_swatch, press, relocate, row_visible, saved, select_object,
@@ -53,6 +57,12 @@ ALIGN_JUSTIFY_X = 101
 
 # TextColor button relative to separator left of textColor.
 TEXT_COLOR_X = 28
+# Highlight control right of it: the toggle in the color used last, and the arrow of its colors.
+HIGHLIGHT_X = 71
+HIGHLIGHT_ARROW_X = 103
+# Its popover relative to the arrow: one row of six presets, below it None | Custom...
+HIGHLIGHT_PRESET_X0, HIGHLIGHT_PRESET_DX, HIGHLIGHT_PRESET_Y = -105, 42, 128
+HIGHLIGHT_NONE_X, HIGHLIGHT_NONE_Y = -63, 177
 
 FONT_STEPS = (6, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72)
 SIZE_DX0, SIZE_DX, SIZE_COLS = -75, 50, 4
@@ -417,6 +427,103 @@ def selection_stroke_and_text_undo(t: T) -> None:
     undone_t = undo(t)
     t.check(undone_t.texts[0].color.lower() == orig_text_color.lower(),
             "one Ctrl+Z restores text box colour", f"{after_t.texts[0].color} -> {undone_t.texts[0].color}")
+
+
+YELLOW_ON_WHITE = (255, 239, 178)
+GREEN_ON_WHITE = (197, 244, 204)
+
+
+def _marked(t: T, rgb: tuple[int, int, int]) -> int:
+    """Pixels of the page in the color of a preset at half opacity on white."""
+    x0, y0, x1, y1 = t.page()
+    return count_color(region(t.frame(), x0, y0, x1, y1), rgb, 6)
+
+
+def _highlights(t: T, index: int = 0) -> list[tuple[int, int, int]]:
+    """(start, end, ARGB) of the highlight records of a saved text."""
+    styles = saved(t).texts[index].attrs.get("styles", "")
+    return [(int(a), int(b), int(c)) for a, b, c in re.findall(r"(?:^|;)h(\d+)-(\d+):(\d+)", styles)]
+
+
+@scenario("stylebar.text_highlight", "stylebar")
+def text_highlight(t: T) -> None:
+    """Highlight words with the key, the style bar and its presets, while editing and on a selected text; undo, a new
+    start of the app and the PDF keep it."""
+    yellow, green = 0x80FFE066, 0x808CE99A
+    t.start()
+    t.tool("text")
+    relocate(t)
+    t.click(*t.pt(220, 160))
+    t.settle(timeout=2, quiet=0.2)
+    t.type("plain word")
+    t.key("Left", ["ctrl", "shift"])                         # select "word"
+    t.combo("ctrl+shift+h")
+    t.settle(timeout=2, quiet=0.2)
+    t.key("End")                                             # drop the selection
+    t.park_pointer()
+    t.check(_marked(t, YELLOW_ON_WHITE) > 200, "Ctrl+Shift+H marks the selected word yellow",
+            str(_marked(t, YELLOW_ON_WHITE)))
+    t.snap("word")
+    _click_group_x(t, TEXT_GROUPS, "textColor", HIGHLIGHT_X)  # off: the next words are plain
+    t.type(" then ")
+    arrow = _open_group_popover(t, TEXT_GROUPS, "textColor", HIGHLIGHT_ARROW_X)
+    t.park_pointer()
+    t.snap("colors")
+    t.click(arrow + HIGHLIGHT_PRESET_X0 + HIGHLIGHT_PRESET_DX, HIGHLIGHT_PRESET_Y)
+    t.settle(timeout=2, quiet=0.2)
+    t.park_pointer()
+    t.type("green")
+    t.settle(timeout=2, quiet=0.2)
+    t.check(_marked(t, GREEN_ON_WHITE) > 200, "the green preset marks what is typed next",
+            str(_marked(t, GREEN_ON_WHITE)))
+    t.snap("editing")
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.2)
+    d = saved(t)
+    t.check([x.text for x in d.texts] == ["plain word then green"], "the keys went into the text",
+            str([x.text for x in d.texts]))
+    if len(d.texts) != 1:
+        return
+    t.check(_highlights(t) == [(6, 10, yellow), (16, 21, green)], "both highlights are saved", str(_highlights(t)))
+    t.check(_marked(t, YELLOW_ON_WHITE) > 200 and _marked(t, GREEN_ON_WHITE) > 200, "the finished text shows them")
+    t.snap("finished")
+
+    # The selected text: one click highlights all of it in the color used last, "None" removes it
+    def select() -> None:
+        t.tool("select")                                     # saving drops the selection
+        relocate(t)
+        t.click(*t.pt(230, 166))
+        t.settle(timeout=2, quiet=0.2)
+        t.park_pointer()
+
+    select()
+    t.snap("mixed")
+    _click_group_x(t, TEXT_SELECTED, "textColor", HIGHLIGHT_X)
+    t.snap("selected")
+    t.check(_highlights(t) == [(0, 21, green)], "one click highlights the selected text", str(_highlights(t)))
+    select()
+    arrow = _open_group_popover(t, TEXT_SELECTED, "textColor", HIGHLIGHT_ARROW_X)
+    t.click(arrow + HIGHLIGHT_NONE_X, HIGHLIGHT_NONE_Y)
+    t.settle(timeout=2, quiet=0.2)
+    t.check(_highlights(t) == [], "None removes it", str(_highlights(t)))
+    undo(t)
+    undo(t)
+    t.check(_highlights(t) == [(6, 10, yellow), (16, 21, green)], "two undo steps bring both back",
+            str(_highlights(t)))
+
+    # The PDF: marked, and its text is still text
+    source = Path(saved(t).path)
+    pdf = t.work / "highlight.pdf"
+    code, out = run(t, str(source), "-p", str(pdf))
+    t.check(code == 0, "the PDF export succeeds", out)
+    text = subprocess.run(["pdftotext", str(pdf), "-"], capture_output=True, text=True, check=True).stdout
+    t.check("plain word then green" in text, "the exported PDF has the text", repr(text[:80]))
+
+    t.kill_app()
+    t.launch(source)
+    t.park_pointer()
+    relocate(t)
+    t.check(_marked(t, YELLOW_ON_WHITE) > 200 and _marked(t, GREEN_ON_WHITE) > 200, "the reopened file shows them")
 
 
 # ----------------------------------------------------------------------------------------------------------------

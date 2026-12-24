@@ -128,6 +128,9 @@ void applyTextEdit(Text& text, const StyleEdit& edit) {
         text.setColor(c);
         text.setColorRange(0, end, c);
     }
+    if (edit.textHighlight) {
+        text.setHighlightRange(0, end, *edit.textHighlight);
+    }
     if (edit.textAlignment) {
         text.setAlignment(*edit.textAlignment);
     }

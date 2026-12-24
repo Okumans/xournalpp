@@ -75,51 +75,32 @@ bool supportsColor(const Element* e) {
     return type == ELEMENT_SHAPE || type == ELEMENT_STROKE || type == ELEMENT_TEXT || type == ELEMENT_TEXIMAGE;
 }
 
-/// Uniform value of a text attribute across every segment of every selected text box
+/// Uniform value of a property of the style over every segment of every selected text box. The runs `get` is asked for
+/// have their color resolved and opaque.
 template <class Get>
 auto uniformTextProp(const std::vector<const Text*>& texts, Get get)
-        -> Mixed<std::decay_t<decltype(get(*texts.front(), texts.front()->getFont(), uint32_t{0}, Color{}))>> {
-    using Value = std::decay_t<decltype(get(*texts.front(), texts.front()->getFont(), uint32_t{0}, Color{}))>;
-    std::optional<Value> result;
+        -> Mixed<std::decay_t<decltype(get(Text::StyleRun{}))>> {
+    std::vector<Text::StyleRun> segments;
     for (const Text* t: texts) {
-        const auto& runs = t->getStyleRuns();
-        const size_t textLen = t->getText().size();
-        auto check = [&](const XojFont& font, uint32_t attrs, Color color) {
-            color.alpha = 0xff;
-            Value v = get(*t, font, attrs, color);
-            if (!result) {
-                result = std::move(v);
-                return true;
-            }
-            return *result == v;
+        const auto add = [&](Text::StyleRun run) {
+            run.color = run.color.value_or(t->getColor());
+            run.color->alpha = 0xff;
+            segments.push_back(std::move(run));
         };
-
-        if (runs.empty() || textLen == 0) {
-            if (!check(t->getFont(), 0, t->getColor())) {
-                return std::nullopt;
-            }
-            continue;
-        }
-
+        const size_t length = t->getText().size();
         size_t pos = 0;
-        for (const auto& run: runs) {
+        for (const auto& run: t->getStyleRuns()) {
             if (run.start > pos) {
-                if (!check(t->getFont(), 0, t->getColor())) {
-                    return std::nullopt;
-                }
+                add({.font = t->getFont()});
             }
-            if (!check(run.font, run.attributes, run.color.value_or(t->getColor()))) {
-                return std::nullopt;
-            }
+            add(run);
             pos = run.end;
         }
-        if (pos < textLen) {
-            if (!check(t->getFont(), 0, t->getColor())) {
-                return std::nullopt;
-            }
+        if (pos < length || length == 0) {
+            add({.font = t->getFont()});
         }
     }
-    return result;
+    return uniform(segments, get);
 }
 
 }  // namespace
@@ -249,29 +230,24 @@ StyleBarState makeSelectionState(const std::vector<const Element*>& elements, co
         s.showFontFamily = true;
         s.showTextStyle = true;
         s.showTextColor = true;
+        s.showTextHighlight = true;
         s.showTextAlign = true;
         s.showTextJustify = true;
 
-        s.fontFamily = uniformTextProp(
-                texts, [](const Text&, const XojFont& f, uint32_t, Color) { return Text::familyOf(f); });
-        s.fontSize = uniformTextProp(texts, [](const Text&, const XojFont& f, uint32_t, Color) { return f.getSize(); });
-        s.textBold =
-                uniformTextProp(texts, [](const Text&, const XojFont& f, uint32_t, Color) { return Text::isBold(f); });
-        s.textItalic = uniformTextProp(
-                texts, [](const Text&, const XojFont& f, uint32_t, Color) { return Text::isItalic(f); });
-        s.textUnderline = uniformTextProp(texts, [](const Text&, const XojFont&, uint32_t attrs, Color) {
-            return (attrs & Text::UNDERLINE) != 0;
-        });
-        s.textStrikethrough = uniformTextProp(texts, [](const Text&, const XojFont&, uint32_t attrs, Color) {
-            return (attrs & Text::STRIKETHROUGH) != 0;
-        });
-        s.textSuperscript = uniformTextProp(texts, [](const Text&, const XojFont&, uint32_t attrs, Color) {
-            return (attrs & Text::SUPERSCRIPT) != 0;
-        });
-        s.textSubscript = uniformTextProp(texts, [](const Text&, const XojFont&, uint32_t attrs, Color) {
-            return (attrs & Text::SUBSCRIPT) != 0;
-        });
-        s.textColor = uniformTextProp(texts, [](const Text&, const XojFont&, uint32_t, Color c) { return c; });
+        using Run = Text::StyleRun;
+        const auto has = [&texts](Text::InlineAttribute attribute) {
+            return uniformTextProp(texts, [attribute](const Run& r) { return (r.attributes & attribute) != 0; });
+        };
+        s.fontFamily = uniformTextProp(texts, [](const Run& r) { return Text::familyOf(r.font); });
+        s.fontSize = uniformTextProp(texts, [](const Run& r) { return r.font.getSize(); });
+        s.textBold = uniformTextProp(texts, [](const Run& r) { return Text::isBold(r.font); });
+        s.textItalic = uniformTextProp(texts, [](const Run& r) { return Text::isItalic(r.font); });
+        s.textUnderline = has(Text::UNDERLINE);
+        s.textStrikethrough = has(Text::STRIKETHROUGH);
+        s.textSuperscript = has(Text::SUPERSCRIPT);
+        s.textSubscript = has(Text::SUBSCRIPT);
+        s.textColor = uniformTextProp(texts, [](const Run& r) { return *r.color; });
+        s.textHighlight = uniformTextProp(texts, [](const Run& r) { return r.highlight; });
         s.textAlignment =
                 uniform(texts, [](const Text* t) { return static_cast<TextAlignment::Value>(t->getAlign()); });
         s.textJustify = uniform(texts, [](const Text* t) { return t->getJustify(); });
@@ -392,8 +368,10 @@ StyleBarState SelectionStyleProvider::state() const {
     for (const Element* e: selection->getElementsView()) {
         elements.push_back(e);
     }
-    return makeSelectionState(elements, widthTablesOf(control->getToolHandler()), isLabelEditorOpen(control),
-                              targetKeyOf(selection));
+    auto s = makeSelectionState(elements, widthTablesOf(control->getToolHandler()), isLabelEditorOpen(control),
+                                targetKeyOf(selection));
+    s.lastTextHighlight = control->getToolHandler()->getTextHighlightColor();
+    return s;
 }
 
 void SelectionStyleProvider::apply(const StyleEdit& edit) {
@@ -407,9 +385,12 @@ void SelectionStyleProvider::apply(const StyleEdit& edit) {
     }
 
     const StyleEdit allowed = allowedSelectionEdit(edit, isLabelEditorOpen(control));
-    const ToolHandler* tools = control->getToolHandler();
+    ToolHandler* tools = control->getToolHandler();
     StyleApplyContext ctx;
     if (tools) {
+        if (allowed.textHighlight && *allowed.textHighlight) {
+            tools->setTextHighlightColor(**allowed.textHighlight);
+        }
         ctx.penFillAlpha = static_cast<uint8_t>(std::clamp(tools->getPenFill(), 0, 255));
         ctx.highlighterFillAlpha = static_cast<uint8_t>(std::clamp(tools->getHighlighterFill(), 0, 255));
         if (allowed.toolSize) {

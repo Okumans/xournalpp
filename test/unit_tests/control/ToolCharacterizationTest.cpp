@@ -211,7 +211,7 @@ TEST(ToolCharacterization, whatEveryToolSaves) {
             {TOOL_PEN, "color drawingType fill fillAlpha size style"},
             {TOOL_ERASER, "size type"},
             {TOOL_HIGHLIGHTER, "color drawingType fill fillAlpha size"},
-            {TOOL_TEXT, "align color justify"},
+            {TOOL_TEXT, "align color justify textHighlightColor"},
             {TOOL_SELECT_PDF_TEXT_LINEAR, "color"},
             {TOOL_SELECT_PDF_TEXT_RECT, "color"},
             {TOOL_LASER_POINTER_PEN, "color size"},

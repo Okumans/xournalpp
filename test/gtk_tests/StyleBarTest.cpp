@@ -177,6 +177,9 @@ StyleBarState textEditorState(size_t key = 20, bool linearLabel = false) {
     st.textSuperscript = false;
     st.textSubscript = false;
     st.textColor = Color(0xff112233U);
+    st.showTextHighlight = true;
+    st.textHighlight = std::optional<Color>{};
+    st.lastTextHighlight = Color(0x80ffe066U);
     if (!linearLabel) {
         st.textAlignment = TextAlignment::LEFT;
         st.textJustify = true;
@@ -551,6 +554,70 @@ TEST_F(StyleBarTest, TextEditorControlsAndFocusRestoreOnPopoverClose) {
     // Linear label hides align/justify
     setState(textEditorState(21, true));
     EXPECT_FALSE(groupVisible("textAlign"));
+}
+
+TEST_F(StyleBarTest, HighlightTogglesTheLastColorAndPicksOthers) {
+    setState(textEditorState());
+    GtkWidget* group = bar->groupWidget(StyleGroup::TextColor);
+    auto* toggle = GTK_TOGGLE_BUTTON(findByName(group, "styleBarHighlight"));
+    auto* arrow = GTK_MENU_BUTTON(findByName(group, "styleBarHighlightColors"));
+    ASSERT_NE(toggle, nullptr);
+    ASSERT_NE(arrow, nullptr);
+    EXPECT_STREQ(gtk_widget_get_tooltip_text(GTK_WIDGET(toggle)), "Highlight (Ctrl+Shift+H)");
+    EXPECT_STREQ(gtk_widget_get_tooltip_text(GTK_WIDGET(arrow)), "Highlight colors");
+    auto* value = GTK_STACK(gtk_button_get_child(GTK_BUTTON(toggle)));
+
+    // One click applies the color used last, the next one removes the highlight
+    EXPECT_FALSE(gtk_toggle_button_get_active(toggle));
+    g_signal_emit_by_name(toggle, "clicked");
+    ASSERT_EQ(source.applyCount, 1);
+    ASSERT_TRUE(source.lastEdit.textHighlight);
+    EXPECT_EQ(*source.lastEdit.textHighlight, Color(0x80ffe066U));
+    auto on = textEditorState();
+    on.textHighlight = std::optional<Color>(Color(0x808ce99aU));
+    setState(on);
+    EXPECT_TRUE(gtk_toggle_button_get_active(toggle));
+    EXPECT_EQ(source.applyCount, 1) << "showing a state is no edit";
+    g_signal_emit_by_name(toggle, "clicked");
+    ASSERT_EQ(source.applyCount, 2);
+    ASSERT_TRUE(source.lastEdit.textHighlight);
+    EXPECT_FALSE(*source.lastEdit.textHighlight);
+
+    // Mixed: neither on nor off, and a click highlights everything
+    auto mixed = textEditorState();
+    mixed.textHighlight.reset();
+    setState(mixed);
+    EXPECT_STREQ(gtk_stack_get_visible_child_name(value), "mixed");
+    EXPECT_FALSE(gtk_toggle_button_get_active(toggle));
+    g_signal_emit_by_name(toggle, "clicked");
+    ASSERT_TRUE(*source.lastEdit.textHighlight);
+
+    // The six presets, the one in use marked; they keep the text readable by being translucent
+    setState(on);
+    EXPECT_STREQ(gtk_stack_get_visible_child_name(value), "chip");
+    gtk_menu_button_popup(arrow);
+    pump(60);
+    GtkWidget* popover = GTK_WIDGET(gtk_menu_button_get_popover(arrow));
+    std::vector<GtkWidget*> swatches;
+    collectWithClass(popover, "style-bar-swatch", swatches);
+    ASSERT_EQ(swatches.size(), 6u);
+    EXPECT_STREQ(gtk_widget_get_tooltip_text(swatches[0]), "Yellow highlight");
+    EXPECT_FALSE(gtk_widget_has_css_class(swatches[0], "selected"));
+    EXPECT_TRUE(gtk_widget_has_css_class(swatches[1], "selected"));
+    g_signal_emit_by_name(swatches[2], "clicked");
+    pump(20);
+    ASSERT_TRUE(*source.lastEdit.textHighlight);
+    EXPECT_EQ(**source.lastEdit.textHighlight, Color(116, 192, 252, 0x80));
+    EXPECT_FALSE(gtk_widget_get_visible(popover));
+
+    g_signal_emit_by_name(findByName(popover, "styleBarNoHighlight"), "clicked");
+    ASSERT_TRUE(source.lastEdit.textHighlight);
+    EXPECT_FALSE(*source.lastEdit.textHighlight);
+
+    // Only for text: the label of a selected shape has the color alone
+    setState(labelled());
+    EXPECT_FALSE(gtk_widget_is_visible(GTK_WIDGET(toggle)));
+    EXPECT_TRUE(gtk_widget_get_visible(findByName(group, "styleBarTextColor")));
 }
 
 TEST_F(StyleBarTest, NonEditingLabelledShapeHidesFontFamilyAndJustify) {

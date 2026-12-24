@@ -106,6 +106,8 @@ private:
     GtkWidget* buildFont();
     GtkWidget* buildTextStyle();
     GtkWidget* buildTextColor();
+    /// The highlight toggle with the arrow that opens its colours
+    GtkWidget* newHighlightControl();
     GtkWidget* buildTextAlign();
     GtkWidget* buildOpacity();
     GtkWidget* buildLink();
@@ -125,8 +127,20 @@ private:
     Slider* newSlider(double max, double step, std::function<void(double)> live, std::function<void(double)> commit);
     OpacitySection buildOpacitySection(const char* tooltip, std::function<void(double)> live,
                                        std::function<void(double)> commit);
+    /// A colour to pick and its (translated) name
+    struct Swatch {
+        Color color;
+        std::string name;
+    };
+    /// `colors` is asked whenever the grid is rebuilt
     SwatchGrid* newSwatchGrid(std::function<std::optional<Color>(const StyleBarState&)> current,
-                              std::function<void(Color)> picked);
+                              std::function<void(Color)> picked, std::function<std::vector<Swatch>()> colors,
+                              int columns);
+    /// The grid of the user's palette
+    SwatchGrid* newPaletteGrid(std::function<std::optional<Color>(const StyleBarState&)> current,
+                               std::function<void(Color)> picked);
+    /// An icon and a text; `icon` may be any widget
+    GtkWidget* newActionButton(const char* name, GtkWidget* icon, const char* text, const char* tooltip);
 
     void onClicked(GtkWidget* button, std::function<void()> fn);
     void onToggled(GtkWidget* toggle, std::function<void(bool)> fn);
@@ -139,7 +153,9 @@ private:
      */
     GtkWidget* newColorButton(const char* tooltip, std::function<std::optional<Color>(const StyleBarState&)> current,
                               std::function<StyleEdit(Color)> edit);
-    void chooseCustomColor(GtkWidget* parent, std::optional<Color> initial, std::function<StyleEdit(Color)> edit);
+    /// `withAlpha`: the dialog offers the opacity too. Otherwise the colour passed to `edit` is opaque.
+    void chooseCustomColor(GtkWidget* parent, std::optional<Color> initial, std::function<StyleEdit(Color)> edit,
+                           bool withAlpha = false);
     void chooseFontFamily(GtkWidget* parent, std::optional<std::string> initialFamily);
 
     GtkRevealer* revealer;

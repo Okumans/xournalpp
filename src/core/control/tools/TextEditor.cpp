@@ -54,6 +54,8 @@ class UndoAction;
 static constexpr auto MOVE_ICON_NAME = "xopp-move";
 static constexpr auto EXTEND_ICON_NAME = "xopp-wrap";
 static constexpr size_t MAX_TEXT_EDIT_HISTORY = 256;
+/// 60 %, of G_MAXUINT16
+static constexpr guint16 SELECTION_ALPHA_ON_HIGHLIGHT = 0x9999;
 
 namespace {
 GQuark fontTagQuark() {
@@ -69,6 +71,31 @@ GQuark colorTagQuark() {
 GQuark attrTagQuark() {
     static const GQuark quark = g_quark_from_static_string("xournalpp-inline-attributes");
     return quark;
+}
+
+GQuark highlightTagQuark() {
+    static const GQuark quark = g_quark_from_static_string("xournalpp-highlight-tag");
+    return quark;
+}
+
+/// The color of the first tag that carries one under `quark`. At the end of the buffer: of the last character.
+std::optional<Color> tagColorAt(GtkTextIter iter, GQuark quark) {
+    if (gtk_text_iter_is_end(&iter) && !gtk_text_iter_is_start(&iter)) {
+        gtk_text_iter_backward_char(&iter);
+    }
+    std::optional<Color> result;
+    GSList* tags = gtk_text_iter_get_tags(&iter);
+    for (GSList* item = tags; item != nullptr && !result; item = item->next) {
+        if (const auto* color = static_cast<const Color*>(g_object_get_qdata(G_OBJECT(item->data), quark))) {
+            result = *color;
+        }
+    }
+    g_slist_free(tags);
+    return result;
+}
+
+void setTagColor(GtkTextTag* tag, GQuark quark, Color color) {
+    g_object_set_qdata_full(G_OBJECT(tag), quark, new Color(color), +[](gpointer p) { delete static_cast<Color*>(p); });
 }
 }  // namespace
 
@@ -381,6 +408,7 @@ void TextEditor::replaceBufferContent(const std::string& text) {
     this->typingFont.reset();
     this->typingColor.reset();
     this->typingAttributes.reset();
+    this->typingHighlight.reset();
 
     GtkTextIter first = {nullptr};
     gtk_text_buffer_get_iter_at_offset(this->buffer.get(), &first, 0);
@@ -402,6 +430,7 @@ auto TextEditor::captureTextEditState() const -> TextEditState {
     state.typingFont = this->typingFont;
     state.typingColor = this->typingColor;
     state.typingAttributes = this->typingAttributes;
+    state.typingHighlight = this->typingHighlight;
 
     const GtkTextIter cursor = getIteratorAtCursor(this->buffer.get());
     GtkTextIter selectionBound;
@@ -438,6 +467,7 @@ void TextEditor::restoreTextEditState(const TextEditState& state) {
     this->typingFont = state.typingFont;
     this->typingColor = state.typingColor;
     this->typingAttributes = state.typingAttributes;
+    this->typingHighlight = state.typingHighlight;
 
     const auto clampOffset = [&state](size_t offset) { return static_cast<int>(std::min(offset, state.text.size())); };
     GtkTextIter cursor = getIteratorAtByteOffset(this->buffer.get(), clampOffset(state.cursorOffset));
@@ -491,8 +521,8 @@ void TextEditor::recordTextEditHistory() {
                lhs.color == rhs.color && lhs.wrapWidth == rhs.wrapWidth && lhs.alignment == rhs.alignment &&
                lhs.justify == rhs.justify && sameOptionalFont(lhs.typingFont, rhs.typingFont) &&
                lhs.typingColor == rhs.typingColor && lhs.typingAttributes == rhs.typingAttributes &&
-               lhs.cursorOffset == rhs.cursorOffset && lhs.selectionBoundOffset == rhs.selectionBoundOffset &&
-               lhs.origin == rhs.origin;
+               lhs.typingHighlight == rhs.typingHighlight && lhs.cursorOffset == rhs.cursorOffset &&
+               lhs.selectionBoundOffset == rhs.selectionBoundOffset && lhs.origin == rhs.origin;
     };
 
     if (sameState(this->textEditHistory[this->textEditHistoryIndex], current)) {
@@ -595,9 +625,22 @@ GtkTextTag* TextEditor::getColorTag(Color color) {
     const auto rgba = Util::argb_to_GdkRGBA(color);
     GtkTextTag* tag = gtk_text_buffer_create_tag(this->buffer.get(), nullptr, "foreground-rgba", &rgba, nullptr);
     xoj_assert(tag != nullptr);
-    g_object_set_qdata_full(
-            G_OBJECT(tag), colorTagQuark(), new Color(color), +[](gpointer p) { delete static_cast<Color*>(p); });
+    setTagColor(tag, colorTagQuark(), color);
     this->colorTags.emplace(key, tag);
+    return tag;
+}
+
+GtkTextTag* TextEditor::getHighlightTag(Color highlight) {
+    const auto key = static_cast<uint32_t>(highlight);
+    if (const auto it = this->highlightTags.find(key); it != this->highlightTags.end()) {
+        return it->second;
+    }
+
+    const auto rgba = Util::argb_to_GdkRGBA(highlight);
+    GtkTextTag* tag = gtk_text_buffer_create_tag(this->buffer.get(), nullptr, "background-rgba", &rgba, nullptr);
+    xoj_assert(tag != nullptr);
+    setTagColor(tag, highlightTagQuark(), highlight);
+    this->highlightTags.emplace(key, tag);
     return tag;
 }
 
@@ -701,6 +744,29 @@ void TextEditor::setAttribute(Text::InlineAttribute attribute, bool enabled) {
     this->recordTextEditHistory();
 }
 
+void TextEditor::setHighlight(std::optional<Color> highlight) {
+    this->prepareTextEditHistory();
+
+    size_t start = 0;
+    size_t end = 0;
+    if (getSelectionByteRange(start, end)) {
+        formatSelection([&](size_t selectionStart, size_t selectionEnd) {
+            this->textElement->setHighlightRange(selectionStart, selectionEnd, highlight);
+        });
+        return;
+    }
+
+    this->typingHighlight = highlight;
+    this->updateFormattingActions();
+    this->recordTextEditHistory();
+}
+
+void TextEditor::setHighlighted(bool highlighted) {
+    setHighlight(highlighted ? std::optional(this->control->getToolHandler()->getTextHighlightColor()) : std::nullopt);
+}
+
+void TextEditor::toggleHighlight() { setHighlighted(!isCurrentHighlighted()); }
+
 auto TextEditor::getFontAtIterator(const GtkTextIter& iter) const -> XojFont {
     GtkTextIter lookup = iter;
     if (gtk_text_iter_is_end(&lookup) && !gtk_text_iter_is_start(&lookup)) {
@@ -742,22 +808,11 @@ auto TextEditor::getFontAtIterator(const GtkTextIter& iter) const -> XojFont {
 }
 
 auto TextEditor::getColorAtIterator(const GtkTextIter& iter) const -> std::optional<Color> {
-    GtkTextIter lookup = iter;
-    if (gtk_text_iter_is_end(&lookup) && !gtk_text_iter_is_start(&lookup)) {
-        gtk_text_iter_backward_char(&lookup);
-    }
+    return tagColorAt(iter, colorTagQuark());
+}
 
-    GSList* tags = gtk_text_iter_get_tags(&lookup);
-    for (GSList* item = tags; item != nullptr; item = item->next) {
-        auto* tag = GTK_TEXT_TAG(item->data);
-        if (const auto* col = static_cast<const Color*>(g_object_get_qdata(G_OBJECT(tag), colorTagQuark()))) {
-            const Color result = *col;
-            g_slist_free(tags);
-            return result;
-        }
-    }
-    g_slist_free(tags);
-    return std::nullopt;
+auto TextEditor::getHighlightAtIterator(const GtkTextIter& iter) const -> std::optional<Color> {
+    return tagColorAt(iter, highlightTagQuark());
 }
 
 void TextEditor::clearFontTags() {
@@ -777,6 +832,9 @@ void TextEditor::applyModelStylesToBuffer() {
         if (run.color) {
             gtk_text_buffer_apply_tag(this->buffer.get(), this->getColorTag(*run.color), &start, &end);
         }
+        if (run.highlight) {
+            gtk_text_buffer_apply_tag(this->buffer.get(), this->getHighlightTag(*run.highlight), &start, &end);
+        }
         if (run.attributes) {
             gtk_text_buffer_apply_tag(this->buffer.get(), this->getAttributeTag(run.attributes, run.font), &start,
                                       &end);
@@ -785,7 +843,8 @@ void TextEditor::applyModelStylesToBuffer() {
 }
 
 void TextEditor::applyTypingFont(size_t start, size_t end) {
-    if ((!this->typingFont && !this->typingColor && !this->typingAttributes) || start >= end) {
+    if ((!this->typingFont && !this->typingColor && !this->typingAttributes && !this->typingHighlight) ||
+        start >= end) {
         return;
     }
 
@@ -796,6 +855,15 @@ void TextEditor::applyTypingFont(size_t start, size_t end) {
     }
     if (this->typingColor) {
         gtk_text_buffer_apply_tag(this->buffer.get(), this->getColorTag(*this->typingColor), &begin, &finish);
+    }
+    if (this->typingHighlight) {
+        for (const auto& [key, tag]: this->highlightTags) {
+            gtk_text_buffer_remove_tag(this->buffer.get(), tag, &begin, &finish);
+        }
+        if (*this->typingHighlight) {
+            gtk_text_buffer_apply_tag(this->buffer.get(), this->getHighlightTag(**this->typingHighlight), &begin,
+                                      &finish);
+        }
     }
     if (this->typingAttributes) {
         // Remove inherited tags as well: disabling a style must affect newly typed text.
@@ -861,10 +929,12 @@ auto TextEditor::getFormatState() const -> FormatState {
         XojFont font;
         uint32_t attributes;
         Color color;
+        std::optional<Color> highlight;
     };
     const auto sampleAt = [this](const GtkTextIter& iter) {
         Color color = this->getColorAtIterator(iter).value_or(this->textElement->getColor());
-        return Sample{this->getFontAtIterator(iter), this->getAttributesAtIterator(iter), color};
+        return Sample{this->getFontAtIterator(iter), this->getAttributesAtIterator(iter), color,
+                      this->getHighlightAtIterator(iter)};
     };
 
     std::vector<Sample> samples;
@@ -881,6 +951,9 @@ auto TextEditor::getFormatState() const -> FormatState {
         }
         if (this->typingColor) {
             sample.color = *this->typingColor;
+        }
+        if (this->typingHighlight) {
+            sample.highlight = *this->typingHighlight;
         }
         samples.push_back(std::move(sample));
     } else {
@@ -911,6 +984,7 @@ auto TextEditor::getFormatState() const -> FormatState {
         c.alpha = 0xff;
         return c;
     });
+    state.highlight = xoj::stylebar::uniform(samples, [](const Sample& s) { return s.highlight; });
     state.alignment = this->getCurrentAlignment();
     state.justify = this->getCurrentJustify();
     return state;
@@ -947,6 +1021,23 @@ auto TextEditor::isCurrentAttribute(Text::InlineAttribute attribute) const -> bo
     return this->currentAttribute(attribute);
 }
 
+auto TextEditor::isCurrentHighlighted() const -> bool {
+    GtkTextIter start;
+    GtkTextIter end;
+    if (!gtk_text_buffer_get_selection_bounds(this->buffer.get(), &start, &end)) {
+        return this->typingHighlight.value_or(this->getHighlightAtIterator(getIteratorAtCursor(this->buffer.get())))
+                .has_value();
+    }
+    const auto first = this->getHighlightAtIterator(start);
+    for (GtkTextIter iter = start;
+         first && gtk_text_iter_forward_to_tag_toggle(&iter, nullptr) && gtk_text_iter_compare(&iter, &end) < 0;) {
+        if (this->getHighlightAtIterator(iter) != first) {
+            return false;
+        }
+    }
+    return first.has_value();
+}
+
 auto TextEditor::getCurrentAlignment() const -> TextAlignment::Value {
     return static_cast<TextAlignment::Value>(this->textElement->getAlign());
 }
@@ -967,7 +1058,7 @@ void TextEditor::updateFormattingActions() const {
     auto* db = this->control->getActionDatabase();
     // Smart Select also opens this editor without switching the active tool.
     for (auto action: {Action::TEXT_BOLD, Action::TEXT_ITALIC, Action::TEXT_UNDERLINE, Action::TEXT_STRIKETHROUGH,
-                       Action::TEXT_SUPERSCRIPT, Action::TEXT_SUBSCRIPT}) {
+                       Action::TEXT_SUPERSCRIPT, Action::TEXT_SUBSCRIPT, Action::TEXT_HIGHLIGHT}) {
         db->enableAction(action, true);
     }
     db->setActionState(Action::TEXT_BOLD, this->currentFontAttribute(true));
@@ -976,6 +1067,7 @@ void TextEditor::updateFormattingActions() const {
     db->setActionState(Action::TEXT_STRIKETHROUGH, this->currentAttribute(Text::STRIKETHROUGH));
     db->setActionState(Action::TEXT_SUPERSCRIPT, this->currentAttribute(Text::SUPERSCRIPT));
     db->setActionState(Action::TEXT_SUBSCRIPT, this->currentAttribute(Text::SUBSCRIPT));
+    db->setActionState(Action::TEXT_HIGHLIGHT, this->isCurrentHighlighted());
     this->notifyStyleBar();
 }
 
@@ -993,6 +1085,7 @@ void TextEditor::formatSelection(const std::function<void(size_t, size_t)>& form
     this->applyModelStylesToBuffer();
     this->typingFont.reset();
     this->typingAttributes.reset();
+    this->typingHighlight.reset();
     this->updateFormattingActions();
     this->layoutStatus = LayoutStatus::NEEDS_COMPLETE_UPDATE;
     this->repaintEditor(true);
@@ -1572,7 +1665,6 @@ void TextEditor::updateTextElementContent() {
     gtk_text_buffer_get_start_iter(this->buffer.get(), &iter);
     gtk_text_buffer_get_end_iter(this->buffer.get(), &end);
 
-    const auto& defaultFont = this->textElement->getFont();
     size_t byteOffset = 0;
     int charOffset = 0;
 
@@ -1599,18 +1691,17 @@ void TextEditor::updateTextElementContent() {
             finishByte = std::min(pos, content.size());
         }
 
-        const XojFont currentFont = getFontAtIterator(iter);
-        const auto currentColor = getColorAtIterator(iter);
-        const auto attributes = getAttributesAtIterator(iter);
-        if (currentFont.getName() != defaultFont.getName() || currentFont.getSize() != defaultFont.getSize() ||
-            currentColor || attributes) {
-            if (!runs.empty() && runs.back().end == byteOffset && runs.back().font.getName() == currentFont.getName() &&
-                runs.back().font.getSize() == currentFont.getSize() && runs.back().color == currentColor &&
-                runs.back().attributes == attributes) {
-                runs.back().end = finishByte;
-            } else {
-                runs.push_back({byteOffset, finishByte, currentFont, currentColor, attributes});
-            }
+        // setStyleRuns drops the runs in the base style
+        Text::StyleRun run{byteOffset,
+                           finishByte,
+                           getFontAtIterator(iter),
+                           getColorAtIterator(iter),
+                           getAttributesAtIterator(iter),
+                           getHighlightAtIterator(iter)};
+        if (!runs.empty() && runs.back().end == byteOffset && runs.back().sameStyle(run)) {
+            runs.back().end = finishByte;
+        } else {
+            runs.push_back(std::move(run));
         }
 
         iter = next;
@@ -1755,6 +1846,7 @@ void TextEditor::moveCursorIterator(const GtkTextIter* newLocation, gboolean ext
     this->typingFont.reset();
     this->typingColor.reset();
     this->typingAttributes.reset();
+    this->typingHighlight.reset();
 
     if (this->cursorBlink) {
         // Whenever the cursor moves, the blinking cycle restarts from the start (i.e. the cursor is first shown).
@@ -2101,13 +2193,24 @@ void TextEditor::setSelectionAttributesToPangoLayout(PangoLayout* pl) const {
     bool hasSelection = gtk_text_buffer_get_selection_bounds(this->buffer.get(), &start, &end);
 
     if (hasSelection) {
-        auto selectionColorU16 = Util::argb_to_ColorU16(this->getSelectionColor());
-        PangoAttribute* attrib =
-                pango_attr_background_new(selectionColorU16.red, selectionColorU16.green, selectionColorU16.blue);
-        attrib->start_index = static_cast<unsigned int>(getByteOffsetOfIterator(start));
-        attrib->end_index = static_cast<unsigned int>(getByteOffsetOfIterator(end));
-
-        pango_attr_list_insert(attrlist.get(), attrib);  // attrlist takes ownership of attrib
+        const auto selectionColorU16 = Util::argb_to_ColorU16(this->getSelectionColor());
+        const auto selectionStart = static_cast<size_t>(getByteOffsetOfIterator(start));
+        const auto selectionEnd = static_cast<size_t>(getByteOffsetOfIterator(end));
+        const auto insert = [&](PangoAttribute* attrib, size_t from, size_t to) {
+            attrib->start_index = static_cast<unsigned int>(from);
+            attrib->end_index = static_cast<unsigned int>(to);
+            pango_attr_list_change(attrlist.get(), attrib);  // attrlist takes ownership of attrib
+        };
+        insert(pango_attr_background_new(selectionColorU16.red, selectionColorU16.green, selectionColorU16.blue),
+               selectionStart, selectionEnd);
+        // The highlight lies below the selection: let it show through, or highlighting a selection would show nothing
+        for (const auto& run: this->textElement->getStyleRuns()) {
+            const size_t from = std::max(run.start, selectionStart);
+            const size_t to = std::min(run.end, selectionEnd);
+            if (run.highlight && from < to) {
+                insert(pango_attr_background_alpha_new(SELECTION_ALPHA_ON_HIGHLIGHT), from, to);
+            }
+        }
     }
 
     pango_layout_set_attributes(pl, attrlist.get());
@@ -2207,6 +2310,9 @@ void TextEditor::finalizeEdition() {
         db->setActionState(action, false);
         db->enableAction(action, th->getToolType() == TOOL_TEXT);
     }
+    // Unlike the others no formatting a new text box can start with
+    db->setActionState(Action::TEXT_HIGHLIGHT, false);
+    db->enableAction(Action::TEXT_HIGHLIGHT, false);
     if (th->getToolType() == TOOL_TEXT) {
         // Back to the formatting the next new text box starts with
         this->control->syncTextDefaultActions();
