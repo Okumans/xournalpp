@@ -63,7 +63,7 @@ public:
         dirty = dirty.unite(rg);
         delete v;  // what the page view does: the view must not outlive its pool
     }
-    void deleteOverlayView(xoj::view::OverlayView*, const Range&) override {}
+    void deleteOverlayView(xoj::view::OverlayView*, Range) override {}
     cairo_operator_t getHighlighterOperator() const override { return CAIRO_OPERATOR_MULTIPLY; }
 
     mutable Range dirty;  ///< Union of everything flagged since the last reset

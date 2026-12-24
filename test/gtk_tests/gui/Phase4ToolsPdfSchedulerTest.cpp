@@ -125,7 +125,7 @@ public:
         const_cast<TestRepaintable*>(this)->dirtyUnion = dirtyUnion.unite(rg);
     }
     void drawAndDeleteToolView(xoj::view::ToolView*, const Range&) override {}
-    void deleteOverlayView(xoj::view::OverlayView*, const Range&) override {}
+    void deleteOverlayView(xoj::view::OverlayView*, Range) override {}
     cairo_operator_t getHighlighterOperator() const override { return CAIRO_OPERATOR_MULTIPLY; }
 };
 
