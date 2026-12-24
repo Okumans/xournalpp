@@ -1,4 +1,5 @@
 #include <algorithm>  // for max
+#include <clocale>    // for setlocale
 #include <memory>     // for unique_ptr, make_unique
 #include <mutex>      // for lock_guard
 #include <string>     // for string, to_string
@@ -237,6 +238,21 @@ TEST_F(ShapeLabelEdit, NewLabelTextAndLinkStartWithTheSettingsFont) {
     LinkDialog dialog(control.get(), [](LinkDialog*) {}, []() {});
     EXPECT_EQ(dialog.getFont().getName(), "Excalifont");
     EXPECT_DOUBLE_EQ(dialog.getFont().getSize(), 12);
+}
+
+/// The dialog builds its font from the settings: the size must not pick up the locale's decimal comma
+TEST_F(ShapeLabelEdit, NewLinkKeepsTheFontWithADecimalComma) {
+    const std::string before = std::setlocale(LC_NUMERIC, nullptr);
+    if (!std::setlocale(LC_NUMERIC, "de_DE.UTF-8") && !std::setlocale(LC_NUMERIC, "fr_FR.UTF-8")) {
+        GTEST_SKIP() << "No locale with a decimal comma on this machine";
+    }
+    control->getSettings()->setFont(XojFont("Excalifont", 12.5));
+    LinkDialog dialog(control.get(), [](LinkDialog*) {}, []() {});
+    const XojFont font = dialog.getFont();
+    std::setlocale(LC_NUMERIC, before.c_str());
+
+    EXPECT_EQ(font.getName(), "Excalifont");
+    EXPECT_DOUBLE_EQ(font.getSize(), 12.5);
 }
 
 /// What the font button, the font dialog and the style bar's font list show comes from the widget's font map

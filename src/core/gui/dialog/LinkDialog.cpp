@@ -10,6 +10,7 @@
 #include "gui/Builder.h"                // for Builder
 #include "gui/GladeSearchpath.h"        // for GladeSearchPath
 #include "util/glib_casts.h"            // for wrap_for_g_callback_v
+#include "util/safe_casts.h"  // for round_cast
 #include "util/i18n.h"                  // for _
 #include "util/raii/CStringWrapper.h"   // for OwnedCString
 
@@ -174,8 +175,9 @@ void LinkDialog::preset(XojFont font, std::string text, std::string url, TextAli
 }
 
 void LinkDialog::showFont(const XojFont& font) {
-    std::string fontName = font.getName() + " " + std::to_string(font.getSize());
-    PangoFontDescription* fontDesc = pango_font_description_from_string(fontName.c_str());
+    // The size is set as a number: written into the description, a locale's decimal comma would split the family
+    PangoFontDescription* fontDesc = pango_font_description_from_string(font.getName().c_str());
+    pango_font_description_set_size(fontDesc, round_cast<int>(font.getSize() * PANGO_SCALE));
     gtk_font_dialog_button_set_font_desc(this->fontButton, fontDesc);
     pango_font_description_free(fontDesc);
 }
