@@ -90,6 +90,15 @@ PageId newPageId() {
 
 bool sameTarget(const LinkTargetPtr& a, const LinkTargetPtr& b) { return a == b || (a && b && a->equals(*b)); }
 
+std::optional<LinkTargetPtr> commonTarget(const std::vector<LinkTargetPtr>& targets) {
+    if (targets.empty()) {
+        return LinkTargetPtr{};
+    }
+    const bool same = std::all_of(targets.begin(), targets.end(),
+                                  [&](const LinkTargetPtr& t) { return sameTarget(t, targets.front()); });
+    return same ? std::optional(targets.front()) : std::nullopt;
+}
+
 UrlTarget::UrlTarget(std::string url): url(withoutControlCharacters(std::move(url))) {}
 
 void UrlTarget::follow(LinkNavigator& navigator) const { navigator.openUrl(this->url); }
@@ -158,10 +167,12 @@ LinkTargetPtr linkFromPdf(std::shared_ptr<const LinkDestination> destination) {
 }
 
 std::string toLinkAddress(const LinkTargetPtr& target, const PageNumbers& pages) {
+    return target ? toLinkAddress(*target, pages) : std::string();
+}
+
+std::string toLinkAddress(const LinkTarget& target, const PageNumbers& pages) {
     AddressWriter writer;
-    if (target) {
-        target->write(writer, pages);
-    }
+    target.write(writer, pages);
     return std::move(writer.address);
 }
 

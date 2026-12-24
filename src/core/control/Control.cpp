@@ -3209,9 +3209,7 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
             // An address leads to the same place from anywhere, a page only from its own notebook
             std::shared_lock lock(*this->doc);
             for (Element* e: pasted) {
-                if (e->getLink() && !e->getLink()->isWithin(*this->doc)) {
-                    e->setLink(nullptr);
-                }
+                e->keepLinks([this](const LinkTarget& target) { return target.isWithin(*this->doc); });
             }
         }
         undoRedo->addUndoAction(std::move(pasteAddUndoAction));

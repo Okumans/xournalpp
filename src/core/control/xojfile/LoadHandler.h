@@ -140,6 +140,8 @@ private:
 private:
     /// Adds a complete element to the current layer
     void addToLayer(ElementPtr element);
+    /// Sets the `styles` of a text that has its contents. Returns whether all of them were valid.
+    bool readStyles(Text& text, const std::string& styles);
 
     /**
      * Open a file for reading

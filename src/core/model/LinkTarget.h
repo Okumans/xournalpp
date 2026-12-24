@@ -17,6 +17,7 @@
 #include <optional>     // for optional
 #include <string>       // for string
 #include <string_view>  // for string_view
+#include <vector>       // for vector
 
 class LinkDestination;
 
@@ -84,6 +85,9 @@ using LinkTargetPtr = std::shared_ptr<const LinkTarget>;
 
 bool sameTarget(const LinkTargetPtr& a, const LinkTargetPtr& b);
 
+/// The target all of them are (nullptr: there is none), or nothing if they differ
+std::optional<LinkTargetPtr> commonTarget(const std::vector<LinkTargetPtr>& targets);
+
 /// A web address (or any other address)
 class UrlTarget final: public LinkTarget {
 public:
@@ -140,6 +144,7 @@ LinkTargetPtr linkFromPdf(std::shared_ptr<const LinkDestination> destination);
  * it leads nowhere. The caller holds the document lock.
  */
 std::string toLinkAddress(const LinkTargetPtr& target, const PageNumbers& pages);
+std::string toLinkAddress(const LinkTarget& target, const PageNumbers& pages);
 
 /// The opposite of toLinkAddress. A page that `pages` does not have gives a target that leads nowhere.
 LinkTargetPtr linkFromAddress(std::string_view address, const PageNumbers& pages);

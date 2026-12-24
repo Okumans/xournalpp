@@ -33,7 +33,9 @@ void XojExportHandler::visitImage(XmlImageNode* image, const Image* i) {
     image->setImage(surface.get());
 }
 
-void XojExportHandler::visitShape(XmlNode* layer, const Shape* s) { visitShapeAsStrokes(layer, s); }
+void XojExportHandler::visitShape(XmlNode* layer, const Shape* s, const PageNumbers& pages) {
+    visitShapeAsStrokes(layer, s, pages);
+}
 
 /**
  * Export the fill attributes

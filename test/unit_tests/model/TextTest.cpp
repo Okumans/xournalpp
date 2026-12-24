@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include "model/LinkTarget.h"
 #include "model/Text.h"
 #include "util/serializing/BinObjectEncoding.h"
 #include "util/serializing/ObjectInputStream.h"
@@ -446,4 +447,150 @@ TEST(Text, damagedHighlightRecordsAreSkippedAlone) {
         EXPECT_FALSE(text.getHighlightAtByteOffset(0));
         EXPECT_EQ(text.getHighlightAtByteOffset(4), YELLOW);
     }
+}
+
+namespace {
+LinkTargetPtr url(const char* address) { return std::make_shared<UrlTarget>(address); }
+std::string base64(const std::string& text) {
+    gchar* raw = g_base64_encode(reinterpret_cast<const guchar*>(text.data()), text.size());
+    std::string result = raw;
+    g_free(raw);
+    return result;
+}
+/// One letter per byte: the first letter of the host of the link, or .
+std::string linkMap(const Text& text) {
+    std::string map;
+    for (size_t i = 0; i < text.getText().size(); ++i) {
+        const auto link = text.getLinkAtByteOffset(i);
+        map += link ? link->toClipboardText().substr(std::string("url:https://").size(), 1) : ".";
+    }
+    return map;
+}
+}  // namespace
+
+TEST(Text, linksFollowTheRulesOfTheOtherStyles) {
+    Text text;
+    text.setText("abcdefgh");
+    EXPECT_FALSE(text.hasLinks());
+
+    // The same place, not the same object, makes one run
+    text.setLinkRange(0, 3, url("https://a.org"));
+    text.setLinkRange(3, 8, url("https://a.org"));
+    ASSERT_EQ(text.getStyleRuns().size(), 1U);
+    text.setLinkRange(2, 4, url("https://b.org"));
+    EXPECT_EQ(linkMap(text), "aabbaaaa");
+    EXPECT_TRUE(text.hasLinks());
+    EXPECT_EQ(text.getLink(), nullptr) << "the whole text box is not a link";
+
+    text.setBold(1, 5, true);
+    text.setColorRange(0, 3, Color{0xffff0000U});
+    text.setColor(Color{0xff123456U});
+    text.setFont(XojFont("Serif", 20));
+    EXPECT_EQ(linkMap(text), "aabbaaaa");
+
+    text.keepLinks([](const LinkTarget& t) { return t.toClipboardText() == "url:https://b.org"; });
+    EXPECT_EQ(linkMap(text), "..bb....");
+    text.setLinkRange(0, 8, nullptr);
+    EXPECT_FALSE(text.hasLinks());
+    EXPECT_TRUE(Text::isBold(text.getFontAtByteOffset(3)));
+}
+
+TEST(Text, linksSurviveCloneAndStream) {
+    Text original;
+    original.setText("a\u00e9b\u4f60cdef");
+    original.setBold(0, 4, true);
+    original.setHighlightRange(1, 7, YELLOW);
+    // Everything that means something in the format of the styles, in XML or in markup
+    original.setLinkRange(1, 7, url("https://a.org/?x=1;h0-3:7&y='\"<b>\\|\u00fc"));
+    original.setLinkRange(8, 10, std::make_shared<PageTarget>(PageId{77}));
+    const std::string data = serializeText(original);
+    EXPECT_EQ(original.getStyleRuns(), deserializeText(data)->getStyleRuns());
+    EXPECT_EQ(original.getStyleRuns(), original.cloneText()->getStyleRuns());
+}
+
+TEST(Text, linkedWordsAreWrittenInRecordsOfTheirOwn) {
+    Text text;
+    text.setText("abcdefgh");
+    text.setFont(XojFont("Sans", 12));
+    text.setAttribute(0, 4, Text::UNDERLINE, true);
+    text.setHighlightRange(2, 4, YELLOW);
+    const std::string before = text.serializeStyleRuns();
+    ASSERT_TRUE(before.ends_with(";h2-4:2164252774"));
+
+    const auto write = [](const LinkTarget&) { return std::string("https://a.org"); };
+    text.setLinkRange(1, 7, url("https://a.org"));
+    EXPECT_TRUE(text.serializeStyleRuns(write).ends_with(";h2-4:2164252774;l1-7:aHR0cHM6Ly9hLm9yZw=="))
+            << "one record over all runs: " << text.serializeStyleRuns(write);
+    EXPECT_EQ(text.serializeStyleRuns([](const LinkTarget&) { return std::string(); }).find('l'), std::string::npos)
+            << "a link that leads nowhere is not written";
+    text.setLinkRange(0, 8, nullptr);
+    EXPECT_EQ(text.serializeStyleRuns(write), before);
+}
+
+TEST(Text, damagedLinkRecordsAreSkippedAlone) {
+    const std::string good = base64("url:https://a.org");
+    for (const std::string& bad: {std::string("l"),
+                                  std::string("l0"),
+                                  std::string("l0-2"),
+                                  std::string("l0-2:"),
+                                  std::string("l0-2:===="),
+                                  std::string("l0-2:A==="),
+                                  std::string("l0-2:QUJ"),
+                                  std::string("l0-2:Q=JD"),
+                                  std::string("l0-2:!!!!"),
+                                  std::string("l0-2:QUJD:1"),
+                                  "l2-0:" + good,
+                                  "l2-2:" + good,
+                                  "l0-9:" + good,
+                                  "l-2:" + good,
+                                  "l0-:" + good,
+                                  "l1-3:" + good,
+                                  "l0:2-" + good,
+                                  "l0-99999999999999999999999:" + good,
+                                  "L0-2:" + good,
+                                  "l0-2:" + base64("nothing known"),
+                                  "l0-2:" + base64("url:\xff\xfe"),
+                                  "l0-2:" + base64(std::string("url:\0x", 6))}) {
+        SCOPED_TRACE(bad);
+        Text text;
+        text.setText("ab\u00e9d");
+        EXPECT_FALSE(text.deserializeStyleRuns("0-2:U2Fucw==:12:-:1;" + bad + ";l4-5:" + good));
+        EXPECT_EQ(linkMap(text), "....a");
+        EXPECT_EQ(text.getAttributesAtByteOffset(0), Text::UNDERLINE);
+    }
+}
+
+TEST(Text, overlappingLinkRecordsGiveNoMoreRunsThanRecords) {
+    Text text;
+    text.setText(std::string(1000, 'x'));
+    std::string styles;
+    for (size_t i = 0; i < 500; ++i) {
+        styles += (i ? ";l" : "l") + std::to_string(i) + "-1000:" + base64("url:https://" + std::to_string(i));
+    }
+    text.deserializeStyleRuns(styles);
+    EXPECT_EQ(text.getStyleRuns().size(), 1U) << "the first one covers all others";
+}
+
+// Each record used to go through all runs: with twice the words, loading took four times as long
+TEST(Text, manyLinkedAndHighlightedWordsLoadInOnePass) {
+    const auto stylesOf = [](size_t words) {
+        std::string styles;
+        for (size_t i = 0; i < words; ++i) {
+            const std::string range = std::to_string(4 * i) + "-" + std::to_string(4 * i + 2) + ":";
+            styles += (i ? ";h" : "h") + range + "2164252774;l" + range + base64("url:https://" + std::to_string(i));
+        }
+        return styles;
+    };
+    const auto secondsFor = [&](size_t words) {
+        Text text;
+        text.setText(std::string(4 * words, 'x'));
+        const auto styles = stylesOf(words);
+        const gint64 start = g_get_monotonic_time();
+        EXPECT_TRUE(text.deserializeStyleRuns(styles));
+        EXPECT_EQ(text.serializeStyleRuns().empty(), false);
+        EXPECT_EQ(text.getStyleRuns().size(), words);
+        return static_cast<double>(g_get_monotonic_time() - start) * 1e-6;
+    };
+    // 100 000 words of an all-pairs algorithm are minutes, in one pass a fraction of a second
+    EXPECT_LT(secondsFor(100000), 10.0);
 }

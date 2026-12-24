@@ -25,6 +25,7 @@
 #include <pango/pango.h>  // for PangoAttrList, PangoLayout
 
 #include "model/Font.h"
+#include "model/LinkTarget.h"
 #include "model/OverlayBase.h"
 #include "model/PageRef.h"        // for PageRef
 #include "model/ShapeGeometry.h"  // for ShapeGeometry
@@ -131,6 +132,8 @@ public:
     void setHighlight(std::optional<Color> highlight);
     /// Turns the highlight on, in the color used last (ToolHandler::getTextHighlightColor), or off
     void setHighlighted(bool highlighted);
+    /// Makes the bytes [start, end) of the text a link; nullptr removes the links there
+    void setLink(size_t start, size_t end, const LinkTargetPtr& link);
     void setFontSize(double size);
     void adjustFontSize(double delta);
     void updateFormattingActions() const;
@@ -223,12 +226,14 @@ private:
     GtkTextTag* getFontTag(const XojFont& font);
     GtkTextTag* getColorTag(Color color);
     GtkTextTag* getHighlightTag(Color highlight);
+    GtkTextTag* getLinkTag(const LinkTargetPtr& link);
     GtkTextTag* getAttributeTag(uint32_t attributes, const XojFont& font);
     uint32_t getAttributesAtIterator(const GtkTextIter& iter) const;
     bool currentAttribute(Text::InlineAttribute attribute) const;
     XojFont getFontAtIterator(const GtkTextIter& iter) const;
     std::optional<Color> getColorAtIterator(const GtkTextIter& iter) const;
     std::optional<Color> getHighlightAtIterator(const GtkTextIter& iter) const;
+    LinkTargetPtr getLinkAtIterator(const GtkTextIter& iter) const;
     void clearFontTags();
     void applyModelStylesToBuffer();
     void applyTypingStyle(size_t start, size_t end);
@@ -239,6 +244,8 @@ private:
     bool getSelectionByteRange(size_t& start, size_t& end) const;
     bool currentFontAttribute(bool bold) const;
     void formatSelection(const std::function<void(size_t, size_t)>& formatter);
+    /// One undo step; the selection stays
+    void formatRange(size_t start, size_t end, const std::function<void(size_t, size_t)>& formatter);
 
     /// The style chosen for the text typed next, where it differs from the text around the cursor. It is forgotten when
     /// the cursor moves. A new style that can be chosen before typing needs a member here and a line in applyTo() and
@@ -256,7 +263,7 @@ private:
 
     struct TextEditState {
         std::string text;
-        std::string styleRuns;
+        std::vector<Text::StyleRun> styleRuns;
         XojFont font;
         Color color;
         double wrapWidth = -1;
@@ -366,6 +373,7 @@ private:
     std::unordered_map<std::string, GtkTextTag*> fontTags;
     std::unordered_map<uint32_t, GtkTextTag*> colorTags;
     std::unordered_map<uint32_t, GtkTextTag*> highlightTags;
+    std::unordered_map<std::string, GtkTextTag*> linkTags;
     std::unordered_map<std::string, GtkTextTag*> attributeTags;
     TypingStyle typing;
 

@@ -78,24 +78,32 @@ GQuark highlightTagQuark() {
     return quark;
 }
 
-/// The color of the first tag that carries one under `quark`. At the end of the buffer: of the last character.
-std::optional<Color> tagColorAt(GtkTextIter iter, GQuark quark) {
+GQuark linkTagQuark() {
+    static const GQuark quark = g_quark_from_static_string("xournalpp-link-tag");
+    return quark;
+}
+
+/// The value of the first tag that carries one under `quark`. At the end of the buffer: of the last character.
+template <class T>
+std::optional<T> tagValueAt(GtkTextIter iter, GQuark quark) {
     if (gtk_text_iter_is_end(&iter) && !gtk_text_iter_is_start(&iter)) {
         gtk_text_iter_backward_char(&iter);
     }
-    std::optional<Color> result;
+    std::optional<T> result;
     GSList* tags = gtk_text_iter_get_tags(&iter);
     for (GSList* item = tags; item != nullptr && !result; item = item->next) {
-        if (const auto* color = static_cast<const Color*>(g_object_get_qdata(G_OBJECT(item->data), quark))) {
-            result = *color;
+        if (const auto* value = static_cast<const T*>(g_object_get_qdata(G_OBJECT(item->data), quark))) {
+            result = *value;
         }
     }
     g_slist_free(tags);
     return result;
 }
 
-void setTagColor(GtkTextTag* tag, GQuark quark, Color color) {
-    g_object_set_qdata_full(G_OBJECT(tag), quark, new Color(color), +[](gpointer p) { delete static_cast<Color*>(p); });
+template <class T>
+void setTagValue(GtkTextTag* tag, GQuark quark, T value) {
+    g_object_set_qdata_full(
+            G_OBJECT(tag), quark, new T(std::move(value)), +[](gpointer p) { delete static_cast<T*>(p); });
 }
 }  // namespace
 
@@ -418,7 +426,7 @@ void TextEditor::replaceBufferContent(const std::string& text) {
 auto TextEditor::captureTextEditState() const -> TextEditState {
     TextEditState state;
     state.text = this->textElement->getText();
-    state.styleRuns = this->textElement->serializeStyleRuns();
+    state.styleRuns = this->textElement->getStyleRuns();
     state.font = this->textElement->getFont();
     state.color = this->textElement->getColor();
     state.wrapWidth = this->textElement->getWrap();
@@ -441,12 +449,8 @@ void TextEditor::restoreTextEditState(const TextEditState& state) {
 
     this->textElement->setText(state.text);
     this->textElement->setFont(state.font);
-    if (state.styleRuns.empty()) {
-        this->textElement->setStyleRuns({});
-    } else {
-        this->textElement->deserializeStyleRuns(state.styleRuns);
-    }
     this->textElement->setColor(state.color);
+    this->textElement->setStyleRuns(state.styleRuns);
     this->textElement->setWrap(state.wrapWidth);
     this->currentWrapWidth = state.wrapWidth;
     this->textElement->setAlignment(TextAlignment(static_cast<TextAlignment::Value>(state.alignment)));
@@ -605,7 +609,7 @@ GtkTextTag* TextEditor::getColorTag(Color color) {
     const auto rgba = Util::argb_to_GdkRGBA(color);
     GtkTextTag* tag = gtk_text_buffer_create_tag(this->buffer.get(), nullptr, "foreground-rgba", &rgba, nullptr);
     xoj_assert(tag != nullptr);
-    setTagColor(tag, colorTagQuark(), color);
+    setTagValue(tag, colorTagQuark(), color);
     this->colorTags.emplace(key, tag);
     return tag;
 }
@@ -619,8 +623,21 @@ GtkTextTag* TextEditor::getHighlightTag(Color highlight) {
     const auto rgba = Util::argb_to_GdkRGBA(highlight);
     GtkTextTag* tag = gtk_text_buffer_create_tag(this->buffer.get(), nullptr, "background-rgba", &rgba, nullptr);
     xoj_assert(tag != nullptr);
-    setTagColor(tag, highlightTagQuark(), highlight);
+    setTagValue(tag, highlightTagQuark(), highlight);
     this->highlightTags.emplace(key, tag);
+    return tag;
+}
+
+GtkTextTag* TextEditor::getLinkTag(const LinkTargetPtr& link) {
+    const std::string key = link->toClipboardText();
+    if (const auto it = this->linkTags.find(key); it != this->linkTags.end()) {
+        return it->second;
+    }
+
+    GtkTextTag* tag = gtk_text_buffer_create_tag(this->buffer.get(), nullptr, nullptr);
+    xoj_assert(tag != nullptr);
+    setTagValue(tag, linkTagQuark(), link);
+    this->linkTags.emplace(key, tag);
     return tag;
 }
 
@@ -741,6 +758,14 @@ void TextEditor::setHighlighted(bool highlighted) {
     setHighlight(highlighted ? std::optional(this->control->getToolHandler()->getTextHighlightColor()) : std::nullopt);
 }
 
+void TextEditor::setLink(size_t start, size_t end, const LinkTargetPtr& link) {
+    // The popover that chose the link may be older than the text
+    end = std::min(end, this->textElement->getText().size());
+    if (start < end) {
+        formatRange(start, end, [&](size_t from, size_t to) { this->textElement->setLinkRange(from, to, link); });
+    }
+}
+
 void TextEditor::toggleHighlight() { setHighlighted(!isCurrentHighlighted()); }
 
 auto TextEditor::getFontAtIterator(const GtkTextIter& iter) const -> XojFont {
@@ -784,11 +809,15 @@ auto TextEditor::getFontAtIterator(const GtkTextIter& iter) const -> XojFont {
 }
 
 auto TextEditor::getColorAtIterator(const GtkTextIter& iter) const -> std::optional<Color> {
-    return tagColorAt(iter, colorTagQuark());
+    return tagValueAt<Color>(iter, colorTagQuark());
 }
 
 auto TextEditor::getHighlightAtIterator(const GtkTextIter& iter) const -> std::optional<Color> {
-    return tagColorAt(iter, highlightTagQuark());
+    return tagValueAt<Color>(iter, highlightTagQuark());
+}
+
+auto TextEditor::getLinkAtIterator(const GtkTextIter& iter) const -> LinkTargetPtr {
+    return tagValueAt<LinkTargetPtr>(iter, linkTagQuark()).value_or(nullptr);
 }
 
 void TextEditor::clearFontTags() {
@@ -811,6 +840,9 @@ void TextEditor::applyModelStylesToBuffer() {
         if (run.highlight) {
             gtk_text_buffer_apply_tag(this->buffer.get(), this->getHighlightTag(*run.highlight), &start, &end);
         }
+        if (run.link) {
+            gtk_text_buffer_apply_tag(this->buffer.get(), this->getLinkTag(run.link), &start, &end);
+        }
         if (run.attributes) {
             gtk_text_buffer_apply_tag(this->buffer.get(), this->getAttributeTag(run.attributes, run.font), &start,
                                       &end);
@@ -829,7 +861,8 @@ auto TextEditor::getStyleAtIterator(const GtkTextIter& iter) const -> Text::Styl
     return {.font = getFontAtIterator(iter),
             .color = getColorAtIterator(iter),
             .attributes = getAttributesAtIterator(iter),
-            .highlight = getHighlightAtIterator(iter)};
+            .highlight = getHighlightAtIterator(iter),
+            .link = getLinkAtIterator(iter)};
 }
 
 auto TextEditor::getTypingStyle() const -> Text::StyleRun {
@@ -1040,14 +1073,15 @@ void TextEditor::updateFormattingActions() const {
 }
 
 void TextEditor::formatSelection(const std::function<void(size_t, size_t)>& formatter) {
-    this->prepareTextEditHistory();
-
     size_t start = 0;
     size_t end = 0;
-    if (!getSelectionByteRange(start, end)) {
-        return;
+    if (getSelectionByteRange(start, end)) {
+        formatRange(start, end, formatter);
     }
+}
 
+void TextEditor::formatRange(size_t start, size_t end, const std::function<void(size_t, size_t)>& formatter) {
+    this->prepareTextEditHistory();
     this->updateTextElementContent();
     formatter(start, end);
     this->applyModelStylesToBuffer();
