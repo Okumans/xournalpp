@@ -597,6 +597,7 @@ void Text::transformStyleRange(size_t start, size_t end, const std::function<voi
 
     std::vector<StyleRun> replacement;
     replacement.reserve(boundaries.size());
+    auto run = this->styleRuns.cbegin();  // The runs are in order: go along with the segments
     for (size_t i = 0; i + 1 < boundaries.size(); i++) {
         const size_t segmentStart = boundaries[i];
         const size_t segmentEnd = boundaries[i + 1];
@@ -604,8 +605,11 @@ void Text::transformStyleRange(size_t start, size_t end, const std::function<voi
             continue;
         }
 
-        const auto* run = findRunAt(segmentStart);
-        StyleRun segment = run ? *run : StyleRun{.font = this->font};
+        while (run != this->styleRuns.cend() && run->end <= segmentStart) {
+            ++run;
+        }
+        const bool inRun = run != this->styleRuns.cend() && run->start <= segmentStart;
+        StyleRun segment = inRun ? *run : StyleRun{.font = this->font};
         segment.start = segmentStart;
         segment.end = segmentEnd;
         if (segmentStart >= start && segmentEnd <= end) {
