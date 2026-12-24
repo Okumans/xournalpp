@@ -6,6 +6,7 @@
 #include "control/exportformat/BackgroundPdf.h"  // for isNeededBackgroundPdf
 #include "control/jobs/BlockingJob.h"   // for BlockingJob
 #include "model/Document.h"             // for Document
+#include "util/PathUtil.h"             // for toDisplayName
 #include "util/XojMsgBox.h"             // for XojMsgBox
 #include "util/i18n.h"                  // for _, FS, _F
 
@@ -34,7 +35,7 @@ auto testExportTarget(Document* doc, const fs::path& file, std::string& errorMsg
             return false;
         }
         if (!fs::is_directory(file.parent_path())) {
-            errorMsg = FS(_F("The folder \"{1}\" does not exist.") % file.parent_path().u8string());
+            errorMsg = FS(_F("The folder \"{1}\" does not exist.") % Util::toDisplayName(file.parent_path()));
             return false;
         }
         return checkOverwriteBackgroundPDF(doc, file, errorMsg);

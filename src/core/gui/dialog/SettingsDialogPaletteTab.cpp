@@ -28,9 +28,9 @@ auto getGObjectPalettePath(GObject* gObject) -> fs::path {
 /// Plain text, e.g. "Built-in palettes / xournalpp.gpl"
 auto getDisplayPalettePath(const fs::path& path) -> std::string {
     if (path.parent_path() == Util::getBuiltInPaletteDirectoryPath()) {
-        return FS(_F("Built-in palettes")) + " / " + char_cast(path.filename().u8string().c_str());
+        return FS(_F("Built-in palettes")) + " / " + Util::toDisplayName(path.filename());
     } else if (path.parent_path() == Util::getCustomPaletteDirectoryPath()) {
-        return FS(_F("User palettes")) + " / " + char_cast(path.filename().u8string().c_str());
+        return FS(_F("User palettes")) + " / " + Util::toDisplayName(path.filename());
     } else {
         g_warning("Unexpected type of palette path encountered %s", char_cast(path.parent_path().u8string().c_str()));
         return char_cast(path.u8string().c_str());

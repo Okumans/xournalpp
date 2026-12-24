@@ -122,7 +122,7 @@ static void deleteFile(const fs::path& file, GtkWindow* win) {
     std::error_code error;
     if (!fs::remove(file, error) && error) {
         std::stringstream msg;
-        msg << FS(_F("Failed to delete file: {1}") % file.u8string()) << std::endl;
+        msg << FS(_F("Failed to delete file: {1}") % Util::toDisplayName(file)) << std::endl;
         msg << error << std::endl << error.message() << std::endl;
         msg << FS(_F("Please delete the file manually"));
         XojMsgBox::showErrorToUser(win, msg.str());
@@ -430,7 +430,7 @@ void on_open_files(GApplication* application, gpointer f, gint numFiles, gchar* 
         if (fs::exists(p)) {
             app_data->control->openFile(fs::absolute(p));
         } else {
-            const std::string msg = FS(_F("File {1} does not exist.") % p.u8string());
+            const std::string msg = FS(_F("File {1} does not exist.") % Util::toDisplayName(p));
             XojMsgBox::showErrorToUser(GTK_WINDOW(app_data->win->getWindow()), msg);
         }
     } catch (const fs::filesystem_error& e) {
