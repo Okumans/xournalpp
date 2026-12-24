@@ -8,12 +8,9 @@
 
 #include <atomic>
 #include <chrono>
-#include <cstdlib>
-#include <cstring>
 #include <future>
 #include <memory>
 #include <mutex>
-#include <new>
 #include <string>
 #include <thread>
 
@@ -33,6 +30,7 @@
 #include "pdf/base/XojPdfDocument.h"
 #include "util/raii/CairoWrappers.h"
 
+#include "SaveTestUtils.h"
 #include "filesystem.h"
 
 using namespace std::chrono_literals;
@@ -101,7 +99,8 @@ void writePdf(const fs::path& file) {
 }
 
 TEST(SharedStateRace, thePdfOfARunningRenderStaysAndItsPageIsNotKeptForTheNextPdf) {
-    const fs::path file = fs::temp_directory_path() / "xopp-held-pdf.pdf";
+    const xoj::test::TempDir dir("xopp-held-pdf");  // Removed last: Windows removes no open file
+    const fs::path file = dir.path / "held.pdf";
     writePdf(file);
     auto state = std::make_shared<HeldPdfState>();
     GError* error = nullptr;
@@ -127,7 +126,6 @@ TEST(SharedStateRace, thePdfOfARunningRenderStaysAndItsPageIsNotKeptForTheNextPd
     state->gate.release.set_value();
     render.join();
     EXPECT_FALSE(cache.getCachedZoom(0).has_value()) << "a page of the old PDF is shown for the new one";
-    fs::remove(file);
 }
 
 /// A background job which stays in run() until released
@@ -215,20 +213,13 @@ TEST(SharedStateRace, anImageExportKeepsItsOwnPageRange) {
     fs::remove_all(dir);
 }
 
-TEST(SharedStateRaceDeathTest, aListenerWhichOutlivesItsHandlerForgetsIt) {
-    GTEST_FLAG_SET(death_test_style, "threadsafe");
-    EXPECT_EXIT(
-            {
-                DocumentListener listener;
-                alignas(DocumentHandler) unsigned char memory[sizeof(DocumentHandler)];
-                auto* handler = new (memory) DocumentHandler();
-                listener.registerListener(handler);
-                handler->~DocumentHandler();
-                std::memset(memory, 0x5a, sizeof(memory));  // gone for good
-                listener.unregisterListener();
-                std::exit(0);
-            },
-            ::testing::ExitedWithCode(0), "");
+/// Reads freed memory if it goes wrong: certain to fail with a sanitizer, or an allocator that overwrites what is freed
+TEST(SharedStateRace, aListenerWhichOutlivesItsHandlerForgetsIt) {
+    DocumentListener listener;
+    auto handler = std::make_unique<DocumentHandler>();
+    listener.registerListener(handler.get());
+    handler.reset();
+    listener.unregisterListener();
 }
 
 }  // namespace
