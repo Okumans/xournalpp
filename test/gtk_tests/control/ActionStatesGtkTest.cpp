@@ -142,4 +142,25 @@ TEST_F(ActionStatesGtkTest, FirstPageOffsetFromThePreferencesMovesThePages) {
     g_variant_unref(state);
 }
 
+TEST_F(ActionStatesGtkTest, LayerCommandsOnTheBackground) {
+    auto* layers = control->getLayerController();
+    layers->switchToLay(0);
+    ASSERT_EQ(page->getSelectedLayerId(), 0U);
+    EXPECT_FALSE(enabled(Action::LAYER_NEW_BELOW_CURRENT));
+    EXPECT_FALSE(enabled(Action::LAYER_COPY));
+    EXPECT_TRUE(enabled(Action::LAYER_NEW_ABOVE_CURRENT));
+
+    const auto count = page->getLayerCount();
+    layers->addNewLayer(true);
+    EXPECT_EQ(page->getLayerCount(), count) << "there is no layer below the background";
+
+    layers->switchToLay(0);
+    layers->addNewLayer(false);
+    EXPECT_EQ(page->getLayerCount(), count + 1);
+    EXPECT_EQ(page->getSelectedLayerId(), 1U) << "above the background is the bottom layer";
+
+    EXPECT_TRUE(enabled(Action::LAYER_NEW_BELOW_CURRENT));
+    EXPECT_TRUE(enabled(Action::LAYER_COPY));
+}
+
 }  // namespace
