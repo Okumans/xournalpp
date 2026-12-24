@@ -279,8 +279,9 @@ Control::~Control() {
     g_source_remove(this->changeTimout);
     this->enableAutosave(false);
 
-    deleteLastAutosaveFile();
+    // Waits for the running jobs: an autosave among them would write its file again after it was deleted
     this->scheduler->stop();
+    deleteLastAutosaveFile();
     this->changedPages.clear();  // can be removed, will be done by implicit destructor
 
     delete this->pluginController;

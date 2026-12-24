@@ -8,11 +8,14 @@
  */
 
 #include <chrono>
+#include <fstream>
 #include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -89,6 +92,29 @@ private:
     HeldState& state;
 };
 
+class NotingAutosaveJob final: public AutosaveJob {
+public:
+    NotingAutosaveJob(Control* control, int& answers): AutosaveJob(control), answers(answers) {}
+    void afterRun() override { ++answers; }
+
+private:
+    int& answers;
+};
+
+/// Holds the thread which logs "Autosaving to ...": an autosave which is running, before it writes
+struct HeldAutosave {
+    static inline std::promise<void>* reached = nullptr;
+    static inline std::shared_future<void> released;
+
+    static void log(const gchar* domain, GLogLevelFlags level, const gchar* message, gpointer data) {
+        g_log_default_handler(domain, level, message, data);
+        if (reached && message && std::string(message).starts_with("Autosaving to")) {
+            std::exchange(reached, nullptr)->set_value();
+            released.wait_for(10s);
+        }
+    }
+};
+
 class LateCallbacksGtk: public ::testing::Test, public ToolFixture {
 protected:
     void SetUp() override {
@@ -98,7 +124,8 @@ protected:
         setUp();
     }
     void TearDown() override {
-        if (control) {
+        // Also after a test which destroyed the control itself
+        if (app) {
             tearDown();
         }
     }
@@ -124,6 +151,47 @@ TEST_F(LateCallbacksGtk, theWindowStaysBlockedUntilTheLastBlockingJobIsDone) {
     pump();
     EXPECT_FALSE(progressShown());
     EXPECT_EQ(closed, 1);
+}
+
+/// The control is destroyed while an autosave runs: it must not write the file again after it was deleted
+TEST_F(LateCallbacksGtk, anAutosaveRunningAtShutdownLeavesNoFile) {
+    const fs::path dir = fs::temp_directory_path() / "xopp-shutdown-autosave";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    control->getDocument()->setFilepath(dir / "doc.xopp");
+    // The last autosave: the control deletes it, which tells when it is past that step
+    const fs::path previous = dir / "previous.autosave.xopp";
+    std::ofstream(previous) << "old";
+    control->setLastAutosaveFile(previous);
+
+    std::promise<void> reached;
+    std::promise<void> release;
+    HeldAutosave::reached = &reached;
+    HeldAutosave::released = release.get_future().share();
+    auto* oldHandler = g_log_set_default_handler(HeldAutosave::log, nullptr);
+    // Its afterRun() leaves the control alone: only the file matters here
+    int answers = 0;
+    auto* autosave = new NotingAutosaveJob(control.get(), answers);
+    control->getScheduler()->addJob(autosave, JOB_PRIORITY_NONE);
+    autosave->unref();
+    reached.get_future().wait();
+
+    std::thread releaser([&] {
+        // As long as the control waits for the job first, the file stays: then the wait ends
+        for (int i = 0; i < 50 && fs::exists(previous); ++i) {
+            std::this_thread::sleep_for(10ms);
+        }
+        release.set_value();
+    });
+    window.reset();
+    control.reset();
+    releaser.join();
+    g_log_set_default_handler(oldHandler, nullptr);
+
+    EXPECT_FALSE(fs::exists(dir / ".doc.autosave.xopp"));
+    EXPECT_FALSE(fs::exists(previous));
+    pump();
+    fs::remove_all(dir);
 }
 
 TEST_F(LateCallbacksGtk, pagesChangeWhileABackgroundJobRuns) {
