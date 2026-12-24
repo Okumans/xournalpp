@@ -2417,7 +2417,10 @@ void Control::fileLoaded(int scrollToPage) {
                 }
             });
         }
-        RecentManager::addRecentFileFilename(filepath);
+        // The emergency save is the program's own file, removed once the document is saved or discarded
+        if (filepath != Util::getConfigFile("emergencysave.xopp")) {
+            RecentManager::addRecentFileFilename(filepath);
+        }
 
         if (settings->getForceZoomToFitOnLoad()) {
             zoom->updateZoomFitValue();

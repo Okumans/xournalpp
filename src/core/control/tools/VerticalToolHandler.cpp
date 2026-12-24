@@ -27,6 +27,7 @@ VerticalToolHandler::VerticalToolHandler(Control* control, const PageRef& page):
         snappingHandler(control->getSettings()),
         viewPool(std::make_shared<xoj::util::DispatchPool<xoj::view::VerticalToolView>>()) {
     snappingHandler.setPageRef(page);
+    control->getDocument()->addElementHolder(this);
 }
 
 void VerticalToolHandler::onButtonPressEvent(const PositionInputData& pos, double zoom) {
@@ -47,7 +48,7 @@ void VerticalToolHandler::onButtonPressEvent(const PositionInputData& pos, doubl
     this->adoptElements(this->spacingSide);
 }
 
-VerticalToolHandler::~VerticalToolHandler() = default;
+VerticalToolHandler::~VerticalToolHandler() { control->getDocument()->removeElementHolder(this); }
 
 void VerticalToolHandler::adoptElements(const Side side) {
     this->spacingSide = side;
@@ -108,16 +109,33 @@ bool VerticalToolHandler::onKeyReleaseEvent(const KeyEvent& event) {
     return false;
 }
 
-void VerticalToolHandler::returnElements() {
-    std::unordered_map<const Element*, Element::Index> depths;
+auto VerticalToolHandler::depths() const -> std::unordered_map<const Element*, ptrdiff_t> {
+    std::unordered_map<const Element*, Element::Index> result;
     for (size_t pos = 0; pos < this->orderBefore.size(); ++pos) {
-        depths.emplace(this->orderBefore[pos], static_cast<Element::Index>(pos));
+        result.emplace(this->orderBefore[pos], static_cast<Element::Index>(pos));
     }
+    return result;
+}
+
+auto VerticalToolHandler::copyHeldElements(const Layer* layer) const -> InsertionOrder {
+    InsertionOrder copies;
+    if (layer != this->layer) {
+        return copies;
+    }
+    const auto depth = this->depths();
+    for (auto const& e: this->elements) {
+        copies.emplace_back(e->clone(), depth.at(e.get()));
+    }
+    return copies;
+}
+
+void VerticalToolHandler::returnElements() {
+    const auto depthOf = this->depths();
 
     InsertionOrder places;
     places.reserve(this->elements.size());
     for (auto&& e: this->elements) {
-        const Element::Index depth = depths.at(e.get());
+        const Element::Index depth = depthOf.at(e.get());
         places.emplace_back(std::move(e), depth);
     }
     this->elements.clear();

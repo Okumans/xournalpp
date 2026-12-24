@@ -102,7 +102,7 @@ protected:
     static std::string getColorStr(Color c, unsigned char alpha = 0xff);
 
     virtual void visitPage(XmlNode* root, ConstPageRef p, const Document* doc, int id, const fs::path& target);
-    virtual void visitLayer(XmlNode* page, const Layer* l, const PageNumbers& pages);
+    virtual void visitLayer(XmlNode* page, const Layer* l, const Document* doc);
     /// Writes the tag(s) of an element, without its link
     void visitElement(XmlNode* layer, const Element* e);
     /// Whether any element can have the address of a link, not only the element made for it
