@@ -218,6 +218,9 @@ std::vector<StyleGroup> visibleGroups(const StyleBarState& s) {
     if (s.showOpacity) {
         groups.push_back(StyleGroup::Opacity);
     }
+    if (s.canLink) {
+        groups.push_back(StyleGroup::Link);
+    }
     if (s.canOrder) {
         groups.push_back(StyleGroup::Order);
     }

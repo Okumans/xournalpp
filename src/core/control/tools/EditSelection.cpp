@@ -454,6 +454,35 @@ bool EditSelection::applyStyleEdit(const xoj::stylebar::StyleEdit& edit, const x
     return true;
 }
 
+bool EditSelection::setLink(const LinkTargetPtr& target) {
+    UndoActionPtr action = this->contents->setLink(target);
+    if (!action) {
+        return false;
+    }
+    this->undo->addUndoAction(std::move(action));
+    return true;
+}
+
+auto EditSelection::getLink() const -> std::optional<LinkTargetPtr> {
+    const auto elements = this->getElementsView();
+    return xoj::commonLink({elements.begin(), elements.end()});
+}
+
+auto EditSelection::getLinkAt(double x, double y) const -> LinkTargetPtr {
+    using namespace xoj::interaction;
+    PickLayer linked;
+    for (const Element* e: this->getElementsView()) {
+        if (e->getLink()) {
+            linked.elements.push_back(e);
+        }
+    }
+    const HitContext ctx{this->view->getXournal()->getZoom(), TOOL_NONE, HitPurpose::Activate};
+    if (const auto picked = pickAt(std::span(&linked, 1), x, y, ctx, {.interior = true})) {
+        return picked.element->getLink();
+    }
+    return getLink().value_or(LinkTargetPtr{});
+}
+
 auto EditSelection::setTextAlignment(TextAlignment::Value alignment) -> UndoActionPtr {
     return this->contents->setTextAlignment(alignment);
 }

@@ -122,6 +122,7 @@ XournalView::~XournalView() {
     g_signal_handlers_disconnect_by_data(this->widget.get(), this);
     // Destroy page views (joining any in-flight RenderJob via Scheduler::removePage) before freeing the controller.
     this->viewPages.clear();
+    this->linkEditor.reset();
     this->mediaAnimationController.reset();
     this->preloadTimeout.cancel();
     this->preloadDeadlineUs = 0;
@@ -665,8 +666,25 @@ void XournalView::onSettingsChanged() {
     this->syncMediaAnimations();
 }
 
+void XournalView::editLink(const Rectangle<double>& pointingTo, xoj::LinkEditor::Request request) {
+    if (!this->linkEditor) {
+        this->linkEditor = std::make_unique<xoj::LinkEditor>(this->widget.get(), this->control->getDocument(),
+                                                             [this]() { requestFocus(); });
+    }
+    // Next to the visible part: the rest may be far outside of the window
+    const double width = gtk_widget_get_width(this->widget.get());
+    const double height = gtk_widget_get_height(this->widget.get());
+    const double left = std::clamp(pointingTo.x, 0.0, width);
+    const double top = std::clamp(pointingTo.y, 0.0, height);
+    const GdkRectangle visible{round_cast<int>(left), round_cast<int>(top),
+                               round_cast<int>(std::clamp(pointingTo.x + pointingTo.width, 0.0, width) - left),
+                               round_cast<int>(std::clamp(pointingTo.y + pointingTo.height, 0.0, height) - top)};
+    this->linkEditor->edit(visible, std::move(request));
+}
+
 void XournalView::repaintCanvasOverlays() {
     for (auto& page: this->viewPages) {
+        page->refreshLinkMarks();
         page->repaintPage();
     }
     repaintSelection(true);

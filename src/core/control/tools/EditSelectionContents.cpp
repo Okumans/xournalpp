@@ -39,6 +39,7 @@
 #include "undo/GroupUndoAction.h"                 // for GroupUndoAction
 #include "undo/InsertUndoAction.h"                // for InsertsUndoAction
 #include "undo/LineStyleUndoAction.h"             // for LineStyleUndoAction
+#include "undo/LinkUndoAction.h"                  // for LinkUndoAction
 #include "undo/MoveUndoAction.h"                  // for MoveUndoAction
 #include "undo/RotateUndoAction.h"                // for RotateUndoAction
 #include "undo/ScaleUndoAction.h"                 // for ScaleUndoAction
@@ -475,6 +476,21 @@ auto EditSelectionContents::setTextFontSize(double size) -> UndoActionPtr {
     xoj::stylebar::StyleEdit edit;
     edit.fontSize = size;
     return applyTextStyleEdit(edit);
+}
+
+auto EditSelectionContents::setLink(const LinkTargetPtr& target) -> UndoActionPtr {
+    auto action = std::make_unique<LinkUndoAction>(this->sourcePage);
+    for (Element* e: this->selected) {
+        if (!sameTarget(e->getLink(), target)) {
+            action->add(e, e->getLink(), target);
+            e->setLink(target);
+        }
+    }
+    if (action->empty()) {
+        return nullptr;
+    }
+    repaintAfterChange();
+    return action;
 }
 
 auto EditSelectionContents::applyStyleEdit(const xoj::stylebar::StyleEdit& edit,

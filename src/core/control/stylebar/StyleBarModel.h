@@ -21,6 +21,7 @@
 #include "control/ToolEnums.h"    // for ToolSize, EraserType
 #include "model/Font.h"           // for XojFont
 #include "model/LineStyle.h"      // for LineStyle
+#include "model/LinkTarget.h"     // for LinkTargetPtr
 #include "model/ShapeTypes.h"     // for ShapeKind, ShapeStyle, ShapeCorners, PathMode, ArrowHead
 #include "model/TextAlignment.h"  // for TextAlignment
 #include "util/Color.h"           // for Color
@@ -79,6 +80,7 @@ enum class StyleGroup {
     TextColor,
     TextAlign,
     Opacity,
+    Link,
     Order
 };
 
@@ -219,6 +221,7 @@ struct StyleBarState {
     bool showTextAlign = false;
     /// The justify toggle next to the alignment
     bool showTextJustify = false;
+    bool canLink = false;
     bool canOrder = false;
     /// Shape kinds
     bool allClosed = false;
@@ -262,6 +265,8 @@ struct StyleBarState {
     Mixed<Color> textColor;
     Mixed<TextAlignment::Value> textAlignment;
     Mixed<bool> textJustify;
+    /// The link of the elements: nullptr if none of them has one
+    Mixed<LinkTargetPtr> link;
 
     // ---- Selection description
     size_t count = 0;

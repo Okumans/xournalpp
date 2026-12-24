@@ -365,6 +365,8 @@ StyleBarState makeSelectionState(const std::vector<const Element*>& elements, co
     s.hasHighlighterStrokes = hasHighlighterStrokes;
     s.hasText = hasText;
     s.labelEditorOpen = labelEditorOpen;
+    s.canLink = true;
+    s.link = xoj::commonLink(elements);
     s.canOrder = true;
     finalizeGroups(s);
     return s;

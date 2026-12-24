@@ -186,6 +186,13 @@ Changes of the Okumans/xournalpp fork:
   less of it. Chapter names that are cut in the Contents tab have a tooltip
 * The sidebar tabs look like the buttons below the list, and page previews and
   layers lie in the middle of the sidebar
+* Any selected strokes, shapes, images, formulas and text boxes can be a link to
+  a web address or to a page of the notebook: "Link…" in the style bar and the
+  Edit menu (`Ctrl+Shift+K`). Such a link is followed like a link of a PDF: a
+  click with the Hand tool, `Ctrl`+click with any other. A link to a page
+  follows the page when pages are moved, and "Link" elements can lead to pages
+  too. Exported PDFs keep all these links, also over a PDF background
+* An apostrophe in the address of a link no longer breaks the export to PDF
 
 ## 1.3.8
 

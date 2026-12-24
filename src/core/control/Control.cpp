@@ -23,6 +23,7 @@
 #include "control/ClipboardHandler.h"               // for Clip...
 #include "control/CompassController.h"              // for Comp...
 #include "control/LatexController.h"                // for Late...
+#include "control/LinkFollower.h"                   // for LinkFollower
 #include "control/NavigationHistory.h"              // for Navi...
 #include "control/RecentManager.h"                  // for Rece...
 #include "control/ScrollHandler.h"                  // for Scro...
@@ -722,6 +723,28 @@ void Control::reorderSelection(EditSelection::OrderChange change) {
 
     auto undoAction = sel->rearrangeInsertionOrder(change);
     this->undoRedo->addUndoAction(std::move(undoAction));
+}
+
+void Control::editSelectionLink() {
+    EditSelection* sel = win ? win->getXournal()->getSelection() : nullptr;
+    if (!sel) {
+        return;
+    }
+    this->doc->lock_shared();
+    const size_t pageNo = this->doc->indexOf(sel->getSourcePage());
+    this->doc->unlock_shared();
+    win->getXournal()->editLink(sel->getView()->toWidgetCoordinates(sel->getRect()),
+                                {sel->getLink(), pageNo == npos ? 0 : pageNo,
+                                 [this](LinkTargetPtr target) {
+                                     EditSelection* selection = win->getXournal()->getSelection();
+                                     if (selection && selection->setLink(target)) {
+                                         notifyStyleBars();
+                                     }
+                                 },
+                                 [this](const LinkTarget& target) {
+                                     LinkFollower follower(this);
+                                     target.follow(follower);
+                                 }});
 }
 
 /**
@@ -3175,6 +3198,15 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
         // The clipboard keeps shape ids and bindings: the paste must not share ids with the copied shapes, and its
         // arrows are bound to the pasted targets, or to nothing. Done once, as the batch is complete.
         xoj::shape::remapIds(pasted);
+        {
+            // An address leads to the same place from anywhere, a page only from its own notebook
+            std::shared_lock lock(*this->doc);
+            for (Element* e: pasted) {
+                if (e->getLink() && !e->getLink()->isWithin(*this->doc)) {
+                    e->setLink(nullptr);
+                }
+            }
+        }
         undoRedo->addUndoAction(std::move(pasteAddUndoAction));
 
         double x = 0;
@@ -3245,6 +3277,9 @@ void Control::setClipboardHandlerSelection(EditSelection* selection) {
     }
     if (statusLine) {
         statusLine->setSelectionActive(selection != nullptr);
+    }
+    if (this->actionDB) {
+        this->actionDB->enableAction(Action::EDIT_LINK, selection != nullptr);
     }
 }
 

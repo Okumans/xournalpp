@@ -108,6 +108,7 @@ private:
     GtkWidget* buildTextColor();
     GtkWidget* buildTextAlign();
     GtkWidget* buildOpacity();
+    GtkWidget* buildLink();
     GtkWidget* buildOrder();
 
     /// A segmented group of toggle buttons; `isOn` tells which one shows the current value (none: the values differ)

@@ -227,6 +227,15 @@ public:
     [[nodiscard]] bool applyStyleEdit(const xoj::stylebar::StyleEdit& edit,
                                       const xoj::stylebar::StyleApplyContext& ctx);
 
+    /// Makes every element a link to `target`, or none of them (nullptr), as one undo step added to the undo history
+    /// here. Returns whether something changed.
+    bool setLink(const LinkTargetPtr& target);
+    /// The link all of the elements have, or nothing if they differ
+    std::optional<LinkTargetPtr> getLink() const;
+    /// The link of the selected element at a position in page coordinates of the view. Next to an element, but still in
+    /// the frame, it is the link they all have.
+    LinkTargetPtr getLinkAt(double x, double y) const;
+
     /**
      * Whole-box formatting of all the text boxes of the selection, one undo action for all of them (or nullptr if
      * there is none, or if nothing changes). Same convention as setFont: the caller adds the undo action.

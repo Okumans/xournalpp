@@ -16,8 +16,8 @@ from scenarios_shape_style import (CLOSED, ERASER_TOOL, HIGHLIGHTER_TOOL, PEN_TO
                                    separators, undo)
 
 TEXT_GROUPS = ("font", "textStyle", "textColor", "textAlign")
-TEXT_SELECTED = ("font", "textStyle", "textColor", "textAlign", "order")
-STROKE_SELECTED = ("stroke", "fill", "width", "lineStyle", "order")
+TEXT_SELECTED = ("font", "textStyle", "textColor", "textAlign", "link", "order")
+STROKE_SELECTED = ("stroke", "fill", "width", "lineStyle", "link", "order")
 
 # Popover geometry for the StrokeToggle Fill panel (Pen / Highlighter / Stroke selection), relative to button centre.
 STROKE_FILL_SWITCH_DX = 74
