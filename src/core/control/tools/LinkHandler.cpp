@@ -6,6 +6,7 @@
 #include <gtk/gtk.h>  // for GtkWindow
 
 #include "control/Control.h"           // for Control
+#include "control/LinkFollower.h"      // for LinkFollower
 #include "control/zoom/ZoomControl.h"  // for ZoomControl
 #include "gui/LinkPopover.h"           // for LinkPopover
 #include "gui/PageView.h"              // for PageView
@@ -21,7 +22,6 @@
 #include "util/DispatchPool.h"         // for DispatchPool
 #include "util/PopupWindowWrapper.h"   // for PopupWindowWrapper
 #include "util/Rectangle.h"            // for Rectangle
-#include "util/XojMsgBox.h"            // for XojMsgBox
 #include "util/i18n.h"                 // for FS, _, _F
 #include "view/overlays/LinkHighlightView.h"
 
@@ -83,12 +83,12 @@ void LinkHandler::startEditing(const PageRef& page, const int x, const int y) {
                     auto linkOwn = std::make_unique<Link>();
                     Link* link = linkOwn.get();
                     link->setText(dlg->getText());
-                    link->setUrl(dlg->getURL());
                     link->setAlignment(dlg->getLayout());
                     link->setFont(dlg->getFont());
                     link->move(x, y);
                     Document* doc = control->getDocument();
                     doc->lock();
+                    link->setLink(linkFromAddress(dlg->getURL(), *doc));
                     const auto layer = page->getSelectedLayer();
                     layer->addElement(std::move(linkOwn));
                     doc->unlock();
@@ -100,6 +100,7 @@ void LinkHandler::startEditing(const PageRef& page, const int x, const int y) {
         dialog.show(control->getGtkWindow());
     } else {
         auto pos = linkElement->getOrigin();  // Copy before unlocking the mutex
+        const auto address = toLinkAddress(linkElement->getLink(), *this->control->getDocument());
         lock.unlock();
 
         this->highlightPopover->linkTo(linkElement);
@@ -109,7 +110,6 @@ void LinkHandler::startEditing(const PageRef& page, const int x, const int y) {
                     auto linkOwn = std::make_unique<Link>();
                     Link* link = linkOwn.get();
                     link->setText(dlg->getText());
-                    link->setUrl(dlg->getURL());
                     link->setAlignment(dlg->getLayout());
                     link->setFont(dlg->getFont());
                     link->move(pos.x, pos.y);
@@ -120,6 +120,7 @@ void LinkHandler::startEditing(const PageRef& page, const int x, const int y) {
 
                     Document* doc = control->getDocument();
                     doc->lock();
+                    link->setLink(linkFromAddress(dlg->getURL(), *doc));
                     const auto layer = page->getSelectedLayer();
                     // The new link takes the depth of the old one
                     const Element::Index elementIndex = layer->indexOf(linkElement);
@@ -144,8 +145,7 @@ void LinkHandler::startEditing(const PageRef& page, const int x, const int y) {
                     undo->addUndoAction(std::move(groupUndoAction));
                 },
                 [this]() { this->highlightPopover->linkTo(nullptr); });
-        dialog.getPopup()->preset(linkElement->getFont(), linkElement->getText(), linkElement->getUrl(),
-                                  linkElement->getAlignment());
+        dialog.getPopup()->preset(linkElement->getFont(), linkElement->getText(), address, linkElement->getAlignment());
         dialog.show(control->getGtkWindow());
     }
 }
@@ -163,7 +163,10 @@ void LinkHandler::select(const PageRef& page, const int x, const int y, const bo
             startEditing(page, x, y);
         }
     } else if (controlDown) {
-        XojMsgBox::openURL(nullptr, link->getUrl().c_str());
+        if (const auto target = link->getLink()) {
+            LinkFollower follower(this->control);
+            target->follow(follower);
+        }
     } else if (isSelected(link)) {
         this->selectPopover->hide();
         this->highlightPopover->show();

@@ -31,6 +31,7 @@
 #include "util/Color.h"
 #include "util/LanguageOverride.h"     // for overrideLanguage
 #include "util/PathUtil.h"             // for getConfigFile, replaceFile
+#include "util/ShippedFonts.h"         // for DEFAULT_FAMILY
 #include "util/StringUtils.h"          // for StringUtils
 #include "util/Util.h"                 // for PRECISION_FORMAT_...
 #include "util/i18n.h"                 // for _
@@ -129,7 +130,7 @@ fs::path decodePath(const xmlChar* value) {
 }
 }  // namespace
 
-constexpr auto const* DEFAULT_FONT = "Sans";
+constexpr auto const* DEFAULT_FONT = xoj::fonts::DEFAULT_FAMILY;
 constexpr auto DEFAULT_FONT_SIZE = 12;
 constexpr auto DEFAULT_TOOLBAR = "Keyboard";
 

@@ -1,10 +1,12 @@
 #include "Document.h"
 
-#include <codecvt>  // for codecvt_utf8_utf16
+#include <algorithm>  // for find_if
+#include <codecvt>    // for codecvt_utf8_utf16
 #include <cstddef>
 #include <ctime>  // for size_t, localtime, strf...
 #include <fstream>
 #include <iomanip>
+#include <iterator>  // for distance
 #include <locale>
 #include <memory>
 #include <sstream>
@@ -232,6 +234,21 @@ auto Document::findPdfPage(size_t pdfPage) const -> size_t {
         }
     }
     return npos;
+}
+
+auto Document::numberOf(PageId page) const -> std::optional<size_t> {
+    const auto it = std::find_if(this->pages.begin(), this->pages.end(),
+                                 [page](const PageRef& p) { return p && p->getId() == page; });
+    return it == this->pages.end() ? std::nullopt : std::optional<size_t>(std::distance(this->pages.begin(), it));
+}
+
+auto Document::pageAt(size_t number) const -> std::optional<PageId> {
+    return number < this->pages.size() ? std::optional<PageId>(this->pages[number]->getId()) : std::nullopt;
+}
+
+auto Document::numberOfPdfPage(size_t pdfPage) const -> std::optional<size_t> {
+    const size_t page = findPdfPage(pdfPage);
+    return page == npos ? std::nullopt : std::optional<size_t>(page);
 }
 
 void Document::buildTreeContentsModel(std::vector<TocEntry>& entries, XojPdfBookmarkIterator* iter) {

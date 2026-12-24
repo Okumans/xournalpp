@@ -20,7 +20,9 @@
 #include "control/Tool.h"         // for Tool
 #include "control/ToolEnums.h"    // for ToolSize, EraserType
 #include "model/Font.h"           // for XojFont
+#include "model/HighlightPresets.h"  // for defaultTextColor
 #include "model/LineStyle.h"      // for LineStyle
+#include "model/LinkTarget.h"     // for LinkTargetPtr
 #include "model/ShapeTypes.h"     // for ShapeKind, ShapeStyle, ShapeCorners, PathMode, ArrowHead
 #include "model/TextAlignment.h"  // for TextAlignment
 #include "util/Color.h"           // for Color
@@ -79,6 +81,7 @@ enum class StyleGroup {
     TextColor,
     TextAlign,
     Opacity,
+    Link,
     Order
 };
 
@@ -149,6 +152,8 @@ struct StyleEdit {
     std::optional<bool> subscript;
     /// Text and shape labels: colour of the whole text, independent of the stroke colour; its alpha is forced to 255
     std::optional<Color> textColor;
+    /// Text: the background colour, with its alpha. Engaged but empty removes it
+    std::optional<std::optional<Color>> textHighlight;
     /// Text and closed shape labels (a linear shape's label is always centred)
     std::optional<TextAlignment::Value> textAlignment;
     std::optional<bool> textJustify;
@@ -173,7 +178,8 @@ void applyLabelEdit(ShapeKind kind, Text& label, const StyleEdit& edit);
 StyleEdit allowedSelectionEdit(StyleEdit edit, bool labelEditorOpen);
 
 /// Applies the text fields of the edit (fontFamily, font, fontSize, fontSizeDelta, bold, italic, underline,
-/// strikethrough, superscript, subscript, textColor, textAlignment, textJustify) to a whole text box: its base font and
+/// strikethrough, superscript, subscript, textColor, textHighlight, textAlignment, textJustify) to
+/// a whole text box: its base font and
 /// every style run. Fields that are not text fields are ignored.
 void applyTextEdit(Text& text, const StyleEdit& edit);
 
@@ -215,10 +221,13 @@ struct StyleBarState {
     bool showFontFamily = false;
     bool showTextStyle = false;
     bool showTextColor = false;
+    /// The highlight button next to the text colour
+    bool showTextHighlight = false;
     /// The L/C/R buttons
     bool showTextAlign = false;
     /// The justify toggle next to the alignment
     bool showTextJustify = false;
+    bool canLink = false;
     bool canOrder = false;
     /// Shape kinds
     bool allClosed = false;
@@ -260,8 +269,14 @@ struct StyleBarState {
     Mixed<bool> textSuperscript;
     Mixed<bool> textSubscript;
     Mixed<Color> textColor;
+    /// Outer nullopt = the highlights differ; inner nullopt = no highlight
+    Mixed<std::optional<Color>> textHighlight;
+    /// The highlight used last: what one click applies
+    Color lastTextHighlight = xoj::highlight::defaultTextColor();
     Mixed<TextAlignment::Value> textAlignment;
     Mixed<bool> textJustify;
+    /// The link of the elements: nullptr if none of them has one
+    Mixed<LinkTargetPtr> link;
 
     // ---- Selection description
     size_t count = 0;

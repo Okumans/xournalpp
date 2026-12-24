@@ -118,6 +118,13 @@
     </item>
    </section>
    <section>
+    <item>
+     <attribute name="label" translatable="yes">Link…</attribute>
+     <attribute name="action">win.edit-link</attribute>
+     <!-- The accelerator is defined in control/actions/ActionProperties.h -->
+    </item>
+   </section>
+   <section>
      <submenu>
        <attribute name="label" translatable="yes">Arrange Selection</attribute>
        <section>
@@ -936,6 +943,10 @@
         <item>
           <attribute name="label" translatable="yes">Subscript</attribute>
           <attribute name="action">win.text-subscript</attribute>
+        </item>
+        <item>
+          <attribute name="label" translatable="yes">Highlight</attribute>
+          <attribute name="action">win.text-highlight</attribute>
         </item>
       </section>
       <section>

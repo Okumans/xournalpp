@@ -26,6 +26,8 @@ XojExportHandler::~XojExportHandler() = default;
 
 bool XojExportHandler::allowZipContainer() const { return false; }
 
+bool XojExportHandler::allowElementLinks() const { return false; }
+
 void XojExportHandler::visitImage(XmlImageNode* image, const Image* i) {
     auto surface = i->getStaticImage();
     image->setImage(surface.get());

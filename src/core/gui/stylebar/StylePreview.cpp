@@ -3,6 +3,7 @@
 #include <algorithm>  // for min
 #include <cmath>      // for M_PI, M_SQRT1_2
 #include <cstddef>    // for size_t
+#include <cstdint>    // for uint32_t
 #include <vector>     // for vector
 
 #include "model/ShapeGeometry.h"  // for closedOutline, linearOutline, OutlinePath, Frame
@@ -138,6 +139,49 @@ GtkWidget* newHollowDot(int size) {
         cairo_stroke(cr);
     };
     return newArea(size, size, draw, nullptr);
+}
+
+GtkWidget* newHighlight(Color color) {
+    auto draw = +[](GtkDrawingArea* a, cairo_t* cr, int width, int height, gpointer data) {
+        const Color color(static_cast<uint32_t>(GPOINTER_TO_UINT(data)));
+        // The chip, with the thin edge of the swatches (ColorIcon), so a pale colour is visible on a light bar
+        constexpr double EDGE = 1;
+        constexpr double RADIUS = 4;
+        const double w = width - EDGE;
+        const double h = height - EDGE;
+        cairo_translate(cr, EDGE / 2, EDGE / 2);
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, w - RADIUS, RADIUS, RADIUS, -M_PI_2, 0);
+        cairo_arc(cr, w - RADIUS, h - RADIUS, RADIUS, 0, M_PI_2);
+        cairo_arc(cr, RADIUS, h - RADIUS, RADIUS, M_PI_2, M_PI);
+        cairo_arc(cr, RADIUS, RADIUS, RADIUS, M_PI, 3 * M_PI_2);
+        cairo_close_path(cr);
+        Util::cairo_set_source_rgbi(cr, color);
+        cairo_fill_preserve(cr);
+        const GdkRGBA fg = foreground(GTK_WIDGET(a));
+        cairo_set_source_rgba(cr, fg.red, fg.green, fg.blue, 0.25);
+        cairo_set_line_width(cr, EDGE);
+        cairo_stroke(cr);
+
+        // The letter contrasts with the chip, not with the bar
+        const bool lightChip = Util::as_grayscale_color(color) > 0.5F;
+        Util::cairo_set_source_rgbi(cr, lightChip ? Colors::black : Colors::white, 0.85);
+        cairo_set_line_width(cr, 1.6);
+        cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+        const double x = w / 2;
+        const double top = h * 0.24;
+        const double base = h * 0.76;
+        const double half = h * 0.23;
+        constexpr double BAR = 0.64;  // of the way down
+        cairo_move_to(cr, x - half, base);
+        cairo_line_to(cr, x, top);
+        cairo_line_to(cr, x + half, base);
+        cairo_move_to(cr, x - half * BAR, top + (base - top) * BAR);
+        cairo_line_to(cr, x + half * BAR, top + (base - top) * BAR);
+        cairo_stroke(cr);
+    };
+    return newArea(20, 18, draw, GUINT_TO_POINTER(static_cast<uint32_t>(color)));
 }
 
 }  // namespace xoj::stylebar::preview

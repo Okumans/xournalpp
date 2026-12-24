@@ -49,6 +49,7 @@ private:
     bool isUrlValid(const std::string& url);
     URLPrefix identifyAndShortenURL(std::string& url);
     void updateStyleSummary();
+    void showFont(const XojFont& font);
 
 private:
     xoj::util::GtkWindowUPtr linkDialog;

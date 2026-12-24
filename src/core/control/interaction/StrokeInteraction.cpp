@@ -1,0 +1,28 @@
+#include "StrokeInteraction.h"
+
+#include <algorithm>  // for max
+#include <utility>    // for move
+
+#include "model/Point.h"    // for Point
+#include "model/Stroke.h"   // for Stroke
+#include "view/LinkLook.h"  // for OutlineLook
+
+namespace xoj::interaction {
+
+std::unique_ptr<xoj::view::LinkLook> StrokeInteraction::linkLook(const Element& e) const {
+    const auto& stroke = static_cast<const Stroke&>(e);
+    const auto& points = stroke.getPointVector();
+    if (points.empty()) {
+        return nullptr;
+    }
+    xoj::view::OutlineLook::Path path;
+    path.points.reserve(points.size());
+    double width = stroke.hasPressure() ? 0.0 : stroke.getWidth();
+    for (const auto& p: points) {
+        path.points.emplace_back(p.x, p.y);
+        width = std::max(width, p.z);  // The width of the segment with a pressure, Point::NO_PRESSURE (< 0) without
+    }
+    return std::make_unique<xoj::view::OutlineLook>(std::vector{std::move(path)}, width);
+}
+
+}  // namespace xoj::interaction

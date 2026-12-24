@@ -33,16 +33,17 @@
 #include "util/raii/CairoWrappers.h"
 
 #include "LinkDestination.h"  // for TocEntry
+#include "LinkTarget.h"       // for PageNumbers, PageId
 #include "PageRef.h"          // for PageRef
 #include "filesystem.h"       // for path
 
 class DocumentHandler;
 class XojPdfBookmarkIterator;
 
-class Document {
+class Document: public PageNumbers {
 public:
     Document(DocumentHandler* handler);
-    virtual ~Document();
+    ~Document() override;
 
 public:
     enum DocumentType { XOPP, XOJ, PDF };
@@ -92,6 +93,11 @@ public:
     /// The first page which shows this PDF page, or npos. The pages are asked each time: their backgrounds change
     /// without the document being told
     size_t findPdfPage(size_t pdfPage) const;
+
+    // PageNumbers: the caller holds the document lock
+    std::optional<size_t> numberOf(PageId page) const override;
+    std::optional<PageId> pageAt(size_t number) const override;
+    std::optional<size_t> numberOfPdfPage(size_t pdfPage) const override;
 
     Document& operator=(const Document& doc);
 

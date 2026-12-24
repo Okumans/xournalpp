@@ -232,6 +232,14 @@ struct ActionProperties<Action::DELETE> {
     }
 };
 
+/** Only enabled when there is a selection: see Control::setClipboardHandlerSelection() */
+template <>
+struct ActionProperties<Action::EDIT_LINK> {
+    static bool initiallyEnabled(Control*) { return false; }
+    static constexpr const char* accelerators[] = {"<Ctrl><Shift>k", nullptr};
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->editSelectionLink(); }
+};
+
 template <>
 struct ActionProperties<Action::ARRANGE_SELECTION_ORDER> {
     using parameter_type = EditSelection::OrderChange;
@@ -982,6 +990,19 @@ struct ActionProperties<Action::TEXT_SUPERSCRIPT>: TextAttributeActionProperties
 
 template <>
 struct ActionProperties<Action::TEXT_SUBSCRIPT>: TextAttributeActionProperties<Text::SUBSCRIPT> {};
+
+/// Only while a text is edited: enabled and disabled by the editor
+template <>
+struct ActionProperties<Action::TEXT_HIGHLIGHT> {
+    using state_type = bool;
+    static constexpr state_type initialState(Control*) { return false; }
+    static constexpr bool initiallyEnabled(Control*) { return false; }
+    static void callback(GSimpleAction*, GVariant* p, Control* ctrl) {
+        if (auto* editor = ctrl->getTextEditor(); editor) {
+            editor->setHighlighted(g_variant_get_boolean(p));
+        }
+    }
+};
 
 template <>
 struct ActionProperties<Action::AUDIO_RECORD> {

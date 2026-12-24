@@ -352,6 +352,9 @@ public:
 
     void reorderSelection(EditSelection::OrderChange change);
 
+    /// Opens the editor for the link of the selected elements
+    void editSelectionLink();
+
     void setToolSize(ToolSize size);
 
     /**

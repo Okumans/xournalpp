@@ -22,6 +22,7 @@
 
 #include "BackgroundImage.h"  // for BackgroundImage
 #include "Layer.h"            // for Layer, Layer::Index
+#include "LinkTarget.h"       // for PageId
 #include "PageHandler.h"      // for PageHandler
 #include "PageType.h"         // for PageType
 #include "ShapeTypes.h"       // for ShapeId
@@ -35,6 +36,9 @@ public:
     ~XojPage() override;
     XojPage(const XojPage& page);
     void operator=(const XojPage& p) = delete;
+
+    /// Names this page for the links that lead to it. A copy of a page is another page.
+    PageId getId() const;
 
     // Do not modify layers directly, use LayerController
     // So notification can be sent on change
@@ -103,6 +107,8 @@ public:
     XojPage* clone();
 
 private:
+    PageId id = newPageId();
+
     /**
      * The Background image if any
      */

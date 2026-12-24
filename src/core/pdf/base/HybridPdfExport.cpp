@@ -59,11 +59,20 @@ auto HybridPdfExport::createPdf(fs::path const& file, const PageRangeVector& ran
         return false;
     }
 
+    // The pages drawn by cairo end up in another PDF, which takes only what is drawn: the links are written there
+    exportedPages.reset();
+    xoj::pdf::ExportedPages outputPages;
     size_t count = 0;
-    for (const auto& e: range) {
-        xoj_assert(e.last >= e.first);  // Ok, when the PageRangeVector was the result of parsing
-        if (e.first < pageCount) {
-            count += std::min(e.last, pageCount - 1) - e.first + 1;
+    {
+        std::shared_lock lock(*doc);
+        for (const auto& e: range) {
+            xoj_assert(e.last >= e.first);  // Ok, when the PageRangeVector was the result of parsing
+            for (size_t i = e.first; i <= std::min(e.last, pageCount - 1); i++) {
+                if (const ConstPageRef page = doc->getPage(i)) {
+                    outputPages.add(*page);
+                }
+                count++;
+            }
         }
     }
 
@@ -80,22 +89,24 @@ auto HybridPdfExport::createPdf(fs::path const& file, const PageRangeVector& ran
         }
         auto max = std::min(e.last, pageCount - 1);  // Should be e.last for parsed PageRangeVector
         for (size_t i = e.first; i <= max; i++) {
-            size_t pdfPage = npos;
-            bool hasOverlay = false;
+            OutputPageInfo info{};
             {  // exportPage() takes the lock itself
                 std::shared_lock lock(*doc);
                 ConstPageRef p = doc->getPage(i);
                 if (!p) {
                     continue;
                 }
-                pdfPage = p->getPdfPageNr();
-                hasOverlay = p->isAnnotated() || pdfPage == npos;
+                // Pages with only a PDF background and no annotations will be copied directly
+                if (p->isAnnotated() || p->getPdfPageNr() == npos) {
+                    info = {true, p->getPdfPageNr(), p->getHeight(), linksOf(*p, layerRange.get(), outputPages)};
+                } else {
+                    info = {false, p->getPdfPageNr()};
+                }
             }
-            // Pages with only a PDF background and no annotations will be copied directly
-            if (hasOverlay) {
+            if (info.hasOverlay) {
                 exportPage(i, false /* omit background if PDF */);
             }
-            overlayToBackgroundIndex.push_back({hasOverlay, pdfPage});
+            overlayToBackgroundIndex.push_back(std::move(info));
 
             if (this->progressListener) {
                 this->progressListener->setCurrentState(++progress);
@@ -123,13 +134,14 @@ auto HybridPdfExport::createPdf(fs::path const& file, bool progressiveMode) -> b
 auto HybridPdfExport::countOccurrences(size_t backgroundPageCount, const std::vector<OutputPageInfo>& outputPageInfos)
         -> std::vector<Occurrences> {
     std::vector<Occurrences> occurrences(backgroundPageCount);
-    for (auto [hasOverlay, n]: outputPageInfos) {
+    for (const auto& info: outputPageInfos) {
+        const size_t n = info.pdfBackgroundPageNumber;
         if (n != npos) {
             if (n >= backgroundPageCount) {
                 throw std::out_of_range(_("PDF page number is out of range"));
             }
             occurrences[n].number++;
-            occurrences[n].hasOverlay = occurrences[n].hasOverlay | hasOverlay;
+            occurrences[n].hasOverlay = occurrences[n].hasOverlay | info.hasOverlay;
         }
     }
     return occurrences;

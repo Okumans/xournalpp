@@ -43,6 +43,7 @@ public:
     virtual void writeOut(OutputStream* out) { writeOut(out, nullptr); }
 
     void addChild(XmlNode* node);
+    const std::vector<std::unique_ptr<XmlNode>>& getChildren() const { return children; }
 
 protected:
     void putAttrib(XMLAttribute* a);

@@ -128,7 +128,6 @@
                         <child type="suffix">
                           <object class="GtkFontDialogButton" id="btnFontChooser">
                             <property name="valign">center</property>
-                            <property name="font-desc">Sans 12</property>
                             <property name="dialog">
                               <object class="GtkFontDialog" />
                             </property>

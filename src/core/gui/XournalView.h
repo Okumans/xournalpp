@@ -28,6 +28,7 @@
 
 #include "control/settings/SettingsListeners.h"  // for SettingsGroup, SettingsSubscription
 #include "control/zoom/ZoomListener.h"           // for ZoomListener
+#include "gui/LinkEditor.h"                      // for LinkEditor
 #include "gui/PageBufferBudget.h"                // for PageBufferFate
 #include "gui/inputdevices/InputEvents.h"        // for KeyEvent
 #include "gui/widgets/ColorPickLoupe.h"          // for ColorPickLoupe
@@ -220,6 +221,10 @@ public:
 
     void onSettingsChanged();
 
+    /// Opens the editor for a link
+    /// @param pointingTo what is linked, in widget coordinates
+    void editLink(const xoj::util::Rectangle<double>& pointingTo, xoj::LinkEditor::Request request);
+
     /// Redraw the overlays and the page frames (the canvas colors changed, see CanvasColors.h)
     void repaintCanvasOverlays();
     bool isSpacePanHeld() const { return spacePanHeld; }
@@ -276,6 +281,7 @@ private:
     std::unique_ptr<ColorPickLoupe> pickLoupe;
     ScrollSpace appliedScrollSpace{};  ///< What the pages are laid out with
     SettingsSubscription settingsSubscription;
+    std::unique_ptr<xoj::LinkEditor> linkEditor;
 
     std::vector<std::unique_ptr<XojPageView>> viewPages;
 

@@ -106,6 +106,7 @@ void LoadHandler::addPage(double width, double height) {
     xoj_assert(!this->page);
 
     this->page = std::make_shared<XojPage>(width, height, /*suppressLayerCreation*/ true);
+    this->page->id = *this->pagesInFile.pageAt(this->pages.size());
     this->pages.emplace_back(this->page);
 }
 
@@ -294,6 +295,30 @@ void LoadHandler::finalizeLayer() {
     this->page->addLayer(this->layer.release());
 }
 
+auto LoadHandler::PagesInFile::numberOf(PageId page) const -> std::optional<size_t> {
+    const auto it = std::ranges::find(this->ids, page, &decltype(this->ids)::value_type::second);
+    return it == this->ids.end() ? std::nullopt : std::optional<size_t>(it->first);
+}
+
+auto LoadHandler::PagesInFile::pageAt(size_t number) const -> std::optional<PageId> {
+    const auto [it, isNew] = this->ids.try_emplace(number, 0);
+    if (isNew) {
+        it->second = newPageId();
+    }
+    return it->second;
+}
+
+auto LoadHandler::PagesInFile::numberOfPdfPage(size_t) const -> std::optional<size_t> { return std::nullopt; }
+
+void LoadHandler::setElementLink(std::string address) {
+    this->elementLink = linkFromAddress(address, this->pagesInFile);
+}
+
+void LoadHandler::addToLayer(ElementPtr element) {
+    element->setLink(this->elementLink);
+    this->layer->addElement(std::move(element));
+}
+
 void LoadHandler::addStroke(StrokeTool tool, Color color, double width, int fill, StrokeCapStyle capStyle,
                             const LineStyle& lineStyle, fs::path filename, size_t timestamp) {
     xoj_assert(!this->stroke);
@@ -339,7 +364,7 @@ void LoadHandler::finalizeStroke() {
             return;
         }
 
-        this->layer->addElement(std::move(this->stroke));
+        addToLayer(std::move(this->stroke));
     }
 }
 
@@ -439,7 +464,7 @@ void LoadHandler::finalizeShape() {
             this->shape->setLabel(std::move(label));
         }
     }
-    this->layer->addElement(std::move(this->shape));
+    addToLayer(std::move(this->shape));
 }
 
 void LoadHandler::addText(std::string font, double size, xoj::util::Matrix matrix, Color color,
@@ -477,7 +502,7 @@ void LoadHandler::setTextContents(std::string contents) {
 void LoadHandler::finalizeText() {
     xoj_assert(this->text);
 
-    this->layer->addElement(std::move(this->text));
+    addToLayer(std::move(this->text));
 }
 
 void LoadHandler::addImageLegacy(double left, double top, double right, double bottom,
@@ -555,7 +580,7 @@ void LoadHandler::finalizeImage() {
         currentElementNaturalSizeLegacy = std::nullopt;
     }
 
-    this->layer->addElement(std::move(this->image));
+    addToLayer(std::move(this->image));
 }
 
 void LoadHandler::addTexImageLegacy(double left, double top, double right, double bottom, std::string text,
@@ -615,16 +640,13 @@ void LoadHandler::finalizeTexImage() {
         currentElementNaturalSizeLegacy = std::nullopt;
     }
 
-    this->layer->addElement(std::move(this->teximage));
+    addToLayer(std::move(this->teximage));
 }
 
-void LoadHandler::addLink(TextAlignment align, std::string font, double size, xoj::util::Matrix matrix, Color color,
-                          std::string url) {
+void LoadHandler::addLink(TextAlignment align, std::string font, double size, xoj::util::Matrix matrix, Color color) {
     this->link = std::make_unique<Link>();
 
     this->link->setAlignment(align);
-
-    this->link->setUrl(std::string(url.c_str()));
 
     this->link->setTransformation(matrix);
 
@@ -643,7 +665,7 @@ void LoadHandler::setLinkContent(std::string contents) {
 void LoadHandler::finalizeLink() {
     xoj_assert(this->link);
 
-    this->layer->addElement(std::move(this->link));
+    addToLayer(std::move(this->link));
 }
 
 
@@ -861,7 +883,7 @@ void LoadHandler::fixNullPressureValues(std::vector<Point> pts) {
                 auto newStroke = std::make_unique<Stroke>();
                 newStroke->applyStyleFrom(this->stroke.get());
                 newStroke->setPointVector(std::move(points));
-                this->layer->addElement(std::exchange(this->stroke, std::move(newStroke)));
+                addToLayer(std::exchange(this->stroke, std::move(newStroke)));
             });
 }
 

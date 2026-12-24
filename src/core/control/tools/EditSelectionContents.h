@@ -23,6 +23,7 @@
 #include "model/Element.h"                   // for Element::Index, Element
 #include "model/ElementContainer.h"          // for ElementContainer
 #include "model/ElementInsertionPosition.h"  // for InsertionOrder
+#include "model/LinkTarget.h"                // for LinkTargetPtr
 #include "model/PageRef.h"                   // for PageRef
 #include "model/Text.h"                      // for Text::InlineAttribute
 #include "model/TextAlignment.h"             // for TextAlignment
@@ -102,6 +103,9 @@ public:
      * handled here, see EditSelection::rearrangeInsertionOrder. The frame of the selection is NOT resized.
      */
     UndoActionPtr applyStyleEdit(const xoj::stylebar::StyleEdit& edit, const xoj::stylebar::StyleApplyContext& ctx);
+
+    /// Makes every element a link to `target`, or none of them (nullptr). Returns nullptr if nothing changed.
+    UndoActionPtr setLink(const LinkTargetPtr& target);
 
     /**
      * Whole-box formatting of the text boxes of the selection (the other elements are untouched): one undo action for

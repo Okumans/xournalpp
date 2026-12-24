@@ -68,6 +68,7 @@
 #include "util/GVariantTemplate.h"    // for makeGVariant
 #include "util/PathUtil.h"            // for clea...
 #include "util/PopupWindowWrapper.h"  // for PopupWindowWrapper
+#include "util/ShippedFonts.h"        // for fontMap
 #include "util/StringUtils.h"
 #include "util/XojMsgBox.h"
 #include "util/i18n.h"              // for _
@@ -1506,7 +1507,11 @@ static void readLink(lua_State* L, ElementBatch& batch) {
     if (!lua_isstring(L, -8)) {
         luaL_error(L, "Missing url!/'url' must be a string");
     }
-    link->setUrl(lua_tostring(L, -8));
+    {
+        const std::string address = lua_tostring(L, -8);
+        std::shared_lock lock(*batch.control->getDocument());
+        link->setLink(linkFromAddress(address, *batch.control->getDocument()));
+    }
 
     const lua_Integer alignment = luaL_optinteger(L, -7, TextAlignment::LEFT);
     if (alignment < TextAlignment::LEFT || alignment > TextAlignment::RIGHT) {
@@ -1682,7 +1687,7 @@ static int applib_getLinks(lua_State* L) {
         lua_pushstring(L, l->getText().c_str());
         lua_setfield(L, -2, "text");  // add text to link element
 
-        lua_pushstring(L, l->getUrl().c_str());
+        lua_pushstring(L, toLinkAddress(l->getLink(), *control->getDocument()).c_str());
         lua_setfield(L, -2, "url");  // add url to link element
 
         lua_pushinteger(L, l->getAlignment());
@@ -3634,7 +3639,7 @@ static bool isFontFamilyAvailable(const std::string& fontName) {
         return false;
     }
 
-    PangoFontMap* fontMap = pango_cairo_font_map_get_default();
+    PangoFontMap* fontMap = xoj::fonts::fontMap();
     if (!fontMap) {
         return false;
     }
@@ -3671,7 +3676,7 @@ static bool isFontDescriptionValid(const std::string& fontDescription) {
         return false;
     }
 
-    PangoFontMap* fontMap = pango_cairo_font_map_get_default();
+    PangoFontMap* fontMap = xoj::fonts::fontMap();
     if (!fontMap) {
         return false;
     }
@@ -3734,7 +3739,7 @@ static int applib_getFonts(lua_State* L) {
     std::string currentFontName = settings->getFont().getName();
 
     // Get the default Pango font map
-    PangoFontMap* fontMap = pango_cairo_font_map_get_default();
+    PangoFontMap* fontMap = xoj::fonts::fontMap();
     if (!fontMap) {
         return luaL_error(L, "Failed to get font map");
     }

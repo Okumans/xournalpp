@@ -264,7 +264,7 @@ TEST_F(PhaseC2AsyncLifetimeTest, LinkPopoverEscapesSpecialMarkupAndHandlesNullPa
 
     Link link;
     const std::string trickyUrl = "https://example.com/search?q=1&tag=<foo>&bar=\"baz\"";
-    link.setUrl(trickyUrl);
+    link.setLink(std::make_shared<UrlTarget>(trickyUrl));
     link.setText("Click here");
     popover.linkTo(&link);
 

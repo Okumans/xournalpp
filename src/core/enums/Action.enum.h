@@ -54,6 +54,7 @@ enum class Action : size_t {
     SEARCH,
     SELECT_ALL,
     DELETE,
+    EDIT_LINK,
     MOVE_SELECTION_LAYER_UP,
     MOVE_SELECTION_LAYER_DOWN,
     ROTATION_SNAPPING,
@@ -152,6 +153,7 @@ enum class Action : size_t {
     TEXT_STRIKETHROUGH,
     TEXT_SUPERSCRIPT,
     TEXT_SUBSCRIPT,
+    TEXT_HIGHLIGHT,
 
     // Plugin Menu
     PLUGIN_MANAGER,

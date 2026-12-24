@@ -128,6 +128,9 @@ void applyTextEdit(Text& text, const StyleEdit& edit) {
         text.setColor(c);
         text.setColorRange(0, end, c);
     }
+    if (edit.textHighlight) {
+        text.setHighlightRange(0, end, *edit.textHighlight);
+    }
     if (edit.textAlignment) {
         text.setAlignment(*edit.textAlignment);
     }
@@ -217,6 +220,9 @@ std::vector<StyleGroup> visibleGroups(const StyleBarState& s) {
     }
     if (s.showOpacity) {
         groups.push_back(StyleGroup::Opacity);
+    }
+    if (s.canLink) {
+        groups.push_back(StyleGroup::Link);
     }
     if (s.canOrder) {
         groups.push_back(StyleGroup::Order);

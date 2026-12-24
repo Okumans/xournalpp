@@ -34,6 +34,7 @@
 #include "model/Image.h"
 #include "model/Layer.h"
 #include "model/LineStyle.h"
+#include "model/LinkTarget.h"
 #include "model/PageRef.h"
 #include "model/Point.h"
 #include "model/Shape.h"
@@ -139,11 +140,11 @@ public:
 }  // namespace
 
 TEST(StyleBarModelTest, GroupCountAndOrder) {
-    EXPECT_EQ(STYLE_GROUP_COUNT, 15U);
+    EXPECT_EQ(STYLE_GROUP_COUNT, 16U);
     EXPECT_LE(STYLE_GROUP_COUNT, 32U);
     EXPECT_EQ(static_cast<size_t>(StyleGroup::Stroke), 0U);
     EXPECT_EQ(static_cast<size_t>(StyleGroup::DrawingMode), 5U);
-    EXPECT_EQ(static_cast<size_t>(StyleGroup::Order), 14U);
+    EXPECT_EQ(static_cast<size_t>(StyleGroup::Order), 15U);
 }
 
 TEST(StyleBarModelTest, VisibleGroupsHiddenAndFittingCount) {
@@ -202,10 +203,10 @@ TEST(StyleBarModelTest, SelectionStateShapesStrokesTextAndMixed) {
     lbl->setAlignment(TextAlignment::CENTER);
     rect->setLabel(std::move(lbl));
     auto shState = makeSelectionState({rect.get()}, tables, false, 7);
-    EXPECT_EQ(shState.groups,
-              (std::vector<StyleGroup>{StyleGroup::Stroke, StyleGroup::Fill, StyleGroup::Width, StyleGroup::LineStyle,
-                                       StyleGroup::Corners, StyleGroup::Font, StyleGroup::TextColor,
-                                       StyleGroup::TextAlign, StyleGroup::Opacity, StyleGroup::Order}));
+    EXPECT_EQ(shState.groups, (std::vector<StyleGroup>{StyleGroup::Stroke, StyleGroup::Fill, StyleGroup::Width,
+                                                       StyleGroup::LineStyle, StyleGroup::Corners, StyleGroup::Font,
+                                                       StyleGroup::TextColor, StyleGroup::TextAlign,
+                                                       StyleGroup::Opacity, StyleGroup::Link, StyleGroup::Order}));
     EXPECT_EQ(shState.fillMode, FillMode::ShapeColor);
     EXPECT_FALSE(shState.showFontFamily);
     EXPECT_FALSE(shState.showTextStyle);
@@ -225,7 +226,7 @@ TEST(StyleBarModelTest, SelectionStateShapesStrokesTextAndMixed) {
     penStroke->setFill(120);
     auto penState = makeSelectionState({penStroke.get()}, tables, false, 8);
     EXPECT_EQ(penState.groups, (std::vector<StyleGroup>{StyleGroup::Stroke, StyleGroup::Fill, StyleGroup::Width,
-                                                        StyleGroup::LineStyle, StyleGroup::Order}));
+                                                        StyleGroup::LineStyle, StyleGroup::Link, StyleGroup::Order}));
     EXPECT_EQ(penState.fillMode, FillMode::StrokeToggle);
     EXPECT_EQ(penState.strokeFilled, true);
     EXPECT_EQ(penState.strokeFillAlpha, uint8_t{120});
@@ -237,8 +238,8 @@ TEST(StyleBarModelTest, SelectionStateShapesStrokesTextAndMixed) {
     hlStroke->setWidth(8.5);
     hlStroke->setColor(Color(0x80ffff00U));
     auto hlState = makeSelectionState({hlStroke.get()}, tables, false, 9);
-    EXPECT_EQ(hlState.groups,
-              (std::vector<StyleGroup>{StyleGroup::Stroke, StyleGroup::Fill, StyleGroup::Width, StyleGroup::Order}));
+    EXPECT_EQ(hlState.groups, (std::vector<StyleGroup>{StyleGroup::Stroke, StyleGroup::Fill, StyleGroup::Width,
+                                                       StyleGroup::Link, StyleGroup::Order}));
     EXPECT_EQ(hlState.strokeFilled, false);
     EXPECT_EQ(hlState.toolSize, TOOL_SIZE_MEDIUM);
 
@@ -251,7 +252,7 @@ TEST(StyleBarModelTest, SelectionStateShapesStrokesTextAndMixed) {
     text->setJustify(true);
     auto txtState = makeSelectionState({text.get()}, tables, false, 10);
     EXPECT_EQ(txtState.groups, (std::vector<StyleGroup>{StyleGroup::Font, StyleGroup::TextStyle, StyleGroup::TextColor,
-                                                        StyleGroup::TextAlign, StyleGroup::Order}));
+                                                        StyleGroup::TextAlign, StyleGroup::Link, StyleGroup::Order}));
     EXPECT_TRUE(txtState.showFontFamily);
     EXPECT_TRUE(txtState.showTextStyle);
     EXPECT_TRUE(txtState.showTextJustify);
@@ -263,20 +264,41 @@ TEST(StyleBarModelTest, SelectionStateShapesStrokesTextAndMixed) {
     // Mixed: shape + pen stroke => Stroke, Width, LineStyle, Order
     auto mixedSP = makeSelectionState({rect.get(), penStroke.get()}, tables, false, 11);
     EXPECT_EQ(mixedSP.groups, (std::vector<StyleGroup>{StyleGroup::Stroke, StyleGroup::Width, StyleGroup::LineStyle,
-                                                       StyleGroup::Order}));
+                                                       StyleGroup::Link, StyleGroup::Order}));
 
     // Mixed: shape + highlighter => Stroke, Width, Order (no LineStyle)
     auto mixedSH = makeSelectionState({rect.get(), hlStroke.get()}, tables, false, 12);
-    EXPECT_EQ(mixedSH.groups, (std::vector<StyleGroup>{StyleGroup::Stroke, StyleGroup::Width, StyleGroup::Order}));
+    EXPECT_EQ(mixedSH.groups,
+              (std::vector<StyleGroup>{StyleGroup::Stroke, StyleGroup::Width, StyleGroup::Link, StyleGroup::Order}));
 
     // Mixed: shape + text => Stroke, Order
     auto mixedST = makeSelectionState({rect.get(), text.get()}, tables, false, 13);
-    EXPECT_EQ(mixedST.groups, (std::vector<StyleGroup>{StyleGroup::Stroke, StyleGroup::Order}));
+    EXPECT_EQ(mixedST.groups, (std::vector<StyleGroup>{StyleGroup::Stroke, StyleGroup::Link, StyleGroup::Order}));
 
     // Mixed: image + stroke => Order only
     auto img = std::make_unique<Image>();
     auto mixedIS = makeSelectionState({img.get(), penStroke.get()}, tables, false, 14);
-    EXPECT_EQ(mixedIS.groups, (std::vector<StyleGroup>{StyleGroup::Order}));
+    EXPECT_EQ(mixedIS.groups, (std::vector<StyleGroup>{StyleGroup::Link, StyleGroup::Order}));
+}
+
+TEST(StyleBarModelTest, SelectionStateLink) {
+    SelectionWidthTables tables;
+    Stroke a;
+    Stroke b;
+    const auto linkOf = [&]() { return makeSelectionState({&a, &b}, tables, false, 1).link; };
+
+    ASSERT_TRUE(linkOf().has_value());
+    EXPECT_EQ(*linkOf(), nullptr) << "nothing is linked";
+
+    a.setLink(std::make_shared<UrlTarget>("https://example.org"));
+    EXPECT_FALSE(linkOf().has_value()) << "only one of them is linked";
+
+    b.setLink(std::make_shared<UrlTarget>("https://example.org"));
+    ASSERT_TRUE(linkOf().has_value()) << "two links to the same place";
+    EXPECT_TRUE(sameTarget(*linkOf(), a.getLink()));
+
+    b.setLink(std::make_shared<UrlTarget>("https://example.com"));
+    EXPECT_FALSE(linkOf().has_value());
 }
 
 TEST_F(StyleBarTest, ToolStyleProviderContextsAndHiddenTools) {
@@ -499,6 +521,60 @@ TEST_F(StyleBarTest, SelectionTextFormattingSingleUndoAndMutualExclusion) {
     EXPECT_DOUBLE_EQ(pb->getFontSize(), 18.0);
 }
 
+TEST_F(StyleBarTest, HighlightOfSelectedTexts) {
+    const Color yellow(0x80ffe066U);
+    auto a = makeText("alpha");
+    auto b = makeText("beta", XojFont("Serif", 18));
+    b->setBold(1, 3, true);
+    b->setHighlightRange(0, 2, yellow);
+    Text* pa = a.get();
+    Text* pb = b.get();
+
+    // No highlight, mixed inside one text, mixed between two, and all the same
+    const auto none = makeSelectionState({pa}, {}, false, 1).textHighlight;
+    ASSERT_TRUE(none);
+    EXPECT_FALSE(*none);
+    EXPECT_FALSE(makeSelectionState({pb}, {}, false, 1).textHighlight);
+    EXPECT_FALSE(makeSelectionState({pa, pb}, {}, false, 1).textHighlight);
+    EXPECT_TRUE(makeSelectionState({pa, pb}, {}, false, 1).showTextHighlight);
+
+    std::vector<std::unique_ptr<Element>> elements;
+    elements.push_back(std::move(a));
+    elements.push_back(std::move(b));
+    auto contents = select(std::move(elements));
+    StyleEdit edit;
+    edit.textHighlight = std::optional(yellow);
+    auto undo = contents->applyStyleEdit(edit, {});
+    ASSERT_TRUE(undo);
+    const auto all = makeSelectionState({pa, pb}, {}, false, 1).textHighlight;
+    ASSERT_TRUE(all);
+    EXPECT_EQ(*all, yellow);
+    EXPECT_TRUE(Text::isBold(pb->getFontAtByteOffset(1)));
+    EXPECT_FALSE(contents->applyStyleEdit(edit, {})) << "nothing to change";
+
+    ASSERT_TRUE(undo->undo(control.get()));
+    EXPECT_FALSE(pa->getHighlightAtByteOffset(0));
+    EXPECT_EQ(pb->getHighlightAtByteOffset(1), yellow);
+    EXPECT_FALSE(pb->getHighlightAtByteOffset(2));
+    ASSERT_TRUE(undo->redo(control.get()));
+    EXPECT_EQ(pb->getHighlightAtByteOffset(3), yellow);
+
+    edit.textHighlight = std::optional<Color>();
+    ASSERT_TRUE(contents->applyStyleEdit(edit, {}));
+    EXPECT_FALSE(pa->getHighlightAtByteOffset(0));
+    EXPECT_TRUE(Text::isBold(pb->getFontAtByteOffset(1)));
+}
+
+TEST_F(StyleBarTest, HighlightColorUsedLastIsRemembered) {
+    ToolHandler* tools = control->getToolHandler();
+    EXPECT_EQ(tools->getTextHighlightColor(), Color(255, 224, 102, 0x80));
+    tools->setTextHighlightColor(Color(0x40123456U));
+    tools->saveState();
+    ToolHandler other(control.get(), control->getSettings());
+    other.loadState();
+    EXPECT_EQ(other.getTextHighlightColor(), Color(0x40123456U));
+}
+
 TEST_F(StyleBarTest, ToolStyleProviderLatexShowsColorAndUpdatesToolColor) {
     auto* tools = control->getToolHandler();
     tools->selectTool(TOOL_LATEX);
@@ -534,7 +610,7 @@ TEST(StyleBarModelTest, SelectionStateTexImagesSoloAndMixed) {
     EXPECT_TRUE(solo.canOrder);
     ASSERT_TRUE(solo.color.has_value());
     EXPECT_EQ(*solo.color, Color(0xffff0000U));
-    EXPECT_EQ(solo.groups, (std::vector<StyleGroup>{StyleGroup::Stroke, StyleGroup::Order}));
+    EXPECT_EQ(solo.groups, (std::vector<StyleGroup>{StyleGroup::Stroke, StyleGroup::Link, StyleGroup::Order}));
 
     // Differing TexImage colors -> mixed
     texB->setColor(Color(0xff00ff00U));

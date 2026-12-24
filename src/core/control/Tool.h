@@ -18,8 +18,9 @@
 
 #include "control/ShapeToolKind.h"  // for ShapeToolKind
 #include "control/ToolEnums.h"      // for ToolType, ToolCapabilities, ToolSize
-#include "model/ShapeTypes.h"       // for ArrowHead, PathMode, ShapeCorners
-#include "util/Color.h"             // for Color
+#include "model/HighlightPresets.h"
+#include "model/ShapeTypes.h"  // for ArrowHead, PathMode, ShapeCorners
+#include "util/Color.h"        // for Color
 
 #include "ToolBase.h"  // for ToolBase
 
@@ -95,6 +96,9 @@ private:
     double shapeOpacity = 1.0;
     /// Path interpolation mode for linear shapes
     PathMode shapePathMode = PathMode::Curved;
+
+    /// Used only by TOOL_TEXT: the highlight applied last, with its opacity
+    Color textHighlightColor = xoj::highlight::defaultTextColor();
 
     // Session defaults used only by TOOL_TEXT: the formatting a new, empty text box starts with. Not persisted.
     bool textDefaultBold = false;

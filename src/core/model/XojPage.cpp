@@ -44,6 +44,8 @@ XojPage::XojPage(XojPage const& page):
                    [](auto* layer) { return layer->clone(); });
 }
 
+auto XojPage::getId() const -> PageId { return this->id; }
+
 auto XojPage::clone() -> XojPage* { return new XojPage(*this); }
 
 void XojPage::addLayer(Layer* layer) {

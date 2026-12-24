@@ -24,6 +24,7 @@
 #include "control/ClipboardHandler.h"               // for Clip...
 #include "control/CompassController.h"              // for Comp...
 #include "control/LatexController.h"                // for Late...
+#include "control/LinkFollower.h"                   // for LinkFollower
 #include "control/NavigationHistory.h"              // for Navi...
 #include "control/RecentManager.h"                  // for Rece...
 #include "control/ScrollHandler.h"                  // for Scro...
@@ -127,6 +128,7 @@
 #include "util/PathUtil.h"                              // for clea...
 #include "util/PlaceholderString.h"                     // for Plac...
 #include "util/PopupWindowWrapper.h"                    // for PopupWindowWrapper
+#include "util/ShippedFonts.h"                          // for fontMap
 #include "util/Stacktrace.h"                            // for Stac...
 #include "util/StringUtils.h"                           // for char_cast
 #include "util/Util.h"                                  // for exec...
@@ -173,6 +175,9 @@ auto getPeakRssKiBForBenchmark() -> std::optional<long> {
 }  // namespace
 
 Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp(gtkApp) {
+    // Before any widget is made, so that every font list offers the shipped fonts from the start
+    xoj::fonts::fontMap();
+
     this->styleBarController = std::make_unique<xoj::stylebar::StyleBarController>(this);
     this->undoRedo = new UndoRedoHandler(this);
     this->undoRedo->addUndoRedoListener(this);
@@ -755,6 +760,28 @@ void Control::reorderSelection(EditSelection::OrderChange change) {
 
     auto undoAction = sel->rearrangeInsertionOrder(change);
     this->undoRedo->addUndoAction(std::move(undoAction));
+}
+
+void Control::editSelectionLink() {
+    EditSelection* sel = win ? win->getXournal()->getSelection() : nullptr;
+    if (!sel) {
+        return;
+    }
+    this->doc->lock_shared();
+    const size_t pageNo = this->doc->indexOf(sel->getSourcePage());
+    this->doc->unlock_shared();
+    win->getXournal()->editLink(sel->getView()->toWidgetCoordinates(sel->getRect()),
+                                {sel->getLink(), pageNo == npos ? 0 : pageNo,
+                                 [this](LinkTargetPtr target) {
+                                     EditSelection* selection = win->getXournal()->getSelection();
+                                     if (selection && selection->setLink(target)) {
+                                         notifyStyleBars();
+                                     }
+                                 },
+                                 [this](const LinkTarget& target) {
+                                     LinkFollower follower(this);
+                                     target.follow(follower);
+                                 }});
 }
 
 /**
@@ -1700,6 +1727,9 @@ void Control::toolChanged() {
         if (!enableTextFormatting) {
             this->actionDB->setActionState(action, false);
         }
+    }
+    if (!this->getTextEditor()) {
+        this->actionDB->enableAction(Action::TEXT_HIGHLIGHT, false);
     }
     if (enableTextFormatting) {
         if (auto* editor = this->getTextEditor(); editor) {
@@ -3273,6 +3303,15 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
         // The clipboard keeps shape ids and bindings: the paste must not share ids with the copied shapes, and its
         // arrows are bound to the pasted targets, or to nothing. Done once, as the batch is complete.
         xoj::shape::remapIds(pasted);
+        {
+            // An address leads to the same place from anywhere, a page only from its own notebook
+            std::shared_lock lock(*this->doc);
+            for (Element* e: pasted) {
+                if (e->getLink() && !e->getLink()->isWithin(*this->doc)) {
+                    e->setLink(nullptr);
+                }
+            }
+        }
         undoRedo->addUndoAction(std::move(pasteAddUndoAction));
 
         double x = 0;
@@ -3345,6 +3384,9 @@ void Control::setClipboardHandlerSelection(EditSelection* selection) {
     }
     if (statusLine) {
         statusLine->setSelectionActive(selection != nullptr);
+    }
+    if (this->actionDB) {
+        this->actionDB->enableAction(Action::EDIT_LINK, selection != nullptr);
     }
 }
 

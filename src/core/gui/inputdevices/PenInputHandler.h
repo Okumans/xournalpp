@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <optional>  // for optional
+
 #include "gui/inputdevices/InputEvents.h"  // for InputEvent
 #include "util/Point.h"
 #include "util/raii/AliveFlag.h"
@@ -42,6 +44,9 @@ protected:
      * Reference to the last event
      */
     InputEvent lastEvent{};
+
+    /// Where Ctrl was held at a press on the selection: without a drag, the release follows a link there
+    std::optional<xoj::util::Point<double>> selectionCtrlPress;
 
     PressureMode pressureMode{PressureMode::NO_PRESSURE};
 
