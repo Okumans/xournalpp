@@ -2777,18 +2777,20 @@ static int applib_getPageLabel(lua_State* L) {
     const Control* control = plugin->getControl();
     const XojPdfDocument& doc = control->getDocument()->getPdfDocument();
 
-    const size_t pagenr = static_cast<size_t>(luaL_checkinteger(L, 1)) - 1;
+    const lua_Integer number = luaL_checkinteger(L, 1);
+    const size_t pagenr = static_cast<size_t>(number) - 1;
 
+    // lua_pushfstring has its own formats: %I is a lua_Integer, there is none for size_t
     if (pagenr >= doc.getPageCount()) {
         lua_pushnil(L);
-        lua_pushfstring(L, "page nr %zu is out of range", pagenr);
+        lua_pushfstring(L, "page nr %I is out of range", number);
         return 2;
     }
 
     auto pdfPage = doc.getPage(pagenr);
     if (!pdfPage) {
         lua_pushnil(L);
-        lua_pushfstring(L, "page nr %zu is out of range", pagenr);
+        lua_pushfstring(L, "page nr %I is out of range", number);
         return 2;
     }
     std::string label = pdfPage->getPageLabel();
