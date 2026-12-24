@@ -170,6 +170,8 @@ Changes of the Okumans/xournalpp fork:
 * The print dialog has a tab "Pages" with the same thumbnails to pick what to
   print, kept in step with the dialog's own page range. The Pages sidebar and
   the File menu add "Print Selected Pages..."
+* The print dialog starts with landscape paper if all pages to print are
+  landscape, and with portrait paper otherwise
 * Printing a page range no longer frees memory twice, and an open range such as
   "3-" prints up to the last page instead of nothing
 * The Pages sidebar selects several pages (`Ctrl`/`Shift`+click, `Ctrl+A`),

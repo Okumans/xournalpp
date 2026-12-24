@@ -1,6 +1,6 @@
 #include "PrintPages.h"
 
-#include <algorithm>  // for max, min, remove_if, reverse
+#include <algorithm>  // for all_of, max, min, remove_if, reverse
 #include <iterator>   // for next
 
 #include <glib.h>  // for g_free
@@ -104,6 +104,12 @@ std::vector<size_t> collectPages(const PrintRange& range, const PageHandling& ha
         }
     }
     return all;
+}
+
+GtkPageOrientation orientationOf(const std::vector<size_t>& pages, const std::vector<bool>& pageIsLandscape) {
+    const bool landscape =
+            !pages.empty() && std::all_of(pages.begin(), pages.end(), [&](size_t p) { return pageIsLandscape.at(p); });
+    return landscape ? GTK_PAGE_ORIENTATION_LANDSCAPE : GTK_PAGE_ORIENTATION_PORTRAIT;
 }
 
 }  // namespace xoj::printing
