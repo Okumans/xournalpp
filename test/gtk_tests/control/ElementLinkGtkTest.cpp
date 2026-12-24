@@ -344,7 +344,8 @@ TEST_F(TextLinkGtk, theSelectedWordsInOneStep) {
     ASSERT_TRUE(gtk_text_buffer_get_selection_bounds(TextEditorTestPeer::buffer(te()), &a, &b)) << "still selected";
     EXPECT_EQ(gtk_text_iter_get_offset(&a), 4);
     EXPECT_EQ(gtk_text_iter_get_offset(&b), 8);
-    EXPECT_TRUE(gtk_widget_has_focus(xournal->getWidget())) << "the keys go to the text again";
+    // Not gtk_widget_has_focus: without a keyboard, a compositor does not activate the window
+    EXPECT_EQ(gtk_window_get_focus(control->getGtkWindow()), xournal->getWidget()) << "the keys go to the text again";
     EXPECT_TRUE(te()->undoTextEdit());
     EXPECT_EQ(links(), "");
     EXPECT_TRUE(te()->redoTextEdit());
