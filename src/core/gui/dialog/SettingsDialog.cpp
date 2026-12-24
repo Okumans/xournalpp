@@ -267,7 +267,7 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
                      this);
     // The window can also go away without any close-request (e.g. destroyed with its parent when the application
     // quits, or hidden programmatically). Save the pending changes then (the window is still intact when it gets
-    // unmapped). Do not run the callback: it refreshes the main window, which may be going away as well.
+    // unmapped). Do not run the callback: its owner may be going away as well.
     // The "changed" flag guards against applying twice.
     g_signal_connect(window.get(), "unmap", G_CALLBACK(+[](GtkWidget*, gpointer d) {
                          auto* self = static_cast<SettingsDialog*>(d);
@@ -352,7 +352,7 @@ void SettingsDialog::applyOnClose(bool runCallback) {
     }
     changed = false;
     save();
-    if (runCallback) {
+    if (runCallback && callback) {
         callback();
     }
 }
@@ -1241,12 +1241,10 @@ void SettingsDialog::save() {
 
     this->latexPanel.save(settings->latexSettings);
 
+    // The elements of the settings tree do not tell that they were written to
+    settings->customSettingsChanged(SettingsGroup::Input);
+
     settings->transactionEnd();
-
-    this->control->getWindow()->setGtkTouchscreenScrollingForDeviceMapping();
-
-    this->control->getToolHandler()->loadButtonSettings();
-    this->control->getWindow()->getXournal()->onSettingsChanged();
 }
 
 #ifdef ENABLE_AUDIO

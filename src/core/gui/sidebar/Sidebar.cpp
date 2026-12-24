@@ -10,6 +10,7 @@
 #include <gtk/gtk.h>      // for gtk_toggle_tool_button_new...
 
 #include "control/Control.h"                         // for Control
+#include "control/settings/Settings.h"               // for Settings
 #include "gui/GladeGui.h"                            // for GladeGui
 #include "gui/sidebar/AbstractSidebarPage.h"         // for AbstractSidebar...
 #include "gui/sidebar/indextree/SidebarIndexPage.h"  // for SidebarIndexPage
@@ -33,6 +34,13 @@ Sidebar::Sidebar(GladeGui* gui, Control* control): control(control) {
     this->initTabs(gui->get("sidebarContents"));
 
     registerListener(control);
+
+    this->settingsSubscription = control->getSettings()->onChange(SettingsGroup::SidebarLook, [this](SettingsGroup) {
+        for (auto&& tab: this->tabs) {
+            tab->lookChanged();
+        }
+        layout();
+    });
 }
 
 void Sidebar::initTabs(GtkWidget* sidebarContents) {

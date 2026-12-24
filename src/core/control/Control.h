@@ -27,6 +27,7 @@
 #include "control/ShapeToolKind.h"                  // for ShapeToolKind
 #include "control/ToolEnums.h"                      // for ToolSize, ToolType
 #include "control/jobs/ProgressListener.h"          // for ProgressListener
+#include "control/settings/SettingsListeners.h"     // for SettingsGroup, SettingsSubscription
 #include "control/settings/ViewModes.h"             // for ViewModeId
 #include "control/tools/EditSelection.h"            // for OrderChange
 #include "enums/Action.enum.h"                      // for Action
@@ -184,6 +185,10 @@ public:
     // Menu edit
     void showSettings();
 
+private:
+    void onSettingsChanged(SettingsGroup changed);
+
+public:
     // Menu Help
     void showAbout();
     void showGtkDemo();
@@ -616,6 +621,7 @@ private:
      * Our clipboard abstraction
      */
     ClipboardHandler* clipboardHandler = nullptr;
+    SettingsSubscription settingsSubscription;
 
     /**
      * The autosave handler ID

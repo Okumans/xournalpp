@@ -34,6 +34,9 @@ public:
     /// The whole sidebar was hidden or shown
     virtual void sidebarShownChanged() {}
 
+    /// A setting which changes how the miniatures look has changed
+    virtual void lookChanged() {}
+
     /**
      * The name of this sidebar page
      */

@@ -72,7 +72,7 @@ void LanguageConfigGui::saveSettings() {
                         availableLocales[pos];
 
     settings->setPreferredLocale(pref);
-    settings->customSettingsChanged();
+    settings->customSettingsChanged(SettingsGroup::None);
 #ifdef _WIN32
     _putenv_s("LANGUAGE", this->settings->getPreferredLocale().c_str());
 #else
