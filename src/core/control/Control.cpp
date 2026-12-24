@@ -2463,6 +2463,13 @@ void Control::fileLoaded(int scrollToPage) {
                 md->page = scrollToPage;
             }
             loadMetadata(*md);
+        } else if (scrollToPage >= 0) {
+            // Nothing is remembered about this file, but a page was asked for. Later, when the pages are laid out.
+            Util::execInUiThread([this, alive = aliveFlag.token(), page = as_unsigned(scrollToPage)]() {
+                if (alive && this->win) {
+                    scrollHandler->scrollToPage(page);
+                }
+            });
         }
         RecentManager::addRecentFileFilename(filepath);
 
