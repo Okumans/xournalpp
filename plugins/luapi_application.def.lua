@@ -555,7 +555,10 @@ function app.changeBackgroundPdfPageNr(pageNr, relative) end
 --- 
 --- for pen:
 --- {
----   "size" = string
+---   "size" = {
+---     name = string.
+---     value = number
+---   }
 ---   "color" = integer
 ---   "filled" = bool
 ---   "fillOpacity" = integer (0 to 255)
@@ -563,7 +566,7 @@ function app.changeBackgroundPdfPageNr(pageNr, relative) end
 ---   "lineStyle" = string
 --- }
 --- 
---- See /src/control/ToolEnums.cpp for possible values of "size".
+--- See /src/control/ToolEnums.cpp for possible values of "size.name".
 --- 
 --- for text:
 --- {
@@ -585,29 +588,34 @@ function app.changeBackgroundPdfPageNr(pageNr, relative) end
 ---   "fillOpacity" = integer (0 to 255)
 ---   "drawingType" = string
 ---   "lineStyle" = string
----   "thickness" = number
 --- }
 --- 
---- See /src/control/ToolEnums.cpp for possible values of "type", "size", "drawingType" and "lineStyle".
+--- See /src/control/ToolEnums.cpp for possible values of "type", "size.name", "drawingType" and "lineStyle".
 --- 
 --- for eraser:
 --- {
 ---   "type" = string
----   "size" = string
+---   "size" = {
+---     name = string.
+---     value = number
+---   }
 --- }
 --- 
---- See /src/control/ToolEnums.cpp for possible values of "type" and "size".
+--- See /src/control/ToolEnums.cpp for possible values of "type" and "size.name".
 --- 
 --- for highlighter:
 --- {
----   "size" = string
+---   "size" = {
+---     name = string.
+---     value = number
+---   }
 ---   "color" = integer
 ---   "filled" = bool
 ---   "fillOpacity" = integer (0 to 255)
 ---   "drawingType" = string
 --- }
 --- 
---- See /src/control/ToolEnums.cpp for possible values of "size".
+--- See /src/control/ToolEnums.cpp for possible values of "size.name".
 --- 
 --- for selection:
 --- {
@@ -637,7 +645,7 @@ function app.changeBackgroundPdfPageNr(pageNr, relative) end
 --- }
 --- 
 --- Example 1: local penInfo = app.getToolInfo("pen")
----            local size = penInfo["size"]
+---            local sizeName = penInfo["size"]["name"]
 ---            local opacity = penInfo["fillOpacity"]
 --- *
 --- Example 2: local font = app.getToolInfo("text")["font"]
@@ -650,7 +658,7 @@ function app.changeBackgroundPdfPageNr(pageNr, relative) end
 ---            local blue = color & 0xff
 --- 
 --- Example 4: local activeToolInfo = app.getToolInfo("active")
----            local thickness = activeToolInfo["thickness"]
+---            local thickness = activeToolInfo["size"]["value"]
 ---            local drawingType = activeToolInfo["drawingType"]
 --- 
 --- Example 5: local eraserInfo = app.getToolInfo("eraser")
@@ -864,7 +872,8 @@ function app.setZoom(zoom) end
 function app.export(opts) end
 
 --- Opens a file and by default asks the user what to do with the old document.
---- Returns true when successful, false otherwise.
+--- Returns false if the file could not be opened. While the user still has to answer a question, the outcome is not
+--- known yet and true is returned.
 --- 
 --- @param path string
 --- @param pageNr integer scroll to this page (defaults to 1)
@@ -1060,7 +1069,9 @@ function app.setFont(font) end
 ---| "save-as"
 ---| "export-as-pdf"
 ---| "export-as"
+---| "export-selected-pages"
 ---| "print"
+---| "print-selected-pages"
 ---| "quit"
 ---| "arrange-selection-order"
 ---| "undo"
@@ -1107,6 +1118,10 @@ function app.setFont(font) end
 ---| "move-page-towards-beginning"
 ---| "move-page-towards-end"
 ---| "append-new-pdf-pages"
+---| "insert-pdf-pages"
+---| "rotate-page-cw"
+---| "rotate-page-ccw"
+---| "rotate-page-180"
 ---| "configure-page-template"
 ---| "delete-page"
 ---| "paper-format"
@@ -1115,6 +1130,7 @@ function app.setFont(font) end
 ---| "select-default-tool"
 ---| "tool-draw-shape-recognizer"
 ---| "tool-draw-rectangle"
+---| "tool-draw-diamond"
 ---| "tool-draw-ellipse"
 ---| "tool-draw-arrow"
 ---| "tool-draw-double-arrow"
@@ -1213,6 +1229,7 @@ app.C = {
     Tool_link = 24,
     Tool_latex = 25,
     Tool_smartSelect = 26,
+    Tool_shape = 27,
     EraserType_none = 0,
     EraserType_default = 1,
     EraserType_whiteout = 2,
