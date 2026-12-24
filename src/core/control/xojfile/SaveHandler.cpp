@@ -534,7 +534,7 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const Document* doc)
 
     for (const Element* e: elements) {
         const size_t first = layer->getChildren().size();
-        visitElement(layer, e, pages);
+        visitElement(layer, e, *doc);
 
         const bool isLinkTag = e->getType() == ELEMENT_LINK;  // It has always had an address, be it empty
         const auto address =

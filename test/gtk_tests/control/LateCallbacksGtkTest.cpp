@@ -24,6 +24,7 @@
 #include "control/tools/LinkHandler.h"
 #include "gui/dialog/SettingsDialog.h"
 #include "model/Link.h"
+#include "model/LinkTarget.h"
 
 #include "ToolFixture.h"
 
@@ -181,7 +182,7 @@ TEST_F(LateCallbacksGtk, theLastAutosaveIsDeletedWhileTheNextIsWritten) {
 TEST_F(LateCallbacksGtk, aLinkEditedAfterItsPageViewIsGoneIsLeftAlone) {
     auto link = std::make_unique<Link>();
     link->setText("old");
-    link->setUrl("https://example.invalid/old");
+    link->setLink(std::make_shared<UrlTarget>("https://example.invalid/old"));
     link->move(100, 100);
     const Link* added = link.get();
     page->getSelectedLayer()->addElement(std::move(link));
