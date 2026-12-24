@@ -13,12 +13,13 @@
 CustomExportJob::CustomExportJob(Control* control, fs::path output, std::unique_ptr<ExportParameters> params):
         BaseExportJob(control, _("Custom Export")), parameters(std::move(params)) {
     this->filepath = std::move(output);
+    this->write = parameters->format->prepare(control, this->filepath, *parameters);
 }
 
 CustomExportJob::~CustomExportJob() = default;
 
 void CustomExportJob::run() {
-    this->errorMsg = parameters->format->run(control, this->filepath, *parameters);
+    this->errorMsg = this->write();
     if (!this->errorMsg.empty()) {
         callAfterRun();
     }

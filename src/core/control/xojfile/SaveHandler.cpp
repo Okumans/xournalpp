@@ -150,27 +150,40 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
         packAudioAttachments(doc);
     }
 
-    auto preview = doc->getPreview();
-    if (preview) {
-        if (this->zipContainer) {
-            cairo_surface_write_to_png_stream(
-                    preview.get(),
-                    [](void* closure, const unsigned char* data, unsigned int length) -> cairo_status_t {
-                        static_cast<std::string*>(closure)->append(reinterpret_cast<const char*>(data), length);
-                        return CAIRO_STATUS_SUCCESS;
-                    },
-                    &this->previewPngBytes);
-        } else {
-            auto* image = new XmlImageNode(TAG_NAMES[TagType::PREVIEW]);
-            image->setImage(preview.get());
-            this->root->addChild(image);
-        }
-    }
+    this->previewNode = nullptr;
+    this->previewPosition = this->root->getChildren().size();
+    setPreview(doc->getPreview().get());
 
     for (size_t i = 0; i < doc->getPageCount(); i++) {
         PageRef p = doc->getPage(i);
         visitPage(root.get(), p, doc, static_cast<int>(i), target);
     }
+}
+
+void SaveHandler::setPreview(cairo_surface_t* preview) {
+    this->previewPngBytes.clear();
+    if (this->previewNode && (!preview || this->zipContainer)) {
+        this->root->removeChild(this->previewNode);
+        this->previewNode = nullptr;
+    }
+    if (!preview) {
+        return;
+    }
+    if (this->zipContainer) {
+        cairo_surface_write_to_png_stream(
+                preview,
+                [](void* closure, const unsigned char* data, unsigned int length) -> cairo_status_t {
+                    static_cast<std::string*>(closure)->append(reinterpret_cast<const char*>(data), length);
+                    return CAIRO_STATUS_SUCCESS;
+                },
+                &this->previewPngBytes);
+        return;
+    }
+    if (!this->previewNode) {
+        this->previewNode = new XmlImageNode(TAG_NAMES[TagType::PREVIEW]);
+        this->root->insertChild(this->previewPosition, this->previewNode);
+    }
+    this->previewNode->setImage(preview);
 }
 
 int SaveHandler::fileFormatVersion() const { return FILE_FORMAT_VERSION; }

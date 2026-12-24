@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include <string>  // for string
+#include <functional>  // for function
+#include <string>      // for string
 
 #include "filesystem.h"  // for path
 
@@ -48,6 +49,17 @@ public:
      * @return The message to show to the user, empty if there is none
      */
     virtual std::string run(Control* control, const fs::path& target, const ExportParameters& parameters) const = 0;
+
+    /**
+     * For the export job, in two steps: prepare() runs in the UI thread when the export is asked for, what it returns
+     * runs in the thread of the job and returns what run() would. By default all of run() happens there. A format which
+     * reads what the UI thread changes without the document's lock (the selection) does so in prepare().
+     * `parameters` outlive the returned function.
+     */
+    virtual std::function<std::string()> prepare(Control* control, const fs::path& target,
+                                                 const ExportParameters& parameters) const {
+        return [this, control, target, &parameters]() { return run(control, target, parameters); };
+    }
 };
 
 }  // namespace xoj::exporting

@@ -11,7 +11,9 @@
 
 #pragma once
 
-#include <memory>  // for unique_ptr
+#include <functional>  // for function
+#include <memory>      // for unique_ptr
+#include <string>      // for string
 
 #include "BaseExportJob.h"  // for BaseExportJob
 #include "filesystem.h"     // for path
@@ -21,6 +23,7 @@ struct ExportParameters;
 
 class CustomExportJob: public BaseExportJob {
 public:
+    /// To be constructed in the UI thread, see ExportFormat::prepare()
     CustomExportJob(Control* control, fs::path output, std::unique_ptr<ExportParameters> params);
 
 protected:
@@ -31,4 +34,6 @@ public:
 
 private:
     std::unique_ptr<ExportParameters> parameters;
+    /// What ExportFormat::prepare() left for run()
+    std::function<std::string()> write;
 };
