@@ -671,11 +671,15 @@ void SettingsDialog::load() {
 
     if (auto dpi = settings->getDisplayDpi(); dpi == -1) {
         loadCheckbox("zoomCallibAutomaticCb", true);
-        g_signal_connect(zoomCallibSlider, "realize", G_CALLBACK(+[](GtkWidget* slider, gpointer) {
+        g_signal_connect(zoomCallibSlider, "realize", G_CALLBACK(+[](GtkWidget* slider, gpointer d) {
+                             // Showing the display's resolution is not an edit: it is not what gets saved
+                             auto* self = static_cast<SettingsDialog*>(d);
+                             const bool changed = self->changed;
                              auto dpi = xoj::util::gtk::getWidgetDPI(slider);
                              gtk_range_set_value(GTK_RANGE(slider), dpi.value_or(Util::DPI_NORMALIZATION_FACTOR));
+                             self->changed = changed;
                          }),
-                         nullptr);
+                         this);
         this->setDpi(72);
     } else {
         loadCheckbox("zoomCallibAutomaticCb", false);

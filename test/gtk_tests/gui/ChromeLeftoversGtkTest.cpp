@@ -136,4 +136,31 @@ TEST_F(ChromeLeftoversGtkTest, iconOnlyButtonsHaveAName) {
     g_object_unref(popover);
 }
 
+// Only meaningful where the display is not 72 DPI, e.g. under "Xwayland -dpi 96": the headless compositor reports no
+// physical size, so the resolution falls back to 72
+TEST_F(ChromeLeftoversGtkTest, visitingEveryPreferencesPageIsNoEdit) {
+    control->getSettings()->setDisplayDpi(-1);  // automatic
+    int applied = 0;
+    auto* dialog = new SettingsDialog(&paths, control->getSettings(), control.get(), {}, [&]() { ++applied; });
+    GtkWindow* win = dialog->getWindow();
+    gtk_window_present(win);
+    pump();
+
+    std::vector<AdwPreferencesPage*> pages;
+    forEachWidget(GTK_WIDGET(win), [&](GtkWidget* w) {
+        if (ADW_IS_PREFERENCES_PAGE(w)) {
+            pages.push_back(ADW_PREFERENCES_PAGE(w));
+        }
+    });
+    ASSERT_GT(pages.size(), 5U);
+    for (AdwPreferencesPage* page: pages) {
+        adw_preferences_window_set_visible_page(ADW_PREFERENCES_WINDOW(win), page);
+        pump(10);
+    }
+    gtk_window_close(win);
+    pump();
+    delete dialog;
+    EXPECT_EQ(applied, 0);
+}
+
 }  // namespace
