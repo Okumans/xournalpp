@@ -2,7 +2,7 @@
  * Xournal++
  *
  * GTK tests: finishing a stroke copies only the part of the page buffer it drew on into the textures, and nothing it
- * changed is left out.
+ * changed is left out. While it is drawn, the canvas composites tiles only where it is.
  *
  * Runs at the scale of the display; for HiDPI run it with GDK_BACKEND=x11 GDK_SCALE=2.
  *
@@ -20,8 +20,11 @@
 #include "../control/ToolFixture.h"
 #include "control/ToolHandler.h"
 #include "gui/inputdevices/InputEvents.h"
+#include "gui/widgets/XournalWidget.h"
 #include "model/LineStyle.h"
 #include "util/safe_casts.h"
+#include "view/Repaintable.h"
+#include "view/overlays/OverlayView.h"
 
 namespace {
 
@@ -230,6 +233,110 @@ TEST_F(StrokeEndRepaintGtkTest, OnlyTheDrawnPartIsCopiedAndNothingIsLeftOut) {
             EXPECT_EQ(full, after);
 
             control->getScheduler()->start();
+            tearDown();
+        }
+    }
+}
+
+/// The canvas as it is shown, in device pixels
+Picture canvasPicture(GtkWidget* w) {
+    const int scale = std::max(1, gtk_widget_get_scale_factor(w));
+    const int width = gtk_widget_get_width(w) * scale;
+    const int height = gtk_widget_get_height(w) * scale;
+    GtkSnapshot* snapshot = gtk_snapshot_new();
+    gtk_snapshot_scale(snapshot, static_cast<float>(scale), static_cast<float>(scale));
+    GTK_WIDGET_GET_CLASS(w)->snapshot(w, snapshot);
+    GskRenderNode* node = gtk_snapshot_free_to_node(snapshot);
+    GskRenderer* renderer = gsk_cairo_renderer_new();
+    EXPECT_TRUE(gsk_renderer_realize_for_display(renderer, gtk_widget_get_display(w), nullptr));
+    const graphene_rect_t viewport =
+            GRAPHENE_RECT_INIT(0.f, 0.f, static_cast<float>(width), static_cast<float>(height));
+    GdkTexture* texture = gsk_renderer_render_texture(renderer, node, &viewport);
+    Picture p{width, height, std::vector<uint32_t>(static_cast<size_t>(width) * height)};
+    gdk_texture_download(texture, reinterpret_cast<guchar*>(p.pixels.data()), width * 4U);
+    g_object_unref(texture);
+    gsk_render_node_unref(node);
+    gsk_renderer_unrealize(renderer);
+    g_object_unref(renderer);
+    return p;
+}
+
+/// Pixels where a colour channel differs by more than rounding
+size_t differingPixels(const Picture& a, const Picture& b) {
+    size_t n = 0;
+    for (size_t i = 0; i < std::min(a.pixels.size(), b.pixels.size()); ++i) {
+        for (int shift = 0; shift < 32; shift += 8) {
+            const int ca = static_cast<int>((a.pixels[i] >> shift) & 0xffU);
+            const int cb = static_cast<int>((b.pixels[i] >> shift) & 0xffU);
+            if (std::abs(ca - cb) > 2) {
+                ++n;
+                break;
+            }
+        }
+    }
+    return n;
+}
+
+/// Draws nothing and does not say where: while a page has one, its tiles cover all of it
+struct UnboundedView: public xoj::view::OverlayView {
+    using xoj::view::OverlayView::OverlayView;
+    void draw(cairo_t*) const override {}
+    bool isViewOf(const OverlayBase*) const override { return false; }
+};
+
+TEST_F(StrokeEndRepaintGtkTest, OverlayTilesCoverOnlyTheStrokeAndLookLikeTilesOverTheWholePage) {
+    for (double z: {1.0, 2.5}) {
+        for (const Case& c: cases()) {
+            // The strokes drawn freehand: their view says where it draws
+            const std::string name = c.name;
+            if (name != "pen" && name != "dashed pen" && name != "pressure pen" && name != "filled pen" &&
+                name != "highlighter" && name != "filled highlighter") {
+                continue;
+            }
+            SCOPED_TRACE(name + " at zoom " + std::to_string(z));
+            zoom = z;
+            setUp();
+            addStroke(100);
+            addStroke(130);
+            control->getZoomControl()->setZoom(z);
+            choose(c.type);
+            c.prepare(*this);
+            for (int i = 0; i < 200 && PageViewTestPeer::bufferZoom(view) != z; ++i) {
+                runFor(20);
+            }
+            runFor(300);
+            GtkWidget* canvas = xournal->getWidget();
+            const Picture before = canvasPicture(canvas);
+
+            const double pressure = name == "pressure pen" ? 1.0 : Point::NO_PRESSURE;
+            view->onButtonPressEvent(at(0.2, 0.2, pressure));
+            canvasPicture(canvas);
+            const auto penDown = gtk_xournal_get_last_snapshot_stats(canvas);
+            EXPECT_GT(penDown.overlayTilesCached, 0U);
+            EXPECT_LE(penDown.overlayTilesCached, 9U) << "tiles beyond the first point of the stroke";
+
+            // A frame after each movement, so that the tiles are updated piece by piece
+            for (auto [x, y]: {std::pair{0.5, 0.35}, std::pair{0.3, 0.6}, std::pair{0.9, 0.55}, std::pair{0.55, 0.9}}) {
+                view->onMotionNotifyEvent(at(x, y, pressure * 2));
+                canvasPicture(canvas);
+            }
+            const Picture drawing = canvasPicture(canvas);
+            const auto few = gtk_xournal_get_last_snapshot_stats(canvas).overlayTilesCached;
+
+            auto blank = std::make_unique<UnboundedView>(view);
+            auto* blankPtr = blank.get();
+            view->addOverlayView(std::move(blank));
+            gtk_xournal_repaint(canvas);
+            const Picture whole = canvasPicture(canvas);
+            EXPECT_LT(few, gtk_xournal_get_last_snapshot_stats(canvas).overlayTilesCached);
+            view->deleteOverlayView(blankPtr, Range());
+
+            EXPECT_GT(differingPixels(before, drawing), 0U);
+            EXPECT_EQ(differingPixels(drawing, whole), 0U);
+
+            view->onButtonReleaseEvent(at(0.55, 0.9, pressure));
+            canvasPicture(canvas);
+            EXPECT_EQ(gtk_xournal_get_last_snapshot_stats(canvas).overlayTilesCached, 0U);
             tearDown();
         }
     }

@@ -32,7 +32,8 @@ public:
     virtual bool isViewOf(const OverlayBase* overlay) const = 0;
 
     /**
-     * @brief Optional page-coordinate bounds if the overlay can extend beyond the page rectangle.
+     * @brief Everything draw() may paint, in page coordinates, line widths and antialiasing included. The canvas
+     * composites its overlay tiles only there. An invalid Range means "not known": the whole page.
      */
     [[nodiscard]] virtual Range getOverlayBounds() const { return {}; }
 

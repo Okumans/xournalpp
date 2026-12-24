@@ -2160,12 +2160,15 @@ void XojPageView::emitHoverNodes(GtkSnapshot* snapshot, double posX, double posY
 }
 
 Range XojPageView::getOverlayBoundsInLayout(xoj::util::Point<int> pos, double zoom) const {
-    Range rg(pos.x - 16, pos.y - 16, pos.x + getDisplayWidth() + 16, pos.y + getDisplayHeight() + 16);
+    Range rg;
     for (const auto& v: this->overlayViews) {
         const Range ob = v->getOverlayBounds();
-        if (ob.isValid() && !ob.empty()) {
+        if (ob.isValid()) {
             rg = rg.unite(Range(pos.x + ob.minX * zoom - 4, pos.y + ob.minY * zoom - 4, pos.x + ob.maxX * zoom + 4,
                                 pos.y + ob.maxY * zoom + 4));
+        } else {
+            rg = rg.unite(
+                    Range(pos.x - 16, pos.y - 16, pos.x + getDisplayWidth() + 16, pos.y + getDisplayHeight() + 16));
         }
     }
     return rg;
