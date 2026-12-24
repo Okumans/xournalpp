@@ -20,6 +20,9 @@
 class Document;
 
 namespace ExportHelper {
+/// Whether exportImg() knows the format of a file of this name from its extension (.svg, or .png in any case)
+bool isImageFileName(const fs::path& file);
+
 /**
  * @brief Export the input file as a bunch of image files (one per page)
  * @param doc Document to export

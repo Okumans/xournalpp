@@ -274,6 +274,43 @@ auto exportPdf(fs::path infile, fs::path outfile, const char* range, const char*
     return 0;
 }
 
+/// The exit code for arguments which no export can be made of
+constexpr int EXIT_BAD_EXPORT_ARGUMENTS = 1;
+
+/**
+ * @brief Refuse arguments of an export before anything is written, with a message on stderr
+ *
+ * @param inputs The input files of the command line, may be nullptr. Only the first one is used.
+ * @param output The file to be written
+ * @param isImage Whether the output is an image, whose format follows from its extension
+ *
+ * @return true if the export can be made
+ */
+auto checkExportArguments(const gchar* const* inputs, const fs::path& output, bool isImage) -> bool {
+    if (!inputs || !inputs[0]) {
+        std::cerr << _("Error: no input file is given, so there is nothing to export.") << std::endl;
+        return false;
+    }
+    for (const gchar* const* ignored = inputs + 1; *ignored; ++ignored) {
+        std::cerr << FS(_F("Warning: only the first input file is used, \"{1}\" is ignored.") %
+                        Util::fromGFilename(*ignored).u8string())
+                  << std::endl;
+    }
+    // Whatever names the two have: a relative path, a link
+    if (std::error_code err; fs::equivalent(Util::fromGFilename(inputs[0]), output, err)) {
+        std::cerr << FS(_F("Error: the output file \"{1}\" is the input file. Nothing was written.") %
+                        output.u8string())
+                  << std::endl;
+        return false;
+    }
+    if (isImage && !ExportHelper::isImageFileName(output)) {
+        std::cerr << FS(_F("Error: the name of the image file \"{1}\" has to end in .png or .svg.") % output.u8string())
+                  << std::endl;
+        return false;
+    }
+    return true;
+}
+
 struct XournalMainPrivate {
     XournalMainPrivate() = default;
     XournalMainPrivate(XournalMainPrivate&&) = delete;
@@ -584,7 +621,15 @@ auto on_handle_local_options(GApplication*, GVariantDict*, XMPtr app_data) -> gi
         return (0);
     }
 
-    if (app_data->pdfFilename && app_data->optFilename && *app_data->optFilename) {
+    if (const gchar* output = app_data->pdfFilename ? app_data->pdfFilename :
+                              app_data->imgFilename ? app_data->imgFilename :
+                                                      app_data->docFilename;
+        output && !checkExportArguments(app_data->optFilename, Util::fromGFilename(output),
+                                        !app_data->pdfFilename && app_data->imgFilename)) {
+        return EXIT_BAD_EXPORT_ARGUMENTS;
+    }
+
+    if (app_data->pdfFilename) {
         return exec_guarded(
                 [&] {
                     return exportPdf(
@@ -597,7 +642,7 @@ auto on_handle_local_options(GApplication*, GVariantDict*, XMPtr app_data) -> gi
                 },
                 "exportPdf");
     }
-    if (app_data->imgFilename && app_data->optFilename && *app_data->optFilename) {
+    if (app_data->imgFilename) {
         return exec_guarded(
                 [&] {
                     return exportImg(Util::fromGFilename(*app_data->optFilename),
@@ -610,7 +655,7 @@ auto on_handle_local_options(GApplication*, GVariantDict*, XMPtr app_data) -> gi
                 },
                 "exportImg");
     }
-    if (app_data->docFilename && app_data->optFilename && *app_data->optFilename) {
+    if (app_data->docFilename) {
         return exec_guarded(
                 [&] {
                     return saveDoc(Util::fromGFilename(*app_data->optFilename),

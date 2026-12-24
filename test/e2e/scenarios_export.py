@@ -40,8 +40,9 @@ def command_line(t: T) -> None:
     run(t, "doc.xopp", "-i", "s.svg", "--export-range=2-")
     t.check(written(t, "s") == ["s-2.svg", "s-3.svg"], "SVG by the extension", str(written(t, "s")))
 
-    run(t, "doc.xopp", "-i", "j.xoj", "--export-range=1")
-    t.check((t.work / "j.xoj").read_bytes()[1:4] == b"PNG", "any other extension gives a PNG")
+    code, out = run(t, "doc.xopp", "-i", "j.xoj", "--export-range=1")
+    t.check(code == 1 and "has to end in .png or .svg" in out and written(t, "j") == [],
+            "any other extension is refused", f"{code} {out}")
 
     code, out = run(t, "doc.xopp", "-p", "p.png", "--export-range=1-2", "--export-no-background")
     t.check(code == 0 and "PDF file successfully created" in out, "PDF export succeeds", out)
