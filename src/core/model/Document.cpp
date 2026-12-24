@@ -1,5 +1,6 @@
 #include "Document.h"
 
+#include <chrono>  // for seconds
 #include <codecvt>  // for codecvt_utf8_utf16
 #include <cstddef>
 #include <ctime>  // for size_t, localtime, strf...
@@ -31,6 +32,8 @@
 #include "util/safe_casts.h"                  // for as_signed
 #include "util/utf8_view.h"                   // for utf8
 
+#include "ElementHolder.h"
+#include "Layer.h"
 #include "LinkDestination.h"  // for XojLinkDest, DOCUMENT_L...
 #include "XojPage.h"          // for XojPage
 #include "filesystem.h"       // for path
@@ -610,3 +613,32 @@ auto Document::operator=(const Document& doc) -> Document& {
 void Document::setCreateBackupOnSave(bool backup) { this->createBackupOnSave = backup; }
 
 auto Document::shouldCreateBackupOnSave() const -> bool { return this->createBackupOnSave; }
+
+void Document::addElementHolder(const ElementHolder* holder) {
+    std::lock_guard lock(this->elementHoldersMutex);
+    this->elementHolders.push_back(holder);
+}
+
+void Document::removeElementHolder(const ElementHolder* holder) {
+    std::lock_guard lock(this->elementHoldersMutex);
+    std::erase(this->elementHolders, holder);
+}
+
+auto Document::getElementsToSave(const Layer* layer, std::vector<ElementPtr>& copies) const
+        -> std::vector<const Element*> {
+    std::vector<const Element*> elements;
+    for (const Element* e: layer->getElementsView()) {
+        elements.push_back(e);
+    }
+    // The emergency save of a crash comes here too and may not hang: after a second the list is read as it is
+    std::unique_lock lock(this->elementHoldersMutex, std::chrono::seconds(1));
+    for (const ElementHolder* holder: this->elementHolders) {
+        // Lowest first, as Layer::insertElements() takes them
+        for (auto&& [e, pos]: holder->copyHeldElements(layer)) {
+            const bool onTop = pos < 0 || static_cast<size_t>(pos) >= elements.size();
+            elements.insert(onTop ? elements.end() : elements.begin() + pos, e.get());
+            copies.push_back(std::move(e));
+        }
+    }
+    return elements;
+}

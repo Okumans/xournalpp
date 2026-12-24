@@ -25,6 +25,7 @@
 #include "control/interaction/ElementInteraction.h"  // for SelectionLook, ElementHandle
 #include "model/Element.h"                           // for Element, Element::Index
 #include "model/ElementContainer.h"                  // for ElementContainer
+#include "model/ElementHolder.h"                     // for ElementHolder
 #include "model/ElementInsertionPosition.h"          // for InsertionOrder
 #include "model/PageRef.h"                           // for PageRef
 #include "model/Text.h"                              // for Text::InlineAttribute
@@ -94,7 +95,7 @@ auto addElementsFromActiveLayer(Control* ctrl, EditSelection* base, const Insert
         -> std::unique_ptr<EditSelection>;
 };  // namespace SelectionFactory
 
-class EditSelection: public ElementContainer, public Serializable {
+class EditSelection: public ElementContainer, public Serializable, public ElementHolder {
 public:
     EditSelection(Control* ctrl, InsertionOrder elts, const PageRef& page, Layer* layer, XojPageView* view,
                   const Range& bounds, const Range& snappingBounds);
@@ -103,6 +104,9 @@ public:
     EditSelection(Control* ctrl, const PageRef& page, Layer* layer, XojPageView* view);
 
     ~EditSelection() override;
+
+    /// The selected elements are on no layer until the selection ends: as shown, on the layer they would go to
+    InsertionOrder copyHeldElements(const Layer* layer) const override;
 
 public:
     /**
@@ -594,6 +598,9 @@ private:  // HANDLER
      * The handler for snapping points
      */
     SnapToGridInputHandler snappingHandler;
+
+    /// Told that this holds elements of it (ElementHolder)
+    Document* document;
 
     /**
      * Edge pan timer

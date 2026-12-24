@@ -246,7 +246,8 @@ void SaveHandler::packAudioAttachments(const Document* doc) {
     for (size_t i = 0; i < doc->getPageCount(); i++) {
         ConstPageRef p = doc->getPage(i);
         for (const Layer* l: p->getLayersView()) {
-            for (const auto& e: l->getElementsView()) {
+            std::vector<ElementPtr> copies;
+            for (const Element* e: doc->getElementsToSave(l, copies)) {
                 const auto* audio = dynamic_cast<const AudioContent*>(e);
                 if (audio && audio->getAudioAttachment()) {
                     pack(audio->getAudioAttachment());
@@ -497,7 +498,7 @@ void SaveHandler::visitText(XmlNode* layer, const Text* t) {
     writeAudio(text, *t);
 }
 
-void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
+void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const Document* doc) {
     auto* layer = new XmlNode(TAG_NAMES[TagType::LAYER]);
     page->addChild(layer);
     if (l->hasName()) {
@@ -506,7 +507,10 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
 
     this->layerShapeTargets.clear();
     this->referencedTargets.clear();
-    for (const auto& e: l->getElementsView()) {
+    // With what a selection or a gesture holds: it is written like the rest, the tree keeps nothing of the copies
+    std::vector<ElementPtr> copies;
+    const std::vector<const Element*> elements = doc->getElementsToSave(l, copies);
+    for (const Element* e: elements) {
         if (e->getType() == ELEMENT_SHAPE) {
             const auto* s = static_cast<const Shape*>(e);
             if (!s->isClosed()) {
@@ -522,7 +526,7 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
         }
     }
 
-    for (const auto& e: l->getElementsView()) {
+    for (const Element* e: elements) {
         if (e->getType() == ELEMENT_SHAPE) {
             visitShape(layer, dynamic_cast<const Shape*>(e));
         } else if (e->getType() == ELEMENT_STROKE) {
@@ -673,7 +677,7 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
     }
 
     for (const Layer* l: p->getLayersView()) {
-        visitLayer(page, l);
+        visitLayer(page, l, doc);
     }
 }
 

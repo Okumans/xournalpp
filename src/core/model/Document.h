@@ -32,11 +32,14 @@
 #include "util/PathUtil.h"            // for PathStorageMode
 #include "util/raii/CairoWrappers.h"
 
+#include "ElementInsertionPosition.h"  // for InsertionOrder, ElementPtr
 #include "LinkDestination.h"  // for TocEntry
 #include "PageRef.h"          // for PageRef
 #include "filesystem.h"       // for path
 
 class DocumentHandler;
+class ElementHolder;
+class Layer;
 class XojPdfBookmarkIterator;
 
 class Document {
@@ -102,6 +105,16 @@ public:
     /// The image files next to the notebook at getFilepath() which it names, as this document wrote or read them
     const std::vector<fs::path>& getImageSidecars() const;
     void setImageSidecars(std::vector<fs::path> files);
+
+    /// Whoever takes elements off a layer for a while registers, so that they are still written with the document.
+    /// May be called with the document locked or not
+    void addElementHolder(const ElementHolder* holder);
+    void removeElementHolder(const ElementHolder* holder);
+    /**
+     * The elements of `layer`, bottom first: those on it, and those an ElementHolder keeps for it, at their depth.
+     * @param copies keeps the latter alive
+     */
+    std::vector<const Element*> getElementsToSave(const Layer* layer, std::vector<ElementPtr>& copies) const;
 
     void setFilepath(fs::path filepath);
     fs::path getFilepath() const;
@@ -174,6 +187,11 @@ private:
     std::string password;
 
     std::string lastError;
+
+    /// Not part of the content: operator= keeps them
+    std::vector<const ElementHolder*> elementHolders;
+    /// Protects the list, apart from the document's own lock: holders come and go while that is held
+    mutable std::recursive_timed_mutex elementHoldersMutex;
 
     /**
      * The pages in the document
