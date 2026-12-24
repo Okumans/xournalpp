@@ -337,6 +337,33 @@ fs::path writePdf(const fs::path& dir) {
     return file;
 }
 
+TEST_F(LuaApiTest, theBackgroundNameAndPdfPageCanBeUndone) {
+    TestPlugin& p = load("function name() app.setBackgroundName('other') end\n"
+                         "function pdfPage() app.changeBackgroundPdfPageNr(2, false) end");
+    control->openFileWithoutSavingTheCurrentDocument(writePdf(p.dir), false, -1, [](bool) {});
+    pump();
+    page = control->getDocument()->getPage(0);
+    ASSERT_FALSE(changed());
+    const std::string oldName = page->getBackgroundName();
+
+    EXPECT_TRUE(p.call("name"));
+    EXPECT_EQ(page->getBackgroundName(), "other");
+    EXPECT_TRUE(changed());
+    undo();
+    EXPECT_EQ(page->getBackgroundName(), oldName);
+    EXPECT_FALSE(changed());
+
+    EXPECT_TRUE(p.call("pdfPage"));
+    pump();
+    EXPECT_EQ(page->getPdfPageNr(), 1u);
+    EXPECT_EQ(page->getWidth(), 400);
+    EXPECT_TRUE(changed());
+    undo();
+    EXPECT_EQ(page->getPdfPageNr(), 0u);
+    EXPECT_EQ(page->getWidth(), 595);
+    EXPECT_FALSE(changed());
+}
+
 }  // namespace
 
 #endif

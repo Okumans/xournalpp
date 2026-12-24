@@ -64,6 +64,8 @@
 #include "plugin/Plugin.h"
 #include "plugin/PluginShortcut.h"
 #include "undo/InsertUndoAction.h"
+#include "undo/LayerRenameUndoAction.h"
+#include "undo/PageBackgroundChangedUndoAction.h"
 #include "util/GVariantTemplate.h"    // for makeGVariant
 #include "util/PathUtil.h"            // for clea...
 #include "util/PopupWindowWrapper.h"  // for PopupWindowWrapper
@@ -2074,17 +2076,15 @@ static int applib_changeToolColor(lua_State* L) {
  * changes the page background to the 7th pdf page (absolute mode)
  */
 static int applib_changeBackgroundPdfPageNr(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-
     size_t nr = as_unsigned(luaL_checkinteger(L, 1));
     bool relative = true;
     if (lua_isboolean(L, 2)) {
         relative = lua_toboolean(L, 2);
     }
 
-    Control* control = plugin->getControl();
+    Control* control = controlWithWindow(L);
     Document* doc = control->getDocument();
-    PageRef const& page = control->getCurrentPage();
+    PageRef const page = control->getCurrentPage();
 
     if (!page) {
         return luaL_error(L, "No page!");
@@ -2099,18 +2099,35 @@ static int applib_changeBackgroundPdfPageNr(lua_State* L) {
             return luaL_error(L, "Current page has no pdf background, cannot use relative mode!");
         }
     }
-    if (selected < doc->getPdfPageCount()) {
+    if (selected >= doc->getPdfPageCount()) {
+        return luaL_error(L, "Pdf page number %d does not exist!", static_cast<int>(selected + 1));
+    }
+
+    const PageType oldType = page->getBackgroundType();
+    const size_t oldPdfPage = page->getPdfPageNr();
+    if (oldType.isPdfPage() && oldPdfPage == selected) {
+        return 0;
+    }
+    auto undo = std::make_unique<PageBackgroundChangedUndoAction>(page, oldType, oldPdfPage, page->getBackgroundImage(),
+                                                                  page->getWidth(), page->getHeight());
+    bool sizeChanged = false;
+    size_t pageNr = npos;
+    {
         std::lock_guard lock(*doc);
 
         // no need to set a type, if we set the page number the type is also set
         page->setBackgroundPdfPageNr(selected);
 
         XojPdfPageSPtr p = doc->getPdfPage(selected);
-        if (p) {
+        if (p && (p->getWidth() != page->getWidth() || p->getHeight() != page->getHeight())) {
             page->setSize(p->getWidth(), p->getHeight());
+            sizeChanged = true;
         }
-    } else {
-        return luaL_error(L, "Pdf page number %d does not exist!", selected + 1);
+        pageNr = doc->indexOf(page);
+    }
+    control->getUndoRedoHandler()->addUndoAction(std::move(undo));
+    if (sizeChanged) {
+        control->firePageSizeChanged(pageNr);
     }
 
     return 0;
@@ -2888,18 +2905,26 @@ static int applib_setCurrentLayerName(lua_State* L) {
  * Changes background name to "Custom name 1"
  **/
 static int applib_setBackgroundName(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* control = plugin->getControl();
-    PageRef const& page = control->getCurrentPage();
+    Control* control = controlWithWindow(L);
+    PageRef const page = control->getCurrentPage();
 
     if (!page) {
         return luaL_error(L, "No page!");
     }
 
     if (lua_isstring(L, 1)) {
-        auto name = lua_tostring(L, 1);
-        std::lock_guard lock(*control->getDocument());
-        page->setBackgroundName(name);
+        const std::string name = lua_tostring(L, 1);
+        const std::string oldName = page->getBackgroundName();
+        if (name != oldName) {
+            {
+                std::lock_guard lock(*control->getDocument());
+                page->setBackgroundName(name);
+            }
+            LayerController* layers = control->getLayerController();
+            control->getUndoRedoHandler()->addUndoAction(
+                    std::make_unique<LayerRenameUndoAction>(layers, page, name, oldName));
+            layers->fireRebuildLayerMenu();
+        }
     }
 
     return 0;
