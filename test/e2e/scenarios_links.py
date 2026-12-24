@@ -319,3 +319,322 @@ def file_and_export(t: T) -> None:
     plain = t.work / "none.png"
     run(t, "doc.xopp", "-i", str(plain), "--export-range=1", "--export-png-dpi=96")
     t.check(linked.read_bytes() == plain.read_bytes(), "a linked element looks like any other in a picture")
+
+
+# --- links on some words of a text -----------------------------------------------------------------------------------
+WORDS = "see here or there"
+WORDS_AT = (60, 60)
+WORDS_SIZE = 30
+PINK_TO_LINK = (-4, -36)     # in the bar over selected PDF text
+
+
+def linked(text: str, *words: tuple[str, str]) -> str:
+    """The `styles` attribute that links these words of the text"""
+    records: list[str] = []
+    for word, url in words:
+        start = text.encode().index(word.encode())
+        encoded = base64.b64encode(url.encode()).decode()
+        records.append(f"l{start}-{start + len(word.encode())}:{encoded}")
+    return f' styles="{";".join(records)}"'
+
+
+def word_links(path: Path) -> list[tuple[str, str]]:
+    """The linked words of the first text in a notebook, with their addresses"""
+    found = re.search(r'<text\b([^>]*)>([^<]*)</text>', xopp_xml(path).decode())
+    if not found:
+        return []
+    text = found[2].encode()
+    return [(text[int(a):int(b)].decode(), base64.b64decode(url).decode())
+            for a, b, url in re.findall(r"\bl(\d+)-(\d+):([A-Za-z0-9+/=]*)", found[1])]
+
+
+def words_document(t: T, first_page: str, bg: str = "#ffffffff") -> Path:
+    """Three pages: `first_page` on the first, a red line on the third"""
+    out = ["<?xml version='1.0' standalone='no'?>", '<xournal creator="xopp-e2e" fileversion="7">']
+    for body in (first_page, "", '<stroke tool="pen" color="#e63333ff" width="20">100 200 700 200</stroke>'):
+        out.append(f'<page width="{PAGE_W}" height="{PAGE_H}"><background type="solid" color="{bg}" style="plain"/>'
+                   f'<layer>{body}</layer></page>')
+    out.append("</xournal>")
+    path = t.work / "doc.xopp"
+    path.write_bytes(gzip.compress("\n".join(out).encode()))
+    return path
+
+
+def one_text(styles: str = "", ink: str = "#202020ff") -> str:
+    return (f'<text font="Sans" size="{WORDS_SIZE}" x="{WORDS_AT[0]}" y="{WORDS_AT[1]}" color="{ink}"{styles}>'
+            f'{WORDS}</text>')
+
+
+def start_words(t: T, styles: str = "") -> Frame:
+    t.page_w = PAGE_W
+    t.launch(words_document(t, one_text(styles)))
+    t.park_pointer()
+    t.settle()
+    t.find_page()
+    return t.settle(timeout=3, quiet=0.4)
+
+
+ON_SEE = (85, 82)
+ON_HERE = (155, 82)
+
+
+def edit_here(t: T) -> None:
+    """Opens the text and selects the word "here" with a double-click"""
+    t.key("i")
+    t.click(*t.pt(*ON_SEE))
+    t.settle(timeout=2, quiet=0.3)
+    t.click(*t.pt(*ON_HERE), count=2)
+    t.settle(timeout=2, quiet=0.3)
+
+
+def open_popover(t: T) -> None:
+    before = t.settle(timeout=2, quiet=0.3)
+    t.combo("ctrl+shift+k")
+    t.check(t.wait_for(lambda: frame_diff(before, t.frame()) > 3000, 5), "Ctrl+Shift+K opens the popover")
+    t.settle(timeout=2, quiet=0.3)
+
+
+@scenario("links.words_set_change_remove", "links")
+def words_set_change_remove(t: T) -> None:
+    """Link a selected word, type on, change the link with only the cursor in it, remove it, undo."""
+    start_words(t)
+    edit_here(t)
+    open_popover(t)
+    t.snap("popover")
+    t.type("example.org")
+    t.key("Return")
+    t.settle(timeout=2, quiet=0.3)
+    t.snap("linked")
+    # The word is still selected and the keys are for the text: B makes it bold
+    t.combo("ctrl+b")
+    t.settle()
+    t.check(t.save(), "save")
+    t.check(word_links(t.doc_path) == [("here", "https://example.org")], "the word is a link", str(word_links(t.doc_path)))
+    t.check(t.doc().texts[0].text == WORDS, "the text is as before", t.doc().texts[0].text)
+
+    edit_here(t)
+    t.key("Left")
+    t.key("Right")
+    open_popover(t)
+    t.key("a", ["ctrl"])
+    t.type("example.org/two")
+    t.key("Return")
+    t.settle(timeout=2, quiet=0.3)
+    t.key("End")
+    t.type(" now")
+    t.settle(timeout=2, quiet=0.3)
+    t.check(t.save(), "save")
+    t.check(word_links(t.doc_path) == [("here", "https://example.org/two")],
+            "the cursor is enough to change the whole link", str(word_links(t.doc_path)))
+    t.check(t.doc().texts[0].text == WORDS + " now", "typing goes on in the text", t.doc().texts[0].text)
+
+    edit_here(t)
+    open_popover(t)
+    # From the address over the buttons back to "Remove Link", which comes first of them
+    t.key("Tab")
+    t.key("Return")
+    t.settle(timeout=2, quiet=0.3)
+    t.snap("removed")
+    t.check(t.save(), "save")
+    t.check(word_links(t.doc_path) == [], "the link is removed", str(word_links(t.doc_path)))
+    t.combo("ctrl+z")
+    t.settle()
+    t.check(t.save(), "save after undo")
+    t.check(word_links(t.doc_path) == [("here", "https://example.org/two")], "undo brings it back",
+            str(word_links(t.doc_path)))
+
+
+@scenario("links.words_follow", "links")
+def words_follow(t: T) -> None:
+    """Only the linked word reacts: with the Hand tool, with Ctrl, and with Ctrl while the text is edited."""
+    start_words(t, linked(WORDS, ("here", "#page=3")))
+    t.check(red_line(t.frame()) == 0, "page 3 is not on screen")
+
+    def jumped(what: str, expected: bool) -> None:
+        t.park_pointer()
+        img = t.settle(timeout=3, quiet=0.4)
+        t.snap(what.replace(" ", "-"), img)
+        t.check((red_line(img) > 1000) == expected, f"{what}: {'jumps' if expected else 'stays'}", str(red_line(img)))
+        if red_line(img):
+            t.key("Left", ["alt"])
+            t.settle(timeout=3, quiet=0.4)
+            t.check(red_line(t.frame()) == 0, f"{what}: Alt+Left goes back")
+
+    t.key("g")
+    t.click(*t.pt(*ON_SEE))
+    jumped("hand beside the word", False)
+    t.click(*t.pt(*ON_HERE))
+    jumped("hand on the word", True)
+    t.key("p")
+    ctrl_click(t, *t.pt(*ON_HERE))
+    jumped("pen with Ctrl", True)
+    t.key("i")
+    t.click(*t.pt(*ON_SEE))
+    t.settle(timeout=2, quiet=0.3)
+    t.click(*t.pt(*ON_HERE))
+    jumped("click while editing", False)
+    ctrl_click(t, *t.pt(*ON_HERE))
+    img = t.settle(timeout=3, quiet=0.4)
+    t.snap("editing-with-Ctrl", img)
+    t.check(red_line(img) > 1000, "Ctrl+click while editing follows the word", str(red_line(img)))
+
+
+def words_look(t: T, name: str, settings: AppSettings, scale: float, bg: str, ink: str) -> None:
+    """Pictures of linked words: plain, wrapped, of several sizes, from right to left, slanted, in a label."""
+    wrapped = "one two three four five six seven eight nine ten"
+    hebrew = "abc \u05d0\u05d1\u05d2 \u05d3\u05d4\u05d5 def"
+    sizes = "small LARGE small"
+    big = base64.b64encode(b"Sans").decode()
+    address = base64.b64encode(WEB.encode()).decode()
+    body = (
+        one_text(linked(WORDS, ("here", WEB), ("there", "#page=2")), ink)
+        + f'<text font="Sans" size="18" x="60" y="130" wrap="160" color="{ink}"'
+          f'{linked(wrapped, ("three four five six seven", WEB))}>{wrapped}</text>'
+        + f'<text font="Sans" size="14" x="60" y="260" color="{ink}"'
+          f' styles="6-11:{big}:36;l0-11:{address}">{sizes}</text>'
+        + f'<text font="Sans" size="22" x="60" y="340" color="{ink}"'
+          f'{linked(hebrew, (hebrew[4:7], WEB))}>{hebrew}</text>'
+        + f'<text font="Sans" size="20" matrix="0.94 0.342 -0.342 0.94 420 60" color="{ink}"'
+          f'{linked(WORDS, ("here", WEB))}>{WORDS}</text>'
+        + f'<shape id="1111111111111111" kind="rectangle" color="{ink}" width="2" x="420" y="260" w="240" h="100"'
+          f' angle="0" corners="round"><label font="Sans" size="20" color="{ink}"'
+          f'{linked("a label here", ("here", WEB))}>a label here</label></shape>')
+    if scale != 1:
+        t.set_output_scale(scale)
+    t.page_w = PAGE_W
+    t.launch(words_document(t, body, bg), settings=settings)
+    t.park_pointer()
+    t.settle(timeout=4, quiet=0.5)
+    t.page_rect = PAGE_AT
+    t.key("g")
+    t.park_pointer()
+    rest = t.settle(timeout=3, quiet=0.5)
+    t.snap(f"{name}-rest", rest)
+    x, y = t.pt(*ON_HERE)
+    t.move(x, y)
+    time.sleep(0.1)
+    t.move(x + 1, y)
+    hover = t.settle(timeout=2, quiet=0.3)
+    t.snap(f"{name}-hover", hover)
+    box = [int(v * scale) for v in (x - 30, y - 20, x - 5, y + 25)]
+    t.check(frame_diff(region(rest, *box), region(hover, *box), 12) > 15, "the word reacts to the pointer")
+    t.key("i")
+    t.click(*t.pt(*ON_SEE))
+    t.settle(timeout=2, quiet=0.3)
+    t.click(*t.pt(*ON_HERE), count=2)
+    t.park_pointer()
+    t.settle(timeout=2, quiet=0.3)
+    t.snap(f"{name}-editing")
+    open_popover(t)
+    t.snap(f"{name}-popover")
+
+
+@scenario("links.words_look_light", "links")
+def words_look_light(t: T) -> None:
+    words_look(t, "light", app_settings(themePresetName="light", themeVariant="forceLight"), 1, "#ffffffff",
+               "#202020ff")
+
+
+@scenario("links.words_look_dark", "links")
+def words_look_dark(t: T) -> None:
+    words_look(t, "dark", app_settings(themePresetName="dark", themeVariant="forceDark"), 1, "#1e1e22ff", "#e8e8e8ff")
+
+
+@scenario("links.words_look_light_hidpi2", "links")
+def words_look_light_hidpi2(t: T) -> None:
+    words_look(t, "light2", app_settings(themePresetName="light", themeVariant="forceLight"), 2, "#ffffffff",
+               "#202020ff")
+
+
+@scenario("links.words_look_dark_hidpi2", "links")
+def words_look_dark_hidpi2(t: T) -> None:
+    words_look(t, "dark2", app_settings(themePresetName="dark", themeVariant="forceDark"), 2, "#1e1e22ff", "#e8e8e8ff")
+
+
+@scenario("links.words_narrow_window", "links")
+def words_narrow_window(t: T) -> None:
+    """In a narrow window the popover stays inside it, and the word is linked all the same."""
+    t.set_output_size(640)
+    start_words(t)
+    t.page_rect = (71, 59, 71 + PAGE_W - 1, 59 + PAGE_H - 1)   # it is wider than the window
+    edit_here(t)
+    open_popover(t)
+    t.snap("popover")
+    t.type("example.org")
+    t.key("Return")
+    t.settle(timeout=2, quiet=0.3)
+    t.snap("linked")
+    t.check(t.save(), "save")
+    t.check(word_links(t.doc_path) == [("here", "https://example.org")], "the word is a link",
+            str(word_links(t.doc_path)))
+
+
+@scenario("links.words_export", "links")
+def words_export(t: T) -> None:
+    """Linked words are clickable in the exported PDF, with all and with some pages."""
+    words_document(t, one_text(linked(WORDS, ("here", WEB), ("there", "#page=3"))))
+    code, out = run(t, "doc.xopp", "-p", "all.pdf")
+    t.check(code == 0, "export", out)
+    if not shutil.which("qpdf"):
+        t.note("no qpdf: the links in the PDF are not read (the unit tests do)")
+        return
+    found = pdf_links(t.work / "all.pdf")
+    t.check(found == [[WEB, "page 3"], [], []], "both words are links", str(found))
+    run(t, "doc.xopp", "-p", "some.pdf", "--export-range=1,2")
+    found = pdf_links(t.work / "some.pdf")
+    t.check(found == [[WEB], []], "the page that is not exported is no target", str(found))
+
+
+@scenario("links.pdf_text", "links")
+def pdf_text(t: T) -> None:
+    """Select text of the PDF, "Link" in the bar, type an address: an underline that is a link; the words react."""
+    pdf = t.work / "sample.pdf"
+    make_pdf(pdf, pages=1, texts=["Link me please"])
+    out = register_uri_handler(t)
+    t.launch(pdf)
+    t.tool("pdf_text")
+    t.park_pointer()
+    t.settle(timeout=8)
+    time.sleep(1.0)
+    r = t.page(t.settle(timeout=8))
+    sc = (r[2] - r[0] + 1) / 612.0
+    ty = int(r[1] + 80 * sc)
+    left, right = int(r[0] + 74 * sc), int(r[0] + 330 * sc)
+    plain = t.frame()
+    t.drag([(left, ty), (right, ty)], step=6)
+    t.settle(timeout=3)
+    time.sleep(0.4)
+    bar = t.settle()
+    t.snap("bar", bar)
+    t.check(frame_diff(plain, bar) > 4000, "the bar is shown")
+    # The bar is found by its pink swatch; "Link" is the third mark in the row above
+    ys, xs = np.nonzero((np.abs(bar[..., :3].astype(int) - (250, 162, 193)) <= 12).all(axis=-1))
+    if len(xs) == 0:
+        t.check(False, "the bar has a pink swatch")
+        return
+    t.click(int(np.median(xs)) + PINK_TO_LINK[0], int(np.median(ys)) + PINK_TO_LINK[1])
+    opened = t.wait_for(lambda: frame_diff(bar, t.frame()) > 3000, 5)
+    t.settle(timeout=2, quiet=0.3)
+    t.snap("popover")
+    t.check(opened, "the button opens the popover")
+    t.type("xoppe2e://hit/pdf")
+    t.key("Return")
+    t.settle(timeout=3, quiet=0.4)
+    t.park_pointer()
+    t.settle(timeout=2, quiet=0.3)
+    t.snap("linked")
+    t.key("g")
+    before = t.settle(timeout=2, quiet=0.3)
+    t.move(left + 60, ty)
+    time.sleep(0.1)
+    t.move(left + 61, ty)
+    hover = t.settle(timeout=2, quiet=0.3)
+    t.snap("hover", hover)
+    box = (left + 80, ty - 15, right - 20, ty + 5)
+    t.check(frame_diff(region(before, *box), region(hover, *box), 12) > 200, "the words react, not only the line")
+    t.click(left + 60, ty)
+    t.check(t.wait_for(lambda: frame_diff(hover, t.frame()) > 8000, 6, 0.15), "a click asks to open the address")
+    t.settle(timeout=2, quiet=0.3)
+    t.snap("question")
+    t.check(not out.exists(), "nothing is opened before the answer")
+    t.key("Escape")
