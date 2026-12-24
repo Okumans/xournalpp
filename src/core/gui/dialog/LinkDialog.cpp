@@ -5,12 +5,14 @@
 
 #include <pango/pango.h>
 
-#include "control/Control.h"           // for Control
-#include "gui/Builder.h"               // for Builder
-#include "gui/GladeSearchpath.h"       // for GladeSearchPath
-#include "util/glib_casts.h"           // for wrap_for_g_callback_v
-#include "util/i18n.h"                 // for _
-#include "util/raii/CStringWrapper.h"  // for OwnedCString
+#include "control/Control.h"            // for Control
+#include "control/settings/Settings.h"  // for Settings
+#include "gui/Builder.h"                // for Builder
+#include "gui/GladeSearchpath.h"        // for GladeSearchPath
+#include "util/glib_casts.h"            // for wrap_for_g_callback_v
+#include "util/i18n.h"                  // for _
+#include "util/raii/CStringWrapper.h"   // for OwnedCString
+#include "util/safe_casts.h"            // for round_cast
 
 constexpr auto UI_FILE = "linkDialog.ui";
 constexpr auto UI_DIALOG_NAME = "linkDialog";
@@ -89,6 +91,7 @@ LinkDialog::LinkDialog(Control* control, std::function<void(LinkDialog*)> callba
     this->okButton = GTK_BUTTON(builder.get("btOk"));
 
     this->fontButton = GTK_FONT_DIALOG_BUTTON(builder.get("btnFontChooser"));
+    this->showFont(control->getSettings()->getFont());  // of a new link; preset() sets an existing one's
 
     this->layoutLeft = GTK_TOGGLE_BUTTON(builder.get("btnLeftLayout"));
     this->layoutCenter = GTK_TOGGLE_BUTTON(builder.get("btnCenterLayout"));
@@ -167,11 +170,16 @@ void LinkDialog::preset(XojFont font, std::string text, std::string url, TextAli
     adw_window_title_set_title(this->windowTitle, _("Edit link"));
     gtk_window_set_title(this->linkDialog.get(), _("Edit link"));
     gtk_button_set_label(this->okButton, _("Apply"));
-    std::string fontName = font.getName() + " " + std::to_string(font.getSize());
-    PangoFontDescription* fontDesc = pango_font_description_from_string(fontName.c_str());
+    this->showFont(font);
+    this->layoutToggled(layout);
+}
+
+void LinkDialog::showFont(const XojFont& font) {
+    // The size is set as a number: written into the description, a locale's decimal comma would split the family
+    PangoFontDescription* fontDesc = pango_font_description_from_string(font.getName().c_str());
+    pango_font_description_set_size(fontDesc, round_cast<int>(font.getSize() * PANGO_SCALE));
     gtk_font_dialog_button_set_font_desc(this->fontButton, fontDesc);
     pango_font_description_free(fontDesc);
-    this->layoutToggled(layout);
 }
 
 std::string LinkDialog::getText() { return this->linkText; }

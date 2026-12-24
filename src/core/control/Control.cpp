@@ -125,6 +125,7 @@
 #include "util/PathUtil.h"                              // for clea...
 #include "util/PlaceholderString.h"                     // for Plac...
 #include "util/PopupWindowWrapper.h"                    // for PopupWindowWrapper
+#include "util/ShippedFonts.h"                          // for fontMap
 #include "util/Stacktrace.h"                            // for Stac...
 #include "util/StringUtils.h"                           // for char_cast
 #include "util/Util.h"                                  // for exec...
@@ -171,6 +172,9 @@ auto getPeakRssKiBForBenchmark() -> std::optional<long> {
 }  // namespace
 
 Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp(gtkApp) {
+    // Before any widget is made, so that every font list offers the shipped fonts from the start
+    xoj::fonts::fontMap();
+
     this->styleBarController = std::make_unique<xoj::stylebar::StyleBarController>(this);
     this->undoRedo = new UndoRedoHandler(this);
     this->undoRedo->addUndoRedoListener(this);

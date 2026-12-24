@@ -66,6 +66,7 @@
 #include "util/GVariantTemplate.h"    // for makeGVariant
 #include "util/PathUtil.h"            // for clea...
 #include "util/PopupWindowWrapper.h"  // for PopupWindowWrapper
+#include "util/ShippedFonts.h"        // for fontMap
 #include "util/StringUtils.h"
 #include "util/XojMsgBox.h"
 #include "util/i18n.h"              // for _
@@ -3675,7 +3676,7 @@ static bool isFontFamilyAvailable(const std::string& fontName) {
         return false;
     }
 
-    PangoFontMap* fontMap = pango_cairo_font_map_get_default();
+    PangoFontMap* fontMap = xoj::fonts::fontMap();
     if (!fontMap) {
         return false;
     }
@@ -3712,7 +3713,7 @@ static bool isFontDescriptionValid(const std::string& fontDescription) {
         return false;
     }
 
-    PangoFontMap* fontMap = pango_cairo_font_map_get_default();
+    PangoFontMap* fontMap = xoj::fonts::fontMap();
     if (!fontMap) {
         return false;
     }
@@ -3775,7 +3776,7 @@ static int applib_getFonts(lua_State* L) {
     std::string currentFontName = settings->getFont().getName();
 
     // Get the default Pango font map
-    PangoFontMap* fontMap = pango_cairo_font_map_get_default();
+    PangoFontMap* fontMap = xoj::fonts::fontMap();
     if (!fontMap) {
         return luaL_error(L, "Failed to get font map");
     }
