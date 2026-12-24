@@ -31,11 +31,13 @@
 #include "model/TextAlignment.h"
 #include "util/Color.h"
 
+#include "WaitFor.h"
 #include "filesystem.h"
 
 using namespace xoj::stylebar;
 
 namespace {
+using xoj::test::waitFor;
 
 class FakeSource: public StyleBarSource {
 public:
@@ -302,21 +304,6 @@ protected:
                 g_usleep(5000);
             }
         } while (g_get_monotonic_time() < end);
-    }
-
-    template <typename Pred>
-    static bool waitFor(int maxMs, Pred&& pred) {
-        const gint64 end = g_get_monotonic_time() + static_cast<gint64>(maxMs) * 1000;
-        while (true) {
-            while (g_main_context_iteration(nullptr, false)) {}
-            if (pred()) {
-                return true;
-            }
-            if (g_get_monotonic_time() >= end) {
-                return false;
-            }
-            g_usleep(5000);
-        }
     }
 
     void setState(const StyleBarState& st) {
@@ -805,14 +792,14 @@ TEST_F(StyleBarTest, SlideDownTransitionDisablesTargetingImmediatelyAndHidesAfte
     EXPECT_TRUE(gtk_widget_get_visible(GTK_WIDGET(revealer)));
     EXPECT_TRUE(gtk_widget_get_can_target(GTK_WIDGET(revealer)));
     EXPECT_TRUE(gtk_revealer_get_reveal_child(revealer));
-    EXPECT_TRUE(waitFor(2000, [this] { return gtk_revealer_get_child_revealed(revealer); }));
+    EXPECT_TRUE(waitFor([this] { return gtk_revealer_get_child_revealed(revealer); }));
 
     activeSource.st = StyleBarState{};
     activeBar->refresh();
     // Targeting is disabled immediately so clicks pass straight through during slide-out
     EXPECT_FALSE(gtk_revealer_get_reveal_child(revealer));
     EXPECT_FALSE(gtk_widget_get_can_target(GTK_WIDGET(revealer)));
-    EXPECT_TRUE(waitFor(2000, [this] {
+    EXPECT_TRUE(waitFor([this] {
         return !gtk_revealer_get_child_revealed(revealer) && !gtk_widget_get_visible(GTK_WIDGET(revealer));
     }));
 }
@@ -900,7 +887,7 @@ TEST_F(StyleBarTest, WidthTransitionSettlesAndDestroyingMidAnimationIsSafe) {
     ASSERT_NE(row, nullptr);
     auto* rowBox = XOJ_STYLE_ROW_BOX(row);
     EXPECT_EQ(gtk_widget_get_overflow(row), GTK_OVERFLOW_HIDDEN);
-    ASSERT_TRUE(waitFor(500, [&]() { return gtk_widget_get_width(row) > 0; }));
+    ASSERT_TRUE(waitFor([&]() { return gtk_widget_get_width(row) > 0; }));
 
     const int rectWidth = xoj_style_row_box_content_natural_width(rowBox);
     ASSERT_GT(rectWidth, 0);
@@ -909,7 +896,7 @@ TEST_F(StyleBarTest, WidthTransitionSettlesAndDestroyingMidAnimationIsSafe) {
     setState(eraserTool());
     const int eraserWidth = xoj_style_row_box_content_natural_width(rowBox);
     EXPECT_LT(eraserWidth, rectWidth);
-    EXPECT_TRUE(waitFor(1500, [&]() { return !xoj_style_row_box_is_animating_width(rowBox); }));
+    EXPECT_TRUE(waitFor([&]() { return !xoj_style_row_box_is_animating_width(rowBox); }));
     pump(20);
     int natAfter = 0;
     gtk_widget_measure(row, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &natAfter, nullptr, nullptr);

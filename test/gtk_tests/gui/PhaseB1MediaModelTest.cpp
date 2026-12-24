@@ -32,9 +32,12 @@
 #include "util/raii/GObjectSPtr.h"
 #include "util/serializing/ObjectInputStream.h"
 
+#include "WaitFor.h"
 #include "filesystem.h"
 
 namespace {
+using xoj::test::runMainLoop;
+using xoj::test::waitFor;
 
 int drainMainContext(int maxIterations = 200) {
     int count = 0;
@@ -42,20 +45,6 @@ int drainMainContext(int maxIterations = 200) {
         ++count;
     }
     return count;
-}
-
-template <typename Pred>
-bool waitForMainLoopCondition(Pred&& pred, int timeoutMs = 2000) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
-    while (std::chrono::steady_clock::now() < deadline) {
-        drainMainContext(50);
-        if (pred()) {
-            return true;
-        }
-        g_usleep(5'000);
-    }
-    drainMainContext(50);
-    return pred();
 }
 
 std::string makeMinimalAnimatedGif() {
@@ -161,7 +150,7 @@ TEST_F(PhaseB1ClipboardTest, uriOnlyImagePasteWorksWithoutTextureAndPreservesByt
     EXPECT_TRUE(listener->pasteEnabled) << "URI-only clipboard without GDK_TYPE_TEXTURE must enable paste";
 
     ASSERT_TRUE(handler->paste());
-    ASSERT_TRUE(waitForMainLoopCondition([&]() { return !listener->imageDataPayloads.empty(); }));
+    ASSERT_TRUE(waitFor([&]() { return !listener->imageDataPayloads.empty(); }));
     EXPECT_EQ(listener->imageDataPayloads.front(), gifBytes);
     EXPECT_EQ(listener->pixbufCalls, 0);
 
@@ -191,7 +180,7 @@ TEST_F(PhaseB1ClipboardTest, texturePasteAvoidsDoublePngEncodeByPassingEncodedBy
     ASSERT_TRUE(listener->pasteEnabled);
 
     ASSERT_TRUE(handler->paste());
-    ASSERT_TRUE(waitForMainLoopCondition([&]() { return !listener->imageDataPayloads.empty(); }));
+    ASSERT_TRUE(waitFor([&]() { return !listener->imageDataPayloads.empty(); }));
     EXPECT_EQ(listener->pixbufCalls, 0) << "Texture paste should route directly via clipboardPasteImageData";
     const auto probe = xoj::media::probeEncodedImage(listener->imageDataPayloads.front());
     EXPECT_EQ(probe.format, xoj::media::ImageFormat::Png)
@@ -228,7 +217,8 @@ TEST_F(PhaseB1ClipboardTest, destroyingHandlerDuringPendingAsyncPasteIsUafSafe) 
         // Destroy handler and listener immediately before async callbacks run
         handler.reset();
         listener.reset();
-        waitForMainLoopCondition([]() { return false; }, 100);
+        // The callbacks of the read must not touch the destroyed handler: give them the time to arrive
+        runMainLoop(100);
     }
 
     // 2. Encoded MIME stream teardown
@@ -245,7 +235,8 @@ TEST_F(PhaseB1ClipboardTest, destroyingHandlerDuringPendingAsyncPasteIsUafSafe) 
         ASSERT_TRUE(handler->paste());
         handler.reset();
         listener.reset();
-        waitForMainLoopCondition([]() { return false; }, 100);
+        // The callbacks of the read must not touch the destroyed handler: give them the time to arrive
+        runMainLoop(100);
     }
 
     // 3. Texture read teardown
@@ -265,7 +256,8 @@ TEST_F(PhaseB1ClipboardTest, destroyingHandlerDuringPendingAsyncPasteIsUafSafe) 
         ASSERT_TRUE(handler->paste());
         handler.reset();
         listener.reset();
-        waitForMainLoopCondition([]() { return false; }, 100);
+        // The callbacks of the read must not touch the destroyed handler: give them the time to arrive
+        runMainLoop(100);
     }
 
     fs::remove(gifPath);
@@ -368,7 +360,7 @@ TEST_F(PhaseB1ClipboardTest, copySingleAnimatedImagePreservesNativeMimeAndFallba
             },
             &readRes);
 
-    ASSERT_TRUE(waitForMainLoopCondition([&]() { return readRes.done; }));
+    ASSERT_TRUE(waitFor([&]() { return readRes.done; }));
     EXPECT_EQ(readRes.bytes, gifBytes);
 
     handler.reset();

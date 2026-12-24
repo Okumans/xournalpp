@@ -29,6 +29,7 @@
 namespace {
 
 using xoj::sidebar_test::runMainLoop;
+using xoj::sidebar_test::waitFor;
 
 constexpr auto MENU_ACTION = "menu.pick-page-type";
 constexpr auto APPLY_ALL_ACTION = "menu.apply-current-page-type-to-all-pages";
@@ -61,8 +62,8 @@ protected:
 
         bool done = false;
         control->openFileWithoutSavingTheCurrentDocument(pdf, false, -1, [&done](bool) { done = true; });
-        runMainLoop(400);
-        ASSERT_TRUE(done);
+        ASSERT_TRUE(waitFor([&done] { return done; }));
+        runMainLoop();  // and what the window does about the new document
         ASSERT_EQ(control->getDocument()->getPdfPageCount(), 2U);
     }
 

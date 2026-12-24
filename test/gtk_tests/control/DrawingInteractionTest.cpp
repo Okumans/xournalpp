@@ -50,6 +50,8 @@
 #include "model/XojPage.h"
 #include "undo/UndoRedoHandler.h"
 
+#include "WaitFor.h"
+
 namespace {
 
 class InjectedMouse: public MouseInputHandler {
@@ -1321,7 +1323,8 @@ TEST_F(DrawingInteractionTest, shapeStyleRowKeepsTheKeyboardFocusAcrossEdits) {
     ASSERT_EQ(gtk_window_get_focus(win), thin);
     const double before = shape->getStyle().width;
     gtk_widget_activate(thin);
-    pump(400);  // a button's keyboard activation clicks after its press animation
+    // a button's keyboard activation clicks after its press animation
+    xoj::test::waitFor([&] { return shape->getStyle().width != before; });
     EXPECT_NE(shape->getStyle().width, before);
     EXPECT_EQ(gtk_window_get_focus(win), thin);
     control->clearSelection();
@@ -1460,7 +1463,7 @@ TEST_F(DrawingInteractionTest, styleBarIsCompactCenteredOverlayWithoutShiftingFl
     const int winWidth = gtk_widget_get_width(window->getWindow());
 
     control->selectTool(TOOL_SHAPE);
-    pumpMain(260);
+    xoj::test::waitFor([&] { return gtk_revealer_get_child_revealed(GTK_REVEALER(revealer)); });
     EXPECT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
     EXPECT_TRUE(gtk_widget_get_can_target(revealer));
     EXPECT_EQ(gtk_widget_get_margin_bottom(floatingPalette), marginBottomHidden);
@@ -1483,7 +1486,7 @@ TEST_F(DrawingInteractionTest, styleBarIsCompactCenteredOverlayWithoutShiftingFl
     EXPECT_FALSE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
     EXPECT_FALSE(gtk_widget_get_can_target(revealer));
     EXPECT_EQ(gtk_widget_get_margin_bottom(floatingPalette), marginBottomHidden);
-    pumpMain(260);
+    xoj::test::waitFor([&] { return !gtk_widget_get_visible(revealer); });
     EXPECT_FALSE(gtk_widget_get_visible(revealer));
 }
 

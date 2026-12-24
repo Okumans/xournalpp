@@ -36,31 +36,16 @@
 #include "model/Layer.h"
 #include "model/XojPage.h"
 
+#include "WaitFor.h"
 #include "filesystem.h"
 
 namespace xoj::sidebar_test {
 
+using xoj::test::runMainLoop;
+using xoj::test::waitFor;
+
 inline constexpr size_t PAGES_TAB = 1;
 inline constexpr size_t LAYERS_TAB = 2;
-
-/// Runs the main loop for a while: layouts, frame clock ticks and idles
-inline void runMainLoop(int milliseconds = 150) {
-    const gint64 end = g_get_monotonic_time() + milliseconds * 1000;
-    const guint wakeUp = g_timeout_add(10, +[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr);
-    while (g_get_monotonic_time() < end) {
-        g_main_context_iteration(nullptr, true);
-    }
-    g_source_remove(wakeUp);
-}
-
-/// Runs the main loop until the condition holds, for a few seconds at most. Returns whether it does.
-inline bool waitFor(const std::function<bool()>& condition) {
-    const gint64 limit = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
-    while (!condition() && g_get_monotonic_time() < limit) {
-        runMainLoop(20);
-    }
-    return condition();
-}
 
 inline GtkWidget* findWidget(GtkWidget* root, const std::function<bool(GtkWidget*)>& matches) {
     if (matches(root)) {

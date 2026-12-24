@@ -35,18 +35,12 @@
 #include "undo/UndoRedoHandler.h"
 #include "util/PathUtil.h"
 
+#include "WaitFor.h"
 #include "filesystem.h"
 
 namespace {
-
-void runMainLoop(int milliseconds = 150) {
-    const gint64 end = g_get_monotonic_time() + milliseconds * 1000;
-    const guint wakeUp = g_timeout_add(10, +[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr);
-    while (g_get_monotonic_time() < end) {
-        g_main_context_iteration(nullptr, true);
-    }
-    g_source_remove(wakeUp);
-}
+using xoj::test::runMainLoop;
+using xoj::test::waitFor;
 
 /// Writes a notebook with that many pages
 void writeNotebook(const fs::path& path, size_t pages) {
@@ -108,8 +102,8 @@ protected:
     void open(const fs::path& file) {
         bool done = false;
         control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [&done](bool) { done = true; });
-        runMainLoop(300);
-        ASSERT_TRUE(done);
+        ASSERT_TRUE(waitFor([&done] { return done; }));
+        runMainLoop();  // and what the sidebar and the window do about the new document
     }
 
     fs::path documentPath() {
@@ -157,10 +151,7 @@ TEST_F(SaveTargetsGtkTest, aDocumentOpenedDuringASaveKeepsItsOwnPathAndState) {
     });
     open(second);
     release.join();
-    for (int i = 0; i < 200 && !done; ++i) {
-        runMainLoop(20);
-    }
-    ASSERT_TRUE(done);
+    ASSERT_TRUE(waitFor([&done] { return done; }));
 
     EXPECT_EQ(documentPath(), second) << "the next save would write the new document over the old file";
     EXPECT_FALSE(control->getUndoRedoHandler()->isChanged()) << "the saved state of the old document was applied";
@@ -195,9 +186,7 @@ TEST_F(SaveTargetsGtkTest, aSaveRequestedForAReplacedDocumentWritesNothing) {
     auto* job = new SaveJob(control.get(), [&saved](bool ok) { saved = ok; }, chosen, first);
     control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
     job->unref();
-    for (int i = 0; i < 100 && !saved; ++i) {
-        runMainLoop(20);
-    }
+    waitFor([&saved] { return saved.has_value(); });
     EXPECT_EQ(saved, std::optional<bool>(false));
     EXPECT_FALSE(fs::exists(chosen));
     EXPECT_EQ(documentPath(), second);
@@ -217,9 +206,7 @@ TEST_F(SaveTargetsGtkTest, aFailedSaveAsKeepsTheDocumentPath) {
     auto* job = new SaveJob(control.get(), [&saved](bool ok) { saved = ok; }, blocked);
     control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
     job->unref();
-    for (int i = 0; i < 100 && !saved; ++i) {
-        runMainLoop(20);
-    }
+    waitFor([&saved] { return saved.has_value(); });
     EXPECT_EQ(saved, std::optional<bool>(false));
     EXPECT_EQ(documentPath(), own);
 }
@@ -232,8 +219,7 @@ TEST_F(SaveTargetsGtkTest, restoringTheEmergencySaveKeepsTheFolderForTheNextSave
         loaded = ok;
         control->finishEmergencySaveRestore(file, ok);
     });
-    runMainLoop(300);
-    ASSERT_TRUE(loaded);
+    ASSERT_TRUE(waitFor([&loaded] { return loaded; }));
     EXPECT_EQ(control->getSettings()->getLastSavePath(), dir);
     std::error_code ec;
     fs::remove(file, ec);

@@ -15,8 +15,10 @@
 #include "util/safe_casts.h"
 
 #include "ToolFixture.h"
+#include "WaitFor.h"
 
 namespace {
+using xoj::test::waitFor;
 
 class ActionStatesGtkTest: public ::testing::Test, public ToolFixture {
 protected:
@@ -128,12 +130,14 @@ TEST_F(ActionStatesGtkTest, FirstPageOffsetFromThePreferencesMovesThePages) {
     const int xBefore = xournal->getViewFor(0)->getPixelPosition().x;
 
     control->showSettings();
-    runFor(300);
+    waitFor([&] { return findInDialogs("spPairsOffset").second != nullptr; });
     auto [dialog, spin] = findInDialogs("spPairsOffset");
     ASSERT_NE(spin, nullptr);
     adw_spin_row_set_value(ADW_SPIN_ROW(spin), 0);
     gtk_window_close(GTK_WINDOW(dialog));
-    runFor(300);
+    waitFor([&] {
+        return control->getSettings()->getPairsOffset() == 0 && xournal->getViewFor(0)->getPixelPosition().x != xBefore;
+    });
 
     ASSERT_EQ(control->getSettings()->getPairsOffset(), 0);
     EXPECT_NE(xournal->getViewFor(0)->getPixelPosition().x, xBefore);
@@ -168,12 +172,16 @@ TEST_F(ActionStatesGtkTest, FillOpacityWorksForTheShapeTool) {
         choose(type);
         ASSERT_TRUE(enabled(Action::TOOL_FILL_OPACITY)) << type;
         db()->fireActivateAction(Action::TOOL_FILL_OPACITY);
-        runFor(200);
+        waitFor([&] { return findInDialogs("scaleAlpha").second != nullptr; });
         auto [dialog, scale] = findInDialogs("scaleAlpha");
         ASSERT_NE(scale, nullptr) << "no dialog for tool " << type;
         gtk_range_set_value(GTK_RANGE(scale), 20);
         g_signal_emit_by_name(findById(dialog, "btOk"), "clicked");
-        runFor(200);
+        // Also until the dialog is gone: the next tool looks for its own
+        waitFor([&] {
+            return control->getToolHandler()->getTool(type).getFillAlpha() == 51 &&
+                   findInDialogs("scaleAlpha").second == nullptr;
+        });
         EXPECT_EQ(control->getToolHandler()->getTool(type).getFillAlpha(), 51) << type;
     }
     choose(TOOL_ERASER);
@@ -199,7 +207,10 @@ TEST_F(ActionStatesGtkTest, ThePaletteDoesNotFindTheUndoOfACommandByItsName) {
     pump();
 
     gtk_widget_activate_action(GTK_WIDGET(window->getWindow()), "win.command-palette", nullptr);
-    runFor(300);
+    waitFor([&] {
+        return findWidget(GTK_WIDGET(window->getWindow()),
+                          [](GtkWidget* w) { return GTK_IS_SEARCH_ENTRY(w) && gtk_widget_get_mapped(w); }) != nullptr;
+    });
     GtkWidget* popover = findWidget(GTK_WIDGET(window->getWindow()),
                                     [](GtkWidget* w) { return gtk_widget_has_css_class(w, "command-palette"); });
     ASSERT_NE(popover, nullptr);

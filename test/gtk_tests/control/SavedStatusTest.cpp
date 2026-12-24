@@ -32,18 +32,12 @@
 #include "undo/UndoRedoHandler.h"
 #include "util/PathUtil.h"
 
+#include "WaitFor.h"
 #include "filesystem.h"
 
 namespace {
-
-void runMainLoop(int milliseconds = 150) {
-    const gint64 end = g_get_monotonic_time() + milliseconds * 1000;
-    const guint wakeUp = g_timeout_add(10, +[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr);
-    while (g_get_monotonic_time() < end) {
-        g_main_context_iteration(nullptr, true);
-    }
-    g_source_remove(wakeUp);
-}
+using xoj::test::runMainLoop;
+using xoj::test::waitFor;
 
 /// Waits for the worker thread alone: the main loop does not run, so nothing is told yet that the job is over
 bool waitForFile(const fs::path& path) {
@@ -199,15 +193,13 @@ protected:
         control->save([&saved](bool ok) { saved = ok; });
         ASSERT_TRUE(waitForFile(target));
         meanwhile();
-        runMainLoop(300);
-        ASSERT_TRUE(saved);
+        ASSERT_TRUE(waitFor([&saved] { return saved; }));
     }
 
-    void autosaveAndWait() {
+    void autosave() {
         auto* job = new AutosaveJob(control.get());
         control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
         job->unref();
-        runMainLoop(500);
     }
 
     GladeSearchpath paths;
@@ -255,14 +247,14 @@ TEST_F(SavedStatusGtkTest, closingAsksAgainIfTheDocumentChangedWhileSaving) {
     ASSERT_EQ(strokesIn(target), 1U);
     g_usleep(100000);
     draw();
-    runMainLoop(400);
+    waitFor([&] { return closed != 0 || findMessage() != nullptr; });
 
     EXPECT_EQ(closed, 0) << "closed although a stroke is not in the file";
     ASSERT_NE(findMessage(), nullptr) << "the user is asked again";
     EXPECT_EQ(control->getDocument()->getPage(0)->getSelectedLayer()->getElements().size(), 2U);
 
     answer(SAVE);
-    runMainLoop(500);
+    waitFor([&closed] { return closed != 0; });
     EXPECT_EQ(closed, 1);
     EXPECT_EQ(strokesIn(target), 2U);
 }
@@ -271,18 +263,21 @@ TEST_F(SavedStatusGtkTest, aFailedAutosaveIsTriedAgain) {
     draw();
     setTarget(dir / "missing" / "note.xopp");
     control->getScheduler()->start();
-    autosaveAndWait();
+    autosave();
+    waitFor([] { return !textOfMessage().empty(); });
     EXPECT_NE(textOfMessage().find("autosaving"), std::string::npos) << textOfMessage();
     EXPECT_TRUE(undoRedo().isChangedAutosave());
 
     // The same failure again is not reported a second time
     gtk_window_destroy(findMessage());
-    autosaveAndWait();
+    autosave();
+    runMainLoop(500);  // No second message must appear: give the job and its report the time to
     EXPECT_EQ(findMessage(), nullptr) << textOfMessage();
     EXPECT_TRUE(undoRedo().isChangedAutosave());
 
     fs::create_directories(dir / "missing");
-    autosaveAndWait();
+    autosave();
+    waitFor([this] { return !undoRedo().isChangedAutosave(); });
     EXPECT_FALSE(undoRedo().isChangedAutosave());
 }
 
@@ -301,8 +296,12 @@ protected:
         gzwrite(f, xml.data(), static_cast<unsigned>(xml.size()));
         gzclose(f);
 
-        control->openFileWithoutSavingTheCurrentDocument(
-                emergency, false, -1, [this](bool loaded) { control->finishEmergencySaveRestore(emergency, loaded); });
+        bool restored = false;
+        control->openFileWithoutSavingTheCurrentDocument(emergency, false, -1, [this, &restored](bool loaded) {
+            control->finishEmergencySaveRestore(emergency, loaded);
+            restored = true;
+        });
+        ASSERT_TRUE(waitFor([&restored] { return restored; }));
         runMainLoop();
     }
 
@@ -336,8 +335,8 @@ TEST_F(RestoredEmergencySaveGtkTest, aFailedSaveKeepsTheFile) {
     control->getScheduler()->start();
     bool called = false;
     control->save([&called](bool) { called = true; });
-    runMainLoop(500);
-    ASSERT_TRUE(called);
+    ASSERT_TRUE(waitFor([&called] { return called; }));
+    runMainLoop(100);  // The file must stay: give a removal the time to happen
     EXPECT_TRUE(fs::exists(emergency));
 }
 

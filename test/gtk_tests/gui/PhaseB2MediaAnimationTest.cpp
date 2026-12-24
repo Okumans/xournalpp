@@ -50,9 +50,11 @@
 #include "util/raii/CairoWrappers.h"
 #include "view/DocumentView.h"
 
+#include "WaitFor.h"
 #include "filesystem.h"
 
 namespace {
+using xoj::test::waitFor;
 
 int drainMainContext(int maxIterations = 250) {
     int count = 0;
@@ -60,20 +62,6 @@ int drainMainContext(int maxIterations = 250) {
         ++count;
     }
     return count;
-}
-
-template <typename Pred>
-bool waitForMainLoopCondition(Pred&& pred, int timeoutMs = 2500) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
-    while (std::chrono::steady_clock::now() < deadline) {
-        drainMainContext(100);
-        if (pred()) {
-            return true;
-        }
-        g_usleep(5'000);
-    }
-    drainMainContext(100);
-    return pred();
 }
 
 void appendLE16(std::string& out, uint16_t v) {
@@ -235,7 +223,7 @@ protected:
         ASSERT_TRUE(control->getCurrentPage());
 
         window->show(nullptr);
-        ASSERT_TRUE(waitForMainLoopCondition([&]() {
+        ASSERT_TRUE(waitFor([&]() {
             GtkWidget* w = canvas();
             return w && gtk_widget_get_mapped(w) && gtk_widget_get_width(w) > 0 && gtk_widget_get_height(w) > 0;
         }));
@@ -280,7 +268,7 @@ protected:
             genBefore = pv->getBufferGeneration();
             change();
         }
-        if (!waitForMainLoopCondition([&]() { return pv->getBufferGeneration() > genBefore; })) {
+        if (!waitFor([&]() { return pv->getBufferGeneration() > genBefore; })) {
             return ::testing::AssertionFailure() << "the page buffer was not rerendered";
         }
         scheduler->finishTask();
@@ -350,7 +338,7 @@ TEST_F(PhaseB2MediaAnimationTest, UafAndAbaStressAcrossUndoRedoSelectionMoveAndP
     control->insertNewPage(1);
     xv()->scrollTo(0);
     drainMainContext();
-    ASSERT_TRUE(waitForMainLoopCondition([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
+    ASSERT_TRUE(waitFor([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
 
     const std::string gifBytes = makeTransparentTwoFrameGif(10);
     const Image* imgPtr = addAnimatedGifToPage(0, gifBytes, xoj::util::Matrix::SCALING(10.0, 10.0).translate(4, 4));
@@ -429,7 +417,7 @@ TEST_F(PhaseB2MediaAnimationTest, LazyLoadedAnimatedGifFromXoppDiscoveredWithout
 
     // The window must be mapped and laid out before the load, otherwise (e.g. under a headless compositor) the
     // controller has no visible page to scan yet. This is independent of the discovery-without-RenderJob check.
-    ASSERT_TRUE(waitForMainLoopCondition([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
+    ASSERT_TRUE(waitFor([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
 
     // Stop scheduler first to verify discovery happens purely on document load/sync without needing RenderJob!
     control->getScheduler()->stop();
@@ -437,7 +425,7 @@ TEST_F(PhaseB2MediaAnimationTest, LazyLoadedAnimatedGifFromXoppDiscoveredWithout
     // The GIF sits at the top of the page; make sure the viewport shows it (the initial scroll offset is not
     // guaranteed), then wait for the controller to discover it. The scheduler is stopped, so no RenderJob can help.
     xv()->scrollTo(0);
-    ASSERT_TRUE(waitForMainLoopCondition([&]() { return mc()->getActiveSessionCount() == 1U; }));
+    ASSERT_TRUE(waitFor([&]() { return mc()->getActiveSessionCount() == 1U; }));
 
     PageRef loadedPage = control->getDocument()->getPage(0);
     ASSERT_TRUE(loadedPage);
@@ -453,7 +441,7 @@ TEST_F(PhaseB2MediaAnimationTest, LazyLoadedAnimatedGifFromXoppDiscoveredWithout
     EXPECT_TRUE(mc()->isTimerActive());
 
     control->getScheduler()->start();
-    ASSERT_TRUE(waitForMainLoopCondition([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
+    ASSERT_TRUE(waitFor([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
     fs::remove(xoppPath);
 }
 
@@ -461,7 +449,7 @@ TEST_F(PhaseB2MediaAnimationTest, VisibilityLayerPresentationAndPowerGating) {
     control->insertNewPage(1);
     xv()->scrollTo(0);
     drainMainContext();
-    ASSERT_TRUE(waitForMainLoopCondition([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
+    ASSERT_TRUE(waitFor([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
 
     const std::string gifBytes = makeTransparentTwoFrameGif(10);
     // Place GIF near top-left of page 0 (0..80, 0..40)
@@ -521,7 +509,7 @@ TEST_F(PhaseB2MediaAnimationTest, VisibilityLayerPresentationAndPowerGating) {
     EXPECT_FALSE(mc()->hasToplevelWatcher());
 
     window->show(nullptr);
-    ASSERT_TRUE(waitForMainLoopCondition([&]() { return gtk_widget_get_mapped(canvas()); }));
+    ASSERT_TRUE(waitFor([&]() { return gtk_widget_get_mapped(canvas()); }));
     drainMainContext();
     EXPECT_EQ(mc()->getActiveSessionCount(), 1U);
     EXPECT_TRUE(mc()->isTimerActive());
@@ -552,7 +540,7 @@ TEST_F(PhaseB2MediaAnimationTest, VisibilityLayerPresentationAndPowerGating) {
 }
 
 TEST_F(PhaseB2MediaAnimationTest, ZeroRenderJobGpuOverlayTransparencyAndOcclusionFallback) {
-    ASSERT_TRUE(waitForMainLoopCondition([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
+    ASSERT_TRUE(waitFor([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
     auto* pv = xv()->getViewFor(0);
     auto* scheduler = control->getScheduler();
 
@@ -591,15 +579,12 @@ TEST_F(PhaseB2MediaAnimationTest, ZeroRenderJobGpuOverlayTransparencyAndOcclusio
     // Record baseline RenderJobs count, then let the REAL GSource timer advance frames on the main loop!
     const uint64_t jobsBeforePlayback = scheduler->getRenderJobsEnqueuedCount();
     const gint64 tStart = g_get_monotonic_time();
-    ASSERT_TRUE(waitForMainLoopCondition(
-            [&]() {
-                const RenderedImage img = renderCanvas(1);
-                const auto orig = pageOriginInWidget(0);
-                const ColorU8 rightPx = img.rgb(orig.x + 95, orig.y + 55);
-                return rightPx.blue > 220U && rightPx.red < 30U;
-            },
-            1500))
-            << "Real monotonic timer must advance GIF to frame 1 (blue right half)";
+    ASSERT_TRUE(waitFor([&]() {
+        const RenderedImage img = renderCanvas(1);
+        const auto orig = pageOriginInWidget(0);
+        const ColorU8 rightPx = img.rgb(orig.x + 95, orig.y + 55);
+        return rightPx.blue > 220U && rightPx.red < 30U;
+    })) << "Real monotonic timer must advance GIF to frame 1 (blue right half)";
 
     // CRITICAL INVARIANT: ZERO RenderJobs enqueued during unobstructed GPU overlay playback!
     EXPECT_EQ(scheduler->getRenderJobsEnqueuedCount(), jobsBeforePlayback);
@@ -670,7 +655,7 @@ TEST_F(PhaseB2MediaAnimationTest, ZeroRenderJobGpuOverlayTransparencyAndOcclusio
 }
 
 TEST_F(PhaseB2MediaAnimationTest, TransformedOverlayAndRecolorizeMainView) {
-    ASSERT_TRUE(waitForMainLoopCondition([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
+    ASSERT_TRUE(waitFor([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
 
     const std::string gifBytes = makeTransparentTwoFrameGif(HELD_DELAY_CS);
     // 1. Non-uniform scale + rotation + translation (maps 8x4 -> rotated rect near (120, 120))
@@ -765,7 +750,7 @@ TEST_F(PhaseB2MediaAnimationTest, EditSelectionAnimatesAndResumesGpuOverlayOnDes
     control->insertNewPage(1);
     xv()->scrollTo(0);
     drainMainContext();
-    ASSERT_TRUE(waitForMainLoopCondition([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
+    ASSERT_TRUE(waitFor([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
     auto* scheduler = control->getScheduler();
 
     const std::string gifBytes = makeTransparentTwoFrameGif(HELD_DELAY_CS);
@@ -841,7 +826,7 @@ TEST_F(PhaseB2MediaAnimationTest, EditSelectionAnimatesAndResumesGpuOverlayOnDes
 }
 
 TEST_F(PhaseB2MediaAnimationTest, HigherLayerOcclusionMinimizeDuringPendingRerenderAndStaticExport) {
-    ASSERT_TRUE(waitForMainLoopCondition([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
+    ASSERT_TRUE(waitFor([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
     auto* pv = xv()->getViewFor(0);
     PageRef page0 = control->getDocument()->getPage(0);
 

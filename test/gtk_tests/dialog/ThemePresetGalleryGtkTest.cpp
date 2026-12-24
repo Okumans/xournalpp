@@ -31,9 +31,11 @@
 #include "util/PathUtil.h"
 #include "util/raii/CairoWrappers.h"
 
+#include "WaitFor.h"
 #include "filesystem.h"
 
 namespace {
+using xoj::test::waitFor;
 constexpr int CUSTOM = 0;
 constexpr int DARK = 1;
 constexpr int LIGHT = 2;
@@ -42,17 +44,6 @@ constexpr Color PURPLE(0xff9141acU);
 
 void drainMainContext() {
     for (int i = 0; i < 300 && g_main_context_iteration(nullptr, false); ++i) {}
-}
-
-/// Runs the main loop until the condition holds; false after some seconds
-bool waitFor(const std::function<bool()>& condition) {
-    const gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
-    const guint wakeUps = g_timeout_add(10, +[](gpointer) -> gboolean { return true; }, nullptr);
-    while (!condition() && g_get_monotonic_time() < end) {
-        g_main_context_iteration(nullptr, true);
-    }
-    g_source_remove(wakeUps);
-    return condition();
 }
 
 GtkWidget* findWidget(GtkWidget* root, const std::function<bool(GtkWidget*)>& matches) {

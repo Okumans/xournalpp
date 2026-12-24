@@ -71,8 +71,13 @@ TEST_F(PageOptionGtkTest, thePageOfOpenFileIsShown) {
 TEST_F(PageOptionGtkTest, noPageAskedForAndAPageWhichDoesNotExistStayOnTheFirst) {
     control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [](bool ok) { ASSERT_TRUE(ok); });
     EXPECT_TRUE(shows(0)) << control->getCurrentPageNo();
-    control->openFileWithoutSavingTheCurrentDocument(file, false, 98, [](bool ok) { ASSERT_TRUE(ok); });
-    runMainLoop(300);
+    bool opened = false;
+    control->openFileWithoutSavingTheCurrentDocument(file, false, 98, [&opened](bool ok) {
+        ASSERT_TRUE(ok);
+        opened = true;
+    });
+    ASSERT_TRUE(waitFor([&opened] { return opened; }));
+    runMainLoop();  // A scroll to another page would still be on its way
     EXPECT_LT(control->getCurrentPageNo(), 3u);
 }
 

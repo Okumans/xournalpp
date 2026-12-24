@@ -51,6 +51,7 @@
 #include "util/serializing/ObjectOutputStream.h"
 #include "view/overlays/OverlayView.h"
 
+#include "WaitFor.h"
 #include "config.h"
 #include "filesystem.h"
 
@@ -67,21 +68,14 @@ struct LatexControllerTestPeer {
 };
 
 namespace {
+using xoj::test::runMainLoop;
+using xoj::test::waitFor;
 
 /// The pointer at a height of the page, at 100 %
 PositionInputData pointerAt(double y) {
     PositionInputData pos{};
     pos.y = y;
     return pos;
-}
-
-void runMainLoop(int milliseconds = 100) {
-    const gint64 end = g_get_monotonic_time() + milliseconds * 1000;
-    const guint wakeUp = g_timeout_add(10, +[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr);
-    while (g_get_monotonic_time() < end) {
-        g_main_context_iteration(nullptr, true);
-    }
-    g_source_remove(wakeUp);
 }
 
 /// The layers of a page, bottom to top, with their elements in stacking order, and the paper colour

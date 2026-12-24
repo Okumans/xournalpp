@@ -156,7 +156,7 @@ TEST_F(SidebarMiniatureFlashGtkTest, theEmptyPageIsRecolouredLikeTheRenderedOne)
     const uint32_t first = colourOf(layerMiniature(0));
     EXPECT_NE(first, WHITE);
     deliver();
-    runMainLoop(300);
+    runMainLoop(300);  // The picture must not change: give it the time to arrive
     EXPECT_EQ(colourOf(layerMiniature(0)), first);
 }
 
@@ -235,7 +235,7 @@ TEST_F(SidebarMiniatureFlashGtkTest, aMovedOrAddedLayerKeepsThePictures) {
             EXPECT_EQ(colourOf(layerMiniature(newOrEmpty)), DARK) << tab;
         }
         deliver();
-        runMainLoop(300);
+        runMainLoop(300);  // The picture must not change: give it the time to arrive
         EXPECT_EQ(colourOf(layerMiniature(2)), RED) << tab;
         filled->removeElement(stroke);
     }
@@ -244,8 +244,9 @@ TEST_F(SidebarMiniatureFlashGtkTest, aMovedOrAddedLayerKeepsThePictures) {
 TEST_F(SidebarMiniatureFlashGtkTest, aPreviousPictureIsRecolouredOnce) {
     recolourMiniatures();
     showTab(LAYERS_TAB);
+    const uint32_t empty = colourOf(layerMiniature(0));
     fillLayer(RED);
-    runMainLoop(400);
+    ASSERT_TRUE(waitFor([&] { return colourOf(layerMiniature(0)) != empty; }));
     const uint32_t delivered = colourOf(layerMiniature(0));
 
     holdBack();

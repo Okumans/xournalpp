@@ -22,18 +22,12 @@
 #include "gui/MainWindow.h"
 #include "util/PathUtil.h"
 
+#include "WaitFor.h"
 #include "filesystem.h"
 
 namespace {
-
-void runMainLoop(int milliseconds = 150) {
-    const gint64 end = g_get_monotonic_time() + milliseconds * 1000;
-    const guint wakeUp = g_timeout_add(10, +[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr);
-    while (g_get_monotonic_time() < end) {
-        g_main_context_iteration(nullptr, true);
-    }
-    g_source_remove(wakeUp);
-}
+using xoj::test::runMainLoop;
+using xoj::test::waitFor;
 
 std::vector<fs::path> brokenSettings() {
     std::vector<fs::path> res;
