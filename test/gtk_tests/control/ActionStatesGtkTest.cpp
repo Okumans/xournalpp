@@ -119,4 +119,27 @@ TEST_F(ActionStatesGtkTest, ChangesWhileBlockedApplyOnUnblock) {
     EXPECT_FALSE(enabled(Action::SELECT_FONT));
 }
 
+TEST_F(ActionStatesGtkTest, FirstPageOffsetFromThePreferencesMovesThePages) {
+    control->insertNewPage(1);
+    control->insertNewPage(2);
+    db()->fireChangeActionState(Action::PAIRED_PAGES_MODE, true);
+    db()->fireChangeActionState(Action::PAIRED_PAGES_OFFSET, 1);
+    runFor(200);
+    const int xBefore = xournal->getViewFor(0)->getPixelPosition().x;
+
+    control->showSettings();
+    runFor(300);
+    auto [dialog, spin] = findInDialogs("spPairsOffset");
+    ASSERT_NE(spin, nullptr);
+    adw_spin_row_set_value(ADW_SPIN_ROW(spin), 0);
+    gtk_window_close(GTK_WINDOW(dialog));
+    runFor(300);
+
+    ASSERT_EQ(control->getSettings()->getPairsOffset(), 0);
+    EXPECT_NE(xournal->getViewFor(0)->getPixelPosition().x, xBefore);
+    GVariant* state = g_action_get_state(G_ACTION(db()->getAction(Action::PAIRED_PAGES_OFFSET).get()));
+    EXPECT_EQ(g_variant_get_int32(state), 0);
+    g_variant_unref(state);
+}
+
 }  // namespace

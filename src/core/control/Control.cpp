@@ -1891,6 +1891,7 @@ void Control::showSettings() {
         SidebarNumberingStyle sidebarStyle;
         std::optional<std::filesystem::path> colorPaletteSetting;
         RecolorParameters recolorParameters;
+        int pairsOffset;
     } settingsBeforeDialog = {
             settings->getCanvasColor(CanvasRole::PageBorder),
             settings->getAddVerticalSpace(),
@@ -1905,6 +1906,7 @@ void Control::showSettings() {
             settings->getSidebarNumberingStyle(),
             settings->getColorPaletteSetting(),
             settings->getRecolorParameters(),
+            settings->getPairsOffset(),
     };
 
     auto dlg = xoj::popup::PopupWindowWrapper<SettingsDialog>(
@@ -1959,6 +1961,12 @@ void Control::showSettings() {
 
                     xournal->layoutPages();
                     win->getLayout()->scrollRelative(xChange, yChange);
+                }
+
+                if (settingsBeforeDialog.pairsOffset != settings->getPairsOffset()) {
+                    // The dialog has saved the setting: this lays the pages out anew
+                    ctrl->setPairsOffset(settings->getPairsOffset());
+                    ctrl->getActionDatabase()->setActionState(Action::PAIRED_PAGES_OFFSET, settings->getPairsOffset());
                 }
 
                 if (settingsBeforeDialog.stylusCursorType != settings->getStylusCursorType() ||
