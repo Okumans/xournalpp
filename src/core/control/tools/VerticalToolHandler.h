@@ -70,6 +70,7 @@ public:
     bool onKeyReleaseEvent(const KeyEvent& event) override;
     /// Gives the adopted elements back to their places in the layer, unmoved
     bool abandon() override;
+    bool holdsElements() const override { return true; }
 
     std::unique_ptr<xoj::view::OverlayView> createView(xoj::view::Repaintable* parent) const override;
 

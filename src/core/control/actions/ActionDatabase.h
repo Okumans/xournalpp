@@ -116,7 +116,6 @@ public:
 
 private:
     EnumIndexedArray<ActionRef, Action> gActions;
-    EnumIndexedArray<gulong, Action> signalIds;
     Control* control;
     GtkApplicationWindow* win;
 

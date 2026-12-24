@@ -94,7 +94,7 @@ void PenInputHandler::cancelActiveInput() {
         }
         if (auto* view = this->inputContext ? this->inputContext->getView() : nullptr) {
             if (auto* selection = view->getSelection()) {
-                selection->cancelHandleDrag();
+                selection->cancelDrag();
             }
             view->getCursor()->setMouseDown(false);
             view->getCursor()->setTemporaryHand(view->isSpacePanHeld());
@@ -598,7 +598,7 @@ auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
     if (cancelAction) {
         // Cancel the sequence and trigger the necessary action
         if (selection) {
-            selection->cancelHandleDrag();  // a cancelled sequence is not a release: the end goes back
+            selection->cancelDrag();  // a cancelled sequence is not a release: the end goes back
         }
         XojPageView* pageUnderTap = this->sequenceStartPage ? this->sequenceStartPage : getPageAtCurrentPosition(event);
         if (pageUnderTap) {

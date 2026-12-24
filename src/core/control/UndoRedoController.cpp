@@ -23,6 +23,13 @@ UndoRedoController::UndoRedoController(Control* control): control(control) {}
 
 UndoRedoController::~UndoRedoController() = default;
 
+/// Undo and redo never run during a gesture: it ends first, by its own rules
+static void endRunningGesture(Control* control) {
+    if (auto* win = control->getWindow()) {
+        win->getXournal()->cancelActiveToolInput();
+    }
+}
+
 void UndoRedoController::before(bool keepFocus) {
     EditSelection* selection = control->getWindow()->getXournal()->getSelection();
     if (selection != nullptr) {
@@ -87,6 +94,7 @@ void UndoRedoController::reselect(Control* control) {
 }
 
 void UndoRedoController::undo(Control* control) {
+    endRunningGesture(control);
     UndoRedoController handler(control);
     handler.before();
 
@@ -96,10 +104,14 @@ void UndoRedoController::undo(Control* control) {
 }
 
 void UndoRedoController::redo(Control* control) {
+    endRunningGesture(control);
     UndoRedoController handler(control);
     handler.before();
 
-    control->getUndoRedoHandler()->redo();
+    // Ending the gesture may have added a step, after which there is nothing to redo
+    if (control->getUndoRedoHandler()->canRedo()) {
+        control->getUndoRedoHandler()->redo();
+    }
 
     handler.after();
 }

@@ -302,12 +302,8 @@ bool XojPageView::startShapeLabel(const Element* shape, ShapeId id, double x, do
         return false;
     }
 
-    if (this->selector) {
-        // The second press of the double-click started a rectangle or lasso: its release must not select anything
-        this->selector->getViewPool()->dispatchAndClear(xoj::view::SelectorView::DELETE_VIEWS_REQUEST,
-                                                        Range(0, 0, this->getWidth(), this->getHeight()));
-        this->selector.reset();
-    }
+    // The second press of the double-click started a rectangle or lasso: its release must not select anything
+    dropSelector();
     this->xournal->endTextAllPages(this);
     this->xournal->getControl()->getSearchBar()->showSearchBar(false);
     endText();
@@ -469,11 +465,7 @@ void XojPageView::cancelSmartSelect() {
         return;
     }
 
-    if (this->selector) {
-        this->selector->getViewPool()->dispatchAndClear(xoj::view::SelectorView::DELETE_VIEWS_REQUEST,
-                                                        Range(0, 0, this->getWidth(), this->getHeight()));
-        this->selector.reset();
-    }
+    dropSelector();
 
     auto* pdfToolbox = this->xournal->getControl()->getWindow()->getPdfToolbox();
     if (pdfToolbox->hasSelection() && !pdfToolbox->getSelection()->isFinalized()) {
@@ -491,6 +483,14 @@ void XojPageView::cancelSmartSelect() {
     this->smartSelectState = SmartSelectState::Undecided;
     this->smartSelectShift = false;
     this->smartSelectAlt = false;
+}
+
+void XojPageView::dropSelector() {
+    if (this->selector) {
+        this->selector->getViewPool()->dispatchAndClear(xoj::view::SelectorView::DELETE_VIEWS_REQUEST,
+                                                        Range(0, 0, this->getWidth(), this->getHeight()));
+        this->selector.reset();
+    }
 }
 
 void XojPageView::startLink() {
@@ -546,6 +546,7 @@ void XojPageView::cancelActiveToolInput() {
     this->inLatexDoubleClick = false;
     this->startEditingOnButtonRelease = false;
     this->cancelSmartSelect();
+    this->dropSelector();
 
     for (auto& [family, gesture]: this->lingeringGestures) {
         gesture->onSequenceCancelEvent();
@@ -561,7 +562,10 @@ void XojPageView::cancelActiveToolInput() {
     }
 }
 
+bool XojPageView::gestureHoldsElements() const { return this->inputHandler && this->inputHandler->holdsElements(); }
+
 void XojPageView::abandonGesture() {
+    this->dropSelector();
     auto* control = this->xournal->getControl();
     if (this->currentSequenceDeviceId) {
         auto* pdfToolbox = control->getWindow()->getPdfToolbox();
@@ -1257,6 +1261,7 @@ void XojPageView::onSequenceCancelEvent(DeviceId deviceId) {
     currentSequenceDeviceId.reset();
 
     this->cancelSmartSelect();
+    this->dropSelector();
 
     if (this->inputHandler) {
         this->inputHandler->onSequenceCancelEvent();

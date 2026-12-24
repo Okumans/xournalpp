@@ -104,6 +104,9 @@ public:
 
     void endSplineAllPages() const;
     void cancelActiveToolInput() const;
+    /// For commands about to edit the document: ends the input (eraser, vertical space) which holds some of its
+    /// elements. Other gestures go on.
+    void endGesturesHoldingElements() const;
     void resetShapeRecognizers() const;
 
     int getDisplayWidth() const;

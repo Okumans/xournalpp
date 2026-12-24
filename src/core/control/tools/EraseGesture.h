@@ -32,6 +32,7 @@ public:
     /// What is erased stays erased
     void onSequenceCancelEvent() override { finish(); }
     bool abandon() override;
+    bool holdsElements() const override { return true; }
 
 private:
     void finish();

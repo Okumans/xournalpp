@@ -357,13 +357,11 @@ public:
     bool hasHandleDrag() const;
 
     /**
-     * Puts the element back as it was when its handle was pressed, and ends the drag, as the gesture is over without a
-     * release: Escape, a cancelled sequence, a tool change. Also the first thing every way of letting go of the
-     * selection does (clearing it, deleting it, undo and redo, closing the page, destroying it), so a drag never
-     * outlives its gesture and an element is never left half-dragged. Does nothing without a drag.
-     * @return whether there was a drag
+     * Takes back the running drag (move, resize, rotation or one of an element's own handles): everything is as it was
+     * at the press. The selection stays.
+     * @return false if no drag was running
      */
-    bool cancelHandleDrag();
+    bool cancelDrag();
 
     /**
      * Removes the element handle at (x, y) in view pixels if the element's interaction supports removing it (e.g. a
@@ -542,6 +540,13 @@ private:  // DATA
     /// The running drag of that handle. Owned by the selection, and gone with the gesture: finished on the release,
     /// cancelled (element put back) whenever the selection lets go of its element before that.
     std::unique_ptr<xoj::interaction::HandleDrag> handleDrag;
+    /// The geometry at the press of a running move, resize or rotation, for cancelDrag()
+    struct DragStart {
+        XojPageView* view;
+        double x, y, width, height, rotation;
+        xoj::util::Rectangle<double> snappedBounds;
+    };
+    std::optional<DragStart> dragStart;
     /// Bound linear shapes on sourceLayer that follow this selection live during a move/scale/rotate gesture.
     std::unique_ptr<BindingFollower> follower;
     double relMousePosX{};

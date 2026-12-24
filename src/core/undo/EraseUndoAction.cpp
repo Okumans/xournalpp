@@ -34,13 +34,22 @@ void EraseUndoAction::removeEdited(Stroke* element) {
 }
 
 void EraseUndoAction::finalize() {
-    for (auto const& entry: original) {
+    for (auto iter = original.begin(); iter != original.end();) {
+        auto const& entry = *iter;
         if (entry.element->getPointCount() == 0) {
             // TODO (Marmare314): is this really expected behaviour?
+            ++iter;
             continue;
         } else {
             // Remove the original and add the copy
             auto [own, pos] = entry.layer->removeElement(entry.element);
+            if (!own) {
+                // Something else took the original off the layer: this step has no say over it any more
+                delete entry.element->getErasable();
+                entry.element->setErasable(nullptr);
+                iter = original.erase(iter);
+                continue;
+            }
             entry.elementOwn = std::move(own);
 
             ErasableStroke* e = entry.element->getErasable();
@@ -56,6 +65,7 @@ void EraseUndoAction::finalize() {
             delete e;
             e = nullptr;
             entry.element->setErasable(nullptr);
+            ++iter;
         }
     }
 

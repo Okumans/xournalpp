@@ -568,3 +568,69 @@ def undo_under_the_eraser(t: T) -> None:
 @scenario("undo.under_the_rectangle_select", "tools")
 def undo_under_the_rectangle_select(t: T) -> None:
     _undo_under_the_button(t, "rect")
+
+
+# --------------------------------------------------------------------------------------------------------------
+def _strokes(t: T) -> list[tuple[int, int]]:
+    """Saved strokes as (min x, max x), left to right."""
+    t.save()
+    return sorted((round(s.bbox[0]), round(s.bbox[2])) for s in t.doc().strokes)
+
+
+@scenario("eraser.undo_during_drag", "tools")
+def eraser_undo_during_drag(t: T) -> None:
+    """Ctrl+Z while the eraser is held down ends the erasure first; then the undo takes it back."""
+    t.start()
+    t.tool("pen")
+    t.draw([(200, 140), (500, 140)])
+    t.tool("eraser")
+    t.settle()
+    t.move(*t.pt(350, 100))
+    t.down()
+    for i in range(1, 21):
+        t.move(*t.pt(350, 100 + 4 * i))
+    t.settle()
+    t.combo("ctrl+z")
+    t.settle()
+    t.up()
+    t.settle()
+    t.snap("after-release")
+    whole = _strokes(t)
+    t.check(len(whole) == 1 and near(whole[0][0], 200, 4) and near(whole[0][1], 500, 4),
+            "the stroke is whole again, not in pieces", str(whole))
+    t.combo("ctrl+y")
+    t.settle()
+    pieces = _strokes(t)
+    t.check(len(pieces) == 2, "redo brings the erasure back", str(pieces))
+    t.combo("ctrl+z")
+    t.settle()
+    t.combo("ctrl+z")
+    t.settle()
+    t.check(_strokes(t) == [], "the stroke's own undo step is intact", str(_strokes(t)))
+
+
+@scenario("select.cancelled_box_is_forgotten", "tools")
+def cancelled_box_is_forgotten(t: T) -> None:
+    """A box selection cancelled by a tool key leaves nothing behind: the next box starts where it is pressed."""
+    t.start()
+    t.tool("pen")
+    t.draw([(100, 100), (150, 100)])
+    t.draw([(350, 400), (450, 400)])
+    t.select_tool("rect")
+    t.settle()
+    t.move(*t.pt(60, 60))
+    t.down()
+    t.move(*t.pt(200, 150))
+    t.settle()
+    t.combo("p")
+    t.settle()
+    t.up()
+    t.select_tool("rect")
+    t.settle()
+    t.draw([(320, 370), (480, 430)])
+    t.settle()
+    t.snap("second-box")
+    t.combo("Delete")
+    t.settle()
+    left = _strokes(t)
+    t.check(len(left) == 1 and near(left[0][0], 100, 4), "only the stroke inside the second box was deleted", str(left))
