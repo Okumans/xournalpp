@@ -295,14 +295,14 @@ TEST_F(CloseWhileBlockedGtkTest, SavingBeforeClosingWithRequestsMeanwhile) {
     fs::remove(file);
     control->getDocument()->setFilepath(file);
     modifyDocument();
-    { std::ofstream(file) << "old"; }
+    { std::ofstream(file) << "<xournal/>"; }
     control->quit();
     pump();
     answer("1");  // the save is a blocking job as well
     control->quit();
 
     expectClosedOnce();
-    EXPECT_GT(fs::file_size(file), 3U);
+    EXPECT_GT(fs::file_size(file), std::string("<xournal/>").size());
     fs::remove(file);
     fs::remove(fs::path(file) += "~");
 }

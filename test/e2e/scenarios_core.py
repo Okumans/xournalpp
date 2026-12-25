@@ -10,7 +10,7 @@ from glob import glob
 import numpy as np
 
 from e2elib import (HEADER_BOTTOM, STATUS, STATUS_TOP, AppSettings, Frame, StrokeSpec, T, count_color, frame_diff,
-                    make_pdf, parse_ppm, region, scenario, write_solid_png)
+                    make_pdf, parse_ppm, read_xopp, region, scenario, write_solid_png, xopp_xml)
 
 BOX: StrokeSpec = {"pts": [(250, 150), (350, 150), (350, 230), (250, 230), (250, 150)], "color": "#000000ff",
                    "width": 2.0}
@@ -142,6 +142,35 @@ def save_as_dialog(t: T) -> None:
         d = t.doc()
         t.check(len(d.strokes) == 1, "saved file contains the drawn stroke", f"{len(d.strokes)}")
     t.snap("after-save-as")
+
+
+@scenario("file.picture_is_not_overwritten", "file")
+def picture_is_not_overwritten(t: T) -> None:
+    """A picture opened as a document is only its background: Ctrl+S asks for a name instead of replacing it."""
+    picture = t.work / "photo.png"
+    write_solid_png(picture, 600, 400)
+    original = picture.read_bytes()
+    t.launch(picture)
+    t.park_pointer()
+    t.settle()
+    t.tool("pen")
+    t.drag([(600, 350), (700, 380)])
+    t.combo("ctrl+s")
+    t.check(t.wait_for(t.file_chooser_open, 20), "Ctrl+S asks for a name")
+    t.snap("name")
+    t.check(picture.read_bytes() == original, "the picture is as it was while the name is asked")
+    target = t.work / "photo.xopp"
+    t.choose_file(target)
+    t.check(t.wait_for(lambda: len(read_xopp(target).strokes) == 1, 10), "the notebook has the stroke")
+    t.check("photo.png" in xopp_xml(target).decode(), "the notebook names the picture")
+    t.check(picture.read_bytes() == original, "the picture is as it was after saving")
+
+    t.kill_app()
+    t.launch(target)
+    t.park_pointer()
+    img = t.settle()
+    t.snap("reopened")
+    t.check(count_color(img, (0, 0, 255)) > 10000, "the reopened notebook shows the picture")
 
 
 @scenario("file.open_dialog", "file")

@@ -1,12 +1,14 @@
 #include "SaveJob.h"
 
-#include <memory>  // for __shared_ptr_access
+#include <memory>        // for __shared_ptr_access
+#include <system_error>  // for error_code
 
 #include <cairo.h>  // for cairo_create, cairo_destroy
 #include <glib.h>   // for g_warning, g_error
 
 #include "control/Control.h"              // for Control
 #include "control/jobs/BlockingJob.h"     // for BlockingJob
+#include "control/xojfile/LoadHandler.h"  // for LoadHandler
 #include "model/Document.h"               // for Document
 #include "model/PageRef.h"                // for PageRef
 #include "model/PageType.h"               // for PageType
@@ -128,6 +130,13 @@ void SaveJob::addPreview(Control* control, SaveHandler& handler, uint64_t conten
     doc->unlock_shared();
 }
 
+/// Whether a file exists there which is no notebook. Only a name the user has just chosen may replace such a file.
+static bool holdsSomethingElse(const fs::path& target) {
+    std::error_code ec;
+    const auto size = fs::file_size(target, ec);  // Fails if there is no file
+    return !ec && size > 0 && !LoadHandler::isNotebook(target);
+}
+
 auto SaveJob::save() -> bool {
     Document* doc = this->control->getDocument();
 
@@ -136,6 +145,12 @@ auto SaveJob::save() -> bool {
     doc->unlock_shared();
     if (this->documentReplaced) {
         this->lastError = _("Not saved: another document has been opened meanwhile.");
+        return false;
+    }
+    if (!this->saveAs && holdsSomethingElse(this->target)) {
+        this->lastError = FS(_F("The file \"{1}\" is not a notebook, so it is not replaced. Use \"Save As\" to choose "
+                                "where to save.") %
+                             Util::toDisplayName(this->target.filename()));
         return false;
     }
     addPreview(this->control, this->handler, this->contentId);

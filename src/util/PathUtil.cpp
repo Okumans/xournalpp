@@ -157,6 +157,10 @@ auto Util::hasPngFileExt(const fs::path& path) -> bool {
     return StringUtils::toLowerCase(path.extension().string()) == ".png";
 }
 
+auto Util::hasTemplateFileExt(const fs::path& path) -> bool {
+    return StringUtils::toLowerCase(path.extension().string()) == ".xopt";
+}
+
 auto Util::isAbsolute(const fs::path& path) -> bool {
 #if defined(__GLIBCXX__) && defined(_WIN32)
     if (path.is_absolute()) {

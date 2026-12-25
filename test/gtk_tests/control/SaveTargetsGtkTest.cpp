@@ -16,6 +16,7 @@
 
 #include <adwaita.h>
 #include <config-test.h>
+#include <gdk-pixbuf/gdk-pixbuf.h>
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 #ifndef _WIN32
@@ -49,6 +50,24 @@ void runMainLoop(int milliseconds = 150) {
         g_main_context_iteration(nullptr, true);
     }
     g_source_remove(wakeUp);
+}
+
+std::string bytesOf(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+/// The file chooser that is open, if any
+GtkWindow* findFileChooser() {
+    GtkWindow* found = nullptr;
+    GList* list = gtk_window_list_toplevels();
+    for (GList* l = list; l && !found; l = l->next) {
+        if (GTK_IS_FILE_CHOOSER(l->data) && gtk_widget_get_visible(GTK_WIDGET(l->data))) {
+            found = GTK_WINDOW(l->data);
+        }
+    }
+    g_list_free(list);
+    return found;
 }
 
 /// Writes a notebook with that many pages
@@ -113,6 +132,63 @@ protected:
         control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [done](bool) { *done = true; });
         runMainLoop(300);
         ASSERT_TRUE(*done);
+    }
+
+    /// What Ctrl+S does. @return the name which the user is asked to confirm; nothing if the job is done unasked
+    std::optional<fs::path> nameAskedForBySave() {
+        const auto done = std::make_shared<bool>(false);  // for a late callback
+        control->save([done](bool) { *done = true; });
+        GtkWindow* chooser = nullptr;
+        for (int i = 0; i < 250 && !chooser && !*done; ++i) {
+            runMainLoop(20);
+            chooser = findFileChooser();
+        }
+        if (!chooser) {
+            return std::nullopt;
+        }
+        char* name = gtk_file_chooser_get_current_name(GTK_FILE_CHOOSER(chooser));
+        fs::path res = name ? name : "";
+        g_free(name);
+        gtk_window_close(chooser);
+        for (int i = 0; i < 250 && !*done; ++i) {
+            runMainLoop(20);
+        }
+        EXPECT_TRUE(*done);
+        return res;
+    }
+
+    /// Saves to `target`, as the file chooser does, or to the document's own file
+    bool saveTo(std::optional<fs::path> target) {
+        const auto saved = std::make_shared<std::optional<bool>>();  // for a late callback
+        auto* job = new SaveJob(control.get(), [saved](bool ok) { *saved = ok; }, std::move(target));
+        control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
+        job->unref();
+        for (int i = 0; i < 250 && !*saved; ++i) {
+            runMainLoop(20);
+        }
+        EXPECT_TRUE(saved->has_value());
+        return saved->value_or(false);
+    }
+
+    size_t filesInFolder() {
+        return static_cast<size_t>(std::distance(fs::directory_iterator(dir), fs::directory_iterator()));
+    }
+
+    void autosave() {
+        auto* job = new AutosaveJob(control.get());
+        control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
+        job->unref();
+        for (int i = 0; i < 250 && control->getUndoRedoHandler()->isChangedAutosave(); ++i) {
+            runMainLoop(20);
+        }
+        EXPECT_FALSE(control->getUndoRedoHandler()->isChangedAutosave());
+    }
+
+    void writePicture(const fs::path& path) {
+        GdkPixbuf* pixbuf = gdk_pixbuf_new(GDK_COLORSPACE_RGB, false, 8, 120, 80);
+        gdk_pixbuf_fill(pixbuf, 0x336699ff);
+        ASSERT_TRUE(gdk_pixbuf_save(pixbuf, path.string().c_str(), "png", nullptr, nullptr));
+        g_object_unref(pixbuf);
     }
 
     fs::path documentPath() {
@@ -324,5 +400,111 @@ TEST_F(SaveTargetsGtkTest, theLongestNameCanBeSavedAndAutosaved) {
     }
 }
 #endif
+
+// A document can be made from a file which is none: that file is only read
+TEST_F(SaveTargetsGtkTest, aPictureOrTemplateIsNeverTheFileOfTheDocument) {
+    control->getScheduler()->start();
+    for (const char* name: {"photo.png", "SCAN.PNG", "mine.xopt", "OTHER.XOPT"}) {
+        SCOPED_TRACE(name);
+        const fs::path source = dir / name;
+        if (Util::hasPngFileExt(source)) {
+            writePicture(source);
+        } else {
+            std::ofstream(source) << "xoj/template\ncopyLastPageSettings=true\nsize=300x200\nbackgroundType=lined\n";
+        }
+        const std::string before = bytesOf(source);
+        const size_t files = filesInFolder();
+
+        open(source);
+        EXPECT_TRUE(documentPath().empty()) << documentPath();
+        ASSERT_EQ(control->getDocument()->getPageCount(), 1U);
+        EXPECT_FALSE(control->getUndoRedoHandler()->isChanged());
+        EXPECT_EQ(nameAskedForBySave(), source.stem().string() + ".xopp");
+        EXPECT_EQ(bytesOf(source), before);
+
+        control->insertNewPage(1);
+        autosave();
+        EXPECT_EQ(filesInFolder(), files) << "the autosave of an untitled document is in the cache folder";
+        EXPECT_EQ(nameAskedForBySave(), source.stem().string() + ".xopp");
+        control->close([](bool) {}, true, true, true);
+        runMainLoop();
+        EXPECT_EQ(bytesOf(source), before);
+        EXPECT_EQ(filesInFolder(), files);
+        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    }
+}
+
+TEST_F(SaveTargetsGtkTest, aNotebookMadeFromAPictureOpensWithIt) {
+    control->getScheduler()->start();
+    const fs::path photo = dir / "photo.png";
+    const fs::path notebook = dir / "photo.xopp";
+    writePicture(photo);
+    const std::string before = bytesOf(photo);
+    open(photo);
+    ASSERT_TRUE(saveTo(notebook));
+    EXPECT_EQ(documentPath(), notebook);
+    ASSERT_TRUE(saveTo(std::nullopt)) << "now it has a file of its own";
+    EXPECT_EQ(bytesOf(photo), before);
+
+    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    open(notebook);
+    Document* doc = control->getDocument();
+    doc->lock_shared();
+    PageRef page = doc->getPage(0);
+    EXPECT_TRUE(page->getBackgroundType().isImagePage());
+    EXPECT_NE(page->getBackgroundImage().getPixbuf(), nullptr);
+    EXPECT_EQ(page->getWidth(), 120);
+    EXPECT_EQ(page->getHeight(), 80);
+    doc->unlock_shared();
+}
+
+TEST_F(SaveTargetsGtkTest, savingAsThePictureInTheBackgroundIsRefused) {
+    control->getScheduler()->start();
+    const fs::path photo = dir / "photo.png";
+    writePicture(photo);
+    const std::string before = bytesOf(photo);
+    open(photo);
+    EXPECT_FALSE(saveTo(photo));
+    EXPECT_EQ(bytesOf(photo), before);
+    EXPECT_TRUE(documentPath().empty());
+    EXPECT_EQ(filesInFolder(), 1U);
+}
+
+// Whatever the way the path got into the document, or the file to the path
+TEST_F(SaveTargetsGtkTest, aFileWhichIsNoNotebookIsNotReplacedUnasked) {
+    control->getScheduler()->start();
+    const fs::path own = dir / "own.xopp";
+    writeNotebook(own, 1);
+    open(own);
+    for (const char* content: {"%PDF-1.7 something else", "PK\x03\x04 an archive, or not", "plain text"}) {
+        SCOPED_TRACE(content);
+        std::ofstream(own, std::ios::binary) << content;
+        EXPECT_FALSE(saveTo(std::nullopt));
+        EXPECT_EQ(bytesOf(own), content);
+        EXPECT_EQ(filesInFolder(), 1U);
+        EXPECT_EQ(documentPath(), own);
+    }
+    // The user has chosen that very name, and was asked about it
+    EXPECT_TRUE(saveTo(own));
+    EXPECT_TRUE(saveTo(std::nullopt));
+
+    // Nothing can be lost in an empty file, or one which is gone
+    std::ofstream(own, std::ios::binary | std::ios::trunc).close();
+    EXPECT_TRUE(saveTo(std::nullopt));
+    fs::remove(own);
+    EXPECT_TRUE(saveTo(std::nullopt));
+}
+
+TEST_F(SaveTargetsGtkTest, aNotebookWithAnotherExtensionIsStillSavedInPlace) {
+    control->getScheduler()->start();
+    for (const char* name: {"notes.bak", "notes.XOPP", "notes"}) {
+        SCOPED_TRACE(name);
+        const fs::path own = dir / name;
+        writeNotebook(own, 2);
+        open(own);
+        EXPECT_EQ(documentPath(), own);
+        EXPECT_TRUE(saveTo(std::nullopt));
+    }
+}
 
 }  // namespace

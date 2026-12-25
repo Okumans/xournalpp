@@ -138,6 +138,17 @@ public:
     fs::path getPdfFilepath() const;
     /// A PDF is loaded, or is expected at getPdfFilepath()
     bool hasPdf() const;
+    /**
+     * The file this document was made from (a picture, a template), if that is neither its own file nor its PDF. It is
+     * only read: it names the document when that is first saved, and must never become getFilepath().
+     */
+    void setMadeFrom(fs::path file);
+    fs::path getMadeFrom() const;
+    /**
+     * The files which the document reads what it shows from: a linked PDF or picture, and the attachments stored next
+     * to a .xoj. Not what it has its own copy of. Nothing may be written there.
+     */
+    std::vector<fs::path> getNeededFiles() const;
     fs::path createSaveFoldername(const fs::path& lastSavePath) const;
     fs::path createSaveFilename(DocumentType type, std::u8string_view defaultSaveName,
                                 std::u8string_view defaultPfdName = u8"") const;
@@ -195,6 +206,7 @@ private:
 
     fs::path filepath;
     fs::path pdfFilepath;
+    fs::path madeFrom;
     bool attachPdf = false;
 
     Util::PathStorageMode pathStorageMode = Util::PathStorageMode::AS_RELATIVE_PATH;

@@ -751,6 +751,23 @@ auto LoadHandler::openFile(fs::path const& filepath) -> std::unique_ptr<xoj::uti
     throw std::runtime_error{FS(_F("Could not open file: \"{1}\"") % filepath.u8string())};
 }
 
+bool LoadHandler::isNotebook(const fs::path& filepath) {
+    LoadHandler handler;
+    try {
+        const auto contents = handler.openFile(filepath);
+        if (handler.zipFp) {
+            return true;  // openFile() has checked the type written in the archive
+        }
+        // The root element comes after the XML declaration, and possibly a comment
+        std::string start(4096, '\0');
+        const int length = contents->read(start.data(), static_cast<unsigned int>(start.size()));
+        start.resize(static_cast<size_t>(std::max(length, 0)));
+        return start.find("<xournal") != std::string::npos;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
 void LoadHandler::closeFile() noexcept { this->zipFp.reset(); }
 
 XOJ_GIO_GUARD_GENERATOR_TYPE(GMarkupParseContext, g_markup_parse_context_free);
