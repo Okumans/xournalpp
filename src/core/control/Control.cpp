@@ -1061,6 +1061,9 @@ void Control::showPageAfterDelete(size_t page) {
 }
 
 void Control::duplicatePage() {
+    // What is selected or being typed belongs to the page: back onto it before it is copied
+    clearSelectionEndText();
+
     auto selected = getSelectedPageIndices();
     if (selected.empty()) {
         return;
