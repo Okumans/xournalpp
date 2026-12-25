@@ -18,6 +18,7 @@
 
 #include "control/xojfile/SaveHandler.h"  // for SaveHandler
 #include "undo/UndoRedoHandler.h"         // for UndoRedoHandler
+#include "util/FileFingerprint.h"         // for FileFingerprint
 
 #include "BlockingJob.h"  // for BlockingJob
 #include "filesystem.h"   // for path
@@ -27,17 +28,24 @@ class Control;
 
 class SaveJob: public BlockingJob {
 public:
+    /// Passed when retrying a save after the user chose "Overwrite" on an external-change prompt
+    struct OverwriteOptions {
+        /// The on-disk version shown in the prompt; if the file changes again before replace, prompt again
+        std::optional<Util::FileFingerprint> agreedDiskFingerprint;
+    };
+
     /**
      * @param saveAs Where to write, if not to the document's own file. The document gets that path once it is there.
      * @param contentId The document the request is for, see Document::getContentId(): the current one by default. If it
      * has been replaced when the job runs, nothing is written.
+     * @param overwrite If set, keep the replaced file as a `<name>~` backup regardless of session backup settings.
      *
      * To be constructed in the UI thread: what is written is read from the document at once, as the canvas takes input
      * until the file is there. run() renders the preview and writes.
      */
     SaveJob(
             Control* control, std::function<void(bool)> = [](bool) {}, std::optional<fs::path> saveAs = std::nullopt,
-            std::optional<uint64_t> contentId = std::nullopt);
+            std::optional<uint64_t> contentId = std::nullopt, std::optional<OverwriteOptions> overwrite = std::nullopt);
 
 protected:
     ~SaveJob() override;
@@ -57,7 +65,15 @@ protected:
     void afterRun() override;
 
 private:
+    struct ExternalChange {
+        fs::file_time_type knownMtime{};
+        fs::file_time_type diskMtime{};
+        std::optional<Util::FileFingerprint> diskFingerprint;
+    };
+
     bool save();
+    bool detectExternalChange();
+    void askAboutExternalChange();
 
     std::optional<fs::path> saveAs;
     uint64_t contentId = 0;
@@ -68,6 +84,9 @@ private:
     SaveHandler handler;
     fs::path target;
     bool createBackup = false;
+    bool retainBackup = false;
+    std::optional<Util::FileFingerprint> expectedFingerprint;
+    std::optional<ExternalChange> externalChange;
     /// The state of the document that `handler` holds
     UndoRedoHandler::StateId savedState = 0;
     /// Called after saving, with boolean parameter true on success, false on failure (error)

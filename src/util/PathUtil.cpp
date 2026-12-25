@@ -669,7 +669,8 @@ bool makeBackup(fs::path const& file, fs::path const& backup) {
 }  // namespace
 
 auto Util::replaceFile(fs::path const& replacement, fs::path const& target, fs::path const& backup,
-                       const std::function<bool(fs::path const&, fs::path const&)>& rename) -> std::string {
+                       const std::function<bool(fs::path const&, fs::path const&)>& rename, bool retainBackup)
+        -> std::string {
     std::error_code ec;
     // A symbolic link stays one: the file it leads to is replaced
     const fs::path file = followLinks(target);
@@ -706,7 +707,12 @@ auto Util::replaceFile(fs::path const& replacement, fs::path const& target, fs::
     // The new content is in place already: failing to flush the folder is no error
     std::ignore = syncToDisk(file.has_parent_path() ? file.parent_path() : fs::path("."));
 
-    removeBackup();
+    if (retainBackup && keepBackup) {
+        const fs::path backupDir = backup.has_parent_path() ? backup.parent_path() : fs::path(".");
+        std::ignore = syncToDisk(backupDir);
+    } else {
+        removeBackup();
+    }
     return {};
 }
 

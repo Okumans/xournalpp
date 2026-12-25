@@ -124,6 +124,7 @@
 #include "undo/UndoAction.h"                            // for Undo...
 #include "util/Assert.h"                                // for xoj_assert
 #include "util/Color.h"                                 // for oper...
+#include "util/FileFingerprint.h"                       // for FileFingerprint
 #include "util/PathUtil.h"                              // for clea...
 #include "util/PlaceholderString.h"                     // for Plac...
 #include "util/PopupWindowWrapper.h"                    // for PopupWindowWrapper
@@ -2316,6 +2317,10 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
                       doc = std::move(doc), filepath, scrollToPage, restoredDocument]() mutable {
         if (restoredDocument) {
             doc->setFilepath(*restoredDocument);  // Before the window hears of it: the file is the program's own
+            if (!restoredDocument->empty()) {
+                // WorkRecovery already warned if the document was newer than the autosave; track changes from now on
+                doc->setDiskFingerprint(Util::FileFingerprint::read(*restoredDocument));
+            }
         }
         ctrl->replaceDocument(std::move(doc), scrollToPage);
 

@@ -49,9 +49,11 @@ private:
 
 public:
     struct Button {
-        Button(std::string l, int r): label(std::move(l)), response(r) {}
+        Button(std::string l, int r, AdwResponseAppearance a = ADW_RESPONSE_DEFAULT):
+                label(std::move(l)), response(r), appearance(a) {}
         std::string label;
         int response;
+        AdwResponseAppearance appearance;
     };
 
     /**

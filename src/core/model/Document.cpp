@@ -98,6 +98,7 @@ void Document::clearDocument(bool destroy) {
     this->imageSidecars.clear();
 
     this->filepath = fs::path{};
+    this->diskFingerprint.reset();
     this->pdfFilepath = fs::path{};
     this->madeFrom = fs::path{};
     this->pdfBytes.reset();
@@ -120,9 +121,22 @@ auto Document::getImageSidecars() const -> const std::vector<fs::path>& { return
 
 void Document::setImageSidecars(std::vector<fs::path> files) { this->imageSidecars = std::move(files); }
 
-void Document::setFilepath(fs::path filepath) { this->filepath = std::move(filepath); }
+void Document::setFilepath(fs::path filepath) {
+    if (this->filepath != filepath) {
+        this->diskFingerprint.reset();
+    }
+    this->filepath = std::move(filepath);
+}
 
 auto Document::getFilepath() const -> fs::path { return filepath; }
+
+void Document::setDiskFingerprint(std::optional<Util::FileFingerprint> fingerprint) {
+    this->diskFingerprint = std::move(fingerprint);
+}
+
+auto Document::getDiskFingerprint() const -> const std::optional<Util::FileFingerprint>& {
+    return this->diskFingerprint;
+}
 
 auto Document::getPdfFilepath() const -> fs::path { return pdfFilepath; }
 
@@ -635,6 +649,7 @@ auto Document::operator=(const Document& doc) -> Document& {
         this->createBackupOnSave = doc.createBackupOnSave;
         this->pdfFilepath = doc.pdfFilepath;
         this->filepath = doc.filepath;
+        this->diskFingerprint = doc.diskFingerprint;
         this->madeFrom = doc.madeFrom;
         this->pages = doc.pages;
         this->imageSidecars = doc.imageSidecars;
@@ -670,6 +685,7 @@ auto Document::copyForOutput() const -> std::unique_ptr<Document> {
     copy->contentId = this->contentId;  // SaveJob::addPreview() compares it with the window's
     copy->imageSidecars = this->imageSidecars;
     copy->filepath = this->filepath;
+    copy->diskFingerprint = this->diskFingerprint;
     copy->pdfFilepath = this->pdfFilepath;
     copy->madeFrom = this->madeFrom;
     copy->attachPdf = this->attachPdf;

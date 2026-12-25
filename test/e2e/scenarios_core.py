@@ -1,4 +1,5 @@
 """Application level scenarios: launch, decorations, files, dialogs, pages, layers, zoom, sidebar, PDF, images."""
+import os
 import re
 import time
 from pathlib import Path
@@ -171,6 +172,37 @@ def picture_is_not_overwritten(t: T) -> None:
     img = t.settle()
     t.snap("reopened")
     t.check(count_color(img, (0, 0, 255)) > 10000, "the reopened notebook shows the picture")
+
+
+@scenario("file.external_change_asks_before_overwrite", "file")
+def external_change_asks_before_overwrite(t: T) -> None:
+    """When another program changes the notebook on disk, Ctrl+S asks before overwriting and Escape cancels."""
+    doc = t.fixture("lecture-notes.xopp", width=800, height=480, strokes=[BOX])
+    t.launch(doc)
+    t.park_pointer()
+    t.settle()
+    t.tool("pen")
+    t.drag([(450, 200), (580, 260)])
+    t.settle(quiet=0.2)
+
+    # Another program writes a newer version of the file on disk
+    other = t.fixture("external-version.xopp", width=800, height=480, strokes=[BOX, BOX])
+    external_bytes = other.read_bytes()
+    doc.write_bytes(external_bytes)
+    st = doc.stat()
+    os.utime(doc, (st.st_atime + 60, st.st_mtime + 60))
+
+    t.park_pointer()
+    before = t.frame()
+    t.combo("ctrl+s")
+    t.check(wait_dialog(t, before), "Ctrl+S asks when the file was changed by another program")
+    t.settle(quiet=0.4)
+    t.snap("external-change-dialog")
+
+    dialog_frame = t.frame()
+    t.key("Escape")
+    t.check(t.wait_for(lambda: frame_diff(dialog_frame, t.frame()) > 20000, 6), "Escape cancels the dialog")
+    t.check(doc.read_bytes() == external_bytes, "Cancel leaves the external version untouched")
 
 
 @scenario("file.open_dialog", "file")

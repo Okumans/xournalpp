@@ -18,6 +18,7 @@
 #include <cstdint>        // for uint64_t
 #include <memory>         // for unique_ptr, shared_ptr
 #include <mutex>          // for mutex
+#include <optional>       // for optional
 #include <shared_mutex>   // for shared_mutex
 #include <string>         // for string
 #include <thread>         // for thread
@@ -29,6 +30,7 @@
 
 #include "pdf/base/XojPdfDocument.h"  // for XojPdfDocument
 #include "pdf/base/XojPdfPage.h"      // for XojPdfPageSPtr
+#include "util/FileFingerprint.h"     // for FileFingerprint
 #include "util/PathUtil.h"            // for PathStorageMode
 #include "util/raii/CairoWrappers.h"
 
@@ -134,6 +136,9 @@ public:
 
     void setFilepath(fs::path filepath);
     fs::path getFilepath() const;
+    /// What was on disk at getFilepath() when the document was last opened or saved, if known
+    void setDiskFingerprint(std::optional<Util::FileFingerprint> fingerprint);
+    const std::optional<Util::FileFingerprint>& getDiskFingerprint() const;
     /// Empty without a PDF, and for one read from within the document file: use hasPdf() to ask about the PDF itself
     fs::path getPdfFilepath() const;
     /// A PDF is loaded, or is expected at getPdfFilepath()
@@ -205,6 +210,7 @@ private:
     std::vector<fs::path> imageSidecars;
 
     fs::path filepath;
+    std::optional<Util::FileFingerprint> diskFingerprint;
     fs::path pdfFilepath;
     fs::path madeFrom;
     bool attachPdf = false;

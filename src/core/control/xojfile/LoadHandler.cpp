@@ -43,6 +43,7 @@
 #include "model/XojPage.h"             // for XojPage
 #include "util/Assert.h"               // for xoj_assert
 #include "util/Color.h"                // for Color
+#include "util/FileFingerprint.h"      // for FileFingerprint
 #include "util/GzInputStream.h"        // for GzInputStream
 #include "util/LoopUtil.h"             // for for_first_then_each
 #include "util/Matrix.h"               // for Matrix
@@ -832,6 +833,7 @@ void LoadHandler::parseXml(std::unique_ptr<xoj::util::InputStream> xmlContentStr
 
 
 auto LoadHandler::loadDocument(fs::path const& filepath) -> std::unique_ptr<Document> {
+    const auto diskFingerprint = Util::FileFingerprint::read(filepath);
     auto xmlContentStream = openFile(filepath);
     parseXml(std::move(xmlContentStream));
     closeFile();
@@ -854,6 +856,7 @@ auto LoadHandler::loadDocument(fs::path const& filepath) -> std::unique_ptr<Docu
         this->doc->setFilepath("");
     } else {
         this->doc->setFilepath(filepath);
+        this->doc->setDiskFingerprint(diskFingerprint);
     }
 
     return std::move(this->doc);
