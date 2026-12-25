@@ -5,7 +5,7 @@ import numpy as np
 
 from e2elib import (Frame, StrokeSpec, T, count_color, region, scenario)
 from scenarios_shape_style import ERASER_TOOL, PEN_TOOL, press, row_visible
-from scenarios_style_bar import ERASER_DELETE_X, ERASER_WHITEOUT_X, _click_group_x
+from scenarios_style_bar import ERASER_DELETE_X, ERASER_WHITEOUT_X, click_group_x
 
 PEN_LINE = [(300, 200), (420, 230), (540, 200), (660, 260)]   # page pt coordinates (page is 800x480 at 1:1)
 
@@ -143,7 +143,7 @@ def eraser_delete(t: T) -> None:
     s2: StrokeSpec = {"pts": [(200 + i * 4, 320) for i in range(0, 51)], "color": "#000000ff", "width": 2.0}
     t.start(strokes=[s1, s2])
     t.tool("eraser")
-    _click_group_x(t, ERASER_TOOL, "eraserMode", ERASER_DELETE_X)
+    click_group_x(t, ERASER_TOOL, "eraserMode", ERASER_DELETE_X)
     t.drag([t.pt(300, 180), t.pt(300, 215)], step=3)
     t.save()
     d = t.doc()
@@ -158,7 +158,7 @@ def eraser_whiteout(t: T) -> None:
     line: StrokeSpec = {"pts": [(200 + i * 4, 240) for i in range(0, 101)], "color": "#000000ff", "width": 2.0}
     t.start(strokes=[line])
     t.tool("eraser")
-    _click_group_x(t, ERASER_TOOL, "eraserMode", ERASER_WHITEOUT_X)
+    click_group_x(t, ERASER_TOOL, "eraserMode", ERASER_WHITEOUT_X)
     t.drag([t.pt(395, 220), t.pt(395, 260)], step=3)
     t.save()
     d = t.doc()

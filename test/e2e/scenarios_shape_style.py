@@ -7,7 +7,7 @@ and pictures take the same space whatever they show). The page keeps its screen 
 (shapestyle.no_page_jump checks it); the scenarios still locate it again after each change, which costs little and
 keeps a regression there from failing every scenario at once.
 """
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import cast
 
 import numpy as np
@@ -293,7 +293,8 @@ def edit_closed_shape(t: T) -> None:
     t.check(s.attrs.get("opacity") == "0.5", "Opacity: 50 %", str(s.attrs.get("opacity")))
 
     # One Ctrl+Z per change, newest first
-    steps = [("opacity", lambda x: "opacity" not in x.attrs),
+    steps: list[tuple[str, Callable[[ShapeItem], bool]]] = [
+             ("opacity", lambda x: "opacity" not in x.attrs),
              ("corners", lambda x: x.attrs.get("corners") == "round"),
              ("line style", lambda x: "style" not in x.attrs),
              ("width", lambda x: abs(x.width - before.width) < 0.01),
@@ -502,7 +503,7 @@ def label_size_and_colour(t: T) -> None:
             str(separators(t.frame())))
     t.snap("text-group")
 
-    bx, _ = open_popover(t, CLOSED_LABELLED, "text_color")
+    open_popover(t, CLOSED_LABELLED, "text_color")
     t.snap("text-colour-popover")
     t.key("Escape")
     t.settle(timeout=2, quiet=0.2)
