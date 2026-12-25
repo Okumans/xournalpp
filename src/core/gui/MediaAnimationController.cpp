@@ -113,7 +113,11 @@ void MediaAnimationController::shutdown() {
     if (this->isShutDown) {
         return;
     }
-    this->isShutDown = true;
+    {
+        // A render job may be reporting a finished page: it reads isShutDown with this mutex held
+        std::lock_guard lock(this->renderSnapshotMutex);
+        this->isShutDown = true;
+    }
     this->syncIdle.cancel();
     stopTimer();
     detachToplevelWatcher();

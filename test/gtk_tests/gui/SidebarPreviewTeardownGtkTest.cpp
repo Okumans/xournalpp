@@ -134,20 +134,21 @@ TEST_F(SidebarPreviewTeardownGtkTest, theJobOfADeletedLayerLeavesTheMiniatureAlo
     stroke->setWidth(2 * page->getHeight());
     stroke->addPoint(Point(0, page->getHeight() / 2));
     stroke->addPoint(Point(page->getWidth(), page->getHeight() / 2));
-    top->addElement(std::move(stroke));
+    edit([&] { top->addElement(std::move(stroke)); });
 
     SidebarPreviewLayers rows(control.get(), false);
     SidebarPreviewLayerEntry entry(&rows, page, 2, "top", false);
-    const auto render = [this, &entry]() {
-        control->getScheduler()->addRepaintSidebar(&entry);
-        runMainLoop(300);
-        return centreOf(entry.getMiniature().surface.get());
-    };
-    ASSERT_EQ(render(), 0xff0000U);
+    control->getScheduler()->addRepaintSidebar(&entry);
+    ASSERT_TRUE(waitFor([&entry] {
+        auto* surface = entry.getMiniature().surface.get();
+        return surface && centreOf(surface) == 0xff0000U;
+    }));
 
-    drawn->setColor(Color(0xff00ff00U));
+    edit([&] { drawn->setColor(Color(0xff00ff00U)); });
     layers()->deleteCurrentLayer();
-    EXPECT_EQ(render(), 0xff0000U);
+    control->getScheduler()->addRepaintSidebar(&entry);
+    runMainLoop(300);  // The picture must not change: give the job the time to run
+    EXPECT_EQ(centreOf(entry.getMiniature().surface.get()), 0xff0000U);
 }
 
 }  // namespace

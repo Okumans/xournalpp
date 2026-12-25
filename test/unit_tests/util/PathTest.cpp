@@ -17,6 +17,7 @@
 #include "util/PathUtil.h"
 #include "util/raii/CStringWrapper.h"
 
+#include "TempDir.h"
 #include "filesystem.h"
 
 
@@ -119,6 +120,35 @@ TEST(UtilPath, testClearExtensions) {
     EXPECT_EQ(std::string("/test/asdf.pdf"), b.string());
 }
 
+TEST(UtilPath, siblingFileKeepsShortNames) {
+    const fs::path file = fs::path("folder") / "note.xopp";
+    EXPECT_EQ(Util::siblingFile(file, "", ".tmp"), fs::path("folder") / "note.xopp.tmp");
+    EXPECT_EQ(Util::siblingFile(file, ".", ".autosave.xopp"), fs::path("folder") / ".note.xopp.autosave.xopp");
+    EXPECT_EQ(Util::siblingFile("note.xopp", "", "~"), fs::path("note.xopp~"));
+}
+
+TEST(UtilPath, siblingFileCutsLongNames) {
+    std::u8string thai;
+    for (int i = 0; i < 83; ++i) {
+        thai += u8"\u0e01";
+    }
+    for (const auto& name: {std::u8string(250, u8'n'), thai, thai.substr(3) + u8"ab"}) {
+        const fs::path file = fs::path("folder") / (name + u8".xopp");
+        const fs::path sibling = Util::siblingFile(file, ".", ".autosave.xopp");
+        const std::u8string result = sibling.filename().u8string();
+        EXPECT_EQ(sibling.parent_path(), file.parent_path());
+        EXPECT_LE(result.size(), 235U);
+        EXPECT_TRUE(result.starts_with(u8"." + name.substr(0, 60)));
+        EXPECT_TRUE(result.ends_with(u8".autosave.xopp"));
+        EXPECT_TRUE(g_utf8_validate(reinterpret_cast<const char*>(result.data()), as_signed(result.size()), nullptr));
+        EXPECT_EQ(sibling, Util::siblingFile(file, ".", ".autosave.xopp")) << "the same every time";
+        EXPECT_LE(Util::siblingFile(sibling, "", ".swap").filename().u8string().size(), 235U);
+    }
+    // They differ only in what is cut
+    EXPECT_NE(Util::siblingFile(std::string(240, 'n') + "1.xopp", "", ".tmp"),
+              Util::siblingFile(std::string(240, 'n') + "2.xopp", "", ".tmp"));
+}
+
 TEST(UtilPath, normalizeAssetPath) {
     auto p = fs::path();
 
@@ -190,14 +220,13 @@ TEST(UtilPath, normalizeAssetPath) {
     EXPECT_TRUE(!p.empty());
 
     // symlinks are not resolved
-    if (!fs::exists("xournalpp-test-symlink")) {
+    {
+        xoj::test::TempDir dir;
+        xoj::test::CurrentPath inDir(dir.path());
         fs::create_directory_symlink("../dir", "xournalpp-test-symlink");
         p = Util::normalizeAssetPath("xournalpp-test-symlink/file.txt", "base",
                                      Util::PathStorageMode::AS_RELATIVE_PATH);
         EXPECT_EQ(std::u8string_view(u8"../xournalpp-test-symlink/file.txt"), p.u8string());
-        fs::remove("xournalpp-test-symlink");
-    } else {
-        FAIL() << "File named \"xournalpp-test-symlink\" already exists";
     }
 
 #endif

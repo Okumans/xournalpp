@@ -66,6 +66,9 @@ public:
     virtual double getWidth() const = 0;
     virtual double getHeight() const = 0;
 
+    /// Clockwise rotation of the page in degrees (0, 90, 180 or 270).
+    virtual int getRotation() const { return 0; }
+
     /**
      * Renders the page to the given cairo context.
      * Use render() for rendering to a screen (or a raster image format),

@@ -66,6 +66,11 @@ void TouchDrawingInputHandler::onBlock() {
 }
 
 auto TouchDrawingInputHandler::handleImpl(InputEvent const& event) -> bool {
+    if (this->inputContext->hasActiveStylusSequence()) {
+        // Ignore touch drawing while a pen gesture (drawing, selection move, eraser end) is running.
+        return true;
+    }
+
     ToolHandler* toolHandler = this->inputContext->getToolHandler();
 
     // Do we need to end the touch sequence?

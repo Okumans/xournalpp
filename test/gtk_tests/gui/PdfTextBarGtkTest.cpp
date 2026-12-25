@@ -39,11 +39,11 @@ protected:
         if (!window) {
             return;
         }
-        bool loaded = false;
+        const auto loaded = std::make_shared<bool>(false);  // for a late callback
         control->openFileWithoutSavingTheCurrentDocument(
                 fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp.bg.pdf")), false, 0,
-                [&](bool ok) { loaded = ok; });
-        ASSERT_TRUE(loaded);
+                [loaded](bool ok) { *loaded = ok; });
+        ASSERT_TRUE(*loaded);
         // A change of the zoom hides the bar: the window, which is still settling, must not cause one
         control->getZoomControl()->setZoomFitMode(false);
         runMainLoop();
@@ -352,4 +352,144 @@ TEST_F(PdfTextBarGtkTest, theLinkIsAnUnderlineMadeInOneStep) {
     EXPECT_EQ(elements().size(), 0U);
     links.elementsChanged();
     EXPECT_FALSE(at(5, -10));
+}
+
+TEST_F(PdfTextBarGtkTest, underlineAndStrikeFollowTextDirectionOnRotatedPage) {
+    const double origW = control->getCurrentPage()->getWidth();
+    const double origH = control->getCurrentPage()->getHeight();
+
+    auto selectBox = [&](double x1, double y1, double x2, double y2) -> std::vector<XojPdfRectangle> {
+        bar()->newSelection(x1, y1);
+        auto* selected = bar()->getSelection();
+        selected->setToolType(TOOL_SELECT_PDF_TEXT_LINEAR);
+        selected->currentPos(x2, y2, XojPdfPageSelectionStyle::Linear);
+        EXPECT_TRUE(selected->finalizeSelectionAndRepaint(XojPdfPageSelectionStyle::Linear));
+        EXPECT_FALSE(selected->getSelectedText().empty());
+        const auto rects = selected->getSelectedTextRects();
+        bar()->show(200, 200);
+        EXPECT_TRUE(waitFor([this]() { return gtk_widget_get_width(get("pdfTbTextActions")) > 0; }));
+        return rects;
+    };
+
+    // Baseline on unrotated page (0°): a single line at x=[55..250], y=[60..80]
+    const auto unrotatedRects = selectBox(55, 60, 250, 80);
+    ASSERT_GT(unrotatedRects.size(), 0U);
+    bar()->userCancelSelection();
+
+    // Rotate 90° CW: horizontal text at [55..250]x[60..80] becomes vertical top-to-bottom at
+    // x'=[origH-80..origH-60], y'=[55..250].
+    control->rotatePages({0}, 90);
+    runMainLoop();
+    {
+        const auto rects = selectBox(origH - 80, 55, origH - 60, 250);
+        ASSERT_GT(rects.size(), 0U);
+        ASSERT_LE(rects.size(), 4U);  // merged by line (or word if Poppler's selection region omits spaces)
+
+        // Underline at 90° CW: vertical along the left (baseline) edge of each line
+        g_signal_emit_by_name(get("pdfTbUnderline"), "clicked");
+        ASSERT_EQ(elements().size(), rects.size());
+        for (size_t i = 0; i < rects.size(); ++i) {
+            const double left = std::min(rects[i].x1, rects[i].x2);
+            const auto* u = dynamic_cast<const Stroke*>(elements()[i]);
+            ASSERT_NE(u, nullptr);
+            ASSERT_EQ(u->getPointCount(), 2U);
+            EXPECT_NEAR(u->getPointVector()[0].x, left, 1e-6);
+            EXPECT_NEAR(u->getPointVector()[1].x, left, 1e-6);
+            EXPECT_NEAR(std::abs(u->getPointVector()[1].y - u->getPointVector()[0].y),
+                        std::abs(rects[i].y2 - rects[i].y1), 1e-6);
+        }
+        control->getUndoRedoHandler()->undo();
+
+        // Strike at 90° CW: vertical through the horizontal center
+        selectBox(origH - 80, 55, origH - 60, 250);
+        g_signal_emit_by_name(get("pdfTbStrikethrough"), "clicked");
+        ASSERT_EQ(elements().size(), rects.size());
+        for (size_t i = 0; i < rects.size(); ++i) {
+            const double midX = (rects[i].x1 + rects[i].x2) / 2;
+            const auto* st = dynamic_cast<const Stroke*>(elements()[i]);
+            ASSERT_NE(st, nullptr);
+            EXPECT_NEAR(st->getPointVector()[0].x, midX, 1e-6);
+            EXPECT_NEAR(st->getPointVector()[1].x, midX, 1e-6);
+        }
+        control->getUndoRedoHandler()->undo();
+
+        // Highlight at 90° CW: vertical strokes, recolored in place without duplication
+        selectBox(origH - 80, 55, origH - 60, 250);
+        g_signal_emit_by_name(get("pdfTbPresetYellow"), "clicked");
+        ASSERT_EQ(elements().size(), rects.size());
+        selectBox(origH - 80, 55, origH - 60, 250);
+        g_signal_emit_by_name(get("pdfTbPresetBlue"), "clicked");
+        ASSERT_EQ(elements().size(), rects.size());
+        for (const auto* e: elements()) {
+            EXPECT_EQ(e->getColor(), Color(116, 192, 252));
+        }
+        control->getUndoRedoHandler()->undo();
+        control->getUndoRedoHandler()->undo();
+        ASSERT_EQ(elements().size(), 0U);
+    }
+
+    // Rotate another 90° CW -> 180° total: upside-down horizontal text, baseline at top (minY)
+    control->rotatePages({0}, 90);
+    runMainLoop();
+    {
+        const auto rects = selectBox(origW - 250, origH - 80, origW - 55, origH - 60);
+        ASSERT_GT(rects.size(), 0U);
+
+        g_signal_emit_by_name(get("pdfTbUnderline"), "clicked");
+        ASSERT_EQ(elements().size(), rects.size());
+        for (size_t i = 0; i < rects.size(); ++i) {
+            const double top = std::min(rects[i].y1, rects[i].y2);
+            const auto* u = dynamic_cast<const Stroke*>(elements()[i]);
+            ASSERT_NE(u, nullptr);
+            EXPECT_NEAR(u->getPointVector()[0].y, top, 1e-6);
+            EXPECT_NEAR(u->getPointVector()[1].y, top, 1e-6);
+            EXPECT_GT(std::abs(u->getPointVector()[1].x - u->getPointVector()[0].x), 10.0);
+        }
+        control->getUndoRedoHandler()->undo();
+
+        selectBox(origW - 250, origH - 80, origW - 55, origH - 60);
+        g_signal_emit_by_name(get("pdfTbStrikethrough"), "clicked");
+        ASSERT_EQ(elements().size(), rects.size());
+        for (size_t i = 0; i < rects.size(); ++i) {
+            const double midY = (rects[i].y1 + rects[i].y2) / 2;
+            const auto* st = dynamic_cast<const Stroke*>(elements()[i]);
+            ASSERT_NE(st, nullptr);
+            EXPECT_NEAR(st->getPointVector()[0].y, midY, 1e-6);
+            EXPECT_NEAR(st->getPointVector()[1].y, midY, 1e-6);
+        }
+        control->getUndoRedoHandler()->undo();
+    }
+
+    // Rotate another 90° CW -> 270° total: vertical bottom-to-top text, baseline at right (maxX)
+    control->rotatePages({0}, 90);
+    runMainLoop();
+    {
+        const auto rects = selectBox(60, origW - 250, 80, origW - 55);
+        ASSERT_GT(rects.size(), 0U);
+        ASSERT_LE(rects.size(), 4U);
+
+        g_signal_emit_by_name(get("pdfTbUnderline"), "clicked");
+        ASSERT_EQ(elements().size(), rects.size());
+        for (size_t i = 0; i < rects.size(); ++i) {
+            const double right = std::max(rects[i].x1, rects[i].x2);
+            const auto* u = dynamic_cast<const Stroke*>(elements()[i]);
+            ASSERT_NE(u, nullptr);
+            EXPECT_NEAR(u->getPointVector()[0].x, right, 1e-6);
+            EXPECT_NEAR(u->getPointVector()[1].x, right, 1e-6);
+            EXPECT_GT(std::abs(u->getPointVector()[1].y - u->getPointVector()[0].y), 10.0);
+        }
+        control->getUndoRedoHandler()->undo();
+
+        selectBox(60, origW - 250, 80, origW - 55);
+        g_signal_emit_by_name(get("pdfTbStrikethrough"), "clicked");
+        ASSERT_EQ(elements().size(), rects.size());
+        for (size_t i = 0; i < rects.size(); ++i) {
+            const double midX = (rects[i].x1 + rects[i].x2) / 2;
+            const auto* st = dynamic_cast<const Stroke*>(elements()[i]);
+            ASSERT_NE(st, nullptr);
+            EXPECT_NEAR(st->getPointVector()[0].x, midX, 1e-6);
+            EXPECT_NEAR(st->getPointVector()[1].x, midX, 1e-6);
+        }
+        control->getUndoRedoHandler()->undo();
+    }
 }

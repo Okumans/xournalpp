@@ -26,7 +26,10 @@
 #include "util/GVariantTemplate.h"
 #include "util/raii/GVariantSPtr.h"
 
+#include "WaitFor.h"
+
 namespace {
+using xoj::test::waitFor;
 
 GtkWidget* findByName(GtkWidget* root, const std::string& name) {
     if (name == gtk_widget_get_name(root)) {
@@ -197,11 +200,7 @@ TEST_F(SizeOrFontItemTest, PopoverFocusesTheCurrentSize) {
     pump(50);
     auto* popover = GTK_WIDGET(gtk_menu_button_get_popover(GTK_MENU_BUTTON(button)));
     gtk_menu_button_popup(GTK_MENU_BUTTON(button));
-    const gint64 deadline = g_get_monotonic_time() + 2 * G_USEC_PER_SEC;
-    while (!gtk_widget_get_mapped(popover) && g_get_monotonic_time() < deadline) {
-        while (g_main_context_iteration(nullptr, false)) {}
-        g_usleep(5000);
-    }
+    waitFor([popover] { return gtk_widget_get_mapped(popover); });
     pump(50);
     GtkWidget* fine = findByName(popover, "toolSize-thin");
     ASSERT_NE(fine, nullptr);

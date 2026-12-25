@@ -6,6 +6,7 @@
 #include <cstdint>       // for uint64_t
 #include <iterator>      // for next
 #include <memory>        // for unique_ptr, make_unique
+#include <optional>      // for optional
 #include <shared_mutex>  // for shared_lock
 #include <string>        // for string
 #include <system_error>  // for error_code
@@ -223,19 +224,15 @@ constexpr guint PROGRESS_WINDOW_DELAY_MS = 150;
 
 class UnixPrintSession final: public PrintHandler::PrintSession {
 public:
-    UnixPrintSession(Document* doc, GladeSearchpath* gladeSearchPath, Settings* settings, size_t currentPage,
+    UnixPrintSession(OutputSource output, GladeSearchpath* gladeSearchPath, Settings* settings, size_t currentPage,
                      const std::vector<size_t>& selectedPages, GtkWindow* parent, fs::path settingsFile,
                      std::function<void()> onFinished):
-            doc(doc),
+            source(std::move(output)),
+            doc(this->source->document()),
             currentPage(currentPage),
             settingsFile(std::move(settingsFile)),
             onFinished(std::move(onFinished)) {
         g_weak_ref_init(&parentRef, parent);
-
-        if (!doc) {
-            active = false;
-            return;
-        }
 
         auto initialSettings = loadPrintSettings(this->settingsFile);
         auto landscapePages = getLandscapePages(*doc);
@@ -282,6 +279,7 @@ public:
                                                       self->orientation.reset();
                                                       if (!self->cancelling && !self->workerThread.joinable()) {
                                                           self->active = false;
+                                                          self->releaseSource();
                                                       }
                                                   }),
                                                   this);
@@ -375,7 +373,14 @@ private:
         progressLabel = nullptr;
     }
 
+    /// The copy of the document is as large as the document: it goes as soon as nothing reads it
+    void releaseSource() {
+        doc = nullptr;
+        source.reset();
+    }
+
     void notifyFinished() {
+        releaseSource();
         if (onFinished) {
             auto cb = std::move(onFinished);
             cb();
@@ -621,6 +626,8 @@ private:
     }
 
 private:
+    /// First: destroyed after all that reads it
+    std::optional<OutputSource> source;
     Document* doc = nullptr;
     size_t currentPage = 0;
     GWeakRef parentRef{};
@@ -659,14 +666,12 @@ private:
 
 }  // namespace
 
-std::unique_ptr<PrintHandler::PrintSession> PrintHandler::print(const OutputSource& source,
-                                                                GladeSearchpath* gladeSearchPath, Settings* settings,
-                                                                size_t currentPage,
+std::unique_ptr<PrintHandler::PrintSession> PrintHandler::print(OutputSource source, GladeSearchpath* gladeSearchPath,
+                                                                Settings* settings, size_t currentPage,
                                                                 const std::vector<size_t>& selectedPages,
                                                                 GtkWindow* parent, std::function<void()> onFinished) {
-    Document* doc = source.document();
-    return std::make_unique<UnixPrintSession>(doc, gladeSearchPath, settings, currentPage, selectedPages, parent,
-                                              Util::getConfigFile(PRINT_CONFIG_FILE), std::move(onFinished));
+    return std::make_unique<UnixPrintSession>(std::move(source), gladeSearchPath, settings, currentPage, selectedPages,
+                                              parent, Util::getConfigFile(PRINT_CONFIG_FILE), std::move(onFinished));
 }
 
 #else  // !XOJ_HAS_GTK_UNIX_PRINT
@@ -724,7 +729,7 @@ void requestPageSetup(GtkPrintOperation* /*op*/, GtkPrintContext* /*ctx*/, int p
 
 }  // namespace
 
-std::unique_ptr<PrintHandler::PrintSession> PrintHandler::print(const OutputSource& source,
+std::unique_ptr<PrintHandler::PrintSession> PrintHandler::print(OutputSource source,
                                                                 GladeSearchpath* /*gladeSearchPath*/,
                                                                 Settings* /*settings*/, size_t currentPage,
                                                                 const std::vector<size_t>& selectedPages,

@@ -17,6 +17,7 @@ from pathlib import Path
 ENTRY = Path(__file__).resolve()
 E2E_DIR = ENTRY.parents[2] / "test" / "e2e"
 sys.path.insert(0, str(E2E_DIR))
+DEPENDENCIES = ("numpy", "rich", "psutil")  # as in the script header above
 
 
 def main() -> None:
@@ -26,7 +27,9 @@ def main() -> None:
             sys.exit(worker.main(sys.argv[1:], E2E_DIR))
         from runner import cli
         cli.main(sys.argv[1:], ENTRY, E2E_DIR)
-    except ImportError as e:
+    except ModuleNotFoundError as e:
+        if (e.name or "").split(".")[0] not in DEPENDENCIES:
+            raise  # a broken import of the suite itself must fail, not count as skipped
         print(f"e2e: missing Python dependency ({e}); run via `uv run scripts/e2e/e2e.py` or install numpy, rich, psutil",
               file=sys.stderr)
         sys.exit(77)

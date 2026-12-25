@@ -17,6 +17,7 @@
 #include "gui/widgets/XournalWidget.h"
 
 #include "ToolFixture.h"
+#include "WaitFor.h"
 
 namespace {
 
@@ -93,15 +94,7 @@ protected:
 
     /// Runs the main loop until the autosave is there, for a few seconds at most
     bool autosavedSoon() {
-        const gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
-        const guint wakeUp = g_timeout_add(10, +[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr);
-        bool there = false;
-        while (!there && g_get_monotonic_time() < end) {
-            g_main_context_iteration(nullptr, true);
-            there = autosaved();
-        }
-        g_source_remove(wakeUp);
-        return there;
+        return xoj::test::waitFor([this] { return autosaved(); });
     }
 
     fs::path dir;

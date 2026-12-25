@@ -95,24 +95,26 @@ private:
 /// Ends like a job which asks for its afterRun(), and tells whether it got it
 class AnsweringJob final: public BlockingJob {
 public:
-    AnsweringJob(Control* control, int& answers): BlockingJob(control, "Test"), answers(answers) {}
+    AnsweringJob(Control* control, std::shared_ptr<int> answers):
+            BlockingJob(control, "Test"), answers(std::move(answers)) {}
 
 protected:
     ~AnsweringJob() override = default;
     void run() override { callAfterRun(); }
-    void afterRun() override { ++answers; }
+    void afterRun() override { ++*answers; }
 
 private:
-    int& answers;
+    std::shared_ptr<int> answers;  ///< may answer after the test has ended
 };
 
 class NotingAutosaveJob final: public AutosaveJob {
 public:
-    NotingAutosaveJob(Control* control, int& answers): AutosaveJob(control), answers(answers) {}
-    void afterRun() override { ++answers; }
+    NotingAutosaveJob(Control* control, std::shared_ptr<int> answers):
+            AutosaveJob(control), answers(std::move(answers)) {}
+    void afterRun() override { ++*answers; }
 
 private:
-    int& answers;
+    std::shared_ptr<int> answers;
 };
 
 /// Holds the thread which logs "Autosaving to ...": an autosave which is running, before it writes
@@ -150,21 +152,21 @@ protected:
 TEST_F(LateCallbacksGtk, theWindowStaysBlockedUntilTheLastBlockingJobIsDone) {
     auto* first = new NothingJob(control.get());
     auto* second = new NothingJob(control.get());
-    int closed = 0;
+    const auto closed = std::make_shared<int>(0);  // for a late callback
 
     first->execute();
     first->unref();
     pump();
     EXPECT_TRUE(progressShown()) << "the second job has not run yet";
-    control->close([&](bool) { ++closed; });
+    control->close([closed](bool) { ++*closed; });
     pump();
-    EXPECT_EQ(closed, 0) << "closing waits for every job";
+    EXPECT_EQ(*closed, 0) << "closing waits for every job";
 
     second->execute();
     second->unref();
     pump();
     EXPECT_FALSE(progressShown());
-    EXPECT_EQ(closed, 1);
+    EXPECT_EQ(*closed, 1);
 }
 
 TEST_F(LateCallbacksGtk, theStatusBarNamesAJobWhichStillRuns) {
@@ -200,16 +202,16 @@ TEST_F(LateCallbacksGtk, theStatusBarKeepsTheNameOfTheJobWhichIsLeft) {
 }
 
 TEST_F(LateCallbacksGtk, aJobAnswersWhileItsControlLives) {
-    int answers = 0;
+    const auto answers = std::make_shared<int>(0);
     auto* job = new AnsweringJob(control.get(), answers);
     job->execute();
     job->unref();
     pump();
-    EXPECT_EQ(answers, 1);
+    EXPECT_EQ(*answers, 1);
 }
 
 TEST_F(LateCallbacksGtk, aJobWhoseControlIsGoneIsNotAskedToFinish) {
-    int answers = 0;
+    const auto answers = std::make_shared<int>(0);
     auto* blocking = new AnsweringJob(control.get(), answers);
     blocking->execute();
     blocking->unref();
@@ -222,7 +224,7 @@ TEST_F(LateCallbacksGtk, aJobWhoseControlIsGoneIsNotAskedToFinish) {
     control->getScheduler()->stop();
     control.reset();
     pump();
-    EXPECT_EQ(answers, 0);
+    EXPECT_EQ(*answers, 0);
 }
 
 /// The control is destroyed while an autosave runs: it must not write the file again after it was deleted
@@ -234,7 +236,7 @@ TEST_F(LateCallbacksGtk, anAutosaveRunningAtShutdownLeavesNoFile) {
     // The last autosave: the control deletes it, which tells when it is past that step
     const fs::path previous = dir / "previous.autosave.xopp";
     std::ofstream(previous) << "old";
-    control->setLastAutosaveFile(previous);
+    control->setLastAutosaveFile({previous, dir / "previous.xopp"}, control->getDocument()->getContentId());
 
     std::promise<void> reached;
     std::promise<void> release;
@@ -242,7 +244,7 @@ TEST_F(LateCallbacksGtk, anAutosaveRunningAtShutdownLeavesNoFile) {
     HeldAutosave::released = release.get_future().share();
     auto* oldHandler = g_log_set_default_handler(HeldAutosave::log, nullptr);
     // Its afterRun() leaves the control alone: only the file matters here
-    int answers = 0;
+    const auto answers = std::make_shared<int>(0);
     auto* autosave = new NotingAutosaveJob(control.get(), answers);
     control->getScheduler()->addJob(autosave, JOB_PRIORITY_NONE);
     autosave->unref();
@@ -325,7 +327,7 @@ TEST_F(LateCallbacksGtk, aLinkEditedAfterItsPageViewIsGoneIsLeftAlone) {
     link->setLink(std::make_shared<UrlTarget>("https://example.invalid/old"));
     link->move(100, 100);
     const Link* added = link.get();
-    page->getSelectedLayer()->addElement(std::move(link));
+    edit([&] { page->getSelectedLayer()->addElement(std::move(link)); });
     const auto box = added->getBoundingBox();
 
     auto handler = std::make_unique<LinkHandler>(xournal);

@@ -14,7 +14,8 @@
 #include <cstring>   // for strlen, size_t
 #include <functional>  // for function
 #include <optional>  // for optional
-#include <string>    // for string, allocator, basic_string
+#include <string>
+#include <string_view>  // for string, allocator, basic_string
 #include <variant>   // for variant
 #include <vector>    // for vector
 
@@ -61,6 +62,11 @@ namespace Util {
  * @return true if this file has a png extension
  */
 [[nodiscard]] bool hasPngFileExt(const fs::path& path);
+
+/**
+ * Return true if the file has the extension of a page template (.xopt)
+ */
+[[nodiscard]] bool hasTemplateFileExt(const fs::path& path);
 
 /**
  * Check if a path is absolute.
@@ -125,17 +131,27 @@ private:
 [[nodiscard]] bool syncToDisk(fs::path const& path);
 
 /**
+ * A file next to `file`, named `<prefix><name of file><suffix>`: a temporary file, a backup, an autosave.
+ * Where the file system would refuse such a long name, the middle part is cut and gets a checksum of the whole name, so
+ * that two files with long names do not share one. The result can be passed again.
+ */
+[[nodiscard]] fs::path siblingFile(fs::path const& file, std::string_view prefix, std::string_view suffix);
+
+/**
  * Puts the freshly written file `replacement` in place of `target`, in one rename: at every moment `target` holds its
  * previous or its new content. A symbolic link stays one, and the permissions of the previous file stay.
- * Meanwhile the previous content is also kept as `backup` (none if empty), which is deleted in the end.
+ * Meanwhile the previous content is also kept as `backup` (none if empty), which is deleted in the end unless
+ * `retainBackup` is true.
  *
  * @return An empty string on success, else an error message for the user. After a failure `target` is unchanged and
  *         `replacement` is deleted.
  * @param rename How to move a file. Only tests pass another one.
+ * @param retainBackup If true and `backup` is non-empty, keep `backup` on disk after a successful replacement.
  */
 [[nodiscard]] std::string replaceFile(
         fs::path const& replacement, fs::path const& target, fs::path const& backup,
-        const std::function<bool(fs::path const&, fs::path const&)>& rename = safeRenameFile);
+        const std::function<bool(fs::path const&, fs::path const&)>& rename = safeRenameFile,
+        bool retainBackup = false);
 [[maybe_unused]] void safeReplaceExtension(fs::path& p, const char* nexExtension);
 
 [[maybe_unused]] fs::path ensureFolderExists(const fs::path& p);

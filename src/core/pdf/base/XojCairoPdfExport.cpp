@@ -247,7 +247,7 @@ auto XojCairoPdfExport::collectExportedPages(const PageRangeVector& range, size_
     return count;
 }
 
-auto XojCairoPdfExport::createPdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) -> bool {
+auto XojCairoPdfExport::writePdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) -> bool {
     const size_t pageCount = getPageCount();
     if (range.empty() || pageCount == 0) {
         this->lastError = _("No pages to export!");
@@ -293,7 +293,7 @@ auto XojCairoPdfExport::createPdf(fs::path const& file, const PageRangeVector& r
     return endPdf();
 }
 
-auto XojCairoPdfExport::createPdf(fs::path const& file, bool progressiveMode) -> bool {
+auto XojCairoPdfExport::writePdf(fs::path const& file, bool progressiveMode) -> bool {
     if (getPageCount() < 1) {
         lastError = _("No pages to export!");
         return false;
@@ -326,8 +326,6 @@ auto XojCairoPdfExport::createPdf(fs::path const& file, bool progressiveMode) ->
 
     return endPdf();
 }
-
-auto XojCairoPdfExport::getLastError() -> std::string { return lastError; }
 
 void XojCairoPdfExport::setLayerRange(const char* rangeStr) {
     if (rangeStr) {

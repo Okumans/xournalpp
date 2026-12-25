@@ -2159,7 +2159,10 @@ static int applib_changeBackgroundPdfPageNr(lua_State* L) {
     control->getUndoRedoHandler()->addUndoAction(std::move(undo));
     if (sizeChanged) {
         control->firePageSizeChanged(pageNr);
+    } else {
+        control->firePageChanged(pageNr);
     }
+    control->updateBackgroundSizeButton();
 
     return 0;
 }
@@ -3283,6 +3286,10 @@ static void readImage(lua_State* L, ElementBatch& batch) {
     } else {  // data was provided instead
         img = std::make_unique<Image>();
         img->setImage(std::string(data, dataLen));
+        if (img->renderBuffer().has_value()) {
+            failed("Error: creating the image (" + name + ") failed.");
+            return;
+        }
     }
 
     auto [width, height] = img->getNaturalSize();

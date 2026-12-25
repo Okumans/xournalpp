@@ -12,6 +12,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>  // for string
 #include <vector>  // for vector
 
@@ -21,7 +22,6 @@
 #include "control/tools/StrokeStabilizerEnum.h"  // for AveragingMethod, Pre...
 #include "gui/Builder.h"
 #include "util/raii/AliveFlag.h"
-#include "util/raii/GSourceURef.h"
 #include "util/raii/GtkWindowUPtr.h"
 
 #include "ButtonConfigGui.h"
@@ -108,8 +108,11 @@ private:
 
 #ifdef ENABLE_AUDIO
     fs::path audioRecordingsFolder;
-    std::vector<DeviceInfo> audioInputDevices;
-    std::vector<DeviceInfo> audioOutputDevices;
+    /// Not set if there is no audio controller to ask
+    std::optional<std::vector<DeviceInfo>> audioInputDevices;
+    std::optional<std::vector<DeviceInfo>> audioOutputDevices;
+    /// As listed in the row
+    std::vector<double> audioSampleRates;
 #endif
 
     Builder builder;
@@ -126,6 +129,5 @@ private:
 
     std::function<void()> callback;
 
-    xoj::util::GSourceURef mapIdle;
     xoj::util::AliveFlag aliveFlag;
 };

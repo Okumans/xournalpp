@@ -32,28 +32,14 @@
 #include "undo/InsertUndoAction.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/PathUtil.h"
+#include "util/Util.h"
 
+#include "WaitFor.h"
 #include "filesystem.h"
 
 namespace {
-
-void runMainLoop(int milliseconds = 150) {
-    const gint64 end = g_get_monotonic_time() + milliseconds * 1000;
-    const guint wakeUp = g_timeout_add(10, +[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr);
-    while (g_get_monotonic_time() < end) {
-        g_main_context_iteration(nullptr, true);
-    }
-    g_source_remove(wakeUp);
-}
-
-/// Runs the main loop until the condition holds, or for ten seconds: a loaded computer is slow, not wrong
-template <class Condition>
-bool runMainLoopUntil(Condition condition) {
-    for (int i = 0; i < 1000 && !condition(); ++i) {
-        runMainLoop(10);
-    }
-    return condition();
-}
+using xoj::test::runMainLoop;
+using xoj::test::waitFor;
 
 /// Waits for the worker thread alone: the main loop does not run, so nothing is told yet that the job is over
 bool waitForFile(const fs::path& path) {
@@ -96,6 +82,10 @@ void answer(const char* response) {
     GtkWindow* dialog = findMessage();
     ASSERT_NE(dialog, nullptr);
     adw_message_dialog_response(ADW_MESSAGE_DIALOG(dialog), response);
+    // XojMsgBox hands on the answer in an idle callback, which drawing can hold up for long: this one comes after it
+    const auto handedOn = std::make_shared<bool>(false);
+    Util::execInUiThread([handedOn] { *handedOn = true; });
+    ASSERT_TRUE(waitFor([&] { return *handedOn; }));
     runMainLoop(100);
 }
 
@@ -209,15 +199,14 @@ protected:
         control->save([saved](bool ok) { *saved = ok; });
         ASSERT_TRUE(waitForFile(target));
         meanwhile();
-        ASSERT_TRUE(runMainLoopUntil([&] { return saved->has_value(); }));
+        ASSERT_TRUE(waitFor([&] { return saved->has_value(); }, 10));
         ASSERT_TRUE(**saved);
     }
 
-    void autosaveAndWait() {
+    void autosave() {
         auto* job = new AutosaveJob(control.get());
         control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
         job->unref();
-        runMainLoop(500);
     }
 
     GladeSearchpath paths;
@@ -254,9 +243,9 @@ TEST_F(SavedStatusGtkTest, undoWhileSavingLeavesTheSavedStateAhead) {
 TEST_F(SavedStatusGtkTest, closingAsksAgainIfTheDocumentChangedWhileSaving) {
     draw();
     setTarget(target);
-    std::ofstream(target) << "an older version";  // else the question offers "Save As"
-    int closed = 0;
-    control->close([&closed](bool ok) { closed = ok ? 1 : -1; }, true);
+    std::ofstream(target) << "<xournal/>";         // an older version, else the question offers "Save As"
+    const auto closed = std::make_shared<int>(0);  // the question may be answered after a failed test
+    control->close([closed](bool ok) { *closed = ok ? 1 : -1; }, true);
     answer(SAVE);  // queues the save: the scheduler does not run yet
     control->getScheduler()->start();
     for (int i = 0; i < 1000 && strokesIn(target) == 0; ++i) {
@@ -265,15 +254,15 @@ TEST_F(SavedStatusGtkTest, closingAsksAgainIfTheDocumentChangedWhileSaving) {
     ASSERT_EQ(strokesIn(target), 1U);
     g_usleep(100000);
     draw();
-    ASSERT_TRUE(runMainLoopUntil([&] { return closed != 0 || findMessage(); }));
+    ASSERT_TRUE(waitFor([&] { return *closed != 0 || findMessage(); }, 10));
 
-    EXPECT_EQ(closed, 0) << "closed although a stroke is not in the file";
+    EXPECT_EQ(*closed, 0) << "closed although a stroke is not in the file";
     ASSERT_NE(findMessage(), nullptr) << "the user is asked again";
     EXPECT_EQ(control->getDocument()->getPage(0)->getSelectedLayer()->getElements().size(), 2U);
 
     answer(SAVE);
-    ASSERT_TRUE(runMainLoopUntil([&] { return closed != 0; }));
-    EXPECT_EQ(closed, 1);
+    ASSERT_TRUE(waitFor([&] { return *closed != 0; }, 10));
+    EXPECT_EQ(*closed, 1);
     EXPECT_EQ(strokesIn(target), 2U);
 }
 
@@ -281,18 +270,21 @@ TEST_F(SavedStatusGtkTest, aFailedAutosaveIsTriedAgain) {
     draw();
     setTarget(dir / "missing" / "note.xopp");
     control->getScheduler()->start();
-    autosaveAndWait();
+    autosave();
+    waitFor([] { return !textOfMessage().empty(); });
     EXPECT_NE(textOfMessage().find("autosaving"), std::string::npos) << textOfMessage();
     EXPECT_TRUE(undoRedo().isChangedAutosave());
 
     // The same failure again is not reported a second time
     gtk_window_destroy(findMessage());
-    autosaveAndWait();
+    autosave();
+    runMainLoop(500);  // No second message must appear: give the job and its report the time to
     EXPECT_EQ(findMessage(), nullptr) << textOfMessage();
     EXPECT_TRUE(undoRedo().isChangedAutosave());
 
     fs::create_directories(dir / "missing");
-    autosaveAndWait();
+    autosave();
+    waitFor([this] { return !undoRedo().isChangedAutosave(); });
     EXPECT_FALSE(undoRedo().isChangedAutosave());
 }
 
@@ -311,8 +303,9 @@ protected:
         gzwrite(f, xml.data(), static_cast<unsigned>(xml.size()));
         gzclose(f);
 
-        control->openFileWithoutSavingTheCurrentDocument(
-                emergency, false, -1, [this](bool loaded) { control->finishEmergencySaveRestore(emergency, loaded); });
+        const auto restored = std::make_shared<bool>(false);
+        control->restoreWork({{emergency}, {}, std::nullopt}, [restored](RestoredWork*) { *restored = true; });
+        ASSERT_TRUE(waitFor([restored] { return *restored; }));
         runMainLoop();
     }
 
@@ -346,7 +339,8 @@ TEST_F(RestoredEmergencySaveGtkTest, aFailedSaveKeepsTheFile) {
     control->getScheduler()->start();
     const auto called = std::make_shared<bool>(false);
     control->save([called](bool) { *called = true; });
-    ASSERT_TRUE(runMainLoopUntil([&] { return *called; }));
+    ASSERT_TRUE(waitFor([&] { return *called; }, 10));
+    runMainLoop(100);  // The file must stay: give a removal the time to happen
     EXPECT_TRUE(fs::exists(emergency));
 }
 
@@ -357,7 +351,7 @@ TEST_F(RestoredEmergencySaveGtkTest, closingWithoutSavingDiscardsTheFile) {
     EXPECT_TRUE(fs::exists(emergency));
     control->close([](bool) {}, true);
     answer(DISCARD);
-    EXPECT_TRUE(runMainLoopUntil([&] { return !fs::exists(emergency); }));
+    EXPECT_TRUE(waitFor([&] { return !fs::exists(emergency); }, 10));
 }
 
 TEST_F(RestoredEmergencySaveGtkTest, discardingBeforeAnotherDocumentIsOpenedDiscardsTheFile) {
@@ -369,7 +363,7 @@ TEST_F(RestoredEmergencySaveGtkTest, discardingBeforeAnotherDocumentIsOpenedDisc
         }
     });
     answer(DISCARD);
-    EXPECT_TRUE(runMainLoopUntil([&] { return !fs::exists(emergency); }));
+    EXPECT_TRUE(waitFor([&] { return !fs::exists(emergency); }, 10));
 }
 
 TEST_F(RestoredEmergencySaveGtkTest, anotherDocumentLeavesTheFileAlone) {

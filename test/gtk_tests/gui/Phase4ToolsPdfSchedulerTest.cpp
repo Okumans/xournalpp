@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/ToolEnums.h"
 #include "control/ToolHandler.h"
@@ -422,7 +423,7 @@ TEST_F(Phase4ToolsPdfSchedulerTest, EyedropperSamplesCachedBufferAndLoupeTeardow
     stroke->addPoint(Point(140.0, 140.0));
     stroke->addPoint(Point(40.0, 140.0));
     stroke->addPoint(Point(40.0, 40.0));
-    page->getSelectedLayer()->addElement(std::move(stroke));
+    xoj::test::editDocument(*control, [&] { page->getSelectedLayer()->addElement(std::move(stroke)); });
 
     auto* xv = window->getXournal();
     auto* pv = xv->getViewFor(0);
@@ -574,7 +575,8 @@ TEST_F(Phase4ToolsPdfSchedulerTest, LaserPointerRecreatesMaskOnMidStrokeZoomAndH
     s->setWidth(4.0);
     s->addPoint(Point(40.0, 40.0));
     s->addPoint(Point(100.0, 40.0));
-    control->getCurrentPage()->getSelectedLayer()->addElement(std::move(s));
+    const PageRef current = control->getCurrentPage();  // locks the document itself
+    xoj::test::editDocument(*control, [&] { current->getSelectedLayer()->addElement(std::move(s)); });
 
     control->selectTool(TOOL_SMART_SELECT);
     PositionInputData hPos{};
@@ -640,7 +642,8 @@ TEST_F(Phase4ToolsPdfSchedulerTest, CancelledPreloadAndStaleRenderJobDoNotWedgeR
     redStroke->addPoint(Point(80.0, 80.0));
     redStroke->addPoint(Point(20.0, 80.0));
     redStroke->addPoint(Point(20.0, 20.0));
-    control->getCurrentPage()->getSelectedLayer()->addElement(std::move(redStroke));
+    const PageRef shown = control->getCurrentPage();
+    xoj::test::editDocument(*control, [&] { shown->getSelectedLayer()->addElement(std::move(redStroke)); });
 
     const uint64_t genBefore = pv->getBufferGeneration();
     pv->rerenderRect(15.0, 15.0, 70.0, 70.0);

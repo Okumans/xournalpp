@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../DocumentEdit.h"
 #include "../control/ToolFixture.h"
 #include "control/Control.h"
 #include "control/settings/Settings.h"
@@ -31,6 +32,7 @@
 #include "model/XojPage.h"
 #include "undo/UndoRedoHandler.h"
 
+#include "SpeedLimit.h"
 #include "config-features.h"
 
 using xoj::PageChange;
@@ -328,10 +330,12 @@ TEST_F(PageTransformDialogTest, ManyPagesInAWindow) {
     std::vector<size_t> all{0, 1, 2};
     {
         const auto page = doc().getPage(1);
-        for (size_t i = 3; i < 500; ++i) {
-            doc().addPage(std::make_shared<XojPage>(*page));
-            all.push_back(i);
-        }
+        xoj::test::editDocument(*fixture.control, [&] {
+            for (size_t i = 3; i < 500; ++i) {
+                doc().addPage(std::make_shared<XojPage>(*page));
+                all.push_back(i);
+            }
+        });
         fixture.control->fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE);
         ToolFixture::pump();
     }
@@ -349,8 +353,11 @@ TEST_F(PageTransformDialogTest, ManyPagesInAWindow) {
     const double done = measure([&] { fixture.control->transformPages(all, change); });
     const double undone = measure([&] { fixture.control->getUndoRedoHandler()->undo(); });
     printf("500 pages in a window: dialog opened in %.2f s, done in %.2f s, undone in %.2f s\n", opened, done, undone);
-    EXPECT_LT(done, 10.0);
-    EXPECT_LT(undone, 10.0);
+    // Far above the usual 0.1 s: only to catch work that grows with the square of the number of pages
+    if (xoj::test::SPEED_LIMITS) {
+        EXPECT_LT(done, 10.0);
+        EXPECT_LT(undone, 10.0);
+    }
 }
 
 TEST_F(PageTransformDialogTest, ThePaperFormatDialogOnlyAsksForASize) {

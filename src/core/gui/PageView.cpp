@@ -120,13 +120,12 @@ XojPageView::XojPageView(XournalView* xournal, const PageRef& page):
 XojPageView::~XojPageView() {
     this->unregisterFromHandler();
 
-    if (this->xournal) {
-        if (auto* mc = this->xournal->getMediaAnimationController()) {
-            mc->onPageViewRemoved(this);
-        }
-    }
-
+    // First: it waits for a running render job, which would report to the controller once more
     this->xournal->getControl()->getScheduler()->removePage(this);
+
+    if (auto* mc = this->xournal->getMediaAnimationController()) {
+        mc->onPageViewRemoved(this);
+    }
 
     this->overlayViews.clear();
     endText();
@@ -227,16 +226,7 @@ auto XojPageView::searchTextOnPage(const std::string& text, size_t index, size_t
             return true;
         }
 
-        auto pNr = this->page->getPdfPageNr();
-        XojPdfPageSPtr pdf = nullptr;
-        if (pNr != npos) {
-            Document* doc = xournal->getControl()->getDocument();
-
-            doc->lock_shared();
-            pdf = doc->getPdfPage(pNr);
-            doc->unlock_shared();
-        }
-        this->search = std::make_unique<SearchControl>(page, pdf);
+        this->search = std::make_unique<SearchControl>(page, xournal->getControl()->getDocument());
         this->overlayViews.emplace_back(
                 std::make_unique<xoj::view::SearchResultView>(this->search.get(), this, settings));
     }
@@ -246,6 +236,12 @@ auto XojPageView::searchTextOnPage(const std::string& text, size_t index, size_t
     repaintPage();
 
     return found;
+}
+
+void XojPageView::forgetSearchResults() {
+    if (this->search) {
+        this->search->forget();
+    }
 }
 
 void XojPageView::endText() {
@@ -1487,6 +1483,13 @@ auto XojPageView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
     return false;
 }
 
+void XojPageView::requestRenderLocked(double zoom, int dpiScale) {
+    this->requestedZoom = zoom;
+    this->requestedDpiScale = dpiScale;
+    this->requestedLook = {this->xournal->getControl()->getToolHandler()->getToolType() == TOOL_PLAY_OBJECT,
+                           this->settings->getCanvasColor(CanvasRole::LinkHighlight)};
+}
+
 void XojPageView::rerenderPage(bool sizeChanged) {
     // The background (PDF document, PDF page, page type...) may have changed: forget what is known about its links
     this->links.pageChanged();
@@ -1495,8 +1498,7 @@ void XojPageView::rerenderPage(bool sizeChanged) {
         std::lock_guard lock(this->repaintRectMutex);
         this->rerenderComplete = true;
         this->sizeChanged = this->sizeChanged || sizeChanged;
-        this->requestedZoom = this->getZoom();
-        this->requestedDpiScale = this->getDpiScaleFactor();
+        requestRenderLocked(this->getZoom(), this->getDpiScaleFactor());
         this->rerenderTargetScheduled = true;
         this->pendingPreloadGeneration.reset();
     }
@@ -1516,8 +1518,7 @@ void XojPageView::rerenderPageForPreload(std::uint64_t generation) {
     {
         std::lock_guard lock(this->repaintRectMutex);
         this->rerenderComplete = true;
-        this->requestedZoom = this->getZoom();
-        this->requestedDpiScale = this->getDpiScaleFactor();
+        requestRenderLocked(this->getZoom(), this->getDpiScaleFactor());
         this->rerenderTargetScheduled = true;
         this->pendingPreloadGeneration = generation;
     }
@@ -1527,12 +1528,13 @@ void XojPageView::rerenderPageForPreload(std::uint64_t generation) {
 void XojPageView::rerenderPageForTarget(double zoom, int dpiScale) {
     {
         std::lock_guard lock(this->repaintRectMutex);
-        if (this->rerenderTargetScheduled && this->requestedZoom == zoom && this->requestedDpiScale == dpiScale) {
+        const bool alreadyScheduled =
+                this->rerenderTargetScheduled && this->requestedZoom == zoom && this->requestedDpiScale == dpiScale;
+        requestRenderLocked(zoom, dpiScale);
+        if (alreadyScheduled) {
             return;
         }
         this->rerenderComplete = true;
-        this->requestedZoom = zoom;
-        this->requestedDpiScale = dpiScale;
         this->rerenderTargetScheduled = true;
         this->pendingPreloadGeneration.reset();
     }
@@ -1644,8 +1646,7 @@ void XojPageView::rerenderRect(double x, double y, double width, double height) 
     bool promotePreload = false;
     {
         std::lock_guard lock(this->repaintRectMutex);
-        this->requestedZoom = this->getZoom();
-        this->requestedDpiScale = this->getDpiScaleFactor();
+        requestRenderLocked(this->getZoom(), this->getDpiScaleFactor());
         if (this->rerenderComplete) {
             if (this->pendingPreloadGeneration.has_value()) {
                 this->pendingPreloadGeneration.reset();
@@ -2172,6 +2173,7 @@ void XojPageView::rangeChanged(Range& range) { rerenderRange(range); }
 
 void XojPageView::pageChanged() {
     clearHover(true);
+    forgetSearchResults();
     if (this->xournal) {
         this->xournal->syncMediaAnimations();
     }

@@ -48,6 +48,12 @@ auto XojPage::getId() const -> PageId { return this->id; }
 
 auto XojPage::clone() -> XojPage* { return new XojPage(*this); }
 
+auto XojPage::copyForOutput() const -> std::shared_ptr<XojPage> {
+    auto copy = std::make_shared<XojPage>(*this);
+    copy->id = this->id;
+    return copy;
+}
+
 void XojPage::addLayer(Layer* layer) {
     this->layer.push_back(layer);
     this->currentLayer = npos;

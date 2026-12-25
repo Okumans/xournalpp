@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/jobs/BlockingJob.h"
 #include "control/jobs/PdfExportJob.h"
@@ -37,9 +38,12 @@
 #include "undo/UndoRedoHandler.h"
 #include "util/raii/GObjectSPtr.h"
 
+#include "WaitFor.h"
 #include "filesystem.h"
 
 namespace {
+using xoj::test::runMainLoop;
+using xoj::test::waitFor;
 
 constexpr size_t PAGES = 4;
 
@@ -112,19 +116,6 @@ protected:
         while (g_main_context_iteration(nullptr, false)) {}
     }
 
-    template <class Condition>
-    bool waitFor(const Condition& condition) {
-        const gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
-        while (!condition()) {
-            if (g_get_monotonic_time() > end) {
-                return false;
-            }
-            pump();
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
-        return true;
-    }
-
     size_t pageCount() {
         Document* doc = control->getDocument();
         std::shared_lock lock(*doc);
@@ -133,15 +124,12 @@ protected:
 
     /// Waits for the document to be closed. A page put into the closed document then stays unless it is closed again.
     void expectClosedOnce() {
-        ASSERT_TRUE(waitFor([&] { return pageCount() == 0; })) << "the request was forgotten";
+        ASSERT_TRUE(waitFor([&] { return pageCount() == 0; }, 10)) << "the request was forgotten";
         Document* doc = control->getDocument();
         doc->lock();
         doc->addPage(std::make_shared<XojPage>(595, 842));
         doc->unlock();
-        for (int i = 0; i < 20; ++i) {
-            pump();
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
+        runMainLoop(100);  // A second close must not happen: give it the time to
         EXPECT_EQ(pageCount(), 1U) << "closed a second time";
     }
 
@@ -174,7 +162,7 @@ protected:
         stroke->addPoint(Point(20, 20));
         Stroke* s = stroke.get();
         Layer* layer = page->getSelectedLayer();
-        layer->addElement(std::move(stroke));
+        xoj::test::editDocument(*control, [&] { layer->addElement(std::move(stroke)); });
         control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, s));
     }
 
@@ -229,7 +217,7 @@ TEST_F(CloseWhileBlockedGtkTest, AnExportSkipsNoPageWhenQuittingDuringIt) {
     job->unref();
     control->quit();
 
-    ASSERT_TRUE(waitFor([&] { return pageCount() == 0; }));
+    ASSERT_TRUE(waitFor([&] { return pageCount() == 0; }, 10));
     XojPdfDocument pdf;
     GError* error = nullptr;
     ASSERT_TRUE(pdf.load(out, "", &error));
@@ -243,11 +231,8 @@ TEST_F(CloseWhileBlockedGtkTest, AFailedExportKeepsTheWindowForItsMessage) {
     job->unref();
     control->quit();
 
-    ASSERT_TRUE(waitFor([] { return !questions().empty(); })) << "no message";
-    for (int i = 0; i < 20; ++i) {
-        pump();
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
+    ASSERT_TRUE(waitFor([] { return !questions().empty(); }, 10)) << "no message";
+    runMainLoop(100);  // The window must not close behind the message: give it the time to
     EXPECT_EQ(pageCount(), PAGES) << "closed behind the message";
     gtk_window_destroy(GTK_WINDOW(questions().front()));
     pump();
@@ -265,7 +250,7 @@ TEST_F(CloseWhileBlockedGtkTest, TheSaveQuestionComesOnceAfterTheJob) {
     EXPECT_TRUE(questions().empty()) << "asked while the job runs";
     later.join();
 
-    ASSERT_TRUE(waitFor([] { return !questions().empty(); }));
+    ASSERT_TRUE(waitFor([] { return !questions().empty(); }, 10));
     control->quit();
     pump();
     EXPECT_EQ(pageCount(), PAGES);
@@ -279,7 +264,7 @@ TEST_F(CloseWhileBlockedGtkTest, AfterCancelTheNextRequestAsksAgain) {
     startHeldJob();
     control->quit();
     released();
-    ASSERT_TRUE(waitFor([] { return !questions().empty(); }));
+    ASSERT_TRUE(waitFor([] { return !questions().empty(); }, 10));
     answer("3");
     EXPECT_EQ(pageCount(), PAGES);
 
@@ -294,14 +279,14 @@ TEST_F(CloseWhileBlockedGtkTest, SavingBeforeClosingWithRequestsMeanwhile) {
     fs::remove(file);
     control->getDocument()->setFilepath(file);
     modifyDocument();
-    { std::ofstream(file) << "old"; }
+    { std::ofstream(file) << "<xournal/>"; }
     control->quit();
     pump();
     answer("1");  // the save is a blocking job as well
     control->quit();
 
     expectClosedOnce();
-    EXPECT_GT(fs::file_size(file), 3U);
+    EXPECT_GT(fs::file_size(file), std::string("<xournal/>").size());
     fs::remove(file);
     fs::remove(fs::path(file) += "~");
 }

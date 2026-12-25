@@ -30,8 +30,6 @@ public:
     ~HybridPdfExport() override;
 
 public:
-    bool createPdf(fs::path const& file, bool progressiveMode) override;
-    bool createPdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) override;
 
     struct OutputPageInfo {
         bool hasOverlay;
@@ -49,6 +47,8 @@ public:
                                                      const std::vector<OutputPageInfo>& outputPageInfos);
 
 protected:
+    bool writePdf(fs::path const& file, bool progressiveMode) override;
+    bool writePdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) override;
     bool startPdf(std::stringstream& stream);
     virtual bool overlayAndSave(const fs::path& saveDestination, std::stringstream& overlaystream,
                                 const std::vector<OutputPageInfo>& outputPageInfos) = 0;

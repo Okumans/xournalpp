@@ -8,7 +8,6 @@
  */
 
 #include <chrono>
-#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -26,33 +25,10 @@
 #include "control/xojfile/SaveHandler.h"
 #include "undo/UndoRedoHandler.h"
 
+#include "HeldWorker.h"
 #include "ToolFixture.h"
 
-using namespace std::chrono_literals;
-
 namespace {
-
-/// A background job which stays in run() until released
-struct HeldWorker {
-    std::promise<void> reached;
-    std::promise<void> release;
-};
-
-class HoldingJob final: public Job {
-public:
-    explicit HoldingJob(HeldWorker& state): state(state) {}
-    JobType getType() override { return JOB_TYPE_AUTOSAVE; }
-
-protected:
-    ~HoldingJob() override = default;
-    void run() override {
-        state.reached.set_value();
-        state.release.get_future().wait_for(10s);
-    }
-
-private:
-    HeldWorker& state;
-};
 
 std::string gunzip(const fs::path& file) {
     std::string result;
@@ -161,12 +137,12 @@ protected:
 
 TEST_F(SaveOnUiThreadGtk, aSelectionTakenBeforeTheWriteIsInTheFile) {
     holdWorker();
-    std::optional<bool> saved;
-    control->save([&saved](bool ok) { saved = ok; });
+    const auto saved = std::make_shared<std::optional<bool>>();  // for a late callback
+    control->save([saved](bool ok) { *saved = ok; });
     selectUpperStroke();
     releaseWorker();
 
-    ASSERT_EQ(saved, std::optional<bool>(true));
+    ASSERT_EQ(*saved, std::optional<bool>(true));
     const std::string xml = xmlOf(dir / "doc.xopp");
     EXPECT_NE(xml.find("60 200 200 200"), std::string::npos) << xml;
     EXPECT_NE(xml.find("60 400 200 400"), std::string::npos) << xml;
@@ -174,14 +150,14 @@ TEST_F(SaveOnUiThreadGtk, aSelectionTakenBeforeTheWriteIsInTheFile) {
 
 TEST_F(SaveOnUiThreadGtk, aSaveWritesWhatTheDocumentHeldWhenItWasAskedFor) {
     holdWorker();
-    std::optional<bool> saved;
-    control->save([&saved](bool ok) { saved = ok; });
+    const auto saved = std::make_shared<std::optional<bool>>();  // for a late callback
+    control->save([saved](bool ok) { *saved = ok; });
     // A selection is restyled without the document's lock: a worker reading it now would race with this
     selectUpperStroke();
     control->getUndoRedoHandler()->addUndoAction(xournal->getSelection()->setColor(Color(0xff0000U)));
     releaseWorker();
 
-    ASSERT_EQ(saved, std::optional<bool>(true));
+    ASSERT_EQ(*saved, std::optional<bool>(true));
     EXPECT_FALSE(holdsRed(xmlOf(dir / "doc.xopp"))) << "the file was read from the document after the request";
     EXPECT_TRUE(control->getUndoRedoHandler()->isChanged()) << "the new colour is not in the file";
 }
@@ -224,10 +200,10 @@ protected:
         doc->lock();
         doc->setPreview(nullptr);
         doc->unlock();
-        std::optional<bool> saved;
-        control->save([&saved](bool ok) { saved = ok; });
+        const auto saved = std::make_shared<std::optional<bool>>();  // for a late callback
+        control->save([saved](bool ok) { *saved = ok; });
         drainWorker();
-        ASSERT_EQ(saved, std::optional<bool>(true));
+        ASSERT_EQ(*saved, std::optional<bool>(true));
 
         const auto expected = zipEntries(reference);
         const auto actual = zipEntries(file);

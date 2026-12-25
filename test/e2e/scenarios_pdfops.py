@@ -777,9 +777,7 @@ def autosave(t: T) -> None:
     # The interval is one minute, the shortest there is
     t.check(t.wait_for(lambda: autosaved.exists() and autosaved.stat().st_size > 100, 75, 0.5), "autosaved")
     time.sleep(1.0)
-    assert t.app is not None
-    t.app.kill()
-    t.app.wait()
+    t.kill_app(hard=True)
     path.unlink()
     got = embedded_pdf(t, autosaved)
     t.check(same_pages(got, pages), "the autosave embeds the PDF", str(got))

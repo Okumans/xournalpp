@@ -43,6 +43,7 @@
 #include "model/XojPage.h"             // for XojPage
 #include "util/Assert.h"               // for xoj_assert
 #include "util/Color.h"                // for Color
+#include "util/FileFingerprint.h"      // for FileFingerprint
 #include "util/GzInputStream.h"        // for GzInputStream
 #include "util/LoopUtil.h"             // for for_first_then_each
 #include "util/Matrix.h"               // for Matrix
@@ -751,6 +752,23 @@ auto LoadHandler::openFile(fs::path const& filepath) -> std::unique_ptr<xoj::uti
     throw std::runtime_error{FS(_F("Could not open file: \"{1}\"") % filepath.u8string())};
 }
 
+bool LoadHandler::isNotebook(const fs::path& filepath) {
+    LoadHandler handler;
+    try {
+        const auto contents = handler.openFile(filepath);
+        if (handler.zipFp) {
+            return true;  // openFile() has checked the type written in the archive
+        }
+        // The root element comes after the XML declaration, and possibly a comment
+        std::string start(4096, '\0');
+        const int length = contents->read(start.data(), static_cast<unsigned int>(start.size()));
+        start.resize(static_cast<size_t>(std::max(length, 0)));
+        return start.find("<xournal") != std::string::npos;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
 void LoadHandler::closeFile() noexcept { this->zipFp.reset(); }
 
 XOJ_GIO_GUARD_GENERATOR_TYPE(GMarkupParseContext, g_markup_parse_context_free);
@@ -815,6 +833,7 @@ void LoadHandler::parseXml(std::unique_ptr<xoj::util::InputStream> xmlContentStr
 
 
 auto LoadHandler::loadDocument(fs::path const& filepath) -> std::unique_ptr<Document> {
+    const auto diskFingerprint = Util::FileFingerprint::read(filepath);
     auto xmlContentStream = openFile(filepath);
     parseXml(std::move(xmlContentStream));
     closeFile();
@@ -837,6 +856,7 @@ auto LoadHandler::loadDocument(fs::path const& filepath) -> std::unique_ptr<Docu
         this->doc->setFilepath("");
     } else {
         this->doc->setFilepath(filepath);
+        this->doc->setDiskFingerprint(diskFingerprint);
     }
 
     return std::move(this->doc);

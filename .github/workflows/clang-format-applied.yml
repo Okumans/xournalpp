@@ -6,6 +6,7 @@ on:
       - 'src/**.cpp'
       - 'src/**.h'
       - 'test/**.cpp'
+      - 'test/**.h'
 
 jobs:
   clang-format-checking:

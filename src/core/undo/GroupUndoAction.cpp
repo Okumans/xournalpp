@@ -8,7 +8,8 @@
 
 class Control;
 
-GroupUndoAction::GroupUndoAction(): UndoAction("GroupUndoAction") {}
+GroupUndoAction::GroupUndoAction(std::string description):
+        UndoAction("GroupUndoAction"), description(std::move(description)) {}
 
 void GroupUndoAction::addAction(std::unique_ptr<UndoAction> action) { actions.push_back(std::move(action)); }
 
@@ -49,6 +50,9 @@ auto GroupUndoAction::undo(Control* control) -> bool {
 }
 
 auto GroupUndoAction::getText() -> std::string {
+    if (!description.empty()) {
+        return description;
+    }
     if (actions.empty()) {
         return "!! NOTHING !!";
     }

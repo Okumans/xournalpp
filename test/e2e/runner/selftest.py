@@ -3,7 +3,7 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
-from . import policy
+from . import harness_selftest, policy
 from .policy import MB, Scaler
 
 
@@ -99,5 +99,6 @@ def run(out: Callable[[str], object] = print) -> int:
     for t in range(16, 40, 2):
         sc.update(t, 6000 * MB, 12.0, 600 * MB)
     check(sc.target < 4, "load above the core count for a while scales down")
+    harness_selftest.run(check)
     out("selftest: " + ("FAILED " + str(len(fails)) if fails else "all ok"))
     return 1 if fails else 0

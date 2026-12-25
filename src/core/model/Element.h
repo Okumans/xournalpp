@@ -123,6 +123,25 @@ protected:
     void ensureSizeCalculated() const;
     virtual void calcSize() const = 0;
 
+    /// The one way to take over what calcSize() of `other` has cached, as a render job may be calculating it just
+    /// now. `also` copies what the subclass caches beyond the bounds, under the same mutex
+    template <class Also>
+    void copyCachedSize(const Element& other, Also&& also) {
+        std::lock_guard lock(other.sizeMutex);
+        copyBoundsLocked(other);
+        also();
+    }
+    void copyCachedSize(const Element& other) {
+        copyCachedSize(other, [] {});
+    }
+
+private:
+    void copyBoundsLocked(const Element& other) {
+        this->sizeCalculated.store(other.sizeCalculated.load(std::memory_order_acquire), std::memory_order_relaxed);
+        this->boundingBox = other.boundingBox;
+        this->snappedBounds = other.snappedBounds;
+    }
+
 protected:
     /// Whether the size has been calculated or not
     mutable std::atomic<bool> sizeCalculated{false};

@@ -1,0 +1,31 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "asserts",
+      "displayName": "Tests with assertions",
+      "description": "The usual optimized build with the tests, and xoj_assert() on. See test/README.md",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-asserts",
+      "cacheVariables": {
+        "ENABLE_GTEST": "ON",
+        "ENABLE_ASSERTS": "ON"
+      }
+    },
+    {
+      "name": "asan",
+      "displayName": "Tests with AddressSanitizer",
+      "description": "Tests with AddressSanitizer and xoj_assert() on. See test/README.md",
+      "inherits": "asserts",
+      "binaryDir": "${sourceDir}/build-asan",
+      "cacheVariables": {
+        "CMAKE_C_FLAGS": "-fsanitize=address -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS": "-fsanitize=address -fno-omit-frame-pointer"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "asserts", "configurePreset": "asserts", "targets": ["test-units", "test-gtk-integration"] },
+    { "name": "asan", "configurePreset": "asan", "targets": ["test-units", "test-gtk-integration"] }
+  ]
+}

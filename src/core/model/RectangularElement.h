@@ -22,8 +22,8 @@ protected:
 
 public:
     ~RectangularElement() override = default;
-    RectangularElement(const RectangularElement&) = default;
-    RectangularElement& operator=(const RectangularElement&) = default;
+    RectangularElement(const RectangularElement& other);
+    RectangularElement& operator=(const RectangularElement& other);
     RectangularElement(RectangularElement&&) = default;
     RectangularElement& operator=(RectangularElement&&) = default;
 
@@ -75,5 +75,9 @@ protected:
     mutable xoj::util::Size<double> naturalSize;
 
 private:
+    void copyNaturalSize(const RectangularElement& other) {
+        copyCachedSize(other, [&] { this->naturalSize = other.naturalSize; });
+    }
+
     ShapeId id = 0;
 };

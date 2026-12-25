@@ -115,6 +115,60 @@ TEST_F(SaveTargets, noNotebookFormatOverwritesTheBackgroundPdf) {
     EXPECT_EQ(bytesOf(pdf), before);
 }
 
+TEST_F(SaveTargets, noWriterReplacesAPictureWhichTheDocumentLinks) {
+    const fs::path picture = dir.path / "photo.png";
+    writeImage(picture);
+    BackgroundImage linked = attachedImage(picture);
+    linked.setAttach(false);
+    doc.addPage(std::make_shared<XojPage>(300, 400));
+    addImagePage(doc, linked);
+    const std::string before = bytesOf(picture);
+    fs::create_directories(dir.path / "sub");
+
+    for (const auto& target: {picture, dir.path / "sub" / ".." / "photo.png"}) {
+        SCOPED_TRACE(target);
+        std::vector<std::unique_ptr<SaveHandler>> writers;
+        writers.push_back(std::make_unique<SaveHandler>());
+        writers.push_back(std::make_unique<XojExportHandler>());
+        writers.push_back(std::make_unique<LegacyXoppExportHandler>());
+        for (auto& writer: writers) {
+            writer->prepareSave(&doc, target);
+            EXPECT_NE(writer->saveAndReplace(fs::path(picture) += ".tmp", {}), "");
+            EXPECT_EQ(bytesOf(picture), before);
+        }
+        EXPECT_THROW(ExportHelper::exportImg(OutputSource::headless(doc), target, "1", nullptr, 0, 0, 0,
+                                             EXPORT_BACKGROUND_ALL),
+                     std::exception);
+        EXPECT_EQ(bytesOf(picture), before);
+    }
+
+    // A picture which is part of the document, or not in it any more, is not needed
+    addImagePage(doc, attachedImage(picture));
+    removeImage(doc, 1);
+    SaveHandler saver;
+    saver.prepareSave(&doc, picture);
+    EXPECT_EQ(saver.saveAndReplace(fs::path(picture) += ".tmp", {}), "");
+}
+
+// The pictures next to a .xoj are parts of it
+TEST_F(SaveTargets, noExportReplacesAPictureStoredNextToTheNotebook) {
+    writeImage(dir.path / "photo.png");
+    addImagePage(doc, attachedImage(dir.path / "photo.png"));
+    XojExportHandler writer;
+    writer.prepareSave(&doc, dir.path / "notes.xoj");
+    writer.saveTo(dir.path / "notes.xoj");
+    ASSERT_EQ(writer.getErrorMessage(), "");
+    const fs::path sidecar = dir.path / "notes.xoj.bg_1.png";
+    ASSERT_TRUE(fs::exists(sidecar));
+    const std::string before = bytesOf(sidecar);
+
+    const auto loaded = xoj::test::loadWithoutErrors(dir.path / "notes.xoj");
+    EXPECT_THROW(ExportHelper::exportImg(OutputSource::headless(*loaded), sidecar, nullptr, nullptr, 0, 0, 0,
+                                         EXPORT_BACKGROUND_ALL),
+                 std::exception);
+    EXPECT_EQ(bytesOf(sidecar), before);
+}
+
 #ifndef _WIN32
 TEST_F(SaveTargets, noNumberedImageNameOverwritesTheBackgroundPdf) {
     const fs::path pdf = dir.path / "lecture.pdf";

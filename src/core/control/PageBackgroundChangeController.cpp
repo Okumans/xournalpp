@@ -3,6 +3,7 @@
 #include <memory>   // for __shared_ptr...
 #include <string>   // for allocator
 #include <utility>  // for move
+#include <vector>   // for vector
 
 #include <gdk-pixbuf/gdk-pixbuf.h>  // for gdk_pixbuf_g...
 #include <gio/gio.h>                // for GFile
@@ -42,19 +43,25 @@ PageBackgroundChangeController::PageBackgroundChangeController(Control* control)
     registerListener(control);
 }
 
-void PageBackgroundChangeController::applyBackgroundToAllPages(const PageType& pt) {
+void PageBackgroundChangeController::applyBackgroundToAllPages(const PageType& pt,
+                                                               const std::function<bool(const XojPage&)>& which) {
     control->clearSelectionEndText();
 
-    auto apply = [pt, this](CommitParameter param = std::nullopt) {
+    auto apply = [pt, which, this](CommitParameter param = std::nullopt) {
         auto groupUndoAction = std::make_unique<GroupUndoAction>();
 
         Document* doc = control->getDocument();
         doc->lock();
         auto nbPages = doc->getPageCount();
+        std::vector<size_t> changed;
         for (size_t p = 0; p < nbPages; p++) {
+            if (which && !which(*doc->getPage(p))) {
+                continue;
+            }
             auto undoAction = commitPageTypeChange(p, pt, param);
             if (undoAction) {
                 groupUndoAction->addAction(std::move(undoAction));
+                changed.push_back(p);
             }
         }
         doc->unlock();
@@ -63,7 +70,7 @@ void PageBackgroundChangeController::applyBackgroundToAllPages(const PageType& p
 
         // Special background types may alter the page sizes as well
         auto fire = pt.isSpecial() ? &Control::firePageSizeChanged : &Control::firePageChanged;
-        for (size_t n = 0; n < nbPages; n++) {
+        for (size_t n: changed) {
             (control->*fire)(n);
         }
         control->updateBackgroundSizeButton();

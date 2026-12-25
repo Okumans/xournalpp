@@ -221,8 +221,15 @@ private:
     double width = 0;
     StrokeTool toolType = StrokeTool::PEN;
 
-    // The array with the points
-    std::vector<Point> points{};
+    /**
+     * The array with the points. Shared with the copies of this stroke until one of them changes it, so that copying a
+     * whole document (for an output) costs little. Never null.
+     */
+    std::shared_ptr<std::vector<Point>> points = std::make_shared<std::vector<Point>>();
+
+    const std::vector<Point>& readPoints() const;
+    /// The points to change: a copy of them if they are shared
+    std::vector<Point>& editPoints();
 
     /**
      * Dashed line

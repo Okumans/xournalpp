@@ -3,6 +3,8 @@
 #include <algorithm>    // for max
 #include <cmath>        // for lround
 #include <cstddef>      // for NULL, size_t
+#include <iterator>     // for distance
+#include <optional>     // for optional
 #include <type_traits>  // for __underlying_type_im...
 
 #include <adwaita.h>
@@ -70,6 +72,37 @@ inline void setActive(GtkWidget* w, bool value) {
 inline double spinValue(GtkWidget* w) { return adw_spin_row_get_value(ADW_SPIN_ROW(w)); }
 inline int spinInt(GtkWidget* w) { return static_cast<int>(std::lround(spinValue(w))); }
 inline void setSpin(GtkWidget* w, double value) { adw_spin_row_set_value(ADW_SPIN_ROW(w), value); }
+
+#ifdef ENABLE_AUDIO
+/// Lists the system default, the devices, and an entry for the one that is set if it is not among them
+void loadAudioDevices(AdwComboRow* row, const std::vector<DeviceInfo>& devices, bool isSystemDefault) {
+    xoj::util::GObjectSPtr<GtkStringList> model(gtk_string_list_new(nullptr), xoj::util::adopt);
+    gtk_string_list_append(model.get(), _("System default"));
+    for (const auto& device: devices) {
+        gtk_string_list_append(model.get(), device.getDeviceName().c_str());
+    }
+    guint selected = 0;
+    if (!isSystemDefault) {
+        const auto it = std::find_if(devices.begin(), devices.end(), [](const auto& d) { return d.getSelected(); });
+        selected = static_cast<guint>(std::distance(devices.begin(), it) + 1);
+        if (it == devices.end()) {
+            gtk_string_list_append(model.get(), _("Not connected"));
+        }
+    }
+    adw_combo_row_set_model(row, G_LIST_MODEL(model.get()));
+    adw_combo_row_set_selected(row, selected);
+}
+
+/// Nothing if it is still the device which is not connected
+std::optional<PaDeviceIndex> chosenAudioDevice(AdwComboRow* row, const std::vector<DeviceInfo>& devices,
+                                               PaDeviceIndex systemDefault) {
+    const guint selected = adw_combo_row_get_selected(row);
+    if (selected == 0) {
+        return systemDefault;
+    }
+    return selected <= devices.size() ? std::optional(devices[selected - 1].getIndex()) : std::nullopt;
+}
+#endif
 }  // namespace
 
 SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* settings, Control* control,
@@ -278,18 +311,10 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
                          }
                      }),
                      this);
-    // Changes done while loading the window (e.g. the automatic DPI) are not changes done by the user
-    g_signal_connect(window.get(), "map", G_CALLBACK(+[](GtkWidget*, gpointer d) {
-                         auto* self = static_cast<SettingsDialog*>(d);
-                         self->mapIdle = g_idle_add(
-                                 +[](gpointer data) -> gboolean {
-                                     auto* dlg = static_cast<SettingsDialog*>(data);
-                                     dlg->mapIdle.consume();
-                                     dlg->changed = false;
-                                     return G_SOURCE_REMOVE;
-                                 },
-                                 self);
-                     }),
+    // Changes done while the window comes up are not changes done by the user. This has to happen right here: on an
+    // idle it would come after the first keys or clicks on a busy machine, and throw them away
+    g_signal_connect(window.get(), "map",
+                     G_CALLBACK(+[](GtkWidget*, gpointer d) { static_cast<SettingsDialog*>(d)->changed = false; }),
                      this);
 }
 
@@ -314,7 +339,6 @@ SettingsDialog::~SettingsDialog() {
     // The window is destroyed after this body ran: do not apply anything while it is torn down
     beingDeleted = true;
     aliveFlag.invalidate();
-    mapIdle.cancel();
 }
 
 void SettingsDialog::trackChanges(GtkWidget* widget) {
@@ -862,58 +886,30 @@ void SettingsDialog::load() {
 
 #ifdef ENABLE_AUDIO
     setAudioRecordingFolder(settings->getAudioFolder());
-    if (this->control->getAudioController()) {
-        this->audioInputDevices = this->control->getAudioController()->getInputDevices();
-        {
-            auto* ddInput = ADW_COMBO_ROW(builder.get("cbAudioInputDevice"));
-            xoj::util::GObjectSPtr<GtkStringList> inputModel(gtk_string_list_new(nullptr), xoj::util::adopt);
-            gtk_string_list_append(inputModel.get(), _("System default"));
-            guint selectedInput = 0;
-            for (size_t i = 0; i < this->audioInputDevices.size(); i++) {
-                gtk_string_list_append(inputModel.get(), this->audioInputDevices[i].getDeviceName().c_str());
-                if (this->audioInputDevices[i].getSelected()) {
-                    selectedInput = static_cast<guint>(i + 1);
-                }
-            }
-            adw_combo_row_set_model(ddInput, G_LIST_MODEL(inputModel.get()));
-            adw_combo_row_set_selected(ddInput, selectedInput);
-        }
-
-        this->audioOutputDevices = this->control->getAudioController()->getOutputDevices();
-        {
-            auto* ddOutput = ADW_COMBO_ROW(builder.get("cbAudioOutputDevice"));
-            xoj::util::GObjectSPtr<GtkStringList> outputModel(gtk_string_list_new(nullptr), xoj::util::adopt);
-            gtk_string_list_append(outputModel.get(), _("System default"));
-            guint selectedOutput = 0;
-            for (size_t i = 0; i < this->audioOutputDevices.size(); i++) {
-                gtk_string_list_append(outputModel.get(), this->audioOutputDevices[i].getDeviceName().c_str());
-                if (this->audioOutputDevices[i].getSelected()) {
-                    selectedOutput = static_cast<guint>(i + 1);
-                }
-            }
-            adw_combo_row_set_model(ddOutput, G_LIST_MODEL(outputModel.get()));
-            adw_combo_row_set_selected(ddOutput, selectedOutput);
-        }
-
-        switch (static_cast<int>(settings->getAudioSampleRate())) {
-            case 16000:
-                adw_combo_row_set_selected(ADW_COMBO_ROW(builder.get("cbAudioSampleRate")), 0);
-                break;
-            case 96000:
-                adw_combo_row_set_selected(ADW_COMBO_ROW(builder.get("cbAudioSampleRate")), 2);
-                break;
-            case 192000:
-                adw_combo_row_set_selected(ADW_COMBO_ROW(builder.get("cbAudioSampleRate")), 3);
-                break;
-            case 44100:
-            default:
-                adw_combo_row_set_selected(ADW_COMBO_ROW(builder.get("cbAudioSampleRate")), 1);
-                break;
-        }
-
-        setSpin(builder.get("spAudioGain"), settings->getAudioGain());
-        setSpin(builder.get("spDefaultSeekTime"), settings->getDefaultSeekTime());
+    this->audioRecordingsFolder = settings->getAudioFolder();  // Also if it is not there now, e.g. on another drive
+    // Without a controller nobody knows the devices: their rows stay empty, and are not saved
+    if (auto* audio = this->control->getAudioController()) {
+        this->audioInputDevices = audio->getInputDevices();
+        loadAudioDevices(ADW_COMBO_ROW(builder.get("cbAudioInputDevice")), *this->audioInputDevices,
+                         settings->getAudioInputDevice() == Settings::AUDIO_INPUT_SYSTEM_DEFAULT);
+        this->audioOutputDevices = audio->getOutputDevices();
+        loadAudioDevices(ADW_COMBO_ROW(builder.get("cbAudioOutputDevice")), *this->audioOutputDevices,
+                         settings->getAudioOutputDevice() == Settings::AUDIO_OUTPUT_SYSTEM_DEFAULT);
     }
+
+    // The rates listed in the .ui file, and the one that is set if it is another one
+    this->audioSampleRates = {16000., 44100., 96000., 192000.};
+    auto* sampleRateRow = ADW_COMBO_ROW(builder.get("cbAudioSampleRate"));
+    auto rate = std::find(audioSampleRates.begin(), audioSampleRates.end(), settings->getAudioSampleRate());
+    if (rate == audioSampleRates.end()) {
+        rate = audioSampleRates.insert(rate, settings->getAudioSampleRate());
+        gtk_string_list_append(GTK_STRING_LIST(adw_combo_row_get_model(sampleRateRow)),
+                               FS(_F("{1} Hz") % std::lround(*rate)).c_str());
+    }
+    adw_combo_row_set_selected(sampleRateRow, static_cast<guint>(std::distance(audioSampleRates.begin(), rate)));
+
+    setSpin(builder.get("spAudioGain"), settings->getAudioGain());
+    setSpin(builder.get("spDefaultSeekTime"), settings->getDefaultSeekTime());
 #else
     adw_preferences_window_remove(ADW_PREFERENCES_WINDOW(window.get()), ADW_PREFERENCES_PAGE(builder.get("pageAudio")));
 #endif
@@ -1215,34 +1211,22 @@ void SettingsDialog::save() {
 #ifdef ENABLE_AUDIO
     settings->setAudioFolder(audioRecordingsFolder);
 
-    guint selectedInputDeviceIndex = adw_combo_row_get_selected(ADW_COMBO_ROW(builder.get("cbAudioInputDevice")));
-    if (selectedInputDeviceIndex == 0 || selectedInputDeviceIndex == GTK_INVALID_LIST_POSITION) {
-        settings->setAudioInputDevice(Settings::AUDIO_INPUT_SYSTEM_DEFAULT);
-    } else if (selectedInputDeviceIndex - 1 < this->audioInputDevices.size()) {
-        settings->setAudioInputDevice(this->audioInputDevices[selectedInputDeviceIndex - 1].getIndex());
+    if (this->audioInputDevices) {
+        if (const auto device = chosenAudioDevice(ADW_COMBO_ROW(builder.get("cbAudioInputDevice")),
+                                                  *this->audioInputDevices, Settings::AUDIO_INPUT_SYSTEM_DEFAULT)) {
+            settings->setAudioInputDevice(*device);
+        }
+    }
+    if (this->audioOutputDevices) {
+        if (const auto device = chosenAudioDevice(ADW_COMBO_ROW(builder.get("cbAudioOutputDevice")),
+                                                  *this->audioOutputDevices, Settings::AUDIO_OUTPUT_SYSTEM_DEFAULT)) {
+            settings->setAudioOutputDevice(*device);
+        }
     }
 
-    guint selectedOutputDeviceIndex = adw_combo_row_get_selected(ADW_COMBO_ROW(builder.get("cbAudioOutputDevice")));
-    if (selectedOutputDeviceIndex == 0 || selectedOutputDeviceIndex == GTK_INVALID_LIST_POSITION) {
-        settings->setAudioOutputDevice(Settings::AUDIO_OUTPUT_SYSTEM_DEFAULT);
-    } else if (selectedOutputDeviceIndex - 1 < this->audioOutputDevices.size()) {
-        settings->setAudioOutputDevice(this->audioOutputDevices[selectedOutputDeviceIndex - 1].getIndex());
-    }
-
-    switch (adw_combo_row_get_selected(ADW_COMBO_ROW(builder.get("cbAudioSampleRate")))) {
-        case 0:
-            settings->setAudioSampleRate(16000.0);
-            break;
-        case 2:
-            settings->setAudioSampleRate(96000.0);
-            break;
-        case 3:
-            settings->setAudioSampleRate(192000.0);
-            break;
-        case 1:
-        default:
-            settings->setAudioSampleRate(44100.0);
-            break;
+    const guint rate = adw_combo_row_get_selected(ADW_COMBO_ROW(builder.get("cbAudioSampleRate")));
+    if (rate < this->audioSampleRates.size()) {
+        settings->setAudioSampleRate(this->audioSampleRates[rate]);
     }
 
     settings->setAudioGain(static_cast<double>(spinValue(builder.get("spAudioGain"))));

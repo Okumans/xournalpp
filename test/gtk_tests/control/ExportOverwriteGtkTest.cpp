@@ -18,17 +18,11 @@
 #include "control/jobs/ExportParameters.h"
 
 #include "ToolFixture.h"
+#include "WaitFor.h"
 
 namespace {
-bool waitFor(const std::function<bool()>& condition) {
-    const gint64 end = g_get_monotonic_time() + 20 * G_USEC_PER_SEC;
-    const guint wake = g_timeout_add(5, +[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr);
-    while (!condition() && g_get_monotonic_time() < end) {
-        g_main_context_iteration(nullptr, true);
-    }
-    g_source_remove(wake);
-    return condition();
-}
+/// As xoj::test::waitFor, with the time which running LaTeX or an export may take on a busy machine
+bool waitFor(const std::function<bool()>& condition) { return xoj::test::waitFor(condition, 20); }
 
 /// The open question, if any
 AdwMessageDialog* question() {

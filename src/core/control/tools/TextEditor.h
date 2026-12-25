@@ -14,6 +14,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>  // for shared_ptr, unique_ptr
+#include <mutex>   // for timed_mutex
 #include <optional>
 #include <string>  // for string
 #include <unordered_map>
@@ -25,6 +27,7 @@
 #include <pango/pango.h>  // for PangoAttrList, PangoLayout
 
 #include "control/interaction/PageLinks.h"  // for FoundLink
+#include "model/ElementHolder.h"            // for ElementHolder
 #include "model/Font.h"
 #include "model/LinkTarget.h"
 #include "model/OverlayBase.h"
@@ -59,7 +62,8 @@ namespace xoj::view {
 class TextEditionView;
 };
 
-class TextEditor: public OverlayBase {
+/// While text is typed it is not on the layer yet: as an ElementHolder the editor says what is to be written instead
+class TextEditor: public OverlayBase, public ElementHolder {
 public:
     TextEditor(Control* control, const PageRef& page, GtkWidget* xournalWidget, double x, double y);
     /**
@@ -71,6 +75,13 @@ public:
      */
     TextEditor(Control* control, const PageRef& page, GtkWidget* xournalWidget, Shape* labelTarget, double x, double y);
     virtual ~TextEditor();
+
+    /// Writes the text back as closing the editor does, as one undo step (none if nothing changed), and stays open. The
+    /// steps of the typing before can only be undone together from then on.
+    void commit();
+
+    InsertionOrder copyHeldElements(const Layer* layer) const override;
+    std::vector<Replacement> copyReplacements(const Layer* layer) const override;
 
     /// The shape whose label is edited, or nullptr for a text box
     Shape* getLabelShape() const { return this->labelShape; }
@@ -107,6 +118,8 @@ public:
     bool onKeyPressEvent(const KeyEvent& event);
     bool onKeyReleaseEvent(const KeyEvent& event);
     void setIMFocus(bool focused);
+    /// Commit any open input-method composition into the buffer and reset the IM context.
+    void commitImContext();
     void mousePressed(double x, double y);  ///< Coordinates are in Page coordinates
     void mouseMoved(double x, double y);    ///< Coordinates are in Page coordinates
     void mouseReleased();
@@ -121,6 +134,9 @@ public:
      * Use `updateTextElementContent` to sync them
      */
     Text* getTextElement() const;
+    /// The element which closing the editor leaves in the layer, if the text is not empty: the one which was opened if
+    /// nothing was changed (the edited copy is then dropped), else the one of getTextElement()
+    Text* getElementAfterClosing();
     const PageRef& getPage() const { return this->page; }
     Layer* getLayer() const { return this->layer; }
 
@@ -307,8 +323,29 @@ private:
     void updateTextEditUndoActions() const;
     void notifyStyleBar() const;
 
+    /// What the document lacks while the editor is open. Never changed once made, and with everything calculated that
+    /// saving it asks for: other threads and the crash handler copy it.
+    struct UncommittedWork {
+        const Layer* layer;
+        const Element* instead;               ///< The outdated element on the layer. nullptr: the text is a new one
+        std::shared_ptr<const Element> copy;  ///< nullptr: the text has been emptied
+        std::string content;                  ///< To tell whether something changed since
+    };
+    /// To call after every change of the text element: compares it with the document
+    void noteUncommittedWork();
+    void setUncommittedWork(std::shared_ptr<const UncommittedWork> work);
+    std::shared_ptr<const UncommittedWork> getUncommittedWork() const;
+    /// Writes the uncommitted work to the document, as one undo step. Unless `keepOpen`, the text element is given
+    /// away.
+    void writeBack(bool keepOpen);
+    void writeBackText(bool keepOpen);
+    void writeBackLabel(bool keepOpen);
+
     void finalizeEdition();
-    void finalizeLabelEdition();
+    /// The layer the edited element is in, or the selected one if that layer is gone
+    Layer* resolveOriginatingLayer() const;
+    /// Whether writing back leaves the opened element in `target` as it is
+    bool keepsOriginal(const Layer& target) const;
     void initializeEditionAt(double x, double y);
     void initializeLabelEdition();
     /// Label mode: centres the text block on the shape's label box for the current text height
@@ -379,8 +416,15 @@ private:
      */
     std::unique_ptr<Text> textElement;
     Text* originalTextElement = nullptr;
+    /// The serialized form of originalTextElement as the editor took it over, or wrote it last
+    std::string openedAs;
 
-    /// Label mode: the shape whose label is edited (nullptr for a text box), and what it had when editing started
+    /// Only the UI thread replaces it. Bounded waits: a crash may leave the mutex locked for good
+    std::shared_ptr<const UncommittedWork> uncommitted;
+    mutable std::timed_mutex uncommittedMutex;
+
+    /// Label mode: the shape whose label is edited (nullptr for a text box), and what it had when editing started or
+    /// when the label was last written back
     Shape* labelShape = nullptr;
     ShapeId labelShapeId = 0;
     std::unique_ptr<Text> labelBefore;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>       // for size_t
 #include <cstring>       // for max
 #include <exception>     // for exce...
@@ -11,7 +12,6 @@
 #include <optional>      // for opti...
 #include <regex>         // for regex
 #include <shared_mutex>  // for shared_lock
-#include <sstream>       // for stringstream
 #include <string>        // for string
 #include <utility>       // for move
 #include <vector>        // for vector
@@ -125,6 +125,7 @@
 #include "undo/UndoAction.h"                            // for Undo...
 #include "util/Assert.h"                                // for xoj_assert
 #include "util/Color.h"                                 // for oper...
+#include "util/FileFingerprint.h"                       // for FileFingerprint
 #include "util/PathUtil.h"                              // for clea...
 #include "util/PlaceholderString.h"                     // for Plac...
 #include "util/PopupWindowWrapper.h"                    // for PopupWindowWrapper
@@ -177,7 +178,9 @@ auto getPeakRssKiBForBenchmark() -> std::optional<long> {
 Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath):
         gtkApp(gtkApp),
         postponedAutosave([this] { return this->win && this->win->getXournal()->hasActiveInput(); },
-                          [this] { startAutosave(); }) {
+                          [this] { startAutosave(); }),
+        autosaveRecord(Util::getStateSubfolder("autosaves")),
+        workRecovery(std::make_unique<WorkRecovery>(this, Util::getStateSubfolder("autosaves"))) {
     // Before any widget is made, so that every font list offers the shipped fonts from the start
     xoj::fonts::fontMap();
 
@@ -324,36 +327,99 @@ struct Control::MissingPdfData {
     fs::path missingFileName;
 };
 
-void Control::setLastAutosaveFile(fs::path newAutosaveFile) {
-    std::lock_guard lock(this->autosaveFileMutex);
-    try {
-        if (!this->lastAutosaveFilename.empty() && !fs::equivalent(newAutosaveFile, this->lastAutosaveFilename) &&
-            fs::exists(newAutosaveFile)) {
-            deleteLastAutosaveFileLocked();
+auto Control::chooseAutosaveFile(const fs::path& document) -> fs::path {
+    {
+        std::lock_guard lock(this->autosaveFileMutex);
+        if (const auto& last = this->autosaveRecord.getWork(); last && last->document == document) {
+            return last->autosave;
         }
-    } catch (const fs::filesystem_error& e) {
-        auto fmtstr = FS(_F("Filesystem error: {1}") % e.what());
-        aliveFlag.post([fmtstr, this]() { XojMsgBox::showErrorToUser(getGtkWindow(), fmtstr); });
     }
-    this->lastAutosaveFilename = std::move(newAutosaveFile);
+    fs::path base = document.empty() ? Util::getAutosaveFilepath() : document;
+    Util::clearExtensions(base);
+    // What is there already is not ours: left behind by a killed program, or of another one which is running
+    for (int i = 1;; ++i) {
+        const auto suffix = i == 1 ? std::string(".autosave.xopp") : ".autosave-" + std::to_string(i) + ".xopp";
+        auto file = Util::siblingFile(base, document.empty() ? "" : ".", suffix);
+        if (std::error_code ec; !fs::exists(file, ec)) {
+            return file;
+        }
+    }
+}
+
+void Control::announceAutosave(const AutosaveRecord::Work& work) {
+    std::lock_guard lock(this->autosaveFileMutex);
+    if (!this->autosaveRecord.getWork()) {
+        this->autosaveRecord.write(work);
+        updateEmergencyRecord();
+    }
+    // Else the last autosave stays the one to restore until this one is complete
+}
+
+void Control::setLastAutosaveFile(const AutosaveRecord::Work& work, uint64_t contentId) {
+    std::lock_guard lock(this->autosaveFileMutex);
+    const auto last = this->autosaveRecord.getWork();
+    if (last != work || !this->autosaveRecord.isStored()) {
+        this->autosaveRecord.write(work);
+        updateEmergencyRecord();
+    }
+    if (last && last->autosave != work.autosave) {
+        deleteAutosaveFile(last->autosave);
+    }
+    this->autosavedContent = contentId;
+    this->autosaveIsNews = true;
+}
+
+void Control::autosaveFinished(uint64_t contentId, UndoRedoHandler::StateId state) {
+    bool isStored = false;
+    {
+        std::lock_guard lock(this->autosaveFileMutex);
+        if (!this->autosaveIsNews || this->autosavedContent != contentId) {
+            return;  // It is deleted already
+        }
+        this->autosaveIsNews = false;
+        isStored = this->autosaveRecord.isStored();
+    }
+    this->doc->lock_shared();
+    const bool documentReplaced = this->doc->getContentId() != contentId;
+    this->doc->unlock_shared();
+    if (documentReplaced) {
+        deleteLastAutosaveFile();
+        return;
+    }
+    if (!this->undoRedo->isChanged()) {
+        // Saved in the meantime, or everything was undone
+        deleteLastAutosaveFile();
+        this->undoRedo->documentAutosaved(this->undoRedo->captureState());
+        return;
+    }
+    this->undoRedo->documentAutosaved(state);
+    if (isStored) {
+        removeRestoredWork();
+    }
 }
 
 void Control::deleteLastAutosaveFile() {
     std::lock_guard lock(this->autosaveFileMutex);
-    deleteLastAutosaveFileLocked();
+    if (const auto last = this->autosaveRecord.getWork()) {
+        deleteAutosaveFile(last->autosave);
+    }
+    // Also if the file could not be deleted: it is not wanted anymore
+    this->autosaveRecord.clear();
+    this->autosaveIsNews = false;
+    updateEmergencyRecord();
 }
 
-void Control::deleteLastAutosaveFileLocked() {
-    try {
-        if (fs::exists(this->lastAutosaveFilename)) {
-            fs::remove(this->lastAutosaveFilename);
-        }
-    } catch (const fs::filesystem_error& e) {
-        auto fmtstr = FS(_F("Could not remove old autosave file \"{1}\": {2}") %
-                         Util::toDisplayName(this->lastAutosaveFilename) % e.what());
-        aliveFlag.post([fmtstr, this]() { XojMsgBox::showErrorToUser(getGtkWindow(), fmtstr); });
+void Control::deleteAutosaveFile(const fs::path& file) {
+    std::error_code ec;
+    if (!fs::remove(file, ec) && ec) {
+        auto msg = FS(_F("Could not remove old autosave file \"{1}\": {2}") % Util::toDisplayName(file) % ec.message());
+        aliveFlag.post([msg, this]() { XojMsgBox::showErrorToUser(getGtkWindow(), msg); });
     }
-    this->lastAutosaveFilename.clear();
+}
+
+void Control::updateEmergencyRecord() {
+    const auto& own = this->autosaveRecord.getId();
+    setEmergencyRecord(own.empty() ? this->restoredRecordId : own);
 }
 
 auto Control::checkChangedDocument(Control* control) -> bool {
@@ -479,35 +545,60 @@ void Control::detachWindow() {
     this->win = nullptr;
 }
 
-void Control::finishEmergencySaveRestore(const fs::path& file, bool loaded) {
-    if (!loaded) {
-        return;
-    }
-    this->doc->setFilepath("");
-
-    // Todo Make sure the document is changed + ask for saving
-    this->undoRedo->addUndoAction(std::make_unique<EmergencySaveRestore>());
-
-    // The file stays until the document is saved or discarded: before that, a power cut would lose it
-    this->restoredEmergencyFile = file;
-    this->restoredEmergencyDiscarded = false;
+void Control::restoreWork(RestoredWork work, std::function<void(RestoredWork*)> callback) {
+    // Shared: a std::function has to be copyable
+    auto shared = std::make_shared<RestoredWork>(std::move(work));
+    this->close([this, shared, callback = std::move(callback)](bool closed) {
+        if (!closed) {
+            return;
+        }
+        openXoppFile(
+                shared->files.front(), -1,
+                [this, shared, callback](bool loaded) {
+                    if (loaded) {
+                        finishRestore(std::move(*shared));
+                    }
+                    callback(loaded ? nullptr : shared.get());
+                },
+                shared->document);
+    });
 }
 
-void Control::removeRestoredEmergencyFile() {
-    if (!this->restoredEmergencyFile) {
+void Control::finishRestore(RestoredWork work) {
+    this->doc->lock();
+    this->doc->setFilepath(work.document);
+    this->doc->unlock();
+
+    // Marks the document as changed
+    this->undoRedo->addUndoAction(std::make_unique<EmergencySaveRestore>());
+
+    // The files stay until the document is saved, autosaved or discarded: before that, a power cut would lose it
+    {
+        std::lock_guard lock(this->autosaveFileMutex);
+        this->restoredRecordId = work.record ? work.record->getId() : "";
+        updateEmergencyRecord();
+    }
+    this->restoredWork = std::move(work);
+    this->restoredWorkDiscarded = false;
+}
+
+void Control::removeRestoredWork(const fs::path& savedTo) {
+    if (!this->restoredWork) {
         return;
     }
-    const fs::path file = std::move(*this->restoredEmergencyFile);
-    this->restoredEmergencyFile.reset();
-
-    std::error_code error;
-    if (!fs::remove(file, error) && error) {
-        std::stringstream msg;
-        msg << FS(_F("Failed to delete file: {1}") % Util::toDisplayName(file)) << std::endl;
-        msg << error << std::endl << error.message() << std::endl;
-        msg << FS(_F("Please delete the file manually"));
-        XojMsgBox::showErrorToUser(getGtkWindow(), msg.str());
+    const auto error = this->restoredWork->discard(savedTo);
+    releaseRestoredWork();
+    if (!error.empty()) {
+        XojMsgBox::showErrorToUser(getGtkWindow(), error);
     }
+}
+
+void Control::releaseRestoredWork() {
+    this->restoredWork.reset();
+    this->restoredWorkDiscarded = false;
+    std::lock_guard lock(this->autosaveFileMutex);
+    this->restoredRecordId.clear();
+    updateEmergencyRecord();
 }
 
 void Control::cancelPrintSession() {
@@ -720,9 +811,19 @@ void Control::clearSelectionEndText(bool keepFocus) {
     }
 }
 
+void Control::settleForOutput() {
+    endGesturesHoldingElements();
+    if (auto* editor = getTextEditor()) {
+        editor->commit();
+    } else {
+        clearSelection();
+    }
+}
+
 auto Control::handToOutput() -> OutputSource {
-    clearSelectionEndText();
-    return OutputSource(*this->doc);
+    settleForOutput();
+    std::shared_lock lock(*this->doc);
+    return OutputSource(this->doc->copyForOutput());
 }
 
 void Control::selectAllOnPage() {
@@ -1060,6 +1161,9 @@ void Control::showPageAfterDelete(size_t page) {
 }
 
 void Control::duplicatePage() {
+    // What is selected or being typed belongs to the page: back onto it before it is copied
+    clearSelectionEndText();
+
     auto selected = getSelectedPageIndices();
     if (selected.empty()) {
         return;
@@ -1645,31 +1749,34 @@ void Control::prepareToolChange(bool toSelectTool) {
     // keep text-selection when switching from text to seletion tool
     auto oldTool = getToolHandler()->getActiveTool();
     if (oldTool && win && toSelectTool && oldTool->getToolType() == ToolType::TOOL_TEXT &&
-        this->win->getXournal()->getTextEditor() && !(this->win->getXournal()->getTextEditor()->bufferEmpty()) &&
+        this->win->getXournal()->getTextEditor() &&
         this->win->getXournal()->getTextEditor()->getLabelShape() == nullptr) {
         auto xournal = this->win->getXournal();
         auto* editor = xournal->getTextEditor();
-        Text* textobj = editor->getTextElement();
-        PageRef editorPage = editor->getPage();
-        Layer* editorLayer = editor->getLayer();
-        clearSelectionEndText();
+        editor->commitImContext();
+        if (!editor->bufferEmpty()) {
+            Text* textobj = editor->getElementAfterClosing();
+            PageRef editorPage = editor->getPage();
+            Layer* editorLayer = editor->getLayer();
+            clearSelectionEndText();
 
-        if (editorPage) {
-            bool layerValid = false;
-            for (const auto* l: editorPage->getLayers()) {
-                if (l == editorLayer) {
-                    layerValid = true;
-                    break;
+            if (editorPage) {
+                bool layerValid = false;
+                for (const auto* l: editorPage->getLayers()) {
+                    if (l == editorLayer) {
+                        layerValid = true;
+                        break;
+                    }
                 }
-            }
-            if (!layerValid) {
-                editorLayer = editorPage->getSelectedLayer();
-            }
+                if (!layerValid) {
+                    editorLayer = editorPage->getSelectedLayer();
+                }
 
-            XojPageView* view = xournal->getViewFor(editorPage);
-            if (view != nullptr && editorLayer != nullptr) {
-                auto sel = SelectionFactory::createFromElementOnLayer(this, editorPage, editorLayer, view, textobj);
-                xournal->setSelection(sel.release());
+                XojPageView* view = xournal->getViewFor(editorPage);
+                if (view != nullptr && editorLayer != nullptr) {
+                    auto sel = SelectionFactory::createFromElementOnLayer(this, editorPage, editorLayer, view, textobj);
+                    xournal->setSelection(sel.release());
+                }
             }
         }
     }
@@ -2017,21 +2124,19 @@ void Control::onSettingsChanged(SettingsGroup changed) {
     }
 }
 
-static std::unique_ptr<Document> createNewDocument(Control* ctrl, fs::path filepath,
-                                                   const std::optional<PageTemplateSettings>& pageTemplate) {
+/// An untitled document. It gets a file of its own when it is first saved, wherever its contents come from
+static std::unique_ptr<Document> createNewDocument(Control* ctrl,
+                                                   const std::optional<PageTemplateSettings>& pageTemplate = {}) {
     auto newDoc = std::make_unique<Document>(ctrl);
-    if (!filepath.empty()) {
-        newDoc->setFilepath(std::move(filepath));
-    }
     ctrl->addDefaultPage(pageTemplate, newDoc.get());
     return newDoc;
 }
 
-void Control::newFile(fs::path filepath) {
+void Control::newFile() {
     this->close(
-            [ctrl = this, filepath = std::move(filepath)](bool closed) {
+            [ctrl = this](bool closed) {
                 if (closed) {
-                    ctrl->replaceDocument(createNewDocument(ctrl, std::move(filepath), std::nullopt), -1);
+                    ctrl->replaceDocument(createNewDocument(ctrl), -1);
                 }
             },
             true);
@@ -2078,9 +2183,10 @@ void Control::replaceDocument(std::unique_ptr<Document> doc, int scrollToPage) {
     fs::path filepath = doc->getFilepath();
 
     if (this->guiLoadBenchmark) {
-        // Opening a PDF creates a new unsaved annotation document, so its
-        // document filepath intentionally differs from the source PDF.
-        if (filepath == this->guiLoadBenchmark->filepath || Util::hasPdfFileExt(this->guiLoadBenchmark->filepath)) {
+        // Opening a PDF, a picture or a template creates a new unsaved document, so its
+        // document filepath intentionally differs from the source.
+        if (filepath == this->guiLoadBenchmark->filepath || doc->getMadeFrom() == this->guiLoadBenchmark->filepath ||
+            Util::hasPdfFileExt(this->guiLoadBenchmark->filepath)) {
             this->guiLoadBenchmark->documentInstalled = true;
         } else {
             this->guiLoadBenchmark.reset();
@@ -2096,8 +2202,7 @@ void Control::replaceDocument(std::unique_ptr<Document> doc, int scrollToPage) {
     // Set folder as last save path, so the next save will be at the current document location
     // This is important because of the new .xopp format, where Xournal .xoj handled as import,
     // not as file to load
-    // The emergency save lies in the configuration folder, which is no place of the user's
-    if (!filepath.empty() && filepath != Util::getConfigFile("emergencysave.xopp")) {
+    if (!filepath.empty()) {
         settings->setLastSavePath(filepath.parent_path());
     }
 
@@ -2154,11 +2259,12 @@ static auto formatErrorMessages(const std::vector<std::string>& errorMessages) -
 }
 
 /**
- * Copies an emergency save which did not load cleanly, with the images stored next to it, under a name of its own.
+ * Copies an emergency save or autosave which did not load cleanly, with the images stored next to it, to the
+ * configuration folder.
  * The name comes from the time the file was written, so that offering it again does not copy it again.
  * @return A sentence (Pango markup) for the error message, saying where the copy is
  */
-static auto keepEmergencySaveCopy(const fs::path& file) -> std::string {
+static auto keepRecoveryCopy(const fs::path& file) -> std::string {
     std::error_code ec;
     const auto written = fs::last_write_time(file, ec);
     const auto age = std::chrono::duration_cast<std::chrono::seconds>(fs::file_time_type::clock::now() - written);
@@ -2168,7 +2274,9 @@ static auto keepEmergencySaveCopy(const fs::path& file) -> std::string {
     g_date_time_unref(then);
     g_date_time_unref(now);
 
-    const fs::path copy = file.parent_path() / (std::string("emergencysave-") + stamp.get() + ".xopp");
+    const bool isEmergencySave = file == Util::getConfigFile("emergencysave.xopp");
+    const fs::path copy = Util::getConfigFile((isEmergencySave ? "emergencysave-" : "autosave-") +
+                                              std::string(stamp.get()) + ".xopp");
     ec.clear();
     if (!fs::exists(copy, ec)) {
         const std::u8string prefix = file.filename().u8string() + u8".";
@@ -2189,7 +2297,8 @@ static auto keepEmergencySaveCopy(const fs::path& file) -> std::string {
               StringUtils::markup_escape(std::string(char_cast(copy.u8string()))));
 }
 
-void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<void(bool)> callback) {
+void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<void(bool)> callback,
+                           std::optional<fs::path> restoredDocument) {
     std::unique_ptr<Document> doc{};
     std::optional<MissingPdfData> missingPdf{};
     int fileVersion{};
@@ -2209,8 +2318,8 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
         std::string msg = FS(_F("Error opening file \"{1}\".\n\n"
                                 "<tt>{2}</tt>\n<b>{3}</b>") %
                              Util::toDisplayName(filepath) % formatErrorMessages(errorMessages) % e.what());
-        if (filepath == Util::getConfigFile("emergencysave.xopp")) {
-            msg += "\n\n" + keepEmergencySaveCopy(filepath);
+        if (restoredDocument) {
+            msg += "\n\n" + keepRecoveryCopy(filepath);
         }
         XojMsgBox::showMarkupMessageToUser(this->getGtkWindow(), msg, "", GTK_MESSAGE_ERROR);
         callback(false);
@@ -2218,7 +2327,14 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
     }
 
     auto afterOpen = [ctrl = this, missingPdf = std::move(missingPdf), errorMessages = std::move(errorMessages),
-                      doc = std::move(doc), filepath, scrollToPage]() mutable {
+                      doc = std::move(doc), filepath, scrollToPage, restoredDocument]() mutable {
+        if (restoredDocument) {
+            doc->setFilepath(*restoredDocument);  // Before the window hears of it: the file is the program's own
+            if (!restoredDocument->empty()) {
+                // WorkRecovery already warned if the document was newer than the autosave; track changes from now on
+                doc->setDiskFingerprint(Util::FileFingerprint::read(*restoredDocument));
+            }
+        }
         ctrl->replaceDocument(std::move(doc), scrollToPage);
 
         if (!errorMessages.empty()) {
@@ -2228,15 +2344,20 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
                           "correctly.\n\n"
                           "Error messages:\n<tt>{1}</tt>") %
                        formatErrorMessages(errorMessages));
-            if (filepath == Util::getConfigFile("emergencysave.xopp")) {
-                msg += "\n\n" + keepEmergencySaveCopy(filepath);
+            if (restoredDocument) {
+                msg += "\n\n" + keepRecoveryCopy(filepath);
             }
             XojMsgBox::showMarkupMessageToUser(ctrl->getGtkWindow(), msg, "", GTK_MESSAGE_WARNING);
         }
 
         if (missingPdf && (missingPdf->wasPdfAttached || !missingPdf->missingFileName.empty())) {
             // give the user a second chance to select a new PDF filepath, or to discard the PDF
-            ctrl->promptMissingPdf(missingPdf.value(), filepath);
+            ctrl->promptMissingPdf(missingPdf.value(),
+                                   restoredDocument && !restoredDocument->empty() ? *restoredDocument : filepath);
+        }
+
+        if (!restoredDocument) {
+            ctrl->workRecovery->offerFor(filepath);
         }
     };
 
@@ -2281,27 +2402,24 @@ bool Control::openPdfFile(fs::path filepath, bool attachToDocument, int scrollTo
 }
 
 bool Control::openPngFile(fs::path filepath, bool attachToDocument, int scrollToPage) {
-    fs::path imagePath(filepath);
     this->getCursor()->setCursorBusy(true);
-    this->replaceDocument(createNewDocument(this, std::move(filepath), std::nullopt), -1);
 
-    // Put a png file directly in the page
-    this->doc->lock();
-    const size_t pageNr = this->getCurrentPageNo();
-    PageRef page = this->doc->getPage(pageNr);
+    // Before anything is replaced: the file may be damaged
     BackgroundImage img;
     GError* error = nullptr;
-    img.loadFile(imagePath, &error);
-
+    img.loadFile(filepath, &error);
     if (error) {
-        std::string msg = FS(_F("Error reading PNG file \"{1}\"") % Util::toDisplayName(imagePath));
+        std::string msg = FS(_F("Error reading PNG file \"{1}\"") % Util::toDisplayName(filepath));
         XojMsgBox::showErrorToUser(this->getGtkWindow(), msg);
         g_error_free(error);
-        this->doc->unlock();
         this->getCursor()->setCursorBusy(false);
         return false;
     }
 
+    // The picture is the background of a new document. It is only read: the document has no file yet
+    auto newDoc = createNewDocument(this);
+    newDoc->setMadeFrom(std::move(filepath));
+    PageRef page = newDoc->getPage(0);
     page->setBackgroundImage(std::move(img));
     page->setBackgroundType(PageType(PageTypeFormat::Image));
 
@@ -2314,7 +2432,7 @@ bool Control::openPngFile(fs::path filepath, bool attachToDocument, int scrollTo
                   "pixbuf");
     }
 
-    this->doc->unlock();
+    this->replaceDocument(std::move(newDoc), -1);
     this->getCursor()->setCursorBusy(false);
     return true;
 }
@@ -2334,7 +2452,9 @@ bool Control::openXoptFile(fs::path filepath) {
         return false;
     }
 
-    this->replaceDocument(createNewDocument(this, std::move(filepath), model), -1);
+    auto newDoc = createNewDocument(this, model);
+    newDoc->setMadeFrom(std::move(filepath));
+    this->replaceDocument(std::move(newDoc), -1);
     return true;
 }
 
@@ -2348,23 +2468,33 @@ void Control::openFileWithoutSavingTheCurrentDocument(fs::path filepath, bool at
     }
 
     if (filepath.empty()) {
-        this->replaceDocument(createNewDocument(this, fs::path(), std::nullopt), -1);
+        this->replaceDocument(createNewDocument(this), -1);
         callback(true);
         return;
     }
+
+    // A file which cannot be opened leaves the open document as it is. Only at the start of the program there is none:
+    // an empty one is created then, to avoid ever being in a "no document" state.
+    callback = [this, callback = std::move(callback)](bool opened) {
+        this->doc->lock_shared();
+        const bool noDocument = this->doc->getPageCount() == 0;
+        this->doc->unlock_shared();
+        if (!opened && noDocument) {
+            this->replaceDocument(createNewDocument(this), -1);
+        }
+        callback(opened);
+    };
 
     if (std::error_code err; !fs::exists(filepath, err)) {
         std::string message = err ? FS(_F("Failed to determine if path exists \"{1}\": {2}") %
                                        Util::toDisplayName(filepath) % err.message()) :
                                     FS(_F("That file does not exist:\n\"{1}\"") % Util::toDisplayName(filepath));
         XojMsgBox::showErrorToUser(getGtkWindow(), message);
-        // We create an empty document to avoid ever being in a "no document" state.
-        this->replaceDocument(createNewDocument(this, fs::path(), std::nullopt), -1);
         callback(false);
         return;
     }
 
-    if (filepath.extension() == ".xopt") {
+    if (Util::hasTemplateFileExt(filepath)) {
         callback(this->openXoptFile(std::move(filepath)));
         return;
     }
@@ -2465,10 +2595,7 @@ void Control::fileLoaded(int scrollToPage) {
                 }
             });
         }
-        // The emergency save is the program's own file, removed once the document is saved or discarded
-        if (filepath != Util::getConfigFile("emergencysave.xopp")) {
-            RecentManager::addRecentFileFilename(filepath);
-        }
+        RecentManager::addRecentFileFilename(filepath);
 
         if (settings->getForceZoomToFitOnLoad()) {
             zoom->updateZoomFitValue();
@@ -2562,7 +2689,9 @@ void Control::missingPdfDialogResponseHandler(fs::path proposedPdfFilepath, int 
             });
             break;
         case MissingPdfDialogOptions::REMOVE:
-            this->pageBackgroundChangeController->applyBackgroundToAllPages(PageType(PageTypeFormat::Plain));
+            this->pageBackgroundChangeController->applyBackgroundToAllPages(
+                    PageType(PageTypeFormat::Plain),
+                    [](const XojPage& page) { return page.getBackgroundType().isPdfPage(); });
             break;
         default:
             break;
@@ -2607,11 +2736,11 @@ void Control::printSelectedPages() { showPrintDialog(getSelectedPageIndices()); 
 
 void Control::showPrintDialog(const std::vector<size_t>& preselectedPages) {
     cancelPrintSession();
-    const OutputSource source = handToOutput();
+    OutputSource source = handToOutput();
     this->doc->lock_shared();
     const size_t currentPage = getCurrentPageNo();
     this->doc->unlock_shared();
-    this->printSession = PrintHandler::print(source, this->getGladeSearchPath(), this->settings, currentPage,
+    this->printSession = PrintHandler::print(std::move(source), this->getGladeSearchPath(), this->settings, currentPage,
                                              preselectedPages, this->getGtkWindow());
 }
 
@@ -2802,6 +2931,14 @@ void Control::showColorChooserDialog() {
             new ColorDialogState{aliveFlag.token(), this});
 }
 
+void Control::setUncommittedChange(bool uncommitted) {
+    const bool wasChanged = this->undoRedo->isChanged();
+    this->undoRedo->setUncommittedChange(uncommitted);
+    if (this->undoRedo->isChanged() != wasChanged) {
+        updateWindowTitle();
+    }
+}
+
 void Control::updateWindowTitle() {
     if (!this->win) {
         return;
@@ -2863,7 +3000,7 @@ static fs::path createExportFilePath(Document* doc, const Settings* settings) {
 }
 
 void Control::exportAsPdf() {
-    this->clearSelectionEndText();
+    this->settleForOutput();
 
     auto suggestedPath = createExportFilePath(this->doc, this->settings);
 
@@ -2884,7 +3021,7 @@ void Control::exportAs() { showExportDialog(std::nullopt); }
 void Control::exportSelectedPages() { showExportDialog(getSelectedPageIndices()); }
 
 void Control::showExportDialog(std::optional<std::vector<size_t>> preselectedPages) {
-    this->clearSelectionEndText();
+    this->settleForOutput();
 
     // First open the ExportDialog selecting the format and various parameters
     xoj::popup::PopupWindowWrapper<xoj::popup::ExportDialog> popup(
@@ -2979,10 +3116,19 @@ void Control::resetSavedStatus(UndoRedoHandler::StateId savedState) {
     this->doc->unlock_shared();
 
     this->undoRedo->documentSaved(savedState);
-    if (std::error_code ec; this->restoredEmergencyFile && fs::equivalent(filepath, *this->restoredEmergencyFile, ec)) {
-        this->restoredEmergencyFile.reset();  // Saved over the emergency save: that is the user's file now
+    removeRestoredWork(filepath);
+
+    bool autosavedSince = false;
+    {
+        // An autosave the UI thread has not heard of yet was written after this save
+        std::lock_guard lock(this->autosaveFileMutex);
+        autosavedSince = this->autosaveIsNews;
     }
-    removeRestoredEmergencyFile();
+    if (!autosavedSince || !this->undoRedo->isChanged()) {
+        deleteLastAutosaveFile();
+        // Going back to what was autosaved, but not saved, needs a new autosave
+        this->undoRedo->documentAutosaved(savedState);
+    }
     RecentManager::addRecentFileFilename(filepath);
     this->updateWindowTitle();
 }
@@ -3042,7 +3188,7 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
 
     resetGeometryTool();
 
-    this->restoredEmergencyDiscarded = false;
+    this->restoredWorkDiscarded = false;
 
     bool safeToClose = forceClose || !undoRedo->isChanged();
     if (!safeToClose) {
@@ -3082,7 +3228,7 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
                         return;
                     }
                     bool safeToClose = response == DISCARD;
-                    ctrl->restoredEmergencyDiscarded = safeToClose;
+                    ctrl->restoredWorkDiscarded = safeToClose;
                     execAfter(safeToClose);
                 }),
                 SAVE);
@@ -3103,11 +3249,11 @@ void Control::closeDocument() {
 
     cancelPrintSession();
 
-    if (this->restoredEmergencyDiscarded) {
-        removeRestoredEmergencyFile();
+    if (this->restoredWorkDiscarded) {
+        removeRestoredWork();
     }
-    this->restoredEmergencyFile.reset();
-    this->restoredEmergencyDiscarded = false;
+    releaseRestoredWork();
+    deleteLastAutosaveFile();  // The document was saved, or the user does not want it
 
     this->undoRedo->clearContents();
 
@@ -3223,7 +3369,7 @@ void Control::clipboardPasteImageData(std::string data) {
     this->pasteImage(std::move(image));
 }
 
-void Control::pasteImage(std::unique_ptr<Image> image) {
+void Control::pasteImage(std::unique_ptr<Image> image, double offsetX, double offsetY) {
     auto zoom100 = this->getZoomControl()->getZoom100Value();
 
     auto [imageWidth, imageHeight] = image->getNaturalSize();
@@ -3260,10 +3406,10 @@ void Control::pasteImage(std::unique_ptr<Image> image) {
 
     image->setTransformation(xoj::util::Matrix::SCALING(scaling, scaling));
 
-    clipboardPaste(std::move(image));
+    clipboardPaste(std::move(image), offsetX, offsetY);
 }
 
-void Control::clipboardPaste(ElementPtr e) {
+void Control::clipboardPaste(ElementPtr e, double offsetX, double offsetY) {
     double x = 0;
     double y = 0;
     auto pageNr = getCurrentPageNo();
@@ -3279,6 +3425,8 @@ void Control::clipboardPaste(ElementPtr e) {
     this->doc->lock_shared();
     PageRef page = this->doc->getPage(pageNr);
     Layer* layer = page->getSelectedLayer();
+    const double pageWidth = page->getWidth();
+    const double pageHeight = page->getHeight();
     this->doc->unlock_shared();
 
     win->getXournal()->getPasteTarget(x, y);
@@ -3287,6 +3435,21 @@ void Control::clipboardPaste(ElementPtr e) {
 
     x = std::max(0.0, x - box.width / 2);
     y = std::max(0.0, y - box.height / 2);
+
+    if (offsetX != 0.0 || offsetY != 0.0) {
+        const double maxX = std::max(0.0, pageWidth - box.width);
+        const double maxY = std::max(0.0, pageHeight - box.height);
+        x += offsetX;
+        y += offsetY;
+        if (maxX > 0.0 && x > maxX) {
+            x = std::fmod(x, maxX);
+        }
+        if (maxY > 0.0 && y > maxY) {
+            y = std::fmod(y, maxY);
+        }
+        x = std::clamp(x, 0.0, maxX);
+        y = std::clamp(y, 0.0, maxY);
+    }
 
     e->move(x, y);
 

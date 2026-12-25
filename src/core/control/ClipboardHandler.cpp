@@ -404,6 +404,32 @@ auto ElementCompareFunc(const Element* a, const Element* b) -> bool {
     return pa.y < pb.y || (pa.y == pb.y && pa.x < pb.x);
 }
 
+bool isGdkPixbufImageExtension(std::string_view filename) {
+    const size_t dot = filename.rfind('.');
+    if (dot == std::string_view::npos || dot + 1 >= filename.size()) {
+        return false;
+    }
+    const std::string ext(filename.substr(dot + 1));
+    GSList* formats = gdk_pixbuf_get_formats();
+    bool matched = false;
+    for (GSList* l = formats; l != nullptr && !matched; l = l->next) {
+        auto* fmt = static_cast<GdkPixbufFormat*>(l->data);
+        gchar** exts = fmt ? gdk_pixbuf_format_get_extensions(fmt) : nullptr;
+        if (!exts) {
+            continue;
+        }
+        for (gchar** p = exts; *p != nullptr; ++p) {
+            if (g_ascii_strcasecmp(*p, ext.c_str()) == 0) {
+                matched = true;
+                break;
+            }
+        }
+        g_strfreev(exts);
+    }
+    g_slist_free(formats);
+    return matched;
+}
+
 }  // namespace
 
 struct ClipboardHandler::AsyncContext {
@@ -802,6 +828,38 @@ void ClipboardHandler::pasteNextMediaFile(std::shared_ptr<UriPasteState> st) {
                                       st->handler->listener->clipboardPasteImageData(std::string(view));
                                       return;
                                   }
+                                  if (bytes && length > 0) {
+                                      // Format not stored natively by ImageCodec (e.g. PPM/TGA/XPM): decode via
+                                      // GdkPixbuf so Control converts it to PNG (applying EXIF orientation).
+                                      xoj::util::GObjectSPtr<GInputStream> memIn(
+                                              g_memory_input_stream_new_from_bytes(bytes), xoj::util::adopt);
+                                      auto* pixbufState = new std::shared_ptr<UriPasteState>(st);
+                                      gdk_pixbuf_new_from_stream_async(
+                                              memIn.get(), st->handler->cancellable.get(),
+                                              +[](GObject*, GAsyncResult* pixRes, gpointer pixData) {
+                                                  std::unique_ptr<std::shared_ptr<UriPasteState>> holder(
+                                                          static_cast<std::shared_ptr<UriPasteState>*>(pixData));
+                                                  auto state = std::move(*holder);
+                                                  GError* pixErr = nullptr;
+                                                  xoj::util::GObjectSPtr<GdkPixbuf> pixbuf(
+                                                          gdk_pixbuf_new_from_stream_finish(pixRes, &pixErr),
+                                                          xoj::util::adopt);
+                                                  const bool isCancelled =
+                                                          pixErr &&
+                                                          g_error_matches(pixErr, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+                                                  g_clear_error(&pixErr);
+                                                  if (!state || !state->alive || !*state->alive || isCancelled) {
+                                                      return;
+                                                  }
+                                                  if (pixbuf) {
+                                                      state->handler->listener->clipboardPasteImage(pixbuf.get());
+                                                      return;
+                                                  }
+                                                  pasteNextMediaFile(std::move(state));
+                                              },
+                                              pixbufState);
+                                      return;
+                                  }
                                   pasteNextMediaFile(st);
                               });
             },
@@ -838,7 +896,8 @@ void ClipboardHandler::pasteClipboardUris(GObject* source, GAsyncResult* res, gp
             }
 
             gchar* basename = g_file_get_basename(file);
-            const bool isImageFile = basename && xoj::media::isSupportedImageExtension(basename);
+            const bool isImageFile = basename && (xoj::media::isSupportedImageExtension(basename) ||
+                                                  isGdkPixbufImageExtension(basename));
             g_free(basename);
             if (isImageFile) {
                 st->files.emplace_back(file, xoj::util::ref);

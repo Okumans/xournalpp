@@ -21,6 +21,8 @@
 #include "util/PathUtil.h"
 #include "util/i18n.h"
 
+#include "TempDir.h"
+
 
 std::string helper_read_file(fs::path path) {
     std::ifstream fs{path};
@@ -30,14 +32,13 @@ std::string helper_read_file(fs::path path) {
 }
 
 TEST(ColorPalette, testDefaultWrite) {
-    Palette::create_default(GET_TESTFILE(u8"palettes/default_tmp.gpl"));
+    xoj::test::TempDir dir;
+    Palette::create_default(dir / "default.gpl");
 
-    std::string createdDefault = helper_read_file(GET_TESTFILE(u8"palettes/default_tmp.gpl"));
+    std::string createdDefault = helper_read_file(dir / "default.gpl");
     std::string fixedDefault = helper_read_file(GET_TESTFILE(u8"palettes/default.gpl"));
 
     EXPECT_EQ(fixedDefault, createdDefault);
-
-    fs::remove(GET_TESTFILE(u8"palettes/default_tmp.gpl"));
 }
 
 TEST(ColorPalette, testDefaultLoad) {

@@ -10,6 +10,19 @@ static constexpr auto SERIALIZATION_NAME = "RectangularElement";
 
 RectangularElement::RectangularElement(ElementType type): Element(type), id(newShapeId()) {}
 
+RectangularElement::RectangularElement(const RectangularElement& other):
+        Element(other), transformationMatrix(other.transformationMatrix), id(other.id) {
+    copyNaturalSize(other);
+}
+
+RectangularElement& RectangularElement::operator=(const RectangularElement& other) {
+    if (this != &other) {
+        copyTransformAndBoundsFrom(other);
+        copyNaturalSize(other);
+    }
+    return *this;
+}
+
 void RectangularElement::setTransformation(const xoj::util::Matrix& m) {
     this->transformationMatrix = m;
     this->sizeCalculated = false;

@@ -6,7 +6,7 @@
 #include "control/jobs/Job.h"             // for JOB_TYPE_AUTOSAVE, JobType
 #include "model/Document.h"               // for Document
 #include "undo/UndoRedoHandler.h"         // for UndoRedoHandler
-#include "util/PathUtil.h"                // for clearExtensions, getAutosav...
+#include "util/PathUtil.h"                // for siblingFile
 #include "util/XojMsgBox.h"               // for XojMsgBox
 #include "util/i18n.h"                    // for FS, _F
 
@@ -16,17 +16,11 @@ AutosaveJob::AutosaveJob(Control* control): control(control), alive(control->get
     Document* doc = control->getDocument();
 
     doc->lock_shared();
-    this->filepath = doc->getFilepath();
+    this->work.document = doc->getFilepath();
+    this->work.autosave = control->chooseAutosaveFile(this->work.document);
+    this->contentId = doc->getContentId();
 
-    if (this->filepath.empty()) {
-        this->filepath = Util::getAutosaveFilepath();
-    } else {
-        this->filepath.replace_filename(fs::path(".") += this->filepath.filename());
-    }
-    Util::clearExtensions(this->filepath);
-    this->filepath += ".autosave.xopp";
-
-    this->handler.prepareSave(doc, this->filepath);
+    this->handler.prepareSave(doc, this->work.autosave);
     this->writtenState = control->getUndoRedoHandler()->captureState();
     doc->unlock_shared();
 }
@@ -38,7 +32,7 @@ bool AutosaveJob::isAfterRunWanted() const { return this->alive.isAlive(); }
 void AutosaveJob::afterRun() {
     if (this->error.empty()) {
         // Only now: after a failure the same state is written again at the next autosave
-        control->getUndoRedoHandler()->documentAutosaved(this->writtenState);
+        control->autosaveFinished(this->contentId, this->writtenState);
         return;
     }
     if (!control->shouldReportAutosaveFailure(this->writtenState)) {
@@ -52,17 +46,26 @@ void AutosaveJob::afterRun() {
 void AutosaveJob::run() {
     Document* doc = control->getDocument();
 
+    doc->lock_shared();
+    const bool documentReplaced = doc->getContentId() != this->contentId;
+    doc->unlock_shared();
+    if (documentReplaced) {
+        callAfterRun();
+        return;  // It was saved or discarded before it was closed
+    }
+
+    const auto& filepath = this->work.autosave;
     g_message("%s", FS(_F("Autosaving to {1}") % filepath.string()).c_str());
 
-    fs::path tempfile = filepath;
-    tempfile += u8"~";
-    this->error = handler.saveAndReplace(tempfile, fs::path(filepath) += u8".swap");
+    control->announceAutosave(this->work);
+    this->error =
+            handler.saveAndReplace(Util::siblingFile(filepath, "", "~"), Util::siblingFile(filepath, "", ".swap"));
 
     // Cache any newly pruned PDF bytes on Document without mutating live BackgroundImage state.
     handler.updatePrunedPdfCache(doc);
 
     if (this->error.empty()) {
-        control->setLastAutosaveFile(filepath);
+        control->setLastAutosaveFile(this->work, this->contentId);
     }
     callAfterRun();
 }

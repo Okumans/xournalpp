@@ -38,7 +38,7 @@ auto MergeLayerDownUndoAction::getText() -> std::string { return _("Merge layer 
 
 auto MergeLayerDownUndoAction::undo(Control* control) -> bool {
     layerController->moveElementsFromLayerToFreeLayer(this->page, this->lowerLayer, this->upperLayerElements,
-                                                      this->upperLayer, this->upperLayerID);
+                                                      this->upperLayer, this->upperLayerPos);
     this->page->setSelectedLayerId(this->upperLayerID);
     this->undone = true;
 

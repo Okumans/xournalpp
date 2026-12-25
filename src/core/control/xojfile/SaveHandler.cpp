@@ -859,18 +859,32 @@ void SaveHandler::saveTo(const fs::path& filepath, ProgressListener* listener) {
 }
 
 auto SaveHandler::saveAndReplace(const fs::path& temp, const fs::path& backup, ProgressListener* listener,
-                                 const std::function<bool(const fs::path&, const fs::path&)>& rename) -> std::string {
+                                 const std::function<bool(const fs::path&, const fs::path&)>& rename, bool retainBackup,
+                                 const std::function<std::string()>& beforeReplace) -> std::string {
     saveTo(temp, listener);
     if (!this->errorMessage.empty()) {
         std::error_code ec;
         fs::remove(temp, ec);
         return this->errorMessage;
     }
-    if (auto error = Util::replaceFile(temp, this->target, backup, rename); !error.empty()) {
+    if (beforeReplace) {
+        if (auto abortReason = beforeReplace(); !abortReason.empty()) {
+            std::error_code ec;
+            fs::remove(temp, ec);
+            discardSidecars();
+            return abortReason;
+        }
+    }
+    if (auto error = Util::replaceFile(temp, this->target, backup, rename, retainBackup); !error.empty()) {
         discardSidecars();
         return error;
     }
-    removeSupersededSidecars();
+    if (retainBackup) {
+        // Keep older sidecars alongside the retained backup of the previous notebook
+        this->createdSidecars.clear();
+    } else {
+        removeSupersededSidecars();
+    }
     return {};
 }
 

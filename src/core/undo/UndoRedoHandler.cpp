@@ -89,6 +89,7 @@ void UndoRedoHandler::clearContents() {
     this->bottomUndoId = this->nextActionId++;
     this->savedUndoId = this->bottomUndoId;
     this->autosavedUndoId = this->bottomUndoId;
+    this->uncommittedState.reset();
     publishState();
 
     printContents();
@@ -254,11 +255,26 @@ auto UndoRedoHandler::currentUndoActionId() const -> uint64_t {
     return stack.prev(std::vector<UndoStack::Entry>::const_iterator(stack.head))->id;
 }
 
-auto UndoRedoHandler::isChanged() -> bool { return this->savedUndoId != currentUndoActionId(); }
+auto UndoRedoHandler::currentState() const -> StateId { return this->uncommittedState.value_or(currentUndoActionId()); }
 
-auto UndoRedoHandler::isChangedAutosave() -> bool { return this->autosavedUndoId != currentUndoActionId(); }
+void UndoRedoHandler::setUncommittedChange(bool uncommitted) {
+    if (!uncommitted && !this->uncommittedState) {
+        return;
+    }
+    this->uncommittedState = uncommitted ? std::optional<StateId>(0) : std::nullopt;
+    publishState();
+}
 
-void UndoRedoHandler::publishState() { this->publishedState = currentUndoActionId(); }
+auto UndoRedoHandler::isChanged() -> bool { return this->savedUndoId != currentState(); }
+
+auto UndoRedoHandler::isChangedAutosave() -> bool { return this->autosavedUndoId != currentState(); }
+
+void UndoRedoHandler::publishState() {
+    if (this->uncommittedState) {
+        this->uncommittedState = this->nextActionId++;
+    }
+    this->publishedState = currentState();
+}
 
 void UndoRedoHandler::publishTransition() { this->publishedState = this->nextActionId++; }
 

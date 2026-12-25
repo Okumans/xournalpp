@@ -14,6 +14,13 @@ def tool_status(t: T) -> Frame:
     return t.settle(timeout=1, quiet=0.1)[STATUS_TOP:, :145]
 
 
+def status_after_change(t: T, before: Frame) -> Frame:
+    """The tool status once it differs from `before`. A busy machine can repaint it long after the key press, and until
+    then the screen holds still, so settle() alone returns the old status."""
+    t.wait_for(lambda: frame_diff(before, t.frame()[STATUS_TOP:, :145]) > 15, what="the tool status changing")
+    return tool_status(t)
+
+
 def selected_toolbar(cfg: Path) -> str | None:
     node = ET.parse(cfg / "settings.xml").find("./property[@name='selectedToolbar']")
     return None if node is None else node.get("value")
@@ -28,12 +35,13 @@ def tools_colors_sizes(t: T) -> None:
                       ("shift+i", "Image"), ("i", "Text"), ("l", "Laser Pointer"), ("h", "Highlighter"), ("p", "Pen"),
                       ("r", "Rectangle"), ("o", "Ellipse"), ("a", "Arrow"), ("p", "freehand Pen")):
         t.combo(key)
-        current = tool_status(t)
+        current = status_after_change(t, previous)
         t.check(frame_diff(previous, current) > 15, f"{key.upper()} updates the status to {name}")
         previous = current
 
     before_fill = t.frame()[52:96, 0:1280]
     t.key("f")
+    t.wait_for(lambda: frame_diff(before_fill, t.frame()[52:96, 0:1280]) > 20, what="the fill button changing")
     t.check(frame_diff(before_fill, t.settle()[52:96, 0:1280]) > 20, "F toggles the fill button")
     t.key("f")
 
@@ -104,8 +112,12 @@ def status_line(t: T) -> None:
     t.type("petrh7")
     editing = t.settle()
     t.snap("text-editing", editing)
-    t.check(frame_diff(text_tool[STATUS_TOP:, :58], editing[STATUS_TOP:, :58]) == 0,
+    # Typing immediately marks the document unsaved (showing "• " on the left of the status line), so check the
+    # tool strip to confirm shortcut letters did not switch away from the Text tool.
+    t.check(frame_diff(text_tool[0:48, 350:900], editing[0:48, 350:900]) == 0,
             "typing shortcut letters keeps the Text tool active")
+    t.check(frame_diff(text_tool[STATUS_TOP:, :15], editing[STATUS_TOP:, :15]) > 10,
+            "typing marks the document unsaved in the status line")
     t.check(frame_diff(text_tool[150:600, 100:900], editing[150:600, 100:900]) > 40,
             "typed characters appear on the page")
     t.check(frame_diff(text_tool[STATUS_TOP:, :400], editing[STATUS_TOP:, :400]) > 30,

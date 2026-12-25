@@ -74,6 +74,12 @@ public:
     std::unique_ptr<Document> loadDocument(fs::path const& filepath);
 
     /**
+     * Whether the existing file has the format of a notebook, whatever its name is. Only its beginning is read: a
+     * notebook that is damaged further down counts as one.
+     */
+    static bool isNotebook(const fs::path& filepath);
+
+    /**
      * The attached PDF file was not found.
      * Here "attached" refers to either a file in the zip archive, or a file in
      * the same directory as the document prefixed with the filename of the

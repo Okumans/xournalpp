@@ -31,12 +31,16 @@
 #include "model/ShapeTypes.h"
 #include "model/TextAlignment.h"
 #include "util/Color.h"
+#include "util/GtkUtil.h"
+#include "util/raii/GObjectSPtr.h"
 
+#include "WaitFor.h"
 #include "filesystem.h"
 
 using namespace xoj::stylebar;
 
 namespace {
+using xoj::test::waitFor;
 
 class FakeSource: public StyleBarSource {
 public:
@@ -265,6 +269,7 @@ protected:
             GTEST_SKIP() << "Requires a GTK display";
         }
         adw_init();
+        xoj::util::gtk::keepClosedChoosersUntilReported();
         palette = std::make_unique<Palette>(fs::path{});
         palette->load_default();
 
@@ -307,21 +312,6 @@ protected:
                 g_usleep(5000);
             }
         } while (g_get_monotonic_time() < end);
-    }
-
-    template <typename Pred>
-    static bool waitFor(int maxMs, Pred&& pred) {
-        const gint64 end = g_get_monotonic_time() + static_cast<gint64>(maxMs) * 1000;
-        while (true) {
-            while (g_main_context_iteration(nullptr, false)) {}
-            if (pred()) {
-                return true;
-            }
-            if (g_get_monotonic_time() >= end) {
-                return false;
-            }
-            g_usleep(5000);
-        }
     }
 
     void setState(const StyleBarState& st) {
@@ -495,8 +485,8 @@ TEST_F(StyleBarTest, WidthIsFiveStrokeCircles) {
 }
 
 TEST_F(StyleBarTest, TextEditorControlsAndFocusRestoreOnPopoverClose) {
-    int focusRestored = 0;
-    bar->setFocusCanvasCallback([&]() { ++focusRestored; });
+    const auto focusRestored = std::make_shared<int>(0);  // the bar outlives the test body
+    bar->setFocusCanvasCallback([focusRestored]() { ++*focusRestored; });
 
     setState(textEditorState());
     EXPECT_TRUE(groupVisible("font"));
@@ -549,7 +539,7 @@ TEST_F(StyleBarTest, TextEditorControlsAndFocusRestoreOnPopoverClose) {
     pump(60);
     gtk_popover_popdown(gtk_menu_button_get_popover(colorBtn));
     pump(60);
-    EXPECT_GE(focusRestored, 1);
+    EXPECT_GE(*focusRestored, 1);
 
     // Linear label hides align/justify
     setState(textEditorState(21, true));
@@ -894,14 +884,14 @@ TEST_F(StyleBarTest, SlideDownTransitionDisablesTargetingImmediatelyAndHidesAfte
     EXPECT_TRUE(gtk_widget_get_visible(GTK_WIDGET(revealer)));
     EXPECT_TRUE(gtk_widget_get_can_target(GTK_WIDGET(revealer)));
     EXPECT_TRUE(gtk_revealer_get_reveal_child(revealer));
-    EXPECT_TRUE(waitFor(2000, [this] { return gtk_revealer_get_child_revealed(revealer); }));
+    EXPECT_TRUE(waitFor([this] { return gtk_revealer_get_child_revealed(revealer); }));
 
     activeSource.st = StyleBarState{};
     activeBar->refresh();
     // Targeting is disabled immediately so clicks pass straight through during slide-out
     EXPECT_FALSE(gtk_revealer_get_reveal_child(revealer));
     EXPECT_FALSE(gtk_widget_get_can_target(GTK_WIDGET(revealer)));
-    EXPECT_TRUE(waitFor(2000, [this] {
+    EXPECT_TRUE(waitFor([this] {
         return !gtk_revealer_get_child_revealed(revealer) && !gtk_widget_get_visible(GTK_WIDGET(revealer));
     }));
 }
@@ -989,7 +979,7 @@ TEST_F(StyleBarTest, WidthTransitionSettlesAndDestroyingMidAnimationIsSafe) {
     ASSERT_NE(row, nullptr);
     auto* rowBox = XOJ_STYLE_ROW_BOX(row);
     EXPECT_EQ(gtk_widget_get_overflow(row), GTK_OVERFLOW_HIDDEN);
-    ASSERT_TRUE(waitFor(500, [&]() { return gtk_widget_get_width(row) > 0; }));
+    ASSERT_TRUE(waitFor([&]() { return gtk_widget_get_width(row) > 0; }));
 
     const int rectWidth = xoj_style_row_box_content_natural_width(rowBox);
     ASSERT_GT(rectWidth, 0);
@@ -998,7 +988,7 @@ TEST_F(StyleBarTest, WidthTransitionSettlesAndDestroyingMidAnimationIsSafe) {
     setState(eraserTool());
     const int eraserWidth = xoj_style_row_box_content_natural_width(rowBox);
     EXPECT_LT(eraserWidth, rectWidth);
-    EXPECT_TRUE(waitFor(1500, [&]() { return !xoj_style_row_box_is_animating_width(rowBox); }));
+    EXPECT_TRUE(waitFor([&]() { return !xoj_style_row_box_is_animating_width(rowBox); }));
     pump(20);
     int natAfter = 0;
     gtk_widget_measure(row, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &natAfter, nullptr, nullptr);
@@ -1013,4 +1003,87 @@ TEST_F(StyleBarTest, WidthTransitionSettlesAndDestroyingMidAnimationIsSafe) {
     pump(20);
     bar.reset();
     pump(220);
+}
+
+// Escape in a colour or font dialog: GTK uses the closed window once more when it reports the result
+TEST_F(StyleBarTest, AClosedDialogIsStillThereWhenGtkReportsIt) {
+    struct Report {
+        bool windowFreed = false;
+        bool windowWasThere = false;
+        bool made = false;
+    };
+    const auto closeAndWait = [](Report& report) {
+        GListModel* toplevels = gtk_window_get_toplevels();
+        // The last window which was opened
+        auto* dialog = GTK_WINDOW(g_list_model_get_item(toplevels, g_list_model_get_n_items(toplevels) - 1));
+        g_object_unref(dialog);
+        g_object_set_data_full(
+                G_OBJECT(dialog), "test-freed", &report,
+                +[](gpointer data) { static_cast<Report*>(data)->windowFreed = true; });
+        ASSERT_TRUE(waitFor([&] { return gtk_widget_get_mapped(GTK_WIDGET(dialog)); }));
+        gtk_window_close(dialog);
+        ASSERT_TRUE(waitFor([&] { return report.made; }));
+        EXPECT_TRUE(report.windowWasThere);
+        EXPECT_TRUE(waitFor([&] { return report.windowFreed; })) << "and is freed after that";
+    };
+    const GAsyncReadyCallback note = [](GObject*, GAsyncResult*, gpointer data) {
+        auto* report = static_cast<Report*>(data);
+        report->windowWasThere = !report->windowFreed;
+        report->made = true;
+    };
+
+    Report color;
+    xoj::util::GObjectSPtr<GtkColorDialog> colorDialog(gtk_color_dialog_new(), xoj::util::adopt);
+    gtk_color_dialog_choose_rgba(colorDialog.get(), GTK_WINDOW(window), nullptr, nullptr, note, &color);
+    closeAndWait(color);
+
+    Report font;
+    xoj::util::GObjectSPtr<GtkFontDialog> fontDialog(gtk_font_dialog_new(), xoj::util::adopt);
+    gtk_font_dialog_choose_family(fontDialog.get(), GTK_WINDOW(window), nullptr, nullptr, note, &font);
+    closeAndWait(font);
+}
+
+TEST_F(StyleBarTest, FontChooserStartsAtTheCurrentFamily) {
+    if (gtk_check_version(4, 18, 0)) {
+        GTEST_SKIP() << "GTK's font chooser selects the first family of its list and ignores the one it is given";
+    }
+    // Not the one the dialog starts with by itself (Sans). An alias every system has, with a regular face: GTK does
+    // not select a family which has none.
+    const std::string wanted = "Serif";
+    StyleBarState st = textEditorState();
+    st.fontFamily = wanted;
+    setState(st);
+    GtkWidget* familyBtn = findByName(bar->groupWidget(StyleGroup::Font), "styleBarFontFamily");
+    ASSERT_NE(familyBtn, nullptr);
+    g_signal_emit_by_name(familyBtn, "clicked");
+
+    // GtkFontDialog shows this deprecated chooser, and offers no other way to look into it
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+    GtkWindow* dialog = nullptr;
+    ASSERT_TRUE(waitFor(
+            [&] {
+                GListModel* toplevels = gtk_window_get_toplevels();
+                for (guint i = 0; i < g_list_model_get_n_items(toplevels); i++) {
+                    gpointer w = g_list_model_get_item(toplevels, i);
+                    if (GTK_IS_FONT_CHOOSER(w)) {
+                        dialog = GTK_WINDOW(w);
+                    }
+                    g_object_unref(w);
+                }
+                return dialog != nullptr;
+            },
+            5));
+    std::string selected;
+    waitFor(
+            [&] {
+                PangoFontFamily* family = gtk_font_chooser_get_font_family(GTK_FONT_CHOOSER(dialog));
+                selected = family ? pango_font_family_get_name(family) : "";
+                return selected == wanted;
+            },
+            5);
+#pragma GCC diagnostic pop
+    EXPECT_EQ(selected, wanted);
+    gtk_window_close(dialog);  // As the user does. Just destroyed, GtkFontDialog would go on using it
+    pump(30);
 }

@@ -107,7 +107,10 @@ struct PageViewTestPeer {
         return std::string(v->hoverHighlight ? "element" : "") + (v->hoverBindHighlight ? "bind" : "");
     }
     /// The overlays are painted only over a rendered page
-    static bool isRendered(XojPageView* v) { return v->buffer.isInitialized(); }
+    static bool isRendered(XojPageView* v) {
+        std::lock_guard lock(v->drawingMutex);
+        return v->buffer.isInitialized();
+    }
 
     /// Whether the last press may follow a link on release
     static bool linkPressed(XojPageView* v) { return v->linkPress.has_value(); }

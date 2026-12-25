@@ -8,13 +8,15 @@ from pathlib import Path
 
 import numpy as np
 
-from e2elib import CANVAS_X0, HEADER_BOTTOM, Frame, T, bbox_of_mask, frame_diff, make_pdf, scenario
+from e2elib import CANVAS_X0, HEADER_BOTTOM, Frame, T, bbox_of_mask, frame_diff, make_pdf, region, scenario
+from scenarios_style_bar import row_visible
 
 PAGE_W, PAGE_H = 612, 792
 INTERNAL = (172, 232)      # centre of the red block of page 1 (page coordinates, top-left origin)
 BLOCK_AT = (72, 172)       # its top left corner
 BLOCK_RGB = (230, 51, 51)
 URI_SPOT = (200, 77)       # on the title of page 1
+CONFIRM_AREA = (476, 252, 848, 511)    # the "Open this link?" dialog
 URI = "xoppe2e://hit/one"
 TEXTS = ["FIRST", "second page", "THE LAST PAGE OF IT ALL"]
 CANVAS = (slice(90, 600), slice(60, 1240))   # rows, cols: canvas without header, right parked cursor, and toast area
@@ -79,11 +81,7 @@ def ctrl_click(t: T, x: int, y: int) -> None:
 def hand_click_follows_and_back(t: T) -> None:
     """With the Hand tool a click on an internal link jumps there; Alt+Left (or the toast's Back) returns."""
     home = start(t)
-    t.key("g")                                   # Hand
-    time.sleep(0.4)
-    t.park_pointer()
-    home = t.settle(timeout=3, quiet=0.5)
-    locate_page(t, home)
+    home = hand_tool(t)
     t.move(*t.pt(*INTERNAL))
     time.sleep(0.2)
     t.move(*t.pt(INTERNAL[0] + 3, INTERNAL[1]))  # a second motion event updates the tooltip
@@ -169,13 +167,28 @@ def smart_select_click_follows(t: T) -> None:
             str(frame_diff(canvas(home), canvas(jumped))))
 
 
-def click_uri_link(t: T) -> tuple[Frame, bool]:
-    """Click the URI link; returns the frame from before the click and whether the confirmation dialog showed up."""
+def in_dialog_area(a: Frame, b: Frame) -> int:
+    """Pixels which differ where the confirmation comes up. The style bar above can still be going when a busy machine
+    takes the frame to compare with."""
+    return frame_diff(region(a, *CONFIRM_AREA), region(b, *CONFIRM_AREA))
+
+
+def hand_tool(t: T) -> Frame:
+    """Switches to the Hand tool, waits until the style bar (which that tool does not have) is gone and locates the
+    page by its content: find_page() takes the lower edge of the style bar for the top of the page."""
     t.key("g")
     t.park_pointer()
-    before = t.settle(timeout=2, quiet=0.3)
+    t.wait_for(lambda: not row_visible(t), what="the style bar going")
+    img = t.settle(timeout=3, quiet=0.3)
+    locate_page(t, img)
+    return img
+
+
+def click_uri_link(t: T) -> tuple[Frame, bool]:
+    """Click the URI link; returns the frame from before the click and whether the confirmation dialog showed up."""
+    before = hand_tool(t)
     t.click(*t.pt(*URI_SPOT))
-    shown = t.wait_for(lambda: frame_diff(before, t.frame()) > 8000, 6, 0.15)
+    shown = t.wait_for(lambda: in_dialog_area(before, t.frame()) > 8000, 10, 0.15)
     return before, bool(shown)
 
 
@@ -184,10 +197,6 @@ def uri_opens_in_default_app(t: T) -> None:
     """A link with an unknown scheme asks first; confirming ("Open") hands the URI to the desktop's handler."""
     out = register_uri_handler(t)
     start(t)
-    t.key("g")
-    t.park_pointer()
-    t.settle(timeout=2, quiet=0.3)
-    t.find_page()
     before, shown = click_uri_link(t)
     t.snap("confirm")
     t.check(shown, "a click on a non-web link asks for confirmation")
@@ -199,9 +208,10 @@ def uri_opens_in_default_app(t: T) -> None:
     ok = t.wait_for(lambda: out.exists() and out.read_text() == URI, 8)
     t.check(bool(ok), "confirming opens the link's URI with the default handler",
             repr(out.read_text() if out.exists() else None))
+    t.wait_for(lambda: in_dialog_area(before, t.frame()) < 4000, what="confirmation closed")
     after = t.settle(timeout=3, quiet=0.3)
-    t.check(frame_diff(before, after) < 4000, "the confirmation is gone afterwards",
-            str(frame_diff(before, after)))
+    t.check(in_dialog_area(before, after) < 4000, "the confirmation is gone afterwards",
+            str(in_dialog_area(before, after)))
 
 
 @scenario("pdflinks.uri_cancel_does_not_open", "pdf")
@@ -209,25 +219,24 @@ def uri_cancel_does_not_open(t: T) -> None:
     """Escape (and the Cancel button) dismiss the confirmation without launching anything."""
     out = register_uri_handler(t)
     start(t)
-    t.key("g")
-    t.park_pointer()
-    t.settle(timeout=2, quiet=0.3)
-    t.find_page()
     before, shown = click_uri_link(t)
     t.check(shown, "a click on a non-web link asks for confirmation")
     t.key("Escape")
+    t.wait_for(lambda: in_dialog_area(before, t.frame()) < 4000, what="confirmation closed")
     after = t.settle(timeout=3, quiet=0.3)
     t.snap("escaped")
-    t.check(frame_diff(before, after) < 4000, "Escape closes the confirmation", str(frame_diff(before, after)))
+    t.check(in_dialog_area(before, after) < 4000, "Escape closes the confirmation",
+            str(in_dialog_area(before, after)))
     time.sleep(1.5)
     t.check(not out.exists(), "Escape does not open the link", repr(out.read_text() if out.exists() else None))
     # Enter on the default (Cancel) response must not open it either
     _, shown = click_uri_link(t)
     t.check(shown, "the confirmation can be asked again")
     t.key("Return")
+    t.wait_for(lambda: in_dialog_area(before, t.frame()) < 4000, what="confirmation closed")
     after = t.settle(timeout=3, quiet=0.3)
-    t.check(frame_diff(before, after) < 4000, "Enter picks the safe default and closes the dialog",
-            str(frame_diff(before, after)))
+    t.check(in_dialog_area(before, after) < 4000, "Enter picks the safe default and closes the dialog",
+            str(in_dialog_area(before, after)))
     time.sleep(1.5)
     t.check(not out.exists(), "Enter (default Cancel) does not open the link",
             repr(out.read_text() if out.exists() else None))

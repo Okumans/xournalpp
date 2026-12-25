@@ -24,6 +24,7 @@
 #include <malloc.h>  // for mallopt
 #endif
 
+#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
 #include "control/jobs/XournalScheduler.h"
@@ -37,31 +38,16 @@
 #include "model/Layer.h"
 #include "model/XojPage.h"
 
+#include "WaitFor.h"
 #include "filesystem.h"
 
 namespace xoj::sidebar_test {
 
+using xoj::test::runMainLoop;
+using xoj::test::waitFor;
+
 inline constexpr size_t PAGES_TAB = 1;
 inline constexpr size_t LAYERS_TAB = 2;
-
-/// Runs the main loop for a while: layouts, frame clock ticks and idles
-inline void runMainLoop(int milliseconds = 150) {
-    const gint64 end = g_get_monotonic_time() + milliseconds * 1000;
-    const guint wakeUp = g_timeout_add(10, +[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr);
-    while (g_get_monotonic_time() < end) {
-        g_main_context_iteration(nullptr, true);
-    }
-    g_source_remove(wakeUp);
-}
-
-/// Runs the main loop until the condition holds, for a few seconds at most. Returns whether it does.
-inline bool waitFor(const std::function<bool()>& condition, int seconds = 5) {
-    const gint64 limit = g_get_monotonic_time() + seconds * G_USEC_PER_SEC;
-    while (!condition() && g_get_monotonic_time() < limit) {
-        runMainLoop(20);
-    }
-    return condition();
-}
 
 inline GtkWidget* findWidget(GtkWidget* root, const std::function<bool(GtkWidget*)>& matches) {
     if (matches(root)) {
@@ -73,6 +59,16 @@ inline GtkWidget* findWidget(GtkWidget* root, const std::function<bool(GtkWidget
         }
     }
     return nullptr;
+}
+
+/// Whether the sidebar has slid out. libadwaita 1.5 leaves it mapped, next to the window; newer versions unmap it.
+inline bool isSidebarOut(MainWindow& window) {
+    GtkWidget* sidebar = window.get("sidebar");
+    GtkWidget* split = window.get("splitView");
+    graphene_rect_t bounds;
+    return !gtk_widget_get_mapped(sidebar) || (gtk_widget_compute_bounds(sidebar, split, &bounds) &&
+                                               (bounds.origin.x + bounds.size.width <= 0 ||
+                                                bounds.origin.x >= static_cast<float>(gtk_widget_get_width(split))));
 }
 
 /// The first controller of the type (and accepted by the predicate) on the widget or one of its ancestors
@@ -181,8 +177,7 @@ protected:
     /// Changes pages or layers as the application does: the workers may be drawing them
     template <class Change>
     void edit(Change&& change) {
-        std::lock_guard lock(*control->getDocument());
-        change();
+        xoj::test::editDocument(*control, change);
     }
 
     void setWidth(int width) {

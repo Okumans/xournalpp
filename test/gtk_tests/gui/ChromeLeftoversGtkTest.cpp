@@ -172,8 +172,8 @@ TEST_F(ChromeLeftoversGtkTest, pastedPixbufBecomesAnImageOfItsSize) {
 // physical size, so the resolution falls back to 72
 TEST_F(ChromeLeftoversGtkTest, visitingEveryPreferencesPageIsNoEdit) {
     control->getSettings()->setDisplayDpi(-1);  // automatic
-    int applied = 0;
-    auto* dialog = new SettingsDialog(&paths, control->getSettings(), control.get(), {}, [&]() { ++applied; });
+    const auto applied = std::make_shared<int>(0);  // the dialog outlives a failed test
+    auto* dialog = new SettingsDialog(&paths, control->getSettings(), control.get(), {}, [applied]() { ++*applied; });
     GtkWindow* win = dialog->getWindow();
     gtk_window_present(win);
     pump();
@@ -192,7 +192,7 @@ TEST_F(ChromeLeftoversGtkTest, visitingEveryPreferencesPageIsNoEdit) {
     gtk_window_close(win);
     pump();
     delete dialog;
-    EXPECT_EQ(applied, 0);
+    EXPECT_EQ(*applied, 0);
 }
 
 }  // namespace

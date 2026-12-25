@@ -11,14 +11,15 @@
 
 #pragma once
 
-#include <string>  // for string
+#include <cstdint>  // for uint64_t
+#include <string>   // for string
 
+#include "control/AutosaveRecord.h"       // for AutosaveRecord
 #include "control/xojfile/SaveHandler.h"  // for SaveHandler
 #include "undo/UndoRedoHandler.h"         // for UndoRedoHandler
 #include "util/raii/AliveFlag.h"          // for AliveToken
 
-#include "Job.h"         // for Job, JobType
-#include "filesystem.h"  // for path
+#include "Job.h"  // for Job, JobType
 
 class Control;
 
@@ -44,7 +45,9 @@ private:
     /// Of the control: its afterRun() may be due after it
     xoj::util::AliveToken alive;
     SaveHandler handler;
-    fs::path filepath;
+    AutosaveRecord::Work work;
+    /// Of the document that run() writes
+    uint64_t contentId = 0;
     std::string error;
     /// The state of the document that run() writes, or tries to
     UndoRedoHandler::StateId writtenState = 0;

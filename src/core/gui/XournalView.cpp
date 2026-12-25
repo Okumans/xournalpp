@@ -1107,6 +1107,7 @@ void XournalView::pageSizeChanged(size_t page) {
     layoutPages();
     this->syncMediaAnimations();
     if (page != npos && page < this->viewPages.size()) {
+        this->viewPages[page]->forgetSearchResults();
         this->viewPages[page]->rerenderPage(/* sizeChanged */ true);
     }
 }
@@ -1114,6 +1115,7 @@ void XournalView::pageSizeChanged(size_t page) {
 void XournalView::pageChanged(size_t page) {
     this->syncMediaAnimations();
     if (page != npos && page < this->viewPages.size()) {
+        this->viewPages[page]->forgetSearchResults();
         this->viewPages[page]->rerenderPage();
     }
 }

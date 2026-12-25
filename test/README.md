@@ -3,8 +3,7 @@
 ## How to add a new test
 
 Add a new `.cpp` file somewhere within `test/unit_tests`.
-This test will be automatically discovered by gtest (see `gtest_discover_tests` in `CMakeLists.txt`).
-However, **you still need to call** `touch test/CMakeLists.txt` as otherwise the `GLOB` recursive lookup for test files will not be triggered!!!
+The next build picks it up, and gtest discovers its tests (see `gtest_discover_tests` in `CMakeLists.txt`).
 
 A basic example for a test file would be 
 
@@ -22,6 +21,33 @@ TEST(HelloTest, BasicAssertions) {
 as taken from the official [docs](http://google.github.io/googletest/quickstart-cmake.html).
 
 As all `test/unit_tests` are built with a dependency on `xournalpp-core` you can include any file from `src` as you would in the main code.
+
+## Assertions
+
+`xoj_assert()` does nothing in the default build type (RelWithDebInfo) and in Release builds, which define `NDEBUG`. CI
+builds in Debug, so a failing assertion that nobody saw locally turns up there. To build the tests with assertions on:
+
+```sh
+cmake --preset asserts          # folder build-asserts; or add -DENABLE_ASSERTS=ON to any build folder
+cmake --build --preset asserts
+```
+
+## AddressSanitizer
+
+```sh
+scripts/run-asan-tests.sh               # build in build-asan and run all unit and GTK suites
+scripts/run-asan-tests.sh 'Sidebar*'    # only the suites with a matching name
+```
+
+It runs every suite in a process of its own and leaves their output in `build-asan/logs`. Assertions are on. The
+comment at the top of the script lists the environment variables it reads. Limits on speed
+(`test/common/SpeedLimit.h`) are not applied. Delete
+`build-asan` when done: it is large.
+
+## Waiting and temporary files
+
+`test/common` has `waitFor()` for the main loop (use it instead of running the loop for a fixed time) and `TempDir`
+(write nothing into the current folder or the sources).
 
 ## How to migrate existing CPPUnit Test code
 

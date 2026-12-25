@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
@@ -49,6 +50,8 @@
 #include "model/Text.h"
 #include "model/XojPage.h"
 #include "undo/UndoRedoHandler.h"
+
+#include "WaitFor.h"
 
 namespace {
 
@@ -296,7 +299,7 @@ TEST_F(DrawingInteractionTest, shiftLocksSelectionMovementAndModifiersUpdateWith
 }
 
 TEST_F(DrawingInteractionTest, shiftMovementPreservesTheLockedCoordinateWithGridSnappingAndAlt) {
-    page->setBackgroundType(PageType(PageTypeFormat::Plain));
+    xoj::test::editDocument(*control, [&] { page->setBackgroundType(PageType(PageTypeFormat::Plain)); });
     auto* view = window->getXournal();
     auto stroke = std::make_unique<Stroke>();
     stroke->setWidth(2);
@@ -333,7 +336,7 @@ TEST_F(DrawingInteractionTest, smartSelectShiftMovementUsesDisplayCoordinatesAnd
     stroke->setWidth(2);
     stroke->addPoint(Point(100, 100));
     stroke->addPoint(Point(200, 200));
-    page->getSelectedLayer()->addElement(std::move(stroke));
+    xoj::test::editDocument(*control, [&] { page->getSelectedLayer()->addElement(std::move(stroke)); });
     auto* view = window->getXournal();
     auto* pageView = view->getViewFor(0);
     auto* pointer = gdk_seat_get_pointer(gdk_display_get_default_seat(gtk_widget_get_display(view->getWidget())));
@@ -1045,9 +1048,9 @@ TEST_F(DrawingInteractionTest, pdfScrollZoomAndInkStress) {
     }
     cairo_destroy(cr);
     cairo_surface_destroy(surface);
-    bool loaded = false;
-    control->openFileWithoutSavingTheCurrentDocument(fs::path(filename), false, 0, [&](bool ok) { loaded = ok; });
-    ASSERT_TRUE(loaded);
+    const auto loaded = std::make_shared<bool>(false);  // for a late callback
+    control->openFileWithoutSavingTheCurrentDocument(fs::path(filename), false, 0, [loaded](bool ok) { *loaded = ok; });
+    ASSERT_TRUE(*loaded);
     auto* view = window->getXournal();
     std::vector<double> pageReadyMs;
     for (size_t p: {0U, 15U, 29U, 5U, 20U, 0U}) {
@@ -1097,11 +1100,11 @@ TEST_F(DrawingInteractionTest, pdfScrollZoomAndInkStress) {
 }
 
 TEST_F(DrawingInteractionTest, pdfTextCanBeHighlightedInAChosenColorWithoutLeavingSmartSelect) {
-    bool loaded = false;
+    const auto loaded = std::make_shared<bool>(false);  // for a late callback
     control->openFileWithoutSavingTheCurrentDocument(
             fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp.bg.pdf")), false, 0,
-            [&](bool ok) { loaded = ok; });
-    ASSERT_TRUE(loaded);
+            [loaded](bool ok) { *loaded = ok; });
+    ASSERT_TRUE(*loaded);
     control->selectTool(TOOL_SMART_SELECT);
     const auto penColor = control->getToolHandler()->getTool(TOOL_PEN).getColor();
     auto* toolbox = window->getPdfToolbox();
@@ -1123,11 +1126,11 @@ TEST_F(DrawingInteractionTest, pdfTextCanBeHighlightedInAChosenColorWithoutLeavi
 }
 
 TEST_F(DrawingInteractionTest, presetColorHighlightsPdfTextInOneClickAndSupportsUndo) {
-    bool loaded = false;
+    const auto loaded = std::make_shared<bool>(false);  // for a late callback
     control->openFileWithoutSavingTheCurrentDocument(
             fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp.bg.pdf")), false, 0,
-            [&](bool ok) { loaded = ok; });
-    ASSERT_TRUE(loaded);
+            [loaded](bool ok) { *loaded = ok; });
+    ASSERT_TRUE(*loaded);
     control->selectTool(TOOL_SMART_SELECT);
     const auto penColor = control->getToolHandler()->getTool(TOOL_PEN).getColor();
     auto* toolbox = window->getPdfToolbox();
@@ -1321,7 +1324,8 @@ TEST_F(DrawingInteractionTest, shapeStyleRowKeepsTheKeyboardFocusAcrossEdits) {
     ASSERT_EQ(gtk_window_get_focus(win), thin);
     const double before = shape->getStyle().width;
     gtk_widget_activate(thin);
-    pump(400);  // a button's keyboard activation clicks after its press animation
+    // a button's keyboard activation clicks after its press animation
+    xoj::test::waitFor([&] { return shape->getStyle().width != before; });
     EXPECT_NE(shape->getStyle().width, before);
     EXPECT_EQ(gtk_window_get_focus(win), thin);
     control->clearSelection();
@@ -1460,7 +1464,7 @@ TEST_F(DrawingInteractionTest, styleBarIsCompactCenteredOverlayWithoutShiftingFl
     const int winWidth = gtk_widget_get_width(window->getWindow());
 
     control->selectTool(TOOL_SHAPE);
-    pumpMain(260);
+    xoj::test::waitFor([&] { return gtk_revealer_get_child_revealed(GTK_REVEALER(revealer)); });
     EXPECT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
     EXPECT_TRUE(gtk_widget_get_can_target(revealer));
     EXPECT_EQ(gtk_widget_get_margin_bottom(floatingPalette), marginBottomHidden);
@@ -1483,7 +1487,7 @@ TEST_F(DrawingInteractionTest, styleBarIsCompactCenteredOverlayWithoutShiftingFl
     EXPECT_FALSE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
     EXPECT_FALSE(gtk_widget_get_can_target(revealer));
     EXPECT_EQ(gtk_widget_get_margin_bottom(floatingPalette), marginBottomHidden);
-    pumpMain(260);
+    xoj::test::waitFor([&] { return !gtk_widget_get_visible(revealer); });
     EXPECT_FALSE(gtk_widget_get_visible(revealer));
 }
 

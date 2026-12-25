@@ -151,7 +151,9 @@ TEST(SidebarAutoScrollTest, dropLineIsRecomputedWhileTheListScrolls) {
         GdkDragAction action{};
         g_signal_emit_by_name(target.controller, "motion", 20.0, held, &action);
         ASSERT_EQ(client.lineY, held);
-        runMainLoop(300);
+        waitFor([scroller] {
+            return gtk_adjustment_get_value(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller))) > 0;
+        });
 
         const double scrolled =
                 gtk_adjustment_get_value(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller)));
@@ -194,7 +196,7 @@ protected:
     void makeVisiblePages(size_t count) {
         makePages(count);
         for (size_t i = 0; i < count; ++i) {
-            control->getDocument()->getPage(i)->setSize(600, 100);
+            edit([&] { control->getDocument()->getPage(i)->setSize(600, 100); });
             control->firePageSizeChanged(i);
         }
         control->getScrollHandler()->jumpToPage(1);
@@ -492,7 +494,7 @@ TEST_F(SidebarReorderGtkTest, hiddenSelectionDoesNotCount) {
     EXPECT_FALSE(deleteEnabled());
 
     control->setShowSidebar(false);
-    runMainLoop(700);  // The sidebar slides out
+    waitFor([this] { return selected().empty(); });
     EXPECT_TRUE(selected().empty()) << "sidebar hidden";
     EXPECT_TRUE(deleteEnabled());
 }
@@ -503,7 +505,7 @@ TEST_F(SidebarReorderGtkTest, deletePageWithAHiddenSelectionTakesOnlyTheCurrentP
     ctrlSpace(1);
     ctrlSpace(2);
     control->setShowSidebar(false);
-    runMainLoop(700);  // The sidebar slides out
+    waitFor([this] { return selected().empty(); });  // The sidebar slides out
     control->deletePage();
     EXPECT_EQ(pages(), (std::vector<PageRef>{before[1], before[2], before[3]}));
 }
@@ -523,7 +525,7 @@ TEST_F(SidebarReorderGtkTest, pageActionsFollowTheSidebarHoweverItIsHidden) {
     EXPECT_TRUE(deleteEnabled());
 
     adw_overlay_split_view_set_show_sidebar(ADW_OVERLAY_SPLIT_VIEW(split), true);
-    runMainLoop(700);
+    waitFor([this] { return selected().size() == 3U; });
     EXPECT_EQ(selected().size(), 3U);
     EXPECT_FALSE(deleteEnabled());
 }
@@ -531,14 +533,18 @@ TEST_F(SidebarReorderGtkTest, pageActionsFollowTheSidebarHoweverItIsHidden) {
 TEST_F(SidebarReorderGtkTest, theCurrentPageChangedWhileHiddenIsInViewOnceShown) {
     makePages(20);
     control->setShowSidebar(false);
-    runMainLoop(700);
+    ASSERT_TRUE(waitFor([this] { return isSidebarOut(*window); }));
     control->getScrollHandler()->jumpToPage(19);
     control->firePageSelected(size_t{19});
     runMainLoop();
     control->setShowSidebar(true);
-    runMainLoop(700);
 
     GtkWidget* scroller = scrollerOf(flowBox());
+    waitFor([&] {
+        const graphene_rect_t card19 = boundsIn(card(19), scroller);
+        return gtk_widget_get_height(scroller) > 0 && card19.size.height > 0 && card19.origin.y >= -1 &&
+               card19.origin.y + card19.size.height <= gtk_widget_get_height(scroller) + 1;
+    });
     const graphene_rect_t bounds = boundsIn(card(19), scroller);
     EXPECT_GE(bounds.origin.y, -1);
     EXPECT_LE(bounds.origin.y + bounds.size.height, gtk_widget_get_height(scroller) + 1);
@@ -558,7 +564,7 @@ TEST_F(SidebarReorderGtkTest, theKeyboardStaysOutOfAHiddenSidebar) {
     ASSERT_TRUE(focusInSidebar());
 
     control->setShowSidebar(false);
-    runMainLoop(700);
+    ASSERT_TRUE(waitFor([this] { return isSidebarOut(*this->window); }));
     EXPECT_FALSE(focusInSidebar()) << "left behind";
     for (int i = 0; i < 100; ++i) {
         gtk_widget_child_focus(window, GTK_DIR_TAB_FORWARD);
@@ -566,8 +572,7 @@ TEST_F(SidebarReorderGtkTest, theKeyboardStaysOutOfAHiddenSidebar) {
     }
 
     control->setShowSidebar(true);
-    runMainLoop(700);
-    EXPECT_TRUE(gtk_widget_grab_focus(card(1)));
+    EXPECT_TRUE(waitFor([this] { return gtk_widget_grab_focus(card(1)); }));
 }
 
 TEST_F(SidebarReorderGtkTest, deletingSeveralPagesIsOneUndoStep) {

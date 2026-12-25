@@ -1,6 +1,7 @@
 #include "Stroke.h"
 
 #include <algorithm>  // for min, max, copy
+#include <atomic>     // for atomic_thread_fence
 #include <cmath>      // for abs, hypot, sqrt
 #include <cstdint>    // for uint64_t
 #include <iterator>   // for back_insert_iterator
@@ -104,10 +105,8 @@ void Stroke::applyStyleFrom(const Stroke* other) {
 auto Stroke::cloneStroke() const -> std::unique_ptr<Stroke> {
     auto s = std::make_unique<Stroke>();
     s->applyStyleFrom(this);
-    s->points = this->points;
-    s->boundingBox = this->boundingBox;
-    s->snappedBounds = this->snappedBounds;
-    s->sizeCalculated.store(this->sizeCalculated.load(std::memory_order_acquire), std::memory_order_relaxed);
+    s->points = this->points;  // shared until one of the two changes them
+    s->copyCachedSize(*this);
     return s;
 }
 
@@ -116,23 +115,26 @@ auto Stroke::clone() const -> ElementPtr { return this->cloneStroke(); }
 std::unique_ptr<Stroke> Stroke::cloneSection(const PathParameter& lowerBound, const PathParameter& upperBound) const {
     xoj_assert(lowerBound.isValid() && upperBound.isValid());
     xoj_assert(lowerBound <= upperBound);
-    xoj_assert(upperBound.index < this->points.size() - 1);
+    xoj_assert(upperBound.index < readPoints().size() - 1);
 
     auto s = std::make_unique<Stroke>();
     s->applyStyleFrom(this);
 
-    s->points.reserve(upperBound.index - lowerBound.index + 2);
+    const auto& source = readPoints();
+    auto& target = s->editPoints();
 
-    s->points.emplace_back(this->getPoint(lowerBound));
+    target.reserve(upperBound.index - lowerBound.index + 2);
 
-    auto beginIt = std::next(this->points.cbegin(), (std::ptrdiff_t)lowerBound.index + 1);
-    auto endIt = std::next(this->points.cbegin(), (std::ptrdiff_t)upperBound.index + 1);
-    std::copy(beginIt, endIt, std::back_inserter(s->points));
+    target.emplace_back(this->getPoint(lowerBound));
 
-    s->points.emplace_back(this->getPoint(upperBound));
+    auto beginIt = std::next(source.cbegin(), (std::ptrdiff_t)lowerBound.index + 1);
+    auto endIt = std::next(source.cbegin(), (std::ptrdiff_t)upperBound.index + 1);
+    std::copy(beginIt, endIt, std::back_inserter(target));
+
+    target.emplace_back(this->getPoint(upperBound));
 
     // Remove unused pressure value
-    s->points.back().z = Point::NO_PRESSURE;
+    target.back().z = Point::NO_PRESSURE;
 
     return s;
 }
@@ -141,27 +143,30 @@ std::unique_ptr<Stroke> Stroke::cloneCircularSectionOfClosedStroke(const PathPar
                                                                    const PathParameter& endParam) const {
     xoj_assert(startParam.isValid() && endParam.isValid());
     xoj_assert(endParam < startParam);
-    xoj_assert(startParam.index < this->points.size() - 1);
+    xoj_assert(startParam.index < readPoints().size() - 1);
 
     auto s = std::make_unique<Stroke>();
     s->applyStyleFrom(this);
 
-    s->points.reserve(this->points.size() - startParam.index + endParam.index + 1);
+    const auto& source = readPoints();
+    auto& target = s->editPoints();
 
-    s->points.emplace_back(this->getPoint(startParam));
+    target.reserve(source.size() - startParam.index + endParam.index + 1);
 
-    auto startIt = std::next(this->points.cbegin(), (std::ptrdiff_t)startParam.index + 1);
+    target.emplace_back(this->getPoint(startParam));
+
+    auto startIt = std::next(source.cbegin(), (std::ptrdiff_t)startParam.index + 1);
     // Skip the last point: points.back().equalPos(points.front()) == true and we want this point only once
-    xoj_assert(startIt != this->points.cend());
-    std::copy(startIt, std::prev(this->points.cend()), std::back_inserter(s->points));
+    xoj_assert(startIt != source.cend());
+    std::copy(startIt, std::prev(source.cend()), std::back_inserter(target));
 
-    auto endIt = std::next(this->points.cbegin(), (std::ptrdiff_t)endParam.index + 1);
-    std::copy(this->points.cbegin(), endIt, std::back_inserter(s->points));
+    auto endIt = std::next(source.cbegin(), (std::ptrdiff_t)endParam.index + 1);
+    std::copy(source.cbegin(), endIt, std::back_inserter(target));
 
-    s->points.emplace_back(this->getPoint(endParam));
+    target.emplace_back(this->getPoint(endParam));
 
     // Remove unused pressure value
-    s->points.back().z = Point::NO_PRESSURE;
+    target.back().z = Point::NO_PRESSURE;
 
     return s;
 }
@@ -180,7 +185,7 @@ void Stroke::serialize(ObjectOutputStream& out) const {
 
     out.writeInt(this->capStyle);
 
-    out.writeData(this->points.data(), this->points.size(), sizeof(Point));
+    out.writeData(readPoints().data(), readPoints().size(), sizeof(Point));
 
     this->lineStyle.serialize(out);
 
@@ -201,7 +206,7 @@ void Stroke::readSerialized(ObjectInputStream& in) {
 
     this->capStyle = static_cast<StrokeCapStyle::Value>(in.readInt());
 
-    in.readData(this->points);
+    in.readData(editPoints());
     this->lineStyle.readSerialized(in);
 
     in.endObject();
@@ -233,7 +238,7 @@ void Stroke::setWidth(double width) {
 auto Stroke::getWidth() const -> double { return this->width; }
 
 auto Stroke::isInSelection(ShapeContainer* container) const -> bool {
-    for (const auto& p: this->points) {
+    for (const auto& p: readPoints()) {
         if (!container->contains(p.x, p.y)) {
             return false;
         }
@@ -243,7 +248,7 @@ auto Stroke::isInSelection(ShapeContainer* container) const -> bool {
 }
 
 void Stroke::addPoint(const Point& p) {
-    this->points.emplace_back(p);
+    editPoints().emplace_back(p);
     if (!sizeCalculated) {
         return;
     }
@@ -256,36 +261,49 @@ void Stroke::addPoint(const Point& p) {
     }
 }
 
-auto Stroke::getPointCount() const -> size_t { return this->points.size(); }
+auto Stroke::readPoints() const -> const std::vector<Point>& { return *this->points; }
 
-auto Stroke::getPointVector() const -> std::vector<Point> const& { return points; }
+auto Stroke::editPoints() -> std::vector<Point>& {
+    if (this->points.use_count() != 1) {
+        this->points = std::make_shared<std::vector<Point>>(*this->points);
+    } else {
+        // The last other owner may have let go on another thread just now: see all of its reading as done
+        std::atomic_thread_fence(std::memory_order_acquire);
+    }
+    return *this->points;
+}
+
+auto Stroke::getPointCount() const -> size_t { return readPoints().size(); }
+
+auto Stroke::getPointVector() const -> std::vector<Point> const& { return readPoints(); }
 
 void Stroke::deletePointsFrom(size_t index) {
-    points.resize(std::min(index, points.size()));
+    auto& pts = editPoints();
+    pts.resize(std::min(index, pts.size()));
     this->sizeCalculated = false;
 }
 
 auto Stroke::getPoint(size_t index) const -> Point {
-    if (index < 0 || index >= this->points.size()) {
+    if (index < 0 || index >= readPoints().size()) {
         g_warning("Stroke::getPoint(%zu) out of bounds!", index);
         return Point(0., 0., Point::NO_PRESSURE);
     }
-    return points.at(index);
+    return readPoints().at(index);
 }
 
 Point Stroke::getPoint(PathParameter parameter) const {
-    xoj_assert(parameter.isValid() && parameter.index < this->points.size() - 1);
+    xoj_assert(parameter.isValid() && parameter.index < readPoints().size() - 1);
 
-    const Point& p = this->points[parameter.index];
-    Point res = p.relativeLineTo(this->points[parameter.index + 1], parameter.t);
+    const Point& p = readPoints()[parameter.index];
+    Point res = p.relativeLineTo(readPoints()[parameter.index + 1], parameter.t);
     res.z = p.z;  // The point's width should be that of the segment's first point
     return res;
 }
 
-auto Stroke::getPoints() const -> const Point* { return this->points.data(); }
+auto Stroke::getPoints() const -> const Point* { return readPoints().data(); }
 
 void Stroke::setPointVectorInternal(const Range* const snappingBox) {
-    if (!snappingBox || this->points.empty() || this->points.front().z != Point::NO_PRESSURE) {
+    if (!snappingBox || readPoints().empty() || readPoints().front().z != Point::NO_PRESSURE) {
         // We cannot deduce the bounding box from the snapping box if the stroke has pressure values
         this->sizeCalculated = false;
     } else {
@@ -301,17 +319,19 @@ void Stroke::setPointVectorInternal(const Range* const snappingBox) {
 }
 
 void Stroke::setPointVector(const std::vector<Point>& other, const Range* const snappingBox) {
-    this->points = other;
+    this->points = std::make_shared<std::vector<Point>>(other);
     this->setPointVectorInternal(snappingBox);
 }
 
 void Stroke::setPointVector(std::vector<Point>&& other, const Range* const snappingBox) {
-    this->points = std::move(other);
+    this->points = std::make_shared<std::vector<Point>>(std::move(other));
     this->setPointVectorInternal(snappingBox);
 }
 
 
-void Stroke::freeUnusedPointItems() { this->points = {begin(this->points), end(this->points)}; }
+void Stroke::freeUnusedPointItems() {
+    this->points = std::make_shared<std::vector<Point>>(readPoints().begin(), readPoints().end());
+}
 
 void Stroke::setToolType(StrokeTool type) { this->toolType = type; }
 
@@ -322,7 +342,7 @@ void Stroke::setLineStyle(const LineStyle& style) { this->lineStyle = style; }
 auto Stroke::getLineStyle() const -> const LineStyle& { return this->lineStyle; }
 
 void Stroke::move(double dx, double dy) {
-    for (auto&& point: points) {
+    for (auto&& point: editPoints()) {
         point.x += dx;
         point.y += dy;
     }
@@ -331,8 +351,8 @@ void Stroke::move(double dx, double dy) {
 }
 
 auto Stroke::getOrigin() const -> const xoj::util::Point<double>& {
-    xoj_assert(!this->points.empty());
-    return points.front().getPosition();
+    xoj_assert(!readPoints().empty());
+    return readPoints().front().getPosition();
 }
 
 void Stroke::rotate(double x0, double y0, double th) {
@@ -340,7 +360,7 @@ void Stroke::rotate(double x0, double y0, double th) {
     matrix = matrix.rotate(th);
     matrix = matrix.translate(-x0, -y0);
 
-    for (auto&& p: points) {
+    for (auto&& p: editPoints()) {
         auto coords = matrix * p.getPosition();
         p.x = coords.x;
         p.y = coords.y;
@@ -358,7 +378,7 @@ void Stroke::scale(double x0, double y0, double fx, double fy, double rotation, 
     matrix = matrix.rotate(-rotation);
     matrix = matrix.translate(-x0, -y0);
 
-    for (auto&& p: points) {
+    for (auto&& p: editPoints()) {
         auto coords = matrix * p.getPosition();
         p.x = coords.x;
         p.y = coords.y;
@@ -386,28 +406,28 @@ auto Stroke::rememberGeometry() -> GeometryRestorer {
 }
 
 auto Stroke::hasPressure() const -> bool {
-    if (!this->points.empty()) {
-        return this->points[0].z != Point::NO_PRESSURE;
+    if (!readPoints().empty()) {
+        return readPoints()[0].z != Point::NO_PRESSURE;
     }
     return false;
 }
 
 auto Stroke::getAvgPressure() const -> double {
-    return std::accumulate(begin(this->points), end(this->points), 0.0,
+    return std::accumulate(begin(readPoints()), end(readPoints()), 0.0,
                            [](double l, Point const& p) { return l + p.z; }) /
-           static_cast<double>(this->points.size());
+           static_cast<double>(readPoints().size());
 }
 
 void Stroke::updateBoundsLastTwoPressures() {
-    if (!sizeCalculated || this->points.empty()) {
+    if (!sizeCalculated || readPoints().empty()) {
         return;
     }
 
     auto const pointCount = this->getPointCount();
     xoj_assert(pointCount >= 2);
 
-    Point& p = this->points.back();
-    Point& p2 = this->points[pointCount - 2];
+    const Point& p = readPoints().back();
+    const Point& p2 = readPoints()[pointCount - 2];
     double pressure = p2.z;
 
     updateSnappedBounds(snappedBounds, p);
@@ -419,16 +439,16 @@ void Stroke::scalePressure(double factor) {
     if (!hasPressure()) {
         return;
     }
-    for (auto&& p: this->points) {
+    for (auto&& p: editPoints()) {
         p.z *= factor;
     }
     this->sizeCalculated = false;
 }
 
 void Stroke::setLastPressure(double pressure) {
-    if (!this->points.empty()) {
+    if (!readPoints().empty()) {
         xoj_assert(pressure != Point::NO_PRESSURE);
-        Point& back = this->points.back();
+        Point& back = editPoints().back();
         back.z = pressure;
     }
 }
@@ -436,7 +456,7 @@ void Stroke::setLastPressure(double pressure) {
 void Stroke::setSecondToLastPressure(double pressure) {
     auto const pointCount = this->getPointCount();
     if (pointCount >= 2) {
-        Point& p = this->points[pointCount - 2];
+        Point& p = editPoints()[pointCount - 2];
         p.z = pressure;
         updateBoundsLastTwoPressures();
     }
@@ -444,14 +464,15 @@ void Stroke::setSecondToLastPressure(double pressure) {
 
 void Stroke::setPressure(const std::vector<double>& pressure) {
     // The last pressure is not used - as there is no line drawn from this point
-    if (this->points.size() - 1 != pressure.size()) {
+    if (readPoints().size() - 1 != pressure.size()) {
         g_warning("invalid pressure point count: %s, expected %s", std::to_string(pressure.size()).data(),
-                  std::to_string(this->points.size() - 1).data());
+                  std::to_string(readPoints().size() - 1).data());
     }
 
-    auto max_size = std::min(pressure.size(), this->points.size() - 1);
+    auto& pts = editPoints();
+    auto max_size = std::min(pressure.size(), pts.size() - 1);
     for (size_t i = 0U; i != max_size; ++i) {
-        this->points[i].z = pressure[i];
+        pts[i].z = pressure[i];
     }
 }
 
@@ -459,7 +480,7 @@ void Stroke::setPressure(const std::vector<double>& pressure) {
  * checks if the stroke is intersected by the eraser rectangle
  */
 auto Stroke::intersects(double x, double y, double halfEraserSize) const -> bool {
-    if (this->points.empty()) {
+    if (readPoints().empty()) {
         return false;
     }
 
@@ -468,9 +489,9 @@ auto Stroke::intersects(double x, double y, double halfEraserSize) const -> bool
     double y1 = y - halfEraserSize;
     double y2 = y + halfEraserSize;
 
-    double lastX = points[0].x;
-    double lastY = points[0].y;
-    for (auto&& point: points) {
+    double lastX = readPoints()[0].x;
+    double lastY = readPoints()[0].y;
+    for (auto&& point: readPoints()) {
         double px = point.x;
         double py = point.y;
 
@@ -518,14 +539,14 @@ auto Stroke::intersects(double x, double y, double halfEraserSize) const -> bool
 double Stroke::distanceTo(double x, double y) const {
     double distance = std::numeric_limits<double>::max();
     size_t first = 0;
-    size_t last = this->points.empty() ? 0 : this->points.size() - 1;
-    while (first < last && this->points[first].equalsPos(this->points[first + 1])) {
+    size_t last = readPoints().empty() ? 0 : readPoints().size() - 1;
+    while (first < last && readPoints()[first].equalsPos(readPoints()[first + 1])) {
         ++first;
     }
-    while (last > first && this->points[last].equalsPos(this->points[last - 1])) {
+    while (last > first && readPoints()[last].equalsPos(readPoints()[last - 1])) {
         --last;
     }
-    for (auto&& [p1, p2]: PairView(this->points)) {
+    for (auto&& [p1, p2]: PairView(readPoints())) {
         xoj::util::Point<double> v(p2.x - p1.x, p2.y - p1.y);
         const double length = std::hypot(v.x, v.y);
         if (length == 0.) {
@@ -538,8 +559,8 @@ double Stroke::distanceTo(double x, double y) const {
         const double along = ((x - p1.x) * v.x + (y - p1.y) * v.y) / length;
         if (!hasPressure() && this->capStyle != StrokeCapStyle::ROUND) {
             const double halfWidth = this->width / 2.;
-            const bool atStart = &p1 == &this->points[first];
-            const bool atEnd = &p2 == &this->points[last];
+            const bool atStart = &p1 == &readPoints()[first];
+            const bool atEnd = &p2 == &readPoints()[last];
             const bool square = this->capStyle == StrokeCapStyle::SQUARE;
             const double start = atStart && square ? -halfWidth : 0.;
             const double end = length + (atEnd && square ? halfWidth : 0.);
@@ -566,7 +587,7 @@ double Stroke::distanceTo(double x, double y) const {
 }
 
 auto Stroke::getSelectionBounds() const -> Rectangle<double> {
-    if (hasPressure() || this->capStyle == StrokeCapStyle::ROUND || this->points.size() < 2) {
+    if (hasPressure() || this->capStyle == StrokeCapStyle::ROUND || readPoints().size() < 2) {
         return getBoundingBox();
     }
 
@@ -577,9 +598,9 @@ auto Stroke::getSelectionBounds() const -> Rectangle<double> {
     cairo_set_line_width(cr.get(), this->width);
     cairo_set_line_join(cr.get(), CAIRO_LINE_JOIN_ROUND);
     cairo_set_line_cap(cr.get(), this->capStyle == StrokeCapStyle::BUTT ? CAIRO_LINE_CAP_BUTT : CAIRO_LINE_CAP_SQUARE);
-    cairo_move_to(cr.get(), this->points.front().x, this->points.front().y);
-    for (size_t i = 1; i < this->points.size(); ++i) {
-        cairo_line_to(cr.get(), this->points[i].x, this->points[i].y);
+    cairo_move_to(cr.get(), readPoints().front().x, readPoints().front().y);
+    for (size_t i = 1; i < readPoints().size(); ++i) {
+        cairo_line_to(cr.get(), readPoints()[i].x, readPoints()[i].y);
     }
     double x1, y1, x2, y2;
     cairo_stroke_extents(cr.get(), &x1, &y1, &x2, &y2);
@@ -659,9 +680,9 @@ static TinyVector<double, 2> intersectLineSegmentWithRectangle(const Point& p, c
 }
 
 auto Stroke::intersectWithPaddedBox(const PaddedBox& box) const -> IntersectionParametersContainer {
-    auto pointCount = this->points.size();
+    auto pointCount = readPoints().size();
     if (pointCount < 2) {
-        if (pointCount == 1 && this->points.back().isInside(box.getInnerRectangle())) {
+        if (pointCount == 1 && readPoints().back().isInside(box.getInnerRectangle())) {
             IntersectionParametersContainer result;
             result.emplace_back(0U, 0.0);
             result.emplace_back(0U, 0.0);
@@ -674,7 +695,7 @@ auto Stroke::intersectWithPaddedBox(const PaddedBox& box) const -> IntersectionP
 
 auto Stroke::intersectWithPaddedBox(const PaddedBox& box, size_t firstIndex, size_t lastIndex) const
         -> IntersectionParametersContainer {
-    xoj_assert(firstIndex <= lastIndex && lastIndex < this->points.size() - 1);
+    xoj_assert(firstIndex <= lastIndex && lastIndex < readPoints().size() - 1);
 
     const auto innerBox = box.getInnerRectangle();
     const auto outerBox = box.getOuterRectangle();
@@ -700,7 +721,7 @@ auto Stroke::intersectWithPaddedBox(const PaddedBox& box, size_t firstIndex, siz
 
     size_t index = firstIndex;
 
-    const PairView segments(this->points);
+    const PairView segments(readPoints());
     auto segmentIt = std::next(segments.begin(), (std::ptrdiff_t)index);
 
     Flags flags = initializeFlagsFromHalfTangentAtFirstKnot(segmentIt.first(), segmentIt.second());
@@ -892,7 +913,7 @@ auto Stroke::intersectWithPaddedBox(const PaddedBox& box, size_t firstIndex, siz
  * Also used for Selected Bounding box.
  */
 void Stroke::calcSize() const {
-    if (this->points.empty()) {
+    if (readPoints().empty()) {
         Element::boundingBox = Rectangle<double>{};
         Element::snappedBounds = Rectangle<double>{};
         return;
@@ -906,7 +927,7 @@ void Stroke::calcSize() const {
     auto halfThick = 0.0;
 
     // #pragma omp parralel
-    for (auto&& p: points) {
+    for (auto&& p: readPoints()) {
         halfThick = std::max(halfThick, p.z);
         minSnapX = std::min(minSnapX, p.x);
         minSnapY = std::min(minSnapY, p.y);
@@ -914,7 +935,7 @@ void Stroke::calcSize() const {
         maxSnapY = std::max(maxSnapY, p.y);
     }
 
-    halfThick = points[0].z != Point::NO_PRESSURE ? halfThick / 2.0 : this->width / 2.0;
+    halfThick = readPoints()[0].z != Point::NO_PRESSURE ? halfThick / 2.0 : this->width / 2.0;
 
     auto minX = minSnapX - halfThick;
     auto minY = minSnapY - halfThick;
@@ -937,7 +958,7 @@ void Stroke::debugPrint() const {
     const std::string msg = FS(FORMAT_STR("Stroke {1} / hasPressure() = {2}") % (int64_t)this % this->hasPressure());
     g_message("%s", msg.c_str());
 
-    for (auto&& p: points) {
+    for (auto&& p: readPoints()) {
         g_message("%lf / %lf / %lf", p.x, p.y, p.z);
     }
 

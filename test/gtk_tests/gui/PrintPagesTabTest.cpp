@@ -24,6 +24,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/PrintHandler.h"
 #include "control/PrintPages.h"
@@ -35,29 +36,19 @@
 #include "gui/dialog/PrintPagesTab.h"
 #include "model/Document.h"
 #include "model/XojPage.h"
+#include "util/GtkUtil.h"
 #include "util/PathUtil.h"
 #include "util/raii/GObjectSPtr.h"
 
+#include "WaitFor.h"
 #include "filesystem.h"
 
 namespace {
+using xoj::test::waitFor;
 using Pages = std::vector<size_t>;
 
 void drainMainContext(int maxIterations = 300) {
     for (int i = 0; i < maxIterations && g_main_context_iteration(nullptr, false); ++i) {}
-}
-
-/// Runs the main loop until the condition holds
-bool waitFor(const std::function<bool()>& condition) {
-    const gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
-    const guint wakeUp = g_timeout_add(5, +[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr);
-    bool res = condition();
-    while (!res && g_get_monotonic_time() < end) {
-        g_main_context_iteration(nullptr, true);
-        res = condition();
-    }
-    g_source_remove(wakeUp);
-    return res;
 }
 
 GtkWidget* findById(GtkWidget* root, const char* id) {
@@ -197,6 +188,7 @@ protected:
     void SetUp() override {
         gtk_init();
         adw_init();
+        xoj::util::gtk::keepClosedChoosersUntilReported();  // As in the program. It must leave this dialog alone
         paths.addSearchDirectory(fs::path(PROJECT_BINARY_DIR) / "ui");
         paths.addSearchDirectory(fs::path(PROJECT_SOURCE_DIR) / "ui");
 
@@ -437,11 +429,13 @@ TEST_F(PrintSessionPagesTest, PaperTurnsWithThePages) {
     };
     EXPECT_EQ(orientation(), GTK_PAGE_ORIENTATION_PORTRAIT);
     Document* doc = control->getDocument();
-    for (size_t p = 0; p < doc->getPageCount(); ++p) {
-        doc->getPage(p)->setSize(260, 200);
-    }
+    xoj::test::editDocument(*control, [&] {
+        for (size_t p = 0; p < doc->getPageCount(); ++p) {
+            doc->getPage(p)->setSize(260, 200);
+        }
+    });
     EXPECT_EQ(orientation(), GTK_PAGE_ORIENTATION_LANDSCAPE);
-    doc->getPage(39)->setSize(200, 260);
+    xoj::test::editDocument(*control, [&] { doc->getPage(39)->setSize(200, 260); });
     EXPECT_EQ(orientation(), GTK_PAGE_ORIENTATION_PORTRAIT) << "Mixed";
 }
 

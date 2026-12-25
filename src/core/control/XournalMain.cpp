@@ -11,7 +11,6 @@
 #include <locale>     // for locale
 #include <memory>     // for unique_ptr, allocator
 #include <optional>   // for optional, nullopt
-#include <sstream>    // for stringstream
 #include <stdexcept>  // for runtime_error
 #include <string>     // for string, basic_string
 #include <vector>     // for vector
@@ -35,6 +34,7 @@
 #include "gui/XournalView.h"                 // for XournalView
 #include "model/Document.h"                  // for Document
 #include "undo/UndoRedoHandler.h"            // for UndoRedoHandler
+#include "util/GtkUtil.h"                    // for keepClosedChoosersUntilReported
 #include "util/PathUtil.h"                   // for getConfigFolder, openFil...
 #include "util/PlaceholderString.h"          // for PlaceholderString
 #include "util/StringUtils.h"                // for markup_escape, char_cast
@@ -119,46 +119,6 @@ auto migrateSettings() -> MigrateResult {
     return {MigrateStatus::NotNeeded, ""};
 }
 
-static void deleteFile(const fs::path& file, GtkWindow* win) {
-    std::error_code error;
-    if (!fs::remove(file, error) && error) {
-        std::stringstream msg;
-        msg << FS(_F("Failed to delete file: {1}") % Util::toDisplayName(file)) << std::endl;
-        msg << error << std::endl << error.message() << std::endl;
-        msg << FS(_F("Please delete the file manually"));
-        XojMsgBox::showErrorToUser(win, msg.str());
-    }
-}
-
-void checkForEmergencySave(Control* control) {
-    auto file = Util::getConfigFile("emergencysave.xopp");
-
-    if (!fs::exists(file)) {
-        return;
-    }
-
-    const std::string msg = _("Xournal++ crashed last time. Would you like to restore the last edited file?");
-    enum { DELETE_FILE = 1, RESTORE_FILE };
-    XojMsgBox::askQuestion(
-            control->getGtkWindow(), _("Recovery file detected"), msg,
-            {{_("Delete file"), DELETE_FILE}, {_("Restore file"), RESTORE_FILE}},
-            [file = std::move(file), ctrl = control, alive = control->getAliveToken()](int response) mutable {
-                if (!alive) {
-                    return;
-                }
-                if (response == DELETE_FILE) {
-                    deleteFile(file, ctrl->getGtkWindow());
-                } else if (response == RESTORE_FILE) {
-                    ctrl->openFileWithoutSavingTheCurrentDocument(file, false, -1, [ctrl, alive, file](bool loaded) {
-                        if (!alive) {
-                            return;
-                        }
-                        ctrl->finishEmergencySaveRestore(file, loaded);
-                    });
-                }
-            });
-}
-
 namespace {
 void throwIfMissingPdfFileName(const LoadHandler& loader) {
     if (!loader.getMissingPdfFilename().empty()) {
@@ -239,7 +199,7 @@ auto saveDoc(fs::path infile, fs::path outfile) -> int {
     const fs::path out = fs::absolute(outfile);
     saver.prepareSave(newDoc.get(), out);
 
-    if (const auto error = saver.saveAndReplace(fs::path(out) += ".tmp", {}); !error.empty()) {
+    if (const auto error = saver.saveAndReplace(Util::siblingFile(out, "", ".tmp"), {}); !error.empty()) {
         std::cerr << FS(_F("Error saving document: {1}") % error) << std::endl;
         std::exit(-3);
     }
@@ -452,6 +412,7 @@ void on_open_files(GApplication* application, gpointer f, gint numFiles, gchar* 
 void on_startup(GApplication* application, XMPtr app_data) {
     XournalMain::initLocalisation();
     ensure_input_model_compatibility();
+    xoj::util::gtk::keepClosedChoosersUntilReported();
     const MigrateResult migrateResult = migrateSettings();
 
     app_data->gladePath = std::make_unique<GladeSearchpath>();
@@ -545,7 +506,7 @@ void on_startup(GApplication* application, XMPtr app_data) {
                 }
                 ctrl->getScheduler()->start();
 
-                checkForEmergencySave(ctrl);
+                ctrl->getWorkRecovery().offerAll();
                 // After the window is up, so that the message is on top of it
                 ctrl->reportUnreadableSettings();
 
