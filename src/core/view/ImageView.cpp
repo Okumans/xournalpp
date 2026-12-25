@@ -32,8 +32,7 @@ void ImageView::draw(const Context& ctx) const {
         img = image->getStaticImage();
     }
     if (!img) {
-        g_warning("Image could not be rendered");
-        return;
+        return;  // the image has logged why
     }
 
     cairo_save(cr);

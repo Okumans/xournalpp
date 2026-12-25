@@ -282,3 +282,26 @@ TEST(Image, concurrentLazyBoundsAndNaturalSizeAreThreadSafe) {
         EXPECT_EQ(sizes[i], (xoj::util::Size<double>{2.0, 2.0}));
     }
 }
+
+TEST(Image, aPictureWhichCannotBeDecodedHasBoundsAndIsDecodedOnlyOnce) {
+    static int warnings = 0;
+    warnings = 0;
+    const auto count = +[](const gchar*, GLogLevelFlags, const gchar*, gpointer) { warnings++; };
+    const guint handler = g_log_set_handler(G_LOG_DOMAIN, G_LOG_LEVEL_WARNING, count, nullptr);
+
+    Image image;
+    image.setImage(std::string("this is not a picture"));
+    image.setTransformation(xoj::util::Matrix::TRANSLATION(30, 40));
+    // Without bounds it could not be selected, and so not be deleted
+    EXPECT_GT(image.getBoundingBox().width, 0);
+    EXPECT_GT(image.getBoundingBox().height, 0);
+    EXPECT_DOUBLE_EQ(image.getBoundingBox().x, 30);
+    EXPECT_FALSE(image.hasNaturalSize());
+    for (int paint = 0; paint < 3; paint++) {
+        EXPECT_FALSE(image.getStaticImage());
+        EXPECT_FALSE(image.getImage());
+    }
+    EXPECT_EQ(warnings, 1);
+
+    g_log_remove_handler(G_LOG_DOMAIN, handler);
+}

@@ -107,6 +107,8 @@ private:
     void calcSize() const override;
     std::optional<std::string> renderBufferLocked(size_t maxSingleFramePixels, size_t maxAnimationBytes,
                                                   gint64 startMonotonicUs = g_get_monotonic_time()) const;
+    /// Decodes with the default limits if that has not been done or has failed before. A failure is logged once.
+    void decodeForDisplayLocked() const;
 
 private:
     mutable std::mutex stateMutex;
@@ -118,6 +120,7 @@ private:
     mutable std::unique_ptr<xoj::media::AnimatedMediaSession> animationSession;
 
     mutable bool hasAttemptedDecode = false;
+    mutable bool decodeFailed = false;  ///< with the default limits
     mutable bool naturalSizeKnown = false;
 
     /// Lazily resolved GdkPixbufFormat cache for legacy callers.
