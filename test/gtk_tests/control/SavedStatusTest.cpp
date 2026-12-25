@@ -32,6 +32,7 @@
 #include "undo/InsertUndoAction.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/PathUtil.h"
+#include "util/Util.h"
 
 #include "WaitFor.h"
 #include "filesystem.h"
@@ -81,6 +82,10 @@ void answer(const char* response) {
     GtkWindow* dialog = findMessage();
     ASSERT_NE(dialog, nullptr);
     adw_message_dialog_response(ADW_MESSAGE_DIALOG(dialog), response);
+    // XojMsgBox hands on the answer in an idle callback, which drawing can hold up for long: this one comes after it
+    const auto handedOn = std::make_shared<bool>(false);
+    Util::execInUiThread([handedOn] { *handedOn = true; });
+    ASSERT_TRUE(waitFor([&] { return *handedOn; }));
     runMainLoop(100);
 }
 

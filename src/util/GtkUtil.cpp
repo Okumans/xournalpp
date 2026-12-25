@@ -4,6 +4,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <cairo.h>
 #include <gtk/gtk.h>
@@ -239,6 +240,35 @@ xoj::util::GObjectSPtr<GdkTexture> cairoSurfaceToGdkTexture(cairo_surface_t* sur
     g_bytes_unref(bytes);
 
     return xoj::util::GObjectSPtr<GdkTexture>(texture, xoj::util::adopt);
+}
+
+static void keepUntilReported(GtkWidget* window, gpointer) {
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    const bool isDialog = GTK_IS_DIALOG(window);
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    if (isDialog) {
+        // The result of a GTask is reported in an idle callback of a higher priority
+        g_idle_add_full(
+                G_PRIORITY_LOW, +[](gpointer) -> gboolean { return G_SOURCE_REMOVE; }, g_object_ref(window),
+                g_object_unref);
+    }
+}
+
+void keepClosedDialogsUntilReported() {
+    static bool done = false;
+    if (std::exchange(done, true)) {
+        return;
+    }
+    g_signal_connect(gtk_window_get_toplevels(), "items-changed",
+                     G_CALLBACK(+[](GListModel* toplevels, guint position, guint, guint added, gpointer) {
+                         for (guint n = position; n < position + added; ++n) {
+                             xoj::util::GObjectSPtr<GtkWidget> window(
+                                     static_cast<GtkWidget*>(g_list_model_get_item(toplevels, n)), xoj::util::adopt);
+                             // Its type is not known yet: the window is being constructed
+                             g_signal_connect(window.get(), "destroy", G_CALLBACK(keepUntilReported), nullptr);
+                         }
+                     }),
+                     nullptr);
 }
 
 };  // namespace xoj::util::gtk

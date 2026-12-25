@@ -57,6 +57,13 @@ void setWidgetFollowActionEnabled(GtkWidget* w, GAction* a);
 std::optional<double> getWidgetDPI(GtkWidget* w);
 
 /**
+ * @brief Call once at startup. GtkColorDialog and GtkFontDialog (and the buttons which open them) destroy their window
+ * again after they have reported that the user closed it, but hold no reference: by then its memory is freed. From this
+ * call on, each closed GtkDialog is kept until such a report has been made.
+ */
+void keepClosedDialogsUntilReported();
+
+/**
  * @brief Convert a Cairo image surface into an immutable GdkTexture backed by copied pixel bytes.
  * Returns an empty GObjectSPtr if `surface` is null or has non-positive dimensions.
  */

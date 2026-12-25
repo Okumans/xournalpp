@@ -31,6 +31,8 @@
 #include "model/ShapeTypes.h"
 #include "model/TextAlignment.h"
 #include "util/Color.h"
+#include "util/GtkUtil.h"
+#include "util/raii/GObjectSPtr.h"
 
 #include "WaitFor.h"
 #include "filesystem.h"
@@ -1002,6 +1004,45 @@ TEST_F(StyleBarTest, WidthTransitionSettlesAndDestroyingMidAnimationIsSafe) {
     pump(220);
 }
 
+// Escape in a colour or font dialog: GTK uses the closed window once more when it reports the result
+TEST_F(StyleBarTest, AClosedDialogIsStillThereWhenGtkReportsIt) {
+    struct Report {
+        bool windowFreed = false;
+        bool windowWasThere = false;
+        bool made = false;
+    };
+    const auto closeAndWait = [](Report& report) {
+        GListModel* toplevels = gtk_window_get_toplevels();
+        // The last window which was opened
+        auto* dialog = GTK_WINDOW(g_list_model_get_item(toplevels, g_list_model_get_n_items(toplevels) - 1));
+        g_object_unref(dialog);
+        g_object_set_data_full(
+                G_OBJECT(dialog), "test-freed", &report,
+                +[](gpointer data) { static_cast<Report*>(data)->windowFreed = true; });
+        ASSERT_TRUE(waitFor([&] { return gtk_widget_get_mapped(GTK_WIDGET(dialog)); }));
+        gtk_window_close(dialog);
+        ASSERT_TRUE(waitFor([&] { return report.made; }));
+        EXPECT_TRUE(report.windowWasThere);
+        EXPECT_TRUE(waitFor([&] { return report.windowFreed; })) << "and is freed after that";
+    };
+    const GAsyncReadyCallback note = [](GObject*, GAsyncResult*, gpointer data) {
+        auto* report = static_cast<Report*>(data);
+        report->windowWasThere = !report->windowFreed;
+        report->made = true;
+    };
+    xoj::util::gtk::keepClosedDialogsUntilReported();
+
+    Report color;
+    xoj::util::GObjectSPtr<GtkColorDialog> colorDialog(gtk_color_dialog_new(), xoj::util::adopt);
+    gtk_color_dialog_choose_rgba(colorDialog.get(), GTK_WINDOW(window), nullptr, nullptr, note, &color);
+    closeAndWait(color);
+
+    Report font;
+    xoj::util::GObjectSPtr<GtkFontDialog> fontDialog(gtk_font_dialog_new(), xoj::util::adopt);
+    gtk_font_dialog_choose_family(fontDialog.get(), GTK_WINDOW(window), nullptr, nullptr, note, &font);
+    closeAndWait(font);
+}
+
 TEST_F(StyleBarTest, FontChooserStartsAtTheCurrentFamily) {
     if (gtk_check_version(4, 18, 0)) {
         GTEST_SKIP() << "GTK's font chooser selects the first family of its list and ignores the one it is given";
@@ -1043,6 +1084,7 @@ TEST_F(StyleBarTest, FontChooserStartsAtTheCurrentFamily) {
             5);
 #pragma GCC diagnostic pop
     EXPECT_EQ(selected, wanted);
-    gtk_window_destroy(dialog);
+    xoj::util::gtk::keepClosedDialogsUntilReported();
+    gtk_window_close(dialog);  // As the user does. Just destroyed, GtkFontDialog would go on using it
     pump(30);
 }
