@@ -31,6 +31,9 @@ def prop(t: T, name: str) -> str | None:
     return m.group(1) if m else None
 
 
+INTERVAL_ROW = (378, 270, 952, 320)     # of the Autosave group, on the page the window opens with
+
+
 def open_prefs(t: T) -> tuple[Frame, bool, Frame]:
     """Open the window through the command palette (Ctrl+K) and wait until it is up."""
     return t.open_window("preferences")
@@ -60,12 +63,17 @@ def prefs_keyboard_edit(t: T) -> None:
 
     # The first setting of the first page has the keyboard focus: Enter flips the Autosave switch
     t.key("Return")
+    # A switch flipped by keyboard is active only when its animation ends, and only then does the interval row below
+    # stop being greyed out. A Tab before that skips the row
+    row = region(img, *INTERVAL_ROW)
+    t.wait_for(lambda: frame_diff(row, region(t.frame(), *INTERVAL_ROW)) > 200, what="the interval row becoming usable")
     after_switch = t.settle(timeout=2)
     t.check(frame_diff(img, after_switch) > 300, "Enter on the focused Autosave row flips the switch")
     # Tab goes to the (now enabled) interval, Up raises it by two minutes
     t.key("Tab")
     t.key("Up")
     t.key("Up")
+    t.wait_for(lambda: frame_diff(after_switch, t.frame()) > 100, what="the interval changing")
     img2 = t.settle(timeout=2)
     t.snap("edited")
     t.check(frame_diff(after_switch, img2) > 100, "the interval changes with the Up key")
@@ -75,6 +83,7 @@ def prefs_keyboard_edit(t: T) -> None:
     t.snap("closed")
     t.check(frame_diff(before, after) < 4000, "Escape closes the window")
     t.check(t.alive(), "application alive after closing")
+    t.wait_for(lambda: prop(t, "autosaveTimeout") == "5", what="settings written")
     t.check(prop(t, "autosaveEnabled") == "true", "autosave switch saved", str(prop(t, "autosaveEnabled")))
     t.check(prop(t, "autosaveTimeout") == "5", "autosave interval saved (3 + 2)", str(prop(t, "autosaveTimeout")))
 
