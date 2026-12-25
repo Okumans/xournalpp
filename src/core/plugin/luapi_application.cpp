@@ -14,11 +14,69 @@
 
 #ifdef ENABLE_PLUGINS
 
+#include <array>    // for array
+#include <string>   // for string
+#include <utility>  // for index_sequence
+
 #include "api/Common.h"  // for pushGuarded
 #include "api/Tables.h"
 #include "control/ToolEnums.h"            // for ToolType, ToolSize, EraserType
 #include "control/tools/EditSelection.h"  // for EditSelection
 #include "model/TextAlignment.h"          // for TextAlignment
+#include "util/i18n.h"                    // for _F, FS
+
+namespace {
+
+/// A function which other versions of Xournal++ have: scripts written for those get told what to do
+struct MissingFunction {
+    const char* name;
+    const char* instead;  ///< nullptr if there is nothing
+    bool answersLater;    ///< what replaces it does not return the answer
+};
+
+constexpr std::array MISSING_FUNCTIONS{
+        MissingFunction{"getFilePath", "app.fileDialogOpen()", true},
+        MissingFunction{"saveAs", "app.fileDialogSave()", true},
+        MissingFunction{"msgbox", "app.openDialog()", true},
+        MissingFunction{"uiAction", "app.activateAction() or app.changeActionState()", false},
+        MissingFunction{"sidebarAction", "app.activateAction()", false},
+        MissingFunction{"layerAction", "app.activateAction()", false},
+        MissingFunction{"getSidebarPageNo", nullptr, false},
+        MissingFunction{"setSidebarPageNo", nullptr, false},
+        MissingFunction{"showFloatingToolbox", nullptr, false},
+};
+
+template <size_t I>
+int applib_missing(lua_State* L) {
+    constexpr const MissingFunction& missing = MISSING_FUNCTIONS[I];
+    luaL_where(L, 1);
+    {  // lua_error() skips destructors
+        std::string message;
+        if (missing.instead == nullptr) {
+            message =
+                    FS(_F("app.{1}() is not available in this version of Xournal++. There is nothing to use instead.") %
+                       missing.name);
+        } else if (missing.answersLater) {
+            message = FS(_F("app.{1}() is not available in this version of Xournal++. Use {2} instead: it gives the "
+                            "answer to a callback function and does not return it.") %
+                         missing.name % missing.instead);
+        } else {
+            message = FS(_F("app.{1}() is not available in this version of Xournal++. Use {2} instead.") %
+                         missing.name % missing.instead);
+        }
+        lua_pushlstring(L, message.data(), message.size());
+    }
+    lua_concat(L, 2);
+    return lua_error(L);
+}
+
+/// Adds them to the table on top of the stack
+template <size_t... I>
+void addMissingFunctions(lua_State* L, std::index_sequence<I...>) {
+    ((pushGuarded(L, applib_missing<I>), lua_setfield(L, -2, MISSING_FUNCTIONS[I].name)), ...);
+}
+
+}  // namespace
 
 /**
  * Open application Library
@@ -34,6 +92,8 @@ int luaopen_app(lua_State* L) {
             lua_setfield(L, -2, entry->name);
         }
     }
+
+    addMissingFunctions(L, std::make_index_sequence<MISSING_FUNCTIONS.size()>{});
 
     lua_newtable(L);  // table of constants
     // ToolType enum
@@ -87,6 +147,13 @@ int luaopen_app(lua_State* L) {
 
     lua_setfield(L, -2, "C");
 
+    return 1;
+}
+
+int luaopen_xoj(lua_State* L) {
+    lua_newtable(L);
+    lua_pushinteger(L, xoj::plugin::API_VERSION);
+    lua_setfield(L, -2, "apiVersion");
     return 1;
 }
 

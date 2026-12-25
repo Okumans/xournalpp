@@ -1078,6 +1078,13 @@ function app.setPlaceholderValue(id, value) end
 --- Changes zoom level to 2.5
 function app.setZoom(zoom) end
 
+xoj = {}
+
+---The newest version of the plugin interface which this Xournal++ has.
+---A plugin says which one it needs with "api=" under [plugin] in its plugin.ini.
+---@type integer
+xoj.apiVersion = 2
+
 ---@alias Action
 ---| "new-file"
 ---| "open"

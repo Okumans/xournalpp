@@ -9,6 +9,7 @@ on:
       - 'src/core/model/TextAlignment.h'
       - 'src/core/enums/generated/Action.NameMap.generated.h'
       - 'src/core/plugin/api/**'
+      - 'src/core/plugin/luapi_application.h'
       - 'plugins/luapi_application.def.lua'
       - 'scripts/lua_def_file.py'
       - '.github/workflows/gen-lua-def-run.yml'

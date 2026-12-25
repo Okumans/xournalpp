@@ -9,6 +9,7 @@
 #include "gui/Builder.h"
 #include "plugin/Plugin.h"
 #include "util/i18n.h"
+#include "util/raii/CStringWrapper.h"  // for OwnedCString
 
 #include "filesystem.h"  // for path
 
@@ -37,6 +38,10 @@ PluginDialogEntry::PluginDialogEntry(Plugin* plugin, GladeSearchpath* gladeSearc
     // The one line under the name is the description with line breaks flattened; the full text is in the details
     std::string description = plugin->getDescription();
     std::replace(description.begin(), description.end(), '\n', ' ');
+    // Why it cannot be loaded matters more than what it would do. The row reads its texts as markup
+    if (const std::string& problem = plugin->getLoadProblem(); !problem.empty()) {
+        description = xoj::util::OwnedCString::assumeOwnership(g_markup_escape_text(problem.c_str(), -1)).get();
+    }
     adw_expander_row_set_subtitle(row, description.c_str());
 
     setRowValue(builder, "rowDescription", plugin->getDescription());

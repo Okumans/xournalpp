@@ -143,6 +143,13 @@ def fmt_luaLS_def(file, function_name, comments = [], params = []):
         print("\n".join(comments), file=file)
     print(f"function app.{function_name}({', '.join(params)}) end\n", file=file)
 
+def api_version(file_name):
+    with open(file_name, 'r') as f:
+        match = re.search(r'constexpr int API_VERSION = (\d+);', f.read())
+    if not match:
+        raise Exception(f"API_VERSION not found in {file_name}")
+    return match.group(1)
+
 def insertActions(file_name):
     start_pattern = re.compile(r'constexpr\s+const\s+char\*\s+ACTION_NAMES\[\]\s*=\s*{')
 
@@ -235,6 +242,13 @@ if __name__ == "__main__":
                     raise Exception(f"No doc comment for app.{name} in {file_name}")
         for name in sorted(definitions.keys()):
             fmt_luaLS_def(f_out, name, *definitions[name])
+
+        # The module "xoj"
+        print("xoj = {}\n", file=f_out)
+        print("---The newest version of the plugin interface which this Xournal++ has.", file=f_out)
+        print("---A plugin says which one it needs with \"api=\" under [plugin] in its plugin.ini.", file=f_out)
+        print("---@type integer", file=f_out)
+        print(f"xoj.apiVersion = {api_version('src/core/plugin/luapi_application.h')}\n", file=f_out)
 
         # Add alias for actions
         print("---@alias Action", file=f_out)
