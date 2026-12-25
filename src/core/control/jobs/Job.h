@@ -12,6 +12,7 @@
 #pragma once
 
 #include <atomic>
+#include <mutex>
 
 enum JobType { JOB_TYPE_BLOCKING, JOB_TYPE_PREVIEW, JOB_TYPE_RENDER, JOB_TYPE_AUTOSAVE };
 
@@ -93,6 +94,8 @@ private:
     static bool callAfterCallback(Job* job);
 
 private:
+    /// The UI thread may run the callback before g_idle_add() has returned its id to the worker: covers afterRunId
+    std::mutex afterRunMutex;
     unsigned int afterRunId = 0;
 
     std::atomic<unsigned int> refCount;
