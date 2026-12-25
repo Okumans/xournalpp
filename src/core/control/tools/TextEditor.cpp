@@ -1673,19 +1673,11 @@ void TextEditor::moveCursor(GtkMovementStep step, int count, bool extendSelectio
 void TextEditor::findPos(GtkTextIter* iter, double xPos, double yPos) const {
     int index = 0;
     int trailing = 0;
-    const bool insideLayout = pango_layout_xy_to_index(this->getUpToDateLayout(), round_cast<int>(xPos * PANGO_SCALE),
-                                                       round_cast<int>(yPos * PANGO_SCALE), &index, &trailing);
-    if (!insideLayout) {
-        // Pango reports a miss when the mouse is just beyond the final glyph.
-        // Do not reuse its unspecified index/trailing outputs: selecting by
-        // dragging past the last glyph must produce the buffer end iterator.
-        if (xPos <= 0) {
-            gtk_text_buffer_get_start_iter(this->buffer.get(), iter);
-        } else {
-            gtk_text_buffer_get_end_iter(this->buffer.get(), iter);
-        }
-        return;
-    }
+    PangoLayout* pl = this->getUpToDateLayout();
+    // The return value only tells whether the point is on a glyph. Beside, above or below the text, index and trailing
+    // are the closest position: the end of that line.
+    pango_layout_xy_to_index(pl, round_cast<int>(xPos * PANGO_SCALE), round_cast<int>(yPos * PANGO_SCALE), &index,
+                             &trailing);
     /*
      * trailing is non-zero iff the abscissa is past the middle of the grapheme.
      * In this case, it contains the length of the grapheme in utf8 char count.
@@ -1693,6 +1685,18 @@ void TextEditor::findPos(GtkTextIter* iter, double xPos, double yPos) const {
      */
     *iter = getIteratorAtByteOffset(this->buffer.get(), index);
     gtk_text_iter_forward_chars(iter, trailing);
+
+    // Behind the space a line wraps at is the start of the next line: stay on the line which was clicked
+    GtkTextIter before = *iter;
+    if (trailing > 0 && gtk_text_iter_backward_char(&before) && g_unichar_isspace(gtk_text_iter_get_char(&before))) {
+        int clickedLine = 0;
+        int cursorLine = 0;
+        pango_layout_index_to_line_x(pl, index, false, &clickedLine, nullptr);
+        pango_layout_index_to_line_x(pl, getByteOffsetOfIterator(*iter), false, &cursorLine, nullptr);
+        if (cursorLine != clickedLine) {
+            *iter = before;
+        }
+    }
 }
 
 void TextEditor::updateTextElementContent() {

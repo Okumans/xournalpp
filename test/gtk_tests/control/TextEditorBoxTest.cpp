@@ -172,3 +172,61 @@ TEST_F(TextEditorBoxTest, ACopyOfATextWhichIsBeingEditedIsNotEdited) {
     ASSERT_NE(copied, nullptr);
     EXPECT_FALSE(copied->isInEditing());
 }
+
+TEST_F(TextEditorBoxTest, ClicksBesideAndOutsideTheLines) {
+    open(100, 100);
+    type("ab\nsecond much longer line\nlast");
+    const int end = gtk_text_buffer_get_char_count(TextEditorTestPeer::buffer(te.get()));
+    const int secondStart = 3;
+    const int secondEnd = 26;
+    const int lastStart = 27;
+
+    EXPECT_EQ(click(rightOf(0), middle(0)), 2);
+    EXPECT_EQ(click(rightOf(1), middle(1)), secondEnd);
+    EXPECT_EQ(click(leftOf(1), middle(1)), secondStart);
+    EXPECT_EQ(click(leftOf(2), middle(2)), lastStart);
+    // Above the first and below the last line the column still counts
+    EXPECT_EQ(click(rightOf(0), -30), 2);
+    EXPECT_EQ(click(leftOf(0), -30), 0);
+    EXPECT_EQ(click(rightOf(2), lineBox(2).y + lineBox(2).height + 30), end);
+    EXPECT_EQ(click(leftOf(2), lineBox(2).y + lineBox(2).height + 30), lastStart);
+
+    // Dragging past the end of a shorter line selects up to there, not the rest of the text
+    const auto from = te->getTextElement()->getTransformation() * xoj::util::Point<double>(leftOf(0), middle(0));
+    const auto to = te->getTextElement()->getTransformation() * xoj::util::Point<double>(rightOf(1), middle(1));
+    te->mousePressed(from.x, from.y);
+    te->mouseMoved(to.x, to.y);
+    te->mouseReleased();
+    GtkTextIter a, b;
+    ASSERT_TRUE(gtk_text_buffer_get_selection_bounds(TextEditorTestPeer::buffer(te.get()), &a, &b));
+    EXPECT_EQ(gtk_text_iter_get_offset(&a), 0);
+    EXPECT_EQ(gtk_text_iter_get_offset(&b), secondEnd);
+}
+
+TEST_F(TextEditorBoxTest, ClicksBesideRightToLeftLines) {
+    open(100, 100);
+    type("\u05e9\u05dc\u05d5\u05dd\n\u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd \u05d0\u05e8\u05d5\u05da "
+         "\u05de\u05d0\u05d5\u05d3");
+    ASSERT_GT(lineBox(1).width, lineBox(0).width);
+    // Right of the line is its beginning, left of it its end
+    EXPECT_EQ(click(rightOf(0), middle(0)), 0);
+    EXPECT_EQ(click(leftOf(0), middle(0)), 4);
+    EXPECT_EQ(click(rightOf(1), middle(1)), 5);
+    EXPECT_EQ(click(leftOf(1), middle(1)), gtk_text_buffer_get_char_count(TextEditorTestPeer::buffer(te.get())));
+}
+
+TEST_F(TextEditorBoxTest, ClicksBesideAWrappedLineStayOnIt) {
+    open(100, 100);
+    type("aaaa bbbb");
+    te->getTextElement()->setWrap(te->getTextElement()->getNaturalSize().width);
+    type(" cccc dddd");
+    close();
+    openText();
+    ASSERT_EQ(pango_layout_get_line_count(te->getUpToDateLayout()), 2);
+
+    // "aaaa bbbb " and "cccc dddd": behind the last word, before the space the line wraps at
+    EXPECT_EQ(click(rightOf(0), middle(0)), 9);
+    EXPECT_EQ(click(leftOf(0), middle(0)), 0);
+    EXPECT_EQ(click(leftOf(1), middle(1)), 10);
+    EXPECT_EQ(click(rightOf(1), middle(1)), 19);
+}
