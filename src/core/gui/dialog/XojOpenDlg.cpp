@@ -6,6 +6,7 @@
 #include <gio/gio.h>
 
 #include "control/settings/Settings.h"  // for Settings
+#include "util/GtkUtil.h"               // for keepClosedChoosersUntilReported
 #include "util/PathUtil.h"              // for fromGFile, toGFile
 #include "util/XojMsgBox.h"             // for XojMsgBox
 #include "util/i18n.h"                  // for _
@@ -147,6 +148,7 @@ void onSelectFolderFinish(GObject* source, GAsyncResult* result, gpointer userDa
 }
 
 xoj::util::GObjectSPtr<GtkFileDialog> makeFileDialog(const char* title, const char* acceptLabel) {
+    xoj::util::gtk::keepClosedChoosersUntilReported();
     xoj::util::GObjectSPtr<GtkFileDialog> dialog(gtk_file_dialog_new(), xoj::util::adopt);
     gtk_file_dialog_set_title(dialog.get(), title);
     gtk_file_dialog_set_modal(dialog.get(), true);

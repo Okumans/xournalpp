@@ -57,10 +57,14 @@ void setWidgetFollowActionEnabled(GtkWidget* w, GAction* a);
 std::optional<double> getWidgetDPI(GtkWidget* w);
 
 /**
- * @brief Call once at startup. GtkColorDialog and GtkFontDialog (and the buttons which open them) destroy their window
- * again after they have reported that the user closed it, but hold no reference: by then its memory is freed. From this
- * call on, a closed colour or font chooser is kept until that report has been made. Not other dialogs: the one for
- * printing must not outlive its closing.
+ * @brief To be called before the first of these dialogs opens; later calls do nothing. GtkColorDialog and GtkFontDialog
+ * (and the buttons which open them) destroy their window again after they have reported that the user closed it, but
+ * hold no reference: by then its memory is freed. From this call on, a closed colour or font chooser is kept until that
+ * report has been made. Not other dialogs: the one for printing must not outlive its closing.
+ *
+ * The file chooser of GTK looks up the names of the folders in its path bar one after the other. Closed in the middle
+ * of that, it removes the buttons made so far from the path bar when the lookup ends, which is after the path bar was
+ * freed. The path bar of a closed file chooser is therefore kept for a while.
  */
 void keepClosedChoosersUntilReported();
 
