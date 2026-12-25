@@ -344,7 +344,6 @@ TEST_F(OpenTextGtk, anOutputGetsTheTextAndTheEditorStaysOpen) {
     const auto* handed =
             dynamic_cast<const Text*>(first.document()->getPage(0)->getSelectedLayer()->getElementsView()[3]);
     ASSERT_NE(handed, nullptr);
-    EXPECT_FALSE(handed->isInEditing()) << "it would come out blank";
     ASSERT_EQ(editor(), before);
     EXPECT_TRUE(history().canUndo());
 
@@ -369,9 +368,6 @@ TEST_F(OpenTextGtk, anOutputGetsTheTextAndTheEditorStaysOpen) {
     history().redo();
     history().redo();
     EXPECT_EQ(textsNow(), (Texts{"below", "middle", "above", "newer"}));
-    for (const Element* e: page->getSelectedLayer()->getElementsView()) {
-        EXPECT_FALSE(dynamic_cast<const Text&>(*e).isInEditing()) << "it would not be drawn";
-    }
 }
 
 TEST_F(OpenTextGtk, anOutputOfAChangedOrEmptiedText) {
@@ -402,10 +398,9 @@ TEST_F(OpenTextGtk, anOutputOfALabel) {
     EXPECT_EQ(textsOf(*control->handToOutput().document()), (Texts{"below", "middle", "above", "[older]"}));
     ASSERT_NE(editor(), nullptr);
     EXPECT_EQ(editor()->getLabelShape(), shape);
-    EXPECT_TRUE(shape->isLabelInEditing());
+    EXPECT_EQ(editor()->getHiddenElement(), shape);
     const auto state = history().captureState();
     close();
-    EXPECT_FALSE(shape->isLabelInEditing());
     EXPECT_EQ(history().captureState(), state) << "nothing was typed since";
     history().undo();
     EXPECT_EQ(textsNow(), (Texts{"below", "middle", "above", "[old]"}));

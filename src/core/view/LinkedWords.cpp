@@ -167,7 +167,7 @@ std::vector<UnderlineLook::Line> linesOfWords(const xoj::util::Matrix& matrix, P
 }
 
 std::vector<LinkedWords> linkedWordsOf(const Text& text) {
-    if (!text.hasLinkedWords() || text.isInEditing()) {
+    if (!text.hasLinkedWords()) {
         return {};
     }
     return linkedWordsOf(text.getTransformation(), text.createFilledPangoLayout().get());

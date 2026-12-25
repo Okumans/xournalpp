@@ -113,7 +113,8 @@ private:
 /// For drawing a page with its links marked, which is done on the canvas only: not in print, export or thumbnails
 struct LinkMarks {
     /// The looks of an element with links: its own, and that of its linked words. Possibly none.
-    std::vector<std::unique_ptr<LinkLook>> (*looksOf)(const Element& e);
+    /// @param withText false: the text the element carries is not drawn, so nor are its linked words
+    std::vector<std::unique_ptr<LinkLook>> (*looksOf)(const Element& e, bool withText);
     Color color;
     double zoom;
 };

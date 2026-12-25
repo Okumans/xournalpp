@@ -424,6 +424,21 @@ TextEditor::~TextEditor() {
     this->control->undoRedoChanged();
 }
 
+auto TextEditor::getHiddenElement() const -> const Element* {
+    return this->labelShape ? static_cast<const Element*>(this->labelShape) : this->originalTextElement;
+}
+
+auto TextEditor::getHiddenElements() const -> xoj::view::HiddenElementsPtr {
+    const Element* hidden = this->getHiddenElement();
+    if (!hidden) {
+        return nullptr;
+    }
+    using Set = xoj::view::HiddenElements::Set;
+    // Of a shape, only the label is the editor's
+    return std::make_shared<const xoj::view::HiddenElements>(this->labelShape ? Set{} : Set{hidden},
+                                                             this->labelShape ? Set{hidden} : Set{});
+}
+
 auto TextEditor::getViewPool() const -> const std::shared_ptr<xoj::util::DispatchPool<xoj::view::TextEditionView>>& {
     return viewPool;
 }
@@ -2483,16 +2498,10 @@ void TextEditor::finalizeEdition() {
 
     // What was opened, or written back before, and has not changed since: no undo step, and what can be redone stays
     if (Element* unchanged = this->labelShape ? static_cast<Element*>(this->labelShape) : this->originalTextElement) {
-        {
-            std::unique_lock lock(*this->control->getDocument());
-            if (this->labelShape) {
-                if (!this->page->findShape(this->labelShape, this->labelShapeId).layer) {
-                    return;  // The shape left the page while its label was edited
-                }
-                this->labelShape->setLabelInEditing(false);
-            } else {
-                this->originalTextElement->setInEditing(false);
-                this->originalTextElement = nullptr;
+        if (this->labelShape) {
+            std::shared_lock lock(*this->control->getDocument());
+            if (!this->page->findShape(this->labelShape, this->labelShapeId).layer) {
+                return;  // The shape left the page while its label was edited
             }
         }
         this->page->fireElementChanged(unchanged);
@@ -2597,7 +2606,6 @@ void TextEditor::writeBackText(bool keepOpen) {
         if (this->bufferEmpty()) {
             auto [removed, index] = target->removeElement(before);
             if (removed) [[likely]] {         // A warning has already been issued otherwise
-                before->setInEditing(false);  // undoing the deletion brings it back
                 auto deletion = std::make_unique<DeleteUndoAction>(this->page, true);
                 deletion->addElement(target, std::move(removed), index);
                 undoAction = std::move(deletion);
@@ -2606,7 +2614,6 @@ void TextEditor::writeBackText(bool keepOpen) {
             std::unique_ptr<Text> after = keepOpen ? this->textElement->cloneText() : std::move(this->textElement);
             written = after.get();
             if (keepOpen) {
-                written->setInEditing(true);
                 this->originalTextElement = written;
                 this->openedAs = serialized(*this->textElement);
             }
@@ -2618,7 +2625,6 @@ void TextEditor::writeBackText(bool keepOpen) {
                 target->addElement(std::move(after));
             }
             if (replaced) {
-                before->setInEditing(false);
                 undoAction = std::make_unique<TextBoxUndoAction>(this->page, target, written, std::move(replaced));
             } else {
                 undoAction = std::make_unique<InsertUndoAction>(this->page, target, written);
@@ -2676,7 +2682,6 @@ void TextEditor::initializeEditionAt(double x, double y) {
     } else {
         this->originalTextElement = text;
         this->textElement = text->cloneText();
-        text->setInEditing(true);
         lock.unlock();
 
         auto* db = this->control->getActionDatabase();
@@ -2686,8 +2691,6 @@ void TextEditor::initializeEditionAt(double x, double y) {
         Color c = this->textElement->getColor();
         c.alpha = 0xff;
         db->setActionState(Action::TOOL_COLOR, c);
-
-        this->page->fireElementChanged(text);
     }
     this->currentWrapWidth = this->textElement->getWrap();
     this->layout = this->textElement->createPangoLayout();
@@ -2718,7 +2721,6 @@ void TextEditor::initializeEditionAt(double x, double y) {
 void TextEditor::initializeLabelEdition() {
     xoj_assert(this->labelShape);
     {
-        // Exclusive: setLabelInEditing() below writes to the shape, which the render threads read under a shared lock
         std::unique_lock lock(*this->control->getDocument());
         this->labelShapeId = this->labelShape->getId();
         this->layer = this->page->findShape(this->labelShape, this->labelShapeId).layer;
@@ -2742,9 +2744,7 @@ void TextEditor::initializeLabelEdition() {
         }
         this->currentWrapWidth = this->labelShape->getLabelBox().wrapWidth;
         this->textElement->setWrap(this->currentWrapWidth);
-        this->labelShape->setLabelInEditing(true);
     }
-    this->page->fireElementChanged(this->labelShape);
 
     auto* db = this->control->getActionDatabase();
     db->setActionState(Action::FONT, this->textElement->getFont().asString().c_str());

@@ -451,14 +451,6 @@ TEST(Shape, LabelKeepsStyleRunsThroughCloneAndSerialize) {
     EXPECT_EQ(roundTrip(*s)->getLabel()->getStyleRuns().size(), 1u);
 }
 
-TEST(Shape, LabelEditingFlag) {
-    auto s = rect();
-    EXPECT_FALSE(s->isLabelInEditing());
-    s->setLabelInEditing(true);
-    EXPECT_TRUE(s->isLabelInEditing());
-    EXPECT_FALSE(Shape(*s).isLabelInEditing());
-}
-
 namespace {
 /// Serializes the shape and overwrites the first occurrence of the double `from` with `to`
 std::string bytesWithDoubleReplaced(const Shape& s, double from, double to) {

@@ -200,14 +200,11 @@ void Shape::setLabel(std::unique_ptr<Text> newLabel) {
         label.reset();
     } else {
         label = std::move(newLabel);
-        label->setInEditing(false);
         growToFitLabel();
     }
     invalidate();
 }
 
-void Shape::setLabelInEditing(bool editing) { labelInEditing = editing; }
-bool Shape::isLabelInEditing() const { return labelInEditing; }
 
 auto Shape::getLabelBox() const -> xoj::shape::LabelBox {
     if (isClosed()) {
@@ -515,7 +512,6 @@ void Shape::readSerialized(ObjectInputStream& in) {
             font.getSize() > xoj::shape::MAX_LABEL_FONT_SIZE) {
             text->setFont(fallback);
         }
-        text->setInEditing(false);
         if (!text->getText().empty()) {
             label = std::move(text);
         }

@@ -90,10 +90,6 @@ public:
     /// nullptr or an empty text removes the label. Lays the label out, and a closed shape whose label does not fit
     /// grows taller about its centre. The box never shrinks by itself, and the font is never scaled.
     void setLabel(std::unique_ptr<Text> label);
-    /// While true ShapeView does not paint the label text (an editor paints it); the line of a linear shape stays
-    /// cut around the label
-    void setLabelInEditing(bool editing);
-    bool isLabelInEditing() const;
     /// Where the label goes for the current geometry: the inner box of a closed shape, the midpoint of a linear
     /// one. Meaningful with or without a label.
     auto getLabelBox() const -> xoj::shape::LabelBox;
@@ -139,7 +135,6 @@ private:
     std::array<ShapeBinding, 2> bindings{};
     ShapeStyle style{};
     std::unique_ptr<Text> label;
-    bool labelInEditing = false;
 
     mutable std::mutex outlineMutex;
     mutable OutlinePtr outline;

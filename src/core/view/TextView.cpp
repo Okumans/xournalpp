@@ -29,11 +29,6 @@ auto TextView::initPango(cairo_t* cr, const Text* t) -> xoj::util::GObjectSPtr<P
 }
 
 void TextView::draw(const Context& ctx) const {
-    if (text->isInEditing()) {
-        // The drawing is handled by gui/TextEditor
-        return;
-    }
-
     xoj::util::CairoSaveGuard saveGuard(ctx.cr);
 
     // make elements without audio translucent when highlighting elements with audio

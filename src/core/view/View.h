@@ -38,6 +38,7 @@ struct MediaRenderOverride {
 };
 
 struct LinkMarks;
+class HiddenElements;
 
 class Context {
 public:
@@ -49,6 +50,7 @@ public:
     int dpiScale = 1;
     const std::vector<MediaRenderOverride>* mediaOverrides = nullptr;
     const LinkMarks* linkMarks = nullptr;  ///< null: links look like anything else
+    const HiddenElements* hidden = nullptr;  ///< null: nothing is left out
 
     static Context createDefault(cairo_t* cr, int dpiScale = 1) {
         return {cr, NORMAL_NON_AUDIO, HIDE_CURRENT_EDITING, NORMAL_COLOR, CAIRO_OPERATOR_MULTIPLY, dpiScale, nullptr};

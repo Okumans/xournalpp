@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <atomic>  // for atomic
 #include <cstddef>  // for size_t
 #include <cstdint>
 #include <functional>
@@ -166,9 +165,6 @@ public:
     /** Build the Pango attributes representing the inline style runs. */
     xoj::util::PangoAttrListSPtr createPangoAttrList() const;
 
-    void setInEditing(bool inEditing);
-    bool isInEditing() const;
-
     xoj::util::GObjectSPtr<PangoLayout> createPangoLayout() const;
     /// With the text and its styles
     xoj::util::GObjectSPtr<PangoLayout> createFilledPangoLayout() const;
@@ -252,7 +248,4 @@ private:
     double wrapWidth = NO_WRAP;  ///< NO_WRAP for no wrap
     TextAlignment align = TextAlignment::LEFT;
     bool justify = false;  ///< Stretch whitespaces to make all complete lines have the same width
-
-    /// Set by the editor while a render job may be reading it
-    std::atomic<bool> inEditing = false;
 };

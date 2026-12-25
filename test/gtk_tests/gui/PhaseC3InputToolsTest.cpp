@@ -269,7 +269,8 @@ TEST_F(PhaseC3InputToolsTest, TextEditorOriginatingLayerFinalizeAndSelectToolAft
     pv0->onButtonPressEvent(pos);
     pv0->onButtonReleaseEvent(pos);
     ASSERT_NE(pv0->getTextEditor(), nullptr);
-    EXPECT_TRUE(existingPtr->isInEditing());
+    ASSERT_NE(pv0->hiddenElements(), nullptr);
+    EXPECT_TRUE(pv0->hiddenElements()->hides(existingPtr));
 
     // Switch active layer to layer2 while editing, then finalize text editing.
     control->getLayerController()->switchToLay(2, false, false);
@@ -277,12 +278,12 @@ TEST_F(PhaseC3InputToolsTest, TextEditorOriginatingLayerFinalizeAndSelectToolAft
     pv0->endText();
     EXPECT_EQ(pv0->getTextEditor(), nullptr);
 
-    // Originating layer1 must be updated (no invisible inEditing ghost left behind) and layer2 untouched.
+    // Originating layer1 must be updated (nothing left hidden) and layer2 untouched.
     EXPECT_TRUE(layer2->getElements().empty());
     ASSERT_EQ(layer1->getElements().size(), 1u);
     auto* finalizedText = dynamic_cast<Text*>(layer1->getElements()[0].get());
     ASSERT_NE(finalizedText, nullptr);
-    EXPECT_FALSE(finalizedText->isInEditing());
+    EXPECT_EQ(pv0->hiddenElements(), nullptr);
 
     // Open TextEditor on page0, then insert a new page at index 0 so page0 is no longer currentPageNo (0).
     control->getLayerController()->switchToLay(1, false, false);
