@@ -44,7 +44,7 @@ public:
     void mergeLayers(PageRef page, Layer* bottomLayer, Layer* topLayer);
     /// Move the given elements from `layer` to `freeLayer` and add `freeLayer` to the page at the given position
     void moveElementsFromLayerToFreeLayer(PageRef page, Layer* layer, const std::vector<const Element*>& elts,
-                                          Layer* freeLayer, Layer::Index newLayerId);
+                                          Layer* freeLayer, Layer::Index newLayerPos);
 
     // Listener handling
 public:

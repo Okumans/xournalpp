@@ -580,6 +580,25 @@ TEST_F(UndoExactGtkTest, cancellingAnEraseKeepsTheStackingOrder) {
     }
 }
 
+// R7-3
+TEST_F(UndoExactGtkTest, undoOfMergeLayerDownPutsALayerInTheMiddleBack) {
+    addStroke(100);
+    layers().addNewLayer(false);
+    addStroke(120);
+    addStroke(130);
+    layers().addNewLayer(false);
+    addStroke(140);
+    layers().addNewLayer(false);
+    addStroke(160);
+    for (Layer::Index id: {2U, 3U, 4U}) {
+        SCOPED_TRACE(id);
+        layers().switchToLay(id);
+        expectExactUndoRedo([&] { layers().mergeCurrentLayerDown(); });
+        undo();
+        EXPECT_EQ(page->getSelectedLayerId(), id);
+    }
+}
+
 // CHROME-2
 TEST_F(UndoExactGtkTest, paperColorCanBeUndone) {
     control->getUndoRedoHandler()->clearContents();

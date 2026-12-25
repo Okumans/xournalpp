@@ -99,7 +99,7 @@ void LayerController::mergeLayers(PageRef page, Layer* bottomLayer, Layer* topLa
 
 void LayerController::moveElementsFromLayerToFreeLayer(PageRef page, Layer* layer,
                                                        const std::vector<const Element*>& elts, Layer* freeLayer,
-                                                       Layer::Index newLayerId) {
+                                                       Layer::Index newLayerPos) {
     control->getDocument()->lock();
 
     for (const Element* elem: elts) {
@@ -107,7 +107,7 @@ void LayerController::moveElementsFromLayerToFreeLayer(PageRef page, Layer* laye
     }
 
     // add the upper layer back at its old pos
-    page->insertLayer(freeLayer, newLayerId);
+    page->insertLayer(freeLayer, newLayerPos);
     auto id = control->getDocument()->indexOf(page);
     control->getDocument()->unlock();
 
