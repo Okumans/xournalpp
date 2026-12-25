@@ -34,6 +34,7 @@ public:
 public:
     double getWidth() const override;
     double getHeight() const override;
+    int getRotation() const override;
 
     void render(cairo_t* cr) const override;
     void renderForPrinting(cairo_t* cr) const override;
