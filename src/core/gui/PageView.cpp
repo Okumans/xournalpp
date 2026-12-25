@@ -1591,7 +1591,8 @@ void XojPageView::drawAndDeleteToolView(xoj::view::ToolView* v, const Range& rg)
     this->deleteOverlayView(v, rg);
 }
 
-void XojPageView::deleteOverlayView(xoj::view::OverlayView* v, const Range& rg) {
+void XojPageView::deleteOverlayView(xoj::view::OverlayView* v, const Range& damaged) {
+    const Range rg = damaged;  // A view may pass a member of its own, which deleteView() destroys with the view
     this->deleteView(v);
     if (!rg.empty()) {
         xoj_assert(rg.isValid());
