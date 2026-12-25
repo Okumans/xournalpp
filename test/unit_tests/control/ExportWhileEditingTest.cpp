@@ -19,6 +19,7 @@
 #include <cairo-pdf.h>
 #include <gtest/gtest.h>
 
+#include "control/OutputSource.h"
 #include "control/exportformat/PngExportFormat.h"
 #include "control/jobs/ImageExport.h"
 #include "control/jobs/ProgressListener.h"
@@ -125,7 +126,7 @@ protected:
             EXPECT_FALSE(writerCanLock()) << "PDF page " << drawn << " is drawn without the document lock";
             EXPECT_EQ(visibility(page), before) << "the export changed the layers of the document";
         });
-        auto pdf = XojPdfExportFactory::createExport(&doc, nullptr);
+        auto pdf = XojPdfExportFactory::createExport(OutputSource::headless(doc), nullptr);
         pdf->setLayerRange(layerRange);
         EXPECT_TRUE(pdf->createPdf(dir / "out.pdf", {{0, 0}}, progressive)) << pdf->getLastError();
         EXPECT_EQ(drawn, expectedPdfPages);
@@ -144,7 +145,7 @@ TEST_F(ExportWhileEditingTest, ProgressiveLayersAreDrawnWithoutTouchingTheDocume
     checkPdfExport(true, nullptr, 3);
 }
 
-TEST_F(ExportWhileEditingTest, ProgressiveLayersWithALayerRange) { checkPdfExport(true, "1-2", 3); }
+TEST_F(ExportWhileEditingTest, ProgressiveLayersWithALayerRange) { checkPdfExport(true, "1-2", 2); }
 
 #ifdef ENABLE_QPDF
 /// With a PDF background the export goes through QPdfExport, which also reads the pages to know what to draw
@@ -158,7 +159,7 @@ TEST_F(ExportWhileEditingTest, ExportOverAPdfBackgroundWaitsForAWriter) {
     ASSERT_TRUE(doc.readPdf(background, /*initPages=*/true, false));
     doc.getPage(0)->getSelectedLayer()->addElement(makeStroke(100));
 
-    auto pdf = XojPdfExportFactory::createExport(&doc, nullptr);
+    auto pdf = XojPdfExportFactory::createExport(OutputSource::headless(doc), nullptr);
     std::future<bool> result;
     {
         std::lock_guard writer(doc);
@@ -186,7 +187,7 @@ TEST_F(ExportWhileEditingTest, ImageExportSurvivesPagesThatDisappear) {
     }
     xoj::exporting::PngExportFormat format;
     const PageRangeVector range = {{0, 2}};  // ImageExport keeps a reference
-    ImageExport image(&doc, dir / "img.png", format, EXPORT_BACKGROUND_ALL, range);
+    ImageExport image(OutputSource::headless(doc), dir / "img.png", format, EXPORT_BACKGROUND_ALL, range);
     Listener listener;
     listener.afterAPage = [this] {
         std::lock_guard lock(doc);
@@ -204,7 +205,7 @@ TEST_F(ExportWhileEditingTest, ImageExportIgnoresPagesBeyondTheDocument) {
     addPage(makePage());
     xoj::exporting::PngExportFormat format;
     const PageRangeVector range = {{0, 9}};
-    ImageExport image(&doc, dir / "img.png", format, EXPORT_BACKGROUND_ALL, range);
+    ImageExport image(OutputSource::headless(doc), dir / "img.png", format, EXPORT_BACKGROUND_ALL, range);
     DummyProgressListener listener;
     image.exportGraphics(&listener);
     EXPECT_EQ(image.getLastErrorMsg(), "");

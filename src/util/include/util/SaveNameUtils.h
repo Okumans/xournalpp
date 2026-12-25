@@ -28,6 +28,8 @@ constexpr auto WILDCARD_TIME = u8"time";  ///< current time - Deprecated: prefer
 
 class SaveNameUtils {
 public:
+    /// Replaces the wildcards. What is left is a format for std::put_time, in which the inserted names stand for
+    /// themselves.
     static std::u8string parseFilenameFromWildcardString(std::u8string_view wildcardString, const fs::path& PdfPath,
                                                          const fs::path& FilePath);
 

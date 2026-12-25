@@ -81,6 +81,12 @@ protected:
     virtual void afterRun();
 
     /**
+     * Asked in the UI thread before afterRun(): false if what it works on is gone meanwhile (a job holding an
+     * AliveToken of its owner). The main loop may run the callback after the owner was destroyed.
+     */
+    virtual bool isAfterRunWanted() const;
+
+    /**
      * Called when the job is to be removed from the
      * scheduler.
      */

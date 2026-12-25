@@ -24,6 +24,7 @@
 
 #include "control/CrashHandler.h"
 #include "control/ExportHelper.h"
+#include "control/OutputSource.h"
 #include "control/xojfile/LegacyXoppExportHandler.h"
 #include "control/xojfile/XojExportHandler.h"
 #include "model/BackgroundImage.h"
@@ -123,8 +124,8 @@ TEST_F(SaveTargets, noNumberedImageNameOverwritesTheBackgroundPdf) {
         // The second page of the export goes where the PDF is
         const fs::path second = dir.path / (std::string("out-2") + extension);
         fs::create_symlink(pdf, second);
-        EXPECT_THROW(ExportHelper::exportImg(&doc, dir.path / (std::string("out") + extension), nullptr, nullptr, 0, 0,
-                                             0, EXPORT_BACKGROUND_ALL),
+        EXPECT_THROW(ExportHelper::exportImg(OutputSource::headless(doc), dir.path / (std::string("out") + extension),
+                                             nullptr, nullptr, 0, 0, 0, EXPORT_BACKGROUND_ALL),
                      std::exception);
         EXPECT_EQ(bytesOf(pdf), before);
         EXPECT_FALSE(fs::exists(dir.path / (std::string("out-1") + extension))) << "nothing may be written";

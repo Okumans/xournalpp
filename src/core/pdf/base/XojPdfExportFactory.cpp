@@ -1,5 +1,6 @@
 #include "XojPdfExportFactory.h"
 
+#include "control/OutputSource.h"
 #include "model/Document.h"
 
 #include "QPdfExport.h"
@@ -11,8 +12,9 @@ XojPdfExportFactory::XojPdfExportFactory() = default;
 
 XojPdfExportFactory::~XojPdfExportFactory() = default;
 
-auto XojPdfExportFactory::createExport(const Document* doc, ProgressListener* listener, PdfExportBackend backend)
+auto XojPdfExportFactory::createExport(const OutputSource& source, ProgressListener* listener, PdfExportBackend backend)
         -> std::unique_ptr<XojPdfExport> {
+    const Document* doc = source.document();
     if (doc->hasPdf()) {
         switch (backend) {
             case PdfExportBackend::DEFAULT:  // fallback to qpdf/podofo/mupdf/cairo in that order

@@ -234,7 +234,7 @@ auto EditSelectionContents::setFill(int alphaPen, int alphaHighligther, int alph
                 continue;
             }
 
-            bool originalFill = s->getFill();
+            const int originalFill = s->getFill();  // -1: none, else the alpha
             s->setFill(newFill);
 
             undo->addStroke(s, originalFill, newFill);

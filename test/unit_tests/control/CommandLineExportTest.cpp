@@ -87,7 +87,7 @@ TEST_F(CommandLineExportTest, theInputFileIsNeverTheOutput) {
 }
 
 TEST_F(CommandLineExportTest, anUnknownImageExtensionIsRefused) {
-    for (const char* name: {"out.jpg", "out.pdf", "out.SVG", "out"}) {
+    for (const char* name: {"out.jpg", "out.pdf", "out"}) {
         EXPECT_NE(run({"-i", in(name), input.string()}), 0) << name;
         EXPECT_NE(errors.find(".png"), std::string::npos) << errors;
         EXPECT_FALSE(fs::exists(dir / name)) << name;
@@ -98,10 +98,12 @@ TEST_F(CommandLineExportTest, knownImageExtensionsAreWrittenInTheirFormat) {
     EXPECT_EQ(run({"-i", in("a.png"), input.string()}), 0) << errors;
     EXPECT_EQ(run({"-i", in("b.svg"), input.string()}), 0) << errors;
     EXPECT_EQ(run({"-i", in("c.PNG"), input.string()}), 0) << errors;
+    EXPECT_EQ(run({"-i", in("e.SVG"), input.string()}), 0) << errors;
     EXPECT_EQ(run({"-p", in("d.pdf"), input.string()}), 0) << errors;
     EXPECT_EQ(bytes(dir / "a.png").substr(1, 3), "PNG");
     EXPECT_NE(bytes(dir / "b.svg").find("<svg"), std::string::npos);
     EXPECT_EQ(bytes(dir / "c.PNG").substr(1, 3), "PNG");
+    EXPECT_NE(bytes(dir / "e.SVG").find("<svg"), std::string::npos);
     EXPECT_EQ(bytes(dir / "d.pdf").substr(0, 4), "%PDF");
 }
 

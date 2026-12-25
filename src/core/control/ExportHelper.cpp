@@ -8,38 +8,42 @@
 #include <gio/gio.h>  // for g_file_new_for_commandlin...
 #include <glib.h>     // for g_message, g_error
 
+#include "control/OutputSource.h"                  // for OutputSource
 #include "control/exportformat/BackgroundPdf.h"    // for refusalToWrite
 #include "control/exportformat/PngExportFormat.h"  // for PngExportFormat
 #include "control/exportformat/SvgExportFormat.h"  // for SvgExportFormat
 #include "control/jobs/ExportParameters.h"         // for EXPORT_FORMAT
-#include "control/jobs/ImageExport.h"       // for ImageExport, EXPORT_GRAPH...
-#include "control/jobs/ProgressListener.h"  // for DummyProgressListener
-#include "model/Document.h"                 // for Document
-#include "pdf/base/XojPdfExport.h"          // for XojPdfExport
-#include "pdf/base/XojPdfExportFactory.h"   // for XojPdfExportFactory
-#include "util/ElementRange.h"              // for parse, PageRangeVector
-#include "util/StringUtils.h"               // for char_cast, toLowerCase
-#include "util/i18n.h"                      // for _
-#include "util/raii/GObjectSPtr.h"          // for GObjectSPtr
+#include "control/jobs/ImageExport.h"              // for ImageExport, EXPORT_GRAPH...
+#include "control/jobs/ProgressListener.h"         // for DummyProgressListener
+#include "model/Document.h"                        // for Document
+#include "pdf/base/XojPdfExport.h"                 // for XojPdfExport
+#include "pdf/base/XojPdfExportFactory.h"          // for XojPdfExportFactory
+#include "util/ElementRange.h"                     // for parse, PageRangeVector
+#include "util/StringUtils.h"                      // for char_cast, toLowerCase
+#include "util/i18n.h"                             // for _
+#include "util/raii/GObjectSPtr.h"                 // for GObjectSPtr
 
 #include "filesystem.h"  // for operator==, path
 
 namespace ExportHelper {
 
 auto isImageFileName(const fs::path& file) -> bool {
-    const std::string extension = std::string(char_cast(file.extension().u8string()));
-    // Only this exact extension gives SVG, see exportImg(): under ".SVG" there would be PNG data
-    return extension == ".svg" || StringUtils::toLowerCase(extension) == ".png";
+    const std::string extension = StringUtils::toLowerCase(std::string(char_cast(file.extension().u8string())));
+    return extension == ".svg" || extension == ".png";
 }
 
-void exportImg(Document* doc, fs::path outfile, const char* range, const char* layerRange, int pngDpi, int pngWidth,
-               int pngHeight, ExportBackgroundType exportBackground) {
+void exportImg(const OutputSource& source, fs::path outfile, const char* range, const char* layerRange, int pngDpi,
+               int pngWidth, int pngHeight, ExportBackgroundType exportBackground) {
 
-    // Only this exact extension gives SVG, anything else is written as PNG
+    Document* doc = source.document();
+
+    // SVG by the extension in any case, anything else is written as PNG
     const xoj::exporting::PngExportFormat png;
     const xoj::exporting::SvgExportFormat svg;
     const xoj::exporting::PageImageExportFormat& format =
-            outfile.extension() == ".svg" ? static_cast<const xoj::exporting::PageImageExportFormat&>(svg) : png;
+            StringUtils::toLowerCase(std::string(char_cast(outfile.extension().u8string()))) == ".svg" ?
+                    static_cast<const xoj::exporting::PageImageExportFormat&>(svg) :
+                    png;
 
     PageRangeVector exportRange;
     if (range) {
@@ -50,7 +54,7 @@ void exportImg(Document* doc, fs::path outfile, const char* range, const char* l
 
     DummyProgressListener progress;
 
-    ImageExport imgExport(doc, std::move(outfile), format, exportBackground, exportRange);
+    ImageExport imgExport(source, std::move(outfile), format, exportBackground, exportRange);
 
     if (format.getCapabilities().imageQuality) {
         if (pngDpi > 0) {
@@ -74,9 +78,10 @@ void exportImg(Document* doc, fs::path outfile, const char* range, const char* l
     g_message("%s", _("Image file successfully created"));
 }
 
-void exportPdf(Document* doc, const fs::path& output, const char* range, const char* layerRange,
+void exportPdf(const OutputSource& source, const fs::path& output, const char* range, const char* layerRange,
                ExportBackgroundType exportBackground, bool progressiveMode, PdfExportBackend backend) {
-    std::unique_ptr<XojPdfExport> pdfe = XojPdfExportFactory::createExport(doc, nullptr, backend);
+    Document* doc = source.document();
+    std::unique_ptr<XojPdfExport> pdfe = XojPdfExportFactory::createExport(source, nullptr, backend);
     pdfe->setExportBackground(exportBackground);
 
     if (const auto refusal = xoj::exporting::refusalToWrite(*doc, output); !refusal.empty()) {

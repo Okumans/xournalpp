@@ -488,7 +488,7 @@ TEST_F(PrintSessionPagesTest, OutlivesItsParentWindow) {
     const CriticalCounter criticals;
     GtkWindow* parent = GTK_WINDOW(gtk_window_new());
     gtk_window_present(parent);
-    auto session = PrintHandler::print(control->getDocument(), &paths, control->getSettings(), 0, {}, parent);
+    auto session = PrintHandler::print(control->handToOutput(), &paths, control->getSettings(), 0, {}, parent);
     const DialogUi ui = findDialog();
     ASSERT_NE(ui.dialog, nullptr);
     ui.showPagesTab();

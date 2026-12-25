@@ -32,9 +32,13 @@ public:
     JobType getType() override;
 
 protected:
+    bool isAfterRunWanted() const override;
+
     Control* control;
 
 private:
+    /// What the status bar shows while this is queued or running
+    std::string name;
     /// Of the control: the job may end after it
     xoj::util::AliveToken alive;
 };

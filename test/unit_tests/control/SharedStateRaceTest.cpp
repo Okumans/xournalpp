@@ -17,6 +17,7 @@
 #include <cairo-pdf.h>
 #include <gtest/gtest.h>
 
+#include "control/OutputSource.h"
 #include "control/PdfCache.h"
 #include "control/exportformat/PngExportFormat.h"
 #include "control/jobs/ImageExport.h"
@@ -204,7 +205,7 @@ TEST(SharedStateRace, anImageExportKeepsItsOwnPageRange) {
 
     const xoj::exporting::PngExportFormat png;
     PageRangeVector range = {{0, 1}};
-    ImageExport exporter(&doc, dir / "out.png", png, EXPORT_BACKGROUND_ALL, range);
+    ImageExport exporter(OutputSource::headless(doc), dir / "out.png", png, EXPORT_BACKGROUND_ALL, range);
     range.assign({{0, 0}});  // the caller's is gone or changed by the time the job runs
 
     NoProgress progress;

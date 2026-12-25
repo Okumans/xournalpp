@@ -44,6 +44,12 @@ public:
     bool hasDashes() const;
 
     /**
+     * @return Whether a line can be drawn with such dashes: none is negative or not finite, and together they are not
+     * (next to) nothing, on which cairo fails and the dashing of a pressure stroke does not end
+     */
+    static bool canDraw(const std::vector<double>& dashes);
+
+    /**
      * Set the dash vector and count
      *
      * @param dashes Dash data, will be moved, and continuous use from caller invalid

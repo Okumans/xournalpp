@@ -200,7 +200,7 @@ TEST_F(PhaseD1DialogActionTest, actionDatabaseDisablesAndRestoresChromeOverlayAc
     for (Action a: {Action::COMMAND_PALETTE, Action::SHOW_SHORTCUTS, Action::MAIN_MENU}) {
         EXPECT_FALSE(db->isActionEnabled(a));
     }
-    control->unblock();
+    control->unblock("test-modal");
     for (Action a: {Action::COMMAND_PALETTE, Action::SHOW_SHORTCUTS, Action::MAIN_MENU}) {
         EXPECT_TRUE(db->isActionEnabled(a));
     }

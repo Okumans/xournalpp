@@ -174,7 +174,10 @@ auto getPeakRssKiBForBenchmark() -> std::optional<long> {
 
 }  // namespace
 
-Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp(gtkApp) {
+Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath):
+        gtkApp(gtkApp),
+        postponedAutosave([this] { return this->win && this->win->getXournal()->hasActiveInput(); },
+                          [this] { startAutosave(); }) {
     // Before any widget is made, so that every font list offers the shipped fonts from the start
     xoj::fonts::fontMap();
 
@@ -276,8 +279,9 @@ Control::~Control() {
     g_source_remove(this->changeTimout);
     this->enableAutosave(false);
 
-    deleteLastAutosaveFile();
+    // Waits for the running jobs: an autosave among them would write its file again after it was deleted
     this->scheduler->stop();
+    deleteLastAutosaveFile();
     this->changedPages.clear();  // can be removed, will be done by implicit destructor
 
     delete this->pluginController;
@@ -523,22 +527,30 @@ void Control::setStatusTextEditing(bool editing) {
 }
 
 auto Control::autosaveCallback(Control* control) -> bool {
-    if (!control->undoRedo->isChangedAutosave()) {
+    control->autosaveDue();
+    return true;
+}
+
+void Control::autosaveDue() { this->postponedAutosave.request(); }
+
+void Control::startAutosave() {
+    if (!this->undoRedo->isChangedAutosave()) {
         // do nothing, nothing changed
-        return true;
+        return;
     }
 
-    auto* job = new AutosaveJob(control);
-    control->scheduler->addJob(job, JOB_PRIORITY_NONE);
+    auto* job = new AutosaveJob(this);
+    this->scheduler->addJob(job, JOB_PRIORITY_NONE);
     job->unref();
-
-    return true;
 }
 
 void Control::enableAutosave(bool enable) {
     if (this->autosaveTimeout) {
         g_source_remove(this->autosaveTimeout);
         this->autosaveTimeout = 0;
+    }
+    if (!enable) {
+        this->postponedAutosave.cancel();
     }
 
     if (enable) {
@@ -706,6 +718,11 @@ void Control::clearSelectionEndText(bool keepFocus) {
     if (win) {
         win->getXournal()->endTextAllPages();
     }
+}
+
+auto Control::handToOutput() -> OutputSource {
+    clearSelectionEndText();
+    return OutputSource(*this->doc);
 }
 
 void Control::selectAllOnPage() {
@@ -2590,15 +2607,17 @@ void Control::printSelectedPages() { showPrintDialog(getSelectedPageIndices()); 
 
 void Control::showPrintDialog(const std::vector<size_t>& preselectedPages) {
     cancelPrintSession();
+    const OutputSource source = handToOutput();
     this->doc->lock_shared();
     const size_t currentPage = getCurrentPageNo();
     this->doc->unlock_shared();
-    this->printSession = PrintHandler::print(this->doc, this->getGladeSearchPath(), this->settings, currentPage,
+    this->printSession = PrintHandler::print(source, this->getGladeSearchPath(), this->settings, currentPage,
                                              preselectedPages, this->getGtkWindow());
 }
 
 void Control::block(const string& name) {
-    if (this->blockCount++ > 0 || !this->win) {
+    this->blockers.push_back(name);
+    if (this->blockers.size() > 1 || !this->win) {
         return;
     }
 
@@ -2618,8 +2637,17 @@ void Control::block(const string& name) {
     this->maxState = 100;
 }
 
-void Control::unblock() {
-    if (this->blockCount == 0 || --this->blockCount > 0) {
+void Control::unblock(const std::string& name) {
+    const auto ended = std::find(this->blockers.begin(), this->blockers.end(), name);
+    if (ended == this->blockers.end()) {
+        return;
+    }
+    this->blockers.erase(ended);
+    if (!this->blockers.empty()) {
+        // The status bar names a job which is not done yet
+        if (this->lbState) {
+            gtk_label_set_text(this->lbState, this->blockers.front().c_str());
+        }
         return;
     }
 
@@ -2870,9 +2898,7 @@ void Control::showExportDialog(std::optional<std::vector<size_t>> preselectedPag
                         ctrl->getGtkWindow(), ctrl->settings, std::move(suggestedPath), filetype,
                         ctrl->aliveFlag.bind([ctrl, params = std::move(params)](std::optional<fs::path> p) mutable {
                             if (p) {
-                                auto* job = new CustomExportJob(ctrl, std::move(p.value()), std::move(params));
-                                ctrl->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
-                                job->unref();
+                                CustomExportJob::start(ctrl, std::move(p.value()), std::move(params));
                             }
                         }));
             }),
@@ -3000,7 +3026,7 @@ void Control::quit(bool allowCancel) {
 
 void Control::close(std::function<void(bool)> callback, const bool allowDestroy, const bool allowCancel,
                     const bool forceClose) {
-    if (this->blockCount > 0) {
+    if (!this->blockers.empty()) {
         // A job is reading the document: closing it now would truncate the job's file, or crash
         this->waitingCloses.push_back({std::move(callback), allowDestroy, allowCancel, forceClose});
         return;
@@ -3069,6 +3095,12 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
 }
 
 void Control::closeDocument() {
+    // A recolouring of formulas in this document must not commit into the next one
+    if (this->latexRecolorCancellable) {
+        g_cancellable_cancel(this->latexRecolorCancellable.get());
+        this->latexRecolorCancellable.reset();
+    }
+
     cancelPrintSession();
 
     if (this->restoredEmergencyDiscarded) {

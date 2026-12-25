@@ -506,8 +506,7 @@ bool XournalView::canArmAltColorPick(const KeyEvent& event) const {
         (event.state & (GDK_CONTROL_MASK | GDK_SHIFT_MASK)) || control->getTextEditor() || getSelection() != nullptr) {
         return false;
     }
-    if (this->widget && GTK_XOURNAL(this->widget.get())->input &&
-        GTK_XOURNAL(this->widget.get())->input->hasActiveInput()) {
+    if (hasActiveInput()) {
         return false;
     }
     const ToolHandler* toolHandler = control->getToolHandler();
@@ -972,6 +971,11 @@ void XournalView::endSplineAllPages() const {
     for (auto& v: this->viewPages) {
         v->endSpline();
     }
+}
+
+bool XournalView::hasActiveInput() const {
+    return this->widget && GTK_XOURNAL(this->widget.get())->input &&
+           GTK_XOURNAL(this->widget.get())->input->hasActiveInput();
 }
 
 void XournalView::cancelActiveToolInput() const {

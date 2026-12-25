@@ -13,6 +13,8 @@
 
 #include <cstddef>  // for size_t
 #include <string>   // for string
+#include <utility>  // for pair
+#include <vector>   // for vector
 
 #include <cairo.h>  // for cairo_surface_t, cairo_t
 
@@ -23,6 +25,7 @@
 #include "filesystem.h"     // for path
 
 class Document;
+class OutputSource;
 class ProgressListener;
 class DocumentView;
 
@@ -35,7 +38,7 @@ class PageImageExportFormat;
  */
 class ImageExport {
 public:
-    ImageExport(Document* doc, fs::path file, const xoj::exporting::PageImageExportFormat& format,
+    ImageExport(const OutputSource& source, fs::path file, const xoj::exporting::PageImageExportFormat& format,
                 ExportBackgroundType exportBackground, const PageRangeVector& exportRange);
     virtual ~ImageExport();
 
@@ -51,6 +54,9 @@ public:
      * @param stateListener A listener to track the progress
      */
     void exportGraphics(ProgressListener* stateListener);
+
+    /// The files exportGraphics() writes
+    std::vector<fs::path> getOutputFiles() const;
 
     /**
      * @brief Set a quality level for PNG exports
@@ -72,6 +78,9 @@ public:
     void setLayerRange(const char* str);
 
 private:
+    /// The pages to export: the index of each, and the number for the name of its file
+    std::vector<std::pair<size_t, size_t>> getPagesToExport() const;
+
     /**
      * @brief Create Cairo surface for a given page
      * @param width the width of the page being exported

@@ -23,6 +23,7 @@
 #include <zlib.h>
 
 #include "control/Control.h"
+#include "control/OutputSource.h"
 #include "control/xojfile/LoadHandler.h"
 #include "control/xojfile/SaveHandler.h"
 #include "gui/GladeSearchpath.h"
@@ -401,7 +402,7 @@ TEST(TransformPagesUndoAction, ExportAndPrintShowTheResizedPage) {
     });
     for (const auto backend: {PdfExportBackend::QPDF, PdfExportBackend::CAIRO}) {
         TempFile file("xopp_test_transform_export.pdf");
-        auto exporter = XojPdfExportFactory::createExport(&n.doc(), nullptr, backend);
+        auto exporter = XojPdfExportFactory::createExport(OutputSource::headless(n.doc()), nullptr, backend);
         ASSERT_TRUE(exporter);
         ASSERT_TRUE(exporter->createPdf(file.path, false)) << exporter->getLastError();
         XojPdfDocument pdf;

@@ -35,7 +35,9 @@ void Job::execute() { this->run(); }
 auto Job::getSource() -> void* { return nullptr; }
 
 auto Job::callAfterCallback(Job* job) -> bool {
-    job->afterRun();
+    if (job->isAfterRunWanted()) {
+        job->afterRun();
+    }
 
     job->afterRunId = 0;
     job->unref();
@@ -52,3 +54,5 @@ void Job::callAfterRun() {
 }
 
 void Job::afterRun() {}
+
+bool Job::isAfterRunWanted() const { return true; }
