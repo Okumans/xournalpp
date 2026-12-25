@@ -743,13 +743,13 @@ class Session:
             if dt < period:
                 time.sleep(period - dt)
 
-    def fresh_frame(self, timeout: float = 5.0) -> Frame:
-        """A frame whose capture started after this call."""
+    def fresh_frame(self, timeout: float = 15.0) -> Frame:
+        """A frame whose capture started after this call. Longer than the capture's own timeout (grim, 10 s)."""
         t = time.monotonic()
         with self.frame_lock:
-            self.frame_lock.wait_for(lambda: self.frame is not None and self.frame_t0 >= t, timeout)
-            if self.frame is None:
-                raise RuntimeError("no frame captured")
+            fresh = self.frame_lock.wait_for(lambda: self.frame is not None and self.frame_t0 >= t, timeout)
+            if not fresh or self.frame is None:
+                raise RuntimeError(f"no new frame captured within {timeout:g} s")
             return self.frame.copy()
 
     def mark(self, label: str) -> None:

@@ -77,6 +77,19 @@ def _failed_save(check: Check, art: Path) -> None:
     check(t.res.status == "FAIL", "a save which wrote nothing fails the scenario, whether or not the caller looks")
 
 
+def _stopped_capture(check: Check, art: Path) -> None:
+    sess = e2elib.Session(art, art, video=False)
+    Path(sess.rt).rmdir()
+    sess.frame = np.zeros((2, 2, 3), dtype=np.uint8)
+    sess.frame_t0 = time.monotonic()  # the capture delivered this frame and then stopped
+    try:
+        sess.fresh_frame(timeout=0.05)
+        stale = True
+    except RuntimeError:
+        stale = False
+    check(not stale, "fresh_frame() does not hand out an old frame when capturing has stopped")
+
+
 def _exit_code(error: ImportError) -> object:
     """What e2e.py does when loading the runner raises `error`: its exit code, or the error itself."""
     spec = importlib.util.spec_from_file_location("e2e_entry", ENTRY)
@@ -111,7 +124,7 @@ def _import_errors(check: Check) -> None:
 def run(check: Check) -> None:
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
-        for i, test in enumerate((_crashed_scenario, _replaced_app, _failed_save)):
+        for i, test in enumerate((_crashed_scenario, _replaced_app, _failed_save, _stopped_capture)):
             (root / str(i)).mkdir()
             test(check, root / str(i))
     _import_errors(check)
