@@ -11,6 +11,11 @@
 
 
 bool InputUtils::applyButton(ToolHandler* toolHandler, Settings* settings, Button button) {
+    // A button without a tool of its own uses the one of the toolbar, whatever another button has left behind
+    if (settings->getButtonConfig(button)->getAction() == TOOL_NONE) {
+        return toolHandler->pointActiveToolToToolbarTool();
+    }
+
     // if active tool already points to the correct tool nothing needs to be done
     if (toolHandler->pointActiveToolToButtonTool(button)) {
         ButtonConfig* cfg = settings->getButtonConfig(button);
