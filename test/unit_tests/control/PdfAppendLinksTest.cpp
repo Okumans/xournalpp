@@ -74,7 +74,7 @@ PdfBytes base() {
 std::vector<std::string> targets(const PdfBytes& bytes, size_t page) {
     QPDF pdf;
     pdf.processMemoryFile("result", bytes->data(), bytes->size());
-    const auto pages = QPDFPageDocumentHelper(pdf).getAllPages();
+    auto pages = QPDFPageDocumentHelper(pdf).getAllPages();
     std::vector<std::string> out;
     for (auto& annotation: QPDFPageObjectHelper(pages.at(page)).getObjectHandle().getKey("/Annots").aitems()) {
         QPDFObjectHandle dest = annotation.getKey("/Dest");

@@ -112,8 +112,12 @@ def status_line(t: T) -> None:
     t.type("petrh7")
     editing = t.settle()
     t.snap("text-editing", editing)
-    t.check(frame_diff(text_tool[STATUS_TOP:, :58], editing[STATUS_TOP:, :58]) == 0,
+    # Typing immediately marks the document unsaved (showing "• " on the left of the status line), so check the
+    # tool strip to confirm shortcut letters did not switch away from the Text tool.
+    t.check(frame_diff(text_tool[0:48, 350:900], editing[0:48, 350:900]) == 0,
             "typing shortcut letters keeps the Text tool active")
+    t.check(frame_diff(text_tool[STATUS_TOP:, :15], editing[STATUS_TOP:, :15]) > 10,
+            "typing marks the document unsaved in the status line")
     t.check(frame_diff(text_tool[150:600, 100:900], editing[150:600, 100:900]) > 40,
             "typed characters appear on the page")
     t.check(frame_diff(text_tool[STATUS_TOP:, :400], editing[STATUS_TOP:, :400]) > 30,

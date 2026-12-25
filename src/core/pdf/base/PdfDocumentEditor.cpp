@@ -98,7 +98,7 @@ void resolveLinks(QPDFPageObjectHelper page, NamedTargets& names, const std::set
     }
     auto resolveKey = [&](QPDFObjectHandle holder, const std::string& key, QPDFObjectHandle owner,
                           const std::string& ownerKey) {
-        const auto target = names.resolve(holder.getKey(key));
+        auto target = names.resolve(holder.getKey(key));
         if (target.isArray() && target.getArrayNItems() > 0 && taken.count(target.getArrayItem(0).getObjGen())) {
             holder.replaceKey(key, target);
         } else {
@@ -132,7 +132,7 @@ auto PdfDocumentEditor::appendPagesFromFile(const PdfBytes& base, const fs::path
     try {
         QPDF from;  // The pages are copied in write(): must outlive the result
         from.processFile(char_cast(source.u8string().c_str()));
-        const auto sourcePages = QPDFPageDocumentHelper(from).getAllPages();
+        auto sourcePages = QPDFPageDocumentHelper(from).getAllPages();
 
         QPDF pdf;
         if (base && !base->empty()) {
