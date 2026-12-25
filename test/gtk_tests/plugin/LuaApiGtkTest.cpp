@@ -270,7 +270,12 @@ local calls = {
     setFont = function() app.setFont({ size = 12 }) end,
     registerUi = function() app.registerUi{ menu = 'a', callback = 'cb' } end,
     openDialog = function() app.openDialog('a', {'ok'}, 'cb') end,
+    glib_rename = function() app.glib_rename('/does/not/exist', '/does/not/exist/either') end,
 }
+-- A function of `app` which this list does not call: a new one belongs here
+for name, value in pairs(app) do
+    if type(value) == 'function' and not calls[name] then report('not called', name) end
+end
 local function every(when)
     local names = {}
     for name in pairs(calls) do names[#names + 1] = name end
@@ -298,7 +303,7 @@ TEST(LuaApiLoadTest, noCallAtLoadTimeOrInInitUiEndsTheApplication) {
         plugin.initUi();
         auto out = plugin.output();
         EXPECT_TRUE(plugin.valid());
-        EXPECT_EQ(out.size(), 2u * 50u);
+        EXPECT_EQ(out.size(), 2u * 51u);
         for (const std::string& line: out) {
             if (line.find(" getStrokes ") != std::string::npos || line.find(" addStrokes ") != std::string::npos) {
                 EXPECT_NE(line.find("false"), std::string::npos) << line;
