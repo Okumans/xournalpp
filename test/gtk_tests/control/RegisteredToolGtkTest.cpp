@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "../DocumentEdit.h"
 #include "../PageViewTestPeer.h"
 #include "control/ToolHandler.h"
 #include "control/canvastool/CanvasTool.h"
@@ -75,7 +76,7 @@ public:
         s->addPoint(end);
         Layer* layer = page->getSelectedLayer();
         control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, s.get()));
-        layer->addElement(std::move(s));
+        xoj::test::editDocument(*control, [&] { layer->addElement(std::move(s)); });
         page->firePageChanged();
         pool->dispatchAndClear(box());
     }

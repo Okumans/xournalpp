@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/UndoRedoController.h"
 #include "control/interaction/ElementInteraction.h"
@@ -96,12 +97,18 @@ protected:
 
     EditSelection* selection() const { return window->getXournal()->getSelection(); }
 
+    /// Changes a shown document with it locked
+    template <class Change>
+    void edit(Change&& change) {
+        xoj::test::editDocument(*control, change);
+    }
+
     Shape* addLinear(ShapeKind kind, std::vector<P> pts, PathMode pathMode = PathMode::Curved) {
         ShapeStyle style;
         style.pathMode = pathMode;
         auto owned = Shape::makeLinear(kind, std::move(pts), Color(0x000000ffU), style);
         Shape* raw = owned.get();
-        page->getSelectedLayer()->addElement(std::move(owned));
+        edit([&] { page->getSelectedLayer()->addElement(std::move(owned)); });
         return raw;
     }
 
@@ -111,7 +118,7 @@ protected:
         style.width = 2.0;
         auto owned = Shape::makeClosed(ShapeKind::Rectangle, {centre, w, h, 0.0}, Color(0x000000ffU), style);
         Shape* raw = owned.get();
-        page->getSelectedLayer()->addElement(std::move(owned));
+        edit([&] { page->getSelectedLayer()->addElement(std::move(owned)); });
         return raw;
     }
 
@@ -233,8 +240,8 @@ TEST_F(BendPointHandle, BendPointDragMovesAndReaimsBoundEnds) {
     Shape* boxA = addBox({100, 200});
     Shape* boxB = addBox({400, 200});
     Shape* arrow = addLinear(ShapeKind::Arrow, {P{140, 200}, P{250, 200}, P{360, 200}});
-    arrow->setBinding(ShapeEnd::Start, {boxA->getId()});
-    arrow->setBinding(ShapeEnd::End, {boxB->getId()});
+    edit([&] { arrow->setBinding(ShapeEnd::Start, {boxA->getId()}); });
+    edit([&] { arrow->setBinding(ShapeEnd::End, {boxB->getId()}); });
     xoj::shape::rerouteBindings(*page->getSelectedLayer(), xoj::shape::LayerBindingTargets(*page->getSelectedLayer()));
 
     const P oldStart = arrow->getPoints()[0];
@@ -289,8 +296,8 @@ TEST_F(BendPointHandle, RemoveBendPointDoubleClickAndDelete) {
     Shape* boxA = addBox({100, 200});
     Shape* boxB = addBox({400, 200});
     Shape* arrow = addLinear(ShapeKind::Arrow, {P{140, 200}, P{250, 100}, P{360, 200}});
-    arrow->setBinding(ShapeEnd::Start, {boxA->getId()});
-    arrow->setBinding(ShapeEnd::End, {boxB->getId()});
+    edit([&] { arrow->setBinding(ShapeEnd::Start, {boxA->getId()}); });
+    edit([&] { arrow->setBinding(ShapeEnd::End, {boxB->getId()}); });
     xoj::shape::rerouteBindings(*page->getSelectedLayer(), xoj::shape::LayerBindingTargets(*page->getSelectedLayer()));
 
     select(arrow);
@@ -335,7 +342,7 @@ TEST_F(BendPointHandle, RemoveBendPointDoubleClickAndDelete) {
 TEST_F(BendPointHandle, SelfBindingThreePointArrowAndCollapseGuard) {
     Shape* box = addBox({200, 200});
     Shape* arrow = addLinear(ShapeKind::Arrow, {P{240, 200}, P{320, 120}, P{260, 120}});
-    arrow->setBinding(ShapeEnd::Start, {box->getId()});
+    edit([&] { arrow->setBinding(ShapeEnd::Start, {box->getId()}); });
     xoj::shape::rerouteBindings(*page->getSelectedLayer(), xoj::shape::LayerBindingTargets(*page->getSelectedLayer()));
 
     // Drag the free End onto the same box -> self-binding succeeds on 3-point arrow
@@ -371,8 +378,8 @@ TEST_F(BendPointHandle, BindingFollowPreservesBendPointsOnCurvedArrow) {
     Shape* boxB = addBox({400, 200});
     const P bend{250, 90};
     Shape* arrow = addLinear(ShapeKind::Arrow, {P{140, 200}, bend, P{360, 200}}, PathMode::Curved);
-    arrow->setBinding(ShapeEnd::Start, {boxA->getId()});
-    arrow->setBinding(ShapeEnd::End, {boxB->getId()});
+    edit([&] { arrow->setBinding(ShapeEnd::Start, {boxA->getId()}); });
+    edit([&] { arrow->setBinding(ShapeEnd::End, {boxB->getId()}); });
     xoj::shape::rerouteBindings(*page->getSelectedLayer(), xoj::shape::LayerBindingTargets(*page->getSelectedLayer()));
 
     const P oldStart = arrow->getPoints()[0];

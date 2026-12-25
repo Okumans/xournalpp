@@ -24,6 +24,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/PrintHandler.h"
 #include "control/PrintPages.h"
@@ -437,11 +438,13 @@ TEST_F(PrintSessionPagesTest, PaperTurnsWithThePages) {
     };
     EXPECT_EQ(orientation(), GTK_PAGE_ORIENTATION_PORTRAIT);
     Document* doc = control->getDocument();
-    for (size_t p = 0; p < doc->getPageCount(); ++p) {
-        doc->getPage(p)->setSize(260, 200);
-    }
+    xoj::test::editDocument(*control, [&] {
+        for (size_t p = 0; p < doc->getPageCount(); ++p) {
+            doc->getPage(p)->setSize(260, 200);
+        }
+    });
     EXPECT_EQ(orientation(), GTK_PAGE_ORIENTATION_LANDSCAPE);
-    doc->getPage(39)->setSize(200, 260);
+    xoj::test::editDocument(*control, [&] { doc->getPage(39)->setSize(200, 260); });
     EXPECT_EQ(orientation(), GTK_PAGE_ORIENTATION_PORTRAIT) << "Mixed";
 }
 

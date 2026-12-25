@@ -325,7 +325,7 @@ TEST_F(LateCallbacksGtk, aLinkEditedAfterItsPageViewIsGoneIsLeftAlone) {
     link->setLink(std::make_shared<UrlTarget>("https://example.invalid/old"));
     link->move(100, 100);
     const Link* added = link.get();
-    page->getSelectedLayer()->addElement(std::move(link));
+    edit([&] { page->getSelectedLayer()->addElement(std::move(link)); });
     const auto box = added->getBoundingBox();
 
     auto handler = std::make_unique<LinkHandler>(xournal);

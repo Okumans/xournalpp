@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/jobs/BlockingJob.h"
 #include "control/jobs/PdfExportJob.h"
@@ -174,7 +175,7 @@ protected:
         stroke->addPoint(Point(20, 20));
         Stroke* s = stroke.get();
         Layer* layer = page->getSelectedLayer();
-        layer->addElement(std::move(stroke));
+        xoj::test::editDocument(*control, [&] { layer->addElement(std::move(stroke)); });
         control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, s));
     }
 

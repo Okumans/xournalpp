@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <atomic>  // for atomic
 #include <cstddef>  // for size_t
 #include <cstdint>
 #include <functional>
@@ -247,5 +248,6 @@ private:
     TextAlignment align = TextAlignment::LEFT;
     bool justify = false;  ///< Stretch whitespaces to make all complete lines have the same width
 
-    bool inEditing = false;
+    /// Set by the editor while a render job may be reading it
+    std::atomic<bool> inEditing = false;
 };

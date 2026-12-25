@@ -392,7 +392,17 @@ private:
      */
     std::unique_ptr<SearchControl> search;
 
+    /// What a render job draws with besides the document. Taken on the UI thread when the render is requested, as the
+    /// job runs on a worker thread; a queued job stands for later requests too and takes the newest
+    struct RenderLook {
+        bool markAudioStroke = false;
+        Color linkColor{0U};
+    };
+    /// Records what the next render job is to draw. With repaintRectMutex held, on the UI thread
+    void requestRenderLocked(double zoom, int dpiScale);
+
     std::mutex repaintRectMutex;
+    RenderLook requestedLook;
     std::vector<xoj::util::Rectangle<double>> rerenderRects;
     bool rerenderComplete = false;
     bool sizeChanged = false;

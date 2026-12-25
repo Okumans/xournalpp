@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
@@ -127,17 +128,23 @@ protected:
 
     EditSelection* selection() const { return window->getXournal()->getSelection(); }
 
+    /// Changes a shown document with it locked
+    template <class Change>
+    void edit(Change&& change) {
+        xoj::test::editDocument(*control, change);
+    }
+
     Shape* addLine(ShapeKind kind, P a, P b) {
         auto owned = Shape::makeLinear(kind, {a, b}, Color(0x000000ffU), ShapeStyle{});
         Shape* raw = owned.get();
-        page->getSelectedLayer()->addElement(std::move(owned));
+        edit([&] { page->getSelectedLayer()->addElement(std::move(owned)); });
         return raw;
     }
 
     Shape* addRectangle() {
         auto owned = Shape::makeClosed(ShapeKind::Rectangle, {{400, 300}, 80, 60, 0}, Color(0x000000ffU), ShapeStyle{});
         Shape* raw = owned.get();
-        page->getSelectedLayer()->addElement(std::move(owned));
+        edit([&] { page->getSelectedLayer()->addElement(std::move(owned)); });
         return raw;
     }
 
@@ -151,7 +158,7 @@ protected:
     std::pair<Shape*, Shape*> addBoundArrow() {
         Shape* box = addRectangle();
         Shape* arrow = addLine(ShapeKind::Arrow, {100, 300}, {360, 300});
-        arrow->setBinding(ShapeEnd::End, {box->getId()});
+        edit([&] { arrow->setBinding(ShapeEnd::End, {box->getId()}); });
         return {arrow, box};
     }
 
@@ -315,7 +322,7 @@ TEST_F(EndpointHandle, DragMovesOnlyThatEndAndUndoRedo) {
         expectPoint(line->getPoints()[1], {350, 260}, "end stays");
 
         window->getXournal()->clearSelection();
-        page->getSelectedLayer()->clearNoFree();
+        edit([&] { page->getSelectedLayer()->clearNoFree(); });
         control->getUndoRedoHandler()->clearContents();
     }
 }
@@ -505,7 +512,7 @@ TEST_F(EndpointHandle, EveryExitMidDragPutsTheEndBack) {
             expectPoint(line->getPoints()[1], end, "deleted as it was");
             window->getXournal()->clearSelection();
         }
-        page->getSelectedLayer()->clearNoFree();
+        edit([&] { page->getSelectedLayer()->clearNoFree(); });
         control->getUndoRedoHandler()->clearContents();
         // A fresh gesture works after any of them
         EXPECT_EQ(page->getSelectedLayer()->getElementsView().size(), 0U);
@@ -517,7 +524,7 @@ TEST_F(EndpointHandle, TheDotsPressRadiusIsScreenPixelsAtAnyZoom) {
     for (const double zoom: {0.5, 2.0}) {
         SCOPED_TRACE(zoom);
         window->getXournal()->clearSelection();
-        page->getSelectedLayer()->clearNoFree();
+        edit([&] { page->getSelectedLayer()->clearNoFree(); });
         control->getZoomControl()->setZoom(zoom);
         while (g_main_context_iteration(nullptr, false)) {}
         ASSERT_NEAR(window->getXournal()->getZoom(), zoom, 1e-9);
@@ -645,7 +652,7 @@ TEST_F(EndpointHandle, TheDeleteActionRemovesTheSelection) {
 
         UndoRedoController::undo(control.get());
         EXPECT_EQ(page->getSelectedLayer()->getElementsView().size(), 1U) << "one undo brings it back";
-        page->getSelectedLayer()->clearNoFree();
+        edit([&] { page->getSelectedLayer()->clearNoFree(); });
         control->getUndoRedoHandler()->clearContents();
     }
 }
@@ -808,7 +815,7 @@ TEST_F(EndpointHandle, DragAwayUnbinds) {
     control->selectTool(TOOL_SMART_SELECT);
     auto [arrow, box] = addBoundArrow();
     const P boundEnd = xoj::shape::boundPoint(*box, {100, 300});
-    arrow->setPoints({{100, 300}, boundEnd});
+    edit([&] { arrow->setPoints({{100, 300}, boundEnd}); });
     ASSERT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
     select(arrow);
 
@@ -828,7 +835,7 @@ TEST_F(EndpointHandle, CtrlSuppressesBindingAndUnbindsDuringDrag) {
     control->selectTool(TOOL_SMART_SELECT);
     auto [arrow, box] = addBoundArrow();
     const P boundEnd = xoj::shape::boundPoint(*box, {100, 300});
-    arrow->setPoints({{100, 300}, boundEnd});
+    edit([&] { arrow->setPoints({{100, 300}, boundEnd}); });
     ASSERT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
     select(arrow);
 
@@ -850,7 +857,7 @@ TEST_F(EndpointHandle, OppositeEndReAimsWhenDraggingBoundArrow) {
     auto [arrow, box] = addBoundArrow();
     const P startPt{100, 300};
     const P boundEnd = xoj::shape::boundPoint(*box, startPt);
-    arrow->setPoints({startPt, boundEnd});
+    edit([&] { arrow->setPoints({startPt, boundEnd}); });
     select(arrow);
 
     // Drag the free start end vertically: the bound end must re-aim towards the new start point
@@ -870,7 +877,7 @@ TEST_F(EndpointHandle, DropBoundEndBackOnSameTargetStaysBound) {
     control->selectTool(TOOL_SMART_SELECT);
     auto [arrow, box] = addBoundArrow();
     const P boundEnd = xoj::shape::boundPoint(*box, {100, 300});
-    arrow->setPoints({{100, 300}, boundEnd});
+    edit([&] { arrow->setPoints({{100, 300}, boundEnd}); });
     select(arrow);
 
     // Drag onto the same target box's right border band (x = 436, outline at x = 440)
@@ -885,7 +892,7 @@ TEST_F(EndpointHandle, LessThanAPixelClickRestoresBindingAndNoUndo) {
     control->selectTool(TOOL_SMART_SELECT);
     auto [arrow, box] = addBoundArrow();
     const P boundEnd = xoj::shape::boundPoint(*box, {100, 300});
-    arrow->setPoints({{100, 300}, boundEnd});
+    edit([&] { arrow->setPoints({{100, 300}, boundEnd}); });
     select(arrow);
 
     // Tiny move (< 1 px) even with Ctrl held restores the exact bound state and pushes no undo step
@@ -917,7 +924,7 @@ TEST_F(EndpointHandle, ShiftSnapWithBoundOppositeEndSnapsAboutTargetCentre) {
     auto [arrow, box] = addBoundArrow();
     const P startPt{100, 300};
     const P boundEnd = xoj::shape::boundPoint(*box, startPt);
-    arrow->setPoints({startPt, boundEnd});
+    edit([&] { arrow->setPoints({startPt, boundEnd}); });
     select(arrow);
 
     // Drag the free start end with Shift held to an off-grid angle

@@ -134,7 +134,7 @@ TEST_F(SidebarPreviewTeardownGtkTest, theJobOfADeletedLayerLeavesTheMiniatureAlo
     stroke->setWidth(2 * page->getHeight());
     stroke->addPoint(Point(0, page->getHeight() / 2));
     stroke->addPoint(Point(page->getWidth(), page->getHeight() / 2));
-    top->addElement(std::move(stroke));
+    edit([&] { top->addElement(std::move(stroke)); });
 
     SidebarPreviewLayers rows(control.get(), false);
     SidebarPreviewLayerEntry entry(&rows, page, 2, "top", false);
@@ -145,7 +145,7 @@ TEST_F(SidebarPreviewTeardownGtkTest, theJobOfADeletedLayerLeavesTheMiniatureAlo
     };
     ASSERT_EQ(render(), 0xff0000U);
 
-    drawn->setColor(Color(0xff00ff00U));
+    edit([&] { drawn->setColor(Color(0xff00ff00U)); });
     layers()->deleteCurrentLayer();
     EXPECT_EQ(render(), 0xff0000U);
 }

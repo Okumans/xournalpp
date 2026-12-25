@@ -152,7 +152,7 @@ TEST_P(ToolCharacterizationGtk, whatChoosingItDoesToATextBeingEdited) {
     auto text = std::make_unique<Text>();
     text->setText("some words");
     text->move(100, 300);
-    page->getSelectedLayer()->addElement(std::move(text));
+    edit([&] { page->getSelectedLayer()->addElement(std::move(text)); });
     choose(TOOL_TEXT);
     view->startText(105, 305);
     ASSERT_NE(xournal->getTextEditor(), nullptr);

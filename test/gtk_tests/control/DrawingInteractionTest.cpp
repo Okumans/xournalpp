@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
@@ -296,7 +297,7 @@ TEST_F(DrawingInteractionTest, shiftLocksSelectionMovementAndModifiersUpdateWith
 }
 
 TEST_F(DrawingInteractionTest, shiftMovementPreservesTheLockedCoordinateWithGridSnappingAndAlt) {
-    page->setBackgroundType(PageType(PageTypeFormat::Plain));
+    xoj::test::editDocument(*control, [&] { page->setBackgroundType(PageType(PageTypeFormat::Plain)); });
     auto* view = window->getXournal();
     auto stroke = std::make_unique<Stroke>();
     stroke->setWidth(2);
@@ -333,7 +334,7 @@ TEST_F(DrawingInteractionTest, smartSelectShiftMovementUsesDisplayCoordinatesAnd
     stroke->setWidth(2);
     stroke->addPoint(Point(100, 100));
     stroke->addPoint(Point(200, 200));
-    page->getSelectedLayer()->addElement(std::move(stroke));
+    xoj::test::editDocument(*control, [&] { page->getSelectedLayer()->addElement(std::move(stroke)); });
     auto* view = window->getXournal();
     auto* pageView = view->getViewFor(0);
     auto* pointer = gdk_seat_get_pointer(gdk_display_get_default_seat(gtk_widget_get_display(view->getWidget())));

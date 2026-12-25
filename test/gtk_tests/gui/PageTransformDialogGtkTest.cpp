@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../DocumentEdit.h"
 #include "../control/ToolFixture.h"
 #include "control/Control.h"
 #include "control/settings/Settings.h"
@@ -328,10 +329,12 @@ TEST_F(PageTransformDialogTest, ManyPagesInAWindow) {
     std::vector<size_t> all{0, 1, 2};
     {
         const auto page = doc().getPage(1);
-        for (size_t i = 3; i < 500; ++i) {
-            doc().addPage(std::make_shared<XojPage>(*page));
-            all.push_back(i);
-        }
+        xoj::test::editDocument(*fixture.control, [&] {
+            for (size_t i = 3; i < 500; ++i) {
+                doc().addPage(std::make_shared<XojPage>(*page));
+                all.push_back(i);
+            }
+        });
         fixture.control->fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE);
         ToolFixture::pump();
     }
