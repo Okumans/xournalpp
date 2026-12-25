@@ -20,6 +20,8 @@
 #include "pdf/base/XojPdfPage.h"  // for XojPdfPageSPtr, XojPdfRectangle
 #include "util/DispatchPool.h"
 
+class Document;
+
 namespace xoj::view {
 class OverlayView;
 class Repaintable;
@@ -28,10 +30,13 @@ class SearchResultView;
 
 class SearchControl: public OverlayBase {
 public:
-    SearchControl(const PageRef& page, XojPdfPageSPtr pdf);
+    SearchControl(const PageRef& page, Document* doc);
     virtual ~SearchControl();
 
     bool search(const std::string& text, size_t index, size_t* occurrences, XojPdfRectangle* UpperMostMatch);
+
+    /// The page has changed: what was found may be somewhere else now. The next search() looks again
+    void forget();
 
     const std::vector<XojPdfRectangle>& getResults() const { return results; }
 
@@ -43,8 +48,9 @@ public:
 
 private:
     PageRef page;
-    XojPdfPageSPtr pdf;
+    Document* doc;
     std::string currentText;
+    size_t searchedPdfPage = 0;
     XojPdfRectangle* highlightRect = nullptr;
 
     std::vector<XojPdfRectangle> results;

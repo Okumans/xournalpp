@@ -147,6 +147,8 @@ public:
     std::optional<ShapeId> getBindTargetAtPress() const { return bindTargetAtPress; }
 
     bool searchTextOnPage(const std::string& text, size_t index, size_t* occurrences, XojPdfRectangle* matchRect);
+    /// The page was turned, resized or got another background or contents
+    void forgetSearchResults();
 
     bool onKeyPressEvent(const KeyEvent& event);
     bool onKeyReleaseEvent(const KeyEvent& event);

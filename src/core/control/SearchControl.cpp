@@ -1,9 +1,10 @@
 #include "SearchControl.h"
 
-#include <memory>   // for __shared_ptr_access
-#include <utility>  // for move
-#include <vector>   // for vector
+#include <memory>        // for __shared_ptr_access
+#include <shared_mutex>  // for shared_lock
+#include <vector>        // for vector
 
+#include "model/Document.h"                  // for Document
 #include "model/Element.h"                   // for Element, ELEMENT_TEXT
 #include "model/Layer.h"                     // for Layer
 #include "model/Shape.h"                     // for Shape
@@ -11,12 +12,19 @@
 #include "model/XojPage.h"                   // for XojPage
 #include "view/overlays/SearchResultView.h"  // for SEARCH_CHANGED_NOTIFICATION
 
-SearchControl::SearchControl(const PageRef& page, XojPdfPageSPtr pdf):
-        page(page),
-        pdf(std::move(pdf)),
-        viewPool(std::make_shared<xoj::util::DispatchPool<xoj::view::SearchResultView>>()) {}
+SearchControl::SearchControl(const PageRef& page, Document* doc):
+        page(page), doc(doc), viewPool(std::make_shared<xoj::util::DispatchPool<xoj::view::SearchResultView>>()) {}
 
 SearchControl::~SearchControl() = default;
+
+void SearchControl::forget() {
+    this->highlightRect = nullptr;
+    this->currentText.clear();
+    if (!this->results.empty()) {
+        this->results.clear();
+        this->viewPool->dispatch(xoj::view::SearchResultView::SEARCH_CHANGED_NOTIFICATION);
+    }
+}
 
 auto SearchControl::search(const std::string& text, size_t index, size_t* occurrences, XojPdfRectangle* matchRect)
         -> bool {
@@ -30,12 +38,19 @@ auto SearchControl::search(const std::string& text, size_t index, size_t* occurr
         return true;
     }
 
-    if (text != this->currentText) {
+    const size_t pdfPageNr = this->page->getPdfPageNr();
+    if (text != this->currentText || pdfPageNr != this->searchedPdfPage) {
         this->results.clear();
         this->currentText = text;
+        this->searchedPdfPage = pdfPageNr;
 
-        if (this->pdf) {
-            this->results = this->pdf->findText(text);
+        // Asked for every time: the document is replaced when its pages are turned or resized
+        if (pdfPageNr != npos) {
+            std::shared_lock lock(*this->doc);
+            if (XojPdfPageSPtr pdf = this->doc->getPdfPage(pdfPageNr)) {
+                lock.unlock();
+                this->results = pdf->findText(text);
+            }
         }
 
         for (Layer* l: this->page->getLayers()) {
