@@ -1650,7 +1650,7 @@ void Control::prepareToolChange(bool toSelectTool) {
         this->win->getXournal()->getTextEditor()->getLabelShape() == nullptr) {
         auto xournal = this->win->getXournal();
         auto* editor = xournal->getTextEditor();
-        Text* textobj = editor->getTextElement();
+        Text* textobj = editor->getElementAfterClosing();
         PageRef editorPage = editor->getPage();
         Layer* editorLayer = editor->getLayer();
         clearSelectionEndText();

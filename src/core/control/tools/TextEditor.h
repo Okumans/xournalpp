@@ -121,6 +121,9 @@ public:
      * Use `updateTextElementContent` to sync them
      */
     Text* getTextElement() const;
+    /// The element which closing the editor leaves in the layer, if the text is not empty: the one which was opened if
+    /// nothing was changed (the edited copy is then dropped), else the one of getTextElement()
+    Text* getElementAfterClosing();
     const PageRef& getPage() const { return this->page; }
     Layer* getLayer() const { return this->layer; }
 
@@ -308,6 +311,10 @@ private:
     void notifyStyleBar() const;
 
     void finalizeEdition();
+    /// The layer the edited element is in, or the selected one if that layer is gone
+    Layer* resolveOriginatingLayer() const;
+    /// Whether closing leaves the opened element in `target` as it is
+    bool keepsOriginal(const Layer& target) const;
     void finalizeLabelEdition();
     void initializeEditionAt(double x, double y);
     void initializeLabelEdition();
@@ -379,6 +386,8 @@ private:
      */
     std::unique_ptr<Text> textElement;
     Text* originalTextElement = nullptr;
+    /// The serialized form of originalTextElement as the editor took it over
+    std::string openedAs;
 
     /// Label mode: the shape whose label is edited (nullptr for a text box), and what it had when editing started
     Shape* labelShape = nullptr;

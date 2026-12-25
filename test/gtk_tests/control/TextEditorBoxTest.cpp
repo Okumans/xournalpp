@@ -230,3 +230,89 @@ TEST_F(TextEditorBoxTest, ClicksBesideAWrappedLineStayOnIt) {
     EXPECT_EQ(click(leftOf(1), middle(1)), 10);
     EXPECT_EQ(click(rightOf(1), middle(1)), 19);
 }
+
+TEST_F(TextEditorBoxTest, ATextClosedUnchangedAddsNoUndoStep) {
+    makeText("one two three\nfour");
+    openText();
+    select(0, 3);
+    te->setBold(true);
+    te->setColor(Color(0xffff0000U));
+    select(4, 7);
+    te->setHighlight(YELLOW);
+    te->setLink(8, 13, std::make_shared<UrlTarget>("https://example.org"));
+    te->setAlignment(TextAlignment::CENTER);
+    te->setJustify(true);
+    close();
+    // Something to redo, which a needless undo step would drop
+    open(300, 400);
+    type("other");
+    close();
+    UndoRedoController::undo(control.get());
+    auto* undo = control->getUndoRedoHandler();
+    ASSERT_TRUE(undo->canRedo());
+    const auto step = undo->undoDescription();
+    const Text* before = text();
+
+    openText();
+    close();
+    EXPECT_TRUE(undo->canRedo());
+    EXPECT_EQ(undo->undoDescription(), step);
+    EXPECT_EQ(text(), before);
+    EXPECT_FALSE(text()->isInEditing());
+
+    // Changed and changed back is unchanged too
+    openText();
+    TextEditorTestPeer::moveCursorToEnd(te.get());
+    type("x");
+    TextEditorTestPeer::backspace(te.get());
+    select(0, 2);
+    close();
+    EXPECT_TRUE(undo->canRedo());
+    EXPECT_EQ(undo->undoDescription(), step);
+    EXPECT_FALSE(text()->isInEditing());
+}
+
+TEST_F(TextEditorBoxTest, EveryKindOfChangeAddsAnUndoStep) {
+    makeText("one two three four five six seven");
+    open(300, 400);
+    type("other");
+    close();
+    UndoRedoController::undo(control.get());
+    auto* undo = control->getUndoRedoHandler();
+
+    const std::vector<std::pair<const char*, std::function<void()>>> changes = {
+            {"text", [&] { type("x"); }},
+            {"bold run",
+             [&] {
+                 select(0, 3);
+                 te->setBold(true);
+             }},
+            {"colour run",
+             [&] {
+                 select(0, 3);
+                 te->setColor(Color(0xff00ff00U));
+             }},
+            {"highlight",
+             [&] {
+                 select(0, 3);
+                 te->setHighlight(YELLOW);
+             }},
+            {"link", [&] { te->setLink(0, 3, std::make_shared<UrlTarget>("https://example.org")); }},
+            {"base font", [&] { te->setFont(XojFont("Sans", 20)); }},
+            {"base colour", [&] { te->setColor(Color(0xff0000ffU)); }},
+            {"alignment", [&] { te->setAlignment(TextAlignment::RIGHT); }},
+            {"justify", [&] { te->setJustify(true); }},
+            {"wrap width", [&] { ASSERT_TRUE(TextEditorTestPeer::clickWrapHandle(te.get())); }},
+            {"position", [&] { te->getTextElement()->move(3, 0); }},
+    };
+    for (const auto& [name, change]: changes) {
+        SCOPED_TRACE(name);
+        ASSERT_TRUE(undo->canRedo());
+        openText();
+        change();
+        close();
+        EXPECT_FALSE(undo->canRedo()) << "no undo step";
+        EXPECT_FALSE(text()->isInEditing());
+        UndoRedoController::undo(control.get());
+    }
+}
