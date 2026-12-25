@@ -1426,7 +1426,9 @@ auto TextEditor::iMRetrieveSurroundingCallback(GtkIMContext* context, TextEditor
 
     gint pos = gtk_text_iter_get_line_index(&start);
     gtk_text_iter_set_line_offset(&start, 0);
-    gtk_text_iter_forward_to_line_end(&end);
+    if (!gtk_text_iter_ends_line(&end)) {  // at a line end, forward_to_line_end() goes to the end of the next line
+        gtk_text_iter_forward_to_line_end(&end);
+    }
 
     auto text = xoj::util::OwnedCString::assumeOwnership(gtk_text_iter_get_slice(&start, &end));
     GtkTextIter anchorIter = start;

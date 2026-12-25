@@ -396,3 +396,16 @@ TEST_F(TextEditorBoxTest, PastingBeyondThePageWrapsAtItsEdgeInTheTextsOwnScale) 
         ASSERT_EQ(text(), nullptr);
     }
 }
+
+TEST_F(TextEditorBoxTest, AnInputMethodGetsTheLineOfTheCursor) {
+    open(100, 100);
+    type("ab\ncd");
+    for (const auto& [offset, line, cursor]:
+         std::vector<std::tuple<int, std::string, int>>{{2, "ab", 2}, {1, "ab", 1}, {3, "cd", 0}, {5, "cd", 2}}) {
+        SCOPED_TRACE(offset);
+        TextEditorTestPeer::placeCursor(te.get(), offset);
+        const auto surrounding = TextEditorTestPeer::surroundingText(te.get());
+        EXPECT_EQ(surrounding.first, line);
+        EXPECT_EQ(surrounding.second, cursor);
+    }
+}
