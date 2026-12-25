@@ -17,6 +17,7 @@
 
 #include <portaudiocpp/PortAudioCpp.hxx>  // for MemFunCallbackStream, System
 
+#include "AudioInput.h"  // for AudioInput
 #include "DeviceInfo.h"  // for DeviceInfo
 
 class Settings;
@@ -24,23 +25,23 @@ template <typename T>
 class AudioQueue;
 
 
-class PortAudioProducer {
+class PortAudioProducer: public AudioInput {
 public:
     PortAudioProducer(const Settings& settings, AudioQueue<float>& audioQueue):
             settings(settings), audioQueue(audioQueue) {};
 
-    std::vector<DeviceInfo> getInputDevices() const;
+    std::vector<DeviceInfo> getInputDevices() const override;
 
     DeviceInfo getSelectedInputDevice() const;
 
-    bool isRecording() const;
+    bool isRecording() const override;
 
-    bool startRecording();
+    bool startRecording() override;
 
     int recordCallback(const void* inputBuffer, void* outputBuffer, unsigned long framesPerBuffer,
                        const PaStreamCallbackTimeInfo* timeInfo, PaStreamCallbackFlags statusFlags);
 
-    void stopRecording();
+    void stopRecording() override;
 
 private:
     portaudio::System& sys{portaudio::System::instance()};
