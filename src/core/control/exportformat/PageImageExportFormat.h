@@ -25,6 +25,8 @@ namespace xoj::exporting {
 class PageImageExportFormat: public ExportFormat {
 public:
     std::string run(Control* control, const fs::path& target, const ExportParameters& parameters) const override;
+    std::vector<fs::path> getOutputFiles(Document& doc, const fs::path& target,
+                                         const ExportParameters& parameters) const override;
 
     /// The image of one page, and the factor from page units to units of the image
     struct PageSurface {

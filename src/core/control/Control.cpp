@@ -2892,9 +2892,7 @@ void Control::showExportDialog(std::optional<std::vector<size_t>> preselectedPag
                         ctrl->getGtkWindow(), ctrl->settings, std::move(suggestedPath), filetype,
                         ctrl->aliveFlag.bind([ctrl, params = std::move(params)](std::optional<fs::path> p) mutable {
                             if (p) {
-                                auto* job = new CustomExportJob(ctrl, std::move(p.value()), std::move(params));
-                                ctrl->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
-                                job->unref();
+                                CustomExportJob::start(ctrl, std::move(p.value()), std::move(params));
                             }
                         }));
             }),
