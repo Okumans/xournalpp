@@ -16,17 +16,21 @@
 #include "model/Image.h"
 #include "model/Link.h"
 #include "model/LinkTarget.h"
+#include "model/PathParameter.h"
 #include "model/Shape.h"
 #include "model/Stroke.h"
 #include "model/TexImage.h"
 #include "model/Text.h"
 #include "util/Matrix.h"
 #include "util/serializing/BinObjectEncoding.h"
+#include "util/serializing/ObjectInputStream.h"
 #include "util/serializing/ObjectOutputStream.h"
 
 #include "filesystem.h"
 
 namespace {
+
+const xoj::Extras EXTRAS({{"plugin.note", "{\"a\":1}"}, {"later", "héllo\n"}});
 
 std::string bytesOf(const Element& e) {
     ObjectOutputStream out(new BinObjectEncoding());
@@ -55,6 +59,7 @@ void expectSameElement(const Element& a, const Element& b) {
         EXPECT_EQ(audio->getAudioFilename(), other.getAudioFilename());
         EXPECT_EQ(audio->getAudioAttachment(), other.getAudioAttachment());
     }
+    EXPECT_EQ(a.getExtras().get(), b.getExtras().get());
     EXPECT_EQ(bytesOf(a), bytesOf(b));
 }
 
@@ -62,16 +67,33 @@ void expectSameElement(const Element& a, const Element& b) {
 void decorate(Element& e) {
     e.setColor(Color(0x123456U));
     e.setLink(linkFromClipboardText("https://example.org/a"));
+    e.setExtras(EXTRAS);
     if (auto* audio = dynamic_cast<AudioContent*>(&e)) {
         audio->setAudioFilename(u8"take.ogg");
         audio->setTimestamp(4711);
     }
 }
 
-void expectCloneIsTheSame(const Element& original) {
+/// A copy, and what the clipboard makes of it
+template <typename T>
+void expectCloneIsTheSame(const T& original) {
     const ElementPtr copy = original.clone();
     ASSERT_NE(copy.get(), &original);
     expectSameElement(original, *copy);
+
+    ObjectOutputStream out(new BinObjectEncoding());
+    original.serialize(out);
+    original.serialize(out);  // What follows an element is read from the right place
+    GString* raw = out.stealData();
+    ObjectInputStream in;
+    ASSERT_TRUE(in.read(raw->str, raw->len));
+    for (int i = 0; i < 2; ++i) {
+        T pasted;
+        pasted.readSerialized(in);
+        EXPECT_EQ(pasted.getExtras().get(), original.getExtras().get());
+        EXPECT_EQ(bytesOf(pasted), bytesOf(original));
+    }
+    g_string_free(raw, true);
 }
 
 }  // namespace
@@ -163,4 +185,17 @@ TEST(ElementClone, shape) {
     decorate(*arrow);
     arrow->setBinding(ShapeEnd::Start, {closed->getId(), xoj::util::Point<double>{0.5, 0.25}});
     expectCloneIsTheSame(*arrow);
+}
+
+TEST(ElementClone, piecesOfAStrokeKeepTheData) {
+    Stroke s;
+    decorate(s);
+    for (int i = 0; i < 5; ++i) {
+        s.addPoint(Point(i, i));
+    }
+    const auto piece = s.cloneSection(PathParameter(0, 0.5), PathParameter(2, 0.5));
+    EXPECT_EQ(piece->getExtras().get(), EXTRAS.get());
+    Stroke straightened;
+    straightened.applyStyleFrom(&s);
+    EXPECT_EQ(straightened.getExtras().get(), EXTRAS.get());
 }

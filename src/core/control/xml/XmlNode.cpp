@@ -1,6 +1,7 @@
 #include "XmlNode.h"
 
-#include <utility>  // for move
+#include <algorithm>  // for any_of
+#include <utility>    // for move
 
 #include <glib.h>  // for g_free
 
@@ -52,6 +53,17 @@ void XmlNode::setAttrib(const char8_t* attrib, size_t value) { putAttrib(new Siz
  */
 void XmlNode::setAttrib(const char8_t* attrib, std::vector<double> values) {
     putAttrib(new DoubleArrayAttribute(attrib, std::move(values)));
+}
+
+void XmlNode::addExtras(const xoj::Extras& extras) {
+    for (const auto& [name, value]: extras.get()) {
+        std::u8string attribute = xoj::util::utf8(name).str();
+        const bool taken = std::any_of(attributes.begin(), attributes.end(),
+                                       [&](const auto& a) { return a->getName() == attribute; });
+        if (!taken) {
+            attributes.emplace_back(new TextAttribute(std::move(attribute), xoj::util::utf8(value).str()));
+        }
+    }
 }
 
 void XmlNode::writeOut(OutputStream* out, ProgressListener* listener) {

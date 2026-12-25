@@ -38,7 +38,9 @@ XojPage::XojPage(XojPage const& page):
         pdfBackgroundPage(page.pdfBackgroundPage),
         backgroundColor(page.backgroundColor),
         backgroundVisible(page.backgroundVisible),
-        backgroundName(page.backgroundName) {
+        backgroundName(page.backgroundName),
+        extras(page.extras),
+        backgroundExtras(page.backgroundExtras) {
     this->layer.reserve(page.layer.size());
     std::transform(begin(page.layer), end(page.layer), std::back_inserter(this->layer),
                    [](auto* layer) { return layer->clone(); });
@@ -133,6 +135,7 @@ void XojPage::setBackgroundPdfPageNr(size_t page) {
     this->pdfBackgroundPage = page;
     this->bgType.format = PageTypeFormat::Pdf;
     this->bgType.config = "";
+    this->bgType.unknownStyle = "";
 }
 
 void XojPage::setBackgroundColor(Color color) { this->backgroundColor = color; }

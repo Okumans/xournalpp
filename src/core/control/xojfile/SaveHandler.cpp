@@ -144,6 +144,7 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
     root.reset(new XmlNode(TAG_NAMES[TagType::XOURNAL]));
 
     writeHeader();
+    writeExtras(root.get(), doc->getExtras());
 
     // Before the pages: the elements refer to the entries by name, and the container decides how all else is stored
     if (allowZipContainer()) {
@@ -399,6 +400,7 @@ void SaveHandler::visitShape(XmlNode* layer, const Shape* s, const PageNumbers& 
         if (auto al = label->getAlign(); al != TextAlignment::CENTER) {
             labelNode->setAttrib(attrs::ALIGN_STR, TextAlignment::NAMES[al]);
         }
+        writeExtras(labelNode, label->getExtras());
     }
 
     char idStr[17];
@@ -457,7 +459,11 @@ void SaveHandler::visitShapeAsStrokes(XmlNode* layer, const Shape* s, const Page
     for (const auto& e: xoj::shape::flattenToElements(*s)) {
         if (e->getType() == ELEMENT_TEXT) {
             // The label of the shape
+            const size_t first = layer->getChildren().size();
             visitText(layer, dynamic_cast<const Text*>(e.get()), pages);
+            if (layer->getChildren().size() > first) {
+                writeExtras(layer->getChildren()[first].get(), e->getExtras());
+            }
             continue;
         }
         const auto* flat = dynamic_cast<const Stroke*>(e.get());
@@ -525,6 +531,7 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const Document* doc)
     if (l->hasName()) {
         layer->setAttrib(xoj::xml_attrs::NAME_STR, l->getName().c_str());
     }
+    writeExtras(layer, l->getExtras());
 
     this->layerShapeTargets.clear();
     this->referencedTargets.clear();
@@ -565,7 +572,16 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const Document* doc)
 
 bool SaveHandler::allowElementLinks() const { return true; }
 
+bool SaveHandler::allowExtras() const { return true; }
+
+void SaveHandler::writeExtras(XmlNode* node, const xoj::Extras& extras) const {
+    if (allowExtras()) {
+        node->addExtras(extras);
+    }
+}
+
 void SaveHandler::visitElement(XmlNode* layer, const Element* e, const PageNumbers& pages) {
+    const size_t first = layer->getChildren().size();
     if (e->getType() == ELEMENT_SHAPE) {
         visitShape(layer, dynamic_cast<const Shape*>(e), pages);
     } else if (e->getType() == ELEMENT_STROKE) {
@@ -647,6 +663,10 @@ void SaveHandler::visitElement(XmlNode* layer, const Element* e, const PageNumbe
         link->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*l));
         link->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(l->getColor()).c_str());
     }
+    // An element can be written as several tags (a shape in a format without shapes): each gets them
+    for (size_t i = first; i < layer->getChildren().size(); ++i) {
+        writeExtras(layer->getChildren()[i].get(), e->getExtras());
+    }
 }
 
 void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, int id, const fs::path& target) {
@@ -654,6 +674,7 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
     root->addChild(page);
     page->setAttrib(xoj::xml_attrs::WIDTH_STR, p->getWidth());
     page->setAttrib(xoj::xml_attrs::HEIGHT_STR, p->getHeight());
+    writeExtras(page, p->getExtras());
 
     auto* background = new XmlNode(TAG_NAMES[TagType::BACKGROUND]);
     page->addChild(background);
@@ -706,6 +727,7 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
     } else {
         writeSolidBackground(background, p);
     }
+    writeExtras(background, p->getBackgroundExtras());
 
     // no layer, but we need to write one layer, else the old Xournal cannot read the file
     if (p->getLayerCount() == 0) {
@@ -722,8 +744,10 @@ void SaveHandler::writeSolidBackground(XmlNode* background, ConstPageRef p) {
     using xoj::xml_attrs::BackgroundType;
     background->setAttrib(xoj::xml_attrs::TYPE_STR, BackgroundType::NAMES[BackgroundType::SOLID]);
     background->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(p->getBackgroundColor()));
-    background->setAttrib(xoj::xml_attrs::STYLE_STR,
-                          PageTypeHandler::getStringForPageTypeFormat(p->getBackgroundType().format));
+    const PageType& type = p->getBackgroundType();
+    background->setAttrib(xoj::xml_attrs::STYLE_STR, type.unknownStyle.empty() ?
+                                                             PageTypeHandler::getStringForPageTypeFormat(type.format) :
+                                                             type.unknownStyle);
 
     // Not compatible with Xournal, so the background needs
     // to be changed to a basic one!

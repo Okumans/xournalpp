@@ -1,5 +1,6 @@
 #include "control/xojfile/XmlParserHelper.h"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstddef>
@@ -25,13 +26,18 @@
 #include "XmlValues.h"
 #include "filesystem.h"
 
-XmlParserHelper::AttributeMap::AttributeMap(const char** attributeNames, const char** attributeValues):
-        names(attributeNames), values(attributeValues) {}
+XmlParserHelper::AttributeMap::AttributeMap(const char** attributeNames, const char** attributeValues,
+                                            std::span<const char8_t* const> known):
+        names(attributeNames), values(attributeValues), known(known) {}
 
 auto XmlParserHelper::AttributeMap::operator[](std::u8string_view name) const -> std::optional<const char*> {
     for (auto it = this->names; *it != nullptr; ++it) {
         if ((*it | xoj::util::utf8) == name) {
-            // Name was found
+            // A name the parser reads but does not list would be kept as unknown as well. So it can read none such.
+            // Asked only for attributes that are there: most lookups are for absent ones
+            if (!isKnownAttribute(*it, this->known)) {
+                return std::nullopt;
+            }
             return this->values[as_unsigned(std::distance(this->names, it))];
         }
     }

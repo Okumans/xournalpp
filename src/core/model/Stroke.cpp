@@ -98,6 +98,7 @@ void Stroke::applyStyleFrom(const Stroke* other) {
     setStrokeCapStyle(other->getStrokeCapStyle());
     setLineStyle(other->getLineStyle());
     setLink(other->getLink());
+    setExtras(other->getExtras());
 
     static_cast<AudioContent&>(*this) = *other;
 }

@@ -96,6 +96,7 @@ void Document::clearDocument(bool destroy) {
     static std::atomic<uint64_t> lastContentId{0};
     this->contentId = ++lastContentId;
     this->imageSidecars.clear();
+    this->extras = {};
 
     this->filepath = fs::path{};
     this->diskFingerprint.reset();
@@ -652,6 +653,7 @@ auto Document::operator=(const Document& doc) -> Document& {
         this->diskFingerprint = doc.diskFingerprint;
         this->madeFrom = doc.madeFrom;
         this->pages = doc.pages;
+        this->extras = doc.extras;
         this->imageSidecars = doc.imageSidecars;
         this->attachPdf = doc.attachPdf;
         this->pathStorageMode = doc.pathStorageMode;
@@ -684,6 +686,7 @@ auto Document::copyForOutput() const -> std::unique_ptr<Document> {
     copy->password = this->password;
     copy->contentId = this->contentId;  // SaveJob::addPreview() compares it with the window's
     copy->imageSidecars = this->imageSidecars;
+    copy->extras = this->extras;
     copy->filepath = this->filepath;
     copy->diskFingerprint = this->diskFingerprint;
     copy->pdfFilepath = this->pdfFilepath;

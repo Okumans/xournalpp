@@ -21,6 +21,7 @@
 
 #include "Element.h"                   // for Element, Element::Index
 #include "ElementInsertionPosition.h"  // for InsertionOrder
+#include "Extras.h"                    // for Extras
 
 template <class T>
 using optional = std::optional<T>;
@@ -137,10 +138,16 @@ public:
     /// Back to having no name of its own
     void resetName();
 
+    /// See xoj::Extras
+    const xoj::Extras& getExtras() const { return extras; }
+    void setExtras(xoj::Extras value) { extras = std::move(value); }
+
 private:
     std::vector<ElementPtr> elements;
 
     bool visible = true;
 
     std::optional<std::string> name;
+
+    xoj::Extras extras;
 };

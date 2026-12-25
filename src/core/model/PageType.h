@@ -56,4 +56,10 @@ public:
      * Arguments for the format
      */
     std::string config;
+
+    /**
+     * The style written in the file if this version does not know it: the page is drawn as `format` (plain), and the
+     * name is saved again
+     */
+    std::string unknownStyle;
 };

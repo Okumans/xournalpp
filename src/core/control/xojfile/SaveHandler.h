@@ -38,6 +38,9 @@ class AudioAttachment;
 class AudioContent;
 class Document;
 class Element;
+namespace xoj {
+class Extras;
+}
 class Image;
 class Layer;
 class OutputStream;
@@ -113,6 +116,9 @@ protected:
 
     virtual void visitPage(XmlNode* root, ConstPageRef p, const Document* doc, int id, const fs::path& target);
     virtual void visitLayer(XmlNode* page, const Layer* l, const Document* doc);
+    /// Whether the file keeps what the loaded one said that this version does not understand (see xoj::Extras)
+    virtual bool allowExtras() const;
+    void writeExtras(XmlNode* node, const xoj::Extras& extras) const;
     /// Writes the tag(s) of an element, without its link
     void visitElement(XmlNode* layer, const Element* e, const PageNumbers& pages);
     /// Whether any element can have the address of a link, not only the element made for it

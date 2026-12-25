@@ -86,6 +86,10 @@ auto LoadHandler::getMissingPdfFilename() const -> const fs::path& { return this
 
 auto LoadHandler::getFileVersion() const -> int { return this->fileVersion; }
 
+void LoadHandler::setExtras(xoj::Extras extras) { this->extras = std::move(extras); }
+
+void LoadHandler::setBgExtras(xoj::Extras extras) { this->page->setBackgroundExtras(std::move(extras)); }
+
 void LoadHandler::addDocument(std::u8string creator, int fileVersion) {
     this->creator = std::move(creator);
     if (this->isGzFile) {
@@ -93,6 +97,7 @@ void LoadHandler::addDocument(std::u8string creator, int fileVersion) {
     }
 
     this->doc = std::make_unique<Document>(&this->dHandler);
+    this->doc->setExtras(std::exchange(this->extras, {}));
 }
 
 void LoadHandler::finalizeDocument() {
@@ -108,6 +113,7 @@ void LoadHandler::addPage(double width, double height) {
 
     this->page = std::make_shared<XojPage>(width, height, /*suppressLayerCreation*/ true);
     this->page->id = *this->pagesInFile.pageAt(this->pages.size());
+    this->page->setExtras(std::exchange(this->extras, {}));
     this->pages.emplace_back(this->page);
 }
 
@@ -254,6 +260,7 @@ void LoadHandler::loadBgPdf(bool attach, const fs::path& filename) {
 void LoadHandler::addLayer(const std::optional<std::string_view>& name) {
     xoj_assert(!this->layer);
     this->layer = std::make_unique<Layer>();
+    this->layer->setExtras(std::exchange(this->extras, {}));
 
     if (name) {
         this->layer->setName(std::string{*name});
@@ -329,6 +336,7 @@ void LoadHandler::addStroke(StrokeTool tool, Color color, double width, int fill
                             const LineStyle& lineStyle, fs::path filename, size_t timestamp) {
     xoj_assert(!this->stroke);
     this->stroke = std::make_unique<Stroke>();
+    this->stroke->setExtras(std::exchange(this->extras, {}));
 
     this->stroke->setToolType(tool);
     this->stroke->setColor(color);
@@ -377,6 +385,7 @@ void LoadHandler::finalizeStroke() {
 void LoadHandler::addShape(std::unique_ptr<Shape> newShape, fs::path filename, size_t timestamp) {
     xoj_assert(!this->shape);
     this->shape = std::move(newShape);
+    this->shape->setExtras(std::exchange(this->extras, {}));
     this->shapeLabel.reset();
     this->shapeLabelStyles.clear();
     this->skippingShapeLabel = false;
@@ -406,6 +415,7 @@ void LoadHandler::addShapeLabel(std::string font, double size, Color color, std:
         return;
     }
     this->shapeLabel = std::make_unique<Text>();
+    this->shapeLabel->setExtras(std::exchange(this->extras, {}));
     XojFont& f = this->shapeLabel->getFont();
     // The label is only a look: keep the default font name or size for values that can not be used
     if (!font.empty()) {
@@ -478,6 +488,7 @@ void LoadHandler::addText(std::string font, double size, xoj::util::Matrix matri
                           std::string styles, fs::path filename, size_t timestamp, ShapeId id) {
     xoj_assert(!this->text);
     this->text = std::make_unique<Text>();
+    this->text->setExtras(std::exchange(this->extras, {}));
     if (id != 0) {
         this->text->setId(id);
     }
@@ -515,6 +526,7 @@ void LoadHandler::addImageLegacy(double left, double top, double right, double b
                                  std::optional<xoj::util::Size<double>> size, ShapeId id) {
     xoj_assert(!this->image);
     this->image = std::make_unique<Image>();
+    this->image->setExtras(std::exchange(this->extras, {}));
     if (id != 0) {
         this->image->setId(id);
     }
@@ -525,6 +537,7 @@ void LoadHandler::addImageLegacy(double left, double top, double right, double b
 void LoadHandler::addImage(xoj::util::Matrix matrix, std::optional<xoj::util::Size<double>> size, ShapeId id) {
     xoj_assert(!this->image);
     this->image = std::make_unique<Image>();
+    this->image->setExtras(std::exchange(this->extras, {}));
     if (id != 0) {
         this->image->setId(id);
     }
@@ -593,6 +606,7 @@ void LoadHandler::addTexImageLegacy(double left, double top, double right, doubl
                                     std::optional<xoj::util::Size<double>> size, Color color, ShapeId id) {
     xoj_assert(!this->teximage);
     this->teximage = std::make_unique<TexImage>();
+    this->teximage->setExtras(std::exchange(this->extras, {}));
     if (id != 0) {
         this->teximage->setId(id);
     }
@@ -607,6 +621,7 @@ void LoadHandler::addTexImageLegacy(double left, double top, double right, doubl
 void LoadHandler::addTexImage(xoj::util::Matrix matrix, std::string text, Color color, ShapeId id) {
     xoj_assert(!this->teximage);
     this->teximage = std::make_unique<TexImage>();
+    this->teximage->setExtras(std::exchange(this->extras, {}));
     if (id != 0) {
         this->teximage->setId(id);
     }
@@ -651,6 +666,7 @@ void LoadHandler::finalizeTexImage() {
 
 void LoadHandler::addLink(TextAlignment align, std::string font, double size, xoj::util::Matrix matrix, Color color) {
     this->link = std::make_unique<Link>();
+    this->link->setExtras(std::exchange(this->extras, {}));
 
     this->link->setAlignment(align);
 

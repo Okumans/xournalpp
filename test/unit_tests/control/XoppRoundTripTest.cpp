@@ -16,67 +16,25 @@
 #include <config-test.h>
 #include <glib.h>
 #include <gtest/gtest.h>
-#include <zip.h>
 
 #include "control/xojfile/LoadHandler.h"
 #include "control/xojfile/SaveHandler.h"
 #include "model/Document.h"
-#include "util/GzInputStream.h"
+#include "model/Element.h"
+#include "model/Layer.h"
+#include "model/XojPage.h"
 #include "util/PathUtil.h"
 #include "util/StringUtils.h"
 
 #include "TempDir.h"
+#include "XoppXml.h"
 #include "filesystem.h"
 
 namespace {
 
-/// The XML of a .xopp (ZIP or gzip) or .xoj file
-std::string readXml(const fs::path& file) {
-    std::string xml;
-    std::vector<char> buffer(1 << 16);
-    int error = 0;
-    if (zip_t* zip = zip_open(char_cast(file.u8string().c_str()), ZIP_RDONLY, &error)) {
-        zip_file_t* entry = zip_fopen(zip, "content.xml", 0);
-        for (zip_int64_t n = 0; entry && (n = zip_fread(entry, buffer.data(), buffer.size())) > 0;) {
-            xml.append(buffer.data(), static_cast<size_t>(n));
-        }
-        zip_fclose(entry);
-        zip_close(zip);
-    } else {
-        xoj::util::GzInputStream in(file);
-        for (int n = 0; (n = in.read(buffer.data(), static_cast<unsigned int>(buffer.size()))) > 0;) {
-            xml.append(buffer.data(), static_cast<size_t>(n));
-        }
-    }
-    return xml;
-}
-
-struct Tag {
-    std::string name;
-    std::map<std::string, std::string> attributes;
-};
-
-/// The tags which stand for something of the document, with the names of their attributes
-std::vector<Tag> tagsOf(const std::string& xml) {
-    static const std::set<std::string> DOCUMENT_TAGS = {"xournal", "page",  "background", "layer", "stroke", "text",
-                                                        "image",   "shape", "teximage",   "link",  "label"};
-    std::vector<Tag> tags;
-    GMarkupParser parser = {};
-    parser.start_element = [](GMarkupParseContext*, const gchar* name, const gchar** attributes, const gchar** values,
-                              gpointer data, GError**) {
-        if (DOCUMENT_TAGS.contains(name)) {
-            Tag tag{name, {}};
-            for (size_t i = 0; attributes[i]; ++i) {
-                tag.attributes.emplace(attributes[i], values[i]);
-            }
-            static_cast<std::vector<Tag>*>(data)->push_back(std::move(tag));
-        }
-    };
-    GMarkupParseContext* context = g_markup_parse_context_new(&parser, GMarkupParseFlags(0), &tags, nullptr);
-    g_markup_parse_context_parse(context, xml.data(), static_cast<gssize>(xml.size()), nullptr);
-    g_markup_parse_context_free(context);
-    return tags;
-}
+using xoj::test::readXml;
+using xoj::test::Tag;
+using xoj::test::tagsOf;
 
 /// Loads a file of test/files and saves it again, both in a copy of its folder (a relative path stays the same)
 struct RoundTrip {
@@ -99,6 +57,18 @@ struct RoundTrip {
         auto doc = LoadHandler(&messages).loadDocument(input);
         SaveHandler handler;
         const fs::path output = tmp.path() / "saved.xopp";
+        // Nothing in the files of older versions is unknown
+        EXPECT_TRUE(doc->getExtras().empty()) << char_cast(name);
+        for (size_t i = 0; i < doc->getPageCount(); ++i) {
+            ConstPageRef page = static_cast<const Document*>(doc.get())->getPage(i);
+            EXPECT_TRUE(page->getExtras().empty() && page->getBackgroundExtras().empty()) << char_cast(name);
+            for (const Layer* layer: page->getLayersView()) {
+                EXPECT_TRUE(layer->getExtras().empty()) << char_cast(name);
+                for (const Element* e: layer->getElementsView()) {
+                    EXPECT_TRUE(e->getExtras().empty()) << char_cast(name) << ": " << e->getExtras().get()[0].first;
+                }
+            }
+        }
         handler.prepareSave(doc.get(), output);
         handler.saveTo(output);
         error = handler.getErrorMessage();
