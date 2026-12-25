@@ -42,12 +42,12 @@ void AbstractLatexDialog::setCompilationStatus(bool isTexValid, bool isCompilati
                                  false, 0, 0);
 }
 
-void AbstractLatexDialog::setTempRender(PopplerDocument* pdf) {
-    if (poppler_document_get_n_pages(pdf) < 1) {
+void AbstractLatexDialog::setTempRender(std::shared_ptr<const FormulaPdf> pdf) {
+    if (!pdf) {
         return;
     }
 
-    this->previewPdfPage.reset(poppler_document_get_page(pdf, 0), xoj::util::adopt);
+    this->previewPdf = std::move(pdf);
     this->previewMask.reset();
 
     // Queue rendering the changed preview.
@@ -60,12 +60,12 @@ void AbstractLatexDialog::previewDrawFunc(GtkDrawingArea*, cairo_t* cr, int widt
                                           AbstractLatexDialog* self) {
 
     // If we have nothing to render, do nothing!
-    if (!self->previewPdfPage) {
+    if (!self->previewPdf) {
         return;
     }
 
-    Range pageRange(0, 0, 0, 0);
-    poppler_page_get_size(self->previewPdfPage.get(), &pageRange.maxX, &pageRange.maxY);
+    const auto size = self->previewPdf->getSize();
+    const Range pageRange(0, 0, size.width, size.height);
 
     const double zoom =
             std::min(static_cast<double>(width) / pageRange.maxX, static_cast<double>(height) / pageRange.maxY);
@@ -75,7 +75,7 @@ void AbstractLatexDialog::previewDrawFunc(GtkDrawingArea*, cairo_t* cr, int widt
         // Need to rerender the preview
         self->previewMask = xoj::view::Mask(gtk_widget_get_scale_factor(GTK_WIDGET(self->previewDrawingArea)),
                                             pageRange, zoom, CAIRO_CONTENT_COLOR_ALPHA);
-        poppler_page_render(self->previewPdfPage.get(), self->previewMask.get());
+        self->previewPdf->render(self->previewMask.get());
     }
 
 

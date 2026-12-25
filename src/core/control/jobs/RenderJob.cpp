@@ -230,6 +230,7 @@ void RenderJob::renderToBuffer(cairo_t* cr, double zoom, const XojPageView::Rend
     localView.setPdfCache(pdfCache.get());
     const xoj::view::LinkMarks linkMarks{&xoj::interaction::linkLooksOf, look.linkColor, zoom};
     localView.setLinkMarks(&linkMarks);
+    localView.setHidden(look.hidden.get());
     localView.setMediaOverrides(snap.overrides.empty() ? nullptr : &snap.overrides);
 
     std::shared_lock<Document> lock(*this->view->xournal->getDocument());

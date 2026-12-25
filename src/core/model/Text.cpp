@@ -136,7 +136,6 @@ Text::Text(): RectangularElement(ELEMENT_TEXT) {
 
 Text::~Text() = default;
 
-// Not inEditing: no editor is open on a copy, and a copy which is exported or printed must not come out blank
 Text::Text(const Text& other):
         RectangularElement(other),
         AudioContent(other),
@@ -818,7 +817,6 @@ void Text::calcSize() const {
     this->sizeCalculated = true;
 }
 
-void Text::setInEditing(bool inEditing) { this->inEditing = inEditing; }
 
 auto Text::createPangoLayout() const -> xoj::util::GObjectSPtr<PangoLayout> {
     xoj::util::GObjectSPtr<PangoContext> c(pango_font_map_create_context(xoj::fonts::fontMap()), xoj::util::adopt);
@@ -855,7 +853,6 @@ void Text::updatePangoFont(PangoLayout* layout) const {
     pango_font_description_free(desc);
 }
 
-auto Text::isInEditing() const -> bool { return this->inEditing; }
 
 void Text::serialize(ObjectOutputStream& out) const {
     out.writeObject("Text");

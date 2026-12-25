@@ -142,15 +142,12 @@ TEST(LinkedWords, followTheTransformation) {
     EXPECT_NEAR(line.along.y, std::sin(std::numbers::pi / 6), 1e-6);
 }
 
-TEST(LinkedWords, noneWhileEditedAndForSpacesAtTheEndOfALine) {
+TEST(LinkedWords, noneInAWrappedLineEndAndNoneForTextWhichIsNotDrawn) {
     auto text = newText("one   \ntwo");
     text->setLinkRange(0, 3, url("a.org"));
-    text->setInEditing(true);
-    EXPECT_TRUE(linkedWordsOf(*text).empty());
     text->setLink(url("whole.org"));
-    EXPECT_TRUE(xoj::interaction::linkLooksOf(*text).empty()) << "the editor draws the text";
-    text->setInEditing(false);
     EXPECT_EQ(xoj::interaction::linkLooksOf(*text).size(), 2U);
+    EXPECT_EQ(xoj::interaction::linkLooksOf(*text, false).size(), 1U) << "only the mark of the element";
 }
 
 TEST(LinkedWords, thousandsInOnePass) {
@@ -234,9 +231,6 @@ TEST_F(PageLinksTest, wordsOfTheLabelOfARotatedShape) {
     links.elementsChanged();
     EXPECT_EQ(at(middle(*s->getLabel(), 5)), "label");
     EXPECT_EQ(at(middle(*s->getLabel(), 1)), "shape");
-    s->setLabelInEditing(true);
-    links.elementsChanged();
-    EXPECT_EQ(at(middle(*s->getLabel(), 5)), "shape");
 }
 
 TEST_F(PageLinksTest, hiddenLayersHaveNoLinks) {

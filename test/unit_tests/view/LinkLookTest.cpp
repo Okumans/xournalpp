@@ -29,6 +29,7 @@
 #include "model/XojPage.h"
 #include "util/raii/CairoWrappers.h"
 #include "view/DocumentView.h"
+#include "view/HiddenElements.h"
 #include "view/LinkLook.h"
 
 using namespace xoj::view;
@@ -171,4 +172,27 @@ TEST(LinkLook, marksAreForTheCanvasOnly) {
     EXPECT_TRUE(drawPage(plain, nullptr) == drawPage(linked, nullptr)) << "print, export and thumbnails show no marks";
     EXPECT_TRUE(drawPage(plain, nullptr) == drawPage(plain, &marks)) << "a page without links looks the same";
     EXPECT_FALSE(drawPage(linked, nullptr) == drawPage(linked, &marks));
+}
+
+// Any kind of element, not only the text the editor hides
+TEST(LinkLook, aHiddenElementHasNeitherPictureNorMark) {
+    const LinkMarks marks{&xoj::interaction::linkLooksOf, Color(0x0066ffU), 1};
+    const auto empty = std::make_shared<XojPage>(SIZE, SIZE);
+    for (auto& e: oneOfEachKind()) {
+        if (e->getType() == ELEMENT_IMAGE || e->getType() == ELEMENT_TEXIMAGE) {
+            continue;  // these have no picture
+        }
+        SCOPED_TRACE(e->getType());
+        e->setLink(std::make_shared<UrlTarget>("https://example.org"));
+        const auto page = std::make_shared<XojPage>(SIZE, SIZE);
+        const xoj::view::HiddenElements hidden({e.get()}, {});
+        page->getSelectedLayer()->addElement(std::move(e));
+
+        Picture p;
+        DocumentView view;
+        view.setLinkMarks(&marks);
+        view.setHidden(&hidden);
+        view.drawPage(page, p.context().get(), true);
+        EXPECT_TRUE(p == drawPage(empty, nullptr));
+    }
 }

@@ -161,7 +161,8 @@ jobs:
         if: always() && steps.build-test.outcome == 'success'
         run: |
           sudo apt-get install -y xvfb
-          GDK_BACKEND=x11 CI=true xvfb-run -a ./test/test-gtk-integration
+          GDK_BACKEND=x11 CI=true "$GITHUB_WORKSPACE/scripts/rerun-on-gtk-icon-crash.sh" "$RUNNER_TEMP/cores" \
+            xvfb-run -a ./test/test-gtk-integration
         working-directory: ${{github.workspace}}/build
       - name: 'Run display-dependent unit tests'
         # These tests skip themselves without a GTK display, so the plain test-units runs above never exercise them.

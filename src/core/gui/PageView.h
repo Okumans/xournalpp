@@ -38,6 +38,7 @@
 #include "util/raii/CairoWrappers.h"  // for CairoSurfaceSPtr
 #include "util/raii/GObjectSPtr.h"    // for GObjectSPtr
 #include "view/BindHighlight.h"       // for BindHighlight
+#include "view/HiddenElements.h"      // for HiddenElementsPtr
 #include "view/HoverHighlight.h"      // for HoverHighlight
 #include "view/LinkLook.h"            // for LinkLook
 #include "view/Mask.h"                // for Mask
@@ -204,6 +205,8 @@ public:
     Range getOverlayBoundsInLayout(xoj::util::Point<int> pos, double zoom) const;
 
     TextEditor* getTextEditor();
+    /// What of the page is drawn by somebody else, to be left out when this view draws the page. UI thread only
+    xoj::view::HiddenElementsPtr hiddenElements() const;
 
     /**
      * Returns a reference to the XojPage belonging to
@@ -399,7 +402,10 @@ private:
     struct RenderLook {
         bool markAudioStroke = false;
         Color linkColor{0U};
+        xoj::view::HiddenElementsPtr hidden;  ///< what the text editor draws instead
     };
+    /// The text editor was just made: draws the page again without what the editor draws itself
+    void redrawWhatTheTextEditorHides();
     /// Records what the next render job is to draw. With repaintRectMutex held, on the UI thread
     void requestRenderLocked(double zoom, int dpiScale);
 

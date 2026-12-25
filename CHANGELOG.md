@@ -237,6 +237,8 @@ Changes of the Okumans/xournalpp fork:
   or a plugin writes them, stay in the file when it is edited and saved here
 * Closing an Open or Save dialog while it still reads the names of the folders,
   as on a slow network drive, no longer crashes
+* A selection with a copy of a LaTeX formula no longer crashes while the page with
+  the formula is drawn
 * A plugin whose script runs for more than 10 seconds is stopped with a message
   (`timeLimit` in the `[plugin]` section of its `plugin.ini` changes the limit).
   The commands of plugins are greyed out while a job runs, and end an erasure
@@ -246,6 +248,8 @@ Changes of the Okumans/xournalpp fork:
   not loaded, and the plugin manager says why
 * A plugin which calls one of nine functions of other Xournal++ versions
   (`app.msgbox`, `app.uiAction`, ...) is told what to use instead
+* While a text box or a shape label is edited, its page thumbnails and layer
+  previews show it as it was, instead of leaving a gap
 
 ## 1.3.8
 

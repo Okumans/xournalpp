@@ -9,6 +9,7 @@
 #pragma once
 
 #include <mutex>
+#include <optional>
 #include <string>
 #include <typeinfo>
 #include <vector>
@@ -112,6 +113,9 @@ struct PageViewTestPeer {
         return v->buffer.isInitialized();
     }
 
+    static std::optional<xoj::interaction::FoundLink> linkAt(XojPageView* v, const PositionInputData& pos) {
+        return v->linkAt(pos);
+    }
     /// Whether the last press may follow a link on release
     static bool linkPressed(XojPageView* v) { return v->linkPress.has_value(); }
     /// Whether a link is marked under the hovering pointer

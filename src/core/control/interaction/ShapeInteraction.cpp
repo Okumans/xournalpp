@@ -405,7 +405,7 @@ std::unique_ptr<xoj::view::LinkLook> outlineLook(const Shape& s) {
 
 std::vector<xoj::view::LinkedWords> linkedWordsOfLabel(const Shape& s) {
     const Text* label = s.getLabel();
-    return label && !s.isLabelInEditing() ? xoj::view::linkedWordsOf(*label) : std::vector<xoj::view::LinkedWords>();
+    return label ? xoj::view::linkedWordsOf(*label) : std::vector<xoj::view::LinkedWords>();
 }
 }  // namespace
 

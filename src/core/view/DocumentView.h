@@ -24,6 +24,7 @@ class PdfCache;
 
 namespace xoj::view {
 struct BackgroundFlags;
+class HiddenElements;
 };
 
 class DocumentView {
@@ -65,6 +66,8 @@ public:
     void setMediaOverrides(const std::vector<xoj::view::MediaRenderOverride>* overrides);
     /// Marks the links of the page. By default they are not marked.
     void setLinkMarks(const xoj::view::LinkMarks* marks);
+    /// Leaves these out. By default everything is drawn: only the canvas, which shows them otherwise, hides anything.
+    void setHidden(const xoj::view::HiddenElements* hidden);
 
     /**
      * Drawing first step
@@ -95,6 +98,7 @@ private:
     PdfCache* pdfCache = nullptr;
     const std::vector<xoj::view::MediaRenderOverride>* mediaOverrides = nullptr;
     const xoj::view::LinkMarks* linkMarks = nullptr;
+    const xoj::view::HiddenElements* hidden = nullptr;
     bool dontRenderEditingStroke = false;
     bool markAudioStroke = false;
 

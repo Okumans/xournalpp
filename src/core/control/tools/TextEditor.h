@@ -42,6 +42,7 @@
 #include "util/raii/GObjectSPtr.h"
 #include "util/raii/GSourceURef.h"
 #include "util/raii/PangoSPtr.h"
+#include "view/HiddenElements.h"  // for HiddenElementsPtr
 
 class Control;
 class Layer;
@@ -85,6 +86,11 @@ public:
 
     /// The shape whose label is edited, or nullptr for a text box
     Shape* getLabelShape() const { return this->labelShape; }
+    /// What of the page the editor draws itself: the text box it changes, or the shape whose label it edits. nullptr
+    /// for a text which is not on the page yet. Only to compare with, as it may have been deleted.
+    const Element* getHiddenElement() const;
+    /// The same for who draws the page. To ask again after anything was written to the page
+    xoj::view::HiddenElementsPtr getHiddenElements() const;
 
     /** Represents the different kinds of text selection */
     enum class SelectType { WORD, PARAGRAPH, ALL };

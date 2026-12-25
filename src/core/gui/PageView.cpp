@@ -278,6 +278,7 @@ void XojPageView::startText(double x, double y) {
         this->textEditor = std::make_unique<TextEditor>(xournal->getControl(), page, xournal->getWidget(), x, y);
         this->overlayViews.emplace_back(std::make_unique<xoj::view::TextEditionView>(this->textEditor.get(), this));
         this->xournal->getControl()->setStatusTextEditing(true);
+        redrawWhatTheTextEditorHides();
         // The editor is now reachable through Control::getTextEditor
         this->xournal->getControl()->notifyStyleBars();
     }
@@ -307,6 +308,7 @@ bool XojPageView::startShapeLabel(const Element* shape, ShapeId id, double x, do
     this->overlayViews.emplace_back(std::make_unique<xoj::view::TextEditionView>(this->textEditor.get(), this));
     // The editor placed the cursor with a synthetic press; this double-click is not a drag in the text
     this->textEditor->mouseReleased();
+    redrawWhatTheTextEditorHides();
     this->xournal->getControl()->setStatusTextEditing(true);
     this->xournal->getCursor()->setSmartSelectText(true);
     this->xournal->getControl()->notifyStyleBars();
@@ -1487,7 +1489,18 @@ void XojPageView::requestRenderLocked(double zoom, int dpiScale) {
     this->requestedZoom = zoom;
     this->requestedDpiScale = dpiScale;
     this->requestedLook = {this->xournal->getControl()->getToolHandler()->getToolType() == TOOL_PLAY_OBJECT,
-                           this->settings->getCanvasColor(CanvasRole::LinkHighlight)};
+                           this->settings->getCanvasColor(CanvasRole::LinkHighlight), hiddenElements()};
+}
+
+auto XojPageView::hiddenElements() const -> xoj::view::HiddenElementsPtr {
+    // Null while the editor is being deleted: what it writes to the page then is drawn
+    return this->textEditor ? this->textEditor->getHiddenElements() : nullptr;
+}
+
+void XojPageView::redrawWhatTheTextEditorHides() {
+    if (const Element* e = this->textEditor->getHiddenElement()) {
+        rerenderElement(e);
+    }
 }
 
 void XojPageView::rerenderPage(bool sizeChanged) {

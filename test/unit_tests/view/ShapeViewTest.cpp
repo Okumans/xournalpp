@@ -16,6 +16,7 @@
 #include "model/TextAlignment.h"
 #include "util/Color.h"
 #include "util/raii/CairoWrappers.h"
+#include "view/HiddenElements.h"
 #include "view/ShapeView.h"
 #include "view/View.h"
 
@@ -37,11 +38,13 @@ struct Rendered {
     }
 };
 
-Rendered render(const Shape& shape) {
+Rendered render(const Shape& shape, const xoj::view::HiddenElements* hidden = nullptr) {
     Rendered out{
             xoj::util::CairoSurfaceSPtr(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 200, 100), xoj::util::adopt)};
     xoj::util::CairoSPtr cr(cairo_create(out.surface.get()), xoj::util::adopt);
-    xoj::view::ShapeView(&shape).draw(xoj::view::Context::createDefault(cr.get()));
+    auto ctx = xoj::view::Context::createDefault(cr.get());
+    ctx.hidden = hidden;
+    xoj::view::ShapeView(&shape).draw(ctx);
     return out;
 }
 }  // namespace
@@ -153,8 +156,8 @@ TEST(ShapeView, LabelIsNotDrawnWhileItIsEdited) {
     style.width = 2;
     auto shape = Shape::makeClosed(ShapeKind::Rectangle, {{100, 50}, 160, 80, 0}, Color(0xff0000U), style);
     shape->setLabel(makeLabel("Hi there"));
-    shape->setLabelInEditing(true);
-    const auto img = render(*shape);
+    const xoj::view::HiddenElements hidden({}, {shape.get()});
+    const auto img = render(*shape, &hidden);
     for (int y = 0; y < 100; ++y) {
         for (int x = 0; x < 200; ++x) {
             EXPECT_FALSE(isDark(img.at(x, y)));
@@ -193,9 +196,9 @@ TEST(ShapeView, LineClippedAroundLabel) {
     ASSERT_LT(gx0, 100);
     ASSERT_GT(gx1, 100);
 
+    const xoj::view::HiddenElements hidden({}, {shape.get()});
     for (const bool editing: {false, true}) {
-        shape->setLabelInEditing(editing);
-        const auto img = render(*shape);
+        const auto img = render(*shape, editing ? &hidden : nullptr);
         int lineOutside = 0;
         for (int y = 0; y < 100; ++y) {
             for (int x = 0; x < 200; ++x) {

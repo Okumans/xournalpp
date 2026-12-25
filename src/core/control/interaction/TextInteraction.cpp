@@ -20,9 +20,6 @@ Hit TextInteraction::hitTest(const Element& e, double x, double y, const HitCont
 
 std::unique_ptr<xoj::view::LinkLook> TextInteraction::linkLook(const Element& e) const {
     const auto& text = static_cast<const Text&>(e);
-    if (text.isInEditing()) {
-        return nullptr;  // the editor draws the text, which is another one by now
-    }
     return std::make_unique<xoj::view::UnderlineLook>(
             xoj::view::UnderlineLook::linesOf(text.getTransformation(), text.createFilledPangoLayout().get()));
 }
