@@ -284,6 +284,8 @@ TEST_P(CanvasHiDpiRenderingTest, strokesAreRenderedAtDeviceResolutionWhileDrawin
     const double zoom = GetParam();
     // Select a styled tool before layout settles so the style bar is already shown when the page position is measured
     control->selectTool(TOOL_PEN);
+    // A tiling compositor resizes the window after it is shown: the zoom must not follow it
+    control->getZoomControl()->setZoomFitMode(false);
     control->getZoomControl()->setZoom(zoom);
     pump(300);
     auto* xv = window->getXournal();
@@ -299,41 +301,6 @@ TEST_P(CanvasHiDpiRenderingTest, strokesAreRenderedAtDeviceResolutionWhileDrawin
             "z" + std::to_string(static_cast<int>(std::lround(zoom * 100))) + "_s" + std::to_string(scale);
     RecordProperty("scale", scale);
 
-    auto* scroll = xv->getScrollHandling();
-    // Reset any scroll added by the style bar appearing so the top of the page stays in the canvas crop,
-    // and match the whole-pixel origin of the reference crop after zoom centers the new viewport.
-    gtk_adjustment_set_value(scroll->getVertical(), 0.0);
-    for (auto* adjustment: {scroll->getHorizontal(), scroll->getVertical()}) {
-        gtk_adjustment_set_value(adjustment, std::round(gtk_adjustment_get_value(adjustment)));
-    }
-    pump(150);
-    const auto pageOrigin = [&]() {
-        const auto layoutPos = pv->getPixelPosition();
-        return std::pair{layoutPos.x - static_cast<int>(gtk_adjustment_get_value(scroll->getHorizontal())),
-                         layoutPos.y - static_cast<int>(gtk_adjustment_get_value(scroll->getVertical()))};
-    };
-    const auto [px, py] = pageOrigin();
-    const auto canvasSize = [&]() {
-        return std::pair{gtk_widget_get_width(canvas()), gtk_widget_get_height(canvas())};
-    };
-    const auto measuredSize = canvasSize();
-    // Only compare the part of the page visible in the canvas, 2px away from the page border (shadow/selection frame)
-    const int pw = std::min(pv->getDisplayWidth(), gtk_widget_get_width(canvas()) - px) - 4;
-    const int ph = std::min(pv->getDisplayHeight(), gtk_widget_get_height(canvas()) - py) - 4;
-    ASSERT_GT(pw, 100);
-    ASSERT_GT(ph, 100);
-
-    auto pageCrop = [&, px = px, py = py](const Image& canvasImg) {
-        return crop(canvasImg, (px + 2) * scale, (py + 2) * scale, pw * scale, ph * scale);
-    };
-    auto refCrop = [&](int s) {
-        Image full = renderReference(s, zoom, pv->getDisplayWidth(), pv->getDisplayHeight());
-        return crop(full, 2 * s, 2 * s, pw * s, ph * s);
-    };
-
-    const double visW = (pw - 20) / zoom;
-    const double visH = (ph - 20) / zoom;
-
     struct Case {
         const char* name;
         ToolType tool;
@@ -341,6 +308,43 @@ TEST_P(CanvasHiDpiRenderingTest, strokesAreRenderedAtDeviceResolutionWhileDrawin
     for (Case c: {Case{"pen", TOOL_PEN}, Case{"highlighter", TOOL_HIGHLIGHTER}}) {
         SCOPED_TRACE(c.name);
         control->selectTool(c.tool);
+        // The style bar of the tool may leave the canvas another size: measure for each tool
+        pump(300);
+        auto* scroll = xv->getScrollHandling();
+        // Reset any scroll added by the style bar appearing so the top of the page stays in the canvas crop,
+        // and match the whole-pixel origin of the reference crop after zoom centers the new viewport.
+        gtk_adjustment_set_value(scroll->getVertical(), 0.0);
+        for (auto* adjustment: {scroll->getHorizontal(), scroll->getVertical()}) {
+            gtk_adjustment_set_value(adjustment, std::round(gtk_adjustment_get_value(adjustment)));
+        }
+        pump(150);
+        const auto pageOrigin = [&]() {
+            const auto layoutPos = pv->getPixelPosition();
+            return std::pair{layoutPos.x - static_cast<int>(gtk_adjustment_get_value(scroll->getHorizontal())),
+                             layoutPos.y - static_cast<int>(gtk_adjustment_get_value(scroll->getVertical()))};
+        };
+        const auto [px, py] = pageOrigin();
+        const auto canvasSize = [&]() {
+            return std::pair{gtk_widget_get_width(canvas()), gtk_widget_get_height(canvas())};
+        };
+        const auto measuredSize = canvasSize();
+        // Only compare the part of the page visible in the canvas, 2px away from its border (shadow/selection frame)
+        const int pw = std::min(pv->getDisplayWidth(), gtk_widget_get_width(canvas()) - px) - 4;
+        const int ph = std::min(pv->getDisplayHeight(), gtk_widget_get_height(canvas()) - py) - 4;
+        ASSERT_GT(pw, 100);
+        ASSERT_GT(ph, 100);
+
+        auto pageCrop = [&, px = px, py = py](const Image& canvasImg) {
+            return crop(canvasImg, (px + 2) * scale, (py + 2) * scale, pw * scale, ph * scale);
+        };
+        auto refCrop = [&](int s) {
+            Image full = renderReference(s, zoom, pv->getDisplayWidth(), pv->getDisplayHeight());
+            return crop(full, 2 * s, 2 * s, pw * s, ph * s);
+        };
+
+        const double visW = (pw - 20) / zoom;
+        const double visH = (ph - 20) / zoom;
+
         // Wait for the asynchronous page rendering (RenderJob) to catch up with the zoom/previous strokes, so that the
         // frames below only measure the drawing paths and not a pending re-render.
         for (int i = 0; i < 100 && diff(pageCrop(renderCanvas(scale)), refCrop(scale)).max > 2; i++) {
@@ -363,9 +367,10 @@ TEST_P(CanvasHiDpiRenderingTest, strokesAreRenderedAtDeviceResolutionWhileDrawin
         pv->repaintPage();
         Image committed = renderCanvas(scale);
 
-        // Everything is compared where the page was at the start
-        ASSERT_EQ(canvasSize(), measuredSize) << "the window was resized during the test";
-        ASSERT_EQ(pageOrigin(), std::pair(px, py)) << "the page moved during the test";
+        // Everything is compared where the page was before drawing, at the zoom asked for
+        ASSERT_DOUBLE_EQ(control->getZoomControl()->getZoom(), zoom);
+        ASSERT_EQ(canvasSize(), measuredSize) << "the canvas was resized while drawing";
+        ASSERT_EQ(pageOrigin(), std::pair(px, py)) << "the page moved while drawing";
 
         Image ref = refCrop(scale);
         Image drawingCrop = pageCrop(drawing);
