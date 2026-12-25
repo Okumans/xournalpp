@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstddef>   // for size_t
+#include <memory>    // for shared_ptr
 #include <optional>  // for optional
 #include <string>    // for string
 #include <vector>    // for vector
@@ -105,6 +106,9 @@ public:
      * Copies this page an all it's contents to a new page
      */
     XojPage* clone();
+
+    /// A copy which is still this page: it keeps the id, so links find it. For Document::copyForOutput()
+    std::shared_ptr<XojPage> copyForOutput() const;
 
 private:
     PageId id = newPageId();

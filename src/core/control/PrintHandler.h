@@ -38,7 +38,7 @@ public:
  * @param currentPage 0-based
  * @param selectedPages The pages chosen when the dialog opens (0-based). All pages if empty.
  */
-std::unique_ptr<PrintSession> print(const OutputSource& source, GladeSearchpath* gladeSearchPath, Settings* settings,
+std::unique_ptr<PrintSession> print(OutputSource source, GladeSearchpath* gladeSearchPath, Settings* settings,
                                     size_t currentPage, const std::vector<size_t>& selectedPages, GtkWindow* parent,
                                     std::function<void()> onFinished = {});
 

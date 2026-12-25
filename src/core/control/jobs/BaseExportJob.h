@@ -31,6 +31,8 @@ bool testExportTarget(Document* doc, const fs::path& file, std::string& errorMsg
 class BaseExportJob: public BlockingJob {
 public:
     BaseExportJob(Control* control, const std::string& name);
+    /// For an export which has asked for its source before the job was made
+    BaseExportJob(Control* control, const std::string& name, OutputSource source);
 
 protected:
     ~BaseExportJob() override;

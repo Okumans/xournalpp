@@ -8,7 +8,6 @@
  */
 
 #include <chrono>
-#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -26,33 +25,10 @@
 #include "control/xojfile/SaveHandler.h"
 #include "undo/UndoRedoHandler.h"
 
+#include "HeldWorker.h"
 #include "ToolFixture.h"
 
-using namespace std::chrono_literals;
-
 namespace {
-
-/// A background job which stays in run() until released
-struct HeldWorker {
-    std::promise<void> reached;
-    std::promise<void> release;
-};
-
-class HoldingJob final: public Job {
-public:
-    explicit HoldingJob(HeldWorker& state): state(state) {}
-    JobType getType() override { return JOB_TYPE_AUTOSAVE; }
-
-protected:
-    ~HoldingJob() override = default;
-    void run() override {
-        state.reached.set_value();
-        state.release.get_future().wait_for(10s);
-    }
-
-private:
-    HeldWorker& state;
-};
 
 std::string gunzip(const fs::path& file) {
     std::string result;

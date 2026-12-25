@@ -25,6 +25,7 @@ class CustomExportJob: public BaseExportJob {
 public:
     /// To be constructed in the UI thread, see ExportFormat::prepare()
     CustomExportJob(Control* control, fs::path output, std::unique_ptr<ExportParameters> params);
+    CustomExportJob(Control* control, OutputSource source, fs::path output, std::unique_ptr<ExportParameters> params);
 
     /// Starts an export the user asked for. Asks first if it would replace files which the file chooser did not show.
     static void start(Control* control, fs::path output, std::unique_ptr<ExportParameters> params);
