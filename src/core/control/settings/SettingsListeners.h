@@ -11,7 +11,9 @@
 #include <cstdint>     // for uint32_t, uint64_t
 #include <functional>  // for function
 #include <map>         // for map
-#include <memory>      // for shared_ptr, weak_ptr
+#include <memory>      // for shared_ptr
+
+#include "util/Registration.h"  // for Registration
 
 /**
  * What a changed setting affects. Every setter which saves names it (Settings::changed()), and each part of the
@@ -43,25 +45,6 @@ constexpr SettingsGroup operator&(SettingsGroup a, SettingsGroup b) {
 /// Whether the two have a group in common
 constexpr bool intersects(SettingsGroup a, SettingsGroup b) { return (a & b) != SettingsGroup::None; }
 
-/// Ends the subscription when destroyed. It may outlive what it was subscribed to.
-class SettingsSubscription {
-public:
-    SettingsSubscription() = default;
-    SettingsSubscription(SettingsSubscription&& other) noexcept;
-    SettingsSubscription& operator=(SettingsSubscription&& other) noexcept;
-    ~SettingsSubscription();
-
-    void reset();
-
-private:
-    friend class SettingsListeners;
-    struct State;
-    SettingsSubscription(std::weak_ptr<State> state, uint64_t id);
-
-    std::weak_ptr<State> state;
-    uint64_t id = 0;
-};
-
 /**
  * Collects the changed groups and tells the subscribers when asked to, each at most once per delivery.
  * For the UI thread only.
@@ -73,7 +56,7 @@ public:
     SettingsListeners();
 
     /// @param callback gets those of `groups` which changed
-    [[nodiscard]] SettingsSubscription subscribe(SettingsGroup groups, Callback callback);
+    [[nodiscard]] xoj::util::Registration subscribe(SettingsGroup groups, Callback callback);
 
     void add(SettingsGroup groups);
     bool hasPending() const;
@@ -83,6 +66,7 @@ public:
     void deliver();
 
 private:
-    std::shared_ptr<SettingsSubscription::State> state;
+    struct State;
+    std::shared_ptr<State> state;
     SettingsGroup pending = SettingsGroup::None;
 };

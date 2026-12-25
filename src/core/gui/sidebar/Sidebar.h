@@ -17,7 +17,7 @@
 
 #include <gtk/gtk.h>  // for GtkWidget, Gtk...
 
-#include "control/settings/SettingsListeners.h"        // for SettingsSubscription
+#include "control/settings/SettingsListeners.h"        // for SettingsListeners
 #include "model/DocumentChangeType.h"                  // for DocumentChange...
 #include "model/DocumentListener.h"                    // for DocumentListener
 #include "util/raii/GSourceURef.h"                     // for GSourceURef
@@ -127,7 +127,7 @@ private:
     size_t currentTabIdx{0};
 
     xoj::util::GSourceURef layoutIdle;
-    SettingsSubscription settingsSubscription;
+    xoj::util::Registration settingsSubscription;
 };
 
 class SidebarTabButton {

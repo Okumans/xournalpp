@@ -520,4 +520,49 @@ TEST_F(ExportFormatsGtkTest, FileChooserSuggestsNameAndFilterOfTheFormat) {
     EXPECT_EQ(files(), Names{});
 }
 
+GtkWidget* findByType(GtkWidget* root, const char* type) {
+    if (g_strcmp0(G_OBJECT_TYPE_NAME(root), type) == 0) {
+        return root;
+    }
+    for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
+        if (GtkWidget* found = findByType(c, type)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+/// GTK still removes buttons from the path bar when the dialog was closed while it looked up the names of the folders
+TEST_F(ExportFormatsGtkTest, aFileChooserClosedAtOnceKeepsItsPathBar) {
+    // Closed at different points of the lookup
+    for (int iterations = 0; iterations < 30; ++iterations) {
+        control->exportAsPdf();
+        GtkWindow* chooser = nullptr;
+        ASSERT_TRUE(waitFor([&] {
+            chooser = findToplevel([](GtkWidget* w) { return GTK_IS_FILE_CHOOSER(w); });
+            return chooser != nullptr;
+        }));
+        for (int i = 0; i < iterations; ++i) {
+            g_main_context_iteration(nullptr, false);
+        }
+        GtkWidget* pathBar = findByType(GTK_WIDGET(chooser), "GtkPathBar");
+        ASSERT_NE(pathBar, nullptr) << "GTK has another path bar now: see keepClosedChoosersUntilReported()";
+        GtkWidget* buttons = findByType(pathBar, "GtkBox");
+        ASSERT_NE(buttons, nullptr);
+        gpointer keptBar = pathBar;
+        gpointer keptButtons = buttons;
+        g_object_add_weak_pointer(G_OBJECT(pathBar), &keptBar);
+        g_object_add_weak_pointer(G_OBJECT(buttons), &keptButtons);
+
+        G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+        gtk_dialog_response(GTK_DIALOG(chooser), GTK_RESPONSE_CANCEL);
+        G_GNUC_END_IGNORE_DEPRECATIONS
+        runMainLoop();
+        ASSERT_NE(keptBar, nullptr);
+        ASSERT_NE(keptButtons, nullptr);
+        g_object_remove_weak_pointer(G_OBJECT(pathBar), &keptBar);
+        g_object_remove_weak_pointer(G_OBJECT(buttons), &keptButtons);
+    }
+}
+
 }  // namespace

@@ -181,6 +181,26 @@ static std::tuple<std::optional<std::string>,       // Error
     return std::make_tuple(std::nullopt, elements);
 }
 
+/**
+ * Every C function which Lua runs for the library is called through this: a C++ exception must not cross the C frames
+ * of Lua. It becomes a Lua error, after the objects of the function are destroyed. A Lua error raised inside the
+ * function is a longjmp and skips destructors: the functions check their arguments before they make objects.
+ */
+static int applib_guarded(lua_State* L) {
+    const lua_CFunction function = lua_tocfunction(L, lua_upvalueindex(1));
+    try {
+        return function(L);
+    } catch (const std::exception& e) {
+        lua_pushstring(L, e.what());
+    }
+    return lua_error(L);  // Outside the handler: it does not return
+}
+
+static void pushGuarded(lua_State* L, lua_CFunction function) {
+    lua_pushcfunction(L, function);
+    lua_pushcclosure(L, applib_guarded, 1);
+}
+
 static int luaLErrorAfterUnlock(lua_State* L, std::shared_lock<Document>& lock, const std::string& message) {
     // Lua errors may use longjmp and bypass destructors unless Lua is compiled as C++:
     // https://www.lua.org/manual/5.4/manual.html#4.4
@@ -282,13 +302,9 @@ static int applib_fileDialogSave(lua_State* L) {
     Plugin* plugin = Plugin::getPluginFromLua(L);
     Control* ctrl = controlWithWindow(L);
 
-    auto callback = [plugin, luaCallback = std::string(luaCallback)](std::optional<fs::path> p) {
-        if (p && !p->empty()) {
-            plugin->callFunction(luaCallback, p.value().string().c_str());
-        } else {
-            plugin->callFunction(luaCallback, "");
-        }
-    };
+    auto callback = plugin->bind([plugin, luaCallback = std::string(luaCallback)](std::optional<fs::path> p) {
+        plugin->call(luaCallback, p ? p->string() : std::string(), PluginCall::ANSWER);
+    });
 
     auto popup = xoj::popup::PopupWindowWrapper<xoj::SaveExportDialog>(ctrl->getSettings(), std::move(suggestedPath),
                                                                        _("Save File"), _("Save"), std::move(callback));
@@ -342,10 +358,10 @@ static int applib_fileDialogOpen(lua_State* L) {
     Control* ctrl = plugin->getControl();
 
     xoj::OpenDlg::showMultiFormatDialog(ctrl->getGtkWindow(), formats,
-                                        [plugin, callback = std::string(callback)](fs::path path) {
+                                        plugin->bind([plugin, callback = std::string(callback)](fs::path path) {
                                             g_message("%s", (_F("file: {1}") % path.string()).c_str());
-                                            plugin->callFunction(callback, path.string().c_str());
-                                        });
+                                            plugin->call(callback, path.string(), PluginCall::ANSWER);
+                                        }));
     return 0;
 }
 
@@ -397,7 +413,7 @@ static int applib_openDialog(lua_State* L) {
 
     XojMsgBox::askQuestionWithMarkup(nullptr, header, msg, buttons, plugin->bind([cb, plugin](int response) {
         if (cb != "" && response >= 1) {
-            plugin->callFunction(cb, static_cast<ptrdiff_t>(response));
+            plugin->call(cb, static_cast<ptrdiff_t>(response), PluginCall::ANSWER);
         }
     }));
 
@@ -854,7 +870,7 @@ static int addElements(lua_State* L, Control* control, const char* key, const ch
     //  2 = array of tables
 
     bool read_ok = false;
-    lua_pushcfunction(L, readElements);
+    pushGuarded(L, readElements);
     {
         ElementBatch batch{control, read, {}};
         lua_pushlightuserdata(L, &batch);
@@ -4016,7 +4032,11 @@ static const luaL_Reg applib[] = {{"openDialog", applib_openDialog},
  * Open application Library
  */
 inline int luaopen_app(lua_State* L) {
-    luaL_newlib(L, applib);
+    lua_createtable(L, 0, static_cast<int>(std::size(applib) - 1));
+    for (const luaL_Reg* entry = applib; entry->name; ++entry) {
+        pushGuarded(L, entry->func);
+        lua_setfield(L, -2, entry->name);
+    }
 
     lua_newtable(L);  // table of constants
     // ToolType enum

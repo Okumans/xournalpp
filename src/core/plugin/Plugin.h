@@ -12,9 +12,12 @@
 #pragma once
 
 #include <cstddef>  // for size_t
+#include <deque>    // for deque
 #include <limits>   // for numeric_limits
 #include <memory>   // for unique_ptr
+#include <set>      // for set
 #include <unordered_map>
+#include <variant>  // for variant
 
 #include "config-features.h"  // for ENABLE_PLUGINS
 
@@ -29,6 +32,7 @@
 #include "util/raii/AliveFlag.h"  // for AliveFlag
 #include "util/raii/GObjectSPtr.h"
 
+#include "ScriptClock.h"
 #include "filesystem.h"  // for path
 
 extern "C" {
@@ -39,6 +43,16 @@ class Plugin;
 class Control;
 class ToolMenuHandler;
 struct KeyEvent;
+
+/// What a callback of a plugin gets: nothing, a mode or button, or a file path
+using PluginArgument = std::variant<std::monostate, ptrdiff_t, std::string>;
+
+/// Why Lua is run, which decides what happens while a job blocks the application
+enum class PluginCall {
+    COMMAND,  ///< A menu entry, toolbar button or key: not run while blocked
+    ANSWER,   ///< The answer of a dialog, which the script waits for: run when the block ends
+    SETUP,    ///< While the application starts: initUi()
+};
 
 struct MenuEntry final {
     MenuEntry() = default;
@@ -87,6 +101,8 @@ struct ToolbarButtonEntry final {
     std::string iconName{};     ///< name of the icon which should be stored as iconName + ".svg"
     std::string callback{};     ///< Callback function name
     ptrdiff_t mode{std::numeric_limits<ptrdiff_t>::max()};  ///< mode in which the callback function is run
+    /// Disabled while the plugin cannot be used; the button follows it
+    xoj::util::GObjectSPtr<GSimpleAction> action;
 };
 
 struct ToolbarPlaceholderEntry final {
@@ -158,6 +174,9 @@ public:
     // Execute toolbar button
     void executeToolbarButton(ToolbarButtonEntry* entry);
 
+    /// Greys out the menu entries and toolbar buttons while a job blocks the application
+    void setCommandsEnabled(bool enabled);
+
     /// @return the Plugin name
     auto getName() const -> std::string const&;
 
@@ -213,14 +232,30 @@ public:
     /// Get Plugin from lua engine
     static auto getPluginFromLua(lua_State* lua) -> Plugin*;
 
-    /// Execute lua function
-    auto callFunction(const std::string& fnc, ptrdiff_t mode = std::numeric_limits<ptrdiff_t>::max()) -> bool;
-    auto callFunction(const std::string& fnc, const char* s) -> bool;
+    /**
+     * The only way into the Lua code once the script is loaded. Ends the gestures which hold elements of the document,
+     * limits the time and reports an error.
+     * @return whether the function ran to its end without an error; false if it was refused or postponed
+     */
+    bool call(const std::string& fnc, PluginArgument argument = {}, PluginCall kind = PluginCall::COMMAND);
 
 private:
+    /// Before a command or an answer: nothing may hold elements of the document
+    void prepareUserCall();
+    /// Keeps the answer until the application is no longer blocked
+    void postpone(const std::string& fnc, PluginArgument argument);
+    void runPostponedCalls();
+    bool invoke(const std::string& fnc, const PluginArgument& argument);
+    /// Runs the function and the `nargs` arguments on top of the stack, with the time limit and the error report
+    bool runProtected(int nargs);
+    void reportError(const std::string& message);
+
     xoj::util::AliveFlag aliveFlag;
     Control* control;                                      ///< The main controller
+    ScriptClock clock;                                     ///< Before `lua`, which uses it until it is closed
     std::unique_ptr<lua_State, LuaDeleter> lua{};          ///< Lua engine
+    std::deque<std::pair<std::string, PluginArgument>> postponed;  ///< Answers which wait for the block to end
+    std::set<std::string> reportedErrors;                          ///< Each is shown once per action of the user
     std::vector<MenuEntry> menuEntries;                    ///< All registered menu entries
     xoj::util::GObjectSPtr<GMenu> menuSection;             ///< Menu section containing the menu entries
     std::vector<ToolbarButtonEntry> toolbarButtonEntries;  ///< All registered toolbar button entries

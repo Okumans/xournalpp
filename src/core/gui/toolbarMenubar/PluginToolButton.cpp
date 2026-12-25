@@ -27,6 +27,7 @@ auto PluginToolButton::createItem(bool) -> xoj::util::WidgetSPtr {
                          te->plugin->executeToolbarButton(te);
                      }),
                      this->t);
+    g_object_bind_property(t->action.get(), "enabled", btn, "sensitive", G_BINDING_SYNC_CREATE);
 
     return xoj::util::WidgetSPtr(btn, xoj::util::adopt);
 }

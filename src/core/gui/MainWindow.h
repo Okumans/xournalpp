@@ -25,7 +25,7 @@
 #include <glib.h>         // for gpointer, gboolean, gulong
 #include <gtk/gtk.h>      // for GtkWidget, GtkWindow, GtkDropTarget
 
-#include "control/settings/SettingsListeners.h"  // for SettingsGroup, SettingsSubscription
+#include "control/settings/SettingsListeners.h"  // for SettingsGroup
 #include "util/Point.h"
 #include "util/raii/AliveFlag.h"
 #include "util/raii/GObjectSPtr.h"
@@ -201,7 +201,7 @@ private:
     Control* control;
 
     std::unique_ptr<XournalView> xournal;
-    SettingsSubscription settingsSubscription;
+    xoj::util::Registration settingsSubscription;
     GtkWidget* winXournal = nullptr;
     std::unique_ptr<ScrollHandling> scrollHandling;
 

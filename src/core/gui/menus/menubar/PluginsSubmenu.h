@@ -30,5 +30,6 @@ public:
     void addToMenubar(Menubar& menubar) override;
 
 private:
+    PluginController* pluginController;
     xoj::util::GObjectSPtr<GMenu> submenu;
 };

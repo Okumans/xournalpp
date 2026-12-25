@@ -1532,7 +1532,7 @@ void Settings::flush() {
 
 bool Settings::isDirty() const { return this->dirty; }
 
-SettingsSubscription Settings::onChange(SettingsGroup groups, SettingsListeners::Callback callback) {
+xoj::util::Registration Settings::onChange(SettingsGroup groups, SettingsListeners::Callback callback) {
     return listeners.subscribe(groups, std::move(callback));
 }
 

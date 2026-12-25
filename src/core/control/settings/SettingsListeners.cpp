@@ -3,44 +3,25 @@
 #include <utility>  // for exchange, move
 #include <vector>   // for vector
 
-struct SettingsSubscription::State {
+struct SettingsListeners::State {
     struct Listener {
         SettingsGroup groups;
-        SettingsListeners::Callback callback;
+        Callback callback;
     };
     std::map<uint64_t, Listener> listeners;  ///< In the order of subscribing
     uint64_t lastId = 0;
 };
 
-SettingsSubscription::SettingsSubscription(std::weak_ptr<State> state, uint64_t id): state(std::move(state)), id(id) {}
+SettingsListeners::SettingsListeners(): state(std::make_shared<State>()) {}
 
-SettingsSubscription::SettingsSubscription(SettingsSubscription&& other) noexcept:
-        state(std::move(other.state)), id(std::exchange(other.id, 0)) {}
-
-SettingsSubscription& SettingsSubscription::operator=(SettingsSubscription&& other) noexcept {
-    if (this != &other) {
-        reset();
-        state = std::move(other.state);
-        id = std::exchange(other.id, 0);
-    }
-    return *this;
-}
-
-SettingsSubscription::~SettingsSubscription() { reset(); }
-
-void SettingsSubscription::reset() {
-    if (auto s = state.lock()) {
-        s->listeners.erase(id);
-    }
-    state.reset();
-}
-
-SettingsListeners::SettingsListeners(): state(std::make_shared<SettingsSubscription::State>()) {}
-
-SettingsSubscription SettingsListeners::subscribe(SettingsGroup groups, Callback callback) {
+xoj::util::Registration SettingsListeners::subscribe(SettingsGroup groups, Callback callback) {
     const uint64_t id = ++state->lastId;
-    state->listeners.emplace(id, SettingsSubscription::State::Listener{groups, std::move(callback)});
-    return SettingsSubscription(state, id);
+    state->listeners.emplace(id, State::Listener{groups, std::move(callback)});
+    return xoj::util::Registration([weak = std::weak_ptr<State>(state), id]() {
+        if (auto s = weak.lock()) {
+            s->listeners.erase(id);
+        }
+    });
 }
 
 void SettingsListeners::add(SettingsGroup groups) { pending = pending | groups; }

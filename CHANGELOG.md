@@ -235,6 +235,12 @@ Changes of the Okumans/xournalpp fork:
   rendered pages has a limit in bytes instead of a number of pages
 * Attributes and page styles which this version does not know, as a later version
   or a plugin writes them, stay in the file when it is edited and saved here
+* Closing an Open or Save dialog while it still reads the names of the folders,
+  as on a slow network drive, no longer crashes
+* A plugin whose script runs for more than 10 seconds is stopped with a message
+  (`timeLimit` in the `[plugin]` section of its `plugin.ini` changes the limit).
+  The commands of plugins are greyed out while a job runs, and end an erasure
+  before they change the page
 
 ## 1.3.8
 

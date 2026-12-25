@@ -154,6 +154,16 @@ void PluginController::registerToolbar() {
 #endif
 }
 
+void PluginController::setCommandsEnabled(bool enabled) {
+#ifdef ENABLE_PLUGINS
+    for (auto&& p: this->plugins) {
+        p->setCommandsEnabled(enabled);
+    }
+#else
+    (void)enabled;
+#endif
+}
+
 void PluginController::showPluginManager() const {
 #ifdef ENABLE_PLUGINS
     xoj::popup::PopupWindowWrapper<PluginDialog> dlg(control->getGladeSearchPath(), control->getSettings(),
