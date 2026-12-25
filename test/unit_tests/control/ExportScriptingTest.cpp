@@ -21,6 +21,7 @@
 
 #include "control/Control.h"
 #include "control/ExportHelper.h"
+#include "control/OutputSource.h"
 #include "gui/GladeSearchpath.h"
 #include "model/Document.h"
 #include "model/DocumentHandler.h"
@@ -125,12 +126,13 @@ size_t pdfPageCount(const fs::path& path) {
 
 void image(Document* doc, const fs::path& out, const char* range = nullptr, const char* layers = nullptr, int dpi = -1,
            int width = -1, int height = -1, ExportBackgroundType bg = EXPORT_BACKGROUND_ALL) {
-    ExportHelper::exportImg(doc, out, range, layers, dpi, width, height, bg);
+    ExportHelper::exportImg(OutputSource::headless(*doc), out, range, layers, dpi, width, height, bg);
 }
 
 void pdf(Document* doc, const fs::path& out, const char* range = nullptr, const char* layers = nullptr,
          bool progressive = false) {
-    ExportHelper::exportPdf(doc, out, range, layers, EXPORT_BACKGROUND_ALL, progressive, PdfExportBackend::DEFAULT);
+    ExportHelper::exportPdf(OutputSource::headless(*doc), out, range, layers, EXPORT_BACKGROUND_ALL, progressive,
+                            PdfExportBackend::DEFAULT);
 }
 
 template <class Function>

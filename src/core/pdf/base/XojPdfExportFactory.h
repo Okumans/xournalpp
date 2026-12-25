@@ -15,7 +15,7 @@
 
 #include "PdfExportBackend.h"
 
-class Document;
+class OutputSource;
 class ProgressListener;
 class XojPdfExport;
 
@@ -25,6 +25,6 @@ private:
     ~XojPdfExportFactory();
 
 public:
-    static std::unique_ptr<XojPdfExport> createExport(const Document* doc, ProgressListener* listener,
+    static std::unique_ptr<XojPdfExport> createExport(const OutputSource& source, ProgressListener* listener,
                                                       PdfExportBackend backend = PdfExportBackend::DEFAULT);
 };

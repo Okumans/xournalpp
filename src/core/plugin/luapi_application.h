@@ -3065,7 +3065,6 @@ static int applib_setZoom(lua_State* L) {
 static int applib_export(lua_State* L) {
     Plugin* plugin = Plugin::getPluginFromLua(L);
     Control* control = plugin->getControl();
-    Document* doc = control->getDocument();
 
     // discard any extra arguments passed in
     lua_settop(L, 1);
@@ -3128,9 +3127,11 @@ static int applib_export(lua_State* L) {
 
     try {
         if (extension == ".pdf") {
-            ExportHelper::exportPdf(doc, outputFile, range, layerRange, bgType, progressiveMode, backendType);
+            ExportHelper::exportPdf(control->handToOutput(), outputFile, range, layerRange, bgType, progressiveMode,
+                                    backendType);
         } else if (extension == ".svg" || extension == ".png") {
-            ExportHelper::exportImg(doc, outputFile, range, layerRange, pngDpi, pngWidth, pngHeight, bgType);
+            ExportHelper::exportImg(control->handToOutput(), outputFile, range, layerRange, pngDpi, pngWidth, pngHeight,
+                                    bgType);
         }
     } catch (const std::exception& e) {
         return luaL_error(L, "Error exporting document: %s", e.what());

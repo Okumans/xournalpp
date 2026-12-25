@@ -23,6 +23,7 @@
 #include "filesystem.h"     // for path
 
 class Document;
+class OutputSource;
 class ProgressListener;
 class DocumentView;
 
@@ -35,7 +36,7 @@ class PageImageExportFormat;
  */
 class ImageExport {
 public:
-    ImageExport(Document* doc, fs::path file, const xoj::exporting::PageImageExportFormat& format,
+    ImageExport(const OutputSource& source, fs::path file, const xoj::exporting::PageImageExportFormat& format,
                 ExportBackgroundType exportBackground, const PageRangeVector& exportRange);
     virtual ~ImageExport();
 

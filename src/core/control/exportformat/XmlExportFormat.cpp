@@ -5,6 +5,7 @@
 #include <shared_mutex>  // for shared_lock
 
 #include "control/Control.h"              // for Control
+#include "control/OutputSource.h"         // for OutputSource
 #include "control/jobs/SaveJob.h"         // for SaveJob
 #include "control/xojfile/SaveHandler.h"  // for SaveHandler
 #include "model/Document.h"               // for Document
@@ -13,13 +14,14 @@
 
 namespace xoj::exporting {
 
-std::string XmlExportFormat::run(Control* control, const fs::path& target, const ExportParameters& parameters) const {
-    return prepare(control, target, parameters)();
+std::string XmlExportFormat::run(Control* control, const OutputSource& source, const fs::path& target,
+                                 const ExportParameters& parameters) const {
+    return prepare(control, source, target, parameters)();
 }
 
-std::function<std::string()> XmlExportFormat::prepare(Control* control, const fs::path& target,
-                                                      const ExportParameters&) const {
-    Document* doc = control->getDocument();
+std::function<std::string()> XmlExportFormat::prepare(Control* control, const OutputSource& source,
+                                                      const fs::path& target, const ExportParameters&) const {
+    Document* doc = source.document();
     const std::shared_ptr<SaveHandler> handler = makeHandler();
     uint64_t contentId = 0;
     {

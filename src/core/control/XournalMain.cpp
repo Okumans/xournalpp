@@ -45,6 +45,7 @@
 
 #include "Control.h"       // for Control
 #include "ExportHelper.h"  // for exportImg, exportPdf
+#include "OutputSource.h"  // for OutputSource
 #include "config-dev.h"    // for ERRORLOG_DIR
 #include "config-git.h"    // for GIT_BRANCH, GIT_ORIGIN_O...
 #include "config.h"        // for GETTEXT_PACKAGE, ENABLE_NLS
@@ -208,7 +209,8 @@ auto exportImg(fs::path infile, fs::path outfile, const char* range, const char*
     auto doc = loadDocumentOrExit(infile, exportBackground);
 
     try {
-        ExportHelper::exportImg(doc.get(), outfile, range, layerRange, pngDpi, pngWidth, pngHeight, exportBackground);
+        ExportHelper::exportImg(OutputSource::headless(*doc), outfile, range, layerRange, pngDpi, pngWidth, pngHeight,
+                                exportBackground);
     } catch (const std::exception& e) {
         std::cerr << FS(_F("Error exporting image: {1}") % e.what()) << std::endl;
         std::exit(-3);  // Return error code for export failure
@@ -266,7 +268,8 @@ auto exportPdf(fs::path infile, fs::path outfile, const char* range, const char*
     auto doc = loadDocumentOrExit(infile, exportBackground);
 
     try {
-        ExportHelper::exportPdf(doc.get(), outfile, range, layerRange, exportBackground, progressiveMode, backend);
+        ExportHelper::exportPdf(OutputSource::headless(*doc), outfile, range, layerRange, exportBackground,
+                                progressiveMode, backend);
     } catch (const std::exception& e) {
         std::cerr << FS(_F("Error exporting PDF: {1}") % e.what()) << std::endl;
         std::exit(-3);  // Return error code for export failure

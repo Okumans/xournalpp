@@ -5,6 +5,7 @@
 #include <utility>  // for move
 #include <vector>   // for vector
 
+#include "control/OutputSource.h"                        // for OutputSource
 #include "control/exportformat/BackgroundPdf.h"          // for refusalToWrite
 #include "control/exportformat/PageImageExportFormat.h"  // for PageImageExportFormat
 #include "control/jobs/BaseExportJob.h"                  // for EXPORT_BACKGROUND_NONE, EXPO...
@@ -24,9 +25,9 @@
 using std::string;
 
 
-ImageExport::ImageExport(Document* doc, fs::path file, const xoj::exporting::PageImageExportFormat& format,
+ImageExport::ImageExport(const OutputSource& source, fs::path file, const xoj::exporting::PageImageExportFormat& format,
                          ExportBackgroundType exportBackground, const PageRangeVector& exportRange):
-        doc(doc),
+        doc(source.document()),
         file(std::move(file)),
         imageFormat(format),
         exportBackground(exportBackground),

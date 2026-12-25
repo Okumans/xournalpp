@@ -19,10 +19,10 @@ PdfExportJob::PdfExportJob(Control* control, fs::path filepath): BaseExportJob(c
 PdfExportJob::~PdfExportJob() = default;
 
 void PdfExportJob::run() {
-    Document* doc = control->getDocument();
+    Document* doc = this->source.document();
 
     doc->lock_shared();
-    std::unique_ptr<XojPdfExport> pdfe = XojPdfExportFactory::createExport(doc, control);
+    std::unique_ptr<XojPdfExport> pdfe = XojPdfExportFactory::createExport(this->source, control);
     doc->unlock_shared();
 
     if (testExportTarget(doc, this->filepath, this->errorMsg) && !pdfe->createPdf(this->filepath, false)) {

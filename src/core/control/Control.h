@@ -25,6 +25,7 @@
 #include <glib.h>                   // for guint
 #include <gtk/gtk.h>                // for GtkLabel
 
+#include "control/OutputSource.h"                   // for OutputSource
 #include "control/PostponedWhileBusy.h"             // for PostponedWhileBusy
 #include "control/ShapeToolKind.h"                  // for ShapeToolKind
 #include "control/ToolEnums.h"                      // for ToolSize, ToolType
@@ -349,6 +350,9 @@ public:
 
     /// Like clearSelection(keepFocus), and ends the text editing
     void clearSelectionEndText(bool keepFocus = false);
+
+    /// Ends the selection and the text editor, and hands the document to a print or an export
+    [[nodiscard]] OutputSource handToOutput();
     /// XournalView::endGesturesHoldingElements()
     void endGesturesHoldingElements();
 
