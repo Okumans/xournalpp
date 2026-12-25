@@ -32,6 +32,18 @@ cmake --preset asserts          # folder build-asserts; or add -DENABLE_ASSERTS=
 cmake --build --preset asserts
 ```
 
+## AddressSanitizer
+
+```sh
+scripts/run-asan-tests.sh               # build in build-asan and run all unit and GTK suites
+scripts/run-asan-tests.sh 'Sidebar*'    # only the suites with a matching name
+```
+
+It runs every suite in a process of its own and leaves their output in `build-asan/logs`. Assertions are on. The
+comment at the top of the script lists the environment variables it reads. Limits on speed
+(`test/common/SpeedLimit.h`) are not applied. Delete
+`build-asan` when done: it is large.
+
 ## How to migrate existing CPPUnit Test code
 
 It's mostly:
