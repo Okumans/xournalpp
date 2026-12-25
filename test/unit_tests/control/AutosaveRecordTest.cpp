@@ -135,8 +135,12 @@ TEST_F(AutosaveRecordTest, aClearedRecordLeavesNothing) {
 
 TEST_F(AutosaveRecordTest, anyPathAndAnUntitledDocumentAreRead) {
     std::vector<AutosaveRecord::Work> all = {{dir / "7.autosave.xopp", {}}};
+    all.push_back({dir / u8"n\u00f6t=e;.xopp", dir / u8"caf\u00e9 [x].xopp"});
 #ifndef _WIN32
-    all.push_back({dir / "n\xf6t=e;\n.xopp", dir / "caf\xe9 [x].xopp"});
+    // Any bytes make a file name. Where names are in another encoding than UTF-8, Util::GFilename refuses such ones.
+    if (g_get_filename_charsets(nullptr)) {
+        all.push_back({dir / "n\xf6t=e;\n.xopp", dir / "caf\xe9 [x].xopp"});
+    }
 #endif
     for (const auto& work: all) {
         ASSERT_TRUE(AutosaveRecord(folder).write(work));
