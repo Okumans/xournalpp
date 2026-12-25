@@ -53,7 +53,8 @@ void AutosaveJob::run() {
 
     g_message("%s", FS(_F("Autosaving to {1}") % filepath.string()).c_str());
 
-    this->error = handler.saveAndReplace(Util::siblingFile(filepath, "", "~"), Util::siblingFile(filepath, "", ".swap"));
+    this->error =
+            handler.saveAndReplace(Util::siblingFile(filepath, "", "~"), Util::siblingFile(filepath, "", ".swap"));
 
     // Cache any newly pruned PDF bytes on Document without mutating live BackgroundImage state.
     handler.updatePrunedPdfCache(doc);

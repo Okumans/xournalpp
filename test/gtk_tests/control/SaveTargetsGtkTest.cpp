@@ -299,10 +299,10 @@ TEST_F(SaveTargetsGtkTest, theLongestNameCanBeSavedAndAutosaved) {
     const fs::path other = dir / (thai + ".xopp");
     control->getScheduler()->start();
     for (const auto& target: {own, other}) {
-        for (int round = 0; round < 2; ++round) {  // The second one makes a backup of the first
+        for (int round = 0; round < 2; ++round) {                        // The second one makes a backup of the first
             const auto saved = std::make_shared<std::optional<bool>>();  // for a late callback
-            auto* job = new SaveJob(control.get(), [saved](bool ok) { *saved = ok; },
-                                    round ? std::nullopt : std::optional(target));
+            auto* job = new SaveJob(
+                    control.get(), [saved](bool ok) { *saved = ok; }, round ? std::nullopt : std::optional(target));
             control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
             job->unref();
             for (int i = 0; i < 100 && !*saved; ++i) {
