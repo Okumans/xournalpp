@@ -507,6 +507,8 @@ void TextEditor::restoreTextEditState(const TextEditState& state) {
     gtk_text_buffer_set_text(this->buffer.get(), state.text.c_str(), -1);
     this->applyModelStylesToBuffer();
     this->typing = state.typing;
+    // Font, wrap width, alignment and justification are parameters of the layout: take them all from the element
+    this->layout = this->textElement->createPangoLayout();
 
     const auto clampOffset = [&state](size_t offset) { return static_cast<int>(std::min(offset, state.text.size())); };
     GtkTextIter cursor = getIteratorAtByteOffset(this->buffer.get(), clampOffset(state.cursorOffset));

@@ -317,6 +317,38 @@ TEST_F(TextEditorBoxTest, EveryKindOfChangeAddsAnUndoStep) {
     }
 }
 
+TEST_F(TextEditorBoxTest, UndoInTheEditorRestoresTheLayout) {
+    open(100, 100);
+    type("one two three\nx");
+    PangoLayout* layout = nullptr;
+    const auto fontSize = [&] {
+        layout = te->getUpToDateLayout();
+        return pango_font_description_get_size(pango_layout_get_font_description(layout)) /
+               static_cast<double>(PANGO_SCALE);
+    };
+    const double size = fontSize();
+
+    te->setAlignment(TextAlignment::CENTER);
+    ASSERT_TRUE(te->undoTextEdit());
+    EXPECT_EQ(pango_layout_get_alignment(te->getUpToDateLayout()), PANGO_ALIGN_LEFT);
+    ASSERT_TRUE(te->redoTextEdit());
+    EXPECT_EQ(pango_layout_get_alignment(te->getUpToDateLayout()), PANGO_ALIGN_CENTER);
+
+    te->setJustify(true);
+    ASSERT_TRUE(te->undoTextEdit());
+    EXPECT_FALSE(pango_layout_get_justify(te->getUpToDateLayout()));
+
+    te->setFont(XojFont("Sans", 40));
+    ASSERT_DOUBLE_EQ(fontSize(), 40);
+    ASSERT_TRUE(te->undoTextEdit());
+    EXPECT_DOUBLE_EQ(fontSize(), size);
+
+    ASSERT_TRUE(TextEditorTestPeer::clickWrapHandle(te.get()));
+    ASSERT_GT(pango_layout_get_width(te->getUpToDateLayout()), 0);
+    ASSERT_TRUE(te->undoTextEdit());
+    EXPECT_EQ(pango_layout_get_width(te->getUpToDateLayout()), -1);
+}
+
 TEST_F(TextEditorBoxTest, ClickingTheWrapHandleOfATransformedTextKeepsItsLines) {
     struct Case {
         const char* name;
