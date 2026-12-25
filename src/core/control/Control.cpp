@@ -810,8 +810,17 @@ void Control::clearSelectionEndText(bool keepFocus) {
     }
 }
 
+void Control::settleForOutput() {
+    endGesturesHoldingElements();
+    if (auto* editor = getTextEditor()) {
+        editor->commit();
+    } else {
+        clearSelection();
+    }
+}
+
 auto Control::handToOutput() -> OutputSource {
-    clearSelectionEndText();
+    settleForOutput();
     std::shared_lock lock(*this->doc);
     return OutputSource(this->doc->copyForOutput());
 }
@@ -2916,6 +2925,14 @@ void Control::showColorChooserDialog() {
             new ColorDialogState{aliveFlag.token(), this});
 }
 
+void Control::setUncommittedChange(bool uncommitted) {
+    const bool wasChanged = this->undoRedo->isChanged();
+    this->undoRedo->setUncommittedChange(uncommitted);
+    if (this->undoRedo->isChanged() != wasChanged) {
+        updateWindowTitle();
+    }
+}
+
 void Control::updateWindowTitle() {
     if (!this->win) {
         return;
@@ -2977,7 +2994,7 @@ static fs::path createExportFilePath(Document* doc, const Settings* settings) {
 }
 
 void Control::exportAsPdf() {
-    this->clearSelectionEndText();
+    this->settleForOutput();
 
     auto suggestedPath = createExportFilePath(this->doc, this->settings);
 
@@ -2998,7 +3015,7 @@ void Control::exportAs() { showExportDialog(std::nullopt); }
 void Control::exportSelectedPages() { showExportDialog(getSelectedPageIndices()); }
 
 void Control::showExportDialog(std::optional<std::vector<size_t>> preselectedPages) {
-    this->clearSelectionEndText();
+    this->settleForOutput();
 
     // First open the ExportDialog selecting the format and various parameters
     xoj::popup::PopupWindowWrapper<xoj::popup::ExportDialog> popup(

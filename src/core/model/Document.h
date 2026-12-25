@@ -129,8 +129,9 @@ public:
     void addElementHolder(const ElementHolder* holder);
     void removeElementHolder(const ElementHolder* holder);
     /**
-     * The elements of `layer`, bottom first: those on it, and those an ElementHolder keeps for it, at their depth.
-     * @param copies keeps the latter alive
+     * The elements of `layer`, bottom first: those on it, or what an ElementHolder has instead, and those it keeps for
+     * the layer, at their depth.
+     * @param copies keeps alive what comes from the holders
      */
     std::vector<const Element*> getElementsToSave(const Layer* layer, std::vector<ElementPtr>& copies) const;
 

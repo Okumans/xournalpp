@@ -729,6 +729,21 @@ auto Document::getElementsToSave(const Layer* layer, std::vector<ElementPtr>& co
             elements.insert(onTop ? elements.end() : elements.begin() + pos, e.get());
             copies.push_back(std::move(e));
         }
+        for (auto&& [original, copy]: holder->copyReplacements(layer)) {
+            const auto it = std::find(elements.begin(), elements.end(), original);
+            if (it == elements.end()) {
+                if (copy) {
+                    elements.push_back(copy.get());  // Rather in the wrong place than lost
+                }
+            } else if (copy) {
+                *it = copy.get();
+            } else {
+                elements.erase(it);
+            }
+            if (copy) {
+                copies.push_back(std::move(copy));
+            }
+        }
     }
     return elements;
 }
