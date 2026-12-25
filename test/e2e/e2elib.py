@@ -1354,9 +1354,24 @@ class T:
 
         ok = self.wait_for(saved, timeout, what="save")
         if ok:
-            # The blocking save job restores action sensitivity and canvas focus after writing the file.
+            # The blocking save job restores action sensitivity and canvas focus only after writing the file, and keys
+            # pressed before that are lost
+            self.wait_for(self.actions_enabled, timeout, what="actions enabled again")
             self.settle(quiet=0.5)
         return ok
+
+    def actions_enabled(self) -> bool:
+        """Whether the main window takes commands: a blocking job (saving, ...) disables its actions while it runs. Asks
+        over D-Bus, as the screen may not show either state yet."""
+        _, names, _ = self.sess.gdbus(["call", "--session", "--dest", "org.freedesktop.DBus", "--object-path",
+                                       "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.ListNames"])
+        for name in re.findall(r"'(:[0-9.]+)'", names):      # the application does not own a name of its own
+            code, out, _ = self.sess.gdbus(["call", "--session", "--dest", name, "--object-path",
+                                            "/com/github/xournalpp/xournalpp/window/1", "--method",
+                                            "org.gtk.Actions.Describe", "save"])
+            if code == 0:
+                return out.startswith("((true")
+        return False
 
     def doc(self) -> Doc:
         return read_xopp(self.doc_path)
