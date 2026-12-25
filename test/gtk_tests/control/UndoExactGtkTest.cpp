@@ -417,12 +417,16 @@ TEST_F(UndoExactGtkTest, editingATextKeepsItsDepth) {
     EXPECT_EQ(layer()->getElements()[1]->getType(), ELEMENT_TEXT);
 }
 
+/// An attribute which this version does not know, as a plugin or a later version writes one
+static const xoj::Extras PLUGIN_DATA({{"plugin.tag", "keep me"}});
+
 TEST_F(UndoExactGtkTest, editingALinkKeepsItsDepth) {
     addStroke(400);
     auto link = std::make_unique<Link>();
     link->setText("a link");
     link->setLink(std::make_shared<UrlTarget>("https://example.org"));
     link->setFont(XojFont("Sans", 24));
+    link->setExtras(PLUGIN_DATA);
     add(std::move(link), 100, 100);
     addStroke(420);
     LinkHandler handler(window->getXournal());
@@ -438,15 +442,18 @@ TEST_F(UndoExactGtkTest, editingALinkKeepsItsDepth) {
     });
     ASSERT_EQ(layer()->getElements().size(), 3U);
     EXPECT_EQ(layer()->getElements()[1]->getType(), ELEMENT_LINK);
+    EXPECT_EQ(layer()->getElements()[1]->getExtras().get(), PLUGIN_DATA.get());
 }
 
 TEST_F(UndoExactGtkTest, editingAFormulaKeepsItsDepth) {
     addStroke(400);
     TexImage* formula = add(std::make_unique<TexImage>(), 100, 100);
+    formula->setExtras(PLUGIN_DATA);
     addStroke(420);
     expectExactUndoRedo([&] { LatexControllerTestPeer::replace(control.get(), page, formula); });
     ASSERT_EQ(layer()->getElements().size(), 3U);
     EXPECT_EQ(layer()->getElements()[1]->getType(), ELEMENT_TEXIMAGE);
+    EXPECT_EQ(layer()->getElements()[1]->getExtras().get(), PLUGIN_DATA.get());
 }
 
 TEST_F(UndoExactGtkTest, verticalSpaceKeepsTheStackingOrder) {

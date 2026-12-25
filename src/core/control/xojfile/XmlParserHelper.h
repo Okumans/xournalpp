@@ -12,9 +12,11 @@
 #pragma once
 
 #include <charconv>
+#include <cstring>
 #include <istream>
 #include <optional>
 #include <ostream>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -38,23 +40,38 @@ class XmlParser;
 
 namespace XmlParserHelper {
 
+/**
+ * Whether the parser knows an attribute of this name. This runs for every attribute of a file, nearly all of them
+ * known: the first letters rule out most names of the table without a call
+ */
+inline bool isKnownAttribute(const char* name, std::span<const char8_t* const> known) {
+    for (const char8_t* k: known) {
+        const char* other = reinterpret_cast<const char*>(k);
+        if (*name == *other && std::strcmp(name, other) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 class AttributeMap {
 public:
     /**
      * Build an attribute map for the current node. Names and values parameters
      * should be directly forwarded from the GMarkup callback.
      */
-    AttributeMap(const char** attributeNames, const char** attributeValues);
+    AttributeMap(const char** attributeNames, const char** attributeValues, std::span<const char8_t* const> known);
 
     /**
      * Look up `name` in the attribute map
-     * @return The matching value, or std::nullopt if it was not found.
+     * @return The matching value, or std::nullopt if it was not found or is not among the known names.
      */
     std::optional<const char*> operator[](std::u8string_view name) const;
 
 private:
     const char** names;
     const char** values;
+    std::span<const char8_t* const> known;
 };
 
 using c_string_utf8_view = xoj::util::utf8_view<const char*, xoj::util::CharSentinelClass<char>>;

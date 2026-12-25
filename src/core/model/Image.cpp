@@ -37,21 +37,16 @@ Image::~Image() {
     }
 }
 
-auto Image::clone() const -> ElementPtr {
-    auto img = std::make_unique<Image>();
-    img->copyTransformAndBoundsFrom(*this);
-
-    {
-        std::lock_guard lock(this->stateMutex);
-        img->naturalSize = this->naturalSize;
-        img->naturalSizeKnown = this->naturalSizeKnown;
-        img->data = this->data;
-        img->probeInfo = this->probeInfo;
-        // Decoded surfaces and animation sessions stay lazy and independent per Image instance.
-    }
-
-    return img;
+// Decoded surfaces and animation sessions stay lazy and independent per Image instance
+Image::Image(const Image& other): RectangularElement(other, NaturalSizeLater{}) {
+    std::lock_guard lock(other.stateMutex);
+    this->naturalSize = other.naturalSize;
+    this->naturalSizeKnown = other.naturalSizeKnown;
+    this->data = other.data;
+    this->probeInfo = other.probeInfo;
 }
+
+auto Image::clone() const -> ElementPtr { return std::unique_ptr<Image>(new Image(*this)); }
 
 void Image::setImage(std::string_view data) { setImage(std::string(data)); }
 

@@ -34,7 +34,6 @@ class ObjectOutputStream;
 class Image: public RectangularElement {
 public:
     Image();
-    Image(const Image&) = delete;
     Image& operator=(const Image&) = delete;
     Image(Image&&) = delete;
     Image& operator=(Image&&) = delete;
@@ -78,6 +77,11 @@ public:
 
     auto clone() const -> ElementPtr override;
 
+private:
+    /// For clone()
+    Image(const Image& other);
+
+public:
     bool hasData() const;
 
     /// Return a pointer to the raw data. Immutable for the lifetime of the shared payload.

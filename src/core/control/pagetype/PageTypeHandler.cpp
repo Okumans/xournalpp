@@ -100,8 +100,9 @@ auto PageTypeHandler::getInfoOn(const PageType& pt) const -> const PageTypeInfo*
     return it == vector.end() ? nullptr : it->get();
 }
 
-auto PageTypeHandler::getPageTypeFormatForString(std::string_view format) -> PageTypeFormat {
-    if (format == "plain") {
+auto PageTypeHandler::findPageTypeFormat(std::string_view format) -> std::optional<PageTypeFormat> {
+    // ":copy" was once written by mistake: it stands for no style
+    if (format == "plain" || format == ":copy") {
         return PageTypeFormat::Plain;
     }
     if (format == "ruled") {
@@ -130,6 +131,13 @@ auto PageTypeHandler::getPageTypeFormatForString(std::string_view format) -> Pag
     }
     if (format == ":image") {
         return PageTypeFormat::Image;
+    }
+    return std::nullopt;
+}
+
+auto PageTypeHandler::getPageTypeFormatForString(std::string_view format) -> PageTypeFormat {
+    if (const auto found = findPageTypeFormat(format)) {
+        return *found;
     }
     g_warning("PageTypeHandler::getPageTypeFormatForString: unknown PageType: \"" SV_FMT "\". Replacing with "
               "PageTypeFormat::Plain",

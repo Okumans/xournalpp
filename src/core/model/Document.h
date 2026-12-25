@@ -35,6 +35,7 @@
 #include "util/raii/CairoWrappers.h"
 
 #include "ElementInsertionPosition.h"  // for InsertionOrder, ElementPtr
+#include "Extras.h"                    // for Extras
 #include "LinkDestination.h"  // for TocEntry
 #include "LinkTarget.h"       // for PageNumbers, PageId
 #include "PageRef.h"          // for PageRef
@@ -113,6 +114,10 @@ public:
      * The caller holds the lock.
      */
     std::unique_ptr<Document> copyForOutput() const;
+
+    /// What the root tag of the file said that this version does not understand, see xoj::Extras
+    const xoj::Extras& getExtras() const { return extras; }
+    void setExtras(xoj::Extras value) { extras = std::move(value); }
 
     /**
      * Changes when the content is replaced: another file opened, a new document, the document closed. No two contents
@@ -213,6 +218,7 @@ private:
     fs::path filepath;
     std::optional<Util::FileFingerprint> diskFingerprint;
     fs::path pdfFilepath;
+    xoj::Extras extras;
     fs::path madeFrom;
     bool attachPdf = false;
 

@@ -25,6 +25,7 @@
 #include "util/Rectangle.h"                 // for Rectangle
 #include "util/serializing/Serializable.h"  // for Serializable
 
+#include "Extras.h"      // for Extras
 #include "LinkTarget.h"  // for LinkTargetPtr
 #include "ShapeTypes.h"  // for ShapeId
 
@@ -91,6 +92,10 @@ public:
     virtual bool hasLinks() const;
     /// Removes the links `keep` returns false for, those of parts too
     virtual void keepLinks(const std::function<bool(const LinkTarget&)>& keep);
+
+    /// What the file said about this element that this version does not understand
+    const xoj::Extras& getExtras() const { return extras; }
+    void setExtras(xoj::Extras value) { extras = std::move(value); }
 
     const xoj::util::Rectangle<double>& getSnappedBounds() const;
 
@@ -163,6 +168,8 @@ private:
     Color color{0U};
 
     LinkTargetPtr link;
+
+    xoj::Extras extras;
 };
 
 namespace xoj {

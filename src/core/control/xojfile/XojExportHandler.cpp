@@ -30,6 +30,8 @@ bool XojExportHandler::allowZipContainer() const { return false; }
 
 bool XojExportHandler::allowElementLinks() const { return false; }
 
+bool XojExportHandler::allowExtras() const { return false; }
+
 void XojExportHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, int id, const fs::path& target) {
     this->pageNumber = static_cast<size_t>(id) + 1;
     SaveHandler::visitPage(root, p, doc, id, target);

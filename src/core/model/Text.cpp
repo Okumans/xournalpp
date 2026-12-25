@@ -136,22 +136,23 @@ Text::Text(): RectangularElement(ELEMENT_TEXT) {
 
 Text::~Text() = default;
 
-auto Text::cloneText() const -> std::unique_ptr<Text> {
-    auto text = std::make_unique<Text>();
-    static_cast<RectangularElement&>(*text) = *this;
-    static_cast<AudioContent&>(*text) = *this;
-
-    text->font = this->font;
-    text->text = this->text;
-    text->styleRuns = this->styleRuns;
-    text->copyCachedSize(*this, [&] { text->effectiveBounds = this->effectiveBounds; });
-    // Not inEditing: no editor is open on a copy, and a copy which is exported or printed must not come out blank
-    text->wrapWidth = this->wrapWidth;
-    text->align = this->align;
-    text->justify = this->justify;
-
-    return text;
+// Not inEditing: no editor is open on a copy, and a copy which is exported or printed must not come out blank
+Text::Text(const Text& other):
+        RectangularElement(other),
+        AudioContent(other),
+        font(other.font),
+        text(other.text),
+        styleRuns(other.styleRuns),
+        wrapWidth(other.wrapWidth),
+        align(other.align),
+        justify(other.justify) {
+    copyCachedSize(other, [&] {
+        this->naturalSize = other.naturalSize;
+        this->effectiveBounds = other.effectiveBounds;
+    });
 }
+
+auto Text::cloneText() const -> std::unique_ptr<Text> { return std::unique_ptr<Text>(new Text(*this)); }
 
 auto Text::clone() const -> ElementPtr { return cloneText(); }
 

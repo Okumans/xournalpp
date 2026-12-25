@@ -109,6 +109,8 @@ private:
     void addLayer(const std::optional<std::string_view>& name) override;
     void finalizeLayer() override;
     void setElementLink(std::string address) override;
+    void setExtras(xoj::Extras extras) override;
+    void setBgExtras(xoj::Extras extras) override;
     void addStroke(StrokeTool tool, Color color, double width, int fill, StrokeCapStyle capStyle,
                    const LineStyle& lineStyle, fs::path filename, size_t timestamp) override;
     void setStrokePoints(std::vector<Point> pointVector, bool hasPressure) override;
@@ -237,6 +239,8 @@ private:
     };
     PagesInFile pagesInFile;
     LinkTargetPtr elementLink;
+    /// For what is added next
+    xoj::Extras extras;
     std::unordered_map<fs::path, std::shared_ptr<const AudioAttachment>> audioFiles;
     /// The background images read so far, by (attached, name in the file): pages naming the same one share it
     std::map<std::pair<bool, fs::path>, BackgroundImage> backgroundImages;

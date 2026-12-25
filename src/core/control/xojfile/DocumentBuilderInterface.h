@@ -19,6 +19,7 @@
 #include <string_view>
 #include <vector>
 
+#include "model/Extras.h"
 #include "model/ShapeTypes.h"
 #include "util/Color.h"
 #include "util/Point.h"
@@ -43,6 +44,11 @@ public:
     DocumentBuilderInterface() = default;
     virtual ~DocumentBuilderInterface() = default;
 
+    /// What the tag of the next document, page, layer or element says that this version does not know (see
+    /// xoj::Extras). Called before that is added.
+    virtual void setExtras(xoj::Extras extras) = 0;
+    /// The same for the background of the current page
+    virtual void setBgExtras(xoj::Extras extras) = 0;
     virtual void addDocument(std::u8string creator, int fileVersion) = 0;
     virtual void finalizeDocument() = 0;
     virtual void addPage(double width, double height) = 0;

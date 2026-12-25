@@ -29,7 +29,6 @@ class ObjectOutputStream;
 class TexImage: public RectangularElement {
 public:
     TexImage();
-    TexImage(const TexImage&) = delete;
     TexImage& operator=(const TexImage&) = delete;
     TexImage(const TexImage&&) = delete;
     TexImage&& operator=(const TexImage&&) = delete;
@@ -61,6 +60,11 @@ public:
     auto cloneTexImage() const -> std::unique_ptr<TexImage>;
     auto clone() const -> ElementPtr override;
 
+private:
+    /// For clone(). The PDF and the rendered surface are shared
+    TexImage(const TexImage&) = default;
+
+public:
     /**
      * @return true if the binary data (PNG or PDF) was loaded successfully.
      */

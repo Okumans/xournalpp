@@ -4,10 +4,7 @@ PageType::PageType(): format(PageTypeFormat::Lined) {}
 
 PageType::PageType(PageTypeFormat format): format(format) {}
 
-PageType::PageType(const PageType& other) {
-    this->format = other.format;
-    this->config = other.config;
-}
+PageType::PageType(const PageType& other) = default;
 
 PageType::~PageType() = default;
 
@@ -15,7 +12,7 @@ PageType::~PageType() = default;
  * Compare Operator
  */
 auto PageType::operator==(const PageType& other) const -> bool {
-    return this->config == other.config && this->format == other.format;
+    return this->config == other.config && this->format == other.format && this->unknownStyle == other.unknownStyle;
 }
 auto PageType::operator!=(const PageType& other) const -> bool { return !(*this == other); }
 

@@ -22,6 +22,7 @@ Element::Element(const Element& other) {
     this->type = other.type;
     this->color = other.color;
     this->link = other.link;
+    this->extras = other.extras;
 }
 
 Element& Element::operator=(const Element& other) {
@@ -33,6 +34,7 @@ Element& Element::operator=(const Element& other) {
     this->type = other.type;
     this->color = other.color;
     this->link = other.link;
+    this->extras = other.extras;
     return *this;
 }
 
@@ -41,6 +43,7 @@ Element::Element(Element&& other) noexcept {
     this->type = other.type;
     this->color = other.color;
     this->link = other.link;
+    this->extras = std::move(other.extras);
 }
 
 Element& Element::operator=(Element&& other) noexcept {
@@ -52,6 +55,7 @@ Element& Element::operator=(Element&& other) noexcept {
     this->type = other.type;
     this->color = other.color;
     this->link = other.link;
+    this->extras = std::move(other.extras);
     return *this;
 }
 
@@ -109,6 +113,17 @@ void Element::serialize(ObjectOutputStream& out) const {
     out.writeUInt(uint32_t(this->color));
     out.writeString(this->link ? this->link->toClipboardText() : std::string());
 
+    // Only if there are any: without, the data is what it always was
+    if (!this->extras.empty()) {
+        out.writeObject("Extras");
+        out.writeSizeT(this->extras.get().size());
+        for (const auto& [name, value]: this->extras.get()) {
+            out.writeString(name);
+            out.writeString(value);
+        }
+        out.endObject();
+    }
+
     out.endObject();
 }
 
@@ -117,6 +132,17 @@ void Element::readSerialized(ObjectInputStream& in) {
 
     this->color = Color(in.readUInt());
     this->link = linkFromClipboardText(in.readString());
+
+    xoj::Extras::List list;
+    if (in.nextObjectIs("Extras")) {
+        in.readObject("Extras");
+        for (size_t i = in.readSizeT(); i > 0; --i) {
+            std::string name = in.readString();
+            list.emplace_back(std::move(name), in.readString());
+        }
+        in.endObject();
+    }
+    this->extras = xoj::Extras(std::move(list));
 
     in.endObject();
 }

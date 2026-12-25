@@ -5,6 +5,7 @@
 #include <charconv>      // for from_chars
 #include <cstddef>       // for size_t
 #include <cstdint>       // for uint64_t
+#include <cstring>       // for strlen
 #include <memory>        // for make_unique
 #include <optional>      // for optional, nullopt
 #include <ranges>        // for all_of, reverse_view
@@ -131,6 +132,142 @@ static auto getNaturalSize(const XmlParserHelper::AttributeMap& attributeMap)
     return success ? std::make_optional(s) : std::nullopt;
 }
 
+namespace {
+namespace attrs = xoj::xml_attrs;
+
+constexpr const char8_t* XOURNAL_ATTRIBUTES[] = {attrs::CREATOR_STR, attrs::VERSION_STR, attrs::FILEVERSION_STR};
+constexpr const char8_t* MRWRITER_ATTRIBUTES[] = {attrs::VERSION_STR};
+constexpr const char8_t* PAGE_ATTRIBUTES[] = {attrs::WIDTH_STR, attrs::HEIGHT_STR};
+constexpr const char8_t* AUDIO_ATTRIBUTES[] = {attrs::AUDIO_FILENAME_STR};
+constexpr const char8_t* BACKGROUND_ATTRIBUTES[] = {attrs::NAME_STR,     attrs::TYPE_STR,       attrs::STYLE_STR,
+                                                    attrs::CONFIG_STR,   attrs::COLOR_STR,      attrs::DOMAIN_STR,
+                                                    attrs::FILENAME_STR, attrs::PAGE_NUMBER_STR};
+constexpr const char8_t* LAYER_ATTRIBUTES[] = {attrs::NAME_STR};
+constexpr const char8_t* TIMESTAMP_ATTRIBUTES[] = {attrs::AUDIO_FILENAME_STR, attrs::TIMESTAMP_STR};
+constexpr const char8_t* STROKE_ATTRIBUTES[] = {
+        attrs::TOOL_STR,     attrs::COLOR_STR, attrs::WIDTH_STR,          attrs::PRESSURES_STR, attrs::FILL_STR,
+        attrs::CAPSTYLE_STR, attrs::STYLE_STR, attrs::AUDIO_FILENAME_STR, attrs::TIMESTAMP_STR, attrs::URL_STR};
+constexpr const char8_t* TEXT_ATTRIBUTES[] = {
+        attrs::FONT_STR,    attrs::SIZE_STR,           attrs::COLOR_STR,     attrs::WRAP_STR,    attrs::ALIGN_STR,
+        attrs::JUSTIFY_STR, attrs::STYLES_STR,         attrs::MATRIX_STR,    attrs::X_COORD_STR, attrs::Y_COORD_STR,
+        attrs::ID_STR,      attrs::AUDIO_FILENAME_STR, attrs::TIMESTAMP_STR, attrs::URL_STR};
+constexpr const char8_t* IMAGE_ATTRIBUTES[] = {attrs::NATURAL_SIZE_STR, attrs::ID_STR,      attrs::MATRIX_STR,
+                                               attrs::LEFT_POS_STR,     attrs::TOP_POS_STR, attrs::RIGHT_POS_STR,
+                                               attrs::BOTTOM_POS_STR,   attrs::URL_STR};
+constexpr const char8_t* TEXIMAGE_ATTRIBUTES[] = {
+        attrs::TEXT_STR,     attrs::COLOR_STR,   attrs::ID_STR,        attrs::MATRIX_STR,     attrs::NATURAL_SIZE_STR,
+        attrs::LEFT_POS_STR, attrs::TOP_POS_STR, attrs::RIGHT_POS_STR, attrs::BOTTOM_POS_STR, attrs::URL_STR};
+constexpr const char8_t* LINK_ATTRIBUTES[] = {attrs::ALIGN_STR,   attrs::FONT_STR,   attrs::SIZE_STR,
+                                              attrs::COLOR_STR,   attrs::URL_STR,    attrs::MATRIX_STR,
+                                              attrs::X_COORD_STR, attrs::Y_COORD_STR};
+constexpr const char8_t* ATTACHMENT_ATTRIBUTES[] = {attrs::PATH_STR};
+constexpr const char8_t* SHAPE_ATTRIBUTES[] = {attrs::KIND_STR,       attrs::ID_STR,
+                                               attrs::COLOR_STR,      attrs::WIDTH_STR,
+                                               attrs::STYLE_STR,      attrs::FILL_STR,
+                                               attrs::CORNERS_STR,    attrs::PATH_STR,
+                                               attrs::OPACITY_STR,    attrs::HEADS_STR,
+                                               attrs::X_COORD_STR,    attrs::Y_COORD_STR,
+                                               attrs::W_STR,          attrs::H_STR,
+                                               attrs::ANGLE_STR,      attrs::START_STR,
+                                               attrs::END_STR,        attrs::START_ANCHOR_STR,
+                                               attrs::END_ANCHOR_STR, attrs::AUDIO_FILENAME_STR,
+                                               attrs::TIMESTAMP_STR,  attrs::URL_STR};
+constexpr const char8_t* LABEL_ATTRIBUTES[] = {attrs::FONT_STR, attrs::SIZE_STR, attrs::COLOR_STR, attrs::ALIGN_STR,
+                                               attrs::STYLES_STR};
+
+/// The tags which stand for something that keeps unknown attributes
+constexpr bool keepsExtras(TagType tag) {
+    switch (tag) {
+        case TagType::XOURNAL:
+        case TagType::PAGE:
+        case TagType::BACKGROUND:
+        case TagType::LAYER:
+        case TagType::STROKE:
+        case TagType::TEXT:
+        case TagType::IMAGE:
+        case TagType::TEXIMAGE:
+        case TagType::LINK:
+        case TagType::SHAPE:
+        case TagType::LABEL:
+            return true;
+        default:
+            return false;
+    }
+}
+
+/// How much is kept of what a file says beyond what is known. A file may hold anything
+constexpr size_t MAX_EXTRAS_PER_TAG = 64;
+constexpr size_t MAX_EXTRA_NAME = 256;
+constexpr size_t MAX_EXTRA_VALUE = 64 * 1024;
+constexpr size_t MAX_EXTRAS_PER_DOCUMENT = 32 * 1024 * 1024;
+}  // namespace
+
+auto XmlParser::knownAttributes(TagType tag) -> std::span<const char8_t* const> {
+    switch (tag) {
+        case TagType::XOURNAL:
+            return XOURNAL_ATTRIBUTES;
+        case TagType::MRWRITER:
+            return MRWRITER_ATTRIBUTES;
+        case TagType::PAGE:
+            return PAGE_ATTRIBUTES;
+        case TagType::AUDIO:
+            return AUDIO_ATTRIBUTES;
+        case TagType::BACKGROUND:
+            return BACKGROUND_ATTRIBUTES;
+        case TagType::LAYER:
+            return LAYER_ATTRIBUTES;
+        case TagType::TIMESTAMP:
+            return TIMESTAMP_ATTRIBUTES;
+        case TagType::STROKE:
+            return STROKE_ATTRIBUTES;
+        case TagType::TEXT:
+            return TEXT_ATTRIBUTES;
+        case TagType::IMAGE:
+            return IMAGE_ATTRIBUTES;
+        case TagType::TEXIMAGE:
+            return TEXIMAGE_ATTRIBUTES;
+        case TagType::LINK:
+            return LINK_ATTRIBUTES;
+        case TagType::ATTACHMENT:
+            return ATTACHMENT_ATTRIBUTES;
+        case TagType::SHAPE:
+            return SHAPE_ATTRIBUTES;
+        case TagType::LABEL:
+            return LABEL_ATTRIBUTES;
+        default:
+            return {};
+    }
+}
+
+auto XmlParser::collectExtras(TagType tag, const char** names, const char** values) -> xoj::Extras {
+    const auto known = knownAttributes(tag);
+    xoj::Extras::List list;
+    bool dropped = false;
+    for (; *names; ++names, ++values) {
+        if (XmlParserHelper::isKnownAttribute(*names, known)) {
+            continue;
+        }
+        const std::string_view name = *names;
+        if (std::ranges::any_of(list, [&](const auto& kept) { return kept.first == name; })) {
+            continue;  // As for the known ones, the first of a name counts
+        }
+        const size_t length = name.size() + std::strlen(*values);
+        if (list.size() >= MAX_EXTRAS_PER_TAG || name.size() > MAX_EXTRA_NAME ||
+            length - name.size() > MAX_EXTRA_VALUE || this->extrasSize + length > MAX_EXTRAS_PER_DOCUMENT) {
+            dropped = true;
+            continue;
+        }
+        this->extrasSize += length;
+        list.emplace_back(name, *values);
+    }
+    if (dropped && !this->extrasDropped) {
+        this->extrasDropped = true;  // Said once: a file can hold a million of them
+        this->builder.logError(_("The file holds more data unknown to this version than can be kept. Some of it was "
+                                 "left out: save under another name to keep the file as it is."));
+    }
+    return xoj::Extras(std::move(list));
+}
+
 void XmlParser::parserStartElement(GMarkupParseContext* context, const gchar* elementName, const gchar** attributeNames,
                                    const gchar** attributeValues, gpointer userdata, GError** error) {
     auto self = static_cast<XmlParser*>(userdata);
@@ -157,7 +294,16 @@ void XmlParser::parserStartElement(GMarkupParseContext* context, const gchar* el
 
     // Call parsing function
     if (parsingTable[tagType].start) {
-        const auto attributes = XmlParserHelper::AttributeMap{attributeNames, attributeValues};
+        const auto attributes =
+                XmlParserHelper::AttributeMap{attributeNames, attributeValues, knownAttributes(tagType)};
+        if (keepsExtras(tagType)) {
+            auto extras = self->collectExtras(tagType, attributeNames, attributeValues);
+            if (tagType == TagType::BACKGROUND) {
+                self->builder.setBgExtras(std::move(extras));
+            } else {
+                self->builder.setExtras(std::move(extras));
+            }
+        }
         if (self->lastValidTag == TagType::LAYER) {
             // Any kind of element can be a link
             self->builder.setElementLink(std::string(
@@ -313,7 +459,16 @@ void XmlParser::parseBgSolid(const XmlParserHelper::AttributeMap& attributeMap) 
             XmlParserHelper::getAttribMandatory<std::string_view>(xoj::xml_attrs::CONFIG_STR, attributeMap, "", false);
     PageType bg;
     if (optStyle) {
-        bg.format = PageTypeHandler::getPageTypeFormatForString(*optStyle);
+        if (const auto format = PageTypeHandler::findPageTypeFormat(*optStyle)) {
+            bg.format = *format;
+        } else {
+            bg.format = PageTypeFormat::Plain;
+            if (optStyle->size() <= MAX_EXTRA_VALUE) {
+                bg.unknownStyle = *optStyle;
+            } else {
+                this->builder.logError(_("A page style with an overlong name was left out."));
+            }
+        }
     }
     bg.config = config;
 

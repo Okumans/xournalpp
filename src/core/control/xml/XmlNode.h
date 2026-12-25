@@ -16,6 +16,7 @@
 #include <string>   // for string
 #include <vector>   // for vector
 
+#include "model/Extras.h"      // for Extras
 #include "util/StringUtils.h"  // for StaticStringView
 
 #include "Attribute.h"  // for XMLAttribute
@@ -37,6 +38,9 @@ public:
     void setAttrib(const char8_t* attrib, int value);
     void setAttrib(const char8_t* attrib, size_t value);
     void setAttrib(const char8_t* attrib, std::vector<double> values);
+
+    /// Adds each attribute of `extras` whose name the node does not have yet. A later setAttrib() replaces it
+    void addExtras(const xoj::Extras& extras);
 
     void writeOut(OutputStream* out, ProgressListener* _listener);
 

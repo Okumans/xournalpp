@@ -19,15 +19,7 @@ void TexImage::freeImageAndPdf() {
 }
 
 auto TexImage::cloneTexImage() const -> std::unique_ptr<TexImage> {
-    auto img = std::make_unique<TexImage>();
-    static_cast<RectangularElement&>(*img) = *this;
-
-    img->text = this->text;
-    img->binaryData = this->binaryData;
-    img->pdf = this->pdf;
-    img->image = this->image;
-
-    return img;
+    return std::unique_ptr<TexImage>(new TexImage(*this));
 }
 
 auto TexImage::clone() const -> ElementPtr { return cloneTexImage(); }

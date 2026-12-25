@@ -26,6 +26,7 @@ auto Layer::clone() const -> Layer* {
         layer->setName(getName());
     }
     layer->setVisible(isVisible());
+    layer->setExtras(this->extras);
 
     for (auto const& e: this->elements) {
         layer->addElement(e->clone());

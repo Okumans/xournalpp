@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -30,6 +31,12 @@
 class XmlParser {
 public:
     XmlParser(DocumentBuilderInterface& builder);
+
+    /**
+     * The attributes the parser reads on a tag. Every other one is kept as it is (see xoj::Extras) and written back.
+     * The parser can read no attribute which is not listed here.
+     */
+    static std::span<const char8_t* const> knownAttributes(xoj::xml_tags::Type tag);
 
     // GMarkup callbacks
     static void parserStartElement(GMarkupParseContext* context, const gchar* elementName, const gchar** attributeNames,
@@ -83,6 +90,9 @@ private:
     void parseLinkTag(const XmlParserHelper::AttributeMap& attributeMap);
     void parseLinkText(std::string_view text);
     void parseAttachmentTag(const XmlParserHelper::AttributeMap& attributeMap);
+
+    /// The attributes which knownAttributes() does not list, within limits
+    xoj::Extras collectExtras(xoj::xml_tags::Type tag, const char** names, const char** values);
 
     /**
      * Get the tag type from a given element name
@@ -147,6 +157,9 @@ private:
     std::optional<xoj::xml_tags::Type> lastValidTag;
 
     bool pdfFilenameParsed = false;
+
+    size_t extrasSize = 0;  ///< names and values kept so far
+    bool extrasDropped = false;
 
     size_t tempTimestamp = 0;
     fs::path tempFilename;

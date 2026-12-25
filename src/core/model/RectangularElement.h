@@ -53,6 +53,11 @@ public:
     void setBindingId(ShapeId newId) override { id = newId; }
 
 protected:
+    struct NaturalSizeLater {};
+    /// As the copy constructor, but leaves naturalSize to a subclass which guards it with a lock of its own
+    RectangularElement(const RectangularElement& other, NaturalSizeLater):
+            Element(other), transformationMatrix(other.transformationMatrix), id(other.id) {}
+
     /// Copies Element state, binding id, and transformationMatrix without touching naturalSize (thread-safe subclass
     /// locking).
     void copyTransformAndBoundsFrom(const RectangularElement& other) {

@@ -22,6 +22,7 @@
 #include "util/Util.h"  // for npos
 
 #include "BackgroundImage.h"  // for BackgroundImage
+#include "Extras.h"           // for Extras
 #include "Layer.h"            // for Layer, Layer::Index
 #include "LinkTarget.h"       // for PageId
 #include "PageHandler.h"      // for PageHandler
@@ -102,6 +103,12 @@ public:
 
     auto getHighlighterOperator() const -> cairo_operator_t;
 
+    /// See xoj::Extras
+    const xoj::Extras& getExtras() const { return extras; }
+    void setExtras(xoj::Extras value) { extras = std::move(value); }
+    const xoj::Extras& getBackgroundExtras() const { return backgroundExtras; }
+    void setBackgroundExtras(xoj::Extras value) { backgroundExtras = std::move(value); }
+
     /**
      * Copies this page an all it's contents to a new page
      */
@@ -158,6 +165,9 @@ private:
      * Background name
      */
     std::optional<std::string> backgroundName;
+
+    xoj::Extras extras;
+    xoj::Extras backgroundExtras;
 
     // Allow LoadHandler to add layers directly
     friend class LoadHandler;
