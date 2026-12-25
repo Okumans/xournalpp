@@ -290,7 +290,7 @@ def pdf_filter(t: T) -> None:
     after = t.settle(timeout=3)
     t.check(frame_diff(before, after) < 4000, "Escape closes the picker")
     t.check(t.alive(), "application alive")
-    t.check(t.save(via="shortcut") or True, "save attempted")
+    t.save(required=False)      # nothing changed: there may be nothing to write
     bg = backgrounds(t)[0]
     t.check(bg.get("pageno") == "1", "the page keeps its PDF page", str(bg))
 

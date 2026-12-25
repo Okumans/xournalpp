@@ -1357,8 +1357,12 @@ class T:
         return count_color(self.frame()[y - 17 : y + 18, x - 17 : x + 18], PILL_RGB, tol=30) > 150
 
     # -- documents ------------------------------------------------------------------------------------------------
-    def save(self, timeout: float = 10, via: Literal["shortcut", "palette"] = "shortcut") -> bool:
-        """Save in place. via='shortcut' presses Ctrl+S; via='palette' runs "Save" from the command palette."""
+    def save(self, timeout: float = 10, via: Literal["shortcut", "palette"] = "shortcut",
+             required: bool = True) -> bool:
+        """Save in place. via='shortcut' presses Ctrl+S; via='palette' runs "Save" from the command palette.
+
+        A save which writes nothing fails the scenario, so that no later check can pass on the old file. A scenario
+        for which that is fine says required=False."""
         before = self.doc_path.stat().st_mtime_ns if self.doc_path.exists() else 0
         if via == "palette":
             self.command("save", settle=False)
@@ -1372,6 +1376,8 @@ class T:
         if ok:
             # The blocking save job restores action sensitivity and canvas focus after writing the file.
             self.settle(quiet=0.5)
+        elif required:
+            self.check(False, "the document was saved", f"{self.doc_path} did not change within {timeout:g} s")
         return ok
 
     def doc(self) -> Doc:

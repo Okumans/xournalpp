@@ -30,6 +30,13 @@ class _Session(e2elib.Session):
         return np.zeros((2, 2, 3), dtype=np.uint8)
 
 
+class _Deaf(e2elib.T):
+    """An application which does not react to Ctrl+S."""
+
+    def combo(self, spec: str) -> None:
+        pass
+
+
 def _dies_by_signal() -> subprocess.Popen[bytes]:
     # SIGKILL leaves no core dump behind
     app = subprocess.Popen([sys.executable, "-c", "import os, signal; os.kill(os.getpid(), signal.SIGKILL)"])
@@ -62,6 +69,12 @@ def _replaced_app(check: Check, art: Path) -> None:
 
     res = e2elib.run_scenario(_Session(art), "selftest.kill", "selftest", kills_on_purpose, art)
     check(res.status == "PASS", f"an application the scenario stopped itself is no crash (got {res.status})")
+
+
+def _failed_save(check: Check, art: Path) -> None:
+    t = _Deaf(_Session(art), "selftest.save", "selftest", art / "shots", art / "work")
+    t.save(timeout=0.05)
+    check(t.res.status == "FAIL", "a save which wrote nothing fails the scenario, whether or not the caller looks")
 
 
 def _exit_code(error: ImportError) -> object:
@@ -98,7 +111,7 @@ def _import_errors(check: Check) -> None:
 def run(check: Check) -> None:
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
-        for i, test in enumerate((_crashed_scenario, _replaced_app)):
+        for i, test in enumerate((_crashed_scenario, _replaced_app, _failed_save)):
             (root / str(i)).mkdir()
             test(check, root / str(i))
     _import_errors(check)
