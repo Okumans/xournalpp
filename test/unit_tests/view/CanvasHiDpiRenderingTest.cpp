@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <utility>
 
 #include <adwaita.h>
 #include <cairo.h>
@@ -306,16 +307,23 @@ TEST_P(CanvasHiDpiRenderingTest, strokesAreRenderedAtDeviceResolutionWhileDrawin
         gtk_adjustment_set_value(adjustment, std::round(gtk_adjustment_get_value(adjustment)));
     }
     pump(150);
-    const auto layoutPos = pv->getPixelPosition();
-    const int px = layoutPos.x - static_cast<int>(gtk_adjustment_get_value(scroll->getHorizontal()));
-    const int py = layoutPos.y - static_cast<int>(gtk_adjustment_get_value(scroll->getVertical()));
+    const auto pageOrigin = [&]() {
+        const auto layoutPos = pv->getPixelPosition();
+        return std::pair{layoutPos.x - static_cast<int>(gtk_adjustment_get_value(scroll->getHorizontal())),
+                         layoutPos.y - static_cast<int>(gtk_adjustment_get_value(scroll->getVertical()))};
+    };
+    const auto [px, py] = pageOrigin();
+    const auto canvasSize = [&]() {
+        return std::pair{gtk_widget_get_width(canvas()), gtk_widget_get_height(canvas())};
+    };
+    const auto measuredSize = canvasSize();
     // Only compare the part of the page visible in the canvas, 2px away from the page border (shadow/selection frame)
     const int pw = std::min(pv->getDisplayWidth(), gtk_widget_get_width(canvas()) - px) - 4;
     const int ph = std::min(pv->getDisplayHeight(), gtk_widget_get_height(canvas()) - py) - 4;
     ASSERT_GT(pw, 100);
     ASSERT_GT(ph, 100);
 
-    auto pageCrop = [&](const Image& canvasImg) {
+    auto pageCrop = [&, px = px, py = py](const Image& canvasImg) {
         return crop(canvasImg, (px + 2) * scale, (py + 2) * scale, pw * scale, ph * scale);
     };
     auto refCrop = [&](int s) {
@@ -354,6 +362,10 @@ TEST_P(CanvasHiDpiRenderingTest, strokesAreRenderedAtDeviceResolutionWhileDrawin
         // Exercise the same bounded repaint path after the page buffer has been updated.
         pv->repaintPage();
         Image committed = renderCanvas(scale);
+
+        // Everything is compared where the page was at the start
+        ASSERT_EQ(canvasSize(), measuredSize) << "the window was resized during the test";
+        ASSERT_EQ(pageOrigin(), std::pair(px, py)) << "the page moved during the test";
 
         Image ref = refCrop(scale);
         Image drawingCrop = pageCrop(drawing);

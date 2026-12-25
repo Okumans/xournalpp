@@ -49,9 +49,9 @@ TEST(LineStyle, ReadingDropsAPatternWhichCannotBeDrawn) {
         GString* data = out.stealData();
         ObjectInputStream in;
         ASSERT_TRUE(in.read(data->str, data->len));
-        g_string_free(data, TRUE);
         LineStyle read;
         read.readSerialized(in);
+        g_string_free(data, TRUE);  // the stream reads from it
         EXPECT_EQ(read.hasDashes(), kept) << dashes[0];
     }
 }
