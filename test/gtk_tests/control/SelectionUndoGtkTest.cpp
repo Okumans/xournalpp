@@ -165,4 +165,30 @@ TEST_F(SelectionUndoGtk, resizingWithTheKeyboardCanBeUndone) {
     }
 }
 
+// R9-10
+TEST_F(SelectionUndoGtk, aMoveToTheSamePlaceOfAnotherPageCanBeUndone) {
+    control->insertNewPage(1, false);
+    pump();
+    control->getScrollHandler()->scrollToPage(size_t{0});
+    pump();
+    control->firePageSelected(size_t{0});
+    pump();
+    Stroke* s = addLine(100, 100, 220, 170);
+    control->getUndoRedoHandler()->clearContents();
+    const PageRef other = control->getDocument()->getPage(1);
+    const auto offset = xournal->getViewFor(1)->getPixelPosition() - xournal->getViewFor(0)->getPixelPosition();
+    const double z = control->getZoomControl()->getZoom();
+
+    EditSelection* selection = select(s);
+    selection->moveSelection(offset.x / z, offset.y / z, true);
+    control->clearSelectionEndText();
+    ASSERT_EQ(other->getSelectedLayer()->indexOf(s), 0) << "not on the other page";
+
+    ASSERT_TRUE(control->getUndoRedoHandler()->canUndo());
+    control->getUndoRedoHandler()->undo();
+    EXPECT_EQ(page->getSelectedLayer()->indexOf(s), 0);
+    control->getUndoRedoHandler()->redo();
+    EXPECT_EQ(other->getSelectedLayer()->indexOf(s), 0);
+}
+
 }  // namespace

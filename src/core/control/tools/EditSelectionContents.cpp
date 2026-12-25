@@ -747,7 +747,8 @@ void EditSelectionContents::updateContent(Rectangle<double> bounds, Rectangle<do
                                           CursorSelectionType type) {
     double mx = snappedBounds.x - this->lastSnappedBounds.x;
     double my = snappedBounds.y - this->lastSnappedBounds.y;
-    bool move = mx != 0 || my != 0;
+    // Another layer or page is a move too, even to the very same coordinates
+    bool move = mx != 0 || my != 0 || layer != this->sourceLayer || targetPage != this->sourcePage;
 
     this->rotation = rotation;
 
