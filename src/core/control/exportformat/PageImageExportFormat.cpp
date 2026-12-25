@@ -14,4 +14,9 @@ std::string PageImageExportFormat::run(Control* control, const OutputSource& sou
     return imgExport.getLastErrorMsg();
 }
 
+std::vector<fs::path> PageImageExportFormat::getOutputFiles(const OutputSource& source, const fs::path& target,
+                                                            const ExportParameters& parameters) const {
+    return ImageExport(source, target, *this, parameters.backgroundType, parameters.pageRanges).getOutputFiles();
+}
+
 }  // namespace xoj::exporting

@@ -15,6 +15,7 @@
 #include <functional>  // for function
 #include <memory>      // for shared_ptr
 #include <optional>    // for optional
+#include <string>      // for string
 #include <thread>      // for thread
 #include <vector>      // for vector
 
@@ -22,12 +23,15 @@
 #include <gtk/gtk.h>  // for GtkFlowBox, GtkWidget
 
 #include "util/raii/CairoWrappers.h"  // for CairoSurfaceSPtr
+#include "util/raii/GObjectSPtr.h"    // for GObjectSPtr, WidgetSPtr
 
 namespace xoj::popup {
 
 /**
- * Fills a GtkFlowBox with one card per page. A click toggles a page, Shift+click gives a whole range the state of the
- * page clicked before. The thumbnails are rendered in a worker thread, once they come into view.
+ * Fills a GtkFlowBox with one card per page. The thumbnails are rendered in a worker thread, once they come into view.
+ *
+ * In a GtkFlowBox without a selection mode, a click toggles a page and Shift+click gives a whole range the state of the
+ * page clicked before. A GtkFlowBox with one selects by itself, and the cards only show what it selected.
  */
 class PageThumbnailGrid {
 public:
@@ -41,7 +45,7 @@ public:
     using RendererFactory = std::function<Renderer()>;
 
     /**
-     * @param flowBox Outlives the grid. Usually in a GtkScrolledWindow.
+     * @param flowBox Usually in a GtkScrolledWindow. The grid holds it: the window may be destroyed before the grid.
      * @param pages The size of each page
      * @param maxThumbnail What the thumbnails are scaled to fit into, in pixels
      * @param selectionChanged Called whenever the user, or one of the functions below that stand for a user action,
@@ -65,6 +69,11 @@ public:
 
     /// Scrolls to the page, once the grid has a layout
     void scrollTo(size_t page);
+    /// A line below the number of the page, also read out with it
+    void setNote(size_t page, const std::string& note);
+    GtkWidget* getCard(size_t page) const { return cards[page].child; }
+    /// To call when cards may have come into view without scrolling, as after filtering
+    void refresh();
     /// Renders nothing any more. To call before what the renderer uses goes away.
     void stop();
 
@@ -83,6 +92,8 @@ private:
     };
     struct WorkerState;
 
+    bool flowBoxSelects() const;
+    void showFlowBoxSelection();
     void createCard(Card& card, Size maxThumbnail);
     void userSelects(std::vector<bool> selection);
     bool isInView(const Card& card) const;
@@ -95,7 +106,11 @@ private:
 
     GtkFlowBox* flowBox;
     GtkWidget* scroller;  ///< The GtkScrolledWindow around flowBox, if any
+    xoj::util::WidgetSPtr flowBoxRef;
+    xoj::util::GObjectSPtr<GtkAdjustment> vadjustment;  ///< That of the scroller
     gulong scrollSignal = 0;
+    gulong resizeSignal = 0;
+    gulong selectionSignal = 0;
     std::vector<Card> cards;  ///< Never resized: the signal handlers point into it
     std::vector<bool> selection;
     std::optional<size_t> lastToggled;

@@ -149,19 +149,30 @@ auto Document::createSaveFoldername(const fs::path& lastSavePath) const -> fs::p
  * @param formatStr The input format string to preprocess.
  * @return The processed format string with standardized specifiers.
  */
-static std::u8string preprocessFormatString(std::u8string formatStr) {
-    auto replace = [&formatStr](std::u8string_view pattern, std::u8string_view replacement) {
-        for (size_t pos = formatStr.find(pattern); pos != std::string::npos;
-             pos = formatStr.find(pattern, pos + replacement.length())) {
-            formatStr.replace(pos, pattern.length(), replacement);
+static std::u8string preprocessFormatString(const std::u8string& formatStr) {
+    std::u8string result;
+    for (size_t i = 0; i < formatStr.size(); i++) {
+        if (formatStr[i] != u8'%' || i + 1 == formatStr.size()) {
+            result += formatStr[i];
+            continue;
         }
-    };
-
-    replace(u8"%F", u8"%Y-%m-%d");
-    replace(u8"%T", u8"%H-%M-%S");
-    replace(u8"%V", u8"%U");
-
-    return formatStr;
+        // Read in pairs, so that the "%%F" of a percent sign in a name is not taken for "%F"
+        switch (const char8_t next = formatStr[++i]) {
+            case u8'F':
+                result += u8"%Y-%m-%d";
+                break;
+            case u8'T':
+                result += u8"%H-%M-%S";
+                break;
+            case u8'V':
+                result += u8"%U";
+                break;
+            default:
+                result += u8'%';
+                result += next;
+        }
+    }
+    return result;
 }
 
 auto Document::createSaveFilename(DocumentType type, std::u8string_view defaultSaveName,

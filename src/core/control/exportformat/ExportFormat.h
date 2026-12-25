@@ -13,6 +13,7 @@
 
 #include <functional>  // for function
 #include <string>      // for string
+#include <vector>      // for vector
 
 #include "filesystem.h"  // for path
 
@@ -44,6 +45,12 @@ public:
     /// Extension, mime type and name of the file filter
     virtual const xoj::FileType& getFileType() const = 0;
     virtual ExportCapabilities getCapabilities() const = 0;
+
+    /// The files an export to `target` writes
+    virtual std::vector<fs::path> getOutputFiles(const OutputSource&, const fs::path& target,
+                                                 const ExportParameters&) const {
+        return {target};
+    }
 
     /**
      * @brief Exports the document. Runs in the thread of the export job.

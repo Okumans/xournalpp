@@ -70,6 +70,9 @@ protected:
      * Export as a PDF document where each additional layer creates a
      * new page */
     void exportPageLayers(size_t page);
+
+    /// What is shown on each of the PDF pages which the progressive mode makes of one page
+    std::vector<LayerRangeVector> progressiveSteps(const XojPage& page) const;
     /// The links of the elements in the given layers, or in the visible ones if there is no choice of layers. The
     /// caller holds the document lock.
     std::vector<xoj::pdf::PdfLink> linksOf(const XojPage& page, const LayerRangeVector* layers,

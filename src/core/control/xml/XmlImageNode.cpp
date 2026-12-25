@@ -53,9 +53,8 @@ void XmlImageNode::writeOut(OutputStream* out) {
                     return CAIRO_STATUS_SUCCESS;
                 },
                 &b64);
-    } else {
-        g_error("XmlImageNode::writeOut(); neither an image surface nor image data was set");
     }
+    // With neither, the element is written empty: it had no picture to begin with
     b64.finish();
 
     out->write("</");

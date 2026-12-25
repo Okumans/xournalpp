@@ -2898,9 +2898,7 @@ void Control::showExportDialog(std::optional<std::vector<size_t>> preselectedPag
                         ctrl->getGtkWindow(), ctrl->settings, std::move(suggestedPath), filetype,
                         ctrl->aliveFlag.bind([ctrl, params = std::move(params)](std::optional<fs::path> p) mutable {
                             if (p) {
-                                auto* job = new CustomExportJob(ctrl, std::move(p.value()), std::move(params));
-                                ctrl->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
-                                job->unref();
+                                CustomExportJob::start(ctrl, std::move(p.value()), std::move(params));
                             }
                         }));
             }),
@@ -3097,6 +3095,12 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
 }
 
 void Control::closeDocument() {
+    // A recolouring of formulas in this document must not commit into the next one
+    if (this->latexRecolorCancellable) {
+        g_cancellable_cancel(this->latexRecolorCancellable.get());
+        this->latexRecolorCancellable.reset();
+    }
+
     cancelPrintSession();
 
     if (this->restoredEmergencyDiscarded) {

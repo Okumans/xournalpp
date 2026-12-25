@@ -13,6 +13,8 @@
 
 #include <cstddef>  // for size_t
 #include <string>   // for string
+#include <utility>  // for pair
+#include <vector>   // for vector
 
 #include <cairo.h>  // for cairo_surface_t, cairo_t
 
@@ -53,6 +55,9 @@ public:
      */
     void exportGraphics(ProgressListener* stateListener);
 
+    /// The files exportGraphics() writes
+    std::vector<fs::path> getOutputFiles() const;
+
     /**
      * @brief Set a quality level for PNG exports
      * @param qParam A quality parameter for the export
@@ -73,6 +78,9 @@ public:
     void setLayerRange(const char* str);
 
 private:
+    /// The pages to export: the index of each, and the number for the name of its file
+    std::vector<std::pair<size_t, size_t>> getPagesToExport() const;
+
     /**
      * @brief Create Cairo surface for a given page
      * @param width the width of the page being exported

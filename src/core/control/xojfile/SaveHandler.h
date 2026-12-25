@@ -176,6 +176,8 @@ protected:
     /// The image as PNG; empty upon failure
     std::string encodeImage(const ImageInfo& info);
     void appendError(const std::string& msg);
+    /// To be called while prepareSave() runs: the target is not written, and `why` is the error message
+    void refuse(const std::string& why);
 
     struct Sidecar {
         std::string stem;

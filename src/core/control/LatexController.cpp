@@ -401,6 +401,8 @@ void LatexController::triggerImageUpdate(const string& texString) {
     auto result = generator.asyncRun(texTmpDir, texContents);
     if (auto* err = std::get_if<LatexGenerator::GenError>(&result)) {
         XojMsgBox::showErrorToUser(control->getGtkWindow(), err->message);
+        // The render there is belongs to an earlier text
+        isValidTex = false;
     } else if (auto** procPtr = std::get_if<GSubprocess*>(&result)) {
         // Take ownership of the GSubprocess* returned by asyncRun() so cancellation or early return never leaks it.
         xoj::util::GObjectSPtr<GSubprocess> proc(*procPtr, xoj::util::adopt);
@@ -476,24 +478,26 @@ void LatexController::onPdfRenderComplete(GObject* procObj, GAsyncResult* res, g
         fs::remove(pdfPath, ec);
     }
 
-    const string currentTex = self->dlg->getBufferContents();
-    bool shouldUpdate = self->lastPreviewedTex != currentTex;
     if (self->isValidTex) {
-        self->temporaryRender = self->loadRendered(currentTex);
+        self->temporaryRender = self->loadRendered(self->lastPreviewedTex);
         if (self->temporaryRender != nullptr) {
             self->dlg->setTempRender(self->temporaryRender->getPdf());
+        } else {
+            self->isValidTex = false;
         }
     }
 
     self->updatingCancellable.reset();
 
-    self->updateStatus();
-
-    // If dlg is an ExtEdLatexDialog and the user has the auto-confirm option set, the dialog might
-    // have closed itself in the above updateStatus call, causing self->dlg to be nullptr.
-    if (shouldUpdate && self->dlg) {
+    // The text has changed meanwhile: render that one, and report nothing as done before
+    if (const string currentTex = self->dlg->getBufferContents(); currentTex != self->lastPreviewedTex) {
         self->triggerImageUpdate(currentTex);
+        return;
     }
+
+    // Must stay the last statement: an ExtEdLatexDialog with auto-confirm closes itself in here, and `self` is gone
+    // with it
+    self->updateStatus();
 }
 
 bool LatexController::isUpdating() { return updatingCancellable != nullptr; }

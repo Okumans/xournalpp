@@ -145,7 +145,7 @@ TEST_F(ExportWhileEditingTest, ProgressiveLayersAreDrawnWithoutTouchingTheDocume
     checkPdfExport(true, nullptr, 3);
 }
 
-TEST_F(ExportWhileEditingTest, ProgressiveLayersWithALayerRange) { checkPdfExport(true, "1-2", 3); }
+TEST_F(ExportWhileEditingTest, ProgressiveLayersWithALayerRange) { checkPdfExport(true, "1-2", 2); }
 
 #ifdef ENABLE_QPDF
 /// With a PDF background the export goes through QPdfExport, which also reads the pages to know what to draw

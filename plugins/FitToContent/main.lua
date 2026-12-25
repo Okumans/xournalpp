@@ -11,6 +11,12 @@ local function fit_to_layer_or_selection(type)
     end
 
     local strokes = app.getStrokes(type)
+    if #strokes == 0 then
+        app.openDialog("There are no strokes to fit the page to. Nothing was changed.", {"OK"}, "", false)
+        return
+    end
+    -- only strokes can be moved
+    local others = app.getElementCount(type) - #strokes
     -- padd the whole region just a little bit. Might be a thing to configure in the future
     local padding = {x=0, y=0}
     -- search for the outermost strokes which span the rectangle of the to be moved area
@@ -55,6 +61,11 @@ local function fit_to_layer_or_selection(type)
     app.addStrokes{strokes=strokes}
 
     app.setPageSize(mima.maxX-mima.minX+2*padding.x, mima.maxY-mima.minY+2*padding.y)
+
+    if others > 0 then
+        app.openDialog("Only strokes were moved. Elements which are not strokes stayed on the hidden layer: " .. others,
+                       {"OK"}, "", false)
+    end
 end
 
 function fit_to_layer() fit_to_layer_or_selection("layer") end

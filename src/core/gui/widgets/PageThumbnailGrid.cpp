@@ -48,10 +48,11 @@ PageThumbnailGrid::PageThumbnailGrid(GtkFlowBox* flowBox, const std::vector<Size
                                      RendererFactory renderer, std::function<void()> selectionChanged):
         flowBox(flowBox),
         scroller(gtk_widget_get_ancestor(GTK_WIDGET(flowBox), GTK_TYPE_SCROLLED_WINDOW)),
-        selection(pages.size(), true),
+        selection(pages.size(), gtk_flow_box_get_selection_mode(flowBox) == GTK_SELECTION_NONE),
         selectionChanged(std::move(selectionChanged)),
         rendererFactory(std::move(renderer)),
         state(std::make_shared<WorkerState>()) {
+    this->flowBoxRef.reset(GTK_WIDGET(flowBox), xoj::util::ref);
     this->cards.reserve(pages.size());
     for (size_t i = 0; i < pages.size(); ++i) {
         const double width = std::max(1.0, pages[i].width);
@@ -66,22 +67,66 @@ PageThumbnailGrid::PageThumbnailGrid(GtkFlowBox* flowBox, const std::vector<Size
     setSelection(this->selection);
 
     if (this->scroller) {
-        this->scrollSignal =
-                g_signal_connect_swapped(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(this->scroller)),
-                                         "value-changed", G_CALLBACK(+[](PageThumbnailGrid* self) {
-                                             for (auto& card: self->cards) {
-                                                 self->requestIfInView(card);
-                                             }
-                                         }),
-                                         this);
+        this->vadjustment.reset(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(this->scroller)),
+                                xoj::util::ref);
+        this->scrollSignal = g_signal_connect_swapped(this->vadjustment.get(), "value-changed",
+                                                      G_CALLBACK(+[](PageThumbnailGrid* self) {
+                                                          for (auto& card: self->cards) {
+                                                              self->requestIfInView(card);
+                                                          }
+                                                      }),
+                                                      this);
+        // A resized window shows other cards too
+        this->resizeSignal =
+                g_signal_connect_swapped(this->vadjustment.get(), "changed",
+                                         G_CALLBACK(+[](PageThumbnailGrid* self) { self->refresh(); }), this);
     }
+    if (flowBoxSelects()) {
+        this->selectionSignal = g_signal_connect_swapped(
+                flowBox, "selected-children-changed",
+                G_CALLBACK(+[](PageThumbnailGrid* self) { self->showFlowBoxSelection(); }), this);
+    }
+}
+
+bool PageThumbnailGrid::flowBoxSelects() const {
+    return gtk_flow_box_get_selection_mode(this->flowBox) != GTK_SELECTION_NONE;
+}
+
+void PageThumbnailGrid::showFlowBoxSelection() {
+    std::vector<bool> selected(this->cards.size(), false);
+    for (const auto& card: this->cards) {
+        selected[card.page] = gtk_flow_box_child_is_selected(GTK_FLOW_BOX_CHILD(card.child));
+    }
+    setSelection(std::move(selected));
+}
+
+void PageThumbnailGrid::refresh() {
+    for (auto& card: this->cards) {
+        if (!card.requested) {
+            gtk_widget_queue_draw(card.thumbnail);
+        }
+    }
+}
+
+void PageThumbnailGrid::setNote(size_t page, const std::string& note) {
+    Card& card = this->cards[page];
+    GtkWidget* label = gtk_label_new(note.c_str());
+    gtk_widget_add_css_class(label, "caption");
+    gtk_widget_add_css_class(label, "dim-label");
+    gtk_box_append(GTK_BOX(card.box), label);
+    const std::string description = FS(_F("Page {1}") % (page + 1)) + ", " + note;
+    gtk_accessible_update_property(GTK_ACCESSIBLE(card.child), GTK_ACCESSIBLE_PROPERTY_LABEL, description.c_str(), -1);
 }
 
 PageThumbnailGrid::~PageThumbnailGrid() {
     stop();
     if (this->scrollSignal) {
-        g_signal_handler_disconnect(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(this->scroller)),
-                                    this->scrollSignal);
+        g_signal_handler_disconnect(this->vadjustment.get(), this->scrollSignal);
+        g_signal_handler_disconnect(this->vadjustment.get(), this->resizeSignal);
+    }
+    // Before the cards go: removing the selected one changes the selection
+    if (this->selectionSignal) {
+        g_signal_handler_disconnect(this->flowBox, this->selectionSignal);
     }
     // The cards refer to this
     for (auto& card: this->cards) {
@@ -99,20 +144,22 @@ void PageThumbnailGrid::createCard(Card& card, Size maxThumbnail) {
     gtk_widget_set_overflow(frame, GTK_OVERFLOW_HIDDEN);
     gtk_box_append(GTK_BOX(frame), card.thumbnail);
 
-    GtkWidget* badge = gtk_image_new_from_icon_name("object-select-symbolic");
-    gtk_image_set_pixel_size(GTK_IMAGE(badge), 12);
-    gtk_widget_add_css_class(badge, "page-select-badge");
-    gtk_widget_set_halign(badge, GTK_ALIGN_END);
-    gtk_widget_set_valign(badge, GTK_ALIGN_START);
-    gtk_widget_set_margin_top(badge, 4);
-    gtk_widget_set_margin_end(badge, 4);
-    gtk_widget_set_can_target(badge, false);
-
     GtkWidget* overlay = gtk_overlay_new();
     gtk_widget_add_css_class(overlay, "page-thumb-wrap");
     gtk_widget_set_valign(overlay, GTK_ALIGN_END);
     gtk_overlay_set_child(GTK_OVERLAY(overlay), frame);
-    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), badge);
+    // The check mark says that pages can be toggled
+    if (!flowBoxSelects()) {
+        GtkWidget* badge = gtk_image_new_from_icon_name("object-select-symbolic");
+        gtk_image_set_pixel_size(GTK_IMAGE(badge), 12);
+        gtk_widget_add_css_class(badge, "page-select-badge");
+        gtk_widget_set_halign(badge, GTK_ALIGN_END);
+        gtk_widget_set_valign(badge, GTK_ALIGN_START);
+        gtk_widget_set_margin_top(badge, 4);
+        gtk_widget_set_margin_end(badge, 4);
+        gtk_widget_set_can_target(badge, false);
+        gtk_overlay_add_overlay(GTK_OVERLAY(overlay), badge);
+    }
 
     // All cards have the same size, whatever the format of the page
     GtkWidget* center = gtk_center_box_new();
@@ -136,6 +183,11 @@ void PageThumbnailGrid::createCard(Card& card, Size maxThumbnail) {
     gtk_flow_box_child_set_child(GTK_FLOW_BOX_CHILD(card.child), card.box);
     const std::string label = FS(_F("Page {1}") % (card.page + 1));
     gtk_accessible_update_property(GTK_ACCESSIBLE(card.child), GTK_ACCESSIBLE_PROPERTY_LABEL, label.c_str(), -1);
+
+    gtk_flow_box_append(this->flowBox, card.child);
+    if (flowBoxSelects()) {
+        return;  // The flow box handles the clicks and the keys, and activates a card
+    }
 
     GtkGesture* click = gtk_gesture_click_new();
     g_signal_connect(click, "released", G_CALLBACK(+[](GtkGestureClick* gesture, int, double, double, gpointer d) {
@@ -165,8 +217,6 @@ void PageThumbnailGrid::createCard(Card& card, Size maxThumbnail) {
                      }),
                      &card);
     gtk_widget_add_controller(card.child, keys);
-
-    gtk_flow_box_append(this->flowBox, card.child);
 }
 
 const std::vector<bool>& PageThumbnailGrid::getSelection() const { return this->selection; }
@@ -286,7 +336,7 @@ bool PageThumbnailGrid::isInView(const Card& card) const {
 }
 
 void PageThumbnailGrid::requestIfInView(Card& card) {
-    if (card.requested || !this->rendererFactory || !isInView(card)) {
+    if (card.requested || !this->rendererFactory || !gtk_widget_get_child_visible(card.child) || !isInView(card)) {
         return;
     }
     card.requested = true;
