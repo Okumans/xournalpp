@@ -27,6 +27,26 @@ namespace {
 
 using Lines = std::vector<std::string>;
 
+std::vector<GtkWindow*> messageDialogs() {
+    std::vector<GtkWindow*> result;
+    GListModel* windows = gtk_window_get_toplevels();
+    for (guint i = 0; i < g_list_model_get_n_items(windows); i++) {
+        auto* w = static_cast<GtkWindow*>(g_list_model_get_item(windows, i));
+        if (ADW_IS_MESSAGE_DIALOG(w)) {
+            result.push_back(w);
+        }
+        g_object_unref(w);
+    }
+    return result;
+}
+
+void destroyMessageDialogs() {
+    for (GtkWindow* dialog: messageDialogs()) {
+        gtk_window_destroy(dialog);
+    }
+    ToolFixture::pump();
+}
+
 /// The script of an installed plugin: a menu entry with accelerator, shortcut and toolbar button, all reporting
 constexpr const char* INSTALLED = R"LUA(
 function initUi()
@@ -47,6 +67,7 @@ protected:
         ASSERT_NE(folder.string().find("xournalpp-test-xdg"), std::string::npos);
         fs::create_directories(folder);
         result = folder / "report.txt";
+        destroyMessageDialogs();  // Those of earlier tests
         std::ofstream(folder / "plugin.ini") << "[default]\nenabled=true\n\n[plugin]\nmainfile=main.lua\n" << ini;
         std::ofstream(folder / "main.lua") << "local resultFile = [==[" << result.string() << "]==]\n"
                                            << "function report(text)\n"
@@ -205,19 +226,6 @@ TEST_F(InstalledPluginTest, aPluginIsNotRunWhileAJobBlocksTheApplication) {
     EXPECT_EQ(output(), Lines{"ran"});
 }
 
-std::vector<GtkWindow*> messageDialogs() {
-    std::vector<GtkWindow*> result;
-    GListModel* windows = gtk_window_get_toplevels();
-    for (guint i = 0; i < g_list_model_get_n_items(windows); i++) {
-        auto* w = static_cast<GtkWindow*>(g_list_model_get_item(windows, i));
-        if (ADW_IS_MESSAGE_DIALOG(w)) {
-            result.push_back(w);
-        }
-        g_object_unref(w);
-    }
-    return result;
-}
-
 void answer(const char* response) {
     auto dialogs = messageDialogs();
     ASSERT_EQ(dialogs.size(), 1u);
@@ -227,11 +235,12 @@ void answer(const char* response) {
 
 class PluginCallTest: public LuaApiTest {
 protected:
+    void SetUp() override {
+        LuaApiTest::SetUp();
+        destroyMessageDialogs();  // Those of earlier tests
+    }
     void TearDown() override {
-        for (GtkWindow* dialog: messageDialogs()) {
-            gtk_window_destroy(dialog);
-        }
-        pump();
+        destroyMessageDialogs();
         LuaApiTest::TearDown();
     }
 };
@@ -306,6 +315,56 @@ end
     EXPECT_EQ(p.output(), Lines{"ok false string"});
 }
 
+/// app.changeActionState() tells the listeners of the action at once, which gives a call inside a call
+class NestedPluginCallTest: public PluginCallTest {
+protected:
+    template <class Fn>
+    void whenTheFillChanges(Fn fn) {
+        inside = std::move(fn);
+        auto action = control->getActionDatabase()->getAction(Action::TOOL_FILL);
+        g_signal_connect(action.get(), "notify::state", G_CALLBACK(+[](GObject*, GParamSpec*, gpointer self) {
+                             static_cast<NestedPluginCallTest*>(self)->inside();
+                         }),
+                         this);
+    }
+    void TearDown() override {
+        inside = [] {};  // Closing the window changes the fill too, when the plugin is gone
+        PluginCallTest::TearDown();
+    }
+    std::function<void()> inside;
+};
+
+constexpr const char* NESTED = R"LUA(
+function outer()
+    app.changeActionState('tool-fill', not app.getActionState('tool-fill'))
+    report('outer')
+end
+function inner() report('inner') end
+function forever() while true do end end
+)LUA";
+
+TEST_F(NestedPluginCallTest, aCallInsideACallRuns) {
+    TestPlugin& p = load(NESTED);
+    whenTheFillChanges([&p] { EXPECT_TRUE(p.call("inner")); });
+    EXPECT_TRUE(p.call("outer"));
+    EXPECT_EQ(p.output(), (Lines{"inner", "outer"}));
+}
+
+TEST_F(NestedPluginCallTest, aCallInsideACallSharesItsTime) {
+    TestPlugin& p = load(NESTED, "timeLimit=0.3\n");
+    whenTheFillChanges([&p] { EXPECT_FALSE(p.call("forever")); });
+    EXPECT_FALSE(p.call("outer"));
+    EXPECT_EQ(p.output(), Lines{});
+}
+
+/// As a modal dialog or a program which the script waits for in C code
+TEST_F(NestedPluginCallTest, waitingIsNotTheScriptsTime) {
+    TestPlugin& p = load(NESTED, "timeLimit=0.3\n");
+    whenTheFillChanges([] { g_usleep(600'000); });
+    EXPECT_TRUE(p.call("outer"));
+    EXPECT_EQ(p.output(), Lines{"outer"});
+}
+
 constexpr const char* SHORT_BUDGET = "[plugin]\ntimeLimit=0.3\n";
 
 TEST_F(InstalledPluginTest, anEndlessScriptIsStopped) {
@@ -327,9 +386,7 @@ function other() report('other') end
             SHORT_BUDGET);
     activateMenuEntry();
     EXPECT_EQ(messageDialogs().size(), 1u);
-    for (GtkWindow* dialog: messageDialogs()) {
-        gtk_window_destroy(dialog);
-    }
+    destroyMessageDialogs();
     // The next call has its whole time again
     pressShortcut();
     EXPECT_EQ(output(), Lines{"other"});
@@ -338,9 +395,7 @@ function other() report('other') end
 TEST_F(InstalledPluginTest, anEndlessLoadIsStopped) {
     install("while true do end\n", SHORT_BUDGET);
     EXPECT_EQ(messageDialogs().size(), 1u);
-    for (GtkWindow* dialog: messageDialogs()) {
-        gtk_window_destroy(dialog);
-    }
+    destroyMessageDialogs();
 }
 
 }  // namespace

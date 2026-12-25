@@ -1,0 +1,94 @@
+/*
+ * Xournal++
+ *
+ * The time budget of a running plugin script
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#pragma once
+
+#include "config-features.h"  // for ENABLE_PLUGINS
+
+#ifdef ENABLE_PLUGINS
+
+#include <algorithm>  // for min
+#include <chrono>     // for steady_clock, milliseconds
+
+extern "C" {
+#include <lauxlib.h>  // for luaL_error
+#include <lua.h>      // for lua_sethook
+}
+
+/**
+ * Stops a script which runs for too long. A hook looks at the clock every few instructions and at every call and
+ * return. One step between two looks counts at most MAX_STEP: a step which takes longer is spent waiting inside C code
+ * (a dialog, a program, a library), which is not the script's own time.
+ *
+ * Once the time is over, every further step raises an error, so that a script which catches errors ends too. Calls
+ * inside a call share the budget of the outermost one.
+ *
+ * The hook cannot stop a single long call inside C. Coroutines inherit the hook.
+ */
+class ScriptClock {
+public:
+    using Clock = std::chrono::steady_clock;
+    static constexpr auto DEFAULT_LIMIT = std::chrono::seconds(10);
+    static constexpr auto MAX_STEP = std::chrono::milliseconds(50);
+    static constexpr int INSTRUCTIONS = 1000;
+
+    /// To be called once, before the state creates any coroutine
+    void install(lua_State* L) {
+        *static_cast<ScriptClock**>(lua_getextraspace(L)) = this;
+        set(L, INSTRUCTIONS);
+    }
+
+    void setLimit(Clock::duration newLimit) { limit = newLimit; }
+    Clock::duration getLimit() const { return limit; }
+
+    void enter() {
+        if (depth++ == 0) {
+            used = {};
+            expired = false;
+            last = Clock::now();
+        }
+    }
+    void leave() { --depth; }
+
+    /// Whether the running call was stopped
+    bool isExpired() const { return expired; }
+
+private:
+    bool tick() {
+        if (depth == 0) {
+            return false;
+        }
+        const auto now = Clock::now();
+        used += std::min<Clock::duration>(now - last, MAX_STEP);
+        last = now;
+        expired = expired || used > limit;
+        return expired;
+    }
+
+    static void set(lua_State* L, int instructions) {
+        lua_sethook(L, hook, LUA_MASKCALL | LUA_MASKRET | LUA_MASKCOUNT, instructions);
+    }
+
+    static void hook(lua_State* L, lua_Debug*) {
+        ScriptClock* self = *static_cast<ScriptClock**>(lua_getextraspace(L));
+        if (self->tick()) {
+            set(L, 1);
+            luaL_error(L, "time limit of the script exceeded");
+        } else if (lua_gethookcount(L) != INSTRUCTIONS) {
+            set(L, INSTRUCTIONS);
+        }
+    }
+
+    Clock::duration limit = DEFAULT_LIMIT;
+    Clock::duration used{};
+    Clock::time_point last{};
+    int depth = 0;
+    bool expired = false;
+};
+
+#endif

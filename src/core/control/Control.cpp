@@ -2797,6 +2797,10 @@ void Control::unblock(const std::string& name) {
             }
         });
     }
+    // After the closes, which were asked for first
+    for (auto& fn: std::exchange(this->waitingForUnblock, {})) {
+        aliveFlag.post(std::move(fn));
+    }
 }
 
 void Control::cancelWaitingCloses() {

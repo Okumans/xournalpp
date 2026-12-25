@@ -309,7 +309,7 @@ std::string luaExport(Control* control, const TempDir& tmp, const std::string& o
     Plugin p(control, "ExportTest", plugin);
     p.loadScript();
     EXPECT_TRUE(p.isValid());
-    EXPECT_TRUE(p.callFunction("run"));
+    EXPECT_TRUE(p.call("run"));
     return readFile(plugin / "error.txt");
 }
 

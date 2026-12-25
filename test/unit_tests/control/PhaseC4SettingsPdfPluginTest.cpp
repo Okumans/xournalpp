@@ -354,8 +354,8 @@ TEST(PhaseC4SettingsPdfPluginTest, PluginCallFunctionWithNullLuaStateReturnsFals
     Plugin plugin(ctrl.get(), "NullLuaTest", tmp.dir);
     plugin.loadScript();
     EXPECT_FALSE(plugin.isValid());
-    EXPECT_FALSE(plugin.callFunction("missingFn"));
-    EXPECT_FALSE(plugin.callFunction("missingFn", "arg"));
+    EXPECT_FALSE(plugin.call("missingFn"));
+    EXPECT_FALSE(plugin.call("missingFn", std::string("arg")));
 }
 
 TEST(PhaseC4SettingsPdfPluginTest, LuaAddImagesFailureKeepsStackBalancedAndOrderChangeAndPngHeightWork) {
@@ -422,7 +422,7 @@ TEST(PhaseC4SettingsPdfPluginTest, LuaAddImagesFailureKeepsStackBalancedAndOrder
     Plugin plugin(ctrl.get(), "LuaSafetyTest", tmp.dir);
     plugin.loadScript();
     ASSERT_TRUE(plugin.isValid());
-    ASSERT_TRUE(plugin.callFunction("runTests"));
+    ASSERT_TRUE(plugin.call("runTests"));
     EXPECT_FALSE(ctrl->getUndoRedoHandler()->canUndo());
 
     const fs::path produced = fs::exists(exportedPng) ? exportedPng : (tmp.dir / "out-1.png");

@@ -26,7 +26,7 @@
 #include <glib.h>     // for gboolean
 #include <gtk/gtk.h>  // for GtkWidget, GtkAllocation
 
-#include "control/settings/SettingsListeners.h"  // for SettingsGroup, SettingsSubscription
+#include "control/settings/SettingsListeners.h"  // for SettingsGroup
 #include "control/zoom/ZoomListener.h"           // for ZoomListener
 #include "gui/LinkEditor.h"                      // for LinkEditor
 #include "gui/PageBufferBudget.h"                // for PageBufferFate
@@ -283,7 +283,7 @@ private:
     bool pickingWithAlt = false;  ///< the eyedropper is armed by holding Alt (Photoshop style) and ends with it
     std::unique_ptr<ColorPickLoupe> pickLoupe;
     ScrollSpace appliedScrollSpace{};  ///< What the pages are laid out with
-    SettingsSubscription settingsSubscription;
+    xoj::util::Registration settingsSubscription;
     std::unique_ptr<xoj::LinkEditor> linkEditor;
 
     std::vector<std::unique_ptr<XojPageView>> viewPages;

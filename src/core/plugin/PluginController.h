@@ -53,6 +53,9 @@ public:
      */
     bool handleKeyPress(const KeyEvent& event);
 
+    /// Greys out the commands of the plugins while a job blocks the application
+    void setCommandsEnabled(bool enabled);
+
     /**
      * Show Plugin manager Dialog
      */

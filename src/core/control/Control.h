@@ -32,7 +32,7 @@
 #include "control/ToolEnums.h"                      // for ToolSize, ToolType
 #include "control/WorkRecovery.h"                   // for WorkRecovery, RestoredWork
 #include "control/jobs/ProgressListener.h"          // for ProgressListener
-#include "control/settings/SettingsListeners.h"     // for SettingsGroup, SettingsSubscription
+#include "control/settings/SettingsListeners.h"     // for SettingsGroup
 #include "control/settings/ViewModes.h"             // for ViewModeId
 #include "control/tools/EditSelection.h"            // for OrderChange
 #include "enums/Action.enum.h"                      // for Action
@@ -372,6 +372,10 @@ public:
     [[nodiscard]] OutputSource handToOutput();
     /// XournalView::endGesturesHoldingElements()
     void endGesturesHoldingElements();
+    /// Whether a job holds the application: see block()
+    bool isBlocked() const { return !blockers.empty(); }
+    /// Runs `fn` from the main loop when the last job lets go of the application. Only while isBlocked()
+    void runWhenUnblocked(std::function<void()> fn) { waitingForUnblock.push_back(std::move(fn)); }
 
     void selectAllOnPage();
 
@@ -672,7 +676,7 @@ private:
      * Our clipboard abstraction
      */
     ClipboardHandler* clipboardHandler = nullptr;
-    SettingsSubscription settingsSubscription;
+    xoj::util::Registration settingsSubscription;
 
     /**
      * The autosave handler ID
@@ -708,6 +712,7 @@ private:
     size_t maxState = 0;
     /// The names of the blocking jobs queued or running: the window stays blocked until the last one is done
     std::vector<std::string> blockers;
+    std::vector<std::function<void()>> waitingForUnblock;  ///< See runWhenUnblocked()
     /// The arguments of a close() that came while a blocking job was running
     struct WaitingClose {
         std::function<void(bool)> callback;

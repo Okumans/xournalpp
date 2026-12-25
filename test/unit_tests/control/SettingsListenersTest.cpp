@@ -42,7 +42,7 @@ protected:
     fs::path file;
     std::unique_ptr<Settings> settings;
     std::vector<G> seen;
-    SettingsSubscription all;
+    xoj::util::Registration all;
 };
 
 TEST_F(SettingsChanges, loadingIsNoChange) {
@@ -116,7 +116,7 @@ TEST_F(SettingsChanges, subscriptionsEndWithTheirObjectAndMayOutliveTheSettings)
 }
 
 TEST_F(SettingsChanges, aSubscriberMayUnsubscribeAndChangeSettings) {
-    SettingsSubscription second;
+    xoj::util::Registration second;
     int secondCalls = 0;
     std::vector<G> first;
     auto sub = settings->onChange(G::Dpi | G::Autosave, [&](G g) {

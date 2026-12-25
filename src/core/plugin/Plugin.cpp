@@ -2,6 +2,7 @@
 
 #include <algorithm>  // for max
 #include <array>      // for array
+#include <chrono>     // for duration
 
 #include <gdk/gdk.h>      // for GdkModifierType
 #include <glib-object.h>  // for G_CALLBACK, g_signal_connect
@@ -17,6 +18,7 @@
 
 #include <utility>  // for move, pair
 
+#include "control/Control.h"                            // for Control
 #include "gui/inputdevices/InputEvents.h"               // for KeyEvent
 #include "gui/toolbarMenubar/PluginPlaceholderLabel.h"  // for the PlaceholderLabel Plugin
 #include "gui/toolbarMenubar/ToolMenuHandler.h"         // for ToolMenuHandler
@@ -41,6 +43,22 @@ extern "C" {
 constexpr std::array loadedlibs{luaL_Reg{"app", luaopen_app}};
 
 namespace {
+
+/// The most different errors of a plugin which get a dialog
+constexpr size_t MAX_REPORTED_ERRORS = 20;
+
+/// Looks the function up inside the protected call: a script may make reading a global raise an error
+int callGlobal(lua_State* L) {
+    lua_getglobal(L, lua_tostring(L, 1));
+    lua_replace(L, 1);
+    lua_call(L, lua_gettop(L) - 1, 0);
+    return 0;
+}
+
+/// MenuEntry and ToolbarButtonEntry use the maximum for "no mode"
+PluginArgument modeArgument(ptrdiff_t mode) {
+    return mode == std::numeric_limits<ptrdiff_t>::max() ? PluginArgument{} : PluginArgument{mode};
+}
 
 /// As tostring() does: also for values with a __tostring metamethod
 int toStringOfArgument(lua_State* L) {
@@ -76,6 +94,10 @@ Plugin::~Plugin() {
             g_signal_handlers_disconnect_by_data(m.action.get(), &m);
         }
     }
+    // Closing runs the finalizers of the script
+    clock.enter();
+    lua.reset();
+    clock.leave();
 }
 
 auto Plugin::getPluginFromLua(lua_State* lua) -> Plugin* {
@@ -101,16 +123,18 @@ void Plugin::registerToolbar() {
 
     inInitUi = true;
 
-    lua_getglobal(lua.get(), "initUi");
-    if (lua_isfunction(lua.get(), -1) == 1) {
-        lua_pop(lua.get(), 1);
-        if (callFunction("initUi")) {
+    lua_pushglobaltable(lua.get());
+    lua_pushliteral(lua.get(), "initUi");
+    lua_rawget(lua.get(), -2);
+    const bool hasInitUi = lua_isfunction(lua.get(), -1);
+    lua_pop(lua.get(), 2);
+    if (hasInitUi) {
+        if (call("initUi", {}, PluginCall::SETUP)) {
             g_message("Plugin \"%s\" UI initialized", name.c_str());
         } else {
             g_warning("Plugin \"%s\" init failed!", name.c_str());
         }
     } else {
-        lua_pop(lua.get(), 1);
         g_message("Plugin \"%s\" has no UI init", name.c_str());
     }
 
@@ -212,7 +236,7 @@ size_t Plugin::populateMenuSection(GtkApplicationWindow* win, size_t startId) {
     return startId;
 }
 
-void Plugin::executeMenuEntry(MenuEntry* entry) { callFunction(entry->callback, entry->mode); }
+void Plugin::executeMenuEntry(MenuEntry* entry) { call(entry->callback, modeArgument(entry->mode)); }
 
 bool Plugin::handleKeyPress(const KeyEvent& event) {
     if (!this->enabled) {
@@ -227,7 +251,7 @@ bool Plugin::handleKeyPress(const KeyEvent& event) {
 
         // Consume a matched shortcut even if the Lua callback reports an error. Otherwise the key could fall through
         // to an unrelated built-in action after the plugin has already shown its error dialog.
-        callFunction(entry.callback, entry.mode);
+        call(entry.callback, modeArgument(entry.mode));
         return true;
     }
 
@@ -256,11 +280,24 @@ void Plugin::registerToolButton(ToolMenuHandler* toolMenuHandler) {
 
     for (auto&& t: toolbarButtonEntries) {
         g_message("Add toolbar button with id: %s and icon: %s", t.toolbarId.c_str(), t.iconName.c_str());
+        if (!t.action) {
+            t.action.reset(g_simple_action_new("plugin-button", nullptr), xoj::util::adopt);
+        }
         toolMenuHandler->addPluginItem(&t);
     }
 }
 
-void Plugin::executeToolbarButton(ToolbarButtonEntry* entry) { callFunction(entry->callback, entry->mode); }
+void Plugin::executeToolbarButton(ToolbarButtonEntry* entry) { call(entry->callback, modeArgument(entry->mode)); }
+
+void Plugin::setCommandsEnabled(bool commandsEnabled) {
+    auto apply = [commandsEnabled](const auto& entry) {
+        if (entry.action) {
+            g_simple_action_set_enabled(entry.action.get(), commandsEnabled);
+        }
+    };
+    std::for_each(menuEntries.begin(), menuEntries.end(), apply);
+    std::for_each(toolbarButtonEntries.begin(), toolbarButtonEntries.end(), apply);
+}
 
 void Plugin::registerToolButton(std::string description, std::string toolbarId, std::string iconName,
                                 std::string callback, ptrdiff_t mode) {
@@ -307,6 +344,12 @@ void Plugin::loadIni() {
 
     defaultEnabled = defaultEnabledStr == "true";
     enabled = defaultEnabled;
+
+    // Seconds a call may run for, if the script needs more than the usual
+    if (const double seconds = g_key_file_get_double(config, "plugin", "timeLimit", nullptr); seconds > 0) {
+        clock.setLimit(
+                std::chrono::duration_cast<ScriptClock::Clock::duration>(std::chrono::duration<double>(seconds)));
+    }
 
     g_key_file_free(config);
 
@@ -366,6 +409,7 @@ void Plugin::loadScript() {
 
     // Create Lua state variable
     lua.reset(luaL_newstate());
+    clock.install(lua.get());
 
     // Load Lua libraries
     luaL_openlibs(lua.get());
@@ -375,11 +419,12 @@ void Plugin::loadScript() {
     int status = luaL_loadfile(lua.get(), luafile.string().c_str());
     if (status != LUA_OK) {
         const std::string errMsg = errorMessage(lua.get());
-        XojMsgBox::showPluginMessage(name, errMsg, true);
+        lua_pop(lua.get(), 1);
 
         // Error out if file can't be read
-        g_warning("Could not load plugin Lua file. Error: \"%s\", error code: %d (syntax error: %s)", errMsg.c_str(),
-                  status, status == LUA_ERRSYNTAX ? "true" : "false");
+        g_warning("Could not load plugin Lua file. Error code: %d (syntax error: %s)", status,
+                  status == LUA_ERRSYNTAX ? "true" : "false");
+        reportError(errMsg);
         this->valid = false;
         return;
     }
@@ -393,62 +438,97 @@ void Plugin::loadScript() {
     addPluginToLuaPath();
 
     // Run the loaded Lua script
-    if (lua_pcall(lua.get(), 0, 0, 0) != LUA_OK) {
-        const std::string errMsg = errorMessage(lua.get());
-        XojMsgBox::showPluginMessage(name, errMsg, true);
-
-        g_warning("Could not run plugin Lua file: \"%s\", error: \"%s\"", char_cast(luafile.u8string().c_str()),
-                  errMsg.c_str());
+    if (!runProtected(0)) {
+        g_warning("Could not run plugin Lua file: \"%s\"", char_cast(luafile.u8string().c_str()));
         this->valid = false;
         return;
     }
 }
 
-auto Plugin::callFunction(const std::string& fnc, ptrdiff_t mode) -> bool {
+bool Plugin::call(const std::string& fnc, PluginArgument argument, PluginCall kind) {
     if (!this->lua || !this->valid) {
         return false;
     }
-    lua_getglobal(lua.get(), fnc.c_str());
-
-    int numArgs = 0;
-
-    if (mode != std::numeric_limits<ptrdiff_t>::max()) {
-        lua_pushinteger(lua.get(), mode);
-        numArgs = 1;
-    }
-
-    // Run the function
-    if (lua_pcall(lua.get(), numArgs, 0, 0)) {
-        const std::string errMsg = errorMessage(lua.get());
-        XojMsgBox::showPluginMessage(name, errMsg, true);
-
-        g_warning("Error in Plugin: \"%s\", error: \"%s\"", name.c_str(), errMsg.c_str());
-        lua_pop(lua.get(), 1);
+    if (kind == PluginCall::ANSWER && (control->isBlocked() || !postponed.empty())) {
+        postpone(fnc, std::move(argument));
         return false;
     }
-
-    return true;
+    if (kind == PluginCall::COMMAND && control->isBlocked()) {
+        g_message("Plugin \"%s\": \"%s\" is not run while the application is busy", name.c_str(), fnc.c_str());
+        return false;
+    }
+    if (kind != PluginCall::SETUP) {
+        control->endGesturesHoldingElements();
+    }
+    return invoke(fnc, argument);
 }
 
-auto Plugin::callFunction(const std::string& fnc, const char* s) -> bool {
-    if (!this->lua || !this->valid) {
-        return false;
+void Plugin::postpone(const std::string& fnc, PluginArgument argument) {
+    // While answers are waiting, a run of them is already due
+    const bool first = postponed.empty();
+    postponed.emplace_back(fnc, std::move(argument));
+    if (first) {
+        control->runWhenUnblocked(bind([this]() { runPostponedCalls(); }));
     }
-    lua_getglobal(lua.get(), fnc.c_str());
+}
 
-    lua_pushstring(lua.get(), s);
-
-    // Run the function
-    if (lua_pcall(lua.get(), 1, 0, 0)) {
-        const std::string errMsg = errorMessage(lua.get());
-        XojMsgBox::showPluginMessage(name, errMsg, true);
-
-        g_warning("Error in Plugin: \"%s\", error: \"%s\"", name.c_str(), errMsg.c_str());
-        lua_pop(lua.get(), 1);
-        return false;
+void Plugin::runPostponedCalls() {
+    while (!postponed.empty() && !control->isBlocked()) {
+        const auto [fnc, argument] = std::move(postponed.front());
+        postponed.pop_front();
+        control->endGesturesHoldingElements();
+        invoke(fnc, argument);
     }
+    if (!postponed.empty()) {
+        control->runWhenUnblocked(bind([this]() { runPostponedCalls(); }));
+    }
+}
 
-    return true;
+bool Plugin::invoke(const std::string& fnc, const PluginArgument& argument) {
+    lua_State* L = lua.get();
+    lua_pushcfunction(L, callGlobal);
+    lua_pushstring(L, fnc.c_str());
+    int nargs = 1;
+    if (const auto* mode = std::get_if<ptrdiff_t>(&argument)) {
+        lua_pushinteger(L, *mode);
+        ++nargs;
+    } else if (const auto* text = std::get_if<std::string>(&argument)) {
+        lua_pushlstring(L, text->data(), text->size());
+        ++nargs;
+    }
+    return runProtected(nargs);
+}
+
+bool Plugin::runProtected(int nargs) {
+    lua_State* L = lua.get();
+    clock.enter();
+    const bool ok = lua_pcall(L, nargs, 0, 0) == LUA_OK;
+    const bool stopped = clock.isExpired();
+    // A script which was stopped must not run again for the text of its error
+    std::string message;
+    if (stopped) {
+        message = FS(_F("The script was stopped: it ran for more than {1} seconds") %
+                     static_cast<int>(std::chrono::ceil<std::chrono::seconds>(clock.getLimit()).count()));
+    } else if (!ok) {
+        message = errorMessage(L);
+    }
+    if (!ok) {
+        lua_pop(L, 1);
+    }
+    clock.leave();
+
+    if (ok && !stopped) {
+        return true;
+    }
+    reportError(message);
+    return false;
+}
+
+void Plugin::reportError(const std::string& message) {
+    g_warning("Error in Plugin: \"%s\", error: \"%s\"", name.c_str(), message.c_str());
+    if (reportedErrors.size() < MAX_REPORTED_ERRORS && reportedErrors.insert(message).second) {
+        XojMsgBox::showPluginMessage(name, message, true);
+    }
 }
 
 auto Plugin::getName() const -> std::string const& { return name; }
