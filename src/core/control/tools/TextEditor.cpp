@@ -410,6 +410,7 @@ TextEditor::~TextEditor() {
     // Any clipboard read still in flight must not touch this editor anymore
     g_cancellable_cancel(this->pasteCancellable.get());
 
+    this->commitImContext();
     setIMFocus(false);
     gtk_im_context_set_client_widget(this->imContext.get(), nullptr);
 
@@ -434,6 +435,7 @@ void TextEditor::onViewCreation() const {
 auto TextEditor::getTextElement() const -> Text* { return this->textElement.get(); }
 
 auto TextEditor::getElementAfterClosing() -> Text* {
+    this->commitImContext();
     this->updateTextElementContent();
     std::shared_lock lock(*this->control->getDocument());
     return keepsOriginal(*resolveOriginatingLayer()) ? this->originalTextElement : this->textElement.get();
@@ -1421,6 +1423,9 @@ void TextEditor::iMPreeditChangedCallback(GtkIMContext* context, TextEditor* te)
 
     te->preeditString = std::move(str);
     te->preeditCursor = cursor_pos;
+    if (te->preeditString && te->preeditString[0] != '\0') {
+        te->needImReset = true;
+    }
     te->layoutStatus = LayoutStatus::NEEDS_COMPLETE_UPDATE;
     te->computeVirtualCursorPosition();
     te->repaintEditor();
@@ -1566,6 +1571,7 @@ auto TextEditor::getWordAtCursor(GtkTextIter& start, GtkTextIter& end) const -> 
 }
 
 void TextEditor::selectAtCursor(TextEditor::SelectType ty) {
+    this->resetImContext();
     const auto searchFlag = GTK_TEXT_SEARCH_TEXT_ONLY;  // To be used to find double newlines
 
     // Start from the insertion mark rather than from the current selection
@@ -1824,6 +1830,7 @@ void TextEditor::markPos(double x, double y, bool extendSelection) {
 }
 
 void TextEditor::mousePressed(double x, double y) {
+    this->resetImContext();
     this->mouseDown = true;
     this->multiClickAnchor.reset();
     // Todo select if SHIFT is pressed
@@ -2254,6 +2261,34 @@ void TextEditor::insertPastedText(const char* text) {
     }
 
     this->endTextEditHistoryGroup();
+}
+
+void TextEditor::commitImContext() {
+    if (!this->needImReset) {
+        return;
+    }
+    // Ask the IM to commit any open preedit before resetting. GTK's built-in GtkIMContextSimple discards
+    // an open Ctrl+Shift+U sequence on gtk_im_context_reset(), whereas feeding Return commits a valid
+    // composed character and leaves incomplete ones uncommitted without inserting a newline.
+    if (this->preeditString && this->preeditString[0] != '\0' && this->xournalWidget) {
+        GdkDisplay* display = gtk_widget_get_display(this->xournalWidget);
+        GtkRoot* root = gtk_widget_get_root(this->xournalWidget);
+        GdkSurface* surface = root ? gtk_native_get_surface(GTK_NATIVE(root)) : nullptr;
+        GdkSeat* seat = display ? gdk_display_get_default_seat(display) : nullptr;
+        GdkDevice* keyboard = seat ? gdk_seat_get_keyboard(seat) : nullptr;
+        GdkKeymapKey* keys = nullptr;
+        int nKeys = 0;
+        if (display && surface && gdk_display_map_keyval(display, GDK_KEY_Return, &keys, &nKeys) && nKeys > 0) {
+            const guint keycode = keys[0].keycode;
+            const int group = keys[0].group;
+            g_free(keys);
+            gtk_im_context_filter_key(this->imContext.get(), TRUE, surface, keyboard, GDK_CURRENT_TIME, keycode,
+                                      static_cast<GdkModifierType>(0), group);
+        } else {
+            g_free(keys);
+        }
+    }
+    this->resetImContext();
 }
 
 void TextEditor::resetImContext() {

@@ -81,16 +81,25 @@ bool isPdfHighlightForRect(const Stroke& stroke, const XojPdfRectangle& rect) {
     const double rectRight = std::max(rect.x1, rect.x2);
     const double rectTop = std::min(rect.y1, rect.y2);
     const double rectBottom = std::max(rect.y1, rect.y2);
-    const double rectMiddle = (rectTop + rectBottom) / 2;
+    const double rectMiddleY = (rectTop + rectBottom) / 2;
+    const double rectMiddleX = (rectLeft + rectRight) / 2;
     const double rectHeight = rectBottom - rectTop;
+    const double rectWidth = rectRight - rectLeft;
 
     const double lineLeft = std::min(points[0].x, points[1].x);
     const double lineRight = std::max(points[0].x, points[1].x);
-    const double lineMiddle = (points[0].y + points[1].y) / 2;
+    const double lineTop = std::min(points[0].y, points[1].y);
+    const double lineBottom = std::max(points[0].y, points[1].y);
 
-    return approximatelyEqual(points[0].y, points[1].y) && approximatelyEqual(lineLeft, rectLeft) &&
-           approximatelyEqual(lineRight, rectRight) && approximatelyEqual(lineMiddle, rectMiddle) &&
-           approximatelyEqual(stroke.getWidth(), rectHeight);
+    const bool matchesHorizontal = approximatelyEqual(points[0].y, points[1].y) &&
+                                   approximatelyEqual(lineLeft, rectLeft) && approximatelyEqual(lineRight, rectRight) &&
+                                   approximatelyEqual((lineTop + lineBottom) / 2, rectMiddleY) &&
+                                   approximatelyEqual(stroke.getWidth(), rectHeight);
+    const bool matchesVertical = approximatelyEqual(points[0].x, points[1].x) && approximatelyEqual(lineTop, rectTop) &&
+                                 approximatelyEqual(lineBottom, rectBottom) &&
+                                 approximatelyEqual((lineLeft + lineRight) / 2, rectMiddleX) &&
+                                 approximatelyEqual(stroke.getWidth(), rectWidth);
+    return matchesHorizontal || matchesVertical;
 }
 
 }  // namespace
@@ -431,6 +440,7 @@ void PdfFloatingToolbox::createStrokes(PdfMarkerStyle position, PdfMarkerStyle w
     doc->lock_shared();
     PageRef currentPageRef = doc->getPage(currentPage);
     const size_t pdfPageOfCurrentPage = currentPageRef ? currentPageRef->getPdfPageNr() : npos;
+    const XojPdfPageSPtr pdfPage = pdfPageOfCurrentPage == pdfPageNo ? doc->getPdfPage(pdfPageNo) : nullptr;
     doc->unlock_shared();
 
     if (!currentPageRef || pdfPageOfCurrentPage != pdfPageNo) {
@@ -438,6 +448,9 @@ void PdfFloatingToolbox::createStrokes(PdfMarkerStyle position, PdfMarkerStyle w
         g_warning("The current page's PDF page is not the same as the PDF page of the selection!");
         return;
     }
+
+    const int pageRotation = pdfPage ? pdfPage->getRotation() : 0;
+    const bool vertical = (pageRotation == 90 || pageRotation == 270);
 
     const auto textRects = this->pdfElemSelection->getSelectedTextRects();
     if (textRects.empty()) {
@@ -460,17 +473,39 @@ void PdfFloatingToolbox::createStrokes(PdfMarkerStyle position, PdfMarkerStyle w
 
     doc->lock();
     for (XojPdfRectangle rect: textRects) {
-        const double topOfLine = std::min(rect.y1, rect.y2);
-        const double middleOfLine = (rect.y1 + rect.y2) / 2;
-        const double bottomOfLine = std::max(rect.y1, rect.y2);
-        const double rectWidth = std::abs(rect.y2 - rect.y1);
+        const double left = std::min(rect.x1, rect.x2);
+        const double right = std::max(rect.x1, rect.x2);
+        const double top = std::min(rect.y1, rect.y2);
+        const double bottom = std::max(rect.y1, rect.y2);
+        const double midX = (left + right) / 2;
+        const double midY = (top + bottom) / 2;
 
-        // the center line position of stroke
-        const double h = position == PdfMarkerStyle::POS_TEXT_BOTTOM ? bottomOfLine :
-                         position == PdfMarkerStyle::POS_TEXT_MIDDLE ? middleOfLine :
-                                                                       topOfLine;
-        // the width of stroke
-        const double w = width == PdfMarkerStyle::WIDTH_TEXT_LINE ? 1 : rectWidth;
+        // Pick endpoints and stroke thickness according to the page's clockwise rotation (0, 90, 180, 270).
+        double w = 1.0;
+        Point p0;
+        Point p1;
+        if (vertical) {
+            w = width == PdfMarkerStyle::WIDTH_TEXT_LINE ? 1.0 : (right - left);
+            // At 90° CW text runs top-to-bottom so its baseline (bottom) is on the left;
+            // at 270° CW text runs bottom-to-top so its baseline is on the right.
+            const double baselineX = pageRotation == 90 ? left : right;
+            const double toplineX = pageRotation == 90 ? right : left;
+            const double lineX = position == PdfMarkerStyle::POS_TEXT_BOTTOM ? baselineX :
+                                 position == PdfMarkerStyle::POS_TEXT_MIDDLE ? midX :
+                                                                               toplineX;
+            p0 = Point(lineX, top, Point::NO_PRESSURE);
+            p1 = Point(lineX, bottom, Point::NO_PRESSURE);
+        } else {
+            w = width == PdfMarkerStyle::WIDTH_TEXT_LINE ? 1.0 : (bottom - top);
+            // At 180° text is upside down, so its baseline (bottom) is at the top edge.
+            const double baselineY = pageRotation == 180 ? top : bottom;
+            const double toplineY = pageRotation == 180 ? bottom : top;
+            const double lineY = position == PdfMarkerStyle::POS_TEXT_BOTTOM ? baselineY :
+                                 position == PdfMarkerStyle::POS_TEXT_MIDDLE ? midY :
+                                                                               toplineY;
+            p0 = Point(left, lineY, Point::NO_PRESSURE);
+            p1 = Point(right, lineY, Point::NO_PRESSURE);
+        }
 
         bool foundExistingHighlight = false;
         if (canUpdateExistingHighlight) {
@@ -501,13 +536,18 @@ void PdfFloatingToolbox::createStrokes(PdfMarkerStyle position, PdfMarkerStyle w
         stroke->setFill(markerOpacity);
         stroke->setToolType(StrokeTool::HIGHLIGHTER);
         stroke->setWidth(w);
-        stroke->addPoint(Point(rect.x1, h, -1));
-        stroke->addPoint(Point(rect.x2, h, -1));
+        stroke->addPoint(p0);
+        stroke->addPoint(p1);
         stroke->setStrokeCapStyle(StrokeCapStyle::BUTT);
         stroke->setLink(link);
 
-        dirtyRange.addPoint(rect.x1, h - 0.5 * w);
-        dirtyRange.addPoint(rect.x2, h + 0.5 * w);
+        if (vertical) {
+            dirtyRange.addPoint(p0.x - 0.5 * w, p0.y);
+            dirtyRange.addPoint(p1.x + 0.5 * w, p1.y);
+        } else {
+            dirtyRange.addPoint(p0.x, p0.y - 0.5 * w);
+            dirtyRange.addPoint(p1.x, p1.y + 0.5 * w);
+        }
 
         strokes.push_back(std::move(stroke));
     }

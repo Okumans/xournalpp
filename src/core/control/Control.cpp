@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>       // for size_t
 #include <cstring>       // for max
 #include <exception>     // for exce...
@@ -1748,31 +1749,34 @@ void Control::prepareToolChange(bool toSelectTool) {
     // keep text-selection when switching from text to seletion tool
     auto oldTool = getToolHandler()->getActiveTool();
     if (oldTool && win && toSelectTool && oldTool->getToolType() == ToolType::TOOL_TEXT &&
-        this->win->getXournal()->getTextEditor() && !(this->win->getXournal()->getTextEditor()->bufferEmpty()) &&
+        this->win->getXournal()->getTextEditor() &&
         this->win->getXournal()->getTextEditor()->getLabelShape() == nullptr) {
         auto xournal = this->win->getXournal();
         auto* editor = xournal->getTextEditor();
-        Text* textobj = editor->getElementAfterClosing();
-        PageRef editorPage = editor->getPage();
-        Layer* editorLayer = editor->getLayer();
-        clearSelectionEndText();
+        editor->commitImContext();
+        if (!editor->bufferEmpty()) {
+            Text* textobj = editor->getElementAfterClosing();
+            PageRef editorPage = editor->getPage();
+            Layer* editorLayer = editor->getLayer();
+            clearSelectionEndText();
 
-        if (editorPage) {
-            bool layerValid = false;
-            for (const auto* l: editorPage->getLayers()) {
-                if (l == editorLayer) {
-                    layerValid = true;
-                    break;
+            if (editorPage) {
+                bool layerValid = false;
+                for (const auto* l: editorPage->getLayers()) {
+                    if (l == editorLayer) {
+                        layerValid = true;
+                        break;
+                    }
                 }
-            }
-            if (!layerValid) {
-                editorLayer = editorPage->getSelectedLayer();
-            }
+                if (!layerValid) {
+                    editorLayer = editorPage->getSelectedLayer();
+                }
 
-            XojPageView* view = xournal->getViewFor(editorPage);
-            if (view != nullptr && editorLayer != nullptr) {
-                auto sel = SelectionFactory::createFromElementOnLayer(this, editorPage, editorLayer, view, textobj);
-                xournal->setSelection(sel.release());
+                XojPageView* view = xournal->getViewFor(editorPage);
+                if (view != nullptr && editorLayer != nullptr) {
+                    auto sel = SelectionFactory::createFromElementOnLayer(this, editorPage, editorLayer, view, textobj);
+                    xournal->setSelection(sel.release());
+                }
             }
         }
     }
@@ -2685,7 +2689,9 @@ void Control::missingPdfDialogResponseHandler(fs::path proposedPdfFilepath, int 
             });
             break;
         case MissingPdfDialogOptions::REMOVE:
-            this->pageBackgroundChangeController->applyBackgroundToAllPages(PageType(PageTypeFormat::Plain));
+            this->pageBackgroundChangeController->applyBackgroundToAllPages(
+                    PageType(PageTypeFormat::Plain),
+                    [](const XojPage& page) { return page.getBackgroundType().isPdfPage(); });
             break;
         default:
             break;
@@ -3363,7 +3369,7 @@ void Control::clipboardPasteImageData(std::string data) {
     this->pasteImage(std::move(image));
 }
 
-void Control::pasteImage(std::unique_ptr<Image> image) {
+void Control::pasteImage(std::unique_ptr<Image> image, double offsetX, double offsetY) {
     auto zoom100 = this->getZoomControl()->getZoom100Value();
 
     auto [imageWidth, imageHeight] = image->getNaturalSize();
@@ -3400,10 +3406,10 @@ void Control::pasteImage(std::unique_ptr<Image> image) {
 
     image->setTransformation(xoj::util::Matrix::SCALING(scaling, scaling));
 
-    clipboardPaste(std::move(image));
+    clipboardPaste(std::move(image), offsetX, offsetY);
 }
 
-void Control::clipboardPaste(ElementPtr e) {
+void Control::clipboardPaste(ElementPtr e, double offsetX, double offsetY) {
     double x = 0;
     double y = 0;
     auto pageNr = getCurrentPageNo();
@@ -3419,6 +3425,8 @@ void Control::clipboardPaste(ElementPtr e) {
     this->doc->lock_shared();
     PageRef page = this->doc->getPage(pageNr);
     Layer* layer = page->getSelectedLayer();
+    const double pageWidth = page->getWidth();
+    const double pageHeight = page->getHeight();
     this->doc->unlock_shared();
 
     win->getXournal()->getPasteTarget(x, y);
@@ -3427,6 +3435,21 @@ void Control::clipboardPaste(ElementPtr e) {
 
     x = std::max(0.0, x - box.width / 2);
     y = std::max(0.0, y - box.height / 2);
+
+    if (offsetX != 0.0 || offsetY != 0.0) {
+        const double maxX = std::max(0.0, pageWidth - box.width);
+        const double maxY = std::max(0.0, pageHeight - box.height);
+        x += offsetX;
+        y += offsetY;
+        if (maxX > 0.0 && x > maxX) {
+            x = std::fmod(x, maxX);
+        }
+        if (maxY > 0.0 && y > maxY) {
+            y = std::fmod(y, maxY);
+        }
+        x = std::clamp(x, 0.0, maxX);
+        y = std::clamp(y, 0.0, maxY);
+    }
 
     e->move(x, y);
 

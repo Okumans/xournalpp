@@ -52,7 +52,8 @@ public:
      */
     void setPaperSizeForNewPages(const std::optional<PaperSize>& paperSize);
     void applyCurrentPageBackgroundToAll();
-    void applyBackgroundToAllPages(const PageType& pt);
+    /// Gives the background to all pages, or to those which `which` picks, as one undo step
+    void applyBackgroundToAllPages(const PageType& pt, const std::function<bool(const XojPage&)>& which = {});
     void applyPageSizeToAllPages(const PaperSize& paperSize);
     void changePdfPagesBackground(const fs::path& filepath, bool attachPdf);
     void insertNewPage(size_t position, bool automatedInsertion = false);

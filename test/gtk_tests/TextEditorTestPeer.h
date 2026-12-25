@@ -71,6 +71,30 @@ struct TextEditorTestPeer {
     }
     static void prepareHistory(TextEditor* te) { te->prepareTextEditHistory(); }
     static void recordHistory(TextEditor* te) { te->recordTextEditHistory(); }
+    static std::string preedit(const TextEditor* te) { return te->preeditString ? te->preeditString.get() : ""; }
+    static bool filterKey(TextEditor* te, guint keyval, GdkModifierType state = GdkModifierType(0), bool press = true) {
+        te->setIMFocus(true);
+        auto* root = gtk_widget_get_root(te->xournalWidget);
+        GdkSurface* surface = root ? gtk_native_get_surface(GTK_NATIVE(root)) : nullptr;
+        GdkDisplay* display = gtk_widget_get_display(te->xournalWidget);
+        GdkSeat* seat = display ? gdk_display_get_default_seat(display) : nullptr;
+        GdkDevice* keyboard = seat ? gdk_seat_get_keyboard(seat) : nullptr;
+        GdkKeymapKey* keys = nullptr;
+        int nKeys = 0;
+        guint keycode = 0;
+        int group = 0;
+        if (display && gdk_display_map_keyval(display, keyval, &keys, &nKeys) && nKeys > 0) {
+            keycode = keys[0].keycode;
+            group = keys[0].group;
+            g_free(keys);
+        }
+        const bool handled =
+                gtk_im_context_filter_key(te->imContext.get(), press, surface, keyboard, 0, keycode, state, group);
+        if (handled) {
+            te->needImReset = true;
+        }
+        return handled;
+    }
 };
 
 inline bool TextEditorTestPeer::clickWrapHandle(TextEditor* te) {

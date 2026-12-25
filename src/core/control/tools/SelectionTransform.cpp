@@ -21,6 +21,31 @@ void SelectionTransform::apply(Element& e) const {
 
 bool SelectionTransform::isIdentity() const { return this->mx == 0 && this->my == 0 && !this->scale && !this->rotate; }
 
+std::optional<SelectionScale> scaleBetween(const xoj::util::Rectangle<double>& from,
+                                           const xoj::util::Rectangle<double>& fromSnapped,
+                                           const xoj::util::Rectangle<double>& to,
+                                           const xoj::util::Rectangle<double>& toSnapped, double rotation) {
+    if ((to.width == from.width && to.height == from.height) || from.width == 0.0 || from.height == 0.0) {
+        return std::nullopt;
+    }
+    SelectionScale scale;
+    scale.fx = to.width / from.width;
+    scale.fy = to.height / from.height;
+
+    const double cos = std::cos(rotation), sin = std::sin(rotation);
+    const double fromX = fromSnapped.x + fromSnapped.width / 2, fromY = fromSnapped.y + fromSnapped.height / 2;
+    const double toX = toSnapped.x + toSnapped.width / 2, toY = toSnapped.y + toSnapped.height / 2;
+    // Where the old middle of the frame goes: turned back about the old middle, resized, turned about the new one
+    const double x = to.x + (fromX - from.x) * scale.fx - toX, y = to.y + (fromY - from.y) * scale.fy - toY;
+    const double movedX = toX + cos * x - sin * y - fromX, movedY = toY + sin * x + cos * y - fromY;
+    // The point this leaves where it is, along the turned axes from the old middle
+    const double u = scale.fx != 1.0 ? (cos * movedX + sin * movedY) / (1.0 - scale.fx) : 0.0;
+    const double v = scale.fy != 1.0 ? (cos * movedY - sin * movedX) / (1.0 - scale.fy) : 0.0;
+    scale.x0 = fromX + cos * u - sin * v;
+    scale.y0 = fromY + sin * u + cos * v;
+    return scale;
+}
+
 namespace {
 bool allLabelsFit(std::span<const Shape* const> labelled, const SelectionTransform& t) {
     if (!t.scale) {

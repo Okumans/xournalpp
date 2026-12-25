@@ -363,11 +363,11 @@ TEST_F(ExportFormatsGtkTest, JobWritesTheOldFormats) {
 
 TEST_F(ExportFormatsGtkTest, JobShowsTheErrorOfTheFormat) {
     const fs::path missing = dir / "no" / "such";
-    EXPECT_EQ(exportTo(missing / "a.png", parametersFor(PNG)), "Error save image #2");
-    EXPECT_EQ(exportTo(missing / "a.svg", parametersFor(SVG)), "Error save image #1");
-    const std::string pdfMessage = exportTo(missing / "a.pdf", parametersFor(PDF));
-    EXPECT_EQ(pdfMessage.rfind("The folder ", 0), 0U) << pdfMessage;
-    EXPECT_NE(pdfMessage.find("does not exist"), std::string::npos) << pdfMessage;
+    for (const auto [row, name]: {std::pair{PNG, "a.png"}, std::pair{SVG, "a.svg"}, std::pair{PDF, "a.pdf"}}) {
+        const std::string message = exportTo(missing / name, parametersFor(row));
+        EXPECT_EQ(message.rfind("The folder ", 0), 0U) << message;
+        EXPECT_NE(message.find("does not exist"), std::string::npos) << message;
+    }
     for (const auto [row, name]: {std::pair{XOJ, "a.xoj"}, std::pair{LEGACY, "a.xopp"}}) {
         const std::string message = exportTo(missing / name, parametersFor(row));
         EXPECT_EQ(message.rfind("Save file error: ", 0), 0U) << message;

@@ -37,14 +37,15 @@ public:
     ~XojCairoPdfExport() override;
 
 public:
-    bool createPdf(fs::path const& file, bool progressiveMode) override;
-    bool createPdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) override;
-    std::string getLastError() override;
 
     /**
      * Export without background
      */
     void setExportBackground(ExportBackgroundType exportBackground) override;
+
+protected:
+    bool writePdf(fs::path const& file, bool progressiveMode) override;
+    bool writePdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) override;
 
 private:
     /// Draws one PDF page of p: the given layers (hidden or not), or the visible ones. The caller holds the lock.
@@ -98,8 +99,6 @@ protected:
 
     /// The pages of the PDF, if exportPage is to write the links
     std::optional<xoj::pdf::ExportedPages> exportedPages;
-
-    std::string lastError;
 
     std::unique_ptr<LayerRangeVector> layerRange;
     DocumentView documentView;

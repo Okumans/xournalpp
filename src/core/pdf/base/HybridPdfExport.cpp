@@ -38,10 +38,10 @@ auto HybridPdfExport::startPdf(std::stringstream& stream) -> bool {
     return cairo_surface_status(this->surface) == CAIRO_STATUS_SUCCESS;
 }
 
-auto HybridPdfExport::createPdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) -> bool {
+auto HybridPdfExport::writePdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) -> bool {
     if (progressiveMode || exportBackground == EXPORT_BACKGROUND_NONE) {
         // For progressive mode or without any background, cairo export seems enough.
-        return XojCairoPdfExport::createPdf(file, range, progressiveMode);
+        return XojCairoPdfExport::writePdf(file, range, progressiveMode);
     }
     const size_t pageCount = getPageCount();
     if (range.empty() || pageCount == 0) {
@@ -121,14 +121,14 @@ auto HybridPdfExport::createPdf(fs::path const& file, const PageRangeVector& ran
     return overlayAndSave(file, stream, overlayToBackgroundIndex);
 }
 
-auto HybridPdfExport::createPdf(fs::path const& file, bool progressiveMode) -> bool {
+auto HybridPdfExport::writePdf(fs::path const& file, bool progressiveMode) -> bool {
     const size_t pageCount = getPageCount();
     if (pageCount == 0) {
         this->lastError = _("No pages to export!");
         return false;
     }
     PageRangeVector range = {{0, pageCount - 1}};
-    return createPdf(file, range, progressiveMode);
+    return writePdf(file, range, progressiveMode);
 }
 
 auto HybridPdfExport::countOccurrences(size_t backgroundPageCount, const std::vector<OutputPageInfo>& outputPageInfos)

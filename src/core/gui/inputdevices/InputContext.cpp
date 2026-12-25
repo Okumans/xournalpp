@@ -421,10 +421,17 @@ bool InputContext::dispatchStylusEvent(InputEvent const& event) {
         return this->mouseHandler->handle(event);
     }
     if (event.deviceClass == INPUT_DEVICE_TOUCHSCREEN) {
+        if (hasActiveStylusSequence()) {
+            return true;
+        }
         if (this->getSettings()->getTouchDrawingEnabled() && this->touchDrawingHandler) {
             return this->touchDrawingHandler->handle(event) || this->touchHandler->handle(event);
         }
         return this->touchHandler->handle(event);
+    }
+    if (event.type == BUTTON_PRESS_EVENT && this->touchDrawingHandler &&
+        this->touchDrawingHandler->hasActiveSequence()) {
+        this->touchDrawingHandler->onBlock();
     }
     return this->stylusHandler->handle(event);
 }
@@ -437,9 +444,16 @@ bool InputContext::dispatchMouseEvent(InputEvent const& event) {
         return true;
     }
     if (event.deviceClass == INPUT_DEVICE_PEN || event.deviceClass == INPUT_DEVICE_ERASER) {
+        if (event.type == BUTTON_PRESS_EVENT && this->touchDrawingHandler &&
+            this->touchDrawingHandler->hasActiveSequence()) {
+            this->touchDrawingHandler->onBlock();
+        }
         return this->stylusHandler->handle(event);
     }
     if (event.deviceClass == INPUT_DEVICE_TOUCHSCREEN) {
+        if (hasActiveStylusSequence()) {
+            return true;
+        }
         if (this->getSettings()->getTouchDrawingEnabled() && this->touchDrawingHandler) {
             return this->touchDrawingHandler->handle(event) || this->touchHandler->handle(event);
         }
@@ -657,7 +671,7 @@ void InputContext::setupGeometryToolControllers() {
                          auto* self = static_cast<InputContext*>(d);
                          auto* ctrl = GTK_EVENT_CONTROLLER(drag);
                          if (!self->geometryToolInputHandler || (self->view && self->view->isPickingColor()) ||
-                             !self->geometryToolInputHandler->canHandleTouch() ||
+                             self->hasActiveStylusSequence() || !self->geometryToolInputHandler->canHandleTouch() ||
                              !self->isTouchscreenClassEvent(ctrl) || isTouchpadEvent(ctrl) ||
                              !self->geometryToolInputHandler->isInsideTool({startX, startY})) {
                              gtk_gesture_set_state(GTK_GESTURE(drag), GTK_EVENT_SEQUENCE_DENIED);
@@ -710,7 +724,7 @@ void InputContext::setupGeometryToolControllers() {
                          auto* self = static_cast<InputContext*>(d);
                          auto* ctrl = GTK_EVENT_CONTROLLER(gesture);
                          if (!self->geometryToolInputHandler || (self->view && self->view->isPickingColor()) ||
-                             !self->geometryToolInputHandler->canHandleTouch() ||
+                             self->hasActiveStylusSequence() || !self->geometryToolInputHandler->canHandleTouch() ||
                              !self->isTouchscreenClassEvent(ctrl) || isTouchpadEvent(ctrl)) {
                              gtk_gesture_set_state(gesture, GTK_EVENT_SEQUENCE_DENIED);
                              return;
@@ -1322,7 +1336,8 @@ void InputContext::setupTouchControllers() {
                      G_CALLBACK((+[](GtkGestureDrag* drag, gdouble startX, gdouble startY, gpointer d) {
                          auto* self = static_cast<InputContext*>(d);
                          auto* ctrl = GTK_EVENT_CONTROLLER(drag);
-                         if (self->isBlocked(TOUCHSCREEN) || isTouchpadEvent(ctrl) || isStylusEvent(ctrl)) {
+                         if (self->isBlocked(TOUCHSCREEN) || self->hasActiveStylusSequence() || isTouchpadEvent(ctrl) ||
+                             isStylusEvent(ctrl)) {
                              gtk_gesture_set_state(GTK_GESTURE(drag), GTK_EVENT_SEQUENCE_DENIED);
                              return;
                          }
@@ -1368,7 +1383,8 @@ void InputContext::setupTouchControllers() {
                 auto* ctrl = GTK_EVENT_CONTROLLER(drag);
                 GdkEvent* source = gtk_event_controller_get_current_event(ctrl);
                 if (!self->touchDragSequence || !source || gdk_event_get_event_type(source) != GDK_TOUCH_UPDATE ||
-                    gdk_event_get_event_sequence(source) != self->touchDragSequence || self->isBlocked(TOUCHSCREEN)) {
+                    gdk_event_get_event_sequence(source) != self->touchDragSequence || self->isBlocked(TOUCHSCREEN) ||
+                    self->hasActiveStylusSequence()) {
                     return;
                 }
                 self->maybeLogCurrentEvent(ctrl);
@@ -1436,7 +1452,8 @@ void InputContext::setupTouchControllers() {
                          auto* self = static_cast<InputContext*>(d);
                          auto* ctrl = GTK_EVENT_CONTROLLER(gesture);
                          // Deny touchpad pinch here: ZoomControl handles touchpad pinch with TouchpadZoomGuard
-                         if (self->isBlocked(TOUCHSCREEN) || isTouchpadEvent(ctrl) || !isTouchEvent(ctrl)) {
+                         if (self->isBlocked(TOUCHSCREEN) || self->hasActiveStylusSequence() || isTouchpadEvent(ctrl) ||
+                             !isTouchEvent(ctrl)) {
                              gtk_gesture_set_state(gesture, GTK_EVENT_SEQUENCE_DENIED);
                              return;
                          }
@@ -1610,6 +1627,11 @@ bool InputContext::hasActiveInput() const {
     return this->activeMouseDevice.get() != nullptr || this->stylusDown || this->touchDragSequence != nullptr ||
            this->geomMouseActive || this->geomStylusActive || this->geomTouchActive ||
            isGestureActive(this->touchZoomGesture);
+}
+
+bool InputContext::hasActiveStylusSequence() const {
+    return this->stylusDown || this->geomStylusActive ||
+           (this->stylusHandler && this->stylusHandler->hasActiveSequence());
 }
 
 void InputContext::cancelActiveToolInput() {

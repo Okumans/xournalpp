@@ -375,4 +375,410 @@ TEST_F(PhaseB1ClipboardTest, copySingleAnimatedImagePreservesNativeMimeAndFallba
     drainMainContext();
 }
 
+/// Builds a tiny valid 4x2 JPEG and optionally injects an EXIF APP1 segment with Orientation = 6 (90° CW).
+std::string makeTinyJpeg(bool withExifRotate90) {
+    xoj::util::GObjectSPtr<GdkPixbuf> pb(gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, 4, 2), xoj::util::adopt);
+    gdk_pixbuf_fill(pb.get(), 0xff0000ffU);
+    gchar* buf = nullptr;
+    gsize len = 0;
+    GError* err = nullptr;
+    if (!gdk_pixbuf_save_to_buffer(pb.get(), &buf, &len, "jpeg", &err, nullptr)) {
+        g_clear_error(&err);
+        return {};
+    }
+    std::string jpg(buf, len);
+    g_free(buf);
+    if (!withExifRotate90 || jpg.size() < 2) {
+        return jpg;
+    }
+    // Minimal little-endian EXIF APP1 segment with a single IFD0 tag 0x0112 (Orientation) = 6 (Rotate 90 CW)
+    static constexpr uint8_t exifApp1[] = {
+            0xFF, 0xE1, 0x00, 0x22,              // APP1 marker + length (34 bytes incl. length field)
+            'E',  'x',  'i',  'f',  0x00, 0x00,  // Exif header
+            'I',  'I',  0x2A, 0x00,              // Little-endian TIFF header
+            0x08, 0x00, 0x00, 0x00,              // Offset to IFD0 = 8
+            0x01, 0x00,                          // 1 directory entry
+            0x12, 0x01,                          // Tag 0x0112 (Orientation)
+            0x03, 0x00,                          // Type SHORT (3)
+            0x01, 0x00, 0x00, 0x00,              // Count = 1
+            0x06, 0x00, 0x00, 0x00,              // Value = 6 (Rotate 90 CW)
+            0x00, 0x00, 0x00, 0x00               // Next IFD offset = 0
+    };
+    std::string out;
+    out.reserve(jpg.size() + sizeof(exifApp1));
+    out.append(jpg.data(), 2);
+    out.append(reinterpret_cast<const char*>(exifApp1), sizeof(exifApp1));
+    out.append(jpg.data() + 2, jpg.size() - 2);
+    return out;
+}
+
+std::string makeTinyPpm() {
+    // 4x2 RGB binary PPM (a format GdkPixbuf decodes natively, outside ImageCodec's stored formats)
+    std::string ppm = "P6\n4 2\n255\n";
+    for (int i = 0; i < 4 * 2; ++i) {
+        ppm.push_back(static_cast<char>(0x20));
+        ppm.push_back(static_cast<char>(0x80));
+        ppm.push_back(static_cast<char>(0xE0));
+    }
+    return ppm;
+}
+
+GtkDropTarget* findDropTarget(GtkWidget* widget) {
+    GtkDropTarget* target = nullptr;
+    GListModel* ctrls = gtk_widget_observe_controllers(widget);
+    for (guint i = 0; i < g_list_model_get_n_items(ctrls); ++i) {
+        GObject* c = G_OBJECT(g_list_model_get_item(ctrls, i));
+        if (GTK_IS_DROP_TARGET(c)) {
+            target = GTK_DROP_TARGET(c);
+        }
+        g_object_unref(c);
+    }
+    g_object_unref(ctrls);
+    return target;
+}
+
+TEST_F(PhaseB1ClipboardTest, droppedImagesPreserveNativeBytesAnimationExifAndConvertUnsupportedToPng) {
+    GladeSearchpath paths;
+    paths.addSearchDirectory(fs::path(PROJECT_BINARY_DIR) / "ui");
+    paths.addSearchDirectory(fs::path(PROJECT_SOURCE_DIR) / "ui");
+
+    static int appCounter = 100;
+    const std::string appId = "com.github.xournalpp.PhaseB1DropTest.t" + std::to_string(++appCounter);
+    GtkApplication* app = gtk_application_new(appId.c_str(), G_APPLICATION_NON_UNIQUE);
+    ASSERT_TRUE(g_application_register(G_APPLICATION(app), nullptr, nullptr));
+
+    auto control = std::make_unique<Control>(G_APPLICATION(app), &paths);
+    control->getSettings()->setAutosaveEnabled(false);
+    auto window = std::make_unique<MainWindow>(&paths, control.get(), app);
+    control->initWindow(window.get(), true);
+    window->populate(&paths);
+    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    window->show(nullptr);
+    drainMainContext();
+    control->getZoomControl()->setZoom(1.0);
+    control->getScheduler()->start();
+
+    GtkDropTarget* target = findDropTarget(GTK_WIDGET(control->getGtkWindow()));
+    ASSERT_NE(target, nullptr);
+
+    gchar* tmpDir = g_dir_make_tmp("xoj-drop-r9-XXXXXX", nullptr);
+    ASSERT_NE(tmpDir, nullptr);
+    const fs::path dir(tmpDir);
+    g_free(tmpDir);
+
+    auto writeFile = [&](const std::string& name, const std::string& bytes) {
+        const fs::path p = dir / name;
+        std::ofstream out(p, std::ios::binary);
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        return p;
+    };
+
+    const std::string jpgBytes = makeTinyJpeg(true);
+    ASSERT_FALSE(jpgBytes.empty());
+    const std::string gifBytes = makeMinimalAnimatedGif();
+    const std::string ppmBytes = makeTinyPpm();
+
+    const fs::path jpgPath = writeFile("exif90.jpg", jpgBytes);
+    const fs::path gifPath = writeFile("anim.gif", gifBytes);
+    const fs::path ppmPath = writeFile("sample.ppm", ppmBytes);
+
+    auto dropSingleAndFetch = [&](const fs::path& file) -> const Image* {
+        control->clearSelectionEndText();
+        PageRef page = control->getCurrentPage();
+        Layer* layer = page->getSelectedLayer();
+        control->getDocument()->lock();
+        while (layer->getElementsView().size() > 0) {
+            layer->removeElement(layer->getElementsView().back());
+        }
+        control->getDocument()->unlock();
+
+        GFile* gf = g_file_new_for_path(file.c_str());
+        GdkFileList* fl = gdk_file_list_new_from_array(&gf, 1);
+        GValue v = G_VALUE_INIT;
+        g_value_init(&v, GDK_TYPE_FILE_LIST);
+        g_value_take_boxed(&v, fl);
+        gboolean accepted = FALSE;
+        g_signal_emit_by_name(target, "drop", &v, 10.0, 10.0, &accepted);
+        g_value_unset(&v);
+        g_object_unref(gf);
+        EXPECT_TRUE(accepted);
+
+        waitForMainLoopCondition([&]() {
+            return window->getXournal()->getSelection() != nullptr || layer->getElementsView().size() > 0;
+        });
+        control->clearSelectionEndText();
+        drainMainContext();
+        if (layer->getElementsView().size() == 0) {
+            return nullptr;
+        }
+        return dynamic_cast<const Image*>(layer->getElementsView().back());
+    };
+
+    // 1. Dropped JPEG with EXIF 90° CW keeps raw JPEG bytes AND applies EXIF orientation (4x2 -> 2x4)
+    {
+        const Image* im = dropSingleAndFetch(jpgPath);
+        ASSERT_NE(im, nullptr);
+        EXPECT_EQ(im->getRawDataLength(), jpgBytes.size()) << "dropped JPEG must keep its own bytes, not re-encode";
+        EXPECT_EQ(std::string_view(reinterpret_cast<const char*>(im->getRawData()), im->getRawDataLength()), jpgBytes);
+        const auto sz = im->getNaturalSize();
+        EXPECT_DOUBLE_EQ(sz.width, 2.0);
+        EXPECT_DOUBLE_EQ(sz.height, 4.0);
+    }
+
+    // 2. Dropped animated GIF keeps raw GIF bytes AND stays animated
+    {
+        const Image* im = dropSingleAndFetch(gifPath);
+        ASSERT_NE(im, nullptr);
+        EXPECT_EQ(im->getRawDataLength(), gifBytes.size());
+        EXPECT_EQ(std::string_view(reinterpret_cast<const char*>(im->getRawData()), im->getRawDataLength()), gifBytes);
+        EXPECT_TRUE(im->isAnimated()) << "dropped animated GIF must stay animated";
+    }
+
+    // 3. Dropped PPM (unsupported for native storage) still loads and becomes PNG
+    {
+        const Image* im = dropSingleAndFetch(ppmPath);
+        ASSERT_NE(im, nullptr);
+        const std::string_view stored(reinterpret_cast<const char*>(im->getRawData()), im->getRawDataLength());
+        EXPECT_EQ(xoj::media::probeEncodedImage(stored).format, xoj::media::ImageFormat::Png);
+        const auto sz = im->getNaturalSize();
+        EXPECT_DOUBLE_EQ(sz.width, 4.0);
+        EXPECT_DOUBLE_EQ(sz.height, 2.0);
+    }
+
+    // 4. Pasting a copied PPM file via GDK_TYPE_FILE_LIST also converts to PNG via clipboardPasteImage
+    {
+        GFile* gfile = g_file_new_for_path(ppmPath.c_str());
+        GdkFileList* fileList = gdk_file_list_new_from_array(&gfile, 1);
+        xoj::util::GObjectSPtr<GdkContentProvider> provider(
+                gdk_content_provider_new_typed(GDK_TYPE_FILE_LIST, fileList), xoj::util::adopt);
+        g_boxed_free(GDK_TYPE_FILE_LIST, fileList);
+        g_object_unref(gfile);
+
+        ASSERT_TRUE(gdk_clipboard_set_content(clipboard, provider.get()));
+        drainMainContext();
+
+        auto listener = std::make_unique<RecordingClipboardListener>();
+        auto handler = std::make_unique<ClipboardHandler>(listener.get(), clipboard);
+        ASSERT_TRUE(handler->paste());
+        EXPECT_TRUE(waitForMainLoopCondition([&]() { return listener->pixbufCalls > 0; }))
+                << "pasting a copied PPM file should decode via GdkPixbuf and convert to PNG";
+        handler.reset();
+        listener.reset();
+    }
+
+    control->clearSelection();
+    control->getScheduler()->stop();
+    drainMainContext();
+    window.reset();
+    drainMainContext();
+    control.reset();
+    g_object_unref(app);
+    drainMainContext();
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+std::string makeTinyPng() {
+    xoj::util::GObjectSPtr<GdkPixbuf> pb(gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, 8, 8), xoj::util::adopt);
+    gdk_pixbuf_fill(pb.get(), 0x00ff00ffU);
+    gchar* buf = nullptr;
+    gsize len = 0;
+    GError* err = nullptr;
+    if (!gdk_pixbuf_save_to_buffer(pb.get(), &buf, &len, "png", &err, nullptr)) {
+        g_clear_error(&err);
+        return {};
+    }
+    std::string png(buf, len);
+    g_free(buf);
+    return png;
+}
+
+std::vector<AdwMessageDialog*> openMessageDialogs(GtkWindow* parent) {
+    std::vector<AdwMessageDialog*> res;
+    GListModel* toplevels = gtk_window_get_toplevels();
+    for (guint i = 0; i < g_list_model_get_n_items(toplevels); ++i) {
+        auto* w = GTK_WINDOW(g_list_model_get_item(toplevels, i));
+        if (w != parent && ADW_IS_MESSAGE_DIALOG(w) && gtk_widget_get_visible(GTK_WIDGET(w))) {
+            res.push_back(ADW_MESSAGE_DIALOG(w));
+        }
+        g_object_unref(w);
+    }
+    return res;
+}
+
+TEST_F(PhaseB1ClipboardTest, droppingMultipleImagesCascadesPlacementAndShowsOneSummaryForSkipped) {
+    GladeSearchpath paths;
+    paths.addSearchDirectory(fs::path(PROJECT_BINARY_DIR) / "ui");
+    paths.addSearchDirectory(fs::path(PROJECT_SOURCE_DIR) / "ui");
+
+    static int appCounter = 200;
+    const std::string appId = "com.github.xournalpp.PhaseB1MultiDropTest.t" + std::to_string(++appCounter);
+    GtkApplication* app = gtk_application_new(appId.c_str(), G_APPLICATION_NON_UNIQUE);
+    ASSERT_TRUE(g_application_register(G_APPLICATION(app), nullptr, nullptr));
+
+    auto control = std::make_unique<Control>(G_APPLICATION(app), &paths);
+    control->getSettings()->setAutosaveEnabled(false);
+    auto window = std::make_unique<MainWindow>(&paths, control.get(), app);
+    control->initWindow(window.get(), true);
+    window->populate(&paths);
+    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    window->show(nullptr);
+    drainMainContext();
+    control->getZoomControl()->setZoom(1.0);
+    control->getScheduler()->start();
+
+    GtkDropTarget* target = findDropTarget(GTK_WIDGET(control->getGtkWindow()));
+    ASSERT_NE(target, nullptr);
+
+    gchar* tmpDir = g_dir_make_tmp("xoj-multidrop-r9-XXXXXX", nullptr);
+    ASSERT_NE(tmpDir, nullptr);
+    const fs::path dir(tmpDir);
+    g_free(tmpDir);
+
+    const std::string pngBytes = makeTinyPng();
+    ASSERT_FALSE(pngBytes.empty());
+    const fs::path okPath = dir / "ok.png";
+    {
+        std::ofstream out(okPath, std::ios::binary);
+        out.write(pngBytes.data(), static_cast<std::streamsize>(pngBytes.size()));
+    }
+    const fs::path badTextPath = dir / "bad.png";
+    {
+        std::ofstream out(badTextPath, std::ios::binary);
+        out << "not a real png image";
+    }
+    const fs::path corruptPngPath = dir / "corrupt.png";
+    {
+        std::ofstream out(corruptPngPath, std::ios::binary);
+        out.write("\x89PNG\r\n\x1A\n\x00\x00\x00\x0DIHDRgarbage", 23);
+    }
+
+    auto clearPageAndDialogs = [&]() {
+        for (AdwMessageDialog* dlg: openMessageDialogs(control->getGtkWindow())) {
+            gtk_window_destroy(GTK_WINDOW(dlg));
+        }
+        drainMainContext();
+        control->clearSelectionEndText();
+        PageRef page = control->getCurrentPage();
+        Layer* layer = page->getSelectedLayer();
+        control->getDocument()->lock();
+        while (layer->getElementsView().size() > 0) {
+            layer->removeElement(layer->getElementsView().back());
+        }
+        control->getDocument()->unlock();
+    };
+
+    auto dropFiles = [&](const std::vector<fs::path>& filePaths) {
+        std::vector<GFile*> gfiles;
+        gfiles.reserve(filePaths.size());
+        for (const auto& p: filePaths) {
+            gfiles.push_back(g_file_new_for_path(p.c_str()));
+        }
+        GdkFileList* fl = gdk_file_list_new_from_array(gfiles.data(), static_cast<int>(gfiles.size()));
+        GValue v = G_VALUE_INIT;
+        g_value_init(&v, GDK_TYPE_FILE_LIST);
+        g_value_take_boxed(&v, fl);
+        gboolean accepted = FALSE;
+        g_signal_emit_by_name(target, "drop", &v, 10.0, 10.0, &accepted);
+        g_value_unset(&v);
+        for (GFile* gf: gfiles) {
+            g_object_unref(gf);
+        }
+        EXPECT_TRUE(accepted);
+    };
+
+    // 1. Dropping 5 valid images inserts all 5 (limit raised above 3), cascaded so none covers another, no warning
+    {
+        clearPageAndDialogs();
+        dropFiles({okPath, okPath, okPath, okPath, okPath});
+        PageRef page = control->getCurrentPage();
+        Layer* layer = page->getSelectedLayer();
+        ASSERT_TRUE(waitForMainLoopCondition([&]() {
+            const size_t n = layer->getElementsView().size() + (window->getXournal()->getSelection() ? 1u : 0u);
+            return n == 5u;
+        }));
+        control->clearSelectionEndText();
+        drainMainContext();
+        ASSERT_EQ(layer->getElementsView().size(), 5u);
+
+        std::vector<xoj::util::Point<double>> origins;
+        for (const Element* e: layer->getElementsView()) {
+            const auto box = e->getBoundingBox();
+            for (const auto& prev: origins) {
+                EXPECT_GT(std::hypot(box.x - prev.x, box.y - prev.y), 1.0)
+                        << "dropped pictures must not cover each other at (" << box.x << "," << box.y << ")";
+            }
+            origins.push_back({box.x, box.y});
+        }
+        EXPECT_TRUE(openMessageDialogs(control->getGtkWindow()).empty());
+    }
+
+    // 2. Dropping a mixed batch (22 files: 2 damaged + 18 valid + 2 over the limit of 20)
+    //    inserts the 18 valid ones and shows ONE summary dialog naming both damaged and too-many skips.
+    {
+        clearPageAndDialogs();
+        std::vector<fs::path> batch;
+        batch.push_back(badTextPath);
+        batch.push_back(corruptPngPath);
+        for (int i = 0; i < 20; ++i) {
+            batch.push_back(okPath);
+        }
+        dropFiles(batch);
+
+        PageRef page = control->getCurrentPage();
+        Layer* layer = page->getSelectedLayer();
+        ASSERT_TRUE(waitForMainLoopCondition([&]() { return !openMessageDialogs(control->getGtkWindow()).empty(); }));
+        control->clearSelectionEndText();
+        drainMainContext();
+        EXPECT_EQ(layer->getElementsView().size(), 18u);
+
+        const auto dialogs = openMessageDialogs(control->getGtkWindow());
+        ASSERT_EQ(dialogs.size(), 1u) << "must show exactly ONE summary dialog, not one per file";
+        const char* body = adw_message_dialog_get_body(dialogs[0]);
+        ASSERT_NE(body, nullptr);
+        const std::string bodyStr(body);
+        EXPECT_NE(bodyStr.find("2"), std::string::npos) << bodyStr;
+        EXPECT_NE(bodyStr.find("20"), std::string::npos) << bodyStr;
+    }
+
+    // 3. Dropping a file larger than 64 MiB together with a valid image inserts the valid one and reports too large
+    {
+        clearPageAndDialogs();
+        const fs::path bigPath = dir / "too-big.png";
+        {
+            std::ofstream out(bigPath, std::ios::binary);
+            out.seekp(static_cast<std::streamoff>(65UL * 1024UL * 1024UL) - 1);
+            out.put('\0');
+        }
+        dropFiles({okPath, bigPath, badTextPath});
+
+        PageRef page = control->getCurrentPage();
+        Layer* layer = page->getSelectedLayer();
+        ASSERT_TRUE(
+                waitForMainLoopCondition([&]() { return !openMessageDialogs(control->getGtkWindow()).empty(); }, 5000));
+        control->clearSelectionEndText();
+        drainMainContext();
+        EXPECT_EQ(layer->getElementsView().size(), 1u);
+
+        const auto dialogs = openMessageDialogs(control->getGtkWindow());
+        ASSERT_EQ(dialogs.size(), 1u);
+        const char* body = adw_message_dialog_get_body(dialogs[0]);
+        ASSERT_NE(body, nullptr);
+        const std::string bodyStr(body);
+        EXPECT_NE(bodyStr.find("64"), std::string::npos) << bodyStr;
+        EXPECT_NE(bodyStr.find("image"), std::string::npos) << bodyStr;
+    }
+
+    clearPageAndDialogs();
+    control->getScheduler()->stop();
+    drainMainContext();
+    window.reset();
+    drainMainContext();
+    control.reset();
+    g_object_unref(app);
+    drainMainContext();
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
 }  // namespace

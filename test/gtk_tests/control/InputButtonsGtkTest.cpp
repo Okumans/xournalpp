@@ -16,7 +16,9 @@
 #include "control/settings/ButtonConfig.h"
 #include "gui/inputdevices/InputContext.h"
 #include "gui/inputdevices/InputEvents.h"
+#include "gui/inputdevices/TouchDrawingInputHandler.h"
 #include "gui/widgets/XournalWidget.h"
+#include "undo/UndoRedoHandler.h"
 
 #include "ToolFixture.h"
 
@@ -104,6 +106,167 @@ TEST_F(InputButtonsGtk, aStylusGetsItsToolBackWhenTheLastButtonIsReleased) {
         control->getSettings()->setInputSystemTPCButtonEnabled(buttonIsTip);
         releaseInTheOrderOfThePresses(2);
         releaseInTheOrderOfThePresses(3);
+    }
+}
+
+TEST_F(InputButtonsGtk, touchDrawingIgnoresPalmDuringPenMoveAndEraserGestures) {
+    auto* input = GTK_XOURNAL(xournal->getWidget())->input;
+    control->getSettings()->setTouchDrawingEnabled(true);
+    *control->getSettings()->getButtonConfig(BUTTON_ERASER) = ButtonConfig(
+            TOOL_ERASER, std::nullopt, TOOL_SIZE_NONE, DRAWING_TYPE_DONT_CHANGE, ERASER_TYPE_DELETE_STROKE);
+    control->getToolHandler()->loadButtonSettings();
+
+    auto* seat = gdk_display_get_default_seat(gtk_widget_get_display(xournal->getWidget()));
+    GdkDevice* penDev = gdk_seat_get_pointer(seat);
+    GdkDevice* touchDev = gdk_seat_get_keyboard(seat);
+
+    auto sendAt = [&](InputDeviceClass cls, InputEventType type, double x, double y, guint button = 1,
+                      GdkEventSequence* seq = nullptr) {
+        const auto origin = view->getPixelPosition();
+        InputEvent e;
+        e.type = type;
+        e.device = (cls == INPUT_DEVICE_TOUCHSCREEN) ? touchDev : penDev;
+        e.deviceId = DeviceId(e.device);
+        e.timestamp = time += 20;
+        e.relative = {origin.x + x, origin.y + y};
+        e.absolute = e.relative;
+        e.button = (type == MOTION_EVENT) ? 0 : button;
+        e.pressure = Point::NO_PRESSURE;
+        e.deviceName = (cls == INPUT_DEVICE_TOUCHSCREEN) ? "test touch" : "test pen";
+        e.deviceClass = cls;
+        e.sequence = seq;
+        const bool handled = input->dispatchStylusEventForTest(e);
+        pump();
+        return handled;
+    };
+
+    auto* seq1 = reinterpret_cast<GdkEventSequence*>(0x10);
+    auto* seq2 = reinterpret_cast<GdkEventSequence*>(0x20);
+
+    auto clearPage = [&]() {
+        control->clearSelectionEndText();
+        edit([&] {
+            Layer* layer = page->getSelectedLayer();
+            while (layer->getElementsView().size() > 0) {
+                layer->removeElement(layer->getElementsView().back());
+            }
+        });
+        control->getUndoRedoHandler()->clearContents();
+    };
+
+    // 1. Pen drags a selection while palm touches outside the selection (press+release during drag,
+    //    and also press during drag + release after pen lift).
+    for (bool liftAfterPen: {false, true}) {
+        SCOPED_TRACE(liftAfterPen ? "palm lifts after pen" : "palm lifts during pen drag");
+        clearPage();
+
+        choose(TOOL_PEN);
+        sendAt(INPUT_DEVICE_PEN, BUTTON_PRESS_EVENT, 100, 100);
+        sendAt(INPUT_DEVICE_PEN, MOTION_EVENT, 200, 100);
+        sendAt(INPUT_DEVICE_PEN, BUTTON_RELEASE_EVENT, 200, 100);
+        ASSERT_EQ(strokes(), 1u);
+
+        choose(TOOL_SELECT_RECT);
+        sendAt(INPUT_DEVICE_PEN, BUTTON_PRESS_EVENT, 80, 80);
+        sendAt(INPUT_DEVICE_PEN, MOTION_EVENT, 220, 130);
+        sendAt(INPUT_DEVICE_PEN, BUTTON_RELEASE_EVENT, 220, 130);
+        ASSERT_NE(xournal->getSelection(), nullptr);
+
+        // Start dragging selection downward with pen
+        sendAt(INPUT_DEVICE_PEN, BUTTON_PRESS_EVENT, 150, 100);
+        sendAt(INPUT_DEVICE_PEN, MOTION_EVENT, 150, 150);
+
+        // Resting palm lands outside the selection
+        sendAt(INPUT_DEVICE_TOUCHSCREEN, BUTTON_PRESS_EVENT, 400, 400, 1, seq1);
+        sendAt(INPUT_DEVICE_TOUCHSCREEN, MOTION_EVENT, 420, 420, 0, seq1);
+        if (!liftAfterPen) {
+            sendAt(INPUT_DEVICE_TOUCHSCREEN, BUTTON_RELEASE_EVENT, 420, 420, 1, seq1);
+        }
+
+        // Pen finishes moving selection to y=200
+        sendAt(INPUT_DEVICE_PEN, MOTION_EVENT, 150, 200);
+        sendAt(INPUT_DEVICE_PEN, BUTTON_RELEASE_EVENT, 150, 200);
+        if (liftAfterPen) {
+            sendAt(INPUT_DEVICE_TOUCHSCREEN, BUTTON_RELEASE_EVENT, 420, 420, 1, seq1);
+        }
+
+        control->clearSelectionEndText();
+        pump();
+        ASSERT_EQ(strokes(), 1u) << "palm must not draw or lose the moved stroke";
+        const auto box = page->getSelectedLayer()->getElementsView().front()->getBoundingBox();
+        EXPECT_NEAR(box.y, 200.0, 10.0) << "selection move must not be cancelled by palm";
+        EXPECT_EQ(control->getUndoRedoHandler()->undoDescription(), "Undo: Move");
+    }
+
+    // 2. Pen eraser end erases two strokes while palm touches down in between
+    {
+        clearPage();
+        addStroke(100);
+        addStroke(200);
+        ASSERT_EQ(strokes(), 2u);
+
+        choose(TOOL_PEN);
+        sendAt(INPUT_DEVICE_ERASER, BUTTON_PRESS_EVENT, 150, 100);
+        sendAt(INPUT_DEVICE_ERASER, MOTION_EVENT, 150, 110);
+        // Palm lands and lifts during erase
+        sendAt(INPUT_DEVICE_TOUCHSCREEN, ENTER_EVENT, 400, 400, 0, seq1);
+        sendAt(INPUT_DEVICE_TOUCHSCREEN, BUTTON_PRESS_EVENT, 400, 400, 1, seq1);
+        sendAt(INPUT_DEVICE_TOUCHSCREEN, MOTION_EVENT, 420, 420, 0, seq1);
+        sendAt(INPUT_DEVICE_TOUCHSCREEN, BUTTON_RELEASE_EVENT, 420, 420, 1, seq1);
+        // Eraser end continues to second stroke and lifts
+        sendAt(INPUT_DEVICE_ERASER, MOTION_EVENT, 150, 200);
+        sendAt(INPUT_DEVICE_ERASER, BUTTON_RELEASE_EVENT, 150, 200);
+        EXPECT_EQ(strokes(), 0u) << "palm must not stop eraser-end erase or draw a stroke";
+    }
+
+    // 3. No pen down: fresh touch drawing works, and two-finger touch cancels single-finger stroke for zoom
+    {
+        clearPage();
+        choose(TOOL_PEN);
+        sendAt(INPUT_DEVICE_TOUCHSCREEN, BUTTON_PRESS_EVENT, 100, 300, 1, seq1);
+        sendAt(INPUT_DEVICE_TOUCHSCREEN, MOTION_EVENT, 200, 300, 0, seq1);
+        sendAt(INPUT_DEVICE_TOUCHSCREEN, BUTTON_RELEASE_EVENT, 200, 300, 1, seq1);
+        EXPECT_EQ(strokes(), 1u) << "touch drawing must still work when no pen is down";
+
+        // Second finger during touch stroke cancels the touch stroke and yields to zoom handler
+        auto* td = input->getTouchDrawingHandlerForTest();
+        ASSERT_NE(td, nullptr);
+        InputEvent p1{};
+        p1.type = BUTTON_PRESS_EVENT;
+        p1.device = touchDev;
+        p1.deviceId = DeviceId(touchDev);
+        p1.deviceName = "test touch";
+        p1.timestamp = time += 20;
+        p1.relative = {view->getPixelPosition().x + 100.0, view->getPixelPosition().y + 350.0};
+        p1.absolute = p1.relative;
+        p1.button = 1;
+        p1.deviceClass = INPUT_DEVICE_TOUCHSCREEN;
+        p1.sequence = seq1;
+        td->handle(p1);
+        InputEvent p2 = p1;
+        p2.sequence = seq2;
+        p2.relative.x += 50;
+        p2.absolute.x += 50;
+        EXPECT_FALSE(td->handle(p2)) << "second finger must yield to two-finger zoom when no pen is down";
+        p1.type = BUTTON_RELEASE_EVENT;
+        p2.type = BUTTON_RELEASE_EVENT;
+        td->handle(p2);
+        td->handle(p1);
+        EXPECT_EQ(strokes(), 1u) << "two-finger touch must cancel the incipient touch stroke";
+    }
+
+    // 4. Pen drawing a freehand stroke while palm touches down: palm starts nothing and does not cancel pen
+    {
+        clearPage();
+        choose(TOOL_PEN);
+        sendAt(INPUT_DEVICE_PEN, BUTTON_PRESS_EVENT, 100, 100);
+        sendAt(INPUT_DEVICE_PEN, MOTION_EVENT, 150, 100);
+        sendAt(INPUT_DEVICE_TOUCHSCREEN, BUTTON_PRESS_EVENT, 400, 400, 1, seq1);
+        sendAt(INPUT_DEVICE_TOUCHSCREEN, MOTION_EVENT, 450, 450, 0, seq1);
+        sendAt(INPUT_DEVICE_TOUCHSCREEN, BUTTON_RELEASE_EVENT, 450, 450, 1, seq1);
+        sendAt(INPUT_DEVICE_PEN, MOTION_EVENT, 200, 100);
+        sendAt(INPUT_DEVICE_PEN, BUTTON_RELEASE_EVENT, 200, 100);
+        EXPECT_EQ(strokes(), 1u) << "palm must not start a touch stroke or cancel the pen stroke";
     }
 }
 

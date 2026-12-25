@@ -17,6 +17,7 @@
 #include "util/raii/CairoWrappers.h"   // for CairoRegionSPtr
 
 #include "PopplerGlibAction.h"  // for PopplerGlibAction
+#include "PopplerPageRotation.h"
 #include "cairo.h"              // for cairo_region_create, cairo_reg...
 
 PopplerGlibPage::PopplerGlibPage(PopplerPage* page, PopplerDocument* parentDoc, std::shared_ptr<std::mutex> mutex,
@@ -97,6 +98,15 @@ auto PopplerGlibPage::getHeightUnlocked() const -> double {
 auto PopplerGlibPage::getWidth() const -> double {
     std::lock_guard guard(*mutex);
     return getWidthUnlocked();
+}
+
+auto PopplerGlibPage::getRotation() const -> int {
+    if (page == nullptr || document == nullptr) {
+        return 0;
+    }
+    std::lock_guard guard(*mutex);
+    const int idx = poppler_page_get_index(const_cast<PopplerPage*>(page));
+    return idx >= 0 ? xoj::popplerapi::pageRotation(document, static_cast<size_t>(idx)) : 0;
 }
 
 auto PopplerGlibPage::getHeight() const -> double {
@@ -332,8 +342,17 @@ auto PopplerGlibPage::selectTextLines(const XojPdfRectangle& selectRect, XojPdfP
         region = selectTextRegionUnlocked(selectRect, style);
     }
 
+    const int rotation =
+            (document != nullptr && poppler_page_get_index(this->page) >= 0) ?
+                    xoj::popplerapi::pageRotation(document, static_cast<size_t>(poppler_page_get_index(this->page))) :
+                    0;
+    const bool vertical = (rotation == 90 || rotation == 270);
+
     const auto isSameLine = [&](const auto& r1, const auto& r2) {
         const auto eps = 1e-5;
+        if (vertical) {
+            return std::abs(r1.x1 - r2.x1) < eps && std::abs(r1.x2 - r2.x2) < eps;
+        }
         return std::abs(r1.y1 - r2.y1) < eps && std::abs(r1.y2 - r2.y2) < eps;
     };
 
@@ -355,16 +374,28 @@ auto PopplerGlibPage::selectTextLines(const XojPdfRectangle& selectRect, XojPdfP
         // construct the text rectangles
         for (guint i = 1; i < numRects; i++) {
             PopplerRectangle nextRect = rectArray[i];
+            constexpr double MIN_SIZE = 0.01;
+            if (nextRect.x2 - nextRect.x1 < MIN_SIZE || nextRect.y2 - nextRect.y1 < MIN_SIZE) {
+                continue;
+            }
             if (isSameLine(prevRect, nextRect)) {
-                // Merge if both prev & next rectangles are in bounds. Note that
-                // only x is checked since rectArray was constructed for the
-                // selected area.
-                bool shouldMerge = (rect.x1 <= prevRect.x1 && prevRect.x2 <= rect.x2 && rect.x1 <= nextRect.x1 &&
-                                    nextRect.x2 <= rect.x2);
-                if (shouldMerge) {
-                    prevRect.x1 = std::min(prevRect.x1, nextRect.x1);
-                    prevRect.x2 = std::max(prevRect.x2, nextRect.x2);
-                    continue;
+                // Merge if both prev & next rectangles are in bounds along the line axis.
+                if (vertical) {
+                    const bool shouldMerge = (rect.y1 <= prevRect.y1 && prevRect.y2 <= rect.y2 &&
+                                              rect.y1 <= nextRect.y1 && nextRect.y2 <= rect.y2);
+                    if (shouldMerge) {
+                        prevRect.y1 = std::min(prevRect.y1, nextRect.y1);
+                        prevRect.y2 = std::max(prevRect.y2, nextRect.y2);
+                        continue;
+                    }
+                } else {
+                    const bool shouldMerge = (rect.x1 <= prevRect.x1 && prevRect.x2 <= rect.x2 &&
+                                              rect.x1 <= nextRect.x1 && nextRect.x2 <= rect.x2);
+                    if (shouldMerge) {
+                        prevRect.x1 = std::min(prevRect.x1, nextRect.x1);
+                        prevRect.x2 = std::max(prevRect.x2, nextRect.x2);
+                        continue;
+                    }
                 }
             }
 
@@ -400,15 +431,30 @@ auto PopplerGlibPage::selectTextLines(const XojPdfRectangle& selectRect, XojPdfP
         // construct the text rectangles
         for (guint i = 1; i < numRects; i++) {
             PopplerRectangle nextRect = rectArray[i];
+            constexpr double MIN_SIZE = 0.01;
+            if (nextRect.x2 - nextRect.x1 < MIN_SIZE || nextRect.y2 - nextRect.y1 < MIN_SIZE) {
+                continue;
+            }
             if (isSameLine(prevRect, nextRect)) {
                 // merge the rectangles if they, when combined, are contained in the selection region
-                auto x1 = std::min(prevRect.x1, nextRect.x1);
-                auto x2 = std::max(prevRect.x2, nextRect.x2);
-                auto crect = cairoRectFromDouble(x1, prevRect.y1, x2 - x1, prevRect.y2 - prevRect.y1);
-                if (cairo_region_contains_rectangle(region, &crect) == CAIRO_REGION_OVERLAP_IN) {
-                    prevRect.x1 = x1;
-                    prevRect.x2 = x2;
-                    continue;
+                if (vertical) {
+                    const auto y1 = std::min(prevRect.y1, nextRect.y1);
+                    const auto y2 = std::max(prevRect.y2, nextRect.y2);
+                    const auto crect = cairoRectFromDouble(prevRect.x1, y1, prevRect.x2 - prevRect.x1, y2 - y1);
+                    if (cairo_region_contains_rectangle(region, &crect) == CAIRO_REGION_OVERLAP_IN) {
+                        prevRect.y1 = y1;
+                        prevRect.y2 = y2;
+                        continue;
+                    }
+                } else {
+                    const auto x1 = std::min(prevRect.x1, nextRect.x1);
+                    const auto x2 = std::max(prevRect.x2, nextRect.x2);
+                    const auto crect = cairoRectFromDouble(x1, prevRect.y1, x2 - x1, prevRect.y2 - prevRect.y1);
+                    if (cairo_region_contains_rectangle(region, &crect) == CAIRO_REGION_OVERLAP_IN) {
+                        prevRect.x1 = x1;
+                        prevRect.x2 = x2;
+                        continue;
+                    }
                 }
             }
             addTextRectsInRegion(prevRect);

@@ -24,7 +24,7 @@ class Control;
 
 class GroupUndoAction: public UndoAction {
 public:
-    GroupUndoAction();
+    explicit GroupUndoAction(std::string description = {});
 
 public:
     void addAction(std::unique_ptr<UndoAction> action);
@@ -40,5 +40,6 @@ public:
     std::string getText() override;
 
 private:
+    std::string description;
     std::vector<std::unique_ptr<UndoAction>> actions;
 };

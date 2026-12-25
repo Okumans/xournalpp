@@ -621,7 +621,7 @@ Done dragAcross(Editor& ed, Random&) {
     const double x = (rect.x + rect.width / 2) * z;
     const double y = (rect.y + rect.height / 2) * z;
     s->mouseDown(CURSOR_SELECTION_MOVE, x, y);
-    s->mouseMove(x + 7 * z, y + offset.y, false, false, false);
+    s->mouseMove(x, y + offset.y, false, false, false);
     s->mouseUp();
     ed.pump();
     ed.settle();

@@ -12,6 +12,8 @@
 #include "util/PlaceholderString.h"       // for PlaceholderString
 #include "util/i18n.h"                    // for FS, _F
 
+#include "ReplacementFile.h"  // for ReplacementFile
+
 namespace xoj::exporting {
 
 std::string XmlExportFormat::run(Control* control, const OutputSource& source, const fs::path& target,
@@ -31,12 +33,20 @@ std::function<std::string()> XmlExportFormat::prepare(Control* control, const Ou
     }
 
     return [control, handler, contentId, target]() -> std::string {
-        SaveJob::addPreview(control, *handler, contentId);
-        handler->saveTo(target, control);
-        if (!handler->getErrorMessage().empty()) {
-            return FS(_F("Save file error: {1}") % handler->getErrorMessage());
+        const ReplacementFile file(target);
+        if (!file.error().empty()) {
+            return FS(_F("Save file error: {1}") % file.error());
         }
-        return {};
+        SaveJob::addPreview(control, *handler, contentId);
+        std::string error;
+        if (file.isTarget()) {
+            handler->saveTo(target, control);
+            error = handler->getErrorMessage();
+        } else {
+            // As a save: the attachments are next to the target, and are taken back if it cannot be replaced
+            error = handler->saveAndReplace(file.path(), {}, control);
+        }
+        return error.empty() ? error : FS(_F("Save file error: {1}") % error);
     };
 }
 

@@ -571,7 +571,7 @@ void LatexController::insertTexImage() {
             }
             this->temporaryRender->setLink(this->selectedElem->getLink());
 
-            auto groupUndoAction = std::make_unique<GroupUndoAction>();
+            auto groupUndoAction = std::make_unique<GroupUndoAction>(_("Edit LaTeX"));
             auto deleteUndoAction = std::make_unique<DeleteUndoAction>(page, false);
             deleteUndoAction->addElement(layer, std::move(orig), elementIndex);
             groupUndoAction->addAction(std::move(deleteUndoAction));

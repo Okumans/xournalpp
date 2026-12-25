@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <functional>  // for function
 #include <string>
 
 #include "control/jobs/ExportParameters.h"
@@ -24,9 +25,10 @@ public:
     virtual ~XojPdfExport();
 
 public:
-    virtual bool createPdf(fs::path const& file, bool progressiveMode) = 0;
-    virtual bool createPdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) = 0;
-    virtual std::string getLastError() = 0;
+    /// Writes the PDF next to `file`, and replaces it once that is complete. See xoj::exporting::ReplacementFile
+    bool createPdf(fs::path const& file, bool progressiveMode);
+    bool createPdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode);
+    std::string getLastError() const { return lastError; }
 
     /**
      * Export without background
@@ -39,5 +41,13 @@ public:
      */
     virtual void setLayerRange(const char* rangeStr) = 0;
 
+protected:
+    /// Writes the whole PDF into `file`. Sets lastError and returns false if it could not.
+    virtual bool writePdf(fs::path const& file, bool progressiveMode) = 0;
+    virtual bool writePdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) = 0;
+
+    std::string lastError;
+
 private:
+    bool replacing(fs::path const& target, const std::function<bool(fs::path const&)>& write);
 };

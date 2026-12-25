@@ -3,11 +3,17 @@
 #ifdef ENABLE_QPDF
 
 #include <algorithm>
+#include <cerrno>   // for errno
+#include <cstdio>   // for FILE, fclose, ferror
+#include <cstring>  // for strerror
+#include <memory>   // for unique_ptr
 #include <optional>
 #include <shared_mutex>
-#include <sstream>  // for ostringstream
-#include <vector>   // for vector
+#include <sstream>    // for ostringstream
+#include <stdexcept>  // for runtime_error
+#include <vector>     // for vector
 
+#include <glib/gstdio.h>  // for g_fopen
 #include <qpdf/DLL.h>
 #if QPDF_MAJOR_VERSION == 11
 #define POINTERHOLDER_TRANSITION 4  // Only used for QPDF 11
@@ -227,9 +233,19 @@ bool QPdfExport::overlayAndSave(const fs::path& saveDestination, std::stringstre
         replaceKey("/Producer", (std::string(PROJECT_STRING) + " + QPDF " + QPDF_VERSION));
         replaceKey("/ModDate", createPDFDateStringForNow());
 
-        const auto destination = saveDestination.u8string();  // the writer does not copy it, and needs it to the end
-        QPDFWriter writer(background, char_cast(destination.c_str()));  // is UTF8 ok?
+        // The file is ours: the writer does not say whether the last of it could be written
+        std::unique_ptr<FILE, int (*)(FILE*)> out(g_fopen(char_cast(saveDestination.u8string().c_str()), "wb"),
+                                                  &std::fclose);
+        if (!out) {
+            throw std::runtime_error(std::strerror(errno));
+        }
+        QPDFWriter writer(background);
+        writer.setOutputFile("export", out.get(), false);
         writer.write();
+        const bool failed = std::ferror(out.get()) != 0;
+        if (std::fclose(out.release()) != 0 || failed) {
+            throw std::runtime_error(std::strerror(errno));
+        }
     } catch (const std::exception& e) {
         this->lastError = _("Error with overlay or final export:");
         this->lastError += std::string("\n") + e.what();
