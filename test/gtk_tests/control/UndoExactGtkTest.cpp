@@ -19,9 +19,9 @@
 #include <gtk/gtk.h>
 
 #include "../DocumentEdit.h"
+#include "../LatexControllerTestPeer.h"
 #include "../TextEditorTestPeer.h"
 #include "control/Control.h"
-#include "control/LatexController.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
@@ -57,18 +57,6 @@
 
 #include "config.h"
 #include "filesystem.h"
-
-/// What the LaTeX dialog does when an existing formula is changed and accepted
-struct LatexControllerTestPeer {
-    static void replace(Control* control, const PageRef& page, const TexImage* original) {
-        LatexController latex(control);
-        latex.page = page;
-        latex.selectedElem = original;
-        latex.temporaryRender = std::make_unique<TexImage>();
-        latex.isValidTex = true;
-        latex.insertTexImage();
-    }
-};
 
 namespace {
 
