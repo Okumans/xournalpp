@@ -242,6 +242,52 @@ TEST_F(SaveTargetsGtkTest, restoringTheEmergencySaveKeepsTheFolderForTheNextSave
     fs::remove(file, ec);
 }
 
+// Opening a file which cannot be opened leaves the open document alone, saved or not
+TEST_F(SaveTargetsGtkTest, aFileWhichIsGoneDoesNotReplaceTheOpenDocument) {
+    const fs::path own = dir / "own.xopp";
+    writeNotebook(own, 2);
+    open(own);
+    const uint64_t before = control->getDocument()->getContentId();
+
+    const auto loaded = std::make_shared<std::optional<bool>>();  // for a late callback
+    control->openFileWithoutSavingTheCurrentDocument(dir / "gone.xopp", false, -1, [loaded](bool ok) { *loaded = ok; });
+    runMainLoop();
+    EXPECT_EQ(*loaded, std::optional<bool>(false));
+    EXPECT_EQ(control->getDocument()->getContentId(), before);
+    EXPECT_EQ(documentPath(), own);
+    EXPECT_EQ(control->getDocument()->getPageCount(), 2U);
+}
+
+TEST_F(SaveTargetsGtkTest, aDamagedPictureDoesNotReplaceTheOpenDocument) {
+    const fs::path own = dir / "own.xopp";
+    writeNotebook(own, 2);
+    open(own);
+    std::ofstream(dir / "damaged.png") << "no picture";
+
+    const auto loaded = std::make_shared<std::optional<bool>>();  // for a late callback
+    control->openFileWithoutSavingTheCurrentDocument(dir / "damaged.png", false, -1,
+                                                     [loaded](bool ok) { *loaded = ok; });
+    runMainLoop();
+    EXPECT_EQ(*loaded, std::optional<bool>(false));
+    EXPECT_EQ(documentPath(), own);
+    EXPECT_EQ(control->getDocument()->getPageCount(), 2U);
+}
+
+// At the start of the program there is no document yet, but there has to be one afterwards
+TEST_F(SaveTargetsGtkTest, aFileWhichCannotBeOpenedLeavesAnEmptyDocumentIfThereWasNone) {
+    std::ofstream(dir / "damaged.xopp") << "no notebook";
+    std::ofstream(dir / "damaged.pdf") << "no PDF";
+    for (const char* name: {"gone.xopp", "damaged.xopp", "damaged.pdf"}) {
+        SCOPED_TRACE(name);
+        control->close([](bool) {}, true);  // there is nothing to save
+        ASSERT_EQ(control->getDocument()->getPageCount(), 0U);
+        control->openFileWithoutSavingTheCurrentDocument(dir / name, false, -1, [](bool) {});
+        runMainLoop();
+        EXPECT_EQ(control->getDocument()->getPageCount(), 1U);
+        EXPECT_TRUE(documentPath().empty());
+    }
+}
+
 #ifndef _WIN32
 // 255 bytes is what a name may have, "~", ".tmp" and ".autosave.xopp" not included
 TEST_F(SaveTargetsGtkTest, theLongestNameCanBeSavedAndAutosaved) {
