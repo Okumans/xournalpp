@@ -12,8 +12,12 @@
 #pragma once
 
 #include <functional>  // for function
+#include <memory>      // for unique_ptr
+#include <vector>      // for vector
 
 #include <gtk/gtk.h>
+
+#include "gui/widgets/PageThumbnailGrid.h"  // for PageThumbnailGrid
 
 #include "BackgroundSelectDialogBase.h"  // for BackgroundSelectDialogBase
 
@@ -29,6 +33,8 @@ public:
     ~PdfPagesDialog();
 
 protected:
+    size_t getEntryCount() const override;
+    GtkWidget* getEntryWidget(size_t index) const override;
     bool isEntryVisible(size_t index) const override;
 
 private:
@@ -37,4 +43,9 @@ private:
 
     /// Takes parameter the pdf page number
     std::function<void(size_t)> callback;
+
+    /// For each page of the PDF, whether it is the background of some page
+    std::vector<bool> used;
+    /// The thumbnails. Last, to be destroyed first: the functions above answer until then.
+    std::unique_ptr<xoj::popup::PageThumbnailGrid> grid;
 };
