@@ -80,3 +80,32 @@ TEST(SavedState, undoingEverythingOfAStackThatNeverOverflowedIsUnchanged) {
     EXPECT_FALSE(undoRedo.isChanged());
     EXPECT_FALSE(undoRedo.isChangedAutosave());
 }
+
+TEST(SavedState, anUncommittedChangeIsAStateOfItsOwn) {
+    UndoRedoHandler undoRedo(nullptr);
+    undoRedo.addUndoAction(std::make_unique<EmergencySaveRestore>());
+    const auto committed = undoRedo.captureState();
+    undoRedo.documentSaved(committed);
+    undoRedo.documentAutosaved(committed);
+
+    undoRedo.setUncommittedChange(true);
+    EXPECT_TRUE(undoRedo.isChanged());
+    EXPECT_TRUE(undoRedo.isChangedAutosave());
+    undoRedo.documentAutosaved(undoRedo.captureState());
+    EXPECT_FALSE(undoRedo.isChangedAutosave());
+    undoRedo.setUncommittedChange(true);
+    EXPECT_TRUE(undoRedo.isChangedAutosave()) << "it changed once more";
+
+    undoRedo.documentAutosaved(undoRedo.captureState());
+    undoRedo.addUndoAction(std::make_unique<EmergencySaveRestore>());
+    EXPECT_TRUE(undoRedo.isChangedAutosave()) << "another change beside it";
+    undoRedo.undo();
+
+    undoRedo.setUncommittedChange(false);
+    EXPECT_FALSE(undoRedo.isChanged());
+    EXPECT_EQ(undoRedo.captureState(), committed);
+
+    undoRedo.setUncommittedChange(true);
+    undoRedo.clearContents();
+    EXPECT_FALSE(undoRedo.isChanged()) << "another document";
+}

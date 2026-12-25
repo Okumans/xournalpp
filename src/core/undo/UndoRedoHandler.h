@@ -14,6 +14,7 @@
 #include <atomic>      // for atomic
 #include <cstdint>     // for uint64_t
 #include <functional>  // for function
+#include <optional>    // for optional
 #include <string>      // for string
 #include <vector>      // for vector
 
@@ -64,6 +65,12 @@ public:
      */
     StateId captureState() const;
 
+    /**
+     * Whether the document counts as changed although no action tells: text which is being typed. Each call with `true`
+     * says that it changed once more, and is a state of its own; with `false` the undo history alone counts again.
+     */
+    void setUncommittedChange(bool uncommitted);
+
     bool isChanged();
     bool isChangedAutosave();
     /// `state` is the one that was written, which need not be the current one any more
@@ -74,6 +81,7 @@ private:
     void clearRedo();
     void printContents();
     uint64_t currentUndoActionId() const;
+    StateId currentState() const;
     /// Makes the current state the one captureState() returns
     void publishState();
     /// While an action is undone or redone, the document may be in neither state: captureState() then returns an id
@@ -112,6 +120,8 @@ private:
     uint64_t autosavedUndoId = 0;
     /// The state with nothing to undo: the document as it was cleared, or after the last action that was dropped
     uint64_t bottomUndoId = 0;
+    /// The state with a change that is in no action, if there is one, see setUncommittedChange()
+    std::optional<StateId> uncommittedState;
     std::atomic<StateId> publishedState = 0;
 
     std::vector<UndoRedoListener*> listener;

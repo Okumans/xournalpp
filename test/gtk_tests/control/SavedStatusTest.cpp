@@ -238,7 +238,7 @@ TEST_F(SavedStatusGtkTest, undoWhileSavingLeavesTheSavedStateAhead) {
 TEST_F(SavedStatusGtkTest, closingAsksAgainIfTheDocumentChangedWhileSaving) {
     draw();
     setTarget(target);
-    std::ofstream(target) << "an older version";  // else the question offers "Save As"
+    std::ofstream(target) << "<xournal/>";         // an older version, else the question offers "Save As"
     const auto closed = std::make_shared<int>(0);  // the question may be answered after a failed test
     control->close([closed](bool ok) { *closed = ok ? 1 : -1; }, true);
     answer(SAVE);  // queues the save: the scheduler does not run yet

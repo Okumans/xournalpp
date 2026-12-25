@@ -85,3 +85,33 @@ def normal_quit(t: T) -> None:
     t.draw([(200, 300), (420, 300)])
     t.check(t.save(), "no question at the next start: drawing and saving work at once")
     t.check(len(t.doc().strokes) == 1, "only the new stroke is there", str(len(t.doc().strokes)))
+
+
+@scenario("file.killed_program_offers_text_being_typed", "file")
+def killed_while_typing(t: T) -> None:
+    """Type into a text box and never leave it: the autosave has the text, and it is there after SIGKILL and Restore."""
+    document = t.start(doc_name="Lecture 7.xopp", settings=AUTOSAVE)
+    autosaved = t.work / ".Lecture 7.autosave.xopp"
+    t.tool("text")
+    t.click(*t.pt(250, 200))
+    t.settle(timeout=2, quiet=0.15)
+    t.type("Not finished")
+    t.check(t.wait_for(lambda: [x.text for x in read_xopp(autosaved).texts] == ["Not finished"], 80, 0.5),
+            "the text is autosaved while the box is open")
+    t.type(" yet")
+    t.settle(quiet=0.5)
+    t.snap("still-typing")
+    t.kill_app(hard=True)
+    t.check(len(read_xopp(document).texts) == 0, "the document itself was not written")
+
+    t.launch(settings=AUTOSAVE, keep_settings=True)
+    t.park_pointer()
+    question = t.settle(quiet=0.6)
+    t.key("Return")
+    t.check(t.wait_for(lambda: frame_diff(question, t.frame()) > 20000, 4), "asked, Return restores")
+    t.settle(quiet=0.6)
+    t.snap("restored")
+    t.doc_path = document
+    t.check(t.save(), "Ctrl+S saves without a question")
+    texts = [x.text for x in t.doc().texts]
+    t.check(texts == ["Not finished"], "the text of the autosave is in the document", str(texts))

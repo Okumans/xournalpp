@@ -12,11 +12,13 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../TextEditorTestPeer.h"
 #include "../control/ToolFixture.h"
 #include "../plugin/LuaApiFixture.h"
 #include "control/jobs/PdfExportJob.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/TextEditor.h"
+#include "model/Text.h"
 
 namespace {
 
@@ -59,11 +61,18 @@ TEST_F(OutputReleaseTest, PrintSelectedPagesPutsTheSelectionBack) {
     expectReleased();
 }
 
-TEST_F(OutputReleaseTest, PrintEndsTheTextBeingTyped) {
+TEST_F(OutputReleaseTest, PrintCommitsTheTextBeingTypedAndKeepsTheEditorOpen) {
     view->startText(100, 300);
-    ASSERT_NE(control->getTextEditor(), nullptr);
+    TextEditor* editor = control->getTextEditor();
+    ASSERT_NE(editor, nullptr);
+    TextEditorTestPeer::commitString(editor, "typed");
+    const size_t before = elementCount();
     control->print();
-    EXPECT_EQ(control->getTextEditor(), nullptr);
+    EXPECT_EQ(control->getTextEditor(), editor);
+    ASSERT_EQ(elementCount(), before + 1);
+    const auto* committed = dynamic_cast<const Text*>(page->getSelectedLayer()->getElementsView().back());
+    ASSERT_NE(committed, nullptr);
+    EXPECT_EQ(committed->getText(), "typed");
 }
 
 // The user can select between the dialog and the job

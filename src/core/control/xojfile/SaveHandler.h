@@ -68,12 +68,15 @@ public:
     /**
      * Saves to `temp` and renames that over the target given to prepareSave(), so that the notebook and its attachments
      * change together: after a failure at any step, both are as before.
-     * See Util::replaceFile() for `backup` and `rename`.
+     * See Util::replaceFile() for `backup`, `rename`, and `retainBackup`.
+     * If `beforeReplace` is provided and returns a non-empty string, replacement is aborted: `temp` and newly created
+     * sidecars are removed and that string is returned without touching the target.
      * @return An empty string on success, else the error message.
      */
     std::string saveAndReplace(
             const fs::path& temp, const fs::path& backup, ProgressListener* listener = nullptr,
-            const std::function<bool(const fs::path&, const fs::path&)>& rename = Util::safeRenameFile);
+            const std::function<bool(const fs::path&, const fs::path&)>& rename = Util::safeRenameFile,
+            bool retainBackup = false, const std::function<std::string()>& beforeReplace = {});
     /**
      * Writes the XML to the given stream. Does not access the Document instance with the following exception:
      * attached background images (and PDF) are written to disk. This is safe as long as we do not modify the background

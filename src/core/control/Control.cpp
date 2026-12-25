@@ -124,6 +124,7 @@
 #include "undo/UndoAction.h"                            // for Undo...
 #include "util/Assert.h"                                // for xoj_assert
 #include "util/Color.h"                                 // for oper...
+#include "util/FileFingerprint.h"                       // for FileFingerprint
 #include "util/PathUtil.h"                              // for clea...
 #include "util/PlaceholderString.h"                     // for Plac...
 #include "util/PopupWindowWrapper.h"                    // for PopupWindowWrapper
@@ -809,8 +810,17 @@ void Control::clearSelectionEndText(bool keepFocus) {
     }
 }
 
+void Control::settleForOutput() {
+    endGesturesHoldingElements();
+    if (auto* editor = getTextEditor()) {
+        editor->commit();
+    } else {
+        clearSelection();
+    }
+}
+
 auto Control::handToOutput() -> OutputSource {
-    clearSelectionEndText();
+    settleForOutput();
     std::shared_lock lock(*this->doc);
     return OutputSource(this->doc->copyForOutput());
 }
@@ -2110,21 +2120,19 @@ void Control::onSettingsChanged(SettingsGroup changed) {
     }
 }
 
-static std::unique_ptr<Document> createNewDocument(Control* ctrl, fs::path filepath,
-                                                   const std::optional<PageTemplateSettings>& pageTemplate) {
+/// An untitled document. It gets a file of its own when it is first saved, wherever its contents come from
+static std::unique_ptr<Document> createNewDocument(Control* ctrl,
+                                                   const std::optional<PageTemplateSettings>& pageTemplate = {}) {
     auto newDoc = std::make_unique<Document>(ctrl);
-    if (!filepath.empty()) {
-        newDoc->setFilepath(std::move(filepath));
-    }
     ctrl->addDefaultPage(pageTemplate, newDoc.get());
     return newDoc;
 }
 
-void Control::newFile(fs::path filepath) {
+void Control::newFile() {
     this->close(
-            [ctrl = this, filepath = std::move(filepath)](bool closed) {
+            [ctrl = this](bool closed) {
                 if (closed) {
-                    ctrl->replaceDocument(createNewDocument(ctrl, std::move(filepath), std::nullopt), -1);
+                    ctrl->replaceDocument(createNewDocument(ctrl), -1);
                 }
             },
             true);
@@ -2171,9 +2179,10 @@ void Control::replaceDocument(std::unique_ptr<Document> doc, int scrollToPage) {
     fs::path filepath = doc->getFilepath();
 
     if (this->guiLoadBenchmark) {
-        // Opening a PDF creates a new unsaved annotation document, so its
-        // document filepath intentionally differs from the source PDF.
-        if (filepath == this->guiLoadBenchmark->filepath || Util::hasPdfFileExt(this->guiLoadBenchmark->filepath)) {
+        // Opening a PDF, a picture or a template creates a new unsaved document, so its
+        // document filepath intentionally differs from the source.
+        if (filepath == this->guiLoadBenchmark->filepath || doc->getMadeFrom() == this->guiLoadBenchmark->filepath ||
+            Util::hasPdfFileExt(this->guiLoadBenchmark->filepath)) {
             this->guiLoadBenchmark->documentInstalled = true;
         } else {
             this->guiLoadBenchmark.reset();
@@ -2317,6 +2326,10 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
                       doc = std::move(doc), filepath, scrollToPage, restoredDocument]() mutable {
         if (restoredDocument) {
             doc->setFilepath(*restoredDocument);  // Before the window hears of it: the file is the program's own
+            if (!restoredDocument->empty()) {
+                // WorkRecovery already warned if the document was newer than the autosave; track changes from now on
+                doc->setDiskFingerprint(Util::FileFingerprint::read(*restoredDocument));
+            }
         }
         ctrl->replaceDocument(std::move(doc), scrollToPage);
 
@@ -2399,11 +2412,10 @@ bool Control::openPngFile(fs::path filepath, bool attachToDocument, int scrollTo
         return false;
     }
 
-    this->replaceDocument(createNewDocument(this, std::move(filepath), std::nullopt), -1);
-
-    // Put a png file directly in the page
-    this->doc->lock();
-    PageRef page = this->doc->getPage(this->getCurrentPageNo());
+    // The picture is the background of a new document. It is only read: the document has no file yet
+    auto newDoc = createNewDocument(this);
+    newDoc->setMadeFrom(std::move(filepath));
+    PageRef page = newDoc->getPage(0);
     page->setBackgroundImage(std::move(img));
     page->setBackgroundType(PageType(PageTypeFormat::Image));
 
@@ -2416,7 +2428,7 @@ bool Control::openPngFile(fs::path filepath, bool attachToDocument, int scrollTo
                   "pixbuf");
     }
 
-    this->doc->unlock();
+    this->replaceDocument(std::move(newDoc), -1);
     this->getCursor()->setCursorBusy(false);
     return true;
 }
@@ -2436,7 +2448,9 @@ bool Control::openXoptFile(fs::path filepath) {
         return false;
     }
 
-    this->replaceDocument(createNewDocument(this, std::move(filepath), model), -1);
+    auto newDoc = createNewDocument(this, model);
+    newDoc->setMadeFrom(std::move(filepath));
+    this->replaceDocument(std::move(newDoc), -1);
     return true;
 }
 
@@ -2450,7 +2464,7 @@ void Control::openFileWithoutSavingTheCurrentDocument(fs::path filepath, bool at
     }
 
     if (filepath.empty()) {
-        this->replaceDocument(createNewDocument(this, fs::path(), std::nullopt), -1);
+        this->replaceDocument(createNewDocument(this), -1);
         callback(true);
         return;
     }
@@ -2462,7 +2476,7 @@ void Control::openFileWithoutSavingTheCurrentDocument(fs::path filepath, bool at
         const bool noDocument = this->doc->getPageCount() == 0;
         this->doc->unlock_shared();
         if (!opened && noDocument) {
-            this->replaceDocument(createNewDocument(this, fs::path(), std::nullopt), -1);
+            this->replaceDocument(createNewDocument(this), -1);
         }
         callback(opened);
     };
@@ -2476,7 +2490,7 @@ void Control::openFileWithoutSavingTheCurrentDocument(fs::path filepath, bool at
         return;
     }
 
-    if (filepath.extension() == ".xopt") {
+    if (Util::hasTemplateFileExt(filepath)) {
         callback(this->openXoptFile(std::move(filepath)));
         return;
     }
@@ -2911,6 +2925,14 @@ void Control::showColorChooserDialog() {
             new ColorDialogState{aliveFlag.token(), this});
 }
 
+void Control::setUncommittedChange(bool uncommitted) {
+    const bool wasChanged = this->undoRedo->isChanged();
+    this->undoRedo->setUncommittedChange(uncommitted);
+    if (this->undoRedo->isChanged() != wasChanged) {
+        updateWindowTitle();
+    }
+}
+
 void Control::updateWindowTitle() {
     if (!this->win) {
         return;
@@ -2972,7 +2994,7 @@ static fs::path createExportFilePath(Document* doc, const Settings* settings) {
 }
 
 void Control::exportAsPdf() {
-    this->clearSelectionEndText();
+    this->settleForOutput();
 
     auto suggestedPath = createExportFilePath(this->doc, this->settings);
 
@@ -2993,7 +3015,7 @@ void Control::exportAs() { showExportDialog(std::nullopt); }
 void Control::exportSelectedPages() { showExportDialog(getSelectedPageIndices()); }
 
 void Control::showExportDialog(std::optional<std::vector<size_t>> preselectedPages) {
-    this->clearSelectionEndText();
+    this->settleForOutput();
 
     // First open the ExportDialog selecting the format and various parameters
     xoj::popup::PopupWindowWrapper<xoj::popup::ExportDialog> popup(

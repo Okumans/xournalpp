@@ -132,7 +132,7 @@ public:
 
 public:
     /// Asymchronously closes the current document and replaces it by a new file
-    void newFile(fs::path filepath = {});
+    void newFile();
 
     /// @brief Shows an open file dialog and opens the selected file after closing the previously opened file
     void askToOpenFile();
@@ -246,6 +246,8 @@ public:
     void saveSettings();
 
     void updateWindowTitle();
+    /// UndoRedoHandler::setUncommittedChange(), and the title shows it
+    void setUncommittedChange(bool uncommitted);
     void setViewPairedPages(bool enabled);
     void setViewFullscreenMode(bool enabled);
     void setViewPresentationMode(bool enabled);
@@ -361,7 +363,12 @@ public:
     /// Like clearSelection(keepFocus), and ends the text editing
     void clearSelectionEndText(bool keepFocus = false);
 
-    /// Ends the selection and the text editor, and hands the document to a print or an export
+    /**
+     * Gives the document what is held outside of it, for something that only looks at it: the selection ends, the text
+     * being typed is written back while its editor stays open.
+     */
+    void settleForOutput();
+    /// settleForOutput(), and hands the document to a print or an export
     [[nodiscard]] OutputSource handToOutput();
     /// XournalView::endGesturesHoldingElements()
     void endGesturesHoldingElements();

@@ -64,6 +64,11 @@ namespace Util {
 [[nodiscard]] bool hasPngFileExt(const fs::path& path);
 
 /**
+ * Return true if the file has the extension of a page template (.xopt)
+ */
+[[nodiscard]] bool hasTemplateFileExt(const fs::path& path);
+
+/**
  * Check if a path is absolute.
  *
  * Use this over fs::path::is_absolute to avoid a bug in libstdc++
@@ -135,15 +140,18 @@ private:
 /**
  * Puts the freshly written file `replacement` in place of `target`, in one rename: at every moment `target` holds its
  * previous or its new content. A symbolic link stays one, and the permissions of the previous file stay.
- * Meanwhile the previous content is also kept as `backup` (none if empty), which is deleted in the end.
+ * Meanwhile the previous content is also kept as `backup` (none if empty), which is deleted in the end unless
+ * `retainBackup` is true.
  *
  * @return An empty string on success, else an error message for the user. After a failure `target` is unchanged and
  *         `replacement` is deleted.
  * @param rename How to move a file. Only tests pass another one.
+ * @param retainBackup If true and `backup` is non-empty, keep `backup` on disk after a successful replacement.
  */
 [[nodiscard]] std::string replaceFile(
         fs::path const& replacement, fs::path const& target, fs::path const& backup,
-        const std::function<bool(fs::path const&, fs::path const&)>& rename = safeRenameFile);
+        const std::function<bool(fs::path const&, fs::path const&)>& rename = safeRenameFile,
+        bool retainBackup = false);
 [[maybe_unused]] void safeReplaceExtension(fs::path& p, const char* nexExtension);
 
 [[maybe_unused]] fs::path ensureFolderExists(const fs::path& p);

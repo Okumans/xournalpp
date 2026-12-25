@@ -34,6 +34,7 @@
 #include "util/safe_casts.h"                  // for as_signed
 #include "util/utf8_view.h"                   // for utf8
 
+#include "BackgroundImage.h"  // for BackgroundImage
 #include "ElementHolder.h"
 #include "Layer.h"
 #include "LinkDestination.h"  // for XojLinkDest, DOCUMENT_L...
@@ -97,7 +98,9 @@ void Document::clearDocument(bool destroy) {
     this->imageSidecars.clear();
 
     this->filepath = fs::path{};
+    this->diskFingerprint.reset();
     this->pdfFilepath = fs::path{};
+    this->madeFrom = fs::path{};
     this->pdfBytes.reset();
     {
         std::lock_guard guard(this->prunedPdfCacheMutex);
@@ -118,13 +121,52 @@ auto Document::getImageSidecars() const -> const std::vector<fs::path>& { return
 
 void Document::setImageSidecars(std::vector<fs::path> files) { this->imageSidecars = std::move(files); }
 
-void Document::setFilepath(fs::path filepath) { this->filepath = std::move(filepath); }
+void Document::setFilepath(fs::path filepath) {
+    if (this->filepath != filepath) {
+        this->diskFingerprint.reset();
+    }
+    this->filepath = std::move(filepath);
+}
 
 auto Document::getFilepath() const -> fs::path { return filepath; }
+
+void Document::setDiskFingerprint(std::optional<Util::FileFingerprint> fingerprint) {
+    this->diskFingerprint = std::move(fingerprint);
+}
+
+auto Document::getDiskFingerprint() const -> const std::optional<Util::FileFingerprint>& {
+    return this->diskFingerprint;
+}
 
 auto Document::getPdfFilepath() const -> fs::path { return pdfFilepath; }
 
 auto Document::hasPdf() const -> bool { return (pdfBytes && !pdfBytes->empty()) || !pdfFilepath.empty(); }
+
+void Document::setMadeFrom(fs::path file) { this->madeFrom = std::move(file); }
+
+auto Document::getMadeFrom() const -> fs::path { return this->madeFrom; }
+
+/// Whether the file is stored next to a notebook as a part of it: "<notebook>.xoj.bg.pdf" or "<notebook>.xopp.bg.pdf"
+static bool isPdfAttachmentFile(const fs::path& pdf) {
+    const fs::path notebook = pdf.stem().stem();  // Without ".bg.pdf"
+    return notebook.extension() == ".xoj" || notebook.extension() == ".xopp";
+}
+
+auto Document::getNeededFiles() const -> std::vector<fs::path> {
+    std::vector<fs::path> files = this->imageSidecars;
+    // The original of a PDF which the notebook embeds is not needed any more
+    const bool ownsPdf = this->attachPdf && this->pdfBytes && !this->pdfBytes->empty();
+    if (!this->pdfFilepath.empty() && (!ownsPdf || isPdfAttachmentFile(this->pdfFilepath))) {
+        files.push_back(this->pdfFilepath);
+    }
+    for (const auto& page: this->pages) {
+        const BackgroundImage& image = std::as_const(*page).getBackgroundImage();
+        if (page->getBackgroundType().isImagePage() && !image.isAttached() && !image.getFilepath().empty()) {
+            files.push_back(image.getFilepath());
+        }
+    }
+    return files;
+}
 
 auto Document::createSaveFoldername(const fs::path& lastSavePath) const -> fs::path {
     if (!filepath.empty()) {
@@ -133,7 +175,9 @@ auto Document::createSaveFoldername(const fs::path& lastSavePath) const -> fs::p
     if (!pdfFilepath.empty()) {
         return pdfFilepath.parent_path();
     }
-
+    if (!madeFrom.empty()) {
+        return madeFrom.parent_path();
+    }
 
     return lastSavePath;
 }
@@ -191,6 +235,9 @@ auto Document::createSaveFilename(DocumentType type, std::u8string_view defaultS
             Util::clearExtensions(p, ".pdf");
             return p;
         }
+        if (!madeFrom.empty()) {
+            return madeFrom.stem();
+        }
     } else if (!pdfFilepath.empty() && !(attachPdf && !filepath.empty())) {
         // A PDF which is part of a saved document does not name it: the document does
         wildcardString = SaveNameUtils::parseFilenameFromWildcardString(defaultPdfName, this->pdfFilepath.filename(),
@@ -198,6 +245,9 @@ auto Document::createSaveFilename(DocumentType type, std::u8string_view defaultS
     } else if (!filepath.empty()) {
         wildcardString = SaveNameUtils::parseFilenameFromWildcardString(defaultPdfName, this->filepath.filename(),
                                                                         this->filepath.filename());
+    } else if (!madeFrom.empty()) {
+        wildcardString = SaveNameUtils::parseFilenameFromWildcardString(defaultPdfName, this->madeFrom.stem(),
+                                                                        this->madeFrom.stem());
     }
 
     auto format_str = preprocessFormatString(wildcardString.empty() ? defaultSaveName.data() : wildcardString);
@@ -599,6 +649,8 @@ auto Document::operator=(const Document& doc) -> Document& {
         this->createBackupOnSave = doc.createBackupOnSave;
         this->pdfFilepath = doc.pdfFilepath;
         this->filepath = doc.filepath;
+        this->diskFingerprint = doc.diskFingerprint;
+        this->madeFrom = doc.madeFrom;
         this->pages = doc.pages;
         this->imageSidecars = doc.imageSidecars;
         this->attachPdf = doc.attachPdf;
@@ -633,7 +685,9 @@ auto Document::copyForOutput() const -> std::unique_ptr<Document> {
     copy->contentId = this->contentId;  // SaveJob::addPreview() compares it with the window's
     copy->imageSidecars = this->imageSidecars;
     copy->filepath = this->filepath;
+    copy->diskFingerprint = this->diskFingerprint;
     copy->pdfFilepath = this->pdfFilepath;
+    copy->madeFrom = this->madeFrom;
     copy->attachPdf = this->attachPdf;
     copy->pathStorageMode = this->pathStorageMode;
     copy->preview = this->preview;
@@ -674,6 +728,21 @@ auto Document::getElementsToSave(const Layer* layer, std::vector<ElementPtr>& co
             const bool onTop = pos < 0 || static_cast<size_t>(pos) >= elements.size();
             elements.insert(onTop ? elements.end() : elements.begin() + pos, e.get());
             copies.push_back(std::move(e));
+        }
+        for (auto&& [original, copy]: holder->copyReplacements(layer)) {
+            const auto it = std::find(elements.begin(), elements.end(), original);
+            if (it == elements.end()) {
+                if (copy) {
+                    elements.push_back(copy.get());  // Rather in the wrong place than lost
+                }
+            } else if (copy) {
+                *it = copy.get();
+            } else {
+                elements.erase(it);
+            }
+            if (copy) {
+                copies.push_back(std::move(copy));
+            }
         }
     }
     return elements;

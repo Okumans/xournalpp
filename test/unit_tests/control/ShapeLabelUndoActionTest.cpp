@@ -43,7 +43,7 @@ void expectGeometry(const Shape& s, const ShapeGeometry& g) {
     EXPECT_NEAR(s.getFrame().angle, g.frame.angle, 1e-12);
 }
 
-/// What TextEditor::finalizeLabelEdition does: capture, set, capture, make the action
+/// What TextEditor::writeBackLabel does: capture, set, capture, make the action
 std::unique_ptr<ShapeLabelUndoAction> editLabel(const PageRef& page, Shape* shape, std::unique_ptr<Text> newLabel) {
     auto before = shape->getLabel() ? shape->getLabel()->cloneText() : nullptr;
     const auto beforeGeometry = shape->getGeometry();

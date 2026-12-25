@@ -36,3 +36,21 @@ TEST(DocumentSaveName, namesOfTheDocumentAreNotExpanded) {
         }
     }
 }
+
+TEST(DocumentSaveName, aDocumentMadeFromAPictureOrTemplateIsNamedAfterIt) {
+    const fs::path folder = fs::temp_directory_path() / "somewhere";
+    for (const char* source: {"photo.png", "SCAN 1.PNG", "mine.xopt"}) {
+        Document doc(nullptr);
+        doc.setMadeFrom(folder / source);
+
+        EXPECT_TRUE(doc.getFilepath().empty());
+        EXPECT_EQ(doc.createSaveFoldername(fs::temp_directory_path()), folder);
+        const auto stem = fs::path(source).stem();
+        EXPECT_EQ(doc.createSaveFilename(Document::XOPP, u8"%F-Note", u8"").stem(), stem);
+        EXPECT_EQ(doc.createSaveFilename(Document::PDF, u8"%F-Note", u8"%{name}"), stem);
+
+        // Its own name counts as soon as it has one
+        doc.setFilepath(folder / "saved.xopp");
+        EXPECT_EQ(doc.createSaveFilename(Document::PDF, u8"%F-Note", u8"%{name}"), fs::path("saved"));
+    }
+}

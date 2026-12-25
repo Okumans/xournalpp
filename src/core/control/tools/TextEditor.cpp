@@ -1,6 +1,7 @@
 #include "TextEditor.h"
 
 #include <algorithm>
+#include <chrono>  // for seconds
 #include <cmath>
 #include <cstring>       // for strcmp, size_t
 #include <memory>        // for allocator, make_unique, __shared_p...
@@ -264,6 +265,7 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
     }
 
     this->initializeTextEditHistory();
+    control->getDocument()->addElementHolder(this);
 
     if (this->labelShape) {
         // A label is placed and wrapped by its shape: no move or wrap handles
@@ -417,6 +419,7 @@ TextEditor::~TextEditor() {
     this->contentsChanged(true);
 
     finalizeEdition();
+    control->getDocument()->removeElementHolder(this);
     this->control->undoRedoChanged();
 }
 
@@ -577,6 +580,7 @@ void TextEditor::recordTextEditHistory() {
     }
 
     this->updateTextEditUndoActions();
+    this->noteUncommittedWork();
 }
 
 void TextEditor::beginTextEditHistoryGroup() {
@@ -618,6 +622,7 @@ auto TextEditor::undoTextEdit() -> bool {
     --this->textEditHistoryIndex;
     this->restoreTextEditState(this->textEditHistory[this->textEditHistoryIndex]);
     this->updateTextEditUndoActions();
+    this->noteUncommittedWork();
     return true;
 }
 
@@ -629,6 +634,7 @@ auto TextEditor::redoTextEdit() -> bool {
     ++this->textEditHistoryIndex;
     this->restoreTextEditState(this->textEditHistory[this->textEditHistoryIndex]);
     this->updateTextEditUndoActions();
+    this->noteUncommittedWork();
     return true;
 }
 
@@ -2433,78 +2439,166 @@ void TextEditor::finalizeEdition() {
     }
     this->notifyStyleBar();
 
-    if (this->labelShape) {
-        this->finalizeLabelEdition();
-        return;
-    }
-
-    auto* doc = this->control->getDocument();
-    UndoRedoHandler* undo = this->control->getUndoRedoHandler();
-
-    if (this->bufferEmpty()) {
-        // Delete the edited element from layer
-        if (originalTextElement) {
-            auto eraseDeleteUndoAction = std::make_unique<DeleteUndoAction>(page, true);
-            doc->lock();
-            Layer* targetLayer = resolveOriginatingLayer();
-            auto [orig, elementIndex] = targetLayer->removeElement(originalTextElement);
-            doc->unlock();
-            if (elementIndex != Element::InvalidIndex) [[likely]] {
-                originalTextElement->setInEditing(false);  // undoing the deletion brings it back
-                eraseDeleteUndoAction->addElement(targetLayer, std::move(orig), elementIndex);
-                undo->addUndoAction(std::move(eraseDeleteUndoAction));
-            }  // A warning has already been issued otherwise
-            originalTextElement = nullptr;
-        }
-        this->viewPool->dispatchAndClear(xoj::view::TextEditionView::FINALIZATION_REQUEST, this->previousBoundingBox);
-        return;
-    }
-
+    this->viewPool->dispatchAndClear(xoj::view::TextEditionView::FINALIZATION_REQUEST, this->previousBoundingBox);
     this->updateTextElementContent();
-    if (originalTextElement) {
-        // Modifying a preexisting element
-        this->viewPool->dispatchAndClear(xoj::view::TextEditionView::FINALIZATION_REQUEST, this->previousBoundingBox);
-
-        doc->lock();
-        Layer* targetLayer = resolveOriginatingLayer();
-        if (keepsOriginal(*targetLayer)) {
-            // Looked at only: no undo step, and what can be redone stays
-            this->originalTextElement->setInEditing(false);
-            doc->unlock();
-            this->page->fireElementChanged(this->originalTextElement);
-            this->originalTextElement = nullptr;
-            return;
-        }
-        auto ptr = this->textElement.get();
-        ElementPtr orig = targetLayer->replaceElement(this->originalTextElement, std::move(this->textElement));
-        Range rerouted = xoj::shape::rerouteBindings(*targetLayer, xoj::shape::LayerBindingTargets(*targetLayer));
-        doc->unlock();
-
-        this->page->fireElementChanged(ptr);
-        if (rerouted.isValid()) {
-            this->page->fireRangeChanged(rerouted);
-        }
-
-        if (orig) [[likely]] {
-            xoj_assert(orig.get() == this->originalTextElement);
-            this->originalTextElement->setInEditing(false);
-            undo->addUndoAction(std::make_unique<TextBoxUndoAction>(this->page, targetLayer, ptr, std::move(orig)));
-        } else {
-            // A warning has already been issued
-            undo->addUndoAction(std::make_unique<InsertUndoAction>(this->page, targetLayer, ptr));
-        }
-        originalTextElement = nullptr;
-    } else {
-        // Creating a new element
-        auto ptr = this->textElement.get();
-        doc->lock();
-        Layer* targetLayer = resolveOriginatingLayer();
-        targetLayer->addElement(std::move(this->textElement));
-        doc->unlock();
-        this->viewPool->dispatchAndClear(xoj::view::TextEditionView::FINALIZATION_REQUEST, this->previousBoundingBox);
-        this->page->fireElementChanged(ptr);
-        undo->addUndoAction(std::make_unique<InsertUndoAction>(page, targetLayer, ptr));
+    this->noteUncommittedWork();
+    if (this->getUncommittedWork()) {
+        this->writeBack(false);
     }
+
+    // What was opened, or written back before, and has not changed since: no undo step, and what can be redone stays
+    if (Element* unchanged = this->labelShape ? static_cast<Element*>(this->labelShape) : this->originalTextElement) {
+        {
+            std::unique_lock lock(*this->control->getDocument());
+            if (this->labelShape) {
+                if (!this->page->findShape(this->labelShape, this->labelShapeId).layer) {
+                    return;  // The shape left the page while its label was edited
+                }
+                this->labelShape->setLabelInEditing(false);
+            } else {
+                this->originalTextElement->setInEditing(false);
+                this->originalTextElement = nullptr;
+            }
+        }
+        this->page->fireElementChanged(unchanged);
+    }
+}
+
+void TextEditor::commit() {
+    this->updateTextElementContent();
+    this->noteUncommittedWork();
+    if (this->getUncommittedWork()) {
+        this->writeBack(true);
+        this->initializeTextEditHistory();
+    }
+}
+
+void TextEditor::noteUncommittedWork() {
+    const bool empty = this->bufferEmpty();
+    UncommittedWork work{nullptr, nullptr, nullptr, empty ? std::string() : serialized(*this->textElement)};
+    const auto last = this->getUncommittedWork();
+    if (last && last->content == work.content) {
+        return;  // Only the cursor moved, or the style of what is typed next changed
+    }
+
+    bool changed = false;
+    if (this->labelShape) {
+        // No layer: the shape left the page, there is nothing to write the label to
+        work.layer = this->page->findShape(this->labelShape, this->labelShapeId).layer;
+        work.instead = this->labelShape;
+        changed = work.layer &&
+                  !xoj::shape::sameLabel(this->labelBefore.get(), empty ? nullptr : this->textElement.get());
+        if (changed) {
+            auto shape = std::make_unique<Shape>(*this->labelShape);
+            shape->setLabel(empty ? nullptr : this->textElement->cloneText());
+            work.copy = std::move(shape);
+        }
+    } else {
+        const Layer* target = this->resolveOriginatingLayer();
+        work.layer = target;
+        work.instead = this->originalTextElement;
+        changed = empty ? this->originalTextElement != nullptr : !keepsOriginal(*target);
+        if (changed && !empty) {
+            work.copy = this->textElement->cloneText();
+        }
+    }
+    if (work.copy) {
+        work.copy->getBoundingBox();  // Calculated here once and for all, see UncommittedWork
+    }
+
+    if (changed || last) {
+        this->setUncommittedWork(changed ? std::make_shared<const UncommittedWork>(std::move(work)) : nullptr);
+        this->control->setUncommittedChange(changed);
+    }
+}
+
+void TextEditor::setUncommittedWork(std::shared_ptr<const UncommittedWork> work) {
+    std::lock_guard lock(this->uncommittedMutex);
+    this->uncommitted.swap(work);
+}
+
+auto TextEditor::getUncommittedWork() const -> std::shared_ptr<const UncommittedWork> {
+    // Held by others for no longer than it takes to copy a pointer, unless the program crashed right there
+    std::unique_lock lock(this->uncommittedMutex, std::chrono::seconds(1));
+    return lock.owns_lock() ? this->uncommitted : nullptr;
+}
+
+auto TextEditor::copyHeldElements(const Layer* layer) const -> InsertionOrder {
+    InsertionOrder elements;
+    if (const auto work = this->getUncommittedWork(); work && work->layer == layer && !work->instead) {
+        elements.emplace_back(work->copy->clone(), Element::InvalidIndex);
+    }
+    return elements;
+}
+
+auto TextEditor::copyReplacements(const Layer* layer) const -> std::vector<Replacement> {
+    std::vector<Replacement> replacements;
+    if (const auto work = this->getUncommittedWork(); work && work->layer == layer && work->instead) {
+        replacements.push_back({work->instead, work->copy ? work->copy->clone() : nullptr});
+    }
+    return replacements;
+}
+
+void TextEditor::writeBack(bool keepOpen) {
+    if (this->labelShape) {
+        this->writeBackLabel(keepOpen);
+    } else {
+        this->writeBackText(keepOpen);
+    }
+    // After the undo action was added: in between, the document does not look unchanged
+    this->control->setUncommittedChange(false);
+}
+
+void TextEditor::writeBackText(bool keepOpen) {
+    auto* doc = this->control->getDocument();
+    UndoActionPtr undoAction;
+    Text* written = nullptr;
+    Range rerouted;
+    {
+        std::unique_lock lock(*doc);
+        Layer* target = resolveOriginatingLayer();
+        Text* before = std::exchange(this->originalTextElement, nullptr);
+        if (this->bufferEmpty()) {
+            auto [removed, index] = target->removeElement(before);
+            if (removed) [[likely]] {         // A warning has already been issued otherwise
+                before->setInEditing(false);  // undoing the deletion brings it back
+                auto deletion = std::make_unique<DeleteUndoAction>(this->page, true);
+                deletion->addElement(target, std::move(removed), index);
+                undoAction = std::move(deletion);
+            }
+        } else {
+            std::unique_ptr<Text> after = keepOpen ? this->textElement->cloneText() : std::move(this->textElement);
+            written = after.get();
+            if (keepOpen) {
+                written->setInEditing(true);
+                this->originalTextElement = written;
+                this->openedAs = serialized(*this->textElement);
+            }
+            ElementPtr replaced;
+            if (before) {
+                replaced = target->replaceElement(before, std::move(after));
+                rerouted = xoj::shape::rerouteBindings(*target, xoj::shape::LayerBindingTargets(*target));
+            } else {
+                target->addElement(std::move(after));
+            }
+            if (replaced) {
+                before->setInEditing(false);
+                undoAction = std::make_unique<TextBoxUndoAction>(this->page, target, written, std::move(replaced));
+            } else {
+                undoAction = std::make_unique<InsertUndoAction>(this->page, target, written);
+            }
+        }
+        // With the document still locked, or a save in between would write the text twice
+        this->setUncommittedWork(nullptr);
+    }
+
+    if (written) {
+        this->page->fireElementChanged(written);
+    }
+    if (rerouted.isValid()) {
+        this->page->fireRangeChanged(rerouted);
+    }
+    this->control->getUndoRedoHandler()->addUndoAction(std::move(undoAction));
 }
 
 void TextEditor::initializeEditionAt(double x, double y) {
@@ -2638,49 +2732,36 @@ void TextEditor::placeLabelText() {
                                                  .translate(-this->currentWrapWidth / 2.0, -height / 2.0));
 }
 
-void TextEditor::finalizeLabelEdition() {
-    this->viewPool->dispatchAndClear(xoj::view::TextEditionView::FINALIZATION_REQUEST, this->previousBoundingBox);
-
+void TextEditor::writeBackLabel(bool keepOpen) {
     Shape* shape = this->labelShape;
-    this->labelShape = nullptr;
-    auto* doc = this->control->getDocument();
-
-    std::unique_ptr<Text> newLabel;
-    if (!this->bufferEmpty()) {
-        this->updateTextElementContent();
-        newLabel = this->textElement->cloneText();
-    }
-
+    std::unique_ptr<Text> before;
+    const ShapeGeometry geometryBefore = this->labelGeometryBefore;
     Range range;
-    std::unique_ptr<Text> afterLabel;
-    ShapeGeometry afterGeometry{};
-    bool changed = false;
     {
-        std::unique_lock lock(*doc);
-        Layer* targetLayer = this->page->findShape(shape, this->labelShapeId).layer;
-        if (!targetLayer) {
-            // The shape left the page while its label was edited: nothing to write back to
-            return;
+        std::unique_lock lock(*this->control->getDocument());
+        this->setUncommittedWork(nullptr);
+        Layer* target = this->page->findShape(shape, this->labelShapeId).layer;
+        if (!target) {
+            return;  // The shape left the page while its label was edited: nothing to write back to
         }
-        this->layer = targetLayer;
-        shape->setLabelInEditing(false);
+        this->layer = target;
         range = Range(shape->getBoundingBox());
-        // An unchanged label is not set again: avoid unnecessary undo/growth when the label text and style match
-        changed = !xoj::shape::sameLabel(this->labelBefore.get(), newLabel.get());
-        if (changed) {
-            shape->setLabel(std::move(newLabel));
-            range = range.unite(Range(shape->getBoundingBox()));
-            if (const Text* l = shape->getLabel()) {
-                afterLabel = l->cloneText();
-            }
-            afterGeometry = shape->getGeometry();
-        }
+        shape->setLabel(this->bufferEmpty() ? nullptr : this->textElement->cloneText());
+        range = range.unite(Range(shape->getBoundingBox()));
+        const Text* label = shape->getLabel();
+        before = std::exchange(this->labelBefore, label ? label->cloneText() : nullptr);
+        this->labelGeometryBefore = shape->getGeometry();
     }
     this->page->fireRangeChanged(range);
+    this->control->getUndoRedoHandler()->addUndoAction(std::make_unique<ShapeLabelUndoAction>(
+            this->page, shape, std::move(before), geometryBefore,
+            this->labelBefore ? this->labelBefore->cloneText() : nullptr, this->labelGeometryBefore));
 
-    if (changed) {
-        this->control->getUndoRedoHandler()->addUndoAction(std::make_unique<ShapeLabelUndoAction>(
-                this->page, shape, std::move(this->labelBefore), this->labelGeometryBefore, std::move(afterLabel),
-                afterGeometry));
+    if (keepOpen) {
+        // The shape may have grown: the text goes on where the shape has it now
+        this->currentWrapWidth = shape->getLabelBox().wrapWidth;
+        this->textElement->setWrap(this->currentWrapWidth);
+        this->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
+        this->repaintEditor(true);
     }
 }

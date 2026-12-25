@@ -18,6 +18,7 @@
 #include <cstdint>        // for uint64_t
 #include <memory>         // for unique_ptr, shared_ptr
 #include <mutex>          // for mutex
+#include <optional>       // for optional
 #include <shared_mutex>   // for shared_mutex
 #include <string>         // for string
 #include <thread>         // for thread
@@ -29,6 +30,7 @@
 
 #include "pdf/base/XojPdfDocument.h"  // for XojPdfDocument
 #include "pdf/base/XojPdfPage.h"      // for XojPdfPageSPtr
+#include "util/FileFingerprint.h"     // for FileFingerprint
 #include "util/PathUtil.h"            // for PathStorageMode
 #include "util/raii/CairoWrappers.h"
 
@@ -127,17 +129,32 @@ public:
     void addElementHolder(const ElementHolder* holder);
     void removeElementHolder(const ElementHolder* holder);
     /**
-     * The elements of `layer`, bottom first: those on it, and those an ElementHolder keeps for it, at their depth.
-     * @param copies keeps the latter alive
+     * The elements of `layer`, bottom first: those on it, or what an ElementHolder has instead, and those it keeps for
+     * the layer, at their depth.
+     * @param copies keeps alive what comes from the holders
      */
     std::vector<const Element*> getElementsToSave(const Layer* layer, std::vector<ElementPtr>& copies) const;
 
     void setFilepath(fs::path filepath);
     fs::path getFilepath() const;
+    /// What was on disk at getFilepath() when the document was last opened or saved, if known
+    void setDiskFingerprint(std::optional<Util::FileFingerprint> fingerprint);
+    const std::optional<Util::FileFingerprint>& getDiskFingerprint() const;
     /// Empty without a PDF, and for one read from within the document file: use hasPdf() to ask about the PDF itself
     fs::path getPdfFilepath() const;
     /// A PDF is loaded, or is expected at getPdfFilepath()
     bool hasPdf() const;
+    /**
+     * The file this document was made from (a picture, a template), if that is neither its own file nor its PDF. It is
+     * only read: it names the document when that is first saved, and must never become getFilepath().
+     */
+    void setMadeFrom(fs::path file);
+    fs::path getMadeFrom() const;
+    /**
+     * The files which the document reads what it shows from: a linked PDF or picture, and the attachments stored next
+     * to a .xoj. Not what it has its own copy of. Nothing may be written there.
+     */
+    std::vector<fs::path> getNeededFiles() const;
     fs::path createSaveFoldername(const fs::path& lastSavePath) const;
     fs::path createSaveFilename(DocumentType type, std::u8string_view defaultSaveName,
                                 std::u8string_view defaultPfdName = u8"") const;
@@ -194,7 +211,9 @@ private:
     std::vector<fs::path> imageSidecars;
 
     fs::path filepath;
+    std::optional<Util::FileFingerprint> diskFingerprint;
     fs::path pdfFilepath;
+    fs::path madeFrom;
     bool attachPdf = false;
 
     Util::PathStorageMode pathStorageMode = Util::PathStorageMode::AS_RELATIVE_PATH;
