@@ -2,8 +2,8 @@
 
 #include <memory>   // for __shared_ptr...
 #include <string>   // for allocator
-#include <utility>
-#include <vector>  // for move
+#include <utility>  // for move
+#include <vector>   // for vector
 
 #include <gdk-pixbuf/gdk-pixbuf.h>  // for gdk_pixbuf_g...
 #include <gio/gio.h>                // for GFile

@@ -61,6 +61,16 @@ inline GtkWidget* findWidget(GtkWidget* root, const std::function<bool(GtkWidget
     return nullptr;
 }
 
+/// Whether the sidebar has slid out. libadwaita 1.5 leaves it mapped, next to the window; newer versions unmap it.
+inline bool isSidebarOut(MainWindow& window) {
+    GtkWidget* sidebar = window.get("sidebar");
+    GtkWidget* split = window.get("splitView");
+    graphene_rect_t bounds;
+    return !gtk_widget_get_mapped(sidebar) || (gtk_widget_compute_bounds(sidebar, split, &bounds) &&
+                                               (bounds.origin.x + bounds.size.width <= 0 ||
+                                                bounds.origin.x >= static_cast<float>(gtk_widget_get_width(split))));
+}
+
 /// The first controller of the type (and accepted by the predicate) on the widget or one of its ancestors
 struct FoundController {
     GtkWidget* widget = nullptr;

@@ -7,8 +7,8 @@
 
 #include "control/OutputSource.h"                        // for OutputSource
 #include "control/exportformat/BackgroundPdf.h"          // for refusalToWrite
-#include "control/exportformat/PageImageExportFormat.h"
-#include "control/exportformat/ReplacementFile.h"        // for PageImageExportFormat
+#include "control/exportformat/PageImageExportFormat.h"  // for PageImageExportFormat
+#include "control/exportformat/ReplacementFile.h"        // for ReplacementFile
 #include "control/jobs/BaseExportJob.h"                  // for EXPORT_BACKGROUND_NONE, EXPO...
 #include "model/Document.h"              // for Document
 #include "model/PageRef.h"               // for PageRef

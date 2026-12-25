@@ -144,7 +144,7 @@ TEST_F(SidebarResizerGtkTest, hidingClosingAndTabsKeepTheWidth) {
     setWidth(wide);
     showTab(LAYERS_TAB);
     window->setSidebarVisible(false);
-    ASSERT_TRUE(waitFor([this] { return !gtk_widget_get_mapped(window->get("sidebar")); }));
+    ASSERT_TRUE(waitFor([this] { return isSidebarOut(*window); }));
     window->setSidebarVisible(true);
     waitFor([this] { return shownWidth() == windowWidth() / 2; });
     runMainLoop();  // and must stay there while the sidebar slides in

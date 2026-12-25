@@ -368,7 +368,7 @@ TEST_F(ExternalChangeGtkTest, changedContentDifferentSizeAndSameSizeAskAndCancel
 
 TEST_F(ExternalChangeGtkTest, overwriteKeepsBackupEvenWhenBackupSettingOffAndNextSaveDoesNotAsk) {
     const fs::path file = dir / "overwrite.xopp";
-    const fs::path backup = Util::siblingFile(file, "", "~");
+    const fs::path backup = dir / "overwrite (replaced).xopp";
     writeNotebook(file, 1);
     open(file);
     // Explicitly disable backup setting for this session
@@ -390,14 +390,33 @@ TEST_F(ExternalChangeGtkTest, overwriteKeepsBackupEvenWhenBackupSettingOffAndNex
     ASSERT_TRUE(waitFor([&] { return saved->has_value(); }));
     EXPECT_EQ(*saved, std::optional<bool>(true));
     EXPECT_FALSE(control->getUndoRedoHandler()->isChanged());
-    ASSERT_TRUE(fs::exists(backup)) << "Overwrite must keep the external version as <name>~";
+    ASSERT_TRUE(fs::exists(backup)) << "Overwrite must keep the external version";
     EXPECT_EQ(bytesOf(backup), externalBytes);
     EXPECT_NE(bytesOf(file), externalBytes);
 
-    // Next save must NOT ask again
+    // The next save does not ask again, and its own backup is another file
+    control->getDocument()->lock();
+    control->getDocument()->setCreateBackupOnSave(true);
+    control->getDocument()->unlock();
     modifyDocument();
     EXPECT_TRUE(saveAndWait());
     EXPECT_EQ(findExternalChangeDialog(), nullptr);
+    ASSERT_TRUE(fs::exists(backup)) << "Only the user may throw the external version away";
+    EXPECT_EQ(bytesOf(backup), externalBytes);
+
+    // Overwriting another version keeps both
+    modifyDocument();
+    writeNotebook(file, 5);
+    bumpMtime(file, std::chrono::seconds(30));
+    const std::string secondBytes = bytesOf(file);
+    saved->reset();
+    control->save([saved](bool ok) { *saved = ok; });
+    ASSERT_TRUE(waitFor([&] { return findExternalChangeDialog() != nullptr; }));
+    dialog = findExternalChangeDialog();
+    answerDialog(dialog, findResponseIdByLabel(dialog, "Overwrite"));
+    ASSERT_TRUE(waitFor([&] { return saved->has_value(); }));
+    EXPECT_EQ(bytesOf(backup), externalBytes);
+    EXPECT_EQ(bytesOf(dir / "overwrite (replaced 2).xopp"), secondBytes);
 }
 
 TEST_F(ExternalChangeGtkTest, saveAsAnswerOpensChooserAndSaveAsToNewNameDoesNotAskTwice) {
@@ -482,7 +501,7 @@ TEST_F(ExternalChangeGtkTest, changeBetweenCheckAndReplaceAsksAndLeavesTargetUnt
 
 TEST_F(ExternalChangeGtkTest, closeAndQuitWithEachAnswer) {
     const fs::path file = dir / "closing.xopp";
-    const fs::path backup = Util::siblingFile(file, "", "~");
+    const fs::path backup = dir / "closing (replaced).xopp";
     writeNotebook(file, 1);
     open(file);
     modifyDocument();
@@ -583,7 +602,7 @@ TEST_F(ExternalChangeGtkTest, twoWindowsWithSameFileSecondAsks) {
 TEST_F(ExternalChangeGtkTest, symlinkTracksTargetAndOverwritePreservesSymlinkAndBackup) {
     const fs::path realFile = dir / "real.xopp";
     const fs::path linkFile = dir / "link.xopp";
-    const fs::path backup = Util::siblingFile(linkFile, "", "~");
+    const fs::path backup = dir / "link (replaced).xopp";
     writeNotebook(realFile, 1);
     std::error_code ec;
     fs::create_symlink(realFile.filename(), linkFile, ec);

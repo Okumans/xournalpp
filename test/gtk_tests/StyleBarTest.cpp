@@ -1003,6 +1003,9 @@ TEST_F(StyleBarTest, WidthTransitionSettlesAndDestroyingMidAnimationIsSafe) {
 }
 
 TEST_F(StyleBarTest, FontChooserStartsAtTheCurrentFamily) {
+    if (gtk_check_version(4, 18, 0)) {
+        GTEST_SKIP() << "GTK's font chooser selects the first family of its list and ignores the one it is given";
+    }
     // Not the one the dialog starts with by itself (Sans). An alias every system has, with a regular face: GTK does
     // not select a family which has none.
     const std::string wanted = "Serif";

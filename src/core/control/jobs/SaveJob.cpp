@@ -38,6 +38,23 @@ std::string formatLocalTime(fs::file_time_type time) {
     g_date_time_unref(now);
     return text ? text.get() : "";
 }
+
+/**
+ * Where the version of another program is kept when the user overwrites it: "<name> (replaced).xopp". Not
+ * "<name>.xopp~", which every save writes and deletes again: this one is there until the user deletes it.
+ */
+fs::path nameForReplacedVersion(const fs::path& target) {
+    const auto extension = target.extension().u8string();
+    for (size_t n = 1;; ++n) {
+        const std::string suffix = (n == 1 ? " (replaced)" : " (replaced " + std::to_string(n) + ")") +
+                                   std::string(extension.begin(), extension.end());
+        const fs::path path = Util::siblingFile(target.parent_path() / target.stem(), "", suffix);
+        std::error_code ec;
+        if (!fs::exists(path, ec)) {
+            return path;
+        }
+    }
+}
 }  // namespace
 
 
@@ -55,7 +72,7 @@ SaveJob::SaveJob(Control* control, std::function<void(bool)> callback, std::opti
             this->createBackup = false;
             this->retainBackup = false;
         } else if (overwrite) {
-            // Always keep the external version as <name>~ regardless of session backup settings
+            // Always keep the external version regardless of session backup settings
             this->createBackup = true;
             this->retainBackup = true;
             this->expectedFingerprint = overwrite->agreedDiskFingerprint;
@@ -108,12 +125,12 @@ void SaveJob::afterRun() {
 }
 
 void SaveJob::askAboutExternalChange() {
-    const fs::path backupName = Util::siblingFile(this->target, "", "~").filename();
+    const fs::path backupName = nameForReplacedVersion(this->target).filename();
     const std::string body =
             FS(_F("File: {1}\n"
                   "Your version: {2}\n"
                   "Version on disk: {3}\n\n"
-                  "Save under a new name to keep both versions, or overwrite the file on disk (a backup of the "
+                  "Save under a new name to keep both versions, or overwrite the file on disk (the "
                   "version on disk will be kept as \"{4}\").") %
                Util::toDisplayName(this->target.filename()) % formatLocalTime(this->externalChange->knownMtime) %
                formatLocalTime(this->externalChange->diskMtime) % Util::toDisplayName(backupName));
@@ -268,8 +285,9 @@ auto SaveJob::save() -> bool {
     addPreview(this->control, this->handler, this->contentId);
 
     const fs::path tempTarget = Util::siblingFile(this->target, "", ".tmp");
-    const fs::path backupPath =
-            (this->createBackup || this->retainBackup) ? Util::siblingFile(this->target, "", "~") : fs::path{};
+    const fs::path backupPath = this->retainBackup ? nameForReplacedVersion(this->target) :
+                                this->createBackup ? Util::siblingFile(this->target, "", "~") :
+                                                     fs::path{};
     auto beforeReplace = [this]() -> std::string { return detectExternalChange() ? "changed" : ""; };
     const auto error = this->handler.saveAndReplace(tempTarget, backupPath, this->control, Util::safeRenameFile,
                                                     this->retainBackup, beforeReplace);

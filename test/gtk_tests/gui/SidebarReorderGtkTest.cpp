@@ -533,7 +533,7 @@ TEST_F(SidebarReorderGtkTest, pageActionsFollowTheSidebarHoweverItIsHidden) {
 TEST_F(SidebarReorderGtkTest, theCurrentPageChangedWhileHiddenIsInViewOnceShown) {
     makePages(20);
     control->setShowSidebar(false);
-    ASSERT_TRUE(waitFor([this] { return !gtk_widget_get_mapped(window->get("sidebar")); }));
+    ASSERT_TRUE(waitFor([this] { return isSidebarOut(*window); }));
     control->getScrollHandler()->jumpToPage(19);
     control->firePageSelected(size_t{19});
     runMainLoop();
@@ -564,7 +564,7 @@ TEST_F(SidebarReorderGtkTest, theKeyboardStaysOutOfAHiddenSidebar) {
     ASSERT_TRUE(focusInSidebar());
 
     control->setShowSidebar(false);
-    ASSERT_TRUE(waitFor([side] { return !gtk_widget_get_mapped(side); }));
+    ASSERT_TRUE(waitFor([this] { return isSidebarOut(*this->window); }));
     EXPECT_FALSE(focusInSidebar()) << "left behind";
     for (int i = 0; i < 100; ++i) {
         gtk_widget_child_focus(window, GTK_DIR_TAB_FORWARD);

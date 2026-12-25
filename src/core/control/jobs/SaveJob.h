@@ -38,7 +38,7 @@ public:
      * @param saveAs Where to write, if not to the document's own file. The document gets that path once it is there.
      * @param contentId The document the request is for, see Document::getContentId(): the current one by default. If it
      * has been replaced when the job runs, nothing is written.
-     * @param overwrite If set, keep the replaced file as a `<name>~` backup regardless of session backup settings.
+     * @param overwrite If set, keep the replaced file next to the new one, regardless of session backup settings.
      *
      * To be constructed in the UI thread: what is written is read from the document at once, as the canvas takes input
      * until the file is there. run() renders the preview and writes.
