@@ -95,6 +95,15 @@ jobs:
         run: |
           cmake --build . --target test-units
         working-directory: ${{github.workspace}}/build
+      - name: 'Keep core dumps'
+        # A crashed test program leaves a core file for the step 'Show where the tests crashed'.
+        # Every later step's shell reads the BASH_ENV file, so the limit does not have to be repeated in each of them.
+        run: |
+          mkdir -p "$RUNNER_TEMP/cores"
+          # %E is the path of the program with ! for each /. A container may forbid the setting: then only the backtrace is lost.
+          sudo sysctl -w "kernel.core_pattern=$RUNNER_TEMP/cores/%p.%E" || true
+          echo 'ulimit -c unlimited' > "$RUNNER_TEMP/core-limit.sh"
+          echo "BASH_ENV=$RUNNER_TEMP/core-limit.sh" >> "$GITHUB_ENV"
       - name: 'Run tests'
         if: always() && steps.build-test.outcome == 'success'  # Run the test in every locale even if it failed in another
         run: |
@@ -163,6 +172,27 @@ jobs:
           WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 GSK_RENDERER=cairo CI=true \
             cage -- sh -c "./test/test-units --gtest_filter='*CanvasHiDpiRenderingTest*'; echo \$? > hidpi.rc"
           exit "$(cat hidpi.rc)"
+        working-directory: ${{github.workspace}}/build
+      - name: 'Show where the tests crashed'
+        if: failure()
+        run: |
+          shopt -s nullglob
+          cores=("$RUNNER_TEMP"/cores/*)
+          if [ ${#cores[@]} = 0 ]; then
+            echo "No test program crashed."
+            exit 0
+          fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gdb
+          for core in "${cores[@]:0:5}"; do
+            program="$(basename "$core")"
+            program="${program#*.}"
+            program="${program//!//}"
+            echo "::group::Crash of $program"
+            gdb -q -batch -ex 'set debuginfod enabled off' -ex 'bt 60' -ex 'echo \nAll threads:\n' \
+              -ex 'thread apply all bt 30' "$program" "$core" || true
+            echo '::endgroup::'
+          done
         working-directory: ${{github.workspace}}/build
   Windows:
     needs: ['prepare']

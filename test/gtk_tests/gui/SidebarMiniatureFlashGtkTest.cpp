@@ -42,8 +42,10 @@ constexpr uint32_t GREEN = 0x00ff00;
 uint32_t colourOf(GtkWidget* widget) {
     const int w = gtk_widget_get_width(widget);
     const int h = gtk_widget_get_height(widget);
-    EXPECT_GT(w, 0);
-    EXPECT_GT(h, 0);
+    if (w <= 0 || h <= 0) {
+        ADD_FAILURE() << "The widget has no size";
+        return 0;
+    }
     GtkSnapshot* snapshot = gtk_snapshot_new();
     GTK_WIDGET_GET_CLASS(widget)->snapshot(widget, snapshot);
     GskRenderNode* node = gtk_snapshot_free_to_node(snapshot);
@@ -69,6 +71,15 @@ GtkWidget* miniatureIn(GtkWidget* item) {
     return area;
 }
 
+/// The widget, once GTK has given it a size: a busy machine takes longer to show a tab
+GtkWidget* sized(const std::function<GtkWidget*()>& find) {
+    EXPECT_TRUE(waitFor([&find]() {
+        GtkWidget* w = find();
+        return w && gtk_widget_get_width(w) > 0 && gtk_widget_get_height(w) > 0;
+    }));
+    return find();
+}
+
 class SidebarMiniatureFlashGtkTest: public SidebarGtkFixture {
 protected:
     void SetUp() override {
@@ -77,7 +88,7 @@ protected:
             return;
         }
         // No ruling under the pixel looked at
-        page()->setBackgroundType(PageType(PageTypeFormat::Plain));
+        edit([this]() { page()->setBackgroundType(PageType(PageTypeFormat::Plain)); });
         showTab(PAGES_TAB);
     }
 
@@ -102,14 +113,20 @@ protected:
         stroke->setWidth(2 * page()->getHeight());
         stroke->addPoint(Point(0, page()->getHeight() / 2));
         stroke->addPoint(Point(page()->getWidth(), page()->getHeight() / 2));
-        page()->getSelectedLayer()->addElement(std::move(stroke));
+        edit([&]() { page()->getSelectedLayer()->addElement(std::move(stroke)); });
         control->firePageChanged(0);
         return added;
     }
 
-    GtkWidget* layerMiniature(int rowNumber) const { return miniatureIn(row(rowNumber)); }
-    GtkWidget* backgroundMiniature() const { return miniatureIn(shown("layerBackgroundRow")); }
-    GtkWidget* pageMiniature(int number) const { return miniatureIn(card(number)); }
+    GtkWidget* layerMiniature(int rowNumber) const {
+        return sized([=, this]() { return miniatureIn(row(rowNumber)); });
+    }
+    GtkWidget* backgroundMiniature() const {
+        return sized([this]() { return miniatureIn(shown("layerBackgroundRow")); });
+    }
+    GtkWidget* pageMiniature(int number) const {
+        return sized([=, this]() { return miniatureIn(card(number)); });
+    }
 
     bool waitForColour(const std::function<GtkWidget*()>& miniature, uint32_t colour) {
         return waitFor([&]() { return colourOf(miniature()) == colour; });
@@ -117,7 +134,7 @@ protected:
 };
 
 TEST_F(SidebarMiniatureFlashGtkTest, theFirstPictureOfARowIsTheEmptyPage) {
-    page()->setBackgroundColor(Color(0xff000000U | DARK));
+    edit([this]() { page()->setBackgroundColor(Color(0xff000000U | DARK)); });
     holdBack();
     for (const size_t tab: {LAYERS_TAB, LAYERSTACK_TAB}) {
         showTab(tab);
@@ -127,7 +144,7 @@ TEST_F(SidebarMiniatureFlashGtkTest, theFirstPictureOfARowIsTheEmptyPage) {
 }
 
 TEST_F(SidebarMiniatureFlashGtkTest, theFirstPictureOfANewPageCardIsTheEmptyPage) {
-    page()->setBackgroundColor(Color(0xff000000U | DARK));
+    edit([this]() { page()->setBackgroundColor(Color(0xff000000U | DARK)); });
     holdBack();
     control->duplicatePage();
     runMainLoop();
@@ -141,8 +158,10 @@ TEST_F(SidebarMiniatureFlashGtkTest, theEmptyPageFollowsTheBackground) {
     EXPECT_EQ(colourOf(backgroundMiniature()), WHITE);
 
     // PDF pages are rendered on white
-    page()->setBackgroundColor(Color(0xff000000U | DARK));
-    page()->setBackgroundType(PageType(PageTypeFormat::Pdf));
+    edit([this]() {
+        page()->setBackgroundColor(Color(0xff000000U | DARK));
+        page()->setBackgroundType(PageType(PageTypeFormat::Pdf));
+    });
     layers()->fireRebuildLayerMenu();
     showTab(PAGES_TAB);
     showTab(LAYERSTACK_TAB);
@@ -161,7 +180,7 @@ TEST_F(SidebarMiniatureFlashGtkTest, theEmptyPageIsRecolouredLikeTheRenderedOne)
 }
 
 TEST_F(SidebarMiniatureFlashGtkTest, aThumbnailOfAMiniatureNeverDrawnIsTheEmptyPage) {
-    page()->setBackgroundColor(Color(0xff000000U | DARK));
+    edit([this]() { page()->setBackgroundColor(Color(0xff000000U | DARK)); });
     holdBack();
     SidebarPreviewPages pages(control.get());
     SidebarPreviewPageEntry entry(&pages, page(), 0);
@@ -187,7 +206,7 @@ TEST_F(SidebarMiniatureFlashGtkTest, aThumbnailOfAMiniatureNeverDrawnIsTheEmptyP
 }
 
 TEST_F(SidebarMiniatureFlashGtkTest, aReopenedTabStartsWithThePreviousPictures) {
-    page()->setBackgroundColor(Color(0xff000000U | DARK));
+    edit([this]() { page()->setBackgroundColor(Color(0xff000000U | DARK)); });
     for (const size_t tab: {LAYERS_TAB, LAYERSTACK_TAB}) {
         showTab(tab);
         Stroke* stroke = fillLayer(RED);
@@ -197,18 +216,18 @@ TEST_F(SidebarMiniatureFlashGtkTest, aReopenedTabStartsWithThePreviousPictures) 
         holdBack();
         showTab(PAGES_TAB);
         // Changed while the tab is closed
-        stroke->setColor(Color(0xff000000U | GREEN));
+        edit([&]() { stroke->setColor(Color(0xff000000U | GREEN)); });
         showTab(tab);
         EXPECT_EQ(colourOf(layerMiniature(0)), RED) << tab;
         deliver();
         EXPECT_TRUE(waitForColour([this]() { return layerMiniature(0); }, GREEN)) << tab;
 
-        filled->removeElement(stroke);
+        edit([&]() { filled->removeElement(stroke); });
     }
 }
 
 TEST_F(SidebarMiniatureFlashGtkTest, aMovedOrAddedLayerKeepsThePictures) {
-    page()->setBackgroundColor(Color(0xff000000U | DARK));
+    edit([this]() { page()->setBackgroundColor(Color(0xff000000U | DARK)); });
     for (const size_t tab: {LAYERS_TAB, LAYERSTACK_TAB}) {
         showTab(tab);
         while (page()->getLayerCount() > 1) {
@@ -237,7 +256,7 @@ TEST_F(SidebarMiniatureFlashGtkTest, aMovedOrAddedLayerKeepsThePictures) {
         deliver();
         runMainLoop(300);
         EXPECT_EQ(colourOf(layerMiniature(2)), RED) << tab;
-        filled->removeElement(stroke);
+        edit([&]() { filled->removeElement(stroke); });
     }
 }
 
