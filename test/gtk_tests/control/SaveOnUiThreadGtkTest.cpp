@@ -246,8 +246,8 @@ TEST_F(SavedPreview, inAContainerWithItsPdf) {
     expectSameFileAsWithThePreviewFirst();
     bool hasPreview = false;
     for (const auto& [name, content]: zipEntries(dir / "doc.xopp")) {
-        hasPreview = hasPreview || (name.find("preview") != std::string::npos ||
-                                    name.find("thumbnail") != std::string::npos);
+        hasPreview = hasPreview ||
+                     (name.find("preview") != std::string::npos || name.find("thumbnail") != std::string::npos);
     }
     EXPECT_TRUE(hasPreview);
 }

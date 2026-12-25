@@ -39,7 +39,8 @@ std::vector<std::string> exportedPages(const char* layerRange) {
     doc.addPage(page);
 
     const auto out = fs::temp_directory_path() / "xoj-progressive-range.pdf";
-    ExportHelper::exportPdf(OutputSource::headless(doc), out, nullptr, layerRange, EXPORT_BACKGROUND_ALL, true, PdfExportBackend::CAIRO);
+    ExportHelper::exportPdf(OutputSource::headless(doc), out, nullptr, layerRange, EXPORT_BACKGROUND_ALL, true,
+                            PdfExportBackend::CAIRO);
 
     gchar* uri = g_filename_to_uri(out.string().c_str(), nullptr, nullptr);
     PopplerDocument* pdf = poppler_document_new_from_file(uri, nullptr, nullptr);
