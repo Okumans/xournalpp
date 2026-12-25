@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../DocumentEdit.h"
 #include "../TextEditorTestPeer.h"
 #include "control/Control.h"
 #include "control/LatexController.h"
@@ -182,6 +183,12 @@ protected:
     Layer* layer() const { return page->getSelectedLayer(); }
     LayerController& layers() const { return *control->getLayerController(); }
 
+    /// Changes a shown document with it locked
+    template <class Change>
+    void edit(Change&& change) {
+        xoj::test::editDocument(*control, change);
+    }
+
     /// A horizontal stroke at height y
     Stroke* addStroke(double y, Layer* target = nullptr) {
         auto stroke = std::make_unique<Stroke>();
@@ -189,7 +196,7 @@ protected:
         stroke->addPoint(Point(200, y));
         stroke->setWidth(2);
         Stroke* raw = stroke.get();
-        (target ? target : layer())->addElement(std::move(stroke));
+        edit([&] { (target ? target : layer())->addElement(std::move(stroke)); });
         return raw;
     }
 
@@ -197,7 +204,7 @@ protected:
     T* add(std::unique_ptr<T> element, double x, double y) {
         element->move(x, y);
         T* raw = element.get();
-        layer()->addElement(std::move(element));
+        edit([&] { layer()->addElement(std::move(element)); });
         return raw;
     }
 

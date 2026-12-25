@@ -208,7 +208,9 @@ TEST_F(GestureInterruptionGtk, undoWhileDraggingASelection) {
         SCOPED_TRACE(static_cast<int>(type));
         control->getUndoRedoHandler()->clearContents();
         while (elementCount()) {
-            page->getSelectedLayer()->removeElement(*page->getSelectedLayer()->getElementsView().begin());
+            edit([&] {
+                page->getSelectedLayer()->removeElement(*page->getSelectedLayer()->getElementsView().begin());
+            });
         }
         drawTwo();
         const std::string both = elements();
@@ -349,7 +351,8 @@ TEST_F(GestureInterruptionGtk, erasedOriginalWhichLeftTheLayerIsSkipped) {
     press(300, 150);
     move(300, 200);
     Layer* layer = page->getSelectedLayer();
-    auto taken = layer->removeElement(*layer->getElementsView().begin());
+    ElementPtr taken;
+    edit([&] { taken = std::move(layer->removeElement(*layer->getElementsView().begin()).e); });
     release(300, 200);
     EXPECT_EQ(elementCount(), 1U);  // the other stroke: no pieces of the one which left
     control->getUndoRedoHandler()->undo();

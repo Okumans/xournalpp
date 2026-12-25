@@ -24,6 +24,7 @@
 #include <malloc.h>  // for mallopt
 #endif
 
+#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
 #include "control/jobs/XournalScheduler.h"
@@ -181,8 +182,7 @@ protected:
     /// Changes pages or layers as the application does: the workers may be drawing them
     template <class Change>
     void edit(Change&& change) {
-        std::lock_guard lock(*control->getDocument());
-        change();
+        xoj::test::editDocument(*control, change);
     }
 
     void setWidth(int width) {

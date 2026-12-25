@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/actions/ActionDatabase.h"
 #include "control/jobs/XournalScheduler.h"
@@ -143,13 +144,19 @@ public:
         return n ? n : "texture";
     }
 
+    /// Changes a shown document with it locked
+    template <class Change>
+    void edit(Change&& change) {
+        xoj::test::editDocument(*control, change);
+    }
+
     Stroke* addStroke(double y) {
         auto stroke = std::make_unique<Stroke>();
         stroke->setWidth(4);
         stroke->addPoint(Point(60, y));
         stroke->addPoint(Point(200, y));
         Stroke* ptr = stroke.get();
-        page->getSelectedLayer()->addElement(std::move(stroke));
+        edit([&] { page->getSelectedLayer()->addElement(std::move(stroke)); });
         page->firePageChanged();
         return ptr;
     }

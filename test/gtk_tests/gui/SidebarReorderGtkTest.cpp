@@ -194,7 +194,7 @@ protected:
     void makeVisiblePages(size_t count) {
         makePages(count);
         for (size_t i = 0; i < count; ++i) {
-            control->getDocument()->getPage(i)->setSize(600, 100);
+            edit([&] { control->getDocument()->getPage(i)->setSize(600, 100); });
             control->firePageSizeChanged(i);
         }
         control->getScrollHandler()->jumpToPage(1);
