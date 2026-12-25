@@ -162,11 +162,10 @@ TEST_F(SaveAndSidebarGtkTest, ASaveThatCannotReplaceTheTargetIsAFailure) {
 
 TEST_F(SaveAndSidebarGtkTest, AnAutosaveThatCannotReplaceItsFileIsReported) {
     control->getDocument()->setFilepath(dir / "doc.xopp");
-    blockedTarget(".doc.autosave.xopp");
-
     const auto windows = [] { return g_list_model_get_n_items(gtk_window_get_toplevels()); };
     const guint before = windows();
     auto* job = new AutosaveJob(control.get());
+    blockedTarget(".doc.autosave.xopp");  // Only now: a name which is taken already is not chosen
     control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
     job->unref();
     for (int i = 0; i < 40 && windows() == before; ++i) {

@@ -156,8 +156,10 @@ TEST_F(HeldElementsSaveGtk, anEmergencySaveWhichIsRestoredIsNotARecentDocument) 
     emergencySave();
     setEmergencyDocument(nullptr);
 
+    // The next program starts with an empty document
+    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     const auto loaded = std::make_shared<bool>(false);  // for a late callback
-    control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [loaded](bool ok) { *loaded = ok; });
+    control->restoreWork({{file}, {}, std::nullopt}, [loaded](RestoredWork* failed) { *loaded = !failed; });
     pump();
     ASSERT_TRUE(*loaded);
 
