@@ -12,11 +12,11 @@
 #include <string>
 
 #include <cairo.h>
+#include <config-dev.h>  // for PRINT_CONFIG_FILE
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include <config-dev.h>  // for PRINT_CONFIG_FILE
-
+#include "../TextEditorTestPeer.h"
 #include "control/GtkUnixPrint.h"
 #include "control/PrintHandler.h"
 #include "control/exportformat/ExportFormatRegistry.h"
@@ -33,7 +33,6 @@
 #include "util/raii/GObjectSPtr.h"
 
 #include "HeldWorker.h"
-#include "../TextEditorTestPeer.h"
 #include "ToolFixture.h"
 
 namespace {
@@ -258,8 +257,7 @@ TEST_F(ExportSnapshotGtk, anImageExportKeepsAStrokeSelectedDuringIt) {
     cairo_surface_t* image = cairo_image_surface_create_from_png((dir / "out.png").string().c_str());
     ASSERT_EQ(cairo_surface_status(image), CAIRO_STATUS_SUCCESS);
     const auto* data = cairo_image_surface_get_data(image);
-    const auto pixel =
-            *reinterpret_cast<const uint32_t*>(data + 200 * cairo_image_surface_get_stride(image) + 130 * 4);
+    const auto pixel = *reinterpret_cast<const uint32_t*>(data + 200 * cairo_image_surface_get_stride(image) + 130 * 4);
     EXPECT_LT(pixel & 0xffU, 128U) << "the selected stroke is missing";
     cairo_surface_destroy(image);
 }
@@ -272,8 +270,8 @@ TEST_F(ExportSnapshotGtk, aStrokeSelectedWhileThePrintDialogIsOpenIsPrinted) {
     xoj::util::GObjectSPtr<GtkPrintSettings> settings(gtk_print_settings_new(), xoj::util::adopt);
     gtk_print_settings_set_printer(settings.get(), "Print to File");
     gtk_print_settings_set(settings.get(), GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT, "pdf");
-    const auto uri = xoj::util::OwnedCString::assumeOwnership(
-            g_filename_to_uri(out.string().c_str(), nullptr, nullptr));
+    const auto uri =
+            xoj::util::OwnedCString::assumeOwnership(g_filename_to_uri(out.string().c_str(), nullptr, nullptr));
     gtk_print_settings_set(settings.get(), GTK_PRINT_SETTINGS_OUTPUT_URI, uri.get());
     ASSERT_TRUE(PrintHandler::savePrintSettingsAtomically(settings.get(), Util::getConfigFile(PRINT_CONFIG_FILE)));
 
@@ -299,9 +297,8 @@ TEST_F(ExportSnapshotGtk, aStrokeSelectedWhileThePrintDialogIsOpenIsPrinted) {
     g_signal_emit_by_name(dialog, "response", GTK_RESPONSE_OK);
 
     XojPdfDocument pdf;
-    ASSERT_TRUE(waitFor([&] {
-        return !control->hasActivePrintSession() && fs::exists(out) && pdf.load(out, "", nullptr);
-    }));
+    ASSERT_TRUE(waitFor(
+            [&] { return !control->hasActivePrintSession() && fs::exists(out) && pdf.load(out, "", nullptr); }));
     ASSERT_EQ(pdf.getPageCount(), 1U);
     EXPECT_TRUE(isDark(*pdf.getPage(0), 130, 200)) << "the selected stroke is missing";
 }

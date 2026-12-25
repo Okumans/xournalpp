@@ -666,14 +666,12 @@ private:
 
 }  // namespace
 
-std::unique_ptr<PrintHandler::PrintSession> PrintHandler::print(OutputSource source,
-                                                                GladeSearchpath* gladeSearchPath, Settings* settings,
-                                                                size_t currentPage,
+std::unique_ptr<PrintHandler::PrintSession> PrintHandler::print(OutputSource source, GladeSearchpath* gladeSearchPath,
+                                                                Settings* settings, size_t currentPage,
                                                                 const std::vector<size_t>& selectedPages,
                                                                 GtkWindow* parent, std::function<void()> onFinished) {
     return std::make_unique<UnixPrintSession>(std::move(source), gladeSearchPath, settings, currentPage, selectedPages,
-                                              parent,
-                                              Util::getConfigFile(PRINT_CONFIG_FILE), std::move(onFinished));
+                                              parent, Util::getConfigFile(PRINT_CONFIG_FILE), std::move(onFinished));
 }
 
 #else  // !XOJ_HAS_GTK_UNIX_PRINT
