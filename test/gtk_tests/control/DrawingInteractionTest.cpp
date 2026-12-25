@@ -1046,9 +1046,9 @@ TEST_F(DrawingInteractionTest, pdfScrollZoomAndInkStress) {
     }
     cairo_destroy(cr);
     cairo_surface_destroy(surface);
-    bool loaded = false;
-    control->openFileWithoutSavingTheCurrentDocument(fs::path(filename), false, 0, [&](bool ok) { loaded = ok; });
-    ASSERT_TRUE(loaded);
+    const auto loaded = std::make_shared<bool>(false);  // for a late callback
+    control->openFileWithoutSavingTheCurrentDocument(fs::path(filename), false, 0, [loaded](bool ok) { *loaded = ok; });
+    ASSERT_TRUE(*loaded);
     auto* view = window->getXournal();
     std::vector<double> pageReadyMs;
     for (size_t p: {0U, 15U, 29U, 5U, 20U, 0U}) {
@@ -1098,11 +1098,11 @@ TEST_F(DrawingInteractionTest, pdfScrollZoomAndInkStress) {
 }
 
 TEST_F(DrawingInteractionTest, pdfTextCanBeHighlightedInAChosenColorWithoutLeavingSmartSelect) {
-    bool loaded = false;
+    const auto loaded = std::make_shared<bool>(false);  // for a late callback
     control->openFileWithoutSavingTheCurrentDocument(
             fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp.bg.pdf")), false, 0,
-            [&](bool ok) { loaded = ok; });
-    ASSERT_TRUE(loaded);
+            [loaded](bool ok) { *loaded = ok; });
+    ASSERT_TRUE(*loaded);
     control->selectTool(TOOL_SMART_SELECT);
     const auto penColor = control->getToolHandler()->getTool(TOOL_PEN).getColor();
     auto* toolbox = window->getPdfToolbox();
@@ -1124,11 +1124,11 @@ TEST_F(DrawingInteractionTest, pdfTextCanBeHighlightedInAChosenColorWithoutLeavi
 }
 
 TEST_F(DrawingInteractionTest, presetColorHighlightsPdfTextInOneClickAndSupportsUndo) {
-    bool loaded = false;
+    const auto loaded = std::make_shared<bool>(false);  // for a late callback
     control->openFileWithoutSavingTheCurrentDocument(
             fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp.bg.pdf")), false, 0,
-            [&](bool ok) { loaded = ok; });
-    ASSERT_TRUE(loaded);
+            [loaded](bool ok) { *loaded = ok; });
+    ASSERT_TRUE(*loaded);
     control->selectTool(TOOL_SMART_SELECT);
     const auto penColor = control->getToolHandler()->getTool(TOOL_PEN).getColor();
     auto* toolbox = window->getPdfToolbox();

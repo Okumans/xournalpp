@@ -9,6 +9,7 @@
 
 #include <fstream>
 #include <functional>
+#include <memory>
 #include <string>
 
 #include <glib.h>
@@ -211,9 +212,9 @@ TEST_F(LatexRender, recolourOfAReplacedDocumentLeavesTheNewOneAlone) {
     ASSERT_TRUE(waitFor([this] { return startedRenders() == 1; }));
 
     control->clearSelection();
-    bool opened = false;
-    control->openFileWithoutSavingTheCurrentDocument(pdfPath, false, -1, [&opened](bool) { opened = true; });
-    ASSERT_TRUE(waitFor([&opened] { return opened; }));
+    const auto opened = std::make_shared<bool>(false);  // for a late callback
+    control->openFileWithoutSavingTheCurrentDocument(pdfPath, false, -1, [opened](bool) { *opened = true; });
+    ASSERT_TRUE(waitFor([&opened] { return *opened; }));
     ASSERT_FALSE(control->getUndoRedoHandler()->isChanged());
 
     openGate(0);

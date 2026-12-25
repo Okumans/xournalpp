@@ -722,7 +722,8 @@ void Control::clearSelectionEndText(bool keepFocus) {
 
 auto Control::handToOutput() -> OutputSource {
     clearSelectionEndText();
-    return OutputSource(*this->doc);
+    std::shared_lock lock(*this->doc);
+    return OutputSource(this->doc->copyForOutput());
 }
 
 void Control::selectAllOnPage() {
@@ -2607,11 +2608,11 @@ void Control::printSelectedPages() { showPrintDialog(getSelectedPageIndices()); 
 
 void Control::showPrintDialog(const std::vector<size_t>& preselectedPages) {
     cancelPrintSession();
-    const OutputSource source = handToOutput();
+    OutputSource source = handToOutput();
     this->doc->lock_shared();
     const size_t currentPage = getCurrentPageNo();
     this->doc->unlock_shared();
-    this->printSession = PrintHandler::print(source, this->getGladeSearchPath(), this->settings, currentPage,
+    this->printSession = PrintHandler::print(std::move(source), this->getGladeSearchPath(), this->settings, currentPage,
                                              preselectedPages, this->getGtkWindow());
 }
 

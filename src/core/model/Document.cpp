@@ -620,6 +620,32 @@ auto Document::operator=(const Document& doc) -> Document& {
     return *this;
 }
 
+auto Document::copyForOutput() const -> std::unique_ptr<Document> {
+    auto copy = std::make_unique<Document>(nullptr);
+    copy->pdfDocument = this->pdfDocument;
+    copy->pdfBytes = this->pdfBytes;
+    copy->pdfRevision = this->pdfRevision;
+    {
+        std::lock_guard guard(this->prunedPdfCacheMutex);
+        copy->prunedPdfCache = this->prunedPdfCache;
+    }
+    copy->password = this->password;
+    copy->contentId = this->contentId;  // SaveJob::addPreview() compares it with the window's
+    copy->imageSidecars = this->imageSidecars;
+    copy->filepath = this->filepath;
+    copy->pdfFilepath = this->pdfFilepath;
+    copy->attachPdf = this->attachPdf;
+    copy->pathStorageMode = this->pathStorageMode;
+    copy->preview = this->preview;
+    copy->contents = this->contents;
+
+    copy->pages.reserve(this->pages.size());
+    for (const auto& page: this->pages) {
+        copy->pages.emplace_back(page->copyForOutput());
+    }
+    return copy;
+}
+
 void Document::setCreateBackupOnSave(bool backup) { this->createBackupOnSave = backup; }
 
 auto Document::shouldCreateBackupOnSave() const -> bool { return this->createBackupOnSave; }

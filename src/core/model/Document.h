@@ -105,6 +105,14 @@ public:
     Document& operator=(const Document& doc);
 
     /**
+     * The document as it is now, for an output which reads it while this one is edited. The pages are copies (the bytes
+     * of images and of the PDF are shared, as they never change in place) and keep their ids, so links resolve as here.
+     * No window listens to it, and it holds no elements off its layers: see OutputSource.
+     * The caller holds the lock.
+     */
+    std::unique_ptr<Document> copyForOutput() const;
+
+    /**
      * Changes when the content is replaced: another file opened, a new document, the document closed. No two contents
      * share one. Whoever writes the document with the lock released compares it before touching the document again.
      */

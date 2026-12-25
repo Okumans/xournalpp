@@ -11,27 +11,39 @@
 
 #pragma once
 
+#include <memory>   // for unique_ptr
+#include <utility>  // for move
+
+#include "model/Document.h"  // for Document
+
 class Control;
-class Document;
 
 /**
- * Selected elements are off their layer and the text being typed is not drawn, and an output (print, export) reads the
- * layers only. So outputs take this instead of a Document, and it can only be had after both have been put back, or
- * where there is nothing to put back. Saving is different: it asks the ElementHolders and leaves the selection alone.
+ * What an output (print, export) reads. Outputs take this instead of a Document for two reasons:
+ *
+ * Selected elements are off their layer and the text being typed is not drawn, and an output reads the layers only: so
+ * it can only be had after both have been put back, or where there is nothing to put back.
+ *
+ * The canvas takes input while an output is written: so the source of a window's document is a copy, the state at the
+ * moment it was asked for. Saving is different: it asks the ElementHolders, leaves the selection alone and builds the
+ * whole file at once.
  */
 class OutputSource {
 public:
     OutputSource(OutputSource&&) = default;
     OutputSource& operator=(OutputSource&&) = default;
 
-    /// For a document which no window edits, as on the command line
+    /// For a document which nothing edits, as on the command line. It is read directly
     static OutputSource headless(Document& doc) { return OutputSource(doc); }
 
+    /// Lives as long as this source
     Document* document() const { return this->doc; }
 
 private:
     friend class Control;  ///< Control::handToOutput()
     explicit OutputSource(Document& doc): doc(&doc) {}
+    explicit OutputSource(std::unique_ptr<Document> copy): copy(std::move(copy)), doc(this->copy.get()) {}
 
+    std::unique_ptr<Document> copy;
     Document* doc;
 };

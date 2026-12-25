@@ -12,6 +12,7 @@
 
 #include <fstream>
 #include <initializer_list>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -78,9 +79,9 @@ protected:
     void openPdfWithLabels(std::initializer_list<const char*> labels) {
         const fs::path file = dir / "slides.pdf";
         writePdf(file, {labels.begin(), labels.end()});
-        bool loaded = false;
-        control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [&](bool ok) { loaded = ok; });
-        ASSERT_TRUE(loaded);
+        const auto loaded = std::make_shared<bool>(false);  // for a late callback
+        control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [loaded](bool ok) { *loaded = ok; });
+        ASSERT_TRUE(*loaded);
         runMainLoop();
     }
 

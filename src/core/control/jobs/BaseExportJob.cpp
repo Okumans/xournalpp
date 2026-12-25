@@ -1,5 +1,7 @@
 #include "BaseExportJob.h"
 
+#include <utility>  // for move
+
 #include "control/Control.h"                     // for Control
 #include "control/exportformat/BackgroundPdf.h"  // for refusalToWrite
 #include "control/jobs/BlockingJob.h"   // for BlockingJob
@@ -9,7 +11,10 @@
 #include "util/i18n.h"                  // for _, FS, _F
 
 BaseExportJob::BaseExportJob(Control* control, const std::string& name):
-        BlockingJob(control, name), source(control->handToOutput()) {}
+        BaseExportJob(control, name, control->handToOutput()) {}
+
+BaseExportJob::BaseExportJob(Control* control, const std::string& name, OutputSource source):
+        BlockingJob(control, name), source(std::move(source)) {}
 
 BaseExportJob::~BaseExportJob() = default;
 

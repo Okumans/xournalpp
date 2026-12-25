@@ -10,6 +10,7 @@
  */
 
 #include <cmath>
+#include <memory>
 
 #include <config-test.h>
 #include <gtest/gtest.h>
@@ -36,9 +37,9 @@ protected:
         }
         ASSERT_TRUE(MetadataManager::getForFile(file));
         control->getZoomControl()->setZoomFitMode(false);
-        bool loaded = false;
-        control->openFileWithoutSavingTheCurrentDocument(file, false, 0, [&](bool ok) { loaded = ok; });
-        ASSERT_TRUE(loaded);
+        const auto loaded = std::make_shared<bool>(false);  // for a late callback
+        control->openFileWithoutSavingTheCurrentDocument(file, false, 0, [loaded](bool ok) { *loaded = ok; });
+        ASSERT_TRUE(*loaded);
     }
 };
 

@@ -495,8 +495,8 @@ TEST_F(StyleBarTest, WidthIsFiveStrokeCircles) {
 }
 
 TEST_F(StyleBarTest, TextEditorControlsAndFocusRestoreOnPopoverClose) {
-    int focusRestored = 0;
-    bar->setFocusCanvasCallback([&]() { ++focusRestored; });
+    const auto focusRestored = std::make_shared<int>(0);  // the bar outlives the test body
+    bar->setFocusCanvasCallback([focusRestored]() { ++*focusRestored; });
 
     setState(textEditorState());
     EXPECT_TRUE(groupVisible("font"));
@@ -549,7 +549,7 @@ TEST_F(StyleBarTest, TextEditorControlsAndFocusRestoreOnPopoverClose) {
     pump(60);
     gtk_popover_popdown(gtk_menu_button_get_popover(colorBtn));
     pump(60);
-    EXPECT_GE(focusRestored, 1);
+    EXPECT_GE(*focusRestored, 1);
 
     // Linear label hides align/justify
     setState(textEditorState(21, true));

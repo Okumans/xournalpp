@@ -16,7 +16,11 @@
 
 
 CustomExportJob::CustomExportJob(Control* control, fs::path output, std::unique_ptr<ExportParameters> params):
-        BaseExportJob(control, _("Custom Export")), parameters(std::move(params)) {
+        CustomExportJob(control, control->handToOutput(), std::move(output), std::move(params)) {}
+
+CustomExportJob::CustomExportJob(Control* control, OutputSource source, fs::path output,
+                                 std::unique_ptr<ExportParameters> params):
+        BaseExportJob(control, _("Custom Export"), std::move(source)), parameters(std::move(params)) {
     this->filepath = std::move(output);
     this->write = parameters->format->prepare(control, this->source, this->filepath, *parameters);
 }
@@ -24,15 +28,17 @@ CustomExportJob::CustomExportJob(Control* control, fs::path output, std::unique_
 CustomExportJob::~CustomExportJob() = default;
 
 void CustomExportJob::start(Control* control, fs::path output, std::unique_ptr<ExportParameters> params) {
-    const auto files = params->format->getOutputFiles(control->handToOutput(), output, *params);
+    // What is exported is what there is now, however long the question below takes to answer
+    OutputSource source = control->handToOutput();
+    const auto files = params->format->getOutputFiles(source, output, *params);
     // The file chooser has asked about the name the user typed, but not about any other
     const auto inTheWay = std::count_if(files.begin(), files.end(), [&output](const fs::path& file) {
         std::error_code ec;
         return file != output && fs::exists(file, ec);
     });
 
-    auto schedule = [control, output, params = std::move(params)]() mutable {
-        auto* job = new CustomExportJob(control, std::move(output), std::move(params));
+    auto schedule = [control, source = std::move(source), output, params = std::move(params)]() mutable {
+        auto* job = new CustomExportJob(control, std::move(source), std::move(output), std::move(params));
         control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
         job->unref();
     };
