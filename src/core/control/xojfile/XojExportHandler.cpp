@@ -12,6 +12,8 @@
 #include "model/Image.h"                       // for Image
 #include "model/PageType.h"                    // for PageTypeFormat, PageType
 #include "model/XojPage.h"                     // for XojPage
+#include "util/PlaceholderString.h"            // for PlaceholderString
+#include "util/i18n.h"                         // for _F, FS
 
 #include "config.h"  // for PROJECT_STRING, PROJEC...
 
@@ -28,9 +30,20 @@ bool XojExportHandler::allowZipContainer() const { return false; }
 
 bool XojExportHandler::allowElementLinks() const { return false; }
 
+void XojExportHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, int id, const fs::path& target) {
+    this->pageNumber = static_cast<size_t>(id) + 1;
+    SaveHandler::visitPage(root, p, doc, id, target);
+}
+
 void XojExportHandler::visitImage(XmlImageNode* image, const Image* i) {
-    auto surface = i->getStaticImage();
-    image->setImage(surface.get());
+    if (auto surface = i->getStaticImage()) {
+        image->setImage(surface.get());
+    } else {
+        // Xournal reads PNG only, and leaving the picture out unnoticed would lose it
+        refuse(FS(_F("Nothing was exported: a picture on page {1} cannot be read, so it cannot be written to a "
+                     ".xoj file. Delete that picture, or save the document as .xopp instead.") %
+                  this->pageNumber));
+    }
 }
 
 void XojExportHandler::visitShape(XmlNode* layer, const Shape* s, const PageNumbers& pages) {
