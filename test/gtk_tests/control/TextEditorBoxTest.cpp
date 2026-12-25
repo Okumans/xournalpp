@@ -24,10 +24,12 @@
 #include "control/Control.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
+#include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
 #include "control/tools/TextEditor.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
+#include "gui/PageView.h"
 #include "gui/XournalView.h"
 #include "gui/inputdevices/InputEvents.h"
 #include "gui/widgets/XournalWidget.h"
@@ -408,4 +410,118 @@ TEST_F(TextEditorBoxTest, AnInputMethodGetsTheLineOfTheCursor) {
         EXPECT_EQ(surrounding.first, line);
         EXPECT_EQ(surrounding.second, cursor);
     }
+}
+
+TEST_F(TextEditorBoxTest, MousePressResetsInputMethodAndClosingCommitsComposition) {
+    auto pressAndRelease = [](TextEditor* editor, guint keyval, GdkModifierType state = GdkModifierType(0)) {
+        const bool handled = TextEditorTestPeer::filterKey(editor, keyval, state, true);
+        TextEditorTestPeer::filterKey(editor, keyval, state, false);
+        return handled;
+    };
+    auto startHexCompose = [&](TextEditor* editor) {
+        const auto cs = GdkModifierType(GDK_CONTROL_MASK | GDK_SHIFT_MASK);
+        ASSERT_TRUE(pressAndRelease(editor, GDK_KEY_U, cs));
+        TextEditorTestPeer::filterKey(editor, GDK_KEY_Shift_L, cs, false);
+        TextEditorTestPeer::filterKey(editor, GDK_KEY_Control_L, GDK_CONTROL_MASK, false);
+        ASSERT_TRUE(pressAndRelease(editor, GDK_KEY_e));
+        ASSERT_TRUE(pressAndRelease(editor, GDK_KEY_9));
+        ASSERT_EQ(TextEditorTestPeer::preedit(editor), "ue9");
+    };
+
+    // 1. Mouse press inside the editor resets the open composition before placing the cursor
+    open(100, 100);
+    type("ab");
+    startHexCompose(te.get());
+    click(leftOf(0), middle(0));
+    EXPECT_EQ(TextEditorTestPeer::preedit(te.get()), "") << "preedit must not stay open after a mouse click";
+    EXPECT_EQ(TextEditorTestPeer::cursorOffset(te.get()), 0);
+    // Typing after the click goes to the clicked position, not into the old hex composition
+    ASSERT_TRUE(pressAndRelease(te.get(), GDK_KEY_c));
+    ASSERT_TRUE(pressAndRelease(te.get(), GDK_KEY_d));
+    EXPECT_EQ(TextEditorTestPeer::preedit(te.get()), "");
+    close();
+    ASSERT_NE(text(), nullptr);
+    EXPECT_EQ(text()->getText(), "cdab");
+    UndoRedoController::undo(control.get());
+    ASSERT_EQ(text(), nullptr);
+
+    // 2. Closing the editor (click away / endTextAllPages) commits an open composition instead of losing it
+    open(100, 100);
+    type("ab");
+    startHexCompose(te.get());
+    close();
+    ASSERT_NE(text(), nullptr);
+    EXPECT_EQ(text()->getText(), "ab\xC3\xA9");
+    UndoRedoController::undo(control.get());
+    ASSERT_EQ(text(), nullptr);
+
+    // 3. Tool change (including switching from a box holding only preedit to selection tool) commits composition
+    auto* pv = window->getXournal()->getViewFor(0);
+    ASSERT_NE(pv, nullptr);
+    control->selectTool(TOOL_TEXT);
+    pv->startText(100, 100);
+    ASSERT_NE(control->getTextEditor(), nullptr);
+    TextEditorTestPeer::commitString(control->getTextEditor(), "ab");
+    startHexCompose(control->getTextEditor());
+    control->selectTool(TOOL_PEN);
+    pump();
+    ASSERT_EQ(control->getTextEditor(), nullptr);
+    ASSERT_NE(text(), nullptr);
+    EXPECT_EQ(text()->getText(), "ab\xC3\xA9");
+    UndoRedoController::undo(control.get());
+    ASSERT_EQ(text(), nullptr);
+
+    // Switching to selection tool when the ONLY content is an open composition keeps it and selects it
+    control->selectTool(TOOL_TEXT);
+    pv->startText(100, 100);
+    ASSERT_NE(control->getTextEditor(), nullptr);
+    startHexCompose(control->getTextEditor());
+    control->selectTool(TOOL_SELECT_RECT);
+    pump();
+    ASSERT_EQ(control->getTextEditor(), nullptr);
+    ASSERT_NE(window->getXournal()->getSelection(), nullptr);
+    control->clearSelection();
+    ASSERT_NE(text(), nullptr);
+    EXPECT_EQ(text()->getText(), "\xC3\xA9");
+    UndoRedoController::undo(control.get());
+    ASSERT_EQ(text(), nullptr);
+
+    // 4. Print / handToOutput commits open composition
+    control->selectTool(TOOL_TEXT);
+    pv->startText(100, 100);
+    ASSERT_NE(control->getTextEditor(), nullptr);
+    TextEditorTestPeer::commitString(control->getTextEditor(), "ab");
+    startHexCompose(control->getTextEditor());
+    (void)control->handToOutput();
+    pump();
+    ASSERT_EQ(control->getTextEditor(), nullptr);
+    ASSERT_NE(text(), nullptr);
+    EXPECT_EQ(text()->getText(), "ab\xC3\xA9");
+    UndoRedoController::undo(control.get());
+    ASSERT_EQ(text(), nullptr);
+
+    // 5. Save closes editor and commits open composition
+    const fs::path saveFile = fs::path(g_get_tmp_dir()) / ("xoj-im-save-" + std::to_string(getpid()) + ".xopp");
+    control->getDocument()->setFilepath(saveFile);
+    control->getScheduler()->start();
+    control->selectTool(TOOL_TEXT);
+    pv->startText(100, 100);
+    ASSERT_NE(control->getTextEditor(), nullptr);
+    TextEditorTestPeer::commitString(control->getTextEditor(), "ab");
+    startHexCompose(control->getTextEditor());
+    bool saved = false;
+    control->save([&](bool ok) { saved = ok; });
+    const gint64 deadline = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    while (!saved && g_get_monotonic_time() < deadline) {
+        pump();
+        g_usleep(5000);
+    }
+    control->getScheduler()->stop();
+    pump();
+    std::error_code ec;
+    fs::remove(saveFile, ec);
+    EXPECT_TRUE(saved);
+    ASSERT_EQ(control->getTextEditor(), nullptr);
+    ASSERT_NE(text(), nullptr);
+    EXPECT_EQ(text()->getText(), "ab\xC3\xA9");
 }

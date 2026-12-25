@@ -107,6 +107,8 @@ public:
     bool onKeyPressEvent(const KeyEvent& event);
     bool onKeyReleaseEvent(const KeyEvent& event);
     void setIMFocus(bool focused);
+    /// Commit any open input-method composition into the buffer and reset the IM context.
+    void commitImContext();
     void mousePressed(double x, double y);  ///< Coordinates are in Page coordinates
     void mouseMoved(double x, double y);    ///< Coordinates are in Page coordinates
     void mouseReleased();

@@ -1649,31 +1649,34 @@ void Control::prepareToolChange(bool toSelectTool) {
     // keep text-selection when switching from text to seletion tool
     auto oldTool = getToolHandler()->getActiveTool();
     if (oldTool && win && toSelectTool && oldTool->getToolType() == ToolType::TOOL_TEXT &&
-        this->win->getXournal()->getTextEditor() && !(this->win->getXournal()->getTextEditor()->bufferEmpty()) &&
+        this->win->getXournal()->getTextEditor() &&
         this->win->getXournal()->getTextEditor()->getLabelShape() == nullptr) {
         auto xournal = this->win->getXournal();
         auto* editor = xournal->getTextEditor();
-        Text* textobj = editor->getElementAfterClosing();
-        PageRef editorPage = editor->getPage();
-        Layer* editorLayer = editor->getLayer();
-        clearSelectionEndText();
+        editor->commitImContext();
+        if (!editor->bufferEmpty()) {
+            Text* textobj = editor->getElementAfterClosing();
+            PageRef editorPage = editor->getPage();
+            Layer* editorLayer = editor->getLayer();
+            clearSelectionEndText();
 
-        if (editorPage) {
-            bool layerValid = false;
-            for (const auto* l: editorPage->getLayers()) {
-                if (l == editorLayer) {
-                    layerValid = true;
-                    break;
+            if (editorPage) {
+                bool layerValid = false;
+                for (const auto* l: editorPage->getLayers()) {
+                    if (l == editorLayer) {
+                        layerValid = true;
+                        break;
+                    }
                 }
-            }
-            if (!layerValid) {
-                editorLayer = editorPage->getSelectedLayer();
-            }
+                if (!layerValid) {
+                    editorLayer = editorPage->getSelectedLayer();
+                }
 
-            XojPageView* view = xournal->getViewFor(editorPage);
-            if (view != nullptr && editorLayer != nullptr) {
-                auto sel = SelectionFactory::createFromElementOnLayer(this, editorPage, editorLayer, view, textobj);
-                xournal->setSelection(sel.release());
+                XojPageView* view = xournal->getViewFor(editorPage);
+                if (view != nullptr && editorLayer != nullptr) {
+                    auto sel = SelectionFactory::createFromElementOnLayer(this, editorPage, editorLayer, view, textobj);
+                    xournal->setSelection(sel.release());
+                }
             }
         }
     }
