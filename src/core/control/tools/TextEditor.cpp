@@ -49,6 +49,8 @@
 #include "util/raii/CStringWrapper.h"
 #include "util/raii/GLibGuards.h"  // for GErrorGuard, out_ptr
 #include "util/safe_casts.h"       // for round_cast, as_unsigned
+#include "util/serializing/BinObjectEncoding.h"
+#include "util/serializing/ObjectOutputStream.h"
 #include "view/LinkedWords.h"      // for linkedWordsOf
 #include "view/overlays/TextEditionView.h"
 
@@ -109,6 +111,17 @@ template <class T>
 void setTagValue(GtkTextTag* tag, GQuark quark, T value) {
     g_object_set_qdata_full(
             G_OBJECT(tag), quark, new T(std::move(value)), +[](gpointer p) { delete static_cast<T*>(p); });
+}
+/// Everything that is kept of a text, to tell whether an edit changed anything: what the clipboard carries of it, so
+/// that a new property of Text cannot be missed here
+std::string serialized(const Text& text) {
+    text.getNaturalSize();  // serialize() writes the cached size as it is
+    ObjectOutputStream out(new BinObjectEncoding());
+    text.serialize(out);
+    GString* data = out.stealData();
+    std::string result(data->str, data->len);
+    g_string_free(data, true);
+    return result;
 }
 }  // namespace
 
@@ -318,7 +331,8 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
                                              auto* self = static_cast<TextEditor*>(p);
                                              self->prepareTextEditHistory();
                                              if (self->currentWrapWidth == Text::NO_WRAP) {
-                                                 self->currentWrapWidth = self->previousBoundingBox.getWidth();
+                                                 // In the text's own units, not the page's
+                                                 self->currentWrapWidth = self->boxes.theoreticalSize.width;
                                              }
                                          }),
                                          this));
@@ -364,6 +378,9 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
                                          G_CALLBACK(+[](GtkGestureDrag*, gdouble offsetX, gdouble offsetY, gpointer p) {
                                              auto* self = static_cast<TextEditor*>(p);
                                              self->textElement->setWrap(self->currentWrapWidth);
+                                             // A click which did not move the handle has not told the layout yet
+                                             self->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
+                                             self->repaintEditor(true);
                                              self->recordTextEditHistory();
                                          }),
                                          this));
@@ -412,6 +429,28 @@ void TextEditor::onViewCreation() const {
 }
 
 auto TextEditor::getTextElement() const -> Text* { return this->textElement.get(); }
+
+auto TextEditor::getElementAfterClosing() -> Text* {
+    this->updateTextElementContent();
+    std::shared_lock lock(*this->control->getDocument());
+    return keepsOriginal(*resolveOriginatingLayer()) ? this->originalTextElement : this->textElement.get();
+}
+
+auto TextEditor::keepsOriginal(const Layer& target) const -> bool {
+    return this->originalTextElement && serialized(*this->textElement) == this->openedAs &&
+           target.indexOf(this->originalTextElement) != Element::InvalidIndex;
+}
+
+auto TextEditor::resolveOriginatingLayer() const -> Layer* {
+    if (this->layer) {
+        for (const auto* l: this->page->getLayers()) {
+            if (l == this->layer) {
+                return this->layer;
+            }
+        }
+    }
+    return this->page->getSelectedLayer();
+}
 
 bool TextEditor::bufferEmpty() const { return gtk_text_buffer_get_char_count(this->buffer.get()) == 0; }
 
@@ -468,6 +507,8 @@ void TextEditor::restoreTextEditState(const TextEditState& state) {
     gtk_text_buffer_set_text(this->buffer.get(), state.text.c_str(), -1);
     this->applyModelStylesToBuffer();
     this->typing = state.typing;
+    // Font, wrap width, alignment and justification are parameters of the layout: take them all from the element
+    this->layout = this->textElement->createPangoLayout();
 
     const auto clampOffset = [&state](size_t offset) { return static_cast<int>(std::min(offset, state.text.size())); };
     GtkTextIter cursor = getIteratorAtByteOffset(this->buffer.get(), clampOffset(state.cursorOffset));
@@ -1385,7 +1426,9 @@ auto TextEditor::iMRetrieveSurroundingCallback(GtkIMContext* context, TextEditor
 
     gint pos = gtk_text_iter_get_line_index(&start);
     gtk_text_iter_set_line_offset(&start, 0);
-    gtk_text_iter_forward_to_line_end(&end);
+    if (!gtk_text_iter_ends_line(&end)) {  // at a line end, forward_to_line_end() goes to the end of the next line
+        gtk_text_iter_forward_to_line_end(&end);
+    }
 
     auto text = xoj::util::OwnedCString::assumeOwnership(gtk_text_iter_get_slice(&start, &end));
     GtkTextIter anchorIter = start;
@@ -1673,19 +1716,11 @@ void TextEditor::moveCursor(GtkMovementStep step, int count, bool extendSelectio
 void TextEditor::findPos(GtkTextIter* iter, double xPos, double yPos) const {
     int index = 0;
     int trailing = 0;
-    const bool insideLayout = pango_layout_xy_to_index(this->getUpToDateLayout(), round_cast<int>(xPos * PANGO_SCALE),
-                                                       round_cast<int>(yPos * PANGO_SCALE), &index, &trailing);
-    if (!insideLayout) {
-        // Pango reports a miss when the mouse is just beyond the final glyph.
-        // Do not reuse its unspecified index/trailing outputs: selecting by
-        // dragging past the last glyph must produce the buffer end iterator.
-        if (xPos <= 0) {
-            gtk_text_buffer_get_start_iter(this->buffer.get(), iter);
-        } else {
-            gtk_text_buffer_get_end_iter(this->buffer.get(), iter);
-        }
-        return;
-    }
+    PangoLayout* pl = this->getUpToDateLayout();
+    // The return value only tells whether the point is on a glyph. Beside, above or below the text, index and trailing
+    // are the closest position: the end of that line.
+    pango_layout_xy_to_index(pl, round_cast<int>(xPos * PANGO_SCALE), round_cast<int>(yPos * PANGO_SCALE), &index,
+                             &trailing);
     /*
      * trailing is non-zero iff the abscissa is past the middle of the grapheme.
      * In this case, it contains the length of the grapheme in utf8 char count.
@@ -1693,6 +1728,18 @@ void TextEditor::findPos(GtkTextIter* iter, double xPos, double yPos) const {
      */
     *iter = getIteratorAtByteOffset(this->buffer.get(), index);
     gtk_text_iter_forward_chars(iter, trailing);
+
+    // Behind the space a line wraps at is the start of the next line: stay on the line which was clicked
+    GtkTextIter before = *iter;
+    if (trailing > 0 && gtk_text_iter_backward_char(&before) && g_unichar_isspace(gtk_text_iter_get_char(&before))) {
+        int clickedLine = 0;
+        int cursorLine = 0;
+        pango_layout_index_to_line_x(pl, index, false, &clickedLine, nullptr);
+        pango_layout_index_to_line_x(pl, getByteOffsetOfIterator(*iter), false, &cursorLine, nullptr);
+        if (cursorLine != clickedLine) {
+            *iter = before;
+        }
+    }
 }
 
 void TextEditor::updateTextElementContent() {
@@ -2186,11 +2233,18 @@ void TextEditor::insertPastedText(const char* text) {
     this->contentsChanged(true);
     this->repaintEditor();
 
-    if (this->textElement->getWrap() == Text::NO_WRAP && this->previousBoundingBox.maxX > this->page->getWidth()) {
-        this->textElement->setWrap(this->page->getWidth() - this->previousBoundingBox.minX);
-        this->currentWrapWidth = this->textElement->getWrap();
-        this->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
-        this->repaintEditor(true);
+    // Wrap a line which now reaches over the right edge of the page. The wrap width is in the text's own units: divide
+    // the distance on the page by how far one unit of a line reaches to the right.
+    const double overflow = this->previousBoundingBox.maxX - this->page->getWidth();
+    const double reach = this->textElement->getTransformation().applyToVector({1, 0}).x;
+    if (this->textElement->getWrap() == Text::NO_WRAP && overflow > 0 && reach > 0) {
+        const double wrap = this->boxes.theoreticalSize.width - overflow / reach;
+        if (wrap > 0) {
+            this->textElement->setWrap(wrap);
+            this->currentWrapWidth = wrap;
+            this->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
+            this->repaintEditor(true);
+        }
     }
 
     this->endTextEditHistoryGroup();
@@ -2387,17 +2441,6 @@ void TextEditor::finalizeEdition() {
     auto* doc = this->control->getDocument();
     UndoRedoHandler* undo = this->control->getUndoRedoHandler();
 
-    auto resolveOriginatingLayer = [this]() -> Layer* {
-        if (this->layer) {
-            for (const auto* l: this->page->getLayers()) {
-                if (l == this->layer) {
-                    return this->layer;
-                }
-            }
-        }
-        return this->page->getSelectedLayer();
-    };
-
     if (this->bufferEmpty()) {
         // Delete the edited element from layer
         if (originalTextElement) {
@@ -2407,6 +2450,7 @@ void TextEditor::finalizeEdition() {
             auto [orig, elementIndex] = targetLayer->removeElement(originalTextElement);
             doc->unlock();
             if (elementIndex != Element::InvalidIndex) [[likely]] {
+                originalTextElement->setInEditing(false);  // undoing the deletion brings it back
                 eraseDeleteUndoAction->addElement(targetLayer, std::move(orig), elementIndex);
                 undo->addUndoAction(std::move(eraseDeleteUndoAction));
             }  // A warning has already been issued otherwise
@@ -2423,6 +2467,14 @@ void TextEditor::finalizeEdition() {
 
         doc->lock();
         Layer* targetLayer = resolveOriginatingLayer();
+        if (keepsOriginal(*targetLayer)) {
+            // Looked at only: no undo step, and what can be redone stays
+            this->originalTextElement->setInEditing(false);
+            doc->unlock();
+            this->page->fireElementChanged(this->originalTextElement);
+            this->originalTextElement = nullptr;
+            return;
+        }
         auto ptr = this->textElement.get();
         ElementPtr orig = targetLayer->replaceElement(this->originalTextElement, std::move(this->textElement));
         Range rerouted = xoj::shape::rerouteBindings(*targetLayer, xoj::shape::LayerBindingTargets(*targetLayer));
@@ -2510,6 +2562,10 @@ void TextEditor::initializeEditionAt(double x, double y) {
     this->currentWrapWidth = this->textElement->getWrap();
     this->layout = this->textElement->createPangoLayout();
     this->replaceBufferContent(this->textElement->getText());
+    if (this->originalTextElement) {
+        this->updateTextElementContent();  // as finalizeEdition() does before it compares
+        this->openedAs = serialized(*this->textElement);
+    }
     this->updateBoxes();
 
     if (!this->originalTextElement) {

@@ -1014,3 +1014,41 @@ TEST_F(StyleBarTest, WidthTransitionSettlesAndDestroyingMidAnimationIsSafe) {
     bar.reset();
     pump(220);
 }
+
+TEST_F(StyleBarTest, FontChooserStartsAtTheCurrentFamily) {
+    // Not the one the dialog starts with by itself (Sans). An alias every system has, with a regular face: GTK does
+    // not select a family which has none.
+    const std::string wanted = "Serif";
+    StyleBarState st = textEditorState();
+    st.fontFamily = wanted;
+    setState(st);
+    GtkWidget* familyBtn = findByName(bar->groupWidget(StyleGroup::Font), "styleBarFontFamily");
+    ASSERT_NE(familyBtn, nullptr);
+    g_signal_emit_by_name(familyBtn, "clicked");
+
+    // GtkFontDialog shows this deprecated chooser, and offers no other way to look into it
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+    GtkWindow* dialog = nullptr;
+    ASSERT_TRUE(waitFor(5000, [&] {
+        GListModel* toplevels = gtk_window_get_toplevels();
+        for (guint i = 0; i < g_list_model_get_n_items(toplevels); i++) {
+            gpointer w = g_list_model_get_item(toplevels, i);
+            if (GTK_IS_FONT_CHOOSER(w)) {
+                dialog = GTK_WINDOW(w);
+            }
+            g_object_unref(w);
+        }
+        return dialog != nullptr;
+    }));
+    std::string selected;
+    waitFor(5000, [&] {
+        PangoFontFamily* family = gtk_font_chooser_get_font_family(GTK_FONT_CHOOSER(dialog));
+        selected = family ? pango_font_family_get_name(family) : "";
+        return selected == wanted;
+    });
+#pragma GCC diagnostic pop
+    EXPECT_EQ(selected, wanted);
+    gtk_window_destroy(dialog);
+    pump(30);
+}

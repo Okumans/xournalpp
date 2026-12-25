@@ -47,8 +47,7 @@ def load_scenarios(here: Path) -> list[Scenario]:
         sys.path.insert(0, str(here))
     lib: Any = importlib.import_module("e2elib")
     for m in SCENARIO_MODULES:
-        if (here / f"{m}.py").exists():
-            importlib.import_module(m)
+        importlib.import_module(m)
     scenarios: list[Scenario] = lib.SCENARIOS
     return scenarios
 

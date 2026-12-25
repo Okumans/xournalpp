@@ -25,6 +25,7 @@
 #include "model/StrokeStyle.h"                      // for parseStyle
 #include "util/Color.h"                             // for Color, Colors, Util::rgb_to_GdkRGBA, Util::GdkRGBA_to_rgb
 #include "util/GtkUtil.h"                           // for setAccessibleLabel
+#include "util/ShippedFonts.h"                      // for fontMap
 #include "util/i18n.h"                              // for _, C_
 #include "util/raii/GLibGuards.h"                   // for GErrorGuard
 #include "util/raii/GObjectSPtr.h"                  // for GObjectSPtr
@@ -1963,8 +1964,8 @@ void StyleBar::chooseFontFamily(GtkWidget* parent, std::optional<std::string> in
     fontDialogCancellable.reset(g_cancellable_new(), xoj::util::adopt);
 
     GtkRoot* root = gtk_widget_get_root(parent);
-    PangoFontFamily* initial = nullptr;
-    (void)initialFamily;
+    PangoFontFamily* initial =
+            initialFamily ? pango_font_map_get_family(xoj::fonts::fontMap(), initialFamily->c_str()) : nullptr;
     gtk_font_dialog_choose_family(
             dlg.get(), GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : nullptr, initial, fontDialogCancellable.get(),
             +[](GObject* src, GAsyncResult* res, gpointer data) {

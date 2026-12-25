@@ -3283,6 +3283,10 @@ static void readImage(lua_State* L, ElementBatch& batch) {
     } else {  // data was provided instead
         img = std::make_unique<Image>();
         img->setImage(std::string(data, dataLen));
+        if (img->renderBuffer().has_value()) {
+            failed("Error: creating the image (" + name + ") failed.");
+            return;
+        }
     }
 
     auto [width, height] = img->getNaturalSize();

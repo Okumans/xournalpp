@@ -23,6 +23,9 @@ const std::shared_ptr<const std::string>& emptyPayload() {
     return empty;
 }
 
+/// The size of a picture which cannot be decoded and whose header does not tell one
+const xoj::util::Size<double> UNDECODABLE_SIZE{100, 100};
+
 }  // namespace
 
 Image::Image(): RectangularElement(ELEMENT_IMAGE), data(emptyPayload()) {}
@@ -60,6 +63,7 @@ void Image::setImage(std::string&& data) {
     this->staticImage.reset();
     this->animationSession.reset();
     this->hasAttemptedDecode = false;
+    this->decodeFailed = false;
     this->naturalSize = {};
     this->naturalSizeKnown = false;
     this->sizeCalculated.store(false, std::memory_order_release);
@@ -99,6 +103,7 @@ void Image::setImage(GdkPixbuf* img) {
     this->animationSession.reset();
     this->staticImage = std::move(surface);
     this->hasAttemptedDecode = true;
+    this->decodeFailed = false;
     this->data = std::move(sharedData);
     this->probeInfo = probe;
     this->naturalSize = xoj::util::Size<double>(gdk_pixbuf_get_width(img), gdk_pixbuf_get_height(img));
@@ -150,6 +155,17 @@ auto Image::renderBuffer(size_t maxSingleFramePixels, size_t maxAnimationBytes) 
     return renderBufferLocked(maxSingleFramePixels, maxAnimationBytes);
 }
 
+void Image::decodeForDisplayLocked() const {
+    if (this->staticImage || this->decodeFailed) {
+        return;
+    }
+    if (auto error = renderBufferLocked(xoj::media::DEFAULT_MAX_SINGLE_FRAME_PIXELS,
+                                        xoj::media::DEFAULT_MAX_ANIMATION_BYTES)) {
+        this->decodeFailed = true;
+        g_warning("%s", error->c_str());
+    }
+}
+
 bool Image::isDecoded() const {
     std::lock_guard lock(this->stateMutex);
     return this->staticImage != nullptr;
@@ -157,13 +173,7 @@ bool Image::isDecoded() const {
 
 auto Image::getImage() const -> xoj::util::raii::CairoSurfaceSPtr {
     std::lock_guard lock(this->stateMutex);
-    if (!this->staticImage) {
-        if (auto opt = renderBufferLocked(xoj::media::DEFAULT_MAX_SINGLE_FRAME_PIXELS,
-                                          xoj::media::DEFAULT_MAX_ANIMATION_BYTES);
-            opt.has_value()) {
-            g_warning("%s", opt->c_str());
-        }
-    }
+    decodeForDisplayLocked();
     if (this->animationSession) {
         return this->animationSession->getCurrentFrame();
     }
@@ -172,13 +182,7 @@ auto Image::getImage() const -> xoj::util::raii::CairoSurfaceSPtr {
 
 auto Image::getStaticImage() const -> xoj::util::raii::CairoSurfaceSPtr {
     std::lock_guard lock(this->stateMutex);
-    if (!this->staticImage) {
-        if (auto opt = renderBufferLocked(xoj::media::DEFAULT_MAX_SINGLE_FRAME_PIXELS,
-                                          xoj::media::DEFAULT_MAX_ANIMATION_BYTES);
-            opt.has_value()) {
-            g_warning("%s", opt->c_str());
-        }
-    }
+    decodeForDisplayLocked();
     return this->staticImage;
 }
 
@@ -262,6 +266,7 @@ void Image::readSerialized(ObjectInputStream& in) {
         this->staticImage.reset();
         this->animationSession.reset();
         this->hasAttemptedDecode = false;
+        this->decodeFailed = false;
         if (this->format) {
             gdk_pixbuf_format_free(this->format);
             this->format = nullptr;
@@ -283,18 +288,21 @@ void Image::readSerialized(ObjectInputStream& in) {
 }
 
 void Image::calcSize() const {
-    bool needDecode = false;
+    xoj::util::Size<double> size;
     {
         std::lock_guard lock(this->stateMutex);
-        needDecode = !this->naturalSizeKnown;
-    }
-    if (needDecode) {
-        if (auto opt = renderBuffer(); opt.has_value()) {
-            g_warning("%s", opt->c_str());
-            return;
+        if (!this->naturalSizeKnown) {
+            decodeForDisplayLocked();
+            if (!this->naturalSizeKnown) {
+                // It cannot be decoded. It gets a size still, so that it can be selected and deleted.
+                const bool probed = this->probeInfo.width > 0 && this->probeInfo.height > 0;
+                this->naturalSize = probed ? xoj::util::Size<double>(this->probeInfo.width, this->probeInfo.height) :
+                                             UNDECODABLE_SIZE;
+            }
         }
+        size = this->naturalSize;
     }
-    this->snappedBounds = transformationMatrix * xoj::util::Rectangle<double>({0, 0}, naturalSize);
+    this->snappedBounds = transformationMatrix * xoj::util::Rectangle<double>({0, 0}, size);
     this->boundingBox = this->snappedBounds;
 }
 
