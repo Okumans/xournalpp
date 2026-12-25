@@ -311,8 +311,7 @@ protected:
         gzwrite(f, xml.data(), static_cast<unsigned>(xml.size()));
         gzclose(f);
 
-        control->openFileWithoutSavingTheCurrentDocument(
-                emergency, false, -1, [this](bool loaded) { control->finishEmergencySaveRestore(emergency, loaded); });
+        control->restoreWork({{emergency}, {}, std::nullopt}, [](RestoredWork*) {});
         runMainLoop();
     }
 

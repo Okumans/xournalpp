@@ -11,7 +11,6 @@
 #include <locale>     // for locale
 #include <memory>     // for unique_ptr, allocator
 #include <optional>   // for optional, nullopt
-#include <sstream>    // for stringstream
 #include <stdexcept>  // for runtime_error
 #include <string>     // for string, basic_string
 #include <vector>     // for vector
@@ -117,46 +116,6 @@ auto migrateSettings() -> MigrateResult {
         }
     }
     return {MigrateStatus::NotNeeded, ""};
-}
-
-static void deleteFile(const fs::path& file, GtkWindow* win) {
-    std::error_code error;
-    if (!fs::remove(file, error) && error) {
-        std::stringstream msg;
-        msg << FS(_F("Failed to delete file: {1}") % Util::toDisplayName(file)) << std::endl;
-        msg << error << std::endl << error.message() << std::endl;
-        msg << FS(_F("Please delete the file manually"));
-        XojMsgBox::showErrorToUser(win, msg.str());
-    }
-}
-
-void checkForEmergencySave(Control* control) {
-    auto file = Util::getConfigFile("emergencysave.xopp");
-
-    if (!fs::exists(file)) {
-        return;
-    }
-
-    const std::string msg = _("Xournal++ crashed last time. Would you like to restore the last edited file?");
-    enum { DELETE_FILE = 1, RESTORE_FILE };
-    XojMsgBox::askQuestion(
-            control->getGtkWindow(), _("Recovery file detected"), msg,
-            {{_("Delete file"), DELETE_FILE}, {_("Restore file"), RESTORE_FILE}},
-            [file = std::move(file), ctrl = control, alive = control->getAliveToken()](int response) mutable {
-                if (!alive) {
-                    return;
-                }
-                if (response == DELETE_FILE) {
-                    deleteFile(file, ctrl->getGtkWindow());
-                } else if (response == RESTORE_FILE) {
-                    ctrl->openFileWithoutSavingTheCurrentDocument(file, false, -1, [ctrl, alive, file](bool loaded) {
-                        if (!alive) {
-                            return;
-                        }
-                        ctrl->finishEmergencySaveRestore(file, loaded);
-                    });
-                }
-            });
 }
 
 namespace {
@@ -545,7 +504,7 @@ void on_startup(GApplication* application, XMPtr app_data) {
                 }
                 ctrl->getScheduler()->start();
 
-                checkForEmergencySave(ctrl);
+                ctrl->getWorkRecovery().offerAll();
                 // After the window is up, so that the message is on top of it
                 ctrl->reportUnreadableSettings();
 

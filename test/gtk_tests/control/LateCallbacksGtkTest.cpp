@@ -236,7 +236,7 @@ TEST_F(LateCallbacksGtk, anAutosaveRunningAtShutdownLeavesNoFile) {
     // The last autosave: the control deletes it, which tells when it is past that step
     const fs::path previous = dir / "previous.autosave.xopp";
     std::ofstream(previous) << "old";
-    control->setLastAutosaveFile(previous);
+    control->setLastAutosaveFile({previous, dir / "previous.xopp"}, control->getDocument()->getContentId());
 
     std::promise<void> reached;
     std::promise<void> release;

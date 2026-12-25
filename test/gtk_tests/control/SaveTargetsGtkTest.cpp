@@ -231,10 +231,7 @@ TEST_F(SaveTargetsGtkTest, restoringTheEmergencySaveKeepsTheFolderForTheNextSave
     const fs::path file = Util::getConfigFile("emergencysave.xopp");
     writeNotebook(file, 2);
     const auto loaded = std::make_shared<bool>(false);  // for a late callback
-    control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [this, file, loaded](bool ok) {
-        *loaded = ok;
-        control->finishEmergencySaveRestore(file, ok);
-    });
+    control->restoreWork({{file}, {}, std::nullopt}, [loaded](RestoredWork* failed) { *loaded = !failed; });
     runMainLoop(300);
     ASSERT_TRUE(*loaded);
     EXPECT_EQ(control->getSettings()->getLastSavePath(), dir);
@@ -314,6 +311,7 @@ TEST_F(SaveTargetsGtkTest, theLongestNameCanBeSavedAndAutosaved) {
 
         const auto files = [&] { return std::distance(fs::directory_iterator(dir), fs::directory_iterator()); };
         const auto before = files();
+        control->insertNewPage(0);  // The autosave of a saved document is deleted at once
         auto* autosave = new AutosaveJob(control.get());
         control->getScheduler()->addJob(autosave, JOB_PRIORITY_NONE);
         autosave->unref();

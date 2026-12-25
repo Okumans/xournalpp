@@ -25,10 +25,12 @@
 #include <glib.h>                   // for guint
 #include <gtk/gtk.h>                // for GtkLabel
 
+#include "control/AutosaveRecord.h"                 // for AutosaveRecord
 #include "control/OutputSource.h"                   // for OutputSource
 #include "control/PostponedWhileBusy.h"             // for PostponedWhileBusy
 #include "control/ShapeToolKind.h"                  // for ShapeToolKind
 #include "control/ToolEnums.h"                      // for ToolSize, ToolType
+#include "control/WorkRecovery.h"                   // for WorkRecovery, RestoredWork
 #include "control/jobs/ProgressListener.h"          // for ProgressListener
 #include "control/settings/SettingsListeners.h"     // for SettingsGroup, SettingsSubscription
 #include "control/settings/ViewModes.h"             // for ViewModeId
@@ -116,7 +118,15 @@ public:
     void setStatusTextEditing(bool editing);
 
     [[nodiscard]] xoj::util::AliveToken getAliveToken() const noexcept { return aliveFlag.token(); }
-    void finishEmergencySaveRestore(const fs::path& file, bool loaded);
+    /**
+     * Opens what a crashed or killed program left behind, as an unsaved document. Asks before the open document is
+     * closed; if the user keeps that one, `callback` is not called.
+     * @param callback Gets nullptr, or the work if it could not be loaded: the open document stays then
+     */
+    void restoreWork(RestoredWork work, std::function<void(RestoredWork* failed)> callback);
+    /// The document that is open now was read from `work`: it is unsaved, and `work` stays until it is saved
+    void finishRestore(RestoredWork work);
+    WorkRecovery& getWorkRecovery() const { return *workRecovery; }
     void cancelPrintSession();
     [[nodiscard]] bool hasActivePrintSession() const;
 
@@ -391,8 +401,15 @@ public:
     /// The blocking job failed: closing the document, if asked for meanwhile, would hide that. Unless it is forced.
     void cancelWaitingCloses();
 
-    /// May be called from the autosave job's thread
-    void setLastAutosaveFile(fs::path newAutosaveFile);
+    /// Where to autosave `document`: over its last autosave, else to a new file, as others may have been left behind
+    fs::path chooseAutosaveFile(const fs::path& document);
+    /// An autosave is about to be written. From here on it is found if the program is killed. In the job's thread.
+    void announceAutosave(const AutosaveRecord::Work& work);
+    /// The autosave is written: deletes the last one if it is another file. In the job's thread.
+    void setLastAutosaveFile(const AutosaveRecord::Work& work, uint64_t contentId);
+    /// The UI thread hears of the autosave. `contentId` and `state` are those of the document it was made of.
+    void autosaveFinished(uint64_t contentId, UndoRedoHandler::StateId state);
+    /// From here on, nothing is offered after a crash until the next autosave
     void deleteLastAutosaveFile();
     void setClipboardHandlerSelection(EditSelection* selection);
 
@@ -545,8 +562,10 @@ private:
      * "Closes" the document, preparing the editor for a new document.
      */
     void closeDocument();
-    /// The document restored from the emergency save is on disk elsewhere, or was discarded
-    void removeRestoredEmergencyFile();
+    /// The restored document is on disk elsewhere (at `savedTo`, or in an autosave), or was discarded
+    void removeRestoredWork(const fs::path& savedTo = {});
+    /// Another document is open. The files stay, to be offered again
+    void releaseRestoredWork();
 
     /**
      * Forcibly replaces the opened document.
@@ -559,8 +578,11 @@ private:
      * opened document with the new one. Asks the user in case of doubts (e.g. wrong file version) and aborts if the
      * document was not correctly and entirely parsed. Calls callback afterwards, with boolean parameter true on
      * success. WARNING: Be sure the active document has been saved (or discarded) before calling openXoppFile()
+     *
+     * @param restoredDocument If the file is an emergency save or an autosave: the path of the document it was made of
      */
-    void openXoppFile(fs::path filepath, int scrollToPage, std::function<void(bool)> callback);
+    void openXoppFile(fs::path filepath, int scrollToPage, std::function<void(bool)> callback,
+                      std::optional<fs::path> restoredDocument = std::nullopt);
 
     /**
      * Opens the provided path and parse it as a PDF file. Then forcibly replaces the currently opened document with a
@@ -652,16 +674,22 @@ private:
     guint autosaveTimeout = 0;
     /// An autosave does not stall a running gesture
     PostponedWhileBusy postponedAutosave;
-    fs::path lastAutosaveFilename;
-    std::mutex autosaveFileMutex;  ///< Protects lastAutosaveFilename
+    std::mutex autosaveFileMutex;   ///< Protects the following ones
+    AutosaveRecord autosaveRecord;  ///< Names the last autosave
+    uint64_t autosavedContent = 0;  ///< The document it was made of
+    bool autosaveIsNews = false;    ///< It was written, but autosaveFinished() was not called yet
+    std::string restoredRecordId;   ///< Of the record in restoredWork
 
-    void deleteLastAutosaveFileLocked();
+    void deleteAutosaveFile(const fs::path& file);
+    /// Tells the crash handler which autosave belongs to the open document
+    void updateEmergencyRecord();
     std::optional<UndoRedoHandler::StateId> reportedAutosaveFailure;
 
-    /// The emergency save the current document was restored from, as long as it is not saved: the only copy on disk
-    std::optional<fs::path> restoredEmergencyFile;
+    /// What the current document was restored from, as long as it is not saved: the only copy on disk
+    std::optional<RestoredWork> restoredWork;
     /// The user chose to close the document without saving it
-    bool restoredEmergencyDiscarded = false;
+    bool restoredWorkDiscarded = false;
+    std::unique_ptr<WorkRecovery> workRecovery;
 
     XournalScheduler* scheduler;
 
