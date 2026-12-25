@@ -1,18 +1,22 @@
 """Display-free checks of the scenario library and the entry script (part of `e2e.py --selftest`).
 
 Each of them is a way the suite once reported success although something had gone wrong."""
+import importlib.util
 import subprocess
 import sys
 import tempfile
 import time
+import types
 from collections.abc import Callable
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
 import e2elib
 
 Check = Callable[[bool, str], None]
+ENTRY = Path(__file__).resolve().parents[3] / "scripts" / "e2e" / "e2e.py"
 
 
 class _Session(e2elib.Session):
@@ -60,9 +64,41 @@ def _replaced_app(check: Check, art: Path) -> None:
     check(res.status == "PASS", f"an application the scenario stopped itself is no crash (got {res.status})")
 
 
+def _exit_code(error: ImportError) -> object:
+    """What e2e.py does when loading the runner raises `error`: its exit code, or the error itself."""
+    spec = importlib.util.spec_from_file_location("e2e_entry", ENTRY)
+    assert spec is not None and spec.loader is not None
+    entry = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(entry)
+
+    class Broken(types.ModuleType):
+        def __getattr__(self, name: str) -> object:
+            raise error
+
+    stub = Broken("runner.cli")
+    package = sys.modules["runner"]
+    with mock.patch.dict(sys.modules, {"runner.cli": stub}), mock.patch.object(package, "cli", stub, create=True), \
+            mock.patch.object(sys, "argv", ["e2e.py"]):
+        try:
+            entry.main()
+        except SystemExit as e:
+            return e.code
+        except ImportError as e:
+            return e
+    return None
+
+
+def _import_errors(check: Check) -> None:
+    broken = _exit_code(ImportError("cannot import name 'no_such_helper' from 'e2elib'", name="e2elib"))
+    check(broken != 77, "a broken import in the suite is not reported as skipped")
+    missing = _exit_code(ModuleNotFoundError("No module named 'psutil'", name="psutil"))
+    check(missing == 77, f"a missing dependency is still reported as skipped (got {missing})")
+
+
 def run(check: Check) -> None:
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
         for i, test in enumerate((_crashed_scenario, _replaced_app)):
             (root / str(i)).mkdir()
             test(check, root / str(i))
+    _import_errors(check)
