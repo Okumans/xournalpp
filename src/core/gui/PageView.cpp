@@ -120,13 +120,12 @@ XojPageView::XojPageView(XournalView* xournal, const PageRef& page):
 XojPageView::~XojPageView() {
     this->unregisterFromHandler();
 
-    if (this->xournal) {
-        if (auto* mc = this->xournal->getMediaAnimationController()) {
-            mc->onPageViewRemoved(this);
-        }
-    }
-
+    // First: it waits for a running render job, which would report to the controller once more
     this->xournal->getControl()->getScheduler()->removePage(this);
+
+    if (auto* mc = this->xournal->getMediaAnimationController()) {
+        mc->onPageViewRemoved(this);
+    }
 
     this->overlayViews.clear();
     endText();
