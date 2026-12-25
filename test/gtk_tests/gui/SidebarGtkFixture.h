@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -176,6 +177,13 @@ protected:
     }
 
     Sidebar* sidebar() const { return control->getSidebar(); }
+
+    /// Changes pages or layers as the application does: the workers may be drawing them
+    template <class Change>
+    void edit(Change&& change) {
+        std::lock_guard lock(*control->getDocument());
+        change();
+    }
 
     void setWidth(int width) {
         control->getSettings()->setSidebarWidth(width);
