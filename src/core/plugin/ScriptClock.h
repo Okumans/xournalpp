@@ -23,7 +23,8 @@ extern "C" {
 /**
  * Stops a script which runs for too long. A hook looks at the clock every few instructions and at every call and
  * return. One step between two looks counts at most MAX_STEP: a step which takes longer is spent waiting inside C code
- * (a dialog, a program, a library), which is not the script's own time.
+ * (a dialog, a program, a library), which is not the script's own time. It still counts a little, so that an endless
+ * loop of waits ends too; a script which has to wait many times sets a longer timeLimit in its plugin.ini.
  *
  * Once the time is over, every further step raises an error, so that a script which catches errors ends too. Calls
  * inside a call share the budget of the outermost one.
@@ -54,6 +55,7 @@ public:
         }
     }
     void leave() { --depth; }
+    bool isRunning() const { return depth > 0; }
 
     /// Whether the running call was stopped
     bool isExpired() const { return expired; }

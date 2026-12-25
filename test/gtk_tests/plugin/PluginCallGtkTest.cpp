@@ -292,15 +292,16 @@ TEST_F(PluginCallTest, theAnswerOfADialogEndsAGestureFirst) {
     EXPECT_FALSE(view->gestureHoldsElements());
 }
 
-TEST_F(PluginCallTest, anErrorIsShownOnceNotAtEveryCall) {
-    TestPlugin& p = load("function fail() error('broken') end\n function other() error('else') end");
-    EXPECT_FALSE(p.call("fail"));
+/// Otherwise the second click on a broken command would do nothing at all
+TEST_F(PluginCallTest, anErrorIsShownAgainWhenTheUserTriesAgain) {
+    TestPlugin& p = load("function fail() error('broken') end");
     EXPECT_FALSE(p.call("fail"));
     pump();
     EXPECT_EQ(messageDialogs().size(), 1u);
-    EXPECT_FALSE(p.call("other"));
+    destroyMessageDialogs();
+    EXPECT_FALSE(p.call("fail"));
     pump();
-    EXPECT_EQ(messageDialogs().size(), 2u);
+    EXPECT_EQ(messageDialogs().size(), 1u);
 }
 
 /// app.addImages() asks the file system for the path, which throws a C++ exception for a name which is too long
@@ -355,6 +356,8 @@ TEST_F(NestedPluginCallTest, aCallInsideACallSharesItsTime) {
     whenTheFillChanges([&p] { EXPECT_FALSE(p.call("forever")); });
     EXPECT_FALSE(p.call("outer"));
     EXPECT_EQ(p.output(), Lines{});
+    pump();
+    EXPECT_EQ(messageDialogs().size(), 1u) << "both calls were stopped for the same reason, which is one message";
 }
 
 /// As a modal dialog or a program which the script waits for in C code

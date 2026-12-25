@@ -240,6 +240,8 @@ public:
     bool call(const std::string& fnc, PluginArgument argument = {}, PluginCall kind = PluginCall::COMMAND);
 
 private:
+    /// Before a command or an answer: nothing may hold elements of the document
+    void prepareUserCall();
     /// Keeps the answer until the application is no longer blocked
     void postpone(const std::string& fnc, PluginArgument argument);
     void runPostponedCalls();
@@ -253,7 +255,7 @@ private:
     ScriptClock clock;                                     ///< Before `lua`, which uses it until it is closed
     std::unique_ptr<lua_State, LuaDeleter> lua{};          ///< Lua engine
     std::deque<std::pair<std::string, PluginArgument>> postponed;  ///< Answers which wait for the block to end
-    std::set<std::string> reportedErrors;                          ///< Each is shown once
+    std::set<std::string> reportedErrors;                          ///< Each is shown once per action of the user
     std::vector<MenuEntry> menuEntries;                    ///< All registered menu entries
     xoj::util::GObjectSPtr<GMenu> menuSection;             ///< Menu section containing the menu entries
     std::vector<ToolbarButtonEntry> toolbarButtonEntries;  ///< All registered toolbar button entries

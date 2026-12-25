@@ -458,9 +458,17 @@ bool Plugin::call(const std::string& fnc, PluginArgument argument, PluginCall ki
         return false;
     }
     if (kind != PluginCall::SETUP) {
-        control->endGesturesHoldingElements();
+        prepareUserCall();
     }
     return invoke(fnc, argument);
+}
+
+void Plugin::prepareUserCall() {
+    control->endGesturesHoldingElements();
+    if (!clock.isRunning()) {
+        // The user did something again: if it fails again, they have to see it again
+        reportedErrors.clear();
+    }
 }
 
 void Plugin::postpone(const std::string& fnc, PluginArgument argument) {
@@ -476,7 +484,7 @@ void Plugin::runPostponedCalls() {
     while (!postponed.empty() && !control->isBlocked()) {
         const auto [fnc, argument] = std::move(postponed.front());
         postponed.pop_front();
-        control->endGesturesHoldingElements();
+        prepareUserCall();
         invoke(fnc, argument);
     }
     if (!postponed.empty()) {
