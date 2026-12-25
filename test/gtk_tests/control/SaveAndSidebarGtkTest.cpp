@@ -109,10 +109,10 @@ protected:
     }
 
     void open(const fs::path& file) {
-        bool done = false;
-        control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [&done](bool) { done = true; });
+        const auto done = std::make_shared<bool>(false);  // for a late callback
+        control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [done](bool) { *done = true; });
         runMainLoop(300);
-        ASSERT_TRUE(done);
+        ASSERT_TRUE(*done);
     }
 
     size_t tab() const { return control->getSidebar()->getSelectedTab(); }
@@ -143,16 +143,16 @@ TEST_F(SaveAndSidebarGtkTest, ASaveThatCannotReplaceTheTargetIsAFailure) {
         control->getDocument()->setCreateBackupOnSave(backup);
         control->insertNewPage(0);  // something to save
 
-        std::optional<bool> saved;
-        auto* job = new SaveJob(control.get(), [&saved](bool success) { saved = success; });
+        const auto saved = std::make_shared<std::optional<bool>>();  // for a late callback
+        auto* job = new SaveJob(control.get(), [saved](bool success) { *saved = success; });
         control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
         job->unref();
-        for (int i = 0; i < 100 && !saved; ++i) {
+        for (int i = 0; i < 100 && !*saved; ++i) {
             runMainLoop(50);
         }
 
-        ASSERT_TRUE(saved.has_value());
-        EXPECT_FALSE(*saved) << "backup " << backup;
+        ASSERT_TRUE(saved->has_value());
+        EXPECT_FALSE(**saved) << "backup " << backup;
         EXPECT_TRUE(control->getUndoRedoHandler()->isChanged()) << "backup " << backup;
         EXPECT_TRUE(fs::is_regular_file(target / "keep"));
         EXPECT_FALSE(fs::exists(fs::path(target) += ".tmp"));

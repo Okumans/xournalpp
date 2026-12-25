@@ -255,8 +255,8 @@ TEST_F(SavedStatusGtkTest, closingAsksAgainIfTheDocumentChangedWhileSaving) {
     draw();
     setTarget(target);
     std::ofstream(target) << "an older version";  // else the question offers "Save As"
-    int closed = 0;
-    control->close([&closed](bool ok) { closed = ok ? 1 : -1; }, true);
+    const auto closed = std::make_shared<int>(0);  // the question may be answered after a failed test
+    control->close([closed](bool ok) { *closed = ok ? 1 : -1; }, true);
     answer(SAVE);  // queues the save: the scheduler does not run yet
     control->getScheduler()->start();
     for (int i = 0; i < 1000 && strokesIn(target) == 0; ++i) {
@@ -265,15 +265,15 @@ TEST_F(SavedStatusGtkTest, closingAsksAgainIfTheDocumentChangedWhileSaving) {
     ASSERT_EQ(strokesIn(target), 1U);
     g_usleep(100000);
     draw();
-    ASSERT_TRUE(runMainLoopUntil([&] { return closed != 0 || findMessage(); }));
+    ASSERT_TRUE(runMainLoopUntil([&] { return *closed != 0 || findMessage(); }));
 
-    EXPECT_EQ(closed, 0) << "closed although a stroke is not in the file";
+    EXPECT_EQ(*closed, 0) << "closed although a stroke is not in the file";
     ASSERT_NE(findMessage(), nullptr) << "the user is asked again";
     EXPECT_EQ(control->getDocument()->getPage(0)->getSelectedLayer()->getElements().size(), 2U);
 
     answer(SAVE);
-    ASSERT_TRUE(runMainLoopUntil([&] { return closed != 0; }));
-    EXPECT_EQ(closed, 1);
+    ASSERT_TRUE(runMainLoopUntil([&] { return *closed != 0; }));
+    EXPECT_EQ(*closed, 1);
     EXPECT_EQ(strokesIn(target), 2U);
 }
 

@@ -8,6 +8,7 @@
  */
 
 #include <cmath>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -155,10 +156,10 @@ TEST_F(HeldElementsSaveGtk, anEmergencySaveWhichIsRestoredIsNotARecentDocument) 
     emergencySave();
     setEmergencyDocument(nullptr);
 
-    bool loaded = false;
-    control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [&](bool ok) { loaded = ok; });
+    const auto loaded = std::make_shared<bool>(false);  // for a late callback
+    control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [loaded](bool ok) { *loaded = ok; });
     pump();
-    ASSERT_TRUE(loaded);
+    ASSERT_TRUE(*loaded);
 
     for (const auto& info: RecentManager::getRecentFiles().recentXoppFiles) {
         auto uri = xoj::util::OwnedCString::assumeOwnership(

@@ -106,10 +106,10 @@ protected:
     }
 
     void open(const fs::path& file) {
-        bool done = false;
-        control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [&done](bool) { done = true; });
+        const auto done = std::make_shared<bool>(false);  // for a late callback
+        control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [done](bool) { *done = true; });
         runMainLoop(300);
-        ASSERT_TRUE(done);
+        ASSERT_TRUE(*done);
     }
 
     fs::path documentPath() {
@@ -140,8 +140,8 @@ TEST_F(SaveTargetsGtkTest, aDocumentOpenedDuringASaveKeepsItsOwnPathAndState) {
     const fs::path temp = fs::path(first) += ".tmp";
     ASSERT_EQ(mkfifo(temp.c_str(), 0600), 0);
     control->getScheduler()->start();
-    bool done = false;
-    control->save([&done](bool) { done = true; });
+    const auto done = std::make_shared<bool>(false);  // for a late callback
+    control->save([done](bool) { *done = true; });
     g_usleep(300000);  // The job is in the write now
 
     // Opening waits for the running job, inside the XournalView: the job is let go from another thread
@@ -157,10 +157,10 @@ TEST_F(SaveTargetsGtkTest, aDocumentOpenedDuringASaveKeepsItsOwnPathAndState) {
     });
     open(second);
     release.join();
-    for (int i = 0; i < 200 && !done; ++i) {
+    for (int i = 0; i < 200 && !*done; ++i) {
         runMainLoop(20);
     }
-    ASSERT_TRUE(done);
+    ASSERT_TRUE(*done);
 
     EXPECT_EQ(documentPath(), second) << "the next save would write the new document over the old file";
     EXPECT_FALSE(control->getUndoRedoHandler()->isChanged()) << "the saved state of the old document was applied";
@@ -191,14 +191,14 @@ TEST_F(SaveTargetsGtkTest, aSaveRequestedForAReplacedDocumentWritesNothing) {
     ASSERT_NE(doc->getContentId(), first);
 
     control->getScheduler()->start();
-    std::optional<bool> saved;
-    auto* job = new SaveJob(control.get(), [&saved](bool ok) { saved = ok; }, chosen, first);
+    const auto saved = std::make_shared<std::optional<bool>>();  // for a late callback
+    auto* job = new SaveJob(control.get(), [saved](bool ok) { *saved = ok; }, chosen, first);
     control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
     job->unref();
-    for (int i = 0; i < 100 && !saved; ++i) {
+    for (int i = 0; i < 100 && !*saved; ++i) {
         runMainLoop(20);
     }
-    EXPECT_EQ(saved, std::optional<bool>(false));
+    EXPECT_EQ(*saved, std::optional<bool>(false));
     EXPECT_FALSE(fs::exists(chosen));
     EXPECT_EQ(documentPath(), second);
 }
@@ -213,27 +213,27 @@ TEST_F(SaveTargetsGtkTest, aFailedSaveAsKeepsTheDocumentPath) {
     std::ofstream(blocked / "keep") << "keep";
 
     control->getScheduler()->start();
-    std::optional<bool> saved;
-    auto* job = new SaveJob(control.get(), [&saved](bool ok) { saved = ok; }, blocked);
+    const auto saved = std::make_shared<std::optional<bool>>();  // for a late callback
+    auto* job = new SaveJob(control.get(), [saved](bool ok) { *saved = ok; }, blocked);
     control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
     job->unref();
-    for (int i = 0; i < 100 && !saved; ++i) {
+    for (int i = 0; i < 100 && !*saved; ++i) {
         runMainLoop(20);
     }
-    EXPECT_EQ(saved, std::optional<bool>(false));
+    EXPECT_EQ(*saved, std::optional<bool>(false));
     EXPECT_EQ(documentPath(), own);
 }
 
 TEST_F(SaveTargetsGtkTest, restoringTheEmergencySaveKeepsTheFolderForTheNextSave) {
     const fs::path file = Util::getConfigFile("emergencysave.xopp");
     writeNotebook(file, 2);
-    bool loaded = false;
-    control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [&](bool ok) {
-        loaded = ok;
+    const auto loaded = std::make_shared<bool>(false);  // for a late callback
+    control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [this, file, loaded](bool ok) {
+        *loaded = ok;
         control->finishEmergencySaveRestore(file, ok);
     });
     runMainLoop(300);
-    ASSERT_TRUE(loaded);
+    ASSERT_TRUE(*loaded);
     EXPECT_EQ(control->getSettings()->getLastSavePath(), dir);
     std::error_code ec;
     fs::remove(file, ec);
