@@ -156,6 +156,12 @@ void SidebarPreviewBase::sidebarShownChanged() {
     }
 }
 
+void SidebarPreviewBase::lookChanged() {
+    for (auto& preview: this->previews) {
+        preview->repaint();  // Now, or when the sidebar is shown
+    }
+}
+
 void SidebarPreviewBase::catchUp() {
     if (this->pendingScrollToSelected && !this->scrollIdle) {
         this->scrollRetryUsed = false;

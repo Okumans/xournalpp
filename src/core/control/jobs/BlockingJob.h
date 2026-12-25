@@ -13,6 +13,8 @@
 
 #include <string>  // for string
 
+#include "util/raii/AliveFlag.h"  // for AliveToken
+
 #include "Job.h"  // for Job, JobType
 
 class Control;
@@ -31,4 +33,8 @@ public:
 
 protected:
     Control* control;
+
+private:
+    /// Of the control: the job may end after it
+    xoj::util::AliveToken alive;
 };

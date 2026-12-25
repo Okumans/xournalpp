@@ -39,6 +39,7 @@
 #include "undo/GroupUndoAction.h"                 // for GroupUndoAction
 #include "undo/InsertUndoAction.h"                // for InsertsUndoAction
 #include "undo/LineStyleUndoAction.h"             // for LineStyleUndoAction
+#include "undo/LinkUndoAction.h"                  // for LinkUndoAction
 #include "undo/MoveUndoAction.h"                  // for MoveUndoAction
 #include "undo/RotateUndoAction.h"                // for RotateUndoAction
 #include "undo/ScaleUndoAction.h"                 // for ScaleUndoAction
@@ -381,19 +382,7 @@ bool applyEditToShape(Shape* sh, const xoj::stylebar::StyleEdit& edit, ShapeStyl
 }
 
 bool sameLook(const TextStyleUndoAction::Look& a, const TextStyleUndoAction::Look& b) {
-    if (!(a.font == b.font) || a.color != b.color || a.align != b.align || a.justify != b.justify ||
-        a.runs.size() != b.runs.size()) {
-        return false;
-    }
-    for (size_t i = 0; i < a.runs.size(); ++i) {
-        const auto& x = a.runs[i];
-        const auto& y = b.runs[i];
-        if (x.start != y.start || x.end != y.end || !(x.font == y.font) || x.color != y.color ||
-            x.attributes != y.attributes) {
-            return false;
-        }
-    }
-    return true;
+    return a.font == b.font && a.color == b.color && a.align == b.align && a.justify == b.justify && a.runs == b.runs;
 }
 
 bool applyEditToText(Text* t, const xoj::stylebar::StyleEdit& edit, TextStyleUndoAction& undo) {
@@ -475,6 +464,21 @@ auto EditSelectionContents::setTextFontSize(double size) -> UndoActionPtr {
     xoj::stylebar::StyleEdit edit;
     edit.fontSize = size;
     return applyTextStyleEdit(edit);
+}
+
+auto EditSelectionContents::setLink(const LinkTargetPtr& target) -> UndoActionPtr {
+    auto action = std::make_unique<LinkUndoAction>(this->sourcePage);
+    for (Element* e: this->selected) {
+        if (!sameTarget(e->getLink(), target)) {
+            action->add(e, e->getLink(), target);
+            e->setLink(target);
+        }
+    }
+    if (action->empty()) {
+        return nullptr;
+    }
+    repaintAfterChange();
+    return action;
 }
 
 auto EditSelectionContents::applyStyleEdit(const xoj::stylebar::StyleEdit& edit,

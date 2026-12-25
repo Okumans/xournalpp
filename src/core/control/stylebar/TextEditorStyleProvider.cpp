@@ -3,6 +3,7 @@
 #include <functional>  // for hash
 
 #include "control/Control.h"           // for Control
+#include "control/ToolHandler.h"       // for ToolHandler
 #include "control/tools/TextEditor.h"  // for TextEditor
 #include "model/Text.h"                // for Text
 
@@ -24,6 +25,7 @@ StyleBarState makeEditorState(const EditorContext& editor) {
     s.showFontFamily = true;
     s.showTextStyle = true;
     s.showTextColor = true;
+    s.showTextHighlight = true;
     // The label of a linear shape is always centred
     s.showTextAlign = !editor.isLinearLabel;
     s.showTextJustify = !editor.isLinearLabel;
@@ -38,6 +40,10 @@ StyleBarState makeEditorState(const EditorContext& editor) {
     s.textSuperscript = f.superscript;
     s.textSubscript = f.subscript;
     s.textColor = f.color;
+    s.textHighlight = f.highlight;
+    s.canLink = true;
+    s.link = f.link;
+    s.lastTextHighlight = editor.lastHighlight;
     if (!editor.isLinearLabel) {
         s.textAlignment = f.alignment;
         s.textJustify = f.justify;
@@ -57,6 +63,7 @@ StyleBarState TextEditorStyleProvider::state() const {
     }
     EditorContext ctx;
     ctx.format = te->getFormatState();
+    ctx.lastHighlight = control->getToolHandler()->getTextHighlightColor();
     ctx.isLabel = te->getLabelShape() != nullptr;
     ctx.isLinearLabel = te->isLinearLabel();
     ctx.editorKey = std::hash<const TextEditor*>{}(te);
@@ -109,6 +116,12 @@ void TextEditorStyleProvider::apply(const StyleEdit& edit) {
         Color c = *edit.textColor;
         c.alpha = 0xff;
         te->setColor(c);
+    }
+    if (edit.textHighlight) {
+        if (*edit.textHighlight) {
+            control->getToolHandler()->setTextHighlightColor(**edit.textHighlight);
+        }
+        te->setHighlight(*edit.textHighlight);
     }
     if (!te->isLinearLabel()) {
         if (edit.textAlignment && edit.textJustify) {

@@ -834,7 +834,7 @@ Illegal characters are replaced with "_"</property>
                 <property name="title" translatable="yes">Custom presets</property>
                 <property name="subtitle" translatable="yes">Built-in presets cannot be deleted, but can be duplicated.</property>
                 <child type="suffix">
-                  <object class="GtkBox">
+                  <object class="GtkBox" id="boxThemePresetActions">
                     <property name="spacing">6</property>
                     <property name="valign">center</property>
                     <child>

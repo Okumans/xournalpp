@@ -693,6 +693,23 @@ void Util::safeReplaceExtension(fs::path& p, const char* newExtension) {
     }
 }
 
+auto Util::findResourcePath(const fs::path& searchFile) -> fs::path {
+    constexpr auto* postfix = "share/xournalpp";
+    /// 1. relative install
+    /// 2. windows install
+    /// 3. build dir
+    fs::path start = getExePath();
+    for (int i = 0; i < 3; ++i, start = start.parent_path()) {
+        if (auto target = start / searchFile; fs::exists(target)) {
+            return target.parent_path();
+        }
+        if (auto folder = start / postfix / searchFile; fs::exists(folder)) {
+            return folder.parent_path();
+        }
+    }
+    return {};
+}
+
 auto Util::getDataPath() -> fs::path {
 #if defined(__APPLE__)
     fs::path p = getExePath().parent_path();

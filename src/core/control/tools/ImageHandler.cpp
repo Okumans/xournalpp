@@ -100,13 +100,20 @@ bool ImageHandler::addImageToDocument(std::unique_ptr<Image> img, PageRef page, 
     return true;
 }
 
+/**
+ * How much to shrink the frame so that it does not reach past the right or bottom edge of the page. There is nothing
+ * to fit into on the side where its position is at or beyond the edge: the size stays, rather than becoming zero or
+ * negative.
+ */
 static inline double getScalingToFitInPage(const xoj::util::Rectangle<double>& frame, PageRef page) {
-    if (frame.x + frame.width > page->getWidth() || frame.y + frame.height > page->getHeight()) {
-        double const maxScalingX = (page->getWidth() - frame.x) / frame.width;
-        double const maxScalingY = (page->getHeight() - frame.y) / frame.height;
-        return std::min(maxScalingX, maxScalingY);
+    double scaling = 1.;
+    if (const double room = page->getWidth() - frame.x; room > 0 && frame.width > room) {
+        scaling = room / frame.width;
     }
-    return 1.;
+    if (const double room = page->getHeight() - frame.y; room > 0 && frame.height > room) {
+        scaling = std::min(scaling, room / frame.height);
+    }
+    return scaling;
 }
 
 void ImageHandler::automaticScaling(Image& img, const xoj::util::Point<double>& p, PageRef page) {

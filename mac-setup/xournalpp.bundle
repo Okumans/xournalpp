@@ -131,6 +131,10 @@
   </data>
 
   <data>
+    ${prefix}/share/xournalpp/fonts
+  </data>
+
+  <data>
     ${prefix}/share/poppler
   </data>
 

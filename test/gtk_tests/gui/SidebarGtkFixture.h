@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -54,8 +55,8 @@ inline void runMainLoop(int milliseconds = 150) {
 }
 
 /// Runs the main loop until the condition holds, for a few seconds at most. Returns whether it does.
-inline bool waitFor(const std::function<bool()>& condition) {
-    const gint64 limit = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+inline bool waitFor(const std::function<bool()>& condition, int seconds = 5) {
+    const gint64 limit = g_get_monotonic_time() + seconds * G_USEC_PER_SEC;
     while (!condition() && g_get_monotonic_time() < limit) {
         runMainLoop(20);
     }
@@ -176,6 +177,13 @@ protected:
     }
 
     Sidebar* sidebar() const { return control->getSidebar(); }
+
+    /// Changes pages or layers as the application does: the workers may be drawing them
+    template <class Change>
+    void edit(Change&& change) {
+        std::lock_guard lock(*control->getDocument());
+        change();
+    }
 
     void setWidth(int width) {
         control->getSettings()->setSidebarWidth(width);

@@ -13,9 +13,11 @@
 
 #include <cstddef>  // for size_t
 #include <sstream>
+#include <vector>  // for vector
 
 #include "util/ElementRange.h"  // for PageRangeVector
 
+#include "PdfLinks.h"           // for PdfLink
 #include "XojCairoPdfExport.h"  // for XojPdfExport
 #include "filesystem.h"         // for path
 
@@ -34,6 +36,8 @@ public:
     struct OutputPageInfo {
         bool hasOverlay;
         size_t pdfBackgroundPageNumber;
+        double height = 0;                          ///< of the page of the notebook
+        std::vector<xoj::pdf::PdfLink> links = {};  ///< the page numbers are those of the output
     };
     /// Occurrences of a given background page
     struct Occurrences {

@@ -26,6 +26,7 @@
 #include <qpdf/QPDF.hh>
 #include <qpdf/QPDFWriter.hh>
 
+#include "../pdf/PdfFromObjects.h"
 #include "model/LinkDestination.h"
 #include "model/PageTransform.h"
 #include "pdf/base/PdfDocumentEditor.h"
@@ -40,6 +41,8 @@ using xoj::pdf::PdfBytes;
 using xoj::pdf::PdfDocumentEditor;
 using Point = xoj::util::Point<double>;
 using Fit = PageChange::Fit;
+using xoj::test::pdfFromObjects;
+using xoj::test::pdfStream;
 
 namespace {
 
@@ -48,9 +51,6 @@ namespace {
 /// 80 x 40 with a gradient from green to blue. What the CropBox hides is blue.
 /// Page 2 has the same size, and shows a green square at (10, 10) of 40.
 PdfBytes makePdf(const std::string& rotate = "") {
-    auto stream = [](const std::string& data) {
-        return "<< /Length " + std::to_string(data.size()) + " >>\nstream\n" + data + "\nendstream";
-    };
     const std::vector<std::string> objects = {
             "<< /Type /Catalog /Pages 2 0 R /Outlines 10 0 R /AcroForm << /Fields [12 0 R] >> >>",
             "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 260 380] /CropBox [20 40 220 340] " + rotate +
@@ -59,10 +59,10 @@ PdfBytes makePdf(const std::string& rotate = "") {
             "<< /Type /Page /Parent 2 0 R /Contents 9 0 R /Annots [14 0 R] >>",
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             // The operators go on in the next stream, and the last one leaves more states than were entered
-            stream("0 0 1 rg 0 0 20 380 re f 0 0 260 40 re f 1 0 0 rg 30 290 40 40 re f 0 g BT /F1 20 Tf 100 200"),
-            stream("Td (Hello) Tj ET Q Q /Pattern cs /P1 scn 120 60 80 40 re f"),
+            pdfStream("0 0 1 rg 0 0 20 380 re f 0 0 260 40 re f 1 0 0 rg 30 290 40 40 re f 0 g BT /F1 20 Tf 100 200"),
+            pdfStream("Td (Hello) Tj ET Q Q /Pattern cs /P1 scn 120 60 80 40 re f"),
             "<< /Type /Annot /Subtype /Link /Rect [100 195 160 220] /Border [0 0 0] /Dest [4 0 R /XYZ 50 250 0] >>",
-            stream("0 1 0 rg 30 290 40 40 re f"),
+            pdfStream("0 1 0 rg 30 290 40 40 re f"),
             "<< /Type /Outlines /First 11 0 R /Last 11 0 R /Count 1 >>",
             "<< /Title (Hello) /Parent 10 0 R /Dest [3 0 R /XYZ 100 220 0] >>",
             "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /Rect [100 100 160 120] /DA (/Helv 12 Tf 0 g) >>",
@@ -71,21 +71,7 @@ PdfBytes makePdf(const std::string& rotate = "") {
             "<< /Type /Annot /Subtype /Link /Rect [30 290 70 330] /Border [0 0 0] "
             "/A << /S /GoTo /D [3 0 R /XYZ 100 220 0] >> >>",
     };
-    auto pdf = std::make_shared<std::string>("%PDF-1.7\n");
-    std::vector<size_t> offsets;
-    for (size_t i = 0; i < objects.size(); ++i) {
-        offsets.push_back(pdf->size());
-        *pdf += std::to_string(i + 1) + " 0 obj\n" + objects[i] + "\nendobj\n";
-    }
-    const size_t xref = pdf->size();
-    const std::string size = std::to_string(objects.size() + 1);
-    *pdf += "xref\n0 " + size + "\n0000000000 65535 f \n";
-    for (size_t offset: offsets) {
-        const std::string digits = std::to_string(offset);
-        *pdf += std::string(10 - digits.size(), '0') + digits + " 00000 n \n";
-    }
-    *pdf += "trailer\n<< /Size " + size + " /Root 1 0 R >>\nstartxref\n" + std::to_string(xref) + "\n%%EOF\n";
-    return pdf;
+    return pdfFromObjects(objects);
 }
 
 struct Color {

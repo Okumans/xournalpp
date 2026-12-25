@@ -110,3 +110,43 @@ TEST(MenuIndex, resizeAndRotateIsFoundByWhatPeopleCallIt) {
         EXPECT_GE(fuzzyScore(q, cmds[0].label + " " + cmds[0].searchWords), 100 * words) << query;
     }
 }
+
+TEST(MenuIndex, colorFillOpacityAndLaserPointerAreInTheMenu) {
+    GtkBuilder* builder = gtk_builder_new();
+    const std::string file = (fs::path(PROJECT_SOURCE_DIR) / "ui" / "mainmenubar.xml").string();
+    ASSERT_TRUE(gtk_builder_add_from_file(builder, file.c_str(), nullptr));
+    const auto cmds = collectMenuCommands(G_MENU_MODEL(gtk_builder_get_object(builder, "menubar")));
+    g_object_unref(builder);
+
+    struct Case {
+        const char* detailedAction;
+        std::vector<std::string> queries;
+    };
+    const Case cases[] = {
+            {"win.select-color", {"select color", "colour", "custom color"}},
+            {"win.tool-fill-opacity", {"fill opacity", "transparency", "alpha"}},
+            {"win.select-tool(uint64 22)", {"laser pointer", "presentation"}},
+            {"win.select-tool(uint64 23)", {"laser highlighter", "laser pointer", "presentation"}},
+    };
+    for (const auto& c: cases) {
+        const auto it = std::find_if(cmds.begin(), cmds.end(),
+                                     [&](const auto& cmd) { return cmd.detailedAction == c.detailedAction; });
+        ASSERT_NE(it, cmds.end()) << c.detailedAction;
+        for (const auto& q: c.queries) {
+            const int words = 1 + static_cast<int>(std::count(q.begin(), q.end(), ' '));
+            EXPECT_GE(fuzzyScore(q, it->matchLabel + " " + it->searchWords), 100 * words)
+                    << c.detailedAction << " " << q;
+        }
+    }
+}
+
+TEST(MenuIndex, escapedUserTextKeepsItsUnderscores) {
+    for (const std::string name: {"a_b", "_a", "a__b", "a_", "plain"}) {
+        GMenu* menu = g_menu_new();
+        g_menu_append(menu, xoj::menu::escapeMnemonic(name).c_str(), "win.x");
+        const auto cmds = collectMenuCommands(G_MENU_MODEL(menu));
+        ASSERT_EQ(cmds.size(), 1u);
+        EXPECT_EQ(cmds[0].label, name);
+        g_object_unref(menu);
+    }
+}

@@ -15,6 +15,7 @@
 #include <gtk/gtk.h>
 
 #include "control/Control.h"   // for Control
+#include "control/LinkFollower.h"  // for LinkFollower
 #include "control/PdfCache.h"  // for PdfCache
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"             // for ToolHandler
@@ -105,9 +106,72 @@ XournalView::XournalView(GtkScrolledWindow* parent, Control* control, ScrollHand
     gtk_widget_grab_focus(this->widget.get());
 
     this->cleanupTimeout = g_timeout_add_seconds(5, xoj::util::wrap_v<clearMemoryTimer>, this);
+
+    this->appliedScrollSpace = currentScrollSpace();
+    this->settingsSubscription = control->getSettings()->onChange(
+            SettingsGroup::PageLook | SettingsGroup::ScrollSpace | SettingsGroup::PdfCache | SettingsGroup::Input,
+            [this](SettingsGroup changed) { onSettingsChanged(changed); });
+}
+
+auto XournalView::currentScrollSpace() const -> ScrollSpace {
+    const Settings* settings = control->getSettings();
+    return {settings->getAddVerticalSpace(),
+            settings->getAddHorizontalSpace(),
+            settings->getUnlimitedScrolling(),
+            settings->getAddVerticalSpaceAmountAbove(),
+            settings->getAddHorizontalSpaceAmountLeft(),
+            settings->getAddVerticalSpaceAmountBelow(),
+            settings->getAddHorizontalSpaceAmountRight()};
+}
+
+void XournalView::onSettingsChanged(SettingsGroup changed) {
+    // The canvas may be gone while this object is still there
+    if (!GTK_XOURNAL(this->widget.get())->layout) {
+        return;
+    }
+    if (intersects(changed, SettingsGroup::PdfCache | SettingsGroup::Input)) {
+        onSettingsChanged();
+    }
+    if (intersects(changed, SettingsGroup::Input)) {
+        getHandRecognition()->reload();
+    }
+    if (intersects(changed, SettingsGroup::ScrollSpace)) {
+        updateScrollSpace();
+    }
+    if (intersects(changed, SettingsGroup::PageLook)) {
+        repaintCanvasOverlays();
+    }
+}
+
+void XournalView::updateScrollSpace() {
+    const ScrollSpace before = std::exchange(this->appliedScrollSpace, currentScrollSpace());
+    const ScrollSpace& now = this->appliedScrollSpace;
+    if (before == now) {
+        return;
+    }
+
+    if (!now.unlimited &&
+        (before.vertical != now.vertical || before.horizontal != now.horizontal || before.above != now.above ||
+         before.left != now.left || before.below != now.below || before.right != now.right)) {
+        layoutPages();
+        const int xChange = (now.horizontal ? now.left : 0) - (before.horizontal ? before.left : 0);
+        const int yChange = (now.vertical ? now.above : 0) - (before.vertical ? before.above : 0);
+        getLayout()->scrollRelative(xChange, yChange);
+    }
+
+    if (before.unlimited != now.unlimited) {
+        const auto visible = getLayout()->getVisibleRect();
+        const int x = static_cast<int>(visible.width) - (before.horizontal ? before.left : 0);
+        const int y = static_cast<int>(visible.height) - (before.vertical ? before.above : 0);
+        layoutPages();
+        getLayout()->scrollRelative(before.unlimited ? -x : x, before.unlimited ? -y : y);
+    }
 }
 
 XournalView::~XournalView() {
+    // While the page views are alive: what a gesture or the selection has taken out of the document goes back
+    endGesturesHoldingElements();
+    releaseSelection();
     if (this->mediaAnimationController) {
         this->mediaAnimationController->shutdown();
     }
@@ -122,6 +186,7 @@ XournalView::~XournalView() {
     g_signal_handlers_disconnect_by_data(this->widget.get(), this);
     // Destroy page views (joining any in-flight RenderJob via Scheduler::removePage) before freeing the controller.
     this->viewPages.clear();
+    this->linkEditor.reset();
     this->mediaAnimationController.reset();
     this->preloadTimeout.cancel();
     this->preloadDeadlineUs = 0;
@@ -713,8 +778,35 @@ void XournalView::onSettingsChanged() {
     this->syncMediaAnimations();
 }
 
+void XournalView::editLink(const XojPageView& view, const Rectangle<double>& area, xoj::LinkEditor::Request request) {
+    if (!this->linkEditor) {
+        this->linkEditor = std::make_unique<xoj::LinkEditor>(this->widget.get(), this->control->getDocument(),
+                                                             [this]() { requestFocus(); });
+    }
+    {
+        std::shared_lock lock(*this->control->getDocument());
+        const size_t pageNo = this->control->getDocument()->indexOf(view.getPage());
+        request.currentPage = pageNo == npos ? 0 : pageNo;
+    }
+    request.open = [control = this->control](const LinkTarget& target) {
+        LinkFollower follower(control);
+        target.follow(follower);
+    };
+    const auto pointingTo = view.toWidgetCoordinates(area);
+    // Next to the visible part: the rest may be far outside of the window
+    const double width = gtk_widget_get_width(this->widget.get());
+    const double height = gtk_widget_get_height(this->widget.get());
+    const double left = std::clamp(pointingTo.x, 0.0, width);
+    const double top = std::clamp(pointingTo.y, 0.0, height);
+    const GdkRectangle visible{round_cast<int>(left), round_cast<int>(top),
+                               round_cast<int>(std::clamp(pointingTo.x + pointingTo.width, 0.0, width) - left),
+                               round_cast<int>(std::clamp(pointingTo.y + pointingTo.height, 0.0, height) - top)};
+    this->linkEditor->edit(visible, std::move(request));
+}
+
 void XournalView::repaintCanvasOverlays() {
     for (auto& page: this->viewPages) {
+        page->refreshLinkMarks();
         page->repaintPage();
     }
     repaintSelection(true);
@@ -1042,10 +1134,10 @@ void XournalView::pageDeleted(size_t page) {
     if (page < viewPages.size()) {
         retirePageView(*viewPages[page]);
 
-        // Hold off the scheduler render/bg lanes while viewPages shifts and Layout::recalculate() rebuilds pc.mapper
+        // Hold off the render lane while viewPages shifts and Layout::recalculate() rebuilds pc.mapper
         // so background RenderJobs never read a partially shifted or null slot in viewPages.
         XournalScheduler* scheduler = this->control->getScheduler();
-        scheduler->lock();
+        scheduler->lockRenderLane();
 
         viewPages.erase(begin(viewPages) + static_cast<long>(page));
         if (this->lastSelectedPage == page) {
@@ -1055,7 +1147,7 @@ void XournalView::pageDeleted(size_t page) {
         }
         layoutPages();
 
-        scheduler->unlock();
+        scheduler->unlockRenderLane();
     } else {
         layoutPages();
     }
@@ -1074,7 +1166,7 @@ void XournalView::pageMoved(size_t oldPos, size_t newPos) {
     }
 
     XournalScheduler* scheduler = this->control->getScheduler();
-    scheduler->lock();
+    scheduler->lockRenderLane();
 
     auto moved = std::move(viewPages[oldPos]);
     if (oldPos < newPos) {
@@ -1092,7 +1184,7 @@ void XournalView::pageMoved(size_t oldPos, size_t newPos) {
     }
     layoutPages();
 
-    scheduler->unlock();
+    scheduler->unlockRenderLane();
     this->syncMediaAnimations();
 }
 
@@ -1118,7 +1210,7 @@ void XournalView::pageInserted(size_t page) {
     doc->unlock_shared();
 
     XournalScheduler* scheduler = this->control->getScheduler();
-    scheduler->lock();
+    scheduler->lockRenderLane();
     viewPages.insert(begin(viewPages) + as_signed(page), std::move(pageView));
     if (this->lastSelectedPage != npos && this->lastSelectedPage >= page) {
         ++this->lastSelectedPage;
@@ -1129,7 +1221,7 @@ void XournalView::pageInserted(size_t page) {
     Layout* layout = this->getLayout();
     layout->updateVisibility();
     this->syncMediaAnimations();
-    scheduler->unlock();
+    scheduler->unlockRenderLane();
 }
 
 auto XournalView::getZoom() const -> double { return control->getZoomControl()->getZoom(); }
@@ -1146,6 +1238,15 @@ void XournalView::clearSelection() {
             toolbox->hide();
         }
     }
+    releaseSelection();
+
+    getCursor()->setMouseSelectionType(CURSOR_SELECTION_NONE);
+    control->getToolHandler()->setSelectionEditTools(false, false, false, false);
+    notifyShapeStyleChanged(control);
+    this->syncMediaAnimations();
+}
+
+void XournalView::releaseSelection() {
     EditSelection* sel = GTK_XOURNAL(widget.get())->selection;
     if (sel) {
         const Range oldBounds = sel->getPaintBoundsInView();
@@ -1155,12 +1256,7 @@ void XournalView::clearSelection() {
     GTK_XOURNAL(widget.get())->selection = nullptr;
     delete sel;
 
-    control->setClipboardHandlerSelection(getSelection());
-
-    getCursor()->setMouseSelectionType(CURSOR_SELECTION_NONE);
-    control->getToolHandler()->setSelectionEditTools(false, false, false, false);
-    notifyShapeStyleChanged(control);
-    this->syncMediaAnimations();
+    control->setClipboardHandlerSelection(nullptr);
 }
 
 void XournalView::deleteSelection(EditSelection* sel) {
@@ -1328,7 +1424,7 @@ void XournalView::documentChanged(DocumentChangeType type) {
     }
 
     XournalScheduler* scheduler = this->control->getScheduler();
-    scheduler->lock();
+    scheduler->lockRenderLane();
     scheduler->removeAllJobs();
 
     if (this->mediaAnimationController) {
@@ -1355,7 +1451,7 @@ void XournalView::documentChanged(DocumentChangeType type) {
     scrollTo(0);
     this->syncMediaAnimations();
 
-    scheduler->unlock();
+    scheduler->unlockRenderLane();
 }
 
 auto XournalView::cut() -> bool {

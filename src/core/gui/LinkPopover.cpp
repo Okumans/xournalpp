@@ -1,12 +1,16 @@
 #include "LinkPopover.h"
 
+#include <shared_mutex>  // for shared_lock
+#include <string>        // for string
+
 #include <gdk/gdk.h>  // for GdkRectangle, Gdk...
 
+#include "control/LinkFollower.h"       // for LinkFollower
 #include "gui/PageView.h"               // for PageView
 #include "gui/XournalView.h"            // for XournalView
 #include "gui/scroll/ScrollHandling.h"  // for getPosition
+#include "model/Document.h"             // for Document
 #include "util/StringUtils.h"           // for markup_escape
-#include "util/XojMsgBox.h"             // for XojMsgBox
 #include "util/i18n.h"                  // for _, FS
 #include "util/safe_casts.h"            // for round_cast
 
@@ -22,12 +26,16 @@ LinkPopover::LinkPopover(XournalView* view, bool markup):
     gtk_widget_set_hexpand(GTK_WIDGET(this->label), true);
     gtk_widget_set_vexpand(GTK_WIDGET(this->label), true);
     gtk_popover_set_child(this->popover.get(), vbox);
-    g_signal_connect(this->label, "activate-link", G_CALLBACK(+[](GtkLabel* lbl, gchar* uri, gpointer) {
-                         GtkRoot* root = gtk_widget_get_root(GTK_WIDGET(lbl));
-                         XojMsgBox::openURL(GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : nullptr, uri);
-                         return true;  // default handler does not work on Windows
+    // The text of the label only describes the target, and the default handler does not work on Windows
+    g_signal_connect(this->label, "activate-link", G_CALLBACK(+[](GtkLabel*, gchar*, gpointer data) -> gboolean {
+                         auto* self = static_cast<LinkPopover*>(data);
+                         if (const auto target = self->link ? self->link->getLink() : nullptr) {
+                             LinkFollower follower(self->view->getControl());
+                             target->follow(follower);
+                         }
+                         return true;
                      }),
-                     nullptr);
+                     this);
 }
 
 LinkPopover::~LinkPopover() {
@@ -60,14 +68,19 @@ void LinkPopover::updateLabel() {
     if (!this->link) {
         return;
     }
+    std::string destination;
+    if (const auto& target = this->link->getLink()) {
+        std::shared_lock lock(*this->view->getDocument());
+        destination = target->describe(*this->view->getDocument());
+    }
     if (this->markup) {
-        std::string url = StringUtils::markup_escape(this->link->getUrl());
+        std::string url = StringUtils::markup_escape(destination);
         std::string explanation = StringUtils::markup_escape(FS(_F("Double click to edit. CTRL + click to open.")));
         std::string str = "<a href=\"" + url + "\"> " + url + "</a> \n" + "<span size=\"smaller\"><i> " + explanation +
                           " </i></span>";
         gtk_label_set_markup(this->label, str.c_str());
     } else {
-        gtk_label_set_text(this->label, this->link->getUrl().c_str());
+        gtk_label_set_text(this->label, destination.c_str());
     }
 }
 

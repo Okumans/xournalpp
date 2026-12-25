@@ -104,6 +104,8 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
     GtkBox* container = GTK_BOX(builder.get("boxInputDeviceTest"));
     deviceTestingArea = std::make_unique<DeviceTestingArea>(gladeSearchPath, container, this->settings);
 
+    initNarrowLayout();
+
     g_signal_connect(GTK_RANGE(builder.get("zoomCallibSlider")), "value-changed",
                      G_CALLBACK(+[](GtkRange* range, gpointer self) {
                          static_cast<SettingsDialog*>(self)->setDpi(round_cast<int>(gtk_range_get_value(range)));
@@ -267,7 +269,7 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
                      this);
     // The window can also go away without any close-request (e.g. destroyed with its parent when the application
     // quits, or hidden programmatically). Save the pending changes then (the window is still intact when it gets
-    // unmapped). Do not run the callback: it refreshes the main window, which may be going away as well.
+    // unmapped). Do not run the callback: its owner may be going away as well.
     // The "changed" flag guards against applying twice.
     g_signal_connect(window.get(), "unmap", G_CALLBACK(+[](GtkWidget*, gpointer d) {
                          auto* self = static_cast<SettingsDialog*>(d);
@@ -289,6 +291,23 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
                                  self);
                      }),
                      this);
+}
+
+void SettingsDialog::initNarrowLayout() {
+    // The window may be 360px wide: below this width, what is side by side gets stacked
+    auto* narrow = adw_breakpoint_new(adw_breakpoint_condition_parse("max-width: 500px"));
+    auto stack = [narrow](GtkWidget* box) {
+        GValue vertical = G_VALUE_INIT;
+        g_value_init(&vertical, GTK_TYPE_ORIENTATION);
+        g_value_set_enum(&vertical, GTK_ORIENTATION_VERTICAL);
+        adw_breakpoint_add_setter(narrow, G_OBJECT(box), "orientation", &vertical);
+        g_value_unset(&vertical);
+    };
+    stack(builder.get("boxThemePresetActions"));
+    for (auto const& row: deviceTestingArea->getStackableRows()) {
+        stack(row.get());
+    }
+    adw_window_add_breakpoint(ADW_WINDOW(window.get()), narrow);
 }
 
 SettingsDialog::~SettingsDialog() {
@@ -352,7 +371,7 @@ void SettingsDialog::applyOnClose(bool runCallback) {
     }
     changed = false;
     save();
-    if (runCallback) {
+    if (runCallback && callback) {
         callback();
     }
 }
@@ -671,11 +690,15 @@ void SettingsDialog::load() {
 
     if (auto dpi = settings->getDisplayDpi(); dpi == -1) {
         loadCheckbox("zoomCallibAutomaticCb", true);
-        g_signal_connect(zoomCallibSlider, "realize", G_CALLBACK(+[](GtkWidget* slider, gpointer) {
+        g_signal_connect(zoomCallibSlider, "realize", G_CALLBACK(+[](GtkWidget* slider, gpointer d) {
+                             // Showing the display's resolution is not an edit: it is not what gets saved
+                             auto* self = static_cast<SettingsDialog*>(d);
+                             const bool changed = self->changed;
                              auto dpi = xoj::util::gtk::getWidgetDPI(slider);
                              gtk_range_set_value(GTK_RANGE(slider), dpi.value_or(Util::DPI_NORMALIZATION_FACTOR));
+                             self->changed = changed;
                          }),
-                         nullptr);
+                         this);
         this->setDpi(72);
     } else {
         loadCheckbox("zoomCallibAutomaticCb", false);
@@ -844,7 +867,7 @@ void SettingsDialog::load() {
         {
             auto* ddInput = ADW_COMBO_ROW(builder.get("cbAudioInputDevice"));
             xoj::util::GObjectSPtr<GtkStringList> inputModel(gtk_string_list_new(nullptr), xoj::util::adopt);
-            gtk_string_list_append(inputModel.get(), "System default");
+            gtk_string_list_append(inputModel.get(), _("System default"));
             guint selectedInput = 0;
             for (size_t i = 0; i < this->audioInputDevices.size(); i++) {
                 gtk_string_list_append(inputModel.get(), this->audioInputDevices[i].getDeviceName().c_str());
@@ -860,7 +883,7 @@ void SettingsDialog::load() {
         {
             auto* ddOutput = ADW_COMBO_ROW(builder.get("cbAudioOutputDevice"));
             xoj::util::GObjectSPtr<GtkStringList> outputModel(gtk_string_list_new(nullptr), xoj::util::adopt);
-            gtk_string_list_append(outputModel.get(), "System default");
+            gtk_string_list_append(outputModel.get(), _("System default"));
             guint selectedOutput = 0;
             for (size_t i = 0; i < this->audioOutputDevices.size(); i++) {
                 gtk_string_list_append(outputModel.get(), this->audioOutputDevices[i].getDeviceName().c_str());
@@ -1237,12 +1260,10 @@ void SettingsDialog::save() {
 
     this->latexPanel.save(settings->latexSettings);
 
+    // The elements of the settings tree do not tell that they were written to
+    settings->customSettingsChanged(SettingsGroup::Input);
+
     settings->transactionEnd();
-
-    this->control->getWindow()->setGtkTouchscreenScrollingForDeviceMapping();
-
-    this->control->getToolHandler()->loadButtonSettings();
-    this->control->getWindow()->getXournal()->onSettingsChanged();
 }
 
 #ifdef ENABLE_AUDIO

@@ -14,6 +14,8 @@
 class LayerController;
 
 class LayerCtrlListener {
+    friend class LayerController;
+
 public:
     LayerCtrlListener();
     virtual ~LayerCtrlListener();

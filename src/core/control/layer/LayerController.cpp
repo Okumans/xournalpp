@@ -1,10 +1,10 @@
 #include "LayerController.h"
 
-#include <memory>   // for __shared_ptr_access, make...
-#include <mutex>    // for unique_lock
+#include <memory>        // for __shared_ptr_access, make...
+#include <mutex>         // for unique_lock
 #include <shared_mutex>  // for shared_lock
-#include <utility>  // for move
-#include <vector>   // for vector
+#include <utility>       // for move
+#include <vector>        // for vector
 
 #include "control/Control.h"                 // for Control
 #include "control/actions/ActionDatabase.h"  // for ActionDatabase
@@ -15,6 +15,7 @@
 #include "model/ShapeIds.h"                  // for remapIds
 #include "model/XojPage.h"                   // for XojPage
 #include "undo/InsertLayerUndoAction.h"      // for InsertLayerUndoAction
+#include "undo/LayerRenameUndoAction.h"      // for LayerRenameUndoAction
 #include "undo/MergeLayerDownUndoAction.h"   // for MergeLayerDownUndoAction
 #include "undo/MoveLayerUndoAction.h"        // for MoveLayerUndoAction
 #include "undo/RemoveLayerUndoAction.h"      // for RemoveLayerUndoAction
@@ -114,6 +115,12 @@ void LayerController::moveElementsFromLayerToFreeLayer(PageRef page, Layer* laye
     control->getWindow()->getXournal()->layerChanged(id);  // Rerender the page
 }
 
+
+LayerController::~LayerController() {
+    for (LayerCtrlListener* l: this->listener) {
+        l->handler = nullptr;
+    }
+}
 
 void LayerController::addListener(LayerCtrlListener* listener) { this->listener.push_back(listener); }
 
@@ -508,8 +515,29 @@ auto LayerController::getLayerNameById(Layer::Index id) const -> std::string {
     return getLayerNameOnPage(getCurrentPage(), id);
 }
 
-void LayerController::setCurrentLayerName(const std::string& newName) {
-    setLayerNameById(getCurrentLayerId(), newName);
+void LayerController::renameLayer(Layer::Index id, const std::string& newName) {
+    PageRef page = getCurrentPage();
+    if (!page || id > page->getLayerCount() || newName == getLayerNameById(id)) {
+        return;
+    }
+
+    std::unique_ptr<LayerRenameUndoAction> action;
+    if (id == 0) {
+        std::optional<std::string> oldName;
+        if (page->backgroundHasName()) {
+            oldName = page->getBackgroundName();
+        }
+        action = std::make_unique<LayerRenameUndoAction>(this, page, newName, std::move(oldName));
+    } else {
+        Layer* layer = page->getLayers()[id - 1];
+        std::optional<std::string> oldName;
+        if (layer->hasName()) {
+            oldName = layer->getName();
+        }
+        action = std::make_unique<LayerRenameUndoAction>(this, layer, newName, std::move(oldName));
+    }
+    setLayerNameById(id, newName);
+    control->getUndoRedoHandler()->addUndoAction(std::move(action));
 }
 
 void LayerController::setLayerNameById(Layer::Index id, const std::string& newName) {

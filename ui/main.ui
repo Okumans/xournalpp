@@ -357,6 +357,7 @@
                                 <child>
                                   <object class="GtkButton" id="buttonCloseSearch">
                                     <property name="name">buttonCloseSearch</property>
+                                    <property name="tooltip-text" translatable="yes">Close search bar</property>
                                     <property name="has-frame">False</property>
                                     <child>
                                       <object class="GtkImage" id="image2">
@@ -534,9 +535,16 @@
                   </object>
                 </child>
                 <child>
+                  <object class="GtkButton" id="pdfTbLink">
+                    <property name="focus-on-click">False</property>
+                    <property name="tooltip-text" translatable="yes">Link selected text</property>
+                    <property name="icon-name">xopp-tool-link</property>
+                  </object>
+                </child>
+                <child>
                   <object class="GtkButton" id="pdfTbTextColor">
                     <property name="focus-on-click">False</property>
-                    <property name="tooltip-text" translatable="yes">Choose underline and strikethrough color</property>
+                    <property name="tooltip-text" translatable="yes">Choose underline, strikethrough and link color</property>
                   </object>
                 </child>
               </object>

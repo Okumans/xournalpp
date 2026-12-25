@@ -6,11 +6,12 @@
 
 #include "control/Control.h"
 #include "control/RecentManager.h"
+#include "gui/menus/MenuIndex.h"
 #include "gui/menus/StaticAssertActionNamespace.h"
 #include "util/Assert.h"
 #include "util/PathUtil.h"           // for fromUri, toUri, hasPdfFileExt
 #include "util/PlaceholderString.h"  // for PlaceholderString
-#include "util/StringUtils.h"        // for replace_pair, StringUtils
+#include "util/StringUtils.h"        // for StringUtils
 #include "util/TinyVector.h"         // for TinyVector
 #include "util/i18n.h"               // for FS, FORMAT_STR, C_F
 
@@ -45,9 +46,7 @@ auto getRecentDisplayLabel(const GtkRecentInfo* info) -> std::string {
         label = gtk_recent_info_get_display_name(const_cast<GtkRecentInfo*>(info));
     }
 
-    // escape underscore
-    StringUtils::replaceAllChars(label, {replace_pair('_', "__")});
-    return label;
+    return xoj::menu::escapeMnemonic(std::move(label));
 }
 
 auto createRecentMenuItem(const GtkRecentInfo* info, size_t i) {

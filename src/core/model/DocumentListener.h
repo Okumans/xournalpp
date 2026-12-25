@@ -32,6 +32,8 @@ constexpr size_t pageNumberAfterMove(size_t page, size_t oldPos, size_t newPos) 
 }
 
 class DocumentListener {
+    friend class DocumentHandler;
+
 public:
     DocumentListener();
     virtual ~DocumentListener();

@@ -111,6 +111,8 @@ std::map<std::string, Command> commands(double size) {
             {"Strikethrough", {selectAll, hasAttribute(Text::STRIKETHROUGH)}},
             {"Superscript", {selectAll, hasAttribute(Text::SUPERSCRIPT)}},
             {"Subscript", {selectAll, hasAttribute(Text::SUBSCRIPT)}},
+            {"Highlight", {selectAll, [](TextEditor& te) { EXPECT_TRUE(te.isCurrentHighlighted()); }}},
+            {"Add or change a link", {selectAll, [](TextEditor& te) { EXPECT_TRUE(te.getWordsToLink()); }}},
             {"Larger font", {selectAll, [size](TextEditor& te) { EXPECT_GT(te.getCurrentFont().getSize(), size); }}},
             {"Smaller font", {selectAll, [size](TextEditor& te) { EXPECT_LT(te.getCurrentFont().getSize(), size); }}},
             {"Select all", {atStart, [](TextEditor& te) { EXPECT_EQ(selection(te), "one two three"); }}},

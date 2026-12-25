@@ -307,7 +307,7 @@ TEST(PhaseD2LayoutShadowViewTest, ElementViewZeroAllocDispatchRendersAllElementT
         link.setTransformation(xoj::util::Matrix::TRANSLATION(6.0, 6.0));
         link.setColor(Colors::black);
         link.setText("Xournal++");
-        link.setUrl("https://xournalpp.github.io");
+        link.setLink(std::make_shared<UrlTarget>("https://xournalpp.github.io"));
 
         xoj::view::ElementView::drawElement(&link, ctx);
         EXPECT_GT(countNonZeroPixels(surf.get()), 0U);

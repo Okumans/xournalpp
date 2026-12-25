@@ -188,7 +188,7 @@
                         <child>
                           <object class="AdwSpinRow" id="sbQualityValue">
                             <property name="title" translatable="1">Resolution</property>
-                            <property name="subtitle">dpi</property>
+                            <property name="subtitle" translatable="1">dpi</property>
                             <property name="adjustment">adjustmentDpi</property>
                             <property name="numeric">1</property>
                           </object>

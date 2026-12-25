@@ -187,3 +187,58 @@ if os.environ.get("PREFS_EXPLORE"):
                 if frame_diff(prev, t.settle(timeout=2, quiet=0.3)) < 200:
                     break
         t.check(True, "explored")
+
+
+def switch_in_preferences(t: T, title: str) -> Frame:
+    """Flip the switch found by searching for `title`, close the window, and return what is on screen then."""
+    before, shown, _ = open_prefs(t)
+    t.check(shown, "Preferences opens")
+    t.combo("ctrl+f")
+    time.sleep(0.5)
+    t.type(title)
+    t.settle(timeout=3, quiet=0.4)
+    t.key("Return")  # into the results
+    time.sleep(0.4)
+    t.key("Return")  # to the row
+    time.sleep(1.0)
+    t.settle(timeout=3)
+    t.key("Return")  # flip it
+    t.settle(timeout=2)
+    close_prefs(t, before)
+    time.sleep(1.5)  # the miniatures are rendered in the background
+    return t.settle().copy()
+
+
+def check_shown_without_restart(t: T, title: str, key: str) -> None:
+    """A changed look is on screen at once: it is the same as after a restart, which draws everything anew."""
+    t.start(strokes=[{"pts": [(100, 100), (600, 300)], "width": 12}], settings={"showSidebar": "true"})
+    time.sleep(1.5)
+    start = t.settle().copy()
+    live = switch_in_preferences(t, title)
+    t.snap("live")
+    t.check(frame_diff(start, live) > 300, "the change is visible")
+    t.check(prop(t, key) is not None, "the change is saved", f"{key}={prop(t, key)}")
+    t.kill_app()
+    t.launch(t.doc_path, keep_settings=True)
+    t.park_pointer()
+    time.sleep(1.5)
+    fresh = t.settle().copy()
+    t.snap("after-restart")
+    for name, box in (("sidebar", (0, 56, 190, 690)), ("canvas", (200, 100, 1270, 660))):
+        stale = frame_diff(region(live, *box), region(fresh, *box))
+        t.check(stale < 300, f"the {name} shows the new value without a restart", f"{stale} px differ")
+
+
+@scenario("dialogs.prefs_page_shadow_shows_at_once", "dialogs")
+def prefs_shadow(t: T) -> None:
+    check_shown_without_restart(t, "shadow", "showPageShadow")
+
+
+@scenario("dialogs.prefs_recolor_canvas_shows_at_once", "dialogs")
+def prefs_recolor_canvas(t: T) -> None:
+    check_shown_without_restart(t, "recolor the drawing", "recolor.enabled")
+
+
+@scenario("dialogs.prefs_recolor_sidebar_shows_at_once", "dialogs")
+def prefs_recolor_sidebar(t: T) -> None:
+    check_shown_without_restart(t, "recolor sidebar", "recolor.sidebar")

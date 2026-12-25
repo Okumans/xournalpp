@@ -450,6 +450,10 @@ void ToolHandler::setTextJustify(bool j) { this->getTool(TOOL_TEXT).setTextJusti
 
 auto ToolHandler::getTextJustify() const -> bool { return this->getTool(TOOL_TEXT).getTextJustify(); }
 
+auto ToolHandler::getTextHighlightColor() const -> Color { return getTool(TOOL_TEXT).textHighlightColor; }
+
+void ToolHandler::setTextHighlightColor(Color color) { getTool(TOOL_TEXT).textHighlightColor = color; }
+
 auto ToolHandler::getTextDefaultBold() const -> bool { return getTool(TOOL_TEXT).textDefaultBold; }
 
 void ToolHandler::setTextDefaultBold(bool bold) { getTool(TOOL_TEXT).textDefaultBold = bold; }
@@ -662,6 +666,10 @@ void ToolHandler::saveState() const {
             st.setBool("justify", tool->getTextJustify());
         }
 
+        if (tool->type == TOOL_TEXT) {
+            st.setIntHex("textHighlightColor", int(uint32_t(tool->textHighlightColor)));
+        }
+
         if (tool->type == TOOL_SHAPE) {
             st.setString("shapeKind", std::string(getShapeToolKindSpec(tool->shapeKind).name));
             st.setString("shapeCorners", std::string(toString(tool->shapeCorners)));
@@ -674,7 +682,7 @@ void ToolHandler::saveState() const {
         }
     }
 
-    settings->customSettingsChanged();
+    settings->customSettingsChanged(SettingsGroup::None);
 }
 
 void ToolHandler::loadState() {
@@ -683,7 +691,9 @@ void ToolHandler::loadState() {
     std::string selectedTool;
     if (s.getString("current", selectedTool)) {
         // Shape kind of the first pen/highlighter found in a former shape drawing mode (settings before TOOL_SHAPE)
-        std::optional<ShapeToolKind> migratedShapeKind;
+        // Not a std::optional: GCC reports its value as maybe uninitialized here
+        ShapeToolKind migratedShapeKind{};
+        bool migrateShapeKind = false;
 
         for (auto&& tool: tools) {
             SElement& st = s.child(tool->getName());
@@ -707,8 +717,9 @@ void ToolHandler::loadState() {
                     g_message("Settings: the %s drawing type \"%s\" moved to the Shape tool", tool->getName().c_str(),
                               drawingType.c_str());
                     type = DRAWING_TYPE_DEFAULT;
-                    if (!migratedShapeKind) {
-                        migratedShapeKind = kind;
+                    if (!migrateShapeKind) {
+                        migratedShapeKind = *kind;
+                        migrateShapeKind = true;
                     }
                 }
                 tool->setDrawingType(type);
@@ -771,12 +782,19 @@ void ToolHandler::loadState() {
                 tool->setTextJustify(justify);
             }
 
+            if (int iHighlight{}; tool->type == TOOL_TEXT && st.getInt("textHighlightColor", iHighlight)) {
+                // An invisible highlight would make the button do nothing
+                if (const Color highlight(as_unsigned(iHighlight)); highlight.alpha != 0) {
+                    tool->textHighlightColor = highlight;
+                }
+            }
+
             if (tool->type == TOOL_SHAPE) {
                 std::string str;
                 if (st.getString("shapeKind", str)) {
                     if (auto kind = shapeToolKindFromString(str)) {
                         tool->shapeKind = *kind;
-                        migratedShapeKind.reset();  // saved by a version with the Shape tool: keep it
+                        migrateShapeKind = false;  // saved by a version with the Shape tool: keep it
                     }
                 }
                 if (st.getString("shapeCorners", str)) {
@@ -799,8 +817,8 @@ void ToolHandler::loadState() {
             }
         }
 
-        if (migratedShapeKind) {
-            getTool(TOOL_SHAPE).shapeKind = *migratedShapeKind;
+        if (migrateShapeKind) {
+            getTool(TOOL_SHAPE).shapeKind = migratedShapeKind;
         }
     }
 }

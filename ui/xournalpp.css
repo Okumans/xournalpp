@@ -928,11 +928,6 @@ row.layer-row:hover .layer-drag-handle {
   padding: 10px 18px 8px 18px;
 }
 
-.pdf-picker-controls .error-label {
-  color: @error_color;
-  opacity: 1.0;
-}
-
 .export-picker-header {
   padding: 10px 14px;
 }

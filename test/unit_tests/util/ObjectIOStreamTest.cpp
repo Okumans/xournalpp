@@ -367,7 +367,7 @@ void assertStrokeEquality(const Stroke& stroke1, const Stroke& stroke2) {
 }
 
 void assertLinkEquality(const Link& link1, const Link& link2) {
-    EXPECT_EQ(link1.getUrl(), link2.getUrl());
+    EXPECT_TRUE(sameTarget(link1.getLink(), link2.getLink()));
     EXPECT_EQ(link1.getText(), link2.getText());
     EXPECT_EQ(link1.getAlignment(), link2.getAlignment());
 }
@@ -433,14 +433,14 @@ TEST(UtilObjectIOStream, testReadLink) {
     // links[0]: default link
 
     links[1].setText("Search engine");
-    links[1].setUrl("https://startpage.com");
+    links[1].setLink(std::make_shared<UrlTarget>("https://startpage.com"));
 
     links[2].setText("Multiline\nLink");
-    links[2].setUrl("mailto:john.doe@provider.com");
+    links[2].setLink(std::make_shared<UrlTarget>("mailto:john.doe@provider.com"));
     links[2].setAlignment(TextAlignment::CENTER);
 
     links[3].setText("Chinese characters\n测试");
-    links[3].setUrl("https://http://見.香港/");
+    links[3].setLink(std::make_shared<UrlTarget>("https://http://見.香港/"));
     links[3].setAlignment(TextAlignment::RIGHT);
 
     size_t i = 0;

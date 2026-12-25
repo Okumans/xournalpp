@@ -440,24 +440,51 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
     createToolbar();
 
     setToolbarVisible(control->getSettings()->isToolbarVisible());
+
+    this->settingsSubscription =
+            control->getSettings()->onChange(SettingsGroup::ScrollWindow | SettingsGroup::Theme | SettingsGroup::Dpi |
+                                                     SettingsGroup::Toolbar | SettingsGroup::Input,
+                                             [this](SettingsGroup changed) { onSettingsChanged(changed); });
+}
+
+void MainWindow::onSettingsChanged(SettingsGroup changed) {
+    // A dialog applies its settings also when it goes away together with this window
+    if (!this->window || gtk_widget_in_destruction(this->window)) {
+        return;
+    }
+    if (intersects(changed, SettingsGroup::ScrollWindow)) {
+        updateScrollbarSidebarPosition();
+    }
+    if (intersects(changed, SettingsGroup::Theme)) {
+        updateColorscheme();
+    }
+    if (intersects(changed, SettingsGroup::Dpi)) {
+        setDPI();
+    }
+    if (intersects(changed, SettingsGroup::Input)) {
+        setGtkTouchscreenScrollingForDeviceMapping();
+    }
+    if (intersects(changed, SettingsGroup::Toolbar)) {
+        control->loadPaletteFromSettings();
+        this->toolbar->updateColorToolItems(control->getPalette());
+        const RecolorParameters& recolor = control->getSettings()->getRecolorParameters();
+        this->toolbar->updateColorToolItemsRecoloring(recolor.recolorizeMainView ? std::make_optional(recolor.recolor) :
+                                                                                   std::nullopt);
+        reloadToolbars();
+    }
 }
 
 auto MainWindow::getStyleBar() const -> xoj::stylebar::StyleBar* { return styleBar.get(); }
 
 GMenuModel* MainWindow::getMenuModel() const { return menubar->getModel(); }
 
-void MainWindow::execInUiThreadSafe(std::function<void()> callback) {
-    Util::execInUiThread([alive = aliveFlag.token(), callback = std::move(callback)]() {
-        if (alive) {
-            callback();
-        }
-    });
-}
+void MainWindow::execInUiThreadSafe(std::function<void()> callback) { aliveFlag.post(std::move(callback)); }
 
 MainWindow::~MainWindow() {
     // Expire pending UI-thread callbacks and detach handlers that carry `this`: the GtkWindow itself is only
     // destroyed later, in ~GladeGui, and its signals must not reach this object any more.
     aliveFlag.invalidate();
+    settingsSubscription.reset();
     for (auto& cancellable: activeDropCancellables) {
         if (cancellable) {
             g_cancellable_cancel(cancellable.get());

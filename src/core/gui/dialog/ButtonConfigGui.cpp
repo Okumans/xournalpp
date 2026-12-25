@@ -385,7 +385,7 @@ void ButtonConfigGui::saveSettings() {
         cfg->disableDrawing = adw_switch_row_get_active(ADW_SWITCH_ROW(cbDisableDrawing));
     }
 
-    settings->customSettingsChanged();
+    settings->customSettingsChanged(SettingsGroup::Input);
 }
 
 void ButtonConfigGui::cbSelectCallback(GObject*, GParamSpec*, ButtonConfigGui* gui) { gui->enableDisableTools(); }

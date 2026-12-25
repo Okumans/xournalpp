@@ -21,6 +21,7 @@
 #include "control/zoom/ZoomListener.h"  // for ZoomListener
 #include "model/OverlayBase.h"          // for OverlayBase
 #include "model/PageRef.h"              // for PageRef
+#include "util/raii/AliveFlag.h"        // for AliveFlag
 
 class Control;
 class XournalView;
@@ -77,6 +78,7 @@ public:
 private:
     XournalView* view;
     Control* control;
+    xoj::util::AliveFlag aliveFlag;  ///< For the link dialog: its page view may go away while it is open
 
     auto isHighlighted(const Link* link) const -> bool;
     auto isSelected(const Link* link) const -> bool;

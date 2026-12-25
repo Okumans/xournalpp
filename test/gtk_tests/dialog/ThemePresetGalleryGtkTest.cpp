@@ -224,8 +224,10 @@ protected:
                 prompt, [](GtkWidget* w) { return std::string_view(gtk_widget_get_name(w)) == "themePresetName"; });
         ASSERT_NE(entry, nullptr);
         gtk_editable_set_text(GTK_EDITABLE(entry), name);
+        g_object_ref(prompt);  // The answer may close it already
         adw_message_dialog_response(ADW_MESSAGE_DIALOG(prompt), "save");
         gtk_window_destroy(GTK_WINDOW(prompt));
+        g_object_unref(prompt);
         drainMainContext();
     }
 
