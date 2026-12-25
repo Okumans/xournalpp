@@ -78,6 +78,11 @@ public:
     Text();
     ~Text() override;
 
+private:
+    /// For cloneText()
+    Text(const Text& other);
+
+public:
     static constexpr double NO_WRAP = -1;
 
 public:

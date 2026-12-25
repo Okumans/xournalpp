@@ -103,10 +103,8 @@ void Stroke::applyStyleFrom(const Stroke* other) {
 }
 
 auto Stroke::cloneStroke() const -> std::unique_ptr<Stroke> {
-    auto s = std::make_unique<Stroke>();
-    s->applyStyleFrom(this);
-    s->points = this->points;  // shared until one of the two changes them
-    s->copyCachedSize(*this);
+    auto s = std::make_unique<Stroke>(*this);  // The points are shared until one of the two changes them
+    s->erasable = nullptr;                     // An eraser is at work on the original only
     return s;
 }
 

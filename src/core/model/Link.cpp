@@ -67,15 +67,7 @@ void Link::readSerialized(ObjectInputStream& in) {
     in.endObject();
 }
 
-ElementPtr Link::clone() const {
-    auto link = std::make_unique<Link>();
-    static_cast<RectangularElement&>(*link) = *this;
-
-    link->font = this->font;
-    link->text = this->text;
-    link->alignment = this->alignment;
-    return link;
-};
+ElementPtr Link::clone() const { return std::make_unique<Link>(*this); }
 
 void Link::calcSize() const {
     auto layout = this->createPangoLayout();
