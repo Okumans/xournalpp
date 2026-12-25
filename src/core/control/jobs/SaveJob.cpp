@@ -12,6 +12,7 @@
 #include "model/PageType.h"               // for PageType
 #include "model/XojPage.h"                // for XojPage
 #include "pdf/base/XojPdfPage.h"          // for XojPdfPageSPtr, XojPdfPage
+#include "util/PathUtil.h"                // for siblingFile
 #include "util/XojMsgBox.h"               // for XojMsgBox
 #include "util/i18n.h"                    // for FS, _, _F
 #include "view/DocumentView.h"            // for DocumentView
@@ -139,10 +140,8 @@ auto SaveJob::save() -> bool {
     }
     addPreview(this->control, this->handler, this->contentId);
 
-    fs::path tempTarget = this->target;
-    tempTarget += ".tmp";
-
-    const fs::path backupPath = this->createBackup ? fs::path(this->target) += "~" : fs::path{};
+    const fs::path tempTarget = Util::siblingFile(this->target, "", ".tmp");
+    const fs::path backupPath = this->createBackup ? Util::siblingFile(this->target, "", "~") : fs::path{};
     if (const auto error = this->handler.saveAndReplace(tempTarget, backupPath, this->control); !error.empty()) {
         this->lastError = FS(_F("Save file error: {1}") % error);
         if (!control->getWindow()) {

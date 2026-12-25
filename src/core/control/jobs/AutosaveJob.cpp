@@ -18,13 +18,12 @@ AutosaveJob::AutosaveJob(Control* control): control(control), alive(control->get
     doc->lock_shared();
     this->filepath = doc->getFilepath();
 
-    if (this->filepath.empty()) {
+    const bool hasName = !this->filepath.empty();
+    if (!hasName) {
         this->filepath = Util::getAutosaveFilepath();
-    } else {
-        this->filepath.replace_filename(fs::path(".") += this->filepath.filename());
     }
     Util::clearExtensions(this->filepath);
-    this->filepath += ".autosave.xopp";
+    this->filepath = Util::siblingFile(this->filepath, hasName ? "." : "", ".autosave.xopp");
 
     this->handler.prepareSave(doc, this->filepath);
     this->writtenState = control->getUndoRedoHandler()->captureState();
@@ -54,9 +53,8 @@ void AutosaveJob::run() {
 
     g_message("%s", FS(_F("Autosaving to {1}") % filepath.string()).c_str());
 
-    fs::path tempfile = filepath;
-    tempfile += u8"~";
-    this->error = handler.saveAndReplace(tempfile, fs::path(filepath) += u8".swap");
+    this->error =
+            handler.saveAndReplace(Util::siblingFile(filepath, "", "~"), Util::siblingFile(filepath, "", ".swap"));
 
     // Cache any newly pruned PDF bytes on Document without mutating live BackgroundImage state.
     handler.updatePrunedPdfCache(doc);

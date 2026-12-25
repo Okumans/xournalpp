@@ -239,7 +239,7 @@ auto saveDoc(fs::path infile, fs::path outfile) -> int {
     const fs::path out = fs::absolute(outfile);
     saver.prepareSave(newDoc.get(), out);
 
-    if (const auto error = saver.saveAndReplace(fs::path(out) += ".tmp", {}); !error.empty()) {
+    if (const auto error = saver.saveAndReplace(Util::siblingFile(out, "", ".tmp"), {}); !error.empty()) {
         std::cerr << FS(_F("Error saving document: {1}") % error) << std::endl;
         std::exit(-3);
     }

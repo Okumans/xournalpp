@@ -2285,27 +2285,25 @@ bool Control::openPdfFile(fs::path filepath, bool attachToDocument, int scrollTo
 }
 
 bool Control::openPngFile(fs::path filepath, bool attachToDocument, int scrollToPage) {
-    fs::path imagePath(filepath);
     this->getCursor()->setCursorBusy(true);
-    this->replaceDocument(createNewDocument(this, std::move(filepath), std::nullopt), -1);
 
-    // Put a png file directly in the page
-    this->doc->lock();
-    const size_t pageNr = this->getCurrentPageNo();
-    PageRef page = this->doc->getPage(pageNr);
+    // Before anything is replaced: the file may be damaged
     BackgroundImage img;
     GError* error = nullptr;
-    img.loadFile(imagePath, &error);
-
+    img.loadFile(filepath, &error);
     if (error) {
-        std::string msg = FS(_F("Error reading PNG file \"{1}\"") % Util::toDisplayName(imagePath));
+        std::string msg = FS(_F("Error reading PNG file \"{1}\"") % Util::toDisplayName(filepath));
         XojMsgBox::showErrorToUser(this->getGtkWindow(), msg);
         g_error_free(error);
-        this->doc->unlock();
         this->getCursor()->setCursorBusy(false);
         return false;
     }
 
+    this->replaceDocument(createNewDocument(this, std::move(filepath), std::nullopt), -1);
+
+    // Put a png file directly in the page
+    this->doc->lock();
+    PageRef page = this->doc->getPage(this->getCurrentPageNo());
     page->setBackgroundImage(std::move(img));
     page->setBackgroundType(PageType(PageTypeFormat::Image));
 
@@ -2357,13 +2355,23 @@ void Control::openFileWithoutSavingTheCurrentDocument(fs::path filepath, bool at
         return;
     }
 
+    // A file which cannot be opened leaves the open document as it is. Only at the start of the program there is none:
+    // an empty one is created then, to avoid ever being in a "no document" state.
+    callback = [this, callback = std::move(callback)](bool opened) {
+        this->doc->lock_shared();
+        const bool noDocument = this->doc->getPageCount() == 0;
+        this->doc->unlock_shared();
+        if (!opened && noDocument) {
+            this->replaceDocument(createNewDocument(this, fs::path(), std::nullopt), -1);
+        }
+        callback(opened);
+    };
+
     if (std::error_code err; !fs::exists(filepath, err)) {
         std::string message = err ? FS(_F("Failed to determine if path exists \"{1}\": {2}") %
                                        Util::toDisplayName(filepath) % err.message()) :
                                     FS(_F("That file does not exist:\n\"{1}\"") % Util::toDisplayName(filepath));
         XojMsgBox::showErrorToUser(getGtkWindow(), message);
-        // We create an empty document to avoid ever being in a "no document" state.
-        this->replaceDocument(createNewDocument(this, fs::path(), std::nullopt), -1);
         callback(false);
         return;
     }

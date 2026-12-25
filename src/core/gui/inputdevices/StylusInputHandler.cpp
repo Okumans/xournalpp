@@ -115,6 +115,9 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
             if (this->eventsToIgnore < 0) {
                 if (this->inputRunning || this->sequenceStartPage || this->temporaryPan) {
                     this->actionEnd(event);
+                } else {
+                    // The action ended before: only the tool of this button goes away
+                    this->changeTool(event);
                 }
             } else {
                 this->eventsToIgnore = -1;

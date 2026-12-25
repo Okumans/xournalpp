@@ -93,6 +93,9 @@ auto MouseInputHandler::handleImpl(InputEvent const& event) -> bool {
         if (event.button == pressedButton) {
             pressedButton = BUTTON_NONE;
             this->actionEnd(event);
+        } else if (pressedButton == BUTTON_NONE) {
+            // The action ended before: only the tool of this button goes away
+            this->changeTool(event);
         }
         return true;
     }

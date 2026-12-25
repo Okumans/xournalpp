@@ -139,8 +139,8 @@ public:
 
     /**
      * (Potentially asynchronously) Opens the given file without saving any previously opened Document. Calls callback
-     * afterwards, with boolean parameter true if success. WARNING: may lead to data loss if the current Document has
-     * not been saved yet.
+     * afterwards, with boolean parameter true if success. If it fails, the open document stays. WARNING: may lead to
+     * data loss if the current Document has not been saved yet.
      */
     void openFileWithoutSavingTheCurrentDocument(fs::path filepath, bool attachToDocument, int scrollToPage,
                                                  std::function<void(bool)> callback);
