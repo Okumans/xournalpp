@@ -2407,6 +2407,7 @@ void TextEditor::finalizeEdition() {
             auto [orig, elementIndex] = targetLayer->removeElement(originalTextElement);
             doc->unlock();
             if (elementIndex != Element::InvalidIndex) [[likely]] {
+                originalTextElement->setInEditing(false);  // undoing the deletion brings it back
                 eraseDeleteUndoAction->addElement(targetLayer, std::move(orig), elementIndex);
                 undo->addUndoAction(std::move(eraseDeleteUndoAction));
             }  // A warning has already been issued otherwise
