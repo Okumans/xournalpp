@@ -14,7 +14,8 @@
 #include <cstring>   // for strlen, size_t
 #include <functional>  // for function
 #include <optional>  // for optional
-#include <string>    // for string, allocator, basic_string
+#include <string>
+#include <string_view>    // for string, allocator, basic_string
 #include <variant>   // for variant
 #include <vector>    // for vector
 
@@ -123,6 +124,13 @@ private:
 
 /// Makes sure that the content of a file (or the entries of a folder) is on the disk. False if it cannot be stored.
 [[nodiscard]] bool syncToDisk(fs::path const& path);
+
+/**
+ * A file next to `file`, named `<prefix><name of file><suffix>`: a temporary file, a backup, an autosave.
+ * Where the file system would refuse such a long name, the middle part is cut and gets a checksum of the whole name, so
+ * that two files with long names do not share one. The result can be passed again.
+ */
+[[nodiscard]] fs::path siblingFile(fs::path const& file, std::string_view prefix, std::string_view suffix);
 
 /**
  * Puts the freshly written file `replacement` in place of `target`, in one rename: at every moment `target` holds its

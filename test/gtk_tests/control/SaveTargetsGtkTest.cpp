@@ -6,7 +6,9 @@
  * @license GNU GPLv2 or later
  */
 
+#include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -23,6 +25,7 @@
 #endif
 
 #include "control/Control.h"
+#include "control/jobs/AutosaveJob.h"
 #include "control/jobs/SaveJob.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
@@ -238,5 +241,44 @@ TEST_F(SaveTargetsGtkTest, restoringTheEmergencySaveKeepsTheFolderForTheNextSave
     std::error_code ec;
     fs::remove(file, ec);
 }
+
+#ifndef _WIN32
+// 255 bytes is what a name may have, "~", ".tmp" and ".autosave.xopp" not included
+TEST_F(SaveTargetsGtkTest, theLongestNameCanBeSavedAndAutosaved) {
+    const fs::path own = dir / (std::string(250, 'n') + ".xopp");
+    std::string thai;
+    for (int i = 0; i < 83; ++i) {
+        thai += "\u0e01";
+    }
+    const fs::path other = dir / (thai + ".xopp");
+    control->getScheduler()->start();
+    for (const auto& target: {own, other}) {
+        for (int round = 0; round < 2; ++round) {  // The second one makes a backup of the first
+            const auto saved = std::make_shared<std::optional<bool>>();  // for a late callback
+            auto* job = new SaveJob(control.get(), [saved](bool ok) { *saved = ok; },
+                                    round ? std::nullopt : std::optional(target));
+            control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
+            job->unref();
+            for (int i = 0; i < 100 && !*saved; ++i) {
+                runMainLoop(20);
+            }
+            EXPECT_EQ(*saved, std::optional<bool>(true));
+        }
+        EXPECT_TRUE(fs::exists(target));
+
+        const auto files = [&] { return std::distance(fs::directory_iterator(dir), fs::directory_iterator()); };
+        const auto before = files();
+        auto* autosave = new AutosaveJob(control.get());
+        control->getScheduler()->addJob(autosave, JOB_PRIORITY_NONE);
+        autosave->unref();
+        for (int i = 0; i < 100 && files() == before; ++i) {
+            runMainLoop(20);
+        }
+        EXPECT_EQ(files(), before + 1);
+        control->deleteLastAutosaveFile();
+        EXPECT_EQ(files(), before);
+    }
+}
+#endif
 
 }  // namespace
