@@ -310,8 +310,10 @@ auto EditSelection::copyHeldElements(const Layer* layer) const -> InsertionOrder
  * them to new layer if any or to the old if no new layer
  */
 void EditSelection::finalizeSelection() {
-    XojPageView* v = getPageViewUnderCursor();
-    if (v == nullptr) {  // Not on any page - move back to original page and position
+    // Letting go of the selection does not choose its page: the drag, or the keyboard, has done that
+    XojPageView* v = this->view;
+    if (this->droppedBesidePages) {  // Move back to original page and position
+        this->droppedBesidePages = false;
         double ox = this->snappedBounds.x - this->x;
         double oy = this->snappedBounds.y - this->y;
         this->x = this->contents->getOriginalX();
@@ -629,6 +631,12 @@ void EditSelection::mouseUp(xoj::interaction::DragModifiers mods) {
         this->pressedHandle.reset();
         this->updateMatrix();
         return;
+    }
+
+    // A click which drags nothing leaves it as it was dropped before
+    if (this->mouseDownType == CURSOR_SELECTION_MOVE && this->dragStart &&
+        (this->view != this->dragStart->view || this->x != this->dragStart->x || this->y != this->dragStart->y)) {
+        this->droppedBesidePages = getPageViewUnderCursor() == nullptr;
     }
 
     PageRef page = this->view->getPage();
@@ -1404,6 +1412,29 @@ void EditSelection::updateMatrix() {
     cairo_matrix_translate(&this->cmatrix, -rx, -ry);
 }
 
+auto EditSelection::overlapsPage() const -> bool {
+    const auto& b = this->snappedBounds;
+    return std::max(b.x, b.x + b.width) >= 0 && std::min(b.x, b.x + b.width) <= this->view->getWidth() &&
+           std::max(b.y, b.y + b.height) >= 0 && std::min(b.y, b.y + b.height) <= this->view->getHeight();
+}
+
+auto EditSelection::getPageViewMovedTo(double dx, double dy) const -> XojPageView* {
+    if (overlapsPage()) {
+        return nullptr;
+    }
+    const double zoom = this->view->getXournal()->getZoom();
+    const auto here = this->view->getPixelPosition();
+    const int x = static_cast<int>(here.x + (this->snappedBounds.x + this->snappedBounds.width / 2) * zoom);
+    const int y = static_cast<int>(here.y + (this->snappedBounds.y + this->snappedBounds.height / 2) * zoom);
+    XojPageView* v = this->view->getXournal()->getLayout()->getPageViewAt(x, y);
+    if (!v || v == this->view) {
+        return nullptr;
+    }
+    // Only when the move heads that way: what lies beside its page and is moved back towards it stays
+    const auto towards = v->getPixelPosition() - here;
+    return dx * towards.x + dy * towards.y > 0 ? v : nullptr;
+}
+
 void EditSelection::moveSelection(double dx, double dy, bool addMoveUndo, bool repaint) {
     this->x += dx;
     this->y += dy;
@@ -1413,15 +1444,17 @@ void EditSelection::moveSelection(double dx, double dy, bool addMoveUndo, bool r
     updateMatrix();
 
     if (addMoveUndo) {
-        XojPageView* v = getPageViewUnderCursor();
-
-        if (v && v != this->view) {
+        // There is no pointer: the selection changes pages only when the move takes it off its own
+        if (XojPageView* v = getPageViewMovedTo(dx, dy)) {
             XournalView* xournal = this->view->getXournal();
             const auto pageNr = xournal->getControl()->getDocument()->indexOf(v->getPage());
 
             xournal->pageSelected(pageNr);
 
             translateToView(v);
+        }
+        if (overlapsPage()) {
+            this->droppedBesidePages = false;  // brought back
         }
         this->sourcePage = this->view->getPage();
         this->sourceLayer = this->sourcePage->getSelectedLayer();

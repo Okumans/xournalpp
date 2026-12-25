@@ -473,6 +473,12 @@ private:
      */
     XojPageView* getPageViewUnderCursor();
 
+    /// Whether any of the selection lies on the page of its view
+    bool overlapsPage() const;
+
+    /// The other page which a move by (dx, dy) without a pointer has brought the selection to, or nullptr
+    XojPageView* getPageViewMovedTo(double dx, double dy) const;
+
     /**
      * Translate all coordinates which are relative to the current view to the new view,
      * and set the attribute view to the new view
@@ -624,4 +630,7 @@ private:  // HANDLER
      * the selection in mouseDown while edge panning.
      */
     bool edgePanInhibitNext = false;
+
+    /// The last drag let go of the selection with the pointer on no page: it goes back where it came from
+    bool droppedBesidePages = false;
 };

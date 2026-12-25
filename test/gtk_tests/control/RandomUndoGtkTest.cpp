@@ -1,0 +1,1041 @@
+/*
+ * Xournal++
+ *
+ * Random editing in the window, from fixed seeds. After every operation its undo and redo are compared with the saved
+ * document, and at the end of a sequence everything is undone and redone. A failing sequence is shortened and printed
+ * with its seed.
+ *
+ * A new operation is one entry in OPERATIONS.
+ *
+ * For a longer run set XOJ_RANDOM_UNDO_SEQUENCES (and, if wanted, XOJ_RANDOM_UNDO_FIRST_SEED).
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <numbers>
+#include <optional>
+#include <random>
+#include <shared_mutex>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <gtest/gtest.h>
+#include <gtk/gtk.h>
+
+#include "../LatexControllerTestPeer.h"
+#include "../TextEditorTestPeer.h"
+#include "control/PageBackgroundChangeController.h"
+#include "control/ScrollHandler.h"
+#include "control/ToolHandler.h"
+#include "control/UndoRedoController.h"
+#include "control/layer/LayerController.h"
+#include "control/stylebar/StyleBarController.h"
+#include "control/tools/EditSelection.h"
+#include "control/tools/TextEditor.h"
+#include "control/xojfile/SaveHandler.h"
+#include "model/Link.h"
+#include "model/LinkTarget.h"
+#include "model/PageTransform.h"
+#include "model/Shape.h"
+#include "model/Text.h"
+#include "undo/InsertUndoAction.h"
+#include "undo/UndoRedoHandler.h"
+#include "util/OutputStream.h"
+#include "util/serializing/BinObjectEncoding.h"
+#include "util/serializing/ObjectInputStream.h"
+#include "util/serializing/ObjectOutputStream.h"
+
+#include "ToolFixture.h"
+#include "config.h"
+
+namespace {
+
+/// The same numbers on every platform: the distributions of <random> are not
+class Random {
+public:
+    explicit Random(uint32_t seed): generator(seed) {}
+    uint32_t next() { return static_cast<uint32_t>(generator()); }
+    int below(int n) { return static_cast<int>(next() % static_cast<uint32_t>(n)); }
+    size_t index(size_t n) { return next() % n; }
+    bool coin() { return below(2) == 0; }
+    double between(double from, double to) { return from + (to - from) * (next() % 10000) / 10000.0; }
+
+private:
+    std::mt19937 generator;
+};
+
+/// The window with its document, and what the operations share
+class Editor: public ToolFixture {
+public:
+    PageRef page() const { return control->getCurrentPage(); }
+    XojPageView* pageView() const { return xournal->getViewFor(control->getCurrentPageNo()); }
+    double zoom() const { return control->getZoomControl()->getZoom(); }
+    size_t pageCount() const { return control->getDocument()->getPageCount(); }
+
+    /// A new document of two pages at 100 %, on the second: there is a page to cross over to in either direction of
+    /// what is above the edge
+    void startAfresh() {
+        control->clearSelectionEndText();
+        pump();
+        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        pump();
+        control->getZoomControl()->setZoom(1.0);
+        control->insertNewPage(1);
+        pump();
+        showPage(1);
+        control->getUndoRedoHandler()->clearContents();
+    }
+
+    void settle() {
+        control->clearSelectionEndText();
+        pump();
+    }
+
+    void showPage(size_t n) {
+        control->getScrollHandler()->scrollToPage(n);
+        pump();
+        control->firePageSelected(n);
+        pump();
+    }
+
+    /// The layer in use can be drawn on
+    bool canDraw() const {
+        const PageRef p = page();
+        return p && p->getSelectedLayerId() > 0 && p->isLayerVisible(p->getSelectedLayerId());
+    }
+
+    std::vector<const Element*> elements() const {
+        std::vector<const Element*> out;
+        for (const Element* e: page()->getSelectedLayer()->getElementsView()) {
+            out.push_back(e);
+        }
+        return out;
+    }
+
+    const Element* anyElement(Random& r) const {
+        const auto all = elements();
+        return all.empty() ? nullptr : all[r.index(all.size())];
+    }
+
+    const Element* anyOfType(Random& r, ElementType type) const {
+        std::vector<const Element*> found;
+        for (const Element* e: elements()) {
+            if (e->getType() == type) {
+                found.push_back(e);
+            }
+        }
+        return found.empty() ? nullptr : found[r.index(found.size())];
+    }
+
+    /// A place on the current page
+    std::pair<double, double> anyPoint(Random& r) const {
+        const double x = r.between(40, std::min(page()->getWidth(), 500.0));
+        const double y = r.between(40, std::min(page()->getHeight(), 500.0));
+        return {x, y};
+    }
+
+    /// Press, move through the points, release. In page coordinates
+    void gesture(const std::vector<std::pair<double, double>>& points) {
+        XojPageView* v = pageView();
+        auto at = [&](const std::pair<double, double>& p) { return pos(p.first * zoom(), p.second * zoom()); };
+        v->onButtonPressEvent(at(points.front()));
+        for (size_t i = 1; i < points.size(); ++i) {
+            v->onMotionNotifyEvent(at(points[i]));
+        }
+        v->onButtonReleaseEvent(at(points.back()));
+        pump();
+    }
+
+    /// What Edit > Copy puts into the clipboard
+    std::string copyToString() {
+        ObjectOutputStream out(new BinObjectEncoding());
+        out.writeString(PROJECT_STRING);
+        xournal->getSelection()->serialize(out);
+        GString* data = out.stealData();
+        std::string result(data->str, data->len);
+        g_string_free(data, true);
+        return result;
+    }
+
+    void paste(const std::string& data) {
+        control->clearSelectionEndText();
+        ObjectInputStream in;
+        in.read(data.data(), data.size());
+        static_cast<ClipboardListener*>(control.get())->clipboardPasteXournal(in);
+        pump();
+    }
+
+    void undo() {
+        control->clearSelectionEndText();
+        UndoRedoController::undo(control.get());
+        settle();
+    }
+    void redo() {
+        control->clearSelectionEndText();
+        UndoRedoController::redo(control.get());
+        settle();
+    }
+
+    /// The document as it would be saved, without what a save adds by itself
+    std::string serialise() const {
+        struct StringOutput: OutputStream {
+            std::string data;
+            void write(const char* d, size_t n) override { data.append(d, n); }
+            void close() override {}
+        } out;
+        {
+            std::shared_lock lock(*control->getDocument());
+            SaveHandler handler;
+            handler.prepareSave(control->getDocument(), fs::path(g_get_tmp_dir()) / "xoj-random-undo.xopp");
+            handler.saveTo(&out);
+        }
+        for (const std::string tag: {"preview", "title"}) {
+            const std::string open = "<" + tag + ">", close = "</" + tag + ">";
+            if (const size_t i = out.data.find(open); i != std::string::npos) {
+                const size_t j = out.data.find(close, i);
+                out.data.erase(i, j - i + close.size());
+            }
+        }
+        return out.data;
+    }
+};
+
+struct Operation {
+    const char* name;
+    int weight;  ///< how often it is picked, relative to the others
+    bool adds;   ///< puts something on the page: a sequence starts with some of these
+    bool view;   ///< changes what is looked at, not the document: its step may leave the file as it was
+    /// Does it, and says what exactly it did. Nothing if it does not apply to the document as it is
+    std::optional<std::string> (*apply)(Editor&, Random&);
+};
+
+using Done = std::optional<std::string>;
+
+Done pen(Editor& ed, Random& r) {
+    if (!ed.canDraw()) {
+        return {};
+    }
+    ed.choose(TOOL_PEN);
+    ed.control->getToolHandler()->setDrawingType(DRAWING_TYPE_DEFAULT);
+    const auto a = ed.anyPoint(r);
+    const auto b = ed.anyPoint(r);
+    auto c = ed.anyPoint(r);
+    const bool over = r.below(4) == 0;  // out over the top edge of the page
+    if (over) {
+        c.second = -r.between(20, 60);
+    }
+    ed.gesture({a, b, c});
+    return over ? "over the edge" : "";
+}
+
+Done shape(Editor& ed, Random& r) {
+    if (!ed.canDraw()) {
+        return {};
+    }
+    ed.choose(TOOL_SHAPE);
+    const auto kind = static_cast<ShapeToolKind>(r.below(6));
+    ed.control->getToolHandler()->setShapeKind(kind);
+    const auto a = ed.anyPoint(r);
+    const auto b = ed.anyPoint(r);
+    ed.gesture({a, {(a.first + b.first) / 2, (a.second + b.second) / 2}, b});
+    return "kind " + std::to_string(static_cast<int>(kind));
+}
+
+Done boundArrow(Editor& ed, Random& r) {
+    if (!ed.canDraw()) {
+        return {};
+    }
+    std::vector<const Element*> closed;
+    for (const Element* e: ed.elements()) {
+        if (e->getType() == ELEMENT_SHAPE && static_cast<const Shape*>(e)->isClosed()) {
+            closed.push_back(e);
+        }
+    }
+    if (closed.empty()) {
+        return {};
+    }
+    auto centre = [](const Element* e) {
+        const auto box = e->getBoundingBox();
+        return std::pair<double, double>{box.x + box.width / 2, box.y + box.height / 2};
+    };
+    const auto a = centre(closed[r.index(closed.size())]);
+    auto b = ed.anyPoint(r);
+    if (closed.size() > 1 && r.coin()) {
+        b = centre(closed[r.index(closed.size())]);
+    }
+    ed.choose(TOOL_SHAPE);
+    ed.control->getToolHandler()->setShapeKind(ShapeToolKind::Arrow);
+    ed.gesture({a, b, b});
+    return "";
+}
+
+Done newText(Editor& ed, Random& r) {
+    if (!ed.canDraw()) {
+        return {};
+    }
+    ed.choose(TOOL_TEXT);
+    const auto at = ed.anyPoint(r);
+    const bool two = r.coin();
+    ed.pageView()->startText(at.first, at.second);
+    if (TextEditor* editor = ed.pageView()->getTextEditor()) {
+        TextEditorTestPeer::commitString(editor, two ? "two\nlines" : "hello world");
+    }
+    ed.pageView()->endText();
+    ed.pump();
+    return "";
+}
+
+Done editText(Editor& ed, Random& r) {
+    const Element* text = ed.canDraw() ? ed.anyOfType(r, ELEMENT_TEXT) : nullptr;
+    if (!text) {
+        return {};
+    }
+    ed.choose(TOOL_TEXT);
+    const auto box = text->getBoundingBox();
+    ed.pageView()->startText(box.x + box.width / 2, box.y + box.height / 2);
+    TextEditor* editor = ed.pageView()->getTextEditor();
+    if (!editor) {
+        return {};
+    }
+    const int how = r.below(3);
+    if (how == 0) {
+        TextEditorTestPeer::moveCursorToEnd(editor);
+        TextEditorTestPeer::commitString(editor, " x");
+    } else if (how == 1) {
+        editor->setAlignment(TextAlignment::CENTER);
+    } else {
+        editor->setFont(XojFont("Sans", 30));
+    }
+    ed.pageView()->endText();
+    ed.pump();
+    return std::array{"typed", "centred", "font"}[how];
+}
+
+Done shapeLabel(Editor& ed, Random& r) {
+    const Element* element = ed.canDraw() ? ed.anyOfType(r, ELEMENT_SHAPE) : nullptr;
+    if (!element) {
+        return {};
+    }
+    const auto box = element->getBoundingBox();
+    ed.choose(TOOL_TEXT);
+    ed.pageView()->startShapeLabel(element, static_cast<const Shape*>(element)->getId(), box.x + box.width / 2,
+                                   box.y + box.height / 2);
+    const bool empty = r.below(4) == 0;
+    if (TextEditor* editor = ed.pageView()->getTextEditor()) {
+        if (empty) {
+            gtk_text_buffer_set_text(TextEditorTestPeer::buffer(editor), "", -1);
+        } else {
+            TextEditorTestPeer::commitString(editor, "lbl");
+        }
+    }
+    ed.pageView()->endText();
+    ed.pump();
+    return empty ? "emptied" : "";
+}
+
+Done image(Editor& ed, Random& r) {
+    if (!ed.canDraw()) {
+        return {};
+    }
+    const int width = 30 + r.below(30);
+    const int height = 20 + r.below(30);
+    GdkPixbuf* pixbuf = gdk_pixbuf_new(GDK_COLORSPACE_RGB, true, 8, width, height);
+    gdk_pixbuf_fill(pixbuf, 0x336699ff);
+    static_cast<ClipboardListener*>(ed.control.get())->clipboardPasteImage(pixbuf);
+    g_object_unref(pixbuf);
+    ed.pump();
+    return "";
+}
+
+Done formula(Editor& ed, Random& r) {
+    if (!ed.canDraw()) {
+        return {};
+    }
+    const auto at = ed.anyPoint(r);
+    LatexControllerTestPeer::insert(ed.control.get(), ed.page(), at.first, at.second);
+    ed.pump();
+    return "";
+}
+
+Done linkElement(Editor& ed, Random& r) {
+    if (!ed.canDraw()) {
+        return {};
+    }
+    const auto at = ed.anyPoint(r);
+    auto link = std::make_unique<Link>();
+    link->setText("a link");
+    link->setLink(std::make_shared<UrlTarget>("https://example.invalid/"));
+    link->setFont(XojFont("Sans", 20));
+    link->move(at.first, at.second);
+    Link* raw = link.get();
+    const PageRef page = ed.page();
+    Layer* layer = page->getSelectedLayer();
+    ed.edit([&] { layer->addElement(std::move(link)); });
+    ed.control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, raw));
+    page->firePageChanged();
+    return "";
+}
+
+/// Selects in one of the ways there are, and changes the selection in one of the ways there are
+Done selection(Editor& ed, Random& r) {
+    if (!ed.canDraw() || ed.elements().empty()) {
+        return {};
+    }
+    const PageRef page = ed.page();
+    const auto box = ed.anyElement(r)->getBoundingBox();
+    const std::pair<double, double> corners[] = {{box.x - 3, box.y - 3},
+                                                 {box.x + box.width + 3, box.y - 3},
+                                                 {box.x + box.width + 3, box.y + box.height + 3},
+                                                 {box.x - 3, box.y + box.height + 3}};
+    const int how = r.below(4);
+    if (how == 0) {
+        ed.control->selectAllOnPage();
+    } else if (how == 1) {
+        ed.choose(TOOL_SELECT_RECT);
+        ed.gesture({{1, 1}, {page->getWidth() - 1, page->getHeight() - 1}});
+    } else if (how == 2) {
+        ed.choose(TOOL_SELECT_RECT);
+        ed.gesture({corners[0], corners[2]});
+    } else {
+        ed.choose(TOOL_SELECT_REGION);
+        ed.gesture({corners[0], corners[1], corners[2], corners[3], corners[0]});
+    }
+    EditSelection* s = ed.xournal->getSelection();
+    if (!s) {
+        return {};
+    }
+    const auto rect = s->getRect();
+    const double z = ed.zoom();
+    std::string what;
+    auto drag = [s](CursorSelectionType type, double x, double y, double dx, double dy) {
+        s->mouseDown(type, x, y);
+        s->mouseMove(x + dx, y + dy, false, false, false);
+        s->mouseUp();
+    };
+    switch (r.below(16)) {
+        case 0: {
+            const double dx = r.between(-80, 80);
+            const double dy = r.between(-80, 80);
+            drag(CURSOR_SELECTION_MOVE, (rect.x + rect.width / 2) * z, (rect.y + rect.height / 2) * z, dx, dy);
+            what = "move";
+            break;
+        }
+        case 1: {
+            const auto type = r.coin() ? CURSOR_SELECTION_BOTTOM_RIGHT : CURSOR_SELECTION_RIGHT;
+            const double dx = r.between(-30, 90);
+            const double dy = r.between(-30, 90);
+            drag(type, (rect.x + rect.width) * z, (rect.y + rect.height) * z, dx, dy);
+            what = "scale";
+            break;
+        }
+        case 2: {
+            const double dx = r.between(-40, 40);
+            const double dy = r.between(10, 90);
+            drag(CURSOR_SELECTION_ROTATE, (rect.x + rect.width) * z + 20, (rect.y + rect.height / 2) * z, dx, dy);
+            what = "rotate";
+            break;
+        }
+        case 3:
+            ed.paste(ed.copyToString());
+            what = "copy and paste";
+            break;
+        case 4: {
+            const std::string data = ed.copyToString();
+            ed.control->deleteSelection();
+            ed.settle();
+            ed.showPage(r.index(ed.pageCount()));
+            what = "cut";
+            if (ed.canDraw()) {
+                ed.paste(data);
+                what = "cut and paste on a page";
+            }
+            break;
+        }
+        case 5:
+            s->copySelection();
+            what = "duplicate";
+            break;
+        case 6:
+            ed.control->getToolHandler()->setColor(Color(0xff000000U | (r.next() & 0xffffffU)), true);
+            what = "colour";
+            break;
+        case 7:
+            ed.control->setToolSize(static_cast<ToolSize>(r.below(5)));
+            what = "size";
+            break;
+        case 8:
+            ed.control->setFill(r.coin());
+            what = "fill";
+            break;
+        case 9:
+            ed.control->setLineStyle(r.coin() ? "dash" : "plain");
+            what = "line style";
+            break;
+        case 10:
+            ed.control->reorderSelection(EditSelection::allChanges[r.below(4)]);
+            what = "arrange";
+            break;
+        case 11:
+            ed.control->moveSelectionToLayer(r.index(page->getLayerCount()));
+            what = "to layer";
+            break;
+        case 12:
+            ed.control->deleteSelection();
+            what = "delete";
+            break;
+        case 13:
+            s->setLink(r.coin() ? std::make_shared<UrlTarget>("https://example.invalid/") : nullptr);
+            what = "set link";
+            break;
+        case 14: {
+            xoj::stylebar::StyleEdit edit;
+            switch (r.below(5)) {
+                case 0:
+                    edit.width = r.between(0.5, 9);
+                    break;
+                case 1:
+                    edit.fill = std::optional<Color>(Color(0x80ff0000U));
+                    break;
+                case 2:
+                    edit.color = Color(0xff00ff00U);
+                    break;
+                case 3:
+                    edit.strokeFill = r.coin();
+                    break;
+                default:
+                    edit.fillAlpha = static_cast<uint8_t>(r.below(256));
+                    break;
+            }
+            ed.control->getStyleBarController()->apply(edit);
+            what = "style bar";
+            break;
+        }
+        default:
+            ed.control->fontChanged(XojFont("Serif", 10 + r.below(20)));
+            what = "font";
+            break;
+    }
+    ed.pump();
+    ed.settle();
+    return std::array{"all", "rectangle", "one", "lasso"}[how] + std::string(": ") + what;
+}
+
+Done erase(Editor& ed, Random& r) {
+    if (!ed.canDraw()) {
+        return {};
+    }
+    ed.choose(TOOL_ERASER);
+    const int type = r.below(3);
+    ed.control->getToolHandler()->setEraserType(
+            std::array{ERASER_TYPE_DEFAULT, ERASER_TYPE_DELETE_STROKE, ERASER_TYPE_WHITEOUT}[type]);
+    // Wipes from one object to another, so that several go in one gesture
+    auto centreOfOne = [&] {
+        const Element* e = ed.anyElement(r);
+        if (!e) {
+            return ed.anyPoint(r);
+        }
+        const auto box = e->getBoundingBox();
+        return std::pair<double, double>{box.x + box.width / 2, box.y + box.height / 2};
+    };
+    const auto from = centreOfOne();
+    const auto to = centreOfOne();
+    std::vector<std::pair<double, double>> points;
+    for (int i = -5; i <= 45; ++i) {
+        const double t = i / 40.0;
+        points.emplace_back(from.first + (to.first - from.first) * t + i % 3,
+                            from.second + (to.second - from.second) * t);
+    }
+    ed.gesture(points);
+    return std::array{"cutting", "whole objects", "white out"}[type];
+}
+
+Done verticalSpace(Editor& ed, Random& r) {
+    if (!ed.canDraw()) {
+        return {};
+    }
+    ed.choose(TOOL_VERTICAL_SPACE);
+    const auto a = ed.anyPoint(r);
+    const double dy = r.between(-60, 90);
+    ed.gesture({a, {a.first, a.second + dy}});
+    return "";
+}
+
+/// Drags or removes a point of a line or an arrow
+Done handle(Editor& ed, Random& r) {
+    const Element* e = ed.canDraw() ? ed.anyOfType(r, ELEMENT_SHAPE) : nullptr;
+    if (!e || static_cast<const Shape*>(e)->isClosed()) {
+        return {};
+    }
+    const auto points = static_cast<const Shape*>(e)->getPoints();
+    const double z = ed.zoom();
+    ed.choose(TOOL_SELECT_OBJECT);
+    const xoj::util::Point<double> middle((points[0].x + points[1].x) / 2, (points[0].y + points[1].y) / 2);
+    const size_t i = r.index(points.size());
+    const int how = r.below(3);
+    ed.gesture({{points[0].x, points[0].y}});
+    EditSelection* s = ed.xournal->getSelection();
+    if (!s) {
+        return {};
+    }
+    const auto at = how == 1 ? middle : points[i];
+    const auto type = s->getSelectionTypeForPos(at.x * z, at.y * z, z);
+    if (how == 2) {
+        if (!s->removeHandleAt(at.x * z, at.y * z)) {
+            return {};
+        }
+    } else {
+        s->mouseDown(type, at.x * z, at.y * z);
+        const auto to = ed.anyPoint(r);
+        s->mouseMove(to.first * z, to.second * z, false, false, false);
+        s->mouseUp();
+    }
+    ed.pump();
+    ed.settle();
+    return std::array{"drag an end", "drag the middle", "remove a point"}[how];
+}
+
+/// Drags everything to the neighbouring page
+Done dragAcross(Editor& ed, Random&) {
+    if (!ed.canDraw() || ed.elements().empty() || ed.pageCount() < 2) {
+        return {};
+    }
+    const size_t here = ed.control->getCurrentPageNo();
+    const size_t there = here == 0 ? 1 : here - 1;
+    ed.control->selectAllOnPage();
+    EditSelection* s = ed.xournal->getSelection();
+    if (!s) {
+        return {};
+    }
+    const double z = ed.zoom();
+    const auto rect = s->getRect();
+    const auto offset =
+            ed.xournal->getViewFor(there)->getPixelPosition() - ed.xournal->getViewFor(here)->getPixelPosition();
+    const double x = (rect.x + rect.width / 2) * z;
+    const double y = (rect.y + rect.height / 2) * z;
+    s->mouseDown(CURSOR_SELECTION_MOVE, x, y);
+    s->mouseMove(x + 7 * z, y + offset.y, false, false, false);
+    s->mouseUp();
+    ed.pump();
+    ed.settle();
+    ed.showPage(here);
+    return "";
+}
+
+Done nudge(Editor& ed, Random& r) {
+    if (!ed.canDraw() || ed.elements().empty()) {
+        return {};
+    }
+    ed.control->selectAllOnPage();
+    EditSelection* s = ed.xournal->getSelection();
+    if (!s) {
+        return {};
+    }
+    const double dx = r.between(-40, 40);
+    const double dy = r.between(-40, 40);
+    s->moveSelection(dx, dy, true);
+    ed.pump();
+    ed.settle();
+    return "";
+}
+
+Done newPage(Editor& ed, Random& r) {
+    if (ed.pageCount() > 5) {
+        return {};
+    }
+    ed.control->insertNewPage(r.index(ed.pageCount() + 1));
+    ed.pump();
+    return "";
+}
+
+Done duplicatePage(Editor& ed, Random&) {
+    if (ed.pageCount() > 5) {
+        return {};
+    }
+    ed.control->duplicatePage();
+    ed.pump();
+    return "";
+}
+
+Done movePage(Editor& ed, Random& r) {
+    const bool up = r.coin();
+    up ? ed.control->movePageTowardsBeginning() : ed.control->movePageTowardsEnd();
+    ed.pump();
+    return up ? "up" : "down";
+}
+
+Done deletePage(Editor& ed, Random&) {
+    if (ed.pageCount() < 2) {
+        return {};
+    }
+    ed.control->deletePage();
+    ed.pump();
+    return "";
+}
+
+Done rotatePage(Editor& ed, Random& r) {
+    const int degrees = 90 * (1 + r.below(3));
+    ed.control->rotatePages({ed.control->getCurrentPageNo()}, degrees);
+    ed.pump();
+    return std::to_string(degrees);
+}
+
+Done resizePage(Editor& ed, Random& r) {
+    xoj::PageChange change;
+    const double width = r.between(300, 800);
+    const double height = r.between(300, 900);
+    change.size = xoj::PageSize(width, height);
+    change.fit = r.coin() ? xoj::PageChange::Fit::SCALE : xoj::PageChange::Fit::KEEP;
+    const double ax = r.below(3) / 2.0;
+    const double ay = r.below(3) / 2.0;
+    change.anchor = {ax, ay};
+    change.annotations = r.below(4) != 0;
+    ed.control->transformPages({ed.control->getCurrentPageNo()}, change);
+    ed.pump();
+    return std::string(change.fit == xoj::PageChange::Fit::SCALE ? "scaled" : "kept") +
+           (change.annotations ? "" : ", background only");
+}
+
+Done goToPage(Editor& ed, Random& r) {
+    ed.showPage(r.index(ed.pageCount()));
+    return std::to_string(ed.control->getCurrentPageNo() + 1);
+}
+
+Done background(Editor& ed, Random& r) {
+    const PageType type(r.coin() ? PageTypeFormat::Lined : PageTypeFormat::Graph);
+    ed.control->getPageBackgroundChangeController()->changeCurrentPageBackground(type);
+    ed.pump();
+    return "";
+}
+
+Done addLayer(Editor& ed, Random& r) {
+    if (ed.page()->getLayerCount() > 4) {
+        return {};
+    }
+    ed.control->getLayerController()->addNewLayer(r.coin());
+    return "";
+}
+
+Done deleteLayer(Editor& ed, Random&) {
+    if (ed.page()->getSelectedLayerId() == 0) {
+        return {};
+    }
+    ed.control->getLayerController()->deleteCurrentLayer();
+    return "";
+}
+
+Done mergeLayerDown(Editor& ed, Random&) {
+    if (ed.page()->getSelectedLayerId() < 2) {
+        return {};
+    }
+    ed.control->getLayerController()->mergeCurrentLayerDown();
+    return "";
+}
+
+Done copyLayer(Editor& ed, Random&) {
+    if (ed.page()->getSelectedLayerId() == 0 || ed.page()->getLayerCount() > 4) {
+        return {};
+    }
+    ed.control->getLayerController()->copyCurrentLayer();
+    return "";
+}
+
+Done moveLayer(Editor& ed, Random& r) {
+    if (ed.page()->getSelectedLayerId() == 0) {
+        return {};
+    }
+    ed.control->getLayerController()->moveCurrentLayer(r.coin());
+    return "";
+}
+
+Done renameLayer(Editor& ed, Random& r) {
+    ed.control->getLayerController()->renameLayer(ed.page()->getSelectedLayerId(), r.coin() ? "n<&>\"ame" : "other");
+    return "";
+}
+
+Done hideLayer(Editor& ed, Random& r) {
+    const PageRef page = ed.page();
+    if (page->getLayerCount() == 0) {
+        return {};
+    }
+    const auto id = static_cast<Layer::Index>(r.index(page->getLayerCount() + 1));
+    ed.control->getLayerController()->setLayerVisible(id, !page->isLayerVisible(id));
+    ed.pump();
+    return std::to_string(id);
+}
+
+Done switchLayer(Editor& ed, Random& r) {
+    const auto id = static_cast<Layer::Index>(r.index(ed.page()->getLayerCount() + 1));
+    ed.control->getLayerController()->switchToLay(id);
+    ed.pump();
+    return std::to_string(id);
+}
+
+Done changeZoom(Editor& ed, Random& r) {
+    const double zoom = r.between(0.5, 2.2);
+    ed.control->getZoomControl()->setZoom(zoom);
+    ed.pump();
+    return std::to_string(zoom);
+}
+
+constexpr Operation OPERATIONS[] = {
+        // name, weight, adds, view
+        {"pen", 3, true, false, pen},
+        {"shape", 3, true, false, shape},
+        {"arrow between shapes", 2, true, false, boundArrow},
+        {"new text", 2, true, false, newText},
+        {"edit text", 2, false, false, editText},
+        {"shape label", 2, false, false, shapeLabel},
+        {"image", 2, true, false, image},
+        {"formula", 2, true, false, formula},
+        {"link element", 2, true, false, linkElement},
+        {"selection", 10, false, false, selection},
+        {"erase", 5, false, false, erase},
+        {"vertical space", 1, false, false, verticalSpace},
+        {"line handle", 5, false, false, handle},
+        {"drag across pages", 5, false, false, dragAcross},
+        {"nudge", 2, false, false, nudge},
+        {"new page", 1, false, false, newPage},
+        {"duplicate page", 1, false, false, duplicatePage},
+        {"move page", 1, false, false, movePage},
+        {"delete page", 1, false, false, deletePage},
+        {"rotate page", 1, false, false, rotatePage},
+        {"resize page", 1, false, false, resizePage},
+        {"go to page", 1, false, true, goToPage},
+        {"page background", 1, false, false, background},
+        {"add layer", 3, false, false, addLayer},
+        {"delete layer", 1, false, false, deleteLayer},
+        {"merge layer down", 3, false, false, mergeLayerDown},
+        {"copy layer", 1, false, false, copyLayer},
+        {"move layer", 1, false, false, moveLayer},
+        {"rename layer", 1, false, false, renameLayer},
+        {"hide layer", 1, false, true, hideLayer},
+        {"switch layer", 1, false, true, switchLayer},
+        {"zoom", 1, false, true, changeZoom},
+};
+
+/// One operation of a sequence: which, and the seed for what it chooses. So a sequence can lose operations without the
+/// others changing
+struct Step {
+    const Operation* operation;
+    uint32_t seed;
+};
+
+std::vector<Step> generate(uint32_t seed, int length) {
+    Random r(seed);
+    std::vector<const Operation*> all, adding;
+    for (const Operation& op: OPERATIONS) {
+        all.insert(all.end(), static_cast<size_t>(op.weight), &op);
+        if (op.adds) {
+            adding.push_back(&op);
+        }
+    }
+    std::vector<Step> steps;
+    for (int i = 0; i < length; ++i) {
+        const auto& from = i < 3 ? adding : all;
+        const Operation* op = from[r.index(from.size())];
+        steps.push_back({op, r.next()});
+    }
+    return steps;
+}
+
+/**
+ * Whether two saved documents say the same. The only differences allowed:
+ *  - a number written with decimals may differ by rounding (moving or turning there and back), and
+ *  - an angle may be written as an equal one (-pi/2 comes back as 3 pi/2)
+ */
+bool sameDocument(const std::string& a, const std::string& b) {
+    if (a == b) {
+        return true;
+    }
+    constexpr double ROUNDING = 2e-4;
+    const char* p = a.c_str();
+    const char* q = b.c_str();
+    auto starts = [](char c) { return (c >= '0' && c <= '9') || c == '-'; };
+    while (*p && *q) {
+        if (std::strncmp(p, "angle=\"", 7) == 0 && std::strncmp(q, "angle=\"", 7) == 0) {
+            char* pe = nullptr;
+            char* qe = nullptr;
+            const double x = g_ascii_strtod(p + 7, &pe);
+            const double y = g_ascii_strtod(q + 7, &qe);
+            if (std::abs(std::remainder(x - y, 2 * std::numbers::pi)) > ROUNDING) {
+                return false;
+            }
+            p = pe;
+            q = qe;
+            continue;
+        }
+        if (starts(*p) && starts(*q)) {
+            char* pe = nullptr;
+            char* qe = nullptr;
+            const double x = g_ascii_strtod(p, &pe);
+            const double y = g_ascii_strtod(q, &qe);
+            const bool decimals = std::find(p, static_cast<const char*>(pe), '.') != pe ||
+                                  std::find(q, static_cast<const char*>(qe), '.') != qe;
+            if (pe != p && qe != q && decimals && std::abs(x - y) <= ROUNDING) {
+                p = pe;
+                q = qe;
+                continue;
+            }
+        }
+        if (*p++ != *q++) {
+            return false;
+        }
+    }
+    return *p == *q;
+}
+
+/// The first lines which differ, shortened
+std::string difference(const std::string& a, const std::string& b) {
+    auto split = [](const std::string& s) {
+        std::vector<std::string> lines;
+        for (size_t i = 0; i < s.size();) {
+            const size_t j = std::min(s.find('\n', i), s.size());
+            lines.push_back(s.substr(i, j - i));
+            i = j + 1;
+        }
+        return lines;
+    };
+    const auto x = split(a), y = split(b);
+    size_t i = 0;
+    while (i < x.size() && i < y.size() && sameDocument(x[i], y[i])) {
+        ++i;
+    }
+    std::string out = "lines " + std::to_string(x.size()) + " vs " + std::to_string(y.size()) + "\n";
+    for (size_t k = i; k < x.size() && k < i + 3; ++k) {
+        out += "  expected " + x[k].substr(0, 240) + "\n";
+    }
+    for (size_t k = i; k < y.size() && k < i + 3; ++k) {
+        out += "  got      " + y[k].substr(0, 240) + "\n";
+    }
+    return out;
+}
+
+struct Failure {
+    std::string kind;  ///< stays the same while the sequence is shortened
+    std::string detail;
+};
+
+/// Runs the steps on a new document. `log` gets the operations which applied
+std::optional<Failure> run(Editor& ed, const std::vector<Step>& steps, std::vector<std::string>* log = nullptr) {
+    ed.startAfresh();
+    UndoRedoHandler* history = ed.control->getUndoRedoHandler();
+    const std::string start = ed.serialise();
+    for (const Step& step: steps) {
+        ed.settle();
+        if (!ed.page() || !ed.pageView()) {
+            continue;
+        }
+        const std::string before = ed.serialise();
+        const auto stateBefore = history->captureState();
+        Random r(step.seed);
+        const Done done = step.operation->apply(ed, r);
+        ed.settle();
+        if (!done) {
+            continue;
+        }
+        const std::string name = step.operation->name;
+        const std::string said = done->empty() ? name : name + " (" + *done + ")";
+        if (log) {
+            log->push_back(said);
+        }
+        const std::string after = ed.serialise();
+        const auto stateAfter = history->captureState();
+        if (stateBefore == stateAfter) {
+            if (!sameDocument(before, after)) {
+                return Failure{"'" + name + "' changed the document without an undo step", difference(before, after)};
+            }
+            continue;
+        }
+        for (int n = 0; history->canUndo() && history->captureState() != stateBefore && n < 20; ++n) {
+            ed.undo();
+        }
+        if (const std::string undone = ed.serialise(); !sameDocument(before, undone)) {
+            return Failure{"undo of '" + name + "' differs", said + ": " + difference(before, undone)};
+        }
+        for (int n = 0; history->canRedo() && history->captureState() != stateAfter && n < 20; ++n) {
+            ed.redo();
+        }
+        if (const std::string redone = ed.serialise(); !sameDocument(after, redone)) {
+            return Failure{"redo of '" + name + "' differs", said + ": " + difference(after, redone)};
+        }
+    }
+    const std::string end = ed.serialise();
+    for (int n = 0; history->canUndo() && n < 500; ++n) {
+        ed.undo();
+    }
+    if (const std::string undone = ed.serialise(); !sameDocument(start, undone)) {
+        return Failure{"undo of everything differs from the start", difference(start, undone)};
+    }
+    for (int n = 0; history->canRedo() && n < 500; ++n) {
+        ed.redo();
+    }
+    if (const std::string redone = ed.serialise(); !sameDocument(end, redone)) {
+        return Failure{"redo of everything differs from the end", difference(end, redone)};
+    }
+    return std::nullopt;
+}
+
+/// Takes out every operation the failure does not need
+std::vector<Step> shorten(Editor& ed, std::vector<Step> steps, const std::string& kind) {
+    for (size_t i = steps.size(); i-- > 0;) {
+        std::vector<Step> without = steps;
+        without.erase(without.begin() + static_cast<std::ptrdiff_t>(i));
+        if (const auto failure = run(ed, without); failure && failure->kind == kind) {
+            steps = std::move(without);
+        }
+    }
+    return steps;
+}
+
+uint32_t fromEnvironment(const char* name, uint32_t otherwise) {
+    const char* value = g_getenv(name);
+    return value ? static_cast<uint32_t>(std::strtoul(value, nullptr, 10)) : otherwise;
+}
+
+class RandomUndoGtk: public ::testing::Test, protected Editor {
+protected:
+    void SetUp() override {
+        if (!gtk_init_check() || gdk_display_get_default() == nullptr) {
+            GTEST_SKIP() << "Requires a GTK display";
+        }
+        setUp();
+    }
+    void TearDown() override { tearDown(); }
+};
+
+TEST_F(RandomUndoGtk, undoAndRedoGiveBackTheDocument) {
+    constexpr uint32_t SEQUENCES = 100;  // about ten seconds
+    constexpr int LENGTH = 16;
+    constexpr size_t MAX_KINDS = 8;  // shortening takes time
+
+    const uint32_t first = fromEnvironment("XOJ_RANDOM_UNDO_FIRST_SEED", 1);
+    const uint32_t count = fromEnvironment("XOJ_RANDOM_UNDO_SEQUENCES", SEQUENCES);
+    std::map<std::string, int> found;
+    for (uint32_t seed = first; seed < first + count && found.size() < MAX_KINDS; ++seed) {
+        const std::vector<Step> steps = generate(seed, LENGTH);
+        const auto failure = run(*this, steps);
+        if (!failure || found[failure->kind]++) {
+            continue;
+        }
+        std::vector<std::string> log;
+        const auto small = run(*this, shorten(*this, steps, failure->kind), &log);
+        std::string report = "seed " + std::to_string(seed) + ": " + failure->kind + "\nShortest sequence:\n";
+        for (const std::string& line: log) {
+            report += "   " + line + "\n";
+        }
+        ADD_FAILURE() << report << (small ? small->detail : failure->detail);
+    }
+    for (const auto& [kind, sequences]: found) {
+        std::printf("%4d sequences: %s\n", sequences, kind.c_str());
+    }
+}
+
+}  // namespace

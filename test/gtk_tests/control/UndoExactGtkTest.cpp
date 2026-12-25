@@ -19,15 +19,16 @@
 #include <gtk/gtk.h>
 
 #include "../DocumentEdit.h"
+#include "../LatexControllerTestPeer.h"
 #include "../TextEditorTestPeer.h"
 #include "control/Control.h"
-#include "control/LatexController.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
+#include "control/tools/EraseHandler.h"
 #include "control/tools/LinkHandler.h"
 #include "control/tools/VerticalToolHandler.h"
 #include "control/zoom/ZoomControl.h"
@@ -41,6 +42,7 @@
 #include "model/Layer.h"
 #include "model/Link.h"
 #include "model/LinkTarget.h"
+#include "model/Shape.h"
 #include "model/Stroke.h"
 #include "model/TexImage.h"
 #include "model/Text.h"
@@ -55,18 +57,6 @@
 
 #include "config.h"
 #include "filesystem.h"
-
-/// What the LaTeX dialog does when an existing formula is changed and accepted
-struct LatexControllerTestPeer {
-    static void replace(Control* control, const PageRef& page, const TexImage* original) {
-        LatexController latex(control);
-        latex.page = page;
-        latex.selectedElem = original;
-        latex.temporaryRender = std::make_unique<TexImage>();
-        latex.isValidTex = true;
-        latex.insertTexImage();
-    }
-};
 
 namespace {
 
@@ -279,6 +269,47 @@ protected:
         g_string_free(data, true);
     }
 
+    /// A vertical stroke at x, from y=50 to y=250
+    Stroke* addUpright(double x) {
+        auto stroke = std::make_unique<Stroke>();
+        stroke->addPoint(Point(x, 50));
+        stroke->addPoint(Point(x, 250));
+        stroke->setWidth(2);
+        Stroke* raw = stroke.get();
+        edit([&] { layer()->addElement(std::move(stroke)); });
+        return raw;
+    }
+
+    /// A rectangle 20 wide around x, from y=100 to y=200
+    Shape* addRectangle(double x) {
+        auto shape = Shape::makeClosed(ShapeKind::Rectangle, {{x, 150}, 20, 100, 0}, Color(0xff000000U), {});
+        Shape* raw = shape.get();
+        edit([&] { layer()->addElement(std::move(shape)); });
+        return raw;
+    }
+
+    /**
+     * One eraser gesture which touches the given places one after the other, at y=150. It ends as a release ends it,
+     * or, if `cancel`, as a cancelled gesture
+     */
+    void wipe(EraserType type, std::initializer_list<double> places, bool cancel = false) {
+        ToolHandler* tools = control->getToolHandler();
+        tools->selectTool(TOOL_ERASER);
+        tools->setEraserType(type);
+        EraseHandler eraser(control->getUndoRedoHandler(), control->getDocument(), page, tools, viewOf());
+        for (double x: places) {
+            eraser.erase(x, 150);
+        }
+        if (cancel) {
+            eraser.revert(control.get());
+            return;
+        }
+        std::unique_ptr<UndoAction> action;
+        edit([&] { action = eraser.finalize(); });
+        ASSERT_TRUE(action);
+        control->getUndoRedoHandler()->addUndoAction(std::move(action));
+    }
+
     GladeSearchpath paths;
     GtkApplication* app = nullptr;
     std::unique_ptr<Control> control;
@@ -480,6 +511,80 @@ TEST_F(UndoExactGtkTest, draggingASelectionToAnotherPage) {
             },
             {page, second});
     EXPECT_EQ(second->getSelectedLayer()->getElements().size(), 3U);
+}
+
+// R7-2: each removal is recorded with the place the element had before the gesture removed anything
+TEST_F(UndoExactGtkTest, erasingWholeStrokesKeepsTheStackingOrder) {
+    for (double x: {60, 100, 140, 180}) {
+        addUpright(x);
+    }
+    // The second, then the fourth, then the first: the third stays
+    expectExactUndoRedo([&] { wipe(ERASER_TYPE_DELETE_STROKE, {100, 180, 60}); });
+}
+
+TEST_F(UndoExactGtkTest, erasingStrokesWhichOverlapKeepsTheStackingOrder) {
+    addUpright(100);
+    addUpright(102);
+    addUpright(104);
+    expectExactUndoRedo([&] { wipe(ERASER_TYPE_DELETE_STROKE, {102}); });
+}
+
+TEST_F(UndoExactGtkTest, erasingWholeShapesKeepsTheStackingOrderInEveryMode) {
+    for (double x: {60, 100, 140, 180}) {
+        addRectangle(x);
+    }
+    for (EraserType type: {ERASER_TYPE_DEFAULT, ERASER_TYPE_DELETE_STROKE}) {
+        SCOPED_TRACE(type);
+        expectExactUndoRedo([&] { wipe(type, {110, 190, 70}); });
+        undo();
+    }
+}
+
+TEST_F(UndoExactGtkTest, erasingShapesAndCuttingStrokesKeepsTheStackingOrder) {
+    addUpright(60);
+    addRectangle(100);
+    addUpright(140);
+    addRectangle(180);
+    addUpright(300);
+    addRectangle(220);
+    for (EraserType type: {ERASER_TYPE_DEFAULT, ERASER_TYPE_DELETE_STROKE}) {
+        SCOPED_TRACE(type);
+        expectExactUndoRedo([&] { wipe(type, {190, 60, 110, 230, 140}); });
+        undo();
+    }
+}
+
+TEST_F(UndoExactGtkTest, cancellingAnEraseKeepsTheStackingOrder) {
+    addUpright(60);
+    addRectangle(100);
+    addUpright(140);
+    addRectangle(180);
+    addRectangle(220);
+    const std::string before = snapshot(page);
+    for (EraserType type: {ERASER_TYPE_DEFAULT, ERASER_TYPE_DELETE_STROKE}) {
+        SCOPED_TRACE(type);
+        wipe(type, {190, 60, 110, 230, 140}, /*cancel=*/true);
+        EXPECT_EQ(snapshot(page), before);
+    }
+}
+
+// R7-3
+TEST_F(UndoExactGtkTest, undoOfMergeLayerDownPutsALayerInTheMiddleBack) {
+    addStroke(100);
+    layers().addNewLayer(false);
+    addStroke(120);
+    addStroke(130);
+    layers().addNewLayer(false);
+    addStroke(140);
+    layers().addNewLayer(false);
+    addStroke(160);
+    for (Layer::Index id: {2U, 3U, 4U}) {
+        SCOPED_TRACE(id);
+        layers().switchToLay(id);
+        expectExactUndoRedo([&] { layers().mergeCurrentLayerDown(); });
+        undo();
+        EXPECT_EQ(page->getSelectedLayerId(), id);
+    }
 }
 
 // CHROME-2

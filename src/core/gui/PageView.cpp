@@ -226,16 +226,7 @@ auto XojPageView::searchTextOnPage(const std::string& text, size_t index, size_t
             return true;
         }
 
-        auto pNr = this->page->getPdfPageNr();
-        XojPdfPageSPtr pdf = nullptr;
-        if (pNr != npos) {
-            Document* doc = xournal->getControl()->getDocument();
-
-            doc->lock_shared();
-            pdf = doc->getPdfPage(pNr);
-            doc->unlock_shared();
-        }
-        this->search = std::make_unique<SearchControl>(page, pdf);
+        this->search = std::make_unique<SearchControl>(page, xournal->getControl()->getDocument());
         this->overlayViews.emplace_back(
                 std::make_unique<xoj::view::SearchResultView>(this->search.get(), this, settings));
     }
@@ -245,6 +236,12 @@ auto XojPageView::searchTextOnPage(const std::string& text, size_t index, size_t
     repaintPage();
 
     return found;
+}
+
+void XojPageView::forgetSearchResults() {
+    if (this->search) {
+        this->search->forget();
+    }
 }
 
 void XojPageView::endText() {
@@ -2176,6 +2173,7 @@ void XojPageView::rangeChanged(Range& range) { rerenderRange(range); }
 
 void XojPageView::pageChanged() {
     clearHover(true);
+    forgetSearchResults();
     if (this->xournal) {
         this->xournal->syncMediaAnimations();
     }
