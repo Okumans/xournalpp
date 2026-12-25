@@ -110,23 +110,7 @@ void EraseHandler::eraseStroke(Layer* l, Stroke* s, double x, double y, Range& r
                 return;
             }
 
-            // delete the entire stroke
-            this->doc->lock();
-            auto [stroke, pos] = l->removeElement(s);
-            this->doc->unlock();
-
-            if (pos == -1) {
-                return;
-            }
-            range = range.unite(Range(s->getBoundingBox()));
-
-            // removed the if statement - this prevents us from putting multiple elements into a
-            // stroke erase operation, but it also prevents the crashing and layer issues!
-            if (!this->eraseDeleteUndoAction) {
-                this->eraseDeleteUndoAction = std::make_unique<DeleteUndoAction>(this->page, true);
-            }
-
-            this->eraseDeleteUndoAction->addElement(l, std::move(stroke), pos);
+            deleteWhole(l, s, range);
         } else {  // Default eraser
             auto pos = l->indexOf(s);
             if (pos == -1) {
@@ -174,22 +158,36 @@ void EraseHandler::eraseShape(Layer* l, Shape* s, double x, double y, Range& ran
         return;
     }
 
+    deleteWhole(l, s, range);
+}
+
+void EraseHandler::deleteWhole(Layer* l, Element* e, Range& range) {
     this->doc->lock();
-    auto [shape, pos] = l->removeElement(s);
+    auto [element, pos] = l->removeElement(e);
     this->doc->unlock();
 
     if (pos == -1) {
         return;
     }
-    range = range.unite(Range(s->getBoundingBox()));
+    range = range.unite(Range(e->getBoundingBox()));
+
+    // The undo action puts all of them back into the layer as it was before the gesture, lowest first: count in
+    // what this gesture had already removed from below
+    auto& places = this->deletedFrom[l];
+    auto it = places.begin();
+    for (; it != places.end() && *it <= pos; ++it) {
+        ++pos;
+    }
+    places.insert(it, pos);
 
     if (!this->eraseDeleteUndoAction) {
         this->eraseDeleteUndoAction = std::make_unique<DeleteUndoAction>(this->page, true);
     }
-    this->eraseDeleteUndoAction->addElement(l, std::move(shape), pos);
+    this->eraseDeleteUndoAction->addElement(l, std::move(element), pos);
 }
 
 std::unique_ptr<UndoAction> EraseHandler::finalize() {
+    this->deletedFrom.clear();
     if (this->eraseUndoAction) {
         this->eraseUndoAction->finalize();
         if (this->eraseDeleteUndoAction) {

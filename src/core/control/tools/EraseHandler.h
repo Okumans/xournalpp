@@ -11,7 +11,9 @@
 
 #pragma once
 
-#include <memory>  // for unique_ptr
+#include <cstddef>  // for ptrdiff_t
+#include <map>      // for map
+#include <memory>   // for unique_ptr
 #include <vector>  // for vector
 
 #include "model/PageRef.h"  // for PageRef
@@ -51,6 +53,8 @@ public:
 private:
     void eraseStroke(Layer* l, Stroke* s, double x, double y, Range& range);
     void eraseShape(Layer* l, Shape* s, double x, double y, Range& range);
+    /// Takes the element off the layer as a whole, and records it in eraseDeleteUndoAction
+    void deleteWhole(Layer* l, Element* e, Range& range);
 
 private:
     PageRef page;
@@ -61,6 +65,9 @@ private:
 
     std::unique_ptr<DeleteUndoAction> eraseDeleteUndoAction;
     std::unique_ptr<EraseUndoAction> eraseUndoAction;
+
+    /// For each layer, the places (ascending, as before the gesture) of what deleteWhole() removed from it
+    std::map<const Layer*, std::vector<std::ptrdiff_t>> deletedFrom;
 
     /// Layer and z-order of its elements when the current gesture began (see MixedEraseUndoAction)
     Layer* gestureLayer = nullptr;
