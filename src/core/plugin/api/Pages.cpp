@@ -1,4 +1,35 @@
-#pragma once
+/*
+ * Xournal++
+ *
+ * Lua API, application library: pages, layers and backgrounds
+ *
+ * @author Xournal++ Team
+ * https://github.com/xournalpp/xournalpp
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include "config-features.h"  // for ENABLE_PLUGINS
+
+#ifdef ENABLE_PLUGINS
+
+#include <memory>
+
+#include <stdint.h>
+
+#include "control/Control.h"
+#include "control/PageBackgroundChangeController.h"
+#include "control/layer/LayerController.h"
+#include "control/pagetype/PageTypeHandler.h"
+#include "model/Document.h"
+#include "model/XojPage.h"  // IWYU pragma: keep for XojPage
+#include "plugin/Plugin.h"
+#include "undo/PageBackgroundChangedUndoAction.h"
+#include "undo/PageSizeChangeUndoAction.h"
+#include "util/safe_casts.h"  // for round_cast, as_signed, as_unsigned
+
+#include "Common.h"
+#include "Tables.h"
 
 /**
  * Change page background of current page
@@ -493,3 +524,19 @@ static int applib_setBackgroundName(lua_State* L) {
 
     return 0;
 }
+
+const luaL_Reg xoj::plugin::api::pagesFunctions[] = {
+        {"getPageLabel", applib_getPageLabel},
+        {"changeCurrentPageBackground", applib_changeCurrentPageBackground},
+        {"changeBackgroundPdfPageNr", applib_changeBackgroundPdfPageNr},
+        {"getDocumentStructure", applib_getDocumentStructure},
+        {"setCurrentPage", applib_setCurrentPage},
+        {"deletePages", applib_deletePages},
+        {"setPageSize", applib_setPageSize},
+        {"setCurrentLayer", applib_setCurrentLayer},
+        {"setLayerVisibility", applib_setLayerVisibility},
+        {"setCurrentLayerName", applib_setCurrentLayerName},
+        {"setBackgroundName", applib_setBackgroundName},
+        {nullptr, nullptr}};
+
+#endif

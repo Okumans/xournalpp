@@ -1,4 +1,34 @@
-#pragma once
+/*
+ * Xournal++
+ *
+ * Lua API, application library: files and folders
+ *
+ * @author Xournal++ Team
+ * https://github.com/xournalpp/xournalpp
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include "config-features.h"  // for ENABLE_PLUGINS
+
+#ifdef ENABLE_PLUGINS
+
+#include <cstring>
+#include <exception>  // for exception
+#include <memory>
+
+#include <gtk/gtk.h>
+
+#include "control/Control.h"
+#include "control/ExportHelper.h"
+#include "control/jobs/ExportParameters.h"
+#include "plugin/Plugin.h"
+#include "util/PathUtil.h"  // for clea...
+#include "util/StringUtils.h"
+#include "util/raii/GObjectSPtr.h"  // for GObjectSPtr (font validation)
+
+#include "Common.h"
+#include "Tables.h"
 
 /**
  * Renames file 'from' to file 'to' in the file system.
@@ -222,3 +252,11 @@ static int applib_getFolder(lua_State* L) {
     lua_pushstring(L, p.string().c_str());
     return 1;
 }
+
+const luaL_Reg xoj::plugin::api::filesFunctions[] = {{"glib_rename", applib_glib_rename},
+                                                     {"getFolder", applib_getFolder},
+                                                     {"export", applib_export},
+                                                     {"openFile", applib_openFile},
+                                                     {nullptr, nullptr}};
+
+#endif

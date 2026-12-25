@@ -1,4 +1,26 @@
-#pragma once
+/*
+ * Xournal++
+ *
+ * Lua API, application library: menu entries, buttons and placeholders of the plugin
+ *
+ * @author Xournal++ Team
+ * https://github.com/xournalpp/xournalpp
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include "config-features.h"  // for ENABLE_PLUGINS
+
+#ifdef ENABLE_PLUGINS
+
+#include <limits>  // for numeric_limits
+
+#include "plugin/Plugin.h"
+#include "plugin/PluginShortcut.h"
+#include "util/safe_casts.h"  // for round_cast, as_signed, as_unsigned
+
+#include "Common.h"
+#include "Tables.h"
 
 /**
  * Allow to register menupoints and toolbar buttons. This needs to be called from initUi
@@ -124,3 +146,10 @@ static int applib_setPlaceholderValue(lua_State* L) {
     plugin->setPlaceholderValue(id, value);
     return 0;
 }
+
+const luaL_Reg xoj::plugin::api::uiFunctions[] = {{"registerUi", applib_registerUi},
+                                                  {"registerPlaceholder", applib_registerPlaceholder},
+                                                  {"setPlaceholderValue", applib_setPlaceholderValue},
+                                                  {nullptr, nullptr}};
+
+#endif

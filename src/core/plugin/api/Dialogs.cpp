@@ -1,4 +1,32 @@
-#pragma once
+/*
+ * Xournal++
+ *
+ * Lua API, application library: dialogs
+ *
+ * @author Xournal++ Team
+ * https://github.com/xournalpp/xournalpp
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include "config-features.h"  // for ENABLE_PLUGINS
+
+#ifdef ENABLE_PLUGINS
+
+#include <gtk/gtk.h>
+
+#include "control/Control.h"
+#include "control/settings/Settings.h"
+#include "gui/MainWindow.h"
+#include "gui/dialog/XojOpenDlg.h"  // for xoj::OpenDlg
+#include "gui/dialog/XojSaveDlg.h"  // for xoj::SaveExportDialog
+#include "plugin/Plugin.h"
+#include "util/PopupWindowWrapper.h"  // for PopupWindowWrapper
+#include "util/XojMsgBox.h"
+#include "util/i18n.h"  // for _
+
+#include "Common.h"
+#include "Tables.h"
 
 /**
  * Create a 'Save As' dialog and once the user has chosen the filepath of the location to save
@@ -143,3 +171,10 @@ static int applib_openDialog(lua_State* L) {
 
     return 0;
 }
+
+const luaL_Reg xoj::plugin::api::dialogsFunctions[] = {{"openDialog", applib_openDialog},
+                                                       {"fileDialogSave", applib_fileDialogSave},
+                                                       {"fileDialogOpen", applib_fileDialogOpen},
+                                                       {nullptr, nullptr}};
+
+#endif

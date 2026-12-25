@@ -1,4 +1,31 @@
-#pragma once
+/*
+ * Xournal++
+ *
+ * Lua API, application library: zoom and scrolling
+ *
+ * @author Xournal++ Team
+ * https://github.com/xournalpp/xournalpp
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include "config-features.h"  // for ENABLE_PLUGINS
+
+#ifdef ENABLE_PLUGINS
+
+#include "control/Control.h"
+#include "control/ScrollHandler.h"
+#include "control/zoom/ZoomControl.h"
+#include "gui/Layout.h"
+#include "gui/MainWindow.h"
+#include "model/Document.h"
+#include "model/XojPage.h"  // IWYU pragma: keep for XojPage
+#include "plugin/Plugin.h"
+#include "util/PathUtil.h"    // for clea...
+#include "util/safe_casts.h"  // for round_cast, as_signed, as_unsigned
+
+#include "Common.h"
+#include "Tables.h"
 
 /**
  * Notifies program of any updates to the working document caused
@@ -181,3 +208,11 @@ static int applib_setZoom(lua_State* L) {
 
     return 0;
 }
+
+const luaL_Reg xoj::plugin::api::viewFunctions[] = {
+        {"scrollToPage", applib_scrollToPage}, {"scrollToPos", applib_scrollToPos},
+        {"getScrollPos", applib_getScrollPos}, {"getDisplayDpi", applib_getDisplayDpi},
+        {"getZoom", applib_getZoom},           {"setZoom", applib_setZoom},
+        {"refreshPage", applib_refreshPage},   {nullptr, nullptr}};
+
+#endif

@@ -1,4 +1,35 @@
-#pragma once
+/*
+ * Xournal++
+ *
+ * Lua API, application library: fonts
+ *
+ * @author Xournal++ Team
+ * https://github.com/xournalpp/xournalpp
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include "config-features.h"  // for ENABLE_PLUGINS
+
+#ifdef ENABLE_PLUGINS
+
+#include <cmath>
+#include <cstring>
+
+#include <gtk/gtk.h>
+#include <pango/pango.h>
+
+#include "control/Control.h"
+#include "control/actions/ActionDatabase.h"  // for ActionDatabase
+#include "control/settings/Settings.h"
+#include "enums/Action.enum.h"
+#include "model/Font.h"
+#include "plugin/Plugin.h"
+#include "util/ShippedFonts.h"      // for fontMap
+#include "util/raii/GObjectSPtr.h"  // for GObjectSPtr (font validation)
+
+#include "Common.h"
+#include "Tables.h"
 
 /**
  * Helper function to check if a font family exists on the system
@@ -291,3 +322,8 @@ static int applib_setFont(lua_State* L) {
 
     return 0;
 }
+
+const luaL_Reg xoj::plugin::api::fontsFunctions[] = {
+        {"getFonts", applib_getFonts}, {"getFont", applib_getFont}, {"setFont", applib_setFont}, {nullptr, nullptr}};
+
+#endif

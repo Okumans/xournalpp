@@ -1,4 +1,55 @@
-#pragma once
+/*
+ * Xournal++
+ *
+ * Lua API, application library: the elements of the pages
+ *
+ * @author Xournal++ Team
+ * https://github.com/xournalpp/xournalpp
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include "config-features.h"  // for ENABLE_PLUGINS
+
+#ifdef ENABLE_PLUGINS
+
+#include <cmath>
+#include <cstring>
+#include <memory>
+#include <shared_mutex>
+#include <sstream>
+#include <unordered_set>
+
+#include <gtk/gtk.h>
+#include <stdint.h>
+
+#include "control/Control.h"
+#include "control/Tool.h"
+#include "control/ToolEnums.h"  // for ToolSize, ToolType
+#include "control/settings/Settings.h"
+#include "control/tools/EditSelection.h"
+#include "control/tools/ImageHandler.h"
+#include "gui/MainWindow.h"
+#include "gui/PageView.h"
+#include "gui/XournalView.h"
+#include "model/Document.h"
+#include "model/Element.h"
+#include "model/Font.h"
+#include "model/Image.h"
+#include "model/Link.h"
+#include "model/SplineSegment.h"
+#include "model/Stroke.h"
+#include "model/StrokeStyle.h"
+#include "model/Text.h"
+#include "model/XojPage.h"  // IWYU pragma: keep for XojPage
+#include "plugin/LayerElementsWithSelection.h"
+#include "plugin/Plugin.h"
+#include "undo/InsertUndoAction.h"
+#include "util/i18n.h"        // for _
+#include "util/safe_casts.h"  // for round_cast, as_signed, as_unsigned
+
+#include "Common.h"
+#include "Tables.h"
 
 /*
  * Helper function used in the rest of this code to obtain elements from the document:
@@ -1671,3 +1722,19 @@ static int applib_addToSelection(lua_State* L) {
 
     return 0;
 }
+
+const luaL_Reg xoj::plugin::api::elementsFunctions[] = {{"addStrokes", applib_addStrokes},
+                                                        {"addSplines", applib_addSplines},
+                                                        {"addImages", applib_addImages},
+                                                        {"addTexts", applib_addTexts},
+                                                        {"addLinks", applib_addLinks},
+                                                        {"addToSelection", applib_addToSelection},
+                                                        {"clearSelection", applib_clearSelection},
+                                                        {"getStrokes", applib_getStrokes},
+                                                        {"getElementCount", applib_getElementCount},
+                                                        {"getImages", applib_getImages},
+                                                        {"getTexts", applib_getTexts},
+                                                        {"getLinks", applib_getLinks},
+                                                        {nullptr, nullptr}};
+
+#endif

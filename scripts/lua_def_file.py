@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 
+import glob
 import re
 import sys
 import os.path
@@ -15,32 +16,18 @@ def gather_functions(file_name):
         Yields:
             (c_function_name (str), lua_function_name (str))
 
-        Assumption: lua API is defined via "static const luaL_Reg applib"
+        Assumption: the file has its functions in "const luaL_Reg <name>[] = {...};"
     '''
-    # define the regex pattern and compile them only once for multiple use later
-    start_pattern = re.compile(r'static const luaL_Reg applib\[\] = {')
-    main_pattern = re.compile(r'\s*{"(.*)",\s*(applib_.*)},')
-
-    # already capturing lines?
-    capture = False
-
     with open(file_name, 'r') as file:
-        for line in file:
-            # search for starting pattern (only if not already capturing anyhow)
-            if not capture and start_pattern.match(line):
-                capture = True
-                # make line fit for further detection of an API function
-                line = start_pattern.sub("", line, count=1)
+        content = file.read()
 
-            if capture:
-                # extract information from lines if matching
-                match = main_pattern.match(line)
-                if match:
-                    groups = match.groups()
-                    yield (groups[1], groups[0])
+    tables = re.findall(r'const luaL_Reg [\w:]+\[\] = \{(.*?)\};', content, re.DOTALL)
+    if not tables:
+        raise Exception(f"No luaL_Reg table found in {file_name} -> is this file really defining the lua-API?")
 
-    if not capture:
-        raise Exception("luaL_Reg applib not found -> is this file really defining the lua-API?")
+    for table in tables:
+        for lua_name, c_name in re.findall(r'\{"([^"]*)",\s*(applib_\w+)\}', table):
+            yield (c_name, lua_name)
 
 
 # def docs_for_functions(file_name:str, functions: dict[str, str]):
@@ -221,43 +208,33 @@ def insertToolNames(prefix, file_name):
 
 if __name__ == "__main__":
     # argument handling
-    if len(sys.argv) > 4:
-        print(f"Usage: {sys.argv[0]} [path to the file to inspect] [output path]")
+    if len(sys.argv) > 3:
+        print(f"Usage: {sys.argv[0]} [folder with the files of the API] [output path]")
         quit(-1)
-    else:
-        if len(sys.argv) >= 1:
-            if len(sys.argv) >= 2:
-                file_name = sys.argv[1]
-            else:
-                file_name = "src/core/plugin/luapi_application.h"
-            stem, ext = os.path.splitext(file_name)
-            assert ext in [".h", "cpp"]
-            fn_out = stem + ".def.lua"
 
-            if file_name == "src/core/plugin/luapi_application.h":
-                fn_out = "plugins/luapi_application.def.lua"
-
-        if len(sys.argv) >= 3:
-            fn_out = sys.argv[2]
-
+    folder = sys.argv[1] if len(sys.argv) >= 2 else "src/core/plugin/api"
+    fn_out = sys.argv[2] if len(sys.argv) >= 3 else "plugins/luapi_application.def.lua"
+    file_names = sorted(glob.glob(os.path.join(folder, "*.cpp")))
+    if not file_names:
+        raise Exception(f"No files of the API in {folder}")
 
     # real work
     with open(fn_out, 'w') as f_out:
         print("---@meta", file=f_out)
         print("app = {}", file=f_out)
 
-        # Add functions
-        funcs = dict(gather_functions(file_name))
-        funcs_emitted = set()
-        for x in docs_for_functions(file_name, funcs):
-            funcs_emitted.add(x[0])
-            fmt_luaLS_def(f_out, *x)
-
-        for k in sorted(funcs.keys()):
-            i = funcs[k]
-            if i not in funcs_emitted:
-                print(f"Warning: Did not find doc-comments for API function {i}")
-                fmt_luaLS_def(f_out, i)
+        # Add functions, sorted by name: moving one to another file changes nothing
+        definitions = dict()
+        for file_name in file_names:
+            funcs = dict(gather_functions(file_name))
+            registered = dict(funcs)
+            for name, comments, params in docs_for_functions(file_name, funcs):
+                definitions[name] = (comments, params)
+            for name in registered.values():
+                if name not in definitions:
+                    raise Exception(f"No doc comment for app.{name} in {file_name}")
+        for name in sorted(definitions.keys()):
+            fmt_luaLS_def(f_out, name, *definitions[name])
 
         # Add alias for actions
         print("---@alias Action", file=f_out)

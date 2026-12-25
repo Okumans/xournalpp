@@ -1,10 +1,48 @@
-#pragma once
+/*
+ * Xournal++
+ *
+ * Lua API, application library: actions, tools and colours
+ *
+ * @author Xournal++ Team
+ * https://github.com/xournalpp/xournalpp
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include "config-features.h"  // for ENABLE_PLUGINS
+
+#ifdef ENABLE_PLUGINS
+
+#include <cstring>
+#include <limits>  // for numeric_limits
+#include <sstream>
+
+#include <gtk/gtk.h>
+#include <stdint.h>
+
+#include "control/Control.h"
+#include "control/Tool.h"
+#include "control/ToolEnums.h"               // for ToolSize, ToolType
+#include "control/actions/ActionDatabase.h"  // for ActionDatabase
+#include "control/settings/Settings.h"
+#include "gui/MainWindow.h"
+#include "gui/XournalView.h"
+#include "gui/toolbarMenubar/model/ColorPalette.h"  // for Palette
+#include "model/Font.h"
+#include "model/StrokeStyle.h"
+#include "plugin/Plugin.h"
+#include "util/StringUtils.h"
+#include "util/raii/GVariantSPtr.h"
+#include "util/safe_casts.h"  // for round_cast, as_signed, as_unsigned
+
+#include "Common.h"
+#include "Tables.h"
 
 /**
  * Helper function to convert Lua stack items to GVariant*
  * Returns a floating reference to a new GVariant instance.
  */
-GVariant* lua_to_gvariant(lua_State* L, int idx, const GVariantType* typeHint) {
+static GVariant* lua_to_gvariant(lua_State* L, int idx, const GVariantType* typeHint) {
     if (!typeHint) {
         return nullptr;
     }
@@ -51,7 +89,7 @@ GVariant* lua_to_gvariant(lua_State* L, int idx, const GVariantType* typeHint) {
     }
 }
 
-void lua_push_gvariant(lua_State* L, GVariant* state, const GVariantType* typeHint) {
+static void lua_push_gvariant(lua_State* L, GVariant* state, const GVariantType* typeHint) {
     if (!state || !typeHint) {
         lua_pushnil(L);
         return;
@@ -676,3 +714,13 @@ static int applib_getToolInfo(lua_State* L) {
     }
     return 1;
 }
+
+const luaL_Reg xoj::plugin::api::actionsFunctions[] = {{"getActionState", applib_getActionState},
+                                                       {"changeActionState", applib_changeActionState},
+                                                       {"activateAction", applib_activateAction},
+                                                       {"changeToolColor", applib_changeToolColor},
+                                                       {"getColorPalette", applib_getColorPalette},
+                                                       {"getToolInfo", applib_getToolInfo},
+                                                       {nullptr, nullptr}};
+
+#endif
