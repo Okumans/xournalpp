@@ -263,7 +263,7 @@ def ink_shades(img: Frame, box: tuple[int, int, int, int]) -> tuple[int, int]:
     x0, y0, x1, y1 = box
     crop = img[y0:y1, x0:x1].astype(float)
     lum = crop.sum(axis=2)[crop[..., 2] - crop[..., 0] < 60] / 3
-    ink, paper = float(np.percentile(lum, 0.5)), float(np.median(lum))
+    ink, paper = float(np.percentile(lum, 0.5)), float(np.median(lum))  # pyright: ignore[reportUnknownMemberType]
     level = (lum - ink) / max(1.0, paper - ink)
     return int((level < 0.15).sum()), int(((level >= 0.15) & (level < 0.85)).sum())
 

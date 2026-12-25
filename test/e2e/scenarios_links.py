@@ -13,7 +13,7 @@ from e2elib import AppSettings, Frame, T, frame_diff, make_pdf, region, scenario
 from scenarios_canvas_accent import app_settings
 from scenarios_export import run
 from scenarios_pdflinks import ctrl_click, register_uri_handler
-from scenarios_shape_style import STROKE_SELECTED, relocate, select_object, separators
+from scenarios_shape_style import STROKE_SELECTED, select_object, separators
 
 PAGE_W, PAGE_H = 800, 480
 PAGE_AT = (240, 59, 240 + PAGE_W - 1, 59 + PAGE_H - 1)     # the first page on screen after the start
@@ -43,8 +43,8 @@ def attr(url: str) -> str:
 def document(t: T, urls: dict[str, str], bg: str = "#ffffffff", ink: str = "#202020ff", pages: int = 3) -> Path:
     """Three pages. The first has an element of each kind; `urls` says which are linked. Page 3 has a red line."""
     png = t.work / "picture.png"
-    yy, xx = np.mgrid[0:60, 0:90]
-    img = np.stack([xx * 2 + 40, yy * 3 + 40, np.full_like(xx, 150)], axis=2).astype(np.uint8)
+    yy, xx = np.indices((60, 90))
+    img = np.stack([xx * 2 + 40, yy * 3 + 40, np.full_like(xx, 150)], axis=2).astype(np.uint8)  # pyright: ignore
     write_png(png, img)
     wave = " ".join(f"{60 + i * 4} {60 + 14 * np.sin(i / 5):.2f}" for i in range(41))
 
