@@ -82,6 +82,11 @@ target_link_libraries (test-gtk-integration xoj::core xoj::util gtest_main gtest
 target_compile_features(test-gtk-integration PRIVATE cxx_std_20)
 target_include_directories(test-gtk-integration PRIVATE "${PROJECT_BINARY_DIR}/test" "${CMAKE_CURRENT_SOURCE_DIR}/common")
 
+# Control loads UI files and page templates from the build folder. Without this, building only a test target in a
+# fresh build folder leaves them missing, and every test which creates a Control crashes
+add_dependencies(test-units xournalpp-dev-resources)
+add_dependencies(test-gtk-integration xournalpp-dev-resources)
+
 ###############################################################################
 # Discover and Register Tests
 ###############################################################################
