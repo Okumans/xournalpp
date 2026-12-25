@@ -38,8 +38,7 @@ std::vector<LinkedWords> linkedWordsOf(const xoj::util::Matrix& matrix, PangoLay
 /// The lines over the bytes [start, end) of the text, whether they are a link or not
 std::vector<UnderlineLook::Line> linesOfWords(const xoj::util::Matrix& matrix, PangoLayout* layout, size_t start,
                                               size_t end);
-/// The same as linkedWordsOf(matrix, layout) for a text laid out as TextView draws it. None while it is edited: the
-/// editor draws it then.
+/// The same as linkedWordsOf(matrix, layout) for a text laid out as TextView draws it
 std::vector<LinkedWords> linkedWordsOf(const Text& text);
 
 }  // namespace xoj::view

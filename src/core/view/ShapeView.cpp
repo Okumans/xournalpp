@@ -14,6 +14,7 @@
 #include "util/Util.h"               // for cairo_set_dash_from_vector
 
 #include "BindHighlight.h"   // for expandOutline
+#include "HiddenElements.h"  // for HiddenElements
 #include "HoverHighlight.h"  // for ClosedShapeHoverHighlight, LinearShapeHoverHighlight
 #include "TextView.h"        // for TextView
 
@@ -155,7 +156,7 @@ void ShapeView::draw(const Context& ctx) const {
         }
     }
 
-    if (label && !s->isLabelInEditing()) {
+    if (label && !(ctx.hidden && ctx.hidden->hidesTextOf(s))) {
         // The group above already carries the audio fade and the opacity
         auto labelCtx = ctx;
         labelCtx.fadeOutNonAudio = xoj::view::NORMAL_NON_AUDIO;

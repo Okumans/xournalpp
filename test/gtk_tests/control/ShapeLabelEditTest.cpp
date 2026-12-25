@@ -184,6 +184,11 @@ protected:
     }
 
     TextEditor* editor() const { return pageView->getTextEditor(); }
+    /// Whether the page view leaves the label of this shape out, as an editor draws it
+    bool labelHidden(const Shape* shape) const {
+        const auto hidden = pageView->hiddenElements();
+        return hidden && hidden->hidesTextOf(shape);
+    }
 
     GladeSearchpath paths;
     GtkApplication* app = nullptr;
@@ -205,10 +210,10 @@ TEST_F(ShapeLabelEdit, DoubleClickOpensEditorOnUnselectedShape) {
         doubleClick(200, 150);
         ASSERT_NE(editor(), nullptr);
         EXPECT_EQ(editor()->getLabelShape(), shape);
-        EXPECT_TRUE(shape->isLabelInEditing());
+        EXPECT_TRUE(labelHidden(shape));
         EXPECT_EQ(window->getXournal()->getSelection(), nullptr) << "the label edit leaves nothing selected";
         pageView->endText();
-        EXPECT_FALSE(shape->isLabelInEditing());
+        EXPECT_FALSE(labelHidden(shape));
 
         // On the outline: the first click selects the shape, the double-click still edits its label
         doubleClick(200, 100);
@@ -340,7 +345,7 @@ TEST_F(ShapeLabelEdit, NoChangeNoUndo) {
 
     EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
     EXPECT_DOUBLE_EQ(shape->getFrame().height, frame.height);
-    EXPECT_FALSE(shape->isLabelInEditing());
+    EXPECT_FALSE(labelHidden(shape));
 }
 
 TEST_F(ShapeLabelEdit, PenDoubleTapDrawsDots) {
@@ -348,7 +353,7 @@ TEST_F(ShapeLabelEdit, PenDoubleTapDrawsDots) {
     Shape* shape = addRectangle();
     doubleClick(200, 150);
     EXPECT_EQ(editor(), nullptr);
-    EXPECT_FALSE(shape->isLabelInEditing());
+    EXPECT_FALSE(labelHidden(shape));
     EXPECT_GE(count(ELEMENT_STROKE), 1U) << "the pen draws where it taps";
     EXPECT_EQ(shape->getLabel(), nullptr);
 }
@@ -364,7 +369,7 @@ TEST_F(ShapeLabelEdit, TextBoxOnTopWins) {
     doubleClick(185, 147);
     ASSERT_NE(editor(), nullptr);
     EXPECT_EQ(editor()->getLabelShape(), nullptr) << "the text box is edited, not the label";
-    EXPECT_FALSE(shape->isLabelInEditing());
+    EXPECT_FALSE(labelHidden(shape));
 }
 
 TEST_F(ShapeLabelEdit, ArrowLabel) {
@@ -402,7 +407,7 @@ TEST_F(ShapeLabelEdit, ToolChangeToTextCommitsTheLabel) {
     EXPECT_EQ(editor(), nullptr);
     ASSERT_NE(shape->getLabel(), nullptr);
     EXPECT_EQ(shape->getLabel()->getText(), "x");
-    EXPECT_FALSE(shape->isLabelInEditing());
+    EXPECT_FALSE(labelHidden(shape));
     control->selectTool(TOOL_SMART_SELECT);
     EXPECT_EQ(window->getXournal()->getSelection(), nullptr);
     EXPECT_EQ(count(ELEMENT_TEXT), 0U) << "the label never becomes a text box";
@@ -419,7 +424,7 @@ TEST_F(ShapeLabelEdit, ToolChangeToPenCommitsTheLabel) {
     EXPECT_EQ(editor(), nullptr);
     ASSERT_NE(shape->getLabel(), nullptr);
     EXPECT_EQ(shape->getLabel()->getText(), "pen");
-    EXPECT_FALSE(shape->isLabelInEditing());
+    EXPECT_FALSE(labelHidden(shape));
 }
 
 TEST_F(ShapeLabelEdit, UndoWhileEditingCommitsThenUndoes) {
@@ -431,7 +436,7 @@ TEST_F(ShapeLabelEdit, UndoWhileEditingCommitsThenUndoes) {
     UndoRedoController::undo(control.get());
     EXPECT_EQ(editor(), nullptr);
     EXPECT_EQ(shape->getLabel(), nullptr);
-    EXPECT_FALSE(shape->isLabelInEditing());
+    EXPECT_FALSE(labelHidden(shape));
     UndoRedoController::redo(control.get());
     ASSERT_NE(shape->getLabel(), nullptr);
     EXPECT_EQ(shape->getLabel()->getText(), "typed");
@@ -550,7 +555,7 @@ TEST_F(ShapeLabelEdit, StyleRowCannotReachALabelThatIsBeingEdited) {
     ASSERT_EQ(editor()->getLabelShape(), edited);
     EXPECT_EQ(controller->state().kind, xoj::stylebar::ContextKind::TextEditor);
     EXPECT_TRUE(controller->state().labelEditorOpen);
-    EXPECT_TRUE(edited->isLabelInEditing());
+    EXPECT_TRUE(labelHidden(edited));
     ASSERT_NE(editor(), nullptr);
 
     // Selecting a shape while editing commits the editor first
@@ -560,7 +565,7 @@ TEST_F(ShapeLabelEdit, StyleRowCannotReachALabelThatIsBeingEdited) {
     EXPECT_EQ(editor(), nullptr);
     ASSERT_NE(edited->getLabel(), nullptr);
     EXPECT_EQ(edited->getLabel()->getText(), "typed");
-    EXPECT_FALSE(edited->isLabelInEditing());
+    EXPECT_FALSE(labelHidden(edited));
     control->clearSelection();
 }
 

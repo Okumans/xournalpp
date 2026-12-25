@@ -243,6 +243,8 @@ Changes of the Okumans/xournalpp fork:
   (`timeLimit` in the `[plugin]` section of its `plugin.ini` changes the limit).
   The commands of plugins are greyed out while a job runs, and end an erasure
   before they change the page
+* While a text box or a shape label is edited, its page thumbnails and layer
+  previews show it as it was, instead of leaving a gap
 
 ## 1.3.8
 

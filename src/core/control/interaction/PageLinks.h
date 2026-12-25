@@ -64,7 +64,7 @@ private:
 bool hasLinkedElements(const XojPage& page);
 
 /// The looks of an element with links, for xoj::view::LinkMarks
-std::vector<std::unique_ptr<xoj::view::LinkLook>> linkLooksOf(const Element& e);
+std::vector<std::unique_ptr<xoj::view::LinkLook>> linkLooksOf(const Element& e, bool withText = true);
 
 /// The linked words of elements. Laying a text out takes time, and the pointer asks again and again.
 class LinkedWordsCache {

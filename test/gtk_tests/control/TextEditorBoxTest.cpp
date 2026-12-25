@@ -152,7 +152,7 @@ protected:
 };
 }  // namespace
 
-TEST_F(TextEditorBoxTest, ATextEmptiedAndRestoredByUndoIsNotStillBeingEdited) {
+TEST_F(TextEditorBoxTest, ATextEmptiedComesBackByUndo) {
     makeText("abc");
     openText();
     TextEditorTestPeer::selectAll(te.get());
@@ -162,20 +162,7 @@ TEST_F(TextEditorBoxTest, ATextEmptiedAndRestoredByUndoIsNotStillBeingEdited) {
 
     UndoRedoController::undo(control.get());
     ASSERT_NE(text(), nullptr);
-    EXPECT_FALSE(text()->isInEditing()) << "the text is in the layer but is not drawn";
     EXPECT_EQ(text()->getText(), "abc");
-}
-
-TEST_F(TextEditorBoxTest, ACopyOfATextWhichIsBeingEditedIsNotEdited) {
-    makeText("abc");
-    openText();
-    ASSERT_TRUE(text()->isInEditing());
-    EXPECT_FALSE(text()->cloneText()->isInEditing());
-    // What an export or a print works on: it would leave the text out
-    const auto copy = control->getCurrentPage()->copyForOutput();
-    const auto* copied = dynamic_cast<const Text*>(copy->getSelectedLayer()->getElements().front().get());
-    ASSERT_NE(copied, nullptr);
-    EXPECT_FALSE(copied->isInEditing());
 }
 
 TEST_F(TextEditorBoxTest, ClicksBesideAndOutsideTheLines) {
@@ -263,7 +250,6 @@ TEST_F(TextEditorBoxTest, ATextClosedUnchangedAddsNoUndoStep) {
     EXPECT_TRUE(undo->canRedo());
     EXPECT_EQ(undo->undoDescription(), step);
     EXPECT_EQ(text(), before);
-    EXPECT_FALSE(text()->isInEditing());
 
     // Changed and changed back is unchanged too
     openText();
@@ -274,7 +260,6 @@ TEST_F(TextEditorBoxTest, ATextClosedUnchangedAddsNoUndoStep) {
     close();
     EXPECT_TRUE(undo->canRedo());
     EXPECT_EQ(undo->undoDescription(), step);
-    EXPECT_FALSE(text()->isInEditing());
 }
 
 TEST_F(TextEditorBoxTest, EveryKindOfChangeAddsAnUndoStep) {
@@ -317,7 +302,6 @@ TEST_F(TextEditorBoxTest, EveryKindOfChangeAddsAnUndoStep) {
         change();
         close();
         EXPECT_FALSE(undo->canRedo()) << "no undo step";
-        EXPECT_FALSE(text()->isInEditing());
         UndoRedoController::undo(control.get());
     }
 }

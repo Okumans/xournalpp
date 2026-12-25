@@ -421,6 +421,8 @@ xoj::util::CairoSurfaceSPtr XournalView::renderPixels(const xoj::util::Point<dou
         DocumentView view;
         const auto pdfCache = getCache();
         view.setPdfCache(pdfCache.get());
+        const auto hidden = page->hiddenElements();  // as the canvas shows it
+        view.setHidden(hidden.get());
         std::shared_lock<Document> lock(*getDocument());
         view.drawPage(page->getPage(), cr.get(), false);
     } else if (this->mediaAnimationController) {

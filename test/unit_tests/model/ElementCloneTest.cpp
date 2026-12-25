@@ -128,10 +128,7 @@ TEST(ElementClone, text) {
     t.setJustify(true);
     t.setBold(0, 5, true);
     t.setTransformation(xoj::util::Matrix::TRANSLATION(10, 20));
-    t.setInEditing(true);
     expectCloneIsTheSame(t);
-    // No editor is open on a copy
-    EXPECT_FALSE(t.cloneText()->isInEditing());
     EXPECT_EQ(t.cloneText()->getEffectiveBounds().width, t.getEffectiveBounds().width);
 }
 

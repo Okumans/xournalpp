@@ -191,7 +191,7 @@ bool hasLinkedElements(const XojPage& page) {
     });
 }
 
-std::vector<std::unique_ptr<xoj::view::LinkLook>> linkLooksOf(const Element& e) {
+std::vector<std::unique_ptr<xoj::view::LinkLook>> linkLooksOf(const Element& e, bool withText) {
     const auto& interaction = interactionFor(e);
     std::vector<std::unique_ptr<xoj::view::LinkLook>> looks;
     if (e.getLink()) {
@@ -200,8 +200,10 @@ std::vector<std::unique_ptr<xoj::view::LinkLook>> linkLooksOf(const Element& e) 
         }
     }
     std::vector<xoj::view::UnderlineLook::Line> lines;
-    for (const auto& words: interaction.linkedWords(e)) {
-        lines.insert(lines.end(), words.lines.begin(), words.lines.end());
+    if (withText) {
+        for (const auto& words: interaction.linkedWords(e)) {
+            lines.insert(lines.end(), words.lines.begin(), words.lines.end());
+        }
     }
     if (!lines.empty()) {
         looks.push_back(std::make_unique<xoj::view::UnderlineLook>(std::move(lines)));

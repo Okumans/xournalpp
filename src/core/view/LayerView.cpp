@@ -7,6 +7,7 @@
 #include "model/Layer.h"    // for Layer
 
 #include "DebugShowRepaintBounds.h"  // for IF_DEBUG_REPAINT
+#include "HiddenElements.h"          // for HiddenElements
 #include "LinkLook.h"                // for LinkLook, LinkMarks
 #include "View.h"                    // for Context, ElementView
 
@@ -19,7 +20,7 @@ const Layer* LayerView::getLayer() const { return layer; }
 namespace {
 void drawLinked(const Element& e, const Context& ctx) {
     const auto& marks = *ctx.linkMarks;
-    const auto looks = marks.looksOf(e);
+    const auto looks = marks.looksOf(e, !(ctx.hidden && ctx.hidden->hidesTextOf(&e)));
     const auto paint = [&](bool behind) {
         for (const auto& look: looks) {
             if (look->restsBehind() == behind) {
@@ -43,7 +44,11 @@ void LayerView::draw(const Context& ctx) const {
     double maxY;
     cairo_clip_extents(ctx.cr, &minX, &minY, &maxX, &maxY);
 
+    const HiddenElements* const hidden = ctx.hidden;
     for (auto const& e: layer->getElementsView()) {
+        if (hidden && hidden->hides(e)) {
+            continue;
+        }
 
         IF_DEBUG_REPAINT({
             auto cr = ctx.cr;

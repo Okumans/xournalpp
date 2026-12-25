@@ -56,10 +56,10 @@ protected:
         runMainLoop(20);
     }
 
-    /// What the elements of a page say; "(hidden)" marks a text which is still being edited and so is not drawn
+    /// What the elements of a page say
     std::string contents(size_t pageNo) const {
         std::string out;
-        auto text = [&](const Text* t) { out += " '" + t->getText() + "'" + (t->isInEditing() ? "(hidden)" : ""); };
+        auto text = [&](const Text* t) { out += " '" + t->getText() + "'"; };
         for (const Element* e: layerOf(pageNo)->getElementsView()) {
             if (const auto* t = dynamic_cast<const Text*>(e)) {
                 text(t);
