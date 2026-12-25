@@ -10,14 +10,14 @@
  */
 #pragma once
 
-#include <memory>  // for unique_ptr
+#include <memory>  // for shared_ptr, unique_ptr
 
 #include <adwaita.h>  // for AdwWindowTitle
-#include <poppler.h>  // for PopplerDocument
+#include <gtk/gtk.h>
 
 #include "gui/Builder.h"              // for Builder
+#include "model/FormulaPdf.h"         // for FormulaPdf
 #include "util/Color.h"               // for Color
-#include "util/raii/GObjectSPtr.h"    // for GObjectSPtr
 #include "util/raii/GtkWindowUPtr.h"  // for GtkWindowUPtr
 #include "view/Mask.h"                // for Mask
 
@@ -40,7 +40,7 @@ public:
      * Set temporary Tex render and queue a re-draw.
      * @param pdf PDF document with rendered TeX.
      */
-    void setTempRender(PopplerDocument* pdf);
+    void setTempRender(std::shared_ptr<const FormulaPdf> pdf);
 
     /**
      * Set TeX preview background color to the given color.
@@ -83,7 +83,7 @@ protected:
     /**
      * Source page from which we render the preview.
      */
-    xoj::util::GObjectSPtr<PopplerPage> previewPdfPage;
+    std::shared_ptr<const FormulaPdf> previewPdf;
 
     /// The "empty or invalid formula" notice laid over the preview card
     GtkRevealer* texErrorRevealer;

@@ -14,13 +14,12 @@
 #include <memory>
 #include <string>  // for string
 
-#include <cairo.h>    // for cairo_surface_t, cairo_status_t
-#include <glib.h>     // for GError
-#include <poppler.h>  // for PopplerDocument
+#include <cairo.h>  // for cairo_surface_t, cairo_status_t
+#include <glib.h>   // for GError
 
 #include "util/raii/CairoWrappers.h"
-#include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
 
+#include "FormulaPdf.h"
 #include "RectangularElement.h"
 
 class ObjectInputStream;
@@ -50,11 +49,9 @@ public:
     cairo_surface_t* getImage() const;
 
     /**
-     * @return The PDF Document, if rendered as a PDF.
-     *
-     * The document needs to be referenced, if it will be hold somewhere
+     * @return The PDF, if rendered as a PDF. The copies of a formula share it.
      */
-    PopplerDocument* getPdf() const;
+    const std::shared_ptr<const FormulaPdf>& getPdf() const;
 
     // text tag to alow latex
     void setText(std::string text);
@@ -92,7 +89,7 @@ private:
     /**
      * Tex PDF Document, if rendered as PDF
      */
-    xoj::util::GObjectSPtr<PopplerDocument> pdf;
+    std::shared_ptr<const FormulaPdf> pdf;
 
     /**
      * Tex image, if rendered as image. Note: this is deprecated and subject to removal in a later version.
