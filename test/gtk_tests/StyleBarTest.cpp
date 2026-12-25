@@ -269,6 +269,7 @@ protected:
             GTEST_SKIP() << "Requires a GTK display";
         }
         adw_init();
+        xoj::util::gtk::keepClosedChoosersUntilReported();
         palette = std::make_unique<Palette>(fs::path{});
         palette->load_default();
 
@@ -1030,7 +1031,6 @@ TEST_F(StyleBarTest, AClosedDialogIsStillThereWhenGtkReportsIt) {
         report->windowWasThere = !report->windowFreed;
         report->made = true;
     };
-    xoj::util::gtk::keepClosedDialogsUntilReported();
 
     Report color;
     xoj::util::GObjectSPtr<GtkColorDialog> colorDialog(gtk_color_dialog_new(), xoj::util::adopt);
@@ -1084,7 +1084,6 @@ TEST_F(StyleBarTest, FontChooserStartsAtTheCurrentFamily) {
             5);
 #pragma GCC diagnostic pop
     EXPECT_EQ(selected, wanted);
-    xoj::util::gtk::keepClosedDialogsUntilReported();
     gtk_window_close(dialog);  // As the user does. Just destroyed, GtkFontDialog would go on using it
     pump(30);
 }

@@ -36,6 +36,7 @@
 #include "gui/dialog/PrintPagesTab.h"
 #include "model/Document.h"
 #include "model/XojPage.h"
+#include "util/GtkUtil.h"
 #include "util/PathUtil.h"
 #include "util/raii/GObjectSPtr.h"
 
@@ -187,6 +188,7 @@ protected:
     void SetUp() override {
         gtk_init();
         adw_init();
+        xoj::util::gtk::keepClosedChoosersUntilReported();  // As in the program. It must leave this dialog alone
         paths.addSearchDirectory(fs::path(PROJECT_BINARY_DIR) / "ui");
         paths.addSearchDirectory(fs::path(PROJECT_SOURCE_DIR) / "ui");
 

@@ -34,7 +34,7 @@
 #include "gui/XournalView.h"                 // for XournalView
 #include "model/Document.h"                  // for Document
 #include "undo/UndoRedoHandler.h"            // for UndoRedoHandler
-#include "util/GtkUtil.h"                    // for keepClosedDialogsUntilReported
+#include "util/GtkUtil.h"                    // for keepClosedChoosersUntilReported
 #include "util/PathUtil.h"                   // for getConfigFolder, openFil...
 #include "util/PlaceholderString.h"          // for PlaceholderString
 #include "util/StringUtils.h"                // for markup_escape, char_cast
@@ -412,7 +412,7 @@ void on_open_files(GApplication* application, gpointer f, gint numFiles, gchar* 
 void on_startup(GApplication* application, XMPtr app_data) {
     XournalMain::initLocalisation();
     ensure_input_model_compatibility();
-    xoj::util::gtk::keepClosedDialogsUntilReported();
+    xoj::util::gtk::keepClosedChoosersUntilReported();
     const MigrateResult migrateResult = migrateSettings();
 
     app_data->gladePath = std::make_unique<GladeSearchpath>();

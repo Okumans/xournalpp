@@ -244,9 +244,9 @@ xoj::util::GObjectSPtr<GdkTexture> cairoSurfaceToGdkTexture(cairo_surface_t* sur
 
 static void keepUntilReported(GtkWidget* window, gpointer) {
     G_GNUC_BEGIN_IGNORE_DEPRECATIONS
-    const bool isDialog = GTK_IS_DIALOG(window);
+    const bool isChooser = GTK_IS_COLOR_CHOOSER(window) || GTK_IS_FONT_CHOOSER(window);
     G_GNUC_END_IGNORE_DEPRECATIONS
-    if (isDialog) {
+    if (isChooser) {
         // The result of a GTask is reported in an idle callback of a higher priority
         g_idle_add_full(
                 G_PRIORITY_LOW, +[](gpointer) -> gboolean { return G_SOURCE_REMOVE; }, g_object_ref(window),
@@ -254,7 +254,7 @@ static void keepUntilReported(GtkWidget* window, gpointer) {
     }
 }
 
-void keepClosedDialogsUntilReported() {
+void keepClosedChoosersUntilReported() {
     static bool done = false;
     if (std::exchange(done, true)) {
         return;
