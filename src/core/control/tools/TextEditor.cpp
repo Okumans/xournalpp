@@ -331,7 +331,8 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
                                              auto* self = static_cast<TextEditor*>(p);
                                              self->prepareTextEditHistory();
                                              if (self->currentWrapWidth == Text::NO_WRAP) {
-                                                 self->currentWrapWidth = self->previousBoundingBox.getWidth();
+                                                 // In the text's own units, not the page's
+                                                 self->currentWrapWidth = self->boxes.theoreticalSize.width;
                                              }
                                          }),
                                          this));
@@ -377,6 +378,9 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
                                          G_CALLBACK(+[](GtkGestureDrag*, gdouble offsetX, gdouble offsetY, gpointer p) {
                                              auto* self = static_cast<TextEditor*>(p);
                                              self->textElement->setWrap(self->currentWrapWidth);
+                                             // A click which did not move the handle has not told the layout yet
+                                             self->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
+                                             self->repaintEditor(true);
                                              self->recordTextEditHistory();
                                          }),
                                          this));
@@ -2225,11 +2229,18 @@ void TextEditor::insertPastedText(const char* text) {
     this->contentsChanged(true);
     this->repaintEditor();
 
-    if (this->textElement->getWrap() == Text::NO_WRAP && this->previousBoundingBox.maxX > this->page->getWidth()) {
-        this->textElement->setWrap(this->page->getWidth() - this->previousBoundingBox.minX);
-        this->currentWrapWidth = this->textElement->getWrap();
-        this->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
-        this->repaintEditor(true);
+    // Wrap a line which now reaches over the right edge of the page. The wrap width is in the text's own units: divide
+    // the distance on the page by how far one unit of a line reaches to the right.
+    const double overflow = this->previousBoundingBox.maxX - this->page->getWidth();
+    const double reach = this->textElement->getTransformation().applyToVector({1, 0}).x;
+    if (this->textElement->getWrap() == Text::NO_WRAP && overflow > 0 && reach > 0) {
+        const double wrap = this->boxes.theoreticalSize.width - overflow / reach;
+        if (wrap > 0) {
+            this->textElement->setWrap(wrap);
+            this->currentWrapWidth = wrap;
+            this->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
+            this->repaintEditor(true);
+        }
     }
 
     this->endTextEditHistoryGroup();

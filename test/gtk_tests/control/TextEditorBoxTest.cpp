@@ -316,3 +316,51 @@ TEST_F(TextEditorBoxTest, EveryKindOfChangeAddsAnUndoStep) {
         UndoRedoController::undo(control.get());
     }
 }
+
+TEST_F(TextEditorBoxTest, ClickingTheWrapHandleOfATransformedTextKeepsItsLines) {
+    struct Case {
+        const char* name;
+        double scale;
+        double angle;
+    };
+    for (const auto& c: {Case{"half size", 0.5, 0}, Case{"double size", 2, 0}, Case{"rotated", 1, 0.5}}) {
+        SCOPED_TRACE(c.name);
+        makeText("one two three four\nfive");
+        const auto origin = text()->getOrigin();
+        text()->scale(origin.x, origin.y, c.scale, c.scale, 0, false);
+        text()->rotate(origin.x, origin.y, c.angle);
+        openText();
+        const double width = te->getTextElement()->getNaturalSize().width;
+        ASSERT_TRUE(TextEditorTestPeer::clickWrapHandle(te.get()));
+        EXPECT_NEAR(te->getTextElement()->getWrap(), width, 0.01);
+        EXPECT_EQ(pango_layout_get_line_count(te->getUpToDateLayout()), 2);
+        close();
+        UndoRedoController::undo(control.get());  // the wrap width
+        UndoRedoController::undo(control.get());  // the text
+        ASSERT_EQ(text(), nullptr);
+    }
+}
+
+TEST_F(TextEditorBoxTest, PastingBeyondThePageWrapsAtItsEdgeInTheTextsOwnScale) {
+    const double pageWidth = control->getCurrentPage()->getWidth();
+    std::string words;
+    for (int i = 0; i < 200; i++) {
+        words += "word ";
+    }
+    for (double scale: {0.5, 2.0}) {
+        SCOPED_TRACE(scale);
+        makeText("a ");
+        const auto origin = text()->getOrigin();
+        text()->scale(origin.x, origin.y, scale, scale, 0, false);
+        openText();
+        TextEditorTestPeer::moveCursorToEnd(te.get());
+        TextEditorTestPeer::insertPasted(te.get(), words.c_str());
+        const auto& box = te->getContentBoundingBox();
+        EXPECT_LE(box.maxX, pageWidth + 0.5);
+        EXPECT_GT(box.maxX, pageWidth - 40 * scale) << "wrapped far before the edge";
+        close();
+        UndoRedoController::undo(control.get());  // the paste
+        UndoRedoController::undo(control.get());  // the text
+        ASSERT_EQ(text(), nullptr);
+    }
+}
