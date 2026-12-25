@@ -243,9 +243,9 @@ def laser_hides_bar(t: T) -> None:
     t.tool("pen")
     t.check(row_visible(t), "pen shows the style bar")
     t.tool("laser")
-    t.check(not row_visible(t), "laser pointer hides the style bar")
+    t.check(bool(t.wait_for(lambda: not row_visible(t))), "laser pointer hides the style bar")
     t.tool("pen")
-    t.check(row_visible(t), "switching back to pen shows the style bar again")
+    t.check(bool(t.wait_for(lambda: row_visible(t))), "switching back to pen shows the style bar again")
 
 
 # ----------------------------------------------------------------------------------------------------------------

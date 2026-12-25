@@ -51,7 +51,7 @@ configure_file (
 ###############################################################################
 
 # Get all unit test source files
-file (GLOB_RECURSE test-units-sources
+file (GLOB_RECURSE test-units-sources CONFIGURE_DEPENDS
   unit_tests/*.cpp
   main.cpp
 )
@@ -63,15 +63,15 @@ list(APPEND test-units-sources "${test-xdg-isolation-source}")
 add_executable (test-units EXCLUDE_FROM_ALL ${test-units-sources})
 target_link_libraries (test-units xoj::core xoj::util gtest)
 target_compile_features(test-units PRIVATE cxx_std_20)
-target_include_directories(test-units PRIVATE "${PROJECT_BINARY_DIR}/test" "${PROJECT_SOURCE_DIR}/src")
-add_dependencies(test-units xournalpp-dev-fonts)
+target_include_directories(test-units PRIVATE "${PROJECT_BINARY_DIR}/test" "${PROJECT_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/common")
 
 ###############################################################################
 # Define test-gtk-integration
 ###############################################################################
 
 # Get all test-gtk test source files
-file (GLOB_RECURSE test-gtk-sources
+file (GLOB_RECURSE test-gtk-sources CONFIGURE_DEPENDS
         gtk_tests/*.cpp
         )
 list(APPEND test-gtk-sources "${test-xdg-isolation-source}")
@@ -80,8 +80,13 @@ list(APPEND test-gtk-sources "${test-xdg-isolation-source}")
 add_executable (test-gtk-integration EXCLUDE_FROM_ALL ${test-gtk-sources})
 target_link_libraries (test-gtk-integration xoj::core xoj::util gtest_main gtest)
 target_compile_features(test-gtk-integration PRIVATE cxx_std_20)
-target_include_directories(test-gtk-integration PRIVATE "${PROJECT_BINARY_DIR}/test")
-add_dependencies(test-gtk-integration xournalpp-dev-fonts)
+target_include_directories(test-gtk-integration PRIVATE "${PROJECT_BINARY_DIR}/test" "${CMAKE_CURRENT_SOURCE_DIR}/common")
+
+# Control loads UI files and page templates from the build folder, and the tests need the fonts which this brings
+# along. Without it, building only a test target in a fresh build folder leaves them missing, and every test which
+# creates a Control crashes
+add_dependencies(test-units xournalpp-dev-resources)
+add_dependencies(test-gtk-integration xournalpp-dev-resources)
 
 ###############################################################################
 # Discover and Register Tests
@@ -119,7 +124,7 @@ gtest_discover_tests(test-gtk-integration
 # Define benchmarks: gtest-like app with benchmark units - not added to CTest or the `test` target
 ###############################################################################
 
-file (GLOB_RECURSE benchmarks-sources benchmarks/*.cpp)
+file (GLOB_RECURSE benchmarks-sources CONFIGURE_DEPENDS benchmarks/*.cpp)
 add_executable (benchmarks EXCLUDE_FROM_ALL ${benchmarks-sources})
 target_link_libraries (benchmarks xoj::core xoj::util gtest_main gtest)
 target_include_directories(benchmarks PRIVATE "${PROJECT_BINARY_DIR}/test")

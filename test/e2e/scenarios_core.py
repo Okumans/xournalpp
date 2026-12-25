@@ -385,7 +385,8 @@ def _sidebar_width(img: Frame, right: bool) -> int:
     if right:
         row = row[::-1]
     other = np.abs(row - row[2]).sum(axis=1) > 6
-    return int(other[2:].argmax()) + 2
+    edges = other[2:].nonzero()[0]
+    return (int(edges[0]) if edges.size else 0) + 2
 
 
 def _sidebar_resize_scenario(t: T, right: bool) -> None:

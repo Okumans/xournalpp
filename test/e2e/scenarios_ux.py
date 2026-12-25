@@ -4,7 +4,7 @@ Every behaviour is driven through real key presses.
 """
 import time
 
-from e2elib import (AppSettings, Frame, HEADER_BOTTOM, Rect, STATUS_TOP, StrokeSpec, T, count_color, frame_diff, make_pdf,
+from e2elib import (AppSettings, Frame, HEADER_BOTTOM, PALETTE_ROWS, Rect, STATUS_TOP, StrokeSpec, T, count_color, frame_diff, make_pdf,
                     region, scenario)
 
 HEADER = (0, 0, 1280, 52)
@@ -133,11 +133,18 @@ def palette_ctrl_np(t: T) -> None:
     top = t.frame()
     t.snap("np-top")
     # One press is one step (also with a non-Latin layout active: XOPP_INJECT_LAYOUT=us,th XOPP_INJECT_GROUP=1).
+    # The search entry shows a focus ring only for a few seconds after a key, so "back at the top" compares the rows
+    def moved() -> int:
+        return changed(top, t.frame(), PALETTE_ROWS)
+
     t.combo("ctrl+n")
+    t.wait_for(lambda: moved() > 300, what="selection one down")
     t.settle(timeout=2, quiet=0.2)
     t.snap("np-down1")
     t.check(changed(top, t.frame(), (0, 52, 1280, 720)) > 300, "a single Ctrl+N moves the selection")
+    first_down = t.frame()
     t.combo("ctrl+n")
+    t.wait_for(lambda: changed(first_down, t.frame(), PALETTE_ROWS) > 300, what="selection two down")
     t.settle(timeout=2, quiet=0.2)
     down = t.frame()
     t.snap("np-down2")
@@ -145,16 +152,19 @@ def palette_ctrl_np(t: T) -> None:
     t.check(changed(top, down, (0, 52, 1280, 720)) < 40000, "Ctrl+N stays in the palette (no new document)")
     t.combo("ctrl+p")
     t.combo("ctrl+p")
+    t.wait_for(lambda: moved() < 300, what="selection back at the top")
     t.settle(timeout=2, quiet=0.2)
     t.snap("np-up2")
-    t.check(changed(top, t.frame(), (0, 52, 1280, 720)) < 300, "Ctrl+P moves the selection back up (no print dialog)")
+    t.check(moved() < 300, "Ctrl+P moves the selection back up (no print dialog)")
     t.combo("ctrl+j")
+    t.wait_for(lambda: moved() > 300, what="selection down")
     t.settle(timeout=2, quiet=0.2)
     t.check(changed(top, t.frame(), (0, 52, 1280, 720)) > 300, "Ctrl+J moves down")
     t.combo("ctrl+k")
+    t.wait_for(lambda: moved() < 300, what="selection back at the top")
     t.settle(timeout=2, quiet=0.2)
     t.snap("np-ctrlk")
-    t.check(changed(top, t.frame(), (0, 52, 1280, 720)) < 300, "Ctrl+K moves up and keeps the palette open")
+    t.check(moved() < 300, "Ctrl+K moves up and keeps the palette open")
     t.key("Escape")
     t.settle()
 

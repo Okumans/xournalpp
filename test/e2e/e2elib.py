@@ -929,6 +929,10 @@ class T:
             s["selectedToolbar"] = layout.name
         if not keep_settings:
             (cfg / "settings.xml").write_text(self.settings_xml(s))
+        # Only "Print to File" in the print dialog: without this GTK also lists the printers of the machine which runs the
+        # suite, which come up at any time, and a click meant for the file printer could print on paper
+        (self.xdg / "config" / "gtk-4.0").mkdir(exist_ok=True)
+        (self.xdg / "config" / "gtk-4.0" / "settings.ini").write_text("[Settings]\ngtk-print-backends=file\n")
         env = dict(self.sess.base_env, XDG_CONFIG_HOME=str(self.xdg / "config"), XDG_DATA_HOME=str(self.xdg / "data"),
                    XDG_CACHE_HOME=str(self.xdg / "cache"), XDG_STATE_HOME=str(self.xdg / "state"),
                    GTK_A11Y="none", G_MESSAGES_DEBUG="", HOME=str(self.work / "home"))
@@ -1374,11 +1378,26 @@ class T:
 
         ok = self.wait_for(saved, timeout, what="save")
         if ok:
-            # The blocking save job restores action sensitivity and canvas focus after writing the file.
+            # The blocking save job restores action sensitivity and canvas focus only after writing the file, and keys
+            # pressed before that are lost
+            self.wait_for(self.actions_enabled, timeout, what="actions enabled again")
             self.settle(quiet=0.5)
         elif required:
             self.check(False, "the document was saved", f"{self.doc_path} did not change within {timeout:g} s")
         return ok
+
+    def actions_enabled(self) -> bool:
+        """Whether the main window takes commands: a blocking job (saving, ...) disables its actions while it runs. Asks
+        over D-Bus, as the screen may not show either state yet."""
+        _, names, _ = self.sess.gdbus(["call", "--session", "--dest", "org.freedesktop.DBus", "--object-path",
+                                       "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.ListNames"])
+        for name in re.findall(r"'(:[0-9.]+)'", names):      # the application does not own a name of its own
+            code, out, _ = self.sess.gdbus(["call", "--session", "--dest", name, "--object-path",
+                                            "/com/github/xournalpp/xournalpp/window/1", "--method",
+                                            "org.gtk.Actions.Describe", "save"])
+            if code == 0:
+                return out.startswith("((true")
+        return False
 
     def doc(self) -> Doc:
         return read_xopp(self.doc_path)

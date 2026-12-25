@@ -22,19 +22,12 @@
 #include "undo/UndoRedoHandler.h"
 
 #include "ToolFixture.h"
+#include "WaitFor.h"
 
 #ifndef G_OS_WIN32
 namespace {
-/// Runs the main loop until the condition holds
-bool waitFor(const std::function<bool()>& condition) {
-    const gint64 end = g_get_monotonic_time() + 20 * G_USEC_PER_SEC;
-    const guint wake = g_timeout_add(5, +[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr);
-    while (!condition() && g_get_monotonic_time() < end) {
-        g_main_context_iteration(nullptr, true);
-    }
-    g_source_remove(wake);
-    return condition();
-}
+/// As xoj::test::waitFor, with the time which running LaTeX or an export may take on a busy machine
+bool waitFor(const std::function<bool()>& condition) { return xoj::test::waitFor(condition, 20); }
 
 GtkWidget* findWidget(GtkWidget* root, const std::function<bool(GtkWidget*)>& matches) {
     if (matches(root)) {
@@ -219,8 +212,7 @@ TEST_F(LatexRender, recolourOfAReplacedDocumentLeavesTheNewOneAlone) {
 
     openGate(0);
     // Nothing tells when a cancelled job is gone: give its callback the time it would need to commit
-    const gint64 until = g_get_monotonic_time() + G_USEC_PER_SEC;
-    waitFor([until] { return g_get_monotonic_time() > until; });
+    xoj::test::runMainLoop(1000);
     EXPECT_FALSE(control->getUndoRedoHandler()->isChanged()) << control->getUndoRedoHandler()->undoDescription();
 }
 #endif

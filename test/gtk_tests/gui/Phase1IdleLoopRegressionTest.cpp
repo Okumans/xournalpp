@@ -31,9 +31,11 @@
 #include "util/Color.h"
 #include "util/raii/CairoWrappers.h"
 
+#include "WaitFor.h"
 #include "filesystem.h"
 
 namespace {
+using xoj::test::waitFor;
 
 int drainMainContext(int maxIterations = 200) {
     int count = 0;
@@ -41,21 +43,6 @@ int drainMainContext(int maxIterations = 200) {
         ++count;
     }
     return count;
-}
-
-/// Bounded wait: some libadwaita versions (e.g. 1.5) finish AdwOverlaySplitView's show/hide on a later frame.
-template <typename Pred>
-bool waitForMainLoopCondition(Pred&& pred, int timeoutMs = 2500) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
-    while (std::chrono::steady_clock::now() < deadline) {
-        drainMainContext(100);
-        if (pred()) {
-            return true;
-        }
-        g_usleep(5'000);
-    }
-    drainMainContext(100);
-    return pred();
 }
 
 class Phase1IdleLoopRegressionTest: public ::testing::Test {
@@ -145,7 +132,7 @@ TEST_F(Phase1IdleLoopRegressionTest, RotatedSelectionDoesNotSpinIdleLoop) {
     EXPECT_EQ(cairo_status(cr.get()), CAIRO_STATUS_SUCCESS);
 
     // In the shown window the idle loop settles as well: its frames paint at the zoom of the view.
-    EXPECT_TRUE(waitForMainLoopCondition([&]() { return !selection->hasPendingRescale(); }));
+    EXPECT_TRUE(waitFor([&]() { return !selection->hasPendingRescale(); }));
     // From here on this test is the only one who paints the selection. A frame of the window in between would leave a
     // buffer for the zoom of the view behind, which the next paint has to replace.
     gtk_widget_set_visible(GTK_WIDGET(control->getGtkWindow()), false);
@@ -245,7 +232,7 @@ TEST_F(Phase1IdleLoopRegressionTest, HiddenSidebarScrollToPreviewDoesNotSpinIdle
     window->setSidebarVisible(false);
     // The regression needs an unmapped sidebar. Recent libadwaita unmaps it promptly; libadwaita 1.5 (Ubuntu 24.04)
     // keeps it mapped in a headless compositor. The idle-loop check below still runs in both cases.
-    if (!waitForMainLoopCondition([&]() { return !gtk_widget_get_mapped(window->get("sidebar")); })) {
+    if (!waitFor([&]() { return !gtk_widget_get_mapped(window->get("sidebar")); })) {
         std::cout << "[   NOTE   ] libadwaita kept the hidden sidebar mapped; unmapped-sidebar path not exercised\n";
     }
 
@@ -259,7 +246,7 @@ TEST_F(Phase1IdleLoopRegressionTest, HiddenSidebarScrollToPreviewDoesNotSpinIdle
     EXPECT_LT(drainMainContext(), 200);
 
     window->setSidebarVisible(true);
-    ASSERT_TRUE(waitForMainLoopCondition([&]() { return gtk_widget_get_mapped(window->get("sidebar")) != FALSE; }));
+    ASSERT_TRUE(waitFor([&]() { return gtk_widget_get_mapped(window->get("sidebar")) != FALSE; }));
 
     g_object_set(gtkSettings, "gtk-enable-animations", prevAnimations, nullptr);
 }

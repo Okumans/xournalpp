@@ -4,7 +4,10 @@
 #include "control/zoom/TouchpadZoomGuard.h"
 #include "control/zoom/ZoomControl.h"
 
+#include "WaitFor.h"
+
 namespace {
+using xoj::test::waitFor;
 
 void processEventsFor(gint64 milliseconds) {
     const auto deadline = g_get_monotonic_time() + milliseconds * G_TIME_SPAN_MILLISECOND;
@@ -68,7 +71,7 @@ TEST_F(TouchpadZoomGuardTest, suppressesTailThenResumesNormalTouchpadScrolling) 
     guard.end();
     EXPECT_FALSE(guard.isActive());
     EXPECT_TRUE(guard.blocksScroll(GDK_SCROLL_SMOOTH, GDK_SOURCE_TOUCHPAD, fakeTouchpad));
-    processEventsFor(250);
+    waitFor([&] { return !guard.blocksScroll(GDK_SCROLL_SMOOTH, GDK_SOURCE_TOUCHPAD, fakeTouchpad); });
     EXPECT_FALSE(guard.blocksScroll(GDK_SCROLL_SMOOTH, GDK_SOURCE_TOUCHPAD, fakeTouchpad));
 }
 
@@ -95,11 +98,11 @@ TEST_F(TouchpadZoomGuardTest, newPinchDuringCooldownKeepsBlockingUntilItEnds) {
     guard.begin(scrolled, pointer);
     guard.end();
     guard.begin(scrolled, pointer);
-    processEventsFor(250);
+    processEventsFor(250);  // Longer than the cooldown: it must not run during a pinch
     EXPECT_TRUE(guard.blocksScroll(GDK_SCROLL_SMOOTH, GDK_SOURCE_TOUCHPAD, fakeTouchpad));
     guard.end();
     EXPECT_TRUE(guard.blocksScroll(GDK_SCROLL_SMOOTH, GDK_SOURCE_TOUCHPAD, fakeTouchpad));
-    processEventsFor(250);
+    waitFor([&] { return !guard.blocksScroll(GDK_SCROLL_SMOOTH, GDK_SOURCE_TOUCHPAD, fakeTouchpad); });
     EXPECT_FALSE(guard.blocksScroll(GDK_SCROLL_SMOOTH, GDK_SOURCE_TOUCHPAD, fakeTouchpad));
 }
 

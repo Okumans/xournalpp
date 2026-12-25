@@ -22,7 +22,6 @@
 #include "control/tools/StrokeStabilizerEnum.h"  // for AveragingMethod, Pre...
 #include "gui/Builder.h"
 #include "util/raii/AliveFlag.h"
-#include "util/raii/GSourceURef.h"
 #include "util/raii/GtkWindowUPtr.h"
 
 #include "ButtonConfigGui.h"
@@ -130,6 +129,5 @@ private:
 
     std::function<void()> callback;
 
-    xoj::util::GSourceURef mapIdle;
     xoj::util::AliveFlag aliveFlag;
 };

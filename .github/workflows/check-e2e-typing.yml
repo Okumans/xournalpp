@@ -1,0 +1,28 @@
+name: Check e2e typing
+
+on:
+  pull_request:
+    branches: [ "master", "dev", "architecture-fixes", "release-*" ]
+    paths:
+      - 'test/e2e/**'
+      - 'scripts/e2e/**'
+      - '.github/workflows/check-e2e-typing.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  pyright:
+    name: 'Strict pyright over the e2e suite'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      # Pinned: what strict mode reports changes with pyright and with the types of the libraries
+      - name: 'Install pyright and the libraries of the suite'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install pyright==1.1.414 numpy==2.5.5 rich==15.0.0 psutil==7.2.2
+      - name: 'Run pyright'
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          pyright -p test/e2e

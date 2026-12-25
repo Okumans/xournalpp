@@ -53,6 +53,13 @@ if (ENABLE_LTO)
     endif()
 endif()
 
+# The default build types define NDEBUG, which turns xoj_assert() into nothing. For builds that run the tests
+option(ENABLE_ASSERTS "Keep assertions on, whatever the build type" OFF)
+if (ENABLE_ASSERTS)
+    # Comes after the flags of the build type on the command line, so it wins over their -DNDEBUG
+    add_compile_options(-UNDEBUG)
+endif()
+
 add_definitions(-D_USE_MATH_DEFINES)
 add_definitions(-DGDK_DISABLE_DEPRECATED -DGTK_DISABLE_DEPRECATED)
 
@@ -390,7 +397,7 @@ add_subdirectory(src)
 # XournalMain searches next to the executable first, so mirror the runtime
 # resources into the build directory for developer builds.  The generated
 # toolbar and page-template files are produced by the translations target.
-# The tests need the fonts alone, without the resources which wait for the translations
+# A target of their own, as the fonts alone do not wait for the translations
 add_custom_target(xournalpp-dev-fonts
         COMMAND ${CMAKE_COMMAND} -E copy_directory
                 "${PROJECT_SOURCE_DIR}/fonts" "${CMAKE_BINARY_DIR}/fonts"

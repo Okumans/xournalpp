@@ -50,6 +50,7 @@ def write_big_doc(t: T, pages: int = 150, name: str = "big.xopp") -> Path:
 def open_print_dialog(t: T) -> Frame:
     t.search_palette("Print")
     t.key("Return")
+    t.wait_for(lambda: dialog_open(t), 15, what="print dialog")   # the screen can stand still before it comes up
     return t.settle(timeout=4, quiet=0.5)
 
 
@@ -79,7 +80,11 @@ def dialog_up(t: T) -> bool:
 
 
 def choose_print_to_file(t: T) -> None:
+    # The list of printers fills after the dialog is up: a click before the row is there is lost
+    t.wait_for(lambda: int((region(t.frame(), 340, 266, 430, 286).sum(axis=2) < 300).sum()) > 30, 15,
+               what="the Print to File row")
     t.click(*PRINT_TO_FILE_ROW)
+    t.wait_for(lambda: dialog_up(t), 10, what="Print button enabled")
     t.settle(timeout=2, quiet=0.3)
 
 
@@ -249,7 +254,7 @@ def saved_settings(t: T) -> None:
         f"print-pages=ranges\npage-ranges=0\noutput-uri=file://{t.work}/output.pdf\n")
     start_printing(t)
     t.snap("preloaded")
-    t.check(dialog_up(t), "the printer from print-config.ini is preselected")
+    t.check(bool(t.wait_for(lambda: dialog_up(t), 15)), "the printer from print-config.ini is preselected")
     t.click(*PRINT_BTN)
     ok = t.wait_for(lambda: out_pdf(t).exists() and out_pdf(t).stat().st_size > 0, 15, what="output.pdf")
     t.settle(timeout=3, quiet=0.4)

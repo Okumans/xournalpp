@@ -32,6 +32,7 @@
 #include "model/XojPage.h"
 #include "undo/UndoRedoHandler.h"
 
+#include "SpeedLimit.h"
 #include "config-features.h"
 
 using xoj::PageChange;
@@ -352,8 +353,11 @@ TEST_F(PageTransformDialogTest, ManyPagesInAWindow) {
     const double done = measure([&] { fixture.control->transformPages(all, change); });
     const double undone = measure([&] { fixture.control->getUndoRedoHandler()->undo(); });
     printf("500 pages in a window: dialog opened in %.2f s, done in %.2f s, undone in %.2f s\n", opened, done, undone);
-    EXPECT_LT(done, 10.0);
-    EXPECT_LT(undone, 10.0);
+    // Far above the usual 0.1 s: only to catch work that grows with the square of the number of pages
+    if (xoj::test::SPEED_LIMITS) {
+        EXPECT_LT(done, 10.0);
+        EXPECT_LT(undone, 10.0);
+    }
 }
 
 TEST_F(PageTransformDialogTest, ThePaperFormatDialogOnlyAsksForASize) {

@@ -294,12 +294,12 @@ def edit_closed_shape(t: T) -> None:
 
     # One Ctrl+Z per change, newest first
     steps: list[tuple[str, Callable[[ShapeItem], bool]]] = [
-             ("opacity", lambda x: "opacity" not in x.attrs),
-             ("corners", lambda x: x.attrs.get("corners") == "round"),
-             ("line style", lambda x: "style" not in x.attrs),
-             ("width", lambda x: abs(x.width - before.width) < 0.01),
-             ("fill", lambda x: x.fill is None),
-             ("stroke colour", lambda x: x.color.lower() == before.color.lower())]
+        ("opacity", lambda x: "opacity" not in x.attrs),
+        ("corners", lambda x: x.attrs.get("corners") == "round"),
+        ("line style", lambda x: "style" not in x.attrs),
+        ("width", lambda x: abs(x.width - before.width) < 0.01),
+        ("fill", lambda x: x.fill is None),
+        ("stroke colour", lambda x: x.color.lower() == before.color.lower())]
     for what, restored in steps:
         u = only_shape(t, undo(t))
         t.check(u is not None and restored(u), f"one Ctrl+Z restores the {what}", str(u.attrs if u else None))

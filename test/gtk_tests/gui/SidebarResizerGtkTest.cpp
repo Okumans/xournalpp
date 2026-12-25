@@ -34,9 +34,8 @@ protected:
     void makeWindow(int width) {
         GtkWidget* content = window->get("mainBreakpointBin");
         gtk_widget_set_margin_end(content, gtk_widget_get_width(GTK_WIDGET(control->getGtkWindow())) - width);
-        runMainLoop(500);
-        waitFor([this, width]() { return windowWidth() == width; });
-        ASSERT_EQ(windowWidth(), width);
+        ASSERT_TRUE(waitFor([this, width]() { return windowWidth() == width; }));
+        runMainLoop();  // The breakpoints and animations that follow the new size
     }
 
     void press(guint key) {
@@ -145,9 +144,10 @@ TEST_F(SidebarResizerGtkTest, hidingClosingAndTabsKeepTheWidth) {
     setWidth(wide);
     showTab(LAYERS_TAB);
     window->setSidebarVisible(false);
-    runMainLoop(400);
+    ASSERT_TRUE(waitFor([this] { return !gtk_widget_get_mapped(window->get("sidebar")); }));
     window->setSidebarVisible(true);
-    runMainLoop(400);
+    waitFor([this] { return shownWidth() == windowWidth() / 2; });
+    runMainLoop();  // and must stay there while the sidebar slides in
     EXPECT_EQ(shownWidth(), windowWidth() / 2);
 
     control->saveSettings();

@@ -39,26 +39,15 @@
 #include "util/PathUtil.h"
 #include "util/raii/GObjectSPtr.h"
 
+#include "WaitFor.h"
 #include "filesystem.h"
 
 namespace {
+using xoj::test::waitFor;
 using Pages = std::vector<size_t>;
 
 void drainMainContext(int maxIterations = 300) {
     for (int i = 0; i < maxIterations && g_main_context_iteration(nullptr, false); ++i) {}
-}
-
-/// Runs the main loop until the condition holds
-bool waitFor(const std::function<bool()>& condition) {
-    const gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
-    const guint wakeUp = g_timeout_add(5, +[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr);
-    bool res = condition();
-    while (!res && g_get_monotonic_time() < end) {
-        g_main_context_iteration(nullptr, true);
-        res = condition();
-    }
-    g_source_remove(wakeUp);
-    return res;
 }
 
 GtkWidget* findById(GtkWidget* root, const char* id) {

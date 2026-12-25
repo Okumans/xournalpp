@@ -14,6 +14,13 @@ def tool_status(t: T) -> Frame:
     return t.settle(timeout=1, quiet=0.1)[STATUS_TOP:, :145]
 
 
+def status_after_change(t: T, before: Frame) -> Frame:
+    """The tool status once it differs from `before`. A busy machine can repaint it long after the key press, and until
+    then the screen holds still, so settle() alone returns the old status."""
+    t.wait_for(lambda: frame_diff(before, t.frame()[STATUS_TOP:, :145]) > 15, what="the tool status changing")
+    return tool_status(t)
+
+
 def selected_toolbar(cfg: Path) -> str | None:
     node = ET.parse(cfg / "settings.xml").find("./property[@name='selectedToolbar']")
     return None if node is None else node.get("value")
@@ -28,12 +35,13 @@ def tools_colors_sizes(t: T) -> None:
                       ("shift+i", "Image"), ("i", "Text"), ("l", "Laser Pointer"), ("h", "Highlighter"), ("p", "Pen"),
                       ("r", "Rectangle"), ("o", "Ellipse"), ("a", "Arrow"), ("p", "freehand Pen")):
         t.combo(key)
-        current = tool_status(t)
+        current = status_after_change(t, previous)
         t.check(frame_diff(previous, current) > 15, f"{key.upper()} updates the status to {name}")
         previous = current
 
     before_fill = t.frame()[52:96, 0:1280]
     t.key("f")
+    t.wait_for(lambda: frame_diff(before_fill, t.frame()[52:96, 0:1280]) > 20, what="the fill button changing")
     t.check(frame_diff(before_fill, t.settle()[52:96, 0:1280]) > 20, "F toggles the fill button")
     t.key("f")
 

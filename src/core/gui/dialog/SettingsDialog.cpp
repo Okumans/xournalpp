@@ -311,18 +311,10 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
                          }
                      }),
                      this);
-    // Changes done while loading the window (e.g. the automatic DPI) are not changes done by the user
-    g_signal_connect(window.get(), "map", G_CALLBACK(+[](GtkWidget*, gpointer d) {
-                         auto* self = static_cast<SettingsDialog*>(d);
-                         self->mapIdle = g_idle_add(
-                                 +[](gpointer data) -> gboolean {
-                                     auto* dlg = static_cast<SettingsDialog*>(data);
-                                     dlg->mapIdle.consume();
-                                     dlg->changed = false;
-                                     return G_SOURCE_REMOVE;
-                                 },
-                                 self);
-                     }),
+    // Changes done while the window comes up are not changes done by the user. This has to happen right here: on an
+    // idle it would come after the first keys or clicks on a busy machine, and throw them away
+    g_signal_connect(window.get(), "map",
+                     G_CALLBACK(+[](GtkWidget*, gpointer d) { static_cast<SettingsDialog*>(d)->changed = false; }),
                      this);
 }
 
@@ -347,7 +339,6 @@ SettingsDialog::~SettingsDialog() {
     // The window is destroyed after this body ran: do not apply anything while it is torn down
     beingDeleted = true;
     aliveFlag.invalidate();
-    mapIdle.cancel();
 }
 
 void SettingsDialog::trackChanges(GtkWidget* widget) {

@@ -31,8 +31,10 @@
 #include "view/overlays/OverlayView.h"
 
 #include "ToolFixture.h"
+#include "WaitFor.h"
 
 namespace {
+using xoj::test::waitFor;
 
 /// What the tool saw
 using Log = std::vector<std::string>;
@@ -172,12 +174,8 @@ protected:
 
     /// The overlays are painted only over a rendered page
     void waitForPage() {
-        const gint64 limit = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
         view->rerenderPage();
-        while (!PageViewTestPeer::isRendered(view) && g_get_monotonic_time() < limit) {
-            pump();
-        }
-        ASSERT_TRUE(PageViewTestPeer::isRendered(view));
+        ASSERT_TRUE(waitFor([this] { return PageViewTestPeer::isRendered(view); }, 10));
     }
 
     Log log;
