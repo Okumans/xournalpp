@@ -18,10 +18,7 @@ using xoj::util::Rectangle;
 Element::Element(ElementType type): type(type) {}
 
 Element::Element(const Element& other) {
-    std::lock_guard lock(other.sizeMutex);
-    this->sizeCalculated.store(other.sizeCalculated.load(std::memory_order_acquire), std::memory_order_relaxed);
-    this->boundingBox = other.boundingBox;
-    this->snappedBounds = other.snappedBounds;
+    copyCachedSize(other);
     this->type = other.type;
     this->color = other.color;
     this->link = other.link;
@@ -32,9 +29,7 @@ Element& Element::operator=(const Element& other) {
         return *this;
     }
     std::scoped_lock lock(this->sizeMutex, other.sizeMutex);
-    this->sizeCalculated.store(other.sizeCalculated.load(std::memory_order_acquire), std::memory_order_relaxed);
-    this->boundingBox = other.boundingBox;
-    this->snappedBounds = other.snappedBounds;
+    copyBoundsLocked(other);
     this->type = other.type;
     this->color = other.color;
     this->link = other.link;
@@ -42,10 +37,7 @@ Element& Element::operator=(const Element& other) {
 }
 
 Element::Element(Element&& other) noexcept {
-    std::lock_guard lock(other.sizeMutex);
-    this->sizeCalculated.store(other.sizeCalculated.load(std::memory_order_acquire), std::memory_order_relaxed);
-    this->boundingBox = other.boundingBox;
-    this->snappedBounds = other.snappedBounds;
+    copyCachedSize(other);
     this->type = other.type;
     this->color = other.color;
     this->link = other.link;
@@ -56,9 +48,7 @@ Element& Element::operator=(Element&& other) noexcept {
         return *this;
     }
     std::scoped_lock lock(this->sizeMutex, other.sizeMutex);
-    this->sizeCalculated.store(other.sizeCalculated.load(std::memory_order_acquire), std::memory_order_relaxed);
-    this->boundingBox = other.boundingBox;
-    this->snappedBounds = other.snappedBounds;
+    copyBoundsLocked(other);
     this->type = other.type;
     this->color = other.color;
     this->link = other.link;

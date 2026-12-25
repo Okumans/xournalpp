@@ -144,7 +144,7 @@ auto Text::cloneText() const -> std::unique_ptr<Text> {
     text->font = this->font;
     text->text = this->text;
     text->styleRuns = this->styleRuns;
-    text->effectiveBounds = this->effectiveBounds;
+    text->copyCachedSize(*this, [&] { text->effectiveBounds = this->effectiveBounds; });
     text->inEditing = this->inEditing;
     text->wrapWidth = this->wrapWidth;
     text->align = this->align;

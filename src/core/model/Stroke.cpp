@@ -105,9 +105,7 @@ auto Stroke::cloneStroke() const -> std::unique_ptr<Stroke> {
     auto s = std::make_unique<Stroke>();
     s->applyStyleFrom(this);
     s->points = this->points;
-    s->boundingBox = this->boundingBox;
-    s->snappedBounds = this->snappedBounds;
-    s->sizeCalculated.store(this->sizeCalculated.load(std::memory_order_acquire), std::memory_order_relaxed);
+    s->copyCachedSize(*this);
     return s;
 }
 
