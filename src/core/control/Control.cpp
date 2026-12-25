@@ -3091,6 +3091,12 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
 }
 
 void Control::closeDocument() {
+    // A recolouring of formulas in this document must not commit into the next one
+    if (this->latexRecolorCancellable) {
+        g_cancellable_cancel(this->latexRecolorCancellable.get());
+        this->latexRecolorCancellable.reset();
+    }
+
     cancelPrintSession();
 
     if (this->restoredEmergencyDiscarded) {

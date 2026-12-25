@@ -198,4 +198,28 @@ TEST_F(LatexRender, builtInDialogCannotBeConfirmedBetweenTwoRenders) {
     EXPECT_EQ(insertedFormula()->getText(), "NEWTEXT");
     EXPECT_DOUBLE_EQ(widthOf(*insertedFormula()), 300);
 }
+
+TEST_F(LatexRender, recolourOfAReplacedDocumentLeavesTheNewOneAlone) {
+    std::ifstream in(dir / "0.pdf", std::ios::binary);
+    auto tex = std::make_unique<TexImage>();
+    ASSERT_TRUE(tex->loadData(std::string(std::istreambuf_iterator<char>(in), {})));
+    tex->setText("x");
+    const TexImage* raw = tex.get();
+    page->getSelectedLayer()->addElement(std::move(tex));
+    xournal->setSelection(SelectionFactory::createFromElementOnActiveLayer(control.get(), page, view, raw).release());
+    control->recolorSelectedTexImages(Color(0xffff0000U));
+    ASSERT_TRUE(waitFor([this] { return startedRenders() == 1; }));
+
+    control->clearSelection();
+    bool opened = false;
+    control->openFileWithoutSavingTheCurrentDocument(pdfPath, false, -1, [&opened](bool) { opened = true; });
+    ASSERT_TRUE(waitFor([&opened] { return opened; }));
+    ASSERT_FALSE(control->getUndoRedoHandler()->isChanged());
+
+    openGate(0);
+    // Nothing tells when a cancelled job is gone: give its callback the time it would need to commit
+    const gint64 until = g_get_monotonic_time() + G_USEC_PER_SEC;
+    waitFor([until] { return g_get_monotonic_time() > until; });
+    EXPECT_FALSE(control->getUndoRedoHandler()->isChanged()) << control->getUndoRedoHandler()->undoDescription();
+}
 #endif
