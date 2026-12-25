@@ -503,7 +503,7 @@ TEST_F(PhaseB1ClipboardTest, droppedImagesPreserveNativeBytesAnimationExifAndCon
         g_object_unref(gf);
         EXPECT_TRUE(accepted);
 
-        waitForMainLoopCondition([&]() {
+        xoj::test::waitFor([&]() {
             return window->getXournal()->getSelection() != nullptr || layer->getElementsView().size() > 0;
         });
         control->clearSelectionEndText();
@@ -560,7 +560,7 @@ TEST_F(PhaseB1ClipboardTest, droppedImagesPreserveNativeBytesAnimationExifAndCon
         auto listener = std::make_unique<RecordingClipboardListener>();
         auto handler = std::make_unique<ClipboardHandler>(listener.get(), clipboard);
         ASSERT_TRUE(handler->paste());
-        EXPECT_TRUE(waitForMainLoopCondition([&]() { return listener->pixbufCalls > 0; }))
+        EXPECT_TRUE(xoj::test::waitFor([&]() { return listener->pixbufCalls > 0; }))
                 << "pasting a copied PPM file should decode via GdkPixbuf and convert to PNG";
         handler.reset();
         listener.reset();
@@ -693,7 +693,7 @@ TEST_F(PhaseB1ClipboardTest, droppingMultipleImagesCascadesPlacementAndShowsOneS
         dropFiles({okPath, okPath, okPath, okPath, okPath});
         PageRef page = control->getCurrentPage();
         Layer* layer = page->getSelectedLayer();
-        ASSERT_TRUE(waitForMainLoopCondition([&]() {
+        ASSERT_TRUE(xoj::test::waitFor([&]() {
             const size_t n = layer->getElementsView().size() + (window->getXournal()->getSelection() ? 1u : 0u);
             return n == 5u;
         }));
@@ -727,7 +727,7 @@ TEST_F(PhaseB1ClipboardTest, droppingMultipleImagesCascadesPlacementAndShowsOneS
 
         PageRef page = control->getCurrentPage();
         Layer* layer = page->getSelectedLayer();
-        ASSERT_TRUE(waitForMainLoopCondition([&]() { return !openMessageDialogs(control->getGtkWindow()).empty(); }));
+        ASSERT_TRUE(xoj::test::waitFor([&]() { return !openMessageDialogs(control->getGtkWindow()).empty(); }));
         control->clearSelectionEndText();
         drainMainContext();
         EXPECT_EQ(layer->getElementsView().size(), 18u);
@@ -754,8 +754,7 @@ TEST_F(PhaseB1ClipboardTest, droppingMultipleImagesCascadesPlacementAndShowsOneS
 
         PageRef page = control->getCurrentPage();
         Layer* layer = page->getSelectedLayer();
-        ASSERT_TRUE(
-                waitForMainLoopCondition([&]() { return !openMessageDialogs(control->getGtkWindow()).empty(); }, 5000));
+        ASSERT_TRUE(xoj::test::waitFor([&]() { return !openMessageDialogs(control->getGtkWindow()).empty(); }, 5));
         control->clearSelectionEndText();
         drainMainContext();
         EXPECT_EQ(layer->getElementsView().size(), 1u);
