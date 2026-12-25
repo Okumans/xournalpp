@@ -113,7 +113,7 @@ void LinkHandler::startEditing(const PageRef& page, const int x, const int y) {
                     link->move(pos.x, pos.y);
 
                     const auto undo = control->getUndoRedoHandler();
-                    auto groupUndoAction = std::make_unique<GroupUndoAction>();
+                    auto groupUndoAction = std::make_unique<GroupUndoAction>(_("Edit link"));
                     auto deleteUndoAction = std::make_unique<DeleteUndoAction>(page, false);
 
                     Document* doc = control->getDocument();

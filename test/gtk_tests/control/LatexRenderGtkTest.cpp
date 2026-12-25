@@ -223,4 +223,45 @@ TEST_F(LatexRender, recolourOfAReplacedDocumentLeavesTheNewOneAlone) {
     waitFor([until] { return g_get_monotonic_time() > until; });
     EXPECT_FALSE(control->getUndoRedoHandler()->isChanged()) << control->getUndoRedoHandler()->undoDescription();
 }
+
+TEST_F(LatexRender, editingFormulaUndoDescriptionIsNotDelete) {
+    std::ifstream in(dir / "0.pdf", std::ios::binary);
+    auto tex = std::make_unique<TexImage>();
+    ASSERT_TRUE(tex->loadData(std::string(std::istreambuf_iterator<char>(in), {})));
+    tex->setText("a+b");
+    tex->setTransformation(xoj::util::Matrix::TRANSLATION(100, 100));
+    page->getSelectedLayer()->addElement(std::move(tex));
+    ASSERT_FALSE(control->getUndoRedoHandler()->canUndo());
+
+    LatexController::insertLatex(page, control.get(), 110, 110);
+    GtkWidget* box = nullptr;
+    ASSERT_TRUE(waitFor([&] {
+        box = findInWindows(
+                [](GtkWidget* w) { return GTK_IS_TEXT_VIEW(w) && gtk_text_view_get_editable(GTK_TEXT_VIEW(w)); });
+        return box != nullptr;
+    }));
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(box)), "c^2", -1);
+
+    // Replacing non-empty text triggers a render on delete and a second one on insert
+    openGate(0);
+    openGate(1);
+    ASSERT_TRUE(waitFor([this] { return startedRenders() >= 1; }));
+
+    auto* ok = findButton("Update");
+    ASSERT_NE(ok, nullptr);
+    ASSERT_TRUE(waitFor([ok] { return gtk_widget_get_sensitive(ok); }));
+    g_signal_emit_by_name(ok, "clicked");
+    ASSERT_TRUE(waitFor([this] {
+        const TexImage* f = insertedFormula();
+        return f != nullptr && f->getText() == "c^2";
+    }));
+    control->clearSelectionEndText();
+    pump();
+
+    EXPECT_EQ(control->getUndoRedoHandler()->undoDescription(), "Undo: Edit LaTeX");
+    control->getUndoRedoHandler()->undo();
+    EXPECT_EQ(control->getUndoRedoHandler()->redoDescription(), "Redo: Edit LaTeX");
+    ASSERT_NE(insertedFormula(), nullptr);
+    EXPECT_EQ(insertedFormula()->getText(), "a+b");
+}
 #endif
