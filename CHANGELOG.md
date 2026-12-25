@@ -233,6 +233,8 @@ Changes of the Okumans/xournalpp fork:
 * A hand resting on the screen no longer disturbs the pen
 * Selected elements are drawn sharply on scaled displays, and the memory for
   rendered pages has a limit in bytes instead of a number of pages
+* Attributes and page styles which this version does not know, as a later version
+  or a plugin writes them, stay in the file when it is edited and saved here
 
 ## 1.3.8
 
