@@ -12,7 +12,9 @@
 
 #include <gtest/gtest.h>
 
+#include "../PageViewTestPeer.h"
 #include "control/layer/LayerController.h"
+#include "model/DocumentListener.h"
 #include "model/Text.h"
 
 #include "LuaApiFixture.h"
@@ -473,6 +475,74 @@ TEST_F(LuaApiTest, openFileSaysWhenItFails) {
 TEST_F(LuaApiTest, glibRenameRefusesNil) {
     auto out = run("report((pcall(app.glib_rename, nil, nil)))\n report((pcall(app.glib_rename, 'a', nil)))");
     EXPECT_EQ(out, (Lines{"false", "false"}));
+}
+
+/// Two same-sized PDF pages with distinct colours so a stale canvas buffer is directly visible
+fs::path writeSameSizeColoredPdf(const fs::path& dir) {
+    const fs::path file = dir / "same-size.pdf";
+    cairo_surface_t* pdf = cairo_pdf_surface_create(file.string().c_str(), 200, 200);
+    cairo_t* cr = cairo_create(pdf);
+    cairo_set_source_rgb(cr, 1.0, 0.0, 0.0);
+    cairo_paint(cr);
+    cairo_show_page(cr);
+    cairo_set_source_rgb(cr, 0.0, 0.0, 1.0);
+    cairo_paint(cr);
+    cairo_show_page(cr);
+    cairo_destroy(cr);
+    cairo_surface_destroy(pdf);
+    return file;
+}
+
+uint32_t centerPixel(XojPageView* view) {
+    cairo_surface_t* s = PageViewTestPeer::buffer(view);
+    if (!s) {
+        return 0;
+    }
+    cairo_surface_flush(s);
+    const int w = cairo_image_surface_get_width(s);
+    const int h = cairo_image_surface_get_height(s);
+    const int stride = cairo_image_surface_get_stride(s);
+    const unsigned char* data = cairo_image_surface_get_data(s);
+    if (!data || w <= 0 || h <= 0) {
+        return 0;
+    }
+    const auto* row = reinterpret_cast<const uint32_t*>(data + (h / 2) * stride);
+    return row[w / 2] & 0x00FFFFFFU;
+}
+
+bool waitForCondition(const std::function<bool()>& cond) {
+    const gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    while (!cond() && g_get_monotonic_time() < end) {
+        while (g_main_context_iteration(nullptr, false)) {}
+        g_usleep(5000);
+    }
+    return cond();
+}
+
+TEST_F(LuaApiTest, changeBackgroundPdfPageNrSameSizeNotifiesViewsAndRerenders) {
+    TestPlugin& p = load("function toPage2() app.changeBackgroundPdfPageNr(2, false) end");
+    control->openFileWithoutSavingTheCurrentDocument(writeSameSizeColoredPdf(p.dir), false, -1, [](bool) {});
+    pump();
+    view = xournal->getViewFor(0);
+    ASSERT_NE(view, nullptr);
+    view->rerenderPage();
+    ASSERT_TRUE(waitForCondition([this] { return centerPixel(view) == 0xFF0000U; })) << std::hex << centerPixel(view);
+
+    struct CountingListener: DocumentListener {
+        size_t pageChangedCount = 0;
+        size_t lastPage = npos;
+        void pageChanged(size_t pageNr) override {
+            ++pageChangedCount;
+            lastPage = pageNr;
+        }
+    } listener;
+    listener.registerListener(control.get());
+
+    EXPECT_TRUE(p.call("toPage2"));
+    EXPECT_EQ(listener.pageChangedCount, 1u);
+    EXPECT_EQ(listener.lastPage, 0u);
+    EXPECT_TRUE(waitForCondition([this] { return centerPixel(view) == 0x0000FFU; }))
+            << "canvas still shows old PDF page pixel: 0x" << std::hex << centerPixel(view);
 }
 
 }  // namespace

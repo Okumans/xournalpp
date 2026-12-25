@@ -2159,7 +2159,10 @@ static int applib_changeBackgroundPdfPageNr(lua_State* L) {
     control->getUndoRedoHandler()->addUndoAction(std::move(undo));
     if (sizeChanged) {
         control->firePageSizeChanged(pageNr);
+    } else {
+        control->firePageChanged(pageNr);
     }
+    control->updateBackgroundSizeButton();
 
     return 0;
 }
