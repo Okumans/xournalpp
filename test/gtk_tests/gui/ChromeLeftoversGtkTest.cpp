@@ -171,7 +171,7 @@ TEST_F(ChromeLeftoversGtkTest, pastedPixbufBecomesAnImageOfItsSize) {
 // Only meaningful where the display is not 72 DPI, e.g. under "Xwayland -dpi 96": the headless compositor reports no
 // physical size, so the resolution falls back to 72
 TEST_F(ChromeLeftoversGtkTest, visitingEveryPreferencesPageIsNoEdit) {
-    control->getSettings()->setDisplayDpi(-1);  // automatic
+    control->getSettings()->setDisplayDpi(-1);      // automatic
     const auto applied = std::make_shared<int>(0);  // the dialog outlives a failed test
     auto* dialog = new SettingsDialog(&paths, control->getSettings(), control.get(), {}, [applied]() { ++*applied; });
     GtkWindow* win = dialog->getWindow();

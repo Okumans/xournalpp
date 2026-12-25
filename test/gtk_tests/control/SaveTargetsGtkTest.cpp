@@ -374,12 +374,12 @@ TEST_F(SaveTargetsGtkTest, theLongestNameCanBeSavedAndAutosaved) {
         const auto files = [&] { return std::distance(fs::directory_iterator(dir), fs::directory_iterator()); };
         const auto before = files();
         control->insertNewPage(0);  // The autosave of a saved document is deleted at once
+        ASSERT_TRUE(control->getUndoRedoHandler()->isChangedAutosave());
         auto* autosave = new AutosaveJob(control.get());
         control->getScheduler()->addJob(autosave, JOB_PRIORITY_NONE);
         autosave->unref();
-        for (int i = 0; i < 100 && files() == before; ++i) {
-            runMainLoop(20);
-        }
+        // Not only for a new file: the first one is temporary
+        ASSERT_TRUE(waitFor([&] { return !control->getUndoRedoHandler()->isChangedAutosave(); }));
         EXPECT_EQ(files(), before + 1);
         control->deleteLastAutosaveFile();
         EXPECT_EQ(files(), before);

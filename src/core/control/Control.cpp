@@ -3203,35 +3203,36 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
         if (allowCancel) {
             buttons.emplace_back(_("Cancel"), CANCEL);
         }
-        XojMsgBox::askQuestion(
-                getGtkWindow(), message, std::string(), std::move(buttons),
-                aliveFlag.bind([ctrl = this, saveAs, allowDestroy, allowCancel,
-                                callback = std::move(callback)](int response) {
-                    auto execAfter = [allowDestroy, ctrl, cb = callback](bool saved) {
-                        if (saved && allowDestroy) {
-                            ctrl->closeDocument();
-                        }
-                        cb(saved);
-                    };
-                    if (response == SAVE) {
-                        ctrl->saveImpl(saveAs, [ctrl, allowDestroy, allowCancel, cb = callback,
-                                                execAfter = std::move(execAfter)](bool saved) {
-                            // The canvas is not blocked while the file is written: finish what was started meanwhile
-                            ctrl->clearSelectionEndText();
-                            if (saved && ctrl->undoRedo->isChanged()) {
-                                // Closing now would lose what was drawn or undone meanwhile, so ask again
-                                ctrl->close(cb, allowDestroy, allowCancel);
-                                return;
-                            }
-                            execAfter(saved);
-                        });
-                        return;
-                    }
-                    bool safeToClose = response == DISCARD;
-                    ctrl->restoredWorkDiscarded = safeToClose;
-                    execAfter(safeToClose);
-                }),
-                SAVE);
+        XojMsgBox::askQuestion(getGtkWindow(), message, std::string(), std::move(buttons),
+                               aliveFlag.bind([ctrl = this, saveAs, allowDestroy, allowCancel,
+                                               callback = std::move(callback)](int response) {
+                                   auto execAfter = [allowDestroy, ctrl, cb = callback](bool saved) {
+                                       if (saved && allowDestroy) {
+                                           ctrl->closeDocument();
+                                       }
+                                       cb(saved);
+                                   };
+                                   if (response == SAVE) {
+                                       ctrl->saveImpl(saveAs, [ctrl, allowDestroy, allowCancel, cb = callback,
+                                                               execAfter = std::move(execAfter)](bool saved) {
+                                           // The canvas is not blocked while the file is written: finish what was
+                                           // started meanwhile
+                                           ctrl->clearSelectionEndText();
+                                           if (saved && ctrl->undoRedo->isChanged()) {
+                                               // Closing now would lose what was drawn or undone meanwhile, so ask
+                                               // again
+                                               ctrl->close(cb, allowDestroy, allowCancel);
+                                               return;
+                                           }
+                                           execAfter(saved);
+                                       });
+                                       return;
+                                   }
+                                   bool safeToClose = response == DISCARD;
+                                   ctrl->restoredWorkDiscarded = safeToClose;
+                                   execAfter(safeToClose);
+                               }),
+                               SAVE);
     } else {
         if (allowDestroy) {
             this->closeDocument();
