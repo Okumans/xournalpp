@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
@@ -175,9 +176,11 @@ protected:
         stroke->setWidth(4);
         stroke->addPoint(Point(60, 150));
         stroke->addPoint(Point(400, 150));
-        first->getSelectedLayer()->addElement(std::move(stroke));
-        first->getSelectedLayer()->addElement(
-                Shape::makeLinear(ShapeKind::Line, {P{100, 300}, P{300, 300}}, Color(0x000000ffU), ShapeStyle{}));
+        xoj::test::editDocument(*control, [&] {
+            first->getSelectedLayer()->addElement(std::move(stroke));
+            first->getSelectedLayer()->addElement(
+                    Shape::makeLinear(ShapeKind::Line, {P{100, 300}, P{300, 300}}, Color(0x000000ffU), ShapeStyle{}));
+        });
         control->duplicatePage();
         ASSERT_EQ(control->getDocument()->getPageCount(), 2U);
         page = control->getDocument()->getPage(1);
@@ -318,6 +321,11 @@ protected:
         switch (GetParam().removal) {
             case Removal::UndoInsert:
                 UndoRedoController::undo(control.get());  // Ctrl+Z
+                if (GetParam().gesture == Gesture::VerticalSpace) {
+                    // The space made so far was a step of its own, which that took back
+                    ASSERT_EQ(control->getDocument()->getPageCount(), 2U);
+                    UndoRedoController::undo(control.get());
+                }
                 ASSERT_EQ(control->getDocument()->getPageCount(), 1U);
                 break;
             case Removal::DeletePage:

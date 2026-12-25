@@ -1,4 +1,5 @@
 """Application level scenarios: launch, decorations, files, dialogs, pages, layers, zoom, sidebar, PDF, images."""
+import os
 import re
 import time
 from pathlib import Path
@@ -10,7 +11,7 @@ from glob import glob
 import numpy as np
 
 from e2elib import (HEADER_BOTTOM, STATUS, STATUS_TOP, AppSettings, Frame, StrokeSpec, T, count_color, frame_diff,
-                    make_pdf, parse_ppm, region, scenario, write_solid_png)
+                    make_pdf, parse_ppm, read_xopp, region, scenario, write_solid_png, xopp_xml)
 
 BOX: StrokeSpec = {"pts": [(250, 150), (350, 150), (350, 230), (250, 230), (250, 150)], "color": "#000000ff",
                    "width": 2.0}
@@ -134,9 +135,7 @@ def save_as_dialog(t: T) -> None:
     t.snap("save-as-dialog")
     t.check(bool(shown), "the Save As command opens the file chooser")
     target = t.work / "saved-as.xopp"
-    t.type_path(target)
-    t.settle(timeout=2, quiet=0.2)
-    t.key("Return")
+    t.choose_file(target)
     ok = t.wait_for(lambda: target.exists() and target.stat().st_size > 50, 10)
     t.check(bool(ok), "typing a path and Enter writes the .xopp", str(target))
     if ok:
@@ -144,6 +143,66 @@ def save_as_dialog(t: T) -> None:
         d = t.doc()
         t.check(len(d.strokes) == 1, "saved file contains the drawn stroke", f"{len(d.strokes)}")
     t.snap("after-save-as")
+
+
+@scenario("file.picture_is_not_overwritten", "file")
+def picture_is_not_overwritten(t: T) -> None:
+    """A picture opened as a document is only its background: Ctrl+S asks for a name instead of replacing it."""
+    picture = t.work / "photo.png"
+    write_solid_png(picture, 600, 400)
+    original = picture.read_bytes()
+    t.launch(picture)
+    t.park_pointer()
+    t.settle()
+    t.tool("pen")
+    t.drag([(600, 350), (700, 380)])
+    t.combo("ctrl+s")
+    t.check(t.wait_for(t.file_chooser_open, 20), "Ctrl+S asks for a name")
+    t.snap("name")
+    t.check(picture.read_bytes() == original, "the picture is as it was while the name is asked")
+    target = t.work / "photo.xopp"
+    t.choose_file(target)
+    t.check(t.wait_for(lambda: len(read_xopp(target).strokes) == 1, 10), "the notebook has the stroke")
+    t.check("photo.png" in xopp_xml(target).decode(), "the notebook names the picture")
+    t.check(picture.read_bytes() == original, "the picture is as it was after saving")
+
+    t.kill_app()
+    t.launch(target)
+    t.park_pointer()
+    img = t.settle()
+    t.snap("reopened")
+    t.check(count_color(img, (0, 0, 255)) > 10000, "the reopened notebook shows the picture")
+
+
+@scenario("file.external_change_asks_before_overwrite", "file")
+def external_change_asks_before_overwrite(t: T) -> None:
+    """When another program changes the notebook on disk, Ctrl+S asks before overwriting and Escape cancels."""
+    doc = t.fixture("lecture-notes.xopp", width=800, height=480, strokes=[BOX])
+    t.launch(doc)
+    t.park_pointer()
+    t.settle()
+    t.tool("pen")
+    t.drag([(450, 200), (580, 260)])
+    t.settle(quiet=0.2)
+
+    # Another program writes a newer version of the file on disk
+    other = t.fixture("external-version.xopp", width=800, height=480, strokes=[BOX, BOX])
+    external_bytes = other.read_bytes()
+    doc.write_bytes(external_bytes)
+    st = doc.stat()
+    os.utime(doc, (st.st_atime + 60, st.st_mtime + 60))
+
+    t.park_pointer()
+    before = t.frame()
+    t.combo("ctrl+s")
+    t.check(wait_dialog(t, before), "Ctrl+S asks when the file was changed by another program")
+    t.settle(quiet=0.4)
+    t.snap("external-change-dialog")
+
+    dialog_frame = t.frame()
+    t.key("Escape")
+    t.check(t.wait_for(lambda: frame_diff(dialog_frame, t.frame()) > 20000, 6), "Escape cancels the dialog")
+    t.check(doc.read_bytes() == external_bytes, "Cancel leaves the external version untouched")
 
 
 @scenario("file.open_dialog", "file")
@@ -156,10 +215,7 @@ def open_dialog(t: T) -> None:
     t.combo("ctrl+o")
     t.check(bool(wait_dialog(t, before)), "Ctrl+O shows a file chooser")
     t.snap("open-dialog")
-    t.type_path(f)
-    t.settle(timeout=2, quiet=0.2)
-    t.key("Return")
-    t.settle(timeout=4)
+    t.choose_file(f, save=False)
     time.sleep(0.6)
     img = t.settle()
     t.snap("opened")
@@ -211,6 +267,39 @@ def quit_save(t: T) -> None:
     ok = t.wait_exit(8)
     t.check(ok, "Save in the quit dialog saves and quits")
     t.check(t.doc_path.stat().st_mtime_ns != mt and len(t.doc().strokes) == 1, "stroke was saved before exit")
+
+
+def select_and_move(t: T) -> None:
+    """Draw a stroke, select it and drag it 100 points down: the selection stays."""
+    t.start()
+    t.tool("pen")
+    t.drag([t.pt(300, 200), t.pt(500, 200)])
+    t.combo("ctrl+a")
+    t.settle()
+    t.drag([t.pt(400, 200), t.pt(400, 300)])
+
+
+@scenario("file.quit_save_with_selection", "file")
+def quit_save_with_selection(t: T) -> None:
+    select_and_move(t)
+    before = t.frame()
+    t.combo("ctrl+q")
+    wait_dialog(t, before, min_px=8000)
+    t.click(661, 472)  # "Save"
+    t.check(t.wait_exit(8) and t.app is not None and t.app.returncode == 0, "Save quits cleanly with a selection")
+    strokes = t.doc().strokes
+    t.check(len(strokes) == 1 and abs(strokes[0].bbox[1] - 300) < 15, "the moved stroke is saved",
+            str([s.bbox for s in strokes]))
+
+
+@scenario("file.quit_discard_with_selection", "file")
+def quit_discard_with_selection(t: T) -> None:
+    select_and_move(t)
+    before = t.frame()
+    t.combo("ctrl+q")
+    wait_dialog(t, before, min_px=8000)
+    t.click(661, 416)  # "Discard"
+    t.check(t.wait_exit(8) and t.app is not None and t.app.returncode == 0, "Discard quits cleanly with a selection")
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -357,7 +446,8 @@ def _sidebar_width(img: Frame, right: bool) -> int:
     if right:
         row = row[::-1]
     other = np.abs(row - row[2]).sum(axis=1) > 6
-    return int(np.argmax(other[2:])) + 2
+    edges = other[2:].nonzero()[0]
+    return (int(edges[0]) if edges.size else 0) + 2
 
 
 def _sidebar_resize_scenario(t: T, right: bool) -> None:
@@ -587,9 +677,7 @@ def pdf_annotate(t: T) -> None:
     before = t.frame()
     t.command("save as", settle=False)
     wait_dialog(t, before)
-    t.settle(timeout=3, quiet=0.4)
-    t.type_path(target)
-    t.key("Return")
+    t.choose_file(target)
     ok = t.wait_for(lambda: target.exists() and target.stat().st_size > 50, 10)
     t.check(bool(ok), "annotated PDF project saved as .xopp")
     if ok:
@@ -609,9 +697,7 @@ def pdf_export(t: T) -> None:
     shown = wait_dialog(t, before)
     t.snap("export-dialog")
     t.check(bool(shown), "the Export as PDF command opens a file chooser")
-    t.type_path(out)
-    t.key("Return")
-    t.settle(timeout=3)
+    t.choose_file(out)
     ok = t.wait_for(lambda: out.exists() and out.stat().st_size > 100, 15)
     t.snap("after-export")
     t.check(bool(ok), "PDF file is written", str(out))
@@ -643,10 +729,7 @@ def insert_image(t: T) -> None:
     shown = wait_dialog(t, before)
     t.snap("image-dialog")
     t.check(bool(shown), "Image tool + click opens the file chooser")
-    t.type_path(png)
-    t.settle(timeout=2, quiet=0.2)
-    t.key("Return")
-    t.settle(timeout=4)
+    t.choose_file(png, save=False)
     time.sleep(0.8)
     img = t.settle()
     t.snap("image-inserted")

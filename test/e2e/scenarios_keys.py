@@ -14,6 +14,13 @@ def tool_status(t: T) -> Frame:
     return t.settle(timeout=1, quiet=0.1)[STATUS_TOP:, :145]
 
 
+def status_after_change(t: T, before: Frame) -> Frame:
+    """The tool status once it differs from `before`. A busy machine can repaint it long after the key press, and until
+    then the screen holds still, so settle() alone returns the old status."""
+    t.wait_for(lambda: frame_diff(before, t.frame()[STATUS_TOP:, :145]) > 15, what="the tool status changing")
+    return tool_status(t)
+
+
 def selected_toolbar(cfg: Path) -> str | None:
     node = ET.parse(cfg / "settings.xml").find("./property[@name='selectedToolbar']")
     return None if node is None else node.get("value")
@@ -28,12 +35,13 @@ def tools_colors_sizes(t: T) -> None:
                       ("shift+i", "Image"), ("i", "Text"), ("l", "Laser Pointer"), ("h", "Highlighter"), ("p", "Pen"),
                       ("r", "Rectangle"), ("o", "Ellipse"), ("a", "Arrow"), ("p", "freehand Pen")):
         t.combo(key)
-        current = tool_status(t)
+        current = status_after_change(t, previous)
         t.check(frame_diff(previous, current) > 15, f"{key.upper()} updates the status to {name}")
         previous = current
 
     before_fill = t.frame()[52:96, 0:1280]
     t.key("f")
+    t.wait_for(lambda: frame_diff(before_fill, t.frame()[52:96, 0:1280]) > 20, what="the fill button changing")
     t.check(frame_diff(before_fill, t.settle()[52:96, 0:1280]) > 20, "F toggles the fill button")
     t.key("f")
 
@@ -104,8 +112,12 @@ def status_line(t: T) -> None:
     t.type("petrh7")
     editing = t.settle()
     t.snap("text-editing", editing)
-    t.check(frame_diff(text_tool[STATUS_TOP:, :58], editing[STATUS_TOP:, :58]) == 0,
+    # Typing immediately marks the document unsaved (showing "• " on the left of the status line), so check the
+    # tool strip to confirm shortcut letters did not switch away from the Text tool.
+    t.check(frame_diff(text_tool[0:48, 350:900], editing[0:48, 350:900]) == 0,
             "typing shortcut letters keeps the Text tool active")
+    t.check(frame_diff(text_tool[STATUS_TOP:, :15], editing[STATUS_TOP:, :15]) > 10,
+            "typing marks the document unsaved in the status line")
     t.check(frame_diff(text_tool[150:600, 100:900], editing[150:600, 100:900]) > 40,
             "typed characters appear on the page")
     t.check(frame_diff(text_tool[STATUS_TOP:, :400], editing[STATUS_TOP:, :400]) > 30,
@@ -489,3 +501,106 @@ def search_bar_enter(t: T) -> None:
     goes_to("Return", 2, "and to the one after it")
     goes_to("shift+Return", 1, "Shift+Enter goes to the previous match")
 
+
+
+@scenario("keys.text_field_editing_keys", "keys")
+def text_field_editing_keys(t: T) -> None:
+    """While the search field has the keyboard, Ctrl+A, Delete, Ctrl+Z, Ctrl+X, Ctrl+C and Ctrl+V edit its text and
+    leave the document alone; other shortcuts still work, and on the canvas the same keys act on the document again."""
+    xml = ["<?xml version='1.0' standalone='no'?>", '<xournal creator="xopp-e2e" fileversion="4">']
+    for r, g, b in SEARCH_PAGES:
+        xml.append(f'<page width="800" height="480"><background type="solid" color="#{r:02x}{g:02x}{b:02x}ff" '
+                   'style="plain"/><layer><stroke tool="pen" color="#000000ff" width="2">100 300 400 300</stroke>'
+                   '<text font="Sans" size="20" x="100" y="100" color="#000000ff">needle</text></layer></page>')
+    xml.append("</xournal>")
+    path = t.work / "fields.xopp"
+    with gzip.open(path, "wb") as f:
+        f.write("\n".join(xml).encode())
+    t.launch(path)
+    t.park_pointer()
+
+    def press(spec: str) -> None:
+        t.combo(spec)
+        t.settle(timeout=3, quiet=0.3)
+
+    def goes_to(page: int, what: str) -> None:
+        t.combo("Return")
+        t.wait_for(lambda: current_page_color(t) == page, 8, what=what)
+        t.settle(timeout=3, quiet=0.3)
+        got = current_page_color(t)
+        t.check(got == page, what, f"page {None if got is None else got + 1}")
+
+    def holds_needle(what: str) -> None:
+        """Right after the field's text changed back to "needle" on the first page, Enter finds the match there and
+        the next Enter the one on the second page. An empty field, or other text, finds nothing."""
+        goes_to(0, what + " (first match)")
+        goes_to(1, what + " (next match)")
+
+    def saved_document(what: str, strokes: int = 4, texts: int = 3) -> None:
+        t.check(t.save(), f"Ctrl+S saves ({what})")
+        doc = t.doc()
+        t.check((len(doc.strokes), len(doc.texts)) == (strokes, texts), what,
+                f"strokes={len(doc.strokes)} texts={len(doc.texts)}")
+
+    def search_field() -> None:
+        """Into the search field, from the first page. Saving, and turning a page, give the keyboard to the canvas."""
+        press("ctrl+Home")
+        press("ctrl+f")
+
+    t.drag([(560, 420), (720, 420)])                 # something a stray Ctrl+Z would undo
+    before = t.settle()
+    t.combo("ctrl+f")
+    t.wait_for(lambda: frame_diff(before, t.frame()) > 3000, 8, what="search bar")
+    t.settle(timeout=3, quiet=0.3)
+    t.type("needle")
+    t.settle(timeout=3, quiet=0.5)
+    saved_document("typing in the search field")
+
+    search_field()
+    press("ctrl+a")
+    press("Delete")
+    saved_document("Ctrl+A, Delete in the search field leave the document alone")
+    search_field()
+    press("ctrl+z")                                  # the field's own undo: "needle" is back
+    holds_needle("Ctrl+Z restores the deleted text of the field")
+    for _ in range(6):                               # more than the field has to undo
+        press("ctrl+z")
+    saved_document("Ctrl+Z in the search field leaves the document alone")
+
+    search_field()
+    press("ctrl+a")
+    t.type("needle")
+    t.settle(timeout=3, quiet=0.5)
+    press("ctrl+a")
+    press("ctrl+c")
+    press("Delete")
+    press("ctrl+v")
+    holds_needle("Ctrl+C and Ctrl+V copy and paste the field's text")
+    press("ctrl+a")
+    press("ctrl+x")
+    saved_document("Ctrl+X in the search field cuts nothing from the document")
+    search_field()
+    press("ctrl+v")
+    holds_needle("Ctrl+X cuts the field's text and Ctrl+V pastes it")
+
+    search_field()
+    press("ctrl+Page_Down")
+    got = current_page_color(t)
+    t.check(got == 1, "Ctrl+Page Down still turns the page from the search field", f"page index {got}")
+    press("ctrl+f")
+    press("Escape")                                  # closes the bar while its entry has the keyboard
+
+    press("ctrl+a")
+    press("ctrl+c")                                  # the page's content is on the clipboard now
+    press("Escape")
+    search_field()
+    press("ctrl+v")
+    saved_document("Ctrl+V in the search field pastes nothing onto the page")
+
+    press("ctrl+f")
+    press("Escape")                                  # back on the canvas
+    press("ctrl+a")
+    press("Delete")
+    saved_document("Ctrl+A, Delete on the canvas delete the page's content", strokes=2, texts=2)
+    press("ctrl+z")
+    saved_document("Ctrl+Z on the canvas brings it back")

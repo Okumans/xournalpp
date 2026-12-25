@@ -1,5 +1,6 @@
 #include "ActionDatabase.h"
 
+#include <array>
 #include <type_traits>
 #include <utility>
 
@@ -26,6 +27,115 @@ struct InitiallyEnabled<a, std::void_t<decltype(&ActionProperties<a>::initiallyE
         db->enableAction(a, ActionProperties<a>::initiallyEnabled(ctrl));
     }
 };
+
+
+template <Action a, class U = void>
+struct EditsText: std::false_type {};
+template <Action a>
+struct EditsText<a, std::void_t<decltype(&ActionProperties<a>::editsText)>>:
+        std::bool_constant<ActionProperties<a>::editsText> {};
+
+template <size_t... As>
+static constexpr auto editsTextTable(std::index_sequence<As...>) {
+    return std::array<bool, sizeof...(As)>{EditsText<static_cast<Action>(As)>::value...};
+}
+
+bool ActionDatabase::isTextEditingAction(std::string_view detailedName) {
+    static constexpr auto table =
+            editsTextTable(std::make_index_sequence<xoj::to_underlying(Action::ENUMERATOR_COUNT)>());
+    detailedName = detailedName.substr(0, detailedName.find_first_of("(:"));  // without a target
+    detailedName.remove_prefix(detailedName.find('.') + 1);                   // without "win." or "app."
+    const auto action = Action_fromString(detailedName);
+    return action && table[static_cast<size_t>(*action)];
+}
+
+
+/// The values of the enumerations which actions use
+template <class T>
+struct EnumRange;
+template <>
+struct EnumRange<ToolType> {
+    static constexpr guint64 first = TOOL_PEN, last = TOOL_END_ENTRY - 1;
+};
+template <>
+struct EnumRange<ToolSize> {
+    static constexpr guint64 first = TOOL_SIZE_VERY_FINE, last = TOOL_SIZE_VERY_THICK;
+};
+template <>
+struct EnumRange<EraserType> {
+    static constexpr guint64 first = ERASER_TYPE_NONE, last = ERASER_TYPE_DELETE_STROKE;
+};
+template <>
+struct EnumRange<TextAlignment::Value> {
+    static constexpr guint64 first = TextAlignment::LEFT, last = TextAlignment::RIGHT;
+};
+template <>
+struct EnumRange<EditSelection::OrderChange> {
+    static constexpr guint64 first = 0, last = static_cast<guint64>(EditSelection::OrderChange::SendToBack);
+};
+
+template <class T, class U = void>
+struct HasEnumRange: std::false_type {};
+template <class T>
+struct HasEnumRange<T, std::void_t<decltype(EnumRange<T>::last)>>: std::true_type {};
+
+/// The type of the values an action is given
+template <Action a, class U = void>
+struct ValueType {
+    using type = void;
+};
+template <Action a>
+struct ValueType<a, std::void_t<typename ActionProperties<a>::parameter_type>> {
+    using type = typename ActionProperties<a>::parameter_type;
+};
+template <Action a>
+struct ValueType<a, std::enable_if_t<!has_param<a>() && has_state<a>()>> {
+    using type = typename ActionProperties<a>::state_type;
+};
+
+/// ActionProperties<a>::accepts if there is one, else the range of an enumeration
+template <Action a, class U = void>
+struct AcceptedValues {
+    static bool accepts(GVariant* value) {
+        using T = typename ValueType<a>::type;
+        if constexpr (HasEnumRange<T>::value) {
+            if (!g_variant_is_of_type(value, G_VARIANT_TYPE_UINT64)) {
+                return false;
+            }
+            const guint64 n = g_variant_get_uint64(value);
+            return n >= EnumRange<T>::first && n <= EnumRange<T>::last;
+        } else {
+            return true;
+        }
+    }
+};
+template <Action a>
+struct AcceptedValues<a, std::void_t<decltype(&ActionProperties<a>::accepts)>> {
+    static bool accepts(GVariant* value) { return ActionProperties<a>::accepts(value); }
+};
+
+template <size_t... As>
+static constexpr auto acceptsTable(std::index_sequence<As...>) {
+    return std::array<bool (*)(GVariant*), sizeof...(As)>{&AcceptedValues<static_cast<Action>(As)>::accepts...};
+}
+
+bool ActionDatabase::acceptsValue(Action a, GVariant* value) {
+    static constexpr auto table =
+            acceptsTable(std::make_index_sequence<xoj::to_underlying(Action::ENUMERATOR_COUNT)>());
+    return table[static_cast<size_t>(a)](value);
+}
+
+/// What the actions' signals are connected to
+template <Action a>
+static void checkedCallback(GSimpleAction* action, GVariant* value, Control* control) {
+    if (value && !ActionDatabase::acceptsValue(a, value)) {
+        g_warning("Ignoring a value out of range for the action \"%s\"", Action_toString(a));
+        return;
+    }
+    // No command edits the document while the eraser or the vertical space tool hold elements of it
+    control->endGesturesHoldingElements();
+    ActionProperties<a>::callback(action, value, control);
+}
 
 
 class ActionDatabase::Populator {
@@ -75,8 +185,7 @@ class ActionDatabase::Populator {
 
     template <Action a>
     static inline void finishSetup(ActionDatabase* db, const char* signal) {
-        db->signalIds[a] = g_signal_connect(G_OBJECT(db->gActions[a].get()), signal,
-                                            G_CALLBACK(ActionProperties<a>::callback), db->control);
+        g_signal_connect(G_OBJECT(db->gActions[a].get()), signal, G_CALLBACK(checkedCallback<a>), db->control);
         ActionNamespace<a>::addToActionMap(db);
         // g_action_map_add_action(G_ACTION_MAP(db->win), G_ACTION(db->gActions[a].get()));
         Accelerators<a>::setup(db->control);
@@ -169,20 +278,20 @@ ActionDatabase::ActionDatabase(Control* control):
 }
 
 ActionDatabase::~ActionDatabase() {
-    auto sig = signalIds.begin();
     for (auto& a: gActions) {
         /**
          * The GAction's might still be referenced elsewhere (e.g. by the GtkApplicationWindow), so we need to
          * disconnect the signals in case a callback is called and the Control instance has been destroyed
          */
-        g_signal_handler_disconnect(a.get(), *sig++);
+        g_signal_handlers_disconnect_by_data(a.get(), control);
     }
 }
 
 
 void ActionDatabase::enableAction(Action action, bool enable) {
     xoj_assert(gActions[action]);
-    g_simple_action_set_enabled(gActions[action].get(), enable);
+    wantedEnabled[action] = enable;
+    g_simple_action_set_enabled(gActions[action].get(), enable && !blocked);
     ACTIONDB_PRINT_DEBUG((enable ? "Enabling Action \"" : "Disabling Action\"") << Action_toString(action) << "\"");
 }
 
@@ -193,17 +302,10 @@ bool ActionDatabase::isActionEnabled(Action a) const {
     return g_action_get_enabled(G_ACTION(gActions[a].get()));
 }
 
-void ActionDatabase::disableAll() {
-    for (auto&& a: gActions) {
-        g_simple_action_set_enabled(a.get(), false);
+void ActionDatabase::setBlocked(bool block) {
+    blocked = block;
+    for (size_t i = 0; i < xoj::to_underlying(Action::ENUMERATOR_COUNT); ++i) {
+        const auto a = static_cast<Action>(i);
+        g_simple_action_set_enabled(gActions[a].get(), wantedEnabled[a] && !blocked);
     }
-}
-
-template <size_t... As>
-static void resetEnableStatusImpl(std::index_sequence<As...>, ActionDatabase* db, Control* ctrl) {
-    ((InitiallyEnabled<static_cast<Action>(As)>::setup(db, ctrl)), ...);
-}
-
-void ActionDatabase::resetEnableStatus() {
-    resetEnableStatusImpl(std::make_index_sequence<xoj::to_underlying(Action::ENUMERATOR_COUNT)>(), this, control);
 }

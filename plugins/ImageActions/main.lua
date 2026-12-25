@@ -148,7 +148,7 @@ function Split(mode)
     local whiteLengths = {}
     local firstAfter = false
     local currentLength = 0
-    local n = 0
+    local n = 1
     for j = 1, last do
       if sum[j - 1] == maxSum then -- completely white row (or column)
         if currentLength > 0 then
@@ -159,17 +159,17 @@ function Split(mode)
         end
       else
         if firstAfter then
-          whiteEnds[n] = j - 1
-          whiteLengths[n] = currentLength
-          n = n + 1
+          -- a run which starts at the edge of the picture is its margin, not a gap to split at
+          if j - 1 - currentLength > 0 then
+            whiteEnds[n] = j - 1
+            whiteLengths[n] = currentLength
+            n = n + 1
+          end
           firstAfter = false
           currentLength = 0
         end
       end
     end
-    whiteEnds[0] = nil
-    whiteLengths[0] = nil
-
     if #whiteEnds == 0 then
       print("Could not find a split")
       table.insert(imdata, { data = im["data"], x = x, y = y, maxHeight = maxHeight, maxWidth = maxWidth })

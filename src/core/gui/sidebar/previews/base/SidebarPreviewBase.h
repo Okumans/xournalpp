@@ -43,6 +43,8 @@ public:
 
     void sidebarShownChanged() override;
 
+    void lookChanged() override;
+
     /**
      * Update the preview images
      */

@@ -12,6 +12,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>  // for string
 #include <vector>  // for vector
 
@@ -21,7 +22,6 @@
 #include "control/tools/StrokeStabilizerEnum.h"  // for AveragingMethod, Pre...
 #include "gui/Builder.h"
 #include "util/raii/AliveFlag.h"
-#include "util/raii/GSourceURef.h"
 #include "util/raii/GtkWindowUPtr.h"
 
 #include "ButtonConfigGui.h"
@@ -41,7 +41,7 @@ struct Palette;
 class SettingsDialog {
 public:
     SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* settings, Control* control,
-                   const std::vector<fs::path>& paletteDirectories, std::function<void()> callback);
+                   const std::vector<fs::path>& paletteDirectories, std::function<void()> callback = {});
     ~SettingsDialog();
 
     inline GtkWindow* getWindow() const { return window.get(); }
@@ -89,6 +89,8 @@ private:
     void loadSlider(const char* name, double value);
     double getSlider(const char* name);
 
+    /// Keep every page within the narrowest width the window can be resized to
+    void initNarrowLayout();
     void initMouseButtonEvents(GladeSearchpath* gladeSearchPath);
 
     void showStabilizerAvMethodOptions(StrokeStabilizer::AveragingMethod method);
@@ -106,8 +108,11 @@ private:
 
 #ifdef ENABLE_AUDIO
     fs::path audioRecordingsFolder;
-    std::vector<DeviceInfo> audioInputDevices;
-    std::vector<DeviceInfo> audioOutputDevices;
+    /// Not set if there is no audio controller to ask
+    std::optional<std::vector<DeviceInfo>> audioInputDevices;
+    std::optional<std::vector<DeviceInfo>> audioOutputDevices;
+    /// As listed in the row
+    std::vector<double> audioSampleRates;
 #endif
 
     Builder builder;
@@ -124,6 +129,5 @@ private:
 
     std::function<void()> callback;
 
-    xoj::util::GSourceURef mapIdle;
     xoj::util::AliveFlag aliveFlag;
 };

@@ -13,6 +13,8 @@
 
 #include <cstddef>  // for size_t
 #include <string>   // for string
+#include <utility>  // for pair
+#include <vector>   // for vector
 
 #include <cairo.h>  // for cairo_surface_t, cairo_t
 
@@ -23,6 +25,7 @@
 #include "filesystem.h"     // for path
 
 class Document;
+class OutputSource;
 class ProgressListener;
 class DocumentView;
 
@@ -35,7 +38,7 @@ class PageImageExportFormat;
  */
 class ImageExport {
 public:
-    ImageExport(Document* doc, fs::path file, const xoj::exporting::PageImageExportFormat& format,
+    ImageExport(const OutputSource& source, fs::path file, const xoj::exporting::PageImageExportFormat& format,
                 ExportBackgroundType exportBackground, const PageRangeVector& exportRange);
     virtual ~ImageExport();
 
@@ -51,6 +54,9 @@ public:
      * @param stateListener A listener to track the progress
      */
     void exportGraphics(ProgressListener* stateListener);
+
+    /// The files exportGraphics() writes
+    std::vector<fs::path> getOutputFiles() const;
 
     /**
      * @brief Set a quality level for PNG exports
@@ -72,18 +78,21 @@ public:
     void setLayerRange(const char* str);
 
 private:
+    /// The pages to export: the index of each, and the number for the name of its file
+    std::vector<std::pair<size_t, size_t>> getPagesToExport() const;
+
     /**
      * @brief Create Cairo surface for a given page
      * @param width the width of the page being exported
      * @param height the height of the page being exported
-     * @param id the id of the page being exported
+     * @param output where the image is written
      */
-    void createSurface(double width, double height, size_t id);
+    void createSurface(double width, double height, const fs::path& output);
 
     /**
      * Free / store the surface
      */
-    bool freeSurface(size_t id);
+    bool freeSurface(const fs::path& output);
 
     /**
      * @brief Get a filename with a (page) number appended
@@ -97,10 +106,11 @@ private:
     /**
      * @brief Export a single PNG/SVG page
      * @param pageId The index of the page being exported
-     * @param id The number of the page being exported
+     * @param output Where the image is written
      * @param view A DocumentView for drawing the page
      */
-    void exportImagePage(size_t pageId, size_t id, DocumentView& view);
+    enum class PageResult { WRITTEN, MISSING, NOT_WRITTEN };
+    PageResult exportImagePage(size_t pageId, const fs::path& output, DocumentView& view);
 
     static constexpr size_t SINGLE_PAGE = size_t(-1);
 
@@ -128,7 +138,7 @@ public:
     /**
      * The range to export
      */
-    const PageRangeVector& exportRange;
+    const PageRangeVector exportRange;
 
     /**
      * @brief A pointer to a range of layers to export (the same for every exported pages)

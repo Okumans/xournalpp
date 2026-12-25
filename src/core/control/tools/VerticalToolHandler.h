@@ -11,12 +11,15 @@
 
 #pragma once
 
+#include <cstddef>   // for ptrdiff_t
 #include <memory>    // for unique_ptr
+#include <unordered_map>
 #include <vector>    // for vector
 
 #include <cairo.h>  // for cairo_surface_t, cairo_t
 
 #include "model/ElementContainer.h"  // for ElementContainer
+#include "model/ElementHolder.h"     // for ElementHolder
 #include "model/OverlayBase.h"
 #include "model/PageRef.h"  // for PageRef
 #include "util/Range.h"
@@ -46,7 +49,7 @@ class DispatchPool;
 /**
  * Handler class for the Vertical Spacing tool.
  */
-class VerticalToolHandler: public ElementContainer, public InputHandler {
+class VerticalToolHandler: public ElementContainer, public InputHandler, public ElementHolder {
 public:
     VerticalToolHandler(Control* control, const PageRef& page);
     ~VerticalToolHandler() override;
@@ -70,6 +73,9 @@ public:
     bool onKeyReleaseEvent(const KeyEvent& event) override;
     /// Gives the adopted elements back to their places in the layer, unmoved
     bool abandon() override;
+    bool holdsElements() const override { return true; }
+    /// The adopted elements where they were: they are only moved when the drag ends
+    InsertionOrder copyHeldElements(const Layer* layer) const override;
 
     std::unique_ptr<xoj::view::OverlayView> createView(xoj::view::Repaintable* parent) const override;
 
@@ -108,6 +114,12 @@ private:
      * Lastly, redraw the elements to the buffer.
      */
     void adoptElements(Side side);
+
+    /// The depth each element of the layer had when the drag started
+    auto depths() const -> std::unordered_map<const Element*, ptrdiff_t>;
+
+    /// Puts the adopted elements back on the layer, each at the depth it had. The document must be locked
+    void returnElements();
 
     /**
      * @brief Get the bounding range of the collection of elements we have adopted

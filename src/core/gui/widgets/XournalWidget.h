@@ -60,7 +60,7 @@ struct _GtkXournal {
 
 
     /**
-     * Selected content, if any
+     * Selected content, if any. Set and ended by the view alone (XournalView::releaseSelection())
      */
     EditSelection* selection;
 

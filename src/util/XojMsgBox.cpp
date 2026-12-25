@@ -11,6 +11,7 @@
 #include <glib-object.h>
 #include <glib.h>
 
+#include "util/PathUtil.h"  // for toDisplayName
 #include "util/PopupWindowWrapper.h"
 #include "util/Util.h"
 #include "util/i18n.h"  // for _, FS, _F
@@ -252,6 +253,9 @@ void XojMsgBox::askQuestionWithMarkup(GtkWindow* win, std::string_view maintext,
     for (const auto& b: buttons) {
         std::string id = std::to_string(b.response);
         adw_message_dialog_add_response(msgDialog, id.c_str(), b.label.c_str());
+        if (b.appearance != ADW_RESPONSE_DEFAULT) {
+            adw_message_dialog_set_response_appearance(msgDialog, id.c_str(), b.appearance);
+        }
         if (b.response == GTK_RESPONSE_CANCEL) {
             adw_message_dialog_set_close_response(msgDialog, id.c_str());
         }
@@ -321,7 +325,7 @@ void XojMsgBox::replaceFileQuestion(GtkWindow* win, fs::path file,
     }
 
     std::string heading =
-            FS(_F("The file {1} already exists! Do you want to replace it?") % file.filename().u8string());
+            FS(_F("The file {1} already exists! Do you want to replace it?") % Util::toDisplayName(file.filename()));
     GtkWidget* dialog = adw_message_dialog_new(win, heading.c_str(), nullptr);
     auto* msgDialog = ADW_MESSAGE_DIALOG(dialog);
 

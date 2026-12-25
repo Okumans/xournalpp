@@ -42,6 +42,10 @@ protected:
     /// Adds the entry widgets, selects the first one and puts the keyboard focus on it
     void populate();
 
+    /// The entries, by default those of `entries`
+    virtual size_t getEntryCount() const;
+    virtual GtkWidget* getEntryWidget(size_t index) const;
+
     /// Whether the entry is currently listed (derived classes may filter their entries)
     virtual bool isEntryVisible(size_t index) const;
 

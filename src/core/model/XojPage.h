@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstddef>   // for size_t
+#include <memory>    // for shared_ptr
 #include <optional>  // for optional
 #include <string>    // for string
 #include <vector>    // for vector
@@ -45,7 +46,8 @@ public:
 protected:
     void addLayer(Layer* layer);
     void insertLayer(Layer* layer, Layer::Index index);
-    void removeLayer(Layer* layer);
+    /// Returns the empty layer which took its place if it was the only one, else nullptr
+    Layer* removeLayer(Layer* layer);
     void setLayerVisible(Layer::Index layerId, bool visible);
 
 public:
@@ -96,6 +98,7 @@ public:
     std::string getBackgroundName() const;
     bool backgroundHasName() const;
     void setBackgroundName(const std::string& newName);
+    void resetBackgroundName();
 
     auto getHighlighterOperator() const -> cairo_operator_t;
 
@@ -103,6 +106,9 @@ public:
      * Copies this page an all it's contents to a new page
      */
     XojPage* clone();
+
+    /// A copy which is still this page: it keeps the id, so links find it. For Document::copyForOutput()
+    std::shared_ptr<XojPage> copyForOutput() const;
 
 private:
     PageId id = newPageId();

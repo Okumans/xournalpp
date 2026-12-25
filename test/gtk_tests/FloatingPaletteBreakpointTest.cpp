@@ -22,6 +22,8 @@
 #include "gui/MainWindow.h"
 #include "gui/toolbarMenubar/model/ToolbarData.h"
 
+#include "WaitFor.h"
+
 namespace {
 
 void pump(int ms = 120) {
@@ -152,8 +154,8 @@ TEST_F(FloatingPaletteBreakpointTest, VerticalPositionStaysFixedWhenStyleBarTogg
     window->toolbarSelected("Keyboard");
     emitBreakpoint("unapply");
     control->selectTool(TOOL_PEN);
-    pump(200);
-    ASSERT_TRUE(gtk_widget_get_visible(palette));
+    ASSERT_TRUE(xoj::test::waitFor([palette] { return gtk_widget_get_visible(palette); }));
+    pump(200);  // for the layout: what follows expects that the palette does not move any more
 
     const graphene_point_t origin = GRAPHENE_POINT_INIT(0, 0);
     graphene_point_t ptPen{};

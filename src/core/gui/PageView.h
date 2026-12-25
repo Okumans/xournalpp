@@ -103,7 +103,7 @@ public:
      * @brief Simply deletes an overlay and any trace of it on the display (provided the overlay is contained in the
      * given range)
      */
-    void deleteOverlayView(xoj::view::OverlayView* v, const Range& rg) override;
+    void deleteOverlayView(xoj::view::OverlayView* v, Range rg) override;
 
     double getZoom() const override;
     int getDpiScaleFactor() const override;
@@ -134,6 +134,8 @@ public:
     void endSpline();
 
     void cancelActiveToolInput();
+    /// Whether the running gesture holds elements of the document (InputHandler::holdsElements)
+    bool gestureHoldsElements() const;
     /// The view is about to be destroyed: takes back what a running gesture did outside of it. What the gesture holds
     /// inside the view dies with it.
     void abandonGesture();
@@ -145,6 +147,8 @@ public:
     std::optional<ShapeId> getBindTargetAtPress() const { return bindTargetAtPress; }
 
     bool searchTextOnPage(const std::string& text, size_t index, size_t* occurrences, XojPdfRectangle* matchRect);
+    /// The page was turned, resized or got another background or contents
+    void forgetSearchResults();
 
     bool onKeyPressEvent(const KeyEvent& event);
     bool onKeyReleaseEvent(const KeyEvent& event);
@@ -166,6 +170,11 @@ public:
 
     GdkRGBA getCanvasColor(CanvasRole role) override;
     bool hasBuffer() const;
+    struct BufferMemory {
+        std::size_t buffer = 0;  ///< what the buffer takes, or would take at the current zoom if there is none yet
+        std::size_t textures = 0;
+    };
+    BufferMemory getBufferMemory() const;
     bool sampleBufferPixels(cairo_t* cr, double layoutRelX, double layoutRelY, double viewZoom) const;
     bool hasOverlayViews() const { return !this->overlayViews.empty(); }
 
@@ -312,6 +321,8 @@ private:
     void settleGesture();
 
     void deleteView(xoj::view::OverlayView* v);
+    /// Forgets a rectangle or lasso which is being drawn
+    void dropSelector();
 
 private:
     PageRef page;
@@ -383,7 +394,17 @@ private:
      */
     std::unique_ptr<SearchControl> search;
 
+    /// What a render job draws with besides the document. Taken on the UI thread when the render is requested, as the
+    /// job runs on a worker thread; a queued job stands for later requests too and takes the newest
+    struct RenderLook {
+        bool markAudioStroke = false;
+        Color linkColor{0U};
+    };
+    /// Records what the next render job is to draw. With repaintRectMutex held, on the UI thread
+    void requestRenderLocked(double zoom, int dpiScale);
+
     std::mutex repaintRectMutex;
+    RenderLook requestedLook;
     std::vector<xoj::util::Rectangle<double>> rerenderRects;
     bool rerenderComplete = false;
     bool sizeChanged = false;

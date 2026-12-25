@@ -120,7 +120,8 @@ function Go()
 end
 
 function Save(filename)
-  if not filename then
+  -- A cancelled dialog passes ""
+  if not filename or filename == "" then
     os.remove(TmpFilename)
     return
   end

@@ -87,6 +87,7 @@ bool PreviewJob::drawPage() {
         doc->unlock_shared();
         return false;
     }
+    clipToPage();  // The page's size is read under the lock too
 
     auto context = xoj::view::Context::createDefault(cr.get());
 
@@ -154,7 +155,6 @@ void PreviewJob::run() {
     }
 
     initGraphics();
-    clipToPage();
     if (drawPage()) {
         finishPaint();
     }

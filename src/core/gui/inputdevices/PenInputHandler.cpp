@@ -80,14 +80,16 @@ bool PenInputHandler::isActiveFreehandStroke() const {
     return toolHandler->activeCanvasTool().isFreehand(toolHandler->getDrawingType());
 }
 
+bool PenInputHandler::hasActiveSequence() const {
+    return this->deviceClassPressed || this->inputRunning || this->sequenceStartPage != nullptr || this->temporaryPan;
+}
+
 void PenInputHandler::cancelActiveInput() {
     this->leaveScrollTimer.cancel();
     this->scrollOffsetVector = xoj::util::Point<double>(0., 0.);
     this->scrollDispatchPending = false;
 
-    const bool hadActiveSequence =
-            this->deviceClassPressed || this->inputRunning || this->sequenceStartPage != nullptr || this->temporaryPan;
-    if (hadActiveSequence) {
+    if (hasActiveSequence()) {
         const DeviceId deviceId = this->lastEvent.deviceId;
         if (XojPageView* page = this->sequenceStartPage ? this->sequenceStartPage :
                                                           this->getPageAtCurrentPosition(this->lastEvent)) {
@@ -95,7 +97,7 @@ void PenInputHandler::cancelActiveInput() {
         }
         if (auto* view = this->inputContext ? this->inputContext->getView() : nullptr) {
             if (auto* selection = view->getSelection()) {
-                selection->cancelHandleDrag();
+                selection->cancelDrag();
             }
             view->getCursor()->setMouseDown(false);
             view->getCursor()->setTemporaryHand(view->isSpacePanHeld());
@@ -256,8 +258,6 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
     }
 
     // By this point the tool may have changed due either `changeTool` or `pointActiveToolToToolType` above.
-    ToolType toolType = toolHandler->getToolType();
-
     // Save the starting offset when hand-tool is selected to get a reference for the scroll-offset
     if (toolHandler->activeCanvasTool().pansView()) {
         this->scrollStartPosition = event.absolute;
@@ -603,7 +603,7 @@ auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
     if (cancelAction) {
         // Cancel the sequence and trigger the necessary action
         if (selection) {
-            selection->cancelHandleDrag();  // a cancelled sequence is not a release: the end goes back
+            selection->cancelDrag();  // a cancelled sequence is not a release: the end goes back
         }
         XojPageView* pageUnderTap = this->sequenceStartPage ? this->sequenceStartPage : getPageAtCurrentPosition(event);
         if (pageUnderTap) {
@@ -627,7 +627,8 @@ auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
             const double zoom = xournal->view->getZoom();
             const PositionInputData pos = getInputDataRelativeToCurrentPage(selection->getView(), event);
             if (const auto target = selection->getLinkAt(pos.x / zoom, pos.y / zoom)) {
-                Util::execInUiThread([control = xournal->view->getControl(), target]() {
+                Control* control = xournal->view->getControl();
+                control->getAliveToken().post([control, target]() {
                     LinkFollower follower(control);
                     target->follow(follower);
                 });

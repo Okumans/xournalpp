@@ -2,14 +2,18 @@ name: Check translations build
 
 on:
   pull_request:
-    branches: [ "master", "release-*"]
+    branches: [ "master", "dev", "architecture-fixes", "release-*"]
     paths:
       - 'po/xournalpp.pot'
       - 'po/*.po'
+      - 'po/CMakeLists.txt'
+      - '.github/workflows/check-translations-build.yml'
 
 jobs:
   check-translations:
-    if: startsWith(github.head_ref, 'l10n-')
+    # Towards master only the branches of the translation service; the development branches check every change. The
+    # Build workflow ignores a change to po/*.po alone
+    if: startsWith(github.head_ref, 'l10n-') || github.base_ref == 'dev' || github.base_ref == 'architecture-fixes'
     name: Check translations
     runs-on: ubuntu-latest
     permissions:

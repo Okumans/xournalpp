@@ -58,7 +58,7 @@ itself. Without uv, install `numpy rich psutil` for `python3`; a missing module 
 
 * Isolation: private session bus (no service activation), private `XDG_*`/`HOME`, `GSETTINGS_BACKEND=memory`,
   `GTK_USE_PORTAL=0`; the user's desktop session and settings are never touched.
-* Requires: cage, grim, ffmpeg, dbus-daemon, wayland-scanner, cc, pkg-config, wayland-client + xkbcommon dev files
+* Requires: cage, grim, wl-clipboard, ffmpeg, dbus-daemon, wayland-scanner, cc, pkg-config, wayland-client + xkbcommon dev files
   (the `xopp-inject` helper is compiled into `<build>/e2e`, or `$E2E_HELPER_DIR`, when missing or older than its
   source), plus uv or python3 with numpy/rich/psutil (pdfinfo/pdftoppm optional). Missing tools -> exit 77.
 * Layout assumptions: 1280x720 output, the default "Keyboard" layout (header-bar tool strip, floating colour palette,

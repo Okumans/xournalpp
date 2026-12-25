@@ -21,6 +21,7 @@
 
 #include "control/Control.h"
 #include "control/ExportHelper.h"
+#include "control/OutputSource.h"
 #include "gui/GladeSearchpath.h"
 #include "model/Document.h"
 #include "model/DocumentHandler.h"
@@ -125,12 +126,13 @@ size_t pdfPageCount(const fs::path& path) {
 
 void image(Document* doc, const fs::path& out, const char* range = nullptr, const char* layers = nullptr, int dpi = -1,
            int width = -1, int height = -1, ExportBackgroundType bg = EXPORT_BACKGROUND_ALL) {
-    ExportHelper::exportImg(doc, out, range, layers, dpi, width, height, bg);
+    ExportHelper::exportImg(OutputSource::headless(*doc), out, range, layers, dpi, width, height, bg);
 }
 
 void pdf(Document* doc, const fs::path& out, const char* range = nullptr, const char* layers = nullptr,
          bool progressive = false) {
-    ExportHelper::exportPdf(doc, out, range, layers, EXPORT_BACKGROUND_ALL, progressive, PdfExportBackend::DEFAULT);
+    ExportHelper::exportPdf(OutputSource::headless(*doc), out, range, layers, EXPORT_BACKGROUND_ALL, progressive,
+                            PdfExportBackend::DEFAULT);
 }
 
 template <class Function>
@@ -191,7 +193,7 @@ TEST(ExportScripting, ImagesOfSeveralPagesAreNumberedByPage) {
     }
 }
 
-/// Only the exact extension ".svg" gives SVG; whatever else is written as PNG under the name given
+/// ".svg" in any case gives SVG; whatever else is written as PNG under the name given
 TEST(ExportScripting, ImageFormatIsGuessedFromTheExtension) {
     TempDir tmp;
     Doc d(1);
@@ -203,7 +205,8 @@ TEST(ExportScripting, ImageFormatIsGuessedFromTheExtension) {
     const std::string svg = readFile(tmp / "a.svg");
     EXPECT_EQ(svg.rfind("<?xml", 0), 0U);
     EXPECT_NE(svg.find("width=\"200\" height=\"260\""), std::string::npos) << svg.substr(0, 300);
-    for (const char* name: {"b.SVG", "c.jpg", "d"}) {
+    EXPECT_EQ(readFile(tmp / "b.SVG").rfind("<?xml", 0), 0U);
+    for (const char* name: {"c.jpg", "d"}) {
         EXPECT_EQ(readFile(tmp / name).substr(1, 3), "PNG") << name;
     }
 }
@@ -231,8 +234,10 @@ TEST(ExportScripting, BackgroundAndLayerOptionsOfImages) {
 TEST(ExportScripting, ImageErrors) {
     TempDir tmp;
     Doc d(2);
-    EXPECT_EQ(messageOf([&] { image(&d.doc, tmp / "no/such/dir.png"); }), "Error save image #2");
-    EXPECT_EQ(messageOf([&] { image(&d.doc, tmp / "no/such/dir.svg"); }), "Error save image #1");
+    for (const char* name: {"no/such/dir.png", "no/such/dir.svg"}) {
+        const std::string message = messageOf([&] { image(&d.doc, tmp / name); });
+        EXPECT_EQ(message.rfind("The folder ", 0), 0U) << message;
+    }
     EXPECT_EQ(messageOf([&] { image(&d.doc, tmp / "out.png", "3"); }),
               "ElementRange::parse(): given element index is larger than maximum count.");
     EXPECT_EQ(messageOf([&] { image(&d.doc, tmp / "out.png", nullptr, "x"); }),
@@ -320,10 +325,22 @@ TEST(ExportScripting, LuaExportAcceptsPdfSvgAndPngOnly) {
     auto control = std::make_unique<Control>(nullptr, &paths);
     control->getDocument()->addPage(std::make_shared<XojPage>(WIDTH, HEIGHT));
 
-    for (const char* name: {"a.pdf", "b.svg", "c.png", "d.xoj", "e.xopp", "f.PNG", "g.PDF", "h.jpg", "i"}) {
+    for (const char* name: {"a.pdf", "b.svg", "c.png", "f.PNG", "g.PDF", "j.SVG"}) {
         EXPECT_EQ(luaExport(control.get(), tmp, "{outputFile = " + quoted(out / name) + "}"), "") << name;
     }
-    EXPECT_EQ(out.files(), (Names{"a.pdf", "b.svg", "c.png"}));
+    EXPECT_EQ(out.files(), (Names{"a.pdf", "b.svg", "c.png", "f.PNG", "g.PDF", "j.SVG"}));
+    EXPECT_EQ(readFile(out / "f.PNG").substr(1, 3), "PNG");
+    EXPECT_NE(readFile(out / "j.SVG").find("<svg"), std::string::npos);
+    EXPECT_EQ(readFile(out / "g.PDF").substr(0, 4), "%PDF");
+
+    // Nothing is written for these, so the script must not take them for done
+    for (const char* name: {"d.xoj", "e.xopp", "h.jpg", "i"}) {
+        EXPECT_NE(luaExport(control.get(), tmp, "{outputFile = " + quoted(out / name) + "}")
+                          .find("Unsupported export format"),
+                  std::string::npos)
+                << name;
+        EXPECT_FALSE(fs::exists(out / name)) << name;
+    }
 
     EXPECT_EQ(luaExport(control.get(), tmp, "{}"), "Missing output file!");
     EXPECT_EQ(luaExport(control.get(), tmp, "{outputFile = " + quoted(out / "x.png") + ", range = '2'}"),

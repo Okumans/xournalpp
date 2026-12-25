@@ -18,10 +18,10 @@
 #include <gtk/gtk.h>  // for GtkWidget
 
 #include "gui/MediaAnimationController.h"
+#include "gui/PageView.h"  // for XojPageView::RenderLook
 
 #include "Job.h"  // for Job, JobType
 
-class XojPageView;
 namespace xoj::util {
 template <class T>
 class Rectangle;
@@ -46,13 +46,15 @@ public:
     std::optional<std::uint64_t> getPreloadGeneration() const;
 
 private:
+    /// Both post the repaint to the UI thread, which knows where the page is
     void repaintPage(double jobZoom) const;
 
     void repaintPageArea(double x1, double y1, double x2, double y2, double jobZoom) const;
 
-    bool rerenderRectangle(xoj::util::Rectangle<double> const& rect, double jobZoom, int jobDpiScale);
+    bool rerenderRectangle(xoj::util::Rectangle<double> const& rect, double jobZoom, int jobDpiScale,
+                           const XojPageView::RenderLook& look);
 
-    void renderToBuffer(cairo_t* cr, double zoom,
+    void renderToBuffer(cairo_t* cr, double zoom, const XojPageView::RenderLook& look,
                         xoj::gui::MediaAnimationController::RenderOverrideSnapshot* outSnapshot = nullptr) const;
 
 private:

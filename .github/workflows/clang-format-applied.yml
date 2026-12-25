@@ -1,11 +1,12 @@
 name: Check for Clang Format
 on:
   pull_request:
-    branches: [ "master", "dev", "release-*" ]
+    branches: [ "master", "dev", "architecture-fixes", "release-*" ]
     paths:
       - 'src/**.cpp'
       - 'src/**.h'
       - 'test/**.cpp'
+      - 'test/**.h'
 
 jobs:
   clang-format-checking:

@@ -1,31 +1,53 @@
 #include "XmlExportFormat.h"
 
+#include <cstdint>       // for uint64_t
+#include <memory>        // for shared_ptr
 #include <shared_mutex>  // for shared_lock
 
 #include "control/Control.h"              // for Control
+#include "control/OutputSource.h"         // for OutputSource
 #include "control/jobs/SaveJob.h"         // for SaveJob
 #include "control/xojfile/SaveHandler.h"  // for SaveHandler
 #include "model/Document.h"               // for Document
 #include "util/PlaceholderString.h"       // for PlaceholderString
 #include "util/i18n.h"                    // for FS, _F
 
+#include "ReplacementFile.h"  // for ReplacementFile
+
 namespace xoj::exporting {
 
-std::string XmlExportFormat::run(Control* control, const fs::path& target, const ExportParameters&) const {
-    SaveJob::updatePreview(control);
-    Document* doc = control->getDocument();
+std::string XmlExportFormat::run(Control* control, const OutputSource& source, const fs::path& target,
+                                 const ExportParameters& parameters) const {
+    return prepare(control, source, target, parameters)();
+}
 
-    const auto handler = makeHandler();
+std::function<std::string()> XmlExportFormat::prepare(Control* control, const OutputSource& source,
+                                                      const fs::path& target, const ExportParameters&) const {
+    Document* doc = source.document();
+    const std::shared_ptr<SaveHandler> handler = makeHandler();
+    uint64_t contentId = 0;
     {
         std::shared_lock lock(*doc);
+        contentId = doc->getContentId();
         handler->prepareSave(doc, target);
-        handler->saveTo(target, control);
     }
 
-    if (!handler->getErrorMessage().empty()) {
-        return FS(_F("Save file error: {1}") % handler->getErrorMessage());
-    }
-    return {};
+    return [control, handler, contentId, target]() -> std::string {
+        const ReplacementFile file(target);
+        if (!file.error().empty()) {
+            return FS(_F("Save file error: {1}") % file.error());
+        }
+        SaveJob::addPreview(control, *handler, contentId);
+        std::string error;
+        if (file.isTarget()) {
+            handler->saveTo(target, control);
+            error = handler->getErrorMessage();
+        } else {
+            // As a save: the attachments are next to the target, and are taken back if it cannot be replaced
+            error = handler->saveAndReplace(file.path(), {}, control);
+        }
+        return error.empty() ? error : FS(_F("Save file error: {1}") % error);
+    };
 }
 
 }  // namespace xoj::exporting

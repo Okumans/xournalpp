@@ -157,6 +157,10 @@ auto Util::hasPngFileExt(const fs::path& path) -> bool {
     return StringUtils::toLowerCase(path.extension().string()) == ".png";
 }
 
+auto Util::hasTemplateFileExt(const fs::path& path) -> bool {
+    return StringUtils::toLowerCase(path.extension().string()) == ".xopt";
+}
+
 auto Util::isAbsolute(const fs::path& path) -> bool {
 #if defined(__GLIBCXX__) && defined(_WIN32)
     if (path.is_absolute()) {
@@ -299,6 +303,10 @@ auto Util::toGFile(fs::path const& path) -> xoj::util::GObjectSPtr<GFile> {
 auto Util::fromGFilename(const char* path) -> fs::path { return GFilename(path).toPath().value_or(fs::path()); }
 
 auto Util::toGFilename(fs::path const& path) -> GFilename { return GFilename(path); }
+
+auto Util::toDisplayName(fs::path const& path) -> std::string {
+    return xoj::util::OwnedCString::assumeOwnership(g_filename_display_name(toGFilename(path).c_str())).get();
+}
 
 auto Util::getGettextFilepath(fs::path const& localeDir) -> fs::path {
     /// documentation of g_getenv is wrong, its UTF-8, see #5640
@@ -545,8 +553,7 @@ bool Util::safeRenameFile(fs::path const& from, fs::path const& to) {
               "filesystems. Attempt to copy the file.",
               char_cast(from.u8string().c_str()), char_cast(to.u8string().c_str()), ec.message().c_str());
 
-    fs::path stagingTemplate = to;
-    stagingTemplate += ".xpp-tmp-XXXXXX";
+    const fs::path stagingTemplate = siblingFile(to, "", ".xpp-tmp-XXXXXX");
     std::string stagingBuf = GFilename(stagingTemplate).c_str() ? std::string(GFilename(stagingTemplate).c_str()) :
                                                                   stagingTemplate.string();
     const int fd = g_mkstemp(stagingBuf.data());
@@ -581,6 +588,29 @@ bool Util::safeRenameFile(fs::path const& from, fs::path const& to) {
     std::error_code rmEc;
     fs::remove(from, rmEc);
     return true;
+}
+
+auto Util::siblingFile(fs::path const& file, std::string_view prefix, std::string_view suffix) -> fs::path {
+    // File systems allow 255 bytes or UTF-16 units. The rest is for what others append: the attachments of an autosave
+    // are called "<autosave>.bg_<number>_<version>.png"
+    constexpr size_t MAX_LENGTH = 255 - 20;
+
+    const std::u8string name = file.filename().u8string();
+    std::u8string middle = name;
+    if (prefix.size() + name.size() + suffix.size() > MAX_LENGTH) {
+        const auto checksum = xoj::util::OwnedCString::assumeOwnership(g_compute_checksum_for_data(
+                G_CHECKSUM_SHA256, reinterpret_cast<const guchar*>(name.data()), name.size()));
+        const std::string mark = "-" + std::string(checksum.get(), 12);
+        size_t length = MAX_LENGTH - prefix.size() - suffix.size() - mark.size();
+        while (length > 0 && (name[length] & 0xC0) == 0x80) {
+            --length;  // Not in the middle of a character
+        }
+        middle = name.substr(0, length) + std::u8string(mark.begin(), mark.end());
+    }
+    fs::path sibling = std::u8string(prefix.begin(), prefix.end());
+    sibling += middle;
+    sibling += std::u8string(suffix.begin(), suffix.end());
+    return file.parent_path() / sibling;
 }
 
 bool Util::syncToDisk(fs::path const& path) {
@@ -639,7 +669,8 @@ bool makeBackup(fs::path const& file, fs::path const& backup) {
 }  // namespace
 
 auto Util::replaceFile(fs::path const& replacement, fs::path const& target, fs::path const& backup,
-                       const std::function<bool(fs::path const&, fs::path const&)>& rename) -> std::string {
+                       const std::function<bool(fs::path const&, fs::path const&)>& rename, bool retainBackup)
+        -> std::string {
     std::error_code ec;
     // A symbolic link stays one: the file it leads to is replaced
     const fs::path file = followLinks(target);
@@ -676,7 +707,12 @@ auto Util::replaceFile(fs::path const& replacement, fs::path const& target, fs::
     // The new content is in place already: failing to flush the folder is no error
     std::ignore = syncToDisk(file.has_parent_path() ? file.parent_path() : fs::path("."));
 
-    removeBackup();
+    if (retainBackup && keepBackup) {
+        const fs::path backupDir = backup.has_parent_path() ? backup.parent_path() : fs::path(".");
+        std::ignore = syncToDisk(backupDir);
+    } else {
+        removeBackup();
+    }
     return {};
 }
 

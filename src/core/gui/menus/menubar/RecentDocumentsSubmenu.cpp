@@ -6,11 +6,12 @@
 
 #include "control/Control.h"
 #include "control/RecentManager.h"
+#include "gui/menus/MenuIndex.h"
 #include "gui/menus/StaticAssertActionNamespace.h"
 #include "util/Assert.h"
 #include "util/PathUtil.h"           // for fromUri, toUri, hasPdfFileExt
 #include "util/PlaceholderString.h"  // for PlaceholderString
-#include "util/StringUtils.h"        // for replace_pair, StringUtils
+#include "util/StringUtils.h"        // for StringUtils
 #include "util/TinyVector.h"         // for TinyVector
 #include "util/i18n.h"               // for FS, FORMAT_STR, C_F
 
@@ -40,15 +41,12 @@ void clearRecentFilesCallback(GSimpleAction*, GVariant*, gpointer) { RecentManag
 auto getRecentDisplayLabel(const GtkRecentInfo* info) -> std::string {
     std::string label;
     if (auto path = Util::fromUri(gtk_recent_info_get_uri(const_cast<GtkRecentInfo*>(info)))) {
-        auto u8path = path->u8string();
-        label = StringUtils::ellipsizeLeft(char_cast(u8path), MAX_PATH_DISPLAY_LENGTH);
+        label = StringUtils::ellipsizeLeft(Util::toDisplayName(*path), MAX_PATH_DISPLAY_LENGTH);
     } else {
         label = gtk_recent_info_get_display_name(const_cast<GtkRecentInfo*>(info));
     }
 
-    // escape underscore
-    StringUtils::replaceAllChars(label, {replace_pair('_', "__")});
-    return label;
+    return xoj::menu::escapeMnemonic(std::move(label));
 }
 
 auto createRecentMenuItem(const GtkRecentInfo* info, size_t i) {

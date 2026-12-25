@@ -1,6 +1,7 @@
 #include "Document.h"
 
 #include <algorithm>  // for find_if
+#include <chrono>     // for seconds
 #include <codecvt>    // for codecvt_utf8_utf16
 #include <cstddef>
 #include <ctime>  // for size_t, localtime, strf...
@@ -33,6 +34,9 @@
 #include "util/safe_casts.h"                  // for as_signed
 #include "util/utf8_view.h"                   // for utf8
 
+#include "BackgroundImage.h"  // for BackgroundImage
+#include "ElementHolder.h"
+#include "Layer.h"
 #include "LinkDestination.h"  // for XojLinkDest, DOCUMENT_L...
 #include "XojPage.h"          // for XojPage
 #include "filesystem.h"       // for path
@@ -62,9 +66,9 @@ auto Document::try_lock() -> bool {
     }
     return false;
 }
-void Document::lock_shared() { this->documentLock.lock_shared(); }
-void Document::unlock_shared() { this->documentLock.unlock_shared(); }
-auto Document::try_lock_shared() -> bool { return this->documentLock.try_lock_shared(); }
+void Document::lock_shared() const { this->documentLock.lock_shared(); }
+void Document::unlock_shared() const { this->documentLock.unlock_shared(); }
+auto Document::try_lock_shared() const -> bool { return this->documentLock.try_lock_shared(); }
 
 void Document::clearDocument(bool destroy) {
     const bool callerLocked = this->exclusiveOwner.load(std::memory_order_relaxed) == std::this_thread::get_id();
@@ -87,11 +91,16 @@ void Document::clearDocument(bool destroy) {
 
     this->preview.reset();
     this->pages.clear();
-    this->pageIndex.reset();
     freeTreeContentModel();
 
+    static std::atomic<uint64_t> lastContentId{0};
+    this->contentId = ++lastContentId;
+    this->imageSidecars.clear();
+
     this->filepath = fs::path{};
+    this->diskFingerprint.reset();
     this->pdfFilepath = fs::path{};
+    this->madeFrom = fs::path{};
     this->pdfBytes.reset();
     {
         std::lock_guard guard(this->prunedPdfCacheMutex);
@@ -106,13 +115,58 @@ auto Document::getPageCount() const -> size_t { return this->pages.size(); }
 
 auto Document::getPdfPageCount() const -> size_t { return pdfDocument.getPageCount(); }
 
-void Document::setFilepath(fs::path filepath) { this->filepath = std::move(filepath); }
+auto Document::getContentId() const -> uint64_t { return this->contentId; }
+
+auto Document::getImageSidecars() const -> const std::vector<fs::path>& { return this->imageSidecars; }
+
+void Document::setImageSidecars(std::vector<fs::path> files) { this->imageSidecars = std::move(files); }
+
+void Document::setFilepath(fs::path filepath) {
+    if (this->filepath != filepath) {
+        this->diskFingerprint.reset();
+    }
+    this->filepath = std::move(filepath);
+}
 
 auto Document::getFilepath() const -> fs::path { return filepath; }
+
+void Document::setDiskFingerprint(std::optional<Util::FileFingerprint> fingerprint) {
+    this->diskFingerprint = std::move(fingerprint);
+}
+
+auto Document::getDiskFingerprint() const -> const std::optional<Util::FileFingerprint>& {
+    return this->diskFingerprint;
+}
 
 auto Document::getPdfFilepath() const -> fs::path { return pdfFilepath; }
 
 auto Document::hasPdf() const -> bool { return (pdfBytes && !pdfBytes->empty()) || !pdfFilepath.empty(); }
+
+void Document::setMadeFrom(fs::path file) { this->madeFrom = std::move(file); }
+
+auto Document::getMadeFrom() const -> fs::path { return this->madeFrom; }
+
+/// Whether the file is stored next to a notebook as a part of it: "<notebook>.xoj.bg.pdf" or "<notebook>.xopp.bg.pdf"
+static bool isPdfAttachmentFile(const fs::path& pdf) {
+    const fs::path notebook = pdf.stem().stem();  // Without ".bg.pdf"
+    return notebook.extension() == ".xoj" || notebook.extension() == ".xopp";
+}
+
+auto Document::getNeededFiles() const -> std::vector<fs::path> {
+    std::vector<fs::path> files = this->imageSidecars;
+    // The original of a PDF which the notebook embeds is not needed any more
+    const bool ownsPdf = this->attachPdf && this->pdfBytes && !this->pdfBytes->empty();
+    if (!this->pdfFilepath.empty() && (!ownsPdf || isPdfAttachmentFile(this->pdfFilepath))) {
+        files.push_back(this->pdfFilepath);
+    }
+    for (const auto& page: this->pages) {
+        const BackgroundImage& image = std::as_const(*page).getBackgroundImage();
+        if (page->getBackgroundType().isImagePage() && !image.isAttached() && !image.getFilepath().empty()) {
+            files.push_back(image.getFilepath());
+        }
+    }
+    return files;
+}
 
 auto Document::createSaveFoldername(const fs::path& lastSavePath) const -> fs::path {
     if (!filepath.empty()) {
@@ -121,7 +175,9 @@ auto Document::createSaveFoldername(const fs::path& lastSavePath) const -> fs::p
     if (!pdfFilepath.empty()) {
         return pdfFilepath.parent_path();
     }
-
+    if (!madeFrom.empty()) {
+        return madeFrom.parent_path();
+    }
 
     return lastSavePath;
 }
@@ -137,19 +193,30 @@ auto Document::createSaveFoldername(const fs::path& lastSavePath) const -> fs::p
  * @param formatStr The input format string to preprocess.
  * @return The processed format string with standardized specifiers.
  */
-static std::u8string preprocessFormatString(std::u8string formatStr) {
-    auto replace = [&formatStr](std::u8string_view pattern, std::u8string_view replacement) {
-        for (size_t pos = formatStr.find(pattern); pos != std::string::npos;
-             pos = formatStr.find(pattern, pos + replacement.length())) {
-            formatStr.replace(pos, pattern.length(), replacement);
+static std::u8string preprocessFormatString(const std::u8string& formatStr) {
+    std::u8string result;
+    for (size_t i = 0; i < formatStr.size(); i++) {
+        if (formatStr[i] != u8'%' || i + 1 == formatStr.size()) {
+            result += formatStr[i];
+            continue;
         }
-    };
-
-    replace(u8"%F", u8"%Y-%m-%d");
-    replace(u8"%T", u8"%H-%M-%S");
-    replace(u8"%V", u8"%U");
-
-    return formatStr;
+        // Read in pairs, so that the "%%F" of a percent sign in a name is not taken for "%F"
+        switch (const char8_t next = formatStr[++i]) {
+            case u8'F':
+                result += u8"%Y-%m-%d";
+                break;
+            case u8'T':
+                result += u8"%H-%M-%S";
+                break;
+            case u8'V':
+                result += u8"%U";
+                break;
+            default:
+                result += u8'%';
+                result += next;
+        }
+    }
+    return result;
 }
 
 auto Document::createSaveFilename(DocumentType type, std::u8string_view defaultSaveName,
@@ -168,6 +235,9 @@ auto Document::createSaveFilename(DocumentType type, std::u8string_view defaultS
             Util::clearExtensions(p, ".pdf");
             return p;
         }
+        if (!madeFrom.empty()) {
+            return madeFrom.stem();
+        }
     } else if (!pdfFilepath.empty() && !(attachPdf && !filepath.empty())) {
         // A PDF which is part of a saved document does not name it: the document does
         wildcardString = SaveNameUtils::parseFilenameFromWildcardString(defaultPdfName, this->pdfFilepath.filename(),
@@ -175,6 +245,9 @@ auto Document::createSaveFilename(DocumentType type, std::u8string_view defaultS
     } else if (!filepath.empty()) {
         wildcardString = SaveNameUtils::parseFilenameFromWildcardString(defaultPdfName, this->filepath.filename(),
                                                                         this->filepath.filename());
+    } else if (!madeFrom.empty()) {
+        wildcardString = SaveNameUtils::parseFilenameFromWildcardString(defaultPdfName, this->madeFrom.stem(),
+                                                                        this->madeFrom.stem());
     }
 
     auto format_str = preprocessFormatString(wildcardString.empty() ? defaultSaveName.data() : wildcardString);
@@ -218,14 +291,13 @@ auto Document::getEvMetadataFilename() const -> fs::path {
 auto Document::isAttachPdf() const -> bool { return this->attachPdf; }
 
 auto Document::findPdfPage(size_t pdfPage) const -> size_t {
-    // Create a page index if not already indexed.
-    xoj_assert(this->pageIndex);
-    auto pos = this->pageIndex->find(pdfPage);
-    if (pos == this->pageIndex->end()) {
-        return npos;
-    } else {
-        return pos->second;
+    for (size_t i = 0; i < this->pages.size(); ++i) {
+        const auto& p = this->pages[i];
+        if (p->getBackgroundType().isPdfPage() && p->getPdfPageNr() == pdfPage) {
+            return i;
+        }
     }
+    return npos;
 }
 
 auto Document::numberOf(PageId page) const -> std::optional<size_t> {
@@ -239,7 +311,7 @@ auto Document::pageAt(size_t number) const -> std::optional<PageId> {
 }
 
 auto Document::numberOfPdfPage(size_t pdfPage) const -> std::optional<size_t> {
-    const size_t page = this->pageIndex ? findPdfPage(pdfPage) : npos;
+    const size_t page = findPdfPage(pdfPage);
     return page == npos ? std::nullopt : std::optional<size_t>(page);
 }
 
@@ -268,18 +340,6 @@ void Document::buildTreeContentsModel(std::vector<TocEntry>& entries, XojPdfBook
     } while (iter->next());
 }
 
-void Document::indexPdfPages() {
-    auto index = std::make_unique<PageIndex>();
-    for (size_t i = 0; i < this->pages.size(); ++i) {
-        const auto& p = this->pages[i];
-        if (p->getBackgroundType().isPdfPage()) {
-            index->emplace(p->getPdfPageNr(), i);
-        }
-    }
-    this->pageIndex.swap(index);
-}
-
-
 void Document::buildContentsModel() {
     freeTreeContentModel();
 
@@ -295,25 +355,31 @@ void Document::buildContentsModel() {
 
 auto Document::getContents() const -> const std::vector<TocEntry>& { return this->contents; }
 
-void Document::fillPageLabels(std::vector<TocEntry>& entries) {
+void Document::fillPageLabels(std::vector<TocEntry>& entries, const PageIndex& index) {
     for (auto& entry: entries) {
-        const auto page = findPdfPage(entry.dest.getPdfPage());
-        if (page != npos) {
-            entry.pageNumber = std::to_string(page + 1);
+        const auto page = index.find(entry.dest.getPdfPage());
+        if (page != index.end()) {
+            entry.pageNumber = std::to_string(page->second + 1);
         } else {
             entry.pageNumber.clear();
         }
-        if (!entry.children.empty()) {
-            fillPageLabels(entry.children);
-        }
+        fillPageLabels(entry.children, index);
     }
 }
 
 void Document::updateIndexPageNumbers() {
-    indexPdfPages();
-    if (!this->contents.empty()) {
-        fillPageLabels(this->contents);
+    if (this->contents.empty()) {
+        return;
     }
+    // One pass over the pages instead of a findPdfPage() for each entry
+    PageIndex index;
+    for (size_t i = 0; i < this->pages.size(); ++i) {
+        const auto& p = this->pages[i];
+        if (p->getBackgroundType().isPdfPage()) {
+            index.emplace(p->getPdfPageNr(), i);  // The first page which shows it
+        }
+    }
+    fillPageLabels(this->contents, index);
 }
 
 void Document::setPdfAttributes(const fs::path& filename, bool attachToDocument) {
@@ -403,7 +469,6 @@ auto Document::readPdf(const fs::path& filename, bool initPages, bool attachToDo
         }
     }
 
-    indexPdfPages();
     buildContentsModel();
     updateIndexPageNumbers();
 
@@ -437,7 +502,6 @@ auto Document::replacePdfBytes(std::shared_ptr<const std::string> bytes, const f
     this->attachPdf = attachToDocument;
     lastError = "";
 
-    indexPdfPages();
     buildContentsModel();
     updateIndexPageNumbers();
     return true;
@@ -498,16 +562,12 @@ void Document::deletePage(size_t pNr) {
     auto it = this->pages.begin() + as_signed(pNr);
     this->pages.erase(it);
 
-    // Reset the page index
-    this->pageIndex.reset();
     updateIndexPageNumbers();
 }
 
 void Document::insertPage(const PageRef& p, size_t position) {
     this->pages.insert(this->pages.begin() + as_signed(position), p);
 
-    // Reset the page index
-    this->pageIndex.reset();
     updateIndexPageNumbers();
 }
 
@@ -527,15 +587,12 @@ void Document::movePage(size_t oldPos, size_t newPos) {
     }
     this->pages[newPos] = std::move(page);
 
-    this->pageIndex.reset();
     updateIndexPageNumbers();
 }
 
 void Document::addPage(const PageRef& p) {
     this->pages.push_back(p);
 
-    // Reset the page index
-    this->pageIndex.reset();
     updateIndexPageNumbers();
 }
 
@@ -592,11 +649,13 @@ auto Document::operator=(const Document& doc) -> Document& {
         this->createBackupOnSave = doc.createBackupOnSave;
         this->pdfFilepath = doc.pdfFilepath;
         this->filepath = doc.filepath;
+        this->diskFingerprint = doc.diskFingerprint;
+        this->madeFrom = doc.madeFrom;
         this->pages = doc.pages;
+        this->imageSidecars = doc.imageSidecars;
         this->attachPdf = doc.attachPdf;
         this->pathStorageMode = doc.pathStorageMode;
 
-        indexPdfPages();
         buildContentsModel();
         updateIndexPageNumbers();
     }
@@ -613,6 +672,78 @@ auto Document::operator=(const Document& doc) -> Document& {
     return *this;
 }
 
+auto Document::copyForOutput() const -> std::unique_ptr<Document> {
+    auto copy = std::make_unique<Document>(nullptr);
+    copy->pdfDocument = this->pdfDocument;
+    copy->pdfBytes = this->pdfBytes;
+    copy->pdfRevision = this->pdfRevision;
+    {
+        std::lock_guard guard(this->prunedPdfCacheMutex);
+        copy->prunedPdfCache = this->prunedPdfCache;
+    }
+    copy->password = this->password;
+    copy->contentId = this->contentId;  // SaveJob::addPreview() compares it with the window's
+    copy->imageSidecars = this->imageSidecars;
+    copy->filepath = this->filepath;
+    copy->diskFingerprint = this->diskFingerprint;
+    copy->pdfFilepath = this->pdfFilepath;
+    copy->madeFrom = this->madeFrom;
+    copy->attachPdf = this->attachPdf;
+    copy->pathStorageMode = this->pathStorageMode;
+    copy->preview = this->preview;
+    copy->contents = this->contents;
+
+    copy->pages.reserve(this->pages.size());
+    for (const auto& page: this->pages) {
+        copy->pages.emplace_back(page->copyForOutput());
+    }
+    return copy;
+}
+
 void Document::setCreateBackupOnSave(bool backup) { this->createBackupOnSave = backup; }
 
 auto Document::shouldCreateBackupOnSave() const -> bool { return this->createBackupOnSave; }
+
+void Document::addElementHolder(const ElementHolder* holder) {
+    std::lock_guard lock(this->elementHoldersMutex);
+    this->elementHolders.push_back(holder);
+}
+
+void Document::removeElementHolder(const ElementHolder* holder) {
+    std::lock_guard lock(this->elementHoldersMutex);
+    std::erase(this->elementHolders, holder);
+}
+
+auto Document::getElementsToSave(const Layer* layer, std::vector<ElementPtr>& copies) const
+        -> std::vector<const Element*> {
+    std::vector<const Element*> elements;
+    for (const Element* e: layer->getElementsView()) {
+        elements.push_back(e);
+    }
+    // The emergency save of a crash comes here too and may not hang: after a second the list is read as it is
+    std::unique_lock lock(this->elementHoldersMutex, std::chrono::seconds(1));
+    for (const ElementHolder* holder: this->elementHolders) {
+        // Lowest first, as Layer::insertElements() takes them
+        for (auto&& [e, pos]: holder->copyHeldElements(layer)) {
+            const bool onTop = pos < 0 || static_cast<size_t>(pos) >= elements.size();
+            elements.insert(onTop ? elements.end() : elements.begin() + pos, e.get());
+            copies.push_back(std::move(e));
+        }
+        for (auto&& [original, copy]: holder->copyReplacements(layer)) {
+            const auto it = std::find(elements.begin(), elements.end(), original);
+            if (it == elements.end()) {
+                if (copy) {
+                    elements.push_back(copy.get());  // Rather in the wrong place than lost
+                }
+            } else if (copy) {
+                *it = copy.get();
+            } else {
+                elements.erase(it);
+            }
+            if (copy) {
+                copies.push_back(std::move(copy));
+            }
+        }
+    }
+    return elements;
+}

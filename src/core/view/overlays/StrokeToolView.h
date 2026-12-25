@@ -37,6 +37,8 @@ public:
     bool isViewOf(const OverlayBase* overlay) const override;
 
     void draw(cairo_t* cr) const override;
+    [[nodiscard]] Range getDrawnRange() const override;
+    [[nodiscard]] Range getOverlayBounds() const override { return getDrawnRange(); }
 
     const Color& getStrokeColor() const { return strokeColor; }
     const LineStyle& getLineStyle() const { return lineStyle; }

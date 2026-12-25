@@ -35,6 +35,7 @@
 #include "PageTemplateSettings.h"  // for PageTemplateSettings
 #include "RecolorParameters.h"     // for RecolorParameters
 #include "SettingsEnums.h"         // for InputDeviceTypeOption
+#include "SettingsListeners.h"     // for SettingsGroup, SettingsListeners
 #include "ViewModes.h"             // for ViewModes
 #include "config-features.h"       // for ENABLE_AUDIO
 #include "filesystem.h"            // for path
@@ -113,14 +114,35 @@ public:
     virtual ~Settings();
 
 public:
+    /**
+     * Loads the file. If it exists but cannot be read as a settings file, a copy of it is kept (see
+     * getUnreadableFile()) before anything can overwrite it.
+     */
     bool load();
+
+    /// What happened to a settings file which load() could not read
+    struct UnreadableFile {
+        fs::path file;
+        fs::path copy;  ///< Empty if no copy could be made: then save() leaves the file alone
+    };
+    const std::optional<UnreadableFile>& getUnreadableFile() const;
     void parseData(xmlNodePtr cur, SElement& elem);
 
     void save();
     void flush();
     bool isDirty() const;
 
+    /**
+     * Calls back when a value of one of `groups` has changed: once for all the changes of a transaction, at its end;
+     * for changes outside of one, once when the main loop is next idle. Only for the UI thread.
+     */
+    [[nodiscard]] SettingsSubscription onChange(SettingsGroup groups, SettingsListeners::Callback callback);
+    /// Tells the subscribers now, unless a transaction is open
+    void deliverChanges();
+
 private:
+    /// What every setter of a saved value ends with: schedules the save, and notes what the value affects
+    void changed(SettingsGroup groups);
     void scheduleSave();
     void loadDefault();
     void parseItem(xmlDocPtr doc, xmlNodePtr cur);
@@ -619,7 +641,7 @@ public:
     /**
      * Call this after you have done all custom settings changes
      */
-    void customSettingsChanged();
+    void customSettingsChanged(SettingsGroup groups);
 
     /**
      * Do not save settings until transactionEnd() is called
@@ -1166,7 +1188,15 @@ private:
      */
     bool inTransaction{};
     bool dirty{};
+    std::optional<UnreadableFile> unreadableFile;
+    /// The settings file could neither be read nor copied, so save() must not replace it
+    bool savingWouldLoseTheFile = false;
+
+    void keepUnreadableFile();
     xoj::util::GSourceURef saveTimer;
+
+    SettingsListeners listeners;
+    xoj::util::GSourceURef deliveryIdle;
 
     /** The preferred locale as its language code
      * e.g. "en_US"

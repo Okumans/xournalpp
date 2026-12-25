@@ -43,6 +43,7 @@
 #include "model/XojPage.h"             // for XojPage
 #include "util/Assert.h"               // for xoj_assert
 #include "util/Color.h"                // for Color
+#include "util/FileFingerprint.h"      // for FileFingerprint
 #include "util/GzInputStream.h"        // for GzInputStream
 #include "util/LoopUtil.h"             // for for_first_then_each
 #include "util/Matrix.h"               // for Matrix
@@ -143,6 +144,13 @@ void LoadHandler::setBgSolid(const PageType& bg, Color color) {
 }
 
 void LoadHandler::setBgPixmap(bool attach, const fs::path& filename) {
+    const auto key = std::make_pair(attach, filename);
+    if (const auto it = this->backgroundImages.find(key); it != this->backgroundImages.end()) {
+        this->page->setBackgroundImage(it->second);
+        this->page->setBackgroundType(PageType{PageTypeFormat::Image});
+        return;
+    }
+
     BackgroundImage img;
 
     if (this->isGzFile || !attach) {
@@ -181,21 +189,23 @@ void LoadHandler::setBgPixmap(bool attach, const fs::path& filename) {
         }
     }
     img.setAttach(attach);
+    if (attach && this->isGzFile && img.getPixbuf()) {
+        this->imageSidecars.emplace_back(getAbsoluteFilepath(filename, attach));
+    }
+    this->backgroundImages.emplace(key, img);
     this->page->setBackgroundImage(img);
     this->page->setBackgroundType(PageType{PageTypeFormat::Image});
 }
 
 void LoadHandler::setBgPixmapCloned(size_t pageNr) {
-    if (pageNr >= this->doc->getPageCount()) {
+    // The pages are not yet part of the document while the file is read. The last one is the one being read
+    if (pageNr >= this->pages.size()) {
         logError(FS(_F("Cloned pixmap page background on page {1} references inexistent page {2}") %
-                    this->doc->getPageCount() % pageNr));
+                    (this->pages.size() - 1) % pageNr));
         return;
     }
 
-    auto p = this->doc->getPage(pageNr);
-    if (p) {
-        this->page->setBackgroundImage(p->getBackgroundImage());
-    }
+    this->page->setBackgroundImage(this->pages[pageNr]->getBackgroundImage());
     this->page->setBackgroundType(PageType{PageTypeFormat::Image});
 }
 
@@ -742,6 +752,23 @@ auto LoadHandler::openFile(fs::path const& filepath) -> std::unique_ptr<xoj::uti
     throw std::runtime_error{FS(_F("Could not open file: \"{1}\"") % filepath.u8string())};
 }
 
+bool LoadHandler::isNotebook(const fs::path& filepath) {
+    LoadHandler handler;
+    try {
+        const auto contents = handler.openFile(filepath);
+        if (handler.zipFp) {
+            return true;  // openFile() has checked the type written in the archive
+        }
+        // The root element comes after the XML declaration, and possibly a comment
+        std::string start(4096, '\0');
+        const int length = contents->read(start.data(), static_cast<unsigned int>(start.size()));
+        start.resize(static_cast<size_t>(std::max(length, 0)));
+        return start.find("<xournal") != std::string::npos;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
 void LoadHandler::closeFile() noexcept { this->zipFp.reset(); }
 
 XOJ_GIO_GUARD_GENERATOR_TYPE(GMarkupParseContext, g_markup_parse_context_free);
@@ -806,12 +833,17 @@ void LoadHandler::parseXml(std::unique_ptr<xoj::util::InputStream> xmlContentStr
 
 
 auto LoadHandler::loadDocument(fs::path const& filepath) -> std::unique_ptr<Document> {
+    const auto diskFingerprint = Util::FileFingerprint::read(filepath);
     auto xmlContentStream = openFile(filepath);
     parseXml(std::move(xmlContentStream));
     closeFile();
 
     xoj_assert(this->doc);
     this->doc->setCreateBackupOnSave(true);
+    // After a load with errors, the notebook may name files which are not known here: all of them stay
+    if (!this->errorMessages || this->errorMessages->empty()) {
+        this->doc->setImageSidecars(std::move(this->imageSidecars));
+    }
 
     if (this->fileVersion == 1 || (this->errorMessages && !this->errorMessages->empty())) {
         // Either, this file was created by Xournal, not Xournal++, or loading
@@ -824,6 +856,7 @@ auto LoadHandler::loadDocument(fs::path const& filepath) -> std::unique_ptr<Docu
         this->doc->setFilepath("");
     } else {
         this->doc->setFilepath(filepath);
+        this->doc->setDiskFingerprint(diskFingerprint);
     }
 
     return std::move(this->doc);
@@ -906,9 +939,9 @@ auto LoadHandler::readZipAttachment(fs::path const& filename) -> std::unique_ptr
     zip_uint64_t readBytes = 0;
     while (readBytes < length) {
         const zip_int64_t read = zip_fread(attachmentFile.get(), data->data() + readBytes, length - readBytes);
-        if (read == -1) {
-            logError(FS(_F("Could not open attachment: {1}. Error message: No valid file size provided") %
-                        filename.u8string()));
+        // 0 is the end of the entry: a damaged archive may hold less than it announces
+        if (read <= 0) {
+            logError(FS(_F("Could not read the attachment {1}: the file is damaged.") % filename.u8string()));
             return {};
         }
 

@@ -29,6 +29,7 @@
 #include "gui/scroll/ScrollHandling.h"
 #include "model/Document.h"
 
+#include "WaitFor.h"
 #include "filesystem.h"
 
 namespace {
@@ -77,10 +78,7 @@ protected:
     }
 
     void pumpUntilAllocated() {
-        const gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
-        while (gtk_widget_get_width(window->getXournal()->getWidget()) == 0 && g_get_monotonic_time() < end) {
-            g_main_context_iteration(nullptr, false);
-        }
+        xoj::test::waitFor([this] { return gtk_widget_get_width(window->getXournal()->getWidget()) > 0; });
         pump();
     }
 

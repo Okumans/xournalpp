@@ -29,13 +29,12 @@ def toolshortcuts_tools(t: T) -> None:
     for key, tool in [("e", "eraser"), ("h", "highlighter"), ("i", "text"), ("p", "pen"), ("v", "select"),
                       ("l", "laser")]:
         t.key(key)
+        t.check(bool(t.wait_for(lambda: t.tool_active(tool))), f"'{key}' activates {tool}", "")
         t.settle(timeout=2, quiet=0.15)
-        t.check(t.tool_active(tool), f"'{key}' activates {tool}", "")
     t.key("e")
     t.settle(timeout=2, quiet=0.15)
     t.key("Escape")
-    t.settle(timeout=2, quiet=0.15)
-    t.check(t.tool_active("select"), "Esc returns to the default tool (Smart Select)", "")
+    t.check(bool(t.wait_for(lambda: t.tool_active("select"))), "Esc returns to the default tool (Smart Select)", "")
     t.snap("after-esc")
 
 
@@ -781,9 +780,7 @@ def pdf_highlight(t: T) -> None:
     before = t.frame()
     t.command("save as", settle=False)
     t.wait_for(lambda: frame_diff(before, t.frame()) > 20000, 10, 0.15)
-    t.settle(timeout=3, quiet=0.4)
-    t.type_path(target)
-    t.key("Return")
+    t.choose_file(target)
     ok = t.wait_for(lambda: target.exists() and target.stat().st_size > 50, 10)
     if ok:
         t.doc_path = target

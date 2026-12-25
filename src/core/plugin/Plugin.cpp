@@ -17,9 +17,9 @@
 
 #include <utility>  // for move, pair
 
+#include "gui/inputdevices/InputEvents.h"               // for KeyEvent
 #include "gui/toolbarMenubar/PluginPlaceholderLabel.h"  // for the PlaceholderLabel Plugin
 #include "gui/toolbarMenubar/ToolMenuHandler.h"         // for ToolMenuHandler
-#include "gui/inputdevices/InputEvents.h"                // for KeyEvent
 #include "util/i18n.h"                                  // for _
 #include "util/raii/GObjectSPtr.h"
 
@@ -31,14 +31,39 @@ extern "C" {
 #include <lualib.h>   // for luaL_openlibs
 }
 
+#include "PluginShortcut.h"     // for parseShortcut, matchesShortcut
 #include "luapi_application.h"  // for luaopen_app
-#include "PluginShortcut.h"      // for parseShortcut, matchesShortcut
 
 /*
  ** these libs are loaded by lua.c and are readily available to any Lua
  ** program
  */
 constexpr std::array loadedlibs{luaL_Reg{"app", luaopen_app}};
+
+namespace {
+
+/// As tostring() does: also for values with a __tostring metamethod
+int toStringOfArgument(lua_State* L) {
+    luaL_tolstring(L, 1, nullptr);
+    return 1;
+}
+
+/**
+ * The text of the error value on top of the stack. A script may raise any value, for example a table, for which
+ * lua_tostring() returns NULL.
+ */
+std::string errorMessage(lua_State* L) {
+    lua_pushcfunction(L, toStringOfArgument);
+    lua_pushvalue(L, -2);
+    // Protected: a __tostring metamethod may raise an error itself
+    const bool converted = lua_pcall(L, 1, 1, 0) == LUA_OK;
+    const char* text = converted ? lua_tostring(L, -1) : nullptr;
+    std::string message = text ? text : "(the error value cannot be shown)";
+    lua_pop(L, 1);
+    return message;
+}
+
+}  // namespace
 
 Plugin::Plugin(Control* control, std::string name, fs::path path):
         control(control), name(std::move(name)), path(std::move(path)) {
@@ -196,8 +221,7 @@ bool Plugin::handleKeyPress(const KeyEvent& event) {
 
     for (auto& entry: menuEntries) {
         if (entry.shortcutKeyval == 0 ||
-            !xoj::plugin::matchesShortcut({entry.shortcutKeyval, entry.shortcutModifiers}, event.keyval,
-                                           event.state)) {
+            !xoj::plugin::matchesShortcut({entry.shortcutKeyval, entry.shortcutModifiers}, event.keyval, event.state)) {
             continue;
         }
 
@@ -350,11 +374,12 @@ void Plugin::loadScript() {
     auto luafile = path / mainfile;
     int status = luaL_loadfile(lua.get(), luafile.string().c_str());
     if (status != LUA_OK) {
-        const char* errMsg = lua_tostring(lua.get(), -1);
+        const std::string errMsg = errorMessage(lua.get());
         XojMsgBox::showPluginMessage(name, errMsg, true);
 
         // Error out if file can't be read
-        g_warning("Could not load plugin Lua file. Error: \"%s\", error code: %d (syntax error: %s)", errMsg, status, status == LUA_ERRSYNTAX ? "true" : "false");
+        g_warning("Could not load plugin Lua file. Error: \"%s\", error code: %d (syntax error: %s)", errMsg.c_str(),
+                  status, status == LUA_ERRSYNTAX ? "true" : "false");
         this->valid = false;
         return;
     }
@@ -369,11 +394,11 @@ void Plugin::loadScript() {
 
     // Run the loaded Lua script
     if (lua_pcall(lua.get(), 0, 0, 0) != LUA_OK) {
-        const char* errMsg = lua_tostring(lua.get(), -1);
+        const std::string errMsg = errorMessage(lua.get());
         XojMsgBox::showPluginMessage(name, errMsg, true);
 
         g_warning("Could not run plugin Lua file: \"%s\", error: \"%s\"", char_cast(luafile.u8string().c_str()),
-                  errMsg);
+                  errMsg.c_str());
         this->valid = false;
         return;
     }
@@ -394,10 +419,10 @@ auto Plugin::callFunction(const std::string& fnc, ptrdiff_t mode) -> bool {
 
     // Run the function
     if (lua_pcall(lua.get(), numArgs, 0, 0)) {
-        const char* errMsg = lua_tostring(lua.get(), -1);
+        const std::string errMsg = errorMessage(lua.get());
         XojMsgBox::showPluginMessage(name, errMsg, true);
 
-        g_warning("Error in Plugin: \"%s\", error: \"%s\"", name.c_str(), errMsg);
+        g_warning("Error in Plugin: \"%s\", error: \"%s\"", name.c_str(), errMsg.c_str());
         lua_pop(lua.get(), 1);
         return false;
     }
@@ -415,10 +440,10 @@ auto Plugin::callFunction(const std::string& fnc, const char* s) -> bool {
 
     // Run the function
     if (lua_pcall(lua.get(), 1, 0, 0)) {
-        const char* errMsg = lua_tostring(lua.get(), -1);
+        const std::string errMsg = errorMessage(lua.get());
         XojMsgBox::showPluginMessage(name, errMsg, true);
 
-        g_warning("Error in Plugin: \"%s\", error: \"%s\"", name.c_str(), errMsg);
+        g_warning("Error in Plugin: \"%s\", error: \"%s\"", name.c_str(), errMsg.c_str());
         lua_pop(lua.get(), 1);
         return false;
     }

@@ -11,7 +11,13 @@
 
 #pragma once
 
-#include <string>  // for string
+#include <cstdint>  // for uint64_t
+#include <string>   // for string
+
+#include "control/AutosaveRecord.h"       // for AutosaveRecord
+#include "control/xojfile/SaveHandler.h"  // for SaveHandler
+#include "undo/UndoRedoHandler.h"         // for UndoRedoHandler
+#include "util/raii/AliveFlag.h"          // for AliveToken
 
 #include "Job.h"  // for Job, JobType
 
@@ -19,6 +25,7 @@ class Control;
 
 class AutosaveJob: public Job {
 public:
+    /// Reads the document at once: to be constructed in the UI thread. run() only writes
     AutosaveJob(Control* control);
 
 protected:
@@ -30,7 +37,18 @@ public:
 
     JobType getType() override;
 
+protected:
+    bool isAfterRunWanted() const override;
+
 private:
     Control* control = nullptr;
+    /// Of the control: its afterRun() may be due after it
+    xoj::util::AliveToken alive;
+    SaveHandler handler;
+    AutosaveRecord::Work work;
+    /// Of the document that run() writes
+    uint64_t contentId = 0;
     std::string error;
+    /// The state of the document that run() writes, or tries to
+    UndoRedoHandler::StateId writtenState = 0;
 };

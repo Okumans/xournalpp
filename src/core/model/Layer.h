@@ -71,6 +71,24 @@ public:
     auto removeElementsAt(InsertionOrderRef const& elts) -> InsertionOrder;
 
     /**
+     * Inserts each element at its position, the lowest first. This puts back what removeElementsAt() took out: the
+     * positions are those in the resulting list. An element whose position is past the end goes on top.
+     */
+    void insertElements(InsertionOrder elts);
+
+    /**
+     * Puts `replacement` where `old` is, at the same depth, and returns `old`. If `old` is not on the layer,
+     * `replacement` goes on top and nullptr is returned.
+     */
+    auto replaceElement(const Element* old, ElementPtr replacement) -> ElementPtr;
+
+    /**
+     * Moves elements of this layer to `target`, each to the position given with it.
+     * @return the elements with the positions they had here: moveElementsTo() on `target` brings them back exactly
+     */
+    auto moveElementsTo(Layer& target, const InsertionOrderRef& places) -> InsertionOrderRef;
+
+    /**
      * Removes all Elements from the Layer *without freeing them*. Returns the elements.
      */
     auto clearNoFree() -> std::vector<ElementPtr>;
@@ -116,6 +134,8 @@ public:
      * Sets custom name for the layer
      */
     void setName(const std::string& newName);
+    /// Back to having no name of its own
+    void resetName();
 
 private:
     std::vector<ElementPtr> elements;

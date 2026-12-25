@@ -357,6 +357,7 @@
                                 <child>
                                   <object class="GtkButton" id="buttonCloseSearch">
                                     <property name="name">buttonCloseSearch</property>
+                                    <property name="tooltip-text" translatable="yes">Close search bar</property>
                                     <property name="has-frame">False</property>
                                     <child>
                                       <object class="GtkImage" id="image2">

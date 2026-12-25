@@ -94,15 +94,18 @@ GtkWidget* createEntryWithPreview(const PageTypeInfo* pti, size_t entryNb, const
     GtkWidget* preview = xoj::helper::createPreviewImage(pti->page);
     gtk_widget_set_tooltip_text(preview, pti->name.c_str());
     gtk_button_set_child(GTK_BUTTON(button), preview);  // takes ownership of preview
+    gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL, pti->name.c_str(), -1);
     gtk_actionable_set_action_name(GTK_ACTIONABLE(button), prefixedActionName.data());
     gtk_actionable_set_action_target_value(GTK_ACTIONABLE(button), xoj::util::makeGVariantSPtr(entryNb).get());
     xoj::util::gtk::setToggleButtonUnreleasable(GTK_TOGGLE_BUTTON(button));
     return button;
 }
 
-GtkWidget* createOrientationButton(std::string_view actionName, GtkOrientation orientation, std::string_view icon) {
+GtkWidget* createOrientationButton(std::string_view actionName, GtkOrientation orientation, std::string_view icon,
+                                   const char* name) {
     GtkWidget* button = gtk_toggle_button_new();
     gtk_button_set_icon_name(GTK_BUTTON(button), icon.data());
+    gtk_widget_set_tooltip_text(button, name);  // Also the accessible name of the icon-only button
     gtk_actionable_set_action_name(GTK_ACTIONABLE(button), actionName.data());
     gtk_actionable_set_action_target_value(GTK_ACTIONABLE(button), g_variant_new_boolean(orientation));
     return button;
@@ -281,9 +284,9 @@ GtkWidget* PageTypeSelectionPopover::createPopover() const {
 
     std::array<GtkWidget*, 2> orientationButtons{};
     orientationButtons[GTK_ORIENTATION_VERTICAL] = createOrientationButton(
-            prefixedOrientationActionName, GTK_ORIENTATION_VERTICAL, "xopp-orientation-portrait");
+            prefixedOrientationActionName, GTK_ORIENTATION_VERTICAL, "xopp-orientation-portrait", _("Portrait"));
     orientationButtons[GTK_ORIENTATION_HORIZONTAL] = createOrientationButton(
-            prefixedOrientationActionName, GTK_ORIENTATION_HORIZONTAL, "xopp-orientation-landscape");
+            prefixedOrientationActionName, GTK_ORIENTATION_HORIZONTAL, "xopp-orientation-landscape", _("Landscape"));
 
     xoj::util::gtk::setToggleButtonUnreleasable(GTK_TOGGLE_BUTTON(orientationButtons[GTK_ORIENTATION_VERTICAL]));
     xoj::util::gtk::setToggleButtonUnreleasable(GTK_TOGGLE_BUTTON(orientationButtons[GTK_ORIENTATION_HORIZONTAL]));

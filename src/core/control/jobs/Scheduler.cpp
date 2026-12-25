@@ -167,6 +167,10 @@ void Scheduler::unlock() {
     this->renderLane.schedulerMutex.unlock();
 }
 
+void Scheduler::lockRenderLane() { this->renderLane.schedulerMutex.lock(); }
+
+void Scheduler::unlockRenderLane() { this->renderLane.schedulerMutex.unlock(); }
+
 #define ZOOM_WAIT_US_TIMEOUT 300000  // 0.3s
 
 guint Scheduler::unblockRerenderZoomLocked() {
@@ -304,6 +308,7 @@ auto Scheduler::renderThreadCallback(Scheduler* scheduler) -> gpointer {
             }
             // Before the queue is released: a job is at any time either queued or behind this mutex
             runningLock.lock();
+            scheduler->renderLane.runningSource = job->getSource();
         }
 
         SDEBUG("do render job: %" PRId64, (uint64_t)job);
@@ -340,6 +345,7 @@ auto Scheduler::backgroundThreadCallback(Scheduler* scheduler) -> gpointer {
                 continue;
             }
             runningLock.lock();
+            scheduler->backgroundLane.runningSource = job->getSource();
         }
 
         SDEBUG("do background job: %" PRId64, (uint64_t)job);

@@ -62,7 +62,7 @@ def docs_for_functions(file_name, functions):
     end_pattern = re.compile(r'(.*\*/)')
 
     # patterns to extract information
-    extract_func = re.compile(r'\s*static.*(applib_.*)\(')
+    extract_func = re.compile(r'\s*static.*?(applib_\w+)\(')
     extract_param = re.compile(r'\s*@param\s+([^\s]+)')
 
     # pattern to replace the C comment prefix (' *') with the one of lua(LS) ('---')

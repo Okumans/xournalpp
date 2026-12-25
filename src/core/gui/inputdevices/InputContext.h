@@ -215,7 +215,10 @@ public:
     bool dispatchStylusEventForTest(InputEvent const& event) { return dispatchStylusEvent(event); }
     MouseInputHandler* getMouseHandlerForTest() const { return mouseHandler.get(); }
     TouchDrawingInputHandler* getTouchDrawingHandlerForTest() const { return touchDrawingHandler.get(); }
+    /// Whether a sequence runs on the canvas: a stroke, a drag, the geometry tool, a pinch, ...
     bool hasActiveInput() const;
+    /// Whether the stylus (pen tip, barrel button, or eraser end) currently owns a running gesture.
+    bool hasActiveStylusSequence() const;
     void cancelActiveToolInput();
     /// Ends the sequences that hold this page view
     void onPageViewRemoved(const XojPageView* view);

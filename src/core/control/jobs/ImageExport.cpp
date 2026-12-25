@@ -5,7 +5,10 @@
 #include <utility>  // for move
 #include <vector>   // for vector
 
+#include "control/OutputSource.h"                        // for OutputSource
+#include "control/exportformat/BackgroundPdf.h"          // for refusalToWrite
 #include "control/exportformat/PageImageExportFormat.h"  // for PageImageExportFormat
+#include "control/exportformat/ReplacementFile.h"        // for ReplacementFile
 #include "control/jobs/BaseExportJob.h"                  // for EXPORT_BACKGROUND_NONE, EXPO...
 #include "model/Document.h"              // for Document
 #include "model/PageRef.h"               // for PageRef
@@ -23,9 +26,9 @@
 using std::string;
 
 
-ImageExport::ImageExport(Document* doc, fs::path file, const xoj::exporting::PageImageExportFormat& format,
+ImageExport::ImageExport(const OutputSource& source, fs::path file, const xoj::exporting::PageImageExportFormat& format,
                          ExportBackgroundType exportBackground, const PageRangeVector& exportRange):
-        doc(doc),
+        doc(source.document()),
         file(std::move(file)),
         imageFormat(format),
         exportBackground(exportBackground),
@@ -72,8 +75,8 @@ auto ImageExport::getLastErrorMsg() const -> string { return lastError; }
  * @param height the height of the page being exported
  * @param id the id of the page being exported
  */
-void ImageExport::createSurface(double width, double height, size_t id) {
-    const auto page = imageFormat.createSurface(width, height, getFilenameWithNumber(id), qualityParameter);
+void ImageExport::createSurface(double width, double height, const fs::path& output) {
+    const auto page = imageFormat.createSurface(width, height, output, qualityParameter);
     this->surface = page.surface;
     this->cr = cairo_create(this->surface);
     cairo_scale(this->cr, page.scale, page.scale);
@@ -82,13 +85,17 @@ void ImageExport::createSurface(double width, double height, size_t id) {
 /**
  * Free / store the surface
  */
-auto ImageExport::freeSurface(size_t id) -> bool {
+auto ImageExport::freeSurface(const fs::path& output) -> bool {
     cairo_destroy(this->cr);
 
-    const cairo_status_t status = imageFormat.writeSurface(surface, getFilenameWithNumber(id));
+    cairo_status_t status = imageFormat.writeSurface(surface, output);
+    // An SVG is only written when its surface is finished: ask then
+    cairo_surface_finish(surface);
+    if (status == CAIRO_STATUS_SUCCESS) {
+        status = cairo_surface_status(surface);
+    }
     cairo_surface_destroy(surface);
 
-    // we ignore this problem
     return status == CAIRO_STATUS_SUCCESS;
 }
 
@@ -118,16 +125,23 @@ auto ImageExport::getFilenameWithNumber(size_t no) const -> fs::path {
  * @param id The number of the page being exported
  * @param view A DocumentView for drawing the page
  */
-void ImageExport::exportImagePage(size_t pageId, size_t id, DocumentView& view) {
+auto ImageExport::exportImagePage(size_t pageId, const fs::path& output, DocumentView& view) -> PageResult {
     std::shared_lock<Document> lock(*doc);
     ConstPageRef page = doc->getPage(pageId);
+    if (!page) {
+        g_warning("ImageExport::exportImagePage(): missing page %zu", pageId);
+        this->lastError = _("Error save image #1");
+        return PageResult::MISSING;
+    }
 
-    createSurface(page->getWidth(), page->getHeight(), id);
+    createSurface(page->getWidth(), page->getHeight(), output);
 
     cairo_status_t state = cairo_surface_status(this->surface);
     if (state != CAIRO_STATUS_SUCCESS) {
+        cairo_destroy(this->cr);
+        cairo_surface_destroy(this->surface);
         this->lastError = _("Error save image #1");
-        return;
+        return PageResult::NOT_WRITTEN;
     }
 
     if (page->getBackgroundType().isPdfPage() && (exportBackground != EXPORT_BACKGROUND_NONE)) {
@@ -155,11 +169,45 @@ void ImageExport::exportImagePage(size_t pageId, size_t id, DocumentView& view) 
         view.drawPage(page, this->cr, true /* dont render eraseable */, flags);
     }
 
-    if (!freeSurface(id)) {
+    if (!freeSurface(output)) {
         // could not create this file...
         this->lastError = _("Error save image #2");
-        return;
+        return PageResult::NOT_WRITTEN;
     }
+    return PageResult::WRITTEN;
+}
+
+auto ImageExport::getPagesToExport() const -> std::vector<std::pair<size_t, size_t>> {
+    size_t count = 0;
+    {
+        std::shared_lock lock(*doc);
+        count = doc->getPageCount();
+    }
+
+    const bool onePage = ((this->exportRange.size() == 1) && (this->exportRange[0].first == this->exportRange[0].last));
+
+    std::vector<char> selectedPages(count, 0);
+    for (PageRangeEntry const& e: this->exportRange) {
+        for (size_t x = e.first; x <= e.last && x < count; x++) {
+            selectedPages[x] = true;
+        }
+    }
+
+    std::vector<std::pair<size_t, size_t>> pages;
+    for (size_t i = 0; i < count; i++) {
+        if (selectedPages[i]) {
+            pages.emplace_back(i, onePage ? SINGLE_PAGE : i + 1);
+        }
+    }
+    return pages;
+}
+
+auto ImageExport::getOutputFiles() const -> std::vector<fs::path> {
+    std::vector<fs::path> files;
+    for (const auto& [page, number]: getPagesToExport()) {
+        files.push_back(getFilenameWithNumber(number));
+    }
+    return files;
 }
 
 /**
@@ -167,35 +215,47 @@ void ImageExport::exportImagePage(size_t pageId, size_t id, DocumentView& view) 
  * @param stateListener A listener to track the export progress
  */
 void ImageExport::exportGraphics(ProgressListener* stateListener) {
-    // don't lock the page here for the whole flow, else we get a dead lock...
-    // the ui is blocked, so there should be no changes...
-    auto count = doc->getPageCount();
+    // Each page is locked on its own (exportImagePage): the canvas takes input meanwhile
+    const auto pages = getPagesToExport();
 
-    bool onePage = ((this->exportRange.size() == 1) && (this->exportRange[0].first == this->exportRange[0].last));
-
-    std::vector<char> selectedPages(count, 0);
-    size_t selectedCount = 0;
-    for (PageRangeEntry const& e: this->exportRange) {
-        for (size_t x = e.first; x <= e.last; x++) {
-            selectedPages[x] = true;
-            selectedCount++;
+    // All names before the first file, so that a refused export writes nothing
+    {
+        std::shared_lock lock(*doc);
+        for (const auto& [page, number]: pages) {
+            this->lastError = xoj::exporting::refusalToWrite(*doc, getFilenameWithNumber(number));
+            if (!this->lastError.empty()) {
+                return;
+            }
         }
     }
 
-    stateListener->setMaximumState(selectedCount);
+    stateListener->setMaximumState(pages.size());
 
     DocumentView view;
     size_t current = 0;
 
-    for (size_t i = 0; i < count; i++) {
-        auto id = i + 1;
-        if (onePage) {
-            id = SINGLE_PAGE;
+    // No file is replaced before all are written
+    std::vector<xoj::exporting::ReplacementFile> written;
+    written.reserve(pages.size());
+    for (const auto& [page, number]: pages) {
+        const auto& file = written.emplace_back(getFilenameWithNumber(number));
+        if (!file.error().empty()) {
+            this->lastError = file.error();
+            return;
         }
-
-        if (selectedPages[i]) {
-            exportImagePage(i, id, view);
-            stateListener->setCurrentState(++current);
+        const PageResult result = exportImagePage(page, file.path(), view);
+        if (result == PageResult::NOT_WRITTEN) {
+            return;
+        }
+        if (result == PageResult::MISSING) {
+            written.pop_back();  // Gone meanwhile: the others are written all the same
+        }
+        stateListener->setCurrentState(++current);
+    }
+    for (auto& file: written) {
+        if (const std::string error = file.commit(); !error.empty()) {
+            this->lastError = error;
+            return;
         }
     }
 }

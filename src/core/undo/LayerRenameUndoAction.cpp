@@ -11,20 +11,20 @@
 #include "util/i18n.h"                      // for _
 
 LayerRenameUndoAction::LayerRenameUndoAction(LayerController* layerController, Layer* layer, const std::string& newName,
-                                             const std::string& oldName):
+                                             std::optional<std::string> oldName):
         UndoAction("LayerUndoAction"),
         layer(layer),
         layerController(layerController),
         newName(newName),
-        oldName(oldName) {}
+        oldName(std::move(oldName)) {}
 
 LayerRenameUndoAction::LayerRenameUndoAction(LayerController* layerController, PageRef page, const std::string& newName,
-                                             const std::string& oldName):
+                                             std::optional<std::string> oldName):
         UndoAction("LayerUndoAction"),
         layer(nullptr),
         layerController(layerController),
         newName(newName),
-        oldName(oldName) {
+        oldName(std::move(oldName)) {
     this->page = std::move(page);
 }
 
@@ -39,9 +39,9 @@ auto LayerRenameUndoAction::undo(Control* control) -> bool {
     {
         std::unique_lock<Document> lock(*doc);
         if (layer) {
-            layer->setName(oldName);
+            oldName ? layer->setName(*oldName) : layer->resetName();
         } else if (this->page) {
-            this->page->setBackgroundName(oldName);
+            oldName ? this->page->setBackgroundName(*oldName) : this->page->resetBackgroundName();
         }
     }
     layerController->fireRebuildLayerMenu();

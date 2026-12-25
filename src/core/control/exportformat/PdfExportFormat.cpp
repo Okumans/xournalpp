@@ -1,8 +1,10 @@
 #include "PdfExportFormat.h"
 
-#include <memory>  // for unique_ptr
+#include <memory>        // for unique_ptr
+#include <shared_mutex>  // for shared_lock
 
 #include "control/Control.h"                      // for Control
+#include "control/OutputSource.h"                 // for OutputSource
 #include "control/jobs/BaseExportJob.h"           // for testExportTarget
 #include "control/jobs/ExportParameters.h"        // for ExportParameters
 #include "gui/dialog/FileChooserFiltersHelper.h"  // for FileTypes
@@ -18,15 +20,19 @@ ExportCapabilities PdfExportFormat::getCapabilities() const {
     return {.pageRanges = true, .progressiveLayers = true, .pdfBackend = true};
 }
 
-std::string PdfExportFormat::run(Control* control, const fs::path& target, const ExportParameters& parameters) const {
-    Document* doc = control->getDocument();
+std::string PdfExportFormat::run(Control* control, const OutputSource& source, const fs::path& target,
+                                 const ExportParameters& parameters) const {
+    Document* doc = source.document();
     std::string errorMsg;
     if (!testExportTarget(doc, target, errorMsg)) {
         return errorMsg;
     }
-    // don't lock the page here for the whole flow, else we get a dead lock...
-    // the ui is blocked, so there should be no changes...
-    std::unique_ptr<XojPdfExport> pdfe = XojPdfExportFactory::createExport(doc, control, parameters.pdfExportBackend);
+    // The exporter takes the document lock itself, page by page: the canvas takes input meanwhile
+    std::unique_ptr<XojPdfExport> pdfe;
+    {
+        std::shared_lock lock(*doc);
+        pdfe = XojPdfExportFactory::createExport(source, control, parameters.pdfExportBackend);
+    }
 
     pdfe->setExportBackground(parameters.backgroundType);
 

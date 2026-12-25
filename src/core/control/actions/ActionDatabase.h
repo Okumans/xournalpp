@@ -10,6 +10,8 @@
  */
 #pragma once
 
+#include <string_view>
+
 #include <gio/gio.h>
 #include <gtk/gtk.h>
 
@@ -65,14 +67,22 @@ public:
     ActionDatabase(Control* control);
     ~ActionDatabase();
 
+    /**
+     * Whether the action can be given this state or parameter: not every number of the right type is one of an
+     * enumeration, and states can come from plugins and over D-Bus. Other values are ignored.
+     */
+    static bool acceptsValue(Action a, GVariant* value);
+
+    /// Whether the action of this (prefixed, detailed) name has ActionProperties::editsText
+    static bool isTextEditingAction(std::string_view detailedName);
+
+    /// Whether the action can be used. While the database is blocked, this takes effect once it is unblocked.
     void enableAction(Action a, bool enable);
     ActionRef getAction(Action a) const;
     bool isActionEnabled(Action a) const;
 
-    /// Disables every action
-    void disableAll();
-    /// Set the actions enabled flag depending on ActionProperties::initiallyEnabled()
-    void resetEnableStatus();
+    /// Disables every action until unblocked. Unblocking gives back what enableAction() asked for.
+    void setBlocked(bool blocked);
 
     /**
      * @brief Set the action's state, without triggering callbacks
@@ -111,9 +121,10 @@ public:
 
 private:
     EnumIndexedArray<ActionRef, Action> gActions;
-    EnumIndexedArray<gulong, Action> signalIds;
     Control* control;
     GtkApplicationWindow* win;
+    EnumIndexedArray<bool, Action> wantedEnabled{};
+    bool blocked = false;
 
     class Populator;
     friend class Populator;

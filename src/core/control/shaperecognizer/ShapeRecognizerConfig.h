@@ -22,6 +22,7 @@
 #define CIRCLE_MAX_SCORE 0.10                        // max circle score for circle (ideal circle = 0)
 #define SLANT_TOLERANCE (5 * M_PI / 180)             // ignore slanting by +/- 5 degrees
 #define TRIANGLE_LINEAR_TOLERANCE 0.3                // vertex gap tolerance in triangles
+#define TRIANGLE_MIN_CORNER_ANGLE (2 * M_PI / 180)   // sides closer to parallel than this do not meet in a corner
 #define RECTANGLE_ANGLE_TOLERANCE (15 * M_PI / 180)  // angle tolerance in rectangles
 #define RECTANGLE_LINEAR_TOLERANCE 0.20              // vertex gap tolerance in rectangles
 #define POLYGON_LINEAR_TOLERANCE 0.20                // vertex gap tolerance in closed polygons

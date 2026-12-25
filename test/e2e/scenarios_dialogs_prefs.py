@@ -31,6 +31,9 @@ def prop(t: T, name: str) -> str | None:
     return m.group(1) if m else None
 
 
+INTERVAL_ROW = (378, 270, 952, 320)     # of the Autosave group, on the page the window opens with
+
+
 def open_prefs(t: T) -> tuple[Frame, bool, Frame]:
     """Open the window through the command palette (Ctrl+K) and wait until it is up."""
     return t.open_window("preferences")
@@ -60,12 +63,17 @@ def prefs_keyboard_edit(t: T) -> None:
 
     # The first setting of the first page has the keyboard focus: Enter flips the Autosave switch
     t.key("Return")
+    # A switch flipped by keyboard is active only when its animation ends, and only then does the interval row below
+    # stop being greyed out. A Tab before that skips the row
+    row = region(img, *INTERVAL_ROW)
+    t.wait_for(lambda: frame_diff(row, region(t.frame(), *INTERVAL_ROW)) > 200, what="the interval row becoming usable")
     after_switch = t.settle(timeout=2)
     t.check(frame_diff(img, after_switch) > 300, "Enter on the focused Autosave row flips the switch")
     # Tab goes to the (now enabled) interval, Up raises it by two minutes
     t.key("Tab")
     t.key("Up")
     t.key("Up")
+    t.wait_for(lambda: frame_diff(after_switch, t.frame()) > 100, what="the interval changing")
     img2 = t.settle(timeout=2)
     t.snap("edited")
     t.check(frame_diff(after_switch, img2) > 100, "the interval changes with the Up key")
@@ -75,6 +83,7 @@ def prefs_keyboard_edit(t: T) -> None:
     t.snap("closed")
     t.check(frame_diff(before, after) < 4000, "Escape closes the window")
     t.check(t.alive(), "application alive after closing")
+    t.wait_for(lambda: prop(t, "autosaveTimeout") == "5", what="settings written")
     t.check(prop(t, "autosaveEnabled") == "true", "autosave switch saved", str(prop(t, "autosaveEnabled")))
     t.check(prop(t, "autosaveTimeout") == "5", "autosave interval saved (3 + 2)", str(prop(t, "autosaveTimeout")))
 
@@ -187,3 +196,58 @@ if os.environ.get("PREFS_EXPLORE"):
                 if frame_diff(prev, t.settle(timeout=2, quiet=0.3)) < 200:
                     break
         t.check(True, "explored")
+
+
+def switch_in_preferences(t: T, title: str) -> Frame:
+    """Flip the switch found by searching for `title`, close the window, and return what is on screen then."""
+    before, shown, _ = open_prefs(t)
+    t.check(shown, "Preferences opens")
+    t.combo("ctrl+f")
+    time.sleep(0.5)
+    t.type(title)
+    t.settle(timeout=3, quiet=0.4)
+    t.key("Return")  # into the results
+    time.sleep(0.4)
+    t.key("Return")  # to the row
+    time.sleep(1.0)
+    t.settle(timeout=3)
+    t.key("Return")  # flip it
+    t.settle(timeout=2)
+    close_prefs(t, before)
+    time.sleep(1.5)  # the miniatures are rendered in the background
+    return t.settle().copy()
+
+
+def check_shown_without_restart(t: T, title: str, key: str) -> None:
+    """A changed look is on screen at once: it is the same as after a restart, which draws everything anew."""
+    t.start(strokes=[{"pts": [(100, 100), (600, 300)], "width": 12}], settings={"showSidebar": "true"})
+    time.sleep(1.5)
+    start = t.settle().copy()
+    live = switch_in_preferences(t, title)
+    t.snap("live")
+    t.check(frame_diff(start, live) > 300, "the change is visible")
+    t.check(prop(t, key) is not None, "the change is saved", f"{key}={prop(t, key)}")
+    t.kill_app()
+    t.launch(t.doc_path, keep_settings=True)
+    t.park_pointer()
+    time.sleep(1.5)
+    fresh = t.settle().copy()
+    t.snap("after-restart")
+    for name, box in (("sidebar", (0, 56, 190, 690)), ("canvas", (200, 100, 1270, 660))):
+        stale = frame_diff(region(live, *box), region(fresh, *box))
+        t.check(stale < 300, f"the {name} shows the new value without a restart", f"{stale} px differ")
+
+
+@scenario("dialogs.prefs_page_shadow_shows_at_once", "dialogs")
+def prefs_shadow(t: T) -> None:
+    check_shown_without_restart(t, "shadow", "showPageShadow")
+
+
+@scenario("dialogs.prefs_recolor_canvas_shows_at_once", "dialogs")
+def prefs_recolor_canvas(t: T) -> None:
+    check_shown_without_restart(t, "recolor the drawing", "recolor.enabled")
+
+
+@scenario("dialogs.prefs_recolor_sidebar_shows_at_once", "dialogs")
+def prefs_recolor_sidebar(t: T) -> None:
+    check_shown_without_restart(t, "recolor sidebar", "recolor.sidebar")

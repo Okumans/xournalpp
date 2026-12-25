@@ -3,6 +3,8 @@
 #include <algorithm>  // for any_of, copy, min
 #include <map>        // for map
 #include <memory>     // for __shared_ptr_access
+#include <mutex>      // for shared_lock
+#include <shared_mutex>
 #include <sstream>    // for ostringstream, operator<<
 #include <stack>      // for stack
 #include <utility>    // for pair, make_pair
@@ -49,6 +51,7 @@ auto XojCairoPdfExport::startPdf(const fs::path& file, bool exportOutline) -> bo
     this->cr = cairo_create(surface);
 
 #if CAIRO_VERSION >= CAIRO_VERSION_ENCODE(1, 16, 0)
+    std::shared_lock lock(*doc);
     cairo_pdf_surface_set_metadata(surface, CAIRO_PDF_METADATA_TITLE,
                                    char_cast(doc->getFilepath().filename().u8string().c_str()));
     cairo_pdf_surface_set_metadata(surface, CAIRO_PDF_METADATA_CREATOR, PROJECT_STRING);
@@ -119,13 +122,25 @@ bool XojCairoPdfExport::endPdf() {
     return success;
 }
 
+// The canvas takes input while a document is exported: every read of the document below holds its (not recursive) lock,
+// one page at a time, so that the pen waits for at most one page.
+
+auto XojCairoPdfExport::getPageCount() const -> size_t {
+    std::shared_lock lock(*doc);
+    return doc->getPageCount();
+}
+
 void XojCairoPdfExport::exportPage(size_t page, bool exportPdfBackground) {
-    PageRef p = doc->getPage(page);
+    std::shared_lock lock(*doc);
+    ConstPageRef p = doc->getPage(page);
     if (!p) {
         g_warning("XojCairoPdfExport::exportPage(): missing page %zu", page);
         return;
     }
+    drawPdfPage(p, layerRange.get(), exportPdfBackground);
+}
 
+void XojCairoPdfExport::drawPdfPage(ConstPageRef p, const LayerRangeVector* layers, bool exportPdfBackground) {
     cairo_pdf_surface_set_size(this->surface, p->getWidth(), p->getHeight());
 
     cairo_save(this->cr);
@@ -148,14 +163,14 @@ void XojCairoPdfExport::exportPage(size_t page, bool exportPdfBackground) {
     flags.showRuling = exportBackground <= EXPORT_BACKGROUND_UNRULED ? xoj::view::HIDE_RULING_BACKGROUND :
                                                                        xoj::view::SHOW_RULING_BACKGROUND;
 
-    if (layerRange) {
-        this->documentView.drawLayersOfPage(*layerRange, p, this->cr, true /* dont render eraseable */, flags);
+    if (layers) {
+        this->documentView.drawLayersOfPage(*layers, p, this->cr, true /* dont render eraseable */, flags);
     } else {
         this->documentView.drawPage(p, this->cr, true /* dont render eraseable */, flags);
     }
 
     if (exportedPages) {
-        xoj::pdf::writeLinks(this->cr, linksOf(*p, *exportedPages));
+        xoj::pdf::writeLinks(this->cr, linksOf(*p, layers, *exportedPages));
     }
 
     // next page
@@ -163,17 +178,17 @@ void XojCairoPdfExport::exportPage(size_t page, bool exportPdfBackground) {
     cairo_restore(this->cr);
 }
 
-auto XojCairoPdfExport::linksOf(const XojPage& page, const PageNumbers& pages) const -> std::vector<xoj::pdf::PdfLink> {
+auto XojCairoPdfExport::linksOf(const XojPage& page, const LayerRangeVector* range, const PageNumbers& pages) const
+        -> std::vector<xoj::pdf::PdfLink> {
     const size_t pdfPageNr = page.getPdfPageNr();
     const XojPdfPageSPtr background = pdfPageNr == npos ? nullptr : doc->getPdfPage(pdfPageNr);
-    if (!layerRange) {
+    if (!range) {
         return xoj::pdf::collectLinks(xoj::pdf::visibleLayersOf(page), pages, background.get());
     }
     const auto all = page.getLayersView();
     std::vector<const Layer*> layers;
     for (size_t i = 0; i < all.size(); i++) {
-        if (std::any_of(layerRange->begin(), layerRange->end(),
-                        [i](const auto& e) { return e.first <= i && i <= e.last; })) {
+        if (std::any_of(range->begin(), range->end(), [i](const auto& e) { return e.first <= i && i <= e.last; })) {
             layers.push_back(all[i]);
         }
     }
@@ -182,32 +197,58 @@ auto XojCairoPdfExport::linksOf(const XojPage& page, const PageNumbers& pages) c
 
 // export layers one by one to produce as many PDF pages as there are layers.
 void XojCairoPdfExport::exportPageLayers(size_t page) {
-    PageRef p = doc->getPage(page);
+    std::shared_lock lock(*doc);
+    ConstPageRef p = doc->getPage(page);
     if (!p) {
         g_warning("XojCairoPdfExport::exportPageLayers(): missing page %zu", page);
         return;
     }
 
-    // We keep a copy of the layers initial Visible state
-    std::map<Layer*, bool> initialVisibility;
-    for (const auto& layer: p->getLayers()) {
-        initialVisibility[layer] = layer->isVisible();
-        layer->setVisible(false);
+    for (const auto& layers: progressiveSteps(*p)) {
+        drawPdfPage(p, &layers, true);
     }
-
-    // We draw as many pages as there are layers. The first page has
-    // only Layer 1 visible, the last has all layers visible.
-    for (const auto& layer: p->getLayers()) {
-        layer->setVisible(true);
-        exportPage(page);
-    }
-
-    // We restore the initial visibilities
-    for (const auto& layer: p->getLayers()) layer->setVisible(initialVisibility[layer]);
 }
 
-auto XojCairoPdfExport::createPdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) -> bool {
-    const size_t pageCount = doc->getPageCount();
+// The first PDF page shows the first layer, the last one all of them, hidden layers included. A layer range given by
+// the user restricts which layers these are.
+auto XojCairoPdfExport::progressiveSteps(const XojPage& page) const -> std::vector<LayerRangeVector> {
+    std::vector<LayerRangeVector> steps;
+    LayerRangeVector shown;
+    for (size_t top = 0; top < page.getLayerCount(); ++top) {
+        const bool chosen = !layerRange || std::any_of(layerRange->begin(), layerRange->end(), [top](const auto& e) {
+            return e.first <= top && top <= e.last;
+        });
+        if (chosen) {
+            shown.emplace_back(top, top);
+            steps.push_back(shown);
+        }
+    }
+    // A page none of whose layers is chosen is still exported, with its background
+    if (steps.empty() && layerRange) {
+        steps.emplace_back();
+    }
+    return steps;
+}
+
+auto XojCairoPdfExport::collectExportedPages(const PageRangeVector& range, size_t pageCount, bool progressiveMode)
+        -> size_t {
+    std::shared_lock lock(*doc);
+    size_t count = 0;
+    exportedPages.emplace();
+    for (const auto& e: range) {
+        xoj_assert(e.last >= e.first);  // Ok, when the PageRangeVector was the result of parsing
+        for (size_t i = e.first; i <= std::min(e.last, pageCount - 1); i++) {
+            if (const ConstPageRef page = doc->getPage(i)) {
+                exportedPages->add(*page, progressiveMode ? progressiveSteps(*page).size() : 1);
+            }
+            count++;
+        }
+    }
+    return count;
+}
+
+auto XojCairoPdfExport::writePdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) -> bool {
+    const size_t pageCount = getPageCount();
     if (range.empty() || pageCount == 0) {
         this->lastError = _("No pages to export!");
         return false;
@@ -224,16 +265,7 @@ auto XojCairoPdfExport::createPdf(fs::path const& file, const PageRangeVector& r
         return false;
     }
 
-    size_t count = 0;
-    exportedPages.emplace();
-    for (const auto& e: range) {
-        xoj_assert(e.last >= e.first);  // Ok, when the PageRangeVector was the result of parsing
-        for (size_t i = e.first; i <= std::min(e.last, pageCount - 1); i++) {
-            const PageRef page = doc->getPage(i);
-            exportedPages->add(*page, progressiveMode ? page->getLayerCount() : 1);
-            count++;
-        }
-    }
+    const size_t count = collectExportedPages(range, pageCount, progressiveMode);
 
     if (this->progressListener) {
         this->progressListener->setMaximumState(count);
@@ -261,8 +293,8 @@ auto XojCairoPdfExport::createPdf(fs::path const& file, const PageRangeVector& r
     return endPdf();
 }
 
-auto XojCairoPdfExport::createPdf(fs::path const& file, bool progressiveMode) -> bool {
-    if (doc->getPageCount() < 1) {
+auto XojCairoPdfExport::writePdf(fs::path const& file, bool progressiveMode) -> bool {
+    if (getPageCount() < 1) {
         lastError = _("No pages to export!");
         return false;
     }
@@ -274,18 +306,13 @@ auto XojCairoPdfExport::createPdf(fs::path const& file, bool progressiveMode) ->
         return false;
     }
 
-    auto count = doc->getPageCount();
+    const size_t count = getPageCount();
     if (this->progressListener) {
         this->progressListener->setMaximumState(count);
     }
 
-    exportedPages.emplace();
+    collectExportedPages({{0, count - 1}}, count, progressiveMode);
     for (size_t i = 0; i < count; i++) {
-        const PageRef page = doc->getPage(i);
-        exportedPages->add(*page, progressiveMode ? page->getLayerCount() : 1);
-    }
-
-    for (decltype(count) i = 0; i < count; i++) {
         if (progressiveMode) {
             exportPageLayers(i);
         } else {
@@ -299,8 +326,6 @@ auto XojCairoPdfExport::createPdf(fs::path const& file, bool progressiveMode) ->
 
     return endPdf();
 }
-
-auto XojCairoPdfExport::getLastError() -> std::string { return lastError; }
 
 void XojCairoPdfExport::setLayerRange(const char* rangeStr) {
     if (rangeStr) {

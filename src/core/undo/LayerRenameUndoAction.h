@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include <string>  // for string
+#include <optional>  // for optional
+#include <string>    // for string
 
 #include "model/PageRef.h"  // for PageRef
 
@@ -23,11 +24,12 @@ class LayerController;
 
 class LayerRenameUndoAction: public UndoAction {
 public:
+    /// @param oldName none if the layer had no name of its own
     LayerRenameUndoAction(LayerController* layerController, Layer* layer, const std::string& newName,
-                          const std::string& oldName);
+                          std::optional<std::string> oldName);
     /// Constructor for renaming a page's background (layer == nullptr).
     LayerRenameUndoAction(LayerController* layerController, PageRef page, const std::string& newName,
-                          const std::string& oldName);
+                          std::optional<std::string> oldName);
     ~LayerRenameUndoAction() override;
 
 public:
@@ -39,5 +41,5 @@ private:
     Layer* layer = nullptr;
     LayerController* layerController;
     std::string newName;
-    std::string oldName;
+    std::optional<std::string> oldName;
 };

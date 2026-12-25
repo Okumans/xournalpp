@@ -99,6 +99,9 @@ public:
     /// The tool changes while the gesture is running: end it, keeping what a user would expect to keep
     virtual void interrupt() { onSequenceCancelEvent(); }
 
+    /// The gesture holds elements of the document: it has to end before anything else edits the document
+    virtual bool holdsElements() const { return false; }
+
     /**
      * The page view goes away while the gesture is running
      * @return true if the gesture took back its changes and is to be dropped now

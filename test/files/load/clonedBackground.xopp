@@ -1,0 +1,20 @@
+<?xml version="1.0" standalone="no"?>
+<xournal creator="xournalpp 1.2.8" fileversion="4">
+<title>Xournal++ document - see https://xournalpp.github.io/</title>
+<page width="595.27559" height="841.88976">
+<background type="solid" color="#ffffffff" style="plain"/>
+<layer/>
+</page>
+<page width="595.27559" height="841.88976">
+<background type="pixmap" domain="attach" filename="bg_1.png"/>
+<layer/>
+</page>
+<page width="595.27559" height="841.88976">
+<background type="pixmap" domain="clone" filename="1"/>
+<layer/>
+</page>
+<page width="595.27559" height="841.88976">
+<background type="pixmap" domain="clone" filename="2"/>
+<layer/>
+</page>
+</xournal>

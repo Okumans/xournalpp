@@ -33,6 +33,17 @@ void ShapeToolView::draw(cairo_t* cr) const {
     this->commitDrawing(cr);
 }
 
+Range ShapeToolView::getDrawnRange() const {
+    Range rg;
+    for (const auto& p: this->toolHandler->getShape()) {
+        rg.addPoint(p.x, p.y);
+    }
+    if (rg.isValid()) {
+        rg.addPadding(0.5 * this->strokeWidth + 2.0 / std::max(0.1, this->parent->getZoom()));
+    }
+    return rg;
+}
+
 bool ShapeToolView::isViewOf(const OverlayBase* overlay) const { return overlay == this->toolHandler; }
 
 void ShapeToolView::on(ShapeToolView::FlagDirtyRegionRequest, const Range& rg) {

@@ -52,6 +52,11 @@ void walk(GMenuModel* model, const std::string& path, std::vector<MenuCommand>& 
         }
         MenuCommand cmd;
         cmd.label = label;
+        gchar* match = nullptr;
+        cmd.matchLabel = g_menu_model_get_item_attribute(model, i, MATCH_LABEL_ATTRIBUTE, "s", &match) && match ?
+                                 stripMnemonic(match) :
+                                 label;
+        g_free(match);
         cmd.path = path;
         cmd.action = action;
         g_free(action);
@@ -96,6 +101,13 @@ std::string lower(std::string s) {
 }
 
 }  // namespace
+
+std::string escapeMnemonic(std::string text) {
+    for (size_t pos = text.find('_'); pos != std::string::npos; pos = text.find('_', pos + 2)) {
+        text.insert(pos, 1, '_');
+    }
+    return text;
+}
 
 std::vector<MenuCommand> collectMenuCommands(GMenuModel* model) {
     std::vector<MenuCommand> out;

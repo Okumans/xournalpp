@@ -9,7 +9,10 @@
 #pragma once
 
 #include <functional>  // for function
+#include <optional>    // for optional
 #include <span>        // for span
+
+#include "util/Rectangle.h"  // for Rectangle
 
 class Element;
 class Shape;
@@ -27,6 +30,22 @@ struct SelectionTransform {
     void apply(Element& e) const;
     bool isIdentity() const;
 };
+
+/// A scale about (x0, y0) along axes turned by the selection's rotation, as Element::scale takes it
+struct SelectionScale {
+    double x0 = 0, y0 = 0, fx = 1, fy = 1;
+};
+
+/**
+ * What resizing the selection's frame from `from` to `to` does to the elements, on top of what `from` did: the step an
+ * undo action takes back. `from` and `to` are the frame the elements are drawn and finalised from (not the snapped box,
+ * which has no height for a horizontal line); the frames turn by `rotation` about the middle of their snapped boxes.
+ * Nothing if the size did not change.
+ */
+std::optional<SelectionScale> scaleBetween(const xoj::util::Rectangle<double>& from,
+                                           const xoj::util::Rectangle<double>& fromSnapped,
+                                           const xoj::util::Rectangle<double>& to,
+                                           const xoj::util::Rectangle<double>& toSnapped, double rotation);
 
 /// Clamps a resize factor so that every labelled closed shape keeps its label inside. `transformAt(f)` is the
 /// transform for factor f on the dragged axis/axes. Bisection on |f| between the request and 1 (always fits, by the

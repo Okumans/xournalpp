@@ -11,14 +11,13 @@
 
 #pragma once
 
-#include <set>     // for multiset
 #include <string>  // for string
 
-#include "model/Element.h"  // for Element
+#include "control/layer/LayerController.h"  // for LayerController
+#include "model/Element.h"                  // for Element
+#include "model/ElementInsertionPosition.h"
 #include "model/PageRef.h"  // for PageRef
 
-#include "control/layer/LayerController.h"  // for LayerController
-#include "PageLayerPosEntry.h"  // for PageLayerPosEntry
 #include "UndoAction.h"  // for UndoAction
 
 class Control;
@@ -32,12 +31,14 @@ public:
     bool undo(Control* control) override;
     bool redo(Control* control) override;
 
-    void addElement(Layer* layer, const Element* e, Element::Index pos);
+    /// An element of the selection, which goes to `newLayer`, and its position on the old layer
+    void addElement(Layer* newLayer, const Element* e, Element::Index oldPos);
 
     std::string getText() override;
 
 private:
-    std::multiset<PageLayerPosEntry<const Element>> elements{};
+    Layer* newLayer = nullptr;
+    InsertionOrderRef places;  ///< where the elements go on the layer they are not on
     LayerController* layerController;
     Layer* oldLayer;
     size_t oldLayerNo;

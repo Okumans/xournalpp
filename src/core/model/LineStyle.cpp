@@ -1,7 +1,9 @@
 #include "LineStyle.h"
 
-#include <algorithm>  // for max
+#include <algorithm>  // for all_of, max
+#include <cmath>      // for isfinite
 #include <cstring>    // for memcpy
+#include <numeric>    // for accumulate
 #include <vector>     // for vector
 
 #include <glib.h>  // for g_free, g_malloc
@@ -28,8 +30,18 @@ void LineStyle::readSerialized(ObjectInputStream& in) {
     in.readObject("LineStyle");
 
     in.readData(dashes);
+    if (!canDraw(dashes)) {
+        dashes.clear();
+    }
 
     in.endObject();
+}
+
+auto LineStyle::canDraw(const std::vector<double>& dashes) -> bool {
+    // Files hold two decimals
+    constexpr double MIN_PERIOD = 0.01;
+    return std::all_of(dashes.begin(), dashes.end(), [](double d) { return std::isfinite(d) && d >= 0; }) &&
+           std::accumulate(dashes.begin(), dashes.end(), 0.0) >= MIN_PERIOD;
 }
 
 auto LineStyle::getDashes() const -> const std::vector<double>& { return dashes; }

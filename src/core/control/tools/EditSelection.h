@@ -23,8 +23,10 @@
 #include <cairo.h>  // for cairo_t, cairo_matrix_t
 
 #include "control/interaction/ElementInteraction.h"  // for SelectionLook, ElementHandle
+#include "gui/widgets/TileSnap.h"                    // for DeviceGrid
 #include "model/Element.h"                           // for Element, Element::Index
 #include "model/ElementContainer.h"                  // for ElementContainer
+#include "model/ElementHolder.h"                     // for ElementHolder
 #include "model/ElementInsertionPosition.h"          // for InsertionOrder
 #include "model/PageRef.h"                           // for PageRef
 #include "model/Text.h"                              // for Text::InlineAttribute
@@ -66,7 +68,8 @@ class EditSelection;
 struct KeyEvent;
 
 namespace SelectionFactory {
-auto createFromFloatingElement(Control* ctrl, const PageRef& page, Layer* layer, XojPageView* view, ElementPtr e)
+auto createFromFloatingElement(Control* ctrl, const PageRef& page, Layer* layer, XojPageView* view, ElementPtr e,
+                               Element::Index pos = std::numeric_limits<Element::Index>::max())
         -> std::unique_ptr<EditSelection>;
 auto createFromFloatingElements(Control* ctrl, const PageRef& page, Layer* layer, XojPageView* view,
                                 InsertionOrder elts)  //
@@ -93,7 +96,7 @@ auto addElementsFromActiveLayer(Control* ctrl, EditSelection* base, const Insert
         -> std::unique_ptr<EditSelection>;
 };  // namespace SelectionFactory
 
-class EditSelection: public ElementContainer, public Serializable {
+class EditSelection: public ElementContainer, public Serializable, public ElementHolder {
 public:
     EditSelection(Control* ctrl, InsertionOrder elts, const PageRef& page, Layer* layer, XojPageView* view,
                   const Range& bounds, const Range& snappingBounds);
@@ -102,6 +105,9 @@ public:
     EditSelection(Control* ctrl, const PageRef& page, Layer* layer, XojPageView* view);
 
     ~EditSelection() override;
+
+    /// The selected elements are on no layer until the selection ends: as shown, on the layer they would go to
+    InsertionOrder copyHeldElements(const Layer* layer) const override;
 
 public:
     /**
@@ -318,7 +324,7 @@ public:
      * Paints the selection to cr, with the given zoom factor. The coordinates of cr
      * should be relative to the provided view by getView() (use translateEvent())
      */
-    void paint(cairo_t* cr, double zoom);
+    void paint(cairo_t* cr, double zoom, const xoj::view::DeviceGrid& grid = {});
     void invalidateRenderBuffer();
     bool hasPendingRescale() const;
 
@@ -365,13 +371,11 @@ public:
     bool hasHandleDrag() const;
 
     /**
-     * Puts the element back as it was when its handle was pressed, and ends the drag, as the gesture is over without a
-     * release: Escape, a cancelled sequence, a tool change. Also the first thing every way of letting go of the
-     * selection does (clearing it, deleting it, undo and redo, closing the page, destroying it), so a drag never
-     * outlives its gesture and an element is never left half-dragged. Does nothing without a drag.
-     * @return whether there was a drag
+     * Takes back the running drag (move, resize, rotation or one of an element's own handles): everything is as it was
+     * at the press. The selection stays.
+     * @return false if no drag was running
      */
-    bool cancelHandleDrag();
+    bool cancelDrag();
 
     /**
      * Removes the element handle at (x, y) in view pixels if the element's interaction supports removing it (e.g. a
@@ -469,6 +473,12 @@ private:
      */
     XojPageView* getPageViewUnderCursor();
 
+    /// Whether any of the selection lies on the page of its view
+    bool overlapsPage() const;
+
+    /// The other page which a move by (dx, dy) without a pointer has brought the selection to, or nullptr
+    XojPageView* getPageViewMovedTo(double dx, double dy) const;
+
     /**
      * Translate all coordinates which are relative to the current view to the new view,
      * and set the attribute view to the new view
@@ -550,6 +560,13 @@ private:  // DATA
     /// The running drag of that handle. Owned by the selection, and gone with the gesture: finished on the release,
     /// cancelled (element put back) whenever the selection lets go of its element before that.
     std::unique_ptr<xoj::interaction::HandleDrag> handleDrag;
+    /// The geometry at the press of a running move, resize or rotation, for cancelDrag()
+    struct DragStart {
+        XojPageView* view;
+        double x, y, width, height, rotation;
+        xoj::util::Rectangle<double> snappedBounds;
+    };
+    std::optional<DragStart> dragStart;
     /// Bound linear shapes on sourceLayer that follow this selection live during a move/scale/rotate gesture.
     std::unique_ptr<BindingFollower> follower;
     double relMousePosX{};
@@ -598,6 +615,9 @@ private:  // HANDLER
      */
     SnapToGridInputHandler snappingHandler;
 
+    /// Told that this holds elements of it (ElementHolder)
+    Document* document;
+
     /**
      * Edge pan timer
      */
@@ -610,4 +630,7 @@ private:  // HANDLER
      * the selection in mouseDown while edge panning.
      */
     bool edgePanInhibitNext = false;
+
+    /// The last drag let go of the selection with the pointer on no page: it goes back where it came from
+    bool droppedBesidePages = false;
 };

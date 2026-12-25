@@ -36,12 +36,13 @@ TEST_F(PageBufferReleaseGtkTest, aReplacedBufferThatWasPaintedIsReleasedByTheUiT
     struct Release {
         std::atomic<bool> done{false};
         std::thread::id by;
-    } release;
+    };
+    const auto release = std::make_shared<Release>();  // the buffer may be destroyed after a failed test
     cairo_surface_t* painted = PageViewTestPeer::buffer(pageView());
-    cairo_surface_set_user_data(painted, &KEY, &release, [](void* data) {
-        auto* r = static_cast<Release*>(data);
-        r->by = std::this_thread::get_id();
-        r->done = true;
+    cairo_surface_set_user_data(painted, &KEY, new std::shared_ptr<Release>(release), [](void* data) {
+        const std::unique_ptr<std::shared_ptr<Release>> r(static_cast<std::shared_ptr<Release>*>(data));
+        (*r)->by = std::this_thread::get_id();
+        (*r)->done = true;
     });
     xoj::util::CairoSurfaceSPtr recording{cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, nullptr),
                                           xoj::util::adopt};
@@ -51,8 +52,35 @@ TEST_F(PageBufferReleaseGtkTest, aReplacedBufferThatWasPaintedIsReleasedByTheUiT
     }
 
     pageView()->rerenderPage();
-    ASSERT_TRUE(waitFor([&release]() { return release.done.load(); }));
-    EXPECT_EQ(release.by, std::this_thread::get_id());
+    ASSERT_TRUE(waitFor([&release]() { return release->done.load(); }));
+    EXPECT_EQ(release->by, std::this_thread::get_id());
+}
+
+TEST_F(PageBufferReleaseGtkTest, pagesOverTheBudgetAreReleasedAndNotPreloaded) {
+    makePages(8);
+    auto* xournal = window->getXournal();
+    auto loaded = [xournal](size_t page) { return xournal->getViewFor(page)->hasBuffer(); };
+    ASSERT_TRUE(waitFor([&]() { return loaded(0) && loaded(3); }));  // within the budget, neighbours are preloaded
+    ASSERT_FALSE(xournal->getViewFor(3)->isVisible());
+
+    xournal->setPageBufferBudget(0);
+    control->getScrollHandler()->jumpToPage(1);
+    runMainLoop(600);  // past the delay of the preload
+    EXPECT_TRUE(loaded(1));
+    // A page which is being drawn keeps its buffer until the next regular cleanup, 5 s apart
+    auto onlyWhatIsNeeded = [&] {
+        for (size_t i = 0; i < 8; i++) {
+            if (loaded(i) != (xournal->getViewFor(i)->isVisible() || i == xournal->getCurrentPage())) {
+                return false;
+            }
+        }
+        return true;
+    };
+    EXPECT_TRUE(waitFor(onlyWhatIsNeeded, 12));
+
+    xournal->setPageBufferBudget(xoj::gui::PAGE_BUFFER_BUDGET);
+    control->getScrollHandler()->jumpToPage(2);
+    EXPECT_TRUE(waitFor([&]() { return loaded(0) && loaded(5); }));
 }
 
 }  // namespace

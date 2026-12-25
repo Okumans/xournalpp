@@ -29,6 +29,7 @@ public:
     void draw(cairo_t* cr) const override;
     /// Draws only the shape (without binding highlights), for blitting to the page buffer
     void drawWithoutDrawingAids(cairo_t* cr) const override;
+    [[nodiscard]] Range getDrawnRange() const override;
 
     bool isViewOf(const OverlayBase* overlay) const override;
 

@@ -18,8 +18,13 @@
 
 namespace xoj::menu {
 
+/// Menu item attribute: what a search matches instead of the label, for a label which names something else (the command
+/// which undo would undo)
+constexpr auto MATCH_LABEL_ATTRIBUTE = "x-match-label";
+
 struct MenuCommand {
     std::string label;               ///< Mnemonic-free label, e.g. "Export as PDF"
+    std::string matchLabel;          ///< What a search matches: the label, unless the item says otherwise
     std::string path;                ///< Parent submenus, e.g. "File" or "View › Layout"
     std::string action;              ///< Prefixed action name, e.g. "win.export-as-pdf"
     xoj::util::GVariantSPtr target;  ///< Optional action target
@@ -27,6 +32,9 @@ struct MenuCommand {
     std::string searchWords;         ///< Words people look for that the label does not have (attribute "search-words")
     size_t order = 0;                ///< Position in menu order
 };
+
+/// A user's text as part of a menu label: menus read "_" as the mark of a mnemonic
+std::string escapeMnemonic(std::string text);
 
 /// Walk the menu model (sections and submenus) and return every item that names an action. A command that is in several
 /// menus under the same label is returned once, at the place that has its search words.

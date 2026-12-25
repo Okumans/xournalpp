@@ -67,6 +67,8 @@ void XournalScheduler::finishTask() {
 }
 
 void XournalScheduler::removeSource(void* source, JobType type, JobPriority priority, bool awaitFinishTask) {
+    Lane& lane = type == JOB_TYPE_RENDER ? this->renderLane : this->backgroundLane;
+    bool running = false;
     {
         std::lock_guard lock{this->jobQueueMutex};
         std::deque<Job*>& queue = *this->jobQueue[priority];
@@ -86,16 +88,12 @@ void XournalScheduler::removeSource(void* source, JobType type, JobPriority prio
                 ++it;
             }
         }
+        running = lane.runningSource == source;
     }
 
-    // wait until the last job in the corresponding lane is done
-    // we can be sure we don't access "source"
-    if (awaitFinishTask) {
-        if (type == JOB_TYPE_RENDER) {
-            std::lock_guard lock{this->renderLane.jobRunningMutex};
-        } else {
-            std::lock_guard lock{this->backgroundLane.jobRunningMutex};
-        }
+    // Only a job of this source may be using it: any other one is not waited for
+    if (awaitFinishTask && running) {
+        std::lock_guard lock{lane.jobRunningMutex};
     }
 }
 

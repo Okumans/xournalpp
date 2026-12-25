@@ -85,7 +85,7 @@ TEST(PhaseC2AsyncPrintLatexTest, ExtEdLatexDialogArgvPreservesQuotesAndSpaces) {
     EXPECT_FALSE(err.empty());
 }
 
-TEST(PhaseC2AsyncPrintLatexTest, EmergencySavePreservesFileOnLoadFailureAndDeletesOnSuccess) {
+TEST(PhaseC2AsyncPrintLatexTest, EmergencySaveFileSurvivesARestore) {
     ScopedTempDir tmp;
     ASSERT_FALSE(tmp.dir.empty());
     const fs::path emergencyFile = tmp.dir / "emergencysave.xopp";
@@ -98,15 +98,10 @@ TEST(PhaseC2AsyncPrintLatexTest, EmergencySavePreservesFileOnLoadFailureAndDelet
     auto ctrl = makeHeadlessControl();
     ctrl->getDocument()->setFilepath(tmp.dir / "original.xopp");
 
-    // Failed restore MUST NOT delete emergencysave.xopp or mutate document/undo state.
-    ctrl->finishEmergencySaveRestore(emergencyFile, false);
+    // A restore sets the document filepath and records an EmergencySaveRestore undo action. The file stays until
+    // the restored document is saved or discarded.
+    ctrl->finishRestore({{emergencyFile}, {}, std::nullopt});
     EXPECT_TRUE(fs::exists(emergencyFile));
-    EXPECT_EQ(ctrl->getDocument()->getFilepath(), tmp.dir / "original.xopp");
-    EXPECT_FALSE(ctrl->getUndoRedoHandler()->canUndo());
-
-    // Successful restore clears document filepath, records EmergencySaveRestore undo action, and deletes backup.
-    ctrl->finishEmergencySaveRestore(emergencyFile, true);
-    EXPECT_FALSE(fs::exists(emergencyFile));
     EXPECT_TRUE(ctrl->getDocument()->getFilepath().empty());
     EXPECT_TRUE(ctrl->getUndoRedoHandler()->canUndo());
 }

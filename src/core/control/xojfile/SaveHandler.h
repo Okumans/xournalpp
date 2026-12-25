@@ -20,6 +20,8 @@
 #include <unordered_set>  // for unordered_set
 #include <vector>         // for vector
 
+#include <cairo.h>  // for cairo_surface_t
+
 #include "control/xml/XmlNode.h"    // for XmlNode
 #include "model/BackgroundImage.h"  // for BackgroundImage
 #include "model/PageRef.h"          // for PageRef
@@ -53,6 +55,11 @@ public:
     /// Prepare an XML tree corresponding to the document - Needs read-only access to the Document
     void prepareSave(const Document* doc, const fs::path& target);
     /**
+     * The preview to write instead of the one the document had at prepareSave(), at the same place; nullptr for none.
+     * For a preview which is rendered after the contents were built. Does not access the Document.
+     */
+    void setPreview(cairo_surface_t* preview);
+    /**
      * Writes the file to the given path. Does not access the Document instance
      * The attachments stored next to the file are named after the target given to prepareSave(). No existing file next
      * to it is overwritten: a changed attachment gets another name. To replace a saved notebook, use saveAndReplace().
@@ -61,12 +68,15 @@ public:
     /**
      * Saves to `temp` and renames that over the target given to prepareSave(), so that the notebook and its attachments
      * change together: after a failure at any step, both are as before.
-     * See Util::replaceFile() for `backup` and `rename`.
+     * See Util::replaceFile() for `backup`, `rename`, and `retainBackup`.
+     * If `beforeReplace` is provided and returns a non-empty string, replacement is aborted: `temp` and newly created
+     * sidecars are removed and that string is returned without touching the target.
      * @return An empty string on success, else the error message.
      */
     std::string saveAndReplace(
             const fs::path& temp, const fs::path& backup, ProgressListener* listener = nullptr,
-            const std::function<bool(const fs::path&, const fs::path&)>& rename = Util::safeRenameFile);
+            const std::function<bool(const fs::path&, const fs::path&)>& rename = Util::safeRenameFile,
+            bool retainBackup = false, const std::function<std::string()>& beforeReplace = {});
     /**
      * Writes the XML to the given stream. Does not access the Document instance with the following exception:
      * attached background images (and PDF) are written to disk. This is safe as long as we do not modify the background
@@ -93,16 +103,16 @@ protected:
         SIDECAR     ///< Next to the file, for the formats that have no container
     };
 
+    /// An attached background image, written once however many pages show it
     struct ImageInfo {
         BackgroundImage image;  ///< This is a wrapped shared pointer
-        std::optional<fs::path> newPath;
-        int newId;
-        XmlNode* node = nullptr;  ///< The <background> naming the attachment
+        fs::path name;          ///< Of the attachment
+        std::vector<XmlNode*> nodes;  ///< The <background> elements naming it
     };
     static std::string getColorStr(Color c, unsigned char alpha = 0xff);
 
     virtual void visitPage(XmlNode* root, ConstPageRef p, const Document* doc, int id, const fs::path& target);
-    virtual void visitLayer(XmlNode* page, const Layer* l, const PageNumbers& pages);
+    virtual void visitLayer(XmlNode* page, const Layer* l, const Document* doc);
     /// Writes the tag(s) of an element, without its link
     void visitElement(XmlNode* layer, const Element* e, const PageNumbers& pages);
     /// Whether any element can have the address of a link, not only the element made for it
@@ -132,6 +142,8 @@ protected:
     int attachBgId;
 
     std::string errorMessage;
+    /// Why the target of prepareSave() must not be written, empty if it may be
+    std::string refusal;
 
     /// Ids of the bindable elements (closed shapes, non-empty Text) of the layer being written
     std::unordered_set<ShapeId> layerShapeTargets;
@@ -139,6 +151,8 @@ protected:
     std::unordered_set<ShapeId> referencedTargets;
 
     std::vector<ImageInfo> backgroundImages{};
+    /// The image files which the notebook on disk named, see Document::getImageSidecars()
+    std::vector<fs::path> previousImageSidecars;
 
     PdfStorage pdfStorage = PdfStorage::NONE;
     /// The file is a ZIP holding its attachments (a PDF, recordings), not gzipped XML with files next to it
@@ -160,9 +174,13 @@ protected:
     /// Names the recordings stored in the document as entries of the .xopp, and lists them in the XML
     void packAudioAttachments(const Document* doc);
     void saveToZip(const fs::path& filepath, ProgressListener* listener);
+    /// Writes the <background> of an image page, attaching the image or naming the file it is linked to
+    void visitImageBackground(XmlNode* background, ConstPageRef p, const Document* doc, const fs::path& target);
     /// The image as PNG; empty upon failure
     std::string encodeImage(const ImageInfo& info);
     void appendError(const std::string& msg);
+    /// To be called while prepareSave() runs: the target is not written, and `why` is the error message
+    void refuse(const std::string& why);
 
     struct Sidecar {
         std::string stem;
@@ -184,6 +202,9 @@ protected:
 
     fs::path target;
     std::string previewPngBytes;
+    /// The <preview> element, if the file is not a container, and where it goes among the children of the root
+    XmlImageNode* previewNode = nullptr;
+    size_t previewPosition = 0;
     std::shared_ptr<const std::string> pdfBytes;
     std::shared_ptr<const std::string> cachedPrunedPdf;
     std::shared_ptr<const std::string> newlyPrunedPdf;

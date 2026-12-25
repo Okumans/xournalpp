@@ -9,13 +9,13 @@
 #include <utility>      // for move, pair
 
 #include "control/interaction/ElementInteraction.h"  // for interactionFor
-#include "model/Element.h"      // for Element
-#include "model/Layer.h"        // for Layer
-#include "model/XojPage.h"      // for XojPage
-#include "util/Range.h"         // for Range
-#include "util/Util.h"          // for npos
-#include "util/serdesstream.h"  // for serdes_stream
-#include "view/LinkedWords.h"   // for LinkedWords
+#include "model/Element.h"                           // for Element
+#include "model/Layer.h"                             // for Layer
+#include "model/XojPage.h"                           // for XojPage
+#include "util/Range.h"                              // for Range
+#include "util/Util.h"                               // for npos
+#include "util/serdesstream.h"                       // for serdes_stream
+#include "view/LinkedWords.h"                        // for LinkedWords
 
 #include "PdfWords.h"  // for wordsAbove
 

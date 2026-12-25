@@ -48,3 +48,13 @@ TEST(StrokeStyle, testFormatStyle) {
     custLine.setDashes(std::vector<double>(custPattern, custPattern + 3));
     EXPECT_EQ(StrokeStyle::formatStyle(custLine), "cust: 0.01 -1.00 0.01");
 }
+
+// Such a pattern never ends the dash loop of a pressure stroke, and cairo takes it for an error
+TEST(StrokeStyle, RefusesPatternsWhichCannotBeDrawn) {
+    for (const char* style: {"cust: 0", "cust: 0 0", "cust: 0 0 0", "cust: -1 2", "cust: 6 -3", "cust: 1e-300 0"}) {
+        EXPECT_FALSE(StrokeStyle::parseStyle(style).hasDashes()) << style;
+    }
+    for (const char* style: {"cust: 0 5", "cust: 5 0", "cust: 0.01 0.01"}) {
+        EXPECT_TRUE(StrokeStyle::parseStyle(style).hasDashes()) << style;
+    }
+}

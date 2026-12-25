@@ -120,13 +120,12 @@ XojPageView::XojPageView(XournalView* xournal, const PageRef& page):
 XojPageView::~XojPageView() {
     this->unregisterFromHandler();
 
-    if (this->xournal) {
-        if (auto* mc = this->xournal->getMediaAnimationController()) {
-            mc->onPageViewRemoved(this);
-        }
-    }
-
+    // First: it waits for a running render job, which would report to the controller once more
     this->xournal->getControl()->getScheduler()->removePage(this);
+
+    if (auto* mc = this->xournal->getMediaAnimationController()) {
+        mc->onPageViewRemoved(this);
+    }
 
     this->overlayViews.clear();
     endText();
@@ -227,16 +226,7 @@ auto XojPageView::searchTextOnPage(const std::string& text, size_t index, size_t
             return true;
         }
 
-        auto pNr = this->page->getPdfPageNr();
-        XojPdfPageSPtr pdf = nullptr;
-        if (pNr != npos) {
-            Document* doc = xournal->getControl()->getDocument();
-
-            doc->lock_shared();
-            pdf = doc->getPdfPage(pNr);
-            doc->unlock_shared();
-        }
-        this->search = std::make_unique<SearchControl>(page, pdf);
+        this->search = std::make_unique<SearchControl>(page, xournal->getControl()->getDocument());
         this->overlayViews.emplace_back(
                 std::make_unique<xoj::view::SearchResultView>(this->search.get(), this, settings));
     }
@@ -246,6 +236,12 @@ auto XojPageView::searchTextOnPage(const std::string& text, size_t index, size_t
     repaintPage();
 
     return found;
+}
+
+void XojPageView::forgetSearchResults() {
+    if (this->search) {
+        this->search->forget();
+    }
 }
 
 void XojPageView::endText() {
@@ -298,12 +294,8 @@ bool XojPageView::startShapeLabel(const Element* shape, ShapeId id, double x, do
         return false;
     }
 
-    if (this->selector) {
-        // The second press of the double-click started a rectangle or lasso: its release must not select anything
-        this->selector->getViewPool()->dispatchAndClear(xoj::view::SelectorView::DELETE_VIEWS_REQUEST,
-                                                        Range(0, 0, this->getWidth(), this->getHeight()));
-        this->selector.reset();
-    }
+    // The second press of the double-click started a rectangle or lasso: its release must not select anything
+    dropSelector();
     this->xournal->endTextAllPages(this);
     this->xournal->getControl()->getSearchBar()->showSearchBar(false);
     endText();
@@ -465,11 +457,7 @@ void XojPageView::cancelSmartSelect() {
         return;
     }
 
-    if (this->selector) {
-        this->selector->getViewPool()->dispatchAndClear(xoj::view::SelectorView::DELETE_VIEWS_REQUEST,
-                                                        Range(0, 0, this->getWidth(), this->getHeight()));
-        this->selector.reset();
-    }
+    dropSelector();
 
     auto* pdfToolbox = this->xournal->getControl()->getWindow()->getPdfToolbox();
     if (pdfToolbox->hasSelection() && !pdfToolbox->getSelection()->isFinalized()) {
@@ -487,6 +475,14 @@ void XojPageView::cancelSmartSelect() {
     this->smartSelectState = SmartSelectState::Undecided;
     this->smartSelectShift = false;
     this->smartSelectAlt = false;
+}
+
+void XojPageView::dropSelector() {
+    if (this->selector) {
+        this->selector->getViewPool()->dispatchAndClear(xoj::view::SelectorView::DELETE_VIEWS_REQUEST,
+                                                        Range(0, 0, this->getWidth(), this->getHeight()));
+        this->selector.reset();
+    }
 }
 
 void XojPageView::startLink() {
@@ -542,6 +538,7 @@ void XojPageView::cancelActiveToolInput() {
     this->inLatexDoubleClick = false;
     this->startEditingOnButtonRelease = false;
     this->cancelSmartSelect();
+    this->dropSelector();
 
     for (auto& [family, gesture]: this->lingeringGestures) {
         gesture->onSequenceCancelEvent();
@@ -557,7 +554,10 @@ void XojPageView::cancelActiveToolInput() {
     }
 }
 
+bool XojPageView::gestureHoldsElements() const { return this->inputHandler && this->inputHandler->holdsElements(); }
+
 void XojPageView::abandonGesture() {
+    this->dropSelector();
     auto* control = this->xournal->getControl();
     if (this->currentSequenceDeviceId) {
         auto* pdfToolbox = control->getWindow()->getPdfToolbox();
@@ -1249,6 +1249,7 @@ void XojPageView::onSequenceCancelEvent(DeviceId deviceId) {
     currentSequenceDeviceId.reset();
 
     this->cancelSmartSelect();
+    this->dropSelector();
 
     if (this->inputHandler) {
         this->inputHandler->onSequenceCancelEvent();
@@ -1349,7 +1350,7 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
         if (click) {
             // Follow once the tool has finished with this release (Smart Select may still select something)
             const bool smart = control->getToolHandler()->getToolType() == TOOL_SMART_SELECT;
-            Util::execInUiThread([control, target = press->target, smart]() {
+            control->getAliveToken().post([control, target = press->target, smart]() {
                 if (smart && control->getWindow() && control->getWindow()->getXournal()->getSelection()) {
                     return;
                 }
@@ -1482,6 +1483,13 @@ auto XojPageView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
     return false;
 }
 
+void XojPageView::requestRenderLocked(double zoom, int dpiScale) {
+    this->requestedZoom = zoom;
+    this->requestedDpiScale = dpiScale;
+    this->requestedLook = {this->xournal->getControl()->getToolHandler()->getToolType() == TOOL_PLAY_OBJECT,
+                           this->settings->getCanvasColor(CanvasRole::LinkHighlight)};
+}
+
 void XojPageView::rerenderPage(bool sizeChanged) {
     // The background (PDF document, PDF page, page type...) may have changed: forget what is known about its links
     this->links.pageChanged();
@@ -1490,8 +1498,7 @@ void XojPageView::rerenderPage(bool sizeChanged) {
         std::lock_guard lock(this->repaintRectMutex);
         this->rerenderComplete = true;
         this->sizeChanged = this->sizeChanged || sizeChanged;
-        this->requestedZoom = this->getZoom();
-        this->requestedDpiScale = this->getDpiScaleFactor();
+        requestRenderLocked(this->getZoom(), this->getDpiScaleFactor());
         this->rerenderTargetScheduled = true;
         this->pendingPreloadGeneration.reset();
     }
@@ -1511,8 +1518,7 @@ void XojPageView::rerenderPageForPreload(std::uint64_t generation) {
     {
         std::lock_guard lock(this->repaintRectMutex);
         this->rerenderComplete = true;
-        this->requestedZoom = this->getZoom();
-        this->requestedDpiScale = this->getDpiScaleFactor();
+        requestRenderLocked(this->getZoom(), this->getDpiScaleFactor());
         this->rerenderTargetScheduled = true;
         this->pendingPreloadGeneration = generation;
     }
@@ -1522,12 +1528,13 @@ void XojPageView::rerenderPageForPreload(std::uint64_t generation) {
 void XojPageView::rerenderPageForTarget(double zoom, int dpiScale) {
     {
         std::lock_guard lock(this->repaintRectMutex);
-        if (this->rerenderTargetScheduled && this->requestedZoom == zoom && this->requestedDpiScale == dpiScale) {
+        const bool alreadyScheduled =
+                this->rerenderTargetScheduled && this->requestedZoom == zoom && this->requestedDpiScale == dpiScale;
+        requestRenderLocked(zoom, dpiScale);
+        if (alreadyScheduled) {
             return;
         }
         this->rerenderComplete = true;
-        this->requestedZoom = zoom;
-        this->requestedDpiScale = dpiScale;
         this->rerenderTargetScheduled = true;
         this->pendingPreloadGeneration.reset();
     }
@@ -1572,7 +1579,8 @@ void XojPageView::drawAndDeleteToolView(xoj::view::ToolView* v, const Range& rg)
             if (auto cr = buffer.get(); cr && this->buffer.getZoom() == xournal->getZoom() &&
                                         this->buffer.getDpiScale() == static_cast<double>(this->getDpiScaleFactor())) {
                 v->drawWithoutDrawingAids(cr);
-                this->markBufferFullDirtyLocked();
+                // Only the tiles under what the view painted are copied into textures again
+                this->markBufferRangeDirtyLocked(v->getDrawnRange());
                 updatedBufferGen = this->bufferGeneration;
                 drewOnBuffer = true;
             } else {
@@ -1588,7 +1596,7 @@ void XojPageView::drawAndDeleteToolView(xoj::view::ToolView* v, const Range& rg)
     this->deleteOverlayView(v, rg);
 }
 
-void XojPageView::deleteOverlayView(xoj::view::OverlayView* v, const Range& rg) {
+void XojPageView::deleteOverlayView(xoj::view::OverlayView* v, Range rg) {
     this->deleteView(v);
     if (!rg.empty()) {
         xoj_assert(rg.isValid());
@@ -1638,8 +1646,7 @@ void XojPageView::rerenderRect(double x, double y, double width, double height) 
     bool promotePreload = false;
     {
         std::lock_guard lock(this->repaintRectMutex);
-        this->requestedZoom = this->getZoom();
-        this->requestedDpiScale = this->getDpiScaleFactor();
+        requestRenderLocked(this->getZoom(), this->getDpiScaleFactor());
         if (this->rerenderComplete) {
             if (this->pendingPreloadGeneration.has_value()) {
                 this->pendingPreloadGeneration.reset();
@@ -2080,12 +2087,15 @@ void XojPageView::emitHoverNodes(GtkSnapshot* snapshot, double posX, double posY
 }
 
 Range XojPageView::getOverlayBoundsInLayout(xoj::util::Point<int> pos, double zoom) const {
-    Range rg(pos.x - 16, pos.y - 16, pos.x + getDisplayWidth() + 16, pos.y + getDisplayHeight() + 16);
+    Range rg;
     for (const auto& v: this->overlayViews) {
         const Range ob = v->getOverlayBounds();
-        if (ob.isValid() && !ob.empty()) {
+        if (ob.isValid()) {
             rg = rg.unite(Range(pos.x + ob.minX * zoom - 4, pos.y + ob.minY * zoom - 4, pos.x + ob.maxX * zoom + 4,
                                 pos.y + ob.maxY * zoom + 4));
+        } else {
+            rg = rg.unite(
+                    Range(pos.x - 16, pos.y - 16, pos.x + getDisplayWidth() + 16, pos.y + getDisplayHeight() + 16));
         }
     }
     return rg;
@@ -2100,6 +2110,21 @@ auto XojPageView::isSelected() const -> bool { return selected; }
 auto XojPageView::hasBuffer() const -> bool {
     std::lock_guard lock(this->drawingMutex);
     return this->buffer.isInitialized();
+}
+
+auto XojPageView::getBufferMemory() const -> BufferMemory {
+    std::lock_guard lock(this->drawingMutex);
+    if (this->buffer.isInitialized()) {
+        const size_t textures =
+                this->textureCache.tiles.empty() ?
+                        0 :
+                        static_cast<size_t>(this->textureCache.imgW) * static_cast<size_t>(this->textureCache.imgH) * 4;
+        return {this->buffer.getEstimatedMemoryBytes(), textures};
+    }
+    const auto scale = static_cast<size_t>(this->getDpiScaleFactor());
+    const auto width = static_cast<size_t>(std::ceil(this->page->getWidth() * this->getZoom()));
+    const auto height = static_cast<size_t>(std::ceil(this->page->getHeight() * this->getZoom()));
+    return {width * height * scale * scale * 4, 0};
 }
 
 bool XojPageView::sampleBufferPixels(cairo_t* cr, double layoutRelX, double layoutRelY, double viewZoom) const {
@@ -2148,6 +2173,7 @@ void XojPageView::rangeChanged(Range& range) { rerenderRange(range); }
 
 void XojPageView::pageChanged() {
     clearHover(true);
+    forgetSearchResults();
     if (this->xournal) {
         this->xournal->syncMediaAnimations();
     }

@@ -33,6 +33,7 @@ public:
      * @brief Draws the overlay to the given context
      */
     void draw(cairo_t* cr) const override;
+    [[nodiscard]] Range getDrawnRange() const override;
 
     bool isViewOf(const OverlayBase* overlay) const override;
 

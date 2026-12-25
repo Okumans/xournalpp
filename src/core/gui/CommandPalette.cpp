@@ -277,6 +277,7 @@ void CommandPalette::rebuild() {
                 }
                 c.path = std::string(_("Recent file")) + " · " + folder;
                 c.label = label.substr(slash + 1);
+                c.matchLabel = c.label;
             }
         }
     }
@@ -347,13 +348,13 @@ void CommandPalette::refilter() {
     for (size_t i = 0; i < commands.size(); ++i) {
         const auto& c = commands[i];
         // The label matters most; the menu path breaks ties and lets "view layout" find nested items.
-        int s = xoj::menu::fuzzyScore(query, c.label);
-        int sp = xoj::menu::fuzzyScore(query, c.path + " " + c.label);
+        int s = xoj::menu::fuzzyScore(query, c.matchLabel);
+        int sp = xoj::menu::fuzzyScore(query, c.path + " " + c.matchLabel);
         scores[i] = s >= 0 ? s * 2 : (sp >= 0 ? sp : -1);
         // Task aliases ("insert page", "reopen") rank like label hits, but only when every word is a real
         // substring: loose letter-by-letter matches against alias words would only add noise.
         if (const std::string aliases = aliasesFor(c); !aliases.empty() && !query.empty()) {
-            const int sa = xoj::menu::fuzzyScore(query, c.label + " " + aliases);
+            const int sa = xoj::menu::fuzzyScore(query, c.matchLabel + " " + aliases);
             if (sa >= 100 * tokenCount(query)) {
                 scores[i] = std::max(scores[i], sa * 2);
             }

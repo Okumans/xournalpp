@@ -106,9 +106,72 @@ XournalView::XournalView(GtkScrolledWindow* parent, Control* control, ScrollHand
     gtk_widget_grab_focus(this->widget.get());
 
     this->cleanupTimeout = g_timeout_add_seconds(5, xoj::util::wrap_v<clearMemoryTimer>, this);
+
+    this->appliedScrollSpace = currentScrollSpace();
+    this->settingsSubscription = control->getSettings()->onChange(
+            SettingsGroup::PageLook | SettingsGroup::ScrollSpace | SettingsGroup::PdfCache | SettingsGroup::Input,
+            [this](SettingsGroup changed) { onSettingsChanged(changed); });
+}
+
+auto XournalView::currentScrollSpace() const -> ScrollSpace {
+    const Settings* settings = control->getSettings();
+    return {settings->getAddVerticalSpace(),
+            settings->getAddHorizontalSpace(),
+            settings->getUnlimitedScrolling(),
+            settings->getAddVerticalSpaceAmountAbove(),
+            settings->getAddHorizontalSpaceAmountLeft(),
+            settings->getAddVerticalSpaceAmountBelow(),
+            settings->getAddHorizontalSpaceAmountRight()};
+}
+
+void XournalView::onSettingsChanged(SettingsGroup changed) {
+    // The canvas may be gone while this object is still there
+    if (!GTK_XOURNAL(this->widget.get())->layout) {
+        return;
+    }
+    if (intersects(changed, SettingsGroup::PdfCache | SettingsGroup::Input)) {
+        onSettingsChanged();
+    }
+    if (intersects(changed, SettingsGroup::Input)) {
+        getHandRecognition()->reload();
+    }
+    if (intersects(changed, SettingsGroup::ScrollSpace)) {
+        updateScrollSpace();
+    }
+    if (intersects(changed, SettingsGroup::PageLook)) {
+        repaintCanvasOverlays();
+    }
+}
+
+void XournalView::updateScrollSpace() {
+    const ScrollSpace before = std::exchange(this->appliedScrollSpace, currentScrollSpace());
+    const ScrollSpace& now = this->appliedScrollSpace;
+    if (before == now) {
+        return;
+    }
+
+    if (!now.unlimited &&
+        (before.vertical != now.vertical || before.horizontal != now.horizontal || before.above != now.above ||
+         before.left != now.left || before.below != now.below || before.right != now.right)) {
+        layoutPages();
+        const int xChange = (now.horizontal ? now.left : 0) - (before.horizontal ? before.left : 0);
+        const int yChange = (now.vertical ? now.above : 0) - (before.vertical ? before.above : 0);
+        getLayout()->scrollRelative(xChange, yChange);
+    }
+
+    if (before.unlimited != now.unlimited) {
+        const auto visible = getLayout()->getVisibleRect();
+        const int x = static_cast<int>(visible.width) - (before.horizontal ? before.left : 0);
+        const int y = static_cast<int>(visible.height) - (before.vertical ? before.above : 0);
+        layoutPages();
+        getLayout()->scrollRelative(before.unlimited ? -x : x, before.unlimited ? -y : y);
+    }
 }
 
 XournalView::~XournalView() {
+    // While the page views are alive: what a gesture or the selection has taken out of the document goes back
+    endGesturesHoldingElements();
+    releaseSelection();
     if (this->mediaAnimationController) {
         this->mediaAnimationController->shutdown();
     }
@@ -186,8 +249,9 @@ auto XournalView::preloadSurroundingPages(std::uint64_t generation) -> void {
     const auto& [pagesLower, pagesUpper] = preloadPageBounds(this->currentPage, this->viewPages.size());
     xoj_assert(pagesLower <= pagesUpper);
 
-    auto queuePage = [this, generation](size_t page) {
-        if (!this->viewPages[page]->hasBuffer()) {
+    const auto fates = this->enforceBufferBudget();
+    auto queuePage = [this, generation, &fates](size_t page) {
+        if (fates[page] != xoj::gui::PageBufferFate::DROP && !this->viewPages[page]->hasBuffer()) {
             this->viewPages[page]->rerenderPageForPreload(generation);
         }
     };
@@ -232,8 +296,53 @@ auto XournalView::scrollChanged() -> void {
     const auto generation = this->preloadGeneration.fetch_add(1, std::memory_order_release) + 1;
     this->control->getScheduler()->cancelStalePreloadPages(generation);
     this->syncMediaAnimations();
+    // Every page scrolled past got a buffer: do not let them add up until the timers run
+    this->enforceBufferBudget();
     this->preloadVisiblePages(generation);
     this->schedulePreloadPages();
+}
+
+auto XournalView::enforceBufferBudget() -> std::vector<xoj::gui::PageBufferFate> {
+    std::vector<xoj::gui::PageBufferFate> fates(this->viewPages.size(), xoj::gui::PageBufferFate::KEEP);
+    if (this->currentPage == npos || this->currentPage >= this->viewPages.size()) {
+        return fates;
+    }
+    const auto [pagesLower, pagesUpper] = this->preloadPageBounds(this->currentPage, this->viewPages.size());
+
+    // Only the pages which have a buffer or may get one
+    std::vector<size_t> indices;
+    std::vector<xoj::gui::PageBufferCost> costs;
+    for (size_t i = 0; i < this->viewPages.size(); i++) {
+        const auto& page = this->viewPages[i];
+        const bool isPreload = pagesLower <= i && i < pagesUpper;
+        const bool exempt = i == this->currentPage || page->isVisible();
+        const bool loaded = page->hasBuffer();
+        if (!isPreload && !exempt && !loaded) {
+            continue;
+        }
+        const bool ahead = (i > this->currentPage) == (this->preloadDirection > 0);
+        const size_t offset = i > this->currentPage ? i - this->currentPage : this->currentPage - i;
+        // Alternating, the direction of the scrolling first; pages out of the preload range after all those in it
+        size_t distance = 2 * offset - (ahead && offset > 0 ? 1 : 0);
+        if (!isPreload) {
+            distance += 2 * this->viewPages.size();
+        }
+        const auto memory = page->getBufferMemory();
+        indices.push_back(i);
+        costs.push_back({memory.buffer, memory.textures, distance, exempt});
+    }
+
+    const auto planned = xoj::gui::planPageBuffers(costs, this->pageBufferBudget);
+    for (size_t n = 0; n < indices.size(); n++) {
+        fates[indices[n]] = planned[n];
+        auto& page = this->viewPages[indices[n]];
+        if (planned[n] == xoj::gui::PageBufferFate::DROP && page->hasBuffer()) {
+            page->tryDeleteViewBuffer();
+        } else if (planned[n] == xoj::gui::PageBufferFate::KEEP_WITHOUT_TEXTURES && costs[n].textureBytes > 0) {
+            page->clearTextureCache();
+        }
+    }
+    return fates;
 }
 
 auto XournalView::cleanupBufferCache() -> void {
@@ -243,6 +352,8 @@ auto XournalView::cleanupBufferCache() -> void {
 
     const auto& [pagesLower, pagesUpper] = this->preloadPageBounds(this->currentPage, this->viewPages.size());
     xoj_assert(pagesLower <= pagesUpper);
+
+    this->enforceBufferBudget();
 
     std::unordered_set<size_t> retainedPdfPages;
 
@@ -395,8 +506,7 @@ bool XournalView::canArmAltColorPick(const KeyEvent& event) const {
         (event.state & (GDK_CONTROL_MASK | GDK_SHIFT_MASK)) || control->getTextEditor() || getSelection() != nullptr) {
         return false;
     }
-    if (this->widget && GTK_XOURNAL(this->widget.get())->input &&
-        GTK_XOURNAL(this->widget.get())->input->hasActiveInput()) {
+    if (hasActiveInput()) {
         return false;
     }
     const ToolHandler* toolHandler = control->getToolHandler();
@@ -438,8 +548,8 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             return true;
         }
         if (auto* selection = getSelection(); selection) {
-            if (selection->cancelHandleDrag()) {
-                return true;  // Escape ends the drag of an end; the selection stays
+            if (selection->cancelDrag()) {
+                return true;  // Escape ends the drag; the selection stays
             }
             clearSelection();
             return true;
@@ -863,15 +973,27 @@ void XournalView::endSplineAllPages() const {
     }
 }
 
+bool XournalView::hasActiveInput() const {
+    return this->widget && GTK_XOURNAL(this->widget.get())->input &&
+           GTK_XOURNAL(this->widget.get())->input->hasActiveInput();
+}
+
 void XournalView::cancelActiveToolInput() const {
     if (auto* selection = getSelection()) {
-        selection->cancelHandleDrag();  // a tool change ends the gesture of a handle too
+        selection->cancelDrag();  // a tool change ends a drag of the selection too
     }
     if (this->widget && GTK_XOURNAL(this->widget.get())->input) {
         GTK_XOURNAL(this->widget.get())->input->cancelActiveToolInput();
     }
     for (auto& v: this->viewPages) {
         v->cancelActiveToolInput();
+    }
+}
+
+void XournalView::endGesturesHoldingElements() const {
+    if (std::any_of(this->viewPages.begin(), this->viewPages.end(),
+                    [](const auto& v) { return v->gestureHoldsElements(); })) {
+        cancelActiveToolInput();
     }
 }
 
@@ -985,6 +1107,7 @@ void XournalView::pageSizeChanged(size_t page) {
     layoutPages();
     this->syncMediaAnimations();
     if (page != npos && page < this->viewPages.size()) {
+        this->viewPages[page]->forgetSearchResults();
         this->viewPages[page]->rerenderPage(/* sizeChanged */ true);
     }
 }
@@ -992,6 +1115,7 @@ void XournalView::pageSizeChanged(size_t page) {
 void XournalView::pageChanged(size_t page) {
     this->syncMediaAnimations();
     if (page != npos && page < this->viewPages.size()) {
+        this->viewPages[page]->forgetSearchResults();
         this->viewPages[page]->rerenderPage();
     }
 }
@@ -1016,10 +1140,10 @@ void XournalView::pageDeleted(size_t page) {
     if (page < viewPages.size()) {
         retirePageView(*viewPages[page]);
 
-        // Hold off the scheduler render/bg lanes while viewPages shifts and Layout::recalculate() rebuilds pc.mapper
+        // Hold off the render lane while viewPages shifts and Layout::recalculate() rebuilds pc.mapper
         // so background RenderJobs never read a partially shifted or null slot in viewPages.
         XournalScheduler* scheduler = this->control->getScheduler();
-        scheduler->lock();
+        scheduler->lockRenderLane();
 
         viewPages.erase(begin(viewPages) + static_cast<long>(page));
         if (this->lastSelectedPage == page) {
@@ -1029,7 +1153,7 @@ void XournalView::pageDeleted(size_t page) {
         }
         layoutPages();
 
-        scheduler->unlock();
+        scheduler->unlockRenderLane();
     } else {
         layoutPages();
     }
@@ -1048,7 +1172,7 @@ void XournalView::pageMoved(size_t oldPos, size_t newPos) {
     }
 
     XournalScheduler* scheduler = this->control->getScheduler();
-    scheduler->lock();
+    scheduler->lockRenderLane();
 
     auto moved = std::move(viewPages[oldPos]);
     if (oldPos < newPos) {
@@ -1066,7 +1190,7 @@ void XournalView::pageMoved(size_t oldPos, size_t newPos) {
     }
     layoutPages();
 
-    scheduler->unlock();
+    scheduler->unlockRenderLane();
     this->syncMediaAnimations();
 }
 
@@ -1092,7 +1216,7 @@ void XournalView::pageInserted(size_t page) {
     doc->unlock_shared();
 
     XournalScheduler* scheduler = this->control->getScheduler();
-    scheduler->lock();
+    scheduler->lockRenderLane();
     viewPages.insert(begin(viewPages) + as_signed(page), std::move(pageView));
     if (this->lastSelectedPage != npos && this->lastSelectedPage >= page) {
         ++this->lastSelectedPage;
@@ -1103,7 +1227,7 @@ void XournalView::pageInserted(size_t page) {
     Layout* layout = this->getLayout();
     layout->updateVisibility();
     this->syncMediaAnimations();
-    scheduler->unlock();
+    scheduler->unlockRenderLane();
 }
 
 auto XournalView::getZoom() const -> double { return control->getZoomControl()->getZoom(); }
@@ -1120,6 +1244,15 @@ void XournalView::clearSelection() {
             toolbox->hide();
         }
     }
+    releaseSelection();
+
+    getCursor()->setMouseSelectionType(CURSOR_SELECTION_NONE);
+    control->getToolHandler()->setSelectionEditTools(false, false, false, false);
+    notifyShapeStyleChanged(control);
+    this->syncMediaAnimations();
+}
+
+void XournalView::releaseSelection() {
     EditSelection* sel = GTK_XOURNAL(widget.get())->selection;
     if (sel) {
         const Range oldBounds = sel->getPaintBoundsInView();
@@ -1129,12 +1262,7 @@ void XournalView::clearSelection() {
     GTK_XOURNAL(widget.get())->selection = nullptr;
     delete sel;
 
-    control->setClipboardHandlerSelection(getSelection());
-
-    getCursor()->setMouseSelectionType(CURSOR_SELECTION_NONE);
-    control->getToolHandler()->setSelectionEditTools(false, false, false, false);
-    notifyShapeStyleChanged(control);
-    this->syncMediaAnimations();
+    control->setClipboardHandlerSelection(nullptr);
 }
 
 void XournalView::deleteSelection(EditSelection* sel) {
@@ -1146,7 +1274,7 @@ void XournalView::deleteSelection(EditSelection* sel) {
         if (sel->removeHoveredHandle()) {
             return;
         }
-        sel->cancelHandleDrag();  // the deletion is of the element as it was before the drag
+        sel->cancelDrag();  // the deletion is of the element as it was before the drag
         auto undo = std::make_unique<DeleteUndoAction>(sel->getSourcePage(), false);
         sel->fillUndoItem(undo.get());
         control->getUndoRedoHandler()->addUndoAction(std::move(undo));
@@ -1302,7 +1430,7 @@ void XournalView::documentChanged(DocumentChangeType type) {
     }
 
     XournalScheduler* scheduler = this->control->getScheduler();
-    scheduler->lock();
+    scheduler->lockRenderLane();
     scheduler->removeAllJobs();
 
     if (this->mediaAnimationController) {
@@ -1329,7 +1457,7 @@ void XournalView::documentChanged(DocumentChangeType type) {
     scrollTo(0);
     this->syncMediaAnimations();
 
-    scheduler->unlock();
+    scheduler->unlockRenderLane();
 }
 
 auto XournalView::cut() -> bool {

@@ -33,18 +33,12 @@
 #include "model/XojPage.h"
 #include "undo/UndoRedoHandler.h"
 
+#include "WaitFor.h"
 #include "filesystem.h"
 
 namespace {
-
-void runMainLoop(int milliseconds = 150) {
-    const gint64 end = g_get_monotonic_time() + milliseconds * 1000;
-    const guint wakeUp = g_timeout_add(10, +[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr);
-    while (g_get_monotonic_time() < end) {
-        g_main_context_iteration(nullptr, true);
-    }
-    g_source_remove(wakeUp);
-}
+using xoj::test::runMainLoop;
+using xoj::test::waitFor;
 
 void writePdf(const fs::path& path, size_t pages, bool bookmarks) {
     cairo_surface_t* s = cairo_pdf_surface_create(reinterpret_cast<const char*>(path.u8string().c_str()), 200, 260);
@@ -109,10 +103,10 @@ protected:
     }
 
     void open(const fs::path& file) {
-        bool done = false;
-        control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [&done](bool) { done = true; });
-        runMainLoop(300);
-        ASSERT_TRUE(done);
+        const auto done = std::make_shared<bool>(false);  // for a late callback
+        control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [done](bool) { *done = true; });
+        ASSERT_TRUE(waitFor([done] { return *done; }));
+        runMainLoop();  // and what the sidebar and the window do about the new document
     }
 
     size_t tab() const { return control->getSidebar()->getSelectedTab(); }
@@ -143,16 +137,12 @@ TEST_F(SaveAndSidebarGtkTest, ASaveThatCannotReplaceTheTargetIsAFailure) {
         control->getDocument()->setCreateBackupOnSave(backup);
         control->insertNewPage(0);  // something to save
 
-        std::optional<bool> saved;
-        auto* job = new SaveJob(control.get(), [&saved](bool success) { saved = success; });
+        const auto saved = std::make_shared<std::optional<bool>>();  // for a late callback
+        auto* job = new SaveJob(control.get(), [saved](bool success) { *saved = success; });
         control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
         job->unref();
-        for (int i = 0; i < 100 && !saved; ++i) {
-            runMainLoop(50);
-        }
-
-        ASSERT_TRUE(saved.has_value());
-        EXPECT_FALSE(*saved) << "backup " << backup;
+        ASSERT_TRUE(waitFor([saved] { return saved->has_value(); }));
+        EXPECT_FALSE(**saved) << "backup " << backup;
         EXPECT_TRUE(control->getUndoRedoHandler()->isChanged()) << "backup " << backup;
         EXPECT_TRUE(fs::is_regular_file(target / "keep"));
         EXPECT_FALSE(fs::exists(fs::path(target) += ".tmp"));
@@ -162,16 +152,13 @@ TEST_F(SaveAndSidebarGtkTest, ASaveThatCannotReplaceTheTargetIsAFailure) {
 
 TEST_F(SaveAndSidebarGtkTest, AnAutosaveThatCannotReplaceItsFileIsReported) {
     control->getDocument()->setFilepath(dir / "doc.xopp");
-    blockedTarget(".doc.autosave.xopp");
-
     const auto windows = [] { return g_list_model_get_n_items(gtk_window_get_toplevels()); };
     const guint before = windows();
     auto* job = new AutosaveJob(control.get());
+    blockedTarget(".doc.autosave.xopp");  // Only now: a name which is taken already is not chosen
     control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
     job->unref();
-    for (int i = 0; i < 40 && windows() == before; ++i) {
-        runMainLoop(50);
-    }
+    waitFor([&] { return windows() > before; });
 
     EXPECT_GT(windows(), before) << "no error shown";
     EXPECT_TRUE(fs::is_regular_file(dir / ".doc.autosave.xopp" / "keep"));

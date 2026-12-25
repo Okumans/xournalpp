@@ -27,7 +27,7 @@ from typing import TypeAlias
 import numpy as np
 import numpy.typing as npt
 
-from e2elib import CANVAS_X0, CANVAS_Y0, CANVAS_Y1, PARK, SCREEN_W, Frame, T, scenario
+from e2elib import CANVAS_X0, CANVAS_Y0, CANVAS_Y1, PARK, SCREEN_W, Frame, StrokeSpec, T, scenario
 
 FILL = (90, 140, 190)
 TOLERANCE = 3
@@ -253,3 +253,58 @@ def no_tile_seams_hidpi1_25(t: T) -> None:
     """Fractional HiDPI. Under nested niri GTK draws at 1.25: the page is always drawn scaled (its buffer is at the
     widget scale factor, 2) and the canvas starts between two device pixels. Under cage GTK draws at 2."""
     run_seams(t, 1.25, pages=4, slow=0, steps=["plus", "plus", "minus", "minus"], partial=True)
+
+
+def ink_shades(img: Frame, box: tuple[int, int, int, int]) -> tuple[int, int]:
+    """(solid ink, half tone) pixels of black strokes on a plain page inside `box`, in device pixels.
+
+    Measured between the darkest ink and the paper in the box, so that the tint of a selection does not count, and
+    without the saturated frame and handles of a selection, which lie next to the outermost strokes."""
+    x0, y0, x1, y1 = box
+    crop = img[y0:y1, x0:x1].astype(float)
+    lum = crop.sum(axis=2)[crop[..., 2] - crop[..., 0] < 60] / 3
+    # numpy leaves a type of an overload open
+    ink = float(np.percentile(lum, 0.5))  # pyright: ignore[reportUnknownMemberType]
+    paper = float(np.median(lum))
+    level = (lum - ink) / max(1.0, paper - ink)
+    return int((level < 0.15).sum()), int(((level >= 0.15) & (level < 0.85)).sum())
+
+
+def run_selection_sharpness(t: T, scale: float) -> None:
+    """A selection is painted from a buffer: it must have the resolution of the screen, like the page itself."""
+    t.set_output_scale(scale)
+    fan: list[StrokeSpec] = [{"pts": [(150, 120), (150 + 40 * k, 300)], "color": "#000000ff", "width": 1.6}
+                             for k in range(6)]
+    doc = t.fixture(width=480, height=480, strokes=fan)
+    t.launch(doc)
+    t.select_tool("rect")
+    t.park_pointer()
+    before = t.settle(timeout=8, quiet=0.4)
+    # the ink, searched in the canvas only (the toolbars are dark too)
+    cx0, cy0 = int((CANVAS_X0 + 40) * scale), int((CANVAS_Y0 + 60) * scale)
+    canvas = before[cy0 : int((CANVAS_Y1 - 20) * scale), cx0 : int((SCREEN_W - 60) * scale)]
+    ys, xs = np.nonzero(canvas.astype(int).sum(axis=2) < 120)
+    if not t.check(len(xs) > 100, "the strokes are visible", f"{len(xs)} dark px"):
+        return
+    box = (cx0 + int(xs.min()) - 2, cy0 + int(ys.min()) - 2, cx0 + int(xs.max()) + 3, cy0 + int(ys.max()) + 3)
+    solid, half = ink_shades(before, box)
+    t.snap("deselected", before)
+    t.drag([((box[0]) / scale - 25, (box[1]) / scale - 25), (box[2] / scale + 25, box[3] / scale + 25)], step=10)
+    t.park_pointer()
+    selected = t.settle(timeout=6, quiet=0.4)
+    t.snap("selected", selected)
+    sel_solid, sel_half = ink_shades(selected, box)
+    t.check(sel_solid >= 0.9 * solid and sel_half <= 1.2 * half,
+            f"selected strokes are as sharp as on the page at scale {scale:g}",
+            f"solid ink {solid} -> {sel_solid} px, half tones {half} -> {sel_half} px")
+
+
+@scenario("render.selection_sharp_hidpi2", "render")
+def selection_sharp_hidpi2(t: T) -> None:
+    run_selection_sharpness(t, 2.0)
+
+
+@scenario("render.selection_sharp_hidpi1_25", "render")
+def selection_sharp_hidpi1_25(t: T) -> None:
+    """Under nested niri GTK draws at 1.25 itself; under cage it draws at 2."""
+    run_selection_sharpness(t, 1.25)

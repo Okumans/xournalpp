@@ -11,7 +11,6 @@
 #include <locale>     // for locale
 #include <memory>     // for unique_ptr, allocator
 #include <optional>   // for optional, nullopt
-#include <sstream>    // for stringstream
 #include <stdexcept>  // for runtime_error
 #include <string>     // for string, basic_string
 #include <vector>     // for vector
@@ -35,6 +34,7 @@
 #include "gui/XournalView.h"                 // for XournalView
 #include "model/Document.h"                  // for Document
 #include "undo/UndoRedoHandler.h"            // for UndoRedoHandler
+#include "util/GtkUtil.h"                    // for keepClosedChoosersUntilReported
 #include "util/PathUtil.h"                   // for getConfigFolder, openFil...
 #include "util/PlaceholderString.h"          // for PlaceholderString
 #include "util/StringUtils.h"                // for markup_escape, char_cast
@@ -45,6 +45,7 @@
 
 #include "Control.h"       // for Control
 #include "ExportHelper.h"  // for exportImg, exportPdf
+#include "OutputSource.h"  // for OutputSource
 #include "config-dev.h"    // for ERRORLOG_DIR
 #include "config-git.h"    // for GIT_BRANCH, GIT_ORIGIN_O...
 #include "config.h"        // for GETTEXT_PACKAGE, ENABLE_NLS
@@ -118,46 +119,6 @@ auto migrateSettings() -> MigrateResult {
     return {MigrateStatus::NotNeeded, ""};
 }
 
-static void deleteFile(const fs::path& file, GtkWindow* win) {
-    std::error_code error;
-    if (!fs::remove(file, error) && error) {
-        std::stringstream msg;
-        msg << FS(_F("Failed to delete file: {1}") % file.u8string()) << std::endl;
-        msg << error << std::endl << error.message() << std::endl;
-        msg << FS(_F("Please delete the file manually"));
-        XojMsgBox::showErrorToUser(win, msg.str());
-    }
-}
-
-void checkForEmergencySave(Control* control) {
-    auto file = Util::getConfigFile("emergencysave.xopp");
-
-    if (!fs::exists(file)) {
-        return;
-    }
-
-    const std::string msg = _("Xournal++ crashed last time. Would you like to restore the last edited file?");
-    enum { DELETE_FILE = 1, RESTORE_FILE };
-    XojMsgBox::askQuestion(
-            control->getGtkWindow(), _("Recovery file detected"), msg,
-            {{_("Delete file"), DELETE_FILE}, {_("Restore file"), RESTORE_FILE}},
-            [file = std::move(file), ctrl = control, alive = control->getAliveToken()](int response) mutable {
-                if (!alive) {
-                    return;
-                }
-                if (response == DELETE_FILE) {
-                    deleteFile(file, ctrl->getGtkWindow());
-                } else if (response == RESTORE_FILE) {
-                    ctrl->openFileWithoutSavingTheCurrentDocument(file, false, -1, [ctrl, alive, file](bool loaded) {
-                        if (!alive) {
-                            return;
-                        }
-                        ctrl->finishEmergencySaveRestore(file, loaded);
-                    });
-                }
-            });
-}
-
 namespace {
 void throwIfMissingPdfFileName(const LoadHandler& loader) {
     if (!loader.getMissingPdfFilename().empty()) {
@@ -208,7 +169,8 @@ auto exportImg(fs::path infile, fs::path outfile, const char* range, const char*
     auto doc = loadDocumentOrExit(infile, exportBackground);
 
     try {
-        ExportHelper::exportImg(doc.get(), outfile, range, layerRange, pngDpi, pngWidth, pngHeight, exportBackground);
+        ExportHelper::exportImg(OutputSource::headless(*doc), outfile, range, layerRange, pngDpi, pngWidth, pngHeight,
+                                exportBackground);
     } catch (const std::exception& e) {
         std::cerr << FS(_F("Error exporting image: {1}") % e.what()) << std::endl;
         std::exit(-3);  // Return error code for export failure
@@ -236,10 +198,9 @@ auto saveDoc(fs::path infile, fs::path outfile) -> int {
     }
     const fs::path out = fs::absolute(outfile);
     saver.prepareSave(newDoc.get(), out);
-    saver.saveTo(out);
 
-    if (!saver.getErrorMessage().empty()) {
-        std::cerr << FS(_F("Error saving document: {1}") % saver.getErrorMessage()) << std::endl;
+    if (const auto error = saver.saveAndReplace(Util::siblingFile(out, "", ".tmp"), {}); !error.empty()) {
+        std::cerr << FS(_F("Error saving document: {1}") % error) << std::endl;
         std::exit(-3);
     }
     return 0;
@@ -267,12 +228,50 @@ auto exportPdf(fs::path infile, fs::path outfile, const char* range, const char*
     auto doc = loadDocumentOrExit(infile, exportBackground);
 
     try {
-        ExportHelper::exportPdf(doc.get(), outfile, range, layerRange, exportBackground, progressiveMode, backend);
+        ExportHelper::exportPdf(OutputSource::headless(*doc), outfile, range, layerRange, exportBackground,
+                                progressiveMode, backend);
     } catch (const std::exception& e) {
         std::cerr << FS(_F("Error exporting PDF: {1}") % e.what()) << std::endl;
         std::exit(-3);  // Return error code for export failure
     }
     return 0;
+}
+
+/// The exit code for arguments which no export can be made of
+constexpr int EXIT_BAD_EXPORT_ARGUMENTS = 1;
+
+/**
+ * @brief Refuse arguments of an export before anything is written, with a message on stderr
+ *
+ * @param inputs The input files of the command line, may be nullptr. Only the first one is used.
+ * @param output The file to be written
+ * @param isImage Whether the output is an image, whose format follows from its extension
+ *
+ * @return true if the export can be made
+ */
+auto checkExportArguments(const gchar* const* inputs, const fs::path& output, bool isImage) -> bool {
+    if (!inputs || !inputs[0]) {
+        std::cerr << _("Error: no input file is given, so there is nothing to export.") << std::endl;
+        return false;
+    }
+    for (const gchar* const* ignored = inputs + 1; *ignored; ++ignored) {
+        std::cerr << FS(_F("Warning: only the first input file is used, \"{1}\" is ignored.") %
+                        Util::fromGFilename(*ignored).u8string())
+                  << std::endl;
+    }
+    // Whatever names the two have: a relative path, a link
+    if (std::error_code err; fs::equivalent(Util::fromGFilename(inputs[0]), output, err)) {
+        std::cerr << FS(_F("Error: the output file \"{1}\" is the input file. Nothing was written.") %
+                        output.u8string())
+                  << std::endl;
+        return false;
+    }
+    if (isImage && !ExportHelper::isImageFileName(output)) {
+        std::cerr << FS(_F("Error: the name of the image file \"{1}\" has to end in .png or .svg.") % output.u8string())
+                  << std::endl;
+        return false;
+    }
+    return true;
 }
 
 struct XournalMainPrivate {
@@ -397,7 +396,7 @@ void on_open_files(GApplication* application, gpointer f, gint numFiles, gchar* 
         if (fs::exists(p)) {
             app_data->control->openFile(fs::absolute(p));
         } else {
-            const std::string msg = FS(_F("File {1} does not exist.") % p.u8string());
+            const std::string msg = FS(_F("File {1} does not exist.") % Util::toDisplayName(p));
             XojMsgBox::showErrorToUser(GTK_WINDOW(app_data->win->getWindow()), msg);
         }
     } catch (const fs::filesystem_error& e) {
@@ -413,6 +412,7 @@ void on_open_files(GApplication* application, gpointer f, gint numFiles, gchar* 
 void on_startup(GApplication* application, XMPtr app_data) {
     XournalMain::initLocalisation();
     ensure_input_model_compatibility();
+    xoj::util::gtk::keepClosedChoosersUntilReported();
     const MigrateResult migrateResult = migrateSettings();
 
     app_data->gladePath = std::make_unique<GladeSearchpath>();
@@ -506,7 +506,9 @@ void on_startup(GApplication* application, XMPtr app_data) {
                 }
                 ctrl->getScheduler()->start();
 
-                checkForEmergencySave(ctrl);
+                ctrl->getWorkRecovery().offerAll();
+                // After the window is up, so that the message is on top of it
+                ctrl->reportUnreadableSettings();
 
                 // There is a timing issue with the layout
                 // This fixes it, see #405
@@ -550,7 +552,15 @@ auto on_handle_local_options(GApplication*, GVariantDict*, XMPtr app_data) -> gi
         return (0);
     }
 
-    if (app_data->pdfFilename && app_data->optFilename && *app_data->optFilename) {
+    if (const gchar* output = app_data->pdfFilename ? app_data->pdfFilename :
+                              app_data->imgFilename ? app_data->imgFilename :
+                                                      app_data->docFilename;
+        output && !checkExportArguments(app_data->optFilename, Util::fromGFilename(output),
+                                        !app_data->pdfFilename && app_data->imgFilename)) {
+        return EXIT_BAD_EXPORT_ARGUMENTS;
+    }
+
+    if (app_data->pdfFilename) {
         return exec_guarded(
                 [&] {
                     return exportPdf(
@@ -563,7 +573,7 @@ auto on_handle_local_options(GApplication*, GVariantDict*, XMPtr app_data) -> gi
                 },
                 "exportPdf");
     }
-    if (app_data->imgFilename && app_data->optFilename && *app_data->optFilename) {
+    if (app_data->imgFilename) {
         return exec_guarded(
                 [&] {
                     return exportImg(Util::fromGFilename(*app_data->optFilename),
@@ -576,7 +586,7 @@ auto on_handle_local_options(GApplication*, GVariantDict*, XMPtr app_data) -> gi
                 },
                 "exportImg");
     }
-    if (app_data->docFilename && app_data->optFilename && *app_data->optFilename) {
+    if (app_data->docFilename) {
         return exec_guarded(
                 [&] {
                     return saveDoc(Util::fromGFilename(*app_data->optFilename),

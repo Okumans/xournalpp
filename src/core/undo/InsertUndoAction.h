@@ -15,6 +15,7 @@
 #include <vector>  // for vector
 
 #include "model/Element.h"
+#include "model/ElementInsertionPosition.h"
 #include "model/PageRef.h"  // for PageRef
 
 #include "UndoAction.h"  // for UndoAction
@@ -40,6 +41,7 @@ private:
     Layer* layer;
     const Element* element;
     ElementPtr elementOwn;
+    Element::Index elementPos{};  ///< on the layer, noted by undo
 };
 
 class InsertsUndoAction: public UndoAction {
@@ -56,5 +58,5 @@ public:
 private:
     Layer* layer;
     std::vector<const Element*> elements;
-    std::vector<ElementPtr> elementsOwn;
+    InsertionOrder elementsOwn;
 };

@@ -12,6 +12,7 @@
 #pragma once
 
 #include <atomic>
+#include <mutex>
 
 enum JobType { JOB_TYPE_BLOCKING, JOB_TYPE_PREVIEW, JOB_TYPE_RENDER, JOB_TYPE_AUTOSAVE };
 
@@ -81,6 +82,12 @@ protected:
     virtual void afterRun();
 
     /**
+     * Asked in the UI thread before afterRun(): false if what it works on is gone meanwhile (a job holding an
+     * AliveToken of its owner). The main loop may run the callback after the owner was destroyed.
+     */
+    virtual bool isAfterRunWanted() const;
+
+    /**
      * Called when the job is to be removed from the
      * scheduler.
      */
@@ -93,6 +100,8 @@ private:
     static bool callAfterCallback(Job* job);
 
 private:
+    /// The UI thread may run the callback before g_idle_add() has returned its id to the worker: covers afterRunId
+    std::mutex afterRunMutex;
     unsigned int afterRunId = 0;
 
     std::atomic<unsigned int> refCount;

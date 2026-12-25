@@ -19,6 +19,7 @@ void TextAttribute::writeOut(OutputStream* out) {
                                             replace_pair('\"', "&quot;"),
                                             replace_pair('<', "&lt;"),
                                             replace_pair('>', "&gt;"),
+                                            replace_pair('\t', "&#9;"),  // else read back as a space
                                             replace_pair('\n', "&#10;"),
                                             replace_pair('\r', "&#13;"),
                                     });

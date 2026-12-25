@@ -26,20 +26,22 @@
 #include <glib.h>     // for gboolean
 #include <gtk/gtk.h>  // for GtkWidget, GtkAllocation
 
-#include "control/zoom/ZoomListener.h"     // for ZoomListener
-#include "gui/LinkEditor.h"                // for LinkEditor
-#include "gui/inputdevices/InputEvents.h"  // for KeyEvent
-#include "gui/widgets/ColorPickLoupe.h"    // for ColorPickLoupe
-#include "model/DocumentChangeType.h"      // for DocumentChangeType
-#include "model/DocumentListener.h"        // for DocumentListener
-#include "model/PageRef.h"                 // for PageRef
-#include "pdf/base/XojPdfPage.h"           // for XojPdfRectangle
-#include "util/Color.h"                    // for Color
-#include "util/Point.h"                    // for Point
-#include "util/Range.h"                    // for Range
-#include "util/Rectangle.h"                // for Rectangle
-#include "util/Util.h"                     // for npos
-#include "util/raii/CairoWrappers.h"       // for CairoSurfaceSPtr
+#include "control/settings/SettingsListeners.h"  // for SettingsGroup, SettingsSubscription
+#include "control/zoom/ZoomListener.h"           // for ZoomListener
+#include "gui/LinkEditor.h"                      // for LinkEditor
+#include "gui/PageBufferBudget.h"                // for PageBufferFate
+#include "gui/inputdevices/InputEvents.h"        // for KeyEvent
+#include "gui/widgets/ColorPickLoupe.h"          // for ColorPickLoupe
+#include "model/DocumentChangeType.h"            // for DocumentChangeType
+#include "model/DocumentListener.h"              // for DocumentListener
+#include "model/PageRef.h"                       // for PageRef
+#include "pdf/base/XojPdfPage.h"                 // for XojPdfRectangle
+#include "util/Color.h"                          // for Color
+#include "util/Point.h"                          // for Point
+#include "util/Range.h"                          // for Range
+#include "util/Rectangle.h"                      // for Rectangle
+#include "util/Util.h"                           // for npos
+#include "util/raii/CairoWrappers.h"             // for CairoSurfaceSPtr
 #include "util/raii/GObjectSPtr.h"
 #include "util/raii/GSourceURef.h"
 
@@ -79,6 +81,14 @@ public:
 
     void clearSelection();
 
+    /**
+     * Ends the selection, if any: its elements go back into their layer. Unlike clearSelection() it updates no tools,
+     * bars or cursor, so it also works while the window is being taken down.
+     * The selection points to page views, so it must end before any of them is destroyed (see retirePageView) and
+     * before this view is.
+     */
+    void releaseSelection();
+
     void layerChanged(size_t page);
 
     void requestFocus();
@@ -105,6 +115,11 @@ public:
 
     void endSplineAllPages() const;
     void cancelActiveToolInput() const;
+    /// See InputContext::hasActiveInput()
+    bool hasActiveInput() const;
+    /// For commands about to edit the document: ends the input (eraser, vertical space) which holds some of its
+    /// elements. Other gestures go on.
+    void endGesturesHoldingElements() const;
     void resetShapeRecognizers() const;
 
     int getDisplayWidth() const;
@@ -141,6 +156,8 @@ public:
         return this->preloadGeneration.load(std::memory_order_acquire);
     }
     [[nodiscard]] unsigned int getPreloadTimerId() const { return this->preloadTimeout.getId(); }
+    /// For tests: the bytes the page buffers may take
+    void setPageBufferBudget(std::size_t bytes) { this->pageBufferBudget = bytes; }
     [[nodiscard]] gint64 getPreloadDeadlineUs() const { return this->preloadDeadlineUs; }
 
 
@@ -222,12 +239,29 @@ public:
 private:
     void fireZoomChanged();
 
+    /// The settings for the empty space around the pages
+    struct ScrollSpace {
+        bool vertical, horizontal, unlimited;
+        int above, left, below, right;
+        bool operator==(const ScrollSpace&) const = default;
+    };
+    ScrollSpace currentScrollSpace() const;
+    void onSettingsChanged(SettingsGroup changed);
+    /// Lays the pages out with the space the settings ask for now, and keeps what is on screen in place
+    void updateScrollSpace();
+
     std::pair<size_t, size_t> preloadPageBounds(size_t page, size_t maxPage);
 
     static auto clearMemoryTimer(XournalView* widget) -> gboolean;
     static auto preloadPagesTimer(XournalView* widget) -> gboolean;
 
     void cleanupBufferCache();
+    /**
+     * Release the buffers and textures which do not fit into the budget, the farthest from the current page first
+     *
+     * @return the fate of every page: pages which are not rendered yet must not be loaded if it says DROP
+     */
+    auto enforceBufferBudget() -> std::vector<xoj::gui::PageBufferFate>;
     void preloadVisiblePages(std::uint64_t generation);
     void preloadSurroundingPages(std::uint64_t generation);
     void schedulePreloadPages();
@@ -248,6 +282,8 @@ private:
     bool pickingColor = false;
     bool pickingWithAlt = false;  ///< the eyedropper is armed by holding Alt (Photoshop style) and ends with it
     std::unique_ptr<ColorPickLoupe> pickLoupe;
+    ScrollSpace appliedScrollSpace{};  ///< What the pages are laid out with
+    SettingsSubscription settingsSubscription;
     std::unique_ptr<xoj::LinkEditor> linkEditor;
 
     std::vector<std::unique_ptr<XojPageView>> viewPages;
@@ -291,6 +327,8 @@ private:
      * Direction of the latest page transition: 1 for forward/downward, -1 for backward/upward.
      */
     int preloadDirection = 1;
+
+    std::size_t pageBufferBudget = xoj::gui::PAGE_BUFFER_BUDGET;
     std::optional<Range> lastSelectionPaintBounds;
 
     friend class Layout;

@@ -604,6 +604,18 @@
      <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;h</attribute>
     </item>
     <item>
+     <attribute name="label" translatable="yes">Laser Pointer</attribute>
+     <attribute name="action">win.select-tool</attribute>
+     <attribute name="target" type="t">22</attribute> <!-- TOOL_LASER_POINTER_PEN -->
+     <attribute name="search-words" translatable="yes">presentation point fading pen</attribute>
+    </item>
+    <item>
+     <attribute name="label" translatable="yes">Laser Highlighter</attribute>
+     <attribute name="action">win.select-tool</attribute>
+     <attribute name="target" type="t">23</attribute> <!-- TOOL_LASER_POINTER_HIGHLIGHTER -->
+     <attribute name="search-words" translatable="yes">laser pointer presentation point fading marker</attribute>
+    </item>
+    <item>
      <attribute name="label" translatable="yes">_Text</attribute>
      <attribute name="action">win.select-tool</attribute>
      <attribute name="target" type="t">4</attribute> <!-- TOOL_TEXT -->
@@ -959,6 +971,16 @@
         </item>
       </section>
     </submenu>
+    <item>
+     <attribute name="label" translatable="yes">Select Color…</attribute>
+     <attribute name="action">win.select-color</attribute>
+     <attribute name="search-words" translatable="yes">colour custom color picker chooser</attribute>
+    </item>
+    <item>
+     <attribute name="label" translatable="yes">Fill Opacity…</attribute>
+     <attribute name="action">win.tool-fill-opacity</attribute>
+     <attribute name="search-words" translatable="yes">transparency alpha shape</attribute>
+    </item>
     <item>
      <attribute name="label" translatable="yes">Pick Color from Page</attribute>
      <attribute name="action">win.pick-color</attribute>

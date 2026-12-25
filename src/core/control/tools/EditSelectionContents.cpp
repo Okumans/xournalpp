@@ -2,7 +2,7 @@
 
 #include <algorithm>   // for min, max, transform
 #include <array>       // for array
-#include <cmath>       // for abs, isnan
+#include <cmath>       // for abs, isnan, sqrt
 #include <cstdint>     // for uint8_t
 #include <functional>  // for function
 #include <iterator>    // for back_insert_iterator
@@ -51,7 +51,7 @@
 #include "undo/UndoRedoHandler.h"                 // for UndoRedoHandler
 #include "util/Assert.h"                          // for xoj_assert
 #include "util/glib_casts.h"                      // for wrap_v
-#include "util/safe_casts.h"                      // for as_signed
+#include "util/safe_casts.h"                      // for as_signed, ceil_cast
 #include "util/serializing/ObjectInputStream.h"   // for ObjectInputStream
 #include "util/serializing/ObjectOutputStream.h"  // for ObjectOutputStream
 #include "view/ElementContainerView.h"            // for ElementContainerView
@@ -234,7 +234,7 @@ auto EditSelectionContents::setFill(int alphaPen, int alphaHighligther, int alph
                 continue;
             }
 
-            bool originalFill = s->getFill();
+            const int originalFill = s->getFill();  // -1: none, else the alpha
             s->setFill(newFill);
 
             undo->addStroke(s, originalFill, newFill);
@@ -747,21 +747,18 @@ void EditSelectionContents::updateContent(Rectangle<double> bounds, Rectangle<do
                                           CursorSelectionType type) {
     double mx = snappedBounds.x - this->lastSnappedBounds.x;
     double my = snappedBounds.y - this->lastSnappedBounds.y;
-    bool move = mx != 0 || my != 0;
+    // Another layer or page is a move too, even to the very same coordinates
+    bool move = mx != 0 || my != 0 || layer != this->sourceLayer || targetPage != this->sourcePage;
 
     this->rotation = rotation;
 
-    double fx = snappedBounds.width / this->lastSnappedBounds.width;
-    double fy = snappedBounds.height / this->lastSnappedBounds.height;
-
     bool rotate = (std::abs(this->rotation - this->lastRotation) > std::numeric_limits<double>::epsilon());
-    bool scale = (snappedBounds.width != this->lastSnappedBounds.width ||
-                  snappedBounds.height != this->lastSnappedBounds.height);
 
     std::vector<UndoActionPtr> primaryActions;
     if (type == CURSOR_SELECTION_MOVE && move) {
         primaryActions.push_back(std::make_unique<MoveUndoAction>(this->sourceLayer, this->sourcePage, this->selected,
-                                                                  mx, my, layer, targetPage));
+                                                                  mx, my, layer, targetPage,
+                                                                  refInsertionOrder(this->insertionOrder)));
     } else if (type == CURSOR_SELECTION_ROTATE && rotate) {
         primaryActions.push_back(std::make_unique<RotateUndoAction>(
                 this->sourcePage, &this->selected, snappedBounds.x + snappedBounds.width / 2,
@@ -769,45 +766,11 @@ void EditSelectionContents::updateContent(Rectangle<double> bounds, Rectangle<do
         this->rotation = 0;             // reset rotation for next usage
         this->lastRotation = rotation;  // undo one rotation at a time.
     }
-    if (scale) {
-        // The coordinates of the center of the scaling operation. They depend on the scaling operation performed
-        double px = this->lastSnappedBounds.x;
-        double py = this->lastSnappedBounds.y;
-
-        switch (type) {
-            case CURSOR_SELECTION_TOP_LEFT:
-                [[fallthrough]];
-            case CURSOR_SELECTION_BOTTOM_LEFT:
-                [[fallthrough]];
-            case CURSOR_SELECTION_LEFT:
-                px += this->lastSnappedBounds.width;
-                break;
-            default:
-                break;
-        }
-
-        switch (type) {
-            case CURSOR_SELECTION_TOP_LEFT:
-                [[fallthrough]];
-            case CURSOR_SELECTION_TOP_RIGHT:
-                [[fallthrough]];
-            case CURSOR_SELECTION_TOP:
-                py += this->lastSnappedBounds.height;
-                break;
-            default:
-                break;
-        }
-        // now px and py are the center of the scaling in the rotated coordinate system. We need to rotate them
-        double cx = this->lastSnappedBounds.x + this->lastSnappedBounds.width / 2;
-        double cy = this->lastSnappedBounds.y + this->lastSnappedBounds.height / 2;
-        cairo_matrix_t rotMatrix;
-        cairo_matrix_init_identity(&rotMatrix);
-        cairo_matrix_translate(&rotMatrix, cx, cy);
-        cairo_matrix_rotate(&rotMatrix, this->lastRotation);
-        cairo_matrix_translate(&rotMatrix, -cx, -cy);
-        cairo_matrix_transform_point(&rotMatrix, &px, &py);
-
-        primaryActions.push_back(std::make_unique<ScaleUndoAction>(this->sourcePage, &this->selected, px, py, fx, fy,
+    // From the same frames as transformFor(), so that undo takes back what is applied
+    if (const auto resize =
+                scaleBetween(this->lastBounds, this->lastSnappedBounds, bounds, snappedBounds, this->lastRotation)) {
+        primaryActions.push_back(std::make_unique<ScaleUndoAction>(this->sourcePage, &this->selected, resize->x0,
+                                                                   resize->y0, resize->fx, resize->fy,
                                                                    this->lastRotation, restoreLineWidth));
         // Drop any pre-resize bitmap so post-release paints never stretch a stale raster buffer.
         this->rescaleId.cancel();
@@ -926,7 +889,7 @@ void EditSelectionContents::paintTransformedClones(cairo_t* cr, double x, double
  * paints the selection
  */
 void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotation, double width, double height,
-                                  double zoom, bool isResizing) {
+                                  double zoom, bool isResizing, const xoj::view::DeviceGrid& grid) {
     if (this->originalBounds.width == 0.0 || this->originalBounds.height == 0.0) {
         return;
     }
@@ -964,8 +927,22 @@ void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotati
     const bool mirrorX = fx < 0;
     const bool mirrorY = fy < 0;
 
+    if (this->crBuffer != nullptr && this->bufferScale != grid.scale) {
+        this->deleteViewBuffer();  // e.g. the window moved to another monitor
+    }
+
     if (this->crBuffer == nullptr) {
-        this->crBuffer = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, wTarget, hTarget);
+        // A buffer of a large selection at a high zoom gets coarser rather than larger
+        const double area = static_cast<double>(wTarget) * hTarget;
+        const double finest =
+                std::min(std::sqrt(MAX_BUFFER_PIXELS / area), MAX_BUFFER_SIDE / std::max(wTarget, hTarget));
+        const double pixelScale = std::clamp(finest, 1.0, std::max(1.0, grid.scale));
+        this->crBuffer = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, ceil_cast<int>(wTarget * pixelScale),
+                                                    ceil_cast<int>(hTarget * pixelScale));
+        cairo_surface_set_device_scale(this->crBuffer, pixelScale, pixelScale);
+        this->bufferWidth = wTarget;
+        this->bufferHeight = hTarget;
+        this->bufferScale = grid.scale;
         this->bufferMirroredX = mirrorX;
         this->bufferMirroredY = mirrorY;
         cairo_t* cr2 = cairo_create(this->crBuffer);
@@ -1001,18 +978,17 @@ void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotati
 
     cairo_save(cr);
 
-    int wImg = cairo_image_surface_get_width(this->crBuffer);
-    int hImg = cairo_image_surface_get_height(this->crBuffer);
-    if (wImg <= 0 || hImg <= 0) {
+    if (cairo_surface_status(this->crBuffer) != CAIRO_STATUS_SUCCESS) {
         cairo_restore(cr);
         return;
     }
 
-    double sx = static_cast<double>(wTarget) / wImg;
-    double sy = static_cast<double>(hTarget) / hImg;
+    double sx = static_cast<double>(wTarget) / this->bufferWidth;
+    double sy = static_cast<double>(hTarget) / this->bufferHeight;
 
     // crBuffer is rasterized unrotated (cr itself carries any rotation transform), so rotation does not invalidate it.
-    if (wTarget != wImg || hTarget != hImg || mirrorX != this->bufferMirroredX || mirrorY != this->bufferMirroredY) {
+    if (wTarget != this->bufferWidth || hTarget != this->bufferHeight || mirrorX != this->bufferMirroredX ||
+        mirrorY != this->bufferMirroredY) {
         if (!this->rescaleId) {
             this->rescaleId = g_idle_add(xoj::util::wrap_v<repaintSelection>, this);
         }
@@ -1021,6 +997,16 @@ void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotati
 
     double dx = static_cast<int>(std::min(x, x + width) * zoom / sx);
     double dy = static_cast<int>(std::min(y, y + height) * zoom / sy);
+
+    // Start on a device pixel, or the buffer is resampled at a fractional scale
+    cairo_matrix_t matrix;
+    cairo_get_matrix(cr, &matrix);
+    if (matrix.xy == 0.0 && matrix.yx == 0.0) {
+        cairo_user_to_device(cr, &dx, &dy);
+        dx = xoj::view::snapToDevicePixel(dx, grid.scale, grid.offsetX);
+        dy = xoj::view::snapToDevicePixel(dy, grid.scale, grid.offsetY);
+        cairo_device_to_user(cr, &dx, &dy);
+    }
 
     cairo_set_source_surface(cr, this->crBuffer, dx, dy);
     cairo_paint(cr);

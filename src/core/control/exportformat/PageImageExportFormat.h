@@ -24,7 +24,10 @@ namespace xoj::exporting {
 /// The base of the formats that write every page to an image of its own, raster or vector
 class PageImageExportFormat: public ExportFormat {
 public:
-    std::string run(Control* control, const fs::path& target, const ExportParameters& parameters) const override;
+    std::string run(Control* control, const OutputSource& source, const fs::path& target,
+                    const ExportParameters& parameters) const override;
+    std::vector<fs::path> getOutputFiles(const OutputSource& source, const fs::path& target,
+                                         const ExportParameters& parameters) const override;
 
     /// The image of one page, and the factor from page units to units of the image
     struct PageSurface {
@@ -33,7 +36,7 @@ public:
     };
     /**
      * @param width, height The size of the page
-     * @param file Where the image ends up
+     * @param file Where the image is written
      */
     virtual PageSurface createSurface(double width, double height, const fs::path& file,
                                       const RasterImageQualityParameter& quality) const = 0;

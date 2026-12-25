@@ -69,6 +69,7 @@ PALETTE_ENTRY_RGB = (235, 235, 235)   # background of the command palette's sear
 PALETTE_ROWS: Rect = (382, 100, 898, 520)     # the command rows below it
 CHOOSER_SIDEBAR: Rect = (232, 250, 371, 520)  # the file chooser's places list
 CHOOSER_SIDEBAR_RGB = (235, 235, 237)
+CHOOSER_FOOTER: Rect = (240, 530, 900, 565)    # white, across the dialog below the places and the file list
 CHOOSER_NAME: Rect = (434, 210, 954, 234)     # the name entry of a "save" file chooser
 SELECTION_RGB = (181, 205, 233)               # selected text in an entry
 
@@ -742,13 +743,13 @@ class Session:
             if dt < period:
                 time.sleep(period - dt)
 
-    def fresh_frame(self, timeout: float = 5.0) -> Frame:
-        """A frame whose capture started after this call."""
+    def fresh_frame(self, timeout: float = 15.0) -> Frame:
+        """A frame whose capture started after this call. Longer than the capture's own timeout (grim, 10 s)."""
         t = time.monotonic()
         with self.frame_lock:
-            self.frame_lock.wait_for(lambda: self.frame is not None and self.frame_t0 >= t, timeout)
-            if self.frame is None:
-                raise RuntimeError("no frame captured")
+            fresh = self.frame_lock.wait_for(lambda: self.frame is not None and self.frame_t0 >= t, timeout)
+            if not fresh or self.frame is None:
+                raise RuntimeError(f"no new frame captured within {timeout:g} s")
             return self.frame.copy()
 
     def mark(self, label: str) -> None:
@@ -780,6 +781,16 @@ class Session:
             except Exception:
                 p.kill()
         shutil.rmtree(self.rt, ignore_errors=True)
+
+    # -- clipboard helpers -------------------------------------------------------------------------------------
+    def set_clipboard(self, text: str) -> None:
+        # wl-copy stays behind to serve the selection (its output must not be captured) until something else is copied
+        subprocess.run(["wl-copy", "--", text], env=self.base_env, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=5, check=True)
+
+    def clipboard(self) -> str:
+        r = subprocess.run(["wl-paste", "--no-newline"], env=self.base_env, capture_output=True, text=True, timeout=5)
+        return r.stdout
 
     # -- dbus helpers ------------------------------------------------------------------------------------------
     def gdbus(self, args: Sequence[str], timeout: float = 5) -> tuple[int, str, str]:
@@ -840,6 +851,7 @@ class T:
         shot_dir.mkdir(parents=True, exist_ok=True)
         work_dir.mkdir(parents=True, exist_ok=True)
         self.app: subprocess.Popen[bytes] | None = None
+        self._ended_app: subprocess.Popen[bytes] | None = None  # whose end has been looked at
         self.app_log: IO[bytes] | None = None
         self.doc_path: Path = work_dir / "doc.xopp"
         self.mods_down: list[str] = []
@@ -917,6 +929,10 @@ class T:
             s["selectedToolbar"] = layout.name
         if not keep_settings:
             (cfg / "settings.xml").write_text(self.settings_xml(s))
+        # Only "Print to File" in the print dialog: without this GTK also lists the printers of the machine which runs the
+        # suite, which come up at any time, and a click meant for the file printer could print on paper
+        (self.xdg / "config" / "gtk-4.0").mkdir(exist_ok=True)
+        (self.xdg / "config" / "gtk-4.0" / "settings.ini").write_text("[Settings]\ngtk-print-backends=file\n")
         env = dict(self.sess.base_env, XDG_CONFIG_HOME=str(self.xdg / "config"), XDG_DATA_HOME=str(self.xdg / "data"),
                    XDG_CACHE_HOME=str(self.xdg / "cache"), XDG_STATE_HOME=str(self.xdg / "state"),
                    GTK_A11Y="none", G_MESSAGES_DEBUG="", HOME=str(self.work / "home"))
@@ -929,6 +945,7 @@ class T:
         if doc:
             cmd.append(str(doc))
             self.doc_path = Path(doc)
+        self.check_app_exit()  # the instance this one replaces
         self.app_log = open(self.work / "app.log", "wb")
         before = self.sess.fresh_frame()
         self.app = subprocess.Popen(cmd, env=env, cwd=str(self.work), stdout=self.app_log, stderr=subprocess.STDOUT)
@@ -955,14 +972,32 @@ class T:
     def alive(self) -> bool:
         return self.app is not None and self.app.poll() is None
 
-    def kill_app(self) -> None:
+    def check_app_exit(self) -> None:
+        """Fail the scenario if the application was ended by a signal which the scenario did not send itself."""
+        app = self.app
+        if app is None or app is self._ended_app:
+            return
+        code = app.poll()
+        if code is None:
+            return
+        self._ended_app = app
+        if code < 0:
+            self.check(False, "the application did not crash", f"ended by signal {-code}; see app.log")
+
+    def kill_app(self, hard: bool = False) -> None:
+        """Stop the application: SIGTERM, or SIGKILL (no chance to clean up) with hard=True."""
+        self.check_app_exit()
         if self.app and self.app.poll() is None:
-            self.app.terminate()
+            if hard:
+                self.app.kill()
+            else:
+                self.app.terminate()
             try:
                 self.app.wait(timeout=5)
             except Exception:
                 self.app.kill()
-                self.app.wait()
+                self.app.wait(timeout=5)
+            self._ended_app = self.app
 
     def wait_exit(self, timeout: float = 8) -> bool:
         assert self.app is not None
@@ -1227,23 +1262,37 @@ class T:
         return changed
 
     def file_chooser_open(self) -> bool:
-        side = region(self.frame(), *CHOOSER_SIDEBAR)
-        return count_color(side, CHOOSER_SIDEBAR_RGB, tol=1) > 25000
+        # The places list has the grey of the empty canvas of the light theme: the white footer tells the two apart
+        img = self.frame()
+        return (count_color(region(img, *CHOOSER_SIDEBAR), CHOOSER_SIDEBAR_RGB, tol=1) > 25000
+                and count_color(region(img, *CHOOSER_FOOTER), (255, 255, 255), tol=1) > 22000)
 
     def choose_file(self, path: str | Path, save: bool = True) -> None:
-        """Wait for the file chooser, replace its text with `path`, press Return and wait until it is gone. A "save"
-        chooser is ready once it has selected the suggested name: text typed before that gets partly overwritten."""
+        """Wait for the file chooser, replace the text of its location entry with `path`, press Return and wait until
+        it is gone. The chooser can be on screen before it listens to the keyboard: what arrived in the entry is copied
+        back and compared, and typed again until it is the path. A "save" chooser has its name entry focused, an "open"
+        chooser shows its location entry on Ctrl+L."""
         def ready() -> bool:
             name = region(self.frame(), *CHOOSER_NAME)
             return self.file_chooser_open() and (not save or count_color(name, SELECTION_RGB, tol=6) > 300)
 
         if not self.wait_for(ready, 20, what="file chooser"):
             raise CheckFailed("the file chooser did not come up")
-        self.settle(timeout=4, quiet=0.3)
-        self.type_path(path)
-        self.settle(timeout=2, quiet=0.3)
+
+        def typed() -> bool:
+            self.sess.set_clipboard("nothing was copied")
+            if not save:
+                self.combo("ctrl+l")
+            self.type_path(path)
+            self.combo("ctrl+a")
+            self.combo("ctrl+c")
+            return self.wait_for(lambda: self.sess.clipboard() == str(path), 1.5, what="the path in the entry")
+
+        if not self.wait_for(typed, 20, what="the typed path"):
+            raise CheckFailed(f"the file chooser did not take the path, its entry holds {self.sess.clipboard()!r}")
         self.key("Return")
-        self.wait_for(lambda: not self.file_chooser_open(), 15, what="file chooser closed")
+        if not self.wait_for(lambda: not self.file_chooser_open(), 15, what="file chooser closed"):
+            raise CheckFailed("the file chooser did not close")
         self.settle(timeout=4, quiet=0.5)
 
     def palette_open(self) -> bool:
@@ -1312,8 +1361,12 @@ class T:
         return count_color(self.frame()[y - 17 : y + 18, x - 17 : x + 18], PILL_RGB, tol=30) > 150
 
     # -- documents ------------------------------------------------------------------------------------------------
-    def save(self, timeout: float = 10, via: Literal["shortcut", "palette"] = "shortcut") -> bool:
-        """Save in place. via='shortcut' presses Ctrl+S; via='palette' runs "Save" from the command palette."""
+    def save(self, timeout: float = 10, via: Literal["shortcut", "palette"] = "shortcut",
+             required: bool = True) -> bool:
+        """Save in place. via='shortcut' presses Ctrl+S; via='palette' runs "Save" from the command palette.
+
+        A save which writes nothing fails the scenario, so that no later check can pass on the old file. A scenario
+        for which that is fine says required=False."""
         before = self.doc_path.stat().st_mtime_ns if self.doc_path.exists() else 0
         if via == "palette":
             self.command("save", settle=False)
@@ -1325,9 +1378,26 @@ class T:
 
         ok = self.wait_for(saved, timeout, what="save")
         if ok:
-            # The blocking save job restores action sensitivity and canvas focus after writing the file.
+            # The blocking save job restores action sensitivity and canvas focus only after writing the file, and keys
+            # pressed before that are lost
+            self.wait_for(self.actions_enabled, timeout, what="actions enabled again")
             self.settle(quiet=0.5)
+        elif required:
+            self.check(False, "the document was saved", f"{self.doc_path} did not change within {timeout:g} s")
         return ok
+
+    def actions_enabled(self) -> bool:
+        """Whether the main window takes commands: a blocking job (saving, ...) disables its actions while it runs. Asks
+        over D-Bus, as the screen may not show either state yet."""
+        _, names, _ = self.sess.gdbus(["call", "--session", "--dest", "org.freedesktop.DBus", "--object-path",
+                                       "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.ListNames"])
+        for name in re.findall(r"'(:[0-9.]+)'", names):      # the application does not own a name of its own
+            code, out, _ = self.sess.gdbus(["call", "--session", "--dest", name, "--object-path",
+                                            "/com/github/xournalpp/xournalpp/window/1", "--method",
+                                            "org.gtk.Actions.Describe", "save"])
+            if code == 0:
+                return out.startswith("((true")
+        return False
 
     def doc(self) -> Doc:
         return read_xopp(self.doc_path)

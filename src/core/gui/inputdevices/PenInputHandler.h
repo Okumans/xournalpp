@@ -105,6 +105,8 @@ public:
     ~PenInputHandler() override;
 
     bool isActiveFreehandStroke() const;
+    /// From a press until its release or cancellation, whatever the tool does with it
+    bool hasActiveSequence() const;
     void cancelActiveInput();
     /// If the running sequence holds this view, ends it: nothing happens anymore until the next press
     void onPageViewRemoved(const XojPageView* view);

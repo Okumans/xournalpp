@@ -244,11 +244,13 @@ def page_template_size(t: T) -> None:
     template = t.settle(timeout=3, quiet=0.4)
     t.key("Down")                       # the Size row
     t.key("space")                      # its Change... button opens the paper format dialog on top
+    t.wait_for(lambda: frame_diff(template, t.frame()) > 20000, 15, what="paper format dialog")
     img = t.settle(timeout=3, quiet=0.6)
     t.snap("template-change-size", img)
     t.check(frame_diff(template, img) > 20000, "Change... opens the paper format dialog above the template dialog",
             str(frame_diff(template, img)))
     t.key("Escape")
+    t.wait_for(lambda: frame_diff(template, t.frame()) < 20000, 10, what="paper format dialog closed")
     t.settle(timeout=3, quiet=0.5)
     t.check(accent_px(t.frame()) > 1200, "Escape closes only the paper format dialog")
     t.snap("template-still-open")
@@ -282,9 +284,7 @@ def export_png(t: T) -> None:
     t.settle(timeout=3, quiet=0.5)
     out = t.work / "out.png"
     t.snap("export-file-chooser", t.frame())
-    t.type_path(out)
-    t.key("Return")
-    t.settle(timeout=3)
+    t.choose_file(out)
     files = lambda: sorted(t.work.glob("out*.png"))
     t.check(bool(t.wait_for(lambda: files() and files()[0].stat().st_size > 100, 15)), "a PNG file is written")
     fs = files()

@@ -43,6 +43,10 @@ public:
     virtual void writeOut(OutputStream* out) { writeOut(out, nullptr); }
 
     void addChild(XmlNode* node);
+    /// As addChild(), before the child which is at `position` now
+    void insertChild(size_t position, XmlNode* node);
+    /// Deletes that child
+    void removeChild(const XmlNode* node);
     const std::vector<std::unique_ptr<XmlNode>>& getChildren() const { return children; }
 
 protected:

@@ -36,7 +36,9 @@ XojPage::XojPage(XojPage const& page):
         currentLayer(page.currentLayer),
         bgType(page.bgType),
         pdfBackgroundPage(page.pdfBackgroundPage),
-        backgroundColor(page.backgroundColor) {
+        backgroundColor(page.backgroundColor),
+        backgroundVisible(page.backgroundVisible),
+        backgroundName(page.backgroundName) {
     this->layer.reserve(page.layer.size());
     std::transform(begin(page.layer), end(page.layer), std::back_inserter(this->layer),
                    [](auto* layer) { return layer->clone(); });
@@ -45,6 +47,12 @@ XojPage::XojPage(XojPage const& page):
 auto XojPage::getId() const -> PageId { return this->id; }
 
 auto XojPage::clone() -> XojPage* { return new XojPage(*this); }
+
+auto XojPage::copyForOutput() const -> std::shared_ptr<XojPage> {
+    auto copy = std::make_shared<XojPage>(*this);
+    copy->id = this->id;
+    return copy;
+}
 
 void XojPage::addLayer(Layer* layer) {
     this->layer.push_back(layer);
@@ -61,15 +69,18 @@ void XojPage::insertLayer(Layer* layer, Layer::Index index) {
     this->currentLayer = index + 1;
 }
 
-void XojPage::removeLayer(Layer* l) {
+Layer* XojPage::removeLayer(Layer* l) {
     if (auto it = std::find(layer.begin(), layer.end(), l); it != layer.end()) {
         this->layer.erase(it);
     }
     this->currentLayer = npos;
     // ensure at least one valid layer exists
     if (layer.empty()) {
-        addLayer(new Layer());
+        auto* replacement = new Layer();
+        addLayer(replacement);
+        return replacement;
     }
+    return nullptr;
 }
 
 void XojPage::setSelectedLayerId(Layer::Index id) { this->currentLayer = id; }
@@ -194,6 +205,8 @@ auto XojPage::getBackgroundName() const -> std::string { return backgroundName.v
 auto XojPage::backgroundHasName() const -> bool { return backgroundName.has_value(); }
 
 void XojPage::setBackgroundName(const std::string& newName) { backgroundName = newName; }
+
+void XojPage::resetBackgroundName() { backgroundName.reset(); }
 
 auto XojPage::getHighlighterOperator() const -> cairo_operator_t {
     const auto& bgType = this->getBackgroundType();

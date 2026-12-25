@@ -1,5 +1,7 @@
 #include "Job.h"
 
+#include <utility>  // for exchange
+
 #include <glib.h>  // for g_idle_add, g_source_remove
 
 #include "util/glib_casts.h"  // for wrap_for_once_v
@@ -22,8 +24,13 @@ void Job::ref() {
 void Job::deleteJob() {
     this->onDelete();
 
-    if (this->afterRunId) {
-        g_source_remove(this->afterRunId);
+    unsigned int id = 0;
+    {
+        std::lock_guard lock(this->afterRunMutex);
+        id = std::exchange(this->afterRunId, 0);
+    }
+    if (id) {
+        g_source_remove(id);
         this->unref();
     }
 }
@@ -35,14 +42,20 @@ void Job::execute() { this->run(); }
 auto Job::getSource() -> void* { return nullptr; }
 
 auto Job::callAfterCallback(Job* job) -> bool {
-    job->afterRun();
+    if (job->isAfterRunWanted()) {
+        job->afterRun();
+    }
 
-    job->afterRunId = 0;
+    {
+        std::lock_guard lock(job->afterRunMutex);
+        job->afterRunId = 0;
+    }
     job->unref();
     return false;  // do not call again
 }
 
 void Job::callAfterRun() {
+    std::lock_guard lock(this->afterRunMutex);
     if (this->afterRunId) {
         return;
     }
@@ -52,3 +65,5 @@ void Job::callAfterRun() {
 }
 
 void Job::afterRun() {}
+
+bool Job::isAfterRunWanted() const { return true; }

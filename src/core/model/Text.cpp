@@ -144,8 +144,8 @@ auto Text::cloneText() const -> std::unique_ptr<Text> {
     text->font = this->font;
     text->text = this->text;
     text->styleRuns = this->styleRuns;
-    text->effectiveBounds = this->effectiveBounds;
-    text->inEditing = this->inEditing;
+    text->copyCachedSize(*this, [&] { text->effectiveBounds = this->effectiveBounds; });
+    // Not inEditing: no editor is open on a copy, and a copy which is exported or printed must not come out blank
     text->wrapWidth = this->wrapWidth;
     text->align = this->align;
     text->justify = this->justify;

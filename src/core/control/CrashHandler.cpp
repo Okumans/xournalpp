@@ -1,12 +1,17 @@
 #include "CrashHandler.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <csignal>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <string>
+#include <string_view>
+#include <system_error>
 
+#include "control/AutosaveRecord.h"       // for emergencySaveNote
 #include "control/xojfile/SaveHandler.h"  // for SaveHandler
 #include "util/PathUtil.h"
 #include "util/Stacktrace.h"
@@ -28,6 +33,7 @@
 
 static std::atomic<const Document*> document = nullptr;
 static std::atomic<int> alreadyCrashed = 0;
+static std::array<std::atomic<char>, 64> emergencyRecordId{};
 
 #if defined(__unix__) || defined(__APPLE__)
 namespace {
@@ -119,6 +125,13 @@ extern "C" void forceClose(int sig) {
 
 void setEmergencyDocument(const Document* doc) { document.store(doc, std::memory_order_release); }
 
+void setEmergencyRecord(std::string_view id) {
+    // Written and read by any thread. A crash in between only leads to one more question.
+    for (size_t i = 0; i < emergencyRecordId.size(); ++i) {
+        emergencyRecordId[i] = i < id.size() && id.size() < emergencyRecordId.size() ? id[i] : '\0';
+    }
+}
+
 void emergencySave() {
     const Document* doc = document.load(std::memory_order_acquire);
     if (doc == nullptr) {
@@ -129,13 +142,28 @@ void emergencySave() {
 
     auto const& filepath = Util::getConfigFile("emergencysave.xopp");
 
+    // The note of an earlier crash does not belong to the new file
+    const auto note = AutosaveRecord::emergencySaveNote(Util::getStateSubfolder("autosaves"));
+    std::error_code ec;
+    fs::remove(note, ec);
+
     SaveHandler handler;
     handler.prepareSave(doc, filepath);
-    handler.saveTo(filepath);
+    // The file of an earlier crash may be the only copy of a document: it is replaced only by a complete one
+    const std::string error = handler.saveAndReplace(fs::path(filepath) += ".tmp", {});
 
-    if (!handler.getErrorMessage().empty()) {
-        std::cerr << "Error: " << handler.getErrorMessage() << std::endl;
+    if (!error.empty()) {
+        std::cerr << "Error: " << error << std::endl;
     } else {
+        if (emergencyRecordId[0] != '\0') {
+            std::ofstream out(note, std::ios::binary);
+            for (const auto& c: emergencyRecordId) {
+                if (c == '\0') {
+                    break;
+                }
+                out.put(c);
+            }
+        }
         std::cerr << "Successfully saved document to \"" << char_cast(filepath.u8string()) << "\"" << std::endl;
     }
 }

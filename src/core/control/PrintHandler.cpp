@@ -6,6 +6,7 @@
 #include <cstdint>       // for uint64_t
 #include <iterator>      // for next
 #include <memory>        // for unique_ptr, make_unique
+#include <optional>      // for optional
 #include <shared_mutex>  // for shared_lock
 #include <string>        // for string
 #include <system_error>  // for error_code
@@ -20,30 +21,31 @@
 #include <glib-object.h>  // for g_object_unref, G_CALLBACK, g_signa...
 #include <glib.h>         // for GError, g_error_free, g_warning
 
-#include "control/GtkUnixPrint.h"      // for GtkPrintUnixDialog, GtkPrintJob, XOJ_HAS_GTK_UNIX_PRINT
-#include "control/PrintPages.h"        // for collectPages, orientationOf, writeSelection
+#include "control/GtkUnixPrint.h"         // for GtkPrintUnixDialog, GtkPrintJob, XOJ_HAS_GTK_UNIX_PRINT
+#include "control/OutputSource.h"         // for OutputSource
+#include "control/PrintPages.h"           // for collectPages, orientationOf, writeSelection
 #include "gui/dialog/PrintOrientation.h"  // for PrintOrientation
-#include "gui/dialog/PrintPagesTab.h"  // for PrintPagesTab
-#include "model/Document.h"           // for Document
-#include "model/PageRef.h"            // for PageRef
-#include "model/PageType.h"           // for PageType
-#include "model/XojPage.h"            // for XojPage
-#include "pdf/base/PdfLinks.h"        // for ExportedPages, collectLinks, writeLinks
-#include "pdf/base/XojPdfDocument.h"  // for XojPdfDocument
-#include "pdf/base/XojPdfPage.h"      // for XojPdfPageSPtr, XojPdfPage
-#include "util/Assert.h"              // for xoj_assert
-#include "util/PathUtil.h"            // for getConfigFile, ensureFolderExists, safeRenameFile
-#include "util/StringUtils.h"         // for char_cast
-#include "util/Util.h"                // for execInUiThread, getPid
-#include "util/XojMsgBox.h"           // for XojMsgBox
-#include "util/i18n.h"                // for _
-#include "util/raii/AliveFlag.h"      // for AliveFlag, AliveToken
-#include "util/raii/GLibGuards.h"     // for GErrorGuard
-#include "util/raii/GObjectSPtr.h"    // for GObjectSPtr
-#include "util/raii/GSourceURef.h"    // for GSourceURef
-#include "util/raii/GtkWindowUPtr.h"  // for GtkWindowUPtr
-#include "util/safe_casts.h"          // for strict_cast
-#include "view/DocumentView.h"        // for DocumentView
+#include "gui/dialog/PrintPagesTab.h"     // for PrintPagesTab
+#include "model/Document.h"               // for Document
+#include "model/PageRef.h"                // for PageRef
+#include "model/PageType.h"               // for PageType
+#include "model/XojPage.h"                // for XojPage
+#include "pdf/base/PdfLinks.h"            // for ExportedPages, collectLinks, writeLinks
+#include "pdf/base/XojPdfDocument.h"      // for XojPdfDocument
+#include "pdf/base/XojPdfPage.h"          // for XojPdfPageSPtr, XojPdfPage
+#include "util/Assert.h"                  // for xoj_assert
+#include "util/PathUtil.h"                // for getConfigFile, ensureFolderExists, replaceFile
+#include "util/StringUtils.h"             // for char_cast
+#include "util/Util.h"                    // for execInUiThread, getPid
+#include "util/XojMsgBox.h"               // for XojMsgBox
+#include "util/i18n.h"                    // for _
+#include "util/raii/AliveFlag.h"          // for AliveFlag, AliveToken
+#include "util/raii/GLibGuards.h"         // for GErrorGuard
+#include "util/raii/GObjectSPtr.h"        // for GObjectSPtr
+#include "util/raii/GSourceURef.h"        // for GSourceURef
+#include "util/raii/GtkWindowUPtr.h"      // for GtkWindowUPtr
+#include "util/safe_casts.h"              // for strict_cast
+#include "view/DocumentView.h"            // for DocumentView
 
 #include "filesystem.h"  // for exists, remove, path
 
@@ -153,16 +155,9 @@ bool PrintHandler::savePrintSettingsAtomically(GtkPrintSettings* settings, const
         return false;
     }
 
-    try {
-        if (!Util::safeRenameFile(tmpPath, targetPath)) {
-            std::error_code ec;
-            fs::remove(tmpPath, ec);
-            return false;
-        }
-    } catch (const fs::filesystem_error& e) {
-        g_warning("Renaming temporary print settings file failed: %s", e.what());
-        std::error_code ec;
-        fs::remove(tmpPath, ec);
+    // Keeps a symbolic link and syncs; removes tmpPath upon failure
+    if (const auto failure = Util::replaceFile(tmpPath, targetPath, {}); !failure.empty()) {
+        g_warning("Saving print settings failed: %s", failure.c_str());
         return false;
     }
 
@@ -229,19 +224,15 @@ constexpr guint PROGRESS_WINDOW_DELAY_MS = 150;
 
 class UnixPrintSession final: public PrintHandler::PrintSession {
 public:
-    UnixPrintSession(Document* doc, GladeSearchpath* gladeSearchPath, Settings* settings, size_t currentPage,
+    UnixPrintSession(OutputSource output, GladeSearchpath* gladeSearchPath, Settings* settings, size_t currentPage,
                      const std::vector<size_t>& selectedPages, GtkWindow* parent, fs::path settingsFile,
                      std::function<void()> onFinished):
-            doc(doc),
+            source(std::move(output)),
+            doc(this->source->document()),
             currentPage(currentPage),
             settingsFile(std::move(settingsFile)),
             onFinished(std::move(onFinished)) {
         g_weak_ref_init(&parentRef, parent);
-
-        if (!doc) {
-            active = false;
-            return;
-        }
 
         auto initialSettings = loadPrintSettings(this->settingsFile);
         auto landscapePages = getLandscapePages(*doc);
@@ -288,6 +279,7 @@ public:
                                                       self->orientation.reset();
                                                       if (!self->cancelling && !self->workerThread.joinable()) {
                                                           self->active = false;
+                                                          self->releaseSource();
                                                       }
                                                   }),
                                                   this);
@@ -381,7 +373,14 @@ private:
         progressLabel = nullptr;
     }
 
+    /// The copy of the document is as large as the document: it goes as soon as nothing reads it
+    void releaseSource() {
+        doc = nullptr;
+        source.reset();
+    }
+
     void notifyFinished() {
+        releaseSource();
         if (onFinished) {
             auto cb = std::move(onFinished);
             cb();
@@ -627,6 +626,8 @@ private:
     }
 
 private:
+    /// First: destroyed after all that reads it
+    std::optional<OutputSource> source;
     Document* doc = nullptr;
     size_t currentPage = 0;
     GWeakRef parentRef{};
@@ -665,15 +666,12 @@ private:
 
 }  // namespace
 
-std::unique_ptr<PrintHandler::PrintSession> PrintHandler::print(Document* doc, GladeSearchpath* gladeSearchPath,
+std::unique_ptr<PrintHandler::PrintSession> PrintHandler::print(OutputSource source, GladeSearchpath* gladeSearchPath,
                                                                 Settings* settings, size_t currentPage,
                                                                 const std::vector<size_t>& selectedPages,
                                                                 GtkWindow* parent, std::function<void()> onFinished) {
-    if (!doc) {
-        return std::make_unique<InactivePrintSession>();
-    }
-    return std::make_unique<UnixPrintSession>(doc, gladeSearchPath, settings, currentPage, selectedPages, parent,
-                                              Util::getConfigFile(PRINT_CONFIG_FILE), std::move(onFinished));
+    return std::make_unique<UnixPrintSession>(std::move(source), gladeSearchPath, settings, currentPage, selectedPages,
+                                              parent, Util::getConfigFile(PRINT_CONFIG_FILE), std::move(onFinished));
 }
 
 #else  // !XOJ_HAS_GTK_UNIX_PRINT
@@ -731,13 +729,12 @@ void requestPageSetup(GtkPrintOperation* /*op*/, GtkPrintContext* /*ctx*/, int p
 
 }  // namespace
 
-std::unique_ptr<PrintHandler::PrintSession> PrintHandler::print(Document* doc, GladeSearchpath* /*gladeSearchPath*/,
+std::unique_ptr<PrintHandler::PrintSession> PrintHandler::print(OutputSource source,
+                                                                GladeSearchpath* /*gladeSearchPath*/,
                                                                 Settings* /*settings*/, size_t currentPage,
                                                                 const std::vector<size_t>& selectedPages,
                                                                 GtkWindow* parent, std::function<void()> onFinished) {
-    if (!doc) {
-        return std::make_unique<InactivePrintSession>();
-    }
+    Document* doc = source.document();
 
     auto filepath = Util::getConfigFile(PRINT_CONFIG_FILE);
     auto printSettings = loadPrintSettings(filepath);

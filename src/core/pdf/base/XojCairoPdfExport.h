@@ -19,6 +19,7 @@
 #include <cairo.h>  // for CAIRO_VERSION, CAIRO_VERSION_ENCODE
 
 #include "control/jobs/BaseExportJob.h"  // for ExportBackgroundType, EXPORT...
+#include "model/PageRef.h"               // for ConstPageRef
 #include "util/ElementRange.h"           // for PageRangeVector
 #include "view/DocumentView.h"           // for DocumentView
 
@@ -36,16 +37,19 @@ public:
     ~XojCairoPdfExport() override;
 
 public:
-    bool createPdf(fs::path const& file, bool progressiveMode) override;
-    bool createPdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) override;
-    std::string getLastError() override;
-
     /**
      * Export without background
      */
     void setExportBackground(ExportBackgroundType exportBackground) override;
 
+protected:
+    bool writePdf(fs::path const& file, bool progressiveMode) override;
+    bool writePdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) override;
+
 private:
+    /// Draws one PDF page of p: the given layers (hidden or not), or the visible ones. The caller holds the lock.
+    void drawPdfPage(ConstPageRef p, const LayerRangeVector* layers, bool exportPdfBackground);
+
     bool startPdf(const fs::path& file, bool exportOutline);
 #if CAIRO_VERSION >= CAIRO_VERSION_ENCODE(1, 16, 0)
     /**
@@ -60,13 +64,22 @@ private:
 protected:
     void configureCairoFontOptions();
     bool endPdf();
+    size_t getPageCount() const;
     void exportPage(size_t page, bool exportPdfBackground = true);
     /**
      * Export as a PDF document where each additional layer creates a
      * new page */
     void exportPageLayers(size_t page);
-    /// The links of the elements that are drawn by exportPage
-    std::vector<xoj::pdf::PdfLink> linksOf(const XojPage& page, const PageNumbers& pages) const;
+
+    /// What is shown on each of the PDF pages which the progressive mode makes of one page
+    std::vector<LayerRangeVector> progressiveSteps(const XojPage& page) const;
+    /// The links of the elements in the given layers, or in the visible ones if there is no choice of layers. The
+    /// caller holds the document lock.
+    std::vector<xoj::pdf::PdfLink> linksOf(const XojPage& page, const LayerRangeVector* layers,
+                                           const PageNumbers& pages) const;
+    /// Tells the links which page of the PDF shows which page of the notebook. Returns the number of pages in the
+    /// range.
+    size_t collectExportedPages(const PageRangeVector& range, size_t pageCount, bool progressiveMode);
 
     /**
      * @brief Select layers to export by parsing str
@@ -85,8 +98,6 @@ protected:
 
     /// The pages of the PDF, if exportPage is to write the links
     std::optional<xoj::pdf::ExportedPages> exportedPages;
-
-    std::string lastError;
 
     std::unique_ptr<LayerRangeVector> layerRange;
     DocumentView documentView;

@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstddef>        // for size_t
+#include <map>            // for map
 #include <memory>         // for unique_ptr
 #include <optional>       // for optional
 #include <string>         // for string
@@ -22,6 +23,7 @@
 #include <zip.h>  // for zip_t
 
 #include "control/xojfile/DocumentBuilderInterface.h"  // for DocumentBuilderInterface
+#include "model/BackgroundImage.h"                     // for BackgroundImage
 #include "model/Document.h"                            // for Document
 #include "model/DocumentHandler.h"                     // for DocumentHandler
 #include "model/PageRef.h"                             // for PageRef
@@ -70,6 +72,12 @@ public:
      * @exception Throws a `std::runtime_error` if a fatal error is encountered.
      */
     std::unique_ptr<Document> loadDocument(fs::path const& filepath);
+
+    /**
+     * Whether the existing file has the format of a notebook, whatever its name is. Only its beginning is read: a
+     * notebook that is damaged further down counts as one.
+     */
+    static bool isNotebook(const fs::path& filepath);
 
     /**
      * The attached PDF file was not found.
@@ -180,6 +188,8 @@ private:
      * nullptr if there is no such file.
      */
     std::unique_ptr<std::string> readZipAttachment(fs::path const& filename);
+    /// The image files next to the notebook which have been read, see Document::getImageSidecars()
+    std::vector<fs::path> imageSidecars;
 
     /** Set audio attributes for `audio`, for any file type and file version. */
     void setAudioAttributes(AudioContent& audio, fs::path filename, size_t timestamp);
@@ -228,6 +238,8 @@ private:
     PagesInFile pagesInFile;
     LinkTargetPtr elementLink;
     std::unordered_map<fs::path, std::shared_ptr<const AudioAttachment>> audioFiles;
+    /// The background images read so far, by (attached, name in the file): pages naming the same one share it
+    std::map<std::pair<bool, fs::path>, BackgroundImage> backgroundImages;
 
     PageRef page;
     std::unique_ptr<Layer> layer;

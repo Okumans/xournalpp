@@ -26,7 +26,7 @@ SCENARIO_MODULES = ["scenarios_core", "scenarios_tools", "scenarios_shapes", "sc
                     "scenarios_canvas_accent", "scenarios_print", "scenarios_print_pages",
                     "scenarios_pdflinks", "scenarios_links", "scenarios_renderseams", "scenarios_selection_controls",
                     "scenarios_shape_endpoints", "scenarios_shape_binding",
-                    "scenarios_shape_curves", "scenarios_pdfops", "scenarios_export"]
+                    "scenarios_shape_curves", "scenarios_pdfops", "scenarios_export", "scenarios_recovery"]
 
 ScenarioFn = Callable[[Any], None]
 Scenario = tuple[str, str, ScenarioFn]
@@ -47,8 +47,7 @@ def load_scenarios(here: Path) -> list[Scenario]:
         sys.path.insert(0, str(here))
     lib: Any = importlib.import_module("e2elib")
     for m in SCENARIO_MODULES:
-        if (here / f"{m}.py").exists():
-            importlib.import_module(m)
+        importlib.import_module(m)
     scenarios: list[Scenario] = lib.SCENARIOS
     return scenarios
 

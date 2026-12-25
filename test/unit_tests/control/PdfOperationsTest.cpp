@@ -24,6 +24,7 @@
 #include <zip.h>
 
 #include "control/Control.h"
+#include "control/OutputSource.h"
 #include "control/layer/LayerController.h"
 #include "control/xojfile/LegacyXoppExportHandler.h"
 #include "control/xojfile/LoadHandler.h"
@@ -227,10 +228,8 @@ TEST(PdfOperations, BackgroundImageRotationIsClockwiseAndCopyOnWrite) {
     GError* err = nullptr;
     bg.loadFile(tmpPng.path, &err);
     ASSERT_EQ(err, nullptr);
-    bg.setCloneId(42);
 
     BackgroundImage rot90 = bg.rotated(90);
-    EXPECT_EQ(rot90.getCloneId(), -1);
     EXPECT_TRUE(rot90.isAttached());
     // Original unchanged (20x10)
     EXPECT_EQ(gdk_pixbuf_get_width(bg.getPixbuf()), 20);
@@ -390,7 +389,8 @@ TEST(PdfOperations, ZipSaveLoadPrunePreviewAndInMemoryQPdfExport) {
 
     // Verify in-memory QPdfExport works even with no disk PDF path
     reloaded->setPdfAttributes("nonexistent-memory-only.pdf", true);
-    auto pdfExport = XojPdfExportFactory::createExport(reloaded.get(), nullptr, PdfExportBackend::QPDF);
+    auto pdfExport =
+            XojPdfExportFactory::createExport(OutputSource::headless(*reloaded), nullptr, PdfExportBackend::QPDF);
     ASSERT_TRUE(pdfExport != nullptr);
     ASSERT_TRUE(pdfExport->createPdf(outExportPdf.path, false)) << pdfExport->getLastError();
     EXPECT_TRUE(fs::exists(outExportPdf.path));
@@ -1141,7 +1141,7 @@ TEST(PdfOperations, AReopenedNotebookStillExportsItsBackground) {
     SavedLecture lecture("xopp_test_export_reopened", 1);
     auto doc = loadWithoutErrors(lecture.xopp);
     const fs::path out = lecture.dir.path / "out.pdf";
-    auto exporter = XojPdfExportFactory::createExport(doc.get(), nullptr, PdfExportBackend::DEFAULT);
+    auto exporter = XojPdfExportFactory::createExport(OutputSource::headless(*doc), nullptr, PdfExportBackend::DEFAULT);
     ASSERT_TRUE(exporter->createPdf(out, false)) << exporter->getLastError();
 
     XojPdfDocument pdf;

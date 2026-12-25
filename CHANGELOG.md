@@ -210,6 +210,29 @@ Changes of the Okumans/xournalpp fork:
     the text, and the underlined words are the link
   * Strikethrough in the text editor moved from `Ctrl+Shift+K` to `Ctrl+Shift+X`
 * An apostrophe in the address of a link no longer breaks the export to PDF
+* After a crash, a power cut or a kill, the next start offers the autosaved work
+  ("Restore", "Later", "Discard"). Nothing is deleted unless you choose
+  "Discard". Autosaves contain text that is still being typed and what a
+  selection or a drag holds
+* Save asks first if another program changed the file since it was opened: save
+  under a new name, overwrite it, or cancel. "Overwrite" keeps the other version
+  as "<name> (replaced).xopp"
+* A picture or a template that was opened is never written over: the notebook
+  made from it asks for a name of its own when it is first saved
+* An export replaces an older file only once it is written completely, and a
+  full disk is reported for SVG files too
+* Print and export show the document as it was when they were started, with the
+  text being typed; the text editor stays open
+* Undo and redo restore the exact order, width, fill and place of what they
+  change, and also cover moving, resizing and merging layers in all cases
+* "Remove PDF Background" leaves lined, graph and picture pages alone; links of
+  appended PDF pages lead to the right place; underline and strikethrough follow
+  the text of turned PDF pages
+* Up to 20 pictures can be dropped at once, each placed a little further down.
+  They keep their original data, so photos stay small and animations keep moving
+* A hand resting on the screen no longer disturbs the pen
+* Selected elements are drawn sharply on scaled displays, and the memory for
+  rendered pages has a limit in bytes instead of a number of pages
 
 ## 1.3.8
 

@@ -4,6 +4,8 @@
  */
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <type_traits>
 
 #include <control/tools/TextEditor.h>
@@ -49,6 +51,8 @@
  *      * (optional) a static member function
  *              static bool initiallyEnabled(Control*);
  *          Defaults to [](Control*){return true;}
+ *      * (optional) a member static constexpr bool editsText = true, if the action edits content. While a text field
+ * has the keyboard, the accelerators of such actions belong to the field (see gui/TextFieldKeys.h)
  *      * (optional) a member type app_namespace = std::true_type if the action should be added to the app. namespace
  *          Otherwise, it is added to the win. namespace
  *
@@ -144,6 +148,7 @@ struct ActionProperties<Action::QUIT> {
 /** Edit Menu **/
 template <>
 struct ActionProperties<Action::UNDO> {
+    static constexpr bool editsText = true;
 #ifdef __APPLE__
     static constexpr const char* accelerators[] = {"<Meta>Z", nullptr};
 #else
@@ -159,6 +164,7 @@ struct ActionProperties<Action::UNDO> {
 };
 template <>
 struct ActionProperties<Action::REDO> {
+    static constexpr bool editsText = true;
 #ifdef __APPLE__
     static constexpr const char* accelerators[] = {"<Meta><Shift>Z", "<Meta>Y", nullptr};
 #else
@@ -175,6 +181,7 @@ struct ActionProperties<Action::REDO> {
 };
 template <>
 struct ActionProperties<Action::CUT> {
+    static constexpr bool editsText = true;
 #ifdef __APPLE__
     static constexpr const char* accelerators[] = {"<Meta>X", "Cut", nullptr};
 #else
@@ -184,6 +191,7 @@ struct ActionProperties<Action::CUT> {
 };
 template <>
 struct ActionProperties<Action::COPY> {
+    static constexpr bool editsText = true;
 #ifdef __APPLE__
     static constexpr const char* accelerators[] = {"<Meta>C", "Copy", nullptr};
 #else
@@ -193,6 +201,7 @@ struct ActionProperties<Action::COPY> {
 };
 template <>
 struct ActionProperties<Action::PASTE> {
+    static constexpr bool editsText = true;
 #ifdef __APPLE__
     static constexpr const char* accelerators[] = {"<Meta>V", "Paste", nullptr};
 #else
@@ -210,10 +219,12 @@ struct ActionProperties<Action::SEARCH> {
 
 template <>
 struct ActionProperties<Action::SELECT_ALL> {
+    static constexpr bool editsText = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->selectAllOnPage(); }
 };
 template <>
 struct ActionProperties<Action::DELETE> {
+    static constexpr bool editsText = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         if (!ctrl->getWindow()->getXournal()->actionDelete()) {
             ctrl->deleteSelection();
@@ -305,6 +316,9 @@ template <>
 struct ActionProperties<Action::PAIRED_PAGES_OFFSET> {
     using state_type = int;
     static state_type initialState(Control* ctrl) { return ctrl->getSettings()->getPairsOffset(); }
+    static bool accepts(GVariant* v) {
+        return g_variant_is_of_type(v, G_VARIANT_TYPE_INT32) && g_variant_get_int32(v) >= 0;
+    }
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
         g_simple_action_set_state(ga, p);
         int offset = g_variant_get_int32(p);
@@ -391,6 +405,10 @@ struct ActionProperties<Action::SET_COLUMNS_OR_ROWS> {
     static state_type initialState(Control* ctrl) {
         auto* settings = ctrl->getSettings();
         return settings->isViewFixedRows() ? -settings->getViewRows() : settings->getViewColumns();
+    }
+    static bool accepts(GVariant* v) {
+        return g_variant_is_of_type(v, G_VARIANT_TYPE_INT32) && g_variant_get_int32(v) != 0 &&
+               g_variant_get_int32(v) != G_MININT32;  // negative: rows
     }
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
         g_simple_action_set_state(ga, p);
@@ -480,10 +498,13 @@ template <>
 struct ActionProperties<Action::ZOOM> {
     using state_type = double;
     static state_type initialState(Control* ctrl) { return ctrl->getZoomControl()->getZoom(); }
+    static bool accepts(GVariant* v) {
+        return g_variant_is_of_type(v, G_VARIANT_TYPE_DOUBLE) && std::isfinite(g_variant_get_double(v)) &&
+               g_variant_get_double(v) > 0;
+    }
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
-        g_simple_action_set_state(ga, p);
-        double scale = g_variant_get_double(p);
-        xoj_assert(scale >= DEFAULT_ZOOM_MIN && scale <= DEFAULT_ZOOM_MAX);
+        const double scale = std::clamp<double>(g_variant_get_double(p), DEFAULT_ZOOM_MIN, DEFAULT_ZOOM_MAX);
+        g_simple_action_set_state(ga, makeGVariant(scale));
         auto* zoomctrl = ctrl->getZoomControl();
         Util::execInUiThread([scale, zoomctrl, alive = zoomctrl->getAliveToken()]() {
             if (!alive) {
@@ -1148,14 +1169,12 @@ struct ActionProperties<Action::TOOL_FILL> {
 
 template <>
 struct ActionProperties<Action::TOOL_FILL_OPACITY> {
-    static bool initiallyEnabled(Control* ctrl) { return ctrl->getToolHandler()->hasCapability(TOOL_CAP_FILL); }
+    static bool initiallyEnabled(Control* ctrl) {
+        return ctrl->getToolHandler()->getFillOpacityFeature() != OPACITY_NONE;
+    }
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
-        if (auto tt = ctrl->getToolHandler()->getToolType(); tt == TOOL_PEN) {
-            ctrl->selectAlpha(OPACITY_FILL_PEN);
-        } else if (tt == TOOL_HIGHLIGHTER) {
-            ctrl->selectAlpha(OPACITY_FILL_HIGHLIGHTER);
-        } else if (tt == TOOL_SELECT_PDF_TEXT_LINEAR || tt == TOOL_SELECT_PDF_TEXT_RECT || tt == TOOL_SMART_SELECT) {
-            ctrl->selectAlpha(OPACITY_SELECT_PDF_TEXT_MARKER);
+        if (auto feature = ctrl->getToolHandler()->getFillOpacityFeature(); feature != OPACITY_NONE) {
+            ctrl->selectAlpha(feature);
         }
     }
 };
@@ -1240,9 +1259,8 @@ struct ActionProperties<Action::LAYER_MERGE_DOWN> {
 template <>
 struct ActionProperties<Action::LAYER_RENAME> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
-        xoj::popup::PopupWindowWrapper<RenameLayerDialog> dialog(
-                ctrl->getGladeSearchPath(), ctrl->getUndoRedoHandler(), ctrl->getLayerController(),
-                ctrl->getLayerController()->getCurrentPage()->getSelectedLayer());
+        xoj::popup::PopupWindowWrapper<RenameLayerDialog> dialog(ctrl->getGladeSearchPath(), ctrl->getLayerController(),
+                                                                 ctrl->getLayerController()->getCurrentLayerId());
         dialog.show(ctrl->getGtkWindow());
     }
 };

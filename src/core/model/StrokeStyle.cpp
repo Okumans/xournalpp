@@ -59,7 +59,8 @@ auto StrokeStyle::parseStyle(const std::string& style) -> LineStyle {
         dashes.push_back(value);
     }
 
-    if (dashes.empty()) {
+    // Every input passes here: files, settings and plugins. An empty pattern sums to nothing
+    if (!LineStyle::canDraw(dashes)) {
         return LineStyle();
     }
 

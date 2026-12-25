@@ -121,6 +121,7 @@ protected:
     SnapToGridInputHandler snappingHandler;
 
     bool hasPressure;
+    double pressZoom = 1;
     bool shiftClickCandidate = false;
     bool pointerDragged = false;
     Point connectFrom;

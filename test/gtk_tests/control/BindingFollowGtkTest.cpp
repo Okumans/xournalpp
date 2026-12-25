@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
@@ -79,6 +80,12 @@ protected:
         }
     }
 
+    /// Changes a shown document with it locked
+    template <class Change>
+    void edit(Change&& change) {
+        xoj::test::editDocument(*control, change);
+    }
+
     void setupBoxesAndArrow() {
         Layer* layer = page->getSelectedLayer();
         ShapeStyle boxStyle;
@@ -88,12 +95,12 @@ protected:
         auto a = Shape::makeClosed(ShapeKind::Rectangle, {{120, 200}, 80, 60, 0.0}, Color(0x000000U), boxStyle);
         a->setId(101);
         boxA = a.get();
-        layer->addElement(std::move(a));
+        edit([&] { layer->addElement(std::move(a)); });
 
         auto b = Shape::makeClosed(ShapeKind::Rectangle, {{360, 200}, 80, 60, 0.0}, Color(0x000000U), boxStyle);
         b->setId(102);
         boxB = b.get();
-        layer->addElement(std::move(b));
+        edit([&] { layer->addElement(std::move(b)); });
 
         ShapeStyle arrowStyle;
         arrowStyle.width = 2.0;
@@ -102,9 +109,9 @@ protected:
         arr->setBinding(ShapeEnd::Start, {boxA->getId()});
         arr->setBinding(ShapeEnd::End, {boxB->getId()});
         arrow = arr.get();
-        layer->addElement(std::move(arr));
+        edit([&] { layer->addElement(std::move(arr)); });
 
-        xoj::shape::rerouteBindings(*layer, xoj::shape::LayerBindingTargets(*layer));
+        edit([&] { xoj::shape::rerouteBindings(*layer, xoj::shape::LayerBindingTargets(*layer)); });
     }
 
     void expectEndMatchesTransformedB(const SelectionTransform& t, const char* ctx) {

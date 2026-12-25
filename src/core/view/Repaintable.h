@@ -70,7 +70,7 @@ public:
      *      The given range is supposed to be big enough so that repainting this area will indeed erase the overlay from
      * the display
      */
-    virtual void deleteOverlayView(OverlayView* v, const Range& rg) = 0;
+    virtual void deleteOverlayView(OverlayView* v, Range rg) = 0;
 
     virtual cairo_operator_t getHighlighterOperator() const = 0;
 };

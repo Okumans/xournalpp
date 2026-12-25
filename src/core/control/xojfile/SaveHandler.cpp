@@ -18,6 +18,7 @@
 #include <glib.h>                   // for g_free, g_strdup_printf
 #include <zip.h>                    // for zip_open, zip_file_add, ...
 
+#include "control/exportformat/BackgroundPdf.h"  // for refusalToWrite
 #include "control/pagetype/PageTypeHandler.h"  // for PageTypeHandler
 #include "control/xml/XmlImageNode.h"          // for XmlImageNode
 #include "control/xml/XmlNode.h"               // for XmlNode
@@ -53,6 +54,7 @@
 #include "util/OutputStream.h"        // for GzOutputStream, Output...
 #include "util/PathUtil.h"            // for clearExtensions, normalizeAssetPath
 #include "util/PlaceholderString.h"   // for PlaceholderString
+#include "util/StringUtils.h"         // for StringUtils
 #include "util/i18n.h"                // for FS, _F
 #include "util/safe_casts.h"          // for as_unsigned
 
@@ -84,6 +86,8 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
     this->firstPdfPageVisited = false;
     this->attachBgId = 1;
     this->errorMessage.clear();
+    this->refusal = xoj::exporting::refusalToWrite(*doc, target);
+    this->errorMessage = this->refusal;
     this->pdfStorage = PdfStorage::NONE;
     this->zipContainer = false;
     this->audioEntries.clear();
@@ -95,6 +99,7 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
     this->pdfRevision = 0;
     this->pdfPassword.clear();
     this->referencedPdfPages.clear();
+    this->previousImageSidecars = doc->getImageSidecars();
 
     // Collect the PDF pages in use. The live page numbers stay as they are: undo may bring back a deleted page.
     const size_t pdfPageCount = doc->getPdfPageCount();
@@ -115,8 +120,11 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
     if (hasPdfBackgrounds) {
         this->pdfStorage = PdfStorage::LINK;
         std::error_code ec;
-        const bool linkIsEnough =
-                !allowZipContainer() && !doc->isAttachPdf() && fs::is_regular_file(doc->getPdfFilepath(), ec);
+        const auto linkName =
+                Util::normalizeAssetPath(doc->getPdfFilepath(), target.parent_path(), doc->getPathStorageMode());
+        const bool linkIsEnough = !allowZipContainer() && !doc->isAttachPdf() &&
+                                  fs::is_regular_file(doc->getPdfFilepath(), ec) &&
+                                  StringUtils::isXmlSafe(std::string(linkName.begin(), linkName.end()));
         if (auto bytes = doc->getPdfBytes(); bytes && !bytes->empty() && !linkIsEnough) {
             this->pdfStorage = allowZipContainer() ? PdfStorage::ZIP_ENTRY : PdfStorage::SIDECAR;
             this->pdfBytes = std::move(bytes);
@@ -142,32 +150,40 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
         packAudioAttachments(doc);
     }
 
-    auto preview = doc->getPreview();
-    if (preview) {
-        if (this->zipContainer) {
-            cairo_surface_write_to_png_stream(
-                    preview.get(),
-                    [](void* closure, const unsigned char* data, unsigned int length) -> cairo_status_t {
-                        static_cast<std::string*>(closure)->append(reinterpret_cast<const char*>(data), length);
-                        return CAIRO_STATUS_SUCCESS;
-                    },
-                    &this->previewPngBytes);
-        } else {
-            auto* image = new XmlImageNode(TAG_NAMES[TagType::PREVIEW]);
-            image->setImage(preview.get());
-            this->root->addChild(image);
-        }
-    }
-
-    for (size_t i = 0; i < doc->getPageCount(); i++) {
-        PageRef p = doc->getPage(i);
-        p->getBackgroundImage().clearSaveState();
-    }
+    this->previewNode = nullptr;
+    this->previewPosition = this->root->getChildren().size();
+    setPreview(doc->getPreview().get());
 
     for (size_t i = 0; i < doc->getPageCount(); i++) {
         PageRef p = doc->getPage(i);
         visitPage(root.get(), p, doc, static_cast<int>(i), target);
     }
+}
+
+void SaveHandler::setPreview(cairo_surface_t* preview) {
+    this->previewPngBytes.clear();
+    if (this->previewNode && (!preview || this->zipContainer)) {
+        this->root->removeChild(this->previewNode);
+        this->previewNode = nullptr;
+    }
+    if (!preview) {
+        return;
+    }
+    if (this->zipContainer) {
+        cairo_surface_write_to_png_stream(
+                preview,
+                [](void* closure, const unsigned char* data, unsigned int length) -> cairo_status_t {
+                    static_cast<std::string*>(closure)->append(reinterpret_cast<const char*>(data), length);
+                    return CAIRO_STATUS_SUCCESS;
+                },
+                &this->previewPngBytes);
+        return;
+    }
+    if (!this->previewNode) {
+        this->previewNode = new XmlImageNode(TAG_NAMES[TagType::PREVIEW]);
+        this->root->insertChild(this->previewPosition, this->previewNode);
+    }
+    this->previewNode->setImage(preview);
 }
 
 int SaveHandler::fileFormatVersion() const { return FILE_FORMAT_VERSION; }
@@ -243,7 +259,8 @@ void SaveHandler::packAudioAttachments(const Document* doc) {
     for (size_t i = 0; i < doc->getPageCount(); i++) {
         ConstPageRef p = doc->getPage(i);
         for (const Layer* l: p->getLayersView()) {
-            for (const auto& e: l->getElementsView()) {
+            std::vector<ElementPtr> copies;
+            for (const Element* e: doc->getElementsToSave(l, copies)) {
                 const auto* audio = dynamic_cast<const AudioContent*>(e);
                 if (audio && audio->getAudioAttachment()) {
                     pack(audio->getAudioAttachment());
@@ -343,9 +360,11 @@ static bool isBmp(const Image& i) { return i.getProbeInfo().format == xoj::media
 void SaveHandler::visitImage(XmlImageNode* image, const Image* i) {
     if (i->hasData() && !isBmp(*i)) {
         image->setImageData(i->getSharedData());
-    } else {
-        auto surface = i->getStaticImage();
+    } else if (auto surface = i->getStaticImage()) {
         image->setImage(surface.get());
+    } else {
+        // Converting a BMP to PNG is only a convenience: what cannot be decoded is kept as it is
+        image->setImageData(i->getSharedData());
     }
 }
 
@@ -500,7 +519,7 @@ void SaveHandler::visitText(XmlNode* layer, const Text* t, const PageNumbers& pa
     writeAudio(text, *t);
 }
 
-void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const PageNumbers& pages) {
+void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const Document* doc) {
     auto* layer = new XmlNode(TAG_NAMES[TagType::LAYER]);
     page->addChild(layer);
     if (l->hasName()) {
@@ -509,7 +528,10 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const PageNumbers& p
 
     this->layerShapeTargets.clear();
     this->referencedTargets.clear();
-    for (const auto& e: l->getElementsView()) {
+    // With what a selection or a gesture holds: it is written like the rest, the tree keeps nothing of the copies
+    std::vector<ElementPtr> copies;
+    const std::vector<const Element*> elements = doc->getElementsToSave(l, copies);
+    for (const Element* e: elements) {
         if (e->getType() == ELEMENT_SHAPE) {
             const auto* s = static_cast<const Shape*>(e);
             if (!s->isClosed()) {
@@ -525,13 +547,13 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const PageNumbers& p
         }
     }
 
-    for (const auto& e: l->getElementsView()) {
+    for (const Element* e: elements) {
         const size_t first = layer->getChildren().size();
-        visitElement(layer, e, pages);
+        visitElement(layer, e, *doc);
 
         const bool isLinkTag = e->getType() == ELEMENT_LINK;  // It has always had an address, be it empty
         const auto address =
-                isLinkTag || (e->getLink() && allowElementLinks()) ? toLinkAddress(e->getLink(), pages) : std::string();
+                isLinkTag || (e->getLink() && allowElementLinks()) ? toLinkAddress(e->getLink(), *doc) : std::string();
         if (isLinkTag || !address.empty()) {
             // An element can be written as several tags (a shape in a format without shapes)
             for (size_t i = first; i < layer->getChildren().size(); ++i) {
@@ -663,7 +685,10 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
                 background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ABSOLUTE]);
                 auto normalizedPath = Util::normalizeAssetPath(doc->getPdfFilepath(), target.parent_path(),
                                                                doc->getPathStorageMode());
-                background->setAttrib(xoj::xml_attrs::FILENAME_STR, normalizedPath.c_str());
+                // Only a missing PDF can still have a name XML cannot hold: any other is embedded then
+                background->setAttrib(
+                        xoj::xml_attrs::FILENAME_STR,
+                        StringUtils::toXmlSafe(std::string(normalizedPath.begin(), normalizedPath.end())));
             }
         }
         size_t writtenPageNr = p->getPdfPageNr();
@@ -677,34 +702,7 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
         }
         background->setAttrib(xoj::xml_attrs::PAGE_NUMBER_STR, writtenPageNr + 1);
     } else if (p->getBackgroundType().isImagePage()) {
-        background->setAttrib(xoj::xml_attrs::TYPE_STR, BackgroundType::NAMES[BackgroundType::PIXMAP]);
-
-        int cloneId = p->getBackgroundImage().getCloneId();
-        if (cloneId != -1) {
-            background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::CLONE]);
-            char* filename = g_strdup_printf("%i", cloneId);
-            background->setAttrib(xoj::xml_attrs::FILENAME_STR, filename);
-            g_free(filename);
-        } else if (p->getBackgroundImage().isAttached() && p->getBackgroundImage().getPixbuf()) {
-            char* filename = this->zipContainer ? g_strdup_printf("attachments/bg_%d.png", this->attachBgId++) :
-                                                  g_strdup_printf("bg_%d.png", this->attachBgId++);
-            background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ATTACH]);
-            background->setAttrib(xoj::xml_attrs::FILENAME_STR, filename);
-
-            // Store the changed info to update the document in updateDocumentInfo()
-            backgroundImages.emplace_back(ImageInfo{p->getBackgroundImage(), fs::path(filename), id, background});
-            g_free(filename);
-        } else {
-            // "absolute" just means path. For backward compatibility, it is hard to change the word
-            background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ABSOLUTE]);
-            auto normalizedPath = Util::normalizeAssetPath(p->getBackgroundImage().getFilepath(), target.parent_path(),
-                                                           doc->getPathStorageMode());
-            background->setAttrib(xoj::xml_attrs::FILENAME_STR, normalizedPath.c_str());
-            this->linkedImages.emplace_back(p->getBackgroundImage().getFilepath());
-
-            // Store the changed info to update the document in updateDocumentInfo()
-            backgroundImages.emplace_back(ImageInfo{p->getBackgroundImage(), std::nullopt, id});
-        }
+        visitImageBackground(background, p, doc, target);
     } else {
         writeSolidBackground(background, p);
     }
@@ -716,7 +714,7 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
     }
 
     for (const Layer* l: p->getLayersView()) {
-        visitLayer(page, l, *doc);
+        visitLayer(page, l, doc);
     }
 }
 
@@ -740,6 +738,46 @@ void SaveHandler::writeBackgroundName(XmlNode* background, ConstPageRef p) {
     }
 }
 
+void SaveHandler::visitImageBackground(XmlNode* background, ConstPageRef p, const Document* doc,
+                                       const fs::path& target) {
+    using xoj::xml_attrs::BackgroundType;
+    using xoj::xml_attrs::Domain;
+
+    background->setAttrib(xoj::xml_attrs::TYPE_STR, BackgroundType::NAMES[BackgroundType::PIXMAP]);
+
+    const BackgroundImage& image = p->getBackgroundImage();
+    bool attach = image.isAttached() && image.getPixbuf();
+    std::string linkName;
+    if (!attach) {
+        const auto path =
+                Util::normalizeAssetPath(image.getFilepath(), target.parent_path(), doc->getPathStorageMode());
+        linkName.assign(path.begin(), path.end());
+        this->linkedImages.emplace_back(image.getFilepath());
+        // A file naming it could not be read: the image goes into the file instead
+        attach = image.getPixbuf() && !StringUtils::isXmlSafe(linkName);
+    }
+
+    if (!attach) {
+        // "absolute" just means path. For backward compatibility, it is hard to change the word
+        background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ABSOLUTE]);
+        // Without an image to attach, an inexact name is all that can be kept
+        background->setAttrib(xoj::xml_attrs::FILENAME_STR, StringUtils::toXmlSafe(linkName));
+        return;
+    }
+
+    // Pages which share an image name the same attachment
+    auto info = std::find_if(this->backgroundImages.begin(), this->backgroundImages.end(),
+                             [&](const ImageInfo& i) { return i.image == image; });
+    if (info == this->backgroundImages.end()) {
+        const std::string name =
+                (this->zipContainer ? "attachments/bg_" : "bg_") + std::to_string(this->attachBgId++) + ".png";
+        info = this->backgroundImages.insert(info, ImageInfo{image, fs::path(name), {}});
+    }
+    info->nodes.push_back(background);
+    background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ATTACH]);
+    background->setAttrib(xoj::xml_attrs::FILENAME_STR, info->name.generic_string());
+}
+
 namespace {
 class StringOutputStream final: public OutputStream {
 public:
@@ -749,6 +787,11 @@ public:
     void close() override {}
 };
 }  // namespace
+
+void SaveHandler::refuse(const std::string& why) {
+    this->refusal = why;
+    this->errorMessage = why;
+}
 
 void SaveHandler::appendError(const std::string& msg) {
     if (!this->errorMessage.empty()) {
@@ -785,6 +828,9 @@ auto SaveHandler::getPrunedPdf() -> std::shared_ptr<const std::string> {
 }
 
 void SaveHandler::saveTo(const fs::path& filepath, ProgressListener* listener) {
+    if (!this->refusal.empty()) {
+        return;  // Nothing is opened: opening alone would truncate the file
+    }
     if (this->zipContainer) {
         saveToZip(filepath, listener);
         return;
@@ -813,18 +859,32 @@ void SaveHandler::saveTo(const fs::path& filepath, ProgressListener* listener) {
 }
 
 auto SaveHandler::saveAndReplace(const fs::path& temp, const fs::path& backup, ProgressListener* listener,
-                                 const std::function<bool(const fs::path&, const fs::path&)>& rename) -> std::string {
+                                 const std::function<bool(const fs::path&, const fs::path&)>& rename, bool retainBackup,
+                                 const std::function<std::string()>& beforeReplace) -> std::string {
     saveTo(temp, listener);
     if (!this->errorMessage.empty()) {
         std::error_code ec;
         fs::remove(temp, ec);
         return this->errorMessage;
     }
-    if (auto error = Util::replaceFile(temp, this->target, backup, rename); !error.empty()) {
+    if (beforeReplace) {
+        if (auto abortReason = beforeReplace(); !abortReason.empty()) {
+            std::error_code ec;
+            fs::remove(temp, ec);
+            discardSidecars();
+            return abortReason;
+        }
+    }
+    if (auto error = Util::replaceFile(temp, this->target, backup, rename, retainBackup); !error.empty()) {
         discardSidecars();
         return error;
     }
-    removeSupersededSidecars();
+    if (retainBackup) {
+        // Keep older sidecars alongside the retained backup of the previous notebook
+        this->createdSidecars.clear();
+    } else {
+        removeSupersededSidecars();
+    }
     return {};
 }
 
@@ -848,11 +908,8 @@ void SaveHandler::saveToZip(const fs::path& filepath, ProgressListener* listener
     // libzip reads the buffers in zip_close(): they must outlive it
     std::vector<std::pair<std::string, std::string>> images;
     for (const auto& info: backgroundImages) {
-        if (!info.newPath) {
-            continue;
-        }
         if (std::string png = encodeImage(info); !png.empty()) {
-            images.emplace_back(info.newPath->generic_string(), std::move(png));
+            images.emplace_back(info.name.generic_string(), std::move(png));
         }
     }
 
@@ -904,10 +961,8 @@ void SaveHandler::saveTo(OutputStream* out, ProgressListener* listener) {
 }
 
 void SaveHandler::writeSidecars() {
-    const bool hasImages = std::any_of(backgroundImages.begin(), backgroundImages.end(),
-                                       [](const ImageInfo& info) { return info.newPath.has_value(); });
     if (this->target.empty()) {
-        if (hasImages || this->pdfStorage == PdfStorage::SIDECAR) {
+        if (!backgroundImages.empty() || this->pdfStorage == PdfStorage::SIDECAR) {
             appendError(_("Could not write the attachments: the document has no file name."));
         }
         return;
@@ -922,17 +977,16 @@ void SaveHandler::writeSidecars() {
     }
 
     for (auto& info: backgroundImages) {
-        if (!info.newPath) {
-            continue;
-        }
         const std::string png = encodeImage(info);
         if (png.empty()) {
             continue;
         }
-        const std::string name = writeSidecar(fs::path(info.newPath.value()).stem().string(), ".png", png);
+        const std::string name = writeSidecar(info.name.stem().string(), ".png", png);
         if (!name.empty()) {
-            info.newPath = fs::path(name);
-            info.node->setAttrib(xoj::xml_attrs::FILENAME_STR, name);
+            info.name = fs::path(name);
+            for (XmlNode* node: info.nodes) {
+                node->setAttrib(xoj::xml_attrs::FILENAME_STR, name);
+            }
         }
     }
 }
@@ -943,7 +997,7 @@ auto SaveHandler::encodeImage(const ImageInfo& info) -> std::string {
     // Are we certain that does not modify the GdkPixbuf?
     if (!gdk_pixbuf_save_to_buffer(const_cast<GdkPixbuf*>(info.image.getPixbuf()), &png, &size, "png", nullptr,
                                    nullptr)) {
-        appendError(FS(_F("Could not encode the background image \"{1}\".") % info.newPath->u8string()));
+        appendError(FS(_F("Could not encode the background image \"{1}\".") % info.name.u8string()));
         return {};
     }
     std::string res(png, size);
@@ -1002,13 +1056,14 @@ void SaveHandler::discardSidecars() {
 
 void SaveHandler::removeSupersededSidecars() {
     this->createdSidecars.clear();
-    if (this->sidecars.empty()) {
+    if (this->sidecars.empty() && this->previousImageSidecars.empty()) {
         return;
     }
     const fs::path folder = this->target.has_parent_path() ? this->target.parent_path() : fs::path(".");
     const std::u8string prefix = this->target.filename().u8string() + u8".";
 
-    // Is `name` the file "<stem><extension>" or "<stem>_<number><extension>"?
+    // Is `name` the file "<stem><extension>" or "<stem>_<number><extension>"? Only as writeSidecar() names them: the
+    // number starts at 2 and has no leading zero. Other files are someone else's.
     auto isVersionOf = [](std::u8string_view name, const Sidecar& sidecar) {
         const std::u8string stem(sidecar.stem.begin(), sidecar.stem.end());
         const std::u8string extension(sidecar.extension.begin(), sidecar.extension.end());
@@ -1017,7 +1072,7 @@ void SaveHandler::removeSupersededSidecars() {
         }
         const auto number = name.substr(stem.size(), name.size() - stem.size() - extension.size());
         return number.empty() ||
-               (number.size() > 1 && number.front() == u8'_' &&
+               (number.size() > 1 && number.front() == u8'_' && number[1] != u8'0' && number != u8"_1" &&
                 std::all_of(number.begin() + 1, number.end(), [](char8_t c) { return c >= u8'0' && c <= u8'9'; }));
     };
 
@@ -1038,7 +1093,13 @@ void SaveHandler::removeSupersededSidecars() {
             std::error_code compareError;
             return fs::equivalent(p, it->path(), compareError);
         });
-        if (old && !inUse && !linked) {
+        // One which the notebook named, and does not name any more
+        const bool dropped = std::any_of(this->previousImageSidecars.begin(), this->previousImageSidecars.end(),
+                                         [&](const fs::path& p) {
+                                             std::error_code compareError;
+                                             return fs::equivalent(p, it->path(), compareError);
+                                         });
+        if ((old || dropped) && !inUse && !linked) {
             superseded.emplace_back(it->path());
         }
     }
@@ -1059,11 +1120,16 @@ void SaveHandler::updateDocumentInfo(Document* doc) {
         // A linked PDF is embedded from now on
         doc->setPdfAttributes(doc->getPdfFilepath(), true);
     }
-    for (auto& info: backgroundImages) {
-        if (info.newPath) {
-            info.image.setFilepath(std::move(info.newPath.value()));
+    std::vector<fs::path> written;
+    for (const Sidecar& s: this->sidecars) {
+        if (s.extension == ".png") {
+            written.emplace_back((fs::path(this->target) += ".") += s.name);
         }
-        info.image.setCloneId(info.newId);
+    }
+    doc->setImageSidecars(std::move(written));
+    for (auto& info: backgroundImages) {
+        info.image.setFilepath(std::move(info.name));
+        info.image.setAttach(true);  // Also one which was linked, but could not stay so
     }
     backgroundImages.clear();
 }

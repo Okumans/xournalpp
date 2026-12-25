@@ -210,3 +210,21 @@ TEST(SaveSafety, ASaveLeavesOnlyTheImagesOfTheNewNotebook) {
     ASSERT_EQ(saveAndReplace(n.doc, n.target, n.temp), "");
     EXPECT_EQ(filesIn(n.dir.path), files);
 }
+
+TEST(SaveSafety, FilesWhichOnlyLookLikeAttachmentsAreKept) {
+    ImageNotebook n("xopp_test_lookalike_sidecars");
+    // Names the application never gives a file: versions start at "_2" and have no leading zero
+    const std::vector<const char*> others = {"note.xopp.bg_1_1.png",  "note.xopp.bg_1_0.png", "note.xopp.bg_1_007.png",
+                                             "note.xopp.bg_1_02.png", "note.xopp.bg_1_.png",  "other.xopp.bg_1.png"};
+    for (const char* name: others) {
+        std::ofstream(n.dir.path / name) << "not ours";
+    }
+    setImageBackground(n.doc, 0, n.dir.path, BLUE);
+    save(n.doc, n.target);
+
+    for (const char* name: others) {
+        EXPECT_TRUE(fs::exists(n.dir.path / name)) << name;
+    }
+    // The superseded image of the notebook is still removed
+    EXPECT_FALSE(fs::exists(n.dir.path / "note.xopp.bg_1.png"));
+}

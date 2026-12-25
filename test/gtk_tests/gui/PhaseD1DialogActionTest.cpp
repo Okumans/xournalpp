@@ -200,7 +200,7 @@ TEST_F(PhaseD1DialogActionTest, actionDatabaseDisablesAndRestoresChromeOverlayAc
     for (Action a: {Action::COMMAND_PALETTE, Action::SHOW_SHORTCUTS, Action::MAIN_MENU}) {
         EXPECT_FALSE(db->isActionEnabled(a));
     }
-    control->unblock();
+    control->unblock("test-modal");
     for (Action a: {Action::COMMAND_PALETTE, Action::SHOW_SHORTCUTS, Action::MAIN_MENU}) {
         EXPECT_TRUE(db->isActionEnabled(a));
     }
@@ -210,13 +210,13 @@ TEST_F(PhaseD1DialogActionTest, actionDatabaseDisablesAndRestoresChromeOverlayAc
     EXPECT_TRUE(control->loadViewMode(PresetViewModeIds::VIEW_MODE_DEFAULT));
     EXPECT_FALSE(control->loadViewMode(static_cast<ViewModeId>(9999)));
 
-    db->disableAll();
+    db->setBlocked(true);
     for (Action a: {Action::COMMAND_PALETTE, Action::SHOW_SHORTCUTS, Action::MAIN_MENU}) {
         EXPECT_FALSE(db->isActionEnabled(a));
         EXPECT_FALSE(g_action_group_get_action_enabled(actionGroup, Action_toString(a)));
     }
 
-    db->resetEnableStatus();
+    db->setBlocked(false);
     for (Action a: {Action::COMMAND_PALETTE, Action::SHOW_SHORTCUTS, Action::MAIN_MENU}) {
         EXPECT_TRUE(db->isActionEnabled(a));
         EXPECT_TRUE(g_action_group_get_action_enabled(actionGroup, Action_toString(a)));
@@ -231,7 +231,7 @@ TEST_F(PhaseD1DialogActionTest, latexSettingsPanelCheckDepsIsAsyncAndTeardownSaf
     LatexSettings latex;
     latex.globalTemplatePath = tmpl.path;
     latex.defaultText = "x^2";
-    latex.genCmd = "sh -c \"sleep 2\"";
+    latex.genCmd = "sh -c \"sleep 10\"";
 
     auto panel = std::make_unique<LatexSettingsPanel>(&paths);
     panel->load(latex);
@@ -241,7 +241,8 @@ TEST_F(PhaseD1DialogActionTest, latexSettingsPanelCheckDepsIsAsyncAndTeardownSaf
     const auto elapsedMs =
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 
-    EXPECT_LT(elapsedMs, 500);
+    // It must not wait for the command, which takes 10 s. Half of that holds on every machine
+    EXPECT_LT(elapsedMs, 5000);
     EXPECT_TRUE(panel->isDepCheckRunning());
 
     // Re-triggering cancels the previous in-flight check cleanly.

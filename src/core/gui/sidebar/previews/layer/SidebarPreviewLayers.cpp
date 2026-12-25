@@ -366,8 +366,8 @@ void SidebarPreviewLayers::openRenameDialog(Layer::Index targetLayerId) {
     if (!page || targetLayerId > page->getLayerCount()) {
         return;
     }
-    xoj::popup::PopupWindowWrapper<RenameLayerDialog> dialog(
-            this->control->getGladeSearchPath(), this->control->getUndoRedoHandler(), this->lc, page, targetLayerId);
+    xoj::popup::PopupWindowWrapper<RenameLayerDialog> dialog(this->control->getGladeSearchPath(), this->lc,
+                                                             targetLayerId);
     dialog.show(this->control->getGtkWindow());
 }
 

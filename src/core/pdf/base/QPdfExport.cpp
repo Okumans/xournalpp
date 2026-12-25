@@ -3,10 +3,17 @@
 #ifdef ENABLE_QPDF
 
 #include <algorithm>
+#include <cerrno>   // for errno
+#include <cstdio>   // for FILE, fclose, ferror
+#include <cstring>  // for strerror
+#include <memory>   // for unique_ptr
 #include <optional>
-#include <sstream>  // for ostringstream
-#include <vector>   // for vector
+#include <shared_mutex>
+#include <sstream>    // for ostringstream
+#include <stdexcept>  // for runtime_error
+#include <vector>     // for vector
 
+#include <glib/gstdio.h>  // for g_fopen
 #include <qpdf/DLL.h>
 #if QPDF_MAJOR_VERSION == 11
 #define POINTERHOLDER_TRANSITION 4  // Only used for QPDF 11
@@ -132,13 +139,16 @@ bool QPdfExport::overlayAndSave(const fs::path& saveDestination, std::stringstre
         overlay.processMemoryFile("overlay", overlaydata.data(), overlaydata.length());
 
         QPDF background;
-        auto pdfBytes = doc->getPdfBytes();
+        std::shared_lock lock(*doc);
+        const auto pdfBytes = doc->getPdfBytes();  // shared: stays alive without the lock
         const std::string password = doc->getPassword();
+        const fs::path pdfFile = doc->getPdfFilepath();
+        lock.unlock();
         const char* pw = password.empty() ? nullptr : password.c_str();
         if (pdfBytes && !pdfBytes->empty()) {
             background.processMemoryFile("background", pdfBytes->data(), pdfBytes->size(), pw);
         } else {
-            background.processFile(char_cast(doc->getPdfFilepath().u8string().c_str()), pw);  // TODO: UTF8 is ok?
+            background.processFile(char_cast(pdfFile.u8string().c_str()), pw);  // TODO: UTF8 is ok?
         }
 
         reorderBackgrounds(background, outputPageInfos);
@@ -223,8 +233,19 @@ bool QPdfExport::overlayAndSave(const fs::path& saveDestination, std::stringstre
         replaceKey("/Producer", (std::string(PROJECT_STRING) + " + QPDF " + QPDF_VERSION));
         replaceKey("/ModDate", createPDFDateStringForNow());
 
-        QPDFWriter writer(background, char_cast(saveDestination.u8string().data()));  // is UTF8 ok?
+        // The file is ours: the writer does not say whether the last of it could be written
+        std::unique_ptr<FILE, int (*)(FILE*)> out(g_fopen(char_cast(saveDestination.u8string().c_str()), "wb"),
+                                                  &std::fclose);
+        if (!out) {
+            throw std::runtime_error(std::strerror(errno));
+        }
+        QPDFWriter writer(background);
+        writer.setOutputFile("export", out.get(), false);
         writer.write();
+        const bool failed = std::ferror(out.get()) != 0;
+        if (std::fclose(out.release()) != 0 || failed) {
+            throw std::runtime_error(std::strerror(errno));
+        }
     } catch (const std::exception& e) {
         this->lastError = _("Error with overlay or final export:");
         this->lastError += std::string("\n") + e.what();

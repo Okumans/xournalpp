@@ -30,7 +30,8 @@ end
 function getStem()
   local xoppName = app.getDocumentStructure()["xoppFilename"]
   if (xoppName ~= "" and xoppName ~= nil) then 
-    return xoppName:match("(.+)%..+$")
+    -- Without an extension (a dot in the name of a folder is none) the path is the stem
+    return xoppName:match("^(.*[^/\\])%.[^./\\]*$") or xoppName
   else
     print("Exporting to default path. Consider saving the xopp-file before exporting! ")
     return DEFAULT_PATH

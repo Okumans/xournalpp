@@ -87,15 +87,13 @@ static const std::string iconName = "com.github.xournalpp.xournalpp";
  * Search for Xournal++ icon based on the freedesktop icon theme specification
  */
 fs::path findAppIcon() {
-    std::vector<fs::path> basedirs;
+    // $HOME/.icons, $XDG_DATA_HOME/icons, $XDG_DATA_DIRS/icons
+    std::vector<fs::path> basedirs = xoj::thumbnailer::appIconBaseDirs(
+            Util::GFilename(g_get_home_dir()).toPath().value_or(fs::path()),
+            Util::GFilename(g_get_user_data_dir()).toPath().value_or(fs::path()), g_getenv("XDG_DATA_DIRS"));
 #if DEBUG_THUMBNAILER
-    basedirs.emplace_back(fs::path("../ui/pixmaps"));
+    basedirs.insert(basedirs.begin(), fs::path("../ui/pixmaps"));
 #endif
-    // $HOME/.icons
-    basedirs.emplace_back(Util::GFilename(g_get_home_dir()).toPath().value_or(fs::path()) / ".icons");
-    // $XDG_DATA_DIRS/icons
-    xoj::thumbnailer::appendXdgIconDirs(basedirs, g_getenv("XDG_DATA_DIRS"));
-    basedirs.emplace_back(fs::path("/usr/share/pixmaps"));
 
     const auto iconFile = iconName + ".svg";
     // Search through base directories

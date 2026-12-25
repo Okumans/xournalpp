@@ -32,6 +32,8 @@ auto InsertUndoAction::getText() -> std::string {
             return _("Insert latex");
         case ELEMENT_SHAPE:
             return _("Draw shape");
+        case ELEMENT_LINK:
+            return _("Insert link");
         default:
             return "";
     }
@@ -41,7 +43,9 @@ auto InsertUndoAction::undo(Control* control) -> bool {
     Document* doc = control->getDocument();
     {
         std::unique_lock<Document> lock(*doc);
-        this->elementOwn = this->layer->removeElement(this->element).e;
+        auto [own, pos] = this->layer->removeElement(this->element);
+        this->elementOwn = std::move(own);
+        this->elementPos = pos;
     }
 
     this->page->fireElementChanged(this->element);
@@ -55,7 +59,7 @@ auto InsertUndoAction::redo(Control* control) -> bool {
     Document* doc = control->getDocument();
     {
         std::unique_lock<Document> lock(*doc);
-        this->layer->addElement(std::move(this->elementOwn));
+        this->layer->insertElement(std::move(this->elementOwn), this->elementPos);
     }
 
     this->page->fireElementChanged(this->element);
@@ -66,7 +70,7 @@ auto InsertUndoAction::redo(Control* control) -> bool {
 }
 
 InsertsUndoAction::InsertsUndoAction(const PageRef& page, Layer* layer, std::vector<const Element*> elements):
-        UndoAction("InsertsUndoAction"), layer(layer), elements(std::move(elements)), elementsOwn(0) {
+        UndoAction("InsertsUndoAction"), layer(layer), elements(std::move(elements)) {
     this->page = page;
 }
 
@@ -75,14 +79,15 @@ InsertsUndoAction::~InsertsUndoAction() = default;
 auto InsertsUndoAction::getText() -> std::string { return _("Insert elements"); }
 
 auto InsertsUndoAction::undo(Control* control) -> bool {
-    this->elementsOwn.reserve(this->elements.size());
-
     Document* doc = control->getDocument();
     {
         std::unique_lock<Document> lock(*doc);
+        InsertionOrderRef refs;
+        refs.reserve(this->elements.size());
         for (const Element* elem: this->elements) {
-            this->elementsOwn.emplace_back(this->layer->removeElement(elem).e);
+            refs.emplace_back(elem);
         }
+        this->elementsOwn = this->layer->removeElementsAt(refs);
     }
     for (const Element* elem: this->elements) {
         this->page->fireElementChanged(elem);
@@ -97,11 +102,8 @@ auto InsertsUndoAction::redo(Control* control) -> bool {
     Document* doc = control->getDocument();
     {
         std::unique_lock<Document> lock(*doc);
-        for (auto&& elem: this->elementsOwn) {
-            this->layer->addElement(std::move(elem));
-        }
+        this->layer->insertElements(std::move(this->elementsOwn));
     }
-    this->elementsOwn = std::vector<ElementPtr>(0);
 
     for (auto&& elem: this->elements) {
         this->page->fireElementChanged(elem);

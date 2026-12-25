@@ -13,6 +13,8 @@
 
 #include <string>  // for string
 
+#include "control/OutputSource.h"  // for OutputSource
+
 #include "BlockingJob.h"  // for BlockingJob
 #include "filesystem.h"   // for path
 
@@ -29,6 +31,8 @@ bool testExportTarget(Document* doc, const fs::path& file, std::string& errorMsg
 class BaseExportJob: public BlockingJob {
 public:
     BaseExportJob(Control* control, const std::string& name);
+    /// For an export which has asked for its source before the job was made
+    BaseExportJob(Control* control, const std::string& name, OutputSource source);
 
 protected:
     ~BaseExportJob() override;
@@ -38,6 +42,9 @@ public:
 
 protected:
     fs::path filepath;
+
+    /// What is exported. Had when the job is made, in the UI thread, so that no export job can miss the handover
+    OutputSource source;
 
     /**
      * Error message to show to the user
