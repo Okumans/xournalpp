@@ -15,6 +15,8 @@ import numpy as np
 
 import e2elib
 
+from . import worker
+
 Check = Callable[[bool, str], None]
 ENTRY = Path(__file__).resolve().parents[3] / "scripts" / "e2e" / "e2e.py"
 
@@ -90,6 +92,16 @@ def _stopped_capture(check: Check, art: Path) -> None:
     check(not stale, "fresh_frame() does not hand out an old frame when capturing has stopped")
 
 
+def _missing_module(check: Check) -> None:
+    with mock.patch.object(worker, "SCENARIO_MODULES", ["scenarios_no_such_module"]):
+        try:
+            worker.load_scenarios(Path(e2elib.__file__).parent)
+            silent = True
+        except ModuleNotFoundError:
+            silent = False
+    check(not silent, "a listed scenario module which does not exist is an error")
+
+
 def _exit_code(error: ImportError) -> object:
     """What e2e.py does when loading the runner raises `error`: its exit code, or the error itself."""
     spec = importlib.util.spec_from_file_location("e2e_entry", ENTRY)
@@ -127,4 +139,5 @@ def run(check: Check) -> None:
         for i, test in enumerate((_crashed_scenario, _replaced_app, _failed_save, _stopped_capture)):
             (root / str(i)).mkdir()
             test(check, root / str(i))
+    _missing_module(check)
     _import_errors(check)
