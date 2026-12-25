@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include <algorithm>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,7 @@
 #include "gui/toolbarMenubar/model/ToolbarModel.h"      // for ToolbarModel
 #include "gui/widgets/SpinPageAdapter.h"                // for SpinPageAdapter
 #include "gui/widgets/XournalWidget.h"                  // for gtk_xournal_get_layout
+#include "model/Image.h"                                // for Image
 #include "model/ImageCodec.h"                           // for probeEncodedImage
 #include "util/GtkUtil.h"                               // for getWidgetDPI
 #include "util/PathUtil.h"                              // for getConfigFile
@@ -101,18 +103,35 @@ void themeCallback(GObject*, GParamSpec*, gpointer data) {
 
 constexpr gsize MAX_DROP_FILE_BYTES = 64UL * 1024UL * 1024UL;
 constexpr gsize DROP_CHUNK_BYTES = 256UL * 1024UL;
-constexpr int MAX_DROPPED_FILES = 3;
+constexpr size_t MAX_DROPPED_FILES = 20;
+constexpr double DROP_CASCADE_STEP_X = 24.0;
+constexpr double DROP_CASCADE_STEP_Y = 20.0;
 
-struct DropFileAsyncState {
+struct DropBatchState {
     MainWindow* win = nullptr;
     xoj::util::AliveToken alive;
+    size_t pending = 0;
+    size_t skippedTooMany = 0;
+    size_t skippedTooLarge = 0;
+    size_t skippedDamaged = 0;
+    std::vector<std::unique_ptr<Image>> loadedImages;
+
+    DropBatchState(MainWindow* win, xoj::util::AliveToken alive, size_t count, size_t skippedTooMany):
+            win(win), alive(std::move(alive)), pending(count), skippedTooMany(skippedTooMany), loadedImages(count) {}
+};
+
+struct DropFileAsyncState {
+    std::shared_ptr<DropBatchState> batch;
+    size_t slot = 0;
     xoj::util::GObjectSPtr<GCancellable> cancellable;
     xoj::util::GObjectSPtr<GInputStream> stream;
     GByteArray* data = nullptr;
     xoj::util::GSourceURef timeoutId;
+    bool timedOut = false;
 
-    DropFileAsyncState(MainWindow* win, xoj::util::AliveToken alive, xoj::util::GObjectSPtr<GCancellable> cancellable):
-            win(win), alive(std::move(alive)), cancellable(std::move(cancellable)), data(g_byte_array_new()) {}
+    DropFileAsyncState(std::shared_ptr<DropBatchState> batch, size_t slot,
+                       xoj::util::GObjectSPtr<GCancellable> cancellable):
+            batch(std::move(batch)), slot(slot), cancellable(std::move(cancellable)), data(g_byte_array_new()) {}
 
     ~DropFileAsyncState() {
         timeoutId.cancel();
@@ -123,6 +142,65 @@ struct DropFileAsyncState {
     }
 };
 
+std::unique_ptr<Image> buildDecodedDropImage(std::string data) {
+    auto image = std::make_unique<Image>();
+    image->setImage(std::move(data));
+    if (auto error = image->renderBuffer(); error.has_value()) {
+        g_warning("Failed to decode dropped image: %s", error->c_str());
+        return nullptr;
+    }
+    return image;
+}
+
+void finishDropSlot(const std::shared_ptr<DropBatchState>& batch) {
+    if (!batch || batch->pending == 0) {
+        return;
+    }
+    --batch->pending;
+    if (batch->pending > 0 || !batch->alive) {
+        return;
+    }
+
+    size_t inserted = 0;
+    for (auto& img: batch->loadedImages) {
+        if (!img) {
+            continue;
+        }
+        batch->win->getControl()->pasteImage(std::move(img), static_cast<double>(inserted) * DROP_CASCADE_STEP_X,
+                                             static_cast<double>(inserted) * DROP_CASCADE_STEP_Y);
+        ++inserted;
+    }
+
+    if (batch->skippedTooMany == 0 && batch->skippedTooLarge == 0 && batch->skippedDamaged == 0) {
+        return;
+    }
+
+    std::vector<std::string> reasons;
+    if (batch->skippedTooMany > 0) {
+        reasons.push_back(FS(_F("{1} file(s) skipped: at most {2} files can be dropped at once.") %
+                             batch->skippedTooMany % MAX_DROPPED_FILES));
+    }
+    if (batch->skippedTooLarge > 0) {
+        reasons.push_back(FS(_F("{1} file(s) skipped: exceeds the {2} MiB size limit.") % batch->skippedTooLarge %
+                             (MAX_DROP_FILE_BYTES / (1024UL * 1024UL))));
+    }
+    if (batch->skippedDamaged > 0) {
+        reasons.push_back(FS(_F("{1} file(s) skipped: not a supported or readable image.") % batch->skippedDamaged));
+    }
+
+    std::string body;
+    for (size_t i = 0; i < reasons.size(); ++i) {
+        if (i > 0) {
+            body += '\n';
+        }
+        body += reasons[i];
+    }
+
+    const std::string title =
+            (inserted == 0) ? _("Could not insert dropped files") : _("Some dropped files were skipped");
+    XojMsgBox::showMessageToUser(GTK_WINDOW(batch->win->getWindow()), title, body, GTK_MESSAGE_WARNING);
+}
+
 void readNextDropChunk(DropFileAsyncState* st);
 
 void onDropPixbufReady(GObject* source, GAsyncResult* res, gpointer userData) {
@@ -131,14 +209,43 @@ void onDropPixbufReady(GObject* source, GAsyncResult* res, gpointer userData) {
     xoj::util::GErrorGuard err{};
     xoj::util::GObjectSPtr<GdkPixbuf> pixbuf(gdk_pixbuf_new_from_stream_finish(res, xoj::util::out_ptr(err)),
                                              xoj::util::adopt);
-    if (!st->alive) {
+    auto batch = st->batch;
+    const size_t slot = st->slot;
+    const bool timedOut = st->timedOut;
+    st.reset();
+
+    if (!batch->alive) {
         return;
     }
     if (pixbuf) {
-        st->win->getControl()->clipboardPasteImage(pixbuf.get());
-    } else if (err && !g_error_matches(err.get(), G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
-        g_warning("Failed to decode dropped image: %s", err->message);
+        xoj::util::GObjectSPtr<GdkPixbuf> oriented(gdk_pixbuf_apply_embedded_orientation(pixbuf.get()),
+                                                   xoj::util::adopt);
+        gchar* png = nullptr;
+        gsize size = 0;
+        xoj::util::GErrorGuard saveErr{};
+        if (oriented &&
+            gdk_pixbuf_save_to_buffer(oriented.get(), &png, &size, "png", xoj::util::out_ptr(saveErr), nullptr)) {
+            std::string pngData(png, size);
+            g_free(png);
+            if (auto image = buildDecodedDropImage(std::move(pngData))) {
+                batch->loadedImages[slot] = std::move(image);
+                finishDropSlot(batch);
+                return;
+            }
+        } else if (saveErr) {
+            g_warning("Failed to convert dropped image to PNG: %s", saveErr->message);
+        }
+        ++batch->skippedDamaged;
+    } else {
+        const bool cancelled = err && g_error_matches(err.get(), G_IO_ERROR, G_IO_ERROR_CANCELLED);
+        if (err && !cancelled) {
+            g_warning("Failed to decode dropped image: %s", err->message);
+        }
+        if (!cancelled || timedOut) {
+            ++batch->skippedDamaged;
+        }
     }
+    finishDropSlot(batch);
     (void)source;
 }
 
@@ -147,7 +254,7 @@ void onDropChunkReady(GObject* source, GAsyncResult* res, gpointer userData) {
     xoj::util::GErrorGuard err{};
     GBytes* chunk = g_input_stream_read_bytes_finish(G_INPUT_STREAM(source), res, xoj::util::out_ptr(err));
 
-    if (!st->alive) {
+    if (!st->batch->alive) {
         if (chunk) {
             g_bytes_unref(chunk);
         }
@@ -157,11 +264,17 @@ void onDropChunkReady(GObject* source, GAsyncResult* res, gpointer userData) {
     }
 
     if (err) {
-        if (!g_error_matches(err.get(), G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+        const bool cancelled = g_error_matches(err.get(), G_IO_ERROR, G_IO_ERROR_CANCELLED);
+        if (!cancelled) {
             g_warning("Failed to read dropped file: %s", err->message);
+        }
+        auto batch = st->batch;
+        if (!cancelled || st->timedOut) {
+            ++batch->skippedDamaged;
         }
         g_input_stream_close_async(st->stream.get(), G_PRIORITY_DEFAULT, nullptr, nullptr, nullptr);
         delete st;
+        finishDropSlot(batch);
         return;
     }
 
@@ -174,13 +287,27 @@ void onDropChunkReady(GObject* source, GAsyncResult* res, gpointer userData) {
         gsize totalLen = 0;
         const void* raw = g_bytes_get_data(allBytes, &totalLen);
         const std::string_view view(raw ? static_cast<const char*>(raw) : "", raw ? totalLen : 0);
-        if (!view.empty() && xoj::media::probeEncodedImage(view).isKnown()) {
+        if (view.empty()) {
+            g_bytes_unref(allBytes);
+            auto batch = st->batch;
+            ++batch->skippedDamaged;
+            delete st;
+            finishDropSlot(batch);
+            return;
+        }
+        if (xoj::media::probeEncodedImage(view).isKnown()) {
             // Preserve the file's original encoded bytes (animations, JPEG compression, EXIF orientation on decode).
             std::string owned(view);
             g_bytes_unref(allBytes);
-            auto* win = st->win;
+            auto batch = st->batch;
+            const size_t slot = st->slot;
             delete st;
-            win->getControl()->clipboardPasteImageData(std::move(owned));
+            if (auto image = buildDecodedDropImage(std::move(owned))) {
+                batch->loadedImages[slot] = std::move(image);
+            } else {
+                ++batch->skippedDamaged;
+            }
+            finishDropSlot(batch);
             return;
         }
 
@@ -196,8 +323,11 @@ void onDropChunkReady(GObject* source, GAsyncResult* res, gpointer userData) {
     if (st->data->len + len > MAX_DROP_FILE_BYTES) {
         g_warning("Dropped file exceeds maximum allowed size (%zu bytes); ignoring", MAX_DROP_FILE_BYTES);
         g_bytes_unref(chunk);
+        auto batch = st->batch;
+        ++batch->skippedTooLarge;
         g_input_stream_close_async(st->stream.get(), G_PRIORITY_DEFAULT, nullptr, nullptr, nullptr);
         delete st;
+        finishDropSlot(batch);
         return;
     }
 
@@ -216,15 +346,21 @@ void onDropFileReadReady(GObject* source, GAsyncResult* res, gpointer userData) 
     xoj::util::GErrorGuard err{};
     xoj::util::GObjectSPtr<GFileInputStream> fileIn(g_file_read_finish(G_FILE(source), res, xoj::util::out_ptr(err)),
                                                     xoj::util::adopt);
-    if (!st->alive) {
+    if (!st->batch->alive) {
         delete st;
         return;
     }
     if (!fileIn) {
-        if (err && !g_error_matches(err.get(), G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+        const bool cancelled = err && g_error_matches(err.get(), G_IO_ERROR, G_IO_ERROR_CANCELLED);
+        if (err && !cancelled) {
             g_warning("Failed to open dropped file: %s", err->message);
         }
+        auto batch = st->batch;
+        if (!cancelled || st->timedOut) {
+            ++batch->skippedDamaged;
+        }
         delete st;
+        finishDropSlot(batch);
         return;
     }
     st->stream.reset(G_INPUT_STREAM(fileIn.release()), xoj::util::adopt);
@@ -729,33 +865,43 @@ auto MainWindow::dropReceivedCallback(GtkDropTarget* /*target*/, const GValue* v
 
         auto* fileList = static_cast<GdkFileList*>(g_value_get_boxed(value));
         GSList* files = fileList ? gdk_file_list_get_files(fileList) : nullptr;
-        bool dispatched = false;
-        int i = 0;
-        for (GSList* l = files; l != nullptr && i < MAX_DROPPED_FILES; l = l->next, ++i) {
-            GFile* file = G_FILE(l->data);
-            if (!file) {
-                continue;
+        std::vector<GFile*> validFiles;
+        for (GSList* l = files; l != nullptr; l = l->next) {
+            if (GFile* file = G_FILE(l->data)) {
+                validFiles.push_back(file);
             }
+        }
+        if (validFiles.empty()) {
+            g_slist_free(files);
+            return FALSE;
+        }
 
+        const size_t toProcess = std::min(validFiles.size(), MAX_DROPPED_FILES);
+        const size_t skippedTooMany = validFiles.size() - toProcess;
+        auto batch = std::make_shared<DropBatchState>(win, win->aliveFlag.token(), toProcess, skippedTooMany);
+
+        for (size_t i = 0; i < toProcess; ++i) {
+            GFile* file = validFiles[i];
             xoj::util::GObjectSPtr<GCancellable> cancel(g_cancellable_new(), xoj::util::adopt);
             win->activeDropCancellables.push_back(cancel);
 
-            auto* state = new DropFileAsyncState(win, win->aliveFlag.token(), cancel);
-            state->timeoutId = g_timeout_add_full(
-                    G_PRIORITY_DEFAULT, 3000,
+            auto* state = new DropFileAsyncState(batch, i, cancel);
+            state->timeoutId = g_timeout_add(
+                    10000,
                     +[](gpointer data) -> gboolean {
-                        auto* c = static_cast<GCancellable*>(data);
-                        g_cancellable_cancel(c);
+                        auto* st = static_cast<DropFileAsyncState*>(data);
+                        st->timeoutId.consume();
+                        st->timedOut = true;
+                        g_cancellable_cancel(st->cancellable.get());
                         g_warning("Timeout... Cancel loading URL");
                         return G_SOURCE_REMOVE;
                     },
-                    g_object_ref(cancel.get()), g_object_unref);
+                    state);
 
             g_file_read_async(file, G_PRIORITY_DEFAULT, cancel.get(), onDropFileReadReady, state);
-            dispatched = true;
         }
         g_slist_free(files);
-        return dispatched ? TRUE : FALSE;
+        return TRUE;
     }
 
     if (G_VALUE_HOLDS(value, GDK_TYPE_TEXTURE)) {

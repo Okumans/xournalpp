@@ -457,7 +457,8 @@ public:
     void clipboardPasteXournal(ObjectInputStream& in) override;
     void deleteSelection() override;
 
-    void clipboardPaste(ElementPtr e);
+    void clipboardPaste(ElementPtr e, double offsetX = 0.0, double offsetY = 0.0);
+    void pasteImage(std::unique_ptr<Image> image, double offsetX = 0.0, double offsetY = 0.0);
 
 public:
     void registerPluginToolButtons(ToolMenuHandler* toolMenuHandler);
@@ -500,8 +501,6 @@ private:
     void prepareToolChange(bool toSelectTool);
 
     void editLinkOfWords(const TextEditor& editor);
-
-    void pasteImage(std::unique_ptr<Image> image);
 
     struct GuiLoadBenchmark {
         gint64 startedUs;

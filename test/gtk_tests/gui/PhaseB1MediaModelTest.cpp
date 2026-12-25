@@ -586,4 +586,207 @@ TEST_F(PhaseB1ClipboardTest, droppedImagesPreserveNativeBytesAnimationExifAndCon
     fs::remove_all(dir, ec);
 }
 
+std::string makeTinyPng() {
+    xoj::util::GObjectSPtr<GdkPixbuf> pb(gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, 8, 8), xoj::util::adopt);
+    gdk_pixbuf_fill(pb.get(), 0x00ff00ffU);
+    gchar* buf = nullptr;
+    gsize len = 0;
+    GError* err = nullptr;
+    if (!gdk_pixbuf_save_to_buffer(pb.get(), &buf, &len, "png", &err, nullptr)) {
+        g_clear_error(&err);
+        return {};
+    }
+    std::string png(buf, len);
+    g_free(buf);
+    return png;
+}
+
+std::vector<AdwMessageDialog*> openMessageDialogs(GtkWindow* parent) {
+    std::vector<AdwMessageDialog*> res;
+    GListModel* toplevels = gtk_window_get_toplevels();
+    for (guint i = 0; i < g_list_model_get_n_items(toplevels); ++i) {
+        auto* w = GTK_WINDOW(g_list_model_get_item(toplevels, i));
+        if (w != parent && ADW_IS_MESSAGE_DIALOG(w) && gtk_widget_get_visible(GTK_WIDGET(w))) {
+            res.push_back(ADW_MESSAGE_DIALOG(w));
+        }
+        g_object_unref(w);
+    }
+    return res;
+}
+
+TEST_F(PhaseB1ClipboardTest, droppingMultipleImagesCascadesPlacementAndShowsOneSummaryForSkipped) {
+    GladeSearchpath paths;
+    paths.addSearchDirectory(fs::path(PROJECT_BINARY_DIR) / "ui");
+    paths.addSearchDirectory(fs::path(PROJECT_SOURCE_DIR) / "ui");
+
+    static int appCounter = 200;
+    const std::string appId = "com.github.xournalpp.PhaseB1MultiDropTest.t" + std::to_string(++appCounter);
+    GtkApplication* app = gtk_application_new(appId.c_str(), G_APPLICATION_NON_UNIQUE);
+    ASSERT_TRUE(g_application_register(G_APPLICATION(app), nullptr, nullptr));
+
+    auto control = std::make_unique<Control>(G_APPLICATION(app), &paths);
+    control->getSettings()->setAutosaveEnabled(false);
+    auto window = std::make_unique<MainWindow>(&paths, control.get(), app);
+    control->initWindow(window.get(), true);
+    window->populate(&paths);
+    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    window->show(nullptr);
+    drainMainContext();
+    control->getZoomControl()->setZoom(1.0);
+    control->getScheduler()->start();
+
+    GtkDropTarget* target = findDropTarget(GTK_WIDGET(control->getGtkWindow()));
+    ASSERT_NE(target, nullptr);
+
+    gchar* tmpDir = g_dir_make_tmp("xoj-multidrop-r9-XXXXXX", nullptr);
+    ASSERT_NE(tmpDir, nullptr);
+    const fs::path dir(tmpDir);
+    g_free(tmpDir);
+
+    const std::string pngBytes = makeTinyPng();
+    ASSERT_FALSE(pngBytes.empty());
+    const fs::path okPath = dir / "ok.png";
+    {
+        std::ofstream out(okPath, std::ios::binary);
+        out.write(pngBytes.data(), static_cast<std::streamsize>(pngBytes.size()));
+    }
+    const fs::path badTextPath = dir / "bad.png";
+    {
+        std::ofstream out(badTextPath, std::ios::binary);
+        out << "not a real png image";
+    }
+    const fs::path corruptPngPath = dir / "corrupt.png";
+    {
+        std::ofstream out(corruptPngPath, std::ios::binary);
+        out.write("\x89PNG\r\n\x1A\n\x00\x00\x00\x0DIHDRgarbage", 23);
+    }
+
+    auto clearPageAndDialogs = [&]() {
+        for (AdwMessageDialog* dlg: openMessageDialogs(control->getGtkWindow())) {
+            gtk_window_destroy(GTK_WINDOW(dlg));
+        }
+        drainMainContext();
+        control->clearSelectionEndText();
+        PageRef page = control->getCurrentPage();
+        Layer* layer = page->getSelectedLayer();
+        control->getDocument()->lock();
+        while (layer->getElementsView().size() > 0) {
+            layer->removeElement(layer->getElementsView().back());
+        }
+        control->getDocument()->unlock();
+    };
+
+    auto dropFiles = [&](const std::vector<fs::path>& filePaths) {
+        std::vector<GFile*> gfiles;
+        gfiles.reserve(filePaths.size());
+        for (const auto& p: filePaths) {
+            gfiles.push_back(g_file_new_for_path(p.c_str()));
+        }
+        GdkFileList* fl = gdk_file_list_new_from_array(gfiles.data(), static_cast<int>(gfiles.size()));
+        GValue v = G_VALUE_INIT;
+        g_value_init(&v, GDK_TYPE_FILE_LIST);
+        g_value_take_boxed(&v, fl);
+        gboolean accepted = FALSE;
+        g_signal_emit_by_name(target, "drop", &v, 10.0, 10.0, &accepted);
+        g_value_unset(&v);
+        for (GFile* gf: gfiles) {
+            g_object_unref(gf);
+        }
+        EXPECT_TRUE(accepted);
+    };
+
+    // 1. Dropping 5 valid images inserts all 5 (limit raised above 3), cascaded so none covers another, no warning
+    {
+        clearPageAndDialogs();
+        dropFiles({okPath, okPath, okPath, okPath, okPath});
+        PageRef page = control->getCurrentPage();
+        Layer* layer = page->getSelectedLayer();
+        ASSERT_TRUE(waitForMainLoopCondition([&]() {
+            const size_t n = layer->getElementsView().size() + (window->getXournal()->getSelection() ? 1u : 0u);
+            return n == 5u;
+        }));
+        control->clearSelectionEndText();
+        drainMainContext();
+        ASSERT_EQ(layer->getElementsView().size(), 5u);
+
+        std::vector<xoj::util::Point<double>> origins;
+        for (const Element* e: layer->getElementsView()) {
+            const auto box = e->getBoundingBox();
+            for (const auto& prev: origins) {
+                EXPECT_GT(std::hypot(box.x - prev.x, box.y - prev.y), 1.0)
+                        << "dropped pictures must not cover each other at (" << box.x << "," << box.y << ")";
+            }
+            origins.push_back({box.x, box.y});
+        }
+        EXPECT_TRUE(openMessageDialogs(control->getGtkWindow()).empty());
+    }
+
+    // 2. Dropping a mixed batch (22 files: 2 damaged + 18 valid + 2 over the limit of 20)
+    //    inserts the 18 valid ones and shows ONE summary dialog naming both damaged and too-many skips.
+    {
+        clearPageAndDialogs();
+        std::vector<fs::path> batch;
+        batch.push_back(badTextPath);
+        batch.push_back(corruptPngPath);
+        for (int i = 0; i < 20; ++i) {
+            batch.push_back(okPath);
+        }
+        dropFiles(batch);
+
+        PageRef page = control->getCurrentPage();
+        Layer* layer = page->getSelectedLayer();
+        ASSERT_TRUE(waitForMainLoopCondition([&]() { return !openMessageDialogs(control->getGtkWindow()).empty(); }));
+        control->clearSelectionEndText();
+        drainMainContext();
+        EXPECT_EQ(layer->getElementsView().size(), 18u);
+
+        const auto dialogs = openMessageDialogs(control->getGtkWindow());
+        ASSERT_EQ(dialogs.size(), 1u) << "must show exactly ONE summary dialog, not one per file";
+        const char* body = adw_message_dialog_get_body(dialogs[0]);
+        ASSERT_NE(body, nullptr);
+        const std::string bodyStr(body);
+        EXPECT_NE(bodyStr.find("2"), std::string::npos) << bodyStr;
+        EXPECT_NE(bodyStr.find("20"), std::string::npos) << bodyStr;
+    }
+
+    // 3. Dropping a file larger than 64 MiB together with a valid image inserts the valid one and reports too large
+    {
+        clearPageAndDialogs();
+        const fs::path bigPath = dir / "too-big.png";
+        {
+            std::ofstream out(bigPath, std::ios::binary);
+            out.seekp(static_cast<std::streamoff>(65UL * 1024UL * 1024UL) - 1);
+            out.put('\0');
+        }
+        dropFiles({okPath, bigPath, badTextPath});
+
+        PageRef page = control->getCurrentPage();
+        Layer* layer = page->getSelectedLayer();
+        ASSERT_TRUE(
+                waitForMainLoopCondition([&]() { return !openMessageDialogs(control->getGtkWindow()).empty(); }, 5000));
+        control->clearSelectionEndText();
+        drainMainContext();
+        EXPECT_EQ(layer->getElementsView().size(), 1u);
+
+        const auto dialogs = openMessageDialogs(control->getGtkWindow());
+        ASSERT_EQ(dialogs.size(), 1u);
+        const char* body = adw_message_dialog_get_body(dialogs[0]);
+        ASSERT_NE(body, nullptr);
+        const std::string bodyStr(body);
+        EXPECT_NE(bodyStr.find("64"), std::string::npos) << bodyStr;
+        EXPECT_NE(bodyStr.find("image"), std::string::npos) << bodyStr;
+    }
+
+    clearPageAndDialogs();
+    control->getScheduler()->stop();
+    drainMainContext();
+    window.reset();
+    drainMainContext();
+    control.reset();
+    g_object_unref(app);
+    drainMainContext();
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
 }  // namespace
