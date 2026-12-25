@@ -851,6 +851,7 @@ class T:
         shot_dir.mkdir(parents=True, exist_ok=True)
         work_dir.mkdir(parents=True, exist_ok=True)
         self.app: subprocess.Popen[bytes] | None = None
+        self._ended_app: subprocess.Popen[bytes] | None = None  # whose end has been looked at
         self.app_log: IO[bytes] | None = None
         self.doc_path: Path = work_dir / "doc.xopp"
         self.mods_down: list[str] = []
@@ -940,6 +941,7 @@ class T:
         if doc:
             cmd.append(str(doc))
             self.doc_path = Path(doc)
+        self.check_app_exit()  # the instance this one replaces
         self.app_log = open(self.work / "app.log", "wb")
         before = self.sess.fresh_frame()
         self.app = subprocess.Popen(cmd, env=env, cwd=str(self.work), stdout=self.app_log, stderr=subprocess.STDOUT)
@@ -966,14 +968,32 @@ class T:
     def alive(self) -> bool:
         return self.app is not None and self.app.poll() is None
 
-    def kill_app(self) -> None:
+    def check_app_exit(self) -> None:
+        """Fail the scenario if the application was ended by a signal which the scenario did not send itself."""
+        app = self.app
+        if app is None or app is self._ended_app:
+            return
+        code = app.poll()
+        if code is None:
+            return
+        self._ended_app = app
+        if code < 0:
+            self.check(False, "the application did not crash", f"ended by signal {-code}; see app.log")
+
+    def kill_app(self, hard: bool = False) -> None:
+        """Stop the application: SIGTERM, or SIGKILL (no chance to clean up) with hard=True."""
+        self.check_app_exit()
         if self.app and self.app.poll() is None:
-            self.app.terminate()
+            if hard:
+                self.app.kill()
+            else:
+                self.app.terminate()
             try:
                 self.app.wait(timeout=5)
             except Exception:
                 self.app.kill()
-                self.app.wait()
+                self.app.wait(timeout=5)
+            self._ended_app = self.app
 
     def wait_exit(self, timeout: float = 8) -> bool:
         assert self.app is not None
