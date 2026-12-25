@@ -751,12 +751,7 @@ void EditSelectionContents::updateContent(Rectangle<double> bounds, Rectangle<do
 
     this->rotation = rotation;
 
-    double fx = snappedBounds.width / this->lastSnappedBounds.width;
-    double fy = snappedBounds.height / this->lastSnappedBounds.height;
-
     bool rotate = (std::abs(this->rotation - this->lastRotation) > std::numeric_limits<double>::epsilon());
-    bool scale = (snappedBounds.width != this->lastSnappedBounds.width ||
-                  snappedBounds.height != this->lastSnappedBounds.height);
 
     std::vector<UndoActionPtr> primaryActions;
     if (type == CURSOR_SELECTION_MOVE && move) {
@@ -770,45 +765,11 @@ void EditSelectionContents::updateContent(Rectangle<double> bounds, Rectangle<do
         this->rotation = 0;             // reset rotation for next usage
         this->lastRotation = rotation;  // undo one rotation at a time.
     }
-    if (scale) {
-        // The coordinates of the center of the scaling operation. They depend on the scaling operation performed
-        double px = this->lastSnappedBounds.x;
-        double py = this->lastSnappedBounds.y;
-
-        switch (type) {
-            case CURSOR_SELECTION_TOP_LEFT:
-                [[fallthrough]];
-            case CURSOR_SELECTION_BOTTOM_LEFT:
-                [[fallthrough]];
-            case CURSOR_SELECTION_LEFT:
-                px += this->lastSnappedBounds.width;
-                break;
-            default:
-                break;
-        }
-
-        switch (type) {
-            case CURSOR_SELECTION_TOP_LEFT:
-                [[fallthrough]];
-            case CURSOR_SELECTION_TOP_RIGHT:
-                [[fallthrough]];
-            case CURSOR_SELECTION_TOP:
-                py += this->lastSnappedBounds.height;
-                break;
-            default:
-                break;
-        }
-        // now px and py are the center of the scaling in the rotated coordinate system. We need to rotate them
-        double cx = this->lastSnappedBounds.x + this->lastSnappedBounds.width / 2;
-        double cy = this->lastSnappedBounds.y + this->lastSnappedBounds.height / 2;
-        cairo_matrix_t rotMatrix;
-        cairo_matrix_init_identity(&rotMatrix);
-        cairo_matrix_translate(&rotMatrix, cx, cy);
-        cairo_matrix_rotate(&rotMatrix, this->lastRotation);
-        cairo_matrix_translate(&rotMatrix, -cx, -cy);
-        cairo_matrix_transform_point(&rotMatrix, &px, &py);
-
-        primaryActions.push_back(std::make_unique<ScaleUndoAction>(this->sourcePage, &this->selected, px, py, fx, fy,
+    // From the same frames as transformFor(), so that undo takes back what is applied
+    if (const auto resize =
+                scaleBetween(this->lastBounds, this->lastSnappedBounds, bounds, snappedBounds, this->lastRotation)) {
+        primaryActions.push_back(std::make_unique<ScaleUndoAction>(this->sourcePage, &this->selected, resize->x0,
+                                                                   resize->y0, resize->fx, resize->fy,
                                                                    this->lastRotation, restoreLineWidth));
         // Drop any pre-resize bitmap so post-release paints never stretch a stale raster buffer.
         this->rescaleId.cancel();
