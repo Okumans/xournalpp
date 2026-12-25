@@ -1487,6 +1487,13 @@ auto XojPageView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
     return false;
 }
 
+void XojPageView::requestRenderLocked(double zoom, int dpiScale) {
+    this->requestedZoom = zoom;
+    this->requestedDpiScale = dpiScale;
+    this->requestedLook = {this->xournal->getControl()->getToolHandler()->getToolType() == TOOL_PLAY_OBJECT,
+                           this->settings->getCanvasColor(CanvasRole::LinkHighlight)};
+}
+
 void XojPageView::rerenderPage(bool sizeChanged) {
     // The background (PDF document, PDF page, page type...) may have changed: forget what is known about its links
     this->links.pageChanged();
@@ -1495,8 +1502,7 @@ void XojPageView::rerenderPage(bool sizeChanged) {
         std::lock_guard lock(this->repaintRectMutex);
         this->rerenderComplete = true;
         this->sizeChanged = this->sizeChanged || sizeChanged;
-        this->requestedZoom = this->getZoom();
-        this->requestedDpiScale = this->getDpiScaleFactor();
+        requestRenderLocked(this->getZoom(), this->getDpiScaleFactor());
         this->rerenderTargetScheduled = true;
         this->pendingPreloadGeneration.reset();
     }
@@ -1516,8 +1522,7 @@ void XojPageView::rerenderPageForPreload(std::uint64_t generation) {
     {
         std::lock_guard lock(this->repaintRectMutex);
         this->rerenderComplete = true;
-        this->requestedZoom = this->getZoom();
-        this->requestedDpiScale = this->getDpiScaleFactor();
+        requestRenderLocked(this->getZoom(), this->getDpiScaleFactor());
         this->rerenderTargetScheduled = true;
         this->pendingPreloadGeneration = generation;
     }
@@ -1527,12 +1532,13 @@ void XojPageView::rerenderPageForPreload(std::uint64_t generation) {
 void XojPageView::rerenderPageForTarget(double zoom, int dpiScale) {
     {
         std::lock_guard lock(this->repaintRectMutex);
-        if (this->rerenderTargetScheduled && this->requestedZoom == zoom && this->requestedDpiScale == dpiScale) {
+        const bool alreadyScheduled =
+                this->rerenderTargetScheduled && this->requestedZoom == zoom && this->requestedDpiScale == dpiScale;
+        requestRenderLocked(zoom, dpiScale);
+        if (alreadyScheduled) {
             return;
         }
         this->rerenderComplete = true;
-        this->requestedZoom = zoom;
-        this->requestedDpiScale = dpiScale;
         this->rerenderTargetScheduled = true;
         this->pendingPreloadGeneration.reset();
     }
@@ -1644,8 +1650,7 @@ void XojPageView::rerenderRect(double x, double y, double width, double height) 
     bool promotePreload = false;
     {
         std::lock_guard lock(this->repaintRectMutex);
-        this->requestedZoom = this->getZoom();
-        this->requestedDpiScale = this->getDpiScaleFactor();
+        requestRenderLocked(this->getZoom(), this->getDpiScaleFactor());
         if (this->rerenderComplete) {
             if (this->pendingPreloadGeneration.has_value()) {
                 this->pendingPreloadGeneration.reset();
