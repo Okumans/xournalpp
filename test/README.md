@@ -44,6 +44,11 @@ comment at the top of the script lists the environment variables it reads. Limit
 (`test/common/SpeedLimit.h`) are not applied. Delete
 `build-asan` when done: it is large.
 
+## Waiting and temporary files
+
+`test/common` has `waitFor()` for the main loop (use it instead of running the loop for a fixed time) and `TempDir`
+(write nothing into the current folder or the sources).
+
 ## How to migrate existing CPPUnit Test code
 
 It's mostly:
