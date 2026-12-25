@@ -36,7 +36,7 @@ public:
     };
     /**
      * @param width, height The size of the page
-     * @param file Where the image ends up
+     * @param file Where the image is written
      */
     virtual PageSurface createSurface(double width, double height, const fs::path& file,
                                       const RasterImageQualityParameter& quality) const = 0;

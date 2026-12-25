@@ -234,8 +234,10 @@ TEST(ExportScripting, BackgroundAndLayerOptionsOfImages) {
 TEST(ExportScripting, ImageErrors) {
     TempDir tmp;
     Doc d(2);
-    EXPECT_EQ(messageOf([&] { image(&d.doc, tmp / "no/such/dir.png"); }), "Error save image #2");
-    EXPECT_EQ(messageOf([&] { image(&d.doc, tmp / "no/such/dir.svg"); }), "Error save image #1");
+    for (const char* name: {"no/such/dir.png", "no/such/dir.svg"}) {
+        const std::string message = messageOf([&] { image(&d.doc, tmp / name); });
+        EXPECT_EQ(message.rfind("The folder ", 0), 0U) << message;
+    }
     EXPECT_EQ(messageOf([&] { image(&d.doc, tmp / "out.png", "3"); }),
               "ElementRange::parse(): given element index is larger than maximum count.");
     EXPECT_EQ(messageOf([&] { image(&d.doc, tmp / "out.png", nullptr, "x"); }),

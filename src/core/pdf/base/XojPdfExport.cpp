@@ -1,5 +1,7 @@
 #include "XojPdfExport.h"
 
+#include "control/exportformat/ReplacementFile.h"  // for ReplacementFile
+
 XojPdfExport::XojPdfExport() = default;
 
 XojPdfExport::~XojPdfExport() = default;
@@ -9,4 +11,25 @@ XojPdfExport::~XojPdfExport() = default;
  */
 void XojPdfExport::setExportBackground(ExportBackgroundType exportBackground) {
     // Does nothing in the base class
+}
+
+bool XojPdfExport::createPdf(fs::path const& file, bool progressiveMode) {
+    return replacing(file, [&](fs::path const& at) { return writePdf(at, progressiveMode); });
+}
+
+bool XojPdfExport::createPdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) {
+    return replacing(file, [&](fs::path const& at) { return writePdf(at, range, progressiveMode); });
+}
+
+bool XojPdfExport::replacing(fs::path const& target, const std::function<bool(fs::path const&)>& write) {
+    xoj::exporting::ReplacementFile file(target);
+    if (!file.error().empty()) {
+        lastError = file.error();
+        return false;
+    }
+    if (!write(file.path())) {
+        return false;
+    }
+    lastError = file.commit();
+    return lastError.empty();
 }

@@ -85,14 +85,14 @@ private:
      * @brief Create Cairo surface for a given page
      * @param width the width of the page being exported
      * @param height the height of the page being exported
-     * @param id the id of the page being exported
+     * @param output where the image is written
      */
-    void createSurface(double width, double height, size_t id);
+    void createSurface(double width, double height, const fs::path& output);
 
     /**
      * Free / store the surface
      */
-    bool freeSurface(size_t id);
+    bool freeSurface(const fs::path& output);
 
     /**
      * @brief Get a filename with a (page) number appended
@@ -106,10 +106,11 @@ private:
     /**
      * @brief Export a single PNG/SVG page
      * @param pageId The index of the page being exported
-     * @param id The number of the page being exported
+     * @param output Where the image is written
      * @param view A DocumentView for drawing the page
      */
-    void exportImagePage(size_t pageId, size_t id, DocumentView& view);
+    enum class PageResult { WRITTEN, MISSING, NOT_WRITTEN };
+    PageResult exportImagePage(size_t pageId, const fs::path& output, DocumentView& view);
 
     static constexpr size_t SINGLE_PAGE = size_t(-1);
 
