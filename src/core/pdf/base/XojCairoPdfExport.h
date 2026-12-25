@@ -37,7 +37,6 @@ public:
     ~XojCairoPdfExport() override;
 
 public:
-
     /**
      * Export without background
      */
