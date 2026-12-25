@@ -39,6 +39,7 @@
 #include "model/Document.h"
 #include "model/Layer.h"
 #include "model/Link.h"
+#include "model/LinkTarget.h"
 #include "model/Stroke.h"
 #include "model/TexImage.h"
 #include "model/Text.h"
@@ -382,7 +383,7 @@ TEST_F(UndoExactGtkTest, editingALinkKeepsItsDepth) {
     addStroke(400);
     auto link = std::make_unique<Link>();
     link->setText("a link");
-    link->setUrl("https://example.org");
+    link->setLink(std::make_shared<UrlTarget>("https://example.org"));
     link->setFont(XojFont("Sans", 24));
     add(std::move(link), 100, 100);
     addStroke(420);

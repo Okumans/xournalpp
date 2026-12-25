@@ -45,6 +45,22 @@ TEST_F(SettingsNarrowGtkTest, everyPageFitsTheNarrowestWindow) {
     gtk_window_present(window);
     pump();
 
+    auto end = [&] {
+        gtk_window_destroy(window);
+        delete dialog;  // Before its parent: the window is only gone with the builder of the dialog
+        gtk_window_destroy(parent);
+        pump();
+        tearDown();
+    };
+    for (int i = 0; i < 100 && gtk_widget_get_width(GTK_WIDGET(window)) == 0; ++i) {
+        pump();
+        g_usleep(2000);
+    }
+    if (const int width = gtk_widget_get_width(GTK_WIDGET(window)); width > 360) {
+        end();
+        GTEST_SKIP() << "The compositor made the window " << width << " px wide";
+    }
+
     std::vector<AdwPreferencesPage*> pages;
     collectPages(GTK_WIDGET(window), pages);
     ASSERT_GT(pages.size(), 10U);
@@ -64,10 +80,6 @@ TEST_F(SettingsNarrowGtkTest, everyPageFitsTheNarrowestWindow) {
         EXPECT_LE(gtk_widget_get_width(GTK_WIDGET(page)), 360) << adw_preferences_page_get_title(page);
     }
 
-    gtk_window_destroy(window);
-    gtk_window_destroy(parent);
-    pump();
-    delete dialog;
-    tearDown();
+    end();
 }
 }  // namespace

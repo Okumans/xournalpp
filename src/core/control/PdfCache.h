@@ -98,7 +98,8 @@ private:
                                                      xoj::view::Mask&& buffer);
 
 private:
-    XojPdfDocument pdfDocument;
+    /// Replaced as a whole by setDocument(), never changed: a running render keeps the one it started with
+    std::shared_ptr<const XojPdfDocument> pdfDocument;
 
     mutable std::mutex cacheMutex;
 

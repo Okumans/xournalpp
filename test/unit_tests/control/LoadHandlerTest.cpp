@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -354,7 +355,7 @@ static void checkSaveAndReload(const std::unique_ptr<Document>& doc) {
                     auto& l1 = dynamic_cast<const Link&>(e1);
                     auto& l2 = dynamic_cast<const Link&>(e2);
                     EXPECT_EQ(l1.getText(), l2.getText());
-                    EXPECT_EQ(l1.getUrl(), l2.getUrl());
+                    EXPECT_TRUE(sameTarget(l1.getLink(), l2.getLink()));
                     EXPECT_EQ(l1.getAlignment(), l2.getAlignment());
                     EXPECT_EQ(l1.getFont(), l2.getFont());
                 });
@@ -715,6 +716,7 @@ TEST(ControlLoadHandler, testTextInlineStylesRoundTrip) {
     original->setAttribute(0, 1, Text::SUPERSCRIPT, true);
     original->setAttribute(1, 3, Text::STRIKETHROUGH, true);
     original->setAttribute(1, 3, Text::SUBSCRIPT, true);
+    original->setHighlightRange(1, 3, Color{0x80ffe066U});
 
     SaveHandler saver;
     const auto outputPath = Util::getTmpDirSubfolder() / "rich-text-round-trip.xopp";
@@ -740,6 +742,8 @@ TEST(ControlLoadHandler, testTextInlineStylesRoundTrip) {
     EXPECT_TRUE(Text::isItalic(restored->getStyleRuns()[1].font));
     EXPECT_FALSE(restored->getStyleRuns()[1].color.has_value());
 
+    EXPECT_FALSE(restored->getHighlightAtByteOffset(0));
+    EXPECT_EQ(restored->getHighlightAtByteOffset(1), Color{0x80ffe066U});
     EXPECT_EQ(restored->getAttributesAtByteOffset(0), Text::UNDERLINE | Text::SUPERSCRIPT);
     EXPECT_EQ(restored->getAttributesAtByteOffset(1), Text::STRIKETHROUGH | Text::SUBSCRIPT);
     EXPECT_EQ(restored->getAttributesAtByteOffset(3), Text::STRIKETHROUGH | Text::SUBSCRIPT);
@@ -1201,7 +1205,7 @@ TEST(ControlLoadHandler, testUrlLink_v5) {
         auto* link = dynamic_cast<const Link*>(elements[i]);
         ASSERT_NE(link, nullptr);
         EXPECT_STREQ(link->getText().c_str(), char_cast(text));
-        EXPECT_STREQ(link->getUrl().c_str(), char_cast(url));
+        EXPECT_STREQ(toLinkAddress(link->getLink(), *doc).c_str(), char_cast(url));
         EXPECT_EQ(link->getAlignment(), align);
         EXPECT_EQ(link->getFont().getName(), std::string_view(font));
         EXPECT_DOUBLE_EQ(link->getFont().getSize(), fontSize);
@@ -1222,4 +1226,22 @@ TEST(ControlLoadHandler, testUrlLink_v5) {
                     {0.73051218, 0.32708413, -0.25284672, 0.94499522, {347.95598, 144.02478}});
 
     checkSaveAndReload(doc);
+}
+
+TEST(ControlLoadHandler, textWithoutFontAttributeStaysSans) {
+    const fs::path file = fs::temp_directory_path() / "xournalpp-test-units_LoadHandler_noFontAttribute.xopp";
+    std::ofstream(file) << "<?xml version=\"1.0\" standalone=\"no\"?>\n"
+                           "<xournal creator=\"test\" fileversion=\"4\"><page width=\"200\" height=\"200\">"
+                           "<background type=\"solid\" color=\"#ffffffff\" style=\"plain\"/><layer>"
+                           "<text size=\"12\" x=\"10\" y=\"10\" color=\"#000000ff\">old</text>"
+                           "</layer></page></xournal>\n";
+    auto doc = LoadHandler().loadDocument(file);
+    fs::remove(file);
+    ASSERT_TRUE(doc);
+    ConstPageRef page = doc->getPage(0);
+    const auto elements = page->getLayersView()[0]->getElementsView();
+    ASSERT_EQ(elements.size(), 1U);
+    const auto* text = dynamic_cast<const Text*>(elements[0]);
+    ASSERT_NE(text, nullptr);
+    EXPECT_EQ(text->getFont().getName(), "Sans");
 }

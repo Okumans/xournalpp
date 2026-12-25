@@ -103,3 +103,12 @@ TEST(PrintPages, testSelectionGoesThroughThePrintSettings) {
         EXPECT_EQ(collect(range), expected);
     }
 }
+
+TEST(PrintPages, testOrientationIsLandscapeOnlyIfAllPagesAre) {
+    const std::vector<bool> landscape{true, false, true, true, false};
+    EXPECT_EQ(orientationOf({0, 2, 3}, landscape), GTK_PAGE_ORIENTATION_LANDSCAPE);
+    EXPECT_EQ(orientationOf({3}, landscape), GTK_PAGE_ORIENTATION_LANDSCAPE);
+    EXPECT_EQ(orientationOf({1, 4}, landscape), GTK_PAGE_ORIENTATION_PORTRAIT);
+    EXPECT_EQ(orientationOf({0, 1, 2, 3}, landscape), GTK_PAGE_ORIENTATION_PORTRAIT) << "Mixed";
+    EXPECT_EQ(orientationOf({}, landscape), GTK_PAGE_ORIENTATION_PORTRAIT);
+}

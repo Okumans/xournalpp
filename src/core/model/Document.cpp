@@ -1,10 +1,13 @@
 #include "Document.h"
 
-#include <codecvt>  // for codecvt_utf8_utf16
+#include <algorithm>  // for find_if
+#include <chrono>     // for seconds
+#include <codecvt>    // for codecvt_utf8_utf16
 #include <cstddef>
 #include <ctime>  // for size_t, localtime, strf...
 #include <fstream>
 #include <iomanip>
+#include <iterator>  // for distance
 #include <locale>
 #include <memory>
 #include <sstream>
@@ -31,6 +34,8 @@
 #include "util/safe_casts.h"                  // for as_signed
 #include "util/utf8_view.h"                   // for utf8
 
+#include "ElementHolder.h"
+#include "Layer.h"
 #include "LinkDestination.h"  // for XojLinkDest, DOCUMENT_L...
 #include "XojPage.h"          // for XojPage
 #include "filesystem.h"       // for path
@@ -85,7 +90,6 @@ void Document::clearDocument(bool destroy) {
 
     this->preview.reset();
     this->pages.clear();
-    this->pageIndex.reset();
     freeTreeContentModel();
 
     static std::atomic<uint64_t> lastContentId{0};
@@ -226,14 +230,28 @@ auto Document::getEvMetadataFilename() const -> fs::path {
 auto Document::isAttachPdf() const -> bool { return this->attachPdf; }
 
 auto Document::findPdfPage(size_t pdfPage) const -> size_t {
-    // Create a page index if not already indexed.
-    xoj_assert(this->pageIndex);
-    auto pos = this->pageIndex->find(pdfPage);
-    if (pos == this->pageIndex->end()) {
-        return npos;
-    } else {
-        return pos->second;
+    for (size_t i = 0; i < this->pages.size(); ++i) {
+        const auto& p = this->pages[i];
+        if (p->getBackgroundType().isPdfPage() && p->getPdfPageNr() == pdfPage) {
+            return i;
+        }
     }
+    return npos;
+}
+
+auto Document::numberOf(PageId page) const -> std::optional<size_t> {
+    const auto it = std::find_if(this->pages.begin(), this->pages.end(),
+                                 [page](const PageRef& p) { return p && p->getId() == page; });
+    return it == this->pages.end() ? std::nullopt : std::optional<size_t>(std::distance(this->pages.begin(), it));
+}
+
+auto Document::pageAt(size_t number) const -> std::optional<PageId> {
+    return number < this->pages.size() ? std::optional<PageId>(this->pages[number]->getId()) : std::nullopt;
+}
+
+auto Document::numberOfPdfPage(size_t pdfPage) const -> std::optional<size_t> {
+    const size_t page = findPdfPage(pdfPage);
+    return page == npos ? std::nullopt : std::optional<size_t>(page);
 }
 
 void Document::buildTreeContentsModel(std::vector<TocEntry>& entries, XojPdfBookmarkIterator* iter) {
@@ -261,18 +279,6 @@ void Document::buildTreeContentsModel(std::vector<TocEntry>& entries, XojPdfBook
     } while (iter->next());
 }
 
-void Document::indexPdfPages() {
-    auto index = std::make_unique<PageIndex>();
-    for (size_t i = 0; i < this->pages.size(); ++i) {
-        const auto& p = this->pages[i];
-        if (p->getBackgroundType().isPdfPage()) {
-            index->emplace(p->getPdfPageNr(), i);
-        }
-    }
-    this->pageIndex.swap(index);
-}
-
-
 void Document::buildContentsModel() {
     freeTreeContentModel();
 
@@ -288,25 +294,31 @@ void Document::buildContentsModel() {
 
 auto Document::getContents() const -> const std::vector<TocEntry>& { return this->contents; }
 
-void Document::fillPageLabels(std::vector<TocEntry>& entries) {
+void Document::fillPageLabels(std::vector<TocEntry>& entries, const PageIndex& index) {
     for (auto& entry: entries) {
-        const auto page = findPdfPage(entry.dest.getPdfPage());
-        if (page != npos) {
-            entry.pageNumber = std::to_string(page + 1);
+        const auto page = index.find(entry.dest.getPdfPage());
+        if (page != index.end()) {
+            entry.pageNumber = std::to_string(page->second + 1);
         } else {
             entry.pageNumber.clear();
         }
-        if (!entry.children.empty()) {
-            fillPageLabels(entry.children);
-        }
+        fillPageLabels(entry.children, index);
     }
 }
 
 void Document::updateIndexPageNumbers() {
-    indexPdfPages();
-    if (!this->contents.empty()) {
-        fillPageLabels(this->contents);
+    if (this->contents.empty()) {
+        return;
     }
+    // One pass over the pages instead of a findPdfPage() for each entry
+    PageIndex index;
+    for (size_t i = 0; i < this->pages.size(); ++i) {
+        const auto& p = this->pages[i];
+        if (p->getBackgroundType().isPdfPage()) {
+            index.emplace(p->getPdfPageNr(), i);  // The first page which shows it
+        }
+    }
+    fillPageLabels(this->contents, index);
 }
 
 void Document::setPdfAttributes(const fs::path& filename, bool attachToDocument) {
@@ -396,7 +408,6 @@ auto Document::readPdf(const fs::path& filename, bool initPages, bool attachToDo
         }
     }
 
-    indexPdfPages();
     buildContentsModel();
     updateIndexPageNumbers();
 
@@ -430,7 +441,6 @@ auto Document::replacePdfBytes(std::shared_ptr<const std::string> bytes, const f
     this->attachPdf = attachToDocument;
     lastError = "";
 
-    indexPdfPages();
     buildContentsModel();
     updateIndexPageNumbers();
     return true;
@@ -491,16 +501,12 @@ void Document::deletePage(size_t pNr) {
     auto it = this->pages.begin() + as_signed(pNr);
     this->pages.erase(it);
 
-    // Reset the page index
-    this->pageIndex.reset();
     updateIndexPageNumbers();
 }
 
 void Document::insertPage(const PageRef& p, size_t position) {
     this->pages.insert(this->pages.begin() + as_signed(position), p);
 
-    // Reset the page index
-    this->pageIndex.reset();
     updateIndexPageNumbers();
 }
 
@@ -520,15 +526,12 @@ void Document::movePage(size_t oldPos, size_t newPos) {
     }
     this->pages[newPos] = std::move(page);
 
-    this->pageIndex.reset();
     updateIndexPageNumbers();
 }
 
 void Document::addPage(const PageRef& p) {
     this->pages.push_back(p);
 
-    // Reset the page index
-    this->pageIndex.reset();
     updateIndexPageNumbers();
 }
 
@@ -590,7 +593,6 @@ auto Document::operator=(const Document& doc) -> Document& {
         this->attachPdf = doc.attachPdf;
         this->pathStorageMode = doc.pathStorageMode;
 
-        indexPdfPages();
         buildContentsModel();
         updateIndexPageNumbers();
     }
@@ -610,3 +612,32 @@ auto Document::operator=(const Document& doc) -> Document& {
 void Document::setCreateBackupOnSave(bool backup) { this->createBackupOnSave = backup; }
 
 auto Document::shouldCreateBackupOnSave() const -> bool { return this->createBackupOnSave; }
+
+void Document::addElementHolder(const ElementHolder* holder) {
+    std::lock_guard lock(this->elementHoldersMutex);
+    this->elementHolders.push_back(holder);
+}
+
+void Document::removeElementHolder(const ElementHolder* holder) {
+    std::lock_guard lock(this->elementHoldersMutex);
+    std::erase(this->elementHolders, holder);
+}
+
+auto Document::getElementsToSave(const Layer* layer, std::vector<ElementPtr>& copies) const
+        -> std::vector<const Element*> {
+    std::vector<const Element*> elements;
+    for (const Element* e: layer->getElementsView()) {
+        elements.push_back(e);
+    }
+    // The emergency save of a crash comes here too and may not hang: after a second the list is read as it is
+    std::unique_lock lock(this->elementHoldersMutex, std::chrono::seconds(1));
+    for (const ElementHolder* holder: this->elementHolders) {
+        // Lowest first, as Layer::insertElements() takes them
+        for (auto&& [e, pos]: holder->copyHeldElements(layer)) {
+            const bool onTop = pos < 0 || static_cast<size_t>(pos) >= elements.size();
+            elements.insert(onTop ? elements.end() : elements.begin() + pos, e.get());
+            copies.push_back(std::move(e));
+        }
+    }
+    return elements;
+}

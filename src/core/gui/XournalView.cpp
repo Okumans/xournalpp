@@ -15,6 +15,7 @@
 #include <gtk/gtk.h>
 
 #include "control/Control.h"   // for Control
+#include "control/LinkFollower.h"  // for LinkFollower
 #include "control/PdfCache.h"  // for PdfCache
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"             // for ToolHandler
@@ -168,6 +169,9 @@ void XournalView::updateScrollSpace() {
 }
 
 XournalView::~XournalView() {
+    // While the page views are alive: what a gesture or the selection has taken out of the document goes back
+    endGesturesHoldingElements();
+    releaseSelection();
     if (this->mediaAnimationController) {
         this->mediaAnimationController->shutdown();
     }
@@ -182,6 +186,7 @@ XournalView::~XournalView() {
     g_signal_handlers_disconnect_by_data(this->widget.get(), this);
     // Destroy page views (joining any in-flight RenderJob via Scheduler::removePage) before freeing the controller.
     this->viewPages.clear();
+    this->linkEditor.reset();
     this->mediaAnimationController.reset();
     this->preloadTimeout.cancel();
     this->preloadDeadlineUs = 0;
@@ -244,8 +249,9 @@ auto XournalView::preloadSurroundingPages(std::uint64_t generation) -> void {
     const auto& [pagesLower, pagesUpper] = preloadPageBounds(this->currentPage, this->viewPages.size());
     xoj_assert(pagesLower <= pagesUpper);
 
-    auto queuePage = [this, generation](size_t page) {
-        if (!this->viewPages[page]->hasBuffer()) {
+    const auto fates = this->enforceBufferBudget();
+    auto queuePage = [this, generation, &fates](size_t page) {
+        if (fates[page] != xoj::gui::PageBufferFate::DROP && !this->viewPages[page]->hasBuffer()) {
             this->viewPages[page]->rerenderPageForPreload(generation);
         }
     };
@@ -290,8 +296,53 @@ auto XournalView::scrollChanged() -> void {
     const auto generation = this->preloadGeneration.fetch_add(1, std::memory_order_release) + 1;
     this->control->getScheduler()->cancelStalePreloadPages(generation);
     this->syncMediaAnimations();
+    // Every page scrolled past got a buffer: do not let them add up until the timers run
+    this->enforceBufferBudget();
     this->preloadVisiblePages(generation);
     this->schedulePreloadPages();
+}
+
+auto XournalView::enforceBufferBudget() -> std::vector<xoj::gui::PageBufferFate> {
+    std::vector<xoj::gui::PageBufferFate> fates(this->viewPages.size(), xoj::gui::PageBufferFate::KEEP);
+    if (this->currentPage == npos || this->currentPage >= this->viewPages.size()) {
+        return fates;
+    }
+    const auto [pagesLower, pagesUpper] = this->preloadPageBounds(this->currentPage, this->viewPages.size());
+
+    // Only the pages which have a buffer or may get one
+    std::vector<size_t> indices;
+    std::vector<xoj::gui::PageBufferCost> costs;
+    for (size_t i = 0; i < this->viewPages.size(); i++) {
+        const auto& page = this->viewPages[i];
+        const bool isPreload = pagesLower <= i && i < pagesUpper;
+        const bool exempt = i == this->currentPage || page->isVisible();
+        const bool loaded = page->hasBuffer();
+        if (!isPreload && !exempt && !loaded) {
+            continue;
+        }
+        const bool ahead = (i > this->currentPage) == (this->preloadDirection > 0);
+        const size_t offset = i > this->currentPage ? i - this->currentPage : this->currentPage - i;
+        // Alternating, the direction of the scrolling first; pages out of the preload range after all those in it
+        size_t distance = 2 * offset - (ahead && offset > 0 ? 1 : 0);
+        if (!isPreload) {
+            distance += 2 * this->viewPages.size();
+        }
+        const auto memory = page->getBufferMemory();
+        indices.push_back(i);
+        costs.push_back({memory.buffer, memory.textures, distance, exempt});
+    }
+
+    const auto planned = xoj::gui::planPageBuffers(costs, this->pageBufferBudget);
+    for (size_t n = 0; n < indices.size(); n++) {
+        fates[indices[n]] = planned[n];
+        auto& page = this->viewPages[indices[n]];
+        if (planned[n] == xoj::gui::PageBufferFate::DROP && page->hasBuffer()) {
+            page->tryDeleteViewBuffer();
+        } else if (planned[n] == xoj::gui::PageBufferFate::KEEP_WITHOUT_TEXTURES && costs[n].textureBytes > 0) {
+            page->clearTextureCache();
+        }
+    }
+    return fates;
 }
 
 auto XournalView::cleanupBufferCache() -> void {
@@ -301,6 +352,8 @@ auto XournalView::cleanupBufferCache() -> void {
 
     const auto& [pagesLower, pagesUpper] = this->preloadPageBounds(this->currentPage, this->viewPages.size());
     xoj_assert(pagesLower <= pagesUpper);
+
+    this->enforceBufferBudget();
 
     std::unordered_set<size_t> retainedPdfPages;
 
@@ -725,8 +778,35 @@ void XournalView::onSettingsChanged() {
     this->syncMediaAnimations();
 }
 
+void XournalView::editLink(const XojPageView& view, const Rectangle<double>& area, xoj::LinkEditor::Request request) {
+    if (!this->linkEditor) {
+        this->linkEditor = std::make_unique<xoj::LinkEditor>(this->widget.get(), this->control->getDocument(),
+                                                             [this]() { requestFocus(); });
+    }
+    {
+        std::shared_lock lock(*this->control->getDocument());
+        const size_t pageNo = this->control->getDocument()->indexOf(view.getPage());
+        request.currentPage = pageNo == npos ? 0 : pageNo;
+    }
+    request.open = [control = this->control](const LinkTarget& target) {
+        LinkFollower follower(control);
+        target.follow(follower);
+    };
+    const auto pointingTo = view.toWidgetCoordinates(area);
+    // Next to the visible part: the rest may be far outside of the window
+    const double width = gtk_widget_get_width(this->widget.get());
+    const double height = gtk_widget_get_height(this->widget.get());
+    const double left = std::clamp(pointingTo.x, 0.0, width);
+    const double top = std::clamp(pointingTo.y, 0.0, height);
+    const GdkRectangle visible{round_cast<int>(left), round_cast<int>(top),
+                               round_cast<int>(std::clamp(pointingTo.x + pointingTo.width, 0.0, width) - left),
+                               round_cast<int>(std::clamp(pointingTo.y + pointingTo.height, 0.0, height) - top)};
+    this->linkEditor->edit(visible, std::move(request));
+}
+
 void XournalView::repaintCanvasOverlays() {
     for (auto& page: this->viewPages) {
+        page->refreshLinkMarks();
         page->repaintPage();
     }
     repaintSelection(true);
@@ -1054,10 +1134,10 @@ void XournalView::pageDeleted(size_t page) {
     if (page < viewPages.size()) {
         retirePageView(*viewPages[page]);
 
-        // Hold off the scheduler render/bg lanes while viewPages shifts and Layout::recalculate() rebuilds pc.mapper
+        // Hold off the render lane while viewPages shifts and Layout::recalculate() rebuilds pc.mapper
         // so background RenderJobs never read a partially shifted or null slot in viewPages.
         XournalScheduler* scheduler = this->control->getScheduler();
-        scheduler->lock();
+        scheduler->lockRenderLane();
 
         viewPages.erase(begin(viewPages) + static_cast<long>(page));
         if (this->lastSelectedPage == page) {
@@ -1067,7 +1147,7 @@ void XournalView::pageDeleted(size_t page) {
         }
         layoutPages();
 
-        scheduler->unlock();
+        scheduler->unlockRenderLane();
     } else {
         layoutPages();
     }
@@ -1086,7 +1166,7 @@ void XournalView::pageMoved(size_t oldPos, size_t newPos) {
     }
 
     XournalScheduler* scheduler = this->control->getScheduler();
-    scheduler->lock();
+    scheduler->lockRenderLane();
 
     auto moved = std::move(viewPages[oldPos]);
     if (oldPos < newPos) {
@@ -1104,7 +1184,7 @@ void XournalView::pageMoved(size_t oldPos, size_t newPos) {
     }
     layoutPages();
 
-    scheduler->unlock();
+    scheduler->unlockRenderLane();
     this->syncMediaAnimations();
 }
 
@@ -1130,7 +1210,7 @@ void XournalView::pageInserted(size_t page) {
     doc->unlock_shared();
 
     XournalScheduler* scheduler = this->control->getScheduler();
-    scheduler->lock();
+    scheduler->lockRenderLane();
     viewPages.insert(begin(viewPages) + as_signed(page), std::move(pageView));
     if (this->lastSelectedPage != npos && this->lastSelectedPage >= page) {
         ++this->lastSelectedPage;
@@ -1141,7 +1221,7 @@ void XournalView::pageInserted(size_t page) {
     Layout* layout = this->getLayout();
     layout->updateVisibility();
     this->syncMediaAnimations();
-    scheduler->unlock();
+    scheduler->unlockRenderLane();
 }
 
 auto XournalView::getZoom() const -> double { return control->getZoomControl()->getZoom(); }
@@ -1158,6 +1238,15 @@ void XournalView::clearSelection() {
             toolbox->hide();
         }
     }
+    releaseSelection();
+
+    getCursor()->setMouseSelectionType(CURSOR_SELECTION_NONE);
+    control->getToolHandler()->setSelectionEditTools(false, false, false, false);
+    notifyShapeStyleChanged(control);
+    this->syncMediaAnimations();
+}
+
+void XournalView::releaseSelection() {
     EditSelection* sel = GTK_XOURNAL(widget.get())->selection;
     if (sel) {
         const Range oldBounds = sel->getPaintBoundsInView();
@@ -1167,12 +1256,7 @@ void XournalView::clearSelection() {
     GTK_XOURNAL(widget.get())->selection = nullptr;
     delete sel;
 
-    control->setClipboardHandlerSelection(getSelection());
-
-    getCursor()->setMouseSelectionType(CURSOR_SELECTION_NONE);
-    control->getToolHandler()->setSelectionEditTools(false, false, false, false);
-    notifyShapeStyleChanged(control);
-    this->syncMediaAnimations();
+    control->setClipboardHandlerSelection(nullptr);
 }
 
 void XournalView::deleteSelection(EditSelection* sel) {
@@ -1340,7 +1424,7 @@ void XournalView::documentChanged(DocumentChangeType type) {
     }
 
     XournalScheduler* scheduler = this->control->getScheduler();
-    scheduler->lock();
+    scheduler->lockRenderLane();
     scheduler->removeAllJobs();
 
     if (this->mediaAnimationController) {
@@ -1367,7 +1451,7 @@ void XournalView::documentChanged(DocumentChangeType type) {
     scrollTo(0);
     this->syncMediaAnimations();
 
-    scheduler->unlock();
+    scheduler->unlockRenderLane();
 }
 
 auto XournalView::cut() -> bool {

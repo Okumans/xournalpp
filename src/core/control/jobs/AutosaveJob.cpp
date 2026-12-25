@@ -4,7 +4,6 @@
 
 #include "control/Control.h"              // for Control
 #include "control/jobs/Job.h"             // for JOB_TYPE_AUTOSAVE, JobType
-#include "control/xojfile/SaveHandler.h"  // for SaveHandler
 #include "model/Document.h"               // for Document
 #include "undo/UndoRedoHandler.h"         // for UndoRedoHandler
 #include "util/PathUtil.h"                // for clearExtensions, getAutosav...
@@ -13,7 +12,24 @@
 
 #include "filesystem.h"  // for path
 
-AutosaveJob::AutosaveJob(Control* control): control(control) {}
+AutosaveJob::AutosaveJob(Control* control): control(control) {
+    Document* doc = control->getDocument();
+
+    doc->lock_shared();
+    this->filepath = doc->getFilepath();
+
+    if (this->filepath.empty()) {
+        this->filepath = Util::getAutosaveFilepath();
+    } else {
+        this->filepath.replace_filename(fs::path(".") += this->filepath.filename());
+    }
+    Util::clearExtensions(this->filepath);
+    this->filepath += ".autosave.xopp";
+
+    this->handler.prepareSave(doc, this->filepath);
+    this->writtenState = control->getUndoRedoHandler()->captureState();
+    doc->unlock_shared();
+}
 
 AutosaveJob::~AutosaveJob() = default;
 
@@ -32,24 +48,7 @@ void AutosaveJob::afterRun() {
 }
 
 void AutosaveJob::run() {
-    SaveHandler handler;
-
     Document* doc = control->getDocument();
-
-    doc->lock_shared();
-    auto filepath = doc->getFilepath();
-
-    if (filepath.empty()) {
-        filepath = Util::getAutosaveFilepath();
-    } else {
-        filepath.replace_filename(fs::path(".") += filepath.filename());
-    }
-    Util::clearExtensions(filepath);
-    filepath += ".autosave.xopp";
-
-    handler.prepareSave(doc, filepath);
-    this->writtenState = control->getUndoRedoHandler()->captureState();
-    doc->unlock_shared();
 
     g_message("%s", FS(_F("Autosaving to {1}") % filepath.string()).c_str());
 

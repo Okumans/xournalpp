@@ -14,6 +14,7 @@
 #include <cstddef>      // for size_t
 #include <functional>   // for function
 #include <memory>       // for unique_ptr
+#include <mutex>        // for mutex
 #include <optional>     // for optional
 #include <string>       // for string, allocator
 #include <string_view>  // for string_view
@@ -293,6 +294,9 @@ public:
     std::string insertPdfPages(const fs::path& file, const std::vector<size_t>& pdfPages, size_t position);
     void insertPage(const PageRef& page, size_t position, bool shouldScrollToPage = true);
     void deletePage();
+    /// Deletes these pages (0-based), whatever is selected, as one undo step, and stays on the current page if that is
+    /// not one of them. Deletes nothing and returns false if a page does not exist or none would be left.
+    bool deletePages(std::vector<size_t> pages);
     /// Removes the set square or compass if it lies on this view, which is about to be destroyed
     void onPageViewRemoved(const XojPageView* view);
     void movePageTowardsBeginning();
@@ -349,6 +353,9 @@ public:
 
     void reorderSelection(EditSelection::OrderChange change);
 
+    /// Opens the editor for the link of the words of the text that is edited, or of the selected elements
+    void editLink();
+
     void setToolSize(ToolSize size);
 
     /**
@@ -377,6 +384,7 @@ public:
     /// The blocking job failed: closing the document, if asked for meanwhile, would hide that. Unless it is forced.
     void cancelWaitingCloses();
 
+    /// May be called from the autosave job's thread
     void setLastAutosaveFile(fs::path newAutosaveFile);
     void deleteLastAutosaveFile();
     void setClipboardHandlerSelection(EditSelection* selection);
@@ -475,8 +483,15 @@ protected:
     void saveImpl(bool saveAs, std::function<void(bool)> callback);
 
 private:
+    /// Removes these pages, given in ascending order, and records that as one undo step
+    void removePages(const std::vector<size_t>& pages);
+    /// Updates the view after removePages() and shows the page
+    void showPageAfterDelete(size_t page);
+
     /// Ends what the present tool has going on before another one is selected
     void prepareToolChange(bool toSelectTool);
+
+    void editLinkOfWords(const TextEditor& editor);
 
     void pasteImage(std::unique_ptr<Image> image);
 
@@ -628,6 +643,9 @@ private:
      */
     guint autosaveTimeout = 0;
     fs::path lastAutosaveFilename;
+    std::mutex autosaveFileMutex;  ///< Protects lastAutosaveFilename
+
+    void deleteLastAutosaveFileLocked();
     std::optional<UndoRedoHandler::StateId> reportedAutosaveFailure;
 
     /// The emergency save the current document was restored from, as long as it is not saved: the only copy on disk
@@ -644,7 +662,8 @@ private:
     GtkLabel* lbState = nullptr;
     GtkProgressBar* pgState = nullptr;
     size_t maxState = 0;
-    bool isBlocking;
+    /// Blocking jobs queued or running: the window stays blocked until the last one is done
+    int blockCount = 0;
     /// The arguments of a close() that came while a blocking job was running
     struct WaitingClose {
         std::function<void(bool)> callback;

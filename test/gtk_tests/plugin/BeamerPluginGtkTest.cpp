@@ -25,6 +25,7 @@
 #ifdef ENABLE_PLUGINS
 
 #include "plugin/Plugin.h"
+#include "undo/UndoRedoHandler.h"
 
 using namespace xoj::sidebar_test;
 
@@ -140,6 +141,24 @@ TEST_F(BeamerPluginGtkTest, cleanWorksOnAMixOfPdfAndPlainPages) {
     ASSERT_EQ(pdfPages(), (Pages{0, 0, 1, 2, 0, 0, 3, 4}));
     EXPECT_TRUE(clean());
     EXPECT_EQ(pdfPages(), (Pages{0, 0, 1, 0, 0, 3}));
+}
+
+// The second "2" is deleted first: it is in the selection, which the action "delete-page" would delete as a whole
+TEST_F(BeamerPluginGtkTest, cleanIgnoresThePagesSelectedInTheSidebar) {
+    openPdfWithLabels({"1", "1", "2", "2"});
+    showTab(PAGES_TAB);
+    control->getScrollHandler()->jumpToPage(2);
+    control->firePageSelected(size_t{2});
+    runMainLoop();
+    pressKey(card(3), GDK_KEY_space, GDK_CONTROL_MASK);
+    ASSERT_EQ(sidebar()->getSelectedPages(), (std::vector<size_t>{2, 3}));
+
+    EXPECT_TRUE(clean());
+    EXPECT_EQ(pdfPages(), (Pages{1, 3}));
+
+    control->getUndoRedoHandler()->undo();  // one step for all of them
+    runMainLoop();
+    EXPECT_EQ(pdfPages(), (Pages{1, 2, 3, 4}));
 }
 
 TEST_F(BeamerPluginGtkTest, aPageLabelWhichDoesNotExistIsNilAndAMessage) {

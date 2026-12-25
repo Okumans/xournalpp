@@ -36,18 +36,22 @@ PrintPagesTab::PrintPagesTab(GtkPrintUnixDialog* dialog, GtkPrintSettings* initi
                          self->updatePrintButton();
                      }),
                      this);
-    // The dialog makes the button sensitive once it knows the printer, which may take a while
-    this->printerHandlerId =
-            g_signal_connect_swapped(dialog, "notify::selected-printer", G_CALLBACK(+[](PrintPagesTab* self) {
-                                         self->printBlocked = false;
-                                         self->updatePrintButton();
+    // The dialog makes the button sensitive whenever it hears of the printer, for example of its status
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    this->printButton.reset(gtk_dialog_get_widget_for_response(GTK_DIALOG(dialog), GTK_RESPONSE_OK), xoj::util::ref);
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    this->buttonHandlerId =
+            g_signal_connect_swapped(this->printButton.get(), "notify::sensitive", G_CALLBACK(+[](PrintPagesTab* self) {
+                                         if (self->printBlocked) {
+                                             gtk_widget_set_sensitive(self->printButton.get(), false);
+                                         }
                                      }),
                                      this);
     gtk_print_unix_dialog_add_custom_tab(dialog, pane, gtk_label_new(_("Pages")));
 }
 
 PrintPagesTab::~PrintPagesTab() {
-    g_signal_handler_disconnect(this->dialog, this->printerHandlerId);
+    g_signal_handler_disconnect(this->printButton.get(), this->buttonHandlerId);
     // The pane may stay in the dialog
     g_signal_handlers_disconnect_by_data(this->picker.getWidget(), this);
 }
@@ -131,9 +135,7 @@ void PrintPagesTab::updatePrintButton() {
     this->printBlocked = block;
     GtkPrinter* printer = gtk_print_unix_dialog_get_selected_printer(this->dialog);
     const bool printerReady = printer && gtk_printer_has_details(printer) && gtk_printer_is_accepting_jobs(printer);
-    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
-    gtk_dialog_set_response_sensitive(GTK_DIALOG(this->dialog), GTK_RESPONSE_OK, !block && printerReady);
-    G_GNUC_END_IGNORE_DEPRECATIONS
+    gtk_widget_set_sensitive(this->printButton.get(), !block && printerReady);
 }
 
 #endif  // XOJ_HAS_GTK_UNIX_PRINT

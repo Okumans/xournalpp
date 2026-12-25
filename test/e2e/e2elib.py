@@ -834,7 +834,7 @@ AppSettings = TypedDict("AppSettings", {
     "autosaveEnabled": str, "autosaveTimeout": str, "autoloadMostRecent": str, "autoloadPdfXoj": str, "disableAudio": str,
     "defaultSaveName": str, "showSidebar": str, "sidebarOnRight": str, "sidebarWidth": str, "maximized": str,
     "mainWndWidth": str, "mainWndHeight": str, "selectedToolbar": str, "defaultViewModeAttributes": str, "themeVariant": str,
-    "pluginEnabled": str, "tools.current": str, "latexSettings.globalTemplatePath": str,
+    "pluginEnabled": str, "font": str, "tools.current": str, "latexSettings.globalTemplatePath": str,
     "latexSettings.sourceViewThemeId": str, "latexSettings.useExternalEditor": str,
     "latexSettings.externalEditorCmd": str, "pageTemplate": str,
 }, total=False)
@@ -896,11 +896,16 @@ class T:
             # A fresh config starts with Smart Select. Most scenarios draw right away, so they start with the pen like
             # a returning user would; pass "tools.current": "" for a first start.
             "tools.current": "pen",
+            # The scenarios' text boxes were measured with Sans; pass "font": "" for the program's own default
+            "font": "Sans",
         }
         if extra:
             props.update(cast(Mapping[str, str], extra))
         current = props.pop("tools.current", "")
+        font = props.pop("font", "")
         body = "\n".join(f'  <property name="{k}" value="{v}"/>' for k, v in props.items())
+        if font:
+            body += f'\n  <property name="font" font="{font}" size="12"/>'
         if current:
             body += f'\n  <data name="tools">\n    <attribute name="current" value="{current}" type="string"/>\n  </data>\n'.rstrip("\n")
         return f'<?xml version="1.0" encoding="UTF-8"?>\n<settings>\n{body}\n</settings>\n'

@@ -128,7 +128,7 @@ public:
     /**
      * The range to export
      */
-    const PageRangeVector& exportRange;
+    const PageRangeVector exportRange;
 
     /**
      * @brief A pointer to a range of layers to export (the same for every exported pages)

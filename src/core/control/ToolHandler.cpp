@@ -450,6 +450,10 @@ void ToolHandler::setTextJustify(bool j) { this->getTool(TOOL_TEXT).setTextJusti
 
 auto ToolHandler::getTextJustify() const -> bool { return this->getTool(TOOL_TEXT).getTextJustify(); }
 
+auto ToolHandler::getTextHighlightColor() const -> Color { return getTool(TOOL_TEXT).textHighlightColor; }
+
+void ToolHandler::setTextHighlightColor(Color color) { getTool(TOOL_TEXT).textHighlightColor = color; }
+
 auto ToolHandler::getTextDefaultBold() const -> bool { return getTool(TOOL_TEXT).textDefaultBold; }
 
 void ToolHandler::setTextDefaultBold(bool bold) { getTool(TOOL_TEXT).textDefaultBold = bold; }
@@ -662,6 +666,10 @@ void ToolHandler::saveState() const {
             st.setBool("justify", tool->getTextJustify());
         }
 
+        if (tool->type == TOOL_TEXT) {
+            st.setIntHex("textHighlightColor", int(uint32_t(tool->textHighlightColor)));
+        }
+
         if (tool->type == TOOL_SHAPE) {
             st.setString("shapeKind", std::string(getShapeToolKindSpec(tool->shapeKind).name));
             st.setString("shapeCorners", std::string(toString(tool->shapeCorners)));
@@ -772,6 +780,13 @@ void ToolHandler::loadState() {
             bool justify;
             if (tool->hasCapability(TOOL_CAP_JUSTIFY) && st.getBool("justify", justify)) {
                 tool->setTextJustify(justify);
+            }
+
+            if (int iHighlight{}; tool->type == TOOL_TEXT && st.getInt("textHighlightColor", iHighlight)) {
+                // An invisible highlight would make the button do nothing
+                if (const Color highlight(as_unsigned(iHighlight)); highlight.alpha != 0) {
+                    tool->textHighlightColor = highlight;
+                }
             }
 
             if (tool->type == TOOL_SHAPE) {

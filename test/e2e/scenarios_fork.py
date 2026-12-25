@@ -587,7 +587,7 @@ def rich_shortcuts(t: T) -> None:
     t.start()
     type_text(t, "xyz")
     t.combo("ctrl+a")
-    t.combo("ctrl+shift+k")
+    t.combo("ctrl+shift+x")
     t.settle()
     t.combo("ctrl+period")
     t.settle()
@@ -597,7 +597,7 @@ def rich_shortcuts(t: T) -> None:
     t.save()
     d = t.doc()
     if d.texts:
-        t.check(bool(d.texts[0].attrs.get("styles")), "Ctrl+Shift+K / Ctrl+. produce style runs", f"{d.texts[0].attrs}")
+        t.check(bool(d.texts[0].attrs.get("styles")), "Ctrl+Shift+X / Ctrl+. produce style runs", f"{d.texts[0].attrs}")
     else:
         t.check(False, "text saved", "none")
 

@@ -26,7 +26,8 @@ class Control;
 class LayerController: public DocumentListener {
 public:
     LayerController(Control* control);
-    ~LayerController() override = default;
+    /// Listeners may outlive the controller: they forget it
+    ~LayerController() override;
 
 public:
     void documentChanged(DocumentChangeType type) override;
@@ -107,16 +108,16 @@ public:
      */
     std::string getLayerNameById(Layer::Index id) const;
 
-    /**
-     * Sets current layer name
-     */
-    void setCurrentLayerName(const std::string& newName);
+    /// Renames a layer of the current page (0 = Background) as the user does it: with an undo step, or not at all if it
+    /// is called that already
+    void renameLayer(Layer::Index id, const std::string& newName);
+
+private:
     /**
      * Sets the name of the specified layer ID (0 = Background, 1..N = drawing layer) without changing active layer.
      */
     void setLayerNameById(Layer::Index id, const std::string& newName);
 
-private:
     Control* control;
 
     std::list<LayerCtrlListener*> listener;

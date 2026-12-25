@@ -1,16 +1,19 @@
 #include "PopplerGlibAction.h"
 
-#include <algorithm>  // for min
+#include <algorithm>  // for clamp
 #include <cstddef>    // for size_t
+#include <optional>   // for optional
 
 #include <glib.h>              // for g_warning, gchar
 #include <poppler-action.h>    // for poppler_dest_free, PopplerActi...
 #include <poppler-document.h>  // for poppler_document_find_dest
-#include <poppler-page.h>      // for poppler_page_get_size
+#include <poppler-page.h>      // for poppler_page_get_size, poppler_page_get_crop_box
 
 #include "model/LinkDestination.h"     // for LinkDestination
 #include "util/Util.h"                 // for npos
 #include "util/raii/CLibrariesSPtr.h"  // for ref
+
+#include "PopplerPageRotation.h"  // for pageRotation
 
 using std::string;
 
@@ -65,6 +68,58 @@ auto PopplerGlibAction::getDestination(PopplerAction* action) -> std::shared_ptr
 
 auto PopplerGlibAction::getDestination() -> std::shared_ptr<const LinkDestination> { return destination; }
 
+void PopplerGlibAction::setPosition(LinkDestination& link, const PopplerDest& dest, PopplerPage* page) {
+    // The destination is measured from the bottom left of the CropBox of the page before /Rotate turns it (Poppler has
+    // taken the origin of the CropBox off). The link is in the coordinates of the shown page: turned, from the top
+    // left.
+    PopplerRectangle crop;
+    poppler_page_get_crop_box(page, &crop);
+    double width = 0;
+    double height = 0;
+    poppler_page_get_size(page, &width, &height);  // As shown
+
+    // As ever, 0 in the file is taken for a coordinate which the destination leaves open. Poppler takes the origin off
+    // those as well: add it back before comparing.
+    std::optional<double> u;  // Along the unturned page from its left edge
+    std::optional<double> v;  // and from its bottom edge
+    if (dest.left + crop.x1 != 0) {
+        u = dest.left;
+    }
+    if (dest.top + crop.y1 != 0) {
+        v = dest.top;
+    }
+
+    auto from = [](std::optional<double> a, double size) {  // Counted from the other edge
+        return a ? std::optional(size - *a) : std::nullopt;
+    };
+    std::optional<double> left;
+    std::optional<double> top;
+    switch (xoj::popplerapi::pageRotation(document, static_cast<size_t>(dest.page_num - 1))) {
+        case 90:
+            left = v;
+            top = u;
+            break;
+        case 180:
+            left = from(u, width);
+            top = v;
+            break;
+        case 270:
+            left = from(v, width);
+            top = from(u, height);
+            break;
+        default:
+            left = u;
+            top = from(v, height);
+            break;
+    }
+    if (left) {
+        link.setChangeLeft(std::clamp(*left, 0.0, width));
+    }
+    if (top) {
+        link.setChangeTop(std::clamp(*top, 0.0, height));
+    }
+}
+
 void PopplerGlibAction::linkFromDest(LinkDestination& link, PopplerDest* pDest) {
     switch (pDest->type) {
         case POPPLER_DEST_UNKNOWN:
@@ -80,21 +135,7 @@ void PopplerGlibAction::linkFromDest(LinkDestination& link, PopplerDest* pDest) 
                 return;
             }
 
-            double pageWidth = 0;
-            double pageHeight = 0;
-            poppler_page_get_size(page, &pageWidth, &pageHeight);
-
-            if (pDest->left != 0) {
-                link.setChangeLeft(pDest->left);
-            } else if (pDest->right != 0) {
-                link.setChangeLeft(pageWidth - pDest->right);
-            }
-
-            if (pDest->top != 0) {
-                link.setChangeTop(pageHeight - std::min(pageHeight, pDest->top));
-            } else if (pDest->bottom != 0) {
-                link.setChangeTop(pageHeight - std::min(pageHeight, pageHeight - pDest->bottom));
-            }
+            setPosition(link, *pDest, page);
 
             if (pDest->zoom != 0) {
                 link.setChangeZoom(pDest->zoom);

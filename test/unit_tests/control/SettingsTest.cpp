@@ -36,6 +36,31 @@ TEST(SettingsTest, defaultToolOfAFreshConfigurationIsSmartSelect) {
     EXPECT_EQ(settings.getButtonConfig(BUTTON_DEFAULT)->getAction(), TOOL_SMART_SELECT);
 }
 
+TEST(SettingsTest, textFontOfAFreshConfigurationIsExcalifont) {
+    // Not "non-existing-file-path": the repository root has a file of that name
+    const fs::path file = fs::temp_directory_path() / "xournalpp-test-units_Settings_freshConfiguration.xml";
+    fs::remove(file);
+    Settings settings{file};
+    settings.load();
+    EXPECT_EQ(settings.getFont().getName(), "Excalifont");
+    EXPECT_DOUBLE_EQ(settings.getFont().getSize(), 12);
+    fs::remove(file);
+}
+
+TEST(SettingsTest, savedTextFontIsKept) {
+    const fs::path file = fs::temp_directory_path() / "xournalpp-test-units_Settings_savedTextFontIsKept.xml";
+    fs::remove(file);
+    {
+        Settings settings(file);
+        settings.setFont(XojFont("Sans", 20));
+    }
+    Settings loaded(file);
+    loaded.load();
+    EXPECT_EQ(loaded.getFont().getName(), "Sans");
+    EXPECT_DOUBLE_EQ(loaded.getFont().getSize(), 20);
+    fs::remove(file);
+}
+
 // Rudimentary test for Settings save/load - very crude
 TEST(SettingsTest, testReadWrite) {
     auto saveReloadTest = [&](const fs::path& dir) {

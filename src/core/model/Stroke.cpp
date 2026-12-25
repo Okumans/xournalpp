@@ -96,6 +96,7 @@ void Stroke::applyStyleFrom(const Stroke* other) {
     setFill(other->getFill());
     setStrokeCapStyle(other->getStrokeCapStyle());
     setLineStyle(other->getLineStyle());
+    setLink(other->getLink());
 
     static_cast<AudioContent&>(*this) = *other;
 }
@@ -582,6 +583,10 @@ auto Stroke::getSelectionBounds() const -> Rectangle<double> {
     }
     double x1, y1, x2, y2;
     cairo_stroke_extents(cr.get(), &x1, &y1, &x2, &y2);
+    if (x1 == x2 && y1 == y2) {
+        // Nothing is painted (no length or no width), and cairo gives the origin instead of the place of the stroke
+        return getSnappedBounds();
+    }
     return Rectangle<double>(x1, y1, x2 - x1, y2 - y1);
 }
 
@@ -890,12 +895,13 @@ void Stroke::calcSize() const {
     if (this->points.empty()) {
         Element::boundingBox = Rectangle<double>{};
         Element::snappedBounds = Rectangle<double>{};
+        return;
     }
 
     double minSnapX = std::numeric_limits<double>::max();
-    double maxSnapX = std::numeric_limits<double>::min();
+    double maxSnapX = std::numeric_limits<double>::lowest();
     double minSnapY = std::numeric_limits<double>::max();
-    double maxSnapY = std::numeric_limits<double>::min();
+    double maxSnapY = std::numeric_limits<double>::lowest();
 
     auto halfThick = 0.0;
 

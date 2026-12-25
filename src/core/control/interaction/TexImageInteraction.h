@@ -19,6 +19,7 @@ namespace xoj::interaction {
 class TexImageInteraction final: public ElementInteraction {
 public:
     Hit hitTest(const Element& e, double x, double y, const HitContext& ctx) const override;
+    std::unique_ptr<xoj::view::LinkLook> linkLook(const Element& e) const override;
     bool activate(const Element& e, const ActivateContext& ctx) const override;
 };
 

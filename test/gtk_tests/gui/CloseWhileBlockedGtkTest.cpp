@@ -35,6 +35,7 @@
 #include "pdf/base/XojPdfDocument.h"
 #include "undo/InsertUndoAction.h"
 #include "undo/UndoRedoHandler.h"
+#include "util/raii/GObjectSPtr.h"
 
 #include "WaitFor.h"
 #include "filesystem.h"
@@ -180,9 +181,9 @@ protected:
     /// Answers the only question (1: save, 2: discard, 3: cancel)
     void answer(const char* response) {
         ASSERT_EQ(questions().size(), 1U);
-        AdwMessageDialog* dialog = questions().front();
-        adw_message_dialog_response(dialog, response);
-        gtk_window_destroy(GTK_WINDOW(dialog));
+        const xoj::util::GObjectSPtr<AdwMessageDialog> dialog(questions().front(), xoj::util::ref);
+        adw_message_dialog_response(dialog.get(), response);  // May close it already
+        gtk_window_destroy(GTK_WINDOW(dialog.get()));
         pump();
     }
 

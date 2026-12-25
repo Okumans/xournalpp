@@ -82,7 +82,9 @@ Compared with the upstream `master` branch, this fork currently includes:
   or floating color palette.
 - Rich-text formatting for selected parts of a text object, including
   independent font size, bold, italic, underline, strikethrough, superscript,
-  subscript, and color changes with text-edit undo history.
+  subscript, and color changes with text-edit undo history. New text and shape
+  labels are written in Excalidraw's handwriting font, Excalifont, which ships
+  with the program.
 - Double-clicking a selected text object with Smart Select enters text editing
   and selects the word under the pointer; toolbar color changes apply to that
   selected text without requiring a tool switch.
@@ -226,13 +228,19 @@ style toggles affect newly typed text. Formatting is preserved when saving `.xop
 files and copying text between Xournal++ text boxes.
 
 While editing text, use `Ctrl+B` for bold, `Ctrl+I` for italic, `Ctrl+U` for
-underline, `Ctrl+Shift+K` for strikethrough, `Ctrl+.` for superscript, `Ctrl+,`
+underline, `Ctrl+Shift+X` for strikethrough, `Ctrl+.` for superscript, `Ctrl+,`
 for subscript, `Ctrl++` / `Ctrl+-` for a larger or smaller font and `Ctrl+A` to
 select everything. `Ctrl+Backspace` / `Ctrl+Delete` delete a word, and with
 `Shift` added they delete to the start or end of the paragraph. The shortcut
 sheet lists these under *Text editing*. The formatting commands are also
 available from the Tools menu and the command palette. These edits are undoable
 through the normal text-edit history.
+
+`Ctrl+Shift+K` links the selected words, or the word at the cursor, to a web
+address or a page of the notebook. With the cursor inside a linked word it edits
+that link. Pasting a web address over selected words links them as well.
+`Ctrl`+click follows a link while editing; otherwise linked words work like
+other links.
 
 ### Pages, layers and PDFs
 
@@ -244,15 +252,16 @@ through the normal text-edit history.
 - **Insert PDF Pages.** Pick pages of another PDF from thumbnails or a range
   such as `1-3, 5`, then insert them after or before the current page, or at the
   end.
-- **Rotate.** 90° either way or 180°. The background and the annotations turn
-  together, and undo works.
+- **Resize and rotate.** Turn pages by 90° either way or 180° in one click, or
+  open "Resize and Rotate Page…" to choose the paper size, aspect ratio or scale
+  as well, for one page or several. A preview shows the result, and undo works.
 - **Layers sidebar.** Drag to reorder, duplicate, rename, and show or hide
   layers. The background stays at the bottom.
 - **Export.** "Export as PDF" is one click. "Export as…" adds a thumbnail page
   picker kept in step with the range entry, and "Export Selected Pages…" starts
   it with the pages selected in the sidebar.
 
-Inserting PDF pages and rotating PDF pages need a build with QPDF (the default).
+Inserting, resizing and rotating PDF pages need a build with QPDF (the default).
 
 ### Theme presets
 
@@ -656,7 +665,8 @@ the Pen color or switch away from Smart Select.
 | --- | --- |
 | PDF floating toolbar color swatch | Choose a color and apply the selected text highlight without switching tools |
 | Select an existing highlight with Smart Select | Use its contextual color swatch to recolor it directly; undo restores the previous color |
-| PDF text-color swatch | Choose the remembered Text-tool color for underlines and strikethroughs |
+| PDF text-color swatch | Choose the remembered Text-tool color for underlines, strikethroughs and links |
+| "Link" in the PDF floating toolbar | Underline the selected text and make it a link to a web address or a page |
 | Shift while drawing a rectangle / ellipse | Constrain to a square / circle |
 | Shift while drawing a line / arrow, or while dragging one of its ends | Constrain to 15-degree increments |
 | Alt while drawing a shape | Draw symmetrically from the initial point; Shift + Alt combines both constraints |

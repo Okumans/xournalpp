@@ -102,6 +102,7 @@ private:
     void loadBgPdf(bool attach, const fs::path& filename) override;
     void addLayer(const std::optional<std::string_view>& name) override;
     void finalizeLayer() override;
+    void setElementLink(std::string address) override;
     void addStroke(StrokeTool tool, Color color, double width, int fill, StrokeCapStyle capStyle,
                    const LineStyle& lineStyle, fs::path filename, size_t timestamp) override;
     void setStrokePoints(std::vector<Point> pointVector, bool hasPressure) override;
@@ -132,14 +133,18 @@ private:
     void setTexImageAttachment(const fs::path& filename) override;
     void finalizeTexImage() override;
 
-    void addLink(TextAlignment align, std::string font, double size, xoj::util::Matrix matrix, Color color,
-                 std::string url) override;
+    void addLink(TextAlignment align, std::string font, double size, xoj::util::Matrix matrix, Color color) override;
     void setLinkContent(std::string contents) override;
     void finalizeLink() override;
 
     void logError(const std::string& error) override;
 
 private:
+    /// Adds a complete element to the current layer
+    void addToLayer(ElementPtr element);
+    /// Sets the `styles` of a text that has its contents. Returns whether all of them were valid.
+    bool readStyles(Text& text, const std::string& styles);
+
     /**
      * Open a file for reading
      * If the file is a zip file, initializes `zipFp` for access to the other
@@ -212,6 +217,20 @@ private:
     bool isGzFile;
 
     std::vector<PageRef> pages;
+
+    /// Pages by their number in the file. Links can lead to pages that have not been read yet: those get their id in
+    /// advance.
+    class PagesInFile: public PageNumbers {
+    public:
+        std::optional<size_t> numberOf(PageId page) const override;
+        std::optional<PageId> pageAt(size_t number) const override;
+        std::optional<size_t> numberOfPdfPage(size_t pdfPage) const override;
+
+    private:
+        mutable std::unordered_map<size_t, PageId> ids;
+    };
+    PagesInFile pagesInFile;
+    LinkTargetPtr elementLink;
     std::unordered_map<fs::path, std::shared_ptr<const AudioAttachment>> audioFiles;
     /// The background images read so far, by (attached, name in the file): pages naming the same one share it
     std::map<std::pair<bool, fs::path>, BackgroundImage> backgroundImages;

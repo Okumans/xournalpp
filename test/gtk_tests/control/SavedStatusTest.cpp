@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -189,11 +190,12 @@ protected:
     void saveAndMeanwhile(Meanwhile meanwhile) {
         setTarget(target);
         control->getScheduler()->start();
-        bool saved = false;
-        control->save([&saved](bool ok) { saved = ok; });
+        const auto saved = std::make_shared<std::optional<bool>>();  // the callback may come after a failed test
+        control->save([saved](bool ok) { *saved = ok; });
         ASSERT_TRUE(waitForFile(target));
         meanwhile();
-        ASSERT_TRUE(waitFor([&saved] { return saved; }));
+        ASSERT_TRUE(waitFor([&] { return saved->has_value(); }, 10));
+        ASSERT_TRUE(**saved);
     }
 
     void autosave() {
@@ -247,14 +249,14 @@ TEST_F(SavedStatusGtkTest, closingAsksAgainIfTheDocumentChangedWhileSaving) {
     ASSERT_EQ(strokesIn(target), 1U);
     g_usleep(100000);
     draw();
-    waitFor([&] { return closed != 0 || findMessage() != nullptr; });
+    ASSERT_TRUE(waitFor([&] { return closed != 0 || findMessage(); }, 10));
 
     EXPECT_EQ(closed, 0) << "closed although a stroke is not in the file";
     ASSERT_NE(findMessage(), nullptr) << "the user is asked again";
     EXPECT_EQ(control->getDocument()->getPage(0)->getSelectedLayer()->getElements().size(), 2U);
 
     answer(SAVE);
-    waitFor([&closed] { return closed != 0; });
+    ASSERT_TRUE(waitFor([&] { return closed != 0; }, 10));
     EXPECT_EQ(closed, 1);
     EXPECT_EQ(strokesIn(target), 2U);
 }
@@ -333,9 +335,9 @@ TEST_F(RestoredEmergencySaveGtkTest, aFailedSaveKeepsTheFile) {
     restore();
     setTarget(dir / "missing" / "note.xopp");
     control->getScheduler()->start();
-    bool called = false;
-    control->save([&called](bool) { called = true; });
-    ASSERT_TRUE(waitFor([&called] { return called; }));
+    const auto called = std::make_shared<bool>(false);
+    control->save([called](bool) { *called = true; });
+    ASSERT_TRUE(waitFor([&] { return *called; }, 10));
     runMainLoop(100);  // The file must stay: give a removal the time to happen
     EXPECT_TRUE(fs::exists(emergency));
 }
@@ -347,7 +349,7 @@ TEST_F(RestoredEmergencySaveGtkTest, closingWithoutSavingDiscardsTheFile) {
     EXPECT_TRUE(fs::exists(emergency));
     control->close([](bool) {}, true);
     answer(DISCARD);
-    EXPECT_FALSE(fs::exists(emergency));
+    EXPECT_TRUE(waitFor([&] { return !fs::exists(emergency); }, 10));
 }
 
 TEST_F(RestoredEmergencySaveGtkTest, discardingBeforeAnotherDocumentIsOpenedDiscardsTheFile) {
@@ -359,7 +361,7 @@ TEST_F(RestoredEmergencySaveGtkTest, discardingBeforeAnotherDocumentIsOpenedDisc
         }
     });
     answer(DISCARD);
-    EXPECT_FALSE(fs::exists(emergency));
+    EXPECT_TRUE(waitFor([&] { return !fs::exists(emergency); }, 10));
 }
 
 TEST_F(RestoredEmergencySaveGtkTest, anotherDocumentLeavesTheFileAlone) {

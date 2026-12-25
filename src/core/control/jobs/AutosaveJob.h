@@ -13,14 +13,17 @@
 
 #include <string>  // for string
 
-#include "undo/UndoRedoHandler.h"  // for UndoRedoHandler
+#include "control/xojfile/SaveHandler.h"  // for SaveHandler
+#include "undo/UndoRedoHandler.h"         // for UndoRedoHandler
 
-#include "Job.h"  // for Job, JobType
+#include "Job.h"         // for Job, JobType
+#include "filesystem.h"  // for path
 
 class Control;
 
 class AutosaveJob: public Job {
 public:
+    /// Reads the document at once: to be constructed in the UI thread. run() only writes
     AutosaveJob(Control* control);
 
 protected:
@@ -34,7 +37,9 @@ public:
 
 private:
     Control* control = nullptr;
+    SaveHandler handler;
+    fs::path filepath;
     std::string error;
-    /// The state of the document that run() wrote, or tried to
+    /// The state of the document that run() writes, or tries to
     UndoRedoHandler::StateId writtenState = 0;
 };

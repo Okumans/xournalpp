@@ -56,10 +56,10 @@ TEST(KeyRegistry, sheetRowsAreTheRegistryEntries) {
     }
     expected.push_back("Esc|Close popover, finish editing, clear selection, else default tool|Window");
     for (const char* row:
-         {"Ctrl B|Bold", "Ctrl I|Italic", "Ctrl U|Underline", "Ctrl Shift K|Strikethrough", "Ctrl .|Superscript",
-          "Ctrl ,|Subscript", "Ctrl +|Larger font", "Ctrl -|Smaller font", "Ctrl A|Select all",
-          "Ctrl Backspace|Delete the word before the cursor", "Ctrl Delete|Delete the word after the cursor",
-          "Ctrl Shift Backspace|Delete to the start of the paragraph",
+         {"Ctrl B|Bold", "Ctrl I|Italic", "Ctrl U|Underline", "Ctrl Shift X|Strikethrough", "Ctrl .|Superscript",
+          "Ctrl ,|Subscript", "Ctrl Shift H|Highlight", "Ctrl Shift K|Add or change a link", "Ctrl +|Larger font",
+          "Ctrl -|Smaller font", "Ctrl A|Select all", "Ctrl Backspace|Delete the word before the cursor",
+          "Ctrl Delete|Delete the word after the cursor", "Ctrl Shift Backspace|Delete to the start of the paragraph",
           "Ctrl Shift Delete|Delete to the end of the paragraph"}) {
         expected.push_back(std::string(row) + "|Text editing");
     }

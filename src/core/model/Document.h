@@ -32,17 +32,21 @@
 #include "util/PathUtil.h"            // for PathStorageMode
 #include "util/raii/CairoWrappers.h"
 
+#include "ElementInsertionPosition.h"  // for InsertionOrder, ElementPtr
 #include "LinkDestination.h"  // for TocEntry
+#include "LinkTarget.h"       // for PageNumbers, PageId
 #include "PageRef.h"          // for PageRef
 #include "filesystem.h"       // for path
 
 class DocumentHandler;
+class ElementHolder;
+class Layer;
 class XojPdfBookmarkIterator;
 
-class Document {
+class Document: public PageNumbers {
 public:
     Document(DocumentHandler* handler);
-    virtual ~Document();
+    ~Document() override;
 
 public:
     enum DocumentType { XOPP, XOJ, PDF };
@@ -55,7 +59,7 @@ public:
     /// Ensures pdfBytes is populated (reading from pdfFilepath if legacy linked and bytes are empty).
     bool ensurePdfBytesLoaded();
     void resetPdf();
-    /// To call after changing the PDF page of a page: updates which page shows which PDF page, and the bookmarks
+    /// Updates the page numbers which the bookmarks show
     void updateIndexPageNumbers();
 
     std::shared_ptr<const std::string> getPdfBytes() const;
@@ -89,7 +93,14 @@ public:
      */
     std::string getLastErrorMsg() const;
 
+    /// The first page which shows this PDF page, or npos. The pages are asked each time: their backgrounds change
+    /// without the document being told
     size_t findPdfPage(size_t pdfPage) const;
+
+    // PageNumbers: the caller holds the document lock
+    std::optional<size_t> numberOf(PageId page) const override;
+    std::optional<PageId> pageAt(size_t number) const override;
+    std::optional<size_t> numberOfPdfPage(size_t pdfPage) const override;
 
     Document& operator=(const Document& doc);
 
@@ -102,6 +113,16 @@ public:
     /// The image files next to the notebook at getFilepath() which it names, as this document wrote or read them
     const std::vector<fs::path>& getImageSidecars() const;
     void setImageSidecars(std::vector<fs::path> files);
+
+    /// Whoever takes elements off a layer for a while registers, so that they are still written with the document.
+    /// May be called with the document locked or not
+    void addElementHolder(const ElementHolder* holder);
+    void removeElementHolder(const ElementHolder* holder);
+    /**
+     * The elements of `layer`, bottom first: those on it, and those an ElementHolder keeps for it, at their depth.
+     * @param copies keeps the latter alive
+     */
+    std::vector<const Element*> getElementsToSave(const Layer* layer, std::vector<ElementPtr>& copies) const;
 
     void setFilepath(fs::path filepath);
     fs::path getFilepath() const;
@@ -142,7 +163,9 @@ private:
     void buildContentsModel();
     void freeTreeContentModel();
     void buildTreeContentsModel(std::vector<TocEntry>& entries, XojPdfBookmarkIterator* iter);
-    void fillPageLabels(std::vector<TocEntry>& entries);
+    /// Index from pdf page number to document page number
+    using PageIndex = std::unordered_map<size_t, size_t>;
+    static void fillPageLabels(std::vector<TocEntry>& entries, const PageIndex& index);
 
 private:
     DocumentHandler* handler = nullptr;
@@ -175,27 +198,15 @@ private:
 
     std::string lastError;
 
+    /// Not part of the content: operator= keeps them
+    std::vector<const ElementHolder*> elementHolders;
+    /// Protects the list, apart from the document's own lock: holders come and go while that is held
+    mutable std::recursive_timed_mutex elementHoldersMutex;
+
     /**
      * The pages in the document
      */
     std::vector<PageRef> pages;
-
-    /**
-     * Index from pdf page number to document page number
-     */
-    using PageIndex = std::unordered_map<size_t, size_t>;
-
-    /**
-     * The cached page index
-     */
-    std::unique_ptr<PageIndex> pageIndex;
-
-    /**
-     * Creates an index from pdf page number to document page number
-     *
-     * Clears the index first in case it is already exists.
-     */
-    void indexPdfPages();
 
     /**
      * The bookmark contents model (table of contents tree)
@@ -222,6 +233,5 @@ private:
 template <class InputIter>
 void Document::addPages(InputIter first, InputIter last) {
     this->pages.insert(this->pages.end(), first, last);
-    this->pageIndex.reset();
     updateIndexPageNumbers();
 }

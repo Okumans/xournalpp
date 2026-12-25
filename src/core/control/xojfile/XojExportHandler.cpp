@@ -26,12 +26,16 @@ XojExportHandler::~XojExportHandler() = default;
 
 bool XojExportHandler::allowZipContainer() const { return false; }
 
+bool XojExportHandler::allowElementLinks() const { return false; }
+
 void XojExportHandler::visitImage(XmlImageNode* image, const Image* i) {
     auto surface = i->getStaticImage();
     image->setImage(surface.get());
 }
 
-void XojExportHandler::visitShape(XmlNode* layer, const Shape* s) { visitShapeAsStrokes(layer, s); }
+void XojExportHandler::visitShape(XmlNode* layer, const Shape* s, const PageNumbers& pages) {
+    visitShapeAsStrokes(layer, s, pages);
+}
 
 /**
  * Export the fill attributes

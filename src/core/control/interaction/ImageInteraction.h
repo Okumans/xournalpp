@@ -24,6 +24,7 @@ public:
         }
         return ElementInteraction::hitTest(e, x, y, ctx);
     }
+    std::unique_ptr<xoj::view::LinkLook> linkLook(const Element& e) const override;
 };
 
 }  // namespace xoj::interaction

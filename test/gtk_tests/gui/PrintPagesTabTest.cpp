@@ -34,6 +34,7 @@
 #include "gui/MainWindow.h"
 #include "gui/dialog/PrintPagesTab.h"
 #include "model/Document.h"
+#include "model/XojPage.h"
 #include "util/PathUtil.h"
 #include "util/raii/GObjectSPtr.h"
 
@@ -325,6 +326,13 @@ TEST_F(PrintPagesTabTest, CannotPrintNothingOnceThePrinterIsFound) {
     ASSERT_TRUE(waitFor([&] { return gtk_print_unix_dialog_get_selected_printer(ui.dialog) != nullptr; }));
     drainMainContext();
     EXPECT_FALSE(ui.canPrint());
+
+    // What the dialog does when it hears of the status of the printer. It tells nobody.
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    gtk_dialog_set_response_sensitive(GTK_DIALOG(ui.dialog), GTK_RESPONSE_OK, true);
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    EXPECT_FALSE(ui.canPrint());
+
     ui.toggle(2);
     EXPECT_TRUE(ui.canPrint());
 }
@@ -407,6 +415,23 @@ TEST_F(PrintSessionPagesTest, StartsWithTheSelectedPages) {
     ui = findDialog();
     ASSERT_NE(ui.dialog, nullptr);
     EXPECT_EQ(gtk_print_settings_get_print_pages(ui.settings().get()), GTK_PRINT_PAGES_ALL);
+}
+
+TEST_F(PrintSessionPagesTest, PaperTurnsWithThePages) {
+    auto orientation = [this] {
+        control->print();
+        const DialogUi ui = findDialog();
+        EXPECT_NE(ui.dialog, nullptr);
+        return gtk_page_setup_get_orientation(gtk_print_unix_dialog_get_page_setup(ui.dialog));
+    };
+    EXPECT_EQ(orientation(), GTK_PAGE_ORIENTATION_PORTRAIT);
+    Document* doc = control->getDocument();
+    for (size_t p = 0; p < doc->getPageCount(); ++p) {
+        doc->getPage(p)->setSize(260, 200);
+    }
+    EXPECT_EQ(orientation(), GTK_PAGE_ORIENTATION_LANDSCAPE);
+    doc->getPage(39)->setSize(200, 260);
+    EXPECT_EQ(orientation(), GTK_PAGE_ORIENTATION_PORTRAIT) << "Mixed";
 }
 
 TEST_F(PrintSessionPagesTest, ClosesCleanlyWhileTheThumbnailsAreRendered) {

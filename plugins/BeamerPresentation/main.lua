@@ -28,14 +28,15 @@ end
 
 function BeamerClean()
     local struct = app.getDocumentStructure()
-    for p=#struct.pages,2,-1 do
+    local steps = {}
+    for p=2,#struct.pages do
         local page = struct.pages[p].pdfBackgroundPageNo
         local prev = struct.pages[p-1].pdfBackgroundPageNo
         -- Pages without a PDF page (number 0) or without a label are never steps of one slide
         local label = page ~= 0 and app.getPageLabel(page)
         if label and prev ~= 0 and label == app.getPageLabel(prev) then
-            app.setCurrentPage(p)
-            app.activateAction("delete-page")
+            table.insert(steps, p)
         end
     end
+    app.deletePages(steps)
 end

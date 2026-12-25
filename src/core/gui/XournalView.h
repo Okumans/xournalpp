@@ -28,6 +28,8 @@
 
 #include "control/settings/SettingsListeners.h"  // for SettingsGroup, SettingsSubscription
 #include "control/zoom/ZoomListener.h"           // for ZoomListener
+#include "gui/LinkEditor.h"                      // for LinkEditor
+#include "gui/PageBufferBudget.h"                // for PageBufferFate
 #include "gui/inputdevices/InputEvents.h"        // for KeyEvent
 #include "gui/widgets/ColorPickLoupe.h"          // for ColorPickLoupe
 #include "model/DocumentChangeType.h"            // for DocumentChangeType
@@ -78,6 +80,14 @@ public:
     bool isCurrentPageMarked() const { return this->currentPage == this->lastSelectedPage; }
 
     void clearSelection();
+
+    /**
+     * Ends the selection, if any: its elements go back into their layer. Unlike clearSelection() it updates no tools,
+     * bars or cursor, so it also works while the window is being taken down.
+     * The selection points to page views, so it must end before any of them is destroyed (see retirePageView) and
+     * before this view is.
+     */
+    void releaseSelection();
 
     void layerChanged(size_t page);
 
@@ -144,6 +154,8 @@ public:
         return this->preloadGeneration.load(std::memory_order_acquire);
     }
     [[nodiscard]] unsigned int getPreloadTimerId() const { return this->preloadTimeout.getId(); }
+    /// For tests: the bytes the page buffers may take
+    void setPageBufferBudget(std::size_t bytes) { this->pageBufferBudget = bytes; }
     [[nodiscard]] gint64 getPreloadDeadlineUs() const { return this->preloadDeadlineUs; }
 
 
@@ -209,6 +221,11 @@ public:
 
     void onSettingsChanged();
 
+    /// Opens the editor for a link
+    /// @param area what is linked, in the coordinates of the page of the view
+    /// @param request without the page and what "Open" does, which are the same for every link
+    void editLink(const XojPageView& view, const xoj::util::Rectangle<double>& area, xoj::LinkEditor::Request request);
+
     /// Redraw the overlays and the page frames (the canvas colors changed, see CanvasColors.h)
     void repaintCanvasOverlays();
     bool isSpacePanHeld() const { return spacePanHeld; }
@@ -237,6 +254,12 @@ private:
     static auto preloadPagesTimer(XournalView* widget) -> gboolean;
 
     void cleanupBufferCache();
+    /**
+     * Release the buffers and textures which do not fit into the budget, the farthest from the current page first
+     *
+     * @return the fate of every page: pages which are not rendered yet must not be loaded if it says DROP
+     */
+    auto enforceBufferBudget() -> std::vector<xoj::gui::PageBufferFate>;
     void preloadVisiblePages(std::uint64_t generation);
     void preloadSurroundingPages(std::uint64_t generation);
     void schedulePreloadPages();
@@ -259,6 +282,7 @@ private:
     std::unique_ptr<ColorPickLoupe> pickLoupe;
     ScrollSpace appliedScrollSpace{};  ///< What the pages are laid out with
     SettingsSubscription settingsSubscription;
+    std::unique_ptr<xoj::LinkEditor> linkEditor;
 
     std::vector<std::unique_ptr<XojPageView>> viewPages;
 
@@ -301,6 +325,8 @@ private:
      * Direction of the latest page transition: 1 for forward/downward, -1 for backward/upward.
      */
     int preloadDirection = 1;
+
+    std::size_t pageBufferBudget = xoj::gui::PAGE_BUFFER_BUDGET;
     std::optional<Range> lastSelectionPaintBounds;
 
     friend class Layout;

@@ -183,6 +183,13 @@ endif (ENABLE_PROFILING)
 pkg_check_modules(ExternalModules REQUIRED IMPORTED_TARGET ${pkg-module-spec})
 pkg_check_modules(ThumbnailerModules REQUIRED IMPORTED_TARGET "glib-2.0 >= 2.74.0" "libzip >= 1.0.1" "librsvg-2.0 >= 2.46" "cairo")
 
+# The fonts shipped with the program are added to Pango's font maps through fontconfig. On macOS Pango uses CoreText
+# and fontconfig may be missing.
+if (NOT APPLE)
+    set(FONTCONFIG_REQUIRED REQUIRED)
+endif ()
+pkg_check_modules(FontconfigFonts ${FONTCONFIG_REQUIRED} IMPORTED_TARGET fontconfig pangoft2)
+
 find_package(ZLIB REQUIRED)
 find_package(Threads REQUIRED)
 
@@ -297,6 +304,7 @@ target_link_libraries(external_modules INTERFACE
         $<$<TARGET_EXISTS:X11::X11>:X11::X11>
         $<$<TARGET_EXISTS:cpptrace::cpptrace>:cpptrace::cpptrace>
         $<$<TARGET_EXISTS:qpdf::libqpdf>:qpdf::libqpdf>
+        $<$<TARGET_EXISTS:PkgConfig::FontconfigFonts>:PkgConfig::FontconfigFonts>
         ZLIB::ZLIB
         Threads::Threads
         )
@@ -305,6 +313,7 @@ target_compile_definitions(external_modules INTERFACE
         GLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_74
         GDK_VERSION_MIN_REQUIRED=GDK_VERSION_4_10
         ADW_VERSION_MIN_REQUIRED=ADW_VERSION_1_4
+        $<$<TARGET_EXISTS:PkgConfig::FontconfigFonts>:XOJ_HAVE_FONTCONFIG>
         )
 add_library(xoj::external_modules ALIAS external_modules)
 
@@ -388,6 +397,12 @@ add_subdirectory(src)
 # XournalMain searches next to the executable first, so mirror the runtime
 # resources into the build directory for developer builds.  The generated
 # toolbar and page-template files are produced by the translations target.
+# A target of their own, as the fonts alone do not wait for the translations
+add_custom_target(xournalpp-dev-fonts
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${PROJECT_SOURCE_DIR}/fonts" "${CMAKE_BINARY_DIR}/fonts"
+        VERBATIM
+        )
 add_custom_target(xournalpp-dev-resources
         COMMAND ${CMAKE_COMMAND} -E copy_directory
                 "${PROJECT_SOURCE_DIR}/ui" "${CMAKE_BINARY_DIR}/ui"
@@ -406,6 +421,7 @@ add_custom_target(xournalpp-dev-resources
         COMMENT "Staging runtime resources for the build-tree executable"
         VERBATIM
         )
+add_dependencies(xournalpp-dev-resources xournalpp-dev-fonts)
 if (TARGET translations)
     add_dependencies(xournalpp-dev-resources translations)
 endif ()
@@ -440,6 +456,10 @@ install(DIRECTORY resources
         COMPONENT xournalpp
         )
 install(DIRECTORY palettes
+        DESTINATION "share/xournalpp"
+        COMPONENT xournalpp
+        )
+install(DIRECTORY fonts
         DESTINATION "share/xournalpp"
         COMPONENT xournalpp
         )

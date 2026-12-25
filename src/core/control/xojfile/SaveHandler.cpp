@@ -246,7 +246,8 @@ void SaveHandler::packAudioAttachments(const Document* doc) {
     for (size_t i = 0; i < doc->getPageCount(); i++) {
         ConstPageRef p = doc->getPage(i);
         for (const Layer* l: p->getLayersView()) {
-            for (const auto& e: l->getElementsView()) {
+            std::vector<ElementPtr> copies;
+            for (const Element* e: doc->getElementsToSave(l, copies)) {
                 const auto* audio = dynamic_cast<const AudioContent*>(e);
                 if (audio && audio->getAudioAttachment()) {
                     pack(audio->getAudioAttachment());
@@ -352,7 +353,7 @@ void SaveHandler::visitImage(XmlImageNode* image, const Image* i) {
     }
 }
 
-void SaveHandler::visitShape(XmlNode* layer, const Shape* s) {
+void SaveHandler::visitShape(XmlNode* layer, const Shape* s, const PageNumbers& pages) {
     namespace attrs = xoj::xml_attrs;
     const auto& style = s->getStyle();
 
@@ -376,7 +377,7 @@ void SaveHandler::visitShape(XmlNode* layer, const Shape* s) {
         labelNode->setAttrib(attrs::FONT_STR, f.getName().c_str());
         labelNode->setAttrib(attrs::SIZE_STR, f.getSize());
         labelNode->setAttrib(attrs::COLOR_STR, getColorStr(label->getColor()).c_str());
-        if (auto styles = label->serializeStyleRuns(); !styles.empty()) {
+        if (auto styles = stylesOf(*label, pages); !styles.empty()) {
             labelNode->setAttrib(attrs::STYLES_STR, styles);
         }
         // Centred is the default of a label
@@ -437,11 +438,11 @@ void SaveHandler::visitShape(XmlNode* layer, const Shape* s) {
     writeAudio(node, *s);
 }
 
-void SaveHandler::visitShapeAsStrokes(XmlNode* layer, const Shape* s) {
+void SaveHandler::visitShapeAsStrokes(XmlNode* layer, const Shape* s, const PageNumbers& pages) {
     for (const auto& e: xoj::shape::flattenToElements(*s)) {
         if (e->getType() == ELEMENT_TEXT) {
             // The label of the shape
-            visitText(layer, dynamic_cast<const Text*>(e.get()));
+            visitText(layer, dynamic_cast<const Text*>(e.get()), pages);
             continue;
         }
         const auto* flat = dynamic_cast<const Stroke*>(e.get());
@@ -453,7 +454,13 @@ void SaveHandler::visitShapeAsStrokes(XmlNode* layer, const Shape* s) {
     }
 }
 
-void SaveHandler::visitText(XmlNode* layer, const Text* t) {
+std::string SaveHandler::stylesOf(const Text& t, const PageNumbers& pages) const {
+    return t.serializeStyleRuns([&](const LinkTarget& target) {
+        return allowElementLinks() ? toLinkAddress(target, pages) : std::string();
+    });
+}
+
+void SaveHandler::visitText(XmlNode* layer, const Text* t, const PageNumbers& pages) {
     if (t->getText().empty()) {
         g_warning("Trying to save an empty Text element. Discarding it!");
         return;
@@ -481,7 +488,7 @@ void SaveHandler::visitText(XmlNode* layer, const Text* t) {
         text->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*t));
     }
     text->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(t->getColor()).c_str());
-    if (auto styles = t->serializeStyleRuns(); !styles.empty()) {
+    if (auto styles = stylesOf(*t, pages); !styles.empty()) {
         text->setAttrib(xoj::xml_attrs::STYLES_STR, styles);
     }
     if (auto w = t->getWrap(); w != Text::NO_WRAP) {
@@ -497,7 +504,7 @@ void SaveHandler::visitText(XmlNode* layer, const Text* t) {
     writeAudio(text, *t);
 }
 
-void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
+void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const Document* doc) {
     auto* layer = new XmlNode(TAG_NAMES[TagType::LAYER]);
     page->addChild(layer);
     if (l->hasName()) {
@@ -506,7 +513,10 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
 
     this->layerShapeTargets.clear();
     this->referencedTargets.clear();
-    for (const auto& e: l->getElementsView()) {
+    // With what a selection or a gesture holds: it is written like the rest, the tree keeps nothing of the copies
+    std::vector<ElementPtr> copies;
+    const std::vector<const Element*> elements = doc->getElementsToSave(l, copies);
+    for (const Element* e: elements) {
         if (e->getType() == ELEMENT_SHAPE) {
             const auto* s = static_cast<const Shape*>(e);
             if (!s->isClosed()) {
@@ -522,89 +532,105 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
         }
     }
 
-    for (const auto& e: l->getElementsView()) {
-        if (e->getType() == ELEMENT_SHAPE) {
-            visitShape(layer, dynamic_cast<const Shape*>(e));
-        } else if (e->getType() == ELEMENT_STROKE) {
-            auto* s = dynamic_cast<const Stroke*>(e);
-            auto* stroke = new XmlPointNode(TAG_NAMES[TagType::STROKE]);
-            layer->addChild(stroke);
-            visitStroke(stroke, s);
-        } else if (e->getType() == ELEMENT_TEXT) {
-            visitText(layer, dynamic_cast<const Text*>(e));
-        } else if (e->getType() == ELEMENT_IMAGE) {
-            auto* i = dynamic_cast<const Image*>(e);
-            auto* image = new XmlImageNode(TAG_NAMES[TagType::IMAGE]);
-            layer->addChild(image);
+    for (const Element* e: elements) {
+        const size_t first = layer->getChildren().size();
+        visitElement(layer, e, *doc);
 
-            if (i->getId() != 0 && this->referencedTargets.contains(i->getId())) {
-                char idStr[17];
-                snprintf(idStr, sizeof(idStr), "%016" PRIx64, static_cast<uint64_t>(i->getId()));
-                image->setAttrib(xoj::xml_attrs::ID_STR, idStr);
+        const bool isLinkTag = e->getType() == ELEMENT_LINK;  // It has always had an address, be it empty
+        const auto address =
+                isLinkTag || (e->getLink() && allowElementLinks()) ? toLinkAddress(e->getLink(), *doc) : std::string();
+        if (isLinkTag || !address.empty()) {
+            // An element can be written as several tags (a shape in a format without shapes)
+            for (size_t i = first; i < layer->getChildren().size(); ++i) {
+                layer->getChildren()[i]->setAttrib(xoj::xml_attrs::URL_STR, address);
             }
-
-            visitImage(image, i);
-            if (isMatrixPositiveScaling(*i)) {
-                // Save as file version 4 for backward compatibility
-                Range r(i->getBoundingBox());
-                image->setAttrib(xoj::xml_attrs::LEFT_POS_STR, r.minX);
-                image->setAttrib(xoj::xml_attrs::TOP_POS_STR, r.minY);
-                image->setAttrib(xoj::xml_attrs::RIGHT_POS_STR, r.maxX);
-                image->setAttrib(xoj::xml_attrs::BOTTOM_POS_STR, r.maxY);
-                // Add metadata to allow for lazy loading
-                const auto& s = i->getNaturalSize();
-                image->setAttrib(xoj::xml_attrs::NATURAL_SIZE_STR, std::vector<double>{s.width, s.height});
-            } else {
-                image->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*i));
-                if (i->hasNaturalSize()) {
-                    const auto& s = i->getNaturalSize();
-                    image->setAttrib(xoj::xml_attrs::NATURAL_SIZE_STR, std::vector<double>{s.width, s.height});
-                }
-            }
-        } else if (e->getType() == ELEMENT_TEXIMAGE) {
-            auto* i = dynamic_cast<const TexImage*>(e);
-            auto* image = new XmlTexNode(TAG_NAMES[TagType::TEXIMAGE], std::string(i->getBinaryData()));
-            layer->addChild(image);
-
-            if (i->getId() != 0 && this->referencedTargets.contains(i->getId())) {
-                char idStr[17];
-                snprintf(idStr, sizeof(idStr), "%016" PRIx64, static_cast<uint64_t>(i->getId()));
-                image->setAttrib(xoj::xml_attrs::ID_STR, idStr);
-            }
-
-            image->setAttrib(xoj::xml_attrs::TEXT_STR, i->getText().c_str());
-            Color texColor = i->getColor();
-            texColor.alpha = 0xff;
-            if (texColor != Colors::black) {
-                image->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(texColor).c_str());
-            }
-            if (isMatrixPositiveScaling(*i)) {
-                // Save as file version 4 for backward compatibility
-                Range r(i->getBoundingBox());
-                image->setAttrib(xoj::xml_attrs::LEFT_POS_STR, r.minX);
-                image->setAttrib(xoj::xml_attrs::TOP_POS_STR, r.minY);
-                image->setAttrib(xoj::xml_attrs::RIGHT_POS_STR, r.maxX);
-                image->setAttrib(xoj::xml_attrs::BOTTOM_POS_STR, r.maxY);
-                // Add metadata to allow for lazy loading
-                const auto& s = i->getNaturalSize();
-                image->setAttrib(xoj::xml_attrs::NATURAL_SIZE_STR, std::vector<double>{s.width, s.height});
-            } else {
-                image->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*i));
-            }
-        } else if (e->getType() == ELEMENT_LINK) {
-            auto* l = dynamic_cast<const Link*>(e);
-            auto* link = new XmlTextNode(TAG_NAMES[TagType::LINK], l->getText());
-            layer->addChild(link);
-
-            const XojFont& f = l->getFont();
-
-            link->setAttrib(xoj::xml_attrs::ALIGN_STR, TextAlignment::NAMES[l->getAlignment()]);
-            link->setAttrib(xoj::xml_attrs::FONT_STR, f.getName().c_str());
-            link->setAttrib(xoj::xml_attrs::SIZE_STR, f.getSize());
-            link->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*l));
-            link->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(l->getColor()).c_str());
-            link->setAttrib(xoj::xml_attrs::URL_STR, l->getUrl().c_str());
         }
+    }
+}
+
+bool SaveHandler::allowElementLinks() const { return true; }
+
+void SaveHandler::visitElement(XmlNode* layer, const Element* e, const PageNumbers& pages) {
+    if (e->getType() == ELEMENT_SHAPE) {
+        visitShape(layer, dynamic_cast<const Shape*>(e), pages);
+    } else if (e->getType() == ELEMENT_STROKE) {
+        auto* s = dynamic_cast<const Stroke*>(e);
+        auto* stroke = new XmlPointNode(TAG_NAMES[TagType::STROKE]);
+        layer->addChild(stroke);
+        visitStroke(stroke, s);
+    } else if (e->getType() == ELEMENT_TEXT) {
+        visitText(layer, dynamic_cast<const Text*>(e), pages);
+    } else if (e->getType() == ELEMENT_IMAGE) {
+        auto* i = dynamic_cast<const Image*>(e);
+        auto* image = new XmlImageNode(TAG_NAMES[TagType::IMAGE]);
+        layer->addChild(image);
+
+        if (i->getId() != 0 && this->referencedTargets.contains(i->getId())) {
+            char idStr[17];
+            snprintf(idStr, sizeof(idStr), "%016" PRIx64, static_cast<uint64_t>(i->getId()));
+            image->setAttrib(xoj::xml_attrs::ID_STR, idStr);
+        }
+
+        visitImage(image, i);
+        if (isMatrixPositiveScaling(*i)) {
+            // Save as file version 4 for backward compatibility
+            Range r(i->getBoundingBox());
+            image->setAttrib(xoj::xml_attrs::LEFT_POS_STR, r.minX);
+            image->setAttrib(xoj::xml_attrs::TOP_POS_STR, r.minY);
+            image->setAttrib(xoj::xml_attrs::RIGHT_POS_STR, r.maxX);
+            image->setAttrib(xoj::xml_attrs::BOTTOM_POS_STR, r.maxY);
+            // Add metadata to allow for lazy loading
+            const auto& s = i->getNaturalSize();
+            image->setAttrib(xoj::xml_attrs::NATURAL_SIZE_STR, std::vector<double>{s.width, s.height});
+        } else {
+            image->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*i));
+            if (i->hasNaturalSize()) {
+                const auto& s = i->getNaturalSize();
+                image->setAttrib(xoj::xml_attrs::NATURAL_SIZE_STR, std::vector<double>{s.width, s.height});
+            }
+        }
+    } else if (e->getType() == ELEMENT_TEXIMAGE) {
+        auto* i = dynamic_cast<const TexImage*>(e);
+        auto* image = new XmlTexNode(TAG_NAMES[TagType::TEXIMAGE], std::string(i->getBinaryData()));
+        layer->addChild(image);
+
+        if (i->getId() != 0 && this->referencedTargets.contains(i->getId())) {
+            char idStr[17];
+            snprintf(idStr, sizeof(idStr), "%016" PRIx64, static_cast<uint64_t>(i->getId()));
+            image->setAttrib(xoj::xml_attrs::ID_STR, idStr);
+        }
+
+        image->setAttrib(xoj::xml_attrs::TEXT_STR, i->getText().c_str());
+        Color texColor = i->getColor();
+        texColor.alpha = 0xff;
+        if (texColor != Colors::black) {
+            image->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(texColor).c_str());
+        }
+        if (isMatrixPositiveScaling(*i)) {
+            // Save as file version 4 for backward compatibility
+            Range r(i->getBoundingBox());
+            image->setAttrib(xoj::xml_attrs::LEFT_POS_STR, r.minX);
+            image->setAttrib(xoj::xml_attrs::TOP_POS_STR, r.minY);
+            image->setAttrib(xoj::xml_attrs::RIGHT_POS_STR, r.maxX);
+            image->setAttrib(xoj::xml_attrs::BOTTOM_POS_STR, r.maxY);
+            // Add metadata to allow for lazy loading
+            const auto& s = i->getNaturalSize();
+            image->setAttrib(xoj::xml_attrs::NATURAL_SIZE_STR, std::vector<double>{s.width, s.height});
+        } else {
+            image->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*i));
+        }
+    } else if (e->getType() == ELEMENT_LINK) {
+        auto* l = dynamic_cast<const Link*>(e);
+        auto* link = new XmlTextNode(TAG_NAMES[TagType::LINK], l->getText());
+        layer->addChild(link);
+
+        const XojFont& f = l->getFont();
+
+        link->setAttrib(xoj::xml_attrs::ALIGN_STR, TextAlignment::NAMES[l->getAlignment()]);
+        link->setAttrib(xoj::xml_attrs::FONT_STR, f.getName().c_str());
+        link->setAttrib(xoj::xml_attrs::SIZE_STR, f.getSize());
+        link->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*l));
+        link->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(l->getColor()).c_str());
     }
 }
 
@@ -673,7 +699,7 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
     }
 
     for (const Layer* l: p->getLayersView()) {
-        visitLayer(page, l);
+        visitLayer(page, l, doc);
     }
 }
 

@@ -170,6 +170,8 @@ Changes of the Okumans/xournalpp fork:
 * The print dialog has a tab "Pages" with the same thumbnails to pick what to
   print, kept in step with the dialog's own page range. The Pages sidebar and
   the File menu add "Print Selected Pages..."
+* The print dialog starts with landscape paper if all pages to print are
+  landscape, and with portrait paper otherwise
 * Printing a page range no longer frees memory twice, and an open range such as
   "3-" prints up to the last page instead of nothing
 * The Pages sidebar selects several pages (`Ctrl`/`Shift`+click, `Ctrl+A`),
@@ -184,6 +186,30 @@ Changes of the Okumans/xournalpp fork:
   less of it. Chapter names that are cut in the Contents tab have a tooltip
 * The sidebar tabs look like the buttons below the list, and page previews and
   layers lie in the middle of the sidebar
+* Excalidraw's handwriting font Excalifont (SIL OFL 1.1) is shipped with the
+  program and is the default font of new text, shape labels and links; a saved
+  font setting and existing documents are unchanged. It has Latin, Greek and
+  Cyrillic letters: other scripts fall back to an installed font
+* Text can be highlighted: mark words in the text editor or in the label of a
+  shape and press `Ctrl+Shift+H`, or use the new button next to the text color.
+  One click puts on or removes the color used last; its arrow has six presets,
+  "None" and a custom color. It also works on selected texts. Older versions of
+  this fork open such files without the highlight and drop it when they save
+* Any selected strokes, shapes, images, formulas and text boxes can be a link to
+  a web address or to a page of the notebook: "Link…" in the style bar and the
+  Edit menu (`Ctrl+Shift+K`). Such a link is followed like a link of a PDF: a
+  click with the Hand tool, `Ctrl`+click with any other. A link to a page
+  follows the page when pages are moved, and "Link" elements can lead to pages
+  too. Exported PDFs keep all these links, also over a PDF background
+  * Words of a text or of the label of a shape can be a link of their own: press
+    `Ctrl+Shift+K` while editing, with the words selected or the cursor in one,
+    or paste a web address over selected words. While editing, `Ctrl`+click
+    follows it. Older versions open such files without these links and drop them
+    when they save
+  * Selected text of a PDF has a "Link" button in its floating bar. It underlines
+    the text, and the underlined words are the link
+  * Strikethrough in the text editor moved from `Ctrl+Shift+K` to `Ctrl+Shift+X`
+* An apostrophe in the address of a link no longer breaks the export to PDF
 
 ## 1.3.8
 

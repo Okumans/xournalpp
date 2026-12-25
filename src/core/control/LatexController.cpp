@@ -565,6 +565,7 @@ void LatexController::insertTexImage() {
             if (const ShapeId origId = this->selectedElem->getBindingId(); origId != 0) {
                 this->temporaryRender->setId(origId);
             }
+            this->temporaryRender->setLink(this->selectedElem->getLink());
 
             auto groupUndoAction = std::make_unique<GroupUndoAction>();
             auto deleteUndoAction = std::make_unique<DeleteUndoAction>(page, false);

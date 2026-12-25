@@ -297,6 +297,10 @@ public:
     bool getTextJustify() const;
     void setTextJustify(bool j);
 
+    /// The highlight (background color, with its opacity) of texts used last: what turning the highlight on applies
+    Color getTextHighlightColor() const;
+    void setTextHighlightColor(Color color);
+
     /**
      * Formatting a new, empty text box starts with (session only, never written to the settings).
      * Stored on the Text tool. Callers must tell the style bar (Control::getStyleBarController()->notifyChanged()).

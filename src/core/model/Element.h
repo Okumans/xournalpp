@@ -16,6 +16,7 @@
 #include <functional>  // for function
 #include <memory>      // for unique_ptr
 #include <mutex>    // for mutex
+#include <optional>  // for optional
 #include <vector>   // for vector
 
 #include <gdk/gdk.h>  // for GdkRectangle
@@ -24,6 +25,7 @@
 #include "util/Rectangle.h"                 // for Rectangle
 #include "util/serializing/Serializable.h"  // for Serializable
 
+#include "LinkTarget.h"  // for LinkTargetPtr
 #include "ShapeTypes.h"  // for ShapeId
 
 class ObjectInputStream;
@@ -81,6 +83,15 @@ public:
     virtual void setColor(Color color);
     Color getColor() const;
 
+    /// Where a click on the element leads; nullptr if it is not a link
+    const LinkTargetPtr& getLink() const;
+    void setLink(LinkTargetPtr target);
+
+    /// Whether the element, or a part of it (words of its text), is a link
+    virtual bool hasLinks() const;
+    /// Removes the links `keep` returns false for, those of parts too
+    virtual void keepLinks(const std::function<bool(const LinkTarget&)>& keep);
+
     const xoj::util::Rectangle<double>& getSnappedBounds() const;
 
     const xoj::util::Rectangle<double>& getBoundingBox() const;
@@ -131,9 +142,14 @@ private:
 
     /// The color in RGB format
     Color color{0U};
+
+    LinkTargetPtr link;
 };
 
 namespace xoj {
+
+/// The link all of the elements have (nullptr if none of them has one), or nothing if they differ
+auto commonLink(const std::vector<const Element*>& elements) -> std::optional<LinkTargetPtr>;
 
 auto refElementContainer(const std::vector<ElementPtr>& elements) -> std::vector<Element*>;
 

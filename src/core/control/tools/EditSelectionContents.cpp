@@ -2,7 +2,7 @@
 
 #include <algorithm>   // for min, max, transform
 #include <array>       // for array
-#include <cmath>       // for abs, isnan
+#include <cmath>       // for abs, isnan, sqrt
 #include <cstdint>     // for uint8_t
 #include <functional>  // for function
 #include <iterator>    // for back_insert_iterator
@@ -39,6 +39,7 @@
 #include "undo/GroupUndoAction.h"                 // for GroupUndoAction
 #include "undo/InsertUndoAction.h"                // for InsertsUndoAction
 #include "undo/LineStyleUndoAction.h"             // for LineStyleUndoAction
+#include "undo/LinkUndoAction.h"                  // for LinkUndoAction
 #include "undo/MoveUndoAction.h"                  // for MoveUndoAction
 #include "undo/RotateUndoAction.h"                // for RotateUndoAction
 #include "undo/ScaleUndoAction.h"                 // for ScaleUndoAction
@@ -50,7 +51,7 @@
 #include "undo/UndoRedoHandler.h"                 // for UndoRedoHandler
 #include "util/Assert.h"                          // for xoj_assert
 #include "util/glib_casts.h"                      // for wrap_v
-#include "util/safe_casts.h"                      // for as_signed
+#include "util/safe_casts.h"                      // for as_signed, ceil_cast
 #include "util/serializing/ObjectInputStream.h"   // for ObjectInputStream
 #include "util/serializing/ObjectOutputStream.h"  // for ObjectOutputStream
 #include "view/ElementContainerView.h"            // for ElementContainerView
@@ -381,19 +382,7 @@ bool applyEditToShape(Shape* sh, const xoj::stylebar::StyleEdit& edit, ShapeStyl
 }
 
 bool sameLook(const TextStyleUndoAction::Look& a, const TextStyleUndoAction::Look& b) {
-    if (!(a.font == b.font) || a.color != b.color || a.align != b.align || a.justify != b.justify ||
-        a.runs.size() != b.runs.size()) {
-        return false;
-    }
-    for (size_t i = 0; i < a.runs.size(); ++i) {
-        const auto& x = a.runs[i];
-        const auto& y = b.runs[i];
-        if (x.start != y.start || x.end != y.end || !(x.font == y.font) || x.color != y.color ||
-            x.attributes != y.attributes) {
-            return false;
-        }
-    }
-    return true;
+    return a.font == b.font && a.color == b.color && a.align == b.align && a.justify == b.justify && a.runs == b.runs;
 }
 
 bool applyEditToText(Text* t, const xoj::stylebar::StyleEdit& edit, TextStyleUndoAction& undo) {
@@ -475,6 +464,21 @@ auto EditSelectionContents::setTextFontSize(double size) -> UndoActionPtr {
     xoj::stylebar::StyleEdit edit;
     edit.fontSize = size;
     return applyTextStyleEdit(edit);
+}
+
+auto EditSelectionContents::setLink(const LinkTargetPtr& target) -> UndoActionPtr {
+    auto action = std::make_unique<LinkUndoAction>(this->sourcePage);
+    for (Element* e: this->selected) {
+        if (!sameTarget(e->getLink(), target)) {
+            action->add(e, e->getLink(), target);
+            e->setLink(target);
+        }
+    }
+    if (action->empty()) {
+        return nullptr;
+    }
+    repaintAfterChange();
+    return action;
 }
 
 auto EditSelectionContents::applyStyleEdit(const xoj::stylebar::StyleEdit& edit,
@@ -923,7 +927,7 @@ void EditSelectionContents::paintTransformedClones(cairo_t* cr, double x, double
  * paints the selection
  */
 void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotation, double width, double height,
-                                  double zoom, bool isResizing) {
+                                  double zoom, bool isResizing, const xoj::view::DeviceGrid& grid) {
     if (this->originalBounds.width == 0.0 || this->originalBounds.height == 0.0) {
         return;
     }
@@ -961,8 +965,22 @@ void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotati
     const bool mirrorX = fx < 0;
     const bool mirrorY = fy < 0;
 
+    if (this->crBuffer != nullptr && this->bufferScale != grid.scale) {
+        this->deleteViewBuffer();  // e.g. the window moved to another monitor
+    }
+
     if (this->crBuffer == nullptr) {
-        this->crBuffer = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, wTarget, hTarget);
+        // A buffer of a large selection at a high zoom gets coarser rather than larger
+        const double area = static_cast<double>(wTarget) * hTarget;
+        const double finest =
+                std::min(std::sqrt(MAX_BUFFER_PIXELS / area), MAX_BUFFER_SIDE / std::max(wTarget, hTarget));
+        const double pixelScale = std::clamp(finest, 1.0, std::max(1.0, grid.scale));
+        this->crBuffer = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, ceil_cast<int>(wTarget * pixelScale),
+                                                    ceil_cast<int>(hTarget * pixelScale));
+        cairo_surface_set_device_scale(this->crBuffer, pixelScale, pixelScale);
+        this->bufferWidth = wTarget;
+        this->bufferHeight = hTarget;
+        this->bufferScale = grid.scale;
         this->bufferMirroredX = mirrorX;
         this->bufferMirroredY = mirrorY;
         cairo_t* cr2 = cairo_create(this->crBuffer);
@@ -998,18 +1016,17 @@ void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotati
 
     cairo_save(cr);
 
-    int wImg = cairo_image_surface_get_width(this->crBuffer);
-    int hImg = cairo_image_surface_get_height(this->crBuffer);
-    if (wImg <= 0 || hImg <= 0) {
+    if (cairo_surface_status(this->crBuffer) != CAIRO_STATUS_SUCCESS) {
         cairo_restore(cr);
         return;
     }
 
-    double sx = static_cast<double>(wTarget) / wImg;
-    double sy = static_cast<double>(hTarget) / hImg;
+    double sx = static_cast<double>(wTarget) / this->bufferWidth;
+    double sy = static_cast<double>(hTarget) / this->bufferHeight;
 
     // crBuffer is rasterized unrotated (cr itself carries any rotation transform), so rotation does not invalidate it.
-    if (wTarget != wImg || hTarget != hImg || mirrorX != this->bufferMirroredX || mirrorY != this->bufferMirroredY) {
+    if (wTarget != this->bufferWidth || hTarget != this->bufferHeight || mirrorX != this->bufferMirroredX ||
+        mirrorY != this->bufferMirroredY) {
         if (!this->rescaleId) {
             this->rescaleId = g_idle_add(xoj::util::wrap_v<repaintSelection>, this);
         }
@@ -1018,6 +1035,16 @@ void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotati
 
     double dx = static_cast<int>(std::min(x, x + width) * zoom / sx);
     double dy = static_cast<int>(std::min(y, y + height) * zoom / sy);
+
+    // Start on a device pixel, or the buffer is resampled at a fractional scale
+    cairo_matrix_t matrix;
+    cairo_get_matrix(cr, &matrix);
+    if (matrix.xy == 0.0 && matrix.yx == 0.0) {
+        cairo_user_to_device(cr, &dx, &dy);
+        dx = xoj::view::snapToDevicePixel(dx, grid.scale, grid.offsetX);
+        dy = xoj::view::snapToDevicePixel(dy, grid.scale, grid.offsetY);
+        cairo_device_to_user(cr, &dx, &dy);
+    }
 
     cairo_set_source_surface(cr, this->crBuffer, dx, dy);
     cairo_paint(cr);

@@ -12,6 +12,8 @@
 
 #include <gtest/gtest.h>
 
+#include "control/layer/LayerController.h"
+
 #include "LuaApiFixture.h"
 
 #ifdef ENABLE_PLUGINS
@@ -109,6 +111,92 @@ TEST_F(LuaApiTest, validBatchesKeepTheirResults) {
     EXPECT_FALSE(changed());
 }
 
+TEST_F(LuaApiTest, renamingALayerCanBeUndone) {
+    run("app.setCurrentLayerName('Notes')");
+    EXPECT_EQ(control->getLayerController()->getCurrentLayerName(), "Notes");
+    EXPECT_TRUE(changed());
+    ASSERT_TRUE(canUndo());
+    undo();
+    EXPECT_FALSE(page->getSelectedLayer()->hasName());
+    EXPECT_FALSE(changed());
+
+    run("app.setCurrentLayerName('Layer 1')");  // what it is called already
+    EXPECT_FALSE(changed());
+}
+
+TEST_F(LuaApiTest, renamingTheBackgroundCanBeUndone) {
+    run("app.setBackgroundName('Paper')");
+    EXPECT_EQ(page->getBackgroundName(), "Paper");
+    undo();
+    EXPECT_FALSE(page->backgroundHasName());
+}
+
+TEST_F(LuaApiTest, deletePagesDeletesTheNamedPagesAsOneUndoStep) {
+    for (size_t i = 1; i < 4; i++) {
+        control->insertNewPage(i, false);
+    }
+    control->firePageSelected(size_t{2});
+    const PageRef current = control->getCurrentPage();
+
+    auto out = run("report(pcall(app.deletePages, {1, 2, 3, 4}))\n"
+                   "report(pcall(app.deletePages, {5}))\n"
+                   "report(pcall(app.deletePages, {'x'}))\n"
+                   "app.deletePages({})\n"
+                   "app.deletePages({4, 1, 4})");
+    ASSERT_EQ(out.size(), 3u);
+    for (const auto& line: out) {
+        EXPECT_EQ(line.rfind("false ", 0), 0u) << line;
+    }
+    EXPECT_EQ(control->getDocument()->getPageCount(), 2u);
+    EXPECT_EQ(control->getCurrentPage(), current);
+    undo();
+    EXPECT_EQ(control->getDocument()->getPageCount(), 4u);
+}
+
+TEST_F(LuaApiTest, addToSelectionWithASelectionOnAnotherPage) {
+    control->insertNewPage(1, false);
+    run("app.setCurrentPage(1)\n"
+        "local a = app.addStrokes{ strokes = { { x = {10, 50}, y = {10, 10} } } }\n"
+        "app.addToSelection(a)\n"
+        "app.setCurrentPage(2)\n"
+        "local b = app.addStrokes{ strokes = { { x = {10, 50}, y = {20, 20} } } }\n"
+        "app.addToSelection(b)");
+    auto* selection = xournal->getSelection();
+    ASSERT_TRUE(selection);
+    const PageRef second = control->getDocument()->getPage(1);
+    EXPECT_EQ(selection->getSourcePage(), second);
+    EXPECT_EQ(selection->getElementsView().size(), 1u);
+    EXPECT_EQ(elementCount(), 1u);  // the stroke of the first page is back on it
+    control->clearSelectionEndText();
+    EXPECT_EQ(elementCount(), 1u);
+    EXPECT_EQ(second->getSelectedLayer()->getElementsView().size(), 1u);
+}
+
+TEST_F(LuaApiTest, addToSelectionWithNothingToAddMakesNoSelection) {
+    addStroke(100);
+    run("app.addToSelection({})");
+    EXPECT_FALSE(xournal->getSelection());
+}
+
+TEST_F(LuaApiTest, anImageBeyondThePageKeepsItsSize) {
+    TestPlugin& images = load("");
+    run(writeImage(images.dir) +
+        "app.addImages{ images = { { path = imagePath, x = 700, y = 100 }, { path = imagePath, x = 100, y = 900 } } }");
+    control->clearSelectionEndText();
+    ASSERT_EQ(elementCount(), 2u);
+    for (const auto* e: page->getSelectedLayer()->getElementsView()) {
+        const auto box = e->getBoundingBox();
+        EXPECT_NEAR(box.width, 8, 0.1);
+        EXPECT_NEAR(box.height, 8, 0.1);
+    }
+}
+
+TEST_F(LuaApiTest, aLayerNumberBeyondTheRangeOfIntIsNamedInTheError) {
+    auto out = run("report(select(2, pcall(app.setCurrentLayer, 4294967301)))");
+    ASSERT_EQ(out.size(), 1u);
+    EXPECT_NE(out[0].find("No layer with layer ID 4294967301"), std::string::npos) << out[0];
+}
+
 TEST_F(LuaApiTest, anErrorValueWhichIsNotAStringDoesNotEndTheApplication) {
     TestPlugin& p = load("function run() error({}) end\n"
                          "function withName() error(setmetatable({}, {__tostring = function() return 'x' end})) end\n"
@@ -152,6 +240,7 @@ local calls = {
     setCurrentLayer = function() app.setCurrentLayer(1) end,
     setLayerVisibility = function() app.setLayerVisibility(true) end,
     setCurrentLayerName = function() app.setCurrentLayerName('a') end,
+    deletePages = function() app.deletePages({1}) end,
     setBackgroundName = function() app.setBackgroundName('a') end,
     getDisplayDpi = function() app.getDisplayDpi() end,
     getZoom = function() app.getZoom() end,
@@ -205,7 +294,7 @@ TEST(LuaApiLoadTest, noCallAtLoadTimeOrInInitUiEndsTheApplication) {
         plugin.initUi();
         auto out = plugin.output();
         EXPECT_TRUE(plugin.valid());
-        EXPECT_EQ(out.size(), 2u * 48u);
+        EXPECT_EQ(out.size(), 2u * 49u);
         for (const std::string& line: out) {
             if (line.find(" getStrokes ") != std::string::npos || line.find(" addStrokes ") != std::string::npos) {
                 EXPECT_NE(line.find("false"), std::string::npos) << line;

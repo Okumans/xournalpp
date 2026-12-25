@@ -26,6 +26,7 @@ Tool::Tool(const Tool& t):
         shapeHeadStyle{t.shapeHeadStyle},
         shapeOpacity{t.shapeOpacity},
         shapePathMode{t.shapePathMode},
+        textHighlightColor{t.textHighlightColor},
         textDefaultBold{t.textDefaultBold},
         textDefaultItalic{t.textDefaultItalic},
         textDefaultAttributes{t.textDefaultAttributes} {

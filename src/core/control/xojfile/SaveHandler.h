@@ -35,9 +35,11 @@ class ProgressListener;
 class AudioAttachment;
 class AudioContent;
 class Document;
+class Element;
 class Image;
 class Layer;
 class OutputStream;
+class PageNumbers;
 class Shape;
 class Stroke;
 class Text;
@@ -100,13 +102,19 @@ protected:
     static std::string getColorStr(Color c, unsigned char alpha = 0xff);
 
     virtual void visitPage(XmlNode* root, ConstPageRef p, const Document* doc, int id, const fs::path& target);
-    virtual void visitLayer(XmlNode* page, const Layer* l);
+    virtual void visitLayer(XmlNode* page, const Layer* l, const Document* doc);
+    /// Writes the tag(s) of an element, without its link
+    void visitElement(XmlNode* layer, const Element* e, const PageNumbers& pages);
+    /// Whether any element can have the address of a link, not only the element made for it
+    virtual bool allowElementLinks() const;
     virtual void visitImage(XmlImageNode* image, const Image* i);
-    virtual void visitShape(XmlNode* layer, const Shape* s);
+    virtual void visitShape(XmlNode* layer, const Shape* s, const PageNumbers& pages);
     /// For formats without shape support: writes the shape as plain strokes (via visitStroke)
-    void visitShapeAsStrokes(XmlNode* layer, const Shape* s);
+    void visitShapeAsStrokes(XmlNode* layer, const Shape* s, const PageNumbers& pages);
     virtual void visitStroke(XmlPointNode* stroke, const Stroke* s);
-    void visitText(XmlNode* layer, const Text* t);
+    void visitText(XmlNode* layer, const Text* t, const PageNumbers& pages);
+    /// The `styles` attribute: empty if there is nothing to write
+    std::string stylesOf(const Text& t, const PageNumbers& pages) const;
 
     /**
      * Export the fill attributes

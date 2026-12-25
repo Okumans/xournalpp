@@ -246,7 +246,8 @@ EditSelection::EditSelection(Control* ctrl, InsertionOrder elts, const PageRef& 
         sourceLayer(layer),
         view(view),
         undo(ctrl->getUndoRedoHandler()),
-        snappingHandler(ctrl->getSettings()) {
+        snappingHandler(ctrl->getSettings()),
+        document(ctrl->getDocument()) {
     snappingHandler.setPageRef(page);
     const Rectangle<double> frame = frameAround(bounds, 2. * this->btnWidth / view->getXournal()->getZoom());
     x = frame.x;
@@ -257,6 +258,7 @@ EditSelection::EditSelection(Control* ctrl, InsertionOrder elts, const PageRef& 
     this->contents = std::make_unique<EditSelectionContents>(this->getRect(), this->snappedBounds, this->sourcePage,
                                                              this->sourceLayer, this->view);
     this->contents->replaceInsertionOrder(std::move(elts));
+    this->document->addElementHolder(this);
 
     cairo_matrix_init_identity(&this->cmatrix);
     this->view->getXournal()->getCursor()->setRotationAngle(0);
@@ -271,8 +273,10 @@ EditSelection::EditSelection(Control* ctrl, const PageRef& page, Layer* layer, X
         sourceLayer(layer),
         view(view),
         undo(ctrl->getUndoRedoHandler()),
-        snappingHandler(ctrl->getSettings()) {
+        snappingHandler(ctrl->getSettings()),
+        document(ctrl->getDocument()) {
     snappingHandler.setPageRef(page);
+    this->document->addElementHolder(this);
 }
 
 EditSelection::~EditSelection() {
@@ -280,6 +284,25 @@ EditSelection::~EditSelection() {
     this->cancelDrag();  // before the elements go back to the layer
     this->edgePanHandler.cancel();
     finalizeSelection();
+    this->document->removeElementHolder(this);
+}
+
+auto EditSelection::copyHeldElements(const Layer* layer) const -> InsertionOrder {
+    // As finalizeSelection() does it
+    const PageRef page = this->view->getPage();
+    const Layer* target =
+            page == this->sourcePage || page->getLayers().empty() ? this->sourceLayer : page->getSelectedLayer();
+    InsertionOrder copies;
+    if (layer != target) {
+        return copies;
+    }
+    const SelectionTransform t = this->transform();
+    for (const auto& [e, pos]: getInsertionOrder()) {
+        auto copy = e->clone();
+        t.apply(*copy);
+        copies.emplace_back(std::move(copy), pos);
+    }
+    return copies;
 }
 
 /**
@@ -307,6 +330,9 @@ void EditSelection::finalizeSelection() {
 
     this->view = v;
 
+    // Locked from the moment the selection gives the elements up: a writer finds them in the one place or the other
+    auto* doc = view->getXournal()->getControl()->getDocument();
+    doc->lock();
     auto insertOrder = this->contents->makeMoveEffective(this->getRect(), this->snappedBounds, this->rotation);
 
 
@@ -316,9 +342,6 @@ void EditSelection::finalizeSelection() {
     for (auto&& [e, index]: insertOrder) {
         elementsRange = elementsRange.unite(Range(e->getBoundingBox()));
     }
-
-    auto* doc = view->getXournal()->getControl()->getDocument();
-    doc->lock();
 
     Layer* destinationLayer = this->view->getPage()->getSelectedLayer();
     for (auto&& [e, index]: insertOrder) {
@@ -452,6 +475,36 @@ bool EditSelection::applyStyleEdit(const xoj::stylebar::StyleEdit& edit, const x
     }
     this->undo->addUndoAction(std::move(action));
     return true;
+}
+
+bool EditSelection::setLink(const LinkTargetPtr& target) {
+    UndoActionPtr action = this->contents->setLink(target);
+    if (!action) {
+        return false;
+    }
+    this->undo->addUndoAction(std::move(action));
+    return true;
+}
+
+auto EditSelection::getLink() const -> std::optional<LinkTargetPtr> {
+    const auto elements = this->getElementsView();
+    return xoj::commonLink({elements.begin(), elements.end()});
+}
+
+auto EditSelection::getLinkAt(double x, double y) const -> LinkTargetPtr {
+    using namespace xoj::interaction;
+    PickLayer linked;
+    for (const Element* e: this->getElementsView()) {
+        if (e->hasLinks()) {
+            linked.elements.push_back(e);
+        }
+    }
+    LinkedWordsCache words;
+    if (const auto link = linkAmong(std::span(&linked, 1), x, y, this->view->getXournal()->getZoom(),
+                                    HitPurpose::Activate, words)) {
+        return link->target;
+    }
+    return getLink().value_or(LinkTargetPtr{});
 }
 
 auto EditSelection::setTextAlignment(TextAlignment::Value alignment) -> UndoActionPtr {
@@ -1738,7 +1791,7 @@ void EditSelection::setHoveredHandle(CursorSelectionType type, std::optional<std
  * Paints the selection to cr, with the given zoom factor. The coordinates of cr
  * should be relative to the provided view by getView() (use translateEvent())
  */
-void EditSelection::paint(cairo_t* cr, double zoom) {
+void EditSelection::paint(cairo_t* cr, double zoom, const xoj::view::DeviceGrid& grid) {
     double x = this->x;
     double y = this->y;
 
@@ -1765,7 +1818,7 @@ void EditSelection::paint(cairo_t* cr, double zoom) {
             this->mouseDownType == CURSOR_SELECTION_LEFT || this->mouseDownType == CURSOR_SELECTION_RIGHT ||
             this->mouseDownType == CURSOR_SELECTION_TOP_LEFT || this->mouseDownType == CURSOR_SELECTION_TOP_RIGHT ||
             this->mouseDownType == CURSOR_SELECTION_BOTTOM_LEFT || this->mouseDownType == CURSOR_SELECTION_BOTTOM_RIGHT;
-    this->contents->paint(cr, x, y, this->rotation, this->width, this->height, zoom, isResizing);
+    this->contents->paint(cr, x, y, this->rotation, this->width, this->height, zoom, isResizing, grid);
 
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
 

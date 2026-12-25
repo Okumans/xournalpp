@@ -27,6 +27,7 @@
 #include "gui/toolbarMenubar/SizeOrFontItem.h"
 #include "gui/toolbarMenubar/model/ColorPalette.h"
 #include "model/LineStyle.h"
+#include "model/LinkTarget.h"
 #include "model/ShapeTypes.h"
 #include "model/TextAlignment.h"
 #include "util/Color.h"
@@ -69,6 +70,7 @@ StyleBarState rectangles(size_t key = 1) {
     st.showWidth = true;
     st.showLineStyle = true;
     st.showOpacity = true;
+    st.canLink = true;
     st.canOrder = true;
     st.color = Color(0xff0000ffU);
     st.fill = std::optional<Color>{};
@@ -177,6 +179,9 @@ StyleBarState textEditorState(size_t key = 20, bool linearLabel = false) {
     st.textSuperscript = false;
     st.textSubscript = false;
     st.textColor = Color(0xff112233U);
+    st.showTextHighlight = true;
+    st.textHighlight = std::optional<Color>{};
+    st.lastTextHighlight = Color(0x80ffe066U);
     if (!linearLabel) {
         st.textAlignment = TextAlignment::LEFT;
         st.textJustify = true;
@@ -515,7 +520,7 @@ TEST_F(StyleBarTest, TextEditorControlsAndFocusRestoreOnPopoverClose) {
     for (const auto& [name, tooltip]:
          {std::pair{"styleBarBold", "Bold (Ctrl+B)"}, std::pair{"styleBarItalic", "Italic (Ctrl+I)"},
           std::pair{"styleBarUnderline", "Underline (Ctrl+U)"},
-          std::pair{"styleBarStrikethrough", "Strikethrough (Ctrl+Shift+K)"}}) {
+          std::pair{"styleBarStrikethrough", "Strikethrough (Ctrl+Shift+X)"}}) {
         EXPECT_STREQ(gtk_widget_get_tooltip_text(findByName(styleGroup, name)), tooltip) << name;
     }
 
@@ -536,6 +541,70 @@ TEST_F(StyleBarTest, TextEditorControlsAndFocusRestoreOnPopoverClose) {
     // Linear label hides align/justify
     setState(textEditorState(21, true));
     EXPECT_FALSE(groupVisible("textAlign"));
+}
+
+TEST_F(StyleBarTest, HighlightTogglesTheLastColorAndPicksOthers) {
+    setState(textEditorState());
+    GtkWidget* group = bar->groupWidget(StyleGroup::TextColor);
+    auto* toggle = GTK_TOGGLE_BUTTON(findByName(group, "styleBarHighlight"));
+    auto* arrow = GTK_MENU_BUTTON(findByName(group, "styleBarHighlightColors"));
+    ASSERT_NE(toggle, nullptr);
+    ASSERT_NE(arrow, nullptr);
+    EXPECT_STREQ(gtk_widget_get_tooltip_text(GTK_WIDGET(toggle)), "Highlight (Ctrl+Shift+H)");
+    EXPECT_STREQ(gtk_widget_get_tooltip_text(GTK_WIDGET(arrow)), "Highlight colors");
+    auto* value = GTK_STACK(gtk_button_get_child(GTK_BUTTON(toggle)));
+
+    // One click applies the color used last, the next one removes the highlight
+    EXPECT_FALSE(gtk_toggle_button_get_active(toggle));
+    g_signal_emit_by_name(toggle, "clicked");
+    ASSERT_EQ(source.applyCount, 1);
+    ASSERT_TRUE(source.lastEdit.textHighlight);
+    EXPECT_EQ(*source.lastEdit.textHighlight, Color(0x80ffe066U));
+    auto on = textEditorState();
+    on.textHighlight = std::optional<Color>(Color(0x808ce99aU));
+    setState(on);
+    EXPECT_TRUE(gtk_toggle_button_get_active(toggle));
+    EXPECT_EQ(source.applyCount, 1) << "showing a state is no edit";
+    g_signal_emit_by_name(toggle, "clicked");
+    ASSERT_EQ(source.applyCount, 2);
+    ASSERT_TRUE(source.lastEdit.textHighlight);
+    EXPECT_FALSE(*source.lastEdit.textHighlight);
+
+    // Mixed: neither on nor off, and a click highlights everything
+    auto mixed = textEditorState();
+    mixed.textHighlight.reset();
+    setState(mixed);
+    EXPECT_STREQ(gtk_stack_get_visible_child_name(value), "mixed");
+    EXPECT_FALSE(gtk_toggle_button_get_active(toggle));
+    g_signal_emit_by_name(toggle, "clicked");
+    ASSERT_TRUE(*source.lastEdit.textHighlight);
+
+    // The six presets, the one in use marked; they keep the text readable by being translucent
+    setState(on);
+    EXPECT_STREQ(gtk_stack_get_visible_child_name(value), "chip");
+    gtk_menu_button_popup(arrow);
+    pump(60);
+    GtkWidget* popover = GTK_WIDGET(gtk_menu_button_get_popover(arrow));
+    std::vector<GtkWidget*> swatches;
+    collectWithClass(popover, "style-bar-swatch", swatches);
+    ASSERT_EQ(swatches.size(), 6u);
+    EXPECT_STREQ(gtk_widget_get_tooltip_text(swatches[0]), "Yellow highlight");
+    EXPECT_FALSE(gtk_widget_has_css_class(swatches[0], "selected"));
+    EXPECT_TRUE(gtk_widget_has_css_class(swatches[1], "selected"));
+    g_signal_emit_by_name(swatches[2], "clicked");
+    pump(20);
+    ASSERT_TRUE(*source.lastEdit.textHighlight);
+    EXPECT_EQ(**source.lastEdit.textHighlight, Color(116, 192, 252, 0x80));
+    EXPECT_FALSE(gtk_widget_get_visible(popover));
+
+    g_signal_emit_by_name(findByName(popover, "styleBarNoHighlight"), "clicked");
+    ASSERT_TRUE(source.lastEdit.textHighlight);
+    EXPECT_FALSE(*source.lastEdit.textHighlight);
+
+    // Only for text: the label of a selected shape has the color alone
+    setState(labelled());
+    EXPECT_FALSE(gtk_widget_is_visible(GTK_WIDGET(toggle)));
+    EXPECT_TRUE(gtk_widget_get_visible(findByName(group, "styleBarTextColor")));
 }
 
 TEST_F(StyleBarTest, NonEditingLabelledShapeHidesFontFamilyAndJustify) {
@@ -570,6 +639,26 @@ TEST_F(StyleBarTest, OrderGroupHasFourButtons) {
     EXPECT_EQ(*source.lastEdit.order, OrderChange::BringToFront);
 }
 
+TEST_F(StyleBarTest, LinkButtonShowsWhetherThereIsALink) {
+    StyleBarState st = rectangles();
+    st.link = LinkTargetPtr{};
+    setState(st);
+    std::vector<GtkWidget*> buttons;
+    collectButtons(bar->groupWidget(StyleGroup::Link), buttons);
+    ASSERT_EQ(buttons.size(), 1u);
+    EXPECT_STREQ(gtk_actionable_get_action_name(GTK_ACTIONABLE(buttons[0])), "win.edit-link");
+    const auto marked = [&]() { return (gtk_widget_get_state_flags(buttons[0]) & GTK_STATE_FLAG_CHECKED) != 0; };
+    EXPECT_FALSE(marked());
+    st.link = std::make_shared<UrlTarget>("https://example.org");
+    setState(st);
+    EXPECT_TRUE(marked());
+    st.link.reset();  // some have one, or they differ
+    setState(st);
+    EXPECT_TRUE(marked());
+    setState(penTool());
+    EXPECT_FALSE(groupVisible("link"));
+}
+
 TEST_F(StyleBarTest, OverflowMovesLowestPriorityGroups) {
     setState(rectangles());
     GtkWidget* row = findByName(GTK_WIDGET(slot), "styleBarRow");
@@ -585,7 +674,7 @@ TEST_F(StyleBarTest, OverflowMovesLowestPriorityGroups) {
     allocateRow(row, 1100);
     EXPECT_FALSE(inRow(more));
     for (StyleGroup g: {StyleGroup::Stroke, StyleGroup::Fill, StyleGroup::Width, StyleGroup::LineStyle,
-                        StyleGroup::Corners, StyleGroup::Opacity, StyleGroup::Order}) {
+                        StyleGroup::Corners, StyleGroup::Opacity, StyleGroup::Link, StyleGroup::Order}) {
         EXPECT_TRUE(inRow(bar->groupWidget(g))) << static_cast<int>(g);
         EXPECT_FALSE(gtk_widget_get_visible(bar->menuGroupWidget(g))) << static_cast<int>(g);
     }

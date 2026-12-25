@@ -387,6 +387,10 @@ auto PopplerGlibPage::selectTextLines(const XojPdfRectangle& selectRect, XojPdfP
 
         // helper to add only those rectangles that are contained in the selection region
         const auto addTextRectsInRegion = [&](const PopplerRectangle& r) {
+            constexpr double MIN_SIZE = 0.01;  // a line break has no width
+            if (r.x2 - r.x1 < MIN_SIZE || r.y2 - r.y1 < MIN_SIZE) {
+                return;
+            }
             auto crect = cairoRectFromDouble(r.x1, r.y1, r.x2 - r.x1, r.y2 - r.y1);
             if (cairo_region_contains_rectangle(region, &crect) == CAIRO_REGION_OVERLAP_IN) {
                 textRects.emplace_back(r.x1, r.y1, r.x2, r.y2);

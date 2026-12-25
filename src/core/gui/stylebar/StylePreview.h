@@ -11,6 +11,7 @@
 #include <gtk/gtk.h>  // for GtkWidget
 
 #include "model/ShapeTypes.h"  // for ShapeCorners, PathMode, ArrowHead
+#include "util/Color.h"        // for Color
 
 namespace xoj::stylebar::preview {
 
@@ -28,5 +29,8 @@ GtkWidget* newNoFill(int size = 16);
 
 /// A hollow circle: stroke fill turned off
 GtkWidget* newHollowDot(int size = 16);
+
+/// A letter on a rounded chip of the colour: highlighted text
+GtkWidget* newHighlight(Color color);
 
 }  // namespace xoj::stylebar::preview

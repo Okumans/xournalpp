@@ -923,7 +923,7 @@ TEST_F(DrawingInteractionTest, statusLineReportsToolPageLayerAndZoom) {
     auto* layerBox = gtk_widget_get_first_child(window->get("statusLayer"));
     auto* layerMenu = GTK_MENU_BUTTON(gtk_widget_get_first_child(layerBox));
     auto* layerName = GTK_LABEL(gtk_menu_button_get_child(layerMenu));
-    control->getLayerController()->setCurrentLayerName("Notes");
+    control->getLayerController()->renameLayer(control->getLayerController()->getCurrentLayerId(), "Notes");
     EXPECT_STREQ(gtk_label_get_text(layerName), "Notes");
 }
 

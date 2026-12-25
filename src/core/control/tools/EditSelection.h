@@ -23,8 +23,10 @@
 #include <cairo.h>  // for cairo_t, cairo_matrix_t
 
 #include "control/interaction/ElementInteraction.h"  // for SelectionLook, ElementHandle
+#include "gui/widgets/TileSnap.h"                    // for DeviceGrid
 #include "model/Element.h"                           // for Element, Element::Index
 #include "model/ElementContainer.h"                  // for ElementContainer
+#include "model/ElementHolder.h"                     // for ElementHolder
 #include "model/ElementInsertionPosition.h"          // for InsertionOrder
 #include "model/PageRef.h"                           // for PageRef
 #include "model/Text.h"                              // for Text::InlineAttribute
@@ -94,7 +96,7 @@ auto addElementsFromActiveLayer(Control* ctrl, EditSelection* base, const Insert
         -> std::unique_ptr<EditSelection>;
 };  // namespace SelectionFactory
 
-class EditSelection: public ElementContainer, public Serializable {
+class EditSelection: public ElementContainer, public Serializable, public ElementHolder {
 public:
     EditSelection(Control* ctrl, InsertionOrder elts, const PageRef& page, Layer* layer, XojPageView* view,
                   const Range& bounds, const Range& snappingBounds);
@@ -103,6 +105,9 @@ public:
     EditSelection(Control* ctrl, const PageRef& page, Layer* layer, XojPageView* view);
 
     ~EditSelection() override;
+
+    /// The selected elements are on no layer until the selection ends: as shown, on the layer they would go to
+    InsertionOrder copyHeldElements(const Layer* layer) const override;
 
 public:
     /**
@@ -228,6 +233,15 @@ public:
     [[nodiscard]] bool applyStyleEdit(const xoj::stylebar::StyleEdit& edit,
                                       const xoj::stylebar::StyleApplyContext& ctx);
 
+    /// Makes every element a link to `target`, or none of them (nullptr), as one undo step added to the undo history
+    /// here. Returns whether something changed.
+    bool setLink(const LinkTargetPtr& target);
+    /// The link all of the elements have, or nothing if they differ
+    std::optional<LinkTargetPtr> getLink() const;
+    /// The link of the selected element at a position in page coordinates of the view. Next to an element, but still in
+    /// the frame, it is the link they all have.
+    LinkTargetPtr getLinkAt(double x, double y) const;
+
     /**
      * Whole-box formatting of all the text boxes of the selection, one undo action for all of them (or nullptr if
      * there is none, or if nothing changes). Same convention as setFont: the caller adds the undo action.
@@ -310,7 +324,7 @@ public:
      * Paints the selection to cr, with the given zoom factor. The coordinates of cr
      * should be relative to the provided view by getView() (use translateEvent())
      */
-    void paint(cairo_t* cr, double zoom);
+    void paint(cairo_t* cr, double zoom, const xoj::view::DeviceGrid& grid = {});
     void invalidateRenderBuffer();
     bool hasPendingRescale() const;
 
@@ -594,6 +608,9 @@ private:  // HANDLER
      * The handler for snapping points
      */
     SnapToGridInputHandler snappingHandler;
+
+    /// Told that this holds elements of it (ElementHolder)
+    Document* document;
 
     /**
      * Edge pan timer
