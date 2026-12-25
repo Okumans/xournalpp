@@ -1017,23 +1017,27 @@ TEST_F(StyleBarTest, FontChooserStartsAtTheCurrentFamily) {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
     GtkWindow* dialog = nullptr;
-    ASSERT_TRUE(waitFor(5000, [&] {
-        GListModel* toplevels = gtk_window_get_toplevels();
-        for (guint i = 0; i < g_list_model_get_n_items(toplevels); i++) {
-            gpointer w = g_list_model_get_item(toplevels, i);
-            if (GTK_IS_FONT_CHOOSER(w)) {
-                dialog = GTK_WINDOW(w);
-            }
-            g_object_unref(w);
-        }
-        return dialog != nullptr;
-    }));
+    ASSERT_TRUE(waitFor(
+            [&] {
+                GListModel* toplevels = gtk_window_get_toplevels();
+                for (guint i = 0; i < g_list_model_get_n_items(toplevels); i++) {
+                    gpointer w = g_list_model_get_item(toplevels, i);
+                    if (GTK_IS_FONT_CHOOSER(w)) {
+                        dialog = GTK_WINDOW(w);
+                    }
+                    g_object_unref(w);
+                }
+                return dialog != nullptr;
+            },
+            5));
     std::string selected;
-    waitFor(5000, [&] {
-        PangoFontFamily* family = gtk_font_chooser_get_font_family(GTK_FONT_CHOOSER(dialog));
-        selected = family ? pango_font_family_get_name(family) : "";
-        return selected == wanted;
-    });
+    waitFor(
+            [&] {
+                PangoFontFamily* family = gtk_font_chooser_get_font_family(GTK_FONT_CHOOSER(dialog));
+                selected = family ? pango_font_family_get_name(family) : "";
+                return selected == wanted;
+            },
+            5);
 #pragma GCC diagnostic pop
     EXPECT_EQ(selected, wanted);
     gtk_window_destroy(dialog);
