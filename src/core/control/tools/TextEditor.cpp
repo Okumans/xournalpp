@@ -2500,6 +2500,7 @@ void TextEditor::finalizeEdition() {
 }
 
 void TextEditor::commit() {
+    this->commitImContext();
     this->updateTextElementContent();
     this->noteUncommittedWork();
     if (this->getUncommittedWork()) {

@@ -22,6 +22,7 @@
 
 #include "../TextEditorTestPeer.h"
 #include "control/Control.h"
+#include "control/OutputSource.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
 #include "control/jobs/XournalScheduler.h"
@@ -40,6 +41,8 @@
 #include "undo/UndoRedoHandler.h"
 #include "util/Color.h"
 #include "util/matrix/RectangleMultiply.h"
+
+#include "TempDir.h"
 
 namespace {
 constexpr Color YELLOW{0x80ffe066U};
@@ -486,22 +489,29 @@ TEST_F(TextEditorBoxTest, MousePressResetsInputMethodAndClosingCommitsCompositio
     UndoRedoController::undo(control.get());
     ASSERT_EQ(text(), nullptr);
 
-    // 4. Print / handToOutput commits open composition
+    // 4. Print / handToOutput commits open composition while keeping the editor open (B4)
     control->selectTool(TOOL_TEXT);
     pv->startText(100, 100);
     ASSERT_NE(control->getTextEditor(), nullptr);
     TextEditorTestPeer::commitString(control->getTextEditor(), "ab");
     startHexCompose(control->getTextEditor());
-    (void)control->handToOutput();
+    const OutputSource out = control->handToOutput();
     pump();
-    ASSERT_EQ(control->getTextEditor(), nullptr);
+    ASSERT_NE(control->getTextEditor(), nullptr);
     ASSERT_NE(text(), nullptr);
     EXPECT_EQ(text()->getText(), "ab\xC3\xA9");
+    ASSERT_EQ(out.document()->getPage(0)->getSelectedLayer()->getElements().size(), 1U);
+    const auto* printed =
+            dynamic_cast<const Text*>(out.document()->getPage(0)->getSelectedLayer()->getElements()[0].get());
+    ASSERT_NE(printed, nullptr);
+    EXPECT_EQ(printed->getText(), "ab\xC3\xA9");
+    control->clearSelectionEndText();
     UndoRedoController::undo(control.get());
     ASSERT_EQ(text(), nullptr);
 
     // 5. Save closes editor and commits open composition
-    const fs::path saveFile = fs::path(g_get_tmp_dir()) / ("xoj-im-save-" + std::to_string(getpid()) + ".xopp");
+    xoj::test::TempDir tmpDir;
+    const fs::path saveFile = tmpDir / "im-save.xopp";
     control->getDocument()->setFilepath(saveFile);
     control->getScheduler()->start();
     control->selectTool(TOOL_TEXT);
@@ -518,8 +528,6 @@ TEST_F(TextEditorBoxTest, MousePressResetsInputMethodAndClosingCommitsCompositio
     }
     control->getScheduler()->stop();
     pump();
-    std::error_code ec;
-    fs::remove(saveFile, ec);
     EXPECT_TRUE(saved);
     ASSERT_EQ(control->getTextEditor(), nullptr);
     ASSERT_NE(text(), nullptr);
