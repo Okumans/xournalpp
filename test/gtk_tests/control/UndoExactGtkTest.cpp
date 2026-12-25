@@ -6,9 +6,11 @@
  * @license GNU GPLv2 or later
  */
 
+#include <algorithm>
 #include <functional>
 #include <initializer_list>
 #include <memory>
+#include <shared_mutex>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -31,6 +33,7 @@
 #include "control/tools/EraseHandler.h"
 #include "control/tools/LinkHandler.h"
 #include "control/tools/VerticalToolHandler.h"
+#include "control/xojfile/SaveHandler.h"
 #include "control/zoom/ZoomControl.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
@@ -42,6 +45,7 @@
 #include "model/Layer.h"
 #include "model/Link.h"
 #include "model/LinkTarget.h"
+#include "model/PageListener.h"
 #include "model/Shape.h"
 #include "model/Stroke.h"
 #include "model/TexImage.h"
@@ -50,6 +54,7 @@
 #include "undo/InsertUndoAction.h"
 #include "undo/MoveUndoAction.h"
 #include "undo/UndoRedoHandler.h"
+#include "util/OutputStream.h"
 #include "util/serializing/BinObjectEncoding.h"
 #include "util/serializing/ObjectInputStream.h"
 #include "util/serializing/ObjectOutputStream.h"
@@ -113,6 +118,52 @@ GtkWidget* findInDialogs(GtkWindow* except, const std::function<bool(GtkWidget*)
     g_list_free(list);
     return found;
 }
+
+/// The document as it would be saved, without what a save adds by itself
+std::string savedXml(Control& control) {
+    struct StringOutput: OutputStream {
+        std::string data;
+        void write(const char* d, size_t n) override { data.append(d, n); }
+        void close() override {}
+    } out;
+    {
+        std::shared_lock lock(*control.getDocument());
+        SaveHandler handler;
+        handler.prepareSave(control.getDocument(), fs::path(g_get_tmp_dir()) / "xoj-undo-exact.xopp");
+        handler.saveTo(&out);
+    }
+    for (const std::string tag: {"preview", "title"}) {
+        const std::string open = "<" + tag + ">", close = "</" + tag + ">";
+        if (const size_t i = out.data.find(open); i != std::string::npos) {
+            out.data.erase(i, out.data.find(close, i) - i + close.size());
+        }
+    }
+    return out.data;
+}
+
+/// What a page tells its views
+struct EventLog: PageListener {
+    explicit EventLog(const PageRef& page) { registerToHandler(page); }
+    void rangeChanged(Range&) override { ++ranges; }
+    void elementChanged(const Element* e) override { elements.push_back(e); }
+    void elementsChanged(const std::vector<const Element*>&, const Range&) override { ++batches; }
+    void pageChanged() override { ++pages; }
+
+    /// The elements told about, each once or more often, in no particular order
+    std::vector<const Element*> told() {
+        std::sort(elements.begin(), elements.end());
+        return elements;
+    }
+    void clear() {
+        elements.clear();
+        ranges = batches = pages = 0;
+    }
+
+    std::vector<const Element*> elements;
+    int ranges = 0;
+    int batches = 0;
+    int pages = 0;
+};
 
 bool isNamed(GtkWidget* w, const char* id) {
     return GTK_IS_BUILDABLE(w) && g_strcmp0(gtk_buildable_get_buildable_id(GTK_BUILDABLE(w)), id) == 0;
@@ -230,7 +281,7 @@ protected:
             for (const auto& p: pages) {
                 all += snapshot(p) + "--\n";
             }
-            return all;
+            return all + savedXml(*control);
         };
         const std::string before = take();
         operation();
@@ -298,8 +349,7 @@ protected:
             eraser.revert(control.get());
             return;
         }
-        std::unique_ptr<UndoAction> action;
-        edit([&] { action = eraser.finalize(); });
+        std::unique_ptr<UndoAction> action = eraser.finalize();
         ASSERT_TRUE(action);
         control->getUndoRedoHandler()->addUndoAction(std::move(action));
     }
@@ -567,6 +617,115 @@ TEST_F(UndoExactGtkTest, cancellingAnEraseKeepsTheStackingOrder) {
         wipe(type, {190, 60, 110, 230, 140}, /*cancel=*/true);
         EXPECT_EQ(snapshot(page), before);
     }
+}
+
+TEST_F(UndoExactGtkTest, standardEraserCutsAStrokeInTheMiddleOfTheLayerIntoSeveralPieces) {
+    addStroke(100);
+    Stroke* line = addStroke(150);  // from x=100 to x=200
+    addStroke(200);
+    expectExactUndoRedo([&] { wipe(ERASER_TYPE_DEFAULT, {130, 170}); });
+    const auto& elements = layer()->getElements();
+    ASSERT_EQ(elements.size(), 5U) << "three pieces between the two other strokes";
+    EXPECT_EQ(std::count_if(elements.begin(), elements.end(), [&](const auto& e) { return e.get() == line; }), 0);
+    EXPECT_LT(elements[1]->getBoundingBox().x, elements[2]->getBoundingBox().x);
+    EXPECT_LT(elements[2]->getBoundingBox().x, elements[3]->getBoundingBox().x);
+}
+
+TEST_F(UndoExactGtkTest, standardEraserCutsSeveralStrokesInOneGesture) {
+    addStroke(100);
+    addUpright(60);
+    addUpright(100);
+    addStroke(200);
+    addUpright(140);
+    expectExactUndoRedo([&] { wipe(ERASER_TYPE_DEFAULT, {100, 140, 60, 100}); });
+    EXPECT_EQ(layer()->getElements().size(), 8U);
+}
+
+TEST_F(UndoExactGtkTest, standardEraserRemovesAStrokeOfWhichNothingIsLeft) {
+    addStroke(100);
+    auto dot = std::make_unique<Stroke>();
+    dot->addPoint(Point(119, 150));
+    dot->addPoint(Point(121, 150));
+    dot->setWidth(1);
+    add(std::move(dot), 0, 0);
+    addStroke(200);
+    expectExactUndoRedo([&] { wipe(ERASER_TYPE_DEFAULT, {120}); });
+    EXPECT_EQ(layer()->getElements().size(), 2U);
+}
+
+// Older steps keep pointers to their elements: undoing the eraser brings the same objects back
+TEST_F(UndoExactGtkTest, anOlderStepStillAppliesAfterItsElementWasErased) {
+    addUpright(60);
+    Stroke* moved = addUpright(90);
+    addUpright(200);
+    for (EraserType type: {ERASER_TYPE_DEFAULT, ERASER_TYPE_DELETE_STROKE}) {
+        SCOPED_TRACE(type);
+        expectExactUndoRedo(
+                [&] {
+                    select({moved})->moveSelection(10, 0, true);
+                    deselect();
+                    wipe(type, {100});
+                },
+                {}, 2);
+        undo();
+        undo();
+    }
+}
+
+TEST_F(UndoExactGtkTest, theEraserTellsThePageWhatChanged) {
+    Stroke* cut = addUpright(60);
+    Shape* rectangle = addRectangle(100);
+    Stroke* whole = addUpright(300);
+    EventLog log(page);
+    auto contents = [&] {
+        std::vector<const Element*> all;
+        for (const Element* e: layer()->getElementsView()) {
+            all.push_back(e);
+        }
+        std::sort(all.begin(), all.end());
+        return all;
+    };
+    auto changed = [](const std::vector<const Element*>& a, const std::vector<const Element*>& b) {
+        std::vector<const Element*> diff;
+        std::set_symmetric_difference(a.begin(), a.end(), b.begin(), b.end(), std::back_inserter(diff));
+        return diff;
+    };
+    struct Gesture {
+        EraserType type;
+        std::initializer_list<double> places;
+        int pagesAtEnd;   ///< page changes while the gesture runs and ends
+        int pagesOnUndo;  ///< ... and on each undo or redo
+    };
+    // Cutting only, deleting only, both
+    for (const Gesture& g: {Gesture{ERASER_TYPE_DEFAULT, {60}, 1, 0}, Gesture{ERASER_TYPE_DELETE_STROKE, {110, 300}, 0, 0},
+                            Gesture{ERASER_TYPE_DEFAULT, {60, 110}, 1, 1}}) {
+        SCOPED_TRACE(g.pagesAtEnd * 10 + g.pagesOnUndo);
+        const auto before = contents();
+        log.clear();
+        wipe(g.type, g.places);
+        EXPECT_TRUE(log.elements.empty());
+        EXPECT_EQ(log.pages, g.pagesAtEnd);
+        const auto after = contents();
+        EXPECT_GE(changed(before, after).size(), g.type == ERASER_TYPE_DELETE_STROKE ? 2U : 3U);
+        for (int step = 0; step < 2; ++step) {
+            log.clear();
+            step == 0 ? undo() : redo();
+            EXPECT_EQ(log.told(), changed(before, after));
+            EXPECT_EQ(log.pages, g.pagesOnUndo);
+            EXPECT_EQ(log.ranges + log.batches, 0);
+        }
+        undo();
+    }
+    EXPECT_EQ(contents().size(), 3U) << cut << rectangle << whole;
+}
+
+TEST_F(UndoExactGtkTest, aCancelledEraseTellsThePageWhatCameBack) {
+    addUpright(60);
+    Shape* rectangle = addRectangle(100);
+    EventLog log(page);
+    wipe(ERASER_TYPE_DELETE_STROKE, {110}, /*cancel=*/true);
+    EXPECT_EQ(log.told(), std::vector<const Element*>{rectangle});
+    EXPECT_EQ(log.pages, 0);
 }
 
 // R7-3
