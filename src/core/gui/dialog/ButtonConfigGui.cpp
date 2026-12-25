@@ -143,6 +143,13 @@ ButtonConfigGui::ButtonConfigGui(GladeSearchpath* gladeSearchPath, GtkWidget* gr
             std::string txt = dev.getName() + " (" + dev.getType() + ")";
             gtk_string_list_append(devModel.get(), txt.c_str());
         }
+        // The device which is set is listed also if it is not connected: else it could not be kept
+        const std::string& current = this->settings->getButtonConfig(button)->device;
+        if (!current.empty() && std::none_of(this->deviceList.begin(), this->deviceList.end(),
+                                             [&](const InputDevice& dev) { return dev.getName() == current; })) {
+            this->deviceList.emplace_back(current, GDK_SOURCE_TOUCHSCREEN);
+            gtk_string_list_append(devModel.get(), FS(_F("{1} (not connected)") % current).c_str());
+        }
         adw_combo_row_set_model(ADW_COMBO_ROW(this->cbDevice), G_LIST_MODEL(devModel.get()));
     }
 
