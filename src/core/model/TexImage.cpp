@@ -3,13 +3,9 @@
 #include <memory>
 #include <utility>  // for move
 
-#include <poppler-document.h>  // for poppler_document_ge...
-#include <poppler-page.h>      // for poppler_page_get_size
-
 #include "model/Element.h"                        // for Element, ELEMENT_TE...
 #include "util/Rectangle.h"                       // for Rectangle
 #include "util/matrix/RectangleMultiply.h"        // for operator*
-#include "util/raii/GObjectSPtr.h"                // for GObjectSPtr
 #include "util/serializing/ObjectInputStream.h"   // for ObjectInputStream
 #include "util/serializing/ObjectOutputStream.h"  // for ObjectOutputStream
 
@@ -38,18 +34,7 @@ auto TexImage::clone() const -> ElementPtr { return cloneTexImage(); }
 
 auto TexImage::getNativeSize() const -> xoj::util::Size<double> {
     if (pdf) {
-        if (poppler_document_get_n_pages(pdf.get()) < 1) {
-            g_warning("Got latex PDF without pages!: %s", this->getText().c_str());
-            return {0, 0};
-        }
-
-        xoj::util::GObjectSPtr<PopplerPage> page(poppler_document_get_page(pdf.get(), 0), xoj::util::adopt);
-
-        xoj::util::Size<double> res{0, 0};
-        if (page) {
-            poppler_page_get_size(page.get(), &res.width, &res.height);
-        }
-        return res;
+        return pdf->getSize();
     }
     if (image) {
         return xoj::util::Size<double>(cairo_image_surface_get_width(image.get()),
@@ -96,10 +81,10 @@ auto TexImage::loadData(std::string&& bytes, GError** err) -> bool {
         auto* gBytes = g_bytes_new_with_free_func(
                 (*holder)->data(), (*holder)->size(),
                 +[](gpointer p) { delete static_cast<std::shared_ptr<const std::string>*>(p); }, holder);
-        this->pdf.reset(poppler_document_new_from_bytes(gBytes, nullptr, err), xoj::util::adopt);
+        this->pdf = FormulaPdf::load(gBytes, err);
         g_bytes_unref(gBytes);
 
-        if (!pdf.get() || poppler_document_get_n_pages(this->pdf.get()) < 1) {
+        if (!this->pdf) {
             return false;
         }
     } else if (type == "PNG") {
@@ -120,7 +105,7 @@ auto TexImage::loadData(std::string&& bytes, GError** err) -> bool {
 
 auto TexImage::getImage() const -> cairo_surface_t* { return this->image.get(); }
 
-auto TexImage::getPdf() const -> PopplerDocument* { return this->pdf.get(); }
+auto TexImage::getPdf() const -> const std::shared_ptr<const FormulaPdf>& { return this->pdf; }
 
 void TexImage::serialize(ObjectOutputStream& out) const {
     out.writeObject("TexImage");

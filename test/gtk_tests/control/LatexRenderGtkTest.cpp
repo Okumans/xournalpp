@@ -13,7 +13,6 @@
 #include <string>
 
 #include <glib.h>
-#include <poppler.h>
 
 #include "control/LatexController.h"
 #include "control/UndoRedoController.h"
@@ -69,13 +68,7 @@ void makePdf(const fs::path& path, double width) {
     cairo_surface_destroy(s);
 }
 
-double widthOf(const TexImage& tex) {
-    double width = 0, height = 0;
-    PopplerPage* p = poppler_document_get_page(tex.getPdf(), 0);
-    poppler_page_get_size(p, &width, &height);
-    g_object_unref(p);
-    return width;
-}
+double widthOf(const TexImage& tex) { return tex.getPdf()->getSize().width; }
 
 class LatexRender: public ToolFixture, public ::testing::Test {
 protected:
