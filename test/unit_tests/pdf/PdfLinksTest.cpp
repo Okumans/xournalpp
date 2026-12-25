@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 
 #include "control/ExportHelper.h"
+#include "control/OutputSource.h"
 #include "model/Document.h"
 #include "model/DocumentHandler.h"
 #include "model/Element.h"
@@ -143,7 +144,8 @@ void expectOnTheLine(const XojPdfRectangle& r, double tolerance = 7) {
 
 void exportTo(Document& doc, const fs::path& path, const char* range = nullptr, const char* layers = nullptr,
               bool progressive = false, PdfExportBackend backend = PdfExportBackend::DEFAULT) {
-    ASSERT_NO_THROW(ExportHelper::exportPdf(&doc, path, range, layers, EXPORT_BACKGROUND_ALL, progressive, backend));
+    ASSERT_NO_THROW(ExportHelper::exportPdf(OutputSource::headless(doc), path, range, layers, EXPORT_BACKGROUND_ALL,
+                                            progressive, backend));
 }
 
 /// A PDF of two pages, each with a link of its own

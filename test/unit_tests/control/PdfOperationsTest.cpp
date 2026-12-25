@@ -24,6 +24,7 @@
 #include <zip.h>
 
 #include "control/Control.h"
+#include "control/OutputSource.h"
 #include "control/layer/LayerController.h"
 #include "control/xojfile/LegacyXoppExportHandler.h"
 #include "control/xojfile/LoadHandler.h"
@@ -388,7 +389,8 @@ TEST(PdfOperations, ZipSaveLoadPrunePreviewAndInMemoryQPdfExport) {
 
     // Verify in-memory QPdfExport works even with no disk PDF path
     reloaded->setPdfAttributes("nonexistent-memory-only.pdf", true);
-    auto pdfExport = XojPdfExportFactory::createExport(reloaded.get(), nullptr, PdfExportBackend::QPDF);
+    auto pdfExport =
+            XojPdfExportFactory::createExport(OutputSource::headless(*reloaded), nullptr, PdfExportBackend::QPDF);
     ASSERT_TRUE(pdfExport != nullptr);
     ASSERT_TRUE(pdfExport->createPdf(outExportPdf.path, false)) << pdfExport->getLastError();
     EXPECT_TRUE(fs::exists(outExportPdf.path));
@@ -1139,7 +1141,7 @@ TEST(PdfOperations, AReopenedNotebookStillExportsItsBackground) {
     SavedLecture lecture("xopp_test_export_reopened", 1);
     auto doc = loadWithoutErrors(lecture.xopp);
     const fs::path out = lecture.dir.path / "out.pdf";
-    auto exporter = XojPdfExportFactory::createExport(doc.get(), nullptr, PdfExportBackend::DEFAULT);
+    auto exporter = XojPdfExportFactory::createExport(OutputSource::headless(*doc), nullptr, PdfExportBackend::DEFAULT);
     ASSERT_TRUE(exporter->createPdf(out, false)) << exporter->getLastError();
 
     XojPdfDocument pdf;

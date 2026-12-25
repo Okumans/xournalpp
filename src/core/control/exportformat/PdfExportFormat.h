@@ -21,7 +21,8 @@ public:
     const char* getName() const override { return "PDF"; }
     const xoj::FileType& getFileType() const override;
     ExportCapabilities getCapabilities() const override;
-    std::string run(Control* control, const fs::path& target, const ExportParameters& parameters) const override;
+    std::string run(Control* control, const OutputSource& source, const fs::path& target,
+                    const ExportParameters& parameters) const override;
 };
 
 }  // namespace xoj::exporting

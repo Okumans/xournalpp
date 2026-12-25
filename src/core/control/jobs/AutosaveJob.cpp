@@ -12,7 +12,7 @@
 
 #include "filesystem.h"  // for path
 
-AutosaveJob::AutosaveJob(Control* control): control(control) {
+AutosaveJob::AutosaveJob(Control* control): control(control), alive(control->getAliveToken()) {
     Document* doc = control->getDocument();
 
     doc->lock_shared();
@@ -32,6 +32,8 @@ AutosaveJob::AutosaveJob(Control* control): control(control) {
 }
 
 AutosaveJob::~AutosaveJob() = default;
+
+bool AutosaveJob::isAfterRunWanted() const { return this->alive.isAlive(); }
 
 void AutosaveJob::afterRun() {
     if (this->error.empty()) {

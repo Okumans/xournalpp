@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include "control/layer/LayerController.h"
+#include "model/Text.h"
 
 #include "LuaApiFixture.h"
 
@@ -256,6 +257,7 @@ local calls = {
     refreshPage = function() app.refreshPage() end,
     getStrokes = function() app.getStrokes('page') end,
     getImages = function() app.getImages('page') end,
+    getElementCount = function() app.getElementCount('page') end,
     getTexts = function() app.getTexts('page') end,
     getLinks = function() app.getLinks('all') end,
     openFile = function() app.openFile('/does/not/exist.xopp', 1, true) end,
@@ -294,7 +296,7 @@ TEST(LuaApiLoadTest, noCallAtLoadTimeOrInInitUiEndsTheApplication) {
         plugin.initUi();
         auto out = plugin.output();
         EXPECT_TRUE(plugin.valid());
-        EXPECT_EQ(out.size(), 2u * 49u);
+        EXPECT_EQ(out.size(), 2u * 50u);
         for (const std::string& line: out) {
             if (line.find(" getStrokes ") != std::string::npos || line.find(" addStrokes ") != std::string::npos) {
                 EXPECT_NE(line.find("false"), std::string::npos) << line;
@@ -304,6 +306,15 @@ TEST(LuaApiLoadTest, noCallAtLoadTimeOrInInitUiEndsTheApplication) {
         ToolFixture::pump();
     }
     g_object_unref(app);
+}
+
+TEST_F(LuaApiTest, getElementCountCountsEveryKind) {
+    addStroke(100);
+    auto text = std::make_unique<Text>();
+    text->setText("a");
+    page->getSelectedLayer()->addElement(std::move(text));
+    EXPECT_EQ(run("report(app.getElementCount('layer'))\n report(app.getElementCount('all'))"),
+              (std::vector<std::string>{"2", "2"}));
 }
 
 TEST_F(LuaApiTest, wrongArgumentsAreErrors) {

@@ -1601,8 +1601,15 @@ void InputContext::resetGeometryToolInputHandler() {
 }
 
 bool InputContext::hasActiveInput() const {
+    for (const PenInputHandler* handler: std::initializer_list<const PenInputHandler*>{
+                 this->mouseHandler.get(), this->stylusHandler.get(), this->touchDrawingHandler.get()}) {
+        if (handler && handler->hasActiveSequence()) {
+            return true;
+        }
+    }
     return this->activeMouseDevice.get() != nullptr || this->stylusDown || this->touchDragSequence != nullptr ||
-           this->geomMouseActive || this->geomStylusActive || this->geomTouchActive;
+           this->geomMouseActive || this->geomStylusActive || this->geomTouchActive ||
+           isGestureActive(this->touchZoomGesture);
 }
 
 void InputContext::cancelActiveToolInput() {

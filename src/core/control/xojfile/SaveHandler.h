@@ -20,6 +20,8 @@
 #include <unordered_set>  // for unordered_set
 #include <vector>         // for vector
 
+#include <cairo.h>  // for cairo_surface_t
+
 #include "control/xml/XmlNode.h"    // for XmlNode
 #include "model/BackgroundImage.h"  // for BackgroundImage
 #include "model/PageRef.h"          // for PageRef
@@ -52,6 +54,11 @@ public:
 public:
     /// Prepare an XML tree corresponding to the document - Needs read-only access to the Document
     void prepareSave(const Document* doc, const fs::path& target);
+    /**
+     * The preview to write instead of the one the document had at prepareSave(), at the same place; nullptr for none.
+     * For a preview which is rendered after the contents were built. Does not access the Document.
+     */
+    void setPreview(cairo_surface_t* preview);
     /**
      * Writes the file to the given path. Does not access the Document instance
      * The attachments stored next to the file are named after the target given to prepareSave(). No existing file next
@@ -169,6 +176,8 @@ protected:
     /// The image as PNG; empty upon failure
     std::string encodeImage(const ImageInfo& info);
     void appendError(const std::string& msg);
+    /// To be called while prepareSave() runs: the target is not written, and `why` is the error message
+    void refuse(const std::string& why);
 
     struct Sidecar {
         std::string stem;
@@ -190,6 +199,9 @@ protected:
 
     fs::path target;
     std::string previewPngBytes;
+    /// The <preview> element, if the file is not a container, and where it goes among the children of the root
+    XmlImageNode* previewNode = nullptr;
+    size_t previewPosition = 0;
     std::shared_ptr<const std::string> pdfBytes;
     std::shared_ptr<const std::string> cachedPrunedPdf;
     std::shared_ptr<const std::string> newlyPrunedPdf;

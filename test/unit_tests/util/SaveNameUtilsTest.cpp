@@ -25,5 +25,6 @@ TEST(SaveNameUtils, testWildcardExpansion) {
     EXPECT_EQ(SaveNameUtils::parseFilenameFromWildcardString(u8"%{", u8"defaultpath", u8""), u8"%{");
     EXPECT_EQ(SaveNameUtils::parseFilenameFromWildcardString(u8"%{name%{name}}x", u8"", u8""), u8"}x");
     EXPECT_EQ(SaveNameUtils::parseFilenameFromWildcardString(u8"\\%\\{name%{name}}x", u8"", u8""), u8"\\%\\{name}x");
-    EXPECT_EQ(SaveNameUtils::parseFilenameFromWildcardString(u8"%{name}", u8"      %{name}", u8""), u8"      %{name}");
+    // The result is a format for the date: a name inserted into it keeps its percent signs
+    EXPECT_EQ(SaveNameUtils::parseFilenameFromWildcardString(u8"%{name}", u8"      %{name}", u8""), u8"      %%{name}");
 }

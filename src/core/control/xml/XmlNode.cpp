@@ -97,6 +97,14 @@ void XmlNode::putAttrib(XMLAttribute* a) {
     attributes.emplace_back(a);
 }
 
+void XmlNode::insertChild(size_t position, XmlNode* node) {
+    children.emplace(children.begin() + static_cast<std::ptrdiff_t>(position), node);
+}
+
+void XmlNode::removeChild(const XmlNode* node) {
+    std::erase_if(children, [node](const std::unique_ptr<XmlNode>& child) { return child.get() == node; });
+}
+
 void XmlNode::writeAttributes(OutputStream* out) {
     for (auto& attrib: attributes) {
         out->write(" ");

@@ -5,6 +5,7 @@
 #include <utility>  // for move
 #include <vector>   // for vector
 
+#include "control/OutputSource.h"                        // for OutputSource
 #include "control/exportformat/BackgroundPdf.h"          // for refusalToWrite
 #include "control/exportformat/PageImageExportFormat.h"  // for PageImageExportFormat
 #include "control/jobs/BaseExportJob.h"                  // for EXPORT_BACKGROUND_NONE, EXPO...
@@ -24,9 +25,9 @@
 using std::string;
 
 
-ImageExport::ImageExport(Document* doc, fs::path file, const xoj::exporting::PageImageExportFormat& format,
+ImageExport::ImageExport(const OutputSource& source, fs::path file, const xoj::exporting::PageImageExportFormat& format,
                          ExportBackgroundType exportBackground, const PageRangeVector& exportRange):
-        doc(doc),
+        doc(source.document()),
         file(std::move(file)),
         imageFormat(format),
         exportBackground(exportBackground),
@@ -168,58 +169,65 @@ void ImageExport::exportImagePage(size_t pageId, size_t id, DocumentView& view) 
     }
 }
 
-/**
- * @brief Create one Graphics file per page
- * @param stateListener A listener to track the export progress
- */
-void ImageExport::exportGraphics(ProgressListener* stateListener) {
-    // Each page is locked on its own (exportImagePage): the canvas takes input meanwhile
+auto ImageExport::getPagesToExport() const -> std::vector<std::pair<size_t, size_t>> {
     size_t count = 0;
     {
         std::shared_lock lock(*doc);
         count = doc->getPageCount();
     }
 
-    bool onePage = ((this->exportRange.size() == 1) && (this->exportRange[0].first == this->exportRange[0].last));
+    const bool onePage = ((this->exportRange.size() == 1) && (this->exportRange[0].first == this->exportRange[0].last));
 
     std::vector<char> selectedPages(count, 0);
-    size_t selectedCount = 0;
     for (PageRangeEntry const& e: this->exportRange) {
         for (size_t x = e.first; x <= e.last && x < count; x++) {
             selectedPages[x] = true;
-            selectedCount++;
         }
     }
+
+    std::vector<std::pair<size_t, size_t>> pages;
+    for (size_t i = 0; i < count; i++) {
+        if (selectedPages[i]) {
+            pages.emplace_back(i, onePage ? SINGLE_PAGE : i + 1);
+        }
+    }
+    return pages;
+}
+
+auto ImageExport::getOutputFiles() const -> std::vector<fs::path> {
+    std::vector<fs::path> files;
+    for (const auto& [page, number]: getPagesToExport()) {
+        files.push_back(getFilenameWithNumber(number));
+    }
+    return files;
+}
+
+/**
+ * @brief Create one Graphics file per page
+ * @param stateListener A listener to track the export progress
+ */
+void ImageExport::exportGraphics(ProgressListener* stateListener) {
+    // Each page is locked on its own (exportImagePage): the canvas takes input meanwhile
+    const auto pages = getPagesToExport();
 
     // All names before the first file, so that a refused export writes nothing
     {
         std::shared_lock lock(*doc);
-        for (size_t i = 0; i < count; i++) {
-            if (!selectedPages[i]) {
-                continue;
-            }
-            this->lastError =
-                    xoj::exporting::refusalToWrite(*doc, getFilenameWithNumber(onePage ? SINGLE_PAGE : i + 1));
+        for (const auto& [page, number]: pages) {
+            this->lastError = xoj::exporting::refusalToWrite(*doc, getFilenameWithNumber(number));
             if (!this->lastError.empty()) {
                 return;
             }
         }
     }
 
-    stateListener->setMaximumState(selectedCount);
+    stateListener->setMaximumState(pages.size());
 
     DocumentView view;
     size_t current = 0;
 
-    for (size_t i = 0; i < count; i++) {
-        auto id = i + 1;
-        if (onePage) {
-            id = SINGLE_PAGE;
-        }
-
-        if (selectedPages[i]) {
-            exportImagePage(i, id, view);
-            stateListener->setCurrentState(++current);
-        }
+    for (const auto& [page, number]: pages) {
+        exportImagePage(page, number, view);
+        stateListener->setCurrentState(++current);
     }
 }

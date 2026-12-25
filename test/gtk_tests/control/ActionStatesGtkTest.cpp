@@ -99,7 +99,7 @@ TEST_F(ActionStatesGtkTest, BlockingGivesBackWhatWasEnabledBefore) {
     for (const auto& [name, on]: allEnabled()) {
         EXPECT_FALSE(on) << name << " while blocked";
     }
-    control->unblock();
+    control->unblock("Save");
 
     for (const auto& [name, on]: allEnabled()) {
         EXPECT_EQ(on, before.at(name)) << name;
@@ -116,7 +116,7 @@ TEST_F(ActionStatesGtkTest, ChangesWhileBlockedApplyOnUnblock) {
     db()->enableAction(Action::SELECT_FONT, false);
     EXPECT_FALSE(enabled(Action::NAVIGATE_BACK));
 
-    control->unblock();
+    control->unblock("Save");
     EXPECT_TRUE(enabled(Action::NAVIGATE_BACK));
     EXPECT_FALSE(enabled(Action::SELECT_FONT));
 }

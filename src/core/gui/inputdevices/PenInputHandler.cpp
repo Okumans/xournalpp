@@ -80,14 +80,16 @@ bool PenInputHandler::isActiveFreehandStroke() const {
     return toolHandler->activeCanvasTool().isFreehand(toolHandler->getDrawingType());
 }
 
+bool PenInputHandler::hasActiveSequence() const {
+    return this->deviceClassPressed || this->inputRunning || this->sequenceStartPage != nullptr || this->temporaryPan;
+}
+
 void PenInputHandler::cancelActiveInput() {
     this->leaveScrollTimer.cancel();
     this->scrollOffsetVector = xoj::util::Point<double>(0., 0.);
     this->scrollDispatchPending = false;
 
-    const bool hadActiveSequence =
-            this->deviceClassPressed || this->inputRunning || this->sequenceStartPage != nullptr || this->temporaryPan;
-    if (hadActiveSequence) {
+    if (hasActiveSequence()) {
         const DeviceId deviceId = this->lastEvent.deviceId;
         if (XojPageView* page = this->sequenceStartPage ? this->sequenceStartPage :
                                                           this->getPageAtCurrentPosition(this->lastEvent)) {

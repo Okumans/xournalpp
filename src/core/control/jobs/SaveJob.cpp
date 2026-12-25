@@ -7,7 +7,6 @@
 
 #include "control/Control.h"              // for Control
 #include "control/jobs/BlockingJob.h"     // for BlockingJob
-#include "control/xojfile/SaveHandler.h"  // for SaveHandler
 #include "model/Document.h"               // for Document
 #include "model/PageRef.h"                // for PageRef
 #include "model/PageType.h"               // for PageType
@@ -26,6 +25,15 @@ SaveJob::SaveJob(Control* control, std::function<void(bool)> callback, std::opti
     Document* doc = control->getDocument();
     doc->lock_shared();
     this->contentId = contentId.value_or(doc->getContentId());
+    this->documentReplaced = doc->getContentId() != this->contentId;
+    if (!this->documentReplaced) {
+        this->target = this->saveAs.value_or(doc->getFilepath());
+        // No need to back up what was at a newly chosen name
+        this->createBackup = !this->saveAs && doc->shouldCreateBackupOnSave();
+        this->handler.prepareSave(doc, this->target);
+        // Taken with the document locked: what is drawn from here on is not in the file
+        this->savedState = control->getUndoRedoHandler()->captureState();
+    }
     doc->unlock_shared();
 }
 
@@ -109,32 +117,33 @@ void SaveJob::updatePreview(Control* control) {
     doc->unlock();
 }
 
-auto SaveJob::save() -> bool {
+void SaveJob::addPreview(Control* control, SaveHandler& handler, uint64_t contentId) {
     updatePreview(control);
+    Document* doc = control->getDocument();
+    doc->lock_shared();
+    if (doc->getContentId() == contentId) {
+        handler.setPreview(doc->getPreview().get());
+    }
+    doc->unlock_shared();
+}
+
+auto SaveJob::save() -> bool {
     Document* doc = this->control->getDocument();
-    SaveHandler h;
 
     doc->lock_shared();
-    if (doc->getContentId() != this->contentId) {
-        doc->unlock_shared();
-        this->documentReplaced = true;
+    this->documentReplaced = this->documentReplaced || doc->getContentId() != this->contentId;
+    doc->unlock_shared();
+    if (this->documentReplaced) {
         this->lastError = _("Not saved: another document has been opened meanwhile.");
         return false;
     }
-    const fs::path target = this->saveAs.value_or(doc->getFilepath());
-    // No need to back up what was at a newly chosen name
-    const bool createBackup = !this->saveAs && doc->shouldCreateBackupOnSave();
+    addPreview(this->control, this->handler, this->contentId);
 
-    h.prepareSave(doc, target);
-    // Taken with the document locked: what is drawn from here on is not in the file
-    this->savedState = this->control->getUndoRedoHandler()->captureState();
-    doc->unlock_shared();
-
-    fs::path tempTarget = target;
+    fs::path tempTarget = this->target;
     tempTarget += ".tmp";
 
-    const fs::path backupPath = createBackup ? fs::path(target) += "~" : fs::path{};
-    if (const auto error = h.saveAndReplace(tempTarget, backupPath, this->control); !error.empty()) {
+    const fs::path backupPath = this->createBackup ? fs::path(this->target) += "~" : fs::path{};
+    if (const auto error = this->handler.saveAndReplace(tempTarget, backupPath, this->control); !error.empty()) {
         this->lastError = FS(_F("Save file error: {1}") % error);
         if (!control->getWindow()) {
             g_error("%s", this->lastError.c_str());
@@ -146,9 +155,9 @@ auto SaveJob::save() -> bool {
     // The file holds what was asked for. Another document may be open by now: that one is left alone
     this->documentReplaced = doc->getContentId() != this->contentId;
     if (!this->documentReplaced) {
-        h.updateDocumentInfo(doc);
-        doc->setFilepath(target);
-        if (!createBackup) {
+        this->handler.updateDocumentInfo(doc);
+        doc->setFilepath(this->target);
+        if (!this->createBackup) {
             doc->setCreateBackupOnSave(true);
         }
     }

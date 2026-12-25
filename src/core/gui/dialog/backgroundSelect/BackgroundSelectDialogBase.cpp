@@ -100,6 +100,12 @@ auto BackgroundSelectDialogBase::getSettings() -> Settings* { return this->setti
 
 auto BackgroundSelectDialogBase::isEntryVisible(size_t) const -> bool { return true; }
 
+auto BackgroundSelectDialogBase::getEntryCount() const -> size_t { return entries.size(); }
+
+auto BackgroundSelectDialogBase::getEntryWidget(size_t index) const -> GtkWidget* {
+    return entries[index]->getWidget();
+}
+
 void BackgroundSelectDialogBase::setEmptyState(const char* iconName, const char* title, const char* description) {
     adw_status_page_set_icon_name(emptyPage, iconName);
     adw_status_page_set_title(emptyPage, title);
@@ -113,17 +119,17 @@ void BackgroundSelectDialogBase::populate() {
 
     refilter();
     selectFirstVisible();
-    if (this->selected < entries.size()) {
+    if (this->selected < getEntryCount()) {
         selectAndFocus(selected);
     }
 }
 
 void BackgroundSelectDialogBase::selectAndFocus(size_t index) {
     setSelected(index);
-    if (index >= entries.size()) {
+    if (index >= getEntryCount()) {
         return;
     }
-    GtkWidget* child = entries[index]->getWidget();
+    GtkWidget* child = getEntryWidget(index);
     gtk_window_set_focus(window.get(), child);
     // The flow box only starts its arrow key navigation once it was entered through its own focus handling, which
     // needs the window on screen: do it when it is mapped
@@ -141,7 +147,7 @@ void BackgroundSelectDialogBase::selectAndFocus(size_t index) {
 }
 
 void BackgroundSelectDialogBase::selectFirstVisible() {
-    for (size_t i = 0; i < entries.size(); i++) {
+    for (size_t i = 0; i < getEntryCount(); i++) {
         if (isEntryVisible(i)) {
             setSelected(i);
             return;
@@ -153,12 +159,12 @@ void BackgroundSelectDialogBase::refilter() {
     gtk_flow_box_invalidate_filter(flowBox);
 
     bool anyVisible = false;
-    for (size_t i = 0; i < entries.size(); i++) {
+    for (size_t i = 0; i < getEntryCount(); i++) {
         anyVisible = anyVisible || isEntryVisible(i);
     }
     gtk_stack_set_visible_child_name(contentStack, anyVisible ? "grid" : "empty");
 
-    if (anyVisible && !(selected < entries.size() && isEntryVisible(selected))) {
+    if (anyVisible && !(selected < getEntryCount() && isEntryVisible(selected))) {
         // The selection went away with the filter: keep Enter useful by moving it to the first thumbnail left
         selectFirstVisible();
     }
@@ -166,15 +172,15 @@ void BackgroundSelectDialogBase::refilter() {
 }
 
 void BackgroundSelectDialogBase::updateOkButton() {
-    gtk_widget_set_sensitive(okButton, selected < entries.size() && isEntryVisible(selected));
+    gtk_widget_set_sensitive(okButton, selected < getEntryCount() && isEntryVisible(selected));
 }
 
 void BackgroundSelectDialogBase::setSelected(size_t selected) {
-    if (selected >= entries.size()) {
+    if (selected >= getEntryCount()) {
         return;
     }
     this->updatingSelection = true;
-    gtk_flow_box_select_child(flowBox, GTK_FLOW_BOX_CHILD(entries[selected]->getWidget()));
+    gtk_flow_box_select_child(flowBox, GTK_FLOW_BOX_CHILD(getEntryWidget(selected)));
     this->updatingSelection = false;
     this->selected = selected;
     updateOkButton();

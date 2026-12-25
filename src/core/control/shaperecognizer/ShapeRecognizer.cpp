@@ -99,6 +99,10 @@ auto ShapeRecognizer::tryTriangle() -> std::unique_ptr<Stroke> {
         if (dist > TRIANGLE_LINEAR_TOLERANCE * (r1.radius + r2.radius)) {
             return nullptr;
         }
+        // The corner is where the two sides cross, which for (nearly) parallel sides is nowhere or far away
+        if (std::fabs(std::sin(r2.angle - r1.angle)) < std::sin(TRIANGLE_MIN_CORNER_ANGLE)) {
+            return nullptr;
+        }
     }
 
     auto s = std::make_unique<Stroke>();

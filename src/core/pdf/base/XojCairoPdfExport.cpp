@@ -204,12 +204,30 @@ void XojCairoPdfExport::exportPageLayers(size_t page) {
         return;
     }
 
-    // The first PDF page shows the first layer, the last one all of them, hidden layers included. A layer range given
-    // by the user replaces that choice on every one of these pages.
-    for (size_t top = 0; top < p->getLayerCount(); ++top) {
-        const LayerRangeVector upToTop = {{0, top}};
-        drawPdfPage(p, layerRange ? layerRange.get() : &upToTop, true);
+    for (const auto& layers: progressiveSteps(*p)) {
+        drawPdfPage(p, &layers, true);
     }
+}
+
+// The first PDF page shows the first layer, the last one all of them, hidden layers included. A layer range given by
+// the user restricts which layers these are.
+auto XojCairoPdfExport::progressiveSteps(const XojPage& page) const -> std::vector<LayerRangeVector> {
+    std::vector<LayerRangeVector> steps;
+    LayerRangeVector shown;
+    for (size_t top = 0; top < page.getLayerCount(); ++top) {
+        const bool chosen = !layerRange || std::any_of(layerRange->begin(), layerRange->end(), [top](const auto& e) {
+            return e.first <= top && top <= e.last;
+        });
+        if (chosen) {
+            shown.emplace_back(top, top);
+            steps.push_back(shown);
+        }
+    }
+    // A page none of whose layers is chosen is still exported, with its background
+    if (steps.empty() && layerRange) {
+        steps.emplace_back();
+    }
+    return steps;
 }
 
 auto XojCairoPdfExport::collectExportedPages(const PageRangeVector& range, size_t pageCount, bool progressiveMode)
@@ -221,7 +239,7 @@ auto XojCairoPdfExport::collectExportedPages(const PageRangeVector& range, size_
         xoj_assert(e.last >= e.first);  // Ok, when the PageRangeVector was the result of parsing
         for (size_t i = e.first; i <= std::min(e.last, pageCount - 1); i++) {
             if (const ConstPageRef page = doc->getPage(i)) {
-                exportedPages->add(*page, progressiveMode ? page->getLayerCount() : 1);
+                exportedPages->add(*page, progressiveMode ? progressiveSteps(*page).size() : 1);
             }
             count++;
         }

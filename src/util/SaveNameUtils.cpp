@@ -3,6 +3,16 @@
 #include "util/PathUtil.h"  // for clearExtensions
 
 
+namespace {
+/// The result is a format for std::put_time: a percent sign of a name must not be read as a date placeholder
+auto literal(std::u8string name) -> std::u8string {
+    for (size_t pos = name.find(u8'%'); pos != std::u8string::npos; pos = name.find(u8'%', pos + 2)) {
+        name.insert(pos, 1, u8'%');
+    }
+    return name;
+}
+}  // namespace
+
 auto SaveNameUtils::parseFilenameFromWildcardString(std::u8string_view wildcardString, const fs::path& PdfPath,
                                                     const fs::path& FilePath) -> std::u8string {
     std::u8string saveString(wildcardString);
@@ -30,13 +40,13 @@ auto SaveNameUtils::parseWildcard(std::u8string_view wildcard, const fs::path& P
     if (wildcard == WILDCARD_PDF_NAME) {
         fs::path path = PdfPath;
         Util::clearExtensions(path, ".pdf");
-        return path.u8string();
+        return literal(path.u8string());
     }
 
     if (wildcard == WILDCARD_FILE_NAME) {
         fs::path path = FilePath;
         Util::clearExtensions(path, "");
-        return path.u8string();
+        return literal(path.u8string());
     }
 
     if (wildcard == WILDCARD_DATE || wildcard == WILDCARD_TIME) {

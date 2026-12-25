@@ -25,6 +25,8 @@
 #include <glib.h>                   // for guint
 #include <gtk/gtk.h>                // for GtkLabel
 
+#include "control/OutputSource.h"                   // for OutputSource
+#include "control/PostponedWhileBusy.h"             // for PostponedWhileBusy
 #include "control/ShapeToolKind.h"                  // for ShapeToolKind
 #include "control/ToolEnums.h"                      // for ToolSize, ToolType
 #include "control/jobs/ProgressListener.h"          // for ProgressListener
@@ -343,9 +345,14 @@ public:
     void setCopyCutEnabled(bool enabled);
 
     void enableAutosave(bool enable);
+    /// The autosave timer has fired: saves now, or once the gesture running on the canvas is over
+    void autosaveDue();
 
     /// Like clearSelection(keepFocus), and ends the text editing
     void clearSelectionEndText(bool keepFocus = false);
+
+    /// Ends the selection and the text editor, and hands the document to a print or an export
+    [[nodiscard]] OutputSource handToOutput();
     /// XournalView::endGesturesHoldingElements()
     void endGesturesHoldingElements();
 
@@ -380,7 +387,7 @@ public:
     XournalScheduler* getScheduler() const;
 
     void block(const std::string& name);
-    void unblock();
+    void unblock(const std::string& name);
     /// The blocking job failed: closing the document, if asked for meanwhile, would hide that. Unless it is forced.
     void cancelWaitingCloses();
 
@@ -476,6 +483,7 @@ protected:
 
     static bool checkChangedDocument(Control* control);
     static bool autosaveCallback(Control* control);
+    void startAutosave();
 
     /// Goes to the page and the zoom of the last time, once the document is processed
     void loadMetadata(MetadataEntry md);
@@ -642,6 +650,8 @@ private:
      * The autosave handler ID
      */
     guint autosaveTimeout = 0;
+    /// An autosave does not stall a running gesture
+    PostponedWhileBusy postponedAutosave;
     fs::path lastAutosaveFilename;
     std::mutex autosaveFileMutex;  ///< Protects lastAutosaveFilename
 
@@ -662,8 +672,8 @@ private:
     GtkLabel* lbState = nullptr;
     GtkProgressBar* pgState = nullptr;
     size_t maxState = 0;
-    /// Blocking jobs queued or running: the window stays blocked until the last one is done
-    int blockCount = 0;
+    /// The names of the blocking jobs queued or running: the window stays blocked until the last one is done
+    std::vector<std::string> blockers;
     /// The arguments of a close() that came while a blocking job was running
     struct WaitingClose {
         std::function<void(bool)> callback;

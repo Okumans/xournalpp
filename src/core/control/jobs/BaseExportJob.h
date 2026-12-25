@@ -13,6 +13,8 @@
 
 #include <string>  // for string
 
+#include "control/OutputSource.h"  // for OutputSource
+
 #include "BlockingJob.h"  // for BlockingJob
 #include "filesystem.h"   // for path
 
@@ -38,6 +40,9 @@ public:
 
 protected:
     fs::path filepath;
+
+    /// What is exported. Had when the job is made, in the UI thread, so that no export job can miss the handover
+    OutputSource source;
 
     /**
      * Error message to show to the user

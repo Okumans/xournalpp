@@ -17,7 +17,7 @@
 
 #include "filesystem.h"
 
-class Document;
+class OutputSource;
 
 namespace ExportHelper {
 /// Whether exportImg() knows the format of a file of this name from its extension (.svg, or .png in any case)
@@ -25,7 +25,7 @@ bool isImageFileName(const fs::path& file);
 
 /**
  * @brief Export the input file as a bunch of image files (one per page)
- * @param doc Document to export
+ * @param source Document to export
  * @param output Path to the output file(s)
  * @param range Page range to be parsed. If range=nullptr, exports the whole file
  * @param layerRange Layer range to be parsed. Will only export those layers, for every exported page.
@@ -38,12 +38,12 @@ bool isImageFileName(const fs::path& file);
  *
  *  The priority is: pngDpi overwrites pngWidth overwrites pngHeight
  */
-void exportImg(Document* doc, fs::path output, const char* range, const char* layerRange, int pngDpi, int pngWidth,
-               int pngHeight, ExportBackgroundType exportBackground);
+void exportImg(const OutputSource& source, fs::path output, const char* range, const char* layerRange, int pngDpi,
+               int pngWidth, int pngHeight, ExportBackgroundType exportBackground);
 
 /**
  * @brief Export the input file as pdf
- * @param doc Document to export
+ * @param source Document to export
  * @param output Path to the output file
  * @param range Page range to be parsed. If range=nullptr, exports the whole file
  * @param layerRange Layer range to be parsed. Will only export those layers, for every exported page.
@@ -53,7 +53,7 @@ void exportImg(Document* doc, fs::path output, const char* range, const char* la
  * @param progressiveMode If true, then for each xournalpp page, instead of rendering one PDF page, the page layers are
  * rendered one by one to produce as many pages as there are layers.
  */
-void exportPdf(Document* doc, const fs::path& output, const char* range, const char* layerRange,
+void exportPdf(const OutputSource& source, const fs::path& output, const char* range, const char* layerRange,
                ExportBackgroundType exportBackground, bool progressiveMode,
                PdfExportBackend backend = PdfExportBackend::DEFAULT);
 

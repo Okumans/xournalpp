@@ -435,7 +435,8 @@ public:
     xoj::exporting::ExportCapabilities getCapabilities() const override {
         return {.pageRanges = true, .imageQuality = true};
     }
-    std::string run(Control* control, const fs::path& target, const ExportParameters& parameters) const override {
+    std::string run(Control* control, const OutputSource& source, const fs::path& target,
+                    const ExportParameters& parameters) const override {
         size_t pages = 0;
         for (const auto& range: parameters.pageRanges) {
             pages += range.last - range.first + 1;

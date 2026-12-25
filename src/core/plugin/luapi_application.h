@@ -88,7 +88,8 @@ extern "C" {
  * Helper function used in the rest of this code to obtain elements from the document:
  * - "type" is a string ("layer", "page", "selection" or "all") specifying if we want to retrieve, respectively,
  * elements from the current layer, page, selection, or from all the document.
- * - "elType" is the kind of elements we want to extract (ELEMENT_TEXT, ELEMENT_IMAGE, ELEMENT_STROKE...)
+ * - "elType" is the kind of elements we want to extract (ELEMENT_TEXT, ELEMENT_IMAGE, ELEMENT_STROKE...), or nothing
+ * for elements of every kind
  * Shapes (ELEMENT_SHAPE) are not exposed to Lua (out of scope for phase 1): the helper filters by type, so they are
  * simply never returned, and no API function switches on the element type.
  * It returns a tuple containing:
@@ -103,14 +104,14 @@ static std::tuple<std::optional<std::string>,       // Error
                           const Element*,           // return the element
                           std::optional<size_t>,    // its page when type == all
                           std::optional<size_t>>>>  // its layer when type == all
-        getElementsFromHelper(Control* control, const std::string& type, ElementType elType) {
+        getElementsFromHelper(Control* control, const std::string& type, std::optional<ElementType> elType) {
     std::vector<std::tuple<const Element*, std::optional<size_t>, std::optional<size_t>>> elements = {};
 
     const auto collectLayerElements = [&](const Layer* layer, const InsertionOrder* selectionInsertionOrder,
                                           std::optional<size_t> pageNumber, std::optional<size_t> layerNumber) {
         const auto collectElements = [&](const auto& view) {
             for (const Element* e: view) {
-                if (e->getType() == elType) {
+                if (!elType || e->getType() == *elType) {
                     elements.push_back(std::make_tuple(e, pageNumber, layerNumber));
                 }
             }
@@ -165,7 +166,7 @@ static std::tuple<std::optional<std::string>,       // Error
         if (sel) {
             auto v = sel->getElementsView();
             for (auto e = v.begin(); e != v.end(); ++e) {
-                if ((*e)->getType() == elType) {
+                if (!elType || (*e)->getType() == *elType) {
                     elements.push_back(std::make_tuple(*e, std::nullopt, std::nullopt));
                 }
             }
@@ -1737,6 +1738,26 @@ static int applib_getLinks(lua_State* L) {
 }
 
 /**
+ * Counts the elements of every kind, also of those which no other function returns (formulas, shapes)
+ *
+ * Required argument: type ("selection" or "layer" or "page" or "all")
+ *
+ * Example: local n = app.getElementCount("layer")
+ */
+static int applib_getElementCount(lua_State* L) {
+    std::string type = luaL_checkstring(L, 1);
+    Control* control = controlWithWindow(L);
+
+    auto lock = std::shared_lock(*control->getDocument());
+    const auto& [err, elements] = getElementsFromHelper(control, type, std::nullopt);
+    if (err.has_value()) {
+        return luaLErrorAfterUnlock(L, lock, err.value());
+    }
+    lua_pushinteger(L, as_signed(elements.size()));
+    return 1;
+}
+
+/**
  * Puts a Lua Table of the Strokes (from the selection tool / selected layer / selected page / all document) onto the
  * stack. When called with "page" to retrieve all elements on the current page, it also adds a field "layer" for
  * the layer containing the element, and when called with "all" it additionally adds a field "page" containing its page
@@ -3045,6 +3066,8 @@ static int applib_setZoom(lua_State* L) {
 /**
  * Exports the current document as a pdf or as a svg or png image
  *
+ * The extension of outputFile (.pdf, .svg or .png, in any case) picks the format, any other is an error.
+ *
  * @param opts {outputFile:string, range:string, background:string, progressiveMode: boolean, backend: string}
  *
  * Example 1:
@@ -3065,7 +3088,6 @@ static int applib_setZoom(lua_State* L) {
 static int applib_export(lua_State* L) {
     Plugin* plugin = Plugin::getPluginFromLua(L);
     Control* control = plugin->getControl();
-    Document* doc = control->getDocument();
 
     // discard any extra arguments passed in
     lua_settop(L, 1);
@@ -3123,14 +3145,24 @@ static int applib_export(lua_State* L) {
         return luaL_error(L, "Missing output file!");
     }
 
-    fs::path file = fs::path(outputFile);
-    auto extension = file.extension();
+    bool isPdf = false;
+    bool isImage = false;
+    {  // luaL_error() leaves the function without running destructors
+        const fs::path file = fs::path(outputFile);
+        isPdf = StringUtils::toLowerCase(std::string(char_cast(file.extension().u8string()))) == ".pdf";
+        isImage = ExportHelper::isImageFileName(file);
+    }
+    if (!isPdf && !isImage) {
+        return luaL_error(L, "Unsupported export format: the output file must end in .pdf, .svg or .png");
+    }
 
     try {
-        if (extension == ".pdf") {
-            ExportHelper::exportPdf(doc, outputFile, range, layerRange, bgType, progressiveMode, backendType);
-        } else if (extension == ".svg" || extension == ".png") {
-            ExportHelper::exportImg(doc, outputFile, range, layerRange, pngDpi, pngWidth, pngHeight, bgType);
+        if (isPdf) {
+            ExportHelper::exportPdf(control->handToOutput(), outputFile, range, layerRange, bgType, progressiveMode,
+                                    backendType);
+        } else {
+            ExportHelper::exportImg(control->handToOutput(), outputFile, range, layerRange, pngDpi, pngWidth, pngHeight,
+                                    bgType);
         }
     } catch (const std::exception& e) {
         return luaL_error(L, "Error exporting document: %s", e.what());
@@ -3959,6 +3991,7 @@ static const luaL_Reg applib[] = {{"openDialog", applib_openDialog},
                                   {"fileDialogOpen", applib_fileDialogOpen},
                                   {"refreshPage", applib_refreshPage},
                                   {"getStrokes", applib_getStrokes},
+                                  {"getElementCount", applib_getElementCount},
                                   {"getImages", applib_getImages},
                                   {"getTexts", applib_getTexts},
                                   {"getLinks", applib_getLinks},
