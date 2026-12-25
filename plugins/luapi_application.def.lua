@@ -433,6 +433,13 @@ function app.addLinks(opts) end
 --- 
 function app.getLinks(type) end
 
+--- Counts the elements of every kind, also of those which no other function returns (formulas, shapes)
+--- 
+--- Required argument: type ("selection" or "layer" or "page" or "all")
+--- 
+--- Example: local n = app.getElementCount("layer")
+function app.getElementCount() end
+
 --- Puts a Lua Table of the Strokes (from the selection tool / selected layer / selected page / all document) onto the
 --- stack. When called with "page" to retrieve all elements on the current page, it also adds a field "layer" for
 --- the layer containing the element, and when called with "all" it additionally adds a field "page" containing its page
@@ -1090,6 +1097,7 @@ function app.setFont(font) end
 ---| "search"
 ---| "select-all"
 ---| "delete"
+---| "edit-link"
 ---| "move-selection-layer-up"
 ---| "move-selection-layer-down"
 ---| "rotation-snapping"

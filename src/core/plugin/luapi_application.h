@@ -88,7 +88,8 @@ extern "C" {
  * Helper function used in the rest of this code to obtain elements from the document:
  * - "type" is a string ("layer", "page", "selection" or "all") specifying if we want to retrieve, respectively,
  * elements from the current layer, page, selection, or from all the document.
- * - "elType" is the kind of elements we want to extract (ELEMENT_TEXT, ELEMENT_IMAGE, ELEMENT_STROKE...)
+ * - "elType" is the kind of elements we want to extract (ELEMENT_TEXT, ELEMENT_IMAGE, ELEMENT_STROKE...), or nothing
+ * for elements of every kind
  * Shapes (ELEMENT_SHAPE) are not exposed to Lua (out of scope for phase 1): the helper filters by type, so they are
  * simply never returned, and no API function switches on the element type.
  * It returns a tuple containing:
@@ -103,14 +104,14 @@ static std::tuple<std::optional<std::string>,       // Error
                           const Element*,           // return the element
                           std::optional<size_t>,    // its page when type == all
                           std::optional<size_t>>>>  // its layer when type == all
-        getElementsFromHelper(Control* control, const std::string& type, ElementType elType) {
+        getElementsFromHelper(Control* control, const std::string& type, std::optional<ElementType> elType) {
     std::vector<std::tuple<const Element*, std::optional<size_t>, std::optional<size_t>>> elements = {};
 
     const auto collectLayerElements = [&](const Layer* layer, const InsertionOrder* selectionInsertionOrder,
                                           std::optional<size_t> pageNumber, std::optional<size_t> layerNumber) {
         const auto collectElements = [&](const auto& view) {
             for (const Element* e: view) {
-                if (e->getType() == elType) {
+                if (!elType || e->getType() == *elType) {
                     elements.push_back(std::make_tuple(e, pageNumber, layerNumber));
                 }
             }
@@ -165,7 +166,7 @@ static std::tuple<std::optional<std::string>,       // Error
         if (sel) {
             auto v = sel->getElementsView();
             for (auto e = v.begin(); e != v.end(); ++e) {
-                if ((*e)->getType() == elType) {
+                if (!elType || (*e)->getType() == *elType) {
                     elements.push_back(std::make_tuple(*e, std::nullopt, std::nullopt));
                 }
             }
@@ -1733,6 +1734,26 @@ static int applib_getLinks(lua_State* L) {
 
         lua_settable(L, -3);  // add link to elements
     }
+    return 1;
+}
+
+/**
+ * Counts the elements of every kind, also of those which no other function returns (formulas, shapes)
+ *
+ * Required argument: type ("selection" or "layer" or "page" or "all")
+ *
+ * Example: local n = app.getElementCount("layer")
+ */
+static int applib_getElementCount(lua_State* L) {
+    std::string type = luaL_checkstring(L, 1);
+    Control* control = controlWithWindow(L);
+
+    auto lock = std::shared_lock(*control->getDocument());
+    const auto& [err, elements] = getElementsFromHelper(control, type, std::nullopt);
+    if (err.has_value()) {
+        return luaLErrorAfterUnlock(L, lock, err.value());
+    }
+    lua_pushinteger(L, as_signed(elements.size()));
     return 1;
 }
 
@@ -3959,6 +3980,7 @@ static const luaL_Reg applib[] = {{"openDialog", applib_openDialog},
                                   {"fileDialogOpen", applib_fileDialogOpen},
                                   {"refreshPage", applib_refreshPage},
                                   {"getStrokes", applib_getStrokes},
+                                  {"getElementCount", applib_getElementCount},
                                   {"getImages", applib_getImages},
                                   {"getTexts", applib_getTexts},
                                   {"getLinks", applib_getLinks},
