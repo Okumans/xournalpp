@@ -28,9 +28,8 @@
 namespace ExportHelper {
 
 auto isImageFileName(const fs::path& file) -> bool {
-    const std::string extension = std::string(char_cast(file.extension().u8string()));
-    // Only this exact extension gives SVG, see exportImg(): under ".SVG" there would be PNG data
-    return extension == ".svg" || StringUtils::toLowerCase(extension) == ".png";
+    const std::string extension = StringUtils::toLowerCase(std::string(char_cast(file.extension().u8string())));
+    return extension == ".svg" || extension == ".png";
 }
 
 void exportImg(const OutputSource& source, fs::path outfile, const char* range, const char* layerRange, int pngDpi,
@@ -38,11 +37,13 @@ void exportImg(const OutputSource& source, fs::path outfile, const char* range, 
 
     Document* doc = source.document();
 
-    // Only this exact extension gives SVG, anything else is written as PNG
+    // SVG by the extension in any case, anything else is written as PNG
     const xoj::exporting::PngExportFormat png;
     const xoj::exporting::SvgExportFormat svg;
     const xoj::exporting::PageImageExportFormat& format =
-            outfile.extension() == ".svg" ? static_cast<const xoj::exporting::PageImageExportFormat&>(svg) : png;
+            StringUtils::toLowerCase(std::string(char_cast(outfile.extension().u8string()))) == ".svg" ?
+                    static_cast<const xoj::exporting::PageImageExportFormat&>(svg) :
+                    png;
 
     PageRangeVector exportRange;
     if (range) {

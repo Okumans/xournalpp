@@ -3045,6 +3045,8 @@ static int applib_setZoom(lua_State* L) {
 /**
  * Exports the current document as a pdf or as a svg or png image
  *
+ * The extension of outputFile (.pdf, .svg or .png, in any case) picks the format, any other is an error.
+ *
  * @param opts {outputFile:string, range:string, background:string, progressiveMode: boolean, backend: string}
  *
  * Example 1:
@@ -3122,14 +3124,22 @@ static int applib_export(lua_State* L) {
         return luaL_error(L, "Missing output file!");
     }
 
-    fs::path file = fs::path(outputFile);
-    auto extension = file.extension();
+    bool isPdf = false;
+    bool isImage = false;
+    {  // luaL_error() leaves the function without running destructors
+        const fs::path file = fs::path(outputFile);
+        isPdf = StringUtils::toLowerCase(std::string(char_cast(file.extension().u8string()))) == ".pdf";
+        isImage = ExportHelper::isImageFileName(file);
+    }
+    if (!isPdf && !isImage) {
+        return luaL_error(L, "Unsupported export format: the output file must end in .pdf, .svg or .png");
+    }
 
     try {
-        if (extension == ".pdf") {
+        if (isPdf) {
             ExportHelper::exportPdf(control->handToOutput(), outputFile, range, layerRange, bgType, progressiveMode,
                                     backendType);
-        } else if (extension == ".svg" || extension == ".png") {
+        } else {
             ExportHelper::exportImg(control->handToOutput(), outputFile, range, layerRange, pngDpi, pngWidth, pngHeight,
                                     bgType);
         }

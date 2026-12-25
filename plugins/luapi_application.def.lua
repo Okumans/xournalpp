@@ -861,6 +861,8 @@ function app.setZoom(zoom) end
 
 --- Exports the current document as a pdf or as a svg or png image
 --- 
+--- The extension of outputFile (.pdf, .svg or .png, in any case) picks the format, any other is an error.
+--- 
 --- @param opts {outputFile:string, range:string, background:string, progressiveMode: boolean, backend: string}
 --- 
 --- Example 1:
