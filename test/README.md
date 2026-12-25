@@ -22,6 +22,16 @@ as taken from the official [docs](http://google.github.io/googletest/quickstart-
 
 As all `test/unit_tests` are built with a dependency on `xournalpp-core` you can include any file from `src` as you would in the main code.
 
+## Assertions
+
+`xoj_assert()` does nothing in the default build type (RelWithDebInfo) and in Release builds, which define `NDEBUG`. CI
+builds in Debug, so a failing assertion that nobody saw locally turns up there. To build the tests with assertions on:
+
+```sh
+cmake --preset asserts          # folder build-asserts; or add -DENABLE_ASSERTS=ON to any build folder
+cmake --build --preset asserts
+```
+
 ## How to migrate existing CPPUnit Test code
 
 It's mostly:
