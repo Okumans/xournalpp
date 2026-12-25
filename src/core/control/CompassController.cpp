@@ -64,7 +64,7 @@ void CompassController::createRadialStroke(double x) {
         radiusMax = x;
         radiusMin = x;
 
-        const xoj::util::Point<double> p = posRelToSide(x, 0.);
+        const xoj::util::Point<double> p = getPointForRadius(x);
         initializeStroke();
         stroke->addPoint(Point(p.x, p.y));
         stroke->addPoint(Point(p.x, p.y));  // doubled point
