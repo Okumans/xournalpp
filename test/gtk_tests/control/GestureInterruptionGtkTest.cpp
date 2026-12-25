@@ -318,6 +318,8 @@ TEST_F(GestureInterruptionGtk, commandsWhileAGestureHoldsElements) {
             {"select all", [&] { activate(Action::SELECT_ALL); }},
             {"new layer", [&] { activate(Action::LAYER_NEW_ABOVE_CURRENT); }},
             {"layer command from a widget", [&] { control->getLayerController()->addNewLayer(false); }},
+            {"layer switch by key", [&] { activate(Action::LAYER_GOTO_PREVIOUS); }},
+            {"layer switch by a plugin", [&] { control->getLayerController()->switchToLay(0); }},
     };
     for (ToolType type: {TOOL_ERASER, TOOL_VERTICAL_SPACE}) {
         for (const auto& command: commands) {
