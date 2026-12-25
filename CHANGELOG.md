@@ -233,6 +233,12 @@ Changes of the Okumans/xournalpp fork:
 * A hand resting on the screen no longer disturbs the pen
 * Selected elements are drawn sharply on scaled displays, and the memory for
   rendered pages has a limit in bytes instead of a number of pages
+* Closing an Open or Save dialog while it still reads the names of the folders,
+  as on a slow network drive, no longer crashes
+* A plugin whose script runs for more than 10 seconds is stopped with a message
+  (`timeLimit` in the `[plugin]` section of its `plugin.ini` changes the limit).
+  The commands of plugins are greyed out while a job runs, and end an erasure
+  before they change the page
 
 ## 1.3.8
 

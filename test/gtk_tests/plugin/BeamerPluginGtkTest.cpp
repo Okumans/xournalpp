@@ -108,7 +108,7 @@ protected:
                       fs::path(PROJECT_SOURCE_DIR) / "plugins" / "BeamerPresentation");
         plugin.setEnabled(true);
         plugin.loadScript();
-        const bool ok = plugin.callFunction("BeamerClean");
+        const bool ok = plugin.call("BeamerClean");
         runMainLoop();
         return ok;
     }
@@ -178,7 +178,7 @@ TEST_F(BeamerPluginGtkTest, aPageLabelWhichDoesNotExistIsNilAndAMessage) {
     }
     Plugin plugin(control.get(), "labels", dir);
     plugin.loadScript();
-    EXPECT_TRUE(plugin.callFunction("labels"));
+    EXPECT_TRUE(plugin.call("labels"));
 }
 
 }  // namespace

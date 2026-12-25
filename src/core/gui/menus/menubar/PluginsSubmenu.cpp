@@ -11,7 +11,7 @@
 static constexpr int POSITION_IN_MENUBAR_FROM_END = 1;
 
 PluginsSubmenu::PluginsSubmenu(PluginController* pluginController, GtkApplicationWindow* win):
-        submenu(g_menu_new(), xoj::util::adopt) {
+        pluginController(pluginController), submenu(g_menu_new(), xoj::util::adopt) {
     xoj::util::GObjectSPtr<GMenu> firstSection(g_menu_new(), xoj::util::adopt);
     g_menu_append(firstSection.get(), _("Plugin Manager"), "win.plugin-manager");
 
@@ -25,9 +25,7 @@ PluginsSubmenu::PluginsSubmenu(PluginController* pluginController, GtkApplicatio
     }
 }
 
-void PluginsSubmenu::setDisabled(bool disabled) {
-    // TODO!!
-}
+void PluginsSubmenu::setDisabled(bool disabled) { pluginController->setCommandsEnabled(!disabled); }
 
 void PluginsSubmenu::addToMenubar(Menubar& menubar) {
     GMenuModel* mainmenu = menubar.getModel();

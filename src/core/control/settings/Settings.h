@@ -136,7 +136,7 @@ public:
      * Calls back when a value of one of `groups` has changed: once for all the changes of a transaction, at its end;
      * for changes outside of one, once when the main loop is next idle. Only for the UI thread.
      */
-    [[nodiscard]] SettingsSubscription onChange(SettingsGroup groups, SettingsListeners::Callback callback);
+    [[nodiscard]] xoj::util::Registration onChange(SettingsGroup groups, SettingsListeners::Callback callback);
     /// Tells the subscribers now, unless a transaction is open
     void deliverChanges();
 

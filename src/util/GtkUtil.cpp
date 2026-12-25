@@ -254,6 +254,35 @@ static void keepUntilReported(GtkWidget* window, gpointer) {
     }
 }
 
+/// How long GTK may need to notice that a lookup of a file was cancelled: a folder may be on a slow network
+static constexpr guint FOLDER_LOOKUP_SECONDS = 60;
+
+static void keepForFolderLookup(GtkWidget* widget) {
+    g_timeout_add_seconds_full(
+            G_PRIORITY_LOW, FOLDER_LOOKUP_SECONDS, +[](gpointer) -> gboolean { return G_SOURCE_REMOVE; },
+            g_object_ref(widget), g_object_unref);
+}
+
+static void keepPathBar(GtkWidget* widget, bool inPathBar) {
+    inPathBar = inPathBar || g_strcmp0(G_OBJECT_TYPE_NAME(widget), "GtkPathBar") == 0;
+    if (inPathBar) {
+        keepForFolderLookup(widget);
+    }
+    for (GtkWidget* c = gtk_widget_get_first_child(widget); c; c = gtk_widget_get_next_sibling(c)) {
+        keepPathBar(c, inPathBar);
+    }
+}
+
+/// Closing starts with this, while the window still has its children
+static void keepPathBarOfFileChooser(GtkWidget* window, gpointer) {
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    const bool isChooser = GTK_IS_FILE_CHOOSER(window);
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    if (isChooser) {
+        keepPathBar(window, false);
+    }
+}
+
 void keepClosedChoosersUntilReported() {
     static bool done = false;
     if (std::exchange(done, true)) {
@@ -266,6 +295,7 @@ void keepClosedChoosersUntilReported() {
                                      static_cast<GtkWidget*>(g_list_model_get_item(toplevels, n)), xoj::util::adopt);
                              // Its type is not known yet: the window is being constructed
                              g_signal_connect(window.get(), "destroy", G_CALLBACK(keepUntilReported), nullptr);
+                             g_signal_connect(window.get(), "unmap", G_CALLBACK(keepPathBarOfFileChooser), nullptr);
                          }
                      }),
                      nullptr);

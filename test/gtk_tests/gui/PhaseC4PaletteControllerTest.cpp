@@ -165,7 +165,7 @@ TEST_F(PhaseC4PaletteControllerTest, LuaGetActionStateHandlesStatelessAndStatefu
     Plugin plugin(control.get(), "ActionStateTest", tmp.dir);
     plugin.loadScript();
     ASSERT_TRUE(plugin.isValid());
-    EXPECT_TRUE(plugin.callFunction("testActionState"));
+    EXPECT_TRUE(plugin.call("testActionState"));
 }
 #endif
 

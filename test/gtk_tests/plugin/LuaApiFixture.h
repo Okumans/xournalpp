@@ -27,13 +27,13 @@
  */
 class TestPlugin {
 public:
-    TestPlugin(Control* control, const std::string& script) {
+    TestPlugin(Control* control, const std::string& script, const std::string& ini = "") {
         char* tmp = g_dir_make_tmp("xoj-lua-api-XXXXXX", nullptr);
         dir = tmp;
         g_free(tmp);
         result = dir / "report.txt";
 
-        std::ofstream(dir / "plugin.ini") << "[default]\nenabled=true\n\n[plugin]\nmainfile=main.lua\n";
+        std::ofstream(dir / "plugin.ini") << "[default]\nenabled=true\n\n[plugin]\nmainfile=main.lua\n" << ini;
         std::ofstream(dir / "main.lua") << "local resultFile = [==[" << result.string() << "]==]\n"
                                         << "function report(...)\n"
                                         << "  local parts = {}\n"
@@ -55,7 +55,7 @@ public:
         fs::remove_all(dir, ec);
     }
 
-    bool call(const char* function) { return plugin->callFunction(function); }
+    bool call(const char* function) { return plugin->call(function); }
     bool valid() const { return plugin->isValid(); }
     void initUi() { plugin->registerToolbar(); }
 
@@ -85,8 +85,8 @@ protected:
         ToolFixture::tearDown();
     }
 
-    TestPlugin& load(const std::string& script) {
-        plugins.push_back(std::make_unique<TestPlugin>(control.get(), script));
+    TestPlugin& load(const std::string& script, const std::string& ini = "") {
+        plugins.push_back(std::make_unique<TestPlugin>(control.get(), script, ini));
         return *plugins.back();
     }
 
