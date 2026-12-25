@@ -42,6 +42,7 @@
 #include "gui/toolbarMenubar/model/ToolbarModel.h"      // for ToolbarModel
 #include "gui/widgets/SpinPageAdapter.h"                // for SpinPageAdapter
 #include "gui/widgets/XournalWidget.h"                  // for gtk_xournal_get_layout
+#include "model/ImageCodec.h"                           // for probeEncodedImage
 #include "util/GtkUtil.h"                               // for getWidgetDPI
 #include "util/PathUtil.h"                              // for getConfigFile
 #include "util/StringUtils.h"                           // for char_cast
@@ -169,6 +170,21 @@ void onDropChunkReady(GObject* source, GAsyncResult* res, gpointer userData) {
         g_input_stream_close_async(st->stream.get(), G_PRIORITY_DEFAULT, nullptr, nullptr, nullptr);
         GBytes* allBytes = g_byte_array_free_to_bytes(st->data);
         st->data = nullptr;
+
+        gsize totalLen = 0;
+        const void* raw = g_bytes_get_data(allBytes, &totalLen);
+        const std::string_view view(raw ? static_cast<const char*>(raw) : "", raw ? totalLen : 0);
+        if (!view.empty() && xoj::media::probeEncodedImage(view).isKnown()) {
+            // Preserve the file's original encoded bytes (animations, JPEG compression, EXIF orientation on decode).
+            std::string owned(view);
+            g_bytes_unref(allBytes);
+            auto* win = st->win;
+            delete st;
+            win->getControl()->clipboardPasteImageData(std::move(owned));
+            return;
+        }
+
+        // Format not natively stored by ImageCodec: decode via GdkPixbuf and store as PNG.
         xoj::util::GObjectSPtr<GInputStream> memIn(g_memory_input_stream_new_from_bytes(allBytes), xoj::util::adopt);
         g_bytes_unref(allBytes);
         gdk_pixbuf_new_from_stream_async(memIn.get(), st->cancellable.get(), onDropPixbufReady, st);
@@ -213,26 +229,6 @@ void onDropFileReadReady(GObject* source, GAsyncResult* res, gpointer userData) 
     }
     st->stream.reset(G_INPUT_STREAM(fileIn.release()), xoj::util::adopt);
     readNextDropChunk(st);
-}
-
-auto textureToPixbuf(GdkTexture* texture) -> xoj::util::GObjectSPtr<GdkPixbuf> {
-    if (!texture) {
-        return {};
-    }
-    GBytes* pngBytes = gdk_texture_save_to_png_bytes(texture);
-    if (!pngBytes) {
-        return {};
-    }
-    GInputStream* memIn = g_memory_input_stream_new_from_bytes(pngBytes);
-    GError* err = nullptr;
-    GdkPixbuf* pixbuf = gdk_pixbuf_new_from_stream(memIn, nullptr, &err);
-    g_object_unref(memIn);
-    g_bytes_unref(pngBytes);
-    if (err) {
-        g_warning("Failed to convert dropped texture to GdkPixbuf: %s", err->message);
-        g_error_free(err);
-    }
-    return xoj::util::GObjectSPtr<GdkPixbuf>(pixbuf, xoj::util::adopt);
 }
 
 /**
@@ -764,10 +760,15 @@ auto MainWindow::dropReceivedCallback(GtkDropTarget* /*target*/, const GValue* v
 
     if (G_VALUE_HOLDS(value, GDK_TYPE_TEXTURE)) {
         auto* texture = GDK_TEXTURE(g_value_get_object(value));
-        auto pixbuf = textureToPixbuf(texture);
-        if (pixbuf) {
-            win->control->clipboardPasteImage(pixbuf.get());
-            return TRUE;
+        if (GBytes* pngBytes = texture ? gdk_texture_save_to_png_bytes(texture) : nullptr) {
+            gsize len = 0;
+            const void* raw = g_bytes_get_data(pngBytes, &len);
+            if (raw && len > 0) {
+                win->control->clipboardPasteImageData(std::string(static_cast<const char*>(raw), len));
+                g_bytes_unref(pngBytes);
+                return TRUE;
+            }
+            g_bytes_unref(pngBytes);
         }
         return FALSE;
     }
