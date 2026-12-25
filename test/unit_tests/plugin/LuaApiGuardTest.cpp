@@ -40,9 +40,9 @@ TEST(LuaApiGuardTest, everyFunctionOfTheLibraryIsGuarded) {
     lua_State* L = luaL_newstate();
     std::vector<std::string> found;
     size_t count = 0;
-    for (const auto& [name, open]: {std::pair{"app", luaopen_app}, std::pair{"xoj", luaopen_xoj}}) {
-        luaL_requiref(L, name, open, 0);
-        unguardedFunctions(L, name, found, count);
+    for (const luaL_Reg& library: {luaL_Reg{"app", luaopen_app}, luaL_Reg{"xoj", luaopen_xoj}}) {
+        luaL_requiref(L, library.name, library.func, 0);
+        unguardedFunctions(L, library.name, found, count);
         lua_pop(L, 1);
     }
     EXPECT_EQ(found, std::vector<std::string>{});
