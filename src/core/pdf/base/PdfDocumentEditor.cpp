@@ -2,6 +2,7 @@
 
 #include <algorithm>  // for binary_search
 #include <exception>  // for exception
+#include <set>        // for set
 #include <stdexcept>  // for runtime_error
 #include <utility>    // for move
 
@@ -16,6 +17,7 @@
 #define POINTERHOLDER_TRANSITION 4  // Only used for QPDF 11
 #endif
 #include <qpdf/QPDF.hh>
+#include <qpdf/QPDFNameTreeObjectHelper.hh>
 #include <qpdf/QPDFPageDocumentHelper.hh>
 #include <qpdf/QPDFPageObjectHelper.hh>
 #include <qpdf/QPDFWriter.hh>
@@ -50,6 +52,73 @@ QPDFPageObjectHelper pageAt(const std::vector<QPDFPageObjectHelper>& pages, size
     return pages[n];
 }
 
+/**
+ * The targets which a file names (in the catalog's /Dests, or in its name tree) are lost with its catalog when its
+ * pages are copied into another PDF, where the same names may stand for other places.
+ */
+class NamedTargets {
+public:
+    explicit NamedTargets(QPDF& pdf):
+            dictionary(pdf.getRoot().getKey("/Dests")),
+            tree(pdf.getRoot().getKey("/Names").isDictionary() ? pdf.getRoot().getKey("/Names").getKey("/Dests") :
+                                                                 QPDFObjectHandle::newNull()),
+            pdf(pdf) {}
+
+    /// The explicit destination (an array) which `target` stands for. Anything else if there is none.
+    QPDFObjectHandle resolve(QPDFObjectHandle target) {
+        if (target.isName()) {
+            target = lookUp(target.getName());
+        } else if (target.isString()) {
+            const std::string name = target.getUTF8Value();
+            QPDFObjectHandle found;
+            if (tree.isDictionary() && QPDFNameTreeObjectHelper(tree, pdf).findObject(name, found)) {
+                target = found;
+            } else {
+                target = lookUp("/" + name);
+            }
+        }
+        return target.isDictionary() ? target.getKey("/D") : target;
+    }
+
+private:
+    QPDFObjectHandle lookUp(const std::string& name) {
+        return dictionary.isDictionary() ? dictionary.getKey(name) : QPDFObjectHandle::newNull();
+    }
+
+    QPDFObjectHandle dictionary;
+    QPDFObjectHandle tree;
+    QPDF& pdf;
+};
+
+/// Gives the links of the page explicit targets. Those which lead to a page not in `taken` lose theirs.
+void resolveLinks(QPDFPageObjectHelper page, NamedTargets& names, const std::set<QPDFObjGen>& taken) {
+    auto annotations = page.getObjectHandle().getKey("/Annots");
+    if (!annotations.isArray()) {
+        return;
+    }
+    auto resolveKey = [&](QPDFObjectHandle holder, const std::string& key, QPDFObjectHandle owner,
+                          const std::string& ownerKey) {
+        const auto target = names.resolve(holder.getKey(key));
+        if (target.isArray() && target.getArrayNItems() > 0 && taken.count(target.getArrayItem(0).getObjGen())) {
+            holder.replaceKey(key, target);
+        } else {
+            owner.removeKey(ownerKey);
+        }
+    };
+    for (auto& annotation: annotations.aitems()) {
+        if (!annotation.isDictionary() || !annotation.getKey("/Subtype").isNameAndEquals("/Link")) {
+            continue;
+        }
+        if (annotation.hasKey("/Dest")) {
+            resolveKey(annotation, "/Dest", annotation, "/Dest");
+        }
+        if (auto action = annotation.getKey("/A");
+            action.isDictionary() && action.getKey("/S").isNameAndEquals("/GoTo")) {
+            resolveKey(action, "/D", annotation, "/A");
+        }
+    }
+}
+
 PdfEditResult failure(const std::exception& e) {
     PdfEditResult res;
     res.errorMessage = FS(_F("Could not edit the PDF: {1}") % e.what());
@@ -73,6 +142,15 @@ auto PdfDocumentEditor::appendPagesFromFile(const PdfBytes& base, const fs::path
         }
         QPDFPageDocumentHelper helper(pdf);
         const size_t firstNew = helper.getAllPages().size();
+
+        std::set<QPDFObjGen> taken;
+        for (size_t n: pages) {
+            taken.insert(pageAt(sourcePages, n).getObjectHandle().getObjGen());
+        }
+        NamedTargets names(from);
+        for (size_t n: pages) {
+            resolveLinks(sourcePages[n], names, taken);
+        }
 
         PdfEditResult res;
         for (size_t n: pages) {
