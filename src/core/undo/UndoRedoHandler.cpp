@@ -128,9 +128,7 @@ void UndoRedoHandler::undo() {
         XojMsgBox::showErrorToUser(control->getGtkWindow(), msg);
     }
 
-    if (this->postActionHook) {
-        this->postActionHook(undoAction.getPages());
-    }
+    runPostActionHooks(undoAction.getPages());
     publishState();
     fireUpdateUndoRedoButtons(undoAction.getPages());
 
@@ -157,9 +155,7 @@ void UndoRedoHandler::redo() {
         XojMsgBox::showErrorToUser(control->getGtkWindow(), msg);
     }
 
-    if (this->postActionHook) {
-        this->postActionHook(redoAction.getPages());
-    }
+    runPostActionHooks(redoAction.getPages());
     publishState();
     fireUpdateUndoRedoButtons(redoAction.getPages());
 
@@ -199,9 +195,7 @@ void UndoRedoHandler::addUndoAction(UndoActionPtr action) {
         stack.head->id = 0;
     }
 
-    if (this->postActionHook) {
-        this->postActionHook(a.getPages());
-    }
+    runPostActionHooks(a.getPages());
     publishState();
     fireUpdateUndoRedoButtons(a.getPages());
 
@@ -246,7 +240,22 @@ void UndoRedoHandler::fireUpdateUndoRedoButtons(const std::vector<PageRef>& page
 
 void UndoRedoHandler::addUndoRedoListener(UndoRedoListener* listener) { this->listener.emplace_back(listener); }
 
-void UndoRedoHandler::setPostActionHook(PostActionHook hook) { this->postActionHook = std::move(hook); }
+auto UndoRedoHandler::addPostActionListener(PostActionHook hook) -> xoj::util::Registration {
+    auto owned = std::make_shared<PostActionHook>(std::move(hook));
+    this->postActionHooks->push_back(owned);
+    return xoj::util::Registration([weak = std::weak_ptr(this->postActionHooks), raw = owned.get()]() {
+        if (auto hooks = weak.lock()) {
+            std::erase_if(*hooks, [raw](const auto& h) { return h.get() == raw; });
+        }
+    });
+}
+
+void UndoRedoHandler::runPostActionHooks(const std::vector<PageRef>& pages) {
+    // A copy: a hook may add or remove one
+    for (const auto& hook: std::vector(*this->postActionHooks)) {
+        (*hook)(pages);
+    }
+}
 
 auto UndoRedoHandler::currentUndoActionId() const -> uint64_t {
     if (stack.head == stack.start) {

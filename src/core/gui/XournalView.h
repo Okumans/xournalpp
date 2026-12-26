@@ -40,6 +40,7 @@
 #include "util/Point.h"                          // for Point
 #include "util/Range.h"                          // for Range
 #include "util/Rectangle.h"                      // for Rectangle
+#include "util/Registration.h"                   // for Registration
 #include "util/Util.h"                           // for npos
 #include "util/raii/CairoWrappers.h"             // for CairoSurfaceSPtr
 #include "util/raii/GObjectSPtr.h"
@@ -284,6 +285,7 @@ private:
     std::unique_ptr<ColorPickLoupe> pickLoupe;
     ScrollSpace appliedScrollSpace{};  ///< What the pages are laid out with
     xoj::util::Registration settingsSubscription;
+    xoj::util::Registration editsSubscription;  ///< Search boxes follow edits
     std::unique_ptr<xoj::LinkEditor> linkEditor;
 
     std::vector<std::unique_ptr<XojPageView>> viewPages;

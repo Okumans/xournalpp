@@ -28,6 +28,7 @@
 #include "undo/MovePagesUndoAction.h"
 #include "undo/MoveUndoAction.h"
 #include "undo/UndoRedoHandler.h"
+#include "util/Registration.h"
 
 #include "filesystem.h"
 
@@ -41,6 +42,7 @@ struct Fixture {
     std::unique_ptr<Control> control;
     std::vector<PageRef> page;
     std::vector<Pages> calls;
+    xoj::util::Registration hook;
 
     Fixture() {
         paths.addSearchDirectory(fs::path(PROJECT_BINARY_DIR) / "ui");
@@ -50,7 +52,7 @@ struct Fixture {
             page.push_back(std::make_shared<XojPage>(600.0, 600.0));
             control->getDocument()->addPage(page.back());
         }
-        control->getUndoRedoHandler()->setPostActionHook([this](const std::vector<PageRef>& pages) {
+        hook = control->getUndoRedoHandler()->addPostActionListener([this](const std::vector<PageRef>& pages) {
             Pages numbers;
             for (const PageRef& p: pages) {
                 if (const size_t n = control->getDocument()->indexOf(p); p && n != npos) {
@@ -106,6 +108,19 @@ TEST(UndoHookPages, anEditOfAnElement) {
     f.expectEachTime(std::make_unique<MoveUndoAction>(&f.layer(2), f.page[2], std::vector<Element*>{e}, 5.0, 5.0,
                                                       &f.layer(2), f.page[2]),
                      {2});
+}
+
+TEST(UndoHookPages, hooksRunInTheOrderTheyWereAddedAndEndWithTheirRegistration) {
+    Fixture f;
+    std::vector<int> order;
+    auto first = f.undo().addPostActionListener([&](const std::vector<PageRef>&) { order.push_back(1); });
+    auto second = f.undo().addPostActionListener([&](const std::vector<PageRef>&) { order.push_back(2); });
+    f.undo().addUndoAction(std::make_unique<InsertUndoAction>(f.page[0], &f.layer(0), f.addStroke(0)));
+    EXPECT_EQ(order, (std::vector<int>{1, 2}));
+    first.reset();
+    order.clear();
+    f.undo().undo();
+    EXPECT_EQ(order, std::vector<int>{2});
 }
 
 TEST(UndoHookPages, aMovedPage) {

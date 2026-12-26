@@ -21,6 +21,7 @@
 #include "gui/IconNameHelper.h"               // for IconNameHelper
 #include "gui/sidebar/AbstractSidebarPage.h"  // for AbstractSidebarPage
 #include "model/DocumentChangeType.h"         // for DocumentChangeType
+#include "util/Registration.h"
 #include "util/raii/GObjectSPtr.h"
 
 class Control;
@@ -68,6 +69,8 @@ public:
 
 private:
     static void onSelectionChanged(GObject* selection, GParamSpec* pspec, SidebarIndexPage* sidebar);
+    /// The bookmarks name pages by their numbers, which change with the pages and their backgrounds
+    void updatePageNumbers();
     void clearModel();
 
 private:
@@ -95,4 +98,6 @@ private:
     bool hasContents = false;
 
     IconNameHelper iconNameHelper;
+
+    xoj::util::Registration editsSubscription;
 };

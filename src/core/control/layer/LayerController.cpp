@@ -8,6 +8,7 @@
 
 #include "control/Control.h"                 // for Control
 #include "control/actions/ActionDatabase.h"  // for ActionDatabase
+#include "control/events/AppEvents.h"        // for AppEvents
 #include "gui/MainWindow.h"                  // for MainWindow
 #include "gui/XournalView.h"                 // for XournalView
 #include "model/Document.h"                  // for Document
@@ -159,6 +160,9 @@ void LayerController::fireRebuildLayerMenu() {
 }
 
 void LayerController::fireLayerVisibilityChanged() {
+    // No undo step tells that the page looks different
+    control->getEvents().noteEdited(control->getCurrentPage());
+
     for (LayerCtrlListener* l: this->listener) {
         l->layerVisibilityChanged();
     }

@@ -150,6 +150,8 @@ public:
     bool searchTextOnPage(const std::string& text, size_t index, size_t* occurrences, XojPdfRectangle* matchRect);
     /// The page was turned, resized or got another background or contents
     void forgetSearchResults();
+    /// After the page changed: the boxes of a search move where the words are now
+    void refreshSearchResults();
 
     bool onKeyPressEvent(const KeyEvent& event);
     bool onKeyReleaseEvent(const KeyEvent& event);

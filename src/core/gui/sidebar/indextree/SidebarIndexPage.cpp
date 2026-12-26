@@ -1,5 +1,6 @@
 #include "SidebarIndexPage.h"
 
+#include <mutex>
 #include <utility>
 #include <vector>
 
@@ -7,13 +8,14 @@
 #include <glib-object.h>  // for G_DEFINE_TYPE, g_object_unref
 #include <pango/pango.h>  // for pango_attr_list_insert
 
-#include "control/Control.h"        // for Control
-#include "control/ScrollHandler.h"  // for ScrollHandler
-#include "model/Document.h"         // for Document
-#include "model/LinkDestination.h"  // for TocEntry, LinkDestination
-#include "util/GtkUtil.h"           // for setTooltipWhenEllipsized
-#include "util/i18n.h"              // for _
-#include "util/raii/PangoSPtr.h"    // for PangoAttrListSPtr
+#include "control/Control.h"           // for Control
+#include "control/ScrollHandler.h"     // for ScrollHandler
+#include "control/events/AppEvents.h"  // for AppEvents
+#include "model/Document.h"            // for Document
+#include "model/LinkDestination.h"     // for TocEntry, LinkDestination
+#include "util/GtkUtil.h"              // for setTooltipWhenEllipsized
+#include "util/i18n.h"                 // for _
+#include "util/raii/PangoSPtr.h"       // for PangoAttrListSPtr
 
 namespace {
 
@@ -39,6 +41,9 @@ using XojTocNodeClass = _XojTocNodeClass;
 
 G_DEFINE_TYPE(XojTocNode, xoj_toc_node, G_TYPE_OBJECT)
 
+/// The signal "number-changed": the page number of the node is another one
+guint numberChangedSignal = 0;
+
 void xoj_toc_node_finalize(GObject* object) {
     auto* self = reinterpret_cast<XojTocNode*>(object);
     delete self->data;
@@ -55,6 +60,26 @@ void xoj_toc_node_init(XojTocNode* self) {
 void xoj_toc_node_class_init(XojTocNodeClass* klass) {
     GObjectClass* objectClass = G_OBJECT_CLASS(klass);
     objectClass->finalize = xoj_toc_node_finalize;
+    numberChangedSignal = g_signal_new("number-changed", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, nullptr,
+                                       nullptr, nullptr, G_TYPE_NONE, 0);
+}
+
+void showNumber(XojTocNode* node, GtkLabel* label) { gtk_label_set_text(label, node->data->pageNumber.c_str()); }
+
+/// The store was built from the entries, so they match one to one
+void updateNumbers(GListModel* store, const std::vector<TocEntry>& entries) {
+    const guint n = g_list_model_get_n_items(store);
+    for (guint i = 0; i < n && i < entries.size(); ++i) {
+        auto* node = static_cast<XojTocNode*>(g_list_model_get_item(store, i));
+        if (node->data->pageNumber != entries[i].pageNumber) {
+            node->data->pageNumber = entries[i].pageNumber;
+            g_signal_emit(node, numberChangedSignal, 0);
+        }
+        if (node->children) {
+            updateNumbers(G_LIST_MODEL(node->children), entries[i].children);
+        }
+        g_object_unref(node);
+    }
 }
 
 auto buildStore(const std::vector<TocEntry>& entries, int& totalCount) -> GListStore* {
@@ -115,7 +140,8 @@ void bindListItemCb(GtkSignalListItemFactory* /*factory*/, GtkListItem* listItem
     auto* node = reinterpret_cast<XojTocNode*>(gtk_tree_list_row_get_item(row));
     if (node && node->data) {
         gtk_label_set_text(GTK_LABEL(titleLabel), node->data->title.c_str());
-        gtk_label_set_text(GTK_LABEL(pageLabel), node->data->pageNumber.c_str());
+        showNumber(node, GTK_LABEL(pageLabel));
+        g_signal_connect_object(node, "number-changed", G_CALLBACK(showNumber), pageLabel, GConnectFlags(0));
     } else {
         gtk_label_set_text(GTK_LABEL(titleLabel), "");
         gtk_label_set_text(GTK_LABEL(pageLabel), "");
@@ -125,6 +151,13 @@ void bindListItemCb(GtkSignalListItemFactory* /*factory*/, GtkListItem* listItem
 
 void unbindListItemCb(GtkSignalListItemFactory* /*factory*/, GtkListItem* listItem, gpointer /*userData*/) {
     auto* expander = GTK_TREE_EXPANDER(gtk_list_item_get_child(listItem));
+    if (auto* row = GTK_TREE_LIST_ROW(gtk_list_item_get_item(listItem))) {
+        if (auto* node = static_cast<XojTocNode*>(gtk_tree_list_row_get_item(row))) {
+            GtkWidget* titleLabel = gtk_widget_get_first_child(gtk_tree_expander_get_child(expander));
+            g_signal_handlers_disconnect_by_data(node, gtk_widget_get_next_sibling(titleLabel));
+            g_object_unref(node);
+        }
+    }
     gtk_tree_expander_set_list_row(expander, nullptr);
 }
 
@@ -148,9 +181,26 @@ SidebarIndexPage::SidebarIndexPage(Control* control):
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(this->scrollBookmarks.get()), this->listViewBookmarks.get());
 
     registerListener(control);
+
+    this->editsSubscription = control->getEvents().subscribe([this](const xoj::events::ChangeSet& changes) {
+        if (changes.pageList || !changes.editedPages.empty()) {
+            updatePageNumbers();
+        }
+    });
 }
 
 SidebarIndexPage::~SidebarIndexPage() { clearModel(); }
+
+void SidebarIndexPage::updatePageNumbers() {
+    if (!this->treeModel) {
+        return;
+    }
+    Document* doc = this->control->getDocument();
+    std::lock_guard lock(*doc);
+    // Not every change of a background renumbers the bookmarks by itself
+    doc->updateIndexPageNumbers();
+    updateNumbers(gtk_tree_list_model_get_model(this->treeModel.get()), doc->getContents());
+}
 
 void SidebarIndexPage::clearModel() {
     if (this->selectionModel && this->selectHandler != 0) {

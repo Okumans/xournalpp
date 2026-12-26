@@ -16,6 +16,7 @@
 #include "control/DeviceListHelper.h"        // for getSourceMapping
 #include "control/ScrollHandler.h"           // for ScrollHandler
 #include "control/actions/ActionDatabase.h"  // for ActionDatabase
+#include "control/events/AppEvents.h"        // for AppEvents
 #include "control/jobs/XournalScheduler.h"   // for XournalScheduler
 #include "control/layer/LayerController.h"   // for LayerController
 #include "control/settings/Settings.h"       // for Settings
@@ -615,6 +616,8 @@ MainWindow::~MainWindow() {
     // Expire pending UI-thread callbacks and detach handlers that carry `this`: the GtkWindow itself is only
     // destroyed later, in ~GladeGui, and its signals must not reach this object any more.
     aliveFlag.invalidate();
+    // Nobody is told of changes once the window is gone
+    control->getEvents().close();
     settingsSubscription.reset();
     for (auto& cancellable: activeDropCancellables) {
         if (cancellable) {

@@ -14,11 +14,13 @@
 #include <atomic>      // for atomic
 #include <cstdint>     // for uint64_t
 #include <functional>  // for function
+#include <memory>      // for shared_ptr
 #include <optional>    // for optional
 #include <string>      // for string
 #include <vector>      // for vector
 
-#include "model/PageRef.h"  // for PageRef
+#include "model/PageRef.h"      // for PageRef
+#include "util/Registration.h"  // for Registration
 
 #include "UndoAction.h"  // for UndoActionPtr
 
@@ -54,8 +56,12 @@ public:
     void addUndoRedoListener(UndoRedoListener* listener);
 
     using PostActionHook = std::function<void(const std::vector<PageRef>&)>;
-    /// Hook run synchronously after addUndoAction(), undo(), and redo() for derived state updates (e.g. bound arrows).
-    void setPostActionHook(PostActionHook hook);
+    /**
+     * The hook runs synchronously after addUndoAction(), undo() and redo(), with the pages of the step, in the order in
+     * which the hooks were added, for derived state (e.g. bound arrows) and to note the change. A step may be added
+     * before the document is changed.
+     */
+    [[nodiscard]] xoj::util::Registration addPostActionListener(PostActionHook hook);
 
     /// Names a state of the document, as far as the undo history can tell them apart. No two states share one.
     using StateId = uint64_t;
@@ -79,6 +85,7 @@ public:
 
 private:
     void clearRedo();
+    void runPostActionHooks(const std::vector<PageRef>& pages);
     void printContents();
     uint64_t currentUndoActionId() const;
     StateId currentState() const;
@@ -125,7 +132,9 @@ private:
     std::atomic<StateId> publishedState = 0;
 
     std::vector<UndoRedoListener*> listener;
-    PostActionHook postActionHook;
+    /// Shared with the registrations, which may outlive the handler
+    std::shared_ptr<std::vector<std::shared_ptr<PostActionHook>>> postActionHooks =
+            std::make_shared<std::vector<std::shared_ptr<PostActionHook>>>();
 
     Control* control = nullptr;
 };
