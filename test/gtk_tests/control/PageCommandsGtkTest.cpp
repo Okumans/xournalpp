@@ -17,6 +17,7 @@
 
 #include "../gui/SidebarGtkFixture.h"
 #include "control/actions/ActionDatabase.h"
+#include "control/pages/PageController.h"
 #include "model/XojPage.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -48,10 +49,12 @@ void turnRight(Control& c) { fire(c, Action::ROTATE_PAGE_CW); }
 void turnLeft(Control& c) { fire(c, Action::ROTATE_PAGE_CCW); }
 void turnOver(Control& c) { fire(c, Action::ROTATE_PAGE_180); }
 /// app.deletePages()
-void deleteTheLastByNumber(Control& c) { c.deletePages({c.getDocument()->getPageCount() - 1}); }
-void deleteTheFirstByNumber(Control& c) { c.deletePages({0}); }
+void deleteTheLastByNumber(Control& c) {
+    c.getPageController().deletePagesStayingPut({c.getDocument()->getPageCount() - 1});
+}
+void deleteTheFirstByNumber(Control& c) { c.getPageController().deletePagesStayingPut({0}); }
 /// Dragging in the sidebar
-void dragTheFirstToTheEnd(Control& c) { c.movePages({0}, c.getDocument()->getPageCount()); }
+void dragTheFirstToTheEnd(Control& c) { c.getPageController().movePages({0}, c.getDocument()->getPageCount()); }
 
 class PageCommandsGtk: public SidebarGtkFixture {
 protected:
@@ -78,7 +81,7 @@ protected:
         for (size_t page: row.picked) {
             pressKey(card(static_cast<int>(page)), GDK_KEY_space, GDK_CONTROL_MASK);
         }
-        control->updatePageActions();
+        control->getPageController().updatePageActions();
     }
 
     /**

@@ -54,6 +54,7 @@
 #include "control/jobs/Scheduler.h"                 // for JOB_...
 #include "control/jobs/XournalScheduler.h"          // for Xour...
 #include "control/layer/LayerController.h"          // for Laye...
+#include "control/pages/PageController.h"           // for PageController
 #include "control/pagetype/PageTypeHandler.h"       // for Page...
 #include "control/settings/ButtonConfig.h"          // for Butt...
 #include "control/settings/MetadataManager.h"       // for Meta...
@@ -73,6 +74,7 @@
 #include "gui/StatusLine.h"
 #include "gui/ThemeAccent.h"                            // for Sett...
 #include "gui/Toast.h"                                  // for showToast
+#include "gui/WindowPageNavigation.h"                   // for WindowPageNavigation
 #include "gui/XournalView.h"                            // for Xour...
 #include "gui/XournalppCursor.h"                        // for Xour...
 #include "gui/dialog/AboutDialog.h"                     // for Abou...
@@ -98,7 +100,6 @@
 #include "gui/toolbarMenubar/model/ToolbarModel.h"      // for Tool...
 #include "model/Compass.h"                              // for Comp...
 #include "model/Document.h"                             // for Docu...
-#include "model/DocumentChangeType.h"                   // for DOCU...
 #include "model/DocumentListener.h"                     // for Docu...
 #include "model/Element.h"                              // for Element
 #include "model/Font.h"                                 // for XojFont
@@ -117,18 +118,10 @@
 #include "model/TexImage.h"                             // for TexI...
 #include "model/Text.h"                                 // for Text
 #include "model/XojPage.h"                              // for XojPage
-#include "pdf/base/PdfDocumentEditor.h"                 // for PdfDocumentEditor
-#include "pdf/base/XojPdfPage.h"                        // for XojP...
 #include "plugin/PluginController.h"                    // for Plug...
 #include "settings/RecolorParameters.h"                 // for RecolorParameters
 #include "undo/EditRecorder.h"                          // for EditRecorder
 #include "undo/ElementSteps.h"                          // for insertAsStep
-#include "undo/GroupUndoAction.h"                       // for GroupUndoAction
-#include "undo/InsertDeletePageUndoAction.h"            // for Inse...
-#include "undo/MovePagesUndoAction.h"                   // for MovePagesUndoAction
-#include "undo/PageBackgroundColorUndoAction.h"         // for PageBackgroundColorUndoAction
-#include "undo/PdfEditUndoAction.h"                     // for PdfEditUndoAction
-#include "undo/TransformPagesUndoAction.h"              // for TransformPagesUndoAction
 #include "undo/UndoAction.h"                            // for Undo...
 #include "util/Assert.h"                                // for xoj_assert
 #include "util/Color.h"                                 // for oper...
@@ -247,6 +240,8 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
 
     this->pageBackgroundChangeController = std::make_unique<PageBackgroundChangeController>(this);
 
+    this->pageNavigation = std::make_unique<WindowPageNavigation>(*this);
+    this->pageController = std::make_unique<PageController>(*this->doc, *this->undoRedo, *this, *this->pageNavigation);
     createFileClasses();
 
     this->layerController = new LayerController(this);
@@ -556,7 +551,7 @@ void Control::updatePageNumbers(size_t page, size_t pdfPage) {
         this->windowTitle->update();
     }
 
-    updatePageActions();
+    pageController->updatePageActions();
 
     if (navHistory) {
         navHistory->prune();
@@ -920,7 +915,8 @@ void Control::insertPdfPages() {
                     if (current != npos && selection.position != Position::AT_END) {
                         position = selection.position == Position::BEFORE_CURRENT ? current : current + 1;
                     }
-                    if (const auto error = this->insertPdfPages(selection.pdfPath, selection.pages, position);
+                    if (const auto error =
+                                this->pageController->insertPdfPages(selection.pdfPath, selection.pages, position);
                         !error.empty()) {
                         XojMsgBox::showErrorToUser(this->getGtkWindow(), error);
                     }
@@ -952,25 +948,12 @@ void Control::askInsertPdfPage(size_t pdfPage) {
                               static_cast<int64_t>(pdfPage + 1) % pathToMenuEntry),
                            "", buttons, aliveFlag.bind([ctrl = this, pdfPage](int response) {
                                if (response == Responses::AFTER || response == Responses::END) {
-                                   Document* doc = ctrl->getDocument();
-
-                                   doc->lock_shared();
-                                   size_t position = response == Responses::AFTER ? ctrl->getCurrentPageNo() + 1 :
-                                                                                    doc->getPageCount();
-                                   XojPdfPageSPtr pdf = doc->getPdfPage(pdfPage);
-                                   doc->unlock_shared();
-
-                                   if (pdf) {
-                                       auto page = std::make_shared<XojPage>(pdf->getWidth(), pdf->getHeight());
-                                       page->setBackgroundPdfPageNr(pdfPage);
-                                       ctrl->insertPage(page, position);
-                                   }
+                                   const size_t position = response == Responses::AFTER ?
+                                                                   ctrl->getCurrentPageNo() + 1 :
+                                                                   ctrl->getDocument()->getPageCount();
+                                   ctrl->getPageController().insertPageOfPdf(pdfPage, position);
                                }
                            }));
-}
-
-void Control::insertNewPage(size_t position, bool automatedInsertion) {
-    pageBackgroundChangeController->insertNewPage(position, automatedInsertion);
 }
 
 void Control::gotoPage() {
@@ -997,9 +980,9 @@ void Control::paperFormat() {
     clearSelectionEndText();
 
     auto popup = xoj::popup::PopupWindowWrapper<xoj::popup::PageTransformDialog>(
-            this->gladeSearchPath, this->settings, this->doc, current, getSelectedPageIndices(),
+            this->gladeSearchPath, this->settings, this->doc, current, pageController->selectedPages(),
             aliveFlag.bind([this](const std::vector<size_t>& pages, const xoj::PageChange& change) {
-                transformPages(pages, change);
+                pageController->transformPages(pages, change);
             }));
     popup.show(GTK_WINDOW(this->win->getWindow()));
 }
@@ -1022,11 +1005,8 @@ void Control::changePageBackgroundColor() {
     }
 
     xoj::popup::PopupWindowWrapper<SelectBackgroundColorDialog> dlg(this, aliveFlag.bind([p, ctrl = this](Color color) {
-        const Color before = p->getBackgroundColor();
         // The page may have moved, or be gone, since the dialog was opened
-        if (color != before && PageBackgroundColorUndoAction::apply(ctrl, p, color)) {
-            ctrl->undoRedo->addUndoAction(std::make_unique<PageBackgroundColorUndoAction>(p, before, color));
-        }
+        ctrl->pageController->setBackgroundColor(p, color);
     }));
     dlg.show(GTK_WINDOW(this->win->getWindow()));
 }
@@ -1605,7 +1585,7 @@ void Control::onSettingsChanged(SettingsGroup changed) {
 
 void Control::print() { showPrintDialog({}); }
 
-void Control::printSelectedPages() { showPrintDialog(getSelectedPageIndices()); }
+void Control::printSelectedPages() { showPrintDialog(pageController->selectedPages()); }
 
 void Control::showPrintDialog(const std::vector<size_t>& preselectedPages) {
     cancelPrintSession();
@@ -1825,7 +1805,7 @@ void Control::exportAsPdf() {
 
 void Control::exportAs() { showExportDialog(std::nullopt); }
 
-void Control::exportSelectedPages() { showExportDialog(getSelectedPageIndices()); }
+void Control::exportSelectedPages() { showExportDialog(pageController->selectedPages()); }
 
 void Control::showExportDialog(std::optional<std::vector<size_t>> preselectedPages) {
     this->settleForOutput();
@@ -1938,7 +1918,7 @@ void Control::documentShown() {
     windowTitle->update();
     win->getXournal()->forceUpdatePagenumbers();
     getCursor()->updateCursor();
-    updatePageActions();
+    pageController->updatePageActions();
     win->focusCanvasAfterLoad();
 }
 

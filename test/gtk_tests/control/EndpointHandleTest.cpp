@@ -14,6 +14,7 @@
 
 #include "../DocumentEdit.h"
 #include "control/Control.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
@@ -22,6 +23,7 @@
 #include "control/interaction/ElementInteraction.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/layer/LayerController.h"
+#include "control/pages/PageController.h"
 #include "control/settings/Settings.h"
 #include "control/tools/CursorSelectionType.h"
 #include "control/tools/EditSelection.h"
@@ -615,7 +617,7 @@ TEST_F(EndpointHandle, AnInputSequenceCancelMidDragPutsTheEndBack) {
 
 TEST_F(EndpointHandle, DeletingThePageMidDragPutsTheEndBack) {
     control->selectTool(TOOL_SMART_SELECT);
-    control->insertNewPage(1);
+    control->getPageBackgroundChangeController()->insertNewPage(1);
     while (g_main_context_iteration(nullptr, false)) {}
     control->getScrollHandler()->scrollToPage(size_t{0});
     while (g_main_context_iteration(nullptr, false)) {}
@@ -628,7 +630,9 @@ TEST_F(EndpointHandle, DeletingThePageMidDragPutsTheEndBack) {
     pressAndDrag({300, 200}, {380, 280});
     expectPoint(shown()->getPoints()[1], {380, 280}, "live");
 
-    control->deletePage();  // the page (and the line with it) stays alive in the undo of the deletion
+    control->getPageController().deletePages(
+            control->getPageController()
+                    .selectedPages());  // the page (and the line with it) stays alive in the undo of the deletion
     EXPECT_EQ(selection(), nullptr);
     expectPoint(line->getPoints()[0], {100, 100}, "start");
     expectPoint(line->getPoints()[1], {300, 200}, "end put back, not left under the pointer");
@@ -775,7 +779,7 @@ TEST_F(EndpointHandle, DuplicateLayerRebindsTheCopyToItsOwnTarget) {
 TEST_F(EndpointHandle, DuplicatePageRebindsTheCopyToItsOwnTarget) {
     const auto [arrow, box] = addBoundArrow();
     const ShapeId boxId = box->getId();
-    control->duplicatePage();
+    control->getPageController().duplicatePages(control->getPageController().selectedPages());
     Document* doc = control->getDocument();
     ASSERT_EQ(doc->getPageCount(), 2U);
 

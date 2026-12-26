@@ -23,6 +23,7 @@
 #include "control/jobs/CustomExportJob.h"
 #include "control/jobs/ExportParameters.h"
 #include "control/jobs/PdfExportJob.h"
+#include "control/pages/PageController.h"
 #include "control/tools/TextEditor.h"
 #include "model/LinkTarget.h"
 #include "model/Text.h"
@@ -175,7 +176,7 @@ TEST_F(ExportSnapshotGtk, aTextEditedDuringTheExportIsAsItWas) {
 
 TEST_F(ExportSnapshotGtk, aPageDeletedDuringTheExportIsInIt) {
     addStroke(200);
-    control->insertPage(std::make_shared<XojPage>(595, 842), 1, false);
+    control->getPageController().insertPage(std::make_shared<XojPage>(595, 842), 1, false);
     pump();
     askForPdf();
     Document* doc = control->getDocument();
@@ -190,7 +191,7 @@ TEST_F(ExportSnapshotGtk, aPageDeletedDuringTheExportIsInIt) {
 }
 
 TEST_F(ExportSnapshotGtk, aStrokeDrawnOnALaterPageDuringTheExportIsNotInIt) {
-    control->insertPage(std::make_shared<XojPage>(595, 842), 1, false);
+    control->getPageController().insertPage(std::make_shared<XojPage>(595, 842), 1, false);
     pump();
     askForPdf();
     PageRef second = control->getDocument()->getPage(1);
@@ -209,7 +210,7 @@ TEST_F(ExportSnapshotGtk, aStrokeDrawnOnALaterPageDuringTheExportIsNotInIt) {
 
 /// The export is of a copy of the pages: links still find them, and hidden layers stay hidden
 TEST_F(ExportSnapshotGtk, theCopyKeepsLinksToPagesAndHiddenLayers) {
-    control->insertPage(std::make_shared<XojPage>(595, 842), 1, false);
+    control->getPageController().insertPage(std::make_shared<XojPage>(595, 842), 1, false);
     pump();
     Stroke* link = addStroke(200);
     link->setLink(std::make_shared<PageTarget>(control->getDocument()->getPage(1)->getId()));

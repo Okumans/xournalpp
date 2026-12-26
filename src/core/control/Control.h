@@ -59,6 +59,8 @@ class MetadataManager;
 class MissingPdfQuestion;
 class XournalppCursor;
 class PageBackgroundChangeController;
+class PageController;
+class PageNavigation;
 class PageTypeHandler;
 class BaseExportJob;
 class LayerController;
@@ -95,10 +97,6 @@ class XojPdfRectangle;
 class ActionDatabase;
 class Autosave;
 class NavigationHistory;
-
-namespace xoj {
-struct PageChange;
-}  // namespace xoj
 
 namespace xoj::stylebar {
 class StyleBarController;
@@ -216,7 +214,6 @@ public:
     void paperTemplate();
     void paperFormat();
     void changePageBackgroundColor();
-    void updateBackgroundSizeButton();
 
     /**
      * Loads the view mode (hide/show menu-,tool-&sidebar)
@@ -244,32 +241,10 @@ public:
     /// already.
     void pageScrolledTo(size_t page);
 
-    void duplicatePage();
-    void insertNewPage(size_t position, bool automatedInsertion = false);
-    void appendNewPdfPages();
     /// Asks for a PDF file and its pages, and where to insert them
     void insertPdfPages();
-    /// Inserts the given pages (0-based) of a PDF file at the given position. Returns an error message, empty upon
-    /// success.
-    std::string insertPdfPages(const fs::path& file, const std::vector<size_t>& pdfPages, size_t position);
-    void insertPage(const PageRef& page, size_t position, bool shouldScrollToPage = true);
-    void deletePage();
-    /// Deletes these pages (0-based), whatever is selected, as one undo step, and stays on the current page if that is
-    /// not one of them. Deletes nothing and returns false if a page does not exist or none would be left.
-    bool deletePages(std::vector<size_t> pages);
     /// Removes the set square or compass if it lies on this view, which is about to be destroyed
     void onPageViewRemoved(const XojPageView* view);
-    void movePageTowardsBeginning();
-    void movePageTowardsEnd();
-    /// Moves sortedOldIndices as a contiguous block to before insertBeforeIndex with a single undo action.
-    void movePages(std::vector<size_t> sortedOldIndices, size_t insertBeforeIndex);
-    /// Rotates whole pages: background, annotations and page format
-    /// @param degreesCW 90, 180 or 270
-    void rotatePages(const std::vector<size_t>& pageNumbers, int degreesCW);
-    /// Turns and resizes pages, as one undo step. Tells the user if it does not work.
-    void transformPages(const std::vector<size_t>& pageNumbers, const xoj::PageChange& change);
-    /// Returns sidebar multi-selection if non-empty, otherwise {getCurrentPageNo()} if valid.
-    std::vector<size_t> getSelectedPageIndices() const;
     void exportSelectedPages();
     /// The export dialog, for all pages or with some of them selected
     void showExportDialog(std::optional<std::vector<size_t>> preselectedPages);
@@ -280,10 +255,6 @@ public:
      */
     void askInsertPdfPage(size_t pdfPage);
 
-    /**
-     * Disable / enable page action buttons
-     */
-    void updatePageActions();
 
     /**
      * Get the navigation history handler.
@@ -389,6 +360,7 @@ public:
     PageTypeHandler* getPageTypes() const;
     PageBackgroundChangeController* getPageBackgroundChangeController() const;
     LayerController* getLayerController() const;
+    PageController& getPageController() const { return *pageController; }
     PluginController* getPluginController() const;
     const Palette& getPalette() const;
 
@@ -459,11 +431,6 @@ protected:
 
 
 private:
-    /// Removes these pages, given in ascending order, and records that as one undo step
-    void removePages(const std::vector<size_t>& pages);
-    /// Updates the view after removePages() and shows the page
-    void showPageAfterDelete(size_t page);
-
     /// Ends what the present tool has going on before another one is selected
     void prepareToolChange(bool toSelectTool);
 
@@ -585,6 +552,9 @@ private:
     std::unique_ptr<PageBackgroundChangeController> pageBackgroundChangeController;
 
     LayerController* layerController;
+
+    std::unique_ptr<PageNavigation> pageNavigation;
+    std::unique_ptr<PageController> pageController;
 
     std::unique_ptr<GeometryTool> geometryTool;
     std::unique_ptr<GeometryToolController> geometryToolController;

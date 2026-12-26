@@ -46,6 +46,9 @@ public:
     bool canRedo();
 
     void addUndoAction(UndoActionPtr action);
+    /// For a step which does its own change: redoes it and, if that works, records it. Otherwise it stays with the
+    /// caller, which may ask it why.
+    bool performAndAdd(UndoActionPtr& action);
 
     std::string undoDescription();
     std::string redoDescription();

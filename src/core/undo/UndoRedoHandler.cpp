@@ -202,6 +202,14 @@ void UndoRedoHandler::addUndoAction(UndoActionPtr action) {
     printContents();
 }
 
+auto UndoRedoHandler::performAndAdd(UndoActionPtr& action) -> bool {
+    if (!action->redo(this->control)) {
+        return false;
+    }
+    addUndoAction(std::move(action));
+    return true;
+}
+
 auto UndoRedoHandler::undoDescription() -> std::string {
     if (canUndo()) {
         UndoAction& a = *stack.prev(stack.head)->action;
@@ -227,14 +235,18 @@ auto UndoRedoHandler::redoDescription() -> std::string {
 }
 
 void UndoRedoHandler::fireUpdateUndoRedoButtons(const std::vector<PageRef>& pages) {
-    for (auto&& undoRedoListener: this->listener) { undoRedoListener->undoRedoChanged(); }
+    for (auto&& undoRedoListener: this->listener) {
+        undoRedoListener->undoRedoChanged();
+    }
 
     for (PageRef page: pages) {
         if (!page) {
             continue;
         }
 
-        for (auto&& undoRedoListener: this->listener) { undoRedoListener->undoRedoPageChanged(page); }
+        for (auto&& undoRedoListener: this->listener) {
+            undoRedoListener->undoRedoPageChanged(page);
+        }
     }
 }
 

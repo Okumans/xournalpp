@@ -15,6 +15,7 @@
 #include <gtk/gtk.h>
 
 #include "../gui/SidebarGtkFixture.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/tools/EditSelection.h"
 #include "control/zoom/ZoomControl.h"
 #include "gui/PageView.h"
@@ -42,7 +43,7 @@ protected:
         settings->setSnapRotation(false);
         control->setShowSidebar(false);
         while (control->getDocument()->getPageCount() < 4) {
-            control->insertNewPage(control->getDocument()->getPageCount(), false);
+            control->getPageBackgroundChangeController()->insertNewPage(control->getDocument()->getPageCount(), false);
         }
         control->setViewColumns(GetParam().pagesPerRow);
         control->getZoomControl()->setZoomFitMode(false);

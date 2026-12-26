@@ -10,7 +10,8 @@
 
 #include <glib-object.h>  // for G_CALLBACK, g_signal_connect
 
-#include "control/Control.h"            // for Control
+#include "control/Control.h"  // for Control
+#include "control/PageBackgroundChangeController.h"
 #include "control/settings/Settings.h"  // for Settings
 #include "control/zoom/ZoomControl.h"   // for ZoomControl
 #include "gui/LayoutCentering.h"        // for verticalCentering
@@ -142,7 +143,7 @@ void Layout::maybeAddLastPage(Layout* layout) {
             if (pdfPageCount == 0) {
                 auto currentPage = control->getCurrentPageNo();
                 if (currentPage == lastPage) {
-                    control->insertNewPage(currentPage + 1, true);
+                    control->getPageBackgroundChangeController()->insertNewPage(currentPage + 1, true);
                 }
             }
         }

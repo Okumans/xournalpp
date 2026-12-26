@@ -9,7 +9,8 @@
 
 #include <gdk/gdk.h>  // for GdkEventKey
 
-#include "control/Control.h"                          // for Control
+#include "control/Control.h"  // for Control
+#include "control/PageBackgroundChangeController.h"
 #include "control/ToolEnums.h"                        // for DRAWING_TYPE_ST...
 #include "control/ToolHandler.h"                      // for ToolHandler
 #include "control/canvastool/CanvasTool.h"            // for CanvasTool
@@ -262,7 +263,7 @@ void StrokeHandler::onButtonReleaseEvent(const PositionInputData& pos, double zo
         if (pdfPageCount == 0) {
             auto currentPage = control->getCurrentPageNo();
             if (currentPage == lastPage) {
-                control->insertNewPage(currentPage + 1, true);
+                control->getPageBackgroundChangeController()->insertNewPage(currentPage + 1, true);
             }
         }
     }

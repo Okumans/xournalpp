@@ -29,6 +29,7 @@
 #include "control/UndoRedoController.h"
 #include "control/files/DocumentOpener.h"
 #include "control/layer/LayerController.h"
+#include "control/pages/PageController.h"
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/EraseHandler.h"
@@ -547,7 +548,7 @@ TEST_F(UndoExactGtkTest, verticalSpaceAfterSwitchingSides) {
 TEST_F(UndoExactGtkTest, draggingASelectionToAnotherPage) {
     auto second = std::make_shared<XojPage>(page->getWidth(), page->getHeight());
     addStroke(500, second->getSelectedLayer());
-    control->insertPage(second, 1, false);
+    control->getPageController().insertPage(second, 1, false);
     control->getScrollHandler()->scrollToPage(size_t{0});
     runMainLoop();
 

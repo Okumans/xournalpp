@@ -15,6 +15,7 @@
 #include "control/ToolHandler.h"
 #include "control/files/DocumentOpener.h"
 #include "control/interaction/PageLinks.h"
+#include "control/pages/PageController.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/PdfElemSelection.h"
 #include "control/zoom/ZoomControl.h"
@@ -379,7 +380,7 @@ TEST_F(PdfTextBarGtkTest, underlineAndStrikeFollowTextDirectionOnRotatedPage) {
 
     // Rotate 90° CW: horizontal text at [55..250]x[60..80] becomes vertical top-to-bottom at
     // x'=[origH-80..origH-60], y'=[55..250].
-    control->rotatePages({0}, 90);
+    control->getPageController().rotatePages({0}, 90);
     runMainLoop();
     {
         const auto rects = selectBox(origH - 80, 55, origH - 60, 250);
@@ -430,7 +431,7 @@ TEST_F(PdfTextBarGtkTest, underlineAndStrikeFollowTextDirectionOnRotatedPage) {
     }
 
     // Rotate another 90° CW -> 180° total: upside-down horizontal text, baseline at top (minY)
-    control->rotatePages({0}, 90);
+    control->getPageController().rotatePages({0}, 90);
     runMainLoop();
     {
         const auto rects = selectBox(origW - 250, origH - 80, origW - 55, origH - 60);
@@ -462,7 +463,7 @@ TEST_F(PdfTextBarGtkTest, underlineAndStrikeFollowTextDirectionOnRotatedPage) {
     }
 
     // Rotate another 90° CW -> 270° total: vertical bottom-to-top text, baseline at right (maxX)
-    control->rotatePages({0}, 90);
+    control->getPageController().rotatePages({0}, 90);
     runMainLoop();
     {
         const auto rects = selectBox(60, origW - 250, 80, origW - 55);

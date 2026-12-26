@@ -10,6 +10,7 @@
 #include "control/Control.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
+#include "control/pages/PageController.h"
 #include "control/settings/Settings.h"
 #include "control/tools/CursorSelectionType.h"
 #include "control/tools/EditSelection.h"
@@ -178,7 +179,7 @@ TEST_F(BindingFollowGtk, CrossPageRestore) {
 
     // Insert a second page
     auto page2 = std::make_shared<XojPage>(page->getWidth(), page->getHeight());
-    control->insertPage(page2, 1);
+    control->getPageController().insertPage(page2, 1);
     while (g_main_context_iteration(nullptr, false)) {}
     XojPageView* view2 = window->getXournal()->getViewFor(1);
     ASSERT_NE(view2, nullptr);
