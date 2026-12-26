@@ -58,10 +58,9 @@ class Sidebar;
 class XojPageView;
 class GladeSearchpath;
 class MetadataManager;
+class MissingPdfQuestion;
 class XournalppCursor;
-class MetadataEntry;
 class PageBackgroundChangeController;
-class PageTemplateSettings;
 class PageTypeHandler;
 class BaseExportJob;
 class LayerController;
@@ -70,6 +69,7 @@ class CommandRegistry;
 class PluginController;
 class Document;
 class DocumentCloser;
+class DocumentReplacer;
 class DocumentSaver;
 class EditSelection;
 class Element;
@@ -278,7 +278,6 @@ public:
     /// already.
     void pageScrolledTo(size_t page);
 
-    void addDefaultPage(const std::optional<PageTemplateSettings>& pageTemplate, Document* doc = nullptr);
     void duplicatePage();
     void insertNewPage(size_t position, bool automatedInsertion = false);
     void appendNewPdfPages();
@@ -481,16 +480,11 @@ protected:
     void showFontDialog();
     void showColorChooserDialog();
 
-    void fileLoaded(int scrollToPage = -1);
-
     void eraserSizeChanged();
     void penSizeChanged();
     void highlighterSizeChanged();
 
     static bool checkChangedDocument(Control* control);
-
-    /// Goes to the page and the zoom of the last time, once the document is processed
-    void loadMetadata(MetadataEntry md);
 
 
 private:
@@ -531,27 +525,12 @@ private:
      */
     bool toggleSetsquare();
 
-    struct MissingPdfData;
-    /**
-     * Prompt the user that the PDF background is missing and offer solution options
-     */
-    void promptMissingPdf(MissingPdfData& missingPdf, const fs::path& filepath);
-
-    /**
-     * Handle the response from the missing PDF dialog
-     */
-    void missingPdfDialogResponseHandler(fs::path proposedPdfFilepath, int responseId);
-
-    // What DocumentCloser tells
+    // What DocumentCloser and DocumentReplacer tell
     void leaveDocument();
     void beforeDocumentClear();
     void afterDocumentClear();
-
-    /**
-     * Forcibly replaces the opened document.
-     * WARNING: Be sure the active document has been saved (or discarded) before calling replaceDocument()
-     */
-    void replaceDocument(std::unique_ptr<Document> doc, int scrollToPage);
+    void documentIsReplaced(const Document& next);
+    void documentShown();
 
     /**
      * Asynchronously opens the provided path and parse it as a .xopp or .xoj file. Then forcibly replaces the currently
@@ -695,6 +674,8 @@ private:
     std::unique_ptr<Autosave> autosave;
     std::unique_ptr<DocumentSaver> documentSaver;
     std::unique_ptr<DocumentCloser> documentCloser;
+    std::unique_ptr<DocumentReplacer> documentReplacer;
+    std::unique_ptr<MissingPdfQuestion> missingPdfQuestion;
 
     std::unique_ptr<CommandRegistry> commands;
     std::unique_ptr<PlaceholderRegistry> placeholders;
