@@ -39,6 +39,7 @@
 #include "control/events/AppEvents.h"               // for AppEvents
 #include "control/events/DocumentEventSource.h"     // for DocumentEventSource
 #include "control/exportformat/ExportFormat.h"      // for ExportFormat
+#include "control/files/Autosave.h"                 // for Autosave
 #include "control/files/FileDialogs.h"              // for FileDialogs
 #include "control/files/WindowTitle.h"              // for WindowTitle
 #include "control/jobs/AutosaveJob.h"               // for Auto...
@@ -183,9 +184,6 @@ auto getPeakRssKiBForBenchmark() -> std::optional<long> {
 
 Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath):
         gtkApp(gtkApp),
-        postponedAutosave([this] { return this->win && this->win->getXournal()->hasActiveInput(); },
-                          [this] { startAutosave(); }),
-        autosaveRecord(Util::getStateSubfolder("autosaves")),
         workRecovery(std::make_unique<WorkRecovery>(this, Util::getStateSubfolder("autosaves"))) {
     // Before any widget is made, so that every font list offers the shipped fonts from the start
     xoj::fonts::fontMap();
@@ -296,6 +294,11 @@ void Control::createFileClasses() {
                                   this->win->setDocumentTitle(headerTitle, headerSubtitle);
                                   gtk_window_set_title(getGtkWindow(), title.c_str());
                               }});
+
+    this->autosave = std::make_unique<Autosave>(
+            *this->doc, *this->undoRedo, *this->settings, *this->scheduler, *this->dialogs,
+            [this] { return this->win && this->win->getXournal()->hasActiveInput(); },
+            Util::getStateSubfolder("autosaves"));
 }
 
 Control::~Control() {
@@ -316,11 +319,13 @@ Control::~Control() {
     cancelPrintSession();
     detachStatusLine();
     g_source_remove(this->changeTimout);
-    this->enableAutosave(false);
+    this->autosave->enableAutosave(false);
 
     // Waits for the running jobs: an autosave among them would write its file again after it was deleted
     this->scheduler->stop();
-    deleteLastAutosaveFile();
+    this->autosave->deleteLastAutosaveFile();
+    // Before the services it uses
+    this->autosave.reset();
     this->changedPages.clear();  // can be removed, will be done by implicit destructor
 
     delete this->pluginController;
@@ -363,7 +368,19 @@ struct Control::MissingPdfData {
     fs::path missingFileName;
 };
 
-auto Control::chooseAutosaveFile(const fs::path& document) -> fs::path {
+Autosave::Autosave(Document& doc, UndoRedoHandler& undoRedo, const Settings& settings, XournalScheduler& scheduler,
+                   FileDialogs& dialogs, std::function<bool()> isBusy, fs::path recordFolder):
+        doc(&doc),
+        undoRedo(&undoRedo),
+        settings(&settings),
+        scheduler(&scheduler),
+        dialogs(&dialogs),
+        postponedAutosave(std::move(isBusy), [this] { startAutosave(); }),
+        autosaveRecord(std::move(recordFolder)) {}
+
+Autosave::~Autosave() { enableAutosave(false); }
+
+auto Autosave::chooseAutosaveFile(const fs::path& document) -> fs::path {
     {
         std::lock_guard lock(this->autosaveFileMutex);
         if (const auto& last = this->autosaveRecord.getWork(); last && last->document == document) {
@@ -382,7 +399,7 @@ auto Control::chooseAutosaveFile(const fs::path& document) -> fs::path {
     }
 }
 
-void Control::announceAutosave(const AutosaveRecord::Work& work) {
+void Autosave::announceAutosave(const AutosaveRecord::Work& work) {
     std::lock_guard lock(this->autosaveFileMutex);
     if (!this->autosaveRecord.getWork()) {
         this->autosaveRecord.write(work);
@@ -391,7 +408,7 @@ void Control::announceAutosave(const AutosaveRecord::Work& work) {
     // Else the last autosave stays the one to restore until this one is complete
 }
 
-void Control::setLastAutosaveFile(const AutosaveRecord::Work& work, uint64_t contentId) {
+void Autosave::setLastAutosaveFile(const AutosaveRecord::Work& work, uint64_t contentId) {
     std::lock_guard lock(this->autosaveFileMutex);
     const auto last = this->autosaveRecord.getWork();
     if (last != work || !this->autosaveRecord.isStored()) {
@@ -405,7 +422,7 @@ void Control::setLastAutosaveFile(const AutosaveRecord::Work& work, uint64_t con
     this->autosaveIsNews = true;
 }
 
-void Control::autosaveFinished(uint64_t contentId, UndoRedoHandler::StateId state) {
+void Autosave::autosaveFinished(uint64_t contentId, UndoRedoHandler::StateId state) {
     bool isStored = false;
     {
         std::lock_guard lock(this->autosaveFileMutex);
@@ -434,7 +451,7 @@ void Control::autosaveFinished(uint64_t contentId, UndoRedoHandler::StateId stat
     }
 }
 
-void Control::deleteLastAutosaveFile() {
+void Autosave::deleteLastAutosaveFile() {
     std::lock_guard lock(this->autosaveFileMutex);
     if (const auto last = this->autosaveRecord.getWork()) {
         deleteAutosaveFile(last->autosave);
@@ -445,7 +462,7 @@ void Control::deleteLastAutosaveFile() {
     updateEmergencyRecord();
 }
 
-void Control::deleteAutosaveFile(const fs::path& file) {
+void Autosave::deleteAutosaveFile(const fs::path& file) {
     std::error_code ec;
     if (!fs::remove(file, ec) && ec) {
         auto msg = FS(_F("Could not remove old autosave file \"{1}\": {2}") % Util::toDisplayName(file) % ec.message());
@@ -453,7 +470,7 @@ void Control::deleteAutosaveFile(const fs::path& file) {
     }
 }
 
-void Control::updateEmergencyRecord() {
+void Autosave::updateEmergencyRecord() {
     const auto& own = this->autosaveRecord.getId();
     setEmergencyRecord(own.empty() ? this->restoredRecordId : own);
 }
@@ -550,7 +567,7 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
     this->clipboardHandler = new ClipboardHandler(this, win->getXournal()->getWidget());
     this->statusLine = std::make_unique<StatusLine>(*this, *win);
 
-    this->enableAutosave(settings->isAutosaveEnabled());
+    this->autosave->enableAutosave(settings->isAutosaveEnabled());
 }
 
 void Control::detachStatusLine() { this->statusLine.reset(); }
@@ -609,7 +626,7 @@ void Control::restoreWork(RestoredWork work, std::function<void(RestoredWork*)> 
                 shared->files.front(), -1,
                 [this, shared, callback](bool loaded) {
                     if (loaded) {
-                        finishRestore(std::move(*shared));
+                        autosave->finishRestore(std::move(*shared));
                     }
                     callback(loaded ? nullptr : shared.get());
                 },
@@ -617,7 +634,7 @@ void Control::restoreWork(RestoredWork work, std::function<void(RestoredWork*)> 
     });
 }
 
-void Control::finishRestore(RestoredWork work) {
+void Autosave::finishRestore(RestoredWork work) {
     this->doc->lock();
     this->doc->setFilepath(work.document);
     this->doc->unlock();
@@ -635,7 +652,7 @@ void Control::finishRestore(RestoredWork work) {
     this->restoredWorkDiscarded = false;
 }
 
-void Control::removeRestoredWork(const fs::path& savedTo) {
+void Autosave::removeRestoredWork(const fs::path& savedTo) {
     if (!this->restoredWork) {
         return;
     }
@@ -646,7 +663,31 @@ void Control::removeRestoredWork(const fs::path& savedTo) {
     }
 }
 
-void Control::releaseRestoredWork() {
+void Autosave::documentSaved(const fs::path& savedTo, UndoRedoHandler::StateId savedState) {
+    removeRestoredWork(savedTo);
+
+    bool autosavedSince = false;
+    {
+        // An autosave the UI thread has not heard of yet was written after this save
+        std::lock_guard lock(this->autosaveFileMutex);
+        autosavedSince = this->autosaveIsNews;
+    }
+    if (!autosavedSince || !this->undoRedo->isChanged()) {
+        deleteLastAutosaveFile();
+        // Going back to what was autosaved, but not saved, needs a new autosave
+        this->undoRedo->documentAutosaved(savedState);
+    }
+}
+
+void Autosave::documentClosed() {
+    if (this->restoredWorkDiscarded) {
+        removeRestoredWork();
+    }
+    releaseRestoredWork();
+    deleteLastAutosaveFile();  // The document was saved, or the user does not want it
+}
+
+void Autosave::releaseRestoredWork() {
     this->restoredWork.reset();
     this->restoredWorkDiscarded = false;
     std::lock_guard lock(this->autosaveFileMutex);
@@ -670,25 +711,25 @@ void Control::setStatusTextEditing(bool editing) {
     }
 }
 
-auto Control::autosaveCallback(Control* control) -> bool {
-    control->autosaveDue();
+auto Autosave::autosaveCallback(Autosave* self) -> bool {
+    self->autosaveDue();
     return true;
 }
 
-void Control::autosaveDue() { this->postponedAutosave.request(); }
+void Autosave::autosaveDue() { this->postponedAutosave.request(); }
 
-void Control::startAutosave() {
+void Autosave::startAutosave() {
     if (!this->undoRedo->isChangedAutosave()) {
         // do nothing, nothing changed
         return;
     }
 
-    auto* job = new AutosaveJob(this);
+    auto* job = new AutosaveJob(*this);
     this->scheduler->addJob(job, JOB_PRIORITY_NONE);
     job->unref();
 }
 
-void Control::enableAutosave(bool enable) {
+void Autosave::enableAutosave(bool enable) {
     if (this->autosaveTimeout) {
         g_source_remove(this->autosaveTimeout);
         this->autosaveTimeout = 0;
@@ -2159,7 +2200,7 @@ void Control::showSettings() {
 
 void Control::onSettingsChanged(SettingsGroup changed) {
     if (intersects(changed, SettingsGroup::Autosave)) {
-        enableAutosave(settings->isAutosaveEnabled());
+        autosave->enableAutosave(settings->isAutosaveEnabled());
     }
     if (intersects(changed, SettingsGroup::WindowTitle)) {
         windowTitle->update();
@@ -3107,7 +3148,16 @@ void Control::reportUnreadableSettings() {
     XojMsgBox::showMessageToUser(getGtkWindow(), msg, GTK_MESSAGE_WARNING);
 }
 
-auto Control::shouldReportAutosaveFailure(UndoRedoHandler::StateId state) -> bool {
+void Autosave::autosaveFailed(const std::string& error, UndoRedoHandler::StateId state) {
+    if (!shouldReportAutosaveFailure(state)) {
+        g_warning("Error while autosaving: %s", error.c_str());
+        return;
+    }
+    std::string msg = FS(_F("Error while autosaving: {1}") % error);
+    dialogs->showError(msg);
+}
+
+auto Autosave::shouldReportAutosaveFailure(UndoRedoHandler::StateId state) -> bool {
     if (this->reportedAutosaveFailure == state) {
         return false;
     }
@@ -3122,19 +3172,7 @@ void Control::resetSavedStatus(UndoRedoHandler::StateId savedState) {
 
     this->undoRedo->documentSaved(savedState);
     this->events->note(xoj::events::Event::SAVED);
-    removeRestoredWork(filepath);
-
-    bool autosavedSince = false;
-    {
-        // An autosave the UI thread has not heard of yet was written after this save
-        std::lock_guard lock(this->autosaveFileMutex);
-        autosavedSince = this->autosaveIsNews;
-    }
-    if (!autosavedSince || !this->undoRedo->isChanged()) {
-        deleteLastAutosaveFile();
-        // Going back to what was autosaved, but not saved, needs a new autosave
-        this->undoRedo->documentAutosaved(savedState);
-    }
+    this->autosave->documentSaved(filepath, savedState);
     RecentManager::addRecentFileFilename(filepath);
     this->windowTitle->update();
 }
@@ -3195,7 +3233,7 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
 
     resetGeometryTool();
 
-    this->restoredWorkDiscarded = false;
+    this->autosave->setRestoredWorkDiscarded(false);
 
     bool safeToClose = forceClose || !undoRedo->isChanged();
     if (!safeToClose) {
@@ -3236,7 +3274,7 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
                              return;
                          }
                          bool safeToClose = response == DISCARD;
-                         ctrl->restoredWorkDiscarded = safeToClose;
+                         ctrl->autosave->setRestoredWorkDiscarded(safeToClose);
                          execAfter(safeToClose);
                      }),
                      SAVE);
@@ -3257,11 +3295,7 @@ void Control::closeDocument() {
 
     cancelPrintSession();
 
-    if (this->restoredWorkDiscarded) {
-        removeRestoredWork();
-    }
-    releaseRestoredWork();
-    deleteLastAutosaveFile();  // The document was saved, or the user does not want it
+    this->autosave->documentClosed();
 
     this->undoRedo->clearContents();
 

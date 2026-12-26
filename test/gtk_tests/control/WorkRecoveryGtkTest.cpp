@@ -23,6 +23,7 @@
 #include "control/Control.h"
 #include "control/CrashHandler.h"
 #include "control/WorkRecovery.h"
+#include "control/files/Autosave.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
@@ -242,7 +243,7 @@ protected:
     }
 
     void autosave() {
-        auto* job = new AutosaveJob(control.get());
+        auto* job = new AutosaveJob(control->getAutosave());
         control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
         job->unref();
         ASSERT_TRUE(runMainLoopUntil([&] { return !undoRedo().isChangedAutosave(); }));
@@ -557,7 +558,7 @@ TEST_F(WorkRecoveryGtk, anAutosaveOfAReplacedDocumentIsNotKept) {
     writeNotebook(work.document, 1);
     open(work.document);
     draw();
-    auto* job = new AutosaveJob(control.get());
+    auto* job = new AutosaveJob(control->getAutosave());
     control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
     job->unref();

@@ -21,6 +21,7 @@
 #include "control/OutputSource.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
+#include "control/files/Autosave.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/tools/TextEditor.h"
 #include "control/xojfile/LoadHandler.h"
@@ -159,7 +160,7 @@ protected:
         return doc;
     }
     std::unique_ptr<Document> autosaved() {
-        auto* job = new AutosaveJob(control.get());
+        auto* job = new AutosaveJob(control->getAutosave());
         job->run();
         job->unref();
         // Read before pump(): Control::autosaveFinished() deletes the file when the document is unchanged

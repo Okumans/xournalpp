@@ -20,6 +20,7 @@
 #include <zlib.h>
 
 #include "control/Control.h"
+#include "control/files/Autosave.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
@@ -204,7 +205,7 @@ protected:
     }
 
     void autosave() {
-        auto* job = new AutosaveJob(control.get());
+        auto* job = new AutosaveJob(control->getAutosave());
         control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
         job->unref();
     }

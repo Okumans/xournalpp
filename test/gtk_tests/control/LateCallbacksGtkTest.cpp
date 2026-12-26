@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "control/files/Autosave.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/BlockingJob.h"
 #include "control/settings/ThemePreset.h"
@@ -109,8 +110,8 @@ private:
 
 class NotingAutosaveJob final: public AutosaveJob {
 public:
-    NotingAutosaveJob(Control* control, std::shared_ptr<int> answers):
-            AutosaveJob(control), answers(std::move(answers)) {}
+    NotingAutosaveJob(Autosave& autosave, std::shared_ptr<int> answers):
+            AutosaveJob(autosave), answers(std::move(answers)) {}
     void afterRun() override { ++*answers; }
 
 private:
@@ -215,7 +216,7 @@ TEST_F(LateCallbacksGtk, aJobWhoseControlIsGoneIsNotAskedToFinish) {
     auto* blocking = new AnsweringJob(control.get(), answers);
     blocking->execute();
     blocking->unref();
-    auto* autosave = new NotingAutosaveJob(control.get(), answers);
+    auto* autosave = new NotingAutosaveJob(control->getAutosave(), answers);
     autosave->execute();
     autosave->unref();
 
@@ -236,7 +237,8 @@ TEST_F(LateCallbacksGtk, anAutosaveRunningAtShutdownLeavesNoFile) {
     // The last autosave: the control deletes it, which tells when it is past that step
     const fs::path previous = dir / "previous.autosave.xopp";
     std::ofstream(previous) << "old";
-    control->setLastAutosaveFile({previous, dir / "previous.xopp"}, control->getDocument()->getContentId());
+    control->getAutosave().setLastAutosaveFile({previous, dir / "previous.xopp"},
+                                               control->getDocument()->getContentId());
 
     std::promise<void> reached;
     std::promise<void> release;
@@ -245,7 +247,7 @@ TEST_F(LateCallbacksGtk, anAutosaveRunningAtShutdownLeavesNoFile) {
     auto* oldHandler = g_log_set_default_handler(HeldAutosave::log, nullptr);
     // Its afterRun() leaves the control alone: only the file matters here
     const auto answers = std::make_shared<int>(0);
-    auto* autosave = new NotingAutosaveJob(control.get(), answers);
+    auto* autosave = new NotingAutosaveJob(control->getAutosave(), answers);
     control->getScheduler()->addJob(autosave, JOB_PRIORITY_NONE);
     autosave->unref();
     reached.get_future().wait();
@@ -301,7 +303,7 @@ TEST_F(LateCallbacksGtk, pagesChangeWhileABackgroundJobRuns) {
 /// ThreadSanitizer
 TEST_F(LateCallbacksGtk, theLastAutosaveIsDeletedWhileTheNextIsWritten) {
     for (int i = 0; i < 20; ++i) {
-        auto* autosave = new AutosaveJob(control.get());
+        auto* autosave = new AutosaveJob(control->getAutosave());
         control->getScheduler()->addJob(autosave, JOB_PRIORITY_NONE);
         autosave->unref();
     }
@@ -312,12 +314,12 @@ TEST_F(LateCallbacksGtk, theLastAutosaveIsDeletedWhileTheNextIsWritten) {
 
     auto reached = state.reached.get_future();
     while (reached.wait_for(1ms) != std::future_status::ready) {
-        control->deleteLastAutosaveFile();
+        control->getAutosave().deleteLastAutosaveFile();
     }
     state.release.set_value();
     control->getScheduler()->stop();
     control->getScheduler()->start();
-    control->deleteLastAutosaveFile();
+    control->getAutosave().deleteLastAutosaveFile();
     pump();
 }
 

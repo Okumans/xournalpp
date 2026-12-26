@@ -18,6 +18,7 @@
 #include "control/CrashHandler.h"
 #include "control/RecentManager.h"
 #include "control/ToolHandler.h"
+#include "control/files/Autosave.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/xojfile/LoadHandler.h"
 #include "model/Element.h"
@@ -71,7 +72,7 @@ protected:
     }
 
     std::vector<long> autosaved() {
-        auto* job = new AutosaveJob(control.get());
+        auto* job = new AutosaveJob(control->getAutosave());
         job->run();
         job->unref();
         pump();

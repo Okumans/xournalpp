@@ -25,9 +25,7 @@
 #include <glib.h>                   // for guint
 #include <gtk/gtk.h>                // for GtkLabel
 
-#include "control/AutosaveRecord.h"                 // for AutosaveRecord
 #include "control/OutputSource.h"                   // for OutputSource
-#include "control/PostponedWhileBusy.h"             // for PostponedWhileBusy
 #include "control/ShapeToolKind.h"                  // for ShapeToolKind
 #include "control/ToolEnums.h"                      // for ToolSize, ToolType
 #include "control/WorkRecovery.h"                   // for WorkRecovery, RestoredWork
@@ -93,6 +91,7 @@ class WindowTitle;
 class XojFont;
 class XojPdfRectangle;
 class ActionDatabase;
+class Autosave;
 class NavigationHistory;
 
 namespace xoj {
@@ -133,8 +132,6 @@ public:
      * @param callback Gets nullptr, or the work if it could not be loaded: the open document stays then
      */
     void restoreWork(RestoredWork work, std::function<void(RestoredWork* failed)> callback);
-    /// The document that is open now was read from `work`: it is unsaved, and `work` stays until it is saved
-    void finishRestore(RestoredWork work);
     WorkRecovery& getWorkRecovery() const { return *workRecovery; }
     void cancelPrintSession();
     [[nodiscard]] bool hasActivePrintSession() const;
@@ -187,8 +184,6 @@ public:
 
     /// The document was written to its file, as it was in `savedState`
     void resetSavedStatus(UndoRedoHandler::StateId savedState);
-    /// Whether to tell the user that autosaving `state` failed: once per state, as autosave keeps trying
-    bool shouldReportAutosaveFailure(UndoRedoHandler::StateId state);
     /// Tells the user if the settings file could not be read, and where the copy of it is. Call once, after start.
     void reportUnreadableSettings();
 
@@ -364,10 +359,6 @@ public:
 
     void setCopyCutEnabled(bool enabled);
 
-    void enableAutosave(bool enable);
-    /// The autosave timer has fired: saves now, or once the gesture running on the canvas is over
-    void autosaveDue();
-
     /// Like clearSelection(keepFocus), and ends the text editing
     void clearSelectionEndText(bool keepFocus = false);
 
@@ -425,16 +416,6 @@ public:
     /// The blocking job failed: closing the document, if asked for meanwhile, would hide that. Unless it is forced.
     void cancelWaitingCloses();
 
-    /// Where to autosave `document`: over its last autosave, else to a new file, as others may have been left behind
-    fs::path chooseAutosaveFile(const fs::path& document);
-    /// An autosave is about to be written. From here on it is found if the program is killed. In the job's thread.
-    void announceAutosave(const AutosaveRecord::Work& work);
-    /// The autosave is written: deletes the last one if it is another file. In the job's thread.
-    void setLastAutosaveFile(const AutosaveRecord::Work& work, uint64_t contentId);
-    /// The UI thread hears of the autosave. `contentId` and `state` are those of the document it was made of.
-    void autosaveFinished(uint64_t contentId, UndoRedoHandler::StateId state);
-    /// From here on, nothing is offered after a crash until the next autosave
-    void deleteLastAutosaveFile();
     void setClipboardHandlerSelection(EditSelection* selection);
 
     void addChangedDocumentListener(DocumentListener* dl);
@@ -502,6 +483,7 @@ public:
     void pasteImage(std::unique_ptr<Image> image, double offsetX = 0.0, double offsetY = 0.0);
 
 public:
+    Autosave& getAutosave() const { return *autosave; }
     WindowTitle& getWindowTitle() const { return *windowTitle; }
     /// The commands which are added while the program runs, for example by plugins
     CommandRegistry& getCommands() const { return *commands; }
@@ -529,8 +511,6 @@ protected:
     void highlighterSizeChanged();
 
     static bool checkChangedDocument(Control* control);
-    static bool autosaveCallback(Control* control);
-    void startAutosave();
 
     /// Goes to the page and the zoom of the last time, once the document is processed
     void loadMetadata(MetadataEntry md);
@@ -590,10 +570,6 @@ private:
      * "Closes" the document, preparing the editor for a new document.
      */
     void closeDocument();
-    /// The restored document is on disk elsewhere (at `savedTo`, or in an autosave), or was discarded
-    void removeRestoredWork(const fs::path& savedTo = {});
-    /// Another document is open. The files stay, to be offered again
-    void releaseRestoredWork();
 
     /**
      * Forcibly replaces the opened document.
@@ -702,27 +678,6 @@ private:
     ClipboardHandler* clipboardHandler = nullptr;
     xoj::util::Registration settingsSubscription;
 
-    /**
-     * The autosave handler ID
-     */
-    guint autosaveTimeout = 0;
-    /// An autosave does not stall a running gesture
-    PostponedWhileBusy postponedAutosave;
-    std::mutex autosaveFileMutex;   ///< Protects the following ones
-    AutosaveRecord autosaveRecord;  ///< Names the last autosave
-    uint64_t autosavedContent = 0;  ///< The document it was made of
-    bool autosaveIsNews = false;    ///< It was written, but autosaveFinished() was not called yet
-    std::string restoredRecordId;   ///< Of the record in restoredWork
-
-    void deleteAutosaveFile(const fs::path& file);
-    /// Tells the crash handler which autosave belongs to the open document
-    void updateEmergencyRecord();
-    std::optional<UndoRedoHandler::StateId> reportedAutosaveFailure;
-
-    /// What the current document was restored from, as long as it is not saved: the only copy on disk
-    std::optional<RestoredWork> restoredWork;
-    /// The user chose to close the document without saving it
-    bool restoredWorkDiscarded = false;
     std::unique_ptr<WorkRecovery> workRecovery;
 
     XournalScheduler* scheduler;
@@ -770,6 +725,7 @@ private:
     void createFileClasses();
     std::unique_ptr<FileDialogs> dialogs;
     std::unique_ptr<WindowTitle> windowTitle;
+    std::unique_ptr<Autosave> autosave;
 
     std::unique_ptr<CommandRegistry> commands;
     std::unique_ptr<PlaceholderRegistry> placeholders;

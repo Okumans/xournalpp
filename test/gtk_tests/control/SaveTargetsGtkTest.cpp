@@ -27,6 +27,7 @@
 #endif
 
 #include "control/Control.h"
+#include "control/files/Autosave.h"
 #include "control/files/WindowTitle.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/SaveJob.h"
@@ -171,7 +172,7 @@ protected:
     }
 
     void autosave() {
-        auto* job = new AutosaveJob(control.get());
+        auto* job = new AutosaveJob(control->getAutosave());
         control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
         job->unref();
         for (int i = 0; i < 250 && control->getUndoRedoHandler()->isChangedAutosave(); ++i) {
@@ -386,13 +387,13 @@ TEST_F(SaveTargetsGtkTest, theLongestNameCanBeSavedAndAutosaved) {
         const auto before = files();
         control->insertNewPage(0);  // The autosave of a saved document is deleted at once
         ASSERT_TRUE(control->getUndoRedoHandler()->isChangedAutosave());
-        auto* autosave = new AutosaveJob(control.get());
+        auto* autosave = new AutosaveJob(control->getAutosave());
         control->getScheduler()->addJob(autosave, JOB_PRIORITY_NONE);
         autosave->unref();
         // Not only for a new file: the first one is temporary
         ASSERT_TRUE(waitFor([&] { return !control->getUndoRedoHandler()->isChangedAutosave(); }));
         EXPECT_EQ(files(), before + 1);
-        control->deleteLastAutosaveFile();
+        control->getAutosave().deleteLastAutosaveFile();
         EXPECT_EQ(files(), before);
     }
 }

@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "control/files/Autosave.h"
 #include "gui/inputdevices/InputContext.h"
 #include "gui/inputdevices/InputEvents.h"
 #include "gui/widgets/XournalWidget.h"
@@ -104,7 +105,7 @@ protected:
 TEST_F(AutosaveGestureGtk, anAutosaveDueDuringAStrokeStartsAfterIt) {
     press(400);
     send(MOTION_EVENT, 200, 400);
-    control->autosaveDue();
+    control->getAutosave().autosaveDue();
     EXPECT_FALSE(autosaved()) << "it stalls the stroke";
 
     release(400);
@@ -119,14 +120,14 @@ TEST_F(AutosaveGestureGtk, anOpenSelectionDoesNotPostponeAnAutosave) {
     pump();
     ASSERT_NE(xournal->getSelection(), nullptr);
 
-    control->autosaveDue();
+    control->getAutosave().autosaveDue();
     EXPECT_TRUE(autosaved());
 }
 
 TEST_F(AutosaveGestureGtk, turningAutosaveOffDropsAPostponedOne) {
     press(400);
-    control->autosaveDue();
-    control->enableAutosave(false);
+    control->getAutosave().autosaveDue();
+    control->getAutosave().enableAutosave(false);
     release(400);
     pump();
     EXPECT_FALSE(autosavedSoon());

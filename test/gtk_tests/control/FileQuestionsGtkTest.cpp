@@ -24,6 +24,7 @@
 #include "../gui/SidebarGtkFixture.h"
 #include "control/AutosaveRecord.h"
 #include "control/WorkRecovery.h"
+#include "control/files/Autosave.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/xojfile/SaveHandler.h"
 #include "model/DocumentHandler.h"
@@ -180,7 +181,7 @@ protected:
     fs::path openFile() { return control->getDocument()->getFilepath(); }
 
     void queueAutosave() {
-        auto* job = new AutosaveJob(control.get());
+        auto* job = new AutosaveJob(control->getAutosave());
         control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
         job->unref();
     }

@@ -22,6 +22,7 @@
 
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
+#include "control/files/Autosave.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/SaveJob.h"
 #include "control/jobs/XournalScheduler.h"
@@ -154,7 +155,7 @@ TEST_F(SaveAndSidebarGtkTest, AnAutosaveThatCannotReplaceItsFileIsReported) {
     control->getDocument()->setFilepath(dir / "doc.xopp");
     const auto windows = [] { return g_list_model_get_n_items(gtk_window_get_toplevels()); };
     const guint before = windows();
-    auto* job = new AutosaveJob(control.get());
+    auto* job = new AutosaveJob(control->getAutosave());
     blockedTarget(".doc.autosave.xopp");  // Only now: a name which is taken already is not chosen
     control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
     job->unref();

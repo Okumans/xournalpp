@@ -28,6 +28,7 @@
 
 #include "../DocumentEdit.h"
 #include "control/Control.h"
+#include "control/files/Autosave.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/SaveJob.h"
 #include "control/jobs/XournalScheduler.h"
@@ -294,7 +295,7 @@ TEST_F(ExternalChangeGtkTest, backgroundWritersDoNotTriggerExternalChange) {
     modifyDocument();
 
     // Run autosave and preview generation on the worker/background
-    auto* autosave = new AutosaveJob(control.get());
+    auto* autosave = new AutosaveJob(control->getAutosave());
     control->getScheduler()->addJob(autosave, JOB_PRIORITY_NONE);
     autosave->unref();
     ASSERT_TRUE(waitFor([&] { return !control->getUndoRedoHandler()->isChangedAutosave(); }));
