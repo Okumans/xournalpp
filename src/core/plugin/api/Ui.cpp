@@ -13,10 +13,13 @@
 
 #ifdef ENABLE_PLUGINS
 
-#include <limits>  // for numeric_limits
+#include <limits>    // for numeric_limits
+#include <optional>  // for optional
+#include <utility>   // for move
 
+#include "control/commands/CanvasShortcut.h"   // for parseShortcut
+#include "control/commands/CommandRegistry.h"  // for CommandSpec
 #include "plugin/Plugin.h"
-#include "plugin/PluginShortcut.h"
 #include "util/safe_casts.h"  // for round_cast, as_signed, as_unsigned
 
 #include "Common.h"
@@ -35,8 +38,9 @@
  * which can be triggered via the "<Control>a" keyboard accelerator
  *
  * Example 2: app.registerUi({callback ="blueDashedPen", toolbarId="CUSTOM_PEN_1", iconName="bluePenIcon"})
- * registers a toolbar icon named "bluePenIcon" executing a function named "blueDashedPen", which can be added
- * to a toolbar via toolbar customization or by editing the toolbar.ini file using the name "Plugin::CUSTOM_PEN_1"
+ * registers a toolbar icon named "bluePenIcon" executing a function named "blueDashedPen". Its button is at the end of
+ * the toolbar. A layout in the toolbar.ini file can give it another place, using the name "Plugin::CUSTOM_PEN_1".
+ * The icon can also be an image in the folder of the plugin, with its ending: iconName="bluePenIcon.svg".
  * Note that in toolbar.ini the string "Plugin::" must always be prepended to the toolbarId specified in the plugin
  *
  * Example 3: app.registerUi({menu="Document", callback="newDoc", parentPath="File/New"})
@@ -89,13 +93,24 @@ static int applib_registerUi(lua_State* L) {
     }
 
     if (shortcut[0] != '\0') {
-        if (!xoj::plugin::parseShortcut(shortcut)) {
+        if (!xoj::commands::parseShortcut(shortcut)) {
             return luaL_error(L, "Invalid canvas shortcut: \"%s\"", shortcut);
         }
     }
 
-    size_t menuId = plugin->registerMenu(menu, callback, mode, accelerator, parentPath, shortcut);
-    plugin->registerToolButton(menu, toolbarId, iconName, callback, mode);
+    size_t menuId = 0;
+    {
+        CommandSpec spec;
+        spec.label = menu;
+        spec.labelHasMnemonic = true;
+        spec.menuPath = parentPath;
+        spec.icon = iconName;
+        spec.toolbarName = toolbarId;
+        spec.accelerator = accelerator;
+        spec.canvasKey = shortcut;
+        constexpr auto NO_MODE = std::numeric_limits<ptrdiff_t>::max();
+        menuId = plugin->registerUi(std::move(spec), callback, mode == NO_MODE ? std::nullopt : std::optional(mode));
+    }
 
     // Make sure to remove all vars which are put to the stack before!
     lua_pop(L, 8);

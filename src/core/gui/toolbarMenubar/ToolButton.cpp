@@ -12,12 +12,18 @@
 #include "util/raii/GObjectSPtr.h"  // for WidgetSPtr
 
 
+static std::string prefixedName(Action action) { return std::string("win.") + Action_toString(action); }
+
 ToolButton::ToolButton(std::string id, Category cat, Action action, std::string iconName, std::string description,
                        bool toggle):
+        ToolButton(std::move(id), cat, prefixedName(action), std::move(iconName), std::move(description), toggle) {}
+
+ToolButton::ToolButton(std::string id, Category cat, std::string actionName, std::string iconName,
+                       std::string description, bool toggle):
         AbstractToolItem(std::move(id), cat),
         iconName(std::move(iconName)),
         description(std::move(description)),
-        action(action),
+        actionName(std::move(actionName)),
         toggle(toggle) {}
 
 ToolButton::ToolButton(std::string id, Category cat, Action action, GVariant* target, std::string iconName,
@@ -25,7 +31,7 @@ ToolButton::ToolButton(std::string id, Category cat, Action action, GVariant* ta
         AbstractToolItem(std::move(id), cat),
         iconName(std::move(iconName)),
         description(std::move(description)),
-        action(action),
+        actionName(prefixedName(action)),
         target(target, xoj::util::refsink),
         toggle(true) {}
 
@@ -34,7 +40,7 @@ auto ToolButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
     gtk_widget_set_focus_on_click(btn, false);
     gtk_button_set_child(GTK_BUTTON(btn), getNewToolIcon());
     gtk_widget_set_tooltip_text(btn, getToolDisplayName().c_str());
-    gtk_actionable_set_action_name(GTK_ACTIONABLE(btn), (std::string("win.") + Action_toString(action)).c_str());
+    gtk_actionable_set_action_name(GTK_ACTIONABLE(btn), actionName.c_str());
     if (target) {
         gtk_actionable_set_action_target_value(GTK_ACTIONABLE(btn), target.get());
         xoj::util::gtk::setToggleButtonUnreleasable(GTK_TOGGLE_BUTTON(btn));

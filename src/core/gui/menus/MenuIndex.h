@@ -22,6 +22,9 @@ namespace xoj::menu {
 /// which undo would undo)
 constexpr auto MATCH_LABEL_ATTRIBUTE = "x-match-label";
 
+/// Menu item attribute: the key which runs the command while the canvas has the keyboard, as an accelerator
+constexpr auto CANVAS_KEY_ATTRIBUTE = "x-canvas-key";
+
 struct MenuCommand {
     std::string label;               ///< Mnemonic-free label, e.g. "Export as PDF"
     std::string matchLabel;          ///< What a search matches: the label, unless the item says otherwise
@@ -30,6 +33,7 @@ struct MenuCommand {
     xoj::util::GVariantSPtr target;  ///< Optional action target
     std::string detailedAction;      ///< g_action_print_detailed_name(action, target)
     std::string searchWords;         ///< Words people look for that the label does not have (attribute "search-words")
+    std::string canvasKey;           ///< See CANVAS_KEY_ATTRIBUTE. Empty: none
     size_t order = 0;                ///< Position in menu order
 };
 

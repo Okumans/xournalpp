@@ -70,7 +70,15 @@ int applib_missing(lua_State* L) {
     return lua_error(L);
 }
 
-/// Adds them to the table on top of the stack
+/// Adds the functions of `functions` to the table on top of the stack
+void addFunctions(lua_State* L, const luaL_Reg* functions) {
+    for (const luaL_Reg* entry = functions; entry->name; ++entry) {
+        pushGuarded(L, entry->func);
+        lua_setfield(L, -2, entry->name);
+    }
+}
+
+/// Adds the MISSING_FUNCTIONS to the table on top of the stack
 template <size_t... I>
 void addMissingFunctions(lua_State* L, std::index_sequence<I...>) {
     ((pushGuarded(L, applib_missing<I>), lua_setfield(L, -2, MISSING_FUNCTIONS[I].name)), ...);
@@ -87,10 +95,7 @@ int luaopen_app(lua_State* L) {
          {xoj::plugin::api::actionsFunctions, xoj::plugin::api::dialogsFunctions, xoj::plugin::api::elementsFunctions,
           xoj::plugin::api::filesFunctions, xoj::plugin::api::fontsFunctions, xoj::plugin::api::pagesFunctions,
           xoj::plugin::api::uiFunctions, xoj::plugin::api::viewFunctions}) {
-        for (const luaL_Reg* entry = table; entry->name; ++entry) {
-            pushGuarded(L, entry->func);
-            lua_setfield(L, -2, entry->name);
-        }
+        addFunctions(L, table);
     }
 
     addMissingFunctions(L, std::make_index_sequence<MISSING_FUNCTIONS.size()>{});
@@ -154,6 +159,16 @@ int luaopen_xoj(lua_State* L) {
     lua_newtable(L);
     lua_pushinteger(L, xoj::plugin::API_VERSION);
     lua_setfield(L, -2, "apiVersion");
+
+    lua_newtable(L);
+    addFunctions(L, xoj::plugin::api::commandsFunctions);
+    lua_setfield(L, -2, "commands");
+
+    luaL_newmetatable(L, xoj::plugin::api::COMMAND_METATABLE);
+    lua_newtable(L);
+    addFunctions(L, xoj::plugin::api::commandMethods);
+    lua_setfield(L, -2, "__index");
+    lua_pop(L, 1);
     return 1;
 }
 

@@ -81,6 +81,8 @@ public:
      * This is especially useful when a change in the SettingsDialog should be reflected right away
      */
     void reloadToolbars();
+    /// The same, once, when the present event is dealt with
+    void scheduleToolbarReload();
 
     void updatePageNumbers(size_t page, size_t pagecount, size_t pdfpage);
 
@@ -232,6 +234,7 @@ private:
 
     /// Queued UI-thread work checks this token; it expires with the window, so late callbacks become no-ops.
     xoj::util::AliveFlag aliveFlag;
+    bool toolbarReloadPending = false;
     /// Like Util::execInUiThread, but skipped if the MainWindow was destroyed before the idle ran.
     void execInUiThreadSafe(std::function<void()> callback);
 

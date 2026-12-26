@@ -69,7 +69,7 @@
                   <object class="AdwPreferencesPage">
                     <child>
                       <object class="AdwPreferencesGroup" id="pluginGroup">
-                        <property name="description" translatable="1">Changes take effect the next time Xournal++ starts.</property>
+                        <property name="description" translatable="1">Switching a plugin on or off takes effect the next time Xournal++ starts.</property>
                       </object>
                     </child>
                   </object>

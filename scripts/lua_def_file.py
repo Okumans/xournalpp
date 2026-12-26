@@ -5,29 +5,33 @@ import re
 import sys
 import os.path
 
+# Where Lua finds the functions of a luaL_Reg table, for those which are not in "app"
+LUA_TABLES = {"commandsFunctions": "xoj.commands.", "commandMethods": "Command:"}
+
 # def gather_functions(file_name:str):
 def gather_functions(file_name):
     '''
-    Gathers the (lua) API functions defined in the given file
+    Gathers the Lua functions defined in the given file
 
         Parameters:
             file_name (str): Path to the file to process
 
         Yields:
-            (c_function_name (str), lua_function_name (str))
+            (c_function_name (str), lua_function_name with its table (str), such as "app.export")
 
         Assumption: the file has its functions in "const luaL_Reg <name>[] = {...};"
     '''
     with open(file_name, 'r') as file:
         content = file.read()
 
-    tables = re.findall(r'const luaL_Reg [\w:]+\[\] = \{(.*?)\};', content, re.DOTALL)
+    tables = re.findall(r'const luaL_Reg (?:\w+::)*(\w+)\[\] = \{(.*?)\};', content, re.DOTALL)
     if not tables:
         raise Exception(f"No luaL_Reg table found in {file_name} -> is this file really defining the lua-API?")
 
-    for table in tables:
+    for table_name, table in tables:
+        prefix = LUA_TABLES.get(table_name, "app.")
         for lua_name, c_name in re.findall(r'\{"([^"]*)",\s*(applib_\w+)\}', table):
-            yield (c_name, lua_name)
+            yield (c_name, prefix + lua_name)
 
 
 # def docs_for_functions(file_name:str, functions: dict[str, str]):
@@ -129,7 +133,7 @@ def fmt_luaLS_def(file, function_name, comments = [], params = []):
 
         Parameters:
             file (file): file to which to emit the code
-            function_name (str): name of the function to declare
+            function_name (str): name of the function to declare, with its table
             comments (list[str]): doc-comment for the function
             params (list[str]): parameters of the function in the order defined
                 in the doc-comment.
@@ -141,7 +145,7 @@ def fmt_luaLS_def(file, function_name, comments = [], params = []):
     '''
     if len(comments) > 0:
         print("\n".join(comments), file=file)
-    print(f"function app.{function_name}({', '.join(params)}) end\n", file=file)
+    print(f"function {function_name}({', '.join(params)}) end\n", file=file)
 
 def api_version(file_name):
     with open(file_name, 'r') as f:
@@ -239,8 +243,8 @@ if __name__ == "__main__":
                 definitions[name] = (comments, params)
             for name in registered.values():
                 if name not in definitions:
-                    raise Exception(f"No doc comment for app.{name} in {file_name}")
-        for name in sorted(definitions.keys()):
+                    raise Exception(f"No doc comment for {name} in {file_name}")
+        for name in sorted(name for name in definitions if name.startswith("app.")):
             fmt_luaLS_def(f_out, name, *definitions[name])
 
         # The module "xoj"
@@ -249,6 +253,13 @@ if __name__ == "__main__":
         print("---A plugin says which one it needs with \"api=\" under [plugin] in its plugin.ini.", file=f_out)
         print("---@type integer", file=f_out)
         print(f"xoj.apiVersion = {api_version('src/core/plugin/luapi_application.h')}\n", file=f_out)
+        print("---A command which the plugin has added", file=f_out)
+        print("---@class Command", file=f_out)
+        print("---@field id string", file=f_out)
+        print("local Command = {}\n", file=f_out)
+        print("xoj.commands = {}\n", file=f_out)
+        for name in sorted(name for name in definitions if not name.startswith("app.")):
+            fmt_luaLS_def(f_out, name, *definitions[name])
 
         # Add alias for actions
         print("---@alias Action", file=f_out)

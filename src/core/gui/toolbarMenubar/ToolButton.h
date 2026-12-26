@@ -26,6 +26,9 @@
 class ToolButton: public AbstractToolItem {
 public:
     ToolButton(std::string id, Category cat, Action action, std::string iconName, std::string description, bool toggle);
+    /// @param actionName with its prefix, for example "win.save"
+    ToolButton(std::string id, Category cat, std::string actionName, std::string iconName, std::string description,
+               bool toggle);
     ToolButton(std::string id, Category cat, Action action, GVariant* target, std::string iconName,
                std::string description);
     ~ToolButton() override = default;
@@ -44,7 +47,7 @@ protected:
     std::string description;
     /// @brief If set, a MenuButton is added with this popover
     const PopoverFactory* popoverFactory = nullptr;
-    Action action;
+    std::string actionName;
     /// @brief If set, the action target value the button corresponds to
     xoj::util::GVariantSPtr target;
     /// @brief Whether or not the button is a ToggleButton.

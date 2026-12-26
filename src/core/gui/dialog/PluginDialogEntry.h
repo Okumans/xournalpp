@@ -16,6 +16,7 @@
 #ifdef ENABLE_PLUGINS
 #include <functional>  // for function
 #include <string>      // for string
+#include <vector>      // for vector
 
 #include <adwaita.h>
 #include <gtk/gtk.h>
@@ -23,16 +24,23 @@
 class Plugin;
 class GladeSearchpath;
 
+/// What the dialog shows about the commands of a plugin
+struct PluginCommandsInfo {
+    bool hasToolbarButtons = false;
+    bool toolbarButtonsHidden = false;
+    std::vector<std::string> sharedKeys;  ///< See xoj::menu::describeSharedKeys()
+};
+
 class PluginDialogEntry {
 public:
-    /// Adds a row for the plugin to the group. `onChanged` is called whenever the user flips the plugin's switch.
-    PluginDialogEntry(Plugin* plugin, GladeSearchpath* gladeSearchPath, AdwPreferencesGroup* group,
-                      std::function<void()> onChanged);
+    /// Adds a row for the plugin to the group. `onChanged` is called whenever the user flips a switch of the plugin.
+    PluginDialogEntry(Plugin* plugin, const PluginCommandsInfo& commands, GladeSearchpath* gladeSearchPath,
+                      AdwPreferencesGroup* group, std::function<void()> onChanged);
 
 public:
-    void saveSettings(std::string& pluginEnabled, std::string& pluginDisabled);
+    void saveSettings(std::string& pluginEnabled, std::string& pluginDisabled, std::string& buttonsHidden);
 
-    /// Whether the switch differs from the state the plugin is currently running with
+    /// Whether a switch differs from the state the plugin is currently running with
     bool isChanged() const;
 
     /// Move the keyboard focus to the switch
@@ -47,6 +55,8 @@ private:
     Plugin* plugin;
 
     GtkSwitch* stateSwitch;
+    AdwSwitchRow* buttonsSwitch;
+    bool buttonsHidden;  ///< At present
     std::function<void()> onChanged;
 };
 #endif
