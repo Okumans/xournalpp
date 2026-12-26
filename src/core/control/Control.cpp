@@ -40,6 +40,7 @@
 #include "control/events/DocumentEventSource.h"     // for DocumentEventSource
 #include "control/exportformat/ExportFormat.h"      // for ExportFormat
 #include "control/files/FileDialogs.h"              // for FileDialogs
+#include "control/files/WindowTitle.h"              // for WindowTitle
 #include "control/jobs/AutosaveJob.h"               // for Auto...
 #include "control/jobs/BaseExportJob.h"             // for Base...
 #include "control/jobs/CustomExportJob.h"           // for Cust...
@@ -244,7 +245,6 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath):
         this->settings = new Settings(std::move(name));
     }
     this->settings->load();
-    this->dialogs = std::make_unique<GtkFileDialogs>([this] { return getGtkWindow(); }, *this->settings);
     this->loadPaletteFromSettings();
 
     this->pageTypes = new PageTypeHandler(gladeSearchPath);
@@ -274,6 +274,8 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath):
 
     this->pageBackgroundChangeController = std::make_unique<PageBackgroundChangeController>(this);
 
+    createFileClasses();
+
     this->layerController = new LayerController(this);
     this->layerController->registerListener(this);
 
@@ -281,6 +283,19 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath):
     this->placeholders = std::make_unique<PlaceholderRegistry>();
     this->pluginController = new PluginController(this);
     this->pluginController->registerToolbar();
+}
+
+void Control::createFileClasses() {
+    this->dialogs = std::make_unique<GtkFileDialogs>([this] { return getGtkWindow(); }, *this->settings);
+
+    this->windowTitle = std::make_unique<WindowTitle>(
+            *this->doc, *this->undoRedo, *this->settings,
+            WindowTitle::Host{[this] { return this->win != nullptr; }, [this] { return getCurrentPageNo(); },
+                              [this](const std::string& title, const std::string& headerTitle,
+                                     const std::string& headerSubtitle) {
+                                  this->win->setDocumentTitle(headerTitle, headerSubtitle);
+                                  gtk_window_set_title(getGtkWindow(), title.c_str());
+                              }});
 }
 
 Control::~Control() {
@@ -699,7 +714,7 @@ void Control::updatePageNumbers(size_t page, size_t pdfPage) {
     this->metadata->storeMetadata(this->doc->getEvMetadataFilename(), static_cast<int>(page),
                                   getZoomControl()->getZoomReal());
     if (settings->isPageNumberInTitlebarShown()) {
-        this->updateWindowTitle();
+        this->windowTitle->update();
     }
 
     updatePageActions();
@@ -1740,7 +1755,7 @@ void Control::undoRedoChanged() {
     if (this->win) {
         this->win->setUndoDescription(undoRedo->undoDescription());
         this->win->setRedoDescription(undoRedo->redoDescription());
-        updateWindowTitle();
+        windowTitle->update();
     }
     notifyStyleBars();
 }
@@ -2147,7 +2162,7 @@ void Control::onSettingsChanged(SettingsGroup changed) {
         enableAutosave(settings->isAutosaveEnabled());
     }
     if (intersects(changed, SettingsGroup::WindowTitle)) {
-        updateWindowTitle();
+        windowTitle->update();
     }
     if (intersects(changed, SettingsGroup::Cursor)) {
         getCursor()->updateCursor();
@@ -2644,7 +2659,7 @@ void Control::fileLoaded(int scrollToPage) {
         zoom->setZoomFitMode(true);
     }
 
-    updateWindowTitle();
+    windowTitle->update();
     win->getXournal()->forceUpdatePagenumbers();
     getCursor()->updateCursor();
     updatePageActions();
@@ -2976,12 +2991,15 @@ void Control::setUncommittedChange(bool uncommitted) {
     const bool wasChanged = this->undoRedo->isChanged();
     this->undoRedo->setUncommittedChange(uncommitted);
     if (this->undoRedo->isChanged() != wasChanged) {
-        updateWindowTitle();
+        windowTitle->update();
     }
 }
 
-void Control::updateWindowTitle() {
-    if (!this->win) {
+WindowTitle::WindowTitle(Document& doc, UndoRedoHandler& undoRedo, const Settings& settings, Host host):
+        doc(&doc), undoRedo(&undoRedo), settings(&settings), host(std::move(host)) {}
+
+void WindowTitle::update() {
+    if (!this->host.hasWindow()) {
         return;
     }
     std::string title{};  ///< Actually a UTF-8 string
@@ -2994,7 +3012,7 @@ void Control::updateWindowTitle() {
         title = _("Unsaved Document");
     } else {
         if (settings->isPageNumberInTitlebarShown()) {
-            title = "[" + std::to_string(getCurrentPageNo() + 1) + "/" + std::to_string(doc->getPageCount()) + "]  ";
+            title = "[" + std::to_string(host.currentPage() + 1) + "/" + std::to_string(doc->getPageCount()) + "]  ";
         }
         if (undoRedo->isChanged()) {
             title += "*";
@@ -3022,13 +3040,10 @@ void Control::updateWindowTitle() {
     if (changed) {
         headerTitle = "• " + headerTitle;
     }
-    if (win) {
-        win->setDocumentTitle(headerTitle, headerSubtitle);
-    }
 
     title += " - Xournal++";
 
-    gtk_window_set_title(getGtkWindow(), title.c_str());
+    host.show(title, headerTitle, headerSubtitle);
 }
 
 static fs::path createExportFilePath(Document* doc, const Settings* settings) {
@@ -3172,7 +3187,7 @@ void Control::resetSavedStatus(UndoRedoHandler::StateId savedState) {
         this->undoRedo->documentAutosaved(savedState);
     }
     RecentManager::addRecentFileFilename(filepath);
-    this->updateWindowTitle();
+    this->windowTitle->update();
 }
 
 void Control::quit(bool allowCancel) {

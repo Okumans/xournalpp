@@ -27,6 +27,7 @@
 #endif
 
 #include "control/Control.h"
+#include "control/files/WindowTitle.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/SaveJob.h"
 #include "control/jobs/XournalScheduler.h"
@@ -252,7 +253,7 @@ TEST_F(SaveTargetsGtkTest, aPathWhichIsNotUtf8IsShownReadably) {
     doc->setFilepath(dir / "caf\xe9" / "n\xf6te.xopp");
     doc->unlock();
     control->getSettings()->setFilepathInTitlebarShown(true);
-    control->updateWindowTitle();
+    control->getWindowTitle().update();
     const char* title = gtk_window_get_title(control->getGtkWindow());
     ASSERT_NE(title, nullptr);
     EXPECT_TRUE(g_utf8_validate(title, -1, nullptr)) << title;

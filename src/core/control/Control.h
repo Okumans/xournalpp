@@ -89,6 +89,7 @@ class TextEditor;
 class XournalScheduler;
 class ZoomControl;
 class ToolMenuHandler;
+class WindowTitle;
 class XojFont;
 class XojPdfRectangle;
 class ActionDatabase;
@@ -253,7 +254,6 @@ public:
      */
     void saveSettings();
 
-    void updateWindowTitle();
     /// UndoRedoHandler::setUncommittedChange(), and the title shows it
     void setUncommittedChange(bool uncommitted);
     void setViewPairedPages(bool enabled);
@@ -502,6 +502,7 @@ public:
     void pasteImage(std::unique_ptr<Image> image, double offsetX = 0.0, double offsetY = 0.0);
 
 public:
+    WindowTitle& getWindowTitle() const { return *windowTitle; }
     /// The commands which are added while the program runs, for example by plugins
     CommandRegistry& getCommands() const { return *commands; }
     xoj::events::AppEvents& getEvents() const { return *events; }
@@ -659,7 +660,6 @@ private:
     ZoomControl* zoom = nullptr;
 
     Settings* settings = nullptr;
-    std::unique_ptr<FileDialogs> dialogs;
     std::unique_ptr<Palette> palette;
     MainWindow* win = nullptr;
 
@@ -765,6 +765,11 @@ private:
     std::unique_ptr<GeometryToolController> geometryToolController;
 
     std::unique_ptr<NavigationHistory> navHistory;
+
+    /// Makes the classes for the document's file and connects them. Each uses only those above it.
+    void createFileClasses();
+    std::unique_ptr<FileDialogs> dialogs;
+    std::unique_ptr<WindowTitle> windowTitle;
 
     std::unique_ptr<CommandRegistry> commands;
     std::unique_ptr<PlaceholderRegistry> placeholders;
