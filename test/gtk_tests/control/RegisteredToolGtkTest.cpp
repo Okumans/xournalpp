@@ -22,7 +22,7 @@
 #include "gui/widgets/XournalWidget.h"
 #include "model/PageRef.h"
 #include "model/Point.h"
-#include "undo/InsertUndoAction.h"
+#include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/DispatchPool.h"
 #include "util/Range.h"
@@ -76,9 +76,7 @@ public:
         s->setWidth(2);
         s->addPoint(start);
         s->addPoint(end);
-        Layer* layer = page->getSelectedLayer();
-        control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, s.get()));
-        xoj::test::editDocument(*control, [&] { layer->addElement(std::move(s)); });
+        xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(s));
         page->firePageChanged();
         pool->dispatchAndClear(box());
     }

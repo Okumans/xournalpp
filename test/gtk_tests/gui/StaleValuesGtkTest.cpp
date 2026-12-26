@@ -73,9 +73,8 @@ protected:
     /// As the drag of a selection does
     void moveText(double dx, double dy) {
         edit([&] { text->move(dx, dy); });
-        Layer* layer = page()->getSelectedLayer();
         control->getUndoRedoHandler()->addUndoAction(
-                std::make_unique<MoveUndoAction>(layer, page(), std::vector<Element*>{text}, dx, dy, layer, page()));
+                std::make_unique<MoveUndoAction>(page(), std::vector<Element*>{text}, dx, dy));
         runMainLoop();
     }
 

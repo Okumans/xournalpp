@@ -34,7 +34,7 @@
 #include "model/Layer.h"
 #include "model/Stroke.h"
 #include "model/XojPage.h"
-#include "undo/InsertUndoAction.h"
+#include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/PathUtil.h"
 #include "util/Util.h"
@@ -174,18 +174,12 @@ protected:
 
     /// What a pen stroke does
     void draw() {
-        Document* doc = control->getDocument();
-        doc->lock();
-        PageRef page = doc->getPage(0);
-        Layer* layer = page->getSelectedLayer();
+        const PageRef page = control->getDocument()->getPage(0);
         auto stroke = std::make_unique<Stroke>();
         stroke->addPoint(Point(10, 10));
         stroke->addPoint(Point(50, 50));
         stroke->setWidth(1);
-        Stroke* element = stroke.get();
-        layer->addElement(std::move(stroke));
-        doc->unlock();
-        undoRedo().addUndoAction(std::make_unique<InsertUndoAction>(page, layer, element));
+        xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(stroke));
     }
 
     void setTarget(const fs::path& path) {

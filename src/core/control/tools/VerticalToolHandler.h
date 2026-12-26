@@ -11,29 +11,26 @@
 
 #pragma once
 
-#include <cstddef>   // for ptrdiff_t
 #include <memory>    // for unique_ptr
-#include <unordered_map>
 #include <vector>    // for vector
 
 #include <cairo.h>  // for cairo_surface_t, cairo_t
 
+#include "model/Element.h"           // for Element
 #include "model/ElementContainer.h"  // for ElementContainer
 #include "model/ElementHolder.h"     // for ElementHolder
 #include "model/OverlayBase.h"
 #include "model/PageRef.h"  // for PageRef
+#include "undo/EditRecorder.h"  // for EditRecorder
 #include "util/Range.h"
 
 #include "InputHandler.h"            // for InputHandler
 #include "SnapToGridInputHandler.h"  // for SnapToGridInputHandler
 
-class Element;
 class Layer;
 class MoveUndoAction;
 class Control;
 struct KeyEvent;
-
-using ElementPtr = std::unique_ptr<Element>;
 
 namespace xoj::view {
 class OverlayView;
@@ -104,21 +101,13 @@ private:
     void commit();
 
     /**
-     * Returns a vector of pointers to the elements we have adopted
-     * This function copies the element ptrs into a new vector
-     */
-    auto refElements() const -> std::vector<Element*>;
-    /**
      * Clear the currently moved elements, and then select all elements
      * above/below startY (depending on the side) to use for the spacing.
      * Lastly, redraw the elements to the buffer.
      */
     void adoptElements(Side side);
 
-    /// The depth each element of the layer had when the drag started
-    auto depths() const -> std::unordered_map<const Element*, ptrdiff_t>;
-
-    /// Puts the adopted elements back on the layer, each at the depth it had. The document must be locked
+    /// Puts the adopted elements back on the layer, each at the depth it had
     void returnElements();
 
     /**
@@ -129,8 +118,13 @@ private:
 
 
     Layer* layer = nullptr;
-    std::vector<ElementPtr> elements;
-    std::vector<const Element*> orderBefore;  ///< of the layer, to restore it on cancel
+    /// Holds the adopted elements while they are off the layer
+    EditRecorder edit;
+    struct Held {
+        Element* e;
+        Element::Index depth;
+    };
+    std::vector<Held> elements;
     /**
      * @brief Stores the smallest box containing all the adopted elements.
      *     Used to only refresh the part of the screen that needs refreshing.

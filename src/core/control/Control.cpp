@@ -120,12 +120,11 @@
 #include "pdf/base/XojPdfPage.h"                        // for XojP...
 #include "plugin/PluginController.h"                    // for Plug...
 #include "settings/RecolorParameters.h"                 // for RecolorParameters
-#include "undo/AddUndoAction.h"                         // for AddU...
+#include "undo/EditRecorder.h"                          // for EditRecorder
+#include "undo/ElementSteps.h"                          // for insertAsStep
 #include "undo/GroupUndoAction.h"                       // for GroupUndoAction
 #include "undo/InsertDeletePageUndoAction.h"            // for Inse...
-#include "undo/InsertUndoAction.h"                      // for Inse...
 #include "undo/MovePagesUndoAction.h"                   // for MovePagesUndoAction
-#include "undo/MoveSelectionToLayerUndoAction.h"        // for Move...
 #include "undo/PageBackgroundColorUndoAction.h"         // for PageBackgroundColorUndoAction
 #include "undo/PdfEditUndoAction.h"                     // for PdfEditUndoAction
 #include "undo/TransformPagesUndoAction.h"              // for TransformPagesUndoAction
@@ -2516,11 +2515,7 @@ void Control::clipboardPaste(ElementPtr e, double offsetX, double offsetY) {
 
     e->move(x, y);
 
-    Element* const pasted = e.get();
-    this->doc->lock();
-    layer->addElement(std::move(e));
-    this->doc->unlock();
-    undoRedo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, pasted));
+    Element* const pasted = xoj::undo::insertAsStep(*this, page, *layer, std::move(e));
     auto sel = SelectionFactory::createFromElementOnLayer(this, page, layer, view, pasted,
                                                           std::numeric_limits<Element::Index>::max());
 
@@ -2557,9 +2552,6 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
         selection->readSerialized(in);
 
         int count = in.readInt();
-        auto pasteAddUndoAction = std::make_unique<AddUndoAction>(page, layer, false);
-        // this will undo a group of elements that are inserted
-
         std::vector<ElementPtr> owned;  // Until all of it has been read: an error leaves the document as it was
         std::vector<SelectedElement> selected;
 
@@ -2584,7 +2576,6 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
             }
 
             element->readSerialized(in);
-            pasteAddUndoAction->addElement(element.get());
             selected.push_back({element.get(), std::numeric_limits<Element::Index>::max()});
             owned.push_back(std::move(element));
         }
@@ -2613,15 +2604,17 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
 
         // They get their geometry before anybody else can see them
         selection->setElements(selected);
+        const auto selectedElements = selection->getElementsView().clone();
         selection->moveSelection(dx, dy);
         selection->settle();
-        {
-            std::lock_guard lock(*this->doc);
-            for (auto& e: owned) {
-                layer->addElement(std::move(e));
-            }
+        EditRecorder edit(*this->doc);
+        InsertionOrder onTop;
+        onTop.reserve(owned.size());
+        for (auto& e: owned) {
+            onTop.emplace_back(std::move(e));
         }
-        undoRedo->addUndoAction(std::move(pasteAddUndoAction));
+        edit.insert(page, *layer, std::move(onTop));
+        undoRedo->addUndoAction(edit.finish(xoj::undo::pasteText({selectedElements.begin(), selectedElements.end()})));
 
         win->getXournal()->setSelection(selection.release());
     } catch (const std::exception& e) {
@@ -2640,16 +2633,15 @@ void Control::moveSelectionToLayer(size_t layerNo) {
         return;  // The layers are those of the current page
     }
 
-    auto* oldLayer = selection->getSourceLayer();
-    auto* newLayer = currentP->getLayers().at(layerNo);
-    auto moveSelUndo = std::make_unique<MoveSelectionToLayerUndoAction>(currentP, getLayerController(), oldLayer,
-                                                                        currentP->getSelectedLayerId() - 1, layerNo);
-    for (const auto& [e, pos]: selection->moveToLayer(newLayer)) {
-        moveSelUndo->addElement(newLayer, e, pos);
+    Layer* const target = currentP->getLayers().at(layerNo);
+    if (target == selection->getSourceLayer()) {
+        return;
     }
-    undoRedo->addUndoAction(std::move(moveSelUndo));
-
-    getLayerController()->switchToLay(layerNo + 1, /*hideShow=*/false, /*clearSelection=*/false);
+    EditRecorder edit(*this->doc);
+    selection->moveToLayer(edit, target);
+    edit.useLayer(currentP, layerNo + 1);
+    undoRedo->addUndoAction(edit.finish(_("Move selection to layer")));
+    currentP->fireLayerInUseChanged();
 }
 
 void Control::deleteSelection() {

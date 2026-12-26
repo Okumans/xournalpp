@@ -35,7 +35,7 @@
 #include "model/Stroke.h"
 #include "model/XojPage.h"
 #include "pdf/base/XojPdfDocument.h"
-#include "undo/InsertUndoAction.h"
+#include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/raii/GObjectSPtr.h"
 
@@ -161,10 +161,7 @@ protected:
         stroke->setWidth(1);
         stroke->addPoint(Point(10, 10));
         stroke->addPoint(Point(20, 20));
-        Stroke* s = stroke.get();
-        Layer* layer = page->getSelectedLayer();
-        xoj::test::editDocument(*control, [&] { layer->addElement(std::move(stroke)); });
-        control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, s));
+        xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(stroke));
     }
 
     /// The "save before closing?" dialogs on screen

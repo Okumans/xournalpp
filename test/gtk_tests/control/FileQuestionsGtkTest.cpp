@@ -32,7 +32,7 @@
 #include "control/xojfile/SaveHandler.h"
 #include "model/DocumentHandler.h"
 #include "model/Stroke.h"
-#include "undo/InsertUndoAction.h"
+#include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/PathUtil.h"
 #include "util/raii/GObjectSPtr.h"
@@ -171,9 +171,7 @@ protected:
         stroke->setWidth(1);
         stroke->addPoint(Point(10, 10));
         stroke->addPoint(Point(50, 50));
-        Stroke* element = stroke.get();
-        edit([&] { layer->addElement(std::move(stroke)); });
-        control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, element));
+        xoj::undo::insertAsStep(*control, page, *layer, std::move(stroke));
     }
 
     void setFile(const fs::path& file) {

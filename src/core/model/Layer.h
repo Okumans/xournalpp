@@ -81,18 +81,6 @@ public:
     void insertElements(InsertionOrder elts);
 
     /**
-     * Puts `replacement` where `old` is, at the same depth, and returns `old`. If `old` is not on the layer,
-     * `replacement` goes on top and nullptr is returned.
-     */
-    auto replaceElement(const Element* old, ElementPtr replacement) -> ElementPtr;
-
-    /**
-     * Moves elements of this layer to `target`, each to the position given with it.
-     * @return the elements with the positions they had here: moveElementsTo() on `target` brings them back exactly
-     */
-    auto moveElementsTo(Layer& target, const InsertionOrderRef& places) -> InsertionOrderRef;
-
-    /**
      * Removes all Elements from the Layer *without freeing them*. Returns the elements.
      */
     auto clearNoFree() -> std::vector<ElementPtr>;

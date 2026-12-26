@@ -44,7 +44,8 @@
 #include "model/Text.h"
 #include "model/XojPage.h"  // IWYU pragma: keep for XojPage
 #include "plugin/Plugin.h"
-#include "undo/InsertUndoAction.h"
+#include "undo/EditRecorder.h"  // for EditRecorder
+#include "undo/ElementSteps.h"  // for insertText
 #include "util/i18n.h"        // for _
 #include "util/safe_casts.h"  // for round_cast, as_signed, as_unsigned
 
@@ -186,7 +187,9 @@ static void commitElements(lua_State* L, ElementBatch& batch, UndoGrouping group
     Control* control = batch.control;
     const PageRef page = control->getCurrentPage();  // none in a document without pages
     Layer* layer = page ? page->getSelectedLayer() : nullptr;
-    std::vector<const Element*> added;
+    size_t added = 0;
+    EditRecorder edit(*control->getDocument());
+    std::vector<UndoActionPtr> steps;
 
     lua_newtable(L);
     lua_Integer index = 0;
@@ -194,19 +197,22 @@ static void commitElements(lua_State* L, ElementBatch& batch, UndoGrouping group
         std::string error = std::move(entry.error);
         if (entry.element) {
             const Element* ptr = entry.element.get();
+            std::string text = xoj::undo::insertText(*ptr);
             bool success = true;
             if (ptr->getType() == ELEMENT_IMAGE) {
                 std::unique_ptr<Image> image(static_cast<Image*>(entry.element.release()));
-                success = ImageHandler::addImageToDocument(std::move(image), page, control, false);
+                success = ImageHandler::addImageToDocument(std::move(image), page, control, edit);
             } else if (!layer) {
                 success = false;
                 entry.failure = "Error: there is no page to add the element to.";
             } else {
-                std::lock_guard lock(*control->getDocument());
-                layer->addElement(std::move(entry.element));
+                edit.insert(page, *layer, std::move(entry.element));
             }
             if (success) {
-                added.push_back(ptr);
+                ++added;
+                if (grouping == UndoGrouping::INDIVIDUAL) {
+                    steps.push_back(edit.finish(std::move(text)));
+                }
                 lua_pushlightuserdata(L, const_cast<void*>(static_cast<const void*>(ptr)));
             } else {
                 error = std::move(entry.failure);
@@ -218,21 +224,19 @@ static void commitElements(lua_State* L, ElementBatch& batch, UndoGrouping group
         lua_rawseti(L, -2, ++index);
     }
 
-    if (added.empty()) {
+    if (added == 0) {
         g_warning("No elements, therefore not adding an undo action");
         return;
     }
     // With "none" no undo step tells of it
     control->getEvents().noteEdited(page);
-    UndoRedoHandler* undo = control->getUndoRedoHandler();
     if (grouping == UndoGrouping::GROUPED) {
-        undo->addUndoAction(std::make_unique<InsertsUndoAction>(page, layer, added));
-    } else if (grouping == UndoGrouping::INDIVIDUAL) {
-        for (const Element* element: added) {
-            undo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, element));
-        }
-    } else {
+        steps.push_back(edit.finish(_("Insert elements")));
+    } else if (grouping == UndoGrouping::NONE) {
         g_warning("Not allowing undo/redo action.");
+    }
+    for (auto& step: steps) {
+        control->getUndoRedoHandler()->addUndoAction(std::move(step));
     }
 }
 

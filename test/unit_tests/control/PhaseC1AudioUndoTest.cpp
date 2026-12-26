@@ -32,9 +32,8 @@
 #include "model/Point.h"
 #include "model/Stroke.h"
 #include "model/XojPage.h"
+#include "undo/EditRecorder.h"
 #include "undo/GroupUndoAction.h"
-#include "undo/MoveSelectionToLayerUndoAction.h"
-#include "undo/MoveUndoAction.h"
 #include "undo/PageSizeChangeUndoAction.h"
 #include "undo/UndoAction.h"
 #include "undo/UndoRedoHandler.h"
@@ -87,12 +86,6 @@ public:
         return true;
     }
     std::string getText() override { return "Dummy"; }
-};
-
-class TestableMoveSelectionToLayerUndoAction: public MoveSelectionToLayerUndoAction {
-public:
-    using MoveSelectionToLayerUndoAction::MoveSelectionToLayerUndoAction;
-    bool getUndone() const { return this->undone; }
 };
 
 class TestPage: public XojPage {
@@ -259,46 +252,24 @@ TEST(PhaseC1AudioUndo, moveUndoActionSamePageCrossLayer) {
     stroke->addPoint(Point(20.0, 20.0));
     Element* rawStroke = stroke.get();
 
-    // Simulate element having been moved from layer0 to layer1 on the same page
-    layer1->addElement(std::move(stroke));
-    MoveUndoAction moveAction(layer0, page, {rawStroke}, 5.0, 7.0, layer1, page);
+    layer0->addElement(std::move(stroke));
+    EditRecorder edit(*doc);
+    edit.move(page, *layer0, page, *layer1, {InsertionPositionRef(rawStroke)});
+    const auto moveAction = edit.finish("Move");
+    ASSERT_NE(moveAction, nullptr);
 
-    ASSERT_TRUE(moveAction.undo(control.get()));
+    ASSERT_TRUE(moveAction->undo(control.get()));
     EXPECT_EQ(layer1->getElements().size(), 0U);
     ASSERT_EQ(layer0->getElements().size(), 1U);
     EXPECT_EQ(layer0->getElements()[0].get(), rawStroke);
 
-    ASSERT_TRUE(moveAction.redo(control.get()));
+    ASSERT_TRUE(moveAction->redo(control.get()));
     EXPECT_EQ(layer0->getElements().size(), 0U);
     ASSERT_EQ(layer1->getElements().size(), 1U);
     EXPECT_EQ(layer1->getElements()[0].get(), rawStroke);
 }
 
-TEST(PhaseC1AudioUndo, moveSelectionToLayerUndoneFlagAndUndoRedoAbaSafety) {
-    auto control = makeHeadlessControl();
-    auto page = std::make_shared<TestPage>(500.0, 500.0);
-    auto* oldLayer = page->getSelectedLayer();
-    auto* newLayer = new Layer();
-    page->insertLayer(newLayer, 1);
-
-    auto stroke = std::make_unique<Stroke>();
-    stroke->addPoint(Point(1.0, 1.0));
-    stroke->addPoint(Point(2.0, 2.0));
-    Element* rawStroke = stroke.get();
-    newLayer->addElement(std::move(stroke));
-
-    TestableMoveSelectionToLayerUndoAction action(page, nullptr, oldLayer, 0, 1);
-    action.addElement(newLayer, rawStroke, 0);
-    EXPECT_FALSE(action.getText().empty());
-
-    EXPECT_TRUE(action.undo(control.get()));
-    EXPECT_TRUE(action.getUndone());
-    EXPECT_EQ(oldLayer->getElements().size(), 1U);
-
-    EXPECT_TRUE(action.redo(control.get()));
-    EXPECT_FALSE(action.getUndone());
-    EXPECT_EQ(newLayer->getElements().size(), 1U);
-
+TEST(PhaseC1AudioUndo, undoRedoAbaSafety) {
     // UndoRedoHandler ABA & circular overflow safety
     UndoRedoHandler undoRedo(nullptr);
     EXPECT_FALSE(undoRedo.isChanged());

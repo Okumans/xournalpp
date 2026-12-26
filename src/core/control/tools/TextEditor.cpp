@@ -37,10 +37,9 @@
 #include "model/Text.h"              // for Text
 #include "model/TextAlignment.h"     // for TextAlignment
 #include "model/XojPage.h"           // for XojPage
-#include "undo/DeleteUndoAction.h"
-#include "undo/InsertUndoAction.h"
+#include "undo/EditRecorder.h"       // for EditRecorder
+#include "undo/ElementSteps.h"       // for insertText
 #include "undo/ShapeLabelUndoAction.h"
-#include "undo/TextBoxUndoAction.h"
 #include "undo/UndoRedoHandler.h"  // for UndoRedoHandler
 #include "util/Assert.h"
 #include "util/DispatchPool.h"
@@ -2595,39 +2594,38 @@ void TextEditor::writeBack(bool keepOpen) {
 }
 
 void TextEditor::writeBackText(bool keepOpen) {
-    auto* doc = this->control->getDocument();
-    UndoActionPtr undoAction;
-    Text* written = nullptr;
+    EditRecorder edit(*this->control->getDocument());
+    std::string stepText;
+    const Text* written = nullptr;
     Range rerouted;
     {
-        std::unique_lock lock(*doc);
-        Layer* target = resolveOriginatingLayer();
+        EditRecorder::Together together(edit);
+        Layer& target = *resolveOriginatingLayer();
         Text* before = std::exchange(this->originalTextElement, nullptr);
+        if (before && target.indexOf(before) == Element::InvalidIndex) [[unlikely]] {
+            g_warning("The text which was edited is not on its layer any more");
+            before = nullptr;
+        }
         if (this->bufferEmpty()) {
-            auto [removed, index] = target->removeElement(before);
-            if (removed) [[likely]] {         // A warning has already been issued otherwise
-                auto deletion = std::make_unique<DeleteUndoAction>(this->page, true);
-                deletion->addElement(target, std::move(removed), index);
-                undoAction = std::move(deletion);
+            if (before) {
+                const Element* emptied = before;
+                edit.remove(this->page, target, {&emptied, 1});
+                stepText = _("Erase stroke");
             }
         } else {
             std::unique_ptr<Text> after = keepOpen ? this->textElement->cloneText() : std::move(this->textElement);
-            written = after.get();
             if (keepOpen) {
-                this->originalTextElement = written;
+                this->originalTextElement = after.get();
                 this->openedAs = serialized(*this->textElement);
             }
-            ElementPtr replaced;
+            written = after.get();
             if (before) {
-                replaced = target->replaceElement(before, std::move(after));
-                rerouted = xoj::shape::rerouteBindings(*target, xoj::shape::LayerBindingTargets(*target));
+                edit.replace(this->page, target, before, std::move(after));
+                stepText = _("Edit text");
+                rerouted = xoj::shape::rerouteBindings(target, xoj::shape::LayerBindingTargets(target));
             } else {
-                target->addElement(std::move(after));
-            }
-            if (replaced) {
-                undoAction = std::make_unique<TextBoxUndoAction>(this->page, target, written, std::move(replaced));
-            } else {
-                undoAction = std::make_unique<InsertUndoAction>(this->page, target, written);
+                stepText = xoj::undo::insertText(*written);
+                edit.insert(this->page, target, std::move(after));
             }
         }
         // With the document still locked, or a save in between would write the text twice
@@ -2640,7 +2638,7 @@ void TextEditor::writeBackText(bool keepOpen) {
     if (rerouted.isValid()) {
         this->page->fireRangeChanged(rerouted);
     }
-    this->control->getUndoRedoHandler()->addUndoAction(std::move(undoAction));
+    this->control->getUndoRedoHandler()->addUndoAction(edit.finish(std::move(stepText)));
 }
 
 void TextEditor::initializeEditionAt(double x, double y) {

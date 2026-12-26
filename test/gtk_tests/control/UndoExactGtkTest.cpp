@@ -52,8 +52,7 @@
 #include "model/TexImage.h"
 #include "model/Text.h"
 #include "model/XojPage.h"
-#include "undo/InsertUndoAction.h"
-#include "undo/MoveUndoAction.h"
+#include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/OutputStream.h"
 #include "util/serializing/BinObjectEncoding.h"
@@ -231,11 +230,16 @@ protected:
     }
 
     /// A horizontal stroke at height y
-    Stroke* addStroke(double y, Layer* target = nullptr) {
+    static std::unique_ptr<Stroke> makeStroke(double y) {
         auto stroke = std::make_unique<Stroke>();
         stroke->addPoint(Point(100, y));
         stroke->addPoint(Point(200, y));
         stroke->setWidth(2);
+        return stroke;
+    }
+
+    Stroke* addStroke(double y, Layer* target = nullptr) {
+        auto stroke = makeStroke(y);
         Stroke* raw = stroke.get();
         edit([&] { (target ? target : layer())->addElement(std::move(stroke)); });
         return raw;
@@ -444,9 +448,7 @@ TEST_F(UndoExactGtkTest, drawingOnTheLayerWhichReplacedTheDeletedOne) {
     expectExactUndoRedo(
             [&] {
                 layers().deleteCurrentLayer();
-                Layer* target = layer();
-                Stroke* stroke = addStroke(150, target);
-                control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, target, stroke));
+                xoj::undo::insertAsStep(*control, page, *layer(), makeStroke(150));
             },
             {}, 2);
 }
@@ -808,8 +810,7 @@ TEST_F(UndoExactGtkTest, paperColorCanBeUndone) {
 
 // MODEL-9
 TEST_F(UndoExactGtkTest, insertingALinkIsNamed) {
-    Link* link = add(std::make_unique<Link>(), 100, 100);
-    control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer(), link));
+    xoj::undo::insertAsStep(*control, page, *layer(), std::make_unique<Link>());
     EXPECT_NE(control->getUndoRedoHandler()->undoDescription().find("link"), std::string::npos)
             << control->getUndoRedoHandler()->undoDescription();
 }
