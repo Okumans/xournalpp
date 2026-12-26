@@ -38,9 +38,14 @@ public:
     /// The page has changed: what was found may be somewhere else now. The next search() looks again
     void forget();
 
+    /// Looks for the same text once more and keeps the marked match. False if no text is searched for
+    bool refresh();
+
     const std::vector<XojPdfRectangle>& getResults() const { return results; }
 
-    const XojPdfRectangle* getHighlightRect() const { return highlightRect; }
+    const XojPdfRectangle* getHighlightRect() const {
+        return highlighted > 0 && highlighted <= results.size() ? &results[highlighted - 1] : nullptr;
+    }
 
     const std::shared_ptr<xoj::util::DispatchPool<xoj::view::SearchResultView>>& getViewPool() const {
         return viewPool;
@@ -51,7 +56,11 @@ private:
     Document* doc;
     std::string currentText;
     size_t searchedPdfPage = 0;
-    XojPdfRectangle* highlightRect = nullptr;
+    size_t highlighted = 0;  ///< Which match is marked, counting from 1. 0: none
+    bool stale = false;      ///< The page changed since `results` were found
+
+    /// The matches of `currentText` on the page as it is now
+    void find();
 
     std::vector<XojPdfRectangle> results;
     std::shared_ptr<xoj::util::DispatchPool<xoj::view::SearchResultView>> viewPool;

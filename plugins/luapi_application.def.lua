@@ -1093,6 +1093,12 @@ local Command = {}
 
 xoj.commands = {}
 
+---A subscription to an event, see xoj.events.on
+---@class Subscription
+local Subscription = {}
+
+xoj.events = {}
+
 ---The plugin itself. It may also have a global function onUnload(), which is called before the plugin is
 ---switched off or loaded again (not when the program ends). It gets little time, and an error in it does
 ---not stop the unloading.
@@ -1124,6 +1130,11 @@ function Command:setEnabled(enabled) end
 --- 
 --- Example: focus:setLabel("Leave focus mode")
 function Command:setLabel(label) end
+
+--- Ends the subscription. Calling it again does nothing.
+--- 
+--- Example: sub:remove()
+function Subscription:remove() end
 
 --- Adds a command: it appears in the menu of the plugin and in the command palette. This can be called at any time.
 --- 
@@ -1157,6 +1168,36 @@ function xoj.commands.add(opts) end
 --- 
 --- Example: xoj.commands.run("zoom-in")
 function xoj.commands.run(id) end
+
+--- Calls a function after something changed. The changes are collected and told once, when the application is idle,
+--- never in the middle of an edit, a gesture or a job. All that happens in one delivery comes in this order:
+--- 
+---  - "documentReplaced": a document was opened, closed or made new. `pageCount`: its pages. All of them are also told
+---    as edited.
+---  - "pageListChanged": pages were inserted, deleted or moved. `pageCount`: how many there are
+---  - "pagesEdited": the content of pages changed. `pages`: a list of {page:integer, revision:integer}, the number of
+---    each page at the time of the delivery and a number which grows with each edit of it. Pages which were deleted
+---    since are left out. Many pages come in several deliveries of at most 20.
+---  - "selectionChanged"
+---  - "currentPageChanged": `page`: the number of the current page
+---  - "toolChanged": another tool was chosen (not another color or size), see app.getToolInfo()
+---  - "saved": the document was saved
+--- 
+--- Every table has `origin`: the id of the plugin whose changes these are, or "" for the user or for several. A function
+--- may change the document itself: then it is called again in the next delivery, with its own id as origin. One which
+--- does this 8 times in a row without the user doing anything is switched off.
+--- 
+--- A call has 200 ms. A function which fails 3 times in a row is switched off until the plugin is loaded again.
+--- 
+--- @param event string one of the names above
+--- @param run function gets the table
+--- @return Subscription
+--- 
+--- Example:
+--- local sub = xoj.events.on("pagesEdited", function(change)
+---     for _, p in ipairs(change.pages) do print(p.page, p.revision) end
+--- end)
+function xoj.events.on(event, run) end
 
 --- Switches the plugin off, as the plugin manager does: it stays off until the user switches it on there. This happens
 --- once the call which asks for it has returned.

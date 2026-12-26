@@ -14,14 +14,15 @@
 #include <glib-object.h>     // for g_object_ref_sink
 #include <gtk/gtk.h>
 
-#include "control/Control.h"   // for Control
+#include "control/Control.h"       // for Control
 #include "control/LinkFollower.h"  // for LinkFollower
-#include "control/PdfCache.h"  // for PdfCache
+#include "control/PdfCache.h"      // for PdfCache
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"             // for ToolHandler
 #include "control/actions/ActionDatabase.h"  // for ScrollHandler
 #include "control/canvastool/CanvasTool.h"
 #include "control/commands/CommandRegistry.h"           // for CommandRegistry
+#include "control/events/AppEvents.h"                   // for AppEvents
 #include "control/jobs/XournalScheduler.h"              // for XournalScheduler
 #include "control/settings/MetadataManager.h"           // for MetadataManager
 #include "control/settings/Settings.h"                  // for Settings
@@ -111,6 +112,14 @@ XournalView::XournalView(GtkScrolledWindow* parent, Control* control, ScrollHand
     this->settingsSubscription = control->getSettings()->onChange(
             SettingsGroup::PageLook | SettingsGroup::ScrollSpace | SettingsGroup::PdfCache | SettingsGroup::Input,
             [this](SettingsGroup changed) { onSettingsChanged(changed); });
+
+    this->editsSubscription = control->getEvents().subscribe([this](const xoj::events::ChangeSet& changes) {
+        for (const PageRef& page: changes.editedPages) {
+            if (XojPageView* view = getViewFor(page)) {
+                view->refreshSearchResults();
+            }
+        }
+    });
 }
 
 auto XournalView::currentScrollSpace() const -> ScrollSpace {
@@ -169,6 +178,7 @@ void XournalView::updateScrollSpace() {
 }
 
 XournalView::~XournalView() {
+    this->editsSubscription.reset();
     // While the page views are alive: what a gesture or the selection has taken out of the document goes back
     endGesturesHoldingElements();
     releaseSelection();
@@ -1264,6 +1274,9 @@ void XournalView::releaseSelection() {
     }
     GTK_XOURNAL(widget.get())->selection = nullptr;
     delete sel;
+    if (sel) {
+        control->getEvents().note(xoj::events::Event::SELECTION);
+    }
 
     control->setClipboardHandlerSelection(nullptr);
 }
@@ -1295,6 +1308,7 @@ void XournalView::setSelection(EditSelection* selection) {
     }
 
     GTK_XOURNAL(this->widget.get())->selection = selection;
+    control->getEvents().note(xoj::events::Event::SELECTION);
     control->setClipboardHandlerSelection(getSelection());
     syncSelectionEditTools();
     repaintSelection();

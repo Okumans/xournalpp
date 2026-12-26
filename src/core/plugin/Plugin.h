@@ -42,6 +42,10 @@ extern "C" {
 
 class Plugin;
 class Control;
+namespace xoj::events {
+struct ChangeSet;
+enum class Event : size_t;
+}  // namespace xoj::events
 struct CommandSpec;
 
 /// What a callback of a plugin gets: nothing, a mode or button, a file path, or whether a switch is on
@@ -203,6 +207,11 @@ public:
     bool removeCommand(const std::string& id);
     bool hasCommand(const std::string& id) const { return commands.contains(id); }
 
+    /// @return the number of the handler, for removeEventHandler(), or 0 while the plugin is closing
+    int addEventHandler(xoj::events::Event event, std::shared_ptr<const LuaFunction> run);
+    /// Does nothing for a handler which is not there
+    void removeEventHandler(int handler) { eventHandlers.erase(handler); }
+
     /// The image if `name` is a file in the folder of the plugin, else an empty string
     std::string findImage(const std::string& name) const;
 
@@ -245,7 +254,8 @@ private:
     bool invoke(const PluginCallback& fnc, const PluginArgument& argument);
     void addToRegistry(CommandSpec spec, std::string id);
     /// Runs the function and the `nargs` arguments on top of the stack, with the time limit and the error report
-    bool runProtected(int nargs);
+    bool runProtected(int nargs, bool report = true);
+    void deliverEvent(int handler, xoj::events::Event event, const xoj::events::ChangeSet& set);
     /// Calls onUnload() with a short time limit
     void runOnUnload();
     /// Takes back all which the plugin added, and lets go of answers which are still expected
@@ -262,6 +272,13 @@ private:
     std::map<std::string, xoj::util::Registration> commands;          ///< By their id
     size_t uiEntries = 0;                                             ///< See registerUi()
     std::map<std::string, xoj::util::Registration> placeholders;      ///< By their id in a layout
+    struct EventHandler {
+        std::shared_ptr<const LuaFunction> run;
+        xoj::util::Registration subscription;
+        int failures = 0;  ///< In a row
+    };
+    std::map<int, EventHandler> eventHandlers;  ///< By their number
+    int lastEventHandler = 0;
     std::vector<std::unique_ptr<GWeakRef, void (*)(GWeakRef*)>> dialogs;
     PluginHost* host = nullptr;
     size_t rank = 0;

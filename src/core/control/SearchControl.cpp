@@ -18,61 +18,73 @@ SearchControl::SearchControl(const PageRef& page, Document* doc):
 SearchControl::~SearchControl() = default;
 
 void SearchControl::forget() {
-    this->highlightRect = nullptr;
-    this->currentText.clear();
+    this->stale = true;
     if (!this->results.empty()) {
         this->results.clear();
         this->viewPool->dispatch(xoj::view::SearchResultView::SEARCH_CHANGED_NOTIFICATION);
     }
 }
 
+bool SearchControl::refresh() {
+    if (this->currentText.empty()) {
+        return false;
+    }
+    find();
+    this->viewPool->dispatch(xoj::view::SearchResultView::SEARCH_CHANGED_NOTIFICATION);
+    return true;
+}
+
+void SearchControl::find() {
+    this->stale = false;
+    this->results.clear();
+    this->searchedPdfPage = this->page->getPdfPageNr();
+
+    // Asked for every time: the document is replaced when its pages are turned or resized
+    if (this->searchedPdfPage != npos) {
+        std::shared_lock lock(*this->doc);
+        if (XojPdfPageSPtr pdf = this->doc->getPdfPage(this->searchedPdfPage)) {
+            lock.unlock();
+            this->results = pdf->findText(this->currentText);
+        }
+    }
+
+    for (Layer* l: this->page->getLayers()) {
+        if (!l->isVisible()) {
+            continue;
+        }
+
+        for (auto&& e: l->getElementsView()) {
+            const Text* t = nullptr;
+            if (e->getType() == ELEMENT_TEXT) {
+                t = dynamic_cast<const Text*>(e);
+            } else if (e->getType() == ELEMENT_SHAPE) {
+                // The label sits in the shape's coordinates: findText() maps its matches through the label's
+                // transformation, rotation included, and returns the axis-aligned box of each one
+                t = dynamic_cast<const Shape*>(e)->getLabel();
+            }
+            if (t) {
+                std::vector<XojPdfRectangle> textResult = t->findText(this->currentText);
+                this->results.insert(this->results.end(), textResult.begin(), textResult.end());
+            }
+        }
+    }
+}
+
 auto SearchControl::search(const std::string& text, size_t index, size_t* occurrences, XojPdfRectangle* matchRect)
         -> bool {
-    this->highlightRect = nullptr;
+    this->highlighted = 0;
     if (text.empty()) {
+        this->currentText.clear();
         if (!this->results.empty()) {
             this->results.clear();
-            this->currentText.clear();
             this->viewPool->dispatch(xoj::view::SearchResultView::SEARCH_CHANGED_NOTIFICATION);
         }
         return true;
     }
 
-    const size_t pdfPageNr = this->page->getPdfPageNr();
-    if (text != this->currentText || pdfPageNr != this->searchedPdfPage) {
-        this->results.clear();
+    if (this->stale || text != this->currentText || this->page->getPdfPageNr() != this->searchedPdfPage) {
         this->currentText = text;
-        this->searchedPdfPage = pdfPageNr;
-
-        // Asked for every time: the document is replaced when its pages are turned or resized
-        if (pdfPageNr != npos) {
-            std::shared_lock lock(*this->doc);
-            if (XojPdfPageSPtr pdf = this->doc->getPdfPage(pdfPageNr)) {
-                lock.unlock();
-                this->results = pdf->findText(text);
-            }
-        }
-
-        for (Layer* l: this->page->getLayers()) {
-            if (!l->isVisible()) {
-                continue;
-            }
-
-            for (auto&& e: l->getElementsView()) {
-                const Text* t = nullptr;
-                if (e->getType() == ELEMENT_TEXT) {
-                    t = dynamic_cast<const Text*>(e);
-                } else if (e->getType() == ELEMENT_SHAPE) {
-                    // The label sits in the shape's coordinates: findText() maps its matches through the label's
-                    // transformation, rotation included, and returns the axis-aligned box of each one
-                    t = dynamic_cast<const Shape*>(e)->getLabel();
-                }
-                if (t) {
-                    std::vector<XojPdfRectangle> textResult = t->findText(text);
-                    this->results.insert(this->results.end(), textResult.begin(), textResult.end());
-                }
-            }
-        }
+        find();
     }
 
     this->viewPool->dispatch(xoj::view::SearchResultView::SEARCH_CHANGED_NOTIFICATION);
@@ -87,8 +99,8 @@ auto SearchControl::search(const std::string& text, size_t index, size_t* occurr
         found = false;
     } else {
         if (matchRect) {
-            this->highlightRect = &this->results[index - 1];
-            *matchRect = *this->highlightRect;
+            this->highlighted = index;
+            *matchRect = this->results[index - 1];
         }
         found = true;
     }

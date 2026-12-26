@@ -274,6 +274,13 @@ Changes of the Okumans/xournalpp fork:
 * A line width chosen while resized elements are still selected is the one they
   get. Elements dropped beside all pages return at once to where they were
 * The picture of copied elements for other programs shows them resized and turned
+* Search boxes follow every edit, also of typed text and hidden layers, and the
+  page numbers of the PDF bookmarks in the sidebar follow inserted, deleted and
+  moved pages
+* Plugins can react to changes with `xoj.events.on`: a document was replaced,
+  pages were added, moved or edited, or the selection, current page, tool or
+  saved state changed. A function which keeps failing, or keeps answering its
+  own changes, is switched off
 
 ## 1.3.8
 

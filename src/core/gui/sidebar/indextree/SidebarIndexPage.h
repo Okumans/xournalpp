@@ -13,6 +13,7 @@
 
 #include <cstddef>  // for size_t
 #include <string>   // for string
+#include <vector>   // for vector
 
 #include <glib-object.h>  // for GObject, GParamSpec
 #include <glib.h>         // for gulong
@@ -21,6 +22,7 @@
 #include "gui/IconNameHelper.h"               // for IconNameHelper
 #include "gui/sidebar/AbstractSidebarPage.h"  // for AbstractSidebarPage
 #include "model/DocumentChangeType.h"         // for DocumentChangeType
+#include "util/Registration.h"
 #include "util/raii/GObjectSPtr.h"
 
 class Control;
@@ -68,6 +70,10 @@ public:
 
 private:
     static void onSelectionChanged(GObject* selection, GParamSpec* pspec, SidebarIndexPage* sidebar);
+    /// The bookmarks name pages by their numbers, which change with the pages and their backgrounds
+    void updatePageNumbers();
+    /// The PDF page of each page, npos for none, when the numbers were shown. Empty: not yet for this model
+    std::vector<size_t> numberedPages;
     void clearModel();
 
 private:
@@ -95,4 +101,6 @@ private:
     bool hasContents = false;
 
     IconNameHelper iconNameHelper;
+
+    xoj::util::Registration editsSubscription;
 };
