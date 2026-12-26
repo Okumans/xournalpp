@@ -13,6 +13,7 @@
 
 #include <cstddef>   // for size_t
 #include <deque>     // for deque
+#include <functional>
 #include <map>       // for map
 #include <memory>    // for unique_ptr, shared_ptr
 #include <optional>  // for optional
@@ -28,11 +29,15 @@
 #include <string>   // for string
 #include <utility>  // for move
 
+#include <adwaita.h>  // for AdwToast
 #include <gtk/gtk.h>  // for GtkWindow
 
-#include "util/Registration.h"    // for Registration
-#include "util/raii/AliveFlag.h"  // for AliveFlag
+#include "util/Registration.h"      // for Registration
+#include "util/raii/AliveFlag.h"    // for AliveFlag
+#include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
+#include "util/raii/GSourceURef.h"  // for GSourceURef
 
+#include "BackgroundProcess.h"  // for BackgroundProcess
 #include "ScriptClock.h"
 #include "filesystem.h"  // for path
 
@@ -97,6 +102,9 @@ struct LuaDeleter {
 
 class Plugin final {
 public:
+    /// How many programs a plugin may run at once
+    static constexpr size_t MAX_PROCESSES = 8;
+
     /// @param name the name of the folder
     Plugin(Control* control, std::string name, fs::path path);
     ~Plugin();
@@ -212,6 +220,27 @@ public:
     /// Does nothing for a handler which is not there
     void removeEventHandler(int handler) { eventHandlers.erase(handler); }
 
+    /// @return the number of the timer, for removeTimer(), or 0 while the plugin is closing
+    int addTimer(unsigned intervalMs, std::shared_ptr<const LuaFunction> run);
+    /// Does nothing for a timer which is not there
+    void removeTimer(int timer) { timers.erase(timer); }
+
+    bool isAtProcessLimit() const { return processes.size() >= MAX_PROCESSES; }
+    /**
+     * @param onDone may be empty
+     * @return the number of the process, for cancelProcess(). 0, with the reason in `error`, if it cannot be started,
+     * or without one while the plugin is closing
+     */
+    int startProcess(const BackgroundProcess::Request& request, std::shared_ptr<const LuaFunction> onDone,
+                     std::string& error);
+    /// Kills it. Does nothing for a process which is not there
+    void cancelProcess(int process) { processes.erase(process); }
+
+    /// Shows a short message of this plugin
+    void showToast(std::string text);
+    /// Ends the timers and programs; none can be started after this
+    void stopBackgroundWork();
+
     /// The image if `name` is a file in the folder of the plugin, else an empty string
     std::string findImage(const std::string& name) const;
 
@@ -256,6 +285,20 @@ private:
     /// Runs the function and the `nargs` arguments on top of the stack, with the time limit and the error report
     bool runProtected(int nargs, bool report = true);
     void deliverEvent(int handler, xoj::events::Event event, const xoj::events::ChangeSet& set);
+    /// Whether a function which nobody asked for can be called now: no job, gesture or other call of the script
+    bool isFreeForCallbacks() const;
+    /// Runs `fn` from the main loop when that may be so again. `source` is what is waited with, if with any
+    void retryWhenFree(xoj::util::GSourceURef& source, std::function<void()> fn);
+    void fireTimer(int timer);
+    void deliverProcess(int process);
+    /// runProtected() with the time which a callback has
+    bool runCallback(int nargs, bool report);
+    /**
+     * Runs the function and arguments on top of the stack as the callback of the entry `id` of `handlers`, which has
+     * `failures`. One which failed too often in a row is ended.
+     */
+    template <class Handlers>
+    void runRepeatedCallback(Handlers& handlers, int id, int nargs, const char* what);
     /// Calls onUnload() with a short time limit
     void runOnUnload();
     /// Takes back all which the plugin added, and lets go of answers which are still expected
@@ -279,6 +322,23 @@ private:
     };
     std::map<int, EventHandler> eventHandlers;  ///< By their number
     int lastEventHandler = 0;
+    struct Timer {
+        std::shared_ptr<const LuaFunction> run;
+        unsigned intervalMs = 0;
+        int failures = 0;
+        xoj::util::GSourceURef source;  ///< Of the next call
+    };
+    std::map<int, Timer> timers;  ///< By their number
+    int lastTimer = 0;
+    struct Process {
+        std::shared_ptr<const LuaFunction> onDone;
+        std::unique_ptr<BackgroundProcess> running;       ///< Kills the program when destroyed
+        std::optional<BackgroundProcess::Result> result;  ///< Which waits to be told
+        xoj::util::GSourceURef retry;
+    };
+    std::map<int, Process> processes;  ///< By their number
+    int lastProcess = 0;
+    xoj::util::GObjectSPtr<AdwToast> toast;  ///< The last one of this plugin
     std::vector<std::unique_ptr<GWeakRef, void (*)(GWeakRef*)>> dialogs;
     PluginHost* host = nullptr;
     size_t rank = 0;
@@ -286,6 +346,7 @@ private:
     bool started = false;  ///< See isStarted()
     bool loading = false;  ///< The main file runs
     bool closing = false;  ///< Nothing can be added any more
+    bool stoppedBackgroundWork = false;
 
     std::string name;             ///< Plugin name
     std::string description;      ///< Description of the plugin
