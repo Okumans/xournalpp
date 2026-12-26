@@ -11,7 +11,9 @@
 
 #pragma once
 
+#include <atomic>    // for atomic
 #include <cstddef>   // for size_t
+#include <cstdint>   // for uint64_t
 #include <memory>    // for shared_ptr
 #include <optional>  // for optional
 #include <string>    // for string
@@ -41,6 +43,14 @@ public:
 
     /// Names this page for the links that lead to it. A copy of a page is another page.
     PageId getId() const;
+
+    /**
+     * Grows each time AppEvents is told that the page was edited, so that somebody who saw the page can skip it while
+     * the number is the same. Not in the file. Only AppEvents raises it: every undo step passes there, and what changes
+     * a page without one notes it there too.
+     */
+    uint64_t getRevision() const { return revision.load(); }
+    void raiseRevision() { ++revision; }
 
     // Do not modify layers directly, use LayerController
     // So notification can be sent on change
@@ -175,4 +185,7 @@ private:
     // Allow LayerController to modify layers of a page
     // Notifications were be sent
     friend class LayerController;
+
+private:
+    std::atomic<uint64_t> revision = 0;  ///< See getRevision()
 };

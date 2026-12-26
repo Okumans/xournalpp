@@ -25,7 +25,8 @@
 
 #include "control/Control.h"
 #include "control/Tool.h"
-#include "control/ToolEnums.h"  // for ToolSize, ToolType
+#include "control/ToolEnums.h"         // for ToolSize, ToolType
+#include "control/events/AppEvents.h"  // for AppEvents
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/ImageHandler.h"
@@ -243,6 +244,8 @@ static void commitElements(lua_State* L, ElementBatch& batch, UndoGrouping group
         g_warning("No elements, therefore not adding an undo action");
         return;
     }
+    // With "none" no undo step tells of it
+    control->getEvents().noteEdited(page);
     UndoRedoHandler* undo = control->getUndoRedoHandler();
     if (grouping == UndoGrouping::GROUPED) {
         undo->addUndoAction(std::make_unique<InsertsUndoAction>(page, layer, added));

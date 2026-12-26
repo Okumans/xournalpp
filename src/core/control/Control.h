@@ -42,6 +42,7 @@
 #include "model/GeometryTool.h"                     // for GeometryTool
 #include "model/PageRef.h"                          // for PageRef
 #include "undo/UndoRedoHandler.h"                   // for UndoRedoHandler (ptr only)
+#include "util/Registration.h"
 #include "util/raii/AliveFlag.h"
 #include "util/raii/GObjectSPtr.h"
 
@@ -77,6 +78,10 @@ class ObjectInputStream;
 class ScrollHandler;
 class SearchBar;
 class Settings;
+namespace xoj::events {
+class AppEvents;
+class DocumentEventSource;
+}  // namespace xoj::events
 struct ThemePreset;
 class StatusLine;
 class TextEditor;
@@ -498,6 +503,7 @@ public:
 public:
     /// The commands which are added while the program runs, for example by plugins
     CommandRegistry& getCommands() const { return *commands; }
+    xoj::events::AppEvents& getEvents() const { return *events; }
     /// The texts which are added while the program runs and which a toolbar can show
     PlaceholderRegistry& getPlaceholders() const { return *placeholders; }
     inline ActionDatabase* getActionDatabase() const { return actionDB.get(); }
@@ -643,6 +649,12 @@ private:
     std::unique_ptr<xoj::stylebar::StyleBarController> styleBarController;
 
     UndoRedoHandler* undoRedo = nullptr;
+    /// Made first, so that everything can note its changes from the start
+    std::unique_ptr<xoj::events::AppEvents> events;
+    std::unique_ptr<xoj::events::DocumentEventSource> documentEvents;
+    /// Of the undo history, in the order in which they run
+    xoj::util::Registration boundArrows;
+    xoj::util::Registration editNotes;
     ZoomControl* zoom = nullptr;
 
     Settings* settings = nullptr;

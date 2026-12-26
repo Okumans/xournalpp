@@ -36,6 +36,8 @@
 #include "control/canvastool/CanvasToolRegistry.h"  // for CanvasToolRegistry
 #include "control/commands/CommandRegistry.h"       // for CommandRegistry
 #include "control/commands/PlaceholderRegistry.h"   // for PlaceholderRegistry
+#include "control/events/AppEvents.h"               // for AppEvents
+#include "control/events/DocumentEventSource.h"     // for DocumentEventSource
 #include "control/exportformat/ExportFormat.h"      // for ExportFormat
 #include "control/jobs/AutosaveJob.h"               // for Auto...
 #include "control/jobs/BaseExportJob.h"             // for Base...
@@ -187,9 +189,13 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath):
     xoj::fonts::fontMap();
 
     this->styleBarController = std::make_unique<xoj::stylebar::StyleBarController>(this);
+    this->events = std::make_unique<xoj::events::AppEvents>(
+            xoj::events::AppEvents::Host{[this] { return this->isBlocked(); },
+                                         [this](std::function<void()> fn) { this->runWhenUnblocked(std::move(fn)); },
+                                         [this] { return this->win && this->win->getXournal()->hasActiveInput(); }});
     this->undoRedo = new UndoRedoHandler(this);
     this->undoRedo->addUndoRedoListener(this);
-    this->undoRedo->setPostActionHook([this](const std::vector<PageRef>& pages) {
+    this->boundArrows = this->undoRedo->addPostActionListener([this](const std::vector<PageRef>& pages) {
         if (!this->doc) {
             return;
         }
@@ -216,6 +222,12 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath):
             }
         }
     });
+    // Every change with an undo step is noted here, without a line in the step itself
+    this->editNotes = this->undoRedo->addPostActionListener([this](const std::vector<PageRef>& pages) {
+        for (const PageRef& page: pages) {
+            this->events->noteEdited(page);
+        }
+    });
 
     this->gladeSearchPath = gladeSearchPath;
 
@@ -240,6 +252,8 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath):
     this->scheduler = new XournalScheduler();
 
     this->doc = new Document(this);
+    this->documentEvents = std::make_unique<xoj::events::DocumentEventSource>(*this->events, *this->doc);
+    this->documentEvents->registerListener(this);
 
     // for crashhandling
     setEmergencyDocument(this->doc);
@@ -269,6 +283,7 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath):
 
 Control::~Control() {
     aliveFlag.invalidate();
+    this->events->close();
     if (fontDialogCancellable) {
         g_cancellable_cancel(fontDialogCancellable.get());
         fontDialogCancellable.reset();
@@ -1841,6 +1856,7 @@ void Control::selectDefaultTool() {
 }
 
 void Control::toolChanged() {
+    this->events->note(xoj::events::Event::TOOL);
     ToolType type = toolHandler->getToolType();
 
     this->actionDB->setActionState(Action::SELECT_TOOL, type);
@@ -3143,6 +3159,7 @@ void Control::resetSavedStatus(UndoRedoHandler::StateId savedState) {
     this->doc->unlock_shared();
 
     this->undoRedo->documentSaved(savedState);
+    this->events->note(xoj::events::Event::SAVED);
     removeRestoredWork(filepath);
 
     bool autosavedSince = false;
@@ -3182,6 +3199,7 @@ void Control::quit(bool allowCancel) {
                 audioController->stopRecording();
             }
 #endif
+            this->events->close();
             this->scheduler->lock();
             this->scheduler->removeAllJobs();
             this->scheduler->unlock();

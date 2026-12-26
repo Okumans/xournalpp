@@ -165,12 +165,21 @@ int luaopen_xoj(lua_State* L) {
     lua_setfield(L, -2, "commands");
 
     lua_newtable(L);
+    addFunctions(L, xoj::plugin::api::eventsFunctions);
+    lua_setfield(L, -2, "events");
+
+    lua_newtable(L);
     addFunctions(L, xoj::plugin::api::pluginFunctions);
     lua_setfield(L, -2, "plugin");
 
     luaL_newmetatable(L, xoj::plugin::api::COMMAND_METATABLE);
     lua_newtable(L);
     addFunctions(L, xoj::plugin::api::commandMethods);
+    lua_setfield(L, -2, "__index");
+    lua_pop(L, 1);
+    luaL_newmetatable(L, xoj::plugin::api::SUBSCRIPTION_METATABLE);
+    lua_newtable(L);
+    addFunctions(L, xoj::plugin::api::subscriptionMethods);
     lua_setfield(L, -2, "__index");
     lua_pop(L, 1);
     return 1;

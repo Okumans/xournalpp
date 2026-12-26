@@ -267,6 +267,13 @@ Changes of the Okumans/xournalpp fork:
   same name instead of running beside it
 * While a text box or a shape label is edited, its page thumbnails and layer
   previews show it as it was, instead of leaving a gap
+* Search boxes follow every edit, also of typed text and hidden layers, and the
+  page numbers of the PDF bookmarks in the sidebar follow inserted, deleted and
+  moved pages
+* Plugins can react to changes with `xoj.events.on`: a document was replaced,
+  pages were added, moved or edited, or the selection, current page, tool or
+  saved state changed. A function which keeps failing, or keeps answering its
+  own changes, is switched off
 
 ## 1.3.8
 
