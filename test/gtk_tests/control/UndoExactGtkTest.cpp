@@ -346,7 +346,7 @@ protected:
             eraser.erase(x, 150);
         }
         if (cancel) {
-            eraser.revert(control.get());
+            eraser.revert();
             return;
         }
         std::unique_ptr<UndoAction> action = eraser.finalize();
