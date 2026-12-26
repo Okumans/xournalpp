@@ -235,6 +235,7 @@ Changes of the Okumans/xournalpp fork:
   rendered pages has a limit in bytes instead of a number of pages
 * Attributes and page styles which this version does not know, as a later version
   or a plugin writes them, stay in the file when it is edited and saved here
+* The eraser is much faster on pages with very many strokes
 * Closing an Open or Save dialog while it still reads the names of the folders,
   as on a slow network drive, no longer crashes
 * A selection with a copy of a LaTeX formula no longer crashes while the page with
