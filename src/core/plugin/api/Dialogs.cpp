@@ -45,14 +45,15 @@ static int applib_fileDialogSave(lua_State* L) {
 
     lua_settop(L, 2);  // discard extra arguments
     const char* luaCallback = luaL_checkstring(L, 1);
-    fs::path suggestedPath{luaL_optstring(L, 2, _("Untitled"))};
+    const char* suggestion = luaL_optstring(L, 2, _("Untitled"));
+    Plugin* plugin = Plugin::getPluginFromLua(L);
+    Control* ctrl = controlWithWindow(L);
 
+    // After the checks: a Lua error would skip the destructors
+    fs::path suggestedPath{suggestion};
     if (!suggestedPath.has_parent_path()) {
         suggestedPath = "." / suggestedPath;
     }
-
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* ctrl = controlWithWindow(L);
 
     auto callback = plugin->bind([plugin, luaCallback = std::string(luaCallback)](std::optional<fs::path> p) {
         plugin->call(luaCallback, p ? p->string() : std::string(), PluginCall::ANSWER);
@@ -143,19 +144,24 @@ static int applib_openDialog(lua_State* L) {
     lua_settop(L, 4);
     luaL_checktype(L, 2, LUA_TTABLE);
 
+    // Checked before anything is allocated: a Lua error would skip the destructors
     lua_pushnil(L);  // initial key for table traversal with `next`
+    while (lua_next(L, 2) != 0) {
+        luaL_checkstring(L, -1);
+        lua_pop(L, 1);
+    }
+    const char* callback = luaL_optstring(L, 3, "");
 
+    lua_pushnil(L);
     std::vector<XojMsgBox::Button> buttons;
 
     while (lua_next(L, 2) != 0) {
         int index = static_cast<int>(lua_tointeger(L, -2));
-        const char* buttonText = luaL_checkstring(L, -1);
+        buttons.emplace_back(lua_tostring(L, -1), index);
         lua_pop(L, 1);
-
-        buttons.emplace_back(buttonText, index);
     }
 
-    std::string cb = luaL_optstring(L, 3, "");
+    std::string cb = callback;
     bool error = lua_toboolean(L, 4);
 
     Plugin* plugin = Plugin::getPluginFromLua(L);

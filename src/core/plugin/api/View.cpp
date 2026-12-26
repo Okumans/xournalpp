@@ -34,8 +34,7 @@
  * Example: app.refreshPage()
  */
 static int applib_refreshPage(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    Control* ctrl = plugin->getControl();
+    Control* ctrl = controlWithWindow(L);
     PageRef const& page = ctrl->getCurrentPage();
     if (page) {
         page->firePageChanged();
