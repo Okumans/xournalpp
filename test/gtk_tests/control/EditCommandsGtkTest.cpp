@@ -51,6 +51,7 @@
 #include "util/serializing/ObjectOutputStream.h"
 #include "view/overlays/OverlayView.h"
 
+#include "ToastTexts.h"
 #include "ToolFixture.h"
 #include "config.h"
 
@@ -687,6 +688,40 @@ TEST_F(EditCommandsGtk, reselectionAfterUndoAndRedo) {
         const std::string redone = play(wantedBefore(said.find(", ") + 2), UndoRedoController::redo);
         EXPECT_EQ(undone + ", " + redone, said);
     }
+}
+
+// The popover of the link tool stays open when the link is deleted. It used to look at the link when it was clicked
+TEST_F(EditCommandsGtk, thePopoverOfALinkOutlivesTheLink) {
+    prepare();
+    const PageId second = control->getDocument()->getPage(1)->getId();
+    edit([&] { page->findElement(find('L')->getElementId()).element->setLink(std::make_shared<PageTarget>(second)); });
+    LinkHandler handler(xournal);
+    const auto overlay = handler.createView(view, control->getSettings());
+    handler.select(page, 85, 310, false, view);
+
+    select("L");
+    control->deleteSelection();
+    control->clearSelectionEndText();
+    control->getUndoRedoHandler()->clearContents();  // no undo step keeps the link
+    pump();
+
+    GtkWidget* label = nullptr;
+    const std::function<void(GtkWidget*)> look = [&](GtkWidget* w) {
+        if (GTK_IS_LABEL(w) && gtk_label_get_use_markup(GTK_LABEL(w)) &&
+            std::string(gtk_label_get_label(GTK_LABEL(w))).find("Double click to edit") != std::string::npos) {
+            label = w;
+        }
+        for (GtkWidget* c = gtk_widget_get_first_child(w); c; c = gtk_widget_get_next_sibling(c)) {
+            look(c);
+        }
+    };
+    look(xournal->getWidget());
+    ASSERT_NE(label, nullptr);
+    ASSERT_EQ(control->getCurrentPageNo(), 0U);
+    gboolean handled = false;
+    g_signal_emit_by_name(label, "activate-link", "", &handled);
+    EXPECT_TRUE(handled);
+    EXPECT_EQ(xoj::test::toastTexts(window->getToastOverlay()), (std::vector<std::string>{"Page 2", "Back"}));
 }
 
 // See Ids.h. What a script holds is found again exactly where this says

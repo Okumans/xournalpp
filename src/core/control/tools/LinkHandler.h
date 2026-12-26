@@ -80,8 +80,8 @@ private:
     Control* control;
     xoj::util::AliveFlag aliveFlag;  ///< For the link dialog: its page view may go away while it is open
 
-    auto isHighlighted(const Link* link) const -> bool;
-    auto isSelected(const Link* link) const -> bool;
+    auto isHighlighted(const Link& link) const -> bool;
+    auto isSelected(const Link& link) const -> bool;
 
     // There is always at most one selected link and one highlighted link.
     // Both can be present at the same time, when one link being selected another one is highlighted.

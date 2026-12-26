@@ -16,7 +16,9 @@
 
 #include <gtk/gtk.h>  // for GtkIMContext, GtkTextIter, GtkWidget
 
+#include "model/Ids.h"              // for ElementId
 #include "model/Link.h"             // for Link
+#include "model/LinkTarget.h"       // for LinkTargetPtr
 #include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
 
 class XournalView;
@@ -33,12 +35,12 @@ public:
     bool hasLink() const;
     std::optional<xoj::util::Rectangle<double>> getRect();
 
-    void linkTo(Link* link);
-    inline Link* getLink() const { return this->link; }
+    void linkTo(const Link* link);
+    /// Whether it is about this link, and up to date
+    bool isAbout(const Link& link) const;
 
 private:
     void positionPopover();
-    void updateRect();
     void updateLabel();
 
 private:
@@ -47,7 +49,9 @@ private:
 
     xoj::util::GObjectSPtr<GtkPopover> popover;
     GtkLabel* label = nullptr;
-    Link* link = nullptr;
+    // Of the link as it was at linkTo(): it may be changed, deleted or freed while the popover knows it
+    ElementId link = ElementId::NONE;
+    LinkTargetPtr target;
     std::optional<xoj::util::Rectangle<double>> rect = std::nullopt;
 
     static constexpr int POPOVER_PADDING = 2;

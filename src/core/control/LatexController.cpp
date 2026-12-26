@@ -543,24 +543,23 @@ void LatexController::insertTexImage() {
 
     this->control->clearSelectionEndText();
     // A changed formula takes the depth of the old one, a new one goes on top
-    const Element::Index place = this->selectedElem ? layer->indexOf(this->selectedElem) :
-                                                      static_cast<Element::Index>(Element::InvalidIndex);
+    const auto edited = page->findElement(this->editedElement);
+    const auto* const old = edited.layer == layer ? dynamic_cast<const RectangularElement*>(edited.element) : nullptr;
     TexImage* const image = this->temporaryRender.get();
     Element::Index depth = EditRecorder::ON_TOP;
-    if (place != Element::InvalidIndex) {
-        depth = place;
-        image->setTransformation(this->selectedElem->getTransformation());
-        if (const ShapeId origId = this->selectedElem->getBindingId(); origId != 0) {
+    if (old) {
+        depth = layer->indexOf(old);
+        image->setTransformation(old->getTransformation());
+        if (const ShapeId origId = old->getBindingId(); origId != 0) {
             image->setId(origId);
         }
-        image->setLink(this->selectedElem->getLink());
-        image->setExtras(this->selectedElem->getExtras());
+        image->setLink(old->getLink());
+        image->setExtras(old->getExtras());
 
         EditRecorder edit(*doc);
-        edit.replace(page, *layer, this->selectedElem, std::move(this->temporaryRender),
-                     EditRecorder::Identity::SAME);
+        edit.replace(page, *layer, old, std::move(this->temporaryRender), EditRecorder::Identity::SAME);
         control->getUndoRedoHandler()->addUndoAction(edit.finish(_("Edit LaTeX")));
-        page->fireElementChanged(selectedElem);
+        page->fireElementChanged(old);
     } else {
         image->setTransformation(xoj::util::Matrix::TRANSLATION(posx, posy));
         xoj::undo::insertAsStep(*control, page, *layer, std::move(this->temporaryRender));
@@ -584,7 +583,7 @@ void LatexController::insertLatex(PageRef page, Control* ctrl, double x, double 
     self->renderColor.alpha = 0xff;
 
     // Is there already a teximage at the click location? If yes, find the most recent one.
-    self->selectedElem = nullptr;
+    const RectangularElement* selected = nullptr;
     auto lock = std::shared_lock(*self->control->getDocument());
     auto& el = page->getSelectedLayer()->getElements();
     for (auto e = el.rbegin(); e != el.rend(); ++e) {
@@ -592,24 +591,26 @@ void LatexController::insertLatex(PageRef page, Control* ctrl, double x, double 
             static_assert(std::is_base_of_v<RectangularElement, TexImage> &&
                           std::is_base_of_v<RectangularElement, Text>);
             if ((*e)->hasBoundingBoxContaining(x, y)) {
-                self->selectedElem = static_cast<RectangularElement*>((*e).get());
+                selected = static_cast<RectangularElement*>((*e).get());
                 break;
             }
         }
     }
 
-    if (self->selectedElem) {
-        xoj::util::Rectangle<double> rect = self->selectedElem->getSnappedBounds();
+    if (selected) {
+        self->editedElement = selected->getElementId();
+        xoj::util::Rectangle<double> rect = selected->getSnappedBounds();
         self->posx = rect.x;
         self->posy = rect.y;
 
-        if (auto* img = dynamic_cast<const TexImage*>(self->selectedElem)) {
+        if (auto* img = dynamic_cast<const TexImage*>(selected)) {
+            self->editsFormula = true;
             self->initialTex = img->getText();
             self->renderColor = img->getColor();
             self->renderColor.alpha = 0xff;
             self->temporaryRender = img->cloneTexImage();
             self->isValidTex = true;
-        } else if (auto* txt = dynamic_cast<const Text*>(self->selectedElem)) {
+        } else if (auto* txt = dynamic_cast<const Text*>(selected)) {
             self->initialTex = "\\text{" + txt->getText() + "}";
         } else {
             xoj_assert(false);

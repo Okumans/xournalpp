@@ -23,7 +23,7 @@ struct LatexControllerTestPeer {
     static void replace(Control* control, const PageRef& page, const Element* original) {
         LatexController latex(control);
         latex.page = page;
-        latex.selectedElem = dynamic_cast<const RectangularElement*>(original);
+        latex.editedElement = original->getElementId();
         latex.temporaryRender = std::make_unique<TexImage>();
         latex.isValidTex = true;
         latex.insertTexImage();
@@ -49,7 +49,6 @@ struct LatexControllerTestPeer {
         latex.page = page;
         latex.posx = x;
         latex.posy = y;
-        latex.selectedElem = nullptr;
         latex.temporaryRender = std::make_unique<TexImage>();
         GError* error = nullptr;
         latex.temporaryRender->loadData(std::string(pdf), &error);
