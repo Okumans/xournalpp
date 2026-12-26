@@ -940,8 +940,9 @@ function app.registerPlaceholder(id, description) end
 --- which can be triggered via the "<Control>a" keyboard accelerator
 --- 
 --- Example 2: app.registerUi({callback ="blueDashedPen", toolbarId="CUSTOM_PEN_1", iconName="bluePenIcon"})
---- registers a toolbar icon named "bluePenIcon" executing a function named "blueDashedPen", which can be added
---- to a toolbar via toolbar customization or by editing the toolbar.ini file using the name "Plugin::CUSTOM_PEN_1"
+--- registers a toolbar icon named "bluePenIcon" executing a function named "blueDashedPen". Its button is at the end of
+--- the toolbar. A layout in the toolbar.ini file can give it another place, using the name "Plugin::CUSTOM_PEN_1".
+--- The icon can also be an image in the folder of the plugin, with its ending: iconName="bluePenIcon.svg".
 --- Note that in toolbar.ini the string "Plugin::" must always be prepended to the toolbarId specified in the plugin
 --- 
 --- Example 3: app.registerUi({menu="Document", callback="newDoc", parentPath="File/New"})
@@ -1084,6 +1085,73 @@ xoj = {}
 ---A plugin says which one it needs with "api=" under [plugin] in its plugin.ini.
 ---@type integer
 xoj.apiVersion = 2
+
+---A command which the plugin has added
+---@class Command
+---@field id string
+local Command = {}
+
+xoj.commands = {}
+
+--- Takes the command off the menu, the toolbar and the keys. Its other functions cannot be called after this.
+--- 
+--- Example: focus:remove()
+function Command:remove() end
+
+--- Sets the state of a switch, without running the command.
+--- 
+--- @param checked boolean
+--- 
+--- Example: focus:setChecked(true)
+function Command:setChecked(checked) end
+
+--- Greys the command out, or makes it available again.
+--- 
+--- @param enabled boolean
+--- 
+--- Example: focus:setEnabled(false)
+function Command:setEnabled(enabled) end
+
+--- Changes the text of the command in the menu, in the command palette and in the tooltip of its button, unless it has a
+--- description.
+--- 
+--- @param label string
+--- 
+--- Example: focus:setLabel("Leave focus mode")
+function Command:setLabel(label) end
+
+--- Adds a command: it appears in the menu of the plugin and in the command palette. This can be called at any time.
+--- 
+--- @param opts {id:string, label:string, run:function, description:string, icon:string, accelerator:string,
+--- canvasKey:string, menuPath:string, toolbar:boolean, checked:boolean, enabled:boolean}
+---   `id`, `label` and `run` are needed, the others are optional
+---  - id: letters, digits, "-", "_" and "."; other commands of the plugin have other ids
+---  - run: the function which is called. If the command is a switch, it gets whether the switch is on now
+---  - description: the tooltip of the toolbar button (default: the label)
+---  - icon: the name of an icon, or an image in the folder of the plugin, such as "icons/focus.svg". The colors of an
+---    image whose name ends with "-symbolic.svg" follow the theme.
+---  - accelerator: keys which work in the whole window, such as "<Control><Shift>F9"
+---  - canvasKey: a key which works while the canvas has the keyboard and no text is written, such as "j"
+---  - menuPath: submenus in the menu of the plugin, such as "Tools/Custom"
+---  - toolbar: whether there is a button at the end of the toolbar (default: false). A layout in toolbar.ini can give it
+---    another place, with the name "Plugin::" and the id of the result.
+---  - checked: if it is given, the command is a switch, and this is its state
+---  - enabled: whether the command can be used (default: true)
+--- @return Command the command. The field `id` is the name of the plugin, a dot and the given id
+--- 
+--- Example:
+--- local focus = xoj.commands.add{ id = "toggle", label = "Focus mode", checked = false, toolbar = true,
+---                                 icon = "focus-symbolic.svg", accelerator = "<Control><Shift>F9",
+---                                 run = function(on) print(on and "focus" or "no focus") end }
+function xoj.commands.add(opts) end
+
+--- Runs a command of any plugin, or a built-in action which needs no value.
+--- 
+--- @param id string the field `id` of a command, or an Action
+--- @return boolean whether it was run: false if there is none, if it needs a value, or if it is disabled
+--- 
+--- Example: xoj.commands.run("zoom-in")
+function xoj.commands.run(id) end
 
 ---@alias Action
 ---| "new-file"
