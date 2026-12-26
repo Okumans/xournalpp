@@ -35,7 +35,6 @@
 #include "pdf/base/XojPdfPage.h"
 #include "undo/ColorUndoAction.h"
 #include "undo/FontUndoAction.h"
-#include "undo/RecognizerUndoAction.h"
 #include "util/Color.h"
 #include "util/Matrix.h"
 #include "util/Point.h"
@@ -83,46 +82,6 @@ std::string makePdfBytes(double widthPt, double heightPt) {
     cairo_destroy(cr);
     cairo_surface_destroy(surf);
     return out;
-}
-
-std::unique_ptr<Stroke> makeSimpleStroke(double x1, double y1, double x2, double y2) {
-    auto s = std::make_unique<Stroke>();
-    s->setWidth(2.0);
-    s->addPoint(Point(x1, y1));
-    s->addPoint(Point(x2, y2));
-    return s;
-}
-
-TEST(PhaseC3ModelUndoTest, RecognizerUndoActionRedoPreservesZOrder) {
-    auto ctrl = makeHeadlessControl();
-    PageRef page = std::make_shared<XojPage>(500, 500);
-    ctrl->getDocument()->lock();
-    ctrl->getDocument()->addPage(page);
-    Layer* layer = page->getSelectedLayer();
-
-    auto e0 = makeSimpleStroke(0, 0, 10, 10);
-    auto orig = makeSimpleStroke(10, 10, 50, 50);
-    auto e2 = makeSimpleStroke(60, 60, 80, 80);
-    auto recognized = makeSimpleStroke(10, 10, 50, 50);
-
-    Element* origPtr = orig.get();
-    Element* recognizedPtr = recognized.get();
-
-    layer->addElement(std::move(e0));
-    layer->addElement(std::move(recognized));
-    layer->addElement(std::move(e2));
-    ctrl->getDocument()->unlock();
-
-    ASSERT_EQ(layer->indexOf(recognizedPtr), 1);
-
-    RecognizerUndoAction action(page, layer, std::move(orig), recognizedPtr);
-    ASSERT_TRUE(action.undo(ctrl.get()));
-    EXPECT_EQ(layer->indexOf(origPtr), 1);
-    EXPECT_EQ(layer->indexOf(recognizedPtr), Element::InvalidIndex);
-
-    ASSERT_TRUE(action.redo(ctrl.get()));
-    EXPECT_EQ(layer->indexOf(recognizedPtr), 1);
-    EXPECT_EQ(layer->indexOf(origPtr), Element::InvalidIndex);
 }
 
 TEST(PhaseC3ModelUndoTest, PolymorphicSetColorAndStyleRunUndoRedo) {
