@@ -16,12 +16,13 @@
 
 #include <utility>  // for move, pair
 
-#include "control/Control.h"                            // for Control
-#include "control/commands/CommandRegistry.h"           // for CommandRegistry, CommandSpec
-#include "control/commands/PlaceholderRegistry.h"       // for PlaceholderRegistry
-#include "util/StringUtils.h"                           // for StringUtils
-#include "util/i18n.h"                                  // for _
-#include "util/raii/CStringWrapper.h"                   // for OwnedCString
+#include "control/Control.h"                       // for Control
+#include "control/commands/CommandRegistry.h"      // for CommandRegistry, CommandSpec
+#include "control/commands/PlaceholderRegistry.h"  // for PlaceholderRegistry
+#include "control/events/AppEvents.h"              // for AppEvents
+#include "util/StringUtils.h"                      // for StringUtils
+#include "util/i18n.h"                             // for _
+#include "util/raii/CStringWrapper.h"              // for OwnedCString
 
 #include "config.h"  // for PROJECT_VERSION
 
@@ -30,6 +31,8 @@ extern "C" {
 #include <lua.h>      // for lua_getglobal, lua_getfield, lua_setf...
 #include <lualib.h>   // for luaL_openlibs
 }
+
+#include "api/Tables.h"  // for pushChange
 
 #include "luapi_application.h"  // for luaopen_app
 
@@ -46,6 +49,8 @@ constexpr size_t MAX_REPORTED_ERRORS = 20;
 
 /// How long onUnload() may run
 constexpr auto UNLOAD_LIMIT = std::chrono::milliseconds(200);
+constexpr auto EVENT_LIMIT = std::chrono::milliseconds(200);
+constexpr int MAX_EVENT_FAILURES = 3;
 
 /// What a layout in toolbar.ini puts before the name of a button of a plugin: a built-in one may have the same name
 constexpr const char* TOOLBAR_PREFIX = "Plugin::";
@@ -105,6 +110,7 @@ void Plugin::withdraw() {
     // Answers of dialogs which come later are dropped
     aliveFlag.invalidate();
     // They hold functions of the script
+    eventHandlers.clear();
     commands.clear();
     placeholders.clear();
     postponed.clear();
@@ -484,6 +490,7 @@ void Plugin::loadScript() {
         g_warning("Could not run plugin Lua file: \"%s\"", char_cast(luafile.u8string().c_str()));
         this->valid = false;
         // What it added before it failed cannot be used
+        eventHandlers.clear();
         commands.clear();
         placeholders.clear();
         return;
@@ -560,8 +567,60 @@ bool Plugin::invoke(const PluginCallback& fnc, const PluginArgument& argument) {
     return runProtected(nargs);
 }
 
-bool Plugin::runProtected(int nargs) {
+int Plugin::addEventHandler(xoj::events::Event event, std::shared_ptr<const LuaFunction> run) {
+    if (closing) {
+        return 0;
+    }
+    const int handler = ++lastEventHandler;
+    auto subscription = control->getEvents().subscribe(
+            event,
+            {[this, handler, event](const xoj::events::ChangeSet& set) { deliverEvent(handler, event, set); },
+             [this, handler]() {
+                 reportError(FS(_F("The plugin \"{1}\" kept changing things in answer to its own changes. It was "
+                                   "stopped until it is loaded again.") %
+                                name));
+                 eventHandlers.erase(handler);
+             }});
+    eventHandlers.emplace(handler, EventHandler{std::move(run), std::move(subscription)});
+    return handler;
+}
+
+void Plugin::deliverEvent(int handler, xoj::events::Event event, const xoj::events::ChangeSet& set) {
+    auto it = eventHandlers.find(handler);
+    if (!lua || !valid || closing || it == eventHandlers.end()) {
+        return;
+    }
+    // It may remove itself
+    const auto function = it->second.run;
+    const bool alreadyFailed = it->second.failures > 0;
     lua_State* L = lua.get();
+    function->push(L);
+    if (!xoj::plugin::api::pushChange(L, control, event, set)) {
+        lua_pop(L, 1);
+        return;
+    }
+    const auto limit = clock.getLimit();
+    clock.setLimit(std::min<ScriptClock::Clock::duration>(limit, EVENT_LIMIT));
+    const bool ok = runProtected(1, !alreadyFailed);
+    clock.setLimit(limit);
+
+    it = eventHandlers.find(handler);
+    if (it == eventHandlers.end()) {
+        return;
+    }
+    if (ok) {
+        it->second.failures = 0;
+    } else if (++it->second.failures >= MAX_EVENT_FAILURES) {
+        g_warning("Plugin \"%s\": an event handler failed %d times in a row and is switched off", name.c_str(),
+                  MAX_EVENT_FAILURES);
+        eventHandlers.erase(it);
+    }
+}
+
+bool Plugin::runProtected(int nargs, bool report) {
+    lua_State* L = lua.get();
+    // What the script changes is its own
+    const xoj::events::AppEvents::Origin origin(control->getEvents(), id);
     clock.enter();
     const bool ok = lua_pcall(L, nargs, 0, 0) == LUA_OK;
     const bool stopped = clock.isExpired();
@@ -587,7 +646,11 @@ bool Plugin::runProtected(int nargs) {
     if (loading || inInitUi) {
         loadProblem = message;
     }
-    reportError(message);
+    if (report) {
+        reportError(message);
+    } else {
+        g_warning("Plugin \"%s\": %s", name.c_str(), message.c_str());
+    }
     return false;
 }
 

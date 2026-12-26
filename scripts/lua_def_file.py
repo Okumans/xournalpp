@@ -7,7 +7,8 @@ import os.path
 
 # Where Lua finds the functions of a luaL_Reg table, for those which are not in "app"
 LUA_TABLES = {"commandsFunctions": "xoj.commands.", "commandMethods": "Command:",
-              "pluginFunctions": "xoj.plugin."}
+              "pluginFunctions": "xoj.plugin.", "eventsFunctions": "xoj.events.",
+              "subscriptionMethods": "Subscription:"}
 
 # def gather_functions(file_name:str):
 def gather_functions(file_name):
@@ -259,6 +260,10 @@ if __name__ == "__main__":
         print("---@field id string", file=f_out)
         print("local Command = {}\n", file=f_out)
         print("xoj.commands = {}\n", file=f_out)
+        print("---A subscription to an event, see xoj.events.on", file=f_out)
+        print("---@class Subscription", file=f_out)
+        print("local Subscription = {}\n", file=f_out)
+        print("xoj.events = {}\n", file=f_out)
         print("---The plugin itself. It may also have a global function onUnload(), which is called before the plugin is", file=f_out)
         print("---switched off or loaded again (not when the program ends). It gets little time, and an error in it does", file=f_out)
         print("---not stop the unloading.", file=f_out)

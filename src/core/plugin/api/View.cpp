@@ -15,6 +15,7 @@
 
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
+#include "control/events/AppEvents.h"  // for AppEvents
 #include "control/zoom/ZoomControl.h"
 #include "gui/Layout.h"
 #include "gui/MainWindow.h"
@@ -38,6 +39,8 @@ static int applib_refreshPage(lua_State* L) {
     PageRef const& page = ctrl->getCurrentPage();
     if (page) {
         page->firePageChanged();
+        // Also for what the script changed without an undo step
+        ctrl->getEvents().noteEdited(page);
     } else {
         return luaL_error(L, "Called applib_refreshPage, but there is no current page.");
     }
