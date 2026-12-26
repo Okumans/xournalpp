@@ -126,11 +126,12 @@ struct HandleDragResult {
 /// Lifetime: a drag never outlives its gesture. It is created on press and ends in exactly one of finish() (the
 /// release) or cancel() (Escape, a cancelled sequence, or anything that takes the element away mid-gesture: the
 /// selection being cleared or deleted, undo or redo, a tool change, the page going away). EditSelection owns it and
-/// calls cancel() before it lets go of it, so an element is never left half-dragged, and no HandleDrag is kept after
-/// the selection that created it. Between press and the end, move() is called for every pointer motion.
+/// calls cancel() before it lets go of it, and no HandleDrag is kept after the selection that created it. If the
+/// element is taken off its layer, the drag is destroyed without either. Between press and the end, move() is called
+/// for every pointer motion.
 ///
-/// The drag edits the element in place while it runs, so that it is painted live; the undo action of finish() only
-/// swaps the before and after states.
+/// The element is on its layer, where others read it (a render job, an autosave). So the drag works on a copy, which
+/// the selection paints instead, and only finish() changes the element, with the document locked.
 class HandleDrag {
 public:
     HandleDrag() = default;
@@ -138,14 +139,17 @@ public:
     HandleDrag& operator=(const HandleDrag&) = delete;
     virtual ~HandleDrag() = default;
 
+    /// The element as the drag shows it: the same object during the whole drag
+    virtual const Element& shown() const = 0;
+
     /// Moves the handle to (x, y) in page coordinates. Returns the page range to repaint (old and new extent).
     virtual Range move(double x, double y, DragModifiers mods) = 0;
-    /// Ends the gesture at the release. `mods` are the modifiers held at the release, applied to the last pointer
-    /// position first (releasing Shift before the button gives the free position, holding Ctrl at the release
-    /// suppresses binding), so the result does not depend on whether a motion event came after the key change.
-    /// Returns the undo action (if anything changed) and the range to repaint.
+    /// Ends the gesture at the release. The document must not be locked. `mods` are the modifiers held at the release,
+    /// applied to the last pointer position first (releasing Shift before the button gives the free position, holding
+    /// Ctrl at the release suppresses binding), so the result does not depend on whether a motion event came after the
+    /// key change. Returns the undo action (if anything changed) and the range to repaint.
     virtual HandleDragResult finish(DragModifiers mods) = 0;
-    /// Puts the element back as it was at press. Returns the page range to repaint.
+    /// Gives up. Returns the page range to repaint.
     virtual Range cancel() = 0;
     /// Extra feedback over the page while dragging, in page coordinates scaled by `zoom`. Default: nothing.
     virtual void paintFeedback(cairo_t* cr, double zoom) const;
@@ -202,7 +206,8 @@ public:
     virtual std::unique_ptr<HandleDrag> beginHandleDrag(Element& e, const ElementHandle& h,
                                                         const HandleDragContext& ctx) const;
 
-    /// Removes handle `h` of `e` (e.g. a bend point of a linear shape). Default: does nothing ({nullptr, {}}).
+    /// Removes handle `h` of `e` (e.g. a bend point of a linear shape). The document must not be locked. Default: does
+    /// nothing ({nullptr, {}}).
     virtual HandleDragResult removeHandle(Element& e, const ElementHandle& h, const HandleDragContext& ctx) const;
 };
 

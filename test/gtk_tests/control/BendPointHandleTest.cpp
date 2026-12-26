@@ -206,7 +206,8 @@ TEST_F(BendPointHandle, MidpointClickAndCancelRestore) {
     // Cancel mid-drag removes tentative bend point
     sel->mouseDown(CURSOR_SELECTION_HANDLE, mid.x * zoom, mid.y * zoom);
     sel->mouseMove(200.0 * zoom, 120.0 * zoom, false, false);
-    EXPECT_EQ(arrow->getPoints().size(), 3U);
+    EXPECT_EQ(static_cast<const Shape*>(sel->getShownElement())->getPoints().size(), 3U);
+    EXPECT_EQ(arrow->getPoints().size(), 2U) << "the arrow on the layer changes at the release";
     EXPECT_TRUE(sel->cancelDrag());
     EXPECT_EQ(arrow->getPoints().size(), 2U);
     EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());

@@ -15,11 +15,14 @@
 #include <unordered_set>  // for unordered_set
 #include <vector>         // for vector
 
-#include "model/ShapeBinding.h"  // for BindingTargets, LayerBindingTargets
-#include "model/ShapeTypes.h"    // for ShapeId
-#include "util/Point.h"          // for Point
-#include "util/Range.h"          // for Range
+#include "model/ElementHolder.h"   // for ElementHolder
+#include "model/ElementWatcher.h"  // for ElementWatcher
+#include "model/ShapeBinding.h"    // for BindingTargets, LayerBindingTargets
+#include "model/ShapeTypes.h"      // for ShapeId
+#include "util/Point.h"            // for Point
+#include "util/Range.h"            // for Range
 
+class Document;
 class Element;
 class Layer;
 class Shape;
@@ -43,11 +46,17 @@ private:
 
 /// Bound linear shapes outside an active selection that must follow it live during a gesture.
 /// Callers must hold the document lock around update() and restore().
-class BindingFollower {
+/// It changes the arrows on their layer. Who saves the document meanwhile gets them as they were at the press, like the
+/// selected elements, which only a release changes.
+class BindingFollower final: private ElementHolder, private ElementWatcher {
 public:
     /// Collects linear shapes on `layer`, not in `selected`, that have at least one end bound to a selected closed
     /// shape, and snapshots their press-time points so restore() can put them back if the selection leaves the page.
-    BindingFollower(Layer& layer, std::span<const Element* const> selected);
+    /// @param document the one of the layer; nullptr in tests of the follower alone
+    BindingFollower(Layer& layer, std::span<const Element* const> selected, Document* document = nullptr);
+    ~BindingFollower();
+    BindingFollower(const BindingFollower&) = delete;
+    BindingFollower& operator=(const BindingFollower&) = delete;
 
     /// Reroutes followers against the selected targets as they are shown.
     /// Returns the union of old and new bounding boxes of changed followers.
@@ -65,7 +74,13 @@ private:
         std::vector<xoj::util::Point<double>> originalPoints;
     };
 
+    InsertionOrder copyHeldElements(const Layer*) const override { return {}; }
+    std::vector<Replacement> copyReplacements(const Layer* layer) const override;
+    void elementsLeave(std::span<const Element* const> elements) override;
+    void layerGoes() override;
+
     Layer* layer = nullptr;
+    Document* document = nullptr;
     std::vector<const Element*> selectedElements;
     std::vector<FollowerEntry> followers;
 };

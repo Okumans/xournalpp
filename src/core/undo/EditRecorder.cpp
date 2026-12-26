@@ -1,6 +1,6 @@
 #include "EditRecorder.h"
 
-#include <algorithm>  // for clamp, count_if, find, min, remove
+#include <algorithm>  // for clamp, find
 #include <memory>     // for make_unique
 #include <mutex>      // for lock_guard
 #include <unordered_map>
@@ -60,45 +60,30 @@ EditRecorder::EditRecorder(EditRecorder&&) noexcept = default;
 EditRecorder& EditRecorder::operator=(EditRecorder&&) noexcept = default;
 
 void EditRecorder::takeOff(Layer& layer, std::vector<Slot>& slots) {
-    auto& elements = layer.getElements();
-    size_t first = elements.size();
-    for (Slot& s: slots) {
-        auto pos = static_cast<size_t>(s.pos);
-        if (pos >= elements.size() || elements[pos].get() != s.element) {
-            // Not where it was: something else changed the layer since
-            const auto found = layer.indexOf(s.element);
-            if (found == Element::InvalidIndex) {
-                g_warning("Could not remove element from layer, it's not on the layer!");
-                continue;
-            }
-            pos = static_cast<size_t>(found);
-        }
-        s.held = std::move(elements[pos]);
-        first = std::min(first, pos);
+    InsertionOrderRef places;
+    places.reserve(slots.size());
+    for (const Slot& s: slots) {
+        places.emplace_back(s.element, s.pos);
     }
-    elements.erase(std::remove(elements.begin() + static_cast<std::ptrdiff_t>(first), elements.end(), nullptr),
-                   elements.end());
+    // In the same order, without those which are not on the layer any more
+    auto slot = slots.begin();
+    for (auto& [e, pos]: layer.removeElementsAt(places)) {
+        while (slot->element != e.get()) {
+            ++slot;
+        }
+        slot->held = std::move(e);
+    }
 }
 
 void EditRecorder::putOn(Layer& layer, std::vector<Slot>& slots) {
-    auto& elements = layer.getElements();
-    size_t left = static_cast<size_t>(std::count_if(slots.begin(), slots.end(), [](auto& s) { return !!s.held; }));
-    size_t src = elements.size();
-    elements.resize(src + left);
-    // From the top down, so that only what lies above the lowest new element moves, and each only once
-    auto slot = slots.rbegin();
-    for (size_t dst = elements.size(); left > 0; --dst) {
-        while (!slot->held) {
-            ++slot;
-        }
-        if (static_cast<size_t>(slot->pos) >= dst - 1 || src == 0) {
-            elements[dst - 1] = std::move(slot->held);
-            ++slot;
-            --left;
-        } else {
-            elements[dst - 1] = std::move(elements[--src]);
+    InsertionOrder order;
+    order.reserve(slots.size());
+    for (Slot& s: slots) {
+        if (s.held) {
+            order.emplace_back(std::move(s.held), s.pos);
         }
     }
+    layer.insertElements(std::move(order));
 }
 
 void EditRecorder::play(const Change& change, std::vector<Slot>& from, std::vector<Slot>& to) {
@@ -156,7 +141,7 @@ void EditRecorder::replace(const PageRef& page, Layer& layer, std::vector<Replac
     Change change{page, &layer, {}, {}};
     // Bottom to top, so that both lists come out ordered
     std::ptrdiff_t shift = 0;  // how much the replacements below have moved what follows
-    auto& elements = layer.getElements();
+    const auto& elements = layer.getElements();
     for (size_t i = 0; i < elements.size() && !wanted.empty(); ++i) {
         const auto it = wanted.find(elements[i].get());
         if (it == wanted.end()) {
@@ -178,7 +163,7 @@ void EditRecorder::replace(const PageRef& page, Layer& layer, std::vector<Replac
 }
 
 void EditRecorder::reorder(const PageRef& page, Layer& layer, const std::vector<const Element*>& order) {
-    auto& elements = layer.getElements();
+    const auto& elements = layer.getElements();
     xoj_assert(order.size() == elements.size());
     std::unordered_map<const Element*, size_t> from;
     from.reserve(elements.size());

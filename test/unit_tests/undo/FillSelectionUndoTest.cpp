@@ -41,7 +41,8 @@ TEST(FillSelectionUndo, RestoresTheFillEveryStrokeHad) {
         Stroke* ptr = stroke.get();
 
         EditSelectionContents contents({0, 0, 200, 200}, {0, 0, 200, 200}, page, page->getSelectedLayer(), nullptr);
-        contents.addElement(std::move(stroke), 0);
+        contents.setElements({{ptr, 0}});
+        page->getSelectedLayer()->addElement(std::move(stroke));
 
         auto undo = contents.setFill(before == -1 ? 100 : -1, -1, -1);
         ASSERT_TRUE(undo) << before;

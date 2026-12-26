@@ -19,9 +19,9 @@
 class Layer;
 
 /**
- * Something with a part of the document that is not on its layer: a selection or a gesture which took elements off and
- * will give them back, or an editor whose text is not written back yet. The document asks it when it is written
- * meanwhile (Document::getElementsToSave).
+ * Something with a part of the document that is not on its layer: a gesture which took elements off and will give them
+ * back or which changes them already, or an editor whose text is not written back yet. The document asks it when it is
+ * written meanwhile (Document::getElementsToSave).
  *
  * A crash handler asks too, in whatever state the program is. An answer must not take the document's lock, wait
  * indefinitely for a lock which may never be released, or call GTK or Pango: it copies what has been prepared before.

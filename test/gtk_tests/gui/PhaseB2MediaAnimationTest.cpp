@@ -802,16 +802,23 @@ TEST_F(PhaseB2MediaAnimationTest, EditSelectionAnimatesAndResumesGpuOverlayOnDes
     drainMainContext();
     EXPECT_GE(mc()->getUnobstructedOverlayCount(), 1U);
 
-    // Re-select an element on page 0, move the selection onto page 1 so sourceView != view, and trigger pageDeleted(0)
-    // directly while EditSelection still holds sourceView == page 0 (and again via Control::deletePage())
+    // Re-select an element on page 0, drag the selection onto page 1 so sourceView != view, and trigger pageDeleted(0)
+    // directly while the drag goes on
     ASSERT_FALSE(page0->getSelectedLayer()->getElements().empty());
     const Element* movedTarget = page0->getSelectedLayer()->getElements().front().get();
     auto selCrossPage =
             SelectionFactory::createFromElementOnActiveLayer(control.get(), page0, xv()->getViewFor(0), movedTarget);
     xv()->setSelection(selCrossPage.release());
     drainMainContext();
-    xv()->getSelection()->moveSelection(0.0, 900.0, true);
-    drainMainContext();
+    {
+        auto* const sel = xv()->getSelection();
+        const auto box = sel->getRect();
+        const double zoom = window->getXournal()->getZoom();
+        const double x = (box.x + box.width / 2) * zoom, y = (box.y + box.height / 2) * zoom;
+        const double down = xv()->getViewFor(1)->getPixelPosition().y - xv()->getViewFor(0)->getPixelPosition().y;
+        sel->mouseDown(CURSOR_SELECTION_MOVE, x, y);
+        sel->mouseMove(x, y + down, false, false);
+    }
     ASSERT_NE(xv()->getSelection(), nullptr);
     ASSERT_EQ(xv()->getSelection()->getSourceView(), xv()->getViewFor(0));
     ASSERT_EQ(xv()->getSelection()->getView(), xv()->getViewFor(1));

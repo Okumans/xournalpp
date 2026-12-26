@@ -755,19 +755,17 @@ TEST_F(SelectionReleaseGtk, saveEscapeAndCloseDuringAGesture) {
             const auto rect = selection->getRect();
 
             perform(selection, g, false);
-            const std::string during = savedXml();
-            EXPECT_NE(during, before);
+            EXPECT_EQ(savedXml(), before) << "a gesture changes the document at its release";
             EXPECT_TRUE(selection->cancelDrag());
             EXPECT_EQ(savedXml(), before) << "cancelled";
             EXPECT_EQ(selection->getRect(), rect);
 
             perform(selection, g);
-            EXPECT_EQ(savedXml(), during) << "what is saved during the gesture is what its release gives";
+            EXPECT_NE(savedXml(), before);
             control->clearSelectionEndText();
             control->getUndoRedoHandler()->undo();
             EXPECT_EQ(savedXml(), before) << "undone";
             perform(select(elements), g, false);
-            EXPECT_NE(savedXml(), before);
             control->clearSelectionEndText();  // as closing the document does
             EXPECT_EQ(savedXml(), before) << "closed";
         }

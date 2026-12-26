@@ -127,6 +127,8 @@ protected:
     }
 
     EditSelection* selection() const { return window->getXournal()->getSelection(); }
+    /// The selected line as it is shown: the drag of an end changes the line itself only at the release
+    const Shape* shown() const { return static_cast<const Shape*>(selection()->getShownElement()); }
 
     /// Changes a shown document with it locked
     template <class Change>
@@ -376,7 +378,7 @@ TEST_F(EndpointHandle, ShiftSnapsToFifteenDegreesAtPressAndAtRelease) {
     // With Shift held during the motion: the end is on a multiple of 15 degrees about the start
     pressAndDrag({300, 100}, {270, 190}, /*shift=*/true);
     {
-        const auto& e = line->getPoints()[1];
+        const auto& e = shown()->getPoints()[1];
         const double angle = std::atan2(e.y - 100, e.x - 100);
         const double step = angle / (std::numbers::pi / 12);
         EXPECT_NEAR(step, std::round(step), 1e-9);
@@ -389,7 +391,7 @@ TEST_F(EndpointHandle, ShiftSnapsToFifteenDegreesAtPressAndAtRelease) {
     // Shift pressed only at the release (no motion after): the release snaps
     pressAndDrag({300, 100}, {270, 190});
     {
-        const auto& e = line->getPoints()[1];
+        const auto& e = shown()->getPoints()[1];
         expectPoint(e, {270, 190}, "free while Shift is up");
     }
     selection()->mouseUp({.shift = true});
@@ -428,7 +430,7 @@ TEST_F(EndpointHandle, PressMissingTheDotFallsBackToTheHoveredOne) {
     selection()->mouseDown(CURSOR_SELECTION_HANDLE, 330, 240);
     EXPECT_TRUE(selection()->hasHandleDrag());
     selection()->mouseMove(310, 210, false, false);
-    expectPoint(line->getPoints()[1], {310, 210}, "dragged");
+    expectPoint(shown()->getPoints()[1], {310, 210}, "dragged");
     selection()->mouseUp();
 
     // Nothing hovered and nothing under the press: no drag, no crash
@@ -447,7 +449,8 @@ TEST_F(EndpointHandle, EscapeCancelsTheDrag) {
     Shape* line = addLine(ShapeKind::Line, {100, 100}, {300, 200});
     select(line);
     pressAndDrag({300, 200}, {380, 280});
-    expectPoint(line->getPoints()[1], {380, 280}, "live");
+    expectPoint(shown()->getPoints()[1], {380, 280}, "live");
+    expectPoint(line->getPoints()[1], {300, 200}, "the line on the layer changes at the release");
     ASSERT_TRUE(window->getXournal()->onKeyPressEvent(KeyEvent{GDK_KEY_Escape, GdkModifierType(0), nullptr}));
     expectPoint(line->getPoints()[1], {300, 200}, "put back");
     EXPECT_FALSE(selection()->hasHandleDrag());
@@ -472,7 +475,7 @@ TEST_F(EndpointHandle, EveryExitMidDragPutsTheEndBack) {
         const P start = line->getPoints()[0];
         const P end = line->getPoints()[1];
         pressAndDrag(end, {380, 280});
-        expectPoint(line->getPoints()[1], {380, 280}, "live");
+        expectPoint(shown()->getPoints()[1], {380, 280}, "live");
         const bool undoable = control->getUndoRedoHandler()->canUndo();
 
         switch (how) {
@@ -549,19 +552,19 @@ TEST_F(EndpointHandle, ModifierKeysApplyAtOnceMidDrag) {
     Shape* line = addLine(ShapeKind::Line, {100, 100}, {300, 100});
     select(line);
     pressAndDrag({300, 100}, {270, 190});
-    expectPoint(line->getPoints()[1], {270, 190}, "free");
+    expectPoint(shown()->getPoints()[1], {270, 190}, "free");
 
     // Shift pressed with the pointer still: the end snaps without a motion
     ASSERT_TRUE(window->getXournal()->onKeyPressEvent(KeyEvent{GDK_KEY_Shift_L, GdkModifierType(0), nullptr}));
     {
-        const auto& e = line->getPoints()[1];
+        const auto& e = shown()->getPoints()[1];
         const double step = std::atan2(e.y - 100, e.x - 100) / (std::numbers::pi / 12);
         EXPECT_NEAR(step, std::round(step), 1e-9) << "snapped to 15 degrees";
         EXPECT_NEAR(std::hypot(e.x - 100, e.y - 100), std::hypot(170, 90), 1e-6);
     }
     // And let go again: free
     ASSERT_TRUE(window->getXournal()->onKeyReleaseEvent(KeyEvent{GDK_KEY_Shift_L, GDK_SHIFT_MASK, nullptr}));
-    expectPoint(line->getPoints()[1], {270, 190}, "free again");
+    expectPoint(shown()->getPoints()[1], {270, 190}, "free again");
 
     selection()->mouseUp();
 }
@@ -595,7 +598,7 @@ TEST_F(EndpointHandle, AnInputSequenceCancelMidDragPutsTheEndBack) {
     at(350, 260);
     event.type = MOTION_EVENT;
     mouse.move(event);
-    expectPoint(line->getPoints()[1], {350, 260}, "live");
+    expectPoint(shown()->getPoints()[1], {350, 260}, "live");
 
     mouse.cancelActiveInput();  // what a lost grab, a touch taking over or a window leave does
     EXPECT_FALSE(selection()->hasHandleDrag());
@@ -622,7 +625,7 @@ TEST_F(EndpointHandle, DeletingThePageMidDragPutsTheEndBack) {
     Shape* line = addLine(ShapeKind::Line, {100, 100}, {300, 200});
     select(line);
     pressAndDrag({300, 200}, {380, 280});
-    expectPoint(line->getPoints()[1], {380, 280}, "live");
+    expectPoint(shown()->getPoints()[1], {380, 280}, "live");
 
     control->deletePage();  // the page (and the line with it) stays alive in the undo of the deletion
     EXPECT_EQ(selection(), nullptr);
@@ -640,7 +643,6 @@ TEST_F(EndpointHandle, TheDeleteActionRemovesTheSelection) {
         SCOPED_TRACE(line);
         const Shape* shape = line ? addLine(ShapeKind::Line, {100, 100}, {300, 200}) : addRectangle();
         select(shape);
-        ASSERT_EQ(page->getSelectedLayer()->getElementsView().size(), 0U) << "the selected element is off the layer";
         // Nothing in the corners around the selection is a button
         const auto box = selection()->getRect();
         EXPECT_EQ(typeAt(box.x + box.width + 16, box.y - 16), CURSOR_SELECTION_NONE);
@@ -792,9 +794,9 @@ TEST_F(EndpointHandle, DragOntoShapeBindsAndUndo) {
 
     // Drag free end into the box's left border band (x = 364, outline at x = 360)
     pressAndDrag({250, 300}, {364, 300});
-    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
+    EXPECT_EQ(shown()->getBinding(ShapeEnd::End).target, box->getId());
     const P expected = xoj::shape::boundPoint(*box, {100, 300});
-    expectPoint(arrow->getPoints()[1], expected, "live bound landing point");
+    expectPoint(shown()->getPoints()[1], expected, "live bound landing point");
     selection()->mouseUp();
 
     EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
@@ -911,7 +913,7 @@ TEST_F(EndpointHandle, DragOntoShapeCancelRestoresUnbound) {
     select(arrow);
 
     pressAndDrag({250, 300}, {364, 300});
-    EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
+    EXPECT_EQ(shown()->getBinding(ShapeEnd::End).target, box->getId());
     ASSERT_TRUE(window->getXournal()->onKeyPressEvent(KeyEvent{GDK_KEY_Escape, GdkModifierType(0), nullptr}));
     EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
     expectPoint(arrow->getPoints()[1], {250, 300}, "cancel restores unbound point");
