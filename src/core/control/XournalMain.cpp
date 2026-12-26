@@ -22,6 +22,7 @@
 #include <libintl.h>      // for bindtextdomain, textdomain
 
 #include "control/RecentManager.h"           // for RecentManager
+#include "control/WorkRecovery.h"            // for WorkRecovery
 #include "control/files/DocumentOpener.h"    // for DocumentOpener
 #include "control/jobs/ExportParameters.h"   // for ExportBackgroundType
 #include "control/jobs/XournalScheduler.h"   // for XournalScheduler

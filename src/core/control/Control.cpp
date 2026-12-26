@@ -27,6 +27,7 @@
 #include "control/SetsquareController.h"            // for Sets...
 #include "control/Tool.h"                           // for Tool
 #include "control/ToolHandler.h"                    // for Tool...
+#include "control/WorkRecovery.h"                   // for WorkRecovery
 #include "control/actions/ActionDatabase.h"         // for Acti...
 #include "control/canvastool/CanvasTool.h"          // for CanvasTool
 #include "control/canvastool/CanvasToolRegistry.h"  // for CanvasToolRegistry
@@ -162,9 +163,7 @@
 
 using std::string;
 
-Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath):
-        gtkApp(gtkApp),
-        workRecovery(std::make_unique<WorkRecovery>(this, Util::getStateSubfolder("autosaves"))) {
+Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp(gtkApp) {
     // Before any widget is made, so that every font list offers the shipped fonts from the start
     xoj::fonts::fontMap();
 
@@ -316,6 +315,10 @@ void Control::createFileClasses() {
             DocumentOpener::Host{[this](bool busy) { getCursor()->setCursorBusy(busy); },
                                  [this](const fs::path& file) { guiLoadBenchmark->start(file); },
                                  [this](const fs::path& file) { workRecovery->offerFor(file); }});
+
+    this->workRecovery = std::make_unique<WorkRecovery>(
+            *this->documentCloser, *this->documentOpener, *this->autosave, *this->dialogs,
+            [this] { return this->win != nullptr; }, Util::getStateSubfolder("autosaves"));
 }
 
 Control::~Control() {
@@ -342,6 +345,7 @@ Control::~Control() {
     this->scheduler->stop();
     this->autosave->deleteLastAutosaveFile();
     // Before the services they use
+    this->workRecovery.reset();
     this->documentOpener.reset();
     this->missingPdfQuestion.reset();
     this->documentReplacer.reset();
@@ -525,14 +529,14 @@ void Control::windowShown() {
     }
 }
 
-void Control::restoreWork(RestoredWork work, std::function<void(RestoredWork*)> callback) {
+void WorkRecovery::restoreWork(RestoredWork work, std::function<void(RestoredWork*)> callback) {
     // Shared: a std::function has to be copyable
     auto shared = std::make_shared<RestoredWork>(std::move(work));
-    this->documentCloser->close([this, shared, callback = std::move(callback)](bool closed) {
+    this->closer->close([this, shared, callback = std::move(callback)](bool closed) {
         if (!closed) {
             return;
         }
-        documentOpener->openXoppFile(
+        opener->openXoppFile(
                 shared->files.front(), -1,
                 [this, shared, callback](bool loaded) {
                     if (loaded) {

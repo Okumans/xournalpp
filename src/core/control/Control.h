@@ -28,7 +28,6 @@
 #include "control/OutputSource.h"                   // for OutputSource
 #include "control/ShapeToolKind.h"                  // for ShapeToolKind
 #include "control/ToolEnums.h"                      // for ToolSize, ToolType
-#include "control/WorkRecovery.h"                   // for WorkRecovery, RestoredWork
 #include "control/jobs/ProgressListener.h"          // for ProgressListener
 #include "control/settings/SettingsListeners.h"     // for SettingsGroup
 #include "control/settings/ViewModes.h"             // for ViewModeId
@@ -92,6 +91,7 @@ class XournalScheduler;
 class ZoomControl;
 class ToolMenuHandler;
 class WindowTitle;
+class WorkRecovery;
 class XojFont;
 class XojPdfRectangle;
 class ActionDatabase;
@@ -130,13 +130,6 @@ public:
     void setStatusTextEditing(bool editing);
 
     [[nodiscard]] xoj::util::AliveToken getAliveToken() const noexcept { return aliveFlag.token(); }
-    /**
-     * Opens what a crashed or killed program left behind, as an unsaved document. Asks before the open document is
-     * closed; if the user keeps that one, `callback` is not called.
-     * @param callback Gets nullptr, or the work if it could not be loaded: the open document stays then
-     */
-    void restoreWork(RestoredWork work, std::function<void(RestoredWork* failed)> callback);
-    WorkRecovery& getWorkRecovery() const { return *workRecovery; }
     void cancelPrintSession();
     [[nodiscard]] bool hasActivePrintSession() const;
 
@@ -436,6 +429,7 @@ public:
     DocumentSaver& getDocumentSaver() const { return *documentSaver; }
     DocumentCloser& getDocumentCloser() const { return *documentCloser; }
     DocumentOpener& getDocumentOpener() const { return *documentOpener; }
+    WorkRecovery& getWorkRecovery() const { return *workRecovery; }
     GuiLoadBenchmark& getGuiLoadBenchmark() const { return *guiLoadBenchmark; }
     WindowTitle& getWindowTitle() const { return *windowTitle; }
     /// The commands which are added while the program runs, for example by plugins
@@ -564,7 +558,6 @@ private:
     ClipboardHandler* clipboardHandler = nullptr;
     xoj::util::Registration settingsSubscription;
 
-    std::unique_ptr<WorkRecovery> workRecovery;
 
     XournalScheduler* scheduler;
 
@@ -609,6 +602,7 @@ private:
     std::unique_ptr<DocumentReplacer> documentReplacer;
     std::unique_ptr<MissingPdfQuestion> missingPdfQuestion;
     std::unique_ptr<DocumentOpener> documentOpener;
+    std::unique_ptr<WorkRecovery> workRecovery;
 
     std::unique_ptr<CommandRegistry> commands;
     std::unique_ptr<PlaceholderRegistry> placeholders;

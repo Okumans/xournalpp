@@ -28,6 +28,7 @@
 
 #include "../DocumentEdit.h"
 #include "control/Control.h"
+#include "control/WorkRecovery.h"
 #include "control/files/Autosave.h"
 #include "control/files/DocumentCloser.h"
 #include "control/files/DocumentOpener.h"
@@ -643,8 +644,8 @@ TEST_F(ExternalChangeGtkTest, restoredWorkDoesNotFalsePromptAndDetectsPostRestor
     writeNotebook(autosaveFile, 2);
 
     const auto restored = std::make_shared<bool>(false);
-    control->restoreWork({{autosaveFile}, docFile, std::nullopt},
-                         [restored](RestoredWork* failed) { *restored = !failed; });
+    control->getWorkRecovery().restoreWork({{autosaveFile}, docFile, std::nullopt},
+                                           [restored](RestoredWork* failed) { *restored = !failed; });
     ASSERT_TRUE(waitFor([&] { return *restored; }));
 
     // Unchanged after restore -> saves cleanly without asking
@@ -654,8 +655,8 @@ TEST_F(ExternalChangeGtkTest, restoredWorkDoesNotFalsePromptAndDetectsPostRestor
     // Now restore again, then modify docFile externally AFTER restore -> must ask
     writeNotebook(autosaveFile, 2);
     const auto restored2 = std::make_shared<bool>(false);
-    control->restoreWork({{autosaveFile}, docFile, std::nullopt},
-                         [restored2](RestoredWork* failed) { *restored2 = !failed; });
+    control->getWorkRecovery().restoreWork({{autosaveFile}, docFile, std::nullopt},
+                                           [restored2](RestoredWork* failed) { *restored2 = !failed; });
     ASSERT_TRUE(waitFor([&] { return *restored2; }));
 
     writeNotebook(docFile, 4);

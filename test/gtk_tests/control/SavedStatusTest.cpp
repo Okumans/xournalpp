@@ -20,6 +20,7 @@
 #include <zlib.h>
 
 #include "control/Control.h"
+#include "control/WorkRecovery.h"
 #include "control/files/Autosave.h"
 #include "control/files/DocumentCloser.h"
 #include "control/files/DocumentOpener.h"
@@ -308,7 +309,8 @@ protected:
         gzclose(f);
 
         const auto restored = std::make_shared<bool>(false);
-        control->restoreWork({{emergency}, {}, std::nullopt}, [restored](RestoredWork*) { *restored = true; });
+        control->getWorkRecovery().restoreWork({{emergency}, {}, std::nullopt},
+                                               [restored](RestoredWork*) { *restored = true; });
         ASSERT_TRUE(waitFor([restored] { return *restored; }));
         runMainLoop();
     }

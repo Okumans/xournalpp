@@ -27,6 +27,7 @@
 #endif
 
 #include "control/Control.h"
+#include "control/WorkRecovery.h"
 #include "control/files/Autosave.h"
 #include "control/files/DocumentCloser.h"
 #include "control/files/DocumentOpener.h"
@@ -310,7 +311,8 @@ TEST_F(SaveTargetsGtkTest, restoringTheEmergencySaveKeepsTheFolderForTheNextSave
     const fs::path file = Util::getConfigFile("emergencysave.xopp");
     writeNotebook(file, 2);
     const auto loaded = std::make_shared<bool>(false);  // for a late callback
-    control->restoreWork({{file}, {}, std::nullopt}, [loaded](RestoredWork* failed) { *loaded = !failed; });
+    control->getWorkRecovery().restoreWork({{file}, {}, std::nullopt},
+                                           [loaded](RestoredWork* failed) { *loaded = !failed; });
     ASSERT_TRUE(waitFor([loaded] { return *loaded; }));
     EXPECT_EQ(control->getSettings()->getLastSavePath(), dir);
     std::error_code ec;

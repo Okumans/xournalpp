@@ -18,6 +18,7 @@
 #include "control/CrashHandler.h"
 #include "control/RecentManager.h"
 #include "control/ToolHandler.h"
+#include "control/WorkRecovery.h"
 #include "control/files/Autosave.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/AutosaveJob.h"
@@ -161,7 +162,8 @@ TEST_F(HeldElementsSaveGtk, anEmergencySaveWhichIsRestoredIsNotARecentDocument) 
     // The next program starts with an empty document
     control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     const auto loaded = std::make_shared<bool>(false);  // for a late callback
-    control->restoreWork({{file}, {}, std::nullopt}, [loaded](RestoredWork* failed) { *loaded = !failed; });
+    control->getWorkRecovery().restoreWork({{file}, {}, std::nullopt},
+                                           [loaded](RestoredWork* failed) { *loaded = !failed; });
     pump();
     ASSERT_TRUE(*loaded);
 
