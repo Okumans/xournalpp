@@ -615,4 +615,47 @@ TEST_F(EditCommandsGtk, undoAndRedoOfEveryCommand) {
     }
 }
 
+// The Undo menu would name something which cannot be seen
+TEST_F(EditCommandsGtk, whatChangesNothingAddsNoStep) {
+    using Order = EditSelection::OrderChange;
+    const std::vector<std::pair<const char*, std::function<void()>>> ways = {
+            {"to the front, which are there", [this] { select("Fe"), control->reorderSelection(Order::BringToFront); }},
+            {"forward, on top already", [this] { select("Fe"), control->reorderSelection(Order::BringForward); }},
+            {"backward, at the bottom already",
+             [this] { select("cd"), control->reorderSelection(Order::SendBackward); }},
+            {"to the back, which are there", [this] { select("cd"), control->reorderSelection(Order::SendToBack); }},
+            {"to the layer they are on", [this] { select("dR"), control->moveSelectionToLayer(1); }},
+    };
+    for (const auto& [name, run]: ways) {
+        SCOPED_TRACE(name);
+        prepare();
+        const std::string before = state();
+        run();
+        const std::string chosen = selected();
+        pump();
+        EXPECT_EQ(state(), before);
+        EXPECT_FALSE(control->getUndoRedoHandler()->canUndo()) << control->getUndoRedoHandler()->undoDescription();
+        EXPECT_EQ(selected(), chosen);
+        EXPECT_EQ(chosen.size(), 2U) << "the selection stays";
+        EXPECT_EQ(layerInUse(), "2");
+    }
+
+    SCOPED_TRACE("the only layer, which is empty");
+    prepare();
+    for (int i = 0; i < 3; ++i) {
+        layers()->deleteCurrentLayer();
+    }
+    control->getUndoRedoHandler()->clearContents();
+    const std::string before = state();
+    layers()->deleteCurrentLayer();
+    EXPECT_EQ(state(), before);
+    EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
+    // Its name would be gone
+    layers()->renameLayer(1, "Notes");
+    layers()->deleteCurrentLayer();
+    EXPECT_EQ(control->getUndoRedoHandler()->undoDescription(), "Undo: Delete layer");
+    UndoRedoController::undo(control.get());
+    EXPECT_EQ(layers()->getCurrentLayerName(), "Notes");
+}
+
 }  // namespace
