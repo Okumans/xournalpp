@@ -21,7 +21,7 @@
 #include "control/ToolHandler.h"             // for ToolHandler
 #include "control/actions/ActionDatabase.h"  // for ScrollHandler
 #include "control/canvastool/CanvasTool.h"
-#include "control/commands/CommandRegistry.h"             // for CommandRegistry
+#include "control/commands/CommandRegistry.h"           // for CommandRegistry
 #include "control/jobs/XournalScheduler.h"              // for XournalScheduler
 #include "control/settings/MetadataManager.h"           // for MetadataManager
 #include "control/settings/Settings.h"                  // for Settings

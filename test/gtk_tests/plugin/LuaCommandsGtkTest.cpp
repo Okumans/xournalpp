@@ -372,8 +372,7 @@ TEST_F(LuaCommandsTest, thePluginManagerHidesButtonsAndReportsSharedKeys) {
         while (!todo.empty()) {
             GtkWidget* w = todo.back();
             todo.pop_back();
-            if (ADW_IS_EXPANDER_ROW(w) &&
-                std::string(adw_preferences_row_get_title(ADW_PREFERENCES_ROW(w))) == name) {
+            if (ADW_IS_EXPANDER_ROW(w) && std::string(adw_preferences_row_get_title(ADW_PREFERENCES_ROW(w))) == name) {
                 rows.push_back(w);
             }
             for (GtkWidget* c = gtk_widget_get_first_child(w); c; c = gtk_widget_get_next_sibling(c)) {

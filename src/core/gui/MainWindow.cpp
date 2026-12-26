@@ -41,11 +41,11 @@
 #include "gui/toolbarMenubar/model/ColorPalette.h"      // for Palette
 #include "gui/toolbarMenubar/model/ToolbarData.h"       // for ToolbarData
 #include "gui/toolbarMenubar/model/ToolbarModel.h"      // for ToolbarModel
-#include "plugin/PluginController.h"                    // for PluginController
 #include "gui/widgets/SpinPageAdapter.h"                // for SpinPageAdapter
 #include "gui/widgets/XournalWidget.h"                  // for gtk_xournal_get_layout
 #include "model/Image.h"                                // for Image
 #include "model/ImageCodec.h"                           // for probeEncodedImage
+#include "plugin/PluginController.h"                    // for PluginController
 #include "util/GtkUtil.h"                               // for getWidgetDPI
 #include "util/PathUtil.h"                              // for getConfigFile
 #include "util/StringUtils.h"                           // for char_cast

@@ -45,8 +45,7 @@ std::vector<std::string> usersOfCanvasKey(const Command& command, const std::vec
     }
     for (const Command* other: all) {
         const auto otherKey = xoj::commands::parseShortcut(other->spec.canvasKey);
-        if (other != &command && otherKey && otherKey->keyval == key->keyval &&
-            otherKey->modifiers == key->modifiers) {
+        if (other != &command && otherKey && otherKey->keyval == key->keyval && otherKey->modifiers == key->modifiers) {
             users.push_back(other->spec.label);
         }
     }

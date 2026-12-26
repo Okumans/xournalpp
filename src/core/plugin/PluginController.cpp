@@ -167,9 +167,9 @@ void PluginController::showPluginManager() const {
             return c->spec.group.id == group && !c->spec.toolbarName.empty();
         });
         info.toolbarButtonsHidden = std::ranges::find(hidden, group) != hidden.end();
-        info.sharedKeys = xoj::menu::describeSharedKeys(
-                commands, group, gtk_window_get_application(control->getGtkWindow()),
-                control->getWindow()->getMenuModel());
+        info.sharedKeys =
+                xoj::menu::describeSharedKeys(commands, group, gtk_window_get_application(control->getGtkWindow()),
+                                              control->getWindow()->getMenuModel());
         return info;
     };
     xoj::popup::PopupWindowWrapper<PluginDialog> dlg(control->getGladeSearchPath(), control->getSettings(),

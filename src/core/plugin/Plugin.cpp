@@ -461,8 +461,7 @@ bool Plugin::runProtected(int nargs) {
 void Plugin::reportError(const std::string& message) {
     g_warning("Error in Plugin: \"%s\", error: \"%s\"", name.c_str(), message.c_str());
     if (reportedErrors.size() < MAX_REPORTED_ERRORS && reportedErrors.insert(message).second) {
-        control->runWhenWindowIsShown(
-                [name = name, message]() { XojMsgBox::showPluginMessage(name, message, true); });
+        control->runWhenWindowIsShown([name = name, message]() { XojMsgBox::showPluginMessage(name, message, true); });
     }
 }
 

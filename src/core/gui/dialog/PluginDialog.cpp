@@ -71,7 +71,9 @@ void PluginDialog::saveSettings() {
     std::string buttonsHidden;
 
     // Save plugin settings
-    for (auto&& bcg: this->plugins) { bcg->saveSettings(pluginEnabled, pluginDisabled, buttonsHidden); }
+    for (auto&& bcg: this->plugins) {
+        bcg->saveSettings(pluginEnabled, pluginDisabled, buttonsHidden);
+    }
 
     settings->setPluginEnabled(pluginEnabled);
     settings->setPluginDisabled(pluginDisabled);
