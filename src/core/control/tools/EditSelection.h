@@ -26,7 +26,6 @@
 #include "gui/widgets/TileSnap.h"                    // for DeviceGrid
 #include "model/Element.h"                           // for Element, Element::Index
 #include "model/ElementContainer.h"                  // for ElementContainer
-#include "model/ElementHolder.h"                     // for ElementHolder
 #include "model/ElementInsertionPosition.h"          // for InsertionOrder
 #include "model/PageRef.h"                           // for PageRef
 #include "model/Text.h"                              // for Text::InlineAttribute
@@ -39,10 +38,11 @@
 #include "util/Rectangle.h"                 // for Rectangle
 #include "util/raii/GSourceURef.h"          // for GSourceURef
 #include "util/serializing/Serializable.h"  // for Serializable
+#include "view/HiddenElements.h"            // for HiddenElementsPtr
 
 #include "CursorSelectionType.h"     // for CursorSelectionType, CURS...
 #include "SelectionHandles.h"        // for Layout
-#include "SelectionTransform.h"      // for SelectionTransform
+#include "SelectionTransform.h"      // for SelectionFrame
 #include "SnapToGridInputHandler.h"  // for SnapToGridInputHandler
 
 class BindingFollower;
@@ -52,7 +52,7 @@ class Layer;
 class XojPageView;
 class Selection;
 class EditSelectionContents;
-class DeleteUndoAction;
+struct SelectedElement;
 class LineStyle;
 class ObjectInputStream;
 class ObjectOutputStream;
@@ -63,51 +63,39 @@ namespace xoj::stylebar {
 struct StyleEdit;
 struct StyleApplyContext;
 }  // namespace xoj::stylebar
-class Document;
 class EditSelection;
 struct KeyEvent;
 
+/// Selects elements which are on a layer. They stay there: the selection only refers to them.
+/// The document must not be locked.
 namespace SelectionFactory {
-auto createFromFloatingElement(Control* ctrl, const PageRef& page, Layer* layer, XojPageView* view, ElementPtr e,
-                               Element::Index pos = std::numeric_limits<Element::Index>::max())
-        -> std::unique_ptr<EditSelection>;
-auto createFromFloatingElements(Control* ctrl, const PageRef& page, Layer* layer, XojPageView* view,
-                                InsertionOrder elts)  //
-        -> std::pair<std::unique_ptr<EditSelection>, Range>;
+/// @param pos where the element is, if known. Element::Index max: on top, on every layer the selection is moved to
 auto createFromElementOnLayer(Control* ctrl, const PageRef& page, Layer* layer, XojPageView* view, const Element* e,
                               Element::Index pos = Element::InvalidIndex)  //
+        -> std::unique_ptr<EditSelection>;
+/// Elements which are not on the layer are left out. nullptr if none is.
+auto createFromElementsOnLayer(Control* ctrl, const PageRef& page, Layer* layer, XojPageView* view,
+                               const InsertionOrderRef& elts)  //
         -> std::unique_ptr<EditSelection>;
 auto createFromElementOnActiveLayer(Control* ctrl, const PageRef& page, XojPageView* view, const Element* e,
                                     Element::Index pos = Element::InvalidIndex)  //
         -> std::unique_ptr<EditSelection>;
 auto createFromElementsOnActiveLayer(Control* ctrl, const PageRef& page, XojPageView* view, InsertionOrderRef elts)
         -> std::unique_ptr<EditSelection>;
-/**
- * @brief Creates a new instance containing base->getElements() and *e. The content of *base is cleared but *base is not
- * destroyed.
- */
-auto addElementFromActiveLayer(Control* ctrl, EditSelection* base, const Element* e, Element::Index pos)
-        -> std::unique_ptr<EditSelection>;
-/**
- * @brief Creates a new instance containing base->getElements() and the content of elts. The content of *base is cleared
- * but *base is not destroyed.
- */
+/// Creates a new instance with the elements of *base and those of `elts` which are on the same layer
 auto addElementsFromActiveLayer(Control* ctrl, EditSelection* base, const InsertionOrderRef& elts)
         -> std::unique_ptr<EditSelection>;
 };  // namespace SelectionFactory
 
-class EditSelection: public ElementContainer, public Serializable, public ElementHolder {
+class EditSelection: public ElementContainer, public Serializable {
 public:
-    EditSelection(Control* ctrl, InsertionOrder elts, const PageRef& page, Layer* layer, XojPageView* view,
-                  const Range& bounds, const Range& snappingBounds);
+    EditSelection(Control* ctrl, const std::vector<SelectedElement>& elts, const PageRef& page, Layer* layer,
+                  XojPageView* view, const Range& bounds, const Range& snappingBounds);
 
     /// Construct an empty selection
     EditSelection(Control* ctrl, const PageRef& page, Layer* layer, XojPageView* view);
 
     ~EditSelection() override;
-
-    /// The selected elements are on no layer until the selection ends: as shown, on the layer they would go to
-    InsertionOrder copyHeldElements(const Layer* layer) const override;
 
 public:
     /**
@@ -121,18 +109,6 @@ public:
      * in document coordinates
      */
     double getYOnView() const;
-
-    /**
-     * @return The original X coordinates of the provided view in document
-     * coordinates.
-     */
-    double getOriginalXOnView();
-
-    /**
-     * @return The original Y coordinates of the provided view in document
-     * coordinates.
-     */
-    double getOriginalYOnView();
 
     /**
      * Get the width in document coordinates (multiple with zoom)
@@ -165,12 +141,12 @@ public:
     double getRotation() const;
 
     /**
-     * Get the source page (where the selection was done)
+     * Get the page the elements are on
      */
     PageRef getSourcePage() const;
 
     /**
-     * Get the source layer (form where the Elements come)
+     * Get the layer the elements are on. nullptr if it is gone
      */
     Layer* getSourceLayer() const;
 
@@ -202,12 +178,6 @@ public:
      * (or nullptr if there are no Text elements)
      */
     UndoActionPtr setFont(const XojFont& font);
-
-    /**
-     * Fills the undo item if the selection is deleted
-     * the selection is cleared after
-     */
-    void fillUndoItem(DeleteUndoAction* undo);
 
     /**
      * Fills the stroke, return an undo action
@@ -256,12 +226,9 @@ public:
     UndoActionPtr setTextFontSize(double size);
 
 public:
-    /**
-     * Add an element to the this selection
-     * @param pos: specifies the index of the element from the source layer,
-     * in case we want to replace it back where it came from.
-     */
-    void addElement(ElementPtr e, Element::Index pos);
+    /// See EditSelectionContents
+    void setElements(const std::vector<SelectedElement>& elements);
+    auto getSelectedElements() const -> std::vector<SelectedElement>;
 
     /**
      * Returns all containing elements of this selection
@@ -270,10 +237,18 @@ public:
 
     void forEachElement(std::function<void(const Element*)> f) const override;
 
-    /**
-     * Returns the insert order of this selection
-     */
-    auto getInsertionOrder() const -> InsertionOrder const&;
+    /// What a view of `page` must leave out, because the selection draws it. Null if nothing
+    auto getHiddenElements(const PageRef& page) const -> xoj::view::HiddenElementsPtr;
+
+    /// Where the selection and its elements are, on the page of getSourceView()
+    auto getArea() const -> Range;
+
+    /// Takes the elements off their layer, to delete them: with the places they had there. The selection is empty then.
+    [[nodiscard]] auto takeElementsOff() -> InsertionOrder;
+
+    /// Puts the elements on another layer of their page.
+    /// @return the places they had: Layer::moveElementsTo() brings them back exactly
+    auto moveToLayer(Layer* target) -> InsertionOrderRef;
 
     enum class OrderChange {
         BringToFront,
@@ -292,7 +267,7 @@ public:
     }
 
     /**
-     * Change the insert order of this selection.
+     * Change the place of the elements on their layer.
      */
     auto rearrangeInsertionOrder(const OrderChange change) -> UndoActionPtr;
 
@@ -370,6 +345,9 @@ public:
     /// Whether a handle drag of the single element is running (between its press and release)
     bool hasHandleDrag() const;
 
+    /// The element of a selection of one element, as it is shown: during a handle drag, a copy. nullptr otherwise
+    const Element* getShownElement() const;
+
     /**
      * Takes back the running drag (move, resize, rotation or one of an element's own handles): everything is as it was
      * at the press. The selection stays.
@@ -400,14 +378,18 @@ public:
     void readSerialized(ObjectInputStream& in) override;
 
 
-    /// The affine transform that finalising the selection will apply to its elements
-    auto transform() const -> SelectionTransform;
+    /// The frame as it is shown, i.e. where the running gesture has brought it
+    auto getFrame() const -> SelectionFrame;
 
-    /// Applies the transformation to the selected elements, empties the selection and return the modified elements
-    InsertionOrder makeMoveEffective();
+    /// The frame around the elements as they are: every release gives them the geometry the gesture shows
+    auto getReleasedFrame() const -> const SelectionFrame&;
 
-    /// Collects followers for a one-shot move/scale/replace when no mouse drag follower is active.
-    void syncBindingFollowersNow();
+    /// A copy of a selected element as it is shown: where a release now would leave it
+    auto copyAsShown(const Element& e) const -> ElementPtr;
+
+    /// Gives the elements of a selection which has just been read or put somewhere the geometry of its frame. The undo
+    /// history gets nothing.
+    void settle();
 
 private:
     /// Positions of the selection look's handles for the given zoom (view pixels, selection frame before rotation)
@@ -416,15 +398,19 @@ private:
     /// The element of a selection of one element; nullptr otherwise
     Element* getSingleElement() const;
 
-    /**
-     * Applies the pending move, scale and rotation to the elements, which stay in the selection, and makes the frame
-     * the elements' own. After it the elements' coordinates are the page's, so what is drawn at a handle is exactly at
-     * the point. Records nothing: the undo actions of the gestures that made the transformation were added when they
-     * ended. Done before a handle drag and after every gesture of a selection with the Handles look.
-     */
-    void bake();
+    /// The elements are gone from the layer: this selection is empty, and ends as soon as the document is not locked
+    void elementsGone();
+    static bool endWithoutElements(EditSelection* self);
 
-    /// Takes the frame (position, size, bounds for snapping) from the elements as they are, with nothing pending
+    /// The end of every gesture, with the pointer or the keyboard: gives the elements the geometry of the frame, which
+    /// becomes one undo step
+    void release(CursorSelectionType type);
+    auto giveElementsTheFrame(CursorSelectionType type) -> UndoActionPtr;
+
+    void setFrame(const SelectionFrame& frame);
+
+    /// Takes the frame (position, size, bounds for snapping) from the elements as they are. Done after every gesture of
+    /// a selection with the Handles look, whose handles are the element's own.
     void refreshFrame();
 
     /// Starts the handle drag of the press at (x, y), in view pixels; leaves handleDrag empty if there is none
@@ -436,8 +422,8 @@ private:
     /// Removes a specific handle of the single element via its interaction, recording undo and repainting
     bool removeElementHandle(const xoj::interaction::ElementHandle& handle);
 
-    /// Maps a point of the elements (page coordinates as they are stored) to the selection frame before rotation, as
-    /// the contents are painted: through the pending move and scale. fromFrame is the inverse.
+    /// Maps a point of the elements (page coordinates as they are stored) to where the running gesture shows it.
+    /// fromFrame is the inverse. For the Handles look, whose frame is never turned.
     xoj::util::Point<double> toFrame(xoj::util::Point<double> p) const;
     xoj::util::Point<double> fromFrame(xoj::util::Point<double> p) const;
 
@@ -460,13 +446,6 @@ private:
     /// Remembers which handle the pointer is on (highlighted when painted), repaints on change. `elementHandle` is the
     /// index of the element handle for CURSOR_SELECTION_HANDLE.
     void setHoveredHandle(CursorSelectionType type, std::optional<std::size_t> elementHandle = std::nullopt);
-
-
-    /**
-     * Finishes all pending changes, move the elements, scale the elements and add
-     * them to new layer if any or to the old if no new layer
-     */
-    void finalizeSelection();
 
     /**
      * Gets the PageView under the cursor
@@ -499,9 +478,6 @@ private:
     /// mutating the selection.
     auto scaledBounds(double fx, double fy, bool changeLeft, bool changeTop) const
             -> std::pair<xoj::util::Rectangle<double>, xoj::util::Rectangle<double>>;
-
-    /// Collects all closed shapes with a label in this selection (for resize clamping).
-    auto labelledClosedShapes() const -> std::vector<const Shape*>;
 
     /// Updates followers bound to selected closed shapes against the current transform.
     void updateBindingFollower();
@@ -558,16 +534,15 @@ private:  // DATA
     /// The element handle pressed by the current CURSOR_SELECTION_HANDLE gesture
     std::optional<xoj::interaction::ElementHandle> pressedHandle;
     /// The running drag of that handle. Owned by the selection, and gone with the gesture: finished on the release,
-    /// cancelled (element put back) whenever the selection lets go of its element before that.
+    /// cancelled whenever the selection lets go of its element before that.
     std::unique_ptr<xoj::interaction::HandleDrag> handleDrag;
     /// The geometry at the press of a running move, resize or rotation, for cancelDrag()
     struct DragStart {
         XojPageView* view;
-        double x, y, width, height, rotation;
-        xoj::util::Rectangle<double> snappedBounds;
+        SelectionFrame frame;
     };
     std::optional<DragStart> dragStart;
-    /// Bound linear shapes on sourceLayer that follow this selection live during a move/scale/rotate gesture.
+    /// Bound linear shapes on the layer that follow this selection live during a move/scale/rotate gesture.
     std::unique_ptr<BindingFollower> follower;
     double relMousePosX{};
     double relMousePosY{};
@@ -583,16 +558,6 @@ private:  // DATA
      * Size of the editing handles
      */
     int btnWidth{8};
-
-    /**
-     * The source page (form where the Elements come)
-     */
-    PageRef sourcePage;
-
-    /**
-     * The source layer (form where the Elements come)
-     */
-    Layer* sourceLayer{};
 
     /**
      * The contents of the selection
@@ -615,8 +580,10 @@ private:  // HANDLER
      */
     SnapToGridInputHandler snappingHandler;
 
-    /// Told that this holds elements of it (ElementHolder)
-    Document* document;
+    /// What elementsGone() has changed beside the elements
+    Range areaOfFollowers;
+    /// Ends the selection after elementsGone()
+    xoj::util::GSourceURef endHandler;
 
     /**
      * Edge pan timer
@@ -630,7 +597,4 @@ private:  // HANDLER
      * the selection in mouseDown while edge panning.
      */
     bool edgePanInhibitNext = false;
-
-    /// The last drag let go of the selection with the pointer on no page: it goes back where it came from
-    bool droppedBesidePages = false;
 };

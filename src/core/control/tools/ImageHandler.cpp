@@ -1,7 +1,9 @@
 #include "ImageHandler.h"
 
 #include <algorithm>  // for min
+#include <limits>     // for numeric_limits
 #include <memory>     // for __shared_ptr_access, make...
+#include <mutex>      // for lock_guard
 #include <sstream>
 #include <string>   // for string
 #include <utility>  // for operator==, pair
@@ -92,7 +94,12 @@ bool ImageHandler::addImageToDocument(std::unique_ptr<Image> img, PageRef page, 
 
     Layer* layer = page->getSelectedLayer();
     Image* imgPtr = img.get();
-    auto sel = SelectionFactory::createFromFloatingElement(control, page, layer, view, std::move(img));
+    {
+        std::lock_guard lock(*control->getDocument());
+        layer->addElement(std::move(img));
+    }
+    auto sel = SelectionFactory::createFromElementOnLayer(control, page, layer, view, imgPtr,
+                                                          std::numeric_limits<Element::Index>::max());
     if (addUndoAction) {
         control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, imgPtr));
     }

@@ -17,8 +17,8 @@ class Element;
 namespace xoj::view {
 
 /**
- * Made by whoever draws something of the page itself (the open text editor), on the UI thread, and handed to who draws
- * the page. Never changes after it was made: a render job keeps a reference while it runs.
+ * Made by whoever draws something of the page itself (the open text editor, the selection), on the UI thread, and
+ * handed to who draws the page. Never changes after it was made: a render job keeps a reference while it runs.
  *
  * The elements are compared, never read: they may have been deleted since.
  */
@@ -33,12 +33,22 @@ public:
     bool hides(const Element* e) const { return elements.contains(e); }
     bool hidesTextOf(const Element* e) const { return texts.contains(e); }
 
+    /// What one of them hides, or the other
+    HiddenElements(const HiddenElements& a, const HiddenElements& b): elements(a.elements), texts(a.texts) {
+        elements.insert(b.elements.begin(), b.elements.end());
+        texts.insert(b.texts.begin(), b.texts.end());
+    }
+
 private:
-    const Set elements;
-    const Set texts;
+    Set elements;
+    Set texts;
 };
 
 /// Null when nothing is hidden, so that drawing a page then costs nothing more
 using HiddenElementsPtr = std::shared_ptr<const HiddenElements>;
+
+inline HiddenElementsPtr unite(HiddenElementsPtr a, HiddenElementsPtr b) {
+    return !a ? b : !b ? a : std::make_shared<const HiddenElements>(*a, *b);
+}
 
 }  // namespace xoj::view

@@ -3,6 +3,7 @@
 #include <algorithm>  // for stable_sort, remove
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -11,13 +12,14 @@
 
 #include "model/Element.h"  // for Element, Element::Index, Element::Inval...
 #include "model/ElementInsertionPosition.h"
+#include "model/ElementWatcher.h"  // for ElementWatcher
 #include "util/Assert.h"      // for xoj_assert
 #include "util/Stacktrace.h"  // for Stacktrace
 #include "util/safe_casts.h"
 
 Layer::Layer() = default;
 
-Layer::~Layer() = default;
+Layer::~Layer() { dismissWatchers(); }
 
 auto Layer::clone() const -> Layer* {
     auto* layer = new Layer();
@@ -79,6 +81,7 @@ auto Layer::indexOf(const Element* e) const -> Element::Index {
 auto Layer::removeElement(const Element* e) -> InsertionPosition {
     for (unsigned int i = 0; i < this->elements.size(); i++) {
         if (e == this->elements[i].get()) {
+            tellLeaving(std::span(&e, 1));
             auto res = std::move(this->elements[i]);
             this->elements.erase(this->elements.begin() + i);
             return InsertionPosition{std::move(res), i};
@@ -92,6 +95,7 @@ auto Layer::removeElement(const Element* e) -> InsertionPosition {
 
 auto Layer::removeElementAt(const Element* e, Element::Index pos) -> InsertionPosition {
     if (pos >= 0 && as_unsigned(pos) < elements.size() && this->elements[as_unsigned(pos)].get() == e) {
+        tellLeaving(std::span(&e, 1));
         auto iter = std::next(this->elements.begin(), pos);
         auto res = std::move(*iter);
         this->elements.erase(iter);
@@ -101,21 +105,41 @@ auto Layer::removeElementAt(const Element* e, Element::Index pos) -> InsertionPo
 }
 
 auto Layer::removeElementsAt(InsertionOrderRef const& elts) -> InsertionOrder {
-    InsertionOrder res;
-    res.reserve(elts.size());
-    auto endIndex = static_cast<Element::Index>(elements.size());
+    // Where they are, looked up at once for all of them if one is not where it is said to be
+    std::unordered_map<const Element*, Element::Index> places;
+    std::vector<Element::Index> found;
+    std::vector<const Element*> leaving;
+    found.reserve(elts.size());
+    leaving.reserve(elts.size());
     for (auto&& [e, p]: elts) {
         xoj_assert(e);
         auto pos = p;
-        if (pos < 0 || pos >= endIndex || elements[static_cast<size_t>(pos)].get() != e) {
-            pos = indexOf(e);
-            if (pos == Element::InvalidIndex) {
+        if (pos < 0 || as_unsigned(pos) >= elements.size() || elements[as_unsigned(pos)].get() != e) {
+            if (places.empty()) {
+                places.reserve(elements.size());
+                for (size_t i = 0; i < elements.size(); ++i) {
+                    places.emplace(elements[i].get(), static_cast<Element::Index>(i));
+                }
+            }
+            const auto it = places.find(e);
+            if (it == places.end()) {
                 g_warning("Could not remove element from layer, it's not on the layer!");
                 Stacktrace::printStacktrace();
                 continue;
             }
+            pos = it->second;
         }
-        res.emplace_back(std::move(elements[static_cast<size_t>(pos)]), pos);
+        found.push_back(pos);
+        leaving.push_back(e);
+    }
+    tellLeaving(leaving);
+
+    InsertionOrder res;
+    res.reserve(found.size());
+    for (const auto pos: found) {
+        if (auto& e = elements[as_unsigned(pos)]) {  // named twice otherwise
+            res.emplace_back(std::move(e), pos);
+        }
     }
     this->elements.erase(std::remove(this->elements.begin(), this->elements.end(), nullptr), this->elements.end());
     return res;
@@ -123,8 +147,18 @@ auto Layer::removeElementsAt(InsertionOrderRef const& elts) -> InsertionOrder {
 
 void Layer::insertElements(InsertionOrder elts) {
     std::stable_sort(elts.begin(), elts.end());
-    for (auto&& [e, pos]: elts) {
-        insertElement(std::move(e), pos);
+    size_t left = elts.size();
+    size_t src = this->elements.size();
+    this->elements.resize(src + left);
+    // From the top down, so that only what lies above the lowest new element moves, and each only once
+    for (size_t dst = this->elements.size(); left > 0; --dst) {
+        auto& [e, pos] = elts[left - 1];
+        if (src == 0 || (pos >= 0 && as_unsigned(pos) >= dst - 1)) {
+            this->elements[dst - 1] = std::move(e);
+            --left;
+        } else {
+            this->elements[dst - 1] = std::move(this->elements[--src]);
+        }
     }
 }
 
@@ -156,7 +190,34 @@ auto Layer::moveElementsTo(Layer& target, const InsertionOrderRef& places) -> In
     return origins;
 }
 
-auto Layer::clearNoFree() -> std::vector<ElementPtr> { return std::move(this->elements); }
+auto Layer::clearNoFree() -> std::vector<ElementPtr> {
+    tellLeaving(getElementsView().clone());
+    return std::exchange(this->elements, {});
+}
+
+void Layer::addWatcher(ElementWatcher* watcher) { this->watchers.push_back(watcher); }
+
+void Layer::removeWatcher(ElementWatcher* watcher) { std::erase(this->watchers, watcher); }
+
+void Layer::dismissWatchers() {
+    while (!this->watchers.empty()) {
+        auto* watcher = this->watchers.back();
+        this->watchers.pop_back();
+        watcher->layerGoes();
+    }
+}
+
+void Layer::tellLeaving(std::span<const Element* const> leaving) const {
+    if (this->watchers.empty() || leaving.empty()) {
+        return;
+    }
+    // One which is told may remove itself or another one
+    for (auto* watcher: std::vector(this->watchers)) {
+        if (std::find(this->watchers.begin(), this->watchers.end(), watcher) != this->watchers.end()) {
+            watcher->elementsLeave(leaving);
+        }
+    }
+}
 
 auto Layer::isAnnotated() const -> bool { return !this->elements.empty(); }
 
@@ -170,7 +231,7 @@ auto Layer::isVisible() const -> bool { return visible; }
  */
 void Layer::setVisible(bool visible) { this->visible = visible; }
 
-auto Layer::getElements() -> std::vector<ElementPtr>& { return this->elements; }
+auto Layer::getElements() -> const std::vector<ElementPtr>& { return this->elements; }
 
 auto Layer::getElementsView() const -> xoj::util::PointerContainerView<std::vector<ElementPtr>> {
     return this->elements;

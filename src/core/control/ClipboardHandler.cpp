@@ -554,12 +554,13 @@ auto ClipboardHandler::copy() -> bool {
     // record vector snapshot for lazy PNG & SVG serialization
     /////////////////////////////////////////////////////////////////
 
-    const double width = selection->getWidth();
-    const double height = selection->getHeight();
+    const Range extent = selection->getReleasedFrame().extent();
+    const double width = extent.getWidth();
+    const double height = extent.getHeight();
     cairo_rectangle_t extents{0.0, 0.0, width, height};
     cairo_surface_t* recordingSurface = cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, &extents);
     cairo_t* cr = cairo_create(recordingSurface);
-    cairo_translate(cr, -selection->getOriginalXOnView(), -selection->getOriginalYOnView());
+    cairo_translate(cr, -extent.minX, -extent.minY);
 
     xoj::view::ElementContainerView view(this->selection);
     view.draw(xoj::view::Context::createDefault(cr));

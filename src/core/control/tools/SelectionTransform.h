@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * The affine transform that finalising a selection applies, plus label-fit scale clamping
+ * The affine transform that the gestures on a selection apply, plus label-fit scale clamping
  *
  * @license GNU GPLv2 or later
  */
@@ -9,16 +9,30 @@
 #pragma once
 
 #include <functional>  // for function
-#include <optional>    // for optional
 #include <span>        // for span
 
+#include "util/Matrix.h"     // for Matrix
+#include "util/Range.h"      // for Range
 #include "util/Rectangle.h"  // for Rectangle
 
 class Element;
 class Shape;
 
-/// What finalising the selection does to every element, as one value: move, then scale about (sx0, sy0) in the
-/// selection's rotated frame, then rotate about (rx, ry). makeMoveEffective is apply() on each element.
+/// The box around the selected elements: its rectangle before it is turned, the box for snapping, and the angle by
+/// which both are turned about the middle of the box for snapping
+struct SelectionFrame {
+    xoj::util::Rectangle<double> bounds;
+    xoj::util::Rectangle<double> snapped;
+    double rotation = 0;
+
+    bool operator==(const SelectionFrame&) const = default;
+
+    /// The upright box around the turned one
+    Range extent() const;
+};
+
+/// What the gestures on a selection do to every element, as one value: move, then scale about (sx0, sy0), then rotate
+/// about (rx, ry).
 struct SelectionTransform {
     double mx = 0, my = 0;
     bool scale = false;
@@ -28,24 +42,9 @@ struct SelectionTransform {
     bool restoreLineWidth = false;
 
     void apply(Element& e) const;
-    bool isIdentity() const;
+    /// The same for the points of a picture
+    xoj::util::Matrix matrix() const;
 };
-
-/// A scale about (x0, y0) along axes turned by the selection's rotation, as Element::scale takes it
-struct SelectionScale {
-    double x0 = 0, y0 = 0, fx = 1, fy = 1;
-};
-
-/**
- * What resizing the selection's frame from `from` to `to` does to the elements, on top of what `from` did: the step an
- * undo action takes back. `from` and `to` are the frame the elements are drawn and finalised from (not the snapped box,
- * which has no height for a horizontal line); the frames turn by `rotation` about the middle of their snapped boxes.
- * Nothing if the size did not change.
- */
-std::optional<SelectionScale> scaleBetween(const xoj::util::Rectangle<double>& from,
-                                           const xoj::util::Rectangle<double>& fromSnapped,
-                                           const xoj::util::Rectangle<double>& to,
-                                           const xoj::util::Rectangle<double>& toSnapped, double rotation);
 
 /// Clamps a resize factor so that every labelled closed shape keeps its label inside. `transformAt(f)` is the
 /// transform for factor f on the dragged axis/axes. Bisection on |f| between the request and 1 (always fits, by the

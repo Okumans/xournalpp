@@ -11,8 +11,9 @@
 
 #pragma once
 
-#include <string>  // for string
-#include <vector>  // for vector
+#include <string>   // for string
+#include <utility>  // for pair
+#include <vector>   // for vector
 
 #include "model/BackgroundImage.h"  // for BackgroundImage
 #include "model/Element.h"          // for Element
@@ -56,7 +57,7 @@ private:
         BackgroundImage originalImage{};
         BackgroundImage newImage{};
         /// Calculating backwards would not give the same numbers
-        std::vector<Element::GeometryRestorer> annotations{};
+        std::vector<std::pair<Element*, ElementGeometryPtr>> annotations{};
     };
 
     bool apply(Control* control, bool forward);

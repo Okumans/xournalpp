@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../SelectNew.h"
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolEnums.h"
@@ -109,8 +110,8 @@ TEST_F(Phase1IdleLoopRegressionTest, RotatedSelectionDoesNotSpinIdleLoop) {
     stroke->setWidth(2);
     stroke->addPoint(Point(100, 100));
     stroke->addPoint(Point(220, 180));
-    auto selectionOwner = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
-                                                                      pageView, std::move(stroke));
+    auto selectionOwner =
+            xoj::test::selectNew(control.get(), page, page->getSelectedLayer(), pageView, std::move(stroke));
     auto* selection = selectionOwner.get();
     view->setSelection(selectionOwner.release());
 
@@ -163,8 +164,8 @@ TEST_F(Phase1IdleLoopRegressionTest, SelectionBufferFollowsTheSurfaceScale) {
     stroke->setColor(Colors::black);
     stroke->addPoint(Point(100, 100));
     stroke->addPoint(Point(220, 180));
-    auto selectionOwner = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
-                                                                      pageView, std::move(stroke));
+    auto selectionOwner =
+            xoj::test::selectNew(control.get(), page, page->getSelectedLayer(), pageView, std::move(stroke));
     auto* selection = selectionOwner.get();
     view->setSelection(selectionOwner.release());
 
@@ -207,8 +208,8 @@ TEST_F(Phase1IdleLoopRegressionTest, WideSelectionIsPaintedOnAScaledSurface) {
     stroke->setColor(Colors::black);
     stroke->addPoint(Point(100, 100));
     stroke->addPoint(Point(20100, 100));
-    auto selectionOwner = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
-                                                                      pageView, std::move(stroke));
+    auto selectionOwner =
+            xoj::test::selectNew(control.get(), page, page->getSelectedLayer(), pageView, std::move(stroke));
     auto* selection = selectionOwner.get();
     view->setSelection(selectionOwner.release());
 

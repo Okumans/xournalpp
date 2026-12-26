@@ -395,14 +395,32 @@ void Stroke::scaleWithPage(double factor) {
     this->lineStyle = this->lineStyle.scaled(factor);
 }
 
-auto Stroke::rememberGeometry() -> GeometryRestorer {
-    return [this, points = this->points, width = this->width, lineStyle = this->lineStyle] {
-        this->points = points;
-        this->width = width;
-        this->lineStyle = lineStyle;
-        this->sizeCalculated = false;
-    };
-}
+/// Shares the points with the stroke until that changes them: remembering costs little, and the undo steps of one
+/// gesture after the other hold each state once
+class Stroke::Geometry final: public ElementGeometry {
+public:
+    explicit Geometry(const Stroke& s): points(s.points), width(s.width), lineStyle(s.lineStyle) {}
+
+    void restore(Element& e) const override {
+        auto& s = static_cast<Stroke&>(e);
+        s.points = this->points;
+        s.width = this->width;
+        s.lineStyle = this->lineStyle;
+        s.sizeCalculated = false;
+    }
+
+    bool isOf(const Element& e) const override {
+        const auto& s = static_cast<const Stroke&>(e);
+        return s.points == this->points && s.width == this->width && s.lineStyle == this->lineStyle;
+    }
+
+private:
+    std::shared_ptr<std::vector<Point>> points;  ///< Never changed: whoever edits shared points makes a copy first
+    double width;
+    LineStyle lineStyle;
+};
+
+auto Stroke::rememberGeometry() const -> ElementGeometryPtr { return std::make_shared<Geometry>(*this); }
 
 auto Stroke::hasPressure() const -> bool {
     if (!readPoints().empty()) {

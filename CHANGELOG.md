@@ -267,6 +267,13 @@ Changes of the Okumans/xournalpp fork:
   same name instead of running beside it
 * While a text box or a shape label is edited, its page thumbnails and layer
   previews show it as it was, instead of leaving a gap
+* Undo and redo of resized or turned elements give exactly the state before and
+  after: a shape at an angle to its selection used to come back up to 6 pt too
+  tall. Undoing the deletion of a selection that was just moved, resized or
+  turned no longer puts the elements where they were before that
+* A line width chosen while resized elements are still selected is the one they
+  get. Elements dropped beside all pages return at once to where they were
+* The picture of copied elements for other programs shows them resized and turned
 * Search boxes follow every edit, also of typed text and hidden layers, and the
   page numbers of the PDF bookmarks in the sidebar follow inserted, deleted and
   moved pages
@@ -274,6 +281,12 @@ Changes of the Okumans/xournalpp fork:
   pages were added, moved or edited, or the selection, current page, tool or
   saved state changed. A function which keeps failing, or keeps answering its
   own changes, is switched off
+* Selected elements stay visible in the page thumbnails and layer previews, and
+  the search finds the text in them
+* "Send backward" right after "Bring to front" moves several selected elements down
+  together, instead of one of them to the very back. A selection moved to another
+  layer is there at once, also in a file saved while it is still selected. An arrow
+  bound to a selected shape follows its line width at once
 
 ## 1.3.8
 

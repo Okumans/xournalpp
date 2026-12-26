@@ -14,6 +14,7 @@
 #include <cstddef>   // for size_t
 #include <memory>    // for unique_ptr
 #include <optional>  // for optional
+#include <span>      // for span
 #include <string>    // for string
 #include <vector>    // for vector
 
@@ -22,6 +23,8 @@
 #include "Element.h"                   // for Element, Element::Index
 #include "ElementInsertionPosition.h"  // for InsertionOrder
 #include "Extras.h"                    // for Extras
+
+class ElementWatcher;
 
 template <class T>
 using optional = std::optional<T>;
@@ -72,7 +75,7 @@ public:
     auto removeElementsAt(InsertionOrderRef const& elts) -> InsertionOrder;
 
     /**
-     * Inserts each element at its position, the lowest first. This puts back what removeElementsAt() took out: the
+     * Inserts each element at its position, all in one pass. This puts back what removeElementsAt() took out: the
      * positions are those in the resulting list. An element whose position is past the end goes on top.
      */
     void insertElements(InsertionOrder elts);
@@ -95,11 +98,18 @@ public:
     auto clearNoFree() -> std::vector<ElementPtr>;
 
     /**
-     * Returns an iteratable over the Element%s contained in this Layer
+     * Returns an iteratable over the Element%s contained in this Layer. The elements may be changed, the list only by
+     * the functions above: they tell the watchers.
      */
-    auto getElements() -> std::vector<ElementPtr>&;
+    auto getElements() -> const std::vector<ElementPtr>&;
 
     auto getElementsView() const -> xoj::util::PointerContainerView<std::vector<ElementPtr>>;
+
+    /// `watcher` is told before an element leaves the layer, until removeWatcher(). See ElementWatcher
+    void addWatcher(ElementWatcher* watcher);
+    void removeWatcher(ElementWatcher* watcher);
+    /// Tells the watchers that this layer goes, and forgets them. Called when it is taken off its page
+    void dismissWatchers();
 
     /**
      * Returns whether or not the Layer is empty
@@ -143,7 +153,10 @@ public:
     void setExtras(xoj::Extras value) { extras = std::move(value); }
 
 private:
+    void tellLeaving(std::span<const Element* const> leaving) const;
+
     std::vector<ElementPtr> elements;
+    std::vector<ElementWatcher*> watchers;
 
     bool visible = true;
 

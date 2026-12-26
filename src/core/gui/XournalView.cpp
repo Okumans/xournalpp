@@ -179,7 +179,7 @@ void XournalView::updateScrollSpace() {
 
 XournalView::~XournalView() {
     this->editsSubscription.reset();
-    // While the page views are alive: what a gesture or the selection has taken out of the document goes back
+    // While the page views are alive: what a gesture has taken out of the document goes back
     endGesturesHoldingElements();
     releaseSelection();
     if (this->mediaAnimationController) {
@@ -1266,15 +1266,15 @@ void XournalView::clearSelection() {
 }
 
 void XournalView::releaseSelection() {
-    EditSelection* sel = GTK_XOURNAL(widget.get())->selection;
-    if (sel) {
+    if (const std::unique_ptr<EditSelection> sel{getSelection()}) {
+        sel->cancelDrag();
         const Range oldBounds = sel->getPaintBoundsInView();
         this->lastSelectionPaintBounds =
                 this->lastSelectionPaintBounds ? this->lastSelectionPaintBounds->unite(oldBounds) : oldBounds;
-    }
-    GTK_XOURNAL(widget.get())->selection = nullptr;
-    delete sel;
-    if (sel) {
+        GTK_XOURNAL(widget.get())->selection = nullptr;
+        // From now on the page shows the elements itself
+        sel->getSourceView()->rerenderRange(sel->getArea());
+        repaintSelection(true);
         control->getEvents().note(xoj::events::Event::SELECTION);
     }
 
@@ -1290,10 +1290,16 @@ void XournalView::deleteSelection(EditSelection* sel) {
         if (sel->removeHoveredHandle()) {
             return;
         }
-        sel->cancelDrag();  // the deletion is of the element as it was before the drag
         auto undo = std::make_unique<DeleteUndoAction>(sel->getSourcePage(), false);
-        sel->fillUndoItem(undo.get());
-        control->getUndoRedoHandler()->addUndoAction(std::move(undo));
+        Layer* const layer = sel->getSourceLayer();
+        // As they were before a drag, if one is running
+        auto elements = sel->takeElementsOff();
+        if (!elements.empty()) {
+            for (auto& [e, pos]: elements) {
+                undo->addElement(layer, std::move(e), pos);
+            }
+            control->getUndoRedoHandler()->addUndoAction(std::move(undo));
+        }
 
         clearSelection();
 
@@ -1308,6 +1314,8 @@ void XournalView::setSelection(EditSelection* selection) {
     }
 
     GTK_XOURNAL(this->widget.get())->selection = selection;
+    // From now on the selection shows the elements, and the page leaves them out
+    selection->getSourceView()->rerenderRange(selection->getArea());
     control->getEvents().note(xoj::events::Event::SELECTION);
     control->setClipboardHandlerSelection(getSelection());
     syncSelectionEditTools();

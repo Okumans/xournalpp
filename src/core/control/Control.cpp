@@ -7,7 +7,9 @@
 #include <exception>     // for exce...
 #include <functional>    // for bind
 #include <iterator>      // for end
+#include <limits>        // for numeric_limits
 #include <memory>        // for make...
+#include <mutex>         // for lock_guard
 #include <optional>      // for opti...
 #include <regex>         // for regex
 #include <shared_mutex>  // for shared_lock
@@ -60,6 +62,7 @@
 #include "control/settings/ThemePreset.h"
 #include "control/settings/ViewModes.h"           // for ViewM..
 #include "control/stylebar/StyleBarController.h"  // for StyleBarController
+#include "control/tools/EditSelectionContents.h"  // for SelectedElement
 #include "control/tools/TextEditor.h"             // for Text...
 #include "control/zoom/ZoomControl.h"             // for Zoom...
 #include "gui/Layout.h"                           // for Layout
@@ -728,33 +731,22 @@ void Control::selectAllOnPage() {
 
     win->getXournal()->clearSelection();
 
-    this->doc->lock();
     XojPageView* view = win->getXournal()->getViewFor(pageNr);
     if (view == nullptr) {
-        this->doc->unlock();
         return;
     }
 
-    PageRef page = this->doc->getPage(pageNr);
-    Layer* layer = page->getSelectedLayer();
-
-    auto elements = layer->clearNoFree();
-    this->doc->unlock();
-
-    if (!elements.empty()) {
-        InsertionOrder insertionOrder;
-        insertionOrder.reserve(elements.size());
+    PageRef page = view->getPage();
+    InsertionOrderRef elements;
+    {
+        std::shared_lock lock(*this->doc);
         Element::Index n = 0;
-        for (auto&& e: elements) {
-            insertionOrder.emplace_back(std::move(e), n++);
+        for (const Element* e: page->getSelectedLayer()->getElementsView()) {
+            elements.emplace_back(e, n++);
         }
-        auto [sel, rg] =
-                SelectionFactory::createFromFloatingElements(this, page, layer, view, std::move(insertionOrder));
-
-        page->fireRangeChanged(rg);
-
-        win->getXournal()->setSelection(sel.release());
     }
+    auto sel = SelectionFactory::createFromElementsOnActiveLayer(this, page, view, std::move(elements));
+    win->getXournal()->setSelection(sel.release());
 }
 
 void Control::reorderSelection(EditSelection::OrderChange change) {
@@ -763,8 +755,9 @@ void Control::reorderSelection(EditSelection::OrderChange change) {
         return;
     }
 
-    auto undoAction = sel->rearrangeInsertionOrder(change);
-    this->undoRedo->addUndoAction(std::move(undoAction));
+    if (auto undoAction = sel->rearrangeInsertionOrder(change)) {
+        this->undoRedo->addUndoAction(std::move(undoAction));
+    }
 }
 
 void Control::editLink() {
@@ -2523,8 +2516,13 @@ void Control::clipboardPaste(ElementPtr e, double offsetX, double offsetY) {
 
     e->move(x, y);
 
-    undoRedo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, e.get()));
-    auto sel = SelectionFactory::createFromFloatingElement(this, page, layer, view, std::move(e));
+    Element* const pasted = e.get();
+    this->doc->lock();
+    layer->addElement(std::move(e));
+    this->doc->unlock();
+    undoRedo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, pasted));
+    auto sel = SelectionFactory::createFromElementOnLayer(this, page, layer, view, pasted,
+                                                          std::numeric_limits<Element::Index>::max());
 
     win->getXournal()->setSelection(sel.release());
 }
@@ -2558,13 +2556,12 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
 
         selection->readSerialized(in);
 
-        // document lock not needed anymore, because we don't change the document, we only change the selection
-
         int count = in.readInt();
         auto pasteAddUndoAction = std::make_unique<AddUndoAction>(page, layer, false);
         // this will undo a group of elements that are inserted
 
-        std::vector<Element*> pasted;  // The whole batch, to give its shapes fresh ids in one go
+        std::vector<ElementPtr> owned;  // Until all of it has been read: an error leaves the document as it was
+        std::vector<SelectedElement> selected;
 
         for (int i = 0; i < count; i++) {
             std::string name = in.getNextObjectName();
@@ -2587,23 +2584,20 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
             }
 
             element->readSerialized(in);
-            pasted.push_back(element.get());
-
             pasteAddUndoAction->addElement(element.get());
-            // Todo: unique_ptr
-            selection->addElement(std::move(element), std::numeric_limits<Element::Index>::max());
+            selected.push_back({element.get(), std::numeric_limits<Element::Index>::max()});
+            owned.push_back(std::move(element));
         }
         // The clipboard keeps shape ids and bindings: the paste must not share ids with the copied shapes, and its
         // arrows are bound to the pasted targets, or to nothing. Done once, as the batch is complete.
-        xoj::shape::remapIds(pasted);
+        xoj::shape::remapIds(owned);
         {
             // An address leads to the same place from anywhere, a page only from its own notebook
             std::shared_lock lock(*this->doc);
-            for (Element* e: pasted) {
+            for (auto& e: owned) {
                 e->keepLinks([this](const LinkTarget& target) { return target.isWithin(*this->doc); });
             }
         }
-        undoRedo->addUndoAction(std::move(pasteAddUndoAction));
 
         double x = 0;
         double y = 0;
@@ -2617,9 +2611,17 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
         auto dx = x - selection->getXOnView();
         auto dy = y - selection->getYOnView();
 
+        // They get their geometry before anybody else can see them
+        selection->setElements(selected);
         selection->moveSelection(dx, dy);
-        // update all Elements (same procedure as moving a element selection by hand and releasing the mouse button)
-        selection->mouseUp();
+        selection->settle();
+        {
+            std::lock_guard lock(*this->doc);
+            for (auto& e: owned) {
+                layer->addElement(std::move(e));
+            }
+        }
+        undoRedo->addUndoAction(std::move(pasteAddUndoAction));
 
         win->getXournal()->setSelection(selection.release());
     } catch (const std::exception& e) {
@@ -2634,18 +2636,16 @@ void Control::moveSelectionToLayer(size_t layerNo) {
         return;
     }
     auto selection = getWindow()->getXournal()->getSelection();
-    if (!selection) {
-        return;
+    if (!selection || selection->getSourcePage() != currentP) {
+        return;  // The layers are those of the current page
     }
 
-    auto* oldLayer = currentP->getSelectedLayer();
+    auto* oldLayer = selection->getSourceLayer();
     auto* newLayer = currentP->getLayers().at(layerNo);
     auto moveSelUndo = std::make_unique<MoveSelectionToLayerUndoAction>(currentP, getLayerController(), oldLayer,
                                                                         currentP->getSelectedLayerId() - 1, layerNo);
-    // The selection holds the elements: what can be noted now is where they were. They go to the new layer when the
-    // selection is dropped, and undo notes where they are then
-    for (const auto& [e, pos]: selection->getInsertionOrder()) {
-        moveSelUndo->addElement(newLayer, e.get(), pos);
+    for (const auto& [e, pos]: selection->moveToLayer(newLayer)) {
+        moveSelUndo->addElement(newLayer, e, pos);
     }
     undoRedo->addUndoAction(std::move(moveSelUndo));
 

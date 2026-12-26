@@ -878,7 +878,7 @@ void XojPageView::activateTopmostAt(const PositionInputData& pos, double x, doub
     }
     if (foundLayer != 0 && this->page->getSelectedLayerId() != foundLayer) {
         // Edit where the element lives (a text box is looked up on the active layer). Switching ends the selection,
-        // which only puts elements back into their layers: `found`, taken from a layer, stays valid.
+        // which leaves the elements where they are: `found` stays valid.
         this->xournal->getControl()->getLayerController()->switchToLay(foundLayer);
     }
     xoj::interaction::interactionFor(*found).activate(*found,
@@ -919,41 +919,15 @@ auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool
             selection->removeHandleAt(pos.x, pos.y)) {
             return true;
         }
-        // The selection does not mutate its elements until it is finalized, so hit-test against transformed clones
-        // (handles move, scale and rotation uniformly) and map the hit back to the original element by index.
-        const SelectionTransform t = selection->transform();
-        const auto& order = selection->getInsertionOrder();
+        const auto elements = selection->getElementsView();
         // HitPurpose::Activate: the element is already selected, so the press can be generous (the classic rule uses
         // CLASSIC_ACTIVATE_RADIUS, a shape its screen-pixel tolerance) and the hollow inside of a shape counts too
-        // (a double-click there edits its label). The insertion order is back to front, as pickAt wants it.
+        // (a double-click there edits its label). The elements are back to front, as pickAt wants them.
         const xoj::interaction::HitContext hitCtx{zoom, toolType, xoj::interaction::HitPurpose::Activate};
         xoj::interaction::PickLayer selected;
-        selected.elements.reserve(order.size());
-        std::vector<ElementPtr> clones;
-        if (!t.isIdentity()) {
-            clones.reserve(order.size());
-            for (const auto& cand: order) {
-                auto clone = cand.e->clone();
-                t.apply(*clone);
-                selected.elements.push_back(clone.get());
-                clones.push_back(std::move(clone));
-            }
-        } else {
-            for (const auto& cand: order) {
-                selected.elements.push_back(cand.e.get());
-            }
-        }
-        const Element* foundClone =
+        selected.elements.assign(elements.begin(), elements.end());
+        const Element* found =
                 xoj::interaction::pickAt(std::span(&selected, 1), x, y, hitCtx, {.interior = true}).element;
-        const Element* found = nullptr;
-        if (foundClone) {
-            for (std::size_t i = 0; i < selected.elements.size(); ++i) {
-                if (selected.elements[i] == foundClone) {
-                    found = order[i].e.get();
-                    break;
-                }
-            }
-        }
         if (found) {
             // Enter editing mode on the selected object; what that means is up to the element's kind
             xoj::interaction::interactionFor(*found).activate(
@@ -1500,7 +1474,10 @@ void XojPageView::requestRenderLocked(double zoom, int dpiScale) {
 
 auto XojPageView::hiddenElements() const -> xoj::view::HiddenElementsPtr {
     // Null while the editor is being deleted: what it writes to the page then is drawn
-    return this->textEditor ? this->textEditor->getHiddenElements() : nullptr;
+    auto ofEditor = this->textEditor ? this->textEditor->getHiddenElements() : nullptr;
+    const EditSelection* selection = this->xournal->getSelection();
+    auto ofSelection = selection ? selection->getHiddenElements(this->page) : nullptr;
+    return xoj::view::unite(std::move(ofEditor), std::move(ofSelection));
 }
 
 void XojPageView::redrawWhatTheTextEditorHides() {

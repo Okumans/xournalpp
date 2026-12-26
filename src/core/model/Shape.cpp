@@ -336,26 +336,48 @@ void Shape::scaleWithPage(double factor) {
     invalidate();
 }
 
-auto Shape::rememberGeometry() -> GeometryRestorer {
+class Shape::Geometry final: public ElementGeometry {
+public:
+    explicit Geometry(const Shape& s):
+            geometry(s.getGeometry()), width(s.style.width), lineStyle(s.style.lineStyle), fonts(fontsOf(s)) {}
+
+    void restore(Element& e) const override {
+        auto& s = static_cast<Shape&>(e);
+        s.style.width = this->width;
+        s.style.lineStyle = this->lineStyle;
+        if (s.label && this->fonts && this->fonts != fontsOf(s)) {
+            s.label->setFont(this->fonts->font);
+            s.label->setStyleRuns(this->fonts->runs);
+        }
+        s.setGeometry(this->geometry);
+    }
+
+    bool isOf(const Element& e) const override {
+        const auto& s = static_cast<const Shape&>(e);
+        return s.style.width == this->width && s.style.lineStyle == this->lineStyle &&
+               s.getGeometry() == this->geometry && fontsOf(s) == this->fonts;
+    }
+
+private:
     struct LabelFonts {
         XojFont font;
         std::vector<Text::StyleRun> runs;
+        bool operator==(const LabelFonts& o) const { return font == o.font && runs == o.runs; }
     };
-    std::optional<LabelFonts> fonts;
-    if (label) {
-        fonts = LabelFonts{std::as_const(*label).getFont(), label->getStyleRuns()};
-    }
-    return [this, geometry = getGeometry(), width = style.width, lineStyle = style.lineStyle,
-            fonts = std::move(fonts)] {
-        style.width = width;
-        style.lineStyle = lineStyle;
-        if (label && fonts) {
-            label->setFont(fonts->font);
-            label->setStyleRuns(fonts->runs);
+    static std::optional<LabelFonts> fontsOf(const Shape& s) {
+        if (!s.label) {
+            return std::nullopt;
         }
-        setGeometry(geometry);
-    };
-}
+        return LabelFonts{std::as_const(*s.label).getFont(), s.label->getStyleRuns()};
+    }
+
+    ShapeGeometry geometry;
+    double width;
+    LineStyle lineStyle;
+    std::optional<LabelFonts> fonts;
+};
+
+auto Shape::rememberGeometry() const -> ElementGeometryPtr { return std::make_shared<Geometry>(*this); }
 
 double Shape::distanceTo(double x, double y) const {
     const auto outlinePtr = getOutline();

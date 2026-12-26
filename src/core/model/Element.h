@@ -25,6 +25,7 @@
 #include "util/Rectangle.h"                 // for Rectangle
 #include "util/serializing/Serializable.h"  // for Serializable
 
+#include "ElementGeometry.h"  // for ElementGeometryPtr
 #include "Extras.h"      // for Extras
 #include "LinkTarget.h"  // for LinkTargetPtr
 #include "ShapeTypes.h"  // for ShapeId
@@ -76,10 +77,8 @@ public:
     /// became larger or smaller
     virtual void scaleWithPage(double factor);
 
-    using GeometryRestorer = std::function<void()>;
-    /// What puts back exactly (rather than by calculating backwards) all that the functions above change. It refers to
-    /// this element, and can be called any number of times.
-    [[nodiscard]] virtual auto rememberGeometry() -> GeometryRestorer = 0;
+    /// All that the functions above change, to be put back exactly later
+    [[nodiscard]] virtual auto rememberGeometry() const -> ElementGeometryPtr = 0;
 
     virtual void setColor(Color color);
     Color getColor() const;

@@ -8,6 +8,7 @@
 #include <iterator>    // for back_insert_iterator
 #include <limits>      // for numeric_limits
 #include <memory>      // for make_unique, __shar...
+#include <mutex>       // for unique_lock
 #include <optional>    // for nullopt
 #include <unordered_map>
 #include <unordered_set>  // for unordered_set
@@ -23,35 +24,35 @@
 #include "gui/MediaAnimationController.h"         // for MediaAnimationController
 #include "gui/PageView.h"                         // for XojPageView
 #include "gui/XournalView.h"                      // for XournalView
+#include "model/Document.h"                       // for Document
 #include "model/Element.h"                        // for Element, Element::I...
 #include "model/Layer.h"                          // for Layer
 #include "model/LineStyle.h"                      // for LineStyle
 #include "model/Shape.h"                          // for Shape
 #include "model/ShapeBinding.h"                   // for bindTargetGeometry
+#include "model/ShapeIds.h"                       // for remapIds
 #include "model/ShapeLabelLayout.h"               // for sameLabel
 #include "model/Stroke.h"                         // for Stroke, StrokeTool...
 #include "model/Text.h"                           // for Text
 #include "model/XojPage.h"                        // for XojPage
 #include "undo/ColorUndoAction.h"                 // for ColorUndoAction
-#include "undo/DeleteUndoAction.h"                // for DeleteUndoAction
 #include "undo/FillUndoAction.h"                  // for FillUndoAction
 #include "undo/FontUndoAction.h"                  // for FontUndoAction
+#include "undo/GeometryUndoAction.h"              // for GeometryUndoAction
 #include "undo/GroupUndoAction.h"                 // for GroupUndoAction
 #include "undo/InsertUndoAction.h"                // for InsertsUndoAction
 #include "undo/LineStyleUndoAction.h"             // for LineStyleUndoAction
 #include "undo/LinkUndoAction.h"                  // for LinkUndoAction
 #include "undo/MoveUndoAction.h"                  // for MoveUndoAction
-#include "undo/RotateUndoAction.h"                // for RotateUndoAction
-#include "undo/ScaleUndoAction.h"                 // for ScaleUndoAction
 #include "undo/ShapeBindingUndoAction.h"          // for ShapeBindingUndoAction
 #include "undo/ShapeLabelUndoAction.h"            // for ShapeLabelUndoAction
 #include "undo/ShapeStyleUndoAction.h"            // for ShapeStyleUndoAction
 #include "undo/SizeUndoAction.h"                  // for SizeUndoAction
 #include "undo/TextStyleUndoAction.h"             // for TextStyleUndoAction
-#include "undo/UndoRedoHandler.h"                 // for UndoRedoHandler
 #include "util/Assert.h"                          // for xoj_assert
 #include "util/glib_casts.h"                      // for wrap_v
-#include "util/safe_casts.h"                      // for as_signed, ceil_cast
+#include "util/i18n.h"                            // for _
+#include "util/safe_casts.h"                      // for as_signed, ceil_cast, floor_cast
 #include "util/serializing/ObjectInputStream.h"   // for ObjectInputStream
 #include "util/serializing/ObjectOutputStream.h"  // for ObjectOutputStream
 #include "view/ElementContainerView.h"            // for ElementContainerView
@@ -65,42 +66,209 @@ using xoj::util::Rectangle;
 EditSelectionContents::EditSelectionContents(Rectangle<double> bounds, Rectangle<double> snappedBounds,
                                              const PageRef& sourcePage, Layer* sourceLayer, XojPageView* sourceView):
         originalBounds(bounds),
-        lastBounds(bounds),
-        lastSnappedBounds(snappedBounds),
+        frame{bounds, snappedBounds},
+        baseBounds(bounds),
         sourcePage(sourcePage),
         sourceLayer(sourceLayer),
         sourceView(sourceView),
         xournal(sourceView ? sourceView->getXournal() : nullptr) {
-
+    if (this->sourceLayer) {
+        this->sourceLayer->addWatcher(this);
+    }
     if (this->xournal) {
         this->restoreLineWidth = this->xournal->getControl()->getSettings()->getRestoreLineWidthEnabled();
     }
 }
 
 EditSelectionContents::~EditSelectionContents() {
+    setLayer(nullptr);
     this->rescaleId.cancel();
     deleteViewBuffer();
 }
 
-/**
- * Add an element to the this selection
- */
-void EditSelectionContents::addElement(ElementPtr e, Element::Index order) {
-    xoj_assert(this->selected.size() == this->insertionOrder.size());
-    this->selected.emplace_back(e.get());
-    this->insertionOrder.emplace(std::upper_bound(this->insertionOrder.begin(), this->insertionOrder.end(), order),  //
-                                 std::move(e), order);
+/// The document of the selection, locked for changing its elements: others read them on the layer.
+/// There is none in tests of the contents alone.
+static auto lockDocument(XournalView* xournal) -> std::unique_lock<Document> {
+    return xournal ? std::unique_lock<Document>(*xournal->getControl()->getDocument()) : std::unique_lock<Document>();
 }
 
-void EditSelectionContents::replaceInsertionOrder(InsertionOrder newInsertionOrder) {
+void EditSelectionContents::setLayer(Layer* layer) {
+    if (this->sourceLayer) {
+        this->sourceLayer->removeWatcher(this);
+    }
+    this->sourceLayer = layer;
+    if (layer) {
+        layer->addWatcher(this);
+    }
+}
+
+void EditSelectionContents::setElements(const std::vector<SelectedElement>& elements) {
     this->selected.clear();
-    this->selected.reserve(newInsertionOrder.size());
-    std::transform(begin(newInsertionOrder), end(newInsertionOrder), std::back_inserter(this->selected),
-                   [](auto const& e) { return e.e.get(); });
-    this->insertionOrder = std::move(newInsertionOrder);
+    this->homes.clear();
+    this->selected.reserve(elements.size());
+    this->homes.reserve(elements.size());
+    for (const auto& [e, home]: elements) {
+        this->selected.push_back(e);
+        this->homes.push_back(home);
+    }
+    this->hidden.reset();
+    if (!elements.empty()) {
+        this->hidden = std::make_shared<const xoj::view::HiddenElements>(
+                xoj::view::HiddenElements::Set(this->selected.begin(), this->selected.end()),
+                xoj::view::HiddenElements::Set());
+    }
 }
 
-auto EditSelectionContents::stealInsertionOrder() -> InsertionOrder { return std::move(this->insertionOrder); }
+auto EditSelectionContents::getSelectedElements() const -> std::vector<SelectedElement> {
+    std::vector<SelectedElement> elements;
+    elements.reserve(this->selected.size());
+    for (size_t i = 0; i < this->selected.size(); ++i) {
+        elements.push_back({this->selected[i], this->homes[i]});
+    }
+    return elements;
+}
+
+auto EditSelectionContents::getHomes() const -> InsertionOrderRef {
+    InsertionOrderRef places;
+    places.reserve(this->selected.size());
+    for (size_t i = 0; i < this->selected.size(); ++i) {
+        places.emplace_back(this->selected[i], this->homes[i]);
+    }
+    return places;
+}
+
+void EditSelectionContents::elementsLeave(std::span<const Element* const> elements) {
+    if (!this->hidden ||
+        std::none_of(elements.begin(), elements.end(), [this](const Element* e) { return this->hidden->hides(e); })) {
+        return;
+    }
+    this->areaOfGone = getArea();
+    dropElements();
+    if (this->onElementsGone) {
+        this->onElementsGone();
+    }
+}
+
+void EditSelectionContents::layerGoes() {
+    this->sourceLayer = nullptr;
+    this->areaOfGone = getArea();
+    dropElements();
+    if (this->onElementsGone) {
+        this->onElementsGone();
+    }
+}
+
+void EditSelectionContents::dropElements() {
+    setElements({});
+    this->shownInstead = nullptr;
+    this->remembered.clear();
+    this->baseBounds = this->frame.bounds;
+    this->deleteViewBuffer();
+}
+
+auto EditSelectionContents::getArea() const -> Range {
+    Range area = this->areaOfGone;
+    for (const Element* e: this->selected) {
+        area = area.unite(Range(e->getBoundingBox()));
+    }
+    return area;
+}
+
+auto EditSelectionContents::takeElementsOff() -> InsertionOrder {
+    InsertionOrder taken;
+    if (this->selected.empty()) {
+        return taken;
+    }
+    this->areaOfGone = getArea();
+    const InsertionOrderRef places = getHomes();
+    dropElements();  // First: this is no news to it then
+    const auto lock = lockDocument(this->xournal);
+    return this->sourceLayer->removeElementsAt(places);
+}
+
+auto EditSelectionContents::arrange(const std::function<void(InsertionOrderRef&)>& newPlaces) -> Arranged {
+    Arranged result;
+    if (this->selected.empty()) {
+        return result;
+    }
+    const auto lock = lockDocument(this->xournal);
+    std::vector<SelectedElement> elements;
+    Element::Index pos = 0;
+    for (const auto& e: this->sourceLayer->getElements()) {
+        if (this->hidden->hides(e.get())) {
+            result.before.emplace_back(e.get(), pos);
+            elements.push_back({e.get(), pos});
+        }
+        ++pos;
+    }
+    result.after = result.before;
+    newPlaces(result.after);
+    for (size_t i = 0; i < elements.size(); ++i) {
+        elements[i].home = result.after[i].pos;
+    }
+    setElements(elements);
+    moveElementsToLayer(this->sourceLayer);
+    return result;
+}
+
+auto EditSelectionContents::moveElementsToLayer(Layer* target) -> InsertionOrderRef {
+    Layer* const from = this->sourceLayer;
+    setLayer(nullptr);  // It knows
+    auto origins = from->moveElementsTo(*target, getHomes());
+    setLayer(target);
+    // The homes give the order on the new layer
+    auto elements = getSelectedElements();
+    std::stable_sort(elements.begin(), elements.end(), [](const auto& a, const auto& b) { return a.home < b.home; });
+    setElements(elements);
+    return origins;
+}
+
+auto EditSelectionContents::moveToLayer(Layer* target) -> InsertionOrderRef {
+    if (this->selected.empty()) {
+        return {};
+    }
+    const auto lock = lockDocument(this->xournal);
+    return moveElementsToLayer(target);
+}
+
+void EditSelectionContents::continueWithCopies() {
+    if (this->selected.empty()) {
+        return;
+    }
+    InsertionOrder owned;
+    std::vector<SelectedElement> copies;
+    std::unordered_map<const Element*, Remembered> ofCopies;
+    owned.reserve(this->selected.size());
+    copies.reserve(this->selected.size());
+    for (size_t i = 0; i < this->selected.size(); ++i) {
+        const Element* original = this->selected[i];
+        auto copy = original->clone();
+        copies.push_back({copy.get(), this->homes[i]});
+        if (const auto it = this->remembered.find(original); it != this->remembered.end()) {
+            ofCopies.emplace(copy.get(), std::move(it->second));
+        }
+        owned.emplace_back(std::move(copy), this->homes[i]);
+    }
+    // The copies stay next to the originals: they must not share their shape ids, and a copied arrow is bound to the
+    // copied target, never to the original one
+    std::vector<Element*> batch;
+    batch.reserve(copies.size());
+    for (const auto& c: copies) {
+        batch.push_back(c.e);
+    }
+    xoj::shape::remapIds(batch);
+
+    const auto lock = lockDocument(this->xournal);
+    this->sourceLayer->insertElements(std::move(owned));
+    this->remembered = std::move(ofCopies);
+    setElements(copies);
+}
+
+void EditSelectionContents::setShownInstead(const Element* copy) {
+    xoj_assert(!copy || this->selected.size() == 1);
+    this->shownInstead = copy;
+    this->deleteViewBuffer();
+}
 
 /**
  * Returns all containing elements of this selection
@@ -111,14 +279,9 @@ auto EditSelectionContents::getElementsView() const -> xoj::util::PointerContain
 
 void EditSelectionContents::forEachElement(std::function<void(const Element*)> f) const {
     for (auto const& e: this->selected) {
-        f(e);
+        f(this->shownInstead ? this->shownInstead : e);
     }
 }
-
-/**
- * Returns the insert order of this selection
- */
-auto EditSelectionContents::getInsertionOrder() const -> const InsertionOrder& { return this->insertionOrder; }
 
 namespace {
 /// Merges the undo actions of the strokes and of the shapes of a selection: one action for the user
@@ -138,8 +301,8 @@ auto combineUndoActions(UndoActionPtr strokes, UndoActionPtr shapes) -> UndoActi
 
 void EditSelectionContents::repaintAfterChange() {
     this->deleteViewBuffer();
-    if (this->sourceView) {
-        this->sourceView->getXournal()->repaintSelection();
+    if (this->xournal) {
+        this->xournal->repaintSelection();
     }
 }
 
@@ -155,6 +318,7 @@ auto EditSelectionContents::setSize(double thicknessPen, double thicknessHighlig
     bool found = false;
     bool foundShape = false;
 
+    auto lock = lockDocument(this->xournal);
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_STROKE) {
             auto* s = dynamic_cast<Stroke*>(e);
@@ -195,6 +359,7 @@ auto EditSelectionContents::setSize(double thicknessPen, double thicknessHighlig
             foundShape = true;
         }
     }
+    lock = {};
 
     if (found || foundShape) {
         repaintAfterChange();
@@ -216,6 +381,7 @@ auto EditSelectionContents::setFill(int alphaPen, int alphaHighligther, int alph
     bool found = false;
     bool foundShape = false;
 
+    auto lock = lockDocument(this->xournal);
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_STROKE) {
             auto* s = dynamic_cast<Stroke*>(e);
@@ -258,6 +424,7 @@ auto EditSelectionContents::setFill(int alphaPen, int alphaHighligther, int alph
             foundShape = true;
         }
     }
+    lock = {};
 
     if (found || foundShape) {
         repaintAfterChange();
@@ -276,6 +443,7 @@ auto EditSelectionContents::setFont(const XojFont& font) -> UndoActionPtr {
     auto undo = std::make_unique<FontUndoAction>(this->sourcePage, this->sourceLayer);
     bool foundOne = false;
 
+    auto lock = lockDocument(this->xournal);
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_TEXT) {
             Text* t = dynamic_cast<Text*>(e);
@@ -284,6 +452,7 @@ auto EditSelectionContents::setFont(const XojFont& font) -> UndoActionPtr {
             foundOne = true;
         }
     }
+    lock = {};
 
     if (foundOne) {
         repaintAfterChange();
@@ -304,6 +473,7 @@ auto EditSelectionContents::setLineStyle(LineStyle style) -> UndoActionPtr {
     bool found = false;
     bool foundShape = false;
 
+    auto lock = lockDocument(this->xournal);
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_STROKE) {
             auto s = static_cast<Stroke*>(e);
@@ -325,6 +495,7 @@ auto EditSelectionContents::setLineStyle(LineStyle style) -> UndoActionPtr {
             foundShape = true;
         }
     }
+    lock = {};
 
     if (found || foundShape) {
         repaintAfterChange();
@@ -399,11 +570,13 @@ bool applyEditToText(Text* t, const xoj::stylebar::StyleEdit& edit, TextStyleUnd
 
 auto EditSelectionContents::applyTextStyleEdit(const xoj::stylebar::StyleEdit& edit) -> UndoActionPtr {
     auto undo = std::make_unique<TextStyleUndoAction>(this->sourcePage, this->sourceLayer);
+    auto lock = lockDocument(this->xournal);
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_TEXT) {
             applyEditToText(static_cast<Text*>(e), edit, *undo);
         }
     }
+    lock = {};
     if (undo->empty()) {
         return nullptr;
     }
@@ -468,12 +641,14 @@ auto EditSelectionContents::setTextFontSize(double size) -> UndoActionPtr {
 
 auto EditSelectionContents::setLink(const LinkTargetPtr& target) -> UndoActionPtr {
     auto action = std::make_unique<LinkUndoAction>(this->sourcePage);
+    auto lock = lockDocument(this->xournal);
     for (Element* e: this->selected) {
         if (!sameTarget(e->getLink(), target)) {
             action->add(e, e->getLink(), target);
             e->setLink(target);
         }
     }
+    lock = {};
     if (action->empty()) {
         return nullptr;
     }
@@ -501,6 +676,7 @@ auto EditSelectionContents::applyStyleEdit(const xoj::stylebar::StyleEdit& edit,
         textEdit.textColor = edit.color;
     }
 
+    auto lock = lockDocument(this->xournal);
     for (Element* e: this->selected) {
         switch (e->getType()) {
             case ELEMENT_SHAPE: {
@@ -572,6 +748,7 @@ auto EditSelectionContents::applyStyleEdit(const xoj::stylebar::StyleEdit& edit,
                 break;
         }
     }
+    lock = {};
 
     std::vector<UndoActionPtr> actions;
     if (!shapeUndo->empty()) {
@@ -615,6 +792,7 @@ auto EditSelectionContents::setColor(Color color) -> UndoActionPtr {
 
     bool found = false;
 
+    auto lock = lockDocument(this->xournal);
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_TEXT || e->getType() == ELEMENT_STROKE || e->getType() == ELEMENT_SHAPE) {
             auto lastColor = e->getColor();
@@ -624,6 +802,7 @@ auto EditSelectionContents::setColor(Color color) -> UndoActionPtr {
             found = true;
         }
     }
+    lock = {};
 
     if (found) {
         repaintAfterChange();
@@ -635,28 +814,13 @@ auto EditSelectionContents::setColor(Color color) -> UndoActionPtr {
 }
 
 /**
- * Fills the undo item if the selection is deleted
- * the selection is cleared after
- */
-void EditSelectionContents::fillUndoItem(DeleteUndoAction* undo) {
-    Layer* layer = this->sourceLayer;
-
-    for (auto& [e, pos]: this->insertionOrder) {
-        undo->addElement(layer, std::move(e), pos);
-    }
-
-    this->selected.clear();
-    this->insertionOrder.clear();
-}
-
-/**
  * Callback to redrawing the buffer asynchron
  */
 auto EditSelectionContents::repaintSelection(EditSelectionContents* selection) -> bool {
     selection->rescaleId.consume();
     // delete the selection buffer, force a redraw
     selection->deleteViewBuffer();
-    selection->sourceView->getXournal()->repaintSelection();
+    selection->xournal->repaintSelection();
 
     return false;
 }
@@ -674,194 +838,283 @@ void EditSelectionContents::deleteViewBuffer() {
 
 void EditSelectionContents::invalidateRenderBuffer() { this->deleteViewBuffer(); }
 
-auto EditSelectionContents::transformFor(const xoj::util::Rectangle<double>& bounds,
-                                         const xoj::util::Rectangle<double>& snappedBounds, double rotation) const
-        -> SelectionTransform {
+namespace {
+bool turnedBetween(const SelectionFrame& a, const SelectionFrame& b) {
+    return std::abs(b.rotation - a.rotation) > std::numeric_limits<double>::epsilon();
+}
+bool resizedBetween(const SelectionFrame& a, const SelectionFrame& b) {
+    return a.bounds.width != b.bounds.width || a.bounds.height != b.bounds.height;
+}
+
+}  // namespace
+
+void EditSelectionContents::beginGesture() {
+    const bool changed = std::any_of(this->selected.begin(), this->selected.end(), [this](const Element* e) {
+        const auto it = this->remembered.find(e);
+        return it != this->remembered.end() && !it->second.released->isOf(*e);
+    });
+    if (!changed) {
+        return;
+    }
+    const auto lock = lockDocument(this->xournal);
+    this->remembered.clear();
+    this->baseBounds = this->frame.bounds;
+    if (this->frame.rotation != 0) {
+        takeBase();
+    }
+}
+
+auto EditSelectionContents::copyUpright(const Element& e) const -> ElementPtr {
+    auto copy = e.clone();
+    if (this->frame.rotation != 0) {
+        const auto& box = this->frame.snapped;
+        copy->rotate(box.x + box.width / 2, box.y + box.height / 2, -this->frame.rotation);
+    }
+    return copy;
+}
+
+void EditSelectionContents::takeBase() {
+    const bool upright = this->frame.rotation == 0;
+    for (const Element* e: this->selected) {
+        auto released = e->rememberGeometry();
+        auto base = upright ? released : copyUpright(*e)->rememberGeometry();
+        this->remembered.insert_or_assign(e, Remembered{std::move(base), std::move(released)});
+    }
+}
+
+auto EditSelectionContents::rememberElements() const -> std::vector<ElementGeometryPtr> {
+    std::vector<ElementGeometryPtr> geometries;
+    geometries.reserve(this->selected.size());
+    std::transform(this->selected.begin(), this->selected.end(), std::back_inserter(geometries),
+                   [](const Element* e) { return e->rememberGeometry(); });
+    return geometries;
+}
+
+auto EditSelectionContents::transformFor(const SelectionFrame& now) const -> SelectionTransform {
     SelectionTransform t;
-    t.mx = bounds.x - this->originalBounds.x;
-    t.my = bounds.y - this->originalBounds.y;
-    const bool hasNonZeroOrigin = this->originalBounds.width != 0.0 && this->originalBounds.height != 0.0;
-    t.scale = hasNonZeroOrigin &&
-              (bounds.width != this->originalBounds.width || bounds.height != this->originalBounds.height);
+    const auto& bounds = now.bounds;
+    t.mx = bounds.x - this->baseBounds.x;
+    t.my = bounds.y - this->baseBounds.y;
+    const bool hasNonZeroOrigin = this->baseBounds.width != 0.0 && this->baseBounds.height != 0.0;
+    t.scale = hasNonZeroOrigin && (bounds.width != this->baseBounds.width || bounds.height != this->baseBounds.height);
     if (t.scale) {
         t.sx0 = bounds.x;
         t.sy0 = bounds.y;
-        t.fx = bounds.width / this->originalBounds.width;
-        t.fy = bounds.height / this->originalBounds.height;
+        t.fx = bounds.width / this->baseBounds.width;
+        t.fy = bounds.height / this->baseBounds.height;
     }
-    t.rotate = (std::abs(rotation) > std::numeric_limits<double>::epsilon());
+    t.rotate = std::abs(now.rotation) > std::numeric_limits<double>::epsilon();
     if (t.rotate) {
-        t.rx = snappedBounds.x + this->lastSnappedBounds.width / 2;
-        t.ry = snappedBounds.y + this->lastSnappedBounds.height / 2;
-        t.angle = rotation;
+        t.rx = now.snapped.x + now.snapped.width / 2;
+        t.ry = now.snapped.y + now.snapped.height / 2;
+        t.angle = now.rotation;
     }
     t.restoreLineWidth = this->restoreLineWidth;
     return t;
 }
 
-void EditSelectionContents::applyTransform(const xoj::util::Rectangle<double>& bounds,
-                                           const xoj::util::Rectangle<double>& snappedBounds, double rotation) {
-    const SelectionTransform t = this->transformFor(bounds, snappedBounds, rotation);
-    if (t.isIdentity()) {
-        return;
+auto EditSelectionContents::labelledShapesAtBase() const -> LabelledShapes {
+    LabelledShapes result;
+    for (const Element* e: this->selected) {
+        if (e->getType() != ELEMENT_SHAPE) {
+            continue;
+        }
+        const auto* shape = static_cast<const Shape*>(e);
+        if (!shape->isClosed() || !shape->getLabel()) {
+            continue;
+        }
+        if (const auto it = this->remembered.find(e); it != this->remembered.end()) {
+            auto copy = e->clone();
+            it->second.base->restore(*copy);
+            shape = static_cast<const Shape*>(copy.get());
+            result.copies.push_back(std::move(copy));
+        }
+        result.shapes.push_back(shape);
     }
-    for (auto&& [e, _]: this->insertionOrder) {
-        t.apply(*e);
+    return result;
+}
+
+auto EditSelectionContents::copyAsShown(const Element& e, const SelectionFrame& now) const -> ElementPtr {
+    auto copy = e.clone();
+    if (now == this->frame) {
+        return copy;
+    }
+    if (const auto it = this->remembered.find(&e); it != this->remembered.end()) {
+        it->second.base->restore(*copy);
+    }
+    this->transformFor(now).apply(*copy);
+    return copy;
+}
+
+void EditSelectionContents::moveElements(double dx, double dy) {
+    for (Element* e: this->selected) {
+        e->move(dx, dy);
+    }
+    for (auto& [e, geometry]: this->remembered) {
+        geometry.released = e->rememberGeometry();
     }
 }
 
-InsertionOrder EditSelectionContents::makeMoveEffective(const xoj::util::Rectangle<double>& bounds,
-                                                        const xoj::util::Rectangle<double>& snappedBounds,
-                                                        double rotation) {
-    this->applyTransform(bounds, snappedBounds, rotation);
-    this->selected.clear();
-    return std::move(this->insertionOrder);
+void EditSelectionContents::transformElements(const SelectionFrame& now) {
+    if (this->remembered.empty()) {
+        takeBase();
+    }
+    const SelectionTransform t = this->transformFor(now);
+    for (Element* e: this->selected) {
+        Remembered& geometry = this->remembered.at(e);
+        geometry.base->restore(*e);
+        t.apply(*e);
+        geometry.released = e->rememberGeometry();
+    }
+}
+
+auto EditSelectionContents::unbindFromOthers(const PageRef& targetPage) -> UndoActionPtr {
+    std::unordered_set<ShapeId> selectedTargetIds;
+    for (const Element* e: this->selected) {
+        if (const auto geom = xoj::shape::bindTargetGeometry(*e)) {
+            selectedTargetIds.insert(geom->id);
+        }
+    }
+    auto undo = std::make_unique<ShapeBindingUndoAction>(targetPage ? targetPage : this->sourcePage, std::string());
+    for (Element* e: this->selected) {
+        if (e->getType() != ELEMENT_SHAPE) {
+            continue;
+        }
+        auto* s = static_cast<Shape*>(e);
+        if (s->isClosed()) {
+            continue;
+        }
+        const ShapeBinding beforeStart = s->getBinding(ShapeEnd::Start);
+        const ShapeBinding beforeEnd = s->getBinding(ShapeEnd::End);
+        const bool unbindStart = beforeStart.target != 0 && !selectedTargetIds.contains(beforeStart.target);
+        const bool unbindEnd = beforeEnd.target != 0 && !selectedTargetIds.contains(beforeEnd.target);
+        if (!unbindStart && !unbindEnd) {
+            continue;
+        }
+        const ShapeBinding afterStart = unbindStart ? ShapeBinding{} : beforeStart;
+        const ShapeBinding afterEnd = unbindEnd ? ShapeBinding{} : beforeEnd;
+        s->setBinding(ShapeEnd::Start, afterStart);
+        s->setBinding(ShapeEnd::End, afterEnd);
+        undo->add(s, {beforeStart, beforeEnd}, {afterStart, afterEnd});
+    }
+    return undo->empty() ? nullptr : std::move(undo);
+}
+
+auto EditSelectionContents::release(const SelectionFrame& now, CursorSelectionType type, Layer* layer,
+                                    const PageRef& targetPage, XojPageView* targetView) -> UndoActionPtr {
+    if (this->selected.empty()) {
+        return nullptr;
+    }
+    // Only a move takes the elements elsewhere
+    xoj_assert(type == CURSOR_SELECTION_MOVE || layer == this->sourceLayer);
+    beginGesture();  // The keyboard has not done it
+
+    const double dx = now.bounds.x - this->frame.bounds.x;
+    const double dy = now.bounds.y - this->frame.bounds.y;
+    const bool resized = resizedBetween(this->frame, now);
+    UndoActionPtr step;
+    UndoActionPtr unbound;
+    {
+        const auto lock = lockDocument(this->xournal);
+        if (resized || turnedBetween(this->frame, now)) {
+            const auto before = rememberElements();
+            // First, so that the base has no binding which putting it back would bring back
+            unbound = unbindFromOthers(targetPage);
+            transformElements(now);
+            auto geometry = std::make_unique<GeometryUndoAction>(targetPage, resized ? _("Scale") : _("Rotation"));
+            for (size_t i = 0; i < this->selected.size(); ++i) {
+                Element* e = this->selected[i];
+                geometry->add(e, before[i], this->remembered.at(e).released);
+            }
+            step = std::move(geometry);
+            // The picture shows the elements stretched or turned
+            this->rescaleId.cancel();
+            this->deleteViewBuffer();
+        } else {
+            if (dx != 0 || dy != 0) {
+                moveElements(dx, dy);
+                // The picture still shows them where they were
+                this->bufferMatrix = this->bufferMatrix * xoj::util::Matrix::TRANSLATION(-dx, -dy);
+            }
+            // Another layer or page is a move too, even to the very same coordinates
+            if (type == CURSOR_SELECTION_MOVE &&
+                (dx != 0 || dy != 0 || layer != this->sourceLayer || targetPage != this->sourcePage)) {
+                unbound = unbindFromOthers(targetPage);
+                Layer* const from = this->sourceLayer;
+                InsertionOrderRef origins;
+                if (layer != from) {
+                    origins = moveElementsToLayer(layer);
+                }
+                step = std::make_unique<MoveUndoAction>(from, this->sourcePage, this->selected, dx, dy, layer,
+                                                        targetPage, std::move(origins));
+            }
+        }
+        this->frame = now;
+        if (this->remembered.empty()) {
+            this->baseBounds = now.bounds;
+        }
+        this->sourcePage = targetPage;
+        this->sourceView = targetView;
+    }
+    // (The first one names the group: Move, Scale or Rotation)
+    return combineUndoActions(std::move(step), std::move(unbound));
+}
+
+void EditSelectionContents::acceptReroutes() {
+    bool rerouted = false;
+    for (const Element* e: this->selected) {
+        if (e->getType() != ELEMENT_SHAPE) {
+            continue;
+        }
+        const auto* s = static_cast<const Shape*>(e);
+        if (s->isClosed() || (!s->getBinding(ShapeEnd::Start).target && !s->getBinding(ShapeEnd::End).target)) {
+            continue;
+        }
+        rerouted = true;
+        if (const auto it = this->remembered.find(e); it != this->remembered.end()) {
+            it->second.released = e->rememberGeometry();
+        }
+    }
+    if (rerouted) {
+        this->deleteViewBuffer();
+    }
 }
 
 void EditSelectionContents::resetFrame(const xoj::util::Rectangle<double>& bounds,
                                        const xoj::util::Rectangle<double>& snappedBounds) {
+    if (!this->remembered.empty()) {
+        const auto lock = lockDocument(this->xournal);
+        this->remembered.clear();
+    }
     this->originalBounds = bounds;
-    this->lastBounds = bounds;
-    this->lastSnappedBounds = snappedBounds;
-    this->rotation = 0;
-    this->lastRotation = 0;
-    // The next paint draws the elements from where they are now
-    this->relativeX = UNSET_RELATIVE;
-    this->relativeY = UNSET_RELATIVE;
+    this->frame = {bounds, snappedBounds};
+    this->baseBounds = bounds;
     this->deleteViewBuffer();
 }
-
-auto EditSelectionContents::getOriginalX() const -> double { return this->originalBounds.x; }
-
-auto EditSelectionContents::getOriginalY() const -> double { return this->originalBounds.y; }
 
 auto EditSelectionContents::getOriginalBounds() const -> Rectangle<double> {
     return Rectangle<double>{this->originalBounds};
 }
 
-auto EditSelectionContents::getSourceView() -> XojPageView* { return this->sourceView; }
-
-
-void EditSelectionContents::updateContent(Rectangle<double> bounds, Rectangle<double> snappedBounds, double rotation,
-                                          Layer* layer, const PageRef& targetPage, UndoRedoHandler* undo,
-                                          CursorSelectionType type) {
-    double mx = snappedBounds.x - this->lastSnappedBounds.x;
-    double my = snappedBounds.y - this->lastSnappedBounds.y;
-    // Another layer or page is a move too, even to the very same coordinates
-    bool move = mx != 0 || my != 0 || layer != this->sourceLayer || targetPage != this->sourcePage;
-
-    this->rotation = rotation;
-
-    bool rotate = (std::abs(this->rotation - this->lastRotation) > std::numeric_limits<double>::epsilon());
-
-    std::vector<UndoActionPtr> primaryActions;
-    if (type == CURSOR_SELECTION_MOVE && move) {
-        primaryActions.push_back(std::make_unique<MoveUndoAction>(this->sourceLayer, this->sourcePage, this->selected,
-                                                                  mx, my, layer, targetPage,
-                                                                  refInsertionOrder(this->insertionOrder)));
-    } else if (type == CURSOR_SELECTION_ROTATE && rotate) {
-        primaryActions.push_back(std::make_unique<RotateUndoAction>(
-                this->sourcePage, &this->selected, snappedBounds.x + snappedBounds.width / 2,
-                snappedBounds.y + snappedBounds.height / 2, rotation - this->lastRotation));
-        this->rotation = 0;             // reset rotation for next usage
-        this->lastRotation = rotation;  // undo one rotation at a time.
-    }
-    // From the same frames as transformFor(), so that undo takes back what is applied
-    if (const auto resize =
-                scaleBetween(this->lastBounds, this->lastSnappedBounds, bounds, snappedBounds, this->lastRotation)) {
-        primaryActions.push_back(std::make_unique<ScaleUndoAction>(this->sourcePage, &this->selected, resize->x0,
-                                                                   resize->y0, resize->fx, resize->fy,
-                                                                   this->lastRotation, restoreLineWidth));
-        // Drop any pre-resize bitmap so post-release paints never stretch a stale raster buffer.
-        this->rescaleId.cancel();
-        this->deleteViewBuffer();
-    }
-
-    if (!primaryActions.empty()) {
-        // Release rule (b): moving, scaling, or rotating a linear shape unbinds any end attached to a shape outside
-        // the selection. Arrows selected together with their target stay bound and move rigidly.
-        std::unordered_set<ShapeId> selectedTargetIds;
-        for (const Element* e: this->selected) {
-            if (e) {
-                if (const auto geom = xoj::shape::bindTargetGeometry(*e)) {
-                    selectedTargetIds.insert(geom->id);
-                }
-            }
-        }
-        auto bindingUndo =
-                std::make_unique<ShapeBindingUndoAction>(targetPage ? targetPage : this->sourcePage, std::string());
-        for (Element* e: this->selected) {
-            if (!e || e->getType() != ELEMENT_SHAPE) {
-                continue;
-            }
-            auto* s = static_cast<Shape*>(e);
-            if (s->isClosed()) {
-                continue;
-            }
-            const ShapeBinding beforeStart = s->getBinding(ShapeEnd::Start);
-            const ShapeBinding beforeEnd = s->getBinding(ShapeEnd::End);
-            const bool unbindStart = beforeStart.target != 0 && !selectedTargetIds.contains(beforeStart.target);
-            const bool unbindEnd = beforeEnd.target != 0 && !selectedTargetIds.contains(beforeEnd.target);
-            if (!unbindStart && !unbindEnd) {
-                continue;
-            }
-            const ShapeBinding afterStart = unbindStart ? ShapeBinding{} : beforeStart;
-            const ShapeBinding afterEnd = unbindEnd ? ShapeBinding{} : beforeEnd;
-            s->setBinding(ShapeEnd::Start, afterStart);
-            s->setBinding(ShapeEnd::End, afterEnd);
-            bindingUndo->add(s, {beforeStart, beforeEnd}, {afterStart, afterEnd});
-        }
-
-        if (!bindingUndo->empty()) {
-            auto group = std::make_unique<GroupUndoAction>();
-            // Primary action(s) first so GroupUndoAction::getText() preserves Move/Scale/Rotate.
-            for (auto& act: primaryActions) {
-                group->addAction(std::move(act));
-            }
-            group->addAction(std::move(bindingUndo));
-            undo->addUndoAction(std::move(group));
-        } else {
-            for (auto& act: primaryActions) {
-                undo->addUndoAction(std::move(act));
-            }
+namespace {
+struct OwnedElements final: ElementContainer {
+    std::vector<ElementPtr> owned;
+    void forEachElement(std::function<void(const Element*)> f) const override {
+        for (const auto& el: owned) {
+            f(el.get());
         }
     }
+};
+}  // namespace
 
-    this->lastBounds = bounds;
-    this->lastSnappedBounds = snappedBounds;
-
-    this->sourceLayer = layer;
-    this->sourcePage = targetPage;
-}
-
-void EditSelectionContents::paintTransformedClones(cairo_t* cr, double x, double y, double fx, double fy,
-                                                   double zoom) const {
-    SelectionTransform t;
-    t.mx = x - this->originalBounds.x;
-    t.my = y - this->originalBounds.y;
-    t.scale = true;
-    t.sx0 = x;
-    t.sy0 = y;
-    t.fx = fx;
-    t.fy = fy;
-    t.rotate = false;  // cr already has the rotation transform applied by EditSelection::paint
-    t.restoreLineWidth = this->restoreLineWidth;
-
-    struct PreviewContainer final: ElementContainer {
-        std::vector<ElementPtr> owned;
-        void forEachElement(std::function<void(const Element*)> f) const override {
-            for (const auto& el: owned) {
-                f(el.get());
-            }
-        }
-    } preview;
-    preview.owned.reserve(this->insertionOrder.size());
+void EditSelectionContents::paintShownCopies(cairo_t* cr, double zoom, const SelectionFrame& now) const {
+    OwnedElements preview;
+    preview.owned.reserve(this->selected.size());
     std::unordered_map<const void*, const void*> origToClone;
-    origToClone.reserve(this->insertionOrder.size());
-    for (const auto& [e, _]: this->insertionOrder) {
-        auto clone = e->clone();
-        t.apply(*clone);
-        origToClone.emplace(e.get(), clone.get());
+    origToClone.reserve(this->selected.size());
+    for (const Element* e: this->selected) {
+        auto clone = copyAsShown(*e, now);
+        origToClone.emplace(e, clone.get());
         preview.owned.push_back(std::move(clone));
     }
 
@@ -885,152 +1138,133 @@ void EditSelectionContents::paintTransformedClones(cairo_t* cr, double x, double
     cairo_restore(cr);
 }
 
+void EditSelectionContents::renderBuffer(const xoj::util::Matrix& matrix, double zoom, const SelectionFrame& now,
+                                         const xoj::view::DeviceGrid& grid) {
+    const Range extent = now.extent();
+    this->bufferMatrix = matrix;
+    this->bufferZoom = zoom;
+    this->bufferScale = grid.scale;
+    this->bufferX = floor_cast<int>(extent.minX * zoom);
+    this->bufferY = floor_cast<int>(extent.minY * zoom);
+    const int width = std::max(1, ceil_cast<int>(extent.maxX * zoom) - this->bufferX);
+    const int height = std::max(1, ceil_cast<int>(extent.maxY * zoom) - this->bufferY);
+
+    // A buffer of a large selection at a high zoom gets coarser rather than larger
+    const double area = static_cast<double>(width) * height;
+    const double finest = std::min(std::sqrt(MAX_BUFFER_PIXELS / area), MAX_BUFFER_SIDE / std::max(width, height));
+    const double pixelScale = std::clamp(finest, 1.0, std::max(1.0, grid.scale));
+    this->crBuffer = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, ceil_cast<int>(width * pixelScale),
+                                                ceil_cast<int>(height * pixelScale));
+    cairo_surface_set_device_scale(this->crBuffer, pixelScale, pixelScale);
+
+    cairo_t* cr = cairo_create(this->crBuffer);
+    cairo_translate(cr, -this->bufferX, -this->bufferY);
+    cairo_scale(cr, zoom, zoom);
+    matrix.transformCairo(cr);
+    std::vector<xoj::view::MediaRenderOverride> mediaOverrides;
+    if (this->xournal) {
+        if (auto* mc = this->xournal->getMediaAnimationController()) {
+            mediaOverrides = mc->snapshotSelectionOverrides(this->selected);
+        }
+    }
+    auto ctx = xoj::view::Context::createDefault(cr);
+    ctx.mediaOverrides = mediaOverrides.empty() ? nullptr : &mediaOverrides;
+    xoj::view::ElementContainerView view(this);
+    view.draw(ctx);
+    cairo_destroy(cr);
+}
+
 /**
  * paints the selection
  */
-void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotation, double width, double height,
-                                  double zoom, bool isResizing, const xoj::view::DeviceGrid& grid) {
-    if (this->originalBounds.width == 0.0 || this->originalBounds.height == 0.0) {
+void EditSelectionContents::paint(cairo_t* cr, double zoom, const SelectionFrame& now, bool isResizing,
+                                  const xoj::view::DeviceGrid& grid) {
+    using xoj::util::Matrix;
+    // What the running gesture does to the elements as they are
+    const Matrix pending =
+            now == this->frame ? Matrix() : transformFor(now).matrix() * transformFor(this->frame).matrix().inverse();
+    const double determinant = pending.xx * pending.yy - pending.xy * pending.yx;
+    if (!std::isfinite(determinant) || determinant == 0.0) {
         return;
     }
-    double fx = width / this->originalBounds.width;
-    double fy = height / this->originalBounds.height;
-    if (!std::isfinite(fx) || !std::isfinite(fy) || fx == 0.0 || fy == 0.0) {
-        return;
-    }
 
-    if (this->relativeX == UNSET_RELATIVE) {
-        this->relativeX = x;
-        this->relativeY = y;
-    }
-
-    if (std::abs(rotation) > std::numeric_limits<double>::epsilon()) {
-        this->rotation = rotation;
-    }
-
-    // For scaled selections containing shapes (within PREVIEW_VECTOR_LIMIT), draw transformed clones during active
-    // resize drags and bake them into crBuffer after release so strokes, corners, arrowheads, and re-wrapped labels
-    // never stretch.
-    const bool isScaled = (width != this->originalBounds.width || height != this->originalBounds.height);
+    // A resize never stretches the strokes, corners, arrow heads and labels of shapes: they are drawn as the release
+    // will leave them. (Of too many, a stretched picture is shown until then.)
     const bool hasShape = std::any_of(this->selected.begin(), this->selected.end(),
                                       [](const Element* e) { return e->getType() == ELEMENT_SHAPE; });
-    const bool useVectorShapes = isScaled && hasShape && this->selected.size() <= PREVIEW_VECTOR_LIMIT;
-    if (isResizing && useVectorShapes) {
+    if (isResizing && resizedBetween(this->frame, now) && hasShape && this->selected.size() <= PREVIEW_VECTOR_LIMIT) {
         this->rescaleId.cancel();
         this->deleteViewBuffer();
-        this->paintTransformedClones(cr, x, y, fx, fy, zoom);
+        this->paintShownCopies(cr, zoom, now);
         return;
     }
-
-    const int wTarget = std::max(1, static_cast<int>(std::abs(width) * zoom));
-    const int hTarget = std::max(1, static_cast<int>(std::abs(height) * zoom));
-    const bool mirrorX = fx < 0;
-    const bool mirrorY = fy < 0;
 
     if (this->crBuffer != nullptr && this->bufferScale != grid.scale) {
         this->deleteViewBuffer();  // e.g. the window moved to another monitor
     }
-
     if (this->crBuffer == nullptr) {
-        // A buffer of a large selection at a high zoom gets coarser rather than larger
-        const double area = static_cast<double>(wTarget) * hTarget;
-        const double finest =
-                std::min(std::sqrt(MAX_BUFFER_PIXELS / area), MAX_BUFFER_SIDE / std::max(wTarget, hTarget));
-        const double pixelScale = std::clamp(finest, 1.0, std::max(1.0, grid.scale));
-        this->crBuffer = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, ceil_cast<int>(wTarget * pixelScale),
-                                                    ceil_cast<int>(hTarget * pixelScale));
-        cairo_surface_set_device_scale(this->crBuffer, pixelScale, pixelScale);
-        this->bufferWidth = wTarget;
-        this->bufferHeight = hTarget;
-        this->bufferScale = grid.scale;
-        this->bufferMirroredX = mirrorX;
-        this->bufferMirroredY = mirrorY;
-        cairo_t* cr2 = cairo_create(this->crBuffer);
-
-        if (useVectorShapes) {
-            const int originX = static_cast<int>(std::min(x, x + width) * zoom);
-            const int originY = static_cast<int>(std::min(y, y + height) * zoom);
-            cairo_translate(cr2, -originX, -originY);
-            this->paintTransformedClones(cr2, x, y, fx, fy, zoom);
-        } else {
-            int dx = static_cast<int>(this->relativeX * zoom);
-            int dy = static_cast<int>(this->relativeY * zoom);
-
-            cairo_translate(cr2, mirrorX ? -width * zoom : 0, mirrorY ? -height * zoom : 0);
-            cairo_scale(cr2, fx, fy);
-            cairo_translate(cr2, -dx, -dy);
-            cairo_scale(cr2, zoom, zoom);
-
-            std::vector<xoj::view::MediaRenderOverride> mediaOverrides;
-            if (this->xournal) {
-                if (auto* mc = this->xournal->getMediaAnimationController()) {
-                    mediaOverrides = mc->snapshotSelectionOverrides(this->selected);
-                }
-            }
-            auto ctx = xoj::view::Context::createDefault(cr2);
-            ctx.mediaOverrides = mediaOverrides.empty() ? nullptr : &mediaOverrides;
-            xoj::view::ElementContainerView view(this);
-            view.draw(ctx);
-        }
-
-        cairo_destroy(cr2);
+        renderBuffer(pending, zoom, now, grid);
     }
-
-    cairo_save(cr);
-
     if (cairo_surface_status(this->crBuffer) != CAIRO_STATUS_SUCCESS) {
-        cairo_restore(cr);
         return;
     }
 
-    double sx = static_cast<double>(wTarget) / this->bufferWidth;
-    double sy = static_cast<double>(hTarget) / this->bufferHeight;
+    // From the pixels of the picture to those of the page
+    const Matrix placed = Matrix::SCALING(zoom, zoom) * pending * this->bufferMatrix.inverse() *
+                          Matrix::SCALING(1 / this->bufferZoom, 1 / this->bufferZoom);
+    constexpr double SAME = 1e-9;
+    const auto isNear = [](double a, double b) { return std::abs(a - b) < SAME; };
+    const bool onlyMoved = isNear(placed.xx, 1) && isNear(placed.yy, 1) && isNear(placed.xy, 0) && isNear(placed.yx, 0);
+    const bool onlyTurned = isNear(placed.xx, placed.yy) && isNear(placed.xy, -placed.yx) &&
+                            isNear(placed.xx * placed.xx + placed.yx * placed.yx, 1);
+    if (!onlyTurned && !this->rescaleId) {
+        this->rescaleId = g_idle_add(xoj::util::wrap_v<repaintSelection>, this);
+    }
 
-    // crBuffer is rasterized unrotated (cr itself carries any rotation transform), so rotation does not invalidate it.
-    if (wTarget != this->bufferWidth || hTarget != this->bufferHeight || mirrorX != this->bufferMirroredX ||
-        mirrorY != this->bufferMirroredY) {
-        if (!this->rescaleId) {
-            this->rescaleId = g_idle_add(xoj::util::wrap_v<repaintSelection>, this);
+    cairo_save(cr);
+    double dx = this->bufferX;
+    double dy = this->bufferY;
+    if (onlyMoved) {
+        dx += placed.shift.x;
+        dy += placed.shift.y;
+        // Start on a device pixel, or the buffer is resampled at a fractional scale
+        cairo_matrix_t matrix;
+        cairo_get_matrix(cr, &matrix);
+        if (matrix.xy == 0.0 && matrix.yx == 0.0) {
+            cairo_user_to_device(cr, &dx, &dy);
+            dx = xoj::view::snapToDevicePixel(dx, grid.scale, grid.offsetX);
+            dy = xoj::view::snapToDevicePixel(dy, grid.scale, grid.offsetY);
+            cairo_device_to_user(cr, &dx, &dy);
         }
-        cairo_scale(cr, sx, sy);
+    } else {
+        placed.transformCairo(cr);
     }
-
-    double dx = static_cast<int>(std::min(x, x + width) * zoom / sx);
-    double dy = static_cast<int>(std::min(y, y + height) * zoom / sy);
-
-    // Start on a device pixel, or the buffer is resampled at a fractional scale
-    cairo_matrix_t matrix;
-    cairo_get_matrix(cr, &matrix);
-    if (matrix.xy == 0.0 && matrix.yx == 0.0) {
-        cairo_user_to_device(cr, &dx, &dy);
-        dx = xoj::view::snapToDevicePixel(dx, grid.scale, grid.offsetX);
-        dy = xoj::view::snapToDevicePixel(dy, grid.scale, grid.offsetY);
-        cairo_device_to_user(cr, &dx, &dy);
-    }
-
     cairo_set_source_surface(cr, this->crBuffer, dx, dy);
     cairo_paint(cr);
-
     cairo_restore(cr);
 }
+
+// The elements are written upright, each with copyUpright(), and the frame beside them: a reader turns them
 
 void EditSelectionContents::serialize(ObjectOutputStream& out) const {
     out.writeObject("EditSelectionContents");
 
-    out.writeDouble(this->originalBounds.x);
-    out.writeDouble(this->originalBounds.y);
-    out.writeDouble(this->originalBounds.width);
-    out.writeDouble(this->originalBounds.height);
+    const auto& [bounds, snapped, rotation] = this->frame;
+    out.writeDouble(bounds.x);
+    out.writeDouble(bounds.y);
+    out.writeDouble(bounds.width);
+    out.writeDouble(bounds.height);
 
-    out.writeDouble(this->lastSnappedBounds.x);
-    out.writeDouble(this->lastSnappedBounds.y);
-    out.writeDouble(this->lastSnappedBounds.width);
-    out.writeDouble(this->lastSnappedBounds.height);
+    out.writeDouble(snapped.x);
+    out.writeDouble(snapped.y);
+    out.writeDouble(snapped.width);
+    out.writeDouble(snapped.height);
 
-    out.writeDouble(this->rotation);
+    out.writeDouble(rotation);
 
-    out.writeDouble(this->relativeX);
-    out.writeDouble(this->relativeY);
+    // Where older versions start to draw the elements
+    out.writeDouble(bounds.x);
+    out.writeDouble(bounds.y);
 
     out.endObject();
 }
@@ -1038,22 +1272,21 @@ void EditSelectionContents::serialize(ObjectOutputStream& out) const {
 void EditSelectionContents::readSerialized(ObjectInputStream& in) {
     in.readObject("EditSelectionContents");
 
-    double originalX = in.readDouble();
-    double originalY = in.readDouble();
-    double originalW = in.readDouble();
-    double originalH = in.readDouble();
-    this->originalBounds = Rectangle<double>{originalX, originalY, originalW, originalH};
+    const auto readRectangle = [&in] {
+        const double x = in.readDouble();
+        const double y = in.readDouble();
+        const double w = in.readDouble();
+        const double h = in.readDouble();
+        return Rectangle<double>{x, y, w, h};
+    };
+    this->originalBounds = readRectangle();
+    // The elements come upright. EditSelection knows the frame they are to have.
+    this->frame = {this->originalBounds, readRectangle()};
+    this->baseBounds = this->originalBounds;
 
-    double snappedX = in.readDouble();
-    double snappedY = in.readDouble();
-    double snappedW = in.readDouble();
-    double snappedH = in.readDouble();
-    this->lastSnappedBounds = Rectangle<double>{snappedX, snappedY, snappedW, snappedH};
-
-    this->rotation = in.readDouble();
-
-    this->relativeX = in.readDouble();
-    this->relativeY = in.readDouble();
+    in.readDouble();  // rotation, see EditSelection
+    in.readDouble();
+    in.readDouble();
 
     in.endObject();
 }

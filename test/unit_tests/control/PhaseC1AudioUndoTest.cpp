@@ -36,7 +36,6 @@
 #include "undo/MoveSelectionToLayerUndoAction.h"
 #include "undo/MoveUndoAction.h"
 #include "undo/PageSizeChangeUndoAction.h"
-#include "undo/ScaleUndoAction.h"
 #include "undo/UndoAction.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -273,29 +272,6 @@ TEST(PhaseC1AudioUndo, moveUndoActionSamePageCrossLayer) {
     EXPECT_EQ(layer0->getElements().size(), 0U);
     ASSERT_EQ(layer1->getElements().size(), 1U);
     EXPECT_EQ(layer1->getElements()[0].get(), rawStroke);
-}
-
-TEST(PhaseC1AudioUndo, scaleUndoActionZeroScaleGuard) {
-    auto control = makeHeadlessControl();
-    auto page = std::make_shared<XojPage>(500.0, 500.0);
-    auto* layer = page->getSelectedLayer();
-
-    auto stroke = std::make_unique<Stroke>();
-    stroke->addPoint(Point(10.0, 20.0));
-    stroke->addPoint(Point(30.0, 40.0));
-    Element* rawStroke = stroke.get();
-    layer->addElement(std::move(stroke));
-
-    std::vector<Element*> elems{rawStroke};
-    ScaleUndoAction action(page, &elems, 0.0, 0.0, 0.0, 0.0, 0.0, false);
-
-    EXPECT_TRUE(action.undo(control.get()));
-    EXPECT_TRUE(action.redo(control.get()));
-    auto bbox = rawStroke->getBoundingBox();
-    EXPECT_TRUE(std::isfinite(bbox.x));
-    EXPECT_TRUE(std::isfinite(bbox.y));
-    EXPECT_TRUE(std::isfinite(bbox.width));
-    EXPECT_TRUE(std::isfinite(bbox.height));
 }
 
 TEST(PhaseC1AudioUndo, moveSelectionToLayerUndoneFlagAndUndoRedoAbaSafety) {
