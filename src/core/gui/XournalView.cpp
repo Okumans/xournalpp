@@ -32,6 +32,7 @@
 #include "gui/MainWindow.h"                             // for MainWindow
 #include "gui/MediaAnimationController.h"               // for MediaAnimationController
 #include "gui/PdfFloatingToolbox.h"                     // for PdfFloatingToolbox
+#include "gui/Toast.h"                                  // for showToast
 #include "gui/inputdevices/BareKeyShortcuts.h"          // for handleBareKey
 #include "gui/inputdevices/GeometryToolInputHandler.h"  // for GeometryToolInputHandler
 #include "gui/inputdevices/HandRecognition.h"           // for HandRecognition
@@ -45,7 +46,8 @@
 #include "model/PageRef.h"                              // for PageRef
 #include "model/Stroke.h"                               // for Stroke, StrokeTool::E...
 #include "model/XojPage.h"                              // for XojPage
-#include "undo/DeleteUndoAction.h"                      // for DeleteUndoAction
+#include "undo/EditRecorder.h"                          // for EditRecorder
+#include "undo/ElementSteps.h"                          // for deleteText
 #include "undo/UndoRedoHandler.h"                       // for UndoRedoHandler
 #include "util/Assert.h"                                // for xoj_assert
 #include "util/Point.h"                                 // for Point
@@ -503,14 +505,10 @@ void XournalView::finishColorPick(const xoj::util::Point<double>& layoutPos) {
         ctrl->selectTool(TOOL_PEN);  // The current tool has no color: pick it up with the pen
     }
     actions->fireChangeActionState(Action::TOOL_COLOR, *picked);
-    if (auto* overlay = ctrl->getWindow()->getToastOverlay()) {
-        char text[32];
-        g_snprintf(text, sizeof text, "#%02X%02X%02X", picked->red, picked->green, picked->blue);
-        std::string msg = std::string(_("Color picked")) + " " + text;
-        AdwToast* toast = adw_toast_new(msg.c_str());
-        adw_toast_set_timeout(toast, 2);
-        adw_toast_overlay_add_toast(overlay, toast);
-    }
+    char text[32];
+    g_snprintf(text, sizeof text, "#%02X%02X%02X", picked->red, picked->green, picked->blue);
+    const std::string msg = std::string(_("Color picked")) + " " + text;
+    xoj::gui::showToast(ctrl->getWindow()->getToastOverlay(), msg, 2);
 }
 
 bool XournalView::canArmAltColorPick(const KeyEvent& event) const {
@@ -1016,13 +1014,6 @@ void XournalView::resetShapeRecognizers() const {
     }
 }
 
-void XournalView::layerChanged(size_t page) {
-    this->syncMediaAnimations();
-    if (page != npos && page < this->viewPages.size()) {
-        this->viewPages[page]->rerenderPage();
-    }
-}
-
 void XournalView::getPasteTarget(double& x, double& y) const {
     size_t pageNo = getCurrentPage();
     if (pageNo == npos) {
@@ -1290,16 +1281,12 @@ void XournalView::deleteSelection(EditSelection* sel) {
         if (sel->removeHoveredHandle()) {
             return;
         }
-        auto undo = std::make_unique<DeleteUndoAction>(sel->getSourcePage(), false);
-        Layer* const layer = sel->getSourceLayer();
         // As they were before a drag, if one is running
-        auto elements = sel->takeElementsOff();
-        if (!elements.empty()) {
-            for (auto& [e, pos]: elements) {
-                undo->addElement(layer, std::move(e), pos);
-            }
-            control->getUndoRedoHandler()->addUndoAction(std::move(undo));
-        }
+        EditRecorder edit(*control->getDocument());
+        const auto elements = sel->getElementsView().clone();
+        std::string text = xoj::undo::deleteText({elements.begin(), elements.end()});
+        sel->takeElementsOff(edit);
+        control->getUndoRedoHandler()->addUndoAction(edit.finish(std::move(text)));
 
         clearSelection();
 

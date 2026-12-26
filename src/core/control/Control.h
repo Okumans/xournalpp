@@ -14,7 +14,6 @@
 #include <cstddef>      // for size_t
 #include <functional>   // for function
 #include <memory>       // for unique_ptr
-#include <mutex>        // for mutex
 #include <optional>     // for optional
 #include <string>       // for string, allocator
 #include <string_view>  // for string_view
@@ -25,12 +24,9 @@
 #include <glib.h>                   // for guint
 #include <gtk/gtk.h>                // for GtkLabel
 
-#include "control/AutosaveRecord.h"                 // for AutosaveRecord
 #include "control/OutputSource.h"                   // for OutputSource
-#include "control/PostponedWhileBusy.h"             // for PostponedWhileBusy
 #include "control/ShapeToolKind.h"                  // for ShapeToolKind
 #include "control/ToolEnums.h"                      // for ToolSize, ToolType
-#include "control/WorkRecovery.h"                   // for WorkRecovery, RestoredWork
 #include "control/jobs/ProgressListener.h"          // for ProgressListener
 #include "control/settings/SettingsListeners.h"     // for SettingsGroup
 #include "control/settings/ViewModes.h"             // for ViewModeId
@@ -51,18 +47,18 @@
 #include "filesystem.h"        // for path
 
 struct ThemePreset;
-class LoadHandler;
 class GeometryToolController;
 class AudioController;
+class FileDialogs;
 class FullscreenHandler;
+class GuiLoadBenchmark;
 class Sidebar;
 class XojPageView;
 class GladeSearchpath;
 class MetadataManager;
+class MissingPdfQuestion;
 class XournalppCursor;
-class MetadataEntry;
 class PageBackgroundChangeController;
-class PageTemplateSettings;
 class PageTypeHandler;
 class BaseExportJob;
 class LayerController;
@@ -70,6 +66,10 @@ class PlaceholderRegistry;
 class CommandRegistry;
 class PluginController;
 class Document;
+class DocumentCloser;
+class DocumentOpener;
+class DocumentReplacer;
+class DocumentSaver;
 class EditSelection;
 class Element;
 class Image;
@@ -88,9 +88,12 @@ class TextEditor;
 class XournalScheduler;
 class ZoomControl;
 class ToolMenuHandler;
+class WindowTitle;
+class WorkRecovery;
 class XojFont;
 class XojPdfRectangle;
 class ActionDatabase;
+class Autosave;
 class NavigationHistory;
 
 namespace xoj {
@@ -125,46 +128,10 @@ public:
     void setStatusTextEditing(bool editing);
 
     [[nodiscard]] xoj::util::AliveToken getAliveToken() const noexcept { return aliveFlag.token(); }
-    /**
-     * Opens what a crashed or killed program left behind, as an unsaved document. Asks before the open document is
-     * closed; if the user keeps that one, `callback` is not called.
-     * @param callback Gets nullptr, or the work if it could not be loaded: the open document stays then
-     */
-    void restoreWork(RestoredWork work, std::function<void(RestoredWork* failed)> callback);
-    /// The document that is open now was read from `work`: it is unsaved, and `work` stays until it is saved
-    void finishRestore(RestoredWork work);
-    WorkRecovery& getWorkRecovery() const { return *workRecovery; }
     void cancelPrintSession();
     [[nodiscard]] bool hasActivePrintSession() const;
 
 public:
-    /// Asymchronously closes the current document and replaces it by a new file
-    void newFile();
-
-    /// @brief Shows an open file dialog and opens the selected file after closing the previously opened file
-    void askToOpenFile();
-    /**
-     * @brief Asynchronously opens the provided path, safely closes the current opened document and replaces it with the
-     * newly parsed file. Calls callback afterwards, with boolean parameter true on success. Does nothing to this->doc
-     * in case of failure at any point.
-     */
-    void openFile(
-            fs::path filepath, std::function<void(bool)> callback = [](bool) {}, int scrollToPage = -1,
-            bool forceOpen = false);
-    /// Shows an open file dialog and opens the selected file
-    void askToAnnotatePdf();
-
-    /**
-     * (Potentially asynchronously) Opens the given file without saving any previously opened Document. Calls callback
-     * afterwards, with boolean parameter true if success. If it fails, the open document stays. WARNING: may lead to
-     * data loss if the current Document has not been saved yet.
-     */
-    void openFileWithoutSavingTheCurrentDocument(fs::path filepath, bool attachToDocument, int scrollToPage,
-                                                 std::function<void(bool)> callback);
-
-    /** Report the first fully rendered page for the opt-in GUI load benchmark. */
-    void reportFirstPageRendered();
-
     void print();
     void printSelectedPages();
     /// The print dialog, as last used or with some of the pages selected
@@ -173,34 +140,8 @@ public:
     void exportAs();
     void quit(bool allowCancel = true);
 
-    /**
-     * @brief Asynchronously saves the document and calls callback afterwards with boolean parameter true on success.
-     * May ask the user for a place to save if necessary.
-     */
-    void save(std::function<void(bool)> callback = [](bool) {});
-    /**
-     * @brief Asks the user for a new location, asynchronously saves the document there and calls callback afterwards.
-     */
-    void saveAs(std::function<void(bool)> callback = [](bool) {});
-
-    /// The document was written to its file, as it was in `savedState`
-    void resetSavedStatus(UndoRedoHandler::StateId savedState);
-    /// Whether to tell the user that autosaving `state` failed: once per state, as autosave keeps trying
-    bool shouldReportAutosaveFailure(UndoRedoHandler::StateId state);
     /// Tells the user if the settings file could not be read, and where the copy of it is. Call once, after start.
     void reportUnreadableSettings();
-
-    /**
-     * Close the current document, prompting to save unsaved changes.
-     *
-     * @param callback Called after trying to close the document, with param true in case of success, false otherwise.
-     * @param allowDestroy Whether clicking "Discard" should destroy the current document.
-     * @param allowCancel Whether the user should be able to cancel closing the document.
-     * @param forceClose Whether to skip the save dialog and unconditionally discard unsaved changes.
-     * @return true if the user closed the document, otherwise false.
-     */
-    void close(std::function<void(bool)> callback, bool allowDestroy = false, bool allowCancel = true,
-               bool forceClose = false);
 
     // Menu edit
     void showSettings();
@@ -252,7 +193,6 @@ public:
      */
     void saveSettings();
 
-    void updateWindowTitle();
     /// UndoRedoHandler::setUncommittedChange(), and the title shows it
     void setUncommittedChange(bool uncommitted);
     void setViewPairedPages(bool enabled);
@@ -304,7 +244,6 @@ public:
     /// already.
     void pageScrolledTo(size_t page);
 
-    void addDefaultPage(const std::optional<PageTemplateSettings>& pageTemplate, Document* doc = nullptr);
     void duplicatePage();
     void insertNewPage(size_t position, bool automatedInsertion = false);
     void appendNewPdfPages();
@@ -363,18 +302,16 @@ public:
 
     void setCopyCutEnabled(bool enabled);
 
-    void enableAutosave(bool enable);
-    /// The autosave timer has fired: saves now, or once the gesture running on the canvas is over
-    void autosaveDue();
-
     /// Like clearSelection(keepFocus), and ends the text editing
     void clearSelectionEndText(bool keepFocus = false);
 
     /**
-     * Gives the document what is held outside of it, for something that only looks at it: the selection ends, the text
-     * being typed is written back while its editor stays open.
+     * Gives the document what is held outside of it, for something that only looks at it: a running gesture ends and
+     * the text being typed is written back. The selection and the editor stay.
      */
     void settleForOutput();
+    /// The same, and ends the text editing
+    void settleForSaving();
     /// settleForOutput(), and hands the document to a print or an export
     [[nodiscard]] OutputSource handToOutput();
     /// XournalView::endGesturesHoldingElements()
@@ -421,19 +358,6 @@ public:
 
     void block(const std::string& name);
     void unblock(const std::string& name);
-    /// The blocking job failed: closing the document, if asked for meanwhile, would hide that. Unless it is forced.
-    void cancelWaitingCloses();
-
-    /// Where to autosave `document`: over its last autosave, else to a new file, as others may have been left behind
-    fs::path chooseAutosaveFile(const fs::path& document);
-    /// An autosave is about to be written. From here on it is found if the program is killed. In the job's thread.
-    void announceAutosave(const AutosaveRecord::Work& work);
-    /// The autosave is written: deletes the last one if it is another file. In the job's thread.
-    void setLastAutosaveFile(const AutosaveRecord::Work& work, uint64_t contentId);
-    /// The UI thread hears of the autosave. `contentId` and `state` are those of the document it was made of.
-    void autosaveFinished(uint64_t contentId, UndoRedoHandler::StateId state);
-    /// From here on, nothing is offered after a crash until the next autosave
-    void deleteLastAutosaveFile();
     void setClipboardHandlerSelection(EditSelection* selection);
 
     void addChangedDocumentListener(DocumentListener* dl);
@@ -501,6 +425,13 @@ public:
     void pasteImage(std::unique_ptr<Image> image, double offsetX = 0.0, double offsetY = 0.0);
 
 public:
+    Autosave& getAutosave() const { return *autosave; }
+    DocumentSaver& getDocumentSaver() const { return *documentSaver; }
+    DocumentCloser& getDocumentCloser() const { return *documentCloser; }
+    DocumentOpener& getDocumentOpener() const { return *documentOpener; }
+    WorkRecovery& getWorkRecovery() const { return *workRecovery; }
+    GuiLoadBenchmark& getGuiLoadBenchmark() const { return *guiLoadBenchmark; }
+    WindowTitle& getWindowTitle() const { return *windowTitle; }
     /// The commands which are added while the program runs, for example by plugins
     CommandRegistry& getCommands() const { return *commands; }
     xoj::events::AppEvents& getEvents() const { return *events; }
@@ -520,20 +451,12 @@ protected:
     void showFontDialog();
     void showColorChooserDialog();
 
-    void fileLoaded(int scrollToPage = -1);
-
     void eraserSizeChanged();
     void penSizeChanged();
     void highlighterSizeChanged();
 
     static bool checkChangedDocument(Control* control);
-    static bool autosaveCallback(Control* control);
-    void startAutosave();
 
-    /// Goes to the page and the zoom of the last time, once the document is processed
-    void loadMetadata(MetadataEntry md);
-
-    void saveImpl(bool saveAs, std::function<void(bool)> callback);
 
 private:
     /// Removes these pages, given in ascending order, and records that as one undo step
@@ -545,13 +468,6 @@ private:
     void prepareToolChange(bool toSelectTool);
 
     void editLinkOfWords(const TextEditor& editor);
-
-    struct GuiLoadBenchmark {
-        gint64 startedUs;
-        fs::path filepath;
-        bool documentInstalled = false;
-        bool quitAfterReport = false;
-    };
 
     /**
      * @brief Creates the specified geometric tool if it's not on the current page yet. Deletes it if it already exists.
@@ -573,69 +489,11 @@ private:
      */
     bool toggleSetsquare();
 
-    struct MissingPdfData;
-    /**
-     * Prompt the user that the PDF background is missing and offer solution options
-     */
-    void promptMissingPdf(MissingPdfData& missingPdf, const fs::path& filepath);
-
-    /**
-     * Handle the response from the missing PDF dialog
-     */
-    void missingPdfDialogResponseHandler(fs::path proposedPdfFilepath, int responseId);
-
-    /**
-     * "Closes" the document, preparing the editor for a new document.
-     */
-    void closeDocument();
-    /// The restored document is on disk elsewhere (at `savedTo`, or in an autosave), or was discarded
-    void removeRestoredWork(const fs::path& savedTo = {});
-    /// Another document is open. The files stay, to be offered again
-    void releaseRestoredWork();
-
-    /**
-     * Forcibly replaces the opened document.
-     * WARNING: Be sure the active document has been saved (or discarded) before calling replaceDocument()
-     */
-    void replaceDocument(std::unique_ptr<Document> doc, int scrollToPage);
-
-    /**
-     * Asynchronously opens the provided path and parse it as a .xopp or .xoj file. Then forcibly replaces the currently
-     * opened document with the new one. Asks the user in case of doubts (e.g. wrong file version) and aborts if the
-     * document was not correctly and entirely parsed. Calls callback afterwards, with boolean parameter true on
-     * success. WARNING: Be sure the active document has been saved (or discarded) before calling openXoppFile()
-     *
-     * @param restoredDocument If the file is an emergency save or an autosave: the path of the document it was made of
-     */
-    void openXoppFile(fs::path filepath, int scrollToPage, std::function<void(bool)> callback,
-                      std::optional<fs::path> restoredDocument = std::nullopt);
-
-    /**
-     * Opens the provided path and parse it as a PDF file. Then forcibly replaces the currently opened document with a
-     * new one based on the PDF. WARNING: Be sure the active document has been saved (or discarded) before calling
-     * openPdfFile()
-     *
-     * @return true on success
-     */
-    bool openPdfFile(fs::path filepath, bool attachToDocument, int scrollToPage);
-
-    /**
-     * Opens the provided path and parse it as a PNG file. Then forcibly replaces the currently opened document with a
-     * new one based on the PNG. WARNING: Be sure the active document has been saved (or discarded) before calling
-     * openPngFile()
-     *
-     * @return true on success
-     */
-    bool openPngFile(fs::path filepath, bool attachToDocument, int scrollToPage);
-
-    /**
-     * Opens the provided path and parse it as a .xopt template  file. Then forcibly replaces the currently opened
-     * document with a new one based on the template. WARNING: Be sure the active document has been saved (or discarded)
-     * before calling openXoptFile()
-     *
-     * @return true on success
-     */
-    bool openXoptFile(fs::path filepath);
+    // What DocumentCloser and DocumentReplacer tell
+    void leaveDocument();
+    void beforeDocumentClear();
+    void afterDocumentClear();
+    void documentShown();
 
     /**
      * @brief Get the pen line style to select in the toolbar
@@ -700,28 +558,6 @@ private:
     ClipboardHandler* clipboardHandler = nullptr;
     xoj::util::Registration settingsSubscription;
 
-    /**
-     * The autosave handler ID
-     */
-    guint autosaveTimeout = 0;
-    /// An autosave does not stall a running gesture
-    PostponedWhileBusy postponedAutosave;
-    std::mutex autosaveFileMutex;   ///< Protects the following ones
-    AutosaveRecord autosaveRecord;  ///< Names the last autosave
-    uint64_t autosavedContent = 0;  ///< The document it was made of
-    bool autosaveIsNews = false;    ///< It was written, but autosaveFinished() was not called yet
-    std::string restoredRecordId;   ///< Of the record in restoredWork
-
-    void deleteAutosaveFile(const fs::path& file);
-    /// Tells the crash handler which autosave belongs to the open document
-    void updateEmergencyRecord();
-    std::optional<UndoRedoHandler::StateId> reportedAutosaveFailure;
-
-    /// What the current document was restored from, as long as it is not saved: the only copy on disk
-    std::optional<RestoredWork> restoredWork;
-    /// The user chose to close the document without saving it
-    bool restoredWorkDiscarded = false;
-    std::unique_ptr<WorkRecovery> workRecovery;
 
     XournalScheduler* scheduler;
 
@@ -737,15 +573,6 @@ private:
     std::vector<std::function<void()>> waitingForUnblock;  ///< See runWhenUnblocked()
     std::vector<std::function<void()>> waitingForWindow;   ///< See runWhenWindowIsShown()
     bool isWindowShown = false;
-    /// The arguments of a close() that came while a blocking job was running
-    struct WaitingClose {
-        std::function<void(bool)> callback;
-        bool allowDestroy;
-        bool allowCancel;
-        bool forceClose;
-    };
-    /// Run once the job is done
-    std::vector<WaitingClose> waitingCloses;
     /// A quit is waiting for a job or for the user's answer: further requests change nothing
     bool quitPending = false;
 
@@ -764,6 +591,19 @@ private:
 
     std::unique_ptr<NavigationHistory> navHistory;
 
+    /// Makes the classes for the document's file and connects them. Each uses only those above it.
+    void createFileClasses();
+    std::unique_ptr<FileDialogs> dialogs;
+    std::unique_ptr<GuiLoadBenchmark> guiLoadBenchmark;
+    std::unique_ptr<WindowTitle> windowTitle;
+    std::unique_ptr<Autosave> autosave;
+    std::unique_ptr<DocumentSaver> documentSaver;
+    std::unique_ptr<DocumentCloser> documentCloser;
+    std::unique_ptr<DocumentReplacer> documentReplacer;
+    std::unique_ptr<MissingPdfQuestion> missingPdfQuestion;
+    std::unique_ptr<DocumentOpener> documentOpener;
+    std::unique_ptr<WorkRecovery> workRecovery;
+
     std::unique_ptr<CommandRegistry> commands;
     std::unique_ptr<PlaceholderRegistry> placeholders;
 
@@ -773,7 +613,6 @@ private:
     PluginController* pluginController;
 
     std::unique_ptr<ActionDatabase> actionDB;
-    std::optional<GuiLoadBenchmark> guiLoadBenchmark;
     template <Action a>
     friend struct ActionProperties;
 

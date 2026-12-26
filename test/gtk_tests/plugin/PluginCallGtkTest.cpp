@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include "control/ToolHandler.h"
+#include "control/files/DocumentOpener.h"
 
 #include "InstalledPluginFixture.h"
 #include "LuaApiFixture.h"
@@ -160,7 +161,7 @@ TEST_F(PluginCallTest, theAnswerOfADialogComesAfterTheDocumentWasClosed) {
     TestPlugin& p = load(ASKS);
     ASSERT_TRUE(p.call("ask"));
     pump();
-    control->newFile();
+    control->getDocumentOpener().newFile();
     pump();
     answer("1");
     ASSERT_EQ(p.output().size(), 1u);

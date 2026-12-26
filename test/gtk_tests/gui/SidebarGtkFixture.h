@@ -27,6 +27,7 @@
 #include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/RecolorParameters.h"
@@ -148,7 +149,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         gtk_window_set_default_size(control->getGtkWindow(), 1100, 900);
         window->show(nullptr);
         control->setShowSidebar(true);

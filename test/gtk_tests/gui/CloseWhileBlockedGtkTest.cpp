@@ -22,6 +22,7 @@
 
 #include "../DocumentEdit.h"
 #include "control/Control.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/BlockingJob.h"
 #include "control/jobs/PdfExportJob.h"
 #include "control/jobs/XournalScheduler.h"
@@ -34,7 +35,7 @@
 #include "model/Stroke.h"
 #include "model/XojPage.h"
 #include "pdf/base/XojPdfDocument.h"
-#include "undo/InsertUndoAction.h"
+#include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/raii/GObjectSPtr.h"
 
@@ -84,7 +85,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         window->show(nullptr);
         control->getScheduler()->start();
         for (size_t i = 1; i < PAGES; ++i) {
@@ -160,10 +161,7 @@ protected:
         stroke->setWidth(1);
         stroke->addPoint(Point(10, 10));
         stroke->addPoint(Point(20, 20));
-        Stroke* s = stroke.get();
-        Layer* layer = page->getSelectedLayer();
-        xoj::test::editDocument(*control, [&] { layer->addElement(std::move(stroke)); });
-        control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, s));
+        xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(stroke));
     }
 
     /// The "save before closing?" dialogs on screen

@@ -38,3 +38,21 @@ void PageHandler::fireElementsChanged(const std::vector<const Element*>& element
 void PageHandler::firePageChanged() {
     for (PageListener* pl: this->listeners) { pl->pageChanged(); }
 }
+
+void PageHandler::fireLayerListChanged() {
+    for (PageListener* pl: this->listeners) {
+        pl->layerListChanged();
+    }
+}
+
+void PageHandler::fireLayerInUseChanged() {
+    for (PageListener* pl: this->listeners) {
+        pl->layerInUseChanged();
+    }
+}
+
+void PageHandler::fireLayersLookChanged() {
+    for (PageListener* pl: this->listeners) {
+        pl->layersLookChanged();
+    }
+}

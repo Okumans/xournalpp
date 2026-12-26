@@ -41,6 +41,7 @@
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
+#include "control/files/DocumentOpener.h"
 #include "control/layer/LayerController.h"
 #include "control/stylebar/StyleBarController.h"
 #include "control/tools/EditSelection.h"
@@ -51,7 +52,7 @@
 #include "model/PageTransform.h"
 #include "model/Shape.h"
 #include "model/Text.h"
-#include "undo/InsertUndoAction.h"
+#include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/OutputStream.h"
 #include "util/serializing/BinObjectEncoding.h"
@@ -90,7 +91,7 @@ public:
     void startAfresh() {
         control->clearSelectionEndText();
         pump();
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         pump();
         control->getZoomControl()->setZoom(1.0);
         control->insertNewPage(1);
@@ -390,11 +391,8 @@ Done linkElement(Editor& ed, Random& r) {
     link->setLink(std::make_shared<UrlTarget>("https://example.invalid/"));
     link->setFont(XojFont("Sans", 20));
     link->move(at.first, at.second);
-    Link* raw = link.get();
     const PageRef page = ed.page();
-    Layer* layer = page->getSelectedLayer();
-    ed.edit([&] { layer->addElement(std::move(link)); });
-    ed.control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, raw));
+    xoj::undo::insertAsStep(*ed.control, page, *page->getSelectedLayer(), std::move(link));
     page->firePageChanged();
     return "";
 }

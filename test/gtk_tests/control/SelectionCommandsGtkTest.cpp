@@ -30,6 +30,8 @@
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
+#include "control/files/Autosave.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/PdfExportJob.h"
 #include "control/layer/LayerController.h"
@@ -100,7 +102,7 @@ protected:
     void prepare() {
         control->clearSelectionEndText();
         pump();
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         pump();
         control->getDocument()->setFilepath(dir / "document.xopp");
         // A document which is opened is fitted to the window, again after each change of its size
@@ -418,7 +420,7 @@ auto SelectionCommandsGtk::commands() -> std::vector<Command> {
             {"save", [this] { return savedXml(); }},
             {"autosave",
              [this] {
-                 return runJob(new AutosaveJob(control.get()),
+                 return runJob(new AutosaveJob(control->getAutosave()),
                                [this] { return plain(xoj::test::readXml(dir / ".document.autosave.xopp")); });
              }},
             {"emergency save",

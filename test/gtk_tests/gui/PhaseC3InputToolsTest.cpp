@@ -28,6 +28,7 @@
 #include "control/ToolEnums.h"
 #include "control/ToolHandler.h"
 #include "control/actions/ActionDatabase.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/ButtonConfig.h"
@@ -63,6 +64,7 @@
 #include "model/Stroke.h"
 #include "model/Text.h"
 #include "model/XojPage.h"
+#include "undo/EditRecorder.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/Color.h"
 #include "util/Matrix.h"
@@ -113,7 +115,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         ASSERT_TRUE(control->getCurrentPage());
         window->show(nullptr);
         pump(50);
@@ -321,8 +323,9 @@ TEST_F(PhaseC3InputToolsTest, ImageHandlerMismatchedPageDoesNotPushDanglingUndoA
     ASSERT_FALSE(img->renderBuffer().has_value());
 
     control->getUndoRedoHandler()->clearContents();
-    EXPECT_FALSE(ImageHandler::addImageToDocument(std::move(img), page0, control.get(), true));
-    EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
+    EditRecorder edit(*control->getDocument());
+    EXPECT_FALSE(ImageHandler::addImageToDocument(std::move(img), page0, control.get(), edit));
+    EXPECT_EQ(edit.finish("image"), nullptr);
 }
 
 TEST_F(PhaseC3InputToolsTest, TouchDrawingDisallowedDoesNotLatchAndAltEyedropperGuardsConflicts) {

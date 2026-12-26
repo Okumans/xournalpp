@@ -18,6 +18,7 @@
 #include "control/ToolEnums.h"
 #include "control/ToolHandler.h"
 #include "control/actions/ActionDatabase.h"
+#include "control/files/DocumentOpener.h"
 #include "control/settings/Settings.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
@@ -100,7 +101,7 @@ protected:
         customToolbar->load(kf, "CustomSizeOrFont", control->getPalette());
         g_key_file_unref(kf);
         window->toolbarSelected(customToolbar.get());
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         control->selectTool(TOOL_PEN);
         window->show(nullptr);
         GtkWidget* win = GTK_WIDGET(window->getWindow());

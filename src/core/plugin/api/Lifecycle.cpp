@@ -16,7 +16,8 @@
 #include "Tables.h"
 
 /**
- * Loads the plugin again, with what its folder has now. This happens once the call which asks for it has returned.
+ * Loads the plugin again, with what its folder has now. This happens once the call which asks for it has returned;
+ * its timers and programs end at once.
  * A plugin which was reloaded in this way cannot ask for it again while it is loaded or from initUi().
  *
  * Example: xoj.plugin.reload()
@@ -28,7 +29,7 @@ static int applib_pluginReload(lua_State* L) {
 
 /**
  * Switches the plugin off, as the plugin manager does: it stays off until the user switches it on there. This happens
- * once the call which asks for it has returned.
+ * once the call which asks for it has returned; its timers and programs end at once.
  *
  * Example: xoj.plugin.disable()
  */

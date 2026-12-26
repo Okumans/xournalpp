@@ -16,6 +16,7 @@
 #include <gtk/gtk.h>
 
 #include "control/Control.h"
+#include "control/files/DocumentOpener.h"
 #include "model/PageTransform.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -43,7 +44,7 @@ protected:
         cairo_show_text(cr, "needle");
         cairo_destroy(cr);
         cairo_surface_destroy(surface);
-        control->openFileWithoutSavingTheCurrentDocument(pdfPath, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(pdfPath, false, -1, [](bool) {});
         runMainLoop();
         ASSERT_EQ(control->getDocument()->getPageCount(), 2U);
     }

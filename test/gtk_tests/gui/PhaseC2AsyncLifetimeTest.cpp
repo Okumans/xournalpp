@@ -30,6 +30,8 @@
 #include "control/Control.h"
 #include "control/LatexController.h"
 #include "control/PrintHandler.h"
+#include "control/files/DocumentCloser.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
 #include "gui/GladeSearchpath.h"
@@ -131,7 +133,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         window->show(nullptr);
         drainMainContext();
         control->getScheduler()->start();
@@ -292,7 +294,7 @@ TEST_F(PhaseC2AsyncLifetimeTest, LinkPopoverEscapesSpecialMarkupAndHandlesNullPa
     EXPECT_TRUE(warnings.warnings.empty()) << warnings.warnings.front();
 
     // Null pageView must not crash positionPopover(): close document via public Control::close().
-    control->close([](bool) {}, /*allowDestroy=*/true, /*allowCancel=*/false, /*forceClose=*/true);
+    control->getDocumentCloser().close([](bool) {}, /*allowDestroy=*/true, /*allowCancel=*/false, /*forceClose=*/true);
     popover.linkTo(&link);
 }
 
@@ -359,7 +361,7 @@ TEST_F(PhaseC2AsyncLifetimeTest, PrintSessionCancelsCleanlyOnCloseAndPreservesCo
     EXPECT_TRUE(fs::exists(printCfg));
 
     // Closing the document cancels the active print session cleanly without UAF.
-    control->close([](bool) {}, /*allowDestroy=*/true, /*allowCancel=*/false, /*forceClose=*/true);
+    control->getDocumentCloser().close([](bool) {}, /*allowDestroy=*/true, /*allowCancel=*/false, /*forceClose=*/true);
     EXPECT_FALSE(control->hasActivePrintSession());
     EXPECT_TRUE(fs::exists(printCfg));
     drainMainContext();

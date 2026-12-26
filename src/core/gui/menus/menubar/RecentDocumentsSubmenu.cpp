@@ -6,6 +6,7 @@
 
 #include "control/Control.h"
 #include "control/RecentManager.h"
+#include "control/files/DocumentOpener.h"  // for DocumentOpener
 #include "gui/menus/MenuIndex.h"
 #include "gui/menus/StaticAssertActionNamespace.h"
 #include "util/Assert.h"
@@ -235,9 +236,9 @@ void RecentDocumentsSubmenu::setDisabled(bool disabled) {
 void RecentDocumentsSubmenu::openFileCallback(GSimpleAction* ga, GVariant* parameter, RecentDocumentsSubmenu* self) {
     const auto index = g_variant_get_uint64(parameter);
     if (index < self->xoppFiles.size()) {
-        self->control->openFile(self->xoppFiles[index]);
+        self->control->getDocumentOpener().openFile(self->xoppFiles[index]);
     } else if (index - self->xoppFiles.size() < self->pdfFiles.size()) {
-        self->control->openFile(self->pdfFiles[index - self->xoppFiles.size()]);
+        self->control->getDocumentOpener().openFile(self->pdfFiles[index - self->xoppFiles.size()]);
     } else {
         g_warning("RecentDocumentsSubmenu::openFileCallback: index %" G_GUINT64_FORMAT " out of bounds", index);
     }

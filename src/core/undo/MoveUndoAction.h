@@ -19,40 +19,24 @@
 
 #include "UndoAction.h"  // for UndoAction
 
-class Layer;
 class Control;
 class Element;
 
+/// Elements have been moved by a distance, on the layer they are on
 class MoveUndoAction: public UndoAction {
 public:
-    /**
-     * `places`: the positions the moved elements had on the source layer, for a move to another layer. Without them
-     * undo puts the elements on top
-     */
-    MoveUndoAction(Layer* sourceLayer, const PageRef& sourcePage, std::vector<Element*> selected, double mx, double my,
-                   Layer* targetLayer, PageRef targetPage, InsertionOrderRef places = {});
-    ~MoveUndoAction() override;
+    MoveUndoAction(const PageRef& page, std::vector<Element*> elements, double dx, double dy);
 
 public:
     bool undo(Control* control) override;
     bool redo(Control* control) override;
-    std::vector<PageRef> getPages() override;
     std::string getText() override;
 
 private:
-    void repaint();
-    void move();
+    void move(Control* control, double x, double y);
 
 private:
     std::vector<Element*> elements;
-    InsertionOrderRef places;  ///< where the elements go on the layer they are not on
-    PageRef targetPage;
-
-    Layer* sourceLayer = nullptr;
-    Layer* targetLayer = nullptr;
-
-    std::string text;
-
-    double dx = 0;
-    double dy = 0;
+    double dx;
+    double dy;
 };

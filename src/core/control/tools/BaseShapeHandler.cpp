@@ -16,8 +16,7 @@
 #include "model/Layer.h"                           // for Layer
 #include "model/Stroke.h"                          // for Stroke
 #include "model/XojPage.h"                         // for XojPage
-#include "undo/InsertUndoAction.h"                 // for InsertUndoAction
-#include "undo/UndoRedoHandler.h"                  // for UndoRedoHandler
+#include "undo/ElementSteps.h"                     // for insertAsStep
 #include "util/Assert.h"                           // for xoj_assert
 #include "util/DispatchPool.h"                     // for DispatchPool
 #include "view/overlays/ShapeToolView.h"           // for ShapeToolView
@@ -127,22 +126,13 @@ void BaseShapeHandler::onButtonReleaseEvent(const PositionInputData& pos, double
 
     Layer* layer = page->getSelectedLayer();
 
-    UndoRedoHandler* undo = control->getUndoRedoHandler();
-
     stroke->setPointVector(this->shape, &lastSnappingRange);
 
     Range repaintRange = lastSnappingRange;
     repaintRange.addPadding(0.5 * this->stroke->getWidth());
     this->viewPool->dispatchAndClear(xoj::view::ShapeToolView::FINALIZATION_REQUEST, repaintRange);
 
-    undo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, stroke.get()));
-
-    auto ptr = stroke.get();
-    Document* doc = control->getDocument();
-    doc->lock();
-    layer->addElement(std::move(stroke));
-    doc->unlock();
-    page->fireElementChanged(ptr);
+    page->fireElementChanged(xoj::undo::insertAsStep(*control, page, *layer, std::move(stroke)));
 
     control->getCursor()->updateCursor();
 }

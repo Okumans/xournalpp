@@ -16,9 +16,8 @@
 #include "model/Document.h"            // for Document
 #include "model/Link.h"                // for Link
 #include "model/XojPage.h"             // for XojPage
-#include "undo/DeleteUndoAction.h"     // for DeleteUndoAction
-#include "undo/GroupUndoAction.h"      // for GroupUndoAction
-#include "undo/InsertUndoAction.h"     // for InsertUndoAction
+#include "undo/EditRecorder.h"         // for EditRecorder
+#include "undo/ElementSteps.h"         // for insertAsStep
 #include "util/DispatchPool.h"         // for DispatchPool
 #include "util/PopupWindowWrapper.h"   // for PopupWindowWrapper
 #include "util/Rectangle.h"            // for Rectangle
@@ -85,15 +84,12 @@ void LinkHandler::startEditing(const PageRef& page, const int x, const int y) {
                     link->setAlignment(dlg->getLayout());
                     link->setFont(dlg->getFont());
                     link->move(x, y);
-                    Document* doc = control->getDocument();
-                    doc->lock();
-                    link->setLink(linkFromAddress(dlg->getURL(), *doc));
-                    const auto layer = page->getSelectedLayer();
-                    layer->addElement(std::move(linkOwn));
-                    doc->unlock();
+                    {
+                        std::shared_lock lock(*control->getDocument());
+                        link->setLink(linkFromAddress(dlg->getURL(), *control->getDocument()));
+                    }
+                    xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(linkOwn));
                     page->fireElementChanged(link);
-                    const auto undo = control->getUndoRedoHandler();
-                    undo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, link));
                 }),
                 []() {});
         dialog.show(control->getGtkWindow());
@@ -113,18 +109,18 @@ void LinkHandler::startEditing(const PageRef& page, const int x, const int y) {
                     link->move(pos.x, pos.y);
                     link->setExtras(linkElement->getExtras());
 
-                    const auto undo = control->getUndoRedoHandler();
-                    auto groupUndoAction = std::make_unique<GroupUndoAction>(_("Edit link"));
-                    auto deleteUndoAction = std::make_unique<DeleteUndoAction>(page, false);
-
-                    Document* doc = control->getDocument();
-                    doc->lock();
-                    link->setLink(linkFromAddress(dlg->getURL(), *doc));
-                    const auto layer = page->getSelectedLayer();
-                    // The new link takes the depth of the old one
-                    const Element::Index elementIndex = layer->indexOf(linkElement);
-                    ElementPtr orig = layer->replaceElement(linkElement, std::move(linkOwn));
-                    doc->unlock();
+                    EditRecorder edit(*control->getDocument());
+                    {
+                        EditRecorder::Together together(edit);
+                        link->setLink(linkFromAddress(dlg->getURL(), *control->getDocument()));
+                        // The new link takes the depth of the old one
+                        Layer& layer = *page->getSelectedLayer();
+                        if (layer.indexOf(linkElement) != Element::InvalidIndex) [[likely]] {
+                            edit.replace(page, layer, linkElement, std::move(linkOwn));
+                        } else {
+                            edit.insert(page, layer, std::move(linkOwn));
+                        }
+                    }
                     Range oldRange(linkElement->getSnappedBounds());
                     Range newRange(link->getSnappedBounds());
                     Range repaintRange = oldRange.unite(newRange);
@@ -134,14 +130,7 @@ void LinkHandler::startEditing(const PageRef& page, const int x, const int y) {
                     this->selectPopover->linkTo(nullptr);
                     this->selectPopover->popdown();
 
-                    if (elementIndex != Element::InvalidIndex) [[likely]] {
-                        deleteUndoAction->addElement(layer, std::move(orig), elementIndex);
-                    }
-
-                    groupUndoAction->addAction(std::move(deleteUndoAction));
-                    auto insertUndoAction = std::make_unique<InsertUndoAction>(page, layer, link);
-                    groupUndoAction->addAction(std::move(insertUndoAction));
-                    undo->addUndoAction(std::move(groupUndoAction));
+                    control->getUndoRedoHandler()->addUndoAction(edit.finish(_("Edit link")));
                 }),
                 aliveFlag.bind([this]() { this->highlightPopover->linkTo(nullptr); }));
         dialog.getPopup()->preset(linkElement->getFont(), linkElement->getText(), address, linkElement->getAlignment());

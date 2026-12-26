@@ -43,10 +43,6 @@ auto InsertDeletePageUndoAction::redo(Control* control) -> bool {
 auto InsertDeletePageUndoAction::insertPage(Control* control) -> bool {
     Document* doc = control->getDocument();
 
-    // just in case there would be a hang here,
-    // we'll clear the selection in redo as well
-    control->clearSelectionEndText();
-
     size_t insertPos = this->pagePos;
     {
         std::unique_lock<Document> lock(*doc);
@@ -64,11 +60,6 @@ auto InsertDeletePageUndoAction::insertPage(Control* control) -> bool {
 
 auto InsertDeletePageUndoAction::deletePage(Control* control) -> bool {
     Document* doc = control->getDocument();
-
-    // in order to fix the hang, we need to get out
-    // of text mode
-    //***This might kill whatever we've got selected
-    control->clearSelectionEndText();
 
     size_t pNr = npos;
     {

@@ -1,8 +1,9 @@
 /*
  * Xournal++
  *
- * The recorder of changes, with a document and no window: random sequences of inserting, removing, replacing and
- * reordering are undone, redone and rolled back, and the document is what it was each time
+ * The recorder of changes, with a document and no window: random sequences of inserting, removing, replacing
+ * and moving elements, and of inserting, removing and moving layers, are undone, redone and rolled back, and the
+ * document is what it was each time
  *
  * @license GNU GPLv2 or later
  */
@@ -11,6 +12,7 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -32,9 +34,18 @@ namespace {
 struct EventLog: PageListener {
     explicit EventLog(const PageRef& page) { registerToHandler(page); }
     void elementChanged(const Element* e) override { elements.push_back(e); }
+    void elementsChanged(const std::vector<const Element*>& changed, const Range&) override {
+        elements.insert(elements.end(), changed.begin(), changed.end());
+    }
     void pageChanged() override { ++pages; }
+    void layerListChanged() override { ++layerLists; }
+    void layerInUseChanged() override { ++layersInUse; }
+    void layersLookChanged() override { ++looks; }
     std::vector<const Element*> elements;
     int pages = 0;
+    int layerLists = 0;
+    int layersInUse = 0;
+    int looks = 0;
 };
 
 /// Layers without the window's LayerController
@@ -83,7 +94,7 @@ public:
         save.saveTo(&out);
         for (const PageRef& page: pages) {
             for (const Layer* layer: page->getLayersView()) {
-                out.data += "|";
+                out.data += "|" + std::to_string(reinterpret_cast<uintptr_t>(layer)) + ":";
                 for (const Element* e: layer->getElementsView()) {
                     out.data += std::to_string(reinterpret_cast<uintptr_t>(e)) + " ";
                 }
@@ -120,7 +131,7 @@ public:
             const PageRef& page = pages[below(pages.size())];
             Layer& layer = *page->getLayers()[below(page->getLayerCount())];
             const size_t size = layer.getElementsView().size();
-            switch (below(4)) {
+            switch (below(9)) {
                 case 0: {
                     const auto pos =
                             below(4) == 0 ? EditRecorder::ON_TOP : static_cast<Element::Index>(below(size + 1));
@@ -166,17 +177,67 @@ public:
                     ASSERT_EQ(order(layer), want);
                     break;
                 }
-                default: {
+                case 3: {
                     auto want = order(layer);
                     if (below(2) == 0) {
                         std::shuffle(want.begin(), want.end(), random);
                     } else if (size > 1) {
                         std::swap(want[below(size)], want[below(size)]);
                     }
-                    edit.reorder(page, layer, want);
+                    InsertionOrderRef places;
+                    for (size_t i = 0; i < size; ++i) {
+                        places.emplace_back(want[i], static_cast<Element::Index>(i));
+                    }
+                    edit.move(page, layer, page, layer, places);
                     ASSERT_EQ(order(layer), want);
                     break;
                 }
+                case 4: {
+                    // Some of them, anywhere, also to another page or back to the same layer
+                    const PageRef& targetPage = pages[below(pages.size())];
+                    Layer& target = *targetPage->getLayers()[below(targetPage->getLayerCount())];
+                    const auto moved = some(layer);
+                    const size_t others = target.getElementsView().size() - (&target == &layer ? moved.size() : 0);
+                    InsertionOrderRef places;
+                    for (const Element* e: moved) {
+                        places.emplace_back(e, below(3) == 0 ? EditRecorder::ON_TOP :
+                                                               static_cast<Element::Index>(below(others + 1)));
+                    }
+                    edit.move(page, layer, targetPage, target, places);
+                    ASSERT_EQ(target.getElementsView().size(), others + moved.size());
+                    for (const Element* e: moved) {
+                        ASSERT_NE(target.indexOf(e), Element::InvalidIndex);
+                    }
+                    break;
+                }
+                case 5: {
+                    auto added = std::make_unique<Layer>();
+                    for (size_t i = below(3); i > 0; --i) {
+                        added->addElement(stroke());
+                    }
+                    const Layer* raw = added.get();
+                    const size_t index = below(page->getLayerCount() + 1);
+                    ASSERT_EQ(edit.insertLayer(page, std::move(added), index), raw);
+                    ASSERT_EQ(page->getLayers()[index], raw);
+                    ASSERT_EQ(page->getSelectedLayerId(), index + 1);
+                    break;
+                }
+                case 6: {
+                    const size_t count = page->getLayerCount();
+                    edit.removeLayer(page, layer);
+                    ASSERT_EQ(page->getLayerCount(), std::max<size_t>(count - 1, 1));
+                    ASSERT_EQ(page->getSelectedLayerId(), page->getLayerCount());
+                    break;
+                }
+                case 7: {
+                    const size_t index = below(page->getLayerCount());
+                    edit.moveLayer(page, layer, index);
+                    ASSERT_EQ(page->getLayers()[index], &layer);
+                    break;
+                }
+                default:
+                    edit.useLayer(page, below(page->getLayerCount() + 1));
+                    break;
             }
         }
     }
@@ -262,7 +323,9 @@ TEST(EditRecorderTest, undoRedoAndRollbackTellThePageWhatChanged) {
         std::vector<const Element*> changed;
         std::set_symmetric_difference(before.begin(), before.end(), after.begin(), after.end(),
                                       std::back_inserter(changed));
-        ASSERT_TRUE(std::includes(log.elements.begin(), log.elements.end(), changed.begin(), changed.end()));
+        // A layer which comes or goes with its elements makes the whole page look different
+        ASSERT_TRUE(log.looks > 0 ||
+                    std::includes(log.elements.begin(), log.elements.end(), changed.begin(), changed.end()));
         ASSERT_EQ(log.pages, 0);
     }
 }
@@ -283,6 +346,75 @@ TEST(EditRecorderTest, aStepNamesItsPagesAndRedrawsTheOnesAskedFor) {
     step->undo(nullptr);
     EXPECT_EQ(first.pages, 0);
     EXPECT_EQ(second.pages, 1);
+}
+
+TEST(EditRecorderTest, changesWhichChangeNothingMakeNoStep) {
+    Fixture f(1);
+    const PageRef& page = f.pages[0];
+    Layer& layer = *page->getLayers()[0];
+    for (int i = 0; i < 3; ++i) {
+        layer.addElement(f.stroke());
+    }
+    const std::string start = f.state();
+    EditRecorder edit(f.doc);
+    InsertionOrderRef places;
+    for (const Element* e: layer.getElementsView()) {
+        places.emplace_back(e);  // on top, one after the other: as they are
+    }
+    edit.move(page, layer, page, layer, places);
+    edit.move(page, layer, page, layer, {});
+    edit.insert(page, layer, InsertionOrder());
+    edit.remove(page, layer, {});
+    edit.moveLayer(page, layer, 0);
+    edit.useLayer(page, page->getSelectedLayerId());
+    edit.changesWholePage(page);
+    EXPECT_EQ(edit.finish("nothing"), nullptr);
+    EXPECT_EQ(f.state(), start);
+}
+
+TEST(EditRecorderTest, layerChangesTellTheListAndTheLook) {
+    Fixture f(1);
+    const PageRef& page = f.pages[0];
+    page->setSelectedLayerId(1);
+    EventLog log(page);
+    EditRecorder edit(f.doc);
+    edit.insertLayer(page, std::make_unique<Layer>(), 1);
+    edit.tell();
+    EXPECT_EQ(log.layerLists, 1);
+    EXPECT_EQ(log.looks, 0) << "an empty layer shows nothing";
+    const auto inserted = edit.finish("Insert layer");
+
+    Layer& full = *page->getLayers()[0];
+    full.addElement(f.stroke());
+    edit.moveLayer(page, full, 2);
+    edit.useLayer(page, 1);
+    const auto moved = edit.finish("Move layer");
+    moved->undo(nullptr);
+    EXPECT_EQ(log.layerLists, 2);
+    EXPECT_EQ(log.looks, 1);
+    EXPECT_EQ(log.layersInUse, 1);
+    EXPECT_EQ(page->getLayers()[0], &full);
+}
+
+TEST(EditRecorderTest, togetherLocksTheDocumentOnce) {
+    Fixture f(1);
+    const PageRef& page = f.pages[0];
+    Layer& layer = *page->getLayers()[0];
+    const std::string start = f.state();
+    EditRecorder edit(f.doc);
+    {
+        EditRecorder::Together together(edit);
+        bool free = true;
+        std::thread([&] { free = f.doc.try_lock(); }).join();
+        EXPECT_FALSE(free);
+        edit.insert(page, layer, f.stroke());
+        edit.insertLayer(page, std::make_unique<Layer>(), 0);
+        edit.takeBack();
+    }
+    EXPECT_TRUE(f.doc.try_lock());
+    f.doc.unlock();
+    EXPECT_EQ(f.state(), start);
+    EXPECT_EQ(edit.finish("nothing"), nullptr);
 }
 
 }  // namespace

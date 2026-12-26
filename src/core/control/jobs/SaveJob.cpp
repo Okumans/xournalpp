@@ -10,6 +10,8 @@
 #include <glib.h>     // for g_warning, g_error, g_date_time_*
 
 #include "control/Control.h"                // for Control
+#include "control/files/DocumentCloser.h"   // for DocumentCloser
+#include "control/files/DocumentSaver.h"    // for DocumentSaver
 #include "control/jobs/BlockingJob.h"       // for BlockingJob
 #include "control/jobs/XournalScheduler.h"  // for XournalScheduler
 #include "control/xojfile/LoadHandler.h"    // for LoadHandler
@@ -100,7 +102,7 @@ void SaveJob::run() {
 
 void SaveJob::afterRun() {
     if (this->externalChange) {
-        this->control->cancelWaitingCloses();
+        this->control->getDocumentCloser().cancelWaitingCloses();
         Document* doc = this->control->getDocument();
         doc->lock_shared();
         const bool replaced = this->documentReplaced || doc->getContentId() != this->contentId;
@@ -113,13 +115,13 @@ void SaveJob::afterRun() {
         return;
     }
     if (!this->lastError.empty()) {
-        this->control->cancelWaitingCloses();
+        this->control->getDocumentCloser().cancelWaitingCloses();
         XojMsgBox::showErrorToUser(control->getGtkWindow(), this->lastError);
         callback(false);
     } else if (this->documentReplaced) {
         callback(false);
     } else {
-        this->control->resetSavedStatus(this->savedState);
+        this->control->getDocumentSaver().resetSavedStatus(this->savedState);
         callback(true);
     }
 }
@@ -160,9 +162,9 @@ void SaveJob::askAboutExternalChange() {
                     return;
                 }
                 if (response == SAVE_AS) {
-                    ctrl->saveAs(std::move(cb));
+                    ctrl->getDocumentSaver().saveAs(std::move(cb));
                 } else if (response == OVERWRITE) {
-                    ctrl->clearSelectionEndText();
+                    ctrl->settleForSaving();
                     auto* job = new SaveJob(ctrl, std::move(cb), std::nullopt, cid,
                                             OverwriteOptions{std::move(diskFingerprint)});
                     ctrl->getScheduler()->addJob(job, JOB_PRIORITY_URGENT);

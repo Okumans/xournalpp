@@ -63,8 +63,16 @@ void AppEvents::noteEdited(const PageRef& page) {
     }
 }
 
+void AppEvents::noteSetting(const std::string& plugin, const std::string& name) {
+    std::lock_guard lock(mutex);
+    if (!closed && hasSubscribers()) {
+        pending.set.settings[plugin].insert(name);
+        record(Event::SETTINGS, nullptr);
+    }
+}
+
 void AppEvents::note(Event event) {
-    xoj_assert(event != Event::PAGES_EDITED);
+    xoj_assert(event != Event::PAGES_EDITED && event != Event::SETTINGS);
     std::lock_guard lock(mutex);
     if (!closed && hasSubscribers()) {
         record(event, nullptr);
@@ -112,6 +120,8 @@ void AppEvents::record(Event event, const PageRef& page) {
         case Event::SAVED:
             pending.set.saved = true;
             break;
+        case Event::SETTINGS:
+            break;  // See noteSetting()
     }
     pending.empty = false;
     schedule();

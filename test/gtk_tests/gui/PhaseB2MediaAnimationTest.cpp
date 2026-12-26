@@ -18,6 +18,7 @@
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/RecolorParameters.h"
@@ -42,7 +43,7 @@
 #include "model/Point.h"
 #include "model/Stroke.h"
 #include "model/XojPage.h"
-#include "undo/InsertUndoAction.h"
+#include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/Color.h"
 #include "util/Matrix.h"
@@ -219,7 +220,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         ASSERT_TRUE(control->getCurrentPage());
 
         window->show(nullptr);
@@ -319,11 +320,12 @@ protected:
         const Image* ptr = img.get();
 
         if (pushUndo) {
-            control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, ptr));
+            xoj::undo::insertAsStep(*control, page, *layer, std::move(img));
+        } else {
+            control->getDocument()->lock();
+            layer->addElement(std::move(img));
+            control->getDocument()->unlock();
         }
-        control->getDocument()->lock();
-        layer->addElement(std::move(img));
-        control->getDocument()->unlock();
         page->fireElementChanged(ptr);
         return ptr;
     }
@@ -421,7 +423,7 @@ TEST_F(PhaseB2MediaAnimationTest, LazyLoadedAnimatedGifFromXoppDiscoveredWithout
 
     // Stop scheduler first to verify discovery happens purely on document load/sync without needing RenderJob!
     control->getScheduler()->stop();
-    control->openFileWithoutSavingTheCurrentDocument(xoppPath, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(xoppPath, false, -1, [](bool) {});
     // The GIF sits at the top of the page; make sure the viewport shows it (the initial scroll offset is not
     // guaranteed), then wait for the controller to discover it. The scheduler is stopped, so no RenderJob can help.
     xv()->scrollTo(0);

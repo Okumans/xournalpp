@@ -15,7 +15,9 @@
 #include "../gui/SidebarGtkFixture.h"
 #include "control/Control.h"
 #include "control/events/AppEvents.h"
-#include "undo/InsertUndoAction.h"
+#include "control/files/DocumentOpener.h"
+#include "control/files/DocumentSaver.h"
+#include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
 
 #include "InstalledPluginFixture.h"
@@ -41,9 +43,10 @@ protected:
 
     /// An edit of the user with an undo step
     void userEdit() {
-        Stroke* s = addStroke(100);
-        control->getUndoRedoHandler()->addUndoAction(
-                std::make_unique<InsertUndoAction>(page, page->getSelectedLayer(), s));
+        auto stroke = std::make_unique<Stroke>();
+        stroke->addPoint(Point(100, 100));
+        stroke->addPoint(Point(200, 100));
+        xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(stroke));
     }
 };
 
@@ -99,8 +102,8 @@ TEST_F(PluginEventsTest, tellsTheOtherKinds) {
 
     control->clearSelection();
     edit([&] { control->getDocument()->setFilepath(pdfPath.parent_path() / "xoj-events-saved.xopp"); });
-    control->resetSavedStatus(control->getUndoRedoHandler()->captureState());
-    control->openFileWithoutSavingTheCurrentDocument(pdfPath, false, -1, [](bool) {});
+    control->getDocumentSaver().resetSavedStatus(control->getUndoRedoHandler()->captureState());
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(pdfPath, false, -1, [](bool) {});
     pump();
     EXPECT_TRUE(has("saved "));
     EXPECT_TRUE(has("documentReplaced 1"));

@@ -106,11 +106,12 @@ TEST_F(SelectionOnLayer, itIsToldBeforeAnElementLeaves) {
                      kept.push_back(std::move(e));
                  }
              }},
-            {"replaceElement", [&] { kept.push_back(layer->replaceElement(at(1), stroke('x'))); }},
-            {"moveElementsTo", [&] { layer->moveElementsTo(other, {InsertionPositionRef(at(1))}); }},
             {"clearNoFree", [&] { kept = layer->clearNoFree(); }},
+            {"recorder, replace", [&] { recorder.replace(page, *layer, at(1), stroke('x')); }},
             {"recorder, remove", [&] { recorder.remove(page, *layer, std::vector<const Element*>{at(1)}); }},
-            {"recorder, reorder", [&] { recorder.reorder(page, *layer, {at(0), at(2), at(1), at(3), at(4)}); }},
+            {"recorder, move", [&] { recorder.move(page, *layer, page, *layer, {InsertionPositionRef(at(1), 3)}); }},
+            {"recorder, move elsewhere",
+             [&] { recorder.move(page, *layer, page, other, {InsertionPositionRef(at(1))}); }},
             {"the layer leaves the page",
              [&] {
                  page->removeLayer(layer);
@@ -142,7 +143,9 @@ TEST_F(SelectionOnLayer, itIsToldBeforeAnElementLeaves) {
                 << "what has to be drawn again";
         // It has let go: nothing is changed or told from now on
         EXPECT_EQ(selection->setColor(Color(0xff0000U)), nullptr);
-        EXPECT_TRUE(selection->takeElementsOff().empty());
+        EditRecorder nothing(document);
+        selection->takeElementsOff(nothing);
+        EXPECT_EQ(nothing.finish("nothing"), nullptr);
         layer->clearNoFree();
         EXPECT_EQ(told, 1);
     }
@@ -154,7 +157,8 @@ TEST_F(SelectionOnLayer, whatHappensToOthersDoesNotEndIt) {
     // (Kept, as a new stroke could get the address of a deleted one)
     const auto c = layer->removeElement(at(2));
     layer->insertElement(stroke('x'), 0);
-    const auto a = layer->replaceElement(at(1), stroke('y'));
+    const auto a = layer->removeElementAt(at(1), 1);
+    layer->insertElement(stroke('y'), 1);
     EXPECT_EQ(on(layer), "xybde");
     EXPECT_EQ(selection->getElementsView().size(), 2U);
     selection.reset();
@@ -176,34 +180,49 @@ TEST_F(SelectionOnLayer, itsOwnChangesOfTheOrder) {
     auto selection = select();
     selection->setOnElementsGone([] { FAIL(); });
 
-    auto [before, after] = selection->arrange([](Order& order) {
+    DocumentHandler handler;
+    Document document(&handler);
+    document.addPage(page);
+    EditRecorder edit(document);
+    selection->arrange(edit, [](Order& order) {
+        EXPECT_EQ(order[0].pos, 1);
+        EXPECT_EQ(order[1].pos, 3);
+    });
+    EXPECT_EQ(edit.finish("nothing"), nullptr);
+    selection->arrange(edit, [](Order& order) {
         order[0].pos = 3;
         order[1].pos = 4;
     });
     EXPECT_EQ(on(layer), "acebd");
-    EXPECT_EQ(before[0].pos, 1);
-    EXPECT_EQ(before[1].pos, 3);
+    const auto arranged = edit.finish("arrange");
 
     Layer* above = new Layer();
     above->addElement(stroke('x'));
     page->addLayer(above);
-    const auto origins = selection->moveToLayer(above);
+    selection->moveToLayer(edit, above);
+    const auto moved = edit.finish("move");
     EXPECT_EQ(on(layer), "ace");
     EXPECT_EQ(on(above), "xbd");
     EXPECT_EQ(selection->getSourceLayer(), above);
 
-    // Undo does it like this: a removal for the selection
+    // Undo is a removal for the selection
     int told = 0;
     selection->setOnElementsGone([&] { ++told; });
-    above->moveElementsTo(*layer, origins);
+    moved->undo(nullptr);
     EXPECT_EQ(on(layer), "acebd");
     EXPECT_EQ(told, 1);
+    arranged->undo(nullptr);
+    EXPECT_EQ(on(layer), "abcde");
 }
 
 TEST_F(SelectionOnLayer, copiesLieBelowTheirOriginals) {
     auto selection = select();
     std::vector<const Element*> originals{at(1), at(3)};
-    selection->continueWithCopies();
+    DocumentHandler handler;
+    Document document(&handler);
+    document.addPage(page);
+    EditRecorder edit(document);
+    selection->continueWithCopies(edit);
     EXPECT_EQ(layer->getElements().size(), 7U);
     EXPECT_EQ(at(2), originals[0]);
     EXPECT_FALSE(selection->getHiddenElements()->hides(originals[0]));
