@@ -54,7 +54,8 @@ inline void destroyMessageDialogs() {
 class InstalledPluginTest: public ::testing::Test, public ToolFixture {
 protected:
     /// Puts a plugin into the folder of the user. Before start()
-    void addPlugin(const std::string& name, const std::string& script, const std::string& ini = "") {
+    void addPlugin(const std::string& name, const std::string& script, const std::string& ini = "",
+                   bool defaultEnabled = true) {
         const fs::path plugins = Util::getConfigSubfolder("plugins");
         ASSERT_NE(plugins.string().find("xournalpp-test-xdg"), std::string::npos);
         const fs::path folder = plugins / name;
@@ -64,7 +65,9 @@ protected:
             result = plugins / "report.txt";
             files.push_back(result);
         }
-        std::ofstream(folder / "plugin.ini") << "[default]\nenabled=true\n\n[plugin]\nmainfile=main.lua\n" << ini;
+        std::ofstream(folder / "plugin.ini") << "[default]\nenabled=" << (defaultEnabled ? "true" : "false")
+                                             << "\n\n[plugin]\nmainfile=main.lua\n"
+                                             << ini;
         std::ofstream(folder / "main.lua") << "local resultFile = [==[" << result.string() << "]==]\n"
                                            << "function report(text)\n"
                                            << "  local f = assert(io.open(resultFile, 'a'))\n"
@@ -73,9 +76,9 @@ protected:
                                            << "end\n"
                                            << script;
     }
-    void start() {
+    void start(const std::function<void(Settings&)>& savedSettings = {}) {
         destroyMessageDialogs();  // Those of earlier tests
-        ToolFixture::setUp();
+        ToolFixture::setUp(savedSettings);
     }
     void install(const std::string& script, const std::string& ini = "") {
         addPlugin("calltest", script, ini);
