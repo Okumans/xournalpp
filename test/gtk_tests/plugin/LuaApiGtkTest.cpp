@@ -270,7 +270,21 @@ local calls = {
     setFont = function() app.setFont({ size = 12 }) end,
     registerUi = function() app.registerUi{ menu = 'a', callback = 'cb' } end,
     openDialog = function() app.openDialog('a', {'ok'}, 'cb') end,
+    glib_rename = function() app.glib_rename('/does/not/exist', '/does/not/exist/either') end,
+    getFilePath = function() app.getFilePath() end,
+    saveAs = function() app.saveAs() end,
+    msgbox = function() app.msgbox() end,
+    uiAction = function() app.uiAction() end,
+    sidebarAction = function() app.sidebarAction() end,
+    layerAction = function() app.layerAction() end,
+    getSidebarPageNo = function() app.getSidebarPageNo() end,
+    setSidebarPageNo = function() app.setSidebarPageNo() end,
+    showFloatingToolbox = function() app.showFloatingToolbox() end,
 }
+-- A function of `app` which this list does not call: a new one belongs here
+for name, value in pairs(app) do
+    if type(value) == 'function' and not calls[name] then report('not called', name) end
+end
 local function every(when)
     local names = {}
     for name in pairs(calls) do names[#names + 1] = name end
@@ -298,7 +312,7 @@ TEST(LuaApiLoadTest, noCallAtLoadTimeOrInInitUiEndsTheApplication) {
         plugin.initUi();
         auto out = plugin.output();
         EXPECT_TRUE(plugin.valid());
-        EXPECT_EQ(out.size(), 2u * 50u);
+        EXPECT_EQ(out.size(), 2u * 60u);
         for (const std::string& line: out) {
             if (line.find(" getStrokes ") != std::string::npos || line.find(" addStrokes ") != std::string::npos) {
                 EXPECT_NE(line.find("false"), std::string::npos) << line;
@@ -308,6 +322,57 @@ TEST(LuaApiLoadTest, noCallAtLoadTimeOrInInitUiEndsTheApplication) {
         ToolFixture::pump();
     }
     g_object_unref(app);
+}
+
+TEST_F(LuaApiTest, theFunctionsOfOtherVersionsSayWhatToUseInstead) {
+    const std::vector<std::pair<std::string, std::string>> missing = {
+            {"getFilePath", "app.fileDialogOpen()"},
+            {"saveAs", "app.fileDialogSave()"},
+            {"msgbox", "app.openDialog()"},
+            {"uiAction", "app.activateAction()"},
+            {"sidebarAction", "app.activateAction()"},
+            {"layerAction", "app.activateAction()"},
+            {"getSidebarPageNo", "nothing to use instead"},
+            {"setSidebarPageNo", "nothing to use instead"},
+            {"showFloatingToolbox", "nothing to use instead"},
+    };
+    for (const auto& [name, instead]: missing) {
+        SCOPED_TRACE(name);
+        auto out = run("report(pcall(function() app." + name + "('x') end))");
+        ASSERT_EQ(out.size(), 1u);
+        EXPECT_EQ(out[0].rfind("false ", 0), 0u) << out[0];
+        EXPECT_NE(out[0].find("app." + name + "()"), std::string::npos) << out[0];
+        EXPECT_NE(out[0].find(instead), std::string::npos) << out[0];
+        EXPECT_NE(out[0].find("main.lua:"), std::string::npos) << out[0];
+    }
+}
+
+TEST_F(LuaApiTest, theModuleXojTellsTheVersionOfTheInterface) {
+    auto out = run("report(xoj.apiVersion, require('xoj') == xoj, math.type(xoj.apiVersion))");
+    EXPECT_EQ(out, Lines{"2 true integer"});
+}
+
+TEST_F(LuaApiTest, aPluginForAVersionWhichExistsIsLoaded) {
+    for (const char* ini: {"", "api=1\n", "api=2\n"}) {
+        SCOPED_TRACE(ini);
+        TestPlugin& p = load("function run() report('ran') end", ini);
+        EXPECT_TRUE(p.valid());
+        EXPECT_EQ(p.loadProblem(), "");
+        EXPECT_TRUE(p.call("run"));
+        EXPECT_EQ(p.output(), Lines{"ran"});
+    }
+}
+
+TEST_F(LuaApiTest, aPluginForAnotherVersionIsNotLoadedAndTheMessageNamesIt) {
+    for (const std::string api: {"3", "0", "-1", "two", "1.5", ""}) {
+        SCOPED_TRACE(api);
+        TestPlugin& p = load("report('loaded')\nfunction run() report('ran') end", "api=" + api + "\n");
+        EXPECT_FALSE(p.valid());
+        EXPECT_NE(p.loadProblem().find("\"test\""), std::string::npos) << p.loadProblem();
+        EXPECT_NE(p.loadProblem().find(api), std::string::npos) << p.loadProblem();
+        EXPECT_FALSE(p.call("run"));
+        EXPECT_EQ(p.output(), Lines{});
+    }
 }
 
 TEST_F(LuaApiTest, getElementCountCountsEveryKind) {

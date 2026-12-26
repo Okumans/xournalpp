@@ -23,6 +23,7 @@
 #include "gui/toolbarMenubar/PluginPlaceholderLabel.h"  // for the PlaceholderLabel Plugin
 #include "gui/toolbarMenubar/ToolMenuHandler.h"         // for ToolMenuHandler
 #include "util/i18n.h"                                  // for _
+#include "util/raii/CStringWrapper.h"                   // for OwnedCString
 #include "util/raii/GObjectSPtr.h"
 
 #include "config.h"  // for PROJECT_VERSION
@@ -40,7 +41,7 @@ extern "C" {
  ** these libs are loaded by lua.c and are readily available to any Lua
  ** program
  */
-constexpr std::array loadedlibs{luaL_Reg{"app", luaopen_app}};
+constexpr std::array loadedlibs{luaL_Reg{"app", luaopen_app}, luaL_Reg{"xoj", luaopen_xoj}};
 
 namespace {
 
@@ -345,6 +346,12 @@ void Plugin::loadIni() {
     defaultEnabled = defaultEnabledStr == "true";
     enabled = defaultEnabled;
 
+    // The version of the interface the script is written for. An empty "api=" is wrong too
+    const auto api = xoj::util::OwnedCString::assumeOwnership(g_key_file_get_string(config, "plugin", "api", nullptr));
+    if (api.get() != nullptr) {
+        checkApiVersion(api.get());
+    }
+
     // Seconds a call may run for, if the script needs more than the usual
     if (const double seconds = g_key_file_get_double(config, "plugin", "timeLimit", nullptr); seconds > 0) {
         clock.setLimit(
@@ -354,6 +361,19 @@ void Plugin::loadIni() {
     g_key_file_free(config);
 
     this->valid = true;
+}
+
+void Plugin::checkApiVersion(const char* api) {
+    gint64 version = 0;
+    if (!g_ascii_string_to_signed(api, 10, 1, G_MAXINT, &version, nullptr)) {
+        loadProblem = FS(_F("The plugin \"{1}\" was not loaded: \"api={2}\" in its plugin.ini is not a version of the "
+                            "plugin interface. This version of Xournal++ has the versions 1 to {3}.") %
+                         name % api % xoj::plugin::API_VERSION);
+    } else if (version > xoj::plugin::API_VERSION) {
+        loadProblem = FS(_F("The plugin \"{1}\" was not loaded: it needs version {2} of the plugin interface, and "
+                            "this version of Xournal++ has versions up to {3}. A newer Xournal++ may run it.") %
+                         name % version % xoj::plugin::API_VERSION);
+    }
 }
 
 void Plugin::registerXournalppLibs(lua_State* luaPtr) {
@@ -406,7 +426,11 @@ void Plugin::loadScript() {
         return;
     }
 
-
+    if (!loadProblem.empty()) {
+        reportError(loadProblem);
+        this->valid = false;
+        return;
+    }
     // Create Lua state variable
     lua.reset(luaL_newstate());
     clock.install(lua.get());
@@ -540,6 +564,7 @@ void Plugin::reportError(const std::string& message) {
 }
 
 auto Plugin::getName() const -> std::string const& { return name; }
+auto Plugin::getLoadProblem() const -> std::string const& { return loadProblem; }
 auto Plugin::getDescription() const -> std::string const& { return description; }
 auto Plugin::getAuthor() const -> std::string const& { return author; }
 auto Plugin::getVersion() const -> std::string const& { return version; }
