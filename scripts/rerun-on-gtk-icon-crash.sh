@@ -8,6 +8,8 @@
 #   - the program died of SIGSEGV and no test had failed,
 #   - GObject complained about a reference to a finalized object,
 #   - the crash is in the icon lookup, called from GTK.
+# Where several test programs run at once, XOPP_CRASH_PID_FILE names a file with the process ID of this one, and only
+# the core dump of that process is looked at. The core dumps' names have to begin with it then.
 set -u
 cores=$1
 shift
@@ -22,9 +24,11 @@ is_known_crash() {
     [ "$1" = 139 ] || return 1
     ! grep -aq '^\[  FAILED  \]' "$log" || return 1
     grep -aq "object_ref: assertion '!object_already_finalized' failed" "$log" || return 1
-    core=$(find "$cores" -type f -newer "$started" | head -n 1)
+    name='*'
+    [ -z "${XOPP_CRASH_PID_FILE:-}" ] || name="$(cat "$XOPP_CRASH_PID_FILE").*"
+    core=$(find "$cores" -type f -newer "$started" -name "$name" | head -n 1)
     [ -n "$core" ] || return 1
-    command -v gdb > /dev/null || sudo apt-get install -y --no-install-recommends gdb > /dev/null || return 1
+    command -v gdb > /dev/null || sudo apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends gdb > /dev/null || return 1
     program=$(basename "$core")
     program=${program#*.}
     # The first frames of the thread that crashed

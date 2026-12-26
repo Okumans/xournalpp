@@ -145,24 +145,19 @@ jobs:
         working-directory: ${{github.workspace}}/build
       - name: 'Run gtk-integration tests'
         # Todo: Port this to MacOS and Windows
-        # Run inside a headless Wayland compositor (cage, software renderer), the same setup used locally.
+        # Run inside headless Wayland compositors (cage, software renderer), the same setup used locally.
+        # The script runs the suite in several parts at the same time and checks that all tests ran.
         run: |
           sudo apt-get install -y cage
           cmake --build . --target test-gtk-integration
-          export XDG_RUNTIME_DIR="$(mktemp -d)"
-          chmod 700 "$XDG_RUNTIME_DIR"
-          # cage may not forward the client's exit status, so record it explicitly
-          WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 CI=true \
-            cage -- sh -c './test/test-gtk-integration; echo $? > gtk-integration.rc'
-          exit "$(cat gtk-integration.rc)"
+          CI=true "$GITHUB_WORKSPACE/scripts/run-gtk-tests-in-parts.sh" wayland ./test/test-gtk-integration
         working-directory: ${{github.workspace}}/build
       - name: 'Run gtk-integration tests (X11)'
         # Same suite as an X11 client under xvfb: the X11 backend takes different paths (e.g. window handle export).
         if: always() && steps.build-test.outcome == 'success'
         run: |
           sudo apt-get install -y xvfb
-          GDK_BACKEND=x11 CI=true "$GITHUB_WORKSPACE/scripts/rerun-on-gtk-icon-crash.sh" "$RUNNER_TEMP/cores" \
-            xvfb-run -a ./test/test-gtk-integration
+          CI=true "$GITHUB_WORKSPACE/scripts/run-gtk-tests-in-parts.sh" x11 ./test/test-gtk-integration "$RUNNER_TEMP/cores"
         working-directory: ${{github.workspace}}/build
       - name: 'Run display-dependent unit tests'
         # These tests skip themselves without a GTK display, so the plain test-units runs above never exercise them.
