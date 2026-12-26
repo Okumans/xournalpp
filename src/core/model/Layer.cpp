@@ -162,34 +162,6 @@ void Layer::insertElements(InsertionOrder elts) {
     }
 }
 
-auto Layer::replaceElement(const Element* old, ElementPtr replacement) -> ElementPtr {
-    auto [removed, pos] = removeElement(old);
-    if (removed) {
-        insertElement(std::move(replacement), pos);
-    } else {
-        addElement(std::move(replacement));
-    }
-    return std::move(removed);
-}
-
-auto Layer::moveElementsTo(Layer& target, const InsertionOrderRef& places) -> InsertionOrderRef {
-    std::unordered_map<const Element*, Element::Index> destinations;
-    InsertionOrderRef wanted;
-    wanted.reserve(places.size());
-    for (const auto& [e, pos]: places) {
-        destinations.emplace(e, pos);
-        wanted.emplace_back(e);  // Where it is on this layer is looked up
-    }
-
-    InsertionOrder moved = removeElementsAt(wanted);
-    InsertionOrderRef origins = refInsertionOrder(moved);
-    for (auto& [e, pos]: moved) {
-        pos = destinations.at(e.get());
-    }
-    target.insertElements(std::move(moved));
-    return origins;
-}
-
 auto Layer::clearNoFree() -> std::vector<ElementPtr> {
     tellLeaving(getElementsView().clone());
     return std::exchange(this->elements, {});

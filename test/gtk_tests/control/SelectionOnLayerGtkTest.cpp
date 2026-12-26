@@ -119,8 +119,7 @@ TEST_F(SelectionOnLayerGtk, whatTakesAnElementAwayEndsTheSelection) {
             {"the end of the layer",
              [&] {
                  Layer* layer = page->getSelectedLayer();
-                 control->getLayerController()->removeLayer(page, layer);
-                 delete layer;
+                 recorder->removeLayer(page, *layer);  // The command ends the selection first
              }},
     };
     for (const auto& [name, take]: ways) {

@@ -50,9 +50,3 @@ using InsertionOrder = std::vector<InsertionPosition>;
 // using InsertionOrderRef = std::span<InsertionPositionRef const>; (cpp20, optional cpp26 (implicit conversion from
 // vector))
 using InsertionOrderRef = std::vector<InsertionPositionRef>;
-
-inline auto refInsertionOrder(InsertionOrder const& order) -> InsertionOrderRef {
-    InsertionOrderRef ref(order.size());
-    std::transform(order.begin(), order.end(), ref.begin(), [](auto const& pos) { return pos.ref(); });
-    return ref;
-}

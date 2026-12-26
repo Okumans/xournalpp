@@ -36,11 +36,11 @@
 #include "model/Text.h"                           // for Text
 #include "model/XojPage.h"                        // for XojPage
 #include "undo/ColorUndoAction.h"                 // for ColorUndoAction
+#include "undo/EditRecorder.h"                    // for EditRecorder
 #include "undo/FillUndoAction.h"                  // for FillUndoAction
 #include "undo/FontUndoAction.h"                  // for FontUndoAction
 #include "undo/GeometryUndoAction.h"              // for GeometryUndoAction
 #include "undo/GroupUndoAction.h"                 // for GroupUndoAction
-#include "undo/InsertUndoAction.h"                // for InsertsUndoAction
 #include "undo/LineStyleUndoAction.h"             // for LineStyleUndoAction
 #include "undo/LinkUndoAction.h"                  // for LinkUndoAction
 #include "undo/MoveUndoAction.h"                  // for MoveUndoAction
@@ -174,64 +174,56 @@ auto EditSelectionContents::getArea() const -> Range {
     return area;
 }
 
-auto EditSelectionContents::takeElementsOff() -> InsertionOrder {
-    InsertionOrder taken;
+void EditSelectionContents::takeElementsOff(EditRecorder& edit) {
     if (this->selected.empty()) {
-        return taken;
+        return;
     }
     this->areaOfGone = getArea();
-    const InsertionOrderRef places = getHomes();
+    const std::vector<const Element*> elements(this->selected.begin(), this->selected.end());
     dropElements();  // First: this is no news to it then
-    const auto lock = lockDocument(this->xournal);
-    return this->sourceLayer->removeElementsAt(places);
+    edit.remove(this->sourcePage, *this->sourceLayer, elements);
 }
 
-auto EditSelectionContents::arrange(const std::function<void(InsertionOrderRef&)>& newPlaces) -> Arranged {
-    Arranged result;
+void EditSelectionContents::arrange(EditRecorder& edit, const std::function<void(InsertionOrderRef&)>& newPlaces) {
     if (this->selected.empty()) {
-        return result;
+        return;
     }
-    const auto lock = lockDocument(this->xournal);
     std::vector<SelectedElement> elements;
+    InsertionOrderRef places;
     Element::Index pos = 0;
     for (const auto& e: this->sourceLayer->getElements()) {
         if (this->hidden->hides(e.get())) {
-            result.before.emplace_back(e.get(), pos);
+            places.emplace_back(e.get(), pos);
             elements.push_back({e.get(), pos});
         }
         ++pos;
     }
-    result.after = result.before;
-    newPlaces(result.after);
+    newPlaces(places);
     for (size_t i = 0; i < elements.size(); ++i) {
-        elements[i].home = result.after[i].pos;
+        elements[i].home = places[i].pos;
     }
     setElements(elements);
-    moveElementsToLayer(this->sourceLayer);
-    return result;
+    moveElementsToLayer(edit, this->sourcePage, this->sourceLayer);
 }
 
-auto EditSelectionContents::moveElementsToLayer(Layer* target) -> InsertionOrderRef {
+void EditSelectionContents::moveElementsToLayer(EditRecorder& edit, const PageRef& targetPage, Layer* target) {
     Layer* const from = this->sourceLayer;
     setLayer(nullptr);  // It knows
-    auto origins = from->moveElementsTo(*target, getHomes());
+    edit.move(this->sourcePage, *from, targetPage, *target, getHomes());
     setLayer(target);
     // The homes give the order on the new layer
     auto elements = getSelectedElements();
     std::stable_sort(elements.begin(), elements.end(), [](const auto& a, const auto& b) { return a.home < b.home; });
     setElements(elements);
-    return origins;
 }
 
-auto EditSelectionContents::moveToLayer(Layer* target) -> InsertionOrderRef {
-    if (this->selected.empty()) {
-        return {};
+void EditSelectionContents::moveToLayer(EditRecorder& edit, Layer* target) {
+    if (!this->selected.empty()) {
+        moveElementsToLayer(edit, this->sourcePage, target);
     }
-    const auto lock = lockDocument(this->xournal);
-    return moveElementsToLayer(target);
 }
 
-void EditSelectionContents::continueWithCopies() {
+void EditSelectionContents::continueWithCopies(EditRecorder& edit) {
     if (this->selected.empty()) {
         return;
     }
@@ -258,8 +250,7 @@ void EditSelectionContents::continueWithCopies() {
     }
     xoj::shape::remapIds(batch);
 
-    const auto lock = lockDocument(this->xournal);
-    this->sourceLayer->insertElements(std::move(owned));
+    edit.insert(this->sourcePage, *this->sourceLayer, std::move(owned));
     this->remembered = std::move(ofCopies);
     setElements(copies);
 }
@@ -284,17 +275,17 @@ void EditSelectionContents::forEachElement(std::function<void(const Element*)> f
 }
 
 namespace {
-/// Merges the undo actions of the strokes and of the shapes of a selection: one action for the user
-auto combineUndoActions(UndoActionPtr strokes, UndoActionPtr shapes) -> UndoActionPtr {
-    if (!strokes) {
-        return shapes;
+/// Both as one action for the user, `first` done before `second`. Either may be missing
+auto combineUndoActions(UndoActionPtr first, UndoActionPtr second) -> UndoActionPtr {
+    if (!first) {
+        return second;
     }
-    if (!shapes) {
-        return strokes;
+    if (!second) {
+        return first;
     }
     auto group = std::make_unique<GroupUndoAction>();
-    group->addAction(std::move(strokes));
-    group->addAction(std::move(shapes));
+    group->addAction(std::move(first));
+    group->addAction(std::move(second));
     return group;
 }
 }  // namespace
@@ -1014,8 +1005,16 @@ auto EditSelectionContents::release(const SelectionFrame& now, CursorSelectionTy
     const bool resized = resizedBetween(this->frame, now);
     UndoActionPtr step;
     UndoActionPtr unbound;
+    std::optional<EditRecorder> edit;  // To another layer
     {
-        const auto lock = lockDocument(this->xournal);
+        std::optional<EditRecorder::Together> together;
+        std::unique_lock<Document> lock;
+        if (layer != this->sourceLayer) {
+            xoj_assert(this->xournal);
+            together.emplace(edit.emplace(*this->xournal->getControl()->getDocument()));
+        } else {
+            lock = lockDocument(this->xournal);
+        }
         if (resized || turnedBetween(this->frame, now)) {
             const auto before = rememberElements();
             // First, so that the base has no binding which putting it back would bring back
@@ -1040,13 +1039,14 @@ auto EditSelectionContents::release(const SelectionFrame& now, CursorSelectionTy
             if (type == CURSOR_SELECTION_MOVE &&
                 (dx != 0 || dy != 0 || layer != this->sourceLayer || targetPage != this->sourcePage)) {
                 unbound = unbindFromOthers(targetPage);
-                Layer* const from = this->sourceLayer;
-                InsertionOrderRef origins;
-                if (layer != from) {
-                    origins = moveElementsToLayer(layer);
+                if (edit) {
+                    moveElementsToLayer(*edit, targetPage, layer);
+                    edit->changesWholePage(this->sourcePage);
+                    edit->changesWholePage(targetPage);
                 }
-                step = std::make_unique<MoveUndoAction>(from, this->sourcePage, this->selected, dx, dy, layer,
-                                                        targetPage, std::move(origins));
+                if (dx != 0 || dy != 0 || !edit) {
+                    step = std::make_unique<MoveUndoAction>(targetPage, this->selected, dx, dy);
+                }
             }
         }
         this->frame = now;
@@ -1055,6 +1055,9 @@ auto EditSelectionContents::release(const SelectionFrame& now, CursorSelectionTy
         }
         this->sourcePage = targetPage;
         this->sourceView = targetView;
+    }
+    if (edit) {
+        step = combineUndoActions(edit->finish(_("Move")), std::move(step));
     }
     // (The first one names the group: Move, Scale or Rotation)
     return combineUndoActions(std::move(step), std::move(unbound));

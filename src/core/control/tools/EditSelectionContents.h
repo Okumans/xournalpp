@@ -45,6 +45,7 @@
 #include "CursorSelectionType.h"  // for CursorSelectionType
 #include "SelectionTransform.h"   // for SelectionTransform, SelectionFrame
 
+class EditRecorder;
 class UndoRedoHandler;
 class Layer;
 class XojPageView;
@@ -154,24 +155,21 @@ public:
     /// Where the elements are, and those which it had before it lost them
     auto getArea() const -> Range;
 
-    /// Takes the elements off their layer: with the places they had there. The selection is empty then.
-    [[nodiscard]] auto takeElementsOff() -> InsertionOrder;
+    // These make their change with the recorder of the caller, which gets the undo step from it
 
-    struct Arranged {
-        InsertionOrderRef before;
-        InsertionOrderRef after;
-    };
+    /// Takes the elements off their layer. The selection is empty then.
+    void takeElementsOff(EditRecorder& edit);
+
     /// Puts the elements elsewhere on their layer, lowest first. `newPlaces` changes the places they have now to those
     /// in the resulting list.
-    auto arrange(const std::function<void(InsertionOrderRef&)>& newPlaces) -> Arranged;
+    void arrange(EditRecorder& edit, const std::function<void(InsertionOrderRef&)>& newPlaces);
 
     /// Puts the elements on another layer of the page.
-    /// @return the places they had: Layer::moveElementsTo() brings them back exactly
-    auto moveToLayer(Layer* target) -> InsertionOrderRef;
+    void moveToLayer(EditRecorder& edit, Layer* target);
 
     /// Puts copies of the elements on the layer and goes on with them, as if the gestures so far had been made with
     /// them. The originals stay where they are.
-    void continueWithCopies();
+    void continueWithCopies(EditRecorder& edit);
 
     /// While the drag of a handle runs, a copy of the only element is shown in its place. nullptr: the element itself
     void setShownInstead(const Element* copy);
@@ -257,8 +255,8 @@ private:
     /// Forgets the elements. They are not touched.
     void dropElements();
     void setLayer(Layer* layer);
-    /// Takes the elements to `target`, each to its home. The document is locked.
-    auto moveElementsToLayer(Layer* target) -> InsertionOrderRef;
+    /// Takes the elements from their layer to their homes on `target`, which may be the same layer
+    void moveElementsToLayer(EditRecorder& edit, const PageRef& targetPage, Layer* target);
     auto getHomes() const -> InsertionOrderRef;
 
     /// Paints copies of the elements as they are shown, on a page scaled by `zoom`

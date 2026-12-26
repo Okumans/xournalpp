@@ -52,8 +52,7 @@
 #include "model/TexImage.h"
 #include "model/Text.h"
 #include "model/XojPage.h"
-#include "undo/InsertUndoAction.h"
-#include "undo/MoveUndoAction.h"
+#include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/OutputStream.h"
 #include "util/serializing/BinObjectEncoding.h"
@@ -147,7 +146,13 @@ struct EventLog: PageListener {
     explicit EventLog(const PageRef& page) { registerToHandler(page); }
     void rangeChanged(Range&) override { ++ranges; }
     void elementChanged(const Element* e) override { elements.push_back(e); }
-    void elementsChanged(const std::vector<const Element*>&, const Range&) override { ++batches; }
+    void elementsChanged(const std::vector<const Element*>& changed, const Range& range) override {
+        for (const Element* e: changed) {
+            elements.push_back(e);
+            EXPECT_TRUE(range.contains(e->getBoundingBox().x, e->getBoundingBox().y))
+                    << "the part which is drawn again";
+        }
+    }
     void pageChanged() override { ++pages; }
 
     /// The elements told about, each once or more often, in no particular order
@@ -157,12 +162,11 @@ struct EventLog: PageListener {
     }
     void clear() {
         elements.clear();
-        ranges = batches = pages = 0;
+        ranges = pages = 0;
     }
 
     std::vector<const Element*> elements;
     int ranges = 0;
-    int batches = 0;
     int pages = 0;
 };
 
@@ -226,11 +230,16 @@ protected:
     }
 
     /// A horizontal stroke at height y
-    Stroke* addStroke(double y, Layer* target = nullptr) {
+    static std::unique_ptr<Stroke> makeStroke(double y) {
         auto stroke = std::make_unique<Stroke>();
         stroke->addPoint(Point(100, y));
         stroke->addPoint(Point(200, y));
         stroke->setWidth(2);
+        return stroke;
+    }
+
+    Stroke* addStroke(double y, Layer* target = nullptr) {
+        auto stroke = makeStroke(y);
         Stroke* raw = stroke.get();
         edit([&] { (target ? target : layer())->addElement(std::move(stroke)); });
         return raw;
@@ -439,9 +448,7 @@ TEST_F(UndoExactGtkTest, drawingOnTheLayerWhichReplacedTheDeletedOne) {
     expectExactUndoRedo(
             [&] {
                 layers().deleteCurrentLayer();
-                Layer* target = layer();
-                Stroke* stroke = addStroke(150, target);
-                control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, target, stroke));
+                xoj::undo::insertAsStep(*control, page, *layer(), makeStroke(150));
             },
             {}, 2);
 }
@@ -714,7 +721,7 @@ TEST_F(UndoExactGtkTest, theEraserTellsThePageWhatChanged) {
             step == 0 ? undo() : redo();
             EXPECT_EQ(log.told(), changed(before, after));
             EXPECT_EQ(log.pages, g.pagesOnUndo);
-            EXPECT_EQ(log.ranges + log.batches, 0);
+            EXPECT_EQ(log.ranges, 0);
         }
         undo();
     }
@@ -803,8 +810,7 @@ TEST_F(UndoExactGtkTest, paperColorCanBeUndone) {
 
 // MODEL-9
 TEST_F(UndoExactGtkTest, insertingALinkIsNamed) {
-    Link* link = add(std::make_unique<Link>(), 100, 100);
-    control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer(), link));
+    xoj::undo::insertAsStep(*control, page, *layer(), std::make_unique<Link>());
     EXPECT_NE(control->getUndoRedoHandler()->undoDescription().find("link"), std::string::npos)
             << control->getUndoRedoHandler()->undoDescription();
 }

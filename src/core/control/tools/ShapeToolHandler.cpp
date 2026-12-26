@@ -25,8 +25,7 @@
 #include "model/ShapeBinding.h"                  // for boundPoint
 #include "model/ShapeTypes.h"                    // for isClosedKind, ShapeEnd
 #include "model/XojPage.h"                       // for XojPage
-#include "undo/InsertUndoAction.h"               // for InsertUndoAction
-#include "undo/UndoRedoHandler.h"                // for UndoRedoHandler
+#include "undo/ElementSteps.h"                   // for insertAsStep
 #include "util/Assert.h"                         // for xoj_assert
 #include "util/DispatchPool.h"                   // for DispatchPool
 #include "view/overlays/ShapePreviewView.h"      // for ShapePreviewView
@@ -327,14 +326,7 @@ void ShapeToolHandler::onButtonReleaseEvent(const PositionInputData& pos, double
     this->viewPool->dispatchAndClear(xoj::view::ShapePreviewView::FINALIZATION_REQUEST, this->lastRange);
 
     Layer* layer = page->getSelectedLayer();
-    auto* ptr = this->shape.get();
-    control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, ptr));
-
-    Document* doc = control->getDocument();
-    doc->lock();
-    layer->addElement(std::move(this->shape));
-    doc->unlock();
-    page->fireElementChanged(ptr);
+    page->fireElementChanged(xoj::undo::insertAsStep(*control, page, *layer, std::move(this->shape)));
 
     this->lastRange = Range();
     control->getCursor()->updateCursor();

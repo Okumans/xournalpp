@@ -23,8 +23,7 @@
 #include "model/SplineSegment.h"                 // for SplineSegment
 #include "model/Stroke.h"                        // for Stroke
 #include "model/XojPage.h"                       // for XojPage
-#include "undo/InsertUndoAction.h"               // for InsertUndoAction
-#include "undo/UndoRedoHandler.h"                // for UndoRedoHandler
+#include "undo/ElementSteps.h"                   // for insertAsStep
 #include "util/Assert.h"                         // for xoj_assert
 #include "util/DispatchPool.h"
 #include "view/overlays/SplineToolView.h"
@@ -270,17 +269,8 @@ void SplineHandler::finalizeSpline() {
     stroke->setPointVector(linearizeSpline(data));
     stroke->freeUnusedPointItems();
 
-    Layer* layer = page->getSelectedLayer();
-
-    UndoRedoHandler* undo = control->getUndoRedoHandler();
-    undo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, stroke.get()));
-
-    auto ptr = stroke.get();
-    Document* doc = control->getDocument();
-    doc->lock();
-    layer->addElement(std::move(stroke));
-    doc->unlock();
-    auto rg = this->computeTotalRepaintRange(data, ptr->getWidth());
+    auto rg = this->computeTotalRepaintRange(data, stroke->getWidth());
+    auto* ptr = xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(stroke));
     this->viewPool->dispatchAndClear(xoj::view::SplineToolView::FINALIZATION_REQUEST, rg);
 
     // Wait until this finishes before releasing `stroke`, so that PageView::elementChanged does not needlessly rerender

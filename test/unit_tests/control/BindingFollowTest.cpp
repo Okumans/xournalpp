@@ -28,7 +28,7 @@
 #include "model/Text.h"
 #include "model/TextAlignment.h"
 #include "model/XojPage.h"
-#include "undo/DeleteUndoAction.h"
+#include "undo/EditRecorder.h"
 #include "undo/GeometryUndoAction.h"
 #include "undo/GroupUndoAction.h"
 #include "undo/MoveUndoAction.h"
@@ -133,7 +133,7 @@ struct Fixture {
             case Op::MoveB: {
                 std::vector<Element*> elts{boxB};
                 boxB->move(25.0, -30.0);
-                undo->addUndoAction(std::make_unique<MoveUndoAction>(layer, page, elts, 25.0, -30.0, layer, page));
+                undo->addUndoAction(std::make_unique<MoveUndoAction>(page, elts, 25.0, -30.0));
                 break;
             }
             case Op::ScaleB: {
@@ -329,10 +329,9 @@ TEST(BindingFollow, DeleteTargetDormant) {
     Fixture f;
     const auto ptsBefore = f.arrow->getPoints();
 
-    auto [ownB, posB] = f.layer->removeElement(f.boxB);
-    auto del = std::make_unique<DeleteUndoAction>(f.page, true);
-    del->addElement(f.layer, std::move(ownB), posB);
-    f.control->getUndoRedoHandler()->addUndoAction(std::move(del));
+    EditRecorder edit(*f.control->getDocument());
+    edit.remove(f.page, *f.layer, std::vector<const Element*>{f.boxB});
+    f.control->getUndoRedoHandler()->addUndoAction(edit.finish("Delete"));
 
     // End stays put and binding remains dormant in memory
     EXPECT_EQ(f.arrow->getPoints(), ptsBefore);

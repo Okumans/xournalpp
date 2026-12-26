@@ -52,8 +52,7 @@ public:
     uint64_t getRevision() const { return revision.load(); }
     void raiseRevision() { ++revision; }
 
-    // Do not modify layers directly, use LayerController
-    // So notification can be sent on change
+    // Do not modify layers directly, use EditRecorder: it writes the undo step
 protected:
     void addLayer(Layer* layer);
     void insertLayer(Layer* layer, Layer::Index index);
@@ -182,8 +181,8 @@ private:
     // Allow LoadHandler to add layers directly
     friend class LoadHandler;
 
-    // Allow LayerController to modify layers of a page
-    // Notifications were be sent
+    friend class EditRecorder;
+    // For the visibility of the layers
     friend class LayerController;
 
 private:

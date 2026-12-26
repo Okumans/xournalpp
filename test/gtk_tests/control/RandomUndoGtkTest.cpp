@@ -52,7 +52,7 @@
 #include "model/PageTransform.h"
 #include "model/Shape.h"
 #include "model/Text.h"
-#include "undo/InsertUndoAction.h"
+#include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/OutputStream.h"
 #include "util/serializing/BinObjectEncoding.h"
@@ -391,11 +391,8 @@ Done linkElement(Editor& ed, Random& r) {
     link->setLink(std::make_shared<UrlTarget>("https://example.invalid/"));
     link->setFont(XojFont("Sans", 20));
     link->move(at.first, at.second);
-    Link* raw = link.get();
     const PageRef page = ed.page();
-    Layer* layer = page->getSelectedLayer();
-    ed.edit([&] { layer->addElement(std::move(link)); });
-    ed.control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, raw));
+    xoj::undo::insertAsStep(*ed.control, page, *page->getSelectedLayer(), std::move(link));
     page->firePageChanged();
     return "";
 }

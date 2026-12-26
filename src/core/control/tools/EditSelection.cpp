@@ -44,8 +44,7 @@
 #include "model/Shape.h"                          // for Shape
 #include "model/ShapeBinding.h"                   // for rerouteBindings, LayerBindingTargets
 #include "model/XojPage.h"                        // for XojPage
-#include "undo/ArrangeUndoAction.h"               // for ArrangeUndoAction
-#include "undo/InsertUndoAction.h"                // for InsertsUndoAction
+#include "undo/EditRecorder.h"                    // for EditRecorder
 #include "undo/UndoRedoHandler.h"                 // for UndoRedoHandler
 #include "util/Range.h"                           // for Range
 #include "util/Util.h"                            // for cairo_set_dash_from_vector
@@ -246,14 +245,14 @@ bool EditSelection::endWithoutElements(EditSelection* self) {
     return false;
 }
 
-auto EditSelection::takeElementsOff() -> InsertionOrder {
+void EditSelection::takeElementsOff(EditRecorder& edit) {
     this->cancelDrag();
-    return this->contents->takeElementsOff();
+    this->contents->takeElementsOff(edit);
 }
 
-auto EditSelection::moveToLayer(Layer* target) -> InsertionOrderRef {
+void EditSelection::moveToLayer(EditRecorder& edit, Layer* target) {
     this->cancelDrag();
-    return this->contents->moveToLayer(target);
+    this->contents->moveToLayer(edit, target);
 }
 
 auto EditSelection::getHiddenElements(const PageRef& page) const -> xoj::view::HiddenElementsPtr {
@@ -479,12 +478,10 @@ auto EditSelection::rearrangeInsertionOrder(const OrderChange change) -> UndoAct
             pos = i++;
         }
     };
-    auto [before, after] = this->contents->arrange(newPlaces);
-    if (before.empty()) {
-        return nullptr;
-    }
-    return std::make_unique<ArrangeUndoAction>(this->getSourcePage(), this->getSourceLayer(), desc, std::move(before),
-                                               std::move(after));
+    EditRecorder edit(*this->view->getXournal()->getControl()->getDocument());
+    this->contents->arrange(edit, newPlaces);
+    edit.changesWholePage(this->getSourcePage());
+    return edit.finish(std::move(desc));
 }
 
 /**
@@ -933,9 +930,9 @@ void EditSelection::copySelection() {
     if (this->getElementsView().size() == 0) {
         return;
     }
-    this->contents->continueWithCopies();
-    this->undo->addUndoAction(std::make_unique<InsertsUndoAction>(this->getSourcePage(), this->getSourceLayer(),
-                                                                  getElementsView().clone()));
+    EditRecorder edit(*this->view->getXournal()->getControl()->getDocument());
+    this->contents->continueWithCopies(edit);
+    this->undo->addUndoAction(edit.finish(_("Insert elements")));
     // The page shows the originals from now on
     this->getSourceView()->rerenderRange(this->getArea());
     this->view->getXournal()->syncMediaAnimations();

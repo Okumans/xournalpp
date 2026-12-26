@@ -46,7 +46,7 @@
 #include "model/Point.h"
 #include "model/Stroke.h"
 #include "model/XojPage.h"
-#include "undo/InsertUndoAction.h"
+#include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/PathUtil.h"
 #include "util/raii/GObjectSPtr.h"
@@ -236,10 +236,7 @@ protected:
         stroke->setWidth(2.0);
         stroke->addPoint(Point(10, 10));
         stroke->addPoint(Point(50, 50));
-        Stroke* s = stroke.get();
-        Layer* layer = page->getSelectedLayer();
-        xoj::test::editDocument(*control, [&] { layer->addElement(std::move(stroke)); });
-        control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, s));
+        xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(stroke));
     }
 
     bool saveAndWait() {
@@ -584,10 +581,7 @@ TEST_F(ExternalChangeGtkTest, twoWindowsWithSameFileSecondAsks) {
     stroke->setWidth(2.0);
     stroke->addPoint(Point(20, 20));
     stroke->addPoint(Point(60, 60));
-    Stroke* s = stroke.get();
-    Layer* layer2 = page2->getSelectedLayer();
-    xoj::test::editDocument(*control2, [&] { layer2->addElement(std::move(stroke)); });
-    control2->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page2, layer2, s));
+    xoj::undo::insertAsStep(*control2, page2, *page2->getSelectedLayer(), std::move(stroke));
 
     const auto saved2 = std::make_shared<std::optional<bool>>();
     control2->getDocumentSaver().save([saved2](bool ok) { *saved2 = ok; });

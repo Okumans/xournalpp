@@ -22,9 +22,8 @@
 #include "model/PageRef.h"
 #include "model/Stroke.h"
 #include "model/XojPage.h"
-#include "undo/AddUndoAction.h"
 #include "undo/EditRecorder.h"
-#include "undo/InsertUndoAction.h"
+#include "undo/ElementSteps.h"
 #include "undo/MovePagesUndoAction.h"
 #include "undo/MoveUndoAction.h"
 #include "undo/UndoRedoHandler.h"
@@ -73,11 +72,16 @@ struct Fixture {
 
     Layer& layer(size_t i) { return *page[i]->getSelectedLayer(); }
 
-    Element* addStroke(size_t i) {
+    static ElementPtr stroke() {
         auto s = std::make_unique<Stroke>();
         s->addPoint(Point(1, 1));
         s->addPoint(Point(2, 2));
         s->setWidth(1);
+        return s;
+    }
+
+    Element* addStroke(size_t i) {
+        auto s = stroke();
         Element* raw = s.get();
         layer(i).addElement(std::move(s));
         return raw;
@@ -98,16 +102,15 @@ struct Fixture {
 
 TEST(UndoHookPages, anAddedElement) {
     Fixture f;
-    Element* e = f.addStroke(1);
-    f.expectEachTime(std::make_unique<InsertUndoAction>(f.page[1], &f.layer(1), e), {1});
+    EditRecorder edit(*f.control->getDocument());
+    edit.insert(f.page[1], f.layer(1), f.stroke());
+    f.expectEachTime(edit.finish("Draw stroke"), {1});
 }
 
 TEST(UndoHookPages, anEditOfAnElement) {
     Fixture f;
     Element* e = f.addStroke(2);
-    f.expectEachTime(std::make_unique<MoveUndoAction>(&f.layer(2), f.page[2], std::vector<Element*>{e}, 5.0, 5.0,
-                                                      &f.layer(2), f.page[2]),
-                     {2});
+    f.expectEachTime(std::make_unique<MoveUndoAction>(f.page[2], std::vector<Element*>{e}, 5.0, 5.0), {2});
 }
 
 TEST(UndoHookPages, hooksRunInTheOrderTheyWereAddedAndEndWithTheirRegistration) {
@@ -115,7 +118,7 @@ TEST(UndoHookPages, hooksRunInTheOrderTheyWereAddedAndEndWithTheirRegistration) 
     std::vector<int> order;
     auto first = f.undo().addPostActionListener([&](const std::vector<PageRef>&) { order.push_back(1); });
     auto second = f.undo().addPostActionListener([&](const std::vector<PageRef>&) { order.push_back(2); });
-    f.undo().addUndoAction(std::make_unique<InsertUndoAction>(f.page[0], &f.layer(0), f.addStroke(0)));
+    xoj::undo::insertAsStep(*f.control, f.page[0], f.layer(0), f.stroke());
     EXPECT_EQ(order, (std::vector<int>{1, 2}));
     first.reset();
     order.clear();
@@ -135,10 +138,12 @@ TEST(UndoHookPages, aMovedPage) {
 
 TEST(UndoHookPages, aPastedGroup) {
     Fixture f;
-    auto add = std::make_unique<AddUndoAction>(f.page[1], &f.layer(1), false);
-    add->addElement(f.addStroke(1));
-    add->addElement(f.addStroke(1));
-    f.expectEachTime(std::move(add), {1});
+    EditRecorder edit(*f.control->getDocument());
+    InsertionOrder pasted;
+    pasted.emplace_back(f.stroke());
+    pasted.emplace_back(f.stroke());
+    edit.insert(f.page[1], f.layer(1), std::move(pasted));
+    f.expectEachTime(edit.finish("Paste"), {1});
 }
 
 TEST(UndoHookPages, anErasedElement) {

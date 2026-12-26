@@ -1,101 +1,41 @@
 #include "MoveUndoAction.h"
 
-#include <memory>  // for allocator, operator!=, __shared_ptr_access
-#include <mutex>   // for unique_lock
-#include <utility>
+#include <mutex>    // for lock_guard
+#include <utility>  // for move
 
-#include "control/Control.h"
-#include "model/Document.h"
+#include "control/Control.h"  // for Control
+#include "model/Document.h"   // for Document
 #include "model/Element.h"    // for Element
-#include "model/Layer.h"      // for Layer
-#include "model/PageRef.h"    // for PageRef
 #include "model/XojPage.h"    // for XojPage
-#include "undo/UndoAction.h"  // for UndoAction
 #include "util/i18n.h"        // for _
 
-MoveUndoAction::MoveUndoAction(Layer* sourceLayer, const PageRef& sourcePage, std::vector<Element*> selected, double mx,
-                               double my, Layer* targetLayer, PageRef targetPage, InsertionOrderRef places):
-        UndoAction("MoveUndoAction"),
-        elements(std::move(selected)),
-        places(std::move(places)),
-        sourceLayer(sourceLayer),
-        text(_("Move")),
-        dx(mx),
-        dy(my) {
-    this->page = sourcePage;
-
-    if (this->page != targetPage) {
-        this->targetPage = std::move(targetPage);
-        this->targetLayer = targetLayer;
-    } else if (this->sourceLayer != targetLayer) {
-        this->targetLayer = targetLayer;
-    }
-    if (this->places.empty()) {
-        for (const Element* e: this->elements) {
-            this->places.emplace_back(e);  // no known position: on top
-        }
-    }
+MoveUndoAction::MoveUndoAction(const PageRef& page, std::vector<Element*> elements, double dx, double dy):
+        UndoAction("MoveUndoAction"), elements(std::move(elements)), dx(dx), dy(dy) {
+    this->page = page;
 }
 
-MoveUndoAction::~MoveUndoAction() = default;
-
-void MoveUndoAction::move() {
-    if (this->undone) {
-        for (Element* e: this->elements) { e->move(dx, dy); }
-    } else {
-        for (Element* e: this->elements) { e->move(-dx, -dy); }
+void MoveUndoAction::move(Control* control, double x, double y) {
+    {
+        std::lock_guard lock(*control->getDocument());
+        for (Element* e: this->elements) {
+            e->move(x, y);
+        }
+    }
+    if (!this->elements.empty()) {
+        this->page->firePageChanged();
     }
 }
 
 auto MoveUndoAction::undo(Control* control) -> bool {
-    Document* doc = control->getDocument();
-    {
-        std::unique_lock<Document> lock(*doc);
-        if (this->sourceLayer != this->targetLayer && this->targetLayer != nullptr) {
-            this->places = this->targetLayer->moveElementsTo(*this->sourceLayer, this->places);
-        }
-
-        move();
-    }
-    repaint();
+    move(control, -this->dx, -this->dy);
     this->undone = true;
-
     return true;
 }
 
 auto MoveUndoAction::redo(Control* control) -> bool {
-    Document* doc = control->getDocument();
-    {
-        std::unique_lock<Document> lock(*doc);
-        if (this->sourceLayer != this->targetLayer && this->targetLayer != nullptr) {
-            this->places = this->sourceLayer->moveElementsTo(*this->targetLayer, this->places);
-        }
-
-        move();
-    }
-    repaint();
+    move(control, this->dx, this->dy);
     this->undone = false;
-
     return true;
 }
 
-void MoveUndoAction::repaint() {
-    if (this->elements.empty()) {
-        return;
-    }
-
-    this->page->firePageChanged();
-
-    if (this->targetPage) {
-        this->targetPage->firePageChanged();
-    }
-}
-
-auto MoveUndoAction::getPages() -> std::vector<PageRef> {
-    std::vector<PageRef> pages;
-    pages.push_back(this->page);
-    pages.push_back(this->targetPage);
-    return pages;
-}
-
-auto MoveUndoAction::getText() -> std::string { return text; }
+auto MoveUndoAction::getText() -> std::string { return _("Move"); }
