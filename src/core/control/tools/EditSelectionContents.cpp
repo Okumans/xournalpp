@@ -30,12 +30,12 @@
 #include "model/LineStyle.h"                      // for LineStyle
 #include "model/Shape.h"                          // for Shape
 #include "model/ShapeBinding.h"                   // for bindTargetGeometry
+#include "model/ShapeIds.h"                       // for remapIds
 #include "model/ShapeLabelLayout.h"               // for sameLabel
 #include "model/Stroke.h"                         // for Stroke, StrokeTool...
 #include "model/Text.h"                           // for Text
 #include "model/XojPage.h"                        // for XojPage
 #include "undo/ColorUndoAction.h"                 // for ColorUndoAction
-#include "undo/DeleteUndoAction.h"                // for DeleteUndoAction
 #include "undo/FillUndoAction.h"                  // for FillUndoAction
 #include "undo/FontUndoAction.h"                  // for FontUndoAction
 #include "undo/GeometryUndoAction.h"              // for GeometryUndoAction
@@ -72,50 +72,202 @@ EditSelectionContents::EditSelectionContents(Rectangle<double> bounds, Rectangle
         sourceLayer(sourceLayer),
         sourceView(sourceView),
         xournal(sourceView ? sourceView->getXournal() : nullptr) {
-
+    if (this->sourceLayer) {
+        this->sourceLayer->addWatcher(this);
+    }
     if (this->xournal) {
         this->restoreLineWidth = this->xournal->getControl()->getSettings()->getRestoreLineWidthEnabled();
     }
 }
 
 EditSelectionContents::~EditSelectionContents() {
+    setLayer(nullptr);
     this->rescaleId.cancel();
     deleteViewBuffer();
 }
 
-/**
- * Add an element to the this selection
- */
-void EditSelectionContents::addElement(ElementPtr e, Element::Index order) {
-    xoj_assert(this->selected.size() == this->insertionOrder.size());
-    this->selected.emplace_back(e.get());
-    this->insertionOrder.emplace(std::upper_bound(this->insertionOrder.begin(), this->insertionOrder.end(), order),  //
-                                 std::move(e), order);
+/// The document of the selection, locked for changing its elements: others read them on the layer.
+/// There is none in tests of the contents alone.
+static auto lockDocument(XournalView* xournal) -> std::unique_lock<Document> {
+    return xournal ? std::unique_lock<Document>(*xournal->getControl()->getDocument()) : std::unique_lock<Document>();
 }
 
-void EditSelectionContents::replaceInsertionOrder(InsertionOrder newInsertionOrder) {
-    this->selected.clear();
-    this->selected.reserve(newInsertionOrder.size());
-    std::transform(begin(newInsertionOrder), end(newInsertionOrder), std::back_inserter(this->selected),
-                   [](auto const& e) { return e.e.get(); });
-    this->insertionOrder = std::move(newInsertionOrder);
-}
-
-auto EditSelectionContents::stealInsertionOrder() -> InsertionOrder {
-    this->selected.clear();
-    return std::exchange(this->insertionOrder, {});
-}
-
-void EditSelectionContents::continueWithCopies(InsertionOrder copies, const std::vector<const Element*>& originals) {
-    xoj_assert(copies.size() == originals.size());
-    std::unordered_map<const Element*, Remembered> ofCopies;
-    for (size_t i = 0; i < copies.size(); ++i) {
-        if (const auto it = this->remembered.find(originals[i]); it != this->remembered.end()) {
-            ofCopies.emplace(copies[i].e.get(), std::move(it->second));
-        }
+void EditSelectionContents::setLayer(Layer* layer) {
+    if (this->sourceLayer) {
+        this->sourceLayer->removeWatcher(this);
     }
+    this->sourceLayer = layer;
+    if (layer) {
+        layer->addWatcher(this);
+    }
+}
+
+void EditSelectionContents::setElements(const std::vector<SelectedElement>& elements) {
+    this->selected.clear();
+    this->homes.clear();
+    this->selected.reserve(elements.size());
+    this->homes.reserve(elements.size());
+    for (const auto& [e, home]: elements) {
+        this->selected.push_back(e);
+        this->homes.push_back(home);
+    }
+    this->hidden.reset();
+    if (!elements.empty()) {
+        this->hidden = std::make_shared<const xoj::view::HiddenElements>(
+                xoj::view::HiddenElements::Set(this->selected.begin(), this->selected.end()),
+                xoj::view::HiddenElements::Set());
+    }
+}
+
+auto EditSelectionContents::getSelectedElements() const -> std::vector<SelectedElement> {
+    std::vector<SelectedElement> elements;
+    elements.reserve(this->selected.size());
+    for (size_t i = 0; i < this->selected.size(); ++i) {
+        elements.push_back({this->selected[i], this->homes[i]});
+    }
+    return elements;
+}
+
+auto EditSelectionContents::getHomes() const -> InsertionOrderRef {
+    InsertionOrderRef places;
+    places.reserve(this->selected.size());
+    for (size_t i = 0; i < this->selected.size(); ++i) {
+        places.emplace_back(this->selected[i], this->homes[i]);
+    }
+    return places;
+}
+
+void EditSelectionContents::elementsLeave(std::span<const Element* const> elements) {
+    if (!this->hidden ||
+        std::none_of(elements.begin(), elements.end(), [this](const Element* e) { return this->hidden->hides(e); })) {
+        return;
+    }
+    this->areaOfGone = getArea();
+    dropElements();
+    if (this->onElementsGone) {
+        this->onElementsGone();
+    }
+}
+
+void EditSelectionContents::layerGoes() {
+    this->sourceLayer = nullptr;
+    this->areaOfGone = getArea();
+    dropElements();
+    if (this->onElementsGone) {
+        this->onElementsGone();
+    }
+}
+
+void EditSelectionContents::dropElements() {
+    setElements({});
+    this->shownInstead = nullptr;
+    this->remembered.clear();
+    this->baseBounds = this->frame.bounds;
+    this->deleteViewBuffer();
+}
+
+auto EditSelectionContents::getArea() const -> Range {
+    Range area = this->areaOfGone;
+    for (const Element* e: this->selected) {
+        area = area.unite(Range(e->getBoundingBox()));
+    }
+    return area;
+}
+
+auto EditSelectionContents::takeElementsOff() -> InsertionOrder {
+    InsertionOrder taken;
+    if (this->selected.empty()) {
+        return taken;
+    }
+    this->areaOfGone = getArea();
+    const InsertionOrderRef places = getHomes();
+    dropElements();  // First: this is no news to it then
+    const auto lock = lockDocument(this->xournal);
+    return this->sourceLayer->removeElementsAt(places);
+}
+
+auto EditSelectionContents::arrange(const std::function<void(InsertionOrderRef&)>& newPlaces) -> Arranged {
+    Arranged result;
+    if (this->selected.empty()) {
+        return result;
+    }
+    const auto lock = lockDocument(this->xournal);
+    std::vector<SelectedElement> elements;
+    Element::Index pos = 0;
+    for (const auto& e: this->sourceLayer->getElements()) {
+        if (this->hidden->hides(e.get())) {
+            result.before.emplace_back(e.get(), pos);
+            elements.push_back({e.get(), pos});
+        }
+        ++pos;
+    }
+    result.after = result.before;
+    newPlaces(result.after);
+    for (size_t i = 0; i < elements.size(); ++i) {
+        elements[i].home = result.after[i].pos;
+    }
+    setElements(elements);
+    moveElementsToLayer(this->sourceLayer);
+    return result;
+}
+
+auto EditSelectionContents::moveElementsToLayer(Layer* target) -> InsertionOrderRef {
+    Layer* const from = this->sourceLayer;
+    setLayer(nullptr);  // It knows
+    auto origins = from->moveElementsTo(*target, getHomes());
+    setLayer(target);
+    // The homes give the order on the new layer
+    auto elements = getSelectedElements();
+    std::stable_sort(elements.begin(), elements.end(), [](const auto& a, const auto& b) { return a.home < b.home; });
+    setElements(elements);
+    return origins;
+}
+
+auto EditSelectionContents::moveToLayer(Layer* target) -> InsertionOrderRef {
+    if (this->selected.empty()) {
+        return {};
+    }
+    const auto lock = lockDocument(this->xournal);
+    return moveElementsToLayer(target);
+}
+
+void EditSelectionContents::continueWithCopies() {
+    if (this->selected.empty()) {
+        return;
+    }
+    InsertionOrder owned;
+    std::vector<SelectedElement> copies;
+    std::unordered_map<const Element*, Remembered> ofCopies;
+    owned.reserve(this->selected.size());
+    copies.reserve(this->selected.size());
+    for (size_t i = 0; i < this->selected.size(); ++i) {
+        const Element* original = this->selected[i];
+        auto copy = original->clone();
+        copies.push_back({copy.get(), this->homes[i]});
+        if (const auto it = this->remembered.find(original); it != this->remembered.end()) {
+            ofCopies.emplace(copy.get(), std::move(it->second));
+        }
+        owned.emplace_back(std::move(copy), this->homes[i]);
+    }
+    // The copies stay next to the originals: they must not share their shape ids, and a copied arrow is bound to the
+    // copied target, never to the original one
+    std::vector<Element*> batch;
+    batch.reserve(copies.size());
+    for (const auto& c: copies) {
+        batch.push_back(c.e);
+    }
+    xoj::shape::remapIds(batch);
+
+    const auto lock = lockDocument(this->xournal);
+    this->sourceLayer->insertElements(std::move(owned));
     this->remembered = std::move(ofCopies);
-    replaceInsertionOrder(std::move(copies));
+    setElements(copies);
+}
+
+void EditSelectionContents::setShownInstead(const Element* copy) {
+    xoj_assert(!copy || this->selected.size() == 1);
+    this->shownInstead = copy;
+    this->deleteViewBuffer();
 }
 
 /**
@@ -127,14 +279,9 @@ auto EditSelectionContents::getElementsView() const -> xoj::util::PointerContain
 
 void EditSelectionContents::forEachElement(std::function<void(const Element*)> f) const {
     for (auto const& e: this->selected) {
-        f(e);
+        f(this->shownInstead ? this->shownInstead : e);
     }
 }
-
-/**
- * Returns the insert order of this selection
- */
-auto EditSelectionContents::getInsertionOrder() const -> const InsertionOrder& { return this->insertionOrder; }
 
 namespace {
 /// Merges the undo actions of the strokes and of the shapes of a selection: one action for the user
@@ -154,8 +301,8 @@ auto combineUndoActions(UndoActionPtr strokes, UndoActionPtr shapes) -> UndoActi
 
 void EditSelectionContents::repaintAfterChange() {
     this->deleteViewBuffer();
-    if (this->sourceView) {
-        this->sourceView->getXournal()->repaintSelection();
+    if (this->xournal) {
+        this->xournal->repaintSelection();
     }
 }
 
@@ -171,6 +318,7 @@ auto EditSelectionContents::setSize(double thicknessPen, double thicknessHighlig
     bool found = false;
     bool foundShape = false;
 
+    auto lock = lockDocument(this->xournal);
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_STROKE) {
             auto* s = dynamic_cast<Stroke*>(e);
@@ -211,6 +359,7 @@ auto EditSelectionContents::setSize(double thicknessPen, double thicknessHighlig
             foundShape = true;
         }
     }
+    lock = {};
 
     if (found || foundShape) {
         repaintAfterChange();
@@ -232,6 +381,7 @@ auto EditSelectionContents::setFill(int alphaPen, int alphaHighligther, int alph
     bool found = false;
     bool foundShape = false;
 
+    auto lock = lockDocument(this->xournal);
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_STROKE) {
             auto* s = dynamic_cast<Stroke*>(e);
@@ -274,6 +424,7 @@ auto EditSelectionContents::setFill(int alphaPen, int alphaHighligther, int alph
             foundShape = true;
         }
     }
+    lock = {};
 
     if (found || foundShape) {
         repaintAfterChange();
@@ -292,6 +443,7 @@ auto EditSelectionContents::setFont(const XojFont& font) -> UndoActionPtr {
     auto undo = std::make_unique<FontUndoAction>(this->sourcePage, this->sourceLayer);
     bool foundOne = false;
 
+    auto lock = lockDocument(this->xournal);
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_TEXT) {
             Text* t = dynamic_cast<Text*>(e);
@@ -300,6 +452,7 @@ auto EditSelectionContents::setFont(const XojFont& font) -> UndoActionPtr {
             foundOne = true;
         }
     }
+    lock = {};
 
     if (foundOne) {
         repaintAfterChange();
@@ -320,6 +473,7 @@ auto EditSelectionContents::setLineStyle(LineStyle style) -> UndoActionPtr {
     bool found = false;
     bool foundShape = false;
 
+    auto lock = lockDocument(this->xournal);
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_STROKE) {
             auto s = static_cast<Stroke*>(e);
@@ -341,6 +495,7 @@ auto EditSelectionContents::setLineStyle(LineStyle style) -> UndoActionPtr {
             foundShape = true;
         }
     }
+    lock = {};
 
     if (found || foundShape) {
         repaintAfterChange();
@@ -415,11 +570,13 @@ bool applyEditToText(Text* t, const xoj::stylebar::StyleEdit& edit, TextStyleUnd
 
 auto EditSelectionContents::applyTextStyleEdit(const xoj::stylebar::StyleEdit& edit) -> UndoActionPtr {
     auto undo = std::make_unique<TextStyleUndoAction>(this->sourcePage, this->sourceLayer);
+    auto lock = lockDocument(this->xournal);
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_TEXT) {
             applyEditToText(static_cast<Text*>(e), edit, *undo);
         }
     }
+    lock = {};
     if (undo->empty()) {
         return nullptr;
     }
@@ -484,12 +641,14 @@ auto EditSelectionContents::setTextFontSize(double size) -> UndoActionPtr {
 
 auto EditSelectionContents::setLink(const LinkTargetPtr& target) -> UndoActionPtr {
     auto action = std::make_unique<LinkUndoAction>(this->sourcePage);
+    auto lock = lockDocument(this->xournal);
     for (Element* e: this->selected) {
         if (!sameTarget(e->getLink(), target)) {
             action->add(e, e->getLink(), target);
             e->setLink(target);
         }
     }
+    lock = {};
     if (action->empty()) {
         return nullptr;
     }
@@ -517,6 +676,7 @@ auto EditSelectionContents::applyStyleEdit(const xoj::stylebar::StyleEdit& edit,
         textEdit.textColor = edit.color;
     }
 
+    auto lock = lockDocument(this->xournal);
     for (Element* e: this->selected) {
         switch (e->getType()) {
             case ELEMENT_SHAPE: {
@@ -588,6 +748,7 @@ auto EditSelectionContents::applyStyleEdit(const xoj::stylebar::StyleEdit& edit,
                 break;
         }
     }
+    lock = {};
 
     std::vector<UndoActionPtr> actions;
     if (!shapeUndo->empty()) {
@@ -631,6 +792,7 @@ auto EditSelectionContents::setColor(Color color) -> UndoActionPtr {
 
     bool found = false;
 
+    auto lock = lockDocument(this->xournal);
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_TEXT || e->getType() == ELEMENT_STROKE || e->getType() == ELEMENT_SHAPE) {
             auto lastColor = e->getColor();
@@ -640,6 +802,7 @@ auto EditSelectionContents::setColor(Color color) -> UndoActionPtr {
             found = true;
         }
     }
+    lock = {};
 
     if (found) {
         repaintAfterChange();
@@ -651,28 +814,13 @@ auto EditSelectionContents::setColor(Color color) -> UndoActionPtr {
 }
 
 /**
- * Fills the undo item if the selection is deleted
- * the selection is cleared after
- */
-void EditSelectionContents::fillUndoItem(DeleteUndoAction* undo) {
-    Layer* layer = this->sourceLayer;
-
-    for (auto& [e, pos]: this->insertionOrder) {
-        undo->addElement(layer, std::move(e), pos);
-    }
-
-    this->selected.clear();
-    this->insertionOrder.clear();
-}
-
-/**
  * Callback to redrawing the buffer asynchron
  */
 auto EditSelectionContents::repaintSelection(EditSelectionContents* selection) -> bool {
     selection->rescaleId.consume();
     // delete the selection buffer, force a redraw
     selection->deleteViewBuffer();
-    selection->sourceView->getXournal()->repaintSelection();
+    selection->xournal->repaintSelection();
 
     return false;
 }
@@ -698,11 +846,6 @@ bool resizedBetween(const SelectionFrame& a, const SelectionFrame& b) {
     return a.bounds.width != b.bounds.width || a.bounds.height != b.bounds.height;
 }
 
-/// The document of the selection, locked for changing its elements: whoever saves it asks the selection for copies.
-/// There is none in tests of the contents alone.
-auto lockDocument(XournalView* xournal) -> std::unique_lock<Document> {
-    return xournal ? std::unique_lock<Document>(*xournal->getControl()->getDocument()) : std::unique_lock<Document>();
-}
 }  // namespace
 
 void EditSelectionContents::beginGesture() {
@@ -858,7 +1001,12 @@ auto EditSelectionContents::unbindFromOthers(const PageRef& targetPage) -> UndoA
 }
 
 auto EditSelectionContents::release(const SelectionFrame& now, CursorSelectionType type, Layer* layer,
-                                    const PageRef& targetPage) -> UndoActionPtr {
+                                    const PageRef& targetPage, XojPageView* targetView) -> UndoActionPtr {
+    if (this->selected.empty()) {
+        return nullptr;
+    }
+    // Only a move takes the elements elsewhere
+    xoj_assert(type == CURSOR_SELECTION_MOVE || layer == this->sourceLayer);
     beginGesture();  // The keyboard has not done it
 
     const double dx = now.bounds.x - this->frame.bounds.x;
@@ -892,19 +1040,44 @@ auto EditSelectionContents::release(const SelectionFrame& now, CursorSelectionTy
             if (type == CURSOR_SELECTION_MOVE &&
                 (dx != 0 || dy != 0 || layer != this->sourceLayer || targetPage != this->sourcePage)) {
                 unbound = unbindFromOthers(targetPage);
-                step = std::make_unique<MoveUndoAction>(this->sourceLayer, this->sourcePage, this->selected, dx, dy,
-                                                        layer, targetPage, refInsertionOrder(this->insertionOrder));
+                Layer* const from = this->sourceLayer;
+                InsertionOrderRef origins;
+                if (layer != from) {
+                    origins = moveElementsToLayer(layer);
+                }
+                step = std::make_unique<MoveUndoAction>(from, this->sourcePage, this->selected, dx, dy, layer,
+                                                        targetPage, std::move(origins));
             }
         }
         this->frame = now;
         if (this->remembered.empty()) {
             this->baseBounds = now.bounds;
         }
-        this->sourceLayer = layer;
         this->sourcePage = targetPage;
+        this->sourceView = targetView;
     }
     // (The first one names the group: Move, Scale or Rotation)
     return combineUndoActions(std::move(step), std::move(unbound));
+}
+
+void EditSelectionContents::acceptReroutes() {
+    bool rerouted = false;
+    for (const Element* e: this->selected) {
+        if (e->getType() != ELEMENT_SHAPE) {
+            continue;
+        }
+        const auto* s = static_cast<const Shape*>(e);
+        if (s->isClosed() || (!s->getBinding(ShapeEnd::Start).target && !s->getBinding(ShapeEnd::End).target)) {
+            continue;
+        }
+        rerouted = true;
+        if (const auto it = this->remembered.find(e); it != this->remembered.end()) {
+            it->second.released = e->rememberGeometry();
+        }
+    }
+    if (rerouted) {
+        this->deleteViewBuffer();
+    }
 }
 
 void EditSelectionContents::resetFrame(const xoj::util::Rectangle<double>& bounds,
@@ -923,8 +1096,6 @@ auto EditSelectionContents::getOriginalBounds() const -> Rectangle<double> {
     return Rectangle<double>{this->originalBounds};
 }
 
-auto EditSelectionContents::getSourceView() -> XojPageView* { return this->sourceView; }
-
 namespace {
 struct OwnedElements final: ElementContainer {
     std::vector<ElementPtr> owned;
@@ -938,12 +1109,12 @@ struct OwnedElements final: ElementContainer {
 
 void EditSelectionContents::paintShownCopies(cairo_t* cr, double zoom, const SelectionFrame& now) const {
     OwnedElements preview;
-    preview.owned.reserve(this->insertionOrder.size());
+    preview.owned.reserve(this->selected.size());
     std::unordered_map<const void*, const void*> origToClone;
-    origToClone.reserve(this->insertionOrder.size());
-    for (const auto& [e, _]: this->insertionOrder) {
+    origToClone.reserve(this->selected.size());
+    for (const Element* e: this->selected) {
         auto clone = copyAsShown(*e, now);
-        origToClone.emplace(e.get(), clone.get());
+        origToClone.emplace(e, clone.get());
         preview.owned.push_back(std::move(clone));
     }
 

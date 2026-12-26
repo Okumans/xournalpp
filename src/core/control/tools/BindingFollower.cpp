@@ -1,8 +1,10 @@
 #include "BindingFollower.h"
 
+#include <algorithm>      // for find
 #include <unordered_set>  // for unordered_set
 #include <utility>        // for move
 
+#include "model/Document.h"                    // for Document
 #include "model/Element.h"                     // for Element, ELEMENT_SHAPE
 #include "model/Layer.h"                       // for Layer
 #include "model/Shape.h"                       // for Shape
@@ -38,8 +40,8 @@ auto SelectionBindingTargets::find(ShapeId id) const -> const Element* {
     return this->layerTargets.find(id);
 }
 
-BindingFollower::BindingFollower(Layer& layer, std::span<const Element* const> selected):
-        layer(&layer), selectedElements(selected.begin(), selected.end()) {
+BindingFollower::BindingFollower(Layer& layer, std::span<const Element* const> selected, Document* document):
+        layer(&layer), document(document), selectedElements(selected.begin(), selected.end()) {
     std::unordered_set<const Element*> selectedPtrs(selected.begin(), selected.end());
     std::unordered_set<ShapeId> targetIds;
     for (const Element* e: selected) {
@@ -68,6 +70,52 @@ BindingFollower::BindingFollower(Layer& layer, std::span<const Element* const> s
             this->followers.push_back({s, s->getPoints()});
         }
     }
+
+    // Now that it is complete: others may ask it at once
+    layer.addWatcher(this);
+    if (document) {
+        document->addElementHolder(this);
+    }
+}
+
+BindingFollower::~BindingFollower() {
+    if (this->document) {
+        this->document->removeElementHolder(this);
+    }
+    if (this->layer) {
+        this->layer->removeWatcher(this);
+    }
+}
+
+auto BindingFollower::copyReplacements(const Layer* layer) const -> std::vector<Replacement> {
+    std::vector<Replacement> replacements;
+    if (layer != this->layer) {
+        return replacements;
+    }
+    for (const FollowerEntry& entry: this->followers) {
+        if (entry.shape->getPoints() != entry.originalPoints) {
+            auto copy = entry.shape->clone();
+            static_cast<Shape&>(*copy).setPoints(entry.originalPoints);
+            replacements.push_back({entry.shape, std::move(copy)});
+        }
+    }
+    return replacements;
+}
+
+void BindingFollower::elementsLeave(std::span<const Element* const> elements) {
+    std::erase_if(this->followers, [&](const FollowerEntry& entry) {
+        if (std::find(elements.begin(), elements.end(), entry.shape) == elements.end()) {
+            return false;
+        }
+        entry.shape->setPoints(entry.originalPoints);  // as it is without the gesture
+        return true;
+    });
+}
+
+void BindingFollower::layerGoes() {
+    restore();
+    this->followers.clear();
+    this->layer = nullptr;
 }
 
 auto BindingFollower::update(const ShownCopy& shown) -> Range {

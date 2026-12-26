@@ -103,6 +103,8 @@ protected:
         control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         pump();
         control->getDocument()->setFilepath(dir / "document.xopp");
+        // A document which is opened is fitted to the window, again after each change of its size
+        control->getZoomControl()->setZoomFitMode(false);
         control->getZoomControl()->setZoom(1.0);
         control->insertNewPage(1);
         pump();
@@ -128,9 +130,9 @@ protected:
             auto box = Shape::makeClosed(ShapeKind::Rectangle, {{360, 240}, 100, 60, 0}, Color(0x112233U), {});
             const ShapeId id = box->getId();
             layers[1]->addElement(std::move(box));
-            auto arrow = Shape::makeLinear(ShapeKind::Arrow,
-                                           std::vector<xoj::util::Point<double>>{{500, 400}, {380, 270}},
-                                           Color(0x112233U), {});
+            auto arrow =
+                    Shape::makeLinear(ShapeKind::Arrow, std::vector<xoj::util::Point<double>>{{500, 400}, {380, 270}},
+                                      Color(0x112233U), {});
             arrow->setBinding(ShapeEnd::End, {id});
             layers[1]->addElement(std::move(arrow));
             layers[1]->addElement(stroke('f'));
@@ -141,6 +143,7 @@ protected:
         });
         page->firePageChanged();
         pump();
+        ASSERT_EQ(control->getZoomControl()->getZoom(), 1.0);
         control->getUndoRedoHandler()->clearContents();
     }
 
@@ -207,8 +210,7 @@ protected:
         std::string out;
         auto from = xml.cbegin();
         for (std::sregex_iterator it(xml.begin(), xml.end(), id), end; it != end; ++it) {
-            const std::string& name =
-                    ids.emplace((*it)[1].str(), "id" + std::to_string(ids.size() + 1)).first->second;
+            const std::string& name = ids.emplace((*it)[1].str(), "id" + std::to_string(ids.size() + 1)).first->second;
             out.append(from, (*it)[0].first).append("\"" + name + "\"");
             from = (*it)[0].second;
         }
@@ -351,7 +353,6 @@ protected:
     struct Command {
         const char* name;
         std::function<std::string()> run;  ///< returns what it gives to the user or to a file, if anything
-        const char* different = nullptr;   ///< why the outcome depends on whether something is selected
     };
     std::vector<Command> commands();
 
@@ -360,8 +361,6 @@ protected:
         const char* name;
         std::function<void()> run;
         const char* after;  ///< where()
-        /// How that is not yet so while the selection is open
-        const char* whileOpen = nullptr;
     };
     std::vector<SelectionCommand> selectionCommands();
 
@@ -408,7 +407,8 @@ auto SelectionCommandsGtk::commands() -> std::vector<Command> {
             {"move the page", doing([=, this] { control->movePageTowardsBeginning(); })},
             {"new page", doing([=, this] { control->insertNewPage(1); })},
             {"turn the page", doing([=, this] { transform(90, xoj::PageChange::Fit::KEEP, {}); })},
-            {"resize the page", doing([=, this] { transform(0, xoj::PageChange::Fit::SCALE, xoj::PageSize(400, 500)); })},
+            {"resize the page",
+             doing([=, this] { transform(0, xoj::PageChange::Fit::SCALE, xoj::PageSize(400, 500)); })},
             {"page background", doing([=, this] {
                  control->getPageBackgroundChangeController()->changeCurrentPageBackground(
                          PageType(PageTypeFormat::Graph));
@@ -416,11 +416,13 @@ auto SelectionCommandsGtk::commands() -> std::vector<Command> {
             {"go to the other page", doing([=, this] { showPage(0); })},
             // Reading
             {"save", [this] { return savedXml(); }},
-            {"autosave", [this] {
+            {"autosave",
+             [this] {
                  return runJob(new AutosaveJob(control.get()),
                                [this] { return plain(xoj::test::readXml(dir / ".document.autosave.xopp")); });
              }},
-            {"emergency save", [this] {
+            {"emergency save",
+             [this] {
                  const fs::path file = Util::getConfigFile("emergencysave.xopp");
                  fs::remove(file);
                  setEmergencyDocument(control->getDocument());
@@ -430,7 +432,8 @@ auto SelectionCommandsGtk::commands() -> std::vector<Command> {
                  fs::remove(file);
                  return xml;
              }},
-            {"export as PDF", [this] {
+            {"export as PDF",
+             [this] {
                  return runJob(new PdfExportJob(control.get(), dir / "out.pdf"),
                                [this] { return picturesOf(dir / "out.pdf"); });
              }},
@@ -438,15 +441,14 @@ auto SelectionCommandsGtk::commands() -> std::vector<Command> {
                  control->print();
                  control->cancelPrintSession();
              })},
-            {"thumbnail", [this] { return picture(); }, "the selected elements are missing in it"},
+            {"thumbnail", [this] { return picture(); }},
             {"search",
              [this] {
                  size_t found = 0;
                  view->searchTextOnPage("hello", 1, &found, nullptr);
                  view->searchTextOnPage("", 1, nullptr, nullptr);
                  return std::to_string(found);
-             },
-             "a selected text is not found"},
+             }},
             // Drawing. The input ends the selection first, except where a gesture may be meant for it: those reach the
             // page with it open
             {"pen", doing([=, this] {
@@ -458,14 +460,12 @@ auto SelectionCommandsGtk::commands() -> std::vector<Command> {
                  control->getToolHandler()->setEraserType(ERASER_TYPE_DELETE_STROKE);
                  gesture({{100, 130}, {100, 150}});  // c, at 140
              })},
-            {"erase a selected stroke",
-             doing([=, this] {
+            {"erase a selected stroke", doing([=, this] {
                  choose(TOOL_ERASER);
                  control->getToolHandler()->setEraserType(ERASER_TYPE_DELETE_STROKE);
                  gesture({{100, 170}, {100, 190}});  // d, at 180
              })},
-            {"vertical space",
-             doing([=, this] {
+            {"vertical space", doing([=, this] {
                  choose(TOOL_VERTICAL_SPACE);
                  gesture({{50, 160}, {50, 200}});
              })},
@@ -482,8 +482,7 @@ auto SelectionCommandsGtk::commands() -> std::vector<Command> {
     };
     lua("app.getStrokes of the layer",
         "for _, s in ipairs(app.getStrokes('layer')) do report(#s.x, s.x[1], s.y[1]) end");
-    lua("app.getStrokes of the page",
-        "for _, s in ipairs(app.getStrokes('page')) do report(#s.x, s.x[1], s.y[1]) end");
+    lua("app.getStrokes of the page", "for _, s in ipairs(app.getStrokes('page')) do report(#s.x, s.x[1], s.y[1]) end");
     lua("app.getStrokes of the document",
         "for _, s in ipairs(app.getStrokes('all')) do report(s.page, s.layer, #s.x, s.y[1]) end");
     lua("app.getTexts of the layer", "for _, t in ipairs(app.getTexts('layer')) do report(t.text, t.x, t.y) end");
@@ -524,13 +523,8 @@ TEST_F(SelectionCommandsGtk, aSelectionMakesNoDifferenceToOtherCommands) {
         SCOPED_TRACE(command.name);
         const Outcome without = run(false);
         const Outcome with = run(true);
-        if (command.different) {
-            EXPECT_TRUE(with.given != without.given || with.after != without.after)
-                    << "no longer so: " << command.different;
-        } else {
-            EXPECT_EQ(with.given, without.given);
-            EXPECT_EQ(with.after, without.after);
-        }
+        EXPECT_EQ(with.given, without.given);
+        EXPECT_EQ(with.after, without.after);
         EXPECT_EQ(with.open, with.after) << "ending the selection changes something";
         EXPECT_EQ(with.undone, without.undone);
         EXPECT_EQ(with.redone, with.after);
@@ -580,11 +574,9 @@ auto SelectionCommandsGtk::selectionCommands() -> std::vector<SelectionCommand> 
                  control->reorderSelection(Order::BringToFront);
                  control->reorderSelection(Order::SendBackward);
              },
-             " | ab, RceWfdT, gh", "R goes to the very back: the places count on from the largest number"},
-            {"to the top layer", [this] { control->moveSelectionToLayer(2); }, " | ab, ceWf, gdhTR",
-             "on the old layer"},
-            {"to the bottom layer", [this] { control->moveSelectionToLayer(0); }, " | adbTR, ceWf, gh",
-             "on the old layer"},
+             " | ab, ceWdTRf, gh"},
+            {"to the top layer", [this] { control->moveSelectionToLayer(2); }, " | ab, ceWf, gdhTR"},
+            {"to the bottom layer", [this] { control->moveSelectionToLayer(0); }, " | adbTR, ceWf, gh"},
             {"to the top layer and back",
              [this] {
                  control->moveSelectionToLayer(2);
@@ -596,15 +588,13 @@ auto SelectionCommandsGtk::selectionCommands() -> std::vector<SelectionCommand> 
                  control->moveSelectionToLayer(0);
                  control->reorderSelection(Order::BringToFront);
              },
-             " | abdTR, ceWf, gh", "on the old layer"},
+             " | abdTR, ceWf, gh"},
             {"move", [this] { drag(CURSOR_SELECTION_MOVE, .5, .5, 40, 60); }, SAME},
             {"resize", [this] { drag(CURSOR_SELECTION_BOTTOM_RIGHT, 1, 1, 50, 40); }, SAME},
             {"turn", [this] { drag(CURSOR_SELECTION_ROTATE, 1.2, .5, 10, 60); }, SAME},
             {"move with the keyboard", [this] { xournal->getSelection()->moveSelection(7, 9, true); }, SAME},
             {"scale with the keyboard", [this] { xournal->getSelection()->scaleSelection(1.3); }, SAME},
-            {"drag to the other page",
-             [this] { dragToPage(0); },
-             "dTR | ab, ceWf, gh"},
+            {"drag to the other page", [this] { dragToPage(0); }, "dTR | ab, ceWf, gh"},
             {"drag to the other page and back",
              [this] {
                  dragToPage(0);
@@ -626,8 +616,7 @@ auto SelectionCommandsGtk::selectionCommands() -> std::vector<SelectionCommand> 
              },
              SAME},
             {"colour", [this] { control->getToolHandler()->setColor(Color(0xff00aa11U), true); }, SAME},
-            {"size", [this] { control->setToolSize(TOOL_SIZE_VERY_THICK); }, SAME,
-             "the arrow does not end at the wider edge of its rectangle"},
+            {"size", [this] { control->setToolSize(TOOL_SIZE_VERY_THICK); }, SAME},
             {"fill", [this] { control->setFill(true); }, SAME},
             {"line style", [this] { control->setLineStyle("dash"); }, SAME},
             {"font", [this] { control->fontChanged(XojFont("Serif", 21)); }, SAME},
@@ -637,7 +626,8 @@ auto SelectionCommandsGtk::selectionCommands() -> std::vector<SelectionCommand> 
             {"style bar: width", styled([](auto& e) { e.width = 6.5; }), SAME},
             {"style bar: colour", styled([](auto& e) { e.color = Color(0xff00ff00U); }), SAME},
             {"style bar: text", styled([](auto& e) { e.fontSize = 19; }), SAME},
-            {"style bar: order", styled([](auto& e) { e.order = xoj::stylebar::OrderChange::SendToBack; }), " | ab, dTRceWf, gh"},
+            {"style bar: order", styled([](auto& e) { e.order = xoj::stylebar::OrderChange::SendToBack; }),
+             " | ab, dTRceWf, gh"},
             {"select all and to the back",
              [this] {
                  control->selectAllOnPage();
@@ -716,19 +706,13 @@ TEST_F(SelectionCommandsGtk, theElementsLieWhereACommandOnTheSelectionPutsThem) 
         EXPECT_EQ(savedXml(), before) << "selecting changes nothing";
         command.run();
         pump();
+        EXPECT_EQ(where(), command.after) << "with the selection open";
         const std::string open = savedXml();
-        if (!command.whileOpen) {
-            EXPECT_EQ(where(), command.after) << "with the selection open";
-        }
         control->clearSelectionEndText();
         pump();
         EXPECT_EQ(where(), command.after);
         const std::string after = savedXml();
-        if (command.whileOpen) {
-            EXPECT_NE(open, after) << "no longer so: " << command.whileOpen;
-        } else {
-            EXPECT_EQ(open, after) << "ending the selection changes something";
-        }
+        EXPECT_EQ(open, after) << "ending the selection changes something";
         undoAll();
         EXPECT_EQ(savedXml(), before) << "undone";
         redoAll();

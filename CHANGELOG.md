@@ -281,6 +281,12 @@ Changes of the Okumans/xournalpp fork:
   pages were added, moved or edited, or the selection, current page, tool or
   saved state changed. A function which keeps failing, or keeps answering its
   own changes, is switched off
+* Selected elements stay visible in the page thumbnails and layer previews, and
+  the search finds the text in them
+* "Send backward" right after "Bring to front" moves several selected elements down
+  together, instead of one of them to the very back. A selection moved to another
+  layer is there at once, also in a file saved while it is still selected. An arrow
+  bound to a selected shape follows its line width at once
 
 ## 1.3.8
 

@@ -32,13 +32,12 @@ protected:
         ToolFixture::tearDown();
     }
 
-    /// Selects a new stroke, which takes it off its layer
     void selectAStroke() {
         Stroke* stroke = addStroke(100);
         onLayer = elementCount();
         auto selection = SelectionFactory::createFromElementOnActiveLayer(control.get(), page, view, stroke);
         xournal->setSelection(selection.release());
-        ASSERT_EQ(elementCount(), onLayer - 1);
+        ASSERT_EQ(elementCount(), onLayer);
     }
 
     void expectReleased() {
@@ -49,13 +48,13 @@ protected:
     size_t onLayer = 0;
 };
 
-TEST_F(OutputReleaseTest, PrintPutsTheSelectionBack) {
+TEST_F(OutputReleaseTest, PrintEndsTheSelection) {
     selectAStroke();
     control->print();
     expectReleased();
 }
 
-TEST_F(OutputReleaseTest, PrintSelectedPagesPutsTheSelectionBack) {
+TEST_F(OutputReleaseTest, PrintSelectedPagesEndsTheSelection) {
     selectAStroke();
     control->printSelectedPages();
     expectReleased();
@@ -76,7 +75,7 @@ TEST_F(OutputReleaseTest, PrintCommitsTheTextBeingTypedAndKeepsTheEditorOpen) {
 }
 
 // The user can select between the dialog and the job
-TEST_F(OutputReleaseTest, AnExportJobPutsTheSelectionBack) {
+TEST_F(OutputReleaseTest, AnExportJobEndsTheSelection) {
     selectAStroke();
     auto* job = new PdfExportJob(control.get(), fs::path(g_get_tmp_dir()) / "xoj-output-release.pdf");
     expectReleased();
@@ -84,7 +83,7 @@ TEST_F(OutputReleaseTest, AnExportJobPutsTheSelectionBack) {
 }
 
 #ifdef ENABLE_PLUGINS
-TEST_F(OutputReleaseTest, LuaExportPutsTheSelectionBack) {
+TEST_F(OutputReleaseTest, LuaExportEndsTheSelection) {
     selectAStroke();
     const fs::path out = fs::path(g_get_tmp_dir()) / "xoj-output-release-lua.pdf";
     TestPlugin plugin(control.get(), "function run() app.export{ outputFile = [==[" + out.string() + "]==] } end");

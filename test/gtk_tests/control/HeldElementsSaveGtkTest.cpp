@@ -93,7 +93,7 @@ protected:
         choose(TOOL_SELECT_RECT);
         drag(50, 150, 550, 250);
         ASSERT_NE(xournal->getSelection(), nullptr);
-        ASSERT_EQ(page->getSelectedLayer()->getElementsView().size(), 1U);
+        ASSERT_EQ(page->getSelectedLayer()->getElementsView().size(), 2U) << "it stays on the layer";
     }
 
     fs::path dir;
@@ -131,14 +131,14 @@ TEST_F(HeldElementsSaveGtk, anAutosaveKeepsTheSelectedElementsAtTheirDepth) {
     EXPECT_NE(xournal->getSelection(), nullptr);
 }
 
-TEST_F(HeldElementsSaveGtk, anAutosaveWritesAMovedSelectionWhereItIsShown) {
+TEST_F(HeldElementsSaveGtk, anAutosaveWritesAMovedSelectionWhereItWasReleased) {
     selectUpperStroke();
     // As the input handler drags a selection (zoom 1: its pixels are page units)
     auto* selection = xournal->getSelection();
     selection->mouseDown(CURSOR_SELECTION_MOVE, 300, 200);
     selection->mouseMove(300, 250, false, false);
     selection->mouseMove(300, 300, false, false);
-    EXPECT_EQ(autosaved(), (std::vector<long>{300, 400})) << "while dragging";
+    EXPECT_EQ(autosaved(), BOTH) << "while dragging: the release changes the document";
     selection->mouseUp();
     pump();
     ASSERT_NE(xournal->getSelection(), nullptr);

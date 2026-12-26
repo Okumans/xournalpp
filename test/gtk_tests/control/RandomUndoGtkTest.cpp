@@ -9,6 +9,8 @@
  *
  * For a longer run set XOJ_RANDOM_UNDO_SEQUENCES (and, if wanted, XOJ_RANDOM_UNDO_FIRST_SEED). To compare two versions
  * of the program, set XOJ_RANDOM_UNDO_TRACE to a file: it gets a checksum of the document after each operation.
+ * Compare a sequence only up to its first "image" or "formula", where the place and the time come in, and run both from
+ * the same folder, as the program finds its fonts from there.
  *
  * @license GNU GPLv2 or later
  */
@@ -1017,7 +1019,7 @@ struct Failure {
     std::string detail;
 };
 
-/// The checksum of a saved document, the same in every run: ids are numbered in the order they come
+/// The checksum of a saved document: ids are numbered in the order they come
 std::string checksum(const std::string& xml) {
     std::map<std::string, size_t> ids;
     std::string out;

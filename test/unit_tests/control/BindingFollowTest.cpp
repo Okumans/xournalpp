@@ -120,7 +120,7 @@ struct Fixture {
 
     /// The end of a drag which has brought the frame to `moved`
     void releaseMove(EditSelectionContents& contents, const Rectangle<double>& moved) {
-        auto step = contents.release({moved, moved, 0.0}, CURSOR_SELECTION_MOVE, layer, page);
+        auto step = contents.release({moved, moved, 0.0}, CURSOR_SELECTION_MOVE, layer, page, nullptr);
         ASSERT_NE(step, nullptr);
         control->getUndoRedoHandler()->addUndoAction(std::move(step));
     }
@@ -239,16 +239,10 @@ TEST(BindingFollow, BodyMoveUnbindsOneUndo) {
 
     const Rectangle<double> origBounds(f.arrow->getBoundingBox());
     EditSelectionContents contents(origBounds, origBounds, f.page, f.layer, nullptr);
-    auto [owned, pos] = f.layer->removeElement(f.arrow);
-    contents.addElement(std::move(owned), pos);
+    contents.setElements({{f.arrow, f.layer->indexOf(f.arrow)}});
 
     const Rectangle<double> moved{origBounds.x + 40.0, origBounds.y + 25.0, origBounds.width, origBounds.height};
     f.releaseMove(contents, moved);
-    auto finalized = contents.stealInsertionOrder();
-    for (auto& [e, idx]: finalized) {
-        f.layer->insertElement(std::move(e), idx);
-    }
-
     EXPECT_EQ(f.arrow->getBinding(ShapeEnd::Start).target, 0u);
     EXPECT_EQ(f.arrow->getBinding(ShapeEnd::End).target, 0u);
     EXPECT_NEAR(f.arrow->getPoints()[0].x, origPts[0].x + 40.0, 1e-6);
@@ -267,19 +261,13 @@ TEST(BindingFollow, MultiDragUnfinalisedUnbindUndoRedo) {
 
     const Rectangle<double> origBounds(f.arrow->getBoundingBox());
     EditSelectionContents contents(origBounds, origBounds, f.page, f.layer, nullptr);
-    auto [owned, pos] = f.layer->removeElement(f.arrow);
-    contents.addElement(std::move(owned), pos);
+    contents.setElements({{f.arrow, f.layer->indexOf(f.arrow)}});
 
     // Two consecutive moves in one selection
     const Rectangle<double> moved1{origBounds.x + 15.0, origBounds.y + 10.0, origBounds.width, origBounds.height};
     f.releaseMove(contents, moved1);
     const Rectangle<double> moved2{moved1.x + 25.0, moved1.y + 20.0, moved1.width, moved1.height};
     f.releaseMove(contents, moved2);
-
-    auto finalized = contents.stealInsertionOrder();
-    for (auto& [e, idx]: finalized) {
-        f.layer->insertElement(std::move(e), idx);
-    }
 
     EXPECT_EQ(f.arrow->getBinding(ShapeEnd::Start).target, 0u);
     EXPECT_EQ(f.arrow->getBinding(ShapeEnd::End).target, 0u);
@@ -320,18 +308,10 @@ TEST(BindingFollow, ArrowWithTargetStaysBound) {
     const Rectangle<double> origBounds(Range(f.boxA->getBoundingBox()).unite(Range(f.arrow->getBoundingBox())));
     EditSelectionContents contents(origBounds, origBounds, f.page, f.layer, nullptr);
 
-    auto [ownA, posA] = f.layer->removeElement(f.boxA);
-    auto [ownArr, posArr] = f.layer->removeElement(f.arrow);
-    contents.addElement(std::move(ownA), posA);
-    contents.addElement(std::move(ownArr), posArr);
+    contents.setElements({{f.boxA, f.layer->indexOf(f.boxA)}, {f.arrow, f.layer->indexOf(f.arrow)}});
 
     const Rectangle<double> moved{origBounds.x + 20.0, origBounds.y + 15.0, origBounds.width, origBounds.height};
     f.releaseMove(contents, moved);
-    auto finalized = contents.stealInsertionOrder();
-    for (auto& [e, idx]: finalized) {
-        f.layer->insertElement(std::move(e), idx);
-    }
-
     EXPECT_EQ(f.arrow->getBinding(ShapeEnd::Start).target, f.boxA->getId());
     EXPECT_EQ(f.arrow->getBinding(ShapeEnd::End).target, 0u);
     EXPECT_NEAR(f.arrow->getPoints()[0].x, origPts[0].x + 20.0, 1e-6);
@@ -423,18 +403,10 @@ TEST(BindingFollow, ArrowWithTextStaysBound) {
     const Rectangle<double> origBounds(combined.minX, combined.minY, combined.getWidth(), combined.getHeight());
 
     EditSelectionContents contents(origBounds, origBounds, f.page, f.layer, nullptr);
-    auto [ownText, posText] = f.layer->removeElement(text);
-    auto [ownArrow, posArrow] = f.layer->removeElement(textArrow);
-    contents.addElement(std::move(ownText), posText);
-    contents.addElement(std::move(ownArrow), posArrow);
+    contents.setElements({{text, f.layer->indexOf(text)}, {textArrow, f.layer->indexOf(textArrow)}});
 
     const Rectangle<double> moved{origBounds.x + 50.0, origBounds.y + 30.0, origBounds.width, origBounds.height};
     f.releaseMove(contents, moved);
-    auto finalized = contents.stealInsertionOrder();
-    for (auto& [e, idx]: finalized) {
-        f.layer->insertElement(std::move(e), idx);
-    }
-
     EXPECT_EQ(textArrow->getBinding(ShapeEnd::Start).target, text->getId());
     ASSERT_TRUE(textArrow->getBinding(ShapeEnd::Start).anchor.has_value());
     EXPECT_NEAR(textArrow->getBinding(ShapeEnd::Start).anchor->x, anchor.x, 1e-6);
@@ -520,18 +492,10 @@ TEST(BindingFollow, TexImageAndImageFollowTransformAndStayBoundInSelection) {
         combined = combined.unite(Range(arrow->getBoundingBox()));
         const Rectangle<double> origBounds(combined.minX, combined.minY, combined.getWidth(), combined.getHeight());
         EditSelectionContents contents(origBounds, origBounds, f.page, f.layer, nullptr);
-        auto [ownTarget, posTarget] = f.layer->removeElement(target);
-        auto [ownArrow, posArrow] = f.layer->removeElement(arrow);
-        contents.addElement(std::move(ownTarget), posTarget);
-        contents.addElement(std::move(ownArrow), posArrow);
+        contents.setElements({{target, f.layer->indexOf(target)}, {arrow, f.layer->indexOf(arrow)}});
 
         const Rectangle<double> moved{origBounds.x + 25.0, origBounds.y + 15.0, origBounds.width, origBounds.height};
         f.releaseMove(contents, moved);
-        auto finalized = contents.stealInsertionOrder();
-        for (auto& [e, idx]: finalized) {
-            f.layer->insertElement(std::move(e), idx);
-        }
-
         EXPECT_EQ(arrow->getBinding(ShapeEnd::Start).target, target->getId());
         ASSERT_TRUE(arrow->getBinding(ShapeEnd::Start).anchor.has_value());
         EXPECT_NEAR(arrow->getBinding(ShapeEnd::Start).anchor->x, anchor.x, 1e-6);

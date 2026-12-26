@@ -2,7 +2,7 @@
  * Xournal++
  *
  * The main window destroyed while something on the canvas is in use: nothing may reach a destroyed page view, and
- * what was selected is back in its layer.
+ * what was selected is where it was.
  *
  * @license GNU GPLv2 or later
  */
@@ -51,14 +51,14 @@ protected:
     }
 };
 
-TEST_P(SelectionTeardown, theElementsGoBackToTheirLayer) {
+TEST_P(SelectionTeardown, theElementsAreWhereTheyWere) {
     addStroke(100);
     addStroke(200);
     control->selectAllOnPage();
     pump();
     EditSelection* sel = xournal->getSelection();
     ASSERT_NE(sel, nullptr);
-    ASSERT_EQ(elementCount(), 0U);
+    ASSERT_EQ(elementCount(), 2U);
     const auto box = sel->getRect();
 
     if (GetParam().drag != Drag::None) {

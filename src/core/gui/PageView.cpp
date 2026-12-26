@@ -878,7 +878,7 @@ void XojPageView::activateTopmostAt(const PositionInputData& pos, double x, doub
     }
     if (foundLayer != 0 && this->page->getSelectedLayerId() != foundLayer) {
         // Edit where the element lives (a text box is looked up on the active layer). Switching ends the selection,
-        // which only puts elements back into their layers: `found`, taken from a layer, stays valid.
+        // which leaves the elements where they are: `found` stays valid.
         this->xournal->getControl()->getLayerController()->switchToLay(foundLayer);
     }
     xoj::interaction::interactionFor(*found).activate(*found,
@@ -919,16 +919,13 @@ auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool
             selection->removeHandleAt(pos.x, pos.y)) {
             return true;
         }
-        const auto& order = selection->getInsertionOrder();
+        const auto elements = selection->getElementsView();
         // HitPurpose::Activate: the element is already selected, so the press can be generous (the classic rule uses
         // CLASSIC_ACTIVATE_RADIUS, a shape its screen-pixel tolerance) and the hollow inside of a shape counts too
-        // (a double-click there edits its label). The insertion order is back to front, as pickAt wants it.
+        // (a double-click there edits its label). The elements are back to front, as pickAt wants them.
         const xoj::interaction::HitContext hitCtx{zoom, toolType, xoj::interaction::HitPurpose::Activate};
         xoj::interaction::PickLayer selected;
-        selected.elements.reserve(order.size());
-        for (const auto& cand: order) {
-            selected.elements.push_back(cand.e.get());
-        }
+        selected.elements.assign(elements.begin(), elements.end());
         const Element* found =
                 xoj::interaction::pickAt(std::span(&selected, 1), x, y, hitCtx, {.interior = true}).element;
         if (found) {
@@ -1477,7 +1474,10 @@ void XojPageView::requestRenderLocked(double zoom, int dpiScale) {
 
 auto XojPageView::hiddenElements() const -> xoj::view::HiddenElementsPtr {
     // Null while the editor is being deleted: what it writes to the page then is drawn
-    return this->textEditor ? this->textEditor->getHiddenElements() : nullptr;
+    auto ofEditor = this->textEditor ? this->textEditor->getHiddenElements() : nullptr;
+    const EditSelection* selection = this->xournal->getSelection();
+    auto ofSelection = selection ? selection->getHiddenElements(this->page) : nullptr;
+    return xoj::view::unite(std::move(ofEditor), std::move(ofSelection));
 }
 
 void XojPageView::redrawWhatTheTextEditorHides() {

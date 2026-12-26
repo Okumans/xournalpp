@@ -102,13 +102,14 @@ protected:
         return s;
     }
 
-    /// Both elements are put in a selection, as EditSelection does (the layer does not own them meanwhile)
+    /// Both elements are put on the layer and in a selection
     std::unique_ptr<EditSelectionContents> select(std::unique_ptr<Element> a, std::unique_ptr<Element> b) {
         auto contents = std::make_unique<EditSelectionContents>(xoj::util::Rectangle<double>{0, 0, 200, 200},
                                                                 xoj::util::Rectangle<double>{0, 0, 200, 200}, page,
                                                                 layer, nullptr);
-        contents->addElement(std::move(a), 0);
-        contents->addElement(std::move(b), 1);
+        contents->setElements({{a.get(), 0}, {b.get(), 1}});
+        layer->addElement(std::move(a));
+        layer->addElement(std::move(b));
         return contents;
     }
 
@@ -322,7 +323,7 @@ TEST_F(ShapeEditing, MixedEraserGestureKeepsZOrder) {
     for (bool shapeBelow: {true, false}) {
         for (bool shapeFirst: {true, false}) {
             SCOPED_TRACE(testing::Message() << "shapeBelow=" << shapeBelow << " shapeFirst=" << shapeFirst);
-            layer->getElements().clear();
+            layer->clearNoFree();
             auto shape = makeRect();  // left edge at x = 60
             auto stroke = std::make_unique<Stroke>();
             stroke->setToolType(StrokeTool::PEN);

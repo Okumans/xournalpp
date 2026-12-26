@@ -3,7 +3,7 @@
 #include <algorithm>  // for copy, max
 #include <cstddef>    // for size_t
 #include <iterator>   // for back_insert_iterator, back_...
-#include <mutex>      // for unique_lock
+#include <shared_mutex>  // for shared_lock
 
 #include "control/tools/EditSelection.h"  // for EditSelection
 #include "gui/MainWindow.h"               // for MainWindow
@@ -49,41 +49,31 @@ void UndoRedoController::after() {
         return;
     }
 
-    Document* doc = control->getDocument();
-
     // The page of the selection, not the current one: the current page follows the scrolling
-    std::unique_lock lock(*doc);
-    if (!page) {
-        return;
-    }
-    size_t pageNo = doc->indexOf(page);
-    XojPageView* view = control->getWindow()->getXournal()->getViewFor(pageNo);
-
-    if (!view) {
-        // The page may have been undone
-        return;
-    }
-
-    // A dropped selection goes into the selected layer. If the layer of the selection is not that one any more (it may
-    // not even be on the page), restoring it would move the elements there, with nothing to undo that
-    if (layer != page->getSelectedLayer()) {
-        return;
+    XournalView* xournal = control->getWindow()->getXournal();
+    XojPageView* view = nullptr;
+    {
+        Document* doc = control->getDocument();
+        std::shared_lock lock(*doc);
+        if (!page) {
+            return;
+        }
+        view = xournal->getViewFor(doc->indexOf(page));
+        // The page may have been undone. And the layer of the selection may not be the selected one any more, or not
+        // even be on the page
+        if (!view || layer != page->getSelectedLayer()) {
+            return;
+        }
     }
 
     InsertionOrderRef remainingElements;
+    remainingElements.reserve(elements.size());
     for (const Element* e: elements) {
-        // Test, if the element has been removed since
-        if (auto pos = layer->indexOf(e); pos != -1) {
-            remainingElements.emplace_back(e, pos);
-        }
+        remainingElements.emplace_back(e, Element::InvalidIndex);
     }
-    if (!remainingElements.empty()) {
-        auto removedElements = layer->removeElementsAt(remainingElements);
-        lock.unlock();  // For all other paths, the lock is released via ~unique_lock()
-        auto [sel, bounds] =
-                SelectionFactory::createFromFloatingElements(control, page, layer, view, std::move(removedElements));
-        control->getWindow()->getXournal()->setSelection(sel.release());
-        page->fireRangeChanged(bounds);
+    // Those which have been removed since are left out
+    if (auto sel = SelectionFactory::createFromElementsOnLayer(control, page, layer, view, remainingElements)) {
+        xournal->setSelection(sel.release());
     }
 }
 

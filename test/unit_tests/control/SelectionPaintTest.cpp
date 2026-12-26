@@ -41,12 +41,16 @@ protected:
         for (const auto& [x, y]: std::vector<std::pair<double, double>>{{112, 112}, {150, 170}, {200, 130}}) {
             stroke->addPoint(Point(x, y));
         }
-        contents.addElement(std::move(stroke), 0);
+        add(std::move(stroke));
     }
 
-    void addShape() {
-        contents.addElement(Shape::makeClosed(ShapeKind::Rectangle, {{180, 150}, 70, 40, 0.3}, Color(0xff2255U), {}),
-                            1);
+    void addShape() { add(Shape::makeClosed(ShapeKind::Rectangle, {{180, 150}, 70, 40, 0.3}, Color(0xff2255U), {})); }
+
+    void add(ElementPtr element) {
+        auto selected = contents.getSelectedElements();
+        selected.push_back({element.get(), static_cast<Element::Index>(selected.size())});
+        page->getSelectedLayer()->addElement(std::move(element));
+        contents.setElements(selected);
     }
 
     template <class Draw>
@@ -59,7 +63,7 @@ protected:
         return surface;
     }
 
-    /// As the page draws the elements when they are back on it
+    /// As the page draws the elements when it does not hide them
     xoj::util::CairoSurfaceSPtr elements() const {
         return picture([this](cairo_t* cr) {
             cairo_scale(cr, ZOOM, ZOOM);
@@ -83,7 +87,7 @@ protected:
 
     void release(CursorSelectionType type) {
         // The undo step refers to the elements only
-        const auto step = contents.release(now, type, page->getSelectedLayer(), page);
+        const auto step = contents.release(now, type, page->getSelectedLayer(), page, nullptr);
         EXPECT_NE(step, nullptr);
     }
 

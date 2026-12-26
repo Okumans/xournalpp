@@ -96,17 +96,6 @@ bool isTexImageStillOwned(Control* control, const PageRef& page, const TexImage*
     if (!tex) {
         return false;
     }
-    if (MainWindow* win = control ? control->getWindow() : nullptr) {
-        if (XournalView* xournal = win->getXournal()) {
-            if (EditSelection* sel = xournal->getSelection()) {
-                for (const Element* e: sel->getElementsView()) {
-                    if (e == tex) {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
     if (page) {
         for (const Layer* l: page->getLayersView()) {
             for (const Element* e: l->getElementsView()) {
@@ -556,6 +545,11 @@ void LatexController::insertTexImage() {
     this->control->clearSelectionEndText();
     // A changed formula takes the depth of the old one, a new one goes on top
     Element::Index depth = std::numeric_limits<Element::Index>::max();
+    TexImage* const image = this->temporaryRender.get();
+    const auto insert = [&] {
+        std::lock_guard guard(*doc);
+        layer->insertElement(std::move(this->temporaryRender), depth);
+    };
     if (this->selectedElem) {
         const auto undo = control->getUndoRedoHandler();
         doc->lock();
@@ -576,34 +570,29 @@ void LatexController::insertTexImage() {
             auto deleteUndoAction = std::make_unique<DeleteUndoAction>(page, false);
             deleteUndoAction->addElement(layer, std::move(orig), elementIndex);
             groupUndoAction->addAction(std::move(deleteUndoAction));
-            auto insertUndoAction = std::make_unique<InsertUndoAction>(page, layer, this->temporaryRender.get());
+            insert();
+            auto insertUndoAction = std::make_unique<InsertUndoAction>(page, layer, image);
             groupUndoAction->addAction(std::move(insertUndoAction));
             undo->addUndoAction(std::move(groupUndoAction));
             page->fireElementChanged(selectedElem);
         } else {
             // Fallback as if there was no original TexImage...
             this->temporaryRender->setTransformation(xoj::util::Matrix::TRANSLATION(posx, posy));
-            control->getUndoRedoHandler()->addUndoAction(
-                    std::make_unique<InsertUndoAction>(page, layer, this->temporaryRender.get()));
+            insert();
+            undo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, image));
         }
     } else {
         this->temporaryRender->setTransformation(xoj::util::Matrix::TRANSLATION(posx, posy));
-        control->getUndoRedoHandler()->addUndoAction(
-                std::make_unique<InsertUndoAction>(page, layer, this->temporaryRender.get()));
+        insert();
+        control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, image));
     }
 
     // Select the element
-    auto selection = SelectionFactory::createFromFloatingElement(control, page, layer, view,
-                                                                 std::move(this->temporaryRender), depth);
-    EditSelection* sel = selection.get();
+    auto selection = SelectionFactory::createFromElementOnLayer(control, page, layer, view, image, depth);
     view->getXournal()->setSelection(selection.release());
-    if (sel) {
-        sel->syncBindingFollowersNow();
-    }
 }
 
 void LatexController::cancelEditing() {
-    // The original element is currently selected. This drops it back onto the page
     this->control->clearSelectionEndText();
 }
 
