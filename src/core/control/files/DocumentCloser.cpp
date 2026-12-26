@@ -1,0 +1,123 @@
+#include "DocumentCloser.h"
+
+#include <string>   // for string
+#include <utility>  // for move, exchange
+
+#include "model/Document.h"        // for Document
+#include "undo/UndoRedoHandler.h"  // for UndoRedoHandler
+#include "util/i18n.h"             // for _
+
+#include "Autosave.h"       // for Autosave
+#include "DocumentSaver.h"  // for DocumentSaver
+#include "FileDialogs.h"    // for FileDialogs
+#include "filesystem.h"     // for path
+
+DocumentCloser::DocumentCloser(Document& doc, UndoRedoHandler& undoRedo, DocumentSaver& saver, Autosave& autosave,
+                               FileDialogs& dialogs, Host host):
+        doc(&doc), undoRedo(&undoRedo), saver(&saver), autosave(&autosave), dialogs(&dialogs), host(std::move(host)) {}
+
+void DocumentCloser::runWaitingCloses() {
+    if (!this->waitingCloses.empty()) {
+        // Later, so that the job that just ended is done with the window first
+        aliveFlag.post([waiting = std::exchange(this->waitingCloses, {}), this]() {
+            for (const auto& w: waiting) {
+                this->close(w.callback, w.allowDestroy, w.allowCancel, w.forceClose);
+            }
+        });
+    }
+}
+
+void DocumentCloser::cancelWaitingCloses() {
+    for (auto& w: std::exchange(this->waitingCloses, {})) {
+        if (w.allowCancel) {
+            w.callback(false);
+        } else {
+            this->waitingCloses.emplace_back(std::move(w));
+        }
+    }
+}
+
+void DocumentCloser::close(std::function<void(bool)> callback, const bool allowDestroy, const bool allowCancel,
+                           const bool forceClose) {
+    if (host.isBlocked()) {
+        // A job is reading the document: closing it now would truncate the job's file, or crash
+        this->waitingCloses.push_back({std::move(callback), allowDestroy, allowCancel, forceClose});
+        return;
+    }
+
+    host.endEditing();
+
+    host.leaveDocument();
+
+    this->autosave->setRestoredWorkDiscarded(false);
+
+    bool safeToClose = forceClose || !undoRedo->isChanged();
+    if (!safeToClose) {
+        fs::path path = doc->getFilepath();
+        const bool fileRemoved = !path.empty() && !fs::exists(path);
+        const auto message = fileRemoved ? _("Document file was removed.") : _("This document is not saved yet.");
+        const bool saveAs = fileRemoved || path.empty();
+        const auto saveLabel = saveAs ? _("Save As...") : _("Save");
+
+        enum { SAVE = 1, DISCARD, CANCEL };
+        std::vector<XojMsgBox::Button> buttons = {{saveLabel, SAVE}, {_("Discard"), DISCARD}};
+        if (allowCancel) {
+            buttons.emplace_back(_("Cancel"), CANCEL);
+        }
+        dialogs->ask(message, std::string(), std::move(buttons),
+                     aliveFlag.bind([self = this, saveAs, allowDestroy, allowCancel,
+                                     callback = std::move(callback)](int response) {
+                         auto execAfter = [allowDestroy, self, cb = callback](bool saved) {
+                             if (saved && allowDestroy) {
+                                 self->closeDocument();
+                             }
+                             cb(saved);
+                         };
+                         if (response == SAVE) {
+                             auto afterSave = [self, allowDestroy, allowCancel, cb = callback,
+                                               execAfter = std::move(execAfter)](bool saved) {
+                                 // The canvas is not blocked while the file is written: finish what was
+                                 // started meanwhile
+                                 self->host.endEditing();
+                                 if (saved && self->undoRedo->isChanged()) {
+                                     // Closing now would lose what was drawn or undone meanwhile, so ask
+                                     // again
+                                     self->close(cb, allowDestroy, allowCancel);
+                                     return;
+                                 }
+                                 execAfter(saved);
+                             };
+                             if (saveAs) {
+                                 self->saver->saveAs(std::move(afterSave));
+                             } else {
+                                 self->saver->save(std::move(afterSave));
+                             }
+                             return;
+                         }
+                         bool safeToClose = response == DISCARD;
+                         self->autosave->setRestoredWorkDiscarded(safeToClose);
+                         execAfter(safeToClose);
+                     }),
+                     SAVE);
+    } else {
+        if (allowDestroy) {
+            this->closeDocument();
+        }
+        callback(true);
+    }
+}
+
+void DocumentCloser::closeDocument() {
+    host.beforeClear();
+
+    this->autosave->documentClosed();
+
+    this->undoRedo->clearContents();
+
+    this->doc->lock();
+    // FIXME: there could potentially be a data race if a job requires the old document but runs after it is closed
+    this->doc->clearDocument(true);
+    this->doc->unlock();
+
+    host.afterClear();
+}
