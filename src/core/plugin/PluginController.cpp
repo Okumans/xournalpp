@@ -14,9 +14,11 @@
 #include <tuple>
 #include <utility>
 
+#include "control/commands/CommandRegistry.h"
 #include "control/settings/Settings.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/dialog/PluginDialog.h"
+#include "gui/menus/SharedKeys.h"
 #include "util/PathUtil.h"
 #include "util/PopupWindowWrapper.h"
 #include "util/StringUtils.h"
@@ -154,68 +156,32 @@ void PluginController::registerToolbar() {
 #endif
 }
 
-void PluginController::setCommandsEnabled(bool enabled) {
-#ifdef ENABLE_PLUGINS
-    for (auto&& p: this->plugins) {
-        p->setCommandsEnabled(enabled);
-    }
-#else
-    (void)enabled;
-#endif
-}
-
 void PluginController::showPluginManager() const {
 #ifdef ENABLE_PLUGINS
+    const CommandRegistry& commands = control->getCommands();
+    const auto hidden = StringUtils::split(control->getSettings()->getPluginButtonsHidden(), ',');
+    auto commandsOf = [&](const Plugin& plugin) {
+        const std::string group = plugin.getCommandGroup();
+        PluginCommandsInfo info;
+        info.hasToolbarButtons = std::ranges::any_of(commands.getCommands(), [&](const Command* c) {
+            return c->spec.group.id == group && !c->spec.toolbarName.empty();
+        });
+        info.toolbarButtonsHidden = std::ranges::find(hidden, group) != hidden.end();
+        info.sharedKeys = xoj::menu::describeSharedKeys(
+                commands, group, gtk_window_get_application(control->getGtkWindow()),
+                control->getWindow()->getMenuModel());
+        return info;
+    };
     xoj::popup::PopupWindowWrapper<PluginDialog> dlg(control->getGladeSearchPath(), control->getSettings(),
-                                                     this->plugins);
+                                                     this->plugins, commandsOf);
     dlg.show(control->getGtkWindow());
 #endif
 }
 
-auto PluginController::createMenuSections(GtkApplicationWindow* win)
-        -> std::vector<std::pair<std::string, GMenuModel*>> {
-#ifdef ENABLE_PLUGINS
-    size_t id = 0;
-    std::vector<std::pair<std::string, GMenuModel*>> sections;
-    for (auto&& p: this->plugins) {
-        id = p->populateMenuSection(win, id);
-        auto* section = p->getMenuSection();
-        if (section) {
-            sections.emplace_back(p->getName(), section);
-        }
-    }
-    return sections;
-#else
-    return {};
-#endif
-}
-
-void PluginController::registerToolButtons(ToolMenuHandler* toolMenuHandler) {
+void PluginController::registerPlaceholders(ToolMenuHandler* toolMenuHandler) {
 #ifdef ENABLE_PLUGINS
     for (auto&& p: this->plugins) {
-        p->registerToolButton(toolMenuHandler);
         p->registerPlaceholders(toolMenuHandler);
     }
 #endif
-}
-
-bool PluginController::handleKeyPress(const KeyEvent& event) {
-#ifdef ENABLE_PLUGINS
-    // Text editing owns keyboard input. In particular, do not let a one-letter canvas shortcut steal characters or
-    // navigation from the IM context and text editor.
-    if (control->getTextEditor() != nullptr) {
-        return false;
-    }
-
-    // Plugins are sorted by name and path, so the first matching registration provides deterministic collision
-    // handling without changing the existing plugin loading order.
-    for (auto&& plugin: plugins) {
-        if (plugin->handleKeyPress(event)) {
-            return true;
-        }
-    }
-#else
-    (void)event;
-#endif
-    return false;
 }

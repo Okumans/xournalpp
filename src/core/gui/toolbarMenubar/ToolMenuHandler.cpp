@@ -20,7 +20,7 @@
 #include "gui/toolbarMenubar/model/ToolbarEntry.h"  // for ToolbarEntry
 #include "gui/toolbarMenubar/model/ToolbarItem.h"   // for ToolbarItem
 #include "gui/toolbarMenubar/model/ToolbarModel.h"  // for ToolbarModel
-#include "plugin/Plugin.h"                          // for ToolbarButtonEntr<
+#include "plugin/Plugin.h"                          // for ToolbarPlaceholderEntry
 #include "util/GVariantTemplate.h"                  // for gVariantType
 #include "util/GtkUtil.h"
 #include "util/NamedColor.h"  // for NamedColor
@@ -32,10 +32,10 @@
 #include "AbstractToolItem.h"            // for AbstractToolItem
 #include "ColorSelectorToolItem.h"       // for ColorSelectorToolItem
 #include "ColorToolItem.h"               // for ColorToolItem
+#include "CommandToolButton.h"           // for CommandToolButton
 #include "DrawingTypeComboToolButton.h"  // for DrawingTypeComboToolButton
 #include "FontButton.h"
 #include "PluginPlaceholderLabel.h"  // for PluginPlaceholderLabel
-#include "PluginToolButton.h"        // for PluginToolButton
 #include "SeparatorItem.h"
 #include "ShapeKindComboToolButton.h"  // for ShapeKindComboToolButton
 #include "SizeOrFontItem.h"            // for SizeOrFontItem
@@ -64,7 +64,8 @@ ToolMenuHandler::ToolMenuHandler(Control* control, GladeGui* gui):
         pageBackgroundChangeController(control->getPageBackgroundChangeController()),
         iconNameHelper(control->getSettings()),
         pageTypeSelectionPopup(std::make_unique<PageTypeSelectionPopover>(control, control->getSettings(),
-                                                                          GTK_APPLICATION_WINDOW(parent))) {}
+                                                                          GTK_APPLICATION_WINDOW(parent))),
+        commandListening(control->getCommands().listen(*this)) {}
 
 void ToolMenuHandler::populate(const GladeSearchpath* gladeSearchPath) {
     initToolItems();
@@ -100,8 +101,8 @@ void ToolMenuHandler::unloadToolbar(GtkWidget* toolbar) {
     gtk_widget_set_visible(toolbar, false);
 }
 
-void ToolMenuHandler::load(const ToolbarData* d, GtkWidget* toolbar, const char* toolbarName, bool horizontal) {
-    int count = 0;
+void ToolMenuHandler::load(const ToolbarData* d, GtkWidget* toolbar, const char* toolbarName, bool horizontal,
+                           bool withUnplacedCommands) {
     const auto palette = this->control->getPalette();
 
     const auto& recolorParams = control->getSettings()->getRecolorParameters();
@@ -129,7 +130,6 @@ void ToolMenuHandler::load(const ToolbarData* d, GtkWidget* toolbar, const char*
                         continue;
                     }
 
-                    count++;
                     const NamedColor& namedColor = palette.getColorAt(paletteIndex);
                     auto& item =
                             this->toolbarColorItems.emplace_back(std::make_unique<ColorToolItem>(namedColor, recolor));
@@ -143,7 +143,6 @@ void ToolMenuHandler::load(const ToolbarData* d, GtkWidget* toolbar, const char*
                 bool found = false;
                 for (auto& item: this->toolItems) {
                     if (name == item->getId()) {
-                        count++;
                         auto it = item->createToolItem(horizontal);
                         gtk_box_append(GTK_BOX(toolbar), it.get());
 
@@ -160,7 +159,32 @@ void ToolMenuHandler::load(const ToolbarData* d, GtkWidget* toolbar, const char*
         }
     }
 
-    gtk_widget_set_visible(toolbar, count != 0);
+    if (withUnplacedCommands) {
+        appendUnplacedCommands(d, toolbar, horizontal);
+    }
+
+    gtk_widget_set_visible(toolbar, gtk_widget_get_first_child(toolbar) != nullptr);
+}
+
+void ToolMenuHandler::appendUnplacedCommands(const ToolbarData* d, GtkWidget* toolbar, bool horizontal) {
+    auto isPlaced = [d](const std::string& id) {
+        const auto& toolbars = d->getContents();
+        return std::any_of(toolbars.begin(), toolbars.end(), [&id](const ToolbarEntry& e) {
+            const auto& items = e.getItems();
+            return std::any_of(items.begin(), items.end(), [&id](const ToolbarItem& i) { return i.getName() == id; });
+        });
+    };
+    const auto hidden = StringUtils::split(control->getSettings()->getPluginButtonsHidden(), ',');
+    bool separate = gtk_widget_get_first_child(toolbar) != nullptr;
+    for (CommandToolButton* item: commandItems) {
+        if (isPlaced(item->getId()) || std::find(hidden.begin(), hidden.end(), item->getGroup()) != hidden.end()) {
+            continue;
+        }
+        if (std::exchange(separate, false)) {
+            gtk_box_append(GTK_BOX(toolbar), SeparatorItem("SEPARATOR").createToolItem(horizontal).get());
+        }
+        gtk_box_append(GTK_BOX(toolbar), item->createToolItem(horizontal).get());
+    }
 }
 
 
@@ -169,8 +193,45 @@ tool_item& ToolMenuHandler::emplaceItem(Args&&... args) {
     return static_cast<tool_item&>(*toolItems.emplace_back(std::make_unique<tool_item>(std::forward<Args>(args)...)));
 }
 
+void ToolMenuHandler::addCommandItem(const Command& command) {
+    if (!command.spec.toolbarName.empty()) {
+        commandItems.push_back(&emplaceItem<CommandToolButton>(command));
+    }
+}
+
+void ToolMenuHandler::commandAdded(const Command& command) {
+    // Before initToolItems(), which adds the present ones: the built-in items come first
+    if (toolItems.empty() || command.spec.toolbarName.empty()) {
+        return;
+    }
+    addCommandItem(command);
+    if (itemsChanged) {
+        itemsChanged();
+    }
+}
+
+void ToolMenuHandler::commandRemoved(const Command& command) {
+    const auto it = std::find_if(commandItems.begin(), commandItems.end(),
+                                 [&](const CommandToolButton* item) { return item->isFor(command); });
+    if (it == commandItems.end()) {
+        return;
+    }
+    std::erase_if(toolItems, [item = *it](const auto& i) { return i.get() == item; });
+    commandItems.erase(it);
+    if (itemsChanged) {
+        itemsChanged();
+    }
+}
+
+void ToolMenuHandler::commandLabelChanged(const Command& command) {
+    for (CommandToolButton* item: commandItems) {
+        if (item->isFor(command)) {
+            item->update(command);
+        }
+    }
+}
+
 #ifdef ENABLE_PLUGINS
-void ToolMenuHandler::addPluginItem(ToolbarButtonEntry* t) { emplaceItem<PluginToolButton>(t); }
 void ToolMenuHandler::addPluginPlaceholderItem(ToolbarPlaceholderEntry* entry) {
     emplaceItem<PluginPlaceholderLabel>(entry);
 }
@@ -496,6 +557,10 @@ void ToolMenuHandler::initToolItems() {
 
     emplaceItem<SeparatorItem>("SEPARATOR");
     emplaceItem<SpacerItem>("SPACER");
+
+    for (const Command* command: control->getCommands().getCommands()) {
+        addCommandItem(*command);
+    }
 }
 
 void ToolMenuHandler::setPageInfo(size_t currentPage, size_t pageCount, size_t pdfpage) {

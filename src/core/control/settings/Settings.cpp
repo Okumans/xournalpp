@@ -335,6 +335,7 @@ void Settings::loadDefault() {
 
     this->pluginEnabled = "";
     this->pluginDisabled = "";
+    this->pluginButtonsHidden = "";
 
     this->numIgnoredStylusEvents = 0;
 
@@ -645,6 +646,8 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
         this->pluginEnabled = reinterpret_cast<const char*>(value);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("pluginDisabled")) == 0) {
         this->pluginDisabled = reinterpret_cast<const char*>(value);
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("pluginButtonsHidden")) == 0) {
+        this->pluginButtonsHidden = reinterpret_cast<const char*>(value);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("pageTemplate")) == 0) {
         this->pageTemplateSettings.parse(reinterpret_cast<const char*>(value));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("sizeUnit")) == 0) {
@@ -1426,6 +1429,7 @@ void Settings::save() {
 
     SAVE_STRING_PROP(pluginEnabled);
     SAVE_STRING_PROP(pluginDisabled);
+    SAVE_STRING_PROP(pluginButtonsHidden);
 
     SAVE_INT_PROP(strokeFilterIgnoreTime);
     SAVE_DOUBLE_PROP(strokeFilterIgnoreLength);
@@ -2682,6 +2686,16 @@ void Settings::setPluginDisabled(const string& pluginDisabled) {
     }
     this->pluginDisabled = pluginDisabled;
     changed(SettingsGroup::None);
+}
+
+auto Settings::getPluginButtonsHidden() const -> string const& { return this->pluginButtonsHidden; }
+
+void Settings::setPluginButtonsHidden(const string& pluginButtonsHidden) {
+    if (this->pluginButtonsHidden == pluginButtonsHidden) {
+        return;
+    }
+    this->pluginButtonsHidden = pluginButtonsHidden;
+    changed(SettingsGroup::Toolbar);
 }
 
 

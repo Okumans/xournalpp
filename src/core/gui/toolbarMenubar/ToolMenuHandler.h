@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstddef>   // for size_t
+#include <functional>  // for function
 #include <memory>    // for unique_ptr
 #include <optional>  // for optional
 #include <string>    // for string
@@ -22,7 +23,8 @@
 #include <glib.h>         // for gchar
 #include <gtk/gtk.h>      // for GtkWidget, GtkWindow, GtkBuilder
 
-#include "gui/IconNameHelper.h"  // for IconNameHelper
+#include "control/commands/CommandRegistry.h"  // for CommandListener
+#include "gui/IconNameHelper.h"                // for IconNameHelper
 #include "model/PaperSize.h"
 #include "util/raii/GObjectSPtr.h"
 
@@ -41,14 +43,14 @@ class ZoomControl;
 class Control;
 class PageBackgroundChangeController;
 class ColorToolItem;
-struct ToolbarButtonEntry;
+class CommandToolButton;
 struct ToolbarPlaceholderEntry;
 class PageTypeSelectionPopover;
 class PageType;
 struct Palette;
 class Recolor;
 
-class ToolMenuHandler {
+class ToolMenuHandler: private CommandListener {
 public:
     ToolMenuHandler(Control* control, GladeGui* gui);
     virtual ~ToolMenuHandler();
@@ -67,8 +69,10 @@ public:
      * @param toolbar reference to the widget representing the toolbar
      * @param toolbarName toolbarName which should be read from the file
      * @param horizontal whether the toolbar is horizontal
+     * @param withUnplacedCommands whether to add the buttons of commands which the layout has nowhere
      */
-    void load(const ToolbarData* d, GtkWidget* toolbar, const char* toolbarName, bool horizontal);
+    void load(const ToolbarData* d, GtkWidget* toolbar, const char* toolbarName, bool horizontal,
+              bool withUnplacedCommands);
 
     /**
      * @brief Update all ColorToolItems based on palette
@@ -85,7 +89,8 @@ public:
     void updateColorToolItemsRecoloring(const std::optional<Recolor>& recolor);
 
     void initToolItems();
-    void addPluginItem(ToolbarButtonEntry* t);
+    /// `fn` is called when a button of a command was added or removed: the toolbars have to be loaded again
+    void setItemsChangedCallback(std::function<void()> fn) { itemsChanged = std::move(fn); }
     void addPluginPlaceholderItem(ToolbarPlaceholderEntry* entry);
 
     void setPageInfo(size_t currentPage, size_t pageCount, size_t pdfpage);
@@ -108,6 +113,13 @@ private:
     template <class tool_item, class... Args>
     tool_item& emplaceItem(Args&&... args);
 
+    void commandAdded(const Command& command) override;
+    void commandRemoved(const Command& command) override;
+    void commandLabelChanged(const Command& command) override;
+    void addCommandItem(const Command& command);
+    /// The buttons at the end of the toolbar
+    void appendUnplacedCommands(const ToolbarData* d, GtkWidget* toolbar, bool horizontal);
+
     void initPenToolItem();
     void initEraserToolItem();
 
@@ -116,6 +128,9 @@ private:
     GtkWindow* parent = nullptr;
 
     std::vector<std::unique_ptr<AbstractToolItem>> toolItems;
+    std::vector<CommandToolButton*> commandItems;  ///< Those of `toolItems` which belong to a command
+    std::function<void()> itemsChanged;
+    xoj::util::Registration commandListening;
 
     ToolPageSpinner* toolPageSpinner = nullptr;
 

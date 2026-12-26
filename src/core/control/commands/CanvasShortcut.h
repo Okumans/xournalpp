@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * Helpers for canvas-scoped plugin shortcuts.
+ * Keys which work only while the canvas has the keyboard
  *
  * @license GNU GPLv2 or later
  */
@@ -14,7 +14,7 @@
 
 #include <gtk/gtk.h>
 
-namespace xoj::plugin {
+namespace xoj::commands {
 
 struct Shortcut final {
     guint keyval{0};
@@ -55,4 +55,4 @@ inline auto matchesShortcut(const Shortcut& shortcut, guint keyval, GdkModifierT
            (shortcut.modifiers & ~SHIFT) == normalizedModifiers && gdk_keyval_to_lower(keyval) != keyval;
 }
 
-}  // namespace xoj::plugin
+}  // namespace xoj::commands

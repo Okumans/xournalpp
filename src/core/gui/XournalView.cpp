@@ -21,6 +21,7 @@
 #include "control/ToolHandler.h"             // for ToolHandler
 #include "control/actions/ActionDatabase.h"  // for ScrollHandler
 #include "control/canvastool/CanvasTool.h"
+#include "control/commands/CommandRegistry.h"             // for CommandRegistry
 #include "control/jobs/XournalScheduler.h"              // for XournalScheduler
 #include "control/settings/MetadataManager.h"           // for MetadataManager
 #include "control/settings/Settings.h"                  // for Settings
@@ -43,7 +44,6 @@
 #include "model/PageRef.h"                              // for PageRef
 #include "model/Stroke.h"                               // for Stroke, StrokeTool::E...
 #include "model/XojPage.h"                              // for XojPage
-#include "plugin/PluginController.h"                    // for PluginController
 #include "undo/DeleteUndoAction.h"                      // for DeleteUndoAction
 #include "undo/UndoRedoHandler.h"                       // for UndoRedoHandler
 #include "util/Assert.h"                                // for xoj_assert
@@ -558,8 +558,9 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
         }
     }
 
-    // Let enabled plugins handle canvas-scoped shortcuts after text/input editing but before built-in navigation.
-    if (control->getPluginController()->handleKeyPress(event)) {
+    // The keys of added commands come after text and input editing but before built-in navigation. While a text is
+    // edited, they are letters or move the cursor.
+    if (!control->getTextEditor() && control->getCommands().handleKey(event)) {
         return true;
     }
 

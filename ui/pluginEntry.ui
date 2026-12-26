@@ -14,6 +14,32 @@
         </accessibility>
       </object>
     </child>
+    <!-- The row puts its last suffix first -->
+    <child type="suffix">
+      <object class="GtkImage" id="imgSharedKeys">
+        <property name="icon-name">dialog-warning-symbolic</property>
+        <property name="tooltip-text" translatable="1">Another command has the same key</property>
+        <style>
+          <class name="warning" />
+        </style>
+      </object>
+    </child>
+    <child>
+      <object class="AdwSwitchRow" id="rowToolbarButtons">
+        <property name="title" translatable="1">Show buttons in the toolbar</property>
+        <property name="subtitle" translatable="1">At its end. A button with a place in toolbar.ini is always there.</property>
+      </object>
+    </child>
+    <child>
+      <object class="AdwActionRow" id="rowSharedKeys">
+        <property name="title" translatable="1">Shared keys</property>
+        <property name="use-markup">0</property>
+        <property name="subtitle-selectable">1</property>
+        <style>
+          <class name="property" />
+        </style>
+      </object>
+    </child>
     <child>
       <object class="AdwActionRow" id="rowDescription">
         <property name="title" translatable="1">Description</property>

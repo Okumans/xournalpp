@@ -1,0 +1,127 @@
+/*
+ * Xournal++
+ *
+ * Commands which are added while the program runs, beside the actions of the ActionDatabase
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#pragma once
+
+#include <functional>   // for function
+#include <memory>       // for shared_ptr
+#include <optional>     // for optional
+#include <string>       // for string
+#include <string_view>  // for string_view
+#include <vector>       // for vector
+
+#include <gtk/gtk.h>  // for GtkApplicationWindow
+
+#include "util/Registration.h"    // for Registration
+#include "util/raii/AliveFlag.h"  // for AliveFlag
+
+struct KeyEvent;
+
+/// Who added a command. The commands of a group have a submenu of their own
+struct CommandGroup {
+    std::string id;
+    std::string label;
+};
+
+struct CommandSpec {
+    std::string id;  ///< Unique, for example "wordcount.refresh"
+    CommandGroup group;
+    std::string label;
+    bool labelHasMnemonic = false;  ///< "_" in the label marks a mnemonic, as in the label of a menu item
+    std::string menuPath;           ///< The submenus of the group which lead to it: "File/New"
+    std::string description;        ///< The tooltip of the button. Empty: the label
+    std::string icon;               ///< The name of an icon, or the absolute path of an image
+    std::string toolbarName;        ///< What a toolbar layout calls the button. Empty: there is none
+    std::string accelerator;        ///< Works in the whole window
+    std::string canvasKey;          ///< Works only while the canvas has the keyboard, and no text is written
+    std::optional<bool> checked;    ///< Set: the command is a switch. Running it flips this first
+    bool enabled = true;
+    std::function<void()> run;
+};
+
+/// A command as the registry has it
+struct Command {
+    CommandSpec spec;
+    std::string action;  ///< With its prefix, for menus and buttons: "win.cmd.wordcount.refresh"
+};
+
+/// Shows the commands somewhere. They are drawn from their GAction, so `enabled` and `checked` need no message.
+class CommandListener {
+public:
+    virtual void commandAdded(const Command& command) = 0;
+    /// The registry has let go of it already
+    virtual void commandRemoved(const Command& command) = 0;
+    virtual void commandLabelChanged(const Command& command) = 0;
+
+protected:
+    ~CommandListener() = default;
+};
+
+/**
+ * Every command is a GAction of the window. Menu, toolbar, command palette and shortcut sheet find the built-in actions
+ * and these commands in the same way, by the name of the action.
+ */
+class CommandRegistry final {
+public:
+    /// @param prepareRun is called before each command
+    explicit CommandRegistry(std::function<void()> prepareRun);
+    ~CommandRegistry();
+    CommandRegistry(const CommandRegistry&) = delete;
+    CommandRegistry& operator=(const CommandRegistry&) = delete;
+
+    /**
+     * The command is there until the result is destroyed, which may be after the registry is.
+     * An id is taken once: std::nullopt if there is a command with it already, or if it is empty.
+     */
+    [[nodiscard]] std::optional<xoj::util::Registration> add(CommandSpec spec);
+
+    /// nullptr if there is none with this id. Valid until a command is added or removed
+    const Command* find(std::string_view id) const;
+    /// In the order in which they were added: of two commands with the same key, the first one gets it
+    std::vector<const Command*> getCommands() const;
+
+    // These do nothing for an unknown id
+    void setEnabled(std::string_view id, bool enabled);
+    void setChecked(std::string_view id, bool checked);
+    void setLabel(std::string_view id, std::string label);
+
+    /// Runs a command, or the built-in action of this name if it needs no parameter.
+    /// @return false if there is none or if it is disabled
+    bool run(std::string_view id);
+
+    /// Runs the command with this canvasKey. @return whether there is one: a disabled command keeps its key
+    bool handleKey(const KeyEvent& event);
+
+    /// Greys out all commands while a job blocks the application
+    void setBlocked(bool blocked);
+
+    /// Gives the commands to the window, and their accelerators to its application
+    void attachWindow(GtkApplicationWindow* window);
+    void detachWindow();
+
+    /// The listener hears of changes until the result is destroyed. It is not told about the present commands
+    [[nodiscard]] xoj::util::Registration listen(CommandListener& listener);
+
+private:
+    struct Entry;
+
+    Entry* findEntry(std::string_view id) const;
+    std::string makeActionName(std::string_view id) const;
+    void addToWindow(const Entry& entry);
+    void remove(const std::shared_ptr<Entry>& entry);
+    void activate(std::shared_ptr<Entry> entry);
+    void updateEnabled(const Entry& entry);
+    void notify(void (CommandListener::*message)(const Command&), const Command& command);
+
+    std::function<void()> prepareRun;
+    std::vector<std::shared_ptr<Entry>> entries;
+    std::vector<CommandListener*> listeners;
+    GtkApplicationWindow* window = nullptr;
+    bool blocked = false;
+    xoj::util::AliveFlag aliveFlag;
+};

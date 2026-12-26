@@ -20,7 +20,8 @@ constexpr auto UI_FILE = "plugin.ui";
 constexpr auto UI_DIALOG_NAME = "pluginDialog";
 
 PluginDialog::PluginDialog(GladeSearchpath* gladeSearchPath, Settings* settings,
-                           const std::vector<std::unique_ptr<Plugin>>& pluginList):
+                           const std::vector<std::unique_ptr<Plugin>>& pluginList,
+                           const std::function<PluginCommandsInfo(const Plugin&)>& commandsOf):
         settings(settings) {
     Builder builder(gladeSearchPath, UI_FILE);
     window.reset(GTK_WINDOW(builder.get(UI_DIALOG_NAME)));
@@ -37,8 +38,8 @@ PluginDialog::PluginDialog(GladeSearchpath* gladeSearchPath, Settings* settings,
         return g_utf8_collate(a->getName().c_str(), b->getName().c_str()) < 0;
     });
     for (Plugin* p: sorted) {
-        this->plugins.push_back(
-                std::make_unique<PluginDialogEntry>(p, gladeSearchPath, group, [this]() { updateApplyButton(); }));
+        this->plugins.push_back(std::make_unique<PluginDialogEntry>(p, commandsOf(*p), gladeSearchPath, group,
+                                                                    [this]() { updateApplyButton(); }));
     }
 
     auto* stack = GTK_STACK(builder.get("contentStack"));
@@ -67,12 +68,14 @@ void PluginDialog::updateApplyButton() {
 void PluginDialog::saveSettings() {
     std::string pluginEnabled;
     std::string pluginDisabled;
+    std::string buttonsHidden;
 
     // Save plugin settings
-    for (auto&& bcg: this->plugins) { bcg->saveSettings(pluginEnabled, pluginDisabled); }
+    for (auto&& bcg: this->plugins) { bcg->saveSettings(pluginEnabled, pluginDisabled, buttonsHidden); }
 
     settings->setPluginEnabled(pluginEnabled);
     settings->setPluginDisabled(pluginDisabled);
+    settings->setPluginButtonsHidden(buttonsHidden);
 }
 
 #endif
