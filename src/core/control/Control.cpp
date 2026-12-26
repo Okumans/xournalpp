@@ -279,7 +279,7 @@ void Control::createFileClasses() {
     this->documentSaver = std::make_unique<DocumentSaver>(
             *this->doc, *this->undoRedo, *this->settings, *this->autosave, *this->dialogs,
             DocumentSaver::Host{
-                    [this] { clearSelectionEndText(); },
+                    [this] { settleForSaving(); },
                     [this](std::function<void(bool)> callback, std::optional<fs::path> saveAs, uint64_t contentId) {
                         auto* job = new SaveJob(this, std::move(callback), std::move(saveAs), contentId);
                         this->scheduler->addJob(job, JOB_PRIORITY_URGENT);
@@ -706,8 +706,17 @@ void Control::settleForOutput() {
     endGesturesHoldingElements();
     if (auto* editor = getTextEditor()) {
         editor->commit();
-    } else {
-        clearSelection();
+    }
+    if (EditSelection* sel = win ? win->getXournal()->getSelection() : nullptr) {
+        // During a drag, the arrows bound to the elements are drawn as they would be after it
+        sel->cancelDrag();
+    }
+}
+
+void Control::settleForSaving() {
+    settleForOutput();
+    if (win) {
+        win->getXournal()->endTextAllPages();
     }
 }
 

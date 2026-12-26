@@ -306,10 +306,12 @@ public:
     void clearSelectionEndText(bool keepFocus = false);
 
     /**
-     * Gives the document what is held outside of it, for something that only looks at it: the selection ends, the text
-     * being typed is written back while its editor stays open.
+     * Gives the document what is held outside of it, for something that only looks at it: a running gesture ends and
+     * the text being typed is written back. The selection and the editor stay.
      */
     void settleForOutput();
+    /// The same, and ends the text editing
+    void settleForSaving();
     /// settleForOutput(), and hands the document to a print or an export
     [[nodiscard]] OutputSource handToOutput();
     /// XournalView::endGesturesHoldingElements()

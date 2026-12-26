@@ -164,7 +164,7 @@ void SaveJob::askAboutExternalChange() {
                 if (response == SAVE_AS) {
                     ctrl->getDocumentSaver().saveAs(std::move(cb));
                 } else if (response == OVERWRITE) {
-                    ctrl->clearSelectionEndText();
+                    ctrl->settleForSaving();
                     auto* job = new SaveJob(ctrl, std::move(cb), std::nullopt, cid,
                                             OverwriteOptions{std::move(diskFingerprint)});
                     ctrl->getScheduler()->addJob(job, JOB_PRIORITY_URGENT);
