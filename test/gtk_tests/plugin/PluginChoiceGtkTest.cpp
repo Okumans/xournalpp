@@ -89,7 +89,6 @@ TEST_F(PluginChoiceTest, theManagerWritesOnlyWhatDiffersFromTheDefault) {
     auto dialog = manager();
     dialog.setOn("offon", true);
     dialog.setOn("onoff", false);
-    dialog.apply();
     EXPECT_EQ(listed(settings()->getPluginEnabled()), (std::set<std::string>{pathOf("offon")}));
     EXPECT_EQ(listed(settings()->getPluginDisabled()), (std::set<std::string>{pathOf("onoff")}));
 }
@@ -102,14 +101,12 @@ TEST_F(PluginChoiceTest, aSecondChangeKeepsTheFirstOne) {
     {
         auto dialog = manager();
         dialog.setOn("first", false);
-        dialog.apply();
-    }
+        }
     {
         auto dialog = manager();
         EXPECT_FALSE(dialog.isOn("first")) << "the manager shows the saved choice";
         dialog.setOn("second", false);
-        dialog.apply();
-    }
+        }
     EXPECT_EQ(listed(settings()->getPluginDisabled()), (std::set<std::string>{pathOf("first"), pathOf("second")}));
 }
 

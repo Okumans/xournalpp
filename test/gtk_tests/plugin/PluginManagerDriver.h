@@ -83,18 +83,6 @@ public:
         ToolFixture::pump();
     }
 
-    /// Presses "Apply", which closes the dialog
-    void apply() {
-        GtkWidget* button = findWidget(GTK_WIDGET(window), [](GtkWidget* w) {
-            const char* label = GTK_IS_BUTTON(w) ? gtk_button_get_label(GTK_BUTTON(w)) : nullptr;
-            return label && label == std::string("Apply");
-        });
-        ASSERT_TRUE(button);
-        g_signal_emit_by_name(button, "clicked");
-        window = nullptr;
-        ToolFixture::pump();
-    }
-
 private:
     GtkWindow* window = nullptr;
 };
