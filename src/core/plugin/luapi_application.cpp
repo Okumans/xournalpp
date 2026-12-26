@@ -70,14 +70,15 @@ int applib_missing(lua_State* L) {
     return lua_error(L);
 }
 
-/// Adds them to the table on top of the stack
-void addFunctions(lua_State* L, const luaL_Reg* table) {
-    for (const luaL_Reg* entry = table; entry->name; ++entry) {
+/// Adds the functions of `functions` to the table on top of the stack
+void addFunctions(lua_State* L, const luaL_Reg* functions) {
+    for (const luaL_Reg* entry = functions; entry->name; ++entry) {
         pushGuarded(L, entry->func);
         lua_setfield(L, -2, entry->name);
     }
 }
 
+/// Adds the MISSING_FUNCTIONS to the table on top of the stack
 template <size_t... I>
 void addMissingFunctions(lua_State* L, std::index_sequence<I...>) {
     ((pushGuarded(L, applib_missing<I>), lua_setfield(L, -2, MISSING_FUNCTIONS[I].name)), ...);

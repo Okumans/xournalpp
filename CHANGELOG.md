@@ -249,6 +249,13 @@ Changes of the Okumans/xournalpp fork:
   not loaded, and the plugin manager says why
 * A plugin which calls one of nine functions of other Xournal++ versions
   (`app.msgbox`, `app.uiAction`, ...) is told what to use instead
+* The buttons of plugins are at the end of the toolbar by themselves. A place in
+  `toolbar.ini` still wins, and the plugin manager can hide the buttons of a plugin
+* The keys of plugins are in the command palette and in the shortcut sheet, and the
+  plugin manager says when something else uses the same key
+* Plugins can add commands with `xoj.commands.add`: a command can be a switch, be
+  greyed out, get another label, be removed, and have an icon from the plugin's folder
+* Errors of a plugin while Xournal++ starts are shown in front of the window
 * While a text box or a shape label is edited, its page thumbnails and layer
   previews show it as it was, instead of leaving a gap
 
