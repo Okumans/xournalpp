@@ -446,7 +446,7 @@ auto EditCommandsGtk::commands() -> std::vector<Command> {
             {"new formula", [this] { LatexControllerTestPeer::insert(control.get(), page, 300, 640); },
              "Undo: Insert latex | n - - | 2 2 2 | ab, cdTRWLFen, gh | "},
             {"change a formula", [this] { LatexControllerTestPeer::replace(control.get(), page, find('F')); },
-             "Undo: Edit LaTeX | n - - | 2 2 2 | ab, cdTRWLne, gh | "},
+             "Undo: Edit LaTeX | n F n | 2 2 2 | ab, cdTRWLne, gh | "},
             {"mark a line of the PDF", [this] { markPdfText(Color(255, 0, 255)); },
              "Undo: Draw stroke | - - - | 2 2 2 | ab, cdTRWLFen, gh | "},
             {"mark it again in another colour",
@@ -638,11 +638,11 @@ TEST_F(EditCommandsGtk, reselectionAfterUndoAndRedo) {
         const char* outcome;
     };
     const std::vector<Row> rows = {
-            {"change a text", [&] { type("x"); }, "n > -, T > -"},
-            {"change a text, with others selected", [&] { type("x"); }, "dne > de, dTe > de"},
-            {"change a link", [&] { editLink(85, 310); }, "n > -, L > -"},
+            {"change a text", [&] { type("x"); }, "n > T, T > n"},
+            {"change a text, with others selected", [&] { type("x"); }, "dne > dTe, dTe > dne"},
+            {"change a link", [&] { editLink(85, 310); }, "n > L, L > n"},
             {"change a formula", [&] { LatexControllerTestPeer::replace(control.get(), page, find('F')); },
-             "n > -, F > -"},
+             "n > F, F > n"},
             {"change a label in place",
              [&] {
                  ASSERT_TRUE(view->startShapeLabel(find('R')->getElementId(), 360, 240));

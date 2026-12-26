@@ -288,6 +288,8 @@ Changes of the Okumans/xournalpp fork:
   layer is there at once, also in a file saved while it is still selected. An arrow
   bound to a selected shape follows its line width at once
 * The selection stays when saving, printing and exporting
+* A selected text, link or formula stays selected when undo or redo takes back or
+  repeats a change of its content
 * Commands which change nothing add no undo step, such as "Bring to front" for what
   is in front already, or "Delete layer" for the only layer when it is empty
 * Plugins can keep their own settings with `xoj.settings` (`get`, `set`,
