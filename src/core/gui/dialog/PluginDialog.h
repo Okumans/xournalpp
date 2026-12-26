@@ -15,41 +15,35 @@
 
 #ifdef ENABLE_PLUGINS
 
-#include <functional>  // for function
-#include <memory>      // for unique_ptr
-#include <vector>      // for vector
+#include <memory>  // for unique_ptr
+#include <vector>  // for vector
 
+#include "util/Registration.h"
 #include "util/raii/GtkWindowUPtr.h"
 
 #include "PluginDialogEntry.h"  // for PluginDialogEntry
 
-class Plugin;
+class Control;
 class PluginController;
-class Settings;
-class GladeSearchpath;
 
 /**
- * Lists the plugins with an on/off switch each. Nothing is changed until "Apply" is pressed (plugins only load at
- * startup, so the choice is deliberate and Cancel / Escape must be able to back out of it).
+ * Lists the plugins with an on/off switch each. A switch takes effect at once, and it shows what the user chose, also
+ * if the plugin does not run (yet).
  */
 class PluginDialog {
 public:
-    PluginDialog(GladeSearchpath* gladeSearchPath, Settings* settings,
-                 const std::vector<std::unique_ptr<Plugin>>& plugins,
-                 const std::function<PluginCommandsInfo(const Plugin&)>& commandsOf);
+    PluginDialog(Control* control, PluginController& plugins);
 
 public:
     inline GtkWindow* getWindow() const { return window.get(); }
 
 private:
-    void saveSettings();
-    void updateApplyButton();
+    void refresh();
 
-private:
-    Settings* settings;
-
-    std::vector<std::unique_ptr<PluginDialogEntry>> plugins;
-    GtkWidget* applyButton = nullptr;
+    Control* control;
+    PluginController& controller;
+    std::vector<std::unique_ptr<PluginDialogEntry>> entries;
+    xoj::util::Registration listening;
     xoj::util::GtkWindowUPtr window;
 };
 

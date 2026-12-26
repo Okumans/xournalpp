@@ -14,6 +14,7 @@
 #include <cstddef>  // for size_t
 #include <deque>    // for deque
 #include <map>      // for map
+#include <vector>   // for vector
 #include <memory>   // for unique_ptr, shared_ptr
 #include <optional>  // for optional
 #include <set>      // for set
@@ -27,6 +28,8 @@
 #include <string>   // for string
 #include <utility>  // for move
 
+#include <gtk/gtk.h>  // for GtkWindow
+
 #include "util/Registration.h"    // for Registration
 #include "util/raii/AliveFlag.h"  // for AliveFlag
 
@@ -39,7 +42,6 @@ extern "C" {
 
 class Plugin;
 class Control;
-class ToolMenuHandler;
 struct CommandSpec;
 
 /// What a callback of a plugin gets: nothing, a mode or button, a file path, or whether a switch is on
@@ -71,20 +73,19 @@ enum class PluginCall {
     SETUP,    ///< While the application starts: initUi()
 };
 
-struct ToolbarPlaceholderEntry final {
-    std::string toolbarId;                          ///< prefixed toolbar ID to be used in toolbar.ini
-    std::string description;                        ///< description displayed on hovering over the placeholder
-    std::string value;                              ///< current value of the placeholder
-    class PluginPlaceholderLabel* label = nullptr;  ///< pointer to the label for updates
-};
+/// What a script can ask for itself. It is done once the call has returned
+enum class PluginRequest { RELOAD, SWITCH_OFF };
 
-inline std::string getDisplayId(const std::string& toolbarId) {
-    constexpr const char* prefix = "Plugin::";
-    if (toolbarId.rfind(prefix, 0) == 0) {
-        return toolbarId.substr(strlen(prefix));
-    }
-    return toolbarId;
-}
+/// Who switches the plugin on and off
+class PluginHost {
+public:
+    virtual void requestFromScript(Plugin& plugin, PluginRequest request) = 0;
+    /// The last call into the script has returned
+    virtual void scriptReturned(Plugin& plugin) = 0;
+
+protected:
+    ~PluginHost() = default;
+};
 
 struct LuaDeleter {
     void operator()(lua_State* ptr) const { lua_close(ptr); }
@@ -92,6 +93,7 @@ struct LuaDeleter {
 
 class Plugin final {
 public:
+    /// @param name the name of the folder
     Plugin(Control* control, std::string name, fs::path path);
     ~Plugin();
 
@@ -101,10 +103,45 @@ public:
         return this->aliveFlag.bind(std::move(fn));
     }
 
-    // Register a placeholder label for the toolbar
-    void registerPlaceholder(const std::string& toolbarId, const std::string& description);
-    // Update the value of a placeholder label
-    void setPlaceholderValue(const std::string& toolbarId, const std::string& value);
+    /// Adds a text which a toolbar layout can place. Nothing if the id is taken
+    void registerPlaceholder(const std::string& id, const std::string& description);
+    /// @return false if this plugin has no text of this id
+    bool setPlaceholderValue(const std::string& id, const std::string& value);
+
+    /// What makes it the same plugin in another folder: "id=" of plugin.ini, else the name of the folder
+    const std::string& getId() const { return id; }
+    /// For a plugin whose id another one of the same kind of folder has
+    void setId(std::string newId) { id = std::move(newId); }
+
+    /// Where its commands are among those of the other plugins, see CommandSpec::place
+    void setRank(size_t newRank) { rank = newRank; }
+    void setHost(PluginHost* newHost) { host = newHost; }
+
+    /// Whether a function of the script runs at this moment. Then it cannot be unloaded
+    bool isRunning() const { return clock.isRunning(); }
+    /// Whether loadScript() tried to run the script, whether it worked or not
+    bool isStarted() const { return started; }
+    /// Whether the script is being loaded, or its initUi() runs
+    bool isStarting() const { return loading || inInitUi; }
+
+    /**
+     * Calls onUnload(), takes back all the plugin added and closes its dialogs. The script is gone then, unless it has
+     * windows of its own (see hasOwnWindows()), which still need it.
+     * @return false, and nothing happens, while a function of the script runs
+     */
+    bool unload();
+
+    /// Whether the script loaded a library (LuaGObject) with which it can make windows that only it knows of
+    bool hasOwnWindows() const;
+
+    /// Closes this window when the plugin is unloaded
+    void closeWithPlugin(GtkWindow* window);
+
+    void request(PluginRequest request) {
+        if (host) {
+            host->requestFromScript(*this, request);
+        }
+    }
 
 public:
     /// Load the plugin script
@@ -116,12 +153,10 @@ public:
     /// Register toolbar item and all other UI stuff
     void registerToolbar();
 
-    void registerPlaceholders(ToolMenuHandler* toolMenuHandler);
-
     /// @return the Plugin name
     auto getName() const -> std::string const&;
 
-    /// @return why the plugin cannot be loaded, or an empty string
+    /// @return why the plugin cannot be loaded or failed while it was loaded, or an empty string
     auto getLoadProblem() const -> std::string const&;
 
     /// @return Description of the plugin
@@ -168,9 +203,6 @@ public:
     bool removeCommand(const std::string& id);
     bool hasCommand(const std::string& id) const { return commands.contains(id); }
 
-    /// The CommandGroup::id of the commands of this plugin
-    std::string getCommandGroup() const;
-
     /// The image if `name` is a file in the folder of the plugin, else an empty string
     std::string findImage(const std::string& name) const;
 
@@ -214,6 +246,11 @@ private:
     void addToRegistry(CommandSpec spec, std::string id);
     /// Runs the function and the `nargs` arguments on top of the stack, with the time limit and the error report
     bool runProtected(int nargs);
+    /// Calls onUnload() with a short time limit
+    void runOnUnload();
+    /// Takes back all which the plugin added, and lets go of answers which are still expected
+    void withdraw();
+    void closeLua();
     void reportError(const std::string& message);
 
     xoj::util::AliveFlag aliveFlag;
@@ -224,8 +261,14 @@ private:
     std::set<std::string> reportedErrors;                             ///< Each is shown once per action of the user
     std::map<std::string, xoj::util::Registration> commands;          ///< By their id
     size_t uiEntries = 0;                                             ///< See registerUi()
-    std::unordered_map<std::string, std::unique_ptr<ToolbarPlaceholderEntry>>
-            toolbarPlaceholderEntries;  ///< Storage for toolbar placeholder entries
+    std::map<std::string, xoj::util::Registration> placeholders;      ///< By their id in a layout
+    std::vector<std::unique_ptr<GWeakRef, void (*)(GWeakRef*)>> dialogs;
+    PluginHost* host = nullptr;
+    size_t rank = 0;
+    std::string id;               ///< See getId()
+    bool started = false;         ///< See isStarted()
+    bool loading = false;         ///< The main file runs
+    bool closing = false;         ///< Nothing can be added any more
 
     std::string name;             ///< Plugin name
     std::string description;      ///< Description of the plugin

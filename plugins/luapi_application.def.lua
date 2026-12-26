@@ -1093,6 +1093,11 @@ local Command = {}
 
 xoj.commands = {}
 
+---The plugin itself. It may also have a global function onUnload(), which is called before the plugin is
+---switched off or loaded again (not when the program ends). It gets little time, and an error in it does
+---not stop the unloading.
+xoj.plugin = {}
+
 --- Takes the command off the menu, the toolbar and the keys. Its other functions cannot be called after this.
 --- 
 --- Example: focus:remove()
@@ -1152,6 +1157,18 @@ function xoj.commands.add(opts) end
 --- 
 --- Example: xoj.commands.run("zoom-in")
 function xoj.commands.run(id) end
+
+--- Switches the plugin off, as the plugin manager does: it stays off until the user switches it on there. This happens
+--- once the call which asks for it has returned.
+--- 
+--- Example: xoj.plugin.disable()
+function xoj.plugin.disable() end
+
+--- Loads the plugin again, with what its folder has now. This happens once the call which asks for it has returned.
+--- A plugin which was reloaded in this way cannot ask for it again while it is loaded or from initUi().
+--- 
+--- Example: xoj.plugin.reload()
+function xoj.plugin.reload() end
 
 ---@alias Action
 ---| "new-file"

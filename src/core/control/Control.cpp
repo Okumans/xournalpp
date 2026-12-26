@@ -35,6 +35,7 @@
 #include "control/canvastool/CanvasTool.h"          // for CanvasTool
 #include "control/canvastool/CanvasToolRegistry.h"  // for CanvasToolRegistry
 #include "control/commands/CommandRegistry.h"       // for CommandRegistry
+#include "control/commands/PlaceholderRegistry.h"   // for PlaceholderRegistry
 #include "control/exportformat/ExportFormat.h"      // for ExportFormat
 #include "control/jobs/AutosaveJob.h"               // for Auto...
 #include "control/jobs/BaseExportJob.h"             // for Base...
@@ -261,6 +262,7 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath):
     this->layerController->registerListener(this);
 
     this->commands = std::make_unique<CommandRegistry>([this]() { endGesturesHoldingElements(); });
+    this->placeholders = std::make_unique<PlaceholderRegistry>();
     this->pluginController = new PluginController(this);
     this->pluginController->registerToolbar();
 }

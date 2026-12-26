@@ -3,7 +3,7 @@
 #include <algorithm>  // for std::replace
 
 #include "gui/toolbarMenubar/ToolbarIcon.h"
-#include "plugin/Plugin.h"  // for ToolbarPlaceholderEntry
+#include "control/commands/PlaceholderRegistry.h"  // for Placeholder
 
 #include "config-features.h"
 
@@ -16,10 +16,10 @@ void onPlaceholderLabelFinalized(gpointer userData, GObject* whereTheObjectWas) 
 }
 }  // namespace
 
-PluginPlaceholderLabel::PluginPlaceholderLabel(ToolbarPlaceholderEntry* t):
-        AbstractToolItem(t->toolbarId, Category::PLUGINS), t(t) {
-    t->label = this;
-}
+PluginPlaceholderLabel::PluginPlaceholderLabel(const Placeholder& placeholder):
+        AbstractToolItem(placeholder.id, Category::PLUGINS),
+        description(placeholder.description),
+        value(placeholder.value) {}
 
 PluginPlaceholderLabel::~PluginPlaceholderLabel() {
     for (auto* label: labelWidgets) {
@@ -42,11 +42,10 @@ auto PluginPlaceholderLabel::sanitizeText(const std::string& text) const -> std:
 }
 
 auto PluginPlaceholderLabel::getDisplayText() const -> std::string {
-    std::string text = t->value;
-    if (text.empty()) {
-        text = getDisplayId(t->toolbarId);
-    }
-    return sanitizeText(text);
+    // Without a value: the id as the script has it
+    constexpr std::string_view PREFIX = "Plugin::";
+    return sanitizeText(!value.empty()                                    ? value :
+                        id.starts_with(PREFIX) ? id.substr(PREFIX.size()) : id);
 }
 
 auto PluginPlaceholderLabel::createItem(bool) -> xoj::util::WidgetSPtr {
@@ -63,8 +62,8 @@ auto PluginPlaceholderLabel::createItem(bool) -> xoj::util::WidgetSPtr {
     return item;
 }
 
-void PluginPlaceholderLabel::setText(std::string text) {
-    t->value = std::move(text);
+void PluginPlaceholderLabel::setText(const std::string& text) {
+    value = text;
     const std::string displayText = getDisplayText();
 
     for (auto* label: labelWidgets) {
@@ -75,7 +74,7 @@ void PluginPlaceholderLabel::setText(std::string text) {
     }
 }
 
-auto PluginPlaceholderLabel::getToolDisplayName() const -> std::string { return this->t->description; }
+auto PluginPlaceholderLabel::getToolDisplayName() const -> std::string { return this->description; }
 
 auto PluginPlaceholderLabel::getNewToolIcon() const -> GtkWidget* {
     return xoj::toolbar::newToolbarIcon("dialog-information");

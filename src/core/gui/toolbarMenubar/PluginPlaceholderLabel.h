@@ -18,12 +18,11 @@
 
 #include "AbstractToolItem.h"
 
-struct ToolbarPlaceholderEntry;
+struct Placeholder;
 
 class PluginPlaceholderLabel: public AbstractToolItem {
 public:
-    /// Constructor: links placeholder entry to this label
-    explicit PluginPlaceholderLabel(ToolbarPlaceholderEntry* t);
+    explicit PluginPlaceholderLabel(const Placeholder& placeholder);
 
     /// Destructor: disconnects signal handlers and clears label widget vector
     ~PluginPlaceholderLabel() override;
@@ -32,7 +31,7 @@ public:
     std::string getToolDisplayName() const override;
 
     /// Updates all label widgets with new text
-    void setText(std::string text);
+    void setText(const std::string& text);
 
     /// Called when a tracked label widget is finalized
     void onLabelDestroyed(GtkWidget* widget);
@@ -45,11 +44,12 @@ protected:
     GtkWidget* getNewToolIcon() const override;
 
 private:
-    ToolbarPlaceholderEntry* t;
+    std::string description;
+    std::string value;
     std::vector<GtkWidget*> labelWidgets;
 
     auto sanitizeText(const std::string& text) const -> std::string;
 
-    /// Gets the display text, using toolbarId as fallback if value is empty
+    /// Gets the display text, using the id as fallback if value is empty
     auto getDisplayText() const -> std::string;
 };

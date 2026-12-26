@@ -20,7 +20,7 @@
 #include "gui/toolbarMenubar/model/ToolbarEntry.h"  // for ToolbarEntry
 #include "gui/toolbarMenubar/model/ToolbarItem.h"   // for ToolbarItem
 #include "gui/toolbarMenubar/model/ToolbarModel.h"  // for ToolbarModel
-#include "plugin/Plugin.h"                          // for ToolbarPlaceholderEntry
+#include "plugin/PluginController.h"                // for PluginController
 #include "util/GVariantTemplate.h"                  // for gVariantType
 #include "util/GtkUtil.h"
 #include "util/NamedColor.h"  // for NamedColor
@@ -65,7 +65,8 @@ ToolMenuHandler::ToolMenuHandler(Control* control, GladeGui* gui):
         iconNameHelper(control->getSettings()),
         pageTypeSelectionPopup(std::make_unique<PageTypeSelectionPopover>(control, control->getSettings(),
                                                                           GTK_APPLICATION_WINDOW(parent))),
-        commandListening(control->getCommands().listen(*this)) {}
+        commandListening(control->getCommands().listen(*this)),
+        placeholderListening(control->getPlaceholders().listen(*this)) {}
 
 void ToolMenuHandler::populate(const GladeSearchpath* gladeSearchPath) {
     initToolItems();
@@ -174,16 +175,19 @@ void ToolMenuHandler::appendUnplacedCommands(const ToolbarData* d, GtkWidget* to
             return std::any_of(items.begin(), items.end(), [&id](const ToolbarItem& i) { return i.getName() == id; });
         });
     };
-    const auto hidden = StringUtils::split(control->getSettings()->getPluginButtonsHidden(), ',');
+    const PluginController* plugins = control->getPluginController();
     bool separate = gtk_widget_get_first_child(toolbar) != nullptr;
-    for (CommandToolButton* item: commandItems) {
-        if (isPlaced(item->getId()) || std::find(hidden.begin(), hidden.end(), item->getGroup()) != hidden.end()) {
+    // In the order of the commands: a plugin which was loaded again has its place
+    for (const Command* command: control->getCommands().getCommands()) {
+        const auto it = std::find_if(commandItems.begin(), commandItems.end(),
+                                     [command](const CommandToolButton* i) { return i->isFor(*command); });
+        if (it == commandItems.end() || isPlaced((*it)->getId()) || plugins->areButtonsHidden((*it)->getGroup())) {
             continue;
         }
         if (std::exchange(separate, false)) {
             gtk_box_append(GTK_BOX(toolbar), SeparatorItem("SEPARATOR").createToolItem(horizontal).get());
         }
-        gtk_box_append(GTK_BOX(toolbar), item->createToolItem(horizontal).get());
+        gtk_box_append(GTK_BOX(toolbar), (*it)->createToolItem(horizontal).get());
     }
 }
 
@@ -231,11 +235,47 @@ void ToolMenuHandler::commandLabelChanged(const Command& command) {
     }
 }
 
+void ToolMenuHandler::addPlaceholderItem(const Placeholder& placeholder) {
 #ifdef ENABLE_PLUGINS
-void ToolMenuHandler::addPluginPlaceholderItem(ToolbarPlaceholderEntry* entry) {
-    emplaceItem<PluginPlaceholderLabel>(entry);
+    placeholderItems.push_back(&emplaceItem<PluginPlaceholderLabel>(placeholder));
+#endif
 }
-#endif /* ENABLE_PLUGINS */
+
+void ToolMenuHandler::placeholderAdded(const Placeholder& placeholder) {
+    // Before initToolItems(), which adds the present ones: the built-in items come first
+    if (toolItems.empty()) {
+        return;
+    }
+    addPlaceholderItem(placeholder);
+    if (itemsChanged) {
+        itemsChanged();
+    }
+}
+
+void ToolMenuHandler::placeholderRemoved(const Placeholder& placeholder) {
+#ifdef ENABLE_PLUGINS
+    const auto it = std::find_if(placeholderItems.begin(), placeholderItems.end(),
+                                 [&](const auto* item) { return item->getId() == placeholder.id; });
+    if (it == placeholderItems.end()) {
+        return;
+    }
+    std::erase_if(toolItems, [item = *it](const auto& i) { return i.get() == item; });
+    placeholderItems.erase(it);
+    if (itemsChanged) {
+        itemsChanged();
+    }
+#endif
+}
+
+void ToolMenuHandler::placeholderChanged(const Placeholder& placeholder) {
+#ifdef ENABLE_PLUGINS
+    for (auto* item: placeholderItems) {
+        if (item->getId() == placeholder.id) {
+            item->setText(placeholder.value);
+        }
+    }
+#endif
+}
 
 
 void ToolMenuHandler::initToolItems() {
@@ -560,6 +600,9 @@ void ToolMenuHandler::initToolItems() {
 
     for (const Command* command: control->getCommands().getCommands()) {
         addCommandItem(*command);
+    }
+    for (const auto& placeholder: control->getPlaceholders().getPlaceholders()) {
+        addPlaceholderItem(*placeholder);
     }
 }
 

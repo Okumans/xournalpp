@@ -567,8 +567,6 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
         registerMenuAccelerators(gtk_window_get_application(GTK_WINDOW(this->window)), model);
     }
 
-    control->getPluginController()->registerPlaceholders(this->toolbar.get());
-
     createToolbar();
     this->toolbar->setItemsChangedCallback([this]() { scheduleToolbarReload(); });
 

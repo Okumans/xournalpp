@@ -26,6 +26,8 @@ extern const luaL_Reg pagesFunctions[];
 extern const luaL_Reg uiFunctions[];
 extern const luaL_Reg viewFunctions[];
 
+/// The module xoj.plugin
+extern const luaL_Reg pluginFunctions[];
 /// The module xoj.commands
 extern const luaL_Reg commandsFunctions[];
 /// What can be called on a command, and the name of its metatable
