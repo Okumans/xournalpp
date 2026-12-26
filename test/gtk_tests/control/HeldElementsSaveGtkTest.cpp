@@ -18,6 +18,9 @@
 #include "control/CrashHandler.h"
 #include "control/RecentManager.h"
 #include "control/ToolHandler.h"
+#include "control/WorkRecovery.h"
+#include "control/files/Autosave.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/xojfile/LoadHandler.h"
 #include "model/Element.h"
@@ -71,7 +74,7 @@ protected:
     }
 
     std::vector<long> autosaved() {
-        auto* job = new AutosaveJob(control.get());
+        auto* job = new AutosaveJob(control->getAutosave());
         job->run();
         job->unref();
         pump();
@@ -157,9 +160,10 @@ TEST_F(HeldElementsSaveGtk, anEmergencySaveWhichIsRestoredIsNotARecentDocument) 
     setEmergencyDocument(nullptr);
 
     // The next program starts with an empty document
-    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     const auto loaded = std::make_shared<bool>(false);  // for a late callback
-    control->restoreWork({{file}, {}, std::nullopt}, [loaded](RestoredWork* failed) { *loaded = !failed; });
+    control->getWorkRecovery().restoreWork({{file}, {}, std::nullopt},
+                                           [loaded](RestoredWork* failed) { *loaded = !failed; });
     pump();
     ASSERT_TRUE(*loaded);
 

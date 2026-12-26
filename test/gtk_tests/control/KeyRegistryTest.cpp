@@ -11,6 +11,7 @@
 
 #include "control/Control.h"
 #include "control/ToolHandler.h"
+#include "control/files/DocumentOpener.h"
 #include "control/settings/ButtonConfig.h"
 #include "control/settings/Settings.h"
 #include "gui/GladeSearchpath.h"
@@ -43,7 +44,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         control->selectTool(TOOL_PEN);
         window->show(nullptr);
         while (g_main_context_iteration(nullptr, false)) {}

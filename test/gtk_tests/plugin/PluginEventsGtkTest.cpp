@@ -15,6 +15,8 @@
 #include "../gui/SidebarGtkFixture.h"
 #include "control/Control.h"
 #include "control/events/AppEvents.h"
+#include "control/files/DocumentOpener.h"
+#include "control/files/DocumentSaver.h"
 #include "undo/InsertUndoAction.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -99,8 +101,8 @@ TEST_F(PluginEventsTest, tellsTheOtherKinds) {
 
     control->clearSelection();
     edit([&] { control->getDocument()->setFilepath(pdfPath.parent_path() / "xoj-events-saved.xopp"); });
-    control->resetSavedStatus(control->getUndoRedoHandler()->captureState());
-    control->openFileWithoutSavingTheCurrentDocument(pdfPath, false, -1, [](bool) {});
+    control->getDocumentSaver().resetSavedStatus(control->getUndoRedoHandler()->captureState());
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(pdfPath, false, -1, [](bool) {});
     pump();
     EXPECT_TRUE(has("saved "));
     EXPECT_TRUE(has("documentReplaced 1"));

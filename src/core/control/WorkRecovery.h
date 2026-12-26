@@ -9,6 +9,7 @@
 #pragma once
 
 #include <deque>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -18,7 +19,10 @@
 #include "AutosaveRecord.h"  // for AutosaveRecord
 #include "filesystem.h"      // for path, file_time_type
 
-class Control;
+class Autosave;
+class DocumentCloser;
+class DocumentOpener;
+class FileDialogs;
 
 /// A document which was read from a file the program wrote for itself, not from the user's own
 struct RestoredWork {
@@ -43,7 +47,8 @@ public:
         bool documentIsNewer;
     };
 
-    WorkRecovery(Control* control, fs::path recordFolder);
+    WorkRecovery(DocumentCloser& closer, DocumentOpener& opener, Autosave& autosave, FileDialogs& dialogs,
+                 std::function<bool()> hasWindow, fs::path recordFolder);
 
     /**
      * At the start of the program: asks about the emergency save, then about the autosaves, the newest one first. Once
@@ -52,6 +57,13 @@ public:
     void offerAll();
     /// Asks about the autosaves of this document that are newer than it. Does nothing before offerAll() was called.
     void offerFor(const fs::path& document);
+
+    /**
+     * Opens what a crashed or killed program left behind, as an unsaved document. Asks before the open document is
+     * closed; if the user keeps that one, `callback` is not called.
+     * @param callback Gets nullptr, or the work if it could not be loaded: the open document stays then
+     */
+    void restoreWork(RestoredWork work, std::function<void(RestoredWork* failed)> callback);
 
     /**
      * The autosaves among `records` that are there, the newest one first. Forgets those which are gone, but not those
@@ -64,7 +76,11 @@ private:
     void offerAutosaves(std::vector<AutosaveRecord> records);
     void askAboutNext(std::deque<Leftover> leftovers);
 
-    Control* control;
+    DocumentCloser* closer;
+    DocumentOpener* opener;
+    Autosave* autosave;
+    FileDialogs* dialogs;
+    std::function<bool()> hasWindow;
     fs::path recordFolder;
     bool started = false;
     xoj::util::AliveFlag aliveFlag;

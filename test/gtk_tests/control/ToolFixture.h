@@ -22,6 +22,7 @@
 #include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/actions/ActionDatabase.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
@@ -84,7 +85,7 @@ public:
         cairo_tag_end(cr, CAIRO_TAG_LINK);
         cairo_destroy(cr);
         cairo_surface_destroy(pdf);
-        control->openFileWithoutSavingTheCurrentDocument(pdfPath, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(pdfPath, false, -1, [](bool) {});
 
         window->show(nullptr);
         pump();

@@ -21,12 +21,12 @@
 
 #include "Job.h"  // for Job, JobType
 
-class Control;
+class Autosave;
 
 class AutosaveJob: public Job {
 public:
     /// Reads the document at once: to be constructed in the UI thread. run() only writes
-    AutosaveJob(Control* control);
+    explicit AutosaveJob(Autosave& autosave);
 
 protected:
     ~AutosaveJob() override;
@@ -41,8 +41,8 @@ protected:
     bool isAfterRunWanted() const override;
 
 private:
-    Control* control = nullptr;
-    /// Of the control: its afterRun() may be due after it
+    Autosave* autosave = nullptr;
+    /// Of the autosave: afterRun() may be due after it
     xoj::util::AliveToken alive;
     SaveHandler handler;
     AutosaveRecord::Work work;

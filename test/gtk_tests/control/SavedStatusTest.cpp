@@ -20,6 +20,11 @@
 #include <zlib.h>
 
 #include "control/Control.h"
+#include "control/WorkRecovery.h"
+#include "control/files/Autosave.h"
+#include "control/files/DocumentCloser.h"
+#include "control/files/DocumentOpener.h"
+#include "control/files/DocumentSaver.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
@@ -130,7 +135,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         window->show(nullptr);
         runMainLoop();
         target = dir / "note.xopp";
@@ -196,7 +201,7 @@ protected:
         setTarget(target);
         control->getScheduler()->start();
         const auto saved = std::make_shared<std::optional<bool>>();  // the callback may come after a failed test
-        control->save([saved](bool ok) { *saved = ok; });
+        control->getDocumentSaver().save([saved](bool ok) { *saved = ok; });
         ASSERT_TRUE(waitForFile(target));
         meanwhile();
         ASSERT_TRUE(waitFor([&] { return saved->has_value(); }, 10));
@@ -204,7 +209,7 @@ protected:
     }
 
     void autosave() {
-        auto* job = new AutosaveJob(control.get());
+        auto* job = new AutosaveJob(control->getAutosave());
         control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
         job->unref();
     }
@@ -245,7 +250,7 @@ TEST_F(SavedStatusGtkTest, closingAsksAgainIfTheDocumentChangedWhileSaving) {
     setTarget(target);
     std::ofstream(target) << "<xournal/>";         // an older version, else the question offers "Save As"
     const auto closed = std::make_shared<int>(0);  // the question may be answered after a failed test
-    control->close([closed](bool ok) { *closed = ok ? 1 : -1; }, true);
+    control->getDocumentCloser().close([closed](bool ok) { *closed = ok ? 1 : -1; }, true);
     answer(SAVE);  // queues the save: the scheduler does not run yet
     control->getScheduler()->start();
     for (int i = 0; i < 1000 && strokesIn(target) == 0; ++i) {
@@ -304,7 +309,8 @@ protected:
         gzclose(f);
 
         const auto restored = std::make_shared<bool>(false);
-        control->restoreWork({{emergency}, {}, std::nullopt}, [restored](RestoredWork*) { *restored = true; });
+        control->getWorkRecovery().restoreWork({{emergency}, {}, std::nullopt},
+                                               [restored](RestoredWork*) { *restored = true; });
         ASSERT_TRUE(waitFor([restored] { return *restored; }));
         runMainLoop();
     }
@@ -338,7 +344,7 @@ TEST_F(RestoredEmergencySaveGtkTest, aFailedSaveKeepsTheFile) {
     setTarget(dir / "missing" / "note.xopp");
     control->getScheduler()->start();
     const auto called = std::make_shared<bool>(false);
-    control->save([called](bool) { *called = true; });
+    control->getDocumentSaver().save([called](bool) { *called = true; });
     ASSERT_TRUE(waitFor([&] { return *called; }, 10));
     runMainLoop(100);  // The file must stay: give a removal the time to happen
     EXPECT_TRUE(fs::exists(emergency));
@@ -346,10 +352,10 @@ TEST_F(RestoredEmergencySaveGtkTest, aFailedSaveKeepsTheFile) {
 
 TEST_F(RestoredEmergencySaveGtkTest, closingWithoutSavingDiscardsTheFile) {
     restore();
-    control->close([](bool) {}, true);
+    control->getDocumentCloser().close([](bool) {}, true);
     answer(CANCEL);
     EXPECT_TRUE(fs::exists(emergency));
-    control->close([](bool) {}, true);
+    control->getDocumentCloser().close([](bool) {}, true);
     answer(DISCARD);
     EXPECT_TRUE(waitFor([&] { return !fs::exists(emergency); }, 10));
 }
@@ -357,9 +363,9 @@ TEST_F(RestoredEmergencySaveGtkTest, closingWithoutSavingDiscardsTheFile) {
 TEST_F(RestoredEmergencySaveGtkTest, discardingBeforeAnotherDocumentIsOpenedDiscardsTheFile) {
     restore();
     // As "Open" does: the document is replaced only after the question
-    control->close([this](bool closed) {
+    control->getDocumentCloser().close([this](bool closed) {
         if (closed) {
-            control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+            control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         }
     });
     answer(DISCARD);
@@ -369,7 +375,7 @@ TEST_F(RestoredEmergencySaveGtkTest, discardingBeforeAnotherDocumentIsOpenedDisc
 TEST_F(RestoredEmergencySaveGtkTest, anotherDocumentLeavesTheFileAlone) {
     restore();
     // Nothing was asked, so nothing was discarded
-    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     draw();
     saveAndMeanwhile([] {});
     EXPECT_TRUE(fs::exists(emergency));
