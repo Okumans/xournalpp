@@ -27,6 +27,12 @@
 #endif
 
 #include "control/Control.h"
+#include "control/WorkRecovery.h"
+#include "control/files/Autosave.h"
+#include "control/files/DocumentCloser.h"
+#include "control/files/DocumentOpener.h"
+#include "control/files/DocumentSaver.h"
+#include "control/files/WindowTitle.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/SaveJob.h"
 #include "control/jobs/XournalScheduler.h"
@@ -102,7 +108,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         window->show(nullptr);
         runMainLoop();
     }
@@ -124,7 +130,8 @@ protected:
 
     void open(const fs::path& file) {
         const auto done = std::make_shared<bool>(false);  // for a late callback
-        control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [done](bool) { *done = true; });
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(file, false, -1,
+                                                                             [done](bool) { *done = true; });
         ASSERT_TRUE(waitFor([done] { return *done; }));
         runMainLoop();  // and what the sidebar and the window do about the new document
     }
@@ -132,7 +139,7 @@ protected:
     /// What Ctrl+S does. @return the name which the user is asked to confirm; nothing if the job is done unasked
     std::optional<fs::path> nameAskedForBySave() {
         const auto done = std::make_shared<bool>(false);  // for a late callback
-        control->save([done](bool) { *done = true; });
+        control->getDocumentSaver().save([done](bool) { *done = true; });
         GtkWindow* chooser = nullptr;
         for (int i = 0; i < 250 && !chooser && !*done; ++i) {
             runMainLoop(20);
@@ -170,7 +177,7 @@ protected:
     }
 
     void autosave() {
-        auto* job = new AutosaveJob(control.get());
+        auto* job = new AutosaveJob(control->getAutosave());
         control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
         job->unref();
         for (int i = 0; i < 250 && control->getUndoRedoHandler()->isChangedAutosave(); ++i) {
@@ -215,7 +222,7 @@ TEST_F(SaveTargetsGtkTest, aDocumentOpenedDuringASaveKeepsItsOwnPathAndState) {
     ASSERT_EQ(mkfifo(temp.c_str(), 0600), 0);
     control->getScheduler()->start();
     const auto done = std::make_shared<bool>(false);  // for a late callback
-    control->save([done](bool) { *done = true; });
+    control->getDocumentSaver().save([done](bool) { *done = true; });
     g_usleep(300000);  // The job is in the write now
 
     // Opening waits for the running job, inside the XournalView: the job is let go from another thread
@@ -252,7 +259,7 @@ TEST_F(SaveTargetsGtkTest, aPathWhichIsNotUtf8IsShownReadably) {
     doc->setFilepath(dir / "caf\xe9" / "n\xf6te.xopp");
     doc->unlock();
     control->getSettings()->setFilepathInTitlebarShown(true);
-    control->updateWindowTitle();
+    control->getWindowTitle().update();
     const char* title = gtk_window_get_title(control->getGtkWindow());
     ASSERT_NE(title, nullptr);
     EXPECT_TRUE(g_utf8_validate(title, -1, nullptr)) << title;
@@ -304,7 +311,8 @@ TEST_F(SaveTargetsGtkTest, restoringTheEmergencySaveKeepsTheFolderForTheNextSave
     const fs::path file = Util::getConfigFile("emergencysave.xopp");
     writeNotebook(file, 2);
     const auto loaded = std::make_shared<bool>(false);  // for a late callback
-    control->restoreWork({{file}, {}, std::nullopt}, [loaded](RestoredWork* failed) { *loaded = !failed; });
+    control->getWorkRecovery().restoreWork({{file}, {}, std::nullopt},
+                                           [loaded](RestoredWork* failed) { *loaded = !failed; });
     ASSERT_TRUE(waitFor([loaded] { return *loaded; }));
     EXPECT_EQ(control->getSettings()->getLastSavePath(), dir);
     std::error_code ec;
@@ -319,7 +327,8 @@ TEST_F(SaveTargetsGtkTest, aFileWhichIsGoneDoesNotReplaceTheOpenDocument) {
     const uint64_t before = control->getDocument()->getContentId();
 
     const auto loaded = std::make_shared<std::optional<bool>>();  // for a late callback
-    control->openFileWithoutSavingTheCurrentDocument(dir / "gone.xopp", false, -1, [loaded](bool ok) { *loaded = ok; });
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(dir / "gone.xopp", false, -1,
+                                                                         [loaded](bool ok) { *loaded = ok; });
     runMainLoop();
     EXPECT_EQ(*loaded, std::optional<bool>(false));
     EXPECT_EQ(control->getDocument()->getContentId(), before);
@@ -334,8 +343,8 @@ TEST_F(SaveTargetsGtkTest, aDamagedPictureDoesNotReplaceTheOpenDocument) {
     std::ofstream(dir / "damaged.png") << "no picture";
 
     const auto loaded = std::make_shared<std::optional<bool>>();  // for a late callback
-    control->openFileWithoutSavingTheCurrentDocument(dir / "damaged.png", false, -1,
-                                                     [loaded](bool ok) { *loaded = ok; });
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(dir / "damaged.png", false, -1,
+                                                                         [loaded](bool ok) { *loaded = ok; });
     runMainLoop();
     EXPECT_EQ(*loaded, std::optional<bool>(false));
     EXPECT_EQ(documentPath(), own);
@@ -348,9 +357,9 @@ TEST_F(SaveTargetsGtkTest, aFileWhichCannotBeOpenedLeavesAnEmptyDocumentIfThereW
     std::ofstream(dir / "damaged.pdf") << "no PDF";
     for (const char* name: {"gone.xopp", "damaged.xopp", "damaged.pdf"}) {
         SCOPED_TRACE(name);
-        control->close([](bool) {}, true);  // there is nothing to save
+        control->getDocumentCloser().close([](bool) {}, true);  // there is nothing to save
         ASSERT_EQ(control->getDocument()->getPageCount(), 0U);
-        control->openFileWithoutSavingTheCurrentDocument(dir / name, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(dir / name, false, -1, [](bool) {});
         runMainLoop();
         EXPECT_EQ(control->getDocument()->getPageCount(), 1U);
         EXPECT_TRUE(documentPath().empty());
@@ -385,13 +394,13 @@ TEST_F(SaveTargetsGtkTest, theLongestNameCanBeSavedAndAutosaved) {
         const auto before = files();
         control->insertNewPage(0);  // The autosave of a saved document is deleted at once
         ASSERT_TRUE(control->getUndoRedoHandler()->isChangedAutosave());
-        auto* autosave = new AutosaveJob(control.get());
+        auto* autosave = new AutosaveJob(control->getAutosave());
         control->getScheduler()->addJob(autosave, JOB_PRIORITY_NONE);
         autosave->unref();
         // Not only for a new file: the first one is temporary
         ASSERT_TRUE(waitFor([&] { return !control->getUndoRedoHandler()->isChangedAutosave(); }));
         EXPECT_EQ(files(), before + 1);
-        control->deleteLastAutosaveFile();
+        control->getAutosave().deleteLastAutosaveFile();
         EXPECT_EQ(files(), before);
     }
 }
@@ -422,11 +431,11 @@ TEST_F(SaveTargetsGtkTest, aPictureOrTemplateIsNeverTheFileOfTheDocument) {
         autosave();
         EXPECT_EQ(filesInFolder(), files) << "the autosave of an untitled document is in the cache folder";
         EXPECT_EQ(nameAskedForBySave(), source.stem().string() + ".xopp");
-        control->close([](bool) {}, true, true, true);
+        control->getDocumentCloser().close([](bool) {}, true, true, true);
         runMainLoop();
         EXPECT_EQ(bytesOf(source), before);
         EXPECT_EQ(filesInFolder(), files);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     }
 }
 
@@ -442,7 +451,7 @@ TEST_F(SaveTargetsGtkTest, aNotebookMadeFromAPictureOpensWithIt) {
     ASSERT_TRUE(saveTo(std::nullopt)) << "now it has a file of its own";
     EXPECT_EQ(bytesOf(photo), before);
 
-    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     open(notebook);
     Document* doc = control->getDocument();
     doc->lock_shared();

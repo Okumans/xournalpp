@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include "../PageViewTestPeer.h"
+#include "control/files/DocumentOpener.h"
 #include "control/layer/LayerController.h"
 #include "model/DocumentListener.h"
 #include "model/Text.h"
@@ -507,7 +508,7 @@ fs::path writePdf(const fs::path& dir) {
 TEST_F(LuaApiTest, theBackgroundNameAndPdfPageCanBeUndone) {
     TestPlugin& p = load("function name() app.setBackgroundName('other') end\n"
                          "function pdfPage() app.changeBackgroundPdfPageNr(2, false) end");
-    control->openFileWithoutSavingTheCurrentDocument(writePdf(p.dir), false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(writePdf(p.dir), false, -1, [](bool) {});
     pump();
     page = control->getDocument()->getPage(0);
     ASSERT_FALSE(changed());
@@ -586,7 +587,8 @@ bool waitForCondition(const std::function<bool()>& cond) {
 
 TEST_F(LuaApiTest, changeBackgroundPdfPageNrSameSizeNotifiesViewsAndRerenders) {
     TestPlugin& p = load("function toPage2() app.changeBackgroundPdfPageNr(2, false) end");
-    control->openFileWithoutSavingTheCurrentDocument(writeSameSizeColoredPdf(p.dir), false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(writeSameSizeColoredPdf(p.dir), false, -1,
+                                                                         [](bool) {});
     pump();
     view = xournal->getViewFor(0);
     ASSERT_NE(view, nullptr);

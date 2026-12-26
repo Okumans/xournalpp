@@ -15,6 +15,7 @@
 #include "control/Control.h"
 #include "control/ToolEnums.h"
 #include "control/ToolHandler.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/Job.h"
 #include "control/jobs/RenderJob.h"
 #include "control/jobs/Scheduler.h"
@@ -193,7 +194,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         ASSERT_TRUE(control->getCurrentPage());
         window->show(nullptr);
         pump(150);

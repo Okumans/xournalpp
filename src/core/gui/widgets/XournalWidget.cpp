@@ -20,6 +20,7 @@
 #include "control/Control.h"                // for Control
 #include "control/ToolHandler.h"            // for ToolHandler
 #include "control/canvastool/CanvasTool.h"  // for CanvasTool
+#include "control/files/GuiLoadBenchmark.h"
 #include "control/settings/Settings.h"      // for Settings
 #include "control/tools/EditSelection.h"    // for EditSelection
 #include "gui/Layout.h"                     // for Layout
@@ -978,7 +979,7 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
     }
 
     if (renderedPage) {
-        xournal->view->getControl()->reportFirstPageRendered();
+        xournal->view->getControl()->getGuiLoadBenchmark().reportFirstPageRendered();
     }
 
     stats.rasterPixels = tileRasterPixels + nonTileRasterPixels;

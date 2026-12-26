@@ -16,6 +16,7 @@
 #include "../SelectNew.h"
 #include "control/ClipboardHandler.h"
 #include "control/Control.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
@@ -281,7 +282,7 @@ TEST_F(PhaseB1ClipboardTest, copySingleAnimatedImagePreservesNativeMimeAndFallba
     auto window = std::make_unique<MainWindow>(&paths, control.get(), app);
     control->initWindow(window.get(), true);
     window->populate(&paths);
-    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     window->show(nullptr);
     drainMainContext();
     control->getZoomControl()->setZoom(1.0);
@@ -452,7 +453,7 @@ TEST_F(PhaseB1ClipboardTest, droppedImagesPreserveNativeBytesAnimationExifAndCon
     auto window = std::make_unique<MainWindow>(&paths, control.get(), app);
     control->initWindow(window.get(), true);
     window->populate(&paths);
-    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     window->show(nullptr);
     drainMainContext();
     control->getZoomControl()->setZoom(1.0);
@@ -621,7 +622,7 @@ TEST_F(PhaseB1ClipboardTest, droppingMultipleImagesCascadesPlacementAndShowsOneS
     auto window = std::make_unique<MainWindow>(&paths, control.get(), app);
     control->initWindow(window.get(), true);
     window->populate(&paths);
-    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     window->show(nullptr);
     drainMainContext();
     control->getZoomControl()->setZoom(1.0);

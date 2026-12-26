@@ -14,6 +14,7 @@
 #include "control/ScrollHandler.h"
 #include "control/ToolEnums.h"
 #include "control/ToolHandler.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
 #include "control/settings/SettingsEnums.h"
@@ -71,7 +72,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         ASSERT_TRUE(control->getCurrentPage());
         window->show(nullptr);
         pump(150);

@@ -25,6 +25,8 @@
 #include "control/OutputSource.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
+#include "control/files/DocumentOpener.h"
+#include "control/files/DocumentSaver.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
 #include "control/tools/TextEditor.h"
@@ -69,7 +71,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         window->show(nullptr);
         pump();
         control->getToolHandler()->setTextHighlightColor(YELLOW);
@@ -504,7 +506,7 @@ TEST_F(TextEditorBoxTest, MousePressResetsInputMethodAndClosingCommitsCompositio
     TextEditorTestPeer::commitString(control->getTextEditor(), "ab");
     startHexCompose(control->getTextEditor());
     bool saved = false;
-    control->save([&](bool ok) { saved = ok; });
+    control->getDocumentSaver().save([&](bool ok) { saved = ok; });
     const gint64 deadline = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
     while (!saved && g_get_monotonic_time() < deadline) {
         pump();

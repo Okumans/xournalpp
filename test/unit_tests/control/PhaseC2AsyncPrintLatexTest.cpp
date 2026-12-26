@@ -23,6 +23,7 @@
 
 #include "control/Control.h"
 #include "control/PrintHandler.h"
+#include "control/files/Autosave.h"
 #include "control/zoom/ZoomControl.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/dialog/ExtEdLatexDialog.h"
@@ -100,7 +101,7 @@ TEST(PhaseC2AsyncPrintLatexTest, EmergencySaveFileSurvivesARestore) {
 
     // A restore sets the document filepath and records an EmergencySaveRestore undo action. The file stays until
     // the restored document is saved or discarded.
-    ctrl->finishRestore({{emergencyFile}, {}, std::nullopt});
+    ctrl->getAutosave().finishRestore({{emergencyFile}, {}, std::nullopt});
     EXPECT_TRUE(fs::exists(emergencyFile));
     EXPECT_TRUE(ctrl->getDocument()->getFilepath().empty());
     EXPECT_TRUE(ctrl->getUndoRedoHandler()->canUndo());
