@@ -9,6 +9,8 @@
 #pragma once
 
 #include <cstddef>  // for size_t
+#include <map>      // for map
+#include <set>      // for set
 #include <string>   // for string
 #include <vector>   // for vector
 
@@ -17,8 +19,17 @@
 namespace xoj::events {
 
 /// The kinds of change. Their order is the order in which one delivery tells about them
-enum class Event : size_t { DOCUMENT_REPLACED, PAGE_LIST, PAGES_EDITED, SELECTION, CURRENT_PAGE, TOOL, SAVED };
-inline constexpr size_t EVENT_COUNT = 7;
+enum class Event : size_t {
+    DOCUMENT_REPLACED,
+    PAGE_LIST,
+    PAGES_EDITED,
+    SELECTION,
+    CURRENT_PAGE,
+    TOOL,
+    SAVED,
+    SETTINGS
+};
+inline constexpr size_t EVENT_COUNT = 8;
 
 struct ChangeSet {
     bool documentReplaced = false;  ///< opened, closed, new
@@ -29,6 +40,8 @@ struct ChangeSet {
     bool currentPage = false;
     bool tool = false;
     bool saved = false;
+    /// The settings of plugins which changed: by the id of the plugin, the names
+    std::map<std::string, std::set<std::string>> settings;
     /// The plugin whose edits these are; empty: the user, or several
     std::string origin;
 
@@ -48,6 +61,8 @@ struct ChangeSet {
                 return tool;
             case Event::SAVED:
                 return saved;
+            case Event::SETTINGS:
+                return !settings.empty();
         }
         return false;
     }

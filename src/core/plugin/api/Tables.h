@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstddef>  // for size_t
+#include <string>   // for string
 
 extern "C" {
 #include <lauxlib.h>  // for luaL_Reg
@@ -47,9 +48,13 @@ extern const luaL_Reg eventsFunctions[];
 /// What can be called on a subscription, and the name of its metatable
 extern const luaL_Reg subscriptionMethods[];
 constexpr const char* SUBSCRIPTION_METATABLE = "xoj.Subscription";
+/// The module xoj.settings
+extern const luaL_Reg settingsFunctions[];
 /**
  * Pushes the table which a function subscribed to this event gets.
+ * @param plugin the id of the plugin which subscribed
  * @return false, and nothing is pushed, if there is nothing to tell
  */
-bool pushChange(lua_State* L, Control* control, xoj::events::Event event, const xoj::events::ChangeSet& set);
+bool pushChange(lua_State* L, Control* control, xoj::events::Event event, const xoj::events::ChangeSet& set,
+                const std::string& plugin);
 }  // namespace xoj::plugin::api

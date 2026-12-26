@@ -78,7 +78,9 @@ public:
 
     /// The content of the page changed
     void noteEdited(const PageRef& page);
-    /// Everything but the edit of a page, see noteEdited()
+    /// A stored setting of the plugin with this id changed
+    void noteSetting(const std::string& plugin, const std::string& name);
+    /// Everything but the edit of a page and a setting, see noteEdited() and noteSetting()
     void note(Event event);
 
     /// Nothing is delivered from now on
