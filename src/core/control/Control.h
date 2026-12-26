@@ -44,7 +44,6 @@
 
 #include "ClipboardHandler.h"  // for ClipboardListener
 #include "ToolHandler.h"       // for ToolListener
-#include "filesystem.h"        // for path
 
 struct ThemePreset;
 class GeometryToolController;
