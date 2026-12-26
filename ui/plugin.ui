@@ -9,55 +9,26 @@
     <property name="destroy-with-parent">1</property>
     <property name="default-width">560</property>
     <property name="default-height">600</property>
+    <child>
+      <object class="GtkShortcutController">
+        <property name="scope">managed</property>
+        <child>
+          <object class="GtkShortcut">
+            <property name="trigger">Escape</property>
+            <property name="action">action(window.close)</property>
+          </object>
+        </child>
+      </object>
+    </child>
     <property name="content">
       <object class="AdwToolbarView">
         <child type="top">
           <object class="AdwHeaderBar">
-            <property name="show-start-title-buttons">0</property>
-            <property name="show-end-title-buttons">0</property>
             <property name="title-widget">
               <object class="AdwWindowTitle">
                 <property name="title" translatable="1">Plugins</property>
               </object>
             </property>
-            <child type="start">
-              <object class="GtkButton" id="btCancel">
-                <property name="label" translatable="1">Cancel</property>
-                <property name="tooltip-text" translatable="1">Discard changes (Esc)</property>
-                <child>
-                  <object class="GtkShortcutController">
-                    <property name="scope">managed</property>
-                    <child>
-                      <object class="GtkShortcut">
-                        <property name="trigger">Escape</property>
-                        <property name="action">signal(activate)</property>
-                      </object>
-                    </child>
-                  </object>
-                </child>
-              </object>
-            </child>
-            <child type="end">
-              <object class="GtkButton" id="btOk">
-                <property name="label" translatable="1">Apply</property>
-                <property name="sensitive">0</property>
-                <property name="tooltip-text" translatable="1">Apply the changes (Ctrl+Enter)</property>
-                <style>
-                  <class name="suggested-action" />
-                </style>
-                <child>
-                  <object class="GtkShortcutController">
-                    <property name="scope">managed</property>
-                    <child>
-                      <object class="GtkShortcut">
-                        <property name="trigger">&lt;Control&gt;Return|&lt;Control&gt;KP_Enter</property>
-                        <property name="action">signal(activate)</property>
-                      </object>
-                    </child>
-                  </object>
-                </child>
-              </object>
-            </child>
           </object>
         </child>
         <property name="content">
@@ -68,9 +39,7 @@
                 <property name="child">
                   <object class="AdwPreferencesPage">
                     <child>
-                      <object class="AdwPreferencesGroup" id="pluginGroup">
-                        <property name="description" translatable="1">Switching a plugin on or off takes effect the next time Xournal++ starts.</property>
-                      </object>
+                      <object class="AdwPreferencesGroup" id="pluginGroup" />
                     </child>
                   </object>
                 </property>

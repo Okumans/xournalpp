@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -40,13 +41,20 @@
 
 class ToolFixture {
 public:
-    void setUp() {
+    /// @param saved gets the settings before the application reads them
+    void setUp(const std::function<void(Settings&)>& saved_settings = {}) {
         adw_init();
         // Default settings: earlier tests of this process save theirs (cursor type, drawing modes) into the test's
         // own configuration folder. Checked, so that this can never remove a user's file.
         const fs::path saved = Util::getConfigFile("settings.xml");
         ASSERT_NE(saved.string().find("xournalpp-test-xdg"), std::string::npos) << saved;
         fs::remove(saved);
+        if (saved_settings) {
+            Settings settings(saved);
+            saved_settings(settings);
+            settings.save();
+            settings.flush();
+        }
         paths.addSearchDirectory(fs::path(PROJECT_BINARY_DIR) / "ui");
         paths.addSearchDirectory(fs::path(PROJECT_SOURCE_DIR) / "ui");
         static int appCounter = 0;

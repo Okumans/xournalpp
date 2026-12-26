@@ -17,6 +17,7 @@
 #include "gui/dialog/PluginDialog.h"
 #include "gui/dialog/PluginDialogEntry.h"
 #include "gui/menus/MenuIndex.h"
+#include "plugin/Plugin.h"
 #include "plugin/PluginController.h"
 #include "util/StringUtils.h"
 
@@ -237,7 +238,7 @@ TEST_F(LuaCommandsTest, aPlaceInTheLayoutWins) {
     EXPECT_EQ(gtk_widget_get_first_child(toolStrip()), buttonWidgets().front());
 
     // Hiding is for the buttons which have no place
-    control->getSettings()->setPluginButtonsHidden(commands().getCommands().front()->spec.group.id);
+    control->getPluginController()->setButtonsHidden("calltest", true);
     pump();
     EXPECT_EQ(commandButtons(), Lines{"Three"});
 }
@@ -246,10 +247,10 @@ TEST_F(LuaCommandsTest, theSettingHidesTheButtonsOfOnePlugin) {
     addPlugin("other", "function initUi() app.registerUi{ menu = 'Other', callback = 'x', toolbarId = 'o' } end");
     install(THREE_BUTTONS);
     EXPECT_EQ(commandButtons(), (Lines{"One", "Two", "Three", "Other"}));
-    control->getSettings()->setPluginButtonsHidden(commands().find("calltest.three")->spec.group.id);
+    control->getPluginController()->setButtonsHidden("calltest", true);
     pump();
     EXPECT_EQ(commandButtons(), Lines{"Other"});
-    control->getSettings()->setPluginButtonsHidden("");
+    control->getPluginController()->setButtonsHidden("calltest", false);
     pump();
     EXPECT_EQ(commandButtons(), (Lines{"One", "Two", "Three", "Other"}));
 }
@@ -259,7 +260,7 @@ TEST_F(LuaCommandsTest, tenButtonsDoNotWidenTheWindow) {
             " end end");
     ASSERT_EQ(commandButtons().size(), 10u);
     const int with = minimumWidth();
-    control->getSettings()->setPluginButtonsHidden(commands().getCommands().front()->spec.group.id);
+    control->getPluginController()->setButtonsHidden("calltest", true);
     pump();
     ASSERT_EQ(commandButtons().size(), 0u);
     EXPECT_EQ(minimumWidth(), with);
@@ -391,16 +392,13 @@ TEST_F(LuaCommandsTest, thePluginManagerHidesButtonsAndReportsSharedKeys) {
     EXPECT_TRUE(gtk_widget_get_visible(buttons));
     EXPECT_FALSE(gtk_widget_get_visible(findById(rows[1], "rowToolbarButtons"))) << "it has no buttons";
 
-    GtkWidget* apply = findById(GTK_WIDGET(manager), "btOk");
-    ASSERT_TRUE(apply);
-    EXPECT_FALSE(gtk_widget_get_sensitive(apply));
+    // At once
     adw_switch_row_set_active(ADW_SWITCH_ROW(buttons), false);
-    EXPECT_TRUE(gtk_widget_get_sensitive(apply));
-    EXPECT_EQ(commandButtons(), Lines{"Mine"});
-    g_signal_emit_by_name(apply, "clicked");
     pump();
     EXPECT_EQ(commandButtons(), Lines{});
-    EXPECT_EQ(control->getSettings()->getPluginButtonsHidden(), commands().getCommands().front()->spec.group.id);
+    EXPECT_EQ(control->getSettings()->getPluginButtonsHidden(),
+              control->getPluginController()->find("calltest")->getPath().string());
+    gtk_window_destroy(manager);
 }
 
 }  // namespace

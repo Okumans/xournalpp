@@ -70,11 +70,12 @@ public:
                             int defaultResponse = GTK_RESPONSE_NONE);
     /**
      * @brief same as askQuestion() but the string maintext is not escaped for Pango markups
+     * @return the dialog, which lives until it is answered or destroyed
      */
-    static void askQuestionWithMarkup(GtkWindow* win, std::string_view maintext, const std::string& secondarytext,
-                                      const std::vector<Button>& buttons,
-                                      xoj::util::move_only_function<void(int)> callback,
-                                      int defaultResponse = GTK_RESPONSE_NONE);
+    static GtkWindow* askQuestionWithMarkup(GtkWindow* win, std::string_view maintext, const std::string& secondarytext,
+                                            const std::vector<Button>& buttons,
+                                            xoj::util::move_only_function<void(int)> callback,
+                                            int defaultResponse = GTK_RESPONSE_NONE);
 
     /**
      * @brief Shows a message with title markupTitle and message content msg.

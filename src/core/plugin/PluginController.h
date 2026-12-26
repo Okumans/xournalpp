@@ -11,17 +11,33 @@
 
 #pragma once
 
-#include <memory>
-#include <vector>
+#include <functional>  // for function
+#include <memory>      // for unique_ptr
+#include <string>      // for string
+#include <vector>      // for vector
+
+#include "util/Registration.h"    // for Registration
+#include "util/raii/AliveFlag.h"  // for AliveFlag
 
 #include "Plugin.h"
+#include "PluginChoices.h"
 
 class Control;
-class ToolMenuHandler;
 
-class PluginController final {
+/**
+ * Has every plugin which was found, by its id, and switches it on and off while the program runs. A plugin which is on
+ * or off is what the user chose and what the settings keep; whether its script runs may follow a moment later, when a
+ * call into it has returned.
+ */
+class PluginController final
+#ifdef ENABLE_PLUGINS
+        :
+        private PluginHost
+#endif
+{
 public:
     explicit PluginController(Control* control);
+    ~PluginController();
 
 public:
     /**
@@ -29,23 +45,66 @@ public:
      */
     void registerToolbar();
 
-    /// Adds the labels of the plugins to the items which a toolbar layout can place
-    void registerPlaceholders(ToolMenuHandler* toolMenuHandler);
-
     /**
      * Show Plugin manager Dialog
      */
-    void showPluginManager() const;
+    void showPluginManager();
 
+    /// Whether the buttons of this plugin are only in a toolbar where the layout places them
+    bool areButtonsHidden(const std::string& id) const;
+
+#ifdef ENABLE_PLUGINS
+    /// The ids of the plugins, in the order of their folders' names
+    std::vector<std::string> getIds() const;
+    /// The plugin as it is now; it is replaced when it is switched on or off. nullptr for an unknown id
+    const Plugin* find(const std::string& id) const;
+
+    /// What the user chose
+    bool isOn(const std::string& id) const;
+    void setOn(const std::string& id, bool on);
+    void setButtonsHidden(const std::string& id, bool hidden);
+    /// Loads a plugin which is on again, with what its folder has now
+    void reload(const std::string& id);
+    /// Whether the plugin had windows of its own when it was switched off, so that only a restart removes it all
+    bool isRestartAdvised(const std::string& id) const;
+
+    /// `changed` is called when a plugin was switched on or off, until the result is destroyed
+    [[nodiscard]] xoj::util::Registration listen(std::function<void(const std::string& id)> changed);
+
+private:
+    struct Slot {
+        xoj::plugin::PluginIdentity identity;  ///< The first copy is in `path`
+        xoj::plugin::PluginChoice choice;
+        std::string name;
+        std::unique_ptr<Plugin> plugin;
+        bool reloadWanted = false;
+        bool restartAdvised = false;
+        /// Loaded because the script asked for it: it may not ask again while it is loaded, or it would never end
+        bool reloadedByItself = false;
+    };
+
+    void requestFromScript(Plugin& plugin, PluginRequest request) override;
+    void scriptReturned(Plugin& plugin) override;
+
+    Slot* slotOf(const std::string& id);
+    const Slot* slotOf(const std::string& id) const;
+    Slot* slotOf(const Plugin& plugin);
+    std::unique_ptr<Plugin> makePlugin(const Slot& slot, size_t rank);
+    /// Loads or unloads the script, so that it is as the user chose. Later, if the script runs at this moment
+    void apply(Slot& slot);
+    void applyLater(const std::string& id);
+    void save();
+    void notify(const std::string& id);
+
+    std::vector<Slot> slots;                       ///< Sorted by name and path, never changed after the start
+    std::vector<std::unique_ptr<Plugin>> retired;  ///< Switched off, but their windows are still there
+    std::vector<std::function<void(const std::string&)>*> listeners;
+    std::unique_ptr<xoj::plugin::PluginChoices> choices;
+#endif
 private:
     /**
      * The main controller
      */
     Control* control;
-
-    /**
-     * All loaded Plugins, sorted by name and path
-     * Todo: replace with boost::flat_map
-     */
-    std::vector<std::unique_ptr<Plugin>> plugins;
+    xoj::util::AliveFlag aliveFlag;
 };

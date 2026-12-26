@@ -37,6 +37,8 @@ private:
     void commandRemoved(const Command& command) override;
     void commandLabelChanged(const Command& command) override;
     void rebuildGroup(const CommandGroup& group);
+    /// Where its submenu belongs
+    int placeOfGroup(const std::string& id) const;
 
     CommandRegistry& commands;
     xoj::util::GObjectSPtr<GMenu> submenu;

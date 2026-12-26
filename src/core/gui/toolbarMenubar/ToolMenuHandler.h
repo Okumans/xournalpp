@@ -23,7 +23,8 @@
 #include <glib.h>         // for gchar
 #include <gtk/gtk.h>      // for GtkWidget, GtkWindow, GtkBuilder
 
-#include "control/commands/CommandRegistry.h"  // for CommandListener
+#include "control/commands/CommandRegistry.h"      // for CommandListener
+#include "control/commands/PlaceholderRegistry.h"  // for PlaceholderListener
 #include "gui/IconNameHelper.h"                // for IconNameHelper
 #include "model/PaperSize.h"
 #include "util/raii/GObjectSPtr.h"
@@ -44,13 +45,13 @@ class Control;
 class PageBackgroundChangeController;
 class ColorToolItem;
 class CommandToolButton;
-struct ToolbarPlaceholderEntry;
+class PluginPlaceholderLabel;
 class PageTypeSelectionPopover;
 class PageType;
 struct Palette;
 class Recolor;
 
-class ToolMenuHandler: private CommandListener {
+class ToolMenuHandler: private CommandListener, private PlaceholderListener {
 public:
     ToolMenuHandler(Control* control, GladeGui* gui);
     virtual ~ToolMenuHandler();
@@ -89,10 +90,8 @@ public:
     void updateColorToolItemsRecoloring(const std::optional<Recolor>& recolor);
 
     void initToolItems();
-    /// `fn` is called when a button of a command was added or removed: the toolbars have to be loaded again
+    /// `fn` is called when a button of a command or a text was added or removed: the toolbars have to be loaded again
     void setItemsChangedCallback(std::function<void()> fn) { itemsChanged = std::move(fn); }
-    void addPluginPlaceholderItem(ToolbarPlaceholderEntry* entry);
-
     void setPageInfo(size_t currentPage, size_t pageCount, size_t pdfpage);
 
 
@@ -117,6 +116,10 @@ private:
     void commandRemoved(const Command& command) override;
     void commandLabelChanged(const Command& command) override;
     void addCommandItem(const Command& command);
+    void placeholderAdded(const Placeholder& placeholder) override;
+    void placeholderRemoved(const Placeholder& placeholder) override;
+    void placeholderChanged(const Placeholder& placeholder) override;
+    void addPlaceholderItem(const Placeholder& placeholder);
     /// The buttons at the end of the toolbar
     void appendUnplacedCommands(const ToolbarData* d, GtkWidget* toolbar, bool horizontal);
 
@@ -129,8 +132,8 @@ private:
 
     std::vector<std::unique_ptr<AbstractToolItem>> toolItems;
     std::vector<CommandToolButton*> commandItems;  ///< Those of `toolItems` which belong to a command
+    std::vector<PluginPlaceholderLabel*> placeholderItems;  ///< Those of `toolItems` which show a text
     std::function<void()> itemsChanged;
-    xoj::util::Registration commandListening;
 
     ToolPageSpinner* toolPageSpinner = nullptr;
 
@@ -148,4 +151,8 @@ private:
     std::unique_ptr<PageTypeSelectionPopover> pageTypeSelectionPopup;
 
     xoj::util::GObjectSPtr<GSimpleAction> gAction;
+
+    /// Last: they end before what the messages go to is destroyed
+    xoj::util::Registration commandListening;
+    xoj::util::Registration placeholderListening;
 };

@@ -1,5 +1,6 @@
 #include "PluginsSubmenu.h"
 
+#include <set>
 #include <string_view>
 #include <vector>
 
@@ -109,7 +110,7 @@ void PluginsSubmenu::rebuildGroup(const CommandGroup& group) {
     if (!menu) {
         menu.reset(g_menu_new(), xoj::util::adopt);
         const std::string label = xoj::menu::escapeMnemonic(group.label);
-        g_menu_append_submenu(submenu.get(), label.c_str(), G_MENU_MODEL(menu.get()));
+        g_menu_insert_submenu(submenu.get(), placeOfGroup(group.id), label.c_str(), G_MENU_MODEL(menu.get()));
     }
     g_menu_remove_all(menu.get());
     SubmenuTree tree(menu.get());
@@ -131,6 +132,21 @@ void PluginsSubmenu::rebuildGroup(const CommandGroup& group) {
         }
     }
     groups.erase(group.id);
+}
+
+int PluginsSubmenu::placeOfGroup(const std::string& id) const {
+    // In the order of their first commands, after the section with the plugin manager
+    int place = 1;
+    std::set<std::string> before;
+    for (const Command* command: commands.getCommands()) {
+        if (command->spec.group.id == id) {
+            break;
+        }
+        if (groups.contains(command->spec.group.id) && before.insert(command->spec.group.id).second) {
+            ++place;
+        }
+    }
+    return place;
 }
 
 void PluginsSubmenu::commandAdded(const Command& command) { rebuildGroup(command.spec.group); }

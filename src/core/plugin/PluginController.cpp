@@ -11,53 +11,21 @@
 #ifdef ENABLE_PLUGINS
 
 #include <algorithm>
-#include <tuple>
+#include <set>
 #include <utility>
 
 #include "control/commands/CommandRegistry.h"
 #include "control/settings/Settings.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/dialog/PluginDialog.h"
-#include "gui/menus/SharedKeys.h"
 #include "util/PathUtil.h"
 #include "util/PopupWindowWrapper.h"
-#include "util/StringUtils.h"
-
-#include "Plugin.h"
+#include "util/Util.h"
 
 namespace {
 
-/**
- * @brief This Comparator defines the ordering of Plugins in the Plugin-vector, so that all Plugins are sorted first by
- * their name, then by their path. Since the name is determined by the parent directory of the Plugin's path, this
- * also ensures that only Plugins with unique paths are kept in the vector.
- */
-struct PluginComparator {
-    using KeyType = std::tuple<std::string const&, fs::path const&>;
-    static auto get_key(Plugin const& plugin) -> KeyType { return {plugin.getName(), plugin.getPath()}; }
-
-    [[maybe_unused]] auto operator()(std::unique_ptr<Plugin> const& lhs, std::unique_ptr<Plugin> const& rhs) const;
-    [[maybe_unused]] auto operator()(std::unique_ptr<Plugin> const& lhs, KeyType const& rhs) const;
-    [[maybe_unused]] auto operator()(KeyType const& lhs, std::unique_ptr<Plugin> const& rhs) const;
-
-    [[maybe_unused]] auto operator()(Plugin const& lhs, Plugin const& rhs) const { return get_key(lhs) < get_key(rhs); }
-    [[maybe_unused]] auto operator()(Plugin const& lhs, KeyType const& rhs) const { return get_key(lhs) < rhs; }
-    [[maybe_unused]] auto operator()(KeyType const& lhs, Plugin const& rhs) const { return lhs < get_key(rhs); }
-};
-
-auto PluginComparator::operator()(std::unique_ptr<Plugin> const& lhs, std::unique_ptr<Plugin> const& rhs) const {
-    return PluginComparator{}(*lhs, *rhs);
-}
-
-auto PluginComparator::operator()(std::unique_ptr<Plugin> const& lhs, KeyType const& rhs) const {
-    return PluginComparator{}(*lhs, rhs);
-}
-
-auto PluginComparator::operator()(KeyType const& lhs, std::unique_ptr<Plugin> const& rhs) const {
-    return PluginComparator{}(lhs, *rhs);
-}
-
-auto load_available_plugins_from(fs::path const& path, Control* control) -> std::vector<std::unique_ptr<Plugin>> {
+/// The plugins of the folders in `path`, one for each, sorted by the name of the folder
+std::vector<std::unique_ptr<Plugin>> loadAvailablePluginsFrom(const fs::path& path, Control* control) {
     if (!fs::is_directory(path)) {
         g_info("Skipping Plugin path, it is not a directory: %s", path.string().c_str());
         return {};
@@ -73,11 +41,10 @@ auto load_available_plugins_from(fs::path const& path, Control* control) -> std:
             const auto& pluginPath = f.path();
             try {
                 auto plugin = std::make_unique<Plugin>(control, pluginPath.filename().string(), pluginPath);
-                if (!plugin || !plugin->isValid()) {
+                if (!plugin->isValid()) {
                     g_warning("Error loading plugin \"%s\"", f.path().string().c_str());
                     continue;
                 }
-                plugin->setEnabled(plugin->isDefaultEnabled());
                 returner.emplace_back(std::move(plugin));
             } catch (const std::exception& e) {
                 g_warning("Error loading plugin \"%s\": %s", f.path().string().c_str(), e.what());
@@ -86,102 +53,253 @@ auto load_available_plugins_from(fs::path const& path, Control* control) -> std:
     } catch (const fs::filesystem_error& e) {
         g_warning("Could not open plugin dir: \"%s\": %s", path.string().c_str(), e.what());
     }
+    std::sort(returner.begin(), returner.end(),
+              [](const auto& a, const auto& b) { return a->getPath() < b->getPath(); });
     return returner;
 }
 
-auto emplace_sorted_if_not_exists(std::vector<std::unique_ptr<Plugin>>& plugins, std::unique_ptr<Plugin> plugin)
-        -> void {
-    xoj_assert(std::is_sorted(begin(plugins), end(plugins), PluginComparator{}));
-    auto iter = std::equal_range(begin(plugins), std::end(plugins), plugin, PluginComparator{});
-    if (iter.first != iter.second) {
-        return;
-    }
-    plugins.emplace(iter.first, std::move(plugin));
-    xoj_assert(std::is_sorted(begin(plugins), end(plugins), PluginComparator{}));
-}
 }  // namespace
-#endif
-
 
 PluginController::PluginController(Control* control): control(control) {
-#ifdef ENABLE_PLUGINS
     // Todo(fabian) move those search paths into PathUtils
     auto searchPath = control->getGladeSearchPath()->getFirstSearchPath();
-    auto searchPaths = {fs::weakly_canonical(searchPath /= "../plugins"),  //
-                        Util::getConfigSubfolder("plugins")};
+    const fs::path shipped = fs::weakly_canonical(searchPath /= "../plugins");
+    const fs::path ofTheUser = Util::getConfigSubfolder("plugins");
 
-    for (auto&& path: searchPaths) {
-        auto loaded_plugins = load_available_plugins_from(path, control);
-        this->plugins.reserve(loaded_plugins.size() + this->plugins.size());
-        for (auto&& plugin: loaded_plugins) {
-            emplace_sorted_if_not_exists(this->plugins, std::move(plugin));
-        }
-    }
+    choices = std::make_unique<xoj::plugin::PluginChoices>(*control->getSettings());
 
-    Settings* settings = control->getSettings();
-    // enable plugins
-    std::vector<std::string> pluginEnabled = StringUtils::split(settings->getPluginEnabled(), ',');
-    for (auto&& plugin_path: pluginEnabled) {
-        auto path = fs::path(plugin_path);
-        auto name = path.filename().string();
-        auto iter = std::equal_range(begin(plugins), end(plugins), std::tie(name, path), PluginComparator{});
-        if (iter.first != iter.second) {
-            iter.first->get()->setEnabled(true);
+    // The user's first: they win over a shipped one with the same id
+    std::set<std::string> ofUser;
+    for (const fs::path& folder: {ofTheUser, shipped}) {
+        const bool isShipped = folder == shipped && folder != ofTheUser;
+        std::set<std::string> here;
+        for (auto& plugin: loadAvailablePluginsFrom(folder, control)) {
+            const xoj::plugin::PluginCopy copy{plugin->getPath(), plugin->isDefaultEnabled()};
+            if (isShipped && ofUser.contains(plugin->getId())) {
+                slotOf(plugin->getId())->identity.copies.push_back(copy);
+                continue;
+            }
+            if (!here.insert(plugin->getId()).second || slotOf(plugin->getId())) {
+                g_warning("Plugin \"%s\": the id \"%s\" is taken. It gets another one.",
+                          char_cast(copy.path.u8string().c_str()), plugin->getId().c_str());
+                plugin->setId(slotOf(plugin->getName()) ? std::string(char_cast(copy.path.u8string())) :
+                                                          plugin->getName());
+            }
+            if (!isShipped) {
+                ofUser.insert(plugin->getId());
+            }
+            const std::string id = plugin->getId();
+            const std::string name = plugin->getName();
+            slots.push_back(Slot{{id, {copy}}, {}, name, std::move(plugin)});
         }
     }
-    // disable plugins
-    std::vector<std::string> pluginDisabled = StringUtils::split(settings->getPluginDisabled(), ',');
-    for (auto&& plugin_path: pluginDisabled) {
-        auto path = fs::path(plugin_path);
-        auto name = path.filename().string();
-        auto iter = std::equal_range(begin(plugins), end(plugins), std::tie(name, path), PluginComparator{});
-        if (iter.first != iter.second) {
-            iter.first->get()->setEnabled(false);
-        }
-    }
+    std::sort(slots.begin(), slots.end(), [](const Slot& a, const Slot& b) {
+        return std::tie(a.name, a.identity.copies.front().path) < std::tie(b.name, b.identity.copies.front().path);
+    });
 
-    for (auto&& plugin: plugins) {
-        if (plugin->isEnabled()) {
-            plugin->loadScript();
-        }
+    for (size_t rank = 0; rank < slots.size(); ++rank) {
+        Slot& slot = slots[rank];
+        slot.choice = choices->read(slot.identity);
+        slot.plugin->setRank(rank);
+        slot.plugin->setHost(this);
+        slot.plugin->setEnabled(slot.choice.on);
     }
-#endif
+    for (Slot& slot: slots) {
+        slot.plugin->loadScript();
+    }
 }
+
+PluginController::~PluginController() { aliveFlag.invalidate(); }
 
 void PluginController::registerToolbar() {
-#ifdef ENABLE_PLUGINS
-    for (auto&& p: this->plugins) {
-        p->registerToolbar();
+    for (Slot& slot: slots) {
+        slot.plugin->registerToolbar();
     }
-#endif
 }
 
-void PluginController::showPluginManager() const {
-#ifdef ENABLE_PLUGINS
-    const CommandRegistry& commands = control->getCommands();
-    const auto hidden = StringUtils::split(control->getSettings()->getPluginButtonsHidden(), ',');
-    auto commandsOf = [&](const Plugin& plugin) {
-        const std::string group = plugin.getCommandGroup();
-        PluginCommandsInfo info;
-        info.hasToolbarButtons = std::ranges::any_of(commands.getCommands(), [&](const Command* c) {
-            return c->spec.group.id == group && !c->spec.toolbarName.empty();
-        });
-        info.toolbarButtonsHidden = std::ranges::find(hidden, group) != hidden.end();
-        info.sharedKeys =
-                xoj::menu::describeSharedKeys(commands, group, gtk_window_get_application(control->getGtkWindow()),
-                                              control->getWindow()->getMenuModel());
-        return info;
-    };
-    xoj::popup::PopupWindowWrapper<PluginDialog> dlg(control->getGladeSearchPath(), control->getSettings(),
-                                                     this->plugins, commandsOf);
+void PluginController::showPluginManager() {
+    xoj::popup::PopupWindowWrapper<PluginDialog> dlg(control, *this);
     dlg.show(control->getGtkWindow());
-#endif
 }
 
-void PluginController::registerPlaceholders(ToolMenuHandler* toolMenuHandler) {
-#ifdef ENABLE_PLUGINS
-    for (auto&& p: this->plugins) {
-        p->registerPlaceholders(toolMenuHandler);
+std::vector<std::string> PluginController::getIds() const {
+    std::vector<std::string> ids;
+    for (const Slot& slot: slots) {
+        ids.push_back(slot.identity.id);
     }
-#endif
+    return ids;
 }
+
+auto PluginController::slotOf(const std::string& id) const -> const Slot* {
+    const auto it = std::find_if(slots.begin(), slots.end(), [&](const Slot& s) { return s.identity.id == id; });
+    return it == slots.end() ? nullptr : &*it;
+}
+
+auto PluginController::slotOf(const std::string& id) -> Slot* {
+    return const_cast<Slot*>(std::as_const(*this).slotOf(id));
+}
+
+auto PluginController::slotOf(const Plugin& plugin) -> Slot* {
+    const auto it = std::find_if(slots.begin(), slots.end(), [&](const Slot& s) { return s.plugin.get() == &plugin; });
+    return it == slots.end() ? nullptr : &*it;
+}
+
+const Plugin* PluginController::find(const std::string& id) const {
+    const Slot* slot = slotOf(id);
+    return slot ? slot->plugin.get() : nullptr;
+}
+
+bool PluginController::isOn(const std::string& id) const {
+    const Slot* slot = slotOf(id);
+    return slot && slot->choice.on;
+}
+
+bool PluginController::areButtonsHidden(const std::string& id) const {
+    const Slot* slot = slotOf(id);
+    return slot && slot->choice.buttonsHidden;
+}
+
+bool PluginController::isRestartAdvised(const std::string& id) const {
+    const Slot* slot = slotOf(id);
+    return slot && slot->restartAdvised;
+}
+
+void PluginController::save() {
+    std::vector<std::pair<xoj::plugin::PluginIdentity, xoj::plugin::PluginChoice>> all;
+    for (const Slot& slot: slots) {
+        all.emplace_back(slot.identity, slot.choice);
+    }
+    choices->write(all);
+}
+
+void PluginController::setOn(const std::string& id, bool on) {
+    Slot* slot = slotOf(id);
+    if (!slot || slot->choice.on == on) {
+        return;
+    }
+    slot->choice.on = on;
+    slot->reloadedByItself = false;
+    save();
+    apply(*slot);
+}
+
+void PluginController::setButtonsHidden(const std::string& id, bool hidden) {
+    Slot* slot = slotOf(id);
+    if (!slot || slot->choice.buttonsHidden == hidden) {
+        return;
+    }
+    slot->choice.buttonsHidden = hidden;
+    save();
+    control->getSettings()->customSettingsChanged(SettingsGroup::Toolbar);
+    notify(id);
+}
+
+void PluginController::reload(const std::string& id) {
+    if (Slot* slot = slotOf(id); slot && slot->choice.on) {
+        slot->reloadWanted = true;
+        slot->reloadedByItself = false;
+        apply(*slot);
+    }
+}
+
+std::unique_ptr<Plugin> PluginController::makePlugin(const Slot& slot, size_t rank) {
+    auto plugin = std::make_unique<Plugin>(control, slot.name, slot.identity.copies.front().path);
+    // The folder may have changed, but not what the plugin is called: the settings and the toolbar layout know it so
+    plugin->setId(slot.identity.id);
+    plugin->setRank(rank);
+    plugin->setHost(this);
+    return plugin;
+}
+
+void PluginController::apply(Slot& slot) {
+    if (slot.plugin->isRunning()) {
+        return;  // scriptReturned() comes back to this
+    }
+    if (control->isBlocked()) {
+        // onUnload() and initUi() may change the document
+        control->runWhenUnblocked(aliveFlag.bind([this, id = slot.identity.id]() { applyLater(id); }));
+        return;
+    }
+    const bool started = slot.plugin->isStarted();
+    const bool wanted = slot.choice.on;
+    const bool again = std::exchange(slot.reloadWanted, false) && started && wanted;
+    if (!again && started == wanted) {
+        notify(slot.identity.id);
+        return;
+    }
+    const auto rank = static_cast<size_t>(&slot - slots.data());
+    if (started) {
+        if (!slot.plugin->unload()) {
+            return;
+        }
+        if (slot.plugin->hasOwnWindows()) {
+            slot.restartAdvised = true;
+            retired.push_back(std::move(slot.plugin));
+        }
+        slot.plugin = makePlugin(slot, rank);
+    }
+    if (wanted) {
+        // Kept: a load which calls back finds the plugin in its place
+        Plugin* plugin = slot.plugin.get();
+        plugin->setEnabled(true);
+        plugin->loadScript();
+        plugin->registerToolbar();
+    }
+    notify(slot.identity.id);
+}
+
+void PluginController::applyLater(const std::string& id) {
+    // Never at once: the script, or one of its windows, is on the stack
+    aliveFlag.post([this, id]() {
+        if (Slot* slot = slotOf(id)) {
+            apply(*slot);
+        }
+    });
+}
+
+void PluginController::requestFromScript(Plugin& plugin, PluginRequest request) {
+    Slot* slot = slotOf(plugin);
+    if (!slot) {
+        return;
+    }
+    if (request == PluginRequest::SWITCH_OFF) {
+        if (!slot->choice.on) {
+            return;
+        }
+        slot->choice.on = false;
+        save();
+    } else if (plugin.isStarting() && slot->reloadedByItself) {
+        g_warning("Plugin \"%s\" asked to be reloaded again while it was loaded: this is not done", slot->name.c_str());
+        return;
+    } else {
+        slot->reloadWanted = true;
+        slot->reloadedByItself = true;
+    }
+    applyLater(slot->identity.id);
+}
+
+void PluginController::scriptReturned(Plugin& plugin) {
+    if (Slot* slot = slotOf(plugin); slot && (slot->reloadWanted || slot->choice.on != plugin.isStarted())) {
+        applyLater(slot->identity.id);
+    }
+}
+
+xoj::util::Registration PluginController::listen(std::function<void(const std::string&)> changed) {
+    auto owned = std::make_shared<std::function<void(const std::string&)>>(std::move(changed));
+    listeners.push_back(owned.get());
+    return xoj::util::Registration(aliveFlag.bind([this, owned]() { std::erase(listeners, owned.get()); }));
+}
+
+void PluginController::notify(const std::string& id) {
+    for (auto* listener: listeners) {
+        (*listener)(id);
+    }
+}
+
+#else
+PluginController::PluginController(Control* control): control(control) {}
+PluginController::~PluginController() = default;
+void PluginController::registerToolbar() {}
+void PluginController::showPluginManager() {}
+bool PluginController::areButtonsHidden(const std::string&) const { return false; }
+#endif

@@ -1,10 +1,12 @@
 #include "Plugin.h"
 
+#include <algorithm>  // for all_of, min
 #include <array>      // for array
 #include <chrono>     // for duration
 
-#include <glib.h>         // for g_key_file_free, g_warning, g_free
+#include <glib.h>  // for g_key_file_free, g_warning, g_free
 
+#include "util/Assert.h"     // for xoj_assert
 #include "util/PathUtil.h"   // for toGFilename
 #include "util/XojMsgBox.h"  // for XojMsgBox
 
@@ -16,8 +18,7 @@
 
 #include "control/Control.h"                            // for Control
 #include "control/commands/CommandRegistry.h"           // for CommandRegistry, CommandSpec
-#include "gui/toolbarMenubar/PluginPlaceholderLabel.h"  // for the PlaceholderLabel Plugin
-#include "gui/toolbarMenubar/ToolMenuHandler.h"         // for ToolMenuHandler
+#include "control/commands/PlaceholderRegistry.h"       // for PlaceholderRegistry
 #include "util/StringUtils.h"                           // for StringUtils
 #include "util/i18n.h"                                  // for _
 #include "util/raii/CStringWrapper.h"                   // for OwnedCString
@@ -42,6 +43,9 @@ namespace {
 
 /// The most different errors of a plugin which get a dialog
 constexpr size_t MAX_REPORTED_ERRORS = 20;
+
+/// How long onUnload() may run
+constexpr auto UNLOAD_LIMIT = std::chrono::milliseconds(200);
 
 /// What a layout in toolbar.ini puts before the name of a button of a plugin: a built-in one may have the same name
 constexpr const char* TOOLBAR_PREFIX = "Plugin::";
@@ -79,6 +83,7 @@ std::string errorMessage(lua_State* L) {
 
 Plugin::Plugin(Control* control, std::string name, fs::path path):
         control(control), name(std::move(name)), path(std::move(path)) {
+    id = this->name;
     loadIni();
 }
 
@@ -89,13 +94,110 @@ LuaFunction::~LuaFunction() { luaL_unref(main, LUA_REGISTRYINDEX, reference); }
 void LuaFunction::push(lua_State* L) const { lua_rawgeti(L, LUA_REGISTRYINDEX, reference); }
 
 Plugin::~Plugin() {
+    // Only happens at the end of the program, when no script can run
+    xoj_assert(!clock.isRunning());
+    withdraw();
+    closeLua();
+}
+
+void Plugin::withdraw() {
+    closing = true;
+    // Answers of dialogs which come later are dropped
+    aliveFlag.invalidate();
     // They hold functions of the script
     commands.clear();
+    placeholders.clear();
     postponed.clear();
+    for (auto& ref: std::exchange(dialogs, {})) {
+        if (auto* window = static_cast<GtkWindow*>(g_weak_ref_get(ref.get()))) {
+            gtk_window_destroy(window);
+            g_object_unref(window);
+        }
+    }
+}
+
+void Plugin::closeLua() {
     // Closing runs the finalizers of the script
     clock.enter();
     lua.reset();
     clock.leave();
+}
+
+bool Plugin::unload() {
+    if (clock.isRunning() || closing) {
+        return false;
+    }
+    // It is going away: nothing to ask for any more
+    host = nullptr;
+    // A running erase or another gesture ends first
+    control->endGesturesHoldingElements();
+    runOnUnload();
+    const bool keepState = hasOwnWindows();
+    withdraw();
+    if (!keepState) {
+        closeLua();
+    }
+    return true;
+}
+
+void Plugin::runOnUnload() {
+    if (!lua || !valid) {
+        return;
+    }
+    lua_pushglobaltable(lua.get());
+    lua_pushliteral(lua.get(), "onUnload");
+    lua_rawget(lua.get(), -2);
+    const bool hasIt = lua_isfunction(lua.get(), -1);
+    lua_pop(lua.get(), 2);
+    if (!hasIt) {
+        return;
+    }
+    const auto limit = clock.getLimit();
+    clock.setLimit(std::min<ScriptClock::Clock::duration>(limit, UNLOAD_LIMIT));
+    invoke("onUnload", {});
+    clock.setLimit(limit);
+}
+
+bool Plugin::hasOwnWindows() const {
+    if (!lua) {
+        return false;
+    }
+    lua_State* L = lua.get();
+    const int top = lua_gettop(L);
+    lua_getfield(L, LUA_REGISTRYINDEX, "_LOADED");
+    bool found = false;
+    if (lua_istable(L, -1)) {
+        for (const char* library: {"lgi", "LuaGObject"}) {
+            lua_pushstring(L, library);
+            lua_rawget(L, top + 1);
+            found = found || !lua_isnil(L, -1);
+            lua_pop(L, 1);
+        }
+    }
+    lua_settop(L, top);
+    return found;
+}
+
+void Plugin::closeWithPlugin(GtkWindow* window) {
+    if (closing) {
+        gtk_window_destroy(window);
+        return;
+    }
+    std::unique_ptr<GWeakRef, void (*)(GWeakRef*)> ref(
+            new GWeakRef{}, +[](GWeakRef* r) {
+                g_weak_ref_clear(r);
+                delete r;
+            });
+    g_weak_ref_init(ref.get(), window);
+    // Those which the user closed are forgotten
+    std::erase_if(dialogs, [](const auto& d) {
+        gpointer alive = g_weak_ref_get(d.get());
+        if (alive) {
+            g_object_unref(alive);
+        }
+        return !alive;
+    });
+    dialogs.push_back(std::move(ref));
 }
 
 auto Plugin::getPluginFromLua(lua_State* lua) -> Plugin* {
@@ -139,11 +241,18 @@ void Plugin::registerToolbar() {
     inInitUi = false;
 }
 
-std::string Plugin::getCommandGroup() const { return char_cast(path.u8string().c_str()); }
-
 void Plugin::addToRegistry(CommandSpec spec, std::string id) {
+    if (closing) {
+        return;
+    }
     spec.id = id;
-    spec.group = {getCommandGroup(), name};
+    spec.group = {this->id, name};
+    // What is added while the program starts keeps the order of the plugins when one is loaded again later
+    if (loading) {
+        spec.place = {CommandPlace::LOADING, rank};
+    } else if (inInitUi) {
+        spec.place = {CommandPlace::INIT_UI, rank};
+    }
     if (auto registration = control->getCommands().add(std::move(spec))) {
         commands.emplace(std::move(id), std::move(*registration));
     }
@@ -161,7 +270,7 @@ size_t Plugin::registerUi(CommandSpec spec, std::string callback, std::optional<
     }
     // A name which addCommand() does not allow. The folder of another plugin may have the same name, though
     const size_t number = uiEntries++;
-    std::string id = name + ".#" + std::to_string(number);
+    std::string id = this->id + ".#" + std::to_string(number);
     while (control->getCommands().find(id)) {
         id += '#';
     }
@@ -170,8 +279,8 @@ size_t Plugin::registerUi(CommandSpec spec, std::string callback, std::optional<
 }
 
 std::string Plugin::addCommand(CommandSpec spec, PluginCallback callback) {
-    std::string id = name + "." + spec.id;
-    if (control->getCommands().find(id)) {
+    std::string id = this->id + "." + spec.id;
+    if (closing || control->getCommands().find(id)) {
         return "";
     }
     if (spec.checked) {
@@ -233,6 +342,19 @@ void Plugin::loadIni() {
     }
 
     LOAD_FROM_INI(mainfile, "plugin", "mainfile");
+
+    std::string ownId;
+    LOAD_FROM_INI(ownId, "plugin", "id");
+    if (!ownId.empty()) {
+        // The characters of the ids of commands, which begin with this one
+        if (std::all_of(ownId.begin(), ownId.end(),
+                        [](char c) { return g_ascii_isalnum(c) || c == '-' || c == '_' || c == '.'; })) {
+            id = ownId;
+        } else {
+            g_warning("Plugin \"%s\": \"id=%s\" has other characters than letters, digits, \"-\", \"_\" and \".\"",
+                      name.c_str(), ownId.c_str());
+        }
+    }
 
     std::string defaultEnabledStr;
     LOAD_FROM_INI(defaultEnabledStr, "default", "enabled");
@@ -305,18 +427,16 @@ void Plugin::addPluginToLuaPath() {
 }
 
 void Plugin::loadScript() {
-    if (mainfile.empty()) {
-        this->valid = false;
-        return;
-    }
-
-    if (mainfile.find("..") != std::string::npos) {
-        g_warning("Plugin \"%s\" contains unsupported path \"%s\"", name.c_str(), mainfile.c_str());
-        this->valid = false;
-        return;
-    }
-
     if (!this->enabled) {
+        return;
+    }
+    started = true;
+
+    if (mainfile.empty() || mainfile.find("..") != std::string::npos) {
+        g_warning("Plugin \"%s\" contains unsupported path \"%s\"", name.c_str(), mainfile.c_str());
+        loadProblem = FS(_F("The plugin \"{1}\" was not loaded: its plugin.ini does not name a script in its folder.") %
+                         name);
+        this->valid = false;
         return;
     }
 
@@ -343,6 +463,7 @@ void Plugin::loadScript() {
         g_warning("Could not load plugin Lua file. Error code: %d (syntax error: %s)", status,
                   status == LUA_ERRSYNTAX ? "true" : "false");
         reportError(errMsg);
+        loadProblem = errMsg;
         this->valid = false;
         return;
     }
@@ -356,15 +477,21 @@ void Plugin::loadScript() {
     addPluginToLuaPath();
 
     // Run the loaded Lua script
-    if (!runProtected(0)) {
+    loading = true;
+    const bool ran = runProtected(0);
+    loading = false;
+    if (!ran) {
         g_warning("Could not run plugin Lua file: \"%s\"", char_cast(luafile.u8string().c_str()));
         this->valid = false;
+        // What it added before it failed cannot be used
+        commands.clear();
+        placeholders.clear();
         return;
     }
 }
 
 bool Plugin::call(const PluginCallback& fnc, PluginArgument argument, PluginCall kind) {
-    if (!this->lua || !this->valid) {
+    if (!this->lua || !this->valid || closing) {
         return false;
     }
     if (kind == PluginCall::ANSWER && (control->isBlocked() || !postponed.empty())) {
@@ -399,7 +526,7 @@ void Plugin::postpone(const PluginCallback& fnc, PluginArgument argument) {
 }
 
 void Plugin::runPostponedCalls() {
-    while (!postponed.empty() && !control->isBlocked()) {
+    while (!postponed.empty() && !control->isBlocked() && !closing) {
         const auto [fnc, argument] = std::move(postponed.front());
         postponed.pop_front();
         prepareUserCall();
@@ -450,9 +577,15 @@ bool Plugin::runProtected(int nargs) {
         lua_pop(L, 1);
     }
     clock.leave();
+    if (!clock.isRunning() && host) {
+        host->scriptReturned(*this);
+    }
 
     if (ok && !stopped) {
         return true;
+    }
+    if (loading || inInitUi) {
+        loadProblem = message;
     }
     reportError(message);
     return false;
@@ -479,40 +612,25 @@ auto Plugin::isDefaultEnabled() const -> bool { return defaultEnabled; }
 auto Plugin::isInInitUi() const -> bool { return inInitUi; }
 auto Plugin::isValid() const -> bool { return valid; }
 
-void Plugin::registerPlaceholders(ToolMenuHandler* toolMenuHandler) {
-    if (toolbarPlaceholderEntries.empty() || !this->enabled) {
-        // No entries - nothing to do
+void Plugin::registerPlaceholder(const std::string& toolbarId, const std::string& description) {
+    const std::string prefixedId = TOOLBAR_PREFIX + toolbarId;
+    if (closing || placeholders.contains(prefixedId)) {
         return;
     }
-    for (auto& pair: toolbarPlaceholderEntries) {
-        g_message("Plugin: Adding placeholder to ToolMenuHandler: %s", pair.first.c_str());
-        toolMenuHandler->addPluginPlaceholderItem(pair.second.get());
+    if (auto registration = control->getPlaceholders().add(prefixedId, description)) {
+        placeholders.emplace(prefixedId, std::move(*registration));
     }
 }
 
-void Plugin::registerPlaceholder(const std::string& toolbarId, const std::string& description) {
-    std::string prefixedId = "Plugin::" + toolbarId;
-    if (toolbarPlaceholderEntries.find(prefixedId) == toolbarPlaceholderEntries.end()) {
-        auto entry = std::make_unique<ToolbarPlaceholderEntry>();
-        entry->toolbarId = prefixedId;
-        entry->description = description;
-        entry->value = "";
-        entry->label = nullptr;  // Will be set when toolbar is built
-        toolbarPlaceholderEntries[prefixedId] = std::move(entry);
-    }
-}
-
-void Plugin::setPlaceholderValue(const std::string& toolbarId, const std::string& value) {
-    std::string prefixedId = toolbarId.rfind("Plugin::", 0) == 0 ? toolbarId : "Plugin::" + toolbarId;
-    auto it = toolbarPlaceholderEntries.find(prefixedId);
-    if (it != toolbarPlaceholderEntries.end()) {
-        it->second->value = value;
-        if (it->second->label) {
-            it->second->label->setText(value.empty() ? getDisplayId(it->second->toolbarId) : value);
-        }
-    } else {
+bool Plugin::setPlaceholderValue(const std::string& toolbarId, const std::string& value) {
+    const std::string prefixedId =
+            StringUtils::startsWith(toolbarId, TOOLBAR_PREFIX) ? toolbarId : TOOLBAR_PREFIX + toolbarId;
+    if (!placeholders.contains(prefixedId)) {
         g_warning("setPlaceholderValue: placeholder id '%s' does not exist", prefixedId.c_str());
+        return false;
     }
+    control->getPlaceholders().setValue(prefixedId, value);
+    return true;
 }
 
 #endif

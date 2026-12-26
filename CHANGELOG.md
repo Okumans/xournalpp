@@ -256,6 +256,15 @@ Changes of the Okumans/xournalpp fork:
 * Plugins can add commands with `xoj.commands.add`: a command can be a switch, be
   greyed out, get another label, be removed, and have an icon from the plugin's folder
 * Errors of a plugin while Xournal++ starts are shown in front of the window
+* Plugins are switched on and off in the plugin manager at once, without a
+  restart, and a plugin which is on can be reloaded. A plugin which fails to load
+  says so there. The manager no longer forgets a change when it is used a second
+  time before a restart
+* A plugin can reload itself or switch itself off (`xoj.plugin.reload()`,
+  `xoj.plugin.disable()`) and clean up in a function `onUnload()`
+* A plugin is known by its folder's name, or by `id=` in the `[plugin]` section of
+  its `plugin.ini`. A plugin in your folder now replaces a shipped one with the
+  same name instead of running beside it
 * While a text box or a shape label is edited, its page thumbnails and layer
   previews show it as it was, instead of leaving a gap
 
