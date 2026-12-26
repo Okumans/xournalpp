@@ -95,6 +95,13 @@ target_include_directories(test-gtk-integration PRIVATE "${PROJECT_BINARY_DIR}/t
 add_dependencies(test-units xournalpp-dev-resources)
 add_dependencies(test-gtk-integration xournalpp-dev-resources)
 
+# The test files are not optimized in the default build type: optimizing them took more than a third of their compile time.
+# The program's library, which they test, stays as it is.
+foreach (test-target test-units test-gtk-integration)
+    target_compile_options(${test-target} PRIVATE
+            "$<$<AND:$<CONFIG:RelWithDebInfo>,$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>,$<CXX_COMPILER_ID:AppleClang>>>:-O0>")
+endforeach ()
+
 ###############################################################################
 # Discover and Register Tests
 ###############################################################################
