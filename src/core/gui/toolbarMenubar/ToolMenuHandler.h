@@ -134,8 +134,6 @@ private:
     std::vector<CommandToolButton*> commandItems;  ///< Those of `toolItems` which belong to a command
     std::vector<PluginPlaceholderLabel*> placeholderItems;  ///< Those of `toolItems` which show a text
     std::function<void()> itemsChanged;
-    xoj::util::Registration commandListening;
-    xoj::util::Registration placeholderListening;
 
     ToolPageSpinner* toolPageSpinner = nullptr;
 
@@ -153,4 +151,8 @@ private:
     std::unique_ptr<PageTypeSelectionPopover> pageTypeSelectionPopup;
 
     xoj::util::GObjectSPtr<GSimpleAction> gAction;
+
+    /// Last: they end before what the messages go to is destroyed
+    xoj::util::Registration commandListening;
+    xoj::util::Registration placeholderListening;
 };
