@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "control/files/DocumentOpener.h"
 #include "undo/UndoRedoHandler.h"
 
 #include "ToolFixture.h"
@@ -78,7 +79,7 @@ TEST_F(MissingPdf, removingThePdfBackgroundLeavesTheOtherPagesAlone) {
                                         "\" pageno=\"1\"") +
                                    page("type=\"solid\" color=\"#ffffffff\" style=\"lined\"") +
                                    page("type=\"solid\" color=\"#ffffffff\" style=\"graph\"") + "</xournal>\n";
-    control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(file, false, -1, [](bool) {});
     pump();
     const std::vector<PageTypeFormat> before{PageTypeFormat::Pdf, PageTypeFormat::Lined, PageTypeFormat::Graph};
     ASSERT_EQ(backgrounds(), before);

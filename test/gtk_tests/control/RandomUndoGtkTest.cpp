@@ -36,6 +36,7 @@
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
+#include "control/files/DocumentOpener.h"
 #include "control/layer/LayerController.h"
 #include "control/stylebar/StyleBarController.h"
 #include "control/tools/EditSelection.h"
@@ -85,7 +86,7 @@ public:
     void startAfresh() {
         control->clearSelectionEndText();
         pump();
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         pump();
         control->getZoomControl()->setZoom(1.0);
         control->insertNewPage(1);

@@ -22,6 +22,7 @@
 
 #include "../DocumentEdit.h"
 #include "control/Control.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/BlockingJob.h"
 #include "control/jobs/PdfExportJob.h"
 #include "control/jobs/XournalScheduler.h"
@@ -84,7 +85,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         window->show(nullptr);
         control->getScheduler()->start();
         for (size_t i = 1; i < PAGES; ++i) {

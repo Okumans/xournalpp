@@ -23,6 +23,7 @@
 
 #include "control/Control.h"
 #include "control/exportformat/ExportFormatRegistry.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/CustomExportJob.h"
 #include "control/jobs/ExportParameters.h"
 #include "control/jobs/PdfExportJob.h"
@@ -153,7 +154,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         window->show(nullptr);
         control->getScheduler()->start();
         runMainLoop();

@@ -41,9 +41,11 @@
 #include "control/exportformat/ExportFormat.h"      // for ExportFormat
 #include "control/files/Autosave.h"                 // for Autosave
 #include "control/files/DocumentCloser.h"           // for DocumentCloser
+#include "control/files/DocumentOpener.h"           // for DocumentOpener
 #include "control/files/DocumentReplacer.h"         // for DocumentReplacer
 #include "control/files/DocumentSaver.h"            // for DocumentSaver
 #include "control/files/FileDialogs.h"              // for FileDialogs
+#include "control/files/GuiLoadBenchmark.h"         // for GuiLoadBenchmark
 #include "control/files/MissingPdfQuestion.h"       // for MissingPdfQuestion
 #include "control/files/WindowTitle.h"              // for WindowTitle
 #include "control/jobs/BaseExportJob.h"             // for Base...
@@ -288,6 +290,8 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath):
 void Control::createFileClasses() {
     this->dialogs = std::make_unique<GtkFileDialogs>([this] { return getGtkWindow(); }, *this->settings);
 
+    this->guiLoadBenchmark = std::make_unique<GuiLoadBenchmark>(*this->doc, this->gtkApp);
+
     this->windowTitle = std::make_unique<WindowTitle>(
             *this->doc, *this->undoRedo, *this->settings,
             WindowTitle::Host{[this] { return this->win != nullptr; }, [this] { return getCurrentPageNo(); },
@@ -325,11 +329,17 @@ void Control::createFileClasses() {
             DocumentReplacer::Host{[this] { return this->win != nullptr; },
                                    [this](size_t page) { this->scrollHandler->scrollToPage(page); },
                                    [this] { setViewPresentationMode(true); },
-                                   [this](const Document& next) { documentIsReplaced(next); },
+                                   [this](const Document& next) { guiLoadBenchmark->documentIsReplaced(next); },
                                    [this] { documentShown(); }});
 
     this->missingPdfQuestion =
             std::make_unique<MissingPdfQuestion>(*this->pageBackgroundChangeController, *this->dialogs);
+
+    this->documentOpener = std::make_unique<DocumentOpener>(
+            *this->settings, *this->documentCloser, *this->documentReplacer, *this->missingPdfQuestion, *this->dialogs,
+            DocumentOpener::Host{[this](bool busy) { getCursor()->setCursorBusy(busy); },
+                                 [this](const fs::path& file) { guiLoadBenchmark->start(file); },
+                                 [this](const fs::path& file) { workRecovery->offerFor(file); }});
 }
 
 Control::~Control() {
@@ -356,6 +366,7 @@ Control::~Control() {
     this->scheduler->stop();
     this->autosave->deleteLastAutosaveFile();
     // Before the services they use
+    this->documentOpener.reset();
     this->missingPdfQuestion.reset();
     this->documentReplacer.reset();
     this->documentCloser.reset();
@@ -545,7 +556,7 @@ void Control::restoreWork(RestoredWork work, std::function<void(RestoredWork*)> 
         if (!closed) {
             return;
         }
-        openXoppFile(
+        documentOpener->openXoppFile(
                 shared->files.front(), -1,
                 [this, shared, callback](bool loaded) {
                     if (loaded) {
@@ -2031,11 +2042,20 @@ void Control::onSettingsChanged(SettingsGroup changed) {
     }
 }
 
-void Control::newFile() {
-    this->documentCloser->close(
-            [ctrl = this](bool closed) {
+DocumentOpener::DocumentOpener(const Settings& settings, DocumentCloser& closer, DocumentReplacer& replacer,
+                               MissingPdfQuestion& missingPdfQuestion, FileDialogs& dialogs, Host host):
+        settings(&settings),
+        closer(&closer),
+        replacer(&replacer),
+        missingPdfQuestion(&missingPdfQuestion),
+        dialogs(&dialogs),
+        host(std::move(host)) {}
+
+void DocumentOpener::newFile() {
+    this->closer->close(
+            [self = this](bool closed) {
                 if (closed) {
-                    ctrl->documentReplacer->replaceDocument(ctrl->documentReplacer->createNewDocument({}), -1);
+                    self->replacer->replaceDocument(self->replacer->createNewDocument({}), -1);
                 }
             },
             true);
@@ -2048,16 +2068,16 @@ static auto shouldFileOpen(fs::path const& filepath, FileDialogs& dialogs) -> bo
     auto basePath = Util::getCacheSubfolder("");
     auto isChild = Util::isChildOrEquivalent(filepath, basePath);
     if (isChild) {
-        string msg = FS(_F("Do not open Autosave files. They may will be overwritten!\n"
-                           "Copy the files to another folder.\n"
-                           "Files from Folder {1} cannot be opened.") %
-                        basePath.u8string());
+        std::string msg = FS(_F("Do not open Autosave files. They may will be overwritten!\n"
+                                "Copy the files to another folder.\n"
+                                "Files from Folder {1} cannot be opened.") %
+                             basePath.u8string());
         dialogs.showError(msg);
     }
     return !isChild;
 }
 
-void Control::askToOpenFile() {
+void DocumentOpener::askToOpenFile() {
     /**
      * Question: in case the current file has not been saved yet, do we want:
      *      1. First ask to save it, save it or discard it and then show the FileChooserDialog to open a new file
@@ -2065,17 +2085,17 @@ void Control::askToOpenFile() {
      *         save or discard the current file
      * For now, this implements option 1.
      */
-    this->documentCloser->close([ctrl = this](bool closed) {
+    this->closer->close([self = this](bool closed) {
         if (closed) {
-            ctrl->dialogs->chooseFileToOpen(ctrl->aliveFlag.bind([ctrl](fs::path path) {
+            self->dialogs->chooseFileToOpen(self->aliveFlag.bind([self](fs::path path) {
                 g_message("%s", (_F("file: {1}") % path.string()).c_str());
-                ctrl->openFileWithoutSavingTheCurrentDocument(std::move(path), false, -1, [](bool) {});
+                self->openFileWithoutSavingTheCurrentDocument(std::move(path), false, -1, [](bool) {});
             }));
         }
     });
 }
 
-void Control::documentIsReplaced(const Document& next) {
+void GuiLoadBenchmark::documentIsReplaced(const Document& next) {
     if (this->guiLoadBenchmark) {
         // Opening a PDF, a picture or a template creates a new unsaved document, so its
         // document filepath intentionally differs from the source.
@@ -2177,8 +2197,8 @@ static auto keepRecoveryCopy(const fs::path& file) -> std::string {
               StringUtils::markup_escape(std::string(char_cast(copy.u8string()))));
 }
 
-void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<void(bool)> callback,
-                           std::optional<fs::path> restoredDocument) {
+void DocumentOpener::openXoppFile(fs::path filepath, int scrollToPage, std::function<void(bool)> callback,
+                                  std::optional<fs::path> restoredDocument) {
     std::unique_ptr<Document> doc{};
     std::optional<MissingPdfData> missingPdf{};
     int fileVersion{};
@@ -2206,7 +2226,7 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
         return;
     }
 
-    auto afterOpen = [ctrl = this, missingPdf = std::move(missingPdf), errorMessages = std::move(errorMessages),
+    auto afterOpen = [self = this, missingPdf = std::move(missingPdf), errorMessages = std::move(errorMessages),
                       doc = std::move(doc), filepath, scrollToPage, restoredDocument]() mutable {
         if (restoredDocument) {
             doc->setFilepath(*restoredDocument);  // Before the window hears of it: the file is the program's own
@@ -2215,7 +2235,7 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
                 doc->setDiskFingerprint(Util::FileFingerprint::read(*restoredDocument));
             }
         }
-        ctrl->documentReplacer->replaceDocument(std::move(doc), scrollToPage);
+        self->replacer->replaceDocument(std::move(doc), scrollToPage);
 
         if (!errorMessages.empty()) {
             std::string msg =
@@ -2227,17 +2247,17 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
             if (restoredDocument) {
                 msg += "\n\n" + keepRecoveryCopy(filepath);
             }
-            ctrl->dialogs->showMarkup(msg, GTK_MESSAGE_WARNING);
+            self->dialogs->showMarkup(msg, GTK_MESSAGE_WARNING);
         }
 
         if (missingPdf && (missingPdf->wasPdfAttached || !missingPdf->missingFileName.empty())) {
             // give the user a second chance to select a new PDF filepath, or to discard the PDF
-            ctrl->missingPdfQuestion->promptMissingPdf(
+            self->missingPdfQuestion->promptMissingPdf(
                     missingPdf.value(), restoredDocument && !restoredDocument->empty() ? *restoredDocument : filepath);
         }
 
         if (!restoredDocument) {
-            ctrl->workRecovery->offerFor(filepath);
+            self->host.opened(filepath);
         }
     };
 
@@ -2263,25 +2283,25 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
     }
 }
 
-bool Control::openPdfFile(fs::path filepath, bool attachToDocument, int scrollToPage) {
+bool DocumentOpener::openPdfFile(fs::path filepath, bool attachToDocument, int scrollToPage) {
     (void)attachToDocument;
-    this->getCursor()->setCursorBusy(true);
-    auto doc = documentReplacer->createEmptyDocument();
+    host.setBusy(true);
+    auto doc = replacer->createEmptyDocument();
     // Pure-embed policy: PDFs opened into Xournal++ are always embedded in the .xopp container.
     bool success = doc->readPdf(filepath, /*initPages=*/true, true);
     if (success) {
-        this->documentReplacer->replaceDocument(std::move(doc), scrollToPage);
+        this->replacer->replaceDocument(std::move(doc), scrollToPage);
     } else {
         std::string msg =
                 FS(_F("Error reading PDF file \"{1}\"\n{2}") % Util::toDisplayName(filepath) % doc->getLastErrorMsg());
         dialogs->showError(msg);
     }
-    this->getCursor()->setCursorBusy(false);
+    host.setBusy(false);
     return success;
 }
 
-bool Control::openPngFile(fs::path filepath, bool attachToDocument, int scrollToPage) {
-    this->getCursor()->setCursorBusy(true);
+bool DocumentOpener::openPngFile(fs::path filepath, bool attachToDocument, int scrollToPage) {
+    host.setBusy(true);
 
     // Before anything is replaced: the file may be damaged
     BackgroundImage img;
@@ -2291,12 +2311,12 @@ bool Control::openPngFile(fs::path filepath, bool attachToDocument, int scrollTo
         std::string msg = FS(_F("Error reading PNG file \"{1}\"") % Util::toDisplayName(filepath));
         dialogs->showError(msg);
         g_error_free(error);
-        this->getCursor()->setCursorBusy(false);
+        host.setBusy(false);
         return false;
     }
 
     // The picture is the background of a new document. It is only read: the document has no file yet
-    auto newDoc = documentReplacer->createNewDocument({});
+    auto newDoc = replacer->createNewDocument({});
     newDoc->setMadeFrom(std::move(filepath));
     PageRef page = newDoc->getPage(0);
     page->setBackgroundImage(std::move(img));
@@ -2311,12 +2331,12 @@ bool Control::openPngFile(fs::path filepath, bool attachToDocument, int scrollTo
                   "pixbuf");
     }
 
-    this->documentReplacer->replaceDocument(std::move(newDoc), -1);
-    this->getCursor()->setCursorBusy(false);
+    this->replacer->replaceDocument(std::move(newDoc), -1);
+    host.setBusy(false);
     return true;
 }
 
-bool Control::openXoptFile(fs::path filepath) {
+bool DocumentOpener::openXoptFile(fs::path filepath) {
     auto pageTemplate = Util::readString(filepath);
     if (!pageTemplate) {
         // Unable to read the template from the file
@@ -2331,23 +2351,18 @@ bool Control::openXoptFile(fs::path filepath) {
         return false;
     }
 
-    auto newDoc = documentReplacer->createNewDocument(model);
+    auto newDoc = replacer->createNewDocument(model);
     newDoc->setMadeFrom(std::move(filepath));
-    this->documentReplacer->replaceDocument(std::move(newDoc), -1);
+    this->replacer->replaceDocument(std::move(newDoc), -1);
     return true;
 }
 
-void Control::openFileWithoutSavingTheCurrentDocument(fs::path filepath, bool attachToDocument, int scrollToPage,
-                                                      std::function<void(bool)> callback) {
-    if (const char* mode = g_getenv("XOPP_BENCHMARK_GUI_LOAD"); !filepath.empty() && mode != nullptr && *mode != '\0') {
-        this->guiLoadBenchmark =
-                GuiLoadBenchmark{g_get_monotonic_time(), filepath, false, g_strcmp0(mode, "quit") == 0};
-    } else {
-        this->guiLoadBenchmark.reset();
-    }
+void DocumentOpener::openFileWithoutSavingTheCurrentDocument(fs::path filepath, bool attachToDocument, int scrollToPage,
+                                                             std::function<void(bool)> callback) {
+    host.opening(filepath);
 
     if (filepath.empty()) {
-        this->documentReplacer->replaceDocument(documentReplacer->createNewDocument({}), -1);
+        this->replacer->replaceDocument(replacer->createNewDocument({}), -1);
         callback(true);
         return;
     }
@@ -2355,8 +2370,8 @@ void Control::openFileWithoutSavingTheCurrentDocument(fs::path filepath, bool at
     // A file which cannot be opened leaves the open document as it is. Only at the start of the program there is none:
     // an empty one is created then, to avoid ever being in a "no document" state.
     callback = [this, callback = std::move(callback)](bool opened) {
-        if (!opened && !documentReplacer->hasDocument()) {
-            this->documentReplacer->replaceDocument(documentReplacer->createNewDocument({}), -1);
+        if (!opened && !replacer->hasDocument()) {
+            this->replacer->replaceDocument(replacer->createNewDocument({}), -1);
         }
         callback(opened);
     };
@@ -2401,7 +2416,15 @@ void Control::openFileWithoutSavingTheCurrentDocument(fs::path filepath, bool at
     this->openXoppFile(std::move(filepath), scrollToPage, std::move(callback));
 }
 
-void Control::reportFirstPageRendered() {
+void GuiLoadBenchmark::start(const fs::path& filepath) {
+    if (const char* mode = g_getenv("XOPP_BENCHMARK_GUI_LOAD"); !filepath.empty() && mode != nullptr && *mode != '\0') {
+        this->guiLoadBenchmark = Run{g_get_monotonic_time(), filepath, false, g_strcmp0(mode, "quit") == 0};
+    } else {
+        this->guiLoadBenchmark.reset();
+    }
+}
+
+void GuiLoadBenchmark::reportFirstPageRendered() {
     if (!this->guiLoadBenchmark || !this->guiLoadBenchmark->documentInstalled) {
         return;
     }
@@ -2433,16 +2456,16 @@ void Control::reportFirstPageRendered() {
     }
 }
 
-void Control::openFile(fs::path filepath, std::function<void(bool)> callback, int scrollToPage, bool forceOpen) {
+void DocumentOpener::openFile(fs::path filepath, std::function<void(bool)> callback, int scrollToPage, bool forceOpen) {
     if (filepath.empty() || (!forceOpen && !shouldFileOpen(filepath, *dialogs))) {
         callback(false);
         return;
     }
 
-    this->documentCloser->close(
-            [ctrl = this, filepath = std::move(filepath), cb = std::move(callback), scrollToPage](bool closed) mutable {
+    this->closer->close(
+            [self = this, filepath = std::move(filepath), cb = std::move(callback), scrollToPage](bool closed) mutable {
                 if (closed) {
-                    ctrl->openFileWithoutSavingTheCurrentDocument(std::move(filepath), false, scrollToPage,
+                    self->openFileWithoutSavingTheCurrentDocument(std::move(filepath), false, scrollToPage,
                                                                   std::move(cb));
                 } else {
                     cb(false);
@@ -2451,12 +2474,12 @@ void Control::openFile(fs::path filepath, std::function<void(bool)> callback, in
             false, true, forceOpen);
 }
 
-void Control::askToAnnotatePdf() {
-    this->documentCloser->close([ctrl = this](bool closed) {
+void DocumentOpener::askToAnnotatePdf() {
+    this->closer->close([self = this](bool closed) {
         if (closed) {
-            ctrl->dialogs->choosePdf(ctrl->aliveFlag.bind([ctrl](fs::path path, bool attachPdf) {
+            self->dialogs->choosePdf(self->aliveFlag.bind([self](fs::path path, bool attachPdf) {
                 if (!path.empty()) {
-                    ctrl->openPdfFile(std::move(path), attachPdf, -1);
+                    self->openPdfFile(std::move(path), attachPdf, -1);
                 }
             }));
         }

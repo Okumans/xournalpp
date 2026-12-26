@@ -29,6 +29,7 @@
 #include "control/Control.h"
 #include "control/files/Autosave.h"
 #include "control/files/DocumentCloser.h"
+#include "control/files/DocumentOpener.h"
 #include "control/files/DocumentSaver.h"
 #include "control/files/WindowTitle.h"
 #include "control/jobs/AutosaveJob.h"
@@ -106,7 +107,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         window->show(nullptr);
         runMainLoop();
     }
@@ -128,7 +129,8 @@ protected:
 
     void open(const fs::path& file) {
         const auto done = std::make_shared<bool>(false);  // for a late callback
-        control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [done](bool) { *done = true; });
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(file, false, -1,
+                                                                             [done](bool) { *done = true; });
         ASSERT_TRUE(waitFor([done] { return *done; }));
         runMainLoop();  // and what the sidebar and the window do about the new document
     }
@@ -323,7 +325,8 @@ TEST_F(SaveTargetsGtkTest, aFileWhichIsGoneDoesNotReplaceTheOpenDocument) {
     const uint64_t before = control->getDocument()->getContentId();
 
     const auto loaded = std::make_shared<std::optional<bool>>();  // for a late callback
-    control->openFileWithoutSavingTheCurrentDocument(dir / "gone.xopp", false, -1, [loaded](bool ok) { *loaded = ok; });
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(dir / "gone.xopp", false, -1,
+                                                                         [loaded](bool ok) { *loaded = ok; });
     runMainLoop();
     EXPECT_EQ(*loaded, std::optional<bool>(false));
     EXPECT_EQ(control->getDocument()->getContentId(), before);
@@ -338,8 +341,8 @@ TEST_F(SaveTargetsGtkTest, aDamagedPictureDoesNotReplaceTheOpenDocument) {
     std::ofstream(dir / "damaged.png") << "no picture";
 
     const auto loaded = std::make_shared<std::optional<bool>>();  // for a late callback
-    control->openFileWithoutSavingTheCurrentDocument(dir / "damaged.png", false, -1,
-                                                     [loaded](bool ok) { *loaded = ok; });
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(dir / "damaged.png", false, -1,
+                                                                         [loaded](bool ok) { *loaded = ok; });
     runMainLoop();
     EXPECT_EQ(*loaded, std::optional<bool>(false));
     EXPECT_EQ(documentPath(), own);
@@ -354,7 +357,7 @@ TEST_F(SaveTargetsGtkTest, aFileWhichCannotBeOpenedLeavesAnEmptyDocumentIfThereW
         SCOPED_TRACE(name);
         control->getDocumentCloser().close([](bool) {}, true);  // there is nothing to save
         ASSERT_EQ(control->getDocument()->getPageCount(), 0U);
-        control->openFileWithoutSavingTheCurrentDocument(dir / name, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(dir / name, false, -1, [](bool) {});
         runMainLoop();
         EXPECT_EQ(control->getDocument()->getPageCount(), 1U);
         EXPECT_TRUE(documentPath().empty());
@@ -430,7 +433,7 @@ TEST_F(SaveTargetsGtkTest, aPictureOrTemplateIsNeverTheFileOfTheDocument) {
         runMainLoop();
         EXPECT_EQ(bytesOf(source), before);
         EXPECT_EQ(filesInFolder(), files);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     }
 }
 
@@ -446,7 +449,7 @@ TEST_F(SaveTargetsGtkTest, aNotebookMadeFromAPictureOpensWithIt) {
     ASSERT_TRUE(saveTo(std::nullopt)) << "now it has a file of its own";
     EXPECT_EQ(bytesOf(photo), before);
 
-    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     open(notebook);
     Document* doc = control->getDocument();
     doc->lock_shared();

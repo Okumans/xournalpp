@@ -23,6 +23,7 @@
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
 #include "control/files/Autosave.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/SaveJob.h"
 #include "control/jobs/XournalScheduler.h"
@@ -81,7 +82,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         window->show(nullptr);
         control->setShowSidebar(true);
         control->getScheduler()->start();
@@ -105,7 +106,8 @@ protected:
 
     void open(const fs::path& file) {
         const auto done = std::make_shared<bool>(false);  // for a late callback
-        control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [done](bool) { *done = true; });
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(file, false, -1,
+                                                                             [done](bool) { *done = true; });
         ASSERT_TRUE(waitFor([done] { return *done; }));
         runMainLoop();  // and what the sidebar and the window do about the new document
     }

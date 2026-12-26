@@ -20,6 +20,7 @@
 #include <gtk/gtk.h>
 
 #include "control/PageBackgroundChangeController.h"
+#include "control/files/DocumentOpener.h"
 #include "control/pagetype/PageTypeHandler.h"
 #include "model/PageType.h"
 #include "undo/UndoRedoHandler.h"
@@ -62,7 +63,8 @@ protected:
         cairo_surface_destroy(s);
 
         const auto done = std::make_shared<bool>(false);  // for a late callback
-        control->openFileWithoutSavingTheCurrentDocument(pdf, false, -1, [done](bool) { *done = true; });
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(pdf, false, -1,
+                                                                             [done](bool) { *done = true; });
         ASSERT_TRUE(waitFor([done] { return *done; }));
         runMainLoop();  // and what the window does about the new document
         ASSERT_EQ(control->getDocument()->getPdfPageCount(), 2U);

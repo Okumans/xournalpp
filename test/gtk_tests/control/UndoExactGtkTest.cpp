@@ -27,6 +27,7 @@
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
+#include "control/files/DocumentOpener.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
@@ -191,7 +192,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         window->show(nullptr);
         runMainLoop();
         control->getZoomControl()->setZoomFitMode(false);

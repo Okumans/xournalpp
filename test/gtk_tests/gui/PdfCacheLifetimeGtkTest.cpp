@@ -17,6 +17,7 @@
 #include <gtk/gtk.h>
 #include <unistd.h>
 
+#include "control/files/DocumentOpener.h"
 #include "gui/PageView.h"
 #include "gui/XournalView.h"
 
@@ -44,7 +45,7 @@ protected:
         }
         cairo_destroy(cr);
         cairo_surface_destroy(surface);
-        control->openFileWithoutSavingTheCurrentDocument(pdf, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(pdf, false, -1, [](bool) {});
         showTab(PAGES_TAB);
         runMainLoop(500);
     }

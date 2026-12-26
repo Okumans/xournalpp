@@ -19,6 +19,7 @@
 #include "control/RecentManager.h"
 #include "control/ToolHandler.h"
 #include "control/files/Autosave.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/xojfile/LoadHandler.h"
 #include "model/Element.h"
@@ -158,7 +159,7 @@ TEST_F(HeldElementsSaveGtk, anEmergencySaveWhichIsRestoredIsNotARecentDocument) 
     setEmergencyDocument(nullptr);
 
     // The next program starts with an empty document
-    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     const auto loaded = std::make_shared<bool>(false);  // for a late callback
     control->restoreWork({{file}, {}, std::nullopt}, [loaded](RestoredWork* failed) { *loaded = !failed; });
     pump();

@@ -54,6 +54,7 @@ class GeometryToolController;
 class AudioController;
 class FileDialogs;
 class FullscreenHandler;
+class GuiLoadBenchmark;
 class Sidebar;
 class XojPageView;
 class GladeSearchpath;
@@ -69,6 +70,7 @@ class CommandRegistry;
 class PluginController;
 class Document;
 class DocumentCloser;
+class DocumentOpener;
 class DocumentReplacer;
 class DocumentSaver;
 class EditSelection;
@@ -139,33 +141,6 @@ public:
     [[nodiscard]] bool hasActivePrintSession() const;
 
 public:
-    /// Asymchronously closes the current document and replaces it by a new file
-    void newFile();
-
-    /// @brief Shows an open file dialog and opens the selected file after closing the previously opened file
-    void askToOpenFile();
-    /**
-     * @brief Asynchronously opens the provided path, safely closes the current opened document and replaces it with the
-     * newly parsed file. Calls callback afterwards, with boolean parameter true on success. Does nothing to this->doc
-     * in case of failure at any point.
-     */
-    void openFile(
-            fs::path filepath, std::function<void(bool)> callback = [](bool) {}, int scrollToPage = -1,
-            bool forceOpen = false);
-    /// Shows an open file dialog and opens the selected file
-    void askToAnnotatePdf();
-
-    /**
-     * (Potentially asynchronously) Opens the given file without saving any previously opened Document. Calls callback
-     * afterwards, with boolean parameter true if success. If it fails, the open document stays. WARNING: may lead to
-     * data loss if the current Document has not been saved yet.
-     */
-    void openFileWithoutSavingTheCurrentDocument(fs::path filepath, bool attachToDocument, int scrollToPage,
-                                                 std::function<void(bool)> callback);
-
-    /** Report the first fully rendered page for the opt-in GUI load benchmark. */
-    void reportFirstPageRendered();
-
     void print();
     void printSelectedPages();
     /// The print dialog, as last used or with some of the pages selected
@@ -460,6 +435,8 @@ public:
     Autosave& getAutosave() const { return *autosave; }
     DocumentSaver& getDocumentSaver() const { return *documentSaver; }
     DocumentCloser& getDocumentCloser() const { return *documentCloser; }
+    DocumentOpener& getDocumentOpener() const { return *documentOpener; }
+    GuiLoadBenchmark& getGuiLoadBenchmark() const { return *guiLoadBenchmark; }
     WindowTitle& getWindowTitle() const { return *windowTitle; }
     /// The commands which are added while the program runs, for example by plugins
     CommandRegistry& getCommands() const { return *commands; }
@@ -498,13 +475,6 @@ private:
 
     void editLinkOfWords(const TextEditor& editor);
 
-    struct GuiLoadBenchmark {
-        gint64 startedUs;
-        fs::path filepath;
-        bool documentInstalled = false;
-        bool quitAfterReport = false;
-    };
-
     /**
      * @brief Creates the specified geometric tool if it's not on the current page yet. Deletes it if it already exists.
      * @return true if a geometric tool was created
@@ -529,46 +499,7 @@ private:
     void leaveDocument();
     void beforeDocumentClear();
     void afterDocumentClear();
-    void documentIsReplaced(const Document& next);
     void documentShown();
-
-    /**
-     * Asynchronously opens the provided path and parse it as a .xopp or .xoj file. Then forcibly replaces the currently
-     * opened document with the new one. Asks the user in case of doubts (e.g. wrong file version) and aborts if the
-     * document was not correctly and entirely parsed. Calls callback afterwards, with boolean parameter true on
-     * success. WARNING: Be sure the active document has been saved (or discarded) before calling openXoppFile()
-     *
-     * @param restoredDocument If the file is an emergency save or an autosave: the path of the document it was made of
-     */
-    void openXoppFile(fs::path filepath, int scrollToPage, std::function<void(bool)> callback,
-                      std::optional<fs::path> restoredDocument = std::nullopt);
-
-    /**
-     * Opens the provided path and parse it as a PDF file. Then forcibly replaces the currently opened document with a
-     * new one based on the PDF. WARNING: Be sure the active document has been saved (or discarded) before calling
-     * openPdfFile()
-     *
-     * @return true on success
-     */
-    bool openPdfFile(fs::path filepath, bool attachToDocument, int scrollToPage);
-
-    /**
-     * Opens the provided path and parse it as a PNG file. Then forcibly replaces the currently opened document with a
-     * new one based on the PNG. WARNING: Be sure the active document has been saved (or discarded) before calling
-     * openPngFile()
-     *
-     * @return true on success
-     */
-    bool openPngFile(fs::path filepath, bool attachToDocument, int scrollToPage);
-
-    /**
-     * Opens the provided path and parse it as a .xopt template  file. Then forcibly replaces the currently opened
-     * document with a new one based on the template. WARNING: Be sure the active document has been saved (or discarded)
-     * before calling openXoptFile()
-     *
-     * @return true on success
-     */
-    bool openXoptFile(fs::path filepath);
 
     /**
      * @brief Get the pen line style to select in the toolbar
@@ -670,12 +601,14 @@ private:
     /// Makes the classes for the document's file and connects them. Each uses only those above it.
     void createFileClasses();
     std::unique_ptr<FileDialogs> dialogs;
+    std::unique_ptr<GuiLoadBenchmark> guiLoadBenchmark;
     std::unique_ptr<WindowTitle> windowTitle;
     std::unique_ptr<Autosave> autosave;
     std::unique_ptr<DocumentSaver> documentSaver;
     std::unique_ptr<DocumentCloser> documentCloser;
     std::unique_ptr<DocumentReplacer> documentReplacer;
     std::unique_ptr<MissingPdfQuestion> missingPdfQuestion;
+    std::unique_ptr<DocumentOpener> documentOpener;
 
     std::unique_ptr<CommandRegistry> commands;
     std::unique_ptr<PlaceholderRegistry> placeholders;
@@ -686,7 +619,6 @@ private:
     PluginController* pluginController;
 
     std::unique_ptr<ActionDatabase> actionDB;
-    std::optional<GuiLoadBenchmark> guiLoadBenchmark;
     template <Action a>
     friend struct ActionProperties;
 

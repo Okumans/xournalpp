@@ -26,6 +26,7 @@
 #include "control/WorkRecovery.h"
 #include "control/files/Autosave.h"
 #include "control/files/DocumentCloser.h"
+#include "control/files/DocumentOpener.h"
 #include "control/files/DocumentSaver.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/xojfile/SaveHandler.h"
@@ -203,10 +204,10 @@ TEST_F(FileQuestionsGtk, openingAgainWhileTheSaveQuestionIsOpenAsksForEach) {
     draw();
     const auto first = makeResult();
     const auto second = makeResult();
-    control->openFile(dir / "two.xopp", into(first));
+    control->getDocumentOpener().openFile(dir / "two.xopp", into(first));
     ASSERT_TRUE(waitFor([] { return questions().size() == 1; }));
     GtkWindow* firstQuestion = questions().front();
-    control->openFile(dir / "three.xopp", into(second));
+    control->getDocumentOpener().openFile(dir / "three.xopp", into(second));
     ASSERT_TRUE(waitFor([] { return questions().size() == 2; }));
     GtkWindow* secondQuestion = questions().front() == firstQuestion ? questions().back() : questions().front();
 
@@ -229,7 +230,7 @@ TEST_F(FileQuestionsGtk, openingDuringASaveWaitsForIt) {
     const auto saved = makeResult();
     const auto opened = makeResult();
     control->getDocumentSaver().save(into(saved));
-    control->openFile(dir / "two.xopp", into(opened));
+    control->getDocumentOpener().openFile(dir / "two.xopp", into(opened));
     runMainLoop();
     EXPECT_FALSE(saved->has_value());
     EXPECT_FALSE(opened->has_value());
@@ -343,20 +344,20 @@ const Question QUESTIONS[] = {
          [](Control& c, const fs::path& dir, const Result&) {
              writeText(dir / "pdf.xoj",
                        notebook("4", "type=\"pdf\" domain=\"absolute\" filename=\"/nowhere/gone.pdf\" pageno=\"1\""));
-             c.openFileWithoutSavingTheCurrentDocument(dir / "pdf.xoj", false, -1, [](bool) {});
+             c.getDocumentOpener().openFileWithoutSavingTheCurrentDocument(dir / "pdf.xoj", false, -1, [](bool) {});
          },
          "Missing PDF background file"},
         {"newerVersion",
          [](Control& c, const fs::path& dir, const Result& r) {
              writeText(dir / "new.xoj", notebook("999", PLAIN));
-             c.openFileWithoutSavingTheCurrentDocument(dir / "new.xoj", false, -1, into(r));
+             c.getDocumentOpener().openFileWithoutSavingTheCurrentDocument(dir / "new.xoj", false, -1, into(r));
          },
          "File version mismatch"},
         {"externalChange",
          [](Control& c, const fs::path& dir, const Result& r) {
              const fs::path file = dir / "own.xopp";
              writeNotebook(file, 1);
-             c.openFileWithoutSavingTheCurrentDocument(file, false, -1, [](bool) {});
+             c.getDocumentOpener().openFileWithoutSavingTheCurrentDocument(file, false, -1, [](bool) {});
              writeNotebook(file, 3);
              fs::last_write_time(file, fs::last_write_time(file) + std::chrono::seconds(10));
              c.getDocumentSaver().save(into(r));
@@ -382,13 +383,13 @@ const Question QUESTIONS[] = {
         {"whatToOpen",
          [](Control& c, const fs::path&, const Result&) {
              c.getUndoRedoHandler()->clearContents();
-             c.askToOpenFile();
+             c.getDocumentOpener().askToOpenFile();
          },
          ""},
         {"whichPdf",
          [](Control& c, const fs::path&, const Result&) {
              c.getUndoRedoHandler()->clearContents();
-             c.askToAnnotatePdf();
+             c.getDocumentOpener().askToAnnotatePdf();
          },
          ""},
 };

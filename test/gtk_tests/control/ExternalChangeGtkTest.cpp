@@ -30,6 +30,7 @@
 #include "control/Control.h"
 #include "control/files/Autosave.h"
 #include "control/files/DocumentCloser.h"
+#include "control/files/DocumentOpener.h"
 #include "control/files/DocumentSaver.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/SaveJob.h"
@@ -199,7 +200,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         window->show(nullptr);
         control->getScheduler()->start();
         runMainLoop(80);
@@ -223,7 +224,8 @@ protected:
 
     void open(const fs::path& file) {
         const auto done = std::make_shared<bool>(false);
-        control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [done](bool) { *done = true; });
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(file, false, -1,
+                                                                             [done](bool) { *done = true; });
         ASSERT_TRUE(waitFor([&] { return *done; }));
     }
 
@@ -566,7 +568,8 @@ TEST_F(ExternalChangeGtkTest, twoWindowsWithSameFileSecondAsks) {
     control2->getScheduler()->start();
 
     const auto loaded2 = std::make_shared<bool>(false);
-    control2->openFileWithoutSavingTheCurrentDocument(file, false, -1, [loaded2](bool) { *loaded2 = true; });
+    control2->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(file, false, -1,
+                                                                          [loaded2](bool) { *loaded2 = true; });
     ASSERT_TRUE(waitFor([&] { return *loaded2; }));
 
     // Window 1 edits and saves first

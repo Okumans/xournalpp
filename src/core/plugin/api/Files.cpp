@@ -21,6 +21,7 @@
 
 #include "control/Control.h"
 #include "control/ExportHelper.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/ExportParameters.h"
 #include "plugin/Plugin.h"
 #include "util/PathUtil.h"  // for clea...
@@ -210,7 +211,8 @@ static int applib_openFile(lua_State* L) {
     }
 
     auto outcome = std::make_shared<std::optional<bool>>();
-    control->openFile(fs::path(filename), [outcome](bool success) { *outcome = success; }, scrollToPage - 1, forceOpen);
+    control->getDocumentOpener().openFile(
+            fs::path(filename), [outcome](bool success) { *outcome = success; }, scrollToPage - 1, forceOpen);
     lua_pushboolean(L, outcome->value_or(true));  // Todo replace with callback
     return 1;
 }

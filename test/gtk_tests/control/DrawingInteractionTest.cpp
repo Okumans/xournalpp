@@ -19,6 +19,7 @@
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
 #include "control/actions/ActionDatabase.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/Settings.h"
@@ -93,7 +94,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         page = control->getCurrentPage();
         ASSERT_TRUE(page);
         control->selectTool(TOOL_PEN);
@@ -1049,7 +1050,8 @@ TEST_F(DrawingInteractionTest, pdfScrollZoomAndInkStress) {
     cairo_destroy(cr);
     cairo_surface_destroy(surface);
     const auto loaded = std::make_shared<bool>(false);  // for a late callback
-    control->openFileWithoutSavingTheCurrentDocument(fs::path(filename), false, 0, [loaded](bool ok) { *loaded = ok; });
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(fs::path(filename), false, 0,
+                                                                         [loaded](bool ok) { *loaded = ok; });
     ASSERT_TRUE(*loaded);
     auto* view = window->getXournal();
     std::vector<double> pageReadyMs;
@@ -1101,7 +1103,7 @@ TEST_F(DrawingInteractionTest, pdfScrollZoomAndInkStress) {
 
 TEST_F(DrawingInteractionTest, pdfTextCanBeHighlightedInAChosenColorWithoutLeavingSmartSelect) {
     const auto loaded = std::make_shared<bool>(false);  // for a late callback
-    control->openFileWithoutSavingTheCurrentDocument(
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(
             fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp.bg.pdf")), false, 0,
             [loaded](bool ok) { *loaded = ok; });
     ASSERT_TRUE(*loaded);
@@ -1127,7 +1129,7 @@ TEST_F(DrawingInteractionTest, pdfTextCanBeHighlightedInAChosenColorWithoutLeavi
 
 TEST_F(DrawingInteractionTest, presetColorHighlightsPdfTextInOneClickAndSupportsUndo) {
     const auto loaded = std::make_shared<bool>(false);  // for a late callback
-    control->openFileWithoutSavingTheCurrentDocument(
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(
             fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp.bg.pdf")), false, 0,
             [loaded](bool ok) { *loaded = ok; });
     ASSERT_TRUE(*loaded);

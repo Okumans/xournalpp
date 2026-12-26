@@ -22,6 +22,7 @@
 #include "control/Control.h"
 #include "control/files/Autosave.h"
 #include "control/files/DocumentCloser.h"
+#include "control/files/DocumentOpener.h"
 #include "control/files/DocumentSaver.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/XournalScheduler.h"
@@ -133,7 +134,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         window->show(nullptr);
         runMainLoop();
         target = dir / "note.xopp";
@@ -362,7 +363,7 @@ TEST_F(RestoredEmergencySaveGtkTest, discardingBeforeAnotherDocumentIsOpenedDisc
     // As "Open" does: the document is replaced only after the question
     control->getDocumentCloser().close([this](bool closed) {
         if (closed) {
-            control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+            control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         }
     });
     answer(DISCARD);
@@ -372,7 +373,7 @@ TEST_F(RestoredEmergencySaveGtkTest, discardingBeforeAnotherDocumentIsOpenedDisc
 TEST_F(RestoredEmergencySaveGtkTest, anotherDocumentLeavesTheFileAlone) {
     restore();
     // Nothing was asked, so nothing was discarded
-    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     draw();
     saveAndMeanwhile([] {});
     EXPECT_TRUE(fs::exists(emergency));

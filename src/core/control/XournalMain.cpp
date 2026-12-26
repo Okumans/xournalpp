@@ -22,6 +22,7 @@
 #include <libintl.h>      // for bindtextdomain, textdomain
 
 #include "control/RecentManager.h"           // for RecentManager
+#include "control/files/DocumentOpener.h"    // for DocumentOpener
 #include "control/jobs/ExportParameters.h"   // for ExportBackgroundType
 #include "control/jobs/XournalScheduler.h"   // for XournalScheduler
 #include "control/settings/LatexSettings.h"  // for LatexSettings
@@ -394,7 +395,7 @@ void on_open_files(GApplication* application, gpointer f, gint numFiles, gchar* 
 
     try {
         if (fs::exists(p)) {
-            app_data->control->openFile(fs::absolute(p));
+            app_data->control->getDocumentOpener().openFile(fs::absolute(p));
         } else {
             const std::string msg = FS(_F("File {1} does not exist.") % Util::toDisplayName(p));
             XojMsgBox::showErrorToUser(GTK_WINDOW(app_data->win->getWindow()), msg);
@@ -497,7 +498,7 @@ void on_startup(GApplication* application, XMPtr app_data) {
         }
     }
 
-    app_data->control->openFileWithoutSavingTheCurrentDocument(
+    app_data->control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(
             std::move(p), app_data->attachMode, app_data->openAtPageNumber - 1,
             [ctrl = app_data->control.get(), alive = app_data->control->getAliveToken(),
              app = GTK_APPLICATION(application)](bool) {

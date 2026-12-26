@@ -30,6 +30,7 @@
 #include "control/PrintPages.h"
 #include "control/ScrollHandler.h"
 #include "control/files/DocumentCloser.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
 #include "gui/GladeSearchpath.h"
@@ -360,7 +361,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument(pdf.path, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(pdf.path, false, -1, [](bool) {});
         window->show(nullptr);
         drainMainContext();
         ASSERT_EQ(control->getDocument()->getPageCount(), 40U);

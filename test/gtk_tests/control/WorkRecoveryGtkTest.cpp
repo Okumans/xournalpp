@@ -25,6 +25,7 @@
 #include "control/WorkRecovery.h"
 #include "control/files/Autosave.h"
 #include "control/files/DocumentCloser.h"
+#include "control/files/DocumentOpener.h"
 #include "control/files/DocumentSaver.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/XournalScheduler.h"
@@ -149,7 +150,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         window->show(nullptr);
         control->getScheduler()->start();
         runMainLoop();
@@ -240,7 +241,7 @@ protected:
     }
 
     void open(const fs::path& file) {
-        control->openFile(file);
+        control->getDocumentOpener().openFile(file);
         runMainLoop(300);
     }
 
@@ -529,7 +530,7 @@ TEST_F(WorkRecoveryGtk, theOwnAutosaveGoesWithSavingUndoingAndClosing) {
     draw();
     autosave();
     EXPECT_TRUE(hasAutosave());
-    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     EXPECT_FALSE(hasAutosave()) << "replaced";
 
     open(work.document);
@@ -561,7 +562,7 @@ TEST_F(WorkRecoveryGtk, anAutosaveOfAReplacedDocumentIsNotKept) {
     open(work.document);
     draw();
     auto* job = new AutosaveJob(control->getAutosave());
-    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
     job->unref();
     runMainLoop(500);
