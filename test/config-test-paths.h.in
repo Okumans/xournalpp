@@ -1,0 +1,12 @@
+/*
+ * Xournal++
+ *
+ * Test module paths, included by test_paths.cpp only
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#pragma once
+
+#define TEST_PROJECT_SOURCE_DIR u8"@PROJECT_SOURCE_DIR@"
+#define TEST_PROJECT_BINARY_DIR u8"@PROJECT_BINARY_DIR@"

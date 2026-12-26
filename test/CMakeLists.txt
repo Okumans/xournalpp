@@ -45,6 +45,13 @@ configure_file (
     config-test.h
     ESCAPE_QUOTES @ONLY
 )
+# The paths of this tree, which only test_paths.cpp includes
+configure_file (
+    config-test-paths.h.in
+    config-test-paths.h
+    ESCAPE_QUOTES @ONLY
+)
+set(test-paths-source "${CMAKE_CURRENT_SOURCE_DIR}/test_paths.cpp")
 
 ###############################################################################
 # Define test-units
@@ -57,7 +64,7 @@ file (GLOB_RECURSE test-units-sources CONFIGURE_DEPENDS
 )
 # Redirects XDG_*_HOME to a temporary directory so that running the binary directly never touches the real user config
 set(test-xdg-isolation-source "${CMAKE_CURRENT_SOURCE_DIR}/xdg_isolation.cpp")
-list(APPEND test-units-sources "${test-xdg-isolation-source}")
+list(APPEND test-units-sources "${test-xdg-isolation-source}" "${test-paths-source}")
 
 # Define test-units target
 add_executable (test-units EXCLUDE_FROM_ALL ${test-units-sources})
@@ -74,7 +81,7 @@ target_include_directories(test-units PRIVATE "${PROJECT_BINARY_DIR}/test" "${PR
 file (GLOB_RECURSE test-gtk-sources CONFIGURE_DEPENDS
         gtk_tests/*.cpp
         )
-list(APPEND test-gtk-sources "${test-xdg-isolation-source}")
+list(APPEND test-gtk-sources "${test-xdg-isolation-source}" "${test-paths-source}")
 
 # Define test-gtk-integration target
 add_executable (test-gtk-integration EXCLUDE_FROM_ALL ${test-gtk-sources})
@@ -125,7 +132,7 @@ gtest_discover_tests(test-gtk-integration
 ###############################################################################
 
 file (GLOB_RECURSE benchmarks-sources CONFIGURE_DEPENDS benchmarks/*.cpp)
-add_executable (benchmarks EXCLUDE_FROM_ALL ${benchmarks-sources})
+add_executable (benchmarks EXCLUDE_FROM_ALL ${benchmarks-sources} "${test-paths-source}")
 target_link_libraries (benchmarks xoj::core xoj::util gtest_main gtest)
 target_include_directories(benchmarks PRIVATE "${PROJECT_BINARY_DIR}/test")
 target_compile_options(benchmarks PRIVATE "-O2") # Always optimize for benchmarks
