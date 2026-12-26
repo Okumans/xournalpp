@@ -32,6 +32,8 @@ public:
                 startJob;
         /// For those who want to know of every save
         std::function<void()> noteSaved;
+        /// For the list of the recent files
+        std::function<void(const fs::path& file)> addRecentFile;
         std::function<void()> updateTitle;
     };
 

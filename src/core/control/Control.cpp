@@ -291,6 +291,7 @@ void Control::createFileClasses() {
                         job->unref();
                     },
                     [this] { this->events->note(xoj::events::Event::SAVED); },
+                    [](const fs::path& file) { RecentManager::addRecentFileFilename(file); },
                     [this] { this->windowTitle->update(); }});
 
     this->documentCloser = std::make_unique<DocumentCloser>(

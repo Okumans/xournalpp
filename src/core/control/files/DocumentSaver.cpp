@@ -2,7 +2,6 @@
 
 #include <utility>  // for move
 
-#include "control/RecentManager.h"      // for RecentManager
 #include "control/settings/Settings.h"  // for Settings
 #include "model/Document.h"             // for Document
 
@@ -67,6 +66,6 @@ void DocumentSaver::resetSavedStatus(UndoRedoHandler::StateId savedState) {
     this->undoRedo->documentSaved(savedState);
     this->host.noteSaved();
     this->autosave->documentSaved(filepath, savedState);
-    RecentManager::addRecentFileFilename(filepath);
+    this->host.addRecentFile(filepath);
     this->host.updateTitle();
 }
