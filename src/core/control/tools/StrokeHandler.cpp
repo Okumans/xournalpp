@@ -27,13 +27,14 @@
 #include "model/Shape.h"                                    // for Shape
 #include "model/Stroke.h"                                   // for Stroke, STROKE_...
 #include "model/XojPage.h"                                  // for XojPage
+#include "undo/EditRecorder.h"                              // for EditRecorder
 #include "undo/InsertUndoAction.h"                          // for InsertUndoAction
-#include "undo/RecognizerUndoAction.h"                      // for RecognizerUndoA...
 #include "undo/UndoRedoHandler.h"                           // for UndoRedoHandler
 #include "util/Assert.h"                                    // for xoj_assert
 #include "util/DispatchPool.h"                              // for DispatchPool
 #include "util/Range.h"                                     // for Range
 #include "util/Rectangle.h"                                 // for Rectangle, util
+#include "util/i18n.h"                                      // for _
 #include "view/overlays/StrokeToolFilledHighlighterView.h"  // for StrokeToolFilledHighlighterView
 #include "view/overlays/StrokeToolFilledView.h"             // for StrokeToolFilledView
 #include "view/overlays/StrokeToolView.h"                   // for StrokeToolView
@@ -342,13 +343,9 @@ void StrokeHandler::strokeRecognizerDetected(std::unique_ptr<Stroke> recognized,
     Range range = Range(recognizedPtr->getBoundingBox()).unite(Range(stroke->getBoundingBox()));
     this->stroke.reset();
 
-    Document* doc = control->getDocument();
-    doc->lock();
-    layer->addElement(std::move(recognized));
-    doc->unlock();
-
-    UndoRedoHandler* undo = control->getUndoRedoHandler();
-    undo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, recognizedPtr));
+    EditRecorder edit(*control->getDocument());
+    edit.insert(page, *layer, std::move(recognized));
+    control->getUndoRedoHandler()->addUndoAction(edit.finish(_("Draw stroke")));
 
     this->viewPool->dispatch(xoj::view::StrokeToolView::STROKE_REPLACEMENT_REQUEST, *recognizedPtr);
 
@@ -367,12 +364,9 @@ void StrokeHandler::insertRecognizedShape(std::unique_ptr<Shape> shape, Layer* l
     const Range range = Range(shapePtr->getBoundingBox()).unite(Range(stroke->getBoundingBox()));
     this->stroke.reset();
 
-    Document* doc = control->getDocument();
-    doc->lock();
-    layer->addElement(std::move(shape));
-    doc->unlock();
-
-    control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, shapePtr));
+    EditRecorder edit(*control->getDocument());
+    edit.insert(page, *layer, std::move(shape));
+    control->getUndoRedoHandler()->addUndoAction(edit.finish(_("Draw shape")));
 
     // Drop the hand-drawn stroke from the overlay without blitting it; the shape is rendered with the page
     this->viewPool->dispatchAndClear(xoj::view::StrokeToolView::CANCELLATION_REQUEST, range);

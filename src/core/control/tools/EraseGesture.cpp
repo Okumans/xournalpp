@@ -1,14 +1,12 @@
 #include "EraseGesture.h"
 
 #include <memory>   // for unique_ptr
-#include <mutex>    // for unique_lock
 #include <utility>  // for move
 
 #include "control/Control.h"                // for Control
 #include "control/ToolHandler.h"            // for ToolHandler
 #include "control/canvastool/CanvasTool.h"  // for CanvasTool
 #include "gui/inputdevices/PositionInputData.h"
-#include "model/Document.h"        // for Document
 #include "undo/UndoAction.h"       // for UndoAction
 #include "undo/UndoRedoHandler.h"  // for UndoRedoHandler
 
@@ -33,18 +31,12 @@ bool EraseGesture::onMotionNotifyEvent(const PositionInputData& pos, double zoom
 }
 
 bool EraseGesture::abandon() {
-    eraser.revert(control);
+    eraser.revert();
     return true;
 }
 
 void EraseGesture::finish() {
-    Document* doc = control->getDocument();
-    std::unique_ptr<UndoAction> undoAction;
-    {
-        std::unique_lock<Document> lock(*doc);
-        undoAction = eraser.finalize();
-    }
-    if (undoAction) {
+    if (auto undoAction = eraser.finalize()) {
         control->getUndoRedoHandler()->addUndoAction(std::move(undoAction));
     }
 }
