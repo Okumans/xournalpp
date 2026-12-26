@@ -116,7 +116,7 @@ void LinkHandler::startEditing(const PageRef& page, const int x, const int y) {
                         // The new link takes the depth of the old one
                         Layer& layer = *page->getSelectedLayer();
                         if (layer.indexOf(linkElement) != Element::InvalidIndex) [[likely]] {
-                            edit.replace(page, layer, linkElement, std::move(linkOwn));
+                            edit.replace(page, layer, linkElement, std::move(linkOwn), EditRecorder::Identity::SAME);
                         } else {
                             edit.insert(page, layer, std::move(linkOwn));
                         }

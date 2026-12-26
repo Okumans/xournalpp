@@ -287,11 +287,11 @@ void XojPageView::startText(double x, double y) {
     this->xournal->getCursor()->setSmartSelectText(true);
 }
 
-bool XojPageView::startShapeLabel(const Element* shape, ShapeId id, double x, double y) {
+bool XojPageView::startShapeLabel(ElementId shape, double x, double y) {
     Shape* target = nullptr;
     {
         std::shared_lock lock(*this->xournal->getControl()->getDocument());
-        target = this->page->findShape(shape, id).shape;  // `shape` may be dangling
+        target = dynamic_cast<Shape*>(this->page->findElement(shape).element);
     }
     if (!target) {
         return false;

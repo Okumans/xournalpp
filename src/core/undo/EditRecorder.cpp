@@ -357,6 +357,10 @@ void EditRecorder::replace(const PageRef& page, Layer& layer, std::vector<Replac
         }
         removed.slots.push_back({elements[i].get(), static_cast<Element::Index>(i), nullptr});
         std::ptrdiff_t pos = static_cast<std::ptrdiff_t>(i) + shift;
+        if (replacements[it->second].identity == Identity::SAME) {
+            xoj_assert(replacements[it->second].by.size() == 1);
+            replacements[it->second].by.front()->takeIdOf(*elements[i]);
+        }
         for (ElementPtr& e: replacements[it->second].by) {
             Element* raw = e.get();
             added.slots.push_back({raw, static_cast<Element::Index>(pos++), std::move(e)});
@@ -370,10 +374,11 @@ void EditRecorder::replace(const PageRef& page, Layer& layer, std::vector<Replac
     apply(std::make_unique<ElementsOperation>(std::move(removed), std::move(added), false));
 }
 
-void EditRecorder::replace(const PageRef& page, Layer& layer, const Element* old, ElementPtr by) {
+void EditRecorder::replace(const PageRef& page, Layer& layer, const Element* old, ElementPtr by, Identity identity) {
     std::vector<Replacement> one(1);
     one.front().old = old;
     one.front().by.push_back(std::move(by));
+    one.front().identity = identity;
     replace(page, layer, std::move(one));
 }
 

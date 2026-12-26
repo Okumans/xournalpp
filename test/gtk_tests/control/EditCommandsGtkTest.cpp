@@ -14,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <shared_mutex>
 #include <string>
 #include <vector>
@@ -32,9 +33,11 @@
 #include "control/tools/EditSelection.h"
 #include "control/tools/LinkHandler.h"
 #include "control/tools/PdfElemSelection.h"
+#include "control/xojfile/LoadHandler.h"
 #include "control/xojfile/SaveHandler.h"
 #include "gui/PdfFloatingToolbox.h"
 #include "model/Compass.h"
+#include "model/Ids.h"
 #include "model/Link.h"
 #include "model/LinkTarget.h"
 #include "model/Shape.h"
@@ -442,8 +445,7 @@ auto EditCommandsGtk::commands() -> std::vector<Command> {
             {"change a link", [this] { editLink(85, 310); }, "Undo: Edit link | - - - | 2 2 2 | ab, cdTRWnFe, gh | "},
             {"new formula", [this] { LatexControllerTestPeer::insert(control.get(), page, 300, 640); },
              "Undo: Insert latex | n - - | 2 2 2 | ab, cdTRWLFen, gh | "},
-            {"change a formula",
-             [this] { LatexControllerTestPeer::replace(control.get(), page, static_cast<const TexImage*>(find('F'))); },
+            {"change a formula", [this] { LatexControllerTestPeer::replace(control.get(), page, find('F')); },
              "Undo: Edit LaTeX | n - - | 2 2 2 | ab, cdTRWLne, gh | "},
             {"mark a line of the PDF", [this] { markPdfText(Color(255, 0, 255)); },
              "Undo: Draw stroke | - - - | 2 2 2 | ab, cdTRWLFen, gh | "},
@@ -639,13 +641,11 @@ TEST_F(EditCommandsGtk, reselectionAfterUndoAndRedo) {
             {"change a text", [&] { type("x"); }, "n > -, T > -"},
             {"change a text, with others selected", [&] { type("x"); }, "dne > de, dTe > de"},
             {"change a link", [&] { editLink(85, 310); }, "n > -, L > -"},
-            {"change a formula",
-             [&] { LatexControllerTestPeer::replace(control.get(), page, static_cast<const TexImage*>(find('F'))); },
+            {"change a formula", [&] { LatexControllerTestPeer::replace(control.get(), page, find('F')); },
              "n > -, F > -"},
             {"change a label in place",
              [&] {
-                 const auto* box = static_cast<const Shape*>(find('R'));
-                 ASSERT_TRUE(view->startShapeLabel(box, box->getId(), 360, 240));
+                 ASSERT_TRUE(view->startShapeLabel(find('R')->getElementId(), 360, 240));
                  TextEditorTestPeer::commitString(view->getTextEditor(), "label");
                  view->endText();
              },
@@ -687,6 +687,168 @@ TEST_F(EditCommandsGtk, reselectionAfterUndoAndRedo) {
         const std::string redone = play(wantedBefore(said.find(", ") + 2), UndoRedoController::redo);
         EXPECT_EQ(undone + ", " + redone, said);
     }
+}
+
+// See Ids.h. What a script holds is found again exactly where this says
+TEST_F(EditCommandsGtk, whichIdStays) {
+    std::map<PageId, char> pages;
+    std::map<LayerId, char> layerNames;
+    std::map<ElementId, char> elements;
+    // Pages P and Q, layers A to D, elements as in prepare(). + is what was not there before
+    const auto nameOfId = [](const auto& known, auto id) {
+        const auto it = known.find(id);
+        return it == known.end() ? '+' : it->second;
+    };
+    std::vector<uint64_t> raw;  // those of the new ones too
+    const auto describe = [&](const Document& doc) {
+        std::string out;
+        raw.clear();
+        std::set<uint64_t> seenPages, seenLayers, seenElements;
+        const auto note = [&](std::set<uint64_t>& seen, auto id) {
+            EXPECT_NE(static_cast<uint64_t>(id), 0U);
+            EXPECT_TRUE(seen.insert(static_cast<uint64_t>(id)).second) << "twice in the document";
+            raw.push_back(static_cast<uint64_t>(id));
+        };
+        for (size_t i = 0; i < doc.getPageCount(); ++i) {
+            const auto p = doc.getPage(i);
+            note(seenPages, p->getId());
+            out += (i ? " " : "") + std::string(1, nameOfId(pages, p->getId())) + "(";
+            const char* gap = "";
+            for (const Layer* l: p->getLayersView()) {
+                note(seenLayers, l->getId());
+                out += gap + std::string(1, nameOfId(layerNames, l->getId())) + ":";
+                gap = " ";
+                for (const Element* e: l->getElementsView()) {
+                    note(seenElements, e->getElementId());
+                    out += nameOfId(elements, e->getElementId());
+                }
+            }
+            out += ")";
+        }
+        return out;
+    };
+    const auto now = [&] { return describe(*control->getDocument()); };
+
+    struct Row {
+        const char* name;
+        std::function<void()> run;
+        const char* outcome;
+    };
+    constexpr const char* SAME = "P(A:ab B:cdTRWLFe C:gh) Q(D:)";
+    const auto erase = [this](EraserType eraser) {
+        choose(TOOL_ERASER);
+        control->getToolHandler()->setEraserType(eraser);
+        gesture({{130, 140}, {130, 150}, {130, 160}});
+    };
+    const std::vector<Row> rows = {
+            {"copy", [&] { select("dR"), copyToString(); }, SAME},
+            {"paste", [&] { copyAndPaste("dR"); }, "P(A:ab B:cdTRWLFe++ C:gh) Q(D:)"},
+            {"duplicate", [&] { select("dR")->copySelection(); }, "P(A:ab B:c+d+TRWLFe C:gh) Q(D:)"},
+            {"delete", [&] { select("dR"), control->deleteSelection(); }, "P(A:ab B:cTWLFe C:gh) Q(D:)"},
+            {"move", [&] { select("dR")->moveSelection(10, 20, true); }, SAME},
+            {"colour", [&] { select("dR"), control->getToolHandler()->setColor(Color(0xffff0000U), true); }, SAME},
+            {"arrange", [&] { select("dR"), control->reorderSelection(EditSelection::OrderChange::SendToBack); },
+             "P(A:ab B:dRcTWLFe C:gh) Q(D:)"},
+            {"vertical space", [&] { choose(TOOL_VERTICAL_SPACE), gesture({{50, 140}, {50, 190}}); }, SAME},
+            {"erase whole", [&] { erase(ERASER_TYPE_DELETE_STROKE); }, "P(A:ab B:cTRWLFe C:gh) Q(D:)"},
+            {"cut with the eraser", [&] { erase(ERASER_TYPE_DEFAULT); }, "P(A:ab B:c++TRWLFe C:gh) Q(D:)"},
+            {"to another layer", [&] { select("dR"), control->moveSelectionToLayer(2); },
+             "P(A:ab B:cTWLFe C:gdhR) Q(D:)"},
+            {"to another page", [&] { select("dT"), dragToOtherPage(); }, "P(A:ab B:cRWLFe C:gh) Q(D:dT)"},
+            {"change a text", [&] { write(310, 110, [](auto* e) { TextEditorTestPeer::commitString(e, "x"); }); },
+             SAME},
+            {"change a text, written back in between",
+             [&] {
+                 write(310, 110, [](auto* e) {
+                     TextEditorTestPeer::commitString(e, "x");
+                     e->commit();
+                     TextEditorTestPeer::commitString(e, "y");
+                 });
+             },
+             SAME},
+            {"empty a text",
+             [&] { write(310, 110, [](auto* e) { gtk_text_buffer_set_text(TextEditorTestPeer::buffer(e), "", -1); }); },
+             "P(A:ab B:cdRWLFe C:gh) Q(D:)"},
+            {"change a label",
+             [&] {
+                 ASSERT_TRUE(view->startShapeLabel(find('R')->getElementId(), 360, 240));
+                 TextEditorTestPeer::commitString(view->getTextEditor(), "label");
+                 view->endText();
+             },
+             SAME},
+            {"change a link", [&] { editLink(85, 310); }, SAME},
+            {"change a formula", [&] { LatexControllerTestPeer::replace(control.get(), page, find('F')); }, SAME},
+            {"a text becomes a formula", [&] { LatexControllerTestPeer::replace(control.get(), page, find('T')); },
+             SAME},
+            {"new layer", [&] { layers()->addNewLayer(false); }, "P(A:ab B:cdTRWLFe +: C:gh) Q(D:)"},
+            {"duplicate the layer", [&] { layers()->copyCurrentLayer(); }, "P(A:ab B:cdTRWLFe +:++++++++ C:gh) Q(D:)"},
+            {"move the layer", [&] { layers()->moveCurrentLayer(true); }, "P(A:ab C:gh B:cdTRWLFe) Q(D:)"},
+            {"rename the layer", [&] { layers()->renameLayer(2, "other"); }, SAME},
+            {"merge the layer down", [&] { layers()->mergeCurrentLayerDown(); }, "P(A:abcdTRWLFe C:gh) Q(D:)"},
+            {"delete the layer", [&] { layers()->deleteCurrentLayer(); }, "P(A:ab C:gh) Q(D:)"},
+            {"duplicate the page", [&] { control->duplicatePage(); },
+             "P(A:ab B:cdTRWLFe C:gh) +(+:++ +:++++++++ +:++) Q(D:)"},
+            {"move the page", [&] { control->movePageTowardsEnd(); }, "Q(D:) P(A:ab B:cdTRWLFe C:gh)"},
+            {"delete the page", [&] { control->deletePage(); }, "Q(D:)"},
+            {"turn the page", [&] { control->rotatePages({0}, 90); }, SAME},
+    };
+    for (const auto& [name, run, outcome]: rows) {
+        SCOPED_TRACE(name);
+        prepare();
+        pages = {{control->getDocument()->getPage(0)->getId(), 'P'},
+                 {control->getDocument()->getPage(1)->getId(), 'Q'}};
+        layerNames.clear();
+        elements.clear();
+        char next = 'A';
+        for (size_t i = 0; i < 2; ++i) {
+            for (const Layer* l: control->getDocument()->getPage(i)->getLayersView()) {
+                layerNames[l->getId()] = next++;
+            }
+        }
+        for (const auto& [e, n]: names) {
+            elements[e->getElementId()] = n;
+        }
+        ASSERT_EQ(now(), SAME);
+
+        run();
+        pump();
+        EXPECT_EQ(now(), outcome);
+        const auto after = raw;
+        auto* history = control->getUndoRedoHandler();
+        size_t steps = 0;
+        for (; history->canUndo(); ++steps) {
+            UndoRedoController::undo(control.get());
+        }
+        pump();
+        EXPECT_EQ(now(), SAME) << "undone";
+        for (; steps > 0; --steps) {
+            UndoRedoController::redo(control.get());
+        }
+        pump();
+        EXPECT_EQ(now(), outcome) << "redone";
+        EXPECT_EQ(raw, after) << "redone: the new ones have the ids they had";
+    }
+
+    SCOPED_TRACE("what a save or an export works on");
+    control->clearSelectionEndText();
+    const std::string shown = now();
+    EXPECT_EQ(describe(*control->getDocument()->copyForOutput()), shown);
+
+    SCOPED_TRACE("a file which is saved and opened again");
+    const fs::path file = fs::path(g_get_tmp_dir()) / ("xoj-ids-" + std::to_string(getpid()) + ".xopp");
+    {
+        std::shared_lock lock(*control->getDocument());
+        SaveHandler handler;
+        handler.prepareSave(control->getDocument(), file);
+        handler.saveTo(file);
+    }
+    const auto loaded = LoadHandler{}.loadDocument(file);
+    fs::remove(file);
+    ASSERT_TRUE(loaded);
+    std::string allNew = shown;
+    std::replace_if(
+            allNew.begin(), allNew.end(), [](char c) { return std::string("() :").find(c) == std::string::npos; }, '+');
+    EXPECT_EQ(describe(*loaded), allNew);
 }
 
 // The Undo menu would name something which cannot be seen

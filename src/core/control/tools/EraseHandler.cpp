@@ -156,7 +156,7 @@ std::unique_ptr<UndoAction> EraseHandler::finalize() {
         std::vector<EditRecorder::Replacement> replacements;
         for (const auto& [l, stroke]: this->cut) {
             if (l == layer) {
-                EditRecorder::Replacement r{stroke, {}};
+                EditRecorder::Replacement r{stroke, {}, EditRecorder::Identity::OTHER};
                 for (auto& piece: stroke->getErasable()->getStrokes()) {
                     r.by.push_back(std::move(piece));
                 }

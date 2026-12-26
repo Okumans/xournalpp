@@ -39,10 +39,20 @@ public:
     /// Puts an element on top of everything else
     static constexpr Element::Index ON_TOP = std::numeric_limits<Element::Index>::max();
 
+    /// What an element is which takes the place of another one
+    enum class Identity {
+        /// Another element, with the id it has: a piece which the eraser left
+        OTHER,
+        /// The same element for the user, only changed: it gets the id of the old one, so whoever knows that finds it.
+        /// Undo and redo exchange the two, which are never on a page together
+        SAME
+    };
+
     /// One element taken off a layer, and what takes its place at the same depth (nothing to remove it)
     struct Replacement {
         const Element* old;
         std::vector<ElementPtr> by;
+        Identity identity = Identity::OTHER;  ///< SAME for a single one only
     };
 
     explicit EditRecorder(Document& doc);
@@ -76,7 +86,7 @@ public:
     void remove(const PageRef& page, Layer& layer, std::span<const Element* const> elements);
     /// Many at once, as remove()
     void replace(const PageRef& page, Layer& layer, std::vector<Replacement> replacements);
-    void replace(const PageRef& page, Layer& layer, const Element* old, ElementPtr by);
+    void replace(const PageRef& page, Layer& layer, const Element* old, ElementPtr by, Identity identity);
     /// Takes elements to another layer, or elsewhere on their own: each to its position in the resulting list. Nothing
     /// is changed or noted if all of them are there already
     void move(const PageRef& page, Layer& layer, const PageRef& targetPage, Layer& target,

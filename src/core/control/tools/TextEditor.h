@@ -29,6 +29,7 @@
 #include "control/interaction/PageLinks.h"  // for FoundLink
 #include "model/ElementHolder.h"            // for ElementHolder
 #include "model/Font.h"
+#include "model/Ids.h"  // for ElementId
 #include "model/LinkTarget.h"
 #include "model/OverlayBase.h"
 #include "model/PageRef.h"        // for PageRef
@@ -350,6 +351,8 @@ private:
     void finalizeEdition();
     /// The layer the edited element is in, or the selected one if that layer is gone
     Layer* resolveOriginatingLayer() const;
+    /// nullptr: the shape left the page. The caller holds the document lock
+    Layer* findLayerOfLabelShape() const;
     /// Whether writing back leaves the opened element in `target` as it is
     bool keepsOriginal(const Layer& target) const;
     void initializeEditionAt(double x, double y);
@@ -432,7 +435,7 @@ private:
     /// Label mode: the shape whose label is edited (nullptr for a text box), and what it had when editing started or
     /// when the label was last written back
     Shape* labelShape = nullptr;
-    ShapeId labelShapeId = 0;
+    ElementId labelShapeId = ElementId::NONE;
     std::unique_ptr<Text> labelBefore;
     ShapeGeometry labelGeometryBefore{};
 

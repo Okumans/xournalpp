@@ -2499,7 +2499,7 @@ void TextEditor::finalizeEdition() {
     if (Element* unchanged = this->labelShape ? static_cast<Element*>(this->labelShape) : this->originalTextElement) {
         if (this->labelShape) {
             std::shared_lock lock(*this->control->getDocument());
-            if (!this->page->findShape(this->labelShape, this->labelShapeId).layer) {
+            if (!this->findLayerOfLabelShape()) {
                 return;  // The shape left the page while its label was edited
             }
         }
@@ -2528,7 +2528,7 @@ void TextEditor::noteUncommittedWork() {
     bool changed = false;
     if (this->labelShape) {
         // No layer: the shape left the page, there is nothing to write the label to
-        work.layer = this->page->findShape(this->labelShape, this->labelShapeId).layer;
+        work.layer = this->findLayerOfLabelShape();
         work.instead = this->labelShape;
         changed = work.layer &&
                   !xoj::shape::sameLabel(this->labelBefore.get(), empty ? nullptr : this->textElement.get());
@@ -2620,7 +2620,7 @@ void TextEditor::writeBackText(bool keepOpen) {
             }
             written = after.get();
             if (before) {
-                edit.replace(this->page, target, before, std::move(after));
+                edit.replace(this->page, target, before, std::move(after), EditRecorder::Identity::SAME);
                 stepText = _("Edit text");
                 rerouted = xoj::shape::rerouteBindings(target, xoj::shape::LayerBindingTargets(target));
             } else {
@@ -2716,12 +2716,17 @@ void TextEditor::initializeEditionAt(double x, double y) {
     this->notifyStyleBar();
 }
 
+auto TextEditor::findLayerOfLabelShape() const -> Layer* {
+    const auto found = this->page->findElement(this->labelShapeId);
+    return found.element == this->labelShape ? found.layer : nullptr;
+}
+
 void TextEditor::initializeLabelEdition() {
     xoj_assert(this->labelShape);
     {
         std::unique_lock lock(*this->control->getDocument());
-        this->labelShapeId = this->labelShape->getId();
-        this->layer = this->page->findShape(this->labelShape, this->labelShapeId).layer;
+        this->labelShapeId = this->labelShape->getElementId();
+        this->layer = this->findLayerOfLabelShape();
         if (!this->layer) {
             this->layer = this->page->getSelectedLayer();
         }
@@ -2774,7 +2779,7 @@ void TextEditor::writeBackLabel(bool keepOpen) {
     {
         std::unique_lock lock(*this->control->getDocument());
         this->setUncommittedWork(nullptr);
-        Layer* target = this->page->findShape(shape, this->labelShapeId).layer;
+        Layer* target = this->findLayerOfLabelShape();
         if (!target) {
             return;  // The shape left the page while its label was edited: nothing to write back to
         }

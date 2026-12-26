@@ -557,7 +557,8 @@ void LatexController::insertTexImage() {
         image->setExtras(this->selectedElem->getExtras());
 
         EditRecorder edit(*doc);
-        edit.replace(page, *layer, this->selectedElem, std::move(this->temporaryRender));
+        edit.replace(page, *layer, this->selectedElem, std::move(this->temporaryRender),
+                     EditRecorder::Identity::SAME);
         control->getUndoRedoHandler()->addUndoAction(edit.finish(_("Edit LaTeX")));
         page->fireElementChanged(selectedElem);
     } else {

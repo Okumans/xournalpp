@@ -25,14 +25,12 @@
 
 #include "BackgroundImage.h"  // for BackgroundImage
 #include "Extras.h"           // for Extras
-#include "Ids.h"              // for PageId
+#include "Ids.h"              // for ElementId, PageId
 #include "Layer.h"            // for Layer, Layer::Index
 #include "PageHandler.h"      // for PageHandler
 #include "PageType.h"         // for PageType
-#include "ShapeTypes.h"       // for ShapeId
 
 class Element;
-class Shape;
 
 class XojPage: public PageHandler {
 public:
@@ -41,7 +39,7 @@ public:
     XojPage(const XojPage& page);
     void operator=(const XojPage& p) = delete;
 
-    /// Names this page for the links that lead to it. A copy of a page is another page.
+    /// Names this page, see Ids.h: for the links that lead to it, for example. A copy of a page is another page.
     PageId getId() const;
 
     /**
@@ -92,14 +90,13 @@ public:
 
     Layer* getSelectedLayer();
 
-    struct FoundShape {
+    struct FoundElement {
         Layer* layer = nullptr;
-        Shape* shape = nullptr;
+        Element* element = nullptr;
     };
-    /// The shape at this address with this id, and its layer; both null when it is not on the page anymore. `shape`
-    /// is compared, never dereferenced: it may have been freed (the id guards against a new shape at the same
-    /// address). The caller holds the document lock.
-    FoundShape findShape(const Element* shape, ShapeId id) const;
+    /// The element with this id and its layer, both null when it is not on the page (any more). It looks at one after
+    /// the other. The caller holds the document lock.
+    FoundElement findElement(ElementId id) const;
 
     BackgroundImage& getBackgroundImage();
     const BackgroundImage& getBackgroundImage() const;
@@ -123,10 +120,13 @@ public:
      */
     XojPage* clone();
 
-    /// A copy which is still this page: it keeps the id, so links find it. For Document::copyForOutput()
+    /// A copy which is still this page: it, its layers and elements keep their ids, so links find it. For
+    /// Document::copyForOutput()
     std::shared_ptr<XojPage> copyForOutput() const;
 
 private:
+    XojPage(const XojPage& page, Layer* (Layer::*copyLayer)() const);
+
     PageId id = newPageId();
 
     /**
