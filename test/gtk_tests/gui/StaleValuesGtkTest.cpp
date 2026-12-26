@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../PageViewTestPeer.h"
 #include "control/Control.h"
 #include "control/events/AppEvents.h"
 #include "gui/XournalView.h"
@@ -31,7 +32,6 @@
 #include "undo/UndoRedoHandler.h"
 
 #include "SidebarGtkFixture.h"
-#include "../PageViewTestPeer.h"
 
 namespace {
 using namespace xoj::sidebar_test;
@@ -73,8 +73,8 @@ protected:
     void moveText(double dx, double dy) {
         edit([&] { text->move(dx, dy); });
         Layer* layer = page()->getSelectedLayer();
-        control->getUndoRedoHandler()->addUndoAction(std::make_unique<MoveUndoAction>(
-                layer, page(), std::vector<Element*>{text}, dx, dy, layer, page()));
+        control->getUndoRedoHandler()->addUndoAction(
+                std::make_unique<MoveUndoAction>(layer, page(), std::vector<Element*>{text}, dx, dy, layer, page()));
         runMainLoop();
     }
 

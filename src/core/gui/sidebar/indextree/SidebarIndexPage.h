@@ -12,8 +12,8 @@
 #pragma once
 
 #include <cstddef>  // for size_t
-#include <vector>   // for vector
 #include <string>   // for string
+#include <vector>   // for vector
 
 #include <glib-object.h>  // for GObject, GParamSpec
 #include <glib.h>         // for gulong
