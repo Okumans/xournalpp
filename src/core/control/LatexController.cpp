@@ -570,8 +570,6 @@ void LatexController::insertTexImage() {
     view->getXournal()->setSelection(selection.release());
 }
 
-void LatexController::cancelEditing() { this->control->clearSelectionEndText(); }
-
 void LatexController::insertLatex(PageRef page, Control* ctrl, double x, double y) {
     auto self = std::make_unique<LatexController>(ctrl);
     auto depStatus = self->findTexDependencies();
