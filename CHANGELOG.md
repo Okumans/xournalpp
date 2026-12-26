@@ -287,6 +287,11 @@ Changes of the Okumans/xournalpp fork:
   together, instead of one of them to the very back. A selection moved to another
   layer is there at once, also in a file saved while it is still selected. An arrow
   bound to a selected shape follows its line width at once
+* Plugins can keep their own settings with `xoj.settings` (`get`, `set`,
+  `remove`, `names`): texts, numbers, true and false, and tables of these, up to
+  32 levels, 64 KB for a value and 1 MB for a plugin. They are kept in
+  `settings.xml`, also while the plugin is off or not installed, and
+  `xoj.events.on("settingsChanged", ...)` tells the plugin about changes
 
 ## 1.3.8
 

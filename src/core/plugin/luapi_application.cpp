@@ -172,6 +172,10 @@ int luaopen_xoj(lua_State* L) {
     addFunctions(L, xoj::plugin::api::pluginFunctions);
     lua_setfield(L, -2, "plugin");
 
+    lua_newtable(L);
+    addFunctions(L, xoj::plugin::api::settingsFunctions);
+    lua_setfield(L, -2, "settings");
+
     luaL_newmetatable(L, xoj::plugin::api::COMMAND_METATABLE);
     lua_newtable(L);
     addFunctions(L, xoj::plugin::api::commandMethods);
