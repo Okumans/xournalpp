@@ -184,10 +184,11 @@ end
     t.snap("narrow")
     for _ in range(10):
         t.scroll(dx=3)
-    scrolled = t.settle(timeout=3, quiet=0.5)
-    t.snap("scrolled")
     strip = (100, 0, 560, 50)
-    t.check(frame_diff(region(narrow, *strip), region(scrolled, *strip)) > 1500, "the tool strip scrolls sideways")
+    # Not settle(): on a busy computer the window can be quiet for a while before it scrolls
+    scrolls = t.wait_for(lambda: frame_diff(region(narrow, *strip), region(t.frame(), *strip)) > 1500, 6, 0.15)
+    t.snap("scrolled")
+    t.check(scrolls, "the tool strip scrolls sideways")
     t.check(t.alive(), "application alive")
 
 
