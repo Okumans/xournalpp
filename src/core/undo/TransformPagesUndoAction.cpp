@@ -97,7 +97,7 @@ void TransformPagesUndoAction::transformAnnotations(Entry& entry) {
     for (Layer* layer: entry.page->getLayers()) {
         for (const ElementPtr& element: layer->getElements()) {
             if (remember) {
-                entry.annotations.push_back(element->rememberGeometry());
+                entry.annotations.emplace_back(element.get(), element->rememberGeometry());
             }
             if (t.degreesCW != 0) {
                 element->rotate(0.0, 0.0, t.degreesCW * std::numbers::pi / 180.0);
@@ -154,8 +154,8 @@ auto TransformPagesUndoAction::apply(Control* control, bool forward) -> bool {
                 if (forward) {
                     transformAnnotations(entry);
                 } else {
-                    for (const auto& restore: entry.annotations) {
-                        restore();
+                    for (const auto& [element, geometry]: entry.annotations) {
+                        geometry->restore(*element);
                     }
                 }
             }

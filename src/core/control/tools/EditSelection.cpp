@@ -10,6 +10,7 @@
 #include <optional>   // for optional
 #include <span>       // for span
 #include <string>     // for string
+#include <tuple>      // for ignore
 #include <utility>
 #include <vector>  // for vector
 
@@ -144,7 +145,7 @@ auto addElementFromActiveLayer(Control* ctrl, EditSelection* base, const Element
     const PageRef& page = base->getSourcePage();
     page->fireElementChanged(e);
 
-    InsertionOrder elts = base->makeMoveEffective();
+    InsertionOrder elts = base->takeElements();
     xoj_assert(!elts.empty());
     xoj_assert(std::is_sorted(elts.begin(), elts.end()));
     /**
@@ -185,7 +186,7 @@ auto addElementsFromActiveLayer(Control* ctrl, EditSelection* base, const Insert
     const PageRef& page = base->getSourcePage();
     page->fireRangeChanged(bounds);
 
-    InsertionOrder oldElts = base->makeMoveEffective();
+    InsertionOrder oldElts = base->takeElements();
     xoj_assert(std::is_sorted(oldElts.begin(), oldElts.end()));
     auto [oldBounds, oldSnappingBounds] = computeBoxes(oldElts);
 
@@ -288,7 +289,7 @@ EditSelection::~EditSelection() {
 }
 
 auto EditSelection::copyHeldElements(const Layer* layer) const -> InsertionOrder {
-    // As finalizeSelection() does it
+    // As finalizeSelection() does it, or a release now would, if a gesture is running
     const PageRef page = this->view->getPage();
     const Layer* target =
             page == this->sourcePage || page->getLayers().empty() ? this->sourceLayer : page->getSelectedLayer();
@@ -296,50 +297,22 @@ auto EditSelection::copyHeldElements(const Layer* layer) const -> InsertionOrder
     if (layer != target) {
         return copies;
     }
-    const SelectionTransform t = this->transform();
     for (const auto& [e, pos]: getInsertionOrder()) {
-        auto copy = e->clone();
-        t.apply(*copy);
-        copies.emplace_back(std::move(copy), pos);
+        copies.emplace_back(copyAsShown(*e), pos);
     }
     return copies;
 }
 
-/**
- * Finishes all pending changes, move the elements, scale the elements and add
- * them to new layer if any or to the old if no new layer
- */
+/// Gives the elements back to a layer. The releases have applied the gestures to them already.
 void EditSelection::finalizeSelection() {
-    // Letting go of the selection does not choose its page: the drag, or the keyboard, has done that
-    XojPageView* v = this->view;
-    if (this->droppedBesidePages) {  // Move back to original page and position
-        this->droppedBesidePages = false;
-        double ox = this->snappedBounds.x - this->x;
-        double oy = this->snappedBounds.y - this->y;
-        this->x = this->contents->getOriginalX();
-        this->y = this->contents->getOriginalY();
-        this->snappedBounds.x = this->x + ox;
-        this->snappedBounds.y = this->y + oy;
-        v = this->contents->getSourceView();
-
-        PageRef page = v->getPage();
-        Layer* layer = page->getSelectedLayer();
-        // Create an Undo action to compensate - avoids Segfault/Freeze if the user presses undo after this happened
-        this->contents->updateContent(this->getRect(), this->snappedBounds, this->rotation, layer, page, this->undo,
-                                      CURSOR_SELECTION_MOVE);
-    }
-
-
-    this->view = v;
-
     // Locked from the moment the selection gives the elements up: a writer finds them in the one place or the other
     auto* doc = view->getXournal()->getControl()->getDocument();
     doc->lock();
-    auto insertOrder = this->contents->makeMoveEffective(this->getRect(), this->snappedBounds, this->rotation);
+    auto insertOrder = this->contents->stealInsertionOrder();
 
 
-    // The elements may no longer fit the selection's rectangle after the move: scaling can make them grow (a shape
-    // regrows to fit its label). Collect their real bounds now, before ownership goes back to the layer.
+    // The elements may not fit the selection's rectangle: scaling can make them grow (a shape regrows to fit its
+    // label). Collect their real bounds now, before ownership goes back to the layer.
     Range elementsRange;
     for (auto&& [e, index]: insertOrder) {
         elementsRange = elementsRange.unite(Range(e->getBoundingBox()));
@@ -362,30 +335,37 @@ void EditSelection::finalizeSelection() {
         xv->syncMediaAnimations();
     }
 
-    // Calculate new clip region delta due to rotation:
-    double addW =
-            std::abs(this->width * cos(this->rotation)) + std::abs(this->height * sin(this->rotation)) - this->width;
-    double addH =
-            std::abs(this->width * sin(this->rotation)) + std::abs(this->height * cos(this->rotation)) - this->height;
-
-
     // Repaint the selection's own rectangle and wherever the elements actually ended up
-    const Range selectionRange(this->x - addW / 2.0, this->y - addH / 2.0, this->x + this->width + addW / 2.0,
-                               this->y + this->height + addH / 2.0);
-    this->view->rerenderRange(selectionRange.unite(elementsRange));
+    this->view->rerenderRange(getFrame().extent().unite(elementsRange));
 
     // This is needed if the selection not was 100% on a page
     this->view->getXournal()->repaintSelection(true);
 }
 
-auto EditSelection::transform() const -> SelectionTransform {
-    return this->contents->transformFor(this->getRect(), this->snappedBounds, this->rotation);
+auto EditSelection::takeElements() -> InsertionOrder {
+    this->cancelDrag();
+    return this->contents->stealInsertionOrder();
 }
 
-auto EditSelection::makeMoveEffective() -> InsertionOrder {
-    return contents->makeMoveEffective(this->getRect(), this->snappedBounds, this->rotation);
+auto EditSelection::getFrame() const -> SelectionFrame {
+    return {this->getRect(), this->snappedBounds, this->rotation};
 }
 
+void EditSelection::setFrame(const SelectionFrame& frame) {
+    this->x = frame.bounds.x;
+    this->y = frame.bounds.y;
+    this->width = frame.bounds.width;
+    this->height = frame.bounds.height;
+    this->snappedBounds = frame.snapped;
+    this->rotation = frame.rotation;
+    this->updateMatrix();
+}
+
+auto EditSelection::getReleasedFrame() const -> const SelectionFrame& { return this->contents->getFrame(); }
+
+auto EditSelection::copyAsShown(const Element& e) const -> ElementPtr {
+    return this->contents->copyAsShown(e, this->getFrame());
+}
 
 /**
  * get the X coordinate relative to the provided view (getView())
@@ -398,10 +378,6 @@ auto EditSelection::getXOnView() const -> double { return this->x; }
  * in document coordinates
  */
 auto EditSelection::getYOnView() const -> double { return this->y; }
-
-auto EditSelection::getOriginalXOnView() -> double { return this->contents->getOriginalX(); }
-
-auto EditSelection::getOriginalYOnView() -> double { return this->contents->getOriginalY(); }
 
 /**
  * get the width in document coordinates (multiple with zoom)
@@ -633,35 +609,66 @@ void EditSelection::mouseUp(xoj::interaction::DragModifiers mods) {
         return;
     }
 
-    // A click which drags nothing leaves it as it was dropped before
-    if (this->mouseDownType == CURSOR_SELECTION_MOVE && this->dragStart &&
-        (this->view != this->dragStart->view || this->x != this->dragStart->x || this->y != this->dragStart->y)) {
-        this->droppedBesidePages = getPageViewUnderCursor() == nullptr;
+    const bool wasEdgePanning = this->isEdgePanning();
+    if (this->dragStart) {
+        const SelectionFrame& start = this->dragStart->frame;
+        if (this->mouseDownType != CURSOR_SELECTION_MOVE) {
+            if (this->width == start.bounds.width && this->height == start.bounds.height &&
+                this->rotation == start.rotation) {
+                this->setFrame(start);  // neither resized nor turned: it is not to be moved either
+            }
+        } else if ((this->view != this->dragStart->view || this->getFrame() != start) &&
+                   getPageViewUnderCursor() == nullptr) {
+            // Dropped beside the pages: it goes back where this drag took it from
+            this->cancelDrag();
+            if (wasEdgePanning) {
+                this->ensureWithinVisibleArea();
+            }
+            return;
+        }
     }
 
-    PageRef page = this->view->getPage();
-    Layer* layer = page->getSelectedLayer();
-    this->rotation = snappingHandler.snapAngle(this->rotation, false);
-
-    this->sourcePage = page;
-    this->sourceLayer = layer;
-
-    this->contents->updateContent(this->getRect(), this->snappedBounds, this->rotation, layer, page, this->undo,
-                                  this->mouseDownType);
+    const CursorSelectionType type = this->mouseDownType;
+    this->release(type);
 
     this->dragStart.reset();
     this->mouseDownType = CURSOR_SELECTION_NONE;
     this->pressedHandle.reset();
     this->follower.reset();
-
-    const bool wasEdgePanning = this->isEdgePanning();
     this->setEdgePan(false);
     updateMatrix();
     if (wasEdgePanning) {
         this->ensureWithinVisibleArea();
     }
+}
+
+void EditSelection::release(CursorSelectionType type) {
+    if (auto step = this->giveElementsTheFrame(type)) {
+        // Without the lock: the undo history takes it, to let the arrows follow
+        this->undo->addUndoAction(std::move(step));
+        this->syncBindingFollowersNow();
+        this->view->getXournal()->syncMediaAnimations();
+    }
     if (this->getSelectionLook() == xoj::interaction::SelectionLook::Handles) {
-        this->bake();  // the move is done: the element's coordinates are the page's again
+        this->refreshFrame();
+    }
+}
+
+auto EditSelection::giveElementsTheFrame(CursorSelectionType type) -> UndoActionPtr {
+    const PageRef page = this->view->getPage();
+    Layer* layer = page->getSelectedLayer();
+    auto step = this->contents->release(this->getFrame(), type, layer, page);
+    this->sourcePage = page;
+    this->sourceLayer = layer;
+    return step;
+}
+
+void EditSelection::settle() {
+    // Adding the elements is the step to undo
+    std::ignore = this->giveElementsTheFrame(CURSOR_SELECTION_NONE);
+    this->updateMatrix();
+    if (this->getSelectionLook() == xoj::interaction::SelectionLook::Handles) {
+        this->refreshFrame();
     }
 }
 
@@ -674,8 +681,8 @@ void EditSelection::mouseDown(CursorSelectionType type, double x, double y) {
     this->mouseDownType = type;
     this->view->getXournal()->getCursor()->setMouseSelectionType(type);
     if (type != CURSOR_SELECTION_NONE && type != CURSOR_SELECTION_HANDLE) {
-        this->dragStart =
-                DragStart{this->view, this->x, this->y, this->width, this->height, this->rotation, this->snappedBounds};
+        this->contents->beginGesture();
+        this->dragStart = DragStart{this->view, this->getFrame()};
     }
 
     // A press on an element handle starts its drag
@@ -844,12 +851,12 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift
             f = std::copysign(std::max(std::abs(f), minSize / std::min(std::abs(this->width), std::abs(this->height))),
                               f);
 
-            const auto labelled = this->labelledClosedShapes();
+            const auto labelled = this->contents->labelledShapesAtBase();
             const auto transformAt = [&](double cand) {
                 auto [nb, nsb] = this->scaledBounds(xSide ? cand : 1.0, ySide ? cand : 1.0, xSide == -1, ySide == -1);
-                return this->contents->transformFor(nb, nsb, this->rotation);
+                return this->contents->transformFor({nb, nsb, this->rotation});
             };
-            f = clampScaleForLabels(labelled, f, transformAt);
+            f = clampScaleForLabels(labelled.shapes, f, transformAt);
 
             scaleShift(xSide ? f : 1, ySide ? f : 1, xSide == -1, ySide == -1, false);
 
@@ -870,7 +877,7 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift
             f = (((std::abs(dx) < std::abs(dy)) && (fx != 1)) || fy == 1) ? fx : fy;
             f = (std::abs(this->width) * std::abs(f) < minSize || std::abs(this->height) * std::abs(f) < minSize) ? 1 :
                                                                                                                     f;
-            f = clampScaleForLabels(labelled, f, transformAt);
+            f = clampScaleForLabels(labelled.shapes, f, transformAt);
             scaleShift(xSide ? f : 1, ySide ? f : 1, xSide == -1, ySide == -1, false);
 
             this->view->getXournal()->getCursor()->setMirror(this->width * this->height < 0);
@@ -947,22 +954,6 @@ auto EditSelection::scaledBounds(double fx, double fy, bool changeLeft, bool cha
     sb.x += compX;
     sb.y += compY;
     return {b, sb};
-}
-
-auto EditSelection::labelledClosedShapes() const -> std::vector<const Shape*> {
-    std::vector<const Shape*> out;
-    if (!this->contents) {
-        return out;
-    }
-    for (const auto& [e, _]: this->contents->getInsertionOrder()) {
-        if (e->getType() == ELEMENT_SHAPE) {
-            const auto* s = static_cast<const Shape*>(e.get());
-            if (s->isClosed() && s->getLabel()) {
-                out.push_back(s);
-            }
-        }
-    }
-    return out;
 }
 
 // scales with scale factors fx and fy fixing the corner of the reduced bounding box defined by changeLeft and
@@ -1049,9 +1040,12 @@ void EditSelection::copySelection() {
     // clone elements in the insert order
     auto const& orig = getInsertionOrder();
     InsertionOrder clonedInsertionOrder;
+    std::vector<const Element*> originals;
+    originals.reserve(orig.size());
     clonedInsertionOrder.reserve(orig.size());
     for (const auto& [e, index]: orig) {
         clonedInsertionOrder.emplace_back(e->clone(), index);
+        originals.push_back(e.get());
     }
     // The clones stay next to the originals: they must not share their shape ids, and a cloned arrow is bound to the
     // cloned target, never to the original one
@@ -1062,11 +1056,8 @@ void EditSelection::copySelection() {
     }
     xoj::shape::remapIds(clones);
 
-    // apply transformations and add to layer
     finalizeSelection();
-
-    // restore insert order
-    contents->replaceInsertionOrder(std::move(clonedInsertionOrder));
+    contents->continueWithCopies(std::move(clonedInsertionOrder), originals);
 
     // add undo action
     PageRef page = this->view->getPage();
@@ -1116,12 +1107,7 @@ bool EditSelection::cancelDrag() {
         this->restoreBindingFollower();
         this->setEdgePan(false);
         this->view = this->dragStart->view;
-        this->x = this->dragStart->x;
-        this->y = this->dragStart->y;
-        this->width = this->dragStart->width;
-        this->height = this->dragStart->height;
-        this->rotation = this->dragStart->rotation;
-        this->snappedBounds = this->dragStart->snappedBounds;
+        this->setFrame(this->dragStart->frame);
         this->view->getXournal()->syncMediaAnimations();
     }
     this->follower.reset();
@@ -1169,10 +1155,8 @@ void EditSelection::beginHandleDrag(double x, double y, double zoom) {
     }
     const ElementHandle target = frameHandles[*index];
 
-    // What was moved or scaled before goes into the element first: the drag works on its own coordinates, and the
-    // handles are listed from there
-    this->bake();
-
+    // The handles are listed from the element, which is where it is shown: with this look, every release makes the
+    // frame its own
     const ElementInteraction& interaction = interactionFor(*e);
     const auto rawHandles = interaction.handles(*e);
     const auto it = std::find_if(rawHandles.begin(), rawHandles.end(), [&](const ElementHandle& h) {
@@ -1217,7 +1201,6 @@ bool EditSelection::removeElementHandle(const xoj::interaction::ElementHandle& h
     if (!e || !layer) {
         return false;
     }
-    this->bake();
     const double zoom = this->view->getXournal()->getZoom();
     const HandleDragContext ctx{*this->view->getXournal()->getControl(), *this->view, this->getSourcePage(), *layer,
                                 zoom};
@@ -1294,14 +1277,6 @@ bool EditSelection::removeHoveredHandle() {
     return this->removeElementHandle(*it);
 }
 
-void EditSelection::bake() {
-    if (!this->contents) {
-        return;
-    }
-    this->contents->applyTransform(this->getRect(), this->snappedBounds, this->rotation);
-    this->refreshFrame();
-}
-
 void EditSelection::refreshFrame() {
     if (!this->contents) {
         return;
@@ -1324,15 +1299,15 @@ void EditSelection::refreshFrame() {
 }
 
 auto EditSelection::toFrame(xoj::util::Point<double> p) const -> xoj::util::Point<double> {
-    // As EditSelectionContents::paint draws the elements: from their original bounds to the current frame
-    const Rectangle<double> orig = this->contents->getOriginalBounds();
+    // From where the last release left the elements to where the running gesture shows them
+    const Rectangle<double> orig = this->contents->getFrame().bounds;
     const double fx = orig.width != 0.0 ? this->width / orig.width : 1.0;
     const double fy = orig.height != 0.0 ? this->height / orig.height : 1.0;
     return {this->x + (p.x - orig.x) * fx, this->y + (p.y - orig.y) * fy};
 }
 
 auto EditSelection::fromFrame(xoj::util::Point<double> p) const -> xoj::util::Point<double> {
-    const Rectangle<double> orig = this->contents->getOriginalBounds();
+    const Rectangle<double> orig = this->contents->getFrame().bounds;
     const double fx = orig.width != 0.0 && this->width != 0.0 ? this->width / orig.width : 1.0;
     const double fy = orig.height != 0.0 && this->height != 0.0 ? this->height / orig.height : 1.0;
     return {orig.x + (p.x - this->x) / fx, orig.y + (p.y - this->y) / fy};
@@ -1436,6 +1411,9 @@ auto EditSelection::getPageViewMovedTo(double dx, double dy) const -> XojPageVie
 }
 
 void EditSelection::moveSelection(double dx, double dy, bool addMoveUndo, bool repaint) {
+    if (addMoveUndo && this->isMoving()) {
+        return;  // The pointer has it
+    }
     this->x += dx;
     this->y += dy;
     this->snappedBounds.x += dx;
@@ -1453,19 +1431,7 @@ void EditSelection::moveSelection(double dx, double dy, bool addMoveUndo, bool r
 
             translateToView(v);
         }
-        if (overlapsPage()) {
-            this->droppedBesidePages = false;  // brought back
-        }
-        this->sourcePage = this->view->getPage();
-        this->sourceLayer = this->sourcePage->getSelectedLayer();
-        this->contents->updateContent(this->getRect(), this->snappedBounds, this->rotation, this->sourceLayer,
-                                      this->sourcePage, this->undo, CURSOR_SELECTION_MOVE);
-        if (this->getSelectionLook() == xoj::interaction::SelectionLook::Handles) {
-            this->bake();
-        }
-        if (!this->follower) {
-            this->syncBindingFollowersNow();
-        }
+        this->release(CURSOR_SELECTION_MOVE);
     }
 
     if (repaint) {
@@ -1474,17 +1440,19 @@ void EditSelection::moveSelection(double dx, double dy, bool addMoveUndo, bool r
 }
 
 bool EditSelection::scaleSelection(double factor) {
-    if (!std::isfinite(factor) || factor <= 0.0 || factor == 1.0 || this->width == 0.0 || this->height == 0.0) {
+    if (this->isMoving() || !std::isfinite(factor) || factor <= 0.0 || factor == 1.0 || this->width == 0.0 ||
+        this->height == 0.0) {
         return false;
     }
 
+    this->contents->beginGesture();
     const double zoom = this->view->getXournal()->getZoom();
     const double minimumSize = MINPIXSIZE / zoom;
     if (factor < 1.0) {
         const double smallestDimension = std::min(std::abs(this->width), std::abs(this->height));
         factor = std::min(1.0, std::max(factor, minimumSize / smallestDimension));
-        const auto labelled = this->labelledClosedShapes();
-        factor = clampScaleForLabels(labelled, factor, [&](double cand) {
+        const auto labelled = this->contents->labelledShapesAtBase();
+        factor = clampScaleForLabels(labelled.shapes, factor, [&](double cand) {
             const double centerX = this->snappedBounds.x + this->snappedBounds.width / 2.0;
             const double centerY = this->snappedBounds.y + this->snappedBounds.height / 2.0;
             auto [nb, nsb] = this->scaledBounds(cand, cand, false, false);
@@ -1494,7 +1462,7 @@ bool EditSelection::scaleSelection(double factor) {
             nb.y += dy;
             nsb.x += dx;
             nsb.y += dy;
-            return this->contents->transformFor(nb, nsb, this->rotation);
+            return this->contents->transformFor({nb, nsb, this->rotation});
         });
     }
 
@@ -1513,15 +1481,7 @@ bool EditSelection::scaleSelection(double factor) {
     const double newCenterY = this->snappedBounds.y + this->snappedBounds.height / 2.0;
     this->moveSelection(centerX - newCenterX, centerY - newCenterY, false, true);
 
-    PageRef page = this->view->getPage();
-    this->contents->updateContent(this->getRect(), this->snappedBounds, this->rotation, page->getSelectedLayer(), page,
-                                  this->undo, CURSOR_SELECTION_NONE);
-    if (this->getSelectionLook() == xoj::interaction::SelectionLook::Handles) {
-        this->bake();
-    }
-    if (!this->follower) {
-        this->syncBindingFollowersNow();
-    }
+    this->release(CURSOR_SELECTION_NONE);
     return true;
 }
 
@@ -1533,7 +1493,7 @@ void EditSelection::updateBindingFollower() {
     Range changed;
     {
         std::unique_lock<Document> lock(*doc);
-        changed = this->follower->update(this->transform());
+        changed = this->follower->update([this](const Element& e) { return this->copyAsShown(e); });
     }
     if (changed.isValid()) {
         if (XojPageView* srcView = this->getSourceView()) {
@@ -1575,7 +1535,7 @@ void EditSelection::syncBindingFollowersNow() {
         std::unique_lock<Document> lock(*doc);
         BindingFollower temp(*this->sourceLayer, selectedPtrs);
         if (!temp.empty()) {
-            changed = temp.update(this->transform());
+            changed = temp.update([this](const Element& e) { return this->copyAsShown(e); });
         }
     }
     if (changed.isValid()) {
@@ -1825,14 +1785,15 @@ void EditSelection::setHoveredHandle(CursorSelectionType type, std::optional<std
  * should be relative to the provided view by getView() (use translateEvent())
  */
 void EditSelection::paint(cairo_t* cr, double zoom, const xoj::view::DeviceGrid& grid) {
-    double x = this->x;
-    double y = this->y;
+    const bool isResizing =
+            this->mouseDownType == CURSOR_SELECTION_TOP || this->mouseDownType == CURSOR_SELECTION_BOTTOM ||
+            this->mouseDownType == CURSOR_SELECTION_LEFT || this->mouseDownType == CURSOR_SELECTION_RIGHT ||
+            this->mouseDownType == CURSOR_SELECTION_TOP_LEFT || this->mouseDownType == CURSOR_SELECTION_TOP_RIGHT ||
+            this->mouseDownType == CURSOR_SELECTION_BOTTOM_LEFT || this->mouseDownType == CURSOR_SELECTION_BOTTOM_RIGHT;
+    this->contents->paint(cr, zoom, this->getFrame(), isResizing, grid);
 
-
+    // The box and the handles are turned, the elements are already
     if (std::abs(this->rotation) > std::numeric_limits<double>::epsilon()) {
-        this->rotation = snappingHandler.snapAngle(this->rotation, false);
-
-
         double rx = (snappedBounds.x + snappedBounds.width / 2) * zoom;
         double ry = (snappedBounds.y + snappedBounds.height / 2) * zoom;
 
@@ -1846,13 +1807,6 @@ void EditSelection::paint(cairo_t* cr, double zoom, const xoj::view::DeviceGrid&
 
         cairo_translate(cr, -rx, -ry);
     }
-    const bool isResizing =
-            this->mouseDownType == CURSOR_SELECTION_TOP || this->mouseDownType == CURSOR_SELECTION_BOTTOM ||
-            this->mouseDownType == CURSOR_SELECTION_LEFT || this->mouseDownType == CURSOR_SELECTION_RIGHT ||
-            this->mouseDownType == CURSOR_SELECTION_TOP_LEFT || this->mouseDownType == CURSOR_SELECTION_TOP_RIGHT ||
-            this->mouseDownType == CURSOR_SELECTION_BOTTOM_LEFT || this->mouseDownType == CURSOR_SELECTION_BOTTOM_RIGHT;
-    this->contents->paint(cr, x, y, this->rotation, this->width, this->height, zoom, isResizing, grid);
-
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
 
     if (this->getSelectionLook() == xoj::interaction::SelectionLook::Handles) {
@@ -2005,15 +1959,15 @@ void EditSelection::serialize(ObjectOutputStream& out) const {
     }
     const xoj::shape::ElementBindingTargets targets(copied);
     for (const Element* e: copied) {
-        if (e->getType() == ELEMENT_SHAPE && !static_cast<const Shape*>(e)->isClosed()) {
-            // The selection itself keeps its bindings: only the copy loses them
-            auto clone = e->clone();
-            auto* shape = static_cast<Shape*>(clone.get());
-            xoj::shape::dropDormant({shape}, targets);
-            shape->serialize(out);
-        } else {
-            e->serialize(out);
+        // The selection itself keeps its bindings and its frame: only the copy loses the ones and is written upright,
+        // with the rotation beside it
+        const auto copy = this->contents->copyUpright(*e);
+        if (copy->getType() == ELEMENT_SHAPE) {
+            if (auto* shape = static_cast<Shape*>(copy.get()); !shape->isClosed()) {
+                xoj::shape::dropDormant({shape}, targets);
+            }
         }
+        copy->serialize(out);
     }
 }
 

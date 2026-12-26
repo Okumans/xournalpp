@@ -69,12 +69,15 @@ TEST(StrokeSharedPoints, everyChangeLeavesTheOtherAsItWas) {
 TEST(StrokeSharedPoints, aRestoredGeometryIsNotChangedByLaterEdits) {
     const auto stroke = makeStroke();
     const auto before = numbers(*stroke);
-    const auto restore = stroke->rememberGeometry();
+    const auto geometry = stroke->rememberGeometry();
+    EXPECT_TRUE(geometry->isOf(*stroke));
     stroke->move(1, 1);
-    restore();
+    EXPECT_FALSE(geometry->isOf(*stroke));
+    geometry->restore(*stroke);
+    EXPECT_TRUE(geometry->isOf(*stroke));
     EXPECT_EQ(numbers(*stroke), before);
     stroke->move(1, 1);
-    restore();
+    geometry->restore(*stroke);
     EXPECT_EQ(numbers(*stroke), before) << "the second time";
 }
 

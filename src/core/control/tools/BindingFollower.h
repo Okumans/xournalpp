@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <functional>     // for function
 #include <memory>         // for unique_ptr
 #include <span>           // for span
 #include <unordered_map>  // for unordered_map
@@ -22,14 +23,16 @@
 class Element;
 class Layer;
 class Shape;
-struct SelectionTransform;
 
-/// BindingTargets that resolves selected closed shapes and Texts from transformed clones first, falling back to the
-/// layer. Selected closed shapes with opacity == 0 (or missing from clones) return nullptr instead of stale layer
+/// A copy of a selected element as it is shown now, while a gesture moves it
+using ShownCopy = std::function<std::unique_ptr<Element>(const Element&)>;
+
+/// BindingTargets that resolves selected closed shapes and Texts from copies as they are shown first, falling back to
+/// the layer. Selected closed shapes with opacity == 0 (or missing from clones) return nullptr instead of stale layer
 /// entries.
 class SelectionBindingTargets final: public xoj::shape::BindingTargets {
 public:
-    SelectionBindingTargets(const Layer& layer, std::span<const Element* const> selected, const SelectionTransform& t);
+    SelectionBindingTargets(const Layer& layer, std::span<const Element* const> selected, const ShownCopy& shown);
     const Element* find(ShapeId id) const override;
 
 private:
@@ -46,9 +49,9 @@ public:
     /// shape, and snapshots their press-time points so restore() can put them back if the selection leaves the page.
     BindingFollower(Layer& layer, std::span<const Element* const> selected);
 
-    /// Reroutes followers against clones of the selected targets transformed by `t`.
+    /// Reroutes followers against the selected targets as they are shown.
     /// Returns the union of old and new bounding boxes of changed followers.
-    Range update(const SelectionTransform& t);
+    Range update(const ShownCopy& shown);
 
     /// Restores every follower to its press-time points.
     /// Returns the union of old and new bounding boxes of changed followers.

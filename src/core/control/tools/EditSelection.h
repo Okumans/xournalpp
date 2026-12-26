@@ -42,7 +42,7 @@
 
 #include "CursorSelectionType.h"     // for CursorSelectionType, CURS...
 #include "SelectionHandles.h"        // for Layout
-#include "SelectionTransform.h"      // for SelectionTransform
+#include "SelectionTransform.h"      // for SelectionFrame
 #include "SnapToGridInputHandler.h"  // for SnapToGridInputHandler
 
 class BindingFollower;
@@ -121,18 +121,6 @@ public:
      * in document coordinates
      */
     double getYOnView() const;
-
-    /**
-     * @return The original X coordinates of the provided view in document
-     * coordinates.
-     */
-    double getOriginalXOnView();
-
-    /**
-     * @return The original Y coordinates of the provided view in document
-     * coordinates.
-     */
-    double getOriginalYOnView();
 
     /**
      * Get the width in document coordinates (multiple with zoom)
@@ -400,13 +388,23 @@ public:
     void readSerialized(ObjectInputStream& in) override;
 
 
-    /// The affine transform that finalising the selection will apply to its elements
-    auto transform() const -> SelectionTransform;
+    /// The frame as it is shown, i.e. where the running gesture has brought it
+    auto getFrame() const -> SelectionFrame;
 
-    /// Applies the transformation to the selected elements, empties the selection and return the modified elements
-    InsertionOrder makeMoveEffective();
+    /// The frame around the elements as they are: every release gives them the geometry the gesture shows
+    auto getReleasedFrame() const -> const SelectionFrame&;
 
-    /// Collects followers for a one-shot move/scale/replace when no mouse drag follower is active.
+    /// A copy of a selected element as it is shown: where a release now would leave it
+    auto copyAsShown(const Element& e) const -> ElementPtr;
+
+    /// Gives the elements of a selection which has just been read or put somewhere the geometry of its frame. The undo
+    /// history gets nothing.
+    void settle();
+
+    /// Takes the elements out of the selection
+    InsertionOrder takeElements();
+
+    /// Lets the arrows bound to the selected elements follow them, when no gesture with the pointer does it
     void syncBindingFollowersNow();
 
 private:
@@ -416,15 +414,15 @@ private:
     /// The element of a selection of one element; nullptr otherwise
     Element* getSingleElement() const;
 
-    /**
-     * Applies the pending move, scale and rotation to the elements, which stay in the selection, and makes the frame
-     * the elements' own. After it the elements' coordinates are the page's, so what is drawn at a handle is exactly at
-     * the point. Records nothing: the undo actions of the gestures that made the transformation were added when they
-     * ended. Done before a handle drag and after every gesture of a selection with the Handles look.
-     */
-    void bake();
+    /// The end of every gesture, with the pointer or the keyboard: gives the elements the geometry of the frame, which
+    /// becomes one undo step
+    void release(CursorSelectionType type);
+    auto giveElementsTheFrame(CursorSelectionType type) -> UndoActionPtr;
 
-    /// Takes the frame (position, size, bounds for snapping) from the elements as they are, with nothing pending
+    void setFrame(const SelectionFrame& frame);
+
+    /// Takes the frame (position, size, bounds for snapping) from the elements as they are. Done after every gesture of
+    /// a selection with the Handles look, whose handles are the element's own.
     void refreshFrame();
 
     /// Starts the handle drag of the press at (x, y), in view pixels; leaves handleDrag empty if there is none
@@ -436,8 +434,8 @@ private:
     /// Removes a specific handle of the single element via its interaction, recording undo and repainting
     bool removeElementHandle(const xoj::interaction::ElementHandle& handle);
 
-    /// Maps a point of the elements (page coordinates as they are stored) to the selection frame before rotation, as
-    /// the contents are painted: through the pending move and scale. fromFrame is the inverse.
+    /// Maps a point of the elements (page coordinates as they are stored) to where the running gesture shows it.
+    /// fromFrame is the inverse. For the Handles look, whose frame is never turned.
     xoj::util::Point<double> toFrame(xoj::util::Point<double> p) const;
     xoj::util::Point<double> fromFrame(xoj::util::Point<double> p) const;
 
@@ -462,10 +460,7 @@ private:
     void setHoveredHandle(CursorSelectionType type, std::optional<std::size_t> elementHandle = std::nullopt);
 
 
-    /**
-     * Finishes all pending changes, move the elements, scale the elements and add
-     * them to new layer if any or to the old if no new layer
-     */
+    /// Gives the elements to the selected layer of the page the selection is on
     void finalizeSelection();
 
     /**
@@ -499,9 +494,6 @@ private:
     /// mutating the selection.
     auto scaledBounds(double fx, double fy, bool changeLeft, bool changeTop) const
             -> std::pair<xoj::util::Rectangle<double>, xoj::util::Rectangle<double>>;
-
-    /// Collects all closed shapes with a label in this selection (for resize clamping).
-    auto labelledClosedShapes() const -> std::vector<const Shape*>;
 
     /// Updates followers bound to selected closed shapes against the current transform.
     void updateBindingFollower();
@@ -563,8 +555,7 @@ private:  // DATA
     /// The geometry at the press of a running move, resize or rotation, for cancelDrag()
     struct DragStart {
         XojPageView* view;
-        double x, y, width, height, rotation;
-        xoj::util::Rectangle<double> snappedBounds;
+        SelectionFrame frame;
     };
     std::optional<DragStart> dragStart;
     /// Bound linear shapes on sourceLayer that follow this selection live during a move/scale/rotate gesture.
@@ -630,7 +621,4 @@ private:  // HANDLER
      * the selection in mouseDown while edge panning.
      */
     bool edgePanInhibitNext = false;
-
-    /// The last drag let go of the selection with the pointer on no page: it goes back where it came from
-    bool droppedBesidePages = false;
 };

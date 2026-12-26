@@ -3,7 +3,6 @@
 #include <unordered_set>  // for unordered_set
 #include <utility>        // for move
 
-#include "control/tools/SelectionTransform.h"  // for SelectionTransform
 #include "model/Element.h"                     // for Element, ELEMENT_SHAPE
 #include "model/Layer.h"                       // for Layer
 #include "model/Shape.h"                       // for Shape
@@ -11,7 +10,7 @@
 #include "model/ShapeTypes.h"                  // for ShapeEnd, ShapeId
 
 SelectionBindingTargets::SelectionBindingTargets(const Layer& layer, std::span<const Element* const> selected,
-                                                 const SelectionTransform& t):
+                                                 const ShownCopy& shown):
         layerTargets(layer) {
     for (const Element* e: selected) {
         if (!e) {
@@ -22,8 +21,7 @@ SelectionBindingTargets::SelectionBindingTargets(const Layer& layer, std::span<c
             continue;
         }
         this->selectedIds.insert(id);
-        auto cloned = e->clone();
-        t.apply(*cloned);
+        auto cloned = shown(*e);
         if (xoj::shape::bindTargetGeometry(*cloned).has_value()) {
             this->clones.emplace(id, std::move(cloned));
         }
@@ -72,11 +70,11 @@ BindingFollower::BindingFollower(Layer& layer, std::span<const Element* const> s
     }
 }
 
-auto BindingFollower::update(const SelectionTransform& t) -> Range {
+auto BindingFollower::update(const ShownCopy& shown) -> Range {
     if (this->followers.empty() || !this->layer) {
         return {};
     }
-    SelectionBindingTargets targets(*this->layer, this->selectedElements, t);
+    SelectionBindingTargets targets(*this->layer, this->selectedElements, shown);
     Range changed;
     for (FollowerEntry& entry: this->followers) {
         const Range before(entry.shape->getBoundingBox());

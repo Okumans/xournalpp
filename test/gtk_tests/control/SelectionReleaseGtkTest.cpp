@@ -39,8 +39,12 @@
 #include "model/Text.h"
 #include "model/TextAlignment.h"
 #include "undo/UndoRedoHandler.h"
+#include "util/serializing/BinObjectEncoding.h"
+#include "util/serializing/ObjectInputStream.h"
+#include "util/serializing/ObjectOutputStream.h"
 
 #include "ToolFixture.h"
+#include "config.h"
 
 namespace {
 
@@ -779,6 +783,91 @@ TEST_F(SelectionReleaseGtk, undoAfterDeletingAMovedSelection) {
         undoAll();
         EXPECT_EQ(savedXml(), original);
     }
+}
+
+TEST_F(SelectionReleaseGtk, copyAndPasteOfATurnedAndResizedSelection) {
+    for (const Kind& kind: kinds()) {
+        SCOPED_TRACE(kind.name);
+        EditSelection* selection = select(prepare(kind));
+        for (const Gesture& g: {MOVE, WIDER, ROTATE, TALLER}) {
+            perform(selection, g);
+        }
+        Numbers copied = measure(**selection->getElementsView().begin());
+
+        ObjectOutputStream out(new BinObjectEncoding());
+        out.writeString(PROJECT_STRING);
+        selection->serialize(out);
+        GString* data = out.stealData();
+        ObjectInputStream in;
+        ASSERT_TRUE(in.read(data->str, data->len));
+        control->getUndoRedoHandler()->clearContents();
+        static_cast<ClipboardListener*>(control.get())->clipboardPasteXournal(in);
+        g_string_free(data, true);
+
+        // The same somewhere else
+        EditSelection* pasted = xournal->getSelection();
+        const Numbers found = measure(**pasted->getElementsView().begin());
+        const double dx = found.at("box x") - copied.at("box x"), dy = found.at("box y") - copied.at("box y");
+        for (auto& [name, value]: copied) {
+            if (name.ends_with(" x")) {
+                value += dx;
+            } else if (name.ends_with(" y")) {
+                value += dy;
+            }
+        }
+        EXPECT_EQ(differences(copied, found), "");
+        const std::string open = savedXml();
+        control->clearSelectionEndText();
+        EXPECT_EQ(savedXml(), open);
+        control->getUndoRedoHandler()->undo();
+        EXPECT_FALSE(control->getUndoRedoHandler()->canUndo()) << "pasting is one step";
+    }
+}
+
+TEST_F(SelectionReleaseGtk, theCopiedPictureIsTurnedToo) {
+    const Kind& rectangle = *std::find_if(kinds().begin(), kinds().end(),
+                                          [](const Kind& k) { return std::string(k.name) == "rectangle with label"; });
+    EditSelection* selection = select(prepare(rectangle));
+    perform(selection, WIDER);
+    perform(selection, {CURSOR_SELECTION_ROTATE, 0, 0, 0, 0, PI / 2});
+    ASSERT_TRUE(control->copy());
+
+    GdkTexture* texture = nullptr;
+    bool done = false;
+    auto result = std::pair(&texture, &done);
+    gdk_clipboard_read_texture_async(
+            gtk_widget_get_clipboard(xournal->getWidget()), nullptr,
+            +[](GObject* source, GAsyncResult* res, gpointer data) {
+                auto* out = static_cast<decltype(result)*>(data);
+                *out->first = gdk_clipboard_read_texture_finish(GDK_CLIPBOARD(source), res, nullptr);
+                *out->second = true;
+            },
+            &result);
+    while (!done) {
+        g_main_context_iteration(nullptr, true);
+    }
+    ASSERT_NE(texture, nullptr);
+    const auto rect = selection->getRect();
+    EXPECT_NEAR(static_cast<double>(gdk_texture_get_width(texture)) / gdk_texture_get_height(texture),
+                rect.height / rect.width, 0.02);
+    g_object_unref(texture);
+}
+
+TEST_F(SelectionReleaseGtk, droppedBesideThePagesItGoesBackWhereTheDragStarted) {
+    const auto elements = prepare(kinds().front());
+    EditSelection* selection = select(elements);
+    perform(selection, ROTATE);
+    perform(selection, MOVE);
+    const std::string before = savedXml();
+    const auto rect = selection->getRect();
+    perform(selection, {CURSOR_SELECTION_MOVE, 0, 0, 5000, 5000, 0});
+    EXPECT_EQ(selection->getRect(), rect);
+    EXPECT_EQ(savedXml(), before);
+    control->clearSelectionEndText();
+    EXPECT_EQ(savedXml(), before);
+    control->getUndoRedoHandler()->undo();
+    control->getUndoRedoHandler()->undo();
+    EXPECT_FALSE(control->getUndoRedoHandler()->canUndo()) << "nothing happened that could be undone";
 }
 
 }  // namespace

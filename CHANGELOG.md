@@ -258,6 +258,13 @@ Changes of the Okumans/xournalpp fork:
 * Errors of a plugin while Xournal++ starts are shown in front of the window
 * While a text box or a shape label is edited, its page thumbnails and layer
   previews show it as it was, instead of leaving a gap
+* Undo and redo of resized or turned elements give exactly the state before and
+  after: a shape at an angle to its selection used to come back up to 6 pt too
+  tall. Undoing the deletion of a selection that was just moved, resized or
+  turned no longer puts the elements where they were before that
+* A line width chosen while resized elements are still selected is the one they
+  get. Elements dropped beside all pages return at once to where they were
+* The picture of copied elements for other programs shows them resized and turned
 
 ## 1.3.8
 
