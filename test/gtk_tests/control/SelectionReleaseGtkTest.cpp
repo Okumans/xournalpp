@@ -370,6 +370,9 @@ protected:
         for (const Element* e: elements) {
             refs.emplace_back(e, page->getSelectedLayer()->indexOf(e));
         }
+        EXPECT_TRUE(std::all_of(refs.begin(), refs.end(), [](const auto& ref) {
+            return ref.pos != Element::InvalidIndex;
+        })) << "not on the page";
         std::sort(refs.begin(), refs.end());
         auto selection = SelectionFactory::createFromElementsOnActiveLayer(control.get(), page, view, std::move(refs));
         EditSelection* raw = selection.get();
@@ -760,8 +763,11 @@ TEST_F(SelectionReleaseGtk, saveEscapeAndCloseDuringAGesture) {
 
             perform(selection, g);
             EXPECT_EQ(savedXml(), during) << "what is saved during the gesture is what its release gives";
+            control->clearSelectionEndText();
             control->getUndoRedoHandler()->undo();
+            EXPECT_EQ(savedXml(), before) << "undone";
             perform(select(elements), g, false);
+            EXPECT_NE(savedXml(), before);
             control->clearSelectionEndText();  // as closing the document does
             EXPECT_EQ(savedXml(), before) << "closed";
         }
