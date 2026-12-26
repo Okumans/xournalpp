@@ -9,9 +9,11 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../SelectNew.h"
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolEnums.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/RecolorParameters.h"
 #include "control/settings/Settings.h"
@@ -67,7 +69,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         page = control->getCurrentPage();
         ASSERT_TRUE(page);
         window->show(nullptr);
@@ -108,8 +110,8 @@ TEST_F(Phase1IdleLoopRegressionTest, RotatedSelectionDoesNotSpinIdleLoop) {
     stroke->setWidth(2);
     stroke->addPoint(Point(100, 100));
     stroke->addPoint(Point(220, 180));
-    auto selectionOwner = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
-                                                                      pageView, std::move(stroke));
+    auto selectionOwner =
+            xoj::test::selectNew(control.get(), page, page->getSelectedLayer(), pageView, std::move(stroke));
     auto* selection = selectionOwner.get();
     view->setSelection(selectionOwner.release());
 
@@ -162,8 +164,8 @@ TEST_F(Phase1IdleLoopRegressionTest, SelectionBufferFollowsTheSurfaceScale) {
     stroke->setColor(Colors::black);
     stroke->addPoint(Point(100, 100));
     stroke->addPoint(Point(220, 180));
-    auto selectionOwner = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
-                                                                      pageView, std::move(stroke));
+    auto selectionOwner =
+            xoj::test::selectNew(control.get(), page, page->getSelectedLayer(), pageView, std::move(stroke));
     auto* selection = selectionOwner.get();
     view->setSelection(selectionOwner.release());
 
@@ -206,8 +208,8 @@ TEST_F(Phase1IdleLoopRegressionTest, WideSelectionIsPaintedOnAScaledSurface) {
     stroke->setColor(Colors::black);
     stroke->addPoint(Point(100, 100));
     stroke->addPoint(Point(20100, 100));
-    auto selectionOwner = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
-                                                                      pageView, std::move(stroke));
+    auto selectionOwner =
+            xoj::test::selectNew(control.get(), page, page->getSelectedLayer(), pageView, std::move(stroke));
     auto* selection = selectionOwner.get();
     view->setSelection(selectionOwner.release());
 

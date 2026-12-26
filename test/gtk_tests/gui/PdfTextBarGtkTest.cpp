@@ -13,6 +13,7 @@
 #include <gdk/gdk.h>
 
 #include "control/ToolHandler.h"
+#include "control/files/DocumentOpener.h"
 #include "control/interaction/PageLinks.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/PdfElemSelection.h"
@@ -40,7 +41,7 @@ protected:
             return;
         }
         const auto loaded = std::make_shared<bool>(false);  // for a late callback
-        control->openFileWithoutSavingTheCurrentDocument(
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(
                 fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp.bg.pdf")), false, 0,
                 [loaded](bool ok) { *loaded = ok; });
         ASSERT_TRUE(*loaded);

@@ -94,10 +94,12 @@ protected:
         auto contents = std::make_unique<EditSelectionContents>(xoj::util::Rectangle<double>{0, 0, 200, 200},
                                                                 xoj::util::Rectangle<double>{0, 0, 200, 200}, page,
                                                                 layer, nullptr);
-        Element::Index order = 0;
+        std::vector<SelectedElement> selected;
         for (auto& e: elements) {
-            contents->addElement(std::move(e), order++);
+            selected.push_back({e.get(), static_cast<Element::Index>(layer->getElements().size())});
+            layer->addElement(std::move(e));
         }
+        contents->setElements(selected);
         return contents;
     }
 

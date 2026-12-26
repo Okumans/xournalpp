@@ -620,7 +620,7 @@ void Plugin::deliverEvent(int handler, xoj::events::Event event, const xoj::even
     }
     lua_State* L = lua.get();
     it->second.run->push(L);
-    if (!xoj::plugin::api::pushChange(L, control, event, set)) {
+    if (!xoj::plugin::api::pushChange(L, control, event, set, id)) {
         lua_pop(L, 1);
         return;
     }

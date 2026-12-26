@@ -379,24 +379,30 @@ bool MediaAnimationController::reconcile(gint64 nowMonotonicUs) {
             return false;
         }
 
-        std::vector<const Layer*> visibleLayers;
+        std::vector<std::vector<const Element*>> visibleLayers;
         for (const auto& vp: visiblePages) {
             PageRef page = vp.view->getPage();
             if (!page) {
                 continue;
             }
+            // The selected elements are drawn by the selection, on top of the page: they are its targets, see above
+            const EditSelection* selection = this->xournal->getSelection();
+            const auto selected = selection ? selection->getHiddenElements(page) : nullptr;
             visibleLayers.clear();
             for (const Layer* layer: page->getLayersView()) {
                 if (layer && layer->isVisible()) {
-                    visibleLayers.push_back(layer);
+                    visibleLayers.push_back(layer->getElementsView().clone());
+                    if (selected) {
+                        std::erase_if(visibleLayers.back(), [&](const Element* e) { return selected->hides(e); });
+                    }
                 }
             }
 
             for (size_t li = 0; li < visibleLayers.size(); ++li) {
-                const auto elems = visibleLayers[li]->getElementsView();
+                const auto& elems = visibleLayers[li];
                 for (size_t ei = 0; ei < elems.size(); ++ei) {
                     const Element* elem = elems[ei];
-                    if (!elem || elem->getType() != ELEMENT_IMAGE) {
+                    if (elem->getType() != ELEMENT_IMAGE) {
                         continue;
                     }
                     const auto* img = static_cast<const Image*>(elem);
@@ -411,15 +417,15 @@ bool MediaAnimationController::reconcile(gint64 nowMonotonicUs) {
 
                     bool occluded = false;
                     for (size_t ej = ei + 1; ej < elems.size(); ++ej) {
-                        if (elems[ej] && elems[ej]->getBoundingBox().intersects(bounds)) {
+                        if (elems[ej]->getBoundingBox().intersects(bounds)) {
                             occluded = true;
                             break;
                         }
                     }
                     if (!occluded) {
                         for (size_t lj = li + 1; lj < visibleLayers.size(); ++lj) {
-                            for (const Element* higher: visibleLayers[lj]->getElementsView()) {
-                                if (higher && higher->getBoundingBox().intersects(bounds)) {
+                            for (const Element* higher: visibleLayers[lj]) {
+                                if (higher->getBoundingBox().intersects(bounds)) {
                                     occluded = true;
                                     break;
                                 }

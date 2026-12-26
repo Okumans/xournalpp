@@ -23,6 +23,7 @@
 #include "../PageViewTestPeer.h"
 #include "control/Control.h"
 #include "control/events/AppEvents.h"
+#include "control/files/DocumentOpener.h"
 #include "gui/XournalView.h"
 #include "model/Font.h"
 #include "model/PageType.h"
@@ -137,7 +138,7 @@ protected:
                                       cairo_pdf_outline_flags_t(0));
         cairo_destroy(cr);
         cairo_surface_destroy(surface);
-        control->openFileWithoutSavingTheCurrentDocument(pdfPath, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(pdfPath, false, -1, [](bool) {});
         runMainLoop();
         ASSERT_EQ(control->getDocument()->getPageCount(), 2U);
         showTab(0);  // Contents

@@ -12,6 +12,7 @@
 #include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/UndoRedoController.h"
+#include "control/files/DocumentOpener.h"
 #include "control/interaction/ElementInteraction.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
@@ -64,7 +65,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         page = control->getCurrentPage();
         ASSERT_TRUE(page);
         window->show(nullptr);
@@ -206,7 +207,8 @@ TEST_F(BendPointHandle, MidpointClickAndCancelRestore) {
     // Cancel mid-drag removes tentative bend point
     sel->mouseDown(CURSOR_SELECTION_HANDLE, mid.x * zoom, mid.y * zoom);
     sel->mouseMove(200.0 * zoom, 120.0 * zoom, false, false);
-    EXPECT_EQ(arrow->getPoints().size(), 3U);
+    EXPECT_EQ(static_cast<const Shape*>(sel->getShownElement())->getPoints().size(), 3U);
+    EXPECT_EQ(arrow->getPoints().size(), 2U) << "the arrow on the layer changes at the release";
     EXPECT_TRUE(sel->cancelDrag());
     EXPECT_EQ(arrow->getPoints().size(), 2U);
     EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());

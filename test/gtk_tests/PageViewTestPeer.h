@@ -51,6 +51,11 @@ struct PageViewTestPeer {
         std::lock_guard lock(v->repaintRectMutex);
         return v->rerenderRects;
     }
+    /// The whole page is to be rendered again
+    static bool rendersAll(XojPageView* v) {
+        std::lock_guard lock(v->repaintRectMutex);
+        return v->rerenderComplete;
+    }
     /// The surface of the page buffer, or nullptr before the first render
     static cairo_surface_t* buffer(XojPageView* v) {
         std::lock_guard lock(v->drawingMutex);

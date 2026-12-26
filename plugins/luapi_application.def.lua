@@ -1109,6 +1109,9 @@ local Process = {}
 
 xoj.process = {}
 
+---What the plugin keeps between starts of Xournal++
+xoj.settings = {}
+
 ---The plugin itself. It may also have a global function onUnload(), which is called before the plugin is
 ---switched off or loaded again (not when the program ends). It gets little time, and an error in it does
 ---not stop the unloading.
@@ -1141,8 +1144,8 @@ function Command:setEnabled(enabled) end
 --- Example: focus:setLabel("Leave focus mode")
 function Command:setLabel(label) end
 
---- Kills the program and everything it started. `onDone` is not called after this. Calling it again, or after the program
---- has ended, does nothing.
+--- Kills the program and everything it started. `onDone` is not called after this. Calling it again, or after the
+--- program has ended, does nothing.
 --- 
 --- Example: process:cancel()
 function Process:cancel() end
@@ -1203,10 +1206,12 @@ function xoj.commands.run(id) end
 ---  - "currentPageChanged": `page`: the number of the current page
 ---  - "toolChanged": another tool was chosen (not another color or size), see app.getToolInfo()
 ---  - "saved": the document was saved
+---  - "settingsChanged": settings of this plugin were set or removed, see xoj.settings. `names`: a list of their names,
+---    sorted. Setting a value which a setting has already is no change.
 --- 
 --- Every table has `origin`: the id of the plugin whose changes these are, or "" for the user or for several. A function
---- may change the document itself: then it is called again in the next delivery, with its own id as origin. One which
---- does this 8 times in a row without the user doing anything is switched off.
+--- may change the document or a setting itself: then it is called again in the next delivery, with its own id as origin.
+--- One which does this 8 times in a row without the user doing anything is switched off.
 --- 
 --- A call has 200 ms. A function which fails 3 times in a row is switched off until the plugin is loaded again.
 --- 
@@ -1257,6 +1262,45 @@ function xoj.plugin.reload() end
 --- local process = xoj.process.run{ argv = { "git", "status", "--short" }, cwd = "/home/me/notes",
 ---                                  onDone = function(result) print(result.code, result.stdout) end }
 function xoj.process.run(opts) end
+
+--- Reads a setting of this plugin, see xoj.settings.set. Each call gives a new table.
+--- 
+--- @param name string
+--- @return any the value, or nil if there is none. If the stored text is broken, nil and what is wrong with it; it stays
+--- as it is until the plugin sets or removes the setting.
+--- 
+--- Example: local width = xoj.settings.get("width") or 100
+function xoj.settings.get(name) end
+
+--- The names of all settings of this plugin, sorted.
+--- 
+--- @return string[]
+--- 
+--- Example: for _, name in ipairs(xoj.settings.names()) do print(name) end
+function xoj.settings.names() end
+
+--- Forgets a setting.
+--- 
+--- @param name string
+--- @return boolean whether there was one
+--- 
+--- Example: xoj.settings.remove("recent")
+function xoj.settings.remove(name) end
+
+--- Keeps a value under a name, also after Xournal++ is closed. Only this plugin sees it: it is found again by the id of
+--- the plugin ("id=" in plugin.ini, else the name of its folder), also after it was switched off or not installed.
+--- 
+--- A value is a text of valid UTF-8, a number (whole numbers stay whole numbers), true or false, or a table of these:
+--- either a list (keys 1, 2, 3 and so on without gaps) or a table with texts as keys, nested at most 32 deep. Metatables
+--- are not kept, and an empty table is read back as an empty table. Not stored: nil (see xoj.settings.remove),
+--- functions, userdata, tables which contain themselves, NaN and infinity. A value may take up to 64 KB, as JSON text,
+--- and all settings of a plugin 1 MB; larger data belongs into a file, see app.getFolder().
+--- 
+--- @param name string 1 to 128 bytes of valid text
+--- @param value any
+--- 
+--- Example: xoj.settings.set("recent", { "a.pdf", "b.pdf" })
+function xoj.settings.set(name, value) end
 
 --- Calls a function again and again, until the timer is removed or the plugin ends. The function gets the timer, so that
 --- it can remove it: a function which is to run once does that.

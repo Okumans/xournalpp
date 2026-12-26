@@ -14,11 +14,13 @@
 #include <gtk/gtk.h>
 
 #include "../DocumentEdit.h"
+#include "../SelectNew.h"
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
 #include "control/actions/ActionDatabase.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/Settings.h"
@@ -93,7 +95,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         page = control->getCurrentPage();
         ASSERT_TRUE(page);
         control->selectTool(TOOL_PEN);
@@ -175,8 +177,8 @@ TEST_F(DrawingInteractionTest, selectionCursorTracksHoverPressAndReleaseAcrossTo
         stroke->setWidth(2);
         stroke->addPoint(Point(80, 80));
         stroke->addPoint(Point(180, 180));
-        auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
-                                                                     pageView, std::move(stroke));
+        auto selection =
+                xoj::test::selectNew(control.get(), page, page->getSelectedLayer(), pageView, std::move(stroke));
         view->setSelection(selection.release());
         cursor->setInsidePage(true);
         event.state = GdkModifierType(0);
@@ -219,8 +221,7 @@ TEST_F(DrawingInteractionTest, smartSelectTextCursorStaysInsideTheEditor) {
     text->setText("Editable text");
     text->setFont(XojFont("Sans", 20));
     text->move(100, 100);
-    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
-                                                                 pageView, std::move(text));
+    auto selection = xoj::test::selectNew(control.get(), page, page->getSelectedLayer(), pageView, std::move(text));
     view->setSelection(selection.release());
     view->getCursor()->setInsidePage(true);
     pageView->onButtonDoublePressEvent(pos(105, 105));
@@ -266,8 +267,8 @@ TEST_F(DrawingInteractionTest, shiftLocksSelectionMovementAndModifiersUpdateWith
         stroke->setWidth(2);
         stroke->addPoint(Point(100, 100));
         stroke->addPoint(Point(200, 200));
-        auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
-                                                                     view->getViewFor(0), std::move(stroke));
+        auto selection = xoj::test::selectNew(control.get(), page, page->getSelectedLayer(), view->getViewFor(0),
+                                              std::move(stroke));
         view->setSelection(selection.release());
         auto* selected = view->getSelection();
         const auto start = selected->getSnappedBounds();
@@ -305,8 +306,8 @@ TEST_F(DrawingInteractionTest, shiftMovementPreservesTheLockedCoordinateWithGrid
     stroke->setWidth(2);
     stroke->addPoint(Point(103, 107));
     stroke->addPoint(Point(203, 207));
-    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
-                                                                 view->getViewFor(0), std::move(stroke));
+    auto selection =
+            xoj::test::selectNew(control.get(), page, page->getSelectedLayer(), view->getViewFor(0), std::move(stroke));
     view->setSelection(selection.release());
     auto* selected = view->getSelection();
     const auto start = selected->getSnappedBounds();
@@ -387,8 +388,7 @@ TEST_F(DrawingInteractionTest, smartSelectShiftRectangleStillAddsToTheExistingSe
     auto first = std::make_unique<Stroke>();
     first->addPoint(Point(100, 100));
     first->addPoint(Point(150, 150));
-    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
-                                                                 pageView, std::move(first));
+    auto selection = xoj::test::selectNew(control.get(), page, page->getSelectedLayer(), pageView, std::move(first));
     view->setSelection(selection.release());
     auto second = std::make_unique<Stroke>();
     second->addPoint(Point(300, 300));
@@ -1049,7 +1049,8 @@ TEST_F(DrawingInteractionTest, pdfScrollZoomAndInkStress) {
     cairo_destroy(cr);
     cairo_surface_destroy(surface);
     const auto loaded = std::make_shared<bool>(false);  // for a late callback
-    control->openFileWithoutSavingTheCurrentDocument(fs::path(filename), false, 0, [loaded](bool ok) { *loaded = ok; });
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(fs::path(filename), false, 0,
+                                                                         [loaded](bool ok) { *loaded = ok; });
     ASSERT_TRUE(*loaded);
     auto* view = window->getXournal();
     std::vector<double> pageReadyMs;
@@ -1101,7 +1102,7 @@ TEST_F(DrawingInteractionTest, pdfScrollZoomAndInkStress) {
 
 TEST_F(DrawingInteractionTest, pdfTextCanBeHighlightedInAChosenColorWithoutLeavingSmartSelect) {
     const auto loaded = std::make_shared<bool>(false);  // for a late callback
-    control->openFileWithoutSavingTheCurrentDocument(
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(
             fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp.bg.pdf")), false, 0,
             [loaded](bool ok) { *loaded = ok; });
     ASSERT_TRUE(*loaded);
@@ -1127,7 +1128,7 @@ TEST_F(DrawingInteractionTest, pdfTextCanBeHighlightedInAChosenColorWithoutLeavi
 
 TEST_F(DrawingInteractionTest, presetColorHighlightsPdfTextInOneClickAndSupportsUndo) {
     const auto loaded = std::make_shared<bool>(false);  // for a late callback
-    control->openFileWithoutSavingTheCurrentDocument(
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(
             fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp.bg.pdf")), false, 0,
             [loaded](bool ok) { *loaded = ok; });
     ASSERT_TRUE(*loaded);
@@ -1160,8 +1161,7 @@ TEST_F(DrawingInteractionTest, shapeStyleEditResizesTheSelectionFrame) {
     auto* pageView = view->getViewFor(0);
     auto line = Shape::makeLinear(ShapeKind::Line, {{100, 100}, {200, 100}}, Color(0xff000000U), ShapeStyle{});
     Shape* shape = line.get();
-    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
-                                                                 pageView, std::move(line));
+    auto selection = xoj::test::selectNew(control.get(), page, page->getSelectedLayer(), pageView, std::move(line));
     view->setSelection(selection.release());
     ASSERT_NE(view->getSelection(), nullptr);
 
@@ -1215,8 +1215,7 @@ TEST_F(DrawingInteractionTest, shapeStyleEditKeepsTheSelectionOnItsOwnPage) {
 
     auto line = Shape::makeLinear(ShapeKind::Line, {{100, 100}, {200, 100}}, Color(0xff000000U), ShapeStyle{});
     Shape* shape = line.get();
-    auto selection = SelectionFactory::createFromFloatingElement(control.get(), pageA, pageA->getSelectedLayer(), viewA,
-                                                                 std::move(line));
+    auto selection = xoj::test::selectNew(control.get(), pageA, pageA->getSelectedLayer(), viewA, std::move(line));
     view->setSelection(selection.release());
 
     // The current page follows the scrolling: page B is current while page A holds the selection
@@ -1281,8 +1280,8 @@ TEST_F(DrawingInteractionTest, shapeStyleRowKeepsTheKeyboardFocusAcrossEdits) {
     auto rect = Shape::makeClosed(ShapeKind::Rectangle, xoj::shape::Frame{{150, 130}, 100, 60, 0}, Color(0xff000000U),
                                   ShapeStyle{});
     Shape* shape = rect.get();
-    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
-                                                                 view->getViewFor(0), std::move(rect));
+    auto selection =
+            xoj::test::selectNew(control.get(), page, page->getSelectedLayer(), view->getViewFor(0), std::move(rect));
     view->setSelection(selection.release());
     auto pump = [](int ms) {
         const gint64 end = g_get_monotonic_time() + ms * 1000;
@@ -1346,8 +1345,8 @@ TEST_F(DrawingInteractionTest, shapeStyleRowHandsTheFocusToTheCanvasWhenItHides)
     auto* view = window->getXournal();
     auto rect = Shape::makeClosed(ShapeKind::Rectangle, xoj::shape::Frame{{150, 130}, 100, 60, 0}, Color(0xff000000U),
                                   ShapeStyle{});
-    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
-                                                                 view->getViewFor(0), std::move(rect));
+    auto selection =
+            xoj::test::selectNew(control.get(), page, page->getSelectedLayer(), view->getViewFor(0), std::move(rect));
     view->setSelection(selection.release());
     pumpMain(100);
     auto* bar = window->getStyleBar();
@@ -1378,8 +1377,8 @@ TEST_F(DrawingInteractionTest, shapeStyleRowHandsTheFocusToTheCanvasFromAnOpenPo
     auto* view = window->getXournal();
     auto rect = Shape::makeClosed(ShapeKind::Rectangle, xoj::shape::Frame{{150, 130}, 100, 60, 0}, Color(0xff000000U),
                                   ShapeStyle{});
-    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
-                                                                 view->getViewFor(0), std::move(rect));
+    auto selection =
+            xoj::test::selectNew(control.get(), page, page->getSelectedLayer(), view->getViewFor(0), std::move(rect));
     view->setSelection(selection.release());
     pumpMain(100);
     auto* bar = window->getStyleBar();
@@ -1501,8 +1500,8 @@ TEST_F(DrawingInteractionTest, clearSelectionGivesTheFocusBackToTheCanvasUnlessT
     auto select = [&]() {
         auto rect = Shape::makeClosed(ShapeKind::Rectangle, xoj::shape::Frame{{150, 130}, 100, 60, 0},
                                       Color(0xff000000U), ShapeStyle{});
-        auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
-                                                                     view->getViewFor(0), std::move(rect));
+        auto selection = xoj::test::selectNew(control.get(), page, page->getSelectedLayer(), view->getViewFor(0),
+                                              std::move(rect));
         view->setSelection(selection.release());
         pumpMain(50);
     };

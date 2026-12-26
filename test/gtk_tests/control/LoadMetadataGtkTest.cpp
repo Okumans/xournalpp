@@ -16,6 +16,7 @@
 #include <gtest/gtest.h>
 
 #include "../gui/SidebarGtkFixture.h"
+#include "control/files/DocumentOpener.h"
 #include "control/settings/MetadataManager.h"
 #include "control/zoom/ZoomControl.h"
 
@@ -38,7 +39,8 @@ protected:
         ASSERT_TRUE(MetadataManager::getForFile(file));
         control->getZoomControl()->setZoomFitMode(false);
         const auto loaded = std::make_shared<bool>(false);  // for a late callback
-        control->openFileWithoutSavingTheCurrentDocument(file, false, 0, [loaded](bool ok) { *loaded = ok; });
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(file, false, 0,
+                                                                             [loaded](bool ok) { *loaded = ok; });
         ASSERT_TRUE(*loaded);
     }
 };

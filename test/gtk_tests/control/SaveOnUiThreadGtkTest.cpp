@@ -19,6 +19,7 @@
 #include <zlib.h>
 
 #include "control/exportformat/ExportFormatRegistry.h"
+#include "control/files/DocumentSaver.h"
 #include "control/jobs/CustomExportJob.h"
 #include "control/jobs/ExportParameters.h"
 #include "control/jobs/SaveJob.h"
@@ -138,7 +139,7 @@ protected:
 TEST_F(SaveOnUiThreadGtk, aSelectionTakenBeforeTheWriteIsInTheFile) {
     holdWorker();
     const auto saved = std::make_shared<std::optional<bool>>();  // for a late callback
-    control->save([saved](bool ok) { *saved = ok; });
+    control->getDocumentSaver().save([saved](bool ok) { *saved = ok; });
     selectUpperStroke();
     releaseWorker();
 
@@ -151,7 +152,7 @@ TEST_F(SaveOnUiThreadGtk, aSelectionTakenBeforeTheWriteIsInTheFile) {
 TEST_F(SaveOnUiThreadGtk, aSaveWritesWhatTheDocumentHeldWhenItWasAskedFor) {
     holdWorker();
     const auto saved = std::make_shared<std::optional<bool>>();  // for a late callback
-    control->save([saved](bool ok) { *saved = ok; });
+    control->getDocumentSaver().save([saved](bool ok) { *saved = ok; });
     // A selection is restyled without the document's lock: a worker reading it now would race with this
     selectUpperStroke();
     control->getUndoRedoHandler()->addUndoAction(xournal->getSelection()->setColor(Color(0xff0000U)));
@@ -201,7 +202,7 @@ protected:
         doc->setPreview(nullptr);
         doc->unlock();
         const auto saved = std::make_shared<std::optional<bool>>();  // for a late callback
-        control->save([saved](bool ok) { *saved = ok; });
+        control->getDocumentSaver().save([saved](bool ok) { *saved = ok; });
         drainWorker();
         ASSERT_EQ(*saved, std::optional<bool>(true));
 

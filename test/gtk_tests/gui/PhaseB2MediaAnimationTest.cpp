@@ -18,6 +18,7 @@
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/RecolorParameters.h"
@@ -219,7 +220,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         ASSERT_TRUE(control->getCurrentPage());
 
         window->show(nullptr);
@@ -421,7 +422,7 @@ TEST_F(PhaseB2MediaAnimationTest, LazyLoadedAnimatedGifFromXoppDiscoveredWithout
 
     // Stop scheduler first to verify discovery happens purely on document load/sync without needing RenderJob!
     control->getScheduler()->stop();
-    control->openFileWithoutSavingTheCurrentDocument(xoppPath, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(xoppPath, false, -1, [](bool) {});
     // The GIF sits at the top of the page; make sure the viewport shows it (the initial scroll offset is not
     // guaranteed), then wait for the controller to discover it. The scheduler is stopped, so no RenderJob can help.
     xv()->scrollTo(0);
@@ -802,16 +803,23 @@ TEST_F(PhaseB2MediaAnimationTest, EditSelectionAnimatesAndResumesGpuOverlayOnDes
     drainMainContext();
     EXPECT_GE(mc()->getUnobstructedOverlayCount(), 1U);
 
-    // Re-select an element on page 0, move the selection onto page 1 so sourceView != view, and trigger pageDeleted(0)
-    // directly while EditSelection still holds sourceView == page 0 (and again via Control::deletePage())
+    // Re-select an element on page 0, drag the selection onto page 1 so sourceView != view, and trigger pageDeleted(0)
+    // directly while the drag goes on
     ASSERT_FALSE(page0->getSelectedLayer()->getElements().empty());
     const Element* movedTarget = page0->getSelectedLayer()->getElements().front().get();
     auto selCrossPage =
             SelectionFactory::createFromElementOnActiveLayer(control.get(), page0, xv()->getViewFor(0), movedTarget);
     xv()->setSelection(selCrossPage.release());
     drainMainContext();
-    xv()->getSelection()->moveSelection(0.0, 900.0, true);
-    drainMainContext();
+    {
+        auto* const sel = xv()->getSelection();
+        const auto box = sel->getRect();
+        const double zoom = window->getXournal()->getZoom();
+        const double x = (box.x + box.width / 2) * zoom, y = (box.y + box.height / 2) * zoom;
+        const double down = xv()->getViewFor(1)->getPixelPosition().y - xv()->getViewFor(0)->getPixelPosition().y;
+        sel->mouseDown(CURSOR_SELECTION_MOVE, x, y);
+        sel->mouseMove(x, y + down, false, false);
+    }
     ASSERT_NE(xv()->getSelection(), nullptr);
     ASSERT_EQ(xv()->getSelection()->getSourceView(), xv()->getViewFor(0));
     ASSERT_EQ(xv()->getSelection()->getView(), xv()->getViewFor(1));

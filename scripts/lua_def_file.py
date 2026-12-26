@@ -9,7 +9,8 @@ import os.path
 LUA_TABLES = {"commandsFunctions": "xoj.commands.", "commandMethods": "Command:",
               "pluginFunctions": "xoj.plugin.", "eventsFunctions": "xoj.events.",
               "subscriptionMethods": "Subscription:", "timerFunctions": "xoj.", "timerMethods": "Timer:",
-              "processFunctions": "xoj.process.", "processMethods": "Process:", "toastFunctions": "xoj."}
+              "processFunctions": "xoj.process.", "processMethods": "Process:", "toastFunctions": "xoj.",
+              "settingsFunctions": "xoj.settings."}
 
 # def gather_functions(file_name:str):
 def gather_functions(file_name):
@@ -272,6 +273,8 @@ if __name__ == "__main__":
         print("---@class Process", file=f_out)
         print("local Process = {}\n", file=f_out)
         print("xoj.process = {}\n", file=f_out)
+        print("---What the plugin keeps between starts of Xournal++", file=f_out)
+        print("xoj.settings = {}\n", file=f_out)
         print("---The plugin itself. It may also have a global function onUnload(), which is called before the plugin is", file=f_out)
         print("---switched off or loaded again (not when the program ends). It gets little time, and an error in it does", file=f_out)
         print("---not stop the unloading.", file=f_out)

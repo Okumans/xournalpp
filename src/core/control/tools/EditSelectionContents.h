@@ -11,7 +11,9 @@
 
 #pragma once
 
+#include <functional>     // for function
 #include <memory>         // for unique_ptr
+#include <span>           // for span
 #include <string>         // for string
 #include <unordered_map>  // for unordered_map
 #include <utility>        // for pair
@@ -25,6 +27,7 @@
 #include "model/ElementContainer.h"          // for ElementContainer
 #include "model/ElementGeometry.h"           // for ElementGeometryPtr
 #include "model/ElementInsertionPosition.h"  // for InsertionOrder
+#include "model/ElementWatcher.h"            // for ElementWatcher
 #include "model/LinkTarget.h"                // for LinkTargetPtr
 #include "model/PageRef.h"                   // for PageRef
 #include "model/Text.h"                      // for Text::InlineAttribute
@@ -33,9 +36,11 @@
 #include "util/Color.h"                      // for Color
 #include "util/Matrix.h"                     // for Matrix
 #include "util/PointerContainerView.h"       // for PointerContainerView
+#include "util/Range.h"                      // for Range
 #include "util/Rectangle.h"                  // for Rectangle
 #include "util/raii/GSourceURef.h"           // for GSourceURef
 #include "util/serializing/Serializable.h"   // for Serializable
+#include "view/HiddenElements.h"             // for HiddenElementsPtr
 
 #include "CursorSelectionType.h"  // for CursorSelectionType
 #include "SelectionTransform.h"   // for SelectionTransform, SelectionFrame
@@ -44,7 +49,6 @@ class UndoRedoHandler;
 class Layer;
 class XojPageView;
 class XournalView;
-class DeleteUndoAction;
 class LineStyle;
 class ObjectInputStream;
 class ObjectOutputStream;
@@ -57,7 +61,16 @@ struct StyleEdit;
 struct StyleApplyContext;
 }  // namespace xoj::stylebar
 
-class EditSelectionContents: public ElementContainer, public Serializable {
+/// An element of a selection, on its layer
+struct SelectedElement {
+    Element* e;
+    /// The place it takes on the layer of another page. Usually the one it has on its own, or on top if it was pasted
+    Element::Index home;
+};
+
+/// The elements of a selection stay on their layer, which owns them. This only refers to them, and changes them there
+/// with the document locked. It forgets them all as soon as one of them leaves the layer: see elementsLeave().
+class EditSelectionContents: public ElementContainer, public Serializable, private ElementWatcher {
 public:
     EditSelectionContents(xoj::util::Rectangle<double> bounds, xoj::util::Rectangle<double> snappedBounds,
                           const PageRef& sourcePage, Layer* sourceLayer, XojPageView* sourceView);
@@ -90,12 +103,6 @@ public:
     UndoActionPtr setFont(const XojFont& font);
 
     /**
-     * Fills the undo item if the selection is deleted
-     * the selection is cleared after
-     */
-    void fillUndoItem(DeleteUndoAction* undo);
-
-    /**
      * Fills the stroke, return an undo action
      * (Or nullptr if nothing done, e.g. because there is only an image)
      */
@@ -125,12 +132,11 @@ public:
     UndoActionPtr setTextFontSize(double size);
 
 public:
-    /**
-     * Add an element to the this selection
-     * @param orderInSourceLayer: specifies the index of the element from the source layer,
-     * in case we want to replace it back where it came from.
-     */
-    void addElement(ElementPtr e, Element::Index order);
+    /// Selects these elements instead of the ones before, bottom first
+    void setElements(const std::vector<SelectedElement>& elements);
+    auto getSelectedElements() const -> std::vector<SelectedElement>;
+    /// The element of a selection of one element; nullptr otherwise
+    auto getSingleElement() const -> Element* { return this->selected.size() == 1 ? this->selected.front() : nullptr; }
 
     /**
      * Returns all containing elements of this selection
@@ -139,24 +145,36 @@ public:
 
     void forEachElement(std::function<void(const Element*)> f) const override;
 
-    /**
-     * Returns the insert order of this selection
-     */
-    auto getInsertionOrder() const -> const InsertionOrder&;
+    /// For who draws the page of the elements: the selection draws them. Null if there are none
+    auto getHiddenElements() const -> const xoj::view::HiddenElementsPtr& { return this->hidden; }
 
-    /** replaces all elements by a new vector of elements
-     * @param newElements: the elements which should replace the old elements
-     * */
-    void replaceInsertionOrder(InsertionOrder newInsertionOrder);
+    /// Called when the layer is about to lose an element. The selection is empty then. The document is locked!
+    void setOnElementsGone(std::function<void()> f) { this->onElementsGone = std::move(f); }
 
-    /**
-     * Returns InsertionOrder of this selection and clears it
-     */
-    auto stealInsertionOrder() -> InsertionOrder;
+    /// Where the elements are, and those which it had before it lost them
+    auto getArea() const -> Range;
 
-    /// Goes on with copies of the elements, one for each of `originals` and in the same order, as if the gestures so
-    /// far had been made with them
-    void continueWithCopies(InsertionOrder copies, const std::vector<const Element*>& originals);
+    /// Takes the elements off their layer: with the places they had there. The selection is empty then.
+    [[nodiscard]] auto takeElementsOff() -> InsertionOrder;
+
+    struct Arranged {
+        InsertionOrderRef before;
+        InsertionOrderRef after;
+    };
+    /// Puts the elements elsewhere on their layer, lowest first. `newPlaces` changes the places they have now to those
+    /// in the resulting list.
+    auto arrange(const std::function<void(InsertionOrderRef&)>& newPlaces) -> Arranged;
+
+    /// Puts the elements on another layer of the page.
+    /// @return the places they had: Layer::moveElementsTo() brings them back exactly
+    auto moveToLayer(Layer* target) -> InsertionOrderRef;
+
+    /// Puts copies of the elements on the layer and goes on with them, as if the gestures so far had been made with
+    /// them. The originals stay where they are.
+    void continueWithCopies();
+
+    /// While the drag of a handle runs, a copy of the only element is shown in its place. nullptr: the element itself
+    void setShownInstead(const Element* copy);
 
 public:
     /**
@@ -209,10 +227,14 @@ public:
     /**
      * Gives the elements the geometry for the frame `now`. The document must not be locked: this function does that.
      * @param type a move counts as one, even to the very same coordinates of another layer or page
+     * @param layer, targetPage, targetView where the elements belong from now on. They go there if they are elsewhere
      * @return the undo step, to be added by the caller; nullptr if there is nothing to undo
      */
     [[nodiscard]] auto release(const SelectionFrame& now, CursorSelectionType type, Layer* layer,
-                               const PageRef& targetPage) -> UndoActionPtr;
+                               const PageRef& targetPage, XojPageView* targetView) -> UndoActionPtr;
+
+    /// Bound arrows may have been given another route since the release: that is what the release has made of them
+    void acceptReroutes();
 
     /// The frame around the elements as they are, i.e. the one of the last release
     auto getFrame() const -> const SelectionFrame& { return this->frame; }
@@ -229,6 +251,15 @@ private:
      * it will be recreated when the selection is painted next time
      */
     void deleteViewBuffer();
+
+    void elementsLeave(std::span<const Element* const> elements) override;
+    void layerGoes() override;
+    /// Forgets the elements. They are not touched.
+    void dropElements();
+    void setLayer(Layer* layer);
+    /// Takes the elements to `target`, each to its home. The document is locked.
+    auto moveElementsToLayer(Layer* target) -> InsertionOrderRef;
+    auto getHomes() const -> InsertionOrderRef;
 
     /// Paints copies of the elements as they are shown, on a page scaled by `zoom`
     void paintShownCopies(cairo_t* cr, double zoom, const SelectionFrame& now) const;
@@ -256,10 +287,10 @@ private:
     static auto repaintSelection(EditSelectionContents* selection) -> bool;
 
 public:
-    /**
-     * Gets the original view of the contents
-     */
-    XojPageView* getSourceView();
+    /// The view of the page the elements are on
+    XojPageView* getSourceView() const { return this->sourceView; }
+    auto getSourcePage() const -> const PageRef& { return this->sourcePage; }
+    Layer* getSourceLayer() const { return this->sourceLayer; }
 
 
     /**
@@ -298,17 +329,18 @@ private:
     bool restoreLineWidth = false;
 
     /**
-     * The selected element (the only one which are handled by this instance)
+     * The selected elements, in the order of the layer, which owns them
      */
     std::vector<Element*> selected;
 
-    /**
-     * Mapping of elements in the selection to the indexes from the original selection layer.
-     * Defines a insert order over the selection.
-     *
-     * Invariant: the insert order must be sorted by index in ascending order.
-     */
-    InsertionOrder insertionOrder;
+    /// SelectedElement::home of each of `selected`
+    std::vector<Element::Index> homes;
+    /// `selected`, for who draws the page and for asking whether an element is selected
+    xoj::view::HiddenElementsPtr hidden;
+    const Element* shownInstead = nullptr;
+    /// Where the elements were which left the layer
+    Range areaOfGone;
+    std::function<void()> onElementsGone;
 
     /**
      * The rendered elements
@@ -328,19 +360,13 @@ private:
      */
     xoj::util::GSourceURef rescaleId;
 
-    /**
-     * Source Page for Undo operations
-     */
+    /// The page the elements are on
     PageRef sourcePage;
 
-    /**
-     * Source Layer for Undo operations
-     */
+    /// The layer the elements are on. nullptr if it is gone
     Layer* sourceLayer;
 
-    /**
-     * Source View for Undo operations
-     */
+    /// The view of that page
     XojPageView* sourceView;
     XournalView* xournal = nullptr;
 };

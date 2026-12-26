@@ -129,7 +129,8 @@ public:
     const std::vector<fs::path>& getImageSidecars() const;
     void setImageSidecars(std::vector<fs::path> files);
 
-    /// Whoever takes elements off a layer for a while registers, so that they are still written with the document.
+    /// Whoever takes elements off a layer for a while, or changes them before it is final, registers,
+    /// so that they are still written with the document.
     /// May be called with the document locked or not
     void addElementHolder(const ElementHolder* holder);
     void removeElementHolder(const ElementHolder* holder);

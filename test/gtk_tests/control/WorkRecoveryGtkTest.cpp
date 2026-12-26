@@ -23,6 +23,10 @@
 #include "control/Control.h"
 #include "control/CrashHandler.h"
 #include "control/WorkRecovery.h"
+#include "control/files/Autosave.h"
+#include "control/files/DocumentCloser.h"
+#include "control/files/DocumentOpener.h"
+#include "control/files/DocumentSaver.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
@@ -146,7 +150,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         window->show(nullptr);
         control->getScheduler()->start();
         runMainLoop();
@@ -237,12 +241,12 @@ protected:
     }
 
     void open(const fs::path& file) {
-        control->openFile(file);
+        control->getDocumentOpener().openFile(file);
         runMainLoop(300);
     }
 
     void autosave() {
-        auto* job = new AutosaveJob(control.get());
+        auto* job = new AutosaveJob(control->getAutosave());
         control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
         job->unref();
         ASSERT_TRUE(runMainLoopUntil([&] { return !undoRedo().isChangedAutosave(); }));
@@ -251,7 +255,7 @@ protected:
 
     void save() {
         const auto saved = std::make_shared<std::optional<bool>>();  // for a late callback
-        control->save([saved](bool ok) { *saved = ok; });
+        control->getDocumentSaver().save([saved](bool ok) { *saved = ok; });
         ASSERT_TRUE(runMainLoopUntil([&] { return saved->has_value(); }));
         ASSERT_TRUE(**saved);
     }
@@ -412,11 +416,11 @@ TEST_F(WorkRecoveryGtk, closingRestoredWorkAsksToSave) {
     start();
     ASSERT_TRUE(isAsked("Restore autosaved work?"));
     answer(RESTORE);
-    control->close([](bool) {}, true);
+    control->getDocumentCloser().close([](bool) {}, true);
     ASSERT_TRUE(isAsked("not saved yet"));
     answer(CANCEL);
     EXPECT_TRUE(fs::exists(work.autosave));
-    control->close([](bool) {}, true);
+    control->getDocumentCloser().close([](bool) {}, true);
     ASSERT_TRUE(isAsked("not saved yet"));
     answer(DISCARD_CHANGES);
     EXPECT_FALSE(fs::exists(work.autosave));
@@ -526,14 +530,14 @@ TEST_F(WorkRecoveryGtk, theOwnAutosaveGoesWithSavingUndoingAndClosing) {
     draw();
     autosave();
     EXPECT_TRUE(hasAutosave());
-    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     EXPECT_FALSE(hasAutosave()) << "replaced";
 
     open(work.document);
     draw();
     autosave();
     EXPECT_TRUE(hasAutosave());
-    control->close([](bool) {}, true);
+    control->getDocumentCloser().close([](bool) {}, true);
     answer(DISCARD_CHANGES);
     EXPECT_FALSE(hasAutosave()) << "discarded";
     EXPECT_TRUE(fs::is_empty(records));
@@ -557,8 +561,8 @@ TEST_F(WorkRecoveryGtk, anAutosaveOfAReplacedDocumentIsNotKept) {
     writeNotebook(work.document, 1);
     open(work.document);
     draw();
-    auto* job = new AutosaveJob(control.get());
-    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    auto* job = new AutosaveJob(control->getAutosave());
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
     job->unref();
     runMainLoop(500);

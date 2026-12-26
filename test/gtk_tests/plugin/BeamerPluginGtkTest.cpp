@@ -25,6 +25,7 @@
 
 #ifdef ENABLE_PLUGINS
 
+#include "control/files/DocumentOpener.h"
 #include "plugin/Plugin.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -80,7 +81,8 @@ protected:
         const fs::path file = dir / "slides.pdf";
         writePdf(file, {labels.begin(), labels.end()});
         const auto loaded = std::make_shared<bool>(false);  // for a late callback
-        control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [loaded](bool ok) { *loaded = ok; });
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(file, false, -1,
+                                                                             [loaded](bool ok) { *loaded = ok; });
         ASSERT_TRUE(*loaded);
         runMainLoop();
     }

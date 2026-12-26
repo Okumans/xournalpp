@@ -3,7 +3,9 @@
 #include <cmath>     // for hypot, isfinite
 #include <cstddef>   // for size_t
 #include <memory>    // for make_unique, unique_ptr
+#include <mutex>     // for lock_guard, unique_lock
 #include <optional>  // for optional
+#include <string>    // for string
 #include <utility>   // for move
 #include <vector>    // for vector
 
@@ -14,6 +16,7 @@
 #include "control/tools/SnapToGridInputHandler.h"  // for SnapToGridInputHandler
 #include "gui/PageView.h"                          // for XojPageView
 #include "gui/XournalView.h"                       // for XournalView
+#include "model/Document.h"                        // for Document
 #include "model/Layer.h"                           // for Layer
 #include "model/Point.h"                           // for Point
 #include "model/Shape.h"                           // for Shape
@@ -47,25 +50,79 @@ bool editLabel(const Shape& shape, const ActivateContext& ctx) {
     return view.startShapeLabel(identity, id, ctx.x, ctx.y);
 }
 
-/// Dragging one end of a line or arrow. Edits the shape in place; the shape is not on the page while it is selected,
-/// so the page shows nothing of it until the selection hands it back.
-class EndpointDrag final: public HandleDrag {
+/// What the drags of a linear shape have in common
+class ShapeDrag: public HandleDrag {
 public:
-    EndpointDrag(Shape& shape, std::size_t index, const HandleDragContext& ctx):
-            shape(shape),
-            index(index),
+    const Element& shown() const override { return shape; }
+
+    Range cancel() override {
+        covered = covered.unite(extentOf(original));
+        return covered;
+    }
+
+protected:
+    ShapeDrag(Shape& original, const HandleDragContext& ctx):
+            original(original),
+            copy(original.clone()),
+            shape(static_cast<Shape&>(*copy)),
+            document(*ctx.control.getDocument()),
             page(ctx.page),
             layer(ctx.layer),
             zoom(ctx.zoom),
+            before(original.getGeometry()),
+            covered(extentOf(original)) {}
+
+    /// A drag shorter than this, in screen pixels, is a click
+    static constexpr double MIN_DRAG_PX = 1.0;
+
+    static Range extentOf(const Shape& s) {
+        Range rg(s.getBoundingBox());
+        // Line joins and heads of thin outlines may overshoot the bounding box slightly
+        rg.addPadding(s.getStyle().width);
+        return rg;
+    }
+
+    /// Gives the shape the geometry of the copy. @param dragged how far the handle went, in page coordinates
+    HandleDragResult apply(double dragged, std::string text) {
+        const ShapeGeometry after = shape.getGeometry();
+        if (dragged * zoom < MIN_DRAG_PX || after == before) {
+            return {nullptr, cancel()};
+        }
+        {
+            std::lock_guard lock(document);
+            original.setGeometry(after);
+        }
+        auto undo = std::make_unique<ShapeGeometryUndoAction>(page, std::move(text));
+        undo->add(&original, before, after);
+        return {std::move(undo), covered};
+    }
+
+    Shape& original;  ///< on the layer
+    const ElementPtr copy;
+    Shape& shape;  ///< the copy
+    Document& document;
+    PageRef page;
+    Layer& layer;
+    const double zoom;
+    /// The shape at press
+    const ShapeGeometry before;
+    /// Everything the shape (and its highlight) covered since press
+    Range covered;
+};
+
+/// Dragging one end of a line or arrow
+class EndpointDrag final: public ShapeDrag {
+public:
+    EndpointDrag(Shape& shape, std::size_t index, const HandleDragContext& ctx):
+            ShapeDrag(shape, ctx),
+            index(index),
             bindColor(ctx.control.getSettings()->getCanvasColor(CanvasRole::BindTarget)),
             snapping(ctx.control.getSettings()),
-            before(shape.getGeometry()),
             start(before.points[index]),
             last(start),
             lockedTarget(
                     before.bindings[static_cast<std::size_t>(index == 0 ? ShapeEnd::Start : ShapeEnd::End)].target) {
         snapping.setPageRef(ctx.page);
-        covered = extent();
     }
 
     Range move(double x, double y, DragModifiers mods) override {
@@ -86,16 +143,8 @@ public:
             covered = covered.unite(highlight->bounds(zoom));
             highlight.reset();
         }
-        const ShapeGeometry after = shape.getGeometry();
-        const auto& end = after.points[index];
-        if (std::hypot(end.x - start.x, end.y - start.y) * zoom < MIN_DRAG_PX || after == before) {
-            shape.setGeometry(before);  // less than a pixel: not a drag
-            covered = covered.unite(extent());
-            return {nullptr, covered};
-        }
-        auto undo = std::make_unique<ShapeGeometryUndoAction>(page, _("Move end point"));
-        undo->add(&shape, before, after);
-        return {std::move(undo), covered};
+        const auto& end = shape.getPoints()[index];
+        return apply(std::hypot(end.x - start.x, end.y - start.y), _("Move end point"));
     }
 
     Range cancel() override {
@@ -103,9 +152,7 @@ public:
             covered = covered.unite(highlight->bounds(zoom));
             highlight.reset();
         }
-        shape.setGeometry(before);
-        covered = covered.unite(extent());
-        return covered;
+        return ShapeDrag::cancel();
     }
 
     void paintFeedback(cairo_t* cr, double zoom) const override {
@@ -121,16 +168,6 @@ public:
     Range feedbackBounds() const override { return highlight ? highlight->bounds(zoom) : Range{}; }
 
 private:
-    /// A drag shorter than this, in screen pixels, is a click
-    static constexpr double MIN_DRAG_PX = 1.0;
-
-    Range extent() const {
-        Range rg(shape.getBoundingBox());
-        // Line joins and heads of thin outlines may overshoot the bounding box slightly
-        rg.addPadding(shape.getStyle().width);
-        return rg;
-    }
-
     /// Puts the dragged end where the pointer is, snapped or bound, and returns the range to repaint
     Range place(DragModifiers mods) {
         auto pts = before.points;
@@ -147,7 +184,7 @@ private:
 
         std::optional<BindCandidate> cand;
         if (!mods.ctrl) {
-            cand = findBindCandidate(layer, last.x, last.y, zoom, &shape, twoPoint ? otherTarget : 0, adjacent,
+            cand = findBindCandidate(layer, last.x, last.y, zoom, &original, twoPoint ? otherTarget : 0, adjacent,
                                      lockedTarget);
         }
         lockedTarget = cand ? cand->targetId : 0;
@@ -192,45 +229,30 @@ private:
             shape.setBinding(thisEnd, {});
         }
 
-        const Range now = extent();
-        const Range rg = covered.unite(now);
-        covered = rg;
-        return rg;
+        covered = covered.unite(extentOf(shape));
+        return covered;
     }
 
-    Shape& shape;
-    const std::size_t index;
-    PageRef page;
-    Layer& layer;
-    const double zoom;
+    const std::size_t index;  ///< The other points do not change (except a bound opposite end re-aiming)
     const Color bindColor;
     SnapToGridInputHandler snapping;
-    /// The shape at press; the other points never change during the drag (except a bound opposite end re-aiming)
-    const ShapeGeometry before;
     const xoj::util::Point<double> start;
     xoj::util::Point<double> last;
     ShapeId lockedTarget = 0;
     bool moved = false;
     std::optional<xoj::view::BindHighlight> highlight;
-    /// Everything the shape and highlight covered since press
-    Range covered;
 };
 
 /// Dragging an interior bend point (0 < index < n - 1) of a linear shape. Re-aims bound ends live as the bend moves.
-class BendPointDrag final: public HandleDrag {
+class BendPointDrag final: public ShapeDrag {
 public:
     BendPointDrag(Shape& shape, std::size_t index, const HandleDragContext& ctx):
-            shape(shape),
+            ShapeDrag(shape, ctx),
             index(index),
-            page(ctx.page),
-            layer(ctx.layer),
-            zoom(ctx.zoom),
             snapping(ctx.control.getSettings()),
-            before(shape.getGeometry()),
             start(before.points[index]),
             last(start) {
         snapping.setPageRef(ctx.page);
-        covered = extent();
     }
 
     Range move(double x, double y, DragModifiers mods) override {
@@ -247,73 +269,39 @@ public:
             return {nullptr, covered};
         }
         place(mods);
-        const ShapeGeometry after = shape.getGeometry();
-        if (std::hypot(last.x - start.x, last.y - start.y) * zoom < MIN_DRAG_PX || after == before) {
-            shape.setGeometry(before);
-            covered = covered.unite(extent());
-            return {nullptr, covered};
-        }
-        auto undo = std::make_unique<ShapeGeometryUndoAction>(page, _("Move bend point"));
-        undo->add(&shape, before, after);
-        return {std::move(undo), covered};
-    }
-
-    Range cancel() override {
-        shape.setGeometry(before);
-        covered = covered.unite(extent());
-        return covered;
+        return apply(std::hypot(last.x - start.x, last.y - start.y), _("Move bend point"));
     }
 
 private:
-    static constexpr double MIN_DRAG_PX = 1.0;
-
-    Range extent() const {
-        Range rg(shape.getBoundingBox());
-        rg.addPadding(shape.getStyle().width);
-        return rg;
-    }
-
     Range place(DragModifiers mods) {
         auto pts = before.points;
         const Point snapped = snapping.snapToGrid(Point(last.x, last.y), mods.alt);
         pts[index] = {snapped.x, snapped.y};
         shape.setPoints(std::move(pts));
         xoj::shape::reroute(shape, xoj::shape::LayerBindingTargets(layer));
-        const Range rg = covered.unite(extent());
-        covered = rg;
-        return rg;
+        covered = covered.unite(extentOf(shape));
+        return covered;
     }
 
-    Shape& shape;
     const std::size_t index;
-    PageRef page;
-    Layer& layer;
-    const double zoom;
     SnapToGridInputHandler snapping;
-    const ShapeGeometry before;
     const xoj::util::Point<double> start;
     xoj::util::Point<double> last;
     bool moved = false;
-    Range covered;
 };
 
 /// Dragging a segment midpoint inserts a new bend point at segIndex + 1. Reverts cleanly on click (< 1 px) or cancel.
-class MidpointInsertDrag final: public HandleDrag {
+class MidpointInsertDrag final: public ShapeDrag {
 public:
     MidpointInsertDrag(Shape& shape, std::size_t segIndex, xoj::util::Point<double> startPos,
                        const HandleDragContext& ctx):
-            shape(shape),
+            ShapeDrag(shape, ctx),
             segIndex(segIndex),
-            page(ctx.page),
-            layer(ctx.layer),
-            zoom(ctx.zoom),
             snapping(ctx.control.getSettings()),
-            before(shape.getGeometry()),
             start(startPos),
             last(startPos),
             activePos(startPos) {
         snapping.setPageRef(ctx.page);
-        covered = extent();
     }
 
     Range move(double x, double y, DragModifiers mods) override {
@@ -330,21 +318,7 @@ public:
             return {nullptr, covered};
         }
         place(mods);
-        const ShapeGeometry after = shape.getGeometry();
-        if (std::hypot(last.x - start.x, last.y - start.y) * zoom < MIN_DRAG_PX || after == before) {
-            shape.setGeometry(before);
-            covered = covered.unite(extent());
-            return {nullptr, covered};
-        }
-        auto undo = std::make_unique<ShapeGeometryUndoAction>(page, _("Insert bend point"));
-        undo->add(&shape, before, after);
-        return {std::move(undo), covered};
-    }
-
-    Range cancel() override {
-        shape.setGeometry(before);
-        covered = covered.unite(extent());
-        return covered;
+        return apply(std::hypot(last.x - start.x, last.y - start.y), _("Insert bend point"));
     }
 
     std::optional<ElementHandle> activeHandle() const override {
@@ -355,14 +329,6 @@ public:
     }
 
 private:
-    static constexpr double MIN_DRAG_PX = 1.0;
-
-    Range extent() const {
-        Range rg(shape.getBoundingBox());
-        rg.addPadding(shape.getStyle().width);
-        return rg;
-    }
-
     Range place(DragModifiers mods) {
         auto pts = before.points;
         const Point snapped = snapping.snapToGrid(Point(last.x, last.y), mods.alt);
@@ -370,23 +336,16 @@ private:
         shape.setPoints(std::move(pts));
         xoj::shape::reroute(shape, xoj::shape::LayerBindingTargets(layer));
         activePos = shape.getPoints()[segIndex + 1];
-        const Range rg = covered.unite(extent());
-        covered = rg;
-        return rg;
+        covered = covered.unite(extentOf(shape));
+        return covered;
     }
 
-    Shape& shape;
     const std::size_t segIndex;
-    PageRef page;
-    Layer& layer;
-    const double zoom;
     SnapToGridInputHandler snapping;
-    const ShapeGeometry before;
     const xoj::util::Point<double> start;
     xoj::util::Point<double> last;
     xoj::util::Point<double> activePos;
     bool moved = false;
-    Range covered;
 };
 
 /// Along the body and the heads; an invisible shape has no look
@@ -509,6 +468,7 @@ HandleDragResult LinearShapeInteraction::removeHandle(Element& e, const ElementH
     Range repaint(shape.getBoundingBox());
     repaint.addPadding(shape.getStyle().width);
 
+    std::unique_lock lock(*ctx.control.getDocument());
     pts.erase(pts.begin() + static_cast<std::ptrdiff_t>(h.index));
     shape.setPoints(std::move(pts));
     // Self-binding guard: a 2-point linear shape cannot bind both ends to the same target
@@ -520,6 +480,7 @@ HandleDragResult LinearShapeInteraction::removeHandle(Element& e, const ElementH
         }
     }
     xoj::shape::reroute(shape, xoj::shape::LayerBindingTargets(ctx.layer));
+    lock.unlock();
 
     Range afterBounds(shape.getBoundingBox());
     afterBounds.addPadding(shape.getStyle().width);

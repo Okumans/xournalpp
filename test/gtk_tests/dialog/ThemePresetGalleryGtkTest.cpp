@@ -19,6 +19,7 @@
 #include <gtk/gtk.h>
 
 #include "control/Control.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
 #include "control/settings/ThemePreset.h"
@@ -108,7 +109,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         window->show(nullptr);
         drainMainContext();
         control->getScheduler()->start();

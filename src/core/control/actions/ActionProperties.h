@@ -17,6 +17,8 @@
 #include "control/ShapeToolKind.h"
 #include "control/ToolEnums.h"
 #include "control/UndoRedoController.h"
+#include "control/files/DocumentOpener.h"
+#include "control/files/DocumentSaver.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/Settings.h"
 #include "control/zoom/ZoomControl.h"
@@ -85,31 +87,31 @@ template <>
 struct ActionProperties<Action::NEW_FILE> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         ctrl->clearSelectionEndText();
-        ctrl->newFile();
+        ctrl->getDocumentOpener().newFile();
     }
 };
 
 template <>
 struct ActionProperties<Action::OPEN> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->askToOpenFile(); }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getDocumentOpener().askToOpenFile(); }
 };
 
 template <>
 struct ActionProperties<Action::ANNOTATE_PDF> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         ctrl->clearSelectionEndText();
-        ctrl->askToAnnotatePdf();
+        ctrl->getDocumentOpener().askToAnnotatePdf();
     }
 };
 
 template <>
 struct ActionProperties<Action::SAVE> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->save(); }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getDocumentSaver().save(); }
 };
 
 template <>
 struct ActionProperties<Action::SAVE_AS> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->saveAs(); }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getDocumentSaver().saveAs(); }
 };
 
 template <>

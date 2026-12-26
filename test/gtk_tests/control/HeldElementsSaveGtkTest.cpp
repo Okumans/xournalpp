@@ -18,6 +18,9 @@
 #include "control/CrashHandler.h"
 #include "control/RecentManager.h"
 #include "control/ToolHandler.h"
+#include "control/WorkRecovery.h"
+#include "control/files/Autosave.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/xojfile/LoadHandler.h"
 #include "model/Element.h"
@@ -71,7 +74,7 @@ protected:
     }
 
     std::vector<long> autosaved() {
-        auto* job = new AutosaveJob(control.get());
+        auto* job = new AutosaveJob(control->getAutosave());
         job->run();
         job->unref();
         pump();
@@ -93,7 +96,7 @@ protected:
         choose(TOOL_SELECT_RECT);
         drag(50, 150, 550, 250);
         ASSERT_NE(xournal->getSelection(), nullptr);
-        ASSERT_EQ(page->getSelectedLayer()->getElementsView().size(), 1U);
+        ASSERT_EQ(page->getSelectedLayer()->getElementsView().size(), 2U) << "it stays on the layer";
     }
 
     fs::path dir;
@@ -131,14 +134,14 @@ TEST_F(HeldElementsSaveGtk, anAutosaveKeepsTheSelectedElementsAtTheirDepth) {
     EXPECT_NE(xournal->getSelection(), nullptr);
 }
 
-TEST_F(HeldElementsSaveGtk, anAutosaveWritesAMovedSelectionWhereItIsShown) {
+TEST_F(HeldElementsSaveGtk, anAutosaveWritesAMovedSelectionWhereItWasReleased) {
     selectUpperStroke();
     // As the input handler drags a selection (zoom 1: its pixels are page units)
     auto* selection = xournal->getSelection();
     selection->mouseDown(CURSOR_SELECTION_MOVE, 300, 200);
     selection->mouseMove(300, 250, false, false);
     selection->mouseMove(300, 300, false, false);
-    EXPECT_EQ(autosaved(), (std::vector<long>{300, 400})) << "while dragging";
+    EXPECT_EQ(autosaved(), BOTH) << "while dragging: the release changes the document";
     selection->mouseUp();
     pump();
     ASSERT_NE(xournal->getSelection(), nullptr);
@@ -157,9 +160,10 @@ TEST_F(HeldElementsSaveGtk, anEmergencySaveWhichIsRestoredIsNotARecentDocument) 
     setEmergencyDocument(nullptr);
 
     // The next program starts with an empty document
-    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     const auto loaded = std::make_shared<bool>(false);  // for a late callback
-    control->restoreWork({{file}, {}, std::nullopt}, [loaded](RestoredWork* failed) { *loaded = !failed; });
+    control->getWorkRecovery().restoreWork({{file}, {}, std::nullopt},
+                                           [loaded](RestoredWork* failed) { *loaded = !failed; });
     pump();
     ASSERT_TRUE(*loaded);
 

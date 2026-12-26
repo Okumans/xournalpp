@@ -16,6 +16,7 @@
 
 #include "control/LatexController.h"
 #include "control/UndoRedoController.h"
+#include "control/files/DocumentOpener.h"
 #include "control/settings/LatexSettings.h"
 #include "model/TexImage.h"
 #include "undo/UndoRedoHandler.h"
@@ -199,7 +200,8 @@ TEST_F(LatexRender, recolourOfAReplacedDocumentLeavesTheNewOneAlone) {
 
     control->clearSelection();
     const auto opened = std::make_shared<bool>(false);  // for a late callback
-    control->openFileWithoutSavingTheCurrentDocument(pdfPath, false, -1, [opened](bool) { *opened = true; });
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(pdfPath, false, -1,
+                                                                         [opened](bool) { *opened = true; });
     ASSERT_TRUE(waitFor([&opened] { return *opened; }));
     ASSERT_FALSE(control->getUndoRedoHandler()->isChanged());
 

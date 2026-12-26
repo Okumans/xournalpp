@@ -13,8 +13,10 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../SelectNew.h"
 #include "control/ClipboardHandler.h"
 #include "control/Control.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
@@ -280,7 +282,7 @@ TEST_F(PhaseB1ClipboardTest, copySingleAnimatedImagePreservesNativeMimeAndFallba
     auto window = std::make_unique<MainWindow>(&paths, control.get(), app);
     control->initWindow(window.get(), true);
     window->populate(&paths);
-    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     window->show(nullptr);
     drainMainContext();
     control->getZoomControl()->setZoom(1.0);
@@ -296,8 +298,7 @@ TEST_F(PhaseB1ClipboardTest, copySingleAnimatedImagePreservesNativeMimeAndFallba
     auto img = std::make_unique<Image>();
     img->setImage(gifBytes);
     img->setTransformation(xoj::util::Matrix::SCALING(10.0, 10.0));
-    auto sel = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(), pageView,
-                                                           std::move(img));
+    auto sel = xoj::test::selectNew(control.get(), page, page->getSelectedLayer(), pageView, std::move(img));
 
     auto listener = std::make_unique<RecordingClipboardListener>();
     GdkClipboard* winClip = this->clipboard;
@@ -452,7 +453,7 @@ TEST_F(PhaseB1ClipboardTest, droppedImagesPreserveNativeBytesAnimationExifAndCon
     auto window = std::make_unique<MainWindow>(&paths, control.get(), app);
     control->initWindow(window.get(), true);
     window->populate(&paths);
-    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     window->show(nullptr);
     drainMainContext();
     control->getZoomControl()->setZoom(1.0);
@@ -621,7 +622,7 @@ TEST_F(PhaseB1ClipboardTest, droppingMultipleImagesCascadesPlacementAndShowsOneS
     auto window = std::make_unique<MainWindow>(&paths, control.get(), app);
     control->initWindow(window.get(), true);
     window->populate(&paths);
-    control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
     window->show(nullptr);
     drainMainContext();
     control->getZoomControl()->setZoom(1.0);
@@ -693,10 +694,7 @@ TEST_F(PhaseB1ClipboardTest, droppingMultipleImagesCascadesPlacementAndShowsOneS
         dropFiles({okPath, okPath, okPath, okPath, okPath});
         PageRef page = control->getCurrentPage();
         Layer* layer = page->getSelectedLayer();
-        ASSERT_TRUE(xoj::test::waitFor([&]() {
-            const size_t n = layer->getElementsView().size() + (window->getXournal()->getSelection() ? 1u : 0u);
-            return n == 5u;
-        }));
+        ASSERT_TRUE(xoj::test::waitFor([&]() { return layer->getElementsView().size() == 5U; }));
         control->clearSelectionEndText();
         drainMainContext();
         ASSERT_EQ(layer->getElementsView().size(), 5u);

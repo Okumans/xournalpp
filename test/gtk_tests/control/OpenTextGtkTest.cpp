@@ -21,6 +21,8 @@
 #include "control/OutputSource.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
+#include "control/files/Autosave.h"
+#include "control/files/DocumentCloser.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/tools/TextEditor.h"
 #include "control/xojfile/LoadHandler.h"
@@ -159,7 +161,7 @@ protected:
         return doc;
     }
     std::unique_ptr<Document> autosaved() {
-        auto* job = new AutosaveJob(control.get());
+        auto* job = new AutosaveJob(control->getAutosave());
         job->run();
         job->unref();
         // Read before pump(): Control::autosaveFinished() deletes the file when the document is unchanged
@@ -315,7 +317,7 @@ TEST_F(OpenTextGtk, closingAsksToSaveWhenOnlyOpenTextChanged) {
     // Untouched open text closes without asking
     openMiddle();
     bool closedUntouched = false;
-    control->close([&](bool ok) { closedUntouched = ok; }, /*allowDestroy=*/false, true);
+    control->getDocumentCloser().close([&](bool ok) { closedUntouched = ok; }, /*allowDestroy=*/false, true);
     pump();
     EXPECT_TRUE(closedUntouched);
     EXPECT_TRUE(visibleDialogs().empty());
@@ -324,7 +326,7 @@ TEST_F(OpenTextGtk, closingAsksToSaveWhenOnlyOpenTextChanged) {
     openMiddle();
     type("!");
     bool closedChanged = true;
-    control->close([&](bool ok) { closedChanged = ok; }, /*allowDestroy=*/false, true);
+    control->getDocumentCloser().close([&](bool ok) { closedChanged = ok; }, /*allowDestroy=*/false, true);
     pump();
     ASSERT_EQ(visibleDialogs().size(), 1U) << "closing must ask to save when only the open text changed";
     const xoj::util::GObjectSPtr<AdwMessageDialog> dialog(visibleDialogs().front(), xoj::util::ref);

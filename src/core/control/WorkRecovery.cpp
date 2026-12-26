@@ -12,9 +12,11 @@
 #include <glib.h>
 #include <gtk/gtk.h>
 
-#include "control/Control.h"           // for Control
+#include "control/files/Autosave.h"        // for Autosave
+#include "control/files/DocumentCloser.h"  // for DocumentCloser
+#include "control/files/DocumentOpener.h"  // for DocumentOpener
+#include "control/files/FileDialogs.h"     // for FileDialogs
 #include "util/PathUtil.h"             // for getConfigFile, toDisplayName
-#include "util/XojMsgBox.h"            // for XojMsgBox
 #include "util/i18n.h"                 // for _, FS, _F
 #include "util/raii/CStringWrapper.h"  // for OwnedCString
 
@@ -101,8 +103,14 @@ std::string RestoredWork::discard(const fs::path& keep) {
     return msg.str();
 }
 
-WorkRecovery::WorkRecovery(Control* control, fs::path recordFolder):
-        control(control), recordFolder(std::move(recordFolder)) {}
+WorkRecovery::WorkRecovery(DocumentCloser& closer, DocumentOpener& opener, Autosave& autosave, FileDialogs& dialogs,
+                           std::function<bool()> hasWindow, fs::path recordFolder):
+        closer(&closer),
+        opener(&opener),
+        autosave(&autosave),
+        dialogs(&dialogs),
+        hasWindow(std::move(hasWindow)),
+        recordFolder(std::move(recordFolder)) {}
 
 void WorkRecovery::offerAll() {
     this->started = true;
@@ -142,42 +150,60 @@ void WorkRecovery::offerEmergencySave(const fs::path& file, std::vector<Autosave
     }
 
     enum { DELETE_FILE = 1, RESTORE_FILE };
-    XojMsgBox::askQuestion(control->getGtkWindow(), _("Recovery file detected"), msg,
-                           {{_("Delete file"), DELETE_FILE}, {_("Restore file"), RESTORE_FILE}},
-                           aliveFlag.bind([this, file, olderCopy = std::move(olderCopy),
-                                           records = std::move(records)](int response) mutable {
-                               RestoredWork work{{file}, {}, std::nullopt};
-                               if (response == RESTORE_FILE) {
-                                   if (olderCopy) {
-                                       work.document = olderCopy->getWork()->document;
-                                       work.files.push_back(olderCopy->getWork()->autosave);
-                                       work.record = std::move(olderCopy);
-                                   }
-                                   // std::function wants to be copied
-                                   auto others = std::make_shared<std::vector<AutosaveRecord>>(std::move(records));
-                                   control->restoreWork(std::move(work), [this, others](RestoredWork* failed) {
-                                       if (!failed) {
-                                           return;
-                                       }
-                                       if (failed->record) {  // The older copy may be readable
-                                           others->push_back(std::move(*failed->record));
-                                       }
-                                       offerAutosaves(std::move(*others));
-                                   });
-                                   return;
-                               }
-                               if (response == DELETE_FILE) {
-                                   if (olderCopy) {
-                                       work.files.push_back(olderCopy->getWork()->autosave);
-                                       work.record = std::move(olderCopy);
-                                   }
-                                   if (const auto error = work.discard(); !error.empty()) {
-                                       XojMsgBox::showErrorToUser(control->getGtkWindow(), error);
-                                   }
-                               }
-                               olderCopy.reset();
-                               offerAutosaves(std::move(records));
-                           }));
+    dialogs->ask(_("Recovery file detected"), msg, {{_("Delete file"), DELETE_FILE}, {_("Restore file"), RESTORE_FILE}},
+                 aliveFlag.bind([this, file, olderCopy = std::move(olderCopy),
+                                 records = std::move(records)](int response) mutable {
+                     RestoredWork work{{file}, {}, std::nullopt};
+                     if (response == RESTORE_FILE) {
+                         if (olderCopy) {
+                             work.document = olderCopy->getWork()->document;
+                             work.files.push_back(olderCopy->getWork()->autosave);
+                             work.record = std::move(olderCopy);
+                         }
+                         // std::function wants to be copied
+                         auto others = std::make_shared<std::vector<AutosaveRecord>>(std::move(records));
+                         restoreWork(std::move(work), [this, others](RestoredWork* failed) {
+                             if (!failed) {
+                                 return;
+                             }
+                             if (failed->record) {  // The older copy may be readable
+                                 others->push_back(std::move(*failed->record));
+                             }
+                             offerAutosaves(std::move(*others));
+                         });
+                         return;
+                     }
+                     if (response == DELETE_FILE) {
+                         if (olderCopy) {
+                             work.files.push_back(olderCopy->getWork()->autosave);
+                             work.record = std::move(olderCopy);
+                         }
+                         if (const auto error = work.discard(); !error.empty()) {
+                             dialogs->showError(error);
+                         }
+                     }
+                     olderCopy.reset();
+                     offerAutosaves(std::move(records));
+                 }));
+}
+
+void WorkRecovery::restoreWork(RestoredWork work, std::function<void(RestoredWork*)> callback) {
+    // Shared: a std::function has to be copyable
+    auto shared = std::make_shared<RestoredWork>(std::move(work));
+    this->closer->close([this, shared, callback = std::move(callback)](bool closed) {
+        if (!closed) {
+            return;
+        }
+        opener->openXoppFile(
+                shared->files.front(), -1,
+                [this, shared, callback](bool loaded) {
+                    if (loaded) {
+                        autosave->finishRestore(std::move(*shared));
+                    }
+                    callback(loaded ? nullptr : shared.get());
+                },
+                shared->document);
+    });
 }
 
 auto WorkRecovery::findAutosaves(std::vector<AutosaveRecord> records) -> std::deque<Leftover> {
@@ -214,7 +240,7 @@ void WorkRecovery::offerAutosaves(std::vector<AutosaveRecord> records) {
 }
 
 void WorkRecovery::askAboutNext(std::deque<Leftover> leftovers) {
-    if (leftovers.empty() || !control->getWindow()) {
+    if (leftovers.empty() || !hasWindow()) {
         return;
     }
     auto next = std::move(leftovers.front());
@@ -222,27 +248,27 @@ void WorkRecovery::askAboutNext(std::deque<Leftover> leftovers) {
     const auto question = questionAbout(next, leftovers);
 
     enum { DISCARD = 1, RESTORE };
-    XojMsgBox::askQuestion(control->getGtkWindow(), _("Restore autosaved work?"), question,
-                           {{_("Discard"), DISCARD}, {_("Later"), GTK_RESPONSE_CANCEL}, {_("Restore"), RESTORE}},
-                           aliveFlag.bind([this, record = std::move(next.record),
-                                           others = std::move(leftovers)](int response) mutable {
-                               const auto work = *record.getWork();
-                               RestoredWork restored{{work.autosave}, work.document, std::move(record)};
-                               if (response == RESTORE) {
-                                   auto rest = std::make_shared<std::deque<Leftover>>(std::move(others));
-                                   control->restoreWork(std::move(restored), [this, rest](RestoredWork* failed) {
-                                       if (failed) {
-                                           askAboutNext(std::move(*rest));
-                                       }
-                                   });
-                                   return;
-                               }
-                               if (response == DISCARD) {
-                                   if (const auto error = restored.discard(); !error.empty()) {
-                                       XojMsgBox::showErrorToUser(control->getGtkWindow(), error);
-                                   }
-                               }
-                               askAboutNext(std::move(others));
-                           }),
-                           RESTORE);
+    dialogs->ask(_("Restore autosaved work?"), question,
+                 {{_("Discard"), DISCARD}, {_("Later"), GTK_RESPONSE_CANCEL}, {_("Restore"), RESTORE}},
+                 aliveFlag.bind(
+                         [this, record = std::move(next.record), others = std::move(leftovers)](int response) mutable {
+                             const auto work = *record.getWork();
+                             RestoredWork restored{{work.autosave}, work.document, std::move(record)};
+                             if (response == RESTORE) {
+                                 auto rest = std::make_shared<std::deque<Leftover>>(std::move(others));
+                                 restoreWork(std::move(restored), [this, rest](RestoredWork* failed) {
+                                     if (failed) {
+                                         askAboutNext(std::move(*rest));
+                                     }
+                                 });
+                                 return;
+                             }
+                             if (response == DISCARD) {
+                                 if (const auto error = restored.discard(); !error.empty()) {
+                                     dialogs->showError(error);
+                                 }
+                             }
+                             askAboutNext(std::move(others));
+                         }),
+                 RESTORE);
 }

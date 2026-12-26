@@ -281,6 +281,17 @@ Changes of the Okumans/xournalpp fork:
   pages were added, moved or edited, or the selection, current page, tool or
   saved state changed. A function which keeps failing, or keeps answering its
   own changes, is switched off
+* Selected elements stay visible in the page thumbnails and layer previews, and
+  the search finds the text in them
+* "Send backward" right after "Bring to front" moves several selected elements down
+  together, instead of one of them to the very back. A selection moved to another
+  layer is there at once, also in a file saved while it is still selected. An arrow
+  bound to a selected shape follows its line width at once
+* Plugins can keep their own settings with `xoj.settings` (`get`, `set`,
+  `remove`, `names`): texts, numbers, true and false, and tables of these, up to
+  32 levels, 64 KB for a value and 1 MB for a plugin. They are kept in
+  `settings.xml`, also while the plugin is off or not installed, and
+  `xoj.events.on("settingsChanged", ...)` tells the plugin about changes
 * Plugins can do things by themselves and run other programs, for example commit
   the document to git when it is saved, and tell you about it with a short message
   above the page. What a plugin started ends when the plugin is switched off or

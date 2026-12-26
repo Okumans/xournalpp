@@ -79,7 +79,7 @@ public:
     explicit SelectObject(XojPageView* view): view(view) {}
 
     /// Looks for the element a click at (x, y) picks (xoj::interaction::pickAt). A multi-layer search makes the
-    /// element's layer the active one.
+    /// element's layer the active one. Without clearSelection, the click goes through what is selected already.
     bool findAt(double x, double y, bool multiLayer = false, bool clearSelection = true) {
         Control* ctrl = this->view->getXournal()->getControl();
         if (clearSelection) {
@@ -87,7 +87,13 @@ public:
         }
 
         std::shared_lock lock(*ctrl->getDocument());
-        const auto layers = xoj::interaction::pickLayers(*this->view->getPage(), multiLayer);
+        auto layers = xoj::interaction::pickLayers(*this->view->getPage(), multiLayer);
+        const EditSelection* selection = this->view->getXournal()->getSelection();
+        if (const auto selected = selection ? selection->getHiddenElements(this->view->getPage()) : nullptr) {
+            for (auto& layer: layers) {
+                std::erase_if(layer.elements, [&](const Element* e) { return selected->hides(e); });
+            }
+        }
         const xoj::interaction::HitContext ctx{view->getXournal()->getZoom(), ctrl->getToolHandler()->getToolType(),
                                                xoj::interaction::HitPurpose::Pick};
         const auto picked = xoj::interaction::pickAt(layers, x, y, ctx);
@@ -95,7 +101,6 @@ public:
             return false;
         }
         this->match = picked.element;
-        this->matchIndex = picked.index;
         if (multiLayer) {
             ctrl->getLayerController()->switchToLay(layers[picked.layer].layerId);
         }
@@ -107,7 +112,7 @@ public:
 
         if (match) {
             Control* ctrl = view->getXournal()->getControl();
-            auto sel = SelectionFactory::createFromElementOnActiveLayer(ctrl, view->getPage(), view, match, matchIndex);
+            auto sel = SelectionFactory::createFromElementOnActiveLayer(ctrl, view->getPage(), view, match);
             view->xournal->setSelection(sel.release());
             view->repaintPage();
             return true;
@@ -122,8 +127,8 @@ public:
 
         findAt(x, y, false, false);
         if (match) {
-            auto sel = SelectionFactory::addElementFromActiveLayer(view->getXournal()->getControl(), previousSelection,
-                                                                   match, matchIndex);
+            auto sel = SelectionFactory::addElementsFromActiveLayer(view->getXournal()->getControl(), previousSelection,
+                                                                    {InsertionPositionRef(match)});
             view->getXournal()->setSelection(sel.release());
             view->repaintPage();
 
@@ -137,7 +142,6 @@ public:
 private:
     XojPageView* view;
     const Element* match = nullptr;
-    Element::Index matchIndex = 0;
 };
 
 class PlayObject: public BaseSelectObject {

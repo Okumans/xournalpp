@@ -73,6 +73,7 @@ void XojPage::insertLayer(Layer* layer, Layer::Index index) {
 
 Layer* XojPage::removeLayer(Layer* l) {
     if (auto it = std::find(layer.begin(), layer.end(), l); it != layer.end()) {
+        l->dismissWatchers();
         this->layer.erase(it);
     }
     this->currentLayer = npos;

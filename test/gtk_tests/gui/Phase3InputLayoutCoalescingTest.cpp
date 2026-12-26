@@ -9,10 +9,12 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../SelectNew.h"
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolEnums.h"
 #include "control/ToolHandler.h"
+#include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
 #include "control/settings/SettingsEnums.h"
@@ -70,7 +72,7 @@ protected:
         window = std::make_unique<MainWindow>(&paths, control.get(), app);
         control->initWindow(window.get(), true);
         window->populate(&paths);
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         ASSERT_TRUE(control->getCurrentPage());
         window->show(nullptr);
         pump(150);
@@ -428,8 +430,8 @@ TEST_F(Phase3InputLayoutCoalescingTest, InputContextDeviceCacheInvalidatesAndFil
     selStroke->setWidth(2.0);
     selStroke->addPoint(Point(50.0, 50.0));
     selStroke->addPoint(Point(90.0, 90.0));
-    auto selection = SelectionFactory::createFromFloatingElement(control.get(), page, page->getSelectedLayer(),
-                                                                 pageView, std::move(selStroke));
+    auto selection =
+            xoj::test::selectNew(control.get(), page, page->getSelectedLayer(), pageView, std::move(selStroke));
     view->setSelection(selection.release());
     input->dispatchMouseEventForTest(makeMouseEvent(BUTTON_PRESS_EVENT, 70.0, 70.0));
     EXPECT_FALSE(input->isMotionBacklogEnabledForEvent(makeMouseEvent(MOTION_EVENT, 80.0, 80.0)));

@@ -16,6 +16,7 @@
 #include <gtest/gtest.h>
 
 #include "../gui/SidebarGtkFixture.h"
+#include "control/files/DocumentOpener.h"
 #include "control/settings/MetadataManager.h"
 
 using namespace xoj::sidebar_test;
@@ -58,21 +59,23 @@ protected:
 };
 
 TEST_F(PageOptionGtkTest, theCommandLinePageIsShown) {
-    control->openFileWithoutSavingTheCurrentDocument(file, false, 2, [](bool ok) { ASSERT_TRUE(ok); });
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(file, false, 2,
+                                                                         [](bool ok) { ASSERT_TRUE(ok); });
     EXPECT_TRUE(shows(2)) << control->getCurrentPageNo();
 }
 
 TEST_F(PageOptionGtkTest, thePageOfOpenFileIsShown) {
     // As app.openFile(path, 2, true)
-    control->openFile(file, [](bool ok) { ASSERT_TRUE(ok); }, 1, true);
+    control->getDocumentOpener().openFile(file, [](bool ok) { ASSERT_TRUE(ok); }, 1, true);
     EXPECT_TRUE(shows(1)) << control->getCurrentPageNo();
 }
 
 TEST_F(PageOptionGtkTest, noPageAskedForAndAPageWhichDoesNotExistStayOnTheFirst) {
-    control->openFileWithoutSavingTheCurrentDocument(file, false, -1, [](bool ok) { ASSERT_TRUE(ok); });
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(file, false, -1,
+                                                                         [](bool ok) { ASSERT_TRUE(ok); });
     EXPECT_TRUE(shows(0)) << control->getCurrentPageNo();
     bool opened = false;
-    control->openFileWithoutSavingTheCurrentDocument(file, false, 98, [&opened](bool ok) {
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(file, false, 98, [&opened](bool ok) {
         ASSERT_TRUE(ok);
         opened = true;
     });

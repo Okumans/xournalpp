@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstddef>  // for size_t
+#include <string>   // for string
 
 #include "plugin/BackgroundProcess.h"  // for BackgroundProcess
 
@@ -65,9 +66,13 @@ extern const luaL_Reg toastFunctions[];
 void pushTimer(lua_State* L, int id);
 /// Pushes the table which onDone of a process gets
 void pushProcessResult(lua_State* L, const BackgroundProcess::Result& result);
+/// The module xoj.settings
+extern const luaL_Reg settingsFunctions[];
 /**
  * Pushes the table which a function subscribed to this event gets.
+ * @param plugin the id of the plugin which subscribed
  * @return false, and nothing is pushed, if there is nothing to tell
  */
-bool pushChange(lua_State* L, Control* control, xoj::events::Event event, const xoj::events::ChangeSet& set);
+bool pushChange(lua_State* L, Control* control, xoj::events::Event event, const xoj::events::ChangeSet& set,
+                const std::string& plugin);
 }  // namespace xoj::plugin::api

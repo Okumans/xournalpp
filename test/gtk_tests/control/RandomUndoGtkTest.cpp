@@ -3,11 +3,14 @@
  *
  * Random editing in the window, from fixed seeds. After every operation its undo and redo are compared with the saved
  * document, and at the end of a sequence everything is undone and redone. A failing sequence is shortened and printed
- * with its seed.
+ * with its seed. A second test does the same with the selection left open from one operation to the next.
  *
  * A new operation is one entry in OPERATIONS.
  *
- * For a longer run set XOJ_RANDOM_UNDO_SEQUENCES (and, if wanted, XOJ_RANDOM_UNDO_FIRST_SEED).
+ * For a longer run set XOJ_RANDOM_UNDO_SEQUENCES (and, if wanted, XOJ_RANDOM_UNDO_FIRST_SEED). To compare two versions
+ * of the program, set XOJ_RANDOM_UNDO_TRACE to a file: it gets a checksum of the document after each operation.
+ * Compare a sequence only up to its first "image" or "formula", where the place and the time come in, and run both from
+ * the same folder, as the program finds its fonts from there.
  *
  * @license GNU GPLv2 or later
  */
@@ -17,12 +20,14 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <numbers>
 #include <optional>
 #include <random>
 #include <shared_mutex>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -36,6 +41,7 @@
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
+#include "control/files/DocumentOpener.h"
 #include "control/layer/LayerController.h"
 #include "control/stylebar/StyleBarController.h"
 #include "control/tools/EditSelection.h"
@@ -85,7 +91,7 @@ public:
     void startAfresh() {
         control->clearSelectionEndText();
         pump();
-        control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         pump();
         control->getZoomControl()->setZoom(1.0);
         control->insertNewPage(1);
@@ -174,15 +180,25 @@ public:
     }
 
     void undo() {
-        control->clearSelectionEndText();
+        letGo();
         UndoRedoController::undo(control.get());
-        settle();
+        letGo();
     }
     void redo() {
-        control->clearSelectionEndText();
+        letGo();
         UndoRedoController::redo(control.get());
-        settle();
+        letGo();
     }
+
+    /// Ends the selection between two operations, unless it is to stay open
+    void letGo() {
+        if (keepsSelection) {
+            pump();
+        } else {
+            settle();
+        }
+    }
+    bool keepsSelection = false;
 
     /// The document as it would be saved, without what a save adds by itself
     std::string serialise() const {
@@ -212,7 +228,7 @@ struct Operation {
     const char* name;
     int weight;  ///< how often it is picked, relative to the others
     bool adds;   ///< puts something on the page: a sequence starts with some of these
-    bool view;   ///< changes what is looked at, not the document: its step may leave the file as it was
+    bool input;  ///< through the canvas with a tool: the press ends a selection which was left open
     /// Does it, and says what exactly it did. Nothing if it does not apply to the document as it is
     std::optional<std::string> (*apply)(Editor&, Random&);
 };
@@ -384,8 +400,8 @@ Done linkElement(Editor& ed, Random& r) {
     return "";
 }
 
-/// Selects in one of the ways there are, and changes the selection in one of the ways there are
-Done selection(Editor& ed, Random& r) {
+/// Selects in one of the ways there are
+Done select(Editor& ed, Random& r) {
     if (!ed.canDraw() || ed.elements().empty()) {
         return {};
     }
@@ -408,10 +424,19 @@ Done selection(Editor& ed, Random& r) {
         ed.choose(TOOL_SELECT_REGION);
         ed.gesture({corners[0], corners[1], corners[2], corners[3], corners[0]});
     }
+    if (!ed.xournal->getSelection()) {
+        return {};
+    }
+    return std::array{"all", "rectangle", "one", "lasso"}[how];
+}
+
+/// Changes the selection in one of the ways there are
+Done changeSelection(Editor& ed, Random& r) {
     EditSelection* s = ed.xournal->getSelection();
     if (!s) {
         return {};
     }
+    const PageRef page = s->getView()->getPage();
     const auto rect = s->getRect();
     const double z = ed.zoom();
     std::string what;
@@ -524,9 +549,69 @@ Done selection(Editor& ed, Random& r) {
             break;
     }
     ed.pump();
-    ed.settle();
-    return std::array{"all", "rectangle", "one", "lasso"}[how] + std::string(": ") + what;
+    return what;
 }
+
+/// Selects something, changes it and lets it go
+Done selection(Editor& ed, Random& r) {
+    const Done how = select(ed, r);
+    const Done what = how ? changeSelection(ed, r) : Done{};
+    ed.settle();
+    return what ? Done(*how + ": " + *what) : Done{};
+}
+
+Done letGo(Editor& ed, Random&) {
+    if (!ed.xournal->getSelection()) {
+        return {};
+    }
+    ed.settle();
+    return "";
+}
+
+/// Adds what a rectangle with Shift is drawn around
+Done addToSelection(Editor& ed, Random& r) {
+    if (!ed.xournal->getSelection() || !ed.canDraw() || ed.xournal->getSelection()->getView() != ed.pageView()) {
+        return {};
+    }
+    ed.choose(TOOL_SELECT_RECT);
+    const auto a = ed.anyPoint(r);
+    const auto b = ed.anyPoint(r);
+    XojPageView* v = ed.pageView();
+    const double z = ed.zoom();
+    v->onButtonPressEvent(ed.pos(a.first * z, a.second * z, GDK_SHIFT_MASK));
+    v->onMotionNotifyEvent(ed.pos(b.first * z, b.second * z, GDK_SHIFT_MASK));
+    v->onButtonReleaseEvent(ed.pos(b.first * z, b.second * z, GDK_SHIFT_MASK));
+    ed.pump();
+    return "";
+}
+
+/// Drags the selection to another page, or only over it and back
+Done dragSelectionAcross(Editor& ed, Random& r) {
+    EditSelection* s = ed.xournal->getSelection();
+    if (!s || ed.pageCount() < 2) {
+        return {};
+    }
+    XojPageView* from = s->getView();
+    XojPageView* to = ed.xournal->getViewFor(r.index(ed.pageCount()));
+    if (from == to || to->getPage()->getSelectedLayerId() == 0) {
+        return {};
+    }
+    const double z = ed.zoom();
+    const auto rect = s->getRect();
+    const auto offset = to->getPixelPosition() - from->getPixelPosition();
+    const double x = (rect.x + rect.width / 2) * z;
+    const double y = (rect.y + rect.height / 2) * z;
+    const bool back = r.below(3) == 0;
+    s->mouseDown(CURSOR_SELECTION_MOVE, x, y);
+    s->mouseMove(x + offset.x, y + offset.y, false, false, false);
+    if (back && s->getView() == to) {
+        s->mouseMove(x - offset.x + 9, y - offset.y + 9, false, false, false);
+    }
+    s->mouseUp();
+    ed.pump();
+    return back ? "and back" : "";
+}
+
 
 Done erase(Editor& ed, Random& r) {
     if (!ed.canDraw()) {
@@ -786,29 +871,29 @@ Done changeZoom(Editor& ed, Random& r) {
 }
 
 constexpr Operation OPERATIONS[] = {
-        // name, weight, adds, view
-        {"pen", 3, true, false, pen},
-        {"shape", 3, true, false, shape},
-        {"arrow between shapes", 2, true, false, boundArrow},
-        {"new text", 2, true, false, newText},
-        {"edit text", 2, false, false, editText},
-        {"shape label", 2, false, false, shapeLabel},
-        {"image", 2, true, false, image},
-        {"formula", 2, true, false, formula},
-        {"link element", 2, true, false, linkElement},
-        {"selection", 10, false, false, selection},
-        {"erase", 5, false, false, erase},
-        {"vertical space", 1, false, false, verticalSpace},
-        {"line handle", 5, false, false, handle},
-        {"drag across pages", 5, false, false, dragAcross},
-        {"nudge", 2, false, false, nudge},
+        // name, weight, adds, input
+        {"pen", 3, true, true, pen},
+        {"shape", 3, true, true, shape},
+        {"arrow between shapes", 2, true, true, boundArrow},
+        {"new text", 2, true, true, newText},
+        {"edit text", 2, false, true, editText},
+        {"shape label", 2, false, true, shapeLabel},
+        {"image", 2, true, true, image},
+        {"formula", 2, true, true, formula},
+        {"link element", 2, true, true, linkElement},
+        {"selection", 10, false, true, selection},
+        {"erase", 5, false, true, erase},
+        {"vertical space", 1, false, true, verticalSpace},
+        {"line handle", 5, false, true, handle},
+        {"drag across pages", 5, false, true, dragAcross},
+        {"nudge", 2, false, true, nudge},
         {"new page", 1, false, false, newPage},
         {"duplicate page", 1, false, false, duplicatePage},
         {"move page", 1, false, false, movePage},
         {"delete page", 1, false, false, deletePage},
         {"rotate page", 1, false, false, rotatePage},
         {"resize page", 1, false, false, resizePage},
-        {"go to page", 1, false, true, goToPage},
+        {"go to page", 1, false, false, goToPage},
         {"page background", 1, false, false, background},
         {"add layer", 3, false, false, addLayer},
         {"delete layer", 1, false, false, deleteLayer},
@@ -816,9 +901,18 @@ constexpr Operation OPERATIONS[] = {
         {"copy layer", 1, false, false, copyLayer},
         {"move layer", 1, false, false, moveLayer},
         {"rename layer", 1, false, false, renameLayer},
-        {"hide layer", 1, false, true, hideLayer},
-        {"switch layer", 1, false, true, switchLayer},
-        {"zoom", 1, false, true, changeZoom},
+        {"hide layer", 1, false, false, hideLayer},
+        {"switch layer", 1, false, false, switchLayer},
+        {"zoom", 1, false, false, changeZoom},
+};
+
+/// In sequences with the selection left open, beside the others
+constexpr Operation SELECTION_OPERATIONS[] = {
+        {"select", 14, false, false, select},
+        {"change the selection", 40, false, false, changeSelection},
+        {"add to the selection", 6, false, false, addToSelection},
+        {"drag the selection across", 8, false, false, dragSelectionAcross},
+        {"let go", 4, false, false, letGo},
 };
 
 /// One operation of a sequence: which, and the seed for what it chooses. So a sequence can lose operations without the
@@ -828,7 +922,7 @@ struct Step {
     uint32_t seed;
 };
 
-std::vector<Step> generate(uint32_t seed, int length) {
+std::vector<Step> generate(uint32_t seed, int length, std::span<const Operation> more = {}) {
     Random r(seed);
     std::vector<const Operation*> all, adding;
     for (const Operation& op: OPERATIONS) {
@@ -836,6 +930,9 @@ std::vector<Step> generate(uint32_t seed, int length) {
         if (op.adds) {
             adding.push_back(&op);
         }
+    }
+    for (const Operation& op: more) {
+        all.insert(all.end(), static_cast<size_t>(op.weight), &op);
     }
     std::vector<Step> steps;
     for (int i = 0; i < length; ++i) {
@@ -923,13 +1020,33 @@ struct Failure {
     std::string detail;
 };
 
+/// The checksum of a saved document: ids are numbered in the order they come
+std::string checksum(const std::string& xml) {
+    std::map<std::string, size_t> ids;
+    std::string out;
+    out.reserve(xml.size());
+    for (size_t i = 0; i < xml.size(); ++i) {
+        out += xml[i];
+        if (xml[i] == '"' && i + 17 < xml.size() && xml[i + 17] == '"' &&
+            xml.find_first_not_of("0123456789abcdef", i + 1) == i + 17) {
+            out += "id" + std::to_string(ids.emplace(xml.substr(i + 1, 16), ids.size()).first->second);
+            i += 16;
+        }
+    }
+    gchar* sum = g_compute_checksum_for_string(G_CHECKSUM_MD5, out.c_str(), static_cast<gssize>(out.size()));
+    const std::string result = sum;
+    g_free(sum);
+    return result;
+}
+
 /// Runs the steps on a new document. `log` gets the operations which applied
-std::optional<Failure> run(Editor& ed, const std::vector<Step>& steps, std::vector<std::string>* log = nullptr) {
+std::optional<Failure> run(Editor& ed, const std::vector<Step>& steps, std::vector<std::string>* log = nullptr,
+                           std::ostream* trace = nullptr) {
     ed.startAfresh();
     UndoRedoHandler* history = ed.control->getUndoRedoHandler();
     const std::string start = ed.serialise();
     for (const Step& step: steps) {
-        ed.settle();
+        step.operation->input ? ed.settle() : ed.letGo();
         if (!ed.page() || !ed.pageView()) {
             continue;
         }
@@ -937,7 +1054,7 @@ std::optional<Failure> run(Editor& ed, const std::vector<Step>& steps, std::vect
         const auto stateBefore = history->captureState();
         Random r(step.seed);
         const Done done = step.operation->apply(ed, r);
-        ed.settle();
+        ed.letGo();
         if (!done) {
             continue;
         }
@@ -948,6 +1065,9 @@ std::optional<Failure> run(Editor& ed, const std::vector<Step>& steps, std::vect
         }
         const std::string after = ed.serialise();
         const auto stateAfter = history->captureState();
+        if (trace) {
+            *trace << checksum(after) << " " << said << std::endl;
+        }
         if (stateBefore == stateAfter) {
             if (!sameDocument(before, after)) {
                 return Failure{"'" + name + "' changed the document without an undo step", difference(before, after)};
@@ -968,6 +1088,10 @@ std::optional<Failure> run(Editor& ed, const std::vector<Step>& steps, std::vect
         }
     }
     const std::string end = ed.serialise();
+    ed.settle();
+    if (const std::string closed = ed.serialise(); !sameDocument(end, closed)) {
+        return Failure{"ending the selection changes the document", difference(end, closed)};
+    }
     for (int n = 0; history->canUndo() && n < 500; ++n) {
         ed.undo();
     }
@@ -1009,33 +1133,46 @@ protected:
         setUp();
     }
     void TearDown() override { tearDown(); }
+
+    void check(int length, std::span<const Operation> more) {
+        constexpr uint32_t SEQUENCES = 100;  // about ten seconds
+        constexpr size_t MAX_KINDS = 8;      // shortening takes time
+
+        const uint32_t first = fromEnvironment("XOJ_RANDOM_UNDO_FIRST_SEED", 1);
+        const uint32_t count = fromEnvironment("XOJ_RANDOM_UNDO_SEQUENCES", SEQUENCES);
+        std::ofstream trace;
+        if (const char* file = g_getenv("XOJ_RANDOM_UNDO_TRACE")) {
+            trace.open(file, std::ios::app);
+        }
+        std::map<std::string, int> found;
+        for (uint32_t seed = first; seed < first + count && found.size() < MAX_KINDS; ++seed) {
+            const std::vector<Step> steps = generate(seed, length, more);
+            if (trace.is_open()) {
+                trace << "seed " << seed << (this->keepsSelection ? ", selection left open" : "") << std::endl;
+            }
+            const auto failure = run(*this, steps, nullptr, trace.is_open() ? &trace : nullptr);
+            if (!failure || found[failure->kind]++) {
+                continue;
+            }
+            std::vector<std::string> log;
+            const auto small = run(*this, shorten(*this, steps, failure->kind), &log);
+            std::string report = "seed " + std::to_string(seed) + ": " + failure->kind + "\nShortest sequence:\n";
+            for (const std::string& line: log) {
+                report += "   " + line + "\n";
+            }
+            ADD_FAILURE() << report << (small ? small->detail : failure->detail);
+        }
+        for (const auto& [kind, sequences]: found) {
+            std::printf("%4d sequences: %s\n", sequences, kind.c_str());
+        }
+    }
 };
 
-TEST_F(RandomUndoGtk, undoAndRedoGiveBackTheDocument) {
-    constexpr uint32_t SEQUENCES = 100;  // about ten seconds
-    constexpr int LENGTH = 16;
-    constexpr size_t MAX_KINDS = 8;  // shortening takes time
+TEST_F(RandomUndoGtk, undoAndRedoGiveBackTheDocument) { check(16, {}); }
 
-    const uint32_t first = fromEnvironment("XOJ_RANDOM_UNDO_FIRST_SEED", 1);
-    const uint32_t count = fromEnvironment("XOJ_RANDOM_UNDO_SEQUENCES", SEQUENCES);
-    std::map<std::string, int> found;
-    for (uint32_t seed = first; seed < first + count && found.size() < MAX_KINDS; ++seed) {
-        const std::vector<Step> steps = generate(seed, LENGTH);
-        const auto failure = run(*this, steps);
-        if (!failure || found[failure->kind]++) {
-            continue;
-        }
-        std::vector<std::string> log;
-        const auto small = run(*this, shorten(*this, steps, failure->kind), &log);
-        std::string report = "seed " + std::to_string(seed) + ": " + failure->kind + "\nShortest sequence:\n";
-        for (const std::string& line: log) {
-            report += "   " + line + "\n";
-        }
-        ADD_FAILURE() << report << (small ? small->detail : failure->detail);
-    }
-    for (const auto& [kind, sequences]: found) {
-        std::printf("%4d sequences: %s\n", sequences, kind.c_str());
-    }
+TEST_F(RandomUndoGtk, undoAndRedoGiveBackTheDocumentWithTheSelectionLeftOpen) {
+    this->keepsSelection = true;
+    check(24, SELECTION_OPERATIONS);
 }
 
 }  // namespace
