@@ -11,18 +11,15 @@
 
 #pragma once
 
-#include <cstddef>  // for ptrdiff_t
-#include <map>      // for map
 #include <memory>   // for unique_ptr
-#include <vector>  // for vector
+#include <utility>  // for pair
+#include <vector>   // for vector
 
-#include "model/PageRef.h"  // for PageRef
+#include "model/PageRef.h"      // for PageRef
+#include "undo/EditRecorder.h"  // for EditRecorder
 
-class Control;
-class DeleteUndoAction;
 class Element;
 class Document;
-class EraseUndoAction;
 class Layer;
 class Range;
 class Shape;
@@ -41,20 +38,22 @@ public:
 public:
     void erase(double x, double y);
     /**
-     * Finalize any pending erase operations (requires caller to hold Document::lock() when
-     * active EraseUndoAction entries exist) and return the finalized undo action for
-     * registration with UndoRedoHandler AFTER releasing Document::lock().
+     * Ends the gesture: replaces the cut strokes with what is left of them and returns the undo step, nullptr if the
+     * gesture changed nothing. The caller must not hold the document lock.
      */
     std::unique_ptr<UndoAction> finalize();
 
     /// Takes back what the running gesture erased, leaving the undo stack alone
-    void revert(Control* control);
+    void revert();
 
 private:
-    void eraseStroke(Layer* l, Stroke* s, double x, double y, Range& range);
-    void eraseShape(Layer* l, Shape* s, double x, double y, Range& range);
-    /// Takes the element off the layer as a whole, and records it in eraseDeleteUndoAction
-    void deleteWhole(Layer* l, Element* e, Range& range);
+    /// Elements to take off the layer as a whole
+    using Whole = std::vector<const Element*>;
+
+    void eraseStroke(Layer* l, Stroke* s, double x, double y, Range& range, Whole& whole);
+    void eraseShape(Shape* s, double x, double y, Range& range, Whole& whole);
+    /// Ends the erasure of the cut strokes, which stay on their layer as they were
+    void forgetCuts();
 
 private:
     PageRef page;
@@ -63,15 +62,11 @@ private:
     Document* doc;
     UndoRedoHandler* undo;
 
-    std::unique_ptr<DeleteUndoAction> eraseDeleteUndoAction;
-    std::unique_ptr<EraseUndoAction> eraseUndoAction;
-
-    /// For each layer, the places (ascending, as before the gesture) of what deleteWhole() removed from it
-    std::map<const Layer*, std::vector<std::ptrdiff_t>> deletedFrom;
-
-    /// Layer and z-order of its elements when the current gesture began (see MixedEraseUndoAction)
-    Layer* gestureLayer = nullptr;
-    std::vector<const Element*> orderBefore;
+    /// The strokes the default eraser has touched: still on their layer until the gesture ends
+    std::vector<std::pair<Layer*, Stroke*>> cut;
+    EditRecorder recorder;
+    /// Whether some element was taken off as a whole
+    bool removedWhole = false;
 
     double halfEraserSize;
 
