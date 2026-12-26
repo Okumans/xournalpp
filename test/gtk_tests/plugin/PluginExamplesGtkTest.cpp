@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include "control/commands/CommandRegistry.h"
+#include "control/files/DocumentSaver.h"
 #include "plugin/Plugin.h"
 #include "undo/InsertUndoAction.h"
 #include "undo/UndoRedoHandler.h"
@@ -135,7 +136,7 @@ protected:
         control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(
                 page, page->getSelectedLayer(), addStroke(100.0 + static_cast<double>(++strokes) * 20.0)));
         std::optional<bool> saved;
-        control->save([&](bool ok) { saved = ok; });
+        control->getDocumentSaver().save([&](bool ok) { saved = ok; });
         ASSERT_TRUE(waitFor([&] { return saved.has_value(); }, 10));
         ASSERT_TRUE(*saved);
     }
