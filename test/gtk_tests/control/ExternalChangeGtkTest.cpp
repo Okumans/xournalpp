@@ -476,9 +476,8 @@ TEST_F(ExternalChangeGtkTest, changeBetweenCheckAndReplaceAsksAndLeavesTargetUnt
         bumpMtime(file, std::chrono::seconds(25));
         externalBytes = bytesOf(file);
 
+        // Lets the job go on. From here on the temporary file is the job's: it may be gone already
         const int reader = ::open(temp.c_str(), O_RDONLY);
-        fs::remove(temp);
-        std::ofstream(temp) << "written";
         char buf[4096];
         while (::read(reader, buf, sizeof(buf)) > 0) {}
         ::close(reader);
