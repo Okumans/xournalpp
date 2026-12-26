@@ -529,25 +529,6 @@ void Control::windowShown() {
     }
 }
 
-void WorkRecovery::restoreWork(RestoredWork work, std::function<void(RestoredWork*)> callback) {
-    // Shared: a std::function has to be copyable
-    auto shared = std::make_shared<RestoredWork>(std::move(work));
-    this->closer->close([this, shared, callback = std::move(callback)](bool closed) {
-        if (!closed) {
-            return;
-        }
-        opener->openXoppFile(
-                shared->files.front(), -1,
-                [this, shared, callback](bool loaded) {
-                    if (loaded) {
-                        autosave->finishRestore(std::move(*shared));
-                    }
-                    callback(loaded ? nullptr : shared.get());
-                },
-                shared->document);
-    });
-}
-
 void Control::cancelPrintSession() {
     if (this->printSession) {
         this->printSession->cancel();
