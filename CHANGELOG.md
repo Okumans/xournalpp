@@ -281,6 +281,17 @@ Changes of the Okumans/xournalpp fork:
   pages were added, moved or edited, or the selection, current page, tool or
   saved state changed. A function which keeps failing, or keeps answering its
   own changes, is switched off
+* Plugins can do things by themselves and run other programs, for example commit
+  the document to git when it is saved, and tell you about it with a short message
+  above the page. What a plugin started ends when the plugin is switched off or
+  loaded again, and when Xournal++ is closed
+* For plugin authors: `xoj.timer(ms, fn)` calls a function again and again (at
+  least 50 ms apart; `timer:remove()` ends it), `xoj.process.run{argv=..., ...}`
+  runs a program without a shell and calls `onDone` with its exit code and output
+  (at most 8 at once, 4 MiB of each output; `process:cancel()` kills it), and
+  `xoj.toast(text)` shows a short message of plain text. Like events, their
+  callbacks have 200 ms, wait while a job or a gesture runs, and their changes
+  carry the plugin's id as `origin`
 
 ## 1.3.8
 

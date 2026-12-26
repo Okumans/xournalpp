@@ -45,6 +45,9 @@ public:
      */
     void registerToolbar();
 
+    /// Ends the timers and programs of all plugins, before the application closes
+    void stopBackgroundWork();
+
     /**
      * Show Plugin manager Dialog
      */

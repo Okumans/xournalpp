@@ -1099,6 +1099,16 @@ local Subscription = {}
 
 xoj.events = {}
 
+---A running timer, see xoj.timer
+---@class Timer
+local Timer = {}
+
+---A running program, see xoj.process.run
+---@class Process
+local Process = {}
+
+xoj.process = {}
+
 ---The plugin itself. It may also have a global function onUnload(), which is called before the plugin is
 ---switched off or loaded again (not when the program ends). It gets little time, and an error in it does
 ---not stop the unloading.
@@ -1131,10 +1141,21 @@ function Command:setEnabled(enabled) end
 --- Example: focus:setLabel("Leave focus mode")
 function Command:setLabel(label) end
 
+--- Kills the program and everything it started. `onDone` is not called after this. Calling it again, or after the program
+--- has ended, does nothing.
+--- 
+--- Example: process:cancel()
+function Process:cancel() end
+
 --- Ends the subscription. Calling it again does nothing.
 --- 
 --- Example: sub:remove()
 function Subscription:remove() end
+
+--- Ends the timer: its function is not called again. Calling this again does nothing.
+--- 
+--- Example: timer:remove()
+function Timer:remove() end
 
 --- Adds a command: it appears in the menu of the plugin and in the command palette. This can be called at any time.
 --- 
@@ -1200,16 +1221,70 @@ function xoj.commands.run(id) end
 function xoj.events.on(event, run) end
 
 --- Switches the plugin off, as the plugin manager does: it stays off until the user switches it on there. This happens
---- once the call which asks for it has returned.
+--- once the call which asks for it has returned; its timers and programs end at once.
 --- 
 --- Example: xoj.plugin.disable()
 function xoj.plugin.disable() end
 
---- Loads the plugin again, with what its folder has now. This happens once the call which asks for it has returned.
+--- Loads the plugin again, with what its folder has now. This happens once the call which asks for it has returned;
+--- its timers and programs end at once.
 --- A plugin which was reloaded in this way cannot ask for it again while it is loaded or from initUi().
 --- 
 --- Example: xoj.plugin.reload()
 function xoj.plugin.reload() end
+
+--- Starts a program and lets it run beside the application. No shell is involved: every entry of `argv` reaches the
+--- program as it is. The program is looked for as a shell would, in PATH. It is killed, and everything it started with
+--- it, when the plugin ends (switched off, loaded again, the application closed), so one which onUnload() starts does
+--- not get far. A plugin can run 8 programs at once.
+--- 
+--- @param opts {argv:string[], input:string, cwd:string, onDone:function}
+---   only `argv` is needed
+---  - argv: the program and its arguments
+---  - input: written to the program's input, which is closed then. Without it the input is empty. A program which does
+---    not read it is no problem
+---  - cwd: the working folder. A relative one is in the folder of the plugin, which is the default
+---  - onDone: called once when the program has ended, with {code:integer|nil, signal:integer|nil, stdout:string,
+---    stderr:string, stdoutTruncated:boolean, stderrTruncated:boolean}: `code` is the exit code, `signal` what
+---    ended it otherwise. The first 4 MiB of each output are kept, the rest is thrown away and the flag is set. The
+---    bytes are as the program wrote them, not checked to be UTF-8. If the program ends but something it started
+---    keeps its output open, this is called one second later. A call has 200 ms.
+--- @return Process
+--- 
+--- A program which cannot be started (there is none of this name, the folder does not exist) is a Lua error.
+--- 
+--- Example:
+--- local process = xoj.process.run{ argv = { "git", "status", "--short" }, cwd = "/home/me/notes",
+---                                  onDone = function(result) print(result.code, result.stdout) end }
+function xoj.process.run(opts) end
+
+--- Calls a function again and again, until the timer is removed or the plugin ends. The function gets the timer, so that
+--- it can remove it: a function which is to run once does that.
+--- 
+--- The next call comes `ms` milliseconds after the last one returned. Calls are not piled up: while a job blocks the
+--- application or a gesture runs, the function waits, and is called once afterwards.
+--- 
+--- A call has 200 ms. A function which fails 3 times in a row is ended.
+--- 
+--- @param ms integer milliseconds between two calls, at least 50
+--- @param run function gets the Timer
+--- @return Timer
+--- 
+--- Example, once after a second:
+--- xoj.timer(1000, function(timer)
+---     timer:remove()
+---     xoj.toast("One second later")
+--- end)
+function xoj.timer(ms, run) end
+
+--- Shows a short message above the canvas for a few seconds. The text is plain text, never markup, and is cut after 200
+--- characters. A plugin has at most one message at a time: while it is there, a new one changes its text instead of
+--- showing another. Before the window is up, the message waits for it.
+--- 
+--- @param text string
+--- 
+--- Example: xoj.toast("Saved to git")
+function xoj.toast(text) end
 
 ---@alias Action
 ---| "new-file"

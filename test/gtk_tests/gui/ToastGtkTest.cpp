@@ -18,6 +18,7 @@
 #include "model/XojPage.h"
 
 #include "ToastTexts.h"
+#include "WaitFor.h"
 
 namespace {
 
@@ -59,8 +60,10 @@ TEST_F(ToastTest, linkingWithoutWordsSaysToSelectThem) {
 
 TEST_F(ToastTest, aFollowedLinkOffersTheWayBack) {
     control->insertNewPage(1, false);
+    xoj::test::runMainLoop();  // the scroll to the new page
     control->firePageSelected(size_t{0});
     pump();
+    ASSERT_EQ(control->getCurrentPageNo(), 0U);
     const PageId second = control->getDocument()->getPage(1)->getId();
     LinkFollower follower(control.get());
     follower.showPage(second);

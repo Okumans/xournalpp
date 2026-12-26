@@ -3195,6 +3195,7 @@ void Control::quit(bool allowCancel) {
             }
 #endif
             this->events->close();
+            this->pluginController->stopBackgroundWork();
             this->scheduler->lock();
             this->scheduler->removeAllJobs();
             this->scheduler->unlock();

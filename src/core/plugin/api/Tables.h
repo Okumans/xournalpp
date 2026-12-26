@@ -13,6 +13,8 @@
 
 #include <cstddef>  // for size_t
 
+#include "plugin/BackgroundProcess.h"  // for BackgroundProcess
+
 extern "C" {
 #include <lauxlib.h>  // for luaL_Reg
 #include <lua.h>      // for lua_State
@@ -47,6 +49,22 @@ extern const luaL_Reg eventsFunctions[];
 /// What can be called on a subscription, and the name of its metatable
 extern const luaL_Reg subscriptionMethods[];
 constexpr const char* SUBSCRIPTION_METATABLE = "xoj.Subscription";
+/// The function xoj.timer
+extern const luaL_Reg timerFunctions[];
+/// What can be called on a timer, and the name of its metatable
+extern const luaL_Reg timerMethods[];
+constexpr const char* TIMER_METATABLE = "xoj.Timer";
+/// The module xoj.process
+extern const luaL_Reg processFunctions[];
+/// What can be called on a process, and the name of its metatable
+extern const luaL_Reg processMethods[];
+constexpr const char* PROCESS_METATABLE = "xoj.Process";
+/// The function xoj.toast
+extern const luaL_Reg toastFunctions[];
+/// Pushes the handle of the timer
+void pushTimer(lua_State* L, int id);
+/// Pushes the table which onDone of a process gets
+void pushProcessResult(lua_State* L, const BackgroundProcess::Result& result);
 /**
  * Pushes the table which a function subscribed to this event gets.
  * @return false, and nothing is pushed, if there is nothing to tell
