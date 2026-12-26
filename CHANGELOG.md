@@ -287,6 +287,9 @@ Changes of the Okumans/xournalpp fork:
   together, instead of one of them to the very back. A selection moved to another
   layer is there at once, also in a file saved while it is still selected. An arrow
   bound to a selected shape follows its line width at once
+* The selection stays when saving, printing and exporting
+* Commands which change nothing add no undo step, such as "Bring to front" for what
+  is in front already, or "Delete layer" for the only layer when it is empty
 
 ## 1.3.8
 
