@@ -17,6 +17,7 @@
 #include "control/ShapeToolKind.h"
 #include "control/ToolEnums.h"
 #include "control/UndoRedoController.h"
+#include "control/files/DocumentSaver.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/Settings.h"
 #include "control/zoom/ZoomControl.h"
@@ -104,12 +105,12 @@ struct ActionProperties<Action::ANNOTATE_PDF> {
 
 template <>
 struct ActionProperties<Action::SAVE> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->save(); }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getDocumentSaver().save(); }
 };
 
 template <>
 struct ActionProperties<Action::SAVE_AS> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->saveAs(); }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getDocumentSaver().saveAs(); }
 };
 
 template <>

@@ -29,6 +29,7 @@
 #include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/files/Autosave.h"
+#include "control/files/DocumentSaver.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/SaveJob.h"
 #include "control/jobs/XournalScheduler.h"
@@ -239,7 +240,7 @@ protected:
 
     bool saveAndWait() {
         const auto saved = std::make_shared<std::optional<bool>>();
-        control->save([saved](bool ok) { *saved = ok; });
+        control->getDocumentSaver().save([saved](bool ok) { *saved = ok; });
         EXPECT_TRUE(waitFor([&] { return saved->has_value(); }));
         return saved->value_or(false);
     }
@@ -317,7 +318,7 @@ TEST_F(ExternalChangeGtkTest, changedContentDifferentSizeAndSameSizeAskAndCancel
     const std::string externalDifferentSize = bytesOf(file);
 
     const auto saved1 = std::make_shared<std::optional<bool>>();
-    control->save([saved1](bool ok) { *saved1 = ok; });
+    control->getDocumentSaver().save([saved1](bool ok) { *saved1 = ok; });
     ASSERT_TRUE(waitFor([&] { return findExternalChangeDialog() != nullptr; })) << "expected conflict dialog";
 
     AdwMessageDialog* dialog = findExternalChangeDialog();
@@ -357,7 +358,7 @@ TEST_F(ExternalChangeGtkTest, changedContentDifferentSizeAndSameSizeAskAndCancel
     bumpMtime(sameSizeFile, std::chrono::seconds(20));
 
     const auto saved2 = std::make_shared<std::optional<bool>>();
-    control->save([saved2](bool ok) { *saved2 = ok; });
+    control->getDocumentSaver().save([saved2](bool ok) { *saved2 = ok; });
     ASSERT_TRUE(waitFor([&] { return findExternalChangeDialog() != nullptr; }))
             << "expected conflict dialog for same-size content change";
     AdwMessageDialog* dialog2 = findExternalChangeDialog();
@@ -383,7 +384,7 @@ TEST_F(ExternalChangeGtkTest, overwriteKeepsBackupEvenWhenBackupSettingOffAndNex
     const std::string externalBytes = bytesOf(file);
 
     const auto saved = std::make_shared<std::optional<bool>>();
-    control->save([saved](bool ok) { *saved = ok; });
+    control->getDocumentSaver().save([saved](bool ok) { *saved = ok; });
     ASSERT_TRUE(waitFor([&] { return findExternalChangeDialog() != nullptr; }));
 
     AdwMessageDialog* dialog = findExternalChangeDialog();
@@ -411,7 +412,7 @@ TEST_F(ExternalChangeGtkTest, overwriteKeepsBackupEvenWhenBackupSettingOffAndNex
     bumpMtime(file, std::chrono::seconds(30));
     const std::string secondBytes = bytesOf(file);
     saved->reset();
-    control->save([saved](bool ok) { *saved = ok; });
+    control->getDocumentSaver().save([saved](bool ok) { *saved = ok; });
     ASSERT_TRUE(waitFor([&] { return findExternalChangeDialog() != nullptr; }));
     dialog = findExternalChangeDialog();
     answerDialog(dialog, findResponseIdByLabel(dialog, "Overwrite"));
@@ -433,7 +434,7 @@ TEST_F(ExternalChangeGtkTest, saveAsAnswerOpensChooserAndSaveAsToNewNameDoesNotA
     const std::string externalBytes = bytesOf(file);
 
     const auto saved = std::make_shared<std::optional<bool>>();
-    control->save([saved](bool ok) { *saved = ok; });
+    control->getDocumentSaver().save([saved](bool ok) { *saved = ok; });
     ASSERT_TRUE(waitFor([&] { return findExternalChangeDialog() != nullptr; }));
 
     AdwMessageDialog* dialog = findExternalChangeDialog();
@@ -467,7 +468,7 @@ TEST_F(ExternalChangeGtkTest, changeBetweenCheckAndReplaceAsksAndLeavesTargetUnt
     ASSERT_EQ(mkfifo(temp.c_str(), 0600), 0);
 
     const auto saved = std::make_shared<std::optional<bool>>();
-    control->save([saved](bool ok) { *saved = ok; });
+    control->getDocumentSaver().save([saved](bool ok) { *saved = ok; });
     g_usleep(250000);
 
     std::string externalBytes;
@@ -584,7 +585,7 @@ TEST_F(ExternalChangeGtkTest, twoWindowsWithSameFileSecondAsks) {
     control2->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page2, layer2, s));
 
     const auto saved2 = std::make_shared<std::optional<bool>>();
-    control2->save([saved2](bool ok) { *saved2 = ok; });
+    control2->getDocumentSaver().save([saved2](bool ok) { *saved2 = ok; });
     ASSERT_TRUE(waitFor([&] { return findExternalChangeDialog() != nullptr; }));
     AdwMessageDialog* d = findExternalChangeDialog();
     answerDialog(d, findResponseIdByLabel(d, "Cancel"));
@@ -618,7 +619,7 @@ TEST_F(ExternalChangeGtkTest, symlinkTracksTargetAndOverwritePreservesSymlinkAnd
     const std::string externalBytes = bytesOf(realFile);
 
     const auto saved = std::make_shared<std::optional<bool>>();
-    control->save([saved](bool ok) { *saved = ok; });
+    control->getDocumentSaver().save([saved](bool ok) { *saved = ok; });
     ASSERT_TRUE(waitFor([&] { return findExternalChangeDialog() != nullptr; }));
     AdwMessageDialog* d = findExternalChangeDialog();
     answerDialog(d, findResponseIdByLabel(d, "Overwrite"));
@@ -658,7 +659,7 @@ TEST_F(ExternalChangeGtkTest, restoredWorkDoesNotFalsePromptAndDetectsPostRestor
     const std::string externalBytes = bytesOf(docFile);
 
     const auto saved = std::make_shared<std::optional<bool>>();
-    control->save([saved](bool ok) { *saved = ok; });
+    control->getDocumentSaver().save([saved](bool ok) { *saved = ok; });
     ASSERT_TRUE(waitFor([&] { return findExternalChangeDialog() != nullptr; }));
     AdwMessageDialog* d = findExternalChangeDialog();
     answerDialog(d, findResponseIdByLabel(d, "Cancel"));

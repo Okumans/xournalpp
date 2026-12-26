@@ -28,6 +28,7 @@
 
 #include "control/Control.h"
 #include "control/files/Autosave.h"
+#include "control/files/DocumentSaver.h"
 #include "control/files/WindowTitle.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/SaveJob.h"
@@ -134,7 +135,7 @@ protected:
     /// What Ctrl+S does. @return the name which the user is asked to confirm; nothing if the job is done unasked
     std::optional<fs::path> nameAskedForBySave() {
         const auto done = std::make_shared<bool>(false);  // for a late callback
-        control->save([done](bool) { *done = true; });
+        control->getDocumentSaver().save([done](bool) { *done = true; });
         GtkWindow* chooser = nullptr;
         for (int i = 0; i < 250 && !chooser && !*done; ++i) {
             runMainLoop(20);
@@ -217,7 +218,7 @@ TEST_F(SaveTargetsGtkTest, aDocumentOpenedDuringASaveKeepsItsOwnPathAndState) {
     ASSERT_EQ(mkfifo(temp.c_str(), 0600), 0);
     control->getScheduler()->start();
     const auto done = std::make_shared<bool>(false);  // for a late callback
-    control->save([done](bool) { *done = true; });
+    control->getDocumentSaver().save([done](bool) { *done = true; });
     g_usleep(300000);  // The job is in the write now
 
     // Opening waits for the running job, inside the XournalView: the job is let go from another thread

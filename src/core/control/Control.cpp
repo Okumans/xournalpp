@@ -40,6 +40,7 @@
 #include "control/events/DocumentEventSource.h"     // for DocumentEventSource
 #include "control/exportformat/ExportFormat.h"      // for ExportFormat
 #include "control/files/Autosave.h"                 // for Autosave
+#include "control/files/DocumentSaver.h"            // for DocumentSaver
 #include "control/files/FileDialogs.h"              // for FileDialogs
 #include "control/files/WindowTitle.h"              // for WindowTitle
 #include "control/jobs/BaseExportJob.h"             // for Base...
@@ -297,6 +298,18 @@ void Control::createFileClasses() {
             *this->doc, *this->undoRedo, *this->settings, *this->scheduler, *this->dialogs,
             [this] { return this->win && this->win->getXournal()->hasActiveInput(); },
             Util::getStateSubfolder("autosaves"));
+
+    this->documentSaver = std::make_unique<DocumentSaver>(
+            *this->doc, *this->undoRedo, *this->settings, *this->autosave, *this->dialogs,
+            DocumentSaver::Host{
+                    [this] { clearSelectionEndText(); },
+                    [this](std::function<void(bool)> callback, std::optional<fs::path> saveAs, uint64_t contentId) {
+                        auto* job = new SaveJob(this, std::move(callback), std::move(saveAs), contentId);
+                        this->scheduler->addJob(job, JOB_PRIORITY_URGENT);
+                        job->unref();
+                    },
+                    [this] { this->events->note(xoj::events::Event::SAVED); },
+                    [this] { this->windowTitle->update(); }});
 }
 
 Control::~Control() {
@@ -322,7 +335,8 @@ Control::~Control() {
     // Waits for the running jobs: an autosave among them would write its file again after it was deleted
     this->scheduler->stop();
     this->autosave->deleteLastAutosaveFile();
-    // Before the services it uses
+    // Before the services they use
+    this->documentSaver.reset();
     this->autosave.reset();
     this->changedPages.clear();  // can be removed, will be done by implicit destructor
 
@@ -2886,13 +2900,22 @@ void Control::showExportDialog(std::optional<std::vector<size_t>> preselectedPag
     popup.show(this->getGtkWindow());
 }
 
-void Control::save(std::function<void(bool)> callback) { saveImpl(false, std::move(callback)); }
+DocumentSaver::DocumentSaver(Document& doc, UndoRedoHandler& undoRedo, Settings& settings, Autosave& autosave,
+                             FileDialogs& dialogs, Host host):
+        doc(&doc),
+        undoRedo(&undoRedo),
+        settings(&settings),
+        autosave(&autosave),
+        dialogs(&dialogs),
+        host(std::move(host)) {}
 
-void Control::saveAs(std::function<void(bool)> callback) { saveImpl(true, std::move(callback)); }
+void DocumentSaver::save(std::function<void(bool)> callback) { saveImpl(false, std::move(callback)); }
 
-void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
+void DocumentSaver::saveAs(std::function<void(bool)> callback) { saveImpl(true, std::move(callback)); }
+
+void DocumentSaver::saveImpl(bool saveAs, std::function<void(bool)> callback) {
     // clear selection before saving
-    clearSelectionEndText();
+    host.endEditing();
 
     this->doc->lock_shared();
     fs::path filepath = this->doc->getFilepath();
@@ -2900,13 +2923,11 @@ void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
     const uint64_t contentId = this->doc->getContentId();
     this->doc->unlock_shared();
 
-    auto doSave = [ctrl = this, cb = callback, contentId](std::optional<fs::path> target) {
+    auto doSave = [self = this, cb = callback, contentId](std::optional<fs::path> target) {
         // clear selection before saving
-        ctrl->clearSelectionEndText();
+        self->host.endEditing();
 
-        auto* job = new SaveJob(ctrl, std::move(cb), std::move(target), contentId);
-        ctrl->scheduler->addJob(job, JOB_PRIORITY_URGENT);
-        job->unref();
+        self->host.startJob(std::move(cb), std::move(target), contentId);
     };
 
     if (saveAs || filepath.empty()) {
@@ -2915,10 +2936,10 @@ void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
         suggestedPath /= this->doc->createSaveFilename(Document::XOPP, this->settings->getDefaultSaveName());
         this->doc->unlock_shared();
         dialogs->chooseWhereToSave(std::move(suggestedPath),
-                                   aliveFlag.bind([doSave = std::move(doSave), ctrl = this,
+                                   aliveFlag.bind([doSave = std::move(doSave), self = this,
                                                    cb = std::move(callback)](std::optional<fs::path> p) {
                                        if (p && !p->empty()) {
-                                           ctrl->settings->setLastSavePath(p->parent_path());
+                                           self->settings->setLastSavePath(p->parent_path());
                                            doSave(std::move(p));
                                        } else {
                                            cb(false);
@@ -2945,16 +2966,16 @@ void Control::reportUnreadableSettings() {
     XojMsgBox::showMessageToUser(getGtkWindow(), msg, GTK_MESSAGE_WARNING);
 }
 
-void Control::resetSavedStatus(UndoRedoHandler::StateId savedState) {
+void DocumentSaver::resetSavedStatus(UndoRedoHandler::StateId savedState) {
     this->doc->lock_shared();
     auto filepath = this->doc->getFilepath();
     this->doc->unlock_shared();
 
     this->undoRedo->documentSaved(savedState);
-    this->events->note(xoj::events::Event::SAVED);
+    this->host.noteSaved();
     this->autosave->documentSaved(filepath, savedState);
     RecentManager::addRecentFileFilename(filepath);
-    this->windowTitle->update();
+    this->host.updateTitle();
 }
 
 void Control::quit(bool allowCancel) {
@@ -3038,8 +3059,8 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
                              cb(saved);
                          };
                          if (response == SAVE) {
-                             ctrl->saveImpl(saveAs, [ctrl, allowDestroy, allowCancel, cb = callback,
-                                                     execAfter = std::move(execAfter)](bool saved) {
+                             auto afterSave = [ctrl, allowDestroy, allowCancel, cb = callback,
+                                               execAfter = std::move(execAfter)](bool saved) {
                                  // The canvas is not blocked while the file is written: finish what was
                                  // started meanwhile
                                  ctrl->clearSelectionEndText();
@@ -3050,7 +3071,12 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
                                      return;
                                  }
                                  execAfter(saved);
-                             });
+                             };
+                             if (saveAs) {
+                                 ctrl->documentSaver->saveAs(std::move(afterSave));
+                             } else {
+                                 ctrl->documentSaver->save(std::move(afterSave));
+                             }
                              return;
                          }
                          bool safeToClose = response == DISCARD;

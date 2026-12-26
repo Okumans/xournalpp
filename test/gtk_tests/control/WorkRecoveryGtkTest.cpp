@@ -24,6 +24,7 @@
 #include "control/CrashHandler.h"
 #include "control/WorkRecovery.h"
 #include "control/files/Autosave.h"
+#include "control/files/DocumentSaver.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
@@ -252,7 +253,7 @@ protected:
 
     void save() {
         const auto saved = std::make_shared<std::optional<bool>>();  // for a late callback
-        control->save([saved](bool ok) { *saved = ok; });
+        control->getDocumentSaver().save([saved](bool ok) { *saved = ok; });
         ASSERT_TRUE(runMainLoopUntil([&] { return saved->has_value(); }));
         ASSERT_TRUE(**saved);
     }

@@ -25,6 +25,7 @@
 #include "control/AutosaveRecord.h"
 #include "control/WorkRecovery.h"
 #include "control/files/Autosave.h"
+#include "control/files/DocumentSaver.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/xojfile/SaveHandler.h"
 #include "model/DocumentHandler.h"
@@ -226,7 +227,7 @@ TEST_F(FileQuestionsGtk, openingDuringASaveWaitsForIt) {
     holdWorker();
     const auto saved = makeResult();
     const auto opened = makeResult();
-    control->save(into(saved));
+    control->getDocumentSaver().save(into(saved));
     control->openFile(dir / "two.xopp", into(opened));
     runMainLoop();
     EXPECT_FALSE(saved->has_value());
@@ -253,7 +254,7 @@ TEST_P(CloseDuringSave, asksAboutWhatWasDrawnMeanwhile) {
     holdWorker();
     const auto saved = makeResult();
     const auto closed = makeResult();
-    control->save(into(saved));
+    control->getDocumentSaver().save(into(saved));
     draw();
     control->close(into(closed), true);
     runMainLoop();
@@ -287,7 +288,7 @@ TEST_F(FileQuestionsGtk, aFailedSaveKeepsTheDocumentWhichWasToBeClosed) {
     holdWorker();
     const auto saved = makeResult();
     const auto closed = makeResult();
-    control->save(into(saved));
+    control->getDocumentSaver().save(into(saved));
     control->close(into(closed), true);
     letWorkerGo();
     ASSERT_TRUE(waitFor([&] { return closed->has_value() && saved->has_value(); }));
@@ -356,7 +357,7 @@ const Question QUESTIONS[] = {
              c.openFileWithoutSavingTheCurrentDocument(file, false, -1, [](bool) {});
              writeNotebook(file, 3);
              fs::last_write_time(file, fs::last_write_time(file) + std::chrono::seconds(10));
-             c.save(into(r));
+             c.getDocumentSaver().save(into(r));
          },
          "changed by another program"},
         {"emergencySave",
@@ -375,7 +376,7 @@ const Question QUESTIONS[] = {
              c.getWorkRecovery().offerAll();
          },
          "Restore autosaved work?"},
-        {"whereToSave", [](Control& c, const fs::path&, const Result& r) { c.saveAs(into(r)); }, ""},
+        {"whereToSave", [](Control& c, const fs::path&, const Result& r) { c.getDocumentSaver().saveAs(into(r)); }, ""},
         {"whatToOpen",
          [](Control& c, const fs::path&, const Result&) {
              c.getUndoRedoHandler()->clearContents();

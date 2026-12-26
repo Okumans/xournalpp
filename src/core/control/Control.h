@@ -69,6 +69,7 @@ class PlaceholderRegistry;
 class CommandRegistry;
 class PluginController;
 class Document;
+class DocumentSaver;
 class EditSelection;
 class Element;
 class Image;
@@ -172,18 +173,6 @@ public:
     void exportAs();
     void quit(bool allowCancel = true);
 
-    /**
-     * @brief Asynchronously saves the document and calls callback afterwards with boolean parameter true on success.
-     * May ask the user for a place to save if necessary.
-     */
-    void save(std::function<void(bool)> callback = [](bool) {});
-    /**
-     * @brief Asks the user for a new location, asynchronously saves the document there and calls callback afterwards.
-     */
-    void saveAs(std::function<void(bool)> callback = [](bool) {});
-
-    /// The document was written to its file, as it was in `savedState`
-    void resetSavedStatus(UndoRedoHandler::StateId savedState);
     /// Tells the user if the settings file could not be read, and where the copy of it is. Call once, after start.
     void reportUnreadableSettings();
 
@@ -484,6 +473,7 @@ public:
 
 public:
     Autosave& getAutosave() const { return *autosave; }
+    DocumentSaver& getDocumentSaver() const { return *documentSaver; }
     WindowTitle& getWindowTitle() const { return *windowTitle; }
     /// The commands which are added while the program runs, for example by plugins
     CommandRegistry& getCommands() const { return *commands; }
@@ -515,7 +505,6 @@ protected:
     /// Goes to the page and the zoom of the last time, once the document is processed
     void loadMetadata(MetadataEntry md);
 
-    void saveImpl(bool saveAs, std::function<void(bool)> callback);
 
 private:
     /// Removes these pages, given in ascending order, and records that as one undo step
@@ -726,6 +715,7 @@ private:
     std::unique_ptr<FileDialogs> dialogs;
     std::unique_ptr<WindowTitle> windowTitle;
     std::unique_ptr<Autosave> autosave;
+    std::unique_ptr<DocumentSaver> documentSaver;
 
     std::unique_ptr<CommandRegistry> commands;
     std::unique_ptr<PlaceholderRegistry> placeholders;

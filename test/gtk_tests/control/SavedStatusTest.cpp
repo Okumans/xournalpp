@@ -21,6 +21,7 @@
 
 #include "control/Control.h"
 #include "control/files/Autosave.h"
+#include "control/files/DocumentSaver.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
@@ -197,7 +198,7 @@ protected:
         setTarget(target);
         control->getScheduler()->start();
         const auto saved = std::make_shared<std::optional<bool>>();  // the callback may come after a failed test
-        control->save([saved](bool ok) { *saved = ok; });
+        control->getDocumentSaver().save([saved](bool ok) { *saved = ok; });
         ASSERT_TRUE(waitForFile(target));
         meanwhile();
         ASSERT_TRUE(waitFor([&] { return saved->has_value(); }, 10));
@@ -339,7 +340,7 @@ TEST_F(RestoredEmergencySaveGtkTest, aFailedSaveKeepsTheFile) {
     setTarget(dir / "missing" / "note.xopp");
     control->getScheduler()->start();
     const auto called = std::make_shared<bool>(false);
-    control->save([called](bool) { *called = true; });
+    control->getDocumentSaver().save([called](bool) { *called = true; });
     ASSERT_TRUE(waitFor([&] { return *called; }, 10));
     runMainLoop(100);  // The file must stay: give a removal the time to happen
     EXPECT_TRUE(fs::exists(emergency));

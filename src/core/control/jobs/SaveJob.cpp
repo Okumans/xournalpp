@@ -10,6 +10,7 @@
 #include <glib.h>     // for g_warning, g_error, g_date_time_*
 
 #include "control/Control.h"                // for Control
+#include "control/files/DocumentSaver.h"    // for DocumentSaver
 #include "control/jobs/BlockingJob.h"       // for BlockingJob
 #include "control/jobs/XournalScheduler.h"  // for XournalScheduler
 #include "control/xojfile/LoadHandler.h"    // for LoadHandler
@@ -119,7 +120,7 @@ void SaveJob::afterRun() {
     } else if (this->documentReplaced) {
         callback(false);
     } else {
-        this->control->resetSavedStatus(this->savedState);
+        this->control->getDocumentSaver().resetSavedStatus(this->savedState);
         callback(true);
     }
 }
@@ -160,7 +161,7 @@ void SaveJob::askAboutExternalChange() {
                     return;
                 }
                 if (response == SAVE_AS) {
-                    ctrl->saveAs(std::move(cb));
+                    ctrl->getDocumentSaver().saveAs(std::move(cb));
                 } else if (response == OVERWRITE) {
                     ctrl->clearSelectionEndText();
                     auto* job = new SaveJob(ctrl, std::move(cb), std::nullopt, cid,
