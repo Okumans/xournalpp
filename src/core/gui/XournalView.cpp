@@ -1016,13 +1016,6 @@ void XournalView::resetShapeRecognizers() const {
     }
 }
 
-void XournalView::layerChanged(size_t page) {
-    this->syncMediaAnimations();
-    if (page != npos && page < this->viewPages.size()) {
-        this->viewPages[page]->rerenderPage();
-    }
-}
-
 void XournalView::getPasteTarget(double& x, double& y) const {
     size_t pageNo = getCurrentPage();
     if (pageNo == npos) {

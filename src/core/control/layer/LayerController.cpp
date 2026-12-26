@@ -9,17 +9,12 @@
 #include "control/Control.h"                 // for Control
 #include "control/actions/ActionDatabase.h"  // for ActionDatabase
 #include "control/events/AppEvents.h"        // for AppEvents
-#include "gui/MainWindow.h"                  // for MainWindow
-#include "gui/XournalView.h"                 // for XournalView
 #include "model/Document.h"                  // for Document
 #include "model/Layer.h"                     // for Layer
 #include "model/ShapeIds.h"                  // for remapIds
 #include "model/XojPage.h"                   // for XojPage
-#include "undo/InsertLayerUndoAction.h"      // for InsertLayerUndoAction
+#include "undo/EditRecorder.h"               // for EditRecorder
 #include "undo/LayerRenameUndoAction.h"      // for LayerRenameUndoAction
-#include "undo/MergeLayerDownUndoAction.h"   // for MergeLayerDownUndoAction
-#include "undo/MoveLayerUndoAction.h"        // for MoveLayerUndoAction
-#include "undo/RemoveLayerUndoAction.h"      // for RemoveLayerUndoAction
 #include "undo/UndoAction.h"                 // for UndoActionPtr, UndoAction
 #include "undo/UndoRedoHandler.h"            // for UndoRedoHandler
 #include "util/Util.h"                       // for npos
@@ -27,95 +22,38 @@
 
 #include "LayerCtrlListener.h"  // for LayerCtrlListener
 
-LayerController::LayerController(Control* control): control(control), selectedPage(npos) {}
+LayerController::LayerController(Control* control): control(control), selectedPage(npos) { this->shown.owner = this; }
+
+void LayerController::ShownPage::layerListChanged() { this->owner->fireRebuildLayerMenu(); }
+void LayerController::ShownPage::layerInUseChanged() { this->owner->fireSelectedLayerChanged(); }
+
+void LayerController::listenToShownPage() {
+    const PageRef page = getCurrentPage();
+    if (page != this->shown.page.lock()) {
+        this->shown.unregisterFromHandler();
+        this->shown.page = page;
+        if (page) {
+            this->shown.registerToHandler(page);
+        }
+    }
+}
 
 void LayerController::documentChanged(DocumentChangeType type) {
     if (type == DOCUMENT_CHANGE_CLEARED || type == DOCUMENT_CHANGE_COMPLETE) {
+        listenToShownPage();
         fireRebuildLayerMenu();
     }
 }
 
 void LayerController::pageSelected(size_t page) {
-    if (selectedPage == page) {
-        return;
-    }
-    selectedPage = page;
-
-    fireRebuildLayerMenu();
-}
-
-void LayerController::insertLayer(PageRef page, Layer* layer, Layer::Index layerPos) {
-    xoj_assert(layer);
-    bool empty = layer->getElements().empty();
-    control->getDocument()->lock();
-    page->insertLayer(layer, layerPos);
-    auto id = empty ? npos : control->getDocument()->indexOf(page);
-    control->getDocument()->unlock();
-    fireRebuildLayerMenu();
-    if (!empty) {
-        // Rerender the page
-        control->getWindow()->getXournal()->layerChanged(id);
+    const bool another = this->selectedPage != page;
+    this->selectedPage = page;
+    // Another page may have the same number now
+    listenToShownPage();
+    if (another) {
+        fireRebuildLayerMenu();
     }
 }
-
-void LayerController::removeLayer(PageRef page, Layer* layer) {
-    control->getDocument()->lock();
-    bool empty = layer->getElements().empty();
-    page->removeLayer(layer);
-    auto id = empty ? npos : control->getDocument()->indexOf(page);
-    control->getDocument()->unlock();
-    fireRebuildLayerMenu();
-    if (!empty) {
-        // Rerender the page
-        control->getWindow()->getXournal()->layerChanged(id);
-    }
-}
-
-void LayerController::moveLayer(PageRef page, Layer* layer, Layer::Index newPos) {
-    control->getDocument()->lock();
-    page->removeLayer(layer);
-    page->insertLayer(layer, newPos);
-    auto id = control->getDocument()->indexOf(page);
-    control->getDocument()->unlock();
-    fireRebuildLayerMenu();
-    // Rerender the page
-    if (MainWindow* win = control->getWindow()) {
-        win->getXournal()->layerChanged(id);
-    }
-}
-
-void LayerController::mergeLayers(PageRef page, Layer* bottomLayer, Layer* topLayer) {
-    control->getDocument()->lock();
-    page->removeLayer(topLayer);
-
-    for (auto&& elem: topLayer->clearNoFree()) {
-        bottomLayer->addElement(std::move(elem));
-    }
-    auto id = control->getDocument()->indexOf(page);
-    control->getDocument()->unlock();
-
-    fireRebuildLayerMenu();
-    control->getWindow()->getXournal()->layerChanged(id);  // Rerender the page
-}
-
-void LayerController::moveElementsFromLayerToFreeLayer(PageRef page, Layer* layer,
-                                                       const std::vector<const Element*>& elts, Layer* freeLayer,
-                                                       Layer::Index newLayerPos) {
-    control->getDocument()->lock();
-
-    for (const Element* elem: elts) {
-        freeLayer->addElement(layer->removeElement(elem).e);
-    }
-
-    // add the upper layer back at its old pos
-    page->insertLayer(freeLayer, newLayerPos);
-    auto id = control->getDocument()->indexOf(page);
-    control->getDocument()->unlock();
-
-    fireRebuildLayerMenu();
-    control->getWindow()->getXournal()->layerChanged(id);  // Rerender the page
-}
-
 
 LayerController::~LayerController() {
     for (LayerCtrlListener* l: this->listener) {
@@ -167,9 +105,8 @@ void LayerController::fireLayerVisibilityChanged() {
         l->layerVisibilityChanged();
     }
 
-    // Rerenders the page - Todo: make this another listener
-    if (auto* win = control->getWindow()) {
-        win->getXournal()->layerChanged(selectedPage);
+    if (const PageRef page = getCurrentPage()) {
+        page->fireLayersLookChanged();
     }
 }
 
@@ -208,223 +145,100 @@ void LayerController::showOrHideAllLayer(bool show) {
     fireLayerVisibilityChanged();
 }
 
-void LayerController::addNewLayer(bool belowCurrentLayer) {
+auto LayerController::startCommand() -> PageRef {
     control->clearSelectionEndText();
+    listenToShownPage();
+    return getCurrentPage();
+}
 
-    auto lock = std::unique_lock(*control->getDocument());
-    PageRef p = getCurrentPage();
-    if (!p) {
-        return;
-    }
+void LayerController::finishCommand(EditRecorder& edit, std::string text) {
+    edit.tell();
+    control->getUndoRedoHandler()->addUndoAction(edit.finish(std::move(text)));
+}
 
-    if (belowCurrentLayer && p->getSelectedLayerId() == 0) {
+void LayerController::addNewLayer(bool belowCurrentLayer) {
+    const PageRef page = startCommand();
+    if (!page || (belowCurrentLayer && page->getSelectedLayerId() == 0)) {
         return;  // There is no layer below the background
     }
+    EditRecorder edit(*control->getDocument());
+    edit.insertLayer(page, std::make_unique<Layer>(), page->getSelectedLayerId() - (belowCurrentLayer ? 1 : 0));
+    finishCommand(edit, _("Insert layer"));
+}
 
-    auto* l = new Layer();
-    auto layerPos = belowCurrentLayer ? p->getSelectedLayerId() - 1 : p->getSelectedLayerId();
-    p->insertLayer(l, layerPos);
-    lock.unlock();
-
-    control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertLayerUndoAction>(this, p, l, layerPos));
-
-    fireRebuildLayerMenu();
-    // Repaint is not needed here - the new layer is empty
+/// Whether nobody could tell this layer from the one which takes the place of the last layer
+static auto isLikeNew(const Layer& layer) -> bool {
+    return !layer.isAnnotated() && !layer.hasName() && layer.isVisible() && layer.getExtras().empty();
 }
 
 void LayerController::deleteCurrentLayer() {
-    control->clearSelectionEndText();
-
-    auto lock = std::unique_lock(*control->getDocument());
-    PageRef p = getCurrentPage();
-    auto pId = selectedPage;
-    if (!p) {
+    const PageRef page = startCommand();
+    if (!page || page->getSelectedLayerId() == 0) {
         return;
     }
-
-    auto lId = p->getSelectedLayerId();
-    if (lId == 0) {
+    Layer& layer = *page->getSelectedLayer();
+    if (page->getLayerCount() == 1 && isLikeNew(layer)) {
         return;
     }
-    Layer* l = p->getSelectedLayer();
-
-    Layer* replacement = p->removeLayer(l);
-    lock.unlock();
-
-    MainWindow* win = control->getWindow();
-    if (win) {
-        win->getXournal()->layerChanged(pId);
-    }
-
-    control->getUndoRedoHandler()->addUndoAction(
-            std::make_unique<RemoveLayerUndoAction>(this, p, l, lId - 1, replacement));
-
-    fireRebuildLayerMenu();
+    EditRecorder edit(*control->getDocument());
+    edit.removeLayer(page, layer);
+    finishCommand(edit, _("Delete layer"));
 }
 
 void LayerController::moveCurrentLayer(bool up) {
-    control->clearSelectionEndText();
-
-    auto lock = std::unique_lock(*control->getDocument());
-    PageRef p = getCurrentPage();
-    auto pId = selectedPage;
-    if (!p) {
-        return;
+    if (const PageRef page = getCurrentPage()) {
+        const Layer::Index id = page->getSelectedLayerId();
+        // Nothing goes below the background, which is 0 and stays where it is
+        moveLayerTo(id, up || id == 0 ? id + 1 : id - 1);
     }
-
-    auto lId = p->getSelectedLayerId();
-    Layer* currentLayer = p->getSelectedLayer();
-    if (lId == 0) {
-        // Background cannot be moved
-        return;
-    }
-
-    if (lId == 1 && !up) {
-        // bottom layer cannot be moved down
-        return;
-    }
-
-    if (lId == p->getLayerCount() && up) {
-        // top layer cannot be moved up
-        return;
-    }
-
-    p->removeLayer(currentLayer);
-
-    // Layer IDs are a bit strange, because background is 0
-    // so the first layer is 1, technical the first layer is still
-    // index 0 in the vector... confusing...
-    auto newIndex = up ? lId : lId - 2;
-    p->insertLayer(currentLayer, newIndex);
-    lock.unlock();
-
-    MainWindow* win = control->getWindow();
-    if (win) {
-        win->getXournal()->layerChanged(pId);
-    }
-
-    control->getUndoRedoHandler()->addUndoAction(
-            std::make_unique<MoveLayerUndoAction>(this, p, currentLayer, lId - 1, newIndex));
-
-    fireRebuildLayerMenu();
 }
 
 void LayerController::moveLayerTo(Layer::Index oldLayerId, Layer::Index newLayerId) {
-    control->clearSelectionEndText();
-
-    auto lock = std::unique_lock(*control->getDocument());
-    PageRef p = getCurrentPage();
-    auto pId = selectedPage;
-    if (!p) {
+    const PageRef page = startCommand();
+    const Layer::Index count = page ? page->getLayerCount() : 0;
+    if (oldLayerId == 0 || newLayerId == 0 || oldLayerId == newLayerId || oldLayerId > count || newLayerId > count) {
         return;
     }
-
-    const Layer::Index layerCount = p->getLayerCount();
-    if (layerCount < 2 || oldLayerId == 0 || newLayerId == 0 || oldLayerId == newLayerId || oldLayerId > layerCount ||
-        newLayerId > layerCount) {
-        return;
-    }
-
-    const Layer::Index oldPos = oldLayerId - 1;
-    const Layer::Index newPos = newLayerId - 1;
-    Layer* targetLayer = p->getLayers()[oldPos];
-    if (!targetLayer) {
-        return;
-    }
-
-    p->removeLayer(targetLayer);
-    p->insertLayer(targetLayer, newPos);
-    lock.unlock();
-
-    if (MainWindow* win = control->getWindow()) {
-        win->getXournal()->layerChanged(pId);
-    }
-
-    control->getUndoRedoHandler()->addUndoAction(
-            std::make_unique<MoveLayerUndoAction>(this, p, targetLayer, oldPos, newPos));
-
-    fireRebuildLayerMenu();
+    EditRecorder edit(*control->getDocument());
+    edit.moveLayer(page, *page->getLayers()[oldLayerId - 1], newLayerId - 1);
+    finishCommand(edit, _("Move layer"));
 }
 
 void LayerController::mergeCurrentLayerDown() {
-    control->clearSelectionEndText();
-
-    auto lock = std::shared_lock(*control->getDocument());
-    PageRef page = getCurrentPage();
-    auto pageID = selectedPage;
-    if (page == nullptr) {
-        return;
+    const PageRef page = startCommand();
+    if (!page || page->getSelectedLayerId() < 2) {
+        return;  // The background takes no elements
     }
+    const Layer::Index below = page->getSelectedLayerId() - 1;
+    Layer& upper = *page->getSelectedLayer();
+    Layer& lower = *page->getLayers()[below - 1];
 
-    /*
-     * layerID value:
-     *    ...
-     *    2: layer 2
-     *    1: layer 1
-     *    0: background
-     */
-    const auto layerID = page->getSelectedLayerId();
-    Layer* currentLayer = page->getSelectedLayer();
-    if (layerID < 2) {
-        /*
-         * lowest (non-background) layer cannot be merged into background
-         * and the background itself obviously also cannot be merged down
-         */
-        return;
+    InsertionOrderRef onTop;
+    for (const Element* e: upper.getElementsView()) {
+        onTop.emplace_back(e);
     }
-
-    /*
-     * We know this cannot be the background (or even an underflow) because
-     * we checked for !(layerID < 2) before.
-     */
-    const auto layerBelowID = layerID - 1;
-    /*
-     * Layer indices in the vector are off by one from the layer IDs because
-     * the background is not in the vector, so layer 1 has index 0 and so on.
-     */
-    const Layer::Index layerBelowIndex = layerBelowID - 1;
-    Layer* layerBelow = page->getLayers()[layerBelowIndex];
-
-    UndoActionPtr undo_redo_action =
-            std::make_unique<MergeLayerDownUndoAction>(this, page, currentLayer, layerID - 1, layerBelow, pageID);
-    lock.unlock();
-    // The mutex is locked in RW in redo()
-    undo_redo_action->redo(this->control);
-
-    control->getUndoRedoHandler()->addUndoAction(std::move(undo_redo_action));
-
-    fireRebuildLayerMenu();
+    EditRecorder edit(*control->getDocument());
+    {
+        // Nobody sees or saves the elements on one layer and the layers of the other state
+        EditRecorder::Together together(edit);
+        edit.move(page, upper, page, lower, onTop);
+        edit.removeLayer(page, upper);
+        edit.useLayer(page, below);
+    }
+    finishCommand(edit, _("Merge layer down"));
 }
 
 void LayerController::copyCurrentLayer() {
-    control->clearSelectionEndText();
-
-    auto lock = std::unique_lock(*control->getDocument());
-    PageRef p = getCurrentPage();
-    auto pId = selectedPage;
-    if (!p) {
+    const PageRef page = startCommand();
+    if (!page || page->getSelectedLayerId() == 0) {
         return;
     }
+    std::unique_ptr<Layer> copy(page->getSelectedLayer()->clone());
+    xoj::shape::remapIds(copy->getElements());
 
-    auto lId = p->getSelectedLayerId();
-    if (lId == 0) {
-        return;
-    }
-    Layer* l = p->getSelectedLayer();
-    Layer* cloned = l->clone();
-    xoj::shape::remapIds(cloned->getElements());
-
-    p->insertLayer(cloned, lId);
-    lock.unlock();
-
-    MainWindow* win = control->getWindow();
-    if (win) {
-        win->getXournal()->layerChanged(pId);
-    }
-
-    control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertLayerUndoAction>(this, p, cloned, lId));
-
-    fireRebuildLayerMenu();
+    EditRecorder edit(*control->getDocument());
+    edit.insertLayer(page, std::move(copy), page->getSelectedLayerId());
+    finishCommand(edit, _("Insert layer"));
 }
 
 auto LayerController::getCurrentPage() const -> PageRef { return control->getDocument()->getPage(selectedPage); }
