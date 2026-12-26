@@ -56,13 +56,15 @@ auto CommandRegistry::add(CommandSpec spec) -> std::optional<xoj::util::Registra
                      entry.get());
     updateEnabled(*entry);
 
-    entries.insert(std::upper_bound(entries.begin(), entries.end(), entry->command.spec.place,
-                                    [](const CommandPlace& place, const auto& e) { return place < e->command.spec.place; }),
-                   entry);
+    entries.insert(
+            std::upper_bound(entries.begin(), entries.end(), entry->command.spec.place,
+                             [](const CommandPlace& place, const auto& e) { return place < e->command.spec.place; }),
+            entry);
     if (window) {
         addToWindow(*entry);
         // One which is added later comes after the menu, as it will every time
-        if (const auto& spec = entry->command.spec; !spec.accelerator.empty() && spec.place.stage < CommandPlace::LATER) {
+        if (const auto& spec = entry->command.spec;
+            !spec.accelerator.empty() && spec.place.stage < CommandPlace::LATER) {
             orderAccelerator(spec.accelerator);
         }
     }

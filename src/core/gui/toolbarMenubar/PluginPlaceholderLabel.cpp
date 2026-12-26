@@ -2,8 +2,8 @@
 
 #include <algorithm>  // for std::replace
 
-#include "gui/toolbarMenubar/ToolbarIcon.h"
 #include "control/commands/PlaceholderRegistry.h"  // for Placeholder
+#include "gui/toolbarMenubar/ToolbarIcon.h"
 
 #include "config-features.h"
 
@@ -44,8 +44,7 @@ auto PluginPlaceholderLabel::sanitizeText(const std::string& text) const -> std:
 auto PluginPlaceholderLabel::getDisplayText() const -> std::string {
     // Without a value: the id as the script has it
     constexpr std::string_view PREFIX = "Plugin::";
-    return sanitizeText(!value.empty()                                    ? value :
-                        id.starts_with(PREFIX) ? id.substr(PREFIX.size()) : id);
+    return sanitizeText(!value.empty() ? value : id.starts_with(PREFIX) ? id.substr(PREFIX.size()) : id);
 }
 
 auto PluginPlaceholderLabel::createItem(bool) -> xoj::util::WidgetSPtr {

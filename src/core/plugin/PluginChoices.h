@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include <string>  // for string
+#include <string>   // for string
 #include <utility>  // for pair
-#include <vector>  // for vector
+#include <vector>   // for vector
 
 #include "filesystem.h"  // for path
 

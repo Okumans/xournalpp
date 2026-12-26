@@ -234,8 +234,8 @@ void XojMsgBox::askQuestion(GtkWindow* win, const std::string& maintext, const s
 }
 
 GtkWindow* XojMsgBox::askQuestionWithMarkup(GtkWindow* win, std::string_view maintext, const std::string& secondarytext,
-                                      const std::vector<Button>& buttons,
-                                      xoj::util::move_only_function<void(int)> callback, int defaultResponse) {
+                                            const std::vector<Button>& buttons,
+                                            xoj::util::move_only_function<void(int)> callback, int defaultResponse) {
     if (win == nullptr) {
         win = defaultWindow;
     }

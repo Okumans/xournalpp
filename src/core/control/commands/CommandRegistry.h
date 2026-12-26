@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include <functional>   // for function
 #include <compare>      // for operator<=>
 #include <cstddef>      // for size_t
+#include <functional>   // for function
 #include <memory>       // for shared_ptr
 #include <optional>     // for optional
 #include <string>       // for string

@@ -4,10 +4,10 @@
 #include <array>      // for array
 #include <chrono>     // for duration
 
-#include <glib.h>         // for g_key_file_free, g_warning, g_free
+#include <glib.h>  // for g_key_file_free, g_warning, g_free
 
-#include "util/PathUtil.h"   // for toGFilename
 #include "util/Assert.h"     // for xoj_assert
+#include "util/PathUtil.h"   // for toGFilename
 #include "util/XojMsgBox.h"  // for XojMsgBox
 
 #include "config-features.h"  // for ENABLE_PLUGINS
@@ -183,10 +183,11 @@ void Plugin::closeWithPlugin(GtkWindow* window) {
         gtk_window_destroy(window);
         return;
     }
-    std::unique_ptr<GWeakRef, void (*)(GWeakRef*)> ref(new GWeakRef{}, +[](GWeakRef* r) {
-        g_weak_ref_clear(r);
-        delete r;
-    });
+    std::unique_ptr<GWeakRef, void (*)(GWeakRef*)> ref(
+            new GWeakRef{}, +[](GWeakRef* r) {
+                g_weak_ref_clear(r);
+                delete r;
+            });
     g_weak_ref_init(ref.get(), window);
     // Those which the user closed are forgotten
     std::erase_if(dialogs, [](const auto& d) {
@@ -622,8 +623,8 @@ void Plugin::registerPlaceholder(const std::string& toolbarId, const std::string
 }
 
 bool Plugin::setPlaceholderValue(const std::string& toolbarId, const std::string& value) {
-    const std::string prefixedId = StringUtils::startsWith(toolbarId, TOOLBAR_PREFIX) ? toolbarId :
-                                                                                       TOOLBAR_PREFIX + toolbarId;
+    const std::string prefixedId =
+            StringUtils::startsWith(toolbarId, TOOLBAR_PREFIX) ? toolbarId : TOOLBAR_PREFIX + toolbarId;
     if (!placeholders.contains(prefixedId)) {
         g_warning("setPlaceholderValue: placeholder id '%s' does not exist", prefixedId.c_str());
         return false;

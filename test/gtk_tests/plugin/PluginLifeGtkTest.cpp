@@ -13,9 +13,9 @@
 
 #include <gtest/gtest.h>
 
+#include "control/ToolHandler.h"
 #include "control/commands/CommandRegistry.h"
 #include "control/commands/PlaceholderRegistry.h"
-#include "control/ToolHandler.h"
 #include "control/settings/Settings.h"
 #include "gui/toolbarMenubar/AbstractToolItem.h"
 #include "gui/toolbarMenubar/ToolMenuHandler.h"
@@ -168,9 +168,10 @@ function run() report('b') end)LUA");
 }
 
 TEST_F(PluginLifeTest, aCommandAddedLaterStaysBehindTheMenu) {
-    addPlugin("a", "function initUi() xoj.commands.add{ id = 'more', label = 'More', run = function()\n"
-                   "  xoj.commands.add{ id = 'late', label = 'late', accelerator = '<Control>n', run = function() end }\n"
-                   "end } end");
+    addPlugin("a",
+              "function initUi() xoj.commands.add{ id = 'more', label = 'More', run = function()\n"
+              "  xoj.commands.add{ id = 'late', label = 'late', accelerator = '<Control>n', run = function() end }\n"
+              "end } end");
     addPlugin("b", "function initUi() app.registerUi{ menu = 'b', callback = 'x', accelerator = '<Control>n' } end");
     start();
     run("a.more");
@@ -397,8 +398,7 @@ function ask() app.openDialog('?', { 'Ok' }, 'old') end)LUA");
 }
 
 TEST_F(PluginLifeTest, theIdOfThePluginNamesItsCommands) {
-    install("function initUi() xoj.commands.add{ id = 'c', label = 'C', run = function() end } end",
-            "id=my.own-id\n");
+    install("function initUi() xoj.commands.add{ id = 'c', label = 'C', run = function() end } end", "id=my.own-id\n");
     EXPECT_EQ(commandIds(), Lines{"my.own-id.c"});
     EXPECT_TRUE(plugins().find("my.own-id"));
 }
@@ -464,7 +464,8 @@ protected:
         const fs::path folder = fs::weakly_canonical(root) / "plugins" / name;
         fs::create_directories(folder);
         std::ofstream(folder / "plugin.ini") << "[default]\nenabled=true\n\n[plugin]\nmainfile=main.lua\n";
-        std::ofstream(folder / "main.lua") << "function initUi() app.registerUi{ menu = 'shipped', callback = 'x' } end";
+        std::ofstream(folder / "main.lua")
+                << "function initUi() app.registerUi{ menu = 'shipped', callback = 'x' } end";
         return folder;
     }
     fs::path root;

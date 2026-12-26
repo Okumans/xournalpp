@@ -54,9 +54,9 @@ void PluginDialog::refresh() {
         info.hasToolbarButtons = std::ranges::any_of(commands.getCommands(), [&](const Command* c) {
             return c->spec.group.id == id && !c->spec.toolbarName.empty();
         });
-        info.sharedKeys = xoj::menu::describeSharedKeys(commands, id,
-                                                        gtk_window_get_application(control->getGtkWindow()),
-                                                        control->getWindow()->getMenuModel());
+        info.sharedKeys =
+                xoj::menu::describeSharedKeys(commands, id, gtk_window_get_application(control->getGtkWindow()),
+                                              control->getWindow()->getMenuModel());
         entry->show(info);
     }
 }

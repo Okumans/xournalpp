@@ -11,15 +11,15 @@
 
 #pragma once
 
-#include <cstddef>  // for size_t
-#include <deque>    // for deque
-#include <map>      // for map
-#include <vector>   // for vector
-#include <memory>   // for unique_ptr, shared_ptr
+#include <cstddef>   // for size_t
+#include <deque>     // for deque
+#include <map>       // for map
+#include <memory>    // for unique_ptr, shared_ptr
 #include <optional>  // for optional
-#include <set>      // for set
+#include <set>       // for set
 #include <unordered_map>
 #include <variant>  // for variant
+#include <vector>   // for vector
 
 #include "config-features.h"  // for ENABLE_PLUGINS
 
@@ -265,10 +265,10 @@ private:
     std::vector<std::unique_ptr<GWeakRef, void (*)(GWeakRef*)>> dialogs;
     PluginHost* host = nullptr;
     size_t rank = 0;
-    std::string id;               ///< See getId()
-    bool started = false;         ///< See isStarted()
-    bool loading = false;         ///< The main file runs
-    bool closing = false;         ///< Nothing can be added any more
+    std::string id;        ///< See getId()
+    bool started = false;  ///< See isStarted()
+    bool loading = false;  ///< The main file runs
+    bool closing = false;  ///< Nothing can be added any more
 
     std::string name;             ///< Plugin name
     std::string description;      ///< Description of the plugin

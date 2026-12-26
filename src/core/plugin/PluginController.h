@@ -31,7 +31,8 @@ class Control;
  */
 class PluginController final
 #ifdef ENABLE_PLUGINS
-        : private PluginHost
+        :
+        private PluginHost
 #endif
 {
 public:
@@ -95,8 +96,8 @@ private:
     void save();
     void notify(const std::string& id);
 
-    std::vector<Slot> slots;                        ///< Sorted by name and path, never changed after the start
-    std::vector<std::unique_ptr<Plugin>> retired;   ///< Switched off, but their windows are still there
+    std::vector<Slot> slots;                       ///< Sorted by name and path, never changed after the start
+    std::vector<std::unique_ptr<Plugin>> retired;  ///< Switched off, but their windows are still there
     std::vector<std::function<void(const std::string&)>*> listeners;
     std::unique_ptr<xoj::plugin::PluginChoices> choices;
 #endif

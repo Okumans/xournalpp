@@ -29,9 +29,7 @@ protected:
     static std::string mixName(bool byDefault, bool listedOn, bool listedOff) {
         return std::string("p") + (byDefault ? "1" : "0") + (listedOn ? "1" : "0") + (listedOff ? "1" : "0");
     }
-    static std::string pathOf(const std::string& name) {
-        return (Util::getConfigSubfolder("plugins") / name).string();
-    }
+    static std::string pathOf(const std::string& name) { return (Util::getConfigSubfolder("plugins") / name).string(); }
     /// The paths in a list of the settings
     static std::set<std::string> listed(const std::string& list) {
         std::set<std::string> result;
@@ -101,12 +99,12 @@ TEST_F(PluginChoiceTest, aSecondChangeKeepsTheFirstOne) {
     {
         auto dialog = manager();
         dialog.setOn("first", false);
-        }
+    }
     {
         auto dialog = manager();
         EXPECT_FALSE(dialog.isOn("first")) << "the manager shows the saved choice";
         dialog.setOn("second", false);
-        }
+    }
     EXPECT_EQ(listed(settings()->getPluginDisabled()), (std::set<std::string>{pathOf("first"), pathOf("second")}));
 }
 

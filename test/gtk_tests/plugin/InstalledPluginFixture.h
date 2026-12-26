@@ -65,9 +65,9 @@ protected:
             result = plugins / "report.txt";
             files.push_back(result);
         }
-        std::ofstream(folder / "plugin.ini") << "[default]\nenabled=" << (defaultEnabled ? "true" : "false")
-                                             << "\n\n[plugin]\nmainfile=main.lua\n"
-                                             << ini;
+        std::ofstream(folder / "plugin.ini")
+                << "[default]\nenabled=" << (defaultEnabled ? "true" : "false") << "\n\n[plugin]\nmainfile=main.lua\n"
+                << ini;
         std::ofstream(folder / "main.lua") << "local resultFile = [==[" << result.string() << "]==]\n"
                                            << "function report(text)\n"
                                            << "  local f = assert(io.open(resultFile, 'a'))\n"

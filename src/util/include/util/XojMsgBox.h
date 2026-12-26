@@ -73,9 +73,9 @@ public:
      * @return the dialog, which lives until it is answered or destroyed
      */
     static GtkWindow* askQuestionWithMarkup(GtkWindow* win, std::string_view maintext, const std::string& secondarytext,
-                                      const std::vector<Button>& buttons,
-                                      xoj::util::move_only_function<void(int)> callback,
-                                      int defaultResponse = GTK_RESPONSE_NONE);
+                                            const std::vector<Button>& buttons,
+                                            xoj::util::move_only_function<void(int)> callback,
+                                            int defaultResponse = GTK_RESPONSE_NONE);
 
     /**
      * @brief Shows a message with title markupTitle and message content msg.
