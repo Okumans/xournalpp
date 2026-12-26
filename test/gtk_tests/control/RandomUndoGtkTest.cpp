@@ -51,6 +51,7 @@
 #include "model/Link.h"
 #include "model/LinkTarget.h"
 #include "model/PageTransform.h"
+#include "model/PaperSize.h"
 #include "model/Shape.h"
 #include "model/Text.h"
 #include "undo/ElementSteps.h"
@@ -799,6 +800,91 @@ Done background(Editor& ed, Random& r) {
     return "";
 }
 
+/// Some of the pages, in ascending order
+std::vector<size_t> somePages(Editor& ed, Random& r) {
+    std::vector<size_t> pages;
+    for (size_t i = 0; i < ed.pageCount(); ++i) {
+        if (r.coin()) {
+            pages.push_back(i);
+        }
+    }
+    return pages;
+}
+
+std::string numbers(const std::vector<size_t>& pages) {
+    std::string out;
+    for (const size_t p: pages) {
+        out += std::to_string(p + 1);
+    }
+    return out;
+}
+
+Done duplicatePages(Editor& ed, Random& r) {
+    const auto pages = somePages(ed, r);
+    if (ed.pageCount() > 5 || pages.empty()) {
+        return {};
+    }
+    ed.control->getPageController().duplicatePages(pages);
+    ed.pump();
+    return numbers(pages);
+}
+
+Done movePages(Editor& ed, Random& r) {
+    const auto pages = somePages(ed, r);
+    const size_t before = r.index(ed.pageCount() + 1);
+    ed.control->getPageController().movePages(pages, before);
+    ed.pump();
+    return numbers(pages) + " before " + std::to_string(before + 1);
+}
+
+Done deletePages(Editor& ed, Random& r) {
+    const auto pages = somePages(ed, r);
+    if (pages.empty() || pages.size() == ed.pageCount()) {
+        return {};
+    }
+    r.coin() ? ed.control->getPageController().deletePages(pages) :
+               static_cast<void>(ed.control->getPageController().deletePagesStayingPut(pages));
+    ed.pump();
+    return numbers(pages);
+}
+
+Done transformPages(Editor& ed, Random& r) {
+    const auto pages = somePages(ed, r);
+    xoj::PageChange change;
+    change.degreesCW = 90 * r.below(4);
+    change.factor = r.coin() ? 1.0 : 1.25;
+    ed.control->getPageController().transformPages(pages, change);
+    ed.pump();
+    return numbers(pages);
+}
+
+Done paper(Editor& ed, Random& r) {
+    auto& papers = *ed.control->getPageBackgroundChangeController();
+    const PageType type(std::array{PageTypeFormat::Plain, PageTypeFormat::Graph, PageTypeFormat::Dotted}[r.index(3)]);
+    const double width = r.between(300, 800);
+    const double height = r.between(300, 900);
+    const int what = r.below(5);
+    switch (what) {
+        case 0:
+            papers.applyBackgroundToAllPages(type);
+            break;
+        case 1:
+            papers.applyCurrentPageBackgroundToAll();
+            break;
+        case 2:
+            papers.changeCurrentPageSize(PaperSize(width, height));
+            break;
+        case 3:
+            papers.applyPageSizeToAllPages(PaperSize(width, height));
+            break;
+        default:
+            ed.control->getPageController().setBackgroundColor(ed.page(), Color(0xff000000U | (r.next() & 0xffffffU)));
+            break;
+    }
+    ed.pump();
+    return std::array{"all pages", "all pages as this one", "size", "size of all pages", "color"}[what];
+}
+
 Done addLayer(Editor& ed, Random& r) {
     if (ed.page()->getLayerCount() > 4) {
         return {};
@@ -894,6 +980,11 @@ constexpr Operation OPERATIONS[] = {
         {"resize page", 1, false, false, resizePage},
         {"go to page", 1, false, false, goToPage},
         {"page background", 1, false, false, background},
+        {"duplicate pages", 1, false, false, duplicatePages},
+        {"move pages", 2, false, false, movePages},
+        {"delete pages", 1, false, false, deletePages},
+        {"turn and resize pages", 1, false, false, transformPages},
+        {"paper", 3, false, false, paper},
         {"add layer", 3, false, false, addLayer},
         {"delete layer", 1, false, false, deleteLayer},
         {"merge layer down", 3, false, false, mergeLayerDown},
