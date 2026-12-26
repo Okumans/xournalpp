@@ -17,6 +17,7 @@
 #include <cairo.h>
 
 #include "control/Control.h"
+#include "control/SearchControl.h"
 #include "control/tools/CoordinateSystemHandler.h"
 #include "control/tools/EraseGesture.h"
 #include "control/tools/ImageSizeSelection.h"
@@ -36,6 +37,10 @@
 #include "util/Rectangle.h"
 
 struct PageViewTestPeer {
+    /// The boxes the search marks on this page at the moment
+    static std::vector<XojPdfRectangle> searchBoxes(XojPageView* v) {
+        return v->search ? v->search->getResults() : std::vector<XojPdfRectangle>{};
+    }
     /// Forget everything pending, so the next rerenderRect() is recorded rather than folded into a full rerender
     static void resetPending(XojPageView* v) {
         std::lock_guard lock(v->repaintRectMutex);
