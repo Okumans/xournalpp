@@ -728,6 +728,40 @@ TEST_F(UndoExactGtkTest, aCancelledEraseTellsThePageWhatCameBack) {
     EXPECT_EQ(log.pages, 0);
 }
 
+TEST_F(UndoExactGtkTest, aRecognizedLineKeepsItsPlaceOnTop) {
+    control->getSettings()->setStrokeRecognizerMinSize(10);
+    ToolHandler* tools = control->getToolHandler();
+    addStroke(100);
+    struct Case {
+        ToolType tool;
+        ElementType result;
+        const char* undoText;
+    };
+    // The pen's line becomes a live shape, the highlighter's stays a stroke
+    for (const Case& c:
+         {Case{TOOL_PEN, ELEMENT_SHAPE, "Draw shape"}, Case{TOOL_HIGHLIGHTER, ELEMENT_STROKE, "Draw stroke"}}) {
+        SCOPED_TRACE(c.undoText);
+        control->selectTool(c.tool);
+        tools->setDrawingType(DRAWING_TYPE_SHAPE_RECOGNIZER);
+        const size_t count = layer()->getElements().size();
+        expectExactUndoRedo([&] {
+            PositionInputData p{};
+            p.pressure = Point::NO_PRESSURE;
+            p.y = 150;
+            p.x = 50;
+            ASSERT_TRUE(viewOf()->onButtonPressEvent(p));
+            for (p.x = 60; p.x <= 250; p.x += 10) {
+                viewOf()->onMotionNotifyEvent(p);
+            }
+            viewOf()->onButtonReleaseEvent(p);
+            EXPECT_NE(control->getUndoRedoHandler()->undoDescription().find(c.undoText), std::string::npos)
+                    << control->getUndoRedoHandler()->undoDescription();
+        });
+        ASSERT_EQ(layer()->getElements().size(), count + 1);
+        EXPECT_EQ(layer()->getElements().back()->getType(), c.result);
+    }
+}
+
 // R7-3
 TEST_F(UndoExactGtkTest, undoOfMergeLayerDownPutsALayerInTheMiddleBack) {
     addStroke(100);
