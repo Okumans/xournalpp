@@ -258,17 +258,24 @@ def tool_keys_and_esc_from_toolbar_focus(t: T) -> None:
             str([(s.tool, len(s.pts)) for s in strokes]))
 
     # A header button that does take focus: Space toggles it until Esc hands the keyboard back to the canvas.
-    t.tb("sidebar")                 # sidebar toggle: open
-    t.settle(timeout=2, quiet=0.3)
+    start = t.settle(timeout=2, quiet=0.3)
+
+    def sidebar_is(shown: bool) -> bool:
+        """Waits for the change itself: on a busy machine nothing may move for a while before the sidebar does."""
+        return t.wait_for(lambda: (frame_diff(start, t.settle(timeout=2, quiet=0.3)) > 5000) == shown)
+
+    t.tb("sidebar")
+    t.check(sidebar_is(True), "a click opens the sidebar")
     t.tb("sidebar")                 # and closed again, focus stays on the button
-    closed = t.settle(timeout=2, quiet=0.3)
+    t.check(sidebar_is(False), "a second click closes it")
     t.key("space")
-    opened = t.settle(timeout=2, quiet=0.3)
-    t.check(frame_diff(closed, opened) > 5000, "Space activates the focused sidebar button")
+    t.check(sidebar_is(True), "Space activates the focused sidebar button")
     t.key("space")
+    t.check(sidebar_is(False), "Space closes the sidebar again")
     closed = t.settle(timeout=2, quiet=0.3)
     t.key("Escape")
     t.key("space")
+    time.sleep(1)                   # long enough for the sidebar to begin to open, if it did
     after = t.settle(timeout=2, quiet=0.3)
     t.check(frame_diff(closed, after) < 500, "after Esc the keyboard is back on the canvas", str(frame_diff(closed, after)))
 
