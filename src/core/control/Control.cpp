@@ -39,6 +39,7 @@
 #include "control/events/AppEvents.h"               // for AppEvents
 #include "control/events/DocumentEventSource.h"     // for DocumentEventSource
 #include "control/exportformat/ExportFormat.h"      // for ExportFormat
+#include "control/files/FileDialogs.h"              // for FileDialogs
 #include "control/jobs/AutosaveJob.h"               // for Auto...
 #include "control/jobs/BaseExportJob.h"             // for Base...
 #include "control/jobs/CustomExportJob.h"           // for Cust...
@@ -243,6 +244,7 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath):
         this->settings = new Settings(std::move(name));
     }
     this->settings->load();
+    this->dialogs = std::make_unique<GtkFileDialogs>([this] { return getGtkWindow(); }, *this->settings);
     this->loadPaletteFromSettings();
 
     this->pageTypes = new PageTypeHandler(gladeSearchPath);
@@ -432,7 +434,7 @@ void Control::deleteAutosaveFile(const fs::path& file) {
     std::error_code ec;
     if (!fs::remove(file, ec) && ec) {
         auto msg = FS(_F("Could not remove old autosave file \"{1}\": {2}") % Util::toDisplayName(file) % ec.message());
-        aliveFlag.post([msg, this]() { XojMsgBox::showErrorToUser(getGtkWindow(), msg); });
+        aliveFlag.post([msg, this]() { dialogs->showError(msg); });
     }
 }
 
@@ -625,7 +627,7 @@ void Control::removeRestoredWork(const fs::path& savedTo) {
     const auto error = this->restoredWork->discard(savedTo);
     releaseRestoredWork();
     if (!error.empty()) {
-        XojMsgBox::showErrorToUser(getGtkWindow(), error);
+        dialogs->showError(error);
     }
 }
 
@@ -2182,7 +2184,7 @@ void Control::newFile() {
 /**
  * Check if this is an autosave file, return false in this case and display a user instruction
  */
-static auto shouldFileOpen(fs::path const& filepath, GtkWindow* win) -> bool {
+static auto shouldFileOpen(fs::path const& filepath, FileDialogs& dialogs) -> bool {
     auto basePath = Util::getCacheSubfolder("");
     auto isChild = Util::isChildOrEquivalent(filepath, basePath);
     if (isChild) {
@@ -2190,7 +2192,7 @@ static auto shouldFileOpen(fs::path const& filepath, GtkWindow* win) -> bool {
                            "Copy the files to another folder.\n"
                            "Files from Folder {1} cannot be opened.") %
                         basePath.u8string());
-        XojMsgBox::showErrorToUser(win, msg);
+        dialogs.showError(msg);
     }
     return !isChild;
 }
@@ -2205,11 +2207,10 @@ void Control::askToOpenFile() {
      */
     this->close([ctrl = this](bool closed) {
         if (closed) {
-            xoj::OpenDlg::showOpenFileDialog(
-                    ctrl->getGtkWindow(), ctrl->settings, ctrl->aliveFlag.bind([ctrl](fs::path path) {
-                        g_message("%s", (_F("file: {1}") % path.string()).c_str());
-                        ctrl->openFileWithoutSavingTheCurrentDocument(std::move(path), false, -1, [](bool) {});
-                    }));
+            ctrl->dialogs->chooseFileToOpen(ctrl->aliveFlag.bind([ctrl](fs::path path) {
+                g_message("%s", (_F("file: {1}") % path.string()).c_str());
+                ctrl->openFileWithoutSavingTheCurrentDocument(std::move(path), false, -1, [](bool) {});
+            }));
         }
     });
 }
@@ -2358,7 +2359,7 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
         if (restoredDocument) {
             msg += "\n\n" + keepRecoveryCopy(filepath);
         }
-        XojMsgBox::showMarkupMessageToUser(this->getGtkWindow(), msg, "", GTK_MESSAGE_ERROR);
+        dialogs->showMarkup(msg, GTK_MESSAGE_ERROR);
         callback(false);
         return;
     }
@@ -2384,7 +2385,7 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
             if (restoredDocument) {
                 msg += "\n\n" + keepRecoveryCopy(filepath);
             }
-            XojMsgBox::showMarkupMessageToUser(ctrl->getGtkWindow(), msg, "", GTK_MESSAGE_WARNING);
+            ctrl->dialogs->showMarkup(msg, GTK_MESSAGE_WARNING);
         }
 
         if (missingPdf && (missingPdf->wasPdfAttached || !missingPdf->missingFileName.empty())) {
@@ -2401,20 +2402,19 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
     if (fileVersion > FILE_FORMAT_VERSION) {
         enum { YES = 1, NO };
         std::vector<XojMsgBox::Button> buttons = {{_("Yes"), YES}, {_("No"), NO}};
-        XojMsgBox::askQuestion(
-                this->getGtkWindow(), _("File version mismatch"),
-                _("The file being loaded has a file format version newer than the one currently supported by this "
-                  "version of Xournal++, so it may not load properly. Open anyways?"),
-                buttons,
-                aliveFlag.bind(
-                        [afterOpen = std::move(afterOpen), callback = std::move(callback)](int response) mutable {
-                            if (response == YES) {
-                                afterOpen();
-                                callback(true);
-                            } else {
-                                callback(false);
-                            }
-                        }));
+        dialogs->ask(_("File version mismatch"),
+                     _("The file being loaded has a file format version newer than the one currently supported by this "
+                       "version of Xournal++, so it may not load properly. Open anyways?"),
+                     buttons,
+                     aliveFlag.bind(
+                             [afterOpen = std::move(afterOpen), callback = std::move(callback)](int response) mutable {
+                                 if (response == YES) {
+                                     afterOpen();
+                                     callback(true);
+                                 } else {
+                                     callback(false);
+                                 }
+                             }));
     } else {
         afterOpen();
         callback(true);
@@ -2432,7 +2432,7 @@ bool Control::openPdfFile(fs::path filepath, bool attachToDocument, int scrollTo
     } else {
         std::string msg =
                 FS(_F("Error reading PDF file \"{1}\"\n{2}") % Util::toDisplayName(filepath) % doc->getLastErrorMsg());
-        XojMsgBox::showErrorToUser(this->getGtkWindow(), msg);
+        dialogs->showError(msg);
     }
     this->getCursor()->setCursorBusy(false);
     return success;
@@ -2447,7 +2447,7 @@ bool Control::openPngFile(fs::path filepath, bool attachToDocument, int scrollTo
     img.loadFile(filepath, &error);
     if (error) {
         std::string msg = FS(_F("Error reading PNG file \"{1}\"") % Util::toDisplayName(filepath));
-        XojMsgBox::showErrorToUser(this->getGtkWindow(), msg);
+        dialogs->showError(msg);
         g_error_free(error);
         this->getCursor()->setCursorBusy(false);
         return false;
@@ -2485,7 +2485,7 @@ bool Control::openXoptFile(fs::path filepath) {
     PageTemplateSettings model;
     if (!model.parse(*pageTemplate)) {
         const auto msg = FS(_F("Error reading template file \"{1}\"") % Util::toDisplayName(filepath));
-        XojMsgBox::showErrorToUser(this->getGtkWindow(), msg);
+        dialogs->showError(msg);
         return false;
     }
 
@@ -2526,7 +2526,7 @@ void Control::openFileWithoutSavingTheCurrentDocument(fs::path filepath, bool at
         std::string message = err ? FS(_F("Failed to determine if path exists \"{1}\": {2}") %
                                        Util::toDisplayName(filepath) % err.message()) :
                                     FS(_F("That file does not exist:\n\"{1}\"") % Util::toDisplayName(filepath));
-        XojMsgBox::showErrorToUser(getGtkWindow(), message);
+        dialogs->showError(message);
         callback(false);
         return;
     }
@@ -2595,7 +2595,7 @@ void Control::reportFirstPageRendered() {
 }
 
 void Control::openFile(fs::path filepath, std::function<void(bool)> callback, int scrollToPage, bool forceOpen) {
-    if (filepath.empty() || (!forceOpen && !shouldFileOpen(filepath, getGtkWindow()))) {
+    if (filepath.empty() || (!forceOpen && !shouldFileOpen(filepath, *dialogs))) {
         callback(false);
         return;
     }
@@ -2703,9 +2703,9 @@ void Control::promptMissingPdf(Control::MissingPdfData& missingPdf, const fs::pa
         buttons.insert(buttons.begin(),
                        {_("Use proposed PDF"), static_cast<int>(MissingPdfDialogOptions::USE_PROPOSED)});
     }
-    XojMsgBox::askQuestion(this->getGtkWindow(), _("Missing PDF background file"), msg, buttons,
-                           aliveFlag.bind(std::bind(&Control::missingPdfDialogResponseHandler, this,
-                                                    proposedPdfFilepath, std::placeholders::_1)));
+    dialogs->ask(_("Missing PDF background file"), msg, buttons,
+                 aliveFlag.bind(std::bind(&Control::missingPdfDialogResponseHandler, this, proposedPdfFilepath,
+                                          std::placeholders::_1)));
 }
 
 void Control::missingPdfDialogResponseHandler(fs::path proposedPdfFilepath, int responseId) {
@@ -2717,12 +2717,11 @@ void Control::missingPdfDialogResponseHandler(fs::path proposedPdfFilepath, int 
             break;
         case MissingPdfDialogOptions::SELECT_OTHER:
             aliveFlag.post([this]() {
-                xoj::OpenDlg::showAnnotatePdfDialog(
-                        getGtkWindow(), settings, aliveFlag.bind([this](fs::path path, bool attachPdf) {
-                            if (!path.empty()) {
-                                this->pageBackgroundChangeController->changePdfPagesBackground(path, attachPdf);
-                            }
-                        }));
+                dialogs->choosePdf(aliveFlag.bind([this](fs::path path, bool attachPdf) {
+                    if (!path.empty()) {
+                        this->pageBackgroundChangeController->changePdfPagesBackground(path, attachPdf);
+                    }
+                }));
             });
             break;
         case MissingPdfDialogOptions::REMOVE:
@@ -2757,12 +2756,11 @@ void Control::loadMetadata(MetadataEntry md) {
 void Control::askToAnnotatePdf() {
     this->close([ctrl = this](bool closed) {
         if (closed) {
-            xoj::OpenDlg::showAnnotatePdfDialog(ctrl->getGtkWindow(), ctrl->settings,
-                                                ctrl->aliveFlag.bind([ctrl](fs::path path, bool attachPdf) {
-                                                    if (!path.empty()) {
-                                                        ctrl->openPdfFile(std::move(path), attachPdf, -1);
-                                                    }
-                                                }));
+            ctrl->dialogs->choosePdf(ctrl->aliveFlag.bind([ctrl](fs::path path, bool attachPdf) {
+                if (!path.empty()) {
+                    ctrl->openPdfFile(std::move(path), attachPdf, -1);
+                }
+            }));
         }
     });
 }
@@ -3114,16 +3112,16 @@ void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
         auto suggestedPath = this->doc->createSaveFoldername(this->settings->getLastSavePath());
         suggestedPath /= this->doc->createSaveFilename(Document::XOPP, this->settings->getDefaultSaveName());
         this->doc->unlock_shared();
-        xoj::SaveExportDialog::showSaveFileDialog(getGtkWindow(), settings, std::move(suggestedPath),
-                                                  aliveFlag.bind([doSave = std::move(doSave), ctrl = this,
-                                                                  cb = std::move(callback)](std::optional<fs::path> p) {
-                                                      if (p && !p->empty()) {
-                                                          ctrl->settings->setLastSavePath(p->parent_path());
-                                                          doSave(std::move(p));
-                                                      } else {
-                                                          cb(false);
-                                                      }
-                                                  }));
+        dialogs->chooseWhereToSave(std::move(suggestedPath),
+                                   aliveFlag.bind([doSave = std::move(doSave), ctrl = this,
+                                                   cb = std::move(callback)](std::optional<fs::path> p) {
+                                       if (p && !p->empty()) {
+                                           ctrl->settings->setLastSavePath(p->parent_path());
+                                           doSave(std::move(p));
+                                       } else {
+                                           cb(false);
+                                       }
+                                   }));
     } else {
         doSave(std::nullopt);
     }
@@ -3248,36 +3246,36 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
         if (allowCancel) {
             buttons.emplace_back(_("Cancel"), CANCEL);
         }
-        XojMsgBox::askQuestion(getGtkWindow(), message, std::string(), std::move(buttons),
-                               aliveFlag.bind([ctrl = this, saveAs, allowDestroy, allowCancel,
-                                               callback = std::move(callback)](int response) {
-                                   auto execAfter = [allowDestroy, ctrl, cb = callback](bool saved) {
-                                       if (saved && allowDestroy) {
-                                           ctrl->closeDocument();
-                                       }
-                                       cb(saved);
-                                   };
-                                   if (response == SAVE) {
-                                       ctrl->saveImpl(saveAs, [ctrl, allowDestroy, allowCancel, cb = callback,
-                                                               execAfter = std::move(execAfter)](bool saved) {
-                                           // The canvas is not blocked while the file is written: finish what was
-                                           // started meanwhile
-                                           ctrl->clearSelectionEndText();
-                                           if (saved && ctrl->undoRedo->isChanged()) {
-                                               // Closing now would lose what was drawn or undone meanwhile, so ask
-                                               // again
-                                               ctrl->close(cb, allowDestroy, allowCancel);
-                                               return;
-                                           }
-                                           execAfter(saved);
-                                       });
-                                       return;
-                                   }
-                                   bool safeToClose = response == DISCARD;
-                                   ctrl->restoredWorkDiscarded = safeToClose;
-                                   execAfter(safeToClose);
-                               }),
-                               SAVE);
+        dialogs->ask(message, std::string(), std::move(buttons),
+                     aliveFlag.bind([ctrl = this, saveAs, allowDestroy, allowCancel,
+                                     callback = std::move(callback)](int response) {
+                         auto execAfter = [allowDestroy, ctrl, cb = callback](bool saved) {
+                             if (saved && allowDestroy) {
+                                 ctrl->closeDocument();
+                             }
+                             cb(saved);
+                         };
+                         if (response == SAVE) {
+                             ctrl->saveImpl(saveAs, [ctrl, allowDestroy, allowCancel, cb = callback,
+                                                     execAfter = std::move(execAfter)](bool saved) {
+                                 // The canvas is not blocked while the file is written: finish what was
+                                 // started meanwhile
+                                 ctrl->clearSelectionEndText();
+                                 if (saved && ctrl->undoRedo->isChanged()) {
+                                     // Closing now would lose what was drawn or undone meanwhile, so ask
+                                     // again
+                                     ctrl->close(cb, allowDestroy, allowCancel);
+                                     return;
+                                 }
+                                 execAfter(saved);
+                             });
+                             return;
+                         }
+                         bool safeToClose = response == DISCARD;
+                         ctrl->restoredWorkDiscarded = safeToClose;
+                         execAfter(safeToClose);
+                     }),
+                     SAVE);
     } else {
         if (allowDestroy) {
             this->closeDocument();

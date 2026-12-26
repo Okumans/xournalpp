@@ -54,6 +54,7 @@ struct ThemePreset;
 class LoadHandler;
 class GeometryToolController;
 class AudioController;
+class FileDialogs;
 class FullscreenHandler;
 class Sidebar;
 class XojPageView;
@@ -658,6 +659,7 @@ private:
     ZoomControl* zoom = nullptr;
 
     Settings* settings = nullptr;
+    std::unique_ptr<FileDialogs> dialogs;
     std::unique_ptr<Palette> palette;
     MainWindow* win = nullptr;
 
