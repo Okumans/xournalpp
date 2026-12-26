@@ -2,7 +2,7 @@
 
 All of them are opened through the real UI (Ctrl+K command palette, Preferences) and driven with the keyboard. They are
 header bar windows: Cancel / Escape backs out, the primary action sits at the end of the header bar and Enter or
-Ctrl+Enter takes it.
+Ctrl+Enter takes it. The plugin manager has no primary action: its switches apply at once.
 """
 import gzip
 import os
@@ -82,49 +82,54 @@ def image_doc(t: T, n_images: int = 2, pages: int = 3) -> tuple[Path, list[Path]
 PLUGINS = ["ColorCycle", "Example"]
 
 
-@scenario("dialogs.plugins_apply_saves_choice", "dialogs")
-def plugins_apply(t: T) -> None:
-    """The first plugin's switch has the focus: Space flips it, Apply wakes up, Ctrl+Enter saves and closes."""
+@scenario("dialogs.plugins_switch_saves_choice", "dialogs")
+def plugins_switch(t: T) -> None:
+    """The first plugin's switch has the focus: Space flips it and saves at once, Escape closes the window."""
     t.start(plugins=PLUGINS)
     before = t.settle()
     shown, img = open_dialog(t, "plugin manager", before)
     t.snap("opened")
     t.check(shown, "Plugin Manager opens from the command palette")
-    t.check(blue_buttons(img) < 200, "Apply is dimmed while nothing was changed", str(blue_buttons(img)))
-    enabled_before = prop(t, "pluginEnabled") or ""
-    t.check("BeamerPresentation" not in enabled_before, "Beamer is off to begin with")
+    t.check("BeamerPresentation" not in (prop(t, "pluginEnabled") or ""), "Beamer is off to begin with")
 
     t.key("space")  # focus starts on the first plugin's switch (alphabetical: BeamerPresentation)
     img2 = t.settle(timeout=2)
     t.snap("toggled")
     t.check(frame_diff(img, img2) > 200, "Space flips the switch of the first plugin")
-    t.check(blue_buttons(img2) > 800, "Apply becomes active after a change", str(blue_buttons(img2)))
-    t.check(prop(t, "pluginEnabled") == enabled_before, "nothing is saved while the window is open")
+    t.wait_for(lambda: "BeamerPresentation" in (prop(t, "pluginEnabled") or ""), 3, 0.1)
+    enabled = prop(t, "pluginEnabled") or ""
+    t.check("BeamerPresentation" in enabled, "the choice is saved while the window is open", enabled)
+    t.check("ColorCycle" in enabled, "plugins that were not touched keep their state", enabled)
 
-    t.combo("ctrl+Return")
-    after = t.settle(timeout=3)
-    t.check(frame_diff(before, after) < 4000, "Ctrl+Enter applies and closes the window")
+    t.key("Escape")
+    t.settle(timeout=3)
+    t.snap("closed")
+    t.check("BeamerPresentation" in (prop(t, "pluginEnabled") or ""), "Escape closes and keeps the choice")
     t.check(t.alive(), "application alive")
-    t.check("BeamerPresentation" in (prop(t, "pluginEnabled") or ""), "the enabled plugin is saved",
-            str(prop(t, "pluginEnabled")))
-    t.check("ColorCycle" in (prop(t, "pluginEnabled") or ""), "plugins that were not touched keep their state")
 
 
-@scenario("dialogs.plugins_escape_discards", "dialogs")
-def plugins_escape(t: T) -> None:
-    """Escape closes the plugin manager without saving the flipped switch."""
+@scenario("dialogs.plugins_second_visit", "dialogs")
+def plugins_second_visit(t: T) -> None:
+    """The plugin manager shows the saved choice when it is opened again, and Space takes it back."""
     t.start(plugins=PLUGINS)
     before = t.settle()
     shown, _ = open_dialog(t, "plugin manager", before)
     t.check(shown, "Plugin Manager opens")
-    enabled_before = prop(t, "pluginEnabled")
     t.key("space")
-    t.settle(timeout=2)
+    switched = t.settle(timeout=2)
     t.key("Escape")
-    after = t.settle(timeout=3)
-    t.snap("closed")
-    t.check(frame_diff(before, after) < 4000, "Escape closes the window")
-    t.check(prop(t, "pluginEnabled") == enabled_before, "the change was discarded", str(prop(t, "pluginEnabled")))
+    closed = t.settle(timeout=3)
+    t.check(frame_diff(switched, closed) > 30000, "Escape closes the window")
+
+    shown, again = open_dialog(t, "plugin manager", closed)
+    t.snap("second visit")
+    t.check(shown, "Plugin Manager opens again")
+    t.check(frame_diff(switched, again) < 400, "the switch is still on", str(frame_diff(switched, again)))
+    t.key("space")
+    t.wait_for(lambda: "BeamerPresentation" not in (prop(t, "pluginEnabled") or ""), 3, 0.1)
+    enabled = prop(t, "pluginEnabled") or ""
+    t.check("BeamerPresentation" not in enabled, "switching it off again is saved", enabled)
+    t.check("ColorCycle" in enabled, "plugins that were not touched keep their state", enabled)
     t.check(t.alive(), "application alive")
 
 

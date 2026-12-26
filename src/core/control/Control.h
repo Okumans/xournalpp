@@ -65,6 +65,7 @@ class PageTemplateSettings;
 class PageTypeHandler;
 class BaseExportJob;
 class LayerController;
+class PlaceholderRegistry;
 class CommandRegistry;
 class PluginController;
 class Document;
@@ -497,6 +498,8 @@ public:
 public:
     /// The commands which are added while the program runs, for example by plugins
     CommandRegistry& getCommands() const { return *commands; }
+    /// The texts which are added while the program runs and which a toolbar can show
+    PlaceholderRegistry& getPlaceholders() const { return *placeholders; }
     inline ActionDatabase* getActionDatabase() const { return actionDB.get(); }
     void loadPaletteFromSettings();
     /// Apply a theme preset to the settings and refresh whatever shows it (canvas, palette, color scheme)
@@ -750,6 +753,7 @@ private:
     std::unique_ptr<NavigationHistory> navHistory;
 
     std::unique_ptr<CommandRegistry> commands;
+    std::unique_ptr<PlaceholderRegistry> placeholders;
 
     /**
      * Manage all Xournal++ plugins
