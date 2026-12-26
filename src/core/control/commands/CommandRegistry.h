@@ -9,6 +9,8 @@
 #pragma once
 
 #include <functional>   // for function
+#include <compare>      // for operator<=>
+#include <cstddef>      // for size_t
 #include <memory>       // for shared_ptr
 #include <optional>     // for optional
 #include <string>       // for string
@@ -28,6 +30,20 @@ struct CommandGroup {
     std::string label;
 };
 
+/**
+ * Where a command is among the others: of two commands with the same key, the first one gets it. A command which was
+ * added while the program starts has the place it gets at every start, also when it is added again later.
+ */
+struct CommandPlace {
+    static constexpr int LOADING = 0;  ///< While the plugins are loaded at the start
+    static constexpr int INIT_UI = 1;  ///< In their initUi()
+    static constexpr int LATER = 2;
+
+    int stage = LATER;
+    size_t rank = 0;  ///< The order of the plugins, in the first two stages
+    auto operator<=>(const CommandPlace&) const = default;
+};
+
 struct CommandSpec {
     std::string id;  ///< Unique, for example "wordcount.refresh"
     CommandGroup group;
@@ -42,6 +58,7 @@ struct CommandSpec {
     std::optional<bool> checked;    ///< Set: the command is a switch. Running it flips this first
     bool enabled = true;
     std::function<void()> run;
+    CommandPlace place;
 };
 
 /// A command as the registry has it
@@ -82,7 +99,7 @@ public:
 
     /// nullptr if there is none with this id. Valid until a command is added or removed
     const Command* find(std::string_view id) const;
-    /// In the order in which they were added: of two commands with the same key, the first one gets it
+    /// By their place, then in the order in which they were added
     std::vector<const Command*> getCommands() const;
 
     // These do nothing for an unknown id
@@ -113,6 +130,8 @@ private:
     Entry* findEntry(std::string_view id) const;
     std::string makeActionName(std::string_view id) const;
     void addToWindow(const Entry& entry);
+    /// Gives the commands with this accelerator their order again, before the actions of the menu
+    void orderAccelerator(const std::string& accelerator);
     void remove(const std::shared_ptr<Entry>& entry);
     void activate(std::shared_ptr<Entry> entry);
     void updateEnabled(const Entry& entry);
@@ -120,6 +139,7 @@ private:
 
     std::function<void()> prepareRun;
     std::vector<std::shared_ptr<Entry>> entries;
+    std::vector<std::string> actionsBefore;  ///< Those which had accelerators when the window got the commands
     std::vector<CommandListener*> listeners;
     GtkApplicationWindow* window = nullptr;
     bool blocked = false;

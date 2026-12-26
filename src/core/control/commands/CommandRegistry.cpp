@@ -1,6 +1,6 @@
 #include "CommandRegistry.h"
 
-#include <algorithm>  // for find, find_if, any_of
+#include <algorithm>  // for find, find_if, any_of, upper_bound
 #include <utility>    // for move
 
 #include "enums/Action.enum.h"             // for Action_fromString
@@ -56,9 +56,15 @@ auto CommandRegistry::add(CommandSpec spec) -> std::optional<xoj::util::Registra
                      entry.get());
     updateEnabled(*entry);
 
-    entries.push_back(entry);
+    entries.insert(std::upper_bound(entries.begin(), entries.end(), entry->command.spec.place,
+                                    [](const CommandPlace& place, const auto& e) { return place < e->command.spec.place; }),
+                   entry);
     if (window) {
         addToWindow(*entry);
+        // One which is added later comes after the menu, as it will every time
+        if (const auto& spec = entry->command.spec; !spec.accelerator.empty() && spec.place.stage < CommandPlace::LATER) {
+            orderAccelerator(spec.accelerator);
+        }
     }
     notify(&CommandListener::commandAdded, entry->command);
 
@@ -92,6 +98,43 @@ void CommandRegistry::addToWindow(const Entry& entry) {
     }
 }
 
+void CommandRegistry::orderAccelerator(const std::string& accelerator) {
+    GtkApplication* app = applicationOf(window);
+    char** actions = gtk_application_get_actions_for_accel(app, accelerator.c_str());
+    std::vector<std::string> names;
+    for (char** a = actions; a && *a; ++a) {
+        names.emplace_back(*a);
+    }
+    g_strfreev(actions);
+
+    auto has = [](const std::vector<std::string>& list, const std::string& name) {
+        return std::find(list.begin(), list.end(), name) != list.end();
+    };
+    // As at the start: what was set up before the commands stays first, then come the commands which are added while
+    // the program starts, then the actions of the menu, then the commands which are added later
+    std::vector<std::string> order;
+    std::vector<std::string> later;
+    for (const auto& entry: entries) {
+        if (has(names, entry->command.action)) {
+            (entry->command.spec.place.stage < CommandPlace::LATER ? order : later).push_back(entry->command.action);
+        }
+    }
+    for (const std::string& name: names) {
+        if (!has(order, name) && !has(later, name) && !has(actionsBefore, name)) {
+            order.push_back(name);
+        }
+    }
+    order.insert(order.end(), later.begin(), later.end());
+    // GTK keeps the position of an action which is set again: it has to be taken away first
+    for (const std::string& name: order) {
+        char** present = gtk_application_get_accels_for_action(app, name.c_str());
+        const char* none[] = {nullptr};
+        gtk_application_set_accels_for_action(app, name.c_str(), none);
+        gtk_application_set_accels_for_action(app, name.c_str(), present);
+        g_strfreev(present);
+    }
+}
+
 void CommandRegistry::remove(const std::shared_ptr<Entry>& entry) {
     g_signal_handlers_disconnect_by_data(entry->action.get(), entry.get());
     if (window) {
@@ -107,6 +150,12 @@ void CommandRegistry::remove(const std::shared_ptr<Entry>& entry) {
 
 void CommandRegistry::attachWindow(GtkApplicationWindow* win) {
     window = win;
+    char** before = gtk_application_list_action_descriptions(applicationOf(window));
+    actionsBefore.clear();
+    for (char** a = before; a && *a; ++a) {
+        actionsBefore.emplace_back(*a);
+    }
+    g_strfreev(before);
     for (const auto& entry: entries) {
         addToWindow(*entry);
     }
