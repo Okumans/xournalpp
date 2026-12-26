@@ -25,8 +25,8 @@
 
 #include "BackgroundImage.h"  // for BackgroundImage
 #include "Extras.h"           // for Extras
+#include "Ids.h"              // for PageId
 #include "Layer.h"            // for Layer, Layer::Index
-#include "LinkTarget.h"       // for PageId
 #include "PageHandler.h"      // for PageHandler
 #include "PageType.h"         // for PageType
 #include "ShapeTypes.h"       // for ShapeId
