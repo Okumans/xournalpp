@@ -36,6 +36,12 @@ public:
     virtual void elementChanged(const Element* elem) {}
     virtual void elementsChanged(const std::vector<const Element*>& elements, const Range& range) {}
     virtual void pageChanged() {}
+    /// Layers came, went or changed places
+    virtual void layerListChanged() {}
+    /// Another layer is in use
+    virtual void layerInUseChanged() {}
+    /// The page looks different, as it shows other layers or in another order
+    virtual void layersLookChanged() {}
 
 private:
     std::weak_ptr<PageHandler> handler;

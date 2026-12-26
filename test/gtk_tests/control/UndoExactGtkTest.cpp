@@ -147,7 +147,13 @@ struct EventLog: PageListener {
     explicit EventLog(const PageRef& page) { registerToHandler(page); }
     void rangeChanged(Range&) override { ++ranges; }
     void elementChanged(const Element* e) override { elements.push_back(e); }
-    void elementsChanged(const std::vector<const Element*>&, const Range&) override { ++batches; }
+    void elementsChanged(const std::vector<const Element*>& changed, const Range& range) override {
+        for (const Element* e: changed) {
+            elements.push_back(e);
+            EXPECT_TRUE(range.contains(e->getBoundingBox().x, e->getBoundingBox().y))
+                    << "the part which is drawn again";
+        }
+    }
     void pageChanged() override { ++pages; }
 
     /// The elements told about, each once or more often, in no particular order
@@ -157,12 +163,11 @@ struct EventLog: PageListener {
     }
     void clear() {
         elements.clear();
-        ranges = batches = pages = 0;
+        ranges = pages = 0;
     }
 
     std::vector<const Element*> elements;
     int ranges = 0;
-    int batches = 0;
     int pages = 0;
 };
 
@@ -714,7 +719,7 @@ TEST_F(UndoExactGtkTest, theEraserTellsThePageWhatChanged) {
             step == 0 ? undo() : redo();
             EXPECT_EQ(log.told(), changed(before, after));
             EXPECT_EQ(log.pages, g.pagesOnUndo);
-            EXPECT_EQ(log.ranges + log.batches, 0);
+            EXPECT_EQ(log.ranges, 0);
         }
         undo();
     }

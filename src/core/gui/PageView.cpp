@@ -71,10 +71,6 @@
 #include "pdf/base/XojPdfAction.h"                    // for XojPdfAction
 #include "pdf/base/XojPdfDocument.h"                  // for XojPdfDocument
 #include "pdf/base/XojPdfPage.h"                      // for XojPdfRectangle
-#include "undo/DeleteUndoAction.h"                    // for DeleteUndoAction
-#include "undo/InsertUndoAction.h"                    // for InsertUndoAction
-#include "undo/MoveUndoAction.h"                      // for MoveUndoAction
-#include "undo/TextBoxUndoAction.h"                   // for TextBoxUndoAction
 #include "undo/UndoRedoHandler.h"                     // for UndoRedoHandler
 #include "util/Assert.h"                              // for xoj_assert
 #include "util/Color.h"                               // for rgb_to_GdkRGBA
@@ -2170,6 +2166,13 @@ void XojPageView::rangeChanged(Range& range) { rerenderRange(range); }
 void XojPageView::pageChanged() {
     clearHover(true);
     forgetSearchResults();
+    if (this->xournal) {
+        this->xournal->syncMediaAnimations();
+    }
+    rerenderPage();
+}
+
+void XojPageView::layersLookChanged() {
     if (this->xournal) {
         this->xournal->syncMediaAnimations();
     }

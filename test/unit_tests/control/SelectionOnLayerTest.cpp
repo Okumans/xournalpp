@@ -110,7 +110,10 @@ TEST_F(SelectionOnLayer, itIsToldBeforeAnElementLeaves) {
             {"moveElementsTo", [&] { layer->moveElementsTo(other, {InsertionPositionRef(at(1))}); }},
             {"clearNoFree", [&] { kept = layer->clearNoFree(); }},
             {"recorder, remove", [&] { recorder.remove(page, *layer, std::vector<const Element*>{at(1)}); }},
-            {"recorder, reorder", [&] { recorder.reorder(page, *layer, {at(0), at(2), at(1), at(3), at(4)}); }},
+            {"recorder, move",
+             [&] { recorder.move(page, *layer, page, *layer, {InsertionPositionRef(at(1), 3)}); }},
+            {"recorder, move elsewhere",
+             [&] { recorder.move(page, *layer, page, other, {InsertionPositionRef(at(1))}); }},
             {"the layer leaves the page",
              [&] {
                  page->removeLayer(layer);

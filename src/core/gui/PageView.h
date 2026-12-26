@@ -289,6 +289,7 @@ public:  // listener
     void rectChanged(xoj::util::Rectangle<double>& rect) override;
     void rangeChanged(Range& range) override;
     void pageChanged() override;
+    void layersLookChanged() override;
     void elementChanged(const Element* elem) override;
     void elementsChanged(const std::vector<const Element*>& elements, const Range& range) override;
 
