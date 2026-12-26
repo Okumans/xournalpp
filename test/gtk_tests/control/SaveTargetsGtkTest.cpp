@@ -6,6 +6,7 @@
  * @license GNU GPLv2 or later
  */
 
+#include <cerrno>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -220,13 +221,22 @@ TEST_F(SaveTargetsGtkTest, aDocumentOpenedDuringASaveKeepsItsOwnPathAndState) {
     // Opening waits for the running job, inside the XournalView: the job is let go from another thread
     std::thread release([&temp] {
         g_usleep(500000);
-        const int reader = ::open(temp.c_str(), O_RDONLY);
-        // What the job renames over the target in the end
-        fs::remove(temp);
+        // What the job syncs and renames over the target in the end. It has to be there before the job goes on: a job
+        // which opens the FIFO again would wait for ever
+        const fs::path held = fs::path(temp) += ".held";
+        fs::rename(temp, held);
         std::ofstream(temp) << "written";
+        // Does not wait for the job: without one, the first read says that nothing is written here
+        const int reader = ::open(held.c_str(), O_RDONLY | O_NONBLOCK);
         char buffer[4096];
-        while (::read(reader, buffer, sizeof(buffer)) > 0) {}
+        ssize_t n = 0;
+        while ((n = ::read(reader, buffer, sizeof(buffer))) > 0 || (n < 0 && errno == EAGAIN)) {
+            if (n < 0) {
+                g_usleep(1000);
+            }
+        }
         ::close(reader);
+        fs::remove(held);
     });
     open(second);
     release.join();
