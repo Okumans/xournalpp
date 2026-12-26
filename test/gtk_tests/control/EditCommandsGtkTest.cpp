@@ -165,11 +165,15 @@ protected:
         return nullptr;
     }
 
+    /// The elements of these names on the layer in use, n for all new ones
     EditSelection* select(const std::string& wanted) {
         InsertionOrderRef refs;
-        for (const char name: wanted) {
-            const Element* e = find(name);
-            refs.emplace_back(e, page->getSelectedLayer()->indexOf(e));
+        Element::Index pos = 0;
+        for (const Element* e: page->getSelectedLayer()->getElementsView()) {
+            if (wanted.find(nameOf(e)) != std::string::npos) {
+                refs.emplace_back(e, pos);
+            }
+            ++pos;
         }
         xournal->setSelection(
                 SelectionFactory::createFromElementsOnActiveLayer(control.get(), page, view, std::move(refs))
@@ -612,6 +616,76 @@ TEST_F(EditCommandsGtk, undoAndRedoOfEveryCommand) {
                 EXPECT_EQ(state(), round == 0 ? before : after) << "the second time, round " << round;
             }
         }
+    }
+}
+
+// What is selected when undo or redo is chosen is selected afterwards, if it is still on the layer in use
+TEST_F(EditCommandsGtk, reselectionAfterUndoAndRedo) {
+    const auto type = [this](const char* text) {
+        write(310, 110, [text](auto* e) { TextEditorTestPeer::commitString(e, text); });
+    };
+    const auto erase = [this](EraserType eraser) {
+        choose(TOOL_ERASER);
+        control->getToolHandler()->setEraserType(eraser);
+        gesture({{130, 140}, {130, 150}, {130, 160}});
+    };
+    struct Row {
+        const char* name;
+        std::function<void()> run;
+        /// "selected before undo > after it, selected before redo > after it"
+        const char* outcome;
+    };
+    const std::vector<Row> rows = {
+            {"change a text", [&] { type("x"); }, "n > -, T > -"},
+            {"change a text, with others selected", [&] { type("x"); }, "dne > de, dTe > de"},
+            {"change a link", [&] { editLink(85, 310); }, "n > -, L > -"},
+            {"change a formula",
+             [&] { LatexControllerTestPeer::replace(control.get(), page, static_cast<const TexImage*>(find('F'))); },
+             "n > -, F > -"},
+            {"change a label in place",
+             [&] {
+                 const auto* box = static_cast<const Shape*>(find('R'));
+                 ASSERT_TRUE(view->startShapeLabel(box, box->getId(), 360, 240));
+                 TextEditorTestPeer::commitString(view->getTextEditor(), "label");
+                 view->endText();
+             },
+             "R > R, R > R"},
+            {"erase whole", [&] { erase(ERASER_TYPE_DELETE_STROKE); }, "cT > cT, cdT > cT"},
+            {"cut with the eraser", [&] { erase(ERASER_TYPE_DEFAULT); }, "cnnT > cT, cdT > cT"},
+            {"delete",
+             [&] {
+                 select("d");
+                 control->deleteSelection();
+             },
+             "cT > cT, cdT > cT"},
+            {"paste", [&] { copyAndPaste("dR"); }, "cnn > c, c > c"},
+            {"to the top layer",
+             [&] {
+                 select("dRe");
+                 control->moveSelectionToLayer(2);
+             },
+             "dRe > -, dRe > -"},
+            {"merge the layer down", [&] { layers()->mergeCurrentLayerDown(); }, "acd > -, cd > -"},
+            {"duplicate the layer", [&] { layers()->copyCurrentLayer(); }, "nnnnnnnn > -, gh > -"},
+    };
+    for (const auto& [name, run, outcome]: rows) {
+        SCOPED_TRACE(name);
+        prepare();
+        run();
+        pump();
+        // As the table says, the part before each ">"
+        const std::string said = outcome;
+        const auto wantedBefore = [&](size_t from) { return said.substr(from, said.find(" > ", from) - from); };
+        const auto play = [&](const std::string& wanted, void (*step)(Control*)) {
+            select(wanted);
+            const std::string before = selected();
+            step(control.get());
+            pump();
+            return before + " > " + selected();
+        };
+        const std::string undone = play(wantedBefore(0), UndoRedoController::undo);
+        const std::string redone = play(wantedBefore(said.find(", ") + 2), UndoRedoController::redo);
+        EXPECT_EQ(undone + ", " + redone, said);
     }
 }
 
