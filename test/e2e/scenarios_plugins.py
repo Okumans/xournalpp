@@ -16,11 +16,12 @@ end
 """
 
 
-def add_plugin(t: T, name: str, script: str) -> None:
+def add_plugin(t: T, name: str, script: str, enabled: bool = True) -> None:
     """Installs a plugin into the user's folder. Before t.start(). `report(text)` adds a line to reported()."""
     folder = t.xdg / "config" / "xournalpp" / "plugins" / name
     folder.mkdir(parents=True)
-    (folder / "plugin.ini").write_text("[default]\nenabled=true\n\n[plugin]\nmainfile=main.lua\n")
+    default = "true" if enabled else "false"
+    (folder / "plugin.ini").write_text(f"[default]\nenabled={default}\n\n[plugin]\nmainfile=main.lua\n")
     (folder / "main.lua").write_text(REPORT.format(report=report_file(t)) + script)
 
 
@@ -188,3 +189,62 @@ end
     strip = (100, 0, 560, 50)
     t.check(frame_diff(region(narrow, *strip), region(scrolled, *strip)) > 1500, "the tool strip scrolls sideways")
     t.check(t.alive(), "application alive")
+
+
+def manager_look(t: T, preset: str, variant: str) -> None:
+    """The plugin manager switches plugins on and off while the program runs, and says when one fails."""
+    add_plugin(t, "Agenda", """
+function initUi() app.registerUi{ menu = 'Add an entry', callback = 'run', toolbarId = 'entry',
+                                  iconName = 'x-office-calendar-symbolic' } end
+function run() report('agenda') end
+function onUnload() report('agenda unloaded') end
+""")
+    add_plugin(t, "Atlas", "function initUi() report('atlas') end", enabled=False)
+    add_plugin(t, "Aurora", "error('the sample file is missing')", enabled=False)
+    add_plugin(t, "Axis", "package.loaded.lgi = {}")  # as a plugin with windows of its own
+    t.start(settings=app_settings(themePresetName=preset, themeVariant=variant))
+    t.settle()
+    t.combo("ctrl+k")
+    t.settle(timeout=3, quiet=0.4)
+    t.type("plugin manager")
+    t.settle(timeout=3, quiet=0.4)
+    before = t.frame()
+    t.key("Return")
+    t.wait_for(lambda: frame_diff(before, t.frame()) > 30000, 6, 0.15)
+    t.settle(timeout=3, quiet=0.5)
+    t.snap("one plugin on")
+    t.check("atlas" not in reported(t), "a plugin which is off did not run")
+
+    # The switches of the rows, which are in the order of the names
+    agenda, atlas, aurora, axis = ((851, y) for y in (182, 237, 292, 347))
+    t.click(*agenda)
+    t.wait_for(lambda: "agenda unloaded" in reported(t), 6, 0.15)
+    t.check("agenda unloaded" in reported(t), "switching off runs onUnload at once", str(reported(t)))
+    t.click(*atlas)
+    t.wait_for(lambda: "atlas" in reported(t), 6, 0.15)
+    t.check("atlas" in reported(t), "switching on runs the script at once", str(reported(t)))
+    t.click(*axis)
+    t.settle(timeout=3, quiet=0.5)
+    before = t.frame()
+    t.click(*aurora)
+    t.wait_for(lambda: frame_diff(before, t.frame()) > 30000, 6, 0.15)
+    t.settle(timeout=3, quiet=0.5)
+    t.snap("the error")
+    t.key("Escape")
+    t.settle(timeout=3, quiet=0.5)
+    t.snap("off, on, failed, restart")
+    t.key("Escape")
+    t.settle(timeout=3)
+    t.check(t.alive(), "application alive")
+
+
+@scenario("plugins.manager_light", "plugins")
+def manager_light(t: T) -> None:
+    """The plugin manager in the light theme."""
+    manager_look(t, "light", "forceLight")
+
+
+@scenario("plugins.manager_dark", "plugins")
+def manager_dark(t: T) -> None:
+    """The plugin manager in the dark theme."""
+    manager_look(t, "dark", "forceDark")
