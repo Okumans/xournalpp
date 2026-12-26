@@ -32,6 +32,7 @@
 #include "gui/MainWindow.h"                             // for MainWindow
 #include "gui/MediaAnimationController.h"               // for MediaAnimationController
 #include "gui/PdfFloatingToolbox.h"                     // for PdfFloatingToolbox
+#include "gui/Toast.h"                                  // for showToast
 #include "gui/inputdevices/BareKeyShortcuts.h"          // for handleBareKey
 #include "gui/inputdevices/GeometryToolInputHandler.h"  // for GeometryToolInputHandler
 #include "gui/inputdevices/HandRecognition.h"           // for HandRecognition
@@ -504,14 +505,10 @@ void XournalView::finishColorPick(const xoj::util::Point<double>& layoutPos) {
         ctrl->selectTool(TOOL_PEN);  // The current tool has no color: pick it up with the pen
     }
     actions->fireChangeActionState(Action::TOOL_COLOR, *picked);
-    if (auto* overlay = ctrl->getWindow()->getToastOverlay()) {
-        char text[32];
-        g_snprintf(text, sizeof text, "#%02X%02X%02X", picked->red, picked->green, picked->blue);
-        std::string msg = std::string(_("Color picked")) + " " + text;
-        AdwToast* toast = adw_toast_new(msg.c_str());
-        adw_toast_set_timeout(toast, 2);
-        adw_toast_overlay_add_toast(overlay, toast);
-    }
+    char text[32];
+    g_snprintf(text, sizeof text, "#%02X%02X%02X", picked->red, picked->green, picked->blue);
+    const std::string msg = std::string(_("Color picked")) + " " + text;
+    xoj::gui::showToast(ctrl->getWindow()->getToastOverlay(), msg, 2);
 }
 
 bool XournalView::canArmAltColorPick(const KeyEvent& event) const {

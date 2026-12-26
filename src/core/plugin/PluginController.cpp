@@ -117,6 +117,15 @@ void PluginController::registerToolbar() {
     }
 }
 
+void PluginController::stopBackgroundWork() {
+    for (Slot& slot: slots) {
+        slot.plugin->stopBackgroundWork();
+    }
+    for (auto& plugin: retired) {
+        plugin->stopBackgroundWork();
+    }
+}
+
 void PluginController::showPluginManager() {
     xoj::popup::PopupWindowWrapper<PluginDialog> dlg(control, *this);
     dlg.show(control->getGtkWindow());
@@ -275,6 +284,8 @@ void PluginController::requestFromScript(Plugin& plugin, PluginRequest request) 
         slot->reloadWanted = true;
         slot->reloadedByItself = true;
     }
+    // Its timers and programs must not come between the request and the unloading
+    plugin.stopBackgroundWork();
     applyLater(slot->identity.id);
 }
 
@@ -300,6 +311,7 @@ void PluginController::notify(const std::string& id) {
 PluginController::PluginController(Control* control): control(control) {}
 PluginController::~PluginController() = default;
 void PluginController::registerToolbar() {}
+void PluginController::stopBackgroundWork() {}
 void PluginController::showPluginManager() {}
 bool PluginController::areButtonsHidden(const std::string&) const { return false; }
 #endif

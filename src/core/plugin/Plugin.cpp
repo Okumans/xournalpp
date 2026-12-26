@@ -20,6 +20,9 @@
 #include "control/commands/CommandRegistry.h"      // for CommandRegistry, CommandSpec
 #include "control/commands/PlaceholderRegistry.h"  // for PlaceholderRegistry
 #include "control/events/AppEvents.h"              // for AppEvents
+#include "gui/MainWindow.h"                        // for MainWindow
+#include "gui/Toast.h"                             // for showToast
+#include "gui/XournalView.h"                       // for XournalView
 #include "util/StringUtils.h"                      // for StringUtils
 #include "util/i18n.h"                             // for _
 #include "util/raii/CStringWrapper.h"              // for OwnedCString
@@ -49,8 +52,30 @@ constexpr size_t MAX_REPORTED_ERRORS = 20;
 
 /// How long onUnload() may run
 constexpr auto UNLOAD_LIMIT = std::chrono::milliseconds(200);
-constexpr auto EVENT_LIMIT = std::chrono::milliseconds(200);
-constexpr int MAX_EVENT_FAILURES = 3;
+/// How long an event handler, a timer or onDone of a process may run
+constexpr auto CALLBACK_LIMIT = std::chrono::milliseconds(200);
+constexpr int MAX_FAILURES = 3;
+/// How often it is asked whether a gesture or another call of the script ended
+constexpr unsigned BUSY_POLL_MS = 50;
+constexpr unsigned TOAST_SECONDS = 4;
+constexpr glong MAX_TOAST_CHARACTERS = 200;
+
+/// Calls `fn` once after `ms`; `source` holds it until then
+void callAfter(xoj::util::GSourceURef& source, unsigned ms, std::function<void()> fn) {
+    struct Call {
+        xoj::util::GSourceURef* source;
+        std::function<void()> fn;
+    };
+    source = g_timeout_add_full(
+            G_PRIORITY_DEFAULT, ms,
+            +[](gpointer data) -> gboolean {
+                auto* call = static_cast<Call*>(data);
+                call->source->consume();
+                call->fn();  // May destroy `source`
+                return G_SOURCE_REMOVE;
+            },
+            new Call{&source, std::move(fn)}, +[](gpointer data) { delete static_cast<Call*>(data); });
+}
 
 /// What a layout in toolbar.ini puts before the name of a button of a plugin: a built-in one may have the same name
 constexpr const char* TOOLBAR_PREFIX = "Plugin::";
@@ -114,6 +139,7 @@ void Plugin::withdraw() {
     commands.clear();
     placeholders.clear();
     postponed.clear();
+    stopBackgroundWork();
     for (auto& ref: std::exchange(dialogs, {})) {
         if (auto* window = static_cast<GtkWindow*>(g_weak_ref_get(ref.get()))) {
             gtk_window_destroy(window);
@@ -493,6 +519,8 @@ void Plugin::loadScript() {
         eventHandlers.clear();
         commands.clear();
         placeholders.clear();
+        timers.clear();
+        processes.clear();
         return;
     }
 }
@@ -590,31 +618,165 @@ void Plugin::deliverEvent(int handler, xoj::events::Event event, const xoj::even
     if (!lua || !valid || closing || it == eventHandlers.end()) {
         return;
     }
-    // It may remove itself
-    const auto function = it->second.run;
-    const bool alreadyFailed = it->second.failures > 0;
     lua_State* L = lua.get();
-    function->push(L);
-    if (!xoj::plugin::api::pushChange(L, control, event, set)) {
+    it->second.run->push(L);
+    if (!xoj::plugin::api::pushChange(L, control, event, set, id)) {
         lua_pop(L, 1);
         return;
     }
-    const auto limit = clock.getLimit();
-    clock.setLimit(std::min<ScriptClock::Clock::duration>(limit, EVENT_LIMIT));
-    const bool ok = runProtected(1, !alreadyFailed);
-    clock.setLimit(limit);
+    runRepeatedCallback(eventHandlers, handler, 1, "an event handler");
+}
 
-    it = eventHandlers.find(handler);
-    if (it == eventHandlers.end()) {
+bool Plugin::runCallback(int nargs, bool report) {
+    const auto limit = clock.getLimit();
+    clock.setLimit(std::min<ScriptClock::Clock::duration>(limit, CALLBACK_LIMIT));
+    const bool ok = runProtected(nargs, report);
+    clock.setLimit(limit);
+    return ok;
+}
+
+template <class Handlers>
+void Plugin::runRepeatedCallback(Handlers& handlers, int id, int nargs, const char* what) {
+    // It may remove itself: the function stays, it is on the stack
+    const bool ok = runCallback(nargs, handlers.at(id).failures == 0);
+    const auto it = handlers.find(id);
+    if (it == handlers.end()) {
         return;
     }
     if (ok) {
         it->second.failures = 0;
-    } else if (++it->second.failures >= MAX_EVENT_FAILURES) {
-        g_warning("Plugin \"%s\": an event handler failed %d times in a row and is switched off", name.c_str(),
-                  MAX_EVENT_FAILURES);
-        eventHandlers.erase(it);
+    } else if (++it->second.failures >= MAX_FAILURES) {
+        g_warning("Plugin \"%s\": %s failed %d times in a row and is switched off", name.c_str(), what, MAX_FAILURES);
+        handlers.erase(it);
     }
+}
+
+bool Plugin::isFreeForCallbacks() const {
+    const MainWindow* win = control->getWindow();
+    return !control->isBlocked() && !clock.isRunning() && !(win && win->getXournal()->hasActiveInput());
+}
+
+void Plugin::retryWhenFree(xoj::util::GSourceURef& source, std::function<void()> fn) {
+    if (control->isBlocked()) {
+        control->runWhenUnblocked(bind(std::move(fn)));
+    } else {
+        callAfter(source, BUSY_POLL_MS, std::move(fn));
+    }
+}
+
+int Plugin::addTimer(unsigned intervalMs, std::shared_ptr<const LuaFunction> run) {
+    if (closing || stoppedBackgroundWork) {
+        return 0;
+    }
+    const int id = ++lastTimer;
+    Timer& timer = timers[id];
+    timer.run = std::move(run);
+    timer.intervalMs = intervalMs;
+    callAfter(timer.source, intervalMs, [this, id]() { fireTimer(id); });
+    return id;
+}
+
+void Plugin::fireTimer(int id) {
+    const auto it = timers.find(id);
+    if (!lua || !valid || closing || it == timers.end()) {
+        return;
+    }
+    if (!isFreeForCallbacks()) {
+        // Nothing is scheduled meanwhile, so that missed calls do not pile up
+        retryWhenFree(it->second.source, [this, id]() { fireTimer(id); });
+        return;
+    }
+    // Held, as the function may remove the timer
+    const auto function = it->second.run;
+    function->push(lua.get());
+    xoj::plugin::api::pushTimer(lua.get(), id);
+    runRepeatedCallback(timers, id, 1, "a timer");
+    // The interval begins when the function has returned
+    if (const auto again = timers.find(id); again != timers.end()) {
+        callAfter(again->second.source, again->second.intervalMs, [this, id]() { fireTimer(id); });
+    }
+}
+
+int Plugin::startProcess(const BackgroundProcess::Request& request, std::shared_ptr<const LuaFunction> onDone,
+                         std::string& error) {
+    if (closing || stoppedBackgroundWork) {
+        return 0;
+    }
+    const int id = ++lastProcess;
+    auto running = BackgroundProcess::start(
+            request,
+            [this, id](BackgroundProcess::Result result) {
+                // The process is destroyed before this object: `this` is there
+                if (const auto it = processes.find(id); it != processes.end()) {
+                    it->second.result = std::move(result);
+                    deliverProcess(id);
+                }
+            },
+            error);
+    if (!running) {
+        return 0;
+    }
+    Process& process = processes[id];
+    process.onDone = std::move(onDone);
+    process.running = std::move(running);
+    return id;
+}
+
+void Plugin::deliverProcess(int id) {
+    const auto it = processes.find(id);
+    if (!lua || !valid || closing || it == processes.end()) {
+        return;
+    }
+    if (it->second.onDone && !isFreeForCallbacks()) {
+        retryWhenFree(it->second.retry, [this, id]() { deliverProcess(id); });
+        return;
+    }
+    const auto onDone = it->second.onDone;
+    const auto result = std::move(*it->second.result);
+    processes.erase(it);  // It is over: the function may start the next one
+    if (onDone) {
+        onDone->push(lua.get());
+        xoj::plugin::api::pushProcessResult(lua.get(), result);
+        runCallback(1, true);
+    }
+}
+
+void Plugin::showToast(std::string text) {
+    if (closing || stoppedBackgroundWork) {
+        return;
+    }
+    const auto valid = xoj::util::OwnedCString::assumeOwnership(g_utf8_make_valid(text.c_str(), -1));
+    text = valid.get();
+    if (g_utf8_strlen(text.c_str(), -1) > MAX_TOAST_CHARACTERS) {
+        const auto cut =
+                xoj::util::OwnedCString::assumeOwnership(g_utf8_substring(text.c_str(), 0, MAX_TOAST_CHARACTERS));
+        text = std::string(cut.get()) + "\u2026";
+    }
+    control->runWhenWindowIsShown(bind([this, text]() {
+        MainWindow* win = control->getWindow();
+        if (!win) {
+            return;
+        }
+        if (toast && !g_object_get_data(G_OBJECT(toast.get()), "xoj-dismissed")) {
+            adw_toast_set_title(toast.get(), text.c_str());
+            return;
+        }
+        AdwToast* made = xoj::gui::showToast(win->getToastOverlay(), text, TOAST_SECONDS);
+        if (!made) {
+            return;
+        }
+        toast.reset(made, xoj::util::ref);
+        g_signal_connect(made, "dismissed", G_CALLBACK(+[](AdwToast* self, gpointer) {
+                             g_object_set_data(G_OBJECT(self), "xoj-dismissed", GINT_TO_POINTER(1));
+                         }),
+                         nullptr);
+    }));
+}
+
+void Plugin::stopBackgroundWork() {
+    stoppedBackgroundWork = true;
+    timers.clear();
+    processes.clear();
 }
 
 bool Plugin::runProtected(int nargs, bool report) {

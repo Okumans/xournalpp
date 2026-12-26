@@ -72,6 +72,7 @@
 #include "gui/SearchBar.h"                        // for Sear...
 #include "gui/StatusLine.h"
 #include "gui/ThemeAccent.h"                            // for Sett...
+#include "gui/Toast.h"                                  // for showToast
 #include "gui/XournalView.h"                            // for Xour...
 #include "gui/XournalppCursor.h"                        // for Xour...
 #include "gui/dialog/AboutDialog.h"                     // for Abou...
@@ -790,9 +791,7 @@ void Control::editLink() {
 void Control::editLinkOfWords(const TextEditor& editor) {
     const auto words = editor.getWordsToLink();
     if (!words) {
-        AdwToast* toast = adw_toast_new(_("Select the words to link first"));
-        adw_toast_set_timeout(toast, 3);
-        adw_toast_overlay_add_toast(win->getToastOverlay(), toast);
+        xoj::gui::showToast(win->getToastOverlay(), _("Select the words to link first"), 3);
         return;
     }
     this->doc->lock_shared();
@@ -2131,11 +2130,7 @@ void Control::beginColorPick() {
     if (auto* xournal = win ? win->getXournal() : nullptr) {
         xournal->cancelActiveToolInput();
         xournal->beginColorPick();
-        if (auto* overlay = win->getToastOverlay()) {
-            AdwToast* toast = adw_toast_new(_("Click the page to pick a color (Esc cancels)"));
-            adw_toast_set_timeout(toast, 3);
-            adw_toast_overlay_add_toast(overlay, toast);
-        }
+        xoj::gui::showToast(win->getToastOverlay(), _("Click the page to pick a color (Esc cancels)"), 3);
     }
 }
 
@@ -2288,6 +2283,7 @@ void Control::quit(bool allowCancel) {
             }
 #endif
             this->events->close();
+            this->pluginController->stopBackgroundWork();
             this->scheduler->lock();
             this->scheduler->removeAllJobs();
             this->scheduler->unlock();

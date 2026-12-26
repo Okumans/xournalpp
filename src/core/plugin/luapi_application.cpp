@@ -78,6 +78,15 @@ void addFunctions(lua_State* L, const luaL_Reg* functions) {
     }
 }
 
+/// Makes the metatable of a handle, which gives it the methods
+void addHandleMethods(lua_State* L, const char* metatable, const luaL_Reg* methods) {
+    luaL_newmetatable(L, metatable);
+    lua_newtable(L);
+    addFunctions(L, methods);
+    lua_setfield(L, -2, "__index");
+    lua_pop(L, 1);
+}
+
 /// Adds the MISSING_FUNCTIONS to the table on top of the stack
 template <size_t... I>
 void addMissingFunctions(lua_State* L, std::index_sequence<I...>) {
@@ -172,16 +181,21 @@ int luaopen_xoj(lua_State* L) {
     addFunctions(L, xoj::plugin::api::pluginFunctions);
     lua_setfield(L, -2, "plugin");
 
-    luaL_newmetatable(L, xoj::plugin::api::COMMAND_METATABLE);
     lua_newtable(L);
-    addFunctions(L, xoj::plugin::api::commandMethods);
-    lua_setfield(L, -2, "__index");
-    lua_pop(L, 1);
-    luaL_newmetatable(L, xoj::plugin::api::SUBSCRIPTION_METATABLE);
+    addFunctions(L, xoj::plugin::api::settingsFunctions);
+    lua_setfield(L, -2, "settings");
+
     lua_newtable(L);
-    addFunctions(L, xoj::plugin::api::subscriptionMethods);
-    lua_setfield(L, -2, "__index");
-    lua_pop(L, 1);
+    addFunctions(L, xoj::plugin::api::processFunctions);
+    lua_setfield(L, -2, "process");
+
+    addFunctions(L, xoj::plugin::api::timerFunctions);
+    addFunctions(L, xoj::plugin::api::toastFunctions);
+
+    addHandleMethods(L, xoj::plugin::api::COMMAND_METATABLE, xoj::plugin::api::commandMethods);
+    addHandleMethods(L, xoj::plugin::api::SUBSCRIPTION_METATABLE, xoj::plugin::api::subscriptionMethods);
+    addHandleMethods(L, xoj::plugin::api::TIMER_METATABLE, xoj::plugin::api::timerMethods);
+    addHandleMethods(L, xoj::plugin::api::PROCESS_METATABLE, xoj::plugin::api::processMethods);
     return 1;
 }
 

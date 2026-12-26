@@ -28,7 +28,7 @@ namespace {
 /// In the order of xoj::events::Event
 constexpr std::array<const char*, xoj::events::EVENT_COUNT> EVENT_NAMES = {
         "documentReplaced",   "pageListChanged", "pagesEdited", "selectionChanged",
-        "currentPageChanged", "toolChanged",     "saved"};
+        "currentPageChanged", "toolChanged",     "saved",       "settingsChanged"};
 
 void setInteger(lua_State* L, const char* key, size_t value) {
     lua_pushinteger(L, static_cast<lua_Integer>(value));
@@ -37,8 +37,26 @@ void setInteger(lua_State* L, const char* key, size_t value) {
 }  // namespace
 
 bool xoj::plugin::api::pushChange(lua_State* L, Control* control, xoj::events::Event event,
-                                  const xoj::events::ChangeSet& set) {
+                                  const xoj::events::ChangeSet& set, const std::string& plugin) {
     using xoj::events::Event;
+    if (event == Event::SETTINGS) {
+        const auto own = set.settings.find(plugin);
+        if (own == set.settings.end()) {
+            return false;
+        }
+        lua_newtable(L);
+        // Only the plugin itself changes its settings
+        lua_pushlstring(L, plugin.data(), plugin.size());
+        lua_setfield(L, -2, "origin");
+        lua_newtable(L);
+        lua_Integer n = 0;
+        for (const std::string& name: own->second) {
+            lua_pushlstring(L, name.data(), name.size());
+            lua_rawseti(L, -2, ++n);
+        }
+        lua_setfield(L, -2, "names");
+        return true;
+    }
     lua_newtable(L);
     lua_pushlstring(L, set.origin.data(), set.origin.size());
     lua_setfield(L, -2, "origin");
@@ -85,10 +103,12 @@ bool xoj::plugin::api::pushChange(lua_State* L, Control* control, xoj::events::E
  *  - "currentPageChanged": `page`: the number of the current page
  *  - "toolChanged": another tool was chosen (not another color or size), see app.getToolInfo()
  *  - "saved": the document was saved
+ *  - "settingsChanged": settings of this plugin were set or removed, see xoj.settings. `names`: a list of their names,
+ *    sorted. Setting a value which a setting has already is no change.
  *
  * Every table has `origin`: the id of the plugin whose changes these are, or "" for the user or for several. A function
- * may change the document itself: then it is called again in the next delivery, with its own id as origin. One which
- * does this 8 times in a row without the user doing anything is switched off.
+ * may change the document or a setting itself: then it is called again in the next delivery, with its own id as origin.
+ * One which does this 8 times in a row without the user doing anything is switched off.
  *
  * A call has 200 ms. A function which fails 3 times in a row is switched off until the plugin is loaded again.
  *
