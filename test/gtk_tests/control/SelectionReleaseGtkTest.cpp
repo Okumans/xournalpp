@@ -1,12 +1,12 @@
 /*
  * Xournal++
  *
- * What gestures on a selection do to its elements: released and clicked away, against undo and redo, which applies one
- * gesture after the other, and against selecting again between the gestures
+ * What gestures on a selection do to its elements: at each release, after clicking away, after undo and after redo
  *
  * @license GNU GPLv2 or later
  */
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -20,15 +20,21 @@
 #include <cairo-pdf.h>
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
-#include <zlib.h>
 
+#include "../../unit_tests/control/XoppXml.h"
+#include "control/ScrollHandler.h"
+#include "control/UndoRedoController.h"
+#include "control/stylebar/StyleBarController.h"
 #include "control/tools/EditSelection.h"
 #include "control/xojfile/SaveHandler.h"
 #include "model/Font.h"
 #include "model/Image.h"
 #include "model/Link.h"
+#include "model/LinkTarget.h"
 #include "model/Shape.h"
+#include "model/ShapeBinding.h"
 #include "model/Stroke.h"
+#include "model/StrokeStyle.h"
 #include "model/TexImage.h"
 #include "model/Text.h"
 #include "model/TextAlignment.h"
@@ -60,21 +66,18 @@ constexpr Gesture ROTATE_MORE{CURSOR_SELECTION_ROTATE, 0, 0, 0, 0, 0.41};
 struct Sequence {
     const char* name;
     std::vector<Gesture> gestures;
-    /// What a shape which is at an angle to the box of the selection gets different today (see the test)
-    bool undoLosesATiltedShape = false;
-    bool orderMattersForATiltedShape = false;
 };
 const std::vector<Sequence>& sequences() {
     static const std::vector<Sequence> all = {
             {"move", {MOVE}},
             {"scale", {SCALE}},
-            {"width", {WIDER}, true},
-            {"mirror", {MIRROR}, true},
+            {"width", {WIDER}},
+            {"mirror", {MIRROR}},
             {"rotate", {ROTATE}},
-            {"width, height", {WIDER, TALLER}, true, true},
-            {"narrower, wider", {NARROWER, WIDER}, true, true},
+            {"width, height", {WIDER, TALLER}},
+            {"narrower, wider", {NARROWER, WIDER}},
             {"rotate, scale", {ROTATE, SCALE}},
-            {"rotate, width, height", {ROTATE, WIDER, TALLER}, true, true},
+            {"rotate, width, height", {ROTATE, WIDER, TALLER}},
             {"all", {MOVE, SCALE, ROTATE, SCALE, ROTATE_MORE}},
     };
     return all;
@@ -122,7 +125,6 @@ const char* const LONG_LABEL = "a label long enough that it wraps onto several l
 struct Kind {
     const char* name;
     std::function<ElementPtr()> make;
-    bool tilted = false;  ///< a shape whose own angle is not the one of the box
 };
 
 const std::vector<Kind>& kinds() {
@@ -194,15 +196,13 @@ const std::vector<Kind>& kinds() {
                  return s;
              }},
             {"tilted rectangle",
-             [] { return Shape::makeClosed(ShapeKind::Rectangle, {{260, 240}, 140, 60, 0.5}, Color(0x112233U), {}); },
-             true},
+             [] { return Shape::makeClosed(ShapeKind::Rectangle, {{260, 240}, 140, 60, 0.5}, Color(0x112233U), {}); }},
             {"tilted rectangle with label",
              [] {
                  auto s = Shape::makeClosed(ShapeKind::Rectangle, {{260, 260}, 140, 90, 0.5}, Color(0x112233U), {});
                  s->setLabel(makeLabel(LONG_LABEL));
                  return s;
-             },
-             true},
+             }},
             {"arrow with label",
              [] {
                  ShapeStyle style;
@@ -291,6 +291,38 @@ std::string differences(const Numbers& a, const Numbers& b, double* largest) {
     return out;
 }
 
+std::string differences(const Numbers& a, const Numbers& b) {
+    double largest = 0;
+    return differences(a, b, &largest);
+}
+
+/**
+ * What clicking away gave when the geometry was applied only then: the transformation between the frame at the start
+ * and the one at the end, applied once to the elements as they were. Written out here on its own, and run against the
+ * program as it was before the geometry was applied at each release, which gave the same for every element and
+ * sequence.
+ */
+class ClickedAway {
+public:
+    ClickedAway(const EditSelection& selection, const Element& e): original(e.clone()), start(selection.getRect()) {}
+
+    ElementPtr with(const EditSelection& selection) const {
+        const auto now = selection.getRect();
+        const auto snapped = selection.getSnappedBounds();
+        auto e = original->clone();
+        e->move(now.x - start.x, now.y - start.y);
+        if (now.width != start.width || now.height != start.height) {
+            e->scale(now.x, now.y, now.width / start.width, now.height / start.height, 0, false);
+        }
+        e->rotate(snapped.x + snapped.width / 2, snapped.y + snapped.height / 2, selection.getRotation());
+        return e;
+    }
+
+private:
+    ElementPtr original;
+    xoj::util::Rectangle<double> start;
+};
+
 class SelectionReleaseGtk: public ::testing::Test, protected ToolFixture {
 protected:
     void SetUp() override {
@@ -342,7 +374,7 @@ protected:
     }
 
     /// One drag of the pointer, in terms of the frame as it is now
-    void perform(EditSelection* selection, const Gesture& g) {
+    void perform(EditSelection* selection, const Gesture& g, bool release = true) {
         const auto r = selection->getRect();
         const auto sb = selection->getSnappedBounds();
         const double z = control->getZoomControl()->getZoom();
@@ -365,7 +397,9 @@ protected:
         }
         selection->mouseDown(g.type, from.first, from.second);
         selection->mouseMove(to.first, to.second, false, false, false);
-        selection->mouseUp();
+        if (release) {
+            selection->mouseUp();
+        }
     }
 
     std::string savedXml() {
@@ -375,19 +409,9 @@ protected:
         saver.prepareSave(control->getDocument(), file);
         control->getDocument()->unlock_shared();
         saver.saveTo(file);
-        std::string out;
-        gzFile in = gzopen(file.string().c_str(), "rb");
-        std::array<char, 4096> buffer{};
-        for (int n; (n = gzread(in, buffer.data(), buffer.size())) > 0;) {
-            out.append(buffer.data(), static_cast<size_t>(n));
-        }
-        gzclose(in);
+        const std::string xml = xoj::test::readXml(file);
         fs::remove(file);
-        // Without the preview picture, which depends on when the page was drawn
-        if (const auto start = out.find("<preview>"); start != std::string::npos) {
-            out.erase(start, out.find("</preview>") - start);
-        }
-        return out;
+        return xml;
     }
 
     void undoAll() {
@@ -402,76 +426,358 @@ protected:
     }
 };
 
-// What applying the geometry at every release (instead of once, at the end of the selection) would change.
-//
-// A closed shape keeps a centre, a size and an angle: it cannot be sheared. Scaling it along axes which are not its
-// own takes the nearest such frame (Shape::scaledFrame), so two scalings one after the other give another height than
-// their product applied once. Today's "click away" applies the product; undo and redo apply one gesture after the
-// other, and so would a selection applied at each release. Every other element keeps the exact affine transform.
-TEST_F(SelectionReleaseGtk, clickingAwayAgainstUndoRedoAndAgainstSelectingAgain) {
+TEST_F(SelectionReleaseGtk, clickingAwayAppliesTheWholeTransformationOnce) {
     for (const Kind& kind: kinds()) {
         for (const Sequence& sequence: sequences()) {
             SCOPED_TRACE(std::string(kind.name) + ": " + sequence.name);
-            const bool undoLoses = kind.tilted && sequence.undoLosesATiltedShape;
-            const bool orderMatters = kind.tilted && sequence.orderMattersForATiltedShape;
-            double largest = 0;
+            const auto elements = prepare(kind);
+            EditSelection* selection = select(elements);
+            const ClickedAway expected(*selection, *elements.front());
+            for (const Gesture& g: sequence.gestures) {
+                perform(selection, g);
+            }
+            const Numbers wanted = measure(*expected.with(*selection));
+            control->clearSelectionEndText();
+            EXPECT_EQ(differences(wanted, measure(*elements.front())), "");
+        }
+    }
+}
 
-            // All gestures in one selection, then clicked away
-            auto elements = prepare(kind);
-            const Element* e = elements.front();
-            const Numbers original = measure(*e);
-            const auto restore = const_cast<Element*>(e)->rememberGeometry();
+// Numbers of the program as it was, for shapes at an angle to the box: it is them that depend on how several resizes
+// are put together (they cannot be sheared). No text, so the fonts do not matter.
+TEST_F(SelectionReleaseGtk, aTiltedShapeIsResizedAsEver) {
+    const Kind& tilted = *std::find_if(kinds().begin(), kinds().end(),
+                                       [](const Kind& k) { return std::string(k.name) == "tilted rectangle"; });
+    const std::map<std::string, double> heights = {{"width", 66.780},
+                                                   {"width, height", 84.370},
+                                                   {"narrower, wider", 61.429},
+                                                   {"rotate, width, height", 84.370}};
+    for (const Sequence& sequence: sequences()) {
+        if (const auto height = heights.find(sequence.name); height != heights.end()) {
+            SCOPED_TRACE(sequence.name);
+            const auto elements = prepare(tilted);
             EditSelection* selection = select(elements);
             for (const Gesture& g: sequence.gestures) {
                 perform(selection, g);
             }
             control->clearSelectionEndText();
-            const Numbers released = measure(*e);
-            const std::string releasedXml = savedXml();
+            EXPECT_NEAR(static_cast<const Shape*>(elements.front())->getFrame().height, height->second, 0.01);
+        }
+    }
+}
 
-            // Undo and redo, one gesture at a time
-            undoAll();
-            std::string differs = differences(original, measure(*e), &largest);
-            if (undoLoses) {
-                EXPECT_GT(largest, 1.0) << "undo is exact now";
-            } else {
-                EXPECT_EQ(differs, "") << "undone";
+TEST_F(SelectionReleaseGtk, theElementsAreUpToDateAfterEachRelease) {
+    for (const Kind& kind: kinds()) {
+        for (const Sequence& sequence: sequences()) {
+            SCOPED_TRACE(std::string(kind.name) + ": " + sequence.name);
+            const auto elements = prepare(kind);
+            EditSelection* selection = select(elements);
+            const ClickedAway expected(*selection, *elements.front());
+            for (const Gesture& g: sequence.gestures) {
+                perform(selection, g);
+                EXPECT_EQ(differences(measure(*expected.with(*selection)), measure(*elements.front())), "");
             }
-            redoAll();
-            differs = differences(released, measure(*e), &largest);
-            if (undoLoses) {
-                EXPECT_GT(largest, 1.0) << "redo gives what was released now";
-            } else {
-                EXPECT_EQ(differs, "") << "redone";
-                if (sequence.gestures.size() == 1) {
-                    EXPECT_EQ(releasedXml, savedXml()) << "redone";
+            const std::string open = savedXml();
+            control->clearSelectionEndText();
+            EXPECT_EQ(savedXml(), open) << "clicking away changes something";
+        }
+    }
+}
+
+TEST_F(SelectionReleaseGtk, undoGivesTheStateBeforeAndRedoWhatWasReleased) {
+    for (const Kind& kind: kinds()) {
+        for (const Sequence& sequence: sequences()) {
+            SCOPED_TRACE(std::string(kind.name) + ": " + sequence.name);
+            const auto elements = prepare(kind);
+            const Element* e = elements.front();
+            std::vector<Numbers> states{measure(*e)};
+            std::vector<std::string> saved{savedXml()};
+            EditSelection* selection = select(elements);
+            const ClickedAway expected(*selection, *e);
+            for (const Gesture& g: sequence.gestures) {
+                perform(selection, g);
+                states.push_back(measure(*expected.with(*selection)));
+                saved.push_back(savedXml());
+            }
+            control->clearSelectionEndText();
+
+            auto* undoRedo = control->getUndoRedoHandler();
+            for (int round = 0; round < 2; ++round) {
+                for (size_t i = sequence.gestures.size(); i-- > 0;) {
+                    ASSERT_TRUE(undoRedo->canUndo());
+                    undoRedo->undo();
+                    EXPECT_EQ(differences(states[i], measure(*e)), "") << "undone to " << i << ", round " << round;
+                }
+                EXPECT_FALSE(undoRedo->canUndo()) << "more than one step for a gesture";
+                EXPECT_EQ(savedXml(), saved.front()) << "undone, round " << round;
+                for (size_t i = 1; i <= sequence.gestures.size(); ++i) {
+                    ASSERT_TRUE(undoRedo->canRedo());
+                    undoRedo->redo();
+                    EXPECT_EQ(savedXml(), saved[i]) << "redone to " << i << ", round " << round;
                 }
             }
+        }
+    }
+}
 
-            // Each gesture applied by itself, one after the other, to the elements as they were
-            undoAll();
-            edit([&] { restore(); });
-            redoAll();
-            differs = differences(released, measure(*e), &largest);
-            if (orderMatters) {
-                EXPECT_GT(largest, 1.0) << "applying at each release changes nothing now";
-            } else {
-                EXPECT_EQ(differs, "") << "gesture by gesture";
-            }
+TEST_F(SelectionReleaseGtk, aGestureAfterUndoInTheMiddleOfASelection) {
+    for (const Kind& kind: kinds()) {
+        SCOPED_TRACE(kind.name);
+        auto elements = prepare(kind);
+        const Element* e = elements.front();
+        const std::string original = savedXml();
+        EditSelection* selection = select(elements);
+        perform(selection, WIDER);
+        const std::string wider = savedXml();
+        perform(selection, ROTATE);
+        perform(selection, TALLER);
+        UndoRedoController::undo(control.get());
+        UndoRedoController::undo(control.get());
+        EXPECT_EQ(savedXml(), wider);
 
-            // Clicked away and selected again after each gesture: the box is then upright, around what is there, so
-            // with more than one gesture these are other gestures
-            elements = prepare(kind);
-            e = elements.front();
-            for (const Gesture& g: sequence.gestures) {
-                perform(select(elements), g);
-                control->clearSelectionEndText();
-            }
-            differs = differences(released, measure(*e), &largest);
-            if (sequence.gestures.size() == 1) {
-                EXPECT_EQ(differs, "") << "selected again";
+        selection = xournal->getSelection();
+        ASSERT_NE(selection, nullptr);
+        const ClickedAway expected(*selection, *e);
+        perform(selection, NARROWER);
+        perform(selection, TALLER);
+        const Numbers wanted = measure(*expected.with(*selection));
+        control->clearSelectionEndText();
+        EXPECT_EQ(differences(wanted, measure(*e)), "");
+        EXPECT_FALSE(control->getUndoRedoHandler()->canRedo());
+        undoAll();
+        EXPECT_EQ(savedXml(), original);
+    }
+}
+
+TEST_F(SelectionReleaseGtk, manySmallGesturesAndBackGiveTheStart) {
+    for (const Kind& kind: kinds()) {
+        SCOPED_TRACE(kind.name);
+        const auto elements = prepare(kind);
+        const Numbers original = measure(*elements.front());
+        EditSelection* selection = select(elements);
+        for (const double sign: {1.0, -1.0}) {
+            for (int i = 0; i < 100; ++i) {
+                perform(selection, {CURSOR_SELECTION_MOVE, 0, 0, sign * 0.37, sign * -0.23, 0});
+                perform(selection, {CURSOR_SELECTION_ROTATE, 0, 0, 0, 0, sign * 0.013});
             }
         }
+        control->clearSelectionEndText();
+        EXPECT_EQ(differences(original, measure(*elements.front())), "");
+    }
+}
+
+TEST_F(SelectionReleaseGtk, arrowsFollowTheShapeTheyAreBoundTo) {
+    for (const bool together: {false, true}) {
+        SCOPED_TRACE(together ? "arrow selected too" : "arrow outside the selection");
+        control->clearSelectionEndText();
+        edit([&] { page->getSelectedLayer()->clearNoFree(); });
+        auto* box = static_cast<Shape*>(
+                add(Shape::makeClosed(ShapeKind::Rectangle, {{260, 240}, 140, 60, 0.5}, Color(0x112233U), {})));
+        auto linear = Shape::makeLinear(ShapeKind::Arrow, std::vector<xoj::util::Point<double>>{{500, 420}, {330, 290}},
+                                        Color(0x112233U), {});
+        linear->setBinding(ShapeEnd::End, {box->getId()});
+        auto* arrow = static_cast<Shape*>(add(std::move(linear)));
+        edit([&] {
+            Layer& layer = *page->getSelectedLayer();
+            xoj::shape::rerouteBindings(layer, xoj::shape::LayerBindingTargets(layer));
+        });
+        control->getUndoRedoHandler()->clearContents();
+        const auto expectBound = [&](const char* when) {
+            const auto wanted = xoj::shape::boundPoint(*box, arrow->getPoints().front());
+            EXPECT_NEAR(arrow->getPoints().back().x, wanted.x, 0.01) << when;
+            EXPECT_NEAR(arrow->getPoints().back().y, wanted.y, 0.01) << when;
+        };
+        const auto original = arrow->getPoints();
+        const std::string originalXml = savedXml();
+
+        EditSelection* selection =
+                select(together ? std::vector<const Element*>{box, arrow} : std::vector<const Element*>{box});
+        for (const Gesture& g: {ROTATE, WIDER, MOVE, TALLER}) {
+            perform(selection, g);
+            if (!together) {
+                expectBound("released");
+                EXPECT_EQ(arrow->getPoints().front(), original.front());
+            }
+        }
+        control->clearSelectionEndText();
+        expectBound("clicked away");
+        const std::string released = savedXml();
+        EXPECT_EQ(arrow->getBinding(ShapeEnd::End).target, box->getId());
+
+        undoAll();
+        expectBound("undone");
+        EXPECT_EQ(savedXml(), originalXml);
+        redoAll();
+        expectBound("redone");
+        EXPECT_EQ(savedXml(), released);
+    }
+}
+
+// Whatever changes the elements between two gestures stays: the next release does not take it back
+TEST_F(SelectionReleaseGtk, aChangeBetweenTwoGesturesStays) {
+    const auto sel = [this] { return xournal->getSelection(); };
+    const std::vector<std::pair<const char*, std::function<void()>>> changes = {
+            {"colour", [&] { control->getUndoRedoHandler()->addUndoAction(sel()->setColor(Color(0xff00aa11U))); }},
+            {"size", [&] { control->setToolSize(TOOL_SIZE_VERY_THICK); }},
+            {"fill", [&] { control->setFill(true); }},
+            {"line style", [&] { control->setLineStyle("dash"); }},
+            {"font", [&] { control->fontChanged(XojFont("Serif", 21)); }},
+            {"text size", [&] { control->getUndoRedoHandler()->addUndoAction(sel()->setTextFontSize(19)); }},
+            {"style bar",
+             [&] {
+                 xoj::stylebar::StyleEdit change;
+                 change.width = 6.5;
+                 change.fontSize = 17;
+                 change.lineStyle = StrokeStyle::parseStyle("dot");
+                 control->getStyleBarController()->apply(change);
+             }},
+            {"arrange", [&] { control->reorderSelection(EditSelection::OrderChange::SendToBack); }},
+            {"link", [&] { sel()->setLink(std::make_shared<UrlTarget>("https://example.invalid/")); }},
+            {"undo", [&] { UndoRedoController::undo(control.get()); }},
+            {"undo and redo",
+             [&] {
+                 UndoRedoController::undo(control.get());
+                 UndoRedoController::redo(control.get());
+             }},
+            {"duplicate", [&] { sel()->copySelection(); }},
+            {"bold", [&] { control->getUndoRedoHandler()->addUndoAction(sel()->setTextBold(true)); }},
+            {"somebody else",
+             [&] {
+                 edit([&] {
+                     const_cast<Element*>(*sel()->getElementsView().begin())->scale(220, 220, 1.5, 1.5, 0, false);
+                 });
+             }},
+    };
+    for (const Kind& kind: kinds()) {
+        for (const auto& [name, change]: changes) {
+            SCOPED_TRACE(std::string(kind.name) + ", " + name);
+            select(prepare(kind));
+            perform(sel(), ROTATE);
+            perform(sel(), SCALE);
+            change();
+            const Element* e = *sel()->getElementsView().begin();
+            const auto wanted = e->clone();
+            const auto snapped = sel()->getSnappedBounds();
+            const double angle = sel()->getRotation();
+            perform(sel(), ROTATE_MORE);
+            wanted->rotate(snapped.x + snapped.width / 2, snapped.y + snapped.height / 2, sel()->getRotation() - angle);
+            EXPECT_EQ(differences(measure(*wanted), measure(*e)), "");
+            EXPECT_EQ(e->getColor(), wanted->getColor());
+            EXPECT_EQ(e->getLink(), wanted->getLink());
+            if (const auto* s = dynamic_cast<const Stroke*>(e)) {
+                EXPECT_EQ(s->getLineStyle(), static_cast<const Stroke&>(*wanted).getLineStyle());
+                EXPECT_EQ(s->getFill(), static_cast<const Stroke&>(*wanted).getFill());
+            } else if (const auto* shape = dynamic_cast<const Shape*>(e)) {
+                EXPECT_EQ(shape->getStyle(), static_cast<const Shape&>(*wanted).getStyle());
+            }
+            // A resize as well: its frame starts where the elements are
+            const auto start = sel()->getRect();
+            perform(sel(), SCALE);
+            const double factor = sel()->getRect().width / start.width;
+            if (const auto* s = dynamic_cast<const Stroke*>(e)) {
+                EXPECT_NEAR(s->getWidth(), static_cast<const Stroke&>(*wanted).getWidth() * factor, 0.01);
+            } else if (const auto* shape = dynamic_cast<const Shape*>(e)) {
+                EXPECT_NEAR(shape->getStyle().width, static_cast<const Shape&>(*wanted).getStyle().width * factor,
+                            0.01);
+            }
+        }
+    }
+}
+
+// The colour is not geometry: a tilted shape still gets what both resizes give together
+TEST_F(SelectionReleaseGtk, aColourBetweenTwoResizesChangesNothingOfTheGeometry) {
+    for (const Kind& kind: kinds()) {
+        SCOPED_TRACE(kind.name);
+        const auto elements = prepare(kind);
+        EditSelection* selection = select(elements);
+        const ClickedAway expected(*selection, *elements.front());
+        perform(selection, WIDER);
+        control->getUndoRedoHandler()->addUndoAction(selection->setColor(Color(0xff00aa11U)));
+        control->reorderSelection(EditSelection::OrderChange::BringToFront);
+        perform(selection, TALLER);
+        EXPECT_EQ(differences(measure(*expected.with(*selection)), measure(*elements.front())), "");
+    }
+}
+
+TEST_F(SelectionReleaseGtk, draggedToAnotherPageBetweenTwoGestures) {
+    control->insertNewPage(1, false);
+    pump();
+    control->getScrollHandler()->scrollToPage(size_t{0});
+    pump();
+    const PageRef other = control->getDocument()->getPage(1);
+    for (const Kind& kind: kinds()) {
+        SCOPED_TRACE(kind.name);
+        view = xournal->getViewFor(0);
+        control->firePageSelected(size_t{0});
+        const auto elements = prepare(kind);
+        const Element* e = elements.front();
+        const std::string original = savedXml();
+        EditSelection* selection = select(elements);
+        const ClickedAway expected(*selection, *e);
+        perform(selection, ROTATE);
+        perform(selection, WIDER);
+        const auto offset = xournal->getViewFor(1)->getPixelPosition() - view->getPixelPosition();
+        const double z = control->getZoomControl()->getZoom();
+        perform(selection, {CURSOR_SELECTION_MOVE, 0, 0, offset.x / z + 12.3, offset.y / z + 4.5, 0});
+        ASSERT_EQ(selection->getView(), xournal->getViewFor(1));
+        perform(selection, TALLER);
+        const Numbers wanted = measure(*expected.with(*selection));
+        control->clearSelectionEndText();
+        EXPECT_NE(other->getSelectedLayer()->indexOf(e), Element::InvalidIndex);
+        EXPECT_EQ(differences(wanted, measure(*e)), "");
+        const std::string released = savedXml();
+
+        undoAll();
+        EXPECT_NE(page->getSelectedLayer()->indexOf(e), Element::InvalidIndex);
+        EXPECT_EQ(savedXml(), original);
+        redoAll();
+        EXPECT_EQ(savedXml(), released);
+        undoAll();
+    }
+}
+
+TEST_F(SelectionReleaseGtk, saveEscapeAndCloseDuringAGesture) {
+    for (const Kind& kind: kinds()) {
+        for (const Gesture& g: {MOVE, WIDER, TALLER, SCALE, ROTATE_MORE}) {
+            SCOPED_TRACE(std::string(kind.name) + ", " + std::to_string(g.type));
+            const auto elements = prepare(kind);
+            EditSelection* selection = select(elements);
+            perform(selection, ROTATE);
+            perform(selection, WIDER);
+            const std::string before = savedXml();
+            const auto rect = selection->getRect();
+
+            perform(selection, g, false);
+            const std::string during = savedXml();
+            EXPECT_NE(during, before);
+            EXPECT_TRUE(selection->cancelDrag());
+            EXPECT_EQ(savedXml(), before) << "cancelled";
+            EXPECT_EQ(selection->getRect(), rect);
+
+            perform(selection, g);
+            EXPECT_EQ(savedXml(), during) << "what is saved during the gesture is what its release gives";
+            control->getUndoRedoHandler()->undo();
+            perform(select(elements), g, false);
+            control->clearSelectionEndText();  // as closing the document does
+            EXPECT_EQ(savedXml(), before) << "closed";
+        }
+    }
+}
+
+TEST_F(SelectionReleaseGtk, undoAfterDeletingAMovedSelection) {
+    for (const Kind& kind: kinds()) {
+        SCOPED_TRACE(kind.name);
+        const auto elements = prepare(kind);
+        const std::string original = savedXml();
+        EditSelection* selection = select(elements);
+        perform(selection, ROTATE);
+        perform(selection, MOVE);
+        const std::string released = savedXml();
+        control->deleteSelection();
+        control->getUndoRedoHandler()->undo();
+        EXPECT_EQ(savedXml(), released);
+        undoAll();
+        EXPECT_EQ(savedXml(), original);
     }
 }
 
