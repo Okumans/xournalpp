@@ -697,8 +697,9 @@ TEST_F(UndoExactGtkTest, theEraserTellsThePageWhatChanged) {
         int pagesOnUndo;  ///< ... and on each undo or redo
     };
     // Cutting only, deleting only, both
-    for (const Gesture& g: {Gesture{ERASER_TYPE_DEFAULT, {60}, 1, 0}, Gesture{ERASER_TYPE_DELETE_STROKE, {110, 300}, 0, 0},
-                            Gesture{ERASER_TYPE_DEFAULT, {60, 110}, 1, 1}}) {
+    for (const Gesture& g:
+         {Gesture{ERASER_TYPE_DEFAULT, {60}, 1, 0}, Gesture{ERASER_TYPE_DELETE_STROKE, {110, 300}, 0, 0},
+          Gesture{ERASER_TYPE_DEFAULT, {60, 110}, 1, 1}}) {
         SCOPED_TRACE(g.pagesAtEnd * 10 + g.pagesOnUndo);
         const auto before = contents();
         log.clear();
