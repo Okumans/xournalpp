@@ -243,6 +243,11 @@ Changes of the Okumans/xournalpp fork:
   (`timeLimit` in the `[plugin]` section of its `plugin.ini` changes the limit).
   The commands of plugins are greyed out while a job runs, and end an erasure
   before they change the page
+* Plugins can ask for a version of the plugin interface with `api=2` in
+  `plugin.ini` and read `xoj.apiVersion`; a plugin which needs a newer one is
+  not loaded, and the plugin manager says why
+* A plugin which calls one of nine functions of other Xournal++ versions
+  (`app.msgbox`, `app.uiAction`, ...) is told what to use instead
 * While a text box or a shape label is edited, its page thumbnails and layer
   previews show it as it was, instead of leaving a gap
 

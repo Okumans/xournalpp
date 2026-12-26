@@ -57,6 +57,7 @@ public:
 
     bool call(const char* function) { return plugin->call(function); }
     bool valid() const { return plugin->isValid(); }
+    std::string loadProblem() const { return plugin->getLoadProblem(); }
     void initUi() { plugin->registerToolbar(); }
 
     /// The reported lines, in order

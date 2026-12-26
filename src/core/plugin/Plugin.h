@@ -180,6 +180,9 @@ public:
     /// @return the Plugin name
     auto getName() const -> std::string const&;
 
+    /// @return why the plugin cannot be loaded, or an empty string
+    auto getLoadProblem() const -> std::string const&;
+
     /// @return Description of the plugin
     auto getDescription() const -> std::string const&;
 
@@ -221,6 +224,9 @@ public:
 private:
     /// Load ini file
     void loadIni();
+
+    /// Sets `loadProblem` if "api=" of plugin.ini asks for something which is not there
+    void checkApiVersion(const char* api);
 
     /// Load custom Lua Libraries
     static void registerXournalppLibs(lua_State* luaPtr);
@@ -267,6 +273,7 @@ private:
     std::string author;           ///< Author of the plugin
     std::string version;          ///< Plugin version
     std::string mainfile;         ///< Main plugin script
+    std::string loadProblem;      ///< Why the plugin cannot be loaded
     fs::path path;                ///< Plugin root path
     bool enabled = false;         ///< The plugin is enabled
     bool defaultEnabled = false;  ///< The plugin is default enabled

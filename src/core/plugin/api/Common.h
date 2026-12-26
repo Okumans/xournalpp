@@ -1,0 +1,100 @@
+/*
+ * Xournal++
+ *
+ * Lua API, application library: what all its files share
+ *
+ * @author Xournal++ Team
+ * https://github.com/xournalpp/xournalpp
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#pragma once
+
+#include <cmath>         // for isfinite
+#include <exception>     // for exception
+#include <shared_mutex>  // for shared_lock
+#include <string>        // for string
+
+#include "control/Control.h"  // for Control
+#include "model/Document.h"   // for Document
+#include "plugin/Plugin.h"    // for Plugin
+
+extern "C" {
+#include <lauxlib.h>  // for luaL_Reg, luaL_error
+#include <lua.h>      // for lua_State, lua_CFunction
+}
+
+/**
+ * Every C function which Lua runs for the library is called through this: a C++ exception must not cross the C frames
+ * of Lua. It becomes a Lua error, after the objects of the function are destroyed. A Lua error raised inside the
+ * function is a longjmp and skips destructors: the functions check their arguments before they make objects.
+ */
+inline int applib_guarded(lua_State* L) {
+    const lua_CFunction function = lua_tocfunction(L, lua_upvalueindex(1));
+    try {
+        return function(L);
+    } catch (const std::exception& e) {
+        lua_pushstring(L, e.what());
+    }
+    return lua_error(L);  // Outside the handler: it does not return
+}
+
+inline void pushGuarded(lua_State* L, lua_CFunction function) {
+    lua_pushcfunction(L, function);
+    lua_pushcclosure(L, applib_guarded, 1);
+}
+
+inline int luaLErrorAfterUnlock(lua_State* L, std::shared_lock<Document>& lock, const std::string& message) {
+    // Lua errors may use longjmp and bypass destructors unless Lua is compiled as C++:
+    // https://www.lua.org/manual/5.4/manual.html#4.4
+    // https://www.lua.org/pil/24.3.2.html
+    // http://lua-users.org/wiki/ErrorHandlingBetweenLuaAndCplusplus
+    lock.unlock();
+    return luaL_error(L, "%s", message.c_str());
+}
+
+/**
+ * The Control, for the functions which need the window, its actions or a document. There is none while the plugin is
+ * loaded and while initUi() runs: calling such a function then is a Lua error.
+ */
+inline Control* controlWithWindow(lua_State* L) {
+    Control* control = Plugin::getPluginFromLua(L)->getControl();
+    if (!control->getWindow()) {
+        luaL_error(L, "this function needs the application window: it cannot be called while the plugin is loaded or "
+                      "from initUi()");
+    }
+    return control;
+}
+
+/*
+ * Code conventions:
+ *     Error handling:
+ *         luapi functions should call `return luaL_error(L, fmt, ...)` if
+ *         something *unexpected happens* (e.g. wrong arguments). This throws a
+ *         real lua error.
+ *         They may also `return nil, errorMessage`. This behavior is reserved for
+ *         things that are *expected to happen* (e.g. ressource is not
+ *         available).
+ */
+
+/**
+ * The number at idx, as a coordinate or a size. Not a number, infinity and values far beyond any page are Lua errors:
+ * they would be saved into the file, and dividing a spline with them does not end.
+ */
+inline double checkFinite(lua_State* L, int idx, const char* what) {
+    constexpr double LIMIT = 1e9;
+    const double value = lua_tonumber(L, idx);
+    if (!lua_isnumber(L, idx) || !std::isfinite(value) || std::abs(value) > LIMIT) {
+        luaL_error(L, "%s must be a finite number", what);
+    }
+    return value;
+}
+
+inline double checkPositive(lua_State* L, int idx, const char* what) {
+    const double value = checkFinite(L, idx, what);
+    if (value <= 0) {
+        luaL_error(L, "%s must be positive", what);
+    }
+    return value;
+}
