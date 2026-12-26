@@ -14,7 +14,6 @@
 #include <cstddef>      // for size_t
 #include <functional>   // for function
 #include <memory>       // for unique_ptr
-#include <mutex>        // for mutex
 #include <optional>     // for optional
 #include <string>       // for string, allocator
 #include <string_view>  // for string_view
@@ -48,7 +47,6 @@
 #include "filesystem.h"        // for path
 
 struct ThemePreset;
-class LoadHandler;
 class GeometryToolController;
 class AudioController;
 class FileDialogs;
