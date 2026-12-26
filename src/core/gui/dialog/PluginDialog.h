@@ -15,8 +15,9 @@
 
 #ifdef ENABLE_PLUGINS
 
-#include <memory>  // for unique_ptr
-#include <vector>  // for vector
+#include <functional>  // for function
+#include <memory>      // for unique_ptr
+#include <vector>      // for vector
 
 #include "util/raii/GtkWindowUPtr.h"
 
@@ -34,7 +35,8 @@ class GladeSearchpath;
 class PluginDialog {
 public:
     PluginDialog(GladeSearchpath* gladeSearchPath, Settings* settings,
-                 const std::vector<std::unique_ptr<Plugin>>& plugins);
+                 const std::vector<std::unique_ptr<Plugin>>& plugins,
+                 const std::function<PluginCommandsInfo(const Plugin&)>& commandsOf);
 
 public:
     inline GtkWindow* getWindow() const { return window.get(); }

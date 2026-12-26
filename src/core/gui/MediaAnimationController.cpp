@@ -369,8 +369,8 @@ bool MediaAnimationController::reconcile(gint64 nowMonotonicUs) {
     }
 
     // Step 2 (Document::lock_shared ONLY): scan live visible layers of visible pages and classify occlusion.
-    // Use try_to_lock because some callers (e.g. EraseHandler::finalize) fire PageListener events while holding
-    // an exclusive Document::lock() on the same thread; defer to idle if the lock is currently held exclusively.
+    // Use try_to_lock because a caller may fire PageListener events while holding an exclusive Document::lock()
+    // on the same thread; defer to idle if the lock is currently held exclusively.
     if (!visiblePages.empty()) {
         Document* doc = control->getDocument();
         std::shared_lock<Document> docLock(*doc, std::try_to_lock);

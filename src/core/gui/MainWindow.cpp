@@ -45,6 +45,7 @@
 #include "gui/widgets/XournalWidget.h"                  // for gtk_xournal_get_layout
 #include "model/Image.h"                                // for Image
 #include "model/ImageCodec.h"                           // for probeEncodedImage
+#include "plugin/PluginController.h"                    // for PluginController
 #include "util/GtkUtil.h"                               // for getWidgetDPI
 #include "util/PathUtil.h"                              // for getConfigFile
 #include "util/StringUtils.h"                           // for char_cast
@@ -566,10 +567,10 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
         registerMenuAccelerators(gtk_window_get_application(GTK_WINDOW(this->window)), model);
     }
 
-    // need to create tool buttons registered in plugins, so they can be added to toolbars
-    control->registerPluginToolButtons(this->toolbar.get());
+    control->getPluginController()->registerPlaceholders(this->toolbar.get());
 
     createToolbar();
+    this->toolbar->setItemsChangedCallback([this]() { scheduleToolbarReload(); });
 
     setToolbarVisible(control->getSettings()->isToolbarVisible());
 
@@ -1190,7 +1191,7 @@ void MainWindow::loadToolbar(ToolbarData* d) {
 
     for (size_t i = 0; i < TOOLBAR_DEFINITIONS_LEN; i++) {
         this->toolbar->load(d, this->toolbarWidgets[i].get(), TOOLBAR_DEFINITIONS[i].propName,
-                            TOOLBAR_DEFINITIONS[i].horizontal);
+                            TOOLBAR_DEFINITIONS[i].horizontal, TOOLBAR_DEFINITIONS[i].takesUnplacedCommands);
     }
     // The layout may differ from the saved one (fallback to the default): keep the menu's radio state in sync
     if (this->menubar->getModel()) {
@@ -1204,6 +1205,18 @@ void MainWindow::reloadToolbars() {
     ToolbarData* d = getSelectedToolbar();
     this->clearToolbar();
     this->toolbarSelected(d);
+}
+
+void MainWindow::scheduleToolbarReload() {
+    if (std::exchange(this->toolbarReloadPending, true)) {
+        return;
+    }
+    // Later: a plugin adds several buttons at once, or removes the one which was just clicked
+    execInUiThreadSafe([this]() {
+        this->toolbarReloadPending = false;
+        reloadToolbars();
+        setToolbarVisible(control->getSettings()->isToolbarVisible());
+    });
 }
 
 auto MainWindow::getSelectedToolbar() const -> ToolbarData* { return this->selectedToolbar; }
@@ -1228,7 +1241,10 @@ auto MainWindow::getMenubar() const -> Menubar* { return menubar.get(); }
 
 auto MainWindow::getToastOverlay() const -> AdwToastOverlay* { return toastOverlay; }
 
-void MainWindow::show(GtkWindow* /*parent*/) { gtk_window_present(GTK_WINDOW(this->window)); }
+void MainWindow::show(GtkWindow* /*parent*/) {
+    gtk_window_present(GTK_WINDOW(this->window));
+    control->windowShown();
+}
 
 void MainWindow::setUndoDescription(const string& description) { menubar->setUndoDescription(description); }
 

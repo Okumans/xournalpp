@@ -317,20 +317,23 @@ void CommandPalette::rebuild() {
         gtk_box_append(GTK_BOX(row), path);
 
         const auto accels = xoj::menu::acceleratorKeys(app, cmd.detailedAction);
+        // The key of the canvas that does the same ("Pen  P")
         const auto bareKey = xoj::keys::bareKeyFor(cmd.action, cmd.target.get());
-        if (!accels.empty() || bareKey.has_value()) {
+        const auto canvasKeys =
+                bareKey ? xoj::keys::keyCaps(*bareKey) : xoj::menu::acceleratorToKeys(cmd.canvasKey.c_str());
+        if (!accels.empty() || !canvasKeys.empty()) {
             GtkWidget* caps = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
             if (!accels.empty()) {
                 gtk_box_append(GTK_BOX(caps), xoj::menu::makeKeyCaps(accels));
             }
-            // The bare key that does the same ("Pen  P"), next to the accelerator when there is one.
-            if (bareKey) {
+            // Next to the accelerator when there is one
+            if (!canvasKeys.empty()) {
                 if (!accels.empty()) {
                     GtkWidget* separator = gtk_label_new("/");
                     gtk_widget_add_css_class(separator, "dim-label");
                     gtk_box_append(GTK_BOX(caps), separator);
                 }
-                gtk_box_append(GTK_BOX(caps), xoj::menu::makeKeyCaps(xoj::keys::keyCaps(*bareKey)));
+                gtk_box_append(GTK_BOX(caps), xoj::menu::makeKeyCaps(canvasKeys));
             }
             gtk_box_append(GTK_BOX(row), caps);
         }

@@ -1,6 +1,7 @@
 #include "Menubar.h"
 
 #include "control/Control.h"
+#include "control/commands/CommandRegistry.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
 #include "gui/menus/MenuIndex.h"
@@ -73,9 +74,11 @@ void Menubar::populate(const GladeSearchpath* gladeSearchPath, MainWindow* win) 
             std::make_unique<ToolbarSelectionSubmenu>(win, ctrl->getSettings(), win->getToolMenuHandler());
     pageTypeSubmenu = std::make_unique<PageTypeSubmenu>(ctrl->getPageTypes(), ctrl->getPageBackgroundChangeController(),
                                                         ctrl->getSettings(), GTK_APPLICATION_WINDOW(win->getWindow()));
+    // After the actions of the ActionDatabase, and before the accelerators in the menu file are set: this decides which
+    // of two commands with the same accelerator runs
+    ctrl->getCommands().attachWindow(GTK_APPLICATION_WINDOW(win->getWindow()));
 #ifdef ENABLE_PLUGINS
-    pluginsSubmenu =
-            std::make_unique<PluginsSubmenu>(ctrl->getPluginController(), GTK_APPLICATION_WINDOW(win->getWindow()));
+    pluginsSubmenu = std::make_unique<PluginsSubmenu>(ctrl->getCommands());
 #endif
 
     forEachSubmenu([&](auto& subm) { subm.addToMenubar(*this); });

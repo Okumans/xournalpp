@@ -48,6 +48,9 @@
 #
 # Item separation: SEPARATOR,SPACER
 #
+# Plugins: "Plugin::" and the toolbarId which the script of the plugin gives its button, for example Plugin::CUSTOM_PEN_1
+#  A button of a plugin which no slot of the layout names is at the end of the tool strip. The plugin manager can hide it.
+#
 
 
 [Keyboard]

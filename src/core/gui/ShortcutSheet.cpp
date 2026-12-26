@@ -177,13 +177,15 @@ std::vector<ShortcutGroup> collectShortcutGroups(GtkApplication* app, GMenuModel
         }
     }
 
-    // One group per top-level menu, holding the commands that have an accelerator.
+    // One group per top-level menu, holding the commands that have an accelerator or a key of the canvas.
     for (const auto& cmd: xoj::menu::collectMenuCommands(model)) {
         if (xoj::keys::isSheetAction(cmd.action)) {
             continue;  // already listed by the registry, with its own description
         }
+        // The built-in keys of the canvas are in the registry of keys
         auto keys = xoj::menu::acceleratorKeys(app, cmd.detailedAction);
-        if (keys.empty()) {
+        auto canvasKeys = xoj::menu::acceleratorToKeys(cmd.canvasKey.c_str());
+        if (keys.empty() && canvasKeys.empty()) {
             continue;
         }
         std::string top = xoj::keys::isShapeAction(cmd.action) ? xoj::keys::shapeGroupTitle() :
@@ -191,7 +193,11 @@ std::vector<ShortcutGroup> collectShortcutGroups(GtkApplication* app, GMenuModel
         if (top.empty()) {
             top = _("Other");
         }
-        groupFor(top).rows.push_back({std::move(keys), cmd.label});
+        for (auto* k: {&keys, &canvasKeys}) {
+            if (!k->empty()) {
+                groupFor(top).rows.push_back({std::move(*k), cmd.label});
+            }
+        }
     }
 
     std::erase_if(groups, [](const ShortcutGroup& g) { return g.rows.empty(); });

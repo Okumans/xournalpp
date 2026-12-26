@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * Submenu listing plugins
+ * Submenu with the commands of the plugins
  *
  * @author Xournal++ Team
  * https://github.com/xournalpp/xournalpp
@@ -11,25 +11,35 @@
 
 #pragma once
 
-#include <vector>
+#include <map>
+#include <string>
 
 #include <gio/gio.h>
-#include <gtk/gtk.h>
+
+#include "control/commands/CommandRegistry.h"  // for CommandListener
+#include "util/Registration.h"
 
 #include "AbstractSubmenu.h"
 
-class PluginController;
-
-class PluginsSubmenu final: public Submenu {
+/// One submenu for each group of commands, that is for each plugin which has some
+class PluginsSubmenu final: public Submenu, private CommandListener {
 public:
-    PluginsSubmenu(PluginController* pluginController, GtkApplicationWindow* win);
+    explicit PluginsSubmenu(CommandRegistry& commands);
     ~PluginsSubmenu() noexcept = default;
 
 public:
-    void setDisabled(bool disabled) override;
+    /// The registry greys out its commands
+    void setDisabled(bool) override {}
     void addToMenubar(Menubar& menubar) override;
 
 private:
-    PluginController* pluginController;
+    void commandAdded(const Command& command) override;
+    void commandRemoved(const Command& command) override;
+    void commandLabelChanged(const Command& command) override;
+    void rebuildGroup(const CommandGroup& group);
+
+    CommandRegistry& commands;
     xoj::util::GObjectSPtr<GMenu> submenu;
+    std::map<std::string, xoj::util::GObjectSPtr<GMenu>> groups;  ///< By CommandGroup::id
+    xoj::util::Registration listening;
 };

@@ -857,8 +857,8 @@ TEST_F(PhaseB2MediaAnimationTest, HigherLayerOcclusionMinimizeDuringPendingReren
     EXPECT_EQ(mc()->getUnobstructedOverlayCount(), 1U);
     EXPECT_EQ(mc()->getOccludedSessionCount(), 0U);
 
-    // 2. Real EraseHandler::finalize() (which holds Document::lock() across firePageChanged())
-    //    must cleanly transition occluded -> unobstructed via deferred idle sync without EDEADLK.
+    // 2. An erase, then a pageChanged() fired while Document::lock() is held: occluded -> unobstructed
+    //    via deferred idle sync without EDEADLK.
     control->getLayerController()->setLayerVisible(2, true);
     drainMainContext();
     ASSERT_EQ(mc()->getOccludedSessionCount(), 1U);
@@ -868,8 +868,9 @@ TEST_F(PhaseB2MediaAnimationTest, HigherLayerOcclusionMinimizeDuringPendingReren
         EraseHandler eraser(control->getUndoRedoHandler(), control->getDocument(), page0, control->getToolHandler(),
                             pv);
         eraser.erase(80.0, 60.0);
+        eraser.finalize();
         control->getDocument()->lock();
-        eraser.finalize();  // fires pageChanged() while Document::lock() is held!
+        page0->firePageChanged();
         control->getDocument()->unlock();
     }
     drainMainContext();

@@ -27,6 +27,11 @@ typedef struct {
      * if horizontal (true) or vertical (false)
      */
     bool horizontal;
+
+    /**
+     * Whether the buttons of added commands (plugins) which the layout does not place go to its end
+     */
+    bool takesUnplacedCommands;
 } ToolbarEntryDefintion;
 
 /**
@@ -34,8 +39,8 @@ typedef struct {
  * Any other `toolbar*` key of a toolbar.ini layout is ignored.
  */
 const static ToolbarEntryDefintion TOOLBAR_DEFINITIONS[] = {
-        {"tbTop1", "toolbarTop1", true},
-        {"tbLeft1", "toolbarLeft1", false},
+        {"tbTop1", "toolbarTop1", true, true},
+        {"tbLeft1", "toolbarLeft1", false, false},
 };
 
 const static int TOOLBAR_DEFINITIONS_LEN = G_N_ELEMENTS(TOOLBAR_DEFINITIONS);

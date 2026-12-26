@@ -70,6 +70,11 @@ void walk(GMenuModel* model, const std::string& path, std::vector<MenuCommand>& 
             cmd.searchWords = words;
             g_free(words);
         }
+        gchar* canvasKey = nullptr;
+        if (g_menu_model_get_item_attribute(model, i, CANVAS_KEY_ATTRIBUTE, "s", &canvasKey)) {
+            cmd.canvasKey = canvasKey;
+            g_free(canvasKey);
+        }
         if (!cmd.label.empty()) {
             out.emplace_back(std::move(cmd));
         }

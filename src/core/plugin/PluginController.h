@@ -12,18 +12,12 @@
 #pragma once
 
 #include <memory>
-#include <string>
-#include <utility>
 #include <vector>
 
-#include <gtk/gtk.h>  // for GtkApplicationWindow
-
 #include "Plugin.h"
-#include "filesystem.h"
 
 class Control;
 class ToolMenuHandler;
-struct KeyEvent;
 
 class PluginController final {
 public:
@@ -35,26 +29,8 @@ public:
      */
     void registerToolbar();
 
-    /**
-     * @brief Create menu entries (one submenu per enabled plugin with menu entries)
-     * The data is owned by the Plugin's themselves - do not unref the GMenuModel*
-     */
-    std::vector<std::pair<std::string, GMenuModel*>> createMenuSections(GtkApplicationWindow* win);
-
-    /**
-     * Add toolbar buttons
-     */
-    void registerToolButtons(ToolMenuHandler* toolMenuHandler);
-
-    /**
-     * Dispatch a canvas-scoped shortcut registered by an enabled plugin.
-     *
-     * The caller invokes this after the active page/input handler has had the first chance to consume the key.
-     */
-    bool handleKeyPress(const KeyEvent& event);
-
-    /// Greys out the commands of the plugins while a job blocks the application
-    void setCommandsEnabled(bool enabled);
+    /// Adds the labels of the plugins to the items which a toolbar layout can place
+    void registerPlaceholders(ToolMenuHandler* toolMenuHandler);
 
     /**
      * Show Plugin manager Dialog

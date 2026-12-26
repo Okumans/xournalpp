@@ -1,0 +1,190 @@
+"""Commands of plugins with real keys: which of two commands with the same accelerator runs."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from e2elib import T, frame_diff, region, scenario
+from scenarios_canvas_accent import app_settings
+
+REPORT = """
+local file = [==[{report}]==]
+function report(text)
+  local f = assert(io.open(file, 'a'))
+  f:write(tostring(text), '\\n')
+  f:close()
+end
+"""
+
+
+def add_plugin(t: T, name: str, script: str) -> None:
+    """Installs a plugin into the user's folder. Before t.start(). `report(text)` adds a line to reported()."""
+    folder = t.xdg / "config" / "xournalpp" / "plugins" / name
+    folder.mkdir(parents=True)
+    (folder / "plugin.ini").write_text("[default]\nenabled=true\n\n[plugin]\nmainfile=main.lua\n")
+    (folder / "main.lua").write_text(REPORT.format(report=report_file(t)) + script)
+
+
+def report_file(t: T) -> Path:
+    return t.work / "report.txt"
+
+
+def reported(t: T) -> list[str]:
+    f = report_file(t)
+    return f.read_text().splitlines() if f.exists() else []
+
+
+def press(t: T, combo: str) -> list[str]:
+    """Presses the keys and returns what the plugins reported meanwhile."""
+    seen = len(reported(t))
+    t.combo(combo)
+    t.settle(timeout=3)
+    return reported(t)[seen:]
+
+
+@scenario("plugins.same_accelerator", "plugins")
+def same_accelerator(t: T) -> None:
+    """Two plugins and the built-in actions share accelerators: the same one runs as ever."""
+    add_plugin(t, "b", """
+function initUi()
+  app.registerUi{ menu = 'b1', callback = 'run', mode = 1, accelerator = '<Control><Shift>F9' }
+end
+function run(mode) report('b' .. mode) end
+""")
+    add_plugin(t, "a", """
+function initUi()
+  app.registerUi{ menu = 'a1', callback = 'run', mode = 1, accelerator = '<Control><Shift>F9' }
+  app.registerUi{ menu = 'a2', callback = 'run', mode = 2, accelerator = '<Control><Shift>F9' }
+  app.registerUi{ menu = 'a3', callback = 'run', mode = 3, accelerator = '<Control>minus' }
+  app.registerUi{ menu = 'a4', callback = 'run', mode = 4, accelerator = '<Control>backslash' }
+  app.registerUi{ menu = 'a5', callback = 'run', mode = 5, accelerator = '<Control><Shift>F8' }
+end
+function run(mode) report('a' .. mode) end
+""")
+    t.start()
+    t.settle()
+    t.check(press(t, "ctrl+shift+F8") == ["a5"], "an accelerator of its own")
+    pressed = [press(t, "ctrl+shift+F9") for _ in range(3)]
+    t.check(pressed == [["a1"]] * 3, "of three plugin commands the first one runs", str(pressed))
+    pressed = [press(t, "ctrl+minus") for _ in range(2)]
+    t.check(pressed == [[]] * 2, "an action with its accelerators in the code comes before", str(pressed))
+    pressed = [press(t, "ctrl+backslash") for _ in range(2)]
+    t.check(pressed == [["a4"]] * 2, "an action with its accelerator in the menu file comes after", str(pressed))
+    t.check(t.alive(), "application alive")
+
+
+FOCUS_MODE = """
+local before
+function initUi()
+  xoj.commands.add{ id = 'toggle', label = 'Focus mode', checked = false, toolbar = true, icon = 'focus-symbolic.svg',
+                    description = 'Hide the sidebar and the toolbars', accelerator = '<Control><Shift>F9',
+                    canvasKey = '<Shift>f', run = focus }
+end
+function focus(on)
+  if on then before = { app.getActionState('show-sidebar'), app.getActionState('show-toolbar') } end
+  app.changeActionState('show-sidebar', not on and before[1])
+  app.changeActionState('show-toolbar', not on and before[2])
+  report(on)
+end
+"""
+
+FOCUS_ICON = """<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path
+d="M1 1h5v2H3v3H1zM10 1h5v5h-2V3h-3zM1 10h2v3h3v2H1zM13 10h2v5h-5v-2h3zM6 6h4v4H6z"/></svg>"""
+
+
+def commands_look(t: T, preset: str, variant: str) -> None:
+    """A plugin with a switch and one with two old buttons, in the toolbar, the palette, the shortcut sheet and the
+    manager."""
+    add_plugin(t, "Focus", FOCUS_MODE)
+    (t.xdg / "config" / "xournalpp" / "plugins" / "Focus" / "focus-symbolic.svg").write_text(FOCUS_ICON)
+    add_plugin(t, "Samples", """
+function initUi()
+  app.registerUi{ menu = 'Count the words of a sample', callback = 'run', mode = 1, toolbarId = 'count', shortcut = 'j',
+                  iconName = 'accessories-calculator-symbolic' }
+  app.registerUi{ menu = 'Send a sample', callback = 'run', mode = 2, toolbarId = 'send',
+                  accelerator = '<Control><Shift>F9' }
+end
+function run(mode) report(mode) end
+""")
+    t.start(settings=app_settings(themePresetName=preset, themeVariant=variant))
+    shown = t.settle()
+    t.snap("toolbar")
+
+    t.check(press(t, "ctrl+shift+F9") == ["true"], "the switch goes on")
+    hidden = t.settle()
+    t.snap("focus mode")
+    t.check(frame_diff(shown, hidden) > 5000, "sidebar and toolbars are hidden")
+
+    t.combo("ctrl+k")
+    t.settle(timeout=3, quiet=0.4)
+    t.type("focus")
+    t.settle(timeout=3, quiet=0.4)
+    t.snap("palette")
+    t.key("Return")
+    back = t.settle(timeout=3, quiet=0.4)
+    t.check(reported(t)[-1:] == ["false"], "the palette switches it off", str(reported(t)))
+    t.check(frame_diff(shown, back) < 3000, "sidebar and toolbars are back", str(frame_diff(shown, back)))
+
+    t.combo("ctrl+k")
+    t.settle(timeout=3, quiet=0.4)
+    t.type("keyboard shortcuts")
+    t.settle(timeout=3, quiet=0.4)
+    t.key("Return")
+    t.settle(timeout=3, quiet=0.5)
+    t.type("sample")
+    t.settle(timeout=3, quiet=0.5)
+    t.snap("shortcut sheet")
+    t.key("Escape")
+    t.settle(timeout=3, quiet=0.4)
+
+    t.combo("ctrl+k")
+    t.settle(timeout=3, quiet=0.4)
+    t.type("plugin manager")
+    t.settle(timeout=3, quiet=0.4)
+    before = t.frame()
+    t.key("Return")
+    t.wait_for(lambda: frame_diff(before, t.frame()) > 30000, 6, 0.15)
+    t.settle(timeout=3, quiet=0.5)
+    t.snap("manager")
+    for _ in range(9):  # from the first switch to the row of the plugin "Focus", over the switches between
+        t.key("Tab")
+    t.key("Return")
+    t.settle(timeout=3, quiet=0.5)
+    t.snap("manager with details")
+    t.key("Escape")
+    t.settle(timeout=3)
+    t.check(t.alive(), "application alive")
+
+
+@scenario("plugins.commands_light", "plugins")
+def commands_light(t: T) -> None:
+    """Commands of plugins in the light theme: toolbar, palette, shortcut sheet, manager."""
+    commands_look(t, "light", "forceLight")
+
+
+@scenario("plugins.commands_dark", "plugins")
+def commands_dark(t: T) -> None:
+    """Commands of plugins in the dark theme: toolbar, palette, shortcut sheet, manager."""
+    commands_look(t, "dark", "forceDark")
+
+
+@scenario("plugins.ten_buttons_in_a_small_window", "plugins")
+def ten_buttons(t: T) -> None:
+    """The tool strip scrolls when there is too little room for the buttons."""
+    add_plugin(t, "ten", """
+function initUi()
+  for i = 1, 10 do app.registerUi{ menu = 'Sample ' .. i, callback = 'run', toolbarId = 'sample' .. i } end
+end
+""")
+    t.start()
+    t.snap("wide")
+    t.set_output_size(700)
+    t.move(350, 20)
+    narrow = t.settle(timeout=3, quiet=0.5)
+    t.snap("narrow")
+    for _ in range(10):
+        t.scroll(dx=3)
+    scrolled = t.settle(timeout=3, quiet=0.5)
+    t.snap("scrolled")
+    strip = (100, 0, 560, 50)
+    t.check(frame_diff(region(narrow, *strip), region(scrolled, *strip)) > 1500, "the tool strip scrolls sideways")
+    t.check(t.alive(), "application alive")

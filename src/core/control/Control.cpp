@@ -34,6 +34,7 @@
 #include "control/actions/ActionDatabase.h"         // for Acti...
 #include "control/canvastool/CanvasTool.h"          // for CanvasTool
 #include "control/canvastool/CanvasToolRegistry.h"  // for CanvasToolRegistry
+#include "control/commands/CommandRegistry.h"       // for CommandRegistry
 #include "control/exportformat/ExportFormat.h"      // for ExportFormat
 #include "control/jobs/AutosaveJob.h"               // for Auto...
 #include "control/jobs/BaseExportJob.h"             // for Base...
@@ -259,6 +260,7 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath):
     this->layerController = new LayerController(this);
     this->layerController->registerListener(this);
 
+    this->commands = std::make_unique<CommandRegistry>([this]() { endGesturesHoldingElements(); });
     this->pluginController = new PluginController(this);
     this->pluginController->registerToolbar();
 }
@@ -542,7 +544,24 @@ void Control::detachWindow() {
     this->statusbar = nullptr;
     this->lbState = nullptr;
     this->pgState = nullptr;
+    commands->detachWindow();
+    this->isWindowShown = false;
     this->win = nullptr;
+}
+
+void Control::runWhenWindowIsShown(std::function<void()> fn) {
+    if (isWindowShown) {
+        fn();
+    } else {
+        waitingForWindow.push_back(std::move(fn));
+    }
+}
+
+void Control::windowShown() {
+    isWindowShown = true;
+    for (auto& fn: std::exchange(this->waitingForWindow, {})) {
+        fn();
+    }
 }
 
 void Control::restoreWork(RestoredWork work, std::function<void(RestoredWork*)> callback) {
@@ -2753,6 +2772,7 @@ void Control::block(const string& name) {
     // Disable all gui Control, to get full control over the application
     win->setDynamicallyGeneratedSubmenuDisabled(true);
     actionDB->setBlocked(true);
+    commands->setBlocked(true);
     getCursor()->setCursorBusy(true);
     disableSidebarTmp(true);
 
@@ -2783,6 +2803,7 @@ void Control::unblock(const std::string& name) {
     if (this->win) {
         this->win->setDynamicallyGeneratedSubmenuDisabled(false);
         actionDB->setBlocked(false);
+        commands->setBlocked(false);
         getCursor()->setCursorBusy(false);
         disableSidebarTmp(false);
 
@@ -3462,10 +3483,6 @@ void Control::clipboardPaste(ElementPtr e, double offsetX, double offsetY) {
     auto sel = SelectionFactory::createFromFloatingElement(this, page, layer, view, std::move(e));
 
     win->getXournal()->setSelection(sel.release());
-}
-
-void Control::registerPluginToolButtons(ToolMenuHandler* toolMenuHandler) {
-    pluginController->registerToolButtons(toolMenuHandler);
 }
 
 void Control::clipboardPasteXournal(ObjectInputStream& in) {

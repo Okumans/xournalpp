@@ -65,6 +65,7 @@ class PageTemplateSettings;
 class PageTypeHandler;
 class BaseExportJob;
 class LayerController;
+class CommandRegistry;
 class PluginController;
 class Document;
 class EditSelection;
@@ -377,6 +378,11 @@ public:
     /// Runs `fn` from the main loop when the last job lets go of the application. Only while isBlocked()
     void runWhenUnblocked(std::function<void()> fn) { waitingForUnblock.push_back(std::move(fn)); }
 
+    /// Runs `fn` now, or once the main window is shown: a dialog which opens before would be behind it
+    void runWhenWindowIsShown(std::function<void()> fn);
+    /// The main window was shown
+    void windowShown();
+
     void selectAllOnPage();
 
     void reorderSelection(EditSelection::OrderChange change);
@@ -489,7 +495,8 @@ public:
     void pasteImage(std::unique_ptr<Image> image, double offsetX = 0.0, double offsetY = 0.0);
 
 public:
-    void registerPluginToolButtons(ToolMenuHandler* toolMenuHandler);
+    /// The commands which are added while the program runs, for example by plugins
+    CommandRegistry& getCommands() const { return *commands; }
     inline ActionDatabase* getActionDatabase() const { return actionDB.get(); }
     void loadPaletteFromSettings();
     /// Apply a theme preset to the settings and refresh whatever shows it (canvas, palette, color scheme)
@@ -713,6 +720,8 @@ private:
     /// The names of the blocking jobs queued or running: the window stays blocked until the last one is done
     std::vector<std::string> blockers;
     std::vector<std::function<void()>> waitingForUnblock;  ///< See runWhenUnblocked()
+    std::vector<std::function<void()>> waitingForWindow;   ///< See runWhenWindowIsShown()
+    bool isWindowShown = false;
     /// The arguments of a close() that came while a blocking job was running
     struct WaitingClose {
         std::function<void(bool)> callback;
@@ -739,6 +748,8 @@ private:
     std::unique_ptr<GeometryToolController> geometryToolController;
 
     std::unique_ptr<NavigationHistory> navHistory;
+
+    std::unique_ptr<CommandRegistry> commands;
 
     /**
      * Manage all Xournal++ plugins

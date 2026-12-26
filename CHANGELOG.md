@@ -235,6 +235,7 @@ Changes of the Okumans/xournalpp fork:
   rendered pages has a limit in bytes instead of a number of pages
 * Attributes and page styles which this version does not know, as a later version
   or a plugin writes them, stay in the file when it is edited and saved here
+* The eraser is much faster on pages with very many strokes
 * Closing an Open or Save dialog while it still reads the names of the folders,
   as on a slow network drive, no longer crashes
 * A selection with a copy of a LaTeX formula no longer crashes while the page with
@@ -243,6 +244,18 @@ Changes of the Okumans/xournalpp fork:
   (`timeLimit` in the `[plugin]` section of its `plugin.ini` changes the limit).
   The commands of plugins are greyed out while a job runs, and end an erasure
   before they change the page
+* Plugins can ask for a version of the plugin interface with `api=2` in
+  `plugin.ini` and read `xoj.apiVersion`; a plugin which needs a newer one is
+  not loaded, and the plugin manager says why
+* A plugin which calls one of nine functions of other Xournal++ versions
+  (`app.msgbox`, `app.uiAction`, ...) is told what to use instead
+* The buttons of plugins are at the end of the toolbar by themselves. A place in
+  `toolbar.ini` still wins, and the plugin manager can hide the buttons of a plugin
+* The keys of plugins are in the command palette and in the shortcut sheet, and the
+  plugin manager says when something else uses the same key
+* Plugins can add commands with `xoj.commands.add`: a command can be a switch, be
+  greyed out, get another label, be removed, and have an icon from the plugin's folder
+* Errors of a plugin while Xournal++ starts are shown in front of the window
 * While a text box or a shape label is edited, its page thumbnails and layer
   previews show it as it was, instead of leaving a gap
 

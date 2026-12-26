@@ -493,6 +493,9 @@ public:
     std::string const& getPluginDisabled() const;
     void setPluginDisabled(const std::string& pluginDisabled);
 
+    std::string const& getPluginButtonsHidden() const;
+    void setPluginButtonsHidden(const std::string& pluginButtonsHidden);
+
     /**
      * Sets #numIgnoredStylusEvents. If given a negative value writes 0 instead.
      */
@@ -1144,6 +1147,11 @@ private:
      * List of disabled plugins (only the one which are not disabled by default)
      */
     std::string pluginDisabled;
+
+    /**
+     * List of the plugins whose buttons are only in the toolbar if the layout places them
+     */
+    std::string pluginButtonsHidden;
 
 
     /**
