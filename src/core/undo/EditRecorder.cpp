@@ -117,9 +117,6 @@ void EditRecorder::play(const Change& change, std::vector<Slot>& from, std::vect
 }
 
 void EditRecorder::apply(Change change) {
-    if (change.removed.empty() && change.added.empty()) {
-        return;
-    }
     {
         std::lock_guard lock(*this->doc);
         play(change, change.removed, change.added);
@@ -147,6 +144,9 @@ void EditRecorder::remove(const PageRef& page, Layer& layer, std::span<const Ele
 }
 
 void EditRecorder::replace(const PageRef& page, Layer& layer, std::vector<Replacement> replacements) {
+    if (replacements.empty()) {
+        return;
+    }
     std::unordered_map<const Element*, size_t> wanted;
     wanted.reserve(replacements.size());
     for (size_t i = 0; i < replacements.size(); ++i) {
@@ -195,7 +195,9 @@ void EditRecorder::reorder(const PageRef& page, Layer& layer, const std::vector<
             change.added.push_back({elements[from.at(order[i])].get(), pos, nullptr});
         }
     }
-    apply(std::move(change));
+    if (!change.removed.empty()) {
+        apply(std::move(change));
+    }
 }
 
 void EditRecorder::changesWholePage(const PageRef& page) { this->log.wholePages.push_back(page); }

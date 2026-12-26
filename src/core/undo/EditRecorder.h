@@ -59,7 +59,10 @@ public:
 
     /// Takes all of it back, as for a cancelled gesture
     void rollback();
-    /// One undo step for all of it, and the recorder is empty again. nullptr if nothing changed
+    /**
+     * One undo step for all of it, and the recorder is empty again. nullptr if no change was asked for. A step is
+     * also made if what was to be taken off had already left its layer: the user did something which undo answers to
+     */
     [[nodiscard]] UndoActionPtr finish(std::string text);
 
 private:
