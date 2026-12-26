@@ -196,7 +196,7 @@ public:
     void scale(double x0, double y0, double fx, double fy, double rotation, bool restoreLineWidth) override;
     void rotate(double x0, double y0, double th) override;
     void scaleWithPage(double factor) override;
-    auto rememberGeometry() -> GeometryRestorer override;
+    auto rememberGeometry() const -> ElementGeometryPtr override;
 
     bool isInSelection(ShapeContainer* container) const override;
 
@@ -217,6 +217,8 @@ protected:
     void calcSize() const override;
 
 private:
+    class Geometry;
+
     // The stroke width cannot be inherited from Element
     double width = 0;
     StrokeTool toolType = StrokeTool::PEN;

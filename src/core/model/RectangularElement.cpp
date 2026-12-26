@@ -1,6 +1,7 @@
 #include "RectangularElement.h"
 
 #include <algorithm>  // for clamp
+#include <memory>     // for make_shared
 
 #include "util/Point.h"
 #include "util/serializing/ObjectInputStream.h"   // for ObjectInputStream
@@ -47,8 +48,23 @@ void RectangularElement::rotate(double x0, double y0, double th) {
     this->sizeCalculated = false;
 }
 
-auto RectangularElement::rememberGeometry() -> GeometryRestorer {
-    return [this, matrix = this->transformationMatrix] { setTransformation(matrix); };
+namespace {
+class MatrixGeometry final: public ElementGeometry {
+public:
+    explicit MatrixGeometry(const xoj::util::Matrix& matrix): matrix(matrix) {}
+
+    void restore(Element& e) const override { static_cast<RectangularElement&>(e).setTransformation(this->matrix); }
+    bool isOf(const Element& e) const override {
+        return static_cast<const RectangularElement&>(e).getTransformation() == this->matrix;
+    }
+
+private:
+    xoj::util::Matrix matrix;
+};
+}  // namespace
+
+auto RectangularElement::rememberGeometry() const -> ElementGeometryPtr {
+    return std::make_shared<MatrixGeometry>(this->transformationMatrix);
 }
 
 auto RectangularElement::distanceTo(double x, double y) const -> double {

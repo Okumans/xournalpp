@@ -114,9 +114,8 @@ protected:
         edit([&] { xoj::shape::rerouteBindings(*layer, xoj::shape::LayerBindingTargets(*layer)); });
     }
 
-    void expectEndMatchesTransformedB(const SelectionTransform& t, const char* ctx) {
-        auto cloned = boxB->clone();
-        t.apply(*cloned);
+    void expectEndMatchesShownB(const EditSelection* selection, const char* ctx) {
+        const auto cloned = selection ? selection->copyAsShown(*boxB) : boxB->clone();
         const auto* shapeClone = static_cast<const Shape*>(cloned.get());
         const P wantEnd = xoj::shape::boundPoint(*shapeClone, boxA->getFrame().centre, {-1, 0});
         EXPECT_NEAR(arrow->getPoints()[1].x, wantEnd.x, 0.5) << ctx;
@@ -149,7 +148,7 @@ TEST_F(BindingFollowGtk, LiveDuringDrag) {
     const double cy = rawSel->getYOnView() + rawSel->getHeight() / 2.0;
     rawSel->mouseDown(CURSOR_SELECTION_MOVE, cx * zoom, cy * zoom);
     rawSel->mouseMove((cx + 60.0) * zoom, (cy - 40.0) * zoom, false, false);
-    expectEndMatchesTransformedB(rawSel->transform(), "during move drag");
+    expectEndMatchesShownB(rawSel, "during move drag");
     rawSel->mouseUp();
 
     // 2. Resize drag (before mouseUp)
@@ -157,7 +156,7 @@ TEST_F(BindingFollowGtk, LiveDuringDrag) {
     const double ry = rawSel->getYOnView() + rawSel->getHeight();
     rawSel->mouseDown(CURSOR_SELECTION_BOTTOM_RIGHT, rx * zoom, ry * zoom);
     rawSel->mouseMove((rx + 40.0) * zoom, (ry + 30.0) * zoom, false, false);
-    expectEndMatchesTransformedB(rawSel->transform(), "during resize drag");
+    expectEndMatchesShownB(rawSel, "during resize drag");
     rawSel->mouseUp();
 
     // 3. Rotate drag (before mouseUp)
@@ -165,11 +164,11 @@ TEST_F(BindingFollowGtk, LiveDuringDrag) {
     const double topY = rawSel->getYOnView() - 30.0;
     rawSel->mouseDown(CURSOR_SELECTION_ROTATE, topX * zoom, topY * zoom);
     rawSel->mouseMove((topX + 50.0) * zoom, (topY + 40.0) * zoom, false, false);
-    expectEndMatchesTransformedB(rawSel->transform(), "during rotate drag");
+    expectEndMatchesShownB(rawSel, "during rotate drag");
     rawSel->mouseUp();
 
     control->clearSelection();
-    expectEndMatchesTransformedB(SelectionTransform{}, "after finalize");
+    expectEndMatchesShownB(nullptr, "after finalize");
 }
 
 TEST_F(BindingFollowGtk, CrossPageRestore) {
@@ -204,7 +203,7 @@ TEST_F(BindingFollowGtk, CrossPageRestore) {
     // Move back onto page 1 -> follower re-updates to live transformed position
     rawSel->mouseMove((cx + 75.0) * zoom - diff.x, (cy - 20.0) * zoom - diff.y, false, false);
     ASSERT_EQ(rawSel->getView(), pageView);
-    expectEndMatchesTransformedB(rawSel->transform(), "after dragging back onto page 1");
+    expectEndMatchesShownB(rawSel, "after dragging back onto page 1");
 
     rawSel->mouseUp();
     control->clearSelection();

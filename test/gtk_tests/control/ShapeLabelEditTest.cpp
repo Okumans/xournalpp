@@ -699,7 +699,7 @@ TEST_F(ShapeLabelEdit, DoubleClickOnRotatedUnfinalisedSelection) {
     selection->mouseUp();
 
     ASSERT_NEAR(selection->getRotation(), 3.14159265358979323846 / 2.0, 0.05);
-    EXPECT_TRUE(selection->transform().rotate);
+    EXPECT_NEAR(shape->getFrame().angle, 3.14159265358979323846 / 2.0, 0.05) << "the release has turned the shape";
 
     // Double-click at (200, 220): inside the rotated rectangle (y in [50, 250]), outside the unrotated y in [130, 170]
     doubleClick(200, 220);

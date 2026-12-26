@@ -29,10 +29,9 @@
 #include "model/TextAlignment.h"
 #include "model/XojPage.h"
 #include "undo/DeleteUndoAction.h"
+#include "undo/GeometryUndoAction.h"
 #include "undo/GroupUndoAction.h"
 #include "undo/MoveUndoAction.h"
-#include "undo/RotateUndoAction.h"
-#include "undo/ScaleUndoAction.h"
 #include "undo/ShapeBindingUndoAction.h"
 #include "undo/ShapeLabelUndoAction.h"
 #include "undo/ShapeStyleUndoAction.h"
@@ -110,6 +109,22 @@ struct Fixture {
         EXPECT_NEAR(pts[1].y, wantEnd.y, 0.01) << ctx;
     }
 
+    template <class Change>
+    void addGeometryUndo(Change&& change) {
+        auto before = boxB->rememberGeometry();
+        change();
+        auto action = std::make_unique<GeometryUndoAction>(page, "Geometry");
+        action->add(boxB, std::move(before), boxB->rememberGeometry());
+        control->getUndoRedoHandler()->addUndoAction(std::move(action));
+    }
+
+    /// The end of a drag which has brought the frame to `moved`
+    void releaseMove(EditSelectionContents& contents, const Rectangle<double>& moved) {
+        auto step = contents.release({moved, moved, 0.0}, CURSOR_SELECTION_MOVE, layer, page);
+        ASSERT_NE(step, nullptr);
+        control->getUndoRedoHandler()->addUndoAction(std::move(step));
+    }
+
     enum class Op { MoveB, ScaleB, RotateB, LabelGrowB, WidthB };
 
     void applyOp(Op op) {
@@ -123,16 +138,12 @@ struct Fixture {
             }
             case Op::ScaleB: {
                 const P c = boxB->getFrame().centre;
-                std::vector<Element*> elts{boxB};
-                boxB->scale(c.x, c.y, 1.35, 1.2, 0.0, false);
-                undo->addUndoAction(std::make_unique<ScaleUndoAction>(page, &elts, c.x, c.y, 1.35, 1.2, 0.0, false));
+                addGeometryUndo([&] { boxB->scale(c.x, c.y, 1.35, 1.2, 0.0, false); });
                 break;
             }
             case Op::RotateB: {
                 const P c = boxB->getFrame().centre;
-                std::vector<Element*> elts{boxB};
-                boxB->rotate(c.x, c.y, 0.45);
-                undo->addUndoAction(std::make_unique<RotateUndoAction>(page, &elts, c.x, c.y, 0.45));
+                addGeometryUndo([&] { boxB->rotate(c.x, c.y, 0.45); });
                 break;
             }
             case Op::LabelGrowB: {
@@ -161,6 +172,14 @@ struct Fixture {
         }
     }
 };
+
+ShownCopy through(const SelectionTransform& t) {
+    return [t](const Element& e) {
+        auto copy = e.clone();
+        t.apply(*copy);
+        return copy;
+    };
+}
 
 }  // namespace
 
@@ -224,8 +243,8 @@ TEST(BindingFollow, BodyMoveUnbindsOneUndo) {
     contents.addElement(std::move(owned), pos);
 
     const Rectangle<double> moved{origBounds.x + 40.0, origBounds.y + 25.0, origBounds.width, origBounds.height};
-    contents.updateContent(moved, moved, 0.0, f.layer, f.page, f.control->getUndoRedoHandler(), CURSOR_SELECTION_MOVE);
-    auto finalized = contents.makeMoveEffective(moved, moved, 0.0);
+    f.releaseMove(contents, moved);
+    auto finalized = contents.stealInsertionOrder();
     for (auto& [e, idx]: finalized) {
         f.layer->insertElement(std::move(e), idx);
     }
@@ -251,15 +270,13 @@ TEST(BindingFollow, MultiDragUnfinalisedUnbindUndoRedo) {
     auto [owned, pos] = f.layer->removeElement(f.arrow);
     contents.addElement(std::move(owned), pos);
 
-    // Two consecutive moves without calling makeMoveEffective() / bake() in between (e.g. Frame multi-selection)
+    // Two consecutive moves in one selection
     const Rectangle<double> moved1{origBounds.x + 15.0, origBounds.y + 10.0, origBounds.width, origBounds.height};
-    contents.updateContent(moved1, moved1, 0.0, f.layer, f.page, f.control->getUndoRedoHandler(),
-                           CURSOR_SELECTION_MOVE);
+    f.releaseMove(contents, moved1);
     const Rectangle<double> moved2{moved1.x + 25.0, moved1.y + 20.0, moved1.width, moved1.height};
-    contents.updateContent(moved2, moved2, 0.0, f.layer, f.page, f.control->getUndoRedoHandler(),
-                           CURSOR_SELECTION_MOVE);
+    f.releaseMove(contents, moved2);
 
-    auto finalized = contents.makeMoveEffective(moved2, moved2, 0.0);
+    auto finalized = contents.stealInsertionOrder();
     for (auto& [e, idx]: finalized) {
         f.layer->insertElement(std::move(e), idx);
     }
@@ -309,8 +326,8 @@ TEST(BindingFollow, ArrowWithTargetStaysBound) {
     contents.addElement(std::move(ownArr), posArr);
 
     const Rectangle<double> moved{origBounds.x + 20.0, origBounds.y + 15.0, origBounds.width, origBounds.height};
-    contents.updateContent(moved, moved, 0.0, f.layer, f.page, f.control->getUndoRedoHandler(), CURSOR_SELECTION_MOVE);
-    auto finalized = contents.makeMoveEffective(moved, moved, 0.0);
+    f.releaseMove(contents, moved);
+    auto finalized = contents.stealInsertionOrder();
     for (auto& [e, idx]: finalized) {
         f.layer->insertElement(std::move(e), idx);
     }
@@ -366,7 +383,7 @@ TEST(BindingFollow, SelectionBindingTargetsOpacityZeroAndRestore) {
     SelectionTransform move;
     move.mx = 50.0;
     move.my = 40.0;
-    const Range rg = follower.update(move);
+    const Range rg = follower.update(through(move));
     EXPECT_TRUE(rg.isValid());
     EXPECT_NE(f.arrow->getPoints(), origPts);
 
@@ -378,7 +395,7 @@ TEST(BindingFollow, SelectionBindingTargetsOpacityZeroAndRestore) {
     ShapeStyle hidden = f.boxB->getStyle();
     hidden.opacity = 0.0;
     f.boxB->setStyle(hidden);
-    SelectionBindingTargets targets(*f.layer, selected, move);
+    SelectionBindingTargets targets(*f.layer, selected, through(move));
     EXPECT_EQ(targets.find(f.boxB->getId()), nullptr);
 }
 
@@ -412,8 +429,8 @@ TEST(BindingFollow, ArrowWithTextStaysBound) {
     contents.addElement(std::move(ownArrow), posArrow);
 
     const Rectangle<double> moved{origBounds.x + 50.0, origBounds.y + 30.0, origBounds.width, origBounds.height};
-    contents.updateContent(moved, moved, 0.0, f.layer, f.page, f.control->getUndoRedoHandler(), CURSOR_SELECTION_MOVE);
-    auto finalized = contents.makeMoveEffective(moved, moved, 0.0);
+    f.releaseMove(contents, moved);
+    auto finalized = contents.stealInsertionOrder();
     for (auto& [e, idx]: finalized) {
         f.layer->insertElement(std::move(e), idx);
     }
@@ -477,7 +494,7 @@ TEST(BindingFollow, TexImageAndImageFollowTransformAndStayBoundInSelection) {
         SelectionTransform move;
         move.mx = 30.0;
         move.my = -20.0;
-        EXPECT_TRUE(follower.update(move).isValid());
+        EXPECT_TRUE(follower.update(through(move)).isValid());
         EXPECT_NEAR(arrow->getPoints()[0].x, origPts[0].x + 30.0, 1e-4);
         EXPECT_NEAR(arrow->getPoints()[0].y, origPts[0].y - 20.0, 1e-4);
 
@@ -492,7 +509,7 @@ TEST(BindingFollow, TexImageAndImageFollowTransformAndStayBoundInSelection) {
         xform.rx = geom->centre.x;
         xform.ry = geom->centre.y;
         xform.angle = 0.4;
-        EXPECT_TRUE(follower.update(xform).isValid());
+        EXPECT_TRUE(follower.update(through(xform)).isValid());
         EXPECT_NE(arrow->getPoints(), origPts);
 
         EXPECT_TRUE(follower.restore().isValid());
@@ -509,9 +526,8 @@ TEST(BindingFollow, TexImageAndImageFollowTransformAndStayBoundInSelection) {
         contents.addElement(std::move(ownArrow), posArrow);
 
         const Rectangle<double> moved{origBounds.x + 25.0, origBounds.y + 15.0, origBounds.width, origBounds.height};
-        contents.updateContent(moved, moved, 0.0, f.layer, f.page, f.control->getUndoRedoHandler(),
-                               CURSOR_SELECTION_MOVE);
-        auto finalized = contents.makeMoveEffective(moved, moved, 0.0);
+        f.releaseMove(contents, moved);
+        auto finalized = contents.stealInsertionOrder();
         for (auto& [e, idx]: finalized) {
             f.layer->insertElement(std::move(e), idx);
         }

@@ -250,25 +250,26 @@ TEST(SelectionTransform, ClampStopsAtLabel) {
     }
 }
 
-TEST(SelectionTransform, IsIdentity) {
+TEST(SelectionTransform, TheMatrixDoesTheSameToAPoint) {
     SelectionTransform t;
-    EXPECT_TRUE(t.isIdentity());
-
-    t.mx = 1.0;
-    EXPECT_FALSE(t.isIdentity());
-    t.mx = 0.0;
-    EXPECT_TRUE(t.isIdentity());
-
-    t.my = -0.5;
-    EXPECT_FALSE(t.isIdentity());
-    t.my = 0.0;
-
+    t.mx = 12;
+    t.my = -7;
     t.scale = true;
-    EXPECT_FALSE(t.isIdentity());
-    t.scale = false;
-
+    t.sx0 = 30;
+    t.sy0 = 40;
+    t.fx = 1.5;
+    t.fy = -0.8;
     t.rotate = true;
-    EXPECT_FALSE(t.isIdentity());
+    t.rx = 55;
+    t.ry = 66;
+    t.angle = 0.7;
+    Stroke stroke;
+    stroke.addPoint(Point(10, 20));
+    stroke.addPoint(Point(90, 50));
+    const auto expected = t.matrix() * xoj::util::Point<double>(90, 50);
+    t.apply(stroke);
+    EXPECT_NEAR(stroke.getPoint(1).x, expected.x, 1e-9);
+    EXPECT_NEAR(stroke.getPoint(1).y, expected.y, 1e-9);
 }
 
 TEST(SelectionTransform, RestoreLineWidth) {

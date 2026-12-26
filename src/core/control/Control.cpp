@@ -3594,8 +3594,7 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
         auto dy = y - selection->getYOnView();
 
         selection->moveSelection(dx, dy);
-        // update all Elements (same procedure as moving a element selection by hand and releasing the mouse button)
-        selection->mouseUp();
+        selection->settle();
 
         win->getXournal()->setSelection(selection.release());
     } catch (const std::exception& e) {

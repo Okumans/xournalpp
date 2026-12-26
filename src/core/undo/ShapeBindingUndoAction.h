@@ -2,7 +2,7 @@
  * Xournal++
  *
  * Undo action that restores only ShapeBinding values (never points), so it composes safely with
- * MoveUndoAction, ScaleUndoAction, and RotateUndoAction inside GroupUndoAction.
+ * MoveUndoAction and GeometryUndoAction inside GroupUndoAction.
  *
  * @license GNU GPLv2 or later
  */

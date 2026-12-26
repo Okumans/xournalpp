@@ -11,10 +11,11 @@
 
 #pragma once
 
-#include <memory>   // for unique_ptr
-#include <string>   // for string
-#include <utility>  // for pair
-#include <vector>   // for vector
+#include <memory>         // for unique_ptr
+#include <string>         // for string
+#include <unordered_map>  // for unordered_map
+#include <utility>        // for pair
+#include <vector>         // for vector
 
 #include <cairo.h>  // for cairo_surface_t, cairo_t
 
@@ -22,6 +23,7 @@
 #include "gui/widgets/TileSnap.h"            // for DeviceGrid
 #include "model/Element.h"                   // for Element::Index, Element
 #include "model/ElementContainer.h"          // for ElementContainer
+#include "model/ElementGeometry.h"           // for ElementGeometryPtr
 #include "model/ElementInsertionPosition.h"  // for InsertionOrder
 #include "model/LinkTarget.h"                // for LinkTargetPtr
 #include "model/PageRef.h"                   // for PageRef
@@ -29,13 +31,14 @@
 #include "model/TextAlignment.h"             // for TextAlignment
 #include "undo/UndoAction.h"                 // for UndoAction (ptr only)
 #include "util/Color.h"                      // for Color
+#include "util/Matrix.h"                     // for Matrix
 #include "util/PointerContainerView.h"       // for PointerContainerView
 #include "util/Rectangle.h"                  // for Rectangle
 #include "util/raii/GSourceURef.h"           // for GSourceURef
 #include "util/serializing/Serializable.h"   // for Serializable
 
 #include "CursorSelectionType.h"  // for CursorSelectionType
-#include "SelectionTransform.h"   // for SelectionTransform
+#include "SelectionTransform.h"   // for SelectionTransform, SelectionFrame
 
 class UndoRedoHandler;
 class Layer;
@@ -45,6 +48,7 @@ class DeleteUndoAction;
 class LineStyle;
 class ObjectInputStream;
 class ObjectOutputStream;
+class Shape;
 class XojFont;
 
 
@@ -150,15 +154,19 @@ public:
      */
     auto stealInsertionOrder() -> InsertionOrder;
 
+    /// Goes on with copies of the elements, one for each of `originals` and in the same order, as if the gestures so
+    /// far had been made with them
+    void continueWithCopies(InsertionOrder copies, const std::vector<const Element*>& originals);
+
 public:
     /**
-     * paints the selection
+     * paints the selection, on a page scaled by `zoom`
      *
+     * @param now Where the frame is. During a gesture the elements are not there yet: a picture of them is.
      * @param grid The device pixels of the surface cr is eventually drawn on, so the buffered elements are as sharp as
      *             the page below them
      */
-    void paint(cairo_t* cr, double x, double y, double rotation, double width, double height, double zoom,
-               bool isResizing, const xoj::view::DeviceGrid& grid);
+    void paint(cairo_t* cr, double zoom, const SelectionFrame& now, bool isResizing, const xoj::view::DeviceGrid& grid);
     void invalidateRenderBuffer();
     bool hasPendingRescale() const { return static_cast<bool>(this->rescaleId); }
 
@@ -166,25 +174,54 @@ public:
     /// Above this limit the stretched bitmap is painted instead.
     static constexpr std::size_t PREVIEW_VECTOR_LIMIT = 256;
 
-    /// Returns the affine transform that makeMoveEffective() / applyTransform() apply to every element.
-    auto transformFor(const xoj::util::Rectangle<double>& bounds, const xoj::util::Rectangle<double>& snappedBounds,
-                      double rotation) const -> SelectionTransform;
+    /**
+     * The geometry of the elements during a selection
+     *
+     * At each release the elements take the geometry the gestures gave them. Several resizes are not applied one after
+     * the other: rounding would add up, and a closed shape at an angle to the frame, which cannot be sheared, would
+     * come out differently. So the geometry before the first of them, the base, is put back at each release, and the
+     * transformation of all gestures since is applied to it once.
+     *
+     * A new base starts when an element no longer has the geometry the last release gave it, whoever changed it (a line
+     * width, a line style, the font of a label, a plugin). What is not geometry (a color, a link, the order) does not
+     * start one. So does everything which makes a new selection or puts the frame around the elements anew: undo and
+     * redo, the style bar, adding elements, dragging a handle of a line.
+     *
+     * A plain move needs no base: the elements are moved as they are, and the frame of the base with them.
+     */
 
-    /// Applies the transformation to the selected elements, empties the selection and return the modified elements
-    InsertionOrder makeMoveEffective(const xoj::util::Rectangle<double>& bounds,
-                                     const xoj::util::Rectangle<double>& snappedBounds, double rotation);
+    /// Call it when a gesture starts, before the functions below which describe the gesture
+    void beginGesture();
 
-    /// Applies the pending transformation to the elements, which stay in the selection. Follow it with resetFrame():
-    /// until then the contents still describe the transformation as pending.
-    void applyTransform(const xoj::util::Rectangle<double>& bounds, const xoj::util::Rectangle<double>& snappedBounds,
-                        double rotation);
+    /// What brings the base to the frame `now`
+    auto transformFor(const SelectionFrame& now) const -> SelectionTransform;
 
-    /// Makes `bounds` and `snappedBounds` the frame the elements are at now: nothing pending any more, no rotation.
-    /// Records nothing in the undo history.
+    struct LabelledShapes {
+        std::vector<const Shape*> shapes;
+        std::vector<ElementPtr> copies;  ///< Those of the shapes which are no selected elements
+    };
+    /// The closed shapes with a label, with the geometry of the base: what transformFor() is for
+    auto labelledShapesAtBase() const -> LabelledShapes;
+
+    /// A copy of a selected element as a release at the frame `now` would leave it
+    auto copyAsShown(const Element& e, const SelectionFrame& now) const -> ElementPtr;
+
+    /**
+     * Gives the elements the geometry for the frame `now`. The document must not be locked: this function does that.
+     * @param type a move counts as one, even to the very same coordinates of another layer or page
+     * @return the undo step, to be added by the caller; nullptr if there is nothing to undo
+     */
+    [[nodiscard]] auto release(const SelectionFrame& now, CursorSelectionType type, Layer* layer,
+                               const PageRef& targetPage) -> UndoActionPtr;
+
+    /// The frame around the elements as they are, i.e. the one of the last release
+    auto getFrame() const -> const SelectionFrame& { return this->frame; }
+
+    /// Makes this the frame of the elements as they are, and them the base. Records nothing in the undo history.
     void resetFrame(const xoj::util::Rectangle<double>& bounds, const xoj::util::Rectangle<double>& snappedBounds);
 
-    void updateContent(xoj::util::Rectangle<double> bounds, xoj::util::Rectangle<double> snappedBounds, double rotation,
-                       Layer* layer, const PageRef& targetPage, UndoRedoHandler* undo, CursorSelectionType type);
+    /// The elements are to be written to the clipboard as if the frame was not turned: it is written beside them
+    auto copyUpright(const Element& e) const -> ElementPtr;
 
 private:
     /**
@@ -193,8 +230,22 @@ private:
      */
     void deleteViewBuffer();
 
-    /// Paints clones transformed to the current selection frame (unrotated; caller applies rotation).
-    void paintTransformedClones(cairo_t* cr, double x, double y, double fx, double fy, double zoom) const;
+    /// Paints copies of the elements as they are shown, on a page scaled by `zoom`
+    void paintShownCopies(cairo_t* cr, double zoom, const SelectionFrame& now) const;
+    /// Draws the elements through `matrix` into a new crBuffer
+    void renderBuffer(const xoj::util::Matrix& matrix, double zoom, const SelectionFrame& now,
+                      const xoj::view::DeviceGrid& grid);
+
+    /// The changes made at a release while the document is locked
+    void moveElements(double dx, double dy);
+    void transformElements(const SelectionFrame& now);
+    /// Remembers the elements as they are as the base
+    void takeBase();
+    /// The geometry of the elements, in the order of `selected`
+    auto rememberElements() const -> std::vector<ElementGeometryPtr>;
+    /// Moving, scaling or turning a linear shape unbinds any end attached to a shape outside the selection. Arrows
+    /// selected together with their target stay bound.
+    auto unbindFromOthers(const PageRef& targetPage) -> UndoActionPtr;
 
     /// Drops the view buffer and repaints the selection (when there is a view)
     void repaintAfterChange();
@@ -212,16 +263,6 @@ public:
 
 
     /**
-     * Gets the original X of the contents
-     */
-    double getOriginalX() const;
-
-    /**
-     * Gets the original Y of the contents
-     */
-    double getOriginalY() const;
-
-    /**
      * Gets the complete original bounding box as rectangle
      */
     auto getOriginalBounds() const -> xoj::util::Rectangle<double>;
@@ -232,37 +273,29 @@ public:
     void readSerialized(ObjectInputStream& in) override;
 
 private:
-    /**
-     * The original dimensions to calculate the zoom factor for rescaling the items and the offset for moving the
-     * selection
-     */
+    /// The frame when the selection was made, or put around the elements anew
     xoj::util::Rectangle<double> originalBounds;
-    xoj::util::Rectangle<double> lastBounds;
-    xoj::util::Rectangle<double> lastSnappedBounds;
+    /// The frame the elements are at
+    SelectionFrame frame;
 
-    /**
-     * The given rotation. Original rotation should always be zero (double)
-     */
-    double rotation = 0;
-    double lastRotation = 0;  // for undoing multiple rotations during one selection edit.
+    /// The upright frame of the base. As long as there are no entries in `remembered`, the elements are the base
+    /// themselves, at `frame`, which is not turned.
+    xoj::util::Rectangle<double> baseBounds;
+    struct Remembered {
+        ElementGeometryPtr base;
+        ElementGeometryPtr released;  ///< What the last release has made of it
+    };
+    std::unordered_map<const Element*, Remembered> remembered;
 
-    /// relativeX / relativeY before the first paint
-    static constexpr double UNSET_RELATIVE = -9999999999;
     /// Pixels of crBuffer above which its resolution is reduced: 128 MiB, as much as the PDF cache may use
     static constexpr double MAX_BUFFER_PIXELS = 32.0 * 1024 * 1024;
     /// Longest side of crBuffer in pixels: cairo makes no image above 32767, and the size is rounded up
     static constexpr double MAX_BUFFER_SIDE = 32766.0;
 
     /**
-     * The offset to the original selection
-     */
-    double relativeX = UNSET_RELATIVE;
-    double relativeY = UNSET_RELATIVE;
-
-    /**
      * The setting for whether line width is restored after resizing operation (checked at creation time)
      */
-    bool restoreLineWidth;
+    bool restoreLineWidth = false;
 
     /**
      * The selected element (the only one which are handled by this instance)
@@ -281,12 +314,14 @@ private:
      * The rendered elements
      */
     cairo_surface_t* crBuffer = nullptr;
-    /// Logical size of crBuffer and the surface scale it was made for. Its pixels may be fewer, see paint()
-    int bufferWidth = 0;
-    int bufferHeight = 0;
+    /// What the elements were drawn through into crBuffer, and at which zoom
+    xoj::util::Matrix bufferMatrix;
+    double bufferZoom = 1.0;
+    /// Where on the page crBuffer is, in pixels at bufferZoom
+    int bufferX = 0;
+    int bufferY = 0;
+    /// The surface scale it was made for. Its pixels may be fewer, see renderBuffer()
     double bufferScale = 1.0;
-    bool bufferMirroredX = false;
-    bool bufferMirroredY = false;
 
     /**
      * The source id for the rescaling task

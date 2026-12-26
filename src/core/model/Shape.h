@@ -104,7 +104,7 @@ public:
     void rotate(double x0, double y0, double th) override;
     /// Unlike scale(), the text of the label becomes larger or smaller as well
     void scaleWithPage(double factor) override;
-    auto rememberGeometry() -> GeometryRestorer override;
+    auto rememberGeometry() const -> ElementGeometryPtr override;
 
     double distanceTo(double x, double y) const override;
     bool isInSelection(ShapeContainer* container) const override;
@@ -121,6 +121,8 @@ protected:
     void calcSize() const override;
 
 private:
+    class Geometry;
+
     void invalidate();
     /// Closed shapes: grows the frame height until the label fits
     void growToFitLabel();
