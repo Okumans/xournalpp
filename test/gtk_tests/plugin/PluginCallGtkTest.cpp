@@ -6,46 +6,20 @@
  * @license GNU GPLv2 or later
  */
 
-#include <fstream>
 #include <memory>
 #include <string>
-#include <vector>
 
 #include <adwaita.h>
 #include <gtest/gtest.h>
 
 #include "control/ToolHandler.h"
-#include "gui/inputdevices/InputEvents.h"
-#include "gui/toolbarMenubar/AbstractToolItem.h"
-#include "gui/toolbarMenubar/ToolMenuHandler.h"
 
+#include "InstalledPluginFixture.h"
 #include "LuaApiFixture.h"
 
 #ifdef ENABLE_PLUGINS
 
 namespace {
-
-using Lines = std::vector<std::string>;
-
-std::vector<GtkWindow*> messageDialogs() {
-    std::vector<GtkWindow*> result;
-    GListModel* windows = gtk_window_get_toplevels();
-    for (guint i = 0; i < g_list_model_get_n_items(windows); i++) {
-        auto* w = static_cast<GtkWindow*>(g_list_model_get_item(windows, i));
-        if (ADW_IS_MESSAGE_DIALOG(w)) {
-            result.push_back(w);
-        }
-        g_object_unref(w);
-    }
-    return result;
-}
-
-void destroyMessageDialogs() {
-    for (GtkWindow* dialog: messageDialogs()) {
-        gtk_window_destroy(dialog);
-    }
-    ToolFixture::pump();
-}
 
 /// The script of an installed plugin: a menu entry with accelerator, shortcut and toolbar button, all reporting
 constexpr const char* INSTALLED = R"LUA(
@@ -56,84 +30,6 @@ end
 function run() report('ran') end
 )LUA";
 
-/**
- * As a plugin which the user installed: found by the PluginController of the window, so that the menu, the toolbar
- * and the keys of the canvas are those of the application.
- */
-class InstalledPluginTest: public ::testing::Test, public ToolFixture {
-protected:
-    void install(const std::string& script, const std::string& ini = "") {
-        folder = Util::getConfigSubfolder("plugins") / "calltest";
-        ASSERT_NE(folder.string().find("xournalpp-test-xdg"), std::string::npos);
-        fs::create_directories(folder);
-        result = folder / "report.txt";
-        destroyMessageDialogs();  // Those of earlier tests
-        std::ofstream(folder / "plugin.ini") << "[default]\nenabled=true\n\n[plugin]\nmainfile=main.lua\n" << ini;
-        std::ofstream(folder / "main.lua") << "local resultFile = [==[" << result.string() << "]==]\n"
-                                           << "function report(text)\n"
-                                           << "  local f = assert(io.open(resultFile, 'a'))\n"
-                                           << "  f:write(text, '\\n')\n"
-                                           << "  f:close()\n"
-                                           << "end\n"
-                                           << script;
-        ToolFixture::setUp();
-    }
-    void TearDown() override {
-        ToolFixture::tearDown();
-        std::error_code ec;
-        fs::remove_all(folder, ec);
-    }
-
-    Lines output() const {
-        Lines lines;
-        std::ifstream in(result);
-        for (std::string line; std::getline(in, line);) {
-            lines.push_back(line);
-        }
-        return lines;
-    }
-
-    GtkWindow* gtkWindow() const { return GTK_WINDOW(window->getWindow()); }
-
-    std::string menuAction() const {
-        char** actions = gtk_application_get_actions_for_accel(app, "<Control><Alt>F9");
-        std::string name = actions && actions[0] ? actions[0] : "";
-        g_strfreev(actions);
-        return name;
-    }
-
-    /// What activating the menu entry or pressing its accelerator does
-    void activateMenuEntry() {
-        const std::string name = menuAction();
-        ASSERT_EQ(name.rfind("win.", 0), 0u) << name;
-        g_action_group_activate_action(G_ACTION_GROUP(gtkWindow()), name.c_str() + 4, nullptr);
-        pump();
-    }
-
-    bool menuEntryEnabled() const {
-        return g_action_group_get_action_enabled(G_ACTION_GROUP(gtkWindow()), menuAction().c_str() + 4);
-    }
-
-    xoj::util::WidgetSPtr makeToolButton() const {
-        for (const auto& item: window->getToolMenuHandler()->getToolItems()) {
-            if (item->getId() == "Plugin::calltest") {
-                return item->createToolItem(true);
-            }
-        }
-        return nullptr;
-    }
-
-    void pressShortcut() {
-        KeyEvent event{};
-        event.keyval = GDK_KEY_j;
-        xournal->onKeyPressEvent(event);
-        pump();
-    }
-
-    fs::path folder;
-    fs::path result;
-};
-
 TEST_F(InstalledPluginTest, theMenuEntryReachesLua) {
     install(INSTALLED);
     activateMenuEntry();
@@ -142,11 +38,7 @@ TEST_F(InstalledPluginTest, theMenuEntryReachesLua) {
 
 TEST_F(InstalledPluginTest, theToolbarButtonReachesLua) {
     install(INSTALLED);
-    auto button = makeToolButton();
-    ASSERT_TRUE(button);
-    g_object_ref_sink(button.get());
-    g_signal_emit_by_name(button.get(), "clicked");
-    pump();
+    clickToolButton();
     EXPECT_EQ(output(), Lines{"ran"});
 }
 
@@ -185,13 +77,9 @@ protected:
             case Way::MENU:
                 activateMenuEntry();
                 break;
-            case Way::TOOLBAR: {
-                auto button = makeToolButton();
-                g_object_ref_sink(button.get());
-                g_signal_emit_by_name(button.get(), "clicked");
-                pump();
+            case Way::TOOLBAR:
+                clickToolButton();
                 break;
-            }
             case Way::SHORTCUT:
                 pressShortcut();
                 break;
@@ -207,12 +95,12 @@ TEST_F(GesturePluginTest, theCanvasShortcutEndsTheErasureFirst) { editsWhileEras
 
 TEST_F(InstalledPluginTest, aPluginIsNotRunWhileAJobBlocksTheApplication) {
     install(INSTALLED);
-    auto button = makeToolButton();
-    g_object_ref_sink(button.get());
+    GtkWidget* button = addToolButton();
+    ASSERT_TRUE(button);
     control->block("job");
 
     EXPECT_FALSE(menuEntryEnabled());
-    EXPECT_FALSE(gtk_widget_get_sensitive(button.get()));
+    EXPECT_FALSE(gtk_widget_get_sensitive(button));
     activateMenuEntry();
     pressShortcut();
     EXPECT_EQ(output(), Lines{});
@@ -221,7 +109,7 @@ TEST_F(InstalledPluginTest, aPluginIsNotRunWhileAJobBlocksTheApplication) {
     pump();
     EXPECT_EQ(output(), Lines{}) << "a refused command is not run later";
     EXPECT_TRUE(menuEntryEnabled());
-    EXPECT_TRUE(gtk_widget_get_sensitive(button.get()));
+    EXPECT_TRUE(gtk_widget_get_sensitive(button));
     activateMenuEntry();
     EXPECT_EQ(output(), Lines{"ran"});
 }
