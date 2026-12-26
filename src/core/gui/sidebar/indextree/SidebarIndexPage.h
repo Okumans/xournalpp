@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstddef>  // for size_t
+#include <vector>   // for vector
 #include <string>   // for string
 
 #include <glib-object.h>  // for GObject, GParamSpec
@@ -71,6 +72,8 @@ private:
     static void onSelectionChanged(GObject* selection, GParamSpec* pspec, SidebarIndexPage* sidebar);
     /// The bookmarks name pages by their numbers, which change with the pages and their backgrounds
     void updatePageNumbers();
+    /// The PDF page of each page, npos for none, when the numbers were shown. Empty: not yet for this model
+    std::vector<size_t> numberedPages;
     void clearModel();
 
 private:

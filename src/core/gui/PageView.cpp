@@ -239,8 +239,7 @@ auto XojPageView::searchTextOnPage(const std::string& text, size_t index, size_t
 }
 
 void XojPageView::refreshSearchResults() {
-    if (this->search) {
-        this->search->refresh();
+    if (this->search && this->search->refresh()) {
         repaintPage();
     }
 }

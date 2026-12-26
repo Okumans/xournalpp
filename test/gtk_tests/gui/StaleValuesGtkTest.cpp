@@ -7,9 +7,13 @@
  */
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <future>
 #include <memory>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 #include <cairo-pdf.h>
@@ -17,8 +21,10 @@
 #include <gtk/gtk.h>
 
 #include "control/Control.h"
+#include "control/events/AppEvents.h"
 #include "gui/XournalView.h"
 #include "model/Font.h"
+#include "model/PageType.h"
 #include "model/Text.h"
 #include "undo/EditRecorder.h"
 #include "undo/MoveUndoAction.h"
@@ -166,6 +172,38 @@ TEST_F(BookmarkNumbersGtk, followInsertedAndDeletedPages) {
     control->getUndoRedoHandler()->undo();
     runMainLoop();
     EXPECT_EQ(number(), "2") << "undone";
+}
+
+TEST_F(BookmarkNumbersGtk, goWithThePdfBackground) {
+    const PageRef page = control->getDocument()->getPage(1);
+    page->setBackgroundType(PageType(PageTypeFormat::Plain));
+    control->getEvents().noteEdited(page);
+    runMainLoop();
+    EXPECT_EQ(number(), "");
+}
+
+// Otherwise each stroke would wait until the page which is being drawn is finished
+TEST_F(BookmarkNumbersGtk, anEditDoesNotWaitForADrawingThread) {
+    Document* doc = control->getDocument();
+    const PageRef page = doc->getPage(0);
+    control->getEvents().noteEdited(page);
+    runMainLoop();
+
+    std::promise<void> locked;
+    std::promise<void> told;
+    std::atomic<bool> inTime = false;
+    std::thread drawing([&] {
+        doc->lock_shared();
+        locked.set_value();
+        inTime = told.get_future().wait_for(std::chrono::seconds(3)) == std::future_status::ready;
+        doc->unlock_shared();
+    });
+    locked.get_future().wait();
+    control->getEvents().noteEdited(page);
+    runMainLoop();
+    told.set_value();
+    drawing.join();
+    EXPECT_TRUE(inTime);
 }
 
 TEST_F(BookmarkNumbersGtk, followAMovedPage) {

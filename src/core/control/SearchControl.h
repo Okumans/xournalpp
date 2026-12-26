@@ -38,8 +38,8 @@ public:
     /// The page has changed: what was found may be somewhere else now. The next search() looks again
     void forget();
 
-    /// Looks for the same text once more, if there is one, and keeps the marked match
-    void refresh();
+    /// Looks for the same text once more and keeps the marked match. False if no text is searched for
+    bool refresh();
 
     const std::vector<XojPdfRectangle>& getResults() const { return results; }
 

@@ -1,6 +1,7 @@
 #include "SidebarIndexPage.h"
 
 #include <mutex>
+#include <shared_mutex>
 #include <utility>
 #include <vector>
 
@@ -13,6 +14,8 @@
 #include "control/events/AppEvents.h"  // for AppEvents
 #include "model/Document.h"            // for Document
 #include "model/LinkDestination.h"     // for TocEntry, LinkDestination
+#include "model/PageRef.h"             // for PageRef
+#include "model/XojPage.h"             // for XojPage
 #include "util/GtkUtil.h"              // for setTooltipWhenEllipsized
 #include "util/i18n.h"                 // for _
 #include "util/raii/PangoSPtr.h"       // for PangoAttrListSPtr
@@ -196,6 +199,21 @@ void SidebarIndexPage::updatePageNumbers() {
         return;
     }
     Document* doc = this->control->getDocument();
+    // Most edits leave the backgrounds alone. Then nothing here may wait for a page which is being drawn
+    std::vector<size_t> pdfPages;
+    {
+        std::shared_lock lock(*doc);
+        pdfPages.reserve(doc->getPageCount());
+        for (size_t i = 0; i < doc->getPageCount(); ++i) {
+            const PageRef page = doc->getPage(i);
+            pdfPages.push_back(page->getBackgroundType().isPdfPage() ? page->getPdfPageNr() : npos);
+        }
+    }
+    if (pdfPages == this->numberedPages) {
+        return;
+    }
+    this->numberedPages = std::move(pdfPages);
+
     std::lock_guard lock(*doc);
     // Not every change of a background renumbers the bookmarks by itself
     doc->updateIndexPageNumbers();
@@ -212,6 +230,7 @@ void SidebarIndexPage::clearModel() {
     }
     this->selectionModel.reset();
     this->treeModel.reset();
+    this->numberedPages.clear();
     this->hasContents = false;
 }
 

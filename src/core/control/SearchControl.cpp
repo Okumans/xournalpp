@@ -25,12 +25,13 @@ void SearchControl::forget() {
     }
 }
 
-void SearchControl::refresh() {
+bool SearchControl::refresh() {
     if (this->currentText.empty()) {
-        return;
+        return false;
     }
     find();
     this->viewPool->dispatch(xoj::view::SearchResultView::SEARCH_CHANGED_NOTIFICATION);
+    return true;
 }
 
 void SearchControl::find() {
