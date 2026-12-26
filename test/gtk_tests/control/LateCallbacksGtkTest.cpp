@@ -22,6 +22,7 @@
 #include <gtk/gtk.h>
 
 #include "control/files/Autosave.h"
+#include "control/files/DocumentCloser.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/BlockingJob.h"
 #include "control/settings/ThemePreset.h"
@@ -159,7 +160,7 @@ TEST_F(LateCallbacksGtk, theWindowStaysBlockedUntilTheLastBlockingJobIsDone) {
     first->unref();
     pump();
     EXPECT_TRUE(progressShown()) << "the second job has not run yet";
-    control->close([closed](bool) { ++*closed; });
+    control->getDocumentCloser().close([closed](bool) { ++*closed; });
     pump();
     EXPECT_EQ(*closed, 0) << "closing waits for every job";
 

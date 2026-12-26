@@ -24,6 +24,7 @@
 #include "control/CrashHandler.h"
 #include "control/WorkRecovery.h"
 #include "control/files/Autosave.h"
+#include "control/files/DocumentCloser.h"
 #include "control/files/DocumentSaver.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/XournalScheduler.h"
@@ -414,11 +415,11 @@ TEST_F(WorkRecoveryGtk, closingRestoredWorkAsksToSave) {
     start();
     ASSERT_TRUE(isAsked("Restore autosaved work?"));
     answer(RESTORE);
-    control->close([](bool) {}, true);
+    control->getDocumentCloser().close([](bool) {}, true);
     ASSERT_TRUE(isAsked("not saved yet"));
     answer(CANCEL);
     EXPECT_TRUE(fs::exists(work.autosave));
-    control->close([](bool) {}, true);
+    control->getDocumentCloser().close([](bool) {}, true);
     ASSERT_TRUE(isAsked("not saved yet"));
     answer(DISCARD_CHANGES);
     EXPECT_FALSE(fs::exists(work.autosave));
@@ -535,7 +536,7 @@ TEST_F(WorkRecoveryGtk, theOwnAutosaveGoesWithSavingUndoingAndClosing) {
     draw();
     autosave();
     EXPECT_TRUE(hasAutosave());
-    control->close([](bool) {}, true);
+    control->getDocumentCloser().close([](bool) {}, true);
     answer(DISCARD_CHANGES);
     EXPECT_FALSE(hasAutosave()) << "discarded";
     EXPECT_TRUE(fs::is_empty(records));

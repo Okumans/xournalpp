@@ -10,6 +10,7 @@
 #include <glib.h>     // for g_warning, g_error, g_date_time_*
 
 #include "control/Control.h"                // for Control
+#include "control/files/DocumentCloser.h"   // for DocumentCloser
 #include "control/files/DocumentSaver.h"    // for DocumentSaver
 #include "control/jobs/BlockingJob.h"       // for BlockingJob
 #include "control/jobs/XournalScheduler.h"  // for XournalScheduler
@@ -101,7 +102,7 @@ void SaveJob::run() {
 
 void SaveJob::afterRun() {
     if (this->externalChange) {
-        this->control->cancelWaitingCloses();
+        this->control->getDocumentCloser().cancelWaitingCloses();
         Document* doc = this->control->getDocument();
         doc->lock_shared();
         const bool replaced = this->documentReplaced || doc->getContentId() != this->contentId;
@@ -114,7 +115,7 @@ void SaveJob::afterRun() {
         return;
     }
     if (!this->lastError.empty()) {
-        this->control->cancelWaitingCloses();
+        this->control->getDocumentCloser().cancelWaitingCloses();
         XojMsgBox::showErrorToUser(control->getGtkWindow(), this->lastError);
         callback(false);
     } else if (this->documentReplaced) {

@@ -21,6 +21,7 @@
 
 #include "control/Control.h"
 #include "control/files/Autosave.h"
+#include "control/files/DocumentCloser.h"
 #include "control/files/DocumentSaver.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/XournalScheduler.h"
@@ -247,7 +248,7 @@ TEST_F(SavedStatusGtkTest, closingAsksAgainIfTheDocumentChangedWhileSaving) {
     setTarget(target);
     std::ofstream(target) << "<xournal/>";         // an older version, else the question offers "Save As"
     const auto closed = std::make_shared<int>(0);  // the question may be answered after a failed test
-    control->close([closed](bool ok) { *closed = ok ? 1 : -1; }, true);
+    control->getDocumentCloser().close([closed](bool ok) { *closed = ok ? 1 : -1; }, true);
     answer(SAVE);  // queues the save: the scheduler does not run yet
     control->getScheduler()->start();
     for (int i = 0; i < 1000 && strokesIn(target) == 0; ++i) {
@@ -348,10 +349,10 @@ TEST_F(RestoredEmergencySaveGtkTest, aFailedSaveKeepsTheFile) {
 
 TEST_F(RestoredEmergencySaveGtkTest, closingWithoutSavingDiscardsTheFile) {
     restore();
-    control->close([](bool) {}, true);
+    control->getDocumentCloser().close([](bool) {}, true);
     answer(CANCEL);
     EXPECT_TRUE(fs::exists(emergency));
-    control->close([](bool) {}, true);
+    control->getDocumentCloser().close([](bool) {}, true);
     answer(DISCARD);
     EXPECT_TRUE(waitFor([&] { return !fs::exists(emergency); }, 10));
 }
@@ -359,7 +360,7 @@ TEST_F(RestoredEmergencySaveGtkTest, closingWithoutSavingDiscardsTheFile) {
 TEST_F(RestoredEmergencySaveGtkTest, discardingBeforeAnotherDocumentIsOpenedDiscardsTheFile) {
     restore();
     // As "Open" does: the document is replaced only after the question
-    control->close([this](bool closed) {
+    control->getDocumentCloser().close([this](bool closed) {
         if (closed) {
             control->openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         }

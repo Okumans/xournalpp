@@ -4,6 +4,7 @@
 
 #include "control/Control.h"                     // for Control
 #include "control/exportformat/BackgroundPdf.h"  // for refusalToWrite
+#include "control/files/DocumentCloser.h"        // for DocumentCloser
 #include "control/jobs/BlockingJob.h"   // for BlockingJob
 #include "model/Document.h"             // for Document
 #include "util/PathUtil.h"              // for toDisplayName
@@ -38,7 +39,7 @@ auto testExportTarget(Document* doc, const fs::path& file, std::string& errorMsg
 void BaseExportJob::afterRun() {
     if (!this->errorMsg.empty()) {
         // The window stays for the user to read this, and to try again
-        control->cancelWaitingCloses();
+        control->getDocumentCloser().cancelWaitingCloses();
         XojMsgBox::showErrorToUser(control->getGtkWindow(), this->errorMsg);
     }
 }

@@ -69,6 +69,7 @@ class PlaceholderRegistry;
 class CommandRegistry;
 class PluginController;
 class Document;
+class DocumentCloser;
 class DocumentSaver;
 class EditSelection;
 class Element;
@@ -175,18 +176,6 @@ public:
 
     /// Tells the user if the settings file could not be read, and where the copy of it is. Call once, after start.
     void reportUnreadableSettings();
-
-    /**
-     * Close the current document, prompting to save unsaved changes.
-     *
-     * @param callback Called after trying to close the document, with param true in case of success, false otherwise.
-     * @param allowDestroy Whether clicking "Discard" should destroy the current document.
-     * @param allowCancel Whether the user should be able to cancel closing the document.
-     * @param forceClose Whether to skip the save dialog and unconditionally discard unsaved changes.
-     * @return true if the user closed the document, otherwise false.
-     */
-    void close(std::function<void(bool)> callback, bool allowDestroy = false, bool allowCancel = true,
-               bool forceClose = false);
 
     // Menu edit
     void showSettings();
@@ -402,9 +391,6 @@ public:
 
     void block(const std::string& name);
     void unblock(const std::string& name);
-    /// The blocking job failed: closing the document, if asked for meanwhile, would hide that. Unless it is forced.
-    void cancelWaitingCloses();
-
     void setClipboardHandlerSelection(EditSelection* selection);
 
     void addChangedDocumentListener(DocumentListener* dl);
@@ -474,6 +460,7 @@ public:
 public:
     Autosave& getAutosave() const { return *autosave; }
     DocumentSaver& getDocumentSaver() const { return *documentSaver; }
+    DocumentCloser& getDocumentCloser() const { return *documentCloser; }
     WindowTitle& getWindowTitle() const { return *windowTitle; }
     /// The commands which are added while the program runs, for example by plugins
     CommandRegistry& getCommands() const { return *commands; }
@@ -555,10 +542,10 @@ private:
      */
     void missingPdfDialogResponseHandler(fs::path proposedPdfFilepath, int responseId);
 
-    /**
-     * "Closes" the document, preparing the editor for a new document.
-     */
-    void closeDocument();
+    // What DocumentCloser tells
+    void leaveDocument();
+    void beforeDocumentClear();
+    void afterDocumentClear();
 
     /**
      * Forcibly replaces the opened document.
@@ -683,15 +670,6 @@ private:
     std::vector<std::function<void()>> waitingForUnblock;  ///< See runWhenUnblocked()
     std::vector<std::function<void()>> waitingForWindow;   ///< See runWhenWindowIsShown()
     bool isWindowShown = false;
-    /// The arguments of a close() that came while a blocking job was running
-    struct WaitingClose {
-        std::function<void(bool)> callback;
-        bool allowDestroy;
-        bool allowCancel;
-        bool forceClose;
-    };
-    /// Run once the job is done
-    std::vector<WaitingClose> waitingCloses;
     /// A quit is waiting for a job or for the user's answer: further requests change nothing
     bool quitPending = false;
 
@@ -716,6 +694,7 @@ private:
     std::unique_ptr<WindowTitle> windowTitle;
     std::unique_ptr<Autosave> autosave;
     std::unique_ptr<DocumentSaver> documentSaver;
+    std::unique_ptr<DocumentCloser> documentCloser;
 
     std::unique_ptr<CommandRegistry> commands;
     std::unique_ptr<PlaceholderRegistry> placeholders;

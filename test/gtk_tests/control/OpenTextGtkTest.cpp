@@ -22,6 +22,7 @@
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
 #include "control/files/Autosave.h"
+#include "control/files/DocumentCloser.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/tools/TextEditor.h"
 #include "control/xojfile/LoadHandler.h"
@@ -316,7 +317,7 @@ TEST_F(OpenTextGtk, closingAsksToSaveWhenOnlyOpenTextChanged) {
     // Untouched open text closes without asking
     openMiddle();
     bool closedUntouched = false;
-    control->close([&](bool ok) { closedUntouched = ok; }, /*allowDestroy=*/false, true);
+    control->getDocumentCloser().close([&](bool ok) { closedUntouched = ok; }, /*allowDestroy=*/false, true);
     pump();
     EXPECT_TRUE(closedUntouched);
     EXPECT_TRUE(visibleDialogs().empty());
@@ -325,7 +326,7 @@ TEST_F(OpenTextGtk, closingAsksToSaveWhenOnlyOpenTextChanged) {
     openMiddle();
     type("!");
     bool closedChanged = true;
-    control->close([&](bool ok) { closedChanged = ok; }, /*allowDestroy=*/false, true);
+    control->getDocumentCloser().close([&](bool ok) { closedChanged = ok; }, /*allowDestroy=*/false, true);
     pump();
     ASSERT_EQ(visibleDialogs().size(), 1U) << "closing must ask to save when only the open text changed";
     const xoj::util::GObjectSPtr<AdwMessageDialog> dialog(visibleDialogs().front(), xoj::util::ref);

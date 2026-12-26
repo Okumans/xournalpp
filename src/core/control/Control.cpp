@@ -40,6 +40,7 @@
 #include "control/events/DocumentEventSource.h"     // for DocumentEventSource
 #include "control/exportformat/ExportFormat.h"      // for ExportFormat
 #include "control/files/Autosave.h"                 // for Autosave
+#include "control/files/DocumentCloser.h"           // for DocumentCloser
 #include "control/files/DocumentSaver.h"            // for DocumentSaver
 #include "control/files/FileDialogs.h"              // for FileDialogs
 #include "control/files/WindowTitle.h"              // for WindowTitle
@@ -310,6 +311,12 @@ void Control::createFileClasses() {
                     },
                     [this] { this->events->note(xoj::events::Event::SAVED); },
                     [this] { this->windowTitle->update(); }});
+
+    this->documentCloser = std::make_unique<DocumentCloser>(
+            *this->doc, *this->undoRedo, *this->documentSaver, *this->autosave, *this->dialogs,
+            DocumentCloser::Host{[this] { return isBlocked(); }, [this] { clearSelectionEndText(); },
+                                 [this] { leaveDocument(); }, [this] { beforeDocumentClear(); },
+                                 [this] { afterDocumentClear(); }});
 }
 
 Control::~Control() {
@@ -336,6 +343,7 @@ Control::~Control() {
     this->scheduler->stop();
     this->autosave->deleteLastAutosaveFile();
     // Before the services they use
+    this->documentCloser.reset();
     this->documentSaver.reset();
     this->autosave.reset();
     this->changedPages.clear();  // can be removed, will be done by implicit destructor
@@ -523,7 +531,7 @@ void Control::windowShown() {
 void Control::restoreWork(RestoredWork work, std::function<void(RestoredWork*)> callback) {
     // Shared: a std::function has to be copyable
     auto shared = std::make_shared<RestoredWork>(std::move(work));
-    this->close([this, shared, callback = std::move(callback)](bool closed) {
+    this->documentCloser->close([this, shared, callback = std::move(callback)](bool closed) {
         if (!closed) {
             return;
         }
@@ -2039,7 +2047,7 @@ static std::unique_ptr<Document> createNewDocument(Control* ctrl,
 }
 
 void Control::newFile() {
-    this->close(
+    this->documentCloser->close(
             [ctrl = this](bool closed) {
                 if (closed) {
                     ctrl->replaceDocument(createNewDocument(ctrl), -1);
@@ -2072,7 +2080,7 @@ void Control::askToOpenFile() {
      *         save or discard the current file
      * For now, this implements option 1.
      */
-    this->close([ctrl = this](bool closed) {
+    this->documentCloser->close([ctrl = this](bool closed) {
         if (closed) {
             ctrl->dialogs->chooseFileToOpen(ctrl->aliveFlag.bind([ctrl](fs::path path) {
                 g_message("%s", (_F("file: {1}") % path.string()).c_str());
@@ -2083,7 +2091,7 @@ void Control::askToOpenFile() {
 }
 
 void Control::replaceDocument(std::unique_ptr<Document> doc, int scrollToPage) {
-    this->closeDocument();
+    this->documentCloser->closeDocument();
 
     fs::path filepath = doc->getFilepath();
 
@@ -2467,7 +2475,7 @@ void Control::openFile(fs::path filepath, std::function<void(bool)> callback, in
         return;
     }
 
-    this->close(
+    this->documentCloser->close(
             [ctrl = this, filepath = std::move(filepath), cb = std::move(callback), scrollToPage](bool closed) mutable {
                 if (closed) {
                     ctrl->openFileWithoutSavingTheCurrentDocument(std::move(filepath), false, scrollToPage,
@@ -2621,7 +2629,7 @@ void Control::loadMetadata(MetadataEntry md) {
 }
 
 void Control::askToAnnotatePdf() {
-    this->close([ctrl = this](bool closed) {
+    this->documentCloser->close([ctrl = this](bool closed) {
         if (closed) {
             ctrl->dialogs->choosePdf(ctrl->aliveFlag.bind([ctrl](fs::path path, bool attachPdf) {
                 if (!path.empty()) {
@@ -2693,6 +2701,18 @@ void Control::unblock(const std::string& name) {
         gtk_widget_set_visible(this->statusbar, false);
     }
 
+    this->documentCloser->runWaitingCloses();
+    // After the closes, which were asked for first
+    for (auto& fn: std::exchange(this->waitingForUnblock, {})) {
+        aliveFlag.post(std::move(fn));
+    }
+}
+
+DocumentCloser::DocumentCloser(Document& doc, UndoRedoHandler& undoRedo, DocumentSaver& saver, Autosave& autosave,
+                               FileDialogs& dialogs, Host host):
+        doc(&doc), undoRedo(&undoRedo), saver(&saver), autosave(&autosave), dialogs(&dialogs), host(std::move(host)) {}
+
+void DocumentCloser::runWaitingCloses() {
     if (!this->waitingCloses.empty()) {
         // Later, so that the job that just ended is done with the window first
         aliveFlag.post([waiting = std::exchange(this->waitingCloses, {}), this]() {
@@ -2701,13 +2721,9 @@ void Control::unblock(const std::string& name) {
             }
         });
     }
-    // After the closes, which were asked for first
-    for (auto& fn: std::exchange(this->waitingForUnblock, {})) {
-        aliveFlag.post(std::move(fn));
-    }
 }
 
-void Control::cancelWaitingCloses() {
+void DocumentCloser::cancelWaitingCloses() {
     for (auto& w: std::exchange(this->waitingCloses, {})) {
         if (w.allowCancel) {
             w.callback(false);
@@ -2943,7 +2959,8 @@ void Control::quit(bool allowCancel) {
             this->scheduler->removeAllJobs();
             this->scheduler->unlock();
             this->scheduler->stop();  // Finish current task. Must be called to finish pending saves.
-            this->closeDocument();    // Must be done after all jobs has finished (Segfault on save/export)
+            // Must be done after all jobs has finished (Segfault on save/export)
+            this->documentCloser->closeDocument();
             settings->save();
             if (gtkApp) {
                 g_application_quit(G_APPLICATION(gtkApp));
@@ -2951,26 +2968,20 @@ void Control::quit(bool allowCancel) {
         }
     };
 
-    this->close(std::move(afterClosed), true, allowCancel);
+    this->documentCloser->close(std::move(afterClosed), true, allowCancel);
 }
 
-void Control::close(std::function<void(bool)> callback, const bool allowDestroy, const bool allowCancel,
-                    const bool forceClose) {
-    if (!this->blockers.empty()) {
+void DocumentCloser::close(std::function<void(bool)> callback, const bool allowDestroy, const bool allowCancel,
+                           const bool forceClose) {
+    if (host.isBlocked()) {
         // A job is reading the document: closing it now would truncate the job's file, or crash
         this->waitingCloses.push_back({std::move(callback), allowDestroy, allowCancel, forceClose});
         return;
     }
 
-    clearSelectionEndText();
+    host.endEditing();
 
-    doc->lock_shared();
-    auto const& file = doc->getEvMetadataFilename();
-    doc->unlock_shared();
-    metadata->storeMetadata(file, static_cast<int>(getCurrentPageNo()), zoom->getZoomReal());
-    metadata->documentChanged();
-
-    resetGeometryTool();
+    host.leaveDocument();
 
     this->autosave->setRestoredWorkDiscarded(false);
 
@@ -2988,37 +2999,37 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
             buttons.emplace_back(_("Cancel"), CANCEL);
         }
         dialogs->ask(message, std::string(), std::move(buttons),
-                     aliveFlag.bind([ctrl = this, saveAs, allowDestroy, allowCancel,
+                     aliveFlag.bind([self = this, saveAs, allowDestroy, allowCancel,
                                      callback = std::move(callback)](int response) {
-                         auto execAfter = [allowDestroy, ctrl, cb = callback](bool saved) {
+                         auto execAfter = [allowDestroy, self, cb = callback](bool saved) {
                              if (saved && allowDestroy) {
-                                 ctrl->closeDocument();
+                                 self->closeDocument();
                              }
                              cb(saved);
                          };
                          if (response == SAVE) {
-                             auto afterSave = [ctrl, allowDestroy, allowCancel, cb = callback,
+                             auto afterSave = [self, allowDestroy, allowCancel, cb = callback,
                                                execAfter = std::move(execAfter)](bool saved) {
                                  // The canvas is not blocked while the file is written: finish what was
                                  // started meanwhile
-                                 ctrl->clearSelectionEndText();
-                                 if (saved && ctrl->undoRedo->isChanged()) {
+                                 self->host.endEditing();
+                                 if (saved && self->undoRedo->isChanged()) {
                                      // Closing now would lose what was drawn or undone meanwhile, so ask
                                      // again
-                                     ctrl->close(cb, allowDestroy, allowCancel);
+                                     self->close(cb, allowDestroy, allowCancel);
                                      return;
                                  }
                                  execAfter(saved);
                              };
                              if (saveAs) {
-                                 ctrl->documentSaver->saveAs(std::move(afterSave));
+                                 self->saver->saveAs(std::move(afterSave));
                              } else {
-                                 ctrl->documentSaver->save(std::move(afterSave));
+                                 self->saver->save(std::move(afterSave));
                              }
                              return;
                          }
                          bool safeToClose = response == DISCARD;
-                         ctrl->autosave->setRestoredWorkDiscarded(safeToClose);
+                         self->autosave->setRestoredWorkDiscarded(safeToClose);
                          execAfter(safeToClose);
                      }),
                      SAVE);
@@ -3030,14 +3041,8 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
     }
 }
 
-void Control::closeDocument() {
-    // A recolouring of formulas in this document must not commit into the next one
-    if (this->latexRecolorCancellable) {
-        g_cancellable_cancel(this->latexRecolorCancellable.get());
-        this->latexRecolorCancellable.reset();
-    }
-
-    cancelPrintSession();
+void DocumentCloser::closeDocument() {
+    host.beforeClear();
 
     this->autosave->documentClosed();
 
@@ -3048,6 +3053,30 @@ void Control::closeDocument() {
     this->doc->clearDocument(true);
     this->doc->unlock();
 
+    host.afterClear();
+}
+
+void Control::leaveDocument() {
+    doc->lock_shared();
+    auto const& file = doc->getEvMetadataFilename();
+    doc->unlock_shared();
+    metadata->storeMetadata(file, static_cast<int>(getCurrentPageNo()), zoom->getZoomReal());
+    metadata->documentChanged();
+
+    resetGeometryTool();
+}
+
+void Control::beforeDocumentClear() {
+    // A recolouring of formulas in this document must not commit into the next one
+    if (this->latexRecolorCancellable) {
+        g_cancellable_cancel(this->latexRecolorCancellable.get());
+        this->latexRecolorCancellable.reset();
+    }
+
+    cancelPrintSession();
+}
+
+void Control::afterDocumentClear() {
     if (navHistory) {
         navHistory->reset();
     }

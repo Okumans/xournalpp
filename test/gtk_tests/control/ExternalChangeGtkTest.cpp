@@ -29,6 +29,7 @@
 #include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/files/Autosave.h"
+#include "control/files/DocumentCloser.h"
 #include "control/files/DocumentSaver.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/SaveJob.h"
@@ -513,7 +514,7 @@ TEST_F(ExternalChangeGtkTest, closeAndQuitWithEachAnswer) {
 
     // 1. Close -> Save -> Escape/close dialog (Cancel) aborts close
     const auto closed1 = std::make_shared<std::optional<bool>>();
-    control->close([closed1](bool ok) { *closed1 = ok; }, true, true);
+    control->getDocumentCloser().close([closed1](bool ok) { *closed1 = ok; }, true, true);
     ASSERT_TRUE(waitFor([&] { return visibleDialogs().size() == 1U; }));
     answerDialog(visibleDialogs().front(), "1");  // Save
     ASSERT_TRUE(waitFor([&] { return findExternalChangeDialog() != nullptr; }));
@@ -525,7 +526,7 @@ TEST_F(ExternalChangeGtkTest, closeAndQuitWithEachAnswer) {
 
     // 2. Close -> Save -> Save As... -> cancel chooser aborts close
     const auto closed2 = std::make_shared<std::optional<bool>>();
-    control->close([closed2](bool ok) { *closed2 = ok; }, true, true);
+    control->getDocumentCloser().close([closed2](bool ok) { *closed2 = ok; }, true, true);
     ASSERT_TRUE(waitFor([&] { return visibleDialogs().size() == 1U; }));
     answerDialog(visibleDialogs().front(), "1");  // Save
     ASSERT_TRUE(waitFor([&] { return findExternalChangeDialog() != nullptr; }));

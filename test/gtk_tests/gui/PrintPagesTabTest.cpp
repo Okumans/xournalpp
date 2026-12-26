@@ -29,6 +29,7 @@
 #include "control/PrintHandler.h"
 #include "control/PrintPages.h"
 #include "control/ScrollHandler.h"
+#include "control/files/DocumentCloser.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
 #include "gui/GladeSearchpath.h"
@@ -471,7 +472,7 @@ TEST_F(PrintSessionPagesTest, ClosingTheDocumentClosesTheDialog) {
     ASSERT_NE(ui.dialog, nullptr);
     ui.showPagesTab();
     drainMainContext(20);
-    control->close([](bool) {}, /*allowDestroy=*/true, /*allowCancel=*/false, /*forceClose=*/true);
+    control->getDocumentCloser().close([](bool) {}, /*allowDestroy=*/true, /*allowCancel=*/false, /*forceClose=*/true);
     EXPECT_EQ(findDialog().dialog, nullptr);
     drainMainContext();
     EXPECT_EQ(criticals.count, 0);

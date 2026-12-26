@@ -25,6 +25,7 @@
 #include "control/AutosaveRecord.h"
 #include "control/WorkRecovery.h"
 #include "control/files/Autosave.h"
+#include "control/files/DocumentCloser.h"
 #include "control/files/DocumentSaver.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/xojfile/SaveHandler.h"
@@ -256,7 +257,7 @@ TEST_P(CloseDuringSave, asksAboutWhatWasDrawnMeanwhile) {
     const auto closed = makeResult();
     control->getDocumentSaver().save(into(saved));
     draw();
-    control->close(into(closed), true);
+    control->getDocumentCloser().close(into(closed), true);
     runMainLoop();
     EXPECT_FALSE(closed->has_value());
     EXPECT_TRUE(questions().empty()) << "asked while the save runs";
@@ -289,7 +290,7 @@ TEST_F(FileQuestionsGtk, aFailedSaveKeepsTheDocumentWhichWasToBeClosed) {
     const auto saved = makeResult();
     const auto closed = makeResult();
     control->getDocumentSaver().save(into(saved));
-    control->close(into(closed), true);
+    control->getDocumentCloser().close(into(closed), true);
     letWorkerGo();
     ASSERT_TRUE(waitFor([&] { return closed->has_value() && saved->has_value(); }));
     EXPECT_EQ(*saved, false);
@@ -336,7 +337,8 @@ std::string notebook(const std::string& version, const std::string& background) 
 const char* const PLAIN = "type=\"solid\" color=\"#ffffffff\" style=\"plain\"";
 
 const Question QUESTIONS[] = {
-        {"unsaved", [](Control& c, const fs::path&, const Result& r) { c.close(into(r), true); }, "not saved yet"},
+        {"unsaved", [](Control& c, const fs::path&, const Result& r) { c.getDocumentCloser().close(into(r), true); },
+         "not saved yet"},
         {"missingPdf",
          [](Control& c, const fs::path& dir, const Result&) {
              writeText(dir / "pdf.xoj",

@@ -28,6 +28,7 @@
 
 #include "control/Control.h"
 #include "control/files/Autosave.h"
+#include "control/files/DocumentCloser.h"
 #include "control/files/DocumentSaver.h"
 #include "control/files/WindowTitle.h"
 #include "control/jobs/AutosaveJob.h"
@@ -351,7 +352,7 @@ TEST_F(SaveTargetsGtkTest, aFileWhichCannotBeOpenedLeavesAnEmptyDocumentIfThereW
     std::ofstream(dir / "damaged.pdf") << "no PDF";
     for (const char* name: {"gone.xopp", "damaged.xopp", "damaged.pdf"}) {
         SCOPED_TRACE(name);
-        control->close([](bool) {}, true);  // there is nothing to save
+        control->getDocumentCloser().close([](bool) {}, true);  // there is nothing to save
         ASSERT_EQ(control->getDocument()->getPageCount(), 0U);
         control->openFileWithoutSavingTheCurrentDocument(dir / name, false, -1, [](bool) {});
         runMainLoop();
@@ -425,7 +426,7 @@ TEST_F(SaveTargetsGtkTest, aPictureOrTemplateIsNeverTheFileOfTheDocument) {
         autosave();
         EXPECT_EQ(filesInFolder(), files) << "the autosave of an untitled document is in the cache folder";
         EXPECT_EQ(nameAskedForBySave(), source.stem().string() + ".xopp");
-        control->close([](bool) {}, true, true, true);
+        control->getDocumentCloser().close([](bool) {}, true, true, true);
         runMainLoop();
         EXPECT_EQ(bytesOf(source), before);
         EXPECT_EQ(filesInFolder(), files);
