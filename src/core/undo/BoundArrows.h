@@ -8,13 +8,16 @@
 
 #pragma once
 
-#include <utility>  // for pair
-#include <vector>   // for vector
+#include <optional>  // for optional
+#include <utility>   // for pair
+#include <vector>    // for vector
 
-#include "model/PageRef.h"  // for PageRef
-#include "util/Range.h"     // for Range
+#include "model/DocumentWrite.h"  // for DocumentWrite
+#include "model/PageRef.h"        // for PageRef
+#include "util/Range.h"           // for Range
 
-class DocumentWrite;
+class Document;
+class Element;
 
 namespace xoj::undo {
 
@@ -26,5 +29,24 @@ MovedArrows rerouteBoundArrows(const DocumentWrite& write, const std::vector<Pag
 
 /// Tells the listeners of the pages, when the document is not locked any more
 void tell(MovedArrows moved);
+
+/// Whether an arrow may move if this element comes, goes or changes: it is one, or one may be bound to it
+bool concernsBoundArrows(const Element& element);
+
+/**
+ * The lock for a change inside of elements, which the EditRecorder does not make: a color, a place. When it ends, the
+ * arrows bound to them follow before anybody else sees the document. Then the listeners are told of the arrows.
+ */
+class ChangeInPlace {
+public:
+    ChangeInPlace(Document& doc, PageRef page);
+    ~ChangeInPlace();
+    ChangeInPlace(const ChangeInPlace&) = delete;
+    ChangeInPlace& operator=(const ChangeInPlace&) = delete;
+
+private:
+    std::optional<DocumentWrite> write;
+    PageRef page;
+};
 
 }  // namespace xoj::undo

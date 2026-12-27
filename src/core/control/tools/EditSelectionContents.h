@@ -244,6 +244,8 @@ public:
     auto copyUpright(const Element& e) const -> ElementPtr;
 
 private:
+    class Lock;
+
     /**
      * Delete our internal View buffer,
      * it will be recreated when the selection is painted next time

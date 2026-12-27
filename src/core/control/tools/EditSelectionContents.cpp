@@ -35,6 +35,7 @@
 #include "model/Stroke.h"                         // for Stroke, StrokeTool...
 #include "model/Text.h"                           // for Text
 #include "model/XojPage.h"                        // for XojPage
+#include "undo/BoundArrows.h"                     // for ChangeInPlace
 #include "undo/ColorUndoAction.h"                 // for ColorUndoAction
 #include "undo/EditRecorder.h"                    // for EditRecorder
 #include "undo/FillUndoAction.h"                  // for FillUndoAction
@@ -86,11 +87,19 @@ EditSelectionContents::~EditSelectionContents() {
     deleteViewBuffer();
 }
 
-/// The document of the selection, locked for changing its elements: others read them on the layer.
-/// There is none in tests of the contents alone.
-static auto lockDocument(XournalView* xournal) -> std::optional<DocumentWrite> {
-    return xournal ? std::optional<DocumentWrite>(*xournal->getControl()->getDocument()) : std::nullopt;
-}
+/// The document of the selection, locked for changing its elements: others read them on the layer. The arrows bound to
+/// them follow. There is no document in tests of the contents alone.
+class EditSelectionContents::Lock {
+public:
+    Lock(XournalView* xournal, const PageRef& page) {
+        if (xournal) {
+            this->change.emplace(*xournal->getControl()->getDocument(), page);
+        }
+    }
+
+private:
+    std::optional<xoj::undo::ChangeInPlace> change;
+};
 
 void EditSelectionContents::setLayer(Layer* layer) {
     if (this->sourceLayer) {
@@ -309,7 +318,7 @@ auto EditSelectionContents::setSize(double thicknessPen, double thicknessHighlig
     bool found = false;
     bool foundShape = false;
 
-    auto lock = lockDocument(this->xournal);
+    std::optional<Lock> lock(std::in_place, this->xournal, this->sourcePage);
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_STROKE) {
             auto* s = dynamic_cast<Stroke*>(e);
@@ -372,7 +381,7 @@ auto EditSelectionContents::setFill(int alphaPen, int alphaHighligther, int alph
     bool found = false;
     bool foundShape = false;
 
-    auto lock = lockDocument(this->xournal);
+    std::optional<Lock> lock(std::in_place, this->xournal, this->sourcePage);
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_STROKE) {
             auto* s = dynamic_cast<Stroke*>(e);
@@ -434,7 +443,7 @@ auto EditSelectionContents::setFont(const XojFont& font) -> UndoActionPtr {
     auto undo = std::make_unique<FontUndoAction>(this->sourcePage, this->sourceLayer);
     bool foundOne = false;
 
-    auto lock = lockDocument(this->xournal);
+    std::optional<Lock> lock(std::in_place, this->xournal, this->sourcePage);
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_TEXT) {
             Text* t = dynamic_cast<Text*>(e);
@@ -464,7 +473,7 @@ auto EditSelectionContents::setLineStyle(LineStyle style) -> UndoActionPtr {
     bool found = false;
     bool foundShape = false;
 
-    auto lock = lockDocument(this->xournal);
+    std::optional<Lock> lock(std::in_place, this->xournal, this->sourcePage);
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_STROKE) {
             auto s = static_cast<Stroke*>(e);
@@ -561,7 +570,7 @@ bool applyEditToText(Text* t, const xoj::stylebar::StyleEdit& edit, TextStyleUnd
 
 auto EditSelectionContents::applyTextStyleEdit(const xoj::stylebar::StyleEdit& edit) -> UndoActionPtr {
     auto undo = std::make_unique<TextStyleUndoAction>(this->sourcePage, this->sourceLayer);
-    auto lock = lockDocument(this->xournal);
+    std::optional<Lock> lock(std::in_place, this->xournal, this->sourcePage);
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_TEXT) {
             applyEditToText(static_cast<Text*>(e), edit, *undo);
@@ -632,7 +641,7 @@ auto EditSelectionContents::setTextFontSize(double size) -> UndoActionPtr {
 
 auto EditSelectionContents::setLink(const LinkTargetPtr& target) -> UndoActionPtr {
     auto action = std::make_unique<LinkUndoAction>(this->sourcePage);
-    auto lock = lockDocument(this->xournal);
+    std::optional<Lock> lock(std::in_place, this->xournal, this->sourcePage);
     for (Element* e: this->selected) {
         if (!sameTarget(e->getLink(), target)) {
             action->add(e, e->getLink(), target);
@@ -667,7 +676,7 @@ auto EditSelectionContents::applyStyleEdit(const xoj::stylebar::StyleEdit& edit,
         textEdit.textColor = edit.color;
     }
 
-    auto lock = lockDocument(this->xournal);
+    std::optional<Lock> lock(std::in_place, this->xournal, this->sourcePage);
     for (Element* e: this->selected) {
         switch (e->getType()) {
             case ELEMENT_SHAPE: {
@@ -783,7 +792,7 @@ auto EditSelectionContents::setColor(Color color) -> UndoActionPtr {
 
     bool found = false;
 
-    auto lock = lockDocument(this->xournal);
+    std::optional<Lock> lock(std::in_place, this->xournal, this->sourcePage);
     for (Element* e: this->selected) {
         if (e->getType() == ELEMENT_TEXT || e->getType() == ELEMENT_STROKE || e->getType() == ELEMENT_SHAPE) {
             auto lastColor = e->getColor();
@@ -847,7 +856,7 @@ void EditSelectionContents::beginGesture() {
     if (!changed) {
         return;
     }
-    const auto lock = lockDocument(this->xournal);
+    const auto lock = xournal ? std::optional<DocumentWrite>(*xournal->getControl()->getDocument()) : std::nullopt;
     this->remembered.clear();
     this->baseBounds = this->frame.bounds;
     if (this->frame.rotation != 0) {
@@ -1008,12 +1017,12 @@ auto EditSelectionContents::release(const SelectionFrame& now, CursorSelectionTy
     std::optional<EditRecorder> edit;  // To another layer
     {
         std::optional<EditRecorder::Together> together;
-        std::optional<DocumentWrite> lock;
+        std::optional<Lock> lock;
         if (layer != this->sourceLayer) {
             xoj_assert(this->xournal);
             together.emplace(edit.emplace(*this->xournal->getControl()->getDocument()));
         } else {
-            lock = lockDocument(this->xournal);
+            lock.emplace(this->xournal, targetPage);
         }
         if (resized || turnedBetween(this->frame, now)) {
             const auto before = rememberElements();
@@ -1086,7 +1095,7 @@ void EditSelectionContents::acceptReroutes() {
 void EditSelectionContents::resetFrame(const xoj::util::Rectangle<double>& bounds,
                                        const xoj::util::Rectangle<double>& snappedBounds) {
     if (!this->remembered.empty()) {
-        const auto lock = lockDocument(this->xournal);
+        const auto lock = xournal ? std::optional<DocumentWrite>(*xournal->getControl()->getDocument()) : std::nullopt;
         this->remembered.clear();
     }
     this->originalBounds = bounds;
