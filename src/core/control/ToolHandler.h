@@ -48,7 +48,8 @@ struct StyleEdit;
  */
 enum SelectedTool { active, toolbar };
 
-class ToolListener {
+/// Hears of changes of what the tools draw with, to show them
+class ToolStyleListener {
 public:
     /**
      * @brief Update the Cursor and the Toolbar based on the active color
@@ -64,17 +65,33 @@ public:
     virtual void toolFillChanged() = 0;
     virtual void toolLineStyleChanged() = 0;
     virtual void eraserTypeChanged() = 0;
-    virtual void toolChanged() = 0;
     /// A setting of the Shape tool changed (kind, corners, fill colour, head style or opacity)
     virtual void toolShapeSettingsChanged() = 0;
 
-    virtual ~ToolListener();
+    virtual ~ToolStyleListener() = default;
+};
+
+/// Hears when another tool is in use
+class ToolChangeListener {
+public:
+    virtual void toolChanged() = 0;
+
+    virtual ~ToolChangeListener() = default;
+};
+
+/// For one who hears both
+class ToolListener: public ToolChangeListener, public ToolStyleListener {
+public:
+    ~ToolListener() override;
 };
 
 class ToolHandler {
 public:
     using ToolChangedCallback = std::function<void(ToolType)>;
+    /// setListeners() must follow before a setting of a tool is changed. Loading the settings tells nobody.
+    explicit ToolHandler(Settings* settings);
     ToolHandler(ToolListener* stateChangedListener, Settings* settings);
+    void setListeners(ToolChangeListener& tool, ToolStyleListener& style);
     virtual ~ToolHandler();
 
     /**
@@ -540,6 +557,7 @@ private:
 
     std::vector<ToolChangedCallback> toolChangeListeners;
 
-    ToolListener* stateChangeListener = nullptr;
+    ToolChangeListener* changeListener = nullptr;
+    ToolStyleListener* styleListener = nullptr;
     Settings* settings = nullptr;
 };

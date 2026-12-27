@@ -27,6 +27,7 @@
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/EraseHandler.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "control/xojfile/SaveHandler.h"
 #include "control/zoom/ZoomControl.h"
 #include "gui/GladeSearchpath.h"
@@ -863,7 +864,7 @@ TEST_F(PhaseB2MediaAnimationTest, HigherLayerOcclusionMinimizeDuringPendingReren
     drainMainContext();
     ASSERT_EQ(mc()->getOccludedSessionCount(), 1U);
     {
-        control->selectTool(TOOL_ERASER);
+        control->getToolController().selectTool(TOOL_ERASER);
         control->getToolHandler()->setEraserType(ERASER_TYPE_DELETE_STROKE);
         EraseHandler eraser(control->getUndoRedoHandler(), control->getDocument(), page0, control->getToolHandler(),
                             pv);

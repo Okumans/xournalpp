@@ -21,9 +21,15 @@
 #include <adwaita.h>
 #include <gtk/gtk.h>
 
+#include "util/raii/AliveFlag.h"  // for AliveFlag
+
 class Builder;
 class GladeSearchpath;
 class PluginController;
+
+namespace xoj::plugin {
+class PermissionSet;
+}
 
 /// What the dialog shows about the commands of a plugin
 struct PluginCommandsInfo {
@@ -48,6 +54,9 @@ public:
     const std::string& getId() const { return id; }
 
 private:
+    void onSwitchToggled();
+    void askPermissionQuestion(const std::string& pluginName, const xoj::plugin::PermissionSet& requested);
+
     PluginController& controller;
     std::string id;
     /// Keeps the widgets of the .ui file
@@ -56,5 +65,6 @@ private:
     GtkSwitch* stateSwitch = nullptr;
     AdwSwitchRow* buttonsSwitch = nullptr;
     bool showing = false;  ///< show() changes the switches, which is not the user
+    xoj::util::AliveFlag aliveFlag;
 };
 #endif

@@ -211,7 +211,7 @@ static int applib_setZoom(lua_State* L) {
     return 0;
 }
 
-const luaL_Reg xoj::plugin::api::viewFunctions[] = {
+const xoj::plugin::api::ApiReg xoj::plugin::api::viewFunctions[] = {
         {"scrollToPage", applib_scrollToPage}, {"scrollToPos", applib_scrollToPos},
         {"getScrollPos", applib_getScrollPos}, {"getDisplayDpi", applib_getDisplayDpi},
         {"getZoom", applib_getZoom},           {"setZoom", applib_setZoom},

@@ -86,6 +86,7 @@ TEST_F(PluginChoiceTest, theManagerWritesOnlyWhatDiffersFromTheDefault) {
     start();
     auto dialog = manager();
     dialog.setOn("offon", true);
+    dialog.confirmEnable();
     dialog.setOn("onoff", false);
     EXPECT_EQ(listed(settings()->getPluginEnabled()), (std::set<std::string>{pathOf("offon")}));
     EXPECT_EQ(listed(settings()->getPluginDisabled()), (std::set<std::string>{pathOf("onoff")}));

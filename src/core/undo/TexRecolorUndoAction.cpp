@@ -6,6 +6,7 @@
 #include <glib.h>  // for g_warning
 
 #include "control/Control.h"              // for Control
+#include "control/stylebar/StyleBarController.h"  // for StyleBarController
 #include "control/tools/EditSelection.h"  // for EditSelection
 #include "gui/MainWindow.h"               // for MainWindow
 #include "gui/XournalView.h"              // for XournalView
@@ -88,7 +89,7 @@ void TexRecolorUndoAction::tell(Control* control) {
                 }
             }
         }
-        control->notifyStyleBars();
+        control->getStyleBarController()->notifyChanged();
     }
 }
 

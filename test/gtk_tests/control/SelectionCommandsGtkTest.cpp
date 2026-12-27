@@ -38,6 +38,7 @@
 #include "control/pages/PageController.h"
 #include "control/stylebar/StyleBarController.h"
 #include "control/tools/EditSelection.h"
+#include "control/toolstyle/StyleController.h"  // for StyleController
 #include "control/xojfile/SaveHandler.h"
 #include "model/DocumentWrite.h"
 #include "model/LinkTarget.h"
@@ -639,10 +640,10 @@ auto SelectionCommandsGtk::selectionCommands() -> std::vector<SelectionCommand> 
              },
              SAME},
             {"colour", [this] { control->getToolHandler()->setColor(Color(0xff00aa11U), true); }, SAME},
-            {"size", [this] { control->setToolSize(TOOL_SIZE_VERY_THICK); }, SAME},
-            {"fill", [this] { control->setFill(true); }, SAME},
-            {"line style", [this] { control->setLineStyle("dash"); }, SAME},
-            {"font", [this] { control->fontChanged(XojFont("Serif", 21)); }, SAME},
+            {"size", [this] { control->getStyleController().setToolSize(TOOL_SIZE_VERY_THICK); }, SAME},
+            {"fill", [this] { control->getStyleController().setFill(true); }, SAME},
+            {"line style", [this] { control->getStyleController().setLineStyle("dash"); }, SAME},
+            {"font", [this] { control->getStyleController().fontChanged(XojFont("Serif", 21)); }, SAME},
             {"link",
              [this] { xournal->getSelection()->setLink(std::make_shared<UrlTarget>("https://example.invalid/")); },
              SAME},

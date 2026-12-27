@@ -17,6 +17,7 @@
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/RecolorParameters.h"
 #include "control/settings/Settings.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "control/zoom/ZoomControl.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/Layout.h"
@@ -347,7 +348,7 @@ TEST_F(Phase2CanvasSceneTest, ActiveOverlayUsesLayoutSpaceTilesAndClipsMultiTile
     pump(400);
 
     // Start a TextEditor overlay on page 0.
-    control->selectTool(TOOL_TEXT);
+    control->getToolController().selectTool(TOOL_TEXT);
     auto* pointer = gdk_seat_get_pointer(gdk_display_get_default_seat(gtk_widget_get_display(canvas())));
     PositionInputData pos{};
     pos.deviceId = DeviceId(pointer);

@@ -14,6 +14,7 @@
 
 #include "../PageViewTestPeer.h"
 #include "control/PageBackgroundChangeController.h"
+#include "control/ToolHandler.h"  // for ToolHandler
 #include "control/files/DocumentOpener.h"
 #include "control/layer/LayerController.h"
 #include "model/DocumentListener.h"

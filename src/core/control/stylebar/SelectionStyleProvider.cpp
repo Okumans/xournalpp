@@ -5,19 +5,20 @@
 #include <functional>  // for hash
 #include <optional>    // for optional
 
-#include "control/Control.h"              // for Control
-#include "control/ToolEnums.h"            // for TOOL_PEN, TOOL_HIGHLIGHTER, TOOL_SHAPE, ToolSize
-#include "control/ToolHandler.h"          // for ToolHandler
-#include "control/UndoRedoController.h"   // for UndoRedoController
-#include "control/tools/EditSelection.h"  // for EditSelection
-#include "control/tools/TextEditor.h"     // for TextEditor
-#include "gui/MainWindow.h"               // for MainWindow
-#include "gui/XournalView.h"              // for XournalView
-#include "model/Element.h"                // for Element, ELEMENT_SHAPE, ELEMENT_STROKE, ELEMENT_TEXT
-#include "model/Shape.h"                  // for Shape
-#include "model/Stroke.h"                 // for Stroke, StrokeTool
-#include "model/TexImage.h"               // for TexImage
-#include "model/Text.h"                   // for Text
+#include "control/Control.h"                    // for Control
+#include "control/ToolEnums.h"                  // for TOOL_PEN, TOOL_HIGHLIGHTER, TOOL_SHAPE, ToolSize
+#include "control/ToolHandler.h"                // for ToolHandler
+#include "control/UndoRedoController.h"         // for UndoRedoController
+#include "control/tools/EditSelection.h"        // for EditSelection
+#include "control/tools/TextEditor.h"           // for TextEditor
+#include "control/toolstyle/StyleController.h"  // for StyleController
+#include "gui/MainWindow.h"                     // for MainWindow
+#include "gui/XournalView.h"                    // for XournalView
+#include "model/Element.h"                      // for Element, ELEMENT_SHAPE, ELEMENT_STROKE, ELEMENT_TEXT
+#include "model/Shape.h"                        // for Shape
+#include "model/Stroke.h"                       // for Stroke, StrokeTool
+#include "model/TexImage.h"                     // for TexImage
+#include "model/Text.h"                         // for Text
 
 namespace xoj::stylebar {
 
@@ -414,7 +415,7 @@ void SelectionStyleProvider::apply(const StyleEdit& edit) {
     }
 
     if (hasTexImage && selection && allowed.color) {
-        control->recolorSelectedTexImages(*allowed.color);
+        control->getStyleController().recolorSelectedTexImages(*allowed.color);
     }
 }
 

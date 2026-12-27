@@ -23,6 +23,7 @@
 #include "control/settings/Settings.h"
 #include "control/stylebar/StyleBarController.h"  // for StyleBarController
 #include "control/stylebar/StyleBarModel.h"       // for uniform
+#include "control/toolstyle/StyleController.h"    // for StyleController
 #include "control/zoom/ZoomControl.h"             // for ZoomControl
 #include "gui/FlyingClickableIcon.h"
 #include "gui/MainWindow.h"       // for MainWindow
@@ -2486,7 +2487,7 @@ void TextEditor::finalizeEdition() {
     db->enableAction(Action::EDIT_LINK, window && window->getXournal()->getSelection());
     if (th->getToolType() == TOOL_TEXT) {
         // Back to the formatting the next new text box starts with
-        this->control->syncTextDefaultActions();
+        this->control->getStyleController().syncTextDefaultActions();
     }
     this->notifyStyleBar();
 

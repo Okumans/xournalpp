@@ -32,6 +32,7 @@
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "control/zoom/ZoomControl.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
@@ -284,7 +285,7 @@ protected:
 TEST_P(CanvasHiDpiRenderingTest, strokesAreRenderedAtDeviceResolutionWhileDrawingAndAfterCommit) {
     const double zoom = GetParam();
     // Select a styled tool before layout settles so the style bar is already shown when the page position is measured
-    control->selectTool(TOOL_PEN);
+    control->getToolController().selectTool(TOOL_PEN);
     // A tiling compositor resizes the window after it is shown: the zoom must not follow it
     control->getZoomControl()->setZoomFitMode(false);
     control->getZoomControl()->setZoom(zoom);
@@ -308,7 +309,7 @@ TEST_P(CanvasHiDpiRenderingTest, strokesAreRenderedAtDeviceResolutionWhileDrawin
     };
     for (Case c: {Case{"pen", TOOL_PEN}, Case{"highlighter", TOOL_HIGHLIGHTER}}) {
         SCOPED_TRACE(c.name);
-        control->selectTool(c.tool);
+        control->getToolController().selectTool(c.tool);
         // The style bar of the tool may leave the canvas another size: measure for each tool
         pump(300);
         auto* scroll = xv->getScrollHandling();

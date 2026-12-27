@@ -71,18 +71,20 @@ int applib_missing(lua_State* L) {
 }
 
 /// Adds the functions of `functions` to the table on top of the stack
-void addFunctions(lua_State* L, const luaL_Reg* functions) {
-    for (const luaL_Reg* entry = functions; entry->name; ++entry) {
-        pushGuarded(L, entry->func);
+void addFunctions(lua_State* L, const char* prefix, const xoj::plugin::api::ApiReg* functions) {
+    for (const xoj::plugin::api::ApiReg* entry = functions; entry->name; ++entry) {
+        const std::string qualified = std::string(prefix) + entry->name + "()";
+        pushGuarded(L, entry->func, entry->permission, qualified.c_str());
         lua_setfield(L, -2, entry->name);
     }
 }
 
 /// Makes the metatable of a handle, which gives it the methods
-void addHandleMethods(lua_State* L, const char* metatable, const luaL_Reg* methods) {
+void addHandleMethods(lua_State* L, const char* metatable, const char* prefix,
+                      const xoj::plugin::api::ApiReg* methods) {
     luaL_newmetatable(L, metatable);
     lua_newtable(L);
-    addFunctions(L, methods);
+    addFunctions(L, prefix, methods);
     lua_setfield(L, -2, "__index");
     lua_pop(L, 1);
 }
@@ -100,11 +102,11 @@ void addMissingFunctions(lua_State* L, std::index_sequence<I...>) {
  */
 int luaopen_app(lua_State* L) {
     lua_newtable(L);
-    for (const luaL_Reg* table:
+    for (const xoj::plugin::api::ApiReg* table:
          {xoj::plugin::api::actionsFunctions, xoj::plugin::api::dialogsFunctions, xoj::plugin::api::elementsFunctions,
           xoj::plugin::api::filesFunctions, xoj::plugin::api::fontsFunctions, xoj::plugin::api::pagesFunctions,
           xoj::plugin::api::uiFunctions, xoj::plugin::api::viewFunctions}) {
-        addFunctions(L, table);
+        addFunctions(L, "app.", table);
     }
 
     addMissingFunctions(L, std::make_index_sequence<MISSING_FUNCTIONS.size()>{});
@@ -170,32 +172,33 @@ int luaopen_xoj(lua_State* L) {
     lua_setfield(L, -2, "apiVersion");
 
     lua_newtable(L);
-    addFunctions(L, xoj::plugin::api::commandsFunctions);
+    addFunctions(L, "xoj.commands.", xoj::plugin::api::commandsFunctions);
     lua_setfield(L, -2, "commands");
 
     lua_newtable(L);
-    addFunctions(L, xoj::plugin::api::eventsFunctions);
+    addFunctions(L, "xoj.events.", xoj::plugin::api::eventsFunctions);
     lua_setfield(L, -2, "events");
 
     lua_newtable(L);
-    addFunctions(L, xoj::plugin::api::pluginFunctions);
+    addFunctions(L, "xoj.plugin.", xoj::plugin::api::pluginFunctions);
     lua_setfield(L, -2, "plugin");
 
     lua_newtable(L);
-    addFunctions(L, xoj::plugin::api::settingsFunctions);
+    addFunctions(L, "xoj.settings.", xoj::plugin::api::settingsFunctions);
     lua_setfield(L, -2, "settings");
 
     lua_newtable(L);
-    addFunctions(L, xoj::plugin::api::processFunctions);
+    addFunctions(L, "xoj.process.", xoj::plugin::api::processFunctions);
     lua_setfield(L, -2, "process");
 
-    addFunctions(L, xoj::plugin::api::timerFunctions);
-    addFunctions(L, xoj::plugin::api::toastFunctions);
+    addFunctions(L, "xoj.", xoj::plugin::api::timerFunctions);
+    addFunctions(L, "xoj.", xoj::plugin::api::toastFunctions);
 
-    addHandleMethods(L, xoj::plugin::api::COMMAND_METATABLE, xoj::plugin::api::commandMethods);
-    addHandleMethods(L, xoj::plugin::api::SUBSCRIPTION_METATABLE, xoj::plugin::api::subscriptionMethods);
-    addHandleMethods(L, xoj::plugin::api::TIMER_METATABLE, xoj::plugin::api::timerMethods);
-    addHandleMethods(L, xoj::plugin::api::PROCESS_METATABLE, xoj::plugin::api::processMethods);
+    addHandleMethods(L, xoj::plugin::api::COMMAND_METATABLE, "Command:", xoj::plugin::api::commandMethods);
+    addHandleMethods(L, xoj::plugin::api::SUBSCRIPTION_METATABLE,
+                     "Subscription:", xoj::plugin::api::subscriptionMethods);
+    addHandleMethods(L, xoj::plugin::api::TIMER_METATABLE, "Timer:", xoj::plugin::api::timerMethods);
+    addHandleMethods(L, xoj::plugin::api::PROCESS_METATABLE, "Process:", xoj::plugin::api::processMethods);
     return 1;
 }
 

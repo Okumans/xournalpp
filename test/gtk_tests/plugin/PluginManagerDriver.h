@@ -54,6 +54,8 @@ public:
     PluginManagerDriver(const PluginManagerDriver&) = delete;
     PluginManagerDriver& operator=(const PluginManagerDriver&) = delete;
 
+    GtkWindow* getWindow() const { return window; }
+
     void close() {
         if (window) {
             gtk_window_destroy(window);
@@ -81,6 +83,23 @@ public:
     void setOn(const std::string& name, bool on) const {
         gtk_switch_set_active(stateSwitch(name), on);
         ToolFixture::pump();
+    }
+
+    /// Clicks "Switch on" on an open permission question dialog (if one appeared)
+    void confirmEnable() const {
+        GListModel* windows = gtk_window_get_toplevels();
+        AdwMessageDialog* question = nullptr;
+        for (guint i = 0; i < g_list_model_get_n_items(windows); i++) {
+            auto* w = static_cast<GtkWindow*>(g_list_model_get_item(windows, i));
+            if (ADW_IS_MESSAGE_DIALOG(w) && adw_message_dialog_has_response(ADW_MESSAGE_DIALOG(w), "enable")) {
+                question = ADW_MESSAGE_DIALOG(w);
+            }
+            g_object_unref(w);
+        }
+        if (question) {
+            adw_message_dialog_response(question, "enable");
+            ToolFixture::pump();
+        }
     }
 
 private:

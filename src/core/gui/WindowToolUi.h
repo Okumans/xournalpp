@@ -1,0 +1,44 @@
+/*
+ * Xournal++
+ *
+ * The window as the tool and style commands see it
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#pragma once
+
+#include <vector>  // for vector
+
+#include "control/toolstyle/ToolUi.h"  // for ToolUi
+
+class Control;
+
+/// Asks the window each time: it may not be there yet, or any more
+class WindowToolUi final: public ToolUi {
+public:
+    explicit WindowToolUi(Control& control);
+
+    bool hasActions() const override;
+    void setActionVariant(Action action, GVariant* state) override;
+    void setActionEnabled(Action action, bool enabled) override;
+    void updateToolStatus() override;
+    void updateStyleBars() override;
+    void updateCursor() override;
+    bool hasCanvas() const override;
+    EditSelection* selection() const override;
+    TextEditor* textEditor() const override;
+    void clearSelection() override;
+    void clearSelectionEndText() override;
+    void selectElement(const PageRef& page, Layer* layer, Element* element) override;
+    void cancelToolInput() override;
+    void endTextAllPages() override;
+    void endLinkAllPages() override;
+    void endSplineAllPages() override;
+    void resetShapeRecognizers() override;
+    void recolorTexImages(const PageRef& page, Layer* layer, std::vector<TexImage*> images, Color color,
+                          xoj::util::GObjectSPtr<GCancellable> cancellable) override;
+
+private:
+    Control& control;
+};

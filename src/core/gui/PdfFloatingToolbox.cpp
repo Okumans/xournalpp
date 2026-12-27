@@ -21,6 +21,7 @@
 #include "control/edit/DocumentEditor.h"  // for DocumentEditor
 #include "control/tools/EditSelection.h"
 #include "control/tools/PdfElemSelection.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "gui/PageView.h"                       // for XojPageView
 #include "gui/XournalView.h"                    // for XournalView
 #include "gui/toolbarMenubar/icon/ColorIcon.h"  // for newGtkImage
@@ -554,7 +555,7 @@ void PdfFloatingToolbox::switchSelectTypeCb(GtkButton* button, PdfFloatingToolbo
     // Smart Select remains the active tool while the toolbox changes only
     // the style used to recompute the current PDF selection.
     if (activeType != ToolType::TOOL_SMART_SELECT) {
-        pft->theMainWindow->getControl()->selectTool(type);
+        pft->theMainWindow->getControl()->getToolController().selectTool(type);
     }
 
     pft->selectionStyle = PdfElemSelection::selectionStyleForToolType(type);

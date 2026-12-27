@@ -27,6 +27,7 @@
 #include "control/UndoRedoController.h"
 #include "control/stylebar/StyleBarController.h"
 #include "control/tools/EditSelection.h"
+#include "control/toolstyle/StyleController.h"  // for StyleController
 #include "control/xojfile/SaveHandler.h"
 #include "model/DocumentWrite.h"
 #include "model/Font.h"
@@ -627,10 +628,10 @@ TEST_F(SelectionReleaseGtk, aChangeBetweenTwoGesturesStays) {
     const auto sel = [this] { return xournal->getSelection(); };
     const std::vector<std::pair<const char*, std::function<void()>>> changes = {
             {"colour", [&] { control->getUndoRedoHandler()->addUndoAction(sel()->setColor(Color(0xff00aa11U))); }},
-            {"size", [&] { control->setToolSize(TOOL_SIZE_VERY_THICK); }},
-            {"fill", [&] { control->setFill(true); }},
-            {"line style", [&] { control->setLineStyle("dash"); }},
-            {"font", [&] { control->fontChanged(XojFont("Serif", 21)); }},
+            {"size", [&] { control->getStyleController().setToolSize(TOOL_SIZE_VERY_THICK); }},
+            {"fill", [&] { control->getStyleController().setFill(true); }},
+            {"line style", [&] { control->getStyleController().setLineStyle("dash"); }},
+            {"font", [&] { control->getStyleController().fontChanged(XojFont("Serif", 21)); }},
             {"text size", [&] { control->getUndoRedoHandler()->addUndoAction(sel()->setTextFontSize(19)); }},
             {"style bar",
              [&] {

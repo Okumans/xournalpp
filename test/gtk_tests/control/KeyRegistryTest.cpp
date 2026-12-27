@@ -14,6 +14,7 @@
 #include "control/files/DocumentOpener.h"
 #include "control/settings/ButtonConfig.h"
 #include "control/settings/Settings.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
 #include "gui/ShortcutSheet.h"
@@ -45,7 +46,7 @@ protected:
         control->initWindow(window.get(), true);
         window->populate(&paths);
         control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
-        control->selectTool(TOOL_PEN);
+        control->getToolController().selectTool(TOOL_PEN);
         window->show(nullptr);
         while (g_main_context_iteration(nullptr, false)) {}
     }
@@ -86,7 +87,7 @@ TEST_F(KeyRegistryGtkTest, everyToolKeySelectsThePaletteCommandsTool) {
             continue;
         }
         SCOPED_TRACE(b.keyLabel);
-        control->selectTool(TOOL_PEN == b.target ? TOOL_ERASER : TOOL_PEN);
+        control->getToolController().selectTool(TOOL_PEN == b.target ? TOOL_ERASER : TOOL_PEN);
         const std::string label = b.keyLabel;
         const bool shifted = label.starts_with("Shift+");
         ASSERT_EQ(label.size(), shifted ? 7u : 1u);
@@ -149,8 +150,8 @@ TEST_F(KeyRegistryGtkTest, iIsTextAndShiftIIsImage) {
 
 TEST_F(KeyRegistryGtkTest, defaultToolOfAFreshConfigurationIsSmartSelect) {
     EXPECT_EQ(control->getSettings()->getButtonConfig(BUTTON_DEFAULT)->getAction(), TOOL_SMART_SELECT);
-    control->selectTool(TOOL_ERASER);
-    control->selectDefaultTool();
+    control->getToolController().selectTool(TOOL_ERASER);
+    control->getToolController().selectDefaultTool();
     EXPECT_EQ(control->getToolHandler()->getToolType(), TOOL_SMART_SELECT);
 }
 
