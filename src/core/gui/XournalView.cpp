@@ -1002,9 +1002,13 @@ void XournalView::cancelActiveToolInput() const {
     }
 }
 
+bool XournalView::hasGestureHoldingElements() const {
+    return std::any_of(this->viewPages.begin(), this->viewPages.end(),
+                       [](const auto& v) { return v->gestureHoldsElements(); });
+}
+
 void XournalView::endGesturesHoldingElements() const {
-    if (std::any_of(this->viewPages.begin(), this->viewPages.end(),
-                    [](const auto& v) { return v->gestureHoldsElements(); })) {
+    if (hasGestureHoldingElements()) {
         cancelActiveToolInput();
     }
 }

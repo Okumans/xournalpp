@@ -59,7 +59,7 @@ Element& Element::operator=(Element&& other) noexcept {
     return *this;
 }
 
-auto Element::copyForOutput() const -> ElementPtr {
+auto Element::cloneWithId() const -> ElementPtr {
     auto copy = clone();
     copy->id = this->id;
     return copy;

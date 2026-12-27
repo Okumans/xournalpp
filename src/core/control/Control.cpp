@@ -33,6 +33,8 @@
 #include "control/canvastool/CanvasToolRegistry.h"  // for CanvasToolRegistry
 #include "control/commands/CommandRegistry.h"       // for CommandRegistry
 #include "control/commands/PlaceholderRegistry.h"   // for PlaceholderRegistry
+#include "control/edit/DocumentEditor.h"            // for DocumentEditor
+#include "control/edit/WindowWork.h"                // for WindowWork
 #include "control/events/AppEvents.h"               // for AppEvents
 #include "control/events/DocumentEventSource.h"     // for DocumentEventSource
 #include "control/exportformat/ExportFormat.h"      // for ExportFormat
@@ -223,6 +225,8 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
     this->layerController = new LayerController(this);
     this->layerController->registerListener(this);
 
+    this->windowWork = std::make_unique<xoj::edit::WindowWork>(*this);
+    this->documentEditor = std::make_unique<xoj::edit::DocumentEditor>(*this->doc, *this->undoRedo, *this->windowWork);
     this->commands = std::make_unique<CommandRegistry>([this]() { endGesturesHoldingElements(); });
     this->placeholders = std::make_unique<PlaceholderRegistry>();
     this->pluginController = new PluginController(this);
@@ -326,6 +330,7 @@ Control::~Control() {
     this->pluginController = nullptr;
     delete this->clipboardHandler;
     this->clipboardHandler = nullptr;
+    this->documentEditor.reset();
     delete this->undoRedo;
     this->undoRedo = nullptr;
     delete this->settings;

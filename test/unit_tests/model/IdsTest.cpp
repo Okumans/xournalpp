@@ -64,7 +64,7 @@ TEST(Ids, aCopyOfAnElementIsAnotherOne) {
         EXPECT_NE(id, ElementId::NONE);
         EXPECT_NE(e->clone()->getElementId(), id);
         EXPECT_NE(e->clone()->getElementId(), e->clone()->getElementId());
-        EXPECT_EQ(e->copyForOutput()->getElementId(), id);
+        EXPECT_EQ(e->cloneWithId()->getElementId(), id);
         EXPECT_EQ(e->getElementId(), id);
     }
 }
