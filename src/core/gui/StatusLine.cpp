@@ -125,7 +125,7 @@ void StatusLine::updateHint() {
 }
 
 void StatusLine::documentChanged(DocumentChangeType) { updatePage(control.getCurrentPageNo()); }
-void StatusLine::pageInserted(size_t) { updatePage(control.getCurrentPageNo()); }
+void StatusLine::pageInserted(size_t, const PageRef&) { updatePage(control.getCurrentPageNo()); }
 void StatusLine::pageDeleted(size_t) { updatePage(control.getCurrentPageNo()); }
 void StatusLine::pageSelected(size_t page) { updatePage(page); }
 

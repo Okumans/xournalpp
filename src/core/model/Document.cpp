@@ -548,8 +548,6 @@ void Document::resetPdf() {
     this->prunedPdfCache = {};
 }
 
-void Document::setPageSize(PageRef p, double width, double height) { p->setSize(width, height); }
-
 auto Document::getPageWidth(PageRef p) -> double { return p->getWidth(); }
 
 auto Document::getPageHeight(PageRef p) -> double { return p->getHeight(); }
@@ -572,7 +570,52 @@ void Document::insertPage(const PageRef& p, size_t position) {
     updateIndexPageNumbers();
 }
 
+void Document::insertPages(const std::vector<PagePlace>& places) {
+    std::vector<PageRef> result;
+    result.reserve(this->pages.size() + places.size());
+    auto old = this->pages.begin();
+    for (const auto& [number, page]: places) {
+        for (; result.size() < number && old != this->pages.end(); ++old) {
+            result.push_back(std::move(*old));
+        }
+        result.push_back(page);
+    }
+    std::move(old, this->pages.end(), std::back_inserter(result));
+    this->pages = std::move(result);
+
+    updateIndexPageNumbers();
+}
+
+void Document::deletePages(const std::vector<PagePlace>& places) {
+    auto place = places.begin();
+    size_t kept = 0;
+    for (size_t i = 0; i < this->pages.size(); ++i) {
+        if (place != places.end() && place->number == i) {
+            ++place;
+        } else if (const size_t to = kept++; to != i) {
+            this->pages[to] = std::move(this->pages[i]);
+        }
+    }
+    this->pages.resize(kept);
+
+    updateIndexPageNumbers();
+}
+
+void Document::movePages(const std::vector<std::pair<size_t, size_t>>& moves) {
+    for (const auto& [oldPos, newPos]: moves) {
+        changePlace(oldPos, newPos);
+    }
+
+    updateIndexPageNumbers();
+}
+
 void Document::movePage(size_t oldPos, size_t newPos) {
+    changePlace(oldPos, newPos);
+
+    updateIndexPageNumbers();
+}
+
+void Document::changePlace(size_t oldPos, size_t newPos) {
     if (oldPos == newPos || oldPos >= this->pages.size() || newPos >= this->pages.size()) {
         return;
     }
@@ -587,8 +630,6 @@ void Document::movePage(size_t oldPos, size_t newPos) {
         }
     }
     this->pages[newPos] = std::move(page);
-
-    updateIndexPageNumbers();
 }
 
 void Document::addPage(const PageRef& p) {
@@ -597,15 +638,9 @@ void Document::addPage(const PageRef& p) {
     updateIndexPageNumbers();
 }
 
-auto Document::indexOf(const PageRef& page) -> size_t {
-    for (size_t i = 0; i < this->pages.size(); i++) {
-        PageRef pg = this->pages[i];
-        if (pg == page) {
-            return i;
-        }
-    }
-
-    return npos;
+auto Document::indexOf(const PageRef& page) const -> size_t {
+    const auto it = std::find(this->pages.begin(), this->pages.end(), page);
+    return it == this->pages.end() ? npos : static_cast<size_t>(it - this->pages.begin());
 }
 
 auto Document::getPage(size_t page) const -> PageRef {

@@ -282,7 +282,7 @@ TEST_F(LateCallbacksGtk, pagesChangeWhileABackgroundJobRuns) {
     doc->lock();
     doc->insertPage(std::make_shared<XojPage>(595, 842), 1);
     doc->unlock();
-    control->firePageInserted(1);
+    control->firePageInserted(1, doc->getPage(1));
     doc->lock();
     doc->movePage(1, 0);
     doc->unlock();

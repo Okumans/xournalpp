@@ -2,8 +2,8 @@
  * Xournal++
  *
  * The recorder of changes, with a document and no window: random sequences of inserting, removing, replacing
- * and moving elements, and of inserting, removing and moving layers, are undone, redone and rolled back, and the
- * document is what it was each time
+ * and moving elements, and of inserting, removing and moving layers and pages, are undone, redone and rolled back, and
+ * the document is what it was each time
  *
  * @license GNU GPLv2 or later
  */
@@ -20,7 +20,9 @@
 #include "control/xojfile/SaveHandler.h"
 #include "model/Document.h"
 #include "model/DocumentHandler.h"
+#include "model/DocumentListener.h"
 #include "model/Layer.h"
+#include "model/PageBackground.h"
 #include "model/PageListener.h"
 #include "model/Stroke.h"
 #include "model/XojPage.h"
@@ -415,6 +417,257 @@ TEST(EditRecorderTest, togetherLocksTheDocumentOnce) {
     f.doc.unlock();
     EXPECT_EQ(f.state(), start);
     EXPECT_EQ(edit.finish("nothing"), nullptr);
+}
+
+/// Follows the announcements about the list of pages, as the views do
+struct PageListMirror: DocumentListener {
+    explicit PageListMirror(Document& doc): doc(doc) {
+        list = pages();
+        registerListener(doc.getHandler());
+    }
+    std::vector<PageRef> pages() const {
+        std::vector<PageRef> all;
+        for (size_t i = 0; i < doc.getPageCount(); ++i) {
+            all.push_back(doc.getPage(i));
+        }
+        return all;
+    }
+    void pageInserted(size_t number, const PageRef& page) override {
+        ASSERT_LE(number, list.size());
+        list.insert(list.begin() + static_cast<ptrdiff_t>(number), page);
+    }
+    void pageDeleted(size_t number) override {
+        ASSERT_LT(number, list.size());
+        list.erase(list.begin() + static_cast<ptrdiff_t>(number));
+    }
+    void pageMoved(size_t from, size_t to) override {
+        ASSERT_LT(std::max(from, to), list.size());
+        PageRef page = list[from];
+        list.erase(list.begin() + static_cast<ptrdiff_t>(from));
+        list.insert(list.begin() + static_cast<ptrdiff_t>(to), std::move(page));
+    }
+    void pageListChanged() override {
+        ++listChanges;
+        EXPECT_EQ(list, pages()) << "everybody knows the new numbers";
+    }
+    void pageSizeChanged(size_t page) override { sizes.push_back(page); }
+    void pageChanged(size_t page) override { looks.push_back(page); }
+
+    Document& doc;
+    std::vector<PageRef> list;
+    std::vector<size_t> sizes;
+    std::vector<size_t> looks;
+    int listChanges = 0;
+};
+
+class PagesFixture {
+public:
+    explicit PagesFixture(unsigned seed): random(seed), doc(&handler) {
+        for (size_t i = 2 + below(6); i > 0; --i) {
+            doc.addPage(newPage());
+        }
+    }
+
+    size_t below(size_t n) { return std::uniform_int_distribution<size_t>(0, n - 1)(random); }
+    PageRef newPage() { return std::make_shared<XojPage>(++counter, 100); }
+
+    /// The very same objects in the same order, and what the recorder can change of them
+    std::string state() const {
+        std::string res;
+        for (size_t i = 0; i < doc.getPageCount(); ++i) {
+            const PageRef page = doc.getPage(i);
+            res += std::to_string(reinterpret_cast<uintptr_t>(page.get())) + " " + std::to_string(page->getWidth()) +
+                   "x" + std::to_string(page->getHeight()) + " " +
+                   std::to_string(static_cast<int>(page->getBackgroundType().format)) + " " +
+                   std::to_string(page->getPdfPageNr()) + " " + std::to_string(uint32_t(page->getBackgroundColor())) +
+                   "|";
+        }
+        return res;
+    }
+
+    std::vector<PageRef> some() {
+        std::vector<PageRef> chosen;
+        for (size_t i = 0; i < doc.getPageCount(); ++i) {
+            if (below(3) == 0) {
+                chosen.push_back(doc.getPage(i));
+            }
+        }
+        std::shuffle(chosen.begin(), chosen.end(), random);
+        return chosen;
+    }
+
+    void change(EditRecorder& edit) {
+        for (size_t n = 1 + below(6); n > 0; --n) {
+            const size_t count = doc.getPageCount();
+            const PageRef page = doc.getPage(below(count));
+            switch (below(6)) {
+                case 0: {
+                    std::vector<PageRef> added;
+                    for (size_t i = below(4); i > 0; --i) {
+                        // Also one which was in the document before
+                        const bool again = !gone.empty() && below(2) == 0;
+                        added.push_back(again ? gone.back() : newPage());
+                        if (again) {
+                            gone.pop_back();
+                        }
+                    }
+                    const size_t number = below(count + 1);
+                    edit.insertPages(added, number);
+                    ASSERT_EQ(doc.getPageCount(), count + added.size());
+                    for (size_t i = 0; i < added.size(); ++i) {
+                        ASSERT_EQ(doc.getPage(number + i), added[i]);
+                    }
+                    break;
+                }
+                case 1: {
+                    const auto removed = some();
+                    if (removed.size() < count) {
+                        edit.removePages(removed);
+                        ASSERT_EQ(doc.getPageCount(), count - removed.size());
+                        gone.insert(gone.end(), removed.begin(), removed.end());
+                    }
+                    break;
+                }
+                case 2: {
+                    auto moved = some();
+                    const size_t before = below(count + 1);
+                    std::vector<PageRef> want, block;
+                    for (size_t i = 0; i <= count; ++i) {
+                        if (i == before) {
+                            for (size_t k = 0; k < count; ++k) {
+                                if (std::find(moved.begin(), moved.end(), doc.getPage(k)) != moved.end()) {
+                                    want.push_back(doc.getPage(k));
+                                }
+                            }
+                        }
+                        if (i < count && std::find(moved.begin(), moved.end(), doc.getPage(i)) == moved.end()) {
+                            want.push_back(doc.getPage(i));
+                        }
+                    }
+                    edit.movePages(moved, before);
+                    for (size_t i = 0; i < count; ++i) {
+                        ASSERT_EQ(doc.getPage(i), want[i]);
+                    }
+                    break;
+                }
+                case 3:
+                    edit.setPageSize(page, {++counter, 200});
+                    break;
+                case 4:
+                    edit.setBackground(page, PageBackground::ofPdfPage(below(9)), {++counter, 300});
+                    break;
+                default: {
+                    PageBackground paper{PageType(PageTypeFormat::Graph)};
+                    paper.color = Color(static_cast<uint32_t>(below(0xffffff)));
+                    edit.setBackground(page, paper);
+                    ASSERT_EQ(page->getBackground(), paper);
+                    break;
+                }
+            }
+        }
+    }
+
+    std::mt19937 random;
+    DocumentHandler handler;
+    Document doc;
+    std::vector<PageRef> gone;
+    double counter = 0;
+};
+
+TEST(EditRecorderTest, randomSequencesOnPagesAreUndoneRedoneAndRolledBackExactly) {
+    for (unsigned seed = 0; seed < 3000; ++seed) {
+        SCOPED_TRACE("seed " + std::to_string(seed));
+        PagesFixture f(seed);
+        PageListMirror mirror(f.doc);
+        const std::string start = f.state();
+        EditRecorder edit(f.doc);
+        f.change(edit);
+        const std::string middle = f.state();
+        const bool told = f.below(2) == 0;
+        if (told) {
+            edit.tell();
+            ASSERT_EQ(mirror.list, mirror.pages());
+        }
+        f.change(edit);
+        const std::string end = f.state();
+        if (f.below(3) == 0) {
+            edit.rollback();
+            ASSERT_EQ(f.state(), start);
+            ASSERT_EQ(mirror.list, mirror.pages());
+            continue;
+        }
+        edit.tell();
+        ASSERT_EQ(mirror.list, mirror.pages());
+        const auto step = edit.finish("step");
+        if (!step) {
+            ASSERT_EQ(end, start);
+            continue;
+        }
+        for (int round = 0; round < 2; ++round) {
+            ASSERT_TRUE(step->undo(nullptr));
+            ASSERT_EQ(f.state(), start);
+            ASSERT_EQ(mirror.list, mirror.pages());
+            ASSERT_TRUE(step->redo(nullptr));
+            ASSERT_EQ(f.state(), end);
+            ASSERT_EQ(mirror.list, mirror.pages());
+        }
+        if (::testing::Test::HasFailure()) {
+            return;
+        }
+    }
+}
+
+TEST(EditRecorderTest, changesOfPagesWhichChangeNothingMakeNoStep) {
+    PagesFixture f(1);
+    PageListMirror mirror(f.doc);
+    const PageRef page = f.doc.getPage(0);
+    const PageRef stranger = f.newPage();
+    EditRecorder edit(f.doc);
+    edit.insertPages({}, 0);
+    edit.removePages({});
+    edit.removePages({stranger});
+    edit.movePages({}, 0);
+    edit.movePages({stranger}, 0);
+    edit.movePages({page}, 0);
+    edit.movePages({page}, 1);
+    edit.movePages({f.doc.getPage(1), page}, 1);
+    edit.setPageSize(page, {page->getWidth(), page->getHeight()});
+    edit.setBackground(page, page->getBackground());
+    edit.tell();
+    EXPECT_EQ(edit.finish("nothing"), nullptr);
+    EXPECT_EQ(mirror.listChanges, 0);
+    EXPECT_TRUE(mirror.sizes.empty() && mirror.looks.empty());
+}
+
+TEST(EditRecorderTest, aNewPaperIsToldWithTheNumberWhichThePageHasThen) {
+    PagesFixture f(1);
+    PageListMirror mirror(f.doc);
+    const PageRef page = f.doc.getPage(0);
+    EditRecorder edit(f.doc);
+    edit.setPageSize(page, {500, 500});
+    edit.setBackground(page, {PageType(PageTypeFormat::Graph)});
+    edit.insertPages({f.newPage(), f.newPage()}, 0);
+    edit.tell();
+    EXPECT_EQ(mirror.sizes, std::vector<size_t>{2});
+    EXPECT_EQ(mirror.looks, std::vector<size_t>{2});
+    const auto step = edit.finish("step");
+    step->undo(nullptr);
+    EXPECT_EQ(mirror.sizes, (std::vector<size_t>{2, 0}));
+    EXPECT_EQ(mirror.looks, (std::vector<size_t>{2, 0}));
+}
+
+TEST(EditRecorderTest, aNewPaperOfAPageWhichIsGoneIsToldToNobody) {
+    PagesFixture f(1);
+    PageListMirror mirror(f.doc);
+    const PageRef page = f.newPage();
+    EditRecorder edit(f.doc);
+    edit.setPageSize(page, {400, 500});
+    edit.tell();
+    const auto step = edit.finish("step");
+    EXPECT_TRUE(step->undo(nullptr));
+    EXPECT_TRUE(mirror.sizes.empty());
+    ASSERT_TRUE(f.doc.try_lock());
+    f.doc.unlock();
 }
 
 }  // namespace

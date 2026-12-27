@@ -23,6 +23,7 @@
 #include <string>         // for string
 #include <thread>         // for thread
 #include <unordered_map>  // for unordered_map
+#include <utility>        // for pair
 #include <vector>         // for vector
 
 #include <cairo.h>  // for cairo_surface_t
@@ -36,15 +37,21 @@
 
 #include "ElementInsertionPosition.h"  // for InsertionOrder, ElementPtr
 #include "Extras.h"                    // for Extras
-#include "LinkDestination.h"  // for TocEntry
-#include "LinkTarget.h"       // for PageNumbers, PageId
-#include "PageRef.h"          // for PageRef
-#include "filesystem.h"       // for path
+#include "LinkDestination.h"           // for TocEntry
+#include "LinkTarget.h"                // for PageNumbers, PageId
+#include "PageRef.h"                   // for PageRef
+#include "filesystem.h"                // for path
 
 class DocumentHandler;
 class ElementHolder;
 class Layer;
 class XojPdfBookmarkIterator;
+
+/// A page and its number, 0-based
+struct PagePlace {
+    size_t number;
+    PageRef page;
+};
 
 class Document: public PageNumbers {
 public:
@@ -77,6 +84,8 @@ public:
     XojPdfPageSPtr getPdfPage(size_t page) const;
     const XojPdfDocument& getPdfDocument() const;
 
+    // Do not change the list of pages directly, use EditRecorder: it writes the undo step and tells the listeners
+
     void insertPage(const PageRef& p, size_t position);
     void movePage(size_t oldPos, size_t newPos);
     void addPage(const PageRef& p);
@@ -85,11 +94,22 @@ public:
     PageRef getPage(size_t page) const;
     void deletePage(size_t pNr);
 
-    static void setPageSize(PageRef p, double width, double height);
+    // Many at once, in one pass over the pages
+
+    /// Each page gets its number in the resulting list. In ascending order of the numbers
+    void insertPages(const std::vector<PagePlace>& places);
+    /// By their numbers now, in ascending order
+    void deletePages(const std::vector<PagePlace>& places);
+    /// One after the other, from the first number to the second
+    void movePages(const std::vector<std::pair<size_t, size_t>>& moves);
+
     static double getPageWidth(PageRef p);
     static double getPageHeight(PageRef p);
 
-    size_t indexOf(const PageRef& page);
+    size_t indexOf(const PageRef& page) const;
+
+    /// Whom to tell about changes of the document. May be null
+    DocumentHandler* getHandler() const { return handler; }
 
     /**
      * @return The last error message to show to the user
@@ -191,6 +211,8 @@ public:
     inline void setPathStorageMode(Util::PathStorageMode m) { pathStorageMode = m; }
 
 private:
+    /// movePage() without the page numbers of the bookmarks
+    void changePlace(size_t oldPos, size_t newPos);
     void buildContentsModel();
     void freeTreeContentModel();
     void buildTreeContentsModel(std::vector<TocEntry>& entries, XojPdfBookmarkIterator* iter);

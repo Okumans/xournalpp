@@ -45,7 +45,6 @@
 #include "pdf/base/XojPdfDocument.h"
 #include "pdf/base/XojPdfExport.h"
 #include "pdf/base/XojPdfExportFactory.h"
-#include "undo/MovePagesUndoAction.h"
 #include "undo/TransformPagesUndoAction.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/PathUtil.h"
@@ -151,58 +150,6 @@ std::string readFileRaw(const fs::path& path) {
 }
 
 }  // namespace
-
-TEST(PdfOperations, MovePagesUndoActionComputeMovesAllPatterns) {
-    // [A(0), B(1), C(2), D(3), E(4)]
-    auto apply = [](std::vector<char> v, const std::vector<size_t>& oldIdx, size_t insertBefore) {
-        auto moves = MovePagesUndoAction::computeMoves(oldIdx, insertBefore, v.size());
-        for (const auto& [from, to]: moves) {
-            char c = v[from];
-            if (from < to) {
-                for (size_t i = from; i < to; ++i) {
-                    v[i] = v[i + 1];
-                }
-            } else {
-                for (size_t i = from; i > to; --i) {
-                    v[i] = v[i - 1];
-                }
-            }
-            v[to] = c;
-        }
-        return std::pair{v, moves};
-    };
-
-    // Move {0, 2} to end
-    auto [r1, m1] = apply({'A', 'B', 'C', 'D', 'E'}, {0, 2}, 5);
-    EXPECT_EQ(r1, (std::vector<char>{'B', 'D', 'E', 'A', 'C'}));
-    EXPECT_FALSE(m1.empty());
-
-    // Move mixed left+right subset {A, E} before D
-    auto [r2, m2] = apply({'A', 'B', 'C', 'D', 'E'}, {0, 4}, 3);
-    EXPECT_EQ(r2, (std::vector<char>{'B', 'C', 'A', 'E', 'D'}));
-    EXPECT_FALSE(m2.empty());
-
-    // Reverse moves restore exact original order
-    for (auto it = m2.rbegin(); it != m2.rend(); ++it) {
-        char c = r2[it->second];
-        if (it->second < it->first) {
-            for (size_t i = it->second; i < it->first; ++i) {
-                r2[i] = r2[i + 1];
-            }
-        } else {
-            for (size_t i = it->second; i > it->first; --i) {
-                r2[i] = r2[i - 1];
-            }
-        }
-        r2[it->first] = c;
-    }
-    EXPECT_EQ(r2, (std::vector<char>{'A', 'B', 'C', 'D', 'E'}));
-
-    // No-op suppression
-    EXPECT_TRUE(MovePagesUndoAction::computeMoves({1, 2}, 1, 5).empty());
-    EXPECT_TRUE(MovePagesUndoAction::computeMoves({1, 2}, 2, 5).empty());
-    EXPECT_TRUE(MovePagesUndoAction::computeMoves({1, 2}, 3, 5).empty());
-}
 
 TEST(PdfOperations, BackgroundImageRotationIsClockwiseAndCopyOnWrite) {
     GdkPixbuf* raw = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, 20, 10);

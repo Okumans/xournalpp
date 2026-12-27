@@ -41,6 +41,7 @@
 #include "control/xojfile/SaveHandler.h"
 #include "model/LinkTarget.h"
 #include "model/PageTransform.h"
+#include "model/PaperSize.h"
 #include "model/Shape.h"
 #include "model/ShapeBinding.h"
 #include "model/Text.h"
@@ -419,8 +420,19 @@ auto SelectionCommandsGtk::commands() -> std::vector<Command> {
             {"resize the page",
              doing([=, this] { transform(0, xoj::PageChange::Fit::SCALE, xoj::PageSize(400, 500)); })},
             {"page background", doing([=, this] {
-                 control->getPageBackgroundChangeController()->changeCurrentPageBackground(
+                 control->getPageBackgroundChangeController()->changeBackground({control->getCurrentPage()},
+                                                                                PageType(PageTypeFormat::Graph));
+             })},
+            {"page background of all pages", doing([=, this] {
+                 control->getPageBackgroundChangeController()->applyBackgroundToAllPages(
                          PageType(PageTypeFormat::Graph));
+             })},
+            {"page size", doing([=, this] {
+                 control->getPageBackgroundChangeController()->changePageSize({control->getCurrentPage()},
+                                                                              PaperSize(700, 900));
+             })},
+            {"page color", doing([=, this] {
+                 control->getPageController().setBackgroundColor(control->getCurrentPage(), Color(0xffffee00U));
              })},
             {"go to the other page", doing([=, this] { showPage(0); })},
             // Reading
@@ -498,6 +510,7 @@ auto SelectionCommandsGtk::commands() -> std::vector<Command> {
     lua("app.addStrokes", "app.addStrokes{ strokes = { { x = {10, 50}, y = {10, 10} } } }");
     lua("app.addTexts", "app.addTexts{ texts = { { text = 'new', x = 10, y = 10 } } }");
     lua("app.setCurrentLayerName", "app.setCurrentLayerName('other')");
+    lua("app.setPageSize", "app.setPageSize(700, 900)");
     lua("app.setLayerVisibility", "app.setLayerVisibility(false)");
 #endif
     return all;

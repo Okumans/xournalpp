@@ -10,7 +10,8 @@
 #include "control/PageBackgroundChangeController.h"
 #include "control/pagetype/PageTypeHandler.h"  // for PageTypeInfo, Pag...
 #include "gui/menus/StaticAssertActionNamespace.h"
-#include "util/i18n.h"  // for _
+#include "model/XojPage.h"  // for XojPage
+#include "util/i18n.h"      // for _
 #include "util/raii/GVariantSPtr.h"
 
 #include "Menubar.h"
@@ -67,7 +68,9 @@ PageTypeSubmenu::PageTypeSubmenu(PageTypeHandler* typesHandler, PageBackgroundCh
 
     g_signal_connect(G_OBJECT(applyToAllPagesAction.get()), "activate",
                      G_CALLBACK(+[](GSimpleAction*, GVariant*, PageBackgroundChangeController* controller) {
-                         controller->applyCurrentPageBackgroundToAll();
+                         if (const PageRef current = controller->currentPage()) {
+                             controller->applyBackgroundToAllPages(current->getBackgroundType());
+                         }
                      }),
                      this->controller);
 }
@@ -90,6 +93,6 @@ void PageTypeSubmenu::entryChosen(GVariant*, const PageTypeInfo* info) {
     }
     // A special type asks which page or image to use, so it can be chosen again for a page that already has it
     if (info->page.isSpecial() || this->selectedPT != info->page) {
-        this->controller->changeCurrentPageBackground(info->page);
+        this->controller->changeBackground({this->controller->currentPage()}, info->page);
     }
 }

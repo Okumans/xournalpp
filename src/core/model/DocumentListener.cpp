@@ -26,10 +26,12 @@ void DocumentListener::pageSizeChanged(size_t page) {}
 
 void DocumentListener::pageChanged(size_t page) {}
 
-void DocumentListener::pageInserted(size_t page) {}
+void DocumentListener::pageInserted(size_t number, const PageRef& page) {}
 
 void DocumentListener::pageDeleted(size_t page) {}
 
 void DocumentListener::pageMoved(size_t oldPos, size_t newPos) {}
+
+void DocumentListener::pageListChanged() {}
 
 void DocumentListener::pageSelected(size_t page) {}

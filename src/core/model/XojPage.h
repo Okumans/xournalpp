@@ -23,12 +23,11 @@
 #include "util/PointerContainerView.h"
 #include "util/Util.h"  // for npos
 
-#include "BackgroundImage.h"  // for BackgroundImage
-#include "Extras.h"           // for Extras
-#include "Ids.h"              // for ElementId, PageId
-#include "Layer.h"            // for Layer, Layer::Index
-#include "PageHandler.h"      // for PageHandler
-#include "PageType.h"         // for PageType
+#include "Extras.h"          // for Extras
+#include "Ids.h"             // for ElementId, PageId
+#include "Layer.h"           // for Layer, Layer::Index
+#include "PageBackground.h"  // for PageBackground, BackgroundImage, PageType
+#include "PageHandler.h"     // for PageHandler
 
 class Element;
 
@@ -59,15 +58,16 @@ protected:
     void setLayerVisible(Layer::Index layerId, bool visible);
 
 public:
-    // Also set the size over doc->setPageSize!
+    // The size, the background and its parts: as above, use EditRecorder for a page which is in a document
+
+    const PageBackground& getBackground() const { return background; }
+    void setBackground(PageBackground value) { background = std::move(value); }
+
     void setBackgroundPdfPageNr(size_t page);
 
     void setBackgroundType(const PageType& bgType);
     const PageType& getBackgroundType() const;
 
-    /**
-     * Do not call this, cal doc->setPageSize(Page * p, double width, double height);
-     */
     void setSize(double width, double height);
 
     double getWidth() const;
@@ -129,10 +129,7 @@ private:
 
     PageId id = newPageId();
 
-    /**
-     * The Background image if any
-     */
-    BackgroundImage backgroundImage;
+    PageBackground background{PageType(PageTypeFormat::Lined)};
 
     /**
      * The size of the page
@@ -149,21 +146,6 @@ private:
      * The current selected layer ID
      */
     Layer::Index currentLayer = npos;
-
-    /**
-     * The Background Type of the page
-     */
-    PageType bgType;
-
-    /**
-     * If the page has a PDF background, the page number of the PDF Page
-     */
-    size_t pdfBackgroundPage = npos;
-
-    /**
-     * The background color if the background type is plain
-     */
-    Color backgroundColor{Colors::white};
 
     /**
      * Background visible

@@ -26,7 +26,7 @@ public:
     void documentChanged(DocumentChangeType type) override;
     void pageSizeChanged(size_t page) override;
     void pageChanged(size_t page) override;
-    void pageInserted(size_t page) override;
+    void pageInserted(size_t number, const PageRef& page) override;
     void pageDeleted(size_t page) override;
     void pageMoved(size_t oldPos, size_t newPos) override;
     void pageSelected(size_t page) override;

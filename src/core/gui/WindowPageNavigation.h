@@ -23,11 +23,13 @@ public:
 
     size_t currentPage() const override;
     std::vector<size_t> selectedPages() const override;
-    void endEditing() override;
+    void finishInput() override;
+    void endSelection() override;
     void scrollToPage(size_t page) override;
     void selectPage(size_t page) override;
     void updatePageNumbers() override;
     void updateCursor() override;
+    void showPageType(const PageType& type) override;
     void setActionEnabled(Action action, bool enabled) override;
     void showError(const std::string& message) override;
 

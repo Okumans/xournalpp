@@ -34,7 +34,6 @@
 #include "model/XojPage.h"
 #include "undo/EditRecorder.h"
 #include "undo/GroupUndoAction.h"
-#include "undo/PageSizeChangeUndoAction.h"
 #include "undo/UndoAction.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -203,19 +202,6 @@ TEST(PhaseC1AudioUndo, documentClearDocumentLockOwnership) {
     doc.unlock();
     EXPECT_TRUE(doc.try_lock());
     doc.unlock();
-}
-
-TEST(PhaseC1AudioUndo, pageSizeChangeUndoReleasesLockOnMissingPage) {
-    auto control = makeHeadlessControl();
-    Document* doc = control->getDocument();
-    auto orphanPage = std::make_shared<XojPage>(200.0, 300.0);
-
-    PageSizeChangeUndoAction action(orphanPage, 400.0, 500.0);
-    EXPECT_FALSE(action.undo(control.get()));
-
-    // Document lock must not be leaked on pageNr == npos early return
-    ASSERT_TRUE(doc->try_lock());
-    doc->unlock();
 }
 
 TEST(PhaseC1AudioUndo, groupUndoActionReversesWithoutShortCircuit) {
