@@ -632,7 +632,7 @@ TEST_F(SelectionReleaseGtk, aChangeBetweenTwoGesturesStays) {
             {"fill", [&] { control->getStyleController().setFill(true); }},
             {"line style", [&] { control->getStyleController().setLineStyle("dash"); }},
             {"font", [&] { control->getStyleController().fontChanged(XojFont("Serif", 21)); }},
-            {"text size", [&] { control->getUndoRedoHandler()->addUndoAction(sel()->setTextFontSize(19)); }},
+            {"text size", [&] { control->getStyleBarController()->apply({.fontSize = 19}); }},
             {"style bar",
              [&] {
                  xoj::stylebar::StyleEdit change;
@@ -650,7 +650,7 @@ TEST_F(SelectionReleaseGtk, aChangeBetweenTwoGesturesStays) {
                  UndoRedoController::redo(control.get());
              }},
             {"duplicate", [&] { sel()->copySelection(); }},
-            {"bold", [&] { control->getUndoRedoHandler()->addUndoAction(sel()->setTextBold(true)); }},
+            {"bold", [&] { control->getStyleBarController()->apply({.bold = true}); }},
             {"somebody else",
              [&] {
                  edit([&] {

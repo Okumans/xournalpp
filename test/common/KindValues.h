@@ -29,6 +29,7 @@ inline const std::vector<std::string> ELEMENTS = {"pen",   "plain", "filled", "m
 
 /// All that an element writes
 inline std::string bytesOf(const Element& e) {
+    e.getBoundingBox();  // A text writes its size, which it measures when somebody asks for it
     ObjectOutputStream out(new BinObjectEncoding());
     e.serialize(out);
     GString* data = out.stealData();

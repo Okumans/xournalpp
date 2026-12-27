@@ -46,9 +46,12 @@
 #include "util/Rectangle.h"
 
 #include "DocumentEdit.h"
+#include "ShapeLook.h"
 #include "filesystem.h"
 
 using namespace xoj::stylebar;
+using xoj::test::applyEdit;
+using xoj::test::ShapeLook;
 
 namespace {
 

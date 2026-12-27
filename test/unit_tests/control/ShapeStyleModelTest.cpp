@@ -28,7 +28,10 @@
 #include "model/TextAlignment.h"
 #include "util/Color.h"
 
+#include "ShapeLook.h"
+
 using namespace xoj::stylebar;
+using namespace xoj::test;
 using G = StyleGroup;
 
 namespace {
@@ -50,6 +53,10 @@ std::unique_ptr<Text> labelText(const char* text = "label", double size = 12, Co
 std::vector<const Shape*> ptrs(std::initializer_list<const Shape*> l) { return std::vector<const Shape*>(l); }
 static std::vector<G> groupsFor(ContextKind kind, StyleBarState s) {
     s.kind = kind;
+    s.canLink = false;
+    if (kind == ContextKind::Tool) {
+        s.showFont = s.showTextColor = s.showTextAlign = false;
+    }
     if (kind == ContextKind::Selection && s.count == 0) {
         return {};
     }
@@ -361,7 +368,7 @@ TEST(ShapeStyleModel, AnOpenLabelEditorDropsTheLabelFields) {
     edit.textColor = Color(0xffff0000);
 
     const StyleEdit open = allowedSelectionEdit(edit, true);
-    EXPECT_FALSE(open.touchesLabel());
+    EXPECT_FALSE(open.fontSize || open.textAlignment || open.textColor);
     EXPECT_EQ(open.width, 3) << "the rest of the edit still applies";
     EXPECT_EQ(open.color, Color(0xff00ff00));
 
@@ -433,6 +440,9 @@ TEST(ShapeStyleModel, ApplyEditDoesNotTouchTheLabelOrItsColourFromTheStroke) {
     EXPECT_EQ(applyEdit(ShapeKind::Rectangle, look, edit), look);
     StyleEdit stroke;
     stroke.color = Color(0xff00ff00);
-    EXPECT_FALSE(stroke.touchesLabel());
-    EXPECT_TRUE(edit.touchesLabel());
+    const auto shape = makeShape(ShapeKind::Rectangle, look);
+    shape->setLabel(labelText());
+    applyEditTo(*shape, stroke);
+    EXPECT_EQ(shape->getColor(), Color(0xff00ff00));
+    EXPECT_EQ(shape->getLabel()->getColor(), Color(0xff445566));
 }

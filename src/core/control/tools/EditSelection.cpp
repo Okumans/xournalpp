@@ -404,26 +404,6 @@ auto EditSelection::getLinkAt(double x, double y) const -> LinkTargetPtr {
     return getLink().value_or(LinkTargetPtr{});
 }
 
-auto EditSelection::setTextAlignment(TextAlignment::Value alignment) -> UndoActionPtr {
-    return this->contents->setTextAlignment(alignment);
-}
-
-auto EditSelection::setTextJustify(bool justify) -> UndoActionPtr { return this->contents->setTextJustify(justify); }
-
-auto EditSelection::setTextBold(bool bold) -> UndoActionPtr { return this->contents->setTextBold(bold); }
-
-auto EditSelection::setTextItalic(bool italic) -> UndoActionPtr { return this->contents->setTextItalic(italic); }
-
-auto EditSelection::setTextInlineAttribute(Text::InlineAttribute attribute, bool enabled) -> UndoActionPtr {
-    return this->contents->setTextInlineAttribute(attribute, enabled);
-}
-
-auto EditSelection::setTextFontFamily(const std::string& family) -> UndoActionPtr {
-    return this->contents->setTextFontFamily(family);
-}
-
-auto EditSelection::setTextFontSize(double size) -> UndoActionPtr { return this->contents->setTextFontSize(size); }
-
 /**
  * Set the color of all elements, return an undo action
  * (Or nullptr if nothing done, e.g. because there is only an image)

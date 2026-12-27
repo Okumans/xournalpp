@@ -463,7 +463,7 @@ TEST_F(StyleBarTest, SelectionTextFormattingSingleUndoAndMutualExclusion) {
     auto contents = select(std::move(elements));
 
     // Alignment: one undo restores both boxes
-    auto alignUndo = contents->setTextAlignment(TextAlignment::CENTER);
+    auto alignUndo = contents->applyStyleEdit({.textAlignment = TextAlignment::CENTER}, {});
     ASSERT_TRUE(alignUndo);
     EXPECT_EQ(pa->getAlign(), TextAlignment::CENTER);
     EXPECT_EQ(pb->getAlign(), TextAlignment::CENTER);
@@ -475,10 +475,10 @@ TEST_F(StyleBarTest, SelectionTextFormattingSingleUndoAndMutualExclusion) {
     EXPECT_EQ(pb->getAlign(), TextAlignment::CENTER);
 
     // No-op produces no undo
-    EXPECT_EQ(contents->setTextAlignment(TextAlignment::CENTER), nullptr);
+    EXPECT_EQ(contents->applyStyleEdit({.textAlignment = TextAlignment::CENTER}, {}), nullptr);
 
     // Bold preserves family & size of each box
-    auto boldUndo = contents->setTextBold(true);
+    auto boldUndo = contents->applyStyleEdit({.bold = true}, {});
     ASSERT_TRUE(boldUndo);
     EXPECT_TRUE(Text::isBold(pa->getFont()));
     EXPECT_TRUE(Text::isBold(pb->getFont()));
@@ -491,11 +491,11 @@ TEST_F(StyleBarTest, SelectionTextFormattingSingleUndoAndMutualExclusion) {
     EXPECT_FALSE(Text::isBold(pb->getFont()));
 
     // Superscript then subscript enforces mutual exclusion
-    auto supUndo = contents->setTextInlineAttribute(Text::SUPERSCRIPT, true);
+    auto supUndo = contents->applyStyleEdit({.superscript = true}, {});
     ASSERT_TRUE(supUndo);
     EXPECT_NE(pa->getAttributesAtByteOffset(0) & Text::SUPERSCRIPT, 0U);
     EXPECT_NE(pb->getAttributesAtByteOffset(0) & Text::SUPERSCRIPT, 0U);
-    auto subUndo = contents->setTextInlineAttribute(Text::SUBSCRIPT, true);
+    auto subUndo = contents->applyStyleEdit({.subscript = true}, {});
     ASSERT_TRUE(subUndo);
     EXPECT_EQ(pa->getAttributesAtByteOffset(0) & Text::SUPERSCRIPT, 0U);
     EXPECT_NE(pa->getAttributesAtByteOffset(0) & Text::SUBSCRIPT, 0U);
@@ -506,7 +506,7 @@ TEST_F(StyleBarTest, SelectionTextFormattingSingleUndoAndMutualExclusion) {
     EXPECT_EQ(pa->getAttributesAtByteOffset(0) & Text::SUBSCRIPT, 0U);
 
     // Font family edit preserves size
-    auto famUndo = contents->setTextFontFamily("Monospace");
+    auto famUndo = contents->applyStyleEdit({.fontFamily = "Monospace"}, {});
     ASSERT_TRUE(famUndo);
     EXPECT_EQ(Text::familyOf(pa->getFont()), "Monospace");
     EXPECT_EQ(Text::familyOf(pb->getFont()), "Monospace");
@@ -517,7 +517,7 @@ TEST_F(StyleBarTest, SelectionTextFormattingSingleUndoAndMutualExclusion) {
     EXPECT_EQ(Text::familyOf(pb->getFont()), "Serif");
 
     // Font size edit preserves family
-    auto sizeUndo = contents->setTextFontSize(22.0);
+    auto sizeUndo = contents->applyStyleEdit({.fontSize = 22.0}, {});
     ASSERT_TRUE(sizeUndo);
     EXPECT_DOUBLE_EQ(pa->getFontSize(), 22.0);
     EXPECT_DOUBLE_EQ(pb->getFontSize(), 22.0);
