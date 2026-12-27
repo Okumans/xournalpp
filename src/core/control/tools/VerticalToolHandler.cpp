@@ -23,7 +23,7 @@
 
 VerticalToolHandler::VerticalToolHandler(Control* control, const PageRef& page):
         InputHandler(control, page),
-        edit(*control->getDocument()),
+        edit(*control->getDocument(), EditRecorder::Arrows::STAY),
         snappingHandler(control->getSettings()),
         viewPool(std::make_shared<xoj::util::DispatchPool<xoj::view::VerticalToolView>>()) {
     snappingHandler.setPageRef(page);
@@ -148,6 +148,7 @@ auto VerticalToolHandler::finalize() -> std::unique_ptr<MoveUndoAction> {
     const double dY = this->endY - this->startY;
     std::vector<Element*> moved;
     moved.reserve(this->elements.size());
+    xoj::undo::MovedArrows arrows;
     {
         // They come back to their places before anybody can see that they have been moved
         EditRecorder::Together together(this->edit);
@@ -156,7 +157,9 @@ auto VerticalToolHandler::finalize() -> std::unique_ptr<MoveUndoAction> {
             moved.push_back(held.e);
         }
         this->returnElements();
+        arrows = xoj::undo::rerouteBoundArrows(together.getWrite(), {this->page});
     }
+    xoj::undo::tell(std::move(arrows));
 
     this->ownedElementsOriginalBoundingBox.translate(0, dY);
     page->fireRangeChanged(this->ownedElementsOriginalBoundingBox);

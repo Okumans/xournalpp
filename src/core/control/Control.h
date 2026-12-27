@@ -75,6 +75,10 @@ class ObjectInputStream;
 class ScrollHandler;
 class SearchBar;
 class Settings;
+namespace xoj::edit {
+class DocumentEditor;
+class WindowWork;
+}  // namespace xoj::edit
 namespace xoj::events {
 class AppEvents;
 class DocumentEventSource;
@@ -352,6 +356,8 @@ public:
     WindowTitle& getWindowTitle() const { return *windowTitle; }
     /// The commands which are added while the program runs, for example by plugins
     CommandRegistry& getCommands() const { return *commands; }
+    /// For everything which changes the document at once. A gesture uses an EditRecorder
+    xoj::edit::DocumentEditor& getDocumentEditor() const { return *documentEditor; }
     xoj::events::AppEvents& getEvents() const { return *events; }
     /// The texts which are added while the program runs and which a toolbar can show
     PlaceholderRegistry& getPlaceholders() const { return *placeholders; }
@@ -509,6 +515,8 @@ private:
     std::unique_ptr<DocumentOpener> documentOpener;
     std::unique_ptr<WorkRecovery> workRecovery;
 
+    std::unique_ptr<xoj::edit::WindowWork> windowWork;
+    std::unique_ptr<xoj::edit::DocumentEditor> documentEditor;
     std::unique_ptr<CommandRegistry> commands;
     std::unique_ptr<PlaceholderRegistry> placeholders;
 

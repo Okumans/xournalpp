@@ -146,6 +146,8 @@ public:
     Text* getElementAfterClosing();
     const PageRef& getPage() const { return this->page; }
     Layer* getLayer() const { return this->layer; }
+    /// The layer the edited element is in, or the selected one if that layer is gone
+    Layer* resolveOriginatingLayer() const;
 
     bool bufferEmpty() const;
 
@@ -349,8 +351,6 @@ private:
     void writeBackLabel(bool keepOpen);
 
     void finalizeEdition();
-    /// The layer the edited element is in, or the selected one if that layer is gone
-    Layer* resolveOriginatingLayer() const;
     /// nullptr: the shape left the page. The caller holds the document lock
     Layer* findLayerOfLabelShape() const;
     /// Whether writing back leaves the opened element in `target` as it is

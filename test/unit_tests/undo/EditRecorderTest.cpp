@@ -24,6 +24,8 @@
 #include "model/Layer.h"
 #include "model/PageBackground.h"
 #include "model/PageListener.h"
+#include "model/Shape.h"
+#include "model/ShapeBinding.h"
 #include "model/Stroke.h"
 #include "model/XojPage.h"
 #include "undo/EditRecorder.h"
@@ -40,11 +42,13 @@ struct EventLog: PageListener {
     void elementsChanged(const std::vector<const Element*>& changed, const Range&) override {
         elements.insert(elements.end(), changed.begin(), changed.end());
     }
+    void rangeChanged(Range&) override { ++ranges; }
     void pageChanged() override { ++pages; }
     void layerListChanged() override { ++layerLists; }
     void layerInUseChanged() override { ++layersInUse; }
     void layersLookChanged() override { ++looks; }
     std::vector<const Element*> elements;
+    int ranges = 0;
     int pages = 0;
     int layerLists = 0;
     int layersInUse = 0;
@@ -414,6 +418,89 @@ TEST(EditRecorderTest, togetherLocksTheDocumentOnce) {
     f.doc.unlock();
     EXPECT_EQ(f.state(), start);
     EXPECT_EQ(edit.finish("nothing"), nullptr);
+}
+
+/// Two boxes and an arrow from one to the other
+struct BoundArrow {
+    explicit BoundArrow(Fixture& f): page(f.pages[0]), layer(*page->getLayers()[0]) {
+        ShapeStyle style;
+        style.width = 2;
+        auto a = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0.0}, Color(0x000000U), style);
+        a->setId(11);
+        auto b = Shape::makeClosed(ShapeKind::Rectangle, {{300, 200}, 60, 40, 0.0}, Color(0x000000U), style);
+        b->setId(12);
+        box = b.get();
+        auto line = Shape::makeLinear(ShapeKind::Arrow, {{100, 100}, {300, 200}}, Color(0x000000U), style);
+        line->setBinding(ShapeEnd::Start, {11});
+        line->setBinding(ShapeEnd::End, {12});
+        arrow = line.get();
+        const auto write = xoj::test::writeTo(layer);
+        layer.addElement(write, std::move(a));
+        layer.addElement(write, std::move(b));
+        layer.addElement(write, std::move(line));
+        xoj::shape::rerouteBindings(layer);
+    }
+    /// Another reader would find it where it belongs
+    bool follows() const {
+        const std::unique_ptr<Layer> copy(layer.clone());
+        return !xoj::shape::rerouteBindings(*copy).isValid();
+    }
+    ElementPtr movedBox() const {
+        auto copy = box->clone();
+        copy->move(0, 150);
+        return copy;
+    }
+
+    PageRef page;
+    Layer& layer;
+    Shape* box = nullptr;
+    Shape* arrow = nullptr;
+};
+
+TEST(EditRecorderTest, boundArrowsFollowUnderTheLockOfTheChange) {
+    using Identity = EditRecorder::Identity;
+    Fixture f(1);
+    BoundArrow b(f);
+    const auto before = b.arrow->getPoints();
+    EventLog events(b.page);
+
+    EditRecorder edit(f.doc);
+    edit.replace(b.page, b.layer, b.box, b.movedBox(), Identity::SAME);
+    EXPECT_TRUE(b.follows());
+    const auto moved = b.arrow->getPoints();
+    EXPECT_NE(moved, before);
+    auto step = edit.finish("alone");
+    EXPECT_EQ(events.ranges, 1) << "the way of the arrow is drawn again";
+
+    step->undo(f.doc, nullptr);
+    EXPECT_EQ(b.arrow->getPoints(), before);
+    {
+        EditRecorder::Together together(edit);
+        edit.replace(b.page, b.layer, b.box, b.movedBox(), Identity::SAME);
+    }
+    EXPECT_EQ(b.arrow->getPoints(), moved);
+    edit.rollback();
+    EXPECT_TRUE(b.follows());
+    EXPECT_EQ(b.arrow->getPoints(), before);
+
+    // It is bound to nothing there now, and is as before when that is back
+    const Element* box = b.box;
+    edit.remove(b.page, b.layer, {&box, 1});
+    EXPECT_TRUE(b.follows());
+    edit.takeBack();
+    EXPECT_EQ(b.arrow->getPoints(), before);
+}
+
+TEST(EditRecorderTest, boundArrowsStayWhileElementsAreOnlyTakenOff) {
+    Fixture f(1);
+    BoundArrow b(f);
+    const auto before = b.arrow->getPoints();
+    EditRecorder edit(f.doc, EditRecorder::Arrows::STAY);
+    edit.replace(b.page, b.layer, b.box, b.movedBox(), EditRecorder::Identity::SAME);
+    EXPECT_EQ(b.arrow->getPoints(), before);
+    EXPECT_FALSE(b.follows());
+    edit.rollback();
+    EXPECT_EQ(b.arrow->getPoints(), before);
 }
 
 /// Follows the announcements about the list of pages, as the views do

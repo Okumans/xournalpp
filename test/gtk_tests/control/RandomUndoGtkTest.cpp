@@ -28,6 +28,7 @@
 #include <random>
 #include <shared_mutex>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -42,6 +43,7 @@
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
+#include "control/edit/DocumentEditor.h"
 #include "control/files/DocumentOpener.h"
 #include "control/layer/LayerController.h"
 #include "control/pages/PageController.h"
@@ -63,6 +65,7 @@
 #include "util/serializing/ObjectInputStream.h"
 #include "util/serializing/ObjectOutputStream.h"
 
+#include "DocumentEdit.h"
 #include "ToolFixture.h"
 #include "config.h"
 
@@ -984,6 +987,119 @@ Done changeZoom(Editor& ed, Random& r) {
     return std::to_string(zoom);
 }
 
+/// One thing in a transaction: elements, layers or pages anywhere in the document. What it is refused does nothing
+void changeSomething(Editor& ed, xoj::edit::Transaction& t, Random& r) {
+    const auto pages = t.getPages();
+    const PageId page = pages[r.index(pages.size())];
+    const auto layers = t.getLayers(page);
+    const LayerId layer = layers[r.index(layers.size())];
+    const auto elements = t.getElements(layer);
+    const ElementId element = elements.empty() ? ElementId::NONE : elements[r.index(elements.size())]->getElementId();
+    const auto newStroke = [&] {
+        auto stroke = std::make_unique<Stroke>();
+        const auto a = ed.anyPoint(r);
+        const auto b = ed.anyPoint(r);
+        stroke->addPoint(Point(a.first, a.second));
+        stroke->addPoint(Point(b.first, b.second));
+        stroke->setWidth(1 + r.below(5));
+        return stroke;
+    };
+    const bool changesElement = r.below(3) != 0;
+    switch (changesElement ? r.below(5) : 5 + r.below(9)) {
+        case 0:
+        case 1:
+            if (Element* e = t.change(element)) {
+                const double dx = r.between(-50, 50);
+                const double dy = r.between(-50, 50);
+                e->move(dx, dy);
+            }
+            break;
+        case 2:
+            if (Element* e = t.change(element)) {
+                e->setColor(Color(0xff000000U | (r.next() & 0xffffffU)));
+            }
+            break;
+        case 3:
+            t.remove(element);
+            break;
+        case 4: {
+            const auto pos = static_cast<Element::Index>(r.index(elements.size() + 1));
+            t.insert(layer, newStroke(), r.coin() ? pos : xoj::edit::Transaction::ON_TOP);
+            break;
+        }
+        case 5:
+            // Everything on the layer
+            for (const Element* e: elements) {
+                t.change(e->getElementId())->move(3, 3);
+            }
+            break;
+        case 6:
+            if (layers.size() < 5) {
+                t.insertLayer(page, std::make_unique<Layer>(), r.index(layers.size() + 1));
+            }
+            break;
+        case 7:
+            t.removeLayer(layer);
+            break;
+        case 8:
+            t.moveLayer(layer, r.index(layers.size()));
+            break;
+        case 9:
+            if (pages.size() < 6) {
+                auto added = std::make_shared<XojPage>(400, 500, true);
+                added->addLayer(xoj::test::writeTo(*added), new Layer());
+                added->getLayers()[0]->addElement(xoj::test::writeTo(*added->getLayers()[0]), newStroke());
+                t.insertPage(added, r.index(pages.size() + 1));
+            }
+            break;
+        case 10:
+            t.removePages({page});
+            break;
+        case 11:
+            t.movePages({page}, r.index(pages.size() + 1));
+            break;
+        case 12: {
+            const double width = r.between(300, 800);
+            const double height = r.between(300, 900);
+            t.setPageSize(page, {width, height});
+            break;
+        }
+        default: {
+            PageBackground background = *t.getBackground(page);
+            background.color = Color(0xff000000U | (r.next() & 0xffffffU));
+            t.setBackground(page, std::move(background));
+            break;
+        }
+    }
+}
+
+/// Several things at once, and sometimes it changes its mind in the middle
+Done transaction(Editor& ed, Random& r) {
+    using xoj::edit::EditResult;
+    const int things = 1 + r.below(8);
+    const int how = r.below(6);  // 0: cancelled, 1: ends with an exception
+    const int until = how < 2 ? r.below(things + 1) : things;
+    const auto before = ed.control->getUndoRedoHandler()->captureState();
+    EditResult result = EditResult::CANCELLED;
+    try {
+        result = ed.control->getDocumentEditor().edit("Transaction", [&](xoj::edit::Transaction& t) {
+            for (int i = 0; i < until; ++i) {
+                changeSomething(ed, t, r);
+            }
+            if (how == 1) {
+                throw std::runtime_error("changed its mind");
+            }
+            return how != 0;
+        });
+    } catch (const std::runtime_error&) {}
+    ed.pump();
+    const bool step = ed.control->getUndoRedoHandler()->captureState() != before;
+    EXPECT_EQ(step, result == EditResult::DONE);
+    EXPECT_TRUE(how < 2 ? result == EditResult::CANCELLED :
+                          result == EditResult::DONE || result == EditResult::NOTHING);
+    return std::to_string(until) + (how == 0 ? " and cancelled" : how == 1 ? " and an exception" : "");
+}
+
 constexpr Operation OPERATIONS[] = {
         // name, weight, adds, input
         {"pen", 3, true, true, pen},
@@ -1023,6 +1139,7 @@ constexpr Operation OPERATIONS[] = {
         {"hide layer", 1, false, false, hideLayer},
         {"switch layer", 1, false, false, switchLayer},
         {"zoom", 1, false, false, changeZoom},
+        {"transaction", 6, false, false, transaction},
 };
 
 /// In sequences with the selection left open, beside the others

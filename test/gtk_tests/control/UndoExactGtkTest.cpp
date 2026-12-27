@@ -497,6 +497,10 @@ TEST_F(UndoExactGtkTest, editingALinkKeepsItsDepth) {
         runMainLoop();
         GtkWidget* ok = findInDialogs(control->getGtkWindow(), [](GtkWidget* w) { return isNamed(w, "btOk"); });
         ASSERT_NE(ok, nullptr);
+        GtkWidget* text =
+                findInDialogs(control->getGtkWindow(), [](GtkWidget* w) { return isNamed(w, "inpLinkEditText"); });
+        ASSERT_NE(text, nullptr);
+        gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(text)), "edited", -1);
         g_signal_emit_by_name(ok, "clicked");
         runMainLoop();
     });

@@ -11,10 +11,9 @@
 
 #pragma once
 
-#include <unordered_set>  // for unordered_set
+#include <optional>  // for optional
 
-#include "model/Ids.h"      // for ElementId, LayerId
-#include "model/PageRef.h"  // for PageRef
+#include "RememberedSelection.h"  // for RememberedSelection
 
 class Control;
 
@@ -46,18 +45,6 @@ private:
      */
     Control* control = nullptr;
 
-    /**
-     * Layer of the selection before change (LayerId::NONE: there was no selection)
-     */
-    LayerId layer = LayerId::NONE;
-
-    /**
-     * Page of the selection before change
-     */
-    PageRef page;
-
-    /**
-     * Selected elements. By id: undo and redo may put another object in the place of one, with the same id
-     */
-    std::unordered_set<ElementId> elements;
+    /// As it was before the change
+    std::optional<RememberedSelection> selection;
 };

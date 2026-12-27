@@ -35,7 +35,7 @@ void Layer::setExtras(const DocumentWrite& write, xoj::Extras value) {
 auto Layer::clone() const -> Layer* { return copyWith(&Element::clone); }
 
 auto Layer::copyForOutput() const -> Layer* {
-    auto* layer = copyWith(&Element::copyForOutput);
+    auto* layer = copyWith(&Element::cloneWithId);
     layer->id = this->id;
     return layer;
 }
