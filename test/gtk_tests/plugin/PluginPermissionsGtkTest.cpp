@@ -22,6 +22,7 @@
 #include "control/commands/CommandRegistry.h"
 #include "control/events/AppEvents.h"
 #include "control/settings/Settings.h"
+#include "control/tools/EditSelection.h"
 #include "model/Document.h"
 #include "plugin/Plugin.h"
 #include "plugin/PluginController.h"
@@ -520,6 +521,140 @@ TEST_F(PluginPermissionsGtkTest, dialogOpenedFromTimerCannotGainEditByReplacingG
     pump();
     EXPECT_EQ(luaGlobalString(*p.plugin, "log"), "SWAPPED_DENIED;");
     EXPECT_EQ(elementCount(), 0U);
+}
+
+TEST_F(PluginPermissionsGtkTest, audioRecordBlockedFromTimerWithoutEverythingAndAllowedOnUserClick) {
+    auto& noAll = loadPlugin("noall_audio", "permissions=files,processes,edit", R"LUA(
+        log = ""
+        local function check(tag, fn)
+            local ok, err = pcall(fn)
+            if ok then
+                log = log .. tag .. ":OK;"
+            elseif tostring(err):find("everything", 1, true) and tostring(err):find("plugin.ini", 1, true) then
+                log = log .. tag .. ":DENIED;"
+            else
+                log = log .. tag .. ":OTHER(" .. tostring(err) .. ");"
+            end
+        end
+        function initUi()
+            xoj.commands.add{
+                id = "rec",
+                label = "Rec",
+                run = function()
+                    check("user", function() app.changeActionState("audio-record", false) end)
+                end
+            }
+        end
+        xoj.timer(50, function(t)
+            t:remove()
+            check("timerState", function() app.changeActionState("audio-record", true) end)
+            check("timerActivate", function() app.activateAction("audio-record") end)
+            check("timerCmd", function() xoj.commands.run("audio-record") end)
+            done = "yes"
+        end)
+    )LUA");
+
+    ASSERT_TRUE(waitFor([&] { return luaGlobalString(*noAll.plugin, "done") == "yes"; }));
+    pump();
+    ASSERT_TRUE(control->getCommands().run("noall_audio.rec"));
+    pump();
+    EXPECT_EQ(luaGlobalString(*noAll.plugin, "log"), "timerState:DENIED;timerActivate:DENIED;timerCmd:DENIED;user:OK;");
+
+    // With `everything`, a timer may call audio-record without a permission error
+    auto& withAll = loadPlugin("withall_audio", "permissions=everything", R"LUA(
+        done = ""
+        xoj.timer(50, function(t)
+            t:remove()
+            local ok, err = pcall(app.changeActionState, "audio-record", false)
+            done = ok and "OK" or ("ERR:" .. tostring(err))
+        end)
+    )LUA");
+    ASSERT_TRUE(waitFor([&] { return !luaGlobalString(*withAll.plugin, "done").empty(); }));
+    EXPECT_EQ(luaGlobalString(*withAll.plugin, "done"), "OK");
+}
+
+TEST_F(PluginPermissionsGtkTest, toolAndTextActionsRequireEditOnlyWithSelectionOrOpenText) {
+    auto& p = loadPlugin("tool_text_cond", "permissions=", R"LUA(
+        log = ""
+        done = ""
+        local function check(tag, fn)
+            local ok, err = pcall(fn)
+            if ok then
+                log = log .. tag .. ":OK;"
+            elseif tostring(err):find("edit", 1, true) and tostring(err):find("plugin.ini", 1, true) then
+                log = log .. tag .. ":DENIED;"
+            else
+                log = log .. tag .. ":OTHER(" .. tostring(err) .. ");"
+            end
+        end
+        function runBatch(prefix)
+            log = ""
+            done = ""
+            xoj.timer(50, function(t)
+                t:remove()
+                local fontName = app.getFont().name
+                check(prefix .. "Color", function() app.changeActionState("tool-color", 0x112233) end)
+                check(prefix .. "Size", function() app.changeActionState("tool-size", app.C.ToolSize_thick) end)
+                check(prefix .. "Fill", function() app.changeActionState("tool-fill", true) end)
+                check(prefix .. "Style", function() app.changeActionState("tool-pen-line-style", "dash") end)
+                check(prefix .. "Font", function() app.changeActionState("font", fontName .. " 14") end)
+                check(prefix .. "SetFont", function() app.setFont({ size = 14 }) end)
+                check(prefix .. "Align", function() app.changeActionState("text-alignment", 0) end)
+                check(prefix .. "Justify", function() app.changeActionState("text-justify", false) end)
+                check(prefix .. "Bold", function() app.changeActionState("text-bold", true) end)
+                check(prefix .. "Italic", function() app.changeActionState("text-italic", true) end)
+                check(prefix .. "Underline", function() app.changeActionState("text-underline", true) end)
+                check(prefix .. "Highlight", function() app.changeActionState("text-highlight", true) end)
+                done = "yes"
+            end)
+        end
+    )LUA");
+
+    auto runBatch = [&](const char* prefix) -> std::string {
+        EXPECT_TRUE(p.plugin->call("runBatch", std::string(prefix)));
+        EXPECT_TRUE(waitFor([&] { return luaGlobalString(*p.plugin, "done") == "yes"; }));
+        pump();
+        return luaGlobalString(*p.plugin, "log");
+    };
+
+    // 1. Neither selection nor open text editor -> all succeed from a timer without `edit`
+    EXPECT_EQ(runBatch("idle_"),
+              "idle_Color:OK;idle_Size:OK;idle_Fill:OK;idle_Style:OK;idle_Font:OK;idle_SetFont:OK;"
+              "idle_Align:OK;idle_Justify:OK;idle_Bold:OK;idle_Italic:OK;idle_Underline:OK;idle_Highlight:OK;");
+
+    // 2. Active selection -> all require `edit`
+    auto stroke = std::make_unique<Stroke>();
+    stroke->addPoint(Point(100, 100));
+    stroke->addPoint(Point(200, 100));
+    Element* raw = stroke.get();
+    xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(stroke));
+    xournal->setSelection(SelectionFactory::createFromElementOnActiveLayer(control.get(), page, view, raw).release());
+    pump();
+
+    EXPECT_EQ(runBatch("sel_"),
+              "sel_Color:DENIED;sel_Size:DENIED;sel_Fill:DENIED;sel_Style:DENIED;sel_Font:DENIED;sel_SetFont:DENIED;"
+              "sel_Align:DENIED;sel_Justify:DENIED;sel_Bold:DENIED;sel_Italic:DENIED;sel_Underline:DENIED;"
+              "sel_Highlight:DENIED;");
+
+    // 3. Clear selection and open a text editor -> all require `edit`
+    control->clearSelection();
+    pump();
+    view->startText(105, 305);
+    pump();
+    ASSERT_NE(control->getTextEditor(), nullptr);
+
+    EXPECT_EQ(runBatch("txt_"),
+              "txt_Color:DENIED;txt_Size:DENIED;txt_Fill:DENIED;txt_Style:DENIED;txt_Font:DENIED;txt_SetFont:DENIED;"
+              "txt_Align:DENIED;txt_Justify:DENIED;txt_Bold:DENIED;txt_Italic:DENIED;txt_Underline:DENIED;"
+              "txt_Highlight:DENIED;");
+
+    // 4. Close text editor -> allowed again
+    xournal->endTextAllPages();
+    pump();
+    ASSERT_EQ(control->getTextEditor(), nullptr);
+    EXPECT_EQ(runBatch("after_"),
+              "after_Color:OK;after_Size:OK;after_Fill:OK;after_Style:OK;after_Font:OK;after_SetFont:OK;"
+              "after_Align:OK;after_Justify:OK;after_Bold:OK;after_Italic:OK;after_Underline:OK;after_Highlight:OK;");
 }
 
 }  // namespace

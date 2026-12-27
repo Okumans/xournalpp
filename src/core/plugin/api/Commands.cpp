@@ -182,8 +182,9 @@ static int applib_commandsAdd(lua_State* L) {
  */
 static int applib_commandsRun(lua_State* L) {
     const char* id = luaL_checkstring(L, 1);
-    if (const auto action = Action_fromString(id); action && ActionDatabase::editsDocument(*action)) {
-        xoj::plugin::requirePermission(L, xoj::plugin::Permission::EDIT, "xoj.commands.run()");
+    if (const auto action = Action_fromString(id)) {
+        xoj::plugin::requireActionPermission(L, Plugin::getPluginFromLua(L)->getControl(), *action,
+                                             "xoj.commands.run()");
     }
     lua_pushboolean(L, registryOf(L).run(id));
     return 1;

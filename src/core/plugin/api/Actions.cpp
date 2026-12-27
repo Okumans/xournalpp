@@ -151,11 +151,8 @@ static int applib_changeActionState(lua_State* L) {
         return luaL_error(L, "Invalid action name: \"%s\"", actionStr);
     }
     Action action = optAction.value();
-    if (ActionDatabase::editsDocument(action)) {
-        xoj::plugin::requirePermission(L, xoj::plugin::Permission::EDIT, "app.changeActionState()");
-    }
-
     Control* control = controlWithWindow(L);
+    xoj::plugin::requireActionPermission(L, control, action, "app.changeActionState()");
     auto* actionDB = control->getActionDatabase();
     auto gActionSPtr = actionDB->getAction(action);
     GAction* gAction = G_ACTION(gActionSPtr.get());
@@ -238,10 +235,8 @@ static int applib_activateAction(lua_State* L) {
         return luaL_error(L, "Invalid action name: \"%s\"", actionStr);
     }
     Action action = optAction.value();
-    if (ActionDatabase::editsDocument(action)) {
-        xoj::plugin::requirePermission(L, xoj::plugin::Permission::EDIT, "app.activateAction()");
-    }
     Control* control = controlWithWindow(L);
+    xoj::plugin::requireActionPermission(L, control, action, "app.activateAction()");
     auto* actionDB = control->getActionDatabase();
     GAction* gAction = G_ACTION(actionDB->getAction(action).get());
 

@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "control/actions/ActionDatabase.h"
 #include "util/PathUtil.h"
 #include "util/StringUtils.h"
 #include "util/i18n.h"
@@ -63,7 +64,7 @@ struct StdlibMemberRule {
     Permission required;
 };
 
-constexpr std::array<StdlibMemberRule, 12> STDLIB_MEMBER_RULES = {{
+constexpr std::array<StdlibMemberRule, 13> STDLIB_MEMBER_RULES = {{
         {"os", "execute", Permission::PROCESSES},
         {"io", "popen", Permission::PROCESSES},
         {"io", "open", Permission::FILES},
@@ -74,6 +75,7 @@ constexpr std::array<StdlibMemberRule, 12> STDLIB_MEMBER_RULES = {{
         {"os", "remove", Permission::FILES},
         {"os", "rename", Permission::FILES},
         {"os", "tmpname", Permission::FILES},
+        {"os", "exit", Permission::EVERYTHING},
         {"package", "loadlib", Permission::EVERYTHING},
         {"string", "dump", Permission::EVERYTHING},
 }};
@@ -396,6 +398,7 @@ struct CallFrame {
     const Plugin* plugin;
     bool userAsked;
     bool mayEdit;
+    bool mayRunUserAction;
 };
 
 thread_local std::vector<CallFrame> callStack;
@@ -792,6 +795,19 @@ void requirePermission(lua_State* L, Permission required, const char* what) {
     }
 }
 
+void requireActionPermission(lua_State* L, const Control* control, Action action, const char* what) {
+    const Plugin* plugin = Plugin::getPluginFromLua(L);
+    if (!plugin) {
+        return;
+    }
+    if (ActionDatabase::requiresUserAction(action) && !PluginCallScope::canRunUserAction(control, *plugin)) {
+        raisePermissionError(L, Permission::EVERYTHING, what);
+    }
+    if (ActionDatabase::editsDocument(action, control)) {
+        requirePermission(L, Permission::EDIT, what);
+    }
+}
+
 PluginCallScope::PluginCallScope(const Control* control, const Plugin& plugin, bool userAsked): control(control) {
     if (!control) {
         return;
@@ -800,7 +816,9 @@ PluginCallScope::PluginCallScope(const Control* control, const Plugin& plugin, b
     const bool effectiveUserAsked = userAsked && (!parent || parent->userAsked);
     const bool effectiveMayEdit =
             (!parent || parent->mayEdit) && (effectiveUserAsked || plugin.hasPermission(Permission::EDIT));
-    callStack.push_back({control, &plugin, effectiveUserAsked, effectiveMayEdit});
+    const bool effectiveMayRunUserAction = (!parent || parent->mayRunUserAction) &&
+                                           (effectiveUserAsked || plugin.hasPermission(Permission::EVERYTHING));
+    callStack.push_back({control, &plugin, effectiveUserAsked, effectiveMayEdit, effectiveMayRunUserAction});
     active = true;
 }
 
@@ -820,6 +838,13 @@ bool PluginCallScope::canEditDocument(const Control* control, const Plugin& plug
         return frame->mayEdit;
     }
     return plugin.hasPermission(Permission::EDIT);
+}
+
+bool PluginCallScope::canRunUserAction(const Control* control, const Plugin& plugin) {
+    if (const CallFrame* frame = topFrameFor(control)) {
+        return frame->mayRunUserAction;
+    }
+    return plugin.hasPermission(Permission::EVERYTHING);
 }
 
 }  // namespace xoj::plugin

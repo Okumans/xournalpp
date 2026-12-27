@@ -8,6 +8,7 @@
 
 #include "control/Control.h"
 #include "gui/MainWindow.h"
+#include "gui/XournalView.h"
 #include "util/GVariantTemplate.h"
 #include "util/safe_casts.h"  // for to_underlying Todo(cpp20) remove
 
@@ -49,20 +50,61 @@ bool ActionDatabase::isTextEditingAction(std::string_view detailedName) {
     return action && table[static_cast<size_t>(*action)];
 }
 
+enum class DocumentEditKind : uint8_t {
+    NEVER,
+    ALWAYS,
+    WHEN_SELECTED_OR_TEXT,
+};
+
 template <Action a, class U = void>
-struct EditsDocument: std::false_type {};
+struct EditsDocument: std::integral_constant<DocumentEditKind, DocumentEditKind::NEVER> {};
 template <Action a>
 struct EditsDocument<a, std::void_t<decltype(&ActionProperties<a>::editsDocument)>>:
-        std::bool_constant<ActionProperties<a>::editsDocument> {};
+        std::integral_constant<DocumentEditKind, ActionProperties<a>::editsDocument ? DocumentEditKind::ALWAYS :
+                                                                                      DocumentEditKind::NEVER> {};
+template <Action a>
+struct EditsDocument<a, std::void_t<decltype(&ActionProperties<a>::editsDocumentWhenSelectedOrText)>>:
+        std::integral_constant<DocumentEditKind, ActionProperties<a>::editsDocumentWhenSelectedOrText ?
+                                                         DocumentEditKind::WHEN_SELECTED_OR_TEXT :
+                                                         DocumentEditKind::NEVER> {};
 
 template <size_t... As>
 static constexpr auto editsDocumentTable(std::index_sequence<As...>) {
-    return std::array<bool, sizeof...(As)>{EditsDocument<static_cast<Action>(As)>::value...};
+    return std::array<DocumentEditKind, sizeof...(As)>{EditsDocument<static_cast<Action>(As)>::value...};
 }
 
-bool ActionDatabase::editsDocument(Action a) {
+bool ActionDatabase::editsDocument(Action a, const Control* control) {
     static constexpr auto table =
             editsDocumentTable(std::make_index_sequence<xoj::to_underlying(Action::ENUMERATOR_COUNT)>());
+    const DocumentEditKind kind = table[static_cast<size_t>(a)];
+    if (kind == DocumentEditKind::ALWAYS) {
+        return true;
+    }
+    if (kind == DocumentEditKind::WHEN_SELECTED_OR_TEXT) {
+        if (!control) {
+            return true;
+        }
+        const MainWindow* win = control->getWindow();
+        const XournalView* xournal = win ? win->getXournal() : nullptr;
+        return xournal && (xournal->getSelection() != nullptr || xournal->getTextEditor() != nullptr);
+    }
+    return false;
+}
+
+template <Action a, class U = void>
+struct RequiresUserAction: std::false_type {};
+template <Action a>
+struct RequiresUserAction<a, std::void_t<decltype(&ActionProperties<a>::requiresUserAction)>>:
+        std::bool_constant<ActionProperties<a>::requiresUserAction> {};
+
+template <size_t... As>
+static constexpr auto requiresUserActionTable(std::index_sequence<As...>) {
+    return std::array<bool, sizeof...(As)>{RequiresUserAction<static_cast<Action>(As)>::value...};
+}
+
+bool ActionDatabase::requiresUserAction(Action a) {
+    static constexpr auto table =
+            requiresUserActionTable(std::make_index_sequence<xoj::to_underlying(Action::ENUMERATOR_COUNT)>());
     return table[static_cast<size_t>(a)];
 }
 

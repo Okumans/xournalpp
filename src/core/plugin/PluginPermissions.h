@@ -18,6 +18,8 @@
 
 #ifdef ENABLE_PLUGINS
 
+#include "enums/Action.enum.h"  // for Action
+
 #include "filesystem.h"  // for path
 
 extern "C" {
@@ -142,6 +144,14 @@ void openRestrictedLibraries(lua_State* L, const Plugin& plugin);
 void requirePermission(lua_State* L, Permission required, const char* what);
 
 /**
+ * Checks the permissions needed to trigger built-in `action` from a Lua script:
+ * - Actions with ActionProperties::requiresUserAction (e.g. AUDIO_RECORD) need `everything` unless the user asked.
+ * - Actions that edit the open document (or an active selection / open text editor) need `edit` unless the user asked.
+ * Raises a Lua error if a permission is missing. No C++ objects may be alive in the caller.
+ */
+void requireActionPermission(lua_State* L, const Control* control, Action action, const char* what);
+
+/**
  * Tracks whether the active Lua call chain on this thread was started by the user and whether every caller in the
  * chain is allowed to edit the document.
  */
@@ -156,6 +166,8 @@ public:
     static bool isUserCallActive(const Control* control);
     /// Whether `plugin` may edit the document right now (user-asked chain, or every caller in the chain has `edit`)
     static bool canEditDocument(const Control* control, const Plugin& plugin);
+    /// Whether `plugin` may run a user-only action right now (user-asked chain, or every caller has `everything`)
+    static bool canRunUserAction(const Control* control, const Plugin& plugin);
 
 private:
     const Control* control;

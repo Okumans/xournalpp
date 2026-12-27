@@ -816,7 +816,7 @@ struct ActionProperties<Action::TOOL_PEN_SIZE> {
 
 template <>
 struct ActionProperties<Action::TOOL_PEN_LINE_STYLE> {
-    static constexpr bool editsDocument = true;
+    static constexpr bool editsDocumentWhenSelectedOrText = true;
     using state_type = const std::string&;
     using parameter_type = state_type;
     static std::string initialState(Control* ctrl) { return ctrl->getLineStyleToSelect().value_or("none"); }
@@ -927,7 +927,7 @@ struct ActionProperties<Action::SELECT_FONT> {
 
 template <>
 struct ActionProperties<Action::FONT> {
-    static constexpr bool editsDocument = true;
+    static constexpr bool editsDocumentWhenSelectedOrText = true;
     using state_type = const std::string&;
     using parameter_type = state_type;
     static std::string initialState(Control* ctrl) { return ctrl->getSettings()->getFont().asString(); }
@@ -939,7 +939,7 @@ struct ActionProperties<Action::FONT> {
 
 template <>
 struct ActionProperties<Action::TEXT_ALIGNMENT> {
-    static constexpr bool editsDocument = true;
+    static constexpr bool editsDocumentWhenSelectedOrText = true;
     using state_type = TextAlignment::Value;
     using parameter_type = state_type;
     static state_type initialState(Control* ctrl) { return ctrl->getToolHandler()->getTextAlignment(); }
@@ -956,7 +956,7 @@ struct ActionProperties<Action::TEXT_ALIGNMENT> {
 
 template <>
 struct ActionProperties<Action::TEXT_JUSTIFY> {
-    static constexpr bool editsDocument = true;
+    static constexpr bool editsDocumentWhenSelectedOrText = true;
     using state_type = bool;
     static state_type initialState(Control* ctrl) { return ctrl->getToolHandler()->getTextJustify(); }
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
@@ -972,7 +972,7 @@ struct ActionProperties<Action::TEXT_JUSTIFY> {
 
 template <>
 struct ActionProperties<Action::TEXT_BOLD> {
-    static constexpr bool editsDocument = true;
+    static constexpr bool editsDocumentWhenSelectedOrText = true;
     using state_type = bool;
     static constexpr state_type initialState(Control*) { return false; }
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
@@ -991,7 +991,7 @@ struct ActionProperties<Action::TEXT_BOLD> {
 
 template <>
 struct ActionProperties<Action::TEXT_ITALIC> {
-    static constexpr bool editsDocument = true;
+    static constexpr bool editsDocumentWhenSelectedOrText = true;
     using state_type = bool;
     static constexpr state_type initialState(Control*) { return false; }
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
@@ -1009,7 +1009,7 @@ struct ActionProperties<Action::TEXT_ITALIC> {
 
 template <Text::InlineAttribute attribute>
 struct TextAttributeActionProperties {
-    static constexpr bool editsDocument = true;
+    static constexpr bool editsDocumentWhenSelectedOrText = true;
     using state_type = bool;
     static constexpr state_type initialState(Control*) { return false; }
     static void callback(GSimpleAction*, GVariant* p, Control* ctrl) {
@@ -1042,7 +1042,7 @@ struct ActionProperties<Action::TEXT_SUBSCRIPT>: TextAttributeActionProperties<T
 /// Only while a text is edited: enabled and disabled by the editor
 template <>
 struct ActionProperties<Action::TEXT_HIGHLIGHT> {
-    static constexpr bool editsDocument = true;
+    static constexpr bool editsDocumentWhenSelectedOrText = true;
     using state_type = bool;
     static constexpr state_type initialState(Control*) { return false; }
     static constexpr bool initiallyEnabled(Control*) { return false; }
@@ -1055,6 +1055,7 @@ struct ActionProperties<Action::TEXT_HIGHLIGHT> {
 
 template <>
 struct ActionProperties<Action::AUDIO_RECORD> {
+    static constexpr bool requiresUserAction = true;
     using state_type = bool;
     static constexpr state_type initialState(Control*) { return false; }
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
@@ -1185,7 +1186,7 @@ struct ActionProperties<Action::ABOUT> {
 /** Generic tool config, for the toolbars **/
 template <>
 struct ActionProperties<Action::TOOL_SIZE> {
-    static constexpr bool editsDocument = true;
+    static constexpr bool editsDocumentWhenSelectedOrText = true;
     using state_type = ToolSize;
     using parameter_type = state_type;
     static state_type initialState(Control* ctrl) {
@@ -1203,7 +1204,7 @@ struct ActionProperties<Action::TOOL_SIZE> {
 
 template <>
 struct ActionProperties<Action::TOOL_FILL> {
-    static constexpr bool editsDocument = true;
+    static constexpr bool editsDocumentWhenSelectedOrText = true;
     using state_type = bool;
     static state_type initialState(Control* ctrl) {
         return ctrl->getToolHandler()->hasCapability(TOOL_CAP_FILL) &&
@@ -1231,7 +1232,7 @@ struct ActionProperties<Action::TOOL_FILL_OPACITY> {
 
 template <>
 struct ActionProperties<Action::TOOL_COLOR> {
-    static constexpr bool editsDocument = true;
+    static constexpr bool editsDocumentWhenSelectedOrText = true;
     using state_type = Color;
     using parameter_type = state_type;
     static state_type initialState(Control* ctrl) {
