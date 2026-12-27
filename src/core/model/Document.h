@@ -144,7 +144,7 @@ public:
 
     /// What the root tag of the file said that this version does not understand, see xoj::Extras
     const xoj::Extras& getExtras() const { return extras; }
-    void setExtras(xoj::Extras value) { extras = std::move(value); }
+    void setExtras(const DocumentWrite& write, xoj::Extras value);
 
     /**
      * Changes when the content is replaced: another file opened, a new document, the document closed. No two contents

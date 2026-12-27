@@ -26,6 +26,7 @@ struct Transaction::StagedPage {
     bool layersMoved = false;      ///< One came, went or got another place
     PageBackground background;
     xoj::PageSize size;
+    std::optional<xoj::Extras> extras;  ///< If they were set
 };
 
 struct Transaction::StagedLayer {
@@ -39,6 +40,7 @@ struct Transaction::StagedLayer {
     std::optional<std::vector<const Element*>> order;
     bool hasRemoved = false;  ///< `order` may have some which were removed
     bool touched = false;     ///< Some of its elements are among the items
+    std::optional<xoj::Extras> extras;  ///< If they were set
 };
 
 struct Transaction::Item {
@@ -535,6 +537,46 @@ bool Transaction::setPageSize(PageId id, xoj::PageSize size) {
     return true;
 }
 
+auto Transaction::getExtras(PageId id) const -> const xoj::Extras* {
+    const StagedPage* page = findPage(id);
+    return !page ? nullptr : page->extras ? &*page->extras : &page->page->getExtras();
+}
+
+auto Transaction::getExtras(LayerId id) const -> const xoj::Extras* {
+    const StagedLayer* layer = findLayer(id);
+    return !layer ? nullptr : layer->extras ? &*layer->extras : &layer->layer->getExtras();
+}
+
+auto Transaction::getDocumentExtras() const -> const xoj::Extras& {
+    return this->documentExtras ? *this->documentExtras : this->doc.getExtras();
+}
+
+bool Transaction::setExtras(PageId id, xoj::Extras extras) {
+    StagedPage* page = findPage(id);
+    if (!allows(document()) || !allows(page ? Refusal::NONE : Refusal::GONE)) {
+        return false;
+    }
+    page->extras = std::move(extras);
+    return true;
+}
+
+bool Transaction::setExtras(LayerId id, xoj::Extras extras) {
+    StagedLayer* layer = findLayer(id);
+    if (!allows(document()) || !allows(layer ? Refusal::NONE : Refusal::GONE)) {
+        return false;
+    }
+    layer->extras = std::move(extras);
+    return true;
+}
+
+bool Transaction::setDocumentExtras(xoj::Extras extras) {
+    if (!allows(document())) {
+        return false;
+    }
+    this->documentExtras = std::move(extras);
+    return true;
+}
+
 void Transaction::beginLayerChange(StagedPage& page) {
     if (std::exchange(page.layersMoved, true)) {
         return;
@@ -627,6 +669,12 @@ bool Transaction::changesPaper(const StagedPage& page) {
            page.size != xoj::PageSize{page.page->getWidth(), page.page->getHeight()};
 }
 
+bool Transaction::changesExtras(const StagedPage& page) {
+    return (page.extras && *page.extras != page.page->getExtras()) ||
+           std::any_of(page.layers.begin(), page.layers.end(),
+                       [](const StagedLayer* l) { return l->extras && *l->extras != l->layer->getExtras(); });
+}
+
 bool Transaction::reduce() {
     for (auto& [_, item]: this->items) {
         if (item.from && isGone(*item.layer)) {
@@ -647,8 +695,9 @@ bool Transaction::reduce() {
             p->layersMoved = false;
         }
     }
-    return !this->items.empty() || !this->structure.empty() ||
-           std::any_of(this->pages.begin(), this->pages.end(), [](const StagedPage* p) { return changesPaper(*p); });
+    return !this->items.empty() || !this->structure.empty() || getDocumentExtras() != this->doc.getExtras() ||
+           std::any_of(this->pages.begin(), this->pages.end(),
+                       [](const StagedPage* p) { return changesPaper(*p) || changesExtras(*p); });
 }
 
 bool Transaction::concernsOpenText(const WorkInProgress& work) const {
@@ -677,6 +726,9 @@ auto Transaction::getPagesOfElements() const -> std::vector<PageRef> {
 void Transaction::apply(EditRecorder& edit) {
     for (const auto& change: this->structure) {
         change(edit);
+    }
+    if (this->documentExtras) {
+        edit.setDocumentExtras(std::move(*this->documentExtras));
     }
     std::unordered_map<StagedLayer*, std::vector<EditRecorder::Replacement>> replacements;
     std::unordered_set<StagedLayer*> growing;
@@ -709,7 +761,13 @@ void Transaction::apply(EditRecorder& edit) {
             edit.useLayer(page->page, page->inUse ? static_cast<Layer::Index>(used - page->layers.begin()) + 1 : 0);
         }
         edit.setBackground(page->page, page->background, page->size);
+        if (page->extras) {
+            edit.setExtras(page->page, std::move(*page->extras));
+        }
         for (StagedLayer* layer: page->layers) {
+            if (layer->extras) {
+                edit.setExtras(page->page, *layer->layer, std::move(*layer->extras));
+            }
             InsertionOrder added;
             if (growing.contains(layer)) {
                 Element::Index pos = 0;

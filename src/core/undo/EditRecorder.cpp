@@ -2,6 +2,7 @@
 
 #include <algorithm>  // for any_of, find, max, min, move, stable_sort
 #include <cstddef>    // for ptrdiff_t, size_t
+#include <functional>  // for function
 #include <iterator>   // for back_inserter
 #include <unordered_map>
 #include <unordered_set>
@@ -358,6 +359,29 @@ private:
     PageBackground otherBackground;  ///< the one which the page does not have now
     xoj::PageSize otherSize;
     bool resizes;
+};
+
+/// A page, a layer or the document gets other extras. Nothing looks different
+class EditRecorder::ExtrasOperation: public Operation {
+public:
+    /// Gives the thing these and returns those which it had
+    using Exchange = std::function<xoj::Extras(const DocumentWrite&, xoj::Extras)>;
+
+    /// @param page nullptr for the document
+    ExtrasOperation(PageRef page, xoj::Extras extras, Exchange exchange):
+            page(std::move(page)), other(std::move(extras)), exchange(std::move(exchange)) {}
+
+    void redo(const DocumentWrite& write) override { this->other = this->exchange(write, std::move(this->other)); }
+    void undo(const DocumentWrite& write) override { redo(write); }
+    void tell() const override {}
+    auto getPages() const -> std::vector<PageRef> override {
+        return this->page ? std::vector{this->page} : std::vector<PageRef>{};
+    }
+
+private:
+    PageRef page;
+    xoj::Extras other;  ///< those which it does not have now
+    Exchange exchange;
 };
 
 EditRecorder::Log::Log() = default;
@@ -779,6 +803,39 @@ void EditRecorder::setBackground(const PageRef& page, PageBackground background)
 void EditRecorder::setBackground(const PageRef& page, PageBackground background, xoj::PageSize size) {
     if (background != page->getBackground() || size != sizeOf(*page)) {
         apply(std::make_unique<PaperOperation>(*this->doc, page, std::move(background), size));
+    }
+}
+
+void EditRecorder::setExtras(const PageRef& page, xoj::Extras extras) {
+    if (extras != page->getExtras()) {
+        apply(std::make_unique<ExtrasOperation>(page, std::move(extras),
+                                                [page](const DocumentWrite& write, xoj::Extras value) {
+                                                    xoj::Extras before = page->getExtras();
+                                                    page->setExtras(write, std::move(value));
+                                                    return before;
+                                                }));
+    }
+}
+
+void EditRecorder::setExtras(const PageRef& page, Layer& layer, xoj::Extras extras) {
+    if (extras != layer.getExtras()) {
+        apply(std::make_unique<ExtrasOperation>(page, std::move(extras),
+                                                [&layer](const DocumentWrite& write, xoj::Extras value) {
+                                                    xoj::Extras before = layer.getExtras();
+                                                    layer.setExtras(write, std::move(value));
+                                                    return before;
+                                                }));
+    }
+}
+
+void EditRecorder::setDocumentExtras(xoj::Extras extras) {
+    if (extras != this->doc->getExtras()) {
+        apply(std::make_unique<ExtrasOperation>(nullptr, std::move(extras),
+                                                [doc = this->doc](const DocumentWrite& write, xoj::Extras value) {
+                                                    xoj::Extras before = doc->getExtras();
+                                                    doc->setExtras(write, std::move(value));
+                                                    return before;
+                                                }));
     }
 }
 
