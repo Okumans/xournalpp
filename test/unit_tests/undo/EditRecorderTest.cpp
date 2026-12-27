@@ -29,6 +29,7 @@
 #include "undo/EditRecorder.h"
 #include "util/OutputStream.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {
@@ -50,11 +51,7 @@ struct EventLog: PageListener {
     int looks = 0;
 };
 
-/// Layers without the window's LayerController
-struct PageWithLayers: XojPage {
-    using XojPage::addLayer;
-};
-void addLayerTo(const PageRef& page) { static_cast<PageWithLayers&>(*page).addLayer(new Layer()); }
+void addLayerTo(const PageRef& page) { page->addLayer(xoj::test::writeTo(*page), new Layer()); }
 
 class Fixture {
 public:
@@ -63,11 +60,11 @@ public:
             auto page = std::make_shared<XojPage>(500, 500);
             addLayerTo(page);
             addLayerTo(page);
-            doc.addPage(page);
+            doc.addPage(xoj::test::writeTo(doc), page);
             pages.push_back(page);
             for (Layer* layer: page->getLayers()) {
                 for (size_t i = below(7); i > 0; --i) {
-                    layer->addElement(stroke());
+                    layer->addElement(xoj::test::writeTo(*layer), stroke());
                 }
             }
         }
@@ -215,7 +212,7 @@ public:
                 case 5: {
                     auto added = std::make_unique<Layer>();
                     for (size_t i = below(3); i > 0; --i) {
-                        added->addElement(stroke());
+                        added->addElement(xoj::test::writeTo(*added), stroke());
                     }
                     const Layer* raw = added.get();
                     const size_t index = below(page->getLayerCount() + 1);
@@ -278,19 +275,19 @@ TEST(EditRecorderTest, randomSequencesAreUndoneRedoneAndRolledBackExactly) {
 
         for (int round = 0; round < 2; ++round) {
             if (step2) {
-                ASSERT_TRUE(step2->undo(nullptr));
+                ASSERT_TRUE(step2->undo(f.doc, nullptr));
             }
             ASSERT_EQ(f.state(), middle);
             if (step1) {
-                ASSERT_TRUE(step1->undo(nullptr));
+                ASSERT_TRUE(step1->undo(f.doc, nullptr));
             }
             ASSERT_EQ(f.state(), start);
             if (step1) {
-                ASSERT_TRUE(step1->redo(nullptr));
+                ASSERT_TRUE(step1->redo(f.doc, nullptr));
             }
             ASSERT_EQ(f.state(), middle);
             if (step2) {
-                ASSERT_TRUE(step2->redo(nullptr));
+                ASSERT_TRUE(step2->redo(f.doc, nullptr));
             }
             ASSERT_EQ(f.state(), end);
         }
@@ -320,7 +317,7 @@ TEST(EditRecorderTest, undoRedoAndRollbackTellThePageWhatChanged) {
         if (!step) {
             continue;
         }
-        step->undo(nullptr);
+        step->undo(f.doc, nullptr);
         std::sort(log.elements.begin(), log.elements.end());
         std::vector<const Element*> changed;
         std::set_symmetric_difference(before.begin(), before.end(), after.begin(), after.end(),
@@ -345,7 +342,7 @@ TEST(EditRecorderTest, aStepNamesItsPagesAndRedrawsTheOnesAskedFor) {
     EXPECT_EQ(step->getPages(), (std::vector<PageRef>{f.pages[1], f.pages[0]}));
     EventLog first(f.pages[0]);
     EventLog second(f.pages[1]);
-    step->undo(nullptr);
+    step->undo(f.doc, nullptr);
     EXPECT_EQ(first.pages, 0);
     EXPECT_EQ(second.pages, 1);
 }
@@ -355,7 +352,7 @@ TEST(EditRecorderTest, changesWhichChangeNothingMakeNoStep) {
     const PageRef& page = f.pages[0];
     Layer& layer = *page->getLayers()[0];
     for (int i = 0; i < 3; ++i) {
-        layer.addElement(f.stroke());
+        layer.addElement(xoj::test::writeTo(layer), f.stroke());
     }
     const std::string start = f.state();
     EditRecorder edit(f.doc);
@@ -377,7 +374,7 @@ TEST(EditRecorderTest, changesWhichChangeNothingMakeNoStep) {
 TEST(EditRecorderTest, layerChangesTellTheListAndTheLook) {
     Fixture f(1);
     const PageRef& page = f.pages[0];
-    page->setSelectedLayerId(1);
+    page->setSelectedLayerId(xoj::test::writeTo(*page), 1);
     EventLog log(page);
     EditRecorder edit(f.doc);
     edit.insertLayer(page, std::make_unique<Layer>(), 1);
@@ -387,11 +384,11 @@ TEST(EditRecorderTest, layerChangesTellTheListAndTheLook) {
     const auto inserted = edit.finish("Insert layer");
 
     Layer& full = *page->getLayers()[0];
-    full.addElement(f.stroke());
+    full.addElement(xoj::test::writeTo(full), f.stroke());
     edit.moveLayer(page, full, 2);
     edit.useLayer(page, 1);
     const auto moved = edit.finish("Move layer");
-    moved->undo(nullptr);
+    moved->undo(f.doc, nullptr);
     EXPECT_EQ(log.layerLists, 2);
     EXPECT_EQ(log.looks, 1);
     EXPECT_EQ(log.layersInUse, 1);
@@ -464,7 +461,7 @@ class PagesFixture {
 public:
     explicit PagesFixture(unsigned seed): random(seed), doc(&handler) {
         for (size_t i = 2 + below(6); i > 0; --i) {
-            doc.addPage(newPage());
+            doc.addPage(xoj::test::writeTo(doc), newPage());
         }
     }
 
@@ -604,10 +601,10 @@ TEST(EditRecorderTest, randomSequencesOnPagesAreUndoneRedoneAndRolledBackExactly
             continue;
         }
         for (int round = 0; round < 2; ++round) {
-            ASSERT_TRUE(step->undo(nullptr));
+            ASSERT_TRUE(step->undo(f.doc, nullptr));
             ASSERT_EQ(f.state(), start);
             ASSERT_EQ(mirror.list, mirror.pages());
-            ASSERT_TRUE(step->redo(nullptr));
+            ASSERT_TRUE(step->redo(f.doc, nullptr));
             ASSERT_EQ(f.state(), end);
             ASSERT_EQ(mirror.list, mirror.pages());
         }
@@ -651,7 +648,7 @@ TEST(EditRecorderTest, aNewPaperIsToldWithTheNumberWhichThePageHasThen) {
     EXPECT_EQ(mirror.sizes, std::vector<size_t>{2});
     EXPECT_EQ(mirror.looks, std::vector<size_t>{2});
     const auto step = edit.finish("step");
-    step->undo(nullptr);
+    step->undo(f.doc, nullptr);
     EXPECT_EQ(mirror.sizes, (std::vector<size_t>{2, 0}));
     EXPECT_EQ(mirror.looks, (std::vector<size_t>{2, 0}));
 }
@@ -664,7 +661,7 @@ TEST(EditRecorderTest, aNewPaperOfAPageWhichIsGoneIsToldToNobody) {
     edit.setPageSize(page, {400, 500});
     edit.tell();
     const auto step = edit.finish("step");
-    EXPECT_TRUE(step->undo(nullptr));
+    EXPECT_TRUE(step->undo(f.doc, nullptr));
     EXPECT_TRUE(mirror.sizes.empty());
     ASSERT_TRUE(f.doc.try_lock());
     f.doc.unlock();

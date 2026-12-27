@@ -15,10 +15,12 @@
 
 #include "model/PageRef.h"     // for PageRef
 #include "model/ShapeTypes.h"  // for ShapeBinding
+#include "util/Range.h"        // for Range
 
 #include "UndoAction.h"  // for UndoAction
 
 class Control;
+class DocumentWrite;
 class Shape;
 
 class ShapeBindingUndoAction: public UndoAction {
@@ -32,12 +34,13 @@ public:
     void add(Shape* s, std::array<ShapeBinding, 2> before, std::array<ShapeBinding, 2> after);
     bool empty() const;
 
-    bool undo(Control* control) override;
-    bool redo(Control* control) override;
+    bool takeBack(const DocumentWrite& write) override;
+    bool repeat(const DocumentWrite& write) override;
+    void tell(Control* control) override;
     std::string getText() override;
 
 private:
-    bool apply(Control* control, bool useAfter);
+    bool apply(bool useAfter);
 
     struct Entry {
         Shape* shape = nullptr;
@@ -46,4 +49,5 @@ private:
     };
     std::vector<Entry> data;
     std::string text;
+    Range changed;  ///< by the last takeBack() or repeat()
 };

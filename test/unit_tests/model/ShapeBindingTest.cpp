@@ -19,6 +19,8 @@
 #include "util/Range.h"
 #include "util/raii/CairoWrappers.h"
 
+#include "DocumentEdit.h"
+
 using namespace xoj::shape;
 
 namespace {
@@ -120,9 +122,9 @@ TEST(ShapeBinding, BothEndsUseCentres) {
     auto arrow = arrowBetween({{5, 5}, {6, 6}}, a->getId(), b->getId());
     Shape* arrowPtr = arrow.get();
     Shape* aPtr = a.get();
-    layer.addElement(std::move(a));
-    layer.addElement(std::move(b));
-    layer.addElement(std::move(arrow));
+    layer.addElement(xoj::test::writeTo(layer), std::move(a));
+    layer.addElement(xoj::test::writeTo(layer), std::move(b));
+    layer.addElement(xoj::test::writeTo(layer), std::move(arrow));
 
     const auto onCentreSegment = [&](const Shape& s) {
         const P ca = aPtr->getFrame().centre, cb(300, 100);
@@ -197,8 +199,8 @@ TEST(ShapeBinding, DormantKeepsPoint) {
     arrow->setBinding(ShapeEnd::End, {invisible->getId()});
     Shape* arrowPtr = arrow.get();
     const ShapeId invisibleId = invisible->getId();
-    layer.addElement(std::move(invisible));
-    layer.addElement(std::move(arrow));
+    layer.addElement(xoj::test::writeTo(layer), std::move(invisible));
+    layer.addElement(xoj::test::writeTo(layer), std::move(arrow));
 
     EXPECT_FALSE(reroute(*arrowPtr, LayerBindingTargets(layer)));
     EXPECT_TRUE(rerouteBindings(layer, LayerBindingTargets(layer)).empty());
@@ -234,8 +236,8 @@ TEST(ShapeBinding, RerouteBindingsReturnsOldAndNewExtents) {
     Layer layer;
     auto arrow = arrowBetween({{400, 100}, {300, 100}}, 0, target->getId());
     Shape* arrowPtr = arrow.get();
-    layer.addElement(std::move(target));
-    layer.addElement(std::move(arrow));
+    layer.addElement(xoj::test::writeTo(layer), std::move(target));
+    layer.addElement(xoj::test::writeTo(layer), std::move(arrow));
     const Range before(arrowPtr->getBoundingBox());
     const Range changed = rerouteBindings(layer, LayerBindingTargets(layer));
     const Range after(arrowPtr->getBoundingBox());
@@ -297,9 +299,9 @@ TEST(ShapeBinding, TextElementBindingGeometryAndReroute) {
     auto arrow = arrowBetween({{0, 0}, {5, 5}}, t->getId(), box->getId());
     Text* textPtr = t.get();
     Shape* arrowPtr = arrow.get();
-    layer.addElement(std::move(t));
-    layer.addElement(std::move(box));
-    layer.addElement(std::move(arrow));
+    layer.addElement(xoj::test::writeTo(layer), std::move(t));
+    layer.addElement(xoj::test::writeTo(layer), std::move(box));
+    layer.addElement(xoj::test::writeTo(layer), std::move(arrow));
 
     const Range changed = rerouteBindings(layer, LayerBindingTargets(layer));
     EXPECT_FALSE(changed.empty());

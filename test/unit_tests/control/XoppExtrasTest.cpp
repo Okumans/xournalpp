@@ -39,6 +39,7 @@
 #include "model/XojPage.h"
 #include "util/Matrix.h"
 
+#include "DocumentEdit.h"
 #include "TempDir.h"
 #include "XoppXml.h"
 #include "filesystem.h"
@@ -192,7 +193,7 @@ TEST(XoppExtras, unknownPageStyleKeepsItsNameAndIsDrawnPlain) {
     EXPECT_EQ(background(Loaded(loaded.save()).save()).at("style"), "hexgrid");
     XojPage copy(*page);
     EXPECT_EQ(copy.getBackgroundType(), page->getBackgroundType());
-    page->setBackgroundType(PageType(PageTypeFormat::Ruled));
+    page->setBackgroundType(xoj::test::writeTo(*page), PageType(PageTypeFormat::Ruled));
     EXPECT_EQ(background(loaded.save()).at("style"), "ruled");
 }
 
@@ -222,12 +223,12 @@ namespace {
 /// A document with every property set away from its default, so that the writer writes every attribute it can
 void fillWithEverything(Document& doc, const fs::path& folder) {
     auto page = std::make_shared<XojPage>(300, 400);
-    page->setBackgroundName("paper");
+    page->setBackgroundName(xoj::test::writeTo(*page), "paper");
     PageType type(PageTypeFormat::Ruled);
     type.config = "f1=#123456";
-    page->setBackgroundType(type);
+    page->setBackgroundType(xoj::test::writeTo(*page), type);
     Layer* layer = page->getLayers()[0];
-    layer->setName("first");
+    layer->setName(xoj::test::writeTo(*layer), "first");
 
     auto common = [](Element& e) {
         e.setColor(Color(0x336699U));
@@ -247,7 +248,7 @@ void fillWithEverything(Document& doc, const fs::path& folder) {
     stroke->setLineStyle(StrokeStyle::parseStyle("dash"));
     stroke->addPoint(Point(1, 2, 0.5));
     stroke->addPoint(Point(30, 40));
-    layer->addElement(std::move(stroke));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(stroke));
 
     for (const auto& matrix: {xoj::util::Matrix::TRANSLATION(5, 6), turned}) {
         auto text = std::make_unique<Text>();
@@ -258,7 +259,7 @@ void fillWithEverything(Document& doc, const fs::path& folder) {
         text->setJustify(true);
         text->setBold(0, 4, true);
         text->setTransformation(matrix);
-        layer->addElement(std::move(text));
+        layer->addElement(xoj::test::writeTo(*layer), std::move(text));
 
         auto image = std::make_unique<Image>();
         common(*image);
@@ -268,20 +269,20 @@ void fillWithEverything(Document& doc, const fs::path& folder) {
         g_free(png);
         image->setNaturalSize({1, 1});
         image->setTransformation(matrix);
-        layer->addElement(std::move(image));
+        layer->addElement(xoj::test::writeTo(*layer), std::move(image));
 
         auto tex = std::make_unique<TexImage>();
         common(*tex);
         tex->setText("x^2");
         tex->setTransformation(matrix);
-        layer->addElement(std::move(tex));
+        layer->addElement(xoj::test::writeTo(*layer), std::move(tex));
     }
 
     auto link = std::make_unique<Link>();
     common(*link);
     link->setText("there");
     link->setAlignment(TextAlignment::CENTER);
-    layer->addElement(std::move(link));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(link));
 
     ShapeStyle style;
     style.width = 3;
@@ -297,15 +298,15 @@ void fillWithEverything(Document& doc, const fs::path& folder) {
     label->setBold(0, 2, true);
     closed->setLabel(std::move(label));
     const ShapeId target = closed->getId();
-    layer->addElement(std::move(closed));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(closed));
 
     auto arrow = Shape::makeLinear(ShapeKind::Arrow, {{100, 100}, {200, 200}}, Colors::black, style);
     common(*arrow);
     arrow->setBinding(ShapeEnd::Start, {target, xoj::util::Point<double>{0.5, 0.25}});
     arrow->setBinding(ShapeEnd::End, {target + 1, std::nullopt});
-    layer->addElement(std::move(arrow));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(arrow));
 
-    doc.addPage(page);
+    doc.addPage(xoj::test::writeTo(doc), page);
     doc.setFilepath(folder / "made.xopp");
 }
 }  // namespace

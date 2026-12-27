@@ -31,6 +31,7 @@
 #include "model/Text.h"
 #include "model/XojPage.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {
@@ -67,7 +68,7 @@ protected:
             text->setFont(XojFont("Sans", 12));
             text->setText("needle");
             text->move(100, 100);
-            page->getSelectedLayer()->addElement(std::move(text));
+            page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(text));
             control->getPageController().insertPage(page, i, false);
         }
         // The blank page the new document came with is now the fourth; start on the first

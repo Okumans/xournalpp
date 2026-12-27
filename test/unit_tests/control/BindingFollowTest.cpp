@@ -41,6 +41,7 @@
 #include "util/Rectangle.h"
 #include "util/raii/CairoWrappers.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {
@@ -69,7 +70,7 @@ struct Fixture {
         paths.addSearchDirectory(fs::path(PROJECT_SOURCE_DIR) / "ui");
         control = std::make_unique<Control>(nullptr, &paths);
         page = std::make_shared<XojPage>(600.0, 600.0);
-        control->getDocument()->addPage(page);
+        control->getDocument()->addPage(xoj::test::writeTo(*control->getDocument()), page);
         layer = page->getSelectedLayer();
 
         ShapeStyle boxStyle;
@@ -79,12 +80,12 @@ struct Fixture {
         auto a = Shape::makeClosed(ShapeKind::Rectangle, {{120, 200}, 80, 60, 0.0}, Color(0x000000U), boxStyle);
         a->setId(101);
         boxA = a.get();
-        layer->addElement(std::move(a));
+        layer->addElement(xoj::test::writeTo(*layer), std::move(a));
 
         auto b = Shape::makeClosed(ShapeKind::Rectangle, {{360, 200}, 80, 60, 0.0}, Color(0x000000U), boxStyle);
         b->setId(102);
         boxB = b.get();
-        layer->addElement(std::move(b));
+        layer->addElement(xoj::test::writeTo(*layer), std::move(b));
 
         ShapeStyle arrowStyle;
         arrowStyle.width = 2.0;
@@ -93,7 +94,7 @@ struct Fixture {
         arr->setBinding(ShapeEnd::Start, {boxA->getId()});
         arr->setBinding(ShapeEnd::End, {boxB->getId()});
         arrow = arr.get();
-        layer->addElement(std::move(arr));
+        layer->addElement(xoj::test::writeTo(*layer), std::move(arr));
 
         xoj::shape::rerouteBindings(*layer, xoj::shape::LayerBindingTargets(*layer));
     }
@@ -385,7 +386,7 @@ TEST(BindingFollow, ArrowWithTextStaysBound) {
     textOwned->setText("TextNode");
     textOwned->move(100, 260);
     Text* text = textOwned.get();
-    f.layer->addElement(std::move(textOwned));
+    f.layer->addElement(xoj::test::writeTo(*f.layer), std::move(textOwned));
 
     const auto textGeom = xoj::shape::bindTargetGeometry(*text);
     ASSERT_TRUE(textGeom.has_value());
@@ -395,7 +396,7 @@ TEST(BindingFollow, ArrowWithTextStaysBound) {
     auto textArrowOwned = Shape::makeLinear(ShapeKind::Arrow, {startPt, {320, 260}}, Color(0x000000U), ShapeStyle{});
     textArrowOwned->setBinding(ShapeEnd::Start, {text->getId(), anchor});
     Shape* textArrow = textArrowOwned.get();
-    f.layer->addElement(std::move(textArrowOwned));
+    f.layer->addElement(xoj::test::writeTo(*f.layer), std::move(textArrowOwned));
 
     Range combined(text->getBoundingBox());
     combined = combined.unite(Range(textArrow->getBoundingBox()));
@@ -435,13 +436,13 @@ TEST(BindingFollow, TexImageAndImageFollowTransformAndStayBoundInSelection) {
     ASSERT_TRUE(texOwned->loadData(makeFollowTestPngBytes(60, 30)));
     texOwned->move(80, 340);
     TexImage* tex = texOwned.get();
-    f.layer->addElement(std::move(texOwned));
+    f.layer->addElement(xoj::test::writeTo(*f.layer), std::move(texOwned));
 
     auto imgOwned = std::make_unique<Image>();
     imgOwned->setNaturalSize({80.0, 50.0});
     imgOwned->move(80, 420);
     Image* img = imgOwned.get();
-    f.layer->addElement(std::move(imgOwned));
+    f.layer->addElement(xoj::test::writeTo(*f.layer), std::move(imgOwned));
 
     const auto checkTarget = [&](RectangularElement* target, const char* label) {
         SCOPED_TRACE(label);
@@ -454,7 +455,7 @@ TEST(BindingFollow, TexImageAndImageFollowTransformAndStayBoundInSelection) {
                 Shape::makeLinear(ShapeKind::Arrow, {startPt, {320, geom->centre.y}}, Color(0x000000U), ShapeStyle{});
         arrowOwned->setBinding(ShapeEnd::Start, {target->getId(), anchor});
         Shape* arrow = arrowOwned.get();
-        f.layer->addElement(std::move(arrowOwned));
+        f.layer->addElement(xoj::test::writeTo(*f.layer), std::move(arrowOwned));
 
         const auto origPts = arrow->getPoints();
         std::vector<const Element*> selected{target};

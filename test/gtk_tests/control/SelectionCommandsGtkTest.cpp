@@ -39,6 +39,7 @@
 #include "control/stylebar/StyleBarController.h"
 #include "control/tools/EditSelection.h"
 #include "control/xojfile/SaveHandler.h"
+#include "model/DocumentWrite.h"
 #include "model/LinkTarget.h"
 #include "model/PageTransform.h"
 #include "model/PaperSize.h"
@@ -118,31 +119,31 @@ protected:
         control->getLayerController()->addNewLayer(false);
         control->getLayerController()->addNewLayer(false);
         control->getLayerController()->switchToLay(2);
-        edit([&] {
+        edit([&](const DocumentWrite& write) {
             const auto& layers = page->getLayers();
             for (const char c: {'a', 'b'}) {
-                layers[0]->addElement(stroke(c));
+                layers[0]->addElement(write, stroke(c));
             }
             for (const char c: {'c', 'd', 'e'}) {
-                layers[1]->addElement(stroke(c));
+                layers[1]->addElement(write, stroke(c));
             }
             auto text = std::make_unique<Text>();
             text->setFont(XojFont("Sans", 12));
             text->setText("hello");
             text->move(300, 100);
-            layers[1]->addElement(std::move(text));
+            layers[1]->addElement(write, std::move(text));
             auto box = Shape::makeClosed(ShapeKind::Rectangle, {{360, 240}, 100, 60, 0}, Color(0x112233U), {});
             const ShapeId id = box->getId();
-            layers[1]->addElement(std::move(box));
+            layers[1]->addElement(write, std::move(box));
             auto arrow =
                     Shape::makeLinear(ShapeKind::Arrow, std::vector<xoj::util::Point<double>>{{500, 400}, {380, 270}},
                                       Color(0x112233U), {});
             arrow->setBinding(ShapeEnd::End, {id});
-            layers[1]->addElement(std::move(arrow));
-            layers[1]->addElement(stroke('f'));
+            layers[1]->addElement(write, std::move(arrow));
+            layers[1]->addElement(write, stroke('f'));
             xoj::shape::rerouteBindings(*layers[1], xoj::shape::LayerBindingTargets(*layers[1]));
             for (const char c: {'g', 'h'}) {
-                layers[2]->addElement(stroke(c));
+                layers[2]->addElement(write, stroke(c));
             }
         });
         page->firePageChanged();

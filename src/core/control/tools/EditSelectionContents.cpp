@@ -8,7 +8,6 @@
 #include <iterator>    // for back_insert_iterator
 #include <limits>      // for numeric_limits
 #include <memory>      // for make_unique, __shar...
-#include <mutex>       // for unique_lock
 #include <optional>    // for nullopt
 #include <unordered_map>
 #include <unordered_set>  // for unordered_set
@@ -25,6 +24,7 @@
 #include "gui/PageView.h"                         // for XojPageView
 #include "gui/XournalView.h"                      // for XournalView
 #include "model/Document.h"                       // for Document
+#include "model/DocumentWrite.h"                  // for DocumentWrite
 #include "model/Element.h"                        // for Element, Element::I...
 #include "model/Layer.h"                          // for Layer
 #include "model/LineStyle.h"                      // for LineStyle
@@ -88,8 +88,8 @@ EditSelectionContents::~EditSelectionContents() {
 
 /// The document of the selection, locked for changing its elements: others read them on the layer.
 /// There is none in tests of the contents alone.
-static auto lockDocument(XournalView* xournal) -> std::unique_lock<Document> {
-    return xournal ? std::unique_lock<Document>(*xournal->getControl()->getDocument()) : std::unique_lock<Document>();
+static auto lockDocument(XournalView* xournal) -> std::optional<DocumentWrite> {
+    return xournal ? std::optional<DocumentWrite>(*xournal->getControl()->getDocument()) : std::nullopt;
 }
 
 void EditSelectionContents::setLayer(Layer* layer) {
@@ -350,7 +350,7 @@ auto EditSelectionContents::setSize(double thicknessPen, double thicknessHighlig
             foundShape = true;
         }
     }
-    lock = {};
+    lock.reset();
 
     if (found || foundShape) {
         repaintAfterChange();
@@ -415,7 +415,7 @@ auto EditSelectionContents::setFill(int alphaPen, int alphaHighligther, int alph
             foundShape = true;
         }
     }
-    lock = {};
+    lock.reset();
 
     if (found || foundShape) {
         repaintAfterChange();
@@ -443,7 +443,7 @@ auto EditSelectionContents::setFont(const XojFont& font) -> UndoActionPtr {
             foundOne = true;
         }
     }
-    lock = {};
+    lock.reset();
 
     if (foundOne) {
         repaintAfterChange();
@@ -486,7 +486,7 @@ auto EditSelectionContents::setLineStyle(LineStyle style) -> UndoActionPtr {
             foundShape = true;
         }
     }
-    lock = {};
+    lock.reset();
 
     if (found || foundShape) {
         repaintAfterChange();
@@ -567,7 +567,7 @@ auto EditSelectionContents::applyTextStyleEdit(const xoj::stylebar::StyleEdit& e
             applyEditToText(static_cast<Text*>(e), edit, *undo);
         }
     }
-    lock = {};
+    lock.reset();
     if (undo->empty()) {
         return nullptr;
     }
@@ -639,7 +639,7 @@ auto EditSelectionContents::setLink(const LinkTargetPtr& target) -> UndoActionPt
             e->setLink(target);
         }
     }
-    lock = {};
+    lock.reset();
     if (action->empty()) {
         return nullptr;
     }
@@ -739,7 +739,7 @@ auto EditSelectionContents::applyStyleEdit(const xoj::stylebar::StyleEdit& edit,
                 break;
         }
     }
-    lock = {};
+    lock.reset();
 
     std::vector<UndoActionPtr> actions;
     if (!shapeUndo->empty()) {
@@ -793,7 +793,7 @@ auto EditSelectionContents::setColor(Color color) -> UndoActionPtr {
             found = true;
         }
     }
-    lock = {};
+    lock.reset();
 
     if (found) {
         repaintAfterChange();
@@ -1008,7 +1008,7 @@ auto EditSelectionContents::release(const SelectionFrame& now, CursorSelectionTy
     std::optional<EditRecorder> edit;  // To another layer
     {
         std::optional<EditRecorder::Together> together;
-        std::unique_lock<Document> lock;
+        std::optional<DocumentWrite> lock;
         if (layer != this->sourceLayer) {
             xoj_assert(this->xournal);
             together.emplace(edit.emplace(*this->xournal->getControl()->getDocument()));

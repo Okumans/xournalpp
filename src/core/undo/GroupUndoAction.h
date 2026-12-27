@@ -20,6 +20,7 @@
 #include "UndoAction.h"  // for UndoAction
 
 class Control;
+class DocumentWrite;
 
 
 class GroupUndoAction: public UndoAction {
@@ -34,12 +35,16 @@ public:
      */
     std::vector<PageRef> getPages() override;
 
-    bool undo(Control* control) override;
-    bool redo(Control* control) override;
+    // Under one lock for all of them. The listeners are told when all are done
+    void prepare(Control* control) override;
+    bool takeBack(const DocumentWrite& write) override;
+    bool repeat(const DocumentWrite& write) override;
+    void tell(Control* control) override;
 
     std::string getText() override;
 
 private:
     std::string description;
     std::vector<std::unique_ptr<UndoAction>> actions;
+    bool takenBack = false;
 };

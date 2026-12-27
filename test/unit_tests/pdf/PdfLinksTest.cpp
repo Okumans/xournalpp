@@ -36,6 +36,7 @@
 #include "pdf/base/XojPdfPage.h"
 #include "util/raii/CairoWrappers.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {
@@ -55,10 +56,7 @@ struct TempDir {
     }
 };
 
-struct PageWithLayers: XojPage {
-    using XojPage::addLayer;
-};
-void addLayerTo(XojPage& page) { static_cast<PageWithLayers&>(page).addLayer(new Layer()); }
+void addLayerTo(XojPage& page) { page.addLayer(xoj::test::writeTo(page), new Layer()); }
 
 struct Notebook {
     DocumentHandler handler;
@@ -66,7 +64,7 @@ struct Notebook {
 
     void addPages(size_t count) {
         for (size_t i = 0; i < count; ++i) {
-            doc.addPage(std::make_shared<XojPage>(WIDTH, HEIGHT));
+            doc.addPage(xoj::test::writeTo(doc), std::make_shared<XojPage>(WIDTH, HEIGHT));
         }
     }
     /// A line from (40, 60) to (120, 60), 10 wide
@@ -80,7 +78,7 @@ struct Notebook {
         stroke->addPoint(Point(40, 60));
         stroke->addPoint(Point(120, 60));
         stroke->setLink(target);
-        p->getLayers()[layer]->addElement(std::move(stroke));
+        p->getLayers()[layer]->addElement(xoj::test::writeTo(*p->getLayers()[layer]), std::move(stroke));
     }
     /// "see here or there" at (20, 100), of which "here" is linked
     void linkWords(size_t page, const LinkTargetPtr& target, double angle = 0) {
@@ -89,7 +87,8 @@ struct Notebook {
         text->setLinkRange(4, 8, target);
         text->move(20, 100);
         text->rotate(20, 100, angle);
-        doc.getPage(page)->getSelectedLayer()->addElement(std::move(text));
+        doc.getPage(page)->getSelectedLayer()->addElement(xoj::test::writeTo(*doc.getPage(page)->getSelectedLayer()),
+                                                          std::move(text));
     }
     /// The middle of a character of the text above
     xoj::util::Point<double> middleOf(size_t page, int index) const {
@@ -261,7 +260,7 @@ TEST(PdfLinks, onlyTheLayersExported) {
     const auto out = tmp.dir / "out.pdf";
     exportTo(n.doc, out, nullptr, "2");
     EXPECT_EQ(targetsIn(out, 0), Targets{"https://example.org/2"});
-    n.doc.getPage(0)->getLayers()[1]->setVisible(false);
+    n.doc.getPage(0)->getLayers()[1]->setVisible(xoj::test::writeTo(*n.doc.getPage(0)->getLayers()[1]), false);
     exportTo(n.doc, out);
     EXPECT_EQ(targetsIn(out, 0), Targets{"https://example.org/1"});
 }
@@ -332,8 +331,8 @@ TEST(PdfLinks, overAPdf) {
     ASSERT_TRUE(n.doc.readPdf(background, true, false));
     ASSERT_EQ(n.doc.getPageCount(), 2u);
     // An empty page between the two, and the first PDF page once more at the end
-    n.doc.insertPage(std::make_shared<XojPage>(WIDTH, HEIGHT), 1);
-    n.doc.insertPage(PageRef(n.doc.getPage(0)->clone()), 3);
+    n.doc.insertPage(xoj::test::writeTo(n.doc), std::make_shared<XojPage>(WIDTH, HEIGHT), 1);
+    n.doc.insertPage(xoj::test::writeTo(n.doc), PageRef(n.doc.getPage(0)->clone()), 3);
     n.link(0, url("https://example.org"));
     n.link(0, n.toPage(3));
     n.link(1, n.toPage(2));
@@ -400,7 +399,8 @@ TEST(PdfLinks, aLineUnderWordsOfThePdfLinksTheWords) {
     EXPECT_GT(words->height, 10);
     EXPECT_LT(words->height, 35) << "one line only";
 
-    n.doc.getPage(0)->getSelectedLayer()->addElement(underline(bottom));
+    n.doc.getPage(0)->getSelectedLayer()->addElement(xoj::test::writeTo(*n.doc.getPage(0)->getSelectedLayer()),
+                                                     underline(bottom));
     const auto out = tmp.dir / "out.pdf";
     exportTo(n.doc, out);
     EXPECT_EQ(targetAt(linksIn(out, 0), {60, bottom - 8}), "https://example.org");

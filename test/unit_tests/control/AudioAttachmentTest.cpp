@@ -28,6 +28,7 @@
 #include "util/serializing/ObjectInputStream.h"
 #include "util/serializing/ObjectOutputStream.h"
 
+#include "DocumentEdit.h"
 #include "SaveTestUtils.h"
 #include "filesystem.h"
 
@@ -124,10 +125,10 @@ TEST(AudioAttachment, FollowsUndoAndIsDroppedWithItsLastElement) {
     auto doc = loadWithoutErrors(FIXTURE);
     Layer* layer = doc->getPage(0)->getSelectedLayer();
     ASSERT_TRUE(firstStroke(*doc));
-    auto removed = layer->removeElement(firstStroke(*doc)).e;
+    auto removed = layer->removeElement(xoj::test::writeTo(*layer), firstStroke(*doc)).e;
     save(*doc, dir.path / "without.xopp");
 
-    layer->addElement(std::move(removed));  // Undo
+    layer->addElement(xoj::test::writeTo(*layer), std::move(removed));  // Undo
     save(*doc, dir.path / "with.xopp");
     EXPECT_TRUE(packedAudio(dir.path / "with.xopp") == std::vector<std::string>{readZipEntry(FIXTURE, ENTRY)});
 }
@@ -156,7 +157,8 @@ TEST(AudioAttachment, TwoNotebooksWithTheSameNameKeepTheirOwnRecording) {
     auto doc = loadWithoutErrors(FIXTURE);
     auto otherDoc = loadWithoutErrors(other);
     ASSERT_TRUE(firstStroke(*otherDoc));
-    doc->getPage(0)->getSelectedLayer()->addElement(firstStroke(*otherDoc)->clone());
+    doc->getPage(0)->getSelectedLayer()->addElement(xoj::test::writeTo(*doc->getPage(0)->getSelectedLayer()),
+                                                    firstStroke(*otherDoc)->clone());
 
     save(*doc, dir.path / "both.xopp");
     EXPECT_EQ(packedAudio(dir.path / "both.xopp"),

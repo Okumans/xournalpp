@@ -10,9 +10,11 @@
 
 #include <glib.h>  // for g_warning
 
+#include "model/DocumentWrite.h"  // for DocumentWrite
 #include "model/Element.h"  // for Element, Element::Index, Element::Inval...
 #include "model/ElementInsertionPosition.h"
 #include "model/ElementWatcher.h"  // for ElementWatcher
+#include "model/XojPage.h"         // for XojPage
 #include "util/Assert.h"      // for xoj_assert
 #include "util/Stacktrace.h"  // for Stacktrace
 #include "util/safe_casts.h"
@@ -20,6 +22,15 @@
 Layer::Layer() = default;
 
 Layer::~Layer() { dismissWatchers(); }
+
+void Layer::check(const DocumentWrite& write) const {
+    xoj_assert(write.covers(this->page ? this->page->getDocument() : nullptr));
+}
+
+void Layer::setExtras(const DocumentWrite& write, xoj::Extras value) {
+    check(write);
+    this->extras = std::move(value);
+}
 
 auto Layer::clone() const -> Layer* { return copyWith(&Element::clone); }
 
@@ -32,20 +43,20 @@ auto Layer::copyForOutput() const -> Layer* {
 auto Layer::copyWith(ElementPtr (Element::*copyElement)() const) const -> Layer* {
     auto* layer = new Layer();
 
-    if (hasName()) {
-        layer->setName(getName());
-    }
-    layer->setVisible(isVisible());
-    layer->setExtras(this->extras);
+    layer->name = this->name;
+    layer->visible = this->visible;
+    layer->extras = this->extras;
 
+    layer->elements.reserve(this->elements.size());
     for (auto const& e: this->elements) {
-        layer->addElement(((*e).*copyElement)());
+        layer->elements.push_back(((*e).*copyElement)());
     }
 
     return layer;
 }
 
-void Layer::addElement(ElementPtr e) {
+void Layer::addElement(const DocumentWrite& write, ElementPtr e) {
+    check(write);
     if (e == nullptr) {
         g_warning("addElement(nullptr)!");
         Stacktrace::printStacktrace();
@@ -55,7 +66,8 @@ void Layer::addElement(ElementPtr e) {
     this->elements.emplace_back(std::move(e));
 }
 
-void Layer::insertElement(ElementPtr e, Element::Index pos) {
+void Layer::insertElement(const DocumentWrite& write, ElementPtr e, Element::Index pos) {
+    check(write);
     if (e == nullptr) {
         g_warning("insertElement(nullptr)!");
         Stacktrace::printStacktrace();
@@ -86,7 +98,8 @@ auto Layer::indexOf(const Element* e) const -> Element::Index {
     return Element::InvalidIndex;
 }
 
-auto Layer::removeElement(const Element* e) -> InsertionPosition {
+auto Layer::removeElement(const DocumentWrite& write, const Element* e) -> InsertionPosition {
+    check(write);
     for (unsigned int i = 0; i < this->elements.size(); i++) {
         if (e == this->elements[i].get()) {
             tellLeaving(std::span(&e, 1));
@@ -101,7 +114,8 @@ auto Layer::removeElement(const Element* e) -> InsertionPosition {
     return InsertionPosition{nullptr, Element::InvalidIndex};
 }
 
-auto Layer::removeElementAt(const Element* e, Element::Index pos) -> InsertionPosition {
+auto Layer::removeElementAt(const DocumentWrite& write, const Element* e, Element::Index pos) -> InsertionPosition {
+    check(write);
     if (pos >= 0 && as_unsigned(pos) < elements.size() && this->elements[as_unsigned(pos)].get() == e) {
         tellLeaving(std::span(&e, 1));
         auto iter = std::next(this->elements.begin(), pos);
@@ -109,10 +123,11 @@ auto Layer::removeElementAt(const Element* e, Element::Index pos) -> InsertionPo
         this->elements.erase(iter);
         return InsertionPosition{std::move(res), pos};
     }
-    return removeElement(e);
+    return removeElement(write, e);
 }
 
-auto Layer::removeElementsAt(InsertionOrderRef const& elts) -> InsertionOrder {
+auto Layer::removeElementsAt(const DocumentWrite& write, InsertionOrderRef const& elts) -> InsertionOrder {
+    check(write);
     // Where they are, looked up at once for all of them if one is not where it is said to be
     std::unordered_map<const Element*, Element::Index> places;
     std::vector<Element::Index> found;
@@ -153,7 +168,8 @@ auto Layer::removeElementsAt(InsertionOrderRef const& elts) -> InsertionOrder {
     return res;
 }
 
-void Layer::insertElements(InsertionOrder elts) {
+void Layer::insertElements(const DocumentWrite& write, InsertionOrder elts) {
+    check(write);
     std::stable_sort(elts.begin(), elts.end());
     size_t left = elts.size();
     size_t src = this->elements.size();
@@ -170,7 +186,8 @@ void Layer::insertElements(InsertionOrder elts) {
     }
 }
 
-auto Layer::clearNoFree() -> std::vector<ElementPtr> {
+auto Layer::clearNoFree(const DocumentWrite& write) -> std::vector<ElementPtr> {
+    check(write);
     tellLeaving(getElementsView().clone());
     return std::exchange(this->elements, {});
 }
@@ -209,7 +226,10 @@ auto Layer::isVisible() const -> bool { return visible; }
 /**
  * @return true if the layer is visible
  */
-void Layer::setVisible(bool visible) { this->visible = visible; }
+void Layer::setVisible(const DocumentWrite& write, bool visible) {
+    check(write);
+    this->visible = visible;
+}
 
 auto Layer::getElements() -> const std::vector<ElementPtr>& { return this->elements; }
 
@@ -222,6 +242,12 @@ auto Layer::hasName() const -> bool { return name.has_value(); }
 
 auto Layer::getName() const -> std::string { return name.value_or(""); }
 
-void Layer::setName(const std::string& newName) { this->name = newName; }
+void Layer::setName(const DocumentWrite& write, const std::string& newName) {
+    check(write);
+    this->name = newName;
+}
 
-void Layer::resetName() { this->name.reset(); }
+void Layer::resetName(const DocumentWrite& write) {
+    check(write);
+    this->name.reset();
+}

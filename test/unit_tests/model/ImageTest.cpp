@@ -36,6 +36,7 @@
 #include "util/PathUtil.h"
 #include "util/raii/GObjectSPtr.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {
@@ -205,8 +206,8 @@ TEST(Image, saveHandlerSavesLazyAnimatedGifWithoutDecodingAndXojExportUsesFrameZ
     img->setTransformation(xoj::util::Matrix::SCALING(10.0, 10.0));
     img->setNaturalSize({2.0, 2.0});
     const Image* imgPtr = img.get();
-    layer->addElement(std::move(img));
-    doc.addPage(page);
+    layer->addElement(xoj::test::writeTo(*layer), std::move(img));
+    doc.addPage(xoj::test::writeTo(doc), page);
 
     ASSERT_FALSE(imgPtr->isDecoded());
 

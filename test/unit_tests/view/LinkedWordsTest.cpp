@@ -24,6 +24,8 @@
 #include "model/XojPage.h"
 #include "view/LinkedWords.h"
 
+#include "DocumentEdit.h"
+
 using namespace xoj::view;
 
 namespace {
@@ -176,7 +178,7 @@ protected:
     template <class T>
     T* add(std::unique_ptr<T> e) {
         T* raw = e.get();
-        page->getSelectedLayer()->addElement(std::move(e));
+        page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(e));
         links.elementsChanged();
         return raw;
     }
@@ -236,7 +238,7 @@ TEST_F(PageLinksTest, wordsOfTheLabelOfARotatedShape) {
 TEST_F(PageLinksTest, hiddenLayersHaveNoLinks) {
     Text* text = add(newText("see here or there", 50, 50));
     text->setLinkRange(4, 8, url("words"));
-    page->getSelectedLayer()->setVisible(false);
+    page->getSelectedLayer()->setVisible(xoj::test::writeTo(*page->getSelectedLayer()), false);
     links.pageChanged();
     EXPECT_EQ(at(middle(*text, 5)), "-");
 }

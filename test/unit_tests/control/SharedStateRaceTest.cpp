@@ -27,6 +27,7 @@
 #include "model/Document.h"
 #include "model/DocumentHandler.h"
 #include "model/DocumentListener.h"
+#include "model/DocumentWrite.h"
 #include "model/XojPage.h"
 #include "pdf/base/XojPdfDocument.h"
 #include "util/raii/CairoWrappers.h"
@@ -198,10 +199,11 @@ TEST(SharedStateRace, anImageExportKeepsItsOwnPageRange) {
     fs::create_directories(dir);
     DocumentHandler handler;
     Document doc(&handler);
-    doc.lock();
-    doc.addPage(std::make_shared<XojPage>(100, 100));
-    doc.addPage(std::make_shared<XojPage>(100, 100));
-    doc.unlock();
+    {
+        const DocumentWrite write(doc);
+        doc.addPage(write, std::make_shared<XojPage>(100, 100));
+        doc.addPage(write, std::make_shared<XojPage>(100, 100));
+    }
 
     const xoj::exporting::PngExportFormat png;
     PageRangeVector range = {{0, 1}};

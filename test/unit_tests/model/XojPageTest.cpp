@@ -5,6 +5,8 @@
 #include "model/XojPage.h"
 #include "util/Color.h"
 
+#include "DocumentEdit.h"
+
 namespace {
 
 TEST(XojPageHighlighterOperatorTest, DefaultPageUsesLightBackgroundOperator) {
@@ -15,41 +17,41 @@ TEST(XojPageHighlighterOperatorTest, DefaultPageUsesLightBackgroundOperator) {
 
 TEST(XojPageHighlighterOperatorTest, StandardBackgroundColorSelectsOperatorByLuminance) {
     XojPage page(500.0, 700.0);
-    page.setBackgroundType(PageType(PageTypeFormat::Plain));
+    page.setBackgroundType(xoj::test::writeTo(page), PageType(PageTypeFormat::Plain));
 
-    page.setBackgroundColor(Colors::black);
+    page.setBackgroundColor(xoj::test::writeTo(page), Colors::black);
     EXPECT_EQ(page.getHighlighterOperator(), CAIRO_OPERATOR_SCREEN);
 
-    page.setBackgroundColor(Colors::white);
+    page.setBackgroundColor(xoj::test::writeTo(page), Colors::white);
     EXPECT_EQ(page.getHighlighterOperator(), CAIRO_OPERATOR_MULTIPLY);
 }
 
 TEST(XojPageHighlighterOperatorTest, PdfBackgroundForcesMultiplyEvenWithDarkColor) {
     XojPage page(500.0, 700.0);
-    page.setBackgroundColor(Colors::black);
-    page.setBackgroundPdfPageNr(0);
+    page.setBackgroundColor(xoj::test::writeTo(page), Colors::black);
+    page.setBackgroundPdfPageNr(xoj::test::writeTo(page), 0);
 
     EXPECT_EQ(page.getHighlighterOperator(), CAIRO_OPERATOR_MULTIPLY);
 }
 
 TEST(XojPageHighlighterOperatorTest, ImageBackgroundForcesMultiplyEvenWithDarkColor) {
     XojPage page(500.0, 700.0);
-    page.setBackgroundColor(Colors::black);
-    page.setBackgroundType(PageType(PageTypeFormat::Image));
+    page.setBackgroundColor(xoj::test::writeTo(page), Colors::black);
+    page.setBackgroundType(xoj::test::writeTo(page), PageType(PageTypeFormat::Image));
 
     EXPECT_EQ(page.getHighlighterOperator(), CAIRO_OPERATOR_MULTIPLY);
 }
 
 TEST(XojPageHighlighterOperatorTest, SwitchingBackgroundTypesUpdatesOperator) {
     XojPage page(500.0, 700.0);
-    page.setBackgroundColor(Colors::black);
-    page.setBackgroundType(PageType(PageTypeFormat::Plain));
+    page.setBackgroundColor(xoj::test::writeTo(page), Colors::black);
+    page.setBackgroundType(xoj::test::writeTo(page), PageType(PageTypeFormat::Plain));
     EXPECT_EQ(page.getHighlighterOperator(), CAIRO_OPERATOR_SCREEN);
 
-    page.setBackgroundType(PageType(PageTypeFormat::Image));
+    page.setBackgroundType(xoj::test::writeTo(page), PageType(PageTypeFormat::Image));
     EXPECT_EQ(page.getHighlighterOperator(), CAIRO_OPERATOR_MULTIPLY);
 
-    page.setBackgroundType(PageType(PageTypeFormat::Graph));
+    page.setBackgroundType(xoj::test::writeTo(page), PageType(PageTypeFormat::Graph));
     EXPECT_EQ(page.getHighlighterOperator(), CAIRO_OPERATOR_SCREEN);
 }
 

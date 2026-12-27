@@ -23,6 +23,7 @@
 #include <gtk/gtk.h>
 
 #include "control/layer/LayerController.h"
+#include "model/DocumentWrite.h"
 #include "model/Shape.h"
 #include "model/ShapeBinding.h"
 #include "undo/EditRecorder.h"
@@ -51,22 +52,22 @@ protected:
     void prepare() {
         control->clearSelection();
         Layer* layer = page->getSelectedLayer();
-        edit([&] {
-            layer->clearNoFree();
+        edit([&](const DocumentWrite& write) {
+            layer->clearNoFree(write);
             for (const double y: {300., 340.}) {
                 auto s = std::make_unique<Stroke>();
                 s->setWidth(2);
                 s->addPoint(Point(100, y));
                 s->addPoint(Point(200, y));
-                layer->addElement(std::move(s));
+                layer->addElement(write, std::move(s));
             }
             auto box = Shape::makeClosed(ShapeKind::Rectangle, {{150, 420}, 80, 60, 0.0}, Color(0U), ShapeStyle{});
             box->setId(7);
             auto arrow = Shape::makeLinear(ShapeKind::Arrow, {{400, 420}, {190, 420}}, Color(0U), ShapeStyle{});
             arrow->setId(8);
             arrow->setBinding(ShapeEnd::End, {7});
-            layer->addElement(std::move(box));
-            layer->addElement(std::move(arrow));
+            layer->addElement(write, std::move(box));
+            layer->addElement(write, std::move(arrow));
             xoj::shape::rerouteBindings(*layer, xoj::shape::LayerBindingTargets(*layer));
         });
         elements.clear();
@@ -113,7 +114,11 @@ TEST_F(SelectionOnLayerGtk, whatTakesAnElementAwayEndsTheSelection) {
     std::optional<EditRecorder> recorder;
     const std::vector<std::pair<const char*, std::function<void()>>> ways = {
             {"its layer",
-             [&] { edit([&] { kept.push_back(page->getSelectedLayer()->removeElement(elements[0]).e); }); }},
+             [&] {
+                 edit([&](const DocumentWrite& write) {
+                     kept.push_back(page->getSelectedLayer()->removeElement(write, elements[0]).e);
+                 });
+             }},
             {"the recorder",
              [&] { recorder->remove(page, *page->getSelectedLayer(), std::vector<const Element*>{elements[2]}); }},
             {"the end of the layer",
@@ -167,7 +172,9 @@ TEST_F(SelectionOnLayerGtk, theDraggedArrowGoes) {
     ASSERT_TRUE(selection->hasHandleDrag());
     selection->mouseMove(450, 500, false, false);
     EXPECT_NEAR(static_cast<const Shape*>(selection->getShownElement())->getPoints()[0].x, 450, 1e-6);
-    edit([&] { page->getSelectedLayer()->removeElement(elements[3]); });  // and deleted
+    edit([&](const DocumentWrite& write) {
+        page->getSelectedLayer()->removeElement(write, elements[3]);
+    });  // and deleted
     EXPECT_FALSE(selection->hasHandleDrag());
     selection->mouseUp();
     pump();

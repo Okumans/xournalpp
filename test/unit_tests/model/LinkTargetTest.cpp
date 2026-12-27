@@ -30,13 +30,15 @@
 #include "util/serializing/ObjectInputStream.h"
 #include "util/serializing/ObjectOutputStream.h"
 
+#include "DocumentEdit.h"
+
 namespace {
 struct Notebook {
     DocumentHandler handler;
     Document doc{&handler};
     explicit Notebook(size_t pages) {
         for (size_t i = 0; i < pages; ++i) {
-            doc.addPage(std::make_shared<XojPage>(100, 100));
+            doc.addPage(xoj::test::writeTo(doc), std::make_shared<XojPage>(100, 100));
         }
     }
     LinkTargetPtr toPage(size_t n) const { return std::make_shared<PageTarget>(doc.getPage(n)->getId()); }
@@ -77,16 +79,16 @@ TEST(LinkTarget, pageLinkFollowsThePageWhereverItGoes) {
 
     // Moved to the front
     const PageRef page = n.doc.getPage(2);
-    n.doc.deletePage(2);
-    n.doc.insertPage(page, 0);
+    n.doc.deletePage(xoj::test::writeTo(n.doc), 2);
+    n.doc.insertPage(xoj::test::writeTo(n.doc), page, 0);
     EXPECT_EQ(toLinkAddress(link, n.doc), "#page=1");
 
     // Deleted, and back by undo
-    n.doc.deletePage(0);
+    n.doc.deletePage(xoj::test::writeTo(n.doc), 0);
     EXPECT_EQ(toLinkAddress(link, n.doc), "");
     EXPECT_FALSE(link->isWithin(n.doc));
     EXPECT_EQ(link->describe(n.doc), "The page is not in this notebook");
-    n.doc.insertPage(page, 1);
+    n.doc.insertPage(xoj::test::writeTo(n.doc), page, 1);
     EXPECT_EQ(toLinkAddress(link, n.doc), "#page=2");
 }
 
@@ -95,7 +97,7 @@ TEST(LinkTarget, copyOfAPageIsAnotherPage) {
     const auto link = n.toPage(0);
     const PageRef copy(n.doc.getPage(0)->clone());
     EXPECT_NE(copy->getId(), n.doc.getPage(0)->getId());
-    n.doc.insertPage(copy, 0);
+    n.doc.insertPage(xoj::test::writeTo(n.doc), copy, 0);
     EXPECT_EQ(toLinkAddress(link, n.doc), "#page=2") << "the link leads to the original";
 }
 
@@ -132,7 +134,7 @@ TEST(LinkTarget, pageThatDoesNotExistLeadsNowhere) {
     ASSERT_NE(link, nullptr);
     EXPECT_FALSE(link->isWithin(n.doc));
     EXPECT_EQ(toLinkAddress(link, n.doc), "");
-    n.doc.addPage(std::make_shared<XojPage>(100, 100));
+    n.doc.addPage(xoj::test::writeTo(n.doc), std::make_shared<XojPage>(100, 100));
     EXPECT_FALSE(link->isWithin(n.doc)) << "a page added later is not the page that was meant";
     // More than any number type holds: just a strange address
     EXPECT_EQ(toLinkAddress(linkFromAddress("#page=99999999999999999999999", n.doc), n.doc),

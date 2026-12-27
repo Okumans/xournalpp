@@ -50,6 +50,7 @@
 #include "util/PathUtil.h"
 #include "util/XojPreviewExtractor.h"
 
+#include "DocumentEdit.h"
 #include "config-features.h"
 #include "filesystem.h"
 
@@ -302,7 +303,7 @@ TEST(PdfOperations, ZipSaveLoadPrunePreviewAndInMemoryQPdfExport) {
     doc.setPreview(xoj::util::CairoSurfaceSPtr(prevSurf, xoj::util::adopt));
 
     // Delete page 1 (middle green page); live page 1 (old page 2) still has pdfPageNr == 2
-    doc.deletePage(1);
+    doc.deletePage(xoj::test::writeTo(doc), 1);
     ASSERT_EQ(doc.getPageCount(), 2U);
     EXPECT_EQ(doc.getPage(0)->getPdfPageNr(), 0U);
     EXPECT_EQ(doc.getPage(1)->getPdfPageNr(), 2U);
@@ -345,9 +346,9 @@ TEST(PdfOperations, ZipSaveLoadPrunePreviewAndInMemoryQPdfExport) {
     EXPECT_GT(fs::file_size(outExportPdf.path), 100U);
 
     // Verify 0-PDF-page fallback writes plain gzip (not ZIP)
-    doc.deletePage(1);
-    doc.deletePage(0);
-    doc.addPage(std::make_shared<XojPage>(200, 300));
+    doc.deletePage(xoj::test::writeTo(doc), 1);
+    doc.deletePage(xoj::test::writeTo(doc), 0);
+    doc.addPage(xoj::test::writeTo(doc), std::make_shared<XojPage>(200, 300));
     SaveHandler plainSaver;
     plainSaver.prepareSave(&doc, outPlain.path);
     plainSaver.saveTo(outPlain.path);
@@ -407,9 +408,9 @@ TEST(PdfOperations, SavedNotebookFindsItsAttachedImageBackground) {
     DocumentHandler handler;
     Document doc(&handler);
     auto page = std::make_shared<XojPage>(20.0, 10.0);
-    page->setBackgroundImage(makeAttachedImage(20, 10));
-    page->setBackgroundType(PageType{PageTypeFormat::Image});
-    doc.addPage(page);
+    page->setBackgroundImage(xoj::test::writeTo(*page), makeAttachedImage(20, 10));
+    page->setBackgroundType(xoj::test::writeTo(*page), PageType{PageTypeFormat::Image});
+    doc.addPage(xoj::test::writeTo(doc), page);
 
     fs::path temp = target;
     temp += ".tmp";
@@ -442,7 +443,7 @@ static void checkGzipExportKeepsEmbeddedPdf(const char* filename) {
     DocumentHandler handler;
     Document doc(&handler);
     ASSERT_TRUE(doc.readPdf(src, true, true));
-    doc.deletePage(0);
+    doc.deletePage(xoj::test::writeTo(doc), 0);
     fs::remove(src);  // embedded: the original file is not needed any more
 
     const fs::path out = dir / filename;
@@ -510,8 +511,8 @@ TEST(PdfOperations, PruningKeepsTheBookmarksOfTheRemainingPages) {
     ASSERT_TRUE(doc.readPdf(src.path, true, true));
     ASSERT_EQ(doc.getContents().size(), 3U);
 
-    doc.deletePage(0);
-    doc.movePage(0, 1);  // chapter 3, chapter 2
+    doc.deletePage(xoj::test::writeTo(doc), 0);
+    doc.movePage(xoj::test::writeTo(doc), 0, 1);  // chapter 3, chapter 2
     SaveHandler saver;
     saver.prepareSave(&doc, out.path);
     saver.saveTo(out.path);
@@ -541,13 +542,13 @@ TEST(PdfOperations, RotatingPagesTurnsBackgroundAndAnnotationsAndUndoes) {
     ControlFixture f;
     ASSERT_TRUE(f.doc()->readPdf(src.path, true, true));
     // Pages 0 and 3 show the same PDF page
-    f.doc()->addPage(std::make_shared<XojPage>(*f.doc()->getPage(0)));
+    f.doc()->addPage(xoj::test::writeTo(*f.doc()), std::make_shared<XojPage>(*f.doc()->getPage(0)));
     // And an image and a plain page
     auto imagePage = std::make_shared<XojPage>(20.0, 10.0);
-    imagePage->setBackgroundImage(makeAttachedImage(20, 10));
-    imagePage->setBackgroundType(PageType{PageTypeFormat::Image});
-    f.doc()->addPage(imagePage);
-    f.doc()->addPage(std::make_shared<XojPage>(100.0, 50.0));
+    imagePage->setBackgroundImage(xoj::test::writeTo(*imagePage), makeAttachedImage(20, 10));
+    imagePage->setBackgroundType(xoj::test::writeTo(*imagePage), PageType{PageTypeFormat::Image});
+    f.doc()->addPage(xoj::test::writeTo(*f.doc()), imagePage);
+    f.doc()->addPage(xoj::test::writeTo(*f.doc()), std::make_shared<XojPage>(100.0, 50.0));
 
     std::vector<const Stroke*> strokes;
     for (XojPage* p: f.pages()) {
@@ -555,7 +556,7 @@ TEST(PdfOperations, RotatingPagesTurnsBackgroundAndAnnotationsAndUndoes) {
         stroke->addPoint(Point(2.0, 3.0));
         stroke->addPoint(Point(8.0, 9.0));
         strokes.push_back(stroke.get());
-        p->getSelectedLayer()->addElement(std::move(stroke));
+        p->getSelectedLayer()->addElement(xoj::test::writeTo(*p->getSelectedLayer()), std::move(stroke));
     }
 
     auto check = [&](size_t i, double w, double h, double x, double y, const char* step) {
@@ -624,7 +625,7 @@ TEST(PdfOperations, RotatingPagesTurnsBackgroundAndAnnotationsAndUndoes) {
 TEST(PdfOperations, MovingPagesIsOneUndoStep) {
     ControlFixture f;
     for (int i = 0; i < 5; ++i) {
-        f.doc()->addPage(std::make_shared<XojPage>(100.0 + i, 100.0));
+        f.doc()->addPage(xoj::test::writeTo(*f.doc()), std::make_shared<XojPage>(100.0 + i, 100.0));
     }
     const auto before = f.pages();
     f.control->getPageController().movePages({4, 0}, 3);
@@ -646,7 +647,7 @@ TEST(PdfOperations, MovingPagesIsOneUndoStep) {
 TEST(PdfOperations, MovingLayersIsUndoable) {
     ControlFixture f;
     auto page = std::make_shared<XojPage>(100.0, 100.0);
-    f.doc()->addPage(page);
+    f.doc()->addPage(xoj::test::writeTo(*f.doc()), page);
     auto* lc = f.control->getLayerController();
     lc->pageSelected(0);
     lc->addNewLayer(false);
@@ -725,7 +726,7 @@ TEST(PdfOperations, InsertingPdfPagesIsOneUndoStepAndUnusedPagesArePruned) {
 
     ControlFixture f;
     ASSERT_TRUE(f.doc()->readPdf(own.path, true, true));
-    f.doc()->addPage(std::make_shared<XojPage>(100.0, 50.0));
+    f.doc()->addPage(xoj::test::writeTo(*f.doc()), std::make_shared<XojPage>(100.0, 50.0));
     const auto before = f.pages();
 
     ASSERT_EQ(f.control->getPageController().insertPdfPages(other.path, {2, 1}, 1), "");
@@ -762,8 +763,8 @@ TEST(PdfOperations, AnOutOfRangePdfPageNumberSurvivesSavingAndStaysOutOfRange) {
     DocumentHandler handler;
     Document doc(&handler);
     ASSERT_TRUE(doc.readPdf(src.path, true, true));
-    doc.getPage(1)->setBackgroundPdfPageNr(7);
-    doc.deletePage(0);  // one PDF page is left in use: that of the last page
+    doc.getPage(1)->setBackgroundPdfPageNr(xoj::test::writeTo(*doc.getPage(1)), 7);
+    doc.deletePage(xoj::test::writeTo(doc), 0);  // one PDF page is left in use: that of the last page
 
     auto reloaded = saveAndReload(doc, out.path);
     ASSERT_TRUE(reloaded);
@@ -781,7 +782,7 @@ TEST(PdfOperations, ASecondSaveOfTheSamePagesTakesThePrunedPdfFromTheCache) {
     DocumentHandler handler;
     Document doc(&handler);
     ASSERT_TRUE(doc.readPdf(src.path, true, true));
-    doc.deletePage(1);
+    doc.deletePage(xoj::test::writeTo(doc), 1);
 
     ASSERT_TRUE(saveAndReload(doc, out.path));
     const auto cached = doc.getCachedPrunedPdf(doc.getPdfRevision(), {0, 2});
@@ -795,7 +796,7 @@ TEST(PdfOperations, ASecondSaveOfTheSamePagesTakesThePrunedPdfFromTheCache) {
     EXPECT_EQ(readZipEntry(out.path, "attachments/bg.pdf"), *marked);
 
     // Other pages: not the cached one
-    doc.deletePage(0);
+    doc.deletePage(xoj::test::writeTo(doc), 0);
     ASSERT_TRUE(saveAndReload(doc, out.path));
     EXPECT_NE(readZipEntry(out.path, "attachments/bg.pdf"), *marked);
 }
@@ -807,8 +808,8 @@ TEST(PdfOperations, InsertingPdfPagesIsRefusedWhileTheOwnPdfIsMissing) {
     ControlFixture f;
     f.doc()->setPdfAttributes(fs::temp_directory_path() / "xopp_test_no_such_file.pdf", false);
     auto page = std::make_shared<XojPage>(200.0, 300.0);
-    page->setBackgroundPdfPageNr(0);
-    f.doc()->addPage(page);
+    page->setBackgroundPdfPageNr(xoj::test::writeTo(*page), 0);
+    f.doc()->addPage(xoj::test::writeTo(*f.doc()), page);
     const auto before = f.pages();
 
     EXPECT_NE(f.control->getPageController().insertPdfPages(other.path, {0}, 1), "");
@@ -828,7 +829,7 @@ TEST(PdfOperations, AnEmbeddedPdfIsKeptWholeWhenEveryPageNumberIsOutOfRange) {
     Document doc(&handler);
     ASSERT_TRUE(doc.readPdf(src.path, true, true));
     for (size_t i = 0; i < doc.getPageCount(); ++i) {
-        doc.getPage(i)->setBackgroundPdfPageNr(7 + i);
+        doc.getPage(i)->setBackgroundPdfPageNr(xoj::test::writeTo(*doc.getPage(i)), 7 + i);
     }
 
     SaveHandler saver;
@@ -853,9 +854,9 @@ TEST(PdfOperations, SidecarsAreNamedAfterTheTargetOfTheSaveNotTheFileWrittenTo) 
     DocumentHandler handler;
     Document doc(&handler);
     auto page = std::make_shared<XojPage>(20.0, 10.0);
-    page->setBackgroundImage(makeAttachedImage(20, 10));
-    page->setBackgroundType(PageType{PageTypeFormat::Image});
-    doc.addPage(page);
+    page->setBackgroundImage(xoj::test::writeTo(*page), makeAttachedImage(20, 10));
+    page->setBackgroundType(xoj::test::writeTo(*page), PageType{PageTypeFormat::Image});
+    doc.addPage(xoj::test::writeTo(doc), page);
 
     SaveHandler saver;
     saver.prepareSave(&doc, dir / "notes.xopp");
@@ -947,18 +948,18 @@ void addStrokeTextAndShapeWithAudio(Document& doc) {
     stroke->addPoint({20, 20});
     stroke->setAudioFilename("stroke.ogg");
     stroke->setTimestamp(1000);
-    layer->addElement(std::move(stroke));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(stroke));
 
     auto text = std::make_unique<Text>();
     text->setText("audio");
     text->setAudioFilename("text.ogg");
     text->setTimestamp(2000);
-    layer->addElement(std::move(text));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(text));
 
     auto shape = Shape::makeClosed(ShapeKind::Rectangle, {{50, 50}, 40, 30, 0}, Color(0xff0000U), ShapeStyle{});
     shape->setAudioFilename("shape.ogg");
     shape->setTimestamp(3000);
-    layer->addElement(std::move(shape));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(shape));
 }
 
 std::unique_ptr<Document> loadWithoutErrors(const fs::path& path) {
@@ -1039,7 +1040,7 @@ TEST(PdfOperations, AudioAttachmentsStayLinkedInAPdfNotebook) {
     auto doc = std::make_unique<Document>(&handler);  // the loader's own handler dies with it
     *doc = *loadWithoutErrors(GET_TESTFILE(u8"packaged_xopp/audioAttachment/new.xopp"));
     ASSERT_TRUE(doc->readPdf(dir.path / "bg.pdf", false, true));
-    doc->getPage(0)->setBackgroundPdfPageNr(0);
+    doc->getPage(0)->setBackgroundPdfPageNr(xoj::test::writeTo(*doc->getPage(0)), 0);
     const auto links = audioLinks(*doc);
     ASSERT_EQ(links.size(), 1U);
     EXPECT_EQ(links[0].first, "attachments/test.ogg") << "the attachment, not a temporary file";
@@ -1119,7 +1120,7 @@ TEST(PdfOperations, PdfPagesInsertedIntoANotebookDoNotNameIt) {
     TempDir dir("xopp_test_insert_names");
     writeAsymmetricTestPdf(dir.path / "slides.pdf", 1);
     ControlFixture f;
-    f.doc()->addPage(std::make_shared<XojPage>(200.0, 300.0));
+    f.doc()->addPage(xoj::test::writeTo(*f.doc()), std::make_shared<XojPage>(200.0, 300.0));
     ASSERT_EQ(f.control->getPageController().insertPdfPages(dir.path / "slides.pdf", {0}, 1), "");
     EXPECT_EQ(f.doc()->getPdfFilepath(), fs::path{});
 }
@@ -1152,11 +1153,11 @@ TEST(PdfOperations, AppendingNewPdfPagesStartsAfterTheHighestOneInUse) {
     ControlFixture f;
     ASSERT_TRUE(f.doc()->readPdf(dir.path / "own.pdf", true, true));
     // Page 0 of the PDF comes last, and one page is out of the PDF's range
-    f.doc()->movePage(0, 2);
-    f.doc()->deletePage(1);  // PDF page 2: the only one not in use
+    f.doc()->movePage(xoj::test::writeTo(*f.doc()), 0, 2);
+    f.doc()->deletePage(xoj::test::writeTo(*f.doc()), 1);  // PDF page 2: the only one not in use
     auto beyond = std::make_shared<XojPage>(200.0, 300.0);
-    beyond->setBackgroundPdfPageNr(9);
-    f.doc()->addPage(beyond);
+    beyond->setBackgroundPdfPageNr(xoj::test::writeTo(*beyond), 9);
+    f.doc()->addPage(xoj::test::writeTo(*f.doc()), beyond);
     ASSERT_EQ(f.doc()->getPageCount(), 3U);
 
     f.control->getPageController().appendNewPdfPages();

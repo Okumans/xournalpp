@@ -25,6 +25,8 @@
 #include "view/ElementContainerView.h"
 #include "view/View.h"
 
+#include "DocumentEdit.h"
+
 namespace {
 
 constexpr int SIZE = 700;
@@ -49,7 +51,7 @@ protected:
     void add(ElementPtr element) {
         auto selected = contents.getSelectedElements();
         selected.push_back({element.get(), static_cast<Element::Index>(selected.size())});
-        page->getSelectedLayer()->addElement(std::move(element));
+        page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(element));
         contents.setElements(selected);
     }
 

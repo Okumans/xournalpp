@@ -40,6 +40,8 @@
 #include "util/PathUtil.h"
 #include "util/raii/GObjectSPtr.h"
 
+#include "DocumentEdit.h"
+
 #ifdef ENABLE_PLUGINS
 #include "plugin/Plugin.h"
 #endif
@@ -172,7 +174,7 @@ TEST_F(PhaseC4PaletteControllerTest, LuaGetActionStateHandlesStatelessAndStatefu
 
 TEST_F(PhaseC4PaletteControllerTest, ScrollHandlerAndLayerControllerHandleEmptyDocAndNullWindow) {
     // Empty document (0 pages) with live window: must not underflow or crash.
-    control->getDocument()->clearDocument(true);
+    *control->getDocument() = Document(control.get());
     ASSERT_EQ(control->getDocument()->getPageCount(), 0U);
     control->getScrollHandler()->goToPreviousPage();
     control->getScrollHandler()->goToLastPage();

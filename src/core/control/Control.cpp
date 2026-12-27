@@ -9,7 +9,6 @@
 #include <iterator>      // for end
 #include <limits>        // for numeric_limits
 #include <memory>        // for make...
-#include <mutex>         // for lock_guard
 #include <optional>      // for opti...
 #include <regex>         // for regex
 #include <shared_mutex>  // for shared_lock
@@ -102,6 +101,7 @@
 #include "model/Compass.h"                              // for Comp...
 #include "model/Document.h"                             // for Docu...
 #include "model/DocumentListener.h"                     // for Docu...
+#include "model/DocumentWrite.h"                        // for DocumentWrite
 #include "model/Element.h"                              // for Element
 #include "model/Font.h"                                 // for XojFont
 #include "model/Image.h"                                // for Image
@@ -162,35 +162,10 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
             xoj::events::AppEvents::Host{[this] { return this->isBlocked(); },
                                          [this](std::function<void()> fn) { this->runWhenUnblocked(std::move(fn)); },
                                          [this] { return this->win && this->win->getXournal()->hasActiveInput(); }});
-    this->undoRedo = new UndoRedoHandler(this);
+    this->doc = new Document(this);
+    this->doc->setShared();
+    this->undoRedo = new UndoRedoHandler(*this->doc, this);
     this->undoRedo->addUndoRedoListener(this);
-    this->boundArrows = this->undoRedo->addPostActionListener([this](const std::vector<PageRef>& pages) {
-        if (!this->doc) {
-            return;
-        }
-        for (const PageRef& page: pages) {
-            if (!page) {
-                continue;
-            }
-            Range changed;
-            {
-                std::unique_lock<Document> lock(*this->doc);
-                if (this->doc->indexOf(page) == npos) {
-                    continue;
-                }
-                for (Layer* layer: page->getLayers()) {
-                    if (!layer) {
-                        continue;
-                    }
-                    const xoj::shape::LayerBindingTargets targets(*layer);
-                    changed = changed.unite(xoj::shape::rerouteBindings(*layer, targets));
-                }
-            }
-            if (changed.isValid()) {
-                page->fireRangeChanged(changed);
-            }
-        }
-    });
     // Every change with an undo step is noted here, without a line in the step itself
     this->editNotes = this->undoRedo->addPostActionListener([this](const std::vector<PageRef>& pages) {
         for (const PageRef& page: pages) {
@@ -220,7 +195,6 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
 
     this->scheduler = new XournalScheduler();
 
-    this->doc = new Document(this);
     this->documentEvents = std::make_unique<xoj::events::DocumentEventSource>(*this->events, *this->doc);
     this->documentEvents->registerListener(this);
 
@@ -2117,19 +2091,17 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
         return;
     }
 
-    this->doc->lock();
-    PageRef page = this->doc->getPage(pNr);
-    Layer* layer = page->getSelectedLayer();
-
+    PageRef page;
+    {
+        std::shared_lock lock(*this->doc);
+        page = this->doc->getPage(pNr);
+    }
     XojPageView* view = win->getXournal()->getViewFor(pNr);
-
     if (!view || !page) {
-        this->doc->unlock();
         return;
     }
-
-    auto selection = std::make_unique<EditSelection>(this, page, page->getSelectedLayer(), view);
-    this->doc->unlock();
+    Layer* layer = page->getSelectedLayer();
+    auto selection = std::make_unique<EditSelection>(this, page, layer, view);
 
     try {
         ElementPtr element;

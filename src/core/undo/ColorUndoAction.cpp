@@ -2,13 +2,10 @@
 
 #include <algorithm>  // for max, min
 #include <memory>     // for __shared_ptr_access, __shared_ptr_acces...
-#include <mutex>      // for unique_lock
 #include <optional>   // for optional
 #include <utility>    // for move
 #include <vector>     // for vector
 
-#include "control/Control.h"
-#include "model/Document.h"
 #include "model/Element.h"    // for Element
 #include "model/Text.h"       // for Text, Text::StyleRun
 #include "model/XojPage.h"    // for XojPage
@@ -38,67 +35,50 @@ ColorUndoAction::ColorUndoAction(const PageRef& page, Layer* layer): UndoAction(
 }
 
 ColorUndoAction::~ColorUndoAction() {
-    for (ColorUndoActionEntry* e: this->data) { delete e; }
+    for (ColorUndoActionEntry* e: this->data) {
+        delete e;
+    }
 }
 
 void ColorUndoAction::addStroke(Element* e, Color originalColor, Color newColor) {
     this->data.push_back(new ColorUndoActionEntry(e, originalColor, newColor));
 }
 
-auto ColorUndoAction::undo(Control* control) -> bool {
-    if (this->data.empty()) {
-        return true;
-    }
-
+auto ColorUndoAction::takeBack(const DocumentWrite&) -> bool {
     Range range;
-    Document* doc = control->getDocument();
-    {
-        std::unique_lock<Document> lock(*doc);
-
-        for (ColorUndoActionEntry* e: this->data) {
-            auto* text = dynamic_cast<Text*>(e->e);
-            if (text && !e->newStyleRuns) {
-                e->newStyleRuns = text->getStyleRuns();
-            }
-            e->e->setColor(e->oldColor);
-            if (text && e->oldStyleRuns) {
-                text->setStyleRuns(*e->oldStyleRuns);
-            }
-            range = range.unite(Range(e->e->getBoundingBox()));
+    for (ColorUndoActionEntry* e: this->data) {
+        auto* text = dynamic_cast<Text*>(e->e);
+        if (text && !e->newStyleRuns) {
+            e->newStyleRuns = text->getStyleRuns();
         }
+        e->e->setColor(e->oldColor);
+        if (text && e->oldStyleRuns) {
+            text->setStyleRuns(*e->oldStyleRuns);
+        }
+        range = range.unite(Range(e->e->getBoundingBox()));
     }
-
-    xoj_assert(!range.empty());
-    this->page->fireRangeChanged(range);
-    this->undone = true;
-
+    this->changed = range;
     return true;
 }
 
-auto ColorUndoAction::redo(Control* control) -> bool {
-    if (this->data.empty()) {
-        return true;
-    }
-
+auto ColorUndoAction::repeat(const DocumentWrite&) -> bool {
     Range range;
-    Document* doc = control->getDocument();
-    {
-        std::unique_lock<Document> lock(*doc);
-
-        for (ColorUndoActionEntry* e: this->data) {
-            e->e->setColor(e->newColor);
-            if (auto* text = dynamic_cast<Text*>(e->e); text && e->newStyleRuns) {
-                text->setStyleRuns(*e->newStyleRuns);
-            }
-            range = range.unite(Range(e->e->getBoundingBox()));
+    for (ColorUndoActionEntry* e: this->data) {
+        e->e->setColor(e->newColor);
+        if (auto* text = dynamic_cast<Text*>(e->e); text && e->newStyleRuns) {
+            text->setStyleRuns(*e->newStyleRuns);
         }
+        range = range.unite(Range(e->e->getBoundingBox()));
     }
-
-    xoj_assert(!range.empty());
-    this->page->fireRangeChanged(range);
-    this->undone = false;
-
+    this->changed = range;
     return true;
+}
+
+void ColorUndoAction::tell(Control*) {
+    if (!this->data.empty()) {
+        xoj_assert(!this->changed.empty());
+        this->page->fireRangeChanged(this->changed);
+    }
 }
 
 auto ColorUndoAction::getText() -> std::string { return _("Change color"); }

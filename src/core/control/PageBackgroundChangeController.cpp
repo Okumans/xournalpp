@@ -103,8 +103,7 @@ void PageBackgroundChangeController::insertNewPage(size_t position, bool automat
         if (!automatedInsertion) {
             pages.startCommand(PageController::Selection::ENDS);
         }
-        auto page = std::make_shared<XojPage>(size.width, size.height);
-        page->setBackground(background);
+        auto page = std::make_shared<XojPage>(size.width, size.height, background);
         pages.insertPage(page, std::min(position, doc.getPageCount()), !automatedInsertion);
     };
 

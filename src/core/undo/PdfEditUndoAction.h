@@ -17,17 +17,20 @@
 #include "UndoAction.h"     // for UndoAction
 
 class Control;
+class DocumentWrite;
 
 /// To add to a group before what refers to the pages of the edited PDF
 class PdfEditUndoAction: public UndoAction {
 public:
     PdfEditUndoAction(PdfEditRecord record, std::string text);
 
-    bool undo(Control* control) override;
-    bool redo(Control* control) override;
+    bool takeBack(const DocumentWrite& write) override;
+    bool repeat(const DocumentWrite& write) override;
+    void tell(Control* control) override;
     std::string getText() override;
 
 private:
     PdfEditRecord record;
     std::string text;
+    bool changed = false;  ///< by the last takeBack() or repeat()
 };

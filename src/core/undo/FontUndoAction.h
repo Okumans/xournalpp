@@ -15,6 +15,7 @@
 #include <vector>  // for vector
 
 #include "model/PageRef.h"  // for PageRef
+#include "util/Range.h"     // for Range
 
 #include "UndoAction.h"  // for UndoAction
 
@@ -23,6 +24,7 @@ class Layer;
 class Text;
 class XojFont;
 class Control;
+class DocumentWrite;
 
 class FontUndoAction: public UndoAction {
 public:
@@ -30,8 +32,9 @@ public:
     ~FontUndoAction() override;
 
 public:
-    bool undo(Control* control) override;
-    bool redo(Control* control) override;
+    bool takeBack(const DocumentWrite& write) override;
+    bool repeat(const DocumentWrite& write) override;
+    void tell(Control* control) override;
     std::string getText() override;
 
     void addStroke(Text* e, const XojFont& oldFont, const XojFont& newFont);
@@ -40,4 +43,5 @@ private:
     std::vector<FontUndoActionEntry*> data;
 
     Layer* layer;
+    Range changed;  ///< by the last takeBack() or repeat()
 };

@@ -1,43 +1,37 @@
 #include "PdfEditUndoAction.h"
 
-#include <mutex>    // for unique_lock
 #include <utility>  // for move
 
 #include <glib.h>  // for g_warning
 
 #include "control/Control.h"           // for Control
-#include "model/Document.h"            // for Document
 #include "model/DocumentChangeType.h"  // for DOCUMENT_CHANGE_PDF_UPDATED
 
 PdfEditUndoAction::PdfEditUndoAction(PdfEditRecord record, std::string text):
         UndoAction("PdfEditUndoAction"), record(std::move(record)), text(std::move(text)) {}
 
-auto PdfEditUndoAction::undo(Control* control) -> bool {
+auto PdfEditUndoAction::takeBack(const DocumentWrite& write) -> bool {
     std::string error;
-    {
-        std::unique_lock<Document> lock(*control->getDocument());
-        if (!this->record.undo(*control->getDocument(), error)) {
-            g_warning("PdfEditUndoAction::undo(): %s", error.c_str());
-            return false;
-        }
+    this->changed = this->record.undo(write, error);
+    if (!this->changed) {
+        g_warning("PdfEditUndoAction::takeBack(): %s", error.c_str());
     }
-    control->fireDocumentChanged(DOCUMENT_CHANGE_PDF_UPDATED);
-    this->undone = true;
-    return true;
+    return this->changed;
 }
 
-auto PdfEditUndoAction::redo(Control* control) -> bool {
+auto PdfEditUndoAction::repeat(const DocumentWrite& write) -> bool {
     std::string error;
-    {
-        std::unique_lock<Document> lock(*control->getDocument());
-        if (!this->record.redo(*control->getDocument(), error)) {
-            g_warning("PdfEditUndoAction::redo(): %s", error.c_str());
-            return false;
-        }
+    this->changed = this->record.redo(write, error);
+    if (!this->changed) {
+        g_warning("PdfEditUndoAction::repeat(): %s", error.c_str());
     }
-    control->fireDocumentChanged(DOCUMENT_CHANGE_PDF_UPDATED);
-    this->undone = false;
-    return true;
+    return this->changed;
+}
+
+void PdfEditUndoAction::tell(Control* control) {
+    if (this->changed) {
+        control->fireDocumentChanged(DOCUMENT_CHANGE_PDF_UPDATED);
+    }
 }
 
 auto PdfEditUndoAction::getText() -> std::string { return this->text; }

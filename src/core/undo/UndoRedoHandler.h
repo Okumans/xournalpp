@@ -25,6 +25,7 @@
 #include "UndoAction.h"  // for UndoActionPtr
 
 class Control;
+class Document;
 
 class UndoRedoListener {
 public:
@@ -36,7 +37,8 @@ public:
 
 class UndoRedoHandler {
 public:
-    explicit UndoRedoHandler(Control* control);
+    /// @param control the window which shows `doc`, for the messages and the listeners. May be null
+    UndoRedoHandler(Document& doc, Control* control);
     virtual ~UndoRedoHandler();
 
     void undo();
@@ -61,8 +63,7 @@ public:
     using PostActionHook = std::function<void(const std::vector<PageRef>&)>;
     /**
      * The hook runs synchronously after addUndoAction(), undo() and redo(), with the pages of the step, in the order in
-     * which the hooks were added, for derived state (e.g. bound arrows) and to note the change. A step may be added
-     * before the document is changed.
+     * which the hooks were added, to note the change. A step may be added before the document is changed.
      */
     [[nodiscard]] xoj::util::Registration addPostActionListener(PostActionHook hook);
 
@@ -139,5 +140,6 @@ private:
     std::shared_ptr<std::vector<std::shared_ptr<PostActionHook>>> postActionHooks =
             std::make_shared<std::vector<std::shared_ptr<PostActionHook>>>();
 
-    Control* control = nullptr;
+    Document& doc;
+    Control* control;
 };

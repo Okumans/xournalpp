@@ -9,12 +9,14 @@
 
 #include <glib.h>  // for g_message
 
-#include "control/Control.h"  // for Control
-#include "model/Document.h"   // for Document
-#include "undo/UndoAction.h"  // for UndoActionPtr, UndoAction
-#include "util/Assert.h"      // for xoj_assert
-#include "util/XojMsgBox.h"   // for XojMsgBox
-#include "util/i18n.h"        // for _, FS, _F
+#include "control/Control.h"      // for Control
+#include "model/Document.h"       // for Document
+#include "model/DocumentWrite.h"  // for DocumentWrite
+#include "undo/BoundArrows.h"     // for rerouteBoundArrows
+#include "undo/UndoAction.h"      // for UndoActionPtr, UndoAction
+#include "util/Assert.h"          // for xoj_assert
+#include "util/XojMsgBox.h"       // for XojMsgBox
+#include "util/i18n.h"            // for _, FS, _F
 
 #include "config-debug.h"  // for DEBUG_UNDO_TRACE
 
@@ -72,7 +74,7 @@ void UndoRedoHandler::printContents() {
 #endif
 }
 
-UndoRedoHandler::UndoRedoHandler(Control* control): control(control) {}
+UndoRedoHandler::UndoRedoHandler(Document& doc, Control* control): doc(doc), control(control) {}
 
 UndoRedoHandler::~UndoRedoHandler() { clearContents(); }
 
@@ -119,13 +121,13 @@ void UndoRedoHandler::undo() {
     auto& undoAction = *stack.head->action;
 
     publishTransition();
-    bool undoResult = undoAction.undo(this->control);
+    bool undoResult = undoAction.undo(this->doc, this->control);
 
     if (!undoResult) {
         std::string msg = FS(_F("Could not undo \"{1}\"\n"
                                 "Something went wrong… Please write a bug report…") %
                              undoAction.getText());
-        XojMsgBox::showErrorToUser(control->getGtkWindow(), msg);
+        XojMsgBox::showErrorToUser(control ? control->getGtkWindow() : nullptr, msg);
     }
 
     runPostActionHooks(undoAction.getPages());
@@ -146,13 +148,13 @@ void UndoRedoHandler::redo() {
     stack.head = stack.next(stack.head);
 
     publishTransition();
-    bool redoResult = redoAction.redo(this->control);
+    bool redoResult = redoAction.redo(this->doc, this->control);
 
     if (!redoResult) {
         std::string msg = FS(_F("Could not redo \"{1}\"\n"
                                 "Something went wrong… Please write a bug report…") %
                              redoAction.getText());
-        XojMsgBox::showErrorToUser(control->getGtkWindow(), msg);
+        XojMsgBox::showErrorToUser(control ? control->getGtkWindow() : nullptr, msg);
     }
 
     runPostActionHooks(redoAction.getPages());
@@ -195,6 +197,8 @@ void UndoRedoHandler::addUndoAction(UndoActionPtr action) {
         stack.head->id = 0;
     }
 
+    auto moved = xoj::undo::rerouteBoundArrows(DocumentWrite(this->doc), a.getPages());
+    xoj::undo::tell(std::move(moved));  // without the lock
     runPostActionHooks(a.getPages());
     publishState();
     fireUpdateUndoRedoButtons(a.getPages());
@@ -203,7 +207,7 @@ void UndoRedoHandler::addUndoAction(UndoActionPtr action) {
 }
 
 auto UndoRedoHandler::performAndAdd(UndoActionPtr& action) -> bool {
-    if (!action->redo(this->control)) {
+    if (!action->redo(this->doc, this->control)) {
         return false;
     }
     addUndoAction(std::move(action));

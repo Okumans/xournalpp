@@ -24,6 +24,7 @@
 #include "model/XojPage.h"
 #include "util/PathUtil.h"
 
+#include "DocumentEdit.h"
 #include "SaveTestUtils.h"
 #include "filesystem.h"
 
@@ -42,8 +43,8 @@ void setImageBackground(Document& doc, size_t page, const fs::path& dir, guint32
     img.loadFile(source, nullptr);
     img.setAttach(true);
     fs::remove(source);
-    doc.getPage(page)->setBackgroundImage(img);
-    doc.getPage(page)->setBackgroundType(PageType{PageTypeFormat::Image});
+    doc.getPage(page)->setBackgroundImage(xoj::test::writeTo(*doc.getPage(page)), img);
+    doc.getPage(page)->setBackgroundType(xoj::test::writeTo(*doc.getPage(page)), PageType{PageTypeFormat::Image});
 }
 
 /// The colour of the image the page shows, as 0xRRGGBB
@@ -67,7 +68,7 @@ struct ImageNotebook {
     DocumentHandler handler;
     Document doc{&handler};
     explicit ImageNotebook(const char* name): dir(name) {
-        doc.addPage(std::make_shared<XojPage>(100.0, 100.0));
+        doc.addPage(xoj::test::writeTo(doc), std::make_shared<XojPage>(100.0, 100.0));
         setImageBackground(doc, 0, dir.path, RED);
         save(doc, target);
     }

@@ -29,11 +29,16 @@
 #include "PageBackground.h"  // for PageBackground, BackgroundImage, PageType
 #include "PageHandler.h"     // for PageHandler
 
+class Document;
+class DocumentWrite;
 class Element;
 
 class XojPage: public PageHandler {
 public:
-    XojPage(double width, double height, bool suppressLayerCreation = false);
+    /// @param suppressLayerCreation it has no layer, for whoever adds them all: it needs one before it is shown
+    XojPage(double width, double height, bool suppressLayerCreation = false, PageId id = newPageId());
+    /// With one empty layer
+    XojPage(double width, double height, PageBackground background);
     ~XojPage() override;
     XojPage(const XojPage& page);
     void operator=(const XojPage& p) = delete;
@@ -49,26 +54,29 @@ public:
     uint64_t getRevision() const { return revision.load(); }
     void raiseRevision() { ++revision; }
 
-    // Do not modify layers directly, use EditRecorder: it writes the undo step
-protected:
-    void addLayer(Layer* layer);
-    void insertLayer(Layer* layer, Layer::Index index);
-    /// Returns the empty layer which took its place if it was the only one, else nullptr
-    Layer* removeLayer(Layer* layer);
-    void setLayerVisible(Layer::Index layerId, bool visible);
+    /// Called by the document it is put into, and with nullptr when it is taken out
+    void setDocument(const Document* doc) { this->document = doc; }
+    /// Which it is in now, or nullptr
+    const Document* getDocument() const { return this->document; }
 
-public:
-    // The size, the background and its parts: as above, use EditRecorder for a page which is in a document
+    // What changes the page asks for the lock of the document it is in, see DocumentWrite. Use EditRecorder for a page
+    // which is shown: it writes the undo step and tells the listeners
+
+    void addLayer(const DocumentWrite& write, Layer* layer);
+    void insertLayer(const DocumentWrite& write, Layer* layer, Layer::Index index);
+    /// Returns the empty layer which took its place if it was the only one, else nullptr
+    Layer* removeLayer(const DocumentWrite& write, Layer* layer);
+    void setLayerVisible(const DocumentWrite& write, Layer::Index layerId, bool visible);
 
     const PageBackground& getBackground() const { return background; }
-    void setBackground(PageBackground value) { background = std::move(value); }
+    void setBackground(const DocumentWrite& write, PageBackground value);
 
-    void setBackgroundPdfPageNr(size_t page);
+    void setBackgroundPdfPageNr(const DocumentWrite& write, size_t page);
 
-    void setBackgroundType(const PageType& bgType);
+    void setBackgroundType(const DocumentWrite& write, const PageType& bgType);
     const PageType& getBackgroundType() const;
 
-    void setSize(double width, double height);
+    void setSize(const DocumentWrite& write, double width, double height);
 
     double getWidth() const;
     double getHeight() const;
@@ -77,18 +85,18 @@ public:
 
     bool isAnnotated() const;
 
-    void setBackgroundColor(Color color);
+    void setBackgroundColor(const DocumentWrite& write, Color color);
     Color getBackgroundColor() const;
 
-    std::vector<Layer*>& getLayers();
+    const std::vector<Layer*>& getLayers() const;
     xoj::util::PointerContainerView<std::vector<Layer*>> getLayersView() const;
 
     Layer::Index getLayerCount() const;
-    Layer::Index getSelectedLayerId();
-    void setSelectedLayerId(Layer::Index id);
+    Layer::Index getSelectedLayerId() const;
+    void setSelectedLayerId(const DocumentWrite& write, Layer::Index id);
     bool isLayerVisible(Layer::Index layerId) const;
 
-    Layer* getSelectedLayer();
+    Layer* getSelectedLayer() const;
 
     struct FoundElement {
         Layer* layer = nullptr;
@@ -98,22 +106,21 @@ public:
     /// the other. The caller holds the document lock.
     FoundElement findElement(ElementId id) const;
 
-    BackgroundImage& getBackgroundImage();
     const BackgroundImage& getBackgroundImage() const;
-    void setBackgroundImage(BackgroundImage img);
+    void setBackgroundImage(const DocumentWrite& write, BackgroundImage img);
 
     std::string getBackgroundName() const;
     bool backgroundHasName() const;
-    void setBackgroundName(const std::string& newName);
-    void resetBackgroundName();
+    void setBackgroundName(const DocumentWrite& write, const std::string& newName);
+    void resetBackgroundName(const DocumentWrite& write);
 
     auto getHighlighterOperator() const -> cairo_operator_t;
 
     /// See xoj::Extras
     const xoj::Extras& getExtras() const { return extras; }
-    void setExtras(xoj::Extras value) { extras = std::move(value); }
+    void setExtras(const DocumentWrite& write, xoj::Extras value);
     const xoj::Extras& getBackgroundExtras() const { return backgroundExtras; }
-    void setBackgroundExtras(xoj::Extras value) { backgroundExtras = std::move(value); }
+    void setBackgroundExtras(const DocumentWrite& write, xoj::Extras value);
 
     /**
      * Copies this page an all it's contents to a new page
@@ -127,7 +134,12 @@ public:
 private:
     XojPage(const XojPage& page, Layer* (Layer::*copyLayer)() const);
 
+    /// The change is allowed by the lock of the document which this page is in
+    void check(const DocumentWrite& write) const;
+    void putOn(Layer* layer, Layer::Index index);
+
     PageId id = newPageId();
+    const Document* document = nullptr;
 
     PageBackground background{PageType(PageTypeFormat::Lined)};
 
@@ -143,7 +155,7 @@ private:
     std::vector<Layer*> layer;
 
     /**
-     * The current selected layer ID
+     * The current selected layer ID. npos is the top one
      */
     Layer::Index currentLayer = npos;
 
@@ -160,13 +172,5 @@ private:
     xoj::Extras extras;
     xoj::Extras backgroundExtras;
 
-    // Allow LoadHandler to add layers directly
-    friend class LoadHandler;
-
-    friend class EditRecorder;
-    // For the visibility of the layers
-    friend class LayerController;
-
-private:
     std::atomic<uint64_t> revision = 0;  ///< See getRevision()
 };

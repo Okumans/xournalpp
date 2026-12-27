@@ -28,6 +28,7 @@
 #include "control/stylebar/StyleBarController.h"
 #include "control/tools/EditSelection.h"
 #include "control/xojfile/SaveHandler.h"
+#include "model/DocumentWrite.h"
 #include "model/Font.h"
 #include "model/Image.h"
 #include "model/Link.h"
@@ -345,14 +346,14 @@ protected:
 
     Element* add(ElementPtr element) {
         Element* raw = element.get();
-        edit([&] { page->getSelectedLayer()->addElement(std::move(element)); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(element)); });
         return raw;
     }
 
     /// The element alone on the page. An arrow gets a dot beside it: alone, it has no frame to resize
     std::vector<const Element*> prepare(const Kind& kind) {
         control->clearSelectionEndText();
-        edit([&] { page->getSelectedLayer()->clearNoFree(); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->clearNoFree(write); });
         std::vector<const Element*> out{add(kind.make())};
         const auto* shape = dynamic_cast<const Shape*>(out.front());
         if (shape && !shape->isClosed()) {
@@ -578,7 +579,7 @@ TEST_F(SelectionReleaseGtk, arrowsFollowTheShapeTheyAreBoundTo) {
     for (const bool together: {false, true}) {
         SCOPED_TRACE(together ? "arrow selected too" : "arrow outside the selection");
         control->clearSelectionEndText();
-        edit([&] { page->getSelectedLayer()->clearNoFree(); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->clearNoFree(write); });
         auto* box = static_cast<Shape*>(
                 add(Shape::makeClosed(ShapeKind::Rectangle, {{260, 240}, 140, 60, 0.5}, Color(0x112233U), {})));
         auto linear = Shape::makeLinear(ShapeKind::Arrow, std::vector<xoj::util::Point<double>>{{500, 420}, {330, 290}},
