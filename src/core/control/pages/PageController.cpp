@@ -11,7 +11,6 @@
 #include <algorithm>      // for sort, unique, remove_if
 #include <iterator>       // for back_inserter
 #include <memory>         // for make_unique, make_shared
-#include <mutex>          // for unique_lock
 #include <shared_mutex>   // for shared_lock
 #include <unordered_set>  // for unordered_set
 #include <utility>        // for move
@@ -19,6 +18,7 @@
 #include "model/Document.h"                 // for Document
 #include "model/DocumentChangeType.h"       // for DOCUMENT_CHANGE_PDF_UPDATED
 #include "model/DocumentHandler.h"          // for DocumentHandler
+#include "model/DocumentWrite.h"            // for DocumentWrite
 #include "model/Layer.h"                    // for Layer
 #include "model/PageBackground.h"           // for PageBackground, PageType
 #include "model/PageTransform.h"            // for PageChange
@@ -41,9 +41,7 @@ using std::string;
 
 /// A new page which shows this page of the document's PDF
 static auto newPageOfPdf(size_t number, const XojPdfPage& pdf) -> PageRef {
-    auto page = std::make_shared<XojPage>(pdf.getWidth(), pdf.getHeight());
-    page->setBackground(PageBackground::ofPdfPage(number));
-    return page;
+    return std::make_shared<XojPage>(pdf.getWidth(), pdf.getHeight(), PageBackground::ofPdfPage(number));
 }
 
 PageController::PageController(Document& doc, UndoRedoHandler& undoRedo, DocumentHandler& events, PageNavigation& view):
@@ -216,7 +214,7 @@ void PageController::rotatePages(const std::vector<size_t>& pageNumbers, int deg
 void PageController::transformPages(const std::vector<size_t>& pageNumbers, const xoj::PageChange& change) {
     startCommand(Selection::ENDS);
     {
-        auto lock = std::unique_lock(doc);
+        const DocumentWrite write(doc);
         doc.ensurePdfBytesLoaded();
     }
 
@@ -256,7 +254,7 @@ auto PageController::insertPdfPages(const fs::path& file, const std::vector<size
             return edited.errorMessage;
         }
         std::string error;
-        auto record = PdfEditRecord::perform(doc, edited.bytes, error);
+        auto record = PdfEditRecord::perform(together.getWrite(), edited.bytes, error);
         if (!record) {
             return error;
         }

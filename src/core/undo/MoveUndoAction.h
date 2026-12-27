@@ -20,6 +20,7 @@
 #include "UndoAction.h"  // for UndoAction
 
 class Control;
+class DocumentWrite;
 class Element;
 
 /// Elements have been moved by a distance, on the layer they are on
@@ -28,12 +29,13 @@ public:
     MoveUndoAction(const PageRef& page, std::vector<Element*> elements, double dx, double dy);
 
 public:
-    bool undo(Control* control) override;
-    bool redo(Control* control) override;
+    bool takeBack(const DocumentWrite& write) override;
+    bool repeat(const DocumentWrite& write) override;
+    void tell(Control* control) override;
     std::string getText() override;
 
 private:
-    void move(Control* control, double x, double y);
+    void move(double x, double y);
 
 private:
     std::vector<Element*> elements;

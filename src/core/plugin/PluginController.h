@@ -13,6 +13,7 @@
 
 #include <functional>  // for function
 #include <memory>      // for unique_ptr
+#include <optional>    // for optional
 #include <string>      // for string
 #include <vector>      // for vector
 
@@ -71,6 +72,15 @@ public:
     /// Whether the plugin had windows of its own when it was switched off, so that only a restart removes it all
     bool isRestartAdvised(const std::string& id) const;
 
+    /// Whether this plugin comes from the shipped plugins folder (not the user's folder)
+    bool isShipped(const std::string& id) const;
+    /// Why the plugin was not started or was stopped because of permissions, or an empty string
+    const std::string& getPermissionProblem(const std::string& id) const;
+    /// Permissions the user needs to approve before switching on this plugin, or std::nullopt if no question is needed
+    std::optional<xoj::plugin::PermissionSet> permissionsNeedingApproval(const std::string& id);
+    /// Stores `approved` as allowed for this plugin and switches it on
+    void approveAndSetOn(const std::string& id, const xoj::plugin::PermissionSet& approved);
+
     /// `changed` is called when a plugin was switched on or off, until the result is destroyed
     [[nodiscard]] xoj::util::Registration listen(std::function<void(const std::string& id)> changed);
 
@@ -80,10 +90,18 @@ private:
         xoj::plugin::PluginChoice choice;
         std::string name;
         std::unique_ptr<Plugin> plugin;
+        bool shipped = false;
+        std::string permissionProblem;
         bool reloadWanted = false;
         bool restartAdvised = false;
         /// Loaded because the script asked for it: it may not ask again while it is loaded, or it would never end
         bool reloadedByItself = false;
+    };
+
+    enum class StartPermission {
+        ALLOWED,
+        NEEDS_APPROVAL,
+        ESCALATED,
     };
 
     void requestFromScript(Plugin& plugin, PluginRequest request) override;
@@ -93,9 +111,12 @@ private:
     const Slot* slotOf(const std::string& id) const;
     Slot* slotOf(const Plugin& plugin);
     std::unique_ptr<Plugin> makePlugin(const Slot& slot, size_t rank);
+    /// Decides whether `slot` may start with its current permissions; updates choice/problem and sets `needSave`
+    StartPermission checkStartPermissions(Slot& slot, bool wasRunning, bool& needSave);
     /// Loads or unloads the script, so that it is as the user chose. Later, if the script runs at this moment
     void apply(Slot& slot);
     void applyLater(const std::string& id);
+    void showPermissionToast(std::string message);
     void save();
     void notify(const std::string& id);
 

@@ -8,7 +8,6 @@
 #include <iterator>   // for istreambuf_iterator, ope...
 #include <limits>     // for numeric_limits
 #include <memory>     // for unique_ptr, allocator
-#include <mutex>      // for unique_lock
 #include <optional>   // for optional
 #include <shared_mutex>
 #include <system_error>
@@ -32,6 +31,7 @@
 #include "gui/dialog/ExtEdLatexDialog.h"          // for ExtEdLatexDialog
 #include "gui/dialog/IntEdLatexDialog.h"          // for IntEdLatexDialog
 #include "model/Document.h"                       // for Document
+#include "model/DocumentWrite.h"                  // for DocumentWrite
 #include "model/Layer.h"                          // for Layer
 #include "model/RectangularElement.h"             // for RectangularElement
 #include "model/TexImage.h"                       // for TexImage
@@ -153,7 +153,7 @@ void commitRecolorEntries(const std::shared_ptr<RecolorJob>& job) {
     updated.reserve(job->pendingEntries.size());
 
     {
-        std::unique_lock<Document> lock(*doc);
+        const DocumentWrite write(*doc);
         for (auto& pending: job->pendingEntries) {
             TexImage* tex = pending.element;
             if (!isTexImageStillOwned(job->control, job->page, tex)) {

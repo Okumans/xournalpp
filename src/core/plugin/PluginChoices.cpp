@@ -13,6 +13,8 @@ namespace {
 constexpr const char* DATA = "plugins";
 constexpr const char* ON = "on";
 constexpr const char* HIDDEN = "buttonsHidden";
+constexpr const char* PERMISSIONS = "permissions";
+constexpr const char* PERMISSIONS_ADOPTED = "permissionsAdopted";
 
 std::string utf8(const fs::path& path) { return std::string(char_cast(path.u8string())); }
 
@@ -69,6 +71,10 @@ PluginChoice PluginChoices::read(const PluginIdentity& plugin) const {
             return listHas(settings.getPluginButtonsHidden(), copy.path);
         });
     }
+    std::string allowed;
+    if (settings.getCustomElement(DATA).child(PERMISSIONS).getString(plugin.id, allowed)) {
+        choice.allowedPermissions = std::move(allowed);
+    }
     return choice;
 }
 
@@ -90,9 +96,17 @@ void PluginChoices::write(const std::vector<std::pair<PluginIdentity, PluginChoi
     std::string disabled;
     std::string hidden;
     auto add = [](std::string& list, const fs::path& path) { list += (list.empty() ? "" : ",") + utf8(path); };
+    SElement& allowedPerms = settings.getCustomElement(DATA).child(PERMISSIONS);
     for (const auto& [plugin, choice]: installed) {
         store(ON, plugin.id, choice.on, plugin.copies.front().onByDefault);
         store(HIDDEN, plugin.id, choice.buttonsHidden, false);
+        if (isKey(plugin.id)) {
+            if (choice.allowedPermissions) {
+                allowedPerms.setString(plugin.id, *choice.allowedPermissions);
+            } else {
+                allowedPerms.attributes().erase(plugin.id);
+            }
+        }
         for (const PluginCopy& copy: plugin.copies) {
             if (!fitsInAList(copy.path)) {
                 continue;
@@ -119,6 +133,16 @@ void PluginChoices::write(const std::vector<std::pair<PluginIdentity, PluginChoi
     data.setString("enabled", enabled);
     data.setString("disabled", disabled);
     data.setString(HIDDEN, hidden);
+    settings.customSettingsChanged(SettingsGroup::None);
+}
+
+bool PluginChoices::hasAdoptedPermissions() const {
+    bool adopted = false;
+    return settings.getCustomElement(DATA).getBool(PERMISSIONS_ADOPTED, adopted) && adopted;
+}
+
+void PluginChoices::markPermissionsAdopted() {
+    settings.getCustomElement(DATA).setBool(PERMISSIONS_ADOPTED, true);
     settings.customSettingsChanged(SettingsGroup::None);
 }
 

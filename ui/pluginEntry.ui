@@ -2,7 +2,7 @@
 <interface>
   <requires lib="gtk" version="4.10" />
   <requires lib="libadwaita" version="1.4" />
-  <!-- One plugin: the row shows name and a one-line description next to the on/off switch, the details unfold below -->
+  <!-- One plugin: the row shows name and permissions/description next to the on/off switch, the details unfold below -->
   <object class="AdwExpanderRow" id="pluginRow">
     <property name="use-markup">0</property>
     <property name="subtitle-lines">1</property>
@@ -19,6 +19,15 @@
       <object class="GtkImage" id="imgSharedKeys">
         <property name="icon-name">dialog-warning-symbolic</property>
         <property name="tooltip-text" translatable="1">Another command has the same key</property>
+        <style>
+          <class name="warning" />
+        </style>
+      </object>
+    </child>
+    <child type="suffix">
+      <object class="GtkImage" id="imgPermissionWarning">
+        <property name="icon-name">dialog-warning-symbolic</property>
+        <property name="visible">0</property>
         <style>
           <class name="warning" />
         </style>
@@ -54,6 +63,27 @@
     <child>
       <object class="AdwActionRow" id="rowSharedKeys">
         <property name="title" translatable="1">Shared keys</property>
+        <property name="use-markup">0</property>
+        <property name="subtitle-selectable">1</property>
+        <style>
+          <class name="property" />
+        </style>
+      </object>
+    </child>
+    <child>
+      <object class="AdwActionRow" id="rowPermissionWarning">
+        <property name="title" translatable="1">Permissions warning</property>
+        <property name="use-markup">0</property>
+        <property name="subtitle-selectable">1</property>
+        <property name="visible">0</property>
+        <style>
+          <class name="property" />
+        </style>
+      </object>
+    </child>
+    <child>
+      <object class="AdwActionRow" id="rowPermissions">
+        <property name="title" translatable="1">Permissions</property>
         <property name="use-markup">0</property>
         <property name="subtitle-selectable">1</property>
         <style>

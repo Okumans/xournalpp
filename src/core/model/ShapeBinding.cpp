@@ -373,14 +373,29 @@ bool reroute(Shape& linear, const BindingTargets& targets) {
     return true;
 }
 
+/// nullptr if it is no arrow or line with a binding
+static Shape* asBound(Element& e) {
+    if (e.getType() != ELEMENT_SHAPE) {
+        return nullptr;
+    }
+    auto& s = static_cast<Shape&>(e);
+    const bool bound = s.getBinding(ShapeEnd::Start).target != 0 || s.getBinding(ShapeEnd::End).target != 0;
+    return bound && !s.isClosed() ? &s : nullptr;
+}
+
+Range rerouteBindings(Layer& layer) {
+    // Most layers have none: do not collect the targets for them
+    const auto& elements = layer.getElements();
+    return std::any_of(elements.begin(), elements.end(), [](const ElementPtr& e) { return asBound(*e); }) ?
+                   rerouteBindings(layer, LayerBindingTargets(layer)) :
+                   Range();
+}
+
 Range rerouteBindings(Layer& layer, const BindingTargets& targets) {
     Range changed;
     for (const ElementPtr& e: layer.getElements()) {
-        if (e->getType() != ELEMENT_SHAPE) {
-            continue;
-        }
-        auto* s = static_cast<Shape*>(e.get());
-        if (s->isClosed() || (s->getBinding(ShapeEnd::Start).target == 0 && s->getBinding(ShapeEnd::End).target == 0)) {
+        Shape* s = asBound(*e);
+        if (!s) {
             continue;
         }
         const Range before(s->getBoundingBox());

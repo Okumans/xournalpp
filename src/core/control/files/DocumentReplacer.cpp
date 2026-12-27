@@ -9,6 +9,7 @@
 #include "control/settings/Settings.h"              // for Settings
 #include "control/zoom/ZoomControl.h"               // for ZoomControl
 #include "model/Document.h"                         // for Document
+#include "model/DocumentWrite.h"                    // for DocumentWrite
 #include "model/XojPage.h"                          // for XojPage
 #include "util/Util.h"                              // for execInUiThread
 #include "util/safe_casts.h"                        // for as_unsigned
@@ -30,11 +31,10 @@ auto DocumentReplacer::createNewDocument(const std::optional<PageTemplateSetting
 
     const auto& model = pageTemplate.value_or(this->settings->getPageTemplateSettings());
 
-    auto page = std::make_shared<XojPage>(model.getPageWidth(), model.getPageHeight());
-    page->setBackgroundColor(model.getBackgroundColor());
-    page->setBackgroundType(model.getBackgroundType());
-
-    newDoc->addPage(std::move(page));
+    PageBackground background{model.getBackgroundType()};
+    background.color = model.getBackgroundColor();
+    newDoc->addPage(DocumentWrite::unshared(*newDoc),
+                    std::make_shared<XojPage>(model.getPageWidth(), model.getPageHeight(), background));
     return newDoc;
 }
 
@@ -52,9 +52,7 @@ void DocumentReplacer::replaceDocument(std::unique_ptr<Document> doc, int scroll
 
     host.replacing(*doc);
 
-    this->doc->lock();
     *this->doc = *doc;  // This calls fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE). No need to fire it again
-    this->doc->unlock();
 
     setEmergencyDocument(this->doc);
 

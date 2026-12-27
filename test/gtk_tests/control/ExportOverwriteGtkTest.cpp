@@ -16,6 +16,7 @@
 #include "control/exportformat/PngExportFormat.h"
 #include "control/jobs/CustomExportJob.h"
 #include "control/jobs/ExportParameters.h"
+#include "model/DocumentWrite.h"
 
 #include "ToolFixture.h"
 #include "WaitFor.h"
@@ -50,9 +51,8 @@ protected:
         while (auto* warning = question()) {
             gtk_window_destroy(GTK_WINDOW(warning));
         }
-        control->getDocument()->lock();
-        control->getDocument()->addPage(std::make_shared<XojPage>(100.0, 100.0));
-        control->getDocument()->unlock();
+        control->getDocument()->addPage(DocumentWrite(*control->getDocument()),
+                                        std::make_shared<XojPage>(100.0, 100.0));
 
         gchar* tmp = g_dir_make_tmp("xoj-export-XXXXXX", nullptr);
         ASSERT_NE(tmp, nullptr);

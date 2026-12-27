@@ -32,6 +32,7 @@
 #include "util/PathUtil.h"
 #include "util/raii/CairoWrappers.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {
@@ -94,8 +95,8 @@ TEST(TexRecolorUndoActionTest, UndoRedoSwapsBytesAndColorAndPreservesTransform) 
     elemB->setTransformation(matB);
     TexImage* b = elemB.get();
 
-    layer->addElement(std::move(elemA));
-    layer->addElement(std::move(elemB));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(elemA));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(elemB));
 
     std::vector<TexRecolorUndoAction::Entry> entries;
     entries.push_back({a, oldBytesA, Colors::black, newBytesA, Color(0xffff0000U)});
@@ -141,16 +142,16 @@ TEST(TexImageColorXmlTest, SaveAndReloadRoundTripAndDefaultBlack) {
     ASSERT_TRUE(colored->loadData(std::string(png)));
     colored->setColor(Color(0xff3366ccU));
     colored->setTransformation(xoj::util::Matrix{1.2, 0.1, 0.0, 1.4, {10.0, 20.0}});
-    layer->addElement(std::move(colored));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(colored));
 
     auto black = std::make_unique<TexImage>();
     black->setText("a+b");
     ASSERT_TRUE(black->loadData(std::string(png)));
     black->setColor(Colors::black);
     black->setTransformation(xoj::util::Matrix{1.0, 0.0, 0.0, 1.0, {50.0, 60.0}});
-    layer->addElement(std::move(black));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(black));
 
-    doc.addPage(page);
+    doc.addPage(xoj::test::writeTo(doc), page);
 
     const fs::path tmpPath = fs::temp_directory_path() / "xournalpp-test-units_TexImageColorRoundTrip.xopp";
     SaveHandler saver;

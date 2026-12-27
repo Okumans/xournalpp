@@ -342,10 +342,10 @@ static int applib_settingsNames(lua_State* L) {
     return 1;
 }
 
-const luaL_Reg xoj::plugin::api::settingsFunctions[] = {{"get", applib_settingsGet},
-                                                        {"set", applib_settingsSet},
-                                                        {"remove", applib_settingsRemove},
-                                                        {"names", applib_settingsNames},
-                                                        {nullptr, nullptr}};
+const xoj::plugin::api::ApiReg xoj::plugin::api::settingsFunctions[] = {{"get", applib_settingsGet},
+                                                                        {"set", applib_settingsSet},
+                                                                        {"remove", applib_settingsRemove},
+                                                                        {"names", applib_settingsNames},
+                                                                        {nullptr, nullptr}};
 
 #endif

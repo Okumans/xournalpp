@@ -17,10 +17,12 @@
 #include "model/Text.h"           // for Text::StyleRun
 #include "model/TextAlignment.h"  // for TextAlignment
 #include "util/Color.h"           // for Color
+#include "util/Range.h"           // for Range
 
 #include "UndoAction.h"  // for UndoAction
 
 class Control;
+class DocumentWrite;
 class Layer;
 
 class TextStyleUndoAction: public UndoAction {
@@ -40,8 +42,9 @@ public:
     TextStyleUndoAction(const PageRef& page, Layer* layer);
     ~TextStyleUndoAction() override = default;
 
-    bool undo(Control* control) override;
-    bool redo(Control* control) override;
+    bool takeBack(const DocumentWrite& write) override;
+    bool repeat(const DocumentWrite& write) override;
+    void tell(Control* control) override;
     std::string getText() override;
 
     void add(Text* text, Look before, Look after);
@@ -53,8 +56,9 @@ private:
         Look before;
         Look after;
     };
-    bool apply(Control* control, bool useAfter);
+    bool apply(bool useAfter);
 
     std::vector<Entry> entries;
     Layer* layer;
+    Range changed;  ///< by the last takeBack() or repeat()
 };

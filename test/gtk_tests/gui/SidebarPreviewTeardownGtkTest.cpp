@@ -22,6 +22,7 @@
 #include "gui/sidebar/previews/layer/SidebarPreviewLayers.h"
 #include "gui/sidebar/previews/page/SidebarPreviewPages.h"
 #include "model/DocumentChangeType.h"
+#include "model/DocumentWrite.h"
 #include "model/Point.h"
 #include "model/Stroke.h"
 #include "util/Color.h"
@@ -134,7 +135,7 @@ TEST_F(SidebarPreviewTeardownGtkTest, theJobOfADeletedLayerLeavesTheMiniatureAlo
     stroke->setWidth(2 * page->getHeight());
     stroke->addPoint(Point(0, page->getHeight() / 2));
     stroke->addPoint(Point(page->getWidth(), page->getHeight() / 2));
-    edit([&] { top->addElement(std::move(stroke)); });
+    edit([&](const DocumentWrite& write) { top->addElement(write, std::move(stroke)); });
 
     SidebarPreviewLayers rows(control.get(), false);
     SidebarPreviewLayerEntry entry(&rows, page, 2, "top", false);

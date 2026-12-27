@@ -2,10 +2,7 @@
 
 #include <algorithm>  // for max, min
 #include <memory>     // for __shared_ptr_access, __shared_ptr_acces...
-#include <mutex>      // for unique_lock
 
-#include "control/Control.h"
-#include "model/Document.h"
 #include "model/PageRef.h"    // for PageRef
 #include "model/Stroke.h"     // for Stroke
 #include "model/XojPage.h"    // for XojPage
@@ -24,48 +21,31 @@ void LineStyleUndoAction::addStroke(Stroke* s, LineStyle originalStyle, LineStyl
     this->data.emplace_back(s, originalStyle, newStyle);
 }
 
-auto LineStyleUndoAction::undo(Control* control) -> bool {
-    if (this->data.empty()) {
-        return true;
-    }
-
+auto LineStyleUndoAction::takeBack(const DocumentWrite&) -> bool {
     Range r;
-    Document* doc = control->getDocument();
-    {
-        std::unique_lock<Document> lock(*doc);
-
-        for (LineStyleUndoActionEntry& e: this->data) {
-            e.s->setLineStyle(e.oldStyle);
-            r = r.unite(Range(e.s->getBoundingBox()));
-        }
+    for (LineStyleUndoActionEntry& e: this->data) {
+        e.s->setLineStyle(e.oldStyle);
+        r = r.unite(Range(e.s->getBoundingBox()));
     }
-
-    xoj_assert(!r.empty());
-    this->page->fireRangeChanged(r);
-
+    this->changed = r;
     return true;
 }
 
-auto LineStyleUndoAction::redo(Control* control) -> bool {
-    if (this->data.empty()) {
-        return true;
-    }
-
+auto LineStyleUndoAction::repeat(const DocumentWrite&) -> bool {
     Range r;
-    Document* doc = control->getDocument();
-    {
-        std::unique_lock<Document> lock(*doc);
-
-        for (LineStyleUndoActionEntry& e: this->data) {
-            e.s->setLineStyle(e.newStyle);
-            r = r.unite(Range(e.s->getBoundingBox()));
-        }
+    for (LineStyleUndoActionEntry& e: this->data) {
+        e.s->setLineStyle(e.newStyle);
+        r = r.unite(Range(e.s->getBoundingBox()));
     }
-
-    xoj_assert(!r.empty());
-    this->page->fireRangeChanged(r);
-
+    this->changed = r;
     return true;
+}
+
+void LineStyleUndoAction::tell(Control*) {
+    if (!this->data.empty()) {
+        xoj_assert(!this->changed.empty());
+        this->page->fireRangeChanged(this->changed);
+    }
 }
 
 auto LineStyleUndoAction::getText() -> std::string { return _("Change line style"); }

@@ -23,6 +23,7 @@
 #include "control/OutputSource.h"
 #include "control/UndoRedoController.h"
 #include "control/jobs/RenderJob.h"
+#include "model/DocumentWrite.h"
 #include "model/LinkTarget.h"
 #include "model/Shape.h"
 #include "model/Text.h"
@@ -62,7 +63,7 @@ protected:
         text->setText(content);
         text->move(100, 200);
         Text* raw = text.get();
-        edit([&] { page->getSelectedLayer()->addElement(std::move(text)); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(text)); });
         page->firePageChanged();
         return raw;
     }
@@ -77,7 +78,7 @@ protected:
         label->setLinkRange(0, 5, std::make_shared<UrlTarget>("https://example.org"));
         shape->setLabel(std::move(label));
         Shape* raw = shape.get();
-        edit([&] { page->getSelectedLayer()->addElement(std::move(shape)); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(shape)); });
         page->firePageChanged();
         return raw;
     }

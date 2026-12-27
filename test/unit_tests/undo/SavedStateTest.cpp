@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include "model/Document.h"
 #include "undo/EmergencySaveRestore.h"
 #include "undo/UndoAction.h"
 #include "undo/UndoRedoHandler.h"
@@ -22,14 +23,15 @@ public:
     CapturingAction(UndoRedoHandler& handler, UndoRedoHandler::StateId& captured):
             UndoAction("CapturingAction"), handler(handler), captured(captured) {}
 
-    bool undo(Control*) override {
+    bool takeBack(const DocumentWrite&) override {
         captured = handler.captureState();
         return true;
     }
-    bool redo(Control*) override {
+    bool repeat(const DocumentWrite&) override {
         captured = handler.captureState();
         return true;
     }
+    void tell(Control*) override {}
     std::string getText() override { return "Capture"; }
 
 private:
@@ -39,7 +41,8 @@ private:
 }  // namespace
 
 TEST(SavedState, whatIsWrittenDuringUndoOrRedoIsNotASavedState) {
-    UndoRedoHandler undoRedo(nullptr);
+    Document doc(nullptr);
+    UndoRedoHandler undoRedo(doc, nullptr);
     UndoRedoHandler::StateId captured = 0;
     undoRedo.addUndoAction(std::make_unique<CapturingAction>(undoRedo, captured));
 
@@ -59,7 +62,8 @@ TEST(SavedState, whatIsWrittenDuringUndoOrRedoIsNotASavedState) {
 }
 
 TEST(SavedState, undoingEverythingAfterTheOldestEntriesWereDroppedIsNotTheSavedState) {
-    UndoRedoHandler undoRedo(nullptr);
+    Document doc(nullptr);
+    UndoRedoHandler undoRedo(doc, nullptr);
     for (int i = 0; i < 200; ++i) {
         undoRedo.addUndoAction(std::make_unique<EmergencySaveRestore>());
     }
@@ -70,7 +74,8 @@ TEST(SavedState, undoingEverythingAfterTheOldestEntriesWereDroppedIsNotTheSavedS
 }
 
 TEST(SavedState, undoingEverythingOfAStackThatNeverOverflowedIsUnchanged) {
-    UndoRedoHandler undoRedo(nullptr);
+    Document doc(nullptr);
+    UndoRedoHandler undoRedo(doc, nullptr);
     for (int i = 0; i < 100; ++i) {
         undoRedo.addUndoAction(std::make_unique<EmergencySaveRestore>());
     }
@@ -82,7 +87,8 @@ TEST(SavedState, undoingEverythingOfAStackThatNeverOverflowedIsUnchanged) {
 }
 
 TEST(SavedState, anUncommittedChangeIsAStateOfItsOwn) {
-    UndoRedoHandler undoRedo(nullptr);
+    Document doc(nullptr);
+    UndoRedoHandler undoRedo(doc, nullptr);
     undoRedo.addUndoAction(std::make_unique<EmergencySaveRestore>());
     const auto committed = undoRedo.captureState();
     undoRedo.documentSaved(committed);

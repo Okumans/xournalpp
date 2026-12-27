@@ -23,6 +23,7 @@
 #include "model/XojPage.h"
 #include "undo/ShapeGeometryUndoAction.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {
@@ -45,8 +46,8 @@ TEST(ShapeGeometryUndoAction, UndoRedoExact) {
     auto b = Shape::makeLinear(ShapeKind::Line, {{20, 200}, {220, 260}}, Color(0x000000U), ShapeStyle{});
     Shape* arrow = a.get();
     Shape* line = b.get();
-    layer->addElement(std::move(a));
-    layer->addElement(std::move(b));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(a));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(b));
 
     const ShapeGeometry arrowBefore = arrow->getGeometry();
     const ShapeGeometry lineBefore = line->getGeometry();
@@ -83,7 +84,7 @@ TEST(ShapeGeometryUndoAction, ClosedShapeRoundTripsFrame) {
     auto* layer = page->getSelectedLayer();
     auto owned = Shape::makeClosed(ShapeKind::Rectangle, {{200, 150}, 100, 40, 0.3}, Color(0x000000U), ShapeStyle{});
     Shape* rect = owned.get();
-    layer->addElement(std::move(owned));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(owned));
 
     const ShapeGeometry before = rect->getGeometry();
     EXPECT_DOUBLE_EQ(before.frame.height, 40);
@@ -108,8 +109,8 @@ TEST(ShapeGeometryUndoAction, UndoRedoRestoresTheBindingsToo) {
     auto a = Shape::makeLinear(ShapeKind::Arrow, {{10, 10}, {110, 10}}, Color(0x000000U), ShapeStyle{});
     const ShapeId targetId = target->getId();
     Shape* arrow = a.get();
-    layer->addElement(std::move(target));
-    layer->addElement(std::move(a));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(target));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(a));
 
     // Free before, bound to the target after: one undo gives back the point and the binding together
     const ShapeGeometry before = arrow->getGeometry();

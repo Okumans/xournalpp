@@ -20,6 +20,7 @@
 
 class Layer;
 class Control;
+class DocumentWrite;
 class LayerController;
 
 class LayerRenameUndoAction: public UndoAction {
@@ -34,8 +35,9 @@ public:
 
 public:
     std::string getText() override;
-    bool undo(Control* control) override;
-    bool redo(Control* control) override;
+    bool takeBack(const DocumentWrite& write) override;
+    bool repeat(const DocumentWrite& write) override;
+    void tell(Control* control) override;
 
 private:
     Layer* layer = nullptr;

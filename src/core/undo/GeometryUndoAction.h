@@ -17,10 +17,12 @@
 
 #include "model/ElementGeometry.h"  // for ElementGeometryPtr
 #include "model/PageRef.h"          // for PageRef
+#include "util/Range.h"             // for Range
 
 #include "UndoAction.h"  // for UndoAction
 
 class Control;
+class DocumentWrite;
 class Element;
 
 class GeometryUndoAction: public UndoAction {
@@ -32,8 +34,9 @@ public:
     /// The element must already have the geometry `after`, and outlive the action
     void add(Element* e, ElementGeometryPtr before, ElementGeometryPtr after);
 
-    bool undo(Control* control) override;
-    bool redo(Control* control) override;
+    bool takeBack(const DocumentWrite& write) override;
+    bool repeat(const DocumentWrite& write) override;
+    void tell(Control* control) override;
     std::string getText() override;
 
 private:
@@ -42,8 +45,9 @@ private:
         ElementGeometryPtr before;
         ElementGeometryPtr after;
     };
-    void restore(Control* control, ElementGeometryPtr Entry::* geometry);
+    void restore(ElementGeometryPtr Entry::* geometry);
 
     std::vector<Entry> entries;
     std::string text;
+    Range changed;  ///< by the last takeBack() or repeat()
 };

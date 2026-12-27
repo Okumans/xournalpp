@@ -42,6 +42,7 @@
 #include "gui/toolbarMenubar/ToolMenuHandler.h"
 #include "gui/widgets/XournalWidget.h"
 #include "model/Document.h"
+#include "model/DocumentWrite.h"
 #include "model/Layer.h"
 #include "model/Stroke.h"
 #include "model/Text.h"
@@ -152,7 +153,7 @@ TEST_P(ToolCharacterizationGtk, whatChoosingItDoesToATextBeingEdited) {
     auto text = std::make_unique<Text>();
     text->setText("some words");
     text->move(100, 300);
-    edit([&] { page->getSelectedLayer()->addElement(std::move(text)); });
+    edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(text)); });
     choose(TOOL_TEXT);
     view->startText(105, 305);
     ASSERT_NE(xournal->getTextEditor(), nullptr);

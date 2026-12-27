@@ -26,6 +26,7 @@
 #include "model/PageType.h"
 #include "model/XojPage.h"
 
+#include "DocumentEdit.h"
 #include "SaveTestUtils.h"
 
 using xoj::test::loadWithoutErrors;
@@ -67,9 +68,9 @@ BackgroundImage loadImage(const fs::path& path, bool attach) {
 
 void addPage(Document& doc, const BackgroundImage& image) {
     auto page = std::make_shared<XojPage>(300, 400);
-    page->setBackgroundImage(image);
-    page->setBackgroundType(PageType(PageTypeFormat::Image));
-    doc.addPage(std::move(page));
+    page->setBackgroundImage(xoj::test::writeTo(*page), image);
+    page->setBackgroundType(xoj::test::writeTo(*page), PageType(PageTypeFormat::Image));
+    doc.addPage(xoj::test::writeTo(doc), std::move(page));
 }
 
 /// A first page showing a PDF page: such a document is saved as a ZIP
@@ -82,9 +83,9 @@ void addPdfPage(Document& doc, const fs::path& pdf) {
     cairo_surface_destroy(surface);
     ASSERT_TRUE(doc.readPdf(pdf, false, true));
     auto page = std::make_shared<XojPage>(300, 400);
-    page->setBackgroundPdfPageNr(0);
-    page->setBackgroundType(PageType(PageTypeFormat::Pdf));
-    doc.addPage(std::move(page));
+    page->setBackgroundPdfPageNr(xoj::test::writeTo(*page), 0);
+    page->setBackgroundType(xoj::test::writeTo(*page), PageType(PageTypeFormat::Pdf));
+    doc.addPage(xoj::test::writeTo(doc), std::move(page));
 }
 
 std::vector<std::string> attachmentsNextTo(const fs::path& notebook) {
@@ -131,8 +132,8 @@ std::set<const GdkPixbuf*> pixbufs(Document& doc) {
 }
 
 int redOf(Document& doc, size_t page) {
-    GdkPixbuf* pixbuf = doc.getPage(page)->getBackgroundImage().getPixbuf();
-    return pixbuf ? gdk_pixbuf_get_pixels(pixbuf)[2] : -1;
+    const GdkPixbuf* pixbuf = doc.getPage(page)->getBackgroundImage().getPixbuf();
+    return pixbuf ? gdk_pixbuf_read_pixels(pixbuf)[2] : -1;
 }
 
 class BackgroundImageSave: public ::testing::Test {
@@ -220,7 +221,7 @@ TEST_F(BackgroundImageSave, deletingAPageBetweenSaves) {
     addPage(doc, image);
     const fs::path target = dir.path / "note.xopp";
     save(doc, target);
-    doc.deletePage(0);  // the one which named the attachment first
+    doc.deletePage(xoj::test::writeTo(doc), 0);  // the one which named the attachment first
     save(doc, target);
     auto loaded = loadWithoutErrors(target);
     ASSERT_EQ(loaded->getPageCount(), 2U);
@@ -315,9 +316,9 @@ TEST_F(BackgroundImageSave, aMissingPdfWithANameXmlCannotHoldLeavesTheFileReadab
         Document notebook(&handler);
         notebook.setPdfAttributes(dir.path / name, false);
         auto page = std::make_shared<XojPage>(300, 400);
-        page->setBackgroundPdfPageNr(0);
-        page->setBackgroundType(PageType(PageTypeFormat::Pdf));
-        notebook.addPage(std::move(page));
+        page->setBackgroundPdfPageNr(xoj::test::writeTo(*page), 0);
+        page->setBackgroundType(xoj::test::writeTo(*page), PageType(PageTypeFormat::Pdf));
+        notebook.addPage(xoj::test::writeTo(notebook), std::move(page));
         const fs::path target = dir.path / "note.xopp";
         save(notebook, target);
         std::vector<std::string> errors;

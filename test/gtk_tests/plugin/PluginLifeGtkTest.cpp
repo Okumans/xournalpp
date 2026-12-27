@@ -311,6 +311,7 @@ TEST_F(PluginLifeTest, aPluginWhichFailsSaysSoAndLeavesNothing) {
             "xoj.commands.add{ id = 'half', label = 'Half', run = function() end }\nerror('it broke here')");
     auto manager = PluginManagerDriver(control.get());
     manager.setOn("calltest", true);
+    manager.confirmEnable();
     EXPECT_TRUE(manager.isOn("calltest")) << "what the user chose";
     EXPECT_NE(plugins().find("calltest")->getLoadProblem().find("it broke here"), std::string::npos);
     const std::string subtitle = adw_expander_row_get_subtitle(ADW_EXPANDER_ROW(manager.row("calltest")));

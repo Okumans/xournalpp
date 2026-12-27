@@ -27,6 +27,7 @@
 #include "util/FileLock.h"
 #include "util/PathUtil.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 using namespace std::chrono_literals;
@@ -211,7 +212,7 @@ TEST_F(AutosaveRecordTest, aFolderWhichCannotBeUsedIsNoError) {
 TEST_F(AutosaveRecordTest, theEmergencySaveNotesTheRecordOfItsDocument) {
     DocumentHandler handler;
     Document doc(&handler);
-    doc.addPage(std::make_shared<XojPage>(100, 100));
+    doc.addPage(xoj::test::writeTo(doc), std::make_shared<XojPage>(100, 100));
     const auto note = AutosaveRecord::emergencySaveNote(Util::getStateSubfolder("autosaves"));
     const auto read = [&] {
         std::ifstream in(note, std::ios::binary);

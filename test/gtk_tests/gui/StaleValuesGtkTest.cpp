@@ -34,6 +34,7 @@
 #include "undo/MoveUndoAction.h"
 #include "undo/UndoRedoHandler.h"
 
+#include "DocumentEdit.h"
 #include "SidebarGtkFixture.h"
 
 namespace {
@@ -51,7 +52,7 @@ protected:
         t->setText("needle");
         t->move(50, 60);
         text = t.get();
-        edit([&] { page()->getSelectedLayer()->addElement(std::move(t)); });
+        edit([&](const DocumentWrite& write) { page()->getSelectedLayer()->addElement(write, std::move(t)); });
         size_t occurrences = 0;
         ASSERT_TRUE(control->searchTextOnPage("needle", 0, 1, &occurrences, nullptr));
         ASSERT_EQ(occurrences, 1U);
@@ -178,7 +179,7 @@ TEST_F(BookmarkNumbersGtk, followInsertedAndDeletedPages) {
 
 TEST_F(BookmarkNumbersGtk, goWithThePdfBackground) {
     const PageRef page = control->getDocument()->getPage(1);
-    page->setBackgroundType(PageType(PageTypeFormat::Plain));
+    page->setBackgroundType(xoj::test::writeTo(*page), PageType(PageTypeFormat::Plain));
     control->getEvents().noteEdited(page);
     runMainLoop();
     EXPECT_EQ(number(), "");

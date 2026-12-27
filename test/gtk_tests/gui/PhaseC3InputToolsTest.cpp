@@ -57,6 +57,7 @@
 #include "gui/scroll/ScrollHandling.h"
 #include "gui/widgets/XournalWidget.h"
 #include "model/Document.h"
+#include "model/DocumentWrite.h"
 #include "model/GeometryTool.h"
 #include "model/Image.h"
 #include "model/Layer.h"
@@ -241,7 +242,6 @@ TEST_F(PhaseC3InputToolsTest, PenInputHandlerLeaveScrollTimerCancelsCleanlyOnEnt
 TEST_F(PhaseC3InputToolsTest, TextEditorOriginatingLayerFinalizeAndSelectToolAfterScrolling) {
     auto* xv = window->getXournal();
     auto* doc = control->getDocument();
-    doc->lock();
     PageRef page0 = doc->getPage(0);
     Layer* layer1 = page0->getSelectedLayer();
 
@@ -249,11 +249,12 @@ TEST_F(PhaseC3InputToolsTest, TextEditorOriginatingLayerFinalizeAndSelectToolAft
     existingText->setText("Existing");
     existingText->setTransformation(xoj::util::Matrix::TRANSLATION(40.0, 40.0));
     Text* existingPtr = existingText.get();
-    layer1->addElement(std::move(existingText));
-
     PageRef page1 = std::make_shared<XojPage>(page0->getWidth(), page0->getHeight());
-    doc->addPage(page1);
-    doc->unlock();
+    {
+        const DocumentWrite write(*doc);
+        layer1->addElement(write, std::move(existingText));
+        doc->addPage(write, page1);
+    }
     control->getLayerController()->addNewLayer(false);
     Layer* layer2 = page0->getSelectedLayer();
     ASSERT_NE(layer2, layer1);
@@ -296,10 +297,8 @@ TEST_F(PhaseC3InputToolsTest, TextEditorOriginatingLayerFinalizeAndSelectToolAft
     pv0->onButtonReleaseEvent(pos);
     ASSERT_NE(pv0->getTextEditor(), nullptr);
 
-    doc->lock();
     PageRef newFrontPage = std::make_shared<XojPage>(page0->getWidth(), page0->getHeight());
-    doc->insertPage(newFrontPage, 0);
-    doc->unlock();
+    doc->insertPage(DocumentWrite(*doc), newFrontPage, 0);
     xv->pageInserted(0, newFrontPage);
     ASSERT_EQ(control->getCurrentPageNo(), 0u);
     ASSERT_EQ(xv->getViewFor(0)->getPage(), newFrontPage);
@@ -313,10 +312,8 @@ TEST_F(PhaseC3InputToolsTest, TextEditorOriginatingLayerFinalizeAndSelectToolAft
 TEST_F(PhaseC3InputToolsTest, ImageHandlerMismatchedPageDoesNotPushDanglingUndoAction) {
     auto* doc = control->getDocument();
     PageRef page0 = doc->getPage(0);
-    doc->lock();
     PageRef page1 = std::make_shared<XojPage>(page0->getWidth(), page0->getHeight());
-    doc->addPage(page1);
-    doc->unlock();
+    doc->addPage(DocumentWrite(*doc), page1);
     window->getXournal()->pageInserted(1, page1);
     control->firePageSelected(1);
     ASSERT_EQ(control->getCurrentPageNo(), 1u);

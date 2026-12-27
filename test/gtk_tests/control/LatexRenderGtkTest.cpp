@@ -22,6 +22,7 @@
 #include "model/TexImage.h"
 #include "undo/UndoRedoHandler.h"
 
+#include "DocumentEdit.h"
 #include "ToolFixture.h"
 #include "WaitFor.h"
 
@@ -194,7 +195,7 @@ TEST_F(LatexRender, recolourOfAReplacedDocumentLeavesTheNewOneAlone) {
     ASSERT_TRUE(tex->loadData(std::string(std::istreambuf_iterator<char>(in), {})));
     tex->setText("x");
     const TexImage* raw = tex.get();
-    page->getSelectedLayer()->addElement(std::move(tex));
+    page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(tex));
     xournal->setSelection(SelectionFactory::createFromElementOnActiveLayer(control.get(), page, view, raw).release());
     control->getStyleController().recolorSelectedTexImages(Color(0xffff0000U));
     ASSERT_TRUE(waitFor([this] { return startedRenders() == 1; }));
@@ -218,7 +219,7 @@ TEST_F(LatexRender, editingFormulaUndoDescriptionIsNotDelete) {
     ASSERT_TRUE(tex->loadData(std::string(std::istreambuf_iterator<char>(in), {})));
     tex->setText("a+b");
     tex->setTransformation(xoj::util::Matrix::TRANSLATION(100, 100));
-    page->getSelectedLayer()->addElement(std::move(tex));
+    page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(tex));
     ASSERT_FALSE(control->getUndoRedoHandler()->canUndo());
 
     LatexController::insertLatex(page, control.get(), 110, 110);

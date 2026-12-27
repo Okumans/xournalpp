@@ -4,6 +4,7 @@
 #include <iterator>   // for back_insert_iterator, back_inserter, begin
 #include <utility>    // for move
 
+#include "model/DocumentWrite.h"  // for DocumentWrite
 #include "model/Element.h"  // for Element
 #include "model/Layer.h"     // for Layer, Layer::Index
 #include "model/PageType.h"  // for PageType, PageTypeFormat, PageTypeForma...
@@ -12,12 +13,17 @@
 
 #include "PageBackground.h"  // for PageBackground
 
-XojPage::XojPage(double width, double height, bool suppressLayerCreation): width(width), height(height) {
+XojPage::XojPage(double width, double height, bool suppressLayerCreation, PageId id):
+        id(id), width(width), height(height) {
     if (!suppressLayerCreation) {
         // ensure at least one valid layer exists
-        this->addLayer(new Layer());
+        putOn(new Layer(), 0);
         this->currentLayer = 1;
     }
+}
+
+XojPage::XojPage(double width, double height, PageBackground background): XojPage(width, height) {
+    this->background = std::move(background);
 }
 
 XojPage::~XojPage() {
@@ -41,6 +47,31 @@ XojPage::XojPage(XojPage const& page, Layer* (Layer::*copyLayer)() const):
     this->layer.reserve(page.layer.size());
     std::transform(begin(page.layer), end(page.layer), std::back_inserter(this->layer),
                    [copyLayer](const Layer* layer) { return (layer->*copyLayer)(); });
+    for (Layer* l: this->layer) {
+        l->setPage(this);
+    }
+}
+
+void XojPage::check(const DocumentWrite& write) const { xoj_assert(write.covers(this->document)); }
+
+void XojPage::putOn(Layer* layer, Layer::Index index) {
+    this->layer.insert(std::next(this->layer.begin(), static_cast<ptrdiff_t>(index)), layer);
+    layer->setPage(this);
+}
+
+void XojPage::setBackground(const DocumentWrite& write, PageBackground value) {
+    check(write);
+    this->background = std::move(value);
+}
+
+void XojPage::setExtras(const DocumentWrite& write, xoj::Extras value) {
+    check(write);
+    this->extras = std::move(value);
+}
+
+void XojPage::setBackgroundExtras(const DocumentWrite& write, xoj::Extras value) {
+    check(write);
+    this->backgroundExtras = std::move(value);
 }
 
 auto XojPage::getId() const -> PageId { return this->id; }
@@ -53,39 +84,49 @@ auto XojPage::copyForOutput() const -> std::shared_ptr<XojPage> {
     return copy;
 }
 
-void XojPage::addLayer(Layer* layer) {
-    this->layer.push_back(layer);
+void XojPage::addLayer(const DocumentWrite& write, Layer* layer) {
+    check(write);
+
+    putOn(layer, this->layer.size());
     this->currentLayer = npos;
 }
 
-void XojPage::insertLayer(Layer* layer, Layer::Index index) {
+void XojPage::insertLayer(const DocumentWrite& write, Layer* layer, Layer::Index index) {
+    check(write);
+
     if (index >= this->layer.size()) {
-        addLayer(layer);
+        addLayer(write, layer);
         return;
     }
 
-    this->layer.insert(std::next(this->layer.begin(), static_cast<ptrdiff_t>(index)), layer);
+    putOn(layer, index);
     this->currentLayer = index + 1;
 }
 
-Layer* XojPage::removeLayer(Layer* l) {
+Layer* XojPage::removeLayer(const DocumentWrite& write, Layer* l) {
+    check(write);
+
     if (auto it = std::find(layer.begin(), layer.end(), l); it != layer.end()) {
         l->dismissWatchers();
+        l->setPage(nullptr);
         this->layer.erase(it);
     }
     this->currentLayer = npos;
     // ensure at least one valid layer exists
     if (layer.empty()) {
         auto* replacement = new Layer();
-        addLayer(replacement);
+        addLayer(write, replacement);
         return replacement;
     }
     return nullptr;
 }
 
-void XojPage::setSelectedLayerId(Layer::Index id) { this->currentLayer = id; }
+void XojPage::setSelectedLayerId(const DocumentWrite& write, Layer::Index id) {
+    check(write);
+    this->currentLayer = id;
+}
 
-auto XojPage::getLayers() -> std::vector<Layer*>& { return this->layer; }
+auto XojPage::getLayers() const -> const std::vector<Layer*>& { return this->layer; }
 
 auto XojPage::getLayersView() const -> xoj::util::PointerContainerView<std::vector<Layer*>> { return this->layer; }
 
@@ -94,15 +135,13 @@ auto XojPage::getLayerCount() const -> Layer::Index { return this->layer.size();
 /**
  * Layer ID 0 = Background, Layer ID 1 = Layer 1
  */
-auto XojPage::getSelectedLayerId() -> Layer::Index {
-    if (this->currentLayer == npos) {
-        this->currentLayer = this->layer.size();
-    }
-
-    return this->currentLayer;
+auto XojPage::getSelectedLayerId() const -> Layer::Index {
+    return this->currentLayer == npos ? this->layer.size() : this->currentLayer;
 }
 
-void XojPage::setLayerVisible(Layer::Index layerId, bool visible) {
+void XojPage::setLayerVisible(const DocumentWrite& write, Layer::Index layerId, bool visible) {
+    check(write);
+
     if (layerId == 0) {
         backgroundVisible = visible;
         return;
@@ -113,7 +152,7 @@ void XojPage::setLayerVisible(Layer::Index layerId, bool visible) {
         return;
     }
 
-    this->layer[layerId]->setVisible(visible);
+    this->layer[layerId]->setVisible(write, visible);
 }
 
 auto XojPage::isLayerVisible(Layer::Index layerId) const -> bool {
@@ -129,16 +168,23 @@ auto XojPage::isLayerVisible(Layer::Index layerId) const -> bool {
     return this->layer[layerId]->isVisible();
 }
 
-void XojPage::setBackgroundPdfPageNr(size_t page) {
+void XojPage::setBackgroundPdfPageNr(const DocumentWrite& write, size_t page) {
+    check(write);
+
     this->background.pdfPage = page;
     this->background.type = PageType(PageTypeFormat::Pdf);
 }
 
-void XojPage::setBackgroundColor(Color color) { this->background.color = color; }
+void XojPage::setBackgroundColor(const DocumentWrite& write, Color color) {
+    check(write);
+    this->background.color = color;
+}
 
 auto XojPage::getBackgroundColor() const -> Color { return this->background.color; }
 
-void XojPage::setSize(double width, double height) {
+void XojPage::setSize(const DocumentWrite& write, double width, double height) {
+    check(write);
+
     this->width = width;
     this->height = height;
 }
@@ -158,7 +204,9 @@ auto XojPage::isAnnotated() const -> bool {
     return false;
 }
 
-void XojPage::setBackgroundType(const PageType& bgType) {
+void XojPage::setBackgroundType(const DocumentWrite& write, const PageType& bgType) {
+    check(write);
+
     this->background.type = bgType;
 
     if (!bgType.isPdfPage()) {
@@ -171,12 +219,14 @@ void XojPage::setBackgroundType(const PageType& bgType) {
 
 auto XojPage::getBackgroundType() const -> const PageType& { return this->background.type; }
 
-auto XojPage::getBackgroundImage() -> BackgroundImage& { return this->background.image; }
 auto XojPage::getBackgroundImage() const -> const BackgroundImage& { return this->background.image; }
 
-void XojPage::setBackgroundImage(BackgroundImage img) { this->background.image = std::move(img); }
+void XojPage::setBackgroundImage(const DocumentWrite& write, BackgroundImage img) {
+    check(write);
+    this->background.image = std::move(img);
+}
 
-auto XojPage::getSelectedLayer() -> Layer* {
+auto XojPage::getSelectedLayer() const -> Layer* {
     xoj_assert(!layer.empty());
     size_t layer = getSelectedLayerId();
 
@@ -202,9 +252,15 @@ auto XojPage::getBackgroundName() const -> std::string { return backgroundName.v
 
 auto XojPage::backgroundHasName() const -> bool { return backgroundName.has_value(); }
 
-void XojPage::setBackgroundName(const std::string& newName) { backgroundName = newName; }
+void XojPage::setBackgroundName(const DocumentWrite& write, const std::string& newName) {
+    check(write);
+    backgroundName = newName;
+}
 
-void XojPage::resetBackgroundName() { backgroundName.reset(); }
+void XojPage::resetBackgroundName(const DocumentWrite& write) {
+    check(write);
+    backgroundName.reset();
+}
 
 auto XojPage::getHighlighterOperator() const -> cairo_operator_t {
     const auto& bgType = this->getBackgroundType();

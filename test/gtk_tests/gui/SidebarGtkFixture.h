@@ -24,7 +24,6 @@
 #include <malloc.h>  // for mallopt
 #endif
 
-#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
@@ -40,6 +39,7 @@
 #include "model/Layer.h"
 #include "model/XojPage.h"
 
+#include "DocumentEdit.h"
 #include "WaitFor.h"
 #include "filesystem.h"
 
@@ -235,7 +235,8 @@ protected:
             layers()->addNewLayer(false);
         }
         for (size_t i = 0; i < names.size(); ++i) {
-            layers()->getCurrentPage()->getLayers()[i]->setName(std::string(1, names[i]));
+            layers()->getCurrentPage()->getLayers()[i]->setName(
+                    xoj::test::writeTo(*layers()->getCurrentPage()->getLayers()[i]), std::string(1, names[i]));
         }
         layers()->fireRebuildLayerMenu();
         runMainLoop();

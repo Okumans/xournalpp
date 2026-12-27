@@ -162,9 +162,9 @@ static int applib_setPlaceholderValue(lua_State* L) {
     return 0;
 }
 
-const luaL_Reg xoj::plugin::api::uiFunctions[] = {{"registerUi", applib_registerUi},
-                                                  {"registerPlaceholder", applib_registerPlaceholder},
-                                                  {"setPlaceholderValue", applib_setPlaceholderValue},
-                                                  {nullptr, nullptr}};
+const xoj::plugin::api::ApiReg xoj::plugin::api::uiFunctions[] = {{"registerUi", applib_registerUi},
+                                                                  {"registerPlaceholder", applib_registerPlaceholder},
+                                                                  {"setPlaceholderValue", applib_setPlaceholderValue},
+                                                                  {nullptr, nullptr}};
 
 #endif

@@ -1,7 +1,6 @@
 #include "TexRecolorUndoAction.h"
 
 #include <algorithm>  // for any_of
-#include <mutex>      // for unique_lock
 #include <utility>    // for move
 
 #include <glib.h>  // for g_warning
@@ -11,7 +10,6 @@
 #include "control/tools/EditSelection.h"  // for EditSelection
 #include "gui/MainWindow.h"               // for MainWindow
 #include "gui/XournalView.h"              // for XournalView
-#include "model/Document.h"               // for Document
 #include "model/TexImage.h"               // for TexImage
 #include "model/XojPage.h"                // for XojPage
 #include "util/i18n.h"                    // for _
@@ -28,40 +26,35 @@ auto TexRecolorUndoAction::getPages() -> std::vector<PageRef> {
     return {};
 }
 
-auto TexRecolorUndoAction::apply(Control* control, bool useAfter) -> bool {
-    if (this->entries.empty()) {
-        this->undone = !useAfter;
-        return true;
-    }
-
-    auto applyEntry = [useAfter](Entry& entry) {
+auto TexRecolorUndoAction::apply(bool useAfter) -> bool {
+    for (Entry& entry: this->entries) {
         if (!entry.element) {
-            return;
+            continue;
         }
         const std::string& bytes = useAfter ? entry.newBytes : entry.oldBytes;
         TexImage probe;
         if (!probe.loadData(std::string(bytes))) {
             g_warning("TexRecolorUndoAction: failed to validate LaTeX render data; skipping entry");
-            return;
+            continue;
         }
         if (!entry.element->loadData(std::string(bytes))) {
             g_warning("TexRecolorUndoAction: failed to load LaTeX render data; keeping existing color");
-            return;
+            continue;
         }
         entry.element->setColor(useAfter ? entry.newColor : entry.oldColor);
         // Force bounds recomputation for the swapped render while holding the lock.
         (void)entry.element->getBoundingBox();
-    };
+    }
+    return true;
+}
 
-    if (Document* doc = control ? control->getDocument() : nullptr) {
-        std::unique_lock<Document> lock(*doc);
-        for (Entry& entry: this->entries) {
-            applyEntry(entry);
-        }
-    } else {
-        for (Entry& entry: this->entries) {
-            applyEntry(entry);
-        }
+auto TexRecolorUndoAction::takeBack(const DocumentWrite&) -> bool { return apply(false); }
+
+auto TexRecolorUndoAction::repeat(const DocumentWrite&) -> bool { return apply(true); }
+
+void TexRecolorUndoAction::tell(Control* control) {
+    if (this->entries.empty()) {
+        return;
     }
 
     if (this->page) {
@@ -98,13 +91,6 @@ auto TexRecolorUndoAction::apply(Control* control, bool useAfter) -> bool {
         }
         control->getStyleBarController()->notifyChanged();
     }
-
-    this->undone = !useAfter;
-    return true;
 }
-
-auto TexRecolorUndoAction::undo(Control* control) -> bool { return apply(control, false); }
-
-auto TexRecolorUndoAction::redo(Control* control) -> bool { return apply(control, true); }
 
 auto TexRecolorUndoAction::getText() -> std::string { return _("Recolor LaTeX"); }

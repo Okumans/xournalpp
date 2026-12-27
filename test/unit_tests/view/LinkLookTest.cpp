@@ -32,6 +32,8 @@
 #include "view/HiddenElements.h"
 #include "view/LinkLook.h"
 
+#include "DocumentEdit.h"
+
 using namespace xoj::view;
 
 namespace {
@@ -166,8 +168,8 @@ TEST(LinkLook, marksAreForTheCanvasOnly) {
         }
         auto copy = e->clone();
         copy->setLink(std::make_shared<UrlTarget>("https://example.org"));
-        linked->getSelectedLayer()->addElement(std::move(copy));
-        plain->getSelectedLayer()->addElement(std::move(e));
+        linked->getSelectedLayer()->addElement(xoj::test::writeTo(*linked->getSelectedLayer()), std::move(copy));
+        plain->getSelectedLayer()->addElement(xoj::test::writeTo(*plain->getSelectedLayer()), std::move(e));
     }
     EXPECT_TRUE(drawPage(plain, nullptr) == drawPage(linked, nullptr)) << "print, export and thumbnails show no marks";
     EXPECT_TRUE(drawPage(plain, nullptr) == drawPage(plain, &marks)) << "a page without links looks the same";
@@ -186,7 +188,7 @@ TEST(LinkLook, aHiddenElementHasNeitherPictureNorMark) {
         e->setLink(std::make_shared<UrlTarget>("https://example.org"));
         const auto page = std::make_shared<XojPage>(SIZE, SIZE);
         const xoj::view::HiddenElements hidden({e.get()}, {});
-        page->getSelectedLayer()->addElement(std::move(e));
+        page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(e));
 
         Picture p;
         DocumentView view;

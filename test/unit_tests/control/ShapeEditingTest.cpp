@@ -48,6 +48,7 @@
 #include "util/serializing/ObjectInputStream.h"
 #include "util/serializing/ObjectOutputStream.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {
@@ -108,8 +109,8 @@ protected:
                                                                 xoj::util::Rectangle<double>{0, 0, 200, 200}, page,
                                                                 layer, nullptr);
         contents->setElements({{a.get(), 0}, {b.get(), 1}});
-        layer->addElement(std::move(a));
-        layer->addElement(std::move(b));
+        layer->addElement(xoj::test::writeTo(*layer), std::move(a));
+        layer->addElement(xoj::test::writeTo(*layer), std::move(b));
         return contents;
     }
 
@@ -227,11 +228,11 @@ TEST_F(ShapeEditing, PasteTwiceGivesDistinctIds) {
     EXPECT_NE(first->getId(), second->getId());
 
     // Three shapes in a saved file keep three distinct ids
-    layer->addElement(std::move(original));
-    layer->addElement(std::move(first));
-    layer->addElement(std::move(second));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(original));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(first));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(second));
     Document doc(nullptr);
-    doc.addPage(page);
+    doc.addPage(xoj::test::writeTo(doc), page);
     SaveHandler saver;
     auto path = Util::getTmpDirSubfolder() / "shape-editing-paste.xopp";
     saver.prepareSave(&doc, path);
@@ -264,7 +265,7 @@ TEST_F(ShapeEditing, EraserDeletesWholeShape) {
     auto shape = makeRect();
     Shape* sh = shape.get();
     const ShapeId id = sh->getId();
-    layer->addElement(std::move(shape));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(shape));
     Document* doc = control->getDocument();
     StubToolListener listener;
     Settings settings{fs::path{}};
@@ -274,7 +275,7 @@ TEST_F(ShapeEditing, EraserDeletesWholeShape) {
 
     for (EraserType type: {ERASER_TYPE_DELETE_STROKE, ERASER_TYPE_DEFAULT}) {
         tools->setEraserType(type);
-        UndoRedoHandler undo(control.get());
+        UndoRedoHandler undo(*control->getDocument(), control.get());
         NullRedrawable view;
         {
             EraseHandler eraser(&undo, doc, page, tools, &view);
@@ -291,14 +292,14 @@ TEST_F(ShapeEditing, EraserDeletesWholeShape) {
 }
 
 TEST_F(ShapeEditing, EraserMissesFarShape) {
-    layer->addElement(makeRect());
+    layer->addElement(xoj::test::writeTo(*layer), makeRect());
     StubToolListener listener;
     Settings settings{fs::path{}};
     ToolHandler toolHandler(&listener, &settings);
     ToolHandler* tools = &toolHandler;
     tools->selectTool(TOOL_ERASER);
     tools->setEraserType(ERASER_TYPE_DELETE_STROKE);
-    UndoRedoHandler undo(control.get());
+    UndoRedoHandler undo(*control->getDocument(), control.get());
     NullRedrawable view;
     {
         EraseHandler eraser(&undo, control->getDocument(), page, tools, &view);
@@ -323,7 +324,7 @@ TEST_F(ShapeEditing, MixedEraserGestureKeepsZOrder) {
     for (bool shapeBelow: {true, false}) {
         for (bool shapeFirst: {true, false}) {
             SCOPED_TRACE(testing::Message() << "shapeBelow=" << shapeBelow << " shapeFirst=" << shapeFirst);
-            layer->clearNoFree();
+            layer->clearNoFree(xoj::test::writeTo(*layer));
             auto shape = makeRect();  // left edge at x = 60
             auto stroke = std::make_unique<Stroke>();
             stroke->setToolType(StrokeTool::PEN);
@@ -335,11 +336,11 @@ TEST_F(ShapeEditing, MixedEraserGestureKeepsZOrder) {
             const Element* shapePtr = shape.get();
             const Element* strokePtr = stroke.get();
             if (shapeBelow) {
-                layer->addElement(std::move(shape));
-                layer->addElement(std::move(stroke));
+                layer->addElement(xoj::test::writeTo(*layer), std::move(shape));
+                layer->addElement(xoj::test::writeTo(*layer), std::move(stroke));
             } else {
-                layer->addElement(std::move(stroke));
-                layer->addElement(std::move(shape));
+                layer->addElement(xoj::test::writeTo(*layer), std::move(stroke));
+                layer->addElement(xoj::test::writeTo(*layer), std::move(shape));
             }
             const auto before = orderOf(layer);
             ASSERT_EQ(before.size(), 2U);
@@ -349,7 +350,7 @@ TEST_F(ShapeEditing, MixedEraserGestureKeepsZOrder) {
             ToolHandler tools(&listener, &settings);
             tools.selectTool(TOOL_ERASER);
             tools.setEraserType(ERASER_TYPE_DEFAULT);
-            UndoRedoHandler undo(control.get());
+            UndoRedoHandler undo(*control->getDocument(), control.get());
             NullRedrawable view;
             {
                 EraseHandler eraser(&undo, control->getDocument(), page, &tools, &view);

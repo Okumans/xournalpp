@@ -54,6 +54,7 @@
 #include "util/raii/CairoWrappers.h"
 #include "view/DocumentView.h"
 
+#include "DocumentEdit.h"
 #include "WaitFor.h"
 #include "filesystem.h"
 
@@ -325,9 +326,7 @@ protected:
         if (pushUndo) {
             xoj::undo::insertAsStep(*control, page, *layer, std::move(img));
         } else {
-            control->getDocument()->lock();
-            layer->addElement(std::move(img));
-            control->getDocument()->unlock();
+            layer->addElement(DocumentWrite(*control->getDocument()), std::move(img));
         }
         page->fireElementChanged(ptr);
         return ptr;
@@ -411,8 +410,8 @@ TEST_F(PhaseB2MediaAnimationTest, LazyLoadedAnimatedGifFromXoppDiscoveredWithout
         img->setImage(makeTransparentTwoFrameGif(10));
         img->setTransformation(xoj::util::Matrix::SCALING(10.0, 10.0).translate(2.0, 2.0));
         img->setNaturalSize({8.0, 4.0});
-        page->getSelectedLayer()->addElement(std::move(img));
-        doc.addPage(page);
+        page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(img));
+        doc.addPage(xoj::test::writeTo(doc), page);
 
         SaveHandler saver;
         saver.prepareSave(&doc, xoppPath);
@@ -532,9 +531,7 @@ TEST_F(PhaseB2MediaAnimationTest, VisibilityLayerPresentationAndPowerGating) {
 
     // Remove GIF from page 1 and view page 1 in Presentation Mode: page 0's GIF must not tick!
     PageRef page1 = control->getDocument()->getPage(1);
-    control->getDocument()->lock();
-    page1->getSelectedLayer()->clearNoFree();
-    control->getDocument()->unlock();
+    page1->getSelectedLayer()->clearNoFree(DocumentWrite(*control->getDocument()));
     page1->firePageChanged();
     drainMainContext();
     EXPECT_EQ(mc()->getActiveSessionCount(), 0U)
@@ -618,9 +615,7 @@ TEST_F(PhaseB2MediaAnimationTest, ZeroRenderJobGpuOverlayTransparencyAndOcclusio
     const Stroke* strokePtr = stroke.get();
     // Wait for RenderJob to composite GIF + overlapping green stroke
     ASSERT_TRUE(rerenderAfter(pv, [&]() {
-        control->getDocument()->lock();
-        page0->getSelectedLayer()->addElement(std::move(stroke));
-        control->getDocument()->unlock();
+        page0->getSelectedLayer()->addElement(DocumentWrite(*control->getDocument()), std::move(stroke));
         page0->fireElementChanged(strokePtr);
         drainMainContext();
 
@@ -639,9 +634,7 @@ TEST_F(PhaseB2MediaAnimationTest, ZeroRenderJobGpuOverlayTransparencyAndOcclusio
     // Remove the overlapping stroke -> must transition cleanly back to unobstructed GPU overlay (0 RenderJobs on
     // ticks!)
     ASSERT_TRUE(rerenderAfter(pv, [&]() {
-        control->getDocument()->lock();
-        page0->getSelectedLayer()->removeElement(strokePtr);
-        control->getDocument()->unlock();
+        page0->getSelectedLayer()->removeElement(DocumentWrite(*control->getDocument()), strokePtr);
         page0->firePageChanged();
         drainMainContext();
 
@@ -828,9 +821,7 @@ TEST_F(PhaseB2MediaAnimationTest, EditSelectionAnimatesAndResumesGpuOverlayOnDes
     ASSERT_EQ(xv()->getSelection()->getSourceView(), xv()->getViewFor(0));
     ASSERT_EQ(xv()->getSelection()->getView(), xv()->getViewFor(1));
 
-    control->getDocument()->lock();
-    control->getDocument()->deletePage(0);
-    control->getDocument()->unlock();
+    control->getDocument()->deletePage(DocumentWrite(*control->getDocument()), 0);
     control->firePageDeleted(0);
     drainMainContext();
     EXPECT_EQ(xv()->getSelection(), nullptr);
@@ -856,9 +847,7 @@ TEST_F(PhaseB2MediaAnimationTest, HigherLayerOcclusionMinimizeDuringPendingReren
     topStroke->addPoint(Point(50.0, 60.0));
     topStroke->addPoint(Point(110.0, 60.0));
     const Stroke* topStrokePtr = topStroke.get();
-    control->getDocument()->lock();
-    page0->getSelectedLayer()->addElement(std::move(topStroke));
-    control->getDocument()->unlock();
+    page0->getSelectedLayer()->addElement(DocumentWrite(*control->getDocument()), std::move(topStroke));
     page0->fireElementChanged(topStrokePtr);
     drainMainContext();
     EXPECT_EQ(mc()->getOccludedSessionCount(), 1U);
@@ -887,9 +876,7 @@ TEST_F(PhaseB2MediaAnimationTest, HigherLayerOcclusionMinimizeDuringPendingReren
     }
     drainMainContext();
     // Wait for any remaining stroke fragment / rerender: remove Layer 2 stroke if partial, then check no deadlock
-    control->getDocument()->lock();
-    page0->getSelectedLayer()->clearNoFree();
-    control->getDocument()->unlock();
+    page0->getSelectedLayer()->clearNoFree(DocumentWrite(*control->getDocument()));
     page0->firePageChanged();
     drainMainContext();
     EXPECT_EQ(mc()->getUnobstructedOverlayCount(), 1U);
@@ -903,9 +890,7 @@ TEST_F(PhaseB2MediaAnimationTest, HigherLayerOcclusionMinimizeDuringPendingReren
     occStroke->addPoint(Point(110.0, 60.0));
     const Stroke* occPtr = occStroke.get();
     ASSERT_TRUE(rerenderAfter(pv, [&]() {
-        control->getDocument()->lock();
-        page0->getSelectedLayer()->addElement(std::move(occStroke));
-        control->getDocument()->unlock();
+        page0->getSelectedLayer()->addElement(DocumentWrite(*control->getDocument()), std::move(occStroke));
         page0->fireElementChanged(occPtr);
         drainMainContext();
     }));
@@ -914,9 +899,7 @@ TEST_F(PhaseB2MediaAnimationTest, HigherLayerOcclusionMinimizeDuringPendingReren
     // Remove occluder and minimize BEFORE the RenderJob runs: it is held until both are done, so it renders while
     // minimized (skipInStaticTile=false!) and bakes Frame 0
     ASSERT_TRUE(rerenderAfter(pv, [&]() {
-        control->getDocument()->lock();
-        page0->getSelectedLayer()->removeElement(occPtr);
-        control->getDocument()->unlock();
+        page0->getSelectedLayer()->removeElement(DocumentWrite(*control->getDocument()), occPtr);
         page0->firePageChanged();
         mc()->setForcedToplevelStateForTesting(GDK_TOPLEVEL_STATE_MINIMIZED);
     }));

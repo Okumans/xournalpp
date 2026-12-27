@@ -103,7 +103,7 @@ void ImagesDialog::loadImagesFromPages() {
     doc->unlock_shared();
 }
 
-auto ImagesDialog::isImageAlreadyInTheList(BackgroundImage& image) -> bool {
+auto ImagesDialog::isImageAlreadyInTheList(const BackgroundImage& image) -> bool {
     for (const auto& v: this->entries) {
         auto* iv = static_cast<ImageElementView*>(v.get());
         if (iv->backgroundImage == image) {

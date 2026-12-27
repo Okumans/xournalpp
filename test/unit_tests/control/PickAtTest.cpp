@@ -31,6 +31,8 @@
 #include "util/Color.h"
 #include "util/raii/CairoWrappers.h"
 
+#include "DocumentEdit.h"
+
 using namespace xoj::interaction;
 
 namespace {
@@ -159,18 +161,18 @@ TEST(PickAt, TextBoxOnTopOfAShapeWins) {
 }
 
 TEST(PickAt, PickLayersSearchesVisibleLayersTopmostFirst) {
-    XojPage page(500, 500);                   // layer 1
-    page.getLayers().push_back(new Layer());  // the page owns its layers
-    page.getLayers().push_back(new Layer());  // the page owns its layers
-    page.setSelectedLayerId(2);
-    page.getLayers()[0]->addElement(strokeAt(10));
-    page.getLayers()[1]->addElement(strokeAt(20));
-    page.getLayers()[2]->addElement(strokeAt(30));
-    page.getLayers()[1]->setVisible(false);
+    XojPage page(500, 500);  // layer 1
+    page.addLayer(xoj::test::writeTo(page), new Layer());
+    page.addLayer(xoj::test::writeTo(page), new Layer());
+    page.setSelectedLayerId(xoj::test::writeTo(page), 2);
+    page.getLayers()[0]->addElement(xoj::test::writeTo(*page.getLayers()[0]), strokeAt(10));
+    page.getLayers()[1]->addElement(xoj::test::writeTo(*page.getLayers()[1]), strokeAt(20));
+    page.getLayers()[2]->addElement(xoj::test::writeTo(*page.getLayers()[2]), strokeAt(30));
+    page.getLayers()[1]->setVisible(xoj::test::writeTo(*page.getLayers()[1]), false);
 
     // A hidden selected layer shows nothing to click on
     EXPECT_TRUE(pickLayers(page, false).empty());
-    page.setSelectedLayerId(3);
+    page.setSelectedLayerId(xoj::test::writeTo(page), 3);
     const auto single = pickLayers(page, false);
     ASSERT_EQ(single.size(), 1U);
     EXPECT_EQ(single[0].layerId, 3U);

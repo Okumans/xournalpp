@@ -27,6 +27,7 @@
 #include "util/Color.h"
 #include "util/raii/CairoWrappers.h"
 
+#include "DocumentEdit.h"
 #include "SidebarGtkFixture.h"
 
 namespace {
@@ -89,7 +90,7 @@ protected:
             return;
         }
         // No ruling under the pixel looked at
-        edit([this]() { page()->setBackgroundType(PageType(PageTypeFormat::Plain)); });
+        edit([this](const DocumentWrite& write) { page()->setBackgroundType(write, PageType(PageTypeFormat::Plain)); });
         showTab(PAGES_TAB);
     }
 
@@ -114,7 +115,7 @@ protected:
         stroke->setWidth(2 * page()->getHeight());
         stroke->addPoint(Point(0, page()->getHeight() / 2));
         stroke->addPoint(Point(page()->getWidth(), page()->getHeight() / 2));
-        edit([&]() { page()->getSelectedLayer()->addElement(std::move(stroke)); });
+        edit([&](const DocumentWrite& write) { page()->getSelectedLayer()->addElement(write, std::move(stroke)); });
         control->firePageChanged(0);
         return added;
     }
@@ -135,7 +136,7 @@ protected:
 };
 
 TEST_F(SidebarMiniatureFlashGtkTest, theFirstPictureOfARowIsTheEmptyPage) {
-    edit([this]() { page()->setBackgroundColor(Color(0xff000000U | DARK)); });
+    edit([this](const DocumentWrite& write) { page()->setBackgroundColor(write, Color(0xff000000U | DARK)); });
     holdBack();
     for (const size_t tab: {LAYERS_TAB, LAYERSTACK_TAB}) {
         showTab(tab);
@@ -145,7 +146,7 @@ TEST_F(SidebarMiniatureFlashGtkTest, theFirstPictureOfARowIsTheEmptyPage) {
 }
 
 TEST_F(SidebarMiniatureFlashGtkTest, theFirstPictureOfANewPageCardIsTheEmptyPage) {
-    edit([this]() { page()->setBackgroundColor(Color(0xff000000U | DARK)); });
+    edit([this](const DocumentWrite& write) { page()->setBackgroundColor(write, Color(0xff000000U | DARK)); });
     holdBack();
     control->getPageController().duplicatePages(control->getPageController().selectedPages());
     runMainLoop();
@@ -159,9 +160,9 @@ TEST_F(SidebarMiniatureFlashGtkTest, theEmptyPageFollowsTheBackground) {
     EXPECT_EQ(colourOf(backgroundMiniature()), WHITE);
 
     // PDF pages are rendered on white
-    edit([this]() {
-        page()->setBackgroundColor(Color(0xff000000U | DARK));
-        page()->setBackgroundType(PageType(PageTypeFormat::Pdf));
+    edit([this](const DocumentWrite& write) {
+        page()->setBackgroundColor(write, Color(0xff000000U | DARK));
+        page()->setBackgroundType(write, PageType(PageTypeFormat::Pdf));
     });
     layers()->fireRebuildLayerMenu();
     showTab(PAGES_TAB);
@@ -181,7 +182,7 @@ TEST_F(SidebarMiniatureFlashGtkTest, theEmptyPageIsRecolouredLikeTheRenderedOne)
 }
 
 TEST_F(SidebarMiniatureFlashGtkTest, aThumbnailOfAMiniatureNeverDrawnIsTheEmptyPage) {
-    edit([this]() { page()->setBackgroundColor(Color(0xff000000U | DARK)); });
+    edit([this](const DocumentWrite& write) { page()->setBackgroundColor(write, Color(0xff000000U | DARK)); });
     holdBack();
     SidebarPreviewPages pages(control.get());
     SidebarPreviewPageEntry entry(&pages, page(), 0);
@@ -207,7 +208,7 @@ TEST_F(SidebarMiniatureFlashGtkTest, aThumbnailOfAMiniatureNeverDrawnIsTheEmptyP
 }
 
 TEST_F(SidebarMiniatureFlashGtkTest, aReopenedTabStartsWithThePreviousPictures) {
-    edit([this]() { page()->setBackgroundColor(Color(0xff000000U | DARK)); });
+    edit([this](const DocumentWrite& write) { page()->setBackgroundColor(write, Color(0xff000000U | DARK)); });
     for (const size_t tab: {LAYERS_TAB, LAYERSTACK_TAB}) {
         showTab(tab);
         Stroke* stroke = fillLayer(RED);
@@ -223,12 +224,12 @@ TEST_F(SidebarMiniatureFlashGtkTest, aReopenedTabStartsWithThePreviousPictures) 
         deliver();
         EXPECT_TRUE(waitForColour([this]() { return layerMiniature(0); }, GREEN)) << tab;
 
-        edit([&]() { filled->removeElement(stroke); });
+        edit([&](const DocumentWrite& write) { filled->removeElement(write, stroke); });
     }
 }
 
 TEST_F(SidebarMiniatureFlashGtkTest, aMovedOrAddedLayerKeepsThePictures) {
-    edit([this]() { page()->setBackgroundColor(Color(0xff000000U | DARK)); });
+    edit([this](const DocumentWrite& write) { page()->setBackgroundColor(write, Color(0xff000000U | DARK)); });
     for (const size_t tab: {LAYERS_TAB, LAYERSTACK_TAB}) {
         showTab(tab);
         while (page()->getLayerCount() > 1) {
@@ -257,7 +258,7 @@ TEST_F(SidebarMiniatureFlashGtkTest, aMovedOrAddedLayerKeepsThePictures) {
         deliver();
         runMainLoop(300);  // The picture must not change: give it the time to arrive
         EXPECT_EQ(colourOf(layerMiniature(2)), RED) << tab;
-        edit([&]() { filled->removeElement(stroke); });
+        edit([&](const DocumentWrite& write) { filled->removeElement(write, stroke); });
     }
 }
 

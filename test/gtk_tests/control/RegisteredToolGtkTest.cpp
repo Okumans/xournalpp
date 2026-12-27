@@ -11,7 +11,6 @@
 #include <string>
 #include <vector>
 
-#include "../DocumentEdit.h"
 #include "../PageViewTestPeer.h"
 #include "control/ToolHandler.h"
 #include "control/canvastool/CanvasTool.h"
@@ -31,6 +30,7 @@
 #include "view/Repaintable.h"
 #include "view/overlays/OverlayView.h"
 
+#include "DocumentEdit.h"
 #include "ToolFixture.h"
 #include "WaitFor.h"
 

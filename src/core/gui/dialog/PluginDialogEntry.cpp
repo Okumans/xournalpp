@@ -3,13 +3,15 @@
 #ifdef ENABLE_PLUGINS
 
 #include <algorithm>  // for replace
-#include <utility>    // for move
+#include <functional>
+#include <utility>  // for move
 
 #include <gtk/gtk.h>
 
 #include "gui/Builder.h"
 #include "plugin/Plugin.h"
 #include "plugin/PluginController.h"
+#include "plugin/PluginPermissions.h"
 #include "util/i18n.h"
 
 #include "filesystem.h"  // for path
@@ -35,7 +37,7 @@ PluginDialogEntry::PluginDialogEntry(PluginController& controller, std::string i
     g_signal_connect(stateSwitch, "notify::active", G_CALLBACK(+[](GObject*, GParamSpec*, gpointer d) {
                          auto* self = static_cast<PluginDialogEntry*>(d);
                          if (!self->showing) {
-                             self->controller.setOn(self->id, gtk_switch_get_active(self->stateSwitch));
+                             self->onSwitchToggled();
                          }
                      }),
                      this);
@@ -55,7 +57,103 @@ PluginDialogEntry::PluginDialogEntry(PluginController& controller, std::string i
 }
 
 // The window destroys its widgets before the dialog is deleted: nothing to take back here
-PluginDialogEntry::~PluginDialogEntry() = default;
+PluginDialogEntry::~PluginDialogEntry() { aliveFlag.invalidate(); }
+
+void PluginDialogEntry::onSwitchToggled() {
+    const bool wanted = gtk_switch_get_active(stateSwitch);
+    if (!wanted) {
+        controller.setOn(id, false);
+        return;
+    }
+    if (auto pending = controller.permissionsNeedingApproval(id)) {
+        const Plugin* plugin = controller.find(id);
+        askPermissionQuestion(plugin ? plugin->getName() : id, *pending);
+        return;
+    }
+    controller.setOn(id, true);
+}
+
+void PluginDialogEntry::askPermissionQuestion(const std::string& pluginName,
+                                              const xoj::plugin::PermissionSet& requested) {
+    GtkRoot* root = gtk_widget_get_root(GTK_WIDGET(row));
+    GtkWindow* parent = root && GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : nullptr;
+
+    const std::string heading = FS(_F("Switch on \"{1}\"?") % pluginName);
+    std::string body;
+    const bool listLines = !requested.isUnlisted() && !requested.isEverything();
+    if (requested.isUnlisted()) {
+        body = _("This plugin does not say what it needs. It can do everything you can do.");
+    } else if (requested.isEverything()) {
+        body = _("This plugin asks for everything. It can do everything you can do.");
+    } else {
+        body = _("This plugin asks to:");
+    }
+
+    AdwMessageDialog* dialog = ADW_MESSAGE_DIALOG(adw_message_dialog_new(parent, heading.c_str(), body.c_str()));
+    adw_message_dialog_set_heading_use_markup(dialog, false);
+    adw_message_dialog_set_body_use_markup(dialog, false);
+
+    if (listLines) {
+        GtkWidget* list = gtk_list_box_new();
+        gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_NONE);
+        gtk_widget_set_can_focus(list, false);  // Nothing to press: the keyboard starts at "Cancel"
+        gtk_widget_add_css_class(list, "boxed-list");
+        for (const auto& info: xoj::plugin::permissionTable()) {
+            if (info.permission != xoj::plugin::Permission::EVERYTHING && requested.has(info.permission)) {
+                AdwActionRow* item = ADW_ACTION_ROW(adw_action_row_new());
+                adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(item), false);
+                adw_preferences_row_set_title(ADW_PREFERENCES_ROW(item), fetch_translation(info.questionLine));
+                adw_action_row_set_title_lines(item, 0);
+                adw_action_row_add_prefix(item, gtk_image_new_from_icon_name(info.iconName));
+                gtk_list_box_append(GTK_LIST_BOX(list), GTK_WIDGET(item));
+            }
+        }
+        adw_message_dialog_set_extra_child(dialog, list);
+    }
+
+    adw_message_dialog_add_response(dialog, "cancel", _("Cancel"));
+    adw_message_dialog_add_response(dialog, "enable", _("Switch on"));
+    adw_message_dialog_set_default_response(dialog, "cancel");
+    adw_message_dialog_set_close_response(dialog, "cancel");
+
+    gtk_window_set_modal(GTK_WINDOW(dialog), true);
+    gtk_window_set_destroy_with_parent(GTK_WINDOW(dialog), true);
+
+    struct AnswerState {
+        std::function<void(bool)> onAnswer;
+        bool handled = false;
+    };
+    auto* state = new AnswerState{aliveFlag.bind([this, requested](bool approved) {
+        if (approved) {
+            controller.approveAndSetOn(id, requested);
+        } else {
+            showing = true;
+            gtk_switch_set_active(stateSwitch, false);
+            showing = false;
+        }
+    })};
+
+    g_signal_connect_data(
+            dialog, "response", G_CALLBACK(+[](AdwMessageDialog* dlg, const char* response, gpointer data) {
+                auto* st = static_cast<AnswerState*>(data);
+                if (st->handled) {
+                    return;
+                }
+                st->handled = true;
+                const bool approved = g_strcmp0(response, "enable") == 0;
+                auto cb = std::move(st->onAnswer);
+                g_object_ref(dlg);
+                gtk_window_destroy(GTK_WINDOW(dlg));
+                g_object_unref(dlg);
+                if (cb) {
+                    cb(approved);
+                }
+            }),
+            state, +[](gpointer data, GClosure*) { delete static_cast<AnswerState*>(data); },
+            static_cast<GConnectFlags>(0));
+
+    gtk_window_present(GTK_WINDOW(dialog));
+}
 
 void PluginDialogEntry::show(const PluginCommandsInfo& commands) {
     const Plugin* plugin = controller.find(id);
@@ -65,23 +163,49 @@ void PluginDialogEntry::show(const PluginCommandsInfo& commands) {
     showing = true;
     const bool on = controller.isOn(id);
     const std::string& problem = plugin->getLoadProblem();
+    const std::string& permProblem = controller.getPermissionProblem(id);
+    const std::string unknownWarn = plugin->getPermissions().describeUnknownWarning();
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), plugin->getName().c_str());
 
-    // The one line under the name is the description with line breaks flattened; the full text is in the details.
-    // Why it does not run, or not entirely, matters more, and has to be read to its end.
-    std::string subtitle = plugin->getDescription();
-    std::replace(subtitle.begin(), subtitle.end(), '\n', ' ');
+    // Show what the plugin may do right in the collapsed row; why it does not run matters more and wraps fully.
+    std::string flatDesc = plugin->getDescription();
+    std::replace(flatDesc.begin(), flatDesc.end(), '\n', ' ');
+    const std::string permsShort = plugin->getPermissions().describeShort();
+
+    std::string subtitle;
+    int subtitleLines = 1;
     if (!problem.empty()) {
         subtitle = problem;
+        subtitleLines = 0;
+    } else if (!permProblem.empty()) {
+        subtitle = permProblem;
+        subtitleLines = 0;
+    } else if (flatDesc.empty()) {
+        subtitle = permsShort;
+        subtitleLines = 1;
+    } else {
+        subtitle = permsShort + " \u00B7 " + flatDesc;
+        subtitleLines = 2;
     }
     if (controller.isRestartAdvised(id)) {
         subtitle = _("It has windows of its own: restart Xournal++ to remove it completely.") +
                    (subtitle.empty() ? std::string() : "\n" + subtitle);
+        subtitleLines = 0;
     }
-    adw_expander_row_set_subtitle_lines(row, problem.empty() && !controller.isRestartAdvised(id) ? 1 : 0);
+    adw_expander_row_set_subtitle_lines(row, subtitleLines);
     adw_expander_row_set_subtitle(row, subtitle.c_str());
     gtk_widget_set_visible(builder->get("imgFailed"), !problem.empty());
     gtk_widget_set_visible(builder->get("btReload"), on);
+
+    std::string permWarning = permProblem;
+    if (!unknownWarn.empty()) {
+        permWarning += (permWarning.empty() ? "" : "\n") + unknownWarn;
+    }
+    GtkWidget* permWarnIcon = builder->get("imgPermissionWarning");
+    gtk_widget_set_visible(permWarnIcon, !permWarning.empty());
+    gtk_widget_set_tooltip_text(permWarnIcon, permWarning.empty() ? nullptr : permWarning.c_str());
+    setRowValue(*builder, "rowPermissionWarning", permWarning);
+    setRowValue(*builder, "rowPermissions", plugin->getPermissions().describeDetails());
 
     std::string sharedKeys;
     for (const std::string& sentence: commands.sharedKeys) {

@@ -32,6 +32,7 @@
 #include "util/serializing/ObjectInputStream.h"
 #include "util/serializing/ObjectOutputStream.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {
@@ -60,9 +61,9 @@ std::unique_ptr<Document> makeDoc(std::vector<std::unique_ptr<Shape>> shapes) {
     auto page = std::make_shared<XojPage>(595.0, 842.0);
     auto* layer = page->getSelectedLayer();
     for (auto& s: shapes) {
-        layer->addElement(std::move(s));
+        layer->addElement(xoj::test::writeTo(*layer), std::move(s));
     }
-    doc->addPage(page);
+    doc->addPage(xoj::test::writeTo(*doc), page);
     return doc;
 }
 
@@ -895,11 +896,11 @@ TEST(ShapeFileFormat, TextBindingRoundTripsAndUnboundTextOmitsId) {
     arrow->setBinding(ShapeEnd::Start, {boundTextId});
     arrow->setBinding(ShapeEnd::End, {boxId});
 
-    layer->addElement(std::move(boundText));
-    layer->addElement(std::move(unboundText));
-    layer->addElement(std::move(targetBox));
-    layer->addElement(std::move(arrow));
-    doc->addPage(page);
+    layer->addElement(xoj::test::writeTo(*layer), std::move(boundText));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(unboundText));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(targetBox));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(arrow));
+    doc->addPage(xoj::test::writeTo(*doc), page);
 
     SaveHandler saver;
     auto path = tmpFile("shapes-text-bind-roundtrip.xopp");
@@ -955,11 +956,11 @@ TEST(ShapeFileFormat, AnchorRoundTripsAndOmitsWhenNullopt) {
     legacyArrow->setBinding(ShapeEnd::Start, {idA});
     legacyArrow->setBinding(ShapeEnd::End, {idB});
 
-    layer->addElement(std::move(boxA));
-    layer->addElement(std::move(boxB));
-    layer->addElement(std::move(arrow));
-    layer->addElement(std::move(legacyArrow));
-    doc->addPage(page);
+    layer->addElement(xoj::test::writeTo(*layer), std::move(boxA));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(boxB));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(arrow));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(legacyArrow));
+    doc->addPage(xoj::test::writeTo(*doc), page);
 
     SaveHandler saver;
     auto path = tmpFile("shapes-anchor-roundtrip.xopp");
@@ -1033,12 +1034,12 @@ TEST(ShapeFileFormat, TexImageAndImageBindingRoundTripAndOmitIdWhenUnbound) {
     arrow->setBinding(ShapeEnd::Start, {boundTexId});
     arrow->setBinding(ShapeEnd::End, {boundImgId});
 
-    layer->addElement(std::move(boundTex));
-    layer->addElement(std::move(unboundTex));
-    layer->addElement(std::move(boundImg));
-    layer->addElement(std::move(unboundImg));
-    layer->addElement(std::move(arrow));
-    doc->addPage(page);
+    layer->addElement(xoj::test::writeTo(*layer), std::move(boundTex));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(unboundTex));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(boundImg));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(unboundImg));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(arrow));
+    doc->addPage(xoj::test::writeTo(*doc), page);
 
     SaveHandler saver;
     auto path = tmpFile("shapes-tex-img-bind-roundtrip.xopp");

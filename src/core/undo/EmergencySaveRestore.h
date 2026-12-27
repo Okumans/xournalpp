@@ -17,6 +17,7 @@
 #include "UndoAction.h"  // for UndoAction
 
 class Control;
+class DocumentWrite;
 
 
 class EmergencySaveRestore: public UndoAction {
@@ -25,8 +26,9 @@ public:
     ~EmergencySaveRestore() override;
 
 public:
-    bool undo(Control* control) override;
-    bool redo(Control* control) override;
+    bool takeBack(const DocumentWrite& write) override;
+    bool repeat(const DocumentWrite& write) override;
+    void tell(Control* control) override;
 
     std::string getText() override;
 

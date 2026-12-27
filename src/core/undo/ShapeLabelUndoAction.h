@@ -14,10 +14,12 @@
 
 #include "model/PageRef.h"        // for PageRef
 #include "model/ShapeGeometry.h"  // for ShapeGeometry
+#include "util/Range.h"           // for Range
 
 #include "UndoAction.h"  // for UndoAction
 
 class Control;
+class DocumentWrite;
 class Shape;
 class Text;
 
@@ -32,8 +34,9 @@ public:
     ShapeLabelUndoAction& operator=(const ShapeLabelUndoAction&) = delete;
     ~ShapeLabelUndoAction() override;
 
-    bool undo(Control* control) override;
-    bool redo(Control* control) override;
+    bool takeBack(const DocumentWrite& write) override;
+    bool repeat(const DocumentWrite& write) override;
+    void tell(Control* control) override;
     std::string getText() override;
 
     /// Puts a label (nullptr = none) on the shape, then the exact geometry. Under the document lock.
@@ -41,11 +44,12 @@ public:
     static void put(Shape& shape, const Text* label, const ShapeGeometry& geometry);
 
 private:
-    bool apply(Control* control, const Text* label, const ShapeGeometry& geometry, bool undone);
+    bool apply(const Text* label, const ShapeGeometry& geometry);
 
     Shape* shape;
     std::unique_ptr<Text> before;
     ShapeGeometry beforeGeometry;
     std::unique_ptr<Text> after;
     ShapeGeometry afterGeometry;
+    Range changed;  ///< by the last takeBack() or repeat()
 };

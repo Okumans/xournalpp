@@ -37,7 +37,7 @@ private:
     /**
      * Check if this image is already displayed
      */
-    bool isImageAlreadyInTheList(BackgroundImage& image);
+    bool isImageAlreadyInTheList(const BackgroundImage& image);
 
     /// Let the user pick a new picture from disk and use it right away
     void chooseFile();

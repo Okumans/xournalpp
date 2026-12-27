@@ -27,6 +27,8 @@
 #include "model/Stroke.h"
 #include "util/Color.h"
 
+#include "DocumentEdit.h"
+
 using xoj::shape::placeClosed;
 using xoj::shape::placeLinear;
 
@@ -251,8 +253,8 @@ TEST(ShapeToolHandler, ArrowBindsBothEnds) {
     auto boxBOwned = Shape::makeClosed(ShapeKind::Rectangle, {{300, 100}, 60, 40, 0}, Color(0xff000000U), style);
     const Shape* boxA = boxAOwned.get();
     const Shape* boxB = boxBOwned.get();
-    layer.addElement(std::move(boxAOwned));
-    layer.addElement(std::move(boxBOwned));
+    layer.addElement(xoj::test::writeTo(layer), std::move(boxAOwned));
+    layer.addElement(xoj::test::writeTo(layer), std::move(boxBOwned));
 
     // Press in box A's right border band (x = 128, outline x = 130), drag to 5 px left of box B (x = 265)
     const auto startCand = xoj::interaction::findBindCandidate(layer, 128, 100, 1.0, nullptr, 0, {265, 100});
@@ -288,7 +290,7 @@ TEST(ShapeToolHandler, SameTargetTwiceBindsOnce) {
     ShapeStyle style;
     auto boxOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
     const Shape* box = boxOwned.get();
-    layer.addElement(std::move(boxOwned));
+    layer.addElement(xoj::test::writeTo(layer), std::move(boxOwned));
 
     // Press in box A's right border band (x = 128, outline at x = 130)
     const auto startCand = xoj::interaction::findBindCandidate(layer, 128, 100, 1.0, nullptr, 0, {120, 110});
@@ -308,7 +310,7 @@ TEST(ShapeToolHandler, StickyTargetAppliesHysteresisRadius) {
     // Box centred at (100, 100), 60 x 40 -> right edge at x = 130
     auto boxOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
     const Shape* box = boxOwned.get();
-    layer.addElement(std::move(boxOwned));
+    layer.addElement(xoj::test::writeTo(layer), std::move(boxOwned));
 
     // Distance between BIND_SNAP_PX and BIND_HYSTERESIS_PX from right edge (x = 130)
     const double midDist = 0.5 * (xoj::interaction::BIND_SNAP_PX + xoj::interaction::BIND_HYSTERESIS_PX);

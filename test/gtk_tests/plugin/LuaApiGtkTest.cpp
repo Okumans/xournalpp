@@ -20,6 +20,7 @@
 #include "model/DocumentListener.h"
 #include "model/Text.h"
 
+#include "DocumentEdit.h"
 #include "LuaApiFixture.h"
 
 #ifdef ENABLE_PLUGINS
@@ -382,7 +383,7 @@ TEST_F(LuaApiTest, getElementCountCountsEveryKind) {
     addStroke(100);
     auto text = std::make_unique<Text>();
     text->setText("a");
-    page->getSelectedLayer()->addElement(std::move(text));
+    page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(text));
     EXPECT_EQ(run("report(app.getElementCount('layer'))\n report(app.getElementCount('all'))"),
               (std::vector<std::string>{"2", "2"}));
 }

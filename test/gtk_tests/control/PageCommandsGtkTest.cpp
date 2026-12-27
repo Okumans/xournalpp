@@ -17,12 +17,14 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../Onlooker.h"
 #include "../gui/SidebarGtkFixture.h"
 #include "../plugin/LuaApiFixture.h"
 #include "control/actions/ActionDatabase.h"
 #include "control/pages/PageController.h"
 #include "control/pagetype/PageTypeHandler.h"
 #include "control/xojfile/SaveHandler.h"
+#include "model/DocumentWrite.h"
 #include "model/PageTransform.h"
 #include "model/PaperSize.h"
 #include "model/XojPage.h"
@@ -108,9 +110,9 @@ protected:
     /// Pages of the widths 100, 110, 120, ... and the height 200, so that each is known again
     void setUpPages(size_t count) {
         makePages(count);
-        edit([&] {
+        edit([&](const DocumentWrite& write) {
             for (size_t i = 0; i < count; ++i) {
-                control->getDocument()->getPage(i)->setSize(100 + 10 * static_cast<double>(i), 200);
+                control->getDocument()->getPage(i)->setSize(write, 100 + 10 * static_cast<double>(i), 200);
             }
         });
         for (size_t i = 0; i < count; ++i) {
@@ -163,6 +165,18 @@ protected:
         EXPECT_EQ(cut(state()), cut(expected)) << when;
     }
 
+    /// Undoes or redoes a step. Whoever is told meanwhile sees the document as before the step or as after it: a save
+    /// or a render between two parts of it would take what never was there
+    void step(void (UndoRedoHandler::*direction)()) {
+        const std::string before = savedXml();
+        xoj::test::Onlooker onlooker(*control, [this] { return savedXml(); });
+        (control->getUndoRedoHandler()->*direction)();
+        const std::string after = savedXml();
+        for (const std::string& seen: onlooker.seen) {
+            EXPECT_TRUE(seen == before || seen == after) << (seen == "locked" ? seen : "half of the step was seen");
+        }
+    }
+
     void check(const Row& row) {
         SCOPED_TRACE(std::string(row.name) + ", " + std::to_string(row.pageCount) + " pages, current " +
                      std::to_string(row.current));
@@ -182,13 +196,13 @@ protected:
         }
         ASSERT_TRUE(undo->canUndo());
         const std::string text = undo->undoDescription();
-        undo->undo();
+        step(&UndoRedoHandler::undo);
         runMainLoop();
         expectState(row, row.undone, "undone");
         EXPECT_EQ(savedXml(), before);
         EXPECT_FALSE(undo->canUndo()) << "one step";
         ASSERT_TRUE(undo->canRedo());
-        undo->redo();
+        step(&UndoRedoHandler::redo);
         runMainLoop();
         expectState(row, row.redone, "redone");
         EXPECT_EQ(savedXml(), after);
@@ -601,12 +615,12 @@ public:
             fs::remove(png, ec);
         }
         ASSERT_FALSE(picture.isEmpty());
-        edit([&] {
-            doc->getPage(0)->setBackgroundType(PageType(PageTypeFormat::Plain));
-            doc->getPage(1)->setBackgroundType(PageType(PageTypeFormat::Image));
-            doc->getPage(1)->setBackgroundImage(picture);
-            doc->getPage(2)->setBackgroundPdfPageNr(0);
-            doc->getPage(2)->setSize(300, 200);
+        edit([&](const DocumentWrite& write) {
+            doc->getPage(0)->setBackgroundType(write, PageType(PageTypeFormat::Plain));
+            doc->getPage(1)->setBackgroundType(write, PageType(PageTypeFormat::Image));
+            doc->getPage(1)->setBackgroundImage(write, picture);
+            doc->getPage(2)->setBackgroundPdfPageNr(write, 0);
+            doc->getPage(2)->setSize(write, 300, 200);
         });
         control->fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE);
         control->getUndoRedoHandler()->clearContents();
@@ -916,13 +930,13 @@ void PaperCommandsGtk::check(std::vector<PaperRow> (PaperCommandsGtk::*rows)()) 
         std::string steps;
         while (undo->canUndo()) {
             steps += (steps.empty() ? "" : ", ") + undo->undoDescription();
-            undo->undo();
+            step(&UndoRedoHandler::undo);
             runMainLoop();
         }
         EXPECT_EQ(savedXml(), before);
         const size_t current = control->getCurrentPageNo();
         while (undo->canRedo()) {
-            undo->redo();
+            step(&UndoRedoHandler::redo);
             runMainLoop();
         }
         EXPECT_EQ(savedXml(), after);

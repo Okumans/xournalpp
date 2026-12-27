@@ -2,12 +2,9 @@
 
 #include <algorithm>  // for max, min
 #include <memory>     // for __shared_ptr_access, __shared_ptr_acces...
-#include <mutex>      // for unique_lock
 #include <optional>   // for optional
 #include <vector>     // for vector
 
-#include "control/Control.h"
-#include "model/Document.h"
 #include "model/Font.h"       // for XojFont
 #include "model/Text.h"       // for Text, Text::StyleRun
 #include "model/XojPage.h"    // for XojPage
@@ -35,7 +32,9 @@ FontUndoAction::FontUndoAction(const PageRef& page, Layer* layer): UndoAction("F
 }
 
 FontUndoAction::~FontUndoAction() {
-    for (FontUndoActionEntry* e: this->data) { delete e; }
+    for (FontUndoActionEntry* e: this->data) {
+        delete e;
+    }
     this->data.clear();
 }
 
@@ -43,59 +42,40 @@ void FontUndoAction::addStroke(Text* e, const XojFont& oldFont, const XojFont& n
     this->data.push_back(new FontUndoActionEntry(e, oldFont, newFont));
 }
 
-auto FontUndoAction::undo(Control* control) -> bool {
-    if (this->data.empty()) {
-        return true;
-    }
-
+auto FontUndoAction::takeBack(const DocumentWrite&) -> bool {
     Range r;
-    Document* doc = control->getDocument();
-    {
-        std::unique_lock<Document> lock(*doc);
-
-        for (FontUndoActionEntry* e: this->data) {
-            r = r.unite(Range(e->e->getBoundingBox()));
-            if (!e->newStyleRuns) {
-                e->newStyleRuns = e->e->getStyleRuns();
-            }
-            e->e->setFont(e->oldFont);
-            e->e->setStyleRuns(e->oldStyleRuns);
-            r = r.unite(Range(e->e->getBoundingBox()));
+    for (FontUndoActionEntry* e: this->data) {
+        r = r.unite(Range(e->e->getBoundingBox()));
+        if (!e->newStyleRuns) {
+            e->newStyleRuns = e->e->getStyleRuns();
         }
+        e->e->setFont(e->oldFont);
+        e->e->setStyleRuns(e->oldStyleRuns);
+        r = r.unite(Range(e->e->getBoundingBox()));
     }
-
-    xoj_assert(!r.empty());
-    this->page->fireRangeChanged(r);
-    this->undone = true;
-
+    this->changed = r;
     return true;
 }
 
-auto FontUndoAction::redo(Control* control) -> bool {
-    if (this->data.empty()) {
-        return true;
-    }
-
+auto FontUndoAction::repeat(const DocumentWrite&) -> bool {
     Range r;
-    Document* doc = control->getDocument();
-    {
-        std::unique_lock<Document> lock(*doc);
-
-        for (FontUndoActionEntry* e: this->data) {
-            r = r.unite(Range(e->e->getBoundingBox()));
-            e->e->setFont(e->newFont);
-            if (e->newStyleRuns) {
-                e->e->setStyleRuns(*e->newStyleRuns);
-            }
-            r = r.unite(Range(e->e->getBoundingBox()));
+    for (FontUndoActionEntry* e: this->data) {
+        r = r.unite(Range(e->e->getBoundingBox()));
+        e->e->setFont(e->newFont);
+        if (e->newStyleRuns) {
+            e->e->setStyleRuns(*e->newStyleRuns);
         }
+        r = r.unite(Range(e->e->getBoundingBox()));
     }
-
-    xoj_assert(!r.empty());
-    this->page->fireRangeChanged(r);
-    this->undone = false;
-
+    this->changed = r;
     return true;
+}
+
+void FontUndoAction::tell(Control*) {
+    if (!this->data.empty()) {
+        xoj_assert(!this->changed.empty());
+        this->page->fireRangeChanged(this->changed);
+    }
 }
 
 auto FontUndoAction::getText() -> std::string { return _("Change font"); }

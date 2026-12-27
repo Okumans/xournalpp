@@ -19,6 +19,7 @@
 #include "control/PageBackgroundChangeController.h"
 #include "control/ToolHandler.h"
 #include "control/layer/LayerController.h"
+#include "model/DocumentWrite.h"
 #include "model/Element.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -209,8 +210,8 @@ TEST_F(GestureInterruptionGtk, undoWhileDraggingASelection) {
         SCOPED_TRACE(static_cast<int>(type));
         control->getUndoRedoHandler()->clearContents();
         while (elementCount()) {
-            edit([&] {
-                page->getSelectedLayer()->removeElement(*page->getSelectedLayer()->getElementsView().begin());
+            edit([&](const DocumentWrite& write) {
+                page->getSelectedLayer()->removeElement(write, *page->getSelectedLayer()->getElementsView().begin());
             });
         }
         drawTwo();
@@ -355,7 +356,9 @@ TEST_F(GestureInterruptionGtk, erasedOriginalWhichLeftTheLayerIsSkipped) {
     move(300, 200);
     Layer* layer = page->getSelectedLayer();
     ElementPtr taken;
-    edit([&] { taken = std::move(layer->removeElement(*layer->getElementsView().begin()).e); });
+    edit([&](const DocumentWrite& write) {
+        taken = std::move(layer->removeElement(write, *layer->getElementsView().begin()).e);
+    });
     release(300, 200);
     EXPECT_EQ(elementCount(), 1U);  // the other stroke: no pieces of the one which left
     control->getUndoRedoHandler()->undo();

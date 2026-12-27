@@ -32,6 +32,7 @@
 #include "pdf/base/XojPdfExport.h"
 #include "pdf/base/XojPdfExportFactory.h"
 
+#include "DocumentEdit.h"
 #include "config-features.h"  // for ENABLE_QPDF
 #include "filesystem.h"
 
@@ -48,13 +49,13 @@ std::unique_ptr<Stroke> makeStroke(double y) {
 /// Three layers, the second one hidden by the user
 PageRef makePage() {
     auto page = std::make_shared<XojPage>(595, 842);
-    page->getSelectedLayer()->addElement(makeStroke(100));
+    page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), makeStroke(100));
     for (double y: {200.0, 300.0}) {
         auto* layer = new Layer();
-        layer->addElement(makeStroke(y));
-        page->getLayers().push_back(layer);  // the page owns it
+        layer->addElement(xoj::test::writeTo(*layer), makeStroke(y));
+        page->addLayer(xoj::test::writeTo(*page), layer);
     }
-    page->getLayers()[1]->setVisible(false);
+    page->getLayers()[1]->setVisible(xoj::test::writeTo(*page->getLayers()[1]), false);
     return page;
 }
 
@@ -96,8 +97,8 @@ protected:
     ~ExportWhileEditingTest() override { fs::remove_all(dir); }
 
     void addPage(PageRef page) {
-        std::lock_guard lock(doc);
-        doc.addPage(std::move(page));
+        const DocumentWrite write(doc);
+        doc.addPage(write, std::move(page));
     }
 
     /// From inside the drawing: can a writer, on another thread, take the document?
@@ -116,7 +117,7 @@ protected:
     /// Exports a page whose PDF background is missing, and checks the document while it is drawn
     void checkPdfExport(bool progressive, const char* layerRange, size_t expectedPdfPages) {
         PageRef page = makePage();
-        page->setBackgroundPdfPageNr(7);
+        page->setBackgroundPdfPageNr(xoj::test::writeTo(*page), 7);
         addPage(page);
         const auto before = visibility(page);
 
@@ -157,7 +158,8 @@ TEST_F(ExportWhileEditingTest, ExportOverAPdfBackgroundWaitsForAWriter) {
     cairo_destroy(cr);
     cairo_surface_destroy(surface);
     ASSERT_TRUE(doc.readPdf(background, /*initPages=*/true, false));
-    doc.getPage(0)->getSelectedLayer()->addElement(makeStroke(100));
+    doc.getPage(0)->getSelectedLayer()->addElement(xoj::test::writeTo(*doc.getPage(0)->getSelectedLayer()),
+                                                   makeStroke(100));
 
     auto pdf = XojPdfExportFactory::createExport(OutputSource::headless(doc), nullptr);
     std::future<bool> result;
@@ -190,10 +192,10 @@ TEST_F(ExportWhileEditingTest, ImageExportSurvivesPagesThatDisappear) {
     ImageExport image(OutputSource::headless(doc), dir / "img.png", format, EXPORT_BACKGROUND_ALL, range);
     Listener listener;
     listener.afterAPage = [this] {
-        std::lock_guard lock(doc);
+        const DocumentWrite write(doc);
         if (doc.getPageCount() > 1) {
-            doc.deletePage(2);
-            doc.deletePage(1);
+            doc.deletePage(write, 2);
+            doc.deletePage(write, 1);
         }
     };
     image.exportGraphics(&listener);

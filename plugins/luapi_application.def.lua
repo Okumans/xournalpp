@@ -1115,6 +1115,12 @@ xoj.settings = {}
 ---The plugin itself. It may also have a global function onUnload(), which is called before the plugin is
 ---switched off or loaded again (not when the program ends). It gets little time, and an error in it does
 ---not stop the unloading.
+---Under [plugin] in plugin.ini, "permissions=" lists what the plugin needs as a comma-separated list of:
+---"files" (read and write files outside the plugin's folder), "processes" (run other programs), "edit"
+---(change the document from an event, timer or process callback) or "everything". An empty value asks for
+---none of these; omitting the key counts as "everything".
+---Only "everything" gives the debug library, C modules, os.exit, os.setlocale, and an audio recording which
+---the user did not ask for.
 xoj.plugin = {}
 
 --- Takes the command off the menu, the toolbar and the keys. Its other functions cannot be called after this.
@@ -1230,6 +1236,24 @@ function xoj.events.on(event, run) end
 --- 
 --- Example: xoj.plugin.disable()
 function xoj.plugin.disable() end
+
+--- Returns a table of the permissions this plugin has: each of `files`, `processes`, `edit` and `everything` is true or
+--- false. A plugin without `permissions=` in its plugin.ini has all of them.
+--- 
+--- @return {files:boolean, processes:boolean, edit:boolean, everything:boolean}
+--- 
+--- Example: if xoj.plugin.permissions().files then ... end
+function xoj.plugin.permissions() end
+
+--- Reads a data file from inside the plugin's own folder as a string of bytes. Works without the `files` permission.
+--- Paths that leave the plugin's folder (with `..`, an absolute path outside it or a symbolic link) raise an error.
+--- 
+--- @param path string path relative to the plugin's folder
+--- @return string|nil contents of the file, or nil and an error message if it does not exist or cannot be read
+--- @return string|nil
+--- 
+--- Example: local data, err = xoj.plugin.readFile("data/presets.json")
+function xoj.plugin.readFile(path) end
 
 --- Loads the plugin again, with what its folder has now. This happens once the call which asks for it has returned;
 --- its timers and programs end at once.

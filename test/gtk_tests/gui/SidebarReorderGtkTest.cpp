@@ -23,6 +23,7 @@
 #include "gui/sidebar/Sidebar.h"
 #include "gui/sidebar/previews/base/SidebarReorderDnd.h"
 #include "model/Document.h"
+#include "model/DocumentWrite.h"
 #include "model/Layer.h"
 #include "model/XojPage.h"
 #include "undo/UndoRedoHandler.h"
@@ -199,7 +200,7 @@ protected:
     void makeVisiblePages(size_t count) {
         makePages(count);
         for (size_t i = 0; i < count; ++i) {
-            edit([&] { control->getDocument()->getPage(i)->setSize(600, 100); });
+            edit([&](const DocumentWrite& write) { control->getDocument()->getPage(i)->setSize(write, 600, 100); });
             control->firePageSizeChanged(i);
         }
         control->getScrollHandler()->jumpToPage(1);
@@ -684,9 +685,7 @@ TEST_F(SidebarReorderGtkTest, deletingPagesOfASelectionLeavesNoSelectionOfOne) {
     ctrlSpace(0);  // Selected: 1 and 2, current: 0
     ASSERT_EQ(selected(), (std::vector<size_t>{1, 2}));
     control->firePageDeleted(2);
-    control->getDocument()->lock();
-    control->getDocument()->deletePage(2);
-    control->getDocument()->unlock();
+    control->getDocument()->deletePage(DocumentWrite(*control->getDocument()), 2);
     control->getPageController().updatePageActions();
     runMainLoop();
     expectConsistent();

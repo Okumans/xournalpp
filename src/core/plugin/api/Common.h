@@ -16,9 +16,10 @@
 #include <shared_mutex>  // for shared_lock
 #include <string>        // for string
 
-#include "control/Control.h"  // for Control
-#include "model/Document.h"   // for Document
-#include "plugin/Plugin.h"    // for Plugin
+#include "control/Control.h"           // for Control
+#include "model/Document.h"            // for Document
+#include "plugin/Plugin.h"             // for Plugin
+#include "plugin/PluginPermissions.h"  // for Permission, requirePermission
 
 extern "C" {
 #include <lauxlib.h>  // for luaL_Reg, luaL_error
@@ -26,12 +27,17 @@ extern "C" {
 }
 
 /**
- * Every C function which Lua runs for the library is called through this: a C++ exception must not cross the C frames
- * of Lua. It becomes a Lua error, after the objects of the function are destroyed. A Lua error raised inside the
- * function is a longjmp and skips destructors: the functions check their arguments before they make objects.
+ * Every C function which Lua runs for the library is called through this: checks the registered permission in one
+ * place, and catches C++ exceptions so none crosses the C frames of Lua. A Lua error raised inside the function is a
+ * longjmp and skips destructors: the functions check their arguments before they make objects.
  */
 inline int applib_guarded(lua_State* L) {
     const lua_CFunction function = lua_tocfunction(L, lua_upvalueindex(1));
+    const auto required = static_cast<xoj::plugin::Permission>(lua_tointeger(L, lua_upvalueindex(2)));
+    if (required != xoj::plugin::Permission::NONE) {
+        const char* what = lua_tostring(L, lua_upvalueindex(3));
+        xoj::plugin::requirePermission(L, required, what ? what : "this function");
+    }
     try {
         return function(L);
     } catch (const std::exception& e) {
@@ -40,9 +46,13 @@ inline int applib_guarded(lua_State* L) {
     return lua_error(L);  // Outside the handler: it does not return
 }
 
-inline void pushGuarded(lua_State* L, lua_CFunction function) {
+inline void pushGuarded(lua_State* L, lua_CFunction function,
+                        xoj::plugin::Permission permission = xoj::plugin::Permission::NONE,
+                        const char* qualifiedName = nullptr) {
     lua_pushcfunction(L, function);
-    lua_pushcclosure(L, applib_guarded, 1);
+    lua_pushinteger(L, static_cast<lua_Integer>(permission));
+    lua_pushstring(L, qualifiedName ? qualifiedName : "this function");
+    lua_pushcclosure(L, applib_guarded, 3);
 }
 
 inline int luaLErrorAfterUnlock(lua_State* L, std::shared_lock<Document>& lock, const std::string& message) {

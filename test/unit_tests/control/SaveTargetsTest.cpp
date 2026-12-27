@@ -33,6 +33,7 @@
 #include "model/XojPage.h"
 #include "util/PathUtil.h"
 
+#include "DocumentEdit.h"
 #include "SaveTestUtils.h"
 
 using xoj::test::loadWithoutErrors;
@@ -75,12 +76,14 @@ BackgroundImage attachedImage(const fs::path& path) {
 
 void addImagePage(Document& doc, const BackgroundImage& image) {
     auto page = std::make_shared<XojPage>(300, 400);
-    page->setBackgroundImage(image);
-    page->setBackgroundType(PageType(PageTypeFormat::Image));
-    doc.addPage(std::move(page));
+    page->setBackgroundImage(xoj::test::writeTo(*page), image);
+    page->setBackgroundType(xoj::test::writeTo(*page), PageType(PageTypeFormat::Image));
+    doc.addPage(xoj::test::writeTo(doc), std::move(page));
 }
 
-void removeImage(Document& doc, size_t page) { doc.getPage(page)->setBackgroundType(PageType(PageTypeFormat::Plain)); }
+void removeImage(Document& doc, size_t page) {
+    doc.getPage(page)->setBackgroundType(xoj::test::writeTo(*doc.getPage(page)), PageType(PageTypeFormat::Plain));
+}
 
 /// A document whose pages are those of a PDF which it links to
 void linkPdf(Document& doc, const fs::path& pdf) {
@@ -120,7 +123,7 @@ TEST_F(SaveTargets, noWriterReplacesAPictureWhichTheDocumentLinks) {
     writeImage(picture);
     BackgroundImage linked = attachedImage(picture);
     linked.setAttach(false);
-    doc.addPage(std::make_shared<XojPage>(300, 400));
+    doc.addPage(xoj::test::writeTo(doc), std::make_shared<XojPage>(300, 400));
     addImagePage(doc, linked);
     const std::string before = bytesOf(picture);
     fs::create_directories(dir.path / "sub");
@@ -204,7 +207,7 @@ struct FullDisk {
 };
 
 TEST_F(SaveTargets, anEmergencySaveWhichFailsKeepsTheEarlierOne) {
-    doc.addPage(std::make_shared<XojPage>(300, 400));
+    doc.addPage(xoj::test::writeTo(doc), std::make_shared<XojPage>(300, 400));
     const fs::path file = Util::getConfigFile("emergencysave.xopp");
     std::ofstream(file) << "the only copy of an earlier crash";
 

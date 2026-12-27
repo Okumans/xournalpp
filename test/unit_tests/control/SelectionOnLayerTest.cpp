@@ -30,20 +30,15 @@
 #include "model/XojPage.h"
 #include "undo/EditRecorder.h"
 
-namespace {
+#include "DocumentEdit.h"
 
-/// Only LayerController changes the layers of a page
-struct PageWithLayers: XojPage {
-    using XojPage::addLayer;
-    using XojPage::removeLayer;
-    using XojPage::XojPage;
-};
+namespace {
 
 class SelectionOnLayer: public ::testing::Test {
 protected:
-    SelectionOnLayer(): page(std::make_shared<PageWithLayers>(400.0, 400.0)), layer(page->getSelectedLayer()) {
+    SelectionOnLayer(): page(std::make_shared<XojPage>(400.0, 400.0)), layer(page->getSelectedLayer()) {
         for (const char name: std::string("abcde")) {
-            layer->addElement(stroke(name));
+            layer->addElement(xoj::test::writeTo(*layer), stroke(name));
         }
     }
 
@@ -80,7 +75,7 @@ protected:
         return s;
     }
 
-    std::shared_ptr<PageWithLayers> page;
+    PageRef page;
     Layer* layer;
     std::vector<std::pair<const Element*, char>> names;
 };
@@ -89,24 +84,27 @@ protected:
 TEST_F(SelectionOnLayer, itIsToldBeforeAnElementLeaves) {
     DocumentHandler handler;
     Document document(&handler);
-    document.addPage(page);
+    document.addPage(xoj::test::writeTo(document), page);
     EditRecorder recorder(document);
     Layer other;
     std::vector<ElementPtr> kept;  // What was taken off lives on
     std::unique_ptr<Layer> removed;
 
     const std::vector<std::pair<const char*, std::function<void()>>> ways = {
-            {"removeElement", [&] { kept.push_back(layer->removeElement(at(1)).e); }},
-            {"removeElementAt", [&] { kept.push_back(layer->removeElementAt(at(1), 1).e); }},
-            {"removeElementAt, moved since", [&] { kept.push_back(layer->removeElementAt(at(1), 4).e); }},
+            {"removeElement", [&] { kept.push_back(layer->removeElement(xoj::test::writeTo(*layer), at(1)).e); }},
+            {"removeElementAt",
+             [&] { kept.push_back(layer->removeElementAt(xoj::test::writeTo(*layer), at(1), 1).e); }},
+            {"removeElementAt, moved since",
+             [&] { kept.push_back(layer->removeElementAt(xoj::test::writeTo(*layer), at(1), 4).e); }},
             {"removeElementsAt",
              [&] {
                  for (auto& [e, pos]:
-                      layer->removeElementsAt({InsertionPositionRef(at(0), 0), InsertionPositionRef(at(1), 1)})) {
+                      layer->removeElementsAt(xoj::test::writeTo(*layer),
+                                              {InsertionPositionRef(at(0), 0), InsertionPositionRef(at(1), 1)})) {
                      kept.push_back(std::move(e));
                  }
              }},
-            {"clearNoFree", [&] { kept = layer->clearNoFree(); }},
+            {"clearNoFree", [&] { kept = layer->clearNoFree(xoj::test::writeTo(*layer)); }},
             {"recorder, replace",
              [&] { recorder.replace(page, *layer, at(1), stroke('x'), EditRecorder::Identity::OTHER); }},
             {"recorder, remove", [&] { recorder.remove(page, *layer, std::vector<const Element*>{at(1)}); }},
@@ -115,7 +113,7 @@ TEST_F(SelectionOnLayer, itIsToldBeforeAnElementLeaves) {
              [&] { recorder.move(page, *layer, page, other, {InsertionPositionRef(at(1))}); }},
             {"the layer leaves the page",
              [&] {
-                 page->removeLayer(layer);
+                 page->removeLayer(xoj::test::writeTo(*page), layer);
                  removed.reset(layer);
              }},
     };
@@ -123,10 +121,10 @@ TEST_F(SelectionOnLayer, itIsToldBeforeAnElementLeaves) {
         SCOPED_TRACE(name);
         // Afresh
         names.clear();
-        page = std::make_shared<PageWithLayers>(400.0, 400.0);
+        page = std::make_shared<XojPage>(400.0, 400.0);
         layer = page->getSelectedLayer();
         for (const char n: std::string("abcde")) {
-            layer->addElement(stroke(n));
+            layer->addElement(xoj::test::writeTo(*layer), stroke(n));
         }
         auto selection = select();
         const Element* const wanted = at(1);
@@ -147,7 +145,7 @@ TEST_F(SelectionOnLayer, itIsToldBeforeAnElementLeaves) {
         EditRecorder nothing(document);
         selection->takeElementsOff(nothing);
         EXPECT_EQ(nothing.finish("nothing"), nullptr);
-        layer->clearNoFree();
+        layer->clearNoFree(xoj::test::writeTo(*layer));
         EXPECT_EQ(told, 1);
     }
 }
@@ -156,21 +154,21 @@ TEST_F(SelectionOnLayer, whatHappensToOthersDoesNotEndIt) {
     auto selection = select();
     selection->setOnElementsGone([] { FAIL(); });
     // (Kept, as a new stroke could get the address of a deleted one)
-    const auto c = layer->removeElement(at(2));
-    layer->insertElement(stroke('x'), 0);
-    const auto a = layer->removeElementAt(at(1), 1);
-    layer->insertElement(stroke('y'), 1);
+    const auto c = layer->removeElement(xoj::test::writeTo(*layer), at(2));
+    layer->insertElement(xoj::test::writeTo(*layer), stroke('x'), 0);
+    const auto a = layer->removeElementAt(xoj::test::writeTo(*layer), at(1), 1);
+    layer->insertElement(xoj::test::writeTo(*layer), stroke('y'), 1);
     EXPECT_EQ(on(layer), "xybde");
     EXPECT_EQ(selection->getElementsView().size(), 2U);
     selection.reset();
-    layer->clearNoFree();  // nobody is told
+    layer->clearNoFree(xoj::test::writeTo(*layer));  // nobody is told
 }
 
 TEST_F(SelectionOnLayer, itOutlivesItsLayer) {
     auto selection = select();
     int told = 0;
     selection->setOnElementsGone([&] { ++told; });
-    page->removeLayer(layer);
+    page->removeLayer(xoj::test::writeTo(*page), layer);
     delete layer;
     EXPECT_EQ(told, 1);
     EXPECT_EQ(selection->getSourceLayer(), nullptr);
@@ -183,7 +181,7 @@ TEST_F(SelectionOnLayer, itsOwnChangesOfTheOrder) {
 
     DocumentHandler handler;
     Document document(&handler);
-    document.addPage(page);
+    document.addPage(xoj::test::writeTo(document), page);
     EditRecorder edit(document);
     selection->arrange(edit, [](Order& order) {
         EXPECT_EQ(order[0].pos, 1);
@@ -198,8 +196,8 @@ TEST_F(SelectionOnLayer, itsOwnChangesOfTheOrder) {
     const auto arranged = edit.finish("arrange");
 
     Layer* above = new Layer();
-    above->addElement(stroke('x'));
-    page->addLayer(above);
+    above->addElement(xoj::test::writeTo(*above), stroke('x'));
+    page->addLayer(xoj::test::writeTo(*page), above);
     selection->moveToLayer(edit, above);
     const auto moved = edit.finish("move");
     EXPECT_EQ(on(layer), "ace");
@@ -209,10 +207,10 @@ TEST_F(SelectionOnLayer, itsOwnChangesOfTheOrder) {
     // Undo is a removal for the selection
     int told = 0;
     selection->setOnElementsGone([&] { ++told; });
-    moved->undo(nullptr);
+    moved->undo(document, nullptr);
     EXPECT_EQ(on(layer), "acebd");
     EXPECT_EQ(told, 1);
-    arranged->undo(nullptr);
+    arranged->undo(document, nullptr);
     EXPECT_EQ(on(layer), "abcde");
 }
 
@@ -221,7 +219,7 @@ TEST_F(SelectionOnLayer, copiesLieBelowTheirOriginals) {
     std::vector<const Element*> originals{at(1), at(3)};
     DocumentHandler handler;
     Document document(&handler);
-    document.addPage(page);
+    document.addPage(xoj::test::writeTo(document), page);
     EditRecorder edit(document);
     selection->continueWithCopies(edit);
     EXPECT_EQ(layer->getElements().size(), 7U);
@@ -238,8 +236,8 @@ TEST_F(SelectionOnLayer, aFollowingArrowWhichLeavesIsAsBefore) {
     line->setBinding(ShapeEnd::End, {7});
     const Element* target = box.get();
     Shape* arrow = line.get();
-    layer->addElement(std::move(box));
-    layer->addElement(std::move(line));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(box));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(line));
     const auto before = arrow->getPoints();
     BindingFollower follower(*layer, std::vector<const Element*>{target});
     ASSERT_TRUE(follower.update([](const Element& e) {
@@ -250,7 +248,7 @@ TEST_F(SelectionOnLayer, aFollowingArrowWhichLeavesIsAsBefore) {
                         .isValid());
     ASSERT_NE(arrow->getPoints(), before);
 
-    const auto taken = layer->removeElement(arrow);
+    const auto taken = layer->removeElement(xoj::test::writeTo(*layer), arrow);
     EXPECT_EQ(arrow->getPoints(), before);
     EXPECT_TRUE(follower.empty());
 }

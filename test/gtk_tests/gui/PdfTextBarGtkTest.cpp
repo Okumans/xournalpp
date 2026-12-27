@@ -22,6 +22,7 @@
 #include "control/zoom/ZoomControl.h"
 #include "gui/PdfFloatingToolbox.h"
 #include "gui/XournalView.h"
+#include "model/DocumentWrite.h"
 #include "model/LinkTarget.h"
 #include "model/Stroke.h"
 #include "undo/UndoRedoHandler.h"
@@ -79,9 +80,7 @@ protected:
         stroke->addPoint(Point(180, 80));
         const auto* raw = stroke.get();
         auto page = control->getCurrentPage();
-        control->getDocument()->lock();
-        page->getSelectedLayer()->addElement(std::move(stroke));
-        control->getDocument()->unlock();
+        page->getSelectedLayer()->addElement(DocumentWrite(*control->getDocument()), std::move(stroke));
         auto* view = window->getXournal();
         view->setSelection(
                 SelectionFactory::createFromElementOnActiveLayer(control.get(), page, view->getViewFor(0), raw)

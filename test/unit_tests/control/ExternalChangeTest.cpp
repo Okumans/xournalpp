@@ -25,6 +25,7 @@
 #include "util/FileFingerprint.h"
 #include "util/PathUtil.h"
 
+#include "DocumentEdit.h"
 #include "SaveTestUtils.h"
 #include "filesystem.h"
 
@@ -58,8 +59,8 @@ void setAttachedImage(Document& doc, size_t page, const fs::path& dir, guint32 r
     img.loadFile(source, nullptr);
     img.setAttach(true);
     fs::remove(source);
-    doc.getPage(page)->setBackgroundImage(img);
-    doc.getPage(page)->setBackgroundType(PageType{PageTypeFormat::Image});
+    doc.getPage(page)->setBackgroundImage(xoj::test::writeTo(*doc.getPage(page)), img);
+    doc.getPage(page)->setBackgroundType(xoj::test::writeTo(*doc.getPage(page)), PageType{PageTypeFormat::Image});
 }
 
 }  // namespace
@@ -153,7 +154,7 @@ TEST(ExternalChange, SaveAndReplaceAbortsCleanlyWhenBeforeReplaceRejects) {
     const fs::path temp = dir.path / "note.xopp.tmp";
     DocumentHandler handler;
     Document doc(&handler);
-    doc.addPage(std::make_shared<XojPage>(100.0, 100.0));
+    doc.addPage(xoj::test::writeTo(doc), std::make_shared<XojPage>(100.0, 100.0));
     setAttachedImage(doc, 0, dir.path, 0xff0000ff);
     save(doc, target);
     const std::string originalBytes = bytesOf(target);
@@ -179,7 +180,7 @@ TEST(ExternalChange, SaveAndReplaceWithRetainBackupPreservesSidecarsOfBackedUpVe
     const fs::path backup = dir.path / "note.xopp~";
     DocumentHandler handler;
     Document doc(&handler);
-    doc.addPage(std::make_shared<XojPage>(100.0, 100.0));
+    doc.addPage(xoj::test::writeTo(doc), std::make_shared<XojPage>(100.0, 100.0));
     setAttachedImage(doc, 0, dir.path, 0xff0000ff);
     save(doc, target);
     const std::string externalBytes = bytesOf(target);
@@ -204,7 +205,7 @@ TEST(ExternalChange, LoadHandlerRecordsFingerprintForEditableNotebooksOnly) {
 
     DocumentHandler handler;
     Document doc(&handler);
-    doc.addPage(std::make_shared<XojPage>(100.0, 100.0));
+    doc.addPage(xoj::test::writeTo(doc), std::make_shared<XojPage>(100.0, 100.0));
     save(doc, xopp);
     save(doc, xojV4);
     writeBytes(xojV1, "<?xml version=\"1.0\"?><xournal creator=\"Xournal 0.4.8\" fileversion=\"1\">"

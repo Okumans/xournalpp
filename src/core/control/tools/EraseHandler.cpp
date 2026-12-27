@@ -1,7 +1,6 @@
 #include "EraseHandler.h"
 
 #include <memory>   // for make_unique, unique_ptr
-#include <mutex>    // for unique_lock
 #include <utility>  // for move
 #include <vector>   // for vector
 
@@ -12,6 +11,7 @@
 #include "control/ToolHandler.h"          // for ToolHandler
 #include "gui/LegacyRedrawable.h"         // for Redrawable
 #include "model/Document.h"               // for Document
+#include "model/DocumentWrite.h"          // for DocumentWrite
 #include "model/Element.h"                // for Element, ELEMENT_STROKE
 #include "model/Layer.h"                  // for Layer
 #include "model/Shape.h"                  // for Shape
@@ -47,7 +47,7 @@ void EraseHandler::revert() {
 }
 
 void EraseHandler::forgetCuts() {
-    std::unique_lock<Document> lock(*this->doc);  // the workers may be drawing them
+    const DocumentWrite write(*this->doc);  // the workers may be drawing them
     for (auto& [layer, stroke]: this->cut) {
         delete stroke->getErasable();
         stroke->setErasable(nullptr);
@@ -117,10 +117,11 @@ void EraseHandler::eraseStroke(Layer* l, Stroke* s, double x, double y, Range& r
                 return;
             }
 
-            doc->lock();
-            erasable = new ErasableStroke(*s);
-            s->setErasable(erasable);
-            doc->unlock();
+            {
+                const DocumentWrite write(*doc);
+                erasable = new ErasableStroke(*s);
+                s->setErasable(erasable);
+            }
             this->cut.emplace_back(l, s);
             erasable->beginErasure(intersectionParameters, range);
         }
@@ -165,7 +166,7 @@ std::unique_ptr<UndoAction> EraseHandler::finalize() {
         }
         this->recorder.replace(this->page, *layer, std::move(replacements));
 
-        std::unique_lock<Document> lock(*this->doc);  // the workers may be drawing them
+        const DocumentWrite write(*this->doc);  // the workers may be drawing them
         std::erase_if(this->cut, [layer](const auto& entry) {
             if (entry.first != layer) {
                 return false;

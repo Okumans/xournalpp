@@ -35,6 +35,7 @@
 #include "util/utf8_view.h"                   // for utf8
 
 #include "BackgroundImage.h"  // for BackgroundImage
+#include "DocumentWrite.h"    // for DocumentWrite
 #include "ElementHolder.h"
 #include "Layer.h"
 #include "LinkDestination.h"  // for XojLinkDest, DOCUMENT_L...
@@ -43,14 +44,13 @@
 
 Document::Document(DocumentHandler* handler): handler(handler) {}
 
-Document::~Document() {
-    clearDocument(true);
-    freeTreeContentModel();
-}
+Document::~Document() { clearContent(); }
 
 void Document::freeTreeContentModel() { this->contents.clear(); }
 
 void Document::lock() {
+    // It would wait for itself: whoever has the lock hands its DocumentWrite on
+    xoj_assert(this->exclusiveOwner.load(std::memory_order_relaxed) != std::this_thread::get_id());
     this->documentLock.lock();
     this->exclusiveOwner.store(std::this_thread::get_id(), std::memory_order_relaxed);
 }
@@ -66,30 +66,34 @@ auto Document::try_lock() -> bool {
     }
     return false;
 }
-void Document::lock_shared() const { this->documentLock.lock_shared(); }
+void Document::lock_shared() const {
+    xoj_assert(this->exclusiveOwner.load(std::memory_order_relaxed) != std::this_thread::get_id());
+    this->documentLock.lock_shared();
+}
 void Document::unlock_shared() const { this->documentLock.unlock_shared(); }
 auto Document::try_lock_shared() const -> bool { return this->documentLock.try_lock_shared(); }
 
-void Document::clearDocument(bool destroy) {
-    const bool callerLocked = this->exclusiveOwner.load(std::memory_order_relaxed) == std::this_thread::get_id();
-    if (!destroy) {
-        if (callerLocked) {
-            this->unlock();
-        }
-        if (this->handler) {
-            this->handler->fireDocumentChanged(DOCUMENT_CHANGE_CLEARED);
-        }
-        if (callerLocked) {
-            this->lock();
-        }
-    }
+void Document::check(const DocumentWrite& write) const { xoj_assert(write.covers(this)); }
 
-    std::unique_lock<Document> lockGuard;
-    if (!callerLocked && !destroy) {
-        lockGuard = std::unique_lock<Document>(*this);
-    }
+void Document::own(XojPage& page) const { page.setDocument(this); }
 
+void Document::release(XojPage& page) const {
+    // One which was handed to another document belongs to that one, see operator=
+    if (page.getDocument() == this) {
+        page.setDocument(nullptr);
+    }
+}
+
+void Document::clear(const DocumentWrite& write) {
+    check(write);
+    clearContent();
+}
+
+void Document::clearContent() {
     this->preview.reset();
+    for (const PageRef& page: this->pages) {
+        release(*page);
+    }
     this->pages.clear();
     freeTreeContentModel();
 
@@ -161,7 +165,7 @@ auto Document::getNeededFiles() const -> std::vector<fs::path> {
         files.push_back(this->pdfFilepath);
     }
     for (const auto& page: this->pages) {
-        const BackgroundImage& image = std::as_const(*page).getBackgroundImage();
+        const BackgroundImage& image = page->getBackgroundImage();
         if (page->getBackgroundType().isImagePage() && !image.isAttached() && !image.getFilepath().empty()) {
             files.push_back(image.getFilepath());
         }
@@ -417,9 +421,17 @@ static std::shared_ptr<const std::string> readPdfFileBytes(const fs::path& filen
 
 auto Document::readPdf(const fs::path& filename, bool initPages, bool attachToDocument,
                        std::unique_ptr<std::string> data) -> bool {
-    GError* popplerError = nullptr;
+    if (!readPdf(DocumentWrite(*this), filename, initPages, attachToDocument, std::move(data))) {
+        return false;
+    }
+    this->handler->fireDocumentChanged(DOCUMENT_CHANGE_PDF_BOOKMARKS);
+    return true;
+}
 
-    lock();
+auto Document::readPdf(const DocumentWrite& write, const fs::path& filename, bool initPages, bool attachToDocument,
+                       std::unique_ptr<std::string> data) -> bool {
+    check(write);
+    GError* popplerError = nullptr;
 
     std::shared_ptr<const std::string> newBytes;
     if (data != nullptr) {
@@ -443,7 +455,6 @@ auto Document::readPdf(const fs::path& filename, bool initPages, bool attachToDo
         } else {
             lastError = FS(_F("Document not loaded! ({1}), {2}") % filename.u8string() % "");
         }
-        unlock();
         return false;
     }
 
@@ -458,25 +469,20 @@ auto Document::readPdf(const fs::path& filename, bool initPages, bool attachToDo
     lastError = "";
 
     if (initPages) {
+        for (const PageRef& page: this->pages) {
+            release(*page);
+        }
         this->pages.clear();
-    }
-
-    if (initPages) {
         for (size_t i = 0; i < pdfDocument.getPageCount(); i++) {
             XojPdfPageSPtr page = pdfDocument.getPage(i);
-            auto p = std::make_shared<XojPage>(page->getWidth(), page->getHeight());
-            p->setBackgroundPdfPageNr(i);
-            this->pages.emplace_back(std::move(p));
+            const auto& p = this->pages.emplace_back(
+                    std::make_shared<XojPage>(page->getWidth(), page->getHeight(), PageBackground::ofPdfPage(i)));
+            own(*p);
         }
     }
 
     buildContentsModel();
     updateIndexPageNumbers();
-
-    unlock();
-
-    this->handler->fireDocumentChanged(DOCUMENT_CHANGE_PDF_BOOKMARKS);
-
     return true;
 }
 
@@ -557,20 +563,25 @@ auto Document::getPageHeight(PageRef p) -> double { return p->getHeight(); }
  */
 auto Document::getLastErrorMsg() const -> std::string { return lastError; }
 
-void Document::deletePage(size_t pNr) {
+void Document::deletePage(const DocumentWrite& write, size_t pNr) {
+    check(write);
     auto it = this->pages.begin() + as_signed(pNr);
+    release(**it);
     this->pages.erase(it);
 
     updateIndexPageNumbers();
 }
 
-void Document::insertPage(const PageRef& p, size_t position) {
+void Document::insertPage(const DocumentWrite& write, const PageRef& p, size_t position) {
+    check(write);
     this->pages.insert(this->pages.begin() + as_signed(position), p);
+    own(*p);
 
     updateIndexPageNumbers();
 }
 
-void Document::insertPages(const std::vector<PagePlace>& places) {
+void Document::insertPages(const DocumentWrite& write, const std::vector<PagePlace>& places) {
+    check(write);
     std::vector<PageRef> result;
     result.reserve(this->pages.size() + places.size());
     auto old = this->pages.begin();
@@ -579,6 +590,7 @@ void Document::insertPages(const std::vector<PagePlace>& places) {
             result.push_back(std::move(*old));
         }
         result.push_back(page);
+        own(*page);
     }
     std::move(old, this->pages.end(), std::back_inserter(result));
     this->pages = std::move(result);
@@ -586,11 +598,13 @@ void Document::insertPages(const std::vector<PagePlace>& places) {
     updateIndexPageNumbers();
 }
 
-void Document::deletePages(const std::vector<PagePlace>& places) {
+void Document::deletePages(const DocumentWrite& write, const std::vector<PagePlace>& places) {
+    check(write);
     auto place = places.begin();
     size_t kept = 0;
     for (size_t i = 0; i < this->pages.size(); ++i) {
         if (place != places.end() && place->number == i) {
+            release(*this->pages[i]);
             ++place;
         } else if (const size_t to = kept++; to != i) {
             this->pages[to] = std::move(this->pages[i]);
@@ -601,7 +615,8 @@ void Document::deletePages(const std::vector<PagePlace>& places) {
     updateIndexPageNumbers();
 }
 
-void Document::movePages(const std::vector<std::pair<size_t, size_t>>& moves) {
+void Document::movePages(const DocumentWrite& write, const std::vector<std::pair<size_t, size_t>>& moves) {
+    check(write);
     for (const auto& [oldPos, newPos]: moves) {
         changePlace(oldPos, newPos);
     }
@@ -609,7 +624,8 @@ void Document::movePages(const std::vector<std::pair<size_t, size_t>>& moves) {
     updateIndexPageNumbers();
 }
 
-void Document::movePage(size_t oldPos, size_t newPos) {
+void Document::movePage(const DocumentWrite& write, size_t oldPos, size_t newPos) {
+    check(write);
     changePlace(oldPos, newPos);
 
     updateIndexPageNumbers();
@@ -632,8 +648,10 @@ void Document::changePlace(size_t oldPos, size_t newPos) {
     this->pages[newPos] = std::move(page);
 }
 
-void Document::addPage(const PageRef& p) {
+void Document::addPage(const DocumentWrite& write, const PageRef& p) {
+    check(write);
     this->pages.push_back(p);
+    own(*p);
 
     updateIndexPageNumbers();
 }
@@ -663,14 +681,13 @@ auto Document::operator=(const Document& doc) -> Document& {
         return *this;
     }
 
-    const bool callerLocked = this->exclusiveOwner.load(std::memory_order_relaxed) == std::this_thread::get_id();
-    clearDocument();
+    if (this->handler) {
+        this->handler->fireDocumentChanged(DOCUMENT_CHANGE_CLEARED);
+    }
 
     {
-        std::unique_lock<Document> lockGuard;
-        if (!callerLocked) {
-            lockGuard = std::unique_lock<Document>(*this);
-        }
+        const DocumentWrite write(*this);
+        clear(write);
 
         // Copy PDF Document
         this->pdfDocument = doc.pdfDocument;
@@ -688,6 +705,9 @@ auto Document::operator=(const Document& doc) -> Document& {
         this->diskFingerprint = doc.diskFingerprint;
         this->madeFrom = doc.madeFrom;
         this->pages = doc.pages;
+        for (const PageRef& page: this->pages) {
+            own(*page);
+        }
         this->extras = doc.extras;
         this->imageSidecars = doc.imageSidecars;
         this->attachPdf = doc.attachPdf;
@@ -697,14 +717,8 @@ auto Document::operator=(const Document& doc) -> Document& {
         updateIndexPageNumbers();
     }
 
-    if (callerLocked) {
-        this->unlock();
-    }
     if (this->handler) {
         this->handler->fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE);
-    }
-    if (callerLocked) {
-        this->lock();
     }
     return *this;
 }
@@ -733,7 +747,7 @@ auto Document::copyForOutput() const -> std::unique_ptr<Document> {
 
     copy->pages.reserve(this->pages.size());
     for (const auto& page: this->pages) {
-        copy->pages.emplace_back(page->copyForOutput());
+        copy->own(*copy->pages.emplace_back(page->copyForOutput()));
     }
     return copy;
 }

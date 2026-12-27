@@ -13,7 +13,6 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "../DocumentEdit.h"
 #include "../SelectNew.h"
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
@@ -54,6 +53,7 @@
 #include "model/XojPage.h"
 #include "undo/UndoRedoHandler.h"
 
+#include "DocumentEdit.h"
 #include "WaitFor.h"
 
 namespace {
@@ -301,7 +301,9 @@ TEST_F(DrawingInteractionTest, shiftLocksSelectionMovementAndModifiersUpdateWith
 }
 
 TEST_F(DrawingInteractionTest, shiftMovementPreservesTheLockedCoordinateWithGridSnappingAndAlt) {
-    xoj::test::editDocument(*control, [&] { page->setBackgroundType(PageType(PageTypeFormat::Plain)); });
+    xoj::test::editDocument(*control, [&](const DocumentWrite& write) {
+        page->setBackgroundType(write, PageType(PageTypeFormat::Plain));
+    });
     auto* view = window->getXournal();
     auto stroke = std::make_unique<Stroke>();
     stroke->setWidth(2);
@@ -338,7 +340,9 @@ TEST_F(DrawingInteractionTest, smartSelectShiftMovementUsesDisplayCoordinatesAnd
     stroke->setWidth(2);
     stroke->addPoint(Point(100, 100));
     stroke->addPoint(Point(200, 200));
-    xoj::test::editDocument(*control, [&] { page->getSelectedLayer()->addElement(std::move(stroke)); });
+    xoj::test::editDocument(*control, [&](const DocumentWrite& write) {
+        page->getSelectedLayer()->addElement(write, std::move(stroke));
+    });
     auto* view = window->getXournal();
     auto* pageView = view->getViewFor(0);
     auto* pointer = gdk_seat_get_pointer(gdk_display_get_default_seat(gtk_widget_get_display(view->getWidget())));
@@ -394,7 +398,7 @@ TEST_F(DrawingInteractionTest, smartSelectShiftRectangleStillAddsToTheExistingSe
     auto second = std::make_unique<Stroke>();
     second->addPoint(Point(300, 300));
     second->addPoint(Point(350, 350));
-    page->getSelectedLayer()->addElement(std::move(second));
+    page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(second));
     auto press = pos(280, 280, GDK_SHIFT_MASK);
     press.deviceId =
             DeviceId(gdk_seat_get_pointer(gdk_display_get_default_seat(gtk_widget_get_display(view->getWidget()))));
@@ -514,8 +518,8 @@ TEST_F(DrawingInteractionTest, shapeToolArrowBindsBothEnds) {
     auto boxBOwned = Shape::makeClosed(ShapeKind::Rectangle, {{300, 100}, 60, 40, 0}, Color(0xff000000U), style);
     const Shape* boxA = boxAOwned.get();
     const Shape* boxB = boxBOwned.get();
-    page->getSelectedLayer()->addElement(std::move(boxAOwned));
-    page->getSelectedLayer()->addElement(std::move(boxBOwned));
+    page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(boxAOwned));
+    page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(boxBOwned));
 
     auto shape = shapeTool(ShapeToolKind::Arrow);
     // Start in box A's right border band (x = 128, outline at x = 130)
@@ -545,8 +549,8 @@ TEST_F(DrawingInteractionTest, shapeToolCtrlSuppressesBinding) {
     auto boxBOwned = Shape::makeClosed(ShapeKind::Rectangle, {{300, 100}, 60, 40, 0}, Color(0xff000000U), style);
     const Shape* boxA = boxAOwned.get();
     const Shape* boxB = boxBOwned.get();
-    page->getSelectedLayer()->addElement(std::move(boxAOwned));
-    page->getSelectedLayer()->addElement(std::move(boxBOwned));
+    page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(boxAOwned));
+    page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(boxBOwned));
 
     // Ctrl held throughout suppresses both ends
     {
@@ -590,7 +594,7 @@ TEST_F(DrawingInteractionTest, shapeToolSameTargetTwiceBindsOnce) {
     style.width = 2.0;
     auto boxOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
     const Shape* box = boxOwned.get();
-    page->getSelectedLayer()->addElement(std::move(boxOwned));
+    page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(boxOwned));
 
     auto shape = shapeTool(ShapeToolKind::Arrow);
     // Start in box's left border band (x = 74, outline at x = 70), drag to right border band (x = 126, outline x = 130)
@@ -611,7 +615,7 @@ TEST_F(DrawingInteractionTest, aPressJustBeyondAMarkedShapeStillBindsToIt) {
     style.width = 2.0;
     auto boxOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
     const Shape* box = boxOwned.get();
-    page->getSelectedLayer()->addElement(std::move(boxOwned));
+    page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(boxOwned));
 
     auto* pageView = window->getXournal()->getViewFor(0);
     control->getToolController().selectTool(TOOL_SHAPE);
@@ -639,13 +643,13 @@ TEST_F(DrawingInteractionTest, linearShapeToolHoverShowsPerimeterBindHighlight) 
     style.width = 2.0;
     auto boxOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
     const Shape* box = boxOwned.get();
-    page->getSelectedLayer()->addElement(std::move(boxOwned));
+    page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(boxOwned));
 
     ShapeStyle ghostStyle;
     ghostStyle.width = 2.0;
     ghostStyle.opacity = 0.0;
     auto ghostOwned = Shape::makeClosed(ShapeKind::Rectangle, {{300, 100}, 60, 40, 0}, Color(0xff000000U), ghostStyle);
-    page->getSelectedLayer()->addElement(std::move(ghostOwned));
+    page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(ghostOwned));
 
     auto* tools = control->getToolHandler();
     auto* pageView = window->getXournal()->getViewFor(0);
@@ -723,6 +727,7 @@ TEST_F(DrawingInteractionTest, shapeToolTinyDragInsideClosedShapeInsertsNothing)
     ShapeStyle style;
     style.width = 2.0;
     page->getSelectedLayer()->addElement(
+            xoj::test::writeTo(*page->getSelectedLayer()),
             Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style));
 
     // Tiny drag (< MIN_SHAPE_SIZE) inside a closed shape must not insert a backwards arrow
@@ -752,7 +757,7 @@ TEST_F(DrawingInteractionTest, shapeToolShiftSnapWithBoundStartSnapsAboutTargetC
     style.width = 2.0;
     auto boxOwned = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 60, 40, 0}, Color(0xff000000U), style);
     const Shape* box = boxOwned.get();
-    page->getSelectedLayer()->addElement(std::move(boxOwned));
+    page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(boxOwned));
 
     // Press off-centre inside box (75, 115), drag with Shift to (250, 140)
     auto shape = shapeTool(ShapeToolKind::Arrow);
@@ -948,9 +953,7 @@ TEST_F(DrawingInteractionTest, existingHighlightCanBeRecoloredWithoutReselecting
     highlight->addPoint(Point(80, 80));
     highlight->addPoint(Point(180, 80));
     const auto* raw = highlight.get();
-    control->getDocument()->lock();
-    page->getSelectedLayer()->addElement(std::move(highlight));
-    control->getDocument()->unlock();
+    page->getSelectedLayer()->addElement(DocumentWrite(*control->getDocument()), std::move(highlight));
     page->fireElementChanged(raw);
     auto* view = window->getXournal();
     auto selected = SelectionFactory::createFromElementOnActiveLayer(control.get(), page, view->getViewFor(0), raw);

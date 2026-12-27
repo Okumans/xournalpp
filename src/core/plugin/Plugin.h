@@ -38,6 +38,7 @@
 #include "util/raii/GSourceURef.h"  // for GSourceURef
 
 #include "BackgroundProcess.h"  // for BackgroundProcess
+#include "PluginPermissions.h"  // for Permission, PermissionSet
 #include "ScriptClock.h"
 #include "filesystem.h"  // for path
 
@@ -77,9 +78,10 @@ using PluginCallback = std::variant<std::string, std::shared_ptr<const LuaFuncti
 
 /// Why Lua is run, which decides what happens while a job blocks the application
 enum class PluginCall {
-    COMMAND,  ///< A menu entry, toolbar button or key: not run while blocked
-    ANSWER,   ///< The answer of a dialog, which the script waits for: run when the block ends
-    SETUP,    ///< While the application starts: initUi()
+    COMMAND,          ///< A menu entry, toolbar button or key: not run while blocked
+    ANSWER,           ///< The answer of a dialog opened by a user action: run when the block ends
+    CALLBACK_ANSWER,  ///< The answer of a dialog opened by a callback nobody clicked for
+    SETUP,            ///< While the application starts: initUi()
 };
 
 /// What a script can ask for itself. It is done once the call has returned
@@ -247,6 +249,10 @@ public:
     ///@return The main controller
     auto getControl() const -> Control*;
 
+    /// What the plugin asked for in plugin.ini (or everything if permissions= is missing)
+    const xoj::plugin::PermissionSet& getPermissions() const { return permissions; }
+    bool hasPermission(xoj::plugin::Permission required) const { return permissions.has(required); }
+
 private:
     /// Load ini file
     void loadIni();
@@ -256,9 +262,6 @@ private:
 
     /// Load custom Lua Libraries
     static void registerXournalppLibs(lua_State* luaPtr);
-
-    /// Add the plugin folder to the lua path
-    void addPluginToLuaPath();
 
 public:
     /// Get Plugin from lua engine
@@ -278,12 +281,12 @@ private:
     /// Before a command or an answer: nothing may hold elements of the document
     void prepareUserCall();
     /// Keeps the answer until the application is no longer blocked
-    void postpone(const PluginCallback& fnc, PluginArgument argument);
+    void postpone(const PluginCallback& fnc, PluginArgument argument, bool userAsked);
     void runPostponedCalls();
-    bool invoke(const PluginCallback& fnc, const PluginArgument& argument);
+    bool invoke(const PluginCallback& fnc, const PluginArgument& argument, bool userAsked);
     void addToRegistry(CommandSpec spec, std::string id);
     /// Runs the function and the `nargs` arguments on top of the stack, with the time limit and the error report
-    bool runProtected(int nargs, bool report = true);
+    bool runProtected(int nargs, bool report = true, bool userAsked = false);
     void deliverEvent(int handler, xoj::events::Event event, const xoj::events::ChangeSet& set);
     /// Whether a function which nobody asked for can be called now: no job, gesture or other call of the script
     bool isFreeForCallbacks() const;
@@ -310,7 +313,12 @@ private:
     Control* control;                                      ///< The main controller
     ScriptClock clock;                                     ///< Before `lua`, which uses it until it is closed
     std::unique_ptr<lua_State, LuaDeleter> lua{};          ///< Lua engine
-    std::deque<std::pair<PluginCallback, PluginArgument>> postponed;  ///< Answers which wait for the block to end
+    struct PostponedCall {
+        PluginCallback callback;
+        PluginArgument argument;
+        bool userAsked = false;
+    };
+    std::deque<PostponedCall> postponed;                              ///< Answers which wait for the block to end
     std::set<std::string> reportedErrors;                             ///< Each is shown once per action of the user
     std::map<std::string, xoj::util::Registration> commands;          ///< By their id
     size_t uiEntries = 0;                                             ///< See registerUi()
@@ -355,6 +363,7 @@ private:
     std::string mainfile;         ///< Main plugin script
     std::string loadProblem;      ///< Why the plugin cannot be loaded
     fs::path path;                ///< Plugin root path
+    xoj::plugin::PermissionSet permissions = xoj::plugin::PermissionSet::unlisted();
     bool enabled = false;         ///< The plugin is enabled
     bool defaultEnabled = false;  ///< The plugin is default enabled
     bool inInitUi = false;        ///< Flag to check if init ui is currently running

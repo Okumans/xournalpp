@@ -10,11 +10,11 @@
 
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <span>
 #include <string>
 #include <vector>
 
+#include "model/DocumentWrite.h"             // for DocumentWrite
 #include "model/Element.h"                   // for Element, Element::Index, ElementPtr
 #include "model/ElementInsertionPosition.h"  // for InsertionOrder, InsertionOrderRef
 #include "model/Layer.h"                     // for Layer, Layer::Index
@@ -75,9 +75,12 @@ public:
         Together(const Together&) = delete;
         Together& operator=(const Together&) = delete;
 
+        /// The lock, for the changes which the recorder does not make
+        const DocumentWrite& getWrite() const { return write; }
+
     private:
         EditRecorder& recorder;
-        std::unique_lock<Document> lock;
+        DocumentWrite write;
     };
 
     // Elements
@@ -152,8 +155,9 @@ private:
         Log(Log&&) noexcept;
         Log& operator=(Log&&) noexcept;
 
-        void undo();
-        void redo();
+        void prepare();
+        void undo(const DocumentWrite& write);
+        void redo(const DocumentWrite& write);
         void tell(const Document& doc);
         void tellPageList();
         bool changesPageList() const;
@@ -164,11 +168,13 @@ private:
         bool undone = false;
     };
 
-    auto lockUnlessTogether() -> std::unique_lock<Document>;
+    /// Calls it with the lock: the one of Together, or one of its own
+    template <class Change>
+    void locked(Change&& change);
     /// Does the operation and notes it
     void apply(std::unique_ptr<Operation> operation);
 
     Document* doc;
-    bool together = false;
+    const Together* together = nullptr;  ///< while there is one
     Log log;
 };

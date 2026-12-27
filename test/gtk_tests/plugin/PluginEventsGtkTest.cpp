@@ -22,6 +22,7 @@
 #include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
 
+#include "DocumentEdit.h"
 #include "InstalledPluginFixture.h"
 #include "LuaApiFixture.h"
 
@@ -188,7 +189,8 @@ TEST_F(PluginEventsTest, aHandlerWhichUsesUpItsTimeIsStopped) {
 
 TEST_F(PluginEventsTest, aDocumentOfFiveHundredPagesIsToldInGroups) {
     for (int i = 1; i < 500; ++i) {
-        control->getDocument()->addPage(std::make_shared<XojPage>(100, 100));
+        control->getDocument()->addPage(xoj::test::writeTo(*control->getDocument()),
+                                        std::make_shared<XojPage>(100, 100));
     }
     auto& p = load(R"LUA(
         xoj.events.on("pagesEdited", function(c) report(#c.pages) end))LUA");

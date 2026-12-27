@@ -47,6 +47,7 @@
 #include "plugin/Plugin.h"
 #include "undo/EditRecorder.h"  // for EditRecorder
 #include "undo/ElementSteps.h"  // for insertText
+#include "util/PathUtil.h"      // for fromGFilename
 #include "util/i18n.h"          // for _
 #include "util/safe_casts.h"    // for round_cast, as_signed, as_unsigned
 
@@ -1383,6 +1384,20 @@ static void readImage(lua_State* L, ElementBatch& batch) {
         luaL_error(L, "both 'path' parameter and image 'data' were provided. Only one should be specified. ");
     }
 
+    Plugin* plugin = Plugin::getPluginFromLua(L);
+    if (path && !plugin->hasPermission(xoj::plugin::Permission::FILES)) {
+        bool outsideFolder = false;
+        {
+            xoj::plugin::PathCheck check = xoj::plugin::PathCheck::MISSING;
+            (void)xoj::plugin::resolveInsidePluginFolder(plugin->getPath(), Util::fromGFilename(path), &check, true);
+            outsideFolder = (check == xoj::plugin::PathCheck::OUTSIDE);
+        }
+        if (outsideFolder) {
+            xoj::plugin::raisePermissionError(L, xoj::plugin::Permission::FILES,
+                                              "app.addImages() with a path outside the plugin's folder");
+        }
+    }
+
     const auto failed = [&batch](std::string message) {
         batch.elements.push_back({nullptr, std::move(message), {}});  // soft error
     };
@@ -1390,7 +1405,18 @@ static void readImage(lua_State* L, ElementBatch& batch) {
 
     std::unique_ptr<Image> img;
     if (path) {
-        fs::path p(path);
+        fs::path p;
+        if (!plugin->hasPermission(xoj::plugin::Permission::FILES)) {
+            auto inside =
+                    xoj::plugin::resolveInsidePluginFolder(plugin->getPath(), Util::fromGFilename(path), nullptr, true);
+            if (!inside) {
+                failed("Error: file '" + name + "' does not exist.");
+                return;
+            }
+            p = std::move(*inside);
+        } else {
+            p = fs::path(path);
+        }
         if (p.empty() || !fs::exists(p)) {
             failed("Error: file '" + name + "' does not exist.");
             return;
@@ -1709,18 +1735,19 @@ static int applib_addToSelection(lua_State* L) {
     return 0;
 }
 
-const luaL_Reg xoj::plugin::api::elementsFunctions[] = {{"addStrokes", applib_addStrokes},
-                                                        {"addSplines", applib_addSplines},
-                                                        {"addImages", applib_addImages},
-                                                        {"addTexts", applib_addTexts},
-                                                        {"addLinks", applib_addLinks},
-                                                        {"addToSelection", applib_addToSelection},
-                                                        {"clearSelection", applib_clearSelection},
-                                                        {"getStrokes", applib_getStrokes},
-                                                        {"getElementCount", applib_getElementCount},
-                                                        {"getImages", applib_getImages},
-                                                        {"getTexts", applib_getTexts},
-                                                        {"getLinks", applib_getLinks},
-                                                        {nullptr, nullptr}};
+const xoj::plugin::api::ApiReg xoj::plugin::api::elementsFunctions[] = {
+        {"addStrokes", applib_addStrokes, xoj::plugin::Permission::EDIT},
+        {"addSplines", applib_addSplines, xoj::plugin::Permission::EDIT},
+        {"addImages", applib_addImages, xoj::plugin::Permission::EDIT},
+        {"addTexts", applib_addTexts, xoj::plugin::Permission::EDIT},
+        {"addLinks", applib_addLinks, xoj::plugin::Permission::EDIT},
+        {"addToSelection", applib_addToSelection, xoj::plugin::Permission::EDIT},
+        {"clearSelection", applib_clearSelection, xoj::plugin::Permission::EDIT},
+        {"getStrokes", applib_getStrokes},
+        {"getElementCount", applib_getElementCount},
+        {"getImages", applib_getImages},
+        {"getTexts", applib_getTexts},
+        {"getLinks", applib_getLinks},
+        {nullptr, nullptr}};
 
 #endif

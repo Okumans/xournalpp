@@ -227,6 +227,7 @@ static int applib_getFont(lua_State* L) {
  */
 static int applib_setFont(lua_State* L) {
     Control* control = controlWithWindow(L);
+    xoj::plugin::requireActionPermission(L, control, Action::FONT, "app.setFont()");
     Settings* settings = control->getSettings();
 
     // Ensure an argument was provided
@@ -323,7 +324,7 @@ static int applib_setFont(lua_State* L) {
     return 0;
 }
 
-const luaL_Reg xoj::plugin::api::fontsFunctions[] = {
+const xoj::plugin::api::ApiReg xoj::plugin::api::fontsFunctions[] = {
         {"getFonts", applib_getFonts}, {"getFont", applib_getFont}, {"setFont", applib_setFont}, {nullptr, nullptr}};
 
 #endif
