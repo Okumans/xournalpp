@@ -17,8 +17,8 @@
 #include "control/Tool.h"                       // for Tool
 #include "control/stylebar/StyleBarModel.h"     // for StyleBarState, StyleEdit
 #include "control/stylebar/StyleBarProvider.h"  // for StyleBarProvider
+#include "control/stylebar/StyleContext.h"      // for StyleContext
 
-class Control;
 class Element;
 
 namespace xoj::stylebar {
@@ -39,14 +39,14 @@ StyleBarState makeSelectionState(const std::vector<const Element*>& elements, co
 
 class SelectionStyleProvider: public StyleBarProvider {
 public:
-    explicit SelectionStyleProvider(Control* control);
+    explicit SelectionStyleProvider(const StyleContext& context);
 
     bool isActive() const override;
     StyleBarState state() const override;
     void apply(const StyleEdit& edit) override;
 
 private:
-    Control* control;
+    StyleContext context;
 };
 
 }  // namespace xoj::stylebar

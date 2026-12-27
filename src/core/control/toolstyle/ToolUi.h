@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <string>  // for string
 #include <vector>  // for vector
 
 #include <gio/gio.h>  // for GCancellable
@@ -21,8 +22,11 @@
 class EditSelection;
 class Element;
 class Layer;
-class TexImage;
 class TextEditor;
+
+namespace xoj::stylebar {
+enum class OrderChange;
+}
 
 /// The window implements it. A test replaces it, so that the commands run without a window.
 class ToolUi {
@@ -63,7 +67,13 @@ public:
     virtual void endLinkAllPages() = 0;
     virtual void endSplineAllPages() = 0;
     virtual void resetShapeRecognizers() = 0;
-    /// Renders these formulas anew in `color`, unless cancelled
-    virtual void recolorTexImages(const PageRef& page, Layer* layer, std::vector<TexImage*> images, Color color,
-                                  xoj::util::GObjectSPtr<GCancellable> cancellable) = 0;
+    /// One undo step
+    virtual void reorderSelection(xoj::stylebar::OrderChange change) = 0;
+    /// The elements of the selection have grown: its frame goes around them again
+    virtual void reselect() = 0;
+    /// Gives these elements, which have to be made anew for it (formulas), this color. Unless cancelled
+    virtual void recolorLater(const PageRef& page, std::vector<const Element*> elements, Color color,
+                              xoj::util::GObjectSPtr<GCancellable> cancellable) = 0;
+
+    virtual void showError(const std::string& message) = 0;
 };

@@ -9,15 +9,12 @@
 #include <utility>     // for move
 #include <variant>     // for get_if
 
-#include "control/Control.h"                    // for Control
 #include "control/ToolEnums.h"                  // for TOOL_PEN, TOOL_HIGHLIGHTER, TOOL_SHAPE, ToolSize
 #include "control/ToolHandler.h"                // for ToolHandler
-#include "control/UndoRedoController.h"         // for UndoRedoController
 #include "control/tools/EditSelection.h"        // for EditSelection
 #include "control/tools/TextEditor.h"           // for TextEditor
 #include "control/toolstyle/StyleController.h"  // for StyleController
-#include "gui/MainWindow.h"                     // for MainWindow
-#include "gui/XournalView.h"                    // for XournalView
+#include "control/toolstyle/ToolUi.h"           // for ToolUi
 #include "model/Element.h"                      // for Element
 #include "model/ShapeTypes.h"                   // for shapeCornersFromString, ...
 #include "model/TextAlignment.h"                // for TextAlignment
@@ -33,14 +30,8 @@ using xoj::kinds::PropertyValue;
 
 namespace {
 
-EditSelection* currentSelection(Control* control) {
-    MainWindow* win = control ? control->getWindow() : nullptr;
-    XournalView* view = win ? win->getXournal() : nullptr;
-    return view ? view->getSelection() : nullptr;
-}
-
-bool isLabelEditorOpen(Control* control) {
-    const TextEditor* editor = control ? control->getTextEditor() : nullptr;
+bool isLabelEditorOpen(const ToolUi& ui) {
+    const TextEditor* editor = ui.textEditor();
     return editor && editor->getLabelShape() != nullptr;
 }
 
@@ -59,12 +50,9 @@ size_t targetKeyOf(const EditSelection* selection) {
     return key == 0 ? 1 : key;
 }
 
-std::array<double, Tool::toolSizes> thicknessTableOf(const ToolHandler* tools, ToolType type) {
+std::array<double, Tool::toolSizes> thicknessTableOf(const ToolHandler& tools, ToolType type) {
     std::array<double, Tool::toolSizes> table{};
-    if (!tools) {
-        return table;
-    }
-    if (const Tool& tool = tools->getTool(type); tool.hasCapability(TOOL_CAP_SIZE)) {
+    if (const Tool& tool = tools.getTool(type); tool.hasCapability(TOOL_CAP_SIZE)) {
         for (int i = 0; i < Tool::toolSizes; ++i) {
             table[static_cast<size_t>(i)] = tool.getThickness(static_cast<ToolSize>(i));
         }
@@ -72,7 +60,7 @@ std::array<double, Tool::toolSizes> thicknessTableOf(const ToolHandler* tools, T
     return table;
 }
 
-SelectionWidthTables widthTablesOf(const ToolHandler* tools) {
+SelectionWidthTables widthTablesOf(const ToolHandler& tools) {
     SelectionWidthTables tables;
     tables.pen = thicknessTableOf(tools, TOOL_PEN);
     tables.highlighter = thicknessTableOf(tools, TOOL_HIGHLIGHTER);
@@ -347,10 +335,10 @@ StyleBarState makeSelectionState(const std::vector<const Element*>& elements, co
     return s;
 }
 
-SelectionStyleProvider::SelectionStyleProvider(Control* control): control(control) {}
+SelectionStyleProvider::SelectionStyleProvider(const StyleContext& context): context(context) {}
 
 bool SelectionStyleProvider::isActive() const {
-    const EditSelection* selection = currentSelection(control);
+    const EditSelection* selection = context.ui.selection();
     if (!selection) {
         return false;
     }
@@ -359,7 +347,7 @@ bool SelectionStyleProvider::isActive() const {
 }
 
 StyleBarState SelectionStyleProvider::state() const {
-    const EditSelection* selection = currentSelection(control);
+    const EditSelection* selection = context.ui.selection();
     if (!selection) {
         return StyleBarState{};
     }
@@ -367,49 +355,42 @@ StyleBarState SelectionStyleProvider::state() const {
     for (const Element* e: selection->getElementsView()) {
         elements.push_back(e);
     }
-    auto s = makeSelectionState(elements, widthTablesOf(control->getToolHandler()), isLabelEditorOpen(control),
+    auto s = makeSelectionState(elements, widthTablesOf(context.tools), isLabelEditorOpen(context.ui),
                                 targetKeyOf(selection));
-    s.lastTextHighlight = control->getToolHandler()->getTextHighlightColor();
+    s.lastTextHighlight = context.tools.getTextHighlightColor();
     return s;
 }
 
 void SelectionStyleProvider::apply(const StyleEdit& edit) {
-    EditSelection* selection = currentSelection(control);
+    EditSelection* selection = context.ui.selection();
     if (!selection) {
         return;
     }
 
     if (edit.order) {
-        control->reorderSelection(static_cast<EditSelection::OrderChange>(*edit.order));
+        context.ui.reorderSelection(*edit.order);
     }
 
-    const StyleEdit allowed = allowedSelectionEdit(edit, isLabelEditorOpen(control));
-    ToolHandler* tools = control->getToolHandler();
+    const StyleEdit allowed = allowedSelectionEdit(edit, isLabelEditorOpen(context.ui));
+    ToolHandler& tools = context.tools;
+    if (allowed.textHighlight && *allowed.textHighlight) {
+        tools.setTextHighlightColor(**allowed.textHighlight);
+    }
     StyleApplyContext ctx;
-    if (tools) {
-        if (allowed.textHighlight && *allowed.textHighlight) {
-            tools->setTextHighlightColor(**allowed.textHighlight);
-        }
-        ctx.penFillAlpha = static_cast<uint8_t>(std::clamp(tools->getPenFill(), 0, 255));
-        ctx.highlighterFillAlpha = static_cast<uint8_t>(std::clamp(tools->getHighlighterFill(), 0, 255));
-        if (allowed.toolSize) {
-            const ToolSize sz = *allowed.toolSize;
-            ctx.widths = StyleApplyContext::KindWidths{
-                    tools->getTool(TOOL_PEN).getThickness(sz),
-                    tools->getTool(TOOL_HIGHLIGHTER).getThickness(sz),
-                    tools->getTool(TOOL_SHAPE).getThickness(sz),
-            };
-        }
+    ctx.penFillAlpha = static_cast<uint8_t>(std::clamp(tools.getPenFill(), 0, 255));
+    ctx.highlighterFillAlpha = static_cast<uint8_t>(std::clamp(tools.getHighlighterFill(), 0, 255));
+    if (allowed.toolSize) {
+        const auto widthOf = [&](ToolType type) { return tools.getTool(type).getThickness(*allowed.toolSize); };
+        ctx.widths = StyleApplyContext::KindWidths{
+                .pen = widthOf(TOOL_PEN), .highlighter = widthOf(TOOL_HIGHLIGHTER), .shape = widthOf(TOOL_SHAPE)};
     }
 
     if (selection->applyStyleEdit(allowed, ctx)) {
         // Shapes or text boxes may have grown: rebuild the selection so its frame contains them
-        UndoRedoController::reselect(control);
-        selection = currentSelection(control);
+        context.ui.reselect();
     }
-
-    if (selection && allowed.color) {
-        control->getStyleController().recolorSelectedTexImages(*allowed.color);
+    if (allowed.color) {
+        context.style.recolorSelectedTexImages(*allowed.color);
     }
 }
 

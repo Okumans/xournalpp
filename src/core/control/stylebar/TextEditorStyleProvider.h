@@ -10,9 +10,9 @@
 
 #include "control/stylebar/StyleBarModel.h"     // for StyleBarState, StyleEdit
 #include "control/stylebar/StyleBarProvider.h"  // for StyleBarProvider
+#include "control/stylebar/StyleContext.h"      // for StyleContext
 #include "control/tools/TextEditor.h"           // for TextEditor::FormatState
 
-class Control;
 
 namespace xoj::stylebar {
 
@@ -34,7 +34,7 @@ StyleBarState makeEditorState(const EditorContext& editor);
 
 class TextEditorStyleProvider: public StyleBarProvider {
 public:
-    explicit TextEditorStyleProvider(Control* control);
+    explicit TextEditorStyleProvider(const StyleContext& context);
 
     /// Whenever Control::getTextEditor() is not null
     bool isActive() const override;
@@ -44,7 +44,7 @@ public:
     void apply(const StyleEdit& edit) override;
 
 private:
-    Control* control;
+    StyleContext context;
 };
 
 }  // namespace xoj::stylebar

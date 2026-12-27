@@ -12,7 +12,6 @@
 #include "model/Font.h"                   // for XojFont
 #include "model/LineStyle.h"              // for LineStyle
 #include "model/StrokeStyle.h"            // for StrokeStyle
-#include "model/TexImage.h"               // for TexImage
 #include "model/Text.h"                   // for Text
 #include "model/kinds/ElementKind.h"      // for PropertyLookup, offerOf
 #include "undo/UndoAction.h"              // for UndoActionPtr
@@ -149,10 +148,11 @@ void StyleController::recolorSelectedTexImages(Color color) {
         return;
     }
 
-    std::vector<TexImage*> targets;
+    std::vector<const Element*> targets;
+    xoj::kinds::PropertyLookup lookup(xoj::kinds::name::COLOR);
     for (const Element* e: sel->getElementsView()) {
-        if (e->getType() == ELEMENT_TEXIMAGE) {
-            targets.push_back(const_cast<TexImage*>(static_cast<const TexImage*>(e)));
+        if (const auto* p = lookup.in(*e); p && p->change == xoj::kinds::Change::LATER) {
+            targets.push_back(e);
         }
     }
     if (targets.empty()) {
@@ -161,8 +161,7 @@ void StyleController::recolorSelectedTexImages(Color color) {
 
     cancelRecolor();
     latexRecolorCancellable.reset(g_cancellable_new(), xoj::util::adopt);
-    ui.recolorTexImages(sel->getSourcePage(), sel->getSourceLayer(), std::move(targets), color,
-                        latexRecolorCancellable);
+    ui.recolorLater(sel->getSourcePage(), std::move(targets), color, latexRecolorCancellable);
 }
 
 void StyleController::cancelRecolor() {

@@ -8,20 +8,20 @@
 
 #pragma once
 
-class Control;
 class Tool;
 
 namespace xoj::stylebar {
 
 struct StyleBarState;
+struct StyleContext;
 struct StyleEdit;
 
 class ToolStyle {
 public:
     virtual ~ToolStyle() = default;
     /// Fills the groups and values of the row; kind, targetKey and count are set already
-    virtual void state(StyleBarState& s, Control& control, const Tool& tool) const = 0;
-    virtual void apply(const StyleEdit& edit, Control& control, Tool& tool) const = 0;
+    virtual void state(StyleBarState& s, const StyleContext& context, const Tool& tool) const = 0;
+    virtual void apply(const StyleEdit& edit, const StyleContext& context, Tool& tool) const = 0;
 };
 
 const ToolStyle& shapeStyle();

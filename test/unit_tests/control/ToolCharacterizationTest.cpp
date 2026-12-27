@@ -28,6 +28,7 @@
 #include "control/stylebar/StyleBarModel.h"
 #include "control/stylebar/ToolStyleProvider.h"
 #include "gui/GladeSearchpath.h"
+#include "gui/WindowToolUi.h"
 #include "gui/inputdevices/BareKeyShortcuts.h"
 #include "util/Color.h"
 
@@ -377,7 +378,9 @@ TEST_F(ToolCharacterizationControl, styleRowOfEveryTool) {
                                                    {TOOL_LATEX, "stroke colorOnly"},
                                                    {TOOL_SHAPE, "stroke fillColor width line opacity"}};
     ToolHandler* tools = control->getToolHandler();
-    xoj::stylebar::ToolStyleProvider provider(control.get());
+    WindowToolUi ui(*control);
+    xoj::stylebar::ToolStyleProvider provider({*control->getToolHandler(), *control->getSettings(),
+                                               control->getStyleController(), control->getToolController(), ui});
     for (const Row& row: ROWS) {
         SCOPED_TRACE(row.name);
         tools->selectTool(row.type);

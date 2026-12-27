@@ -29,6 +29,7 @@
 #include "control/stylebar/ToolStyleProvider.h"
 #include "control/tools/EditSelectionContents.h"
 #include "gui/GladeSearchpath.h"
+#include "gui/WindowToolUi.h"
 #include "model/Element.h"
 #include "model/Font.h"
 #include "model/Image.h"
@@ -306,7 +307,9 @@ TEST(StyleBarModelTest, SelectionStateLink) {
 }
 
 TEST_F(StyleBarTest, ToolStyleProviderContextsAndHiddenTools) {
-    ToolStyleProvider provider(control.get());
+    WindowToolUi ui(*control);
+    ToolStyleProvider provider({*control->getToolHandler(), *control->getSettings(), control->getStyleController(),
+                                control->getToolController(), ui});
     ToolHandler* tools = control->getToolHandler();
 
     // Pen
@@ -584,7 +587,9 @@ TEST_F(StyleBarTest, ToolStyleProviderLatexShowsColorAndUpdatesToolColor) {
     tools->selectTool(TOOL_LATEX);
     tools->getTool(TOOL_LATEX).setColor(Color(0xff112233U));
 
-    ToolStyleProvider provider(control.get());
+    WindowToolUi ui(*control);
+    ToolStyleProvider provider({*control->getToolHandler(), *control->getSettings(), control->getStyleController(),
+                                control->getToolController(), ui});
     EXPECT_TRUE(provider.isActive());
 
     const StyleBarState st = provider.state();

@@ -36,8 +36,11 @@ public:
     void endLinkAllPages() override;
     void endSplineAllPages() override;
     void resetShapeRecognizers() override;
-    void recolorTexImages(const PageRef& page, Layer* layer, std::vector<TexImage*> images, Color color,
-                          xoj::util::GObjectSPtr<GCancellable> cancellable) override;
+    void reorderSelection(xoj::stylebar::OrderChange change) override;
+    void reselect() override;
+    void recolorLater(const PageRef& page, std::vector<const Element*> elements, Color color,
+                      xoj::util::GObjectSPtr<GCancellable> cancellable) override;
+    void showError(const std::string& message) override;
 
 private:
     Control& control;
