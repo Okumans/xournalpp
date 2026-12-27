@@ -75,6 +75,7 @@
 #include "gui/ThemeAccent.h"                            // for Sett...
 #include "gui/Toast.h"                                  // for showToast
 #include "gui/WindowPageNavigation.h"                   // for WindowPageNavigation
+#include "gui/WindowPaperQuestions.h"                   // for WindowPaperQuestions
 #include "gui/XournalView.h"                            // for Xour...
 #include "gui/XournalppCursor.h"                        // for Xour...
 #include "gui/dialog/AboutDialog.h"                     // for Abou...
@@ -238,10 +239,11 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
      */
     this->changeTimout = g_timeout_add_seconds(5, xoj::util::wrap_v<checkChangedDocument>, this);
 
-    this->pageBackgroundChangeController = std::make_unique<PageBackgroundChangeController>(this);
-
     this->pageNavigation = std::make_unique<WindowPageNavigation>(*this);
     this->pageController = std::make_unique<PageController>(*this->doc, *this->undoRedo, *this, *this->pageNavigation);
+    this->paperQuestions = std::make_unique<WindowPaperQuestions>(*this);
+    this->pageBackgroundChangeController = std::make_unique<PageBackgroundChangeController>(
+            *this->pageController, *this->doc, *this, *this->settings, *this->pageNavigation, *this->paperQuestions);
     createFileClasses();
 
     this->layerController = new LayerController(this);
@@ -299,8 +301,8 @@ void Control::createFileClasses() {
                                    [this](const Document& next) { guiLoadBenchmark->documentIsReplaced(next); },
                                    [this] { documentShown(); }});
 
-    this->missingPdfQuestion =
-            std::make_unique<MissingPdfQuestion>(*this->pageBackgroundChangeController, *this->dialogs);
+    this->missingPdfQuestion = std::make_unique<MissingPdfQuestion>(*this->pageBackgroundChangeController, *this->doc,
+                                                                    *this->undoRedo, *this, *this->dialogs);
 
     this->documentOpener = std::make_unique<DocumentOpener>(
             *this->settings, *this->documentCloser, *this->documentReplacer, *this->missingPdfQuestion, *this->dialogs,
@@ -903,8 +905,6 @@ void Control::setShowToolbar(bool enabled) {
 void Control::disableSidebarTmp(bool disabled) { this->sidebar->setTmpDisabled(disabled); }
 
 void Control::insertPdfPages() {
-    clearSelectionEndText();
-
     xoj::OpenDlg::showImportPdfDialog(getGtkWindow(), this->settings, aliveFlag.bind([this](fs::path file) {
         auto popup = xoj::popup::PopupWindowWrapper<xoj::popup::ImportPdfPagesDialog>(
                 this->getGladeSearchPath(), std::move(file),
@@ -977,7 +977,7 @@ void Control::paperFormat() {
     if (current == npos || current >= this->doc->getPageCount()) {
         return;
     }
-    clearSelectionEndText();
+    settleForSaving();  // The preview shows what is on the pages
 
     auto popup = xoj::popup::PopupWindowWrapper<xoj::popup::PageTransformDialog>(
             this->gladeSearchPath, this->settings, this->doc, current, pageController->selectedPages(),
@@ -996,8 +996,6 @@ void Control::changePageBackgroundColor() {
     if (!p) {
         return;
     }
-
-    clearSelectionEndText();
 
     PageType bg = p->getBackgroundType();
     if (bg.isSpecial()) {

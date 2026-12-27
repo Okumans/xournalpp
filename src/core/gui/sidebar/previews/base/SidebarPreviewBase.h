@@ -76,7 +76,7 @@ public:
 public:
     // DocumentListener interface (only the part handled by SidebarPreviewBase)
     void documentChanged(DocumentChangeType type) override;
-    void pageInserted(size_t page) override;
+    void pageInserted(size_t number, const PageRef& page) override;
     void pageDeleted(size_t page) override;
 
 protected:

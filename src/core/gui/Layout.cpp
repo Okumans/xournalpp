@@ -130,6 +130,9 @@ void Layout::setUpperAndClamp(GtkAdjustment* adj, double upper) {
 
 void Layout::maybeAddLastPage(Layout* layout) {
     auto* control = this->view->getControl();
+    if (control->isAnnouncingPages()) {
+        return;  // The view scrolls because pages came or went, not the user
+    }
     auto* settings = control->getSettings();
     if (settings->getEmptyLastPageAppend() == EmptyLastPageAppendType::OnScrollToEndOfLastPage) {
         // If the layout is 5px away from the end of the last page

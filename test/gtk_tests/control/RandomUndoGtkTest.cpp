@@ -795,7 +795,7 @@ Done goToPage(Editor& ed, Random& r) {
 
 Done background(Editor& ed, Random& r) {
     const PageType type(r.coin() ? PageTypeFormat::Lined : PageTypeFormat::Graph);
-    ed.control->getPageBackgroundChangeController()->changeCurrentPageBackground(type);
+    ed.control->getPageBackgroundChangeController()->changeBackground({ed.control->getCurrentPage()}, type);
     ed.pump();
     return "";
 }
@@ -869,10 +869,10 @@ Done paper(Editor& ed, Random& r) {
             papers.applyBackgroundToAllPages(type);
             break;
         case 1:
-            papers.applyCurrentPageBackgroundToAll();
+            papers.applyBackgroundToAllPages(ed.control->getCurrentPage()->getBackgroundType());
             break;
         case 2:
-            papers.changeCurrentPageSize(PaperSize(width, height));
+            papers.changePageSize({ed.control->getCurrentPage()}, PaperSize(width, height));
             break;
         case 3:
             papers.applyPageSizeToAllPages(PaperSize(width, height));

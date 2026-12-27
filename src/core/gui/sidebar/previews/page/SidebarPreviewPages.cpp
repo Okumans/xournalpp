@@ -373,18 +373,15 @@ void SidebarPreviewPages::pageDeleted(size_t page) {
     layout();
 }
 
-void SidebarPreviewPages::pageInserted(size_t page) {
+void SidebarPreviewPages::pageInserted(size_t number, const PageRef& page) {
     this->reorder->cancelDrag();
-    Document* doc = control->getDocument();
-    doc->lock_shared();
-    auto p = std::make_unique<SidebarPreviewPageEntry>(this, doc->getPage(page), page);
-    doc->unlock_shared();
+    auto p = std::make_unique<SidebarPreviewPageEntry>(this, page, number);
 
     attachCardControllers(p.get());
-    gtk_flow_box_insert(this->flowBox, p->getFlowChild(), static_cast<int>(page));
-    this->previews.insert(this->previews.begin() + as_signed(page), std::move(p));
+    gtk_flow_box_insert(this->flowBox, p->getFlowChild(), static_cast<int>(number));
+    this->previews.insert(this->previews.begin() + as_signed(number), std::move(p));
 
-    renumberPages([page](size_t idx) { return idx >= page ? idx + 1 : idx; });
+    renumberPages([number](size_t idx) { return idx >= number ? idx + 1 : idx; });
     layout();
 }
 

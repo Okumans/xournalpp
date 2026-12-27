@@ -17,6 +17,7 @@
 #include "control/pages/PageNavigation.h"
 #include "model/Document.h"
 #include "model/DocumentHandler.h"
+#include "model/PageBackground.h"
 #include "model/XojPage.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -27,25 +28,35 @@ class FakeNavigation final: public PageNavigation {
 public:
     size_t currentPage() const override { return current; }
     std::vector<size_t> selectedPages() const override { return selected; }
-    void endEditing() override { ++editingEnded; }
+    void finishInput() override { ++inputFinished; }
+    void endSelection() override { ++selectionEnded; }
     void scrollToPage(size_t page) override { scrolledTo.push_back(page); }
-    void selectPage(size_t page) override { current = page; }
+    void selectPage(size_t page) override {
+        current = page;
+        selected.clear();
+        commands->updatePageActions();
+    }
     void updatePageNumbers() override {}
     void updateCursor() override {}
+    void showPageType(const PageType& type) override { shownTypes.push_back(type.format); }
     void setActionEnabled(Action action, bool enabled) override { actions[action] = enabled; }
     void showError(const std::string& message) override { errors.push_back(message); }
 
+    PageController* commands = nullptr;
     size_t current = 0;
     std::vector<size_t> selected;
     std::vector<size_t> scrolledTo;
     std::map<Action, bool> actions;
     std::vector<std::string> errors;
-    int editingEnded = 0;
+    int inputFinished = 0;
+    int selectionEnded = 0;
+    std::vector<PageTypeFormat> shownTypes;
 };
 
 class PageControllerTest: public testing::Test {
 protected:
     PageControllerTest() {
+        view.commands = &pages;
         for (int width: {100, 110, 120}) {
             doc.addPage(std::make_shared<XojPage>(width, 200));
         }
@@ -76,10 +87,11 @@ TEST_F(PageControllerTest, theSelectedPagesAreSortedAndExistOrElseTheCurrentOne)
     EXPECT_TRUE(pages.selectedPages().empty());
 }
 
-TEST_F(PageControllerTest, deletingEndsTheEditingAndShowsThePlaceOfTheFirstPage) {
+TEST_F(PageControllerTest, deletingFinishesTheInputAndShowsThePlaceOfTheFirstPage) {
     pages.deletePages({1, 2});
     EXPECT_EQ(widths(), (std::vector<int>{100}));
-    EXPECT_EQ(view.editingEnded, 1);
+    EXPECT_EQ(view.inputFinished, 1);
+    EXPECT_EQ(view.selectionEnded, 0) << "it is on another page, or goes with its page";
     EXPECT_EQ(view.scrolledTo, (std::vector<size_t>{0}));
     EXPECT_FALSE(view.actions.at(Action::DELETE_PAGE));
     EXPECT_NE(undoRedo.undoDescription().find("Page deleted"), std::string::npos);
@@ -92,7 +104,7 @@ TEST_F(PageControllerTest, deletingByNumberStaysOnTheCurrentPage) {
     view.current = 2;
     EXPECT_FALSE(pages.deletePagesStayingPut({0, 3})) << "a page which does not exist";
     EXPECT_FALSE(pages.deletePagesStayingPut({0, 1, 2})) << "no page would be left";
-    EXPECT_EQ(view.editingEnded, 0);
+    EXPECT_EQ(view.inputFinished, 0);
     EXPECT_TRUE(pages.deletePagesStayingPut({0}));
     EXPECT_EQ(widths(), (std::vector<int>{110, 120}));
     EXPECT_EQ(view.scrolledTo, (std::vector<size_t>{1}));
@@ -118,6 +130,48 @@ TEST_F(PageControllerTest, appendingPdfPagesWithoutAPdfSaysSo) {
     pages.appendNewPdfPages();
     EXPECT_EQ(view.errors.size(), 1U);
     EXPECT_EQ(doc.getPageCount(), 3U);
+}
+
+// Undo and redo announce the change of the list of pages, and nobody else has to think of the actions
+TEST_F(PageControllerTest, thePageActionsFollowTheNumberOfPages) {
+    doc.deletePage(2);
+    doc.deletePage(1);
+    auto enabled = [&] { return view.actions.at(Action::DELETE_PAGE) && view.actions.at(Action::GOTO_NEXT); };
+    pages.insertPage(std::make_shared<XojPage>(130, 200), 1, false);
+    EXPECT_TRUE(enabled());
+    events.firePageSelected(0);
+    {
+        doc.deletePage(1);
+        events.firePageDeleted(1);
+    }
+    EXPECT_FALSE(view.actions.at(Action::DELETE_PAGE));
+    EXPECT_FALSE(view.actions.at(Action::MOVE_PAGE_TOWARDS_END));
+    EXPECT_FALSE(view.actions.at(Action::GOTO_NEXT));
+}
+
+TEST_F(PageControllerTest, aBackgroundKeepsThePaperColorAndLeavesOutPagesWhichAreGone) {
+    const PageRef gone = std::make_shared<XojPage>(1, 1);
+    const PageRef page = doc.getPage(1);
+    pages.setBackgroundColor(page, Color(0xff000003U));
+    pages.setBackground({page, gone}, {PageType(PageTypeFormat::Graph)});
+    EXPECT_EQ(page->getBackgroundType().format, PageTypeFormat::Graph);
+    EXPECT_EQ(page->getBackgroundColor(), Color(0xff000003U));
+    EXPECT_NE(gone->getBackgroundType().format, PageTypeFormat::Graph);
+    EXPECT_NE(undoRedo.undoDescription().find("Page background changed"), std::string::npos);
+}
+
+TEST_F(PageControllerTest, aPdfPageWhichDoesNotExistChangesNothing) {
+    pages.setBackground({doc.getPage(0)}, PageBackground::ofPdfPage(3));
+    EXPECT_FALSE(doc.getPage(0)->getBackgroundType().isPdfPage());
+    EXPECT_FALSE(undoRedo.canUndo());
+}
+
+TEST_F(PageControllerTest, theSameSizeForAllPagesIsNoStep) {
+    pages.setPageSize({doc.getPage(0)}, {100, 200}, "size");
+    EXPECT_FALSE(undoRedo.canUndo());
+    pages.setPageSize({doc.getPage(0), doc.getPage(1)}, {100, 200}, "size");
+    EXPECT_EQ(widths(), (std::vector<int>{100, 100, 120}));
+    EXPECT_TRUE(undoRedo.canUndo());
 }
 
 }  // namespace

@@ -24,7 +24,6 @@
 #include "model/XojPage.h"
 #include "undo/EditRecorder.h"
 #include "undo/ElementSteps.h"
-#include "undo/MovePagesUndoAction.h"
 #include "undo/MoveUndoAction.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/Registration.h"
@@ -128,12 +127,10 @@ TEST(UndoHookPages, hooksRunInTheOrderTheyWereAddedAndEndWithTheirRegistration) 
 
 TEST(UndoHookPages, aMovedPage) {
     Fixture f;
-    {
-        std::unique_lock lock(*f.control->getDocument());
-        f.control->getDocument()->movePage(0, 2);
-    }
+    EditRecorder edit(*f.control->getDocument());
+    edit.movePages({f.page[0]}, 3);
     // The step names no page: the list of pages changed, no page did
-    f.expectEachTime(std::make_unique<MovePagesUndoAction>(MovePagesUndoAction::computeMoves({0}, 3, 3), 1), {});
+    f.expectEachTime(edit.finish("Move page"), {});
 }
 
 TEST(UndoHookPages, aPastedGroup) {

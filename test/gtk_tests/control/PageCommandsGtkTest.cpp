@@ -198,9 +198,6 @@ protected:
     std::vector<PageRef> originals;
 };
 
-// As the program behaves now: undo and redo of a step which takes pages away do not always update the page actions.
-// Some rows show Delete, "move later" or "next page" enabled in a document of one page.
-
 TEST_F(PageCommandsGtk, insertingAPage) {
     for (const Row& row: std::vector<Row>{
                  {"before the only one",
@@ -209,7 +206,7 @@ TEST_F(PageCommandsGtk, insertingAPage) {
                   {},
                   before,
                   "+841x595 100 @0 D->-ng",
-                  "100 @0 D->-ng",
+                  "100 @0 ------",
                   "+841x595 100 @0 D->-ng"},
                  {"before the first",
                   3,
@@ -233,7 +230,7 @@ TEST_F(PageCommandsGtk, insertingAPage) {
                   {},
                   before,
                   "100 110 +841x595 120 @2 D<>png",
-                  "100 110 120 @2 D<>png",
+                  "100 110 120 @2 D<-p-g",
                   "100 110 +841x595 120 @2 D<>png"},
                  {"after the only one",
                   1,
@@ -241,7 +238,7 @@ TEST_F(PageCommandsGtk, insertingAPage) {
                   {},
                   after,
                   "100 +841x595 @1 D<-p-g",
-                  "100 @0 D->-ng",
+                  "100 @0 ------",
                   "100 +841x595 @1 D<-p-g"},
                  {"after the first",
                   3,
@@ -257,7 +254,7 @@ TEST_F(PageCommandsGtk, insertingAPage) {
                   {},
                   after,
                   "100 110 +841x595 120 @2 D<>png",
-                  "100 110 120 @2 D<>png",
+                  "100 110 120 @2 D<-p-g",
                   "100 110 +841x595 120 @2 D<>png"},
                  {"after the last",
                   3,
@@ -292,7 +289,7 @@ TEST_F(PageCommandsGtk, insertingAPage) {
 
 TEST_F(PageCommandsGtk, duplicatingPages) {
     for (const Row& row: std::vector<Row>{
-                 {"the only one", 1, 0, {}, duplicate, "100 +100 @1 D<-p-g", "100 @0 D->-ng", "100 +100 @1 D<-p-g"},
+                 {"the only one", 1, 0, {}, duplicate, "100 +100 @1 D<-p-g", "100 @0 ------", "100 +100 @1 D<-p-g"},
                  {"the first",
                   3,
                   0,
@@ -307,7 +304,7 @@ TEST_F(PageCommandsGtk, duplicatingPages) {
                   {},
                   duplicate,
                   "100 110 +110 120 @2 D<>png",
-                  "100 110 120 @2 D<>png",
+                  "100 110 120 @2 D<-p-g",
                   "100 110 +110 120 @2 D<>png"},
                  {"the last",
                   3,
@@ -315,7 +312,7 @@ TEST_F(PageCommandsGtk, duplicatingPages) {
                   {},
                   duplicate,
                   "100 110 120 +120 @3 D<-p-g",
-                  "100 110 120 @2 D<>png",
+                  "100 110 120 @2 D<-p-g",
                   "100 110 120 +120 @3 D<-p-g"},
                  {"two selected",
                   3,
@@ -323,7 +320,7 @@ TEST_F(PageCommandsGtk, duplicatingPages) {
                   {2},
                   duplicate,
                   "100 110 120 +100 +120 @3 D<>png",
-                  "100 110 120 @2 D<>png",
+                  "100 110 120 @2 D<-p-g",
                   "100 110 120 +100 +120 @4 D<-p-g"},
                  {"all selected",
                   3,
@@ -331,7 +328,7 @@ TEST_F(PageCommandsGtk, duplicatingPages) {
                   {1, 2},
                   duplicate,
                   "100 110 120 +100 +110 +120 @3 D<>png",
-                  "100 110 120 @2 D<>png",
+                  "100 110 120 @2 D<-p-g",
                   "100 110 120 +100 +110 +120 @5 D<-p-g"},
          }) {
         TearDown();
@@ -351,9 +348,9 @@ TEST_F(PageCommandsGtk, deletingPages) {
                   remove,
                   "100 120 @1 D<-p-g",
                   "100 110 120 @1 D<>png",
-                  "100 120 @1 D<>png"},
-                 {"the last", 3, 2, {}, remove, "100 110 @1 D<-p-g", "100 110 120 @2 D<-p-g", "100 110 @1 D<>png"},
-                 {"two selected", 3, 0, {2}, remove, "110 @0 ------", "100 110 120 @2 D<-p-g", "110 @0 D->-ng"},
+                  "100 120 @1 D<-p-g"},
+                 {"the last", 3, 2, {}, remove, "100 110 @1 D<-p-g", "100 110 120 @2 D<-p-g", "100 110 @1 D<-p-g"},
+                 {"two selected", 3, 0, {2}, remove, "110 @0 ------", "100 110 120 @2 D<-p-g", "110 @0 ------"},
                  {"the last two selected",
                   3,
                   1,
@@ -361,7 +358,7 @@ TEST_F(PageCommandsGtk, deletingPages) {
                   remove,
                   "100 @0 ------",
                   "100 110 120 @2 D<-p-g",
-                  "100 @0 D->-ng"},
+                  "100 @0 ------"},
                  {"all selected", 3, 0, {1, 2}, remove, "100 110 120 @0 ----ng", nullptr, nullptr},
                  {"by number, not the current one",
                   3,
@@ -370,7 +367,7 @@ TEST_F(PageCommandsGtk, deletingPages) {
                   deleteTheLastByNumber,
                   "100 110 @0 D->-ng",
                   "100 110 120 @2 D<-p-g",
-                  "100 110 @1 D<>png"},
+                  "100 110 @1 D<-p-g"},
                  {"by number, the current one",
                   3,
                   0,
@@ -681,56 +678,58 @@ auto PaperCommandsGtk::backgrounds() -> std::vector<PaperRow> {
     using Format = PageTypeFormat;
     const PageType graph(Format::Graph);
     return {
-            {"graph paper", [=, this] { papers().changeCurrentPageBackground(graph); },
+            {"graph paper", [=, this] { papers().changeBackground({control->getCurrentPage()}, graph); },
              "graph 100x200, :image30 110x200, :pdf1 300x200, @0 c", "Undo: Page background changed"},
-            {"the same paper", [=, this] { papers().changeCurrentPageBackground(PageType(Format::Plain)); },
-             "plain 100x200, :image30 110x200, :pdf1 300x200, @0 c", "Undo: Page background changed"},
+            {"the same paper",
+             [=, this] { papers().changeBackground({control->getCurrentPage()}, PageType(Format::Plain)); },
+             "plain 100x200, :image30 110x200, :pdf1 300x200, @0 c", ""},
             {"graph paper on the page with the picture",
              [=, this] {
                  goTo(1);
-                 papers().changeCurrentPageBackground(graph);
+                 papers().changeBackground({control->getCurrentPage()}, graph);
              },
              "plain 100x200, graph 110x200, :pdf1 300x200, @1 c", "Undo: Page background changed"},
             {"graph paper on the page of the PDF",
              [=, this] {
                  goTo(2);
-                 papers().changeCurrentPageBackground(graph);
+                 papers().changeBackground({control->getCurrentPage()}, graph);
              },
              "plain 100x200, :image30 110x200, graph 300x200, @2 c", "Undo: Page background changed"},
             {"a picture",
              [=, this] {
-                 papers().changeCurrentPageBackground(PageType(Format::Image));
+                 papers().changeBackground({control->getCurrentPage()}, PageType(Format::Image));
                  acceptProposal();
              },
              ":image30 30x20, :image30 110x200, :pdf1 300x200, @1 -", "Undo: Page background changed"},
             {"a picture on the page of the PDF",
              [=, this] {
                  goTo(2);
-                 papers().changeCurrentPageBackground(PageType(Format::Image));
+                 papers().changeBackground({control->getCurrentPage()}, PageType(Format::Image));
                  acceptProposal();
              },
              "plain 100x200, :image30 110x200, :image30 30x20, @1 -", "Undo: Page background changed"},
             {"a PDF page",
              [=, this] {
-                 papers().changeCurrentPageBackground(PageType(Format::Pdf));
+                 papers().changeBackground({control->getCurrentPage()}, PageType(Format::Pdf));
                  acceptProposal();
              },
              ":pdf2 300x200, :image30 110x200, :pdf1 300x200, @0 -", "Undo: Page background changed"},
             {"a PDF page instead of the picture",
              [=, this] {
                  goTo(1);
-                 papers().changeCurrentPageBackground(PageType(Format::Pdf));
+                 papers().changeBackground({control->getCurrentPage()}, PageType(Format::Pdf));
                  acceptProposal();
              },
              "plain 100x200, :pdf2 300x200, :pdf1 300x200, @1 -", "Undo: Page background changed"},
             {"graph paper on all pages", [=, this] { papers().applyBackgroundToAllPages(graph); },
              "graph 100x200, graph 110x200, graph 300x200, @0 c", "Undo: Page background changed"},
-            {"the paper of this page on all pages", [=, this] { papers().applyCurrentPageBackgroundToAll(); },
+            {"the paper of this page on all pages",
+             [=, this] { papers().applyBackgroundToAllPages(control->getCurrentPage()->getBackgroundType()); },
              "plain 100x200, plain 110x200, plain 300x200, @0 c", "Undo: Page background changed"},
             {"the picture on all pages",
              [=, this] {
                  goTo(1);
-                 papers().applyCurrentPageBackgroundToAll();
+                 papers().applyBackgroundToAllPages(control->getCurrentPage()->getBackgroundType());
                  acceptProposal();
              },
              ":image30 30x20, :image30 30x20, :image30 30x20, @0 -", "Undo: Page background changed"},
@@ -748,17 +747,17 @@ auto PaperCommandsGtk::backgrounds() -> std::vector<PaperRow> {
              "plain 100x200, :image30 110x200, plain 300x200, @0 c", "Undo: Page background changed"},
             {"a paper for no page",
              [=, this] { papers().applyBackgroundToAllPages(graph, [](const XojPage&) { return false; }); },
-             "plain 100x200, :image30 110x200, :pdf1 300x200, @0 c", "Undo: !! NOTHING !!"},
+             "plain 100x200, :image30 110x200, :pdf1 300x200, @0 c", ""},
     };
 }
 
 auto PaperCommandsGtk::sizesAndColors() -> std::vector<PaperRow> {
     const auto transformAll = [this](xoj::PageChange change) { commands().transformPages({0, 1, 2}, change); };
     return {
-            {"size", [=, this] { papers().changeCurrentPageSize(PaperSize(400, 500)); },
+            {"size", [=, this] { papers().changePageSize({control->getCurrentPage()}, PaperSize(400, 500)); },
              "plain 400x500, :image30 110x200, :pdf1 300x200, @0 c", "Undo: Page background changed"},
-            {"the same size", [=, this] { papers().changeCurrentPageSize(PaperSize(100, 200)); },
-             "plain 100x200, :image30 110x200, :pdf1 300x200, @0 c", "Undo: Page background changed"},
+            {"the same size", [=, this] { papers().changePageSize({control->getCurrentPage()}, PaperSize(100, 200)); },
+             "plain 100x200, :image30 110x200, :pdf1 300x200, @0 c", ""},
             {"size of all pages", [=, this] { papers().applyPageSizeToAllPages(PaperSize(400, 500)); },
              "plain 400x500, :image30 400x500, :pdf1 400x500, @0 c", "Undo: Page background changed"},
             {"size of all pages, the first one has it",
@@ -872,8 +871,7 @@ auto PaperCommandsGtk::fromPlugins() -> std::vector<PaperRow> {
     };
     lua("app.changeCurrentPageBackground('graph', 'm1=20')",
         "graph(m1=20) 100x200, :image30 110x200, :pdf1 300x200, @0 c", "Undo: Page background changed");
-    lua("app.changeCurrentPageBackground('plain')", "plain 100x200, :image30 110x200, :pdf1 300x200, @0 c",
-        "Undo: Page background changed");
+    lua("app.changeCurrentPageBackground('plain')", "plain 100x200, :image30 110x200, :pdf1 300x200, @0 c", "");
     lua("app.changeBackgroundPdfPageNr(2, false)", ":pdf2 300x200, :image30 110x200, :pdf1 300x200, @0 -",
         "Undo: Page background changed");
     lua("app.changeBackgroundPdfPageNr(2, false) --[[ instead of the picture ]]",
@@ -888,7 +886,7 @@ auto PaperCommandsGtk::fromPlugins() -> std::vector<PaperRow> {
     lua("app.setPageSize(400, 500)", "plain 400x500, :image30 110x200, :pdf1 300x200, @0 c", "Undo: Page size changed");
     lua("app.setPageSize(10, 20, true)", "plain 110x220, :image30 110x200, :pdf1 300x200, @0 c",
         "Undo: Page size changed");
-    lua("app.setPageSize(100, 200)", "plain 100x200, :image30 110x200, :pdf1 300x200, @0 c", "Undo: Page size changed");
+    lua("app.setPageSize(100, 200)", "plain 100x200, :image30 110x200, :pdf1 300x200, @0 c", "");
     lua("app.setPageSize(-1000, 0, true)", "plain 100x200, :image30 110x200, :pdf1 300x200, @0 c", "");
     lua("app.setBackgroundName('Paper')", "plain 100x200, :image30 110x200, :pdf1 300x200, @0 c",
         "Undo: Rename background");

@@ -4,7 +4,7 @@
 #include <iterator>   // for back_insert_iterator, back_inserter, begin
 #include <utility>    // for move
 
-#include "model/Element.h"   // for Element, ELEMENT_SHAPE
+#include "model/Element.h"  // for Element, ELEMENT_SHAPE
 #include "model/Layer.h"     // for Layer, Layer::Index
 #include "model/PageType.h"  // for PageType, PageTypeFormat, PageTypeForma...
 #include "model/Shape.h"     // for Shape

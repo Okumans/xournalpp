@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * Makes changes to the layers of pages and writes the undo step for them itself
+ * Makes changes to the pages of the document and to their layers, and writes the undo step for them itself
  *
  * @license GNU GPLv2 or later
  */
@@ -18,7 +18,9 @@
 #include "model/Element.h"                   // for Element, Element::Index, ElementPtr
 #include "model/ElementInsertionPosition.h"  // for InsertionOrder, InsertionOrderRef
 #include "model/Layer.h"                     // for Layer, Layer::Index
+#include "model/PageBackground.h"            // for PageBackground
 #include "model/PageRef.h"                   // for PageRef
+#include "model/PageTransform.h"             // for PageSize
 
 #include "UndoAction.h"  // for UndoActionPtr
 
@@ -26,13 +28,14 @@ class Control;
 class Document;
 
 /**
- * Whoever changes what is on a layer, or the layers of a page, asks the recorder. It notes each operation as it
- * happens, with the positions of that moment, so undoing them in reverse order is exact. The elements and layers it
- * takes off stay alive, and undo puts the very same objects back: older undo steps may point at them.
+ * Whoever changes what is on a layer, the layers of a page, the size or background of a page or the list of pages asks
+ * the recorder. It notes each operation as it happens, with the positions of that moment, so undoing them in reverse
+ * order is exact. The elements, layers and pages it takes off stay alive, and undo puts the very same objects back:
+ * older undo steps may point at them.
  *
  * A recorder may live as long as a gesture; the document is locked only inside its functions, so the caller must not
- * hold the lock (but see Together). It tells no page listener about what it does: the caller redraws as it sees fit.
- * Undo, redo and rollback() do tell them.
+ * hold the lock (but see Together). It tells no listener about what it does: the caller calls tell(), or redraws as it
+ * sees fit if only elements and layers have changed. Undo, redo and rollback() do tell them.
  */
 class EditRecorder {
 public:
@@ -91,11 +94,27 @@ public:
     /// Another layer is in use, 0 for the background. Undo goes back to the one before
     void useLayer(const PageRef& page, Layer::Index id);
 
+    // Pages. The view only follows if it is told, so tell() goes with these. A document needs a page: the caller sees
+    // to it that one is left
+
+    /// The first of them gets this number, the others follow
+    void insertPages(const std::vector<PageRef>& pages, size_t number);
+    /// In any order. Those which are not in the document are left out
+    void removePages(const std::vector<PageRef>& pages);
+    /// Takes them, as one block in the order they have now, to before the page which has this number now. The page
+    /// count is the end
+    void movePages(const std::vector<PageRef>& pages, size_t before);
+    void setPageSize(const PageRef& page, xoj::PageSize size);
+    void setBackground(const PageRef& page, PageBackground background);
+    /// Both at once, for a background which comes with a size
+    void setBackground(const PageRef& page, PageBackground background, xoj::PageSize size);
+
     /// Undo and redo redraw this page as a whole, besides telling about the elements
     void changesWholePage(const PageRef& page);
 
-    /// Tells the pages about all of it, as undo and redo do. For callers which know nothing better
-    void tell() const;
+    /// Tells the listeners of the pages and of the document about all of it, as undo and redo do. Not with the document
+    /// locked
+    void tell();
 
     /// Takes all of it back, as for a cancelled gesture
     void rollback();
@@ -112,6 +131,9 @@ private:
     class ElementsOperation;
     class LayerOperation;
     class UseLayerOperation;
+    class PagesOperation;
+    class MovePagesOperation;
+    class PaperOperation;
     class Step;
 
     struct Log {
@@ -122,10 +144,14 @@ private:
 
         void undo();
         void redo();
-        void tell() const;
+        void tell(const Document& doc);
+        void tellPageList();
+        bool changesPageList() const;
+        PageRef getNewPage() const;
 
         std::vector<std::unique_ptr<Operation>> operations;
         std::vector<PageRef> wholePages;
+        bool undone = false;
     };
 
     auto lockUnlessTogether() -> std::unique_lock<Document>;

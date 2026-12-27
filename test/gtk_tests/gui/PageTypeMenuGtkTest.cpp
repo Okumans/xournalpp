@@ -209,7 +209,8 @@ TEST_F(PageTypeMenuGtkTest, theMenuFollowsTheCurrentPage) {
     EXPECT_EQ(menuState(), entryOf(PageTypeFormat::Plain));
 
     // A change that did not come from the menu, as a plugin makes it
-    control->getPageBackgroundChangeController()->changeCurrentPageBackground(PageType(PageTypeFormat::Graph));
+    control->getPageBackgroundChangeController()->changeBackground({control->getCurrentPage()},
+                                                                   PageType(PageTypeFormat::Graph));
     EXPECT_EQ(menuState(), entryOf(PageTypeFormat::Graph));
 
     control->getPageController().deletePages(control->getPageController().selectedPages());

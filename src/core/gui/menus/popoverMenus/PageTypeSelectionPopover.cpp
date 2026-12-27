@@ -332,10 +332,10 @@ GtkWidget* PageTypeSelectionPopover::createPopover() const {
                 auto [self, popover] =
                         *static_cast<std::tuple<const PageTypeSelectionPopover*, GtkPopover*>*>(pointerTuple);
                 if (self->selectedPT) {
-                    self->controller->changeCurrentPageBackground(self->selectedPT.value());
+                    self->controller->changeBackground({self->control->getCurrentPage()}, self->selectedPT.value());
                 }
                 if (self->selectedPageSize && (!self->selectedPT.has_value() || !self->selectedPT->isSpecial())) {
-                    self->controller->changeCurrentPageSize(self->selectedPageSize.value());
+                    self->controller->changePageSize({self->control->getCurrentPage()}, self->selectedPageSize.value());
                 }
             })),
             new std::tuple<const PageTypeSelectionPopover*, GtkPopover*>(this, GTK_POPOVER(popover)),

@@ -35,13 +35,36 @@ void DocumentHandler::announcePageStructure(Notification notify) {
         notify(dl);
     }
     this->announcing = outer;
-    if (!outer && this->pendingSelection) {
+    if (outer) {
+        return;
+    }
+    if (this->pendingSelection) {
         firePageSelected(*std::exchange(this->pendingSelection, std::nullopt));
+    }
+    firePageListChanged();
+}
+
+void DocumentHandler::firePageListChanged() {
+    if (this->announcingTogether) {
+        this->pageListChanged = true;
+        return;
+    }
+    for (DocumentListener* dl: this->listener) {
+        dl->pageListChanged();
     }
 }
 
-void DocumentHandler::firePageInserted(size_t page) {
-    announcePageStructure([page](DocumentListener* dl) { dl->pageInserted(page); });
+void DocumentHandler::announceTogether(const std::function<void()>& announcements) {
+    this->announcingTogether = true;
+    announcements();
+    this->announcingTogether = false;
+    if (std::exchange(this->pageListChanged, false)) {
+        firePageListChanged();
+    }
+}
+
+void DocumentHandler::firePageInserted(size_t number, const PageRef& page) {
+    announcePageStructure([&](DocumentListener* dl) { dl->pageInserted(number, page); });
 }
 
 void DocumentHandler::firePageDeleted(size_t page) {

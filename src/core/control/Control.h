@@ -60,6 +60,7 @@ class XournalppCursor;
 class PageBackgroundChangeController;
 class PageController;
 class PageNavigation;
+class PaperQuestions;
 class PageTypeHandler;
 class BaseExportJob;
 class LayerController;
@@ -548,12 +549,13 @@ private:
 
     PageTypeHandler* pageTypes;
 
-    std::unique_ptr<PageBackgroundChangeController> pageBackgroundChangeController;
 
     LayerController* layerController;
 
     std::unique_ptr<PageNavigation> pageNavigation;
     std::unique_ptr<PageController> pageController;
+    std::unique_ptr<PaperQuestions> paperQuestions;
+    std::unique_ptr<PageBackgroundChangeController> pageBackgroundChangeController;
 
     std::unique_ptr<GeometryTool> geometryTool;
     std::unique_ptr<GeometryToolController> geometryToolController;
