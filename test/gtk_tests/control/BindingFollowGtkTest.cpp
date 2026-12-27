@@ -97,12 +97,12 @@ protected:
         auto a = Shape::makeClosed(ShapeKind::Rectangle, {{120, 200}, 80, 60, 0.0}, Color(0x000000U), boxStyle);
         a->setId(101);
         boxA = a.get();
-        edit([&] { layer->addElement(std::move(a)); });
+        edit([&](const DocumentWrite& write) { layer->addElement(write, std::move(a)); });
 
         auto b = Shape::makeClosed(ShapeKind::Rectangle, {{360, 200}, 80, 60, 0.0}, Color(0x000000U), boxStyle);
         b->setId(102);
         boxB = b.get();
-        edit([&] { layer->addElement(std::move(b)); });
+        edit([&](const DocumentWrite& write) { layer->addElement(write, std::move(b)); });
 
         ShapeStyle arrowStyle;
         arrowStyle.width = 2.0;
@@ -111,7 +111,7 @@ protected:
         arr->setBinding(ShapeEnd::Start, {boxA->getId()});
         arr->setBinding(ShapeEnd::End, {boxB->getId()});
         arrow = arr.get();
-        edit([&] { layer->addElement(std::move(arr)); });
+        edit([&](const DocumentWrite& write) { layer->addElement(write, std::move(arr)); });
 
         edit([&] { xoj::shape::rerouteBindings(*layer, xoj::shape::LayerBindingTargets(*layer)); });
     }

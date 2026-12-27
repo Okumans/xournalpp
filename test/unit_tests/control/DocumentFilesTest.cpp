@@ -30,6 +30,7 @@
 #include "undo/EmergencySaveRestore.h"
 #include "undo/UndoRedoHandler.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {
@@ -88,7 +89,7 @@ protected:
         ASSERT_NE(tmp, nullptr);
         dir = tmp;
         g_free(tmp);
-        doc.addPage(std::make_shared<XojPage>(100, 100));
+        doc.addPage(xoj::test::writeTo(doc), std::make_shared<XojPage>(100, 100));
 
         settings = std::make_unique<Settings>(dir / "settings.xml");
         settings->setLastSavePath(dir);

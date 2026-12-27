@@ -18,6 +18,7 @@
 #include "gui/inputdevices/InputEvents.h"
 #include "gui/inputdevices/TouchDrawingInputHandler.h"
 #include "gui/widgets/XournalWidget.h"
+#include "model/DocumentWrite.h"
 #include "undo/UndoRedoHandler.h"
 
 #include "ToolFixture.h"
@@ -145,10 +146,10 @@ TEST_F(InputButtonsGtk, touchDrawingIgnoresPalmDuringPenMoveAndEraserGestures) {
 
     auto clearPage = [&]() {
         control->clearSelectionEndText();
-        edit([&] {
+        edit([&](const DocumentWrite& write) {
             Layer* layer = page->getSelectedLayer();
             while (layer->getElementsView().size() > 0) {
-                layer->removeElement(layer->getElementsView().back());
+                layer->removeElement(write, layer->getElementsView().back());
             }
         });
         control->getUndoRedoHandler()->clearContents();

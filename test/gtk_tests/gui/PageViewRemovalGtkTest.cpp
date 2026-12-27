@@ -178,10 +178,10 @@ protected:
         stroke->setWidth(4);
         stroke->addPoint(Point(60, 150));
         stroke->addPoint(Point(400, 150));
-        xoj::test::editDocument(*control, [&] {
-            first->getSelectedLayer()->addElement(std::move(stroke));
-            first->getSelectedLayer()->addElement(
-                    Shape::makeLinear(ShapeKind::Line, {P{100, 300}, P{300, 300}}, Color(0x000000ffU), ShapeStyle{}));
+        xoj::test::editDocument(*control, [&](const DocumentWrite& write) {
+            first->getSelectedLayer()->addElement(write, std::move(stroke));
+            first->getSelectedLayer()->addElement(write, Shape::makeLinear(ShapeKind::Line, {P{100, 300}, P{300, 300}},
+                                                                           Color(0x000000ffU), ShapeStyle{}));
         });
         control->getPageController().duplicatePages(control->getPageController().selectedPages());
         ASSERT_EQ(control->getDocument()->getPageCount(), 2U);

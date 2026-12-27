@@ -242,7 +242,7 @@ protected:
     Stroke* addStroke(double y, Layer* target = nullptr) {
         auto stroke = makeStroke(y);
         Stroke* raw = stroke.get();
-        edit([&] { (target ? target : layer())->addElement(std::move(stroke)); });
+        edit([&](const DocumentWrite& write) { (target ? target : layer())->addElement(write, std::move(stroke)); });
         return raw;
     }
 
@@ -250,7 +250,7 @@ protected:
     T* add(std::unique_ptr<T> element, double x, double y) {
         element->move(x, y);
         T* raw = element.get();
-        edit([&] { layer()->addElement(std::move(element)); });
+        edit([&](const DocumentWrite& write) { layer()->addElement(write, std::move(element)); });
         return raw;
     }
 
@@ -332,7 +332,7 @@ protected:
         stroke->addPoint(Point(x, 250));
         stroke->setWidth(2);
         Stroke* raw = stroke.get();
-        edit([&] { layer()->addElement(std::move(stroke)); });
+        edit([&](const DocumentWrite& write) { layer()->addElement(write, std::move(stroke)); });
         return raw;
     }
 
@@ -340,7 +340,7 @@ protected:
     Shape* addRectangle(double x) {
         auto shape = Shape::makeClosed(ShapeKind::Rectangle, {{x, 150}, 20, 100, 0}, Color(0xff000000U), {});
         Shape* raw = shape.get();
-        edit([&] { layer()->addElement(std::move(shape)); });
+        edit([&](const DocumentWrite& write) { layer()->addElement(write, std::move(shape)); });
         return raw;
     }
 

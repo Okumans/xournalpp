@@ -28,6 +28,7 @@
 #include "control/settings/ThemePreset.h"
 #include "control/tools/LinkHandler.h"
 #include "gui/dialog/SettingsDialog.h"
+#include "model/DocumentWrite.h"
 #include "model/Link.h"
 #include "model/LinkTarget.h"
 
@@ -279,17 +280,11 @@ TEST_F(LateCallbacksGtk, pagesChangeWhileABackgroundJobRuns) {
     state.reached.get_future().wait();
 
     Document* doc = control->getDocument();
-    doc->lock();
-    doc->insertPage(std::make_shared<XojPage>(595, 842), 1);
-    doc->unlock();
+    doc->insertPage(DocumentWrite(*doc), std::make_shared<XojPage>(595, 842), 1);
     control->firePageInserted(1, doc->getPage(1));
-    doc->lock();
-    doc->movePage(1, 0);
-    doc->unlock();
+    doc->movePage(DocumentWrite(*doc), 1, 0);
     control->firePageMoved(1, 0);
-    doc->lock();
-    doc->deletePage(0);
-    doc->unlock();
+    doc->deletePage(DocumentWrite(*doc), 0);
     control->firePageDeleted(0);
     control->fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE);
 
@@ -330,7 +325,7 @@ TEST_F(LateCallbacksGtk, aLinkEditedAfterItsPageViewIsGoneIsLeftAlone) {
     link->setLink(std::make_shared<UrlTarget>("https://example.invalid/old"));
     link->move(100, 100);
     const Link* added = link.get();
-    edit([&] { page->getSelectedLayer()->addElement(std::move(link)); });
+    edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(link)); });
     const auto box = added->getBoundingBox();
 
     auto handler = std::make_unique<LinkHandler>(xournal);

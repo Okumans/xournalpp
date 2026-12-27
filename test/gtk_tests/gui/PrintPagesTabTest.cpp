@@ -431,13 +431,13 @@ TEST_F(PrintSessionPagesTest, PaperTurnsWithThePages) {
     };
     EXPECT_EQ(orientation(), GTK_PAGE_ORIENTATION_PORTRAIT);
     Document* doc = control->getDocument();
-    xoj::test::editDocument(*control, [&] {
+    xoj::test::editDocument(*control, [&](const DocumentWrite& write) {
         for (size_t p = 0; p < doc->getPageCount(); ++p) {
-            doc->getPage(p)->setSize(260, 200);
+            doc->getPage(p)->setSize(write, 260, 200);
         }
     });
     EXPECT_EQ(orientation(), GTK_PAGE_ORIENTATION_LANDSCAPE);
-    xoj::test::editDocument(*control, [&] { doc->getPage(39)->setSize(200, 260); });
+    xoj::test::editDocument(*control, [&](const DocumentWrite& write) { doc->getPage(39)->setSize(write, 200, 260); });
     EXPECT_EQ(orientation(), GTK_PAGE_ORIENTATION_PORTRAIT) << "Mixed";
 }
 

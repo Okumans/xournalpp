@@ -55,6 +55,7 @@
 #include "util/serializing/ObjectOutputStream.h"
 #include "view/overlays/OverlayView.h"
 
+#include "DocumentEdit.h"
 #include "ToastTexts.h"
 #include "ToolFixture.h"
 #include "config.h"
@@ -87,19 +88,19 @@ protected:
     LayerController* layers() const { return control->getLayerController(); }
 
     template <class T>
-    T* add(Layer* layer, char name, std::unique_ptr<T> element) {
+    T* add(const DocumentWrite& write, Layer* layer, char name, std::unique_ptr<T> element) {
         T* raw = element.get();
-        layer->addElement(std::move(element));
+        layer->addElement(write, std::move(element));
         names[raw] = name;
         return raw;
     }
 
-    void addStroke(Layer* layer, char name, double y) {
+    void addStroke(const DocumentWrite& write, Layer* layer, char name, double y) {
         auto s = std::make_unique<Stroke>();
         s->setWidth(3);
         s->addPoint(Point(80, y));
         s->addPoint(Point(180, y));
-        add(layer, name, std::move(s));
+        add(write, layer, name, std::move(s));
     }
 
     void prepare() {
@@ -121,21 +122,21 @@ protected:
         layers()->addNewLayer(false);
         layers()->switchToLay(2);
         names.clear();
-        edit([&] {
+        edit([&](const DocumentWrite& write) {
             const auto& l = page->getLayers();
-            addStroke(l[0], 'a', 60);
-            addStroke(l[0], 'b', 90);
-            addStroke(l[1], 'c', 120);
-            addStroke(l[1], 'd', 150);
+            addStroke(write, l[0], 'a', 60);
+            addStroke(write, l[0], 'b', 90);
+            addStroke(write, l[1], 'c', 120);
+            addStroke(write, l[1], 'd', 150);
             auto text = std::make_unique<Text>();
             text->setFont(XojFont("Sans", 20));
             text->setText("hello");
             text->move(300, 100);
-            add(l[1], 'T', std::move(text));
-            auto* box = add(l[1], 'R',
+            add(write, l[1], 'T', std::move(text));
+            auto* box = add(write, l[1], 'R',
                             Shape::makeClosed(ShapeKind::Rectangle, {{360, 240}, 100, 60, 0}, Color(0x112233U), {}));
             auto* arrow = add(
-                    l[1], 'W',
+                    write, l[1], 'W',
                     Shape::makeLinear(ShapeKind::Arrow, std::vector<xoj::util::Point<double>>{{500, 400}, {380, 270}},
                                       Color(0x112233U), {}));
             arrow->setBinding(ShapeEnd::End, {box->getId()});
@@ -144,14 +145,14 @@ protected:
             link->setLink(std::make_shared<UrlTarget>("https://example.invalid/"));
             link->setFont(XojFont("Sans", 20));
             link->move(80, 300);
-            add(l[1], 'L', std::move(link));
+            add(write, l[1], 'L', std::move(link));
             auto formula = std::make_unique<TexImage>();
             formula->move(80, 400);
-            add(l[1], 'F', std::move(formula));
-            addStroke(l[1], 'e', 180);
+            add(write, l[1], 'F', std::move(formula));
+            addStroke(write, l[1], 'e', 180);
             xoj::shape::rerouteBindings(*l[1], xoj::shape::LayerBindingTargets(*l[1]));
-            addStroke(l[2], 'g', 210);
-            addStroke(l[2], 'h', 240);
+            addStroke(write, l[2], 'g', 210);
+            addStroke(write, l[2], 'h', 240);
         });
         page->firePageChanged();
         pump();

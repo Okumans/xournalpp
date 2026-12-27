@@ -26,6 +26,7 @@
 #include "control/xojfile/SaveHandler.h"
 #include "undo/UndoRedoHandler.h"
 
+#include "DocumentEdit.h"
 #include "HeldWorker.h"
 #include "ToolFixture.h"
 
@@ -222,7 +223,7 @@ TEST_F(SavedPreview, inAContainerWithItsPdf) {
 }
 
 TEST_F(SavedPreview, inPlainXml) {
-    page->setBackgroundType(PageType(PageTypeFormat::Lined));
+    page->setBackgroundType(xoj::test::writeTo(*page), PageType(PageTypeFormat::Lined));
     expectSameFileAsWithThePreviewFirst();
     EXPECT_TRUE(zipEntries(dir / "doc.xopp").empty());
     EXPECT_NE(gunzip(dir / "doc.xopp").find("<preview>"), std::string::npos);

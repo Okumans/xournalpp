@@ -21,6 +21,7 @@
 #include "control/tools/TextEditor.h"
 #include "gui/PageView.h"
 #include "gui/XournalView.h"
+#include "model/DocumentWrite.h"
 #include "model/Shape.h"
 #include "model/Stroke.h"
 #include "model/Text.h"
@@ -48,7 +49,7 @@ protected:
         stroke->addPoint(Point(100, y));
         stroke->addPoint(Point(200, y));
         Stroke* raw = stroke.get();
-        edit([&] { layerOf(0)->addElement(std::move(stroke)); });
+        edit([&](const DocumentWrite& write) { layerOf(0)->addElement(write, std::move(stroke)); });
         return raw;
     }
 
@@ -116,7 +117,7 @@ TEST_F(DuplicatePageGtk, theCopyShowsTheTextBeingEdited) {
     text->setFont(XojFont("Sans", 20));
     text->setText("old");
     text->move(100, 100);
-    edit([&] { layerOf(0)->addElement(std::move(text)); });
+    edit([&](const DocumentWrite& write) { layerOf(0)->addElement(write, std::move(text)); });
     choose(TOOL_TEXT);
     view->startText(110, 112);
     ASSERT_NE(view->getTextEditor(), nullptr);
@@ -126,7 +127,7 @@ TEST_F(DuplicatePageGtk, theCopyShowsTheTextBeingEdited) {
 TEST_F(DuplicatePageGtk, theCopyShowsTheShapeLabelBeingTyped) {
     auto shape = Shape::makeClosed(ShapeKind::Rectangle, {{150, 150}, 100, 80, 0}, Color(0xff000000U), {});
     const Shape* raw = shape.get();
-    edit([&] { layerOf(0)->addElement(std::move(shape)); });
+    edit([&](const DocumentWrite& write) { layerOf(0)->addElement(write, std::move(shape)); });
     choose(TOOL_TEXT);
     ASSERT_TRUE(view->startShapeLabel(raw->getElementId(), 150, 150));
     ASSERT_NE(view->getTextEditor(), nullptr);

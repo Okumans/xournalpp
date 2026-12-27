@@ -45,6 +45,7 @@
 #include "util/Color.h"
 #include "util/Rectangle.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 using namespace xoj::stylebar;
@@ -97,7 +98,7 @@ protected:
         std::vector<SelectedElement> selected;
         for (auto& e: elements) {
             selected.push_back({e.get(), static_cast<Element::Index>(layer->getElements().size())});
-            layer->addElement(std::move(e));
+            layer->addElement(xoj::test::writeTo(*layer), std::move(e));
         }
         contents->setElements(selected);
         return contents;

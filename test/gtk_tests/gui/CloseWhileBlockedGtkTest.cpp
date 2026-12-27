@@ -128,9 +128,7 @@ protected:
     void expectClosedOnce() {
         ASSERT_TRUE(waitFor([&] { return pageCount() == 0; }, 10)) << "the request was forgotten";
         Document* doc = control->getDocument();
-        doc->lock();
-        doc->addPage(std::make_shared<XojPage>(595, 842));
-        doc->unlock();
+        doc->addPage(DocumentWrite(*doc), std::make_shared<XojPage>(595, 842));
         runMainLoop(100);  // A second close must not happen: give it the time to
         EXPECT_EQ(pageCount(), 1U) << "closed a second time";
     }

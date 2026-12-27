@@ -20,6 +20,7 @@
 #include "control/zoom/ZoomControl.h"
 #include "gui/PageView.h"
 #include "gui/XournalView.h"
+#include "model/DocumentWrite.h"
 #include "model/Stroke.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -65,7 +66,9 @@ protected:
         stroke->addPoint(Point(x1, y1));
         stroke->addPoint(Point(x2, y2));
         Stroke* raw = stroke.get();
-        edit([&] { pageAt(pageNo)->getSelectedLayer()->addElement(std::move(stroke)); });
+        edit([&](const DocumentWrite& write) {
+            pageAt(pageNo)->getSelectedLayer()->addElement(write, std::move(stroke));
+        });
         pageAt(pageNo)->firePageChanged();
         return raw;
     }
@@ -157,7 +160,7 @@ TEST_P(SelectionDropGtk, aDragToAnotherPageIsOneUndoStep) {
         control->getUndoRedoHandler()->undo();
         EXPECT_EQ(where(), before);
         EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
-        edit([&] { pageAt(1)->getSelectedLayer()->removeElement(s); });
+        edit([&](const DocumentWrite& write) { pageAt(1)->getSelectedLayer()->removeElement(write, s); });
         control->getUndoRedoHandler()->clearContents();
     }
 }

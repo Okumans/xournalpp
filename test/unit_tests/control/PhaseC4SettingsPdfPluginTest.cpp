@@ -44,6 +44,8 @@
 #include "util/ElementRange.h"
 #include "util/raii/CairoWrappers.h"
 
+#include "DocumentEdit.h"
+
 #ifdef ENABLE_PLUGINS
 #include "plugin/Plugin.h"
 extern "C" {
@@ -294,8 +296,9 @@ TEST(PhaseC4SettingsPdfPluginTest, PdfExportHandlesZeroPageDocOutOfRangeAndNullP
 
     Document onePageDoc(nullptr);
     auto page = std::make_shared<XojPage>(200.0, 200.0);
-    page->setBackgroundPdfPageNr(0);  // PDF page 0 does not exist -> doc->getPdfPage(0) == nullptr
-    onePageDoc.addPage(page);
+    page->setBackgroundPdfPageNr(xoj::test::writeTo(*page),
+                                 0);  // PDF page 0 does not exist -> doc->getPdfPage(0) == nullptr
+    onePageDoc.addPage(xoj::test::writeTo(onePageDoc), page);
 
     XojCairoPdfExport cairoExport(&onePageDoc, nullptr);
     const fs::path outPdf = tmp.dir / "clamped.pdf";
@@ -417,7 +420,7 @@ TEST(PhaseC4SettingsPdfPluginTest, LuaAddImagesFailureKeepsStackBalancedAndOrder
 
     auto ctrl = makeHeadlessControl();
     auto page = std::make_shared<XojPage>(200.0, 400.0);
-    ctrl->getDocument()->addPage(page);
+    ctrl->getDocument()->addPage(xoj::test::writeTo(*ctrl->getDocument()), page);
 
     Plugin plugin(ctrl.get(), "LuaSafetyTest", tmp.dir);
     plugin.loadScript();

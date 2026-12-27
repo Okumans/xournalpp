@@ -109,7 +109,7 @@ protected:
         style.pathMode = pathMode;
         auto owned = Shape::makeLinear(kind, std::move(pts), Color(0x000000ffU), style);
         Shape* raw = owned.get();
-        edit([&] { page->getSelectedLayer()->addElement(std::move(owned)); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(owned)); });
         return raw;
     }
 
@@ -119,7 +119,7 @@ protected:
         style.width = 2.0;
         auto owned = Shape::makeClosed(ShapeKind::Rectangle, {centre, w, h, 0.0}, Color(0x000000ffU), style);
         Shape* raw = owned.get();
-        edit([&] { page->getSelectedLayer()->addElement(std::move(owned)); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(owned)); });
         return raw;
     }
 

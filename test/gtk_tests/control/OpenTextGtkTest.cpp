@@ -27,6 +27,7 @@
 #include "control/pages/PageController.h"
 #include "control/tools/TextEditor.h"
 #include "control/xojfile/LoadHandler.h"
+#include "model/DocumentWrite.h"
 #include "model/Shape.h"
 #include "model/Text.h"
 #include "undo/UndoRedoHandler.h"
@@ -102,7 +103,7 @@ protected:
         text->setText(content);
         text->move(100, y);
         Text* ptr = text.get();
-        edit([&] { page->getSelectedLayer()->addElement(std::move(text)); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(text)); });
         page->firePageChanged();
         return ptr;
     }
@@ -116,7 +117,7 @@ protected:
             shape->setLabel(std::move(text));
         }
         Shape* ptr = shape.get();
-        edit([&] { page->getSelectedLayer()->addElement(std::move(shape)); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(shape)); });
         page->firePageChanged();
         return ptr;
     }

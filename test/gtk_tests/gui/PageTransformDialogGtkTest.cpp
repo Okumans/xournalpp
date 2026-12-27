@@ -108,7 +108,8 @@ protected:
         stroke->setWidth(2);
         stroke->addPoint(Point(300, 200));
         stroke->addPoint(Point(380, 280));
-        annotated->getLayers().front()->addElement(std::move(stroke));
+        annotated->getLayers().front()->addElement(xoj::test::writeTo(*annotated->getLayers().front()),
+                                                   std::move(stroke));
         for (const auto& page: {annotated, std::make_shared<XojPage>(400.0, 300.0)}) {
             fixture.control->getPageController().insertPage(page, doc().getPageCount(), false);
         }
@@ -331,9 +332,9 @@ TEST_F(PageTransformDialogTest, ManyPagesInAWindow) {
     std::vector<size_t> all{0, 1, 2};
     {
         const auto page = doc().getPage(1);
-        xoj::test::editDocument(*fixture.control, [&] {
+        xoj::test::editDocument(*fixture.control, [&](const DocumentWrite& write) {
             for (size_t i = 3; i < 500; ++i) {
-                doc().addPage(std::make_shared<XojPage>(*page));
+                doc().addPage(write, std::make_shared<XojPage>(*page));
                 all.push_back(i);
             }
         });

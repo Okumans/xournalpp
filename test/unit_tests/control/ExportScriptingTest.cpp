@@ -31,6 +31,7 @@
 #include "model/XojPage.h"
 #include "plugin/Plugin.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {
@@ -62,10 +63,7 @@ struct TempDir {
 
 using Names = std::vector<std::string>;
 
-struct PageWithLayers: XojPage {
-    using XojPage::addLayer;
-};
-void addLayerTo(const PageRef& page, Layer* layer) { static_cast<PageWithLayers*>(page.get())->addLayer(layer); }
+void addLayerTo(const PageRef& page, Layer* layer) { page->addLayer(xoj::test::writeTo(*page), layer); }
 
 /// A thick horizontal line across the page at height y
 void addLine(Layer* layer, double y) {
@@ -74,7 +72,7 @@ void addLine(Layer* layer, double y) {
     stroke->setColor(Color(0x000000U));
     stroke->addPoint(Point(0, y));
     stroke->addPoint(Point(WIDTH, y));
-    layer->addElement(std::move(stroke));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(stroke));
 }
 
 struct Doc {
@@ -82,7 +80,7 @@ struct Doc {
     Document doc{&handler};
     explicit Doc(size_t pages) {
         for (size_t i = 0; i < pages; ++i) {
-            doc.addPage(std::make_shared<XojPage>(WIDTH, HEIGHT));
+            doc.addPage(xoj::test::writeTo(doc), std::make_shared<XojPage>(WIDTH, HEIGHT));
         }
     }
 };
@@ -323,7 +321,8 @@ TEST(ExportScripting, LuaExportAcceptsPdfSvgAndPngOnly) {
     paths.addSearchDirectory(fs::path(PROJECT_BINARY_DIR) / "ui");
     paths.addSearchDirectory(fs::path(PROJECT_SOURCE_DIR) / "ui");
     auto control = std::make_unique<Control>(nullptr, &paths);
-    control->getDocument()->addPage(std::make_shared<XojPage>(WIDTH, HEIGHT));
+    control->getDocument()->addPage(xoj::test::writeTo(*control->getDocument()),
+                                    std::make_shared<XojPage>(WIDTH, HEIGHT));
 
     for (const char* name: {"a.pdf", "b.svg", "c.png", "f.PNG", "g.PDF", "j.SVG"}) {
         EXPECT_EQ(luaExport(control.get(), tmp, "{outputFile = " + quoted(out / name) + "}"), "") << name;

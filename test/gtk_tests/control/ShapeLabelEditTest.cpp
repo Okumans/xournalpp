@@ -172,7 +172,7 @@ protected:
         style.corners = ShapeCorners::Sharp;
         auto shape = Shape::makeClosed(ShapeKind::Rectangle, {{200, 150}, 200, height, 0}, Color(0xff0000ffU), style);
         Shape* raw = shape.get();
-        edit([&] { page->getSelectedLayer()->addElement(std::move(shape)); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(shape)); });
         return raw;
     }
 
@@ -223,7 +223,7 @@ TEST_F(ShapeLabelEdit, DoubleClickOpensEditorOnUnselectedShape) {
         EXPECT_EQ(window->getXournal()->getSelection(), nullptr);
         pageView->endText();
         EXPECT_FALSE(control->getUndoRedoHandler()->canUndo()) << "opening and closing adds no undo step";
-        edit([&] { page->getSelectedLayer()->clearNoFree(); });  // frees the shape
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->clearNoFree(write); });  // frees the shape
     }
 }
 
@@ -366,7 +366,7 @@ TEST_F(ShapeLabelEdit, TextBoxOnTopWins) {
     text->setText("On top");
     text->setFont(XojFont("Sans", 14));
     text->move(180, 140);
-    edit([&] { page->getSelectedLayer()->addElement(std::move(text)); });
+    edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(text)); });
     doubleClick(185, 147);
     ASSERT_NE(editor(), nullptr);
     EXPECT_EQ(editor()->getLabelShape(), nullptr) << "the text box is edited, not the label";
@@ -378,7 +378,7 @@ TEST_F(ShapeLabelEdit, ArrowLabel) {
     ShapeStyle style;
     auto owned = Shape::makeLinear(ShapeKind::Arrow, {{100, 300}, {400, 300}}, Color(0x000000ffU), style);
     Shape* arrow = owned.get();
-    edit([&] { page->getSelectedLayer()->addElement(std::move(owned)); });
+    edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(owned)); });
     doubleClick(250, 300);
     ASSERT_NE(editor(), nullptr);
     EXPECT_EQ(editor()->getLabelShape(), arrow);
@@ -502,7 +502,7 @@ TEST_F(ShapeLabelEdit, DoubleClickInsideAnOpenLabelSelectsAWord) {
                 << "the double-click selects the word under it";
         pageView->endText();
         EXPECT_EQ(shape->getLabel()->getText(), "Hello world");
-        edit([&] { page->getSelectedLayer()->clearNoFree(); });  // frees the shape
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->clearNoFree(write); });  // frees the shape
     }
 }
 
@@ -522,7 +522,7 @@ TEST_F(ShapeLabelEdit, PaletteColoursTheLabelWithEverySelectTool) {
         pageView->endText();
         ASSERT_NE(shape->getLabel(), nullptr);
         EXPECT_EQ(shape->getLabel()->getColor(), Color(0xff00aa00U));
-        edit([&] { page->getSelectedLayer()->clearNoFree(); });  // frees the shape
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->clearNoFree(write); });  // frees the shape
     }
 }
 
@@ -536,7 +536,7 @@ TEST_F(ShapeLabelEdit, StyleRowCannotReachALabelThatIsBeingEdited) {
     auto other = Shape::makeClosed(ShapeKind::Rectangle, {{500, 400}, 100, 60, 0}, Color(0xff00ff00U), {});
     other->setLabel(label("other"));
     Shape* otherRaw = other.get();
-    edit([&] { page->getSelectedLayer()->addElement(std::move(other)); });
+    edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(other)); });
 
     auto* controller = control->getStyleBarController();
     ASSERT_NE(controller, nullptr);
@@ -754,7 +754,7 @@ TEST_F(ShapeLabelEdit, ResizeClampSidesCornerRotatedEnlargeAndUndo) {
         EXPECT_NEAR(shape->getFrame().angle, originalFrame.angle, 1e-6);
         EXPECT_FALSE(undo->canUndo());
 
-        edit([&] { page->getSelectedLayer()->clearNoFree(); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->clearNoFree(write); });
     }
 
     // 2. Width (right) drag clamp when shrinking forces wrapping taller than the box
@@ -774,7 +774,7 @@ TEST_F(ShapeLabelEdit, ResizeClampSidesCornerRotatedEnlargeAndUndo) {
         control->clearSelection();
         EXPECT_TRUE(shape->labelFits(shape->getFrame()));
 
-        edit([&] { page->getSelectedLayer()->clearNoFree(); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->clearNoFree(write); });
     }
 
     // 3. Corner (bottom-right) drag clamp
@@ -793,7 +793,7 @@ TEST_F(ShapeLabelEdit, ResizeClampSidesCornerRotatedEnlargeAndUndo) {
         control->clearSelection();
         EXPECT_TRUE(shape->labelFits(shape->getFrame()));
 
-        edit([&] { page->getSelectedLayer()->clearNoFree(); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->clearNoFree(write); });
     }
 
     // 4. Rotated 30° bottom drag clamp
@@ -804,7 +804,7 @@ TEST_F(ShapeLabelEdit, ResizeClampSidesCornerRotatedEnlargeAndUndo) {
         auto owned = Shape::makeClosed(ShapeKind::Rectangle, {{200, 150}, 160, 80, angle}, Color(0xff0000ffU), style);
         owned->setLabel(label(THREE_LINE));
         Shape* shape = owned.get();
-        edit([&] { page->getSelectedLayer()->addElement(std::move(owned)); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(owned)); });
 
         auto selected = SelectionFactory::createFromElementOnActiveLayer(control.get(), page, pageView, shape);
         window->getXournal()->setSelection(selected.release());
@@ -849,7 +849,7 @@ TEST_F(ShapeLabelEdit, ResizedShapeStillSelectedRendersUnstretchedStroke) {
     auto owned = Shape::makeClosed(ShapeKind::Rectangle, {{220, 200}, 260, 80, 0.0}, Colors::red, style);
     owned->setLabel(label("this is something"));
     Shape* shape = owned.get();
-    edit([&] { page->getSelectedLayer()->addElement(std::move(owned)); });
+    edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(owned)); });
 
     auto selected = SelectionFactory::createFromElementOnActiveLayer(control.get(), page, pageView, shape);
     window->getXournal()->setSelection(selected.release());

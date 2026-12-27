@@ -15,6 +15,7 @@
 #include "model/XojPage.h"
 #include "undo/ShapeLabelUndoAction.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {
@@ -67,7 +68,7 @@ TEST(ShapeLabelUndoAction, UndoAndRedoRestoreTheLabelAndTheGrownFrame) {
     for (const double angle: {0.0, 0.6}) {
         auto owned = rectangle(angle);
         Shape* shape = owned.get();
-        layer->addElement(std::move(owned));
+        layer->addElement(xoj::test::writeTo(*layer), std::move(owned));
         const auto before = shape->getGeometry();
 
         auto action = editLabel(page, shape, label(LONG_TEXT));
@@ -93,7 +94,7 @@ TEST(ShapeLabelUndoAction, UndoAfterScaleRestoresTheVisibleFrame) {
         ShapeStyle style;
         auto owned = Shape::makeClosed(ShapeKind::Rectangle, {{200, 150}, 140, 100, angle}, Color(0xff0000U), style);
         Shape* shape = owned.get();
-        layer->addElement(std::move(owned));
+        layer->addElement(xoj::test::writeTo(*layer), std::move(owned));
         shape->setLabel(label("short"));
         const auto original = shape->getGeometry();
         ASSERT_DOUBLE_EQ(original.frame.height, 100);
@@ -128,7 +129,7 @@ TEST(ShapeLabelUndoAction, RemovingALabelIsUndone) {
     auto* layer = page->getSelectedLayer();
     auto owned = rectangle(0);
     Shape* shape = owned.get();
-    layer->addElement(std::move(owned));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(owned));
     shape->setLabel(label(LONG_TEXT));
     const auto withLabel = shape->getGeometry();
 
@@ -151,7 +152,7 @@ TEST(ShapeLabelUndoAction, LinearShapesHaveNoFrameToRestore) {
     ShapeStyle style;
     auto owned = Shape::makeLinear(ShapeKind::Arrow, {{100, 100}, {400, 100}}, Color(0xff0000U), style);
     Shape* shape = owned.get();
-    layer->addElement(std::move(owned));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(owned));
 
     auto action = editLabel(page, shape, label("go"));
     ASSERT_TRUE(action->undo(control.get()));

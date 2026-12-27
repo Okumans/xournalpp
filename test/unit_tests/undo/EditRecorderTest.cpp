@@ -29,6 +29,7 @@
 #include "undo/EditRecorder.h"
 #include "util/OutputStream.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {
@@ -50,11 +51,7 @@ struct EventLog: PageListener {
     int looks = 0;
 };
 
-/// Layers without the window's LayerController
-struct PageWithLayers: XojPage {
-    using XojPage::addLayer;
-};
-void addLayerTo(const PageRef& page) { static_cast<PageWithLayers&>(*page).addLayer(new Layer()); }
+void addLayerTo(const PageRef& page) { page->addLayer(xoj::test::writeTo(*page), new Layer()); }
 
 class Fixture {
 public:
@@ -63,11 +60,11 @@ public:
             auto page = std::make_shared<XojPage>(500, 500);
             addLayerTo(page);
             addLayerTo(page);
-            doc.addPage(page);
+            doc.addPage(xoj::test::writeTo(doc), page);
             pages.push_back(page);
             for (Layer* layer: page->getLayers()) {
                 for (size_t i = below(7); i > 0; --i) {
-                    layer->addElement(stroke());
+                    layer->addElement(xoj::test::writeTo(*layer), stroke());
                 }
             }
         }
@@ -215,7 +212,7 @@ public:
                 case 5: {
                     auto added = std::make_unique<Layer>();
                     for (size_t i = below(3); i > 0; --i) {
-                        added->addElement(stroke());
+                        added->addElement(xoj::test::writeTo(*added), stroke());
                     }
                     const Layer* raw = added.get();
                     const size_t index = below(page->getLayerCount() + 1);
@@ -355,7 +352,7 @@ TEST(EditRecorderTest, changesWhichChangeNothingMakeNoStep) {
     const PageRef& page = f.pages[0];
     Layer& layer = *page->getLayers()[0];
     for (int i = 0; i < 3; ++i) {
-        layer.addElement(f.stroke());
+        layer.addElement(xoj::test::writeTo(layer), f.stroke());
     }
     const std::string start = f.state();
     EditRecorder edit(f.doc);
@@ -377,7 +374,7 @@ TEST(EditRecorderTest, changesWhichChangeNothingMakeNoStep) {
 TEST(EditRecorderTest, layerChangesTellTheListAndTheLook) {
     Fixture f(1);
     const PageRef& page = f.pages[0];
-    page->setSelectedLayerId(1);
+    page->setSelectedLayerId(xoj::test::writeTo(*page), 1);
     EventLog log(page);
     EditRecorder edit(f.doc);
     edit.insertLayer(page, std::make_unique<Layer>(), 1);
@@ -387,7 +384,7 @@ TEST(EditRecorderTest, layerChangesTellTheListAndTheLook) {
     const auto inserted = edit.finish("Insert layer");
 
     Layer& full = *page->getLayers()[0];
-    full.addElement(f.stroke());
+    full.addElement(xoj::test::writeTo(full), f.stroke());
     edit.moveLayer(page, full, 2);
     edit.useLayer(page, 1);
     const auto moved = edit.finish("Move layer");
@@ -464,7 +461,7 @@ class PagesFixture {
 public:
     explicit PagesFixture(unsigned seed): random(seed), doc(&handler) {
         for (size_t i = 2 + below(6); i > 0; --i) {
-            doc.addPage(newPage());
+            doc.addPage(xoj::test::writeTo(doc), newPage());
         }
     }
 

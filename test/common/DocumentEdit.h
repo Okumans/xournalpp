@@ -24,6 +24,17 @@ inline auto writeTo(const Document& doc) -> DocumentWrite {
     return doc.isShared() ? DocumentWrite(changed) : DocumentWrite::unshared(changed);
 }
 
+/// For one change of a page or layer: with the lock of the document it is in. If it is in none, nobody has to be kept
+/// out
+inline auto writeTo(const XojPage& page) -> DocumentWrite {
+    static Document none(nullptr);
+    return page.getDocument() ? writeTo(*page.getDocument()) : DocumentWrite::unshared(none);
+}
+inline auto writeTo(const Layer& layer) -> DocumentWrite {
+    static const XojPage none(1, 1);
+    return writeTo(layer.getPage() ? *layer.getPage() : none);
+}
+
 /// Several changes of the document of an application under one lock. `change` gets the lock if it asks for it.
 /// Control's own functions and the undo actions lock by themselves and are not to be called from `change`
 template <class Change>

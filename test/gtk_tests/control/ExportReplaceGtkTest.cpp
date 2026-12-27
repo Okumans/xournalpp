@@ -26,6 +26,7 @@
 #include "control/exportformat/ExportFormatRegistry.h"
 #include "control/jobs/ExportParameters.h"
 #include "gui/dialog/FileChooserFiltersHelper.h"
+#include "model/DocumentWrite.h"
 #include "model/XojPage.h"
 
 #include "ToolFixture.h"
@@ -78,7 +79,9 @@ protected:
             GTEST_SKIP() << "Requires a GTK display";
         }
         setUp();
-        edit([&] { control->getDocument()->addPage(std::make_shared<XojPage>(100.0, 100.0)); });
+        edit([&](const DocumentWrite& write) {
+            control->getDocument()->addPage(write, std::make_shared<XojPage>(100.0, 100.0));
+        });
         gchar* tmp = g_dir_make_tmp("xoj-export-XXXXXX", nullptr);
         ASSERT_NE(tmp, nullptr);
         dir = tmp;

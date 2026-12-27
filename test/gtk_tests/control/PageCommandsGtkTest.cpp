@@ -24,6 +24,7 @@
 #include "control/pages/PageController.h"
 #include "control/pagetype/PageTypeHandler.h"
 #include "control/xojfile/SaveHandler.h"
+#include "model/DocumentWrite.h"
 #include "model/PageTransform.h"
 #include "model/PaperSize.h"
 #include "model/XojPage.h"
@@ -109,9 +110,9 @@ protected:
     /// Pages of the widths 100, 110, 120, ... and the height 200, so that each is known again
     void setUpPages(size_t count) {
         makePages(count);
-        edit([&] {
+        edit([&](const DocumentWrite& write) {
             for (size_t i = 0; i < count; ++i) {
-                control->getDocument()->getPage(i)->setSize(100 + 10 * static_cast<double>(i), 200);
+                control->getDocument()->getPage(i)->setSize(write, 100 + 10 * static_cast<double>(i), 200);
             }
         });
         for (size_t i = 0; i < count; ++i) {
@@ -614,12 +615,12 @@ public:
             fs::remove(png, ec);
         }
         ASSERT_FALSE(picture.isEmpty());
-        edit([&] {
-            doc->getPage(0)->setBackgroundType(PageType(PageTypeFormat::Plain));
-            doc->getPage(1)->setBackgroundType(PageType(PageTypeFormat::Image));
-            doc->getPage(1)->setBackgroundImage(picture);
-            doc->getPage(2)->setBackgroundPdfPageNr(0);
-            doc->getPage(2)->setSize(300, 200);
+        edit([&](const DocumentWrite& write) {
+            doc->getPage(0)->setBackgroundType(write, PageType(PageTypeFormat::Plain));
+            doc->getPage(1)->setBackgroundType(write, PageType(PageTypeFormat::Image));
+            doc->getPage(1)->setBackgroundImage(write, picture);
+            doc->getPage(2)->setBackgroundPdfPageNr(write, 0);
+            doc->getPage(2)->setSize(write, 300, 200);
         });
         control->fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE);
         control->getUndoRedoHandler()->clearContents();

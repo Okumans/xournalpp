@@ -235,7 +235,8 @@ protected:
             layers()->addNewLayer(false);
         }
         for (size_t i = 0; i < names.size(); ++i) {
-            layers()->getCurrentPage()->getLayers()[i]->setName(std::string(1, names[i]));
+            layers()->getCurrentPage()->getLayers()[i]->setName(
+                    xoj::test::writeTo(*layers()->getCurrentPage()->getLayers()[i]), std::string(1, names[i]));
         }
         layers()->fireRebuildLayerMenu();
         runMainLoop();

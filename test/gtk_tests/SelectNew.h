@@ -18,6 +18,7 @@
 #include "control/Control.h"
 #include "control/tools/EditSelection.h"
 #include "model/Document.h"
+#include "model/DocumentWrite.h"
 #include "model/Layer.h"
 
 namespace xoj::test {
@@ -26,10 +27,7 @@ namespace xoj::test {
 inline auto selectNew(Control* control, const PageRef& page, Layer* layer, XojPageView* view, ElementPtr element)
         -> std::unique_ptr<EditSelection> {
     const Element* e = element.get();
-    {
-        std::lock_guard lock(*control->getDocument());
-        layer->addElement(std::move(element));
-    }
+    layer->addElement(DocumentWrite(*control->getDocument()), std::move(element));
     return SelectionFactory::createFromElementOnLayer(control, page, layer, view, e);
 }
 

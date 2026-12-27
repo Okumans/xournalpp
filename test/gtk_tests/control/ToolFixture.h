@@ -165,7 +165,7 @@ public:
         stroke->addPoint(Point(60, y));
         stroke->addPoint(Point(200, y));
         Stroke* ptr = stroke.get();
-        edit([&] { page->getSelectedLayer()->addElement(std::move(stroke)); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(stroke)); });
         page->firePageChanged();
         return ptr;
     }

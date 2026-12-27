@@ -142,14 +142,14 @@ protected:
     Shape* addLine(ShapeKind kind, P a, P b) {
         auto owned = Shape::makeLinear(kind, {a, b}, Color(0x000000ffU), ShapeStyle{});
         Shape* raw = owned.get();
-        edit([&] { page->getSelectedLayer()->addElement(std::move(owned)); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(owned)); });
         return raw;
     }
 
     Shape* addRectangle() {
         auto owned = Shape::makeClosed(ShapeKind::Rectangle, {{400, 300}, 80, 60, 0}, Color(0x000000ffU), ShapeStyle{});
         Shape* raw = owned.get();
-        edit([&] { page->getSelectedLayer()->addElement(std::move(owned)); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(owned)); });
         return raw;
     }
 
@@ -327,7 +327,7 @@ TEST_F(EndpointHandle, DragMovesOnlyThatEndAndUndoRedo) {
         expectPoint(line->getPoints()[1], {350, 260}, "end stays");
 
         window->getXournal()->clearSelection();
-        edit([&] { page->getSelectedLayer()->clearNoFree(); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->clearNoFree(write); });
         control->getUndoRedoHandler()->clearContents();
     }
 }
@@ -518,7 +518,7 @@ TEST_F(EndpointHandle, EveryExitMidDragPutsTheEndBack) {
             expectPoint(line->getPoints()[1], end, "deleted as it was");
             window->getXournal()->clearSelection();
         }
-        edit([&] { page->getSelectedLayer()->clearNoFree(); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->clearNoFree(write); });
         control->getUndoRedoHandler()->clearContents();
         // A fresh gesture works after any of them
         EXPECT_EQ(page->getSelectedLayer()->getElementsView().size(), 0U);
@@ -530,7 +530,7 @@ TEST_F(EndpointHandle, TheDotsPressRadiusIsScreenPixelsAtAnyZoom) {
     for (const double zoom: {0.5, 2.0}) {
         SCOPED_TRACE(zoom);
         window->getXournal()->clearSelection();
-        edit([&] { page->getSelectedLayer()->clearNoFree(); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->clearNoFree(write); });
         control->getZoomControl()->setZoom(zoom);
         while (g_main_context_iteration(nullptr, false)) {}
         ASSERT_NEAR(window->getXournal()->getZoom(), zoom, 1e-9);
@@ -659,7 +659,7 @@ TEST_F(EndpointHandle, TheDeleteActionRemovesTheSelection) {
 
         UndoRedoController::undo(control.get());
         EXPECT_EQ(page->getSelectedLayer()->getElementsView().size(), 1U) << "one undo brings it back";
-        edit([&] { page->getSelectedLayer()->clearNoFree(); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->clearNoFree(write); });
         control->getUndoRedoHandler()->clearContents();
     }
 }

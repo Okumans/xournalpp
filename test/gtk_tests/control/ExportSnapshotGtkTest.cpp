@@ -33,6 +33,7 @@
 #include "util/raii/CStringWrapper.h"
 #include "util/raii/GObjectSPtr.h"
 
+#include "DocumentEdit.h"
 #include "HeldWorker.h"
 #include "ToolFixture.h"
 
@@ -129,7 +130,7 @@ protected:
         element->getFont().setSize(20);
         element->move(100, 400);
         Text* ptr = element.get();
-        page->getSelectedLayer()->addElement(std::move(element));
+        page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(element));
         page->firePageChanged();
         return ptr;
     }
@@ -174,9 +175,7 @@ TEST_F(ExportSnapshotGtk, aPageDeletedDuringTheExportIsInIt) {
     pump();
     askForPdf();
     Document* doc = control->getDocument();
-    doc->lock();
-    doc->deletePage(0);
-    doc->unlock();
+    doc->deletePage(DocumentWrite(*doc), 0);
     control->firePageDeleted(0);
 
     const auto pdf = exported();
@@ -193,9 +192,7 @@ TEST_F(ExportSnapshotGtk, aStrokeDrawnOnALaterPageDuringTheExportIsNotInIt) {
     stroke->setWidth(4);
     stroke->addPoint(Point(60, 200));
     stroke->addPoint(Point(200, 200));
-    control->getDocument()->lock();
-    second->getSelectedLayer()->addElement(std::move(stroke));
-    control->getDocument()->unlock();
+    second->getSelectedLayer()->addElement(DocumentWrite(*control->getDocument()), std::move(stroke));
 
     const auto pdf = exported();
     ASSERT_EQ(pdf.getPageCount(), 2U);
@@ -213,9 +210,9 @@ TEST_F(ExportSnapshotGtk, theCopyKeepsLinksToPagesAndHiddenLayers) {
     stroke->setWidth(4);
     stroke->addPoint(Point(60, 300));
     stroke->addPoint(Point(200, 300));
-    hidden->addElement(std::move(stroke));
-    hidden->setVisible(false);
-    page->getLayers().push_back(hidden);  // the page owns it
+    hidden->addElement(xoj::test::writeTo(*hidden), std::move(stroke));
+    hidden->setVisible(xoj::test::writeTo(*hidden), false);
+    page->addLayer(xoj::test::writeTo(*page), hidden);
     askForPdf();
 
     const auto pdf = exported();

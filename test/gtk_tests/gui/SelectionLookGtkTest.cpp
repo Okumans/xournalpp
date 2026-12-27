@@ -16,6 +16,7 @@
 #include "../control/ToolFixture.h"
 #include "control/tools/EditSelection.h"
 #include "gui/scroll/ScrollHandling.h"
+#include "model/DocumentWrite.h"
 
 namespace {
 
@@ -50,7 +51,7 @@ protected:
         s->addPoint(Point(100, y));
         s->addPoint(Point(300, y));
         Stroke* raw = s.get();
-        edit([&] { page->getSelectedLayer()->addElement(std::move(s)); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(s)); });
         return raw;
     }
 

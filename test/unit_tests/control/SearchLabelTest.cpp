@@ -17,6 +17,8 @@
 #include "pdf/base/XojPdfPage.h"
 #include "util/Color.h"
 
+#include "DocumentEdit.h"
+
 namespace {
 std::unique_ptr<Text> makeLabel(const std::string& text) {
     auto t = std::make_unique<Text>();
@@ -52,10 +54,11 @@ Result search(const PageRef& page, const std::string& needle, size_t index = 1) 
 TEST(SearchLabel, FindsWordsInLabels) {
     auto page = std::make_shared<XojPage>(595.0, 842.0);
     auto* layer = page->getSelectedLayer();
-    layer->addElement(closed(100, 100, 0, "alpha beta"));
-    layer->addElement(closed(100, 300, 0, "gamma"));
-    layer->addElement(closed(100, 500, 0, ""));
-    layer->addElement(Shape::makeLinear(ShapeKind::Line, {{10, 700}, {300, 700}}, Color(0x000000U), ShapeStyle{}));
+    layer->addElement(xoj::test::writeTo(*layer), closed(100, 100, 0, "alpha beta"));
+    layer->addElement(xoj::test::writeTo(*layer), closed(100, 300, 0, "gamma"));
+    layer->addElement(xoj::test::writeTo(*layer), closed(100, 500, 0, ""));
+    layer->addElement(xoj::test::writeTo(*layer),
+                      Shape::makeLinear(ShapeKind::Line, {{10, 700}, {300, 700}}, Color(0x000000U), ShapeStyle{}));
 
     const auto beta = search(page, "beta");
     EXPECT_EQ(beta.occurrences, 1U);
@@ -77,7 +80,7 @@ TEST(SearchLabel, LabelsOfLinearShapesAreFound) {
     auto page = std::make_shared<XojPage>(595.0, 842.0);
     auto line = Shape::makeLinear(ShapeKind::Arrow, {{10, 700}, {300, 700}}, Color(0x000000U), ShapeStyle{});
     line->setLabel(makeLabel("goes to"));
-    page->getSelectedLayer()->addElement(std::move(line));
+    page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(line));
     const auto r = search(page, "goes");
     EXPECT_EQ(r.occurrences, 1U);
     EXPECT_GT(r.rect.x1, 10);
@@ -88,10 +91,12 @@ TEST(SearchLabel, LabelsOfLinearShapesAreFound) {
 
 TEST(SearchLabel, MatchInARotatedLabelIsItsAxisAlignedBox) {
     auto upright = std::make_shared<XojPage>(595.0, 842.0);
-    upright->getSelectedLayer()->addElement(closed(300, 300, 0, "alpha beta"));
+    upright->getSelectedLayer()->addElement(xoj::test::writeTo(*upright->getSelectedLayer()),
+                                            closed(300, 300, 0, "alpha beta"));
     auto rotated = std::make_shared<XojPage>(595.0, 842.0);
     constexpr double angle = 0.5;
-    rotated->getSelectedLayer()->addElement(closed(300, 300, angle, "alpha beta"));
+    rotated->getSelectedLayer()->addElement(xoj::test::writeTo(*rotated->getSelectedLayer()),
+                                            closed(300, 300, angle, "alpha beta"));
 
     const auto u = search(upright, "beta");
     const auto r = search(rotated, "beta");
@@ -112,7 +117,8 @@ TEST(SearchLabel, MatchInARotatedLabelIsItsAxisAlignedBox) {
 
 TEST(SearchLabel, HiddenLayersAreNotSearched) {
     auto page = std::make_shared<XojPage>(595.0, 842.0);
-    page->getSelectedLayer()->addElement(closed(100, 100, 0, "alpha beta"));
-    page->getSelectedLayer()->setVisible(false);
+    page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()),
+                                         closed(100, 100, 0, "alpha beta"));
+    page->getSelectedLayer()->setVisible(xoj::test::writeTo(*page->getSelectedLayer()), false);
     EXPECT_EQ(search(page, "beta").occurrences, 0U);
 }

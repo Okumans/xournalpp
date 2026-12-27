@@ -18,6 +18,7 @@
 #include "control/Control.h"
 #include "control/files/DocumentOpener.h"
 #include "control/pages/PageController.h"
+#include "model/DocumentWrite.h"
 #include "model/PageTransform.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -113,14 +114,14 @@ TEST_F(SearchAfterPageChangeGtk, followsAnotherPdfPageAsBackground) {
     const PageRef page = control->getDocument()->getPage(0);
     for (const bool announced: {true, false}) {  // a plugin changes the background page without saying so
         SCOPED_TRACE(announced);
-        edit([&] { page->setBackgroundPdfPageNr(1); });
+        edit([&](const DocumentWrite& write) { page->setBackgroundPdfPageNr(write, 1); });
         if (announced) {
             control->firePageChanged(0);
             runMainLoop();
         }
         const XojPdfRectangle second = find();
         EXPECT_GT(second.x1, first.x1 + 100) << "the word of the second PDF page";
-        edit([&] { page->setBackgroundPdfPageNr(0); });
+        edit([&](const DocumentWrite& write) { page->setBackgroundPdfPageNr(write, 0); });
         if (announced) {
             control->firePageChanged(0);
             runMainLoop();

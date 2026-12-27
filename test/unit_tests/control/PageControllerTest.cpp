@@ -24,6 +24,8 @@
 #include "model/XojPage.h"
 #include "undo/UndoRedoHandler.h"
 
+#include "DocumentEdit.h"
+
 namespace {
 
 /// Remembers what the commands tell the window
@@ -61,7 +63,7 @@ protected:
     PageControllerTest() {
         view.commands = &pages;
         for (int width: {100, 110, 120}) {
-            doc.addPage(std::make_shared<XojPage>(width, 200));
+            doc.addPage(xoj::test::writeTo(doc), std::make_shared<XojPage>(width, 200));
         }
     }
 
@@ -171,14 +173,14 @@ TEST_F(PageControllerTest, pagesOfThePdfEndTheSelectionAndAreOneStep) {
 
 // Undo and redo announce the change of the list of pages, and nobody else has to think of the actions
 TEST_F(PageControllerTest, thePageActionsFollowTheNumberOfPages) {
-    doc.deletePage(2);
-    doc.deletePage(1);
+    doc.deletePage(xoj::test::writeTo(doc), 2);
+    doc.deletePage(xoj::test::writeTo(doc), 1);
     auto enabled = [&] { return view.actions.at(Action::DELETE_PAGE) && view.actions.at(Action::GOTO_NEXT); };
     pages.insertPage(std::make_shared<XojPage>(130, 200), 1, false);
     EXPECT_TRUE(enabled());
     events.firePageSelected(0);
     {
-        doc.deletePage(1);
+        doc.deletePage(xoj::test::writeTo(doc), 1);
         events.firePageDeleted(1);
     }
     EXPECT_FALSE(view.actions.at(Action::DELETE_PAGE));
