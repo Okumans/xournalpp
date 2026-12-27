@@ -55,9 +55,12 @@ static int applib_fileDialogSave(lua_State* L) {
         suggestedPath = "." / suggestedPath;
     }
 
-    auto callback = plugin->bind([plugin, luaCallback = std::string(luaCallback)](std::optional<fs::path> p) {
-        plugin->call(luaCallback, p ? p->string() : std::string(), PluginCall::ANSWER);
-    });
+    const PluginCall answerKind =
+            xoj::plugin::PluginCallScope::isUserCallActive(ctrl) ? PluginCall::ANSWER : PluginCall::CALLBACK_ANSWER;
+    auto callback =
+            plugin->bind([plugin, luaCallback = std::string(luaCallback), answerKind](std::optional<fs::path> p) {
+                plugin->call(luaCallback, p ? p->string() : std::string(), answerKind);
+            });
 
     auto popup = xoj::popup::PopupWindowWrapper<xoj::SaveExportDialog>(ctrl->getSettings(), std::move(suggestedPath),
                                                                        _("Save File"), _("Save"), std::move(callback));
@@ -110,11 +113,14 @@ static int applib_fileDialogOpen(lua_State* L) {
     Plugin* plugin = Plugin::getPluginFromLua(L);
     Control* ctrl = plugin->getControl();
 
-    xoj::OpenDlg::showMultiFormatDialog(ctrl->getGtkWindow(), formats,
-                                        plugin->bind([plugin, callback = std::string(callback)](fs::path path) {
-                                            g_message("%s", (_F("file: {1}") % path.string()).c_str());
-                                            plugin->call(callback, path.string(), PluginCall::ANSWER);
-                                        }));
+    const PluginCall answerKind =
+            xoj::plugin::PluginCallScope::isUserCallActive(ctrl) ? PluginCall::ANSWER : PluginCall::CALLBACK_ANSWER;
+    xoj::OpenDlg::showMultiFormatDialog(
+            ctrl->getGtkWindow(), formats,
+            plugin->bind([plugin, callback = std::string(callback), answerKind](fs::path path) {
+                g_message("%s", (_F("file: {1}") % path.string()).c_str());
+                plugin->call(callback, path.string(), answerKind);
+            }));
     return 0;
 }
 
@@ -169,9 +175,12 @@ static int applib_openDialog(lua_State* L) {
     const std::string& pluginName = plugin->getName();
     auto header = (error ? std::string("<b>Error in </b>") : "") + std::string("Xournal++ Plugin «") + pluginName + "»";
 
-    auto answer = [cb, plugin](int response) {
+    const PluginCall answerKind = xoj::plugin::PluginCallScope::isUserCallActive(plugin->getControl()) ?
+                                          PluginCall::ANSWER :
+                                          PluginCall::CALLBACK_ANSWER;
+    auto answer = [cb, plugin, answerKind](int response) {
         if (cb != "" && response >= 1) {
-            plugin->call(cb, static_cast<ptrdiff_t>(response), PluginCall::ANSWER);
+            plugin->call(cb, static_cast<ptrdiff_t>(response), answerKind);
         }
     };
     plugin->closeWithPlugin(
@@ -180,9 +189,9 @@ static int applib_openDialog(lua_State* L) {
     return 0;
 }
 
-const luaL_Reg xoj::plugin::api::dialogsFunctions[] = {{"openDialog", applib_openDialog},
-                                                       {"fileDialogSave", applib_fileDialogSave},
-                                                       {"fileDialogOpen", applib_fileDialogOpen},
-                                                       {nullptr, nullptr}};
+const xoj::plugin::api::ApiReg xoj::plugin::api::dialogsFunctions[] = {{"openDialog", applib_openDialog},
+                                                                       {"fileDialogSave", applib_fileDialogSave},
+                                                                       {"fileDialogOpen", applib_fileDialogOpen},
+                                                                       {nullptr, nullptr}};
 
 #endif

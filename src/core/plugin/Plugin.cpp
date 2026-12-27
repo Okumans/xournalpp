@@ -109,6 +109,26 @@ std::string errorMessage(lua_State* L) {
     return message;
 }
 
+/// Resolves plugin.ini's mainfile within `folder`; returns std::nullopt if empty or escaping the folder.
+std::optional<fs::path> resolveMainfile(const fs::path& folder, const std::string& mainfile, bool restrictSymlinks) {
+    if (mainfile.empty()) {
+        return std::nullopt;
+    }
+    if (restrictSymlinks) {
+        xoj::plugin::PathCheck check = xoj::plugin::PathCheck::OUTSIDE;
+        auto resolved =
+                xoj::plugin::resolveInsidePluginFolder(folder, Util::fromGFilename(mainfile.c_str()), &check, false);
+        if (check == xoj::plugin::PathCheck::OUTSIDE) {
+            return std::nullopt;
+        }
+        return resolved ? *resolved : (folder / mainfile);
+    }
+    if (mainfile.find("..") != std::string::npos) {
+        return std::nullopt;
+    }
+    return folder / mainfile;
+}
+
 }  // namespace
 
 Plugin::Plugin(Control* control, std::string name, fs::path path):
@@ -149,7 +169,8 @@ void Plugin::withdraw() {
 }
 
 void Plugin::closeLua() {
-    // Closing runs the finalizers of the script
+    // Closing runs the finalizers of the script: nobody clicked for them
+    const xoj::plugin::PluginCallScope callScope(control, *this, false);
     clock.enter();
     lua.reset();
     clock.leave();
@@ -186,7 +207,7 @@ void Plugin::runOnUnload() {
     }
     const auto limit = clock.getLimit();
     clock.setLimit(std::min<ScriptClock::Clock::duration>(limit, UNLOAD_LIMIT));
-    invoke("onUnload", {});
+    invoke("onUnload", {}, false);
     clock.setLimit(limit);
 }
 
@@ -340,6 +361,10 @@ std::string Plugin::findImage(const std::string& name) const {
     if (!isImage || name.find("..") != std::string::npos) {
         return "";
     }
+    if (!hasPermission(xoj::plugin::Permission::FILES)) {
+        auto resolved = xoj::plugin::resolveInsidePluginFolder(path, Util::fromGFilename(name.c_str()), nullptr, false);
+        return resolved ? std::string(char_cast(resolved->u8string().c_str())) : "";
+    }
     std::error_code error;
     const auto file = fs::absolute(path, error) / fs::path(name).relative_path();
     return !error && fs::is_regular_file(file, error) ? char_cast(file.u8string().c_str()) : "";
@@ -400,6 +425,14 @@ void Plugin::loadIni() {
         checkApiVersion(api.get());
     }
 
+    // Permissions declared under [plugin]; missing key counts as everything
+    const auto rawPermissions =
+            xoj::util::OwnedCString::assumeOwnership(g_key_file_get_string(config, "plugin", "permissions", nullptr));
+    permissions = xoj::plugin::PermissionSet::parse(rawPermissions.get());
+    if (!permissions.unknownNames().empty()) {
+        g_warning("Plugin \"%s\": %s", name.c_str(), permissions.describeUnknownWarning().c_str());
+    }
+
     // Seconds a call may run for, if the script needs more than the usual
     if (const double seconds = g_key_file_get_double(config, "plugin", "timeLimit", nullptr); seconds > 0) {
         clock.setLimit(
@@ -432,45 +465,21 @@ void Plugin::registerXournalppLibs(lua_State* luaPtr) {
     }
 }
 
-void Plugin::addPluginToLuaPath() {
-    lua_getglobal(lua.get(), "package");
-
-    // get field "path" from table at top of stack (-1)
-    lua_getfield(lua.get(), -1, "path");
-
-    // grab path string from top of stack
-    std::string luaPath = lua_tostring(lua.get(), -1);
-
-    // prepend the path of the current plugin
-    auto curPath = this->path / "?.lua";
-    std::string combinedPath = curPath.string() + ";" + luaPath;
-
-    // get rid of the std::string on the stack we just pushed
-    lua_pop(lua.get(), 1);
-
-    // push the new one
-    lua_pushstring(lua.get(), combinedPath.c_str());
-
-    // set the field "path" in table at -2 with value at top of stack
-    lua_setfield(lua.get(), -2, "path");
-
-    // get rid of package table from top of stack
-    lua_pop(lua.get(), 1);
-}
-
 void Plugin::loadScript() {
     if (!this->enabled) {
         return;
     }
     started = true;
 
-    if (mainfile.empty() || mainfile.find("..") != std::string::npos) {
+    const auto resolvedMain = resolveMainfile(path, mainfile, !hasPermission(xoj::plugin::Permission::FILES));
+    if (!resolvedMain) {
         g_warning("Plugin \"%s\" contains unsupported path \"%s\"", name.c_str(), mainfile.c_str());
         loadProblem = FS(_F("The plugin \"{1}\" was not loaded: its plugin.ini does not name a script in its folder.") %
                          name);
         this->valid = false;
         return;
     }
+    const fs::path& luafile = *resolvedMain;
 
     if (!loadProblem.empty()) {
         reportError(loadProblem);
@@ -481,12 +490,16 @@ void Plugin::loadScript() {
     lua.reset(luaL_newstate());
     clock.install(lua.get());
 
-    // Load Lua libraries
-    luaL_openlibs(lua.get());
+    // Register Plugin object before opening libraries: openRestrictedLibraries() uses it
+    lua_pushlightuserdata(lua.get(), this);
+    lua_setfield(lua.get(), LUA_REGISTRYINDEX, "Xournalpp_Plugin");
 
-    // Load but don't run the Lua script
-    auto luafile = path / mainfile;
-    int status = luaL_loadfile(lua.get(), luafile.string().c_str());
+    // Load Lua libraries and package searchers according to the plugin's permissions
+    xoj::plugin::openRestrictedLibraries(lua.get(), *this);
+
+    // Load but don't run the Lua script (text-only without `everything`)
+    const char* mode = hasPermission(xoj::plugin::Permission::EVERYTHING) ? nullptr : "t";
+    int status = luaL_loadfilex(lua.get(), Util::toGFilename(luafile).c_str(), mode);
     if (status != LUA_OK) {
         const std::string errMsg = errorMessage(lua.get());
         lua_pop(lua.get(), 1);
@@ -500,17 +513,11 @@ void Plugin::loadScript() {
         return;
     }
 
-    // Register Plugin object to Lua instance
-    lua_pushlightuserdata(lua.get(), this);
-    lua_setfield(lua.get(), LUA_REGISTRYINDEX, "Xournalpp_Plugin");
-
     registerXournalppLibs(lua.get());
-
-    addPluginToLuaPath();
 
     // Run the loaded Lua script
     loading = true;
-    const bool ran = runProtected(0);
+    const bool ran = runProtected(0, true, false);
     loading = false;
     if (!ran) {
         g_warning("Could not run plugin Lua file: \"%s\"", char_cast(luafile.u8string().c_str()));
@@ -529,8 +536,10 @@ bool Plugin::call(const PluginCallback& fnc, PluginArgument argument, PluginCall
     if (!this->lua || !this->valid || closing) {
         return false;
     }
-    if (kind == PluginCall::ANSWER && (control->isBlocked() || !postponed.empty())) {
-        postpone(fnc, std::move(argument));
+    const bool isAnswer = (kind == PluginCall::ANSWER || kind == PluginCall::CALLBACK_ANSWER);
+    const bool userAsked = (kind == PluginCall::COMMAND || kind == PluginCall::ANSWER);
+    if (isAnswer && (control->isBlocked() || !postponed.empty())) {
+        postpone(fnc, std::move(argument), userAsked);
         return false;
     }
     if (kind == PluginCall::COMMAND && control->isBlocked()) {
@@ -540,7 +549,7 @@ bool Plugin::call(const PluginCallback& fnc, PluginArgument argument, PluginCall
     if (kind != PluginCall::SETUP) {
         prepareUserCall();
     }
-    return invoke(fnc, argument);
+    return invoke(fnc, argument, userAsked);
 }
 
 void Plugin::prepareUserCall() {
@@ -551,10 +560,10 @@ void Plugin::prepareUserCall() {
     }
 }
 
-void Plugin::postpone(const PluginCallback& fnc, PluginArgument argument) {
+void Plugin::postpone(const PluginCallback& fnc, PluginArgument argument, bool userAsked) {
     // While answers are waiting, a run of them is already due
     const bool first = postponed.empty();
-    postponed.emplace_back(fnc, std::move(argument));
+    postponed.push_back({fnc, std::move(argument), userAsked});
     if (first) {
         control->runWhenUnblocked(bind([this]() { runPostponedCalls(); }));
     }
@@ -562,17 +571,17 @@ void Plugin::postpone(const PluginCallback& fnc, PluginArgument argument) {
 
 void Plugin::runPostponedCalls() {
     while (!postponed.empty() && !control->isBlocked() && !closing) {
-        const auto [fnc, argument] = std::move(postponed.front());
+        const auto item = std::move(postponed.front());
         postponed.pop_front();
         prepareUserCall();
-        invoke(fnc, argument);
+        invoke(item.callback, item.argument, item.userAsked);
     }
     if (!postponed.empty()) {
         control->runWhenUnblocked(bind([this]() { runPostponedCalls(); }));
     }
 }
 
-bool Plugin::invoke(const PluginCallback& fnc, const PluginArgument& argument) {
+bool Plugin::invoke(const PluginCallback& fnc, const PluginArgument& argument, bool userAsked) {
     lua_State* L = lua.get();
     int nargs = 0;
     if (const auto* function = std::get_if<std::shared_ptr<const LuaFunction>>(&fnc)) {
@@ -592,7 +601,7 @@ bool Plugin::invoke(const PluginCallback& fnc, const PluginArgument& argument) {
         lua_pushboolean(L, *on);
         ++nargs;
     }
-    return runProtected(nargs);
+    return runProtected(nargs, true, userAsked);
 }
 
 int Plugin::addEventHandler(xoj::events::Event event, std::shared_ptr<const LuaFunction> run) {
@@ -779,10 +788,11 @@ void Plugin::stopBackgroundWork() {
     processes.clear();
 }
 
-bool Plugin::runProtected(int nargs, bool report) {
+bool Plugin::runProtected(int nargs, bool report, bool userAsked) {
     lua_State* L = lua.get();
     // What the script changes is its own
     const xoj::events::AppEvents::Origin origin(control->getEvents(), id);
+    const xoj::plugin::PluginCallScope callScope(control, *this, userAsked);
     clock.enter();
     const bool ok = lua_pcall(L, nargs, 0, 0) == LUA_OK;
     const bool stopped = clock.isExpired();

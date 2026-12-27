@@ -76,6 +76,14 @@ public:
     /// Whether the action of this (prefixed, detailed) name has ActionProperties::editsText
     static bool isTextEditingAction(std::string_view detailedName);
 
+    /// Whether the action changes the open document (pages, layers, elements, selection styling or saving/replacing
+    /// it). Actions that only change an active selection or open text editor return true only when one is active on
+    /// `control`.
+    static bool editsDocument(Action a, const Control* control = nullptr);
+
+    /// Whether the action requires a direct user call when a plugin does not have `everything` (e.g. AUDIO_RECORD)
+    static bool requiresUserAction(Action a);
+
     /// Whether the action can be used. While the database is blocked, this takes effect once it is unblocked.
     void enableAction(Action a, bool enable);
     ActionRef getAction(Action a) const;

@@ -8,9 +8,10 @@
 
 #pragma once
 
-#include <string>   // for string
-#include <utility>  // for pair
-#include <vector>   // for vector
+#include <optional>  // for optional
+#include <string>    // for string
+#include <utility>   // for pair
+#include <vector>    // for vector
 
 #include "filesystem.h"  // for path
 
@@ -34,6 +35,8 @@ struct PluginIdentity {
 struct PluginChoice {
     bool on = false;
     bool buttonsHidden = false;
+    /// Serialized PermissionSet allowed by the user (or recorded on first start); empty string means none
+    std::optional<std::string> allowedPermissions;
 };
 
 /**
@@ -51,6 +54,10 @@ public:
 
     /// Writes the choices of all `installed` plugins. Those of plugins which are not installed stay
     void write(const std::vector<std::pair<PluginIdentity, PluginChoice>>& installed);
+
+    /// Whether the choices of an older version (plugins already on before permissions existed) were taken over
+    bool hasAdoptedPermissions() const;
+    void markPermissionsAdopted();
 
 private:
     /// Whether the lists in the settings are still those which were written here

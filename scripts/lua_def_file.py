@@ -28,13 +28,13 @@ def gather_functions(file_name):
     with open(file_name, 'r') as file:
         content = file.read()
 
-    tables = re.findall(r'const luaL_Reg (?:\w+::)*(\w+)\[\] = \{(.*?)\};', content, re.DOTALL)
+    tables = re.findall(r'const (?:\w+::)*(?:luaL_Reg|ApiReg) (?:\w+::)*(\w+)\[\] = \{(.*?)\};', content, re.DOTALL)
     if not tables:
-        raise Exception(f"No luaL_Reg table found in {file_name} -> is this file really defining the lua-API?")
+        raise Exception(f"No ApiReg/luaL_Reg table found in {file_name} -> is this file really defining the lua-API?")
 
     for table_name, table in tables:
         prefix = LUA_TABLES.get(table_name, "app.")
-        for lua_name, c_name in re.findall(r'\{"([^"]*)",\s*(applib_\w+)\}', table):
+        for lua_name, c_name in re.findall(r'\{"([^"]*)",\s*(applib_\w+)(?:,[^}]*)?\}', table):
             yield (c_name, prefix + lua_name)
 
 
@@ -278,6 +278,12 @@ if __name__ == "__main__":
         print("---The plugin itself. It may also have a global function onUnload(), which is called before the plugin is", file=f_out)
         print("---switched off or loaded again (not when the program ends). It gets little time, and an error in it does", file=f_out)
         print("---not stop the unloading.", file=f_out)
+        print("---Under [plugin] in plugin.ini, \"permissions=\" lists what the plugin needs as a comma-separated list of:", file=f_out)
+        print("---\"files\" (read and write files outside the plugin's folder), \"processes\" (run other programs), \"edit\"", file=f_out)
+        print("---(change the document from an event, timer or process callback) or \"everything\". An empty value asks for", file=f_out)
+        print("---none of these; omitting the key counts as \"everything\".", file=f_out)
+        print("---Only \"everything\" gives the debug library, C modules, os.exit, os.setlocale, and an audio recording which", file=f_out)
+        print("---the user did not ask for.", file=f_out)
         print("xoj.plugin = {}\n", file=f_out)
         for name in sorted(name for name in definitions if not name.startswith("app.")):
             fmt_luaLS_def(f_out, name, *definitions[name])
