@@ -25,11 +25,14 @@
 #include "Extras.h"                    // for Extras
 #include "Ids.h"                       // for LayerId
 
+class DocumentWrite;
 class ElementWatcher;
+class XojPage;
 
 template <class T>
 using optional = std::optional<T>;
 
+/// What changes it asks for the lock of the document it is in, see DocumentWrite
 class Layer {
 public:
     Layer();
@@ -41,19 +44,24 @@ public:
     /// Names this layer, see Ids.h. A copy of a layer is another layer.
     LayerId getId() const { return id; }
 
+    /// Which it is on, or nullptr
+    const XojPage* getPage() const { return this->page; }
+    /// Called by the page it is put on, and with nullptr when it is taken off
+    void setPage(const XojPage* page) { this->page = page; }
+
     /**
      * Appends an Element to this Layer
      *
      * @note Performs a check to determine whether the element is already contained in the Layer
      */
-    void addElement(ElementPtr e);
+    void addElement(const DocumentWrite& write, ElementPtr e);
 
     /**
      * Inserts an Element in the specified position of the Layer%s internal list
      *
      * @note Performs a check to determine whether the element is already contained in the Layer
      */
-    void insertElement(ElementPtr e, Element::Index pos);
+    void insertElement(const DocumentWrite& write, ElementPtr e, Element::Index pos);
 
     /**
      * Returns the index of the given Element with respect to the internal list
@@ -64,30 +72,30 @@ public:
      * Removes an Element from the Layer and optionally deletes it
      * @return the position the element occupied
      */
-    auto removeElement(const Element* e) -> InsertionPosition;
+    auto removeElement(const DocumentWrite& write, const Element* e) -> InsertionPosition;
 
     /**
      * Removes the Element. If e is not at index pos, tries to find it elsewhere (this could happen is the layer was
      * modified between now and when pos was computed)
      * @return The actual position of the removed element
      */
-    auto removeElementAt(const Element* e, Element::Index pos) -> InsertionPosition;
+    auto removeElementAt(const DocumentWrite& write, const Element* e, Element::Index pos) -> InsertionPosition;
 
     /**
      * Removes the Elements. If an element cannot be found at its designated position, it is search through the layer
      */
-    auto removeElementsAt(InsertionOrderRef const& elts) -> InsertionOrder;
+    auto removeElementsAt(const DocumentWrite& write, InsertionOrderRef const& elts) -> InsertionOrder;
 
     /**
      * Inserts each element at its position, all in one pass. This puts back what removeElementsAt() took out: the
      * positions are those in the resulting list. An element whose position is past the end goes on top.
      */
-    void insertElements(InsertionOrder elts);
+    void insertElements(const DocumentWrite& write, InsertionOrder elts);
 
     /**
      * Removes all Elements from the Layer *without freeing them*. Returns the elements.
      */
-    auto clearNoFree() -> std::vector<ElementPtr>;
+    auto clearNoFree(const DocumentWrite& write) -> std::vector<ElementPtr>;
 
     /**
      * Returns an iteratable over the Element%s contained in this Layer. The elements may be changed, the list only by
@@ -116,7 +124,7 @@ public:
     /**
      * @param visible true if the layer is visible
      */
-    void setVisible(bool visible);
+    void setVisible(const DocumentWrite& write, bool visible);
 
     /**
      * Creates a deep copy of this Layer by copying all of the Element%s contained in it
@@ -139,19 +147,22 @@ public:
     /**
      * Sets custom name for the layer
      */
-    void setName(const std::string& newName);
+    void setName(const DocumentWrite& write, const std::string& newName);
     /// Back to having no name of its own
-    void resetName();
+    void resetName(const DocumentWrite& write);
 
     /// See xoj::Extras
     const xoj::Extras& getExtras() const { return extras; }
-    void setExtras(xoj::Extras value) { extras = std::move(value); }
+    void setExtras(const DocumentWrite& write, xoj::Extras value);
 
 private:
+    /// The change is allowed by the lock of the document which this layer is in
+    void check(const DocumentWrite& write) const;
     auto copyWith(ElementPtr (Element::*copyElement)() const) const -> Layer*;
     void tellLeaving(std::span<const Element* const> leaving) const;
 
     LayerId id = newLayerId();
+    const XojPage* page = nullptr;  ///< which it is on
 
     std::vector<ElementPtr> elements;
     std::vector<ElementWatcher*> watchers;

@@ -89,24 +89,25 @@ public:
     XojPdfPageSPtr getPdfPage(size_t page) const;
     const XojPdfDocument& getPdfDocument() const;
 
-    // Do not change the list of pages directly, use EditRecorder: it writes the undo step and tells the listeners
+    // What changes the list of pages asks for the lock, see DocumentWrite. Use EditRecorder for the document in the
+    // window: it writes the undo step and tells the listeners
 
-    void insertPage(const PageRef& p, size_t position);
-    void movePage(size_t oldPos, size_t newPos);
-    void addPage(const PageRef& p);
+    void insertPage(const DocumentWrite& write, const PageRef& p, size_t position);
+    void movePage(const DocumentWrite& write, size_t oldPos, size_t newPos);
+    void addPage(const DocumentWrite& write, const PageRef& p);
     template <class InputIter>
-    void addPages(InputIter first, InputIter last);
+    void addPages(const DocumentWrite& write, InputIter first, InputIter last);
     PageRef getPage(size_t page) const;
-    void deletePage(size_t pNr);
+    void deletePage(const DocumentWrite& write, size_t pNr);
 
     // Many at once, in one pass over the pages
 
     /// Each page gets its number in the resulting list. In ascending order of the numbers
-    void insertPages(const std::vector<PagePlace>& places);
+    void insertPages(const DocumentWrite& write, const std::vector<PagePlace>& places);
     /// By their numbers now, in ascending order
-    void deletePages(const std::vector<PagePlace>& places);
+    void deletePages(const DocumentWrite& write, const std::vector<PagePlace>& places);
     /// One after the other, from the first number to the second
-    void movePages(const std::vector<std::pair<size_t, size_t>>& moves);
+    void movePages(const DocumentWrite& write, const std::vector<std::pair<size_t, size_t>>& moves);
 
     static double getPageWidth(PageRef p);
     static double getPageHeight(PageRef p);
@@ -130,6 +131,7 @@ public:
     std::optional<PageId> pageAt(size_t number) const override;
     std::optional<size_t> numberOfPdfPage(size_t pdfPage) const override;
 
+    /// Gives it the content of the other one. It locks itself, and tells the listeners before and after
     Document& operator=(const Document& doc);
 
     /**
@@ -197,7 +199,8 @@ public:
     void setCreateBackupOnSave(bool backup);
     bool shouldCreateBackupOnSave() const;
 
-    void clearDocument(bool destroy = false);
+    /// Takes everything out of it. Tells nobody
+    void clear(const DocumentWrite& write);
 
     bool isAttachPdf() const;
 
@@ -208,6 +211,7 @@ public:
     void setShared() { this->shared = true; }
     bool isShared() const { return this->shared; }
 
+    // Whoever changes the document uses DocumentWrite, which calls these three
     void lock();
     void unlock();
     bool try_lock();
@@ -220,6 +224,13 @@ public:
     inline void setPathStorageMode(Util::PathStorageMode m) { pathStorageMode = m; }
 
 private:
+    /// The caller may change this document
+    void check(const DocumentWrite& write) const;
+    /// The page is in this document from now on
+    void own(XojPage& page) const;
+    /// The page leaves this document, if it is still in it
+    void release(XojPage& page) const;
+    void clearContent();
     /// movePage() without the page numbers of the bookmarks
     void changePlace(size_t oldPos, size_t newPos);
     void buildContentsModel();
@@ -297,7 +308,12 @@ private:
 };
 
 template <class InputIter>
-void Document::addPages(InputIter first, InputIter last) {
+void Document::addPages(const DocumentWrite& write, InputIter first, InputIter last) {
+    check(write);
+    const size_t before = this->pages.size();
     this->pages.insert(this->pages.end(), first, last);
+    for (size_t i = before; i < this->pages.size(); ++i) {
+        own(*this->pages[i]);
+    }
     updateIndexPageNumbers();
 }

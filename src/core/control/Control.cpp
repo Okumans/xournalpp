@@ -9,7 +9,6 @@
 #include <iterator>      // for end
 #include <limits>        // for numeric_limits
 #include <memory>        // for make...
-#include <mutex>         // for lock_guard
 #include <optional>      // for opti...
 #include <regex>         // for regex
 #include <shared_mutex>  // for shared_lock
@@ -102,6 +101,7 @@
 #include "model/Compass.h"                              // for Comp...
 #include "model/Document.h"                             // for Docu...
 #include "model/DocumentListener.h"                     // for Docu...
+#include "model/DocumentWrite.h"                        // for DocumentWrite
 #include "model/Element.h"                              // for Element
 #include "model/Font.h"                                 // for XojFont
 #include "model/Image.h"                                // for Image
@@ -2091,19 +2091,17 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
         return;
     }
 
-    this->doc->lock();
-    PageRef page = this->doc->getPage(pNr);
-    Layer* layer = page->getSelectedLayer();
-
+    PageRef page;
+    {
+        std::shared_lock lock(*this->doc);
+        page = this->doc->getPage(pNr);
+    }
     XojPageView* view = win->getXournal()->getViewFor(pNr);
-
     if (!view || !page) {
-        this->doc->unlock();
         return;
     }
-
-    auto selection = std::make_unique<EditSelection>(this, page, page->getSelectedLayer(), view);
-    this->doc->unlock();
+    Layer* layer = page->getSelectedLayer();
+    auto selection = std::make_unique<EditSelection>(this, page, layer, view);
 
     try {
         ElementPtr element;

@@ -151,13 +151,13 @@ auto TransformPagesUndoAction::apply(const DocumentWrite& write, bool forward) -
     for (auto& entry: this->pages) {
         XojPage& page = *entry.page;
         if (const auto type = page.getBackgroundType(); type.isPdfPage()) {
-            page.setBackgroundPdfPageNr(forward ? entry.newPdfPage : entry.originalPdfPage);
+            page.setBackgroundPdfPageNr(write, forward ? entry.newPdfPage : entry.originalPdfPage);
         } else if (type.isImagePage()) {
             if (!this->performed) {
                 entry.originalImage = page.getBackgroundImage();
                 entry.newImage = entry.originalImage.transformed(entry.transform, entry.originalSize);
             }
-            page.setBackgroundImage(forward ? entry.newImage : entry.originalImage);
+            page.setBackgroundImage(write, forward ? entry.newImage : entry.originalImage);
         }
         if (this->withAnnotations && !entry.transform.keepsContent()) {
             if (forward) {
@@ -169,7 +169,7 @@ auto TransformPagesUndoAction::apply(const DocumentWrite& write, bool forward) -
             }
         }
         const PageSize size = forward ? entry.transform.size : entry.originalSize;
-        page.setSize(size.width, size.height);
+        page.setSize(write, size.width, size.height);
     }
     if (hasPdfPages) {
         doc->updateIndexPageNumbers();

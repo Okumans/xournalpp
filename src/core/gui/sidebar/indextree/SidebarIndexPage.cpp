@@ -1,6 +1,5 @@
 #include "SidebarIndexPage.h"
 
-#include <mutex>
 #include <shared_mutex>
 #include <utility>
 #include <vector>
@@ -13,6 +12,7 @@
 #include "control/ScrollHandler.h"     // for ScrollHandler
 #include "control/events/AppEvents.h"  // for AppEvents
 #include "model/Document.h"            // for Document
+#include "model/DocumentWrite.h"       // for DocumentWrite
 #include "model/LinkDestination.h"     // for TocEntry, LinkDestination
 #include "model/PageRef.h"             // for PageRef
 #include "model/XojPage.h"             // for XojPage
@@ -214,7 +214,7 @@ void SidebarIndexPage::updatePageNumbers() {
     }
     this->numberedPages = std::move(pdfPages);
 
-    std::lock_guard lock(*doc);
+    const DocumentWrite write(*doc);
     // Not every change of a background renumbers the bookmarks by itself
     doc->updateIndexPageNumbers();
     updateNumbers(gtk_tree_list_model_get_model(this->treeModel.get()), doc->getContents());

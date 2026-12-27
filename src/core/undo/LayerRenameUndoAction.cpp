@@ -32,18 +32,18 @@ auto LayerRenameUndoAction::getText() -> std::string {
 
 auto LayerRenameUndoAction::takeBack(const DocumentWrite& write) -> bool {
     if (layer) {
-        oldName ? layer->setName(*oldName) : layer->resetName();
+        oldName ? layer->setName(write, *oldName) : layer->resetName(write);
     } else if (this->page) {
-        oldName ? this->page->setBackgroundName(*oldName) : this->page->resetBackgroundName();
+        oldName ? this->page->setBackgroundName(write, *oldName) : this->page->resetBackgroundName(write);
     }
     return true;
 }
 
 auto LayerRenameUndoAction::repeat(const DocumentWrite& write) -> bool {
     if (layer) {
-        layer->setName(newName);
+        layer->setName(write, newName);
     } else if (this->page) {
-        this->page->setBackgroundName(newName);
+        this->page->setBackgroundName(write, newName);
     }
     return true;
 }

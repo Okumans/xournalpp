@@ -3,7 +3,6 @@
 #include <cmath>     // for hypot, isfinite
 #include <cstddef>   // for size_t
 #include <memory>    // for make_unique, unique_ptr
-#include <mutex>     // for lock_guard, unique_lock
 #include <optional>  // for optional
 #include <string>    // for string
 #include <utility>   // for move
@@ -17,6 +16,7 @@
 #include "gui/PageView.h"                          // for XojPageView
 #include "gui/XournalView.h"                       // for XournalView
 #include "model/Document.h"                        // for Document
+#include "model/DocumentWrite.h"                   // for DocumentWrite
 #include "model/Layer.h"                           // for Layer
 #include "model/Point.h"                           // for Point
 #include "model/Shape.h"                           // for Shape
@@ -88,7 +88,7 @@ protected:
             return {nullptr, cancel()};
         }
         {
-            std::lock_guard lock(document);
+            const DocumentWrite write(document);
             original.setGeometry(after);
         }
         auto undo = std::make_unique<ShapeGeometryUndoAction>(page, std::move(text));
@@ -467,19 +467,20 @@ HandleDragResult LinearShapeInteraction::removeHandle(Element& e, const ElementH
     Range repaint(shape.getBoundingBox());
     repaint.addPadding(shape.getStyle().width);
 
-    std::unique_lock lock(*ctx.control.getDocument());
-    pts.erase(pts.begin() + static_cast<std::ptrdiff_t>(h.index));
-    shape.setPoints(std::move(pts));
-    // Self-binding guard: a 2-point linear shape cannot bind both ends to the same target
-    if (shape.getPoints().size() == 2) {
-        const ShapeId startTarget = shape.getBinding(ShapeEnd::Start).target;
-        const ShapeId endTarget = shape.getBinding(ShapeEnd::End).target;
-        if (startTarget != 0 && startTarget == endTarget) {
-            shape.setBinding(ShapeEnd::End, {});
+    {
+        const DocumentWrite write(*ctx.control.getDocument());
+        pts.erase(pts.begin() + static_cast<std::ptrdiff_t>(h.index));
+        shape.setPoints(std::move(pts));
+        // Self-binding guard: a 2-point linear shape cannot bind both ends to the same target
+        if (shape.getPoints().size() == 2) {
+            const ShapeId startTarget = shape.getBinding(ShapeEnd::Start).target;
+            const ShapeId endTarget = shape.getBinding(ShapeEnd::End).target;
+            if (startTarget != 0 && startTarget == endTarget) {
+                shape.setBinding(ShapeEnd::End, {});
+            }
         }
+        xoj::shape::reroute(shape, xoj::shape::LayerBindingTargets(ctx.layer));
     }
-    xoj::shape::reroute(shape, xoj::shape::LayerBindingTargets(ctx.layer));
-    lock.unlock();
 
     Range afterBounds(shape.getBoundingBox());
     afterBounds.addPadding(shape.getStyle().width);

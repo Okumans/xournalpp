@@ -10,6 +10,7 @@
 #include "control/actions/ActionDatabase.h"  // for ActionDatabase
 #include "control/events/AppEvents.h"        // for AppEvents
 #include "model/Document.h"                  // for Document
+#include "model/DocumentWrite.h"             // for DocumentWrite
 #include "model/Layer.h"                     // for Layer
 #include "model/ShapeIds.h"                  // for remapIds
 #include "model/XojPage.h"                   // for XojPage
@@ -132,13 +133,13 @@ void LayerController::hideAllLayer() { showOrHideAllLayer(false); }
  */
 void LayerController::showOrHideAllLayer(bool show) {
     {
-        auto lock = std::unique_lock(*control->getDocument());
+        const DocumentWrite write(*control->getDocument());
         PageRef page = getCurrentPage();
         if (!page) {
             return;
         }
         for (Layer::Index i = 1; i <= page->getLayerCount(); i++) {
-            page->setLayerVisible(i, show);
+            page->setLayerVisible(write, i, show);
         }
     }
 
@@ -247,12 +248,12 @@ auto LayerController::getCurrentPageId() const -> size_t { return selectedPage; 
 
 void LayerController::setLayerVisible(Layer::Index layerId, bool visible) {
     {
-        auto lock = std::unique_lock(*control->getDocument());
+        const DocumentWrite write(*control->getDocument());
         PageRef page = getCurrentPage();
         if (!page) {
             return;
         }
-        page->setLayerVisible(layerId, visible);
+        page->setLayerVisible(write, layerId, visible);
     }
     fireLayerVisibilityChanged();
 }
@@ -269,21 +270,21 @@ void LayerController::switchToLay(Layer::Index layerId, bool hideShow, bool clea
         control->clearSelectionEndText();
     }
 
-    auto lock = std::shared_lock(*control->getDocument());
     PageRef p = getCurrentPage();
     if (!p) {
         return;
     }
-
-    p->setSelectedLayerId(layerId);
-    lock.unlock();
-    fireSelectedLayerChanged();
-
-    if (hideShow) {
-        for (Layer::Index i = 1; i <= p->getLayerCount(); i++) {
-            p->setLayerVisible(i, i <= layerId);
+    {
+        const DocumentWrite write(*control->getDocument());
+        p->setSelectedLayerId(write, layerId);
+        if (hideShow) {
+            for (Layer::Index i = 1; i <= p->getLayerCount(); i++) {
+                p->setLayerVisible(write, i, i <= layerId);
+            }
         }
-
+    }
+    fireSelectedLayerChanged();
+    if (hideShow) {
         fireLayerVisibilityChanged();
     }
 }
@@ -359,19 +360,19 @@ void LayerController::renameLayer(Layer::Index id, const std::string& newName) {
 }
 
 void LayerController::setLayerNameById(Layer::Index id, const std::string& newName) {
-    auto lock = std::unique_lock(*control->getDocument());
     PageRef page = getCurrentPage();
-
     if (page == nullptr || id > page->getLayerCount()) {
         return;
     }
 
-    if (id == 0) {  // Background
-        page->setBackgroundName(newName);
-    } else {  // Any other layer
-        page->getLayers()[id - 1]->setName(newName);
+    {
+        const DocumentWrite write(*control->getDocument());
+        if (id == 0) {  // Background
+            page->setBackgroundName(write, newName);
+        } else {  // Any other layer
+            page->getLayers()[id - 1]->setName(write, newName);
+        }
     }
-    lock.unlock();
 
     fireRebuildLayerMenu();
 }

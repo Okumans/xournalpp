@@ -14,6 +14,7 @@
 #include "control/xojfile/LoadHandler.h"            // for LoadHandler
 #include "model/BackgroundImage.h"                  // for BackgroundImage
 #include "model/Document.h"                         // for Document
+#include "model/DocumentWrite.h"                    // for DocumentWrite
 #include "model/PageType.h"                         // for PageType
 #include "model/XojPage.h"                          // for XojPage
 #include "util/FileFingerprint.h"                   // for FileFingerprint
@@ -292,17 +293,16 @@ bool DocumentOpener::openPngFile(fs::path filepath, bool attachToDocument, int s
     auto newDoc = replacer->createNewDocument({});
     newDoc->setMadeFrom(std::move(filepath));
     PageRef page = newDoc->getPage(0);
-    page->setBackgroundImage(std::move(img));
-    page->setBackgroundType(PageType(PageTypeFormat::Image));
-
+    const auto write = DocumentWrite::unshared(*newDoc);
     // Apply correct page size
-    GdkPixbuf* pixbuf = page->getBackgroundImage().getPixbuf();
-    if (pixbuf) {
-        page->setSize(gdk_pixbuf_get_width(pixbuf), gdk_pixbuf_get_height(pixbuf));
+    if (GdkPixbuf* pixbuf = img.getPixbuf()) {
+        page->setSize(write, gdk_pixbuf_get_width(pixbuf), gdk_pixbuf_get_height(pixbuf));
     } else {
         g_warning("PageBackgroundChangeController::setPageImageBackground(): Page with image background but nullptr "
                   "pixbuf");
     }
+    page->setBackgroundImage(write, std::move(img));
+    page->setBackgroundType(write, PageType(PageTypeFormat::Image));
 
     this->replacer->replaceDocument(std::move(newDoc), -1);
     host.setBusy(false);

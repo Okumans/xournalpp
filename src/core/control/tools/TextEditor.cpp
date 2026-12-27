@@ -29,6 +29,7 @@
 #include "gui/XournalView.h"      // for XournalView
 #include "gui/XournalppCursor.h"  // for XournalppCursor
 #include "model/Document.h"       // for Document
+#include "model/DocumentWrite.h"  // for DocumentWrite
 #include "model/Font.h"           // for XojFont
 #include "model/Layer.h"          // for Layer
 #include "model/Shape.h"          // for Shape
@@ -2724,7 +2725,7 @@ auto TextEditor::findLayerOfLabelShape() const -> Layer* {
 void TextEditor::initializeLabelEdition() {
     xoj_assert(this->labelShape);
     {
-        std::unique_lock lock(*this->control->getDocument());
+        const DocumentWrite write(*this->control->getDocument());
         this->labelShapeId = this->labelShape->getElementId();
         this->layer = this->findLayerOfLabelShape();
         if (!this->layer) {
@@ -2777,7 +2778,7 @@ void TextEditor::writeBackLabel(bool keepOpen) {
     const ShapeGeometry geometryBefore = this->labelGeometryBefore;
     Range range;
     {
-        std::unique_lock lock(*this->control->getDocument());
+        const DocumentWrite write(*this->control->getDocument());
         this->setUncommittedWork(nullptr);
         Layer* target = this->findLayerOfLabelShape();
         if (!target) {

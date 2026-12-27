@@ -16,6 +16,7 @@
 #include "control/jobs/XournalScheduler.h"  // for XournalScheduler
 #include "control/xojfile/LoadHandler.h"    // for LoadHandler
 #include "model/Document.h"                 // for Document
+#include "model/DocumentWrite.h"            // for DocumentWrite
 #include "model/PageRef.h"                  // for PageRef
 #include "model/PageType.h"                 // for PageType
 #include "model/XojPage.h"                  // for XojPage
@@ -227,11 +228,10 @@ void SaveJob::updatePreview(Control* control) {
     }
     doc->unlock_shared();
 
-    doc->lock();
+    const DocumentWrite write(*doc);
     if (doc->getContentId() == drawnContent) {
         doc->setPreview(std::move(crBuffer));
     }
-    doc->unlock();
 }
 
 void SaveJob::addPreview(Control* control, SaveHandler& handler, uint64_t contentId) {
@@ -306,7 +306,7 @@ auto SaveJob::save() -> bool {
 
     const auto newFingerprint = Util::FileFingerprint::read(this->target);
 
-    doc->lock();
+    const DocumentWrite write(*doc);
     // The file holds what was asked for. Another document may be open by now: that one is left alone
     this->documentReplaced = doc->getContentId() != this->contentId;
     if (!this->documentReplaced) {
@@ -317,7 +317,6 @@ auto SaveJob::save() -> bool {
             doc->setCreateBackupOnSave(true);
         }
     }
-    doc->unlock();
 
     return true;
 }

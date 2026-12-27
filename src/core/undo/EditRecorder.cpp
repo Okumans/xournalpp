@@ -100,7 +100,7 @@ public:
     }
     void insertOnTop(const DocumentWrite& write, ElementPtr element) {
         this->added.slots.push_back({element.get(), this->added.slots.back().pos + 1, nullptr});
-        this->added.layer->addElement(std::move(element));
+        this->added.layer->addElement(write, std::move(element));
     }
 
 private:
@@ -128,7 +128,7 @@ private:
         }
         // In the same order, without those which are not on the layer any more
         auto slot = side.slots.begin();
-        for (auto& [e, pos]: side.layer->removeElementsAt(places)) {
+        for (auto& [e, pos]: side.layer->removeElementsAt(write, places)) {
             while (slot->element != e.get()) {
                 ++slot;
             }
@@ -144,7 +144,7 @@ private:
                 order.emplace_back(std::move(s.held), s.pos);
             }
         }
-        side.layer->insertElements(std::move(order));
+        side.layer->insertElements(write, std::move(order));
     }
 
     Side removed;
@@ -181,11 +181,11 @@ public:
 private:
     void put(const DocumentWrite& write, Layer::Index index) {
         if (!this->held) {
-            this->page->removeLayer(&this->layer);
+            this->page->removeLayer(write, &this->layer);
             this->held.reset(&this->layer);
         }
         if (index != NOWHERE) {
-            this->page->insertLayer(this->held.release(), index);
+            this->page->insertLayer(write, this->held.release(), index);
         }
     }
 
@@ -202,8 +202,8 @@ class EditRecorder::UseLayerOperation: public Operation {
 public:
     UseLayerOperation(PageRef page, Layer::Index from, Layer::Index to): page(std::move(page)), from(from), to(to) {}
 
-    void redo(const DocumentWrite& write) override { this->page->setSelectedLayerId(this->to); }
-    void undo(const DocumentWrite& write) override { this->page->setSelectedLayerId(this->from); }
+    void redo(const DocumentWrite& write) override { this->page->setSelectedLayerId(write, this->to); }
+    void undo(const DocumentWrite& write) override { this->page->setSelectedLayerId(write, this->from); }
     void tell() const override { this->page->fireLayerInUseChanged(); }
     auto getPages() const -> std::vector<PageRef> override { return {this->page}; }
 
@@ -254,7 +254,7 @@ public:
 
 private:
     void put(const DocumentWrite& write, bool intoDocument) {
-        intoDocument ? this->doc.insertPages(this->places) : this->doc.deletePages(this->places);
+        intoDocument ? this->doc.insertPages(write, this->places) : this->doc.deletePages(write, this->places);
         this->present = intoDocument;
     }
 
@@ -298,7 +298,7 @@ public:
 
 private:
     void move(const DocumentWrite& write, bool there) {
-        this->doc.movePages(there ? this->forward : this->back);
+        this->doc.movePages(write, there ? this->forward : this->back);
         this->moved = there;
     }
 
@@ -339,8 +339,8 @@ private:
     void exchange(const DocumentWrite& write) {
         PageBackground background = this->page->getBackground();
         const xoj::PageSize size = sizeOf(*this->page);
-        this->page->setBackground(std::exchange(this->otherBackground, std::move(background)));
-        this->page->setSize(this->otherSize.width, this->otherSize.height);
+        this->page->setBackground(write, std::exchange(this->otherBackground, std::move(background)));
+        this->page->setSize(write, this->otherSize.width, this->otherSize.height);
         this->otherSize = size;
     }
 

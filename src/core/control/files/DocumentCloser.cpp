@@ -4,6 +4,7 @@
 #include <utility>  // for move, exchange
 
 #include "model/Document.h"        // for Document
+#include "model/DocumentWrite.h"   // for DocumentWrite
 #include "undo/UndoRedoHandler.h"  // for UndoRedoHandler
 #include "util/i18n.h"             // for _
 
@@ -114,10 +115,8 @@ void DocumentCloser::closeDocument() {
 
     this->undoRedo->clearContents();
 
-    this->doc->lock();
     // FIXME: there could potentially be a data race if a job requires the old document but runs after it is closed
-    this->doc->clearDocument(true);
-    this->doc->unlock();
+    this->doc->clear(DocumentWrite(*this->doc));
 
     host.afterClear();
 }

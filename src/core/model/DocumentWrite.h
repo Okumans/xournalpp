@@ -13,7 +13,8 @@
 class Document;
 
 /**
- * Whoever holds one may change this document. An undo step asks for it, so that all its parts happen under one lock.
+ * Whoever holds one may change this document. The functions which change what is on a layer, a page or in the list of
+ * pages ask for it, so a change without the lock does not compile.
  *
  * The lock is not recursive: whoever has the object hands it on, and does not make a second one. Debug builds stop at
  * the second one, and at the object of another document.
@@ -22,6 +23,10 @@ class Document;
  * function of GTK in there.
  *
  * It does not guard changes inside an element (Stroke::setWidth() and so on). They need the lock as well.
+ *
+ * A page or layer which is in no document yet (new, copied, taken off) belongs to whoever has made it. Its constructor
+ * takes what it starts with. Changed later, it takes the object of any document: there is nobody to keep out, but also
+ * nothing which says so to the compiler.
  */
 class DocumentWrite {
 public:
