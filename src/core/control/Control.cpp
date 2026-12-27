@@ -1610,6 +1610,8 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
     } catch (const std::exception& e) {
         g_warning("could not paste, Exception occurred: %s", e.what());
         Stacktrace::printStacktrace();
+        XojMsgBox::showErrorToUser(this->getGtkWindow(),
+                                   _("Could not paste: the clipboard content is invalid or too big."));
     }
 }
 
