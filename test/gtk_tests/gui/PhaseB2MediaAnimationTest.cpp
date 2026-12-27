@@ -16,11 +16,13 @@
 #include <gtk/gtk.h>
 
 #include "control/Control.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/layer/LayerController.h"
+#include "control/pages/PageController.h"
 #include "control/settings/RecolorParameters.h"
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
@@ -337,7 +339,7 @@ protected:
 };
 
 TEST_F(PhaseB2MediaAnimationTest, UafAndAbaStressAcrossUndoRedoSelectionMoveAndPageDelete) {
-    control->insertNewPage(1);
+    control->getPageBackgroundChangeController()->insertNewPage(1);
     xv()->scrollTo(0);
     drainMainContext();
     ASSERT_TRUE(waitFor([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
@@ -391,7 +393,7 @@ TEST_F(PhaseB2MediaAnimationTest, UafAndAbaStressAcrossUndoRedoSelectionMoveAndP
     // Delete page 0 while session is active -> must drop cleanly before/during viewPages erasure
     control->getScrollHandler()->scrollToPage(0);
     drainMainContext();
-    control->deletePage();
+    control->getPageController().deletePages(control->getPageController().selectedPages());
     drainMainContext();
     EXPECT_EQ(mc()->getActiveSessionCount(), 0U);
     EXPECT_FALSE(mc()->isTimerActive());
@@ -448,7 +450,7 @@ TEST_F(PhaseB2MediaAnimationTest, LazyLoadedAnimatedGifFromXoppDiscoveredWithout
 }
 
 TEST_F(PhaseB2MediaAnimationTest, VisibilityLayerPresentationAndPowerGating) {
-    control->insertNewPage(1);
+    control->getPageBackgroundChangeController()->insertNewPage(1);
     xv()->scrollTo(0);
     drainMainContext();
     ASSERT_TRUE(waitFor([&]() { return xv()->getViewFor(0)->hasBuffer(); }));
@@ -749,7 +751,7 @@ TEST_F(PhaseB2MediaAnimationTest, TransformedOverlayAndRecolorizeMainView) {
 }
 
 TEST_F(PhaseB2MediaAnimationTest, EditSelectionAnimatesAndResumesGpuOverlayOnDeselect) {
-    control->insertNewPage(1);
+    control->getPageBackgroundChangeController()->insertNewPage(1);
     xv()->scrollTo(0);
     drainMainContext();
     ASSERT_TRUE(waitFor([&]() { return xv()->getViewFor(0)->hasBuffer(); }));

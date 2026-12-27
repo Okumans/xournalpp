@@ -19,8 +19,10 @@
 #include <gtk/gtk.h>
 
 #include "control/Control.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
+#include "control/pages/PageController.h"
 #include "control/settings/Settings.h"
 #include "control/zoom/ZoomControl.h"
 #include "gui/GladeSearchpath.h"
@@ -138,8 +140,8 @@ TEST_F(LayoutScrollClampGtkTest, aShrinkingLayoutAddsNoPage) {
 TEST_F(LayoutScrollClampGtkTest, deletingTheLastPageAddsNoPage) {
     XournalView* xournal = window->getXournal();
     GtkAdjustment* vadj = xournal->getScrollHandling()->getVertical();
-    control->insertNewPage(1, true);
-    control->insertNewPage(2, true);
+    control->getPageBackgroundChangeController()->insertNewPage(1, true);
+    control->getPageBackgroundChangeController()->insertNewPage(2, true);
     pump();
     ASSERT_EQ(control->getDocument()->getPageCount(), 3U);
     xournal->getLayout()->scrollAbs(0, gtk_adjustment_get_upper(vadj));
@@ -147,7 +149,7 @@ TEST_F(LayoutScrollClampGtkTest, deletingTheLastPageAddsNoPage) {
     ASSERT_EQ(control->getCurrentPageNo(), 2U);
     control->getSettings()->setEmptyLastPageAppend(EmptyLastPageAppendType::OnScrollToEndOfLastPage);
 
-    control->deletePage();
+    control->getPageController().deletePages(control->getPageController().selectedPages());
     pump();
     EXPECT_EQ(control->getDocument()->getPageCount(), 2U);
 }

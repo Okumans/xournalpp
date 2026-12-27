@@ -44,7 +44,7 @@ struct Notebook {
 
 struct RecordingNavigator final: LinkNavigator {
     void openUrl(const std::string& url) override { did.push_back("url " + url); }
-    void showPage(PageId page) override { did.push_back("page " + std::to_string(page)); }
+    void showPage(PageId page) override { did.push_back("page " + std::to_string(static_cast<uint64_t>(page))); }
     void showPdfDestination(const LinkDestination& d) override {
         did.push_back("pdf " + std::to_string(d.getPdfPage()));
     }
@@ -112,7 +112,7 @@ TEST(LinkTarget, pageIdsDiffer) {
         ids.insert(newPageId());
     }
     EXPECT_EQ(ids.size(), 1000u);
-    EXPECT_FALSE(ids.contains(0));
+    EXPECT_FALSE(ids.contains(PageId::NONE));
 }
 
 TEST(LinkTarget, addressRoundTrip) {
@@ -159,7 +159,8 @@ TEST(LinkTarget, followAsksTheNavigator) {
     uri->setURI("https://example.com");
     linkFromPdf(uri)->follow(nav);
     EXPECT_EQ(nav.did,
-              (std::vector<std::string>{"url https://example.org", "page " + std::to_string(n.doc.getPage(0)->getId()),
+              (std::vector<std::string>{"url https://example.org",
+                                        "page " + std::to_string(static_cast<uint64_t>(n.doc.getPage(0)->getId())),
                                         "pdf 4", "url https://example.com"}));
     EXPECT_EQ(linkFromPdf(nullptr), nullptr);
 }

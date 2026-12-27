@@ -12,8 +12,11 @@
 
 #include "filesystem.h"  // for path
 
+class Document;
+class DocumentHandler;
 class FileDialogs;
 class PageBackgroundChangeController;
+class UndoRedoHandler;
 
 struct MissingPdfData {
     bool wasPdfAttached;
@@ -22,7 +25,8 @@ struct MissingPdfData {
 
 class MissingPdfQuestion final {
 public:
-    MissingPdfQuestion(PageBackgroundChangeController& pageBackgroundChangeController, FileDialogs& dialogs);
+    MissingPdfQuestion(PageBackgroundChangeController& papers, Document& doc, UndoRedoHandler& undoRedo,
+                       DocumentHandler& events, FileDialogs& dialogs);
 
     /**
      * Prompt the user that the PDF background is missing and offer solution options
@@ -36,7 +40,13 @@ private:
      */
     void missingPdfDialogResponseHandler(fs::path proposedPdfFilepath, int responseId);
 
-    PageBackgroundChangeController* pageBackgroundChangeController;
+    /// The pages show this PDF from now on
+    void usePdf(const fs::path& file, bool attachPdf);
+
+    PageBackgroundChangeController* papers;
+    Document* doc;
+    UndoRedoHandler* undoRedo;
+    DocumentHandler* events;
     FileDialogs* dialogs;
     xoj::util::AliveFlag aliveFlag;
 };

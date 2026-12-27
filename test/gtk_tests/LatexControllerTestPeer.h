@@ -19,11 +19,11 @@
 #include "model/TexImage.h"
 
 struct LatexControllerTestPeer {
-    /// An existing formula is changed and accepted
-    static void replace(Control* control, const PageRef& page, const TexImage* original) {
+    /// An existing formula, or a text which becomes one, is changed and accepted
+    static void replace(Control* control, const PageRef& page, const Element* original) {
         LatexController latex(control);
         latex.page = page;
-        latex.selectedElem = original;
+        latex.editedElement = original->getElementId();
         latex.temporaryRender = std::make_unique<TexImage>();
         latex.isValidTex = true;
         latex.insertTexImage();
@@ -49,7 +49,6 @@ struct LatexControllerTestPeer {
         latex.page = page;
         latex.posx = x;
         latex.posy = y;
-        latex.selectedElem = nullptr;
         latex.temporaryRender = std::make_unique<TexImage>();
         GError* error = nullptr;
         latex.temporaryRender->loadData(std::string(pdf), &error);

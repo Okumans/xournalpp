@@ -11,6 +11,7 @@
 
 #include "../SelectNew.h"
 #include "control/Control.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolEnums.h"
 #include "control/ToolHandler.h"
@@ -131,8 +132,8 @@ protected:
 };
 
 TEST_F(Phase3InputLayoutCoalescingTest, NestedDelayUpdateGuardCollapsesUpdatesAndPreservesZeroRasterScroll) {
-    control->insertNewPage(1);
-    control->insertNewPage(2);
+    control->getPageBackgroundChangeController()->insertNewPage(1);
+    control->getPageBackgroundChangeController()->insertNewPage(2);
     control->getZoomControl()->setZoomFitMode(false);
     control->getZoomControl()->setZoom(1.0);
     control->getScrollHandler()->scrollToPage(0);
@@ -222,8 +223,8 @@ TEST_F(Phase3InputLayoutCoalescingTest, MultiStepScrollZoomFiresSingleZoomChange
 }
 
 TEST_F(Phase3InputLayoutCoalescingTest, RapidPreloadScheduleBurstReusesArmedTimer) {
-    control->insertNewPage(1);
-    control->insertNewPage(2);
+    control->getPageBackgroundChangeController()->insertNewPage(1);
+    control->getPageBackgroundChangeController()->insertNewPage(2);
     control->getScrollHandler()->scrollToPage(0);
     pump(250);
 
@@ -295,7 +296,7 @@ TEST_F(Phase3InputLayoutCoalescingTest, StatusLineCachesUnchangedAndKeepsStableM
 
     // Page "Page 9 of 100" -> "Page 10 of 100": same measured width, and repeated selection skips set_label().
     for (int i = 1; i < 100; ++i) {
-        control->insertNewPage(static_cast<size_t>(i), true);
+        control->getPageBackgroundChangeController()->insertNewPage(static_cast<size_t>(i), true);
     }
     pump(50);
 

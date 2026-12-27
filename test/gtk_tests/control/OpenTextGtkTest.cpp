@@ -24,6 +24,7 @@
 #include "control/files/Autosave.h"
 #include "control/files/DocumentCloser.h"
 #include "control/jobs/AutosaveJob.h"
+#include "control/pages/PageController.h"
 #include "control/tools/TextEditor.h"
 #include "control/xojfile/LoadHandler.h"
 #include "model/Shape.h"
@@ -135,7 +136,7 @@ protected:
     }
     void openLabel(Shape* shape) {
         choose(TOOL_SELECT_RECT);
-        ASSERT_TRUE(view->startShapeLabel(shape, shape->getId(), 300, shape->getFrame().centre.y));
+        ASSERT_TRUE(view->startShapeLabel(shape->getElementId(), 300, shape->getFrame().centre.y));
         pump();
         ASSERT_NE(editor(), nullptr);
         TextEditorTestPeer::moveCursorToEnd(editor());
@@ -451,7 +452,7 @@ TEST_F(OpenTextGtk, theExportDialogLeavesTheEditorOpen) {
 TEST_F(OpenTextGtk, theDuplicateOfAPageHasTheText) {
     openMiddle();
     type(" changed");
-    control->duplicatePage();
+    control->getPageController().duplicatePages(control->getPageController().selectedPages());
     pump();
     ASSERT_EQ(control->getDocument()->getPageCount(), 2U);
     const Element* copy = control->getDocument()->getPage(1)->getSelectedLayer()->getElementsView()[1];

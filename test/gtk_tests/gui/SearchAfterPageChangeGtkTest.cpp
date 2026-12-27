@@ -17,6 +17,7 @@
 
 #include "control/Control.h"
 #include "control/files/DocumentOpener.h"
+#include "control/pages/PageController.h"
 #include "model/PageTransform.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -75,7 +76,7 @@ protected:
     }
 
     void transform(const xoj::PageChange& change) {
-        control->transformPages({0}, change);
+        control->getPageController().transformPages({0}, change);
         runMainLoop();
     }
 
@@ -85,7 +86,7 @@ protected:
 // R7-5
 TEST_F(SearchAfterPageChangeGtk, followsATurnedPageAndItsUndo) {
     const XojPdfRectangle r = find();
-    control->rotatePages({0}, 90);
+    control->getPageController().rotatePages({0}, 90);
     runMainLoop();
     // A quarter turn clockwise: (x, y) goes to (842 - y, x)
     expectAt(find(), 842 - r.y2, r.x1, 842 - r.y1, r.x2, "turned");
@@ -93,7 +94,7 @@ TEST_F(SearchAfterPageChangeGtk, followsATurnedPageAndItsUndo) {
     runMainLoop();
     expectAt(find(), r.x1, r.y1, r.x2, r.y2, "turned back");
 
-    control->rotatePages({0}, 180);  // the size of the page stays
+    control->getPageController().rotatePages({0}, 180);  // the size of the page stays
     runMainLoop();
     expectAt(find(), 595 - r.x2, 842 - r.y2, 595 - r.x1, 842 - r.y1, "upside down");
 }

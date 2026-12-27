@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * Handle page background change and all other PageBackground stuff
+ * Paper for pages: asks for what a background needs, and knows what new pages look like
  *
  * @author Xournal++ Team
  * https://github.com/xournalpp/xournalpp
@@ -11,32 +11,42 @@
 
 #pragma once
 
-#include <cstddef>  // for size_t
-#include <functional>
-#include <memory>  // for unique_ptr
-#include <optional>
-#include <variant>
+#include <cstddef>     // for size_t
+#include <functional>  // for function
+#include <optional>    // for optional
+#include <vector>      // for vector
 
-#include "model/BackgroundImage.h"
-#include "model/DocumentChangeType.h"  // for DocumentChangeType
-#include "model/DocumentListener.h"    // for DocumentListener
-#include "model/PageRef.h"             // for PageRef
-#include "model/PageType.h"            // for PageType
-#include "model/PaperSize.h"
+#include "model/DocumentListener.h"  // for DocumentListener
+#include "model/PageRef.h"           // for PageRef
+#include "model/PageType.h"          // for PageType
+#include "model/PaperSize.h"         // for PaperSize
+#include "util/raii/AliveFlag.h"     // for AliveFlag
 
-#include "filesystem.h"  // for path
+class Document;
+class DocumentHandler;
+class PageController;
+class PageNavigation;
+class PaperQuestions;
+class Settings;
+struct PageBackground;
 
-class Control;
-class UndoAction;
-
-class PageBackgroundChangeController: public DocumentListener {
+/// The changes themselves are commands of PageController
+class PageBackgroundChangeController final: private DocumentListener {
 public:
-    PageBackgroundChangeController(Control* control);
+    PageBackgroundChangeController(PageController& pages, const Document& doc, DocumentHandler& events,
+                                   const Settings& settings, PageNavigation& view, PaperQuestions& questions);
     ~PageBackgroundChangeController() override = default;
 
-public:
-    void changeCurrentPageBackground(const PageType& pageType);
-    void changeCurrentPageSize(const PaperSize& pageSize);
+    /// The page the user sees. nullptr if there is none
+    PageRef currentPage() const;
+
+    /// Gives this background to the pages, as one undo step. Asks the user which picture or PDF page it is.
+    void changeBackground(std::vector<PageRef> pages, const PageType& pageType);
+    void changePageSize(const std::vector<PageRef>& pages, const PaperSize& pageSize);
+    /// Gives the background to all pages, or to those which `which` picks, as one undo step
+    void applyBackgroundToAllPages(const PageType& pt, const std::function<bool(const XojPage&)>& which = {});
+    void applyPageSizeToAllPages(const PaperSize& paperSize);
+
     /**
      * @brief (Un)set the page type for newly created pages
      * @param pageType The new page type.
@@ -51,58 +61,29 @@ public:
      *      If the page size is not set, newly created pages will have the same format as the current page.
      */
     void setPaperSizeForNewPages(const std::optional<PaperSize>& paperSize);
-    void applyCurrentPageBackgroundToAll();
-    /// Gives the background to all pages, or to those which `which` picks, as one undo step
-    void applyBackgroundToAllPages(const PageType& pt, const std::function<bool(const XojPage&)>& which = {});
-    void applyPageSizeToAllPages(const PaperSize& paperSize);
-    void changePdfPagesBackground(const fs::path& filepath, bool attachPdf);
+    /// @param automatedInsertion The page comes by itself: it disturbs nothing, and is never one the user is asked for
     void insertNewPage(size_t position, bool automatedInsertion = false);
 
+private:
     // DocumentListener
-public:
-    void documentChanged(DocumentChangeType type) override;
     void pageSizeChanged(size_t page) override;
     void pageChanged(size_t page) override;
-    void pageInserted(size_t page) override;
-    void pageDeleted(size_t page) override;
     void pageSelected(size_t page) override;
 
-private:
     /// Shows the background type of the page in the menu. Takes the number: in pageSelected(), the view may not
     /// consider that page the current one yet.
     void showBackgroundOfPage(size_t pageNr);
 
-    /**
-     * Copy the background from source to target
-     */
-    static void copyBackgroundFromOtherPage(PageRef target, PageRef source);
+    /// `callback` gets the background of this type, once the user has chosen the picture or the PDF page
+    void withBackground(const PageType& type, std::function<void(PageBackground)> callback);
+    std::vector<PageRef> allPages() const;
 
-    /// Asks the user to choose a pdf page, and calls callback
-    void askForPdfBackground(std::function<void(size_t)> callback);
-
-    /// Asks the user to choose an image background, and calls callback
-    void askForImageBackground(std::function<void(BackgroundImage)> callback);
-
-    /// Nothing, a BackgroundImage or the number of a pdf page
-    using CommitParameter = std::variant<std::nullopt_t, BackgroundImage, size_t>;
-    /**
-     * Applies pageType to page number pageNum.
-     *      If pageType.isImage(), a BackgroundImage must be provided
-     *      If pageType.isPdf(), a pdf page number must be provided in the std::variant
-     */
-    auto commitPageTypeChange(size_t pageNum, const PageType& pageType, CommitParameter param = std::nullopt)
-            -> std::unique_ptr<UndoAction>;
-
-    /**
-     * Perform page size change.
-     * @param pageNum Index of the page whose size will be changed
-     * @param pageSize New page size
-     * @return Undo action of the page size change
-     */
-    auto commitPageSizeChange(size_t pageNum, const PaperSize& pageSize) -> std::unique_ptr<UndoAction>;
-
-private:
-    Control* control = nullptr;
+    PageController& pages;
+    const Document& doc;
+    PageNavigation& view;
+    PaperQuestions& questions;
+    const Settings& settings;
     std::optional<PageType> pageTypeForNewPages;
     std::optional<PaperSize> paperSizeForNewPages;
+    xoj::util::AliveFlag aliveFlag;
 };

@@ -88,7 +88,7 @@ protected:
         view->getTextEditor()->mouseReleased();
     }
     void openLabel(const Shape* s) {
-        ASSERT_TRUE(view->startShapeLabel(s, s->getId(), 200, 350));
+        ASSERT_TRUE(view->startShapeLabel(s->getElementId(), 200, 350));
         ASSERT_NE(view->getTextEditor(), nullptr);
     }
     void closeEditor() { view->endText(); }

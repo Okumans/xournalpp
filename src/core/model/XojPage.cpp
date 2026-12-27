@@ -4,17 +4,15 @@
 #include <iterator>   // for back_insert_iterator, back_inserter, begin
 #include <utility>    // for move
 
-#include "model/Element.h"  // for Element, ELEMENT_SHAPE
+#include "model/Element.h"  // for Element
 #include "model/Layer.h"     // for Layer, Layer::Index
 #include "model/PageType.h"  // for PageType, PageTypeFormat, PageTypeForma...
-#include "model/Shape.h"     // for Shape
 #include "util/Assert.h"     // for xoj_assert
 #include "util/i18n.h"       // for _
 
-#include "BackgroundImage.h"  // for BackgroundImage
+#include "PageBackground.h"  // for PageBackground
 
-XojPage::XojPage(double width, double height, bool suppressLayerCreation):
-        width(width), height(height), bgType(PageTypeFormat::Lined) {
+XojPage::XojPage(double width, double height, bool suppressLayerCreation): width(width), height(height) {
     if (!suppressLayerCreation) {
         // ensure at least one valid layer exists
         this->addLayer(new Layer());
@@ -29,21 +27,20 @@ XojPage::~XojPage() {
     this->layer.clear();
 }
 
-XojPage::XojPage(XojPage const& page):
-        backgroundImage(page.backgroundImage),
+XojPage::XojPage(XojPage const& page): XojPage(page, &Layer::clone) {}
+
+XojPage::XojPage(XojPage const& page, Layer* (Layer::*copyLayer)() const):
+        background(page.background),
         width(page.width),
         height(page.height),
         currentLayer(page.currentLayer),
-        bgType(page.bgType),
-        pdfBackgroundPage(page.pdfBackgroundPage),
-        backgroundColor(page.backgroundColor),
         backgroundVisible(page.backgroundVisible),
         backgroundName(page.backgroundName),
         extras(page.extras),
         backgroundExtras(page.backgroundExtras) {
     this->layer.reserve(page.layer.size());
     std::transform(begin(page.layer), end(page.layer), std::back_inserter(this->layer),
-                   [](auto* layer) { return layer->clone(); });
+                   [copyLayer](const Layer* layer) { return (layer->*copyLayer)(); });
 }
 
 auto XojPage::getId() const -> PageId { return this->id; }
@@ -51,7 +48,7 @@ auto XojPage::getId() const -> PageId { return this->id; }
 auto XojPage::clone() -> XojPage* { return new XojPage(*this); }
 
 auto XojPage::copyForOutput() const -> std::shared_ptr<XojPage> {
-    auto copy = std::make_shared<XojPage>(*this);
+    std::shared_ptr<XojPage> copy(new XojPage(*this, &Layer::copyForOutput));
     copy->id = this->id;
     return copy;
 }
@@ -133,15 +130,13 @@ auto XojPage::isLayerVisible(Layer::Index layerId) const -> bool {
 }
 
 void XojPage::setBackgroundPdfPageNr(size_t page) {
-    this->pdfBackgroundPage = page;
-    this->bgType.format = PageTypeFormat::Pdf;
-    this->bgType.config = "";
-    this->bgType.unknownStyle = "";
+    this->background.pdfPage = page;
+    this->background.type = PageType(PageTypeFormat::Pdf);
 }
 
-void XojPage::setBackgroundColor(Color color) { this->backgroundColor = color; }
+void XojPage::setBackgroundColor(Color color) { this->background.color = color; }
 
-auto XojPage::getBackgroundColor() const -> Color { return this->backgroundColor; }
+auto XojPage::getBackgroundColor() const -> Color { return this->background.color; }
 
 void XojPage::setSize(double width, double height) {
     this->width = width;
@@ -152,7 +147,7 @@ auto XojPage::getWidth() const -> double { return this->width; }
 
 auto XojPage::getHeight() const -> double { return this->height; }
 
-auto XojPage::getPdfPageNr() const -> size_t { return this->pdfBackgroundPage; }
+auto XojPage::getPdfPageNr() const -> size_t { return this->background.pdfPage; }
 
 auto XojPage::isAnnotated() const -> bool {
     for (Layer* l: this->layer) {
@@ -164,22 +159,22 @@ auto XojPage::isAnnotated() const -> bool {
 }
 
 void XojPage::setBackgroundType(const PageType& bgType) {
-    this->bgType = bgType;
+    this->background.type = bgType;
 
     if (!bgType.isPdfPage()) {
-        this->pdfBackgroundPage = npos;
+        this->background.pdfPage = npos;
     }
     if (!bgType.isImagePage()) {
-        this->backgroundImage.free();
+        this->background.image.free();
     }
 }
 
-auto XojPage::getBackgroundType() const -> const PageType& { return this->bgType; }
+auto XojPage::getBackgroundType() const -> const PageType& { return this->background.type; }
 
-auto XojPage::getBackgroundImage() -> BackgroundImage& { return this->backgroundImage; }
-auto XojPage::getBackgroundImage() const -> const BackgroundImage& { return this->backgroundImage; }
+auto XojPage::getBackgroundImage() -> BackgroundImage& { return this->background.image; }
+auto XojPage::getBackgroundImage() const -> const BackgroundImage& { return this->background.image; }
 
-void XojPage::setBackgroundImage(BackgroundImage img) { this->backgroundImage = std::move(img); }
+void XojPage::setBackgroundImage(BackgroundImage img) { this->background.image = std::move(img); }
 
 auto XojPage::getSelectedLayer() -> Layer* {
     xoj_assert(!layer.empty());
@@ -192,12 +187,11 @@ auto XojPage::getSelectedLayer() -> Layer* {
     return this->layer[layer];
 }
 
-auto XojPage::findShape(const Element* shape, ShapeId id) const -> FoundShape {
+auto XojPage::findElement(ElementId id) const -> FoundElement {
     for (Layer* l: this->layer) {
         for (const auto& e: l->getElements()) {
-            // The address first: `shape` is only dereferenced through the layer
-            if (e.get() == shape && e->getType() == ELEMENT_SHAPE && static_cast<Shape*>(e.get())->getId() == id) {
-                return {l, static_cast<Shape*>(e.get())};
+            if (e->getElementId() == id) {
+                return {l, e.get()};
             }
         }
     }

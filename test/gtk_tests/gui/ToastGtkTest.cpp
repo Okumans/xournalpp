@@ -13,6 +13,7 @@
 
 #include "../control/ToolFixture.h"
 #include "control/LinkFollower.h"
+#include "control/PageBackgroundChangeController.h"
 #include "gui/XournalView.h"
 #include "model/LinkTarget.h"
 #include "model/XojPage.h"
@@ -59,7 +60,7 @@ TEST_F(ToastTest, linkingWithoutWordsSaysToSelectThem) {
 }
 
 TEST_F(ToastTest, aFollowedLinkOffersTheWayBack) {
-    control->insertNewPage(1, false);
+    control->getPageBackgroundChangeController()->insertNewPage(1, false);
     xoj::test::runMainLoop();  // the scroll to the new page
     control->firePageSelected(size_t{0});
     pump();

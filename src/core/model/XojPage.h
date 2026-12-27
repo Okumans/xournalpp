@@ -23,16 +23,13 @@
 #include "util/PointerContainerView.h"
 #include "util/Util.h"  // for npos
 
-#include "BackgroundImage.h"  // for BackgroundImage
-#include "Extras.h"           // for Extras
-#include "Layer.h"            // for Layer, Layer::Index
-#include "LinkTarget.h"       // for PageId
-#include "PageHandler.h"      // for PageHandler
-#include "PageType.h"         // for PageType
-#include "ShapeTypes.h"       // for ShapeId
+#include "Extras.h"          // for Extras
+#include "Ids.h"             // for ElementId, PageId
+#include "Layer.h"           // for Layer, Layer::Index
+#include "PageBackground.h"  // for PageBackground, BackgroundImage, PageType
+#include "PageHandler.h"     // for PageHandler
 
 class Element;
-class Shape;
 
 class XojPage: public PageHandler {
 public:
@@ -41,7 +38,7 @@ public:
     XojPage(const XojPage& page);
     void operator=(const XojPage& p) = delete;
 
-    /// Names this page for the links that lead to it. A copy of a page is another page.
+    /// Names this page, see Ids.h: for the links that lead to it, for example. A copy of a page is another page.
     PageId getId() const;
 
     /**
@@ -61,15 +58,16 @@ protected:
     void setLayerVisible(Layer::Index layerId, bool visible);
 
 public:
-    // Also set the size over doc->setPageSize!
+    // The size, the background and its parts: as above, use EditRecorder for a page which is in a document
+
+    const PageBackground& getBackground() const { return background; }
+    void setBackground(PageBackground value) { background = std::move(value); }
+
     void setBackgroundPdfPageNr(size_t page);
 
     void setBackgroundType(const PageType& bgType);
     const PageType& getBackgroundType() const;
 
-    /**
-     * Do not call this, cal doc->setPageSize(Page * p, double width, double height);
-     */
     void setSize(double width, double height);
 
     double getWidth() const;
@@ -92,14 +90,13 @@ public:
 
     Layer* getSelectedLayer();
 
-    struct FoundShape {
+    struct FoundElement {
         Layer* layer = nullptr;
-        Shape* shape = nullptr;
+        Element* element = nullptr;
     };
-    /// The shape at this address with this id, and its layer; both null when it is not on the page anymore. `shape`
-    /// is compared, never dereferenced: it may have been freed (the id guards against a new shape at the same
-    /// address). The caller holds the document lock.
-    FoundShape findShape(const Element* shape, ShapeId id) const;
+    /// The element with this id and its layer, both null when it is not on the page (any more). It looks at one after
+    /// the other. The caller holds the document lock.
+    FoundElement findElement(ElementId id) const;
 
     BackgroundImage& getBackgroundImage();
     const BackgroundImage& getBackgroundImage() const;
@@ -123,16 +120,16 @@ public:
      */
     XojPage* clone();
 
-    /// A copy which is still this page: it keeps the id, so links find it. For Document::copyForOutput()
+    /// A copy which is still this page: it, its layers and elements keep their ids, so links find it. For
+    /// Document::copyForOutput()
     std::shared_ptr<XojPage> copyForOutput() const;
 
 private:
+    XojPage(const XojPage& page, Layer* (Layer::*copyLayer)() const);
+
     PageId id = newPageId();
 
-    /**
-     * The Background image if any
-     */
-    BackgroundImage backgroundImage;
+    PageBackground background{PageType(PageTypeFormat::Lined)};
 
     /**
      * The size of the page
@@ -149,21 +146,6 @@ private:
      * The current selected layer ID
      */
     Layer::Index currentLayer = npos;
-
-    /**
-     * The Background Type of the page
-     */
-    PageType bgType;
-
-    /**
-     * If the page has a PDF background, the page number of the PDF Page
-     */
-    size_t pdfBackgroundPage = npos;
-
-    /**
-     * The background color if the background type is plain
-     */
-    Color backgroundColor{Colors::white};
 
     /**
      * Background visible

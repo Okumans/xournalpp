@@ -16,6 +16,7 @@
 #include "../TextEditorTestPeer.h"
 #include "../gui/SidebarGtkFixture.h"
 #include "control/actions/ActionDatabase.h"
+#include "control/pages/PageController.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/TextEditor.h"
 #include "gui/PageView.h"
@@ -77,7 +78,7 @@ protected:
 
     /// Duplicates the first page (and the others, if more are selected) and compares each copy with its original
     void expectCopies(std::vector<size_t> originals, const std::string& first) {
-        control->duplicatePage();
+        control->getPageController().duplicatePages(control->getPageController().selectedPages());
         runMainLoop();
         const size_t copyOfFirst = originals.back() + 1;
         EXPECT_EQ(contents(0), first) << "the original";
@@ -127,7 +128,7 @@ TEST_F(DuplicatePageGtk, theCopyShowsTheShapeLabelBeingTyped) {
     const Shape* raw = shape.get();
     edit([&] { layerOf(0)->addElement(std::move(shape)); });
     choose(TOOL_TEXT);
-    ASSERT_TRUE(view->startShapeLabel(raw, raw->getId(), 150, 150));
+    ASSERT_TRUE(view->startShapeLabel(raw->getElementId(), 150, 150));
     ASSERT_NE(view->getTextEditor(), nullptr);
     TextEditorTestPeer::commitString(view->getTextEditor(), "label");
     expectCopies({0}, " shape 'label'");
@@ -140,7 +141,7 @@ TEST_F(DuplicatePageGtk, severalPagesKeepWhatIsSelectedAndTyped) {
     ASSERT_NE(view->getTextEditor(), nullptr);
     TextEditorTestPeer::commitString(view->getTextEditor(), "typed");
     pressKey(card(2), GDK_KEY_space, GDK_CONTROL_MASK);
-    ASSERT_EQ(control->getSelectedPageIndices(), (std::vector<size_t>{0, 2}));
+    ASSERT_EQ(control->getPageController().selectedPages(), (std::vector<size_t>{0, 2}));
     expectCopies({0, 2}, " stroke@99 'typed'");
     EXPECT_EQ(control->getDocument()->getPageCount(), 5U);
 }

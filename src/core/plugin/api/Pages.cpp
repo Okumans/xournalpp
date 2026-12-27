@@ -9,6 +9,8 @@
  * @license GNU GPLv2 or later
  */
 
+#include "control/pages/PageController.h"
+
 #include "config-features.h"  // for ENABLE_PLUGINS
 
 #ifdef ENABLE_PLUGINS
@@ -22,10 +24,10 @@
 #include "control/layer/LayerController.h"
 #include "control/pagetype/PageTypeHandler.h"
 #include "model/Document.h"
+#include "model/PageBackground.h"
 #include "model/XojPage.h"  // IWYU pragma: keep for XojPage
 #include "plugin/Plugin.h"
-#include "undo/PageBackgroundChangedUndoAction.h"
-#include "undo/PageSizeChangeUndoAction.h"
+#include "util/i18n.h"        // for _
 #include "util/safe_casts.h"  // for round_cast, as_signed, as_unsigned
 
 #include "Common.h"
@@ -47,7 +49,7 @@ static int applib_changeCurrentPageBackground(lua_State* L) {
     Plugin* plugin = Plugin::getPluginFromLua(L);
     Control* ctrl = plugin->getControl();
     PageBackgroundChangeController* pageBgCtrl = ctrl->getPageBackgroundChangeController();
-    pageBgCtrl->changeCurrentPageBackground(pt);
+    pageBgCtrl->changeBackground({ctrl->getCurrentPage()}, pt);
 
     return 0;
 }
@@ -94,35 +96,10 @@ static int applib_changeBackgroundPdfPageNr(lua_State* L) {
         return luaL_error(L, "Pdf page number %d does not exist!", static_cast<int>(selected + 1));
     }
 
-    const PageType oldType = page->getBackgroundType();
-    const size_t oldPdfPage = page->getPdfPageNr();
-    if (oldType.isPdfPage() && oldPdfPage == selected) {
+    if (page->getBackgroundType().isPdfPage() && page->getPdfPageNr() == selected) {
         return 0;
     }
-    auto undo = std::make_unique<PageBackgroundChangedUndoAction>(page, oldType, oldPdfPage, page->getBackgroundImage(),
-                                                                  page->getWidth(), page->getHeight());
-    bool sizeChanged = false;
-    size_t pageNr = npos;
-    {
-        std::lock_guard lock(*doc);
-
-        // no need to set a type, if we set the page number the type is also set
-        page->setBackgroundPdfPageNr(selected);
-
-        XojPdfPageSPtr p = doc->getPdfPage(selected);
-        if (p && (p->getWidth() != page->getWidth() || p->getHeight() != page->getHeight())) {
-            page->setSize(p->getWidth(), p->getHeight());
-            sizeChanged = true;
-        }
-        pageNr = doc->indexOf(page);
-    }
-    control->getUndoRedoHandler()->addUndoAction(std::move(undo));
-    if (sizeChanged) {
-        control->firePageSizeChanged(pageNr);
-    } else {
-        control->firePageChanged(pageNr);
-    }
-    control->updateBackgroundSizeButton();
+    control->getPageController().setBackground({page}, PageBackground::ofPdfPage(selected));
 
     return 0;
 }
@@ -359,7 +336,7 @@ static int applib_deletePages(lua_State* L) {
             pages.push_back(static_cast<size_t>(lua_tointeger(L, -1)) - 1);
             lua_pop(L, 1);
         }
-        deleted = control->deletePages(std::move(pages));
+        deleted = control->getPageController().deletePagesStayingPut(std::move(pages));
     }
     if (!deleted) {
         return luaL_error(L, "A document keeps at least one page: not all of them can be deleted");
@@ -383,7 +360,6 @@ static int applib_deletePages(lua_State* L) {
 static int applib_setPageSize(lua_State* L) {
     Plugin* plugin = Plugin::getPluginFromLua(L);
     Control* control = plugin->getControl();
-    Document* doc = control->getDocument();
     PageRef const& page = control->getCurrentPage();
 
     if (!page) {
@@ -404,17 +380,7 @@ static int applib_setPageSize(lua_State* L) {
     }
 
     if (width > 0 && height > 0) {
-        doc->lock();
-        double oldW = page->getWidth();
-        double oldH = page->getHeight();
-        Document::setPageSize(page, width, height);
-        doc->unlock();
-        control->getUndoRedoHandler()->addUndoAction(std::make_unique<PageSizeChangeUndoAction>(page, oldW, oldH));
-    }
-
-    size_t pageNo = doc->indexOf(page);
-    if (pageNo != npos && pageNo < doc->getPageCount()) {
-        control->firePageSizeChanged(pageNo);
+        control->getPageController().setPageSize({page}, {width, height});
     }
 
     return 0;

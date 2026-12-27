@@ -32,7 +32,7 @@ void DocumentEventSource::pageSizeChanged(size_t page) { editedNumber(page); }
 
 void DocumentEventSource::pageChanged(size_t page) { editedNumber(page); }
 
-void DocumentEventSource::pageInserted(size_t) { events.note(Event::PAGE_LIST); }
+void DocumentEventSource::pageInserted(size_t, const PageRef&) { events.note(Event::PAGE_LIST); }
 
 void DocumentEventSource::pageDeleted(size_t) { events.note(Event::PAGE_LIST); }
 

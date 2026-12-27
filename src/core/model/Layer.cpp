@@ -21,7 +21,15 @@ Layer::Layer() = default;
 
 Layer::~Layer() { dismissWatchers(); }
 
-auto Layer::clone() const -> Layer* {
+auto Layer::clone() const -> Layer* { return copyWith(&Element::clone); }
+
+auto Layer::copyForOutput() const -> Layer* {
+    auto* layer = copyWith(&Element::copyForOutput);
+    layer->id = this->id;
+    return layer;
+}
+
+auto Layer::copyWith(ElementPtr (Element::*copyElement)() const) const -> Layer* {
     auto* layer = new Layer();
 
     if (hasName()) {
@@ -31,7 +39,7 @@ auto Layer::clone() const -> Layer* {
     layer->setExtras(this->extras);
 
     for (auto const& e: this->elements) {
-        layer->addElement(e->clone());
+        layer->addElement(((*e).*copyElement)());
     }
 
     return layer;

@@ -10,6 +10,7 @@
 #include <map>
 #include <string>
 
+#include "control/PageBackgroundChangeController.h"
 #include "control/actions/ActionDatabase.h"
 #include "control/layer/LayerController.h"
 #include "util/safe_casts.h"
@@ -122,8 +123,8 @@ TEST_F(ActionStatesGtkTest, ChangesWhileBlockedApplyOnUnblock) {
 }
 
 TEST_F(ActionStatesGtkTest, FirstPageOffsetFromThePreferencesMovesThePages) {
-    control->insertNewPage(1);
-    control->insertNewPage(2);
+    control->getPageBackgroundChangeController()->insertNewPage(1);
+    control->getPageBackgroundChangeController()->insertNewPage(2);
     db()->fireChangeActionState(Action::PAIRED_PAGES_MODE, true);
     db()->fireChangeActionState(Action::PAIRED_PAGES_OFFSET, 1);
     runFor(200);

@@ -26,6 +26,7 @@
 
 #include "../DocumentEdit.h"
 #include "control/Control.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
@@ -209,7 +210,7 @@ protected:
     void makePages(size_t count) {
         showTab(PAGES_TAB);
         while (control->getDocument()->getPageCount() < count) {
-            control->insertNewPage(control->getDocument()->getPageCount(), false);
+            control->getPageBackgroundChangeController()->insertNewPage(control->getDocument()->getPageCount(), false);
         }
         control->getScrollHandler()->jumpToPage(0);
         control->firePageSelected(size_t{0});

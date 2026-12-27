@@ -22,6 +22,7 @@
 #include <gtk/gtk.h>
 
 #include "../../unit_tests/control/XoppXml.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
 #include "control/UndoRedoController.h"
 #include "control/stylebar/StyleBarController.h"
@@ -707,7 +708,7 @@ TEST_F(SelectionReleaseGtk, aColourBetweenTwoResizesChangesNothingOfTheGeometry)
 }
 
 TEST_F(SelectionReleaseGtk, draggedToAnotherPageBetweenTwoGestures) {
-    control->insertNewPage(1, false);
+    control->getPageBackgroundChangeController()->insertNewPage(1, false);
     pump();
     control->getScrollHandler()->scrollToPage(size_t{0});
     pump();

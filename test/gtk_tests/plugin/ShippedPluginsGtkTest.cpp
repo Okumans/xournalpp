@@ -22,6 +22,7 @@
 #include "control/actions/ActionDatabase.h"
 #include "control/commands/CommandRegistry.h"
 #include "control/layer/LayerController.h"
+#include "control/pages/PageController.h"
 #include "control/settings/Settings.h"
 #include "model/Document.h"
 #include "model/PageType.h"
@@ -159,7 +160,7 @@ TEST_F(ShippedPluginsGtkTest, layerActionsAddHideAndCloneViaDialogAnswer) {
     // Second PDF page with an annotation so clone() asks via app.openDialog() and edits in proceedIf()
     auto secondPage = std::make_shared<XojPage>(595, 842);
     secondPage->setBackgroundPdfPageNr(0);
-    control->insertPage(secondPage, 1, false);
+    control->getPageController().insertPage(secondPage, 1, false);
     pump();
     control->firePageSelected(size_t{1});
     pump();

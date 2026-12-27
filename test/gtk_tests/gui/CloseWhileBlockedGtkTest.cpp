@@ -26,6 +26,7 @@
 #include "control/jobs/BlockingJob.h"
 #include "control/jobs/PdfExportJob.h"
 #include "control/jobs/XournalScheduler.h"
+#include "control/pages/PageController.h"
 #include "control/settings/Settings.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
@@ -89,7 +90,7 @@ protected:
         window->show(nullptr);
         control->getScheduler()->start();
         for (size_t i = 1; i < PAGES; ++i) {
-            control->insertPage(std::make_shared<XojPage>(595, 842), i, false);
+            control->getPageController().insertPage(std::make_shared<XojPage>(595, 842), i, false);
         }
         control->getUndoRedoHandler()->clearContents();
         pump();

@@ -133,7 +133,7 @@ void AbstractLatexDialog::connectStandardSignals() {
     }
 
     // Editing a formula that is already on the page confirms with "Update", a new one with "Insert".
-    if (dynamic_cast<const TexImage*>(texCtrl->selectedElem)) {
+    if (texCtrl->editsFormula) {
         adw_window_title_set_title(windowTitle, _("Edit LaTeX"));
         gtk_window_set_title(window.get(), _("Edit LaTeX"));
         gtk_button_set_label(btOk, _("Update"));

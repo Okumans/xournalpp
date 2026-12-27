@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 
 #include "control/Control.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/ToolHandler.h"
 #include "control/commands/CommandRegistry.h"
 #include "control/events/AppEvents.h"
@@ -438,7 +439,7 @@ TEST_F(PluginPermissionsGtkTest, editPermissionAllowsTimerEventAndProcessOnDoneT
     pump();
     EXPECT_EQ(elementCount(), 1U);
 
-    control->insertNewPage(1, false);
+    control->getPageBackgroundChangeController()->insertNewPage(1, false);
     control->firePageSelected(size_t{1});
     pump();
     EXPECT_EQ(control->getDocument()->getPage(1)->getSelectedLayer()->getElementsView().size(), 1U);

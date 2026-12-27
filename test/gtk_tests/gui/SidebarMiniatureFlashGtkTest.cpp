@@ -16,6 +16,7 @@
 #include <cairo.h>
 #include <gtk/gtk.h>
 
+#include "control/pages/PageController.h"
 #include "control/settings/RecolorParameters.h"
 #include "gui/sidebar/previews/page/SidebarPreviewPageEntry.h"
 #include "gui/sidebar/previews/page/SidebarPreviewPages.h"
@@ -146,7 +147,7 @@ TEST_F(SidebarMiniatureFlashGtkTest, theFirstPictureOfARowIsTheEmptyPage) {
 TEST_F(SidebarMiniatureFlashGtkTest, theFirstPictureOfANewPageCardIsTheEmptyPage) {
     edit([this]() { page()->setBackgroundColor(Color(0xff000000U | DARK)); });
     holdBack();
-    control->duplicatePage();
+    control->getPageController().duplicatePages(control->getPageController().selectedPages());
     runMainLoop();
     ASSERT_EQ(control->getDocument()->getPageCount(), 2U);
     EXPECT_EQ(colourOf(pageMiniature(1)), DARK);

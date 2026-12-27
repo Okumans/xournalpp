@@ -1,22 +1,27 @@
 #include "MissingPdfQuestion.h"
 
 #include <functional>  // for bind
+#include <memory>      // for make_unique
 #include <regex>       // for regex
 #include <string>      // for string
 #include <utility>     // for move
 #include <vector>      // for vector
 
 #include "control/PageBackgroundChangeController.h"  // for PageBackgroundChangeController
+#include "model/Document.h"                          // for Document
+#include "model/DocumentHandler.h"                   // for DocumentHandler
 #include "model/PageType.h"                          // for PageType
 #include "model/XojPage.h"                           // for XojPage
+#include "undo/MissingPdfUndoAction.h"               // for MissingPdfUndoAction
+#include "undo/UndoRedoHandler.h"                    // for UndoRedoHandler
 #include "util/PathUtil.h"                           // for toDisplayName
 #include "util/i18n.h"                               // for _, FS, _F
 
 #include "FileDialogs.h"  // for FileDialogs
 
-MissingPdfQuestion::MissingPdfQuestion(PageBackgroundChangeController& pageBackgroundChangeController,
-                                       FileDialogs& dialogs):
-        pageBackgroundChangeController(&pageBackgroundChangeController), dialogs(&dialogs) {}
+MissingPdfQuestion::MissingPdfQuestion(PageBackgroundChangeController& papers, Document& doc, UndoRedoHandler& undoRedo,
+                                       DocumentHandler& events, FileDialogs& dialogs):
+        papers(&papers), doc(&doc), undoRedo(&undoRedo), events(&events), dialogs(&dialogs) {}
 
 enum class MissingPdfDialogOptions : gint { USE_PROPOSED, SELECT_OTHER, REMOVE, CANCEL };
 
@@ -79,24 +84,36 @@ void MissingPdfQuestion::missingPdfDialogResponseHandler(fs::path proposedPdfFil
     switch (static_cast<MissingPdfDialogOptions>(responseId)) {
         case MissingPdfDialogOptions::USE_PROPOSED:
             if (!proposedPdfFilepath.empty()) {
-                this->pageBackgroundChangeController->changePdfPagesBackground(proposedPdfFilepath, true);
+                usePdf(proposedPdfFilepath, true);
             }
             break;
         case MissingPdfDialogOptions::SELECT_OTHER:
             aliveFlag.post([this]() {
                 dialogs->choosePdf(aliveFlag.bind([this](fs::path path, bool attachPdf) {
                     if (!path.empty()) {
-                        this->pageBackgroundChangeController->changePdfPagesBackground(path, attachPdf);
+                        usePdf(path, attachPdf);
                     }
                 }));
             });
             break;
         case MissingPdfDialogOptions::REMOVE:
-            this->pageBackgroundChangeController->applyBackgroundToAllPages(
-                    PageType(PageTypeFormat::Plain),
-                    [](const XojPage& page) { return page.getBackgroundType().isPdfPage(); });
+            this->papers->applyBackgroundToAllPages(PageType(PageTypeFormat::Plain), [](const XojPage& page) {
+                return page.getBackgroundType().isPdfPage();
+            });
             break;
         default:
             break;
     }
+}
+
+void MissingPdfQuestion::usePdf(const fs::path& file, bool attachPdf) {
+    const fs::path oldFile = doc->getPdfFilepath();
+    const bool wasAttached = doc->isAttachPdf();
+
+    if (!doc->readPdf(file, false, attachPdf)) {
+        dialogs->showError(FS(_F("Error reading PDF: {1}") % doc->getLastErrorMsg()));
+        return;
+    }
+    events->fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE);
+    undoRedo->addUndoAction(std::make_unique<MissingPdfUndoAction>(oldFile, wasAttached));
 }

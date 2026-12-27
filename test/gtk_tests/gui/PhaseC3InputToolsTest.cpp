@@ -256,7 +256,7 @@ TEST_F(PhaseC3InputToolsTest, TextEditorOriginatingLayerFinalizeAndSelectToolAft
     ASSERT_NE(layer2, layer1);
     control->getLayerController()->switchToLay(1, false, false);
     ASSERT_EQ(page0->getSelectedLayer(), layer1);
-    xv->pageInserted(1);
+    xv->pageInserted(1, page1);
     pump(20);
 
     auto* pv0 = xv->getViewFor(0);
@@ -297,7 +297,7 @@ TEST_F(PhaseC3InputToolsTest, TextEditorOriginatingLayerFinalizeAndSelectToolAft
     PageRef newFrontPage = std::make_shared<XojPage>(page0->getWidth(), page0->getHeight());
     doc->insertPage(newFrontPage, 0);
     doc->unlock();
-    xv->pageInserted(0);
+    xv->pageInserted(0, newFrontPage);
     ASSERT_EQ(control->getCurrentPageNo(), 0u);
     ASSERT_EQ(xv->getViewFor(0)->getPage(), newFrontPage);
 
@@ -314,7 +314,7 @@ TEST_F(PhaseC3InputToolsTest, ImageHandlerMismatchedPageDoesNotPushDanglingUndoA
     PageRef page1 = std::make_shared<XojPage>(page0->getWidth(), page0->getHeight());
     doc->addPage(page1);
     doc->unlock();
-    window->getXournal()->pageInserted(1);
+    window->getXournal()->pageInserted(1, page1);
     control->firePageSelected(1);
     ASSERT_EQ(control->getCurrentPageNo(), 1u);
 

@@ -26,6 +26,7 @@
 #ifdef ENABLE_PLUGINS
 
 #include "control/files/DocumentOpener.h"
+#include "control/pages/PageController.h"
 #include "plugin/Plugin.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -88,7 +89,7 @@ protected:
     }
 
     void insertPlainPage(size_t position) {
-        control->insertPage(std::make_shared<XojPage>(595, 842), position, false);
+        control->getPageController().insertPage(std::make_shared<XojPage>(595, 842), position, false);
         runMainLoop(30);
     }
 

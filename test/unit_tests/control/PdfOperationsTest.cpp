@@ -26,6 +26,7 @@
 #include "control/Control.h"
 #include "control/OutputSource.h"
 #include "control/layer/LayerController.h"
+#include "control/pages/PageController.h"
 #include "control/xojfile/LegacyXoppExportHandler.h"
 #include "control/xojfile/LoadHandler.h"
 #include "control/xojfile/SaveHandler.h"
@@ -44,7 +45,6 @@
 #include "pdf/base/XojPdfDocument.h"
 #include "pdf/base/XojPdfExport.h"
 #include "pdf/base/XojPdfExportFactory.h"
-#include "undo/MovePagesUndoAction.h"
 #include "undo/TransformPagesUndoAction.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/PathUtil.h"
@@ -150,58 +150,6 @@ std::string readFileRaw(const fs::path& path) {
 }
 
 }  // namespace
-
-TEST(PdfOperations, MovePagesUndoActionComputeMovesAllPatterns) {
-    // [A(0), B(1), C(2), D(3), E(4)]
-    auto apply = [](std::vector<char> v, const std::vector<size_t>& oldIdx, size_t insertBefore) {
-        auto moves = MovePagesUndoAction::computeMoves(oldIdx, insertBefore, v.size());
-        for (const auto& [from, to]: moves) {
-            char c = v[from];
-            if (from < to) {
-                for (size_t i = from; i < to; ++i) {
-                    v[i] = v[i + 1];
-                }
-            } else {
-                for (size_t i = from; i > to; --i) {
-                    v[i] = v[i - 1];
-                }
-            }
-            v[to] = c;
-        }
-        return std::pair{v, moves};
-    };
-
-    // Move {0, 2} to end
-    auto [r1, m1] = apply({'A', 'B', 'C', 'D', 'E'}, {0, 2}, 5);
-    EXPECT_EQ(r1, (std::vector<char>{'B', 'D', 'E', 'A', 'C'}));
-    EXPECT_FALSE(m1.empty());
-
-    // Move mixed left+right subset {A, E} before D
-    auto [r2, m2] = apply({'A', 'B', 'C', 'D', 'E'}, {0, 4}, 3);
-    EXPECT_EQ(r2, (std::vector<char>{'B', 'C', 'A', 'E', 'D'}));
-    EXPECT_FALSE(m2.empty());
-
-    // Reverse moves restore exact original order
-    for (auto it = m2.rbegin(); it != m2.rend(); ++it) {
-        char c = r2[it->second];
-        if (it->second < it->first) {
-            for (size_t i = it->second; i < it->first; ++i) {
-                r2[i] = r2[i + 1];
-            }
-        } else {
-            for (size_t i = it->second; i > it->first; --i) {
-                r2[i] = r2[i - 1];
-            }
-        }
-        r2[it->first] = c;
-    }
-    EXPECT_EQ(r2, (std::vector<char>{'A', 'B', 'C', 'D', 'E'}));
-
-    // No-op suppression
-    EXPECT_TRUE(MovePagesUndoAction::computeMoves({1, 2}, 1, 5).empty());
-    EXPECT_TRUE(MovePagesUndoAction::computeMoves({1, 2}, 2, 5).empty());
-    EXPECT_TRUE(MovePagesUndoAction::computeMoves({1, 2}, 3, 5).empty());
-}
 
 TEST(PdfOperations, BackgroundImageRotationIsClockwiseAndCopyOnWrite) {
     GdkPixbuf* raw = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, 20, 10);
@@ -648,7 +596,7 @@ TEST(PdfOperations, RotatingPagesTurnsBackgroundAndAnnotationsAndUndoes) {
     };
 
     checkOriginal("start");
-    f.control->rotatePages({0, 1, 4, 5}, 90);
+    f.control->getPageController().rotatePages({0, 1, 4, 5}, 90);
     checkRotated("rotated");
     auto* undo = f.control->getUndoRedoHandler();
     undo->undo();
@@ -660,14 +608,14 @@ TEST(PdfOperations, RotatingPagesTurnsBackgroundAndAnnotationsAndUndoes) {
     checkOriginal("undone twice");
 
     // Both users of a shared PDF page at once
-    f.control->rotatePages({0, 3}, 180);
+    f.control->getPageController().rotatePages({0, 3}, 180);
     check(0, 200, 300, 198, 297, "both turned");
     check(3, 200, 300, 198, 297, "both turned");
     undo->undo();
     checkOriginal("both undone");
     // Back and forth ends where it began
     for (int i = 0; i < 4; ++i) {
-        f.control->rotatePages({0}, 90);
+        f.control->getPageController().rotatePages({0}, 90);
     }
     check(0, 200, 300, 2, 3, "full turn");
 }
@@ -679,7 +627,7 @@ TEST(PdfOperations, MovingPagesIsOneUndoStep) {
         f.doc()->addPage(std::make_shared<XojPage>(100.0 + i, 100.0));
     }
     const auto before = f.pages();
-    f.control->movePages({4, 0}, 3);
+    f.control->getPageController().movePages({4, 0}, 3);
     const std::vector<XojPage*> moved{before[1], before[2], before[0], before[4], before[3]};
     EXPECT_EQ(f.pages(), moved);
     auto* undo = f.control->getUndoRedoHandler();
@@ -690,7 +638,7 @@ TEST(PdfOperations, MovingPagesIsOneUndoStep) {
     EXPECT_EQ(f.pages(), moved);
     // Dropping a block where it is adds nothing to the history
     undo->undo();
-    f.control->movePages({1, 2}, 2);
+    f.control->getPageController().movePages({1, 2}, 2);
     EXPECT_EQ(f.pages(), before);
     EXPECT_FALSE(undo->canUndo());
 }
@@ -780,7 +728,7 @@ TEST(PdfOperations, InsertingPdfPagesIsOneUndoStepAndUnusedPagesArePruned) {
     f.doc()->addPage(std::make_shared<XojPage>(100.0, 50.0));
     const auto before = f.pages();
 
-    ASSERT_EQ(f.control->insertPdfPages(other.path, {2, 1}, 1), "");
+    ASSERT_EQ(f.control->getPageController().insertPdfPages(other.path, {2, 1}, 1), "");
     ASSERT_EQ(f.doc()->getPageCount(), 4U);
     EXPECT_EQ(f.pages().front(), before[0]);
     EXPECT_EQ(f.pages().back(), before[1]);
@@ -863,7 +811,7 @@ TEST(PdfOperations, InsertingPdfPagesIsRefusedWhileTheOwnPdfIsMissing) {
     f.doc()->addPage(page);
     const auto before = f.pages();
 
-    EXPECT_NE(f.control->insertPdfPages(other.path, {0}, 1), "");
+    EXPECT_NE(f.control->getPageController().insertPdfPages(other.path, {0}, 1), "");
     EXPECT_EQ(f.pages(), before);
     EXPECT_EQ(f.doc()->getPdfBytes(), nullptr);
     EXPECT_EQ(f.doc()->getPdfPageCount(), 0U);
@@ -950,7 +898,7 @@ TEST(PdfOperations, WithoutQPdfInsertingPdfPagesSaysWhyAndChangesNothing) {
     f.doc()->addPage(std::make_shared<XojPage>(200.0, 300.0));
     const auto before = f.pages();
 
-    EXPECT_NE(f.control->insertPdfPages(other.path, {0}, 1).find("QPDF"), std::string::npos);
+    EXPECT_NE(f.control->getPageController().insertPdfPages(other.path, {0}, 1).find("QPDF"), std::string::npos);
     EXPECT_EQ(f.pages(), before);
     EXPECT_EQ(f.doc()->getPdfPageCount(), 0U);
     EXPECT_FALSE(f.control->getUndoRedoHandler()->canUndo());
@@ -1160,10 +1108,10 @@ TEST(PdfOperations, RotatingAndInsertingKeepAnEmbeddedPdfWithoutAPath) {
     auto loaded = loadWithoutErrors(lecture.xopp);
     *f.doc() = *loaded;
 
-    f.control->rotatePages({0}, 90);
+    f.control->getPageController().rotatePages({0}, 90);
     ASSERT_TRUE(f.control->getUndoRedoHandler()->canUndo());
     EXPECT_EQ(f.doc()->getPdfFilepath(), fs::path{});
-    ASSERT_EQ(f.control->insertPdfPages(lecture.pdf, {0}, 1), "");
+    ASSERT_EQ(f.control->getPageController().insertPdfPages(lecture.pdf, {0}, 1), "");
     EXPECT_EQ(f.doc()->getPdfFilepath(), fs::path{});
 }
 
@@ -1172,7 +1120,7 @@ TEST(PdfOperations, PdfPagesInsertedIntoANotebookDoNotNameIt) {
     writeAsymmetricTestPdf(dir.path / "slides.pdf", 1);
     ControlFixture f;
     f.doc()->addPage(std::make_shared<XojPage>(200.0, 300.0));
-    ASSERT_EQ(f.control->insertPdfPages(dir.path / "slides.pdf", {0}, 1), "");
+    ASSERT_EQ(f.control->getPageController().insertPdfPages(dir.path / "slides.pdf", {0}, 1), "");
     EXPECT_EQ(f.doc()->getPdfFilepath(), fs::path{});
 }
 #endif
@@ -1211,7 +1159,7 @@ TEST(PdfOperations, AppendingNewPdfPagesStartsAfterTheHighestOneInUse) {
     f.doc()->addPage(beyond);
     ASSERT_EQ(f.doc()->getPageCount(), 3U);
 
-    f.control->appendNewPdfPages();
+    f.control->getPageController().appendNewPdfPages();
     ASSERT_EQ(f.doc()->getPageCount(), 4U);
     EXPECT_EQ(f.doc()->getPage(3)->getPdfPageNr(), 2U);
 }

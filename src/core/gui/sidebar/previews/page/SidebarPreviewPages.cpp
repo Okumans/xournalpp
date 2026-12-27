@@ -8,6 +8,7 @@
 
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
+#include "control/pages/PageController.h"
 #include "model/Document.h"
 #include "util/PlaceholderString.h"
 #include "util/Util.h"
@@ -103,15 +104,18 @@ SidebarPreviewPages::SidebarPreviewPages(Control* control):
                              return TRUE;
                          }
                          if (mods == GDK_ALT_MASK && keyval == GDK_KEY_Up) {
-                             self->control->movePageTowardsBeginning();
+                             auto& pages = self->control->getPageController();
+                             pages.movePagesTowardsBeginning(pages.selectedPages());
                              return TRUE;
                          }
                          if (mods == GDK_ALT_MASK && keyval == GDK_KEY_Down) {
-                             self->control->movePageTowardsEnd();
+                             auto& pages = self->control->getPageController();
+                             pages.movePagesTowardsEnd(pages.selectedPages());
                              return TRUE;
                          }
                          if (mods == 0 && (keyval == GDK_KEY_Delete || keyval == GDK_KEY_BackSpace)) {
-                             self->control->deletePage();
+                             auto& pages = self->control->getPageController();
+                             pages.deletePages(pages.selectedPages());
                              return TRUE;
                          }
                          if (mods == 0 && keyval == GDK_KEY_Escape) {
@@ -137,7 +141,7 @@ void SidebarPreviewPages::onMappingChanged() {
     // Not while the whole window goes away
     GtkRoot* root = gtk_widget_get_root(this->scrollableBox.get());
     if (root && gtk_widget_get_mapped(GTK_WIDGET(root))) {
-        this->control->updatePageActions();
+        this->control->getPageController().updatePageActions();
     }
 }
 
@@ -303,7 +307,7 @@ bool SidebarPreviewPages::drop(const GValue* value, double x, double y) {
     if (isNoOpDrop(payload->sortedIndices, insertBefore)) {
         return false;
     }
-    this->control->movePages(payload->sortedIndices, insertBefore);
+    this->control->getPageController().movePages(payload->sortedIndices, insertBefore);
     return true;
 }
 
@@ -369,18 +373,15 @@ void SidebarPreviewPages::pageDeleted(size_t page) {
     layout();
 }
 
-void SidebarPreviewPages::pageInserted(size_t page) {
+void SidebarPreviewPages::pageInserted(size_t number, const PageRef& page) {
     this->reorder->cancelDrag();
-    Document* doc = control->getDocument();
-    doc->lock_shared();
-    auto p = std::make_unique<SidebarPreviewPageEntry>(this, doc->getPage(page), page);
-    doc->unlock_shared();
+    auto p = std::make_unique<SidebarPreviewPageEntry>(this, page, number);
 
     attachCardControllers(p.get());
-    gtk_flow_box_insert(this->flowBox, p->getFlowChild(), static_cast<int>(page));
-    this->previews.insert(this->previews.begin() + as_signed(page), std::move(p));
+    gtk_flow_box_insert(this->flowBox, p->getFlowChild(), static_cast<int>(number));
+    this->previews.insert(this->previews.begin() + as_signed(number), std::move(p));
 
-    renumberPages([page](size_t idx) { return idx >= page ? idx + 1 : idx; });
+    renumberPages([number](size_t idx) { return idx >= number ? idx + 1 : idx; });
     layout();
 }
 
@@ -438,7 +439,7 @@ void SidebarPreviewPages::pageSelected(size_t page) {
     if (changed && !this->multiSelectedIndices.empty() && this->multiSelectedIndices.count(page) == 0) {
         this->anchorIndex = page;
         setSelection({});
-        this->control->updatePageActions();
+        this->control->getPageController().updatePageActions();
     }
     if (!this->enabled) {
         return;
@@ -491,12 +492,12 @@ void SidebarPreviewPages::onCardActivated(size_t index, bool ctrlHeld, bool shif
     }
 
     setSelection(std::move(picked));
-    this->control->updatePageActions();
+    this->control->getPageController().updatePageActions();
 }
 
 void SidebarPreviewPages::clearMultiSelection() {
     setSelection({});
-    this->control->updatePageActions();
+    this->control->getPageController().updatePageActions();
 }
 
 void SidebarPreviewPages::selectAllPages() {
@@ -505,7 +506,7 @@ void SidebarPreviewPages::selectAllPages() {
         all.insert(i);
     }
     setSelection(std::move(all));
-    this->control->updatePageActions();
+    this->control->getPageController().updatePageActions();
 }
 
 void SidebarPreviewPages::syncSelectionVisuals() {

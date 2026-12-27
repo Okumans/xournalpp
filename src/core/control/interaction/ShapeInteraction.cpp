@@ -36,18 +36,17 @@ namespace xoj::interaction {
 
 namespace {
 /// Ends the selection (which may free the shape) and opens the label editor on the shape, found again on the page
-/// by its address and id.
+/// by its id.
 bool editLabel(const Shape& shape, const ActivateContext& ctx) {
     XojPageView& view = ctx.view;
-    const Element* identity = &shape;
-    const ShapeId id = shape.getId();
+    const ElementId id = shape.getElementId();
     if (ctx.tool == TOOL_SMART_SELECT) {
         // The second press started a Smart Select gesture (maybe moving the selection): end it first
         view.cancelSmartSelect();
     }
     view.getXournal()->clearSelection();
     // `shape` may be gone from here on
-    return view.startShapeLabel(identity, id, ctx.x, ctx.y);
+    return view.startShapeLabel(id, ctx.x, ctx.y);
 }
 
 /// What the drags of a linear shape have in common

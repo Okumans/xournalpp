@@ -288,6 +288,8 @@ Changes of the Okumans/xournalpp fork:
   layer is there at once, also in a file saved while it is still selected. An arrow
   bound to a selected shape follows its line width at once
 * The selection stays when saving, printing and exporting
+* A selected text, link or formula stays selected when undo or redo takes back or
+  repeats a change of its content
 * Commands which change nothing add no undo step, such as "Bring to front" for what
   is in front already, or "Delete layer" for the only layer when it is empty
 * Plugins can keep their own settings with `xoj.settings` (`get`, `set`,
@@ -306,6 +308,13 @@ Changes of the Okumans/xournalpp fork:
   `xoj.toast(text)` shows a short message of plain text. Like events, their
   callbacks have 200 ms, wait while a job or a gesture runs, and their changes
   carry the plugin's id as `origin`
+* After undo or redo takes pages away, "Delete Page", the commands to move pages
+  and those for the next and the last page are off where there is nothing for them
+  to do
+* The selection stays when the background, the color or the size of pages changes,
+  and giving a page the background or the size it has adds no undo step
+* "Append New PDF Pages" is one undo step and shows the first of the new pages;
+  the undo step of a new page size is called "Page size changed"
 * Plugins list what they need in `plugin.ini` (`files`, `processes`, `edit`, or
   `everything`), and the plugin manager shows those permissions in each row.
   Switching on a user plugin asks for confirmation before running it; shipped

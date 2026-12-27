@@ -113,8 +113,6 @@ void TransformPagesUndoAction::transformAnnotations(Entry& entry) {
 }
 
 auto TransformPagesUndoAction::apply(Control* control, bool forward) -> bool {
-    control->clearSelectionEndText();
-
     Document* doc = control->getDocument();
     std::vector<size_t> pageNumbers;
     bool hasPdfPages = false;

@@ -21,9 +21,10 @@
 #include "control/ToolHandler.h"             // for ToolHandler
 #include "control/actions/ActionDatabase.h"  // for ScrollHandler
 #include "control/canvastool/CanvasTool.h"
-#include "control/commands/CommandRegistry.h"           // for CommandRegistry
-#include "control/events/AppEvents.h"                   // for AppEvents
-#include "control/jobs/XournalScheduler.h"              // for XournalScheduler
+#include "control/commands/CommandRegistry.h"  // for CommandRegistry
+#include "control/events/AppEvents.h"          // for AppEvents
+#include "control/jobs/XournalScheduler.h"     // for XournalScheduler
+#include "control/pages/PageController.h"
 #include "control/settings/MetadataManager.h"           // for MetadataManager
 #include "control/settings/Settings.h"                  // for Settings
 #include "control/tools/CursorSelectionType.h"          // for CURSOR_SELECTION_NONE
@@ -894,7 +895,7 @@ void XournalView::pageSelected(size_t page) {
 
     control->updatePageNumbers(currentPage, pdfPage);
 
-    control->updateBackgroundSizeButton();
+    control->getPageController().updateBackgroundSizeButton();
 
     if (auto* layout = this->getLayout(); layout && layout->isPresentationMode() && page != npos &&
                                           page < viewPages.size() && layout->getPresentedPage() != page) {
@@ -1213,16 +1214,13 @@ auto XournalView::getCache() const -> std::shared_ptr<PdfCache> {
     return this->cache;
 }
 
-void XournalView::pageInserted(size_t page) {
-    Document* doc = control->getDocument();
-    doc->lock_shared();
-    auto pageView = std::make_unique<XojPageView>(this, doc->getPage(page));
-    doc->unlock_shared();
+void XournalView::pageInserted(size_t number, const PageRef& page) {
+    auto pageView = std::make_unique<XojPageView>(this, page);
 
     XournalScheduler* scheduler = this->control->getScheduler();
     scheduler->lockRenderLane();
-    viewPages.insert(begin(viewPages) + as_signed(page), std::move(pageView));
-    if (this->lastSelectedPage != npos && this->lastSelectedPage >= page) {
+    viewPages.insert(begin(viewPages) + as_signed(number), std::move(pageView));
+    if (this->lastSelectedPage != npos && this->lastSelectedPage >= number) {
         ++this->lastSelectedPage;
     }
 

@@ -29,6 +29,7 @@
 #include <shared_mutex>
 #include <span>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -43,6 +44,7 @@
 #include "control/UndoRedoController.h"
 #include "control/files/DocumentOpener.h"
 #include "control/layer/LayerController.h"
+#include "control/pages/PageController.h"
 #include "control/stylebar/StyleBarController.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/TextEditor.h"
@@ -50,6 +52,7 @@
 #include "model/Link.h"
 #include "model/LinkTarget.h"
 #include "model/PageTransform.h"
+#include "model/PaperSize.h"
 #include "model/Shape.h"
 #include "model/Text.h"
 #include "undo/ElementSteps.h"
@@ -94,7 +97,7 @@ public:
         control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         pump();
         control->getZoomControl()->setZoom(1.0);
-        control->insertNewPage(1);
+        control->getPageBackgroundChangeController()->insertNewPage(1);
         pump();
         showPage(1);
         control->getUndoRedoHandler()->clearContents();
@@ -199,6 +202,34 @@ public:
         }
     }
     bool keepsSelection = false;
+
+    /// The ids of the pages, the layers and the elements, in their order. Counts those which are there twice
+    std::vector<uint64_t> ids(size_t* twice = nullptr) const {
+        std::vector<uint64_t> all;
+        std::unordered_set<PageId> pages;
+        std::unordered_set<LayerId> layers;
+        std::unordered_set<ElementId> elements;
+        size_t repeated = 0;
+        const auto note = [&](auto& seen, auto id) {
+            repeated += seen.insert(id).second ? 0 : 1;
+            all.push_back(static_cast<uint64_t>(id));
+        };
+        std::shared_lock lock(*control->getDocument());
+        for (size_t i = 0; i < pageCount(); ++i) {
+            const PageRef p = control->getDocument()->getPage(i);
+            note(pages, p->getId());
+            for (const Layer* l: p->getLayersView()) {
+                note(layers, l->getId());
+                for (const Element* e: l->getElementsView()) {
+                    note(elements, e->getElementId());
+                }
+            }
+        }
+        if (twice) {
+            *twice = repeated;
+        }
+        return all;
+    }
 
     /// The document as it would be saved, without what a save adds by itself
     std::string serialise() const {
@@ -342,8 +373,7 @@ Done shapeLabel(Editor& ed, Random& r) {
     }
     const auto box = element->getBoundingBox();
     ed.choose(TOOL_TEXT);
-    ed.pageView()->startShapeLabel(element, static_cast<const Shape*>(element)->getId(), box.x + box.width / 2,
-                                   box.y + box.height / 2);
+    ed.pageView()->startShapeLabel(element->getElementId(), box.x + box.width / 2, box.y + box.height / 2);
     const bool empty = r.below(4) == 0;
     if (TextEditor* editor = ed.pageView()->getTextEditor()) {
         if (empty) {
@@ -732,7 +762,7 @@ Done newPage(Editor& ed, Random& r) {
     if (ed.pageCount() > 5) {
         return {};
     }
-    ed.control->insertNewPage(r.index(ed.pageCount() + 1));
+    ed.control->getPageBackgroundChangeController()->insertNewPage(r.index(ed.pageCount() + 1));
     ed.pump();
     return "";
 }
@@ -741,14 +771,15 @@ Done duplicatePage(Editor& ed, Random&) {
     if (ed.pageCount() > 5) {
         return {};
     }
-    ed.control->duplicatePage();
+    ed.control->getPageController().duplicatePages(ed.control->getPageController().selectedPages());
     ed.pump();
     return "";
 }
 
 Done movePage(Editor& ed, Random& r) {
     const bool up = r.coin();
-    up ? ed.control->movePageTowardsBeginning() : ed.control->movePageTowardsEnd();
+    up ? ed.control->getPageController().movePagesTowardsBeginning(ed.control->getPageController().selectedPages()) :
+         ed.control->getPageController().movePagesTowardsEnd(ed.control->getPageController().selectedPages());
     ed.pump();
     return up ? "up" : "down";
 }
@@ -757,14 +788,14 @@ Done deletePage(Editor& ed, Random&) {
     if (ed.pageCount() < 2) {
         return {};
     }
-    ed.control->deletePage();
+    ed.control->getPageController().deletePages(ed.control->getPageController().selectedPages());
     ed.pump();
     return "";
 }
 
 Done rotatePage(Editor& ed, Random& r) {
     const int degrees = 90 * (1 + r.below(3));
-    ed.control->rotatePages({ed.control->getCurrentPageNo()}, degrees);
+    ed.control->getPageController().rotatePages({ed.control->getCurrentPageNo()}, degrees);
     ed.pump();
     return std::to_string(degrees);
 }
@@ -779,7 +810,7 @@ Done resizePage(Editor& ed, Random& r) {
     const double ay = r.below(3) / 2.0;
     change.anchor = {ax, ay};
     change.annotations = r.below(4) != 0;
-    ed.control->transformPages({ed.control->getCurrentPageNo()}, change);
+    ed.control->getPageController().transformPages({ed.control->getCurrentPageNo()}, change);
     ed.pump();
     return std::string(change.fit == xoj::PageChange::Fit::SCALE ? "scaled" : "kept") +
            (change.annotations ? "" : ", background only");
@@ -792,9 +823,94 @@ Done goToPage(Editor& ed, Random& r) {
 
 Done background(Editor& ed, Random& r) {
     const PageType type(r.coin() ? PageTypeFormat::Lined : PageTypeFormat::Graph);
-    ed.control->getPageBackgroundChangeController()->changeCurrentPageBackground(type);
+    ed.control->getPageBackgroundChangeController()->changeBackground({ed.control->getCurrentPage()}, type);
     ed.pump();
     return "";
+}
+
+/// Some of the pages, in ascending order
+std::vector<size_t> somePages(Editor& ed, Random& r) {
+    std::vector<size_t> pages;
+    for (size_t i = 0; i < ed.pageCount(); ++i) {
+        if (r.coin()) {
+            pages.push_back(i);
+        }
+    }
+    return pages;
+}
+
+std::string numbers(const std::vector<size_t>& pages) {
+    std::string out;
+    for (const size_t p: pages) {
+        out += std::to_string(p + 1);
+    }
+    return out;
+}
+
+Done duplicatePages(Editor& ed, Random& r) {
+    const auto pages = somePages(ed, r);
+    if (ed.pageCount() > 5 || pages.empty()) {
+        return {};
+    }
+    ed.control->getPageController().duplicatePages(pages);
+    ed.pump();
+    return numbers(pages);
+}
+
+Done movePages(Editor& ed, Random& r) {
+    const auto pages = somePages(ed, r);
+    const size_t before = r.index(ed.pageCount() + 1);
+    ed.control->getPageController().movePages(pages, before);
+    ed.pump();
+    return numbers(pages) + " before " + std::to_string(before + 1);
+}
+
+Done deletePages(Editor& ed, Random& r) {
+    const auto pages = somePages(ed, r);
+    if (pages.empty() || pages.size() == ed.pageCount()) {
+        return {};
+    }
+    r.coin() ? ed.control->getPageController().deletePages(pages) :
+               static_cast<void>(ed.control->getPageController().deletePagesStayingPut(pages));
+    ed.pump();
+    return numbers(pages);
+}
+
+Done transformPages(Editor& ed, Random& r) {
+    const auto pages = somePages(ed, r);
+    xoj::PageChange change;
+    change.degreesCW = 90 * r.below(4);
+    change.factor = r.coin() ? 1.0 : 1.25;
+    ed.control->getPageController().transformPages(pages, change);
+    ed.pump();
+    return numbers(pages);
+}
+
+Done paper(Editor& ed, Random& r) {
+    auto& papers = *ed.control->getPageBackgroundChangeController();
+    const PageType type(std::array{PageTypeFormat::Plain, PageTypeFormat::Graph, PageTypeFormat::Dotted}[r.index(3)]);
+    const double width = r.between(300, 800);
+    const double height = r.between(300, 900);
+    const int what = r.below(5);
+    switch (what) {
+        case 0:
+            papers.applyBackgroundToAllPages(type);
+            break;
+        case 1:
+            papers.applyBackgroundToAllPages(ed.control->getCurrentPage()->getBackgroundType());
+            break;
+        case 2:
+            papers.changePageSize({ed.control->getCurrentPage()}, PaperSize(width, height));
+            break;
+        case 3:
+            papers.applyPageSizeToAllPages(PaperSize(width, height));
+            break;
+        default:
+            ed.control->getPageController().setBackgroundColor(ed.page(), Color(0xff000000U | (r.next() & 0xffffffU)));
+            break;
+    }
+    ed.pump();
+    return std::array{"all pages", "all pages as this one", "size", "size of all pages", "color"}[what];
 }
 
 Done addLayer(Editor& ed, Random& r) {
@@ -892,6 +1008,11 @@ constexpr Operation OPERATIONS[] = {
         {"resize page", 1, false, false, resizePage},
         {"go to page", 1, false, false, goToPage},
         {"page background", 1, false, false, background},
+        {"duplicate pages", 1, false, false, duplicatePages},
+        {"move pages", 2, false, false, movePages},
+        {"delete pages", 1, false, false, deletePages},
+        {"turn and resize pages", 1, false, false, transformPages},
+        {"paper", 3, false, false, paper},
         {"add layer", 3, false, false, addLayer},
         {"delete layer", 1, false, false, deleteLayer},
         {"merge layer down", 3, false, false, mergeLayerDown},
@@ -1048,6 +1169,7 @@ std::optional<Failure> run(Editor& ed, const std::vector<Step>& steps, std::vect
             continue;
         }
         const std::string before = ed.serialise();
+        const auto idsBefore = ed.ids();
         const auto stateBefore = history->captureState();
         Random r(step.seed);
         const Done done = step.operation->apply(ed, r);
@@ -1061,6 +1183,11 @@ std::optional<Failure> run(Editor& ed, const std::vector<Step>& steps, std::vect
             log->push_back(said);
         }
         const std::string after = ed.serialise();
+        size_t twice = 0;
+        const auto idsAfter = ed.ids(&twice);
+        if (twice > 0) {
+            return Failure{"after '" + name + "' something has the id of something else", said};
+        }
         const auto stateAfter = history->captureState();
         if (trace) {
             *trace << checksum(after) << " " << said << std::endl;
@@ -1077,11 +1204,17 @@ std::optional<Failure> run(Editor& ed, const std::vector<Step>& steps, std::vect
         if (const std::string undone = ed.serialise(); !sameDocument(before, undone)) {
             return Failure{"undo of '" + name + "' differs", said + ": " + difference(before, undone)};
         }
+        if (ed.ids() != idsBefore) {
+            return Failure{"undo of '" + name + "' changes ids", said};
+        }
         for (int n = 0; history->canRedo() && history->captureState() != stateAfter && n < 20; ++n) {
             ed.redo();
         }
         if (const std::string redone = ed.serialise(); !sameDocument(after, redone)) {
             return Failure{"redo of '" + name + "' differs", said + ": " + difference(after, redone)};
+        }
+        if (ed.ids() != idsAfter) {
+            return Failure{"redo of '" + name + "' changes ids", said};
         }
     }
     const std::string end = ed.serialise();

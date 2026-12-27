@@ -236,7 +236,7 @@ auto SidebarPreviewBase::tryScrollToPreview() -> bool {
 
 void SidebarPreviewBase::pageDeleted(size_t page) {}
 
-void SidebarPreviewBase::pageInserted(size_t page) {}
+void SidebarPreviewBase::pageInserted(size_t number, const PageRef& page) {}
 
 void SidebarPreviewBase::openPreviewContextMenu(GtkWidget* sourceWidget, double x, double y) {
     graphene_point_t srcPt{static_cast<float>(x), static_cast<float>(y)};

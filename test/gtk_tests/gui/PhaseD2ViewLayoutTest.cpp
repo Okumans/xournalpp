@@ -25,6 +25,7 @@
 #include <gtk/gtk.h>
 
 #include "control/Control.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
@@ -129,8 +130,8 @@ protected:
 };
 
 TEST_F(PhaseD2ViewLayoutTest, GetVisibleRectReturnsOptionalByValue) {
-    control->insertNewPage(1);
-    control->insertNewPage(2);
+    control->getPageBackgroundChangeController()->insertNewPage(1);
+    control->getPageBackgroundChangeController()->insertNewPage(2);
     control->getZoomControl()->setZoomFitMode(false);
     control->getZoomControl()->setZoom(1.0);
     control->getScrollHandler()->scrollToPage(0);
@@ -153,8 +154,8 @@ TEST_F(PhaseD2ViewLayoutTest, GetVisibleRectReturnsOptionalByValue) {
 }
 
 TEST_F(PhaseD2ViewLayoutTest, PresentationModeUnifiesLayoutMapperVisibilityAndSnapshot) {
-    control->insertNewPage(1);
-    control->insertNewPage(2);
+    control->getPageBackgroundChangeController()->insertNewPage(1);
+    control->getPageBackgroundChangeController()->insertNewPage(2);
     control->getScrollHandler()->scrollToPage(0);
     pump(150);
 
