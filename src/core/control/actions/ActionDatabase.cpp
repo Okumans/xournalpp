@@ -56,21 +56,21 @@ enum class DocumentEditKind : uint8_t {
     WHEN_SELECTED_OR_TEXT,
 };
 
-template <Action a, class U = void>
-struct EditsDocument: std::integral_constant<DocumentEditKind, DocumentEditKind::NEVER> {};
 template <Action a>
-struct EditsDocument<a, std::void_t<decltype(&ActionProperties<a>::editsDocument)>>:
-        std::integral_constant<DocumentEditKind, ActionProperties<a>::editsDocument ? DocumentEditKind::ALWAYS :
-                                                                                      DocumentEditKind::NEVER> {};
-template <Action a>
-struct EditsDocument<a, std::void_t<decltype(&ActionProperties<a>::editsDocumentWhenSelectedOrText)>>:
-        std::integral_constant<DocumentEditKind, ActionProperties<a>::editsDocumentWhenSelectedOrText ?
-                                                         DocumentEditKind::WHEN_SELECTED_OR_TEXT :
-                                                         DocumentEditKind::NEVER> {};
+static constexpr auto documentEditKind() -> DocumentEditKind {
+    if constexpr (requires { ActionProperties<a>::editsDocument; }) {
+        return ActionProperties<a>::editsDocument ? DocumentEditKind::ALWAYS : DocumentEditKind::NEVER;
+    } else if constexpr (requires { ActionProperties<a>::editsDocumentWhenSelectedOrText; }) {
+        return ActionProperties<a>::editsDocumentWhenSelectedOrText ? DocumentEditKind::WHEN_SELECTED_OR_TEXT :
+                                                                      DocumentEditKind::NEVER;
+    } else {
+        return DocumentEditKind::NEVER;
+    }
+}
 
 template <size_t... As>
 static constexpr auto editsDocumentTable(std::index_sequence<As...>) {
-    return std::array<DocumentEditKind, sizeof...(As)>{EditsDocument<static_cast<Action>(As)>::value...};
+    return std::array<DocumentEditKind, sizeof...(As)>{documentEditKind<static_cast<Action>(As)>()...};
 }
 
 bool ActionDatabase::editsDocument(Action a, const Control* control) {
