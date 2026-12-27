@@ -86,9 +86,7 @@ protected:
         }
     }
 
-    void holdWorker() {
-        held.hold(*control->getScheduler(), JOB_PRIORITY_URGENT);
-    }
+    void holdWorker() { held.hold(*control->getScheduler(), JOB_PRIORITY_URGENT); }
 
     /// Waits for every queued job, and for what they post
     void drainWorker() {
