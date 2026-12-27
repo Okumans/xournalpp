@@ -15,8 +15,10 @@
 #include <utility>  // for move
 
 #include "control/Control.h"                   // for Control
+#include "control/actions/ActionDatabase.h"    // for ActionDatabase
 #include "control/commands/CanvasShortcut.h"   // for parseShortcut
 #include "control/commands/CommandRegistry.h"  // for CommandRegistry, CommandSpec
+#include "enums/Action.enum.h"                 // for Action_fromString
 #include "plugin/Plugin.h"                     // for Plugin
 #include "util/StringUtils.h"                  // for StringUtils
 
@@ -180,6 +182,9 @@ static int applib_commandsAdd(lua_State* L) {
  */
 static int applib_commandsRun(lua_State* L) {
     const char* id = luaL_checkstring(L, 1);
+    if (const auto action = Action_fromString(id); action && ActionDatabase::editsDocument(*action)) {
+        xoj::plugin::requirePermission(L, xoj::plugin::Permission::EDIT, "xoj.commands.run()");
+    }
     lua_pushboolean(L, registryOf(L).run(id));
     return 1;
 }
@@ -241,13 +246,13 @@ static int applib_commandRemove(lua_State* L) {
     return 0;
 }
 
-const luaL_Reg xoj::plugin::api::commandsFunctions[] = {
+const xoj::plugin::api::ApiReg xoj::plugin::api::commandsFunctions[] = {
         {"add", applib_commandsAdd}, {"run", applib_commandsRun}, {nullptr, nullptr}};
 
-const luaL_Reg xoj::plugin::api::commandMethods[] = {{"setLabel", applib_commandSetLabel},
-                                                     {"setEnabled", applib_commandSetEnabled},
-                                                     {"setChecked", applib_commandSetChecked},
-                                                     {"remove", applib_commandRemove},
-                                                     {nullptr, nullptr}};
+const xoj::plugin::api::ApiReg xoj::plugin::api::commandMethods[] = {{"setLabel", applib_commandSetLabel},
+                                                                     {"setEnabled", applib_commandSetEnabled},
+                                                                     {"setChecked", applib_commandSetChecked},
+                                                                     {"remove", applib_commandRemove},
+                                                                     {nullptr, nullptr}};
 
 #endif

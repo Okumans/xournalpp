@@ -85,6 +85,7 @@ struct has_state<a, std::void_t<typename ActionProperties<a>::state_type>>: std:
 /** File Menu **/
 template <>
 struct ActionProperties<Action::NEW_FILE> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         ctrl->clearSelectionEndText();
         ctrl->getDocumentOpener().newFile();
@@ -106,6 +107,7 @@ struct ActionProperties<Action::ANNOTATE_PDF> {
 
 template <>
 struct ActionProperties<Action::SAVE> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getDocumentSaver().save(); }
 };
 
@@ -151,6 +153,7 @@ struct ActionProperties<Action::QUIT> {
 template <>
 struct ActionProperties<Action::UNDO> {
     static constexpr bool editsText = true;
+    static constexpr bool editsDocument = true;
 #ifdef __APPLE__
     static constexpr const char* accelerators[] = {"<Meta>Z", nullptr};
 #else
@@ -167,6 +170,7 @@ struct ActionProperties<Action::UNDO> {
 template <>
 struct ActionProperties<Action::REDO> {
     static constexpr bool editsText = true;
+    static constexpr bool editsDocument = true;
 #ifdef __APPLE__
     static constexpr const char* accelerators[] = {"<Meta><Shift>Z", "<Meta>Y", nullptr};
 #else
@@ -184,6 +188,7 @@ struct ActionProperties<Action::REDO> {
 template <>
 struct ActionProperties<Action::CUT> {
     static constexpr bool editsText = true;
+    static constexpr bool editsDocument = true;
 #ifdef __APPLE__
     static constexpr const char* accelerators[] = {"<Meta>X", "Cut", nullptr};
 #else
@@ -204,6 +209,7 @@ struct ActionProperties<Action::COPY> {
 template <>
 struct ActionProperties<Action::PASTE> {
     static constexpr bool editsText = true;
+    static constexpr bool editsDocument = true;
 #ifdef __APPLE__
     static constexpr const char* accelerators[] = {"<Meta>V", "Paste", nullptr};
 #else
@@ -227,6 +233,7 @@ struct ActionProperties<Action::SELECT_ALL> {
 template <>
 struct ActionProperties<Action::DELETE> {
     static constexpr bool editsText = true;
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         if (!ctrl->getWindow()->getXournal()->actionDelete()) {
             ctrl->deleteSelection();
@@ -238,6 +245,7 @@ struct ActionProperties<Action::DELETE> {
  *  TextEditor::updateFormattingActions()) */
 template <>
 struct ActionProperties<Action::EDIT_LINK> {
+    static constexpr bool editsDocument = true;
     static bool initiallyEnabled(Control*) { return false; }
     static constexpr const char* accelerators[] = {"<Ctrl><Shift>k", nullptr};
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->editLink(); }
@@ -245,6 +253,7 @@ struct ActionProperties<Action::EDIT_LINK> {
 
 template <>
 struct ActionProperties<Action::ARRANGE_SELECTION_ORDER> {
+    static constexpr bool editsDocument = true;
     using parameter_type = EditSelection::OrderChange;
     static void callback(GSimpleAction*, GVariant* p, Control* ctrl) {
         auto change = getGVariantValue<EditSelection::OrderChange>(p);
@@ -255,6 +264,7 @@ struct ActionProperties<Action::ARRANGE_SELECTION_ORDER> {
 
 template <>
 struct ActionProperties<Action::MOVE_SELECTION_LAYER_UP> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         // moveSelectionToLayer takes layer number (layerid - 1) not id
         // therefore the new layer is "layerid - 1 + 1"
@@ -264,6 +274,7 @@ struct ActionProperties<Action::MOVE_SELECTION_LAYER_UP> {
 
 template <>
 struct ActionProperties<Action::MOVE_SELECTION_LAYER_DOWN> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         if (ctrl->getLayerController()->getCurrentLayerId() >= 2) {
             // moveSelectionToLayer takes layer number (layerid - 1) not id
@@ -576,11 +587,13 @@ struct ActionProperties<Action::NAVIGATE_FORWARD> {
 /** Journal Menu **/
 template <>
 struct ActionProperties<Action::NEW_PAGE_BEFORE> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->insertNewPage(ctrl->getCurrentPageNo()); }
 };
 
 template <>
 struct ActionProperties<Action::NEW_PAGE_AFTER> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         ctrl->insertNewPage(ctrl->getCurrentPageNo() + 1);
     }
@@ -588,6 +601,7 @@ struct ActionProperties<Action::NEW_PAGE_AFTER> {
 
 template <>
 struct ActionProperties<Action::NEW_PAGE_AT_END> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         ctrl->insertNewPage(ctrl->getDocument()->getPageCount());
     }
@@ -595,39 +609,47 @@ struct ActionProperties<Action::NEW_PAGE_AT_END> {
 
 template <>
 struct ActionProperties<Action::DUPLICATE_PAGE> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->duplicatePage(); }
 };
 template <>
 struct ActionProperties<Action::MOVE_PAGE_TOWARDS_BEGINNING> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->movePageTowardsBeginning(); }
 };
 template <>
 struct ActionProperties<Action::MOVE_PAGE_TOWARDS_END> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->movePageTowardsEnd(); }
 };
 
 template <>
 struct ActionProperties<Action::APPEND_NEW_PDF_PAGES> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->appendNewPdfPages(); }
 };
 template <>
 struct ActionProperties<Action::INSERT_PDF_PAGES> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->insertPdfPages(); }
 };
 template <>
 struct ActionProperties<Action::ROTATE_PAGE_CW> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         ctrl->rotatePages(ctrl->getSelectedPageIndices(), 90);
     }
 };
 template <>
 struct ActionProperties<Action::ROTATE_PAGE_CCW> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         ctrl->rotatePages(ctrl->getSelectedPageIndices(), 270);
     }
 };
 template <>
 struct ActionProperties<Action::ROTATE_PAGE_180> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         ctrl->rotatePages(ctrl->getSelectedPageIndices(), 180);
     }
@@ -638,15 +660,18 @@ struct ActionProperties<Action::CONFIGURE_PAGE_TEMPLATE> {
 };
 template <>
 struct ActionProperties<Action::DELETE_PAGE> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->deletePage(); }
 };
 
 template <>
 struct ActionProperties<Action::PAPER_FORMAT> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->paperFormat(); }
 };
 template <>
 struct ActionProperties<Action::PAPER_BACKGROUND_COLOR> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->changePageBackgroundColor(); }
 };
 
@@ -778,6 +803,7 @@ struct ActionProperties<Action::TOOL_PEN_SIZE> {
 
 template <>
 struct ActionProperties<Action::TOOL_PEN_LINE_STYLE> {
+    static constexpr bool editsDocument = true;
     using state_type = const std::string&;
     using parameter_type = state_type;
     static std::string initialState(Control* ctrl) { return ctrl->getLineStyleToSelect().value_or("none"); }
@@ -888,6 +914,7 @@ struct ActionProperties<Action::SELECT_FONT> {
 
 template <>
 struct ActionProperties<Action::FONT> {
+    static constexpr bool editsDocument = true;
     using state_type = const std::string&;
     using parameter_type = state_type;
     static std::string initialState(Control* ctrl) { return ctrl->getSettings()->getFont().asString(); }
@@ -899,6 +926,7 @@ struct ActionProperties<Action::FONT> {
 
 template <>
 struct ActionProperties<Action::TEXT_ALIGNMENT> {
+    static constexpr bool editsDocument = true;
     using state_type = TextAlignment::Value;
     using parameter_type = state_type;
     static state_type initialState(Control* ctrl) { return ctrl->getToolHandler()->getTextAlignment(); }
@@ -915,6 +943,7 @@ struct ActionProperties<Action::TEXT_ALIGNMENT> {
 
 template <>
 struct ActionProperties<Action::TEXT_JUSTIFY> {
+    static constexpr bool editsDocument = true;
     using state_type = bool;
     static state_type initialState(Control* ctrl) { return ctrl->getToolHandler()->getTextJustify(); }
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
@@ -930,6 +959,7 @@ struct ActionProperties<Action::TEXT_JUSTIFY> {
 
 template <>
 struct ActionProperties<Action::TEXT_BOLD> {
+    static constexpr bool editsDocument = true;
     using state_type = bool;
     static constexpr state_type initialState(Control*) { return false; }
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
@@ -948,6 +978,7 @@ struct ActionProperties<Action::TEXT_BOLD> {
 
 template <>
 struct ActionProperties<Action::TEXT_ITALIC> {
+    static constexpr bool editsDocument = true;
     using state_type = bool;
     static constexpr state_type initialState(Control*) { return false; }
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
@@ -965,6 +996,7 @@ struct ActionProperties<Action::TEXT_ITALIC> {
 
 template <Text::InlineAttribute attribute>
 struct TextAttributeActionProperties {
+    static constexpr bool editsDocument = true;
     using state_type = bool;
     static constexpr state_type initialState(Control*) { return false; }
     static void callback(GSimpleAction*, GVariant* p, Control* ctrl) {
@@ -997,6 +1029,7 @@ struct ActionProperties<Action::TEXT_SUBSCRIPT>: TextAttributeActionProperties<T
 /// Only while a text is edited: enabled and disabled by the editor
 template <>
 struct ActionProperties<Action::TEXT_HIGHLIGHT> {
+    static constexpr bool editsDocument = true;
     using state_type = bool;
     static constexpr state_type initialState(Control*) { return false; }
     static constexpr bool initiallyEnabled(Control*) { return false; }
@@ -1139,6 +1172,7 @@ struct ActionProperties<Action::ABOUT> {
 /** Generic tool config, for the toolbars **/
 template <>
 struct ActionProperties<Action::TOOL_SIZE> {
+    static constexpr bool editsDocument = true;
     using state_type = ToolSize;
     using parameter_type = state_type;
     static state_type initialState(Control* ctrl) {
@@ -1156,6 +1190,7 @@ struct ActionProperties<Action::TOOL_SIZE> {
 
 template <>
 struct ActionProperties<Action::TOOL_FILL> {
+    static constexpr bool editsDocument = true;
     using state_type = bool;
     static state_type initialState(Control* ctrl) {
         return ctrl->getToolHandler()->hasCapability(TOOL_CAP_FILL) &&
@@ -1183,6 +1218,7 @@ struct ActionProperties<Action::TOOL_FILL_OPACITY> {
 
 template <>
 struct ActionProperties<Action::TOOL_COLOR> {
+    static constexpr bool editsDocument = true;
     using state_type = Color;
     using parameter_type = state_type;
     static state_type initialState(Control* ctrl) {
@@ -1210,30 +1246,36 @@ struct ActionProperties<Action::PICK_COLOR> {
 // Layers
 template <>
 struct ActionProperties<Action::LAYER_SHOW_ALL> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getLayerController()->showAllLayer(); }
 };
 template <>
 struct ActionProperties<Action::LAYER_HIDE_ALL> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getLayerController()->hideAllLayer(); }
 };
 
 template <>
 struct ActionProperties<Action::LAYER_NEW_ABOVE_CURRENT> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getLayerController()->addNewLayer(false); }
 };
 
 template <>
 struct ActionProperties<Action::LAYER_NEW_BELOW_CURRENT> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getLayerController()->addNewLayer(true); }
 };
 
 template <>
 struct ActionProperties<Action::LAYER_COPY> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getLayerController()->copyCurrentLayer(); }
 };
 
 template <>
 struct ActionProperties<Action::LAYER_MOVE_UP> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         ctrl->getLayerController()->moveCurrentLayer(true);
     }
@@ -1241,6 +1283,7 @@ struct ActionProperties<Action::LAYER_MOVE_UP> {
 
 template <>
 struct ActionProperties<Action::LAYER_MOVE_DOWN> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         ctrl->getLayerController()->moveCurrentLayer(false);
     }
@@ -1248,11 +1291,13 @@ struct ActionProperties<Action::LAYER_MOVE_DOWN> {
 
 template <>
 struct ActionProperties<Action::LAYER_DELETE> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getLayerController()->deleteCurrentLayer(); }
 };
 
 template <>
 struct ActionProperties<Action::LAYER_MERGE_DOWN> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         ctrl->getLayerController()->mergeCurrentLayerDown();
     }
@@ -1260,6 +1305,7 @@ struct ActionProperties<Action::LAYER_MERGE_DOWN> {
 
 template <>
 struct ActionProperties<Action::LAYER_RENAME> {
+    static constexpr bool editsDocument = true;
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         xoj::popup::PopupWindowWrapper<RenameLayerDialog> dialog(ctrl->getGladeSearchPath(), ctrl->getLayerController(),
                                                                  ctrl->getLayerController()->getCurrentLayerId());

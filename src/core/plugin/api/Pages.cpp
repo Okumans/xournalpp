@@ -525,18 +525,18 @@ static int applib_setBackgroundName(lua_State* L) {
     return 0;
 }
 
-const luaL_Reg xoj::plugin::api::pagesFunctions[] = {
+const xoj::plugin::api::ApiReg xoj::plugin::api::pagesFunctions[] = {
         {"getPageLabel", applib_getPageLabel},
-        {"changeCurrentPageBackground", applib_changeCurrentPageBackground},
-        {"changeBackgroundPdfPageNr", applib_changeBackgroundPdfPageNr},
+        {"changeCurrentPageBackground", applib_changeCurrentPageBackground, xoj::plugin::Permission::EDIT},
+        {"changeBackgroundPdfPageNr", applib_changeBackgroundPdfPageNr, xoj::plugin::Permission::EDIT},
         {"getDocumentStructure", applib_getDocumentStructure},
         {"setCurrentPage", applib_setCurrentPage},
-        {"deletePages", applib_deletePages},
-        {"setPageSize", applib_setPageSize},
-        {"setCurrentLayer", applib_setCurrentLayer},
-        {"setLayerVisibility", applib_setLayerVisibility},
-        {"setCurrentLayerName", applib_setCurrentLayerName},
-        {"setBackgroundName", applib_setBackgroundName},
+        {"deletePages", applib_deletePages, xoj::plugin::Permission::EDIT},
+        {"setPageSize", applib_setPageSize, xoj::plugin::Permission::EDIT},
+        {"setCurrentLayer", applib_setCurrentLayer, xoj::plugin::Permission::EDIT},
+        {"setLayerVisibility", applib_setLayerVisibility, xoj::plugin::Permission::EDIT},
+        {"setCurrentLayerName", applib_setCurrentLayerName, xoj::plugin::Permission::EDIT},
+        {"setBackgroundName", applib_setBackgroundName, xoj::plugin::Permission::EDIT},
         {nullptr, nullptr}};
 
 #endif

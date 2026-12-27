@@ -151,6 +151,9 @@ static int applib_changeActionState(lua_State* L) {
         return luaL_error(L, "Invalid action name: \"%s\"", actionStr);
     }
     Action action = optAction.value();
+    if (ActionDatabase::editsDocument(action)) {
+        xoj::plugin::requirePermission(L, xoj::plugin::Permission::EDIT, "app.changeActionState()");
+    }
 
     Control* control = controlWithWindow(L);
     auto* actionDB = control->getActionDatabase();
@@ -235,6 +238,9 @@ static int applib_activateAction(lua_State* L) {
         return luaL_error(L, "Invalid action name: \"%s\"", actionStr);
     }
     Action action = optAction.value();
+    if (ActionDatabase::editsDocument(action)) {
+        xoj::plugin::requirePermission(L, xoj::plugin::Permission::EDIT, "app.activateAction()");
+    }
     Control* control = controlWithWindow(L);
     auto* actionDB = control->getActionDatabase();
     GAction* gAction = G_ACTION(actionDB->getAction(action).get());
@@ -332,6 +338,9 @@ static int applib_changeToolColor(lua_State* L) {
         return luaL_error(L, ""
                              "selection"
                              " key should be a boolean value (or nil)");
+    }
+    if (selection) {
+        xoj::plugin::requirePermission(L, xoj::plugin::Permission::EDIT, "app.changeToolColor() with selection = true");
     }
 
     ToolType toolType = toolHandler->getToolType();
@@ -715,12 +724,12 @@ static int applib_getToolInfo(lua_State* L) {
     return 1;
 }
 
-const luaL_Reg xoj::plugin::api::actionsFunctions[] = {{"getActionState", applib_getActionState},
-                                                       {"changeActionState", applib_changeActionState},
-                                                       {"activateAction", applib_activateAction},
-                                                       {"changeToolColor", applib_changeToolColor},
-                                                       {"getColorPalette", applib_getColorPalette},
-                                                       {"getToolInfo", applib_getToolInfo},
-                                                       {nullptr, nullptr}};
+const xoj::plugin::api::ApiReg xoj::plugin::api::actionsFunctions[] = {{"getActionState", applib_getActionState},
+                                                                       {"changeActionState", applib_changeActionState},
+                                                                       {"activateAction", applib_activateAction},
+                                                                       {"changeToolColor", applib_changeToolColor},
+                                                                       {"getColorPalette", applib_getColorPalette},
+                                                                       {"getToolInfo", applib_getToolInfo},
+                                                                       {nullptr, nullptr}};
 
 #endif

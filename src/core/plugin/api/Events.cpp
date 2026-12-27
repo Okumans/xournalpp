@@ -164,8 +164,9 @@ static int applib_subscriptionRemove(lua_State* L) {
     return 0;
 }
 
-const luaL_Reg xoj::plugin::api::eventsFunctions[] = {{"on", applib_eventsOn}, {nullptr, nullptr}};
+const xoj::plugin::api::ApiReg xoj::plugin::api::eventsFunctions[] = {{"on", applib_eventsOn}, {nullptr, nullptr}};
 
-const luaL_Reg xoj::plugin::api::subscriptionMethods[] = {{"remove", applib_subscriptionRemove}, {nullptr, nullptr}};
+const xoj::plugin::api::ApiReg xoj::plugin::api::subscriptionMethods[] = {{"remove", applib_subscriptionRemove},
+                                                                          {nullptr, nullptr}};
 
 #endif

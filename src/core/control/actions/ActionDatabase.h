@@ -76,6 +76,9 @@ public:
     /// Whether the action of this (prefixed, detailed) name has ActionProperties::editsText
     static bool isTextEditingAction(std::string_view detailedName);
 
+    /// Whether the action changes the open document (pages, layers, elements, selection styling or saving/replacing it)
+    static bool editsDocument(Action a);
+
     /// Whether the action can be used. While the database is blocked, this takes effect once it is unblocked.
     void enableAction(Action a, bool enable);
     ActionRef getAction(Action a) const;

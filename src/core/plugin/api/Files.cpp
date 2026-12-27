@@ -255,10 +255,11 @@ static int applib_getFolder(lua_State* L) {
     return 1;
 }
 
-const luaL_Reg xoj::plugin::api::filesFunctions[] = {{"glib_rename", applib_glib_rename},
-                                                     {"getFolder", applib_getFolder},
-                                                     {"export", applib_export},
-                                                     {"openFile", applib_openFile},
-                                                     {nullptr, nullptr}};
+const xoj::plugin::api::ApiReg xoj::plugin::api::filesFunctions[] = {
+        {"glib_rename", applib_glib_rename, xoj::plugin::Permission::FILES},
+        {"getFolder", applib_getFolder, xoj::plugin::Permission::FILES},
+        {"export", applib_export, xoj::plugin::Permission::FILES},
+        {"openFile", applib_openFile, xoj::plugin::Permission::FILES | xoj::plugin::Permission::EDIT},
+        {nullptr, nullptr}};
 
 #endif

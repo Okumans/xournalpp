@@ -49,6 +49,23 @@ bool ActionDatabase::isTextEditingAction(std::string_view detailedName) {
     return action && table[static_cast<size_t>(*action)];
 }
 
+template <Action a, class U = void>
+struct EditsDocument: std::false_type {};
+template <Action a>
+struct EditsDocument<a, std::void_t<decltype(&ActionProperties<a>::editsDocument)>>:
+        std::bool_constant<ActionProperties<a>::editsDocument> {};
+
+template <size_t... As>
+static constexpr auto editsDocumentTable(std::index_sequence<As...>) {
+    return std::array<bool, sizeof...(As)>{EditsDocument<static_cast<Action>(As)>::value...};
+}
+
+bool ActionDatabase::editsDocument(Action a) {
+    static constexpr auto table =
+            editsDocumentTable(std::make_index_sequence<xoj::to_underlying(Action::ENUMERATOR_COUNT)>());
+    return table[static_cast<size_t>(a)];
+}
+
 
 /// The values of the enumerations which actions use
 template <class T>

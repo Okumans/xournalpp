@@ -34,6 +34,6 @@ static int applib_toast(lua_State* L) {
     return 0;
 }
 
-const luaL_Reg xoj::plugin::api::toastFunctions[] = {{"toast", applib_toast}, {nullptr, nullptr}};
+const xoj::plugin::api::ApiReg xoj::plugin::api::toastFunctions[] = {{"toast", applib_toast}, {nullptr, nullptr}};
 
 #endif
