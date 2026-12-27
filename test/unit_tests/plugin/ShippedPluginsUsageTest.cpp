@@ -224,20 +224,30 @@ TEST(ShippedPluginsUsageTest, exportUsesAppExportOnly) {
     EXPECT_EQ(got, (std::set<std::string>{"app.export"}));
 }
 
+/// The plugin takes the system from the folder separator: each test runs both ways, whatever system it is on
+const std::string ON_LINUX = "package.config = '/' .. package.config:sub(2); ";
+const std::string ON_WINDOWS = "package.config = '\\\\' .. package.config:sub(2); ";
+
+TEST(ShippedPluginsUsageTest, quickScreenshotUsesNothingOnWindows) {
+    std::string err;
+    EXPECT_EQ(probeShippedPlugin("QuickScreenshot", ON_WINDOWS + "initUi(); Go()", err), std::set<std::string>{});
+    EXPECT_EQ(err, "");
+}
+
 TEST(ShippedPluginsUsageTest, quickScreenshotUsesProcessesAndFiles) {
     std::string err;
     // Branch 1: maim + xclip present -> io.popen + os.execute
     const auto maimBranch = probeShippedPlugin(
-            "QuickScreenshot", "_fakeCommandV = function() return '/usr/bin/tool' end; initUi(); Go()", err);
+            "QuickScreenshot", ON_LINUX + "_fakeCommandV = function() return '/usr/bin/tool' end; initUi(); Go()", err);
     EXPECT_EQ(err, "");
     EXPECT_EQ(maimBranch, (std::set<std::string>{"io.popen", "os.execute"}));
 
     // Branch 2: scrot fallback -> io.popen + os.tmpname + app.glib_rename, plus cancelled Save -> os.remove
-    const auto scrotBranch =
-            probeShippedPlugin("QuickScreenshot",
-                               "_fakeCommandV = function(cmd) return cmd:find('scrot') and '/usr/bin/scrot' or '' end; "
-                               "initUi(); Go(); Save('')",
-                               err);
+    const auto scrotBranch = probeShippedPlugin(
+            "QuickScreenshot",
+            ON_LINUX + "_fakeCommandV = function(cmd) return cmd:find('scrot') and '/usr/bin/scrot' or '' end; "
+                       "initUi(); Go(); Save('')",
+            err);
     EXPECT_EQ(err, "");
     EXPECT_EQ(scrotBranch, (std::set<std::string>{"io.popen", "os.tmpname", "app.glib_rename", "os.remove"}));
 }
