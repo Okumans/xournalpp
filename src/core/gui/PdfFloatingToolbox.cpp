@@ -1,6 +1,6 @@
 #include "PdfFloatingToolbox.h"
 
-#include <algorithm>  // for max, min
+#include <algorithm>  // for find_if, max, min
 #include <array>
 #include <cmath>    // for abs
 #include <cstddef>  // for size_t
@@ -18,6 +18,7 @@
 #include "control/Control.h"      // for Control
 #include "control/ToolEnums.h"    // for ToolType, TOOL_SELECT_PDF_TEXT_LI...
 #include "control/ToolHandler.h"  // for ToolHandler
+#include "control/edit/DocumentEditor.h"  // for DocumentEditor
 #include "control/tools/EditSelection.h"
 #include "control/tools/PdfElemSelection.h"
 #include "gui/PageView.h"                       // for XojPageView
@@ -30,10 +31,6 @@
 #include "model/Point.h"                        // for Point
 #include "model/Stroke.h"                       // for Stroke, BUTT, StrokeTool::HIGHLIG...
 #include "model/XojPage.h"                      // for XojPage
-#include "undo/ColorUndoAction.h"               // for ColorUndoAction
-#include "undo/EditRecorder.h"                  // for EditRecorder
-#include "undo/GroupUndoAction.h"               // for GroupUndoAction
-#include "undo/UndoAction.h"                    // for UndoAction
 #include "undo/UndoRedoHandler.h"               // for UndoRedoHandler
 #include "util/Assert.h"                        // for xoj_assert
 #include "util/GtkUtil.h"                       // for setAccessibleLabel
@@ -100,6 +97,39 @@ bool isPdfHighlightForRect(const Stroke& stroke, const XojPdfRectangle& rect) {
                                  approximatelyEqual((lineLeft + lineRight) / 2, rectMiddleX) &&
                                  approximatelyEqual(stroke.getWidth(), rectWidth);
     return matchesHorizontal || matchesVertical;
+}
+
+/// The line which marks a rectangle of text
+struct MarkerLine {
+    Point from;
+    Point to;
+    double width;
+};
+
+/// @param pageRotation clockwise: 0, 90, 180 or 270
+MarkerLine markerLineFor(const XojPdfRectangle& rect, int pageRotation, PdfMarkerStyle position, PdfMarkerStyle width) {
+    const double left = std::min(rect.x1, rect.x2);
+    const double right = std::max(rect.x1, rect.x2);
+    const double top = std::min(rect.y1, rect.y2);
+    const double bottom = std::max(rect.y1, rect.y2);
+    const bool thin = width == PdfMarkerStyle::WIDTH_TEXT_LINE;
+    const auto choose = [position](double baseline, double middle, double topline) {
+        return position == PdfMarkerStyle::POS_TEXT_BOTTOM ? baseline :
+               position == PdfMarkerStyle::POS_TEXT_MIDDLE ? middle :
+                                                             topline;
+    };
+
+    if (pageRotation == 90 || pageRotation == 270) {
+        // At 90° CW text runs top-to-bottom so its baseline (bottom) is on the left;
+        // at 270° CW text runs bottom-to-top so its baseline is on the right.
+        const double x =
+                pageRotation == 90 ? choose(left, (left + right) / 2, right) : choose(right, (left + right) / 2, left);
+        return {Point(x, top, Point::NO_PRESSURE), Point(x, bottom, Point::NO_PRESSURE), thin ? 1.0 : right - left};
+    }
+    // At 180° text is upside down, so its baseline (bottom) is at the top edge.
+    const double y =
+            pageRotation == 180 ? choose(top, (top + bottom) / 2, bottom) : choose(bottom, (top + bottom) / 2, top);
+    return {Point(left, y, Point::NO_PRESSURE), Point(right, y, Point::NO_PRESSURE), thin ? 1.0 : bottom - top};
 }
 
 }  // namespace
@@ -450,7 +480,6 @@ void PdfFloatingToolbox::createStrokes(PdfMarkerStyle position, PdfMarkerStyle w
     }
 
     const int pageRotation = pdfPage ? pdfPage->getRotation() : 0;
-    const bool vertical = (pageRotation == 90 || pageRotation == 270);
 
     const auto textRects = this->pdfElemSelection->getSelectedTextRects();
     if (textRects.empty()) {
@@ -459,118 +488,51 @@ void PdfFloatingToolbox::createStrokes(PdfMarkerStyle position, PdfMarkerStyle w
 
     auto* control = this->theMainWindow->getControl();
     PageRef page = control->getCurrentPage();
-    Layer* layer = page->getSelectedLayer();
-
-    Range dirtyRange;
-    Range recolorRange;
-    std::vector<const Element*> strokes;
-    EditRecorder edit(*doc);
-    auto colorUndo = std::make_unique<ColorUndoAction>(page, layer);
-    bool recolored = false;
 
     const bool canUpdateExistingHighlight =
             position == PdfMarkerStyle::POS_TEXT_MIDDLE && width == PdfMarkerStyle::WIDTH_TEXT_HEIGHT;
     const Color strokeColor = canUpdateExistingHighlight ? this->color : this->textColor;
 
-    std::optional<EditRecorder::Together> together(edit);
-    for (XojPdfRectangle rect: textRects) {
-        const double left = std::min(rect.x1, rect.x2);
-        const double right = std::max(rect.x1, rect.x2);
-        const double top = std::min(rect.y1, rect.y2);
-        const double bottom = std::max(rect.y1, rect.y2);
-        const double midX = (left + right) / 2;
-        const double midY = (top + bottom) / 2;
-
-        // Pick endpoints and stroke thickness according to the page's clockwise rotation (0, 90, 180, 270).
-        double w = 1.0;
-        Point p0;
-        Point p1;
-        if (vertical) {
-            w = width == PdfMarkerStyle::WIDTH_TEXT_LINE ? 1.0 : (right - left);
-            // At 90° CW text runs top-to-bottom so its baseline (bottom) is on the left;
-            // at 270° CW text runs bottom-to-top so its baseline is on the right.
-            const double baselineX = pageRotation == 90 ? left : right;
-            const double toplineX = pageRotation == 90 ? right : left;
-            const double lineX = position == PdfMarkerStyle::POS_TEXT_BOTTOM ? baselineX :
-                                 position == PdfMarkerStyle::POS_TEXT_MIDDLE ? midX :
-                                                                               toplineX;
-            p0 = Point(lineX, top, Point::NO_PRESSURE);
-            p1 = Point(lineX, bottom, Point::NO_PRESSURE);
-        } else {
-            w = width == PdfMarkerStyle::WIDTH_TEXT_LINE ? 1.0 : (bottom - top);
-            // At 180° text is upside down, so its baseline (bottom) is at the top edge.
-            const double baselineY = pageRotation == 180 ? top : bottom;
-            const double toplineY = pageRotation == 180 ? bottom : top;
-            const double lineY = position == PdfMarkerStyle::POS_TEXT_BOTTOM ? baselineY :
-                                 position == PdfMarkerStyle::POS_TEXT_MIDDLE ? midY :
-                                                                               toplineY;
-            p0 = Point(left, lineY, Point::NO_PRESSURE);
-            p1 = Point(right, lineY, Point::NO_PRESSURE);
-        }
-
-        bool foundExistingHighlight = false;
+    // The marks which are there already. Those which are made here are added, as two lines may be the same
+    std::vector<const Element*> marks;
+    control->endGesturesHoldingElements();
+    control->getDocumentEditor().edit(_("Draw stroke"), [&](xoj::edit::Transaction& t) {
+        const LayerId layer = page->getSelectedLayer()->getId();
         if (canUpdateExistingHighlight) {
-            for (auto& element: layer->getElements()) {
-                auto* existingStroke = dynamic_cast<Stroke*>(element.get());
-                if (!existingStroke || !isPdfHighlightForRect(*existingStroke, rect)) {
-                    continue;
+            marks = t.getElements(layer);
+        }
+        for (const XojPdfRectangle& rect: textRects) {
+            const auto existing = std::find_if(marks.begin(), marks.end(), [&](const Element* e) {
+                const auto* stroke = dynamic_cast<const Stroke*>(e);
+                return stroke && isPdfHighlightForRect(*stroke, rect);
+            });
+            if (existing != marks.end()) {
+                if ((*existing)->getColor() != strokeColor) {
+                    if (Element* mark = t.change((*existing)->getElementId())) {
+                        mark->setColor(strokeColor);
+                        t.setUndoText(_("Change color"));
+                    }
                 }
-
-                const Color oldColor = existingStroke->getColor();
-                if (oldColor != strokeColor) {
-                    existingStroke->setColor(strokeColor);
-                    colorUndo->addStroke(existingStroke, oldColor, strokeColor);
-                    recolorRange = recolorRange.unite(Range(existingStroke->getBoundingBox()));
-                    recolored = true;
-                }
-                foundExistingHighlight = true;
-                break;
+                continue;
             }
+
+            const MarkerLine line = markerLineFor(rect, pageRotation, position, width);
+            auto stroke = std::make_unique<Stroke>();
+            stroke->setColor(strokeColor);
+            stroke->setFill(markerOpacity);
+            stroke->setToolType(StrokeTool::HIGHLIGHTER);
+            stroke->setWidth(line.width);
+            stroke->addPoint(line.from);
+            stroke->addPoint(line.to);
+            stroke->setStrokeCapStyle(StrokeCapStyle::BUTT);
+            stroke->setLink(link);
+            if (canUpdateExistingHighlight) {
+                marks.push_back(stroke.get());
+            }
+            t.insert(layer, std::move(stroke));
         }
-
-        if (foundExistingHighlight) {
-            continue;
-        }
-
-        auto stroke = std::make_unique<Stroke>();
-        stroke->setColor(strokeColor);
-        stroke->setFill(markerOpacity);
-        stroke->setToolType(StrokeTool::HIGHLIGHTER);
-        stroke->setWidth(w);
-        stroke->addPoint(p0);
-        stroke->addPoint(p1);
-        stroke->setStrokeCapStyle(StrokeCapStyle::BUTT);
-        stroke->setLink(link);
-
-        if (vertical) {
-            dirtyRange.addPoint(p0.x - 0.5 * w, p0.y);
-            dirtyRange.addPoint(p1.x + 0.5 * w, p1.y);
-        } else {
-            dirtyRange.addPoint(p0.x, p0.y - 0.5 * w);
-            dirtyRange.addPoint(p1.x, p1.y + 0.5 * w);
-        }
-
-        strokes.push_back(edit.insert(page, *layer, std::move(stroke)));
-    }
-    together.reset();
-
-    if (!strokes.empty()) {
-        page->fireElementsChanged(strokes, dirtyRange);
-    }
-    if (recolored) {
-        page->fireRangeChanged(recolorRange);
-    }
-
-    auto marks = edit.finish(_("Draw stroke"));
-    if (recolored) {
-        auto both = std::make_unique<GroupUndoAction>();
-        both->addAction(std::move(colorUndo));
-        if (marks) {
-            both->addAction(std::move(marks));
-        }
-        marks = std::move(both);
-    }
-    control->getUndoRedoHandler()->addUndoAction(std::move(marks));
+        return true;
+    });
 }
 
 void PdfFloatingToolbox::switchSelectTypeCb(GtkButton* button, PdfFloatingToolbox* pft) {

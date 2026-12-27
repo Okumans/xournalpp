@@ -289,14 +289,18 @@ protected:
         handler.startEditing(page, x, y);
         pump();
         GtkWidget* ok = nullptr;
+        GtkWidget* text = nullptr;
         GList* windows = gtk_window_list_toplevels();
         for (GList* l = windows; l; l = l->next) {
             if (l->data != control->getGtkWindow() && gtk_widget_get_visible(GTK_WIDGET(l->data))) {
                 ok = ok ? ok : findNamed(GTK_WIDGET(l->data), "btOk");
+                text = text ? text : findNamed(GTK_WIDGET(l->data), "inpLinkEditText");
             }
         }
         g_list_free(windows);
         ASSERT_NE(ok, nullptr);
+        ASSERT_NE(text, nullptr);
+        gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(text)), "edited", -1);
         g_signal_emit_by_name(ok, "clicked");
         pump();
     }

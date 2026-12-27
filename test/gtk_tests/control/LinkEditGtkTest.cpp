@@ -155,6 +155,25 @@ TEST_F(LinkEditGtk, applyingTheDialogIsOneStepAndTheLinkStaysTheSameElement) {
     EXPECT_FALSE(history->canUndo());
 }
 
+TEST_F(LinkEditGtk, onlyWhatTheDialogShowsIsChanged) {
+    auto* history = control->getUndoRedoHandler();
+    {
+        const DocumentWrite write(*control->getDocument());
+        auto* changed = const_cast<Link*>(link());
+        changed->setColor(Color(0xff112233U));
+        changed->rotate(100, 100, 0.3);
+    }
+    const auto turned = link()->getTransformation();
+    openDialog();
+    apply("before", "https://example.invalid/before");
+    EXPECT_EQ(history->undoDescription(), "Undo: Insert link") << "nothing was changed";
+    openDialog();
+    apply("after", "https://example.invalid/before");
+    EXPECT_EQ(history->undoDescription(), "Undo: Edit link");
+    EXPECT_EQ(link()->getColor(), Color(0xff112233U));
+    EXPECT_TRUE(link()->getTransformation() == turned);
+}
+
 TEST_F(LinkEditGtk, aLinkWhichWentMeanwhileComesAsANewOne) {
     auto* history = control->getUndoRedoHandler();
     openDialog();

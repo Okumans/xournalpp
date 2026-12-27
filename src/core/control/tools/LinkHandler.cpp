@@ -7,6 +7,7 @@
 
 #include "control/Control.h"           // for Control
 #include "control/LinkFollower.h"      // for LinkFollower
+#include "control/edit/DocumentEditor.h"  // for DocumentEditor
 #include "control/zoom/ZoomControl.h"  // for ZoomControl
 #include "gui/LinkPopover.h"           // for LinkPopover
 #include "gui/PageView.h"              // for PageView
@@ -16,7 +17,6 @@
 #include "model/Document.h"            // for Document
 #include "model/Link.h"                // for Link
 #include "model/XojPage.h"             // for XojPage
-#include "undo/EditRecorder.h"         // for EditRecorder
 #include "undo/ElementSteps.h"         // for insertAsStep
 #include "util/DispatchPool.h"         // for DispatchPool
 #include "util/PopupWindowWrapper.h"   // for PopupWindowWrapper
@@ -102,36 +102,35 @@ void LinkHandler::startEditing(const PageRef& page, const int x, const int y) {
         auto dialog = xoj::popup::PopupWindowWrapper<LinkDialog>(
                 this->control,
                 aliveFlag.bind([this, id = linkElement->getElementId(), page = page, pos](LinkDialog* dlg) {
-                    auto linkOwn = std::make_unique<Link>();
-                    Link* link = linkOwn.get();
-                    link->setText(dlg->getText());
-                    link->setAlignment(dlg->getLayout());
-                    link->setFont(dlg->getFont());
-                    link->move(pos.x, pos.y);
-
-                    Range repaintRange;
-                    EditRecorder edit(*control->getDocument());
+                    LinkTargetPtr target;
                     {
-                        EditRecorder::Together together(edit);
-                        link->setLink(linkFromAddress(dlg->getURL(), *control->getDocument()));
-                        // The new link takes the place of the old one
-                        if (const auto old = page->findElement(id); old.element) [[likely]] {
-                            link->setExtras(old.element->getExtras());
-                            repaintRange = Range(old.element->getSnappedBounds());
-                            edit.replace(page, *old.layer, old.element, std::move(linkOwn),
-                                         EditRecorder::Identity::SAME);
-                        } else {
-                            edit.insert(page, *page->getSelectedLayer(), std::move(linkOwn));
-                        }
+                        std::shared_lock lock(*control->getDocument());
+                        target = linkFromAddress(dlg->getURL(), *control->getDocument());
                     }
-                    repaintRange = repaintRange.unite(Range(link->getSnappedBounds()));
-                    page->fireRangeChanged(repaintRange);
+                    ElementId edited = id;
+                    control->endGesturesHoldingElements();
+                    control->getDocumentEditor().edit(_("Edit link"), [&](xoj::edit::Transaction& t) {
+                        auto* link = static_cast<Link*>(t.change(id));
+                        if (!link) [[unlikely]] {
+                            // It went while the dialog was open
+                            auto added = std::make_unique<Link>();
+                            added->move(pos.x, pos.y);
+                            link = added.get();
+                            edited = t.insert(page->getSelectedLayer()->getId(), std::move(added));
+                            if (edited == ElementId::NONE) {
+                                return false;
+                            }
+                        }
+                        link->setText(dlg->getText());
+                        link->setAlignment(dlg->getLayout());
+                        link->setFont(dlg->getFont());
+                        link->setLink(target);
+                        return true;
+                    });
 
-                    this->highlightPopover->linkTo(link);
+                    this->highlightPopover->linkTo(static_cast<const Link*>(page->findElement(edited).element));
                     this->selectPopover->linkTo(nullptr);
                     this->selectPopover->popdown();
-
-                    control->getUndoRedoHandler()->addUndoAction(edit.finish(_("Edit link")));
                 }),
                 aliveFlag.bind([this]() { this->highlightPopover->linkTo(nullptr); }));
         dialog.getPopup()->preset(linkElement->getFont(), linkElement->getText(), address, linkElement->getAlignment());
