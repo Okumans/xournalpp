@@ -3,17 +3,19 @@
 #include <cstdint>    // for uint32_t, uint8_t
 #include <optional>   // for optional
 
-#include "control/Control.h"                 // for Control
-#include "control/ShapeToolKind.h"           // for getShapeToolKindSpec
-#include "control/Tool.h"                    // for Tool
-#include "control/ToolEnums.h"               // for ToolType, TOOL_SHAPE, TOOL_PEN, ...
-#include "control/ToolHandler.h"             // for ToolHandler
-#include "control/actions/ActionDatabase.h"  // for ActionDatabase
-#include "control/settings/Settings.h"       // for Settings
-#include "model/Font.h"                      // for XojFont
-#include "model/ShapeTypes.h"                // for isClosedKind, ArrowHead
-#include "model/Text.h"                      // for Text
-#include "model/TextAlignment.h"             // for TextAlignment
+#include "control/Control.h"                    // for Control
+#include "control/ShapeToolKind.h"              // for getShapeToolKindSpec
+#include "control/Tool.h"                       // for Tool
+#include "control/ToolEnums.h"                  // for ToolType, TOOL_SHAPE, TOOL_PEN, ...
+#include "control/ToolHandler.h"                // for ToolHandler
+#include "control/actions/ActionDatabase.h"     // for ActionDatabase
+#include "control/settings/Settings.h"          // for Settings
+#include "control/toolstyle/StyleController.h"  // for StyleController
+#include "control/toolstyle/ToolController.h"   // for ToolController
+#include "model/Font.h"                         // for XojFont
+#include "model/ShapeTypes.h"                   // for isClosedKind, ArrowHead
+#include "model/Text.h"                         // for Text
+#include "model/TextAlignment.h"                // for TextAlignment
 
 #include "StyleBarModel.h"
 #include "ToolStyle.h"
@@ -128,25 +130,25 @@ public:
             Color color = *edit.color;
             color.alpha = tool.getColor().alpha;
             tool.setColor(color);
-            control.toolColorChanged();
+            control.getStyleController().toolColorChanged();
         }
         if (edit.strokeFill) {
             tools->setPenFillEnabled(*edit.strokeFill);
         }
         if (edit.strokeFillAlpha) {
             tools->setPenFill(static_cast<int>(*edit.strokeFillAlpha));
-            control.toolFillChanged();
+            control.getStyleController().toolFillChanged();
         }
         if (auto size = resolveToolSize(edit, tool)) {
             tool.setSize(*size);
-            control.toolSizeChanged();
+            control.getStyleController().toolSizeChanged();
         }
         if (edit.lineStyle) {
             tool.setLineStyle(*edit.lineStyle);
-            control.toolLineStyleChanged();
+            control.getStyleController().toolLineStyleChanged();
         }
         if (edit.drawingType) {
-            control.setToolDrawingType(normalizeDrawingMode(*edit.drawingType));
+            control.getToolController().setToolDrawingType(normalizeDrawingMode(*edit.drawingType));
         }
     }
 };
@@ -175,21 +177,21 @@ public:
             Color color = *edit.color;
             color.alpha = tool.getColor().alpha;
             tool.setColor(color);
-            control.toolColorChanged();
+            control.getStyleController().toolColorChanged();
         }
         if (edit.strokeFill) {
             tools->setHighlighterFillEnabled(*edit.strokeFill);
         }
         if (edit.strokeFillAlpha) {
             tools->setHighlighterFill(static_cast<int>(*edit.strokeFillAlpha));
-            control.toolFillChanged();
+            control.getStyleController().toolFillChanged();
         }
         if (auto size = resolveToolSize(edit, tool)) {
             tool.setSize(*size);
-            control.toolSizeChanged();
+            control.getStyleController().toolSizeChanged();
         }
         if (edit.drawingType) {
-            control.setToolDrawingType(normalizeDrawingMode(*edit.drawingType));
+            control.getToolController().setToolDrawingType(normalizeDrawingMode(*edit.drawingType));
         }
     }
 };
@@ -213,7 +215,7 @@ public:
         }
         if (auto size = resolveToolSize(edit, tool)) {
             tool.setSize(*size);
-            control.toolSizeChanged();
+            control.getStyleController().toolSizeChanged();
         }
     }
 };
@@ -249,7 +251,7 @@ public:
     void apply(const StyleEdit& edit, Control& control, Tool& tool) const override {
         ToolHandler* tools = control.getToolHandler();
         if (edit.font) {
-            control.fontChanged(*edit.font);
+            control.getStyleController().fontChanged(*edit.font);
         } else if (edit.fontFamily || edit.fontSize || edit.fontSizeDelta) {
             XojFont font = control.getSettings()->getFont();
             if (edit.fontFamily && !edit.fontFamily->empty()) {
@@ -261,7 +263,7 @@ public:
             if (edit.fontSizeDelta) {
                 font = Text::withSize(font, std::max(1.0, font.getSize() + *edit.fontSizeDelta));
             }
-            control.fontChanged(font);
+            control.getStyleController().fontChanged(font);
         }
 
         bool defaultsChanged = false;
@@ -299,14 +301,14 @@ public:
             defaultsChanged = true;
         }
         if (defaultsChanged) {
-            control.syncTextDefaultActions();
+            control.getStyleController().syncTextDefaultActions();
         }
 
         if (edit.textColor) {
             Color color = *edit.textColor;
             color.alpha = 0xff;
             tool.setColor(color);
-            control.toolColorChanged();
+            control.getStyleController().toolColorChanged();
         }
         if (edit.textAlignment) {
             tools->setTextAlignment(*edit.textAlignment);
@@ -337,7 +339,7 @@ public:
             Color color = *edit.color;
             color.alpha = 0xff;
             tool.setColor(color);
-            control.toolColorChanged();
+            control.getStyleController().toolColorChanged();
         }
     }
 };

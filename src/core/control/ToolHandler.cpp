@@ -28,9 +28,15 @@ class LineStyle;
 
 ToolListener::~ToolListener() = default;
 
-ToolHandler::ToolHandler(ToolListener* stateChangeListener, Settings* settings):
-        stateChangeListener(stateChangeListener), settings(settings) {
-    initTools();
+ToolHandler::ToolHandler(Settings* settings): settings(settings) { initTools(); }
+
+ToolHandler::ToolHandler(ToolListener* stateChangeListener, Settings* settings): ToolHandler(settings) {
+    setListeners(*stateChangeListener, *stateChangeListener);
+}
+
+void ToolHandler::setListeners(ToolChangeListener& tool, ToolStyleListener& style) {
+    changeListener = &tool;
+    styleListener = &style;
 }
 
 class ToolSelectPDFText: public Tool {
@@ -80,7 +86,7 @@ ToolHandler::~ToolHandler() {
 void ToolHandler::setEraserType(EraserType eraserType) {
     Tool& tool = this->getTool(TOOL_ERASER);
     tool.setEraserType(eraserType);
-    this->stateChangeListener->eraserTypeChanged();
+    this->styleListener->eraserTypeChanged();
 }
 
 void ToolHandler::setButtonEraserType(EraserType eraserType, Button button) {
@@ -133,7 +139,7 @@ void ToolHandler::fireToolChanged() const {
         listener(this->activeTool->type);
     }
 
-    stateChangeListener->toolChanged();
+    changeListener->toolChanged();
 }
 
 void ToolHandler::addToolChangedListener(ToolChangedCallback listener) {
@@ -184,7 +190,7 @@ void ToolHandler::setPenSize(ToolSize size) {
     getTool(TOOL_PEN).setSize(size);
 
     if (this->activeTool->type == TOOL_PEN) {
-        this->stateChangeListener->toolSizeChanged();
+        this->styleListener->toolSizeChanged();
     }
 }
 
@@ -192,7 +198,7 @@ void ToolHandler::setEraserSize(ToolSize size) {
     getTool(TOOL_ERASER).setSize(size);
 
     if (this->activeTool->type == TOOL_ERASER) {
-        this->stateChangeListener->toolSizeChanged();
+        this->styleListener->toolSizeChanged();
     }
 }
 
@@ -200,7 +206,7 @@ void ToolHandler::setHighlighterSize(ToolSize size) {
     getTool(TOOL_HIGHLIGHTER).setSize(size);
 
     if (this->activeTool->type == TOOL_HIGHLIGHTER) {
-        this->stateChangeListener->toolSizeChanged();
+        this->styleListener->toolSizeChanged();
     }
 }
 
@@ -208,7 +214,7 @@ void ToolHandler::setPenFillEnabled(bool fill) {
     getTool(TOOL_PEN).setFill(fill);
 
     if (this->activeTool->type == TOOL_PEN) {
-        this->stateChangeListener->toolFillChanged();
+        this->styleListener->toolFillChanged();
     }
 }
 
@@ -222,7 +228,7 @@ void ToolHandler::setHighlighterFillEnabled(bool fill) {
     getTool(TOOL_HIGHLIGHTER).setFill(fill);
 
     if (this->activeTool->type == TOOL_HIGHLIGHTER) {
-        this->stateChangeListener->toolFillChanged();
+        this->styleListener->toolFillChanged();
     }
 }
 
@@ -266,7 +272,7 @@ void ToolHandler::setShapeKind(ShapeToolKind kind) {
     Tool& tool = shapeTool();
     if (tool.shapeKind != kind) {
         tool.shapeKind = kind;
-        stateChangeListener->toolShapeSettingsChanged();
+        styleListener->toolShapeSettingsChanged();
     }
 }
 
@@ -276,7 +282,7 @@ void ToolHandler::setShapeCorners(ShapeCorners corners) {
     Tool& tool = shapeTool();
     if (tool.shapeCorners != corners) {
         tool.shapeCorners = corners;
-        stateChangeListener->toolShapeSettingsChanged();
+        styleListener->toolShapeSettingsChanged();
     }
 }
 
@@ -286,7 +292,7 @@ void ToolHandler::setShapeFillColor(std::optional<Color> color) {
     Tool& tool = shapeTool();
     if (tool.shapeFillColor != color) {
         tool.shapeFillColor = color;
-        stateChangeListener->toolShapeSettingsChanged();
+        styleListener->toolShapeSettingsChanged();
     }
 }
 
@@ -296,7 +302,7 @@ void ToolHandler::setShapeHeadStyle(ArrowHead head) {
     Tool& tool = shapeTool();
     if (tool.shapeHeadStyle != head) {
         tool.shapeHeadStyle = head;
-        stateChangeListener->toolShapeSettingsChanged();
+        styleListener->toolShapeSettingsChanged();
     }
 }
 
@@ -307,7 +313,7 @@ void ToolHandler::setShapeOpacity(double opacity) {
     opacity = clampShapeOpacity(opacity);
     if (tool.shapeOpacity != opacity) {
         tool.shapeOpacity = opacity;
-        stateChangeListener->toolShapeSettingsChanged();
+        styleListener->toolShapeSettingsChanged();
     }
 }
 
@@ -317,7 +323,7 @@ void ToolHandler::setShapePathMode(PathMode mode) {
     Tool& tool = shapeTool();
     if (tool.shapePathMode != mode) {
         tool.shapePathMode = mode;
-        stateChangeListener->toolShapeSettingsChanged();
+        styleListener->toolShapeSettingsChanged();
     }
 }
 
@@ -364,17 +370,17 @@ void ToolHandler::applyShapeStyleEdit(const xoj::stylebar::StyleEdit& edit) {
         Color color = *edit.color;
         color.alpha = tool.getColor().alpha;
         tool.setColor(color);
-        stateChangeListener->toolColorChanged();
+        styleListener->toolColorChanged();
     }
     if (edit.width && tool.thickness) {
         if (auto size = xoj::stylebar::matchToolSize(*edit.width, *tool.thickness)) {
             tool.setSize(*size);
-            stateChangeListener->toolSizeChanged();
+            styleListener->toolSizeChanged();
         }
     }
     if (edit.lineStyle) {
         tool.setLineStyle(*edit.lineStyle);
-        stateChangeListener->toolLineStyleChanged();
+        styleListener->toolLineStyleChanged();
     }
     if (edit.fill) {
         if (*edit.fill) {
@@ -390,13 +396,13 @@ void ToolHandler::applyShapeStyleEdit(const xoj::stylebar::StyleEdit& edit) {
         } else {
             tool.setFill(false);
         }
-        stateChangeListener->toolFillChanged();
+        styleListener->toolFillChanged();
     }
     if (edit.fillAlpha) {
         // Only the opacity: a fill in the tool colour keeps following the tool colour. Stored even while there is no
         // fill, for the next fill to turn on with.
         tool.setFillAlpha(*edit.fillAlpha);
-        stateChangeListener->toolFillChanged();
+        styleListener->toolFillChanged();
     }
     if (edit.corners && tool.shapeCorners != *edit.corners) {
         tool.shapeCorners = *edit.corners;
@@ -424,7 +430,7 @@ void ToolHandler::applyShapeStyleEdit(const xoj::stylebar::StyleEdit& edit) {
         }
     }
     if (shapeSettingsChanged) {
-        stateChangeListener->toolShapeSettingsChanged();
+        styleListener->toolShapeSettingsChanged();
     }
 }
 
@@ -487,7 +493,7 @@ void ToolHandler::setSize(ToolSize size) {
 
     Tool* tool = this->toolbarSelectedTool;
     tool->setSize(clippedSize);
-    this->stateChangeListener->toolSizeChanged();
+    this->styleListener->toolSizeChanged();
 }
 
 void ToolHandler::setButtonSize(ToolSize size, Button button) {
@@ -503,7 +509,7 @@ void ToolHandler::setButtonSize(ToolSize size, Button button) {
 void ToolHandler::setLineStyle(const LineStyle& style) {
     Tool* tool = this->toolbarSelectedTool;
     tool->setLineStyle(style);
-    this->stateChangeListener->toolLineStyleChanged();
+    this->styleListener->toolLineStyleChanged();
 }
 
 void ToolHandler::setColor(Color color, bool userSelection) {
@@ -513,11 +519,11 @@ void ToolHandler::setColor(Color color, bool userSelection) {
     Tool* tool = this->activeTool;
     int currentAlpha = tool->getColor().alpha;
     tool->setColor(color);
-    this->stateChangeListener->toolColorChanged();
+    this->styleListener->toolColorChanged();
     if (userSelection) {
         // ensure that tool color alpha is re-applied on new selected color;
         setColorAlpha(*tool, currentAlpha);
-        this->stateChangeListener->changeColorOfSelection();
+        this->styleListener->changeColorOfSelection();
     }
 }
 
@@ -538,7 +544,7 @@ auto ToolHandler::getColorMaskAlpha() const -> Color {
 void ToolHandler::setFillEnabled(bool fill) {
     Tool* tool = this->toolbarSelectedTool;
     tool->setFill(fill);
-    this->stateChangeListener->toolFillChanged();
+    this->styleListener->toolFillChanged();
 }
 
 auto ToolHandler::getFill() const -> int {
@@ -896,10 +902,10 @@ void ToolHandler::setSelectionEditTools(bool setColor, bool setSize, bool setFil
     }
 
     if (isSelectToolType(this->activeTool->type) || this->activeTool->type == TOOL_PLAY_OBJECT) {
-        this->stateChangeListener->toolColorChanged();
-        this->stateChangeListener->toolSizeChanged();
-        this->stateChangeListener->toolFillChanged();
-        this->stateChangeListener->toolLineStyleChanged();
+        this->styleListener->toolColorChanged();
+        this->styleListener->toolSizeChanged();
+        this->styleListener->toolFillChanged();
+        this->styleListener->toolLineStyleChanged();
         this->fireToolChanged();
     }
 }

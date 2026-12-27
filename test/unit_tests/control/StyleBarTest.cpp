@@ -574,7 +574,7 @@ TEST_F(StyleBarTest, HighlightColorUsedLastIsRemembered) {
     EXPECT_EQ(tools->getTextHighlightColor(), Color(255, 224, 102, 0x80));
     tools->setTextHighlightColor(Color(0x40123456U));
     tools->saveState();
-    ToolHandler other(control.get(), control->getSettings());
+    ToolHandler other(control->getSettings());  // Loading tells nobody
     other.loadState();
     EXPECT_EQ(other.getTextHighlightColor(), Color(0x40123456U));
 }

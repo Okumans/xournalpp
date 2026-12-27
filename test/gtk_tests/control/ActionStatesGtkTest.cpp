@@ -11,6 +11,7 @@
 #include <string>
 
 #include "control/PageBackgroundChangeController.h"
+#include "control/ToolHandler.h"  // for ToolHandler
 #include "control/actions/ActionDatabase.h"
 #include "control/layer/LayerController.h"
 #include "util/safe_casts.h"

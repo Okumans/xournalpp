@@ -1,0 +1,69 @@
+/*
+ * Xournal++
+ *
+ * The window as the tool and style commands see it: the actions, what shows the tool, and the canvas
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#pragma once
+
+#include <vector>  // for vector
+
+#include <gio/gio.h>  // for GCancellable
+
+#include "enums/Action.enum.h"      // for Action
+#include "model/PageRef.h"          // for PageRef
+#include "util/Color.h"             // for Color
+#include "util/GVariantTemplate.h"  // for makeGVariant
+#include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
+
+class EditSelection;
+class Element;
+class Layer;
+class TexImage;
+class TextEditor;
+
+/// The window implements it. A test replaces it, so that the commands run without a window.
+class ToolUi {
+public:
+    virtual ~ToolUi() = default;
+
+    /// Whether the window is there yet. Ask before setting an action during startup
+    virtual bool hasActions() const = 0;
+    template <class T>
+    void setActionState(Action action, T state) {
+        setActionVariant(action, makeGVariant(state));
+    }
+    /// @param state a floating reference, which is taken over
+    virtual void setActionVariant(Action action, GVariant* state) = 0;
+    virtual void setActionEnabled(Action action, bool enabled) = 0;
+
+    /// The tool, size or drawing mode shown in the status line may have changed
+    virtual void updateToolStatus() = 0;
+    /// Something a style bar shows may have changed
+    virtual void updateStyleBars() = 0;
+    virtual void updateCursor() = 0;
+
+    virtual bool hasCanvas() const = 0;
+    /// nullptr without a selection, or without a canvas
+    virtual EditSelection* selection() const = 0;
+    /// nullptr if no text is edited
+    virtual TextEditor* textEditor() const = 0;
+
+    // Without a canvas, the following do nothing
+
+    virtual void clearSelection() = 0;
+    virtual void clearSelectionEndText() = 0;
+    /// Selects this element of the layer, if the page is shown
+    virtual void selectElement(const PageRef& page, Layer* layer, Element* element) = 0;
+    /// The gesture running on the canvas is dropped
+    virtual void cancelToolInput() = 0;
+    virtual void endTextAllPages() = 0;
+    virtual void endLinkAllPages() = 0;
+    virtual void endSplineAllPages() = 0;
+    virtual void resetShapeRecognizers() = 0;
+    /// Renders these formulas anew in `color`, unless cancelled
+    virtual void recolorTexImages(const PageRef& page, Layer* layer, std::vector<TexImage*> images, Color color,
+                                  xoj::util::GObjectSPtr<GCancellable> cancellable) = 0;
+};

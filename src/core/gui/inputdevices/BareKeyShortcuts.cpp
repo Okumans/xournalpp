@@ -13,6 +13,7 @@
 #include "control/ToolHandler.h"
 #include "control/actions/ActionDatabase.h"
 #include "control/tools/TextEditor.h"
+#include "control/toolstyle/StyleDialogs.h"  // for StyleDialogs
 #include "gui/MainWindow.h"
 #include "gui/XournalView.h"
 #include "gui/toolbarMenubar/SizeOrFontItem.h"
@@ -263,7 +264,7 @@ bool runFill(Control* control, GtkWidget*, const Entry&, guint) {
 }
 
 bool runPickColor(Control* control, GtkWidget*, const Entry&, guint) {
-    control->beginColorPick();
+    control->getStyleDialogs().beginColorPick();
     return true;
 }
 

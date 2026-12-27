@@ -18,6 +18,7 @@
 #include "control/Control.h"
 #include "control/files/DocumentOpener.h"
 #include "control/settings/Settings.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "gui/GladeSearchpath.h"
 #include "gui/Layout.h"
 #include "gui/MainWindow.h"
@@ -154,7 +155,7 @@ TEST_F(FloatingPaletteBreakpointTest, VerticalPositionStaysFixedWhenStyleBarTogg
 
     window->toolbarSelected("Keyboard");
     emitBreakpoint("unapply");
-    control->selectTool(TOOL_PEN);
+    control->getToolController().selectTool(TOOL_PEN);
     ASSERT_TRUE(xoj::test::waitFor([palette] { return gtk_widget_get_visible(palette); }));
     pump(200);  // for the layout: what follows expects that the palette does not move any more
 
@@ -162,14 +163,14 @@ TEST_F(FloatingPaletteBreakpointTest, VerticalPositionStaysFixedWhenStyleBarTogg
     graphene_point_t ptPen{};
     ASSERT_TRUE(gtk_widget_compute_point(palette, winWidget, &origin, &ptPen));
 
-    control->selectTool(TOOL_LASER_POINTER_PEN);
+    control->getToolController().selectTool(TOOL_LASER_POINTER_PEN);
     pump(200);
     graphene_point_t ptLaser{};
     ASSERT_TRUE(gtk_widget_compute_point(palette, winWidget, &origin, &ptLaser));
 
     EXPECT_NEAR(ptPen.y, ptLaser.y, 1.0f);
 
-    control->selectTool(TOOL_PEN);
+    control->getToolController().selectTool(TOOL_PEN);
     pump(200);
     graphene_point_t ptPenAgain{};
     ASSERT_TRUE(gtk_widget_compute_point(palette, winWidget, &origin, &ptPenAgain));

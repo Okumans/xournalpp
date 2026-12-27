@@ -27,6 +27,7 @@
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/PdfElemSelection.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "control/zoom/ZoomControl.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/Layout.h"
@@ -253,27 +254,27 @@ protected:
         P to{200, 180};
         switch (GetParam().gesture) {
             case Gesture::Pen:
-                control->selectTool(TOOL_PEN);
+                control->getToolController().selectTool(TOOL_PEN);
                 break;
             case Gesture::Eraser:
             case Gesture::DeleteEraser:
-                control->selectTool(TOOL_ERASER);
+                control->getToolController().selectTool(TOOL_ERASER);
                 tools->setEraserType(GetParam().gesture == Gesture::Eraser ? ERASER_TYPE_DEFAULT :
                                                                              ERASER_TYPE_DELETE_STROKE);
                 from = {150, 130};
                 to = {150, 320};  // across the stroke and the line
                 break;
             case Gesture::RectSelect:
-                control->selectTool(TOOL_SELECT_RECT);
+                control->getToolController().selectTool(TOOL_SELECT_RECT);
                 break;
             case Gesture::Text:
-                control->selectTool(TOOL_TEXT);
+                control->getToolController().selectTool(TOOL_TEXT);
                 break;
             case Gesture::Shape:
-                control->selectTool(TOOL_SHAPE);
+                control->getToolController().selectTool(TOOL_SHAPE);
                 break;
             case Gesture::EndpointHandle: {
-                control->selectTool(TOOL_SELECT_OBJECT);
+                control->getToolController().selectTool(TOOL_SELECT_OBJECT);
                 const Element* line = nullptr;
                 for (const Element* e: page->getSelectedLayer()->getElementsView()) {
                     if (e->getType() == ELEMENT_SHAPE) {
@@ -288,29 +289,29 @@ protected:
                 break;
             }
             case Gesture::LaserPointer:
-                control->selectTool(TOOL_LASER_POINTER_PEN);
+                control->getToolController().selectTool(TOOL_LASER_POINTER_PEN);
                 break;
             case Gesture::PdfText:
-                control->selectTool(TOOL_SELECT_PDF_TEXT_LINEAR);
+                control->getToolController().selectTool(TOOL_SELECT_PDF_TEXT_LINEAR);
                 from = {80, 95};
                 to = {300, 145};
                 break;
             case Gesture::SmartSelect:
-                control->selectTool(TOOL_SMART_SELECT);
+                control->getToolController().selectTool(TOOL_SMART_SELECT);
                 from = {450, 450};
                 to = {520, 520};
                 break;
             case Gesture::VerticalSpace:
-                control->selectTool(TOOL_VERTICAL_SPACE);
+                control->getToolController().selectTool(TOOL_VERTICAL_SPACE);
                 from = {100, 120};
                 to = {100, 220};
                 break;
             case Gesture::Spline:
-                control->selectTool(TOOL_PEN);
-                control->setToolDrawingType(DRAWING_TYPE_SPLINE);
+                control->getToolController().selectTool(TOOL_PEN);
+                control->getToolController().setToolDrawingType(DRAWING_TYPE_SPLINE);
                 break;
             case Gesture::Hand:
-                control->selectTool(TOOL_HAND);
+                control->getToolController().selectTool(TOOL_HAND);
                 break;
         }
         press(1, from);
@@ -405,8 +406,8 @@ TEST_P(PageViewRemoval, gestureEndsWithItsView) {
     }
 
     // The next press works as usual
-    control->selectTool(TOOL_PEN);
-    control->setToolDrawingType(DRAWING_TYPE_DEFAULT);
+    control->getToolController().selectTool(TOOL_PEN);
+    control->getToolController().setToolDrawingType(DRAWING_TYPE_DEFAULT);
     view->scrollTo(0);
     for (int i = 0; i < 100 && !onScreen(0); ++i) {
         pump(20);
@@ -471,7 +472,7 @@ class GeometryToolPageRemoval: public PageViewRemoval {};
 
 TEST_P(GeometryToolPageRemoval, toolGoesWithItsPage) {
     ASSERT_NO_FATAL_FAILURE(addSecondPage());
-    control->selectTool(TOOL_PEN);
+    control->getToolController().selectTool(TOOL_PEN);
     control->firePageSelected(1);
     control->getActionDatabase()->fireChangeActionState(Action::SETSQUARE, true);
     ASSERT_NE(input->getGeometryToolInputHandler(), nullptr);

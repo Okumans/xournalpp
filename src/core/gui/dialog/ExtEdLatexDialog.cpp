@@ -10,6 +10,7 @@
 
 #include "control/Control.h"
 #include "control/LatexController.h"
+#include "control/ToolHandler.h"  // for ToolHandler
 #include "control/settings/LatexSettings.h"
 #include "gui/Builder.h"
 #include "gui/GladeSearchpath.h"

@@ -41,6 +41,7 @@
 #include "control/layer/LayerController.h"            // for LayerControl
 #include "control/settings/Settings.h"                // for Settings
 #include "control/shaperecognizer/ShapeRecognizer.h"  // for ShapeRecognizer
+#include "control/stylebar/StyleBarController.h"      // for StyleBarController
 #include "control/tools/EditSelection.h"              // for EditSelection
 #include "control/tools/InputHandler.h"               // for InputHandler
 #include "control/tools/LinkHandler.h"                // for LinkHandler
@@ -258,7 +259,7 @@ void XojPageView::endText() {
         this->xournal->getControl()->setStatusTextEditing(false);
         this->xournal->getCursor()->setSmartSelectText(false);
         // The editor is gone: the style bar falls back to the selection or the tool
-        this->xournal->getControl()->notifyStyleBars();
+        this->xournal->getControl()->getStyleBarController()->notifyChanged();
     }
 }
 
@@ -282,7 +283,7 @@ void XojPageView::startText(double x, double y) {
         this->xournal->getControl()->setStatusTextEditing(true);
         redrawWhatTheTextEditorHides();
         // The editor is now reachable through Control::getTextEditor
-        this->xournal->getControl()->notifyStyleBars();
+        this->xournal->getControl()->getStyleBarController()->notifyChanged();
     }
     this->xournal->getCursor()->setSmartSelectText(true);
 }
@@ -313,7 +314,7 @@ bool XojPageView::startShapeLabel(ElementId shape, double x, double y) {
     redrawWhatTheTextEditorHides();
     this->xournal->getControl()->setStatusTextEditing(true);
     this->xournal->getCursor()->setSmartSelectText(true);
-    this->xournal->getControl()->notifyStyleBars();
+    this->xournal->getControl()->getStyleBarController()->notifyChanged();
     return true;
 }
 

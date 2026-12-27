@@ -34,6 +34,7 @@
 #include "control/tools/EraseHandler.h"
 #include "control/tools/LinkHandler.h"
 #include "control/tools/VerticalToolHandler.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "control/xojfile/SaveHandler.h"
 #include "control/zoom/ZoomControl.h"
 #include "gui/GladeSearchpath.h"
@@ -462,7 +463,7 @@ TEST_F(UndoExactGtkTest, editingATextKeepsItsDepth) {
     text->setFont(XojFont("Sans", 24));
     add(std::move(text), 100, 100);
     addStroke(420);
-    control->selectTool(TOOL_TEXT);
+    control->getToolController().selectTool(TOOL_TEXT);
 
     expectExactUndoRedo([&] {
         viewOf()->startText(105, 110);
@@ -751,7 +752,7 @@ TEST_F(UndoExactGtkTest, aRecognizedLineKeepsItsPlaceOnTop) {
     for (const Case& c:
          {Case{TOOL_PEN, ELEMENT_SHAPE, "Draw shape"}, Case{TOOL_HIGHLIGHTER, ELEMENT_STROKE, "Draw stroke"}}) {
         SCOPED_TRACE(c.undoText);
-        control->selectTool(c.tool);
+        control->getToolController().selectTool(c.tool);
         tools->setDrawingType(DRAWING_TYPE_SHAPE_RECOGNIZER);
         const size_t count = layer()->getElements().size();
         expectExactUndoRedo([&] {

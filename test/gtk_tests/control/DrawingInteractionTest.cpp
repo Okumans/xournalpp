@@ -30,6 +30,7 @@
 #include "control/tools/ShapeToolHandler.h"
 #include "control/tools/StrokeHandler.h"
 #include "control/tools/TextEditor.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "control/zoom/ZoomControl.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
@@ -98,7 +99,7 @@ protected:
         control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         page = control->getCurrentPage();
         ASSERT_TRUE(page);
-        control->selectTool(TOOL_PEN);
+        control->getToolController().selectTool(TOOL_PEN);
         window->show(nullptr);
         while (g_main_context_iteration(nullptr, false)) {}
         control->getZoomControl()->setZoomFitMode(false);
@@ -135,7 +136,7 @@ protected:
     KeyEvent key(guint keyval, GdkModifierType state = GdkModifierType(0)) { return {keyval, state, nullptr}; }
 
     ShapeToolHandler shapeTool(ShapeToolKind kind) {
-        control->selectTool(TOOL_SHAPE);
+        control->getToolController().selectTool(TOOL_SHAPE);
         control->getToolHandler()->setShapeKind(kind);
         return ShapeToolHandler(control.get(), page);
     }
@@ -172,7 +173,7 @@ TEST_F(DrawingInteractionTest, selectionCursorTracksHoverPressAndReleaseAcrossTo
     };
     for (const auto tool: {TOOL_SMART_SELECT, TOOL_SELECT_OBJECT, TOOL_SELECT_RECT, TOOL_TEXT, TOOL_PEN}) {
         SCOPED_TRACE(int(tool));
-        control->selectTool(tool);
+        control->getToolController().selectTool(tool);
         auto stroke = std::make_unique<Stroke>();
         stroke->setWidth(2);
         stroke->addPoint(Point(80, 80));
@@ -214,7 +215,7 @@ TEST_F(DrawingInteractionTest, selectionCursorTracksHoverPressAndReleaseAcrossTo
 }
 
 TEST_F(DrawingInteractionTest, smartSelectTextCursorStaysInsideTheEditor) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     auto* view = window->getXournal();
     auto* pageView = view->getViewFor(0);
     auto text = std::make_unique<Text>();
@@ -333,7 +334,7 @@ TEST_F(DrawingInteractionTest, shiftMovementPreservesTheLockedCoordinateWithGrid
 }
 
 TEST_F(DrawingInteractionTest, smartSelectShiftMovementUsesDisplayCoordinatesAndSupportsUndo) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     control->getZoomControl()->setZoom(2);
     auto stroke = std::make_unique<Stroke>();
     stroke->setWidth(2);
@@ -386,7 +387,7 @@ TEST_F(DrawingInteractionTest, smartSelectShiftMovementUsesDisplayCoordinatesAnd
 }
 
 TEST_F(DrawingInteractionTest, smartSelectShiftRectangleStillAddsToTheExistingSelection) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     auto* view = window->getXournal();
     auto* pageView = view->getViewFor(0);
     auto first = std::make_unique<Stroke>();
@@ -617,7 +618,7 @@ TEST_F(DrawingInteractionTest, aPressJustBeyondAMarkedShapeStillBindsToIt) {
     page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(boxOwned));
 
     auto* pageView = window->getXournal()->getViewFor(0);
-    control->selectTool(TOOL_SHAPE);
+    control->getToolController().selectTool(TOOL_SHAPE);
     control->getToolHandler()->setShapeKind(ShapeToolKind::Arrow);
 
     // The right edge is at x=130: x=150 is beyond BIND_SNAP_PX of it, but within BIND_HYSTERESIS_PX
@@ -652,7 +653,7 @@ TEST_F(DrawingInteractionTest, linearShapeToolHoverShowsPerimeterBindHighlight) 
 
     auto* tools = control->getToolHandler();
     auto* pageView = window->getXournal()->getViewFor(0);
-    control->selectTool(TOOL_SHAPE);
+    control->getToolController().selectTool(TOOL_SHAPE);
     tools->setShapeKind(ShapeToolKind::Arrow);
 
     // Hovering inside the border band of a bindable closed shape sets outline + perimeter landing dot
@@ -934,7 +935,7 @@ TEST_F(DrawingInteractionTest, statusLineReportsToolPageLayerAndZoom) {
 }
 
 TEST_F(DrawingInteractionTest, pdfColorControlsDoNotChangeTheSelectedTool) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     const auto penColor = control->getToolHandler()->getTool(TOOL_PEN).getColor();
     window->getPdfToolbox()->pickHighlightColor(Color(26, 77, 230));
     EXPECT_EQ(control->getToolHandler()->getToolType(), TOOL_SMART_SELECT);
@@ -943,7 +944,7 @@ TEST_F(DrawingInteractionTest, pdfColorControlsDoNotChangeTheSelectedTool) {
 }
 
 TEST_F(DrawingInteractionTest, existingHighlightCanBeRecoloredWithoutReselectingPdfText) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     auto highlight = std::make_unique<Stroke>();
     highlight->setToolType(StrokeTool::HIGHLIGHTER);
     highlight->setColor(Colors::yellow);
@@ -1077,7 +1078,7 @@ TEST_F(DrawingInteractionTest, pdfScrollZoomAndInkStress) {
     }
     zoom->endZoomSequence();
     control->getScheduler()->endZoomGesture();
-    control->selectTool(TOOL_PEN);
+    control->getToolController().selectTool(TOOL_PEN);
     control->getToolHandler()->setDrawingType(DRAWING_TYPE_DEFAULT);
     auto* pageView = view->getViewFor(view->getCurrentPage());
     const double currentZoom = view->getZoom();
@@ -1109,7 +1110,7 @@ TEST_F(DrawingInteractionTest, pdfTextCanBeHighlightedInAChosenColorWithoutLeavi
             fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp.bg.pdf")), false, 0,
             [loaded](bool ok) { *loaded = ok; });
     ASSERT_TRUE(*loaded);
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     const auto penColor = control->getToolHandler()->getTool(TOOL_PEN).getColor();
     auto* toolbox = window->getPdfToolbox();
     toolbox->newSelection(55, 60);
@@ -1135,7 +1136,7 @@ TEST_F(DrawingInteractionTest, presetColorHighlightsPdfTextInOneClickAndSupports
             fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp.bg.pdf")), false, 0,
             [loaded](bool ok) { *loaded = ok; });
     ASSERT_TRUE(*loaded);
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     const auto penColor = control->getToolHandler()->getTool(TOOL_PEN).getColor();
     auto* toolbox = window->getPdfToolbox();
     toolbox->newSelection(55, 60);
@@ -1159,7 +1160,7 @@ TEST_F(DrawingInteractionTest, presetColorHighlightsPdfTextInOneClickAndSupports
 }  // namespace
 
 TEST_F(DrawingInteractionTest, shapeStyleEditResizesTheSelectionFrame) {
-    control->selectTool(TOOL_SELECT_RECT);
+    control->getToolController().selectTool(TOOL_SELECT_RECT);
     auto* view = window->getXournal();
     auto* pageView = view->getViewFor(0);
     auto line = Shape::makeLinear(ShapeKind::Line, {{100, 100}, {200, 100}}, Color(0xff000000U), ShapeStyle{});
@@ -1205,7 +1206,7 @@ TEST_F(DrawingInteractionTest, shapeStyleEditResizesTheSelectionFrame) {
 }
 
 TEST_F(DrawingInteractionTest, shapeStyleEditKeepsTheSelectionOnItsOwnPage) {
-    control->selectTool(TOOL_SELECT_RECT);
+    control->getToolController().selectTool(TOOL_SELECT_RECT);
     control->getActionDatabase()->fireActivateAction(Action::NEW_PAGE_AFTER);
     auto* view = window->getXournal();
     auto doc = control->getDocument();
@@ -1278,7 +1279,7 @@ GtkWidget* firstOfType(GtkWidget* root, GType type) {
 }  // namespace
 
 TEST_F(DrawingInteractionTest, shapeStyleRowKeepsTheKeyboardFocusAcrossEdits) {
-    control->selectTool(TOOL_SELECT_RECT);
+    control->getToolController().selectTool(TOOL_SELECT_RECT);
     auto* view = window->getXournal();
     auto rect = Shape::makeClosed(ShapeKind::Rectangle, xoj::shape::Frame{{150, 130}, 100, 60, 0}, Color(0xff000000U),
                                   ShapeStyle{});
@@ -1344,7 +1345,7 @@ void pumpMain(int ms) {
 }  // namespace
 
 TEST_F(DrawingInteractionTest, shapeStyleRowHandsTheFocusToTheCanvasWhenItHides) {
-    control->selectTool(TOOL_SELECT_RECT);
+    control->getToolController().selectTool(TOOL_SELECT_RECT);
     auto* view = window->getXournal();
     auto rect = Shape::makeClosed(ShapeKind::Rectangle, xoj::shape::Frame{{150, 130}, 100, 60, 0}, Color(0xff000000U),
                                   ShapeStyle{});
@@ -1376,7 +1377,7 @@ TEST_F(DrawingInteractionTest, shapeStyleRowHandsTheFocusToTheCanvasWhenItHides)
 }
 
 TEST_F(DrawingInteractionTest, shapeStyleRowHandsTheFocusToTheCanvasFromAnOpenPopover) {
-    control->selectTool(TOOL_SELECT_RECT);
+    control->getToolController().selectTool(TOOL_SELECT_RECT);
     auto* view = window->getXournal();
     auto rect = Shape::makeClosed(ShapeKind::Rectangle, xoj::shape::Frame{{150, 130}, 100, 60, 0}, Color(0xff000000U),
                                   ShapeStyle{});
@@ -1403,7 +1404,7 @@ TEST_F(DrawingInteractionTest, shapeStyleRowHandsTheFocusToTheCanvasFromAnOpenPo
 }
 
 TEST_F(DrawingInteractionTest, shapeStyleRowStaysWhileAGestureSwitchesTheActiveTool) {
-    control->selectTool(TOOL_SHAPE);
+    control->getToolController().selectTool(TOOL_SHAPE);
     pumpMain(100);
     GtkWidget* revealer = window->get("styleBarRevealer");
     ASSERT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
@@ -1424,7 +1425,7 @@ TEST_F(DrawingInteractionTest, shapeStyleRowStaysWhileAGestureSwitchesTheActiveT
 }
 
 TEST_F(DrawingInteractionTest, shapeStyleRowHandsTheFocusToTheCanvasWhenTheToolChanges) {
-    control->selectTool(TOOL_SHAPE);
+    control->getToolController().selectTool(TOOL_SHAPE);
     pumpMain(100);
     auto* bar = window->getStyleBar();
     ASSERT_NE(bar, nullptr);
@@ -1465,7 +1466,7 @@ TEST_F(DrawingInteractionTest, styleBarIsCompactCenteredOverlayWithoutShiftingFl
     const int marginBottomHidden = gtk_widget_get_margin_bottom(floatingPalette);
     const int winWidth = gtk_widget_get_width(window->getWindow());
 
-    control->selectTool(TOOL_SHAPE);
+    control->getToolController().selectTool(TOOL_SHAPE);
     xoj::test::waitFor([&] { return gtk_revealer_get_child_revealed(GTK_REVEALER(revealer)); });
     EXPECT_TRUE(gtk_revealer_get_reveal_child(GTK_REVEALER(revealer)));
     EXPECT_TRUE(gtk_widget_get_can_target(revealer));
@@ -1475,7 +1476,7 @@ TEST_F(DrawingInteractionTest, styleBarIsCompactCenteredOverlayWithoutShiftingFl
     gtk_widget_measure(slot, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &natWidth, nullptr, nullptr);
     EXPECT_GT(natWidth, 0);
 
-    control->selectTool(TOOL_LATEX);
+    control->getToolController().selectTool(TOOL_LATEX);
     pumpMain(260);
     int latexNatWidth = 0;
     gtk_widget_measure(slot, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &latexNatWidth, nullptr, nullptr);
@@ -1494,7 +1495,7 @@ TEST_F(DrawingInteractionTest, styleBarIsCompactCenteredOverlayWithoutShiftingFl
 }
 
 TEST_F(DrawingInteractionTest, clearSelectionGivesTheFocusBackToTheCanvasUnlessToldOtherwise) {
-    control->selectTool(TOOL_SELECT_RECT);
+    control->getToolController().selectTool(TOOL_SELECT_RECT);
     auto* view = window->getXournal();
     GtkWindow* win = GTK_WINDOW(window->getWindow());
     GtkWidget* menuButton = window->get("primaryMenuButton");
@@ -1539,7 +1540,7 @@ TEST_F(DrawingInteractionTest, penAndHighlighterMouseHoverUseScaledDotCursor) {
 
     for (const ToolType tool: {TOOL_PEN, TOOL_HIGHLIGHTER}) {
         SCOPED_TRACE(int(tool));
-        control->selectTool(tool);
+        control->getToolController().selectTool(tool);
         control->getToolHandler()->setSize(TOOL_SIZE_MEDIUM);
         control->getZoomControl()->setZoomFitMode(false);
         control->getZoomControl()->setZoom(1.0);
@@ -1572,7 +1573,7 @@ TEST_F(DrawingInteractionTest, penAndHighlighterMouseHoverUseScaledDotCursor) {
     for (const ToolType tool: {TOOL_PEN, TOOL_HIGHLIGHTER}) {
         SCOPED_TRACE(int(tool));
         // STYLUS_CURSOR_ARROW keeps the standard pointer.
-        control->selectTool(tool);
+        control->getToolController().selectTool(tool);
         settings->setStylusCursorType(STYLUS_CURSOR_ARROW);
         cursor->setInputDeviceClass(INPUT_DEVICE_MOUSE);
         cursor->updateCursor();

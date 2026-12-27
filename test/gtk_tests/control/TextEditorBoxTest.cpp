@@ -30,6 +30,7 @@
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
 #include "control/tools/TextEditor.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
 #include "gui/PageView.h"
@@ -447,12 +448,12 @@ TEST_F(TextEditorBoxTest, MousePressResetsInputMethodAndClosingCommitsCompositio
     // 3. Tool change (including switching from a box holding only preedit to selection tool) commits composition
     auto* pv = window->getXournal()->getViewFor(0);
     ASSERT_NE(pv, nullptr);
-    control->selectTool(TOOL_TEXT);
+    control->getToolController().selectTool(TOOL_TEXT);
     pv->startText(100, 100);
     ASSERT_NE(control->getTextEditor(), nullptr);
     TextEditorTestPeer::commitString(control->getTextEditor(), "ab");
     startHexCompose(control->getTextEditor());
-    control->selectTool(TOOL_PEN);
+    control->getToolController().selectTool(TOOL_PEN);
     pump();
     ASSERT_EQ(control->getTextEditor(), nullptr);
     ASSERT_NE(text(), nullptr);
@@ -461,11 +462,11 @@ TEST_F(TextEditorBoxTest, MousePressResetsInputMethodAndClosingCommitsCompositio
     ASSERT_EQ(text(), nullptr);
 
     // Switching to selection tool when the ONLY content is an open composition keeps it and selects it
-    control->selectTool(TOOL_TEXT);
+    control->getToolController().selectTool(TOOL_TEXT);
     pv->startText(100, 100);
     ASSERT_NE(control->getTextEditor(), nullptr);
     startHexCompose(control->getTextEditor());
-    control->selectTool(TOOL_SELECT_RECT);
+    control->getToolController().selectTool(TOOL_SELECT_RECT);
     pump();
     ASSERT_EQ(control->getTextEditor(), nullptr);
     ASSERT_NE(window->getXournal()->getSelection(), nullptr);
@@ -476,7 +477,7 @@ TEST_F(TextEditorBoxTest, MousePressResetsInputMethodAndClosingCommitsCompositio
     ASSERT_EQ(text(), nullptr);
 
     // 4. Print / handToOutput commits open composition while keeping the editor open (B4)
-    control->selectTool(TOOL_TEXT);
+    control->getToolController().selectTool(TOOL_TEXT);
     pv->startText(100, 100);
     ASSERT_NE(control->getTextEditor(), nullptr);
     TextEditorTestPeer::commitString(control->getTextEditor(), "ab");
@@ -500,7 +501,7 @@ TEST_F(TextEditorBoxTest, MousePressResetsInputMethodAndClosingCommitsCompositio
     const fs::path saveFile = tmpDir / "im-save.xopp";
     control->getDocument()->setFilepath(saveFile);
     control->getScheduler()->start();
-    control->selectTool(TOOL_TEXT);
+    control->getToolController().selectTool(TOOL_TEXT);
     pv->startText(100, 100);
     ASSERT_NE(control->getTextEditor(), nullptr);
     TextEditorTestPeer::commitString(control->getTextEditor(), "ab");

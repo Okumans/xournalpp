@@ -26,6 +26,7 @@
 #include "control/Control.h"
 #include "control/Tool.h"
 #include "control/ToolEnums.h"         // for ToolSize, ToolType
+#include "control/ToolHandler.h"       // for ToolHandler
 #include "control/events/AppEvents.h"  // for AppEvents
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
@@ -47,8 +48,8 @@
 #include "undo/EditRecorder.h"  // for EditRecorder
 #include "undo/ElementSteps.h"  // for insertText
 #include "util/PathUtil.h"      // for fromGFilename
-#include "util/i18n.h"        // for _
-#include "util/safe_casts.h"  // for round_cast, as_signed, as_unsigned
+#include "util/i18n.h"          // for _
+#include "util/safe_casts.h"    // for round_cast, as_signed, as_unsigned
 
 #include "Common.h"
 #include "Tables.h"
