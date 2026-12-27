@@ -11,9 +11,6 @@
 
 #include "SaveHandler.h"  // for SaveHandler
 
-class XmlNode;
-class Shape;
-
 class LegacyXoppExportHandler: public SaveHandler {
 public:
     LegacyXoppExportHandler() = default;
@@ -22,5 +19,6 @@ public:
 protected:
     int fileFormatVersion() const override;
     bool allowZipContainer() const override;
-    void visitShape(XmlNode* layer, const Shape* s, const PageNumbers& pages) override;
+    /// Shapes came with format 7: written as strokes
+    xoj::xojfile::FileTarget fileTarget() const override;
 };

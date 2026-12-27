@@ -185,6 +185,8 @@ public:
 };
 
 const ElementKind& kindOf(const Element& e);
+/// Every registered kind
+std::vector<const ElementKind*> allKinds();
 /// By its id, or null
 const ElementKind* findKind(std::string_view id);
 

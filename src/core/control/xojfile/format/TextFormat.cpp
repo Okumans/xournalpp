@@ -1,0 +1,76 @@
+/*
+ * Xournal++
+ *
+ * Text boxes
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include <memory>  // for make_unique
+
+#include <glib.h>  // for g_warning
+
+#include "control/xml/XmlTextNode.h"        // for XmlTextNode
+#include "control/xojfile/ElementFormat.h"  // for ElementFormat
+#include "control/xojfile/XmlAttrs.h"       // for xml_attrs
+#include "control/xojfile/XmlTags.h"        // for xml_tags
+#include "control/xojfile/XmlValues.h"      // for xml_values
+#include "model/Text.h"                     // for Text
+
+#include "TagTransformation.h"
+
+#include "BuiltInFormats.h"
+
+namespace xoj::xojfile {
+
+namespace {
+class TextFormat final: public ElementFormat {
+public:
+    std::string_view clipboardName() const override { return "Text"; }
+    ElementPtr create() const override { return std::make_unique<Text>(); }
+    void save(XmlNode& layer, const Element& e, SaveContext& context) const override {
+        const auto& t = static_cast<const Text&>(e);
+        if (t.getText().empty()) {
+            g_warning("Trying to save an empty Text element. Discarding it!");
+            return;
+        }
+        auto* text = new XmlTextNode(xoj::xml_tags::NAMES[xoj::xml_tags::Type::TEXT], t.getText());
+        layer.addChild(text);
+        writeReferencedId(*text, t.getId(), context);
+
+        const XojFont& f = t.getFont();
+        text->setAttrib(xoj::xml_attrs::FONT_STR, f.getName().c_str());
+        if (isHomogeneousScaling(t)) {
+            // Save as file version 4 for backward compatibility
+            text->setAttrib(xoj::xml_attrs::SIZE_STR, t.getTransformation().xx * f.getSize());
+            const auto& origin = t.getTransformation().shift;
+            text->setAttrib(xoj::xml_attrs::X_COORD_STR, origin.x);
+            text->setAttrib(xoj::xml_attrs::Y_COORD_STR, origin.y);
+        } else {
+            text->setAttrib(xoj::xml_attrs::SIZE_STR, f.getSize());
+            text->setAttrib(xoj::xml_attrs::MATRIX_STR, matrixOf(t));
+        }
+        text->setAttrib(xoj::xml_attrs::COLOR_STR, colorString(t.getColor()).c_str());
+        if (auto styles = stylesOf(t, context); !styles.empty()) {
+            text->setAttrib(xoj::xml_attrs::STYLES_STR, styles);
+        }
+        if (auto w = t.getWrap(); w != Text::NO_WRAP) {
+            text->setAttrib(xoj::xml_attrs::WRAP_STR, w);
+        }
+        if (auto al = t.getAlign(); al != TextAlignment::LEFT) {
+            text->setAttrib(xoj::xml_attrs::ALIGN_STR, TextAlignment::NAMES[al]);
+        }
+        if (t.getJustify()) {
+            text->setAttrib(xoj::xml_attrs::JUSTIFY_STR, xoj::xml_values::TRUE_STR);
+        }
+        context.writeAudio(*text, t);
+    }
+};
+}  // namespace
+
+const ElementFormat& textFormat() {
+    static const TextFormat format;
+    return format;
+}
+
+}  // namespace xoj::xojfile
