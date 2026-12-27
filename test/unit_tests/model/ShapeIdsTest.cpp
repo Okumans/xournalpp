@@ -160,3 +160,16 @@ TEST(ShapeIds, RemapIncludesTexImageAndImageAndIgnoresLink) {
     EXPECT_EQ(arr->getBinding(ShapeEnd::End).target, img->getId());
     EXPECT_EQ(arrToLink->getBinding(ShapeEnd::Start).target, 0U);
 }
+
+TEST(ShapeIds, RemapKeepsTheAnchors) {
+    auto target = box();
+    auto arr = arrow(target->getId(), 0);
+    arr->setBinding(ShapeEnd::Start, {target->getId(), xoj::util::Point<double>{0.25, 0.75}});
+    std::vector<Element*> batch{arr.get(), target.get()};
+    xoj::shape::remapIds(batch);
+
+    EXPECT_EQ(arr->getBinding(ShapeEnd::Start).target, target->getId());
+    ASSERT_TRUE(arr->getBinding(ShapeEnd::Start).anchor.has_value());
+    EXPECT_EQ(arr->getBinding(ShapeEnd::Start).anchor->x, 0.25);
+    EXPECT_EQ(arr->getBinding(ShapeEnd::Start).anchor->y, 0.75);
+}

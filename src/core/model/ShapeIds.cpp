@@ -39,7 +39,10 @@ void remapIds(const std::vector<Element*>& batch) {
         std::array<ShapeBinding, 2> mapped;
         for (const ShapeEnd end: {ShapeEnd::Start, ShapeEnd::End}) {
             const auto it = renamed.find(s->getBinding(end).target);
-            mapped[static_cast<size_t>(end)].target = it == renamed.end() ? 0 : it->second;
+            if (it != renamed.end()) {
+                // The anchor is relative to the target: it holds for the copy of it too
+                mapped[static_cast<size_t>(end)] = {it->second, s->getBinding(end).anchor};
+            }
         }
         if (s->getPoints().size() < 3 && mapped[1].target == mapped[0].target) {
             mapped[1] = {};  // Never both ends of a 2-point shape on one target
